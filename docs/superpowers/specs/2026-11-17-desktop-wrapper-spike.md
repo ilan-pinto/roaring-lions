@@ -372,6 +372,11 @@ is off whatever the app says; the same collision is the one reported for the Ste
 
 ### 9.4 The demo content cut (the lead's rulings of 20 Nov 2026)
 
+> **GH-2079 (7 Dec 2026): the desktop no longer carries this cut.** The browser build is now the demo (GH-2047, premium plan P0e: it plays
+> this same six-mission list, `WEB_DEMO_MISSIONS` in `packages/app/src/shell/demo-cut.ts`), so `tools/desktop/demo.json` is `{ "missions": null }`
+> and the packaged desktop game ships the whole campaign. Everything below still describes the mechanism, which a list in `demo.json` switches
+> back on (`readDemoConfig`, `RL_DEMO_MISSIONS`, `checkBundleCut`); `tools/src/desktop_policy.test.ts` pins both the null and the list.
+
 The demo plays the tutorial, First Light, then Beit Sahwan I to IV: `beit_sahwan_0_tutorial`, `beit_sahwan_breach`,
 `beit_sahwan_1_recon`, `beit_sahwan_2_foothold`, `beit_sahwan_3_clearance`, `beit_sahwan_4_subterranean`. The lead
 first ruled the tutorial plus I to IV (GH-1379's slice) and then, the same day, included First Light, which opens the
@@ -403,6 +408,28 @@ Telemetry, accounts and feedback are untouched by this change and keep their own
 `account/enabled.ts`, `feedback/gate.ts`; their local-host patterns differ, so they are not one function). Only the
 four helper call sites read `playerHost` (`ui/no-gpu.ts`, `ui/quality-hint.ts` and its inline twin in `main.ts`,
 `ui/whats-new.ts`).
+
+### 9.7 The packaged build in CI (GH-2079, 7 Dec 2026)
+
+`.github/workflows/desktop.yml` runs `pnpm desktop:package --smoke` on a push to dev or main, on a pull request that touches the wrapper
+(`tools/desktop/**`, the workflow, the lockfile, the app's vite config) and on dispatch. It is its own workflow, not a job of `ci.yml`, so the
+`gates` aggregate neither waits for it nor pays for it. It uploads `roaring-lions-linux-x64.tar.gz` (about 290 MiB, unsigned), `smoke.json` and
+`smoke.png` as the artifact `desktop-linux-x64` (7 days). Nothing is signed, notarised, uploaded to a store or published, and the workflow reads no secret.
+
+The smoke opens First Light, not the menu: the job sets `RL_DESKTOP_SMOKE_PATH=/mission/beit_sahwan_breach`, and `main.mjs`'s smoke run then presses the
+deploy button, waits for `window.__lions` (defined by the battlefield alone), steps the sim 40 ticks and needs the tick to move and units on the map.
+In a smoke bundle every http, https, ws, wss and ftp request is cancelled in the main process (`webRequest.onBeforeRequest`) and recorded in
+`networkAttempts`; one fails the run (`policy.offline`), so a run on a connected runner proves what a run with the cable pulled does. The page's own CSP
+(`connect-src 'self' blob: data:`) stops a page fetch before it ever reaches that hook: the hook is the second layer, for the main process and anything the CSP
+does not cover. Reading the result locally: `RL_DESKTOP_SMOKE_PATH=/mission/beit_sahwan_breach pnpm desktop:package --smoke` (a leading `--skip-build` reuses
+`packages/app/dist`, which must be a build with `demo.json`'s cut).
+
+Falsified, 7 Dec 2026 (each by running the real packaged build, linux-x64, SwiftShader): a path to a mission that does not exist
+(`/mission/beit_sahwan_nowhere`) fails with `mission.booted: false` and the "mission not found" screen's text; a request made from the main process
+(`session.defaultSession.fetch('https://example.com/...')` added to `runSmoke`) fails with `policy.offline: false` and the URL in `networkAttempts`; the
+same request made from the PAGE passes, because the CSP refuses it first (that mutation proves nothing about the hook, and is the reason the second one is made
+in the main process). One smoke in six read `Error: UnknownVizError` (a GPU-process error on SwiftShader, not the check) and the identical rerun passed; if
+CI sees it twice, a retry belongs in the workflow, not in the check.
 
 ### 9.5 Untested, open, and next
 
@@ -475,7 +502,7 @@ reports (3 from the page), never the same one twice. A report waits in `crash-ou
 
 **The Worker** (`packages/worker/src/crash-ingest.ts`, `crash-meta.ts`): POST only; CLOSED unless the D1 `flags` row
 `crash` reads `'open'` (no row is closed), and `CRASH_CLOSED` closes it with no database; Origin must be the desktop
-build's, the Worker's own or `ALLOWED_ORIGINS`; `CRASH_LIMIT` 5 a minute per address (in the binding, used only if bound: the binding is NOT in `wrangler.jsonc`, HOLD FOR LEAD, so until the lead adds it the per-minute limit is skipped and the D1 day caps below are the only bound); a body of at most
+build's, the Worker's own or `ALLOWED_ORIGINS`; `CRASH_LIMIT` 5 a minute per address (in the binding, used only if bound; bound in `wrangler.jsonc` since GH-2922, namespace 1010, and `limiter-bindings.test.ts` fails if any limiter the Worker calls is unbound); a body of at most
 6144 bytes of `application/json`; then 10 a day per launch, 20 per address (a keyed daily hash, `rate-day.ts`) and 200
 in all. No IP and no header is stored. Rows live in `crash_report` (migration `0008_crash_report.sql`, NOT applied by
 this change) for 90 days, deleted on the ingest path (25 per insert) rather than by the daily cron, whose D1 budget is

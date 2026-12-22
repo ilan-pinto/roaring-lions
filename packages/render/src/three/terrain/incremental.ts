@@ -25,14 +25,17 @@
  *    over tile CENTRES with a 4-sample support: any point in tile `x` (or
  *    within 0.9 of it) reads field columns `x - 2 .. x + 2`.
  *
- * Hence `SPLICE_RADIUS_TILES = 2`, for both builders. `decor` and
+ * GH-2007: the GROUND's vertex normals are taken from the pre-smoothed `lightField` (`LIGHT_FIELD_RADIUS` = 2, a 5 x 5 window) and so read
+ *    field columns `x - 4 .. x + 4`: the 4-sample support of Catmull-Rom (2) and then the window (2).
+ *
+ * Hence `SPLICE_RADIUS_TILES = 4` (it was 2 before GH-2007), for both builders. `decor` and
  * `elevation` never change under a running mission; if either array is not
  * the one the last build used, or the map's size or flatness differs, there
  * is nothing to diff against and the caller does a full build.
  */
 import type { ChunkSource } from './chunks';
 import type { TiledDecorPlacements } from './decor-place';
-import type { TerrainSurface } from './surface';
+import { LIGHT_FIELD_RADIUS, type TerrainSurface } from './surface';
 import type { TiledMeshData } from './tiled-mesh';
 import { dilateTileMask } from './tiled-mesh';
 import type { TerrainInput } from './types';
@@ -41,7 +44,7 @@ import type { TerrainInput } from './types';
  *  neighbours' ground and scatter geometry -- see this module's top comment
  *  for the derivation. `packages/app/src/terrain-splice.test.ts` holds a splice at this radius
  *  byte-equal to a full build, and shows one at radius 1 is not. */
-export const SPLICE_RADIUS_TILES = 2;
+export const SPLICE_RADIUS_TILES = 2 + LIGHT_FIELD_RADIUS;
 
 /** What the last ground/scatter build was made from, and what it made. */
 export interface TerrainBuildState {

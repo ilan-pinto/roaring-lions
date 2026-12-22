@@ -1,9 +1,12 @@
 // GH-1389: the computer ladder's ordering gate on LITERAL win counts -- never on a ladder run, so the gate's own verdict is
 // what is under test. Each fixture is one ordered ladder with one cell changed.
 import { describe, expect, it } from 'vitest';
-import { LADDER_MARGINS, orderingViolations, pooled, winRate, type LadderCells, type Tally } from './backtest/computer-ladder-gate';
+import { LADDER_MARGINS, orderingViolations, pooled, shortfalls, winRate, type LadderCells, type Tally } from './backtest/computer-ladder-gate';
 import { VERSUS_FAIR_MAPS } from '@lions/net';
-import { cellKey, computerFactionOf, ladderCells, ladderRequest, tally } from './backtest/computer-ladder-match';
+import { cellKey, computerFactionOf, economyCells, economyLive, isEconomyCell, ladderCells, ladderRequest, tally } from './backtest/computer-ladder-match';
+import { computerSeatOpen } from '../../packages/app/src/net/computer/open-cells';
+import { offlineConfig } from '../../packages/app/src/net/offline-match';
+import { buildMatchWorld } from '../../packages/app/src/net/match-world';
 
 const t = (computer: number, player: number, draw = 0): Tally => ({ computer, player, draw });
 
@@ -140,5 +143,89 @@ describe('the ladder cells (GH-1389, Sarim withholds)', () => {
     expect(() => ladderCells({ maps: 'a', cells: 'a:kdf' })).toThrow(/not both/);
     expect(() => ladderCells({ cells: 'a:kfd:camp' })).toThrow(/bad matchup/);
     expect(() => ladderCells({ cells: 'a:kdf:camps' })).toThrow(/bad win mode/);
+  });
+});
+
+describe('economy cells (GH-1391 row 7)', () => {
+  it('an economy cell is a pairing of two factions in annihilation, never the mirror and never a win mode', () => {
+    expect(isEconomyCell({ matchup: 'kdf', winMode: null })).toBe(true);
+    expect(isEconomyCell({ matchup: 'sarim' })).toBe(true);
+    expect(isEconomyCell({ matchup: 'mirror', winMode: null })).toBe(false);
+    expect(isEconomyCell({})).toBe(false);
+    expect(isEconomyCell({ matchup: 'kdf', winMode: 'camp' })).toBe(false);
+  });
+
+  it('--economy is exactly the open annihilation cells off the mirror, and nothing else', () => {
+    const cells = economyCells();
+    expect(cells.map(cellKey).sort()).toEqual([
+      'tel_marum kdf annihilation', 'tel_marum sarim annihilation',
+      'wadi_tarfan kdf annihilation', 'wadi_tarfan sarim annihilation',
+      'wadi_tarfan_l kdf annihilation', 'wadi_tarfan_l sarim annihilation',
+    ]);
+    for (const c of cells) {
+      expect(computerSeatOpen(c.map, c.matchup, c.winMode)).toBe(true);
+      expect(isEconomyCell(c)).toBe(true);
+    }
+    expect(ladderCells({ economy: true })).toEqual(cells);
+    expect(() => ladderCells({ economy: true, maps: 'tel_marum' })).toThrow(/only one/);
+    expect(() => ladderCells({ economy: true, cells: 'tel_marum:kdf' })).toThrow(/only one/);
+    expect(ladderCells({ economy: false })).toEqual(ladderCells({}));
+  });
+
+  it('every economy cell arms a world with a purse a side and income zones, read off the runtime before a tick', () => {
+    for (const c of economyCells()) {
+      const world = buildMatchWorld(offlineConfig(ladderRequest(c.map, 'hard', 89000, c)));
+      const live = economyLive(world, c.map, c);
+      expect(live.purse[0], cellKey(c)).toBeGreaterThan(0);
+      expect(live.purse[1], cellKey(c)).toBeGreaterThan(0);
+      expect(live.zones, cellKey(c)).toBeGreaterThan(0);
+    }
+  });
+
+  it('the mirror stands no economy: its world has no runtime, which is why a mirror cell may never be graded as one', () => {
+    const world = buildMatchWorld(offlineConfig(ladderRequest('tel_marum', 'hard', 89000)));
+    expect(world.runtime).toBeNull();
+    const mode = { matchup: 'mirror', winMode: null } as const;
+    expect(() => economyLive(world, 'tel_marum', mode)).toThrow(/stands no economy runtime/);
+  });
+
+  it('refuses an economy world with an empty purse or no income zone', () => {
+    const mode = { matchup: 'kdf', winMode: null } as const;
+    const rt = (p0: number, p1: number, zones: number) => ({ runtime: { logisticsOf: (s: 0 | 1) => (s === 0 ? p0 : p1), incomeZones: new Array(zones).fill({}) } }) as unknown as Parameters<typeof economyLive>[0];
+    expect(economyLive(rt(5, 7, 2), 'm', mode)).toEqual({ purse: [5, 7], zones: 2 });
+    expect(() => economyLive(rt(0, 7, 2), 'm', mode)).toThrow(/empty purse/);
+    expect(() => economyLive(rt(5, 0, 2), 'm', mode)).toThrow(/empty purse/);
+    expect(() => economyLive(rt(5, 7, 0), 'm', mode)).toThrow(/no income zone/);
+  });
+});
+
+describe('the coverage gate (GH-1391 row 7): a run that looked at less than it was asked is not a pass', () => {
+  const plans = ['passive', 'rush', 'sensible'];
+  const full = (n: number): LadderCells => ({ 'a kdf annihilation': Object.fromEntries(plans.map((p) => [p, { easy: t(1, n - 1), medium: t(2, n - 2), hard: t(n, 0) }])) as LadderCells[string] });
+
+  it('passes a cell with every plan and level at the asked seed count', () => {
+    expect(shortfalls(full(4), ['a kdf annihilation'], 4, plans)).toEqual([]);
+  });
+
+  it('lists a cell that was asked for and never played, with no games at all', () => {
+    expect(shortfalls({}, ['a kdf annihilation', 'b sarim annihilation'], 4, plans)).toEqual(['a kdf annihilation: no games were played', 'b sarim annihilation: no games were played']);
+  });
+
+  it('lists each plan and level short of the seed count, and one that holds more', () => {
+    const c = full(4);
+    c['a kdf annihilation'].rush.medium = t(1, 2);
+    c['a kdf annihilation'].sensible.hard = t(3, 2);
+    delete (c['a kdf annihilation'] as Record<string, unknown>).passive;
+    expect(shortfalls(c, ['a kdf annihilation'], 4, plans)).toEqual([
+      'a kdf annihilation passive easy: 0 of 4 games', 'a kdf annihilation passive medium: 0 of 4 games', 'a kdf annihilation passive hard: 0 of 4 games',
+      'a kdf annihilation rush medium: 3 of 4 games',
+      'a kdf annihilation sensible hard: 5 of 4 games',
+    ]);
+  });
+
+  it('counts a draw as a game seen', () => {
+    const c = full(4);
+    c['a kdf annihilation'].rush.easy = t(1, 1, 2);
+    expect(shortfalls(c, ['a kdf annihilation'], 4, plans)).toEqual([]);
   });
 });

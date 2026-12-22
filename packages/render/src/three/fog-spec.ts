@@ -14,6 +14,24 @@ import { SHIMMER_MAX_SITES, type ShimmerSite } from './shimmer';
 
 export const FOG_NEVER_SEEN = 0.85;
 export const FOG_EXPLORED = 0.4;
+/**
+ * GH-2053 (Visual A5, the lead's ruling of 6 Dec 2026): the never-seen FLOOR. Ground nobody has scouted may not be taken darker than this, the value the
+ * table below documents for never-seen ground (beit_sahwan_outskirts, zoom 0.5): 58/48/31 DISPLAYED sRGB. Before the floor, Tel Marum free play at
+ * tick 30 read 24/16/6 on never-seen ground (luma 16.5, against 86.5 with the fog off), because the tier multiplies the ground's own colour and Tel Marum's
+ * ground is dark: a shroud that read as a cloud shadow and was not information, only darkness.
+ *
+ * It is a colour the pass compares against in scene-referred LINEAR space, BEFORE the output transform, so it is the displayed 58/48/31 run backwards through
+ * ACES at exposure 1.0 (`three`'s `ACESFilmicToneMapping`, input scaled by 1/0.6): `fog-pass.test.ts` runs it forwards again and requires 58/48/31 back.
+ */
+export const FOG_NEVER_SEEN_FLOOR_SRGB: readonly [number, number, number] = [58, 48, 31];
+export const FOG_NEVER_SEEN_FLOOR_LINEAR: readonly [number, number, number] = [0.0616514, 0.047763, 0.027684];
+/**
+ * The floor never lifts ground above this fraction of what the EXPLORED tier makes of the same ground (linear, before the output transform). The documented
+ * value is an absolute number measured on bright ground; Tel Marum's ground is dark enough that 58/48/31 would be as bright as its explored tier (luma 49 against
+ * about 52), and the separation `FOG_NEVER_SEEN` and `FOG_EXPLORED` exist to draw would vanish. Capped at one half in linear light, never-seen ground stays clearly
+ * darker than explored on every ground, and on bright ground (where the absolute floor is the smaller of the two) the cap never binds.
+ */
+export const FOG_FLOOR_OF_EXPLORED = 0.5;
 /** `shadow.1` -- the same key the app hands `RendererOptions.background`. */
 export const FOG_TINT_HEX = paletteHex('shadow.1');
 /**
@@ -86,6 +104,9 @@ export type FogUniformTable = {
   uTint: THREE.IUniform<THREE.Vector3>;
   uNeverSeen: THREE.IUniform<number>;
   uExplored: THREE.IUniform<number>;
+  /** GH-2053: `FOG_NEVER_SEEN_FLOOR_LINEAR` as a colour, and the explored-tier cap on it (`FOG_FLOOR_OF_EXPLORED`). */
+  uNeverSeenFloor: THREE.IUniform<THREE.Vector3>;
+  uFloorOfExplored: THREE.IUniform<number>;
   uTintGain: THREE.IUniform<number>;
   uRevealAll: THREE.IUniform<number>;
   uOffMapSeen: THREE.IUniform<number>;
@@ -150,6 +171,8 @@ export function createFogUniformTable(shroud: THREE.Texture, mapWidth: number, m
     uTint: { value: new THREE.Vector3(r, g, b) },
     uNeverSeen: { value: FOG_NEVER_SEEN },
     uExplored: { value: FOG_EXPLORED },
+    uNeverSeenFloor: { value: new THREE.Vector3(FOG_NEVER_SEEN_FLOOR_LINEAR[0], FOG_NEVER_SEEN_FLOOR_LINEAR[1], FOG_NEVER_SEEN_FLOOR_LINEAR[2]) },
+    uFloorOfExplored: { value: FOG_FLOOR_OF_EXPLORED },
     uTintGain: { value: FOG_TINT_GAIN },
     uRevealAll: { value: 0 },
     uOffMapSeen: { value: 0 },

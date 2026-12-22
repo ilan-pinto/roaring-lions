@@ -291,6 +291,38 @@ describe('the stage wiring and the graph choice (a spy stage, so the options and
   });
 });
 
+describe('the per-theme slope band reaches the ground twin (GH-1226 tuning): a compile-time literal, like the joints flag', () => {
+  const ARID_OPTIONS = { textureEdge: true, joints: false, slope: { loDeg: 8, hiDeg: 26 } } as const;
+  const DEFAULT_OPTIONS = { textureEdge: true, joints: false } as const;
+  /** How often a literal appears as a whole number token in the program text (`26.0` in GLSL, `26.0` in WGSL; `8.0` is shared with the hollow cut). */
+  const occurrences = (frag: string, n: number): number => [...frag.matchAll(new RegExp(`(?<![\\d.])${n}\\.0(?![\\d])`, 'g'))].length;
+
+  it('the stage is handed the record\'s slope band in its options, and the default record hands it none', async () => {
+    const seenOptions: Array<HeightBlendOptions | undefined> = [];
+    const maths: Maths = {
+      ...MATERIAL_MATHS.ground,
+      heightBlend: {
+        ...MATERIAL_MATHS.ground.heightBlend,
+        stage: ((o, v, field, knobs, options) => {
+          seenOptions.push(options);
+          return MATERIAL_MATHS.ground.heightBlend.stage(o, v, field, knobs, options);
+        }) as Maths['heightBlend']['stage'],
+      },
+    };
+    await compile('glsl', withRecord(makeRecord({ jointTone: undefined, aJ: undefined, options: ARID_OPTIONS })).owner, maths);
+    await compile('glsl', withRecord(makeRecord({ jointTone: undefined, aJ: undefined, options: DEFAULT_OPTIONS })).owner, maths);
+    expect(seenOptions.map((o) => o?.slope)).toEqual([{ loDeg: 8, hiDeg: 26 }, undefined]);
+  });
+
+  it.each(KINDS)('on %s the arid band compiles a different program: 26 is a literal in it and not in the default one, 22 the other way round', async (kind) => {
+    const arid = (await compile(kind, withRecord(makeRecord({ jointTone: undefined, aJ: undefined, options: ARID_OPTIONS })).owner)).frag;
+    const dflt = (await compile(kind, withRecord(makeRecord({ jointTone: undefined, aJ: undefined, options: DEFAULT_OPTIONS })).owner)).frag;
+    expect(arid, 'the band is compiled in: the programs differ').not.toBe(dflt);
+    expect(occurrences(arid, 26), 'arid carries 26').toBeGreaterThan(occurrences(dflt, 26));
+    expect(occurrences(dflt, 22), 'the default carries 22').toBeGreaterThan(occurrences(arid, 22));
+  });
+});
+
 describe('the record on its owner', () => {
   it('is read from a non-enumerable key, and a record installed after the twin is built throws', async () => {
     const owner = new GroundMaterial();

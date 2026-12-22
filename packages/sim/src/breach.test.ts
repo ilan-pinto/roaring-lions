@@ -280,14 +280,18 @@ describe('a side never cuts a structure it owns', () => {
     expect(sim.state.curStructure[u]).toBe(-1);
   });
 
-  it('control: the same unit DOES cut the same fence when nobody owns it (the breach rule is unchanged)', () => {
+  // GH-1907: an idle unit with no goal never cuts anything, whoever owns it. These two were "the breach rule is unchanged" controls
+  // while a unit that was never ordered still cut a neutral fence two tiles away; the lead's ruling (30 Nov 2026) retired that, and
+  // the goal-holding versions below are the controls now.
+  it('GH-1907: the same idle unit does NOT cut the same fence when nobody owns it', () => {
     const { sim, fence, u } = lone(-1);
     const events = run(sim, 120 * TICKS_PER_SECOND);
-    expect(events.some((e) => e.kind === 'fire' && e.shooter === u && e.structure === fence)).toBe(true);
-    expect(sim.structures.hp[fence]).toBeLessThan(sim.structures.maxHp[fence]);
+    expect(events.some((e) => e.kind === 'fire' && e.shooter === u)).toBe(false);
+    expect(sim.structures.hp[fence]).toBe(sim.structures.maxHp[fence]);
+    expect(sim.state.curStructure[u]).toBe(-1);
   });
 
-  it('control: and when the OTHER side owns it', () => {
+  it('control: a fence the OTHER side owns is a target like any other work of theirs (selectStructureTarget, not the breach rule)', () => {
     const { sim, fence, u } = lone(0);
     const events = run(sim, 120 * TICKS_PER_SECOND);
     expect(events.some((e) => e.kind === 'fire' && e.shooter === u && e.structure === fence)).toBe(true);
@@ -316,5 +320,97 @@ describe('a side never cuts a structure it owns', () => {
     run(sim, 120 * TICKS_PER_SECOND);
     expect(sim.structures.hp[fence]).toBe(sim.structures.maxHp[fence]);
     expect(sim.state.curStructure[u]).toBe(-1);
+  });
+});
+
+// GH-1907 (the lead's ruling, 30 Nov 2026): the breach rule is for a unit with somewhere to be. A unit that was never given a goal does
+// not cut a wall that is merely near it (the opposition in Free play opened by demolishing its own compound), and an aircraft never
+// cuts one. Every oracle is a literal: a tile, a hit count, a position.
+const HELI: UnitTypeJson = {
+  id: 'b_heli',
+  role: 'gunship',
+  hull: { hp: 640, armor: { front: 45, side: 28, rear: 20 } },
+  mobility: { speed_tiles_s: 3.4, domain: 'air' },
+  sensors: { optics: 1, sight_tiles: 15, signature: 1.2 },
+  weapons: [
+    { id: 'chain', type: 'autocannon', range_tiles: 7.5, effective_range_tiles: 6, accuracy: 0.6, penetration: 120, damage: 85, rof_per_min: 625, suppression: 90, can_target: ['ground', 'structure'] },
+  ],
+};
+
+describe('GH-1907: only a unit with a goal cuts a wall, and an aircraft never does', () => {
+  const hitsOn = (events: SimEvent[]): number => events.filter((e) => e.kind === 'structureHit').length;
+  const firedAtWall = (events: SimEvent[]): boolean => events.some((e) => e.kind === 'fire' && e.structure !== undefined);
+
+  it('an idle unit with no order, standing against a sealed wall, never fires on it', () => {
+    const { sim, walls } = sealed();
+    const rpg = sim.addUnitType(RPG);
+    const u = sim.spawn(rpg, 1, fx.from(15.5), fx.from(8.5)); // one tile from the wall, no order of any kind
+    const events = run(sim, 120 * TICKS_PER_SECOND);
+    expect(firedAtWall(events)).toBe(false);
+    expect(hitsOn(events)).toBe(0);
+    for (const w of walls) expect(sim.structures.hp[w]).toBe(sim.structures.maxHp[w]);
+    expect(sim.state.curStructure[u]).toBe(-1);
+  });
+
+  it('a unit that was ordered to move and has ARRIVED (no goal left) does not cut the wall beside its stopping place', () => {
+    const { sim, walls } = sealed();
+    const rpg = sim.addUnitType(RPG);
+    const u = sim.spawn(rpg, 1, fx.from(10.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'move', ids: [u], x: fx.from(15.5), y: fx.from(8.5) }); // a plain move to the tile against the wall
+    const events = run(sim, 90 * TICKS_PER_SECOND);
+    expect(fx.toNumber(sim.state.posX[u])).toBeGreaterThan(15);
+    expect(firedAtWall(events)).toBe(false);
+    for (const w of walls) expect(sim.structures.hp[w]).toBe(sim.structures.maxHp[w]);
+  });
+
+  it('control: a unit sent THROUGH the wall (a goal beyond it) still cuts it, and walks through', () => {
+    const { sim, walls } = sealed();
+    const rpg = sim.addUnitType(RPG);
+    const u = sim.spawn(rpg, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(8.5) });
+    const events = run(sim, 90 * TICKS_PER_SECOND);
+    expect(hitsOn(events)).toBeGreaterThan(0);
+    expect(walls.some((w) => sim.structures.alive[w] === 0)).toBe(true);
+  });
+
+  it('control: an attack-mover that has arrived at a blind face it was sent to keeps cutting it ("somebody wants it opened")', () => {
+    const { sim, walls } = sealed();
+    const rpg = sim.addUnitType(RPG);
+    const u = sim.spawn(rpg, 1, fx.from(10.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(15.5), y: fx.from(8.5) }); // the goal is the tile against the wall
+    const events = run(sim, 90 * TICKS_PER_SECOND);
+    expect(hitsOn(events)).toBeGreaterThan(0);
+    expect(walls.some((w) => sim.structures.hp[w] < sim.structures.maxHp[w])).toBe(true);
+  });
+
+  it('a helicopter hovering a tile from a wall, idle, never fires on it', () => {
+    const { sim, walls } = sealed();
+    const heli = sim.addUnitType(HELI);
+    sim.spawn(heli, 1, fx.from(15.5), fx.from(8.5));
+    const events = run(sim, 60 * TICKS_PER_SECOND);
+    expect(firedAtWall(events)).toBe(false);
+    for (const w of walls) expect(sim.structures.hp[w]).toBe(sim.structures.maxHp[w]);
+  });
+
+  it('a helicopter holding an attack-move, arrived a tile from the wall, never fires on it (the attack-move half of the idle rule is not enough for a flyer)', () => {
+    const { sim, walls } = sealed();
+    const heli = sim.addUnitType(HELI);
+    const h = sim.spawn(heli, 1, fx.from(10.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [h], x: fx.from(15.5), y: fx.from(8.5) });
+    const events = run(sim, 60 * TICKS_PER_SECOND);
+    expect(fx.toNumber(sim.state.posX[h])).toBeGreaterThan(14.5); // it got there
+    expect(firedAtWall(events)).toBe(false);
+    for (const w of walls) expect(sim.structures.hp[w]).toBe(sim.structures.maxHp[w]);
+  });
+
+  it('a helicopter sent across the sealed wall flies over it and never fires on it', () => {
+    const { sim, walls } = sealed();
+    const heli = sim.addUnitType(HELI);
+    const h = sim.spawn(heli, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [h], x: fx.from(28.5), y: fx.from(8.5) });
+    const events = run(sim, 60 * TICKS_PER_SECOND);
+    expect(firedAtWall(events)).toBe(false);
+    for (const w of walls) expect(sim.structures.hp[w]).toBe(sim.structures.maxHp[w]);
+    expect(fx.toNumber(sim.state.posX[h])).toBeGreaterThan(16);
   });
 });

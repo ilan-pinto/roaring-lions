@@ -345,10 +345,14 @@ describe('GH-1167 S5: the 3D grass field on a node boot', { timeout: 15_000 }, (
     r.frame(1, 0);
     expect(priv.grassField).toBe(field); // spliced, not rebuilt
     const after = field.root.children as THREE.InstancedMesh[];
+    // GH-2007: the splice reaches 4 tiles now (2 for Catmull-Rom, 2 for the light-normal window), where it reached 2. The shanty is tiles 3..4, so its dirty
+    // tiles are 0..8 each way, one more tile for the grass cell's own margin (`GRASS_SPLICE_EXTRA_TILES`): cells 0 and 1 across, rows 0 and 1 down. The grid is 6 cells
+    // wide (48 tiles at 8): ids 0, 1, 6 and 7, by hand. It was cell 0 alone at radius 2 (tiles 1..6, plus one: 0..7, all in cell 0).
+    const TOUCHED = new Set([0, 1, 6, 7]);
     let same = 0;
     let fresh = 0;
     for (const m of after) {
-      if (m.userData.rlGrassCell === 0) {
+      if (TOUCHED.has(m.userData.rlGrassCell as number)) {
         expect(before.get(m.name)).not.toBe(m);
         fresh++;
       } else {
@@ -357,7 +361,7 @@ describe('GH-1167 S5: the 3D grass field on a node boot', { timeout: 15_000 }, (
       }
     }
     expect(fresh).toBeGreaterThan(0);
-    expect(same).toBe(before.size - [...before.values()].filter((m) => m.userData.rlGrassCell === 0).length);
+    expect(same).toBe(before.size - [...before.values()].filter((m) => TOUCHED.has(m.userData.rlGrassCell as number)).length);
     // The felled shanty leaves rubble (cover), where no clump grows; the cell's own bytes against a full plan are
     // `packages/app/src/grass-field-cells.test.ts`'s claim.
     expect(after.filter((m) => m.userData.rlGrassCell === 0).reduce((n, m) => n + m.count, 0)).toBeGreaterThan(cell0Before / 2);

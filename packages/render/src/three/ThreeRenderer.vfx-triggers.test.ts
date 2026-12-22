@@ -353,8 +353,8 @@ describe('a fire-support round draws by its profile (F-Q8)', () => {
     r.setQuiet(true);
     const before = priv(r).decalsPersistent.liveCount;
     r.onEvents([strike(shooter, 0), strike(shooter, 1)]);
-    // A crater and a scorch each: the world keeps them (quiet.ts).
-    expect(priv(r).decalsPersistent.liveCount - before).toBe(4);
+    // A crater, its ejecta blanket (GH-1892) and a scorch each: the world keeps them (quiet.ts).
+    expect(priv(r).decalsPersistent.liveCount - before).toBe(6);
     expect(log).toHaveLength(0);
     expect(r.debugSupport()).toMatchObject({ rings: 0, lights: 0 });
     expect(priv(r).hitStop.remainingMs).toBe(0);

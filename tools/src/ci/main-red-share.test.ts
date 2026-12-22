@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FILTERED_QUERY_CAP, RED_SHARE_TARGET, fetchRuns, ledgerLine, parseArgs, parseIso, redShare, utcDays, type WorkflowRun } from './main-red-share';
+import { FILTERED_QUERY_CAP, GH_CALL_TIMEOUT_MS, RED_SHARE_TARGET, fetchRuns, ghWithRetry, ledgerLine, parseArgs, parseIso, redShare, utcDays, type WorkflowRun } from './main-red-share';
 
 const NOW = Date.parse('2026-11-15T12:00:00Z');
 const ago = (days: number): string => new Date(NOW - days * 86_400_000).toISOString();
@@ -54,6 +55,18 @@ describe('ledgerLine', () => {
 
   it('an empty window says so', () => {
     expect(ledgerLine({ red: 0, green: 0, ignored: 2, share: null }, NOW, 7)).toContain('no finished `ci` run');
+  });
+});
+
+describe("the header's sample line is what ledgerLine prints (GH-2447)", () => {
+  it('reads the sample from the file header and matches ledgerLine on the same literal inputs: 2 red, 29 green, 7 days to 2026-11-15', () => {
+    const header = readFileSync(new URL('./main-red-share.ts', import.meta.url), 'utf8').split('\n');
+    const samples = header.filter((l) => l.startsWith('//   CI red share on main,'));
+    expect(samples).toHaveLength(1);
+    const sample = (samples[0] ?? '').slice('//   '.length);
+    expect(sample).toBe(ledgerLine({ red: 2, green: 29, ignored: 0, share: 2 / 31 }, Date.parse('2026-11-15T12:00:00Z'), 7));
+    // The literal it must be, so a change to ledgerLine and the header together still shows here.
+    expect(sample).toBe('CI red share on main, 7 days to 2026-11-15: 2 of 31 finished `ci` runs red (6.5%; target under 3%, over).');
   });
 });
 
@@ -180,5 +193,55 @@ describe('parseArgs', () => {
   it('refuses a days value out of range or not whole, and a now that is not a date', () => {
     for (const bad of ['--days=0', '--days=91', '--days=1.5', '--days=abc']) expect(typeof parseArgs([bad]), bad).toBe('string');
     expect(typeof parseArgs(['--now=yesterday'])).toBe('string');
+  });
+});
+
+describe('ghWithRetry rides out a passing outage, and nothing else (GH-1409: one 502 must not cost the weekly line)', () => {
+  /** What execFileSync throws: `gh api` puts "gh: <message> (HTTP <status>)" on stderr; a deadline or a missing binary sets `code`. */
+  const ghFailed = (stderr: string): Error => Object.assign(new Error(`Command failed: gh api\n${stderr}`), { status: 1, stderr });
+  const coded = (code: string): Error => Object.assign(new Error(`spawnSync gh ${code}`), { code, stderr: '' });
+  /** A `gh` that answers each call from `plan` in turn: a string is stdout, an Error is thrown. Records calls and sleeps. */
+  function fake(plan: (string | Error)[]) {
+    const sleeps: number[] = [];
+    let calls = 0;
+    const exec = (): string => {
+      const step = plan[calls++];
+      if (step instanceof Error) throw step;
+      return step ?? '';
+    };
+    return { sleeps, calls: () => calls, opts: { exec, sleep: (ms: number) => void sleeps.push(ms) } };
+  }
+
+  it('a 502 then an answer: the answer, after one 5 s wait', () => {
+    const f = fake([ghFailed('gh: Server Error (HTTP 502)\n'), '{"ok":1}']);
+    expect(ghWithRetry(['api', 'x'], f.opts)).toBe('{"ok":1}');
+    expect([f.calls(), f.sleeps]).toEqual([2, [5000]]);
+  });
+
+  it('a dropped connection, then a call past its deadline, then an answer: after 5 s and 10 s', () => {
+    const f = fake([ghFailed('error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n'), coded('ETIMEDOUT'), 'body']);
+    expect(ghWithRetry(['api', 'x'], f.opts)).toBe('body');
+    expect(f.sleeps).toEqual([5000, 10000]);
+  });
+
+  it('three 503s: throws after the third, naming the status and the tries', () => {
+    const f = fake([ghFailed('gh: Service Unavailable (HTTP 503)\n'), ghFailed('gh: Service Unavailable (HTTP 503)\n'), ghFailed('gh: Service Unavailable (HTTP 503)\n'), 'never']);
+    expect(() => ghWithRetry(['api', 'x'], f.opts)).toThrow(/HTTP 503[\s\S]*\(after 3 tries\)/);
+    expect([f.calls(), f.sleeps]).toEqual([3, [5000, 10000]]);
+  });
+
+  it('a 404, a 401 (bad credentials), a 403 and a missing gh fail at once, with no wait', () => {
+    for (const e of [ghFailed('gh: Not Found (HTTP 404)\n'), ghFailed('gh: Bad credentials (HTTP 401)\n'), ghFailed('gh: Resource not accessible by integration (HTTP 403)\n'), coded('ENOENT')]) {
+      const f = fake([e, 'never']);
+      expect(() => ghWithRetry(['api', 'x'], f.opts)).toThrow(e.message);
+      expect([f.calls(), f.sleeps.length], e.message).toEqual([1, 0]);
+    }
+  });
+
+  it('each gh call has a 60 s deadline, and fetchRuns goes through the retry by default', () => {
+    expect(GH_CALL_TIMEOUT_MS).toBe(60_000);
+    const src = readFileSync(new URL('./main-red-share.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/run: \(args: readonly string\[\]\) => string = ghWithRetry\)/);
+    expect(src).toMatch(/timeout: GH_CALL_TIMEOUT_MS/);
   });
 });

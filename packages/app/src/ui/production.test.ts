@@ -980,6 +980,22 @@ describe('destroy', () => {
   });
 });
 
+describe('the split corner star on a tile (GH-1994)', () => {
+  const fork = { track: 'firepower', pick: 2 as const, label: 'garage.branch.mbt_lavi.long_rod' };
+  it('splits the tile\'s corner star for a unit that owns a branch, and names it', () => {
+    const r = rig([dockUnit({ id: 'mbt_lavi', name: 'Lavi MBT', kit: 3, kitBranches: [fork] })]);
+    const sign = r.tile('mbt_lavi').querySelector<HTMLElement>(':scope > .rl-kit-icon');
+    expect(sign?.dataset.branch).toBe('2');
+    expect(sign?.querySelectorAll('path')).toHaveLength(4);
+    expect(sign?.getAttribute('aria-label')).toBe('Kit III, Long-rod round');
+  });
+  it('draws the same tile as before for no branch, an empty list, or a level 0 type', () => {
+    const plain = rig([dockUnit({ kit: 2 })]).tile('inf_squad').outerHTML;
+    expect(rig([dockUnit({ kit: 2, kitBranches: [] })]).tile('inf_squad').outerHTML).toBe(plain);
+    expect(rig([dockUnit({ kit: 0, kitBranches: [fork] })]).tile('inf_squad').querySelector('.rl-kit-icon')).toBeNull();
+  });
+});
+
 describe('the kit sign on a tile (WP-S3g plan 2b)', () => {
   it("signs a kitted type's tile with its level, as the tile's own child, and leaves the others alone", () => {
     const r = rig([

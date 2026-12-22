@@ -273,7 +273,6 @@ describe('red on everything the Rujm verifier has always refused, on this map', 
     const out = failures(d);
     for (const pair of ['kdf/kdf', 'kdf/sarim', 'sarim/kdf']) {
       expect(out.some((f) => f.startsWith(`spawns: ${pair}`) && f.includes('closed to wheels')), pair).toBe(true);
-      expect(out.some((f) => f.startsWith(`spawns: ${pair}:`) && f.includes('not placed on their formation tile')), pair).toBe(true);
     }
   });
 

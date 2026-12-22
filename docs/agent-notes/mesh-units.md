@@ -796,6 +796,7 @@ assertion that it STILL fails: the day its art lands the assertion goes red and 
 list compare the exact set). Adding a name is a design call. When you fix a team, delete its rows and give it a `HOLDS` entry
 (G3), and expect its G1 / G4 rows to be the first to go. The shared readers live in `mesh_figures.ts` and `mesh_hand_gates.ts`,
 which register no tests: a test file that exports a helper re-registers its tests in every importer.
+`tools/src/no-test-imports.test.ts` refuses a static import, re-export or literal `import()` of a test file, tracked or not yet added (GH-2411).
 
 `rebindVertices` makes the constructed failing input (a copy of a file with one bone's vertices moved to another); it throws
 if it moved nothing, so a mutation cannot silently be the shipped file.
@@ -1035,3 +1036,251 @@ no exemption.
 **Tests.** `gate-art.test.ts` (the layer on a fixture tree: angles, mirror, outward sign per type, rest composition, the frozen
 matrix, the sim clock, no allocation, no sim write, the missing-node report) and `ThreeRenderer.gate-art.test.ts` (the real
 `frame()`: clone stood up, template untouched, fallback to the proxy, wreck static).
+
+## Meshy's AI identifier in the shipped GLBs (GH-1422, 30 Nov 2026)
+
+Meshy's terms (19 Sep 2026, §2.4) ask that the machine-readable AI identifier survive. The raw
+download's `asset.generator` is that identifier; Blender and gltf-transform both overwrite it, so it
+rides in `asset.extras.rl_source_generator` (list) and `asset.extras.rl_meshy_tasks`.
+
+- **Source of record:** `art/meshy/source-generators.json`, one entry per Meshy-origin GLB in the
+  register (`docs/ASSET_PROVENANCE.md`). `python3 tools/meshy_identifier.py --update --raw-root <dir>`
+  adds missing entries and fills generators from raw downloads. It never overwrites, and its
+  resolution from register prose is a PROPOSAL: a person checks each entry and sets `verified: true`.
+- **Writer:** `pnpm identify:meshes` stamps every verified, complete entry into the JSON chunk of
+  `art/meshes/<f>` AND `assets/meshes/<f>`, copies the BIN chunk byte for byte (it throws if not),
+  prints the per-file proof, and updates that file's sha in `assets/meshes/manifest.json`, so
+  `encode:meshes --check` stays green. It also keeps `art-freshness.test.ts` green: every plate, kit plate,
+  close-up and portrait of the stamped unit that was current against the old bytes is pinned to the new hash in
+  `assets/ui/art-freshness-adopted.json` (`adoptionsFor`); a picture that was already stale stays stale. Commit
+  that file with the GLBs. `-- --check` changes nothing and exits 1 on anything missing.
+- **Order:** gltf-transform keeps `asset.extras` (encode, kit, hands, motion, gait, elbow, wreck,
+  damage). A Blender re-export does NOT: run `pnpm identify:meshes` after any re-export of a Meshy file.
+- **Gate:** `tools/src/meshy_identifier.test.ts` (in `pnpm test`): the manifest's keys equal the
+  register's Meshy-origin set; a verified entry's twins carry exactly its stamp; a pending entry
+  carries none; the pending count is a ratchet (151 on 30 Nov 2026, lower it, never raise it). Ten
+  one-line mutations, each red (PR for GH-1422).
+- **State on 30 Nov 2026:** 151 pending. The raw downloads live on the Mac and the art backup, not in
+  the cloud checkout; 71 entries have no resolvable source and carry a `todo` quoting the row.
+
+## A rigged team's geometry is held once, on the GPU (GH-2177)
+
+`ThreeRenderer.loadMeshUnit` ends every team template with `holdMeshTemplateOnGpu` (`units/mesh-geometry-hold.ts`). The
+figure's vertex arrays (position, normal, uv, skinIndex, skinWeight, index) are a JS copy of what the GPU holds, and nothing
+uploads again while the context lives: the geometry is static, and every ThreeRenderer parses its own
+GLBs (the menu host, the campaign board and each mission boot one, three's file cache is off), so no second renderer
+shares an array. `array-release.ts`'s `releaseAfterUpload` drops each array at its FIRST upload (`onUpload`, which three's
+WebGL backend calls; in 0.186.1 neither WebGPU backend does, so on the node path the arrays stay: no saving, no harm, pinned
+against the installed three in `array-release.test.ts` because a bump that started calling it would release them on a path with no
+restore listener). It arms the
+interleaved buffer once for a file with a byte stride, and records each size so `memory-inventory.ts` still counts the GPU's bytes.
+A type that never draws never uploads, so it keeps its arrays: the saving is per DRAWN team, not per loaded one.
+
+**A lost context that comes back is not terminal, and three re-uploads every attribute from `attribute.array` (GH-2177 B1).**
+`rebuildHeldOnContextRestore` is registered after three's own listener, next to the terrain's (`makeGlRenderer`): it gives every
+mesh in the scene that draws a held geometry an empty one (three skips a mesh with no position), and `reloadHeldMeshUnits` drops
+each held type (clones off the stage, templates disposed) and calls `loadMeshUnit` again with the arguments it filed in
+`meshUnitLoads`. The frames until the reload lands draw nothing for those figures and do not throw. The pins are
+`ThreeRenderer.held-restore.test.ts` (the renderer end to end) and the last `describe` of `mesh-geometry-hold.test.ts` (three's real
+renderer on `fake-gl.ts`, whose premise test shows the render throws without the listener).
+
+What read those arrays later, and where each now gets it:
+
+| reader | after the release |
+|---|---|
+| culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
+| a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| the infantry kit | merged into the geometry at template build, before the hold. |
+| `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
+
+**What a restore does NOT bring back.** A corpse or a showcase ragdoll already on stage is a clone of a held template: the restore
+empties its meshes (the same walk, `dropHeldGeometryFromDraw`) and does not rebuild it, because the reload rebuilds the TEAM, not
+the bodies that were dead when the context went. The same holds for vehicles since part 2 (GH-2177): every settled wreck already on
+the field (`meshWrecks`) is emptied and not rebuilt, and a vehicle caught mid-death-fade is dropped with its type and never settles.
+On a `dev` before the hold wrecks survived a restore, so this is new, though rare and low in severity. Rebuilding wrecks from the
+reloaded template would be the fix. They vanish and stay gone (`mesh-geometry-hold.test.ts`, "a ragdoll already on
+stage"). A dropped TYPE has no template, which is "not loaded yet", not the failed-mesh proxy: the proxy needs
+`meshFailures.has(id)`, which a reload never sets, so the type draws nothing until its load lands. And a type first loaded cold
+reloads with `cold: this.coldUnitTypes.has(id)`, not with the options it was first filed with: a warmed type has decoded its
+textures and must not decode them again (`ThreeRenderer.held-restore.test.ts`).
+
+### Vehicles (GH-2177 part 2)
+
+`loadVehicleMesh` ends with `holdVehicleTemplateOnGpu` (same file), after every reader that runs at load: the kit graft, the muzzle
+tip, the shroud bounds and the swarm merge. A swarm type (`drone_swarm`) is not held and its load is not filed: its batch merges new
+geometry out of the template, and the template's own geometry is never drawn. The restore reloads vehicles too (`vehicleLoads`,
+`unloadVehicleType`): the type comes off the stage whole BEFORE the new template is built, because an instanced draw would
+otherwise pick the old template's held geometry up again from the entities still standing.
+
+| reader | after the release |
+|---|---|
+| a clone's silhouette | `prepareMeshSilhouettes` at template time, with the death root LIFTED OUT as the renderer lifts it for `attachMeshSilhouette`. Not lifted, the wreck group (which shares its first geometry with the live hull's) evicts the live shell from `mergedGeometryCache` on every spawn, and the spawn reads the arrays. 18 of the 30 cases in `vehicle-geometry-hold.test.ts` go red without it. |
+| the knocked-out gun | `gun-out.ts` clones the `turret_metal` source at the first knock-out and bends the copy, so that geometry is NEVER released (0.00 to 0.13 MiB a hull, 0.64 on the technical). Its siblings are released: `mantletXOf` reads the box taken at hold time and recomputes only when there is none. |
+| an interleaved file | the barrel can share a buffer with a neighbour (`parseGlbHeadless`; the production Draco path gives plain attributes). Such a buffer is spared (`releaseAfterUpload`'s `spare`), whoever else draws it. |
+| the wreck | the `WRECK_` meshes upload when the death root is shown, and release then. |
+| the kit LOD | only the index in use at hold time is armed; the other keeps its array until swapped in (small). |
+
+`vehicle-geometry-hold.test.ts` draws every shipped vehicle file alive and dead, then spawns a clone after the arrays are gone and
+attaches its silhouette, culls it, boxes it and knocks its gun out.
+
+### Buildings (GH-2181)
+
+A building is held with a **CPU proxy**: `holdBuildingTemplateOnGpu` (same file; role `'standing'` or `'other'`) is called by
+`ThreeRenderer.loadBuildingMesh`, `loadBuildingWreckMesh` and `loadBuildingConstructionMesh` once every reader that runs at load has
+been through the template (the banner spot, the bounds, the instanced sets). A building's clone is read for triangles after its first
+draw by two readers, and only they (`units/building-geometry-read.ts`, the renderer calls them):
+
+| reader | what it needs | after the release |
+|---|---|---|
+| `surfaceAlong`: the surface a hole is cut on (`holeRoot`, `promoteToClone`, GH-1197 P4) | positions, index, groups, bounds | raycast through a VIEW geometry that shares the position attribute and the index and carries nothing else. three's `Mesh.raycast` interpolates a hit's `uv` and `normal` from the geometry when it has them (`Triangle.getInterpolatedAttribute`), so the plain raycast throws on a released geometry; the view runs three's own code, and the hit POINT, which is all a hole reads, is the same to the bit. |
+| `worldGeometryOf`: the rim and the roof cut (`keptWallOf`, `topFloorOf`) | positions, index | unchanged: both are kept. |
+| `Box3.setFromObject` (`roofYOf`, the hole's box, the garrison floors) | the geometry's box | `GLTFLoader` sets it from the accessors; `releaseAfterUpload` computes only a missing one. |
+
+So the **standing** template keeps each geometry's positions and index (46% of a standing file's bytes: 9.4 MiB of position and 3.4 of
+index in 27.6 across the shipped buildings) and releases the normals and the UVs at the first upload. Every other template (a LOD1 twin,
+a wreck, a construction site) is drawn and never read: a reader skips what is not alive and stands its clone from the standing template,
+so all of it goes. An interleaved file spares the whole buffer (a smaller saving, never a wrong one).
+
+**What it saves, honestly.** A geometry is released at its FIRST upload, so only what is DRAWN lets go. On `umm_zeitoun_4` (SwiftShader,
+10 s) the scene's buildings read 5.4 MiB held before and 3.7 after (`perf:memory`'s per-owner table), and the mission's ArrayBuffers
+fall by about 1.6 MiB. The 7.3 MiB under `templates: buildings` is the WRECK templates: loaded two frames after the deploy and uploaded at
+the first collapse of their type, which is the first time anything draws them, so they stay in the heap until then. Getting them out
+needs the wreck loaded at the first collapse, not at the deploy, and that changes the first collapse's frames (the billboard wreck
+draws until the mesh lands): its own slice, and a call for the lead.
+
+**A lost context restores IN PLACE, unlike a figure.** A building is world state: its holes (`buildingHoles`), its cut and its place in the
+instanced rows hang on the geometry objects, and a building that was dropped with its type would lose them. `restoreBuildingGeometry`
+keeps each template's `reparse` (the same load call, in `heldBuildingGeometry`, keyed `<type>:<role>`): on `webglcontextrestored` the
+meshes that draw a held building geometry are emptied (`dropHeldGeometryFromDraw` hands back what it emptied), every held file is parsed
+again, `patchBuildingGeometry` writes the released arrays into the SAME geometry objects after checking every shape (a mismatch applies
+nothing), and the meshes get their geometry back. A mesh stood up while the parse is in flight is taken out too
+(`holdBuildingMeshesOut`, while `buildingPending` is not empty). **The guard runs right before every draw** (`frame()`'s render call and
+the two ground photographs), not in `updateBuildingMeshes`: the cutaway's promotion, `grow()` and the settle stand meshes up after it, and a
+guard at the top of the building update let a late mesh reach the draw over a geometry with no arrays, one thrown frame per stand-up. A file
+that cannot be parsed, or parses to another shape, is given up on IN PLACE with a `console.error`: `neutraliseGeometry` takes every
+attribute, the index and the groups off the geometry objects themselves, so every holder draws nothing (a clone's mesh, an instanced set's
+`part.geometry`, a set that GROWS later and builds a new `InstancedMesh` on it, a LOD set), and `buildingPending` is emptied so the guard
+stops walking the scene. Swapping the geometry out of the meshes standing today misses the holders built later; an index left behind is
+drawn without a position. The pins are
+`building-geometry-hold.test.ts` (every shipped building file, byte-identical readers against the literals of the old code) and
+`ThreeRenderer.building-hold.test.ts` (the renderer end to end).
+
+One consequence worth knowing: a body's culling sphere is now the template's bind pose, not the pose of the first frame a
+clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
+`mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
+visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).
+
+## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
+
+The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the
+Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from `git show 13f667ff:art/meshes/sarim_rifles.glb`
+(the pre-motion file, `rl_motion.base`), always, so a rebuild is the whole chain and nothing is edited post hoc:
+
+    python3 tools/units/sarim_rifles_gear.py      # needs numpy + Pillow; writes the pre-motion art/meshes/sarim_rifles.glb
+    pnpm motion:meshes -- --id=sarim_rifles --base=13f667ff+sarim-gear
+    pnpm gait:meshes -- --id=sarim_rifles
+    pnpm encode:meshes
+    blender -b -P tools/units/save_sarim_rifles_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=sarim_rifles
+
+- ONE gear mesh: the rifle's `sling` (role `webbing`, 33 triangles a man), bound to the joint the rifle is on in the pre-motion file.
+  `MotionTeam.sling` (teams.ts) makes the motion pass rebind it to the weapon bone with the rifle (`apply-hold.ts`, which throws if
+  the count is wrong or a `sling` mesh meets a team with no flag) and keep it out of the hand (`handPoint(..., ignoreSling)`; `kit.py`'s
+  gloves are `webbing` on the forearm too, so the exclusion is per team). Two gates: `mesh_gait.test.ts` "the sarim_rifles sling rides
+  the rifle" (the dominant joint of every `webbing` vertex is `<man>_weapon`) and `mesh_rescue.test.ts` "the rifle sling is not the hand".
+- Everything else is PAINT on the body's own 2048 x 1024 atlas, UVs untouched: the Meshy plate carrier recoloured, its whole footprint, to
+  the olive ramp at its own luminance (so the MOLLE rows and slots stay), four magazine pockets and two 38 mm harness straps painted on
+  it. The importer weighted the back panel and the shoulder pads to the UPPER-ARM bones, so the footprint is by geometry (spine
+  triangles in the band, upper-arm triangles by their texel, the neck column only for its pads' orange); the keffiyeh drape is left.
+  The sling's one colour is a 16 px block in the atlas's black gutter, found by `find_gutter` (an 8 px margin clear of every island).
+- Why no belt, yoke or strap GEOMETRY (the reviews measured them): a belt on the pelvis floated 36 mm off the spine-bound hem at rest
+  (55 idle, 74 pinned) with the shirt through it, and the bake has its own belt; a yoke plate on the spine floated 38 mm or sank 26 mm
+  into the upper-arm-bound back panel; a strap over the shoulder floated 17.8 mm (bar 15) over the torn neck drape, and trimmed to the
+  bar it was patches. Paint cannot float. A thin "strap" or "belt" needs a body whose surface is one bone's.
+- The sling rides the rifle, so it takes the rifle's own dip in `fall` and `fallAlt`: the only `BACK_GEAR_UNDER` debt (GH-2658).
+- No hip bottle or satchel: a hip item clashed 5 to 32 mm and sat 8 to 141 mm under the ground in `fall`.
+- The three height builds are deferred: `crew_builds.check_team` refuses the plan's table (every man is under its 5% rule).
+
+Mask ownership (GH-2690 round 3): the carrier recolour only writes texels the carrier owns. `paint_body` builds an `others` mask from every triangle of every body mesh that is not a carrier triangle (corner texels included, since the importer's 72-triangle joint balls, the fists and elbows, pin their uvs to one texel) and restores them from the bake; `joint_ball_triangles` drops those balls from the carrier sets (two shoulder balls are spine-bound). A post-condition raises if any owned-elsewhere texel moved. The orange tips at the shoulders are keffiyeh-drape texels (hiding the keffiyeh mesh removes them), untouched.
+
+## Combat Engineers' firing-cable reel, apron, plate bag and forward fall (GH-2694, 20 Dec 2026, 0 credits)
+
+Numbers: `docs/superpowers/specs/2026-12-17-engineer-reel-apron-bag-numbers.md` (the lead's ruling of 20 Dec: Plan B, a graft on the shipped model,
+G1 forward fall, no Meshy). The Meshy source is gone, so the source is the importer's own scene, `art/src/units/demo_squad.blend`, which this change
+SAVES with its edits (never a GLB without its `.blend`). The chain, each step on the file the last wrote:
+
+    blender -b art/src/units/demo_squad.blend --python tools/units/demo_squad_reel.py -- art/meshes/demo_squad.glb --save   # G1 clips, the reel, rl_hands/rl_skinned stamped on the scene
+    pnpm motion:meshes -- --id=demo_squad --base=demo_squad.blend+reel
+    pnpm gait:meshes -- --id=demo_squad
+    blender -b -P tools/units/export_infantry_kit.py -- --team demo_squad ; pnpm kit:meshes -- --teams ; pnpm encode:meshes
+    blender -b -P tools/render_unit_portraits.py -- --only=demo_squad
+
+- **Reel.** `kit.cable_spool` (`metal`, 40 triangles, a 0.52 m octagon on edge) is replaced by a `webbing` mesh of 284 triangles: a CTS 100/200 m reel
+  at 1.00x (flange 0.300, 3 mm flanges 0.125 apart, drum 0.130, cable to 0.270, a U frame 0.175 deep of 20 mm square tubes with the handle over the top,
+  two 25 mm straps over the yoke), worn FLAT (axis fore-aft), rigid weight 1 on `demo_a_spine` (the lead's ruling of 20 Dec: it first hung on
+  demo_b's pelvis), centre 1.26 m up and 0.200 m across (disc y 1.11-1.41, z 0.05-0.35, all on the carrier), tilted 7.5 degrees top-back, nearest points 11 mm (carrier, radio
+  pouch), 12 (arm, `fall`), 48 (yoke); the straps run from the handle forward over the yoke to its top front. demo_a's plate bag has no drag handle (`Team.reel_figure`): the reel hangs over it. Every face is pinned to one of the team's five texels (olive.2 flanges, olive.3 rims and straps, shadow.0 cable (one dark tone, 21 Dec),
+  shadow.0 frame): no texture, no new material, draw calls unchanged. `inf_kit_parts.TEAMS["demo_squad"].prims`/`bank_prims`
+  say `webbing` (not `metal`), so the kit's fit and census see it as body.
+- **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall
+  (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +189 / +403 mm in `fall` / `wreck`, radio pack +242 / +507; the Opus review reads the reel +197 / +403); what is left under is the plate bag's
+  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE (the corpse lies on it): `WEAPON_UNDER` rows re-pinned, the sheet's D7.
+- **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
+  v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
+  narrower lateral coordinate (a plain lateral scale slid the wings into the thigh: demo_a kneelIn `groin_thigh` 92 against the ceiling 84), 15 mm binding
+  3 mm proud, a 0.20 x 0.035 flap with a fold groove, 2 x 3 slots, two tie loops (406 triangles, `DEMO_PART_TRIS` groin 440). Bag: a 15 mm binding up the
+  sides and along the hem (an OPEN U, `BAG_SIDE_RUN` 0.14 m under the collar: the sheet's closed ring put 4-8 forearm and upper-arm edges over demo_a's pierce
+  ceilings, so its top run and upper sides are dropped), a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the
+  0.345 m bag has no room for real PALS gaps), a loop panel, a back drag handle. Rule the pierce ratchet taught: a part added on a shell must not add pierce
+  edges, and the cause is rarely the thick part: bisect by switching features off, never by thinning them.
+- **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
+  the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
+  in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
+- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises to 0.29 m and rests
+  there: he is propped on his toes and on the carbine, which is why `WEAPON_UNDER` reads foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm.
+  Yahalom's `wreckAlt` does the same, so it is the capture, not this team's graft.
+- **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
+  instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
+  pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.
+
+## Yahalom Engineers die forward only (GH-2800, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
+
+`yahalom_squad`'s `fall` is the engineer capture's forward fall and `wreck` its last frame (`mocap.CAPTURED["yahalom_squad"]`: `death_from={"fall": "fallAlt"}`, `drop_alt=True`, which
+`build_deaths` honours by building no `fallAlt`/`wreckAlt` pair). With no `wreckAlt` in the file, `pickDeathClips` names `fall`/`wreck` for every entity: no runtime change, no other
+team's bytes or pick moves. The chain, on the saved scene (`art/src/units/yahalom_squad.blend` now carries the forward clips and the importer's `rl_hands`/`rl_gear`/`rl_skinned`):
+
+    RL_BLEND_SOURCE_ROOT=$PWD blender -b art/src/units/yahalom_squad.blend --python tools/units/yahalom_forward_fall.py -- art/meshes/yahalom_squad.glb --shipped <the old art GLB> --save
+    pnpm motion:meshes -- --id=yahalom_squad --base="working tree"      # with the Nov-18 tooling, see below
+    pnpm gait:meshes -- --id=yahalom_squad
+    blender -b -P tools/units/export_infantry_kit.py -- --team yahalom_squad ; pnpm kit:meshes -- --teams ; pnpm encode:meshes
+    PATH=<venv>:$PATH blender -b -P tools/render_unit_portraits.py -- --only=yahalom_squad     # needs PIL
+
+`yahalom_squad` is not in `ELBOW_FIGURES`. **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/{apply-hold,hands,hold,kneel,teams}.ts`,
+swapped in for the two runs and put back), so every living clip and `down` is byte-identical to what shipped (the 12 clips compared accessor by accessor: only `fall` and `wreck` differ). Re-running
+the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted grip (GH-1573, the `PENDING_REBUILD` row, which therefore stays) and move his arms in every living clip: it read
+13 pierce rows over their ceilings (`test_inf_kit_pierce.py`: yah_b upper/forearm/hand, up to +20 edges), his support fist 0.1022 against floors of 0.12 / 0.12 / 0.11 and 2 gear samples in `move`
+(`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
+Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
+suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck` (the forward fall puts the carbine under the body). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58), hidden under the body. The GH-2694 pelvis hover now comes with every Yahalom death, not half: the corpse rests about 0.29 m up, propped on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
+
+## Militia Cell base gear (GH-2799, 21 Dec 2026, Route B, 0 Meshy credits)
+
+Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
+
+    python3 tools/units/militia_cell_gear.py      # numpy + Pillow; writes the pre-motion art/meshes/militia_cell.glb from `git show 13f667ff:`
+    pnpm motion:meshes -- --id=militia_cell --base=13f667ff+militia-gear
+    pnpm gait:meshes -- --id=militia_cell
+    pnpm encode:meshes
+    blender -b -P tools/units/save_militia_cell_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=militia_cell
+
+- The carrier is recoloured to `ramps.dust[5]` (#806032, faded dust-brown) at its own luminance, with the sibling's painted rig, as coded: four magazine pockets (flaps, stitching, a gunmetal[3] toggle) and two 38 mm shoulder harness straps, front and back (no pouch pair, no cross-strap); the sling
+  is `ramps.dust[5]` too. `dust[4]` (#96703C) was tried first and failed `mesh_fragments.test.ts` G2 (5-triangle pieces on `mil0_spine`, Lab 56/10/38, 6.7 from the KDF claw literal
+  (54, 16, 40)): the carrier tone must stay more than 10 deltaE from the claw literals.
+- The militia's CORPSE (`death_root`, 554 triangles a man) samples 75,643 texels of the carrier's footprint (the sibling's file shares 0 such texels with a corpse). Those texels
+  are not another part's, so the ownership mask treats them by a looser texel test (`CARRIER_CORPSE_SAT`, `CARRIER_CORPSE_DARK`) instead of excluding them (excluding them left 40% of the
+  living carrier unpainted) or forcing them (the dead man's non-carrier texels would move). The post-condition now covers `others | keep_corpse`.
+- **The "33 triangles a man" in the GH-2690 notes is a log artefact** (`nt // 9`). A sling is 100 triangles a man (sarim_rifles 300 for 3 men, militia_cell 200 for 2; 200 vertices a man).
+- `wreck` scale-hides the rifle with the living men, so the sling reads nothing there: `BACK_GEAR['militia_cell.glb'].undrawnIn = ['wreck']`. `down` keeps the dropped rifle and the sling at or above the ground. No debt line.
+- The gear script's guards (GH-2799 review): it LOGS the texels its clamp undid (7,945, the grown edge of a painted triangle) and fails above `SPILL_CEILING` 8,200, because the clamp
+  itself hides a paint that spills onto a fist; and its post-condition compares the finished atlas with the bake after the last write (pin blocks, which deliberately take a pinned
+  texel's own colour, are skipped).

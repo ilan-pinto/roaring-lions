@@ -75,6 +75,36 @@
       "id": "crest-reticle",
       "family": "crest",
       "label": "avatar.preset.crest-reticle"
+    },
+    {
+      "id": "crest-ariim-roundel",
+      "family": "shelf",
+      "cosmetic": "crest_ariim_roundel"
+    },
+    {
+      "id": "crest-ariim-shield",
+      "family": "shelf",
+      "cosmetic": "crest_ariim_shield"
+    },
+    {
+      "id": "crest-ariim-tab",
+      "family": "shelf",
+      "cosmetic": "crest_ariim_tab"
+    },
+    {
+      "id": "crest-front-marj",
+      "family": "shelf",
+      "cosmetic": "crest_front_marj"
+    },
+    {
+      "id": "crest-front-sur",
+      "family": "shelf",
+      "cosmetic": "crest_front_sur"
+    },
+    {
+      "id": "crest-front-naharin",
+      "family": "shelf",
+      "cosmetic": "crest_front_naharin"
     }
   ]
 }

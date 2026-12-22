@@ -28,7 +28,7 @@ import { Sim, TICKS_PER_SECOND, type SimEvent } from '../../packages/sim/src/sim
 import { MissionRuntime, type MissionEvent, type MissionJson } from '../../packages/sim/src/mission';
 import { applyIntent, type PlayerIntent } from '../../packages/app/src/input/intents';
 import { fireState, type FireState } from '../../packages/app/src/ui/fire-state';
-import { advance, initTutorial, type StepJson, type TutorialState } from '../../packages/app/src/tutorial/runtime';
+import { advance, fieldCensus, initTutorial, type PredicateJson, type StepJson, type TutorialInput, type TutorialState } from '../../packages/app/src/tutorial/runtime';
 
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
 const steps = (tutorials as Record<string, { steps: StepJson[] }>).beit_sahwan_0.steps;
@@ -380,5 +380,188 @@ describe('tutorial beat 6 in the world (PA-12, GH-420)', () => {
     const took = runBeat(w, tut, id, 60, (t) => hoverNext(w, squad, t, ++k)?.tut ?? t);
     expect(w.fires.some((f) => f.shooter === squad), 'the control squad never fired, so it proves nothing').toBe(true);
     expect(took).toBeNull();
+  });
+});
+
+/** `main.ts`'s tutorial intent listener hands the reducer this lookup (GH-2077): the take-command beat waits for the squad, so a select
+ *  heard without it never matches. The same expression, over the world's own sim. */
+function typeIdOfIn(w: World): (entity: number) => string {
+  return (id) => w.sim.unitTypes[w.sim.state.typeIdx[id]]?.id ?? '';
+}
+
+/** GH-1408: a player who FIGHTS before reading. Beats 1-4 as a player plays them
+ *  (look, select, order, the first contact), then every enemy the squad can
+ *  name is attacked in turn, with the cursor never held on one: the range is
+ *  empty before the four panel readings of beat 5 were ever taken. The census is
+ *  fed to the reducer every tick, as `main.ts` does. Returns the beats seen. */
+function fighterFirst(stepList: readonly StepJson[], seed: number, seconds: number): { beats: string[]; alive: number; spawned: number } {
+  const w = world(undefined, seed);
+  const squad = w.ids('inf_squad')[0];
+  let tut = initTutorial(stepList, 0);
+  w.sim.queueCommand({ kind: 'attackMove', ids: [squad], x: fx.from(26), y: fx.from(24) });
+  const beats: string[] = [];
+  const census = (): TutorialInput => fieldCensus(w.sim.state.side, w.sim.state.alive, w.sim.entityCount, (id) => w.sim.isDown(id));
+  for (let k = 0; k < seconds * TICKS_PER_SECOND; k++) {
+    if (k === 0) tut = advance(tut, { kind: 'camera', tilesFromStart: 9 }, 0);
+    tut = step(w, tut);
+    const now = w.sim.tickCount * MS_PER_TICK;
+    if (tut.index === 1) tut = advance(tut, { kind: 'intent', intent: { kind: 'select', ids: [squad], via: 'click' } as PlayerIntent, typeIdOf: typeIdOfIn(w) }, now);
+    if (tut.index === 2) tut = advance(tut, { kind: 'intent', intent: { kind: 'order', ids: [squad], verb: 'attackMove', append: false } as unknown as PlayerIntent }, now);
+    tut = advance(tut, census(), now);
+    const id = tut.done ? 'done' : tut.steps[tut.index].id;
+    if (beats[beats.length - 1] !== id) beats.push(id);
+    if (w.sim.tickCount % (2 * TICKS_PER_SECOND) === 0) {
+      const en = livingEnemies(w);
+      const named = en.filter((e) => w.sim.canFocus(squad, e) && w.sim.focusHurts(squad, e));
+      if (named.length > 0) w.sim.queueCommand({ kind: 'attack', ids: [squad], target: named[0] });
+      else if (en.length > 0) w.sim.queueCommand({ kind: 'attackMove', ids: [squad], x: w.sim.state.posX[en[0]], y: w.sim.state.posY[en[0]] });
+    }
+  }
+  const c = census() as { alive: number; spawned: number };
+  return { beats, alive: c.alive, spawned: c.spawned };
+}
+
+/** The shipped steps with every `field` leaf made unsatisfiable: today's data
+ *  shape, for the control. */
+function withoutField(list: readonly StepJson[]): StepJson[] {
+  const strip = (p: PredicateJson): PredicateJson =>
+    p.kind === 'field' ? { kind: 'elapsed_s', seconds: 1e9 } : p.of ? { ...p, of: p.of.map(strip) } : p;
+  return list.map((st) => ({ ...st, await: strip(st.await) }));
+}
+
+describe('the take-command beat in the real tutorial world (GH-2077)', () => {
+  const at1 = (): { w: World; tut: TutorialState; squad: number } => {
+    const w = world(undefined, 424242);
+    const squad = w.ids('inf_squad')[0];
+    let tut = initTutorial(steps, 0);
+    tut = advance(tut, { kind: 'camera', tilesFromStart: 9 }, 0);
+    expect(tut.index, 'the camera beat did not release').toBe(1);
+    return { w, tut, squad };
+  };
+  const click = (w: World, tut: TutorialState, ids: number[]): TutorialState =>
+    advance(tut, { kind: 'intent', intent: { kind: 'select', ids, via: 'click' } as PlayerIntent, typeIdOf: typeIdOfIn(w) }, 1000);
+
+  it('a click on the squad clears it', () => {
+    const { w, tut, squad } = at1();
+    expect(click(w, tut, [squad]).index).toBe(2);
+  });
+  it('a click on empty ground does not', () => {
+    const { w, tut } = at1();
+    expect(click(w, tut, []).index).toBe(1);
+  });
+});
+
+describe('tutorial beats 5 and 6 when the range is cleared first (GH-1408)', () => {
+  // Seed 424242 kills all seven enemies the mission fields by 349 s.
+  const SECONDS = 900;
+
+  it.each([424242, 1, 2, 3])('seed %i: a player who clears the range before reading it is not stuck on its lessons', (seed) => {
+    const r = fighterFirst(steps, seed, SECONDS);
+    expect(r.alive, 'the world never emptied, so this proves nothing').toBe(0);
+    expect(r.spawned).toBeGreaterThanOrEqual(5);
+    expect(r.beats).toContain('read_before_you_fire');
+    expect(r.beats, 'beat 5 never released the player: no enemy left to hover').toContain('identify_then_shoot');
+    expect(r.beats, 'beat 6 never released the player: no enemy left to hover').toContain('use_the_ground');
+  });
+
+  it('control: the same player on steps with no field leaf is still on beat 5', () => {
+    const r = fighterFirst(withoutField(steps), 424242, SECONDS);
+    expect(r.alive).toBe(0);
+    expect(r.beats[r.beats.length - 1]).toBe('read_before_you_fire');
+  });
+});
+
+/** GH-2650: a player who fights all the way to the clinic. Every squad
+ *  attack-moves through the field and the range, into the refuge (which
+ *  delivers the mortar and spawns the clinic pair), then onto the clinic pair.
+ *  Beat 12 opens on the first evacuation, as beat 11 hands it over, and the
+ *  player then does what it says: holds the mortar. The census is fed every
+ *  tick, as `main.ts` does. Returns how long beat 12 took (null: it never
+ *  cleared), and the census and the living enemies when it ended. */
+function clinicFirst(stepList: readonly StepJson[], seed: number, seconds: number): { took: number | null; alive: number; billed: boolean; down: number } {
+  const w = world(undefined, seed);
+  const go = (x: number, y: number): void => w.sim.queueCommand({ kind: 'attackMove', ids: w.ids('inf_squad'), x: fx.from(x), y: fx.from(y) });
+  const at = (s: number): void => until(w, () => w.sim.tickCount >= s * TICKS_PER_SECOND, s);
+  go(26, 24);
+  at(40);
+  go(18, 22);
+  at(70);
+  go(29.5, 18.5);
+  at(120);
+  go(16.5, 15.5);
+  at(160);
+  go(23, 39);
+  let onClinic = false;
+  let evacuated = false;
+  for (let k = 0; k < 400 * TICKS_PER_SECOND && !evacuated; k++) {
+    evacuated = tickOnly(w).missionEvents.some((me) => me.kind === 'evacuated');
+    if (!onClinic && w.ids('digger_crew', 1).some((e) => w.sim.state.posY[e] > fx.from(33))) {
+      go(33.5, 35.5);
+      onClinic = true;
+    }
+  }
+  if (!evacuated) throw new Error('nobody reached the refuge: beat 12 never opened');
+  const mortar = w.ids('mortar_team')[0];
+  if (mortar === undefined) throw new Error('the mortar never arrived');
+  const scoreAtOpen = w.rt.roeScore;
+  let tut: TutorialState = { ...openAt('what_a_shot_costs', w.sim.tickCount * MS_PER_TICK), steps: stepList };
+  w.sim.queueCommand({ kind: 'halt', ids: [mortar] });
+  tut = advance(tut, { kind: 'intent', intent: { kind: 'halt', ids: [mortar] } }, w.sim.tickCount * MS_PER_TICK);
+  const census = (): TutorialInput => fieldCensus(w.sim.state.side, w.sim.state.alive, w.sim.entityCount, (id) => w.sim.isDown(id));
+  const took = runBeat(w, tut, 'what_a_shot_costs', seconds, (t) => advance(t, census(), w.sim.tickCount * MS_PER_TICK));
+  // Down: enemies still living but out of the fight (`sim.isDown`, a wounded man) when it ended; the census leaves them out of `alive`.
+  let down = 0;
+  for (let i = 0; i < w.sim.entityCount; i++) if (w.sim.state.side[i] === 1 && w.sim.state.alive[i] === 1 && w.sim.isDown(i)) down++;
+  // Billed: a Conduct deduction landed while the beat was open (the score only falls on a `roe` event).
+  return { took, alive: (census() as { alive: number }).alive, billed: w.rt.roeScore < scoreAtOpen, down };
+}
+
+describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
+  // Measured: 424242 and 12 starve on the shipped data before this change (the
+  // squads kill the clinic pair before the held mortar bills a round, and 12
+  // has only a wounded man left when the beat opens); with the field leaf they
+  // clear in 94.6 s and 49.9 s. 1 and 20 still clear on the mortar's own bill.
+  const SECONDS = 300;
+
+  it.each([424242, 12])('seed %i: a player who empties the clinic is released once no enemy is left', (seed) => {
+    const r = clinicFirst(steps, seed, SECONDS);
+    expect(r.took, 'beat 12 never released the player: nothing left for the mortar to bill').not.toBeNull();
+    expect(r.alive, 'it cleared with an enemy alive, so the field leaf proves nothing here').toBe(0);
+    expect(r.billed, 'a round was billed, so it may have ended on the roe event, not the field').toBe(false);
+  });
+
+  it.each([1, 20])('seed %i: with enemies left by the clinic the mortar\'s own bill still ends it', (seed) => {
+    const r = clinicFirst(steps, seed, SECONDS);
+    expect(r.took).not.toBeNull();
+    expect(r.billed, 'the beat ended without a billed round').toBe(true);
+    expect(r.alive, 'the field was empty, so the field leaf may have ended it').toBeGreaterThan(0);
+  });
+
+  // GH-2683: a wounded man is DOWN (`sim.isDown`): nothing may fire on him and he never gets up, yet dev's census counted
+  // him alive, so he held the beat until he bled out (up to 60 s), under the nudge to hold the mortar. Measured over 20 seeds,
+  // dev's census against this one: 10 released at 109.75 s against 49.8 s, 9 at 154.8 against 94.85, 424242 at 94.55 against
+  // 75.45, every other seed the same (12 is held by a live digger crew on the range, not by its wounded). Pinned as a fact,
+  // not a time: the beat ends while a wounded man is still down, which dev's census can never do.
+  it('seed 10: the beat releases while a wounded man is still down: he no longer holds it until he bleeds out', () => {
+    const r = clinicFirst(steps, 10, SECONDS);
+    expect(r.took, 'beat 12 never released the player').not.toBeNull();
+    expect(r.alive).toBe(0);
+    expect(r.down, 'no wounded man was down when it released, so this seed proves nothing about him').toBeGreaterThan(0);
+    expect(r.billed).toBe(false);
+  });
+
+  it('control: the same player on steps with no field leaf is never released', () => {
+    const r = clinicFirst(withoutField(steps), 424242, SECONDS);
+    expect(r.alive).toBe(0);
+    expect(r.took).toBeNull();
+  });
+});
+
+describe('the app feeds the field census to the tutorial (GH-1408)', () => {
+  it('main.ts reads the sim side and alive columns into the reducer every tutorial tick', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../packages/app/src/main.ts', import.meta.url), 'utf8');
+    // GH-2683: with the sim's own down read, so a wounded man is not counted as alive.
+    expect(src).toMatch(/advance\(\s*tut,\s*fieldCensus\(sim\.state\.side,\s*sim\.state\.alive,\s*sim\.entityCount,\s*\(id\)\s*=>\s*sim\.isDown\(id\)\)/);
   });
 });

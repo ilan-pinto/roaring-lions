@@ -144,14 +144,20 @@ describe('the figures PR 1001 and this PR quote, from the shipped and staged map
     expect(centreBill(ms, 48, 48).perPass).toBe(694_926);
   });
 
-  it('the Milh Flats (large) redo, which PR 1001 measured at +3.4 ms: its centre window is 2.43 M a pass, 1.73 M over the control, 5.2 M a frame', () => {
+  it('the Milh Flats (large) redo, which PR 1001 measured at +3.4 ms: its centre window was 2.43 M a pass with its ditch ring, 1.73 M over the control, 5.2 M a frame; GH-2017 made the ring boulders', () => {
     const ms = meshesOf(JSON.parse(readFileSync(join(ROOT, 'docs', 'campaign', 'staged_maps', 'milh_flats_l_redo', 'map.json'), 'utf8')) as MapJson);
     const centre = centreBill(ms, 96, 48);
     expect(billOf(ms).byType.wall.meshes).toBe(172);
-    expect(billOf(ms).byType.ditch.meshes).toBe(44);
-    // the claim itself: (centre - control) x 3 passes is PR 1001's 5.2 M extra triangles, to two digits
-    expect((PASSES * (centre.perPass - 694_926)) / 1e6).toBeCloseTo(5.2, 1);
-    expect(msOf(PASSES * (centre.perPass - 694_926))).toBeCloseTo(3.4, 0); // +3.40 ms measured
+    // GH-2017: the ring's 44 tiles are `b` now (the same mask, drawn as boulders, which this counter does not count), so none is a ditch
+    expect(billOf(ms).byType.ditch).toBeUndefined();
+    // the claim itself, with the ring's 44 ditch segments put back (a LITERAL 44 x 38,240, so the ring cannot be read off the map it
+    // is being checked against): (centre - control) x 3 passes is PR 1001's 5.2 M extra triangles, to two digits
+    const withDitchRing = centre.perPass + 44 * 38_240;
+    expect((PASSES * (withDitchRing - 694_926)) / 1e6).toBeCloseTo(5.2, 1);
+    expect(msOf(PASSES * (withDitchRing - 694_926))).toBeCloseTo(3.4, 0); // +3.40 ms measured
+    // and what the redo draws now: 747k a pass at the centre, 52k over the control (it was 1.73 M over)
+    expect(centre.perPass).toBeGreaterThan(740_000);
+    expect(centre.perPass).toBeLessThan(755_000);
   });
 
   it('parseMap and meshesOf agree on how many structures a map has', () => {

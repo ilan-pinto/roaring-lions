@@ -33,15 +33,31 @@ export function demoLeaveFor(req: Pick<RouteRequest, 'name' | 'params' | 'query'
  * mounts nothing and leaves softly, once the router has finished this mount, with a replacing navigation (the pattern
  * `/profile` uses with accounts off): no error card, no history entry left behind to come back to.
  */
-export function gateDemoRoutes(defs: readonly RouteDef[], leave: (href: string) => void, cut: DemoCut = demoCut()): RouteDef[] {
+export function gateDemoRoutes(
+  defs: readonly RouteDef[],
+  leave: (href: string) => void,
+  cut: DemoCut = demoCut(),
+  explain?: DemoExplain
+): RouteDef[] {
   if (cut === null) return [...defs];
   return defs.map((d) => ({
     ...d,
     mount: (host: HTMLElement, req: RouteRequest) => {
       const to = demoLeaveFor(req, cut);
       if (to === null) return d.mount(host, req);
+      // GH-2047: the browser demo says why instead of leaving silently. A route it explains has no versus URL to spare, so
+      // only the mission, briefing and free-play routes reach here (`demoLeaveFor` returns null for a room).
+      const shown = explain?.(host, req, to);
+      if (shown !== undefined) return shown;
       queueMicrotask(() => leave(to));
       return () => {};
     },
   }));
 }
+
+/**
+ * What the browser demo mounts in place of a route outside its cut: a screen that says why and offers the full game, or
+ * undefined to fall back to the silent leave. `to` is where the silent leave would have gone (the campaign board for a
+ * mission, the menu for Free play).
+ */
+export type DemoExplain = (host: HTMLElement, req: Pick<RouteRequest, 'name' | 'params' | 'query'>, to: string) => ReturnType<RouteDef['mount']> | undefined;

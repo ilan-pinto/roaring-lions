@@ -15,6 +15,11 @@ describe('the privacy page', () => {
     }
   });
 
+  it('GH-2901: rate limiting says an IPv6 address is hashed on its network, so a reader knows every address in it counts as one', () => {
+    const html = renderPrivacy(fixtureValues);
+    expect(html).toContain("For an IPv6 address it is a hash of the address's network (its first half), so every address in that network counts as one.");
+  });
+
   it('A2-32 names_the_a2_data: the coin journal, the save slots, the device id and 30 days', () => {
     const html = renderPrivacy(fixtureValues);
     for (const m of ['coin journal', 'save slots', 'device id', '30 days']) expect(html, m).toContain(m);
@@ -78,7 +83,7 @@ describe('the privacy page', () => {
     for (const m of ['Google', 'do not ask Google for your email', "third-party access page", 'We hold no Google token', '"openid" scope only', 'SteamID', 'Sign-in through Steam is paused']) expect(html, m).toContain(m);
     const never = html.split('What is never stored')[1]?.split('</ul>')[0] ?? '';
     expect(never).toContain('Google email address, name and profile picture');
-    expect(PRIVACY_UPDATED).toBe('2026-11-16');
+    expect(PRIVACY_UPDATED).toBe('2026-12-21');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence
   });
 
   // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.
@@ -92,6 +97,20 @@ describe('the privacy page', () => {
     const html = renderPrivacy(fixtureValues);
     const team = html.split('What the team can see')[1]?.split('<h2>')[0] ?? '';
     for (const m of ['can view your display name, Player ID, balances and their history', 'can correct your coin or credit balance', 'Every view and every change is logged with the reason', 'the change appears in your export', 'never includes your Google or Steam account number', 'A log of views is kept for 180 days']) expect(team, m).toContain(m);
+  });
+
+  it('GH-2877 names_the_queue_lock: what is kept, that it is a keyed hash, its term, that it outlives a deletion, and the report', () => {
+    const html = renderPrivacy(fixtureValues);
+    const queue = html.split('Public matches, reports and queue locks')[1]?.split('<h2>')[0] ?? '';
+    for (const m of [
+      'a record of each public room made for you (a keyed hash of your account', 'until shortly after the end of that day (UTC)', 'Your connecting address is not written down with them', 'for one hour a cooldown',
+      'You can report another member', 'nothing that names you', 'never posted to GitHub', 'after 180 days the reported Player ID and your note are removed',
+      'lock their sign-in identity out of the public queue', '30 days for a first lock', 'no longer than 365',
+      'a keyed hash of the sign-in identity', 'a secret only the server holds', 'even if the account is deleted', 'within two days after its term ends',
+      'A started-count row is kept', 'a keyed hash and a number, kept for up to 180 days', 'the passkey\'s identifier',
+    ]) expect(queue, m).toContain(m);
+    expect(queue, 'S1: the lock is not the one thing that outlives a deletion').not.toContain('the one thing that outlives');
+    expect(queue, 'GH-2892, the lead\'s ruling of 21 Dec: no per-address count is kept, so the page claims none').not.toContain('that address played');
   });
 
   it('escapes the contact', () => {

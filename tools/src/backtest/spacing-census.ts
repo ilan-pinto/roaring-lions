@@ -30,8 +30,6 @@
 // `sepDiag` counts only participants (a type with a footprint). Today that is vehicles, so the foot valve and contact
 // counts read zero until S5c. That zero is a reading, not a gap in the instrument; the circles arm of the choke probe
 // is where the foot valve is visible now.
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { FORMATION_CLASSES, MissionRuntime, Sim, TICKS_PER_SECOND, fx, type Command, type UnitType, type UnitTypeJson } from '@lions/sim';
 import { applyTerrain, parseMap, roadMaskOf, units, type MapId } from '@lions/data';
@@ -43,7 +41,9 @@ import { sandboxSpawns } from '../../../packages/app/src/sandbox-spawn';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { layoutOf, world as versusWorld } from './versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------------------------
 // Geometry (float: this file is a tool, never the sim).
@@ -369,11 +369,12 @@ export function freePlayStart(mapId: string, seed = 424242): Start {
 export function versusStart(mapId: string, arrangement: readonly [Faction, Faction], seed = 424242): Start {
   const w = versusWorld(mapId as MapId, seed);
   const { factions, ends } = layoutOf(arrangement);
-  versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), factions, ends);
+  // GH-1360 S4: the room's own call, with the ground its camps and win modes keep clear (`buildMatchWorld` passes the same set).
+  versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), factions, ends, [undefined, undefined], roomReserved(w.map, arrangement));
   return { name: `${mapId} ${arrangement[0]}/${arrangement[1]}`, group: 'versus', sim: w.sim, garrisonIds: new Set() };
 }
 
-/** The versus cells the lobby offers: every fair map as a mirror, and both spawn orders where a KDF-vs-Sarim pairing is allowed (13 cells). */
+/** The versus cells the lobby offers: every fair map as a mirror, and both spawn orders where a KDF-vs-Sarim pairing is allowed (14 cells since GH-2003: The Long Crest is the eighth fair map, a mirror only). */
 export function versusCells(): { map: string; arrangement: [Faction, Faction] }[] {
   const out: { map: string; arrangement: [Faction, Faction] }[] = [];
   for (const map of VERSUS_FAIR_MAPS) {
@@ -951,7 +952,7 @@ async function main(): Promise<void> {
   if (jsonPath !== undefined) writeFileSync(jsonPath, JSON.stringify(json, null, 1));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e: unknown) => {
     console.error(e);
     process.exitCode = 1;

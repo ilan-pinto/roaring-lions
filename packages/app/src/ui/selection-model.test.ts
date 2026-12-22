@@ -20,16 +20,15 @@ import {
 } from './selection-model';
 
 /** A lone rifleman: nothing aboard, nothing carried, standing still. */
+/** A transport here is an ordinary one (a Namer, a Yanshuf) unless a test says otherwise: the mount
+ *  counts follow the transport counts when the test leaves them out (GH-2201). */
 function facts(over: Partial<SelectionFacts> = {}): SelectionFacts {
+  const base = { count: 1, underway: 0, smokers: 0, carriers: 0, slots: 0, aboard: 0, riders: 0, ...over };
   return {
-    count: 1,
-    underway: 0,
-    smokers: 0,
-    carriers: 0,
-    slots: 0,
-    aboard: 0,
-    riders: 0,
-    ...over,
+    ...base,
+    mountCarriers: over.mountCarriers ?? base.carriers,
+    mountSlots: over.mountSlots ?? base.slots,
+    mountAboard: over.mountAboard ?? base.aboard,
   };
 }
 
@@ -61,6 +60,16 @@ describe('order row — which orders are offered at all', () => {
     expect(ids(facts({ riders: 4 }))).toEqual(['attackMove', 'move', 'patrol', 'halt']);
     expect(ids(facts({ carriers: 1, slots: 8 }))).toContain('load');
     expect(ids(facts({ carriers: 1, slots: 8 }))).toContain('unload');
+  });
+
+  it('omits load for a carrier that takes only the wounded, keeps its unload, and counts only mount seats (GH-2201)', () => {
+    // A medevac (4 seats, wounded only) with two rifle squads: the `g` key answers "needs a transport".
+    const medevac = facts({ carriers: 1, slots: 4, riders: 2, mountCarriers: 0, mountSlots: 0, mountAboard: 0 });
+    expect(ids(medevac)).not.toContain('load');
+    expect(ids(medevac)).toContain('unload');
+    // With a Namer beside it, Load counts the Namer's 5 seats, not 9.
+    const both = orderRow(facts({ carriers: 2, slots: 9, aboard: 1, riders: 2, mountCarriers: 1, mountSlots: 5, mountAboard: 0 }), null);
+    expect(both.find((o) => o.id === 'load')?.capacity).toBe('0/5');
   });
 
   it('keeps the spec order regardless of which orders survive', () => {

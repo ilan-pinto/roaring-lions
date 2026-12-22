@@ -13,12 +13,13 @@ import { fx, MED_TO_WOUNDED, type Command } from '@lions/sim';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import {
   CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, SEEDS_DEFAULT,
-  MEDIC_STATION_BACK_TILES, MEDIC_STATION_SLACK_TILES, RESCUE_BUY_DEFAULT, RESCUE_FRONT_MARGIN_TILES, RESCUE_RESERVE_SECONDS, RESCUE_SAFE_TILES, reserveOf, candidateMaps, cellName, centroid, economySelfCheck, forceMixOf, humanHeldOf, layoutOf, loneSurvivorOf, main, marchersOf, order, parseArrangements, parsePair, planRescueBuy, planRound, play,
-  rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, type Played, type PlayFn,
+  MEDIC_STATION_BACK_TILES, MEDIC_STATION_SLACK_TILES, RESCUE_BUY_DEFAULT, RESCUE_FRONT_MARGIN_TILES, RESCUE_RESERVE_SECONDS, RESCUE_SAFE_TILES, reserveOf, candidateMaps, cellName, centroid, economySelfCheck, forceMixOf, humanHeldOf, layoutOf, loneSurvivorOf, main, marchersOf, order, parseArrangements, parsePair, perSeedOverridesOf, planRescueBuy, planRound, play,
+  rescueRound, reading, roomConfig, seedOf, selfCheck, tally, withOverrides, world, finish, bothAirLost, type Played, type PlayFn,
   TUNNEL_CELLS, playTunnelCells, tunnelSelfCheck, withoutVersusRoutes,
 } from './versus-probe';
 import { PER_SEED_SCHEMA, parsePerSeed, type PerSeedFile } from './per-seed';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 
 // Every test that plays FULL games carries this instead of vitest's 5 s
@@ -167,11 +168,11 @@ describe('centroid (wounds on in versus, 23 Oct 2026)', () => {
 
 describe('tally', () => {
   it('counts wins by side, draws, how the games ended and their length', () => {
-    const t = tally([game(0), game(0, 'cap', 12000), game(1, 'stalemate', 600), game(null, 'mutual', 400), game(null, 'cap', 12000)]);
-    expect(t).toEqual({ seeds: 5, wins: [2, 1], draws: 2, by: { annihilation: 1, mutual: 1, stalemate: 1, cap: 2 }, ticks: 1200 + 12000 + 600 + 400 + 12000 });
+    const t = tally([game(0), game(0, 'cap', 12000), game(1, 'stalemate', 600), game(null, 'mutual', 400), game(null, 'cap', 12000), game(1, 'airOnly', 1200)]);
+    expect(t).toEqual({ seeds: 6, wins: [2, 2], draws: 2, by: { annihilation: 1, mutual: 1, stalemate: 1, cap: 2, airOnly: 1 }, ticks: 1200 + 12000 + 600 + 400 + 12000 + 1200 });
   });
   it('an empty cell is zero everywhere', () => {
-    expect(tally([])).toEqual({ seeds: 0, wins: [0, 0], draws: 0, by: { annihilation: 0, mutual: 0, stalemate: 0, cap: 0 }, ticks: 0 });
+    expect(tally([])).toEqual({ seeds: 0, wins: [0, 0], draws: 0, by: { annihilation: 0, mutual: 0, stalemate: 0, cap: 0, airOnly: 0 }, ticks: 0 });
   });
 });
 
@@ -333,10 +334,23 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for GH-945 (Wadi Tarfan seats (10,10)/(37,37), every tunnel route at capacity 3): of seeds 0-39 the first
     // where the tables differ is seedOf(0) = 1000: side 1 by annihilation at 3240 under the room's table, at 2920
     // under the single-player one. Was seedOf(1) = 8919 (side 0 at 2520 / 2060).
+    // Re-read for GH-1360 S4 (each end stands in the assembly layout): seeds seedOf(0) = 1000 and seedOf(1) = 8919 play the SAME game under both tables, and the
+    // first of seeds 0-23 where they differ is seedOf(2) = 16838: side 0 by annihilation at 2580 ticks under the room's table, at 1400 under the single-player
+    // one. Was seedOf(0) = 1000 (side 1 at 3240 / 2920).
+    // Re-read in the review of PR 1893 (`play` now spawns with the room's reserved ground, as `buildMatchWorld` does): seedOf(2) = 16838 is still the first that differs
+    // (seeds 0 and 1 play the same game), side 0 by annihilation at 1980 ticks under the room's table, at 2160 under the single-player one. Were 2580 / 1400.
+    // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position): seeds 0 and 1 still play the same game under both tables (side 1 at 3500 and 2440
+    // now, the group orders reshuffled them) and seedOf(2) = 16838 is still the first that differs, the same winner, side 0 by annihilation: at 1720 ticks under the room's table, at 1380 under the
+    // single-player one. Were 1980 / 2160.
+    // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: a mixed group order dresses one row deeper): seedOf(2) = 16838 now plays the SAME game under both tables (side 0 at 2180) and
+    // seedOf(0) = 1000 is the first of seeds 0-23 that differs again, the same winner, side 1 by annihilation: at 2780 ticks under the room's table, at 3100 under the single-player one
+    // (seed 1 differs too, at 2200 / 1960). Were seedOf(2): 1720 / 1380.
+    // Re-read for GH-2750 (Sarim's anti-armour weapons rank KDF's unarmed D9 at its plain distance): seedOf(0) = 1000 is still the first that differs, the same
+    // winner, side 1 by annihilation: at 3140 ticks under the room's table, at 3520 under the single-player one (seeds 1 and 2 differ too). Were 2780 / 3100.
     const seed = seedOf(0);
     expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3240 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 2920 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3140 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3520 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -353,7 +367,7 @@ describe('the economy arm (N3 Task 7)', () => {
     const w = withOverrides({ start: [3000, 4800] }, () => buildMatchWorld(roomConfig(map, arr, 1000)));
     const rt = w.runtime;
     if (rt === null) throw new Error('no runtime');
-    return { w, rt, plan: (side: 0 | 1) => planRound(rt, w.sim, doctrines[w.factions[side]].menu, forceMixOf(w.factions[side]), side, 'after') };
+    return { w, rt, plan: (side: 0 | 1) => planRound(rt, w.sim, w.doctrineBySide[side].menu, forceMixOf(w.factions[side]), side, 'after') };
   };
   it('the plan rebuilds the force mix: a fresh purse buys the missing type, then one of each in menu order', () => {
     const { rt, plan } = freshPlan(['kdf', 'sarim']);
@@ -557,7 +571,7 @@ describe('the formation arm (GH-859 P1a, spec 8.7)', () => {
   function orderedForce(formation: Parameters<typeof order>[3]) {
     const { sim, typeOf, map } = world('beit_sahwan_outskirts', 1000);
     const { sideOfEnd, factions, ends } = layoutOf(['kdf', 'kdf']);
-    const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends);
+    const force = versusSpawns(sim, typeOf, versusAnchors(map), factions, ends, [undefined, undefined], roomReserved(map, factions));
     const queued: Command[] = [];
     sim.queueCommand = ((q) => (c: Command) => { queued.push(c); q(c); })(sim.queueCommand.bind(sim));
     order(sim, (side) => force.bySide[side], sideOfEnd, formation);
@@ -691,12 +705,23 @@ describe('seed sets, one tunnel cell and per-seed files (GH-859 P1b Task 7, the 
     expect(fileOf(['--formation=attack', '--formation-end=friendly']).formation).toEqual({ id: 'attack', ends: [true, false], looseAir: 'separate' });
     expect(fileOf(['--formation=attack', '--formation-end=hostile']).formation).toEqual({ id: 'attack', ends: [false, true], looseAir: 'separate' });
     expect(fileOf(['--formation=attack']).formation).toEqual({ id: 'attack', ends: [true, true] });
-    expect(fileOf([]).formation).toBeNull();
+    const plain = fileOf([]);
+    expect(plain.formation).toBeNull();
+    // GH-2294: a run with none of the override flags records four nulls, which the S4 gate pairs with an old file.
+    expect(plain.overrides).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: null });
     // The reader keeps the mark and refuses a value it does not know.
     const raw = { schema: PER_SEED_SCHEMA, seedFrom: 0, seeds: 0, rules: 'room', capSeconds: 600, cells: [] };
     expect(parsePerSeed({ ...raw, formation: { id: 'attack', ends: [true, false], looseAir: 'separate' } }, 'x').file.formation).toEqual({ id: 'attack', ends: [true, false], looseAir: 'separate' });
     expect(parsePerSeed({ ...raw, formation: { id: 'attack', ends: [true, false], looseAir: 'plain' } }, 'x').faults.join('\n')).toContain('looseAir');
   }, FULL_GAMES_TIMEOUT_MS);
+
+  it('records each override flag as given and null when it was not (GH-2294, M-6), field by field', () => {
+    expect(perSeedOverridesOf({}, undefined)).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: null });
+    expect(perSeedOverridesOf({ start: [2400, 3840] }, undefined)).toEqual({ start: [2400, 3840], popCap: null, rateScalePercent: null, rescueBuy: null });
+    expect(perSeedOverridesOf({ popCap: [60, 80] }, undefined)).toEqual({ start: null, popCap: [60, 80], rateScalePercent: null, rescueBuy: null });
+    expect(perSeedOverridesOf({ rateScalePercent: 0 }, undefined)).toEqual({ start: null, popCap: null, rateScalePercent: 0, rescueBuy: null });
+    expect(perSeedOverridesOf({}, 'opening')).toEqual({ start: null, popCap: null, rateScalePercent: null, rescueBuy: 'opening' });
+  });
 
   it('--per-seed writes one row per seed per cell, each the game the probe played', () => {
     quiet();
@@ -1004,4 +1029,83 @@ describe('the rescue arm on the shipped menu (GH-707, 3 Nov 2026)', () => {
     expect(logged.some((l) => l.includes('the default is opening'))).toBe(true);
     expect(doctrines.kdf.menu).toEqual(menu);
   }, 240_000);
+});
+
+describe('the aircraft-only end rule in the placed-force world (GH-2298)', () => {
+  // The constructed stall: the friendly end keeps only its aircraft (the KDF force's heli_peten and recon drones) and nobody is ordered, so
+  // nothing closes the distance and nothing but a rule can end the game. 1,200 is the room's grace (`AIR_ONLY_GRACE_TICKS`), a literal here.
+  const stall = { capTicks: 1600, airOnlyEnd: 0 as const, orders: false };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('under the flag the aircraft-only end loses at the grace, as airOnly; without it the same board runs to the cap', () => {
+    const on = play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnly: true });
+    expect(on.winner).toBe(1);
+    expect(on.by).toBe('airOnly');
+    expect(on.ticks).toBeGreaterThanOrEqual(1200);
+    expect(on.ticks).toBeLessThanOrEqual(1200 + DECIDE_EVERY_TICKS);
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), stall)).toMatchObject({ by: 'cap', ticks: 1600 });
+    // The hostile end the same way round: the END is read back, not the side.
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 1, airOnly: true })).toMatchObject({ winner: 0, by: 'airOnly' });
+    // Both ends aircraft-only: both clocks run out on the same tick, `outcomeOf` reads a mutual draw, and the probe names the rule.
+    const both = play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 'both', airOnly: true });
+    expect(both).toMatchObject({ winner: null, by: 'airOnly' });
+    expect(both.ticks).toBeLessThanOrEqual(1200 + DECIDE_EVERY_TICKS);
+    expect(play('tel_marum', ['kdf', 'kdf'], seedOf(0), { ...stall, airOnlyEnd: 'both' })).toMatchObject({ by: 'cap', ticks: 1600 });
+  }, FULL_GAMES_TIMEOUT_MS);
+
+  it('the control refuses an end with no aircraft to keep (the Sarim force has none)', () => {
+    expect(() => play('tel_marum', ['sarim', 'kdf'], seedOf(0), { ...stall, airOnly: true })).toThrow(/no aircraft/);
+  });
+
+  it('finish names the rule: a win with cause air_only, and a mutual draw only when both clocks ran out', () => {
+    const ends = [0, 1] as const;
+    expect(finish({ kind: 'won', side: 1, by: 'annihilation', cause: 'air_only' }, 1200, ends)).toEqual({ winner: 1, by: 'airOnly', ticks: 1200 });
+    expect(finish({ kind: 'won', side: 1, by: 'annihilation' }, 900, ends)).toEqual({ winner: 1, by: 'annihilation', ticks: 900 });
+    expect(finish({ kind: 'draw', by: 'mutual' }, 1220, ends, true)).toEqual({ winner: null, by: 'airOnly', ticks: 1220 });
+    expect(finish({ kind: 'draw', by: 'mutual' }, 1220, ends, false)).toEqual({ winner: null, by: 'mutual', ticks: 1220 });
+    // Both clocks, not either: one side's alone is not the rule deciding a draw.
+    const lost = (sides: (0 | 1)[]) => ({ airOnlyLost: (side: 0 | 1) => sides.includes(side) });
+    expect([bothAirLost(lost([0, 1])), bothAirLost(lost([0])), bothAirLost(lost([1])), bothAirLost(lost([]))]).toEqual([true, false, false, false]);
+  });
+
+  it('--air-only names the column and marks the per-seed file; a default run does neither; --economy refuses it', () => {
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((m: unknown) => { lines.push(String(m)); });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dir = mkdtempSync(join(tmpdir(), 'versus-probe-air-'));
+    try {
+      const on = join(dir, 'on.json');
+      const off = join(dir, 'off.json');
+      // The flag rides on every game, the controls included: a spy sees it on each call.
+      const seen: (boolean | undefined)[] = [];
+      const spy: PlayFn = (m, a, sd, o) => { seen.push(o?.airOnly); return play(m, a, sd, o); };
+      expect(main(['--maps=tel_marum', '--arr=kdf/kdf', '--seeds=1', '--air-only', `--per-seed=${on}`], spy)).toBe(0);
+      expect(seen.length).toBeGreaterThan(1);
+      expect(seen.every((x) => x === true)).toBe(true);
+      expect(lines.some((l) => l.includes('annih/stale/cap/mutual/air'))).toBe(true);
+      expect(lines.some((l) => l.startsWith('aircraft-only rule: on'))).toBe(true);
+      const read = (p: string) => parsePerSeed(JSON.parse(readFileSync(p, 'utf8')) as unknown, p);
+      expect(read(on).file.airOnly).toBe(true);
+      lines.length = 0;
+      const seenOff: (boolean | undefined)[] = [];
+      expect(main(['--maps=tel_marum', '--arr=kdf/kdf', '--seeds=1', `--per-seed=${off}`], (m, a, sd, o) => { seenOff.push(o?.airOnly); return play(m, a, sd, o); })).toBe(0);
+      expect(seenOff.every((x) => x === undefined)).toBe(true);
+      expect(lines.some((l) => l.includes('/air') || l.includes('aircraft-only'))).toBe(false);
+      expect('airOnly' in read(off).file).toBe(false);
+      expect(read(off).faults).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(() => main(['--economy', '--air-only'])).toThrow(/plays it already/);
+  }, FULL_GAMES_TIMEOUT_MS);
+
+  it('the per-seed reader accepts the airOnly finish and the file mark, and refuses any other mark', () => {
+    const raw = { schema: PER_SEED_SCHEMA, seedFrom: 0, seeds: 1, rules: 'room', capSeconds: 600, formation: null, cells: [{ key: 'k', map: 'tel_marum', arr: 'kdf/kdf', world: 'placed', rows: [{ n: 0, seed: 1000, winner: 1, by: 'airOnly', ticks: 1200 }] }] };
+    expect(parsePerSeed(raw, 'x').faults).toEqual([]);
+    expect(parsePerSeed(raw, 'x').file.cells[0].rows[0].by).toBe('airOnly');
+    expect(parsePerSeed({ ...raw, airOnly: true }, 'x').file.airOnly).toBe(true);
+    expect(parsePerSeed({ ...raw, airOnly: false }, 'x').faults.join('\n')).toContain('airOnly');
+    const unknown = { ...raw, cells: [{ ...raw.cells[0], rows: [{ ...raw.cells[0].rows[0], by: 'airborne' }] }] };
+    expect(parsePerSeed(unknown, 'x').faults).toHaveLength(1);
+  });
 });

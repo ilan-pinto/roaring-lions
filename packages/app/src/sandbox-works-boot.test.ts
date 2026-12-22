@@ -162,12 +162,13 @@ describe('Free play boots with field works on and off, on every map and both sid
 });
 
 describe('Bir Tarsha: the raw builder tile is a wall, and the builder stands on the nearest open one', () => {
-  it('the raw tile (27,36) is blocked, and the builder stands on (25,34)', () => {
+  it('the raw tile (27,36) is blocked, and the builder stands on (26,34)', () => {
     const { sim, builders, raw } = boot('bir_tarsha' as MapId, 'kdf', '');
     expect(raw).toEqual([{ x: 27, y: 36, clear: false, free: true }]);
     expect(builders.length).toBe(1);
-    // Literal, read once from the map: ring 1 round (27,36) is all building (`#`), and (25,34) is the first open tile
-    // of ring 2 in the spiral's scan order (row 34 reads `.rr.rrrrr` from x 22).
-    expect(tileOf(sim, builders[0])).toEqual([25, 34]);
+    // Literal, read once from the map: ring 1 round (27,36) is all building (`#`), and ring 2's first open tile in the spiral's scan order is
+    // (25,34) (row 34 reads `.rr.rrrrr` from x 22). GH-1360 S4: the player's force stands in the assembly layout now and a body holds (25,34), so the
+    // placer (which refuses an occupied tile) takes the next open tile of ring 2, (26,34). Was (25,34).
+    expect(tileOf(sim, builders[0])).toEqual([26, 34]);
   });
 });

@@ -406,7 +406,7 @@ describe('direct fire draws a travelling round', () => {
     renderer.dispose();
   });
 
-  it('a landing BOLT throws nothing -- a direct hit is the sim event, not a crater', () => {
+  it('a landing BOLT throws nothing of its own -- only what the sim reported: here a miss (GH-1930, the tank round lands as its class)', () => {
     const { sim, events } = firstFireEvents(TANK);
     const renderer = rendererAfter(sim, events);
     const calls: unknown[][] = [];
@@ -418,7 +418,12 @@ describe('direct fire draws a travelling round', () => {
     };
     for (let i = 0; i < 60; i++) updateFx(renderer, 1000 / 60);
     expect(privates(renderer).bolts).toHaveLength(0);
-    expect(calls).toHaveLength(0);
+    // This seed's first shot misses: the sim reports one `nearMiss`, and GH-1930 lands the tank round there as its
+    // `tank_gun` class (the shell emitter stands in while the flipbook has no atlases). A bolt adds nothing else: a hit
+    // throws nothing at the ground (`routeArmourStrike` carries it to the hull).
+    const misses = events.filter((e) => e.kind === 'nearMiss').length;
+    expect(misses).toBe(1);
+    expect(calls).toHaveLength(misses);
     renderer.dispose();
   });
 });

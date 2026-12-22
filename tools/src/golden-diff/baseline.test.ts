@@ -28,26 +28,32 @@
 // scenario shipped with no calibrated threshold was green.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { PNG } from 'pngjs';
+import { meshManifestFor, meshPlanFor } from '../../../packages/app/src/mesh-catalogue';
+import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import {
   BASELINES,
   REPAINT_CONTROL_MAX_DIFF_PIXELS,
   REPAINT_CONTROL_MAX_MEAN_DELTA,
   capturePreconditionMismatches,
+  checksForArm,
   envKey,
   evaluateBaseline,
   evaluateLayerCheck,
   evaluateToneCheck,
   glFamily,
   isGated,
+  layerVerdictWord,
   specFor,
+  votingFailures,
 } from './baseline';
+import type { GpuArm } from './backend';
 import { computeDiff, type DiffSummary } from './diff';
 import {
   CAPTURE_PRECONDITION_STATEMENTS,
@@ -55,6 +61,7 @@ import {
   HIDE_ALERT_FEED_STATEMENTS,
   PARK_POINTER_STATEMENTS,
   CAPTURE_VIEWPORT,
+  HALAM_BACKDROP_SCENARIO,
   RELIEF_SCENARIO,
   SCENARIOS,
   captureScript,
@@ -427,6 +434,88 @@ describe('RELIEF_SCENARIO framing', () => {
   });
 });
 
+// ============================================================================
+// HALAM_BACKDROP_SCENARIO (GH-2656): the valley backdrop, framed from the map's own data
+// ============================================================================
+//
+// The scenario's whole point is that its frame holds the backdrop. That rests on three literals (the map, the marker, the zoom), so this
+// block reads the map's own `backdrop` block and rim and projects them, the way `relief`'s block does for its boulders: a map with no block,
+// a camera moved off the west wall, or a zoom that drops it from the frame turns this red in `pnpm test`, with no browser.
+describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
+  const raw = maps[HALAM_BACKDROP_SCENARIO.sandboxMap as keyof typeof maps];
+  const map = parseMap(raw);
+  const json = raw as unknown as {
+    backdrop?: { valley: string; pieces: { id: string; at: [number, number]; rot: number }[] };
+    markers: Record<string, [number, number]>;
+  };
+  const marker = json.markers[HALAM_BACKDROP_SCENARIO.cameraMarker ?? ''];
+  // `__lions.goto(marker)` puts the camera ON the marker's coordinates (main.ts), no half-tile offset.
+  const cam = { x: marker?.[0] ?? NaN, y: marker?.[1] ?? NaN, zoom: HALAM_BACKDROP_SCENARIO.zoom ?? 1 };
+  const MARGIN = 32;
+  const inFrame = (p: { x: number; y: number }): boolean =>
+    p.x >= MARGIN && p.y >= MARGIN && p.x <= CAPTURE_VIEWPORT.width - MARGIN && p.y <= CAPTURE_VIEWPORT.height - MARGIN;
+  const rimHeight = (y: number): number => map.elevation[y * map.width];
+
+  it('is aimed at a Wadi Halam map whose JSON carries a backdrop block, at a named marker on its west rim, at zoom 1', () => {
+    expect(HALAM_BACKDROP_SCENARIO).toMatchObject({ sandboxMap: 'wadi_halam_4', cameraMarker: 'civ_refuge', zoom: 1, targetTick: 100 });
+    expect(json.backdrop?.valley).toBe('ns');
+    expect(marker).toEqual([3, 24]);
+    // The other Wadi Halam maps draw the skirt: no block, so the `backdrop` toggle has nothing to switch (it returns 0).
+    for (const id of ['wadi_halam_basin', 'wadi_halam_5']) expect((maps[id as keyof typeof maps] as { backdrop?: unknown }).backdrop, id).toBeUndefined();
+  });
+
+  it('frames the feet of the west wall and the rim beside it', () => {
+    // rot 0 stands a piece on the WEST side (the placement convention, pinned in `backdrop-kit.test.ts` against `layout.py`); each one's
+    // map-facing edge is at or beyond x = 0, which this asserts rather than trusts. A foot beyond the map (x < 0) is projected at the
+    // height of the nearest rim row, clamped into the map: the floor ring blends to the rim, so that is where the foot stands.
+    const west = (json.backdrop?.pieces ?? []).filter((p) => p.rot === 0);
+    expect(west.length).toBe(22);
+    expect(west.every((p) => p.at[0] <= 0)).toBe(true);
+    const seen = west.filter((p) => inFrame(tileToCapture(p.at[0], p.at[1], rimHeight(Math.max(0, Math.min(map.height - 1, Math.round(p.at[1])))), cam)));
+    expect(seen.map((p) => `${p.id}@${p.at.join(',')}`)).toEqual([
+      'bd_wall_far_c@0,8',
+      'bd_wall_far_b@0,24',
+      'bd_wall_far_a@0,40',
+      'bd_terrace_a@-0.52,4',
+      'bd_terrace_b@-0.52,12',
+      'bd_terrace_a@-0.52,20',
+      'bd_terrace_b@-0.52,28',
+      'bd_terrace_a@-0.52,36',
+      'bd_scree_a@-7,20',
+    ]);
+    const rim = Array.from({ length: map.height }, (_, y) => y).filter((y) => inFrame(tileToCapture(0, y, rimHeight(y), cam)));
+    expect([rim.length, rim[0], rim.at(-1)]).toEqual([38, 4, 41]);
+  });
+
+  // RED FIRST, with no pixels (GH-2656): the `backdrop` toggle (`ThreeRenderer.setDebugLayerVisible`) returns 0 objects, and so moves
+  // 0 px, unless BOTH the renderer was given the map's block (`opts.backdrop`) AND the kit was loaded (`this.backdrop`). The oracle for
+  // each is the app's own boot code, called on the scenario's own map: `rendererOptionsFor` builds the first, and `meshPlanFor` ->
+  // `meshManifestFor` decides whether `loadBackdropKit` runs at all. Pointing the scenario at `wadi_halam_basin` (no block) fails both.
+  it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
+    const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
+    expect(opts.backdrop?.pieces.length).toBe(46);
+    const kitUrl = meshManifestFor(meshPlanFor(map, new Set())).backdrop;
+    expect(kitUrl).toBe('/meshes/backdrop/wadi_halam_kit.glb');
+    // And the file that URL serves is on disk (`assets/meshes/` is what the dev server and the build serve at `/meshes/`).
+    const served = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets', (kitUrl ?? '').replace(/^\//, ''));
+    expect(existsSync(served), served).toBe(true);
+  });
+
+  it('is report-only, never baselined, and asks one check: that hiding the backdrop moves the frame', () => {
+    expect(SCENARIOS).toContain(HALAM_BACKDROP_SCENARIO);
+    const spec = BASELINES['halam-backdrop'];
+    expect(isGated(spec)).toBe(false);
+    expect([spec.maxDiffPixels, spec.maxMeanAbsChannelDelta, spec.region]).toEqual([0, 0, null]);
+    expect((spec.layerChecks ?? []).map((c) => [c.layer, c.kind ?? 'floor'])).toEqual([['backdrop', 'floor']]);
+    const c = spec.layerChecks?.[0];
+    // GH-2667: the floor is a third of three CI readings (230860 px / 8.1488, `MEASURED` below), and the check still votes on nothing
+    // until the lead gates the scenario.
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([76953, 2.7162]);
+    expect(c?.reportOnly).toMatch(/GH-2667/);
+    expect(spec.rationale).toMatch(/REPORT-ONLY/);
+  });
+});
+
 describe('envKey', () => {
   it('folds a driver string down to a family, so a Chromium bump does not orphan a baseline', () => {
     // Both strings are real, read from this harness's own runs.
@@ -710,7 +799,8 @@ describe('BASELINES layerChecks', () => {
     // hold still between two photographs). If a THIRD opts out, that is a
     // decision someone should have to make deliberately.
     const withoutChecks = Object.entries(BASELINES)
-      .filter(([, spec]) => (spec.layerChecks ?? []).length === 0)
+      // GH-2053: `fog-floor` judges through `fogFloor` (the never-seen floor check), not a layer toggle, and that is a reference-free check too.
+      .filter(([, spec]) => (spec.layerChecks ?? []).length === 0 && spec.fogFloor === undefined)
       .map(([id]) => id);
     // `vehicle` left this list on 2026-09-10 when `units` became measurable.
     // `combat` remains: its scene does not hold still between two photographs
@@ -795,10 +885,20 @@ describe('BASELINES layerChecks', () => {
     // relief/scatter +1%; both `ground-albedo` crops). The sun's Y component
     // did not change, so lit ground did not change.
     const MEASURED: Record<string, Record<string, { px: number; mean: number }>> = {
+      'halam-backdrop': {
+        // GH-2667: linux-x64-swiftshader, visual-scenes (2), bit-identical: ci.yml run 50131380431 job 154579389631 (dev 5433a1c12),
+        // run 50158524347 job 154675015032 (dev a69318f8f) and run 50126730619 job 154563036730 (a PR merge ref); four more PR runs read the same.
+        backdrop: { px: 230860, mean: 8.1488 },
+      },
+      'soft-smoke': {
+        // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
+        'soft-depth': { px: 2641, mean: 0.229 },
+      },
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
         environment: { px: 69, mean: 0.8959 },
-        scatter: { px: 2105, mean: 0.4032 },
+        // GH-2053 (7 Dec 2026): under the never-seen floor, ci.yml run 47682769887 attempts 1-3, bit-identical. Was 2105 / 0.4032.
+        scatter: { px: 486, mean: 0.1319 },
         // Ground plan 2, Task 11, 2026-09-28: re-measured once, 3 runs,
         // bit-identical -- more than double the 10505/0.7573 this floor was
         // last set from, after Tasks 5 (props)/7 (sway)/9 (haze) each landed
@@ -841,6 +941,8 @@ describe('BASELINES layerChecks', () => {
         macro: { px: 0, mean: 0.8773 },
       },
       relief: {
+        // GH-1226 S7 (see the note above `ragdoll`): the smaller of the two node readings.
+        'height-blend': { px: 23572, mean: 1.12 },
         // L1: as above.
         environment: { px: 12848, mean: 1.2654 },
         // Ground plan 2, Task 9, 2026-09-28: 4 px is sub-threshold -- the far
@@ -874,7 +976,10 @@ describe('BASELINES layerChecks', () => {
       // `baseline.ts`); Task 17's <1% spread was the force's animating units
       // and live fight, now out of frame.
       aftermath: {
+        'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
+        // GH-2056: relief-read-signal.ts --layers=ground-wear, 3 fresh-page runs, bit-identical (SwiftShader; CI re-measures at the bless).
+        'ground-wear': { px: 3469, mean: 0.369 },
         roads: { px: 1453, mean: 0.4848 },
         // 3 px is under SUB_THRESHOLD_PX -- the pixel floor is 0 below.
         macro: { px: 3, mean: 0.7082 },
@@ -906,9 +1011,12 @@ describe('BASELINES layerChecks', () => {
         // 3 fresh-page runs, bit-identical.
         'unit-surface': { px: 43, mean: 0.0202 },
         // GH-1361 slice 1, 16 Nov 2026: relief-read-signal.ts --layers=glint, 3 fresh-page runs, bit-identical (SwiftShader).
-        glint: { px: 552, mean: 0.0869 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured after the barrel tier's deliberate cut (gain 0.45), the same tool, 3 fresh-page runs,
+        // bit-identical, SwiftShader; equal to ci.yml's red run. Was 552 / 0.0869.
+        glint: { px: 154, mean: 0.028 },
         // GH-1361: the positive bloom floor, hiding bloom with the glint ON; the same tool, 3 fresh-page runs, bit-identical (SwiftShader).
-        bloom: { px: 485, mean: 0.08 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with the glint above; equal to ci.yml's red run. Was 485 / 0.08.
+        bloom: { px: 126, mean: 0.0259 },
         // L3 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=team-mask, 3 fresh-page runs, bit-identical.
         'team-mask': { px: 283, mean: 0.0132 },
         // GH-984 N2, 2026-11-03: `nature:capture --phase=signal`, 3 fresh loads, bit-identical, ANGLE Metal (CI re-measures at the bless).
@@ -926,10 +1034,14 @@ describe('BASELINES layerChecks', () => {
         kit: { px: 6460, mean: 0.4278 },
         'unit-surface': { px: 40, mean: 0.0258 },
         // GH-1361 slice 1, 16 Nov 2026: the same tool, 3 fresh-page runs, bit-identical.
-        glint: { px: 117, mean: 0.0463 },
+        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with `vehicle`'s glint, the same tool, 3 fresh-page runs, bit-identical. Was 117 / 0.0463.
+        glint: { px: 147, mean: 0.0279 },
         environment: { px: 1542, mean: 0.4733 },
         // GH-943 P3 (T5) Step A, 9 Nov 2026: ci.yml run 42584225531 attempts 1-3 (SwiftShader), bit-identical.
         outline: { px: 306, mean: 0.0142 },
+        // GH-2170: the POSITIVE bloom question (glint on). PR 2163's re-derivation on RL Old Mac, SwiftShader, 3 bit-identical runs.
+        // NOT a CI reading: the check is REPORT-ONLY until three CI readings replace this and set its floor.
+        bloom: { px: 127, mean: 0.0267 },
       },
       // L2 (GH-943), 2 Nov 2026: relief-read-signal.ts --scenario=graded --layers=grade,units,environment, 3 fresh-page runs, bit-identical.
       graded: {
@@ -954,6 +1066,8 @@ describe('BASELINES layerChecks', () => {
       ragdoll: {
         ragdolls: { px: 3254, mean: 0.1654 },
       },
+      // GH-1226 S7: PR 1943's ci.yml `visual-backends` webgl2 and webgpu arms, linux-x64-swiftshader: the SMALLEST of the node readings (webgpu: relief 23581 / 1.1200 is
+      // beaten by webgl2's 23572 px; webgl2 aftermath 153879 / 8.4454 by webgpu's 8.4311 / 153643). The legacy and node ZERO checks have no floor to derive.
     };
     /** Below this many pixels a count is not a measurement you can take a
      *  third of, and `LayerCheckSpec` says so: `minDiffPixels` "is
@@ -970,7 +1084,9 @@ describe('BASELINES layerChecks', () => {
      *  floors are INFINITE, so they fail until the first three CI readings are written into `MEASURED` and the floors
      *  are derived from them --
      *  never a check that passes on nothing. Listed by hand: leaving this list is a deliberate edit. */
-    const PENDING = new Set<string>();
+    const PENDING = new Set<string>([
+      // GH-2667: 'halam-backdrop/backdrop' left this list when its three CI readings went into `MEASURED`.
+    ]);
     for (const [id, spec] of Object.entries(BASELINES)) {
       for (const check of spec.layerChecks ?? []) {
         // GH-943 P1 (T5): a `zero` check has no floor to derive from a signal; it has its own test below.
@@ -1001,6 +1117,25 @@ describe('BASELINES layerChecks', () => {
         expect(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), check).ok).toBe(false);
       }
     }
+  });
+});
+
+describe('the `quiet` scatter self-check under the never-seen floor (GH-2053)', () => {
+  const spec = BASELINES.quiet.layerChecks?.find((c) => c.layer === 'scatter');
+  // Literals: the three CI readings of 7 Dec 2026 (bit-identical), and the floors a third of them gives. The oracle imports nothing it checks.
+  it('passes the reading under the floor and fails when the scatter layer is gone', () => {
+    expect(spec).toBeDefined();
+    if (spec === undefined) return;
+    expect(spec.minDiffPixels).toBe(162);
+    expect(spec.minMeanAbsChannelDelta).toBe(0.0439);
+    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(true);
+    // The layer removed (or its draw erased): hiding it moves nothing. This is the red the check exists for.
+    const gone = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), spec);
+    expect(gone.ok).toBe(false);
+    expect(gone.failures.join(' ')).toMatch(/hiding "scatter" moved meanAbsChannelDelta 0\.0000 < 0\.0439/);
+    // Just under either floor is red too: the floor is not a rounding of nothing.
+    expect(evaluateLayerCheck(summary({ diffPixels: 161, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(false);
+    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.0438 }), spec).ok).toBe(false);
   });
 });
 
@@ -1315,7 +1450,8 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
         expect(hits.length, id).toBe(1);
         // The sun glint is a deliberate HDR point: the zero question is asked with it held hidden.
         expect(hits[0].holdHidden, id).toEqual(['glint']);
-        expect(all.length, id).toBe(id === 'vehicle' ? 2 : 1);
+        // GH-2170: `kitted` carries a report-only positive one too.
+        expect(all.length, id).toBe(id === 'vehicle' || id === 'kitted' ? 2 : 1);
       } else {
         expect(all.length, id).toBe(0);
         // aftermath fires muzzle-flash lights past 1.0 on purpose; combat and dusk are not gated.
@@ -1328,5 +1464,138 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
     if (!check) throw new Error('quiet has no bloom check');
     expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
     expect(evaluateLayerCheck(summary({ changedPixels: 1 }), check).ok).toBe(false);
+  });
+});
+
+// GH-1226 S7 (design 2026-11-12 sections 6 and 7, gate G7): the height-blend layer checks, one question per arm. Every case is a literal.
+describe('the height-blend layer checks (GH-1226 S7)', () => {
+  const on = (id: string, arm: GpuArm) => checksForArm(BASELINES[id], arm).filter((c) => c.layer === 'height-blend');
+  const rock = ['relief', 'aftermath'];
+
+  it('LEGACY: relief and aftermath each carry exactly one height-blend check, a ZERO check; quiet carries none', () => {
+    for (const id of rock) {
+      const hits = on(id, 'legacy');
+      expect(hits.length, id).toBe(1);
+      expect(hits[0].kind, id).toBe('zero');
+    }
+    expect(on('quiet', 'legacy')).toEqual([]);
+  });
+
+  it('NODE arms (webgl2 and webgpu): relief and aftermath carry one FLOOR check each; quiet carries one ZERO check', () => {
+    for (const arm of ['webgl2', 'webgpu'] as const) {
+      for (const id of rock) {
+        const hits = on(id, arm);
+        expect(hits.length, `${id} ${arm}`).toBe(1);
+        expect(hits[0].kind ?? 'floor', `${id} ${arm}`).toBe('floor');
+      }
+      const flat = on('quiet', arm);
+      expect(flat.length, `quiet ${arm}`).toBe(1);
+      expect(flat[0].kind, `quiet ${arm}`).toBe('zero');
+    }
+  });
+
+  it('no other scenario carries a height-blend check, and a check with no `arms` field runs on every arm (every pre-existing check)', () => {
+    for (const id of Object.keys(BASELINES)) {
+      if (rock.includes(id) || id === 'quiet') continue;
+      expect((BASELINES[id].layerChecks ?? []).filter((c) => c.layer === 'height-blend'), id).toEqual([]);
+    }
+    const bloom = (BASELINES.quiet.layerChecks ?? []).find((c) => c.layer === 'bloom');
+    expect(bloom?.arms).toBeUndefined();
+    for (const arm of ['legacy', 'webgl2', 'webgpu'] as const) expect(checksForArm(BASELINES.quiet, arm).some((c) => c.layer === 'bloom'), arm).toBe(true);
+  });
+
+  it('checksForArm drops a check whose `arms` does not name the arm, and keeps the rest in order', () => {
+    const mk = (layer: string, arms?: readonly GpuArm[]) => ({ layer, minMeanAbsChannelDelta: 1, minDiffPixels: 1, rationale: 't', ...(arms === undefined ? {} : { arms }) });
+    const spec = { ...BASELINES.quiet, layerChecks: [mk('a'), mk('b', ['legacy']), mk('c', ['webgl2', 'webgpu']), mk('d', ['webgpu'])] };
+    expect(checksForArm(spec, 'legacy').map((c) => c.layer)).toEqual(['a', 'b']);
+    expect(checksForArm(spec, 'webgl2').map((c) => c.layer)).toEqual(['a', 'c']);
+    expect(checksForArm(spec, 'webgpu').map((c) => c.layer)).toEqual(['a', 'c', 'd']);
+  });
+
+  it('the legacy ZERO check fails on a single moved pixel and passes on none (G7, legacy arm)', () => {
+    const check = on('relief', 'legacy')[0];
+    expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
+    expect(evaluateLayerCheck(summary({ changedPixels: 1 }), check).ok).toBe(false);
+    expect(evaluateLayerCheck(summary({ meanAbsChannelDelta: 0.0001 }), check).ok).toBe(false);
+  });
+
+  it('the node FLOOR checks fail a layer that moves nothing and pass the CI readings (G7, node floor: tones equal to the base moves 0)', () => {
+    // Literals: the smaller CI reading per scenario (see `MEASURED`) and the floors a third below it.
+    const read = { relief: { diffPixels: 23572, meanAbsChannelDelta: 1.12 }, aftermath: { diffPixels: 153643, meanAbsChannelDelta: 8.4311 } };
+    const floor = { relief: { px: 7857, mean: 0.37 }, aftermath: { px: 51214, mean: 2.81 } };
+    for (const id of rock) {
+      for (const arm of ['webgl2', 'webgpu'] as const) {
+        const check = on(id, arm)[0];
+        expect(check.minDiffPixels, `${id} ${arm}`).toBe(floor[id as 'relief' | 'aftermath'].px);
+        expect(check.minMeanAbsChannelDelta, `${id} ${arm}`).toBe(floor[id as 'relief' | 'aftermath'].mean);
+        expect(evaluateLayerCheck(summary({}), check).ok, `${id} ${arm}: nothing moved`).toBe(false);
+        expect(evaluateLayerCheck(summary(read[id as 'relief' | 'aftermath']), check).ok, `${id} ${arm}: the CI reading`).toBe(true);
+        // Just under a floor on either metric fails it: it cannot be satisfied by one metric alone.
+        expect(evaluateLayerCheck(summary({ diffPixels: floor[id as 'relief' | 'aftermath'].px - 1, meanAbsChannelDelta: 255 }), check).ok, `${id} ${arm}: pixels under`).toBe(false);
+        expect(evaluateLayerCheck(summary({ diffPixels: 1e9, meanAbsChannelDelta: floor[id as 'relief' | 'aftermath'].mean - 0.01 }), check).ok, `${id} ${arm}: mean under`).toBe(false);
+      }
+    }
+  });
+
+  it('the node ZERO check on quiet fails a layer that moves a pixel (G7, node zero: the texture edge without its eRaw factor)', () => {
+    const check = on('quiet', 'webgl2')[0];
+    expect(evaluateLayerCheck(summary({}), check).ok).toBe(true);
+    expect(evaluateLayerCheck(summary({ changedPixels: 3 }), check).ok).toBe(false);
+  });
+});
+
+
+// GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
+// readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
+describe('report-only layer checks (GH-2170)', () => {
+  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop']);
+  const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
+  it('only the checks listed here are report-only, and each says what ends it', () => {
+    const found: string[] = [];
+    for (const [id, spec] of Object.entries(BASELINES)) {
+      for (const c of spec.layerChecks ?? []) if (c.reportOnly !== undefined) found.push(`${id}/${c.layer}`);
+    }
+    expect(new Set(found)).toEqual(REPORT_ONLY);
+    for (const [id, spec] of Object.entries(BASELINES)) {
+      for (const c of spec.layerChecks ?? []) if (c.reportOnly !== undefined) expect(c.reportOnly, `${id}/${c.layer}`).toMatch(/three CI readings/);
+    }
+  });
+  it('`kitted` asks the positive bloom question with the glint ON, at a provisional floor a third of RL Old Mac\'s 127 px / 0.0267', () => {
+    const c = positiveKittedBloom();
+    expect(c).toBeDefined();
+    expect(c?.holdHidden).toBeUndefined();
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([42, 0.0089]);
+  });
+  it('a report-only verdict carries its failures but none of them vote; a gated one votes them all', () => {
+    const c = positiveKittedBloom();
+    if (!c) throw new Error('kitted has no positive bloom check');
+    const dead = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c);
+    expect(dead.gated).toBe(false);
+    expect(dead.ok).toBe(false);
+    expect(dead.failures.length).toBeGreaterThan(0);
+    expect(votingFailures(dead)).toEqual([]);
+    expect(layerVerdictWord(dead)).toBe('REPORT-ONLY (would FAIL; votes on nothing)');
+    const live = evaluateLayerCheck(summary({ diffPixels: 127, meanAbsChannelDelta: 0.0267 }), c);
+    expect(layerVerdictWord(live)).toBe('REPORT-ONLY (would PASS; votes on nothing)');
+    const gated = { ...c, reportOnly: undefined };
+    const voted = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), gated);
+    expect(voted.gated).toBe(true);
+    expect(votingFailures(voted)).toEqual(voted.failures);
+    expect(votingFailures(voted).length).toBeGreaterThan(0);
+    expect(layerVerdictWord(voted)).toBe('FAIL');
+  });
+  it('the gate script votes a layer check only through `votingFailures` (read as text: the script runs a browser)', () => {
+    const gate = readFileSync(fileURLToPath(new URL('../ci/three-baseline-gate.ts', import.meta.url)), 'utf8');
+    expect(gate).toContain('for (const f of votingFailures(verdict)) failures.push(f);');
+    expect(gate).toContain('-> ${layerVerdictWord(verdict)} ');
+    // The one other verdict PUSHED into the run's failures is the fog floor's own, which has no report-only form.
+    expect(gate.match(/for \(const f of verdict\.failures\) failures\.push\(f\);/g)).toHaveLength(1);
+    expect(gate).toContain('const verdict = evaluateFogFloor(reading, spec.fogFloor);');
+    expect(gate).toContain('checks.length - reportOnly + toneChecks');
+  });
+  it('the `vehicle` bloom rationale no longer says `kitted` carries none', () => {
+    const v = (BASELINES.vehicle.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
+    expect(v?.rationale).not.toMatch(/carries none/);
+    expect(v?.rationale).toMatch(/GH-2170/);
   });
 });

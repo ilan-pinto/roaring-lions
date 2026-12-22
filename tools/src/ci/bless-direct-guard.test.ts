@@ -3,10 +3,11 @@
 // refuses when `direct` is set and the actor is not the repository owner, placed before any checkout, capture or
 // commit. Line based, like job-timeouts.test.ts: the workflow is plain block YAML.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 
 const WORKFLOW = readFileSync(new URL('../../../.github/workflows/visual-baseline-bless.yml', import.meta.url), 'utf8');
 
@@ -20,6 +21,10 @@ function steps(text: string): { name: string; body: string }[] {
   }
   return out;
 }
+
+// GH-2570: the two describes that run the workflow's steps for real (bash, a stub pnpm, a local git remote); alone up to
+// 1 s a test, under load (8 runs at once) up to 5.0 s, at vitest's 5 s default. 60 s is that worst case with margin.
+const STUB_RUN_TIMEOUT_MS = 60_000;
 
 describe('the bless workflow: direct is lead-only (Q6)', () => {
   const all = steps(WORKFLOW);
@@ -74,7 +79,7 @@ describe('the bless workflow: three captures, refuse unless identical (Q6)', () 
   });
 });
 
-describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
+describe('the bless capture step, run for real with a stub pnpm (Q6)', { timeout: STUB_RUN_TIMEOUT_MS }, () => {
   const bash = spawnSync('bash', ['-c', 'command -v sha256sum xargs']).status === 0;
   const body = steps(WORKFLOW).find((s) => /^Capture a new baseline/.test(s.name))?.body ?? '';
   const script = (body.split(/^ {8}run: \|\n/m)[1] ?? '').split('\n').map((l) => l.slice(10)).join('\n');
@@ -152,7 +157,7 @@ describe('the bless capture step, run for real with a stub pnpm (Q6)', () => {
 // GH-1780: bless run 45837419814 captured three identical sets and then died here, because the dispatched branch carried
 // baselines that differ from dev's and the capture sat in the work tree as modified tracked files, so a plain
 // `git checkout -B ... origin/dev` aborted. This runs the step's own script against a real local repository and remote.
-describe('the bless commit step, run for real against a local remote (GH-1780)', () => {
+describe('the bless commit step, run for real against a local remote (GH-1780)', { timeout: STUB_RUN_TIMEOUT_MS }, () => {
   const git = spawnSync('git', ['--version']).status === 0;
   const body = steps(WORKFLOW).find((s) => /^Commit the new baseline/.test(s.name))?.body ?? '';
   const script = (body.split(/^ {8}run: \|\n/m)[1] ?? '').split('\n').map((l) => l.slice(10)).join('\n');
@@ -167,6 +172,9 @@ describe('the bless commit step, run for real against a local remote (GH-1780)',
       sh(dir, `git init -q --bare remote.git && git clone -q remote.git work 2>/dev/null; cd work && git -c ${id} -c user.email=t@t checkout -q -b dev && mkdir -p tools/golden-baselines/env && printf dev > tools/golden-baselines/env/a.png && git add . && git -c ${id} -c user.email=t@t commit -q -m dev && git push -q origin dev && git checkout -q -b feature && printf branch > tools/golden-baselines/env/a.png && git -c ${id} -c user.email=t@t commit -q -am branch`);
       const work = join(dir, 'work');
       writeFileSync(join(work, 'tools/golden-baselines/env/a.png'), 'captured');
+      // GH-1927: the dispatched ref carries the scoped-write script the step parks and runs (it ships with the workflow).
+      mkdirSync(join(work, 'tools/ci'), { recursive: true });
+      copyFileSync(fileURLToPath(new URL('../../ci/bless-scoped.mjs', import.meta.url)), join(work, 'tools/ci/bless-scoped.mjs'));
       writeFileSync(join(dir, 'stub.sh'), 'gh() { echo https://example.invalid/pull/1; }\nsource "$STUBDIR/script.sh"\n');
       writeFileSync(join(dir, 'script.sh'), script);
       const r = spawnSync('bash', [join(dir, 'stub.sh')], {

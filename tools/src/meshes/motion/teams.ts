@@ -10,6 +10,7 @@
  */
 import type { WeaponKind } from './hold';
 import type { RescueSpec } from './rescue';
+import type { SpotterSpec } from './spotter';
 
 export const MOTION_VERSION = 1;
 
@@ -55,8 +56,16 @@ export interface MotionTeam {
    *  moveFire. Every rigged team (ground-debt, 6 Oct; the nine #414 grounded
    *  and the thirteen it recorded as debt), gated in `mesh_gait.test.ts`. */
   readonly ground: boolean;
+  /** A spotter with a slung carbine and binoculars of his own (`motion/spotter.ts`): at_team's, GH-1847. */
+  readonly spotter?: SpotterSpec;
+  /** GH-1847: `fire` is rebuilt as the finished `kneel` (`motion/fire-kneels.ts`); a bracer fires from the knee. */
+  readonly fireKneels?: boolean;
   /** Figures that PUMP in the `work` clip (`motion/work.ts`), built from `kneel`. */
   readonly work?: readonly string[];
+  /** A rifle sling the importer bound to the rifle's joint (a mesh named `sling`, role `webbing`: `sarim_rifles`, GH-2690). The
+   *  hold carries it with the rifle (`apply-hold.ts` rebinds it to the weapon bone) and keeps it out of the hand (`handPoint`).
+   *  Only a team that says so: `kit.py`'s `glove{i}` is also role `webbing`, bound to the forearm, and must stay there. */
+  readonly sling?: boolean;
   /** Bones drawn in `work` ALONE (a prop on the ground the crew works at): scale 1 in `work`; every other clip must
    *  key them to 0, which the pass checks (`motion/work.ts`, `showInWork`). */
   readonly workShows?: readonly string[];
@@ -106,11 +115,11 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   },
   sarim_rifles: {
     figures: rifles(['sar0', 'sar1', 'sar2'], [[-0.3, 1.15], [0.5, 0.05], [-0.6, -0.95]]),
-    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.9,
+    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.9, sling: true,
   },
   militia_cell: {
     figures: rifles(['mil0', 'mil1'], [[0.35, -0.3], [-0.35, 0.45]]),
-    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.95,
+    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.95, sling: true,
   },
   // Infantry upgrade unit "Yahalom" (GH-826, 17 Nov 2026): both men carry the
   // skinned Meshy body's own carbine (the mast, its tip-up carry and the
@@ -169,6 +178,14 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
       { prefix: 'at_spot', kneels: true },
     ],
     hold: true, kneel: true, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.7,
+    // GH-1847: the Spike lies on the gunner's shoulder, its CLU 4 cm ahead of his face, so the huddle's extra 10 degrees
+    // of neck put his face into the CLU (9 tube samples inside him in `pinned`); with the neck held to the spine, as the
+    // Rifle Squad's is, none.
+    pinnedFold: { neck: 0 },
+    // GH-1847 (the lead, 30 Nov: "the soldier should kneel when shooting"): `fire` is the finished kneel, both men down.
+    fireKneels: true,
+    // GH-1847 (the lead, 29 Nov): the spotter's slung carbine and his binoculars (`motion/spotter.ts`).
+    spotter: { prefix: 'at_spot', raised: ['fire', 'moveFire', 'kneel'], grip: ['idle', 'move', 'pinned'], right: 'L', eyeY: 1.664 },
   },
   // GH-707 P2: the Nemala Medic Team. Two bodies of one figure, each with a kit
   // carbine (low ready, aimed, and SLUNG in `carry`/`treat`: `rescue.ts`); drawn

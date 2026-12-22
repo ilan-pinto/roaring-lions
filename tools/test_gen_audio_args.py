@@ -85,6 +85,21 @@ def main():
     check("--only with no '=' exits 2", ["--only", "ui_purchase"], 2, want_in_err="unknown argument")
     check("an unknown set exits 2", ["--only=not_a_set"], 2, want_in_err="unknown set")
 
+    # GH-1904: a set the manifest lists with RECORDED clips is never regenerated, under --only or a full run: the run names it
+    # and stops short of the encoder. Red-first: without the skip, `--only=small_arms` reaches encode() (GENERATED).
+    man_dir = tempfile.mkdtemp(prefix="gen_audio_recorded_")
+    saved_manifest = mod.MANIFEST
+    mod.MANIFEST = os.path.join(man_dir, "audio.json")
+    with open(mod.MANIFEST, "w") as fh:
+        fh.write('{"sets": {"small_arms": {"variants": [{"file": "small_arms/small_arms_01.ogg", "license": "CC0-1.0", '
+                 '"source": "https://freesound.org/people/example/sounds/1/"}]}}}')
+    check("a set with recorded clips is skipped, not regenerated", ["--only=small_arms"], 0, want_in_out="small_arms: skipped")
+    with open(mod.MANIFEST) as fh:
+        if "freesound.org/people/example" not in fh.read():
+            failures.append("the manifest of a skipped set was rewritten")
+    mod.MANIFEST = saved_manifest
+    shutil.rmtree(man_dir, ignore_errors=True)
+
     # Nothing may have been written there either: `main()` makes the set's
     # directory before it synthesises, so an empty scratch is a second proof.
     wrote = [os.path.join(d, f) for d, _, fs in os.walk(scratch) for f in fs]

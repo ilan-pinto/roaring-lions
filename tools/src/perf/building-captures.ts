@@ -38,7 +38,7 @@
 import { chromium, type Page } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
@@ -380,6 +380,9 @@ if (wants('sheet')) {
     await frames(4);
     for (const band of BANDS) {
       if (band === 0) {
+        // GH-2190: a type's wreck loads at its first hit, and this kill is from untouched: wait for it, or the frames below
+        // race the file (the building stands held under its cloud until it lands).
+        if (!((await page.evaluate('window.__lions.wrecksReady()')) as boolean)) throw new Error(`${sub.id}: a building wreck failed to load`);
         await page.evaluate((id) => (window as unknown as LionsWindow).__lions.sim.debugDestroyStructure(id), s);
         // The shroud, the swap hold and the settle all run on the frame
         // clock: a second of ticks, then four seconds of presentation.
@@ -419,7 +422,7 @@ if (wants('sheet')) {
   fs.writeFileSync(sheetHtml, html);
   // music-off: exempt -- a static file:// contact sheet, not the game.
   const sheetPage = await browser.newPage({ viewport: { width: 1900, height: 1600 }, deviceScaleFactor: 1 });
-  await sheetPage.goto(`file://${sheetHtml}`, { waitUntil: 'load' });
+  await sheetPage.goto(pathToFileURL(sheetHtml).href, { waitUntil: 'load' });
   await sheetPage.waitForTimeout(500);
   await sheetPage.screenshot({ path: path.join(out, 'damage-sheet.png'), fullPage: true });
   console.log('saved', path.join(out, 'damage-sheet.png'));

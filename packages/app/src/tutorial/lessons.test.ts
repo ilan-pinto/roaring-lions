@@ -24,7 +24,7 @@
 import { describe, expect, it } from 'vitest';
 import { tutorials } from '@lions/data';
 import type { MissionEvent, SimEvent } from '@lions/sim';
-import { advance, initTutorial, type StepJson, type TutorialInput, type TutorialState } from './runtime';
+import { advance, fieldCensus, initTutorial, type StepJson, type TutorialInput, type TutorialState } from './runtime';
 import { stepText } from './text';
 
 const tutorial = (tutorials as Record<string, { steps: StepJson[] } | undefined>).beit_sahwan_0;
@@ -207,6 +207,144 @@ describe('beat 12, what a shot costs (PA-12)', () => {
     ]);
     expect(s.done).toBe(false);
     s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(true);
+  });
+});
+
+/** GH-1408: the way out of beats 5 and 6 for a player who cleared the range
+ *  first. A state of the world (no enemy left, and the range was delivered),
+ *  never a clock: the PA-12 pins above stay exactly as they were. */
+describe('beats 5 and 6 when the range has been cleared (GH-1408)', () => {
+  const field = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+  const open5 = (): TutorialState => openAt('read_before_you_fire', 0);
+  const open6 = (): TutorialState => openAt('identify_then_shoot', 0);
+  const at = (s: TutorialState): string => (s.done ? 'done' : s.steps[s.index].id);
+
+  it('beat 5 releases when all five enemies the mission fields are dead', () => {
+    expect(at(advance(open5(), field(0, 5), 1000))).toBe('identify_then_shoot');
+    expect(at(advance(open5(), field(0, 7), 1000))).toBe('identify_then_shoot');
+  });
+
+  it('beat 6 releases the same way', () => {
+    expect(at(advance(open6(), field(0, 5), 1000))).toBe('use_the_ground');
+  });
+
+  it('does not release while any enemy lives, whatever the head count says', () => {
+    for (const id of ['read_before_you_fire', 'identify_then_shoot']) {
+      let s = openAt(id, 0);
+      for (const alive of [1, 2, 5]) s = advance(s, field(alive, 5), 1000);
+      expect(at(s), id).toBe(id);
+    }
+  });
+
+  it('does not release a range that has not been delivered yet', () => {
+    // The contact in the field is dead, the four on the range are not out yet:
+    // an empty field here is a lesson not yet started, not a lesson missed.
+    for (const id of ['read_before_you_fire', 'identify_then_shoot']) {
+      expect(at(advance(openAt(id, 0), field(0, 1), 1000)), id).toBe(id);
+      expect(at(advance(openAt(id, 0), field(0, 4), 1000)), id).toBe(id);
+    }
+  });
+
+  it('is still not a clock: a quiet field with enemies alive holds both beats for twelve minutes', () => {
+    for (const id of ['read_before_you_fire', 'identify_then_shoot']) {
+      let s = openAt(id, 0);
+      for (let t = 0; t <= 720_000; t += 250) {
+        s = advance(s, field(3, 5), t);
+        s = advance(s, { kind: 'tick' }, t);
+      }
+      expect(at(s), id).toBe(id);
+    }
+  });
+
+  it('beat 5 still clears on the four readings with enemies alive, and does not need the field', () => {
+    const reading = (projection: 'unidentified' | 'cover' | 'moving' | 'out_of_reach'): TutorialInput => ({
+      kind: 'hover',
+      entity: 2,
+      structure: -1,
+      sideOf,
+      projection,
+    });
+    let s = open5();
+    for (const p of ['unidentified', 'cover', 'moving'] as const) s = advance(s, reading(p), 1000);
+    expect(at(s)).toBe('read_before_you_fire');
+    s = advance(s, reading('out_of_reach'), 1000);
+    expect(at(s)).toBe('identify_then_shoot');
+  });
+});
+
+/** GH-2650: beat 12's way out for a player who cleared the clinic first, as
+ *  GH-1408 gave beats 5 and 6. The roe leg takes the same state of the world
+ *  (every enemy fielded is dead, and at least seven were), never a clock; the
+ *  halt/order/attack leg and the twelve seconds stand, and so does every PA-12
+ *  pin above. Seven is the field contact, the four on the range and the
+ *  clinic pair, but it is a floor on a head count, not a proof the pair came:
+ *  a wounded man is a new side-1 entity and counts too. */
+describe('beat 12 when the clinic has been cleared (GH-2650)', () => {
+  const id = 'what_a_shot_costs';
+  const field = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+  const holdMortar: TutorialInput = { kind: 'intent', intent: { kind: 'halt', ids: [5] } };
+
+  it('releases a player who holds the mortar with no enemy left, after its twelve seconds', () => {
+    let s = feed(openAt(id, 0), [
+      [1000, holdMortar],
+      [2000, field(0, 7)],
+    ]);
+    expect(s.done).toBe(false);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(true);
+    expect(advance(feed(openAt(id, 0), [[1000, holdMortar], [2000, field(0, 11)]]), { kind: 'tick' }, 12_500).done).toBe(true);
+  });
+
+  it('holds the beat while any enemy lives, for twelve minutes, with no Conduct line', () => {
+    let s = feed(openAt(id, 0), [[1000, holdMortar]]);
+    for (let t = 1000; t <= 720_000; t += 250) {
+      s = advance(s, field(1, 7), t);
+      s = advance(s, { kind: 'tick' }, t);
+    }
+    expect(s.done).toBe(false);
+  });
+
+  it('does not release on an empty field with fewer than seven ever fielded', () => {
+    let s = feed(openAt(id, 0), [[1000, holdMortar], [2000, field(0, 6)]]);
+    s = advance(s, { kind: 'tick' }, 40_000);
+    expect(s.done).toBe(false);
+  });
+
+  it('still needs the order: an empty field and no halt, order or attack holds the beat', () => {
+    let s = feed(openAt(id, 0), [[2000, field(0, 7)]]);
+    s = idle(s, 2000);
+    expect(s.done).toBe(false);
+  });
+
+  // GH-2683, case 1: a wounded man by the clinic is DOWN (`sim.isDown`): nothing may fire on him and he never gets up, yet
+  // he held the beat until he bled out (up to 60 s), under a 25 s nudge telling the player to hold a mortar that had nothing to
+  // fire at. The census leaves him out of the living, so he no longer holds it.
+  it('releases a player whose only enemy left by the clinic is a wounded man who is down, at twelve seconds, before the nudge', () => {
+    // Seven fielded: six dead, one down (a wounded man, a new side-1 entity of his own).
+    const side = [0, 1, 1, 1, 1, 1, 1, 1];
+    const alive = [1, 0, 0, 0, 0, 0, 0, 1];
+    const down = (i: number): boolean => i === 7;
+    let s = feed(openAt(id, 0), [
+      [1000, holdMortar],
+      [2000, fieldCensus(side, alive, side.length, down)],
+    ]);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(true);
+    expect(s.nudging).toBe(false);
+  });
+
+  // GH-2683, case 2: a field mark taken while the clinic was empty must not stand once a later spawn puts an enemy back.
+  it('does not release on an empty field that a later spawn has since refilled: the field mark is re-read on every census', () => {
+    let s = feed(openAt(id, 0), [
+      [1000, field(0, 7)],
+      [2000, field(1, 8)],
+      [3000, holdMortar],
+    ]);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(false);
+    // The new man dies: the field is empty again, and the beat releases on that census.
+    s = advance(s, field(0, 8), 13_000);
     expect(s.done).toBe(true);
   });
 });

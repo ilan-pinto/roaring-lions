@@ -42,7 +42,7 @@ describe('each ruling at its place in main.ts', () => {
     expect(main).toMatch(
       new RegExp(
         [
-          String.raw`if \(resumed === null && posture\.showsPosture\(mission\)\) \{`,
+          String.raw`if \(resumed === null && !replaying && posture\.showsPosture\(mission\)\) \{`,
           String.raw`const line = posture\.posturePicker\(posture\.deployPostureDeps\(\{ fresh: params\.get\('fresh'\) !== null, ledger, store: ledgerStore, restart: \(\) => req\.restart\(\{ amendments: runAmendments \}\) \}\)\);`,
           String.raw`\(stage\.querySelector\('\.rl-loading__orders'\) \?\? stage\.querySelector\('\.rl-loading__box'\)\)\?\.append\(line\.el\);`,
           String.raw`onDispose\(line\.dispose\);`,
@@ -50,7 +50,7 @@ describe('each ruling at its place in main.ts', () => {
       )
     );
     // `ledger` is the one this boot read: `{}` under `?fresh`, never the store.
-    expect(main).toMatch(/const ledger: CampaignLedger = params\.get\('fresh'\) !== null \? \{\} : ledgerStore\.readLedger\(\);/);
+    expect(main).toMatch(/const ledger: CampaignLedger = replay !== undefined \? replay\.inputs\.ledger : params\.get\('fresh'\) !== null \? \{\} : ledgerStore\.readLedger\(\);/);
     // No restart in main.ts sheds the run's amendments: every call names them (the posture line, the pause menu's Restart),
     // and only the amendments panel hands a NEW set.
     expect(main).not.toMatch(/req\.restart\(\s*\)/);
@@ -60,7 +60,7 @@ describe('each ruling at its place in main.ts', () => {
 
   it('the deploy line is frozen the moment Deploy is answered (review finding 2)', () => {
     // The line hands its `freeze` out where it is made, and the default does nothing (no line: the tutorial, a resumed run).
-    expect(main).toMatch(/let freezePostureLine = \(\): void => undefined;\s*if \(resumed === null && posture\.showsPosture\(mission\)\) \{/);
+    expect(main).toMatch(/let freezePostureLine = \(\): void => undefined;\s*if \(resumed === null && !replaying && posture\.showsPosture\(mission\)\) \{/);
     expect(main).toMatch(/onDispose\(line\.dispose\);\s*freezePostureLine = line\.freeze;\s*\}/);
     // Among the statements straight after `loading.done()` settles, before the abort check and before anything else can
     // yield. The amendments panel's freeze (GH-1395 slice 2) shares that run, in either order: nothing but comments and the
@@ -75,7 +75,7 @@ describe('each ruling at its place in main.ts', () => {
     // The save library's await, after Deploy: the abort there (a posture click in that window, before the freeze existed, or
     // any navigation) must release the renderer and the sim, as every other abort check below the renderer does.
     expect(main).toMatch(
-      /const sk: typeof SaveKit \| null = resumeKit \?\? \(resolvedMission \? await saveKit\(\)\.catch\(\(\) => null\) : null\);\s*(?:\/\/[^\n]*\n\s*)*if \(req\.signal\.aborted\) abandon\('[^']+'\);/
+      /const sk: typeof SaveKit \| null = resumeKit \?\? \(resolvedMission && !replaying \? await saveKit\(\)\.catch\(\(\) => null\) : null\);\s*(?:\/\/[^\n]*\n\s*)*if \(req\.signal\.aborted\) abandon\('[^']+'\);/
     );
     const from = main.search(/const \{ ThreeRenderer \} = await import\('@lions\/render\/three'\);/);
     const to = main.search(/const run = runMissionIntro\(\{/);

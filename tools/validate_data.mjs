@@ -10,7 +10,8 @@
 //                    data/vfx/munitions.json, against vfx_munitions.schema.json (GH-1197)
 //   data/maps/**     against data/schemas/map.schema.json, plus grid
 //                    dimensions and marker/zone bounds
-//   data/tutorial/** against data/schemas/tutorial.schema.json
+//   data/tutorial/** against data/schemas/tutorial.schema.json, plus every predicate's
+//                    trigger, objective and unit names in tools/validate_tutorial_refs.mjs (GH-2454)
 //   data/doctrines/*.json against data/schemas/doctrine.schema.json, plus the
 //                    menu and budget rules in tools/validate_doctrine.mjs (picks/ skipped: it is not a base)
 //   data/doctrines/picks/** against data/schemas/doctrine_pick.schema.json (GH-1383), plus P1-P10 in
@@ -22,6 +23,8 @@
 //   data/versus/*    against data/schemas/versus_rules.schema.json, plus the camp,
 //                    zone and one-per-matchup-map rules in tools/validate_versus_rules.mjs
 //   data/grades/**   against data/schemas/grade.schema.json, plus the palette-key rules (GH-943 L2)
+//   data/cosmetics/** against data/schemas/cosmetic.schema.json, plus the
+//                    cross-file rules in tools/validate_cosmetics.mjs (GH-1416 C1)
 //   data/formations/** against data/schemas/formation.schema.json, plus the
 //                    cross-file rules in tools/validate_formations.mjs (GH-859)
 //   data/units/** branched upgrade tiers: B1-B7 and the C1 cap in tools/validate_branches.mjs (GH-1384)
@@ -55,6 +58,7 @@ import { musterZoneFailures, sealedCompoundFailures } from './validate_muster.mj
 import { entityBudgetFailures } from './validate_entity_budget.mjs';
 import { civFireFailures } from './validate_civ_fire.mjs';
 import { triggerZoneFailures } from './validate_trigger_zone.mjs';
+import { tutorialPredicateRefFailures } from './validate_tutorial_refs.mjs';
 import { abductFailures } from './validate_abduct.mjs';
 import { popCapFailures } from './validate_pop_cap.mjs';
 import { incomeFailures } from './validate_income.mjs';
@@ -66,6 +70,8 @@ import { computerLevelFailures, placedForcesFromSource, PLACED_FORCE_SOURCES } f
 import { versusRulesFailures } from './validate_versus_rules.mjs';
 import { versusModeFailures } from './validate_versus_modes.mjs';
 import { formationFailures } from './validate_formations.mjs';
+import { cosmeticFailures } from './validate_cosmetics.mjs';
+import { waveFromFailures } from './validate_wave_from.mjs';
 import { upgradeTierFailures, validateBranches } from './validate_branches.mjs';
 import { chatFilterFailures } from './validate_chat_filters.mjs';
 import { releaseNotesFailures } from './validate_release_notes.mjs';
@@ -73,7 +79,9 @@ import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
-import { garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { officerIdsOf, officerNamedFailures, officerUnitFailures } from './validate_officers.mjs';
+import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import {
   buildableOwnerFailures,
@@ -87,6 +95,8 @@ import {
 import {
   commanderRankFailures,
   narrativeTextFailures,
+  narrativeIdFailures,
+  objectiveRepeatFailures,
   challengeOverlayFailures,
   englishCatalogueFailures,
   englishUnitFailures,
@@ -235,6 +245,7 @@ const schemas = {
   versus: loadJson(join(ROOT, 'data/schemas/versus_rules.schema.json')),
   versusMode: loadJson(join(ROOT, 'data/schemas/versus_mode.schema.json')),
   formation: loadJson(join(ROOT, 'data/schemas/formation.schema.json')),
+  cosmetic: loadJson(join(ROOT, 'data/schemas/cosmetic.schema.json')),
   grade: loadJson(join(ROOT, 'data/schemas/grade.schema.json')),
   coupons: loadJson(join(ROOT, 'data/schemas/coupons.schema.json')),
   avatarPresets: loadJson(join(ROOT, 'data/schemas/avatar_presets.schema.json')),
@@ -259,7 +270,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.cosmetic && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -280,6 +291,7 @@ if (
     versus: ajv.compile(schemas.versus),
     versusMode: ajv.compile(schemas.versusMode),
     formation: ajv.compile(schemas.formation),
+    cosmetic: ajv.compile(schemas.cosmetic),
     grade: ajv.compile(schemas.grade),
     coupons: ajv.compile(schemas.coupons),
     avatarPresets: ajv.compile(schemas.avatarPresets),
@@ -308,6 +320,8 @@ if (
   checked += validateDir(join(ROOT, 'data/versus'), validators.versus, 'versus_rules.schema', ['modes']);
   checked += validateDir(join(ROOT, 'data/versus/modes'), validators.versusMode, 'versus_mode.schema');
   checked += validateDir(join(ROOT, 'data/formations'), validators.formation, 'formation.schema');
+  // GH-1416 C1: the first shelf's cosmetics. The shelf that sold them is gone (GH-2043): the game is sold once.
+  checked += validateDir(join(ROOT, 'data/cosmetics'), validators.cosmetic, 'cosmetic.schema');
   // GH-1360 S3a: starting layouts share the schema; their cross-file rules (HUD keys, picker ids) do not apply, they are never registered.
   checked += validateDir(join(ROOT, 'data/layouts'), validators.formation, 'formation.schema');
   checked += validateDir(join(ROOT, 'data/grades'), validators.grade, 'grade.schema');
@@ -428,6 +442,8 @@ const garrisonableSymbols = new Set(
     }
     // G4: indirect fire on a unit that can garrison must hold fire inside.
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
+    // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
+    if (u) failures.push(...sortieFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
     // The sim, the input layer and the unit plate all support transport, so a
     // vehicle whose whole role is carrying infantry but which declares no
@@ -717,9 +733,10 @@ const garrisonableSymbols = new Set(
       wantMarker(w.to, 'wave');
       for (const u of w.units ?? []) {
         wantUnit(u.unit, 'wave');
-        wantMarker(u.from, 'wave');
       }
     }
+    // GH-2277: `from` is a spawn marker; a tunnel id is refused by name (tools/validate_wave_from.mjs).
+    failures.push(...waveFromFailures(mi.enemy?.waves, markerNames, new Set(tunnelsById.keys()), rel(file)));
     for (const t of mi.triggers ?? []) {
       wantMarker(t.do?.to, 'trigger');
       if (t.on?.zone && !zoneNames.has(t.on.zone)) {
@@ -1042,11 +1059,16 @@ const garrisonableSymbols = new Set(
     // validate_narrative.mjs, so they have their own direct fixture tests.
     failures.push(...removeTriggerFailures(mi, rel(file)));
     failures.push(...narrativeTextFailures(mi, rel(file)));
+    // GH-2075: no objective says the same phrase twice (three shipped with their timer doubled).
+    failures.push(...objectiveRepeatFailures(mi, rel(file)));
     // Shell upgrade Phase 0, Task 1: no developer id reaches the battlefield.
     // Every trigger a player can see fire (i.e. not `remove`) must carry a
     // human label. T1-a: `(mission, file)`, matching removeTriggerFailures/
     // narrativeTextFailures above -- this call had the two reversed.
     failures.push(...triggerLabelFailures(mi, rel(file)));
+    // GH-2455: a labelled or speaking trigger has an id, and objective and trigger ids are unique, or the locale
+    // catalogue (keyed by id) silently drops or merges the line.
+    failures.push(...narrativeIdFailures(mi, rel(file)));
     // #540: the time limit, twice the target and clear of every primary deadline.
     failures.push(...timeLimitFailures(mi, rel(file)));
     // GH-1438 E10: at most 160 authored entities, so the sim's 256 lifetime slots keep 96 for runtime spawns.
@@ -1070,6 +1092,8 @@ const garrisonableSymbols = new Set(
     failures.push(...productionFailures(mi, map, structureCatalogue, enemyUnitsById, rel(file)));
     // B2: a garrison stance on a unit without the ability is silently refused at runtime.
     failures.push(...garrisonStanceFailures(mi, unitsById, rel(file)));
+    // GH-1907: a breach stance is for a ground unit of enemy.garrison only.
+    failures.push(...breachStanceFailures(mi, unitsById, rel(file)));
     // GH-1438 E13 (b): no ground side-0 unit starts within 4.5 tiles of a civilian, a muster marker or a gate
     // centre. This is the AUTHORED spread; the laid-out reading is tools/src/validate_force_to_gate.test.ts.
     failures.push(...authoredForceToGateFailures(mi, map, structureCatalogue?.types, unitsById, rel(file)));
@@ -1094,8 +1118,15 @@ const garrisonableSymbols = new Set(
 // A tutorial step list's `mission` must name a real mission, and every
 // focus.marker / focus.zone it points the camera at must exist on that
 // mission's map — a typo here is a tutorial step that silently points at
-// nothing, same failure shape as the mission->map check above.
+// nothing, same failure shape as the mission->map check above. GH-2454: and every
+// predicate's trigger, objective and unit names resolve (tools/validate_tutorial_refs.mjs),
+// since an unsatisfied step does not advance and a typo there stalls the tutorial.
 {
+  const tutorialUnitIds = new Set();
+  for (const file of jsonFilesIn(join(ROOT, 'data/units'))) {
+    const u = loadJson(file);
+    if (typeof u?.id === 'string') tutorialUnitIds.add(u.id);
+  }
   const missionsById = new Map();
   for (const file of jsonFilesIn(join(ROOT, 'data/missions'))) {
     const mi = loadJson(file);
@@ -1114,6 +1145,7 @@ const garrisonableSymbols = new Set(
       failures.push(`${rel(file)}: mission "${tu.mission}" is not a mission in data/missions`);
       continue;
     }
+    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file)));
     const map = mapsById.get(mission.map?.file);
     if (!map) continue; // already reported by the mission cross-check above
     const markerNames = new Set(Object.keys(map.markers ?? {}));
@@ -1665,11 +1697,31 @@ const garrisonableSymbols = new Set(
   failures.push(...formationFailures(formationFiles, en));
 }
 
+// --- cosmetics (GH-1416 C1): the rules the schema cannot see ---------
+{
+  const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
+  const cosmetics = jsonFilesIn(join(ROOT, 'data/cosmetics')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
+  failures.push(...cosmeticFailures({ cosmetics, en }));
+}
+
 // --- branched upgrade tiers (GH-1384): B1-B7 per branched track, and the C1 cap ------------
 {
   const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
   const unitFiles = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...validateBranches(unitFiles, { en }));
+}
+
+// --- field commanders (GH-298, build plan GH-2796 S1): the rules the unit schema cannot hold -------
+// Until the officer types land in data/units (plan S9) no shipped unit is an officer, so rules 1-3 find nothing
+// here; tools/src/officers_staged.test.ts runs the same functions over the staged officers. The non-officer
+// rules (no orders, service or officer aura fields without an `officer` block) apply to every shipped unit now.
+{
+  const unitDocs = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
+  for (const { file, doc } of unitDocs) failures.push(...officerUnitFailures(doc, file));
+  const officerIds = officerIdsOf(unitDocs.map((u) => u.doc));
+  for (const dir of ['data/missions', 'data/doctrines', 'data/versus']) {
+    for (const file of jsonFilesIn(join(ROOT, dir))) failures.push(...officerNamedFailures(loadJson(file), officerIds, rel(file)));
+  }
 }
 
 // --- chat word lists (GH-1417 S2): provenance, licence record and tiers -------

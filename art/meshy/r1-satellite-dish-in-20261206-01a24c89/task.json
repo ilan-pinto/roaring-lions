@@ -1,0 +1,35 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-image",
+    "mode": "i2i",
+    "prompt": "A satellite dish on a short wall bracket with a chalked white finish, rust at the bolts and a slightly bent support arm, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding.",
+    "refs": "style ref apc_eitan.png; nano-banana-2"
+  },
+  "response": {
+    "id": "01a24c89-2c2b-777c-b0e7-20cd1672e65f",
+    "type": "image-to-image",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796580388573,
+    "started_at": 1796580389172,
+    "finished_at": 1796580399393,
+    "expires_at": 1796839599393,
+    "image_urls": [
+      "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/uploads/image_01a24c89-2c2b-777c-b0e7-20cd1672e65f_0.png"
+    ],
+    "consumed_credits": 6,
+    "ai_model": "nano-banana-2",
+    "prompt": "A satellite dish on a short wall bracket with a chalked white finish, rust at the bolts and a slightly bent support arm, in a plain three-quarter view on a neutral grey background, lit evenly and softly with no cast shadows and no shadows or highlights painted into the surface, in the matte weathered finish of the reference, every small part a separate readable form, no text. Avoid: gloss, plastic or waxy surface, painted shadows, text, logos, blur, fused parts, black banding."
+  },
+  "consumed_credits": 6,
+  "timestamps": {
+    "created_at": 1796580388573,
+    "started_at": 1796580389172,
+    "finished_at": 1796580399393
+  },
+  "usd_estimated": 0.12,
+  "ledger_budget": "gh2049-r1",
+  "ledger_plan": "unknown"
+}

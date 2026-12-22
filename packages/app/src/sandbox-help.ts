@@ -16,6 +16,8 @@
  * Pure: a URLSearchParams and some ids in, strings out. No DOM, no console.
  */
 
+import { WHATS_NEW_FLAG } from './whats-new-flag';
+
 export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft' | 'gate';
 
 export interface UrlParam {
@@ -58,7 +60,7 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
     labelKey: 'freePlay.option.tunnel',
     kdfOnly: true,
   },
-  { name: 'sur', blurb: 'the four Sarim units no mission fields', labelKey: 'freePlay.option.sur', kdfOnly: true },
+  { name: 'sur', blurb: 'the Sarim roster for the enemy: two rifle squads, a recoilless team, a MANPAD team and a Grad battery', labelKey: 'freePlay.option.sur', kdfOnly: true },
   {
     name: 'civ',
     blurb: 'a mixed crowd of eight civilians, and a refuge to shepherd them to',
@@ -140,6 +142,14 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
   { name: 'campaign', blurb: 'open the campaign shell' },
   { name: 'brigade', blurb: 'the brigade — every KDF unit and what opens it' },
   { name: 'fresh', blurb: 'ignore the saved ledger (and switch accounts off)' },
+  // GH-2616: the telemetry, feedback and first-run gates, each read by its own module. Dev lines for __lions.help(), not chrome.
+  { name: 'tester', blurb: '<name> — label this browser\'s telemetry and feedback with a tester name (kept in storage)' },
+  { name: 'notrack', blurb: 'opt this browser out of play telemetry, and remember it' },
+  { name: 'telemetry', blurb: 'send play telemetry from a dev build (off everywhere but a production build on a real host)' },
+  { name: 'feedback', blurb: 'turn on the feedback button off a production host, and remember it' },
+  { name: WHATS_NEW_FLAG, blurb: 'let What\'s new open by itself off a player host, to try the panel in pnpm dev' },
+  { name: 'qualityhint', blurb: 'let the lower-quality suggestion card appear off a player host' },
+  { name: 'gpunotice', blurb: 'let the no-GPU notice appear off a player host' },
   { name: 'accounts', blurb: 'accepted; accounts are on by default on a real host, and this opts a dev server in' },
   { name: 'google', blurb: 'on /profile, show the Google sign-in buttons while the server has not yet opened Google to players' },
   { name: 'tutorial', blurb: 'replay the tutorial' },
@@ -150,7 +160,14 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // (`sandboxSideOf`): a mission is always the KDF's, and a room's sides come from its config.
     blurb: 'kdf | sarim — the side you command in Free play (GH-1381; default kdf): sarim fields the versus Sarim force against the versus KDF force; a mission or a room ignores it',
   },
+  {
+    name: 'layout',
+    // GH-1360 S4. A value param like `side`, not a SANDBOX_FLAGS boolean: a dev instrument, not a Free play extra, so the picker does not offer it.
+    // Free play only (`sandboxLayoutOf`): a mission starts as its own file says, and a room's world is the config both machines share.
+    blurb: 'assembly | table — dev: where a Free play force stands at the start (GH-1360 S4; default assembly, the layout a mission uses): table keeps the spawn tables\' own offsets, which is what the visual gate\'s captures pass so their frames do not depend on the start layout; a mission or a room ignores it',
+  },
   { name: 'net', blurb: 'new | <room code> — N0: run this sandbox in a two-seat lockstep room (both seats order the KDF force)' },
+  { name: 'mode', blurb: 'versus — with ?net=new, open the room as a versus match rather than a shared sandbox (a joiner takes the room\'s mode)' },
   { name: 'seat', blurb: '0 | 1 — written by the app after ?net=new; informational' },
   { name: 'callsign', blurb: '<name> — the lobby name a room shows for this seat' },
   {
@@ -280,6 +297,12 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'dev builds only: a synth tick per voice line class where no line is recorded yet -- never shipped as a voice',
   },
   {
+    // GH-2064 (Performance C1): the 300-living cadence reading needs a sim that can hold that many lifetime spawns.
+    // Free play only (`sandboxCapacityOf`): a mission and a room always build the default sim.
+    name: 'cap',
+    blurb: '<256-1024> — dev: the Free play sim\u2019s unit capacity (lifetime spawns; default 256) so a perf probe can put 300 living units in the real loop (GH-2064); a mission or a room ignores it',
+  },
+  {
     name: 'testcoins',
     // GH-317: the TEST wallet this seeded is gone (every player has a free,
     // earned wallet now). Still listed so an old link does not trip
@@ -332,6 +355,48 @@ export function sandboxSideOf(params: URLSearchParams, freePlay: boolean): { val
   if (!freePlay) return { value: 'kdf', warning: `&side=${raw} is ignored: only Free play picks a side` };
   if (raw === 'kdf' || raw === 'sarim') return { value: raw };
   return { value: 'kdf', warning: `&side=${raw} is not a side (kdf | sarim); playing the KDF` };
+}
+
+/** GH-1360 S4: where a Free play force stands at the start. `assembly` is the default (`startLayout`, as a mission's starting force does); `table` keeps
+ *  the spawn tables' own offsets, byte for byte what Free play drew before S4. */
+export type SandboxLayout = 'assembly' | 'table';
+
+/**
+ * Which start layout a boot uses (GH-1360 S4), from `&layout=`. Absent or `assembly` is the default. Free play only: a mission is placed by its own
+ * file and a room's world comes from the config both machines share, so anywhere else the value is ignored and said so, as an unknown one is. A dev
+ * instrument that never changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxLayoutOf(params: URLSearchParams, freePlay: boolean): { value: SandboxLayout; warning?: string } {
+  const raw = params.get('layout');
+  if (raw === null) return { value: 'assembly' };
+  if (!freePlay) return { value: 'assembly', warning: `&layout=${raw} is ignored: only Free play picks a start layout` };
+  if (raw === 'assembly' || raw === 'table') return { value: raw };
+  return { value: 'assembly', warning: `&layout=${raw} is not a layout (assembly | table); using the assembly` };
+}
+
+/** The sim's unit capacity (lifetime spawns: `spawn` never reuses a dead slot) when no flag asks otherwise. Every mission, every room and every
+ *  Free play without `&cap` builds this; `main.ts` read the literal 256 before GH-2064. */
+export const SIM_CAPACITY_DEFAULT = 256;
+/** The bounds `&cap=` accepts (GH-2064): never below the default, so the flag can only add room, and 1024 is four times the default, past the
+ *  GDD's 300-unit target with room for a long fight's dead. */
+export const SIM_CAPACITY_MIN = 256;
+export const SIM_CAPACITY_MAX = 1024;
+
+/**
+ * The sim capacity a boot builds (GH-2064), from `&cap=`. Absent is `SIM_CAPACITY_DEFAULT`. Free play only: a mission's capacity is part of how it
+ * is fought (running out is a thrown error, not a cap), and a room's world comes from the config both machines share, so anywhere else the value is
+ * ignored and said so. A value that is not an integer in [SIM_CAPACITY_MIN, SIM_CAPACITY_MAX] is the default, said. A dev instrument that never
+ * changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxCapacityOf(params: URLSearchParams, freePlay: boolean): { value: number; warning?: string } {
+  const raw = params.get('cap');
+  if (raw === null) return { value: SIM_CAPACITY_DEFAULT };
+  if (!freePlay) return { value: SIM_CAPACITY_DEFAULT, warning: `&cap=${raw} is ignored: only Free play sets the sim capacity` };
+  const n = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(n) || n < SIM_CAPACITY_MIN || n > SIM_CAPACITY_MAX) {
+    return { value: SIM_CAPACITY_DEFAULT, warning: `&cap=${raw} is not a capacity (an integer ${SIM_CAPACITY_MIN}-${SIM_CAPACITY_MAX}); using ${SIM_CAPACITY_DEFAULT}` };
+  }
+  return { value: n };
 }
 
 /** The extras a side can take (GH-1381): every flag for the KDF, and none marked `kdfOnly` for

@@ -7,7 +7,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyMissionLocale, type MissionLocaleOverlay } from '@lions/data';
-// @ts-expect-error: a plain .mjs module with no declarations, like the other validators the tools tests import.
 import { buildEnglishCatalogue, buildEnglishChallenges, buildEnglishCommander, buildEnglishPlaces, buildEnglishRegionText, buildEnglishStructures, buildEnglishUnits, englishCatalogueFailures, englishChallengeFailures, englishCommanderFailures, englishMissionText, englishPlaceFailures, englishRegionTextFailures, englishStructureFailures, englishUnitFailures, overlayFailures, challengeOverlayFailures, commanderOverlayFailures, placeOverlayFailures, regionTextOverlayFailures, structureOverlayFailures, unitOverlayFailures } from '../validate_narrative.mjs';
 
 const ROOT = join(__dirname, '..', '..');
@@ -467,7 +466,7 @@ describe('the English place catalogue (GH-1406)', () => {
 
   it('has the world, every region, every town and every map, each equal to its source file (hand-compared, with literal census)', () => {
     const c = en();
-    expect(mapFiles).toHaveLength(58); // Was 56 before the two Jurf Nadi maps; 52 before the four Mina Sahil maps (51 before Khan Rafid IV's)
+    expect(mapFiles).toHaveLength(59); // GH-2003: The Long Crest. Was 58 before The Long Crest; 56 before the two Jurf Nadi maps; 52 before the four Mina Sahil maps (51 before Khan Rafid IV's)
     expect(world.regions).toHaveLength(3);
     expect(towns).toHaveLength(12); // Was 11 before Jurf Nadi, 10 before Mina Sahil
     expect(c.world).toBe(world.name);
@@ -482,7 +481,7 @@ describe('the English place catalogue (GH-1406)', () => {
     for (const r of world.regions) expect(c.src[`regions.${r.id}`], r.id).toBe(h8(r.name));
     for (const t of towns) expect(c.src[`towns.${t.id}`], t.id).toBe(h8(t.name));
     for (const m of mapFiles) expect(c.src[`maps.${m.id}`], m.id).toBe(h8(m.name));
-    expect(Object.keys(c.src)).toHaveLength(1 + 3 + 12 + 58);
+    expect(Object.keys(c.src)).toHaveLength(1 + 3 + 12 + 59);
   });
 
   it('is byte-for-byte what the generator writes today, and checks clean', () => {

@@ -394,6 +394,25 @@ describe('pair exemption: a medic and his casualty (GH-1360 §3.3 item 3)', () =
   });
 });
 
+describe('pair exemption: a medic and a squad he has given up on (GH-1946 slice 2)', () => {
+  // The tend job remembers a squad it gave up walking to in the medic's IDLE `medTarget` (so it is not re-picked for ever). That memory is not work:
+  // the pair is exempt only while the medic is on the job (a medic and his casualty, or his patient), never for a remembered squad.
+  const ex = (sim: Sim, i: number, j: number): boolean => (sim as unknown as { sepExempt(i: number, j: number): boolean }).sepExempt(i, j);
+  it('an idle medic remembering a squad is held off it like anyone; the same pair while he tends is exempt', () => {
+    const sim = new Sim({ seed: 11, width: 32, height: 20, capacity: 8 });
+    const mt = sim.addUnitType({ id: 'fs5_med2', role: 'infantry', hull: { hp: 200, armor: { front: 10, side: 10, rear: 10 } }, mobility: { speed_tiles_s: 1 }, sensors: { optics: 1, sight_tiles: 8, signature: 0.6 } });
+    const medic = sim.spawn(mt, 0, f(8.5), f(10.5), EAST);
+    const squad = sim.spawn(mt, 0, f(9.5), f(10.5), EAST);
+    const r = sim as unknown as { medTarget: Int32Array; medState: Uint8Array };
+    r.medTarget[medic] = squad;                                   // given up on: remembered, the medic idle
+    expect(ex(sim, medic, squad)).toBe(false);
+    expect(ex(sim, squad, medic)).toBe(false);
+    r.medState[medic] = 5;                                        // MED_TENDING (tuning.ts): on the job
+    expect(ex(sim, medic, squad)).toBe(true);
+    expect(ex(sim, squad, medic)).toBe(true);
+  });
+});
+
 describe('pair exemption: a rider for the tick it unloads (GH-1360 §3.3 item 3)', () => {
   // The hull at (10.5, 10.5) facing east; its rider, an r 0.45 circle, is put down at +HALF on both axes,
   // (11, 11), 0.5 tile from the segment's nose end (11, 10.5): 0.45 inside contact. The hull is ordered

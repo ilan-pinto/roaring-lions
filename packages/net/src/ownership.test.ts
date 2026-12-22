@@ -151,6 +151,22 @@ describe('validateCommand: attack (GH-420)', () => {
   });
 });
 
+describe('validateCommand: tend (GH-1946)', () => {
+  it('own medics and an existing target of the SEAT\'s own side outside versus: a medic does not heal the enemy; a versus room refuses it whole (D11)', () => {
+    const versus = { ...world, versus: true };
+    for (const k of [[[1, 2], 3, 0], [[12], 15, 1]] as const) expect(validateCommand({ kind: 'tend', ids: [...k[0]], target: k[1] }, k[2], versus)).toBe(false);
+    for (const w of [world]) {
+      expect(validateCommand({ kind: 'tend', ids: [1, 2], target: 3 }, 0, w)).toBe(true);
+      expect(validateCommand({ kind: 'tend', ids: [12], target: 15 }, 1, w)).toBe(true);
+      expect(validateCommand({ kind: 'tend', ids: [1], target: 12 }, 0, w)).toBe(false); // an enemy's squad
+      expect(validateCommand({ kind: 'tend', ids: [12], target: 1 }, 1, w)).toBe(false);
+      expect(validateCommand({ kind: 'tend', ids: [1], target: 999999 }, 0, w)).toBe(false);
+      expect(validateCommand({ kind: 'tend', ids: [1, 12], target: 3 }, 0, w)).toBe(false); // a foreign medic
+      expect(validateCommand({ kind: 'tend', ids: [], target: 3 }, 0, w)).toBe(false);
+    }
+  });
+});
+
 describe('validateCommand: rescue (GH-707)', () => {
   it('accepts own medics on an existing target of either side', () => {
     expect(validateCommand({ kind: 'rescue', ids: [1, 2], target: 3 }, 0, world)).toBe(true); // own wounded
@@ -399,12 +415,13 @@ describe('validateCommand: every group order names only the seat\'s own units, a
     ['load', (ids) => ({ kind: 'load', ids, carrier: 2 }), 0],
     ['attack', (ids) => ({ kind: 'attack', ids, target: 15 }), 0],
     ['rescue', (ids) => ({ kind: 'rescue', ids, target: 3 }), 0],
+    ['tend', (ids) => ({ kind: 'tend', ids, target: 3 }), 0],
     ['enterTunnel', (ids) => ({ kind: 'enterTunnel', ids, tunnel: 0 }), 1],
     ['vent', (ids) => ({ kind: 'vent', ids, mode: 'exit' }), 1],
   ];
   it('the table is not empty and names each kind once', () => {
-    expect(CASES.length).toBe(14);
-    expect(new Set(CASES.map((c) => c[0])).size).toBe(14);
+    expect(CASES.length).toBe(15);
+    expect(new Set(CASES.map((c) => c[0])).size).toBe(15);
   });
   for (const [kind, build, seat] of CASES) {
     const mine = seat === 0 ? [1, 2] : [11, 12];

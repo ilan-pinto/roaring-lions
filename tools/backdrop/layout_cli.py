@@ -1,17 +1,24 @@
-"""`pnpm backdrop:layout -- --map=<id> [--write]`: the explicit piece list of a map's `backdrop` block.
+"""`pnpm backdrop:layout`: the explicit piece list of a map's `backdrop` block (GH-161, GH-1402 S1).
 
-Lane B (GH-161). Kit-spec section 2: the runtime never seeds a placement. This tool runs the slot grammar of
-`layout.py` for a map and prints (or, with `--write`, commits into `data/maps/<id>.json`) the `backdrop`
-block: `valley`, `crest`, `seed`, `kit` and `pieces` (`id`, `at` in map tiles, `rot`, `mirror`, `ys`, and
-`lift`, in tiles, where a piece does not stand on the floor). A person then hand-edits the list; nothing regenerates it
-behind their back (a second `--write` overwrites it, which is why that is a flag and not the default).
+Kit-spec section 2: the runtime never seeds a placement. This tool runs the slot grammar of `layout.py` for a map and
+prints (or, with `--write`, commits into `data/maps/<id>.json`) the `backdrop` block: `valley`, `crest`, `seed`, `kit`
+and `pieces` (`id`, `at` in map tiles, `rot`, `mirror`, `ys`, and `lift`, in tiles, where a piece does not stand on the
+floor). A person then hand-edits the list, and nothing regenerates it behind their back: `--write` REFUSES a map that
+already carries a block unless `--force` is given, and `--check` says whether a committed block is still the grammar's
+output or has been edited by hand.
 
-Only a valley that runs north-south (`ns`) has a grammar so far. The block's `y` pairs of the render-2 mock are
-not written: the runtime bakes the height of every vertex from the floor at load, so the kit meets the rim with
-no seam.
+The kit comes from the registry, `tools/backdrop/kits.json` (one table; `tools/src/backdrop_kits.test.ts` pins every
+other copy against it): `--kit=<id>`, else the map's own block's kit, else the kit its row in the region table
+(`tools/backdrop/regions.json`) names. A kit that is ruled but not built yet is refused, and so is a valley the kit's
+grammar cannot lay out. Only an `ns` valley has a grammar so far, on any square-ish map whose sides are multiples of 16
+tiles (48, 80, 96). The `y` pairs of the render-2 mock are not written: the runtime bakes every vertex height from the
+floor at load.
 
-    python3 tools/backdrop/layout_cli.py --map=wadi_halam_4             # print the block
-    python3 tools/backdrop/layout_cli.py --map=wadi_halam_4 --write     # put it in the map file
+    pnpm backdrop:layout -- --map=wadi_halam_4                # print the block
+    pnpm backdrop:layout -- --map=wadi_halam_2 --write        # put it in a map that has none
+    pnpm backdrop:layout -- --map=wadi_halam_4 --write --force   # overwrite a block (hand edits are lost)
+    pnpm backdrop:layout -- --check                           # every committed block: grammar output, or hand-edited?
+    pnpm backdrop:layout -- --map=rujm_sawda --kit=wadi_halam_kit --valley=ns   # try the grammar on a map (print only)
 """
 import argparse
 import json
@@ -21,13 +28,29 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import numpy as np  # noqa: E402
-
 import kitlib as K  # noqa: E402
-import layout as L  # noqa: E402
-import pieces as P  # noqa: E402
 
-KIT_ID = "wadi_halam_kit"
+REGISTRY = os.path.join(HERE, "kits.json")
+REGIONS = os.path.join(HERE, "regions.json")
+MAPS = os.path.join(K.REPO, "data", "maps")
+
+#: exit codes: 0 done (or every block is the grammar's), 1 `--check` found a block that differs, 2 refused
+EXIT_DIFFERS = 1
+EXIT_REFUSED = 2
+
+
+def refuse(msg):
+    print("backdrop:layout: REFUSED: " + msg, file=sys.stderr)
+    sys.exit(EXIT_REFUSED)
+
+
+def read_json(path):
+    with open(path) as fh:
+        return json.load(fh)
+
+
+def kits():
+    return read_json(REGISTRY)["kits"]
 
 
 def tidy(v):
@@ -39,12 +62,42 @@ def tidy(v):
     return v
 
 
-def build_block(w, h, valley="ns", crest=48, seed=7):
-    if valley != "ns":
-        raise SystemExit("backdrop:layout: only an 'ns' valley has a slot grammar so far (got %r)" % valley)
+_lifts = None
+
+
+def corner_lifts():
+    """The corner terraces' lifts, built from the masters once per process (the slow part, a few seconds)."""
+    global _lifts
+    if _lifts is None:
+        import layout as L
+        _lifts = L.corner_terrace_lifts()
+    return _lifts
+
+
+def resolve_kit(kit_id, valley):
+    """The registry row for `kit_id`, refusing an unknown kit, an unbuilt one, or a valley its grammar lacks."""
+    reg = kits()
+    if kit_id not in reg:
+        refuse("kit %r is not in tools/backdrop/kits.json (known: %s)" % (kit_id, ", ".join(sorted(reg))))
+    row = reg[kit_id]
+    if not row["built"]:
+        refuse("kit %r (%s) is ruled but not built yet: it has no GLB and no grammar" % (kit_id, row["label"]))
+    if valley not in row["grammar"]:
+        refuse("kit %r has no slot grammar for a %r valley (it has: %s)" % (kit_id, valley, ", ".join(row["grammar"]) or "none"))
+    return row
+
+
+def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit"):
+    import numpy as np
+    import layout as L
+    import pieces as P
+    resolve_kit(kit, valley)
     pr = P.PROFILE
     profile = lambda d: float(np.interp(d, pr.d, pr.y))  # noqa: E731
-    pieces = L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=L.corner_terrace_lifts())
+    try:
+        pieces = L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
+    except ValueError as e:
+        refuse(str(e))
     out = []
     for pl in pieces:
         row = {"id": pl["id"], "at": tidy(pl["at"]), "rot": pl["rot"]}
@@ -56,24 +109,49 @@ def build_block(w, h, valley="ns", crest=48, seed=7):
             # the layout works in metres (the kit's authoring unit); the map file, like `at`, in tiles
             row["lift"] = round(pl["lift"] / K.M_PER_TILE, 3)
         out.append(row)
-    return {"valley": valley, "crest": crest, "seed": seed, "kit": KIT_ID, "pieces": out}
+    return {"valley": valley, "crest": crest, "seed": seed, "kit": kit, "pieces": out}
 
 
-def main():
-    argv = [a for a in sys.argv[1:] if a != "--"]
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--map", required=True)
-    ap.add_argument("--write", action="store_true")
-    args = ap.parse_args(argv)
-    path = os.path.join(K.REPO, "data", "maps", args.map + ".json")
-    with open(path) as fh:
-        text = fh.read()
-    m = json.loads(text)
+def fresh_for(m, kit=None, valley=None, region=None):
+    """The grammar's block for map JSON `m`: its own block's parameters where it has one, else its region row's."""
     old = m.get("backdrop") or {}
-    block = build_block(m["width"], m["height"], old.get("valley", "ns"), old.get("crest", 48), old.get("seed", 7))
-    if not args.write:
-        print(json.dumps(block, indent=2))
-        return
+    region = region or {}
+    kit = kit or old.get("kit") or region.get("kit")
+    if not kit:
+        refuse("%s has no block and no row in tools/backdrop/regions.json: name a kit with --kit" % m["id"])
+    valley = valley or old.get("valley") or region.get("valley")
+    if not valley:
+        refuse("%s: its row in tools/backdrop/regions.json gives no valley axis (null); name one with --valley" % m["id"])
+    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7), kit)
+
+
+def diff_summary(old, new):
+    """One line naming what differs between a committed block and a fresh one."""
+    out = [k for k in ("valley", "crest", "seed", "kit") if old.get(k) != new.get(k)]
+    a, b = old.get("pieces", []), new.get("pieces", [])
+    if a != b:
+        changed = sum(1 for x, y in zip(a, b) if x != y) + abs(len(a) - len(b))
+        out.append("pieces (%d committed, %d fresh, %d rows differ)" % (len(a), len(b), changed))
+    return ", ".join(out)
+
+
+def check(paths):
+    """Report, per map with a block, whether the block is the grammar's output. Returns the exit code."""
+    code = 0
+    for path in paths:
+        m = read_json(path)
+        if "backdrop" not in m:
+            continue
+        fresh = fresh_for(m)
+        if fresh == m["backdrop"]:
+            print("%s: the grammar's output (%d pieces)" % (m["id"], len(fresh["pieces"])))
+        else:
+            print("%s: HAND-EDITED, differs in %s" % (m["id"], diff_summary(m["backdrop"], fresh)))
+            code = EXIT_DIFFERS
+    return code
+
+
+def write(path, m, block):
     # keep the file's key order: the block goes after `terrain`/`grove` (or where it already was)
     new = {}
     placed = False
@@ -90,7 +168,44 @@ def main():
         new["backdrop"] = block
     with open(path, "w") as fh:
         fh.write(json.dumps(new, indent=2) + "\n")
-    print("wrote %d pieces into %s" % (len(block["pieces"]), os.path.relpath(path, K.REPO)))
+
+
+def main():
+    argv = [a for a in sys.argv[1:] if a != "--"]
+    ap = argparse.ArgumentParser(prog="backdrop:layout")
+    ap.add_argument("--map", help="a shipped map id")
+    ap.add_argument("--file", help="a map JSON path instead of --map (the tests' copies)")
+    ap.add_argument("--kit", help="a kit id from tools/backdrop/kits.json (default: the block's, else the region row's)")
+    ap.add_argument("--valley", choices=("ns", "ew"), help="the valley axis (default: the block's, else the region row's)")
+    ap.add_argument("--write", action="store_true", help="write the block into the map file (refuses an existing block)")
+    ap.add_argument("--force", action="store_true", help="with --write: overwrite an existing block, hand edits included")
+    ap.add_argument("--check", action="store_true", help="report whether each committed block equals a fresh layout")
+    args = ap.parse_args(argv)
+    if args.force and not args.write:
+        refuse("--force only means something with --write")
+    if args.check:
+        if args.write or args.kit or args.valley:
+            refuse("--check compares a block with its own parameters; it takes no --write, --kit or --valley")
+        if args.map or args.file:
+            paths = [args.file or os.path.join(MAPS, args.map + ".json")]
+        else:
+            paths = [os.path.join(MAPS, f) for f in sorted(os.listdir(MAPS)) if f.endswith(".json")]
+        sys.exit(check(paths))
+    if not (args.map or args.file):
+        refuse("name a map with --map (or --file), or run --check")
+    path = args.file or os.path.join(MAPS, args.map + ".json")
+    m = read_json(path)
+    region = read_json(REGIONS)["maps"].get(m["id"])
+    if args.write and "backdrop" in m and not args.force:
+        fresh = fresh_for(m, args.kit, args.valley, region)
+        why = "it is the grammar's output" if fresh == m["backdrop"] else "it is HAND-EDITED (%s)" % diff_summary(m["backdrop"], fresh)
+        refuse("%s already carries a backdrop block, and %s; --write --force overwrites it" % (m["id"], why))
+    block = fresh_for(m, args.kit, args.valley, region)
+    if not args.write:
+        print(json.dumps(block, indent=2))
+        return
+    write(path, m, block)
+    print("wrote %d pieces (%s) into %s" % (len(block["pieces"]), block["kit"], os.path.relpath(path, K.REPO)))
 
 
 if __name__ == "__main__":

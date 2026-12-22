@@ -24,18 +24,20 @@
 // an exemption; the named tests above them are kept because each is a control,
 // a characterisation, or a pin on a number the design argues from, and a sweep
 // cannot say which file it was built to catch.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   circularMeanDeg,
   clipSeconds,
   countTracePeaks,
+  findGearBones,
   measureFacing,
   measureFootSkate,
   measureHipHeight,
   measureJointHeight,
   measureJointPoses,
+  measureLowestGear,
   measureLowestVertex,
   measureMarkerFacing,
   measurePlantedGround,
@@ -46,6 +48,7 @@ import {
   measureWeaponAxis,
   maxOf,
   minOf,
+  readAccessor,
   readGlb,
   rotationDeltaDeg,
   swingLiftFraction,
@@ -1699,7 +1702,7 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       // these six heads' facing is unread.
       'demo_squad.glb fire demo_b_head 0.0243',
       'demo_squad.glb move demo_a_head 0.0048',
-      'demo_squad.glb move demo_b_head 0.0050',
+      'demo_squad.glb move demo_b_head 0.0051',
       'demo_squad.glb moveFire demo_b_head 0.0202',
       'demo_squad.glb kneel demo_b_head 0.0228',
       'demo_squad.glb work demo_b_head 0.0228',
@@ -1786,11 +1789,25 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * beside the cheek, kept exactly: the bore is level, but the cloud carries
  * the command-launch unit, pistol grip and handle, which tilt its principal
  * axis to -2.51 (fire, moveFire and kneel alike, to 0.0002). Carried, the
- * hold turns that axis onto CARRY_ELEVATION_DEG.spike: -15.00 on every sample
- * of idle and move.
+ * hold turned that axis onto CARRY_ELEVATION_DEG.spike: -15.00 on every sample
+ * of idle and move. GH-1847 (the lead, 28 Nov): the Spike lies on the right
+ * shoulder and the carry is that seat turned 8 deg muzzle-up about the shoulder
+ * top, carried with the torso (hold.ts `SPIKE_CARRY`), so it rides the idle's
+ * own sway: the cloud reads 2.98 there (8 up, less the cloud's own tilt and the
+ * idle's lean). Aimed, the bore is still level, riding the shoulder; the cloud
+ * now carries the side CLU and the grip and handle of the right shoulder, which
+ * tilt it to -4.99 (fire, moveFire and kneel alike). Carried with the torso, the
+ * aim had read -9..-6.5 / -19..-16 / -13..-9: this pin is what caught it. Seat B (the lead, 29 Nov: the Spike slid
+ * 0.40 m back to rest on the shoulder by its own underside, the CLU 0.04 wider) moves the cloud's centre back past the
+ * grip and handle: aimed it reads -6.14 (was -5.02 on 573a9aa48), carried 1.85 (was 2.98); re-pinned on the new bytes.
+ * The shoulder re-cut (30 Nov: the joint at the humeral head, the support handle kept at seat B's foot, the rest solved
+ * on the aiming arm's own cap, the bore 3 mm higher): aimed -6.19, carried 1.81; re-pinned. The forward seat (the lead,
+ * 30 Nov, "B, further forward": the Spike 0.15 m forward, SPIKE_REAR_BEHIND 0.35, its rear housing on the shoulder and
+ * the bore 7 cm higher) brings the cloud's centre forward past the grip and handle, whose drop under the bore now tilts
+ * its axis further nose-down: aimed -6.59, carried 1.41; re-pinned. The bore itself is level as before.
  */
-const AIM_SPIKE_DEG = -2.51;
-const SPIKE_CARRY_DEG = -15;
+const AIM_SPIKE_DEG = -6.59;
+const SPIKE_CARRY_DEG = 1.41;
 
 /**
  * GH-826 step 2: the Rifle Squad's carbine is the reshaped `kdf_carbine` part (raked pistol grip, guard, magazine), and
@@ -1852,8 +1869,8 @@ const WEAPON_RIGS: readonly {
   { file: 'manpad_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 35 },
   // One armed figure: `at_fire` holds the Spike (spike-walk, 6 Oct: on its
   // own weapon bone, carried low in idle/move and aimed level -- the
-  // importer's seat -- in fire, moveFire and the kneel); `at_spot` holds
-  // binoculars bound to his HEAD.
+  // importer's seat -- in fire, moveFire and the kneel); `at_spot`'s carbine
+  // (GH-1847) rides `at_spot_sling`, slung, never aimed: `mesh_spotter.test.ts`.
   { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
@@ -2070,9 +2087,9 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // the motion pass only aims them. Read 2026-10-05: 37.91 and 78.54.
   'rpg_team.glb rpg_fire_weapon': 37.91,
   'manpad_team.glb mpd_fire_weapon': 78.54,
-  // spike-walk (6 Oct): the Spike's `idle` is the hold's chest carry, 15 deg
-  // muzzle-down (hold.ts's CARRY_ELEVATION_DEG.spike). Before, -0.8 on the
-  // forearm: the gunner knelt with it shouldered in every clip, idle included.
+  // spike-walk (6 Oct): the Spike's `idle` was the hold's chest carry, 15 deg
+  // muzzle-down; since GH-1847 it is shouldered, 8 deg up (SPIKE_CARRY_DEG above).
+  // Before spike-walk, -0.8 on the forearm: the gunner knelt with it shouldered in every clip.
   'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.
@@ -2447,7 +2464,8 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // GH-826 unit 1 (13 Nov 2026): + demo_squad, a skinned Meshy body on the soldier's captures (`fall` ships, mocap.py).
   // mortar_team since the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, on its captures (mocap.py)
   const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
-  const FALL_ALT_FILES: string[] = ['sarim_rifles.glb', 'yahalom_squad.glb'];
+  // GH-2800: yahalom_squad falls forward only, so it carries no `fallAlt` (the pick has no bit to draw).
+  const FALL_ALT_FILES: string[] = ['sarim_rifles.glb'];
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
   const withFallAlt = RIGS.filter((r) => r.clips.includes('fallAlt'));
 
@@ -2470,7 +2488,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // Controller Ruling 6: the brief's 0.5-2.0 s band was an unmeasured spec
   // claim. Measured from the shipped bytes, the five supplied falls run
   // 2.29-4.58 s (soldier `fall` 2.83; Sarim `fall` 4.58, `fallAlt` 2.38;
-  // Yahalom `fall` 3.58, `fallAlt` 2.29) -- the supplied clips are kept
+  // Yahalom `fall` 3.58, `fallAlt` 2.29; since GH-2800 Yahalom has one fall, 2.29 s) -- the supplied clips are kept
   // whole rather than re-cut to fit a narrower guess. The upper bound is
   // widened to 5.0 s; the 0.5 s lower bound (rejects a static hold) is
   // unchanged. (`rpg_team.glb` carries no `fall` at all -- Ruling 7, it is
@@ -3175,5 +3193,867 @@ describe('below the ground -- every rigged file, recorded by number', () => {
       if (design) expect(designRead, `${r.file}: ${design.root} recorded by design but never read`).toBeGreaterThan(0);
       if (debt) expect(worst, `${r.file} (${debt}) reads ${(worst * 1000).toFixed(1)} mm at ${where} -- out of the ground now; delete its line`).toBeLessThan(LIVING_GROUND_M);
     }, 120_000);
+  }
+});
+
+/**
+ * Back gear in the death clips (GH-2658, part of GH-1572). A man who falls
+ * BACKWARD lays himself flat through whatever he wears on his back: the body
+ * lands on the ground (its own lowest vertex 0.5-16 mm under in these clips,
+ * not judged here: the census above reads only the living clips), and the
+ * pack, the spool, the antennae and the kit's back pieces stand behind it
+ * -- under the ground. This census reads the GEAR alone (`measureLowestGear`) in every
+ * `FALL_CLIPS` and `CORPSE_CLIPS` clip of every rigged file that carries back
+ * gear, and holds each piece on each man at or above the ground, or to the
+ * depth it is recorded at below.
+ *
+ * What is gear is spelled out as literals (`BACK_GEAR`), never read from the
+ * file being judged: a mesh name for base gear, a part name for the upgrade
+ * kit (looked up in the packed node's own part table, so a re-export that
+ * reorders the parts does not move it), and which men wear each piece. A name
+ * the file does not carry throws in the instrument; a piece read on a man the
+ * table does not name, or not read on one it does, fails here. The kit's
+ * share is EVERY part bound to the spine (`BACK_KIT_PARTS`: what rides the
+ * trunk lands with it), swept from all three packed tables, `kit_uniform` and
+ * `kit_weapon`; `throat` and `gas_detector` read above the ground and are
+ * judged anyway, with no line.
+ *
+ * - yahalom_squad: the `webbing` mesh is the whole of the base gear (yah_a's
+ *   assault pack and stowed detector, 1,916 vertices; yah_b's pack, 1,246;
+ *   3,162 in the mesh, which is round 2's count), plus the kit's `carrier`
+ *   (armour 1: the plate bag, back plate included), `throat`, `yoke` and
+ *   `gas_detector` on both men, yah_b's `radio_pouch` (on his pack's side)
+ *   and his two whips, and yah_a's `mast_sensor`. No radio panel or pack:
+ *   the pack holds that slot.
+ * - demo_squad: the `webbing` mesh is demo_a's firing-cable reel (GH-2694:
+ *   284 triangles, 352 vertices, every one on `demo_a_spine`; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
+ *   ruling of 20 Dec; it replaced the
+ *   cable spool in `metal`, GH-1509). The reel has no node or part name of its
+ *   own in the GLB, and its bone is the trunk's, so the bone would sweep in
+ *   the body; `webbing` is the one role it alone uses in this file. Since
+ *   GH-2694 the team falls FORWARD (the Yahalom capture's `fallAlt`), so only
+ *   the plate bag's front edge in `fall` stays under (-7.9 / -8.7). Plus the kit's `carrier`, `throat` and `yoke`
+ *   on both men, demo_a's `radio_pouch`, and demo_b's `radio_panel`,
+ *   `radio_pack` (each a `_back_piece`, slot "back") and his two whips (slot
+ *   "antenna", off the panel or the pack).
+ * - inf_squad: not named in GH-2658, but it carries the same kit and falls
+ *   the same way (f1 wears the radio, f0 and f2 the pouches); no base gear.
+ *
+ * Kit parts are drawn only at a bought tier, and they are judged anyway:
+ * they are shipped bytes, drawn in every mission at armour 1 (the carrier),
+ * armour 3 (the yoke), sensors 2 (pouch, panel, short whip) or sensors 3
+ * (pack, long whip, mast sensor).
+ *
+ * Read on dev's bytes (2310d576c), mm under the ground, worst over every key
+ * and midpoint (fall's end and the corpse in brackets where they differ):
+ *
+ *   yahalom fall    (GH-2800: FORWARD only now; the table below is what the men read on 2310d576c's backward fall, kept as history)
+ *                   was: yah_a webbing -253.3 (-228.1; 1,251 of 1,916 under), mast sensor -132.8, yah_b webbing -240.0, pouch -129.0,
+ *                   whips long -225.4, short -197.8, carriers -33.5 / -23.0 (-23.4 / -23.0): all gone, fall and wreck.
+ *                   now: webbing +57.5 / +55.0 (+181.7 / +171.5 at rest), but the carrier's FRONT plate -8.1 / -7.3
+ *                   (24 of 1,918 and 22 of 1,992 vertices) mid-fall, clear at rest
+ *   demo fall       BACKWARD (end of fall: back 80 / 88 mm up, chest 296 /
+ *                   325 mm, by the spine's vertices); demo_b's spool -353.4
+ *                   (-282.0, 36 of 72), radio pack -230.8 (-229.0), panel
+ *                   -130.0 (-126.8), whips long -459.8 (-49.0), short
+ *                   -279.8 (+15.5); demo_a's pouch -110.9 (-103.1);
+ *                   carriers -35.8 / -43.8 (-30.7 / -30.7); yokes -2.7 /
+ *                   -4.3 mid-fall (+24.1 / +24.7)
+ *   inf_squad fall  f1 whips long -408.0 (+1.1), short -249.3 (+51.6)
+ *                   f1 radio pack -218.3 (-182.2), panel -106.6 (-83.1);
+ *                   pouches f0 -101.6 (-93.1), f2 -69.2 (-48.4); carriers
+ *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0)
+ *
+ * Every one, 25 in all (GH-2800; counted from the table, the earlier "50" text predated GH-2694), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
+ * at 1 mm: it fails if the piece sinks deeper than its line, if it rises more
+ * than 1 mm (shrink the line to the new reading), and if it is out of the
+ * ground ("delete its line"). Anything with no line must read at or above
+ * y = 0. Only the whole clip is gated; the 75% and 100% instants of `fall`
+ * are measured facts (GH-2658's notes), not lines.
+ *
+ * A new team with back gear is caught when it carries a spine-bound kit part
+ * (and a new spine-bound part fails until it joins `BACK_KIT_PARTS`) or a
+ * `webbing` mesh; one whose back
+ * gear is merged into a generic role (`metal`, as demo_squad's spool is) is
+ * NOT caught, because that role is every team's props.
+ *
+ * Falsified (re-run on GH-2800's bytes, 10 clip tests): the debt emptied -> 6 red
+ * (yahalom fall, demo fall, sarim fall and fallAlt, inf_squad fall and wreck; the four
+ * wrecks of yahalom, demo and sarim are clean), every line named; the gear dropped from
+ * the read (`{ meshes: [], kitParts: [] }`) -> all 10 red on "who wears what"
+ * (the instrument then returns nothing, and without that check this gate
+ * would pass vacuously); the instrument's kit predicate made always false ->
+ * 8 red when there were 8 (not re-run), its "no kit part" throw; a line moved 3 mm deeper or shallower ->
+ * red, "shrink the line" / "deeper than its line"; a line added on a clean
+ * piece -> red, "out of the ground now; delete its line"; `whip_long` dropped
+ * from `BACK_KIT_PARTS` -> red, "rides the spine and is not judged";
+ * inf_squad's entries deleted -> red, "carries kit back parts but is not in
+ * BACK_GEAR"; the medic's line deleted -> red; the medic read in `idle` too ->
+ * red, "webbing drawn".
+ */
+const DEATH_CLIPS: readonly string[] = [...FALL_CLIPS, ...CORPSE_CLIPS];
+
+/** Every upgrade-kit part bound to the spine, by part name (`inf_kit_parts.py`): what rides the trunk lands with it.
+ *  Asserted below against every packed table's own `bone`, so a new spine-bound part cannot ship unjudged. */
+const BACK_KIT_PARTS: readonly string[] = [
+  'carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'gas_detector', 'whip_short', 'whip_long', 'mast_sensor',
+];
+
+const BACK_GEAR: Readonly<Record<string, { readonly meshes: readonly string[]; readonly kitParts: readonly string[]; readonly worn: Readonly<Record<string, readonly string[]>>; readonly undrawnIn?: readonly string[] }>> = {
+  'yahalom_squad.glb': {
+    meshes: ['webbing'],
+    kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'gas_detector', 'whip_short', 'whip_long', 'mast_sensor'],
+    worn: {
+      webbing: ['yah_a_root', 'yah_b_root'],
+      'kit:carrier': ['yah_a_root', 'yah_b_root'],
+      'kit:throat': ['yah_a_root', 'yah_b_root'],
+      'kit:yoke': ['yah_a_root', 'yah_b_root'],
+      'kit:gas_detector': ['yah_a_root', 'yah_b_root'],
+      'kit:radio_pouch': ['yah_b_root'],
+      'kit:whip_short': ['yah_b_root'],
+      'kit:whip_long': ['yah_b_root'],
+      'kit:mast_sensor': ['yah_a_root'],
+    },
+  },
+  'demo_squad.glb': {
+    meshes: ['webbing'],
+    kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'whip_short', 'whip_long'],
+    worn: {
+      webbing: ['demo_a_root'],
+      'kit:carrier': ['demo_a_root', 'demo_b_root'],
+      'kit:throat': ['demo_a_root', 'demo_b_root'],
+      'kit:yoke': ['demo_a_root', 'demo_b_root'],
+      'kit:whip_short': ['demo_b_root'],
+      'kit:whip_long': ['demo_b_root'],
+      'kit:radio_pouch': ['demo_a_root'],
+      'kit:radio_panel': ['demo_b_root'],
+      'kit:radio_pack': ['demo_b_root'],
+    },
+  },
+  // GH-2690: the rifle's sling, the one gear MESH (the belt, the pockets and the harness straps are paint on the body's own atlas).
+  // It rides the weapon bone, so it takes the rifle's own dip in the death clips (the debt below).
+  'sarim_rifles.glb': {
+    meshes: ['sling'],
+    kitParts: [],
+    worn: { sling: ['sar0_root', 'sar1_root', 'sar2_root'] },
+  },
+  // GH-2799: the militia's rifle sling, the same one mesh (the carrier's recolour and its pockets are paint). The file has no `fall` or
+  // `fallAlt`, so the sling carries no debt in `BACK_GEAR_UNDER`: in `down` it is drawn (the dropped rifle) and held at or above the ground by the
+  // row below; only `wreck` scale-hides it (`undrawnIn`).
+  'militia_cell.glb': {
+    meshes: ['sling'],
+    kitParts: [],
+    worn: { sling: ['mil0_root', 'mil1_root'] },
+    // `wreck` scale-hides every living bone, the rifle's with them (measured: the sling reads nothing there); `down` keeps the dropped rifle.
+    undrawnIn: ['wreck'],
+  },
+  'inf_squad.glb': {
+    meshes: [],
+    kitParts: ['carrier', 'throat', 'yoke', 'radio_pouch', 'radio_panel', 'radio_pack', 'whip_short', 'whip_long'],
+    worn: {
+      'kit:carrier': ['f0_root', 'f1_root', 'f2_root'],
+      'kit:throat': ['f0_root', 'f1_root', 'f2_root'],
+      'kit:yoke': ['f0_root', 'f1_root', 'f2_root'],
+      'kit:whip_short': ['f1_root'],
+      'kit:whip_long': ['f1_root'],
+      'kit:radio_pouch': ['f0_root', 'f2_root'],
+      'kit:radio_panel': ['f1_root'],
+      'kit:radio_pack': ['f1_root'],
+    },
+  },
+};
+
+/** A file with a `webbing` mesh that is NOT back gear in its death clips, and
+ *  why: held to that (its webbing reads nothing there), so the day it draws,
+ *  this fails and the file joins `BACK_GEAR`. */
+const WEBBING_NOT_IN_DEATH: Readonly<Record<string, string>> = {
+  'inf_medic_squad.glb': 'its packs ride the living bodies; its corpse is a death twin (`med_*_death_root`) that carries none',
+};
+
+/** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on
+ *  2310d576c (the yahalom rows re-read on GH-2800's bytes). Debt, not design: each line is to be deleted by the fix. */
+const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  // GH-2800: the Yahalom engineers die FORWARD only (`fall` is the engineer capture's forward fall, `wreck` its last frame, no
+  // `fallAlt`/`wreckAlt`): the pack, detector, pouch, whips and mast all read above the ground, and the corpse is clean. What is left
+  // is the carrier's FRONT plate, 24 and 22 vertices 8.1 and 7.3 mm under mid-fall (the body lies on it); it is gone at rest.
+  'yahalom_squad.glb': {
+    fall: { 'yah_a_root kit:carrier': -8.1, 'yah_b_root kit:carrier': -7.3 },
+  },
+  'demo_squad.glb': {
+    // GH-2694 (20 Dec 2026, G1): demo_squad falls FORWARD on the Yahalom capture's `fallAlt`, so the reel (`webbing`), the radio
+    // pack and panel, both whips, the throat and the yoke read at or above the ground in `fall` and `wreck` (they were
+    // -353.4/-282.0, -230.8/-229.0, -130.0/-126.8, -459.8/-49.0 on the backward fall). What stays under is the plate bag's
+    // front edge in `fall` alone (the man pitches onto his chest), read on 20 Dec on the encoded-source bytes.
+    fall: {
+      'demo_a_root kit:carrier': -7.9,
+      'demo_b_root kit:carrier': -8.7,
+    },
+  },
+  // GH-2690, read on this commit's bytes: the only gear mesh is the SLING, which rides the rifle on the weapon bone and so takes the
+  // rifle's own dip (GH-2680's `WEAPON_UNDER` reads the rifle at -145.6 / -153.5 / -128.7 in `fall` and -310.5 / -312.2 / -312.1 in
+  // `fallAlt`). Debt, not design: the day the fall clip keeps the rifle off the ground, these lines go with GH-2680's.
+  'sarim_rifles.glb': {
+    fall: { 'sar0_root sling': -119.0, 'sar1_root sling': -123.0, 'sar2_root sling': -114.1 },
+    fallAlt: { 'sar0_root sling': -147.2, 'sar1_root sling': -148.3, 'sar2_root sling': -148.9 },
+  },
+  'inf_squad.glb': {
+    fall: {
+      'f0_root kit:carrier': -50.4,
+      'f0_root kit:radio_pouch': -101.6,
+      'f1_root kit:carrier': -42.5,
+      'f1_root kit:radio_panel': -106.6,
+      'f1_root kit:radio_pack': -218.3,
+      'f2_root kit:carrier': -25.3,
+      'f2_root kit:radio_pouch': -69.2,
+      'f1_root kit:whip_long': -408.0,
+      'f1_root kit:whip_short': -249.3,
+    },
+    wreck: {
+      'f0_root kit:carrier': -17.8,
+      'f0_root kit:radio_pouch': -93.1,
+      'f1_root kit:carrier': -23.2,
+      'f1_root kit:radio_panel': -83.1,
+      'f1_root kit:radio_pack': -182.2,
+      'f2_root kit:radio_pouch': -48.4,
+    },
+  },
+};
+const BACK_GEAR_PIN_MM = 1;
+
+describe('back gear in the death clips -- at or above the ground, or held to its recorded depth (GH-2658)', () => {
+  it('records only rigged files and their death clips, and every file with back gear', () => {
+    const files = RIGS.map((r) => r.file);
+    for (const file of [...Object.keys(BACK_GEAR), ...Object.keys(WEBBING_NOT_IN_DEATH)]) expect(files, `${file}: not a rigged file`).toContain(file);
+    for (const [file, clips] of Object.entries(BACK_GEAR_UNDER)) {
+      expect(BACK_GEAR[file], `${file}: debt recorded, no gear defined`).toBeDefined();
+      const r = RIGS.find((x) => x.file === file)!;
+      for (const [clip, lines] of Object.entries(clips)) {
+        expect(DEATH_CLIPS, `${file}: ${clip} is not a death clip`).toContain(clip);
+        expect(r.clips, `${file}: no ${clip}`).toContain(clip);
+        for (const key of Object.keys(lines)) {
+          const [root, piece] = key.split(' ');
+          expect(BACK_GEAR[file].worn[piece] ?? [], `${file} ${clip}: ${key} is not a worn piece`).toContain(root);
+        }
+      }
+    }
+    // The other direction: every rigged file that carries a kit back part or a `webbing` mesh is judged (or named).
+    for (const r of RIGS) {
+      const json = readGlb(r.path).json;
+      const meshNames = (json.nodes ?? []).filter((n) => n.mesh !== undefined && n.skin !== undefined).map((n) => json.meshes![n.mesh!].name);
+      const kit = new Set<string>();
+      for (const n of json.nodes ?? []) {
+        const tag = (n.extras?.rl_kit ?? (n.mesh === undefined ? undefined : json.meshes![n.mesh].extras?.rl_kit)) as { parts?: { part?: string; bone?: string }[] } | undefined;
+        for (const p of tag?.parts ?? []) {
+          if (p.part) kit.add(p.part);
+          if (p.bone === 'spine') expect(BACK_KIT_PARTS, `${r.file}: kit part ${p.part} rides the spine and is not judged`).toContain(p.part);
+        }
+      }
+      const back = BACK_KIT_PARTS.filter((p) => kit.has(p));
+      if (BACK_GEAR[r.file]) {
+        expect(back.sort(), `${r.file}: kit back parts judged`).toEqual([...BACK_GEAR[r.file].kitParts].sort());
+        for (const m of BACK_GEAR[r.file].meshes) expect(meshNames, `${r.file}: no ${m} mesh`).toContain(m);
+        continue;
+      }
+      expect(back, `${r.file}: carries kit back parts but is not in BACK_GEAR`).toEqual([]);
+      if (meshNames.includes('webbing')) expect(WEBBING_NOT_IN_DEATH[r.file], `${r.file}: a webbing mesh, not in BACK_GEAR`).toBeDefined();
+    }
+  });
+
+  for (const [file, why] of Object.entries(WEBBING_NOT_IN_DEATH)) {
+    it(`${file}: its webbing is not drawn in a death clip (${why})`, () => {
+      const r = RIGS.find((x) => x.file === file)!;
+      const clips = r.clips.filter((c) => DEATH_CLIPS.includes(c));
+      expect(clips.length, `${file}: no death clip`).toBeGreaterThan(0);
+      for (const clip of clips) {
+        expect(measureLowestGear(r.path, clip, { meshes: ['webbing'], kitParts: [] }), `${file} ${clip}: webbing drawn -- move it into BACK_GEAR`).toEqual([]);
+      }
+    }, 60_000);
+  }
+
+  for (const [file, spec] of Object.entries(BACK_GEAR)) {
+    const r = RIGS.find((x) => x.file === file);
+    const clips = r ? r.clips.filter((c) => DEATH_CLIPS.includes(c)) : [];
+    it(`${file}: has a death clip to judge`, () => {
+      expect(r, `${file}: not a rigged file`).toBeDefined();
+      expect(clips.length).toBeGreaterThan(0);
+    });
+    for (const clip of clips) {
+      it(`${file} ${clip}: back gear at or above the ground, or at its recorded depth`, () => {
+        const read = measureLowestGear(r!.path, clip, { meshes: spec.meshes, kitParts: spec.kitParts });
+        const worn = spec.undrawnIn?.includes(clip) ? [] : Object.entries(spec.worn).flatMap(([piece, roots]) => roots.map((root) => `${root} ${piece}`));
+        expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${file} ${clip}: who wears what`).toEqual(worn.sort());
+        const debt = BACK_GEAR_UNDER[file]?.[clip] ?? {};
+        for (const f of read) {
+          const key = `${f.root} ${f.gear}`;
+          const mm = f.lowestM * 1000;
+          const at = `${f.below} of ${f.total} under, lowest on ${f.joint} at ${f.atS.toFixed(3)} s`;
+          expect.soft(f.instants, `${file} ${clip} ${key}: instants`).toBeGreaterThan(2);
+          const line = debt[key];
+          if (line === undefined) {
+            expect.soft(mm, `${file} ${clip} ${key}: under the ground (${at})`).toBeGreaterThanOrEqual(0);
+            continue;
+          }
+          expect.soft(mm, `${file} ${clip} ${key}: ${mm.toFixed(1)} mm -- out of the ground now; delete its line`).toBeLessThan(0);
+          expect.soft(mm, `${file} ${clip} ${key}: ${mm.toFixed(1)} mm, deeper than its line's ${line} (${at})`).toBeGreaterThanOrEqual(line - BACK_GEAR_PIN_MM);
+          expect.soft(mm, `${file} ${clip} ${key}: ${mm.toFixed(1)} mm, shallower than its line's ${line}: shrink the line`).toBeLessThanOrEqual(line + BACK_GEAR_PIN_MM);
+        }
+      }, 60_000);
+    }
+  }
+});
+
+/**
+ * The joints that dominantly own (the largest of the four weights) the vertices of every skinned mesh whose role is `role`, per man
+ * (the joint name's prefix). The question is which BONE a piece of gear rides, read off the bytes.
+ */
+function dominantJointsOf(file: string, role: string): Record<string, string[]> {
+  const glb = readGlb(`${MESHES}${file}`);
+  const nodes = glb.json.nodes ?? [];
+  const found: Record<string, Set<string>> = {};
+  for (const n of nodes) {
+    if (n.mesh === undefined || n.skin === undefined) continue;
+    const mesh = glb.json.meshes![n.mesh];
+    const r = (n.extras?.rl_role ?? (mesh.extras as { rl_role?: string } | undefined)?.rl_role ?? mesh.name) as string;
+    if (r !== role) continue;
+    const skin = glb.json.skins![n.skin];
+    for (const prim of mesh.primitives) {
+      const j = readAccessor(glb, prim.attributes.JOINTS_0);
+      const w = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      for (let i = 0; i < j.count; i++) {
+        let b = 0;
+        for (let k = 1; k < 4; k++) if (w.data[i * 4 + k] > w.data[i * 4 + b]) b = k;
+        const name = nodes[skin.joints[j.data[i * 4 + b]]].name ?? '';
+        (found[name.split('_')[0]] ??= new Set()).add(name);
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(found).map(([m, set]) => [m, [...set].sort()]));
+}
+
+describe('the sarim_rifles sling rides the rifle (GH-2690)', () => {
+  it('every man\'s `webbing` vertices are on his weapon bone and nowhere else', () => {
+    // Red if the motion pass leaves the sling on `forearm_R` (the rebind in `apply-hold.ts` dropped, or `MotionTeam.sling` unset):
+    // the sling would then swing with the forearm, not with the rifle.
+    expect(dominantJointsOf('sarim_rifles.glb', 'webbing')).toEqual({
+      sar0: ['sar0_weapon'],
+      sar1: ['sar1_weapon'],
+      sar2: ['sar2_weapon'],
+    });
+  });
+  it('control: the reader sees a bone for the rifle itself, and nothing for a role the file does not have', () => {
+    expect(dominantJointsOf('sarim_rifles.glb', 'weapon')).toEqual({ sar0: ['sar0_weapon'], sar1: ['sar1_weapon'], sar2: ['sar2_weapon'] });
+    expect(dominantJointsOf('sarim_rifles.glb', 'no_such_role')).toEqual({});
+  });
+});
+
+describe('the militia_cell sling rides the rifle (GH-2799)', () => {
+  it('every man\'s `webbing` vertices are on his weapon bone and nowhere else', () => {
+    // Red if the motion pass leaves the sling on `forearm_R` (`MotionTeam.sling` unset for militia_cell, or the rebind dropped).
+    expect(dominantJointsOf('militia_cell.glb', 'webbing')).toEqual({ mil0: ['mil0_weapon'], mil1: ['mil1_weapon'] });
+  });
+  it('control: the reader sees a bone for the rifle itself, and nothing for a role the file does not have', () => {
+    expect(dominantJointsOf('militia_cell.glb', 'weapon')).toEqual({ mil0: ['mil0_weapon'], mil1: ['mil1_weapon'] });
+    expect(dominantJointsOf('militia_cell.glb', 'no_such_role')).toEqual({});
+  });
+});
+
+/**
+ * Gear on its OWN BONE in the death clips (GH-2695, the GH-2658 gate widened).
+ * GH-2658 above names gear by mesh (`webbing`, `metal`) or by kit part, and GH-2680
+ * below reads the `weapon` mesh whole per man, so gear the export binds to its own
+ * bone slips past both: mortar_team's round bag (`mortar_team_gear.py`'s `build_bag`,
+ * bone `mtr_no3_bag` under `mtr_no3_spine`, 144 vertices merged into `uniform`) lies
+ * 0.24 m under the ground on mtr_no3's corpse, because the fall's ground solve
+ * (`mocap.py`'s `self.L`) never counts it; and a carried tube or baseplate merged into
+ * `weapon` would read under the man's `weapon` key, masked by the rifle's own line.
+ *
+ * The gear bones are FOUND, not named: `findGearBones` walks every skinned GLB under
+ * `art/meshes/` and returns every skin joint a man's prefix names (wherever it sits: on
+ * his spine, on his root, or parentless under `rig`) that is not a body bone
+ * (`RIG_BODY_BONES`), not `<man>_weapon` and not a figure root. EVERY one is judged
+ * here, each as its own piece `joint:<bone>` (`measureLowestGear` with `meshes: []` and
+ * `kitParts: []`, so neither mesh nor kit precedence takes a vertex from it), per man
+ * and per clip, whatever mesh it was merged into. A piece GH-2658 or GH-2680 also reads
+ * whole (`metal`, `webbing`, `weapon`) is then read twice, on purpose: there it is
+ * folded into a mesh's key, here it has its own.
+ *
+ * Discovery and the judged set are each pinned against `GEAR_BONES` (the literal
+ * oracle), and an empty discovery fails: a new bag, pack or round on its own bone
+ * fails until it is listed, and is then judged. Who draws a gear bone in a death clip
+ * is spelled out as literal keys (`GEAR_BONES_DRAWN_IN_DEATH`); every other gear bone
+ * must read NOTHING there (scaled out with its living man, or kept for a clip that is
+ * not a death), so the day one draws, it fails here. The clips are the ones a death
+ * plays (GH-2680's rule: `fall` / `fallAlt`, else `down`, and the corpses), read whole.
+ *
+ * Read on b5b3da8b6's bytes, mm (worst over every key and midpoint):
+ *   mortar_team    mtr_no3 bag (144 in `uniform`): fall -256.0 (1.302 s; at most 132
+ *                  of 144 under at one instant), wreck -240.7 (102 of 144), down +440.2
+ *                  (drawn, clear). crew0's tube (2,237 in `weapon`), crew1's baseplate
+ *                  (502) and the two men's rounds (801 each, on their roots): drawn in
+ *                  no death clip
+ *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
+ *                  launcher (817, `weapon`): drawn in neither `down` nor `wreck`
+ *   breach_team    brc_point shield (48, `metal`): drawn in neither
+ *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
+ *                  in seven meshes): drawn in neither (it is the `carry` clip's)
+ *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip
+ * Under the ground, two lines in `BONE_GEAR_UNDER`, pinned like GH-2658's at
+ * `BACK_GEAR_PIN_MM`. Debt, not design: GH-2695's option A (re-key the bag off his
+ * back in `fall` and `wreck`) deletes them.
+ *
+ * NOT seen by this gate: gear on a death twin (`*_death_root`, one rigid joint), gear
+ * merged onto a BODY bone (yahalom's `webbing` is on the spine; GH-2658 reads it by
+ * mesh), and a team joint with no man's prefix (`prop`, `ground`). Falsified: see the
+ * GH-2695 commit message.
+ */
+const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
+
+/** Every gear bone on disk, by file. Pinned against `findGearBones` and against the judged set. */
+const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
+  'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
+  'breach_team.glb': ['brc_point_shield'],
+  'inf_medic_squad.glb': ['med_a_litter'],
+  'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
+  'yahalom_squad.glb': ['yah_b_charge'],
+};
+
+/** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
+ *  file's death clips. Every other gear bone must read nothing there. */
+const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
+};
+
+/** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
+const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  'mortar_team.glb': {
+    fall: { 'mtr_no3_root joint:mtr_no3_bag': -256.0 },
+    wreck: { 'mtr_no3_root joint:mtr_no3_bag': -240.7 },
+  },
+};
+
+interface GearBoneFile {
+  readonly file: string;
+  readonly path: string;
+  readonly clips: readonly string[];
+  readonly found: ReturnType<typeof findGearBones>;
+}
+
+/** Every skinned GLB under `art/meshes/` with a gear bone, read from disk; files that will not parse are
+ *  GH-2680's "every GLB under art/meshes parses" failure, and skipped here. */
+function gearBoneFiles(): GearBoneFile[] {
+  const out: GearBoneFile[] = [];
+  const rels = readdirSync(MESHES, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.glb')).sort();
+  for (const rel of rels) {
+    const path = `${MESHES}${rel}`;
+    let json: ReturnType<typeof readGlb>['json'];
+    try {
+      json = readGlb(path).json;
+    } catch {
+      continue;
+    }
+    if ((json.skins ?? []).length === 0) continue;
+    const found = findGearBones(path);
+    if (found.length === 0) continue;
+    const clips = (json.animations ?? []).map((a) => a.name ?? '').filter((c) => BONE_GEAR_DEATH_CLIPS.includes(c));
+    out.push({ file: rel, path, clips, found });
+  }
+  return out;
+}
+
+const GEAR_BONE_FILES = gearBoneFiles();
+
+/** The joints the census reads in a file: every gear bone found, each its own piece. */
+function judgedGearBones(g: GearBoneFile): string[] {
+  return g.found.map((b) => b.bone);
+}
+
+describe('gear on its own bone in the death clips -- found on disk, at or above the ground, or held to its recorded depth (GH-2695)', () => {
+  it('finds gear bones on disk, and judges exactly the listed ones', () => {
+    const total = GEAR_BONE_FILES.reduce((n, g) => n + g.found.length, 0);
+    expect(total, 'the walk over art/meshes found no gear bone on any man').toBeGreaterThan(0);
+    const found = Object.fromEntries(GEAR_BONE_FILES.map((g) => [g.file, g.found.map((b) => b.bone)]));
+    expect(found, 'gear bones on disk, by file, against GEAR_BONES (a new one: list it, it is then judged)').toEqual(GEAR_BONES);
+    for (const g of GEAR_BONE_FILES) {
+      for (const b of g.found) expect(Object.keys(b.meshes).length, `${g.file}: ${b.bone} has no vertex -- nothing to judge`).toBeGreaterThan(0);
+      expect([...judgedGearBones(g)].sort(), `${g.file}: the gear bones judged against GEAR_BONES`).toEqual([...(GEAR_BONES[g.file] ?? [])].sort());
+      expect(g.clips.length, `${g.file}: gear bones and no death clip to judge them in`).toBeGreaterThan(0);
+    }
+    for (const [file, keys] of Object.entries(GEAR_BONES_DRAWN_IN_DEATH)) {
+      for (const key of keys) expect(GEAR_BONES[file] ?? [], `${file}: ${key} drawn in death, not a listed gear bone`).toContain(key.split(' joint:')[1]);
+    }
+    for (const [file, clips] of Object.entries(BONE_GEAR_UNDER)) {
+      const g = GEAR_BONE_FILES.find((x) => x.file === file);
+      for (const [clip, lines] of Object.entries(clips)) {
+        expect(g?.clips ?? [], `${file}: ${clip} is not one of its death clips`).toContain(clip);
+        for (const key of Object.keys(lines)) expect(GEAR_BONES_DRAWN_IN_DEATH[file] ?? [], `${file} ${clip}: ${key} -- not drawn in death`).toContain(key);
+      }
+    }
+  });
+
+  for (const g of GEAR_BONE_FILES) {
+    for (const clip of g.clips) {
+      it(`${g.file} ${clip}: gear on its own bone at or above the ground, or at its recorded depth`, () => {
+        const read = measureLowestGear(g.path, clip, { meshes: [], kitParts: [], joints: judgedGearBones(g) });
+        const drawn = GEAR_BONES_DRAWN_IN_DEATH[g.file] ?? [];
+        expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${g.file} ${clip}: who draws what (a gear bone drawn here and not in GEAR_BONES_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual([...drawn].sort());
+        const debt = BONE_GEAR_UNDER[g.file]?.[clip] ?? {};
+        const keys = new Set(read.map((f) => `${f.root} ${f.gear}`));
+        for (const key of Object.keys(debt)) expect.soft(keys.has(key), `${g.file} ${clip} ${key}: a line nobody read`).toBe(true);
+        for (const f of read) {
+          const key = `${f.root} ${f.gear}`;
+          const mm = f.lowestM * 1000;
+          const at = `${f.below} of ${f.total} under, lowest on ${f.joint} at ${f.atS.toFixed(3)} s`;
+          expect.soft(f.instants, `${g.file} ${clip} ${key}: instants`).toBeGreaterThan(2);
+          const line = debt[key];
+          if (line === undefined) {
+            expect.soft(mm, `${g.file} ${clip} ${key}: under the ground (${at})`).toBeGreaterThanOrEqual(0);
+            continue;
+          }
+          expect.soft(mm, `${g.file} ${clip} ${key}: ${mm.toFixed(1)} mm -- out of the ground now; delete its line`).toBeLessThan(0);
+          expect.soft(mm, `${g.file} ${clip} ${key}: ${mm.toFixed(1)} mm, deeper than its line's ${line} (${at})`).toBeGreaterThanOrEqual(line - BACK_GEAR_PIN_MM);
+          expect.soft(mm, `${g.file} ${clip} ${key}: ${mm.toFixed(1)} mm, shallower than its line's ${line}: shrink the line`).toBeLessThanOrEqual(line + BACK_GEAR_PIN_MM);
+        }
+      }, 60_000);
+    }
+  }
+});
+
+/**
+ * The weapon in the death clips (GH-2680, the sibling of GH-2658 above). A rifleman
+ * who falls keeps his rifle in the fire hand (`apply-hold.ts`'s `followHand` /
+ * `followForearm`), rigid on its own `{prefix}_weapon` bone, and lands with it pushed
+ * muzzle-first into the ground at arm's length. This census reads the WEAPON alone
+ * (`measureLowestGear`, every key and every midpoint, scaled-out joints skipped) in
+ * every death clip -- `fall`, `fallAlt`, the corpses `wreck` / `wreckAlt`, and `down`,
+ * which is what a death plays in a file with no `fall` (`meshClipOrFallback`) -- and
+ * holds each piece on each man at or above the ground, or to the depth it is recorded
+ * at below.
+ *
+ * The files are WALKED FROM DISK (`art/meshes/**`), not named: every GLB with a
+ * skinned `weapon` mesh or an upgrade-kit part bound to the weapon bone is judged, so a
+ * new team cannot ship past it. The walk is cross-checked against the catalogue
+ * (`RIGS`), and an empty walk fails. A piece is judged per man, per clip, per piece:
+ * the `weapon` mesh, and each kit part on the weapon bone by NAME (`WEAPON_KIT_PARTS`,
+ * looked up in the packed node's own part table, never by index), asserted against
+ * every packed table's own `bone` so a new weapon-bone part cannot ship unjudged.
+ * Who draws a weapon in a death clip is spelled out (`WEAPON_DRAWN_IN_DEATH`); every
+ * other walked file must draw none there (15 teams scale it out, "abandoned when the
+ * crew goes flat", or die as a weaponless twin), and the day one draws, it fails here
+ * and is judged.
+ *
+ * Read on 48349b685's bytes, mm (worst over the clip; the corpse is fall's last frame):
+ *   inf_squad      rifle -259..-287 (fall and wreck); suppressor -365..-403; foregrip,
+ *                  laser_box, lpvo, weapon_light -146..-246; red_dot -146..-162 in
+ *                  fall only (clear on the corpse, +31..+65)
+ *   yahalom_squad  forward fall only since GH-2800: rifle -74.4..-79.8; suppressor -163.1..-186.1; the rest -6.5..-94.3
+ *   demo_squad     a mid-fall dip: rifle -148 / -160, suppressor -215 / -249; on the
+ *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
+ *   inf_grenadier  rifle -186..-286 (fall and wreck), about half the rifle under
+ *   mortar_team    the three riflemen -256..-286 (fall and wreck); the tube (`prop`) +1.0
+ *   sarim_rifles   a mid-fall dip only: -129..-154 (fall), -311..-312 (fallAlt); the
+ *                  corpses +47..+78
+ *   sniper_team    `snp_a_death_root`'s rifle 0.0: it rests ON the ground, no line. The
+ *                  reading is exactly 0 on purpose (the death twin is authored lying on
+ *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
+ *   `down`         clear everywhere (a standing fallback in the fall files)
+ *
+ * Every one under, 91 in all (GH-2800; counted from the table), ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
+ * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
+ * line"); a line nobody reads fails too. Anything with no line must read at or above
+ * y = 0. Debt, not design: the fix (release, pitch or hide; GH-2680's options) deletes
+ * the lines.
+ *
+ * Falsified on these bytes: see the GH-2680 commit message (debt emptied, a line moved
+ * 3 mm, the gear filter emptied, the walk returning nothing, the kit parts dropped
+ * from the read, the instrument's hidden-joint skip removed -- each red).
+ */
+const WEAPON_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
+
+/** Every upgrade-kit part bound to the weapon bone, by part name (`inf_kit_parts.py`): it rides the rifle.
+ *  Asserted below against every packed table's own `bone`, both ways. */
+const WEAPON_KIT_PARTS: readonly string[] = ['foregrip', 'red_dot', 'laser_box', 'lpvo', 'weapon_light', 'suppressor'];
+
+/** Who draws a weapon in the death clips, by file: the men's roots (`prop` is mortar_team's tube). Every
+ *  other walked file draws none there. */
+const WEAPON_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'demo_squad.glb': ['demo_a_root', 'demo_b_root'],
+  'inf_grenadier.glb': ['gre0_root', 'gre1_root', 'gre2_root'],
+  'inf_squad.glb': ['f0_root', 'f1_root', 'f2_root'],
+  'mortar_team.glb': ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root', 'prop'],
+  'sarim_rifles.glb': ['sar0_root', 'sar1_root', 'sar2_root'],
+  'sniper_team.glb': ['snp_a_death_root'],
+  'yahalom_squad.glb': ['yah_a_root', 'yah_b_root'],
+};
+
+interface WeaponFile {
+  readonly file: string;
+  readonly path: string;
+  /** The death clips judged (`WEAPON_DEATH_CLIPS` the file carries). */
+  readonly clips: readonly string[];
+  /** Every clip name in the file. */
+  readonly allClips: readonly string[];
+  readonly weaponMesh: boolean;
+  /** Every kit part the file's packed tables bind to the weapon bone (judged against `WEAPON_KIT_PARTS`). */
+  readonly weaponBoneParts: readonly string[];
+  /** Every kit part name with the bone each table gives it. */
+  readonly kitBones: readonly { readonly part: string; readonly bone: string }[];
+}
+
+/** Every skinned GLB under `art/meshes/` that carries a weapon to judge, read from disk. A file that
+ *  will not parse is caught here and fails one named test, not the collection of the whole file. */
+function weaponFiles(): { files: WeaponFile[]; unread: string[] } {
+  const out: WeaponFile[] = [];
+  const unread: string[] = [];
+  const rels = readdirSync(MESHES, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.glb')).sort();
+  for (const rel of rels) {
+    const path = `${MESHES}${rel}`;
+    let json: ReturnType<typeof readGlb>['json'];
+    try {
+      json = readGlb(path).json;
+    } catch (e) {
+      unread.push(`${rel}: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    if ((json.skins ?? []).length === 0) continue;
+    const skinned = (json.nodes ?? []).filter((n) => n.mesh !== undefined && n.skin !== undefined).map((n) => json.meshes![n.mesh!].name);
+    const kitBones: { part: string; bone: string }[] = [];
+    for (const n of json.nodes ?? []) {
+      const tag = (n.extras?.rl_kit ?? (n.mesh === undefined ? undefined : json.meshes![n.mesh].extras?.rl_kit)) as { parts?: { part?: string; bone?: string }[] } | undefined;
+      for (const p of tag?.parts ?? []) kitBones.push({ part: p.part ?? '', bone: p.bone ?? '' });
+    }
+    const weaponMesh = skinned.includes('weapon');
+    const weaponBoneParts = [...new Set(kitBones.filter((p) => p.bone === 'weapon').map((p) => p.part))].sort();
+    if (!weaponMesh && weaponBoneParts.length === 0) continue;
+    const allClips = (json.animations ?? []).map((a) => a.name ?? '');
+    const clips = allClips.filter((c) => WEAPON_DEATH_CLIPS.includes(c));
+    out.push({ file: rel, path, clips, allClips, weaponMesh, weaponBoneParts, kitBones });
+  }
+  return { files: out, unread };
+}
+
+const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
+
+/** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design: each
+ *  line is to be deleted by the fix. */
+const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  'demo_squad.glb': {
+    // GH-2694 (20 Dec 2026, G1): the forward fall lays the man on his carbine, so the gun-side pieces re-read: mid-fall they dip
+    // LESS than on the backward fall (the rifle -67.0 / -77.6 against -159.8 / -147.9, the suppressor -158.1 / -147.4 against
+    // -248.6 / -214.8) and the optics, the laser and the red dot now clear the ground; at rest the corpse lies ON the carbine
+    // (rifle -67.0 / -77.6, suppressor -158.1 / -147.4, foregrip -65.5 / -64.0, light -28.6 / -21.7), where the backward one
+    // read rifle -5.7 and the suppressor -81.4 / -38.9. The sheet's D7, accepted by the lead: the gun is named for a later fix.
+    fall: {
+      'demo_a_root kit:foregrip': -75.1,
+      'demo_a_root kit:suppressor': -158.1,
+      'demo_a_root kit:weapon_light': -28.6,
+      'demo_a_root weapon': -67.0,
+      'demo_b_root kit:foregrip': -67.1,
+      'demo_b_root kit:suppressor': -147.4,
+      'demo_b_root kit:weapon_light': -21.7,
+      'demo_b_root weapon': -77.6,
+    },
+    wreck: {
+      'demo_a_root kit:foregrip': -65.5,
+      'demo_a_root kit:suppressor': -158.1,
+      'demo_a_root kit:weapon_light': -28.6,
+      'demo_a_root weapon': -67.0,
+      'demo_b_root kit:foregrip': -64.0,
+      'demo_b_root kit:suppressor': -147.4,
+      'demo_b_root kit:weapon_light': -21.7,
+      'demo_b_root weapon': -77.6,
+    },
+  },
+  'inf_grenadier.glb': {
+    fall: {
+      'gre0_root weapon': -285.8,
+      'gre1_root weapon': -185.7,
+      'gre2_root weapon': -276.8,
+    },
+    wreck: {
+      'gre0_root weapon': -273.8,
+      'gre1_root weapon': -185.1,
+      'gre2_root weapon': -274.1,
+    },
+  },
+  'inf_squad.glb': {
+    fall: {
+      'f0_root kit:foregrip': -187.3,
+      'f0_root kit:laser_box': -228.9,
+      'f0_root kit:lpvo': -245.6,
+      'f0_root kit:red_dot': -148.5,
+      'f0_root kit:suppressor': -403.3,
+      'f0_root kit:weapon_light': -195.2,
+      'f0_root weapon': -287.2,
+      'f1_root kit:foregrip': -180.8,
+      'f1_root kit:laser_box': -223.4,
+      'f1_root kit:lpvo': -240.2,
+      'f1_root kit:red_dot': -146.5,
+      'f1_root kit:suppressor': -388.4,
+      'f1_root kit:weapon_light': -183.3,
+      'f1_root weapon': -272.0,
+      'f2_root kit:foregrip': -170.2,
+      'f2_root kit:laser_box': -218.9,
+      'f2_root kit:lpvo': -233.9,
+      'f2_root kit:red_dot': -161.7,
+      'f2_root kit:suppressor': -365.4,
+      'f2_root kit:weapon_light': -172.8,
+      'f2_root weapon': -259.7,
+    },
+    wreck: {
+      'f0_root kit:foregrip': -187.3,
+      'f0_root kit:laser_box': -186.2,
+      'f0_root kit:lpvo': -212.6,
+      'f0_root kit:suppressor': -403.3,
+      'f0_root kit:weapon_light': -195.2,
+      'f0_root weapon': -287.2,
+      'f1_root kit:foregrip': -180.8,
+      'f1_root kit:laser_box': -173.2,
+      'f1_root kit:lpvo': -197.9,
+      'f1_root kit:suppressor': -388.4,
+      'f1_root kit:weapon_light': -183.3,
+      'f1_root weapon': -272.0,
+      'f2_root kit:foregrip': -170.2,
+      'f2_root kit:laser_box': -151.5,
+      'f2_root kit:lpvo': -173.7,
+      'f2_root kit:suppressor': -365.0,
+      'f2_root kit:weapon_light': -163.7,
+      'f2_root weapon': -259.1,
+    },
+  },
+  'mortar_team.glb': {
+    fall: {
+      'mtr_crew0_root weapon': -257.4,
+      'mtr_crew1_root weapon': -286.3,
+      'mtr_no3_root weapon': -276.0,
+    },
+    wreck: {
+      'mtr_crew0_root weapon': -256.0,
+      'mtr_crew1_root weapon': -286.3,
+      'mtr_no3_root weapon': -276.0,
+    },
+  },
+  'sarim_rifles.glb': {
+    fall: {
+      'sar0_root weapon': -145.6,
+      'sar1_root weapon': -153.5,
+      'sar2_root weapon': -128.7,
+    },
+    fallAlt: {
+      'sar0_root weapon': -310.5,
+      'sar1_root weapon': -312.2,
+      'sar2_root weapon': -312.1,
+    },
+  },
+  // GH-2800: forward fall only; the corpse is its last frame. The rifle and its suppressor are still pushed into the ground at arm's length.
+  'yahalom_squad.glb': {
+    fall: {
+      'yah_a_root kit:foregrip': -78.3,
+      'yah_a_root kit:suppressor': -163.1,
+      'yah_a_root kit:weapon_light': -39.6,
+      'yah_a_root weapon': -74.4,
+      'yah_b_root kit:foregrip': -94.3,
+      'yah_b_root kit:lpvo': -6.5,
+      'yah_b_root kit:suppressor': -186.1,
+      'yah_b_root kit:weapon_light': -58.2,
+      'yah_b_root weapon': -79.8,
+    },
+    wreck: {
+      'yah_a_root kit:foregrip': -78.3,
+      'yah_a_root kit:suppressor': -163.1,
+      'yah_a_root kit:weapon_light': -39.6,
+      'yah_a_root weapon': -74.4,
+      'yah_b_root kit:foregrip': -94.3,
+      'yah_b_root kit:lpvo': -6.5,
+      'yah_b_root kit:suppressor': -186.1,
+      'yah_b_root kit:weapon_light': -58.2,
+      'yah_b_root weapon': -79.8,
+    },
+  },
+};
+const WEAPON_PIN_MM = 1;
+
+/** The pieces a walked file is judged on, as `measureLowestGear` names them. */
+function weaponPieces(w: WeaponFile): string[] {
+  return [...(w.weaponMesh ? ['weapon'] : []), ...w.weaponBoneParts.filter((p) => WEAPON_KIT_PARTS.includes(p)).map((p) => `kit:${p}`)];
+}
+
+describe('the weapon in the death clips -- at or above the ground, or held to its recorded depth (GH-2680)', () => {
+  it('every GLB under art/meshes parses', () => {
+    expect(WEAPON_UNREAD, 'files the walk could not read').toEqual([]);
+  });
+
+  it('judges the clips a death plays: fall and fallAlt where the file has them, else down, and the corpses', () => {
+    // The runtime's rule, restated (`meshClipOrFallback`): fall/fallAlt play themselves, else fall back to `down`.
+    for (const w of WEAPON_FILES) {
+      const has = (c: string): boolean => w.allClips.includes(c);
+      const played = has('fall') ? ['fall', ...(has('fallAlt') ? ['fallAlt'] : [])] : has('down') ? ['down'] : [];
+      for (const c of [...played, ...['wreck', 'wreckAlt'].filter(has)]) expect(w.clips, `${w.file}: ${c} is played for a death and not judged`).toContain(c);
+    }
+  });
+
+  it('walks every weapon-carrying file on disk, and every table names one it walked', () => {
+    const walked = WEAPON_FILES.map((w) => w.file);
+    expect(walked.length, 'the walk over art/meshes found no file with a weapon').toBeGreaterThan(0);
+    // The catalogue and the disk agree: every rigged file with a skinned `weapon` mesh was walked.
+    for (const r of RIGS) {
+      const json = readGlb(r.path).json;
+      const skinned = (json.nodes ?? []).filter((n) => n.mesh !== undefined && n.skin !== undefined).map((n) => json.meshes![n.mesh!].name);
+      if (skinned.includes('weapon')) expect(walked, `${r.file}: carries a weapon, not walked`).toContain(r.file);
+    }
+    for (const w of WEAPON_FILES) expect(w.clips.length, `${w.file}: a weapon and no death clip to judge it in`).toBeGreaterThan(0);
+    for (const file of Object.keys(WEAPON_DRAWN_IN_DEATH)) expect(walked, `${file}: drawn, not walked`).toContain(file);
+    for (const [file, clips] of Object.entries(WEAPON_UNDER)) {
+      const w = WEAPON_FILES.find((x) => x.file === file);
+      expect(w, `${file}: debt recorded, not walked`).toBeDefined();
+      for (const [clip, lines] of Object.entries(clips)) {
+        expect(w?.clips ?? [], `${file}: ${clip} is not one of its death clips`).toContain(clip);
+        for (const key of Object.keys(lines)) {
+          const [root, piece] = key.split(' ');
+          expect(WEAPON_DRAWN_IN_DEATH[file] ?? [], `${file} ${clip}: ${key} -- no such man draws a weapon`).toContain(root);
+          expect(w ? weaponPieces(w) : [], `${file} ${clip}: ${key} -- not a judged piece`).toContain(piece);
+        }
+      }
+    }
+  });
+
+  it('every kit part on the weapon bone is judged, and no judged part rides another bone', () => {
+    const onWeapon = new Set<string>();
+    for (const w of WEAPON_FILES) {
+      for (const { part, bone } of w.kitBones) {
+        if (bone === 'weapon') { onWeapon.add(part); expect(WEAPON_KIT_PARTS, `${w.file}: kit part ${part} rides the weapon and is not judged`).toContain(part); }
+        else expect(WEAPON_KIT_PARTS, `${w.file}: kit part ${part} is judged as weapon kit but rides ${bone}`).not.toContain(part);
+      }
+    }
+    expect(onWeapon.size, 'no weapon-bone kit part found anywhere').toBeGreaterThan(0);
+    for (const part of WEAPON_KIT_PARTS) expect([...onWeapon], `${part}: listed, but no walked table binds it to the weapon -- a stale entry`).toContain(part);
+  });
+
+  for (const w of WEAPON_FILES) {
+    for (const clip of w.clips) {
+      it(`${w.file} ${clip}: the weapon at or above the ground, or at its recorded depth`, () => {
+        const pieces = weaponPieces(w);
+        const read = measureLowestGear(w.path, clip, { meshes: w.weaponMesh ? ['weapon'] : [], kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)) });
+        const drawn = (WEAPON_DRAWN_IN_DEATH[w.file] ?? []).flatMap((root) => pieces.map((piece) => `${root} ${piece}`));
+        expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${w.file} ${clip}: who draws what (a weapon drawn here and not in WEAPON_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual(drawn.sort());
+        const debt = WEAPON_UNDER[w.file]?.[clip] ?? {};
+        const keys = new Set(read.map((f) => `${f.root} ${f.gear}`));
+        for (const key of Object.keys(debt)) expect.soft(keys.has(key), `${w.file} ${clip} ${key}: a line nobody read`).toBe(true);
+        for (const f of read) {
+          const key = `${f.root} ${f.gear}`;
+          const mm = f.lowestM * 1000;
+          const at = `${f.below} of ${f.total} under, lowest on ${f.joint} at ${f.atS.toFixed(3)} s`;
+          expect.soft(f.instants, `${w.file} ${clip} ${key}: instants`).toBeGreaterThan(2);
+          const line = debt[key];
+          if (line === undefined) {
+            expect.soft(mm, `${w.file} ${clip} ${key}: under the ground (${at})`).toBeGreaterThanOrEqual(0);
+            continue;
+          }
+          expect.soft(mm, `${w.file} ${clip} ${key}: ${mm.toFixed(1)} mm -- out of the ground now; delete its line`).toBeLessThan(0);
+          expect.soft(mm, `${w.file} ${clip} ${key}: ${mm.toFixed(1)} mm, deeper than its line's ${line} (${at})`).toBeGreaterThanOrEqual(line - WEAPON_PIN_MM);
+          expect.soft(mm, `${w.file} ${clip} ${key}: ${mm.toFixed(1)} mm, shallower than its line's ${line}: shrink the line`).toBeLessThanOrEqual(line + WEAPON_PIN_MM);
+        }
+      }, 60_000);
+    }
   }
 });

@@ -28,11 +28,14 @@ export const SARIM_FREE_PLAY_FACTIONS: readonly [Faction, Faction] = ['sarim', '
 /** The extras a Sarim Free play can take that put a unit on the map (`sideFlags` has already dropped the KDF-only ones). */
 export interface SarimSandboxExtras {
   civ: boolean;
+  /** `&layout=table` (GH-1360 S4, dev): the tables' own offsets, no start layout. Absent or `assembly` is the default. */
+  layout?: 'assembly' | 'table';
 }
 
 /** Both forces, then (`&civ`) the crowd, last, as the KDF sandbox places it. */
 export function sarimSandboxSpawns(sim: Sim, typeOf: Map<string, number>, anchors: SandboxAnchors, extras: SarimSandboxExtras): SandboxForce {
-  const { bySide } = versusSpawns(sim, typeOf, anchors, SARIM_FREE_PLAY_FACTIONS);
+  // `null` is "no layout" (`versusSpawns`): the tables' own offsets, byte for byte what this drew before S4.
+  const { bySide } = versusSpawns(sim, typeOf, anchors, SARIM_FREE_PLAY_FACTIONS, undefined, undefined, extras.layout === 'table' ? null : undefined);
   return { player: bySide[0], civilians: extras.civ ? sandboxCivilians(sim, typeOf, anchors) : [] };
 }
 

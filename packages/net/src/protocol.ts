@@ -6,7 +6,6 @@
 import { AMBUSH_RADIUS_MAX, FIRE_SUPPORT, MAX_PATROL_WAYPOINTS, FIRE_SUPPORT_KINDS, MAX_LINE_QUEUE, MAX_PRODUCTION_LINES, type Command } from '@lions/sim';
 import { isFactionPair, validateConfig, winModeField, type Faction, type MatchConfig, type Seat, type WinMode } from './config';
 import type { Frame, Stamped } from './frames';
-import { SPECIALS_MAX } from './specials';
 import { botModelField, type BotModel } from './bot-model';
 import { ADVISOR_SCOPES, cleanAdvisorMsg, type AdvisorMsg, type AdvisorScope } from './advisor';
 
@@ -46,7 +45,7 @@ export const FORFEIT_MS = 60_000;
 
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
-  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue',
+  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
@@ -62,15 +61,11 @@ type MissingCommandKind = Exclude<Command['kind'], (typeof COMMAND_KINDS)[number
 const COMMAND_KINDS_COMPLETE: [MissingCommandKind] extends [never] ? true : { missingFromCOMMAND_KINDS: MissingCommandKind } = true;
 void COMMAND_KINDS_COMPLETE;
 
-/** `specials` (GH-1102): the Store specials this seat brings, as the room cleaned its claim
- *  (`seatSpecialsField`), refused ones included so the lobby can list them
- *  (`VERSUS_REFUSED_SPECIALS`). Named only in a brigade versus room, and `[]` for a bot or a
- *  Sarim seat there; absent everywhere else, which is every room before it. */
 /** A member seat's label, in the lobby only (GH-1075 A3, §0.14): never in `MatchConfig`. `record` is present only when
  *  that member shows it. */
 export interface SeatMember { name: string; publicId: string; record?: { won: number; lost: number; drawn: number } }
 /** `member`, `kind` and `botModel` are lobby-only labels (A3); `kind` absent reads human. */
-export interface SeatState { seat: Seat; callsign: string; connected: boolean; ready: boolean; specials?: string[]; member?: SeatMember; kind?: 'human' | 'bot'; botModel?: BotModel }
+export interface SeatState { seat: Seat; callsign: string; connected: boolean; ready: boolean; member?: SeatMember; kind?: 'human' | 'bot'; botModel?: BotModel }
 
 export type ClientMsg =
   /** `from` (snapshot S3, D6): the first frame tick this client lacks; the
@@ -99,7 +94,7 @@ export const ERROR_CODES = ['bad_message', 'bad_ticket', 'build_mismatch', 'full
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** A room's kit rule, as the lobby names it (`SeatConfig['kit']`). */
-export type LobbyKit = 'matched' | 'brigade';
+export type LobbyKit = 'matched';
 
 /** `round`: a paced room is waiting for a bot seat's `done` (N4a). */
 export type StallReason = 'behind' | 'gone' | 'round';
@@ -120,14 +115,20 @@ export type EndedReason = (typeof ENDED_REASONS)[number];
 export type ServerMsg =
   /** `factions`, by seat: what the host picked (KDF vs Sarim, or the mirror).
    *  Absent from a room made before it existed, which is the mirror.
-   *  `kit`: the room's kit rule (per-seat kit); the room names it only when it
-   *  is `brigade`, so absent is `matched`, which every older room was.
+   *  `kit` (GH-2045): only ever `matched` now; the room names none, and a message that names another is refused.
    *  `winMode` (GH-976 P2): the win mode the host picked; the room names it only when there is one, so absent is
    *  annihilation, which every older room was.
    *  `fieldWorks` (versus field works, the lead's ruling 18 Nov 2026): the host opened the room with field works on; named
-   *  only when true, so absent is off, which every older room was. Both seats and every spectator are told it. */
-  | { t: 'lobby'; config: MatchConfig | null; seats: SeatState[]; you: Seat; map: string; factions?: [Faction, Faction]; kit?: LobbyKit; winMode?: WinMode; fieldWorks?: true }
+   *  only when true, so absent is off, which every older room was. Both seats and every spectator are told it.
+   *  `chat` (GH-2718, GH-1417 S4, the lead's D8): `false` when the operator's chat kill switch is on, and the room then drops
+   *  every chat and quick-chat line; named only when closed, so absent is open, which every older room was. */
+  | { t: 'lobby'; config: MatchConfig | null; seats: SeatState[]; you: Seat; map: string; factions?: [Faction, Faction]; kit?: LobbyKit; winMode?: WinMode; fieldWorks?: true; chat?: false }
   | { t: 'start'; config: MatchConfig }
+  /** GH-2736 (GH-1417 S4): the chat kill switch changed, or a seat rejoined a started room while it is closed. `chat: false` is
+   *  closed (the room drops every chat and quick-chat line), `true` reopened. Its own message, never a field of `log`, `start`
+   *  or a config: an older client's parser answers null for a type it does not know and its transport ignores it, so it parses
+   *  every other message exactly as before. Sent to the two seats only. */
+  | { t: 'chatState'; chat: boolean }
   | { t: 'frame'; tick: number; cmds: Stamped[] }
   | { t: 'stall'; reason: StallReason; seat: Seat }
   | { t: 'resume' }
@@ -260,6 +261,7 @@ export function cleanCommand(v: unknown): Command | null {
       return ids === null || (c.mode !== 'raid' && c.mode !== 'exit') ? null : { kind, ids, mode: c.mode };
     case 'attack':
     case 'rescue':
+    case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
@@ -417,8 +419,7 @@ function isFrame(v: unknown): v is Frame {
 function isSeatState(v: unknown): v is SeatState {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
-  return isSeat(s.seat) && isStr(s.callsign) && typeof s.connected === 'boolean' && typeof s.ready === 'boolean' &&
-    (s.specials === undefined || (Array.isArray(s.specials) && s.specials.length <= SPECIALS_MAX && s.specials.every(isStr)));
+  return isSeat(s.seat) && isStr(s.callsign) && typeof s.connected === 'boolean' && typeof s.ready === 'boolean';
 }
 
 const PUBLIC_ID_RE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
@@ -438,7 +439,9 @@ function cleanSeatMember(v: unknown): SeatMember | null {
 }
 /** A lobby seat as the client keeps it: the A3 labels are each dropped when malformed, so a bad label never loses the lobby. */
 function cleanLobbySeat(s: SeatState): SeatState {
+  // GH-2045: a `specials` list (the retired brigade lobby line) is dropped, whatever a room sends.
   const { member, kind, botModel, ...rest } = s as SeatState & Record<string, unknown>;
+  delete rest.specials;
   const m = cleanSeatMember(member);
   const b = botModel === undefined ? null : botModelField(botModel);
   return { ...rest, ...(m !== null ? { member: m } : {}), ...(kind === 'human' || kind === 'bot' ? { kind } : {}), ...(b !== null && b.ok && b.model !== null ? { botModel: b.model } : {}) } as SeatState;
@@ -473,14 +476,18 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       const c = m.config === null || m.config === undefined ? null : validateConfig(m.config);
       if (c === null && m.config !== null && m.config !== undefined) return null;
       if (m.factions !== undefined && !isFactionPair(m.factions)) return null;
-      if (m.kit !== undefined && m.kit !== 'matched' && m.kit !== 'brigade') return null;
+      if (m.kit !== undefined && m.kit !== 'matched') return null;
       if (m.winMode !== undefined && winModeField(m.winMode) === undefined) return null;
       const winMode = winModeField(m.winMode);
       if (m.fieldWorks !== undefined && m.fieldWorks !== true) return null;
+      // GH-2718 (GH-1417 S4): the chat kill switch is on; absent while chat is open. Stricter than the type on purpose: a
+      // lobby naming `chat: true` is refused WHOLE, so a room must never send `true` (an older client would drop the lobby).
+      if (m.chat !== undefined && m.chat !== false) return null;
       return Array.isArray(m.seats) && m.seats.every(isSeatState) && isSeat(m.you) && isStr(m.map)
-        ? { t: 'lobby', config: c, seats: m.seats.map(cleanLobbySeat), you: m.you, map: m.map, ...(m.factions !== undefined ? { factions: m.factions } : {}), ...(m.kit !== undefined ? { kit: m.kit } : {}), ...(winMode !== undefined ? { winMode } : {}), ...(m.fieldWorks === true ? { fieldWorks: true as const } : {}) } : null;
+        ? { t: 'lobby', config: c, seats: m.seats.map(cleanLobbySeat), you: m.you, map: m.map, ...(m.factions !== undefined ? { factions: m.factions } : {}), ...(m.kit !== undefined ? { kit: m.kit } : {}), ...(winMode !== undefined ? { winMode } : {}), ...(m.fieldWorks === true ? { fieldWorks: true as const } : {}), ...(m.chat === false ? { chat: false as const } : {}) } : null;
     }
     case 'start': { const c = validateConfig(m.config); return c ? { t: 'start', config: c } : null; }
+    case 'chatState': return typeof m.chat === 'boolean' ? { t: 'chatState', chat: m.chat } : null;
     case 'frame': return isInt(m.tick) && Array.isArray(m.cmds) && m.cmds.every(isStamped) ? { t: 'frame', tick: m.tick, cmds: m.cmds } : null;
     case 'stall': return (m.reason === 'behind' || m.reason === 'gone' || m.reason === 'round') && isSeat(m.seat) ? { t: 'stall', reason: m.reason, seat: m.seat } : null;
     case 'resume': return { t: 'resume' };

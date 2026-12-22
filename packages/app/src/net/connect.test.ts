@@ -369,6 +369,37 @@ describe('connectMatch: rejoin and handoff (N1b task 5)', () => {
     });
   }
 
+  it('GH-2719: a reload that waits in its own lobby carries that lobby\'s chat: false into the match, and a later open lobby clears it', async () => {
+    for (const lobbies of [[false], [false, undefined], [undefined]] as (false | undefined)[][]) {
+      const session = memory();
+      saveSeat(session, 'ABCDEF', { ticket: 'tk-stored', seat: 0 });
+      const sock = fakeSocket();
+      const p = connectMatch(new URLSearchParams('net=ABCDEF&seat=0'), 'tel_marum', 'b', { fetch: recordingFetch(0).f, origin: 'http://x', openSocket: () => sock, replaceUrl: () => {}, note: () => {}, store: null, session });
+      await new Promise((r) => setTimeout(r, 0));
+      sock.onopen?.({});
+      for (const chat of lobbies) {
+        sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'a', connected: true, ready: false }], you: 0, map: 'tel_marum', ...(chat === false ? { chat } : {}) }) });
+      }
+      sock.onmessage?.({ data: JSON.stringify({ t: 'start', config: CONFIG(4) }) });
+      expect([lobbies, (await p).chatClosed]).toEqual([lobbies, lobbies.at(-1) === false ? true : undefined]);
+    }
+  });
+
+  it('GH-2719: openRoom carries the first lobby\'s chat: false, and leaves it out when the lobby names none', async () => {
+    for (const chat of [false, undefined] as const) {
+      const sock = fakeSocket();
+      const session = memory();
+      saveSeat(session, 'ABCDEF', { ticket: 'tk-j', seat: 1 });
+      const p = openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', { fetch: noSocket as never, origin: 'http://x', openSocket: () => sock, store: { getItem: () => 'pid', setItem: () => {} }, session });
+      await new Promise((r) => setTimeout(r, 0));
+      sock.onopen?.({});
+      sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'a', connected: true, ready: false }], you: 1, map: 'tel_marum', ...(chat === false ? { chat } : {}) }) });
+      const r = await p;
+      expect([chat, r.lobby.chat]).toEqual([chat, chat]);
+      expect('chat' in r.lobby).toBe(chat === false);
+    }
+  });
+
   it('(b) a rejoin that lands back in the lobby (a reload before the start) readies and waits for the start', async () => {
     const session = memory();
     saveSeat(session, 'ABCDEF', { ticket: 'tk-stored', seat: 0 });
@@ -684,7 +715,7 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     const session = memory();
     const p = openRoom({ kind: 'create', map: 'qarn_hadid', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => sock, session }));
     await tick();
-    expect(calls).toEqual([{ url: 'http://x/api/match', body: { player: 'pid-o', callsign: 'Ari', map: 'qarn_hadid', build: 'b', mode: 'versus', matchup: 'mirror', kit: 'matched' } }]);
+    expect(calls).toEqual([{ url: 'http://x/api/match', body: { player: 'pid-o', callsign: 'Ari', map: 'qarn_hadid', build: 'b', mode: 'versus', matchup: 'mirror' } }]);
     expect(loadSeat(session, 'ABCDEF')).toEqual({ ticket: 'tk-o', seat: 0 });
     sock.onopen?.({});
     sock.onmessage?.({ data: JSON.stringify(LOBBY_TWO) });
@@ -696,6 +727,56 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     expect(r.transport).toBeInstanceOf(WsTransport);
     // Both seats connected, and still only the hello: the lobby's Ready is the player's.
     expect(sock.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toEqual(['hello']);
+  });
+
+  it('GH-2250: a public room from the queue is opened with its seat and ticket: no request, the ticket stored, only the hello', async () => {
+    const { f, calls } = answering(201);
+    const sock = fakeSocket();
+    const urls: string[] = [];
+    const session = memory();
+    const p = openRoom({ kind: 'ticket', code: 'qrstuv', seat: 1, ticket: 'tk-q' }, 'b', deps({ fetch: f, openSocket: (u) => (urls.push(u), sock), session }));
+    await tick();
+    expect(calls).toEqual([]);
+    expect(urls).toEqual(['ws://x/api/match/QRSTUV/ws']);
+    expect(loadSeat(session, 'QRSTUV')).toEqual({ ticket: 'tk-q', seat: 1, public: true });
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
+    const r = await p;
+    expect(r.code).toBe('QRSTUV');
+    expect(r.seat).toBe(1);
+    expect(sock.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toEqual(['hello']);
+  });
+
+  it('GH-2250: a reload rejoins a stored public seat as public; one the room no longer honours is forgotten and never falls to a join', async () => {
+    const calls: string[] = [];
+    const f = ((url: string) => (calls.push(url), Promise.reject(new Error('a join was sent')))) as unknown as typeof fetch;
+    const session = memory();
+    saveSeat(session, 'QRSTUV', { ticket: 'tk-q', seat: 1, public: true });
+    const sock = fakeSocket();
+    const p = openRoom({ kind: 'join', code: 'qrstuv', callsign: '' }, 'b', deps({ fetch: f, openSocket: () => sock, session }));
+    await tick();
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
+    expect((await p).public).toBe(true);
+    const gone = fakeSocket();
+    const q = openRoom({ kind: 'join', code: 'QRSTUV', callsign: '' }, 'b', deps({ fetch: f, openSocket: () => gone, session }));
+    await tick();
+    gone.onopen?.({});
+    gone.onmessage?.({ data: JSON.stringify({ t: 'error', code: 'bad_ticket' }) });
+    await expect(q).rejects.toThrow('room refused: bad_ticket');
+    expect(loadSeat(session, 'QRSTUV')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('a friend seat rejoined from the store is not public', async () => {
+    const session = memory();
+    saveSeat(session, 'ABCDEF', { ticket: 'tk-f', seat: 0 });
+    const sock = fakeSocket();
+    const p = openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Ari' }, 'b', deps({ openSocket: () => sock, session }));
+    await tick();
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify(LOBBY_TWO) });
+    expect((await p).public).toBeUndefined();
   });
 
   it('a create sends the host\'s matchup, and the lobby\'s factions come back by seat (2026-10-14)', async () => {
@@ -728,71 +809,43 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     expect('winMode' in (await q).lobby).toBe(false);
   });
 
-  describe('per-seat kit: the claim on the wire', () => {
-    const OWNED = { mbt_lavi: { armour: 2, sensors: 1 }, inf_squad: { firepower: 3 } };
+  describe('GH-2045: standard kit only: nothing of the account rides a create or a join', () => {
+    const KIT_KEYS = ['kit', 'tiers', 'picks', 'specials', 'unlocks'];
+    const sent = (body: Record<string, unknown>): string[] => Object.keys(body).filter((k) => KIT_KEYS.includes(k));
 
-    it('a create with the toggle on carries kit: brigade and the account\'s tiers', async () => {
+    it('a create sends no kit rule and no claim key, whatever the account owns', async () => {
       const { f, calls } = answering(201);
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => OWNED })).catch(() => {});
+      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket() })).catch(() => {});
       await tick();
-      expect(calls[0].body.kit).toBe('brigade');
-      expect(calls[0].body.tiers).toEqual(OWNED);
-    });
-
-    it('a create with the toggle off carries kit: matched, and so does a create that never heard of the toggle', async () => {
-      for (const kit of [{ kit: 'matched' as const }, {}]) {
-        const { f, calls } = answering(201);
-        void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', ...kit }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => OWNED })).catch(() => {});
-        await tick();
-        expect(calls[0].body.kit).toBe('matched');
-        // A matched room mints nothing from a claim, so the host's account never leaves the machine.
-        expect('tiers' in calls[0].body).toBe(false);
-      }
-    });
-
-    it('a join carries the guest\'s tiers and no kit (the room\'s rule is the host\'s)', async () => {
-      const { f, calls } = answering(200, { code: 'ABCDEF', seat: 1, ticket: 'tk-j' });
-      void openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => OWNED })).catch(() => {});
-      await tick();
-      expect(calls[0].body.tiers).toEqual(OWNED);
-      expect('kit' in calls[0].body).toBe(false);
-    });
-
-    it("GH-1102: a brigade create and a join carry the owned Store specials beside the tiers; a matched create carries none", async () => {
-      const SPECIALS = ['mbt_lavi_camo', 'demo_tzav'];
-      const brigade = answering(201);
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: brigade.f, openSocket: () => fakeSocket(), tiers: () => OWNED, specials: () => SPECIALS })).catch(() => {});
-      await tick();
-      expect(brigade.calls[0].body.specials).toEqual(SPECIALS);
-      const join = answering(200, { code: 'ABCDEF', seat: 1, ticket: 'tk-j' });
-      void openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', deps({ fetch: join.f, openSocket: () => fakeSocket(), specials: () => SPECIALS })).catch(() => {});
-      await tick();
-      expect(join.calls[0].body.specials).toEqual(SPECIALS);
-      const matched = answering(201);
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'matched' }, 'b', deps({ fetch: matched.f, openSocket: () => fakeSocket(), specials: () => SPECIALS })).catch(() => {});
-      await tick();
-      expect('specials' in matched.calls[0].body).toBe(false);
-    });
-
-    it('the account is read when the request is made, never in the URL', async () => {
-      const { f, calls } = answering(201);
-      let reads = 0;
-      void openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket(), tiers: () => { reads++; return OWNED; } })).catch(() => {});
-      await tick();
-      expect(reads).toBe(1);
+      expect(sent(calls[0].body)).toEqual([]);
       expect(calls[0].url).toBe('http://x/api/match');
     });
 
-    it('a lobby that names brigade comes back as the room\'s kit rule, and one that names nothing is matched', async () => {
-      for (const [lobby, kit] of [[{ ...LOBBY_TWO, kit: 'brigade' }, 'brigade'], [LOBBY_TWO, 'matched']] as const) {
+    it('a join sends no kit rule and no claim key either', async () => {
+      const { f, calls } = answering(200, { code: 'ABCDEF', seat: 1, ticket: 'tk-j' });
+      void openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'Bo' }, 'b', deps({ fetch: f, openSocket: () => fakeSocket() })).catch(() => {});
+      await tick();
+      expect(sent(calls[0].body)).toEqual([]);
+    });
+
+    it('a lobby names no kit rule; one that names matched comes back as matched, and one that names brigade never reaches the caller', async () => {
+      for (const [lobby, expected] of [[LOBBY_TWO, 'matched'], [{ ...LOBBY_TWO, kit: 'matched' }, 'matched']] as const) {
         const { f } = answering(201);
         const sock = fakeSocket();
-        const p = openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari', kit: 'brigade' }, 'b', deps({ fetch: f, openSocket: () => sock }));
+        const p = openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => sock }));
         await tick();
         sock.onopen?.({});
         sock.onmessage?.({ data: JSON.stringify(lobby) });
-        expect((await p).lobby.kit).toBe(kit);
+        expect((await p).lobby.kit).toBe(expected);
       }
+      // A lobby naming brigade fails to parse (`parseServerMsg` is null), so the opened room never gets a lobby and the open fails.
+      const { f } = answering(201);
+      const sock = fakeSocket();
+      const p = openRoom({ kind: 'create', map: 'tel_marum', callsign: 'Ari' }, 'b', deps({ fetch: f, openSocket: () => sock })).then(() => 'opened', () => 'refused');
+      await tick();
+      sock.onopen?.({});
+      sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, kit: 'brigade' }) });
+      expect(await Promise.race([p, new Promise((r) => setTimeout(() => r('pending'), 50))])).not.toBe('opened');
     });
   });
 
@@ -818,7 +871,7 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     const sock = fakeSocket();
     const p = openRoom({ kind: 'join', code: 'abcdef', callsign: 'Bo' }, 'b', deps({ fetch: f, openSocket: () => sock }));
     await tick();
-    expect(calls).toEqual([{ url: 'http://x/api/match/ABCDEF/join', body: { player: 'pid-o', callsign: 'Bo', build: 'b', tiers: {}, specials: [] } }]);
+    expect(calls).toEqual([{ url: 'http://x/api/match/ABCDEF/join', body: { player: 'pid-o', callsign: 'Bo', build: 'b' } }]);
     sock.onopen?.({});
     sock.onmessage?.({ data: JSON.stringify({ ...LOBBY_TWO, you: 1 }) });
     expect((await p).seat).toBe(1);
@@ -946,6 +999,161 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     ac.abort();
     await expect(p).rejects.toThrow();
     expect(sock.sent.map((s) => (JSON.parse(s) as { t: string }).t)).toContain('bye');
+  });
+});
+
+describe('openRoom: the POST and the first lobby have a deadline (GH-2517)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const deps = (over: Partial<OpenDeps> = {}): OpenDeps => ({
+    fetch: noSocket as never, origin: 'http://x', openSocket: noSocket, store: { getItem: () => 'pid-d', setItem: () => {} }, session: memory(), ...over,
+  });
+  /** A POST that never answers, as a real fetch does: it rejects only when its signal aborts. */
+  const hanging = () => {
+    const signals: AbortSignal[] = [];
+    const f = ((_url: string, init?: RequestInit) => new Promise((_, reject) => {
+      const s = init?.signal;
+      if (s) {
+        signals.push(s);
+        if (s.aborted) reject(new DOMException('aborted', 'AbortError'));
+        else s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }
+    })) as unknown as typeof fetch;
+    return { f, signals };
+  };
+  const created = (async () => Response.json({ code: 'ABCDEF', seat: 0, ticket: 'tk-d' }, { status: 201 })) as unknown as typeof fetch;
+  /** A socket that can never open: every one the transport makes is closed by the network, so it reconnects each second. */
+  const neverOpens = () => {
+    const socks: ReturnType<typeof fakeSocket>[] = [];
+    const open = () => { const s = fakeSocket(); socks.push(s); return s; };
+    const drop = () => { const s = socks[socks.length - 1] as unknown as { onclose: null | ((e: { code: number }) => void) }; s.onclose?.({ code: 1006 }); };
+    return { socks, open, drop };
+  };
+  const settle = <T>(p: Promise<T>) => {
+    const out: { done: boolean; value?: T; err?: unknown } = { done: false };
+    p.then((v) => { out.done = true; out.value = v; }, (e: unknown) => { out.done = true; out.err = e; });
+    return out;
+  };
+
+  it('a POST with no answer is refused as failed at 10 s, and its request is aborted', async () => {
+    vi.useFakeTimers();
+    const { f, signals } = hanging();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.done).toBe(true);
+    expect(r.err).toBeInstanceOf(RoomRefused);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+    expect((r.err as RoomRefused).message).toBe('match create failed: no answer within 10000 ms');
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a join whose POST has no answer is refused as failed too', async () => {
+    vi.useFakeTimers();
+    const r = settle(openRoom({ kind: 'join', code: 'ABCDEF', callsign: 'B' }, 'b', deps({ fetch: hanging().f })));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+  });
+
+  it('a POST answered 201 whose body never arrives is refused as failed at the same deadline', async () => {
+    vi.useFakeTimers();
+    const stalled = (async () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 201 })) as unknown as typeof fetch;
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: stalled })));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a screen already left before the POST is aborted at once, not at the deadline', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    ac.abort();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: hanging().f, signal: ac.signal })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect((r.err as DOMException).name).toBe('AbortError');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('an openSocket that throws rejects with its error and leaves no deadline behind', async () => {
+    vi.useFakeTimers();
+    const boom = new Error('socket refused');
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: () => { throw boom; } })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.err).toBe(boom);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(15_000);
+  });
+
+  it('leaving during the POST, before its deadline, is still aborted and not failed', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: hanging().f, signal: ac.signal })));
+    await vi.advanceTimersByTimeAsync(5_000);
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect(r.err).not.toBeInstanceOf(RoomRefused);
+    expect((r.err as DOMException).name).toBe('AbortError');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a socket that never opens is refused as failed at 15 s, and the transport is closed with no reconnect left', async () => {
+    vi.useFakeTimers();
+    const net = neverOpens();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: net.open })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.socks).toHaveLength(1);
+    // The transport reconnects each second while the socket cannot open: the wait keeps going until the deadline.
+    for (let s = 0; s < 14; s++) { net.drop(); await vi.advanceTimersByTimeAsync(1_000); }
+    expect(net.socks.length).toBeGreaterThan(10);
+    net.drop();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.done).toBe(true);
+    expect(r.err).toBeInstanceOf(RoomRefused);
+    expect((r.err as RoomRefused).reason).toBe('failed');
+    expect((r.err as RoomRefused).stale).toBe(false);
+    // Closed: no reconnect timer, and no socket opened after the refusal.
+    expect(vi.getTimerCount()).toBe(0);
+    const opened = net.socks.length;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(net.socks).toHaveLength(opened);
+  });
+
+  it('leaving while the socket cannot open, before the deadline, is still aborted and not failed', async () => {
+    vi.useFakeTimers();
+    const net = neverOpens();
+    const ac = new AbortController();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: net.open, signal: ac.signal })));
+    await vi.advanceTimersByTimeAsync(0);
+    for (let s = 0; s < 5; s++) { net.drop(); await vi.advanceTimersByTimeAsync(1_000); }
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect(r.err).not.toBeInstanceOf(RoomRefused);
+    expect((r.err as DOMException).name).toBe('AbortError');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a lobby that arrives before the deadline resolves, and leaves no deadline running', async () => {
+    vi.useFakeTimers();
+    const sock = fakeSocket();
+    const r = settle(openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: created, openSocket: () => sock })));
+    await vi.advanceTimersByTimeAsync(14_000);
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'A', connected: true, ready: false }], you: 0, map: 'tel_marum' }) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.done).toBe(true);
+    expect(r.err).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.err).toBeUndefined();
   });
 });
 

@@ -25,7 +25,7 @@ const MAP_DIR = join(__dirname, '..', '..', 'data', 'maps');
  *  independent Python flood fill of its rows and levels (median open level 3, floor 5, no 4-connected open run at 5 or above):
  *  29 relief maps, 152 rises, 11 flat. Milh Flats (large) (GH-920 B3) is the 30th, 6 rises, by the same flood fill of its rows and levels (median open level 2, floor 4, six 4-connected open runs at 4 or above, the original's own count): 30 relief maps, 158 rises, 11 flat. Three relief maps pin 0 -- they have an elevation grid
  *  and no tile two levels over their own median -- and the pin still guards them against a rise
- *  appearing. */
+ *  appearing. The Long Crest (GH-2003) is the 31st, 1 rise (the saddle and the crest above it, 2,982 open tiles at level 4 and over), by an independent Python flood fill of its rows and levels (median open level 2, floor 4): 31 relief maps. */
 const RISES: Record<string, number> = {
   beit_sahwan_2: 0,
   beit_sahwan_4: 0,
@@ -36,6 +36,7 @@ const RISES: Record<string, number> = {
   ein_qasab_3: 1,
   jebel_matar: 6,
   khan_rafid_2: 8,
+  long_crest: 1,
   milh_flats: 6,
   milh_flats_l: 6,
   qarn_hadid: 10,
@@ -96,7 +97,7 @@ describe('shipped maps: high ground', () => {
     expect(ids.length).toBeGreaterThan(30);
     const relief = ids.filter((id) => results.get(id)?.relief);
     const flat = ids.filter((id) => !results.get(id)?.relief);
-    expect(relief.length).toBe(30); // Was 29: Milh Flats (large), GH-920 B3 (28: Wadi Tarfan (large))
+    expect(relief.length).toBe(31); // GH-2003: The Long Crest. Was 30; was 29: Milh Flats (large), GH-920 B3 (28: Wadi Tarfan (large))
     expect(flat.length).toBe(28); // Was 21 before Khan Rafid IV (flat), the two Jurf Nadi maps and the four Mina Sahil maps, flat by design (docs/campaign/mina_sahil/design.md section 3); 16: the five Bir Tarsha maps, flat by design (docs/campaign/bir_tarsha/design.md section 3); 11 before the five Qasr Liwan maps
   });
 

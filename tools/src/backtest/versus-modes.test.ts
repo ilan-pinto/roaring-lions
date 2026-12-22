@@ -7,7 +7,7 @@ import { buildMatchWorld, matchTick } from '../../../packages/app/src/net/match-
 import { FLAG_SETUP_MAPS, economyRoom } from '@lions/net';
 import {
   GOAL_SHARE_MIN_PERCENT, POINTS_SPLIT, RAID_SQUADS, RAZE_MEAN_MAX_S_48, RAZE_MEAN_MAX_S_96, contestedShare, holdsBalanced, razeLimitS, razeOk, razeVerdict, withCampOverride, flagOrder, idleSidesFor, parseFlags, parseZones, raidParty, withFlagOverride, withPointsOverride, campOrder, describeTally, describeTiming, g4Verdict, massedFlagOrder, rallyPoint, rallyTile, fairWithin, fairWithinDecisive, goalShareOk, modeConfig, modeMain, modeSelfCheck, passiveLost, playMode, pointsOrder, tallyModes,
-  type ModePlayFn, type ModePlayed,
+  type ModePlayFn, type ModePlayed, middleTile, zoneAim,
 } from './versus-modes';
 import { main as probeMain, seedOf } from './versus-probe';
 import { versusModes, versusRules } from '@lions/data';
@@ -226,8 +226,11 @@ describe('playMode: a room\'s own world', () => {
 });
 
 describe('both ends play the mode the same way (a half turn about the map centre carries one end\'s orders onto the other\'s)', () => {
-  const orders = (map: MapId, mode: 'camp' | 'points'): Map<number, [number, number][]> => {
-    const w = buildMatchWorld(modeConfig(map, mode, seedOf(0)));
+  const orders = (map: MapId, mode: 'camp' | 'points', swapSeats = false): Map<number, [number, number][]> => {
+    const c = modeConfig(map, mode, seedOf(0));
+    // A seat swap keeps each seat and moves the SIDES: side 0 takes seat 1, the hostile end (`endsBySide`).
+    const flip = <T extends { side: 0 | 1 }>(s: T): T => ({ ...s, side: s.side === 0 ? 1 : 0 });
+    const w = buildMatchWorld(swapSeats ? { ...c, seats: [flip(c.seats[0]), flip(c.seats[1])] } : c);
     const spy = vi.spyOn(w.sim, 'queueCommand');
     if (mode === 'camp') campOrder(w, map, -1);
     else pointsOrder(w, versusModes[map].modes.points!.zones.map((z) => z.zone), -1);
@@ -240,16 +243,57 @@ describe('both ends play the mode the same way (a half turn about the map centre
     return bySide;
   };
 
-  it.each([['wadi_tarfan', 'points'], ['milh_flats', 'points']] as const)('%s %s: side 0 and side 1 send the same number of groups to image zones', (map, mode) => {
-    const o = orders(map, mode);
-    const width = 48 * 65536;
+  // GH-2778: the image is taken in TILES, the tile the sim's goal is (`x >> 16`), and the twin of tile t on a map n wide is
+  // n - 1 - t. A point image (n - x) passed for an aim on a tile edge, which is its own point image but not its own tile's: the
+  // tells of Milh Flats (large) were aimed at 22.0 and 74.0, tiles 22 and 74, and 74 is not the twin of 22.
+  it.each([
+    ['wadi_tarfan', 48],
+    ['milh_flats', 48],
+    ['milh_flats_l', 96],
+    ['rujm_sawda', 80],
+  ] as const)('%s points: side 0 and side 1 send the same number of groups to image tiles', (map, n) => {
+    const o = orders(map, 'points');
     // Three unheld zones at the start: each end splits over three, a literal and not POINTS_SPLIT read back.
     expect(POINTS_SPLIT).toBe(3);
     expect(o.get(0)!.length).toBe(3);
     expect(o.get(1)!.length).toBe(3);
-    const image = o.get(0)!.map(([x, y]) => [width - x, width - y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const theirs = [...o.get(1)!].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const tile = (v: number): number => v >> 16;
+    const image = o.get(0)!.map(([x, y]) => [n - 1 - tile(x), n - 1 - tile(y)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const theirs = o.get(1)!.map(([x, y]) => [tile(x), tile(y)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     expect(theirs).toEqual(image);
+    // And each aim is a tile CENTRE, so the sim's goal is that tile and no rounding stands between the two seats.
+    for (const [x, y] of [...o.get(0)!, ...o.get(1)!]) expect([x & 0xffff, y & 0xffff]).toEqual([0x8000, 0x8000]);
+  });
+
+  // The seat-swap control (GH-2778): the same sides on the other seats. The order is a function of the SEAT, so each side's
+  // tiles must be the image of its own tiles from the other seat. The old aim failed this as well: side 0 went to tile 22 from
+  // seat 0 and to tile 74 from seat 1, where the image of 22 is 73.
+  it.each([
+    ['wadi_tarfan', 48],
+    ['milh_flats', 48],
+    ['milh_flats_l', 96],
+    ['rujm_sawda', 80],
+  ] as const)('%s points: with the seats swapped, each side is sent to the image tiles of its own orders', (map, n) => {
+    const here = orders(map, 'points');
+    const there = orders(map, 'points', true);
+    const tiles = (o: [number, number][]): number[][] => o.map(([x, y]) => [x >> 16, y >> 16]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const image = (o: [number, number][]): number[][] => o.map(([x, y]) => [n - 1 - (x >> 16), n - 1 - (y >> 16)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (const side of [0, 1]) {
+      expect(there.get(side)!.length).toBe(3);
+      expect(tiles(there.get(side)!), `side ${side}`).toEqual(image(here.get(side)!));
+    }
+  });
+
+  it('middleTile: the centre tile of an odd span, and of an even span the middle tile nearer the seat (GH-2778)', () => {
+    // Milh Flats (large): knoll_0 spans 22..28 (7), tell_nw 17..26 (10), tell_se 69..78 (10); the seats are tiles 20 and 75.
+    expect(middleTile(22, 7, 20)).toBe(25);
+    expect(middleTile(22, 7, 75)).toBe(25);
+    expect(middleTile(17, 10, 20)).toBe(21);
+    expect(middleTile(17, 10, 75)).toBe(22);
+    expect(middleTile(69, 10, 75)).toBe(74);
+    expect(middleTile(69, 10, 20)).toBe(73);
+    // The aim of tell_nw from the seat at (20, 75) is the centre of tile (21, 22): 21.5 and 22.5 in Q16.16.
+    expect(zoneAim([17, 17, 10, 10], 20, 75)).toEqual([1409024, 1474560]);
   });
 
   it.each(['wadi_tarfan', 'milh_flats'] as const)('%s camp: each end marches on the other\'s camp exit, an image of its own', (map) => {
@@ -627,8 +671,20 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
   // minute long here, so the state is read at tick 1,000, inside the game, not at the plan's tick 2,400 (no game reaches it).
   // The flag block these games read is `flagBlockOf(file, false)`; if that ever returns the staged flag_setup, both go red.
   const FLAG_V1_GAME_PIN = {
-    wadi_tarfan: { probe: { hash: 140936277, digest: 1985883999 }, result: { winner: 1, by: 'objective', ticks: 1240 } },
-    rujm_sawda: { probe: { hash: 2495921269, digest: 896909483 }, result: { winner: 0, by: 'objective', ticks: 1360 } },
+    // Re-read for GH-1360 S4 (each end stands in the assembly layout): the two seats of a symmetric map are now exact half-turn twins, so the plan's two raids arrive
+    // together and the game ends `mutual` (both flags held at once) at the same tick on THIS seed (35000); it is not every seed (the review of PR 1893 read wadi_tarfan seedOf(3) ending with side 1 by the objective at 1240). Was { hash 140936277, digest 1985883999, side 1 by
+    // the objective at 1240 } (wadi_tarfan) and { hash 2495921269, digest 896909483, side 0 by the objective at 1360 } (rujm_sawda).
+    // Re-read for GH-1963 (tracked hulls pivot at 38-40 deg/s, they were 45-85): the state at tick 1000 moved (the raids' hulls turn slower), the game's result did not (still
+    // `mutual` at 1240 and 1400). Were { hash 2336348381, digest 1067411934 } (wadi_tarfan) and { hash 3105118665, digest 2518077222 } (rujm_sawda); dev (the eight data files unchanged) reads the old values (watched).
+    // Re-read for GH-1807 (the plain group order's origin is the tile that holds the members' mean position): the state at tick 1000 moved (the raids' group orders are framed from another tile), the game's result did
+    // not (still `mutual` at 1240 and 1400). Were { hash 3817437521, digest 2869811842 } (wadi_tarfan) and { hash 1014089146, digest 1520287144 } (rujm_sawda); dev reads those (watched on the dev tree).
+    // Re-read for GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): both games' plain mixed group orders dress one row deeper, so the world hash at tick 1000 moves; the runtime digest does not.
+    // With the constant put back to 1 the hashes read 4037966182 (wadi_tarfan) and 1044921062 (rujm_sawda) again (watched).
+    // Re-read for GH-2750 (anti-armour weapons rank an unarmed hard hull, each seat's D9, at its plain distance): wadi_tarfan's world hash at tick 1000 moves (a
+    // shot picks the D9), the runtime digest and the game's result do not (still `mutual` at 1240). rujm_sawda does not move. Was { hash 4056840550 }; the merge
+    // base (1e4560775) reads it (watched).
+    wadi_tarfan: { probe: { hash: 713083585, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    rujm_sawda: { probe: { hash: 30520901, digest: 4231359619 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
     const g = playMode(map, 'flag', seedOf(35000), { probeAt: 1000 });
@@ -659,7 +715,11 @@ describe('the flag arm plays the lobby\'s set-up room (flagSetupFor), and --flag
   }, FULL_GAMES_TIMEOUT_MS);
 
   it('a seat that takes no order never presses Ready: against a passive seat the bell waits the full 180 s (tick 3600)', () => {
-    const g = playMode('wadi_tarfan', 'flag', seedOf(0), { flagSetup: true, passive: 1 });
+    // Seed seedOf(7) since GH-1807 (the plain group order's origin is the tile that holds the members' mean): on seedOf(2) the attacking end now reaches the cap at 18000 ahead on the flags. Of seedOf(0..11) side 0 now
+    // wins by annihilation on 7 only (5040), reaches the cap on 2, 3 (both ahead) and 6 (side 1 ahead), and side 1 (the passive seat) wins the other eight; on dev side 0 won 2, 3, 6, 7 and 8 by annihilation
+    // (9020, 6080, 7820, 5420, 7060) and 11 at the cap. So the west attacker now beats a passive seat in 3 of the 12 games (7 by the wipe, 2 and 3 at the cap ahead on the flags), down from 6 on dev: a real drop in that rate on
+    // this map, not only the games reshuffling (every game's length moved too: it is the flag raid's group orders). One map and twelve seeds, so it is a read to watch, not a measured rate; no floor moved.
+    const g = playMode('wadi_tarfan', 'flag', seedOf(7), { flagSetup: true, passive: 1 });
     expect(g.bellTick).toBe(3600);
     expect(g.winner).toBe(0); // the attacking end wins, by the flag or by the wipe (both are clean wins), never by the cap
     expect(['objective', 'annihilation']).toContain(g.by);
@@ -675,12 +735,13 @@ describe('the flag arm plays the lobby\'s set-up room (flagSetupFor), and --flag
   it('a listed map with the set-up off is the v1 game, byte for byte: no bell, the FLAG_V1_GAME_PIN result', () => {
     const g = playMode('wadi_tarfan', 'flag', seedOf(35000), { flagSetup: false });
     expect(g.bellTick).toBeUndefined();
-    expect({ winner: g.winner, by: g.by, ticks: g.ticks }).toEqual({ winner: 1, by: 'objective', ticks: 1240 });
+    expect({ winner: g.winner, by: g.by, ticks: g.ticks }).toEqual({ winner: null, by: 'mutual', ticks: 1240 });
   }, FULL_GAMES_TIMEOUT_MS);
 
   it('the room is decided on the earlier of its cap and the bell + 12 minutes: a game nobody wins by the flag ends at tick 500 + 14,400, not at the 30-minute cap', () => {
     // wipeEnds:false (the experiment) lets the wiped seat play on, so nothing but the flag or the clock ends the game.
-    const g = playMode('wadi_tarfan', 'flag', seedOf(0), { flagSetup: true, wipeEnds: false });
+    // Seed seedOf(2) since GH-1360 S4: on seedOf(0) side 1 now takes the flag at tick 5580 (and seedOf(1) at 3080); seeds 2 to 6 reach the cap.
+    const g = playMode('wadi_tarfan', 'flag', seedOf(2), { flagSetup: true, wipeEnds: false });
     expect(g).toMatchObject({ by: 'cap', ticks: 14900, bellTick: 500 });
   }, FULL_GAMES_TIMEOUT_MS);
 

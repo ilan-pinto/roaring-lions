@@ -59,6 +59,7 @@ pre.issue{background:var(--surface);border:1px solid var(--rule);padding:12px;wh
 <nav><a href="/stats">Players</a><a href="/stats/feedback" aria-current="page">Feedback<span class="badge" id="fb-new"></span></a><a href="/stats/members">Members</a><form method="post" action="/stats/logout" class="logout"><button type="submit">Sign out</button></form></nav></div>
 <p class="muted">Notes players sent from inside the game. Nothing here is public until you file it.</p>
 <p id="fb-switch" class="controls"></p>
+<p id="chat-switch" class="controls"></p>
 <p id="fb-msg" role="status" aria-live="polite"></p>
 <div class="controls" id="fb-tabs"></div>
 <div class="controls">
@@ -122,7 +123,7 @@ function detailHtml(d){
     +'<div class="actions">'+(d.issue?'<input id="fb-issue-no" type="number" min="1" placeholder="Filed as issue #" aria-label="Filed as issue number" value="'+esc(d.issueNumber??'')+'">':'')
     +'<input id="fb-note" maxlength="2000" placeholder="Triage note (private)" aria-label="Triage note (private)" value="'+esc(d.note??'')+'" style="flex:1"></div>'
     +(d.issue?'<p class="muted">File opens github.com/ilan-pinto/roaring-lions/issues/new with this title and body filled in. You read and edit it there; nothing is posted until you press Submit. The tester\\'s name and contact never go into the issue.'+(d.issue.truncated?' The note is cut to fit the link.':'')+'</p>'
-      +'<pre class="issue">'+esc(d.issue.title)+'\\n\\n'+esc(d.issue.body)+'</pre>':'<p class="muted">A private privacy request. It is never turned into a GitHub issue link; answer it yourself.</p>')+'</div>'
+      +'<pre class="issue">'+esc(d.issue.title)+'\\n\\n'+esc(d.issue.body)+'</pre>':'<p class="muted">A private note: a privacy request, or a report of a member (the reported Player ID is in the table; look it up on Members to lock the identity). It is never turned into a GitHub issue link; answer it yourself.</p>')+'</div>'
     +'<div><table class="kv">'+contextRows(d)+'</table>'
     +'<h3 id="fb-timeline">Session timeline</h3>'
     +(d.timeline.length?'<div class="wrap"><table><tr><th>When (UTC)</th><th>Event</th><th>Mission</th><th>Result</th></tr>'+d.timeline.map(timelineRow).join('')+'</table></div>':'<p class="muted">No session id was sent with this note, so there is nothing to join.</p>')
@@ -133,6 +134,12 @@ function paintSwitch(open){
     ?'<span>Feedback is <b>open</b> to every player.</span> <button id="fb-toggle" data-open="0">Close feedback</button>'
     :'<span>Feedback is <b>closed</b>: the game hides its entry and the endpoint answers 410.</span> <button id="fb-toggle" data-open="1">Open feedback</button>';
 }
+function paintChat(open){
+  $('chat-switch').innerHTML=open
+    ?'<span>Versus chat is <b>open</b>.</span> <button id="chat-toggle" data-open="0">Close chat</button>'
+    :'<span>Versus chat is <b>closed</b>: every match room drops chat and quick chat, and tells both players in the lobby.</span> <button id="chat-toggle" data-open="1">Open chat</button>';
+}
+async function loadChat(){try{paintChat((await api('/chat')).open)}catch(e){say('Could not read the chat switch: '+e.message)}}
 async function loadList(){
   const p=new URLSearchParams();
   for(const k of ['status','tester','mission','kind'])if(filt[k])p.set(k,filt[k]);
@@ -153,7 +160,7 @@ async function loadDetail(id){
   catch(e){el.hidden=false;el.innerHTML='<p class="muted">'+esc(e.message)+'</p>'}
 }
 const idFromPath=()=>{const m=/^\\/stats\\/feedback\\/(\\d+)$/.exec(location.pathname);return m?Number(m[1]):null};
-async function refresh(){say('');await loadList().catch((e)=>say('Could not load the list: '+e.message));await loadDetail(idFromPath())}
+async function refresh(){say('');await loadChat();await loadList().catch((e)=>say('Could not load the list: '+e.message));await loadDetail(idFromPath())}
 function go(id){history.pushState(null,'',id===null?'/stats/feedback':'/stats/feedback/'+id);refresh()}
 async function act(a){
   const id=openId;if(id===null)return;
@@ -180,6 +187,12 @@ $('fb-switch').addEventListener('click',async(e)=>{
   const open=b.dataset.open==='1';
   if(!open&&!confirm('Close feedback for every player? The game will hide its entry, and the private privacy-request form at /privacy/request closes too.'))return;
   try{await post('/switch',{open});await loadList()}catch(err){say('Not switched: '+err.message)}
+});
+$('chat-switch').addEventListener('click',async(e)=>{
+  const b=e.target.closest('#chat-toggle');if(!b)return;
+  const open=b.dataset.open==='1';
+  if(!open&&!confirm('Close versus chat for every match? Rooms drop chat and quick chat within 30 seconds.'))return;
+  try{paintChat((await post('/chat',{open})).open)}catch(err){say('Not switched: '+err.message)}
 });
 addEventListener('popstate',refresh);
 refresh();

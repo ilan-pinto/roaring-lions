@@ -1,0 +1,9 @@
+{
+  "id": "badge_tape_naharin",
+  "kind": "badge",
+  "label": "shelf.item.badge_tape_naharin.name",
+  "blurb": "shelf.item.badge_tape_naharin.blurb",
+  "art": [
+    "tape-naharin"
+  ]
+}

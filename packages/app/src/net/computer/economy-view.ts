@@ -8,9 +8,8 @@
  * the runtime's own pre-checks (`canBuild`, `buildBlockedReason`, `canSetRally`, and the line snapshot the dock
  * draws its rows from) speak, and this words them. The authoritative drop is still `applyQueued`'s, a frame later.
  */
-import { doctrines } from '@lions/data';
 import type { Command } from '@lions/sim';
-import { versusUnitInfo, type MatchWorld } from '../match-world';
+import { matchUnitInfo, type MatchWorld } from '../match-world';
 import { zoneRatePerMin } from '../zone-rate';
 
 /** One camp's production line, as `productionLines(side)` snapshots it. `line` is the index every production order carries. */
@@ -61,11 +60,10 @@ export function hasEconomy(w: Pick<MatchWorld, 'runtime' | 'winMode'> & Partial<
 export function economyView(w: MatchWorld, side: 0 | 1): EconomyView | null {
   const rt = w.runtime;
   if (rt === null || !hasEconomy(w)) return null;
-  const faction = w.factions[side];
-  const info = versusUnitInfo([doctrines[w.factions[0]].menu, doctrines[w.factions[1]].menu]);
+  const info = matchUnitInfo(w);
   const purse = rt.logisticsOf(side);
   const menu: MenuLine[] = [];
-  for (const unit of doctrines[faction].menu) {
+  for (const unit of w.doctrineBySide[side].menu) {
     const i = info(unit, side);
     if (i === null) continue; // a menu id the room's roster does not field: the runtime refuses it as well
     const line: MenuLine = { unit, cost: i.logistics, population: i.population, buildSeconds: i.buildTimeS };
@@ -98,7 +96,7 @@ export function buildRefusal(w: MatchWorld, side: 0 | 1, unit: string, line?: nu
   const why = rt.buildBlockedReason(unit, side);
   if (why !== null) return why;
   // The runtime checks the purse last, and `buildBlockedReason` does not speak of it.
-  const cost = versusUnitInfo([doctrines[w.factions[0]].menu, doctrines[w.factions[1]].menu])(unit, side)?.logistics;
+  const cost = matchUnitInfo(w)(unit, side)?.logistics;
   return cost === undefined ? 'not available in the field' : `not enough logistics (costs ${cost}, you have ${rt.logisticsOf(side)})`;
 }
 

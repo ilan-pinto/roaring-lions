@@ -212,6 +212,7 @@ import {
   type VehicleMotion,
   type VehicleRoadPick,
 } from './ground-captures-plan';
+import { isMain } from '../../is-main.mjs';
 
 const TAG = 'ground-capture';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -267,7 +268,8 @@ export interface MarkerRef {
 const PORT_MIN = 5193;
 const PORT_MAX = 5199;
 const DEFAULT_PORT = 5196;
-const DEFAULT_OUT = '.superpowers/ground/captures';
+// Anchored where it is written as well as where it is used (`main`), so the out-path census can see it (GH-2468).
+const DEFAULT_OUT = path.join(REPO_ROOT, '.superpowers', 'ground', 'captures');
 const DEFAULT_MAPS: readonly string[] = ['beit_sahwan_outskirts', 'tel_marum', 'qarn_hadid', 'wadi_halam_basin'];
 
 function flag(argv: readonly string[], name: string): string | undefined {
@@ -1670,7 +1672,7 @@ async function main(): Promise<void> {
 // pure half, and a module that boots a browser on import would make
 // `pnpm test` start a dev server (the same guard `blast-captures.ts` uses).
 const invokedDirectly =
-  process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().catch((err: unknown) => {
     console.error(err);

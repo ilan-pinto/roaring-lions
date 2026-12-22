@@ -81,10 +81,16 @@ function unit(id: string, weapon: Record<string, unknown>): UnitTypeJson {
     weapons: [{ range_tiles: 30, effective_range_tiles: 20, accuracy: 0.8, damage: 300, suppression: 50, rof_per_min: 6, can_target: ['ground', 'structure'], ...weapon } as never],
   };
 }
-const TANK = unit('t_tank', { id: 'gun_120', type: 'apfsds', penetration: 700 });
+// GH-1930: an explosive direct round the munitions table does not map (so direct_he, the RPG's row); `gun_120` has its own
+// `tank_gun` class and `hellfire` its own `missile_he` (GH-1947), each with its own breach (munitions.test.ts pins the rows).
+const TANK = unit('t_tank', { id: 'cannon_30', type: 'autocannon', penetration: 120 });
 const MORTAR = unit('t_mortar', { id: 'mortar_82', type: 'mortar', penetration: 35, splash_tiles: 2.0, min_range_tiles: 4 });
+const LAVI = unit('t_lavi', { id: 'gun_120', type: 'apfsds', penetration: 700 });
 const SAPPER = unit('t_sapper', { id: 'charges', type: 'demolition', penetration: 200, splash_tiles: 1.2 });
 const RIFLES = unit('t_rifles', { id: 'rifles', type: 'small_arms', penetration: 8 });
+// GH-1957: two missile-kind rounds (`shellKindFor`: atgm, rpg, heat and he fly as missiles), the shipped weapon ids.
+const HELLFIRE = unit('t_heli', { id: 'hellfire', type: 'atgm', penetration: 900, damage: 420, splash_tiles: 0.8 });
+const RPG = unit('t_rpg', { id: 'rpg', type: 'rpg', penetration: 500, damage: 300, splash_tiles: 0.5 });
 
 const W = 40;
 
@@ -106,6 +112,7 @@ interface Priv {
   buildingMeshWreckTemplates: Map<string, BuildingMeshTemplate>;
   buildingMeshIdleEntities: Map<number, THREE.Object3D>;
   buildingMeshLod1Entities: Map<number, THREE.Object3D>;
+  buildingMeshBounds: Map<string, THREE.Vector3>;
   buildingHoles: Map<number, { holes: Hole[]; mats: BuildingHoleMaterials }>;
   buildingCuts: Map<number, { root: THREE.Object3D; mats: BuildingCutMaterials }>;
   cutUniforms: CutUniforms | null;
@@ -119,19 +126,36 @@ interface Priv {
   scene: THREE.Scene;
 }
 
-function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5]) {
+/** A house modelled bigger than its 2x2 plot, as the shipped GLBs are: a 4 x 4 x 4 tile template (walls 3.6 t wide under a
+ *  4 t roof slab), which the default `stretch` fit draws at half size: walls to x = 21.9, roof top at 2.0. */
+function oversizeTemplate(): { template: BuildingMeshTemplate; base: THREE.MeshStandardMaterial } {
+  const root = new THREE.Group();
+  root.scale.setScalar(MESH_SCALE);
+  const base = new THREE.MeshStandardMaterial({ color: 0xc8b494, roughness: 0.8 });
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(10.8, 11.1, 10.8).translate(0, 5.55, 0), base);
+  walls.name = 'walls';
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(12, 0.9, 12).translate(0, 11.55, 0), base);
+  roof.name = 'roof';
+  root.add(walls, roof);
+  return { template: { root, materials: [base], geometries: [] }, base };
+}
+
+function world(type: UnitTypeJson, at: [number, number] = [27.5, 20.5], make = template, owner?: number) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const t = sim.addUnitType(type);
   const shooter = sim.spawn(t, 1, fx.from(at[0]), fx.from(at[1]));
   const house = sim.addStructureType({ id: 'house', hp_per_tile: 4000, height_px: 30, color: 'limestone.3' });
-  const s = sim.addStructure(house, [20 * W + 20, 20 * W + 21, 21 * W + 20, 21 * W + 21]);
+  const s = sim.addStructure(house, [20 * W + 20, 20 * W + 21, 21 * W + 20, 21 * W + 21], owner === undefined ? undefined : { owner });
   const r = new ThreeRenderer(sim, makeOpts());
   r.snapshot();
   r.snapshot();
   const p = r as unknown as Priv;
-  const tpl = template();
+  const tpl = make();
   p.buildingMeshIdleTemplates.set('house', tpl.template);
-  p.buildingMeshWreckTemplates.set('house', template().template);
+  p.buildingMeshWreckTemplates.set('house', make().template);
+  // The loader measures a template's bounds as it loads it (`buildingMeshBounds`), and the fit reads them: the oversize house
+  // is measured, so it is drawn fitted, as the shipped houses are.
+  if (make !== template) p.buildingMeshBounds.set('house', new THREE.Box3().setFromObject(tpl.template.root).getSize(new THREE.Vector3()));
   p.updateBuildingMeshes();
   return { sim, r, p, shooter, s, base: tpl.base };
 }
@@ -166,7 +190,16 @@ function holedInScene(scene: THREE.Scene): number {
   return seen.size;
 }
 
-describe('an unhit map mints no holed material (the quiet and relief argument, design 3a)', () => {
+
+/** GH-1930: a direct round's breach (hole, dust, bricks) or ground blast waits for its bolt to land on the frame clock
+ *  (the lead: "tie to arrival"), so a test steps frames until every bolt in flight has landed. */
+function landBolts(r: ThreeRenderer): void {
+  const bolts = (): unknown[] => (r as unknown as { bolts: unknown[] }).bolts;
+  for (let i = 0; i < 400 && bolts().length > 0; i++) r.frame(1, 50);
+  expect(bolts()).toHaveLength(0);
+}
+
+describe('an unhit map mints no holed material (the quiet and relief argument, design 3a)', { timeout: 60_000 }, () => {
   it('a standing, unhit building draws its template material, front-sided, with no depth hook, frame after frame', () => {
     const { r, p, s, base } = world(TANK);
     for (let i = 0; i < 3; i++) r.frame(1, 16);
@@ -182,20 +215,22 @@ describe('an unhit map mints no holed material (the quiet and relief argument, d
   it('a hit that cuts no hole (a rifle) mints none either', () => {
     const { r, p, shooter, s } = world(RIFLES);
     r.onEvents([fireAt(shooter, s, 'rifles'), hit(shooter, s)]);
+    landBolts(r);
     expect(p.buildingHoles.size).toBe(0);
     expect(holedInScene(p.scene)).toBe(0);
     r.dispose();
   });
 });
 
-describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
-  it("a tank round on the east face: one 0.30 hole on the wall the mesh draws, facing east", () => {
+describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', { timeout: 60_000 }, () => {
+  it("an unmapped direct round on the east face: one RPG-row breach (0.07 half-extents, ragged) on the wall the mesh draws, facing east", () => {
     const { r, p, shooter, s } = world(TANK);
-    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
     const entry = p.buildingHoles.get(s)!;
     expect(entry.holes).toHaveLength(1);
     const h = entry.holes[0];
-    expect(h.radius).toBeCloseTo(0.3, 9);
+    expect([h.hw, h.hh, h.shape, h.soot, h.spall]).toEqual([0.07, 0.07, 1, 0.25, 0.2]);
     expect(h.axis).toEqual([1, 0, 0]);
     // The box's east face is at x = 21 + 0.9 (1.8 t wide about the footprint centre): the raycast found it.
     expect(h.c[0]).toBeCloseTo(21.9, 4);
@@ -208,28 +243,38 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
     }
     r.dispose();
   });
-  it("its edge is the wall's ramp and its interior dark: lip limestone.4, halo gunmetal.3, interior under half the wall", () => {
+  it("its edge is the wall's ramp and its interior dark: lip limestone.4, scar limestone.2, halo gunmetal.3, interior under half the wall", () => {
     const { r, p, shooter, s } = world(TANK);
-    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
     const u = p.buildingHoles.get(s)!.mats.uniforms;
     const lin = (key: string): number[] => hexToLinear(paletteHex(key));
     expect(u.uRlLip.value.toArray().map((v, i) => Math.abs(v - lin('limestone.4')[i]) < 1e-6)).toEqual([true, true, true]);
     expect(u.uRlHalo.value.toArray().map((v, i) => Math.abs(v - lin('gunmetal.3')[i]) < 1e-6)).toEqual([true, true, true]);
+    // GH-1947, RL Old Mac's review against S74: the spall crater is LIGHT, one step up the wall's own ramp (limestone.2).
+    expect(u.uRlScar.value.toArray().map((v, i) => Math.abs(v - lin('limestone.2')[i]) < 1e-6)).toEqual([true, true, true]);
     const lum = (c: number[]): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     expect(lum(u.uRlInterior.value.toArray())).toBeLessThan(0.5 * lum(lin('limestone.3')));
+    // ...and near-black (RL Old Mac's final crop): under a tenth of the wall, shadow.1 itself.
+    expect(lum(u.uRlInterior.value.toArray())).toBeLessThan(0.1 * lum(lin('limestone.3')));
     r.dispose();
   });
-  it('a second round at the same spot grows the hole; it never passes 1.6x (0.48)', () => {
+  it('a second round at the same spot grows the hole; it never passes 1.6x (0.112 of the RPG row\'s 0.07)', () => {
     const { r, p, shooter, s } = world(TANK);
-    for (let k = 0; k < 12; k++) r.onEvents([fireAt(shooter, s, 'gun_120', 5), hit(shooter, s, 5)]);
+    for (let k = 0; k < 12; k++) r.onEvents([fireAt(shooter, s, 'cannon_30', 5), hit(shooter, s, 5)]);
+    landBolts(r);
     const holes = p.buildingHoles.get(s)!.holes;
     expect(holes.length).toBeLessThanOrEqual(6);
-    for (const h of holes) expect(h.radius).toBeLessThanOrEqual(0.48 + 1e-9);
+    for (const h of holes) {
+      expect(h.hw).toBeLessThanOrEqual(0.112 + 1e-9);
+      expect(h.hh).toBeLessThanOrEqual(0.112 + 1e-9);
+    }
     r.dispose();
   });
   it('keeps its holes across a band change: the holed clone of the scarred material', () => {
     const { sim, r, p, shooter, s, base } = world(TANK);
-    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
     sim.debugDamageStructure(s, 3);
     r.onEvents(sim.tick());
     for (const m of meshes(p.buildingMeshIdleEntities.get(s)!)) {
@@ -241,14 +286,15 @@ describe('an explosive direct-fire hit cuts a wall hole (ruling Q1 a)', () => {
   });
 });
 
-describe('wall or roof is the DATA: the class row hole.axis (PR 1221 review)', () => {
+describe('wall or roof is the DATA: the class row hole.axis (PR 1221 review)', { timeout: 60_000 }, () => {
   it('a direct_he row edited to `roof` makes the same tank round punch the roof', () => {
     const row = MUNITIONS.classes.direct_he!;
     const was = row.hole!.axis;
     row.hole!.axis = 'roof';
     try {
       const { r, p, shooter, s } = world(TANK);
-      r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+      r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+      landBolts(r);
       expect(p.buildingHoles.get(s)!.holes[0].axis).toEqual([0, 1, 0]);
       r.dispose();
     } finally {
@@ -271,10 +317,10 @@ describe('wall or roof is the DATA: the class row hole.axis (PR 1221 review)', (
   });
 });
 
-describe('holes are world state: cut during a catch-up, like the scars (ruling Q1)', () => {
+describe('holes are world state: cut during a catch-up, like the scars (ruling Q1)', { timeout: 60_000 }, () => {
   it('a tank round resolved while quiet still cuts its hole (and throws no burst)', () => {
     const { r, p, shooter, s } = world(TANK);
-    r.onEvents([fireAt(shooter, s, 'gun_120')]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30')]);
     r.setQuiet(true);
     r.onEvents([hit(shooter, s)]);
     r.setQuiet(false);
@@ -283,14 +329,14 @@ describe('holes are world state: cut during a catch-up, like the scars (ruling Q
   });
 });
 
-describe('an indirect round fired at the building punches the roof (ruling Q1 b)', () => {
-  it('a mortar_82: a 0.25 roof hole, axis up, on the roof, inside the footprint; the centroid puff stays', () => {
+describe('an indirect round fired at the building punches the roof (ruling Q1 b)', { timeout: 60_000 }, () => {
+  it('a mortar_82: a 0.12 ragged roof hole, axis up, on the roof, inside the footprint; the centroid puff stays', () => {
     const { r, p, shooter, s } = world(MORTAR, [27.5, 20.5]);
     const puff = vi.spyOn(p, 'spawnFlatFx');
     r.onEvents([fireAt(shooter, s, 'mortar_82', 5)]);
     r.onEvents([hit(shooter, s, 45)]);
     const h = p.buildingHoles.get(s)!.holes[0];
-    expect(h.radius).toBeCloseTo(0.25, 9);
+    expect([h.hw, h.hh, h.shape, h.spall, h.soot]).toEqual([0.12, 0.12, 1, 0.4, 0.28]);
     expect(h.axis).toEqual([0, 1, 0]);
     expect(h.c[0]).toBeGreaterThan(20);
     expect(h.c[0]).toBeLessThan(22);
@@ -301,29 +347,31 @@ describe('an indirect round fired at the building punches the roof (ruling Q1 b)
   });
 });
 
-describe('a demolition charge cuts a 0.60 wall hole at door height (ruling Q1 c)', () => {
-  it('against the wall nearest the sapper', () => {
+describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c, GH-1947)', { timeout: 60_000 }, () => {
+  it('against the wall nearest the sapper: a cut of 0.13 x 0.21, its foot on the ground', () => {
     const { r, p, shooter, s } = world(SAPPER, [22.8, 20.5]);
     r.onEvents([fireAt(shooter, s, 'charges', 5)]);
     r.onEvents([hit(shooter, s, 30)]);
     const h = p.buildingHoles.get(s)!.holes[0];
-    expect(h.radius).toBeCloseTo(0.6, 9);
+    expect([h.hw, h.hh, h.shape, h.soot]).toEqual([0.13, 0.21, 3, 0.3]);
     expect(h.axis).toEqual([1, 0, 0]);
-    expect(h.c[1]).toBeCloseTo(0.6, 4);
+    expect(h.c[1]).toBeCloseTo(0.21, 4);
     r.dispose();
   });
 });
 
-describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', () => {
-  it('the strike 0.80, the barrage round 0.25; a building outside the splash stays whole', () => {
+describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', { timeout: 60_000 }, () => {
+  it('the strike a 0.80 x 0.55 bay, the barrage round the mortar\'s 0.12; a building outside the splash stays whole', () => {
     const strike = world(RIFLES);
     strike.p.onStrike({ x: fx.from(21), y: fx.from(23.5), tick: 9, profile: 0 });
-    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].radius).toBeCloseTo(0.8, 9);
+    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].hw).toBeCloseTo(0.8, 9);
+    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].hh).toBeCloseTo(0.55, 9);
+    expect(strike.p.buildingHoles.get(strike.s)!.holes[0].shape).toBe(4);
     expect(strike.p.buildingHoles.get(strike.s)!.holes[0].axis).toEqual([0, 1, 0]);
     strike.r.dispose();
     const barrage = world(RIFLES);
     barrage.p.onStrike({ x: fx.from(21), y: fx.from(22.5), tick: 9, profile: 1 });
-    expect(barrage.p.buildingHoles.get(barrage.s)!.holes[0].radius).toBeCloseTo(0.25, 9);
+    expect(barrage.p.buildingHoles.get(barrage.s)!.holes[0].hw).toBeCloseTo(0.12, 9);
     barrage.r.dispose();
     const far = world(RIFLES);
     far.p.onStrike({ x: fx.from(30), y: fx.from(30), tick: 9, profile: 0 });
@@ -332,21 +380,96 @@ describe('the strike and the barrage punch the roofs inside their splash (ruling
   });
 });
 
-describe('a holed building keeps its full art and leaves with its holes', () => {
+describe('every class cuts ITS breach: the shape, the half-extents and the marks come from the row (GH-1947)', { timeout: 60_000 }, () => {
+  it('the tank gun: a coursed breach 0.13 x 0.21 with soot 0.62 and four short stair-step cracks (RL Old Mac\'s review)', () => {
+    const { r, p, shooter, s } = world(LAVI);
+    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    landBolts(r);
+    const h = p.buildingHoles.get(s)!.holes[0];
+    expect([h.shape, h.hw, h.hh, h.soot, h.crackCount, h.crackReach]).toEqual([2, 0.13, 0.21, 0.62, 4, 0.8]);
+    expect(p.buildingHoles.get(s)!.mats.uniforms.uRlHoleS.value[0].toArray()).toEqual([0.21, 2, 0.62, 0]);
+    r.dispose();
+  });
+  it('the Hellfire and the kamikaze warhead: their own missile_he row, a ragged 0.2 x 0.2 with spall 0.3 and soot 0.4, bigger than the RPG\'s', () => {
+    const { r, p, s } = world(RIFLES);
+    // The class is what the table maps `hellfire` and `warhead` to (munitions.test.ts); the cut is the one the landing calls.
+    (p as unknown as { cutClassHole(s: number, m: unknown, tick: number, at: unknown): void }).cutClassHole(s, { cls: MUNITIONS.weapons.hellfire, splash: 0.8 }, 5, { x: 21.9, y: 1.2, z: 21, nx: 1, nz: 0 });
+    const h = p.buildingHoles.get(s)!.holes[0];
+    expect([h.shape, h.hw, h.hh, h.spall, h.soot]).toEqual([1, 0.2, 0.2, 0.3, 0.4]);
+    expect(h.hw).toBeGreaterThan(MUNITIONS.classes.direct_he!.hole!.half_width_tiles);
+    r.dispose();
+  });
+  it('a grenade records a PITTED hole (its pits and soot, no opening): shape 0, and the cut it draws discards nothing', () => {
+    const { r, p, s } = world(RIFLES);
+    (p as unknown as { cutClassHole(s: number, m: unknown, tick: number, at: unknown): void }).cutClassHole(s, { cls: 'grenade', splash: 1.2 }, 5, { x: 21.9, y: 1.2, z: 21, nx: 1, nz: 0 });
+    const h = p.buildingHoles.get(s)!.holes[0];
+    expect([h.shape, h.hw, h.hh, h.soot, h.crackCount]).toEqual([0, 0.06, 0.06, 0.15, 0]);
+    expect(h.axis).toEqual([1, 0, 0]);
+    r.dispose();
+  });
+  it('each hit is seeded from its own data: two breaches of one class on one tick, in different places, do not share a seed', () => {
+    const { r, p, shooter, s } = world(LAVI);
+    r.onEvents([fireAt(shooter, s, 'gun_120', 5), hit(shooter, s, 5)]);
+    landBolts(r);
+    const seeds = new Set<number>();
+    for (let k = 0; k < 6; k++) {
+      const priv = p as unknown as { cutClassHole(s: number, m: unknown, tick: number, at: unknown): void };
+      priv.cutClassHole(s, { cls: 'tank_gun', splash: 1 }, 5, { x: 21.9, y: 1.0 + k * 0.5, z: 20 + k * 0.3, nx: 1, nz: 0 });
+    }
+    for (const h of p.buildingHoles.get(s)!.holes) seeds.add(h.seed);
+    expect(seeds.size).toBeGreaterThanOrEqual(5);
+    r.dispose();
+  });
+});
+
+describe('a wall breach lands on the wall the player sees, on a fitted house too (GH-1947, RL Old Mac crops)', { timeout: 60_000 }, () => {
+  it('the hit height is a share of the DRAWN height: every hole is on the 21.9 wall and under the 2.0 roof top, never in the air', () => {
+    const ys: number[] = [];
+    for (let tick = 1; tick <= 16; tick++) {
+      const { r, p, shooter, s } = world(TANK, [27.5, 20.5], oversizeTemplate);
+      r.onEvents([fireAt(shooter, s, 'cannon_30', tick), hit(shooter, s, tick)]);
+      landBolts(r);
+      const h = p.buildingHoles.get(s)!.holes[0];
+      // On the template's 4 t height, half these ticks hit above the drawn roof: the raycast missed and the hole fell back
+      // to the footprint edge (x = 22) in the air.
+      expect(h.c[0]).toBeCloseTo(21.9, 4);
+      expect(h.c[1]).toBeLessThan(1.85);
+      ys.push(h.c[1]);
+      r.dispose();
+    }
+    // The ticks reach the upper half of the 0.3-0.8 band, where the template height put every hit over the roof.
+    expect(Math.max(...ys)).toBeGreaterThan(1.2);
+  });
+  it('a ray that misses the wall (a window, a door, a set-back storey) puts the hole on the drawn face, under the top (RL Old Mac\'s tank crop)', () => {
+    const { r, p, s: st } = world(TANK, [27.5, 20.5], oversizeTemplate);
+    const cut = (r as unknown as { cutWallHole(s: number, m: { cls: string; splash: number }, x: number, y: number, z: number, nx: number, nz: number, tick: number): void });
+    // Aimed over the drawn roof (2.0): the ray finds nothing. The footprint's face is x = 22; the drawn wall is at 21.9.
+    cut.cutWallHole(st, { cls: 'direct_he', splash: 0 }, 22, 2.6, 21, 1, 0, 5);
+    const h = p.buildingHoles.get(st)!.holes[0];
+    expect(h.c[0]).toBeCloseTo(22 - 0.1, 3);
+    expect(h.c[1]).toBeLessThanOrEqual(2.0 - 0.07 - 0.1 + 1e-6);
+    expect(h.axis).toEqual([1, 0, 0]);
+    r.dispose();
+  });
+});
+
+describe('a holed building keeps its full art and leaves with its holes', { timeout: 60_000 }, () => {
   it('no LOD1 twin below the zoom band once holed', () => {
     const { r, p, shooter, s } = world(TANK);
     const twin = new THREE.Group();
     p.buildingMeshLod1Entities.set(s, twin);
     p.stepLod1(0.3);
     expect(twin.visible).toBe(true);
-    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
     p.stepLod1(0.3);
     expect(twin.visible).toBe(false);
     r.dispose();
   });
   it('a destroyed building releases its holed materials', () => {
     const { sim, r, p, shooter, s } = world(TANK);
-    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
     expect(p.buildingHoles.has(s)).toBe(true);
     sim.debugDestroyStructure(s);
     r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: s, by: -1 } as SimEvent]);
@@ -360,10 +483,11 @@ describe('a holed building keeps its full art and leaves with its holes', () => 
   });
 });
 
-describe('a holed building keeps its holes once a roof cut opens and closes (PR 1221 review, GH-1225 L7)', () => {
+describe('a holed building keeps its holes once a roof cut opens and closes (PR 1221 review, GH-1225 L7)', { timeout: 60_000 }, () => {
   it('hole, then cut (both hooks), then the cut closes: the holes hook is back, uRlHoleN > 0, the cut hook gone', () => {
     const { r, p, shooter, s } = world(TANK);
-    r.onEvents([fireAt(shooter, s, 'gun_120'), hit(shooter, s)]);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
     const entry = p.buildingHoles.get(s)!;
     const root = p.buildingMeshIdleEntities.get(s)!;
     // The cut opens as updateCutaway opens it: uniforms and the shared cut pair, the building's cut clones, then the one skin write.
@@ -397,6 +521,64 @@ describe('a holed building keeps its holes once a roof cut opens and closes (PR 
       expect(m.customDepthMaterial).toBe(entry.mats.depth);
       expect(m.userData.rlCutAo).toBeUndefined();
     }
+    r.dispose();
+  });
+});
+
+describe('GH-1957: a missile at a building cuts its class hole on the sim\'s own timing, when the drawn round lands', { timeout: 60_000 }, () => {
+  // The REAL sim fires and resolves (no hand-made events): it aims a structure shot at the footprint tile nearest the
+  // shooter (`fireAtStructure`), so the hit comes a flight to that tile after the fire. Shooter 11 tiles east of the
+  // house's near tiles; the house is owned by the other side, which is what the sim fires on.
+  for (const [label, type, hw] of [['the Hellfire (atgm)', HELLFIRE, 0.2], ['an RPG', RPG, 0.07]] as const) {
+    it(`${label}: every structure hit cuts one hole, never before the missile lands, and on its landing frame`, () => {
+      const { sim, r, p, s } = world(type, [32.5, 20.5], template, 0);
+      const flying = (): number => (p as unknown as { missileFx: { missiles: unknown[] } }).missileFx.missiles.length;
+      const holes = (): number => p.buildingHoles.get(s)?.holes.length ?? 0;
+      let hits = 0;
+      let landed = 0;
+      let hitTick = -1;
+      for (let k = 0; k < 420; k++) {
+        const events = sim.tick();
+        for (const e of events) if (e.kind === 'structureHit' && e.structure === s) {
+          hits++;
+          hitTick = e.tick;
+        }
+        r.onEvents(events);
+        const before = flying();
+        const holesBefore = holes();
+        r.frame(1, 50);
+        // Falsify (GH-1930's latch dropped, the hole cut on the hit): the hole comes with no missile landing.
+        if (holes() > holesBefore) {
+          expect(flying(), `a hole at tick ${sim.tickCount} with no missile landing`).toBeLessThan(before);
+          // The drawn round lands with the sim's hit: within two ticks of it.
+          // Falsify (the flight timed to the centroid): the missile holds for a later tick, and the hole comes late.
+          expect(sim.tickCount - hitTick, `the hole ${sim.tickCount - hitTick} ticks after the hit`).toBeLessThanOrEqual(2);
+        }
+        if (flying() < before) landed++;
+      }
+      // Two volleys resolved in the window: the sim fired and hit twice.
+      expect(hits).toBeGreaterThanOrEqual(2);
+      expect(landed).toBeGreaterThanOrEqual(hits);
+      // Falsify (the shot timed to the centroid, as before GH-1957): the hit comes before the match window, and no hole.
+      expect(holes(), `${hits} structure hits`).toBe(hits);
+      expect(p.buildingHoles.get(s)!.holes[0].hw).toBe(hw);
+      r.dispose();
+    });
+  }
+
+  it('a hit EARLIER than the renderer\'s flight estimate (a garrisoned shooter: the sim flies from its window) still cuts, on landing', () => {
+    // The house is neutral here, so the sim fires nothing of its own; its clock is ticked only so the missile can land.
+    const { sim, r, p, shooter, s } = world(HELLFIRE, [32.5, 20.5]);
+    r.onEvents([fireAt(shooter, s, 'hellfire', 5)]);
+    // The renderer flies this round 11 tiles (55 ticks); the hit comes one tick after the fire.
+    // Falsify (the match window from the flight estimate, as before GH-1957): no hole.
+    r.onEvents([hit(shooter, s, 6)]);
+    expect(p.buildingHoles.size).toBe(0);
+    for (let k = 0; k < 120; k++) {
+      r.onEvents(sim.tick());
+      r.frame(1, 50);
+    }
+    expect(p.buildingHoles.get(s)?.holes.length).toBe(1);
     r.dispose();
   });
 });

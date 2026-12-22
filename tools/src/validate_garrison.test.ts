@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { garrisonStanceFailures, garrisonWeaponFailures } from '../validate_garrison.mjs';
+import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from '../validate_garrison.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 function unitsOnDisk(): Record<string, unknown>[] {
@@ -67,5 +67,35 @@ describe('garrisonStanceFailures (B2)', () => {
   it('every shipped mission passes', () => {
     const byId = new Map(unitsOnDisk().map((u) => [String(u.id), u as { abilities?: string[] }]));
     expect(missionsOnDisk().flatMap((m) => garrisonStanceFailures(m, byId, String(m.id)))).toEqual([]);
+  });
+});
+
+describe('breachStanceFailures (GH-1907)', () => {
+  const units = new Map<string, { mobility?: { domain?: string } }>([
+    ['atgm_cell', { mobility: {} }],
+    ['heli', { mobility: { domain: 'air' } }],
+  ]);
+  const breach = { kind: 'breach' };
+  it('passes a ground unit of the authored enemy garrison', () => {
+    expect(breachStanceFailures({ enemy: { garrison: [{ unit: 'atgm_cell', count: 1, stance: breach }] } }, units, 'm.json')).toEqual([]);
+  });
+  it('refuses it on the starting force, a reinforce trigger and the civilians', () => {
+    const placed = { unit: 'atgm_cell', count: 1, stance: breach };
+    expect(breachStanceFailures({ starting_force: [placed] }, units, 'm.json')).toHaveLength(1);
+    expect(breachStanceFailures({ triggers: [{ do: { kind: 'reinforce', units: [placed] } }] }, units, 'm.json')).toHaveLength(1);
+    expect(breachStanceFailures({ enemy: { garrison: [] }, civilians: { groups: [placed] } }, units, 'm.json')).toHaveLength(1);
+  });
+  it('refuses it on an aircraft, even in the enemy garrison', () => {
+    expect(breachStanceFailures({ enemy: { garrison: [{ unit: 'heli', count: 1, stance: breach }] } }, units, 'm.json')).toHaveLength(1);
+  });
+  it('ignores every other stance, and the shipped missions all pass', () => {
+    expect(breachStanceFailures({ starting_force: [{ unit: 'atgm_cell', count: 1, stance: { kind: 'hold_position' } }] }, units, 'm.json')).toEqual([]);
+    const dir = join(ROOT, 'data/missions');
+    const all = unitsOnDisk();
+    const byId = new Map(all.map((u) => [String(u.id), u as { mobility?: { domain?: string } }]));
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith('.json')) continue;
+      expect(breachStanceFailures(JSON.parse(readFileSync(join(dir, f), 'utf8')), byId, f), f).toEqual([]);
+    }
   });
 });

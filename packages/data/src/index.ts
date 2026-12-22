@@ -24,6 +24,7 @@ import telMarumVersus from '../../../data/versus/tel_marum.json';
 import wadiTarfanVersus from '../../../data/versus/wadi_tarfan.json';
 import wadiTarfanLVersus from '../../../data/versus/wadi_tarfan_l.json';
 import milhFlatsLVersus from '../../../data/versus/milh_flats_l.json';
+import longCrestVersus from '../../../data/versus/long_crest.json';
 import beitSahwanOutskirtsModes from '../../../data/versus/modes/beit_sahwan_outskirts.json';
 import milhFlatsLModes from '../../../data/versus/modes/milh_flats_l.json';
 import milhFlatsModes from '../../../data/versus/modes/milh_flats.json';
@@ -31,6 +32,23 @@ import rujmSawdaModes from '../../../data/versus/modes/rujm_sawda.json';
 import telMarumModes from '../../../data/versus/modes/tel_marum.json';
 import wadiTarfanLModes from '../../../data/versus/modes/wadi_tarfan_l.json';
 import wadiTarfanModes from '../../../data/versus/modes/wadi_tarfan.json';
+// GH-1416 C1: the first shelf's cosmetics (data/cosmetics/, in sorted directory order). The shelf that sold them is gone (GH-2043).
+import cosmetic_badge_company_tabs from '../../../data/cosmetics/badge_company_tabs.json';
+import cosmetic_badge_crew_nameplates from '../../../data/cosmetics/badge_crew_nameplates.json';
+import cosmetic_badge_tape_marj from '../../../data/cosmetics/badge_tape_marj.json';
+import cosmetic_badge_tape_naharin from '../../../data/cosmetics/badge_tape_naharin.json';
+import cosmetic_badge_tape_sur from '../../../data/cosmetics/badge_tape_sur.json';
+import cosmetic_banner_dawn_parade from '../../../data/cosmetics/banner_dawn_parade.json';
+import cosmetic_banner_winter_laager from '../../../data/cosmetics/banner_winter_laager.json';
+import cosmetic_crest_ariim_roundel from '../../../data/cosmetics/crest_ariim_roundel.json';
+import cosmetic_crest_ariim_shield from '../../../data/cosmetics/crest_ariim_shield.json';
+import cosmetic_crest_ariim_tab from '../../../data/cosmetics/crest_ariim_tab.json';
+import cosmetic_crest_front_marj from '../../../data/cosmetics/crest_front_marj.json';
+import cosmetic_crest_front_naharin from '../../../data/cosmetics/crest_front_naharin.json';
+import cosmetic_crest_front_sur from '../../../data/cosmetics/crest_front_sur.json';
+import cosmetic_frame_rope from '../../../data/cosmetics/frame_rope.json';
+import cosmetic_frame_steel from '../../../data/cosmetics/frame_steel.json';
+import cosmetic_frame_wreath from '../../../data/cosmetics/frame_wreath.json';
 // GH-859 P1a: the combat formations, registered in sorted directory order.
 import formationAmbush from '../../../data/formations/ambush.json';
 import formationAttack from '../../../data/formations/attack.json';
@@ -370,6 +388,7 @@ export {
  *  income zones. data/versus/*.json against versus_rules.schema.json. */
 export const versusRules: Readonly<Record<string, VersusRulesJson>> = {
   milh_flats_l: milhFlatsLVersus as unknown as VersusRulesJson,
+  long_crest: longCrestVersus as unknown as VersusRulesJson,
   rujm_sawda: rujmSawdaVersus as unknown as VersusRulesJson,
   tel_marum: telMarumVersus as unknown as VersusRulesJson,
   wadi_tarfan: wadiTarfanVersus as unknown as VersusRulesJson,
@@ -389,6 +408,29 @@ export const versusModes: Readonly<Record<string, VersusModeFileJson>> = {
   wadi_tarfan_l: wadiTarfanLModes as unknown as VersusModeFileJson,
 };
 
+/** The first shelf's cosmetics (GH-1416 C1): data/cosmetics/*.json against cosmetic.schema.json, in sorted file order. Nothing offers one for
+ *  sale: the game is sold once and has no store (GH-2043), so no shelf, price or buy rule exists. They stay for the avatar resolution and the
+ *  account server, which GH-2046 decides. A cosmetic carries no number the sim reads (guard C1), and nothing in the sim, the renderer or
+ *  the net package may import this (guards C2 and C9). Hand-kept, so index.test.ts pins it to the directory. */
+export const cosmetics = [
+  cosmetic_badge_company_tabs,
+  cosmetic_badge_crew_nameplates,
+  cosmetic_badge_tape_marj,
+  cosmetic_badge_tape_naharin,
+  cosmetic_badge_tape_sur,
+  cosmetic_banner_dawn_parade,
+  cosmetic_banner_winter_laager,
+  cosmetic_crest_ariim_roundel,
+  cosmetic_crest_ariim_shield,
+  cosmetic_crest_ariim_tab,
+  cosmetic_crest_front_marj,
+  cosmetic_crest_front_naharin,
+  cosmetic_crest_front_sur,
+  cosmetic_frame_rope,
+  cosmetic_frame_steel,
+  cosmetic_frame_wreath,
+] as const;
+
 /** Combat formations (GH-859 P1a): data/formations/*.json against formation.schema.json, in
  *  sorted directory order. Hand-kept, so `index.test.ts` pins it to the directory: an
  *  unregistered file would be silently unorderable. The sim's `addFormationType` compiles each. */
@@ -403,8 +445,8 @@ export const layouts = [layoutAssembly] as const;
 export const assemblyLayout = layoutAssembly;
 
 // Avatar presets (GH-1075 P1): the catalogue, the frozen default pool, the shared default rule.
-export { avatarPresets, defaultAvatarPool, defaultAvatar, resolveAvatar, isAvatarPreset, fnv1a32, LAST_RESORT_AVATAR } from './avatar';
-export type { AvatarPreset, AvatarView, AvatarInput } from './avatar';
+export { avatarPresets, avatarFrames, unitBadges, resolveBadge, defaultAvatarPool, defaultAvatar, resolveAvatar, isAvatarPreset, isShelfPreset, shelfCosmeticOf, shelfPresets, fnv1a32, LAST_RESORT_AVATAR } from './avatar';
+export type { AvatarPreset, AvatarView, AvatarInput, OwnedCosmetics, ShelfPreset } from './avatar';
 
 /** Colour grades (look uplift L2, GH-943): data/grades/*.json against grade.schema.json, in sorted
  *  directory order. Hand-kept, so `index.test.ts` pins it to the directory: an unregistered file
@@ -688,16 +730,26 @@ export const vfxMunitions = munitions;
 /** The one file in `data/vfx/` that is not an emitter (GH-1197). */
 export const VFX_MUNITIONS_FILE = 'munitions.json';
 
-/** Resolve a palette key like "vfx.fire" or "dust.2" to its hex colour. */
+/**
+ * Resolve a palette key like "vfx.fire" or "dust.2" to its hex colour; anything else is magenta, `#FF00FF`. GH-2600: a key
+ * needs a dot, a ramp index is plain digits (`dust.` and `dust.1e0` are no index), and every band and colour name is read
+ * only as an OWN member, so `team.constructor` or `constructor.0` is magenta, never an inherited function or a TypeError.
+ */
 export function paletteColor(key: string): string {
   const dot = key.indexOf('.');
+  if (dot < 0) return '#FF00FF';
   const band = key.slice(0, dot);
   const name = key.slice(dot + 1);
   const ramps = palette.ramps as Record<string, { colors: string[] }>;
   const reserved = palette.reserved as Record<string, { colors: Record<string, string> }>;
-  if (band in ramps) return ramps[band].colors[Number(name)] ?? '#FF00FF';
-  if (band in reserved) return reserved[band].colors[name] ?? '#FF00FF';
+  if (Object.hasOwn(ramps, band)) return /^\d+$/.test(name) ? (ramps[band].colors[Number(name)] ?? '#FF00FF') : '#FF00FF';
+  if (Object.hasOwn(reserved, band)) return ownOf(reserved[band].colors, name) ?? '#FF00FF';
   return '#FF00FF';
+}
+
+/** GH-2600: `rec[key]` only when it is `rec`'s OWN member, so an id like `constructor` or `__proto__` reads nothing inherited. */
+function ownOf<V>(rec: Readonly<Record<string, V>> | null | undefined, key: string): V | undefined {
+  return rec !== null && rec !== undefined && Object.hasOwn(rec, key) ? rec[key] : undefined;
 }
 
 /** Mirrors `packages/app/src/settings.ts`'s `ColorVision` -- redeclared here
@@ -913,16 +965,17 @@ export function applyMissionLocale<T extends MissionJson>(
   mission: T,
   overlay: MissionLocaleOverlay | null
 ): T {
-  const o = overlay?.[mission.id];
+  // GH-2600: every id-keyed read is an own-member read (`ownOf`), as applyStructureLocale's is: an id like `constructor` is legal.
+  const o = ownOf(overlay, mission.id);
   if (!o) return mission;
   const out: Record<string, unknown> = {
     ...(mission as Record<string, unknown>),
     name: o.name ?? mission.name,
     briefing: o.briefing ?? mission.briefing,
     objectives: mission.objectives.map((ob) => {
-      const text = o.objectives?.[ob.id];
-      const say = withSayText(ob.say, o.objective_say?.[ob.id]);
-      const sayOnFail = withSayText(ob.say_on_fail, o.objective_say_on_fail?.[ob.id]);
+      const text = ownOf(o.objectives, ob.id);
+      const say = withSayText(ob.say, ownOf(o.objective_say, ob.id));
+      const sayOnFail = withSayText(ob.say_on_fail, ownOf(o.objective_say_on_fail, ob.id));
       if (text === undefined && say === ob.say && sayOnFail === ob.say_on_fail) return ob;
       return {
         ...ob,
@@ -933,8 +986,8 @@ export function applyMissionLocale<T extends MissionJson>(
     }),
     triggers: mission.triggers?.map((tr) => {
       if (tr.id === undefined) return tr;
-      const label = o.triggers?.[tr.id];
-      const say = withSayText(tr.say, o.trigger_say?.[tr.id]);
+      const label = ownOf(o.triggers, tr.id);
+      const say = withSayText(tr.say, ownOf(o.trigger_say, tr.id));
       if (label === undefined && say === tr.say) return tr;
       return { ...tr, ...(label === undefined ? {} : { label }), ...(say === tr.say ? {} : { say }) };
     }),
@@ -951,7 +1004,7 @@ export function applyMissionLocale<T extends MissionJson>(
   }
   if (o.sections !== undefined && mission.briefing_sections !== undefined) {
     out.briefing_sections = mission.briefing_sections.map((sec) => {
-      const text = (o.sections as Record<string, string | undefined>)[sec.id];
+      const text = ownOf(o.sections as Record<string, string | undefined>, sec.id);
       return text === undefined ? sec : { ...sec, text };
     });
   }
@@ -959,7 +1012,7 @@ export function applyMissionLocale<T extends MissionJson>(
     out.enemy = {
       ...mission.enemy,
       waves: mission.enemy.waves.map((w, i) => {
-        const say = withSayText(w.say, o.wave_say?.[String(i)]);
+        const say = withSayText(w.say, ownOf(o.wave_say, String(i)));
         return say === w.say ? w : { ...w, say };
       }),
     };
@@ -986,7 +1039,7 @@ export interface UnitLocaleOverlay {
  * one back with no cast.
  */
 export function applyUnitLocale<T extends { id: string; name?: string; blurb?: string }>(unit: T, overlay: UnitLocaleOverlay | null): T {
-  const o = overlay?.[unit.id];
+  const o = ownOf(overlay, unit.id); // GH-2600: an own member only, as applyStructureLocale reads
   if (!o || (o.name === undefined && o.blurb === undefined)) return unit;
   return {
     ...unit,

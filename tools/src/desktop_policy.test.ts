@@ -391,7 +391,7 @@ describe('no desktop code signs for distribution (only the ad-hoc fuse re-sign)'
   });
 });
 
-describe("the demo content cut (the lead's ruling of 20 Nov 2026)", () => {
+describe('the demo content cut (the lead\'s ruling of 20 Nov 2026; the desktop ships the whole game since GH-2079)', () => {
   const missionIds = readdirSync(path.join(ROOT, 'data', 'missions'))
     .filter((f) => f.endsWith('.json'))
     .map((f) => (JSON.parse(read(`data/missions/${f}`)) as { id: string }).id);
@@ -405,8 +405,11 @@ describe("the demo content cut (the lead's ruling of 20 Nov 2026)", () => {
     'beit_sahwan_4_subterranean',
   ];
 
-  it('demo.json is the tutorial, First Light and Beit Sahwan I to IV, in campaign order', () => {
-    expect(readDemoConfig(JSON.parse(read('tools/desktop/demo.json')), missionIds)).toEqual({ missions: LEAD });
+  it('demo.json is null: the desktop ships the whole game, the browser being the demo (GH-2079, GH-2047)', () => {
+    expect(readDemoConfig(JSON.parse(read('tools/desktop/demo.json')), missionIds)).toEqual({ missions: null });
+  });
+  it('a list in demo.json still cuts the desktop to it: the lead\'s six pass the check', () => {
+    expect(readDemoConfig({ missions: LEAD }, missionIds)).toEqual({ missions: LEAD });
   });
   it('after the tutorial, the cut is the whole of Beit Sahwan, in world.json\'s order (First Light, then I to IV)', () => {
     const world = JSON.parse(read('data/campaign/world.json')) as { regions: { towns: { id: string; missions: string[] }[] }[] };

@@ -2,7 +2,7 @@
 // (the lead's rule of 27 Nov 2026). Every input is a literal; nothing here reads the code it checks for its expectations.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DONE, IN_PROGRESS, closingRefsOf, markerOf, notOnMainProblem, parseRange, planFlip, prNumbersOf, stripCode, titleRefsOf, type IssueNow } from '../../factory/promote-status.mjs';
+import { DONE, GITHUB_MAX_WAIT_MS, GITHUB_TRIES, IN_PROGRESS, WORK_LABELS, closingRefsOf, markerOf, notOnMainProblem, parseRange, planFlip, prNumbersOf, retryDelayMs, stripCode, titleRefsOf, workLabelsOf, type IssueNow } from '../../factory/promote-status.mjs';
 
 describe('prNumbersOf', () => {
   it('reads a gatekeeper squash, a GitHub squash and a merge commit, once each', () => {
@@ -54,7 +54,7 @@ describe('planFlip', () => {
       new Map([[1820, open(1820)]])
     );
     expect(plan).toEqual({
-      flip: [{ issue: 1820, prs: [1821], close: true, removeInProgress: true }],
+      flip: [{ issue: 1820, prs: [1821], close: true, removeInProgress: true, removeInDev: false, removeWork: [] }],
       unlinked: [
         { pr: 1854, titleRefs: [1819, 913] },
         { pr: 1855, titleRefs: [] },
@@ -70,13 +70,32 @@ describe('planFlip', () => {
         [2, open(2, ['factory:in-review'])],
       ])
     );
-    expect(plan.flip).toEqual([{ issue: 1, prs: [10], close: false, removeInProgress: true }]);
-    expect(plan.skipped).toEqual([{ issue: 2, why: 'not status:in-progress (flip by hand if it should be done)' }]);
+    expect(plan.flip).toEqual([{ issue: 1, prs: [10], close: false, removeInProgress: true, removeInDev: false, removeWork: [] }]);
+    expect(plan.skipped).toEqual([{ issue: 2, why: 'not status:in-progress or status:in-dev (flip by hand if it should be done)' }]);
+  });
+  it('flips an issue merged to dev (status:in-dev), removing that label', () => {
+    const plan = planFlip([{ number: 40, body: 'Closes GH-11' }], new Map<number, IssueNow>([[11, open(11, ['status:in-dev'])]]));
+    expect(plan.flip).toEqual([{ issue: 11, prs: [40], close: true, removeInProgress: false, removeInDev: true, removeWork: [] }]);
   });
   it('closes an issue labelled done but left open: "already done" means done AND closed', () => {
     const plan = planFlip([{ number: 30, body: 'Closes GH-9' }], new Map<number, IssueNow>([[9, { number: 9, state: 'open', labels: [DONE] }]]));
-    expect(plan.flip).toEqual([{ issue: 9, prs: [30], close: true, removeInProgress: false }]);
+    expect(plan.flip).toEqual([{ issue: 9, prs: [30], close: true, removeInProgress: false, removeInDev: false, removeWork: [] }]);
     expect(plan.skipped).toEqual([]);
+  });
+  it('takes the work labels off as it flips, and finishes a done issue a cut-short run left half-labelled (17 Dec)', () => {
+    const plan = planFlip(
+      [{ number: 50, body: 'Closes GH-21. Closes GH-22. Closes GH-23' }],
+      new Map<number, IssueNow>([
+        [21, open(21, ['status:in-dev', 'factory:building', 'lock:main-ts'])],
+        [22, { number: 22, state: 'closed', labels: [DONE, 'status:in-dev', 'factory:in-review'] }],
+        [23, { number: 23, state: 'closed', labels: [DONE, 'lock:en-json'] }],
+      ])
+    );
+    expect(plan.flip).toEqual([
+      { issue: 21, prs: [50], close: true, removeInProgress: false, removeInDev: true, removeWork: ['factory:building'] },
+      { issue: 22, prs: [50], close: false, removeInProgress: false, removeInDev: true, removeWork: ['factory:in-review'] },
+    ]);
+    expect(plan.skipped).toEqual([{ issue: 23, why: 'already done' }]);
   });
   it('gathers every PR that closes one issue, and skips done, missing, PR-numbered and self refs', () => {
     const plan = planFlip(
@@ -90,7 +109,7 @@ describe('planFlip', () => {
         [8, { number: 8, state: 'open', labels: [], isPr: true }],
       ])
     );
-    expect(plan.flip).toEqual([{ issue: 5, prs: [20, 21], close: true, removeInProgress: true }]);
+    expect(plan.flip).toEqual([{ issue: 5, prs: [20, 21], close: true, removeInProgress: true, removeInDev: false, removeWork: [] }]);
     expect(plan.skipped).toEqual([
       { issue: 6, why: 'already done' },
       { issue: 7, why: 'not found' },
@@ -127,6 +146,35 @@ describe('parseRange', () => {
   });
 });
 
+describe('retryDelayMs: a refused call waits and is tried again (17 Dec: a promotion ran out its time)', () => {
+  const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+  it('waits what a rate limit asks, capped at a minute', () => {
+    expect(retryDelayMs(429, h({ 'retry-after': '7' }), 1, 0)).toBe(7000);
+    expect(retryDelayMs(403, h({ 'retry-after': '3' }), 1, 0)).toBe(3000);
+    expect(retryDelayMs(403, h({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '100' }), 1, 90_000)).toBe(10_000);
+    expect(retryDelayMs(429, h({ 'retry-after': '600' }), 1, 0)).toBe(GITHUB_MAX_WAIT_MS);
+    expect(GITHUB_MAX_WAIT_MS).toBe(60_000);
+  });
+  it('backs off 2, 4, 8, 16 s on a 5xx or a bare 429, and gives up at the fifth try', () => {
+    expect([1, 2, 3, 4].map((a) => retryDelayMs(502, h({}), a, 0))).toEqual([2000, 4000, 8000, 16_000]);
+    expect(retryDelayMs(429, h({}), 2, 0)).toBe(4000);
+    expect(GITHUB_TRIES).toBe(5);
+    expect(retryDelayMs(502, h({}), 5, 0)).toBeNull();
+  });
+  it('never retries a refusal that is not a limit: a plain 403, a 422, a 401', () => {
+    expect(retryDelayMs(403, h({ 'x-ratelimit-remaining': '4000' }), 1, 0)).toBeNull();
+    expect(retryDelayMs(422, h({}), 1, 0)).toBeNull();
+    expect(retryDelayMs(401, h({}), 1, 0)).toBeNull();
+  });
+});
+
+describe('WORK_LABELS', () => {
+  it('names the six states that mean a builder holds the slice, and finds them in order', () => {
+    expect(WORK_LABELS).toEqual(['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train']);
+    expect(workLabelsOf(['factory:approved', 'lock:main-ts', 'factory:building', 'factory:blocked', 'status:in-dev'])).toEqual(['factory:building', 'factory:approved']);
+  });
+});
+
 describe('factory-promote-status.yml', () => {
   const text = readFileSync(new URL('../../../.github/workflows/factory-promote-status.yml', import.meta.url), 'utf8');
   const code = text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
@@ -149,7 +197,7 @@ describe('factory-promote-status.yml', () => {
   it('reads the full history (the range needs both ends), installs nothing and has a timeout', () => {
     expect(code).toContain('fetch-depth: 0');
     expect(code).not.toMatch(/\b(pnpm|npm|npx|yarn)\b/);
-    expect(code).toContain('timeout-minutes: 10');
+    expect(code).toContain('timeout-minutes: 30');
   });
   it('applies on a push, dry-runs a manual run unless ticked, and keeps every expression out of the run block', () => {
     expect(code).toContain("APPLY: ${{ github.event_name == 'push' && 'true' || inputs.apply }}");

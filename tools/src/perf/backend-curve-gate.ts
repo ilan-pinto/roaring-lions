@@ -87,7 +87,17 @@
 //   (or BACKEND_CURVE_PORT; a held port is refused unless --attach)
 //   [--host=localhost] [--out=path.json] [--skip-skinned]
 //   [--only=three-mesh,skinned,census] [--gpu=metal|swiftshader]
-//   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate]
+//   [--dpr=1,2] [--quality=high,medium,low] [--repeat=1] [--frames=<n>] [--gate] [--no-role-merge]
+//   [--moving] [--no-moving] (GH-2295: one more census page after the parked ones, in which every living ground hull (air excluded) is ordered to move;
+//   its calls and shadow figures are REPORT-ONLY, NOT GATED. GH-2651's gear witness on that page is structural, no band: under `--gate` a
+//   FAIL raises the exit code to at least 1. On under `--gate`, `--no-moving` turns it off; off otherwise, `--moving` turns it on)
+//   (`--no-role-merge`, GH-2066: the A arm of the role-merge A/B. It sets `window.__rlRoleMerge = false` before the page boots,
+//   so every team draws as its separate role meshes, as it did before `role-merge.ts`. Under `--gate` it is the falsification.)
+//   [--no-program-warm] (GH-2217: boot with the vehicle death-program warm-up off, `window.__rlProgramWarm = false`: the A arm)
+//   [--trace-draw-states] (GH-2215: name each draw state a timed frame submitted for the first time since boot; costs a
+//   lookup a draw, so its frame times are not the curve's)
+//   [--map64] (GH-2766, REPORT-ONLY: every page builds its world on the bigger-maps spike's 64x64 scratch map,
+//   `map64-spike-map.ts`, and the census prints the gate's reading without judging it; refused with `--gate`)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -95,9 +105,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright';
 import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuality } from './three-units';
-import { CENSUS_BUDGET, censusRepeatsAgree, censusVerdict } from './draw-census';
+import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
+import { exitWithGear, exitWithMoving, gearWitness, MOVING_PAGE_TIMEOUT_MS, movingLines, movingReading, withDeadline } from './moving-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
+import { formatLongFrames, wreckFrameCompiles } from './long-frames';
 import { claimPortOrAttach } from '../ui-review/port';
 import { gpuLaunchArgs, resolveGpuBackend, type GpuBackend } from '../ui-review/gpu';
 import { ensureDevServer, stopDevServer } from '../golden-diff/browser';
@@ -127,7 +139,17 @@ interface Args {
   qualities: readonly BenchQuality[];
   repeat: number;
   gate: boolean;
+  /** GH-2295: a moving-force census page after the parked ones, REPORT-ONLY (`moving-census.ts`). On with `--gate` unless `--no-moving`. */
+  moving: boolean;
   frames: number | undefined;
+  /** GH-2066: boot every page with the role merge off (`window.__rlRoleMerge = false`, read by `roleMergeOn`). */
+  noRoleMerge: boolean;
+  /** GH-2217: boot every page with the vehicle program warm-up off (`window.__rlProgramWarm = false`, read by `programWarmOn`). */
+  noProgramWarm: boolean;
+  /** GH-2215: name the draw states each long frame drew for the first time (`BenchOptions.traceDrawStates`). */
+  traceDrawStates: boolean;
+  /** GH-2766: build every page's world on the 64x64 scratch map (`BenchOptions.map64`); report only. */
+  map64: boolean;
 }
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
@@ -170,6 +192,7 @@ function parseArgs(argv: readonly string[]): Args {
   const frames = framesRaw === undefined ? undefined : Number(framesRaw);
   if (frames !== undefined && !(Number.isInteger(frames) && frames >= 1)) throw new Error(`${TAG}: --frames "${framesRaw}" is not a positive integer`);
   if (gate && (only.size !== 1 || !only.has('census'))) throw new Error(`${TAG}: --gate judges the census alone: pass --only=census`);
+  if (gate && flags.has('map64')) throw new Error(`${TAG}: --map64 is report-only: the census budget is the 48x48 world's, so it never runs with --gate`);
   return {
     // `localhost` by default (what every recorded run used); overridable
     // because a dev server started with `--host 127.0.0.1` is NOT reachable
@@ -187,13 +210,25 @@ function parseArgs(argv: readonly string[]): Args {
     qualities,
     repeat,
     gate,
+    moving: gate ? !flags.has('no-moving') : flags.has('moving'),
     frames,
+    noRoleMerge: flags.has('no-role-merge'),
+    noProgramWarm: flags.has('no-program-warm'),
+    traceDrawStates: flags.has('trace-draw-states'),
+    map64: flags.has('map64'),
   };
 }
+
+/** GH-2066: set once by `main` from `--no-role-merge`; every page this file opens reads it. */
+let noRoleMerge = false;
+/** GH-2217: set once by `main` from `--no-program-warm`; every page this file opens reads it. */
+let noProgramWarm = false;
 
 async function freshPage(browser: Browser, origin: string, dpr: number, errors: string[]): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: dpr });
   await page.addInitScript(musicOffInitScript());
+  if (noRoleMerge) await page.addInitScript('window.__rlRoleMerge = false;');
+  if (noProgramWarm) await page.addInitScript('window.__rlProgramWarm = false;');
   page.on('pageerror', (err) => {
     console.error('[pageerror]', err.message);
     errors.push(`pageerror: ${err.message}`);
@@ -251,6 +286,38 @@ function printCurve(label: string, report: BackendReport): void {
         `${c.census.calls.join('/')} | ${c.census.triangles.join('/')}`
     );
   }
+  // GH-2215: the one long frame a p95 hides, with whether it compiled. Report-only.
+  for (const c of report.checkpoints) {
+    if (c.longFrames === undefined) continue;
+    console.log(
+      `  long frames at ${c.target}: ${formatLongFrames(c.longFrames)} [${c.programsCompiled ?? 0} programs compiled so far; ` +
+        `queue drain before the synced phase ${c.syncDrainMs === undefined ? '-' : c.syncDrainMs.toFixed(1)} ms]`
+    );
+    if (c.programWarm !== undefined) {
+      const fx = c.programWarm.fx;
+      console.log(
+        `  program warm-up by ${c.target}: ${c.programWarm.programs} programs, ${c.programWarm.ms.toFixed(1)} ms on the main thread (summed)` +
+          (fx === undefined ? '' : `; of it the blast pools ${fx.programs} programs, ${fx.ms.toFixed(1)} ms`)
+      );
+    }
+    if (c.compiledFrames !== undefined) {
+      const n = c.compiledFrames.reduce((t, f) => t + f.programs.length, 0);
+      console.log(`  programs compiled in the timed frames at ${c.target}: ${n === 0 ? 'none' : c.compiledFrames.map((f) => `${f.frame} +${f.programs.length}`).join(', ')}`);
+      for (const f of c.compiledFrames) for (const name of f.programs) console.log(`    ${f.frame} compiled ${name}`);
+    }
+    if (c.firstDrawFrames !== undefined) {
+      console.log(`  first-seen draw states in the timed frames at ${c.target}: ${c.firstDrawFrames.map((x) => `${x.frame} x${x.draws}`).join(', ') || 'none'}`);
+      for (const x of c.firstDrawFrames) for (const l of x.labels) console.log(`    ${x.frame} first drew ${l}`);
+    }
+    if (c.firstDrawFrames !== undefined && c.compiledFrames !== undefined) {
+      // GH-2217 (report-only): a frame that first draws a wreck must compile nothing; the warm-up did it at the first spawn.
+      const bad = wreckFrameCompiles(c.firstDrawFrames, c.compiledFrames);
+      const wrecks = c.firstDrawFrames.filter((f) => f.labels.some((l) => l.startsWith('WRECK_'))).length;
+      console.log(
+        `  wreck frames at ${c.target}: ${wrecks === 0 ? 'none drawn first in the timed frames' : bad.length === 0 ? `${wrecks}, none compiled (ok)` : `${wrecks}, COMPILED in ${bad.map((b) => `${b.frame} +${b.programs}`).join(', ')}`}`
+      );
+    }
+  }
 }
 
 /** Runs one exported measurement function (`measureThreeMesh`,
@@ -278,7 +345,8 @@ async function runInPage<T>(page: Page, exportName: string, bench: BenchOptions 
 }
 
 interface PageRun {
-  measurement: Measurement;
+  /** `census-moving` is GH-2295's report-only page: its `report` is `{ movingCensus, outcome, report }`, not a census run. */
+  measurement: Measurement | 'census-moving';
   dpr: number;
   quality: BenchQuality;
   repeat: number;
@@ -290,6 +358,8 @@ interface PageRun {
 
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
+  noRoleMerge = args.noRoleMerge;
+  noProgramWarm = args.noProgramWarm;
   const { host, outFile, only } = args;
   // `--port=<n>`, else BACKEND_CURVE_PORT, else 5190; a port something else
   // holds is REFUSED (exit 2, `ui-review/port.ts`) unless `--attach` says the
@@ -312,6 +382,8 @@ async function main(): Promise<number> {
     port,
     only: [...only],
     gpuArm: args.gpu,
+    // GH-2766: only a --map64 run carries the key, so a gate run's JSON is unchanged and a spike run's says what it is.
+    ...(args.map64 ? { map64: true, map: '64x64 spike (map64-spike-map.ts), never shipped' } : {}),
     runs: [] as PageRun[],
   };
   const write = (): void => {
@@ -351,7 +423,7 @@ async function main(): Promise<number> {
       if (measurement === 'skinned') {
         result = await runInPage(page, 'measureSkinnedInfantry');
       } else {
-        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames });
+        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames, traceDrawStates: args.traceDrawStates, map64: args.map64 });
         printCurve(`three (real shipped meshes, ${measurement})`, r);
         result = r;
       }
@@ -378,11 +450,23 @@ async function main(): Promise<number> {
               const arm = `dpr ${dpr}, ${quality}`;
               censusByArm.set(arm, [...(censusByArm.get(arm) ?? []), run.report as BackendReport]);
             }
+            if (args.map64 && measurement === 'census') {
+              // GH-2766: the gate's own reading of the 64x64 world, printed and never judged (its budget is the 48x48 world's).
+              const verdict = censusVerdict(run.report as BackendReport, CENSUS_BUDGET, run.pageErrors);
+              console.log(`\n[${TAG}] census on the 64x64 spike map (dpr ${dpr}, ${quality}), REPORT-ONLY, the 48x48 budget's verdict would be: ${verdict.kind}`);
+              for (const line of verdict.lines) console.log(`  ${line}`);
+            }
             if (args.gate) {
               const verdict = censusVerdict(run.report as BackendReport, CENSUS_BUDGET, run.pageErrors);
               const word = verdict.kind === 'pass' ? 'PASS' : verdict.kind === 'over-budget' ? 'FAIL' : 'INSTRUMENT FAILURE';
               console.log(`\n[${TAG}] census gate (dpr ${dpr}, ${quality}): ${word}`);
               for (const line of verdict.lines) console.log(`  ${line}`);
+              // GH-2004: a count that moved between this page's frames names the object that moved it (a report).
+              const moved = censusFrameDiffs(run.report as BackendReport, CENSUS_BUDGET.target);
+              if (moved.length > 0) {
+                console.log(`  the count moved between frames (report only):`);
+                for (const line of moved) console.log(`    ${line}`);
+              }
               const code = verdict.kind === 'pass' ? 0 : verdict.kind === 'over-budget' ? 1 : 2;
               exit = Math.max(exit, code);
             }
@@ -392,6 +476,8 @@ async function main(): Promise<number> {
     }
 
     for (const [arm, reports] of censusByArm) {
+      // GH-2004: the stricter reading, report only: do the pages' frame-0 draw lists agree, instance counts included?
+      for (const line of censusDrawListsAgree(reports, CENSUS_BUDGET.target)) console.log(`[${TAG}] ${line} (${arm})`);
       const disagreement = censusRepeatsAgree(reports, CENSUS_BUDGET.target);
       if (disagreement === null) {
         if (reports.length > 1) console.log(`[${TAG}] census reproduced across ${reports.length} pages (${arm})`);
@@ -400,6 +486,48 @@ async function main(): Promise<number> {
       console.log(`\n[${TAG}] census (${arm}): ${args.gate ? 'INSTRUMENT FAILURE' : 'WARNING'}`);
       for (const line of disagreement) console.log(`  ${line}`);
       if (args.gate) exit = Math.max(exit, 2);
+    }
+
+    // GH-2295: the force on the move, one more page AFTER every parked page (so no parked world is touched), REPORT-ONLY. Nothing
+    // below reads or writes `exit` except through `exitWithMoving`, which returns it unchanged, and GH-2651's structural gear
+    // witness (`exitWithGear`), which raises it on a FAIL alone; a page that fails is printed and votes nothing.
+    if (args.moving && only.has('census')) {
+      const dpr = args.dprs[0];
+      const quality = args.qualities[0];
+      const parkedReports = censusByArm.get(`dpr ${dpr}, ${quality}`) ?? [];
+      const parkedVerdict = parkedReports.length > 0 ? censusVerdict(parkedReports[0], CENSUS_BUDGET, []) : undefined;
+      const parked = parkedVerdict !== undefined && parkedVerdict.kind !== 'instrument' ? parkedVerdict.reading : undefined;
+      let moved: BackendReport | undefined;
+      let failure = '';
+      const pageErrors: string[] = [];
+      const loadBefore = formatLoad({ loadavg });
+      const t0 = Date.now();
+      console.log(`\n[${TAG}] === census-moving dpr=${dpr} quality=${quality} (REPORT-ONLY, NOT GATED; load ${loadBefore}) ===`);
+      try {
+        const page = await freshPage(browser, origin, dpr, pageErrors);
+        try {
+          moved = await withDeadline(
+            runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: true, movingCensus: true, map64: args.map64 }),
+            MOVING_PAGE_TIMEOUT_MS,
+            'the moving page'
+          );
+        } finally {
+          await withDeadline(page.close(), 30_000, 'closing the moving page');
+        }
+      } catch (e) {
+        failure = e instanceof Error ? e.message : String(e);
+      }
+      const outcome = failure === '' ? movingReading(moved) : ({ kind: 'unavailable', why: `the page failed: ${failure}` } as const);
+      console.log(`[${TAG}] moving page took ${((Date.now() - t0) / 1000).toFixed(0)} s; ${pageErrors.length} page error(s)${pageErrors.length > 0 ? ' (not judged)' : ''}`);
+      console.log(`\n[${TAG}] census, force on the move (dpr ${dpr}, ${quality}):`);
+      for (const line of movingLines(outcome, parked)) console.log(`  ${line}`);
+      for (const e of pageErrors.slice(0, 5)) console.log(`  moving page error (report only): ${e}`);
+      runs.push({ measurement: 'census-moving', dpr, quality, repeat: 0, loadBefore, loadAfter: formatLoad({ loadavg }), pageErrors, report: { movingCensus: true, outcome, report: moved } });
+      exit = exitWithMoving(exit, outcome);
+      const gear = gearWitness(outcome);
+      console.log(`\n[${TAG}] ${gear.line}`);
+      // Under --gate alone, as the parked verdict votes.
+      if (args.gate) exit = exitWithGear(exit, gear);
     }
 
     write();

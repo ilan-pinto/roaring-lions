@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { maps } from '@lions/data/content';
-import { sandboxAnchors } from './sandbox-anchors';
+import { SANDBOX_SEATS, sandboxAnchors } from './sandbox-anchors';
 
 const MAP = { width: 48, height: 48 };
 
@@ -180,7 +180,7 @@ describe('a versus map names its seats (versus_0 / versus_1)', () => {
       .filter(([, m]) => 'versus_0' in ((m as { markers?: object }).markers ?? {}) || 'versus_1' in ((m as { markers?: object }).markers ?? {}))
       .map(([id]) => id)
       .sort();
-    expect(named).toEqual(['milh_flats', 'milh_flats_l', 'rujm_sawda', 'wadi_tarfan', 'wadi_tarfan_l']);
+    expect(named).toEqual(['long_crest', 'milh_flats', 'milh_flats_l', 'rujm_sawda', 'wadi_tarfan', 'wadi_tarfan_l']); // GH-2003: long_crest names (20,20) and (75,75)
   });
 });
 
@@ -189,15 +189,30 @@ describe('sandboxAnchors is engine-independent', () => {
     // Pinned from the Math.hypot implementation on 2026-10-11; regenerate ONLY
     // by running the old code, never by copying the new output. The two versus
     // maps (milh_flats, wadi_tarfan, 2026-10-14) and the large ones (rujm_sawda,
-    // 2026-11-01, GH-913; wadi_tarfan_l and milh_flats_l, 2026-11-02, GH-920) are the exception: they name their seats, which are read by
+    // 2026-11-01, GH-913; wadi_tarfan_l and milh_flats_l, 2026-11-02, GH-920; long_crest, 2026-12-02, GH-2003) are the exception: they name their seats, which are read by
     // name before any distance is taken, so their entries are their own
-    // `versus_0`/`versus_1` markers.
+    // `versus_0`/`versus_1` markers. `beit_sahwan_4` (GH-1895) is the other: its hostile anchor is the measured
+    // `SANDBOX_SEATS` entry (4,26), not the heuristic's (44,24), which stood the forces 16.1 tiles apart.
     const pinned: Record<string, { friendly: number[]; hostile: number[] }> = JSON.parse(
       readFileSync(new URL('./sandbox-anchors.pinned.json', import.meta.url), 'utf8')
     );
     expect(Object.keys(pinned).sort()).toEqual(Object.keys(maps).sort());
     for (const [id, map] of Object.entries(maps)) {
       expect(sandboxAnchors(map as Parameters<typeof sandboxAnchors>[0]), id).toEqual(pinned[id]);
+    }
+  });
+  it('a measured sandbox seat is 20 tiles apart or more, and only exists while the heuristic would pick closer (GH-1895)', () => {
+    expect(Object.keys(SANDBOX_SEATS)).toEqual(['beit_sahwan_4']);
+    for (const [id, seats] of Object.entries(SANDBOX_SEATS)) {
+      const map = maps[id as keyof typeof maps] as Parameters<typeof sandboxAnchors>[0];
+      const far = (a: { friendly: readonly number[]; hostile: readonly number[] }): number => Math.sqrt((a.friendly[0] - a.hostile[0]) ** 2 + (a.friendly[1] - a.hostile[1]) ** 2);
+      // The entry is what is returned, and it keeps the forces apart ...
+      expect(sandboxAnchors(map), id).toEqual(seats);
+      expect(far(seats), `${id}: the measured seats`).toBeGreaterThanOrEqual(20);
+      // ... and the heuristic alone (the same map with no id) would not: when it does, delete the entry.
+      const { id: omitted, ...bare } = map as typeof map & { id: string };
+      void omitted;
+      expect(far(sandboxAnchors(bare)), `${id}: the heuristic's pick`).toBeLessThan(20);
     }
   });
   it('uses no Math.hypot', () => {

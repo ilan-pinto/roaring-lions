@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { paletteTeamColors } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { FACTION_MATCHUP_MAPS, FLAG_SETUP_MAPS, VERSUS_FAIR_MAPS, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig, type SeatState, type WsTransport, type WsTransportHooks } from '@lions/net';
-import { ANNOUNCE_AFTER_MOUNT_MS, CODE_ALPHABET, PENDING_LOBBY_EXPIRE_MS, filterCode, showVersus, showVersusRoom, versusMaps, type VersusDeps } from './versus';
-import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
+import { ANNOUNCE_AFTER_MOUNT_MS, CODE_ALPHABET, PENDING_LOBBY_EXPIRE_MS, filterCode, openPublicRoom, showVersus, showVersusRoom, versusMaps, type VersusDeps } from './versus';
+import { RoomRefused, RoomStarted, openRoom, type OpenedRoom, type RoomRequest } from '../net/connect';
+import { loadSeat } from '../net/ticket-store';
 import { takeHanded } from '../net/handoff';
 import { isDialogOpen } from './confirm';
 import { AdvisorRefused } from '../net/connect';
@@ -249,7 +250,7 @@ describe('showVersus (/versus)', () => {
     stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
     await flush();
     expect(open).toHaveBeenCalledTimes(1);
-    expect((open.mock.calls[0] as [RoomRequest])[0]).toEqual({ kind: 'create', map: 'beit_sahwan_outskirts', matchup: 'mirror', kit: 'matched', callsign: 'Dov' });
+    expect((open.mock.calls[0] as [RoomRequest])[0]).toEqual({ kind: 'create', map: 'beit_sahwan_outskirts', matchup: 'mirror', callsign: 'Dov' });
     expect(d.navigated).toEqual([['/versus/ABCDEF', undefined]]);
   });
 
@@ -545,119 +546,35 @@ describe('showVersus (/versus)', () => {
   });
 });
 
-// Per-seat kit: "Bring your brigade", a host's toggle for a friends' room.
-describe('bring your brigade: the host\'s toggle and the room\'s kit line', () => {
-  const toggle = (stage: ParentNode) => stage.querySelector<HTMLButtonElement>('.rl-versus__kit-toggle');
-
-  it('is a real switch on the host\'s create form only: off, named, with a one-line hint that follows its state', () => {
+// GH-2045: versus offers the standard kit only. The host's "Bring your brigade" switch, the room's kit line and the
+// per-seat line-up are gone; what is left must stay gone.
+describe('GH-2045: no brigade room on offer', () => {
+  it('the create form has no kit switch (the field-works row is its own switch) and says nothing of a brigade', () => {
     const stage = mountPick(deps());
-    const sw = toggle(stage)!;
-    expect(sw.tagName).toBe('BUTTON');
-    expect(sw.type).toBe('button');
-    expect(sw.getAttribute('role')).toBe('switch');
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-    expect(sw.textContent).toBe('Bring your brigade');
-    expect(describedBy(sw)).toBe('Both sides field the standard kit');
-    sw.click();
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-    expect(describedBy(sw)).toBe('Friends only: each player brings the upgrades and the Store special units they own. A bot fields the standard force');
-    sw.click();
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-    // The one brigade switch (the field-works row, a second switch on the form, is its own: `.rl-versus__works`).
-    expect(stage.querySelectorAll('.rl-versus__kit:not(.rl-versus__works) .rl-versus__kit-toggle')).toHaveLength(1);
-    // The fine-print paragraph is gone: the hint is the whole of it.
-    expect(stage.querySelector('.rl-versus__kit-note')).toBeNull();
-    expect(missingKeys()).toEqual([]);
+    expect(stage.querySelectorAll('.rl-versus__kit:not(.rl-versus__works)')).toHaveLength(0);
+    expect(stage.textContent).not.toMatch(/brigade/i);
   });
 
-  it('is not on the guest\'s direct-link join screen, nor in a lobby either seat sits in', async () => {
-    const guest = document.createElement('div');
-    room(guest, 'ABCDEF', deps());
-    expect(toggle(guest)).toBeNull();
-    const { stage } = await hostedRoom();
-    expect(toggle(stage)).toBeNull();
-  });
-
-  it('switched on, the create asks for a brigade room; off, a matched one', async () => {
-    for (const [on, kit] of [[true, 'brigade'], [false, 'matched']] as const) {
-      const { transport } = fakeTransport();
-      const open = vi.fn().mockResolvedValue(opened(transport));
-      const stage = mountPick(deps({ open }));
-      if (on) toggle(stage)!.click();
-      stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
-      await flush();
-      expect((open.mock.calls[0] as [RoomRequest])[0]).toMatchObject({ kind: 'create', kit });
-      // The room opened here is parked for its lobby; mounting it takes it, as the router would.
-      room(document.createElement('div'), 'ABCDEF', deps());
-    }
-  });
-
-  it('the room screen says what the kit rule is, to the host and to the guest alike, and updates with the lobby', async () => {
-    for (const kit of ['brigade', 'matched'] as const) {
-      const { transport } = fakeTransport();
-      const open = vi.fn().mockResolvedValue(opened(transport, { seat: 1, lobby: { seats: SEATS_TWO, map: 'tel_marum', factions: ['kdf', 'kdf'], kit } }));
-      const stage = document.createElement('div');
-      room(stage, 'ABCDEF', deps({ open }));
-      stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
-      await flush();
-      const line = stage.querySelector('.rl-versus__room-kit');
-      expect(line?.querySelector('.rl-versus__kit-name')?.textContent, kit).toBe(kit === 'brigade' ? 'Brigades: upgrades and Store specials (friends only)' : 'Standard kit for both');
-      expect(line?.getAttribute('data-kit')).toBe(kit);
-    }
-    expect(missingKeys()).toEqual([]);
-  });
-
-  it('a lobby repaint that carries the rule moves the line; textContent only', async () => {
-    const { fake, stage } = await hostedRoom();
-    expect(stage.querySelector('.rl-versus__room-kit')?.getAttribute('data-kit')).toBe('matched');
-    fake.hooks.onLobby?.(SEATS_TWO, 0, 'tel_marum', ['kdf', 'kdf'], 'brigade');
-    expect(stage.querySelector('.rl-versus__room-kit')?.getAttribute('data-kit')).toBe('brigade');
-    expect(stage.querySelector('.rl-versus__room-kit')?.innerHTML).not.toMatch(/<(?!\/?span)/);
-  });
-});
-
-// GH-1102: in a brigade room each seat's card shows the Store specials it brings, before Ready.
-describe("bring your brigade: both line-ups in the lobby (GH-1102)", () => {
-  const SEATS_SPECIALS: SeatState[] = [
-    { seat: 0, callsign: 'Ari', connected: true, ready: false, specials: ['mbt_lavi_camo', 'spg_cluster', 'veh_ambulance'] },
-    { seat: 1, callsign: 'Bo', connected: true, ready: false, specials: [] },
-  ];
-  const joined = async (kit: 'brigade' | 'matched', seats: SeatState[] = SEATS_SPECIALS) => {
+  it('a create names no kit', async () => {
     const { transport } = fakeTransport();
-    const open = vi.fn().mockResolvedValue(opened(transport, { seat: 1, lobby: { seats, map: 'tel_marum', factions: ['kdf', 'kdf'], kit } }));
-    const stage = document.createElement('div');
-    room(stage, 'ABCDEF', deps({ open }));
-    stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
+    const open = vi.fn().mockResolvedValue(opened(transport));
+    const stage = mountPick(deps({ open }));
+    stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
     await flush();
-    return stage;
-  };
-  const cardOf = (stage: ParentNode, seat: 0 | 1) => stage.querySelector<HTMLElement>(`.rl-versus__fcard[data-seat="${seat}"]`)!;
+    const req = (open.mock.calls[0] as [RoomRequest])[0];
+    expect(req).toMatchObject({ kind: 'create' });
+    expect('kit' in req).toBe(false);
+    // The room opened here is parked for its lobby; mounting it takes it, as the router would.
+    room(document.createElement('div'), 'ABCDEF', deps());
+  });
 
-  it("each seat's card names what joins its force and what stays out, with the reason; a seat with none reads Standard force", async () => {
-    const stage = await joined('brigade');
-    const host = cardOf(stage, 0);
-    // Names are the unit JSON's `name` (data), in the order the room sent them.
-    expect(host.querySelector('.rl-versus__lineup-brings')?.textContent).toBe('Brings: Lavi Ambush Tank');
-    expect(host.querySelector('.rl-versus__lineup-out')?.textContent).toBe(
-      "Stays out of versus: Te'o Cluster Howitzer (its price is Conduct, and a versus room has no civilians), Pered Armoured Ambulance (rescue is not in versus yet)");
-    expect(cardOf(stage, 1).querySelector('.rl-versus__lineup-none')?.textContent).toBe('Standard force');
-    expect(cardOf(stage, 1).querySelector('.rl-versus__lineup-brings')).toBeNull();
-    expect(missingKeys()).toEqual([]);
-  });
-  it('a matched room shows no line-up at all', async () => {
-    const stage = await joined('matched', SEATS_TWO);
+  it('a joined room shows no kit line and no line-up on either card', async () => {
+    const { fake, stage } = await hostedRoom();
     expect(stage.querySelector('.rl-versus__lineup')).toBeNull();
-  });
-  it('?pseudo=1: every line-up string is bracketed, so none bypassed t()', async () => {
-    setCatalogue('pseudo', en, pseudo);
-    try {
-      const stage = await joined('brigade');
-      const shown = [...stage.querySelectorAll('.rl-versus__lineup p')].map((e) => e.textContent ?? '');
-      expect(shown.length).toBe(3);
-      for (const text of shown) expect(text, text).toMatch(/^⟦[\s\S]*⟧$/);
-    } finally {
-      setCatalogue('en', en);
-    }
+    expect(stage.querySelector('[data-kit]')).toBeNull();
+    fake.hooks.onLobby?.(SEATS_TWO, 0, 'tel_marum', ['kdf', 'kdf'], 'matched');
+    expect(stage.querySelector('[data-kit]')).toBeNull();
+    expect(missingKeys()).toEqual([]);
   });
 });
 
@@ -1081,6 +998,35 @@ describe('showVersusRoom (/versus/:code) with the lobby handed from /versus', ()
     input!.value = '  glhf ';
     input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     expect(fake.chat).toHaveBeenCalledWith('glhf');
+  });
+
+  it('GH-2719, GH-2736: the room saying chat is closed (a lobby\'s chat: false or a chatState, both through onChatState) hides the chat\'s input and quick chat, draws the closed line, and drops a line that still arrives', async () => {
+    const { fake, stage } = await hostedRoom();
+    const slot = stage.querySelector<HTMLElement>('.rl-versus__chat')!;
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(false);
+    fake.hooks.onChatState?.(false);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(true);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__off')!.hidden).toBe(false);
+    expect(slot.querySelector('.rl-chat__off')!.textContent).toBe('Chat is switched off for now.');
+    fake.hooks.onChat?.(1, 'still here');
+    fake.hooks.onQuick?.(1, 'gg');
+    expect(slot.querySelectorAll('.rl-chat__line')).toHaveLength(0);
+    // the room reopening it (a lobby that says nothing of chat, or a chatState true)
+    fake.hooks.onChatState?.(true);
+    expect(slot.querySelector<HTMLElement>('.rl-chat__entry')!.hidden).toBe(false);
+    fake.hooks.onChat?.(1, 'back');
+    expect(slot.querySelectorAll('.rl-chat__line')).toHaveLength(1);
+  });
+
+  it('GH-2719: a room whose FIRST lobby said chat: false opens with the chat closed', async () => {
+    const { transport } = fakeTransport();
+    const open = vi.fn().mockResolvedValue(opened(transport, { lobby: { seats: SEATS_TWO, map: 'tel_marum', factions: ['kdf', 'kdf'], kit: 'matched', chat: false } }));
+    const stage = document.createElement('div');
+    room(stage, 'ABCDEF', deps({ open }));
+    stage.querySelector<HTMLButtonElement>('.rl-versus__join')!.click();
+    await flush();
+    expect(stage.querySelector<HTMLElement>('.rl-versus__chat .rl-chat__entry')!.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__chat .rl-chat__off')!.textContent).toBe('Chat is switched off for now.');
   });
 
   it('an incoming lobby chat line is drawn as TEXT under the sender\'s callsign (task 9, R-B10)', async () => {
@@ -1643,11 +1589,12 @@ describe('members, guests and bots (GH-1075 A3, Task 3.7)', () => {
 describe('the computer seat in the lobby', () => {
   const cpuButton = (stage: ParentNode): HTMLButtonElement | null => stage.querySelector<HTMLButtonElement>('.rl-versus__cpu-start');
 
-  it('is offered when the build can arm one, labelled plainly as a basic opponent, with a note that says only what the script does', () => {
+  it('is offered when the build can arm one, labelled as a commander, with a note that says only what the commander does', () => {
     const stage = mountPick(deps({ playComputer: vi.fn().mockResolvedValue('OFFLINE') }));
     const b = cpuButton(stage);
     expect(b?.textContent).toBe(en['versus.cpu.start']);
-    expect(b?.textContent).toMatch(/basic/i);
+    expect(b?.textContent).toMatch(/commander/i);
+    expect(b?.textContent).not.toMatch(/basic/i);
     expect(describedBy(b!)).toBe(en['versus.cpu.note']);
     expect(missingKeys()).toEqual([]);
   });
@@ -1851,5 +1798,138 @@ describe('field works: the host\'s switch and the room\'s line', () => {
     } finally {
       setCatalogue('en', en);
     }
+  });
+});
+
+describe('GH-2250: Find an opponent on /versus, and the public face-off', () => {
+  const entry = async (queueOpen: VersusDeps['queueOpen']) => {
+    const stage = document.createElement('div');
+    mounted.push(showVersus(stage, deps(queueOpen === undefined ? {} : { queueOpen })));
+    await flush();
+    return stage.querySelector<HTMLAnchorElement>('.rl-versus__public-entry');
+  };
+  it('is drawn, linking to /versus/public, only when the queue is open', async () => {
+    expect((await entry(async () => true))?.getAttribute('href')).toBe('/versus/public');
+    expect((await entry(async () => true))?.textContent).toBe('Find an opponent');
+  });
+  it('is absent when the queue is closed, when the read fails, and with accounts off (no reader at all)', async () => {
+    expect(await entry(async () => false)).toBeNull();
+    expect(await entry(() => Promise.reject(new Error('offline')))).toBeNull();
+    expect(await entry(undefined)).toBeNull();
+  });
+
+  /** The queue said `matched`: the room opens with its ticket and the lobby mounts as the router would. */
+  async function publicRoom() {
+    const { fake, transport } = fakeTransport();
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { seat: 1, public: true, lobby: { seats: [SEATS_TWO[1]!], map: 'wadi_tarfan', factions: ['kdf', 'sarim'], kit: 'matched' } })) });
+    await openPublicRoom({ code: 'ABCDEF', seat: 1, ticket: 'queue-ticket' }, d, new AbortController().signal);
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    room(stage, 'ABCDEF', d);
+    return { fake, d, stage };
+  }
+  it('opens the room with the queue\'s seat and ticket (no request of its own) and parks it for the lobby', async () => {
+    const { d } = await publicRoom();
+    expect(d.open).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(d.open).mock.calls[0]![0]).toEqual({ kind: 'ticket', code: 'ABCDEF', seat: 1, ticket: 'queue-ticket' });
+    expect(d.navigated).toEqual([['/versus/ABCDEF', undefined]]);
+  });
+  it('the lobby is read-only: no code to share, no Ready, no advisor, no chat; the map is shown', async () => {
+    const { stage } = await publicRoom();
+    expect(stage.querySelector('.rl-versus__code')).toBeNull();
+    expect(stage.querySelector('.rl-versus__copy')).toBeNull();
+    expect(stage.querySelector<HTMLButtonElement>('.rl-versus__ready')?.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__advisor-invite')).toBeNull();
+    expect(stage.querySelector('.rl-versus__chat')).toBeNull();
+    expect(stage.querySelector('.rl-versus__mapcard')).not.toBeNull();
+    expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Public match');
+    expect(stage.querySelector('.rl-versus__seat[data-who="friend"] .rl-versus__fcard-who')?.textContent).toBe('Your opponent');
+    expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('The match starts a few seconds after both players are in.');
+  });
+  it('a face-off that ends expired says the opponent did not arrive, and offers the search again', async () => {
+    const { fake, stage } = await publicRoom();
+    fake.hooks.onEnded?.('expired');
+    expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('Your opponent did not arrive.');
+    const again = stage.querySelector<HTMLAnchorElement>('.rl-versus__public-again');
+    expect(again?.hidden).toBe(false);
+    expect(again?.getAttribute('href')).toBe('/versus/public');
+  });
+  it('a room opened after the queue screen was left is closed, never parked', async () => {
+    const { fake, transport } = fakeTransport();
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport)) });
+    const gone = new AbortController();
+    const p = openPublicRoom({ code: 'ABCDEF', seat: 0, ticket: 't' }, d, gone.signal);
+    gone.abort();
+    await p;
+    expect(fake.close).toHaveBeenCalledTimes(1);
+    expect(d.navigated).toEqual([]);
+    // Nothing was parked: a lobby for that code finds no room and asks to join instead.
+    const stage = document.createElement('div');
+    room(stage, 'ABCDEF', d);
+    expect(stage.querySelector('.rl-versus__seat')).toBeNull();
+    expect(stage.querySelector('.rl-versus__prompt')).not.toBeNull();
+  });
+});
+
+describe('GH-2250: a reload in the public face-off draws the public face-off again', () => {
+  const LOBBY = { t: 'lobby', config: null, seats: [{ seat: 0, callsign: 'Ari', connected: true, ready: false }, { seat: 1, callsign: 'Bo', connected: true, ready: false }], you: 1, map: 'wadi_tarfan', factions: ['kdf', 'sarim'] };
+  const socket = () => ({
+    sent: [] as string[],
+    send(d: string) { this.sent.push(d); },
+    close() {},
+    onopen: null as null | ((e: unknown) => void),
+    onmessage: null as null | ((e: { data: unknown }) => void),
+    onclose: null,
+  });
+  it('the seat is stored as public, and the lobby reached with nothing parked rejoins it read-only, with no Join prompt', async () => {
+    // One tab's sessionStorage, shared by the open and the reload, exactly as the browser keeps it.
+    const data = new Map<string, string>();
+    const session = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    const sockets: ReturnType<typeof socket>[] = [];
+    const noFetch = (() => Promise.reject(new Error('no request'))) as unknown as typeof fetch;
+    const real = (req: RoomRequest, signal?: AbortSignal) =>
+      openRoom(req, 'b', { fetch: noFetch, origin: 'http://x', openSocket: () => { const s = socket(); sockets.push(s); return s; }, store: null, session, ...(signal ? { signal } : {}) });
+    const answer = async (i: number) => {
+      await flush();
+      sockets[i]!.onopen?.({});
+      sockets[i]!.onmessage?.({ data: JSON.stringify(LOBBY) });
+    };
+    // The queue's matched: the room is opened by its ticket.
+    const first = real({ kind: 'ticket', code: 'ABCDEF', seat: 1, ticket: 'queue-ticket' });
+    await answer(0);
+    (await first).transport.detach();
+    expect(loadSeat(session, 'ABCDEF')).toEqual({ ticket: 'queue-ticket', seat: 1, public: true });
+    // The reload: a fresh page, nothing parked, the same tab's storage.
+    const d = deps({ open: vi.fn(real), publicSeat: (code) => loadSeat(session, code)?.public === true });
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    room(stage, 'ABCDEF', d);
+    expect(stage.querySelector('.rl-versus__prompt')).toBeNull();
+    await answer(1);
+    await flush();
+    expect(vi.mocked(d.open).mock.calls[0]![0]).toEqual({ kind: 'join', code: 'ABCDEF', callsign: '' });
+    expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Public match');
+    expect(stage.querySelector('.rl-versus__code')).toBeNull();
+    expect(stage.querySelector<HTMLButtonElement>('.rl-versus__ready')?.hidden).toBe(true);
+    expect(stage.querySelector('.rl-versus__chat')).toBeNull();
+    expect(stage.querySelector('.rl-versus__advisor-invite')).toBeNull();
+    expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('The match starts a few seconds after both players are in.');
+  });
+  it('a public seat the room no longer takes says so, and offers the search again', async () => {
+    const d = deps({ open: vi.fn(() => Promise.reject(new RoomRefused('failed', 'room refused: bad_ticket', true))), publicSeat: () => true });
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    room(stage, 'ABCDEF', d);
+    const again = stage.querySelector<HTMLAnchorElement>('.rl-versus__public-again');
+    expect(again?.hidden).toBe(true);
+    await flush();
+    expect(again?.hidden).toBe(false);
+    expect(again?.getAttribute('href')).toBe('/versus/public');
+    expect(stage.querySelector('.rl-versus__msg')?.getAttribute('data-tone')).toBe('bad');
+  });
+
+  it('a friend room keeps its title, Play with a friend', async () => {
+    const friend = await hostedRoom();
+    expect(friend.stage.querySelector('.rl-versus__title')?.textContent).toBe('Play with a friend');
   });
 });

@@ -1,0 +1,49 @@
+{
+  "request": {
+    "cli": "meshy-cli 0.8.9 (global install), run by RL Mac",
+    "kind": "image-to-3d",
+    "mode": "textured",
+    "prompt": "image-to-3d from task 01a24c89 (r1-satellite-dish-in), meshy-6-lite standard, target_polycount 3000 triangle, textured, PBR off"
+  },
+  "response": {
+    "id": "01a24c89-6312-73b2-abab-bdf7b528d1bd",
+    "type": "image-to-3d",
+    "name": "",
+    "status": "SUCCEEDED",
+    "progress": 100,
+    "preceding_tasks": 0,
+    "created_at": 1796580402603,
+    "started_at": 1796580402615,
+    "finished_at": 1796580436814,
+    "expires_at": 1796839636814,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24c89-6312-73b2-abab-bdf7b528d1bd/output/model.glb"
+    },
+    "texture_urls": [
+      {
+        "base_color": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24c89-6312-73b2-abab-bdf7b528d1bd/output/texture_0.png"
+      }
+    ],
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24c89-6312-73b2-abab-bdf7b528d1bd/output/preview.png",
+    "consumed_credits": 15,
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "text_style_prompt": "",
+    "image_style_url": "",
+    "art_style": "",
+    "object_prompt": "",
+    "style_prompt": "",
+    "negative_prompt": "",
+    "model_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a24c89-6312-73b2-abab-bdf7b528d1bd/output/model.glb"
+  },
+  "consumed_credits": 15,
+  "timestamps": {
+    "created_at": 1796580402603,
+    "started_at": 1796580402615,
+    "finished_at": 1796580436814
+  },
+  "usd_estimated": 0.3,
+  "ledger_budget": "gh2049-r1",
+  "ledger_plan": "unknown"
+}

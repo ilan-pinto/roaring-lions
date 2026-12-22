@@ -1,7 +1,7 @@
-// The Long Crest (GH-1802, M2 of GH-974): a dense 96x96 versus map, ridge-led. STAGED, NOT OFFERED.
+// The Long Crest (GH-1802, M2 of GH-974): a dense 96x96 versus map, ridge-led. OFFERED since GH-2003 (the lead's ruling of 2 Dec 2026), mirror only.
 //
-//   node tools/maps/long_crest/build.mjs          writes docs/campaign/staged_maps/long_crest/map.json and .../versus.json
-//   node tools/maps/long_crest/build.mjs --check  writes nothing, exits 1 if either staged file differs from what this builds
+//   node tools/maps/long_crest/build.mjs          writes data/maps/long_crest.json and data/versus/long_crest.json
+//   node tools/maps/long_crest/build.mjs --check  writes nothing, exits 1 if either file differs from what this builds
 //   node tools/maps/long_crest/build.mjs --print  draws the map (--print-elev: its relief)
 //
 // The lead's feedback of 3 Nov (GH-974): versus maps have too few obstacles, houses, towns, roads and infantry cover, so most
@@ -32,8 +32,9 @@
 // Flag mode is CLOSED (D6): the rules file has no flag set-up, only the camps and the income. Mirror only.
 // What the generator will not do is decide fairness: the lane probe and B4 read it later.
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { halfTurnOf, runCli, serialise, sortedByKey } from '../lib/common.mjs';
+import { isMain } from '../../is-main.mjs';
 
 export { serialise };
 
@@ -45,9 +46,8 @@ export const NAME = 'The Long Crest';
 export const SIZE = 96;
 export const GROVE = 'olive';
 
-export const STAGED = join(ROOT, 'docs', 'campaign', 'staged_maps', ID);
-export const MAP_PATH = join(STAGED, 'map.json');
-export const VERSUS_PATH = join(STAGED, 'versus.json');
+export const MAP_PATH = join(ROOT, 'data', 'maps', `${ID}.json`);
+export const VERSUS_PATH = join(ROOT, 'data', 'versus', `${ID}.json`);
 
 const N = SIZE;
 const { mirror, mirrorRect } = halfTurnOf(SIZE);
@@ -408,13 +408,14 @@ export function build() {
   return { map, versus };
 }
 
-/** What the generator writes, as [path, text] pairs under `dir`. */
-export function outputs(dir = STAGED) {
+/** What the generator writes, as [path, text] pairs: the two data files, or, under a scratch `dir`, `map.json` and `versus.json` there. */
+export function outputs(dir) {
   const { map, versus } = build();
+  if (dir === undefined) return [[MAP_PATH, serialise(map)], [VERSUS_PATH, serialise(versus)]];
   return [[join(dir, 'map.json'), serialise(map)], [join(dir, 'versus.json'), serialise(versus)]];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { map } = build();
   if (process.argv.includes('--print')) {
     console.log('   ' + [...Array(N).keys()].map((i) => String(Math.floor(i / 10) % 10)).join(''));

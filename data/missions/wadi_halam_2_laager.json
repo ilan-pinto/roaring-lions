@@ -7,11 +7,11 @@
   "time_limit_s": 840,
   "start_layout": "assembly",
   "start_front": "E",
-  "briefing": "Push through to the pasture and dig in while the engineers lay the crossing behind you. It is open grazing, crossed by long earth bunds in bands — real cover if you hold it, and the Rif know the ground as well as you do. Technicals and motorcycles will come at the pump house off the north, south and east edges in waves, and a short tree line in the north-west corner is the only ford; keep a watch on it. Accumulate five minutes of uncontested pasture and the corridor is yours. There is a shed on the pasture's western edge and it is his forward store — it comes down inside the same five minutes, and the pump house with it.",
+  "briefing": "The pasture east of the wadi is open grazing crossed by long earth bunds, and the Rif know that ground as well as anyone. The shed on its western edge is Hallaq's forward store, and the pump house is what they will come for. Dig in on the pasture while the engineers lay the crossing behind you, and burn the shed and the pump house while you hold it. Only uncontested time counts, and technicals and motorcycles will come at it off the north, south and east. The bunds are real cover for whoever holds them: fight from them, and make the raiders cross the open grazing to reach you.",
   "briefing_sections": [
-    {"id": "mission", "text": "Push through to the pasture and dig in while the engineers lay the crossing behind you."},
-    {"id": "execution", "text": "It is open grazing, crossed by long earth bunds in bands — real cover if you hold it, and the Rif know the ground as well as you do. Technicals and motorcycles will come at the pump house off the north, south and east edges in waves, and a short tree line in the north-west corner is the only ford; keep a watch on it. Accumulate five minutes of uncontested pasture and the corridor is yours."},
-    {"id": "notes", "text": "There is a shed on the pasture's western edge and it is his forward store — it comes down inside the same five minutes, and the pump house with it."}
+    {"id": "mission", "text": "The pasture east of the wadi is open grazing crossed by long earth bunds, and the Rif know that ground as well as anyone. The shed on its western edge is Hallaq's forward store, and the pump house is what they will come for."},
+    {"id": "execution", "text": "Dig in on the pasture while the engineers lay the crossing behind you, and burn the shed and the pump house while you hold it. Only uncontested time counts, and technicals and motorcycles will come at it off the north, south and east."},
+    {"id": "notes", "text": "The bunds are real cover for whoever holds them: fight from them, and make the raiders cross the open grazing to reach you."}
   ],
   "briefing_image": "ui/plates/units/inf_squad.jpg",
   "debrief": {
@@ -21,7 +21,7 @@
     },
     "defeat": {
       "speaker": "shai",
-      "text": "We did not keep five minutes of a field. The engineers are not laying a crossing under that."
+      "text": "We leave the pasture to him tonight. The engineers are not laying a crossing under that."
     }
   },
   "map": {
@@ -120,7 +120,7 @@
       "primary": true,
       "target": "pasture",
       "seconds": 300,
-      "text": "Hold the pasture for five minutes",
+      "text": "Hold the pasture for five minutes, counted while nobody contests it",
       "say": { "speaker": "net", "text": "Five minutes of pasture, uncontested. The crossing is laid behind you." }
     },
     {
@@ -129,7 +129,7 @@
       "primary": false,
       "target": "ford_watch",
       "seconds": 15,
-      "text": "Keep the ford watch clear"
+      "text": "Take the ford watch in the north-west corner and hold it for fifteen seconds"
     },
     {
       "id": "burn_store",
@@ -138,8 +138,8 @@
       "target": "pasture",
       "seconds": 300,
       "text": "Burn the forward store and the pump house inside five minutes",
-      "say": { "speaker": "idit", "text": "The shed was a forward store — fuel, crates, a manifest. Half of what was in it was routed on to Sur. This ground is not the end of his road; it is the middle of it." },
-      "say_on_fail": { "speaker": "shai", "text": "The shed is standing and the pasture is ours. One of those was the mission." }
+      "say": { "speaker": "idit", "text": "The shed was a forward store, and half of what was in it was routed on to Sur. This ground is not the end of his road; it is the middle of it." },
+      "say_on_fail": { "speaker": "shai", "text": "Five minutes, and the shed is still standing. Whatever was in it goes on up the road." }
     }
   ],
   "roe": {
@@ -210,7 +210,7 @@
     },
     {
       "id": "fighters_off_the_north_hide",
-      "label": "Fighters work down from the north hide",
+      "label": "Militia work down from the north hide",
       "on": {
         "kind": "timer_s",
         "value": 45
@@ -242,7 +242,7 @@
     },
     {
       "id": "riders_out_of_the_south",
-      "label": "Riders raid from the south",
+      "label": "Motorcycles and a technical raid from the south",
       "on": {
         "kind": "timer_s",
         "value": 80
@@ -293,7 +293,7 @@
     },
     {
       "id": "rpgs_along_the_south_bunds",
-      "label": "RPG teams creep up the south bunds",
+      "label": "An RPG team creeps up the south bunds",
       "on": {
         "kind": "timer_s",
         "value": 105
@@ -344,7 +344,7 @@
     },
     {
       "id": "riders_back_from_the_north",
-      "label": "Riders come back off the north",
+      "label": "Motorcycles come back off the north",
       "on": {
         "kind": "timer_s",
         "value": 140
@@ -395,7 +395,7 @@
     },
     {
       "id": "fighters_up_from_the_well",
-      "label": "Fighters come up from the well",
+      "label": "Militia come up from the well",
       "on": {
         "kind": "timer_s",
         "value": 170
@@ -514,7 +514,7 @@
     },
     {
       "id": "the_last_of_the_motorcycles",
-      "label": "Motorcycles raid from the south",
+      "label": "More motorcycles come up from the south",
       "on": {
         "kind": "timer_s",
         "value": 265
@@ -546,7 +546,7 @@
     },
     {
       "id": "rpgs_off_the_north_hide",
-      "label": "RPG teams close from the north hide",
+      "label": "An RPG team closes from the north hide",
       "on": {
         "kind": "timer_s",
         "value": 290
@@ -597,7 +597,7 @@
     },
     {
       "id": "riders_round_from_the_east",
-      "label": "Riders swing round from the east",
+      "label": "Motorcycles swing round from the east",
       "on": {
         "kind": "timer_s",
         "value": 320
@@ -648,7 +648,7 @@
     },
     {
       "id": "fighters_again_from_the_well",
-      "label": "More fighters up from the well",
+      "label": "More militia come up from the well",
       "on": {
         "kind": "timer_s",
         "value": 350
@@ -715,7 +715,7 @@
         "group": "raiders",
         "to": "rif_east"
       },
-      "say": { "speaker": "idit", "text": "Sixty per cent and they are breaking off east. That is not a rout — mobility is their armour, and they will be back on the same trucks inside a week." }
+      "say": { "speaker": "idit", "text": "They are breaking off east. That is not a rout: mobility is their armour, and they will be back on the same trucks inside a week." }
     }
   ]
 }

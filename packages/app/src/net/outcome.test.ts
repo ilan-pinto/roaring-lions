@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MissionRuntime, Sim, fx, type MissionContext, type MissionJson, type UnitTypeJson } from '@lions/sim';
 import { WsTransport, type Frame, type MatchConfig, type MatchTransport, type SocketLike, type TransportStatus } from '@lions/net';
+import { resolvedDoctrineOf } from '../doctrine-prepass';
 import { versusAnchors } from './versus-seats';
 import { runFrames, seatWorldFor } from './frame-step';
 import { versusSpawns } from './versus-force';
@@ -519,7 +520,7 @@ describe('outcomeOf with goals (GH-976, a win-mode room)', () => {
 
   it('a mode room has no production to ask about, whatever its runtime', () => {
     const rt = { sideWon: () => false, scoreUnitsOf: () => 0, scoreOf: () => 0, completeTickOf: () => -1, productionLines: () => [{ alive: true, current: 'inf_squad', items: [] as string[] }], logisticsOf: () => 9999, popCapped: () => false };
-    const world2 = { runtime: rt, factions: ['kdf', 'kdf'] as ['kdf', 'kdf'] };
+    const world2 = { runtime: rt, factions: ['kdf', 'kdf'] as ['kdf', 'kdf'], doctrineBySide: [resolvedDoctrineOf('kdf', null), resolvedDoctrineOf('kdf', null)] as const };
     expect(productionOf({ ...world2, winMode: null })).toBeDefined(); // the control: an economy room with a line that can field
     expect(productionOf({ ...world2, winMode: 'camp' })).toBeUndefined();
   });

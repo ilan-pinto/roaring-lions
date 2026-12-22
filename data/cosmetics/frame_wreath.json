@@ -1,0 +1,9 @@
+{
+  "id": "frame_wreath",
+  "kind": "frame",
+  "label": "shelf.item.frame_wreath.name",
+  "blurb": "shelf.item.frame_wreath.blurb",
+  "art": [
+    "wreath"
+  ]
+}

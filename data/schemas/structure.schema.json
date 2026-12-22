@@ -65,6 +65,26 @@
             "default": false,
             "description": "Every tile of this type is its own structure, with its own HP and its own sprite. For linear structures -- walls, fences -- whose runs are of arbitrary length, and where a breach must be a one-tile hole rather than a whole vanished perimeter. Note this makes roe_penalty a per-tile charge. A compact building leaves this false."
           },
+          "barrier": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "GH-66 (S1): this structure is a barrier. Absent = every structure shipped today, byte for byte. Requires per_tile (a breach opens one tile) and refuses a gate. `blocks` names the mask it writes: \"all\" (default) is the foot mask, as every structure does; \"wheeled\" is the vehicle-only column, so foot units cross it and wheels and tracks do not (a wheeled barrier must be low_profile). `resist` is a per-weapon-class multiplier ON TOP OF the structure damage table, classes left out keep 1.",
+            "properties": {
+              "blocks": {
+                "type": "string",
+                "enum": ["all", "wheeled"],
+                "default": "all"
+              },
+              "resist": {
+                "type": "object",
+                "description": "Weapon class -> multiplier 0..2 on the damage a round of that class does to this structure.",
+                "propertyNames": {
+                  "enum": ["apfsds", "heat", "he", "atgm", "rpg", "small_arms", "hmg", "autocannon", "mortar", "rocket", "interceptor", "demolition", "directed_energy"]
+                },
+                "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2 }
+              }
+            }
+          },
           "color": {
             "type": "string",
             "description": "Presentation only: palette key."

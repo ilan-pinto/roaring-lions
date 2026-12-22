@@ -79,7 +79,7 @@ Each name below was searched as above, unless the entry says it was rejected on 
 | Gozal (גוזל) | fledgling | medic | Real: *Operation Gozal* and the ship *Gozal* |
 | Siksak (סיקסק) | spur-winged lapwing | medevac | Clean, but an English reader sees "sick sack" on a medical helicopter |
 | Tor (תור) | turtledove | medevac | Collides in English with the Russian *Tor* missile system and the *Tor* network |
-| Tachmas (תחמס) | nightjar | medevac | Rejected on sight (rule 5): it shares the root ח-מ-ס with the name of a real armed group active in the war the campaign transposes |
+| Tachmas (תחמס) | nightjar | medevac | Rejected on sight (rule 5): it shares the root ח-מ-ס with the name of a real armed group active in a real recent war in the region |
 | Kafan (כפן) | spoonbill | medevac | Rejected on sight: *kafan* is the burial shroud in Arabic, Persian and Urdu. Never on a medevac |
 | Racham (רחם) | Egyptian vulture | medevac | Rejected on sight: a carrion bird circling the wounded is the wrong picture |
 | Nemiya (נמייה) | mongoose | dog / grenadier | Clean, the best fit for a burrow hunter. Rejected only because *Nemiya* and *Nemala* (the medic) would be misread for each other in one store |

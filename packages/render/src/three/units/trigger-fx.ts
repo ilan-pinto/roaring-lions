@@ -71,6 +71,20 @@ export function claimStrikeBolt(bolts: readonly ShellModel[], shooter: number, t
   return -1;
 }
 
+/**
+ * GH-1930: the bolt a tank round's structure hit (`structure` its building) or ground miss (`structure` null) rides to
+ * its landing: the most recent single direct round from `shooter` aimed at that building (or at none), not yet carrying
+ * an outcome. -1 when none is in flight (a catch-up, or a round the seat never drew): the caller then acts at once.
+ */
+export function claimLandingBolt(bolts: readonly ShellModel[], shooter: number, structure: number | null): number {
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i];
+    if (b.latchShooter !== shooter || b.onLand !== undefined || b.strike !== undefined) continue;
+    if (structure === null ? b.structure === undefined : b.structure === structure) return i;
+  }
+  return -1;
+}
+
 /** Heading of a round from its launch point to its impact, in turns. */
 export function strikeHeadingTurns(s: Pick<ShellModel, 'sx' | 'sy' | 'tx' | 'ty'>): number {
   const a = Math.atan2(s.ty - s.sy, s.tx - s.sx) / (Math.PI * 2);

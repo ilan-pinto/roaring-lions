@@ -12,20 +12,25 @@
 // seen from the other end: a map whose lanes are fair gives the splitter the same share from the west seat
 // and from the east one.
 //
+// GH-2358, both opt-in and default off (flags off, the output is byte-identical to before): `--spawn-order=swapped` spawns the east
+// seat's force before the west's (entity ids swapped, nothing else: spawn-order.ts), and `--staged=milh_flats_l_redo` plays a staged
+// map in memory under its shipped id (staged-map.ts): `milh_flats_l_redo` (adds `lane_nw` / `lane_se`) or `rujm_sawda_redo`.
 // Four cells: (armour left, infantry right) and the swap, each with the splitter at the west seat and at the
 // east one. The reading is the splitter's win share per cell and the west-east gap, with a two-proportion z.
 // The bar (this PR's reading of "it must win equally from both seats"): |west - east| <= 10 points, about 2
 // standard errors at 192 seeds a cell. A draw is no one's win. The arm is the versus probe's `world`, seats,
 // spawns and outcome rule, so a cell differs from the blob-v-blob cell in the splitter's orders alone.
-import { fileURLToPath } from 'node:url';
 import { fx, type Sim } from '@lions/sim';
 import { parseMap, type MapId } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { matchCapTicks } from '@lions/net';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
-import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { outcomeOf, unitCost } from '../../../packages/app/src/net/outcome';
+import { spawnForce, type SpawnOrder } from './spawn-order';
+import { registerStaged } from './staged-map';
 import { CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, ORDER_EVERY_TICKS, centroid, humanHeldOf, layoutOf, seedOf, world, type Arrangement } from './versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 /** A group has reached its lane when its centroid is this close to the marker's TILE CENTRE (the marker is a tile
  *  index; a position is continuous, so the centre is index + 0.5. Measuring to the index, the tile's NW corner, gave a
@@ -105,6 +110,8 @@ export interface LaneCell {
   splitEnd: 0 | 1;
   /** true: armour takes the left lane and infantry the right; false: the swap. */
   armourLeft: boolean;
+  /** GH-2358, opt-in: `swapped` spawns the east seat's force before the west's (entity ids swapped, nothing else). Absent is `normal`, the very `versusSpawns` call. */
+  spawnOrder?: SpawnOrder;
 }
 
 /** One game. Returns the winning END (0 west, 1 east) or null for a draw. */
@@ -113,7 +120,7 @@ export function playLane(mapId: MapId, seed: number, cell: LaneCell, lanes: read
   const { sim, typeOf, map } = world(mapId, seed, humanHeldOf('room', mapId, arr, seed));
   const { sideOfEnd, factions, ends } = layoutOf(arr);
   const anchors = versusAnchors(map);
-  const force = versusSpawns(sim, typeOf, anchors, factions, ends);
+  const force = spawnForce(cell.spawnOrder ?? 'normal', sim, typeOf, anchors, factions, ends, [undefined, undefined], roomReserved(map, factions));
   const roomCap = matchCapTicks(mapId);
   const splitSide = sideOfEnd[cell.splitEnd];
   const blobSide = sideOfEnd[cell.splitEnd === 0 ? 1 : 0];
@@ -171,7 +178,15 @@ function flag(args: readonly string[], name: string): string | undefined {
 }
 
 export function main(args: readonly string[] = process.argv.slice(2)): number {
-  const mapId = (flag(args, 'maps') ?? 'rujm_sawda') as MapId;
+  // GH-2358, both opt-in: `--staged=<id>` plays a STAGED large map (in-memory, never written) under its shipped id; `--spawn-order=swapped` spawns the east force first.
+  const stagedId = flag(args, 'staged');
+  const stagedAs = stagedId === undefined ? undefined : registerStaged(stagedId).id;
+  const spawnOrder = (flag(args, 'spawn-order') ?? 'normal') as SpawnOrder;
+  if (spawnOrder !== 'normal' && spawnOrder !== 'swapped') throw new Error('--spawn-order is normal or swapped');
+  // `--staged` plays the staged map under its shipped id: `--maps` defaults to it and may not name another map (the label would lie).
+  const mapsFlag = flag(args, 'maps');
+  if (stagedAs !== undefined && mapsFlag !== undefined && mapsFlag !== stagedAs) throw new Error(`--staged=${stagedId} plays ${stagedAs}, not --maps=${mapsFlag}`);
+  const mapId = (stagedAs ?? mapsFlag ?? 'rujm_sawda') as MapId;
   const laneNames = (flag(args, 'lanes') ?? 'ford_ne,ford_sw').split(',');
   if (laneNames.length !== 2) throw new Error('--lanes names two markers');
   const markers = parseMap(maps[mapId]).markers as Record<string, readonly [number, number]>;
@@ -183,13 +198,13 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   const seeds = Number(flag(args, 'seeds') ?? 192);
   const from = Number(flag(args, 'seed-from') ?? 6000);
   const cap = Math.round(Number(flag(args, 'cap') ?? CAP_TICKS_DEFAULT / 20) * 20);
-  console.log(`lane probe (report-only): ${mapId}, lanes ${laneNames.join(' / ')}, ${seeds} seeds a cell (seeds ${from}..${from + seeds - 1}, seedOf(${from}) = ${seedOf(from)}), cap ${cap / 20} s, blob = whole force on the splitter's centroid`);
+  console.log(`lane probe (report-only): ${mapId}, lanes ${laneNames.join(' / ')}, ${seeds} seeds a cell (seeds ${from}..${from + seeds - 1}, seedOf(${from}) = ${seedOf(from)}), cap ${cap / 20} s, blob = whole force on the splitter's centroid${stagedId === undefined ? '' : `, STAGED ${stagedId}`}${spawnOrder === 'normal' ? '' : ', spawn order SWAPPED (east force first)'}`);
   const reads = new Map<string, LaneRead>();
   for (const armourLeft of [true, false]) {
     for (const splitEnd of [0, 1] as const) {
       const r: LaneRead = { wins: 0, losses: 0, draws: 0 };
       for (let n = 0; n < seeds; n++) {
-        const w = playLane(mapId, seedOf(from + n), { splitEnd, armourLeft }, pts, cap).winner;
+        const w = playLane(mapId, seedOf(from + n), { splitEnd, armourLeft, ...(spawnOrder === 'swapped' ? { spawnOrder } : {}) }, pts, cap).winner;
         if (w === null) r.draws++;
         else if (w === splitEnd) r.wins++;
         else r.losses++;
@@ -211,4 +226,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

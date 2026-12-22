@@ -77,3 +77,48 @@ export function paintMapTerrain(map: PreviewMap, tones: PreviewTones): HTMLCanva
   }
   return c;
 }
+
+/** The relief a flat painting loses (GH-2749). A highland ground is one dark open tone with grey ridges, so `tel_marum` read as a
+ *  brown block and `long_crest` as brown noise: what makes them places is their ELEVATION, which the painter never read. This is
+ *  that relief as one signed shade a tile, the light from the north-west (the top-left of the picture): a tile that stands above
+ *  its north-western neighbour faces the light (+), one below it is in shade (-), and higher ground is a little lighter overall.
+ *  Pure, so a literal grid can pin it; a map with flat or no elevation shades nothing (every value 0). */
+export const RELIEF_SLOPE_PER_LEVEL = 0.2;
+export const RELIEF_SLOPE_CAP = 0.45;
+export const RELIEF_HEIGHT_MAX = 0.16;
+
+export function reliefShade(width: number, height: number, elevation: Uint8Array): Float32Array {
+  const out = new Float32Array(width * height);
+  let lo = 255;
+  let hi = 0;
+  for (let i = 0; i < width * height; i++) {
+    lo = Math.min(lo, elevation[i]);
+    hi = Math.max(hi, elevation[i]);
+  }
+  if (hi <= lo) return out;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const nw = Math.max(0, y - 1) * width + Math.max(0, x - 1);
+      const slope = Math.max(-RELIEF_SLOPE_CAP, Math.min(RELIEF_SLOPE_CAP, (elevation[i] - elevation[nw]) * RELIEF_SLOPE_PER_LEVEL));
+      out[i] = slope + (RELIEF_HEIGHT_MAX * (elevation[i] - lo)) / (hi - lo);
+    }
+  }
+  return out;
+}
+
+/** Lays `reliefShade` over a painted preview: `lit` at the shade's strength where it is positive, `shadow` where negative. Tones
+ *  are the caller's (palette keys resolved, never literals). A canvas with no 2D context is left as it is. */
+export function paintMapRelief(c: HTMLCanvasElement, map: { width: number; height: number; elevation: Uint8Array }, lit: string, shadow: string): void {
+  const g = c.getContext('2d');
+  if (!g) return;
+  const shade = reliefShade(map.width, map.height, map.elevation);
+  for (let i = 0; i < shade.length; i++) {
+    const s = shade[i];
+    if (s === 0) continue;
+    g.globalAlpha = Math.min(1, Math.abs(s));
+    g.fillStyle = s > 0 ? lit : shadow;
+    g.fillRect(i % map.width, Math.floor(i / map.width), 1, 1);
+  }
+  g.globalAlpha = 1;
+}

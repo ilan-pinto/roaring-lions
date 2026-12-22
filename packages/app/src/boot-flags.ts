@@ -15,10 +15,14 @@
  * filter above warns about a default the URL never asked for, and so a mission or a room cannot take one.
  */
 import { roomFlags } from './net/room-flags';
-import { freePlayDefaults, readFlags, sandboxSideOf, sideFlags, type SandboxFlagName, type SandboxSide } from './sandbox-help';
+import { freePlayDefaults, readFlags, sandboxCapacityOf, sandboxLayoutOf, sandboxSideOf, sideFlags, type SandboxFlagName, type SandboxLayout, type SandboxSide } from './sandbox-help';
 
 export interface BootFlags {
   side: SandboxSide;
+  /** GH-1360 S4: `&layout=`, Free play only (a mission or a room reads `assembly` and says the value was ignored). */
+  layout: SandboxLayout;
+  /** GH-2064: `&cap=`, the sim's unit capacity. Free play only (a mission or a room reads `SIM_CAPACITY_DEFAULT` and says the value was ignored). */
+  capacity: number;
   flags: Record<SandboxFlagName, boolean>;
 }
 
@@ -31,10 +35,14 @@ export function bootFlags(
   const choice = sandboxSideOf(params, freePlay);
   if (choice.warning !== undefined) warn(`[lions] ${choice.warning}`);
   const side = choice.value;
+  const layoutChoice = sandboxLayoutOf(params, freePlay);
+  if (layoutChoice.warning !== undefined) warn(`[lions] ${layoutChoice.warning}`);
+  const capacityChoice = sandboxCapacityOf(params, freePlay);
+  if (capacityChoice.warning !== undefined) warn(`[lions] ${capacityChoice.warning}`);
   const asked = roomFlags(
     sideFlags(readFlags(params), side, (k) => warn(`[lions] sandbox flag &${k} is ignored on the Sarim side: it adds KDF kit or Sarim opposition`)),
     boot.inRoom,
     (k) => warn(`[net] sandbox flag &${k} is ignored in a room`),
   );
-  return { side, flags: freePlay ? freePlayDefaults(asked, side, params) : asked };
+  return { side, layout: layoutChoice.value, capacity: capacityChoice.value, flags: freePlay ? freePlayDefaults(asked, side, params) : asked };
 }

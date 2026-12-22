@@ -206,6 +206,31 @@ describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar s
 });
 
 /**
+ * GH-1905 (the review, 30 Nov 2026): inf_grenadier's leader, `gre1`, on the re-import's GH-826 carbine, against his trunk
+ * (head, neck, spine, pelvis), every clip he holds it in. Read on the shipped bytes, in samples (`measureMountedPartInBody`):
+ * idle 399, move 672, fire 232, moveFire 280, kneel 201, pinned 187 (the file before GH-1905, the pre-GH-826 carbine:
+ * 344 / 582 / 155 / 169 / 164 / 145; the Rifle Squad's f1 on the same carbine: 301 / 360 / 1,607 / 1,621 / 1,495 / 1,498).
+ * Ceilings, not passes: a ratchet on the reshaped grip's contact with his carrier.
+ * Falsified: the Rifle Squad's f1 read against these ceilings, below (fire 1,607 against 232).
+ */
+const GRENADIER_LEADER_TRUNK: Readonly<Record<string, number>> = { idle: 399, move: 672, fire: 232, moveFire: 280, kneel: 201, pinned: 187 };
+const trunkRead = (file: string, fig: string, clip: string) => measureMountedPartInBody(`${MESHES}${file}`, clip, {
+  roles: ['weapon'], joint: `${fig}_weapon`, bodyJoint: (n) => new RegExp(`^${fig}_(head|neck|spine|pelvis)$`).test(n),
+});
+describe("inf_grenadier's leader's carbine against his trunk (GH-1905)", () => {
+  for (const [clip, ceiling] of Object.entries(GRENADIER_LEADER_TRUNK)) {
+    it(`inf_grenadier.glb ${clip}: at most ${ceiling} carbine samples inside gre1's trunk`, () => {
+      const r = trunkRead('inf_grenadier.glb', 'gre1', clip);
+      expect(r.samples, `${clip}: carbine samples`).toBeGreaterThan(2000);
+      expect(r.worstInside, `${clip}: samples inside`).toBeLessThanOrEqual(ceiling);
+    }, 60_000);
+  }
+  it("the Rifle Squad's f1 read against the leader's fire ceiling is red", () => {
+    expect(trunkRead('inf_squad.glb', 'f1', 'fire').worstInside).toBeGreaterThan(GRENADIER_LEADER_TRUNK.fire);
+  }, 60_000);
+});
+
+/**
  * The Yahalom Engineers' base gear (GH-826 unit "Yahalom", 17 Nov 2026): an assault pack on each man's spine, with its
  * back pad and shoulder straps, and the stowed detector on the leader's (`tools/units/yahalom_gear.py`; role `webbing`).
  * Read against the BARE figure (the upgrade kit's own nodes are left out: the pack is worn over the carrier, and the kit

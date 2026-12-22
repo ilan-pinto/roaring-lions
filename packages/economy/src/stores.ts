@@ -5,16 +5,15 @@
 //
 // Every player has a free Roar-coin wallet (`roar-wallet.ts`, GH-317), earned in
 // the campaign (`roar-earn.ts`), and a Buy sells for coins at 1 coin = 10 credits
-// (rounded up): one price list, two ways to pay. Real-money packs stay disabled:
-// `PURCHASES_OPEN` is false. With no durable storage the Stores is the PREVIEW it
-// was (the balance reads 0 and nothing is enabled). `buyEnabled` is the one
-// predicate every Buy control asks.
+// (rounded up): one price list, two ways to pay. The game is sold once and nothing in it
+// is bought with money (the lead, 4 Dec 2026, GH-2043), so there are no coin packs.
+// With no durable storage the Stores is the PREVIEW it was (the balance reads 0 and
+// nothing is enabled). `buyEnabled` is the one predicate every Buy control asks.
 import { conductAtLeast, isBoughtOnly, starsEarned, type LedgerData, type UnlockGate } from '@lions/sim';
 import type { UpgradeTracks } from '@lions/data';
-import { PURCHASES_OPEN, buyBranchWithCoins, buyTierWithCoins, buyUnitWithCoins, spendable, type RoarWallet } from './wallet';
+import { buyBranchWithCoins, buyTierWithCoins, buyUnitWithCoins, spendable, type RoarWallet } from './wallet';
 import { isPick, shippedBranched, type BranchedTable, type BranchPick, type PicksMap } from './branches';
 
-export { PURCHASES_OPEN };
 
 /** Spec §1.3, decision 1 (the lead's ruling): 1 Roar coin = 10 credits. */
 export const CREDITS_PER_COIN = 10;
@@ -28,30 +27,6 @@ export function coinPrice(credits: number): number {
   if (!Number.isInteger(credits) || credits <= 0) return 0;
   const unit = CREDITS_PER_COIN * COIN_STEP;
   return Math.ceil(credits / unit) * COIN_STEP;
-}
-
-/** Spec §1.4, decision 2. Money, not a credit price, so it is a table; the
- *  bonus is DERIVED from the coins against the Patrol pack's own rate rather
- *  than typed beside them, so the two cannot disagree. */
-export interface CoinPack {
-  readonly id: 'patrol' | 'company' | 'brigade' | 'division';
-  readonly coins: number;
-  /** US cents. Valve sets the regional prices (ST7). */
-  readonly usdCents: number;
-}
-export const COIN_PACKS: readonly CoinPack[] = [
-  { id: 'patrol', coins: 500, usdCents: 499 },
-  { id: 'company', coins: 1100, usdCents: 999 },
-  { id: 'brigade', coins: 2400, usdCents: 1999 },
-  { id: 'division', coins: 6500, usdCents: 4999 },
-];
-
-/** A pack's bonus over the Patrol pack's coins-per-dollar, in whole percent
- *  (1,100 coins for twice the Patrol's price is +10%). */
-export function packBonusPercent(pack: CoinPack, base: CoinPack = COIN_PACKS[0]): number {
-  const dollarsRatio = Math.round(pack.usdCents / base.usdCents);
-  if (dollarsRatio <= 0) return 0;
-  return Math.round((pack.coins / (base.coins * dollarsRatio) - 1) * 100);
 }
 
 /** What one campaign pays at most, measured: `pnpm playtest`'s optimal-play
@@ -96,7 +71,13 @@ export function packBonusPercent(pack: CoinPack, base: CoinPack = COIN_PACKS[0])
 // Was 8927: Bir Tarsha IV (2026-11-17, GH-1438), +315 (IV 305 and V +10 on seed 424242); reasons beside `LADDER_CREDITS`.
 // Was 9242: Jurf Nadi (2026-11-22, GH-1438), +784 (225 + 174 + 180 + 205) and Mina Sahil I to IV (2026-11-22, GH-1438), +970 (I 275, II 210, III 275, IV 210 on seed 424242); reasons beside `LADDER_CREDITS`.
 // Was 10996: Khan Rafid IV (2026-11-22, PR 1733), +180 (IV 180 on seed 424242), 11176 over 48 missions, the printed ladder of a full playtest on the merged tree; reasons beside `LADDER_CREDITS`.
-export const CAMPAIGN_CREDITS = 11176;
+// Was 11176: GH-1907 (2026-11-30, -16: an unordered enemy no longer cuts walls) and GH-1963 (2026-12-02, +12: tracked hulls pivot at 35 to 40 deg/s) together, merged on PR 1937: 11128 over 48 missions, the printed seed-424242 ladder of the merged branch (`PT_PLAN_SWEEP=0`); the two moves
+// share missions (Wadi Halam V, Bir Tarsha II, Khan Rafid III, Ein Qasab III), so the total is measured (summed: 11172), not summed; reasons beside `LADDER_CREDITS`.
+// Was 11128: GH-1807 (2026-12-07, the plain group order's origin is the tile that holds the members' mean): +20 (Wadi Halam I 180 -> 190 and II 180 -> 190 on seed 424242), 11148 over 48 missions, the printed ladder of a full playtest on the merged branch (`PT_PLAN_SWEEP=0`; dev printed 11128 on the same run, per mission the same but those two); reasons beside `LADDER_CREDITS`.
+// Was 11148: GH-1889 T1 (2026-12-14, the Bir Tarsha II plan re-authored for a turret that traverses): +20 (Bir Tarsha II 159 -> 169 and IV 295 -> 305 on seed 424242), 11168 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
+// Was 11168: GH-2206 (2026-12-14, a fleeing civilian never takes a medic team's stretcher seat): +6 (Jurf Nadi II 174 -> 180 on seed 424242), 11174 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
+// Was 11174: GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2): -3, 11171 over 48 missions, the printed ladder of a full playtest on the branch (13 missions' credits moved, net -3); reasons beside `LADDER_CREDITS`. `tools/src/credit_bounds.test.ts` ties this constant to the playtest's `LADDER_CREDITS`.
+export const CAMPAIGN_CREDITS = 11171;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29
@@ -167,6 +148,10 @@ export interface StoreUnit {
   /** The unit's gate as the garage resolves it (`bought` from the account). */
   readonly unlock?: UnlockGate;
   readonly upgrades?: UpgradeTracks;
+  /** GH-298 (S9a): never sold for Roar coins. Set by `storeUnitsOf` on an officer type (the unit JSON's `officer`
+   *  block; lead, 30 Sep: an officer is earned or bought with credits, never with coins). Its card carries no coin
+   *  price, so no Buy is enabled, and `buyWithCoins` refuses any ask that names it, unit or tier. */
+  readonly noCoins?: true;
 }
 
 /** An item's state, in the brief's own three words plus the guard's fourth:
@@ -215,6 +200,8 @@ export interface TierItem {
   readonly earned: number;
   /** The next rung, or `null` when the track is maxed. */
   readonly next: { tier: number; credits: number; coins: number } | null;
+  /** GH-298 (S9a): the unit is never sold for coins (`StoreUnit.noCoins`), so no coin Buy of this tier is enabled. */
+  readonly noCoins?: true;
   readonly state: StoreState;
   readonly honest: Honest;
 }
@@ -284,7 +271,7 @@ export function unitItem(u: StoreUnit, input: StoreInput): UnitItem {
     id: u.id,
     name: u.name,
     credits: price,
-    coins: price === undefined ? undefined : coinPrice(price),
+    coins: price === undefined || u.noCoins === true ? undefined : coinPrice(price),
     specialForces: gate !== undefined && isBoughtOnly(gate),
   };
   if (gate === undefined) return { ...base, state: 'earned', honest: { kind: 'earnedStart' } };
@@ -312,7 +299,10 @@ export function tierItem(u: StoreUnit, track: string, input: StoreInput, unitOpe
   const rung = owned < tiers.length ? tiers[owned] : undefined;
   const next = rung === undefined ? null : { tier: owned + 1, credits: rung.price, coins: coinPrice(rung.price) };
   const earned = Math.min(input.coin?.earnedTiers[u.id]?.[track] ?? owned, owned);
-  const base = { kind: 'tier' as const, unitId: u.id, unitName: u.name, track, owned, earned, length: tiers.length, next };
+  const base = {
+    kind: 'tier' as const, unitId: u.id, unitName: u.name, track, owned, earned, length: tiers.length, next,
+    ...(u.noCoins === true ? { noCoins: true as const } : {}),
+  };
   if (next === null) {
     return earned === tiers.length ? { ...base, state: 'earned', honest: { kind: 'owned' } } : { ...base, state: 'coins', honest: { kind: 'coins' } };
   }
@@ -354,33 +344,28 @@ export function walletOf(roar: RoarWallet): CoinWallet {
   return { live: true, coins: spendable(roar) };
 }
 
-// `PURCHASES_OPEN` (re-exported above) lives with the wallet: it is false until the
-// server-held account (ST5-ST7), no REAL money moves, and no pack can be bought.
-// `stores.test.ts` fails if any pack enables.
-
 /** The coin price of what a Buy would buy, or `null` when nothing is for sale. */
 export function coinCost(item: UnitItem | TierItem): number | null {
   if (item.state !== 'affordable' && item.state !== 'locked') return null;
   if (item.kind === 'unit') return item.coins ?? null;
+  // GH-298 (S9a): an officer's tier is off the coin path, as his unit card is (the screen and `buyWithCoins` agree).
+  if (item.noCoins === true) return null;
   // A tier of a unit that is not open yet ("Unlock the unit first").
   if (item.honest.kind === 'unlockFirst') return null;
   return item.next?.coins ?? null;
 }
 
 /**
- * Whether a Buy (or a pack) may be pressed, against `wallet`. Every Buy and
- * pack control on the screen asks this and nothing else, which makes the
- * guards in `stores.test.ts` tests of the screen.
+ * Whether a Buy may be pressed, against `wallet`. Every Buy control on the
+ * screen asks this and nothing else, which makes the guards in
+ * `stores.test.ts` tests of the screen.
  *
- * - A pack is real money: enabled only once `PURCHASES_OPEN`, never by the
- *   free wallet.
  * - An item needs a live wallet, an item for sale (G1 keeps `offSale` off;
  *   earned and coin-bought items have nothing left to buy), and coins enough
  *   to cover it. With no live wallet this is `false` for every item: the
  *   preview.
  */
-export function buyEnabled(item: UnitItem | TierItem | CoinPack, wallet: CoinWallet = PREVIEW_WALLET): boolean {
-  if ('usdCents' in item) return PURCHASES_OPEN;
+export function buyEnabled(item: UnitItem | TierItem, wallet: CoinWallet = PREVIEW_WALLET): boolean {
   if (!wallet.live) return false;
   const cost = coinCost(item);
   return cost !== null && cost > 0 && wallet.coins >= cost;
@@ -411,6 +396,8 @@ export function buyWithCoins(
   branched: BranchedTable = shippedBranched()
 ): { account: RoarWallet; ok: boolean } {
   const refuse = { account: roar, ok: false };
+  // GH-298 (S9a): an officer is off the coin path whatever the ask, a tier as much as the unit.
+  if (input.units.some((u) => u.id === ask.unitId && u.noCoins === true)) return refuse;
   const wallet = walletOf(roar);
   const items = storeItems(input);
   if (ask.kind === 'unit') {

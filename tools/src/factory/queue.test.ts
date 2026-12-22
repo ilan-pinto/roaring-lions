@@ -1,6 +1,6 @@
 // The factory queue (design S0): which slice a worker pulls next. Literal fixtures; expected results written out.
 import { describe, expect, it } from 'vitest';
-import { nextSlices, planOf, skillsOf } from '../../factory/queue.mjs';
+import { NOT_STARTED, QUEUE_FLOOR, contradictionsOf, locksHeld, nextSlices, planOf, queueHealth, skillsOf } from '../../factory/queue.mjs';
 
 const issue = (number: number, labels: string[], extra: { title?: string; body?: string; state?: string } = {}) => ({
   number,
@@ -59,11 +59,13 @@ describe('nextSlices', () => {
       issue(6, [READY, 'status:in-progress', 'lane:A', 'risk:R1-app']),
       issue(7, [READY, 'status:done', 'lane:A', 'risk:R1-app']),
       issue(8, [READY, 'lane:A', 'risk:R1-app']),
+      issue(9, [READY, 'status:in-dev', 'lane:A', 'risk:R1-app']),
     ]);
     expect(r.byLane.A?.map((s) => s.number)).toEqual([8]);
     expect(r.skipped).toEqual([
       { number: 6, reason: 'carries status:in-progress' },
       { number: 7, reason: 'carries status:done' },
+      { number: 9, reason: 'carries status:in-dev' },
     ]);
   });
 
@@ -89,7 +91,7 @@ describe('nextSlices', () => {
     expect(route('risk:R3-content')).toEqual(['mission-author, then playtest', null, null]);
     expect(route('risk:R4-sim')).toEqual(['general-purpose', 'sim-guard', 'needs sim-guard:approved before merge']);
     expect(route('risk:R5-server')).toEqual(['backend-engineer', 'Opus security review', null]);
-    expect(route('risk:R6-art')).toEqual(['blender-art', 'tech-artist', 'Mac station only']);
+    expect(route('risk:R6-art')).toEqual(['blender-art', 'tech-artist, then art-inspector', 'Mac station only; needs art-inspector:approved']);
     expect(route('risk:R7-ci')).toEqual(['general-purpose', 'devops-engineer', null]);
   });
 
@@ -107,5 +109,102 @@ describe('nextSlices', () => {
     const s = nextSlices([issue(1, [READY, 'lane:A', 'risk:R2-render'], { body })]).byLane.A?.[0];
     expect(s?.plan).toBe('docs/superpowers/plans/2026-11-24-foo.md');
     expect(s?.skills).toEqual(['levant-terrain', 'infantry-movement']);
+  });
+});
+
+describe('queueHealth: the queue is never empty (the lead, 15 Dec)', () => {
+  const ready = (n: number, more: string[] = []) => issue(n, [READY, 'lane:A', 'risk:R1-app', ...more]);
+
+  it('the floor is twice the builder cap of 7 (the lead, 15 Dec)', () => {
+    expect(QUEUE_FLOOR).toBe(14);
+  });
+
+  it('counts only what nextSlices would offer, and is low below the floor', () => {
+    const issues = [
+      ready(1),
+      ready(2),
+      ready(3, ['factory:awaiting-ruling']), // skipped: a blocker
+      issue(4, [READY, 'lane:A']), // needs triage: no risk
+      ready(5, []),
+      issue(6, [READY, 'lane:A', 'risk:R1-app'], { state: 'closed' }),
+    ];
+    expect(queueHealth(issues, { floor: 3 })).toMatchObject({ eligible: 3, floor: 3, low: false });
+    expect(queueHealth(issues, { floor: 4 })).toMatchObject({ eligible: 3, floor: 4, low: true });
+    expect(queueHealth(issues).low).toBe(true);
+  });
+
+  it('lists where the next slices come from: ruled first, then triaged, then what awaits the lead', () => {
+    const h = queueHealth([
+      issue(20, ['factory:ruled']),
+      issue(21, ['factory:ruled', 'factory:awaiting-ruling']), // the lead's again, not ready to plan
+      issue(22, ['factory:ruled', 'factory:building']), // already started
+      issue(23, ['factory:ruled', 'parked']),
+      issue(30, ['factory:triaged']),
+      issue(31, ['factory:triaged', 'factory:ruled']), // counted once, as ruled
+      issue(32, ['factory:triaged', 'factory:designing']),
+      issue(33, ['factory:triaged', 'status:in-dev']),
+      issue(40, ['factory:awaiting-ruling']),
+      issue(41, ['factory:ruled'], { state: 'closed' }),
+    ]);
+    expect(h.refill).toEqual({ ruled: [20, 31], triaged: [30], awaitingRuling: [21, 40] });
+  });
+
+  it('names building issues already merged to dev, and no others', () => {
+    const h = queueHealth([
+      issue(50, ['factory:building', 'status:in-dev']),
+      issue(51, ['factory:building', 'status:in-progress']),
+      issue(52, ['status:in-dev']),
+    ]);
+    expect(h.staleBuilding).toEqual([50]);
+  });
+
+  it('names every label contradiction, with why, and passes a consistent issue (the lead, 17 Dec)', () => {
+    const c = contradictionsOf([
+      issue(64, ['factory:ready-to-build', 'factory:awaiting-ruling']),
+      issue(61, ['status:in-dev', 'factory:building']),
+      issue(62, ['status:done', 'status:in-progress']),
+      issue(63, ['status:in-progress', 'factory:triaged']),
+      issue(65, ['factory:building', 'status:in-progress', 'lock:main-ts']),
+      issue(66, ['status:in-dev']),
+    ]);
+    expect(c).toEqual([
+      { issue: 61, why: 'status:in-dev but still factory:building' },
+      { issue: 62, why: 'status:done but still status:in-progress' },
+      { issue: 63, why: 'status:in-progress but also factory:triaged' },
+      { issue: 64, why: 'factory:ready-to-build but also factory:awaiting-ruling' },
+    ]);
+  });
+
+  it('passes work in hand that waits on a ruling or is a design being written (GH-2068, GH-2176 on 17 Dec)', () => {
+    expect(NOT_STARTED).toEqual(['factory:intake', 'factory:triaged', 'factory:ruled', 'factory:ready-to-build']);
+    expect(contradictionsOf([issue(67, ['status:in-progress', 'factory:awaiting-ruling']), issue(68, ['status:in-progress', 'factory:designing'])])).toEqual([]);
+    expect(contradictionsOf([issue(69, ['status:in-progress', 'factory:ruled'])])).toEqual([{ issue: 69, why: 'status:in-progress but also factory:ruled' }]);
+  });
+
+  it('names who holds each lock: in-work issues only, never a ready one (it holds nothing yet)', () => {
+    const work = ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'];
+    expect(
+      locksHeld(
+        [
+          issue(72, ['factory:in-review', 'lock:main-ts', 'lock:en-json']),
+          issue(71, ['factory:building', 'lock:main-ts']),
+          issue(73, ['factory:ready-to-build', 'lock:main-ts']),
+          issue(74, ['factory:triaged', 'lock:golden-hash']),
+        ],
+        work,
+      ),
+    ).toEqual({ 'lock:en-json': [72], 'lock:main-ts': [71, 72] });
+  });
+
+  it('carries the building count, the contradictions and the locks in the health report', () => {
+    const h = queueHealth([issue(80, ['factory:building', 'lock:main-ts', 'status:in-progress']), issue(81, ['factory:building', 'status:in-dev'])]);
+    expect(h.building).toBe(2);
+    expect(h.contradictions).toEqual([{ issue: 81, why: 'status:in-dev but still factory:building' }]);
+    expect(h.locks).toEqual({ 'lock:main-ts': [80] });
+  });
+
+  it('refuses a floor that is not a positive integer', () => {
+    expect(() => queueHealth([], { floor: 0 })).toThrow(/positive integer/);
+    expect(() => queueHealth([], { floor: Number('x') })).toThrow(/positive integer/);
   });
 });

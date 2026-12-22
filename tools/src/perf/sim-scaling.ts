@@ -46,6 +46,12 @@
 //   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=150,300,600,1000,1500
 //   npx tsx tools/src/perf/sim-scaling.ts --ticks=60 --warmup=10
 //   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,400,600 --scene=converge --runs=3 --map=qarn_hadid
+//   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,400 --ticks=200 --warmup=20 --select-target
+//
+// --select-target (GH-2276) also wraps `selectTarget`, stepCombat's per-shooter, per-slot target scan (the second O(N^2) scan
+// in scaling-debts.md), and prints its time, its share of the tick and its calls per tick after the table. It is opt-in
+// because the wrapper sits on a call made once per shooter and weapon slot every tick (hundreds a tick at 300 units), so it
+// adds its own timer cost to the tick it measures; run without the flag for the tick figure, with it for the share.
 //
 // --scene=converge (GH-1360 S0, spec section 4) is the GH-421 stress scene: every living ground unit is ordered to ONE
 // point (`exact`: no formation slots, the worst case for the separation rule) and timed over --ticks after --warmup.
@@ -58,8 +64,6 @@
 // count, load average, date and backend (`CPU only`), and closes with the load average at the end. Quote both with
 // any figure taken from it.
 
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { FlowField, fx, type Sim, type TunnelRouteJson } from '@lions/sim';
 import type { maps } from '@lions/data/content';
 import {
@@ -72,12 +76,13 @@ import {
   type SampleStats,
 } from './three-units';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions, type ConditionsEnv } from './capture-conditions';
+import { isMain } from '../../is-main.mjs';
 
 // ============================================================================
 // CLI args
 // ============================================================================
 
-function parseArgs(argv: readonly string[]): { checkpoints: number[]; ticks: number; warmup: number; maxRoutes: boolean; scene: 'none' | 'converge'; runs: number; map: string | undefined } {
+export function parseArgs(argv: readonly string[]): { checkpoints: number[]; ticks: number; warmup: number; maxRoutes: boolean; scene: 'none' | 'converge'; runs: number; map: string | undefined; selectTarget: boolean } {
   const flags = new Map(
     argv
       .filter((a) => a.startsWith('--'))
@@ -97,7 +102,7 @@ function parseArgs(argv: readonly string[]): { checkpoints: number[]; ticks: num
   if (sceneArg !== 'none' && sceneArg !== 'converge') throw new Error(`--scene must be converge (or absent), got ${sceneArg}`);
   const runs = Number.parseInt(flags.get('runs') ?? '1', 10);
   if (!(runs >= 1)) throw new Error(`--runs must be 1 or more, got ${flags.get('runs')}`);
-  return { checkpoints, ticks, warmup, maxRoutes, scene: sceneArg, runs, map: flags.get('map') };
+  return { checkpoints, ticks, warmup, maxRoutes, scene: sceneArg, runs, map: flags.get('map'), selectTarget: flags.has('select-target') };
 }
 
 // ============================================================================
@@ -136,6 +141,9 @@ const PHASES = [
  *  split into "pairwise scan" (total minus these two) and these two by
  *  name. */
 const DETECTION_SUBSCANS = ['trailStrengthFor', 'markerSeeingRoute'] as const;
+
+/** GH-2276: the combat scan `--select-target` times (one name, so the spec can pin that the method still exists). */
+export const TARGET_SCAN = 'selectTarget';
 
 interface Instrumentation {
   totals: Map<string, number>;
@@ -192,6 +200,8 @@ interface CheckpointReport {
   tick: SampleStats;
   phases: PhaseReport[];
   detectionPairwiseAvgMs: number;
+  /** `--select-target` only: selectTarget's average ms per tick and calls per tick; absent without the flag. */
+  selectTarget?: { avgMs: number; callsPerTick: number };
   trailStrengthAvgMs: number;
   markerSeeingRouteAvgMs: number;
   flowFieldComputeAvgMs: number;
@@ -257,7 +267,7 @@ export function simScalingConditions(env: ConditionsEnv = NODE_ENV): string[] {
 async function main(): Promise<void> {
   for (const line of simScalingConditions()) console.log(line);
   console.log('');
-  const { checkpoints, ticks: timedTicks, warmup, maxRoutes, scene, runs, map: mapArg } = parseArgs(process.argv.slice(2));
+  const { checkpoints, ticks: timedTicks, warmup, maxRoutes, scene, runs, map: mapArg, selectTarget } = parseArgs(process.argv.slice(2));
   const capacity = checkpoints[checkpoints.length - 1] + 100;
 
   const world = mapArg === undefined ? buildWorld(capacity) : buildWorld(capacity, mapArg as keyof typeof maps);
@@ -309,6 +319,17 @@ async function main(): Promise<void> {
   const simProto = Object.getPrototypeOf(sim) as object;
   const phaseInstr = instrument(simProto, PHASES);
   const subscanInstr = instrument(simProto, DETECTION_SUBSCANS);
+  // GH-2276: selectTarget, timed and counted, only on request (see the header: the wrapper's own cost lands in the tick).
+  const targetInstr = selectTarget ? instrument(simProto, [TARGET_SCAN]) : null;
+  const targetCalls = { count: 0 };
+  if (targetInstr !== null) {
+    const record = simProto as Record<string, (...a: unknown[]) => unknown>;
+    const timed = record[TARGET_SCAN];
+    record[TARGET_SCAN] = function (this: unknown, ...args: unknown[]): unknown {
+      targetCalls.count++;
+      return timed.apply(this, args);
+    };
+  }
   const flowFieldInstr = instrument(FlowField.prototype as object, ['compute']);
   const flowFieldCalls = { count: 0 };
   {
@@ -337,6 +358,8 @@ async function main(): Promise<void> {
     for (const t of phaseInstr.totals.keys()) phaseInstr.totals.set(t, 0);
     for (const t of subscanInstr.totals.keys()) subscanInstr.totals.set(t, 0);
     flowFieldCalls.count = 0;
+    if (targetInstr !== null) targetInstr.totals.set(TARGET_SCAN, 0);
+    targetCalls.count = 0;
 
     const samples: number[] = new Array<number>(timedTicks);
     for (let i = 0; i < timedTicks; i++) {
@@ -366,6 +389,7 @@ async function main(): Promise<void> {
       markerSeeingRouteAvgMs: markerTotal / timedTicks,
       flowFieldComputeAvgMs: flowFieldTotal / timedTicks,
       flowFieldComputeCalls: flowFieldCalls.count,
+      ...(targetInstr !== null ? { selectTarget: { avgMs: (targetInstr.totals.get(TARGET_SCAN) ?? 0) / timedTicks, callsPerTick: targetCalls.count / timedTicks } } : {}),
     });
   }
 
@@ -395,6 +419,7 @@ async function main(): Promise<void> {
 
   phaseInstr.restore();
   subscanInstr.restore();
+  targetInstr?.restore();
   flowFieldInstr.restore();
 
   // -------------------------------------------------------------- report
@@ -416,6 +441,18 @@ async function main(): Promise<void> {
     console.log(
       `| ${r.target} | ${r.living} | ${r.tick.avgMs.toFixed(2)} | ${r.tick.p95Ms.toFixed(2)} | ${r.tick.maxMs.toFixed(2)} | ${r.detectionPairwiseAvgMs.toFixed(3)} | ${r.trailStrengthAvgMs.toFixed(3)} | ${r.markerSeeingRouteAvgMs.toFixed(3)} | ${combat.avgMs.toFixed(3)} | ${movement.avgMs.toFixed(3)} | ${projectiles.avgMs.toFixed(3)} | ${r.flowFieldComputeAvgMs.toFixed(3)} (${r.flowFieldComputeCalls}) |${crossed}`
     );
+  }
+  if (selectTarget) {
+    console.log('');
+    console.log('--select-target: selectTarget (both scans, the focus check included), inside stepCombat; the tick includes the wrapper\'s own timer cost:');
+    console.log('| target | living | selectTarget ms/tick | share of tick | share of stepCombat | calls/tick | us/call |');
+    console.log('|---|---|---|---|---|---|---|');
+    for (const r of reports) {
+      const st = r.selectTarget;
+      if (st === undefined) continue;
+      const combat = r.phases.find((p) => p.name === 'stepCombat')?.avgMs ?? 0;
+      console.log(`| ${r.target} | ${r.living} | ${st.avgMs.toFixed(3)} | ${((100 * st.avgMs) / r.tick.avgMs).toFixed(1)}% | ${combat > 0 ? ((100 * st.avgMs) / combat).toFixed(1) : '-'}% | ${st.callsPerTick.toFixed(0)} | ${st.callsPerTick > 0 ? ((1000 * st.avgMs) / st.callsPerTick).toFixed(2) : '-'} |`);
+    }
   }
   if (scene === 'converge') {
     console.log('');
@@ -445,7 +482,7 @@ async function main(): Promise<void> {
   console.log(`Load average at the end: ${formatLoad(NODE_ENV)}`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err: unknown) => {
+if (isMain(import.meta.url, process.argv[1])) main().catch((err: unknown) => {
   console.error(err);
   process.exitCode = 1;
 });

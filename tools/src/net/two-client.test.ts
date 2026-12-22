@@ -8,6 +8,7 @@ import { LockstepClock, applyFrame, canonicalOrder, cleanCommand, matchDigest, t
 import { missionWorld } from '../mission-harness';
 import { buildWorld } from '../../../packages/app/src/net/versus-world.test-helper';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
+import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { buildMatchWorld, matchTick } from '../../../packages/app/src/net/match-world';
 import { harnessTick } from './agent-client';
@@ -142,7 +143,7 @@ describe('versus: two sides, one frame stream', () => {
     const w = buildWorld(MAP);
     if (formed) for (const f of formations) w.sim.addFormationType(f);
     const anchors = versusAnchors(w.map);
-    const { bySide } = versusSpawns(w.sim, w.typeOf, anchors);
+    const { bySide } = versusSpawns(w.sim, w.typeOf, anchors, undefined, undefined, [undefined, undefined], roomReserved(w.map, ['kdf', 'kdf']));
     return { ...w, anchors, bySide };
   }
 

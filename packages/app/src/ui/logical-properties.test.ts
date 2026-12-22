@@ -45,6 +45,8 @@ const PHYSICAL_OFFSET_OK = new Set([
   '.rl-net-score',
   '.rl-net-points',
   '.rl-arena-strip',
+  // GH-2062: the replay viewer's bar, over the top of the battlefield and centred like the arena strip (`left: 50%` + `translateX(-50%)`).
+  '.rl-replay-bar',
   // GH-1413 G1: the software-rendering line, fixed at the viewport's foot and centred by `left: 50%` + `translateX(-50%)`.
   '.rl-software-hint',
 ]);

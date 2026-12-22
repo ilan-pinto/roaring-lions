@@ -39,9 +39,13 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import part_image  # noqa: E402  (GH-1905: the image that survives into the GLB)
 DEFAULT_OUT = os.path.join(REPO, "art", "parts", "grenade_launcher")
 
 #: Overall length, butt plate to muzzle collar, metres. Real: 0.78 m extended.
@@ -169,16 +173,16 @@ def _make_object(bm):
 
 def _material(ob):
     n = 128
-    img = bpy.data.images.new("grenade_launcher_color", n, n, alpha=False)
     px = []
     for j in range(n):
         for i in range(n):
             sw = (i * 2 // n) + 2 * (j * 2 // n)
             r, g, b = SWATCH[sw]
             px += [r, g, b, 1.0]
-    img.pixels = px
-    img.update()
-    img.colorspace_settings.name = "sRGB"
+    # GH-1905: through part_image, which sets the colourspace BEFORE the pixels, saves a PNG and packs it (this
+    # script used to set it after them, which regenerated the image black and left nothing to pack).
+    img = part_image.swatch_image("grenade_launcher_color", np.array(px, dtype=np.float32).reshape(n, n, 4),
+                                  "grenade_launcher")
     mat = bpy.data.materials.new("grenade_launcher")
     mat.use_nodes = True
     tree = mat.node_tree
@@ -200,22 +204,29 @@ def main():
     bm = build()
     ob = _make_object(bm)
     img = _material(ob)
-    # pack the swatch image so the .blend is self-contained
-    img.pack()
+    # the swatch image is packed (part_image.swatch_image), so the .blend is self-contained
     xs = [v.co.x for v in ob.data.vertices]
     ys = [v.co.y for v in ob.data.vertices]
     zs = [v.co.z for v in ob.data.vertices]
     print(f"[grenade_launcher] {len(ob.data.polygons)} tris, x {min(xs):.3f}..{max(xs):.3f} "
           f"y {min(ys):.3f}..{max(ys):.3f} z {min(zs):.3f}..{max(zs):.3f}")
     blend = os.path.join(out_dir, "grenade_launcher.blend")
-    bpy.ops.wm.save_as_mainfile(filepath=blend)
     bpy.ops.object.select_all(action="DESELECT")
     ob.select_set(True)
     bpy.context.view_layer.objects.active = ob
     glb = os.path.join(out_dir, "grenade_launcher.glb")
-    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=True,
+    # GH-1905: written beside the target, re-read, and kept only if its base-colour image is not black.
+    tmp_glb = os.path.join(out_dir, ".grenade_launcher.tmp.glb")
+    bpy.ops.export_scene.gltf(filepath=tmp_glb, export_format="GLB", use_selection=True,
                               export_image_format="AUTO", export_materials="EXPORT",
                               export_apply=True)
+    try:
+        part_image.refuse_black_glb(tmp_glb, "grenade_launcher")
+    except SystemExit:
+        os.remove(tmp_glb)
+        raise
+    os.replace(tmp_glb, glb)
+    bpy.ops.wm.save_as_mainfile(filepath=blend)
     print(f"[grenade_launcher] wrote {glb} ({os.path.getsize(glb)} bytes) and {blend}")
 
 

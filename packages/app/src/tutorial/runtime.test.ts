@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { tutorials } from '@lions/data';
+import { buildMissionWorld, plainInputs } from '../net/mission-game.test-helper';
 import type { FireState } from '../ui/fire-state';
 import {
   advance,
+  fieldCensus,
   initTutorial,
   matches,
   productionInputs,
@@ -490,5 +493,140 @@ describe('production (GH-184)', () => {
     expect(s.done).toBe(false);
     feed(false, 4);
     expect(s.done).toBe(true);
+  });
+});
+
+describe('the field predicate (GH-1408)', () => {
+  const none: PredicateJson = { kind: 'field', enemies: 'none', spawned: 5 };
+  const census = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+
+  it('matches only an empty field that was fielded in full', () => {
+    expect(matches(none, census(0, 5), 0, 0)).toBe(true);
+    expect(matches(none, census(0, 9), 0, 0)).toBe(true);
+    expect(matches(none, census(1, 5), 0, 0)).toBe(false);
+    expect(matches(none, census(0, 4), 0, 0)).toBe(false);
+  });
+
+  it('defaults to one enemy fielded, and matches nothing that names nothing', () => {
+    expect(matches({ kind: 'field', enemies: 'none' }, census(0, 1), 0, 0)).toBe(true);
+    expect(matches({ kind: 'field', enemies: 'none' }, census(0, 0), 0, 0)).toBe(false);
+    expect(matches({ kind: 'field' }, census(0, 9), 0, 0)).toBe(false);
+  });
+
+  it('hears only a field input', () => {
+    expect(matches(none, { kind: 'tick' }, 0, 1e9)).toBe(false);
+  });
+
+  it('fieldCensus counts side 1 only, and a dead man still counts as fielded', () => {
+    // Entities: 0 ours alive, 1 enemy alive, 2 enemy dead, 3 civilian (side 2) alive, 4 enemy alive.
+    const side = [0, 1, 1, 2, 1];
+    const alive = [1, 1, 0, 1, 1];
+    expect(fieldCensus(side, alive, 5)).toEqual({ kind: 'field', alive: 2, spawned: 3 });
+    // `count` bounds the scan: the column may be longer than the entities in use.
+    expect(fieldCensus(side, alive, 2)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
+    expect(fieldCensus([], [], 0)).toEqual({ kind: 'field', alive: 0, spawned: 0 });
+  });
+
+  it('fieldCensus does not count a man who is down as alive: he is out of the fight, though he still counts as fielded (GH-2683)', () => {
+    // Entities: 0 ours, 1 enemy fighting, 2 enemy down (wounded, `sim.isDown`), 3 enemy dead.
+    const side = [0, 1, 1, 1];
+    const alive = [1, 1, 1, 0];
+    const down = (i: number): boolean => i === 2;
+    expect(fieldCensus(side, alive, 4, down)).toEqual({ kind: 'field', alive: 1, spawned: 3 });
+    // Only a down man left: the field is empty of anyone who can be fired on.
+    expect(fieldCensus([1, 1], [1, 0], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 0, spawned: 2 });
+    // A down man of the player's own side is no business of the census.
+    expect(fieldCensus([0, 1], [1, 1], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
+  });
+});
+
+describe('an all_of child the field census marked is re-read on every census, not latched (GH-2683)', () => {
+  const steps: StepJson[] = [
+    {
+      id: 'beat',
+      await: {
+        kind: 'all_of',
+        of: [
+          { kind: 'intent', intent: 'halt' },
+          { kind: 'any_of', of: [{ kind: 'mission', event: 'roe' }, { kind: 'field', enemies: 'none', spawned: 2 }] },
+        ],
+      },
+    },
+    { id: 'next', await: { kind: 'elapsed_s', seconds: 999 } },
+  ];
+  const census = (alive: number, spawned: number): TutorialInput => ({ kind: 'field', alive, spawned });
+  const halt: TutorialInput = { kind: 'intent', intent: { kind: 'halt', ids: [1] } };
+
+  it('a later spawn that puts an enemy back takes the field mark away, so the halt that follows does not release', () => {
+    let s = initTutorial(steps, 0);
+    s = advance(s, census(0, 2), 100);
+    s = advance(s, census(1, 3), 200); // a later spawn: one enemy alive again
+    s = advance(s, halt, 300);
+    expect(s.index).toBe(0);
+    // Field empty again: released on that census, the halt having latched.
+    s = advance(s, census(0, 3), 400);
+    expect(s.index).toBe(1);
+  });
+
+  it('a field mark still holds across the inputs between two censuses, so the halt after an empty census releases', () => {
+    let s = initTutorial(steps, 0);
+    s = advance(s, census(0, 2), 100);
+    s = advance(s, { kind: 'tick' }, 150);
+    s = advance(s, halt, 200);
+    expect(s.index).toBe(1);
+  });
+
+  it('a mark the roe event set is latched as before: a census with an enemy alive does not take it away', () => {
+    let s = initTutorial(steps, 0);
+    s = advance(s, { kind: 'mission', event: { kind: 'roe', tick: 1, penalty: 4, reason: 'x', score: 96 } }, 100);
+    s = advance(s, census(3, 5), 200);
+    s = advance(s, halt, 300);
+    expect(s.index).toBe(1);
+  });
+});
+
+// GH-2077 (Onboarding D5a): the "take command" beat. A cold tester's play found that the beat cleared on a click that took command of
+// nothing, or of the recon drone: it awaited ANY `select` intent, and a click on empty ground is a `select` of no one. Run here on the
+// SHIPPED step data and the real tutorial world (the ids and types the boot builds), so the exact input the battlefield feeds is the one tested.
+describe('the shipped "take command" beat (GH-2077)', () => {
+  const tutorial = tutorials.beit_sahwan_0 as unknown as { steps: StepJson[] };
+  const world = buildMissionWorld({ missionId: 'beit_sahwan_0_tutorial', seed: 1, inputs: plainInputs() });
+  const typeOf = (id: number): string => world.sim.unitTypes[world.sim.state.typeIdx[id]].id;
+  const ids = (type: string): number[] => world.side0.filter((i) => typeOf(i) === type);
+  const [squad] = ids('inf_squad');
+  const [drone] = ids('recon_drone');
+  const at = (index: number) => ({ ...initTutorial(tutorial.steps, 0), index });
+  const click = (selected: number[]): TutorialInput => ({ kind: 'intent', intent: { kind: 'select', ids: selected, via: 'click' }, typeIdOf: typeOf });
+
+  it('stands on the real world: one rifle squad and the recon drone, both ours', () => {
+    expect(tutorial.steps[1].id).toBe('take_command');
+    expect(squad).toBeDefined();
+    expect(drone).toBeDefined();
+    expect(squad).not.toBe(drone);
+  });
+
+  it('is cleared by selecting the rifle squad, alone or with the drone (a box)', () => {
+    expect(advance(at(1), click([squad]), 1000).index).toBe(2);
+    expect(advance(at(1), click([squad, drone]), 1000).index).toBe(2);
+  });
+
+  it('is NOT cleared by a click on empty ground (no one selected)', () => {
+    expect(advance(at(1), click([]), 1000).index).toBe(1);
+  });
+
+  it('is NOT cleared by selecting the recon drone alone', () => {
+    expect(advance(at(1), click([drone]), 1000).index).toBe(1);
+  });
+
+  it('is not cleared when the caller cannot say what was selected (no type lookup): a gate that cannot tell does not open', () => {
+    const blind: TutorialInput = { kind: 'intent', intent: { kind: 'select', ids: [squad], via: 'click' } };
+    expect(advance(at(1), blind, 1000).index).toBe(1);
+  });
+
+  it('a wrong click does not spend the beat: the squad is still awaited, and the next right click clears it', () => {
+    let s = advance(at(1), click([]), 1000);
+    s = advance(s, click([drone]), 2000);
+    expect(s.index).toBe(1);
+    expect(advance(s, click([squad]), 3000).index).toBe(2);
   });
 });

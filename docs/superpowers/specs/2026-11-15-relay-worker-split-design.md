@@ -147,7 +147,9 @@ A Durable Object namespace belongs to a script and a class name. Binding `ROOMS`
 rooms alive today are in the game Worker's namespace, and `idFromName(code)` in the new one is a different object. The cut therefore
 **ends every room that is open at the moment the game Worker deploys with the new binding**: its seats reconnect to a code the new namespace
 has never heard of, and get the answer an absent room already gives (the upgrade's `ended` frame, or `no such room`; GH-559 H-1). A match
-in progress is lost, and its match record is not written. The lead's ruling accepts this while players are a handful: it is not "zero
+in progress is lost, and its match record is not written. **Corrected after the 29 Nov staging run (GH-1995): an open room MAY end at the cut, not every one does.** The
+run's open pre-cut match was not ended by the deploy: its sockets stayed on the game Worker's own class, now `ROOMS_LEGACY`, and the cut changes only where a seat's NEXT
+request goes (`docs/agent-notes/relay-split.md`, section 4.2 step 2). The paragraph is the design's expectation, kept as written. The lead's ruling accepts this while players are a handful: it is not "zero
 downtime", it is one deliberate drop, at an hour chosen so that it is usually nobody's match.
 
 There is no drain, no second lookup and no wait. A code is looked up in exactly one namespace, the one `roomsOf(env)` returns (§4).
@@ -323,15 +325,26 @@ The first draft recommended the drain for D-R1; the ruling supersedes it, and §
 
 ## 12. Platform facts to confirm before the lead acts
 
-These are what I believe from the documentation and the repository; none is something an agent can test here.
+These are what I believed from the documentation and the repository; none is something an agent can test here. **The lead's staging run of 29 Nov
+2026 (GH-1397's staging comment; the run-book is `docs/agent-notes/relay-split.md`, section 4.2) answered some of them: each fact below carries its result,
+marked observed, from the code, or unverified with the run that would settle it (GH-1995).**
 
 1. A Durable Object binding with `script_name` reaches a class hosted by another Worker, and the hosting Worker must exist first.
+   **Staging 29 Nov: the first half observed** (a new room's `room/create` and `room/join` reached the staging relay; the production smoke the same day
+   reached `roaring-lions-relay`). The relay was deployed first, as written; that a game deploy without it fails was not tried (unverified).
 2. An established WebSocket to an object is **not** dropped when the *calling* Worker is redeployed. This is the measurement of §8.4 step 2, and the whole
    premise of the change. If it is false, the split buys nothing and the lead should hear that at the first staging run, before P1.
+   **Staging 29 Nov: observed, PASSED.** A game-Worker-only deploy (`--var GH1397_RUN:2`) in the middle of a relay match left both seats connected and play continuing.
 3. Deploying a Worker whose bundle is unchanged can still create a new version and restart its objects (the reason for D-R5's watch paths).
+   **Staging 29 Nov: unverified, and the run points against its consequence.** It did not deploy an unchanged bundle. A relay-only `--var` deploy did NOT
+   drop the relay's sockets (run-book step 4.2.5, observed). Whether a deploy that changes the relay's code drops them is unanswered; the run is in
+   `relay-split.md`, step 4.2.5. The watch paths stay: dropping one risks a relay that does not redeploy when its code changes, which is worse than a redeploy that restarts nothing.
 4. `transferred_classes` semantics for SQLite-backed classes with live objects (§5.4); and that a Worker may bind its own class as `ROOMS_LEGACY` while `ROOMS` binds the same class name in another script (§4), which the staging rehearsal of §8.4 step 6 confirms.
+   **Staging 29 Nov: the second half observed** (the game Worker deployed with `ROOMS` on the relay and `ROOMS_LEGACY` on its own class; with `ROOMS_NEW=0` a new
+   room did not reach the relay). `transferred_classes` was not exercised (unverified; the design does not use it).
 5. Workers Builds supports per-project deploy commands and build watch paths on a monorepo.
-6. The Free plan's limits (one invocation's 50 D1 queries, 100,000 requests a day, the Durable Object duration allowance) apply per Worker invocation
+   **Staging 29 Nov: not answered.** The staging run used `wrangler` by hand, and the production game deploy was by hand too (Workers Builds was out of build minutes); unverified.
+6. **Staging 29 Nov: not answered.** The Free plan's limits (one invocation's 50 D1 queries, 100,000 requests a day, the Durable Object duration allowance) apply per Worker invocation
    or per account as before; the relay's own D1 writes now run in the object's invocation, not in a Worker invocation (a mild gain for the cron budget of GH-1432).
 
 ## 13. How it slices (the rulings are in; the R slices may start)

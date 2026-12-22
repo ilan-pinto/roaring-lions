@@ -932,15 +932,36 @@ export function weldExactVertices(geometry: THREE.BufferGeometry): THREE.BufferG
  * per spawned unit. Returns `null` if a merge fails, and the caller falls
  * back to one silhouette per mesh.
  */
+/** True for the one mesh a team's role meshes were merged into (`role-merge.ts` marks it with `rl_merged_parts`). */
+function isRoleMerged(mesh: THREE.Mesh): boolean {
+  return (mesh.userData as { rl_merged_parts?: unknown }).rl_merged_parts !== undefined;
+}
+
 function silhouetteGeometryFor(group: readonly THREE.Mesh[]): THREE.BufferGeometry | null {
   const sources = group.map((m) => m.geometry);
   const cached = mergedGeometryCache.get(sources[0]);
   if (cached && cached.sources.length === sources.length && cached.sources.every((g, i) => g === sources[i])) {
     return cached.merged;
   }
+  const shell = buildSilhouetteShell(group, sources);
+  if (!shell) return null;
+  mergedGeometryCache.set(sources[0], { sources, merged: shell });
+  return shell;
+}
+
+/**
+ * The shell for `group`, drawn from `sources` (one geometry per member, in order) rather than from the members' own. The members
+ * supply only their local matrix and kind. `silhouetteGeometryFor` passes their own geometries; `bentShellFor` passes a barrel's
+ * bent one. Not cached here.
+ */
+function buildSilhouetteShell(group: readonly THREE.Mesh[], sources: readonly THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   const names = silhouetteAttributes(group[0]);
   let shell: THREE.BufferGeometry | null;
-  if (group.length === 1) {
+  // GH-2066: a team's role meshes are ONE skinned mesh (`role-merge.ts`), so its group has one member. It is the merged group's
+  // twin, not a single body's: it takes the clone-and-weld path below, or its shell would share the body's unwelded vertices and
+  // draw every repeated corner of a Meshy figure again (`mortar_team` 106,367 against 19,531, GH-1788). The shell then is the
+  // one the role meshes made, triangle for triangle (`role-merge.test.ts` compares them).
+  if (group.length === 1 && !isRoleMerged(group[0])) {
     shell = new THREE.BufferGeometry();
     for (const name of names) {
       const attr = sources[0].getAttribute(name);
@@ -950,14 +971,14 @@ function silhouetteGeometryFor(group: readonly THREE.Mesh[]): THREE.BufferGeomet
     if (sources[0].index) shell.setIndex(sources[0].index);
   } else {
     const cleaned: THREE.BufferGeometry[] = [];
-    for (const mesh of group) {
+    for (const [k, mesh] of group.entries()) {
       const g = new THREE.BufferGeometry();
       for (const name of names) {
-        const attr = mesh.geometry.getAttribute(name);
+        const attr = sources[k].getAttribute(name);
         if (!attr) return null;
         g.setAttribute(name, attr.clone());
       }
-      const index = mesh.geometry.index;
+      const index = sources[k].index;
       if (index) g.setIndex(index.clone());
       if (!(mesh as THREE.SkinnedMesh).isSkinnedMesh) {
         mesh.updateMatrix();
@@ -977,8 +998,104 @@ function silhouetteGeometryFor(group: readonly THREE.Mesh[]): THREE.BufferGeomet
     SILHOUETTE_EXPAND_ATTRIBUTE,
     new THREE.BufferAttribute(smoothedOutwardNormals(shell), 3)
   );
-  mergedGeometryCache.set(sources[0], { sources, merged: shell });
   return shell;
+}
+
+/**
+ * GH-2450: a body mesh that is DRAWN bent (the knocked-out gun, `gun-out.ts`) must be outlined bent. A hook, registered by the
+ * module that knows the bend, answers for a group's members, in order: the geometry the outline should be cut from instead of the
+ * member's own, or null for a member that is not bent. It returns null (not an array) when nothing in the group bends.
+ * A hook rather than an import, because `gun-out.ts` imports this module.
+ */
+export type SilhouetteVariantHook = (
+  group: readonly THREE.Mesh[],
+  sources: readonly THREE.BufferGeometry[]
+) => ReadonlyArray<THREE.BufferGeometry | null> | null;
+
+let variantHook: SilhouetteVariantHook | null = null;
+
+/** Registers the one variant hook (idempotent: the last registration wins). */
+export function registerSilhouetteVariantHook(hook: SilhouetteVariantHook | null): void {
+  variantHook = hook;
+}
+
+/**
+ * The bent shell of a group, cached on the group's FIRST original geometry (template-owned, shared by every clone, like
+ * `mergedGeometryCache`) and checked against ALL of them. A separate map from the straight shell's: a bent build must never
+ * evict the straight one, or a healthy twin spawned after a knock-out would rebuild its outline.
+ */
+const variantShellCache = new WeakMap<
+  THREE.BufferGeometry,
+  { sources: readonly THREE.BufferGeometry[]; shell: THREE.BufferGeometry }
+>();
+
+/** True while every attribute and index `geometry` would be read for is still in the heap (a held template lets go of them). */
+function hasArrays(geometry: THREE.BufferGeometry, names: readonly string[]): boolean {
+  for (const name of names) {
+    const a = geometry.getAttribute(name) as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!a) return false;
+    const arr = (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+      ? (a as THREE.InterleavedBufferAttribute).data.array
+      : (a as THREE.BufferAttribute).array;
+    if (arr === null || arr === undefined) return false;
+  }
+  const index = geometry.index;
+  return index === null || (index.array as unknown) !== null;
+}
+
+/**
+ * The shell for `group` with its bent members substituted, built once per source set and shared, or null: no hook, nothing in the
+ * group bends, or a held template has already let go of the arrays it would be cut from (then the outline stays straight, as it
+ * did before GH-2450; `prepareMeshSilhouettes` builds it before the release, so a shipped hull is never in that case).
+ * `originals` are the members' geometries as the template shipped them, never the live (bent) ones.
+ */
+function bentShellFor(group: readonly THREE.Mesh[], originals: readonly THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+  const cached = variantShellCache.get(originals[0]);
+  if (cached && cached.sources.length === originals.length && cached.sources.every((g, i) => g === originals[i])) return cached.shell;
+  if (!variantHook) return null;
+  // Every member's arrays are read by the merge (and the barrel's by the bend): a released set is answered BEFORE the hook clones one.
+  const names = silhouetteAttributes(group[0]);
+  if (!originals.every((g) => hasArrays(g, names))) return null;
+  const subs = variantHook(group, originals);
+  if (!subs || !subs.some((g) => g !== null)) return null;
+  const geoms = originals.map((g, i) => subs[i] ?? g);
+  const shell = buildSilhouetteShell(group, geoms);
+  if (!shell) return null;
+  variantShellCache.set(originals[0], { sources: originals, shell });
+  return shell;
+}
+
+/** What a silhouette was cut from: its body group, those bodies' geometries at attach time, and the straight shell it started with. */
+interface SilhouetteRecord {
+  readonly group: readonly THREE.Mesh[];
+  readonly originals: readonly THREE.BufferGeometry[];
+  readonly straight: THREE.BufferGeometry;
+}
+/** By silhouette mesh. */
+const recordOfSilhouette = new WeakMap<THREE.Mesh, SilhouetteRecord>();
+/** By body mesh: the silhouette that outlines it. */
+const silhouetteOfBody = new WeakMap<THREE.Mesh, THREE.Mesh>();
+
+/**
+ * Points the silhouette that outlines `body` at the bent shell (`bent` true) or back at the straight one it was attached with.
+ * Called by `applyGunOut` right after it swaps the body's own geometry. Presentation only; the silhouette's material, order,
+ * transform and draw call are untouched, so the draw count is the same and the outline keeps its constant screen width and its
+ * per-frame depth bias. Returns whether the silhouette now draws what was asked: false when `body` has no silhouette (not
+ * attached yet, or detached) or no bent shell could be built (the outline then stays straight).
+ */
+export function swapSilhouetteVariant(body: THREE.Mesh, bent: boolean): boolean {
+  const silhouette = silhouetteOfBody.get(body);
+  if (!silhouette) return false;
+  const record = recordOfSilhouette.get(silhouette);
+  if (!record) return false;
+  if (!bent) {
+    silhouette.geometry = record.straight;
+    return true;
+  }
+  const shell = bentShellFor(record.group, record.originals);
+  if (!shell) return false;
+  silhouette.geometry = shell;
+  return true;
 }
 
 /** Marker every silhouette object carries, so a second `attachMeshSilhouette`
@@ -997,6 +1114,75 @@ interface SilhouetteUserData {
 /** True for an object this module created. */
 export function isSilhouette(o: THREE.Object3D): boolean {
   return (o.userData as SilhouetteUserData).rl_silhouette === true;
+}
+
+/** The groups of body meshes under `root` that share one silhouette each (see `canShareSilhouette`). */
+function silhouetteGroups(root: THREE.Object3D): THREE.Mesh[][] {
+  // Collect first, add after: adding a child mid-`traverse` would have the
+  // traversal walk into the silhouettes it is still creating.
+  const sources: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.parent) return;
+    const data = mesh.userData as SilhouetteUserData;
+    // Neither a silhouette nor a body that already has one: a second call on
+    // the same subtree (a re-attach after a template reload, say) must not
+    // double the draw calls, and a silhouette of a silhouette is nonsense.
+    if (data.rl_silhouette === true || data.rl_has_silhouette === true) return;
+    sources.push(mesh);
+  });
+
+  // One silhouette per GROUP of body meshes that can share it, not one per
+  // body mesh -- see `mergedGeometryCache`'s own doc comment for the measured
+  // draw-call cost that makes this worth doing. Greedy grouping over the
+  // traversal order, which is stable for a given template.
+  const groups: THREE.Mesh[][] = [];
+  for (const mesh of sources) {
+    const existing = groups.find((g) => canShareSilhouette(g[0], mesh));
+    if (existing) existing.push(mesh);
+    else groups.push([mesh]);
+  }
+  return groups;
+}
+
+/**
+ * GH-2177: builds, for a TEMPLATE, the silhouette shells its clones will draw, and returns them. A shell is cached on its
+ * source geometries (`silhouetteGeometryFor`), which every clone of the template shares, so the first spawn used to build it
+ * from the body's arrays. That was fine while those arrays stayed in the heap; a template that gives them up after upload
+ * (`units/mesh-geometry-hold.ts`) must have its shells built BEFORE that, and this is the call. A clone's `attachMeshSilhouette`
+ * is then a cache hit and reads no array.
+ */
+export function prepareMeshSilhouettes(root: THREE.Object3D): THREE.BufferGeometry[] {
+  const shells: THREE.BufferGeometry[] = [];
+  for (const group of silhouetteGroups(root)) {
+    const merged = silhouetteGeometryFor(group);
+    // GH-2450: the bent twin of a group with a knocked-out-able barrel is cut NOW, while the arrays are in the heap, and cached.
+    // It is returned with the straight shells, so the hold arms it the same way (box and sphere now, arrays gone at its first upload).
+    const bent = bentShellFor(group, group.map((m) => m.geometry));
+    if (bent) shells.push(bent);
+    if (merged) {
+      shells.push(merged);
+      continue;
+    }
+    // The per-mesh fallback `attachMeshSilhouette` takes when a merge fails.
+    for (const mesh of group) {
+      const own = silhouetteGeometryFor([mesh]);
+      if (own) shells.push(own);
+    }
+  }
+  return shells;
+}
+
+/** The sphere a skinned silhouette over `group` is culled by: its bodies' own, which a held template computed once. */
+function groupBoundingSphere(group: readonly THREE.Mesh[]): THREE.Sphere | null {
+  let out: THREE.Sphere | null = null;
+  for (const mesh of group) {
+    const sphere = (mesh as THREE.SkinnedMesh).boundingSphere;
+    if (!sphere) return null;
+    if (out === null) out = sphere.clone();
+    else out.union(sphere);
+  }
+  return out;
 }
 
 /**
@@ -1023,30 +1209,7 @@ export function attachMeshSilhouette(
   root: THREE.Object3D,
   material: THREE.Material
 ): THREE.Mesh[] {
-  // Collect first, add after: adding a child mid-`traverse` would have the
-  // traversal walk into the silhouettes it is still creating.
-  const sources: THREE.Mesh[] = [];
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.parent) return;
-    const data = mesh.userData as SilhouetteUserData;
-    // Neither a silhouette nor a body that already has one: a second call on
-    // the same subtree (a re-attach after a template reload, say) must not
-    // double the draw calls, and a silhouette of a silhouette is nonsense.
-    if (data.rl_silhouette === true || data.rl_has_silhouette === true) return;
-    sources.push(mesh);
-  });
-
-  // One silhouette per GROUP of body meshes that can share it, not one per
-  // body mesh -- see `mergedGeometryCache`'s own doc comment for the measured
-  // draw-call cost that makes this worth doing. Greedy grouping over the
-  // traversal order, which is stable for a given template.
-  const groups: THREE.Mesh[][] = [];
-  for (const mesh of sources) {
-    const existing = groups.find((g) => canShareSilhouette(g[0], mesh));
-    if (existing) existing.push(mesh);
-    else groups.push([mesh]);
-  }
+  const groups = silhouetteGroups(root);
 
   const created: THREE.Mesh[] = [];
   for (const group of groups) {
@@ -1071,6 +1234,10 @@ export function attachMeshSilhouette(
         // `AnimationMixer` or bone hierarchy is created.
         skinnedClone.bindMode = skinnedSource.bindMode;
         skinnedClone.bind(skinnedSource.skeleton, skinnedSource.bindMatrix);
+        // GH-2177: a held template has computed its bodies' bounds and let go of the arrays a lazy one would be cut from.
+        // Absent (a body nobody held), the sphere stays null and three computes it at the first cull, as it always did.
+        const sphere = groupBoundingSphere(sub);
+        if (sphere) skinnedClone.boundingSphere = sphere;
         clone = skinnedClone;
       } else {
         clone = new THREE.Mesh(geometry, material);
@@ -1095,6 +1262,8 @@ export function attachMeshSilhouette(
       data.rl_silhouette_of = head.name;
       head.parent?.add(clone);
       created.push(clone);
+      recordOfSilhouette.set(clone, { group: sub, originals: sub.map((m) => m.geometry), straight: geometry });
+      for (const m of sub) silhouetteOfBody.set(m, clone);
     }
     for (const mesh of group) {
       // Every body mesh in the group has to stamp the mask its shared
@@ -1126,7 +1295,10 @@ export function detachMeshSilhouette(root: THREE.Object3D): void {
   const doomed: THREE.Object3D[] = [];
   root.traverse((o) => {
     if (isSilhouette(o)) doomed.push(o);
-    else delete (o.userData as SilhouetteUserData).rl_has_silhouette;
+    else {
+      delete (o.userData as SilhouetteUserData).rl_has_silhouette;
+      silhouetteOfBody.delete(o as THREE.Mesh);
+    }
   });
   for (const o of doomed) o.parent?.remove(o);
 }

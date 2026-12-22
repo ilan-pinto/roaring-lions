@@ -5,3 +5,8 @@ export declare function garrisonStanceFailures(
   unitsById: Map<string, { abilities?: string[] }>,
   file: string
 ): string[];
+export declare function breachStanceFailures(
+  mission: unknown,
+  unitsById: Map<string, { mobility?: { domain?: string } }>,
+  file: string
+): string[];

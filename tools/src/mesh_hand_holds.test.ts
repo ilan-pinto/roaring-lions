@@ -69,9 +69,10 @@ const CONTACT_NAMED: Readonly<Record<string, Readonly<Record<string, Floors>>>> 
     'demo_a idle': { fire: 0.14, support: 0.09 }, 'demo_a move': { fire: 0.14, support: 0.09 },
     'demo_a fire': { fire: 0.14 }, 'demo_a moveFire': { fire: 0.14 }, 'demo_a kneel': { fire: 0.14 }, 'demo_a pinned': { fire: 0.14 },
     'demo_a kneelIn': { fire: 0.14, support: 0.09 }, 'demo_a kneelOut': { fire: 0.14, support: 0.09 },
-    'demo_b idle': { fire: 0.14, support: 0.11 }, 'demo_b move': { fire: 0.14, support: 0.11 },
-    'demo_b fire': { fire: 0.14 }, 'demo_b moveFire': { fire: 0.14 }, 'demo_b kneel': { fire: 0.14 }, 'demo_b pinned': { fire: 0.14 },
-    'demo_b kneelIn': { fire: 0.14, support: 0.08 }, 'demo_b kneelOut': { fire: 0.14, support: 0.08 },
+    // GH-2694, the lead's ruling of 20 Dec: demo_b's firing floor 0.14 -> 0.12 (GH-1573 puts his fist on his own sculpted grip; read 0.1250).
+    'demo_b idle': { fire: 0.12, support: 0.11 }, 'demo_b move': { fire: 0.12, support: 0.11 },
+    'demo_b fire': { fire: 0.12 }, 'demo_b moveFire': { fire: 0.12 }, 'demo_b kneel': { fire: 0.12 }, 'demo_b pinned': { fire: 0.12 },
+    'demo_b kneelIn': { fire: 0.12, support: 0.08 }, 'demo_b kneelOut': { fire: 0.12, support: 0.08 },
   },
   // GH-826 unit "Yahalom" (17 Nov 2026): the same body, the same named item (the lead's decision 9 of 15 Nov: "the pilot's
   // named items are expected, each with a ratchet"). Read on the shipped bytes: the firing fist 12.4 % on yah_a and 10.1 % on
@@ -117,7 +118,7 @@ const OBJECT_HOLDS: Readonly<Record<string, readonly ObjectHold[]>> = {
 const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
   [
     ['at_nlos_team', 'open claws: nl_load holds nothing, nl_gun\'s launcher stands apart from him in the store'],
-    ['at_team', 'open claws: at_fire\'s support hand hides behind the launcher, at_spot holds only binoculars'],
+    ['at_team', 'open claws: at_fire\'s support hand hides behind the launcher; at_spot\'s fists (no hand bones) close on the glasses and the carbine\'s grip by formula'],
     ['atgm_cell', 'one claw per man; atgm_crew1 holds nothing'],
     ['breach_team', 'one separable claw, empty in every clip; the support hand is behind the shield'],
     ['charge_squad', 'open claws; chg0 holds no charge'],

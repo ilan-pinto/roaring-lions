@@ -11,6 +11,14 @@ Rules, for the same reason the art pipeline has them:
   CC-BY is allowed but the manifest entry then needs a `credit` line. Most
   commercial SFX libraries permit *use* but not redistribution of the source
   file — committing those is the trap.
+- **Never NC, ND, SA or Sampling+** (GH-1904). The game is sold, every clip is
+  trimmed and transcoded, and share-alike would bind the game itself.
+  `pnpm validate:audio` refuses those terms in any license string, even one an
+  allow-list names. Openverse's `license_type=commercial,modification` filter
+  still returns BY-SA and Sampling+ rows, so check each one.
+- **A recorded set is never regenerated.** `tools/gen_audio.py` skips any set
+  whose manifest rows are not all its own output, so a full run cannot write
+  synthesis over a recording.
 - **Ship two formats** where you can: `.ogg` for everything, `.m4a` (or `.mp3`)
   for Safari. The loader skips what it cannot decode.
 - **Mono, short, under 512 KB.** These are battlefield one-shots. Music is the

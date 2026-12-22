@@ -5,7 +5,7 @@
 // ladder, the three columns in order, the closing word, the pins -- and to the
 // end panel's framing (`end-panel.test.ts` holds the foot and the keys).
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyMissionLocale } from '@lions/data';
 import { missions } from '@lions/data/content';
 import type { MissionJson } from '@lions/sim';
@@ -342,5 +342,45 @@ describe('the live credit line (GH-1680 C5)', () => {
   });
   it('a report handed none draws none', () => {
     expect(mount(opts()).querySelector('.rl-aar__credits')).toBeNull();
+  });
+});
+
+describe('"Watch replay" (GH-2104)', () => {
+  const watch = (host: HTMLElement): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>('[data-act="watch-replay"]');
+
+  it('is drawn when the run was recorded whole, says so in the catalogue\'s words, and opens the replay once per click', () => {
+    const open = vi.fn();
+    const host = mount(opts({ watchReplay: open }));
+    const b = watch(host);
+    expect(b).not.toBeNull();
+    expect(b?.textContent).toBe('Watch replay');
+    expect(b?.textContent).toBe(t('replay.watch'));
+    expect(b?.tagName).toBe('BUTTON');
+    b?.click();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('sits in the foot of a win, a win with nothing after it, and a defeat alike, and is not drawn without the option', () => {
+    const next = { id: 'b', name: 'Next mission' };
+    for (const o of [opts({ next }), opts(), opts({ result: 'defeat', stars: 0 })]) {
+      const host = mount({ ...o, watchReplay: () => {} });
+      expect(watch(host), JSON.stringify(Object.keys(o))).not.toBeNull();
+      expect(host.querySelectorAll('[data-act="watch-replay"]')).toHaveLength(1);
+    }
+    for (const o of [opts({ next }), opts(), opts({ result: 'defeat', stars: 0 })]) expect(watch(mount(o))).toBeNull();
+  });
+
+  // The run was meant to be recorded and the recording had to be given up: the report says so, once, where the button would have led.
+  it('says there is no replay when the recording was given up, and never beside a button that opens one', () => {
+    const note = (host: HTMLElement): HTMLElement | null => host.querySelector<HTMLElement>('.rl-aar__replay-lost');
+    for (const o of [opts(), opts({ result: 'defeat', stars: 0 })]) {
+      const host = mount({ ...o, replayLost: true });
+      expect(note(host)?.textContent).toBe(t('replay.lost'));
+      expect(note(host)?.textContent).toBe('This battle could not be recorded, so there is no replay of it.');
+      expect(watch(host)).toBeNull();
+    }
+    expect(note(mount(opts({ watchReplay: () => {}, replayLost: true })))).toBeNull();
+    expect(note(mount(opts()))).toBeNull();
+    expect(note(mount(opts({ replayLost: false })))).toBeNull();
   });
 });

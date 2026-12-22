@@ -24,7 +24,6 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, matchCapMinutesOf, matchCapTicksOf, maxLogCmdChars, type CapConfig } from '@lions/net';
 import type { Command } from '@lions/sim';
@@ -32,10 +31,11 @@ import { MAX_LOG_CMD_CHARS } from '../../../packages/worker/src/match/room-core'
 import type { FakeState } from '../../../packages/worker/src/match/fake-do';
 import { buildId } from './build-id';
 import { capOutcome } from './cap';
-import { startLocalRelay, type LocalRelay } from './local-relay';
+import { startLocalRelay, type LocalRelay, type Traffic } from './local-relay';
 import { inProcess, passive, rush, type ArenaPlayer, type Policy, type RunningPlayer } from './players';
 import { encodeSim } from '../../../packages/sim/src/snapshot';
 import { fx } from '@lions/sim';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------- pure parts
 
@@ -83,6 +83,15 @@ export interface Measured {
   policy: { calls: number; orders: number; units: number };
   /** The first few errors each player reported (an order the desk refused, a policy that threw). */
   playerErrors: string[];
+  /** GH-2060: what crossed the room's two sockets, counted by the local relay (messages and bytes each way, by frame type,
+   *  and the wall ms the room's message handler took). Absent in a hand-built measurement. */
+  traffic?: Traffic;
+}
+
+/** Per GAME second (a tick is 50 ms, 20 to the second, whatever the wall pace was), both seats together. */
+export function trafficRates(t: Traffic, ticks: number): { inMsgsPerS: number; outMsgsPerS: number; inBytesPerS: number; outBytesPerS: number; handlerMsPerGameS: number } {
+  const s = Math.max(1, ticks) / 20;
+  return { inMsgsPerS: t.in.msgs / s, outMsgsPerS: t.out.msgs / s, inBytesPerS: t.in.bytes / s, outBytesPerS: t.out.bytes / s, handlerMsPerGameS: t.handlerMs / s };
 }
 
 /** The cap-bearing slice of a measured room. */
@@ -298,6 +307,7 @@ export async function measure(a: Args, log: (line: string) => void, policyOf?: (
       result: verdictText,
       policy: asked,
       playerErrors: reports.flatMap((r, seat) => r.errors.slice(0, 4).map((e) => `seat ${seat}: ${e}`)),
+      traffic: relay.trafficOf(code),
     };
     return { m, verdict: judge(m, { heavy: a.play === 'heavy', mayEndEarly: a.play === 'rush' }) };
   } finally {
@@ -317,6 +327,11 @@ async function main(): Promise<number> {
   process.stdout.write(`net:budget ${parsed.map} ${parsed.play}: ${m.ticks} ticks (${(m.ticks / 1200).toFixed(1)} min), ${m.wallSeconds.toFixed(0)} s wall, result ${m.result}\n`);
   for (const l of verdict.lines) process.stdout.write(`  ${l}\n`);
   process.stdout.write(`  rows by kind: ${JSON.stringify(m.rows)}\n`);
+  if (m.traffic !== undefined) {
+    const r = trafficRates(m.traffic, m.ticks);
+    process.stdout.write(`  traffic per game second (both seats): in ${r.inMsgsPerS.toFixed(2)} msg ${r.inBytesPerS.toFixed(0)} B, out ${r.outMsgsPerS.toFixed(2)} msg ${r.outBytesPerS.toFixed(0)} B, handler ${r.handlerMsPerGameS.toFixed(3)} ms\n`);
+    for (const dir of ['in', 'out'] as const) process.stdout.write(`  ${dir} by type: ${JSON.stringify(m.traffic[dir].byType)}\n`);
+  }
   process.stdout.write(`  policy: ${m.policy.calls} calls, ${m.policy.orders} orders returned, ${(m.policy.units / Math.max(1, m.policy.calls)).toFixed(1)} own units seen a call\n`);
   for (const e of m.playerErrors) process.stdout.write(`  player: ${e}\n`);
   for (const f of verdict.failures) process.stdout.write(`  FAIL: ${f}\n`);
@@ -324,6 +339,6 @@ async function main(): Promise<number> {
   return verdict.ok ? 0 : 1;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then((c) => { process.exit(c); }, (e: unknown) => { process.stderr.write(`${e instanceof Error ? e.stack : String(e)}\n`); process.exit(2); });
 }

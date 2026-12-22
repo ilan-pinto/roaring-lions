@@ -64,17 +64,20 @@ describe('formationsOpenIn', () => {
     expect(roomKindOf(null)).toBeUndefined();
     expect(roomKindOf(undefined)).toBeUndefined();
   });
-  it('the rules files close ONE thing: Tel Marum economy rooms (the data, pinned so a second entry is a decision)', () => {
+  it('the rules files close ONE map: Tel Marum, its economy and placed rooms (the data, pinned so another entry is a decision)', () => {
     const closed = Object.entries(versusRules as Record<string, { formations_closed_in?: string[] }>)
       .filter(([, r]) => r.formations_closed_in !== undefined)
       .map(([map, r]) => [map, r.formations_closed_in]);
-    expect(closed).toEqual([['tel_marum', ['economy']]]);
+    // GH-2226 (the lead's ruling of 14 Dec, "B2"): `placed` joins `economy`. The Attack tripped both Tel Marum placed cells on unused seeds
+    // (31000-31383): Sarim friendly 43.2 -> 87.5%, KDF friendly 52.1 -> 66.4%.
+    expect(closed).toEqual([['tel_marum', ['economy', 'placed']]]);
   });
-  it('a Tel Marum economy room is closed with the gate open; every other kind on Tel Marum, and an economy room on any other map, is open', () => {
+  it('Tel Marum economy and placed rooms are closed with the gate open; its mirror room, and every kind on any other map, is open', () => {
     expect(formationsOpenIn('versus', true, 'tel_marum', 'economy')).toBe(false);
     expect(formationsOpenIn('versus', undefined, 'tel_marum', 'economy')).toBe(false);
     expect(formationsOpenIn('versus', true, 'tel_marum', 'mirror')).toBe(true);
-    expect(formationsOpenIn('versus', true, 'tel_marum', 'placed')).toBe(true);
+    expect(formationsOpenIn('versus', true, 'tel_marum', 'placed')).toBe(false);
+    expect(formationsOpenIn('versus', undefined, 'tel_marum', 'placed')).toBe(false);
     expect(formationsOpenIn('versus', true, 'tel_marum')).toBe(true); // a caller that gives no kind gets the map's answer alone
     for (const map of ['wadi_tarfan', 'rujm_sawda', 'milh_flats_l', 'beit_sahwan_outskirts', 'milh_flats']) {
       for (const kind of ['mirror', 'placed', 'economy'] as const) expect(formationsOpenIn('versus', true, map, kind), `${map} ${kind}`).toBe(true);
@@ -87,6 +90,7 @@ describe('formationsOpenIn', () => {
   });
   it('formationsClosedByRules reads the file, not an id: no rules file, no map and no kind close nothing', () => {
     expect(formationsClosedByRules('tel_marum', 'economy')).toBe(true);
+    expect(formationsClosedByRules('tel_marum', 'placed')).toBe(true);
     expect(formationsClosedByRules('tel_marum', 'mirror')).toBe(false);
     expect(formationsClosedByRules('beit_sahwan_outskirts', 'economy')).toBe(false); // a mirror-only map has no rules file
     expect(formationsClosedByRules('nosuch', 'economy')).toBe(false);
@@ -103,6 +107,10 @@ describe('formationsOpenIn', () => {
     expect(formationClosedReason('wadi_tarfan_l', 'economy')).toEqual({ key: FORMATION_VERSUS_REASON_KEY });
     // a kind the rules do not close has nothing to say (the versus line is the default)
     expect(formationClosedReason('tel_marum', 'mirror')).toEqual({ key: FORMATION_VERSUS_REASON_KEY });
+    // GH-2226: a Tel Marum placed room says its own thing too, through the line's fallback phrase
+    const placed = formationClosedReason('tel_marum', 'placed');
+    expect(placed).toEqual({ key: 'hud.formation.inert.room', params: { kind: 'placed' } });
+    expect(t(placed.key, placed.params)).toBe('Formations are off in this kind of room on this map');
     expect(formationClosedReason(null, undefined)).toEqual({ key: FORMATION_VERSUS_REASON_KEY });
   });
   it('precedence: the gate shut (or a map closed WHOLE, none today) keeps the versus line even when its rules file also closes the kind', () => {

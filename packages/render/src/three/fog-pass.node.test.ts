@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { FogUniforms, FOG_NEVER_SEEN, FOG_EXPLORED, FOG_OFFMAP_FADE_TILES } from './fog-spec';
 import { WORLD_PER_LEVEL } from './terrain/shared';
-import { NUMBER_OPS, fogDim } from './fog-ops';
+import { NUMBER_OPS, fogDim, fogFloored } from './fog-ops';
 import { HAZE_FORWARD, HAZE_LOW, HAZE_RAMP_TILES, HAZE_LOW_LEVELS, hazeAmount, hazeAmountOps } from './haze';
 import { shimmerOffsetPx, shimmerOffsetOps, shimmerWeight, SHIMMER_MAX_SITES, SHIMMER_MAX_OFFSET_PX } from './shimmer';
 import { buildFogStage, type FogMaths, type FogStage, type N } from './fog-pass.node';
@@ -18,6 +18,7 @@ const MATHS: FogMaths = {
   hazeAmountOps,
   shimmerOffsetOps,
   fogDim,
+  fogFloored,
   offMapFadeTiles: FOG_OFFMAP_FADE_TILES,
   shimmerMaxSites: SHIMMER_MAX_SITES,
   worldPerLevel: WORLD_PER_LEVEL,
@@ -78,6 +79,38 @@ describe('the maths, written once against Ops', () => {
     expect(fogDim(NUMBER_OPS, 1, FOG_NEVER_SEEN, FOG_EXPLORED)).toBe(0);
     expect(fogDim(NUMBER_OPS, 0.25, FOG_NEVER_SEEN, FOG_EXPLORED)).toBeCloseTo((FOG_NEVER_SEEN + FOG_EXPLORED) / 2, 12);
     expect(fogDim(NUMBER_OPS, 0.75, FOG_NEVER_SEEN, FOG_EXPLORED)).toBeCloseTo(FOG_EXPLORED / 2, 12);
+  });
+  it('fogFloored (GH-2053): raises never-seen ground to the floor, leaves seen ground alone, and never meets the explored tier', () => {
+    // LITERALS (an oracle never imports the value it checks): the displayed 58/48/31 run back through ACES is 0.0616514 / 0.047763 / 0.027684, and the cap is one half.
+    const FLOOR = 0.0616514;
+    const CAP = 0.5;
+    const run = (colour: number, v: number): { out: number; mixed: number; explored: number } => {
+      const dim = fogDim(NUMBER_OPS, v, FOG_NEVER_SEEN, FOG_EXPLORED);
+      const shrouded = 0; // the shrouded tint term, taken as zero: the dimmest the fog can make the ground, so the floor is what holds it
+      const mixed = colour + (shrouded - colour) * dim;
+      const explored = colour + (shrouded - colour) * FOG_EXPLORED;
+      return { out: fogFloored(NUMBER_OPS, mixed, colour, shrouded, dim, FOG_NEVER_SEEN, FOG_EXPLORED, FLOOR, CAP), mixed, explored };
+    };
+    // Bright ground (0.4 linear), never seen: the fog took it to 15% of itself (0.06, with a zero tint term), the floor holds it at 0.0616514.
+    const bright = run(0.4, 0);
+    expect(bright.mixed).toBeLessThan(0.0616514);
+    expect(bright.out).toBeCloseTo(0.0616514, 12);
+    // Dark ground (0.09 linear): the floor would equal the explored tier (0.054), so the cap (half of explored) binds, and the result stays under explored.
+    const dark = run(0.09, 0);
+    expect(dark.out).toBeGreaterThan(dark.mixed);
+    expect(dark.out).toBeLessThanOrEqual(CAP * dark.explored + 1e-12);
+    expect(dark.out).toBeLessThan(dark.explored);
+    // In sight (v = 1, dim 0): nothing moves, bit for bit. Explored (v = 0.5): the floor weight is 0.47 of a target at most half the explored value, so never above it.
+    expect(run(0.4, 1).out).toBe(0.4);
+    expect(run(0.4, 0.5).out).toBe(run(0.4, 0.5).mixed);
+    // Ground already brighter than the floor is never touched, on any tier.
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+      const r = run(0.9, v);
+      expect(r.out).toBe(r.mixed);
+    }
+    // The floor weight is a straight ramp in dim: halfway through the never-seen tier the target is half of it (the target, not the pixel: dim 0.425 of 0.85).
+    const half = fogFloored(NUMBER_OPS, 0, 0.4, 0, 0.425, FOG_NEVER_SEEN, FOG_EXPLORED, FLOOR, CAP);
+    expect(half).toBeCloseTo(0.5 * Math.min(FLOOR, CAP * 0.4 * (1 - FOG_EXPLORED)), 12);
   });
   it('shimmerOffsetPx is zero at and beyond the rim, bounded by the maximum offset, and is shimmerOffsetOps', () => {
     expect(shimmerWeight(1)).toBe(0);

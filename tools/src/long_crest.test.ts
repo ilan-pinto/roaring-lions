@@ -1,18 +1,19 @@
-// The Long Crest (GH-1802, M2 of GH-974): a dense 96x96 versus map, ridge-led, STAGED and held six ways.
-//   1. the generator (tools/maps/long_crest/build.mjs) writes exactly the staged files (docs/campaign/staged_maps/long_crest),
-//      is deterministic, and its `--check` goes red when a staged file drifts;
+// The Long Crest (GH-1802, M2 of GH-974): a dense 96x96 versus map, ridge-led, OFFERED since GH-2003 (mirror only) and held six ways.
+//   1. the generator (tools/maps/long_crest/build.mjs) writes exactly the data files (data/maps/long_crest.json, data/versus/long_crest.json),
+//      is deterministic, and its `--check` goes red when a shipped file drifts;
 //   2. it stays inside 200 structures, counting every per-tile type one slot a tile, and spends none of the notes' reserve of 80;
 //   3. it passes the verifier (symmetry, seats, flows, the three-door cut, spawns, the census) and the versus visibility gate
 //      (VERSUS_CAPS), and each of those checks has an input that makes it fail;
 //   4. its two drawing defects are fixed: no 2x2 road block and no road staircase where two roads cross;
 //   5. every wall is kerbed: no wall tile has a side on ground a vehicle can reach (the Namer wall pockets);
-//   6. it is NOT OFFERED: nothing reads it through `@lions/data`, no lobby lists it, no locale string names it.
+//   6. it is OFFERED for the MIRROR only (GH-2003): registered in `@lions/data`, in `VERSUS_FAIR_MAPS` and `MAP_CAP_MINUTES`, in no faction, win-mode or computer-opponent list,
+//      with no modes file and a Free Play line.
 // The counts are INDEPENDENT of the code under test: the symbols, levels, building runs and the wall-pocket census were
-// recounted by a Python script over the staged rows (its own flood fill, not parseMap, not the generator); the structure
+// recounted by a Python script over the shipped rows (its own flood fill, not parseMap, not the generator); the structure
 // counts also match the design note's own table (44 + 36 + 20 wall tiles, 12 sheds, 4 houses, 4 pump houses). The TypeScript
 // census here runs on the SIM's own vehicle mask, not on the generator's flood.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,18 +21,22 @@ import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { applyTerrain, parseMap, versusRules, type MapJson, type VersusRulesJson } from '@lions/data';
 import { maps } from '@lions/data/content';
+import { FACTION_MATCHUP_MAPS, FLAG_SETUP_MAPS, MAP_CAP_MINUTES, VERSUS_FAIR_MAPS, WIN_MODE_FAIR_MAPS } from '@lions/net';
+import { SHIPPED_MAP_IDS } from '../../packages/worker/src/match/map-ids';
+import { OPEN_COMPUTER_CELLS } from '../../packages/app/src/net/computer/open-cells';
 import { Sim } from '../../packages/sim/src/sim';
 import { standMapStructures } from '../../packages/app/src/map-sim';
 import { HAMLETS, ID, LATERAL_SUM, RATES, SADDLE_YARDS, build, outputs, serialise, tileMap } from '../maps/long_crest/build.mjs';
-import { SPECS, staged, verifyLargeMap, verifyVersusVisibility } from './large_map_verify';
+import { SPECS, shipped, verifyLargeMap, verifyVersusVisibility } from './large_map_verify';
 import { VERSUS_CAPS } from './map_visibility';
 import { billOf, centreBill, densestWindow, meshesOf } from './map_triangles';
 
 const ROOT = join(__dirname, '..', '..');
-const STAGED_DIR = join(ROOT, 'docs', 'campaign', 'staged_maps', ID);
+const MAP_FILE = join(ROOT, 'data', 'maps', `${ID}.json`);
+const RULES_FILE = join(ROOT, 'data', 'versus', `${ID}.json`);
 const BUILD = join(ROOT, 'tools', 'maps', ID, 'build.mjs');
-const large = JSON.parse(readFileSync(join(STAGED_DIR, 'map.json'), 'utf8')) as MapJson;
-const rules = JSON.parse(readFileSync(join(STAGED_DIR, 'versus.json'), 'utf8')) as VersusRulesJson;
+const large = JSON.parse(readFileSync(MAP_FILE, 'utf8')) as MapJson;
+const rules = JSON.parse(readFileSync(RULES_FILE, 'utf8')) as VersusRulesJson;
 const rowsOf = large.rows as string[];
 const spec = () => SPECS.long_crest();
 const failuresOf = (json: MapJson, s = spec()) => verifyLargeMap(json, rules, s).failures;
@@ -96,7 +101,7 @@ ajv.addSchema(schema('common.schema.json'));
 const validMap = ajv.compile(schema('map.schema.json'));
 const validRules = ajv.compile(schema('versus_rules.schema.json'));
 
-describe('the staged files are schema-valid', () => {
+describe('the shipped files are schema-valid', () => {
   it('map.json validates against map.schema.json and versus.json against versus_rules.schema.json', () => {
     expect(validMap(large), JSON.stringify(validMap.errors)).toBe(true);
     expect(validRules(rules), JSON.stringify(validRules.errors)).toBe(true);
@@ -109,10 +114,10 @@ describe('the staged files are schema-valid', () => {
 });
 
 describe('the generator', () => {
-  it('writes exactly the staged map and rules (a drift between the two is red)', () => {
+  it('writes exactly the shipped map and rules (a drift between the two is red)', () => {
     const { map, versus } = build();
-    expect(serialise(map)).toBe(readFileSync(join(STAGED_DIR, 'map.json'), 'utf8'));
-    expect(serialise(versus)).toBe(readFileSync(join(STAGED_DIR, 'versus.json'), 'utf8'));
+    expect(serialise(map)).toBe(readFileSync(MAP_FILE, 'utf8'));
+    expect(serialise(versus)).toBe(readFileSync(RULES_FILE, 'utf8'));
   });
 
   it('is deterministic: two builds are byte for byte the same', () => {
@@ -120,13 +125,13 @@ describe('the generator', () => {
     expect(JSON.stringify(tileMap().t)).toBe(JSON.stringify(tileMap().t));
   });
 
-  it('`--check` exits 0 on the staged files', () => {
+  it('`--check` exits 0 on the shipped files', () => {
     const r = spawnSync(process.execPath, [BUILD, '--check'], { encoding: 'utf8' });
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
   });
 
-  it('RED: `--check` exits 1 and names the file when a staged byte drifts (the generator\'s own writer, on a scratch copy)', () => {
+  it('RED: `--check` exits 1 and names the file when a shipped byte drifts (the generator\'s own writer, on a scratch copy)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'long-crest-'));
     for (const [p, text] of outputs(dir)) writeFileSync(p, text);
     const run = () =>
@@ -153,7 +158,7 @@ describe('the generator', () => {
     }
   });
 
-  it('the symbols, by a Python count of the staged rows: 6,736 open, 1,046 scrub, 600 scree, 320 road, 310 rock, 0 olive, 80 wall, 84 knoll, 16 shed, 16 house, 8 pump', () => {
+  it('the symbols, by a Python count of the shipped rows: 6,736 open, 1,046 scrub, 600 scree, 320 road, 310 rock, 0 olive, 80 wall, 84 knoll, 16 shed, 16 house, 8 pump', () => {
     const n: Record<string, number> = {};
     for (const r of rowsOf) for (const c of r) n[c] = (n[c] ?? 0) + 1;
     // GH-1817: the 200 olive tiles are scrub (the Metal read priced the trees at 0.8 ms in the centre window; cover 1 either way), the field walls (-20 wall tiles, -34 kerb tiles) and the hamlet sheds (-8 shed tiles) are gone
@@ -169,8 +174,8 @@ describe('the map is the design note\'s: the long crest', () => {
     expect([large.width, large.height, large.terrain, large.id, large.name]).toEqual([96, 96, 'highland', 'long_crest', 'The Long Crest']);
     expect((large as unknown as { grove: string }).grove).toBe('olive');
     const texts = [
-      readFileSync(join(STAGED_DIR, 'map.json'), 'utf8'),
-      readFileSync(join(STAGED_DIR, 'versus.json'), 'utf8'),
+      readFileSync(MAP_FILE, 'utf8'),
+      readFileSync(RULES_FILE, 'utf8'),
       readFileSync(BUILD, 'utf8'),
       readFileSync(join(ROOT, 'tools', 'maps', ID, 'build.d.mts'), 'utf8'),
     ].join('\n');
@@ -269,7 +274,7 @@ describe('the structure count: at most 200, and the reserve is not spent', () =>
 
 describe('the verifier on it: every B2 check, the three-door cut and the drawing census', () => {
   it('passes every check, with the seats on the main diagonal and the centre and saddle gate alone', () => {
-    const { json, rules: r, spec: s } = staged(ID);
+    const { json, rules: r, spec: s } = shipped(ID);
     expect(s.antiDiagonal).toBeUndefined();
     expect(s.lone).toEqual(['centre', 'saddle_gate']);
     const rep = verifyLargeMap(json, r, s);
@@ -338,19 +343,15 @@ describe('the verifier on it: every B2 check, the three-door cut and the drawing
     expect(failuresOf(j).some((f) => f.startsWith('symmetry'))).toBe(true);
   });
 
-  it('RED: with no `unoffered` flag the rules file is held to the offered-maps list, and says the map is on none (the flag skips that line and no other)', () => {
-    const s = { ...spec() } as Partial<ReturnType<typeof spec>>;
-    expect(spec().unoffered).toBe(true);
-    delete s.unoffered;
-    const out = failuresOf(large, s as ReturnType<typeof spec>);
-    expect(out).toHaveLength(1);
-    expect(out[0]).toContain('is not a faction-matchup map');
+  it('OPENED (GH-2003): the spec has no `unoffered` flag and the shipped rules file passes the data gate as a mirror-only map (the flag it dropped skipped exactly that one line)', () => {
+    expect(spec().unoffered).toBeUndefined();
+    expect(failuresOf(large)).toEqual([]);
   });
 });
 
-describe('the versus visibility gate (VERSUS_CAPS), run on the staged data', () => {
+describe('the versus visibility gate (VERSUS_CAPS), run on the shipped data', () => {
   it('passes: whole map 95%, corridor and scoring zones 92%, the town 85%, built share 3%, houses 40%, at most 2 floors, no apartment or warehouse', async () => {
-    const { json, rules: r, spec: s } = staged(ID);
+    const { json, rules: r, spec: s } = shipped(ID);
     expect(s.visibility).toEqual({ towns: ['town'] });
     const v = await verifyVersusVisibility(json, r, s);
     expect(v.failures).toEqual([]);
@@ -373,7 +374,7 @@ describe('the versus visibility gate (VERSUS_CAPS), run on the staged data', () 
   });
 
   it('RED: caps just over the map\'s own readings turn it red: the hamlets (97.2%) and the town (96.26%)', async () => {
-    const { json, rules: r, spec: s } = staged(ID);
+    const { json, rules: r, spec: s } = shipped(ID);
     const tight = await verifyVersusVisibility(json, r, s, { corridorAndZones: 0.98, town: 0.97 });
     expect(tight.failures.some((f) => f.includes('farm_0'))).toBe(true);
     expect(tight.failures.some((f) => f.includes('of the town town is visible'))).toBe(true);
@@ -382,7 +383,7 @@ describe('the versus visibility gate (VERSUS_CAPS), run on the staged data', () 
   });
 
   it('RED: three more houses in the town (a built share over the cap) and a house share over 40% are caught', async () => {
-    const { json, rules: r, spec: s } = staged(ID);
+    const { json, rules: r, spec: s } = shipped(ID);
     const tight = await verifyVersusVisibility(json, r, s, { maxTownBuiltShare: 0.03, maxHouseShare: 0.3 });
     expect(tight.failures.some((f) => f.includes('buildings cover 3.6% of town zone town, over 3%'))).toBe(true);
     expect(tight.failures.some((f) => /house/.test(f))).toBe(true);
@@ -493,18 +494,28 @@ describe('the Namer wall pockets: every wall is kerbed with scree', () => {
   });
 });
 
-describe('STAGED, not offered', () => {
-  it('is in no data directory, no registry, no lobby list and no locale file', () => {
-    expect(existsSync(join(ROOT, 'data', 'maps', `${ID}.json`))).toBe(false);
-    expect(existsSync(join(ROOT, 'data', 'versus', `${ID}.json`))).toBe(false);
-    expect(existsSync(join(ROOT, 'data', 'versus', 'modes', `${ID}.json`))).toBe(false); // flag mode is CLOSED (D6)
-    expect(Object.keys(maps)).not.toContain(ID);
-    expect(Object.keys(versusRules)).not.toContain(ID);
-    for (const f of ['packages/data/src/index.ts', 'data/locales/en/places.json', 'data/locales/en/en.json', 'packages/net/src/index.ts']) {
-      const p = join(ROOT, f);
-      if (existsSync(p)) expect(readFileSync(p, 'utf8'), f).not.toContain(ID);
-    }
-    expect(readdirSync(STAGED_DIR).sort()).toEqual(['map.json', 'versus.json']);
+describe('OFFERED for the mirror only (GH-2003, the lead\'s ruling of 2 Dec 2026)', () => {
+  it('is registered: the data directories, the content registry, the rules registry, the Worker\'s id list and the Free Play line', () => {
+    expect(existsSync(MAP_FILE)).toBe(true);
+    expect(existsSync(RULES_FILE)).toBe(true);
+    expect(Object.keys(maps)).toContain(ID);
+    expect(Object.keys(versusRules)).toContain(ID);
+    expect(SHIPPED_MAP_IDS).toContain(ID);
+    const en = JSON.parse(readFileSync(join(ROOT, 'packages', 'app', 'src', 'i18n', 'en.json'), 'utf8')) as Record<string, string>;
+    expect(en[`freePlay.map.${ID}`]).toMatch(/^A large 96 by 96 map: /);
+    const places = JSON.parse(readFileSync(join(ROOT, 'data', 'locales', 'en', 'places.json'), 'utf8')) as { maps: Record<string, string> };
+    expect(places.maps[ID]).toBe('The Long Crest');
+  });
+
+  it('is offered for the MIRROR (a fair map, a 35-minute cap twin of its rules file) and for NO faction matchup, win mode, computer-opponent cell or flag set-up', () => {
+    expect(VERSUS_FAIR_MAPS).toContain(ID);
+    expect(MAP_CAP_MINUTES[ID]).toBe(rules.cap_minutes);
+    expect(rules.cap_minutes).toBe(35);
+    expect(FACTION_MATCHUP_MAPS).not.toContain(ID); // KDF v Sarim is report-only here
+    for (const mode of ['camp', 'points', 'flag'] as const) expect(WIN_MODE_FAIR_MAPS[mode], mode).not.toContain(ID);
+    expect(FLAG_SETUP_MAPS).not.toContain(ID);
+    expect(OPEN_COMPUTER_CELLS.some((c) => c.map === ID)).toBe(false);
+    expect(existsSync(join(ROOT, 'data', 'versus', 'modes', `${ID}.json`))).toBe(false); // flag, points and camp stay CLOSED (D6)
   });
 
   it('its rules file is mirror only, with no flag set-up: the camps and the income and nothing else', () => {

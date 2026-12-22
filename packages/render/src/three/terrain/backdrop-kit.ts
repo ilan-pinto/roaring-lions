@@ -77,6 +77,8 @@ export interface KitPieceSource extends KitGeometry {
   readonly lod1?: KitGeometry;
   readonly anchors: readonly { readonly name: string; readonly p: readonly [number, number, number] }[];
   readonly olives: readonly (readonly [number, number, number])[];
+  /** GH-1402: the props this piece plants (`extras.rl_props`), by prop piece name, in TILES; absent on a piece with none. */
+  readonly props?: ReadonlyMap<string, readonly (readonly [number, number, number])[]>;
 }
 
 export interface KitSource {
@@ -155,6 +157,8 @@ export interface PlacedMesh {
 
 export interface PlacedKit extends PlacedMesh {
   readonly olives: readonly PlacedOlive[];
+  /** GH-1402: each prop's planted instances, by prop piece name, in the olives' fixed hash order (empty for a kit without). */
+  readonly props: ReadonlyMap<string, readonly PlacedOlive[]>;
   readonly houses: readonly PlacedHouse[];
   readonly pieces: number;
   /** The same pieces from their LOD1 twins: what is drawn at minimum zoom. The hamlet houses are in both. */
@@ -360,8 +364,22 @@ export function assembleKit(
 
   const olives: PlacedOlive[] = [];
   const houses: PlacedHouse[] = [];
+  const props = new Map<string, PlacedOlive[]>();
   for (const pl of spec.pieces) {
     const src = kit.pieces.get(pl.id) as KitPieceSource;
+    // GH-1402: the props, placed by the olives' rule, each on its OWN running count and salts (a seed from its name), so the
+    // olives' stream, and every K1 frame, is the same with or without them.
+    for (const [prop, points] of src.props ?? []) {
+      let list = props.get(prop);
+      if (list === undefined) props.set(prop, (list = []));
+      const seed = propSeed(prop);
+      for (const q of points) {
+        const [x, y, z] = placePoint(pl, floor, q, taper);
+        const k = list.length + seed;
+        const sc = 0.85 + 0.3 * tileHash(k, PROP_SALT_SCALE);
+        list.push({ x, y, z, yaw: tileHash(k, PROP_SALT_YAW) * 6.28, scale: sc, scaleY: sc * (0.9 + 0.2 * tileHash(k, PROP_SALT_TALL)) });
+      }
+    }
     // Olives stand on the terrace treads; houses on the anchors. Both are hashed on a running count, so the
     // same layout always plants the same trees (and the render-2 mock, which counted the same way, agrees).
     for (const q of src.olives) {
@@ -384,10 +402,23 @@ export function assembleKit(
   // Thin by a fixed hash order, so the first half of the list is a spatially even half of the trees: the renderer draws
   // only that half at minimum zoom (`Backdrop.setZoom`), where an olive is three pixels across.
   olives.sort((a, b) => tileHash(Math.round(a.x * 64), Math.round(a.z * 64)) - tileHash(Math.round(b.x * 64), Math.round(b.z * 64)));
+  for (const list of props.values()) list.sort((a, b) => tileHash(Math.round(a.x * 64), Math.round(a.z * 64)) - tileHash(Math.round(b.x * 64), Math.round(b.z * 64)));
   // The hamlet houses are part of the kit's mesh (no draw call of their own): planted, scaled and turned, into both.
   const house = kit.pieces.get(HOUSE_PIECE);
   const withHouses = house && houses.length > 0 ? (m: PlacedMesh): PlacedMesh => concatMeshes(m, plantHouses(house, houses)) : (m: PlacedMesh): PlacedMesh => m;
   const mainH = withHouses(main);
   const lod1H = lod1 === main ? mainH : withHouses(lod1);
-  return { ...mainH, olives, houses, pieces: spec.pieces.length, lod1: lod1H };
+  return { ...mainH, olives, props, houses, pieces: spec.pieces.length, lod1: lod1H };
+}
+
+/** GH-1402: the props' own salts (the olives use 5, 17 and 23; the houses 3 and 9). */
+const PROP_SALT_YAW = 29;
+const PROP_SALT_SCALE = 31;
+const PROP_SALT_TALL = 37;
+
+/** A prop's seed from its name: its instances start their count here, so two props planted at one point turn apart. */
+function propSeed(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (Math.imul(h, 31) + name.charCodeAt(i)) >>> 0;
+  return h % 65521;
 }

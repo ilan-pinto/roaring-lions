@@ -33,11 +33,11 @@ import { playerId } from './player-id';
 import { takeHanded } from './handoff';
 import { OfflineMatchGone, isOfflineCode, takeOffline } from './offline-slot';
 import type { SeatLabel } from './seat-label';
+import { reportTargetOf } from './report-target';
 import { forgetSeat, loadSeat, saveSeat } from './ticket-store';
 import { shippedContentDigest } from './content-digest';
 import { prepareRejoin, snapshotLink, type Prepared, type SnapshotLink } from './snapshot-link';
 import type { StorageLike } from '../telemetry/identity';
-import { BRANCHES_OPEN } from '@lions/data';
 import { LocalTransport, WsTransport, callsignOrDefault, type AdvisorScope, type Faction, type LobbyKit, type Matchup, type MatchConfig, type MatchTransport, type Seat, type SeatState, type SocketLike, type WinMode } from '@lions/net';
 
 export interface ConnectDeps {
@@ -70,6 +70,14 @@ export interface Connected {
   /** The seat's upload link, for the snapshot producer. Present whenever this tab knows the seat's
    *  ticket (a handed-over, reloaded, created or joined seat); absent for a `LocalTransport`. */
   snapshots?: SnapshotLink;
+  /** GH-2719 (GH-1417 S4): the last lobby this seat waited in before the start said chat is closed (the operator's kill switch).
+   *  Set on the stored-ticket path, which waits in its own lobby; a handed-over seat's inbox already heard the lobby's. */
+  chatClosed?: true;
+  /** GH-2911: the other seat's member public id, present only when this seat is in a PUBLIC room (its stored seat says so, the casual
+   *  queue's) and that seat is a member (`reportTargetOf`). Absent everywhere else, and then no Report is offered. Set on the
+   *  handed-over path from the lobby's labels, and on a reload from the id the hand-over kept with the stored seat (GH-2919,
+   *  `ticket-store.ts`'s `peer`): a reload of a running match is told no lobby, so it knows no labels (as its seat names show). */
+  reportTarget?: string;
 }
 
 /** Thrown for a URL that carries `seat` when this tab holds no ticket for
@@ -144,8 +152,14 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
         onEnded: (reason) => deps.note(`match ended: ${reason}`),
       });
       // The lobby stored the seat's ticket when it opened the room: the producer's link uses it.
-      const heldTicket = loadSeat(deps.session ?? null, joinCode)?.ticket;
-      return heldTicket === undefined ? handed : { ...handed, snapshots: linkFor(joinCode, heldTicket, deps) };
+      const held = loadSeat(deps.session ?? null, joinCode);
+      const heldTicket = held?.ticket;
+      // GH-2911: a public room's other seat, as the lobby's labels named it.
+      const target = reportTargetOf(held?.public === true, handed.seat, [handed.labels?.[0]?.publicId, handed.labels?.[1]?.publicId]);
+      // GH-2919: kept with the stored seat, so a reload of this running match (told no lobby) can still offer Report for that player.
+      if (held !== null && held.public === true) saveSeat(deps.session ?? null, joinCode, { ticket: held.ticket, seat: held.seat, public: true, ...(target === null ? {} : { peer: target }) });
+      const withTarget: Connected = target === null ? handed : { ...handed, reportTarget: target };
+      return heldTicket === undefined ? withTarget : { ...withTarget, snapshots: linkFor(joinCode, heldTicket, deps) };
     }
     const stored = loadSeat(deps.session ?? null, joinCode);
     if (stored !== null) {
@@ -157,7 +171,12 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
       // `prepareRejoin` reads a caller's abort as `fetch_failed`. A page left during the GET opens no socket
       // (the disposer contract), exactly as one left during the socket wait does.
       if (deps.signal?.aborted) throw aborted();
-      return awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin);
+      // GH-2919: the room tells a reloaded seat no lobby, so the other seat's public id is the one the hand-over stored.
+      const target = reportTargetOf(stored.public === true, stored.seat, stored.seat === 0 ? [undefined, stored.peer] : [stored.peer, undefined]);
+      const started = await awaitStart(joinCode, stored.seat, stored.ticket, build, deps, link, rejoin, stored.public === true);
+      // A lobby this reload waited in (a reload before the start) may have named the other seat when nothing was stored; a room's two
+      // seats never change, so a stored id and a lobby's are the same player.
+      return target === null ? started : { ...started, reportTarget: target };
     }
   }
   // `?net=new` rewrites the URL to `?net=<code>&seat=0`, so `seat` on the URL
@@ -189,11 +208,20 @@ export async function connectMatch(query: URLSearchParams, mapId: string, build:
   return awaitStart(code, seat, ticket, build, deps, linkFor(code, ticket, deps));
 }
 
+/** GH-2919: keeps the other seat's member public id with this PUBLIC seat's stored record (`ticket-store.ts`'s `peer`), and returns it;
+ *  null, writing nothing, when that seat names no well-formed public id (a guest, not yet in). Only ever called for a public seat. */
+function keepPeer(session: StorageLike | null, code: string, ticket: string, seat: Seat, seats: readonly SeatState[]): string | null {
+  const id = (n: Seat): string | undefined => seats.find((x) => x.seat === n)?.member?.publicId;
+  const target = reportTargetOf(true, seat, [id(0), id(1)]);
+  if (target !== null) saveSeat(session, code, { ticket, seat, public: true, peer: target });
+  return target;
+}
+
 /** Opens the room's socket with `ticket` and resolves at the room's `start`
  *  (a `log` on a rejoin becomes one: `WsTransport` begins from its config).
  *  A `rejoin` that found a snapshot makes the `hello` carry `from` (the frame after the snapshot's), and
  *  the transport's clock begin there; any other `rejoin`, or none, opens it as it always was. */
-function awaitStart(code: string, seat: Seat, ticket: string, build: string, deps: ConnectDeps, snapshots: SnapshotLink, rejoin?: Prepared): Promise<Connected> {
+function awaitStart(code: string, seat: Seat, ticket: string, build: string, deps: ConnectDeps, snapshots: SnapshotLink, rejoin?: Prepared, pub = false): Promise<Connected> {
   const from = rejoin?.path === 'snapshot' ? rejoin.verified.frameTick + 1 : undefined;
   const wsUrl = `${deps.origin.replace(/^http/, 'ws')}/api/match/${encodeURIComponent(code)}/ws`;
   return new Promise<Connected>((resolve, reject) => {
@@ -213,14 +241,22 @@ function awaitStart(code: string, seat: Seat, ticket: string, build: string, dep
       fail(err);
     };
     const onAbort = (): void => fail(aborted());
+    // GH-2719: what the last lobby said of chat (silence is open), carried into the match.
+    let chatClosed = false;
+    // GH-2919: a public seat that waits in a lobby here (a battlefield loaded before the start) learns the other seat from it.
+    let peer: string | null = null;
     const transport: WsTransport = new WsTransport(() => deps.openSocket(wsUrl), ticket, build, {
       // Ready only once BOTH seats are in: the room starts at the second ready.
-      onLobby: (seats) => { if (seats.length === 2 && seats.every((s) => s.connected)) transport.ready(); },
+      onLobby: (seats, _you, _map, _factions, _kit, _winMode, _fieldWorks, chat) => {
+        chatClosed = chat === false;
+        if (pub) peer = keepPeer(deps.session ?? null, code, ticket, seat, seats) ?? peer;
+        if (seats.length === 2 && seats.every((s) => s.connected)) transport.ready();
+      },
       onStart: (config) => {
         if (settled) return;
         settled = true;
         deps.signal?.removeEventListener('abort', onAbort);
-        resolve({ transport, seat, config, snapshots, ...(rejoin ? { rejoin } : {}) });
+        resolve({ transport, seat, config, snapshots, ...(rejoin ? { rejoin } : {}), ...(chatClosed ? { chatClosed: true as const } : {}), ...(peer === null ? {} : { reportTarget: peer }) });
       },
       onError: (c) => {
         if (c === 'bad_ticket') failStale(new Error(`room refused: ${c}`));
@@ -247,11 +283,13 @@ function awaitStart(code: string, seat: Seat, ticket: string, build: string, dep
 /** What the `/versus` screens ask for. */
 export type RoomRequest =
   /** `matchup`: the host's pick -- KDF or Sarim for itself, or the mirror.
-   *  `kit`: the host's "Bring your brigade" toggle (per-seat kit); absent is `matched`.
    *  `winMode` (GH-976 P2): the host's win mode; absent is annihilation and the body says nothing of it.
    *  `fieldWorks` (versus field works): the host's toggle, offered for an annihilation KDF-v-KDF room only; absent is off. */
-  | { kind: 'create'; map: string; callsign: string; matchup?: Matchup; kit?: LobbyKit; winMode?: WinMode; fieldWorks?: true }
-  | { kind: 'join'; code: string; callsign: string };
+  | { kind: 'create'; map: string; callsign: string; matchup?: Matchup; winMode?: WinMode; fieldWorks?: true }
+  | { kind: 'join'; code: string; callsign: string }
+  /** GH-2250: a PUBLIC room the casual queue made (`matched`): the seat and its ticket are the queue's, so no request is made.
+   *  The ticket is stored like any seat's (the battlefield's reload rejoins with it) and the socket says only `hello`. */
+  | { kind: 'ticket'; code: string; seat: Seat; ticket: string };
 
 /** The room as its first `lobby` message described it. */
 export interface LobbyState {
@@ -259,47 +297,34 @@ export interface LobbyState {
   map: string;
   /** Each seat's faction, by seat; the KDF mirror for a room that names none. */
   factions: [Faction, Faction];
-  /** The room's kit rule: `brigade` when the lobby names it, else `matched`. */
+  /** The room's kit rule: always `matched` (GH-2045); a lobby that names another never reaches here. */
   kit: LobbyKit;
   /** The room's win mode when the lobby names one (GH-976 P2); absent is annihilation. */
   winMode?: WinMode;
   /** Versus field works: the host opened the room with them; absent is off. */
   fieldWorks?: true;
+  /** GH-2719 (GH-1417 S4): the operator's chat kill switch is on (the room drops every chat line); absent is open. */
+  chat?: false;
 }
 
 /** An open room: its code, this tab's seat, the live transport (nothing said
  *  but `hello`), and the lobby it first answered with. */
-export interface OpenedRoom { code: string; seat: Seat; transport: WsTransport; lobby: LobbyState }
-
-export type OpenDeps = Pick<ConnectDeps, 'fetch' | 'origin' | 'openSocket' | 'store' | 'session' | 'signal'> & {
-  /** The local account's bought kit, in the account's own shape (per-seat kit). It
-   *  is read at the request and goes into the create/join BODY and nowhere else:
-   *  the world is built from the room's config, never from this machine's account,
-   *  and a tier in a URL would be logged. Absent is an empty claim. */
-  tiers?: () => Record<string, Record<string, number>>;
-  /** GH-1102: the Store specials the local account owns (`ownedStoreSpecials`), sent beside
-   *  `tiers` by the same rule, in the BODY only. The room cleans them, and mints them into a
-   *  brigade room only; the world is built from the room's config. Absent is none. */
-  specials?: () => readonly string[];
-  /** GH-1384: the branch the local account owns on each branched track it holds at the branched tier
-   *  (`accountState().ownedPicks`, the SAME view as `tiers`), sent beside `tiers` by the same rule, in the BODY
-   *  only, and only while branching is open (`roomClaim`). Absent is none. */
-  picks?: () => Record<string, Record<string, 1 | 2>>;
-};
-
-/**
- * The seat's claim, as a create or join body carries it. A create sends it just for a brigade room, so a matched
- * room's storage never holds the host's account; a join (`kit` null) always sends it, since a guest cannot know
- * the room's rule (the room records it and mints it only into a brigade room, decision 22). The claim is the tiers
- * and, since GH-1102, the owned Store specials beside them; since GH-1384, the branch picks too, INSIDE the same
- * matched-or-not rule (the lead's Q10: picks go wherever tiers go, and a matched room carries neither), and only
- * while branching is open (`open`, `BRANCHES_OPEN` unless a test says otherwise), so a closed build's body is dev's.
- */
-export function roomClaim(kit: LobbyKit | null, deps: Pick<OpenDeps, 'tiers' | 'specials' | 'picks'>, open: boolean = BRANCHES_OPEN): Record<string, unknown> {
-  return kit === 'matched'
-    ? {}
-    : { tiers: deps.tiers?.() ?? {}, ...(open ? { picks: deps.picks?.() ?? {} } : {}), specials: [...(deps.specials?.() ?? [])] };
+export interface OpenedRoom {
+  code: string; seat: Seat; transport: WsTransport; lobby: LobbyState;
+  /** GH-2250: a PUBLIC room (the casual queue's): opened by its ticket, or rejoined from a seat stored as public. */
+  public?: true;
 }
+
+export type OpenDeps = Pick<ConnectDeps, 'fetch' | 'origin' | 'openSocket' | 'store' | 'session' | 'signal'>;
+
+/** How long the room's create or join POST may take, answer body included (GH-2517). Past it the request is aborted
+ *  and the open is a `failed` refusal, which the lobby words with its existing failed line. */
+export const ROOM_POST_DEADLINE_MS = 10_000;
+/** How long the room's socket may take to answer with its first `lobby` (GH-2517). The transport reconnects every
+ *  second for as long as the socket cannot open (a proxy that blocks upgrades, a room object that is down), so
+ *  without this the lobby screen waits forever with its buttons disabled. Past it the transport is closed and the
+ *  open is a `failed` refusal. */
+export const LOBBY_DEADLINE_MS = 15_000;
 
 /** Why a room could not be opened, as the lobby words it: no such room, a
  *  full one, a different build, or anything else (offline, a 5xx, a room
@@ -338,12 +363,18 @@ export class RoomStarted extends RoomRefused {
  */
 export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps): Promise<OpenedRoom> {
   const session = deps.session ?? null;
+  if (req.kind === 'ticket') {
+    const code = req.code.toUpperCase();
+    if (deps.signal?.aborted) throw aborted();
+    saveSeat(session, code, { ticket: req.ticket, seat: req.seat, public: true });
+    return awaitLobby(code, req.seat, req.ticket, build, deps, true);
+  }
   if (req.kind === 'join') {
     const code = req.code.toUpperCase();
     const stored = loadSeat(session, code);
     if (stored !== null) {
       try {
-        return await awaitLobby(code, stored.seat, stored.ticket, build, deps);
+        return await awaitLobby(code, stored.seat, stored.ticket, build, deps, stored.public === true);
       } catch (err) {
         // Only a ticket the room no longer honours (or a room that ended) is
         // forgotten and falls through to a fresh join. A build mismatch, a
@@ -351,36 +382,57 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
         // and anything else are the caller's to show.
         if (!(err instanceof RoomRefused && err.stale)) throw err;
         forgetSeat(session, code);
+        // GH-2250: a public room takes only the queue's ticket, so there is no fresh join to fall to: the room is gone.
+        if (stored.public === true) throw err;
       }
     }
   }
   const creating = req.kind === 'create';
   const url = creating ? `${deps.origin}/api/match` : `${deps.origin}/api/match/${encodeURIComponent(req.code.toUpperCase())}/join`;
   const player = playerId(deps.store);
-  // The seat's claim travels in the body only (`roomClaim`).
-  const kit = creating ? req.kit ?? 'matched' : null;
-  const claim = roomClaim(kit, deps);
   const body = creating
-    ? { player, callsign: callsignOrDefault(req.callsign), map: req.map, build, mode: 'versus', matchup: req.matchup ?? 'mirror', kit, ...(req.winMode === undefined ? {} : { winMode: req.winMode }), ...(req.fieldWorks === true ? { fieldWorks: true } : {}), ...claim }
-    : { player, callsign: callsignOrDefault(req.callsign), build, ...claim };
-  let res: Response;
+    ? { player, callsign: callsignOrDefault(req.callsign), map: req.map, build, mode: 'versus', matchup: req.matchup ?? 'mirror', ...(req.winMode === undefined ? {} : { winMode: req.winMode }), ...(req.fieldWorks === true ? { fieldWorks: true } : {}) }
+    : { player, callsign: callsignOrDefault(req.callsign), build };
+  // GH-2517: the POST and its answer body race a deadline. The request carries its own signal, aborted by the
+  // caller's (leaving the screen) or by the deadline; only the caller's is `aborted()`, the deadline is `failed`.
+  const ctl = new AbortController();
+  const onOuter = (): void => ctl.abort();
+  if (deps.signal?.aborted === true) ctl.abort();
+  deps.signal?.addEventListener('abort', onOuter, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // Rejected BEFORE the abort: an aborting fetch rejects at once, and the race must be won by the deadline.
+      reject(new RoomRefused('failed', `match ${req.kind} failed: no answer within ${ROOM_POST_DEADLINE_MS} ms`));
+      ctl.abort();
+    }, ROOM_POST_DEADLINE_MS);
+  });
+  let answer: { code: string; seat: Seat; ticket: string };
   try {
-    res = await deps.fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      ...(deps.signal ? { signal: deps.signal } : {}),
-    });
-  } catch (err) {
-    if (deps.signal?.aborted) throw aborted();
-    throw new RoomRefused('failed', `match ${req.kind} failed: ${String(err)}`);
+    let res: Response;
+    try {
+      res = await Promise.race([deps.fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      }), deadline]);
+    } catch (err) {
+      if (deps.signal?.aborted) throw aborted();
+      if (err instanceof RoomRefused) throw err;
+      throw new RoomRefused('failed', `match ${req.kind} failed: ${String(err)}`);
+    }
+    if (res.status !== 201 && res.status !== 200) {
+      // A malformed code is answered 400 by the route: to a player that is no such room.
+      const reason: RefusedReason = creating ? 'failed' : res.status === 404 || res.status === 400 ? 'not_found' : res.status === 409 ? 'full' : 'failed';
+      throw new RoomRefused(reason, `match ${req.kind} failed: HTTP ${res.status}`);
+    }
+    answer = (await Promise.race([res.json(), deadline])) as { code: string; seat: Seat; ticket: string };
+  } finally {
+    clearTimeout(timer);
+    deps.signal?.removeEventListener('abort', onOuter);
   }
-  if (res.status !== 201 && res.status !== 200) {
-    // A malformed code is answered 400 by the route: to a player that is no such room.
-    const reason: RefusedReason = creating ? 'failed' : res.status === 404 || res.status === 400 ? 'not_found' : res.status === 409 ? 'full' : 'failed';
-    throw new RoomRefused(reason, `match ${req.kind} failed: HTTP ${res.status}`);
-  }
-  const { code, seat, ticket } = (await res.json()) as { code: string; seat: Seat; ticket: string };
+  const { code, seat, ticket } = answer;
   if (deps.signal?.aborted) throw aborted();
   saveSeat(session, code, { ticket, seat });
   return awaitLobby(code, seat, ticket, build, deps);
@@ -396,24 +448,29 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
  *  would end a live match for the other seat -- and the stored ticket stays
  *  for the battlefield's own rejoin, which the rejection (`RoomStarted`,
  *  naming the started config's map) sends the lobby to. */
-function awaitLobby(code: string, seat: Seat, ticket: string, build: string, deps: OpenDeps): Promise<OpenedRoom> {
+function awaitLobby(code: string, seat: Seat, ticket: string, build: string, deps: OpenDeps, pub = false): Promise<OpenedRoom> {
   const wsUrl = `${deps.origin.replace(/^http/, 'ws')}/api/match/${encodeURIComponent(code)}/ws`;
   return new Promise<OpenedRoom>((resolve, reject) => {
     let settled = false;
     const fail = (err: Error, bye = true): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(deadline);
       deps.signal?.removeEventListener('abort', onAbort);
       if (bye) transport.close(); else transport.detach();
       reject(err);
     };
     const onAbort = (): void => fail(aborted());
     const transport: WsTransport = new WsTransport(() => deps.openSocket(wsUrl), ticket, build, {
-      onLobby: (seats, _you, map, factions, kit, winMode, fieldWorks) => {
+      onLobby: (seats, _you, map, factions, kit, winMode, fieldWorks, chat) => {
         if (settled) return;
         settled = true;
+        // GH-2919: the face-off's first lobby names the other seat; kept now, so a reload as the room starts (`RoomStarted`, which
+        // sends the player to the battlefield with no hand-over) still has it.
+        if (pub) keepPeer(deps.session ?? null, code, ticket, seat, seats);
+        clearTimeout(deadline);
         deps.signal?.removeEventListener('abort', onAbort);
-        resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}) } });
+        resolve({ code, seat, transport, lobby: { seats, map, factions: factions ?? ['kdf', 'kdf'], kit: kit ?? 'matched', ...(winMode === undefined ? {} : { winMode }), ...(fieldWorks === true ? { fieldWorks } : {}), ...(chat === false ? { chat } : {}) }, ...(pub ? { public: true as const } : {}) });
       },
       onStart: (config) => fail(new RoomStarted(config.map, code), false),
       onError: (c) => {
@@ -423,6 +480,10 @@ function awaitLobby(code: string, seat: Seat, ticket: string, build: string, dep
       },
       onEnded: (reason) => fail(new RoomRefused('failed', `room ended before the lobby: ${reason}`, true)),
     });
+    // GH-2517: a socket that never answers is given up at the deadline (`fail` closes the transport, and with it
+    // the reconnect timer). Armed once the transport exists, like `transport` itself, which `fail` and the hooks
+    // read only after construction: an `openSocket` that throws leaves no timer behind.
+    const deadline = setTimeout(() => fail(new RoomRefused('failed', `no lobby from room ${code} within ${LOBBY_DEADLINE_MS} ms`)), LOBBY_DEADLINE_MS);
     deps.signal?.addEventListener('abort', onAbort, { once: true });
   });
 }

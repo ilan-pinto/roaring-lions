@@ -1,6 +1,6 @@
 // The computer ladder (GH-1389): does each computer level play stronger than the one below it?
 //
-//   pnpm computer:ladder [-- --seeds=30] [--maps=tel_marum,... | --cells=wadi_tarfan:kdf:camp,...] [--jobs=2] [--seed-base=89000] [--out=<json>]
+//   pnpm computer:ladder [-- --seeds=30] [--maps=tel_marum,... | --cells=wadi_tarfan:kdf:camp,... | --economy] [--jobs=2] [--seed-base=89000] [--out=<json>]
 //
 // Every level in data/computer/levels.json (easy, medium, hard) against three scripted player plans (`passive`, `rush`,
 // `sensible`, computer-ladder-match.ts) on EVERY open versus map (`VERSUS_FAIR_MAPS`, @lions/net), `--seeds` seeds a cell.
@@ -15,6 +15,13 @@
 // the share of the force's value it fields, what it leaves at home, and whether it boosts income or vision, all derived
 // from the level data (`levelBoosts`, tools/validate_computer_levels.mjs), never written here.
 //
+// ECONOMY CELLS (GH-1391 row 7, the lead's ruling of 28 Nov 2026): `--economy` plays every open cell where the pairing puts the two seats on
+// different factions in annihilation (`wadi_tarfan:kdf`, `tel_marum:sarim`, ...): the skirmish economy, a purse a side and the map's income
+// zones, none of which the mirror holds. Each such match asserts its world really stands them (`economyLive`) and records them. Their win
+// rates are REPORTED per level and are NOT gated for order: nothing is tuned, so a level that does not yet order there is a reading, not a
+// failure. What IS gated, for every cell that is not the default one, is COVERAGE: a cell that saw fewer games than it was asked for (any
+// plan or level short of `--seeds`) fails the run, so a run that looked at nothing cannot pass.
+//
 // THE GATE (exit 1): the levels must be STRICTLY ordered for the computer against each plan (`orderingViolations`,
 // computer-ladder-gate.ts, with its stated noise margins), and no level may boost income or vision. Fairness of the map
 // itself is the versus probe's question, not this one: this tool tunes nothing and changes no data.
@@ -25,8 +32,8 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Matchup, WinMode } from '@lions/net';
 import type { ComputerLevelId } from '@lions/data';
-import { LADDER_LEVELS, LADDER_MARGINS, ladderTable, orderingViolations } from './computer-ladder-gate';
-import { DEFAULT_CELL_MODE, PLAN_IDS, cellKey, computerFactionOf, ladderCells, levelStatements, playMatch, tally, type LadderCell, type LadderCellMode, type MatchRun, type PlanId } from './computer-ladder-match';
+import { LADDER_LEVELS, LADDER_MARGINS, ladderTable, orderingViolations, shortfalls } from './computer-ladder-gate';
+import { DEFAULT_CELL_MODE, PLAN_IDS, cellKey, computerFactionOf, isEconomyCell, ladderCells, levelStatements, playMatch, tally, type LadderCell, type LadderCellMode, type MatchRun, type PlanId } from './computer-ladder-match';
 
 function arg(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -76,7 +83,7 @@ async function main(): Promise<void> {
     await worker(map, seeds, base, { matchup: (arg('matchup') ?? DEFAULT_CELL_MODE.matchup) as Matchup, winMode: winMode === 'annihilation' ? null : (winMode as WinMode) });
     return;
   }
-  const cellList = ladderCells({ maps: arg('maps'), cells: arg('cells') });
+  const cellList = ladderCells({ maps: arg('maps'), cells: arg('cells'), ...(process.argv.includes('--economy') ? { economy: true } : {}) });
   const defaultRun = cellList.every((c) => c.matchup === DEFAULT_CELL_MODE.matchup && c.winMode === DEFAULT_CELL_MODE.winMode);
   const maps = cellList.map((c) => c.map);
   const keys = cellList.map(cellKey);
@@ -101,19 +108,50 @@ async function main(): Promise<void> {
   const factions = [...new Set(cellList.map(computerFactionOf))];
   let failed = false;
   for (const faction of factions) {
-    const cells = tally(runs.filter((r) => computerFactionOf({ matchup: r.matchup ?? DEFAULT_CELL_MODE.matchup }) === faction));
+    const ofFaction = runs.filter((r) => computerFactionOf({ matchup: r.matchup ?? DEFAULT_CELL_MODE.matchup }) === faction);
+    // GH-1391 row 7: an economy cell is reported, never gated for order; every other cell is read exactly as it always was.
+    const cells = tally(ofFaction.filter((r) => !isEconomyCell(r)));
+    const econCells = tally(ofFaction.filter((r) => isEconomyCell(r)));
     const statements = levelStatements(faction);
+    if (Object.keys(cells).length > 0) {
+      out.push('');
+      if (!defaultRun) out.push(`## the computer playing ${faction}`, '');
+      out.push(ladderTable(cells, statements, plans));
+      out.push('');
+      const violations = orderingViolations(cells);
+      const boosted = statements.filter((s) => s.income || s.vision);
+      out.push(`ordering gate (pooled step > ${(100 * LADDER_MARGINS.pooledStep).toFixed(0)} points; a cell may invert by at most ${(100 * LADDER_MARGINS.cellInversion).toFixed(0)} points):`);
+      if (violations.length === 0) out.push('  PASS: easy < medium < hard against every plan');
+      for (const v of violations) out.push(`  FAIL ${v.scope}${v.map === null ? '' : ` ${v.map}`} ${v.plan}: ${v.why}`);
+      out.push(boosted.length === 0 ? 'boost check: PASS, no level boosts income or vision' : `boost check: FAIL, ${boosted.map((s) => s.level).join(', ')} boost income or vision`);
+      if (violations.length > 0 || boosted.length > 0) failed = true;
+    }
+    if (Object.keys(econCells).length > 0) {
+      out.push('');
+      out.push(`## the computer playing ${faction}: ECONOMY cells (report only, GH-1391 row 7)`, '');
+      out.push(ladderTable(econCells, statements, plans));
+      out.push('');
+      const violations = orderingViolations(econCells);
+      out.push('ordering reading (the same margins; REPORT ONLY, no economy number gates anything):');
+      if (violations.length === 0) out.push('  easy < medium < hard against every plan');
+      for (const v of violations) out.push(`  report ${v.scope}${v.map === null ? '' : ` ${v.map}`} ${v.plan}: ${v.why}`);
+      const lives = ofFaction.filter((r) => r.economy !== undefined);
+      for (const key of Object.keys(econCells)) {
+        const l = lives.find((r) => cellKey(r) === key)?.economy;
+        if (l !== undefined) out.push(`economy live ${key}: purse ${l.purse[0]} / ${l.purse[1]}, ${l.zones} income zone(s), asserted at tick 0 in every game`);
+      }
+    }
+  }
+  // GH-1391 row 7: coverage. A non-default run must have seen every game it asked for; the default run is left as it always was.
+  if (!defaultRun) {
+    const short = shortfalls(tally(runs), keys, seeds, plans);
     out.push('');
-    if (!defaultRun) out.push(`## the computer playing ${faction}`, '');
-    out.push(ladderTable(cells, statements, plans));
-    out.push('');
-    const violations = orderingViolations(cells);
-    const boosted = statements.filter((s) => s.income || s.vision);
-    out.push(`ordering gate (pooled step > ${(100 * LADDER_MARGINS.pooledStep).toFixed(0)} points; a cell may invert by at most ${(100 * LADDER_MARGINS.cellInversion).toFixed(0)} points):`);
-    if (violations.length === 0) out.push('  PASS: easy < medium < hard against every plan');
-    for (const v of violations) out.push(`  FAIL ${v.scope}${v.map === null ? '' : ` ${v.map}`} ${v.plan}: ${v.why}`);
-    out.push(boosted.length === 0 ? 'boost check: PASS, no level boosts income or vision' : `boost check: FAIL, ${boosted.map((s) => s.level).join(', ')} boost income or vision`);
-    if (violations.length > 0 || boosted.length > 0) failed = true;
+    if (short.length === 0) out.push(`coverage gate: PASS, ${keys.length} cell(s) x ${plans.length} plans x ${LADDER_LEVELS.length} levels x ${seeds} seed(s) all played`);
+    else {
+      out.push(`coverage gate: FAIL, ${short.length} cell(s) short of the ${seeds} game(s) asked:`);
+      for (const m of short) out.push(`  ${m}`);
+      failed = true;
+    }
   }
   process.stdout.write(`${out.join('\n')}\n`);
   const json = arg('out');

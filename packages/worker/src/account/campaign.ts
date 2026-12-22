@@ -28,7 +28,7 @@ import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeState } from './c
 import { readOrSeed, type Seed } from './credit-migrate';
 import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
-import { OpReject, validOpId } from './op';
+import { OpReject, StorageUnreadable, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
 import { slotCounts, slotMetas } from './slots';
@@ -55,14 +55,28 @@ export interface CampaignRead {
   text: string;
 }
 
+export { STORAGE_BODY, STORAGE_STATUS } from './op';
+
+/**
+ * GH-2482: a stored campaign row that does not read back (its ledger or brigade is not JSON, or not a shape `canonicalCampaign`
+ * takes). A `StorageUnreadable` (op.ts): reported, never replaced with a default; 500 `storage`, nothing written.
+ */
+export class CampaignUnreadable extends StorageUnreadable {}
+
 export async function readCampaign(db: D1Like, memberId: string): Promise<CampaignRead | null> {
   const r = await db
     .prepare('SELECT ledger, brigade, tutorial_done, revision FROM campaign_state WHERE member_id = ?1')
     .bind(memberId)
     .first<CampaignSql>();
   if (r === null) return null;
-  const body = { ledger: JSON.parse(r.ledger), brigade: JSON.parse(r.brigade), tutorialDone: r.tutorial_done === 1 } as CampaignBody;
-  return { revision: r.revision, body, text: canonicalCampaign(body) };
+  try {
+    const body = { ledger: JSON.parse(r.ledger), brigade: JSON.parse(r.brigade), tutorialDone: r.tutorial_done === 1 } as CampaignBody;
+    return { revision: r.revision, body, text: canonicalCampaign(body) };
+  } catch (err) {
+    // The error's name and the columns' lengths only: a JSON.parse message quotes the stored text, which is the member's data.
+    console.error('campaign_state row does not read back', memberId, err instanceof Error ? err.name : typeof err, r.ledger.length, r.brigade.length);
+    throw new CampaignUnreadable();
+  }
 }
 
 /**
@@ -86,6 +100,13 @@ export function keepStoredPicks(camp: CampaignRead | null, sent: CampaignBody, s
     }
   }
   return { body: JSON.parse(sentText) as CampaignBody, text: sentText };
+}
+
+/** GH-2580 (2): the stored campaign's ledger in its canonical form (`sanitiseLedger`, through `camp.text`), or the empty
+ *  ledger for a member with no campaign row. A route reads the stored ledger through this, never `camp.body.ledger` raw,
+ *  as it reads the brigade through `storedBrigade`. */
+export function storedLedger(camp: CampaignRead | null): CampaignBody['ledger'] {
+  return camp === null ? {} : (JSON.parse(camp.text) as CampaignBody).ledger;
 }
 
 /** The stored campaign's brigade in its canonical form, or the empty account for a member with no campaign row. */
@@ -290,7 +311,13 @@ export async function getState(ctx: AccountCtx): Promise<Response> {
   if (got instanceof Response) return got;
   const db = ctx.env.ACCOUNTS;
   if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
-  return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
+  try {
+    return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
+  } catch (err) {
+    // GH-2592: the credits row too (`stateOf` reads it when the server holds the credits).
+    if (err instanceof StorageUnreadable) return sessionJson(err.status, err.body, got.setCookie);
+    throw err;
+  }
 }
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

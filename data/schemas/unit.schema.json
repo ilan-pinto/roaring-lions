@@ -26,6 +26,14 @@
     }
   ],
   "$defs": {
+    "officerRatio": {
+      "description": "GH-298: an exact multiplier as [numerator, denominator], both positive integers, so its Q16.16 value is a truncated integer division and never a rounded float.",
+      "type": "array",
+      "prefixItems": [{ "type": "integer", "minimum": 1 }, { "type": "integer", "minimum": 1 }],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": false
+    },
     "upgradePatch": {
       "description": "A tier's (or a branch's) patch: the cumulative DELTA over base on the closed whitelist (@lions/data's UPGRADE_PATHS).",
       "type": "object", "minProperties": 1, "additionalProperties": false,
@@ -299,7 +307,8 @@
         "radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 64 },
         "treat_s": { "type": "number", "exclusiveMinimum": 0, "maximum": 1600 },
         "drag_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-        "carry_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+        "carry_speed_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "tend_radius_tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 64, "description": "GH-1946 (the medic heal design, D3): how far an idle medic with no wounded in reach looks for a damaged friendly foot squad to walk to and stand beside, so its aura heals it. Absent: the medic never tends, which is every unit before the job was switched on." }
       }
     },
     "mobility": {
@@ -373,6 +382,15 @@
           ],
           "default": "ground",
           "description": "Where the unit moves. `air` flies: it ignores terrain blocking and is engageable only by weapons whose can_target includes \"air\". Absent means ground, so every existing unit is unchanged."
+        },
+        "flight": {
+          "type": "string",
+          "enum": [
+            "rotary",
+            "fixed_wing"
+          ],
+          "default": "rotary",
+          "description": "GH-57 S1, air units only. `rotary` (today's helicopters and drones): halts to fight and hovers. `fixed_wing` (the F-35, E2): never halts for a target, steers at `turn_rate_deg_s` (so its turn radius is speed / turn rate), cannot pivot or reverse, and fires on the run. `tools/validate_sortie.mjs` holds a fixed-wing unit to the air domain, an authored turn rate, no seats and no weapon that can target aircraft (GDD section 10: a strike aircraft, not an air-superiority one). **The sim does not read this field yet** (GH-57 S3)."
         },
         "weight": {
           "type": "object",
@@ -525,7 +543,8 @@
           },
           "magazine": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "Finite stores (GH-57 S1): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. `reload_s` is the weapon's own reload; with neither it and a `sortie` block, the stores never refill in the field. **The sim does not read this field yet** (GH-57 S2, E1): until it lands only `tools/validate_sortie.mjs` honours it, to hold a `sortie` block to a weapon that has something to rearm."
           },
           "reload_s": {
             "type": "number",
@@ -617,7 +636,11 @@
           "dig_tunnel",
           "tunnel_charge",
           "construct",
-          "rescue"
+          "rescue",
+          "rally",
+          "assault_order",
+          "dig_in",
+          "smoke_and_bound"
         ]
       }
     },
@@ -646,6 +669,29 @@
         "withdraw_tiles": { "type": "number", "minimum": 0, "description": "How far the carrier backs away from the building once the charge is set." }
       }
     },
+    "sortie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rearm_s"
+      ],
+      "properties": {
+        "rearm_s": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "description": "Seconds the unit stands landed at home to refill every weapon's stores."
+        },
+        "egress_tiles": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 48,
+          "default": 0,
+          "description": "After a pass over its goal the unit keeps flying straight this far before it turns for home, so it never U-turns on its target. Absent means 0."
+        }
+      },
+      "description": "GH-57 S1 (E3): this unit flies sorties. When its stores are spent, or on a recall, it flies home (the exit of the line that built it), lands through the air-landing states, rearms for `rearm_s`, and stays landed until ordered. A landed unit is a ground target. Air domain only, and needs a weapon with a `magazine`; not on a carrier (`hull.transport_slots`), a `kamikaze` unit or a `swarm`. `tools/validate_sortie.mjs` holds those rules. **The sim does not read this block yet** (GH-57 S3)."
+    },
     "swarm": {
       "type": "object",
       "required": ["count", "member_hp", "spread_tiles"],
@@ -673,9 +719,9 @@
     },
     "aura": {
       "type": "object",
-      "required": ["area"],
+      "minProperties": 1,
       "additionalProperties": false,
-      "description": "E1 (GH-709): the field-works aura carried by a unit. Same effect shape as a structure's aura.area, read by the same stepAuras pass into the same columns; every covering effect, structure or unit, gives the MAX (never a sum). The carrier never covers itself. Absent means none.",
+      "description": "E1 (GH-709): the field-works aura carried by a unit. Same effect shape as a structure's aura.area, read by the same stepAuras pass into the same columns; every covering effect, structure or unit, gives the MAX (never a sum). The carrier never covers itself. Absent means none. GH-298: an officer may carry `hostile_area` or `observer` without `area`; the officer-only fields (marked GH-298 below) are refused on any other unit by validate_officers.mjs, and nothing in the sim reads them until the officer build (GH-2796, S3).",
       "properties": {
         "area": {
           "type": "array",
@@ -718,8 +764,146 @@
                 "type": "number",
                 "minimum": 1.0,
                 "maximum": 1.25
+              },
+              "supp_recovery_mult": {
+                "type": "number",
+                "minimum": 1.0,
+                "maximum": 1.5,
+                "description": "GH-298 (officers only). Suppression recovers this many times faster: the decay becomes expNeg(lambdaTick x mult), computed once at load."
+              },
+              "rout_delay_mult": {
+                "type": "number",
+                "minimum": 1.0,
+                "maximum": 2.0,
+                "description": "GH-298 (officers only). A pinned unit takes this many times longer to rout."
+              },
+              "fire_distribution": {
+                "type": "boolean",
+                "description": "GH-298 (officers only). Covered vehicles prefer a target no lower-id covered shooter has taken. Target choice only: no accuracy, penetration or damage change."
+              },
+              "work_rate_mult": {
+                "$ref": "#/$defs/officerRatio",
+                "description": "GH-298 (officers only). Demolition and tunnel-charge work goes this many times faster, as the exact ratio [numerator, denominator] so the Q16.16 value is a truncated integer division (10/7 stores 93622)."
+              },
+              "build_rate_mult": {
+                "$ref": "#/$defs/officerRatio",
+                "description": "GH-298 (officers only). Field-works construction goes this many times faster, as an exact ratio (4/3 stores 87381)."
               }
             }
+          }
+        },
+        "hostile_area": {
+          "type": "array",
+          "minItems": 1,
+          "description": "GH-298 (officers only). Touches ENEMY units within radius in the named stance: their signature to side-0 observers is multiplied.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["radius", "stance", "signature_mult"],
+            "properties": {
+              "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+              "stance": { "enum": ["ambush"] },
+              "signature_mult": { "type": "number", "minimum": 1.0, "maximum": 2.0 }
+            }
+          }
+        },
+        "observer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["indirect_scatter_mult"],
+          "description": "GH-298 (officers only). A fire-control eye: own indirect fire landing where he can observe misses by this fraction of the usual scatter.",
+          "properties": {
+            "indirect_scatter_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 }
+          }
+        }
+      }
+    },
+    "officer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["branch"],
+      "description": "GH-298: marks a field commander. Spawned by a mission slot, never built, never bought for coins, never in versus. validate_officers.mjs holds the rules a schema cannot.",
+      "properties": {
+        "branch": { "enum": ["infantry", "fires", "armour", "engineer"] }
+      }
+    },
+    "orders": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "description": "GH-298 (officers only): each order's parameters, keyed by ability. Every key must also be in `abilities` (validate_officers.mjs).",
+      "properties": {
+        "rally": {
+          "type": "object", "additionalProperties": false,
+          "required": ["charges", "cooldown_s", "radius", "self_signature_mult", "self_signature_s"],
+          "properties": {
+            "charges": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "cooldown_s": { "type": "number", "exclusiveMinimum": 0 },
+            "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+            "self_signature_mult": { "type": "number", "minimum": 1.0, "maximum": 4.0 },
+            "self_signature_s": { "type": "number", "minimum": 0 }
+          }
+        },
+        "assault_order": {
+          "type": "object", "additionalProperties": false,
+          "required": ["charges", "radius", "duration_s", "pin_at", "supp_taken_mult", "after_s", "after_recovery_mult"],
+          "properties": {
+            "charges": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+            "duration_s": { "type": "number", "exclusiveMinimum": 0 },
+            "pin_at": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
+            "supp_taken_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 },
+            "after_s": { "type": "number", "minimum": 0 },
+            "after_recovery_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 }
+          }
+        },
+        "dig_in": {
+          "type": "object", "additionalProperties": false,
+          "required": ["charges", "radius", "settle_s", "cover_step", "cover_cap"],
+          "properties": {
+            "charges": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+            "settle_s": { "type": "number", "minimum": 0 },
+            "cover_step": { "type": "integer", "minimum": 1, "maximum": 1 },
+            "cover_cap": { "type": "integer", "minimum": 1, "maximum": 3 }
+          }
+        },
+        "call_strike": {
+          "type": "object", "additionalProperties": false,
+          "required": ["cooldown_s", "free_calls", "scatter_mult"],
+          "properties": {
+            "cooldown_s": { "type": "number", "exclusiveMinimum": 0 },
+            "free_calls": { "type": "integer", "minimum": 0, "maximum": 3 },
+            "scatter_mult": { "type": "number", "exclusiveMinimum": 0, "maximum": 1.0 }
+          }
+        },
+        "smoke_and_bound": {
+          "type": "object", "additionalProperties": false,
+          "required": ["radius", "spacing_tiles", "max_screens"],
+          "description": "Read by the app only: it fans out existing `smoke` and `move` commands.",
+          "properties": {
+            "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+            "spacing_tiles": { "type": "number", "exclusiveMinimum": 0 },
+            "max_screens": { "type": "integer", "minimum": 1, "maximum": 8 }
+          }
+        }
+      }
+    },
+    "service": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "description": "GH-298 (officers only): steps earned by missions survived, each a DELTA on a narrow whitelist. `missions` strictly increases (validate_officers.mjs).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["missions", "patch"],
+        "properties": {
+          "missions": { "type": "integer", "minimum": 1 },
+          "patch": {
+            "type": "object", "minProperties": 1, "additionalProperties": false,
+            "propertyNames": { "pattern": "^(aura\\.area\\[0\\]\\.radius|orders\\.[a-z_]+\\.(charges|radius))$" },
+            "patternProperties": { "": { "type": "number", "exclusiveMinimum": 0 } }
           }
         }
       }

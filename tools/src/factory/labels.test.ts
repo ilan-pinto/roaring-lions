@@ -66,14 +66,14 @@ describe('problemsOf', () => {
   ].map((name) => ({ name, color: 'c5def5', description: 'a state' }));
   const allRisks = ['risk:R0-docs', 'risk:R1-app', 'risk:R2-render', 'risk:R3-content', 'risk:R4-sim', 'risk:R5-server', 'risk:R6-art', 'risk:R7-ci']
     .map((name) => ({ name, color: 'ededed', description: 'a risk class' }));
-  const allStatuses = ['status:in-progress', 'status:done'].map((name) => ({ name, color: 'fbca04', description: 'an issue status' }));
+  const allStatuses = ['status:in-progress', 'status:in-dev', 'status:done'].map((name) => ({ name, color: 'fbca04', description: 'an issue status' }));
 
   it('passes a complete, well-formed list', () => {
     expect(problemsOf({ labels: [...allStates, ...allRisks, ...allStatuses] })).toEqual([]);
   });
 
   it('names a missing issue status and a stray one (the lead\'s status rule, 27 Nov)', () => {
-    const labels = [...allStates, ...allRisks, allStatuses[0], { name: 'status:shipped', color: 'fbca04', description: 'not a status' }];
+    const labels = [...allStates, ...allRisks, allStatuses[0], allStatuses[1], { name: 'status:shipped', color: 'fbca04', description: 'not a status' }];
     expect(problemsOf({ labels })).toEqual(['the issue status "status:done" has no label', '"status:shipped" is not one of the issue statuses']);
   });
 
@@ -123,8 +123,8 @@ describe('the shipped files', () => {
     expect(problemsOf(doc)).toEqual([]);
   });
 
-  it('the module lists the twelve states and eight risk classes of the design, and the two issue statuses', () => {
-    expect(STATUS_LABELS).toEqual(['status:in-progress', 'status:done']);
+  it('the module lists the twelve states and eight risk classes of the design, and the three issue statuses', () => {
+    expect(STATUS_LABELS).toEqual(['status:in-progress', 'status:in-dev', 'status:done']);
     for (const s of STATUS_LABELS) expect(names.has(s), s).toBe(true);
     expect(FACTORY_STATES.length).toBe(12);
     expect(RISK_CLASSES).toEqual(['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'R7']);

@@ -8,6 +8,13 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 
 ## Adding content
 
+**Any change to sim content moves the epoch's fingerprint (GH-2208).** Units, structures, maps (not their `backdrop`), missions (not their
+name, briefing, objective text, labels or `say` text), formations, the versus files, postures, challenges, computer levels and start layouts are folded
+into `SIM_EPOCH_RECORD.fingerprint` by `tools/src/sim_epoch.test.ts`. A PR that changes one turns that test red until it writes the new
+fingerprint and a `// Epoch N, fingerprint F: why` history line in `packages/sim/src/sim-epoch.ts`, saying whether the epoch moves. Bump it
+when the change alters play, because a mid-mission save made before it would otherwise resume into other rules. Keep it when it does not.
+The failing assertion prints the new fingerprint.
+
 **A unit:** JSON in `data/units/`, validated against `unit.schema.json`, must pass `pnpm balance` within the cost-curve tolerance band, and needs a GLB under `art/meshes/` (with its `.blend` source) that survives `pnpm validate:meshes` (including the silhouette IoU check), an entry in `packages/app/src/mesh-catalogue.ts`, and a Blender portrait from `tools/render_unit_portraits.py`. `tools/src/mesh_roster.test.ts` fails if any unit id has no GLB on disk, a vehicle lacks `idle`/`wreck`, or a team lacks `down`/`wreck`. (`pnpm validate:assets`, the sprite-sheet gate, was retired with the sheets in WP-A3.3: it walked only `assets/sprites/`.) A priced, art-less unit is staged in `docs/campaign/special_units/<wp>/`, is fitted on CI via `validate_balance.py --also`, and is guarded by `tools/src/e5_staged.test.ts` (schema-valid, not half-landed); it moves to `data/units/` in the same commit as its art.
 
 **The `.blend` exception for Meshy-made skinned figures (the lead's ruling of 22 Nov 2026, GH-1438).** The rule above, a `.blend` beside every GLB, has one named exception: a Meshy-origin skinned figure keeps its source OUT of the repository. Today that is the civilians, `art/meshes/civilians/*.glb` (`civilian_child`, `civilian_woman`, `farm_worker`, `office_worker`), and the three added under GH-1438 (`civilian_elder`, `civilian_mother`, `civilian_labourer`). The source lives in `art/blend/civilian/`, which `.gitignore` excludes (`art/blend/`, line 78; `git check-ignore -v art/blend/civilian/x.blend` names it), so it exists only in the main checkout and in the lead's Drive backup (`ART_PIPELINE.md` section 8). What must exist instead: a row in `docs/ASSET_PROVENANCE.md`, the tracked `art/meshy/<task>/task.json` records for every Meshy call that made the figure (the four supplied civilians predate this and have none; their row records them as supplied exports), and the importer, `tools/import_meshy_civilians.py`. No test or validator checks that a `.blend` exists beside a GLB (`validate_mesh_assets.py`, `tools/src/mesh_roster.test.ts` and CI do not look), so nothing enforces the rule and nothing flags the exception: this paragraph is the record. The exception does not cover kit-built or Blender-authored art, nor a Meshy body that is cut or modified in Blender (`inf_squad`, `mortar_team` and the others keep a tracked `.blend` under `art/src/`).
@@ -45,6 +52,48 @@ stop anyone forgetting: the only text a mission can show is `name`, `briefing`,
 `objectives[].text` and a trigger's `label` (≤ 48 characters, no full stop) --
 what the player reads in the feed when it fires. An unlabelled trigger shows
 nothing, `remove` triggers are silent, and `validate:data` refuses a shipped
-non-`remove` trigger without one.
+non-`remove` trigger without one. The locale catalogue keys that text by id, so
+`validate:data` also refuses a trigger with a label or a `say` line and no id, of any
+kind (the feed shows a `remove` trigger's label too, when it has one), and an
+objective or trigger id used twice in one mission (`narrativeIdFailures`, GH-2455).
 
 ---
+
+## A cosmetic (GH-1416; the shelf that sold them is gone, GH-2043)
+
+JSON in `data/cosmetics/<id>.json` against `cosmetic.schema.json`, registered in `@lions/data`'s `cosmetics` (`index.test.ts` pins the array to the
+directory). There is no shelf item, store-item schema or lock to add; what a kind needs besides is in its own bullet below (a frame or a badge
+is also an import in `packages/data/src/avatar.ts`). The game is sold once and has no store (the lead, 4 Dec 2026,
+GH-2043), so `data/store/shelf.json`, `data/store/shipped.lock` and `data/schemas/store_item.schema.json` are gone, and
+`tools/src/no_paid_surface.test.ts` fails if any of them, or any `.json` or `.lock` file at the top of `data/store/`, comes back. The cosmetics stay, because
+the avatar resolution (`packages/data/src/avatar.ts`) and the account server's profile (`packages/worker/src/account/profile.ts`, which parses
+a member's owned ids through `cosmetics.ts`) still read them. Nothing grants one today: no code writes `wallet.cosmetics`, so no member owns a
+cosmetic and a new one is reachable by nobody until a grant is built. The design and its guards are
+`docs/superpowers/specs/2026-11-15-cosmetics-shelf-design.md`; its shelf, prices and paid-coin rulings are history.
+- `tools/validate_cosmetics.mjs` (run by `validate:data`) holds three cross-file rules, and `tools/src/validate_cosmetics.test.ts` turns each red:
+  a cosmetic's id is its file's name, and no two files share one; `label` and `blurb` are keys in en.json, and exactly `shelf.item.<id>.name`
+  and `shelf.item.<id>.blurb` for the cosmetic's own id; no two cosmetics of one KIND name the same `art` id (a banner and a badge may share one).
+- The schema is closed (`additionalProperties: false`, `kind` one of crest, frame, badge, banner) and shares no property name with `unit.schema.json`
+  beyond `id`, `label`, `blurb` and `art`; guard C1 in `tools/src/validate_cosmetics.test.ts` holds both, with the mutation that turns each red. There
+  is no price and no grant field.
+- A kind's art is checked by the slice that landed it, not by the validator: a crest's SVG and preset (C3), a badge SVG (C4). Banner art is
+  checked by nothing and wired to nothing: C5 (a banner's diorama variant) never landed, and the two banners' art ids name no data file.
+- No check holds a shipped id as permanent as such any more: the lock that did is gone (the PR 2088 review note). Crests, frames and badges are still
+  pinned by literal ids (`packages/data/src/avatar.test.ts`, `tools/src/avatars/shelf_crests.test.ts`, `tools/src/badges/badges.test.ts`), so a
+  rename or deletion of one goes red there; the two banners are held only by the counts (16, and per kind) in `tools/src/validate_cosmetics.test.ts`.
+  A rename touches the file, its id, its en.json keys, its `@lions/data` import, and for a crest its `cosmetic:` in `data/avatars/presets.json` or
+  for a frame or badge its import in `packages/data/src/avatar.ts`. Once a grant exists, a member's `wallet.cosmetics` may hold an old id (the server
+  reads an id it does not know as owning nothing), so treat a shipped id as permanent by hand.
+- **Crests and frames (C3a).** A shelf crest is a preset of `family: "shelf"` (`cosmetic: <id>`) in `data/avatars/presets.json`, its SVG generated by
+  `tools/avatars/build_shelf_crests.mjs` into `assets/ui/avatars/shelf/` (NOT the pinned twelve's directory; `tools/src/avatars/shelf_crests.test.ts`
+  holds files, presets and crest cosmetics both ways, the palette, the 96-unit charge radius and the 18-unit floor). `@lions/data`'s `avatarPresets` is the
+  FREE catalogue only, so the picker and the Worker's set-avatar route cannot take a shelf crest; `resolveAvatar` takes an `owned` set and an unowned shelf
+  crest or frame resolves as no choice (the default crest, no frame). A frame is the cosmetic's own `art` token drawn as `data-frame` on `.rl-avatar`
+  (`theme.css`, `--frame-*` tokens). The three Ari'im crests carry the GH-1096 stencil scaled to 0.98, 0.5 and 0.42, so the stencil's own cutouts fall under
+  18 units there, as `crest-lion`'s do (a named exemption in the test).
+- **Unit badges (C4a).** The nine SVGs in `assets/ui/badges/` are generated by `tools/badges/build_badges.mjs` (`currentColor` only, 24-unit viewBox, no token or
+  hex) and held by `tools/src/badges/badges.test.ts` against the badge cosmetics' `art` ids both ways. **Guard C8** is `tools/badges/badge_shapes.mjs`:
+  `looksEarned(svg)` refuses a closed path that is a star (five or more points alternating outer and inner: the kit sign is a hexagram) or a chevron band (the
+  veterancy mark). Its test feeds it the game's REAL kit sign (`starOfDavidPath`) and constructed shapes, so it is seen to go red; the reader throws on any path
+  command but M, L and Z rather than pass a shape it cannot read. A reviewer still signs the look (ST8 T6). Drawing a badge on the four icon surfaces is C4b.
+

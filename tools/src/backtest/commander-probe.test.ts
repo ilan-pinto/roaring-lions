@@ -7,17 +7,17 @@ import { BASELINES, STALL_TICKS, cellsOf, commanderFaction, configOf, playGame, 
 const cell = (o: Partial<Cell> = {}): Cell => ({ map: 'tel_marum', matchup: 'mirror', winMode: null, commanderSeat: 0, baseline: 'passive', ...o });
 
 describe('the open cells', () => {
-  it('are 124 (map x matchup x win mode x commander seat x baseline), by pairing and mode as the lobby tables list them today', () => {
+  it('are 128 (map x matchup x win mode x commander seat x baseline), by pairing and mode as the lobby tables list them today', () => {
     const cells = cellsOf();
-    expect(cells.length).toBe(124);
+    expect(cells.length).toBe(128); // 124 before GH-2003: The Long Crest's mirror annihilation (x 2 commander seats x 2 baselines) is four more
     const by: Record<string, number> = {};
     for (const c of cells) by[`${c.matchup}/${c.winMode ?? 'annihilation'}`] = (by[`${c.matchup}/${c.winMode ?? 'annihilation'}`] ?? 0) + 1;
     // Each is 2 seats x 2 baselines per (map, matchup, mode). Re-pin on purpose when VERSUS_FAIR_MAPS, FACTION_MATCHUP_MAPS or the win-mode tables change.
     expect(by).toEqual({
-      'mirror/annihilation': 28, 'mirror/points': 28, 'mirror/camp': 12, 'mirror/flag': 16,
+      'mirror/annihilation': 32, 'mirror/points': 28, 'mirror/camp': 12, 'mirror/flag': 16,
       'kdf/annihilation': 12, 'sarim/annihilation': 12, 'kdf/camp': 8, 'sarim/camp': 8,
     });
-    expect(new Set(cells.map((c) => c.map)).size).toBe(7);
+    expect(new Set(cells.map((c) => c.map)).size).toBe(8); // GH-2003: The Long Crest (was 7)
     expect(new Set(cells.map((c) => c.baseline))).toEqual(new Set(BASELINES));
   });
 
@@ -70,6 +70,12 @@ describe('the stall detectors', () => {
   });
 
   it('the shipped commander on a mirror cell issues its first order at its first decision (tick 100), wins the passive baseline, and never stalls with an idle unit', () => {
+    // Seed 16838 (seedOf(2)) since the review of PR 1893 (the room's world is now spawned with its reserved ground, and the two ends are exact twins): on 1000 the baseline
+    // wins (by the cap), and of 1000-1002 and seedOf(0..11) the commander wins by annihilation on 16838, 32676, 56433, 72271 and 80190, with 16838 the first. Was 1000.
+    // GH-1963: seed 40595 (seedOf(5)) since the tracked hulls pivot at 35 to 40 deg/s (the games reshuffle: on 16838 the baseline wins now); of 1000-1002 and seedOf(0..11) the commander wins by
+    // annihilation on 40595, 56433, 80190 and 88109, with 40595 the first.
+    // GH-2750 (anti-armour weapons rank the mirror's unarmed D9 at its plain distance): seed 1000 (seedOf(0)). On 40595 the baseline now wins; of seedOf(0..39) the
+    // commander wins by annihilation, first order at 100 and no idle stall, on 25 seeds (1000, 16838, 48514, 56433, 72271, ...), with 1000 the first.
     const r = playGame(cell(), 1000);
     expect(r.status).toBe('played');
     expect(r.firstOrderTick).toBe(100);
@@ -81,9 +87,15 @@ describe('the stall detectors', () => {
 });
 
 describe('the idle-unit detector counts what the seat could order', () => {
-  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 40595, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
+  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 48514, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
     // Found by the first full run: the detector counted downed (wounded) men as idle and read 1460 idle-silent ticks in a game whose seat had no unit left to order.
-    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 40595);
+    // Seed 32676 (seedOf(4)) since the review of PR 1893 (the room's world is spawned with its reserved ground; the two ends are exact twins): of 40595 and seedOf(0..11) only
+    // 32676 plays one order, then a lost fight (8919, 24757, 40595, 48514 and 80190 lose too, with 2 to 9 orders). Was 64352 (seedOf(8)) since GH-1360 S4, and 40595 before it.
+    // GH-1963: seed 135623 (seedOf(17)) since the tracked hulls pivot at 35 to 40 deg/s: 32676 now plays 7 orders; of seedOf(0..39) the seat plays exactly one order and loses on seedOf(17), 19, 26 and 28
+    // (the first is 135623), so the one-order claim holds as it was.
+    // GH-2750 (the mirror's unarmed D9 is ranked at its plain distance): seed 48514 (seedOf(6)). On 135623 the seat now wins; of seedOf(0..39) it plays exactly one
+    // order and loses on seedOf(6), 10, 13 and 16, each with 100 idle-silent ticks and no stall (the first is 48514), so the claim holds as it was.
+    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 48514);
     expect(r.commanderOrders).toBe(1);
     expect(r.winner).toBe('baseline');
     expect(r.maxIdleSilentTicks).toBe(100);
@@ -93,7 +105,7 @@ describe('the idle-unit detector counts what the seat could order', () => {
 
 describe('the table', () => {
   it('groups by cell, counts stalls and outcomes, and words an unsupported cell without playing it', () => {
-    const played = playGame(cell(), 1000);
+    const played = playGame(cell(), 1000); // a game the commander wins (see the stall-detector test above; was 40595 until GH-2750)
     const unsupported = { ...played, seed: 1001, status: 'unsupported' as const, note: 'no valid config' };
     const rows = rowsOf([played, unsupported]);
     expect(rows).toHaveLength(1);

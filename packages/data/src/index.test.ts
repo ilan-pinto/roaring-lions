@@ -6,6 +6,7 @@ import { chatFilters } from './chat-filters';
 import {
   doctrinePicks,
   doctrines,
+  cosmetics,
   formations,
   layouts,
   grades,
@@ -132,6 +133,27 @@ describe('formations is pinned to the directory it comes from', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual([...ids].sort());
     expect(ids).toEqual(['ambush', 'attack', 'column']);
+  });
+});
+
+describe('cosmetics is pinned to the directory it comes from (GH-1416 C1)', () => {
+  // The same shape as the formations pin above: hand-kept, so a cosmetic file that ships without an import line is one the shelf, the avatar
+  // ladder and the badge surfaces would silently never offer. Nothing reads `cosmetics` yet (C3 to C6 do), so this is the only thing that would notice.
+  const cosmeticsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../data/cosmetics');
+
+  it('carries every cosmetic file on disk, by id', () => {
+    const onDisk = readdirSync(cosmeticsDir)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => JSON.parse(readFileSync(path.join(cosmeticsDir, f), 'utf8')).id as string)
+      .sort();
+    expect(onDisk).toHaveLength(16);
+    expect(cosmetics.map((c) => c.id).sort()).toEqual(onDisk);
+  });
+
+  it('registers each of them exactly once, in sorted order', () => {
+    const ids = cosmetics.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual([...ids].sort());
   });
 });
 
@@ -499,5 +521,24 @@ describe('the ATGM emitters (GH-250, spec N9-N16)', () => {
     const spall = em.particles.find((p) => p.sprite === 'shard');
     expect(spall?.cone_deg).toBe(70);
     expect(em.particles.some((p) => p.mesh_plume === true)).toBe(false);
+  });
+});
+
+describe('paletteColor reads only own members and plain-digit ramp indices (GH-2600)', () => {
+  const MAGENTA = '#FF00FF';
+  it('a shipped ramp index and a shipped reserved name resolve as before', () => {
+    expect(paletteColor('dust.2')).toBe('#C29455');
+    expect(paletteColor('vfx.fire')).toBe('#FFB43C');
+  });
+  it.each([
+    ['constructor.0', 'an inherited band (was a TypeError)'],
+    ['team.constructor', 'an inherited colour name (was a function)'],
+    ['vfx.__proto__', 'the prototype accessor'],
+    ['dust.', 'an empty index (was dust[0])'],
+    ['dust.1e0', 'a non-digit index (was dust[1])'],
+    ['dust. 2', 'a padded index (was dust[2])'],
+    ['dust', 'no dot'],
+  ])('%s is magenta: %s', (key) => {
+    expect(paletteColor(key)).toBe(MAGENTA);
   });
 });

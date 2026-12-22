@@ -58,10 +58,44 @@ export interface LocalRelay {
   /** The fake Durable Object state of the room with this code, or undefined: how a measuring tool reads the
    *  rows written (`storage.rowsWritten`), the stored batches and the snapshot row (GH-913 L8). Read-only use. */
   stateOf(code: string): FakeState | undefined;
+  /** What crossed this room's sockets (GH-2060): messages and bytes each way, by the frame's `t`, and the wall
+   *  milliseconds the room's `webSocketMessage` handler took. Counted here, in this process, never on the wire;
+   *  undefined for a code the relay never hosted. */
+  trafficOf(code: string): Traffic | undefined;
   /** Closes every socket, stops every room's clock and alarm, and frees the port. Idempotent.
    *  With `lingerMs` (GH-954 W1) the relay first serves on for that long, so a spectator hears the result;
    *  `now: true` skips the wait (a signal's cleanup, a failed game), and cuts one already running short. */
   close(o?: { now?: boolean }): Promise<void>;
+}
+
+/** Messages and bytes one way over one room's sockets, and the same by the frame's `t` (a frame without one is `other`). */
+export interface Tally {
+  msgs: number;
+  bytes: number;
+  byType: Record<string, { msgs: number; bytes: number }>;
+}
+
+export interface Traffic {
+  /** Browser to room: what a Durable Object bills at 20 incoming WebSocket messages to one request. */
+  in: Tally;
+  /** Room to browser: broadcast frames and replies. */
+  out: Tally;
+  /** Wall milliseconds spent inside the room's `webSocketMessage`, summed (the handler only, not the clock). */
+  handlerMs: number;
+}
+
+const newTally = (): Tally => ({ msgs: 0, bytes: 0, byType: {} });
+const newTraffic = (): Traffic => ({ in: newTally(), out: newTally(), handlerMs: 0 });
+/** The frame's `t`, read from the head of the JSON text without parsing it. */
+const typeOf = (data: string): string => /^\{"t":"([a-z_]+)"/.exec(data.length > 48 ? data.slice(0, 48) : data)?.[1] ?? 'other';
+function tally(t: Tally, data: string): void {
+  const bytes = Buffer.byteLength(data);
+  t.msgs++;
+  t.bytes += bytes;
+  const k = typeOf(data);
+  const e = (t.byType[k] ??= { msgs: 0, bytes: 0 });
+  e.msgs++;
+  e.bytes += bytes;
 }
 
 export interface LocalRelayOptions {
@@ -116,9 +150,10 @@ function text(data: RawData): string {
 /** A `FakeSocket` whose sends and closes reach a real socket. It keeps no copy
  *  of what it sent (the fake's `sent` log would hold a whole match). */
 class RelaySocket extends FakeSocket {
-  constructor(private readonly ws: WebSocket) { super(); }
+  constructor(private readonly ws: WebSocket, private readonly out: Tally) { super(); }
   override send(data: string): void {
     if (this.closed) throw new Error('send on a closed socket');
+    tally(this.out, data);
     this.ws.send(data);
   }
   override close(code?: number, reason?: string): void {
@@ -136,6 +171,7 @@ interface Hosted {
   alarming: boolean;
   /** The room's input gate: the tail of the one chain this room's socket messages, socket closes and alarms run on. */
   gate: Promise<void>;
+  traffic: Traffic;
 }
 
 /** A body up to `MAX_BODY_BYTES`, or null when it is larger. */
@@ -169,7 +205,7 @@ export async function serveLocalRelay(o: LocalRelayOptions & { ticketSecret: str
     let h = hosted.get(code);
     if (h === undefined) {
       const state = new FakeState();
-      h = { state, room: new MatchRoom(state, env, { tickMs: o.tickMs, seed: o.seedFor, snapshotEveryTicks: o.snapshotEveryTicks }), alarming: false, gate: Promise.resolve() };
+      h = { state, room: new MatchRoom(state, env, { tickMs: o.tickMs, seed: o.seedFor, snapshotEveryTicks: o.snapshotEveryTicks }), alarming: false, gate: Promise.resolve(), traffic: newTraffic() };
       hosted.set(code, h);
     }
     return h;
@@ -211,8 +247,15 @@ export async function serveLocalRelay(o: LocalRelayOptions & { ticketSecret: str
    *  join the ROOM's gate, so they keep their order and never overlap another
    *  socket's events or the alarm. */
   const attach = (ws: WebSocket, h: Hosted): void => {
-    const fake = new RelaySocket(ws);
-    ws.on('message', (data: RawData) => { void gated(h, 'room handler', () => h.room.webSocketMessage(fake.asSocket(), text(data))); });
+    const fake = new RelaySocket(ws, h.traffic.out);
+    ws.on('message', (data: RawData) => {
+      const body = text(data);
+      tally(h.traffic.in, body);
+      void gated(h, 'room handler', async () => {
+        const t0 = performance.now();
+        try { await h.room.webSocketMessage(fake.asSocket(), body); } finally { h.traffic.handlerMs += performance.now() - t0; }
+      });
+    });
     ws.on('error', () => { /* a close follows */ });
     const done = new Promise<void>((res) => {
       ws.once('close', (code: number) => {
@@ -351,7 +394,7 @@ export async function serveLocalRelay(o: LocalRelayOptions & { ticketSecret: str
     })();
     return closed;
   };
-  return { url: origin, origin, server, stateOf: (code: string) => hosted.get(code.toUpperCase())?.state, close };
+  return { url: origin, origin, server, stateOf: (code: string) => hosted.get(code.toUpperCase())?.state, trafficOf: (code: string) => hosted.get(code.toUpperCase())?.traffic, close };
 }
 
 /** The relay, with a ticket secret minted here, in memory: 32 random bytes,

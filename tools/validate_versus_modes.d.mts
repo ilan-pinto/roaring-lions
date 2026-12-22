@@ -11,6 +11,7 @@ export declare const SETUP_SECONDS: number;
 export declare const SETUP_BAND_TILES_48: number;
 export declare const SETUP_BAND_TILES_LARGE: number;
 export declare const FOOT_OPEN: Set<string>;
+export declare function wheeledBarrierSymbols(types: Record<string, { symbol: string; barrier?: { blocks?: string } }>): string[];
 export declare function setupRegion(
   map: { width: number; height: number },
   anchors: { friendly: readonly number[]; hostile: readonly number[] },
@@ -21,3 +22,11 @@ export declare function footPathTo(
   from: readonly number[],
   rect: readonly number[],
 ): number;
+export declare const FLAG_SIZE: number;
+export declare const FLAG_EDGE_TILES: number;
+export declare const FLAG_OWN_PATH_MIN: number;
+export declare const FLAG_OWN_PATH_MAX: number;
+export declare const FLAG_ENEMY_PATH_MIN_48: number;
+export declare const FLAG_ENEMY_PATH_MIN_LARGE: number;
+export declare const FLAG_ENEMY_REGION_TILES: number;
+export declare const FLAG_APRON_TILES: number;

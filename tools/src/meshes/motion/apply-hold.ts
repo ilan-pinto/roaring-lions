@@ -73,7 +73,7 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
   let rig = new Rig(doc);
   const verts = restVertices(rig);
   const armed = spec.figures.filter((f) => f.weapon);
-  const holds = armed.map((f) => describeHold(rig, verts, f.prefix, f.weapon!));
+  const holds = armed.map((f) => describeHold(rig, verts, f.prefix, f.weapon!, !!spec.sling));
   // Bones first, then the rig is rebuilt so it knows them.
   const moved: number[] = [];
   for (const h of holds) {
@@ -81,6 +81,14 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
     rig = new Rig(doc);
     moved.push(rebind(rig, 'weapon', h.fromJoint, bone));
     if (moved[moved.length - 1] < 30) throw new Error(`${id}: ${h.prefix} rebound ${moved[moved.length - 1]} weapon vertices`);
+    // A sling the importer bound to the rifle's joint (`MotionTeam.sling`, `sarim_rifles`, GH-2690) travels with the rifle. Only a
+    // team that says so: `kit.py`'s gloves are role `webbing` on the forearm and stay there. The count must agree with the spec.
+    if (spec.sling) {
+      const slung = rebind(rig, 'webbing', h.fromJoint, bone);
+      if (slung < 8) throw new Error(`${id}: ${h.prefix} sling: rebound ${slung} webbing vertices to the weapon bone (spec.sling is set)`);
+    } else if (rig.skinNode.some((n) => n.getMesh()?.getName() === 'sling')) {
+      throw new Error(`${id}: the file has a \`sling\` mesh and MotionTeam.sling is not set`);
+    }
   }
   rig = new Rig(doc);
   const ctx: HoldContext[] = holds.map((h) => ({ hold: { ...h, fromJoint: rig.node(h.fromJoint.getName()), eyeJoint: rig.node(h.eyeJoint.getName()) }, weaponName: `${h.prefix}_weapon` }));
@@ -110,7 +118,7 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
       // his back (249 samples inside) and the RPG's arms crossed his chest
       // (344-379 arm vertices inside, against 223/281 before).
       // A Spike is the exception (spike-walk, 6 Oct): its importer seat IS
-      // the aim, so the hold carries it too (`SPIKE_CARRY_REAR`).
+      // the aim, so the hold carries it too (`SPIKE_CARRY`, on the shoulder).
       const ownsCarry = c.hold.kind === 'rifle' || c.hold.kind === 'spike';
       const aim = !ownsCarry && AIM_CLIPS[name] === 0 ? undefined : AIM_CLIPS[name];
       const times = c.hold.hands ? denseTimes(keyTimes(tracks, `${p}_spine`)) : keyTimes(tracks, `${p}_spine`);

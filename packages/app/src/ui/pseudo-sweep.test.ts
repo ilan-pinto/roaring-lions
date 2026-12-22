@@ -226,11 +226,10 @@ async function mountEverything(): Promise<Record<string, HTMLElement>> {
   const roster = kdfRoster();
   const brigade = mount('brigade', (s) => showBrigade(s, { units: roster, ledger: {}, missionName: () => undefined, baseOf: (id: string) => (unitCatalogue as Record<string, Record<string, unknown>>)[id] ?? { id }, possibleStars: 78 } as never));
   brigade.querySelector<HTMLButtonElement>(`.rl-garage__card[data-unit="${OPENED_UNIT}"]`)?.click();
-  const stores = (shelf: 'early' | 'cosmetics' | 'receipts'): void => {
+  const stores = (shelf: 'early' | 'receipts'): void => {
     mount(`stores (${shelf})`, (s) => showStores(s, { units: roster, ledger: {}, credits: 0, owned: {}, coinSrc: (size: number) => `/ui/roar_coin/roar_coin_${size}.png`, missionName: () => undefined, shelf } as never));
   };
   stores('early');
-  stores('cosmetics');
   stores('receipts');
   mount('credits', (s) => showCredits(s, { base: '/', build: '0.68.0', back: '/', fetchText: async () => 'licence body text' }));
   mount('campaign', (s) => showCampaign(s, { base: '/', world: parseWorld(worldJson), countries: parseCountries(countriesJson), ledger: {} }));

@@ -20,6 +20,7 @@ The sourced research (about 85 sources; colours mostly estimated from Munsell va
 - `references/regions.md`: §0 the frame (three gradients, four floras); twelve region profiles (coastal plain, Shephelah, central hills, Jordan Rift, Golan and Hauran, Negev, Sinai, Jordanian plateau and Wadi Rum and the Harra, Syria, Lebanon, southern Turkey, the Nile edges); §13 what makes the Levant recognisable; §14 common mistakes; §15 light and atmosphere.
 - `references/materials-and-palette.md`: rock, soil, vegetation, building and light colours as tables, each matched to its nearest `data/palette.json` key with the ΔE.
 - `references/game-mapping.md`: each game theme and map matched to a real region, what is already right, and the **ranked accuracy gaps** G1–G12 with concrete fixes in the game's terms.
+- `references/photo-references.md`: real photograph pages to open before a visual fix (the lead's standing rule of 1 Dec: record URLs and one line each, never download or ship an image). Its first pass has no studied findings yet.
 
 ## The frame: three gradients
 

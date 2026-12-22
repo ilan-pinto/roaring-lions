@@ -13,8 +13,7 @@ const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..
 /** Named exemptions, each with the reason and the issue that removes it. A demotion assertion below fails the moment an
  *  exempt team stops reading behind: then delete its line. */
 const EXEMPT: Readonly<Record<string, string>> = {
-  // RL Old Mac rebuilds at_team with the corrected rig.py under GH-1847 (its Spike source is gone; GH-1706 too).
-  at_team: 'GH-1847',
+  // (empty: at_team, rebuilt with the corrected rig.py under GH-1847, left its row there)
 };
 
 const files = fs

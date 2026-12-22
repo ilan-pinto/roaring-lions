@@ -14,7 +14,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium, type Browser, type Page } from 'playwright';
-import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
+import { BOOT_SETTLE_SCRIPT, FREEZE_FRAME_LOOP_SCRIPT, INSIGNIA_READY_SCRIPT, insigniaReadyRefusal, WRECKS_READY_SCRIPT, wrecksReadyRefusal, NODE_REPAINT_SCRIPT, bootFreezeRefusal, bootFreezeScriptFor } from './capture-protocol';
 import { chromiumArgsFor, type GpuArm, type PageBackend } from './backend';
 import { settledFrameRefusal } from './settled-frame';
 import { captureRefusalMessage, frameContentRefusal, frameContentStats, retriedValidationRefusal, validationErrorRefusal } from './frame-content';
@@ -202,7 +202,9 @@ export async function capture(
   outFile: string,
   label: string,
   needsDeploy = false,
-  arm: GpuArm = 'legacy'
+  arm: GpuArm = 'legacy',
+  /** How a mission's deploy gate is dismissed. The default is the gate's click-until-gone; the hero sheet passes the by-state one. */
+  dismiss: (page: Page, label: string) => Promise<unknown> = dismissDeployGate
 ): Promise<CaptureResult> {
   const pageErrors: string[] = [];
   const onPageError = (err: Error): void => void pageErrors.push(`pageerror: ${err.message}`);
@@ -220,7 +222,7 @@ export async function capture(
     bootFrozenPages.add(page);
   }
   try {
-    const result = await captureAttempts(page, url, script, outFile, label, needsDeploy, pageErrors, arm);
+    const result = await captureAttempts(page, url, script, outFile, label, needsDeploy, pageErrors, arm, dismiss);
     // GH-943 P1: a node capture must be a PICTURE, and one the GPU accepted. Outside the retry loop on purpose: a black frame or a
     // validation error is the code's answer, and a second attempt would give it again (`frame-content.ts` has the history).
     if (arm !== 'legacy') {
@@ -255,15 +257,28 @@ async function captureAttempts(
   label: string,
   needsDeploy: boolean,
   pageErrors: string[],
-  arm: GpuArm
+  arm: GpuArm,
+  dismiss: (page: Page, label: string) => Promise<unknown>
 ): Promise<CaptureResult> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < CAPTURE_ATTEMPTS; attempt++) {
     pageErrors.length = 0;
+    // GH-1873: how long each capture step takes, one report-only line per attempt (no waits of its own), so a scenario that times out
+    // on CI shows which step ate the time (it found `soft-smoke`'s: GPU work queued by the script, waited for by the screenshot).
+    const t0 = Date.now();
+    let last = t0;
+    const laps: string[] = [];
+    const lap = (step: string): void => {
+      const now = Date.now();
+      laps.push(`${step} ${now - last}`);
+      last = now;
+    };
+    const printLaps = (outcome: string): void => console.log(`[${label}] GH-1873 timing, attempt ${attempt + 1} (${outcome}, ${Date.now() - t0} ms in all): ${laps.join(', ')}`);
     try {
       await page.goto(url, { waitUntil: 'load', timeout: 40_000 });
+      lap('goto');
       if (needsDeploy) {
-        await dismissDeployGate(page, label);
+        await dismiss(page, label);
         // Move the real pointer off the spot the deploy button was at; the
         // capture script then parks the app's own hover (PARK_POINTER_STATEMENTS).
         await page.mouse.move(0, 0);
@@ -279,6 +294,7 @@ async function captureAttempts(
         undefined,
         { timeout: 25_000 }
       );
+      lap('lions');
       // The frame loop never ran: `BOOT_FREEZE_INIT_SCRIPT` (installed by
       // `capture()`) dropped its arm, so the sim is at tick 0 and the only
       // frame drawn so far is `main.ts`'s boot frame (GH-141). The old protocol froze
@@ -293,17 +309,27 @@ async function captureAttempts(
       // frames at that tick with a fixed step and a fixed tail -- what the
       // loop used to draw, on a schedule that does not race anything.
       await page.evaluate(() => document.fonts.ready);
+      lap('fonts');
       // GH-1741: the insignia's distance field loads unawaited, so whether the roundels draw was a race. Wait for it
       // (bounded) BEFORE the settle frames, and refuse by name if it never lands. The loop is frozen, so tick 0 holds.
       const insignia = JSON.parse((await page.evaluate(INSIGNIA_READY_SCRIPT)) as string) as { ready: boolean | null };
       const insigniaRefusal = insigniaReadyRefusal(insignia.ready);
       if (insigniaRefusal !== null) throw new Error(insigniaRefusal);
+      lap('insignia');
+      // GH-2190: a building type's wreck loads at its first hit, so a collapse in the settle would race it. Load and decode
+      // every wreck (bounded) BEFORE the settle, and refuse by name if one never lands. The loop is frozen, so tick 0 holds.
+      const wrecks = JSON.parse((await page.evaluate(WRECKS_READY_SCRIPT)) as string) as { ready: boolean | null };
+      const wrecksRefusal = wrecksReadyRefusal(wrecks.ready);
+      if (wrecksRefusal !== null) throw new Error(wrecksRefusal);
+      lap('wrecks');
       const settled = JSON.parse((await page.evaluate(BOOT_SETTLE_SCRIPT)) as string) as { tick: number };
       // ASSERTED, not hoped for: a `main.ts` change that let the loop run
       // anyway fails the capture by name instead of drifting as "noise".
       const refusal = bootFreezeRefusal(settled.tick);
       if (refusal !== null) throw new Error(refusal);
+      lap('settle');
       const raw = await page.evaluate(script);
+      lap('script');
       const result = JSON.parse(raw as string) as CaptureResult;
       const clip = { x: result.rect.x, y: result.rect.y, width: result.rect.w, height: result.rect.h };
       if (arm !== 'legacy') {
@@ -316,12 +342,17 @@ async function captureAttempts(
         const second = await page.screenshot({ clip, path: outFile });
         const unsettled = settledFrameRefusal(first, second);
         if (unsettled !== null) throw new Error(unsettled);
+        lap('screenshots');
+        printLaps('ok');
         return result;
       }
       await page.screenshot({ path: outFile, clip });
+      lap('screenshot');
+      printLaps('ok');
       return result;
     } catch (err) {
       lastErr = err;
+      printLaps(`failed: ${(err as Error).message.split('\n')[0]}`);
       console.warn(`[${label}] capture attempt ${attempt + 1} failed: ${(err as Error).message}`);
       for (const line of pageErrors.slice(0, 10)) console.warn(`[${label}]   page said: ${line}`);
       if (pageErrors.length === 0) console.warn(`[${label}]   the page reported no errors of its own.`);

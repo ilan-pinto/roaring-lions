@@ -63,6 +63,54 @@ describe('bootFlags', () => {
     expect(on(bootFlags(q(''), FREE, () => undefined).flags)).toEqual(['works']);
   });
 
+  it('GH-1360 S4: &layout=table keeps the spawn tables\' offsets in a Free play (either side), and says nothing; absent or =assembly is the assembly', () => {
+    for (const side of ['kdf', 'sarim']) {
+      const lines: string[] = [];
+      expect(bootFlags(q(`layout=table&side=${side}`), FREE, (l) => lines.push(l)).layout, side).toBe('table');
+      expect(lines, side).toEqual([]);
+    }
+    expect(bootFlags(q(''), FREE, () => undefined).layout).toBe('assembly');
+    expect(bootFlags(q('layout=assembly'), FREE, () => undefined).layout).toBe('assembly');
+  });
+
+  it('GH-1360 S4: a mission and a room ignore &layout=table, and say so; an unknown layout is the assembly, said', () => {
+    for (const boot of [{ missionId: 'beit_sahwan_1_recon', inRoom: false }, { missionId: null, inRoom: true }] as const) {
+      const lines: string[] = [];
+      expect(bootFlags(q('layout=table'), boot, (l) => lines.push(l)).layout).toBe('assembly');
+      expect(lines.join('\n')).toContain('&layout=table is ignored');
+    }
+    const lines: string[] = [];
+    expect(bootFlags(q('layout=rows'), FREE, (l) => lines.push(l)).layout).toBe('assembly');
+    expect(lines.join('\n')).toContain('&layout=rows is not a layout');
+  });
+
+  it('GH-2064: &cap=<256-1024> sets a Free play sim\'s capacity (either side), silently; absent is the default 256', () => {
+    for (const side of ['kdf', 'sarim']) {
+      const lines: string[] = [];
+      expect(bootFlags(q(`cap=512&side=${side}`), FREE, (l) => lines.push(l)).capacity, side).toBe(512);
+      expect(lines, side).toEqual([]);
+    }
+    expect(bootFlags(q(''), FREE, () => undefined).capacity).toBe(256);
+    expect(bootFlags(q('cap=256'), FREE, () => undefined).capacity).toBe(256);
+    expect(bootFlags(q('cap=1024'), FREE, () => undefined).capacity).toBe(1024);
+  });
+
+  it('GH-2064: a mission and a room (a versus room included) ignore &cap and build the default 256 sim, and say so', () => {
+    for (const boot of [{ missionId: 'beit_sahwan_1_recon', inRoom: false }, { missionId: 'umm_zeitoun_4_clearance', inRoom: false }, { missionId: null, inRoom: true }] as const) {
+      const lines: string[] = [];
+      expect(bootFlags(q('cap=1024'), boot, (l) => lines.push(l)).capacity, JSON.stringify(boot)).toBe(256);
+      expect(lines, JSON.stringify(boot)).toEqual(['[lions] &cap=1024 is ignored: only Free play sets the sim capacity']);
+    }
+  });
+
+  it('GH-2064: a capacity outside 256-1024, or not an integer, is the default 256, said', () => {
+    for (const raw of ['255', '1025', '0', '-300', '300.5', '3e2', 'big', '']) {
+      const lines: string[] = [];
+      expect(bootFlags(q(`cap=${raw}`), FREE, (l) => lines.push(l)).capacity, raw).toBe(256);
+      expect(lines, raw).toEqual([`[lions] &cap=${raw} is not a capacity (an integer 256-1024); using 256`]);
+    }
+  });
+
   it('&works=0 on the Sarim side is nothing to drop: no works and no warning', () => {
     const lines: string[] = [];
     expect(on(bootFlags(q('works=0&side=sarim'), FREE, (l) => lines.push(l)).flags)).toEqual([]);

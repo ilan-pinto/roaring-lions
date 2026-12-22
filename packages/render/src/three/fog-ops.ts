@@ -112,6 +112,20 @@ export const NUMBER_INT_OPS: IntOps<number> = {
 };
 
 /**
+ * GH-2053: the never-seen floor, one colour channel. `mixed` is what the pass produced (`mix(hazed, shrouded, dim)`); the result is never below `floor`
+ * (the documented never-seen colour, linear, before the output transform) weighted by how never-seen the pixel is (`dim / neverSeen`: 1 on never-seen ground,
+ * 0 in sight, a straight ramp through the shroud's feather), and the floor never exceeds `capOfExplored` times the explored tier's own value for the same
+ * ground (`mix(hazed, shrouded, explored)`), so on dark ground the tier stays clearly darker than explored instead of meeting it. It only ever RAISES a pixel
+ * (`max`), and never above what the cap allows, so ground the fog left brighter than the floor is untouched.
+ */
+export function fogFloored<T>(o: Ops<T>, mixed: T, hazed: T, shrouded: T, dim: T, neverSeen: T, explored: T, floor: T, capOfExplored: T): T {
+  const exploredValue = o.mix(hazed, shrouded, explored);
+  const target = o.min(floor, o.mul(capOfExplored, exploredValue));
+  const weight = o.clamp01(o.div(dim, neverSeen));
+  return o.max(mixed, o.mul(target, weight));
+}
+
+/**
  * The shroud's dim mix: the shroud value `v` (0 never seen, 0.5 explored, 1 in sight) to how far the pixel is pulled toward the
  * tint. `v < 0.5 ? mix(neverSeen, explored, v * 2) : mix(explored, 0, (v - 0.5) * 2)`; the shader's line, written once.
  */

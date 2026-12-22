@@ -3,7 +3,6 @@ export declare const ID: string;
 export declare const NAME: string;
 export declare const SIZE: number;
 export declare const GROVE: string;
-export declare const STAGED: string;
 export declare const MAP_PATH: string;
 export declare const VERSUS_PATH: string;
 export declare const PLAIN: number;
@@ -26,3 +25,4 @@ export declare function wallPockets(rows: string[][] | string[], seat?: number[]
 export declare function build(): { map: Record<string, unknown>; versus: Record<string, unknown> };
 export declare function outputs(dir?: string): [string, string][];
 export declare function serialise(doc: unknown): string;
+export declare const OLIVE_KEEP: number;

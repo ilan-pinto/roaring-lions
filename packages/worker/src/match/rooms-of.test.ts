@@ -23,8 +23,16 @@ const ORIGIN = 'https://roaring-lions.pint12.workers.dev';
 /** sha256 of `JSON.stringify(transcript)` for today's env shape, recorded against origin/main's routes.ts.
  *  GH-1797 (deliberate): the create body and every ticket the routes sign gain the room's `inst` (the seeded transcript
  *  mints 32 zeros). The old digest was `2576cc62...3c7970`; the two transcripts, decoded (bodies, hex request bodies, ticket
- *  payloads, `Bearer` headers), are equal once `inst` is removed from them, so nothing else in today's bytes moved. */
-const TODAY_TRANSCRIPT_SHA256 = 'd349bf076818e17d327b6e86affe78841554a419863f14f0abb72212d3b47345';
+ *  payloads, `Bearer` headers), are equal once `inst` is removed from them, so nothing else in today's bytes moved.
+ *  GH-2045 (deliberate): the room's create body loses `"kit":"matched","tiers":{},"specials":[]` and every join body loses `"tiers":{},"specials":[]`
+ *  (the brigade kit and its claim are gone, so the routes forward neither). The old digest was `d349bf07...b47345`; the two
+ *  transcripts, decoded, differ in exactly those keys and nothing else.
+ *  GH-2481 (deliberate): every snapshot answer says `cache-control: no-store`. The old digest was `ba537978...59f802c`; the two
+ *  transcripts differ in exactly three added headers (snapshot POST, snapshot GET, snapshot GET (absent)) and nothing else.
+ *  GH-2458 (deliberate): headers only. The create, join, advisor and watch answers gain `cache-control: no-store`, and the
+ *  create 405 gains `allow: POST`. The old digest was `ba537978...9f802c`; the two transcripts, decoded, differ in those five
+ *  headers and nothing else (no status, body or room call moved). With both, the transcript carries all eight headers. */
+const TODAY_TRANSCRIPT_SHA256 = 'cf43f64dcfdb9e75a0f6ec94d3657c1cb1c86858cec8acfd8b4646f7c0f8e104';
 
 interface Call { ns: string; id: string; method: string; url: string; headers: [string, string][]; body: string }
 const hex = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');

@@ -17,8 +17,8 @@
 //     merge, which is the first parent of the bump commit. A hotfix has no promotion merge, so no second parent is asked of it.
 
 import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { renderMarkdown } from './release-notes-md.mjs';
+import { isMain } from '../is-main.mjs';
 
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -273,6 +273,6 @@ async function main(argv) {
   if (!report.ok) process.exitCode = 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(2); });
 }

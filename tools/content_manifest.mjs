@@ -17,6 +17,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from './is-main.mjs';
 
 export const MANIFEST_PATH = 'packages/data/src/content-manifest.ts';
 const REGISTRY_PATH = 'packages/data/src/content.ts';
@@ -168,7 +169,7 @@ export function contentManifestFailures(root, onDisk = readFileSync(join(root, M
   return [`${MANIFEST_PATH}: stale against the data (first difference at line ${i + 1}); run \`pnpm content:manifest -- --write\``];
 }
 
-if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   if (process.argv.includes('--write')) {
     writeFileSync(join(root, MANIFEST_PATH), renderContentManifest(root));

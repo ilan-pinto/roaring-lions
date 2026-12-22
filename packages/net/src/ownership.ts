@@ -115,6 +115,11 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       // off the field is not a rescue a room has a rule for. Whether he is down and known is the sim's.
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) !== undefined
         && (!world.versus || world.sideOfEntity(cmd.target) === side);
+    case 'tend':
+      // GH-1946: own medics, and a target that exists on the seat's OWN side: tending a squad is healing it, and a medic does not heal the enemy. Whether it
+      // is damaged, foot and in reach is the sim's. CLOSED in every versus room (the medic design, D11) until the 54-cell fairness read: the receiver drops
+      // it on both machines, and the room's roster carries no tend job either (`match-world.ts`), so the two cannot disagree.
+      return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
     case 'callStrike':
       return !world.versus && own(cmd.caller) && onMap(cmd.x, cmd.y);
     case 'reveal':

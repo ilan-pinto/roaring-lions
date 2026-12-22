@@ -422,3 +422,32 @@ describe('the lobbed grenade', () => {
     expect(HDR_GAINS.arc * streakKindGain('mortar')).toBeGreaterThan(1);
   });
 });
+
+describe('a round that leaves a muzzle above the ground (GH-1820)', () => {
+  it('starts at the muzzle height over the kind\'s base lift and fades to the base lift at the aim point', () => {
+    const s = spawnShell(0, 0, 10, 0, 0, 'bolt', 12);
+    const base = SHELL_PROFILES.bolt.baseLiftPx; // 9
+    expect(shellPointAt(s, 0).liftPx).toBeCloseTo(base + 12, 6);
+    expect(shellPointAt(s, 0.5).liftPx).toBeCloseTo(base + 6, 6);
+    expect(shellPointAt(s, 1).liftPx).toBeCloseTo(base, 6);
+  });
+
+  it('is carried through every step of the flight (stepShells rebuilds the object each frame)', () => {
+    const s = spawnShell(0, 0, 10, 0, 0, 'bolt', 12);
+    const [later] = stepShells([s], s.duration / 4);
+    expect(later.muzzleLiftPx).toBe(12);
+    expect(shellPointAt(later, 0).liftPx).toBeCloseTo(SHELL_PROFILES.bolt.baseLiftPx + 12, 6);
+  });
+
+  it('a round fired from the ground has no such field, so it is the object it always was', () => {
+    expect('muzzleLiftPx' in spawnShell(0, 0, 10, 0, 0, 'bolt')).toBe(false);
+    expect('muzzleLiftPx' in spawnShell(0, 0, 10, 0, 0, 'bolt', 0)).toBe(false);
+    expect(shellPointAt(spawnShell(2, 3, 12, 9, 0, 'mortar'), 0)).toEqual({ x: 2, y: 3, liftPx: 0 });
+  });
+
+  it('every streak of a burst leaves from the same height', () => {
+    const burst = spawnBurst(0, 0, 10, 0, 0, 'mg', 7, true, 20);
+    expect(burst.length).toBeGreaterThan(1);
+    for (const b of burst) expect(shellPointAt(b, 0).liftPx).toBeCloseTo(SHELL_PROFILES.mg.baseLiftPx + 20, 6);
+  });
+});
