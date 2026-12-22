@@ -68,8 +68,9 @@ describe('the bless workflow: three captures, refuse unless identical (Q6)', () 
   });
 
   it('gives the job room for three captures', () => {
+    // One capture took about 46 minutes on 22 Dec (run 51140288046), so three need about 138: the limit is 180, not the 105 that cut that run off.
     const timeout = /^ {4}timeout-minutes: (\d+)$/m.exec(WORKFLOW);
-    expect(Number(timeout?.[1])).toBeGreaterThanOrEqual(100);
+    expect(Number(timeout?.[1])).toBeGreaterThanOrEqual(180);
   });
 
   it('uses the triggering actor, never github.actor (which survives a re-run)', () => {
