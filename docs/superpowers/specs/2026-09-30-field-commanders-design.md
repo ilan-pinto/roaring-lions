@@ -138,6 +138,13 @@ ability, reason }` (`no_charges`, `cooling`, `pinned`, `no_sight`, `buried`, and
 nothing: the lead, 22 Dec 2026, PR 2894) so the HUD can say why
 (GDD §5.8).
 
+What `dig_in` counts as reached: a man standing still when the order is applied. Three edges, as built in S5:
+- Men on an attack-move who have halted to shoot still count as moving (`moving` stays 1), so the order is refused
+  `no_one`. They look stationary, so the HUD line for it (S10) must say to halt them first.
+- A man whom another system sets moving later in the same tick (a chase, a rout) is counted, and loses the scrape on
+  that tick: the charge is spent. A one-tick window.
+- A man whose walk ends on the order's own tick is not counted. He digs on the next order.
+
 ### 1.4 Schema changes
 
 **`unit.schema.json`** (root `additionalProperties: false`): `officer: { branch: enum [infantry,
