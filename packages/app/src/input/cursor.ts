@@ -44,6 +44,9 @@ export type CursorName =
   /** GH-681: foot units will go down the seat's own route. Drawn by the
    *  `garrison` art (`CURSOR_ALIAS`): going inside, as into a building. */
   | 'tunnel-enter'
+  /** GH-10 S4: repairers will go and work an own damaged vehicle. Drawn by the `rescue` art (`CURSOR_ALIAS`): no new art, as the tend
+   *  reused it, but its own key, so `cursorKey()` and a test tell a repair from a pick-up. */
+  | 'repair'
   | 'mount'
   | 'dismount'
   | 'smoke'
@@ -122,7 +125,8 @@ export type UnbadgedName =
   | 'formationAttack'
   | 'formationAmbush'
   | 'rescue'
-  | 'tunnel-enter';
+  | 'tunnel-enter'
+  | 'repair';
 
 export const UNBADGED_NAMES: ReadonlySet<CursorName> = new Set<UnbadgedName>([
   'default',
@@ -151,6 +155,8 @@ export const UNBADGED_NAMES: ReadonlySet<CursorName> = new Set<UnbadgedName>([
   // GH-681: an alias of the bare `garrison` rule, which has no badged form to
   // answer for it -- and the actors are foot units by construction.
   'tunnel-enter',
+  // GH-10 S4: an alias of the unbadged `rescue` rule, so it has no badged form either; it describes the job, not who does it.
+  'repair',
 ]);
 
 /** How many frames a cursor steps through, and how long each frame holds. */
@@ -275,6 +281,7 @@ export const ANIMATED_CURSORS: Readonly<Partial<Record<CursorName, CursorAnimati
   advance: anim('attackMove'),
   attack: anim('attackMove'),
   rescue: anim('rescue'),
+  repair: anim('rescue'),
   sweep: anim('sweep'),
   strike: anim('strike'),
   barrage: anim('barrage'),
@@ -296,13 +303,14 @@ export const ANIMATED_CURSORS: Readonly<Partial<Record<CursorName, CursorAnimati
  *  (`attack-soft` is `advance-soft`'s image), and reads its own key so a
  *  targeted order is told from an attack-move to the tile. The plugin answers
  *  both keys with one rule (`vite-plugin-cursors.ts`). */
-export const CURSOR_ALIAS: Readonly<{ moveOnly: 'move'; attack: 'advance'; 'tunnel-enter': 'garrison' }> = {
+export const CURSOR_ALIAS: Readonly<{ moveOnly: 'move'; attack: 'advance'; 'tunnel-enter': 'garrison'; repair: 'rescue' }> = {
   moveOnly: 'move',
   attack: 'advance',
   // GH-681: no new art -- going below reads as going inside (the lead's
   // reuse-not-draw rule, as for `attack`). Its own key, so `cursorKey()` and
   // a test tell "enter the tunnel" from "garrison the building".
   'tunnel-enter': 'garrison',
+  repair: 'rescue',
 };
 
 export { SIGHT_OF };
@@ -327,6 +335,7 @@ export function winningVerb(res: Resolution, hints: CursorHints): CursorName | n
   if (has('chargeTunnel')) return 'charge';
   if (has('enterTunnel')) return 'tunnel-enter';
   if (has('rescue') || has('tend')) return 'rescue'; // GH-1946: a tend draws the rescue's sight (no new art)
+  if (has('repair')) return 'repair'; // GH-10 S4: the rescue's sight too, under its own key
   // GH-420: a targeted order names the cursor over an attack-move to the tile.
   if (has('attack')) return 'attack';
   if (has('order') && hints.hostile) return 'advance';
@@ -393,6 +402,8 @@ export function cursorFor(res: Resolution, hints: CursorHints): CursorName {
   // casualty's tile to cover it, but the pick-up is what the click is for), and what the ground
   // under a wounded man is -- a flagged zone, a wall -- does not change it.
   if (res.intents.some((i) => i.kind === 'rescue' || i.kind === 'tend')) return 'rescue';
+  // GH-10 S4: a repair names the click the same way, whatever ground the hull stands on.
+  if (res.intents.some((i) => i.kind === 'repair')) return 'repair';
   // A protected structure gated the whole selection and the player has not
   // held Alt to override it: `intents` is empty here too, but for a second,
   // distinct reason from "nothing selected" -- this rung must come before
@@ -455,6 +466,7 @@ export function idsOf(intent: PlayerIntent): number[] {
     case 'attack':
     case 'rescue':
     case 'tend':
+    case 'repair':
     case 'garrison':
     case 'demolish':
     case 'chargeTunnel':
@@ -498,6 +510,8 @@ function intentVerb(intent: PlayerIntent, hints: CursorHints): CursorName | null
     case 'rescue':
     case 'tend':
       return 'rescue';
+    case 'repair':
+      return 'repair';
     case 'garrison':
       return 'garrison';
     case 'mount':

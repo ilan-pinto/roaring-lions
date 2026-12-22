@@ -586,6 +586,10 @@ export function alertsForTick(
    *  from stuck to slowed -- quieter than a kill, and never "immobilised". */
   const slowedOwn: number[] = [];
   const fieldFixedOwn: number[] = [];
+  /** GH-10 S4: ours an ordered repair finished a step on this tick: the running gear, or the gun. The `done` step is not news (the
+   *  design's §3 names only these two); `fieldFixed` keeps its wording for the crew's own fix. */
+  const repairedGearOwn: number[] = [];
+  const repairedGunOwn: number[] = [];
   /** GH-707 P2: our men downed this tick, grouped by the squad they fell from. */
   const manDown = new Map<string, { typeId: string; entities: number[] }>();
   for (const e of sim) {
@@ -607,6 +611,12 @@ export function alertsForTick(
     }
     if (e.kind === 'fieldFixed') {
       if (isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) fieldFixedOwn.push(e.entity);
+      continue;
+    }
+    if (e.kind === 'repaired') {
+      if (e.step !== 'done' && isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) {
+        (e.step === 'gear' ? repairedGearOwn : repairedGunOwn).push(e.entity);
+      }
       continue;
     }
     if (e.kind === 'component') {
@@ -861,6 +871,9 @@ export function alertsForTick(
   // both `minor`, glanceable: the plan bends rather than breaks.
   if (slowedOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.slowed', slowedOwn, world, 'minor', 'warn'));
   if (fieldFixedOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.fieldFixed', fieldFixedOwn, world, 'minor', 'good'));
+  // GH-10 S4: an engineer's repair step done is good news of the same weight as the crew's own fix.
+  if (repairedGearOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGear', repairedGearOwn, world, 'minor', 'good'));
+  if (repairedGunOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGun', repairedGunOwn, world, 'minor', 'good'));
   // GH-471: routes found this tick, one line with a count (several routes in
   // sight at once -- a mission start -- read as "3 tunnels found").
   if (tunnelsFound.length > 0) {

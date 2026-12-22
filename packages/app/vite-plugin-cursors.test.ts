@@ -712,7 +712,7 @@ describe('animated cursor frames', () => {
     // A silent eighth entry (or the loss of one) would otherwise only
     // surface as a visual difference nobody happened to look for.
     expect(Object.keys(ANIMATED_CURSORS).sort()).toEqual(
-      ['advance', 'attack', 'barrage', 'charge', 'demolish', 'formationAmbush', 'formationAttack', 'formationColumn', 'move', 'moveOnly', 'patrol', 'rescue', 'smoke', 'smokeScreen', 'strike', 'sweep']
+      ['advance', 'attack', 'barrage', 'charge', 'demolish', 'formationAmbush', 'formationAttack', 'formationColumn', 'move', 'moveOnly', 'patrol', 'repair', 'rescue', 'smoke', 'smokeScreen', 'strike', 'sweep']
     );
   });
 
@@ -1283,6 +1283,15 @@ describe('the composer and the plugin agree on every key -- Important 2', () => 
         keys.add(cursorKey(name, badgeFor(res, hints, badges, name)));
       }
     }
+    // GH-10 S4: an own damaged hull under the pointer, with a repairer (the even-numbered units) selected.
+    const engineers = fakeWorld({ canTend: () => false, canRepair: (id: number) => id % 2 === 0 });
+    for (const ids of selections) {
+      const res = resolvePointer(engineers, { ids, x: 5, y: 5, append: false, armed: null, confirm: false, damaged: 7 });
+      for (const hints of HINT_COMBOS) {
+        const name = cursorFor(res, hints);
+        keys.add(cursorKey(name, badgeFor(res, hints, badges, name)));
+      }
+    }
     const openGround = SCENARIOS[0].world;
     for (const armed of SUPPORT_KINDS) {
       const res = resolvePointer(openGround, { ids: [], x: 5, y: 5, append: false, armed, confirm: false });
@@ -1369,6 +1378,16 @@ describe('the composer and the plugin agree on every key -- Important 2', () => 
     expect(garrison.every((l) => l.includes("canvas[data-cursor='tunnel-enter']"))).toBe(true);
     expect(lines.filter((l) => l.startsWith("canvas[data-cursor='tunnel-enter"))).toEqual([]);
     expect(css).not.toContain("canvas[data-cursor='tunnel-enter-");
+  });
+
+  it('answers the repair key (GH-10 S4) with the bare rescue rule, and gives it no rule or badge of its own', () => {
+    expect(produced.has('repair')).toBe(true);
+    expect([...produced].filter((k) => k.startsWith('repair-'))).toEqual([]);
+    const lines = css.split('\n');
+    const rescue = lines.filter((l) => l.startsWith("canvas[data-cursor='rescue']"));
+    expect(rescue.length).toBeGreaterThan(0);
+    expect(rescue.every((l) => l.includes("canvas[data-cursor='repair']"))).toBe(true);
+    expect(lines.filter((l) => l.startsWith("canvas[data-cursor='repair"))).toEqual([]);
   });
 
   it('emits a rule for every key the real cursorFor/badgeFor can compose', () => {
