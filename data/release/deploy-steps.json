@@ -1,14 +1,9 @@
 {
   "steps": [
     {
-      "id": "gh687-queue-binding",
-      "issue": "GH-687",
-      "text": "Add the `QUEUE` Durable Object binding (`class_name: \"Matchmaker\"`, this Worker's own class, no `script_name`) to the GAME Worker's `wrangler.jsonc` only. The relay Worker gets NO binding: a public room never calls the object, the object polls the room's `/state`. Unbound, `/api/queue/ws` answers 503."
-    },
-    {
-      "id": "gh687-queue-limit-1009",
-      "issue": "GH-687",
-      "text": "Add the rate-limit binding `QUEUE_LIMIT` (`namespace_id` \"1009\", limit 6, period 60) to `wrangler.jsonc`, keyed per address (the /64 for IPv6). It is REQUIRED: with `QUEUE` bound and `QUEUE_LIMIT` not, `/api/queue/ws` answers 503 and the queue stays shut."
+      "id": "gh2901-pseudo-ipv4",
+      "issue": "GH-2901",
+      "text": "Before this promotion merges, in the Cloudflare dashboard (the zone that serves the game, Network), confirm Pseudo IPv4 is `Off` or `Add header`, never `Overwrite headers`. Every per-address limit and day count now keys an IPv6 address on its /64 (GH-2901, GH-2906), read from `cf-connecting-ip`; with `Overwrite headers` that header becomes a 240.x address hashed from the whole IPv6 address, and the /64 keying silently undoes itself. Nothing else: reading the setting changes nothing."
     },
     {
       "id": "gh687-open-testers",
