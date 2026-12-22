@@ -20,12 +20,13 @@ slice. It needs sim-guard, the lead's `sim-guard:approved`, and `pnpm test:deter
 
 - **On a wall or a fence, the player can already breach.** `demolish` opens one tile. What is missing is the word (GH-73 slice
   B2) and the right team.
-- **On a building, nothing opens it without levelling it.** That is the gap.
-- **The gap matters because infantry cannot clear a house today.** In a probe, no infantry attack cost a cell in a house one
-  hit point (§1.3). The Tzinah Breach Team's own text promises exactly that job.
-- **The proposal:** one timed, exposed order. The team blows a man-sized hole, and the enemy inside is thrown out of the far
-  side, broken. The building stays up, stays usable, and costs less Conduct than levelling it.
-- **The building does not become a road.** Paths and sight lines stay as they are. §3 says why, and Q1 asks.
+- **On a building, nothing gets the enemy out without levelling it.** That is the gap. In a probe, no infantry attack cost a cell
+  in a house one hit point (§1.3), and the Tzinah Breach Team's own text promises that job.
+- **The proposal:** one timed order. The team blows a man-sized hole, the enemy inside is thrown out of the far side, broken, and
+  the team goes in. The building stays up and costs less Conduct than levelling it.
+- **The building does not become a road.** Paths and sight lines stay as they are (Q1).
+- **The order needs one extra rule to work at all.** Under today's fire rules the team dies while it sets the charge (§2.2).
+  Q2 asks for that rule, and it decides whether this is worth building.
 
 ---
 
@@ -37,7 +38,7 @@ slice. It needs sim-guard, the lead's `sim-guard:approved`, and `pnpm test:deter
 |---|---|
 | `demolish` on a `per_tile` structure (wall, fence, HESCO, T-wall, sandbags) opens that one tile and leaves the rest | **Shipped.** Each tile is its own structure, so `destroyStructure` (`sim.ts:14283`) frees one tile and leaves `rubble_cover` |
 | The button reading "Breach" on a barrier | **Designed, not on `dev`.** GH-73 §6 and its slice B2. `en.json` has only `dock.tag.breach`, a label on the unit card |
-| The enemy breaching a player's line | **Shipped** for walls and fences (`selectBreachTarget`, `sim.ts:9515`), for a side no person holds |
+| The enemy breaching a player's line | **Shipped** for structures with no seats that are not protected, walls and fences above all (`selectBreachTarget`, `sim.ts:9515`), for a side no person holds |
 | Opening a building | **Nothing.** GH-73 is about barriers and does not touch buildings |
 | A breach by a team that is not a demolisher | **Nothing.** The order is filtered on `canDemolish` (`sim.ts:7562`) |
 
@@ -49,7 +50,7 @@ slice. It needs sim-guard, the lead's `sim-guard:approved`, and `pnpm test:deter
 | `breach_team` (Tzinah) | no | no | shoots at it, or walks in |
 | `dozer_d9` | yes (blade) | no | levels it in 2 s |
 | `demo_tzav` | yes (fused charge) | no | levels it 8 s after the charge is set |
-| `yahalom_squad` | no | no | nothing: its charge is for tunnels |
+| `yahalom_squad` | no | no | shoots at it, or walks in; its charge is for tunnels |
 
 The sim never reads `breach`. Its only reader is the card's label (`packages/app/src/ui/dock-model.ts:182`).
 
@@ -59,7 +60,7 @@ levelling it. No sustained fire costs Conduct less." It has no ability that does
 ### 1.3 What a held house does to infantry (measured)
 
 A throwaway probe, not committed: shipped unit and structure JSON, one 2x2 `house` on open ground, cells confirmed inside
-before the attack, 20 seeds an arm, 90 s cap. S1 commits the arms that matter as tests.
+before the attack, 20 seeds an arm, 90 s cap. The tables in §2.2 and §4 come from the same set-up. S1 commits the arms that matter as tests.
 
 | Arm | Cell's hp lost | Result in 20 |
 |---|---|---|
@@ -84,107 +85,146 @@ to put the men out itself.
 ## 2. The order
 
 **`breach` is a mode of `demolish`, not a new verb:** `{ kind: 'demolish', ids, structure, mode?: 'breach' }`. Absent, the
-order is today's to the bit.
+order is today's to the bit. The walk, the stop at 2 tiles and the clock are the same, and ownership, telemetry and voice already
+know the verb.
 
-Why a mode:
-- the walk, the stop at 2 tiles, the clock, the reset when displaced or pinned, and "one designation at a time" are the same;
-- every order that cancels a demolition already clears `demolishOrder`, so none can be forgotten;
-- ownership, telemetry, voice and the machine-player tools already know the verb.
+### 2.1 What the team does
 
-**What the team does.**
 1. It walks to the building and stops within 2 tiles (`DEMO_RANGE_SQ`).
 2. It sets the charge for `breach_time_s`, a new unit field with a default of 5 s; 3 s for the Tzinah team. The clock resets if
-   the team is pinned or moved, as today. This is the exposed moment, and it is the cost of the order.
-3. The charge fires. On a `per_tile` structure the tile falls, as `demolish` does today. On any other structure §3 happens.
+   the team is pinned or moved, as today. An engineer officer shortens it, as he does a demolition.
+3. The charge fires. On a `per_tile` structure the tile falls, as `demolish` does today. On a building with seats, §3 and §4
+   happen.
+4. **The order ends.** Every other breach order of that side on that building ends too, so two teams make one breach and pay once.
+5. On a building, the team walks in: the sim gives it today's `garrison` order.
 
-**It must survive the approach.** The probe's team died in 9.8 s at about 4 tiles. A lone breach on an alert cell should
-fail. The team carries smoke, and a second squad can draw fire. That is the play this order is for. S1 measures it.
+**What ends a breach early.** Today `move`, `attack` and a new demolition clear `demolishOrder`. These do not: `garrison`
+(`sim.ts:13495`), `load` (`13686`), `halt` (left on purpose, `6273`), `setStance`, and rout (`startRout`, `9681`). A breach must end on
+all five. Otherwise a halted team still blows the charge and bills Conduct, and a rallied one starts again unordered. Plain
+`demolish` keeps today's behaviour.
 
-**Refused, and left as they are:**
-- a building with one of the player's own men inside (`friendlyInside`, as `demolish` refuses);
-- an unfinished work, a gate and the player's own structures: `demolish` still handles those;
-- the set-up phase of a versus room ("weapons tight"), as for `demolish`.
+**When there is nothing to do:**
+- a building with no seats: the order is refused;
+- a building with no enemy inside when the clock would start: the order ends with no charge and no cost;
+- one of the player's own men inside: the clock waits, as `demolish` does;
+- a gate, an unfinished work, or the player's own structure: the order is refused, and `demolish` still handles those;
+- the set-up phase of a versus room: no charge, as for `demolish`.
+
+### 2.2 The team has to live long enough
+
+I measured the approach: one team, one held house, 20 seeds an arm, the clock run as §2.1 says. "Reached" is within 2 tiles.
+
+| Approach, Tzinah team at 3 s | 1 `militia_cell` | 1 `sarim_rifles` | 2 `sarim_rifles` |
+|---|---|---|---|
+| Open ground, 8 tiles, alone | set 0 | set 0 | set 0 |
+| Open ground, own smoke | set 10 | set 0 | set 0 |
+| Open ground, own smoke, two rifle squads firing | set 8 | set 0 | set 0 |
+| Open ground, own smoke, a Lavi firing | reached 20, set 7 | reached 20, set 0 | reached 20, set 0 |
+| From behind the next house, 3 tiles, no smoke | reached 18, set 0 | reached 0 | reached 0 |
+| From behind the next house, own smoke | reached 20, **set 20** | reached 20, set 5 | reached 20, set 0 |
+
+With a 5 s clock, the demo squad's and today's demolition time, no arm set a charge once.
+
+**Good tactics get the team to the wall. The men inside then kill it there.** Smoke, support and a covered street all pay off, up
+to the last 3 seconds.
+
+**Proposed rule: the foot of the wall is dead ground.** While a team is setting a breach charge, the men inside that building
+cannot fire at it. Every other enemy can.
+- It is true to life: a man flat against a wall is below the window's arc.
+- It rewards the approach and changes nothing before it.
+- With no other enemy near, the "reached" column becomes the ceiling on success.
+- It applies to `breach` only. Demolishing a held house with infantry is as deadly as it is today.
+
+The rule itself has not been measured. **S1's pass bar:** from behind the next house with smoke, the Tzinah team sets the charge in
+at least 16 of 20 against one `sarim_rifles`; alone over open ground, in no more than 4 of 20. If S1 misses it, S2 does not start.
 
 ---
 
 ## 3. What an opening is
 
-### 3.1 Two models
+### 3.1 The models
 
 **Model A, a lane.** The breach frees a straight line of tiles through the footprint. Men walk through.
 
-**Model B, an entry (recommended).** The footprint stays whole. The breach is an event that puts the enemy out, plus one mark
-on the building.
+**Model A2, a notch.** It frees one tile on the near side, for men and not vehicles.
 
-Why not a lane:
-- **Scale.** A tile is 3 m. A man-sized breach is about 1.3 x 0.8 m (50 x 30 in, `physics.md` §7.6). One tile of opening is a
-  quarter of most houses: 374 of the 502 shipped `house` structures are 2x2, and a lane through one takes half of it.
-- **What would be left.** Counting over the 59 map files in `data/maps`, with the loader's own rule (same symbol, four
-  neighbours), there are 1,157 garrisonable buildings. 1,006 could take a straight lane with open ground at both ends that
-  uses half the footprint or less. For 684 of those the shortest lane is 2 tiles. So a lane is possible nearly everywhere,
-  and it nearly always halves the building.
-- **What it touches.** The footprint list (`stTiles`) feeds the reach test, the firing window, the collapse and the exits. Hit
-  points are set per tile. Men are placed on the centroid, which could fall in the lane. The renderer raises a terrace
-  wherever `blocked` is set, and every building mesh is one model fitted to its footprint. The income corridor re-checks only
-  on `structureDestroyed`.
-- **What it buys.** A shorter walk. Going round a 2x2 house costs a man a few tiles.
+**Model B, an entry (recommended).** The footprint stays whole. The breach is an event that puts the enemy out and lets the team in.
 
-D13 described this work as "holes, partial footprints". Model B keeps the hole and drops the partial footprint. That is a
-change to what was accepted, so Q1 asks it plainly.
+**What model B does not do, plainly.** No path and no sight line opens. On an empty house it does nothing. The enemy can walk back
+in later. GH-7 asked to "open a wall" and D13 spoke of "holes, partial footprints"; B gives the hole as a picture and an effect,
+not as ground. It also has costs of its own: a rule for putting men out, a rule for where, and §2.2's dead ground.
+
+**Why B all the same:**
+- **It fixes the problem that was measured.** A lane or a notch does not move the men inside. Either would still need §4.
+- **Scale.** A tile is 3 m, and a man-sized breach is about 1.3 x 0.8 m (50 x 30 in, `physics.md` §7.6). Of the 502 shipped
+  `house` structures, 374 are 2x2, so a lane takes half the house and a notch a quarter. (On a wall the same charge opens a whole
+  tile. That is already so today.)
+- **How often a lane fits.** Counted over the 59 map files in `data/maps` with the loader's own rule (same symbol, four
+  neighbours), there are 1,157 buildings with seats. 1,006 could take a straight lane, open at both ends, that uses half the
+  footprint or less. 731 of those lose exactly half, and 275 a third or less.
+- **What A or A2 touches.** The footprint list (`stTiles`) feeds the reach test, the firing window and the collapse. Hit points are
+  set per tile. Men are placed on the centroid, which can fall in the gap. The renderer raises a terrace wherever `blocked` is set,
+  and each building mesh is one model fitted to its footprint.
+
+**What A buys that B cannot:** a covered way past a watched street, and a new line of fire. I have not measured its worth. If the
+lead wants it, B is still the first step, because the men inside must come out either way.
 
 ### 3.2 The rules of an opening, under model B
 
 | Question | On a wall, fence or barrier | On a building |
 |---|---|---|
-| **Path** | the tile opens to foot and vehicles, as today | unchanged: nobody walks through, and vehicles go round |
-| **Sight** | the ray passes once the tile is gone, as today | unchanged: the building still blocks |
-| **Cover** | the tile keeps `rubble_cover`, as today | whoever holds the building afterwards has one step less cover, never below 1: 3 becomes 2 |
-| **Hit points** | the tile's structure is destroyed | it loses 10% of its maximum, never its last point, so a breach cannot level it |
+| **Path** | the tile opens to foot and vehicles, as today | unchanged |
+| **Sight** | a T-wall stops blocking; the low types never blocked | unchanged |
+| **Cover** | the tile keeps `rubble_cover`, as today | unchanged |
+| **Hit points** | the tile's structure is destroyed | unchanged |
 | **Seats** | none | unchanged: either side may hold it afterwards |
-| **Lasting mark** | none | `stBreached` = 1 until it falls |
 
-**Cover is the lasting price.** It is read in two places only, detection (`sim.ts:8216`) and suppression (`sim.ts:12075`). A
-house you opened to take is a slightly worse house to hold.
-
-**A building may be breached again**, because the enemy may go back in. The men are put out again and Conduct is charged
-again. Cover does not fall further.
+An earlier draft took one step of cover and a tenth of the hit points from a breached building. Both are dropped. Cover 2 instead of
+3 lets through 13.75% of suppression instead of 9%, which no fight in the probe would have noticed, and each needs saved state.
 
 ---
 
 ## 4. The men inside
 
 When the charge fires, for each living man of the other side in the building, in ascending id:
-1. He is put out (`leaveStructure`), onto the open foot tile beside the footprint that is farthest from the breaching team;
-   ties go to the lower tile index. Today's exit is the first open tile from the north-west corner, which can be the team's
-   own feet.
-2. His suppression goes to the cap, he is pinned and routed, and `startRout` gives him somewhere to run.
-3. He takes no damage from the breach itself.
+1. He is put out (`leaveStructure`), onto the open foot tile touching the footprint, corners included, that is farthest from the
+   breaching team. Ties go to the lower tile index. All of them come out on that tile and scatter as they run.
+2. His suppression goes to the cap with the team as its source, so `startRout` always has a direction to send him. He is pinned and
+   routed, and the `routed` event is sent, which `startRout` does not do itself.
+3. He takes no damage from the breach.
 
-**Why no damage.** The debris of a breach flies inward (`physics.md` §7.3), so harm would be realistic. But the existing fight
-settles it: a routed man in the open, with the team 3 tiles away, does not last. A second damage number would need balancing,
-and balance work is parked.
+Men of the other side who are walking to that building, or waiting at its door, lose that order. Otherwise they step in on the next
+tick.
 
-**What the probe says about step 2.** Same set-up as §1.3, with the men put out by hand on the far side and the breachers
-then ordered in:
+**If no open tile touches the building,** he stays inside, pinned, and the team does not walk in. No shipped building with seats is
+closed in like this on the map alone, but a player's barriers could do it.
 
-| Breachers | Inside | Cells killed in 20 | Median | Breachers lost |
-|---|---|---|---|---|
-| 1 breach team | 1 `sarim_rifles` | 20 | 9.3 s | 0 |
-| 1 breach team | 2 `sarim_rifles` | 20 | 17.7 s | 0 |
-| 1 breach team | 2 `militia_cell` | 20 | 15.7 s | 0 |
-| 1 demo squad | 1 `sarim_rifles` | 20 | 7.0 s | 0 |
-| 1 demo squad | 2 `sarim_rifles` | 0 (rallied in 19) | - | 0 |
+**Why the team walks in by itself.** Measured from the moment of the breach, on empty ground, men out on the far side:
 
-This starts at the moment of the breach, on empty ground, with no other enemy. It does not include the approach. It shows the
-specialist doing better than the engineer with no extra rule.
+| The Tzinah team | 1 `sarim_rifles` | 2 `sarim_rifles` |
+|---|---|---|
+| walks in at once | 20 of 20 killed, median 9.4 s | 20 of 20, 18.6 s |
+| is ordered in 3 s later | 20 of 20, 12.6 s | 20 of 20, 21.8 s |
+| is ordered in 5 s later | 20 of 20, 14.6 s | 20 of 20, 23.8 s; the men had rallied in 11 |
+| is never ordered in | **0 of 20; all rallied** | **0 of 20; all rallied** |
+
+The house still blocks sight, so a team left outside sees nobody. No team was lost in any of these arms.
+
+**Why the far side.** Today's exit is the first open tile from the north-west corner, whichever way the team came. In the probe it lay in
+the team's view, and there the kills came with no walk-in at all. But that is luck of the compass: the same breach from the
+south-east would behave like the far side. The far side is the same from every direction, and it costs something. A demo squad against
+two `sarim_rifles` killed both in 17 of 20 from the north-west exit and in 0 of 20 from the far side, where they rallied in 19.
+Q4 asks.
+
+**Why no damage.** The debris of a breach flies inward (`physics.md` §7.3), so harm would be realistic. The table shows it is not
+needed, and a second damage number would need balancing, which is parked.
 
 **Others inside.**
-- The team's own side: the order was refused (§2).
 - No civilian unit has the `garrison` ability, so none can be inside.
-- A crew in a sandbag post is on a `per_tile` structure: the post falls and the crew dies with it, as today. Q6 asks.
+- A crew in a sandbag post is on a `per_tile` structure: the post falls and the crew dies with it, as today.
 
-**Surrender.** The surrender design (`2026-12-20-surrender-and-prisoners-design.md`) reads routed men in the open. Men put out
-by a breach become candidates with no extra rule.
+**Surrender.** The surrender design (`2026-12-20-surrender-and-prisoners-design.md`) reads routed men in the open. Men put out by a
+breach become candidates with no extra rule.
 
 ---
 
@@ -193,8 +233,8 @@ by a breach become candidates with no extra rule.
 Today the player is billed for a building only when it falls (`structureDestroyed`, `mission.ts:4639`). A breach leaves it
 standing, so without a rule it would be free.
 
-**Proposal: a third of the building's `roe_penalty`, rounded half up**, times the mission's `structure_penalty_mult`, billed on a
-new sim event, `structureBreached`.
+**Proposal: a third of what levelling costs, rounded half up**, after the mission's `structure_penalty_mult`, billed on a new sim
+event, `structureBreached`.
 
 | Building | Levelled | Breached |
 |---|---|---|
@@ -203,10 +243,14 @@ new sim event, `structureBreached`.
 | House, clinic | 6 | 2 |
 | Apartment | 14 | 5 |
 | Civic hall (protected) | 30 | 10 |
-| Walls, fences, barriers | 0 | 0 |
+| Walls, barriers, camps, outposts, firing positions | 0 | 0 |
 
-- **Protected sites.** Nobody fires on a protected building on their own initiative (`PROTECTED_ROE`, 20), so a cell in a hall
-  can only be answered today by paying 30. A breach gives a third way. It stays an explicit order, never automatic.
+- **The multiplier matters.** Khan Rafid III is the one mission that fields the Tzinah team and has a cell in a civic hall. Its
+  multiplier is 2, so there the choice is 60 against 20.
+- **Each breach is billed.** Three breaches of one hall cost as much as levelling it. A breach needs an enemy inside, so this
+  happens only if the enemy goes back in.
+- **Protected sites.** Nobody fires on a protected building on their own initiative (`PROTECTED_ROE`, 20), so the only answer today
+  to a cell in a hall is to pay the full price. A breach is a third way, and always an explicit order.
 - **Raze targets** cost nothing to breach, as they cost nothing to level (`razeExempt`). A breach does not complete a `raze`.
 - **Breaching and then levelling** pays both.
 
@@ -219,17 +263,21 @@ new sim event, `structureBreached`.
 not proposed.
 
 **Versus.**
-- `breach_team` and `demo_squad` are on the KDF urban pick's menu (`data/doctrines/picks/kdf_urban.json`). No Sarim unit has
-  `breach`, so an open order would help one side only.
-- **Closed in every versus room at first**, by the shape formations used: one constant, read by the sender, which strips the
-  mode, and by the receiving gate. `cleanCommand` (`protocol.ts:246`) must carry `mode`, and refuse an unknown value.
-- **A stripped `mode` must drop the whole order.** Otherwise a breach becomes a demolition and levels the house.
+- Only the KDF has breachers. `breach_team` and `demo_squad` are on the menu of the KDF urban pick
+  (`data/doctrines/picks/kdf_urban.json`), which is still marked `proposed`, so no live room offers either team today.
+- **Closed at first**, in every room and in the offline skirmish, which runs the same path. One constant is read by the click, the
+  sender and the receiving gate, as formations did.
+- **With the gate closed, a click means what it means today.** The resolver reads the gate first, so the Tzinah team walks in and
+  the engineers still cut walls.
+- **A breach that reaches a closed gate is dropped whole.** Dropping only `mode` would turn it into a demolition. `cleanCommand`
+  (`protocol.ts:246`) must carry `mode` and refuse an unknown value, and the machine-player tool that rebuilds a `demolish`
+  from its fields (`tools/src/net/mcp-tools.ts`) must refuse `mode`.
 - Opening it is a later decision with a fairness reading. Balance work is parked.
 
 **Saves and the hash.**
-- New state: `demoMode` (one byte a unit), `stBreached` (one byte a structure) and `breachLive`.
-- All of it folds into `hash()` only behind `breachLive`, set by the first accepted breach order. A world that never breaches
-  keeps its hash.
+- New state: `demoMode`, one byte a unit (none, breaching, or "breached, no demolition until the next order", §8), and `breachLive`.
+- Both fold into `hash()` only behind `breachLive`, set by the first accepted breach order. A world that never breaches keeps its
+  hash.
 - The new snapshot rows move the schema digest, so older mid-mission saves are refused. The epoch (10 today) is raised once
   per promotion, with its history line and the old-save fixtures re-made.
 - No randomness is added, and everything is integer or Q16.16.
@@ -239,12 +287,16 @@ not proposed.
 ## 7. The app and the picture
 
 **The click.**
-- **Tzinah team, on a building with an identified enemy inside:** right-click means breach. Today it means "walk in".
-- **Tzinah team, on an empty building:** it garrisons, as today. If the enemy inside has not been identified, the click also
-  garrisons: the interface must not give away a hidden cell.
+- **Tzinah team, on a building shown as held by the enemy:** right-click means breach. Today it means "walk in". The test is the
+  one the held-building banner uses (`heldShown`, `packages/render/src/three/units/held-building.ts:117`), so the click agrees with
+  what the player sees.
+- **Tzinah team, on any other building:** it garrisons, as today.
 - **Demo squad, on a building:** right-click still demolishes. A "Breach" button on the dock arms the other mode for one click.
-- **Either team, on a wall or barrier:** right-click breaches that tile, under GH-73's label.
-- The hover text gives the Conduct price before the click.
+- **On a wall or barrier:** a demo squad sends today's plain `demolish`, under GH-73's label. The Tzinah team sends a breach.
+- **On a protected building, only a selection made up wholly of breachers breaches.** That is the rule that already guards demolition
+  there (`sortStructureOrder`, `packages/app/src/input/intents.ts:230`): a mixed force clicking past a hall must not order it.
+- The hover text gives the Conduct price before the click. The progress bar must divide by `breach_time_s`
+  (`demolitionProgress` divides by the demolition time).
 
 **The picture: no new art.** Buildings already take drawn holes (`units/building-holes.ts`, up to 6 a building). The `demolition`
 row of `data/vfx/munitions.json` already has a `cut` hole 0.26 x 0.42 tiles, which is 0.8 x 1.3 m: a man-sized breach, taller
@@ -256,13 +308,18 @@ than wide. The new event asks for that hole on the face nearest the team, at gro
 
 ## 8. Traps a builder will meet
 
-1. **A demo squad that breaches and stays will level the house.** The automatic branch of `stepDemolition` (`sim.ts:13847` on)
-   demolishes whatever a demolisher stands beside. It must skip a structure with `stBreached` set, unless ordered.
-2. **Do not give `breach_team` the `demolish` ability** to reach the order. The same automatic branch would make it level
-   every house it halts near. It needs `canBreach`, tested only on an ordered breach.
-3. **`demoMode` must be written on every `demolish` order,** or an old breach mode sticks to the next demolition.
-4. **`leaveStructure` picks the north-west exit.** The far-side exit is a separate argument, so ordinary exits do not move.
-5. **`damageStructure` can destroy.** The 10% must be clamped before it is called.
+1. **The order does not end by itself.** A demolition ends because the building dies. After a breach it stands, so an order left in
+   place fires again every 3 or 5 s and bills each time.
+2. **A demo squad levels whatever it stands beside.** The automatic branch of `stepDemolition` (`sim.ts:13900`) would take the breached
+   house, or the one next door, 5 s later while the squad waits at the door. After a breach a squad takes no automatic
+   demolition until its next order from the player.
+3. **Do not give `breach_team` the `demolish` ability** to reach the order. The same branch would make it level every house it halts
+   near. It needs `canBreach`, tested only on an ordered breach.
+4. **`demoMode` must be written on every `demolish` order,** or an old mode sticks to the next one.
+5. **`leaveStructure` picks the north-west exit.** The far-side exit is a separate argument, so ordinary exits do not move.
+6. **Mission scripts skip routed men.** `commit` and `withdraw_to` queue one order and are done (`mission.ts:5187`), and the sim
+   drops routed ids. Breach first, and a crew scripted to come out never does. S4 checks every group in a building in its
+   missions.
 
 ---
 
@@ -270,42 +327,49 @@ than wide. The new event asks for that hole on the face nearest the team, at gro
 
 | Slice | Class | What | Depends on |
 |---|---|---|---|
-| **S1** | R4 | `mode: 'breach'`, `canBreach`, `breach_time_s`, putting the men out, `stBreached`, the cover step, the event, the Conduct charge, the snapshot rows | Q1 to Q8 |
-| **S2** | R1 | the versus gate, the click rules, dock button, cursor, voice, telemetry, the machine-player tools, the words | S1, copy approval, GH-73 B2 for the barrier label |
+| **S1** | R4 | the mode, `canBreach`, `breach_time_s`, the dead ground, putting the men out, the walk-in, the cancels, the event, the Conduct charge, the snapshot rows | Q1 to Q8 |
+| **S2** | R1 | the closed gate for rooms and offline skirmish, `cleanCommand`, telemetry, the machine-player refusal | S1 passes its bar |
 | **S3** | R2 | the hole and dust from `structureBreached` | S1 |
-| **S4** | R3 | `breach` and 3 s on `breach_team`; the pilot mission and its playtest plan | S1, S2, S3 |
+| **S4** | R3 | `breach` and 3 s on `breach_team`, the click rules, dock button, cursor, voice, the words, the pilot and its playtest plan | S2, S3, copy approval, GH-73 B2 for the barrier label |
 
-S1 ships dark: `demo_squad` already declares `breach`, but nothing sends the mode until S2. **The versus gate must land no
-later than the first sender,** which is why it opens S2.
+Nothing sends the mode until S4, so no player meets a breach without its picture or its gate.
 
-**Gates.** S1: sim-guard, the lead's label, `pnpm test:determinism` with the golden pins unmoved, one new pin world with a
-breach in it, the snapshot census. S2: `validate:ui`, one browser check. S3: one capture beside the demolition hole. S4:
-`validate:data`, `pnpm playtest` for the pilot and every mission that fields a breach team, `pnpm balance`.
+**Gates.**
+- S1: sim-guard, the lead's label, `pnpm test:determinism` with the golden pins unmoved, one new pin world with a breach in it, the
+  snapshot census.
+- S2: a test that a breach sent into a closed room is dropped whole, shown red by dropping only `mode`.
+- S3: one capture beside the demolition hole.
+- S4: `validate:ui`, `validate:data`, one browser check, and `pnpm playtest` for the pilot and every mission that fields a breach team.
+  `pnpm balance` cannot see a breach; it runs only because the unit file changes.
 
 **S1's tests, each shown red by the mutation beside it, then restored:**
 
 | Test | Mutation |
 |---|---|
-| a breached house stands, with the enemy outside | call `destroyStructure` instead |
-| the men come out on the far side | use `exitTile` |
-| they are routed, not only out | skip `startRout` |
-| a pinned team's clock restarts | drop the pinned reset for the breach mode |
-| a demo squad left beside a breached house does not level it | drop the `stBreached` skip |
-| a house at 5% hp survives a breach | drop the clamp |
-| two worlds that differ only in `stBreached` hash differently | leave it out of the fold |
+| a breached house stands, the enemy is outside and routed, and the team goes in | call `destroyStructure`; skip `startRout`; skip the walk-in |
+| the men come out on the far side, from each of four directions | use `exitTile` |
+| with no open tile the man stays inside | place him on the centroid outside |
+| an enemy waiting at the door does not step in | keep his `garrisonGoal` |
+| one breach, one bill, after 30 s of standing there | leave the order in place |
+| two teams ordered together breach once and pay once | end only the first team's order |
+| `garrison`, `load`, `halt`, `setStance` and rout each end it | drop each clear in turn |
+| the men inside cannot fire at the team while it works, and another cell can | drop the rule; widen it to every enemy |
+| a pinned team's clock restarts | drop the pinned reset |
+| a demo squad left at a breached house levels neither it nor its neighbour | drop the "no demolition until the next order" state |
+| a hall costs 10, 20 at a multiplier of 2, and a raze target 0; the raze stays open | bill the full price; skip the multiplier; drop `razeExempt` |
+| a save made mid-charge resumes to the same hash | drop `demoMode` from the snapshot |
+| two worlds that differ only in `demoMode` hash differently | leave it out of the fold |
 | a world with no breach order keeps the golden hash | set `breachLive` at start |
-| breaching a hall costs 10, and a raze target 0 | bill the full penalty; drop `razeExempt` |
 
-**Measured in S1:** how often a breach succeeds from 10 tiles away, alone, with smoke, and with a rifle squad drawing fire.
-The time and the 10% are starting numbers.
-
-**The pilot:** `jurf_nadi_3_clearance`. It fields both teams and places enemies in buildings.
+**The pilot: `deir_amun_2_foothold`.** It fields both teams, places enemies in buildings, has no Conduct ceiling and a multiplier of 1.
+`jurf_nadi_3_clearance` also fields both, but it fails the player who loses more than 10 Conduct: four houses cost 8, and one second
+breach leaves nothing spare. Bir Tarsha III (15) and Khan Rafid IV (12) have such ceilings too.
 
 ---
 
 ## 10. Out of scope
 
-- **Two enemy squads sharing one house unharmed (§1.3)** is a gap of its own. A breach refuses while a friend is inside, so it
+- **Two enemy squads sharing one house unharmed (§1.3)** is a gap of its own. A breach waits while a friend is inside, so it
   does not solve it. It needs its own issue.
 - **Routed men staying inside a building (§1.3)** may be intended or not. The breach does not depend on the answer.
 - Shooting a hole on purpose with a tank or a rocket; vehicles driving through a house; filling a hole; breaching a tunnel
@@ -318,41 +382,44 @@ The time and the 10% are starting numbers.
 Each has a recommendation. It holds if the lead says nothing.
 
 **Q1. What is an opening in a building?**
-- **Recommendation:** an entry (model B). It puts the enemy out and marks the building; nobody walks through. D13 said "partial
-  footprints", and this drops them, because one tile is a quarter of most houses.
-- **The other choice:** a lane that men walk through. It is a larger sim and renderer change, and it halves most houses.
+- **Recommendation:** an entry (model B). The enemy is thrown out and the team goes in. No path and no sight line opens, which drops
+  D13's "partial footprints".
+- **The other choices:** a lane or a one-tile notch that men walk through. Each takes a quarter to a half of most houses, and each
+  still needs the men inside put out, so B would come first anyway.
 
-**Q2. Which teams breach?**
+**Q2. May the men inside shoot the team while it sets the charge?**
+- **Recommendation:** no. The foot of the wall is dead ground for that building's own men, and every other enemy may fire. Without this,
+  the team dies at the wall against one rifle cell in at least 15 of 20 tries, whatever its support.
+- **The other choice:** leave it. Then breaching works on militia and rarely on rifles.
+
+**Q3. Which teams breach?**
 - **Recommendation:** the Tzinah Breach Team in 3 s and the demo squad in 5 s. Not the D9, the robot carrier or Yahalom.
 
-**Q3. What happens to the enemy inside?**
+**Q4. What happens to the enemy inside?**
 - **Recommendation:** thrown out of the far side, broken, with no damage from the charge.
-- **The other choice:** they also lose some hit points. That adds a number to balance.
+- **The other choices:** today's north-west exit, which is easier on the attacker from some directions and not from others; or some hit
+  points lost, a number to balance.
 
-**Q4. What does it cost in Conduct?**
-- **Recommendation:** a third of the price of levelling: 2 for a house, 5 for an apartment, 10 for a civic hall.
+**Q5. Does the team walk in by itself?**
+- **Recommendation:** yes. Left outside, it killed nobody in 20 tries, because the house hides the men it put out.
 
-**Q5. May a protected building be breached?**
-- **Recommendation:** yes, on an explicit order, at that price. Today the only answer to a cell in a hall costs 30.
+**Q6. What does it cost in Conduct?**
+- **Recommendation:** a third of the price of levelling, times the mission's multiplier, for each breach: 2 for a house, 5 for an
+  apartment, 10 for a civic hall.
 
-**Q6. What about a crew in a sandbag post?**
-- **Recommendation:** leave it: the post falls and the crew with it, as today. It is one tile, with no building to keep.
-
-**Q7. Does an opened building protect less afterwards?**
-- **Recommendation:** yes, one step of cover, for whoever holds it. It gives the breach a lasting mark at almost no cost.
+**Q7. May a protected building be breached?**
+- **Recommendation:** yes, on an explicit order, at that price. The only other answer to a cell in a hall costs 30, or 60 in Khan
+  Rafid III.
 
 **Q8. Is it a mode of the demolish order, or a new order?**
-- **Recommendation:** a mode. Every cancel rule already works.
+- **Recommendation:** a mode. It shares the walk and the clock. Five cancels have to be added either way.
 
-**Q9. Does the team walk in by itself after the breach?**
-- **Recommendation:** no. It holds its place and the player orders it in. The men it put out are still close.
+**Q9. What does a right-click mean?**
+- **Recommendation:** breach for the Tzinah team on a building shown as held by the enemy; demolish for the demo squad, with breach on a
+  button.
 
-**Q10. What does a right-click mean?**
-- **Recommendation:** breach for the Tzinah team on a building with an identified enemy; demolish for the demo squad, with
-  breach on a button.
+**Q10. Is it open in versus and in the offline skirmish?**
+- **Recommendation:** closed in both at first. Only the KDF has teams for it.
 
-**Q11. Is it open in versus?**
-- **Recommendation:** closed at first. Only the KDF has teams for it.
-
-**Q12. Which mission shows it first?**
-- **Recommendation:** Jurf Nadi III.
+**Q11. Which mission shows it first?**
+- **Recommendation:** Deir Amun II. It fields both teams and has no Conduct ceiling to trip over.
