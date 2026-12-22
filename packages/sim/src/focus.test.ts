@@ -1316,6 +1316,10 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
     // body to queue behind and may be on one knee, which stepMovement skips: his leg must start here, in
     // stepFocus, or he never rises. A blocked-tile ring, so there is no way in on foot either.
     const { sim, target } = ringWorld('blocked');
+    // A hull on the map, far off: separation is live in this world, so "a body that takes part in it" is a real
+    // question here and the man is the answer no.
+    const hull: UnitTypeJson = { ...BUGGY, id: 'f_hull', mobility: { speed_tiles_s: 1.0, footprint: { half_length_tiles: 1, half_width_tiles: 0.5 } } };
+    sim.spawn(sim.addUnitType(hull), 0, fx.from(50.5), fx.from(28.5));
     const me = sim.spawn(sim.addUnitType(RIFLES), 0, fx.from(10.5), fx.from(14.5));
     sim.queueCommand({ kind: 'attack', ids: [me], target });
     const each = (): void => sim.identifyTo(0, target);
@@ -1333,6 +1337,20 @@ describe('focus: a chase whose target stands where the chaser cannot go (GH-2978
     runCollect(sim, 15 * TICKS_PER_SECOND, each);
     expect([sim.state.posX[me], sim.state.posY[me]]).toEqual([fx.from(18.5), fx.from(16.5)]);
     expect(sim.state.moving[me]).toBe(0);
+  });
+
+  it('it holds at the centre of the stand-in whichever way it came in: from the north, down one column', () => {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    for (let x = 19; x <= 27; x++) for (const y of [12, 20]) sim.setBoulder(x, y, true);
+    for (let y = 13; y <= 19; y++) for (const x of [19, 27]) sim.setBoulder(x, y, true);
+    // Due north of the target: of the four tiles 5 from it, (23, 11) is nearest the chaser, straight down x 23.5.
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(23.5), fx.from(3.5));
+    const target = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
+    sim.identifyTo(0, target);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target });
+    runCollect(sim, 30 * TICKS_PER_SECOND, () => sim.identifyTo(0, target));
+    expect([sim.state.posX[buggy], sim.state.posY[buggy]]).toEqual([fx.from(23.5), fx.from(11.5)]);
+    expect(sim.state.moving[buggy]).toBe(0);
   });
 
   it('a target standing on a tile the chaser cannot enter: the stand-in is nearest the TARGET, and in reach of it', () => {

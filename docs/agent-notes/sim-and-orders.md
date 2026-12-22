@@ -1365,12 +1365,25 @@ The ruling: it drives to the nearest spot it can reach, holds there, and fires i
   it on the hull's own turn (`retry`), where the same tick either moves it or ends it again, and a try that ends where
   it began is not logged as another stop. So a queue rests nose to tail in any id order, and moves up when the hull
   ahead leaves. A pinned unit, which `stepFocus` skips but which still crawls its leg, keeps the flag.
+- **Who counts as queued.** B+'s "stopped, bound for my goal tile, nearer to it" ends a stand-in leg only against a
+  hull that is itself standing in (flag not 0: queued, or holding the tile). Every chaser of one target has the same
+  stand-in for a goal, and a goal outlives the stop that ended its leg, so without that test any hull that stopped
+  short (already in reach with a longer gun, halted, its gun or its tracks gone) read as "queued for the tile" and the
+  hull behind parked there for good, out of range (the second sim-guard read; a Namer behind a Lavi fired nothing).
+  Such a hull is a parked hull: the follower goes round it, as round any other.
 - **As a plain move does.** Hulls sent ABREAST at one stand-in converge on it exactly as hulls sent to one tile by an
   exact `move` do, overlaps included (six abreast: 0.98 tile either way). That is GH-2983's, not this rule's.
 - **Not covered.**
   - A unit standing on a tile its own mask blocks has label 0 and takes no stand-in: it did not move before and
     does not now (pinned).
   - Aircraft are never snapped and never stand in. The hull does not turn to face the target while it holds.
+  - A target standing on a tile the chaser's mask blocks (a man in a boulder field) gets a stand-in only when the
+    tile `snapOpenTile` answers is off the chaser's ground. When it is on it, the chase is as it was before this
+    change: a range leg to that tile, first in scan order and not the nearest (a lone hull rested 3.6 tiles from a
+    man with its own ground 3 tiles off). Bringing that case under the rule would change every vehicle chase into
+    boulders, on 29 of the 41 maps; it is put to the lead as a follow-up and not done here.
+  - A pinned hull's flag is decided from where the target is now, not from the leg it is crawling: for the ticks
+    after a ring opens or the target steps onto its ground, its leg reads as a range leg.
   - A side no person holds: `selectBreachTarget` wants `moving` 1 or an attack-move, so a chaser that used to grind
     on a breachable wall and cut it now rests at the stand-in and does not. No shipped code issues `attack` for such
     a side.
@@ -1381,5 +1394,7 @@ The ruling: it drives to the nearest spot it can reach, holds there, and fires i
   moved to 11 because a shipped mission plays differently.
 
 Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go") and `separation.test.ts` ("hulls
-chasing a target none of them can reach"). Thirty one-line mutations of the change were run against them: twenty-nine
-red, and one that changes nothing (flagging a pinned unit that is at rest, where the flag is not read).
+chasing a target none of them can reach"). Thirty-eight one-line mutations of the change were run against them:
+thirty-five red, and three that change nothing a unit can reach (flagging a pinned unit at rest, where the flag is not
+read; flagging every pinned mover, which after the queue rule can end a leg only where its goal is covered; and not
+counting the hull that holds the tile as queued, because its hull covers the goal and ends the leg by that test).

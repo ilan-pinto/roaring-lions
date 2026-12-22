@@ -744,22 +744,30 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
   });
 
   /** The ring of the test above, hulls at `starts` (ids in that order) ordered onto the target at its centre. */
-  function ringAttack(starts: readonly (readonly [number, number])[], extra: readonly (readonly [number, number])[] = []) {
+  function ringAttack(
+    starts: readonly (readonly [number, number])[],
+    extra: readonly (readonly [number, number])[] = [],
+    opts: { foeX?: number; lead?: UnitTypeJson } = {},
+  ) {
     const { sim, gunner, target } = world();
     for (let x = 14; x <= 34; x++) for (const y of [8, 32]) sim.setBoulder(x, y, true);
     for (let y = 9; y <= 31; y++) for (const x of [14, 34]) sim.setBoulder(x, y, true);
     for (const [x, y] of extra) sim.setBoulder(x, y, true);
-    const hulls = starts.map(([x, y]) => sim.spawn(gunner, 0, fx.from(x), fx.from(y), EAST));
-    const foe = sim.spawn(target, 1, fx.from(24.5), fx.from(20.5));
+    // The first hull is of `opts.lead`'s type when one is given.
+    const leadType = opts.lead === undefined ? gunner : sim.addUnitType(opts.lead);
+    const hulls = starts.map(([x, y], k) => sim.spawn(k === 0 ? leadType : gunner, 0, fx.from(x), fx.from(y), EAST));
+    const foe = sim.spawn(target, 1, fx.from(opts.foeX ?? 24.5), fx.from(20.5));
     sim.identifyTo(0, foe);
     sim.queueCommand({ kind: 'attack', ids: hulls, target: foe });
+    /** Shots fired so far, by shooter id. */
+    const shots = new Map<number, number>();
     /** Runs `seconds`; the worst overlap of any pair once `from` seconds have passed. */
     const run = (seconds: number, from = 0, each?: (t: number) => void): number => {
       let worst = 0;
       for (let t = 0; t < seconds * 20; t++) {
         sim.identifyTo(0, foe);
         each?.(t);
-        sim.tick();
+        for (const e of sim.tick()) if (e.kind === 'fire') shots.set(e.shooter, (shots.get(e.shooter) ?? 0) + 1);
         if (t >= from * 20)
           for (let a = 0; a < hulls.length; a++)
             for (let b = a + 1; b < hulls.length; b++)
@@ -767,7 +775,10 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
       }
       return worst;
     };
-    return { sim, hulls, foe, run };
+    /** Tiles between two units' centres. */
+    const apart = (a: number, b: number): number =>
+      Math.hypot(fx.toNumber(fx.sub(sim.state.posX[a], sim.state.posX[b])), fx.toNumber(fx.sub(sim.state.posY[a], sim.state.posY[b])));
+    return { sim, hulls, foe, run, shots, apart };
   }
 
   // The sim-guard read of this change found the first version of it stacking a column. stepFocus started every
@@ -838,6 +849,42 @@ describe('hulls chasing a target none of them can reach (GH-2978)', () => {
     // One place up the queue: further east, and still round the wall's end, not down its face.
     expect(fx.toNumber(sim.state.posX[last])).toBeGreaterThan(x0 + 1);
     expect(fx.toNumber(sim.state.posY[last])).toBeLessThan(18.5);
+  });
+
+  // The second sim-guard read. Every chaser of one target has the same stand-in for a goal, and a goal outlives the
+  // stop that ends a leg. So to B+ ("stopped, bound for my goal tile, nearer to it") ANY stopped hull ahead looked
+  // queued for the tile, however far short of it and whyever it stopped, and the hull behind parked there for good:
+  // out of range, the stand-in free. A stand-in leg now queues only behind a hull that is itself on a stand-in leg
+  // or holding the stand-in; any other stopped hull is a parked hull, steered round like one.
+  it('a lead that stops short because its longer gun already reaches does not hold up the hull behind it', () => {
+    // The target is 5 tiles inside the ring from the stand-in (13, 20). The lead's gun is good to 9 tiles and it
+    // stops at about x 9.5; the follower's is good to 6, so it has to pass the lead to x 12.5 before it can fire.
+    const long: UnitTypeJson = { ...GUNNER, id: 'sep_long_gun', weapons: [{ id: 'long_gun', ...GUN, range_tiles: 12, effective_range_tiles: 9 }] };
+    const { sim, hulls, foe, run, shots, apart } = ringAttack([[6.5, 20.5], [3.5, 20.5]], [], { foeX: 18.5, lead: long });
+    const [lead, follower] = hulls;
+    expect(run(60, 20)).toBeLessThanOrEqual(3277);
+    expect(apart(lead, foe)).toBeGreaterThan(8);
+    expect(shots.get(lead) ?? 0).toBeGreaterThan(0);
+    expect(apart(follower, foe)).toBeLessThanOrEqual(6.05);
+    expect(shots.get(follower) ?? 0).toBeGreaterThan(0);
+    expect(sim.state.moving[follower]).toBe(0);
+  });
+
+  it.each([
+    ['halted', (sim: Sim, id: number): void => sim.queueCommand({ kind: 'halt', ids: [id] })],
+    ['left with no working gun', (sim: Sim, id: number): void => sim.debugDisableFirepower(id)],
+  ] as const)('a lead %s on the way does not hold up the hull behind it: that one goes round to the stand-in', (_name, stop) => {
+    const { sim, hulls, foe, run } = ringAttack([[5.5, 20.5], [2.5, 20.5]]);
+    const [lead, follower] = hulls;
+    const worst = run(60, 0, (t) => {
+      if (t === 20) stop(sim, lead);
+    });
+    expect(worst).toBeLessThanOrEqual(3277);
+    expect(sim.state.posX[lead] >> 16).toBeLessThan(11); // stopped well short
+    expect(sim.state.moving[lead]).toBe(0);
+    expect(sim.state.focusTarget[follower]).toBe(foe);
+    expect([sim.state.posX[follower], sim.state.posY[follower]]).toEqual([fx.from(13.5), fx.from(20.5)]);
+    expect(sim.state.moving[follower]).toBe(0);
   });
 
   it('a queued hull is one stop to the diagnostics, not one every tick', () => {

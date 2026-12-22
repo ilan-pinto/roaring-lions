@@ -14924,7 +14924,11 @@ export class Sim {
     const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
     if (jStill && this.moving[j] === 0) {
       // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it.
-      if (sameGoal && dJ < dI) return true;
+      // GH-2978: on a chase to a stand-in that reading holds only for a j that is on one too (queued, or holding
+      // the tile). Every chaser of one target has the same stand-in for a goal, and a goal outlives the stop that
+      // ended its leg, so a j that stopped short for any other reason (already in reach, halted, its gun or its
+      // tracks gone) is not in a queue: it is a parked hull, and i goes round it as round any other.
+      if (sameGoal && dJ < dI && (this.focusStandIn[i] === 0 || this.focusStandIn[j] !== 0)) return true;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);
