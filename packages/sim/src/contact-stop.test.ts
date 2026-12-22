@@ -41,6 +41,9 @@ interface Opts {
   walled?: boolean;
   /** The mover's ghost valve is forced open as it reaches the parked hull. */
   valveOpen?: boolean;
+  /** The mover's start row and the parked hull's row (the lane unless set). */
+  startY?: number;
+  parkedY?: number;
   /** A second parked hull, at this point. */
   second?: { x: number; y: number };
   /** A second, appended order: the leg to `goalX` has more to come. */
@@ -56,8 +59,8 @@ interface Opts {
 function drive(parked: Parked, goalX: number, opts: Opts = {}) {
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
   const type = sim.addUnitType(TANK);
-  const mover = sim.spawn(type, 0, fx.from(6), fx.from(LANE_Y), 0);
-  const hull = sim.spawn(type, parked === 'enemy' ? 1 : 0, fx.from(opts.parkedAt ?? PARKED_X), fx.from(LANE_Y), opts.parkedFacing ?? 0);
+  const mover = sim.spawn(type, 0, fx.from(6), fx.from(opts.startY ?? LANE_Y), 0);
+  const hull = sim.spawn(type, parked === 'enemy' ? 1 : 0, fx.from(opts.parkedAt ?? PARKED_X), fx.from(opts.parkedY ?? LANE_Y), opts.parkedFacing ?? 0);
   if (parked === 'destroyed') sim.debugKill(hull);
   if (parked === 'hulk') sim.state.mobilityKilled[hull] = 1;
   if (opts.parkedArrived === true) {
@@ -65,13 +68,15 @@ function drive(parked: Parked, goalX: number, opts: Opts = {}) {
     g.goalX[hull] = sim.state.posX[hull];
     g.goalY[hull] = sim.state.posY[hull];
   }
-  if (opts.second !== undefined) sim.spawn(type, 0, fx.from(opts.second.x), fx.from(opts.second.y), 0);
+  const second = opts.second === undefined ? -1 : sim.spawn(type, 0, fx.from(opts.second.x), fx.from(opts.second.y), 0);
   if (opts.walled === true) for (let x = 11; x <= 17; x++) for (const y of [LANE_Y - 1, LANE_Y + 1]) sim.setBlocked(x, y, true);
   sim.sepDiag.on = true;
   sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(goalX) as Fx, y: fx.from(opts.goalY ?? LANE_Y) });
   if (opts.then !== undefined) sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(opts.then.x), y: fx.from(opts.then.y), append: true });
   let deepest = 0;
   let forced = false;
+  let deepestSecond = 0;
+  let nearestGoal = Infinity;
   let ticks = 0;
   for (; ticks < 1200; ticks++) {
     if (opts.valveOpen === true && !forced && sim.state.posX[mover] / ONE >= 11.8) {
@@ -80,6 +85,8 @@ function drive(parked: Parked, goalX: number, opts: Opts = {}) {
     }
     sim.tick();
     if (parked !== 'destroyed') deepest = Math.max(deepest, depth(sim, mover, hull));
+    nearestGoal = Math.min(nearestGoal, Math.hypot(sim.state.posX[mover] / ONE - goalX, sim.state.posY[mover] / ONE - (opts.goalY ?? LANE_Y)));
+    if (second >= 0) deepestSecond = Math.max(deepestSecond, depth(sim, mover, second));
     if (sim.state.moving[mover] === 0) break;
   }
   return {
@@ -89,6 +96,8 @@ function drive(parked: Parked, goalX: number, opts: Opts = {}) {
     contactStops: sim.sepDiag.arrive,
     parkedX: sim.state.posX[hull] / ONE,
     deepest,
+    deepestSecond,
+    nearestGoal,
     ticks,
   };
 }
@@ -126,7 +135,41 @@ describe('a goal just past a parked hull (GH-2962)', () => {
   ] as const)('the valve open, %s: never deeper into the parked hull', (_, goalX, opts) => {
     const r = drive('friendly', goalX, { ...opts, valveOpen: true, then: { x: 15.5, y: 26 } });
     expect(r.deepest).toBeLessThan(0.001);
+    expect(r.deepestSecond).toBeLessThan(0.001);
     expect([r.x, r.y, r.ordered]).toEqual([15.5, 26, false]);
+  });
+
+  it('driving round one parked hull, it is never pushed into another the straight order never reached', () => {
+    // The second sim-guard read: the goal is covered by the first hull only, and the way round it ends at the second's nose.
+    const r = drive('friendly', 15.6, { startY: 15.9, goalY: 15.98, parkedY: 16.3, second: { x: 16, y: 14.45 } });
+    expect(r.ordered).toBe(false);
+    expect(r.deepest).toBeLessThan(0.001);
+    expect(r.deepestSecond).toBeLessThan(0.001);
+  });
+
+  it('a waypoint under a parked hull is still driven through, whatever else is parked by it (GH-1360)', () => {
+    // The second hull covers the waypoint from outside; being inside the first, it stays the taken-spot case.
+    const r = drive('enemy', PARKED_X, { second: { x: 14, y: 14.7 }, then: { x: 22, y: LANE_Y }, valveOpen: true });
+    expect(r.nearestGoal).toBeLessThan(0.5);
+    expect([r.x, r.y, r.ordered]).toEqual([22, LANE_Y, false]);
+  });
+
+  it('a vehicle jammed in the lane well short of the covering hull is passed through as before', () => {
+    // Walled in at x 13, the parked hull at x 20: the hold starts beside that hull, not on the way to it.
+    const r = drive('friendly', 21.4, { parkedAt: 20, second: { x: 13, y: LANE_Y }, walled: true });
+    expect(r.x).toBeGreaterThan(17);
+    expect(r.deepest).toBeLessThan(0.001);
+  });
+
+  it('the count a long pass ran up does not outlive the order', () => {
+    // Only going round takes the count past the valve; left there, the next blocked tick ghosts with no wait at all.
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const mover = sim.spawn(sim.addUnitType(TANK), 0, fx.from(6), fx.from(LANE_Y), 0);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(8), y: fx.from(LANE_Y) });
+    sim.tick();
+    sim.state.sepWait[mover] = 70;
+    for (let t = 0; t < 200 && sim.state.moving[mover] === 1; t++) sim.tick();
+    expect(sim.state.sepWait[mover]).toBe(0);
   });
 
   it('queued behind a hull on the same goal tile, it waits its turn there and does not go round', () => {

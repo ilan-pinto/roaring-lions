@@ -139,7 +139,7 @@
 // Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
 // Epoch 11, fingerprint 1507442234: a vehicle drives round a parked hull that covers its goal and never ghosts into it (GH-2962).
-// `tuning.ts` gains `SEP_PASS_TICKS`; no golden pin and no snapshot row moved, but a recorded move order near a parked hull now plays
+// `tuning.ts` gains `SEP_PASS_TICKS` and the snapshot schema one scratch row (`sepGoalCap`); no golden pin moved, but a recorded move order near a parked hull now plays
 // differently, so an epoch-10 save is refused (as for GH-1360 S5b).
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1507442234 } as const;
 

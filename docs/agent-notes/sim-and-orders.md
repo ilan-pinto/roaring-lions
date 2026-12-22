@@ -1327,8 +1327,8 @@ The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg wh
 hull would overlap it at its goal. A goal a little way past a parked hull therefore stopped the order on the near side.
 
 A vehicle is now **held off** a parked hull when the goal point is outside that hull but close enough that the vehicle,
-there at some facing, could touch it (`sepHeld`, `sepCoversGoal`; nothing is stored). The valve never opens onto a hull
-it is held off. A goal past that hull is driven round until `SEP_PASS_TICKS`, then the leg ends where it stands.
+there at some facing, could touch it (`sepHeld`, `sepGoalCover`; nothing is stored). The valve never opens onto a hull
+it is held off, nor, while it is beside that hull, onto any parked vehicle. A goal past that hull is driven round until `SEP_PASS_TICKS`, then the leg ends where it stands.
 Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
 
 **What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past

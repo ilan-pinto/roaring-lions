@@ -31,6 +31,11 @@ furthest reach for a long hull off its end quarter, so the test is now free of o
 - **Going round:** the goal is past `j` (and the mover is not queued behind it for the same goal tile). It steers or
   stands, never ghosts, and at `SEP_PASS_TICKS` the leg ends where it stands.
 - **Otherwise** B+ is as before, and where the valve would have opened the leg ends instead.
+- **Beside that hull, no parked vehicle is open** (second sim-guard read, on the code): going round carried a mover into a
+  second parked hull the straight order never reached. The hold now applies only while the mover is within reach of a
+  hull that covers its goal, and then to a step into ANY parked vehicle.
+- **The count ends with the leg.** Only going round takes it past the valve; a leg's end clears it, so the next blocked
+  tick does not ghost with no wait.
 
 The three cases: the queued leg ends instead of ghosting; the verdict no longer reads the mover's facing; the scan
 finds the covering hull behind the one returned first.
@@ -38,6 +43,9 @@ finds the covering hull behind the one returned first.
 ## Known limits
 
 - A vehicle that halts to fire or is braced counts as moving between halts, so the hold lapses then.
+- In tight rows, a mover beside the covering hull now stops at a second parked one where the valve would have opened.
+- A formation member held at a checkpoint past a parked hull starts its pass again each tick and shuffles until released
+  (no overlap added).
 - A goal where a parallel hull would fit beside `j` (line abreast) counts as covered. A mover that would have ghosted
   its last bit into such a slot now ends at the slot mouth.
 - A held mover that alternates free and blocked ticks pays off its count only after two free ticks in a row, as today.

@@ -15028,7 +15028,9 @@ export class Sim {
           // A goal past it is driven round until `SEP_PASS_TICKS`; otherwise the leg ends where the valve would have
           // opened. Read from the goal, the hull and the two types only, so it needs no state and cannot flip as the
           // mover turns.
-          const held = !rangeGoal && jStill ? this.sepHeld(i, nx, ny) : -1;
+          // While i is beside the hull that covers its goal, no parked vehicle is open to it: going round must not
+          // carry it into one the straight order never reached.
+          const held = rangeGoal ? -1 : this.sepHeld(i, nx, ny);
           const round = held >= 0 && this.sepGoesRound(i, held);
           const bplus =
             !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
@@ -15384,10 +15386,13 @@ export class Sim {
   }
 
   /**
-   * GH-2962: the first non-moving vehicle that i's step (in `sepCap` at 0 and 5, as `sepBlockedBy` left it) would go
-   * deeper into and that covers i's goal, else -1. All of them are asked, not only the blocker returned first.
+   * GH-2962: the parked vehicle i is held off on this step (in `sepCap` at 0 and 5, as `sepBlockedBy` left it), else -1.
+   * i is beside a parked vehicle that covers its goal, and the step would go deeper into that one or into ANY other
+   * parked vehicle. Every vehicle round the step is asked, not only the blocker returned first.
    */
   private sepHeld(i: number, nx: Fx, ny: Fx): number {
+    const hull = this.sepGoalHull(i);
+    if (hull < 0) return -1;
     const ti = this.unitTypes[this.typeIdx[i]];
     const circI = ti.sepHalfLen <= ti.sepHalfWid;
     const cx = nx >> SEP_CELL_SHIFT_RAW;
@@ -15398,23 +15403,50 @@ export class Sim {
       for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
         if (gx < 0 || gx >= this.sepCols) continue;
         for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
-          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) === 2 && this.sepCoversGoal(i, j)) return j;
+          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) === 2) return hull;
         }
       }
     }
     return -1;
   }
 
-  /** Whether i is held off j by its goal: the goal point is OUTSIDE j's body, and near enough to it that i's hull,
-   *  there at some facing, could touch it (nearer to j's axis than j's half width plus i's bounding radius). A goal
-   *  inside j is a taken spot, which B+ and the valve go on handling as before (GH-1360). */
-  private sepCoversGoal(i: number, j: number): boolean {
+  /** The first parked vehicle that covers i's goal and that i is within reach of, else -1; -1 too when the goal is
+   *  inside any parked vehicle (a taken spot, which B+ and the valve go on handling as before, GH-1360). */
+  private sepGoalHull(i: number): number {
+    const cx = this.goalX[i] >> SEP_CELL_SHIFT_RAW;
+    const cy = this.goalY[i] >> SEP_CELL_SHIFT_RAW;
+    const rows = this.sepHead.length / this.sepCols;
+    const bound = this.unitTypes[this.typeIdx[i]].sepBound;
+    let hull = -1;
+    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+      if (gy < 0 || gy >= rows) continue;
+      for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
+        if (gx < 0 || gx >= this.sepCols) continue;
+        for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (j === i || this.alive[j] === 0) continue;
+          if (this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+          if (this.sepExempt(i, j) || this.sepMoves(j)) continue;
+          const cover = this.sepGoalCover(i, j);
+          if (cover === 2) return -1;
+          if (cover !== 1 || hull >= 0) continue;
+          const reach = fx.add(fx.add(bound, this.unitTypes[this.typeIdx[j]].sepBound), HALF);
+          if (fx.abs(fx.sub(this.posX[j], this.posX[i])) <= reach && fx.abs(fx.sub(this.posY[j], this.posY[i])) <= reach) hull = j;
+        }
+      }
+    }
+    return hull;
+  }
+
+  /** How i's goal sits to j: 2 inside j's body; 1 outside it but near enough that i's hull, there at some facing, could
+   *  touch it (nearer to j's axis than j's half width plus i's bounding radius); 0 clear. */
+  private sepGoalCover(i: number, j: number): number {
     const cap = this.sepGoalCap;
     pointBody(this.goalX[i], this.goalY[i], this.unitTypes[this.typeIdx[i]].sepBound, cap, 0);
     this.sepPlaceIn(cap, this.posX[j], this.posY[j], this.facing[j], this.unitTypes[this.typeIdx[j]], 5);
     const gap = bodyGapSq(cap, 0, 5, this.sepOut);
+    if (gap < fx.mul(cap[9], cap[9])) return 2;
     const r = fx.add(cap[4], cap[9]);
-    return gap >= fx.mul(cap[9], cap[9]) && gap < fx.mul(r, r);
+    return gap < fx.mul(r, r) ? 1 : 0;
   }
 
   /** Whether i drives round the parked j it is held off: the goal lies past j, and i is not merely queued behind it
@@ -15503,6 +15535,9 @@ export class Sim {
       // Ruling 6: a formation member at an intermediate checkpoint may be held for the dress.
       if (this.fmMarchHold(i)) return;
     }
+    // GH-2962: only going round takes the valve count past the valve, and it ends with the leg: left there, the next
+    // blocked tick would ghost with no wait at all.
+    if (this.sepWait[i] > SEP_VALVE_TICKS + 1) this.sepWait[i] = 0;
     if (this.wpCount[i] > 0) {
       this.advanceLeg(i);
     } else {
