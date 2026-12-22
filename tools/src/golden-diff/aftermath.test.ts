@@ -19,7 +19,7 @@ import { buildTerrainSurface } from '../../../packages/render/src/three/terrain/
 import { SHOWCASE_CLEAR_TILES, showcaseAnchor, showcaseSites } from '../../../packages/render/src/three/decal-showcase';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
-import { AFTERMATH_SCENARIO, SCENARIOS, threeUrl } from './capture-protocol';
+import { AFTERMATH_SCENARIO, QARN_LOOKOUT, SCENARIOS, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 
 describe('the aftermath scenario frames the showcase it exists for', () => {
@@ -42,7 +42,8 @@ describe('the aftermath scenario frames the showcase it exists for', () => {
     for (const s of sites) {
       expect(Math.hypot(s.x - ax, s.y - ay), `${s.kind}@${s.x},${s.y}`).toBeGreaterThanOrEqual(SHOWCASE_CLEAR_TILES);
     }
-    expect(AFTERMATH_SCENARIO.orders).toBeUndefined();
+    // The one order flies the lookout, which stays outside the frame (`qarn-lookout.test.ts`).
+    expect(AFTERMATH_SCENARIO.orders).toEqual({ atTick: QARN_LOOKOUT.atTick, commands: [QARN_LOOKOUT.command] });
     expect(AFTERMATH_SCENARIO.zoom).toBe(2.2);
   });
 

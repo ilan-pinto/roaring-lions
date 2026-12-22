@@ -218,6 +218,12 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `decor-place.ts`'s `tree` family alone; its twin-tree tests are now the rule's only pin. Gate: `wind` is its own `DEBUG_LAYERS` entry and its own floor (406 px / 0.0284 on
   `quiet`, one-third-of-smallest-of-three; hiding it drives `uSwayAmp` to 0 and every foliage
   vertex snaps to rest at the frozen tick).
+- **The fog of war follows the ground (GH-3054; the lead, 22 Dec 2026: "Yes, on every map").** `hasSight` (`three/fog.ts`) makes the
+  same comparison as `Sim.losRay`, on the sim's integer grid, for the player and for the versus computer (`fog-tracker.ts`).
+  `fogReliefOf` is the one place that hands over the ground and the sim's two heights; never copy the numbers.
+  `tools/src/fog_height.test.ts` asks `Sim.canObserve`, tile by tile, on every shipped map. Not covered: smoke, and a man at a
+  window (GH-3064). **A gated scene on a hilly map needs a unit that can see its subject**: the four `qarn_hadid` scenes fly the
+  drone to `QARN_LOOKOUT` (`qarn-lookout.test.ts`), outside the frame.
 - **Dust haze lives inside the fog-of-war pass, spliced BEFORE the shroud mix, and only where
   depth < 1** (R-13, R-14; `three/haze.ts`, `three/fog-pass.ts`, `three/time-of-day.ts`). It
   mixes toward a SCENE-REFERRED tint — the fog pass runs on the composer's HalfFloat, pre-tone-map
