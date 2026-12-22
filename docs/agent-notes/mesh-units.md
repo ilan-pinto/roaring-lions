@@ -1352,6 +1352,16 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
   [high crawl during a ruck march](https://www.dvidshub.net/image/8331679/meddac-b-leader-validation-exercise) (whether the crawler wears the ruck is not stated; Sgt. Emma Roberts, 8 Apr 2024);
   [the pack's form, a radio rucksack with its antenna, worn standing](https://www.dvidshub.net/image/4288395) (Wolfhound direction-finding training, SSG Armando Limon, 2018).
 
+### How the dead rest: the resting gate (GH-3014, part of GH-2961 and GH-1572)
+
+`tools/src/mesh_gait.test.ts` ("how the dead rest") reads, in every `fall`, `fallAlt`, `wreck` and `wreckAlt` clip on disk, the
+four things the sink gates above cannot see: the rifle's top at the corpse's rest (limit 200 mm), the rifle's float (limit 20 mm),
+the `uniform` mesh's float (limit 30 mm) and what sinks at the groin plate, battle belt, night-vision sets and left hand (limit 0).
+Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 39 lines, `WEAPON_REST_FLOATING` 12, `BODY_FLOATING` 15,
+`KIT_SINK_UNDER` 37; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
+The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
+The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".
+
 ## The officer teams (GH-298, reworked in GH-2841, 0 Meshy credits)
 
 Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (sagi, rto),
@@ -1431,4 +1441,3 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
   land they move into `RIGGED_UNIT_MESHES` and leave `HELD_OFFICERS` and `HELD_GAIT_MESHES`.
 - **Portraits** are rendered; add the three to `ROSTER` in `render_unit_portraits.py` when the
   types land.
-

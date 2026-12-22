@@ -4104,3 +4104,381 @@ describe('the weapon in the death clips -- at or above the ground, or held to it
     }
   }
 });
+
+/**
+ * How the dead REST: the weapon's height, the body's float, and what sinks at the pelvis, head and left hand (GH-3014,
+ * part of GH-2961 and GH-1572). The gates above hold the weapon and the back gear at or above the ground; none of them
+ * asks the opposite question. A rifle can stand muzzle-down in the ground 400 mm clear of it, and a corpse can lie 80 mm
+ * off the ground, and both pass. Four readings, each in every clip a death plays (`fall`, `fallAlt` and the corpses
+ * `wreck`, `wreckAlt`) of every file the walk finds:
+ *
+ * 1. WEAPON HEIGHT: the top of the rifle (`weapon` mesh) at the clip's LAST instant, the corpse's rest, at most
+ *    `WEAPON_REST_TOP_MAX_M` above the ground. A dropped weapon lies along the body; one standing 350-430 mm up is stuck
+ *    in the ground. (No public photograph was found that shows how a rifle lies beside a fallen soldier, so the limit is
+ *    a carbine's own width laid flat plus its magazine, not a reference.) The mortar tube (`prop`) is not a rifle.
+ * 2. WEAPON FLOAT: the same piece's lowest vertex at that instant, at most `WEAPON_REST_FLOAT_MAX_M` above the ground.
+ * 3. BODY FLOAT: the lowest vertex of the `uniform` mesh at that instant, at most `BODY_REST_FLOAT_MAX_M` above the
+ *    ground (the boots and the face are not read: the toe can touch while the torso hangs).
+ * 4. WHAT SINKS: the lowest vertex over the whole clip of the groin plate, the battle belt and the two night-vision
+ *    sets (kit parts) and of the left hand (the `uniform` vertices the `_hand_L` joint dominates), at or above the ground.
+ *
+ * Limits come first, then today's faults as DEBT that may only shrink: each line is a two-sided pin at
+ * `REST_PIN_MM` (it fails if the piece is worse than its line, if it improves by more than the pin so the line must
+ * shrink, and when it is back inside its limit so the line must go). Anything with no line must be inside its limit.
+ * The walk is from disk, and who is drawn is spelled out as literals, never read from the file judged.
+ *
+ * Read on 80d45b60f's bytes (22 Dec 2026), mm: weapon top 348-427 on inf_squad, yahalom, demo, inf_grenadier,
+ * mortar_team's men and sarim_rifles, and 514 on sniper_team; Sarim's corpse rifle floats 47-49 (wreck) and 76-78
+ * (wreckAlt); the Yahalom and Combat Engineers corpses lie 71-80 above the ground by `uniform` (their torso underside
+ * 148-156), Sarim's backward fall 59-61, the robot dog 130; inf_squad's groin -150..-25, belt -88..-8, goggles -39..-7 and
+ * left hand -39..-7.
+ */
+const REST_CLIPS: readonly string[] = ['fall', 'fallAlt', 'wreck', 'wreckAlt'];
+const WEAPON_REST_TOP_MAX_M = 0.2;
+const WEAPON_REST_FLOAT_MAX_M = 0.02;
+const BODY_REST_FLOAT_MAX_M = 0.03;
+const REST_PIN_MM = 1;
+
+type RestDebt = Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>>;
+
+/** One reading against its limit and its recorded line. `over` = the reading is on the faulty side when it is ABOVE the
+ *  limit (height, float), else when it is BELOW it (a sink). Soft-expects, so every fault in a clip is named. */
+function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line: number | undefined, note: string): void {
+  expect.soft(Number.isFinite(mm), `${at}: read nothing (${mm}); a NaN is neither above nor below any limit`).toBe(true);
+  const faulty = over ? mm > limitMm : mm < limitMm;
+  if (line === undefined) {
+    expect.soft(faulty, `${at}: ${mm.toFixed(1)} mm, ${over ? 'above' : 'below'} the limit ${limitMm} mm (${note})`).toBe(false);
+    return;
+  }
+  expect.soft(faulty, `${at}: ${mm.toFixed(1)} mm is inside its limit now; delete its line`).toBe(true);
+  const worse = over ? mm - line : line - mm;
+  expect.soft(worse, `${at}: ${mm.toFixed(1)} mm, worse than its line's ${line} (${note})`).toBeLessThanOrEqual(REST_PIN_MM);
+  expect.soft(-worse, `${at}: ${mm.toFixed(1)} mm, better than its line's ${line}: shrink the line`).toBeLessThanOrEqual(REST_PIN_MM);
+}
+
+const WEAPON_TOP_ABOVE: RestDebt = {
+  'demo_squad.glb': {
+    fall: {
+      'demo_a_root weapon': 360.4,
+      'demo_b_root weapon': 368.2,
+    },
+    wreck: {
+      'demo_a_root weapon': 360.4,
+      'demo_b_root weapon': 368.2,
+    },
+  },
+  'inf_grenadier.glb': {
+    fall: {
+      'gre0_root weapon': 268.6,
+      'gre1_root weapon': 399.4,
+      'gre2_root weapon': 268.3,
+    },
+    wreck: {
+      'gre0_root weapon': 268.6,
+      'gre1_root weapon': 399.4,
+      'gre2_root weapon': 268.3,
+    },
+  },
+  'inf_squad.glb': {
+    fall: {
+      'f0_root weapon': 403.3,
+      'f1_root weapon': 387.9,
+      'f2_root weapon': 426.7,
+    },
+    wreck: {
+      'f0_root weapon': 403.3,
+      'f1_root weapon': 387.9,
+      'f2_root weapon': 426.7,
+    },
+  },
+  'mortar_team.glb': {
+    fall: {
+      'mtr_crew0_root weapon': 385.8,
+      'mtr_crew1_root weapon': 367.6,
+      'mtr_no3_root weapon': 369.2,
+    },
+    wreck: {
+      'mtr_crew0_root weapon': 385.8,
+      'mtr_crew1_root weapon': 367.6,
+      'mtr_no3_root weapon': 369.2,
+    },
+  },
+  'sarim_rifles.glb': {
+    fall: {
+      'sar0_root weapon': 517.1,
+      'sar1_root weapon': 515.2,
+      'sar2_root weapon': 517.1,
+    },
+    fallAlt: {
+      'sar0_root weapon': 425.9,
+      'sar1_root weapon': 425.9,
+      'sar2_root weapon': 423.3,
+    },
+    wreck: {
+      'sar0_root weapon': 517.1,
+      'sar1_root weapon': 515.2,
+      'sar2_root weapon': 517.1,
+    },
+    wreckAlt: {
+      'sar0_root weapon': 425.9,
+      'sar1_root weapon': 425.9,
+      'sar2_root weapon': 423.3,
+    },
+  },
+  'sniper_team.glb': {
+    wreck: {
+      'snp_a_death_root weapon': 514,
+    },
+  },
+  'yahalom_squad.glb': {
+    fall: {
+      'yah_a_root weapon': 366.5,
+      'yah_b_root weapon': 347.6,
+    },
+    wreck: {
+      'yah_a_root weapon': 366.5,
+      'yah_b_root weapon': 347.6,
+    },
+  },
+};
+const WEAPON_REST_FLOATING: RestDebt = {
+  'sarim_rifles.glb': {
+    fall: {
+      'sar0_root weapon': 49.4,
+      'sar1_root weapon': 47.4,
+      'sar2_root weapon': 49.4,
+    },
+    fallAlt: {
+      'sar0_root weapon': 78.3,
+      'sar1_root weapon': 78.3,
+      'sar2_root weapon': 75.7,
+    },
+    wreck: {
+      'sar0_root weapon': 49.4,
+      'sar1_root weapon': 47.4,
+      'sar2_root weapon': 49.4,
+    },
+    wreckAlt: {
+      'sar0_root weapon': 78.3,
+      'sar1_root weapon': 78.3,
+      'sar2_root weapon': 75.7,
+    },
+  },
+};
+const BODY_FLOATING: RestDebt = {
+  'demo_squad.glb': {
+    fall: {
+      'demo_a_root': 72.1,
+      'demo_b_root': 79.5,
+    },
+    wreck: {
+      'demo_a_root': 72.1,
+      'demo_b_root': 79.5,
+    },
+  },
+  'sarim_rifles.glb': {
+    fall: {
+      'sar0_root': 60.9,
+      'sar1_root': 59,
+      'sar2_root': 60.9,
+    },
+    wreck: {
+      'sar0_root': 60.9,
+      'sar1_root': 59,
+      'sar2_root': 60.9,
+    },
+  },
+  'ugv_recon_dog.glb': {
+    wreck: {
+      'dog_death_root': 129.8,
+    },
+  },
+  'yahalom_squad.glb': {
+    fall: {
+      'yah_a_root': 78.3,
+      'yah_b_root': 71.2,
+    },
+    wreck: {
+      'yah_a_root': 78.3,
+      'yah_b_root': 71.2,
+    },
+  },
+};
+const KIT_SINK_UNDER: RestDebt = {
+  'inf_squad.glb': {
+    fall: {
+      'f0_root kit:battle_belt': -88.1,
+      'f0_root kit:groin': -150,
+      'f0_root kit:nvg_bino': -36,
+      'f0_root kit:nvg_mono': -25,
+      'f1_root kit:battle_belt': -62.6,
+      'f1_root kit:groin': -93.8,
+      'f1_root kit:nvg_bino': -39.3,
+      'f1_root kit:nvg_mono': -28.3,
+      'f2_root kit:battle_belt': -20.6,
+      'f2_root kit:groin': -55.3,
+      'f2_root kit:nvg_bino': -18.3,
+      'f2_root kit:nvg_mono': -7.3,
+      'f0_root joint:f0_hand_L': -31.3,
+      'f1_root joint:f1_hand_L': -38.9,
+      'f2_root joint:f2_hand_L': -7,
+    },
+    wreck: {
+      'f0_root kit:battle_belt': -7.9,
+      'f0_root kit:groin': -53.7,
+      'f0_root kit:nvg_bino': -36,
+      'f0_root kit:nvg_mono': -25,
+      'f1_root kit:groin': -24.6,
+      'f1_root kit:nvg_bino': -39.3,
+      'f1_root kit:nvg_mono': -28.3,
+      'f2_root kit:nvg_bino': -18.3,
+      'f2_root kit:nvg_mono': -7.3,
+      'f0_root joint:f0_hand_L': -29.6,
+      'f1_root joint:f1_hand_L': -38.9,
+      'f2_root joint:f2_hand_L': -7,
+    },
+  },
+  'demo_squad.glb': {
+    fall: {
+      'demo_a_root kit:battle_belt': -1.8,
+      'demo_a_root kit:groin': -28.3,
+      'demo_b_root kit:groin': -21.3,
+      'demo_a_root joint:demo_a_hand_L': -0.5,
+    },
+  },
+  'yahalom_squad.glb': {
+    fall: {
+      'yah_a_root kit:groin': -28.6,
+      'yah_b_root kit:battle_belt': -1.3,
+      'yah_b_root kit:groin': -28.3,
+    },
+  },
+  'mortar_team.glb': {
+    fall: {
+      'mtr_crew0_root joint:mtr_crew0_hand_L': -56.7,
+      'mtr_crew1_root joint:mtr_crew1_hand_L': -57.3,
+      'mtr_no3_root joint:mtr_no3_hand_L': -58.9,
+    },
+  },
+};
+
+/** Every skinned file with a `uniform` mesh and a death clip, and how many men it draws there (literal). */
+const BODY_MEN: Readonly<Record<string, number>> = {
+  'at_nlos_team.glb': 3,
+  'at_team.glb': 2,
+  'atgm_cell.glb': 2,
+  'breach_team.glb': 2,
+  'charge_squad.glb': 2,
+  'demo_squad.glb': 2,
+  'digger_crew.glb': 1,
+  'inf_grenadier.glb': 3,
+  'inf_medic_squad.glb': 2,
+  'inf_squad.glb': 3,
+  'manpad_team.glb': 2,
+  'militia_cell.glb': 2,
+  'mortar_crew.glb': 2,
+  'mortar_team.glb': 3,
+  'moto_rpg.glb': 2,
+  'officer_engineer.glb': 2,
+  'officer_fires.glb': 2,
+  'officer_infantry.glb': 2,
+  'recoilless_team.glb': 2,
+  'recon_zikit.glb': 3,
+  'rpg_team.glb': 2,
+  'sarim_rifles.glb': 3,
+  'sniper_team.glb': 2,
+  'ugv_recon_dog.glb': 1,
+  'wounded_kdf.glb': 1,
+  'wounded_sarim.glb': 1,
+  'yahalom_squad.glb': 2,
+};
+
+/** The pelvis, head and hand pieces, per kitted file: the kit parts by name and the left-hand joints by bone. */
+const REST_SINK_GEAR: Readonly<Record<string, { readonly kitParts: readonly string[]; readonly handJoints: readonly string[]; readonly roots: readonly string[] }>> = {
+  'inf_squad.glb': { kitParts: ['groin', 'battle_belt', 'nvg_bino', 'nvg_mono'], handJoints: ['f0_hand_L', 'f1_hand_L', 'f2_hand_L'], roots: ['f0_root', 'f1_root', 'f2_root'] },
+  'demo_squad.glb': { kitParts: ['groin', 'battle_belt', 'nvg_bino', 'nvg_mono'], handJoints: ['demo_a_hand_L', 'demo_b_hand_L'], roots: ['demo_a_root', 'demo_b_root'] },
+  'yahalom_squad.glb': { kitParts: ['groin', 'battle_belt', 'nvg_bino', 'nvg_mono'], handJoints: ['yah_a_hand_L', 'yah_b_hand_L'], roots: ['yah_a_root', 'yah_b_root'] },
+  'mortar_team.glb': { kitParts: [], handJoints: ['mtr_crew0_hand_L', 'mtr_crew1_hand_L', 'mtr_no3_hand_L'], roots: ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root'] },
+};
+
+/** GLBs the rest walk could not parse: reported by the first test, never skipped silently. */
+const REST_UNREAD = new Set<string>();
+function restFiles(needMesh: string): { file: string; path: string; clips: string[] }[] {
+  const out: { file: string; path: string; clips: string[] }[] = [];
+  for (const rel of readdirSync(MESHES, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.glb')).sort()) {
+    let json: ReturnType<typeof readGlb>['json'];
+    try { json = readGlb(`${MESHES}${rel}`).json; } catch (e) { REST_UNREAD.add(`${rel}: ${e instanceof Error ? e.message : String(e)}`); continue; }
+    if ((json.skins ?? []).length === 0) continue;
+    const skinned = (json.nodes ?? []).filter((n) => n.mesh !== undefined && n.skin !== undefined).map((n) => json.meshes![n.mesh!].name);
+    if (!skinned.includes(needMesh)) continue;
+    const clips = (json.animations ?? []).map((a) => a.name ?? '').filter((c) => REST_CLIPS.includes(c));
+    if (clips.length > 0) out.push({ file: rel, path: `${MESHES}${rel}`, clips });
+  }
+  return out;
+}
+const REST_BODY_FILES = restFiles('uniform');
+const REST_WEAPON_FILES = restFiles('weapon');
+const REST_READS = new Map<string, ReturnType<typeof measureLowestGear>>();
+function restRead(path: string, clip: string, spec: { meshes: string[]; kitParts: string[]; joints?: string[] }): ReturnType<typeof measureLowestGear> {
+  const key = `${path}|${clip}|${spec.meshes.join()}|${spec.kitParts.join()}|${(spec.joints ?? []).join()}`;
+  if (!REST_READS.has(key)) REST_READS.set(key, measureLowestGear(path, clip, spec));
+  return REST_READS.get(key)!;
+}
+
+describe('how the dead rest -- the weapon\'s height and float, the body\'s float, what sinks (GH-3014)', () => {
+  it('walks both sets from disk, and every table names what it walked', () => {
+    expect([...REST_UNREAD], 'GLBs the walk could not read').toEqual([]);
+    expect(REST_BODY_FILES.length, 'the walk found no body with a death clip').toBeGreaterThan(10);
+    expect(REST_WEAPON_FILES.length, 'the walk found no weapon with a death clip').toBeGreaterThan(5);
+    for (const f of Object.keys(BODY_MEN)) expect(REST_BODY_FILES.map((x) => x.file), `${f}: counted, not walked`).toContain(f);
+    for (const f of REST_BODY_FILES.map((x) => x.file)) expect(Object.keys(BODY_MEN), `${f}: walked, its men not counted`).toContain(f);
+    for (const [name, table] of Object.entries({ WEAPON_TOP_ABOVE, WEAPON_REST_FLOATING, BODY_FLOATING, KIT_SINK_UNDER })) {
+      for (const [file, clips] of Object.entries(table)) {
+        const w = [...REST_BODY_FILES, ...REST_WEAPON_FILES].find((x) => x.file === file);
+        expect(w, `${name}: ${file} is not walked`).toBeDefined();
+        for (const clip of Object.keys(clips)) expect(w?.clips ?? [], `${name}: ${file} has no clip ${clip}`).toContain(clip);
+      }
+    }
+  });
+
+  for (const w of REST_WEAPON_FILES) {
+    for (const clip of w.clips) {
+      it(`${w.file} ${clip}: the rifle lies low and rests on the ground`, () => {
+        const read = restRead(w.path, clip, { meshes: ['weapon'], kitParts: [] }).filter((r) => r.root !== 'prop');
+        const drawn = (WEAPON_DRAWN_IN_DEATH[w.file] ?? []).filter((r) => r !== 'prop');
+        expect(read.map((r) => r.root).sort(), `${w.file} ${clip}: who draws a rifle`).toEqual([...drawn].sort());
+        for (const r of read) {
+          expect.soft(r.instants, `${w.file} ${clip} ${r.root}: instants`).toBeGreaterThan(2);
+          judgeRest(`${w.file} ${clip} ${r.root} weapon top`, r.restHighestM * 1000, WEAPON_REST_TOP_MAX_M * 1000, true, WEAPON_TOP_ABOVE[w.file]?.[clip]?.[`${r.root} weapon`], 'it stands up');
+          judgeRest(`${w.file} ${clip} ${r.root} weapon float`, r.restLowestM * 1000, WEAPON_REST_FLOAT_MAX_M * 1000, true, WEAPON_REST_FLOATING[w.file]?.[clip]?.[`${r.root} weapon`], 'it floats');
+        }
+      }, 60_000);
+    }
+  }
+
+  for (const b of REST_BODY_FILES) {
+    for (const clip of b.clips) {
+      it(`${b.file} ${clip}: the body lies on the ground`, () => {
+        const read = restRead(b.path, clip, { meshes: ['uniform'], kitParts: [] });
+        expect(read.length, `${b.file} ${clip}: men read`).toBe(BODY_MEN[b.file] ?? -1);
+        for (const r of read) judgeRest(`${b.file} ${clip} ${r.root} body`, r.restLowestM * 1000, BODY_REST_FLOAT_MAX_M * 1000, true, BODY_FLOATING[b.file]?.[clip]?.[r.root], 'it floats');
+      }, 60_000);
+    }
+  }
+
+  for (const [file, spec] of Object.entries(REST_SINK_GEAR)) {
+    const walked = REST_BODY_FILES.find((x) => x.file === file);
+    for (const clip of walked?.clips ?? []) {
+      it(`${file} ${clip}: the groin, belt, goggles and left hand clear the ground`, () => {
+        const kit = spec.kitParts.length > 0 ? restRead(walked!.path, clip, { meshes: [], kitParts: [...spec.kitParts] }) : [];
+        const hands = restRead(walked!.path, clip, { meshes: [], kitParts: [], joints: [...spec.handJoints] });
+        const read = [...kit, ...hands];
+        // Who wears what: every man wears every kit piece and has a hand, or the gate read nothing it should have.
+        expect(read.map((r) => `${r.root} ${r.gear}`).sort(), `${file} ${clip}: who wears what`).toEqual(
+          [...spec.roots.flatMap((root) => spec.kitParts.map((p) => `${root} kit:${p}`)), ...spec.roots.map((root, i) => `${root} joint:${spec.handJoints[i]}`)].sort()
+        );
+        for (const r of read) judgeRest(`${file} ${clip} ${r.root} ${r.gear}`, r.lowestM * 1000, 0, false, KIT_SINK_UNDER[file]?.[clip]?.[`${r.root} ${r.gear}`], 'it sinks');
+      }, 60_000);
+    }
+  }
+});
