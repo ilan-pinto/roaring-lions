@@ -337,6 +337,28 @@ describe('WsTransport', () => {
     expect(t.status()).toEqual({ kind: 'live', behind: 4 });
     expect(t.take(10).map((f) => f.tick)).toEqual([0, 1]);
   });
+  it('GH-2958: onFrame fires after each frame is held and after a log\'s last part, never for a gap or a log part before the last', () => {
+    vi.useFakeTimers();
+    const sock = fakeSocket();
+    const seen: number[] = [];
+    let t: WsTransport | null = null;
+    // What the hook reads is what `take` would run: the frame is already held when it fires.
+    t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onFrame: () => { seen.push(t?.behind() ?? -1); } });
+    sock.open();
+    sock.recv({ t: 'start', config: CONFIG });
+    expect(seen).toEqual([]);   // a start holds no frame
+    sock.recv({ t: 'frame', tick: 0, cmds: [] });
+    sock.recv({ t: 'frame', tick: 1, cmds: [] });
+    expect(seen).toEqual([1, 2]);
+    sock.recv({ t: 'frame', tick: 3, cmds: [] });   // tick 2 never arrived: a gap, the socket closes
+    expect(seen).toEqual([1, 2]);
+    vi.advanceTimersByTime(RECONNECT_DELAY_MS);
+    sock.open();
+    sock.recv({ t: 'log', config: CONFIG, frames: [{ tick: 0, cmds: [] }, { tick: 1, cmds: [] }], parts: 2, part: 0 });
+    expect(seen).toEqual([1, 2]);   // the first of two parts: not relinked yet
+    sock.recv({ t: 'log', config: CONFIG, frames: [{ tick: 2, cmds: [] }, { tick: 3, cmds: [] }], parts: 2, part: 1 });
+    expect(seen).toEqual([1, 2, 4]);
+  });
   it('GH-2719: hands the lobby\'s chat: false to onLobby, and nothing when the lobby names no chat', () => {
     const sock = fakeSocket();
     const seen: unknown[] = [];
