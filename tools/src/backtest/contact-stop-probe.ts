@@ -67,12 +67,15 @@ export interface Stall {
  * `valve`: it reached its goal with the separation valve open, so it had been driving THROUGH hulls to get there.
  * `formation`: it reached its goal as a member of a formation (a slot, or a checkpoint).
  * `arrived`: it reached its goal, none of the above.
- * `fire`: short of its goal, with a target: it stopped to fire. (An attack-mover halted to fire keeps its order, so it
- * is never a rest; the overlap spells below count it.)
+ * `work`: short of its goal on an order that ends in reach of its object: demolish, garrison, load.
+ * `fire`: short of its goal on a chase or with a target: it stopped to fire. (An attack-mover halted to fire keeps its
+ * order, so it is never a rest; the overlap spells below count it, as `engaged`.)
  * `other`: short of its goal, none of the above.
  */
-export type RestCause = 'contact' | 'halt' | 'unload' | 'order' | 'immobilised' | 'valve' | 'formation' | 'arrived' | 'fire' | 'other';
-export const REST_CAUSES: readonly RestCause[] = ['arrived', 'formation', 'valve', 'contact', 'fire', 'halt', 'unload', 'order', 'immobilised', 'other'];
+export type RestCause = 'contact' | 'halt' | 'unload' | 'order' | 'immobilised' | 'valve' | 'formation' | 'arrived' | 'work' | 'fire' | 'other';
+export const REST_CAUSES: readonly RestCause[] = ['arrived', 'formation', 'valve', 'contact', 'work', 'fire', 'halt', 'unload', 'order', 'immobilised', 'other'];
+/** Orders whose leg ends in reach of an object, not on a point. */
+const WORK_ORDERS: readonly Command['kind'][] = ['demolish', 'garrison', 'load'];
 /** "Reached its goal": within this of it, in tiles. A leg ends on the goal point or on its tile. */
 export const AT_GOAL_TILES = 0.75;
 /** The separation valve is open from this many blocked ticks (`SEP_VALVE_TICKS`, tuning.ts; a tool never imports tuning). */
@@ -90,14 +93,15 @@ export interface RestOverlap {
 
 /**
  * How two stationary vehicles came to overlap (GH-2990): a rest cause, when one of them came to rest that tick, or
+ * `engaged`: one of them, an attack-mover, halted to fire that tick (it keeps its order);
  * `spawn`: one of them was not in the world the tick before; `unloaded`: one was being carried;
  * `turn`: neither moved, one turned where it stood; `shoved`: one changed place though it has no order;
  * `unknown`: none of those.
  */
-export type OnsetCause = RestCause | 'spawn' | 'unloaded' | 'turn' | 'shoved' | 'unknown';
-export const ONSET_CAUSES: readonly OnsetCause[] = [...REST_CAUSES, 'spawn', 'unloaded', 'turn', 'shoved', 'unknown'];
-/** The onsets a rule "a move never ends inside a stopped hull" could remove: the sim chose where the leg ended. */
-export const ENDS_BY_THE_SIM: readonly OnsetCause[] = ['arrived', 'formation', 'valve', 'contact', 'fire'];
+export type OnsetCause = RestCause | 'engaged' | 'spawn' | 'unloaded' | 'turn' | 'shoved' | 'unknown';
+export const ONSET_CAUSES: readonly OnsetCause[] = [...REST_CAUSES, 'engaged', 'spawn', 'unloaded', 'turn', 'shoved', 'unknown'];
+/** The causes where the sim itself chose where a leg ended. With `into` (below), what "a move never ends inside a stopped hull" could remove. */
+export const ENDS_BY_THE_SIM: readonly OnsetCause[] = ['arrived', 'formation', 'valve', 'contact', 'work', 'fire'];
 
 /** One spell of two stationary vehicles overlapping, from the tick it began to the tick it ended (or the run did). */
 export interface Onset {
@@ -107,6 +111,10 @@ export interface Onset {
   friendly: boolean;
   /** The first spell of this pair in the run: a pair can part and overlap again. */
   first: boolean;
+  /** One of them stopped this tick and the other was ALREADY stationary the tick before: it stopped inside a stopped hull. */
+  into: boolean;
+  /** Their bodies already overlapped the tick before, with at least one of them under way: the overlap was made in motion. */
+  before: boolean;
   /** Deepest overlap while it lasted, tiles. */
   depth: number;
   /** Sampled ticks it lasted. */
@@ -313,7 +321,9 @@ export class ContactTracker {
       if (s.sepWait[i] >= VALVE_OPEN) return 'valve';
       return c.fmLive && c.fmGroup[i] >= 0 ? 'formation' : 'arrived';
     }
-    if (c.engaging[i] === 1 || s.focusTarget[i] >= 0) return 'fire';
+    const last = this.cmdKind[i];
+    if (last !== undefined && WORK_ORDERS.includes(last)) return 'work';
+    if (c.engaging[i] === 1 || s.focusTarget[i] >= 0 || last === 'attack') return 'fire';
     return 'other';
   }
 
@@ -348,7 +358,20 @@ export class ContactTracker {
         live.add(key);
         let o = this.open.get(key);
         if (o === undefined) {
-          o = { a: this.typeOf(i).id, b: this.typeOf(j).id, cause: this.onsetCause(i, j, c), friendly: s.side[i] === s.side[j], first: !this.met.has(key), depth: 0, ticks: 0, open: true };
+          const wasStill = (k: number): boolean => (this.seen[k] & SEEN_STILL) !== 0;
+          const onGround = (this.seen[i] & this.seen[j] & SEEN_GROUND) !== 0;
+          o = {
+            a: this.typeOf(i).id,
+            b: this.typeOf(j).id,
+            cause: this.onsetCause(i, j, c),
+            friendly: s.side[i] === s.side[j],
+            first: !this.met.has(key),
+            into: wasStill(i) !== wasStill(j),
+            before: onGround && this.depthBefore(i, j) > 0,
+            depth: 0,
+            ticks: 0,
+            open: true,
+          };
           this.met.add(key);
           this.open.set(key, o);
           this.onsets.push(o);
@@ -384,7 +407,7 @@ export class ContactTracker {
     for (const k of [j, i]) {
       if (this.restNow[k] !== 0) return REST_CAUSES[this.restNow[k] - 1];
       if ((this.seen[k] & SEEN_GROUND) === 0 || (this.seen[k] & SEEN_STILL) !== 0) continue;
-      return s.mobilityKilled[k] === 1 ? 'immobilised' : c.attackMove[k] === 1 && c.engaging[k] === 1 ? 'fire' : 'other';
+      return s.mobilityKilled[k] === 1 ? 'immobilised' : c.attackMove[k] === 1 && c.engaging[k] === 1 ? 'engaged' : 'other';
     }
     // One of them was not on the ground the tick before.
     for (const k of [j, i]) {
@@ -403,6 +426,15 @@ export class ContactTracker {
     const b = this.typeOf(j);
     hullCapsule(s.posX[i], s.posY[i], s.facing[i], a.sepHalfLen, a.sepHalfWid, a.sepCentre, this.cap, 0);
     hullCapsule(s.posX[j], s.posY[j], s.facing[j], b.sepHalfLen, b.sepHalfWid, b.sepCentre, this.cap, 5);
+    return capsuleOverlap(this.cap, 0, 5, this.out) / ONE;
+  }
+
+  /** `depth` as the two stood the tick before (the pair tracker's own record of it). */
+  private depthBefore(i: number, j: number): number {
+    const a = this.typeOf(i);
+    const b = this.typeOf(j);
+    hullCapsule(this.seenX[i], this.seenY[i], this.seenFacing[i], a.sepHalfLen, a.sepHalfWid, a.sepCentre, this.cap, 0);
+    hullCapsule(this.seenX[j], this.seenY[j], this.seenFacing[j], b.sepHalfLen, b.sepHalfWid, b.sepCentre, this.cap, 5);
     return capsuleOverlap(this.cap, 0, 5, this.out) / ONE;
   }
 
@@ -637,22 +669,28 @@ export function causeReport(records: readonly GameRecord[]): string[] {
   lines.push(
     `overlap spells (two stationary hulls, from the tick their bodies overlap to the tick they part; stationary includes a hull with no tracks ` +
       `and an attack-mover halted to fire; "pairs" counts a pair once a run): ${onsets.length}`,
-    `  ${'began by'.padEnd(12)} ${'spells'.padStart(7)} ${'pairs'.padStart(6)} ${'over 0.3'.padStart(8)} ${'deepest'.padStart(7)} ${'median s'.padStart(8)} ${'over 60 s'.padStart(9)} ${'open at end'.padStart(11)} ${'enemy pair'.padStart(10)}`,
+    `  ${'began by'.padEnd(12)} ${'spells'.padStart(7)} ${'pairs'.padStart(6)} ${'over 0.3'.padStart(8)} ${'deepest'.padStart(7)} ${'median s'.padStart(8)} ${'over 60 s'.padStart(9)} ${'open at end'.padStart(11)} ${'enemy pair'.padStart(10)} ${'into a stopped hull'.padStart(19)} ${'made in motion'.padStart(14)}`,
   );
   const row = (name: string, xs: readonly Onset[]): string =>
     `  ${name.padEnd(12)} ${String(xs.length).padStart(7)} ${String(xs.filter((o) => o.first).length).padStart(6)} ${String(xs.filter((o) => o.depth > 0.3).length).padStart(8)} ` +
     `${xs.reduce((d, o) => Math.max(d, o.depth), 0).toFixed(2).padStart(7)} ${secs(median(xs.map((o) => o.ticks))).padStart(8)} ` +
-    `${String(xs.filter((o) => o.ticks > 60 * TICKS_PER_SECOND).length).padStart(9)} ${String(xs.filter((o) => o.open).length).padStart(11)} ${String(xs.filter((o) => !o.friendly).length).padStart(10)}`;
+    `${String(xs.filter((o) => o.ticks > 60 * TICKS_PER_SECOND).length).padStart(9)} ${String(xs.filter((o) => o.open).length).padStart(11)} ${String(xs.filter((o) => !o.friendly).length).padStart(10)} ` +
+    `${String(xs.filter((o) => o.into).length).padStart(19)} ${String(xs.filter((o) => o.before).length).padStart(14)}`;
   for (const cause of ONSET_CAUSES) {
     const mine = onsets.filter((o) => o.cause === cause);
     if (mine.length > 0) lines.push(row(cause, mine));
   }
+  const share = (name: string, xs: readonly Onset[]): string =>
+    `  ${name}: ${xs.length} of ${onsets.length} spells (${pct(xs.length, onsets.length)}); over 0.3 tile ${xs.filter((o) => o.depth > 0.3).length} of ` +
+    `${onsets.filter((o) => o.depth > 0.3).length}; over 60 s ${xs.filter((o) => o.ticks > 60 * TICKS_PER_SECOND).length} of ${onsets.filter((o) => o.ticks > 60 * TICKS_PER_SECOND).length}; ` +
+    `open at the end ${xs.filter((o) => o.open).length} of ${onsets.filter((o) => o.open).length}`;
   const bySim = onsets.filter((o) => ENDS_BY_THE_SIM.includes(o.cause));
   lines.push(
     row('all', onsets),
-    `  where the sim chose the spot (${ENDS_BY_THE_SIM.join(', ')}): ${bySim.length} of ${onsets.length} spells (${pct(bySim.length, onsets.length)}); ` +
-      `over 0.3 tile ${bySim.filter((o) => o.depth > 0.3).length} of ${onsets.filter((o) => o.depth > 0.3).length}; ` +
-      `open at the end ${bySim.filter((o) => o.open).length} of ${onsets.filter((o) => o.open).length}`,
+    share(`a leg the sim ended (${ENDS_BY_THE_SIM.join(', ')})`, bySim),
+    share('  of those, inside a hull that had already stopped (what "a move never ends inside a stopped hull" could remove)', bySim.filter((o) => o.into)),
+    share('an attack-mover halted to fire inside a hull that had already stopped', onsets.filter((o) => o.cause === 'engaged' && o.into)),
+    share('made in motion (already overlapping the tick before, one of them under way)', onsets.filter((o) => o.before)),
   );
   const pairs = new Map<string, number>();
   for (const o of onsets.filter((x) => x.depth > 0.3)) {

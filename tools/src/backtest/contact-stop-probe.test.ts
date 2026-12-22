@@ -140,7 +140,8 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     expect(t.restsBy).toEqual({ arrived: 1 });
     expect(t.overlaps.map((o) => o.cause)).toEqual(['arrived']);
     expect(spells(t)).toEqual([['arrived', 56, true]]);
-    expect(t.onsets[0]).toMatchObject({ a: 'probe_mover', b: 'probe_parked', friendly: true, first: true });
+    // The parked hull had stopped long before; and the two overlapped from the start, the mover under way.
+    expect(t.onsets[0]).toMatchObject({ a: 'probe_mover', b: 'probe_parked', friendly: true, first: true, into: true, before: true });
     expect(t.onsets[0].depth).toBeGreaterThan(0.7);
   });
 
@@ -212,7 +213,41 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
     }
     expect(sim.state.moving[a]).toBe(1);
     expect(tracker.rests).toBe(0);
-    expect(tracker.onsets.map((o) => [o.cause, o.open, o.a, o.b])).toEqual([['fire', true, 'probe_mover', 'probe_parked']]);
+    expect(tracker.onsets.map((o) => [o.cause, o.open, o.a, o.b, o.into])).toEqual([['engaged', true, 'probe_mover', 'probe_parked', true]]);
+  });
+
+  it('two hulls that stop on the same tick: neither stopped inside a hull that had already stopped', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const type = sim.addUnitType(hull('probe_mover', 3));
+    const ids = [14, 14.5].map((x) => sim.spawn(type, 0, fx.from(x), fx.from(16), 0));
+    const tracker = new ContactTracker(sim);
+    sim.queueCommand({ kind: 'move', ids, x: fx.from(40), y: fx.from(16) });
+    for (let t = 0; t < 30; t++) {
+      if (t === 3) sim.queueCommand({ kind: 'halt', ids });
+      sim.tick();
+      tracker.sample();
+    }
+    expect(tracker.onsets.map((o) => [o.cause, o.into, o.before])).toEqual([['halt', false, true]]);
+  });
+
+  it('a hull that turns into its neighbour did not stop inside it, and the overlap was not made in motion', () => {
+    const t = pair({ moverX: 14, moverY: 17.2, ticks: 20, each: (sim, a, k) => void (k === 5 && (sim.state.facing[a] = fx.from(0.25))) });
+    expect(t.onsets.map((o) => [o.into, o.before])).toEqual([[false, false]]);
+  });
+
+  it('a leg that ends in reach of its work (a demolish order) is a work rest, not an unexplained one', () => {
+    const sapper: UnitTypeJson = { ...hull('probe_mover', 3), abilities: ['demolish'], demolition_time_s: 2, weapons: [] };
+    const shack: Parameters<Sim['addStructureType']>[0] = { id: 'probe_shack', hp_per_tile: 100 };
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const s = sim.addStructure(sim.addStructureType(shack), [16 * 48 + 20]);
+    const a = sim.spawn(sim.addUnitType(sapper), 0, fx.from(6), fx.from(16.5), 0);
+    const tracker = new ContactTracker(sim);
+    sim.queueCommand({ kind: 'demolish', ids: [a], structure: s });
+    for (let t = 0; t < 300 && tracker.rests === 0; t++) {
+      sim.tick();
+      tracker.sample();
+    }
+    expect(tracker.restsBy).toEqual({ work: 1 });
   });
 
   it('members of a formation that reach their places are formation rests', () => {
@@ -263,7 +298,7 @@ describe('why a vehicle came to rest, and how two stationary hulls came to overl
 });
 
 describe('the causes in the report (GH-2990)', () => {
-  const onset = (cause: Onset['cause'], depth: number, ticks: number, open: boolean, first = true): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first, depth, ticks, open });
+  const onset = (cause: Onset['cause'], depth: number, ticks: number, open: boolean, first = true, into = false, before = false): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first, into, before, depth, ticks, open });
   const game = (over: Partial<GameRecord>): GameRecord => ({ name: 'g', group: 'm1', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, ...over });
 
   it('prints nothing for records written before the causes were', () => {
@@ -278,24 +313,48 @@ describe('the causes in the report (GH-2990)', () => {
           { unit: 'ifv_namer', id: 1, with: 'apc_eitan', depth: 0.5, cause: 'arrived' },
           { unit: 'ifv_namer', id: 2, with: 'apc_eitan', depth: 0.2, cause: 'halt' },
         ],
-        onsets: [onset('arrived', 0.5, 2000, true), onset('halt', 0.2, 40, false), onset('turn', 0.4, 100, false), onset('arrived', 0.1, 20, false, false)],
+        onsets: [
+          onset('arrived', 0.5, 2000, true, true, true),
+          onset('halt', 0.2, 40, false),
+          onset('turn', 0.4, 100, false),
+          onset('arrived', 0.1, 20, false, false, false, true),
+          onset('engaged', 0.6, 30, false, true, true, true),
+        ],
       }),
     ]).join('\n');
     expect(lines).toMatch(/\n {2}arrived +8 +1 +12\.5% +1 +0\.50\n/);
     expect(lines).toMatch(/\n {2}halt +2 +1 +50\.0% +0 +0\.20\n/);
-    // spells, pairs, over 0.3, deepest, median seconds, over 60 s, open at end, enemy pairs
-    expect(lines).toMatch(/\n {2}arrived +2 +1 +1 +0\.50 +51 +1 +1 +0\n/);
-    expect(lines).toMatch(/\n {2}turn +1 +1 +1 +0\.40 +5 +0 +0 +0\n/);
-    expect(lines).toMatch(/\n {2}all +4 +3 +2 +0\.50 /);
-    expect(lines).toContain('2 of 4 spells (50.0%); over 0.3 tile 1 of 2; open at the end 1 of 1');
-    expect(lines).toContain('most often over 0.3 tile: apc_eitan + ifv_namer 2');
+    // spells, pairs, over 0.3, deepest, median seconds, over 60 s, open at end, enemy pairs, into a stopped hull, made in motion
+    expect(lines).toMatch(/\n {2}arrived +2 +1 +1 +0\.50 +51 +1 +1 +0 +1 +1\n/);
+    expect(lines).toMatch(/\n {2}turn +1 +1 +1 +0\.40 +5 +0 +0 +0 +0 +0\n/);
+    expect(lines).toMatch(/\n {2}engaged +1 +1 +1 +0\.60 +2 +0 +0 +0 +1 +1\n/);
+    expect(lines).toMatch(/\n {2}all +5 +4 +3 +0\.60 /);
+    expect(lines).toContain('a leg the sim ended (arrived, formation, valve, contact, work, fire): 2 of 5 spells (40.0%); over 0.3 tile 1 of 3; over 60 s 1 of 1; open at the end 1 of 1');
+    expect(lines).toContain('could remove): 1 of 5 spells (20.0%); over 0.3 tile 1 of 3; over 60 s 1 of 1; open at the end 1 of 1');
+    expect(lines).toContain('an attack-mover halted to fire inside a hull that had already stopped: 1 of 5 spells (20.0%); over 0.3 tile 1 of 3; over 60 s 0 of 1; open at the end 0 of 1');
+    expect(lines).toContain('made in motion (already overlapping the tick before, one of them under way): 2 of 5 spells (40.0%); over 0.3 tile 1 of 3;');
+    expect(lines).toContain('most often over 0.3 tile: apc_eitan + ifv_namer 3');
     expect(lines).toContain('by mission or map: m1 1');
+  });
+});
+
+describe('the summary lines (GH-2990)', () => {
+  const o = (cause: Onset['cause'], into: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause, friendly: true, first: true, into, before: false, depth: 0.5, ticks: 10, open: false });
+  const lines = causeReport([{ name: 'g', group: 'm', offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [o('engaged', true), o('engaged', false), o('work', true), o('work', false), o('halt', true)] }]).join('\n');
+
+  it('a work leg is a leg the sim ended; a halt is not', () => {
+    expect(lines).toContain('a leg the sim ended (arrived, formation, valve, contact, work, fire): 2 of 5 spells');
+    expect(lines).toContain('could remove): 1 of 5 spells');
+  });
+
+  it('the halted-to-fire line counts only a halt inside a hull that had already stopped', () => {
+    expect(lines).toContain('an attack-mover halted to fire inside a hull that had already stopped: 1 of 5 spells');
   });
 });
 
 describe('the pairs that never parted (GH-2990)', () => {
   it('names a mission only for a deep, long spell still open at the end', () => {
-    const o = (depth: number, ticks: number, open: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'arrived', friendly: true, first: true, depth, ticks, open });
+    const o = (depth: number, ticks: number, open: boolean): Onset => ({ a: 'ifv_namer', b: 'apc_eitan', cause: 'arrived', friendly: true, first: true, into: true, before: false, depth, ticks, open });
     const g = (group: string, onset: Onset): GameRecord => ({ name: 'g', group, offPlan: false, spells: 0, stops: [], stalls: [], rests: 0, overlaps: [], overlapPairsAtEnd: 0, restsBy: {}, onsets: [onset] });
     const last = causeReport([g('open', o(0.5, 2000, true)), g('parted', o(0.5, 2000, false)), g('shallow', o(0.2, 2000, true)), g('brief', o(0.5, 600, true))]).at(-1);
     expect(last).toBe('  never parted (over 0.3 tile, over 60 s, open at the end), by mission or map: open 1');
