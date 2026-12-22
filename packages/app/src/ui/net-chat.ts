@@ -82,7 +82,7 @@ export class NetChat {
   private readonly quick: HTMLSelectElement | null = null;
   /** GH-2948: whether the quick menu has been used since `open()` (a key or a click), so its list may be open. */
   private quickTouched = false;
-  /** GH-2948, public rooms: a key other than Enter has been pressed on the menu since it was last clicked, so a `change` may be the
+  /** GH-2948 (GH-2968: every room): a key other than Enter has been pressed on the menu since it was last clicked, so a `change` may be the
    *  browser stepping the CLOSED menu (some do, on every arrow or letter) and not a pick. It is held until Enter. */
   private quickBrowsed = false;
   private readonly unsub: (() => void) | null = null;
@@ -175,8 +175,8 @@ export class NetChat {
         sel.appendChild(opt);
       }
       sel.addEventListener('change', this.onQuickChange);
-      sel.addEventListener('keydown', deps.quickOnly === true ? this.onQuickOnlyKey : this.onMuteKey);
-      if (deps.quickOnly === true) sel.addEventListener('mousedown', this.onQuickUsed);
+      sel.addEventListener('keydown', this.onQuickKey);
+      sel.addEventListener('mousedown', this.onQuickUsed);
       if (!this.docked) sel.addEventListener('blur', this.onMuteBlur);
       this.quick = sel;
       // With no input the menu takes its place, first in the row: open() focuses it and Tab goes on to Mute, Block and Report.
@@ -286,8 +286,7 @@ export class NetChat {
       b.removeEventListener('blur', this.onMuteBlur);
     }
     this.quick?.removeEventListener('change', this.onQuickChange);
-    this.quick?.removeEventListener('keydown', this.onMuteKey);
-    this.quick?.removeEventListener('keydown', this.onQuickOnlyKey);
+    this.quick?.removeEventListener('keydown', this.onQuickKey);
     this.quick?.removeEventListener('mousedown', this.onQuickUsed);
     this.quick?.removeEventListener('blur', this.onMuteBlur);
     this.unsub?.();
@@ -304,11 +303,12 @@ export class NetChat {
     }
   };
 
-  /** GH-2948: the quick menu's keys where there is no input. A phrase goes out only on a deliberate pick: a click in the list (its
-   *  `change`, below) or Enter with the phrase showing. With the prompt showing, Enter closes the chat only as the first thing done on
-   *  the menu: after any other key or a click the list may be open, and a browser that hands the list's Enter to the menu would close
-   *  the chat and lose the pick. A held Enter counts for nothing, so the one that opened the chat cannot close it again. */
-  private readonly onQuickOnlyKey = (ev: KeyboardEvent): void => {
+  /** GH-2948, GH-2968: the quick menu's keys. A phrase goes out only on a deliberate pick: a click in the list (its `change`, below) or
+   *  Enter with the phrase showing. With the prompt showing, Enter closes the chat only where there is no input and only as the first
+   *  thing done on the menu: after any other key or a click the list may be open, and a browser that hands the list's Enter to the menu
+   *  would close the chat and lose the pick. Beside an input it never closes, which would drop what was typed. A held Enter counts for
+   *  nothing, so the one that opened the chat cannot close it again. */
+  private readonly onQuickKey = (ev: KeyboardEvent): void => {
     this.onMuteKey(ev);
     if (ev.key === 'Escape') return;
     // Before the repeat check: a key still held from the match (a pan arrow) steps the menu too.
@@ -320,7 +320,7 @@ export class NetChat {
     if (this.quick !== null && this.quick.value !== '') {
       ev.preventDefault();
       this.sendPicked();
-    } else if (first) {
+    } else if (first && this.input === null) {
       ev.preventDefault();
       this.close();
     }
@@ -357,8 +357,7 @@ export class NetChat {
     }
   };
 
-  /** The menu's value changed: a pick, unless a public room is holding a change that followed a key (GH-2948; only that room's key
-   *  handler sets the hold, so a friend room's menu sends on every change, as before). */
+  /** The menu's value changed: a pick, unless it followed a key and is held until Enter (GH-2948, GH-2968). */
   private readonly onQuickChange = (): void => {
     if (this.quickBrowsed) return;
     this.sendPicked();

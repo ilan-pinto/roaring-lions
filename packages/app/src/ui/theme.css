@@ -9592,8 +9592,10 @@ fieldset.rl-versus__maps {
 .rl-chat__line {
   overflow-wrap: anywhere;
 }
+/* GH-2968: the row wraps. A long member name is in Mute, Block and Report, which used to squeeze the typing box and leave the chat. */
 .rl-chat__entry {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s2);
   align-items: center;
 }
@@ -9616,7 +9618,10 @@ fieldset.rl-versus__maps {
 .rl-chat__mute,
 .rl-chat__block,
 .rl-chat__report {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--panel-bg-solid);
   color: var(--ink);
   border: 1px solid var(--panel-frame); /* px-ok */
@@ -9646,9 +9651,8 @@ fieldset.rl-versus__maps {
   border-color: var(--selected);
 }
 .rl-chat__input {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
+  flex: 1 1 14rem;
+  min-width: min(12.5rem, 100%);
   box-sizing: border-box;
   background: var(--panel-bg-solid);
   color: var(--ink);
