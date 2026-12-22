@@ -131,6 +131,7 @@ SCRUB_CHROMA, SCRUB_LUM = 0.10, 0.30
 # `kdf.R_ARM_F` reaches, and what stays on the torso stands out beside the hung arm as a shard. A wider cut takes it and
 # leaves a hole in the shoulder, so the stray vertices are pulled in to the torso's own width instead: every face stays.
 TORSO_HALF_MAX = 0.24               # m from the figure's centre line; the at_team man's torso reaches 0.239
+TORSO_FRONT_MAX = 0.255              # m ahead of the figure's centre line; the pouches end at 0.251
 CHIP_TRIS, CHIP_GAP = 8, 0.05       # an island this small and this far off is a chip
 KNEEL_CLEAR = 0.003                 # a kneeler's knee and both boots, m above the ground
 
@@ -431,6 +432,12 @@ def _pull_in_torso(torso, label):
             v.co.y = math.copysign(TORSO_HALF_MAX, v.co.y)
             moved += 1
     log(f"{label}: pulled {moved} stray torso vert(s) in to {TORSO_HALF_MAX} m")
+    # Ahead of him the only thing past the pouches is a finger of a glove the arm cut left behind (sap's, 17 cm at belt
+    # height): deleted, not pulled in, since it is no part of the torso.
+    ahead = {f.index for f in torso.data.polygons if max(torso.data.vertices[i].co.x for i in f.vertices) > TORSO_FRONT_MAX}
+    if ahead:
+        kdf._keep_only(torso, {f.index for f in torso.data.polygons} - ahead)
+    log(f"{label}: deleted {len(ahead)} torso face(s) more than {TORSO_FRONT_MAX} m ahead")
 
 
 def _min_z(parts, names):
@@ -498,9 +505,9 @@ def _build_figure(src, height, mat, spec):
         scrub_faces = [(parts[n], None) for n in ("upperarm0", "upperarm1")]
     info = {"joints": joints, "drop": 0.0, "eye_z": kdf.FACE_LO_F * height + 0.03,
             "scrub": scrub_faces if isinstance(scrub_faces, list) else [scrub_faces]}
-    _drop_chips(parts, prefix)
     if spec["arms"] != "rigid":
         _pull_in_torso(parts["torso"], prefix)
+    _drop_chips(parts, prefix)
     if spec["posture"] == "kneeling":
         if spec["arms"] != "rigid":
             raise SystemExit(f"{prefix}: only the rigid-arm kneeler is seated here")

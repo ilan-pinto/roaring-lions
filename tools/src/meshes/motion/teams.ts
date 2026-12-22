@@ -90,9 +90,10 @@ export interface MotionTeam {
    *  Rifle Squad's neck takes none (GH-826 step 2): with the 10 degrees the NVG tubes of the kit's tier 3 land in the support
    *  hand (17.8 mm) and the mono tubes and the mount in the support forearm (5-6 mm); with none, no pair is over 4 mm. */
   readonly pinnedFold?: Partial<Record<'spine' | 'neck' | 'head', number>>;
-  /** Bones scaled to 0 in `pinned` alone (a ground prop, or a long item in the hand): not drawn there, and out of the
-   *  kneel's sink test (GH-2841). */
-  readonly pinnedHides?: readonly string[];
+  /** Rigid bones (a ground prop, or a long item in the hand) laid on the ground in `pinned`: the nearest point at `x`
+   *  metres ahead of the team's origin, the middle at `z` to its right. Out of the kneel's sink test (GH-2841). Never a
+   *  scale to 0: the renderer cuts, instead of blending, between clips whose scales differ. */
+  readonly pinnedLays?: readonly { readonly bone: string; readonly x: number; readonly z: number }[];
 }
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
@@ -250,11 +251,12 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // no kneel clips, no wedge); Sagi kneels at his tripod by rig.py's own pose
   // and walks on his D6 standing walker.
   officer_infantry: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9 },
-  // Both huddle at the full fold, so what would stop them is put away: Sagi's
-  // folded head goes 61 mm into the designator, and Dalia's probe, swung down by
-  // the fold, kept her on her feet.
-  officer_fires: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedHides: ['prop'] },
-  officer_engineer: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedHides: ['dalia_probe'] },
+  // Both huddle at the full fold, so what would stop them is laid down: Sagi's
+  // folded head goes 61 mm into the standing designator, so it is knocked over
+  // past him; Dalia's probe, swung down by the fold, kept her on her feet, so it
+  // lies beside her right side.
+  officer_fires: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedLays: [{ bone: 'prop', x: 0.68, z: 0.5 }] },
+  officer_engineer: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.9, pinnedLays: [{ bone: 'dalia_probe', x: 0, z: 0.66 }] },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot
   // paths (rig.py's dog topology). Ground only, like the bike: no figure, no
   // hold, no kneel, and no stride re-solve -- its trot is IK-planted already.

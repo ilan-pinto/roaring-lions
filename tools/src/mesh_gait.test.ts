@@ -3034,7 +3034,7 @@ const WALKING_CLIPS = new Set(['move', 'moveFire']);
  *  crew-served team's men kneel at the weapon and walk as `*w`. The sniper
  *  lies prone in `idle` and `fire`, drawn on his corpse's root; a captured
  *  biped is one figure under its `Hips`. */
-const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; walking: readonly string[]; clips?: readonly string[]; hiddenInPinned?: readonly string[] }>> = {
+const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; walking: readonly string[]; clips?: readonly string[] }>> = {
   inf_squad: { standing: ['f0_root', 'f1_root', 'f2_root'], walking: ['f0_root', 'f1_root', 'f2_root'] },
   inf_grenadier: { standing: ['gre0_root', 'gre1_root', 'gre2_root'], walking: ['gre0_root', 'gre1_root', 'gre2_root'] },
   sarim_rifles: { standing: ['sar0_root', 'sar1_root', 'sar2_root'], walking: ['sar0_root', 'sar1_root', 'sar2_root'] },
@@ -3095,7 +3095,7 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   ugv_recon_dog: { standing: ['dog_root'], walking: ['dog_root'], clips: ['idle', 'move', 'pinned'] },
   // GH-2841: the held officers. Sagi's kneeling body stands down for his walker.
   officer_infantry: { standing: ['maya_root', 'sig_root'], walking: ['maya_root', 'sig_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
-  officer_fires: { standing: ['prop', 'rto_root', 'sagi_root'], walking: ['rto_root', 'sagiw_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'], hiddenInPinned: ['prop'] },
+  officer_fires: { standing: ['prop', 'rto_root', 'sagi_root'], walking: ['rto_root', 'sagiw_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
   officer_engineer: { standing: ['dalia_root', 'sap_root'], walking: ['dalia_root', 'sap_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
 };
 
@@ -3164,8 +3164,7 @@ describe('on the ground in the living clips -- every figure and held item', () =
         expect(r, `${team}: not a rigged file`).toBeDefined();
         expect(r!.clips, `${team}: no ${clip}`).toContain(clip);
         const read = lowestOf(r!.path, clip);
-        const away = clip === 'pinned' ? (GROUNDED_DRAWN[team].hiddenInPinned ?? []) : [];
-        const drawn = (WALKING_CLIPS.has(clip) ? GROUNDED_DRAWN[team].walking : GROUNDED_DRAWN[team].standing).filter((r) => !away.includes(r));
+        const drawn = WALKING_CLIPS.has(clip) ? GROUNDED_DRAWN[team].walking : GROUNDED_DRAWN[team].standing;
         expect(read.map((f) => f.root).sort(), `${team} ${clip}: what it draws`).toEqual([...drawn].sort());
         for (const f of read) {
           expect(f.instants, `${team} ${clip} ${f.root}: instants`).toBeGreaterThan(2);

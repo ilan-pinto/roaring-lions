@@ -1368,12 +1368,14 @@ Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (s
   the down knee's joint height and the rear shin's tilt are solved until the front sole, the knee
   and the rear toe are all on the ground. He breathes from the spine alone (`planted`): a pelvis
   sway with no ankle to give rocks the sole through the ground.
-- **Things that stand on the ground are put away in `pinned`** (`MotionTeam.pinnedHides`):
-  Sagi's tripod and Dalia's probe. With them hidden every figure takes the full default fold.
+- **Things that would stop the huddle are laid down in `pinned`** (`MotionTeam.pinnedLays`):
+  Sagi's tripod is knocked over ahead of him and Dalia's probe lies beside her. Never hide them
+  with a zero scale: the renderer cuts, instead of blending, between clips whose scales differ.
+  With them down every figure takes the full default fold.
 - **The cut.** `sig` and `rto` use `at_team`'s measured two-segment arm (`measured_elbow`); it
   cannot read an A-pose source, so `maya`, `dalia` and `sap` keep the plain cut and have their
   stray torso vertices pulled in to 0.24 m (`_pull_in_torso`; a wider cut leaves a hole in the
-  shoulder). Islands of 8 triangles or fewer more than 50 mm out are dropped (`_drop_chips`).
+  shoulder), and torso faces more than 0.255 m ahead (sap's glove finger) are deleted. Islands of 8 triangles or fewer more than 50 mm out are dropped (`_drop_chips`).
   `tools/src/mesh_officers.test.ts` gates chips, torso reach, Sagi's two boots and the head
   heights in `pinned`.
 - **Gates.** They are outside `RIGS`; `mesh_gait.test.ts` reads them by name (`HELD_OFFICERS`):

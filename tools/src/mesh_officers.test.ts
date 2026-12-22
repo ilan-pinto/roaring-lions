@@ -8,6 +8,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { scaleSignature, transitionIsCut } from '../../packages/render/src/three/units/mesh-clip';
 import { computeSkinMats, nodeWorlds, readAccessor, readClip, readGlb, skinPoint } from './mesh_gait';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
@@ -33,6 +34,13 @@ const KNEEL_SOLE_MAX_M = 0.01;
 /** A pinned officer's head is down on a knee. Read before: sig 1.20 (good),
  *  rto 1.36, sagi 1.37, dalia 1.53. */
 const PINNED_HEAD_MAX_M = 1.3;
+/** Furthest a torso reaches ahead of its figure's root. Pouches end at 0.251;
+ *  sap's glove shard read 0.341. */
+const TORSO_FRONT_MAX_M = 0.27;
+/** What a team lays down to huddle, and how high it may stand lying there. */
+const LAID: Readonly<Record<string, string>> = { officer_fires: 'prop', officer_engineer: 'dalia_probe' };
+const LAID_TOP_MAX_M = 0.75;
+const LAID_CLEAR_M = 0.05;
 
 interface Vert {
   readonly joint: string;
@@ -106,7 +114,34 @@ function load(id: string) {
     if (!n) throw new Error(`${id}: no ${figure}_root`);
     return (n as { translation?: number[] }).translation?.[2] ?? 0;
   };
-  return { tris, extremes, rootZ };
+  const rootX = (figure: string): number => {
+    const n = nodes.find((x) => x.name === `${figure}_root`);
+    if (!n) throw new Error(`${id}: no ${figure}_root`);
+    return (n as { translation?: number[] }).translation?.[0] ?? 0;
+  };
+  /** Skinned positions of every living vertex at the start of `clip`. */
+  const posed = (clip: string): { v: Vert; p: readonly number[] }[] => {
+    const { tracks, start } = readClip(glb, clip);
+    const worlds = nodeWorlds(glb, tracks, start);
+    return parts.flatMap((part) => {
+      const mats = computeSkinMats(part.skin, worlds, part.ibm);
+      return part.verts.flatMap((v, i) =>
+        v.joint.includes('_death') || v.figure === 'sagiw' ? [] : [{ v, p: skinPoint(part.pos, part.joints, part.weights, i, mats) }]
+      );
+    });
+  };
+  /** The renderer's own key for a clip, from the file's scale tracks. */
+  const signature = (clip: string): string | null => {
+    const { tracks } = readClip(glb, clip);
+    // `scaleSignature` reads each track's name, times and values and nothing else.
+    const out: { name: string; times: Float64Array; values: Float64Array }[] = [];
+    for (const [key, tr] of tracks) {
+      const [node, path] = key.split(':');
+      if (path === 'scale') out.push({ name: `${names[Number(node)]}.scale`, times: tr.times, values: tr.values });
+    }
+    return scaleSignature({ tracks: out } as unknown as Parameters<typeof scaleSignature>[0]);
+  };
+  return { tris, extremes, rootX, rootZ, posed, signature };
 }
 
 const key = (p: readonly number[]): string => p.map((c) => c.toFixed(5)).join(',');
@@ -163,12 +198,45 @@ describe.each(Object.entries(FIGURES))('%s: the officer figures', (id, figures) 
     }
   });
 
+  it('has no finger of cloth standing out ahead of the torso', () => {
+    for (const f of figures.filter((x) => !RIGID_TORSO.has(x))) {
+      const x = file.rootX(f);
+      const reach = Math.max(...of(f).flatMap((t) => t.v).filter((v) => v.joint === `${f}_spine` && v.role === 'uniform').map((v) => v.rest[0] - x));
+      expect(reach, `${f}: torso forward reach, m`).toBeLessThan(TORSO_FRONT_MAX_M);
+    }
+  });
+
+  it('blends into pinned: the renderer does not cut from idle or fire', () => {
+    for (const from of ['idle', 'fire']) {
+      expect(transitionIsCut(file.signature(from), file.signature('pinned')), `${from} -> pinned is a hard cut`).toBe(false);
+    }
+  });
+
   it('huddles with every head down in pinned', () => {
     // sagiw is the walker: not drawn in pinned.
     for (const f of figures.filter((x) => x !== 'sagiw')) {
       const head = file.extremes('pinned', (v) => v.joint === `${f}_head`);
       expect(Math.max(...head.map((e) => e.hi)), `${f}: head top in pinned, m`).toBeLessThan(PINNED_HEAD_MAX_M);
     }
+  });
+});
+
+describe.each(Object.entries(LAID))('%s: what is laid down in pinned', (id, bone) => {
+  it('lies on the ground, clear of the men', () => {
+    const all = load(id).posed('pinned');
+    const thing = all.filter((q) => q.v.joint === bone);
+    expect(thing.length, `${bone}: vertices`).toBeGreaterThan(10);
+    const low = Math.min(...thing.map((q) => q.p[1]));
+    expect(low, `${bone}: lowest, m`).toBeGreaterThanOrEqual(0);
+    expect(low, `${bone}: lowest, m`).toBeLessThan(0.02);
+    expect(Math.max(...thing.map((q) => q.p[1])), `${bone}: highest, m`).toBeLessThan(LAID_TOP_MAX_M);
+    const men = all.filter((q) => q.v.joint !== bone && q.v.joint !== 'prop');
+    // In ground plan: nothing of a man stands or hangs over where it lies.
+    const [x0, x1, z0, z1] = [0, 2].flatMap((k) => [Math.min(...thing.map((q) => q.p[k])), Math.max(...thing.map((q) => q.p[k]))]);
+    const over = men.filter(
+      (q) => q.p[0] > x0 - LAID_CLEAR_M && q.p[0] < x1 + LAID_CLEAR_M && q.p[2] > z0 - LAID_CLEAR_M && q.p[2] < z1 + LAID_CLEAR_M
+    );
+    expect(over.length, `${bone}: a man's vertices over it (${[...new Set(over.map((q) => q.v.joint))].join(', ')})`).toBe(0);
   });
 });
 
