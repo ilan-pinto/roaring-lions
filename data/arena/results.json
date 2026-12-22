@@ -1,0 +1,394 @@
+{
+  "digest": "a278aba29b495243e9660d996ca4d4544aac932dd416a025ad37c84e01f7eb9b",
+  "disclaimer": "Model and vendor names only identify the software tested. No vendor reviewed, sponsored or endorsed these results. The game is developed with AI coding tools, and the judge is a model.",
+  "generated": "2026-11-27",
+  "note": "These are results of this game's prompt, tools and build, not a general benchmark.",
+  "sections": [
+    {
+      "builds": [
+        "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e"
+      ],
+      "byMap": [
+        {
+          "model": "passive",
+          "n": 20,
+          "score": 0.45,
+          "value": "tel_marum"
+        },
+        {
+          "model": "rush",
+          "n": 20,
+          "score": 0.55,
+          "value": "tel_marum"
+        }
+      ],
+      "byMatchup": [
+        {
+          "model": "passive",
+          "n": 20,
+          "score": 0.45,
+          "value": "mirror"
+        },
+        {
+          "model": "rush",
+          "n": 20,
+          "score": 0.55,
+          "value": "mirror"
+        }
+      ],
+      "endings": [
+        {
+          "by": "annihilation",
+          "count": 10,
+          "words": "annihilation"
+        },
+        {
+          "by": "cap",
+          "count": 10,
+          "words": "surviving force"
+        }
+      ],
+      "gameList": [
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 1000,
+          "ticks": 2200,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 1000,
+          "ticks": 12000,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 8919,
+          "ticks": 4860,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 8919,
+          "ticks": 3700,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 16838,
+          "ticks": 4840,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 16838,
+          "ticks": 2300,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 24757,
+          "ticks": 12000,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 24757,
+          "ticks": 12000,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 32676,
+          "ticks": 4640,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 32676,
+          "ticks": 12000,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 40595,
+          "ticks": 12000,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 40595,
+          "ticks": 2520,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 48514,
+          "ticks": 12000,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 48514,
+          "ticks": 12000,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 56433,
+          "ticks": 12000,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 56433,
+          "ticks": 8780,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 64352,
+          "ticks": 4440,
+          "winner": "passive"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 64352,
+          "ticks": 12000,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "annihilation",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "passive",
+          "seat1": "rush",
+          "seed": 72271,
+          "ticks": 2340,
+          "winner": "rush"
+        },
+        {
+          "build": "0.135.1+ced4db33e33d52ce2051314d5614dff9edc8590e",
+          "by": "cap",
+          "map": "tel_marum",
+          "matchup": "mirror",
+          "mode": "annihilation",
+          "run": "3e311712",
+          "seat0": "rush",
+          "seat1": "passive",
+          "seed": 72271,
+          "ticks": 12000,
+          "winner": "passive"
+        }
+      ],
+      "games": 20,
+      "headToHead": [
+        {
+          "a": "passive",
+          "aScore": 0.45,
+          "aWins": 9,
+          "b": "rush",
+          "bWins": 11,
+          "draws": 0,
+          "n": 20,
+          "p": 0.7483,
+          "sidesSwapped": true,
+          "verdict": "not_distinguishable"
+        }
+      ],
+      "key": {
+        "capTicks": 12000,
+        "mode": "annihilation",
+        "pace": 60,
+        "promptDigest": "9610086b50e9837099c8c541ae750d855baa576dff81f10141a3295b9ef045ac",
+        "roundWallMs": 120000
+      },
+      "mixedBuilds": false,
+      "models": [
+        {
+          "byFaction": {
+            "kdf": 0.45,
+            "sarim": null
+          },
+          "bySeat": [
+            0.5,
+            0.4
+          ],
+          "draws": 0,
+          "games": 20,
+          "id": "passive",
+          "interval": [
+            0.2582,
+            0.6579
+          ],
+          "label": "Scripted: passive",
+          "losses": 11,
+          "modelId": null,
+          "score": 0.45,
+          "scripted": true,
+          "tooFew": false,
+          "voids": 0,
+          "wins": 9
+        },
+        {
+          "byFaction": {
+            "kdf": 0.55,
+            "sarim": null
+          },
+          "bySeat": [
+            0.6,
+            0.5
+          ],
+          "draws": 0,
+          "games": 20,
+          "id": "rush",
+          "interval": [
+            0.3421,
+            0.7418
+          ],
+          "label": "Scripted: rush",
+          "losses": 9,
+          "modelId": null,
+          "score": 0.55,
+          "scripted": true,
+          "tooFew": false,
+          "voids": 0,
+          "wins": 11
+        }
+      ],
+      "rubric": [],
+      "voids": 0
+    }
+  ],
+  "version": 1,
+  "withheld": 0
+}
