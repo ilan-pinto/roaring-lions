@@ -115,7 +115,7 @@
  */
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
-import { setSunGlintPass, stepSunGlint } from './units/sun-glint';
+import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
@@ -2481,8 +2481,8 @@ export class ThreeRenderer implements Renderer {
   private readonly deathQuiet: Uint8Array;
   /**
    * GH-1223 slice 1: presentation-only ragdolls (`physics/ragdoll-system.ts`). The cap is the preset's
-   * `physics.ragdolls`, 0 everywhere today (shipped dark), and at 0 the WASM is never fetched. Nothing it computes is
-   * read by the sim (invariant 4): it moves bones of entities the sim has already killed.
+   * `physics.ragdolls` as `preset-live.ts` resolves it (`high` 16, `medium` 8, `low` 0), and at 0 the WASM is never
+   * fetched. Nothing it computes is read by the sim (invariant 4): it moves bones of entities the sim has already killed.
    */
   private readonly ragdolls: RagdollSystem<DyingMeshUnit>;
   /** GH-1223: the ragdoll showcase is owed (`RendererOptions.ragdollShowcase`, the gated `ragdoll` scenario). */
@@ -3500,7 +3500,8 @@ export class ThreeRenderer implements Renderer {
     // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
     this.gateArt = new GateArtLayer(sim);
     // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
-    // anything reads `opts.quality`. Ragdolls are off; soft particles are on (17 Nov), so `high` gets a copy with `softParticles`.
+    // anything reads `opts.quality`. Both are on: `high` gets a copy with 16 ragdolls and `softParticles`, `medium` one
+    // with 8 ragdolls.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
     // FIRST, before any loader can be built: every shipped GLB carries
     // `KHR_draco_mesh_compression` (level load time, step 4), and a
@@ -14009,6 +14010,8 @@ export class ThreeRenderer implements Renderer {
       const heading = tileHash(id, 2) * Math.PI * 2;
       const template = variants[0];
       const entity = instantiateMeshUnit(template, RAGDOLL_SHOWCASE_TYPE);
+      // GH-2869: a showcase body is a dying figure from its first frame, as `beginMeshDeath` makes a killed one: no glint lobe.
+      stripSunGlint(entity.root);
       this.queueNodeAdoption(entity.root);
       entity.root.position.set(x, y, z);
       entity.root.rotation.y = yaw;

@@ -231,6 +231,13 @@ describe('rate limits', () => {
     expect((await post({ ...REPORT, launch: launchN(500) }, { now: NOW + 50 })).status).toBe(429);
     expect((await post({ ...REPORT, launch: launchN(501) }, { now: NOW + 51, headers: { 'cf-connecting-ip': '198.51.100.7' } })).status).toBe(204);
   });
+  it('GH-2901: an IPv6 client rotating addresses inside its /64 is one address (20 a day); another /64 still lands', async () => {
+    const { post } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    const v6 = (i: number) => ({ 'cf-connecting-ip': `2001:db8:5:5:${(i + 1).toString(16)}::1` });
+    for (let i = 0; i < LIMITS.ip; i++) expect((await post({ ...REPORT, launch: launchN(i) }, { now: NOW + i, headers: v6(i) })).status).toBe(204);
+    expect((await post({ ...REPORT, launch: launchN(500) }, { now: NOW + 50, headers: v6(500) })).status).toBe(429);
+    expect((await post({ ...REPORT, launch: launchN(501) }, { now: NOW + 51, headers: { 'cf-connecting-ip': '2001:db8:5:6::1' } })).status).toBe(204);
+  });
   it('all reports: 200 a day whatever the launches and addresses, then 429 until tomorrow', async () => {
     const { post, rows } = setup();
     const from = (i: number) => ({ 'cf-connecting-ip': `198.51.${i >> 8}.${i & 255}` });

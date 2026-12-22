@@ -181,7 +181,7 @@ describe('README: what is and is not in the build', () => {
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
   });
-  it('the difficulty picker and the chat filter are in the build and block and report are not, which the README says', () => {
+  it('the difficulty picker, the chat filter, and block and report are in the build, which the README says', () => {
     // GH-1394 slice 2 (PR 1548) shipped the picker: the posture UI reads the three posture labels and writes the ledger key.
     const ui = readdirSync(join(ROOT, 'packages/app/src/ui')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
     const reads = ui.filter((f) => /difficulty\.(easier|standard|harder)/.test(readFileSync(join(ROOT, 'packages/app/src/ui', f), 'utf8')));
@@ -193,8 +193,12 @@ describe('README: what is and is not in the build', () => {
     expect(existsSync(join(ROOT, 'packages/app/src/ui/chat-filter.ts')), 'the filter is in the build: the README\'s Chat paragraph says so').toBe(true);
     expect(README).toContain('A **word filter** runs on your own screen');
     expect(README).toContain('**Mask swear words**');
-    expect(existsSync(join(ROOT, 'packages/app/src/chat/block-list.ts')), 'block list exists: update the Chat paragraph').toBe(false);
-    expect(README).toContain('Block and report buttons are designed but **not in the build yet**');
+    // GH-2911 shipped the report (pause menu, end panel) and GH-2249 the block and the chat's report: both exist, and the paragraph says so.
+    expect(existsSync(join(ROOT, 'packages/app/src/chat/block-list.ts')), 'the block list is in the build: the README\'s Chat paragraph says so').toBe(true);
+    expect(existsSync(join(ROOT, 'packages/app/src/ui/report-dialog.ts')), 'the report dialog is in the build: the README\'s Chat paragraph says so').toBe(true);
+    expect(README).toContain('You can **block** a signed-in player from the chat box');
+    expect(README).toContain('In a public match you can **report** the other player from the chat');
+    expect(README).not.toContain('not in the build yet**');
   });
   it('claims the store copy refuses are not made here either', () => {
     // A doc's file name is not a claim (the contributor index links `docs/agent-notes/webgpu-backend.md`), so markdown file
