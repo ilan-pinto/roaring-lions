@@ -229,13 +229,14 @@ describe('runtime snapshot schema: completeness over the versus works world', ()
 });
 
 describe('runtime snapshot schema: the table itself', () => {
-  it('the 106 rows are in creation order, each name once', () => {
+  it('the 108 rows are in creation order, each name once', () => {
     // 100, then the four side-1 works rows of a works-only runtime (versus field works), which every runtime HAS, then
-    // E8's `abductPace` (GH-1438, the escort's pacing word per trigger), then officers S7's `officerIds` (GH-298).
+    // E8's `abductPace` (GH-1438, the escort's pacing word per trigger), then officers S7's `officerIds` and S6's
+    // two priority-call words (GH-298).
     const { rt } = economySetup(ECONOMY_SEED);
     expect(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).toEqual(Object.keys(rt));
-    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(106);
-    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(106);
+    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(108);
+    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(108);
   });
 
   it('the classes are exactly the ones the design names; everything else is state', () => {

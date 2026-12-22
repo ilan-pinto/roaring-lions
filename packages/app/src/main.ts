@@ -1507,6 +1507,9 @@ async function main(): Promise<void> {
       const { armOfflineMatch } = await importWithRetry(() => import('./net/offline-match'));
       return armOfflineMatch({
         ...req,
+        // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the Store specials this player owns (single-player view: earned or
+        // bought with coins) join their camp menu in this offline match against the computer, and in no room.
+        owned: accountState().boughtUnits,
         computerName: t('versus.cpu.callsign'),
         build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
         seed: crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff,

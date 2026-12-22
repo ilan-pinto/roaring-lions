@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["On the Skirmish screen, Start now stays in view when the text size is large."]
+}
