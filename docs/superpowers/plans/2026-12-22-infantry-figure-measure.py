@@ -4,7 +4,7 @@
 Used by the three GH-826 art plans of 22 Dec 2026 (GH-3020 Mortar Team, GH-3017 Recon Team, GH-3018 Sniper Team) so a
 reviewer can measure the same figures again:
 
-    python3 docs/superpowers/plans/2026-12-22-infantry-figure-measure.py art/meshes/mortar_team.glb [--pose=move] [--clips]
+    python3 docs/superpowers/plans/2026-12-22-infantry-figure-measure.py art/meshes/mortar_team.glb [--pose=move|idle|bind] [--extents] [--clips]
 
 Prints, for the file: size, texture, meshes (triangles, vertices, skin influences), the men (one per `*_root` joint
 that skins at least one vertex; their standing height at the `idle` clip's first key), each man's weapon length (the
@@ -228,6 +228,7 @@ def main():
     idle = anims.get(pose)
     tr0 = sample(g, idle, 0.0) if idle else {}  # --pose=bind: no clip, the rest pose of the file
     print(f'men at {pose} t=0 (height = top of the body meshes, the weapon excluded, of that man; weapon length = principal axis of the vertices on his own `<prefix>_weapon` bone):')
+    ext = {}
     for r in roots:
         ys, wl = [], None
         for m in meshes:
@@ -237,6 +238,7 @@ def main():
             sel = (m['man'] == r) & ~hid
             if sel.any():
                 ys.append((m['name'], pos[sel, 1].min(), pos[sel, 1].max(), int(sel.sum())))
+                ext.setdefault(r, []).append((m['name'], pos[sel].min(axis=0), pos[sel].max(axis=0)))
                 if (m['name'] or '').startswith('weapon'):
                     pre = name(r)[:-len('_root')]
                     own = sel & (m['dom'] == f'{pre}_weapon')  # the carbine on its own weapon bone (not the carried tube, bag or rounds)
@@ -252,6 +254,34 @@ def main():
             continue
         top = max(y[2] for y in ys if y[0] != 'weapon')
         print(f'  {name(r)}: height {top:.4f} m; parts ' + '; '.join(f'{a} y {lo:.3f}..{hi:.3f} ({c})' for a, lo, hi, c in ys) + (f'; weapon length {wl:.3f} m' if wl else ''))
+    if '--extents' in sys.argv:
+        print(f'extents at {pose} t=0 (world x, y, z min..max per role mesh, metres; a prone man is long in x or z, not tall in y):')
+        for r in roots:
+            if not ext.get(r):
+                continue
+            allmin = np.min([e[1] for e in ext.get(r, [])], axis=0)
+            allmax = np.max([e[2] for e in ext.get(r, [])], axis=0)
+            print(f'  {name(r)}: all roles x {allmin[0]:.3f}..{allmax[0]:.3f} y {allmin[1]:.3f}..{allmax[1]:.3f} z {allmin[2]:.3f}..{allmax[2]:.3f}')
+            for nm, lo, hi in ext.get(r, []):
+                print(f'    {nm}: x {lo[0]:.3f}..{hi[0]:.3f} y {lo[1]:.3f}..{hi[1]:.3f} z {lo[2]:.3f}..{hi[2]:.3f}')
+        # a death-root twin (a corpse, or sniper_team's prone body) is its own figure: read it by the bone that owns it
+        for r in roots:
+            pre = name(r)[:-len('_root')]
+            twin = f'{pre}_death_root'
+            rows = []
+            for m in meshes:
+                if m['j'] is None or 'dom' not in m:
+                    continue
+                pos, hid = skinned(m, tr0)
+                sel = (m['dom'] == twin) & ~hid
+                if sel.any():
+                    rows.append((m['name'], pos[sel].min(axis=0), pos[sel].max(axis=0), int(sel.sum())))
+            if rows:
+                lo = np.min([x[1] for x in rows], axis=0)
+                hi = np.max([x[2] for x in rows], axis=0)
+                print(f'  {twin} (twin, drawn): x {lo[0]:.3f}..{hi[0]:.3f} y {lo[1]:.3f}..{hi[1]:.3f} z {lo[2]:.3f}..{hi[2]:.3f}')
+                for nm, l, h, c in rows:
+                    print(f'    {nm} ({c} vertices): x {l[0]:.3f}..{h[0]:.3f} y {l[1]:.3f}..{h[1]:.3f} z {l[2]:.3f}..{h[2]:.3f}')
     # triangles per man per mesh
     cnt = defaultdict(int)
     for m in meshes:
