@@ -1,0 +1,25 @@
+diff --git a/packages/render/src/three/ThreeRenderer.ts b/packages/render/src/three/ThreeRenderer.ts
+index ebcd3f772..948d4aade 100644
+--- a/packages/render/src/three/ThreeRenderer.ts
++++ b/packages/render/src/three/ThreeRenderer.ts
+@@ -11694,6 +11694,7 @@ export class ThreeRenderer implements Renderer {
+         this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+       }
+       else if (id < n && (st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
++        if (this.bloodOn && st.removed[id] === 1) this.bloodRescued(id);
+         this.scene.remove(entity.root);
+         disposeMeshUnitEntity(entity);
+       } else {
+diff --git a/packages/render/src/three/units/blood.ts b/packages/render/src/three/units/blood.ts
+index b90a231a0..4d21e9fed 100644
+--- a/packages/render/src/three/units/blood.ts
++++ b/packages/render/src/three/units/blood.ts
+@@ -170,7 +170,7 @@ function bindPositions(mesh: THREE.SkinnedMesh): V3[] {
+   const m = new THREE.Matrix4();
+   const v = new THREE.Vector3();
+   mesh.skeleton.bones.forEach((_, i) => {
+-    m.copy(mesh.skeleton.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
++    m.copy(mesh.skeleton.boneInverses[i]).invert().premultiply(new THREE.Matrix4().copy(mesh.bindMatrix).invert());
+     v.setFromMatrixPosition(m);
+     out.push([v.x, v.y, v.z]);
+   });
