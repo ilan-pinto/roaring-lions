@@ -4,6 +4,8 @@
  *   pnpm --filter @lions/tools exec tsx src/perf/dry-soil-run.ts
  *       [--maps=milh_flats,beit_sahwan_outskirts,wadi_halam_4,umm_zeitoun,deir_amun] [--time=milh_flats,wadi_halam_4,deir_amun]
  *       [--zooms=1,2.5] [--quality=high] [--rounds=8] [--frames=30] [--port=5241] [--base=<commit>] [--out=<dir>]
+ *       [--views=<file.json>]   { "<map>": { "<zoom>": [x, y] } }: a camera centre in tiles, or [px, py, "px"]: the ground under that
+ *       pixel of the boot camera's zoom 1 frame; a view not named keeps the boot camera
  *
  * THREE PAGES A MAP, at the sandbox's own boot camera, frozen before the first tick:
  *   today   the legacy path (`GroundMaterial`'s own shader), this tree;
@@ -27,7 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, type Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
@@ -46,6 +48,7 @@ const ZOOMS = list('zooms', '1,2.5').map(Number);
 const QUALITY = arg('quality', 'high');
 const ROUNDS = Number(arg('rounds', '8'));
 const FRAMES = Number(arg('frames', '30'));
+const VIEWS = (arg('views', '') === '' ? {} : JSON.parse(readFileSync(path.resolve(arg('views', '')), 'utf8'))) as Record<string, Record<string, At> | undefined>;
 const VIEW = { width: 1440, height: 900 } as const;
 const DPR = 2;
 const OUT = path.resolve(ROOT, arg('out', `dist-dry-soil/${QUALITY}`));
@@ -86,6 +89,7 @@ interface PageRenderer {
   camera: { x: number; y: number; zoom: number };
   groundMat: { terrain2?: boolean; uniforms: Record<string, { value: unknown } | undefined>; customProgramCacheKey(): string };
   frame(alpha: number, dtMs: number): void;
+  screenToWorld(px: number, py: number): { x: number; y: number };
   whenGpuIdle(): Promise<void>;
   groundTexturesSettled(): Promise<void>;
   backendInfo(): { kind: string; adapter: string };
@@ -188,19 +192,50 @@ async function boot(map: string, arm: Arm): Promise<{ page: Page; info: Boot }> 
   return { page, info };
 }
 
-const pose = (page: Page, p: { soil: boolean; layers: boolean; zoom: number }): Promise<void> =>
+type At = [number, number] | [number, number, 'px'];
+interface Pose {
+  soil: boolean;
+  layers: boolean;
+  zoom: number;
+  at: At | null;
+}
+const pose = (page: Page, p: Pose): Promise<void> =>
   page.evaluate(async (want) => {
     const r = (window as unknown as { __lions: { renderer: PageRenderer } }).__lions.renderer;
     const mine = window.__drySoil as DrySoilPage;
     const bias = r.groundMat.uniforms.uSoilBias;
     if (bias !== undefined && mine.bias !== undefined) bias.value = want.soil ? mine.bias : -10;
     r.setDebugLayerVisible('height-blend', want.layers);
-    Object.assign(r.camera, { x: mine.view.x, y: mine.view.y, zoom: want.zoom });
+    let to = want.at === null ? mine.view : { x: want.at[0], y: want.at[1] };
+    if (want.at?.[2] === 'px') {
+      Object.assign(r.camera, { x: mine.view.x, y: mine.view.y, zoom: 1 });
+      await mine.draw(2);
+      to = r.screenToWorld(want.at[0], want.at[1]);
+    }
+    Object.assign(r.camera, { x: to.x, y: to.y, zoom: want.zoom });
     await mine.draw(4);
   }, p);
-async function shoot(page: Page, name: string, p: { soil: boolean; layers: boolean; zoom: number }): Promise<PNG> {
+/** A page screenshot of a WebGPU canvas reads black in headless Chromium: a node frame is copied out in the task that drew it. */
+async function shoot(page: Page, node: boolean, name: string, p: Pose): Promise<PNG> {
   await pose(page, p);
-  return PNG.sync.read(await page.screenshot({ path: path.join(OUT, `${name}.png`) }));
+  const file = path.join(OUT, `${name}.png`);
+  if (!node) return PNG.sync.read(await page.screenshot({ path: file }));
+  const b64 = await page.evaluate(async () => {
+    const r = (window as unknown as { __lions: { renderer: PageRenderer } }).__lions.renderer;
+    await new Promise<void>((done) => window.requestAnimationFrame(() => done()));
+    r.frame(1, 0);
+    const c = document.createElement('canvas');
+    c.width = r.canvas.width;
+    c.height = r.canvas.height;
+    (c.getContext('2d') as CanvasRenderingContext2D).drawImage(r.canvas, 0, 0);
+    await r.whenGpuIdle();
+    return c.toDataURL('image/png').split(',')[1] as string;
+  });
+  const bytes = Buffer.from(b64, 'base64');
+  writeFileSync(file, bytes);
+  const png = PNG.sync.read(bytes);
+  if (!png.data.some((v, i) => i % 4 !== 3 && v > 40)) throw new Error(`${name} is black`);
+  return png;
 }
 
 /** The pixels whose three channels move by more than `floor` in all. */
@@ -233,15 +268,16 @@ const median = (x: readonly number[]): number => [...x].sort((a, b) => a - b)[x.
 
 async function sheet(map: string): Promise<void> {
   const rows = [...ZOOMS.map((z) => [`z${z}`, ''] as const), [`z${ZOOMS[0]}`, '-layers-off'] as const];
-  const cell = (arm: Arm, z: string, end: string): string => {
-    const png = readFileSync(path.join(OUT, `${map}-${z}-${arm}${end}.png`)).toString('base64');
-    return `<figure><img src="data:image/png;base64,${png}"><figcaption>${arm} ${z}${end}</figcaption></figure>`;
-  };
+  // From files, not data URLs: nine full frames in one document closed the browser.
+  const cell = (arm: Arm, z: string, end: string): string => `<figure><img src="${map}-${z}-${arm}${end}.png"><figcaption>${arm} ${z}${end}</figcaption></figure>`;
+  const html = path.join(OUT, `sheet-${map}.html`);
   const page = await browser.newPage({ viewport: { width: 2460, height: 800 } });
-  await page.setContent(
+  writeFileSync(
+    html,
     `<style>body{margin:12px;background:#181818;color:#eee;font:20px sans-serif}div{display:flex;gap:8px}figure{margin:0 0 12px}img{width:806px;display:block}</style>` +
       `<h2>${map}, ${QUALITY}</h2>${rows.map(([z, end]) => `<div>${ARM_IDS.map((a) => cell(a, z, end)).join('')}</div>`).join('')}`
   );
+  await page.goto(pathToFileURL(html).href, { waitUntil: 'load' });
   await page.screenshot({ path: path.join(OUT, `sheet-${map}.jpg`), type: 'jpeg', quality: 88, fullPage: true });
   await page.close();
 }
@@ -257,16 +293,17 @@ try {
       report[`${map} ${arm}`] = b.info;
     }
     for (const zoom of ZOOMS) {
+      const at = VIEWS[map]?.[String(zoom)] ?? null;
       const frame = {} as Record<Arm, PNG>;
       const patch = {} as Record<Arm, Uint8Array>;
       const bare = {} as Record<Arm, Uint8Array>;
       for (const arm of ARM_IDS) {
         const name = `${map}-z${zoom}-${arm}`;
-        frame[arm] = await shoot(pages[arm], name, { soil: true, layers: true, zoom });
-        patch[arm] = moved(frame[arm], await shoot(pages[arm], `${name}-no-soil`, { soil: false, layers: true, zoom }), 24);
-        const off = await shoot(pages[arm], `${name}-layers-off`, { soil: true, layers: false, zoom });
-        bare[arm] = moved(off, await shoot(pages[arm], `${name}-layers-off-no-soil`, { soil: false, layers: false, zoom }), 24);
-        await pose(pages[arm], { soil: true, layers: true, zoom });
+        frame[arm] = await shoot(pages[arm], arm !== 'today', name, { soil: true, layers: true, zoom, at });
+        patch[arm] = moved(frame[arm], await shoot(pages[arm], arm !== 'today', `${name}-no-soil`, { soil: false, layers: true, zoom, at }), 24);
+        const off = await shoot(pages[arm], arm !== 'today', `${name}-layers-off`, { soil: true, layers: false, zoom, at });
+        bare[arm] = moved(off, await shoot(pages[arm], arm !== 'today', `${name}-layers-off-no-soil`, { soil: false, layers: false, zoom, at }), 24);
+        await pose(pages[arm], { soil: true, layers: true, zoom, at });
       }
       const both = patch.today.map((x, i) => x & (patch.after[i] as number));
       const row = {
@@ -290,8 +327,8 @@ try {
       report[`${map} z${zoom} ms`] = ms;
       console.log(`[ms] ${map} z${zoom}: ${JSON.stringify(ms)}`);
     }
-    await sheet(map);
     for (const arm of ARM_IDS) await pages[arm].close();
+    await sheet(map);
   }
 } catch (e) {
   refused = e instanceof Error ? (e.stack ?? e.message) : String(e);
