@@ -237,10 +237,10 @@ export const RUNNING_GEAR_RECIPES: Readonly<Record<string, RunningGearRecipe>> =
   jeep_shoded: {
     cut: 1.03,
     wheels: [
-      { side: 'r', x: 1.646, y: 0.43, r: 0.43, zIn: 0.833, zOut: 1.045, steer: true },
-      { side: 'r', x: -1.272, y: 0.438, r: 0.432, zIn: 0.831, zOut: 1.051 },
-      { side: 'l', x: 1.643, y: 0.429, r: 0.429, zIn: 0.832, zOut: 1.049, steer: true },
-      { side: 'l', x: -1.273, y: 0.442, r: 0.432, zIn: 0.827, zOut: 1.051 },
+      { side: 'r', x: 1.646, y: 0.43, r: 0.43, zIn: 0.75, zOut: 1.045, steer: true },
+      { side: 'r', x: -1.272, y: 0.438, r: 0.432, zIn: 0.75, zOut: 1.051 },
+      { side: 'l', x: 1.643, y: 0.429, r: 0.429, zIn: 0.75, zOut: 1.049, steer: true },
+      { side: 'l', x: -1.273, y: 0.442, r: 0.432, zIn: 0.75, zOut: 1.051 },
     ],
   },
   rocket_battery: {
