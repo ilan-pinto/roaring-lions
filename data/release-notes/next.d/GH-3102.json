@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On smaller screens the Garage now keeps a locked unit's price and Buy button in view, without scrolling, at every text size."
+  ]
+}
