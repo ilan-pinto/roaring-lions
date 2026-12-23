@@ -3446,6 +3446,12 @@ export interface FigureLowest {
 }
 
 /**
+ * A gear piece that moves by itself sits beside the shared mount as `prop_<what>` (the Heavy MG Team's gun on its
+ * tripod and its ammunition box, GH-2802), and is read with the mount: it rests on the mount, not on the ground.
+ */
+const gearRootName = (name: string): string => name.replace(/^prop_[a-z]+$/, 'prop');
+
+/**
  * The lowest vertex of each figure over `clip` (kneel-toe, 6 Oct): every
  * skinned mesh node, every vertex, skinned at every keyframe time the clip
  * carries and at the midpoint between each pair -- so a sink that peaks
@@ -3480,7 +3486,7 @@ export function measureLowestVertex(path: string, clip: string): FigureLowest[] 
     if (best) return best;
     let top = j;
     for (let k = parent[j]; k >= 0 && skinJoints.has(k); k = parent[k]) top = k;
-    return names[top];
+    return gearRootName(names[top]);
   };
   const anim = glb.json.animations?.find((a) => a.name === clip);
   if (!anim) throw new Error(`${path}: clip "${clip}" not in file`);
@@ -3598,7 +3604,7 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
     if (best) return best;
     let top = j;
     for (let k = parent[j]; k >= 0 && skinJoints.has(k); k = parent[k]) top = k;
-    return names[top];
+    return gearRootName(names[top]);
   };
   const anim = glb.json.animations?.find((a) => a.name === clip);
   if (!anim) throw new Error(`${path}: clip "${clip}" not in file`);

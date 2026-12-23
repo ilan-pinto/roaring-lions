@@ -2,7 +2,7 @@
   "unit": "hmg_team",
   "variant": "lead",
   "source": "assets/meshes/hmg_team.glb",
-  "source_sha256": "fda3bbaf1bdb4a1c72d2feaf635a654debbfa4286dac1f3c203b9ccc0730b333",
+  "source_sha256": "582e63acd72b5f76624fc13bc720753198939d9c26beba4e508692bd8d426443",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,8 +11,8 @@
     0.88
   ],
   "ndc_box": [
-    0.1788,
-    0.8212,
+    0.164,
+    0.836,
     0.06,
     0.94
   ],

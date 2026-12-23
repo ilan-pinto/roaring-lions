@@ -175,7 +175,7 @@ interface Standing {
 /** The gun manned: the pose of `idle` and `fire` at one instant. Returns the worst hand-to-grip distance. */
 function manned(c: Crew, pose: Pose, at: Standing): number {
   const { rig, points } = c;
-  const depGun = rig.node('hmg_dep_gun');
+  const depGun = rig.node('prop_gun');
   const rest = rig.rest.get(depGun)!;
   pose.set(depGun, { ...pose.get(depGun)!, t: [rest.t[0] - at.kick, rest.t[1], rest.t[2]] });
   const socket = add(rig.worldOf(rig.node('prop'), pose).t, points.tripod.socket);
@@ -194,14 +194,15 @@ function manned(c: Crew, pose: Pose, at: Standing): number {
 
   toRest(c, pose, 'hmg_load');
   kneelBody(rig, pose, kneelerOf(rig, 'hmg_load', c.verts));
-  lean(c, pose, 'hmg_load_spine', 10 + at.breath);
+  lean(c, pose, 'hmg_load_spine', 14 + at.breath);
   rotateWorld(rig, pose, rig.node('hmg_load_head'), qaxis(Y, deg(-20)));
   const load = c.arms.hmg_load;
-  // The left hand rests on the raised knee; the right, on the gun's side of him, feeds the belt.
+  // The left hand rests on the raised knee, a little to the side; the right, on the gun's side of him, feeds the belt.
+  // Both places are where the battle camera sees the hand from 6 of the 8 facings (`game-hands.shipped.test.ts`).
   const knee = (s: 'L' | 'R'): V3 => rig.worldOf(rig.node(`hmg_load_shin_${s}`), pose).t;
   const [kl, kr] = [knee('L'), knee('R')];
   const raised = kl[1] > kr[1] ? kl : kr;
-  reach(c, pose, load.left, add(raised, [-0.02, 0.07, 0]));
+  reach(c, pose, load.left, add(raised, [-0.02, 0.08, 0.06]));
   const onBelt = add(rig.worldOf(rig.node('prop'), pose).t, points.belt.hold);
   // that elbow goes well out: turned in, it passes through his own side
   return Math.max(worst, hold(c, pose, load.right, onBelt, 'the belt', [0.1, -2, 2.5 * load.right.side]));
@@ -368,7 +369,7 @@ export function applyHmgTeam(doc: Document): string[] {
   const lines = takeStations(doc);
   const c = crewOf(doc);
   const { rig } = c;
-  const depGun = rig.node('hmg_dep_gun');
+  const depGun = rig.node('prop_gun');
 
   const idle = tracksOf(clipOf(doc, 'idle'));
   const [t0, t1] = [Math.min(...[...idle.values()].map((t) => t.times[0])), Math.max(...[...idle.values()].map((t) => t.times[t.times.length - 1]))];

@@ -97,14 +97,14 @@ const WITH_CORPSE = DRAWN.filter((f) => existsSync(`${MESHES}${f}`) && clipsOf(f
 describe('no living state plays its corpse', () => {
   it('judges every drawn file that has a corpse -- a known population', () => {
     // A literal, so an empty catalogue or a path that matches nothing cannot
-    // pass this file in no time: 22 rigged files with a `wreck` -- 18
+    // pass this file in no time: 23 rigged files with a `wreck` (+ hmg_team, GH-2802) -- 19
     // infantry, plus inf_medic_squad (GH-707 P2, 22 Oct), ugv_recon_dog
     // (GH-709 Phase 8), inf_grenadier (Phase 3) and at_nlos_team (Phase 7) --
     // (the civilians have none; the three officers are held) and 24 vehicles (Was 23):
     // 16 counted 7 Oct, plus heli_yanshuf (GH-698, 21 Oct), plus the armoured
     // ambulance and the medevac, mbt_lavi_camo and spg_long_range (GH-709, 22 Oct),
     // spg_cluster (GH-709 P7), drone_swarm (E6, GH-274 chunk A1), aa_remetz (chunk A2), and demo_tzav (GH-274, the Tzav landing): 25; was 24.
-    expect(WITH_CORPSE.filter((f) => !f.startsWith('vehicles/'))).toHaveLength(22);
+    expect(WITH_CORPSE.filter((f) => !f.startsWith('vehicles/'))).toHaveLength(23);
     expect(WITH_CORPSE.filter((f) => f.startsWith('vehicles/'))).toHaveLength(25);
   });
 

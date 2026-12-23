@@ -157,9 +157,12 @@ export function livingFigureRoots(bones: readonly THREE.Bone[]): THREE.Bone[] {
  * under any crewman -- so to a rule that takes "every shown top-level bone"
  * it is a FIGURE, and the garage once stood the 60 mm mortar in the line as
  * its own soldier, turning on its own spot a metre from the crew that fires
- * it (GH-746). A name test is the only handle the rigs give.
+ * it (GH-746). A name test is the only handle the rigs give. A piece that must
+ * move by itself sits beside `prop` as `prop_<what>` (the Heavy MG Team's gun
+ * and ammunition box, GH-2802), never under it: `liveFigureRoots` reads a bone
+ * with a bone under it as a figure.
  */
-export const GEAR_BONE = /^(prop|ground)$/;
+export const GEAR_BONE = /^(prop|ground)(_[a-z]+)?$/;
 
 /** Top-level bones still SHOWN after the pose (scale not collapsed). */
 function shownRoots(bones: readonly THREE.Bone[]): THREE.Bone[] {

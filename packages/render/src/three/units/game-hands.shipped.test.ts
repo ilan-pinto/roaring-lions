@@ -267,8 +267,8 @@ describe('G4: every hand is seen by the battle camera', () => {
     expect(src).toMatch(/export const ZOOM_MAX = 2\.5;/);
   });
 
-  it('reads the population: 23 teams, exemptions all real', () => {
-    expect(teams.length).toBe(23);
+  it('reads the population: 24 teams, exemptions all real', () => {
+    expect(teams.length).toBe(24);
     for (const k of Object.keys(HAND_VISIBILITY_EXEMPT)) expect(teams, k).toContain(k);
   });
 

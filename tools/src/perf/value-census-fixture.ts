@@ -148,6 +148,7 @@ export const UNIT_CLASS_OF: Readonly<Record<string, UnitClass>> = {
   sarim_rifles: 'infantry',
   charge_squad: 'infantry',
   atgm_cell: 'infantry',
+  hmg_team: 'infantry',
   rpg_team: 'infantry',
   recoilless_team: 'infantry',
   manpad_team: 'infantry',

@@ -13,8 +13,8 @@ the gunner (`hmg_gun`), `mil1` the loader (`hmg_load`). Only their UVs move, int
 The gear is rigid, each piece on one of six new joints, and each copy is hidden by scale outside its clips:
 
   prop              the tripod (spread) and the cradle         every clip but move and moveFire
-  hmg_dep_gun       the gun on the tripod, under prop          with prop
-  hmg_box           the box on the ground, under prop          with prop
+  prop_gun       the gun on the tripod, beside prop         with prop
+  prop_box           the box on the ground, beside prop         with prop
   hmg_carry_gun     the gun on the gunner's right shoulder     move, moveFire
   hmg_carry_tripod  the folded tripod on the loader's left     move, moveFire
   hmg_carry_box     the box in the loader's right hand         move, moveFire
@@ -318,8 +318,8 @@ def place_gear(g):
     hand = arm[far >= np.quantile(far, 0.9)].mean(0)
 
     slot_prop = add_joint(g, "prop", "rig", prop)
-    slot_dep = add_joint(g, "hmg_dep_gun", "prop", deployed + np.array(points["gun"]["trunnion"]))
-    slot_box = add_joint(g, "hmg_box", "prop", box_at)
+    slot_dep = add_joint(g, "prop_gun", "rig", deployed + np.array(points["gun"]["trunnion"]))
+    slot_box = add_joint(g, "prop_box", "rig", box_at)
     slot_gun = add_joint(g, "hmg_carry_gun", "hmg_gun_spine", shoulder["hmg_gun"])
     slot_tripod = add_joint(g, "hmg_carry_tripod", "hmg_load_spine", shoulder["hmg_load"])
     slot_hand = add_joint(g, "hmg_carry_box", fore, hand)
@@ -339,7 +339,10 @@ def place_gear(g):
     gear.add("charge", tripod["folded__charge"], shoulder["hmg_load"] - np.array(points["folded"]["shoulder"]), slot_tripod)
     gear.add("charge", tripod["box__charge"], hand - np.array(points["box"]["handle"]), slot_hand)
 
-    add_scale_tracks(g, node_index(g.j, "prop"), lambda clip: clip not in CARRIED)
+    # three bones side by side, none under another: a shared mount with a bone under it reads as a third man to
+    # `liveFigureRoots`, which the death stagger and the ragdoll drive
+    for name in ("prop", "prop_gun", "prop_box"):
+        add_scale_tracks(g, node_index(g.j, name), lambda clip: clip not in CARRIED)
     for name in ("hmg_carry_gun", "hmg_carry_tripod", "hmg_carry_box"):
         add_scale_tracks(g, node_index(g.j, name), lambda clip: clip in CARRIED)
     return gear.roles

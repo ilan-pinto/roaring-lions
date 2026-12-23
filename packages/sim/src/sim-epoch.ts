@@ -145,7 +145,7 @@
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
 // Epoch 10, fingerprint 4125994210: the Sarim Heavy MG Team lands with its art (GH-2802). `data/units/enemy/hmg_team.json` joins the content
-// the fingerprint folds. It changes no play: registered last in `units` (no earlier type index moves), in no doctrine menu (GH-1382 Q7) and
+// the fingerprint folds. It changes no play: registered last in `units` (no earlier type index moves), offered by no pick menu (GH-1382 Q7) and
 // placed by no mission (Q10); no pin, `tuning.ts` export or snapshot row moved. So only the fingerprint follows the content (2748736289 ->
 // 4125994210), and the epoch stays, whether or not a promotion has shipped 10 by then.
 export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 4125994210 } as const;

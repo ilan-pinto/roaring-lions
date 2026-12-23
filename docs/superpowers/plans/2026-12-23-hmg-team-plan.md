@@ -324,7 +324,7 @@ The 1,625 mm is sourced; how it divides about the trunnion is an estimate from p
 | cradle | yoke and pin | `weapon` | 200 |
 | gun | receiver, feed cover, finned barrel, gas tube, muzzle brake, front and rear sights, the grip frame | `weapon` | 1,100 (with the grips) |
 | grips | the two wooden grips | `wood` | (in the gun's count) |
-| belt (in the tripod file, on `hmg_box`) | from the feed into the spare box; hidden with the box on the march | `weapon` | 144 |
+| belt (in the tripod file, on `prop_box`) | from the feed into the spare box; hidden with the box on the march | `weapon` | 144 |
 | ring sight | the anti-aircraft ring and post | `weapon` | 90 |
 | **The gun, whole** | | | **1,360** |
 
@@ -340,15 +340,23 @@ table:
 | Bone | Parent | Drawn in | Holds |
 |---|---|---|---|
 | `prop` | the team root; its position is never keyed, **its scale is 0 at every key of `move` and `moveFire`** and 1 elsewhere, as `mesh_gait.test.ts`'s "a ground prop is packed away while the team moves" requires; that test's literal list of prop teams gains `hmg_team.glb` | `idle fire pinned down wreck` | the deployed tripod and the cradle |
-| `hmg_gun_dep` | `prop`, at `trunnion` | the same | the deployed gun: elevation and the recoil key |
-| `hmg_box` | `prop` | the same | the spare box on the ground |
-| `hmg_gun_carry` | the gunner's spine | `move moveFire` | the carried gun |
-| `hmg_tripod_carry` | the loader's spine | `move moveFire` | the folded tripod |
-| `hmg_box_carry` | the loader's right hand | `move moveFire` | the box in his hand |
+| `prop_gun` | the team root, beside `prop`, at `trunnion` | the same | the deployed gun: elevation and the recoil key |
+| `prop_box` | the team root, beside `prop` | the same | the spare box on the ground |
+| `hmg_carry_gun` | the gunner's spine | `move moveFire` | the carried gun |
+| `hmg_carry_tripod` | the loader's spine | `move moveFire` | the folded tripod |
+| `hmg_carry_box` | the loader's right hand | `move moveFire` | the box in his hand |
 
 Each is at scale 0 at every key outside its clips (hidden, not moved away), the way the shipped crew teams hide
 walkers; gate G15 counts the result. `rig.py`'s `PART_BONE`
 and `TEAM_FIGURES` are extended, never silenced. All six gear bones are listed in `mesh_gait.test.ts`'s `GEAR_BONES`.
+
+**As built: `prop`, `prop_gun` and `prop_box` stand side by side.** A shared mount with a bone under it reads as a
+man to `liveFigureRoots`, which the death stagger and the ragdoll drive, so nothing hangs under `prop`. The store
+pose (`GEAR_BONE`) and the ground census read `prop_<what>` as gear with the mount.
+
+**As built: the loader's hands.** He takes the belt 0.47 of the way along the feed-to-box line, leaning in 14 degrees,
+and rests the other hand on the raised knee, 6 cm to the side. With the plan's first places a hand showed from only
+3 and 5 of the 8 facings; `game-hands.shipped.test.ts` asks for 6.
 
 ### 6.2 The clips
 

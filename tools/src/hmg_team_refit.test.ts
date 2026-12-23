@@ -145,7 +145,7 @@ const TILE_U = 2 / 3;
  * tripod 500 + 500, box 60 + 60. */
 const ROLE_TRIS: Readonly<Record<string, number>> = { boot: 554, face: 74, keffiyeh: 710, uniform: 5830, sling: 200 };
 const TEAM_TRIS = 8046 + 1360 + 1164 + 144 + 500 + 500 + 60 + 60;
-const GEAR_BONES = ['hmg_box', 'hmg_carry_box', 'hmg_carry_gun', 'hmg_carry_tripod', 'hmg_dep_gun', 'prop'];
+const GEAR_BONES = ['hmg_carry_box', 'hmg_carry_gun', 'hmg_carry_tripod', 'prop', 'prop_box', 'prop_gun'];
 
 describe('G2: what the Heavy MG Team file holds', () => {
   const census = () => {
@@ -271,18 +271,18 @@ const partShape = ([[file, keep]]: Pieces): { radii: number[]; volume: number } 
 /** G14, the team half: every copy in the team file is the part, moved and turned, never resized, mirrored or cut down. */
 describe('G14: the team draws the part as it was built', () => {
   const copies: readonly (readonly [string, Pieces])[] = [
-    ['hmg_dep_gun', gunPieces],
+    ['prop_gun', gunPieces],
     ['hmg_carry_gun', gunPieces],
     ['hmg_carry_tripod', tripodPiece('folded__charge')],
-    ['hmg_box', tripodPiece('box__charge')],
+    ['prop_box', tripodPiece('box__charge')],
     ['hmg_carry_box', tripodPiece('box__charge')],
     ['prop', tripodPiece('spread__charge')],
   ];
   it.each(copies)('%s', (bone, pieces) => {
     const want = partShape(pieces);
     // `prop` also carries the cradle, which is checked on its own: the tripod is its `charge` faces.
-    // `hmg_box` also carries the belt (`weapon`), checked on its own below.
-    const got = shape(readGlb(TEAM), (node, b) => b === bone && ((bone !== 'prop' && bone !== 'hmg_box') || node === 'charge'));
+    // `prop_box` also carries the belt (`weapon`), checked on its own below.
+    const got = shape(readGlb(TEAM), (node, b) => b === bone && ((bone !== 'prop' && bone !== 'prop_box') || node === 'charge'));
     expect(got.radii.length, 'corners').toBe(want.radii.length);
     expect(Math.max(...got.radii.map((r, i) => Math.abs(r - want.radii[i]))), 'worst corner, m').toBeLessThan(2e-4);
     expect(got.volume, 'signed volume').toBeCloseTo(want.volume, 5);
@@ -290,7 +290,7 @@ describe('G14: the team draws the part as it was built', () => {
 
   it('the belt goes with the spare box', () => {
     const want = shape(part('tripod.glb'), (n) => n === 'belt__weapon');
-    const got = shape(readGlb(TEAM), (node, b) => b === 'hmg_box' && node === 'weapon');
+    const got = shape(readGlb(TEAM), (node, b) => b === 'prop_box' && node === 'weapon');
     expect(got.radii.length).toBe(want.radii.length);
     expect(Math.max(...got.radii.map((r, i) => Math.abs(r - want.radii[i])))).toBeLessThan(2e-4);
     expect(got.volume).toBeCloseTo(want.volume, 5);
@@ -307,7 +307,7 @@ describe('G14: the team draws the part as it was built', () => {
 
 /** G15: in every clip, at every key, one gun, one tripod and one box are drawn: the standing set or the carried set. */
 describe('G15: one gun, one tripod, one box', () => {
-  const PAIRS = [['hmg_dep_gun', 'hmg_carry_gun'], ['prop', 'hmg_carry_tripod'], ['hmg_box', 'hmg_carry_box']] as const;
+  const PAIRS = [['prop_gun', 'hmg_carry_gun'], ['prop', 'hmg_carry_tripod'], ['prop_box', 'hmg_carry_box']] as const;
 
   it('draws the standing copy outside a march and the carried one in it', () => {
     const glb = readGlb(TEAM);
@@ -444,8 +444,8 @@ function rightSide(glb: GlbFile, man: string): 'L' | 'R' {
 /** G9: the hands hold what the clip says they hold. Each row: the man, which hand, and what it must touch. */
 describe('G9: hands on the gun and the loads', () => {
   const ROWS: readonly (readonly [string, readonly string[], string, 'right' | 'left', (d: Drawn) => boolean])[] = [
-    ['the right grip', ['idle', 'fire'], 'hmg_gun', 'right', (d) => d.bone === 'hmg_dep_gun' && d.role === 'wood'],
-    ['the left grip', ['idle', 'fire'], 'hmg_gun', 'left', (d) => d.bone === 'hmg_dep_gun' && d.role === 'wood'],
+    ['the right grip', ['idle', 'fire'], 'hmg_gun', 'right', (d) => d.bone === 'prop_gun' && d.role === 'wood'],
+    ['the left grip', ['idle', 'fire'], 'hmg_gun', 'left', (d) => d.bone === 'prop_gun' && d.role === 'wood'],
     ['the carried barrel', ['move', 'moveFire'], 'hmg_gun', 'right', (d) => d.bone === 'hmg_carry_gun'],
     ['the folded tripod', ['move', 'moveFire'], 'hmg_load', 'left', (d) => d.bone === 'hmg_carry_tripod'],
     ['the box handle', ['move', 'moveFire'], 'hmg_load', 'right', (d) => d.bone === 'hmg_carry_box'],
@@ -489,12 +489,12 @@ describe('G5: the slung rifles are clear of the gear', () => {
   }, 120_000);
 
   // The living men, rifles and all, are scaled away here, and the militia's corpses carry none: the only weapon left is
-  // the standing gun, its cradle (on `prop`) and its belt (on `hmg_box`).
+  // the standing gun, its cradle (on `prop`) and its belt (on `prop_box`).
   it.each(['down', 'wreck'])('%s: no slung rifle is drawn, only the standing gun and its cradle', (clip) => {
     const glb = readGlb(TEAM);
     for (const t of keysOf(glb, clip, 6)) {
       const armed = drawn(glb, clip, t).filter((d) => d.role === 'weapon');
-      expect(armed.map((d) => d.bone).sort(), `${clip} @${t}`).toEqual(['hmg_box', 'hmg_dep_gun', 'prop']);
+      expect(armed.map((d) => d.bone).sort(), `${clip} @${t}`).toEqual(['prop', 'prop_box', 'prop_gun']);
       expect(armed.find((d) => d.bone === 'prop')!.tris.length, `${clip} @${t} cradle`).toBe(196);
     }
   }, 120_000);
@@ -525,8 +525,8 @@ describe('G6: the gear stays out of the men', () => {
     men.some((m) => ['head', 'neck', 'spine', 'pelvis', 'thigh_L', 'thigh_R'].some((b) => name === `${m}_${b}`));
   const ROWS: readonly (readonly [string, readonly string[], readonly string[], number])[] = [
     ['prop', ['idle', 'fire', 'pinned'], MEN, 500],
-    ['hmg_dep_gun', ['idle', 'fire', 'pinned'], MEN, 500],
-    ['hmg_box', ['idle', 'fire', 'pinned'], MEN, 100],
+    ['prop_gun', ['idle', 'fire', 'pinned'], MEN, 500],
+    ['prop_box', ['idle', 'fire', 'pinned'], MEN, 100],
     ['hmg_carry_gun', ['move', 'moveFire'], MEN, 500],
     ['hmg_carry_tripod', ['move', 'moveFire'], MEN, 500],
     ['hmg_carry_box', ['move', 'moveFire'], MEN, 100],
@@ -576,7 +576,7 @@ describe('G8: the gun reads', () => {
     let hi = -Infinity;
     for (let t = 0; t < idx.length; t += 3) {
       const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
-      if (names[jt[a * 4]] !== 'hmg_dep_gun') continue;
+      if (names[jt[a * 4]] !== 'prop_gun') continue;
       for (const v of [a, b, c]) {
         lo = Math.min(lo, pos[v * 3]);
         hi = Math.max(hi, pos[v * 3]);
@@ -624,13 +624,13 @@ describe('G9: the hands stay on the grips at every key', () => {
   /** Man, anatomical hand, the gear joint, the place on it from that joint's rest, the clips. */
   const ROWS: readonly (readonly [string, 'right' | 'left', string, P3, readonly string[]])[] = [
     // the standing gun's joint is its trunnion, where it would swing on the tripod
-    ['hmg_gun', 'right', 'hmg_dep_gun', from(POINTS.gun.grip_r, POINTS.gun.trunnion), ['idle', 'fire']],
-    ['hmg_gun', 'left', 'hmg_dep_gun', from(POINTS.gun.grip_l, POINTS.gun.trunnion), ['idle', 'fire']],
+    ['hmg_gun', 'right', 'prop_gun', from(POINTS.gun.grip_r, POINTS.gun.trunnion), ['idle', 'fire']],
+    ['hmg_gun', 'left', 'prop_gun', from(POINTS.gun.grip_l, POINTS.gun.trunnion), ['idle', 'fire']],
     ['hmg_gun', 'right', 'hmg_carry_gun', from(POINTS.gun.barrel_hold, BALANCE), ['move', 'moveFire']],
     ['hmg_load', 'left', 'hmg_carry_tripod', from(POINTS.folded.leg_hold, POINTS.folded.shoulder), ['move', 'moveFire']],
     ['hmg_load', 'right', 'hmg_carry_box', [0, 0, 0], ['move', 'moveFire']],
     // the belt is on the standing tripod's joint, whose rest is the ground under the socket
-    ['hmg_load', 'right', 'prop', [0.021, 1.011, -0.465], ['idle', 'fire']],
+    ['hmg_load', 'right', 'prop', [0.04, 1.115, -0.42], ['idle', 'fire']],
   ];
 
   it.each(ROWS)('%s %s hand on %s', (man, side, gear, place, clips) => {

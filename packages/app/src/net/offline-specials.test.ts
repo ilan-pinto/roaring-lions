@@ -2,7 +2,7 @@
  * GH-2362 (the lead's ruling of 15 Dec 2026, option B): a player's owned Store specials join THEIR camp menu in an offline skirmish
  * against the computer, and in no room. Rooms with a friend and versus keep the GH-2045 standard kit, byte for byte.
  *
- * Oracles are literals: the unit ids, the KDF base menu, the room roster's size (39), and the economy and mirror pins
+ * Oracles are literals: the unit ids, the KDF base menu, the room roster's size (40), and the economy and mirror pins
  * `match-world.test.ts` holds for seed 20260727 (an offline match with no special builds exactly that room's world).
  */
 import { describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ const KDF_MENU = ['mbt_lavi', 'ifv_namer', 'apc_eitan', 'inf_squad', 'at_team', 
 /** The twelve Store specials (the Stores' "Special forces" shelf: KDF, bought-only), in `units` order, as a literal. */
 const STORE_SPECIALS = ['recon_zikit', 'heli_peten_gunship', 'inf_medic_squad', 'veh_ambulance', 'air_medevac_heli', 'mbt_lavi_camo', 'spg_long_range', 'ugv_recon_dog', 'spg_cluster', 'at_nlos_team', 'inf_grenadier', 'demo_tzav'];
 /** What a room registers (`MATCHED_TYPES` in `match-world.test.ts`). */
-const ROOM_TYPES = 39;
+const ROOM_TYPES = 40;
 const SEED = 20260727;
 /** `match-world.test.ts`'s literals for seed 20260727, 200 ticks: VERSUS_ECONOMY_PINS (tel_marum, KDF host, matchDigest) and the mirror pin.
  *  The economy pin moved with GH-2789 (GH-2786), which re-authored Sarim's tel_marum table; `match-world.test.ts` holds the same value. */

@@ -47,7 +47,7 @@ BELT_TO = (BOX_FROM_SOCKET[0], BOX_FROM_SOCKET[1], BOX_H - 0.01)
 BELT_STEPS = 12                        # links along it; no single rounds
 BELT_W, BELT_T = 0.08, 0.012           # across (along the bore), and thin seen from the front
 BELT_BRASS = 0.028                     # of the width, the rear edge: the cases showing past the dark steel links
-BELT_HOLD_AT = 0.55                    # how far along the line the loader's hand takes it
+BELT_HOLD_AT = 0.47                    # how far along the line the loader's hand takes it
 
 
 # ---------------------------------------------------------------- primitives

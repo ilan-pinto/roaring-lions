@@ -38,6 +38,8 @@ const KNEELS_AT_ITS_WEAPON: ReadonlySet<string> = new Set([
   'at_nlos_team',
   'atgm_cell',
   'digger_crew',
+  // GH-2802: the loader kneels to feed the belt while the gunner stands to the gun, the design the lead approved
+  'hmg_team',
   'manpad_team',
   'mortar_crew',
   'mortar_team',
@@ -101,6 +103,7 @@ const GEAR_TEAMS = [
   'atgm_cell',
   'demo_squad',
   'digger_crew',
+  'hmg_team',
   'mortar_crew',
   'mortar_team',
   'officer_fires',

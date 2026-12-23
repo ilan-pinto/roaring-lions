@@ -132,10 +132,13 @@ describe('the per-tier checks every track gets (validate_data.mjs, through upgra
 });
 
 describe('validate_balance.py --max-tier on a roster with a branched tier', () => {
-  // A fixture roster: the shipped roster copied, then ONE unit (jeep_shoded, whose two branches print 1.4 and 1.3)
-  // left branched and the other twelve flattened to a plain tier 3 = branch 1, so only that unit tells the two apart.
+  // A fixture roster: the shipped roster copied, then ONE unit (jeep_shoded) left branched and the other twelve
+  // flattened to a plain tier 3 = branch 1, so only that unit tells the two apart. It is told apart by the cost the
+  // curve expects of it (the third column): since hmg_team joined the roster (GH-2802) its two power figures round to
+  // the same 1.3, and the expected cost still differs.
   const powerOf = (out: string, id: string): string | undefined => new RegExp(`^${id}\\s+(\\S+)`, 'm').exec(out)?.[1];
-  it('refuses with no --branch, and --branch=1 and --branch=2 print different power figures for that unit', () => {
+  const expectedOf = (out: string, id: string): string | undefined => new RegExp(`^${id}\\s+\\S+\\s+\\S+\\s+(\\S+)`, 'm').exec(out)?.[1];
+  it('refuses with no --branch, and --branch=1 and --branch=2 print different figures for that unit', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rl-branches-'));
     try {
       cpSync(join(ROOT, 'data/units'), join(dir, 'units'), { recursive: true });
@@ -157,8 +160,8 @@ describe('validate_balance.py --max-tier on a roster with a branched tier', () =
       const two = py('--branch=2');
       expect(one.status).toBe(0);
       expect(two.status).toBe(0);
-      expect(powerOf(one.stdout, 'jeep_shoded')).toBeDefined();
-      expect(powerOf(one.stdout, 'jeep_shoded')).not.toBe(powerOf(two.stdout, 'jeep_shoded'));
+      expect(expectedOf(one.stdout, 'jeep_shoded')).toBeDefined();
+      expect(expectedOf(one.stdout, 'jeep_shoded')).not.toBe(expectedOf(two.stdout, 'jeep_shoded'));
       // and every OTHER unit prints the same figure on both lines, so the difference is that one unit's branch
       expect(powerOf(one.stdout, 'mbt_lavi')).toBe(powerOf(two.stdout, 'mbt_lavi'));
     } finally {

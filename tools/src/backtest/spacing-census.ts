@@ -84,6 +84,7 @@ export const FOOT_RADIUS: Readonly<Record<string, number>> = {
   inf_medic_squad: 0.45,
   at_team: 0.45,
   atgm_cell: 0.45,
+  hmg_team: 0.45,
   recon_zikit: 0.45,
   mortar_team: 0.45,
   yahalom_squad: 0.45,

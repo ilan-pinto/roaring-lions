@@ -1883,7 +1883,7 @@ const WEAPON_RIGS: readonly {
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
   { file: 'recoilless_team.glb', role: 'weapon', joint: /_forearm_R$/, figures: 1, clips: ['fire'] },
   // the heavy machine gun stands on its own joint (GH-2802)
-  { file: 'hmg_team.glb', role: 'weapon', joint: /^hmg_dep_gun$/, figures: 1, clips: ['idle', 'fire', 'pinned'] },
+  { file: 'hmg_team.glb', role: 'weapon', joint: /^prop_gun$/, figures: 1, clips: ['idle', 'fire', 'pinned'] },
   // spike-walk (6 Oct): the Zikit's rifle is the hold's now, aimed in the kneel too.
   { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_rifle_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
 ];
@@ -2057,7 +2057,7 @@ const WEAPON_ELEVATION_DRIFT_DEG = 12;
  * the same figure's own breathing sweep, which is what sets the tolerance.
  */
 const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
-  'hmg_team.glb hmg_dep_gun': 0, // the gun stands level on its tripod (GH-2802)
+  'hmg_team.glb prop_gun': 0, // the gun stands level on its tripod (GH-2802)
   // The motion pass (5 Oct): every held rifle's `idle` is the hold's low
   // ready, the muzzle 30 deg down and 15 across the body (hold.ts's
   // READY_PITCH_DEG). Before, these read 2.5-7.8: the level hip carry.

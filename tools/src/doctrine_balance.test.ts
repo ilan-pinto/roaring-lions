@@ -77,21 +77,22 @@ describe('the shipped picks pass the cost-curve bar', () => {
     expect(shipped.status).toBe(0);
     expect(shipped.result.failures).toEqual([]);
     expect(shipped.result.picks.map((p) => p.id)).toEqual(['kdf_airmobile', 'kdf_armour', 'kdf_urban', 'sarim_militia', 'sarim_raid', 'sarim_standoff']);
-    // validate_balance.py on data/units prints `cost = 282.314 * power^0.482 (n=47)`.
-    expect(shipped.result.fit.scale).toBeCloseTo(282.314, 3);
+    // validate_balance.py on data/units prints `cost = 282.754 * power^0.482 (n=48)`. Every reading below moved once
+    // when hmg_team joined the roster the curve is fitted on (GH-2802); the picks and the bar did not.
+    expect(shipped.result.fit.scale).toBeCloseTo(282.754, 3);
     expect(shipped.result.fit.a).toBeCloseTo(0.4818, 4);
-    expect(shipped.result.fit.n).toBe(47);
+    expect(shipped.result.fit.n).toBe(48);
   });
 
   // T4b: the net values, LITERALS to four decimals. Base tier is design §3.3's column exactly; max tier is per branch
   // since PR 1584 (the design's pre-PR 1584 unbranched column is superseded). Sarim's max-tier column is a reading, not gated.
   const pins: [string, number, number, number, boolean][] = [
-    ['kdf_airmobile', +0.0031, -0.0026, -0.0008, true],
-    ['kdf_armour', -0.0036, -0.0003, -0.0005, true],
-    ['kdf_urban', -0.0009, -0.0011, -0.0014, true],
-    ['sarim_militia', -0.0003, +0.0038, +0.0039, false],
-    ['sarim_raid', +0.0, +0.009, +0.0094, false],
-    ['sarim_standoff', +0.0007, -0.0031, -0.0034, false],
+    ['kdf_airmobile', +0.0028, -0.0032, -0.0015, true],
+    ['kdf_armour', -0.003, +0.0014, +0.0012, true],
+    ['kdf_urban', -0.0011, -0.0017, -0.0021, true],
+    ['sarim_militia', -0.0007, +0.0022, +0.0024, false],
+    ['sarim_raid', -0.0006, +0.0073, +0.0076, false],
+    ['sarim_standoff', +0.0011, -0.0019, -0.0022, false],
   ];
   for (const [id, base, br1, br2, gated] of pins) {
     it(`${id}: delta ${base} at base, ${br1} and ${br2} at max tier`, () => {
@@ -105,9 +106,9 @@ describe('the shipped picks pass the cost-curve bar', () => {
 
   it('curve deviations at the pick prices match design §3.3 (kdf_armour and sarim_standoff, literals)', () => {
     const dev = (id: string, unit: string) => row(shipped.result, id).prices.find((p) => p.unit === unit)?.dev_base;
-    expect(dev('kdf_armour', 'mbt_lavi')).toBeCloseTo(-0.132, 3);
+    expect(dev('kdf_armour', 'mbt_lavi')).toBeCloseTo(-0.133, 3);
     expect(dev('kdf_armour', 'ifv_namer')).toBeCloseTo(-0.107, 3);
-    expect(dev('sarim_standoff', 'sarim_rifles')).toBeCloseTo(0.151, 3);
+    expect(dev('sarim_standoff', 'sarim_rifles')).toBeCloseTo(0.154, 3);
   });
 
   it("the neutral caps it prints are the picks' caps (42, 35, 35, 44, 44, 56)", () => {
@@ -124,34 +125,34 @@ describe('the shipped picks pass the cost-curve bar', () => {
 });
 
 describe('T4c: data mutations, each red', () => {
-  it("kdf_armour's mbt_lavi 860 -> 760: delta +0.0088 and the Lavi at -23.3% (red twice)", () => {
+  it("kdf_armour's mbt_lavi 860 -> 760: delta +0.0093 and the Lavi at -23.4% (red twice)", () => {
     const { status, result } = run(mutated('kdf_armour', (p) => { price(p, 'mbt_lavi').logistics = 760; }));
     expect(status).toBe(1);
-    expect(row(result, 'kdf_armour').delta_base).toBeCloseTo(0.0088, 4);
-    expect(result.failures.some((f) => f.includes('kdf_armour') && f.includes('+0.0088 at base tier'))).toBe(true);
-    expect(result.failures.some((f) => f.includes('mbt_lavi at 760 is -23.3% off the curve'))).toBe(true);
+    expect(row(result, 'kdf_armour').delta_base).toBeCloseTo(0.0093, 4);
+    expect(result.failures.some((f) => f.includes('kdf_armour') && f.includes('+0.0093 at base tier'))).toBe(true);
+    expect(result.failures.some((f) => f.includes('mbt_lavi at 760 is -23.4% off the curve'))).toBe(true);
   });
 
-  it('sarim_raid without its two price rises: delta +0.0167', () => {
+  it('sarim_raid without its two price rises: delta +0.0161', () => {
     const { status, result } = run(
       mutated('sarim_raid', (p) => { p.ops = p.ops.filter((o) => o.unit !== 'gun_truck' && o.unit !== 'manpad_team'); }),
     );
     expect(status).toBe(1);
-    expect(row(result, 'sarim_raid').delta_base).toBeCloseTo(0.0167, 4);
-    expect(result.failures.some((f) => f.includes('sarim_raid') && f.includes('+0.0167 at base tier'))).toBe(true);
+    expect(row(result, 'sarim_raid').delta_base).toBeCloseTo(0.0161, 4);
+    expect(result.failures.some((f) => f.includes('sarim_raid') && f.includes('+0.0161 at base tier'))).toBe(true);
   });
 
-  it('sarim_militia with no prices at all: delta -0.0059', () => {
+  it('sarim_militia with no prices at all: delta -0.0063', () => {
     const { status, result } = run(mutated('sarim_militia', (p) => { p.ops = p.ops.filter((o) => o.op !== 'set_price'); }));
     expect(status).toBe(1);
-    expect(row(result, 'sarim_militia').delta_base).toBeCloseTo(-0.0059, 4);
+    expect(row(result, 'sarim_militia').delta_base).toBeCloseTo(-0.0063, 4);
   });
 
-  it("sarim_standoff's sarim_rifles 355 -> 370: delta -0.0062 and +20.0% (red twice)", () => {
+  it("sarim_standoff's sarim_rifles 355 -> 370: delta -0.0058 and +20.2% (red twice)", () => {
     const { status, result } = run(mutated('sarim_standoff', (p) => { price(p, 'sarim_rifles').logistics = 370; }));
     expect(status).toBe(1);
-    expect(row(result, 'sarim_standoff').delta_base).toBeCloseTo(-0.0062, 4);
-    expect(result.failures.some((f) => f.includes('sarim_rifles at 370 is +20.0% off the curve'))).toBe(true);
+    expect(row(result, 'sarim_standoff').delta_base).toBeCloseTo(-0.0058, 4);
+    expect(result.failures.some((f) => f.includes('sarim_rifles at 370 is +20.2% off the curve'))).toBe(true);
   });
 
   it('a KDF pick is gated at max tier on its own: kdf_urban mbt_lavi 915 -> 980 fails both branches', () => {
