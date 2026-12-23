@@ -3395,10 +3395,6 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
   // GH-2690, read on this commit's bytes: the only gear mesh is the SLING, which rides the rifle on the weapon bone and so takes the
   // rifle's own dip (GH-2680's `WEAPON_UNDER` reads the rifle at -145.6 / -153.5 / -128.7 in `fall` and -310.5 / -312.2 / -312.1 in
   // `fallAlt`). Debt, not design: the day the fall clip keeps the rifle off the ground, these lines go with GH-2680's.
-  'sarim_rifles.glb': {
-    fall: { 'sar0_root sling': -119.0, 'sar1_root sling': -123.0, 'sar2_root sling': -114.1 },
-    fallAlt: { 'sar0_root sling': -147.2, 'sar1_root sling': -148.3, 'sar2_root sling': -148.9 },
-  },
   // GH-2883 (the lead, ruling A): inf_squad dies FORWARD only (the Sarim capture's `fallAlt` as `fall`, its last frame as `wreck`), so
   // its radio pack, panel, both whips, the pouches, the carriers, throat and yoke all read ABOVE the ground in `fall` and `wreck`:
   // the 15 lines that stood here (fall -408.0 whip_long ... wreck -48.4 f2 pouch) are deleted, none left. The rifle's burial is
@@ -3866,52 +3862,6 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
       'gre2_root weapon': -274.1,
     },
   },
-  'inf_squad.glb': {
-    fall: {
-      'f0_root kit:foregrip': -285.9,
-      'f0_root kit:laser_box': -279.4,
-      'f0_root kit:lpvo': -317.2,
-      'f0_root kit:red_dot': -34.9,
-      'f0_root kit:suppressor': -542.4,
-      'f0_root kit:weapon_light': -330.6,
-      'f0_root weapon': -401.8,
-      'f1_root kit:foregrip': -294.4,
-      'f1_root kit:laser_box': -282.4,
-      'f1_root kit:lpvo': -319.3,
-      'f1_root kit:red_dot': -38.5,
-      'f1_root kit:suppressor': -544.5,
-      'f1_root kit:weapon_light': -335.2,
-      'f1_root weapon': -402.3,
-      'f2_root kit:foregrip': -255.8,
-      'f2_root kit:laser_box': -233.4,
-      'f2_root kit:lpvo': -268.2,
-      'f2_root kit:suppressor': -492.6,
-      'f2_root kit:weapon_light': -289.0,
-      'f2_root weapon': -361.7,
-    },
-    wreck: {
-      'f0_root kit:foregrip': -285.9,
-      'f0_root kit:laser_box': -279.4,
-      'f0_root kit:lpvo': -317.2,
-      'f0_root kit:red_dot': -34.9,
-      'f0_root kit:suppressor': -542.4,
-      'f0_root kit:weapon_light': -330.6,
-      'f0_root weapon': -401.8,
-      'f1_root kit:foregrip': -294.4,
-      'f1_root kit:laser_box': -282.4,
-      'f1_root kit:lpvo': -319.3,
-      'f1_root kit:red_dot': -38.5,
-      'f1_root kit:suppressor': -544.5,
-      'f1_root kit:weapon_light': -335.2,
-      'f1_root weapon': -402.3,
-      'f2_root kit:foregrip': -255.8,
-      'f2_root kit:laser_box': -233.4,
-      'f2_root kit:lpvo': -268.2,
-      'f2_root kit:suppressor': -492.6,
-      'f2_root kit:weapon_light': -289.0,
-      'f2_root weapon': -361.7,
-    },
-  },
   'mortar_team.glb': {
     fall: {
       'mtr_crew0_root weapon': -257.4,
@@ -3922,18 +3872,6 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
       'mtr_crew0_root weapon': -256.0,
       'mtr_crew1_root weapon': -286.3,
       'mtr_no3_root weapon': -276.0,
-    },
-  },
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root weapon': -145.6,
-      'sar1_root weapon': -153.5,
-      'sar2_root weapon': -128.7,
-    },
-    fallAlt: {
-      'sar0_root weapon': -310.5,
-      'sar1_root weapon': -312.2,
-      'sar2_root weapon': -312.1,
     },
   },
   // GH-2800: forward fall only; the corpse is its last frame. The rifle and its suppressor are still pushed into the ground at arm's length.
@@ -4123,18 +4061,6 @@ const WEAPON_TOP_ABOVE: RestDebt = {
       'gre2_root weapon': 268.3,
     },
   },
-  'inf_squad.glb': {
-    fall: {
-      'f0_root weapon': 403.3,
-      'f1_root weapon': 387.9,
-      'f2_root weapon': 426.7,
-    },
-    wreck: {
-      'f0_root weapon': 403.3,
-      'f1_root weapon': 387.9,
-      'f2_root weapon': 426.7,
-    },
-  },
   'mortar_team.glb': {
     fall: {
       'mtr_crew0_root weapon': 385.8,
@@ -4145,28 +4071,6 @@ const WEAPON_TOP_ABOVE: RestDebt = {
       'mtr_crew0_root weapon': 385.8,
       'mtr_crew1_root weapon': 367.6,
       'mtr_no3_root weapon': 369.2,
-    },
-  },
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root weapon': 517.1,
-      'sar1_root weapon': 515.2,
-      'sar2_root weapon': 517.1,
-    },
-    fallAlt: {
-      'sar0_root weapon': 425.9,
-      'sar1_root weapon': 425.9,
-      'sar2_root weapon': 423.3,
-    },
-    wreck: {
-      'sar0_root weapon': 517.1,
-      'sar1_root weapon': 515.2,
-      'sar2_root weapon': 517.1,
-    },
-    wreckAlt: {
-      'sar0_root weapon': 425.9,
-      'sar1_root weapon': 425.9,
-      'sar2_root weapon': 423.3,
     },
   },
   'sniper_team.glb': {
@@ -4186,28 +4090,6 @@ const WEAPON_TOP_ABOVE: RestDebt = {
   },
 };
 const WEAPON_REST_FLOATING: RestDebt = {
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root weapon': 49.4,
-      'sar1_root weapon': 47.4,
-      'sar2_root weapon': 49.4,
-    },
-    fallAlt: {
-      'sar0_root weapon': 78.3,
-      'sar1_root weapon': 78.3,
-      'sar2_root weapon': 75.7,
-    },
-    wreck: {
-      'sar0_root weapon': 49.4,
-      'sar1_root weapon': 47.4,
-      'sar2_root weapon': 49.4,
-    },
-    wreckAlt: {
-      'sar0_root weapon': 78.3,
-      'sar1_root weapon': 78.3,
-      'sar2_root weapon': 75.7,
-    },
-  },
 };
 const BODY_FLOATING: RestDebt = {
   'demo_squad.glb': {
@@ -4218,18 +4100,6 @@ const BODY_FLOATING: RestDebt = {
     wreck: {
       'demo_a_root': 72.1,
       'demo_b_root': 79.5,
-    },
-  },
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root': 60.9,
-      'sar1_root': 59,
-      'sar2_root': 60.9,
-    },
-    wreck: {
-      'sar0_root': 60.9,
-      'sar1_root': 59,
-      'sar2_root': 60.9,
     },
   },
   'ugv_recon_dog.glb': {
@@ -4249,39 +4119,6 @@ const BODY_FLOATING: RestDebt = {
   },
 };
 const KIT_SINK_UNDER: RestDebt = {
-  'inf_squad.glb': {
-    fall: {
-      'f0_root kit:battle_belt': -88.1,
-      'f0_root kit:groin': -150,
-      'f0_root kit:nvg_bino': -36,
-      'f0_root kit:nvg_mono': -25,
-      'f1_root kit:battle_belt': -62.6,
-      'f1_root kit:groin': -93.8,
-      'f1_root kit:nvg_bino': -39.3,
-      'f1_root kit:nvg_mono': -28.3,
-      'f2_root kit:battle_belt': -20.6,
-      'f2_root kit:groin': -55.3,
-      'f2_root kit:nvg_bino': -18.3,
-      'f2_root kit:nvg_mono': -7.3,
-      'f0_root joint:f0_hand_L': -31.3,
-      'f1_root joint:f1_hand_L': -38.9,
-      'f2_root joint:f2_hand_L': -7,
-    },
-    wreck: {
-      'f0_root kit:battle_belt': -7.9,
-      'f0_root kit:groin': -53.7,
-      'f0_root kit:nvg_bino': -36,
-      'f0_root kit:nvg_mono': -25,
-      'f1_root kit:groin': -24.6,
-      'f1_root kit:nvg_bino': -39.3,
-      'f1_root kit:nvg_mono': -28.3,
-      'f2_root kit:nvg_bino': -18.3,
-      'f2_root kit:nvg_mono': -7.3,
-      'f0_root joint:f0_hand_L': -29.6,
-      'f1_root joint:f1_hand_L': -38.9,
-      'f2_root joint:f2_hand_L': -7,
-    },
-  },
   'demo_squad.glb': {
     fall: {
       'demo_a_root kit:battle_belt': -1.8,
