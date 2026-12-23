@@ -120,7 +120,7 @@ import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRain
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
-import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
+import type { AimFootprint, AuraRingView, BeamReadback, CommandRing, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
 import { PRESET_SWITCHES, liveRendererOptions } from './preset-live';
@@ -1417,6 +1417,8 @@ export class ThreeRenderer implements Renderer {
    *  own comment for why this is NOT `hoverEntity`, which stays the hostile
    *  hover the cursor hinting and the projected-fire panel read. */
   rangeRingPreview = -1;
+  /** GH-2846: see `Renderer.commandRings`. Null (no officer selected, hovered or armed) leaves every ring as it was. */
+  commandRings: ReadonlyMap<number, CommandRing> | null = null;
   /** GH-113 / S-F: see `Renderer.aimFootprint`. The armed fire-support call's
    *  ring(s), per kind (`aimRingSpecs`), drawn in the overlay pass beside the
    *  refuge ring; `null` draws nothing. */
@@ -16787,7 +16789,16 @@ export class ThreeRenderer implements Renderer {
         const read = bleedFractionOf(this.sim, i);
         if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
       }
-      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
+      // GH-2846: a unit under an officer's command wears the same ring at a SELECTED ring's weight (0.95, 2.5 px) and its own
+      // 1x size, so it is told from a selected one (x1.25). It goes in the selected rings' batch: no new draw call. Amber is
+      // the neutral team slot, which is the HUD's --warn in every colour-vision set (the lead, 4 Oct 2026).
+      if (!selected && inside < 0 && !woundRung) {
+        const cmd = isOwnSide(side, this.viewer) ? this.commandRings?.get(i) : undefined;
+        const lifted =
+          cmd !== undefined &&
+          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[cmd === 'noSight' ? 2 : colorSlot(side, this.viewer)]);
+        if (!lifted) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
+      }
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a

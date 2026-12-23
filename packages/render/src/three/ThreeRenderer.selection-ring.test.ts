@@ -302,3 +302,68 @@ describe('team ring and contact marks (GH-346)', () => {
     expect(hostileFills()).toBe(0);
   });
 });
+
+// GH-2846 (officers S10b, the lead, 4 Oct 2026): the rings of whom an officer commands stand out while he is selected.
+describe('command rings (GH-2846)', () => {
+  const withTeam = () => {
+    const w = setUp();
+    const team: { key: number }[] = [];
+    const batch = w.priv.teamRing;
+    const real = batch.push.bind(batch);
+    vi.spyOn(batch, 'push').mockImplementation((p, sampleY, key) => {
+      team.push({ key: key ?? -1 });
+      return real(p, sampleY, key);
+    });
+    return { ...w, teamKeys: () => team.map((t) => t.key), frame: () => { team.length = 0; w.draw(); } };
+  };
+  it('a lifted unit draws at selected weight in team colour, at its own 1x size, in place of its faint ring', () => {
+    const w = withTeam();
+    w.renderer.commandRings = new Map([[w.a, 'lifted'], [w.tank, 'lifted']]);
+    w.frame();
+    expect(w.keys).toEqual([w.a, w.tank]);
+    expect(w.pushed[0].radiusTiles).toBe(SELECTION_RING.radiusTiles[ringClassOf(w.sim.unitTypes[w.rifles])]);
+    expect(w.pushed[1].alongTiles).toBe(ELLIPSE_BY_TYPE.mbt_lavi.along);
+    expect(w.pushed.map((p) => p.color)).toEqual([cachedHexToLinear(TEAM[0]), cachedHexToLinear(TEAM[0])]);
+    expect(w.teamKeys()).toEqual([w.b]);
+    expect(w.ellipse).not.toHaveBeenCalled();
+  });
+  it('a gun he cannot see for wears the amber (the neutral slot, the HUD\'s --warn), never the hostile red', () => {
+    const w = withTeam();
+    w.renderer.commandRings = new Map([[w.b, 'noSight']]);
+    w.frame();
+    expect(w.keys).toEqual([w.b]);
+    expect(w.pushed[0].color).toEqual(cachedHexToLinear(TEAM[2]));
+  });
+  it('a selected unit keeps its selected ring, one in a building gets none, and nobody is lifted without an officer', () => {
+    const w = withTeam();
+    w.renderer.selection = [w.a];
+    w.renderer.commandRings = new Map([[w.a, 'noSight'], [w.inside, 'lifted']]);
+    w.frame();
+    expect(w.keys).toEqual([w.a]);
+    expect([w.pushed[0].radiusTiles, w.pushed[0].color]).toEqual([SELECTION_RING.radiusTiles.foot * SELECTED, cachedHexToLinear(TEAM[0])]);
+    w.renderer.selection = [];
+    w.renderer.commandRings = null;
+    w.frame();
+    expect([w.pushed.length, w.teamKeys()]).toEqual([0, [w.a, w.b, w.tank]]);
+  });
+  it('never marks a unit that is not the viewer\'s own', () => {
+    const w = withTeam();
+    const foe = w.sim.spawn(w.rifles, 1, fx.from(4.5), fx.from(14.5));
+    w.renderer.snapshot();
+    w.renderer.snapshot();
+    w.priv.isVisible = () => true;
+    w.renderer.commandRings = new Map([[foe, 'lifted']]);
+    w.frame();
+    expect(w.pushed).toHaveLength(0);
+    expect(w.teamKeys()).toContain(foe);
+  });
+  it('a batch with no room left falls back to the faint ring, not to nothing', () => {
+    const w = withTeam();
+    const small = new SelectionRingBatch({ capacity: 1, resolveShadow: () => [0, 0, 0] });
+    (w.priv as unknown as { selectionRing: SelectionRingBatch }).selectionRing = small;
+    w.renderer.commandRings = new Map([[w.a, 'lifted'], [w.b, 'lifted']]);
+    w.frame();
+    expect([small.count, w.teamKeys()]).toEqual([1, [w.b, w.tank]]);
+    small.dispose();
+  });
+});

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import { Sim, fx, unitTypeFromJson, type Command, type UnitTypeJson } from '@lions/sim';
-import { AFFECTS_FOOT, AFFECTS_VEHICLE, PLAIN_SUPP_DECAY, officerChipFacts, officerCovers, officerFacts, officerInfoFrom, officerTipParams, officersOf, shownOfficer } from '../ui/officer-facts';
+import { AFFECTS_FOOT, AFFECTS_VEHICLE, PLAIN_SUPP_DECAY, commandRings, officerChipFacts, officerCovers, officerFacts, officerInfoFrom, officerTipParams, officersOf, shownOfficer } from '../ui/officer-facts';
 import { SMOKE_COOLDOWN_TICKS, SMOKE_REACH_SQ_TILES, createOfficerOrders, createOfficerWatch, createSmokeClock, smokeLine, type PriorityDesk } from './officer-orders';
 
 // GH-2845: the SHIPPED officers in a real sim. Expected values are literals.
@@ -181,7 +181,7 @@ describe('the priority call', () => {
     const r = rig(sim, { desk: desk({ canPriorityCall: () => false }) });
     r.o.press(0);
     expect(r.o.aim(12, 10)).toBeNull();
-    expect(r.o.aim(45, 45)).toEqual({ text: 'No sight from Sagi', refused: true });
+    expect(r.o.aim(45, 45)).toEqual({ text: 'No sight from Sagi', refused: true, noSight: true });
     r.o.spend(45, 45);
     expect(r.sent).toEqual([]);
     expect(r.notes).toContain('<b>Priority call refused:</b> Sagi cannot see that point');
@@ -278,4 +278,47 @@ describe('smoke and bound', () => {
 it('the sim type of every shipped officer parses', () => {
   expect([...INFO.keys()].sort()).toEqual(['officer_armour', 'officer_engineer', 'officer_fires', 'officer_infantry']);
   for (const id of INFO.keys()) expect(unitTypeFromJson(units[id as keyof typeof units] as unknown as UnitTypeJson).isOfficer).toBe(true);
+});
+
+describe('whose rings stand out (GH-2846)', () => {
+  const rings = (m: ReadonlyMap<number, string> | null): [number, string][] | null => (m === null ? null : [...m].sort((a, b) => a[0] - b[0]));
+  it('whom an officer covers, never himself, never another officer, and nobody when none is asked about', () => {
+    // Maya reaches 5 tiles on foot: a squad inside, one outside, Dalia inside.
+    const { sim, ids: [maya, near, , dalia] } = field(['officer_infantry', 10, 10], ['inf_squad', 14, 10], ['inf_squad', 16, 10], ['officer_engineer', 11, 11]);
+    expect(officerCovers(sim, maya, dalia)).toBe(true);
+    expect(rings(commandRings(sim, [maya]))).toEqual([[near, 'lifted']]);
+    expect(commandRings(sim, [])).toBeNull();
+    sim.state.alive[maya] = 0;
+    expect(commandRings(sim, [maya])).toBeNull();
+  });
+  it('a gun is lifted where the observer sees its target, amber where he does not, and plain with no target', () => {
+    const { sim, ids: [sagi, sees, blind, idle, foot] } = field(['officer_fires', 10, 10], ['mortar_team', 9, 10], ['mortar_team', 9, 12], ['mortar_team', 9, 14], ['inf_squad', 11, 10]);
+    const foe = sim.addUnitType(units.militia_cell as unknown as UnitTypeJson);
+    const by = sim.spawn(foe, 1, fx.from(14), fx.from(10));
+    const far = sim.spawn(foe, 1, fx.from(44), fx.from(44));
+    sim.state.curTarget[sees] = by;
+    sim.state.curTarget[blind] = far;
+    sim.state.curTarget[idle] = -1;
+    sim.state.curTarget[foot] = by;
+    expect(rings(commandRings(sim, [sagi]))).toEqual([[sees, 'lifted'], [blind, 'noSight']]);
+  });
+  it('with smoke and bound armed, only the hulls that will lay smoke', () => {
+    const { sim, ids: [ronen, a, b] } = field(['officer_armour', 20, 20], ['mbt_lavi', 22, 20], ['mbt_lavi', 24, 20]);
+    const r = rig(sim, { ready: (i) => i !== b });
+    expect(r.o.lifting()).toEqual({ officer: -1, smoking: null });
+    expect(rings(commandRings(sim, [ronen]))).toEqual([[a, 'lifted'], [b, 'lifted']]);
+    r.o.activate('smoke_and_bound');
+    const lift = r.o.lifting();
+    expect(lift).toEqual({ officer: ronen, smoking: [ronen, a] });
+    expect(rings(commandRings(sim, [ronen], lift.officer, lift.smoking ?? []))).toEqual([[a, 'lifted']]);
+    r.o.disarm();
+    expect(r.o.lifting()).toEqual({ officer: -1, smoking: null });
+  });
+  it('the armed call\'s tip is marked as his limit, so the HUD draws it amber', () => {
+    const { sim } = field(['officer_fires', 10, 10]);
+    const r = rig(sim, { desk: { intel: 750, priorityCallCost: 0, priorityCallCooldown: 0, canPriorityCall: () => false } });
+    r.o.activate('call_strike');
+    expect(r.o.aim(44, 44)).toMatchObject({ refused: true, noSight: true });
+    expect(r.o.aim(12, 10)).toBeNull();
+  });
 });

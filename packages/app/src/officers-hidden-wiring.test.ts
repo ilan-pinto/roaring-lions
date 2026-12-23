@@ -25,6 +25,12 @@ describe('officers are hidden (GH-298 S9b)', () => {
     for (const l of raw) expect(l).toMatch(/sandboxDockIds\.has\(u\.id\)|!isOfficerUnit\(u\)/);
   });
 
+  it('main.ts lifts rings for the officer selected, under the pointer or with an order armed, and only where one is fielded (GH-2846)', () => {
+    const src = main.join('\n');
+    expect(src).toMatch(/if \(sim\.officersLive\) \{\n\s+const lift = officerOrders\.lifting\(\);\n\s+const shown = officersOf\(sim, me\)\.filter\(\(o\) => o === hf \|\| o === lift\.officer \|\| renderer\.selection\.includes\(o\)\);\n\s+renderer\.commandRings = /);
+    expect(src).toContain('warn: officerAim.noSight');
+  });
+
   it('a camp mission fetches no officer art for the dock, even with every gate open', () => {
     const got = deferredBuildables(Object.values(units), new Set(), () => true);
     expect(got.has('demo_tzav')).toBe(true);

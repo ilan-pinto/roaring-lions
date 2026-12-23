@@ -70,6 +70,22 @@ describe('the HUD with an officer on the field', () => {
     const behind = mix(rgb(ramps.shadow.colors[1]), [1, 1, 1], panel);
     expect((lum(text) + 0.05) / (lum(behind) + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
+  it('draws his "no sight" tip in amber and any other refusal in red (GH-2846)', () => {
+    const { sim, squad } = world();
+    const host = document.createElement('div');
+    document.body.append(host);
+    const hud = new Hud(host, {
+      sim, getSelection: () => [squad], getMission: () => null, hoverStructure: () => -1, hoverEntity: () => -1, gameVersion: '0.1',
+      commander: { shai: { name: 'Shai Hammai', plate: 'Hammai', rank: 'Captain', stars: 2 }, idit: { name: 'Idit Zohar', plate: 'Zohar' } },
+    });
+    const tone = (line: { text: string; bad: boolean; warn?: boolean }): string | undefined => {
+      hud.showWorksTip([line], 0, 0);
+      return host.querySelector('.rl-works-tip > div')?.className;
+    };
+    expect(tone({ text: 'a', bad: true, warn: true })).toBe('rl-warn');
+    expect(tone({ text: 'b', bad: true })).toBe('rl-bad-text');
+    expect(tone({ text: 'c', bad: false })).toBe('');
+  });
   it('says on a covered unit\'s card whose command it is under', () => {
     const { sim, squad, maya } = world();
     const facts = { under: 'Maya', recovering: false, working: false, spottedBy: null, digTicks: 0, dugIn: false };

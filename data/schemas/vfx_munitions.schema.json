@@ -20,9 +20,9 @@
       "additionalProperties": { "$ref": "#/$defs/class_id" }
     },
     "support": {
-      "description": "Fire-support kind (`FIRE_SUPPORT_KINDS`) -> class. Its reach is the sim's own FIRE_SUPPORT row's splash, read at runtime.",
+      "description": "Fire-support kind (`FIRE_SUPPORT_KINDS`, and the fires officer's `priority_call`) -> class. Its reach is the sim's own FIRE_SUPPORT row's splash, read at runtime.",
       "type": "object",
-      "propertyNames": { "enum": ["air_strike", "mortar_barrage"] },
+      "propertyNames": { "enum": ["air_strike", "mortar_barrage", "priority_call"] },
       "additionalProperties": { "$ref": "#/$defs/class_id" }
     },
     "charge": {

@@ -178,7 +178,8 @@
   },
   "support": {
     "air_strike": "air_strike",
-    "mortar_barrage": "mortar"
+    "mortar_barrage": "mortar",
+    "priority_call": "air_strike"
   },
   "charge": {
     "placed_charge": "demolition"

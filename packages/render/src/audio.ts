@@ -9,7 +9,7 @@
 // from the sim's seeded streams — audio must never influence determinism
 // (ART_PIPELINE §5).
 
-import { FS_AIR_STRIKE, FS_MORTAR_BARRAGE, WEAPON_CLASS, type Sim, type SimEvent } from '@lions/sim';
+import { FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_PRIORITY_CALL, WEAPON_CLASS, type Sim, type SimEvent } from '@lions/sim';
 import { buildRadioChain, scheduleSquelch, type RadioChain, type Squelch } from './radio';
 import { isOwnSide } from './relation';
 import { EngineVoices, type EngineSpec, type EngineState, type EngineVariantId } from './engines';
@@ -64,7 +64,11 @@ export interface AudioSet {
 export const AUDIO_SUPPORT_PROFILES: Readonly<Record<string, number>> = {
   air_strike: FS_AIR_STRIKE,
   mortar_barrage: FS_MORTAR_BARRAGE,
+  priority_call: FS_PRIORITY_CALL,
 };
+
+/** GH-2846: is this strike a bomb? The air strike's, whoever called it: the fires officer's priority call drops the same one. */
+const isBomb = (profile: number): boolean => profile === FS_AIR_STRIKE || profile === FS_PRIORITY_CALL;
 
 export interface MusicTrack {
   file: string;
@@ -2397,7 +2401,7 @@ export class BattleAudio {
 
   /** A strike with no recording: a low thump and a rumble, heavier for a bomb. */
   private synthStrike(profile: number, wx: number, wy: number): void {
-    const air = profile === FS_AIR_STRIKE;
+    const air = isBomb(profile);
     if (!placement(wx - this.listener.x, wy - this.listener.y, air ? 40 : AUDIBLE_TILES).audible) return;
     this.tone(air ? 48 : 70, air ? 0.9 : 0.45, air ? 'sine' : 'triangle', air ? 0.12 : 0.08);
     this.noise(air ? 0.7 : 0.35, air ? 220 : 320, air ? 0.08 : 0.05);
@@ -2431,7 +2435,7 @@ export class BattleAudio {
         // GH-782: a bomb or a barrage round is a blast a death call should wait out.
         x = e.x / 65536;
         y = e.y / 65536;
-        const air = e.profile === FS_AIR_STRIKE;
+        const air = isBomb(e.profile);
         w = air ? BLAST_WEIGHT.airStrike : BLAST_WEIGHT.barrageRound;
         radius = this.sets.get(this.strikeByProfile.get(e.profile) ?? this.strikeDefault ?? '')?.radius ?? (air ? 40 : AUDIBLE_TILES);
       } else continue;

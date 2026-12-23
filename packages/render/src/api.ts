@@ -243,6 +243,9 @@ export interface OpenScatter {
  */
 export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow';
 
+/** GH-2846: how a commanded unit's ground ring stands out (`Renderer.commandRings`). */
+export type CommandRing = 'lifted' | 'noSight';
+
 /**
  * The ring(s) under an armed fire-support cursor (GH-113, S-F Task 1). `x`/`y`
  * the ground point the click would land on, `radius` the outer footprint in
@@ -998,6 +1001,12 @@ export interface Renderer {
    *  has no range-envelope redesign and ignores this, exactly as it ignores
    *  `objectiveZones` above. `main.ts` writes it unconditionally. */
   rangeRingPreview?: number;
+  /** GH-2846 (officers S10b): whose ground ring stands out, by entity id, while a field commander is selected or hovered or
+   *  one of his orders is armed. `'lifted'`: under his command, the unit's own ring at a selected ring's weight and its own
+   *  size. `'noSight'`: a gun whose target its observer cannot see, the same ring in amber. The app decides who
+   *  (`officer-facts.ts`'s `commandRings`) and writes it every frame; absent or `null` draws every ring as before. Only the
+   *  viewer's own units on open ground are ever marked, and never one that is selected. */
+  commandRings?: ReadonlyMap<number, CommandRing> | null;
   /** GH-113 / S-F: the armed fire-support call's footprint under the cursor, in
    *  tiles -- `x`/`y` the ground point the click would land on, `radius` the
    *  outer footprint (the strike's splash, the barrage's reach, the smoke

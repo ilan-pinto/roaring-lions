@@ -274,7 +274,7 @@ import { rosterLanguages, voiceClassOf } from './voice/lines';
 import { VoiceRuntime, voicePlaceholderOn } from './voice/voice-runtime';
 import { createOfficerOrders, createOfficerWatch, createSmokeClock, type OfficerOrders } from './input/officer-orders';
 import { officerCard, type OfficerOrderId } from './ui/officer-card';
-import { officerChipFacts, officerDown, officerFacts, officerInfoFrom, officerTipParams, officersOf, shownOfficer } from './ui/officer-facts';
+import { commandRings, officerChipFacts, officerDown, officerFacts, officerInfoFrom, officerTipParams, officersOf, shownOfficer } from './ui/officer-facts';
 import { medicCallInputs, type AnnounceInput } from './voice/announce';
 import { roeNotice } from './ui/roe-notice';
 import {
@@ -8261,9 +8261,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   updateWorks(hs, pp.ground.x, pp.ground.y);
   // GH-2845: what an officer's armed order would do at this point, beside the pointer (the field works' own tooltip).
   const officerAim = officerOrders.aim(pp.x, pp.y);
-  if (officerAim !== null) hud.showWorksTip([{ text: officerAim.text, bad: officerAim.refused }], lastCursor.x, lastCursor.y);
+  if (officerAim !== null) hud.showWorksTip([{ text: officerAim.text, bad: officerAim.refused, warn: officerAim.noSight }], lastCursor.x, lastCursor.y);
   else if (officerAimShown) hud.showWorksTip(null, 0, 0);
   officerAimShown = officerAim !== null;
+  // GH-2846: whom he commands stands out on the ground while he is selected, under the pointer, or has an order armed.
+  if (sim.officersLive) {
+    const lift = officerOrders.lifting();
+    const shown = officersOf(sim, me).filter((o) => o === hf || o === lift.officer || renderer.selection.includes(o));
+    renderer.commandRings = lift.smoking === null ? commandRings(sim, shown) : commandRings(sim, shown, lift.officer, lift.smoking);
+  }
 
   // GH-113 / S-F: the armed call's footprint under the cursor -- the same
   // point the click would spend it on (`supportAim`, the pointerPoint rule,

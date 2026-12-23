@@ -106,6 +106,8 @@ export type OfficerArm = { readonly order: 'call_strike' } | { readonly order: '
 export interface OfficerAimTip {
   readonly text: string;
   readonly refused: boolean;
+  /** GH-2846: he cannot see the point. Amber, as the lead ruled (4 Oct 2026): it is his limit, not an enemy's mark. */
+  readonly noSight?: boolean;
 }
 
 export interface OfficerOrders {
@@ -116,6 +118,8 @@ export interface OfficerOrders {
   activate(id: OfficerOrderId): void;
   /** Put it down, sending nothing. True when one was armed. */
   disarm(): boolean;
+  /** GH-2846: whose order is armed (-1 with none), and the hulls that will lay smoke while the screen is being placed. */
+  lifting(): { readonly officer: number; readonly smoking: readonly number[] | null };
   /** Spend a map click. False when nothing is armed. */
   spend(x: number, y: number): boolean;
   aim(x: number, y: number): OfficerAimTip | null;
@@ -214,6 +218,7 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
       if (id !== undefined) activate(id);
     },
     disarm: putDown,
+    lifting: () => ({ officer: owner, smoking: arm?.order === 'smoke_and_bound' ? ready(owner) : null }),
     spend(x, y) {
       if (arm === null) return false;
       const o = owner;
@@ -272,7 +277,7 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
       if (arm === null || officerDown(sim, owner)) return null;
       if (arm.order === 'call_strike') {
         const seen = sim.canObserve(owner, fx.from(x), fx.from(y));
-        return seen ? null : { text: t('hud.officer.aim.noSight', { name: deps.info(owner)?.short ?? '' }), refused: true };
+        return seen ? null : { text: t('hud.officer.aim.noSight', { name: deps.info(owner)?.short ?? '' }), refused: true, noSight: true };
       }
       if (arm.smokeAt !== null) {
         const bad = badGround(x, y);

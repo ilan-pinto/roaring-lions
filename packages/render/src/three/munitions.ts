@@ -87,7 +87,7 @@ export interface MunitionClassRow {
   ragdoll_push?: { horizontal_m_s: number; up_m_s: number };
 }
 
-export type SupportMunitionKind = 'air_strike' | 'mortar_barrage';
+export type SupportMunitionKind = 'air_strike' | 'mortar_barrage' | 'priority_call';
 
 export interface MunitionsTable {
   classes: Partial<Record<MunitionClassId, MunitionClassRow>>;
@@ -120,6 +120,8 @@ export function ragdollPushForWeapon(weaponId: string | undefined, t: MunitionsT
 /** The latch keys a killer's last act is stored under when it was not a `fire` event (a weapon id is its own key). */
 export const LATCH_AIR_STRIKE = 'support:air_strike';
 export const LATCH_MORTAR_BARRAGE = 'support:mortar_barrage';
+/** GH-2846: the fires officer's priority call (`FS_PRIORITY_CALL`): the air strike's own bomb, called by a man who sees the point. */
+export const LATCH_PRIORITY_CALL = 'support:priority_call';
 export const LATCH_PLACED_CHARGE = 'charge:placed_charge';
 
 /** Per support kind: the latch key its kills are stored under, and the sim's `callStrike.profile` index (COPIED from
@@ -128,10 +130,12 @@ export const LATCH_PLACED_CHARGE = 'charge:placed_charge';
 export const SUPPORT_LATCH: Record<SupportMunitionKind, string> = {
   air_strike: LATCH_AIR_STRIKE,
   mortar_barrage: LATCH_MORTAR_BARRAGE,
+  priority_call: LATCH_PRIORITY_CALL,
 };
 export const SUPPORT_PROFILE: Record<SupportMunitionKind, number> = {
   air_strike: 0,
   mortar_barrage: 1,
+  priority_call: 3,
 };
 
 /** The support kind a `strike` event's profile is, or null for a profile this table does not know (a smoke round raises

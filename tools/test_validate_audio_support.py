@@ -341,7 +341,7 @@ def main():
     if not {"strike", "flyby", "incoming"} <= events:
         bad.append("shipped support sets")
     claimed = {p for s in shipped["sets"].values() if s["event"] in ("strike", "flyby") for p in s.get("profiles", [])}
-    print(f"{'ok  ' if claimed == mod.KNOWN_PROFILES else 'FAIL'} both profiles have a strike or flyby set -- {sorted(claimed)}")
+    print(f"{'ok  ' if claimed == mod.KNOWN_PROFILES else 'FAIL'} every profile has a strike or flyby set -- {sorted(claimed)}")
     if claimed != mod.KNOWN_PROFILES:
         bad.append("profile coverage")
 

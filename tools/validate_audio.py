@@ -66,7 +66,7 @@ Checks (all fail the build):
   13. SUPPORT  -- the fire-support sounds (GH-782). Events `strike` (the sim's),
                   `flyby` and `incoming` (a support plan's aircraft pass and the
                   whistle before a known round; not sim events). `profiles`
-                  (`air_strike`, `mortar_barrage`; `smoke_screen` refused by
+                  (`air_strike`, `mortar_barrage`, `priority_call`; `smoke_screen` refused by
                   name) only on those three; a `strike` set without it is the
                   default, `flyby` and `incoming` must name theirs; one profile
                   claimed twice on one event fails; `weapon_classes` is refused
@@ -163,7 +163,7 @@ KNOWN_WEAPON_CLASSES = {
 # `smoke_screen` is refused by name: the sim never raises `strike` for a smoke
 # round, so a set keyed on it could never play. `drone_sweep` is not a profile.
 SUPPORT_EVENTS = {"strike", "flyby", "incoming"}
-KNOWN_PROFILES = {"air_strike", "mortar_barrage"}
+KNOWN_PROFILES = {"air_strike", "mortar_barrage", "priority_call"}
 RADIUS_MAX_TILES = 48
 ALLOWED_EXT = {".ogg", ".m4a", ".mp3"}
 MAX_BYTES = 512 * 1024      # a battlefield one-shot has no business being bigger

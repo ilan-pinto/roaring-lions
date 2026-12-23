@@ -13,8 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Sim, SimEvent } from '@lions/sim';
-import { BLAST_WEIGHT, BattleAudio, blastEnergy, placement, type AudioManifest, type AudioSet } from './audio';
+import { FIRE_SUPPORT, type Sim, type SimEvent } from '@lions/sim';
+import { AUDIO_SUPPORT_PROFILES, BLAST_WEIGHT, BattleAudio, blastEnergy, placement, type AudioManifest, type AudioSet } from './audio';
 import { jetStartMs, planEndMs, roundCount, roundImpactMs, whistleStartMs } from './support-voices';
 import { makeSupportAirPlan, planSpanMs, supportAirPose } from './three/support-air';
 import audioManifest from '../../../data/audio.json';
@@ -300,6 +300,19 @@ describe('a strike event is voiced by the set that claims its profile', () => {
     // Pitch jitter: a bomb's +-0.06.
     expect(bomb.playbackRate.value).toBeGreaterThanOrEqual(0.94);
     expect(bomb.playbackRate.value).toBeLessThanOrEqual(1.06);
+  });
+
+  it('a priority call sounds as the bomb it is, not as a barrage round (GH-2846)', async () => {
+    const { audio, ctx } = await ready();
+    audio.onEvents([strike(3, 50, 20)], fakeSim(1)); // 30 tiles off: only the bomb's 40-tile reach carries it
+    expect(clips(ctx).map(fileOf).map((f) => f.includes('/strike_impact/'))).toEqual([true]);
+    // A death call waits it out for as long as it does a bomb.
+    expect((audio as unknown as { blasts: { w: number }[] }).blasts.map((b) => b.w)).toEqual([1]);
+  });
+
+  it('every strike the sim can land has a name a set can claim (GH-2846)', () => {
+    const named = new Set(Object.values(AUDIO_SUPPORT_PROFILES));
+    expect(FIRE_SUPPORT.flatMap((p, i) => (p.payload === 'he' && !named.has(i) ? [i] : []))).toEqual([]);
   });
 
   it('a bomb 30 tiles away is still heard (radius_tiles 40), a barrage round that far is not (the default 26)', async () => {

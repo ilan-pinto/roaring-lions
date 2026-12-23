@@ -7,7 +7,7 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, fx } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_PRIORITY_CALL, fx } from '@lions/sim';
 import { munitionHitStopMs, munitionLightSpec, munitionShake } from './blast-spec';
 import {
   FIREBALL_DURATION_MS,
@@ -316,9 +316,24 @@ describe('the ragdoll push per class (GH-1223)', () => {
   it('every support kind has its own latch and profile, and the profile copy matches tuning.ts', () => {
     expect(SUPPORT_PROFILE.air_strike).toBe(FS_AIR_STRIKE);
     expect(SUPPORT_PROFILE.mortar_barrage).toBe(FS_MORTAR_BARRAGE);
+    expect(SUPPORT_PROFILE.priority_call).toBe(FS_PRIORITY_CALL);
     expect(supportKindForProfile(FS_AIR_STRIKE)).toBe('air_strike');
     expect(supportKindForProfile(FS_MORTAR_BARRAGE)).toBe('mortar_barrage');
     expect(new Set(Object.values(SUPPORT_LATCH)).size).toBe(Object.keys(SUPPORT_LATCH).length);
+  });
+  it('every strike the sim can land has a kind here, and the priority call kills as the bomb it is (GH-2846)', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      // The sim raises no `strike` for a smoke round; every other row lands one.
+      const unknown = FIRE_SUPPORT.flatMap((p, i) => (p.payload === 'he' && supportKindForProfile(i) === null ? [i] : []));
+      expect(unknown).toEqual([]);
+      expect(err).not.toHaveBeenCalled();
+      expect(supportKindForProfile(3)).toBe('priority_call');
+      expect(ragdollPushForKill('support:priority_call')).toEqual({ horizontalMS: 5.0, upMS: 2.8 });
+      expect(munitionForSupport('priority_call', 2)).toEqual({ cls: 'air_strike', splash: 2 });
+    } finally {
+      err.mockRestore();
+    }
   });
   it('heavier classes push harder than the default and than the class below', () => {
     const h = (c: MunitionClassId): number => ragdollPushFor(c).horizontalMS;

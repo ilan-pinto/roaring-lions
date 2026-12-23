@@ -120,13 +120,44 @@ export function officerCovers(sim: Sim, o: number, i: number): boolean {
   );
 }
 
+/** Is unit `i` a gun or mortar of `o`'s side with something to fire at? */
+function gunHasTarget(sim: Sim, o: number, i: number): boolean {
+  const st = sim.state;
+  if (st.alive[i] !== 1 || st.side[i] !== st.side[o]) return false;
+  const target = st.curTarget[i];
+  return target >= 0 && st.alive[target] === 1 && sim.unitTypes[st.typeIdx[i]].weapons.some((w) => w.isIndirect);
+}
+
 /** Does observer `o` see what unit `i`'s indirect weapon is firing at? */
 export function officerSpots(sim: Sim, o: number, i: number): boolean {
   const st = sim.state;
-  if (sim.unitTypes[st.typeIdx[o]].observerScatter === null || st.alive[i] !== 1 || st.side[i] !== st.side[o]) return false;
-  const target = st.curTarget[i];
-  if (target < 0 || st.alive[target] !== 1 || !sim.unitTypes[st.typeIdx[i]].weapons.some((w) => w.isIndirect)) return false;
-  return sim.canObserve(o, st.posX[target], st.posY[target]);
+  if (sim.unitTypes[st.typeIdx[o]].observerScatter === null || !gunHasTarget(sim, o, i)) return false;
+  return sim.canObserve(o, st.posX[st.curTarget[i]], st.posY[st.curTarget[i]]);
+}
+
+/**
+ * GH-2846: whose ground rings stand out while the officers in `shown` are selected, hovered or have an order armed (the
+ * lead's rulings M-1 and M-9, 4 Oct 2026). Whom an officer covers is lifted. For an observer it is every own gun with a
+ * target: lifted where he sees it, amber where he does not. While smoke and bound is armed, `smoking` is the hulls that will
+ * lay it, and they alone are lifted for `smoker`. No officer is ever marked, and null means nobody is asking.
+ */
+export function commandRings(sim: Sim, shown: readonly number[], smoker = -1, smoking: readonly number[] = []): Map<number, 'lifted' | 'noSight'> | null {
+  const up = shown.filter((o) => !officerDown(sim, o));
+  if (up.length === 0) return null;
+  const out = new Map<number, 'lifted' | 'noSight'>();
+  for (const o of up) {
+    if (o === smoker) {
+      for (const i of smoking) out.set(i, 'lifted');
+      continue;
+    }
+    const observer = sim.unitTypes[sim.state.typeIdx[o]].observerScatter !== null;
+    for (let i = 0; i < sim.entityCount; i++) {
+      if (officerCovers(sim, o, i) || (observer && officerSpots(sim, o, i))) out.set(i, 'lifted');
+      else if (observer && gunHasTarget(sim, o, i) && !out.has(i)) out.set(i, 'noSight');
+    }
+  }
+  for (const i of [...out.keys()]) if (sim.unitTypes[sim.state.typeIdx[i]].isOfficer) out.delete(i);
+  return out;
 }
 
 /** Own vehicles near `o` that carry smoke, himself included: smoke and bound's party. */

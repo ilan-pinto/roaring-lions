@@ -1488,7 +1488,7 @@ export class Hud {
 
   /** Field works placement tooltip (GH-277): `lines` are plain text, `bad` marks a refusal;
    *  null hides it. Placed beside the cursor, per frame, like `placeFire`. */
-  showWorksTip(lines: readonly { text: string; bad: boolean }[] | null, x: number, y: number): void {
+  showWorksTip(lines: readonly { text: string; bad: boolean; warn?: boolean }[] | null, x: number, y: number): void {
     if (lines === null || lines.length === 0) {
       this.worksTip.style.display = 'none';
       return;
@@ -1498,7 +1498,8 @@ export class Hud {
         ...lines.map((l) => {
           const d = document.createElement('div');
           d.textContent = l.text;
-          if (l.bad) d.className = 'rl-bad-text';
+          if (l.warn === true) d.className = 'rl-warn';
+          else if (l.bad) d.className = 'rl-bad-text';
           return d;
         })
       );

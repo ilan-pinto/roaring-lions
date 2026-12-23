@@ -739,7 +739,8 @@
     "strike_impact": {
       "event": "strike",
       "profiles": [
-        "air_strike"
+        "air_strike",
+        "priority_call"
       ],
       "gain": 1.5,
       "radius_tiles": 40,
