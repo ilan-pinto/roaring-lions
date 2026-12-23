@@ -4223,7 +4223,13 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // qarn_hadid_3 +8 (229 -> 237), wadi_halam_2 +10 (190 -> 200), wadi_halam_3 +20 (170 -> 190), wadi_halam_5 +20 (180 -> 200). Stars (113) did not move. Was 11174. `CAMPAIGN_CREDITS` (packages/economy, the server's
 // day cap on campaign credits) moves with it, 11174 -> 11171: `tools/src/campaign_credits.test.ts` ties the two.
 // Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (jurf_nadi_3 55 -> 52, fastest 211 s; jurf_nadi_4 49 -> 48, fastest 195 s); no floor was raised.
-const LADDER_CREDITS = 11171;
+// GH-2962 with GH-2990 (2026-12-23, a vehicle drives round a parked vehicle, drives through it if it must, and never stops inside one): +22, 11171 -> 11193, the printed
+// per-mission credits of a full playtest on the joint branch (7e3197fa1, seed 424242) against its dev parent (80d45b60f). Four missions move, and the pin is these four DIFFERENCES,
+// not the sum: beit_sahwan_breach +20 (180 -> 200), beit_sahwan_3_clearance -5 (285 -> 280), deir_amun_3_subterranean +5 (250 -> 255), qarn_hadid_3_clearance +2 (237 -> 239).
+// Every other mission's credits line is the parent's. No win count moved and stars (113) did not move. Was 11171. `CAMPAIGN_CREDITS` moves with it, 11171 -> 11193.
+// The branch's dev parent is older than GH-2829 (beit_sahwan_4 +56, 11227 on dev): on a refreshed branch the same four differences are expected on top of dev's sum (11249), and
+// that is read from a full playtest of the refreshed head, not added up here.
+const LADDER_CREDITS = 11193;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
