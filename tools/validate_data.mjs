@@ -11,7 +11,7 @@
 //   data/maps/**     against data/schemas/map.schema.json, plus grid
 //                    dimensions and marker/zone bounds
 //   data/tutorial/** against data/schemas/tutorial.schema.json, plus every predicate's
-//                    trigger, objective and unit names in tools/validate_tutorial_refs.mjs (GH-2454)
+//                    trigger, objective, unit and zone names in tools/validate_tutorial_refs.mjs (GH-2454)
 //   data/doctrines/*.json against data/schemas/doctrine.schema.json, plus the
 //                    menu and budget rules in tools/validate_doctrine.mjs (picks/ skipped: it is not a base)
 //   data/doctrines/picks/** against data/schemas/doctrine_pick.schema.json (GH-1383), plus P1-P10 in
@@ -1148,11 +1148,11 @@ const garrisonableSymbols = new Set(
       failures.push(`${rel(file)}: mission "${tu.mission}" is not a mission in data/missions`);
       continue;
     }
-    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file)));
     const map = mapsById.get(mission.map?.file);
+    const zoneNames = new Set(Object.keys(map?.zones ?? {}));
+    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file), zoneNames));
     if (!map) continue; // already reported by the mission cross-check above
     const markerNames = new Set(Object.keys(map.markers ?? {}));
-    const zoneNames = new Set(Object.keys(map.zones ?? {}));
     for (const step of tu.steps ?? []) {
       const marker = step.focus?.marker;
       if (marker && !markerNames.has(marker)) {
