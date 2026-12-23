@@ -7624,18 +7624,43 @@ fieldset.rl-sandbox__sides {
   flex-direction: column;
   gap: var(--s2);
   flex-shrink: 0;
-  padding-block: var(--s2);
-  background: var(--panel-bg-solid);
+  /* The soft edge: the top of the row fades in from nothing, so a line scrolling under it goes out gradually and the eye
+     reads "there is more under this" rather than "the page ends here". */
+  padding-block: var(--s4) var(--s2);
+  background: linear-gradient(to bottom, transparent, var(--panel-bg-solid) var(--s4));
 }
 /* GH-3102: a short bay at large text. At 1280x720 with the largest text size the bay is about 18 rem high, and the picture,
    a three-line name in the display size and the row above already need more: the row then covered the name until the
    player scrolled. Measured in rems of the bay's own height, so the text size is in the reading: under 24 rem, with a row
    to hold, the name steps down to the section-head size and the picture takes only what the name, the role, the tag and
-   the row leave it; under 20 rem the picture gives way. A size container only where the bay has the grid row's height:
+   the row leave it; under 17 rem the picture gives way. A size container only where the bay has the grid row's height:
    stacked (1200 wide and under) it is as tall as its content, and the body scrolls. */
 @media (min-width: 1201px) { /* px-ok */
   .rl-garage__bay {
     container: garage-bay / size;
+  }
+}
+/* A short bay (both 1280x720 and 1366x768 at every text size): the row is one line, the Buy with the shortfall beside
+   it, so the specification's head and first rows stay in view above it. A gate that is the price alone leaves the screen
+   (the Buy says it) but not the reading order; any other gate keeps its own line above the button. */
+@container garage-bay (max-height: 40rem) {
+  .rl-garage__unlock {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--s3);
+  }
+  .rl-garage__unlock > .rl-garage__gate {
+    flex-basis: 100%;
+  }
+  .rl-garage__unlock > .rl-garage__gate[data-price-only='1'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 @container garage-bay (max-height: 24rem) {
@@ -7643,10 +7668,10 @@ fieldset.rl-sandbox__sides {
     font-size: var(--t-head);
   }
   .rl-garage__bay:has(> .rl-garage__unlock) > .rl-garage__plate {
-    max-height: max(0rem, calc(100cqb - 17rem));
+    max-height: max(0rem, calc(100cqb - 14rem));
   }
 }
-@container garage-bay (max-height: 20rem) {
+@container garage-bay (max-height: 17rem) {
   .rl-garage__bay:has(> .rl-garage__unlock) > .rl-garage__plate {
     display: none;
   }

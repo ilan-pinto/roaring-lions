@@ -1536,7 +1536,11 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
       // short window the bay scrolls, and the one decision this unit asks for no longer waits below the fold.
       const unlock = el('div', 'rl-garage__unlock');
       bay.appendChild(unlock);
-      unlock.appendChild(el('p', 'rl-garage__gate', row.reason));
+      const gate = el('p', 'rl-garage__gate', row.reason);
+      // GH-3102: a gate that is the price alone says what the Buy button says. Marked, so a short window can take it off the
+      // screen (never out of the reading order: a screen reader still reads it). A stars or Conduct gate says something else.
+      if (row.unlock.price !== undefined && row.reason === t('gate.buy', { n: row.unlock.price })) gate.dataset.priceOnly = '1';
+      unlock.appendChild(gate);
       if (row.unlock.price !== undefined && state.credits !== undefined && opts.onBuy) {
         const price = row.unlock.price;
         const credits = state.credits;

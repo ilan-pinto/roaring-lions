@@ -609,12 +609,14 @@ describe('showBrigade — the bay', () => {
       .join(';');
     expect(body).toMatch(/(^|;)\s*position\s*:\s*sticky\s*;/);
     expect(body).toMatch(/(^|;)\s*bottom\s*:\s*0\s*;/);
-    expect(body).toMatch(/(^|;)\s*background\s*:\s*var\(--panel-bg-solid\)\s*;/);
+    // The soft edge: the solid panel colour, faded in over the row's own top padding.
+    expect(body).toMatch(/(^|;)\s*background\s*:\s*linear-gradient\(to bottom, transparent, var\(--panel-bg-solid\) var\(--s4\)\)\s*;/);
+    expect(body).toMatch(/(^|;)\s*padding-block\s*:\s*var\(--s4\) var\(--s2\)\s*;/);
   });
 
   // GH-3102 (the lead's B): at large text the bay is too short for the picture, the whole name and the row; the name steps
   // down and the picture gives way, measured in rems of the bay's own height. Read off the sheet: each container block must
-  // hold its rules. Falsified: the name rule dropped; the plate's 17rem allowance removed; the 20 rem `display: none` dropped;
+  // hold its rules. Falsified: the name rule dropped; the plate's 14rem allowance removed; the 17 rem `display: none` dropped;
   // the bay's `size` container moved out of its wide-screen media query. Each turns this red.
   it('gives a short bay with a row the whole name before the picture', () => {
     const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -630,13 +632,35 @@ describe('showBrigade — the bay', () => {
     };
     const short = block('@container garage-bay (max-height: 24rem)');
     expect(short).toMatch(/\.rl-garage__bay:has\(> \.rl-garage__unlock\) > \.rl-garage__name\s*\{\s*font-size:\s*var\(--t-head\);/);
-    expect(short).toMatch(/> \.rl-garage__plate\s*\{\s*max-height:\s*max\(0rem, calc\(100cqb - 17rem\)\);/);
-    expect(block('@container garage-bay (max-height: 20rem)')).toMatch(/> \.rl-garage__plate\s*\{\s*display:\s*none;/);
+    expect(short).toMatch(/> \.rl-garage__plate\s*\{\s*max-height:\s*max\(0rem, calc\(100cqb - 14rem\)\);/);
+    expect(block('@container garage-bay (max-height: 17rem)')).toMatch(/> \.rl-garage__plate\s*\{\s*display:\s*none;/);
     const wide = [...css.matchAll(/@media \(min-width: 1201px\)\s*\{\s*\.rl-garage__bay\s*\{([^}]*)\}/g)].map((m) => m[1]).join(';');
     expect(wide).toMatch(/container:\s*garage-bay \/ size;/);
     // ...and never outside it: a stacked bay (1200 wide and under) sizes to its content.
     const plain = [...css.matchAll(/(^|\})\s*\.rl-garage__bay\s*\{([^}]*)\}/g)].map((m) => m[2]).join(';');
     expect(plain).toMatch(/container:\s*garage-bay \/ inline-size;/);
+  });
+
+  // GH-3102 (the manager's review): on a short window the row is one line. A gate that only repeats the Buy's price is marked
+  // and leaves the screen there (a screen reader still reads it, in its place); a stars gate is never marked. Falsified: the
+  // mark set on every gate; the mark never set; the short block's `flex-direction: row` dropped; the marked gate's clip
+  // dropped. Each turns this red.
+  it('makes the row one line on a short window, and hides only a gate that repeats the price', () => {
+    const priced = units.map((u) =>
+      u.id === 'ifv_namer' ? { ...u, unlock: { price: 1200 } } : u.id === 'breach_team' ? { ...u, unlock: { starsMin: 12, price: 600 } } : u
+    );
+    const host = mount({ units: priced, ledger: {}, possibleStars: 78, credits: 100, onBuy: () => undefined });
+    select(host, 'ifv_namer');
+    expect(host.querySelector<HTMLElement>('.rl-garage__gate')?.dataset.priceOnly).toBe('1');
+    select(host, 'breach_team');
+    expect(host.querySelector<HTMLElement>('.rl-garage__gate')?.dataset.priceOnly).toBeUndefined();
+
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const at = css.indexOf('@container garage-bay (max-height: 40rem)');
+    expect(at).toBeGreaterThan(-1);
+    const short = css.slice(at, css.indexOf('@container', at + 1));
+    expect(short).toMatch(/\.rl-garage__unlock\s*\{[^}]*flex-direction:\s*row;[^}]*flex-wrap:\s*wrap;/);
+    expect(short).toMatch(/\.rl-garage__gate\[data-price-only='1'\]\s*\{[^}]*position:\s*absolute;[^}]*clip-path:\s*inset\(50%\);/);
   });
 
   it('shows no Buy control without an account, and none on an unpriced or open unit', () => {
