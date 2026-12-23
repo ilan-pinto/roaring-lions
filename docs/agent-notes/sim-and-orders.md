@@ -1366,6 +1366,17 @@ that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called 
   random worlds, and that one was not driven). And the proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
   given after the attack order in the same tick is obeyed where the hull stands.
 
+**A stop is not carried into a one-tile passage** (`sepPassageAhead`). A stop the rule puts off is taken up again on
+the first clear ground, and beyond a hull parked before a gate that ground is the gate. `qasr_liwan_4_clearance` was
+lost on 18 of 20 seeds that way: three vehicles made for the clinic's one-tile south gate, the IFV's halt was refused
+inside the APC, and it fought from the gate tile for 25 s with the forecourt's people shut in behind it. So when a
+one-tile passage lies ahead of a hull's centre, as far as a tile beyond its nose, a halt to fire is accepted where
+the hull stands, as before the rule, and a clearing step is not taken towards one. A hull whose CENTRE is in a
+passage is not held back: on is its way out. A nose in the gate is not being in it (the one seed the first cut of
+this still lost). A passage is an open tile with a wall, or the map's edge, on both sides of it, west and east or
+north and south, on the mask that is a wall to that hull (`blockedVehicleMask` for a vehicle); terrain only, no new
+state. A gate two tiles wide is not one. Measured on every plan at 20 seeds: see the GH-2990 issue.
+
 **Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
 time, pinned, no way out, or given somewhere else to go) no stop of that hull is refused again until it is 5 tiles
 from where one last was (`sepThruX`, `sepThruY`). Nothing forgets the place but distance: no order does. One refusal

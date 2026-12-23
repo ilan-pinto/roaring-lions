@@ -86,6 +86,9 @@ const yOf = (sim: Sim, id: number): number => fx.toNumber(sim.state.posY[id]);
 const at = (sim: Sim, id: number): string => `${xOf(sim, id).toFixed(2)},${yOf(sim, id).toFixed(2)}`;
 /** Raw internals a test reaches through a cast, the pattern the other specs use. */
 interface Inner {
+  sepPassage(clip: Uint8Array, tx: number, ty: number): boolean;
+  blockedVehicleMask: Uint8Array;
+  blocked: Uint8Array;
   attackMove: Uint8Array;
   engaging: Uint8Array;
   goalX: Int32Array;
@@ -1632,6 +1635,45 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     for (let y = 0; y < 40; y++) if (y !== 20 && !(wide && y === 21)) w.sim.setBoulder(30, y, true);
     return w;
   }
+  it('what a one-tile passage is: an open tile walled on both sides, west and east or north and south', () => {
+    const sim = new Sim({ seed: 5, width: 48, height: 40, capacity: 16 });
+    // A wall down x 30 with a gate at y 20 and a two-tile gate at y 30 and 31, running into both edges of the map.
+    for (let y = 1; y < 40; y++) if (y !== 20 && y !== 30 && y !== 31) sim.setBoulder(30, y, true);
+    // A wall along y 10 with a gate at x 12, and one tile of wall at x 1: the tile between it and the map's edge.
+    for (let x = 8; x < 20; x++) if (x !== 12) sim.setBoulder(x, 10, true);
+    sim.setBoulder(1, 25, true);
+    sim.setBoulder(46, 26, true);
+    sim.setBoulder(5, 1, true);
+    sim.setBoulder(6, 38, true);
+    const z = inner(sim);
+    const vehicle = (x: number, y: number): boolean => z.sepPassage(z.blockedVehicleMask, x, y);
+    expect(vehicle(30, 20), 'a gate in a wall running north to south').toBe(true);
+    expect(vehicle(12, 10), 'a gate in a wall running west to east').toBe(true);
+    expect(vehicle(30, 19), 'wall beside the gate').toBe(false);
+    expect(vehicle(30, 15), 'wall with wall on both sides').toBe(false);
+    expect(vehicle(11, 10), 'wall beside the other gate').toBe(false);
+    expect(vehicle(30, 30), 'half of a gate two tiles wide').toBe(false);
+    expect(vehicle(30, 31), 'its other half').toBe(false);
+    expect(vehicle(29, 20), 'open ground before the gate').toBe(false);
+    expect(vehicle(31, 20), 'open ground beyond it').toBe(false);
+    expect(vehicle(12, 9), 'open ground north of the other gate').toBe(false);
+    expect(vehicle(20, 10), 'open ground at the end of a wall: wall on one side only').toBe(false);
+    expect(vehicle(7, 10), 'open ground at its other end').toBe(false);
+    expect(vehicle(29, 15), 'open ground west of a wall').toBe(false);
+    expect(vehicle(31, 15), 'open ground east of a wall').toBe(false);
+    expect(vehicle(15, 9), 'open ground north of a wall').toBe(false);
+    expect(vehicle(15, 11), 'open ground south of a wall').toBe(false);
+    expect(vehicle(30, 0), 'the tile between the wall and the north edge').toBe(true);
+    expect(vehicle(0, 25), 'between a wall tile and the west edge').toBe(true);
+    expect(vehicle(47, 26), 'between a wall tile and the east edge').toBe(true);
+    expect(vehicle(5, 0), 'between a wall tile and the north edge').toBe(true);
+    expect(vehicle(6, 39), 'between a wall tile and the south edge').toBe(true);
+    expect(vehicle(0, 0), 'a corner of an open map').toBe(false);
+    expect(vehicle(0, 12), 'an edge tile with open ground beside it').toBe(false);
+    // Boulders are a wall to a vehicle only: on the mask a man walks by, nothing here is a passage.
+    expect(z.sepPassage(z.blocked, 30, 20), 'the same gate, on foot').toBe(false);
+  });
+
   /** Whether a 2 x 1 hull lying along x at `x` has any of its body over the gate tile (x 30 to 31). */
   const overGate = (x: number): boolean => x + 1.0 > 30.0 && x - 1.0 < 31.0;
 
@@ -1648,8 +1690,12 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     let halted = 0;
     for (let t = 0; t < 400; t++) {
       sim.tick();
+      // Not refused for a single tick: the halt is where it was wanted, not a step on.
+      expect(isPassing(passOf(sim, mover)), `its halt was refused, tick ${t}`).toBe(false);
       if (!haltedToFire(sim, mover)) continue;
       halted++;
+      // Where it wanted to halt, 6 tiles from its target: a passage is looked for as far as a tile beyond the nose.
+      expect(xOf(sim, mover), `halted at ${at(sim, mover)}, tick ${t}`).toBeLessThan(28.9);
       expect(overGate(xOf(sim, mover)), `halted over the gate at ${at(sim, mover)}, tick ${t}`).toBe(false);
     }
     expect(halted).toBeGreaterThan(100);
@@ -1672,6 +1718,27 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     }
     expect(halted).toBeGreaterThan(100);
     expect(overlap(sim, parked, mover), 'where it halted before the rule').toBeGreaterThan(TENTH);
+  });
+
+  it('a halt refused well short of a gate is accepted when the gate comes within reach: the mover stops before it, still inside', () => {
+    const { sim, tank, gunner, target } = gated(false);
+    const parked = sim.spawn(tank, 0, fx.from(27.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(gunner, 0, fx.from(26.6), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(32.6), fx.from(22.5), WEST); // 6 tiles off at x 26.94: a tile and more short of the gate's reach
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let refused = 0;
+    let halted = 0;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      if (isPassing(passOf(sim, mover))) refused++;
+      if (!haltedToFire(sim, mover)) continue;
+      halted++;
+      expect(overGate(xOf(sim, mover)), `halted over the gate at ${at(sim, mover)}, tick ${t}`).toBe(false);
+    }
+    expect(refused, 'ticks its halt was refused').toBeGreaterThan(10);
+    expect(halted).toBeGreaterThan(100);
+    // Clear of the parked hull is x 29.5, which is over the gate: it stopped short of that, on the gate's account.
+    expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeGreaterThan(TENTH);
   });
 
   it('a gate two tiles wide is no passage: the halt is refused as anywhere, and the mover halts clear', () => {
