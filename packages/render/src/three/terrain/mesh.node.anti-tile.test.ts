@@ -19,7 +19,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GroundMaterial } from './mesh';
 import { MATERIAL_MATHS } from '../material-maths';
-import { buildNodeGround, GROUND_TERRAIN2_TERM, type NodeGround } from './mesh.node';
+import { buildNodeGround, GROUND_WET_TERM, type NodeGround } from './mesh.node';
+import { installHeightBlend, heightBlendPlaceholder } from './height-blend-record';
 import { assertNoImplicitSampleInConditional } from '../sample-uniformity';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
 import { legacyTwinSlot } from '../node-material-adoption';
@@ -180,15 +181,160 @@ describe('flag on: the node twin hex-tiles the five slots', () => {
   });
 });
 
-describe('a terrain2 owner on the node path (SPIKE)', () => {
-  it('draws hex-tiled, names the height blend and soil as unported, and is adopted as the ground', async () => {
-    // Falsify: drop the terrain2 term from `unported` in `buildNodeGround`.
-    const owner = new GroundMaterial({ terrain2: true });
-    const { frag, mesh } = await compile(owner);
-    expect(mainOf(frag).match(/\btextureGrad\(/g)).toHaveLength(16);
-    expect((mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_TERRAIN2_TERM]);
-    expect(legacyTwinSlot(owner)).toBe('ground');
+describe('a terrain2 owner on the node path (GH-3085: the same ground as the legacy one, dry soil included)', () => {
+  const T2 = { terrain2: true } as const;
+  /** A terrain2 owner whose seven images are told apart, and the image each generated sampler holds. */
+  const marked = (): { owner: GroundMaterial; tex: Record<string, THREE.Texture> } => {
+    const owner = new GroundMaterial(T2);
+    const tex: Record<string, THREE.Texture> = {};
+    for (const u of ['uSand', 'uRock', 'uScrub', 'uGrove', 'uKnoll', 'uSoil', 'uMottle']) {
+      const t = new THREE.DataTexture(new Uint8Array([10, 20, 30, 200]), 1, 1);
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.name = u;
+      tex[u] = t;
+      (owner.uniforms[u] as { value: unknown }).value = t;
+    }
+    return { owner, tex };
+  };
+  const tapsOf = (b: Built, call: string): Record<string, number> => {
+    const main = mainOf(b.frag);
+    const count: Record<string, number> = {};
+    for (const u of b.used) {
+      const name = (u.node.value as THREE.Texture | null)?.name;
+      if (!name) continue;
+      const n = main.split(`${call}( ${u.name},`).length - 1;
+      if (n > 0) count[name] = n;
+    }
+    return count;
+  };
+
+  it('taps the open image and its mottle once, the other four slots and the soil hex-tiled, the knoll once more for the road grain', async () => {
+    // Falsify: hex-tile the open slot (3 taps), or leave the soil out (its row goes missing).
+    const { owner } = marked();
+    const built = await compile(owner);
+    expect(tapsOf(built, 'textureGrad')).toEqual({ uSand: 1, uMottle: 1, uRock: 3, uScrub: 3, uGrove: 3, uKnoll: 4, uSoil: 3 });
+    expect(tapsOf(built, 'texture')).toEqual({});
+    expect(mainOf(built.frag).match(/\btexture\(/g), 'the two controls and the macro').toHaveLength(3);
+  });
+
+  it('hashes each hex-tiled slot by its own index, the soil by 5, as the legacy taps do', async () => {
+    // Falsify: pass the soil's taps slot 0.
+    const slots: number[] = [];
+    const maths = {
+      ...MATERIAL_MATHS.ground,
+      antiTile: {
+        ...MATERIAL_MATHS.ground.antiTile,
+        offset: ((o, io, ix, iy, slot) => {
+          slots.push(slot);
+          return MATERIAL_MATHS.ground.antiTile.offset(o, io, ix, iy, slot);
+        }) as typeof MATERIAL_MATHS.ground.antiTile.offset,
+      },
+    };
+    await compile(new GroundMaterial(T2), maths);
+    expect(slots).toEqual([1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]);
+  });
+
+  it("skips a slot whose raw weight is 0 (five skips), except the rock under a height blend, which exposes rock where the map paints none", async () => {
+    // Falsify: skip the rock whatever the record says: the second count reads 5.
+    /** The bodies of the skips (`if ( ( w > 0.0 ) ) { ... }` around taps), brace-matched. */
+    const skipBodies = (frag: string): string[] => {
+      const main = mainOf(frag);
+      return [...main.matchAll(/if \( \( \w+ > 0\.0 \) \) \{/g)].map((m) => {
+        let depth = 1;
+        let i = m.index + m[0].length;
+        while (depth > 0) depth += { '{': 1, '}': -1 }[main[i++] as string] ?? 0;
+        return main.slice(m.index, i);
+      });
+    };
+    const skips = (frag: string): number => {
+      const bodies = skipBodies(frag).filter((x) => x.includes('textureGrad('));
+      for (const body of bodies) expect(body.match(/\btextureGrad\(/g), 'a skip holds its slot\'s three taps').toHaveLength(3);
+      // A value computed in a skip and read outside it is garbage where the skip is taken: only the slot's own texel, which has a
+      // value before the skip, may come out of one.
+      for (const body of bodies) {
+        const outside = mainOf(frag).replace(body, '');
+        for (const v of new Set([...body.matchAll(/\b(nodeVar\d+) = /g)].map((m) => m[1] as string))) {
+          const reads = new RegExp(`\\b${v}\\b`).test(outside);
+          if (reads) expect(outside, `${v} is only given a value inside a skip`).toMatch(new RegExp(`\\b${v} = vec4\\( nodeUniform\\d+, 0\\.0 \\);`));
+        }
+      }
+      return bodies.length;
+    };
+    expect(skips((await compile(new GroundMaterial(T2))).frag)).toBe(5);
+    const blended = new GroundMaterial(T2);
+    installHeightBlend(blended, blendRecord());
+    expect(skips((await compile(blended)).frag)).toBe(4);
+  });
+
+  it('hands groundBlend the soil and mottle uniforms, and re-reads them (a late image, the tone, a height flag) every render', async () => {
+    // Falsify: read `soilTone` from `uRoadTone`; bind `uT2HasHeight` once at build.
+    let seen: Record<string, unknown> | null = null;
+    const maths = {
+      ...MATERIAL_MATHS.ground,
+      groundBlend: ((...a) => {
+        seen = a[6] as never;
+        return MATERIAL_MATHS.ground.groundBlend(...a);
+      }) as typeof MATERIAL_MATHS.ground.groundBlend,
+    };
+    const { owner, tex } = marked();
+    const { ground, used, renderUpdate } = await compile(owner, maths);
+    const t2 = seen as unknown as Record<string, unknown>;
+    const n = ground.numbers;
+    for (const [k, u] of Object.entries({
+      mottleMean: 'uMottleMean', mottleStrength: 'uMottleStrength', soilMean: 'uSoilMean', soilStrength: 'uSoilStrength', soilTone: 'uSoilTone', soilBias: 'uSoilBias',
+    })) expect(t2[k] !== undefined && t2[k] === n[u], `${k} is ${u}`).toBe(true);
+    (t2.hasHeight as unknown[]).forEach((x, i) => expect(x === n[`uT2HasHeight${i}`], `height flag ${i}`).toBe(true));
+    expect(t2.hasHeight).toHaveLength(6);
+
+    const landed = new THREE.DataTexture(new Uint8Array([1, 2, 3, 128]), 1, 1);
+    landed.name = 'landed';
+    (owner.uniforms.uSoil as { value: unknown }).value = landed;
+    (owner.uniforms.uSoilTone as { value: unknown }).value = new THREE.Vector3(0.4, 0.3, 0.2);
+    (owner.uniforms.uSoilBias as { value: unknown }).value = 0.12;
+    (owner.uniforms.uT2HasHeight as { value: number[] }).value[5] = 1;
+    renderUpdate();
+    expect(used.some((u) => u.node.value === landed), 'a sampler holds the landed soil').toBe(true);
+    expect(used.some((u) => u.node.value === tex.uSoil), 'none still holds the first one').toBe(false);
+    expect((n.uSoilTone?.value as THREE.Vector3).toArray()).toEqual([0.4, 0.3, 0.2]);
+    expect(n.uSoilBias?.value).toBe(0.12);
+    expect([0, 1, 2, 3, 4, 5].map((i) => n[`uT2HasHeight${i}`]?.value)).toEqual([0, 0, 0, 0, 0, 1]);
+  });
+
+  it('compiles on WGSL, with and without the height blend: every implicit sample unconditional, every sampler declared, inside the 16 a stage may hold', async () => {
+    // Falsify: hand the skips the raw weights, not their assigned copies: the macro is first read by the last skip's condition or body.
+    for (const [blend, samplers] of [[false, 10], [true, 11]] as const) {
+      const owner = new GroundMaterial(T2);
+      if (blend) installHeightBlend(owner, blendRecord());
+      const wgsl = await compileWgsl(owner);
+      expect(() => assertNoImplicitSampleInConditional(wgsl)).not.toThrow();
+      const declared = new Set([...wgsl.matchAll(/var (\w+_sampler) : sampler;/g)].map((m) => m[1]));
+      const read = new Set([...wgsl.matchAll(/\btexture\w*\( \w+, (\w+_sampler),/g)].map((m) => m[1]));
+      expect([...read].filter((x) => !declared.has(x))).toEqual([]);
+      expect(read.size).toBe(samplers);
+      expect(wgsl.match(/\btextureSampleGrad\(/g)).toHaveLength(18);
+      expect(wgsl).not.toMatch(/\btextureLoad\(/);
+    }
+  });
+
+  it('names nothing unported when dry, only the wet terms when wet, and is adopted as the ground', async () => {
+    // Falsify: put a terrain2 term back into `unported`.
+    const { mesh } = await compile(new GroundMaterial(T2));
+    expect((mesh.material as THREE.Material).userData.rlUnportedTerms).toBeUndefined();
+    const wet = await compile(new GroundMaterial({ wet: true, terrain2: true }));
+    expect((wet.mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_WET_TERM]);
+    expect(legacyTwinSlot(new GroundMaterial(T2))).toBe('ground');
   });
 });
+
+/** An arid height-blend record (no joints), on its neutral placeholder field. */
+function blendRecord(): Parameters<typeof installHeightBlend>[1] {
+  return {
+    field: heightBlendPlaceholder(),
+    controlA: { value: new THREE.DataTexture(new Uint8Array([255, 0, 0, 0]), 1, 1) },
+    rockTone: new THREE.Color(0.1, 0.2, 0.3), hollowTone: new THREE.Color(0.7, 0.8, 0.9),
+    aR: 0.7, aH: 0.6, kH: 0.5, amp: 1, options: { textureEdge: true, joints: false, slope: { loDeg: 8, hiDeg: 26 } },
+  };
+}
 
 export type { NodeGround };

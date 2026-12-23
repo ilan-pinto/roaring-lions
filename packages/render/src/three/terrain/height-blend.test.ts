@@ -194,8 +194,57 @@ describe('heightBlendStage: weights, softening and tone, on literals worked by h
     expect(out.factors).toEqual(inp.factors);
     expect(out.vertexTone).toEqual(inp.vertexTone);
   });
-  it('refuses a slot count other than five', () => {
+  it('refuses a slot count other than five, or six with dry soil', () => {
     expect(() => stageOf(field(0, 128, 128))({ weights: [[1]], factors: [grey(1)], vertexTone: [0, 0, 0] })).toThrow(/five slots/);
+    const seven = Array.from({ length: 7 }, () => grey(0.1));
+    expect(() => stageOf(field(0, 128, 128))({ weights: seven, factors: seven, vertexTone: [0, 0, 0] })).toThrow(/five slots/);
+  });
+});
+
+describe('the sixth weight, dry soil (GH-3085): who wins where the height blend and a soil patch meet', () => {
+  const SIX: V[] = [...FACTORS, [0.7, 0.7, 0.7]];
+  it('on a slope the ROCK wins: soil is open ground, so it gives rock the same half, and rock, tone and sum are what an unsplit ground gets', () => {
+    // Falsify: leave the soil out of the give (`movedWeights` keeps weight 5): the patch lies over bare rock and the sum reads 1.15.
+    const split = stageOf(field(63.75, 128, NEUTRAL_B))({ weights: [[0.1], [0.1], [0.2], [0.1], [0.2], [0.3]], factors: SIX, vertexTone: [0.5, 0.4, 0.3] });
+    [0.05, 0.45, 0.15, 0.1, 0.1, 0.15].forEach((want, i) => expect(split.weights[i]?.[0], `weight ${i}`).toBeCloseTo(want, 12));
+    expect(split.weights.reduce((a, b) => a + (b[0] as number), 0)).toBeCloseTo(1, 12);
+    // Falsify: leave the soil out of `groundSoil`'s open share: the tone is mixed by 0.75 x 0.5 x 0.4 instead of 0.7.
+    close(split.vertexTone, [0.4475, 0.4525, 0.4575]);
+  });
+  it('on a bare rock face (e 1) nothing of the patch is left', () => {
+    const out = stageOf(field(255, 128, 255))({ weights: [[0], [0], [0], [0], [0], [1]], factors: SIX, vertexTone: [0.5, 0.4, 0.3] });
+    expect(out.weights.map((x) => x[0])).toEqual([0, 1, 0, 0, 0, 0]);
+  });
+  it('in a hollow the SOIL wins: it keeps its weight and its texture, so its tone goes over the hollow fill', () => {
+    // Falsify: soften factor 5 with factor 0, or take the hollow's share out of weight 5.
+    const out = stageOf(field(0, 77, NEUTRAL_B))({ weights: [[0.2], [0.1], [0.2], [0.1], [0.1], [0.3]], factors: SIX, vertexTone: [0.5, 0.4, 0.3] });
+    expect(out.weights.map((x) => x[0])).toEqual([0.2, 0.1, 0.2, 0.1, 0.1, 0.3]);
+    expect(out.factors[5]).toEqual([0.7, 0.7, 0.7]);
+    close(out.vertexTone, [0.374, 0.3055, 0.363]);
+  });
+  it('through groundBlend: a full patch is 0.55 soil tone over the hollow fill in a hollow, and no soil tone at all on a bare face', () => {
+    // Hollow: mix(0.5, hollow, 0.45), then 0.55 of the soil tone 0.2 over it. Bare face: mix(0.5, rock, 0.75), and the soil tone nowhere.
+    const far = { wall: [-1], controlA: [[1], [0], [0], [0]], controlB: [[0], [1], [1], [0.5]], grainTexel: grey(1), macroTexel: [1] } as const;
+    const run = (f: [V, V, V]) =>
+      groundBlend(
+        VEC, BV, 1,
+        { vertexTone: [0.5, 0.5, 0.5], slotTexels: [grey(1), grey(1), grey(1), grey(1), grey(1)], ...far },
+        {
+          strengths: [[0], [0], [0], [0], [0]], means: [grey(1), grey(1), grey(1), grey(1), grey(1)], grainMean: grey(1), roadOn: [1], grainGain: [0],
+          roadTone: grey(0), shoulderTone: grey(0), rutTone: grey(0), macroAmp: [0], macroBright: grey(1), macroDark: grey(1),
+        },
+        stageOf(f),
+        {
+          mottleTexel: grey(1), mottleMean: grey(1), mottleStrength: [0], soilTexel: grey(1), soilMean: grey(1), soilStrength: [0], soilTone: grey(0.2), soilBias: [0],
+          heights: [[0.5], [0.5], [0.5], [0.5], [0.5], [0.5]], hasHeight: [[1], [1], [1], [1], [1], [1]],
+        }
+      );
+    const hollow = run(field(0, 77, NEUTRAL_B));
+    expect(hollow.soil?.[0]).toBeCloseTo(1, 12);
+    close(hollow.colour, HOLLOW.map((h) => (0.5 + (h - 0.5) * 0.45) * 0.45 + 0.2 * 0.55));
+    const face = run(field(255, 128, 255));
+    expect(face.soil?.[0]).toBe(0);
+    close(face.colour, ROCK.map((r) => 0.5 + (r - 0.5) * 0.75));
   });
 });
 

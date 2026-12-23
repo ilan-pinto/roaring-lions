@@ -83,6 +83,10 @@ Profile (CDP, 60 frames at n600): G's top self time is `writeBuffer` (3.8 ms a f
 Caveats, each measured: the submit page called `snapshot()` before every reading and the drawn scene grew with the calls (n300: 435 skinned draws at the 1st and 2nd call, 708 at the 3rd, 1295 at the 4th, byte-identical on L and G and across runs, no sim tick between them), so H3 and H4 read a bigger scene than their base and the page's own n600 base (G 35.58 ms) is not `runArm`'s (19.82 ms): the H1 delta (read at the 2nd call, before the growth) and H6 (`runArm`, one snapshot per count) are clean; H3's G-over-L ratio is the robust part. The page now snapshots once per spawn. Why repeated snapshots change the drawn set is open. `gpuMs` read 73-112 ms per frame on Metal, above the frame's own wall time: reported, not used.
 
 
+## The ground's dry-soil patches (GH-3085)
+
+The node ground draws terrain2 whole (soil, mottle, height-aware blend), so `rlUnportedTerms` on the ground names the wet term alone. The rules, and which of the rock and the soil wins, are in `terrain-rendering.md`, "terrain2". The decal twin divides by the ground's colour without the soil tone, exactly as the legacy decal does.
+
 ## The 3D grass field: the sheet and the frame cost (GH-1167 S7/S8)
 
 Design `docs/superpowers/specs/2026-11-11-wadi-halam-3d-grass-design.md` (budget in 5.1, instruments in 5.2). The field is node-path only (`terrain/grass-field*.ts`, built from the node chunk, keyed on `TerrainTones.grassField`, which only the `green` theme sets).
