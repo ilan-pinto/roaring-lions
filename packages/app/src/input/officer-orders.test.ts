@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import { Sim, fx, unitTypeFromJson, type Command, type UnitTypeJson } from '@lions/sim';
-import { AFFECTS_FOOT, AFFECTS_VEHICLE, PLAIN_SUPP_DECAY, commandRings, officerChipFacts, officerCovers, officerFacts, officerInfoFrom, officerTipParams, officersOf, shownOfficer } from '../ui/officer-facts';
+import { AFFECTS_FOOT, AFFECTS_VEHICLE, PLAIN_SUPP_DECAY, commandRings, officerChipFacts, officerCovers, officerFacts, officerInfoFrom, officerSpots, officerTipParams, officersOf, shownOfficer } from '../ui/officer-facts';
 import { SMOKE_COOLDOWN_TICKS, SMOKE_REACH_SQ_TILES, createOfficerOrders, createOfficerWatch, createSmokeClock, smokeLine, type PriorityDesk } from './officer-orders';
 
 // GH-2845: the SHIPPED officers in a real sim. Expected values are literals.
@@ -77,6 +77,18 @@ describe('who an officer covers', () => {
     expect(sim.state.pinned[maya]).toBe(1);
     expect(officerCovers(sim, maya, squad)).toBe(false);
     expect(sim.state.auraSuppDecay[squad]).toBe(65046);
+  });
+});
+
+describe('whose fire the observer corrects', () => {
+  it('a mortar\'s, but not a guided missile\'s, not a gun knocked out, and not a tube riding in a carrier', () => {
+    const { sim, ids: [sagi, tube, broken, aboard, zaron, carrier] } = field(['officer_fires', 10, 10], ['mortar_team', 9, 10], ['mortar_team', 9, 12], ['mortar_team', 9, 14], ['at_nlos_team', 9, 8], ['ifv_namer', 12, 14]);
+    const foe = sim.spawn(sim.addUnitType(units.militia_cell as unknown as UnitTypeJson), 1, fx.from(14), fx.from(10));
+    for (const i of [tube, broken, aboard, zaron]) sim.state.curTarget[i] = foe;
+    sim.state.firepowerKilled[broken] = 1;
+    sim.state.carriedBy[aboard] = carrier;
+    // `fireAt` narrows the scatter for the mortar and rocket classes alone; the missile team is `indirect` and gains nothing.
+    expect([tube, broken, aboard, zaron].filter((i) => officerSpots(sim, sagi, i))).toEqual([tube]);
   });
 });
 
