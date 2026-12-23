@@ -43,6 +43,7 @@
     "formations:probe": "pnpm --filter @lions/tools formations:probe",
     "formations:playtest": "pnpm --filter @lions/tools formations:playtest",
     "spacing:census": "pnpm --filter @lions/tools spacing:census",
+    "contact-stop:probe": "pnpm --filter @lions/tools contact-stop:probe",
     "art:audit": "pnpm --filter @lions/tools art:audit",
     "readability": "pnpm --filter @lions/tools readability",
     "realism": "pnpm --filter @lions/tools realism",
