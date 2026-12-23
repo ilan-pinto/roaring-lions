@@ -403,6 +403,10 @@ interface Ninth {
   lane?: boolean;
   speed: number;
   from: [number, number];
+  /** The mover's facing, raw (east unless set). */
+  facing?: number;
+  /** A second parked hull: x, y and its raw facing. */
+  second?: [number, number, number];
   /** One order, or two: the second is appended. With a target they are attack-moves. */
   to: [number, number][];
   target?: [number, number];
@@ -416,7 +420,8 @@ function ninth(o: Ninth) {
   const type = sim.addUnitType(ninthMover(o.speed, o.target !== undefined));
   if (o.lane) for (let x = 0; x < 48; x++) for (const y of [19, 21]) sim.setBoulder(x, y, true);
   const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), o.parkedFacing);
-  const mover = sim.spawn(type, 0, fx.from(o.from[0]), fx.from(o.from[1]), 0);
+  if (o.second) sim.spawn(tank, 0, fx.from(o.second[0]), fx.from(o.second[1]), o.second[2]);
+  const mover = sim.spawn(type, 0, fx.from(o.from[0]), fx.from(o.from[1]), o.facing ?? 0);
   if (o.target) sim.spawn(sim.addUnitType(NINTH_TARGET), 1, fx.from(o.target[0]), fx.from(o.target[1]), 0);
   if (o.refusedAt) {
     const s = sim as unknown as { sepThruLive: boolean; sepThru: Uint8Array; sepThruX: Int32Array; sepThruY: Int32Array };
@@ -463,6 +468,23 @@ describe('a vehicle the fallback drove through is not left inside (GH-2962, the 
     const r = ninth({ parkedFacing: 49152, lane: true, speed: 2, from: [24.5, 20.5], to: [[19.4, 20.5]], refusedAt: [24.1, 20.4] });
     expect(r.deepest).toBeLessThan(0.1);
     expect(r.short).toBeGreaterThan(1);
+    expect(r.moving).toBe(0);
+  });
+
+  it('a target met on the way through: the halt to fire is refused until the hull is out', () => {
+    // An attack-move to a point the parked hull covers, and a target that comes into the gun's reach while the mover
+    // is 0.70 tile inside: it drives on the 0.7 tile that clears it (inside its 1.5 tiles and 2 s) and halts there.
+    const r = ninth({ parkedFacing: 49152, lane: true, speed: 2, from: [24.5, 20.5], to: [[19.05, 20.5]], target: [14, 20.5] });
+    expect(r.deepest).toBeGreaterThan(0.5);
+    expect(r.inside).toBeLessThan(0.1);
+    expect(r.short).toBeLessThan(0.3);
+  });
+
+  it('before the count is full the contact stop still ends a leg, inside or not', () => {
+    // Two parked hulls across the lane, one on the other. The mover starts inside the nearer one, so that one does
+    // not hold it; the far one covers its point. Its leg ends where it stands, as before: it is not driven through.
+    const r = ninth({ parkedFacing: 16384, second: [20.9, 20.5, 40960], lane: true, speed: 2, from: [21.9, 20.5], facing: 24576, to: [[20, 20.6]] });
+    expect(r.short).toBeGreaterThan(1.5);
     expect(r.moving).toBe(0);
   });
 
