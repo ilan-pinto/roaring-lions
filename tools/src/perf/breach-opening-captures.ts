@@ -49,6 +49,8 @@ const SIZE_TYPE = 'inf_squad';
 const OLD_CUT_ALONG = 1.1;
 /** The two rows, as literals: the breach's own opening and the demolition class's cut (half extents, tiles). */
 const NEW_CUT: readonly [number, number] = [0.167, 0.317];
+/** No stone farther than this from the drawn wall, tiles: a literal, not the renderer's constant. */
+const STONE_REACH_TILES = 0.25;
 const OLD_CUT: readonly [number, number] = [0.13, 0.21];
 
 interface Scene {
@@ -69,8 +71,10 @@ interface Scene {
  *  tiles down that diagonal stands in front. The north house (28..31, 10..12) is behind the apartment block and is not here. */
 const SCENES: readonly Scene[] = [
   { name: 'house', type: 'house', tile: [36, 30], teamAt: [38.0, 34.2], cellAt: [41.0, 31.5], along: [1, 0], outward: [0, 1] },
-  { name: 'clinic', type: 'clinic', tile: [30, 24], teamAt: [31.5, 29.2], cellAt: [35.0, 25.5], along: [1, 0], outward: [0, 1] },
-  { name: 'shanty', type: 'shanty', tile: [22, 30], teamAt: [26.2, 31.5], cellAt: [23.5, 34.2], along: [0, 1], outward: [1, 0] },
+  // The clinic's EAST wall: its south wall is behind its porch (seen in the run of 23 Dec).
+  { name: 'clinic', type: 'clinic', tile: [30, 24], teamAt: [35.2, 25.5], cellAt: [31.5, 29.5], along: [0, 1], outward: [1, 0] },
+  // The shanty's SOUTH wall: the apartment block south-east of it hides the foot of its east wall (same run).
+  { name: 'shanty', type: 'shanty', tile: [22, 30], teamAt: [23.5, 34.2], cellAt: [26.5, 31.5], along: [1, 0], outward: [0, 1] },
 ];
 
 interface HoleRead {
@@ -364,6 +368,12 @@ for (const [n, scene] of SCENES.entries()) {
   if (!staged.up) failures.push(`${scene.name}: the building is down: that is a demolition, not a breach`);
   if (!staged.squadAlive) failures.push(`${scene.name}: the squad for size is not alive`);
   say(`${scene.name}: stones ` + staged.heaps.map((h) => `${h.length} (${h.map((p) => `${(p.size * 3).toFixed(2)} m at (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`).join('; ')})`).join(' | '));
+  // At the foot of the DRAWN wall (the cut's own centre), not at the plot's edge: the run of 23 Dec put the shanty's
+  // stones 0.65 to 0.73 tiles out, because the shanty is drawn half a tile inside its plot.
+  for (const p of staged.heaps[0] ?? []) {
+    const away = (p.x - staged.wall[0]) * scene.outward[0] + (p.z - staged.wall[1]) * scene.outward[1];
+    if (away < -0.01 || away > STONE_REACH_TILES + 0.01) failures.push(`${scene.name}: a stone lies ${away.toFixed(2)} tiles from the drawn wall, not within ${STONE_REACH_TILES}`);
+  }
   if (staged.heaps.length !== 1 || staged.heaps[0].length !== 6) failures.push(`${scene.name}: the renderer lists ${staged.heaps.length} heap(s) of stones, not one of six (or its record could not be read)`);
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.002;
   if (staged.holes.length !== 2) failures.push(`${scene.name}: the renderer lists ${staged.holes.length} cut(s), not the breach's and the thrown charge's`);

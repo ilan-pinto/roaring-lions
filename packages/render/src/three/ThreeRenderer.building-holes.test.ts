@@ -455,11 +455,15 @@ describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dus
     r.dispose();
   });
 
-  // The stones (the lead's decision of 23 Dec). The house's east face is x = 22 and the team stands at y = 20.5.
+  // The stones (the lead's decision of 23 Dec). The team stands at y = 20.5, east of the house. The house's plot ends at
+  // x = 22 but its wall is DRAWN at x = 21.9 (a 5.4 m box on a 6 m plot), and the heap belongs at the foot of the drawn
+  // wall. Found in the first pictures: the shanty is drawn half a tile inside its plot, and its stones lay two metres out
+  // in the open, at the plot's edge.
   interface Stones { breachStones: { heapCount: number; pieceCount: number; heapsOf(s: number): readonly (readonly { x: number; z: number; size: number; groundY: number; color: THREE.Color }[])[] } | null }
   const stonesOf = (r: ThreeRenderer) => (r as unknown as Stones).breachStones!;
 
-  // Mutations: `layBreachStones` not called; the face taken from the wrong side (the heap west of the wall, inside the
+  // Mutations: `layBreachStones` not called; the stones laid from the plot's wall point and not from the cut's own
+  // centre; the face taken from the wrong side (the heap west of the wall, inside the
   // house); the opening's half-width not read from the breach's row (the span along the wall); the charred key used.
   it('a breach lays one heap of six stones outside the wall it opened, within 0.75 m of it and beside the opening, in the wall\'s colours', () => {
     const { r, shooter, s } = world(RIFLES, [22.8, 20.5]);
@@ -471,8 +475,8 @@ describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dus
     const charred = hexToLinear(paletteHex('gunmetal.2'));
     const same = (c: THREE.Color, k: number[]): boolean => Math.abs(c.r - k[0]) + Math.abs(c.g - k[1]) + Math.abs(c.b - k[2]) < 1e-4;
     for (const p of b.heapsOf(s)[0]) {
-      expect(p.x - p.size / 2).toBeGreaterThanOrEqual(22 - 1e-9);
-      expect(p.x + p.size / 2).toBeLessThanOrEqual(22.25 + 1e-9);
+      expect(p.x - p.size / 2).toBeGreaterThanOrEqual(21.9 - 1e-6);
+      expect(p.x + p.size / 2).toBeLessThanOrEqual(21.9 + 0.25 + 1e-6);
       expect(Math.abs(p.z - 20.5)).toBeLessThanOrEqual(0.167 + 0.25 + 1e-9);
       expect(ramp.some((k) => same(p.color, k))).toBe(true);
       expect(same(p.color, charred)).toBe(false);

@@ -14939,13 +14939,20 @@ export class ThreeRenderer implements Renderer {
     this.cutDoorHole(structure, m, by, px, py, tick);
     // BREACH-STONES (GH-3031): a NEW opening gets its heap. A second breach at the same place widens the first cut and
     // lays nothing, and a building that took no cut (it draws none) gets no stones at the foot of a wall left whole.
-    if (m !== null && (this.buildingHoles.get(structure)?.holes.length ?? 0) > cutsBefore) this.layBreachStones(structure, by, px, py, m);
+    // The heap lies at the foot of the DRAWN wall, which is where the cut was snapped to (the newest hole's centre), not
+    // at the plot's edge: a building drawn smaller than its plot (the shanty, by half a tile) would otherwise get its
+    // stones two metres out in the open.
+    const cuts = this.buildingHoles.get(structure)?.holes;
+    if (m !== null && cuts !== undefined && cuts.length > cutsBefore) {
+      const cut = cuts[cuts.length - 1];
+      this.layBreachStones(structure, by, cut.c[0], cut.c[2], m);
+    }
     if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
   }
 
   /**
    * GH-3031 (the lead's decision of 23 Dec): the small heap of stones at the foot of a breach's opening, on the face of
-   * `structure` nearest unit `by`, at the wall point (`px`, `py`). Six pieces in the debris pool's shapes and the
+   * `structure` nearest unit `by`, at the point (`px`, `py`) of the drawn wall. Six pieces in the debris pool's shapes and the
    * building's own colours, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
    * flying pieces, so they have no flight and no fade, and a catch-up tick lays the same heap. Where they lie, and why
    * so close to the wall: `units/breach-stones.ts`.
