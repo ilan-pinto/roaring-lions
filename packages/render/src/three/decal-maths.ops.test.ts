@@ -48,7 +48,7 @@ const hash32 = (x: number, y: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9 };
+const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9, blood: 10 };
 /** GH-1892: the crater's four-harmonic outline, literals (lobes 2 3 5 7, amplitudes 0.06 0.045 0.02 0.01, phase keys 1 7.31 13.17 29.73). */
 const craterRw = (s: number, t: number, seed: number): number => {
   const r = Math.hypot(s, t);
@@ -58,7 +58,7 @@ const craterRw = (s: number, t: number, seed: number): number => {
     + 0.02 * Math.sin(5 * th + 2 * Math.PI * f(13.17 * seed)) + 0.01 * Math.sin(7 * th + 2 * Math.PI * f(29.73 * seed)));
 };
 
-function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, age: number, hl: number): { alpha: number; colour: number } {
+function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, age: number, hl: number): { alpha: number; colour: number; colourB?: number; blend?: number } {
   switch (kind) {
     case 'crater': {
       // GH-1892: the irregular outline (the bowl keeps its 0.4)
@@ -120,6 +120,31 @@ function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, a
     case 'wear':
       // GH-2056, literals: 0.09 of the wear tone, a soft wobbled ellipse (wobble 0.14, 3 lobes, inner edge 0.25), no fade.
       return { alpha: 0.09 * (1 - ss(0.25, 1, wob(s, t, seed, 0.14, 3))), colour: 8 };
+    case 'blood': {
+      // GH-3103, literals: a pool that spreads over 6 s (0.3 -> 1 of its size), four satellite drops born as it does, fresh -> mid by 8..30 s,
+      // mid -> dry by 30..120 s; `hl` is the fade word (0 never; +E a rescued man's: dries 3x as fast in its last 60 s and is gone at E,
+      // fading over 20 s; -E a small mark: gone at E).
+      const A = Math.max(age, 0);
+      const grow = ss(0, 6, A);
+      const scl = 0.3 + 0.7 * grow;
+      const rw = wob(s / (0.62 * scl), t / (0.62 * scl), seed, 0.13, 3) * (1 + 0.07 * Math.sin(9 * (Math.hypot(s, t) > 0 ? Math.atan2(t, s) : 0) + 40 * seed));
+      const main = 1 - ss(0.62, 1, rw);
+      let drops = 0;
+      const si = Math.floor(seed * 100000);
+      for (let k = 0; k < 4; k++) {
+        const ang = 2 * Math.PI * hash32(si, 3 + k);
+        const dst = 0.66 + 0.26 * hash32(si, 23 + k);
+        const rad = 0.055 + 0.06 * hash32(si, 43 + k);
+        const born = ss(0.15 + 0.15 * k, 0.55 + 0.15 * k, grow);
+        drops = Math.max(drops, born * (1 - ss(rad * 0.55, rad, Math.hypot(s - dst * Math.cos(ang), t - dst * Math.sin(ang)))));
+      }
+      const E = Math.abs(hl);
+      const fade = E > 0 ? 1 - ss(E - 20, E, A) : 1;
+      const dry = hl > 0 ? A + 2 * Math.max(A - (E - 60), 0) : A;
+      const toMid = ss(8, 30, dry);
+      const toDry = ss(30, 120, dry);
+      return { alpha: 0.94 * Math.max(main, drops) * fade, colour: toDry > 0 ? 10 : 9, colourB: toDry > 0 ? 11 : 10, blend: toDry > 0 ? toDry : toMid };
+    }
     case 'ejecta': {
       // GH-1892, literals: the blanket; `hl` carries the fan on this kind.
       const r = Math.hypot(s, t);
@@ -148,7 +173,7 @@ function lcg(seed: number): () => number {
   };
 }
 
-const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta', 'wear'];
+const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta', 'wear', 'blood'];
 
 describe('G1: the maths on numbers', () => {
   it('decalAlphaOps(NUMBER_OPS) equals the frozen pre-port decalAlpha on 500 seeded (kind, seed, age, offset) points', () => {
@@ -161,7 +186,8 @@ describe('G1: the maths on numbers', () => {
       const t = rnd() * 2.4 - 1.2;
       const seed = rnd();
       const age = rnd() * 260 - 20;
-      const hl = kind === 'rubble' ? 0.4 + rnd() * 1.6 : kind === 'tread' || kind === 'tyre' ? 0.29 : kind === 'ejecta' ? rnd() : 0.3 + rnd();
+      const hl =
+        kind === 'rubble' ? 0.4 + rnd() * 1.6 : kind === 'tread' || kind === 'tyre' ? 0.29 : kind === 'ejecta' ? rnd() : kind === 'blood' ? [0, 90 + rnd() * 100, -(40 + rnd() * 60)][i % 3] : 0.3 + rnd();
       const want = frozenDecalAlpha(kind, s, t, seed, age, hl);
       const got = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX[kind], s, t, seed, age, hl);
       // The hash is read as its top 24 bits (the legacy material's rlHash), the frozen oracle as all 32: at most 2^-24 apart, so a
@@ -169,13 +195,17 @@ describe('G1: the maths on numbers', () => {
       expect(got.alpha, `${kind} at (${s}, ${t}) seed ${seed} age ${age}`).toBeCloseTo(want.alpha, 5);
       expect(got.colour, `${kind} at (${s}, ${t})`).toBe(want.colour);
       // The plain export is the same body on numbers, with its signature kept.
-      expect(decalAlpha(kind, s, t, seed, age, hl)).toEqual({ alpha: got.alpha, colour: got.colour });
+      expect(decalAlpha(kind, s, t, seed, age, hl)).toEqual(kind === 'blood' ? { alpha: got.alpha, colour: got.colour, colourB: got.colourB, blend: got.blend } : { alpha: got.alpha, colour: got.colour });
+      if (kind === 'blood') {
+        expect(got.colourB, `blood B at (${s}, ${t})`).toBe(want.colourB);
+        expect(got.blend, `blood blend at (${s}, ${t})`).toBeCloseTo(want.blend ?? 0, 5);
+      }
       if (want.alpha > 0) nonZero++;
       seenColours.add(want.colour);
     }
     // Anti-vacuity: most points draw something, and every palette entry is reached.
     expect(nonZero).toBeGreaterThan(150);
-    expect([...seenColours].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect([...seenColours].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
   it('an index outside the kind table reads opacity 0 (the legacy a = 0.0 and its discard); the kind decodes as int(x + 0.5)', () => {

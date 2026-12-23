@@ -162,7 +162,7 @@ import { roadBands } from './terrain/ground-maths';
 
 /** Every mark this pool draws. Order fixes `DECAL_KIND_INDEX` -- see that
  *  constant's own doc comment for why the order itself is load-bearing. */
-export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear';
+export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear' | 'blood';
 
 /**
  * `DecalKind` as a small integer, written into the `aDecal` vertex
@@ -190,6 +190,8 @@ export const DECAL_KIND_INDEX: Readonly<Record<DecalKind, number>> = {
   ejecta: 8,
   // GH-2056: the worn path / grime a place gathers from traffic (`units/ground-wear.ts`). Persistent pool. Appended, so no index moved.
   wear: 9,
+  // GH-3103 mock: the pool a fallen or wounded soldier lies in. Persistent pool, aged on the SIM clock (spread, then dry). Appended.
+  blood: 10,
 };
 
 /** `tread`/`tyre` (R-15's 180 s fade), `churn` (GH-984 N2, `CHURN_FADE_SEC`) and `scuff` (GH-1207,
@@ -552,6 +554,8 @@ export interface DecalStamp {
   /** GH-1892: an `ejecta` stamp's fan, 0 (a ring) to 1 (all downrange). The pool writes it into
    *  `aDecal.w` in place of `halfLength`, which this kind's look never reads. Ignored on every other kind. */
   readonly fan?: number;
+  /** GH-3103: a `blood` stamp's fade word (see `BLOOD_ALPHA`'s comment): 0 or absent = never fades. Written into `aDecal.w`. */
+  readonly fade?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -577,6 +581,10 @@ export interface DecalPalette {
   readonly tyre: string;
   /** GH-2056: worn ground (index 8, appended, so no colour index moved). */
   readonly wear: string;
+  /** GH-3103 mock: fresh, drying and dry blood (indices 9, 10, 11; appended, so no colour index moved). */
+  readonly blood: string;
+  readonly bloodMid: string;
+  readonly bloodDry: string;
 }
 
 /** `DecalPalette`'s keys in colour-index order -- `uColors[i]` is
@@ -591,6 +599,9 @@ export const DECAL_PALETTE_ORDER: readonly (keyof DecalPalette)[] = [
   'tread',
   'tyre',
   'wear',
+  'blood',
+  'bloodMid',
+  'bloodDry',
 ];
 
 /** Spec §5's approved opacities, per kind (the lead's numbers -- do not
@@ -756,6 +767,26 @@ export const COLOUR_RUBBLE_B = 5;
 export const COLOUR_TREAD = 6;
 export const COLOUR_TYRE = 7;
 export const COLOUR_WEAR = 8;
+export const COLOUR_BLOOD = 9;
+export const COLOUR_BLOOD_MID = 10;
+export const COLOUR_BLOOD_DRY = 11;
+/**
+ * GH-3103. A pool: it spreads over `BLOOD_SPREAD_SEC`, is fresh until `BLOOD_FRESH_SEC`, is dry by `BLOOD_DRY_SEC`, on the SIM clock.
+ * The stamp's `aDecal.w` (its `halfLength` on every other kind) is this kind's fade word: 0 = a dead man's pool, which never fades;
+ * +E = a RESCUED man's pool, which dries `1 + BLOOD_RESCUE_DRY_EXTRA` times as fast once it is `BLOOD_RESCUE_FADE_SEC` from gone, and is
+ * gone at age E (it fades over the last `BLOOD_FADE_SEC`); -E = a small mark, which dries as usual and is gone at age E. The word is
+ * an AGE (seconds from the stamp's own date), so `DecalPool.setBloodFade` never has to know the clock.
+ */
+export const BLOOD_ALPHA = 0.94;
+export const BLOOD_SPREAD_SEC = 6;
+export const BLOOD_FRESH_SEC = 8;
+export const BLOOD_MID_SEC = 30;
+export const BLOOD_DRY_SEC = 120;
+export const BLOOD_FADE_SEC = 20;
+export const BLOOD_RESCUE_FADE_SEC = 60;
+export const BLOOD_RESCUE_DRY_EXTRA = 2;
+/** World units a pool is lifted over the ground (the scatter chips' marks sit at `MARK_EPSILON` and showed through a pool as holes). */
+export const BLOOD_EXTRA_LIFT = 0.012;
 
 /**
  * F-22 (fix round 1): what a decal fragment MULTIPLIES the lit ground by.
@@ -833,6 +864,9 @@ export const DECAL_PALETTE_KEYS: Readonly<Record<keyof DecalPalette, string>> = 
   tyre: 'limestone.6',
   // GH-2056: compacted, trampled ground reads PALER than the dust beside it (levant-terrain materials-and-palette: "Dirt track", limestone.4).
   wear: 'limestone.4',
+  blood: 'blood.0',
+  bloodMid: 'blood.1',
+  bloodDry: 'blood.2',
 };
 
 /** Under rain a track is a print in mud: `tread` and `tyre` both resolve to
@@ -1032,6 +1066,9 @@ export function craterWaterSample(
 export interface DecalSample {
   readonly alpha: number;
   readonly colour: number;
+  /** GH-3103: a `blood` fragment draws `mix(colour, colourB, blend)` (fresh -> mid -> dry); absent, or `blend` 0, is `colour` alone. */
+  readonly colourB?: number;
+  readonly blend?: number;
 }
 
 function smoothstep(e0: number, e1: number, x: number): number {
@@ -1133,7 +1170,8 @@ export function decalAlpha(
   halfLength: number
 ): DecalSample {
   const d = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, DECAL_KIND_INDEX[kind], s, t, seed, ageSec, halfLength);
-  return { alpha: d.alpha, colour: d.colour };
+  // Only a blood fragment mixes two palette entries; every other kind's sample keeps its two-field shape.
+  return kind === 'blood' ? { alpha: d.alpha, colour: d.colour, colourB: d.colourB, blend: d.blend } : { alpha: d.alpha, colour: d.colour };
 }
 
 /**
@@ -1152,7 +1190,7 @@ export function decalAlphaOps<T>(
   seed: T,
   ageSec: T,
   halfLength: T
-): { readonly alpha: T; readonly colour: T } {
+): { readonly alpha: T; readonly colour: T; readonly colourB: T; readonly blend: T } {
   const one = o.lit(1);
   const L = (n: number): T => o.lit(n);
   const inv = (x: T): T => o.sub(one, x);
@@ -1235,9 +1273,43 @@ export function decalAlphaOps<T>(
   // ejecta (GH-1892): the blanket; `halfLength` carries its fan on this kind (`DecalPool.stamp`)
   const ejectaA = ejectaAlphaOps(o, s, t, seed, halfLength);
 
+  // blood (GH-3103): a pool that spreads, throws four satellite drops, and dries on the sim clock. `halfLength` is its fade word.
+  const growB = o.smoothstep(L(0), L(BLOOD_SPREAD_SEC), age);
+  const sclB = o.add(L(0.3), o.mul(L(0.7), growB));
+  const bu = o.div(s, o.mul(L(0.62), sclB));
+  const bv = o.div(t, o.mul(L(0.62), sclB));
+  const rB = o.length2(s, t);
+  const thetaB = o.selectLt(L(0), rB, o.atan2(t, s), L(0));
+  const rwB0 = wobbledRadiusOps(o, bu, bv, seed, 0.13, 3);
+  const rwB = o.mul(rwB0, o.add(one, o.mul(L(0.07), o.sin(o.add(o.mul(L(9), thetaB), o.mul(L(40), seed))))));
+  const mainB = inv(o.smoothstep(L(0.62), one, rwB));
+  const seedInt = o.floor(o.mul(seed, L(100000)));
+  let dropsB = L(0);
+  for (let k = 0; k < 4; k++) {
+    const ang = o.mul(L(2 * Math.PI), hash(seedInt, L(3 + k)));
+    const dst = o.add(L(0.66), o.mul(L(0.26), hash(seedInt, L(23 + k))));
+    const rad = o.add(L(0.055), o.mul(L(0.06), hash(seedInt, L(43 + k))));
+    const born = o.smoothstep(L(0.15 + 0.15 * k), L(0.55 + 0.15 * k), growB);
+    const d = o.length2(o.sub(s, o.mul(dst, o.cos(ang))), o.sub(t, o.mul(dst, o.sin(ang))));
+    dropsB = o.max(dropsB, o.mul(born, inv(o.smoothstep(o.mul(rad, L(0.55)), rad, d))));
+  }
+  const fadeEnd = o.abs(halfLength);
+  const fading = o.selectLt(L(0), fadeEnd, L(1), L(0));
+  const rescued = o.selectLt(L(0), halfLength, L(1), L(0));
+  const fadeA = pick(o, fading, inv(o.smoothstep(o.sub(fadeEnd, L(BLOOD_FADE_SEC)), fadeEnd, age)), one);
+  const lateAge = o.max(o.sub(age, o.sub(fadeEnd, L(BLOOD_RESCUE_FADE_SEC))), L(0));
+  const dryAge = pick(o, rescued, o.add(age, o.mul(L(BLOOD_RESCUE_DRY_EXTRA), lateAge)), age);
+  const bloodA = o.mul(o.mul(L(BLOOD_ALPHA), o.max(mainB, dropsB)), fadeA);
+  const toMid = o.smoothstep(L(BLOOD_FRESH_SEC), L(BLOOD_MID_SEC), dryAge);
+  const toDry = o.smoothstep(L(BLOOD_MID_SEC), L(BLOOD_DRY_SEC), dryAge);
+  const dryPhase = o.selectLt(L(0), toDry, L(1), L(0));
+  const bloodC = pick(o, dryPhase, L(COLOUR_BLOOD_MID), L(COLOUR_BLOOD));
+  const bloodCB = pick(o, dryPhase, L(COLOUR_BLOOD_DRY), L(COLOUR_BLOOD_MID));
+  const bloodBlend = pick(o, dryPhase, toDry, toMid);
+
   // the kind's own
   const isTrack = o.add(isTread, kindIs(o, kind, DECAL_KIND_INDEX.tyre));
-  const sel = (crater: T, scorch: T, oil: T, rubble: T, track: T, churn: T, scuff: T, ejecta: T, wear: T, none: T): T =>
+  const sel = (crater: T, scorch: T, oil: T, rubble: T, track: T, churn: T, scuff: T, ejecta: T, wear: T, blood: T, none: T): T =>
     pick(o, kindIs(o, kind, DECAL_KIND_INDEX.crater), crater,
       pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scorch), scorch,
         pick(o, kindIs(o, kind, DECAL_KIND_INDEX.oil), oil,
@@ -1246,9 +1318,13 @@ export function decalAlphaOps<T>(
               pick(o, kindIs(o, kind, DECAL_KIND_INDEX.churn), churn,
                 pick(o, kindIs(o, kind, DECAL_KIND_INDEX.scuff), scuff,
                   pick(o, kindIs(o, kind, DECAL_KIND_INDEX.ejecta), ejecta,
-                  pick(o, kindIs(o, kind, DECAL_KIND_INDEX.wear), wear, none)))))))));
+                  pick(o, kindIs(o, kind, DECAL_KIND_INDEX.wear), wear,
+                    pick(o, kindIs(o, kind, DECAL_KIND_INDEX.blood), blood, none))))))))));
+  const isBlood = kindIs(o, kind, DECAL_KIND_INDEX.blood);
   return {
-    alpha: sel(craterA, scorchA, oilA, rubbleA, trackA, churnA, scuffA, ejectaA, wearA, L(0)),
-    colour: sel(craterC, L(COLOUR_SCORCH), L(COLOUR_OIL), rubbleC, trackC, L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_WEAR), L(0)),
+    alpha: sel(craterA, scorchA, oilA, rubbleA, trackA, churnA, scuffA, ejectaA, wearA, bloodA, L(0)),
+    colour: sel(craterC, L(COLOUR_SCORCH), L(COLOUR_OIL), rubbleC, trackC, L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_TREAD), L(COLOUR_WEAR), bloodC, L(0)),
+    colourB: pick(o, isBlood, bloodCB, L(0)),
+    blend: pick(o, isBlood, bloodBlend, L(0)),
   };
 }

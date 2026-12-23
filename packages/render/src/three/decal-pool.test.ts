@@ -24,6 +24,10 @@ import {
   CHURN_SPOKES,
   COLOUR_TREAD,
   COLOUR_WEAR,
+  BLOOD_ALPHA,
+  BLOOD_EXTRA_LIFT,
+  BLOOD_FADE_SEC,
+  BLOOD_RESCUE_DRY_EXTRA,
   DECAL_KIND_INDEX,
   isFadingKind,
   CRATER_BOWL_ALPHA,
@@ -437,7 +441,7 @@ describe('churn (GH-984 N2): turned earth where a hull pivots or digs in', () =>
   it('is the sixth kind, in the fading pool, in the tread colour, with its approved opacity and a 120 s linear fade', () => {
     expect(DECAL_KIND_INDEX.churn).toBe(6);
     expect(DECAL_KIND_INDEX.scuff).toBe(7);
-    expect(Object.values(DECAL_KIND_INDEX).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(Object.values(DECAL_KIND_INDEX).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(isFadingKind('churn')).toBe(true);
     expect(isFadingKind('crater')).toBe(false);
     expect(CHURN_ALPHA).toBe(0.5);
@@ -517,7 +521,7 @@ describe('wear (GH-2056): the worn ground a path gathers', () => {
   it('setKindHidden rewrites only the named kind to an index outside the table, and puts it back', () => {
     const p = new DecalPool({ capacity: 4, grid: 2, renderOrder: 0, material: material() });
     const flat = (): number => 0;
-    const stamp = (kind: 'wear' | 'crater'): void =>
+    const stamp = (kind: 'wear' | 'crater'): number =>
       p.stamp({ kind, x: 5, z: 5, halfLength: 1, halfWidth: 1, facingRad: 0, seed: 0, simMs: 0 }, flat, [0.5, 0.5, 0.5]);
     stamp('crater');
     stamp('wear');
@@ -536,6 +540,50 @@ describe('wear (GH-2056): the worn ground a path gathers', () => {
   });
 });
 
+describe('blood (GH-3103): the pool, its fade word and its lift', () => {
+  const material = (): THREE.Material => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+  const flat = (): number => 0;
+  const blood = (fade?: number): Parameters<DecalPool['stamp']>[0] => ({ kind: 'blood', x: 5, z: 5, halfLength: 0.44, halfWidth: 0.44, facingRad: 0, seed: 0.3, simMs: 4000, ...(fade === undefined ? {} : { fade }) });
+  const wOf = (p: DecalPool, slot: number): number => (p.mesh.geometry.getAttribute('aDecal').array as Float32Array)[slot * 4 * 4 + 3];
+
+  it('the fade word is written into aDecal.w in place of the size, and is 0 when absent', () => {
+    const p = new DecalPool({ capacity: 4, grid: 2, renderOrder: 0, material: material() });
+    p.stamp(blood(), flat, [0.5, 0.5, 0.5]);
+    p.stamp(blood(-75), flat, [0.5, 0.5, 0.5]);
+    expect(wOf(p, 0)).toBe(0);
+    expect(wOf(p, 1)).toBe(-75);
+  });
+  it('setBloodFade rewrites one pool\'s word by serial, and refuses a stamp that is gone or is not blood', () => {
+    const p = new DecalPool({ capacity: 2, grid: 2, renderOrder: 0, material: material() });
+    const a = p.stamp(blood(), flat, [0.5, 0.5, 0.5]);
+    const c = p.stamp({ kind: 'crater', x: 1, z: 1, halfLength: 1, halfWidth: 1, facingRad: 0, seed: 0, simMs: 0 }, flat, [0.5, 0.5, 0.5]);
+    expect([a, c]).toEqual([0, 1]);
+    expect(p.setBloodFade(a, 90)).toBe(true);
+    expect(wOf(p, 0)).toBe(90);
+    expect(p.stampBirthSec(a)).toBe(4);
+    expect(p.setBloodFade(c, 90)).toBe(false); // a crater is not a pool
+    p.stamp(blood(), flat, [0.5, 0.5, 0.5]); // overwrites slot 0
+    expect(p.setBloodFade(a, 33)).toBe(false);
+    expect(p.stampBirthSec(a)).toBeNull();
+    expect(wOf(p, 0)).toBe(0); // the new stamp's own word, not 33
+  });
+  it('a pool rides BLOOD_EXTRA_LIFT above the ground and no other kind does', () => {
+    const p = new DecalPool({ capacity: 2, grid: 2, renderOrder: 0, material: material() });
+    p.stamp(blood(), flat, [0.5, 0.5, 0.5]);
+    p.stamp({ kind: 'scorch', x: 5, z: 5, halfLength: 0.44, halfWidth: 0.44, facingRad: 0, seed: 0.3, simMs: 0 }, flat, [0.5, 0.5, 0.5]);
+    const pos = p.mesh.geometry.getAttribute('position').array as Float32Array;
+    const yOf = (slot: number): number => pos[slot * 4 * 3 + 1];
+    expect(yOf(0) - yOf(1)).toBeCloseTo(BLOOD_EXTRA_LIFT, 6);
+    expect(BLOOD_EXTRA_LIFT).toBeGreaterThan(0);
+  });
+  it('is in the fragment shader as the same arithmetic, built from the same constants', () => {
+    expect(DECAL_FRAGMENT_SHADER).toContain(`kind == ${DECAL_KIND_INDEX.blood}`);
+    expect(DECAL_FRAGMENT_SHADER).toContain(`${BLOOD_ALPHA.toFixed(6)} * max(mainB, drops) * fadeA`);
+    expect(DECAL_FRAGMENT_SHADER).toContain(`smoothstep(fadeEnd - ${BLOOD_FADE_SEC.toFixed(6)}, fadeEnd`);
+    expect(DECAL_FRAGMENT_SHADER).toContain(`${BLOOD_RESCUE_DRY_EXTRA.toFixed(6)} * lateAge`);
+  });
+});
+
 describe('createDecalMaterial', () => {
   const palette = {
     craterBowl: '#23241F',
@@ -546,7 +594,7 @@ describe('createDecalMaterial', () => {
     rubbleB: '#75624A',
     tread: '#806032',
     tyre: '#8C7659',
-    wear: '#B8A182',
+    wear: '#B8A182', blood: '#8E1210', bloodMid: '#5C0F0E', bloodDry: '#30160F',
   };
   const m = createDecalMaterial(palette);
   it('is a translucent, depth-tested, non-writing decal', () => {
@@ -563,14 +611,14 @@ describe('createDecalMaterial', () => {
   });
   it('takes linear colours in the palette order the kinds index', () => {
     const c = m.uniforms.uColors.value as THREE.Vector3[];
-    expect(c).toHaveLength(9);
+    expect(c).toHaveLength(12);
     expect(c[0].toArray()).toEqual(hexToLinear('#23241F'));
     expect(c[7].toArray()).toEqual(hexToLinear('#8C7659'));
     expect(c[8].toArray()).toEqual(hexToLinear('#B8A182'));
     // Every slot, not just the ends: a swapped pair in the middle would draw
     // rubble in the tread's colour and no endpoint check would see it. The
     // order is pinned literally -- it is the index `decalAlpha` returns.
-    expect(DECAL_PALETTE_ORDER).toEqual(['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear']);
+    expect(DECAL_PALETTE_ORDER).toEqual(['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear', 'blood', 'bloodMid', 'bloodDry']);
     DECAL_PALETTE_ORDER.forEach((key, i) => expect(c[i].toArray()).toEqual(hexToLinear(palette[key])));
   });
   // F-22 (fix round 1): multiplied onto the LIT ground, so a lip in shade
@@ -882,6 +930,9 @@ describe('the wet decals (GH-871 P4 T5): mud prints and crater water', () => {
       tread: 'dust.5',
       tyre: 'limestone.6',
       wear: 'limestone.4',
+      blood: 'blood.0',
+      bloodMid: 'blood.1',
+      bloodDry: 'blood.2',
     });
     expect(WET_DECAL_PALETTE_KEYS).toEqual({ ...DECAL_PALETTE_KEYS, tread: 'mud.3', tyre: 'mud.3', wear: 'mud.2' });
     expect(decalPaletteKeysFor(undefined)).toBe(DECAL_PALETTE_KEYS);
@@ -928,7 +979,7 @@ describe('the wet decals (GH-871 P4 T5): mud prints and crater water', () => {
 
   const palette = {
     craterBowl: '#23241F', craterLip: '#E6D8BE', scorch: '#23241F', oil: '#14150F',
-    rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#806032', tyre: '#8C7659', wear: '#B8A182',
+    rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#806032', tyre: '#8C7659', wear: '#B8A182', blood: '#8E1210', bloodMid: '#5C0F0E', bloodDry: '#30160F',
   };
   const wetUniforms = { uWetSky: { value: new THREE.Vector3(0.3, 0.4, 0.5) }, uPuddleReflect: { value: 0.25 } };
   const dryMat = createDecalMaterial(palette);

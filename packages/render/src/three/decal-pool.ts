@@ -148,6 +148,18 @@ import {
   COLOUR_TREAD,
   COLOUR_TYRE,
   COLOUR_WEAR,
+  COLOUR_BLOOD,
+  COLOUR_BLOOD_MID,
+  COLOUR_BLOOD_DRY,
+  BLOOD_ALPHA,
+  BLOOD_SPREAD_SEC,
+  BLOOD_FRESH_SEC,
+  BLOOD_MID_SEC,
+  BLOOD_DRY_SEC,
+  BLOOD_FADE_SEC,
+  BLOOD_RESCUE_FADE_SEC,
+  BLOOD_RESCUE_DRY_EXTRA,
+  BLOOD_EXTRA_LIFT,
   DECAL_GROUND_FLOOR,
   DECAL_KIND_INDEX,
   DECAL_PALETTE_ORDER,
@@ -251,6 +263,8 @@ export class DecalPool {
   private readonly decalAttr: THREE.BufferAttribute;
   private readonly groundAttr: THREE.BufferAttribute;
   private readonly capacityValue: number;
+  /** Every stamp ever made: the next stamp's serial. `serial % capacity` is its slot, while `stampedCount - serial <= capacity`. */
+  private stampedCount = 0;
   private readonly gridValue: number;
   private readonly trisPerDecal: number;
   private writeCursor = 0;
@@ -355,7 +369,9 @@ export class DecalPool {
    * bytes rather than the whole pool's 0.4-0.5 MiB -- which the fading pool
    * used to do almost every frame while vehicles move.
    */
-  stamp(s: DecalStamp, sampleY: (x: number, z: number) => number, ground: readonly [number, number, number]): void {
+  stamp(s: DecalStamp, sampleY: (x: number, z: number) => number, ground: readonly [number, number, number]): number {
+    const serial = this.stampedCount;
+    this.stampedCount += 1;
     const slot = this.writeCursor;
     this.writeCursor = (this.writeCursor + 1) % this.capacityValue;
     this.writtenCount = Math.min(this.writtenCount + 1, this.capacityValue);
@@ -366,7 +382,8 @@ export class DecalPool {
       slot,
       n,
       { cx: s.x, cz: s.z, halfLength: s.halfLength, halfWidth: s.halfWidth, facingRad: s.facingRad },
-      sampleY
+      // GH-3103: a pool rides a hair above the ground marks the scatter lays at `MARK_EPSILON`, which showed through it as holes.
+      s.kind === 'blood' ? (x, z) => sampleY(x, z) + BLOOD_EXTRA_LIFT : sampleY
     );
     markSlot(this.positionAttr, slot, n * n);
 
@@ -380,7 +397,7 @@ export class DecalPool {
       decalArray[vBase + 1] = s.seed;
       decalArray[vBase + 2] = ageBaseSec;
       // GH-1892: an ejecta stamp's look needs no world scale; the slot carries its fan.
-      decalArray[vBase + 3] = s.kind === 'ejecta' ? (s.fan ?? 0) : s.halfLength;
+      decalArray[vBase + 3] = s.kind === 'ejecta' ? (s.fan ?? 0) : s.kind === 'blood' ? (s.fade ?? 0) : s.halfLength;
     }
     markSlot(this.decalAttr, slot, n * n);
 
@@ -394,6 +411,30 @@ export class DecalPool {
     markSlot(this.groundAttr, slot, n * n);
 
     this.mesh.geometry.setDrawRange(0, this.writtenCount * this.trisPerDecal * 3);
+    return serial;
+  }
+
+  /**
+   * GH-3103: rewrites the fade word (`aDecal.w`) of the `blood` stamp `serial` (the number `stamp` returned), to hand a pool over to
+   * the fade after it was stamped: a rescued man's, or a small mark the cap hurries. false when the stamp is no longer there (its slot
+   * was overwritten by a later one) or is not a blood stamp; nothing is written then.
+   */
+  setBloodFade(serial: number, word: number): boolean {
+    if (serial < 0 || this.stampedCount - serial > this.capacityValue) return false;
+    const slot = serial % this.capacityValue;
+    const n = this.gridValue;
+    const arr = this.decalAttr.array as Float32Array;
+    const base = slot * n * n * 4;
+    if (arr[base] !== DECAL_KIND_INDEX.blood) return false;
+    for (let v = 0; v < n * n; v++) arr[base + v * 4 + 3] = word;
+    markSlot(this.decalAttr, slot, n * n);
+    return true;
+  }
+
+  /** The stamp's own date in sim seconds (`aDecal.z`), or null when it is gone (the same check as `setBloodFade`). */
+  stampBirthSec(serial: number): number | null {
+    if (serial < 0 || this.stampedCount - serial > this.capacityValue) return null;
+    return (this.decalAttr.array as Float32Array)[(serial % this.capacityValue) * this.gridValue * this.gridValue * 4 + 2];
   }
 
   /**
@@ -604,6 +645,7 @@ ${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * si
     float t = vOffset.y;
     float a = 0.0;
     int ci = 0;
+    vec2 bloodMix = vec2(0.0);
 
     if (kind == ${DECAL_KIND_INDEX.crater}) {
       float rw = craterRadius(vOffset, seed);
@@ -672,10 +714,36 @@ ${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * si
       float rw = wobbledRadius(vOffset, seed, ${f(WEAR_WOBBLE)}, ${f(WEAR_LOBES)});
       a = ${f(WEAR_ALPHA)} * (1.0 - smoothstep(${f(WEAR_EDGE_INNER)}, 1.0, rw));
       ci = ${COLOUR_WEAR};
+    } else if (kind == ${DECAL_KIND_INDEX.blood}) {
+      // GH-3103: the pool under a fallen or wounded man (decalAlpha's 'blood'). It spreads for BLOOD_SPREAD_SEC, throws four satellite
+      // drops as it does, and dries fresh -> mid -> dry on the SIM clock. halfLength is this kind's fade word (decal-maths.ts).
+      float grow = smoothstep(0.0, ${f(BLOOD_SPREAD_SEC)}, max(ageSec, 0.0));
+      float scl = 0.3 + 0.7 * grow;
+      float rw = wobbledRadius(vOffset / (0.62 * scl), seed, 0.13, 3.0) * (1.0 + 0.07 * sin(9.0 * (length(vOffset) > 0.0 ? atan(vOffset.y, vOffset.x) : 0.0) + 40.0 * seed));
+      float mainB = 1.0 - smoothstep(0.62, 1.0, rw);
+      int si = int(floor(seed * 100000.0));
+      float drops = 0.0;
+      for (int k = 0; k < 4; k++) {
+        float ang = ${f(2 * Math.PI)} * rlHash(si, 3 + k);
+        float dst = 0.66 + 0.26 * rlHash(si, 23 + k);
+        float rad = 0.055 + 0.06 * rlHash(si, 43 + k);
+        float born = smoothstep(0.15 + 0.15 * float(k), 0.55 + 0.15 * float(k), grow);
+        drops = max(drops, born * (1.0 - smoothstep(rad * 0.55, rad, length(vOffset - dst * vec2(cos(ang), sin(ang))))));
+      }
+      float fadeEnd = abs(halfLength);
+      float fadeA = fadeEnd > 0.0 ? 1.0 - smoothstep(fadeEnd - ${f(BLOOD_FADE_SEC)}, fadeEnd, max(ageSec, 0.0)) : 1.0;
+      float lateAge = max(max(ageSec, 0.0) - (fadeEnd - ${f(BLOOD_RESCUE_FADE_SEC)}), 0.0);
+      float dryT = halfLength > 0.0 ? max(ageSec, 0.0) + ${f(BLOOD_RESCUE_DRY_EXTRA)} * lateAge : max(ageSec, 0.0);
+      a = ${f(BLOOD_ALPHA)} * max(mainB, drops) * fadeA;
+      float toMid = smoothstep(${f(BLOOD_FRESH_SEC)}, ${f(BLOOD_MID_SEC)}, dryT);
+      float toDry = smoothstep(${f(BLOOD_MID_SEC)}, ${f(BLOOD_DRY_SEC)}, dryT);
+      ci = toDry > 0.0 ? ${COLOUR_BLOOD_MID} : ${COLOUR_BLOOD};
+      bloodMix = vec2(toDry > 0.0 ? ${COLOUR_BLOOD_DRY} : ${COLOUR_BLOOD_MID}, toDry > 0.0 ? toDry : toMid);
     }
 
     if (a <= 0.0) discard;
     vec3 colour = uColors[ci];
+    if (kind == ${DECAL_KIND_INDEX.blood}) colour = mix(uColors[ci], uColors[int(bloodMix.x + 0.5)], bloodMix.y);
     // The ground tone under THIS fragment (fix wave I-3): the decal's own
     // tile tone, with the road surface and its shoulder mixed in exactly as
     // GroundMaterial mixes them, from the same control B texel -- road-graph
