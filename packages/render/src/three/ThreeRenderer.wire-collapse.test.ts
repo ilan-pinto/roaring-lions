@@ -73,6 +73,7 @@ interface Priv {
   buildingMeshSwapHold: Map<number, number>;
   buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
   buildingMeshWreckTemplates: Map<string, BuildingMeshTemplate>;
+  buildingMeshBounds: Map<string, THREE.Vector3>;
   updateBuildingMeshes(): void;
   spawnCollapseFx(id: string, ...rest: unknown[]): boolean;
   spawnFlatFx(...args: unknown[]): void;
@@ -99,6 +100,7 @@ function world(...ids: string[]) {
   for (const id of ids) {
     p.buildingMeshIdleTemplates.set(id, template());
     p.buildingMeshWreckTemplates.set(id, template());
+    p.buildingMeshBounds.set(id, new THREE.Vector3(1, 1, 1));
   }
   p.updateBuildingMeshes();
   p.flipbook.setAtlases(new THREE.Texture(), new THREE.Texture());
