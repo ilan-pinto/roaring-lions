@@ -1,1 +1,1 @@
-{"units": [], "rules": [], "fixes": ["A vehicle ordered just past a parked one now tries to drive round it. Small vehicles reach the spot; large ones may still stop short."]}
+{"units": [], "rules": [], "fixes": ["A vehicle ordered just past a parked one now tries to drive round it first, and drives through it, as before, if there is no way round."]}

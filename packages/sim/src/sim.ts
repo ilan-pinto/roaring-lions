@@ -15145,8 +15145,16 @@ export class Sim {
           const round = passing || (held >= 0 && this.sepGoesRound(i, held));
           const bplus =
             !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
-          const atContact = round && held >= 0 ? wait >= SEP_PASS_TICKS : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
-          if (wait >= SEP_VALVE_TICKS && !atContact && held < 0) {
+          // GH-2962, the fallback: going round has failed when a pass's count is full. The hull may then drive through,
+          // as it did before the drive-round -- but only on a leg whose end the pass-through rule guards (GH-2990), so
+          // that it does not stop inside. On any other leg it stops where it is, as before.
+          const spent = round && held >= 0 && wait >= SEP_PASS_TICKS && this.sepEndGuarded(i);
+          const atContact = spent
+            ? bplus
+            : round && held >= 0
+              ? wait >= SEP_PASS_TICKS
+              : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
+          if (wait >= SEP_VALVE_TICKS && !atContact && (held < 0 || spent)) {
             // Ghost: today's step, while the valve is open (it closes once the count decays).
             this.sepLast[i] = round ? mark : 1;
           } else {
@@ -15524,12 +15532,19 @@ export class Sim {
    * same place is none.
    */
   private sepEndRefused(i: number): boolean {
-    if (this.wpCount[i] > 0 || !this.sepIsHull(i) || this.pinned[i] === 1) return false;
+    if (this.wpCount[i] > 0 || this.pinned[i] === 1 || !this.sepEndGuarded(i)) return false;
+    return this.sepMayRefuse(i) && this.sepInside(i);
+  }
+
+  /** GH-2990: whether i is a hull whose final leg the pass-through rule guards. GH-2962's fallback drives through a
+   *  parked vehicle only for one of these. */
+  private sepEndGuarded(i: number): boolean {
+    if (!this.sepIsHull(i)) return false;
     if (this.fmLive && this.fmGroup[i] >= 0) return false;
     // A leg that ends at another body, a building or a work site is where it means to be; so is a kamikaze's, and
     // a sweeper's: it searches what it stands on only at rest, within a tile and a half, and is given its next leg
     // from there. Cleared out of that reach it was sent straight back, and never searched.
-    if (
+    return !(
       this.sweepOrder[i] === 1 ||
       this.demolishOrder[i] >= 0 ||
       this.focusTarget[i] >= 0 ||
@@ -15539,10 +15554,7 @@ export class Sim {
       this.defuseOrder[i] >= 0 ||
       this.buildSite[i] >= 0 ||
       this.unitTypes[this.typeIdx[i]].isKamikaze
-    ) {
-      return false;
-    }
-    return this.sepMayRefuse(i) && this.sepInside(i);
+    );
   }
 
   /**
@@ -15736,7 +15748,8 @@ export class Sim {
   }
 
   /** The first parked vehicle i's step would go deeper into, else -1: every one is asked, not only the blocker
-   *  `sepBlockedBy` returned first. */
+   *  `sepBlockedBy` returned first. One i already overlaps does not count: held off the vehicle it is inside, a hull
+   *  whose every way out goes deeper first could never leave it. */
   private sepParked(i: number, nx: Fx, ny: Fx): number {
     const ti = this.unitTypes[this.typeIdx[i]];
     const circI = ti.sepHalfLen <= ti.sepHalfWid;
@@ -15748,7 +15761,10 @@ export class Sim {
       for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
         if (gx < 0 || gx >= this.sepCols) continue;
         for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
-          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) === 2) return j;
+          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) !== 2) continue;
+          // `sepPairBlocks` left j at 10 beside i's present pose at 0.
+          const tj = this.unitTypes[this.typeIdx[j]];
+          if (!this.sepCapOverlaps(circI || tj.sepHalfLen <= tj.sepHalfWid)) return j;
         }
       }
     }

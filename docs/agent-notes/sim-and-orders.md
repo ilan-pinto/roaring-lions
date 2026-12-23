@@ -1330,6 +1330,8 @@ A vehicle beside a parked hull that covers its goal (the goal is outside that hu
 it at some facing) is now **held off**: the valve does not open onto any parked vehicle. If the goal is past that hull
 it goes round, `sepLast` holds a mark of the goal's tile, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
 ends the leg at `SEP_PASS_TICKS` (`sepHeld`, `sepGoalHull`, `sepGoalCover`). No new saved state.
+Two releases, built on the pass-through rule (GH-2990): a parked hull the mover already overlaps does not hold it
+(`sepParked`), and a pass whose count is full drives through, as before, on a leg that rule guards (`sepEndGuarded`).
 Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
 
 **What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past

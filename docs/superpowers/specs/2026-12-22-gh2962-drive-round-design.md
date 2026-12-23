@@ -4,6 +4,10 @@
 cannot swing round, passes to a goal clear of the hull (they may clip, as before), and overlaps from halt, firing
 stops, unloading or turning on the spot.
 
+**Changed on 23 Dec (the manager's build, with the pass-through rule of GH-2990):** where going round fails, the
+vehicle now drives through, as it did before this change, and does not stop inside. The promise holds only for the
+attempt to go round, and for legs the pass-through rule does not guard.
+
 ## Why the first version (`bc04b6571`) fails
 
 Going round was a verdict asked afresh each tick, while the valve count `sepWait` climbed past `SEP_VALVE_TICKS`. Any
@@ -35,6 +39,13 @@ furthest reach for a long hull off its end quarter, so the test is now free of o
   steers or stands, never ghosts into one, and the count, which a mark never pays off, runs out at
   `SEP_PASS_TICKS`: the leg ends where it stands.
 - **Otherwise** B+ is as before, and where the valve would have opened the leg ends instead.
+- **Going round has failed** when a pass's count reaches `SEP_PASS_TICKS`. On a leg the pass-through rule guards
+  (`sepEndGuarded`) the valve then opens as it did before this change and the hull drives through; the rule keeps it
+  from stopping inside. On any other leg (formation, sweep, build, defuse, kamikaze) it ends where it stands. The
+  count stays full to the leg's end, so a later parked hull on the same leg is driven through without a new attempt.
+- **A parked hull the mover already overlaps does not hold it** (`sepParked` leaves that pair out, per pair, at any
+  depth). Held off the hull it is inside, a mover whose every way out goes deeper first could never leave: builder-f
+  found two such worlds, and a Namer and an Eitan that turned on the spot into each other made a third.
 - A leg's end, a new goal from any source (the mark no longer matches) and a range leg's first block all start again
   from zero. The third sim-guard read found a building order, a released checkpoint and a rout inheriting the pass.
 
@@ -50,7 +61,8 @@ with the mover, a second parked hull, and a second hull reached only by going ro
 - Once going round, a MOVING vehicle in the way is ghosted through without the one-second wait.
 - A formation member held at a checkpoint past a parked hull starts its pass again each tick and shuffles until
   released (no overlap added).
-- A mover already inside `j` when `j` parks ends no deeper, but not outside.
+- A mover that turns into `j` while going round it, however slightly, is no longer held off `j`, and after the
+  valve's wait may drive through it.
 - The pass mark is one byte made from the goal's tile, so two goals 13 tiles east and 9 south of each other (among
   other offsets) share it. A building job, a released checkpoint or queued leg, a rout and every finished leg drop the
   pass themselves; another writer of a goal to such a tile would keep it and could end short.
@@ -74,4 +86,4 @@ The two touch no common state.
 ## Tests
 
 `contact-stop.test.ts`: the three cases (red on `dev`, 0.89 to 1.0 tiles deep), the queue for a shared goal, walled
-lane, valve open on arrival, goal inside, destroyed hull, goal clear. Real hulls in `contact-stop-probe.test.ts`.
+lane, valve open on arrival, goal inside, destroyed hull, goal clear, the two wedge worlds, and the fallback. Real hulls in `contact-stop-probe.test.ts`.

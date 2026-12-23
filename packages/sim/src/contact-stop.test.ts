@@ -2,6 +2,8 @@
 // the NEAR side, because the parked hull covers the goal. The lead's ruling (22 Dec): the vehicle drives round, never
 // ghosts through the hull it is passing and never ends overlapping it. Where the parked hull leaves no room on the goal,
 // it ends beside it. Overlaps from other causes (halt, firing, spawn) are not this rule's.
+// Since 23 Dec, where going round fails on a leg the pass-through rule (GH-2990) guards, it drives through and does not
+// stop inside: see the fallback's tests below.
 //
 // Fixtures are unarmed, so nothing fires. Both hulls are 2 x 1 tiles (half length 1.0, half width 0.5): two of them
 // nose to tail touch with their centres 2.0 tiles apart. The parked one stands at x 14, so a mover's hull at a goal
@@ -53,6 +55,13 @@ interface Opts {
   parkedAt?: number;
   /** The parked hull's own goal is where it stands, as one that drove there has (a spawned one has none). */
   parkedArrived?: boolean;
+  /** The mover's leg is a sweep's, one the fallback never drives through: the hold itself, for as long as it lasts.
+   *  On an ordinary leg a vehicle that cannot go round now drives through (the fallback's tests below). */
+  held?: boolean;
+}
+
+function markSweeping(sim: Sim, i: number): void {
+  (sim as unknown as { sweepOrder: Uint8Array }).sweepOrder[i] = 1;
 }
 
 /** A mover at x 6, a hull parked on its line at x 14, one plain move order to `goalX`, run until the order ends. */
@@ -84,6 +93,8 @@ function drive(parked: Parked, goalX: number, opts: Opts = {}) {
       forced = true;
     }
     sim.tick();
+    // Set after the order is applied, which clears the flag.
+    if (opts.held === true && ticks === 0) markSweeping(sim, mover);
     if (parked !== 'destroyed') deepest = Math.max(deepest, depth(sim, mover, hull));
     nearestGoal = Math.min(nearestGoal, Math.hypot(sim.state.posX[mover] / ONE - goalX, sim.state.posY[mover] / ONE - (opts.goalY ?? LANE_Y)));
     if (second >= 0) deepestSecond = Math.max(deepestSecond, depth(sim, mover, second));
@@ -132,7 +143,7 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     ['a second hull parked beside the lane', 15.5, { second: { x: 13.2, y: 15.05 } }],
     ['a goal off the end quarter, covered at some facings only', 15.2, { goalY: 16.8 }],
   ] as const)('the valve open, %s: never deeper into the parked hull', (_, goalX, opts) => {
-    const r = drive('friendly', goalX, { ...opts, valveOpen: true, then: { x: 15.5, y: 26 } });
+    const r = drive('friendly', goalX, { ...opts, held: true, valveOpen: true, then: { x: 15.5, y: 26 } });
     expect(r.deepest).toBeLessThan(0.001);
     expect(r.deepestSecond).toBeLessThan(0.001);
     expect([r.x, r.y, r.ordered]).toEqual([15.5, 26, false]);
@@ -140,7 +151,7 @@ describe('a goal just past a parked hull (GH-2962)', () => {
 
   it('driving round one parked hull, it is never pushed into another the straight order never reached', () => {
     // The second sim-guard read: the goal is covered by the first hull only, and the way round it ends at the second's nose.
-    const r = drive('friendly', 15.6, { startY: 15.9, goalY: 15.98, parkedY: 16.3, second: { x: 16, y: 14.45 } });
+    const r = drive('friendly', 15.6, { held: true, startY: 15.9, goalY: 15.98, parkedY: 16.3, second: { x: 16, y: 14.45 } });
     expect(r.ordered).toBe(false);
     expect(r.deepest).toBeLessThan(0.001);
     expect(r.deepestSecond).toBeLessThan(0.001);
@@ -175,6 +186,7 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     let deepest = 0;
     for (let t = 0; t < 1200; t++) {
       sim.tick();
+      if (t === 0) markSweeping(sim, mover);
       deepest = Math.max(deepest, depth(sim, mover, near), depth(sim, mover, far));
       if (sim.state.moving[mover] === 0) break;
     }
@@ -275,5 +287,91 @@ describe('a goal just past a parked hull (GH-2962)', () => {
     const r = drive(side, 16.25);
     expect([r.x, r.y, r.ordered, r.contactStops]).toEqual([16.25, LANE_Y, false, 0]);
     expect(r.parkedX).toBe(PARKED_X);
+  });
+});
+
+// GH-2962, the manager's two changes on top of the pass-through rule (GH-2990): a vehicle already inside a parked one
+// is not held off it, and one whose way round fails drives through as it did before.
+const HEAVY: UnitTypeJson = {
+  id: 'contact_heavy',
+  role: 'mbt',
+  hull: { hp: 3000, armor: { front: 300, side: 200, rear: 100 } },
+  mobility: { speed_tiles_s: 2, turn_rate_deg_s: 45, footprint: { half_length_tiles: 1.2, half_width_tiles: 0.6 } },
+  sensors: { optics: 1, sight_tiles: 2, signature: 1 },
+};
+
+function runOrder(sim: Sim, mover: number, gx: Fx, gy: Fx, watch: number[] = [], sweeping = false) {
+  const deepest = watch.map(() => 0);
+  sim.queueCommand({ kind: 'move', ids: [mover], x: gx, y: gy });
+  let ticks = 0;
+  do {
+    sim.tick();
+    if (sweeping && ticks === 0) markSweeping(sim, mover);
+    ticks++;
+    watch.forEach((j, k) => (deepest[k] = Math.max(deepest[k], depth(sim, mover, j))));
+  } while (sim.state.moving[mover] === 1 && ticks < 1200);
+  const short = Math.hypot(sim.state.posX[mover] - gx, sim.state.posY[mover] - gy) / ONE;
+  return { short, ticks, deepest };
+}
+
+describe('a vehicle already inside a parked one can leave it (GH-2962)', () => {
+  // Builder-f's two worlds, raw Q16.16: the parked hull is a TANK at 20.5,20.5. Before the drive-round both arrive.
+  // On a swept leg only the release of the hull it is inside can get it out: there is no driving through.
+  it.each([
+    ['its own size', false, TANK, 50454, 1365847, 1359705, 17311, 1254355, 1352436],
+    ['a heavier one', false, HEAVY, 42729, 1406368, 1291442, 35774, 1263141, 1415323],
+    ['its own size, on a swept leg', true, TANK, 50454, 1365847, 1359705, 17311, 1254355, 1352436],
+    ['a heavier one, on a swept leg', true, HEAVY, 42729, 1406368, 1291442, 35774, 1263141, 1415323],
+  ] as const)('%s: it gets out and reaches the point', (_name, sweeping, type, parkedFacing, x, y, facing, gx, gy) => {
+    const sim = new Sim({ seed: 5, width: 48, height: 40, capacity: 8 });
+    const parkedType = sim.addUnitType(TANK);
+    const moverType = type === TANK ? parkedType : sim.addUnitType(type);
+    const parked = sim.spawn(parkedType, 0, 1343488 as Fx, 1343488 as Fx, parkedFacing);
+    const mover = sim.spawn(moverType, 0, x as Fx, y as Fx, facing);
+    expect(depth(sim, mover, parked)).toBeGreaterThan(0);
+    const r = runOrder(sim, mover, gx as Fx, gy as Fx, [], sweeping);
+    expect(r.short).toBeLessThan(0.3);
+    // Under `SEP_INSIDE_MIN` (0.1 tile) is a graze, which no stop is refused for.
+    expect(depth(sim, mover, parked)).toBeLessThan(0.1);
+  });
+});
+
+/** A rock lane along y 16 from x 11 to 19, a TANK parked at x 14, a mover west of it; no way round. */
+function lane(opts: { moverX?: number; second?: number } = {}) {
+  const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+  const type = sim.addUnitType(TANK);
+  const mover = sim.spawn(type, 0, fx.from(opts.moverX ?? 6), fx.from(LANE_Y), 0);
+  const parked = sim.spawn(type, 0, fx.from(PARKED_X), fx.from(LANE_Y), 0);
+  const second = opts.second === undefined ? -1 : sim.spawn(type, 0, fx.from(opts.second), fx.from(LANE_Y), 0);
+  for (let x = 11; x <= 19; x++) for (const y of [LANE_Y - 1, LANE_Y + 1]) sim.setBlocked(x, y, true);
+  return { sim, mover, parked, second };
+}
+
+describe('when the way round fails it drives through, and does not stop inside (GH-2962)', () => {
+  // Just past the parked hull and a little to one side: near enough to count as covered (within 1.5 of its axis),
+  // yet a hull standing there at the mover's facing is clear of it, so the order does not end at contact.
+  it('a walled lane: the goal is reached, clear of the parked hull', () => {
+    const { sim, mover, parked } = lane();
+    const r = runOrder(sim, mover, fx.from(15.65), fx.from(16.9), [parked]);
+    expect(r.short).toBeLessThan(0.3);
+    expect(r.deepest[0]).toBeGreaterThan(0.5);
+    expect(depth(sim, mover, parked)).toBeLessThan(0.1);
+  });
+
+  it('a leg the pass-through rule does not guard stays out, and ends short', () => {
+    const { sim, mover, parked } = lane();
+    const r = runOrder(sim, mover, fx.from(15.65), fx.from(16.9), [parked], true);
+    expect(r.short).toBeGreaterThan(1);
+    expect(r.deepest[0]).toBeLessThan(0.001);
+  });
+
+  it('inside one parked hull, it still is not let into another', () => {
+    // Starts a quarter tile inside the first; the second stands at x 17 and covers the goal, which is the walled
+    // lane's own spot three tiles on: a hull there is clear of it, so nothing but the hold keeps the mover out.
+    const { sim, mover, parked, second } = lane({ moverX: 12.25, second: 17 });
+    expect(depth(sim, mover, parked)).toBeGreaterThan(0.1);
+    const r = runOrder(sim, mover, fx.from(18.65), fx.from(16.9), [second], true);
+    expect(sim.state.posX[mover] / ONE).toBeGreaterThan(14.5);
+    expect(r.deepest[0]).toBeLessThan(0.001);
   });
 });
