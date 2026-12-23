@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GroundMaterial } from './mesh';
 import { MATERIAL_MATHS } from '../material-maths';
-import { buildNodeGround, GROUND_WET_TERM, type NodeGround } from './mesh.node';
+import { buildNodeGround, GROUND_GLITTER_TERM, GROUND_WET_TERM, type NodeGround } from './mesh.node';
 import { installHeightBlend, heightBlendPlaceholder } from './height-blend-record';
 import { assertNoImplicitSampleInConditional } from '../sample-uniformity';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
@@ -327,7 +327,8 @@ describe('a terrain2 owner on the node path (GH-3085: the same ground as the leg
     const { mesh } = await compile(new GroundMaterial(T2));
     expect((mesh.material as THREE.Material).userData.rlUnportedTerms).toBeUndefined();
     const wet = await compile(new GroundMaterial({ wet: true, terrain2: true }));
-    expect((wet.mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_WET_TERM]);
+    // The sum of GH-3085 and GH-1361: `high`'s wet program has the ring glint, which the node path does not draw either, so it is named too.
+    expect((wet.mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_WET_TERM, GROUND_GLITTER_TERM]);
     expect(legacyTwinSlot(new GroundMaterial(T2))).toBe('ground');
   });
 });
