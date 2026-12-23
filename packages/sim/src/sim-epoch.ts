@@ -249,6 +249,15 @@
 // Epoch 11, fingerprint 3054642492: REHEARSAL: the fortification stack (GH-73 B1 to B5 and the barrier works: run columns, seal anchors, foot cost; tip 2988) merged on the sum.
 // Epoch 11, fingerprint 2583716487: REHEARSAL (fallback sum, without gh2962-gh2990-one): the first 14, the breach (GH-3031 S1), the surrender stack (GH-18) and the fortification stack (GH-73)
 // Epoch 11, fingerprint 3054642492: rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19)
+// Epoch 11, fingerprint 625019099 (unchanged): a civilian a blast puts down IN PLACE survives the rest of that same blast (GH-2975, the lead's ruling of
+// 22 Dec, as the GH-2946 rule for men dropped as new bodies). A man downed in place keeps his id, which GH-2946's count bound cannot spare, so a kamikaze's,
+// a device's, a called strike's, a bomblet salvo's and an ordinary shell's later splash passes now skip whoever a `woundedDown` event of that round names (a
+// bare splash, `debugSplash` and a placed charge, skip whoever its own pass puts down): a rider the bail-out of the carrier the round destroyed put down, or a
+// civilian an earlier bomblet did. No golden pin, `tuning.ts` export, snapshot row or data file moved (the new
+// reads use no state of their own), and THIS GATE CANNOT SEE THE CHANGE: the fingerprint folds the golden pins, `tuning.ts` and the shipped content, none of
+// which read `sim.ts`, so a green epoch test says nothing about it. It changes what a mission with civilians plays out to, so it shares epoch 11 with GH-2946
+// (one bump per promotion, the lead).
+// Epoch 11, fingerprint 3054642492 (unchanged): rehearsal-d: GH-2975 (civilians a blast puts down in place survive that blast; sim.ts only, no pin, tuning export, snapshot row or data) merged on rehearsal-c.
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3054642492 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
