@@ -28,6 +28,7 @@ import { antiTileLattice, antiTileOffset, antiTileWeights } from './terrain/anti
 import { groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, rawGroundWeights, roadBands, splitDrySoil } from './terrain/ground-maths';
 import { heightPatchBias, sampledHeight } from './terrain/terrain2';
 import { NATURE_ATTRIBUTE } from './terrain/decor-mesh';
+import { ROCK_HEIGHT_ATTRIBUTE, rockDetailOps, rockFbmOps, rockHashOps, rockNoiseOps } from './terrain/rock-detail';
 import { disturbBendOps, disturbSlotPushOps, DISTURB_MAX } from './terrain/disturb';
 import { foliageLeanOps } from './terrain/wind';
 import { backdropFadeOps } from './terrain/backdrop';
@@ -100,6 +101,8 @@ export const MATERIAL_MATHS: MaterialMaths = {
   },
   // T6, T7: the wind's lean (mode 1) and the reduced-motion sway (mode 0), one body (`wind.ts`), and the attribute it reads.
   foliage: { foliageLeanOps, natureAttribute: NATURE_ATTRIBUTE, disturbSlotPushOps, disturbBendOps, disturbMax: DISTURB_MAX },
+  // GH-2647: the decor rock's M2 detail layer, one body (`terrain/rock-detail.ts`), and the per-part height attribute it reads.
+  rock: { rockHashOps, rockNoiseOps, rockFbmOps, rockDetailOps, heightAttribute: ROCK_HEIGHT_ATTRIBUTE },
   ring: {
     fragmentOps: ringFragmentOps,
     outputOps: ringOutputOps,

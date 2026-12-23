@@ -55,6 +55,16 @@ const DECOR_ROLE_PALETTE: Record<DecorMeshRole, readonly string[]> = {
   sand: sliceFrom('limestone', 3),
 };
 
+/**
+ * GH-2647: the roles that take the M2 detail layer (`rock-detail.ts`), the lead's pick of 5 Dec 2026: ROCKS only. Foliage, trunks
+ * and sand keep the plain ramp program, byte for byte (`decor-programs.test.ts`); trees wait for the real trees of GH-2049.
+ */
+export const DETAIL_LAYER_ROLES: readonly DecorMeshRole[] = ['rock'];
+
+export function takesDetailLayer(role: string): boolean {
+  return (DETAIL_LAYER_ROLES as readonly string[]).includes(role);
+}
+
 export function rampForDecorRole(role: string): readonly string[] {
   if (!isDecorMeshRole(role)) {
     throw new Error(
