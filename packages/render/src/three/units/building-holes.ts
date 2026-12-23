@@ -153,11 +153,37 @@ export const HOLE_SOOT_WALL_SPREAD = 1.2;
 export const HOLE_SOOT_UP = 0.5;
 export const HOLE_SOOT_FAN_REACH = 2;
 /** GH-3031: a `cut` (a placed charge's door cut) stands with its foot on the ground, so a smear DOWN the wall has no wall
- *  to run down: it showed as a dark dome beside the opening, cut off by the ground (the lead's pictures of 23 Dec). A
- *  cut's soot is a BAND round its opening instead, measured from the opening's own outline: `soot x CUT_BAND` wide at
- *  most, its edge lobed by the same noise (0.45-1.0 of that), the same fill and colour. 0.6 of the two charges'
- *  `soot_tiles` 0.3 is 0.18 t: 0.25 to 0.55 m of blackened wall up the jambs and over the head. */
-export const HOLE_SOOT_CUT_BAND = 0.6;
+ *  to run down: it showed as a dark dome beside the opening, cut off by the ground (the lead's pictures of 23 Dec). The
+ *  first cure, an even near-black band round the outline, read as a drawn outline round a door. The photographs of
+ *  openings made by charges (three, links in the GH-3031 notes) show a pale wall with LITTLE soot: patches at a few
+ *  places on the edge, soft, and fresh broken material only where a piece broke away. So a wall cut's soot is:
+ *  - WHERE: `w`, 0 to 1 round the outline. `(n(theta) - CLEAN) x GAIN` clamped leaves about two fifths of the edge clean;
+ *    it is scaled `HEAD` at the head rising to 1 at the foot, and `CORNER x n` is added near each of the four corners.
+ *  - HOW FAR: `soot x (THIN + (1 - THIN) w) x min(BASE + STREAK x n(4 theta)^2, CAP)` out from the opening's AUTHORED
+ *    rectangle (not its chipped outline, whose course steps would band the soot): 0.03 t where it is weak, streaks to 0.42 t.
+ *  - HOW DARK: `ALPHA x w x fade^2`, `fade` 1 at the outline and 0 at its reach: no hard outer edge. Its colour is the halo
+ *    (`gunmetal.3`) alone, never taken toward `shadow.1`, so the wall's own texture shows through it everywhere.
+ *  No texture is read: the same two noise calls as the smear's edge. */
+export const HOLE_CUT_SOOT_ALPHA = 0.75;
+export const HOLE_CUT_SOOT_CLEAN = 0.42;
+export const HOLE_CUT_SOOT_GAIN = 6;
+export const HOLE_CUT_SOOT_HEAD = 0.35;
+export const HOLE_CUT_SOOT_CORNER = 1;
+export const HOLE_CUT_SOOT_BASE = 0.25;
+/** The reach of the weakest soot, as a share of the strongest's. */
+export const HOLE_CUT_SOOT_THIN = 0.4;
+export const HOLE_CUT_SOOT_STREAK = 2.2;
+/** No streak past this many `soot_tiles` from the outline: inside the hole's early-out reach from its centre. */
+export const HOLE_CUT_SOOT_CAP = 1.4;
+/** GH-3031: a wall cut has no lip all the way round (it read as a second drawn line). Fresh stone shows only where a
+ *  stone broke: on a jamb, the courses whose chip hash is above `FRESH_CHIP` (the courses the opening is widest at,
+ *  a fifth of them); on the head, `FRESH_HEAD_KEEP` of its `FRESH_HEAD_CELL`-wide cells (one cell of five on average:
+ *  wider cells or more of them lit the whole head on one seed in six). Each is `FRESH_TILES` deep and
+ *  drawn as the spall is (the scar, one ramp step lighter than the wall). */
+export const HOLE_CUT_FRESH_TILES = 0.045;
+export const HOLE_CUT_FRESH_CHIP = 0.8;
+export const HOLE_CUT_FRESH_HEAD_KEEP = 0.2;
+export const HOLE_CUT_FRESH_HEAD_CELL = 0.065;
 /** A roof's smear is a modest lopsided patch, 0.7-1.3x its radius: nothing runs downhill on a flat slab. */
 export const HOLE_SOOT_ROOF_UP = 0.7;
 export const HOLE_SOOT_ROOF_REACH = 0.6;
@@ -245,6 +271,8 @@ export const HOLE_SALT_REBAR_X = 40;
 export const HOLE_SALT_REBAR_Y = 41;
 export const HOLE_SALT_CHIP_L = 108;
 export const HOLE_SALT_CHIP_R = 109;
+/** GH-3031: which cells of a wall cut's head show fresh stone. */
+export const HOLE_SALT_CUT_FRESH = 110;
 
 /** A class's hole in tiles, as `munitions.json` authors it. */
 export interface HoleSpec {

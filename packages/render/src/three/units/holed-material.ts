@@ -126,7 +126,20 @@ import {
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
   HOLE_SOOT_CORE_GAIN,
-  HOLE_SOOT_CUT_BAND,
+  HOLE_CUT_FRESH_CHIP,
+  HOLE_CUT_FRESH_HEAD_CELL,
+  HOLE_CUT_FRESH_HEAD_KEEP,
+  HOLE_CUT_FRESH_TILES,
+  HOLE_CUT_SOOT_ALPHA,
+  HOLE_CUT_SOOT_BASE,
+  HOLE_CUT_SOOT_CAP,
+  HOLE_CUT_SOOT_CLEAN,
+  HOLE_CUT_SOOT_CORNER,
+  HOLE_CUT_SOOT_GAIN,
+  HOLE_CUT_SOOT_HEAD,
+  HOLE_CUT_SOOT_STREAK,
+  HOLE_CUT_SOOT_THIN,
+  HOLE_SALT_CUT_FRESH,
   HOLE_SOOT_EDGE_AMP,
   HOLE_SOOT_EDGE_BASE,
   HOLE_SOOT_EDGE_STREAK,
@@ -257,6 +270,9 @@ void rlHoleApply() {
     float th = atan(y, x);
     bool gone = false;
     float od = ${f(HOLE_FAR)};
+    float cutChipH = 0.0;
+    float cutDx = 0.0;
+    float cutDy = 0.0;
     if (shape == 1) {
       float se = sqrt(1.0 + ${f(HOLE_SHARD_STRETCH)} * rlHoleHash(1, seed * 128 + ${HOLE_SALT_POLY_TURN}));
       bool alongY = roof && rlHoleHash(2, seed * 128 + ${HOLE_SALT_POLY_TURN}) < 0.5;
@@ -278,13 +294,13 @@ void rlHoleApply() {
     } else if (shape == 3) {
       float j = floor(y / ${f(HOLE_COURSE_TILES)});
       int jc = int(clamp(j, -15.0, 15.0)) + 16;
-      float chip = (rlHoleHash(jc, seed * 128 + (x < 0.0 ? ${HOLE_SALT_CHIP_L} : ${HOLE_SALT_CHIP_R})) - 0.5) * ${f(2 * HOLE_CUT_CHIP_TILES)};
-      float hx = hw + chip;
+      cutChipH = rlHoleHash(jc, seed * 128 + (x < 0.0 ? ${HOLE_SALT_CHIP_L} : ${HOLE_SALT_CHIP_R}));
+      float hx = hw + (cutChipH - 0.5) * ${f(2 * HOLE_CUT_CHIP_TILES)};
       float hy = hh + ${f(HOLE_CUT_JITTER_TILES)} * rlHoleHash(y < 0.0 ? 0 : 1, seed * 128 + ${HOLE_SALT_SIDE_Y});
-      float dx = abs(x) - hx;
-      float dy = abs(y) - hy;
-      gone = dx < 0.0 && dy < 0.0;
-      od = length(vec2(max(dx, 0.0), max(dy, 0.0)));
+      cutDx = abs(x) - hx;
+      cutDy = abs(y) - hy;
+      gone = cutDx < 0.0 && cutDy < 0.0;
+      od = length(vec2(max(cutDx, 0.0), max(cutDy, 0.0)));
     } else if (shape == 2) {
       float j = floor(y / ${f(HOLE_COURSE_TILES)});
       float yc = (j + 0.5) * ${f(HOLE_COURSE_TILES)};
@@ -342,7 +358,10 @@ void rlHoleApply() {
     float spallEdge = spall * rlHolePolyEdge(th, seed, ${HOLE_SALT_SPALL_POLY}, ${HOLE_SALT_SPALL_TURN}, ${f(HOLE_SPALL_N)}, ${f(HOLE_SPALL_R_MIN)}, ${f(HOLE_SPALL_R_SPAN)}) * rlHoleTeeth(th, seed);
     float rimU = floor(fract(th / 6.283185307179586) * ${f(HOLE_SPALL_ROOF_RIM_CELLS)});
     float roofRim = ${f(HOLE_SPALL_ROOF_RIM_TILES)} * (0.25 + 1.5 * rlHoleHash(int(rimU < ${f(HOLE_SPALL_ROOF_RIM_CELLS)} ? rimU : 0.0), seed * 128 + ${HOLE_SALT_ROOF_RIM}));
-    bool inSpall = spall > 0.0 && (roof ? od < roofRim : rhoT < spallEdge);
+    bool wallCut = shape == 3 && !roof;
+    float headU = clamp(floor(x / ${f(HOLE_CUT_FRESH_HEAD_CELL)}), -15.0, 15.0);
+    bool cutFresh = wallCut && od < ${f(HOLE_CUT_FRESH_TILES)} && ((cutDy < 0.0 && cutChipH > ${f(HOLE_CUT_FRESH_CHIP)}) || (y > 0.0 && cutDx < 0.0 && rlHoleHash(int(headU) + 16, seed * 128 + ${HOLE_SALT_CUT_FRESH}) < ${f(HOLE_CUT_FRESH_HEAD_KEEP)}));
+    bool inSpall = cutFresh || (spall > 0.0 && (roof ? od < roofRim : rhoT < spallEdge));
     bool bar = stub || (rebarOn && !gone && od < ${f(HOLE_REBAR_RIM_TILES)} && (onX || onY));
     float crackMark = 0.0;
     for (int k = 0; k < ${HOLE_CRACKS}; k++) {
@@ -385,21 +404,33 @@ void rlHoleApply() {
     }
     if (crackMark > 0.5 && rlHoleTint.a < ${f(HOLE_CRACK_LINE_ALPHA)}) rlHoleTint = vec4(uRlCrack, ${f(HOLE_CRACK_LINE_ALPHA)});
     if (pitMark > 0.5 && rlHoleTint.a < ${f(HOLE_CRACK_ALPHA)}) rlHoleTint = vec4(uRlCrack, ${f(HOLE_CRACK_ALPHA)});
-    if (!gone && od < ${f(HOLE_LIP_TILES)}) rlHoleTint = vec4(uRlLip, 1.0);
+    if (!gone && od < ${f(HOLE_LIP_TILES)} && !wallCut) rlHoleTint = vec4(uRlLip, 1.0);
     if (shape != 0 && !gone && inSpall && rlHoleTint.a < ${f(HOLE_SPALL_ALPHA)}) rlHoleTint = vec4(uRlScar, ${f(HOLE_SPALL_ALPHA)});
     if (bar) rlHoleTint = vec4((coreX || coreY) ? uRlCrack : uRlRebar, 1.0);
     if (rubble) rlHoleTint = vec4(rubbleDark ? uRlLip : uRlScar, 1.0);
     float fanH = rlHoleHash(0, seed * 128 + ${HOLE_SALT_FAN});
     float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * ${f(HOLE_SOOT_WALL_SPREAD)};
     float fc = max(cos(th - fanAt), 0.0);
+    float n1 = rlHoleNoise(th, seed, ${HOLE_SALT_STREAK});
+    float n4 = rlHoleNoise(th * 4.0, seed, ${HOLE_SALT_STREAK});
     float reachS = soot * ((roof ? ${f(HOLE_SOOT_ROOF_UP)} : ${f(HOLE_SOOT_UP)}) + (roof ? ${f(HOLE_SOOT_ROOF_REACH)} : ${f(HOLE_SOOT_FAN_REACH)}) * fc);
-    bool cutSoot = shape == 3 && !roof;
-    if (cutSoot) reachS = soot * ${f(HOLE_SOOT_CUT_BAND)};
-    float sootAt = cutSoot ? od : rhoT;
-    float edgeS = reachS * (${f(HOLE_SOOT_EDGE_BASE)} + ${f(HOLE_SOOT_EDGE_AMP)} * rlHoleNoise(th, seed, ${HOLE_SALT_STREAK}) + ${f(HOLE_SOOT_EDGE_STREAK)} * rlHoleNoise(th * 4.0, seed, ${HOLE_SALT_STREAK}));
-    float fall = 1.0 - min(sootAt / max(edgeS, 0.000001), 1.0);
-    float sootA = sootAt < edgeS ? ${f(HOLE_SOOT_ALPHA)} * (${f(HOLE_SOOT_HOLD)} + ${f(1 - HOLE_SOOT_HOLD)} * fall) : 0.0;
-    if (rlHoleTint.a < ${f(HOLE_SOOT_GATE)} && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, min(fall * ${f(HOLE_SOOT_CORE_GAIN)}, 1.0)), sootA);
+    float edgeS = reachS * (${f(HOLE_SOOT_EDGE_BASE)} + ${f(HOLE_SOOT_EDGE_AMP)} * n1 + ${f(HOLE_SOOT_EDGE_STREAK)} * n4);
+    float fall = 1.0 - min(rhoT / max(edgeS, 0.000001), 1.0);
+    float sootA = rhoT < edgeS ? ${f(HOLE_SOOT_ALPHA)} * (${f(HOLE_SOOT_HOLD)} + ${f(1 - HOLE_SOOT_HOLD)} * fall) : 0.0;
+    float core = min(fall * ${f(HOLE_SOOT_CORE_GAIN)}, 1.0);
+    if (wallCut) {
+      float cutLow = clamp(0.5 - y / (hh * 2.0), 0.0, 1.0);
+      float rectX = abs(x) - hw;
+      float rectY = abs(y) - hh;
+      float rectOut = length(vec2(max(rectX, 0.0), max(rectY, 0.0)));
+      float cutCorner = max(1.0 - abs(rectX) / hw, 0.0) * max(1.0 - abs(rectY) / hw, 0.0);
+      float cutW = min(clamp((n1 - ${f(HOLE_CUT_SOOT_CLEAN)}) * ${f(HOLE_CUT_SOOT_GAIN)}, 0.0, 1.0) * (${f(HOLE_CUT_SOOT_HEAD)} + ${f(1 - HOLE_CUT_SOOT_HEAD)} * cutLow) + ${f(HOLE_CUT_SOOT_CORNER)} * cutCorner * n1, 1.0);
+      float cutReach = soot * (${f(HOLE_CUT_SOOT_THIN)} + ${f(1 - HOLE_CUT_SOOT_THIN)} * cutW) * min(${f(HOLE_CUT_SOOT_BASE)} + ${f(HOLE_CUT_SOOT_STREAK)} * n4 * n4, ${f(HOLE_CUT_SOOT_CAP)});
+      float cutFade = 1.0 - min(rectOut / max(cutReach, 0.000001), 1.0);
+      sootA = ${f(HOLE_CUT_SOOT_ALPHA)} * cutW * cutFade * sqrt(cutFade);
+      core = 0.0;
+    }
+    if (rlHoleTint.a < ${f(HOLE_SOOT_GATE)} && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, core), sootA);
   }
 }
 `;

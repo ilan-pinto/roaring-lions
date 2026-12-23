@@ -887,65 +887,218 @@ describe('GH-1971: the bars HANG into the void (S76) and read rust with a dark c
   });
 });
 
-// GH-3031 (the lead's pictures of 23 Dec): a door cut stands with its foot on the ground, so the wall smear, which runs DOWN
-// from the hole's centre, had no wall to run down and showed as a dark dome beside the opening. A cut's soot is a band
-// round its own outline. Sizes are the breach row's, as literals (0.167 x 0.317 t, soot 0.3): band 0.6 x 0.3 = 0.18 t at
-// most, from an outline whose jambs chip by up to 0.04 t.
-describe('GH-3031: a door cut\'s soot is a band round the opening, not a smear down the wall', { timeout: 60_000 }, () => {
-  const HW = 0.167;
-  const HH = 0.317;
-  const door = (seed: number): Hole => holeOf(spec('cut', HW, HH, { soot: 0.3 }), seed * 61 + 3);
-  const outside = (x: number, y: number): number => Math.hypot(Math.max(Math.abs(x) - HW, 0), Math.max(Math.abs(y) - HH, 0));
+// GH-3031. A door cut stands with its foot on the ground, so the wall smear, which runs DOWN from the hole's centre, had no
+// wall to run down and showed as a dark dome beside the opening (the lead's pictures of 23 Dec). The first cure, an even
+// near-black band with a lip inside it, read as a drawn outline round a door (the manager, 23 Dec). A wall cut's soot is
+// now soft patches on its edge, mostly low and at the corners, in streaks, in the halo's grey alone; and its rim is fresh
+// stone only where a stone broke. Both charges' rows, as literals: the breach 0.167 x 0.317 t, the thrown charge
+// 0.13 x 0.21 t, soot 0.3. Thresholds are literals set from a measurement of 40 seeds (in each test's comment).
+describe('GH-3031: a wall cut\'s soot is soft uneven patches in streaks, and its rim is fresh stone only where a stone broke', { timeout: 240_000 }, () => {
+  const ROWS: readonly (readonly [number, number])[] = [[0.167, 0.317], [0.13, 0.21]];
+  const SEEDS = 40;
+  const door = (hw: number, hh: number, seed: number): Hole => holeOf(spec('cut', hw, hh, { soot: 0.3 }), seed * 61 + 3);
+  /** Distance outside the AUTHORED rectangle, tiles. */
+  const outside = (hw: number, hh: number, x: number, y: number): number => Math.hypot(Math.max(Math.abs(x) - hw, 0), Math.max(Math.abs(y) - hh, 0));
+  const mean = (v: readonly number[]): number => v.reduce((p, q) => p + q, 0) / v.length;
+  /** The soot 0.05 t outside the rectangle (past every chip), up both jambs and across the head, with each sample's height. */
+  const ring = (h: Hole, hw: number, hh: number): { y: number; soot: number }[] => {
+    const out: { y: number; soot: number }[] = [];
+    for (let y = -hh + 0.01; y <= hh; y += 0.01) for (const sx of [-1, 1]) out.push({ y, soot: at(h, sx * (hw + 0.05), y).soot });
+    for (let x = -hw; x <= hw; x += 0.01) out.push({ y: hh + 0.03, soot: at(h, x, hh + 0.03).soot });
+    return out;
+  };
 
-  it('no soot farther than the band from the outline, on 40 seeds: nothing beside the opening at its foot', () => {
-    let far = 0;
-    for (let seed = 0; seed < 40; seed++) {
-      const h = door(seed);
-      for (let i = -40; i <= 40; i++) {
-        for (let j = -40; j <= 40; j++) {
-          const x = i * 0.025;
-          const y = j * 0.025;
-          if (at(h, x, y).soot > 0) far = Math.max(far, outside(x, y));
+  it('never near black and never a line round it: the halo\'s grey at 0.75 at most, no core, no lip, on 40 seeds of both rows', () => {
+    for (const [hw, hh] of ROWS) {
+      let darkest = 0;
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const h = door(hw, hh, seed);
+        for (let x = -0.7; x <= 0.7; x += 0.0125) {
+          for (let y = -hh; y <= 0.8; y += 0.0125) {
+            const l = at(h, x, y);
+            if (l.cut > 0.5) continue;
+            expect(l.lip, `lip at (${x}, ${y}), seed ${seed}`).toBe(0);
+            if (l.soot > 0) expect(l.core, `core at (${x}, ${y}), seed ${seed}`).toBe(0);
+            darkest = Math.max(darkest, l.soot);
+          }
         }
       }
-      // Where the dome sat: low and to either side, 0.28 t from the outline.
-      expect(at(h, -0.45, -0.2).soot, `seed ${seed}`).toBe(0);
-      expect(at(h, 0.45, -0.2).soot, `seed ${seed}`).toBe(0);
+      expect(darkest).toBeLessThanOrEqual(0.75);
+      expect(darkest).toBeGreaterThan(0.6); // and it IS drawn: somewhere on these seeds the edge is at its darkest
     }
-    expect(far).toBeLessThanOrEqual(0.18 + 0.04 + 0.001);
-    expect(far).toBeGreaterThan(0.12);
   });
 
-  it('both jambs and the head are blackened on every seed, 0.05 t outside the opening', () => {
-    for (let seed = 0; seed < 40; seed++) {
-      const h = door(seed);
-      for (const y of [-0.2, 0, 0.2]) {
-        expect(at(h, -(HW + 0.05), y).soot, `seed ${seed}, left jamb`).toBeGreaterThan(0.7);
-        expect(at(h, HW + 0.05, y).soot, `seed ${seed}, right jamb`).toBeGreaterThan(0.7);
+  it('soft: no step anywhere (under 0.15 between fragments 0.005 t apart; the band stepped 0.75), nothing past 0.42 t, nothing past the early-out', () => {
+    for (const [hw, hh] of ROWS) {
+      let step = 0;
+      let far = 0;
+      for (let seed = 0; seed < 8; seed++) {
+        const h = door(hw, hh, seed);
+        const reach = holeReach(h);
+        for (let i = -130; i <= 130; i++) {
+          for (let j = 0; j <= 220; j++) {
+            const x = i * 0.005;
+            const y = -hh + j * 0.005;
+            const l = at(h, x, y);
+            if (l.cut > 0.5) continue;
+            if (l.soot > 0) {
+              far = Math.max(far, outside(hw, hh, x, y));
+              expect(Math.hypot(x, y), `sooted at (${x}, ${y}), seed ${seed}`).toBeLessThan(reach);
+            }
+            for (const [dx, dy] of [[0.005, 0], [0, 0.005]]) {
+              const n = at(h, x + dx, y + dy);
+              if (n.cut < 0.5) step = Math.max(step, Math.abs(n.soot - l.soot));
+            }
+          }
+        }
       }
-      for (const x of [-0.1, 0, 0.1]) expect(at(h, x, HH + 0.06).soot, `seed ${seed}, head`).toBeGreaterThan(0.7);
+      expect(step).toBeLessThan(0.15); // measured 0.078 and 0.099
+      expect(step).toBeGreaterThan(0.01);
+      expect(far).toBeLessThanOrEqual(0.42 + 0.005); // 1.4 x soot 0.3
+      expect(far).toBeGreaterThan(0.25); // and a streak does run out
     }
   });
 
-  it('it is darkest at the opening and fades outward', () => {
-    const h = door(4);
-    expect(at(h, 0, HH + 0.02).soot).toBeGreaterThan(at(h, 0, HH + 0.075).soot);
-    expect(at(h, 0, HH + 0.075).soot).toBeGreaterThan(0);
+  it('uneven: about a quarter of the edge is clean, it is darker low than high, and darker at the corners than mid-edge', () => {
+    for (const [hw, hh] of ROWS) {
+      const clean: number[] = [];
+      const low: number[] = [];
+      const high: number[] = [];
+      const corner: number[] = [];
+      const mid: number[] = [];
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const h = door(hw, hh, seed);
+        const r = ring(h, hw, hh);
+        clean.push(r.filter((p) => p.soot < 0.03).length / r.length);
+        low.push(mean(r.filter((p) => p.y < 0).map((p) => p.soot)));
+        high.push(mean(r.filter((p) => p.y >= 0).map((p) => p.soot)));
+        corner.push(mean([at(h, -(hw + 0.05), hh + 0.03).soot, at(h, hw + 0.05, hh + 0.03).soot, at(h, -(hw + 0.05), -hh + 0.005).soot, at(h, hw + 0.05, -hh + 0.005).soot]));
+        mid.push(mean([at(h, -(hw + 0.05), 0).soot, at(h, hw + 0.05, 0).soot, at(h, 0, hh + 0.03).soot]));
+      }
+      // Measured: clean 0.25 (0 to 0.85 by seed); low 0.23 against high 0.18; corners 0.25 against mid-edge 0.16.
+      expect(mean(clean)).toBeGreaterThan(0.15);
+      expect(mean(clean)).toBeLessThan(0.5);
+      expect(mean(low)).toBeGreaterThan(mean(high) * 1.1);
+      expect(mean(corner)).toBeGreaterThan(mean(mid) * 1.3);
+      // Not a ring: on the average seed the edge's soot is well under half of its darkest.
+      expect(mean(low.map((v, k) => (v + high[k]) / 2))).toBeLessThan(0.3);
+    }
   });
 
-  it('the band is the WALL cut\'s alone: a cut on a roof keeps the roof\'s patch, and a wall hole of another shape still runs down', () => {
+  it('streaks, not a ring: the soot\'s reach differs by direction, its longest about twice its median', () => {
+    for (const [hw, hh] of ROWS) {
+      const ratio: number[] = [];
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const h = door(hw, hh, seed);
+        const reaches: number[] = [];
+        for (let k = 0; k < 72; k++) {
+          const a = (k / 72) * Math.PI * 2;
+          if (Math.sin(a) < -0.2) continue;
+          let r = 0;
+          for (let d = 0.2; d < 0.9; d += 0.004) {
+            const x = Math.cos(a) * d;
+            const y = Math.sin(a) * d;
+            if (y < -hh) break;
+            const l = at(h, x, y);
+            if (l.cut < 0.5 && l.soot > 0.02) r = Math.max(r, outside(hw, hh, x, y));
+          }
+          if (r > 0) reaches.push(r);
+        }
+        reaches.sort((p, q) => p - q);
+        ratio.push(reaches.length > 0 ? reaches[reaches.length - 1] / reaches[Math.floor(reaches.length / 2)] : 0);
+      }
+      expect(mean(ratio)).toBeGreaterThan(1.6); // measured 2.1
+      expect(Math.min(...ratio)).toBeGreaterThan(1.15); // measured 1.33: an even band is 1.0
+    }
+  });
+
+  it('fresh stone only where a stone broke: about a fifth of the rim, on the courses the opening is widest at, never deep', () => {
+    for (const [hw, hh] of ROWS) {
+      const share: number[] = [];
+      let jambSeeds = 0;
+      let headSeeds = 0;
+      for (let seed = 0; seed < SEEDS; seed++) {
+        const h = door(hw, hh, seed);
+        let fresh = 0;
+        let total = 0;
+        let jamb = 0;
+        let head = 0;
+        // One sample per course centre on each jamb (courses are 0.08 t), scanned across the chip's range.
+        for (let j = Math.ceil(-hh / 0.08); (j + 0.5) * 0.08 < hh; j++) {
+          const y = (j + 0.5) * 0.08;
+          if (y < -hh) continue;
+          for (const sx of [-1, 1]) {
+            total++;
+            let hit = false;
+            for (let d = -0.04; d <= 0.09; d += 0.004) {
+              const l = at(h, sx * (hw + d), y);
+              if (l.cut < 0.5 && l.spall > 0.5) hit = true;
+            }
+            if (hit) {
+              fresh++;
+              jamb++;
+              // Independent of the mark: that course's jamb stands at least 0.02 t outside the authored width.
+              expect(at(h, sx * (hw + 0.02), y).cut, `seed ${seed}, course ${j}, side ${sx}`).toBe(1);
+            }
+          }
+        }
+        for (let x = -hw + 0.02; x < hw - 0.02; x += 0.008) {
+          total++;
+          let hit = false;
+          for (let d = 0; d <= 0.06; d += 0.004) {
+            const l = at(h, x, hh + d);
+            if (l.cut < 0.5 && l.spall > 0.5) hit = true;
+          }
+          if (hit) {
+            fresh++;
+            head++;
+          }
+        }
+        share.push(fresh / total);
+        if (jamb > 0) jambSeeds++;
+        if (head > 0) headSeeds++;
+        for (let x = -0.4; x <= 0.4; x += 0.01) {
+          for (let y = -hh; y <= hh + 0.2; y += 0.01) {
+            const l = at(h, x, y);
+            // 0.045 t deep, from an outline chipped up to 0.04 t past the rectangle (0.01 at the head).
+            if (l.cut < 0.5 && l.spall > 0.5) expect(outside(hw, hh, x, y), `seed ${seed} at (${x}, ${y})`).toBeLessThan(0.045 + 0.04 + 0.001);
+          }
+        }
+      }
+      // Measured: 0.19 of the rim by this count, 0.5 on the fullest seed; on a jamb on 37 to 40 seeds, on the head on 21 to 27.
+      expect(mean(share)).toBeGreaterThan(0.08);
+      expect(mean(share)).toBeLessThan(0.35);
+      expect(Math.max(...share)).toBeLessThan(0.6);
+      expect(jambSeeds).toBeGreaterThanOrEqual(30);
+      expect(headSeeds).toBeGreaterThanOrEqual(15);
+      expect(headSeeds).toBeLessThan(SEEDS);
+    }
+  });
+
+  it('these are the WALL cut\'s alone: a cut on a roof keeps its lip and its dark patch, and a wall hole of another shape its lip and its smear down', () => {
     let roofFar = 0;
+    let roofLip = 0;
+    let roofCore = 0;
     for (let seed = 0; seed < 20; seed++) {
       const h = roofOf(spec('cut', 0.1, 0.1, { soot: 1 }), seed * 97);
       for (let k = 0; k < 72; k++) {
         const th = (k / 72) * Math.PI * 2;
-        if (atRoof(h, 0.95 * Math.cos(th), 0.95 * Math.sin(th)).soot > 0) roofFar++;
+        const far = atRoof(h, 0.95 * Math.cos(th), 0.95 * Math.sin(th));
+        if (far.soot > 0) roofFar++; // 0.95 from the centre is 0.8 outside a 0.1 cut: past a wall cut's 0.42 x soot
+        if (atRoof(h, 0.125 * Math.cos(th), 0.125 * Math.sin(th)).lip > 0) roofLip++;
+        roofCore = Math.max(roofCore, atRoof(h, 0.3 * Math.cos(th), 0.3 * Math.sin(th)).core);
       }
     }
-    expect(roofFar).toBeGreaterThan(0); // 0.95 from the centre is 0.8 outside a 0.1 cut: past any 0.6 band
+    expect(roofFar).toBeGreaterThan(0);
+    expect(roofLip).toBeGreaterThan(0);
+    expect(roofCore).toBeGreaterThan(0);
     const pitted = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), 3);
     let low = 0;
     for (let k = 0; k < 36; k++) if (at(pitted, 1.2 * Math.cos(-Math.PI * (k / 36)), 1.2 * Math.sin(-Math.PI * (k / 36))).soot > 0) low++;
     expect(low).toBeGreaterThan(0);
+    const coursed = holeOf(spec('coursed', 0.3, 0.2, { soot: 0.3 }), 5);
+    let lip = 0;
+    for (let x = 0; x <= 0.5; x += 0.005) if (at(coursed, x, 0.04).lip > 0) lip++;
+    expect(lip).toBeGreaterThan(0);
   });
 });

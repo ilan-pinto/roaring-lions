@@ -149,7 +149,7 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('${f(HOLE_SPALL_R_SPAN)}) * rlHoleTeeth(th, seed);'.replace('${f(HOLE_SPALL_R_SPAN)}', '0.7'));
     expect(HOLES_PARS_GLSL).toContain('return r0 * r1 * sin(d) / (r0 * sin(phi) + r1 * sin(d - phi));');
     expect(HOLES_PARS_GLSL).toContain('for (int o = 0; o < 4; o++)');
-    expect(HOLES_PARS_GLSL).toContain('if (!gone && od < 0.03) rlHoleTint = vec4(uRlLip, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('if (!gone && od < 0.03 && !wallCut) rlHoleTint = vec4(uRlLip, 1.0);');
   });
 
   it('the coursed edge is quantised in the GLSL: rows of 0.08 t, snapped to 0.065 t, never under one step, jittered per row', () => {
@@ -160,10 +160,10 @@ describe('the hook', () => {
   });
 
   it('the cut in the GLSL: the head and sill one jitter each, each course\'s jamb chipped up to 0.04 t at its joint, square corners', () => {
-    expect(HOLES_PARS_GLSL).toContain('float chip = (rlHoleHash(jc, seed * 128 + (x < 0.0 ? 108 : 109)) - 0.5) * 0.08;');
-    expect(HOLES_PARS_GLSL).toContain('float hx = hw + chip;');
+    expect(HOLES_PARS_GLSL).toContain('cutChipH = rlHoleHash(jc, seed * 128 + (x < 0.0 ? 108 : 109));');
+    expect(HOLES_PARS_GLSL).toContain('float hx = hw + (cutChipH - 0.5) * 0.08;');
     expect(HOLES_PARS_GLSL).toContain('float hy = hh + 0.01 * rlHoleHash(y < 0.0 ? 0 : 1, seed * 128 + 101);');
-    expect(HOLES_PARS_GLSL).toContain('gone = dx < 0.0 && dy < 0.0;');
+    expect(HOLES_PARS_GLSL).toContain('gone = cutDx < 0.0 && cutDy < 0.0;');
   });
 
   it('the bars in the GLSL (S76, GH-1971): one every 0.07 t, 45% kept, stubs broken 0.3-1.0 extents in, kinked and HANGING, 0.3 of it on the camera\'s half, rust with a dark core, shown outside only at the 0.06 t rim', () => {
@@ -203,14 +203,26 @@ describe('the hook', () => {
   it('the soot in the GLSL: a near-black SMEAR (S75) DOWN a wall within +-0.6 rad, hashed on a roof, 0.5x up and 2.5x along, a lobed sharp edge, only where no mark is; the dark floor', () => {
     expect(HOLES_PARS_GLSL).toContain('float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;');
     expect(HOLES_PARS_GLSL).toContain('float reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2.0) * fc);');
-    expect(HOLES_PARS_GLSL).toContain('float edgeS = reachS * (0.45 + 0.35 * rlHoleNoise(th, seed, 8) + 0.2 * rlHoleNoise(th * 4.0, seed, 8));');
-    // GH-3031: a door cut (shape 3, on a wall) measures its soot from the opening's outline, 0.6 of its soot radius wide.
-    expect(HOLES_PARS_GLSL).toContain('bool cutSoot = shape == 3 && !roof;');
-    expect(HOLES_PARS_GLSL).toContain('if (cutSoot) reachS = soot * 0.6;');
-    expect(HOLES_PARS_GLSL).toContain('float sootAt = cutSoot ? od : rhoT;');
-    expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(sootAt / max(edgeS, 0.000001), 1.0);');
-    expect(HOLES_PARS_GLSL).toContain('float sootA = sootAt < edgeS ? 1.0 * (0.75 + 0.25 * fall) : 0.0;');
-    expect(HOLES_PARS_GLSL).toContain('if (rlHoleTint.a < 0.5 && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, min(fall * 2.0, 1.0)), sootA);');
+    expect(HOLES_PARS_GLSL).toContain('float n1 = rlHoleNoise(th, seed, 8);');
+    expect(HOLES_PARS_GLSL).toContain('float n4 = rlHoleNoise(th * 4.0, seed, 8);');
+    expect(HOLES_PARS_GLSL).toContain('float edgeS = reachS * (0.45 + 0.35 * n1 + 0.2 * n4);');
+    expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(rhoT / max(edgeS, 0.000001), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('float sootA = rhoT < edgeS ? 1.0 * (0.75 + 0.25 * fall) : 0.0;');
+    expect(HOLES_PARS_GLSL).toContain('float core = min(fall * 2.0, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('if (rlHoleTint.a < 0.5 && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, core), sootA);');
+    // GH-3031: a wall cut's marks, as literals: no lip, fresh stone where a stone broke, soft soot patches in streaks.
+    expect(HOLES_PARS_GLSL).toContain('bool wallCut = shape == 3 && !roof;');
+    expect(HOLES_PARS_GLSL).toContain('float headU = clamp(floor(x / 0.065), -15.0, 15.0);');
+    expect(HOLES_PARS_GLSL).toContain('bool cutFresh = wallCut && od < 0.045 && ((cutDy < 0.0 && cutChipH > 0.8) || (y > 0.0 && cutDx < 0.0 && rlHoleHash(int(headU) + 16, seed * 128 + 110) < 0.2));');
+    expect(HOLES_PARS_GLSL).toContain('bool inSpall = cutFresh || (spall > 0.0 && (roof ? od < roofRim : rhoT < spallEdge));');
+    expect(HOLES_PARS_GLSL).toContain('float cutLow = clamp(0.5 - y / (hh * 2.0), 0.0, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('float rectOut = length(vec2(max(rectX, 0.0), max(rectY, 0.0)));');
+    expect(HOLES_PARS_GLSL).toContain('float cutCorner = max(1.0 - abs(rectX) / hw, 0.0) * max(1.0 - abs(rectY) / hw, 0.0);');
+    expect(HOLES_PARS_GLSL).toContain('float cutW = min(clamp((n1 - 0.42) * 6.0, 0.0, 1.0) * (0.35 + 0.65 * cutLow) + 1.0 * cutCorner * n1, 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('float cutReach = soot * (0.4 + 0.6 * cutW) * min(0.25 + 2.2 * n4 * n4, 1.4);');
+    expect(HOLES_PARS_GLSL).toContain('float cutFade = 1.0 - min(rectOut / max(cutReach, 0.000001), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('sootA = 0.75 * cutW * cutFade * sqrt(cutFade);');
+    expect(HOLES_PARS_GLSL).toContain('core = 0.0;');
     expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(light ? mix(uRlCrack, uRlInterior, 0.5) : uRlCrack, 1.0);');
   });
 });

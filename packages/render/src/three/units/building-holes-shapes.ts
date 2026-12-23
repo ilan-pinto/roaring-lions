@@ -103,7 +103,20 @@ import {
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
   HOLE_SOOT_CORE_GAIN,
-  HOLE_SOOT_CUT_BAND,
+  HOLE_CUT_FRESH_CHIP,
+  HOLE_CUT_FRESH_HEAD_CELL,
+  HOLE_CUT_FRESH_HEAD_KEEP,
+  HOLE_CUT_FRESH_TILES,
+  HOLE_CUT_SOOT_ALPHA,
+  HOLE_CUT_SOOT_BASE,
+  HOLE_CUT_SOOT_CAP,
+  HOLE_CUT_SOOT_CLEAN,
+  HOLE_CUT_SOOT_CORNER,
+  HOLE_CUT_SOOT_GAIN,
+  HOLE_CUT_SOOT_HEAD,
+  HOLE_CUT_SOOT_STREAK,
+  HOLE_CUT_SOOT_THIN,
+  HOLE_SALT_CUT_FRESH,
   HOLE_SOOT_EDGE_AMP,
   HOLE_SOOT_EDGE_BASE,
   HOLE_SOOT_EDGE_STREAK,
@@ -290,6 +303,16 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     return [lt(o, rho, r), o.mul(o.sub(rho, r), o.div(o.length2(xx, yy), o.max(rho, o.lit(1e-6))))];
   };
 
+  // The door cut's own frame, outside its branch because its marks read it too (GH-3031): this course's jamb chip hash
+  // (left or right), the half extents it gives, and how far past the jamb and past the head or sill a fragment is.
+  const cutJc = o.add(o.clamp(o.floor(o.div(y, course)), -15, 15), o.lit(16));
+  const cutChipH = pick(o, lt(o, x, zero), hash(cutJc, HOLE_SALT_CHIP_L), hash(cutJc, HOLE_SALT_CHIP_R));
+  const cutHx = o.add(hw, o.mul(o.sub(cutChipH, o.lit(0.5)), o.lit(2 * HOLE_CUT_CHIP_TILES)));
+  const cutHy = o.add(hh, o.mul(o.lit(HOLE_CUT_JITTER_TILES), hash(o.step(zero, y), HOLE_SALT_SIDE_Y)));
+  const cutDx = o.sub(o.abs(x), cutHx);
+  const cutDy = o.sub(o.abs(y), cutHy);
+  const wallCut = o.mul(isShape(o, shape, 3), not(o, q.roof));
+
   // The opening: the state is [cut, out]; each shape's body replaces it.
   let st: readonly T[] = [zero, o.lit(HOLE_FAR)];
   // ragged: the shard, stretched 1-1.6x at its area along a wall's horizontal or a roof's hashed axis, stepped by course on a wall
@@ -316,14 +339,7 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   });
   // cut: the head and sill straight (one jitter each), each course's jamb chipped at its joint, left and right
   st = flow.when(isShape(o, shape, 3), st, () => {
-    const sy = o.step(zero, y);
-    const jc = o.add(o.clamp(o.floor(o.div(y, course)), -15, 15), o.lit(16));
-    const chip = (salt: number): T => o.mul(o.sub(hash(jc, salt), o.lit(0.5)), o.lit(2 * HOLE_CUT_CHIP_TILES));
-    const hx = o.add(hw, pick(o, lt(o, x, zero), chip(HOLE_SALT_CHIP_L), chip(HOLE_SALT_CHIP_R)));
-    const hy = o.add(hh, o.mul(o.lit(HOLE_CUT_JITTER_TILES), hash(sy, HOLE_SALT_SIDE_Y)));
-    const dx = o.sub(o.abs(x), hx);
-    const dy = o.sub(o.abs(y), hy);
-    return [o.mul(lt(o, dx, zero), lt(o, dy, zero)), o.length2(o.max(dx, zero), o.max(dy, zero))];
+    return [o.mul(lt(o, cutDx, zero), lt(o, cutDy, zero)), o.length2(o.max(cutDx, zero), o.max(cutDy, zero))];
   });
   // coursed: rows of HOLE_COURSE_TILES, each row's half-width the ellipse's, jittered and snapped to the brick step
   st = flow.when(isShape(o, shape, 2), st, () => {
@@ -361,8 +377,8 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const rubble = o.mul(o.mul(isCoursed, gone), o.mul(lt(o, ry, o.lit(HOLE_RUBBLE_TILES)), lt(o, hash(rcell, HOLE_SALT_RUBBLE), o.lit(HOLE_RUBBLE_KEEP))));
   const rubbleDark = lt(o, hash(rcell, HOLE_SALT_RUBBLE_TONE), o.lit(0.5));
 
-  // The lip: the broken wall's thickness, just outside the opening.
-  const lip = o.mul(open, lt(o, out, o.lit(HOLE_LIP_TILES)));
+  // The lip: the broken wall's thickness, just outside the opening. A wall cut has none (GH-3031: it read as a drawn line).
+  const lip = o.mul(o.mul(open, lt(o, out, o.lit(HOLE_LIP_TILES))), not(o, wallCut));
 
   // Cracks: radial wedges, or on a coursed hole stair-step lines out of its corners.
   let crack: readonly T[] = [zero];
@@ -410,7 +426,13 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const rimCell = o.selectLt(rimU, o.lit(HOLE_SPALL_ROOF_RIM_CELLS), rimU, zero);
   const roofRim = o.mul(o.lit(HOLE_SPALL_ROOF_RIM_TILES), o.add(o.lit(0.25), o.mul(o.lit(1.5), hash(rimCell, HOLE_SALT_ROOF_RIM))));
   const inSpall = o.mul(lt(o, zero, spall), pick(o, q.roof, lt(o, out, roofRim), lt(o, rhoT, spallEdge)));
-  const spallF = o.mul(o.mul(hasOpening, open), inSpall);
+  // A wall cut's fresh stone (GH-3031), only where a stone broke: beside a jamb on the courses the opening is widest at,
+  // and over the head on some of its cells. Drawn as the spall is.
+  const headCell = o.add(o.clamp(o.floor(o.div(x, o.lit(HOLE_CUT_FRESH_HEAD_CELL))), -15, 15), o.lit(16));
+  const jambFresh = o.mul(lt(o, cutDy, zero), lt(o, o.lit(HOLE_CUT_FRESH_CHIP), cutChipH));
+  const headFresh = o.mul(o.mul(lt(o, zero, y), lt(o, cutDx, zero)), lt(o, hash(headCell, HOLE_SALT_CUT_FRESH), o.lit(HOLE_CUT_FRESH_HEAD_KEEP)));
+  const cutFresh = o.mul(o.mul(wallCut, open), o.mul(lt(o, out, o.lit(HOLE_CUT_FRESH_TILES)), o.max(jambFresh, headFresh)));
+  const spallF = o.max(o.mul(o.mul(hasOpening, open), inSpall), cutFresh);
 
   // The bars (S76): one every 0.07 t on the plane's two axes, 45% kept. Inside the opening a bar is a stub from the edge,
   // broken 0.3-1.0 extents in, kinked, and HANGING (GH-1971): drawn where the camera sees it sag; outside, only its end at the
@@ -461,16 +483,26 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const fanH = hash(zero, HOLE_SALT_FAN);
   const fanAt = pick(o, q.roof, o.mul(fanH, o.lit(TAU)), o.add(o.lit(-PI / 2), o.mul(o.sub(fanH, o.lit(0.5)), o.lit(HOLE_SOOT_WALL_SPREAD))));
   const fc = o.max(o.cos(o.sub(th, fanAt)), zero);
-  // GH-3031: a door cut's soot is a band round its opening, measured from the outline (`out`), not a smear from the centre.
-  const cutSoot = o.mul(isShape(o, shape, 3), not(o, q.roof));
-  const sootAt = pick(o, cutSoot, out, rhoT);
-  const fanReach = o.mul(soot, o.add(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_UP), o.lit(HOLE_SOOT_UP)), o.mul(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_REACH), o.lit(HOLE_SOOT_FAN_REACH)), fc)));
-  const edgeN = o.add(o.add(o.lit(HOLE_SOOT_EDGE_BASE), o.mul(o.lit(HOLE_SOOT_EDGE_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK))), o.mul(o.lit(HOLE_SOOT_EDGE_STREAK), holeNoiseOps(o, io, o.mul(th, o.lit(4)), seed, HOLE_SALT_STREAK)));
-  const reachS = pick(o, cutSoot, o.mul(soot, o.lit(HOLE_SOOT_CUT_BAND)), fanReach);
-  const edgeS = o.mul(reachS, edgeN);
-  const s = o.min(o.div(sootAt, o.max(edgeS, o.lit(1e-6))), one);
+  const n1 = holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK);
+  const n4 = holeNoiseOps(o, io, o.mul(th, o.lit(4)), seed, HOLE_SALT_STREAK);
+  const reachS = o.mul(soot, o.add(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_UP), o.lit(HOLE_SOOT_UP)), o.mul(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_REACH), o.lit(HOLE_SOOT_FAN_REACH)), fc)));
+  const edgeS = o.mul(reachS, o.add(o.add(o.lit(HOLE_SOOT_EDGE_BASE), o.mul(o.lit(HOLE_SOOT_EDGE_AMP), n1)), o.mul(o.lit(HOLE_SOOT_EDGE_STREAK), n4)));
+  const s = o.min(o.div(rhoT, o.max(edgeS, o.lit(1e-6))), one);
   const fall = o.sub(one, s);
-  const inSmear = lt(o, sootAt, edgeS);
+  const inSmear = lt(o, rhoT, edgeS);
+  // GH-3031: a wall cut's soot is not that smear. Patches at a few places on its outline, mostly low and at the corners,
+  // fading softly outward in streaks; the same two noise values, no texture (the numbers: `HOLE_CUT_SOOT_*`).
+  const cutLow = o.clamp(o.sub(o.lit(0.5), o.div(y, o.mul(hh, o.lit(2)))), 0, 1);
+  // Measured from the authored rectangle, not the chipped outline: `out` steps by course, and the soot would band with it.
+  const rectX = o.sub(o.abs(x), hw);
+  const rectY = o.sub(o.abs(y), hh);
+  const rectOut = o.length2(o.max(rectX, zero), o.max(rectY, zero));
+  const cutCorner = o.mul(o.max(o.sub(one, o.div(o.abs(rectX), hw)), zero), o.max(o.sub(one, o.div(o.abs(rectY), hw)), zero));
+  const cutPatch = o.clamp(o.mul(o.sub(n1, o.lit(HOLE_CUT_SOOT_CLEAN)), o.lit(HOLE_CUT_SOOT_GAIN)), 0, 1);
+  const cutW = o.min(o.add(o.mul(cutPatch, o.add(o.lit(HOLE_CUT_SOOT_HEAD), o.mul(o.lit(1 - HOLE_CUT_SOOT_HEAD), cutLow))), o.mul(o.mul(o.lit(HOLE_CUT_SOOT_CORNER), cutCorner), n1)), one);
+  const cutReach = o.mul(o.mul(soot, o.add(o.lit(HOLE_CUT_SOOT_THIN), o.mul(o.lit(1 - HOLE_CUT_SOOT_THIN), cutW))), o.min(o.add(o.lit(HOLE_CUT_SOOT_BASE), o.mul(o.lit(HOLE_CUT_SOOT_STREAK), o.mul(n4, n4))), o.lit(HOLE_CUT_SOOT_CAP)));
+  const cutFade = o.sub(one, o.min(o.div(rectOut, o.max(cutReach, o.lit(1e-6))), one));
+  const cutSootA = o.mul(o.mul(o.lit(HOLE_CUT_SOOT_ALPHA), cutW), o.mul(cutFade, o.sqrt(cutFade)));
   return {
     cut: o.mul(o.mul(gone, not(o, stub)), not(o, rubble)),
     lip,
@@ -482,8 +514,8 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
     rubbleDark,
     pit: pit[0] as T,
     spall: spallF,
-    soot: o.mul(inSmear, o.mul(o.lit(HOLE_SOOT_ALPHA), o.add(o.lit(HOLE_SOOT_HOLD), o.mul(o.lit(1 - HOLE_SOOT_HOLD), fall)))),
-    core: o.min(o.mul(fall, o.lit(HOLE_SOOT_CORE_GAIN)), one),
+    soot: pick(o, wallCut, cutSootA, o.mul(inSmear, o.mul(o.lit(HOLE_SOOT_ALPHA), o.add(o.lit(HOLE_SOOT_HOLD), o.mul(o.lit(1 - HOLE_SOOT_HOLD), fall))))),
+    core: pick(o, wallCut, zero, o.min(o.mul(fall, o.lit(HOLE_SOOT_CORE_GAIN)), one)),
   };
 }
 
