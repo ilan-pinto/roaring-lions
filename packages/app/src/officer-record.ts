@@ -23,12 +23,16 @@ export function withService<T extends { readonly id: string }>(types: readonly T
  * nothing changes, so a campaign without officers is written byte for byte as before.
  *
  * A mission that writes nothing to the ledger (the tutorial, `produces` empty) is no campaign mission: it neither counts nor heals.
+ *
+ * `repeat`: the campaign had won this mission before. It still ends a wound, and one who falls in it is still out, but it is no
+ * service: else one short mission, won six times, would earn all of it.
  */
 export function recordOfficer(
   ledger: CampaignLedger,
   mission: { readonly id: string; readonly ledger: { readonly produces: readonly unknown[] } },
   sent: MissionOfficer | null,
-  outcome: { readonly fielded: boolean; readonly alive: boolean }
+  outcome: { readonly fielded: boolean; readonly alive: boolean },
+  repeat: boolean
 ): CampaignLedger {
   if (mission.ledger.produces.length === 0) return ledger;
   const before = ledger['roster.officers'] ?? [];
@@ -43,7 +47,7 @@ export function recordOfficer(
     changed = true;
     const at = after.findIndex((r) => r.id === id);
     const missions = at < 0 ? 0 : after[at].missions;
-    const now: OfficerRecord = outcome.alive ? { id, missions: missions + 1, out: 0 } : { id, missions, out: 1, wounded_in: mission.id };
+    const now: OfficerRecord = outcome.alive ? { id, missions: repeat ? missions : missions + 1, out: 0 } : { id, missions, out: 1, wounded_in: mission.id };
     if (at < 0) after.push(now);
     else after[at] = now;
   }

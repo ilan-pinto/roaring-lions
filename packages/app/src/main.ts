@@ -7135,7 +7135,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           const challengeMark = runtime && posture.victoryMark(mission, ledger, runAmendments, runtime, mev);
           const settledLedger: CampaignLedger = posture.withChallengeMark(carryover ? carryover.ledger : { ...ledger, ...mev.ledger }, mission.id, challengeMark);
           // GH-2847: the officer's record, in the same write. A defeat writes nothing, so a lost retry neither wounds nor heals him.
-          const updatedLedger = mev.result === 'victory' && runtime ? recordOfficer(settledLedger, mission, officer, runtime.officerOutcome()) : settledLedger;
+          const updatedLedger = mev.result === 'victory' && runtime ? recordOfficer(settledLedger, mission, officer, runtime.officerOutcome(), ledger['campaign.completed_missions']?.includes(mission.id) === true) : settledLedger;
           if (mev.result === 'victory')
             telemetry().campaignProgress(mission.id, Object.keys(updatedLedger['campaign.mission_results'] ?? {}).length);
           let payout: ReturnType<typeof payVictory> | null = null;

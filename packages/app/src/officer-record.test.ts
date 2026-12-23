@@ -17,31 +17,36 @@ const rows = (l: CampaignLedger): unknown => l['roster.officers'];
 
 describe('what a won mission writes on an officer', () => {
   it('he came through: one mission more, from none and from some', () => {
-    expect(rows(recordOfficer({}, MISSION, MAYA, LIVED))).toEqual([{ id: 'officer_infantry', missions: 1, out: 0 }]);
-    expect(rows(recordOfficer(led({ id: 'officer_infantry', missions: 3, out: 0 }), MISSION, MAYA, LIVED))).toEqual([{ id: 'officer_infantry', missions: 4, out: 0 }]);
+    expect(rows(recordOfficer({}, MISSION, MAYA, LIVED, false))).toEqual([{ id: 'officer_infantry', missions: 1, out: 0 }]);
+    expect(rows(recordOfficer(led({ id: 'officer_infantry', missions: 3, out: 0 }), MISSION, MAYA, LIVED, false))).toEqual([{ id: 'officer_infantry', missions: 4, out: 0 }]);
   });
   it('he fell: out, with where, and his count neither grows nor is lost', () => {
-    expect(rows(recordOfficer({}, MISSION, MAYA, FELL))).toEqual([{ id: 'officer_infantry', missions: 0, out: 1, wounded_in: 'qarn_hadid_2' }]);
-    expect(rows(recordOfficer(led({ id: 'officer_infantry', missions: 3, out: 0 }), MISSION, MAYA, FELL))).toEqual([{ id: 'officer_infantry', missions: 3, out: 1, wounded_in: 'qarn_hadid_2' }]);
+    expect(rows(recordOfficer({}, MISSION, MAYA, FELL, false))).toEqual([{ id: 'officer_infantry', missions: 0, out: 1, wounded_in: 'qarn_hadid_2' }]);
+    expect(rows(recordOfficer(led({ id: 'officer_infantry', missions: 3, out: 0 }), MISSION, MAYA, FELL, false))).toEqual([{ id: 'officer_infantry', missions: 3, out: 1, wounded_in: 'qarn_hadid_2' }]);
   });
   it('one who was out has missed his mission and is fit, whoever else went, and the wait does not count as service', () => {
     const before = led({ id: 'officer_engineer', missions: 2, out: 1, wounded_in: 'x' }, { id: 'officer_infantry', missions: 1, out: 0 });
-    expect(rows(recordOfficer(before, MISSION, null, NOBODY))).toEqual([{ id: 'officer_engineer', missions: 2, out: 0 }, { id: 'officer_infantry', missions: 1, out: 0 }]);
-    expect(rows(recordOfficer(before, MISSION, MAYA, FELL))).toEqual([{ id: 'officer_engineer', missions: 2, out: 0 }, { id: 'officer_infantry', missions: 1, out: 1, wounded_in: 'qarn_hadid_2' }]);
+    expect(rows(recordOfficer(before, MISSION, null, NOBODY, false))).toEqual([{ id: 'officer_engineer', missions: 2, out: 0 }, { id: 'officer_infantry', missions: 1, out: 0 }]);
+    expect(rows(recordOfficer(before, MISSION, MAYA, FELL, false))).toEqual([{ id: 'officer_engineer', missions: 2, out: 0 }, { id: 'officer_infantry', missions: 1, out: 1, wounded_in: 'qarn_hadid_2' }]);
     expect(rows(before)).toEqual([{ id: 'officer_engineer', missions: 2, out: 1, wounded_in: 'x' }, { id: 'officer_infantry', missions: 1, out: 0 }]);
+  });
+  it('a mission the campaign had won before is no service, and still ends a wound or gives one', () => {
+    const before = led({ id: 'officer_infantry', missions: 3, out: 0 }, { id: 'officer_engineer', missions: 2, out: 1, wounded_in: 'x' });
+    expect(rows(recordOfficer(before, MISSION, MAYA, LIVED, true))).toEqual([{ id: 'officer_infantry', missions: 3, out: 0 }, { id: 'officer_engineer', missions: 2, out: 0 }]);
+    expect(rows(recordOfficer(before, MISSION, MAYA, FELL, true))).toMatchObject([{ missions: 3, out: 1, wounded_in: 'qarn_hadid_2' }, { missions: 2, out: 0 }]);
   });
   it('a campaign without officers is written as before: the same object, no new key', () => {
     const plain: CampaignLedger = { 'campaign.completed_missions': ['a'] };
-    expect(recordOfficer(plain, MISSION, null, NOBODY)).toBe(plain);
+    expect(recordOfficer(plain, MISSION, null, NOBODY, false)).toBe(plain);
     const fit = led({ id: 'officer_infantry', missions: 1, out: 0 });
-    expect(recordOfficer(fit, MISSION, null, NOBODY)).toBe(fit);
+    expect(recordOfficer(fit, MISSION, null, NOBODY, false)).toBe(fit);
   });
   it('the tutorial neither counts nor heals', () => {
     const out = led({ id: 'officer_infantry', missions: 1, out: 1, wounded_in: 'x' });
-    expect(recordOfficer(out, { id: 'beit_sahwan_0_tutorial', ledger: { produces: [] } }, null, NOBODY)).toBe(out);
+    expect(recordOfficer(out, { id: 'beit_sahwan_0_tutorial', ledger: { produces: [] } }, null, NOBODY, false)).toBe(out);
   });
   it('the shape check takes every record this writes, unchanged', () => {
-    for (const l of [recordOfficer({}, MISSION, MAYA, LIVED), recordOfficer({}, MISSION, MAYA, FELL)]) expect(sanitiseLedger(l)).toBe(l);
+    for (const l of [recordOfficer({}, MISSION, MAYA, LIVED, false), recordOfficer({}, MISSION, MAYA, FELL, false)]) expect(sanitiseLedger(l)).toBe(l);
   });
 });
 
@@ -49,7 +54,7 @@ describe('what the debrief is told', () => {
   const maya = { ...Object.values(units).find((u) => u.id === 'officer_infantry')!, name: 'Maya Pereg' };
   const report = (missions: number, outcome = LIVED, mission = MISSION) => {
     const before = missions === 0 ? {} : led({ id: 'officer_infantry', missions, out: 0 });
-    return officerReport(maya, mission, outcome, before, recordOfficer(before, mission, MAYA, outcome));
+    return officerReport(maya, mission, outcome, before, recordOfficer(before, mission, MAYA, outcome, false));
   };
   it('the count with this mission in it, and only the step this mission reached', () => {
     expect(report(0)).toEqual({ type: 'officer_infantry', name: 'Maya', lived: true, missions: 1, reached: [] });
@@ -100,7 +105,7 @@ describe('the boot and the victory write (main.ts cannot be booted by a unit tes
     expect(main).toMatch(/officerInfoFrom\(Object\.fromEntries\(fieldedTypes\./);
   });
   it('only a victory records him, inside the one victory write', () => {
-    expect(main).toMatch(/const updatedLedger = mev\.result === 'victory' && runtime \? recordOfficer\(settledLedger, mission, officer, runtime\.officerOutcome\(\)\) : settledLedger;/);
+    expect(main).toMatch(/const updatedLedger = mev\.result === 'victory' && runtime \? recordOfficer\(settledLedger, mission, officer, runtime\.officerOutcome\(\), ledger\['campaign\.completed_missions'\]\?\.includes\(mission\.id\) === true\) : settledLedger;/);
     expect(main.split('settledLedger')).toHaveLength(5); // the fourth: the debrief's before and after (`officerReport`)
   });
 });

@@ -183,6 +183,9 @@ roster loss follows. Fielded and alive at the end: `missions += 1`. Fielded and 
 `out = 0`. So a wounded officer misses exactly one *won* mission, slot or not, and a lost retry
 does not heal him (Q6).
 
+**A mission won again** (the lead, 23 Dec 2026: "Don't count replays"): one the campaign had won before
+adds nothing to `missions`. It still ends a wound, and an officer destroyed in it is still out.
+
 **Service** is a type patch applied before registration. `upgrade-prepass.ts` already patches
 types from the account before `bootBattlefield` (`upgrade-prepass.ts:1-12`); it gains a `service`
 step reading `missions`. Service lives on the **campaign ledger**, so a fresh campaign starts it at
