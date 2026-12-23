@@ -564,7 +564,7 @@ def shot_lane(sc, cam):
     turn = heading(way.x, way.y)
     side = Vector((-way.y, way.x, 0))
     mother, child = fl.Actor(out.kit, "civilians/civilian_woman", seed=3), fl.Actor(out.kit, "civilians/civilian_child", seed=9)
-    more = [(fl.Actor(out.kit, "civilians/office_worker", seed=11), 2.5, -0.75), (fl.Actor(out.kit, "civilians/civilian_woman", seed=12), 3.3, 0.55)]
+    more = [(fl.Actor(out.kit, "civilians/office_worker", seed=11), 1.75, -0.95), (fl.Actor(out.kit, "civilians/civilian_woman", seed=12), 2.75, 1.05)]
     chasers = [fl.Actor(out.kit, "sarim_rifles", f"sar{i}", 100 + i) for i in range(3)]
     shots = [Muzzle(110 + i, 160, 0.12) for i in range(2)]
     rim = fl.lamp("rim", (0, 0, 3), (1.0, 0.66, 0.36), 150, 0.5, shadow=False)

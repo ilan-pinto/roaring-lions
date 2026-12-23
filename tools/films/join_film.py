@@ -2,14 +2,21 @@
 
     blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light [--final] [--stills] [--from=DIR]
 
+    ... -- --film=first_light --final --pack [--shots=1,2]
+
+--pack puts each finished shot's frames into one file, <first>-<last>.mkv: the tone curve on, 10 bits a colour, near
+lossless. A machine that only draws sends those back instead of its frames; the join reads either.
+
 Runs in Blender for its Python and its text. Puts the game's tone curve on the linear frames: three.js
 ACESFilmicToneMapping at exposure 1.0, then sRGB, the same sums `OutputPass` does.
 
 The words are burned in only for the lead to judge. In the game they are drawn over the film from the locale
 files, so --final writes two films: <film>.mp4 with no words, for the game, and <film>_with_words.mp4.
 """
+import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -39,6 +46,59 @@ def load(path):
     img.pixels.foreach_get(a)
     bpy.data.images.remove(img)
     return a.reshape(h, w, 4)[::-1, :, :3]
+
+
+def pack(film, src, shots):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    film = importlib.import_module(film)
+    for s in shots or sorted(film.SHOTS):
+        first, count = film.frames_of(s, FPS)
+        frames = [os.path.join(src, f"{n:04d}.exr") for n in range(first, first + count)]
+        missing = sum(not os.path.exists(f) for f in frames)
+        if missing:
+            print(f"PACK shot {s}: {missing} of {count} frames are not drawn yet, left out")
+            continue
+        out = os.path.join(src, f"{first:04d}-{first + count - 1:04d}.mkv")
+        enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS), "-i", "-",
+                                "-c:v", "libx264", "-profile:v", "high444", "-pix_fmt", "yuv444p10le", "-preset", "slow", "-crf", "8",
+                                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709", "-f", "matroska", out + ".part"], stdin=subprocess.PIPE)
+        for f in frames:
+            enc.stdin.write((np.clip(game_tone(load(f)), 0, 1) * 65535 + 0.5).astype("<u2").tobytes())
+        enc.stdin.close()
+        if enc.wait() != 0:
+            raise SystemExit("ffmpeg failed")
+        os.replace(out + ".part", out)
+        print(f"PACK shot {s}: {out} {os.path.getsize(out) / 2 ** 20:.1f} MiB")
+
+
+def frames_in(src, count):
+    """Frames 1 to count with the game's tone on: from the drawn frames, or from the packed shot that holds them."""
+    packs = {int(m[1]): (int(m[2]), f) for f in os.listdir(src) if (m := re.fullmatch(r"(\d{4})-(\d{4})\.mkv", f))}
+    drawn = {n for n in range(1, count + 1) if os.path.exists(os.path.join(src, f"{n:04d}.exr"))}
+    held = {n for a, (b, _) in packs.items() for n in range(a, b + 1)}
+    missing = [n for n in range(1, count + 1) if n not in drawn | held]
+    if missing:
+        raise SystemExit(f"{src}: {len(missing)} of {count} frames are not here yet, the first is {missing[0]}")
+
+    def each():
+        n = 1
+        while n <= count:
+            if n in packs and not all(k in drawn for k in range(n, packs[n][0] + 1)):
+                last, f = packs[n]
+                dec = subprocess.Popen(["ffmpeg", "-v", "error", "-i", os.path.join(src, f), "-vf", "scale=in_color_matrix=bt709", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], stdout=subprocess.PIPE)
+                size = SIZE[0] * SIZE[1] * 6
+                for k in range(n, last + 1):
+                    raw = dec.stdout.read(size)
+                    if len(raw) != size:
+                        raise SystemExit(f"{f}: ends before frame {k}")
+                    yield np.frombuffer(raw, "<u2").reshape(SIZE[1], SIZE[0], 3).astype(np.float32) / 65535
+                dec.stdout.close()
+                dec.wait()
+                n = last + 1
+            else:
+                yield game_tone(load(os.path.join(src, f"{n:04d}.exr")))
+                n += 1
+    return each()
 
 
 def text_plate(text, big, out, who=None):
@@ -95,6 +155,9 @@ def main():
         spec = json.load(f)
     base = os.path.join(REPO, "art", "film-renders", film)
     src = os.path.join(base, args.get("from", "final" if final else "preview2"))
+    if "pack" in args:
+        pack(film, src, [int(v) for v in args["shots"].split(",")] if "shots" in args else None)
+        return
     if "stills" in args:
         for n in sorted(f for f in os.listdir(src) if f.endswith(".exr") and f[0].isdigit()):
             px = (game_tone(load(os.path.join(src, n))) * 255 + 0.5).astype(np.uint8)
@@ -102,9 +165,7 @@ def main():
                             "-i", "-", "-update", "1", os.path.join(base, "still_" + n[:-4] + ".png")], input=px.tobytes(), check=True)
         return
     count = round(spec["seconds"] * FPS)
-    missing = [n for n in range(1, count + 1) if not os.path.exists(os.path.join(src, f"{n:04d}.exr"))]
-    if missing:
-        raise SystemExit(f"{film}: {len(missing)} of {count} frames are not drawn yet, the first is {missing[0]}")
+    frames = frames_in(src, count)
     wav = os.path.join(base, film + ".wav")
     if not os.path.exists(wav):
         raise SystemExit(f"{wav}: no sound yet; run {film}_sound.py first")
@@ -124,9 +185,8 @@ def main():
 
     def eight(px):
         return (np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()
-    for n in range(1, count + 1):
+    for n, px in enumerate(frames, 1):
         t = (n - 0.5) / FPS
-        px = game_tone(load(os.path.join(src, f"{n:04d}.exr")))
         fade = 1.0
         for a, b, ease in spec["fades"]:  # from black, or to it
             k = min(1.0, max(0.0, (t - a) / (b - a)))

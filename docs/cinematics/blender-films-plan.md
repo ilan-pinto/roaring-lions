@@ -236,6 +236,31 @@ blender -b --factory-startup --python tools/films/first_light.py -- --final     
 blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --final
 ```
 
+A machine that only draws sends back one near-lossless file per shot, about 90 MiB for the whole film (estimated from
+the preview), not 1,252 frames. The join reads them from `art/film-renders/first_light/final/`:
+
+```bash
+blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --final --pack
+```
+
+**Before another machine, or another Blender, draws the film,** it draws the reference frame and compares it with ours
+(`first_light_reference_0275.png`, Blender 5.3.0, this laptop's graphics chip):
+
+```bash
+blender -b --factory-startup --python tools/films/first_light.py -- --final --shots=2 --at=6.2
+blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --stills --from=final
+blender -b --factory-startup --python tools/films/compare_frame.py -- docs/cinematics/first_light_reference_0275.png art/film-renders/first_light/still_0275.png
+```
+
+It reads the means of 24-pixel blocks, so noise does not count. Measured on this frame, in steps of 255:
+
+| The second frame | Brightness | Mean block | Worst block | Verdict |
+|---|---|---|---|---|
+| Limit | 0.5 | 0.6 | 6.0 | |
+| The same, with other noise | 0.00 | 0.14 | 1.1 | same |
+| Lamps 5% brighter | 2.04 | 2.04 | 3.8 | not the same |
+| 0.2 s later | 0.11 | 2.09 | 106 | not the same |
+
 It writes `first_light.mp4` with no words, for the game, and `first_light_with_words.mp4` to look at.
 
 **What was asked with the preview:**
