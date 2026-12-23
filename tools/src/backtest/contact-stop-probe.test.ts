@@ -24,18 +24,20 @@ const acceptStop = (sim: Sim, id: number): void => {
   if (p > 128 && p < 255) sim.state.sepThru[id] = 248;
 };
 
-function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; walled?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean; firing?: (t: number) => boolean; reorderAt?: number } = {}) {
+function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; walled?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean; firing?: (t: number) => boolean; reorderAt?: number; arrives?: number } = {}) {
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
   const mover = sim.addUnitType(hull('probe_mover', opts.speed ?? 3));
   const parked = sim.addUnitType(hull('probe_parked', 3));
   const a = sim.spawn(mover, 0, fx.from(opts.moverX ?? 6), fx.from(16), 0);
-  sim.spawn(parked, opts.parkedSide ?? 0, fx.from(14), fx.from(16), opts.parkedFacing ?? 0);
+  const b = sim.spawn(parked, opts.parkedSide ?? 0, fx.from(opts.arrives === undefined ? 14 : 40), fx.from(16), opts.parkedFacing ?? 0);
   // Rock along both sides of the lane beside the parked hull: no way round, so the stop is on the near side.
   if (opts.walled === true) for (let x = 11; x <= 17; x++) for (const y of [15, 17]) sim.setBlocked(x, y, true);
   const tracker = new ContactTracker(sim);
   sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX), y: fx.from(16) });
   for (let t = 0; t < (opts.ticks ?? 400); t++) {
     if (opts.staged === true) acceptStop(sim, a);
+    // The parked hull is set down beside the mover part way through the run.
+    if (t === opts.arrives) sim.state.posX[b] = fx.from(14);
     if (t === opts.reorderAt) sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX - 1), y: fx.from(16) });
     sim.tick();
     if (opts.disable === true && t === 0) sim.state.mobilityKilled[a] = 1;
@@ -129,6 +131,20 @@ describe('ContactTracker (GH-2962)', () => {
     // 5 s firing, 5 s quiet, in turn: no quiet spell is 10 s long, the three of them are 15 s.
     const t = watched(24, { speed: 0, moverX: 11.5, ticks: 600, firing: (k) => Math.floor(k / 100) % 2 === 0 });
     expect(t.stalls).toMatchObject([{ unit: 'probe_mover', why: 'other' }]);
+  });
+
+  // Traced on milh_flats, versus seed 1: a Lavi stood quiet for 12 s with nothing beside it, then fired from that spot
+  // for 170 s. A hull that stopped beside it then got the old quiet time counted against it.
+  it('quiet time with no hull beside is not counted: one arriving while the vehicle fires is no stall', () => {
+    expect(watched(24, { speed: 0, moverX: 11.5, ticks: 600, arrives: 300, firing: (t) => t >= 240 }).stalls).toEqual([]);
+  });
+
+  it('the 10 s are spent beside the hull: one arriving after a long quiet spell is no stall at once', () => {
+    expect(watched(24, { speed: 0, moverX: 11.5, ticks: 450, arrives: 300 }).stalls).toEqual([]);
+  });
+
+  it('and 10 s beside the arrived hull is a stall', () => {
+    expect(watched(24, { speed: 0, moverX: 11.5, ticks: 520, arrives: 300 }).stalls).toMatchObject([{ unit: 'probe_mover', why: 'other' }]);
   });
 
   it('the same stillness under 10 s is not a stall', () => {

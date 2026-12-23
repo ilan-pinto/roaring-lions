@@ -378,8 +378,9 @@ export class ContactTracker {
       if (!(moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i])) {
         this.still[i] = 0;
         this.counted[i] = 0;
-      } else if (!haltedToFire(c, i)) {
-        // Time halted to fire is neither counted nor forgiven: a vehicle stuck between bursts still adds up.
+      } else if (!haltedToFire(c, i) && this.besideStoppedHull(i)) {
+        // Only quiet time beside a stopped hull counts, so the stall is always recorded, and its reason read, on such a
+        // tick. Other time pauses the count and does not forgive it: a vehicle stuck between bursts still adds up.
         this.still[i]++;
       }
       this.wasMoving[i] = moving ? 1 : 0;
@@ -387,7 +388,7 @@ export class ContactTracker {
       this.lastY[i] = s.posY[i];
       this.lastGoalX[i] = c.goalX[i];
       this.lastGoalY[i] = c.goalY[i];
-      if (this.still[i] >= STALL_TICKS && this.counted[i] === 0 && this.besideStoppedHull(i)) {
+      if (this.still[i] >= STALL_TICKS && this.counted[i] === 0) {
         this.counted[i] = 1;
         this.stalls.push({
           unit: this.typeOf(i).id,
