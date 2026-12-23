@@ -3235,11 +3235,10 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *   and his two whips, and yah_a's `mast_sensor`. No radio panel or pack:
  *   the pack holds that slot.
  * - demo_squad: the `webbing` mesh is demo_a's firing-cable reel (GH-2694:
- *   284 triangles, 352 vertices, every one on `demo_a_spine`; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
+ *   284 triangles, 320 vertices, on `demo_a_reel`, a leaf of his spine since GH-1572; worn on demo_b's lower back first, moved to demo_a's upper back by the lead's
  *   ruling of 20 Dec; it replaced the
  *   cable spool in `metal`, GH-1509). The reel has no node or part name of its
- *   own in the GLB, and its bone is the trunk's, so the bone would sweep in
- *   the body; `webbing` is the one role it alone uses in this file. Since
+ *   own in the GLB; `webbing` is the one role it alone uses in this file. Since
  *   GH-2694 the team falls FORWARD (the Yahalom capture's `fallAlt`), so only
  *   the plate bag's front edge in `fall` stays under (-7.9 / -8.7). Plus the kit's `carrier`, `throat` and `yoke`
  *   on both men, demo_a's `radio_pouch`, and demo_b's `radio_panel`,
@@ -3577,7 +3576,8 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *                  death clip, and never under
  *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
  *                  in seven meshes): drawn in neither (it is the `carry` clip's)
- *   demo_squad     what each man wears in front (vest and belt, two bones each; GH-1572): drawn in all of them and never under
+ *   demo_squad     what each man wears in front (vest and belt, two bones each; GH-1572): drawn in all of them and never under, and
+ *                  demo_a's cable reel, which settles onto his back
  *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip; since GH-1572 also what each man wears in
  *                  front (vest and belt, two bones each), drawn in all of them and never under
  * Under the ground, two lines in `BONE_GEAR_UNDER`, pinned like GH-2658's at
@@ -3595,7 +3595,7 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
-  'demo_squad.glb': ['demo_a_frontbelt_L', 'demo_a_frontbelt_R', 'demo_a_frontvest_L', 'demo_a_frontvest_R', 'demo_b_frontbelt_L', 'demo_b_frontbelt_R', 'demo_b_frontvest_L', 'demo_b_frontvest_R'],
+  'demo_squad.glb': ['demo_a_frontbelt_L', 'demo_a_frontbelt_R', 'demo_a_frontvest_L', 'demo_a_frontvest_R', 'demo_a_reel', 'demo_b_frontbelt_L', 'demo_b_frontbelt_R', 'demo_b_frontvest_L', 'demo_b_frontvest_R'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'inf_squad.glb': ['f0_frontbelt_L', 'f0_frontbelt_R', 'f0_frontscrap', 'f0_frontvest_L', 'f0_frontvest_R', 'f1_frontbelt_L', 'f1_frontbelt_R', 'f1_frontscrap', 'f1_frontvest_L', 'f1_frontvest_R', 'f2_frontbelt_L', 'f2_frontbelt_R', 'f2_frontscrap', 'f2_frontvest_L', 'f2_frontvest_R'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
@@ -3606,7 +3606,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
 /** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
-  'demo_squad.glb': ['demo_a_root joint:demo_a_frontbelt_L', 'demo_a_root joint:demo_a_frontbelt_R', 'demo_a_root joint:demo_a_frontvest_L', 'demo_a_root joint:demo_a_frontvest_R', 'demo_b_root joint:demo_b_frontbelt_L', 'demo_b_root joint:demo_b_frontbelt_R', 'demo_b_root joint:demo_b_frontvest_L', 'demo_b_root joint:demo_b_frontvest_R'],
+  'demo_squad.glb': ['demo_a_root joint:demo_a_frontbelt_L', 'demo_a_root joint:demo_a_frontbelt_R', 'demo_a_root joint:demo_a_frontvest_L', 'demo_a_root joint:demo_a_frontvest_R', 'demo_a_root joint:demo_a_reel', 'demo_b_root joint:demo_b_frontbelt_L', 'demo_b_root joint:demo_b_frontbelt_R', 'demo_b_root joint:demo_b_frontvest_L', 'demo_b_root joint:demo_b_frontvest_R'],
   'inf_squad.glb': ['f0_root joint:f0_frontbelt_L', 'f0_root joint:f0_frontbelt_R', 'f0_root joint:f0_frontscrap', 'f0_root joint:f0_frontvest_L', 'f0_root joint:f0_frontvest_R', 'f1_root joint:f1_frontbelt_L', 'f1_root joint:f1_frontbelt_R', 'f1_root joint:f1_frontscrap', 'f1_root joint:f1_frontvest_L', 'f1_root joint:f1_frontvest_R', 'f2_root joint:f2_frontbelt_L', 'f2_root joint:f2_frontbelt_R', 'f2_root joint:f2_frontscrap', 'f2_root joint:f2_frontvest_L', 'f2_root joint:f2_frontvest_R'],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
   'sarim_rifles.glb': ['sar0_root joint:sar0_cloth', 'sar1_root joint:sar1_cloth', 'sar2_root joint:sar2_cloth'],
