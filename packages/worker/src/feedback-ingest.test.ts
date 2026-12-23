@@ -496,7 +496,9 @@ describe('POST /api/feedback: a reserve for an address that has sent nothing tod
     h.env.DB = slowDb(h.db, { scope: 'feedback-privacy', ms: (k) => (k === 0 ? 1 : 100) });
     h.count('feedback-privacy', PRIVACY_PER_DAY - 1);
     const got = await Promise.all([h.post({ meta: PRIVACY, headers: from(12) }), h.post({ meta: PRIVACY, headers: from(12) })]);
-    expect(got.map((r) => r.status)).toEqual([201, 429]);
+    // Which of the two the scheduler lets claim the first of the day is not this test's question (under load it can be either):
+    // one lands, the other is refused, and the reserve stays unspent.
+    expect(got.map((r) => r.status).sort()).toEqual([201, 429]);
     expect(counter(h, 'feedback-privacy-first')).toBe(0);
   });
 
