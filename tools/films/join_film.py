@@ -172,14 +172,29 @@ def main():
     plates = [(w["from"], w["to"], text_plate(w["text"], w.get("title", False), os.path.join(base, f"word_{i}.png"), w.get("who")))
               for i, w in enumerate(spec["words"])]
     sound = ["-af", "loudnorm=I=-16:TP=-1.5:LRA=14", "-ar", "48000", "-c:a", "aac"]
-    # The final's rate is the plan's: 1.7 Mbit/s, picture and sound together.
-    rate = ["-b:v", "1570k", "-maxrate", "4000k", "-bufsize", "8000k"] if final else ["-crf", "19"]
+    # The final's rate is the plan's: 1.7 Mbit/s, picture and sound together (--rate= gives the picture's, in kbit/s).
+    # It is encoded twice over, from a lossless copy, so that the busy dark shots get the bits the still ones can spare.
+    rate = ["-b:v", args.get("rate", "1570") + "k", "-maxrate", "4000k", "-bufsize", "8000k"]
+    picture = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
     def encoder(name):
-        return subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS),
-                                 "-i", "-", "-i", wav, "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "slow", *rate,
-                                 *sound, "-b:a", "128k" if final else "160k", "-t", str(spec["seconds"]), "-movflags", "+faststart",
-                                 os.path.join(base, name)], stdin=subprocess.PIPE)
+        raw = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS), "-i", "-"]
+        if final:
+            return subprocess.Popen([*raw, "-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p",
+                                     os.path.join(base, name + ".lossless.mkv")], stdin=subprocess.PIPE)
+        return subprocess.Popen([*raw, "-i", wav, *picture, "-preset", "slow", "-crf", "19", *sound, "-b:a", "160k",
+                                 "-t", str(spec["seconds"]), "-movflags", "+faststart", os.path.join(base, name)], stdin=subprocess.PIPE)
+
+    def twice(copy):
+        out, log = copy[:-len(".lossless.mkv")], copy + ".pass"
+        both = ["ffmpeg", "-y", "-v", "error", "-i", copy]
+        how = [*picture, "-preset", "slower", *rate, "-passlogfile", log]
+        subprocess.run([*both, *how, "-pass", "1", "-an", "-f", "null", os.devnull], check=True)
+        subprocess.run([*both, "-i", wav, "-map", "0:v", "-map", "1:a", *how, "-pass", "2", *sound, "-b:a", "128k",
+                        "-t", str(spec["seconds"]), "-movflags", "+faststart", out], check=True)
+        for f in (copy, log + "-0.log", log + "-0.log.mbtree"):
+            os.remove(f)
+        return out
     enc = encoder(film + ("_with_words.mp4" if final else "_preview.mp4"))
     clean = encoder(film + ".mp4") if final else None
 
@@ -206,7 +221,7 @@ def main():
         e.stdin.close()
         if e.wait() != 0:
             raise SystemExit("ffmpeg failed")
-        print(f"FILM {e.args[-1]}")
+        print(f"FILM {twice(e.args[-1]) if final else e.args[-1]}")
 
 
 if __name__ == "__main__":

@@ -158,17 +158,25 @@ def shot_room(sc, cam):
     light = fl.lamp("bulb", (0, 0, 0), (1.0, 0.72, 0.42), 95, 0.04)
     fl.lamp("bounce", (0.2, -3.0, 1.7), (1.0, 0.76, 0.55), 38, 1.0, shadow=False)
     hang = Vector((0.15, 0.55, 2.70))
-    dust = fl.glow("dust", (0.9, 0.7, 0.45), 0.5)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.005)
-    seed = bpy.context.object.data
-    bpy.data.objects.remove(bpy.context.object)
-    seed.materials.append(dust)
-    grains = [fl.add("grain", seed) for _ in range(170)]
+    seed = bpy.data.meshes.new("mote")  # a unit square, turned to the camera each frame
+    seed.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)])
+    seed.materials.append(fl.speck_material("mote", (1.0, 0.74, 0.46)))
+    grains = [fl.add("grain", seed) for _ in range(260)]
     for g in grains:
         g.visible_shadow = False  # so near the bulb, a grain's shadow is a dark smudge on the wall
     kit = fl.Kit()
     idit, shai = fl.Actor(kit, *IDIT, seed=1, size=0.955), fl.Actor(kit, *SHAI, seed=2)
     first, second = DIGS[0], DIGS[1]
+    # Her nose is a few large faces: the bare bulb makes it throw a hard line down itself. Her head takes the same
+    # light from the same place, without the shadow it throws on itself; everything else keeps the bulb's shadows.
+    idit.show(0, "idle", (0, 0, 0), 0, 3.2)
+    soft = fl.lamp("bulb on her face", (0, 0, 0), (1.0, 0.72, 0.42), 95, 0.12, shadow=False)
+    only, rest = bpy.data.collections.new("her head"), bpy.data.collections.new("all but her head")
+    only.objects.link(idit.obs["head"])
+    rest.objects.link(idit.obs["head"])
+    soft.light_linking.receiver_collection = only
+    light.light_linking.receiver_collection = rest
+    rest.collection_objects[0].light_linking.link_state = "EXCLUDE"
 
     def step(t):
         k = dig_level(t)
@@ -179,23 +187,28 @@ def shot_room(sc, cam):
         swing = 0.012 * math.sin(t * 2.6) + 0.06 * k * math.sin(t * 5.1)
         tip = hang + Vector((math.sin(swing), 0, -math.cos(swing))) * 0.42
         wire.matrix_world = Matrix.Translation((hang + tip) / 2) @ Matrix.Rotation(-swing, 4, "Y")
-        bulb.location = light.location = tip - Vector((0, 0, 0.03))
+        bulb.location = light.location = soft.location = tip - Vector((0, 0, 0.03))
         dip = 1 - 0.35 * k * h01(int(t * 12), 4)
         light.data.energy = 95 * dip
+        soft.data.energy = 80 * dip
         fl.set_glow(bulb_mat, 40 * dip)
+        p = smooth(0, 7.83, t) * 0.5 + t / 7.83 * 0.5
+        eye = Vector((mix(0.55, 0.05, p), mix(-3.3, -2.35, p), mix(1.50, 1.52, p)))
         for i, g in enumerate(grains):
-            born = (first[0] if i < 50 else second[0]) + (0.9 if i < 50 else 2.2) * h01(i, 1)
+            born = (first[0] if i < 80 else second[0]) + (1.2 if i < 80 else 2.8) * h01(i, 1)
             age = t - born
-            fall = 0.5 * 2.2 * age * age if age < 0.35 else 0.135 + 0.77 * (age - 0.35)
-            z = 2.66 - fall
-            g.hide_render = age < 0 or z < 0.0
-            g.location = (mix(-1.6, 1.6, h01(i, 2)) + 0.02 * math.sin(age * 5 + i), mix(-0.6, 2.42, h01(i, 3)), z)
-            g.scale = (0.5 + h01(i, 7),) * 3
+            z = 2.66 - 0.34 * (0.7 + 0.6 * h01(i, 4)) * max(0.0, age)  # fine dust sinks slowly, all at one speed
+            g.location = (mix(-0.9, 1.2, h01(i, 2)) + 0.05 * math.sin(age * 1.3 + i), mix(-0.4, 1.5, h01(i, 3)) + 0.04 * math.sin(age * 1.1 + 2 * i), z)
+            far = (g.location - bulb.location).length
+            lit = 0.55 * math.exp(-(far / 0.62) ** 2) * smooth(0.0, 0.5, age) * dip
+            g.hide_render = age < 0 or lit < 0.004
+            g.color = (lit, lit, lit, 1)
+            g.rotation_mode = "QUATERNION"
+            g.rotation_quaternion = (eye - g.location).to_track_quat("Z", "Y")
+            g.scale = (0.0035 + 0.0045 * h01(i, 7),) * 3
         # She is at the board; he is by the table. At the first dig he looks up at her; at the second she turns.
         idit.show(t, "idle", (1.02, 1.35, 0), mix(math.radians(118), math.radians(216), smooth(4.3, 5.3, t)), 3.2)
         shai.show(t, "idle", (-1.12, 0.62, 0), mix(math.radians(-62), math.radians(8), smooth(1.4, 2.4, t)), 3.6)
-        p = smooth(0, 7.83, t) * 0.5 + t / 7.83 * 0.5
-        eye = Vector((mix(0.55, 0.05, p), mix(-3.3, -2.35, p), mix(1.50, 1.52, p)))
         eye += Vector((0.004 * k * math.sin(t * 71), 0, 0.004 * k * math.sin(t * 83)))
         fl.aim(cam, eye, (0.0, 1.6, mix(1.10, 1.24, p)))
         cam.data.lens = 30
@@ -307,8 +320,9 @@ class Muzzle:
 
     def __init__(self, seed, power=60, size=0.09):
         self.m = fl.glow("flash", (1.0, 0.72, 0.36), 45)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=size)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=size)
         self.ob = bpy.context.object
+        self.ob.data.shade_smooth()
         self.ob.data.materials.append(self.m)
         self.ob.visible_shadow = False
         self.li, self.seed, self.power = fl.lamp("flash", (0, 0, 0), (1.0, 0.72, 0.40), 0, 0.05), seed, power
@@ -325,6 +339,52 @@ class Muzzle:
         self.ob.location = self.li.location = pos
         self.ob.rotation_euler = (h01(int(t * 24), self.seed) * 6, 0, turn)
         self.ob.scale = (2.4, 0.8, 0.8)
+
+
+def without_heaps(me):
+    """Leave of the crew's wooden parts only what is thin: the handle, not the heaps."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    left, drop = set(bm.verts), []
+    while left:
+        part, todo = set(), [left.pop()]
+        while todo:
+            v = todo.pop()
+            part.add(v)
+            for e in v.link_edges:
+                w = e.other_vert(v)
+                if w in left:
+                    left.discard(w)
+                    todo.append(w)
+        side = sorted(max(v.co[i] for v in part) - min(v.co[i] for v in part) for i in range(3))
+        if side[1] > 0.20:
+            drop += part
+    bmesh.ops.delete(bm, geom=drop, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+
+
+def heap(wide, high, mat, seed):
+    """Loose earth thrown down: a low cone with a ragged foot, lumps and clods."""
+    rings, seg = 40, 96
+    verts, faces = [(0, 0, high)], []
+    for r in range(1, rings + 1):
+        for s in range(seg):
+            a, q = 6.28319 * s / seg, r / rings
+            foot = wide * (1 + 0.45 * (fl.vnoise(math.cos(a) * 1.4 + 4, math.sin(a) * 1.4 + 4, 0, seed) - 0.5))
+            x, y = foot * q * math.cos(a), foot * q * math.sin(a)
+            z = high * (1 - q) ** 1.15 * (1.0 - 0.12 * math.exp(-q * 14))
+            z += (0.10 * (fl.vnoise(x * 9, y * 9, 1, seed) - 0.5) + 0.05 * (fl.vnoise(x * 26, y * 26, 2, seed) - 0.5)) * min(1, 3 * (1 - q))
+            verts.append((x, y, z + 0.03 - 0.05 * q))
+    faces += [(0, 1 + s, 1 + (s + 1) % seg) for s in range(seg)]
+    faces += [(1 + (r - 1) * seg + s, 1 + r * seg + s, 1 + r * seg + (s + 1) % seg, 1 + (r - 1) * seg + (s + 1) % seg)
+              for r in range(1, rings) for s in range(seg)]
+    me = bpy.data.meshes.new("heap")
+    me.from_pydata(verts, [], faces)
+    me.shade_smooth()
+    me.materials.append(mat)
+    return me
 
 
 def shot_tunnel(sc, cam):
@@ -360,6 +420,15 @@ def shot_tunnel(sc, cam):
     fl.lamp("fill", (-1.6, -0.3, 1.5), (0.60, 0.70, 0.95), 12, 0.5, shadow=False)
     digger = fl.Actor(kit, "digger_crew", seed=5)
     men = [fl.Actor(kit, "sarim_rifles", "sar0", 6), fl.Actor(kit, "sarim_rifles", "sar1", 7)]
+    # The game's crew brings a heap of a few large faces with it. Here it is loose earth, in the same places.
+    done = set()
+    for pose in kit.load("digger_crew", None, "idle", 20):
+        for role, me, _ in pose:
+            if role == "wood" and me.as_pointer() not in done:
+                done.add(me.as_pointer())
+                without_heaps(me)
+    for x, y, wide, high, k in ((6.18, 0.10, 0.52, 0.34, 3), (5.78, -0.22, 0.30, 0.17, 8), (6.45, 0.62, 0.40, 0.24, 5)):
+        fl.add("heap", heap(wide, high, wall, k), Matrix.Translation((x, y, 0.0)))
     dust = Dust(14, (0.40, 0.32, 0.24), 4)
 
     def step(t):

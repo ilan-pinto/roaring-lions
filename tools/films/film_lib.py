@@ -218,6 +218,33 @@ def set_glow(m, strength):
     m.node_tree.nodes[m["rl_e"]].inputs["Strength"].default_value = strength
 
 
+def speck_material(name, colour):
+    """A soft, out-of-focus mote on a small square: bright in the middle, nothing at its edge. How bright is the
+    object's own colour (red channel), so that each can fade with its distance from a lamp."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.surface_render_method = "BLENDED"
+    nt = m.node_tree
+    nt.nodes.clear()
+    n, l = nt.nodes, nt.links
+    co, ln, mr, info, sep, mul = (n.new("ShaderNodeTexCoord"), n.new("ShaderNodeVectorMath"), n.new("ShaderNodeMapRange"), n.new("ShaderNodeObjectInfo"),
+                                  n.new("ShaderNodeSeparateColor"), n.new("ShaderNodeMath"))
+    ln.operation, mul.operation, mr.interpolation_type = "LENGTH", "MULTIPLY", "SMOOTHERSTEP"
+    mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = 1.0, 0.0
+    l.new(co.outputs["Object"], ln.inputs[0])
+    l.new(ln.outputs["Value"], mr.inputs["Value"])
+    l.new(info.outputs["Color"], sep.inputs[0])
+    l.new(sep.outputs[0], mul.inputs[0])
+    l.new(mr.outputs["Result"], mul.inputs[1])
+    e, tr, add_, out = n.new("ShaderNodeEmission"), n.new("ShaderNodeBsdfTransparent"), n.new("ShaderNodeAddShader"), n.new("ShaderNodeOutputMaterial")
+    e.inputs["Color"].default_value = (*colour, 1)
+    l.new(mul.outputs[0], e.inputs["Strength"])
+    l.new(e.outputs[0], add_.inputs[0])
+    l.new(tr.outputs[0], add_.inputs[1])
+    l.new(add_.outputs[0], out.inputs["Surface"])
+    return m
+
+
 def puff_material(name, colour):
     """A soft ball: clear at its edge. Its strength is the object's own alpha."""
     m = bpy.data.materials.new(name)
@@ -420,6 +447,9 @@ class Kit:
             poses.append(parts)
         if not poses[0]:
             raise SystemExit(f"{rel}: nothing to draw (figure {figure})")
+        if arm is not None:
+            for me in {id(me): me for parts in poses for _, me, _ in parts}.values():
+                self._soften(me)
         for o in new:
             bpy.data.objects.remove(o, do_unlink=True)
         for a in list(bpy.data.actions):  # every clip: the next file's must be the only ones of their name
@@ -428,16 +458,144 @@ class Kit:
         self.heads[key] = heads
         return poses
 
-    def _swap(self, body, body_figure, face, face_figure, size, nudge, drop, clip, samples):
-        """One figure's head on another's body, carried by the body's own head bone."""
+    @staticmethod
+    def _soften(me):
+        """The game's figures are flat-shaded, right at 60 pixels; here cloth and helmets curve, and hard edges stay hard."""
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+        if "custom_normal" in bm.loops.layers.float_vector:
+            bm.loops.layers.float_vector.remove(bm.loops.layers.float_vector["custom_normal"])
+        bm.to_mesh(me)
+        bm.free()
+        if "custom_normal" in me.attributes:
+            me.attributes.remove(me.attributes["custom_normal"])
+        me.shade_smooth()
+        me.set_sharp_from_angle(angle=math.radians(52))
+
+    def _swap(self, body, body_figure, drop, clip, samples):
+        """Idit: her own head on another figure's body, carried by that body's head bone."""
         out = [[p for p in parts if p[0] not in drop] for parts in self.load(body, body_figure, clip, samples, "off")]
-        head = self.load(face, face_figure, "idle", 1, "only")[0]
-        there, moves = self.heads[(face, face_figure, "idle", 1, "only")][0], self.heads[(body, body_figure, clip, samples, "off")]
-        rest = self.heads[(body, body_figure, clip, samples, "off")][0].to_3x3().inverted()
+        moves = self.heads[(body, body_figure, clip, samples, "off")]
+        rest = moves[0].to_3x3().inverted()
+        me = self._idit_head()
         for parts, now in zip(out, moves):
-            m = Matrix.Translation(now.translation + Vector(nudge)) @ (now.to_3x3() @ rest).to_4x4() @ Matrix.Scale(size, 4) @ Matrix.Translation(-there.translation)
-            parts += [("head_" + role, me, m @ mw) for role, me, mw in head]
+            parts.append(("head", me, Matrix.Translation(now.translation) @ (now.to_3x3() @ rest).to_4x4() @ HEAD_SEAT))
         return out
+
+    def _idit_head(self):
+        """The head, neck and hair of the full-size model her game figure was made from: 98 points of face there,
+        smooth skin and four times the texture here. A strand of hair is painted on the bridge of the nose; it is
+        painted out."""
+        if "idit_head" in self.cache:
+            return self.cache["idit_head"]
+        import bmesh
+        import numpy as np
+        ob = next(o for o in self._import("../" + HEAD_FILE) if o.type == "MESH")
+        me = bpy.data.meshes.new_from_object(ob)
+        me.transform(ob.matrix_world)
+        bpy.data.objects.remove(ob, do_unlink=True)
+        mat = me.materials[0]
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        tex = bsdf.inputs["Base Color"].links[0].from_node
+        while tex.type != "TEX_IMAGE":
+            tex = next(q.links[0].from_node for q in tex.inputs if q.links)
+        img = tex.image
+        w, h = img.size
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        px = px.reshape(h, w, 4)
+        me.calc_loop_triangles()
+        uv, co = me.uv_layers.active.data, me.vertices
+        # Every texel of the nose, by the place on her face it lands on.
+        nose, skin = [], []
+        for tri in me.loop_triangles:
+            p = [co[v].co for v in tri.vertices]
+            if min(q.y for q in p) > -0.02 or max(q.z for q in p) < 0.70 or min(q.z for q in p) > 0.83 or min(abs(q.x) for q in p) > 0.05:
+                continue
+            t = [(uv[k].uv.x * w, uv[k].uv.y * h) for k in tri.loops]
+            d = (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])
+            if abs(d) < 1e-9:
+                continue
+            x0, x1 = (int(f(q[0] for q in t)) + o for f, o in ((min, -2), (max, 3)))
+            y0, y1 = (int(f(q[1] for q in t)) + o for f, o in ((min, -2), (max, 3)))
+            gx, gy = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
+            b = ((gx + 0.5 - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (gy + 0.5 - t[0][1])) / d
+            c = ((t[1][0] - t[0][0]) * (gy + 0.5 - t[0][1]) - (gx + 0.5 - t[0][0]) * (t[1][1] - t[0][1])) / d
+            e = 1.5 / max(1.0, abs(d) ** 0.5)
+            ok = (b >= -e) & (c >= -e) & (b + c <= 1 + e)
+            a = 1 - b - c
+            pos = [a * p[0][k] + b * p[1][k] + c * p[2][k] for k in range(3)]
+            on = ok & (np.abs(pos[0]) < 0.024) & (pos[2] > 0.728) & (pos[2] < 0.812) & (pos[1] < -0.02)
+            nose += list(zip(gy[on] % h, gx[on] % w, pos[0][on], pos[2][on]))
+        iy, ix = np.array([n[0] for n in nose]), np.array([n[1] for n in nose])
+        at_x, at_z = np.array([n[2] for n in nose]), np.array([n[3] for n in nose])
+        col = px[iy, ix, :3].copy()
+        luma = col @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        good = np.median(luma[luma > np.median(luma)])
+        fine = luma > good * 0.80
+        # Each texel becomes the mean of the clean skin at its own height, eased into what is there at the sides.
+        clean = np.empty_like(col)
+        for z in np.unique(np.round(at_z, 3)):
+            row = np.abs(at_z - z) < 0.004
+            src = row & fine if (row & fine).sum() > 20 else fine
+            clean[np.round(at_z, 3) == z] = col[src].mean(0)
+        k = np.clip((0.0185 - np.abs(at_x)) / 0.005, 0, 1) * np.clip((at_z - 0.742) / 0.006, 0, 1) * np.clip((0.812 - at_z) / 0.006, 0, 1)
+        k = (k * np.clip((good * 0.93 - luma) / (good * 0.10), 0, 1))[:, None]
+        px[iy, ix, :3] = col * (1 - k) + clean * k
+        new = bpy.data.images.new("idit_face", w, h, alpha=False)
+        new.colorspace_settings.name = img.colorspace_settings.name
+        new.pixels.foreach_set(px.ravel())
+        new.update()
+        new.pack()
+        tex.image = new
+        # The strand is in the relief too, as a long groove. There each texel takes the mean of the relief round it.
+        bump = bsdf.inputs["Normal"].links[0].from_node
+        while bump.type != "TEX_IMAGE":
+            bump = next(q.links[0].from_node for q in bump.inputs if q.name == "Color" and q.links)
+        old = bump.image
+        nw, nh = old.size
+        if (nw, nh) != (w, h):
+            raise SystemExit("the relief and the colour of Idit's head differ in size")
+        rel = np.empty(w * h * 4, np.float32)
+        old.pixels.foreach_get(rel)
+        rel = rel.reshape(h, w, 4)
+        on = np.zeros((h, w), np.float32)
+        on[iy, ix] = 1
+        def spread(a, reach):
+            for axis in (0, 1):
+                c = np.cumsum(np.concatenate([np.zeros_like(np.take(a, [0], axis)), a], axis), axis, dtype=np.float64)
+                n = a.shape[axis]
+                hi, lo = np.minimum(np.arange(n) + reach + 1, n), np.maximum(np.arange(n) - reach, 0)
+                a = np.take(c, hi, axis) - np.take(c, lo, axis)
+            return a
+        soft = spread(rel[:, :, :3] * on[:, :, None], 12)[iy, ix] / spread(on, 12)[iy, ix][:, None]
+        k = np.clip((0.024 - np.abs(at_x)) / 0.007, 0, 1) * np.clip((at_z - 0.728) / 0.010, 0, 1) * np.clip((0.812 - at_z) / 0.006, 0, 1)
+        rel[iy, ix, :3] = rel[iy, ix, :3] * (1 - k[:, None]) + soft * k[:, None]
+        new = bpy.data.images.new("idit_relief", w, h, alpha=False, is_data=True)
+        new.colorspace_settings.name = old.colorspace_settings.name
+        new.pixels.foreach_set(rel.ravel())
+        new.update()
+        new.pack()
+        bump.image = new
+        # Keep the head and the neck, and below the chin only what is hair.
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        lay = bm.loops.layers.uv.active
+        drop = []
+        for f in bm.faces:
+            c = f.calc_center_median()
+            u = sum((q[lay].uv for q in f.loops), Vector((0, 0))) / len(f.loops)
+            r, g, b = px[int(u.y * h) % h, int(u.x * w) % w, :3]
+            hair = r < 0.36 and r > g * 1.25
+            if not (c.z > 0.675 or (c.z > 0.60 and abs(c.x) < 0.065 and r > 0.6) or (hair and c.z > 0.42 and abs(c.x) < 0.17)):
+                drop.append(f)
+        bmesh.ops.delete(bm, geom=drop, context="FACES")
+        bm.to_mesh(me)
+        bm.free()
+        self.cache["idit_head"] = me
+        return me
 
     @staticmethod
     def _figure_verts(ob, arm, prefix, head=None):
@@ -483,9 +641,12 @@ class Kit:
         return out
 
 
-# A figure made of two shipped ones: body, its man, face, its man, head size, nudge in metres, parts of the body left out.
-# Idit's own model (officer_infantry) is torn at the sleeves and hands when seen as large as a film shows her.
-SWAPS = {"idit": ("inf_squad", "f0", "officer_infantry", "maya", 1.06, (0.015, 0, 0.075), ())}
+# A figure made of two: the body, its man, and the parts of the body left out. Idit's own game model is torn at the
+# sleeves and hands, and its face is 42 triangles: right at play size, wrong as large as a film shows her.
+SWAPS = {"idit": ("inf_squad", "f0", ())}
+HEAD_FILE = "meshy/officer-infantry-20260930-01a0f342/model"
+# From that model's own place (it faces -Y, 1.90 m tall about its middle) to the head bone of the body: size, turn, seat.
+HEAD_SEAT = Matrix.Translation((0.035, 0, 0.09)) @ Matrix.Scale(0.93, 4) @ Matrix.Rotation(math.pi / 2, 4, "Z") @ Matrix.Translation((0, 0.03, -0.69))
 
 # Length of a clip's cycle in seconds and the ground it covers in metres: each GLB's own `rl_gait`.
 GAIT = {"inf_squad": (0.625, 1.871), "sarim_rifles": (0.625, 1.853), "at_team": (0.667, 1.541), "inf_medic_squad": (0.667, 1.918),
