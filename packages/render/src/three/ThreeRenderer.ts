@@ -419,9 +419,10 @@ import { isDecorMeshRole, type DecorMeshRole } from './terrain/decor-role';
 import { propPlacements, type PropPlacement } from './terrain/prop-place';
 import { isPropMeshRole, PROP_MESH_ROLES, type PropKind, type PropMeshRole } from './terrain/prop-role';
 import {
-  bakePropColors,
   buildPropMesh,
   disposePropMesh,
+  loadPropSheet,
+  preparePropGeometry,
   type PropGeometrySet,
 } from './terrain/prop-mesh';
 import {
@@ -10786,7 +10787,7 @@ export class ThreeRenderer implements Renderer {
    * entry per `art/meshes/props/*.glb` the map's plan asks for) into
    * `propSet`. `loadDecorMeshes`' shape exactly -- `MESH_SCALE` on the root,
    * each mesh's geometry cloned into world space and stripped to position +
-   * normal -- with one step added: `bakePropColors` writes the role's lit
+   * normal -- with one step added: `preparePropGeometry` writes the role's lit
    * tone into a `color` attribute, because the prop batch is ONE material for
    * every kind (`prop-mesh.ts`'s top comment) and a role can no longer be a
    * material.
@@ -10798,8 +10799,16 @@ export class ThreeRenderer implements Renderer {
    * `terrainDirty = true` afterwards, as `loadDecorMeshes` does: a late load
    * rebuilds the terrain, and with it the prop batch.
    */
-  async loadPropMeshes(urls: ReadonlyMap<PropKind, string>): Promise<void> {
+  async loadPropMeshes(urls: ReadonlyMap<PropKind, string>, sheetUrl?: string): Promise<void> {
     const parts = new Map<PropKind, { role: PropMeshRole; geometry: THREE.BufferGeometry }[]>();
+    // GH-2648: the one prop sheet. Without it every prop keeps its role colour (`prop-mesh.ts`).
+    const sheet =
+      sheetUrl === undefined || urls.size === 0
+        ? null
+        : await loadPropSheet(sheetUrl).catch((err: unknown) => {
+            console.error(`loadPropMeshes: the prop sheet "${sheetUrl}" did not load`, err);
+            return null;
+          });
     await Promise.all(
       [...urls].map(async ([kind, url]) => {
         const gltf = await gltfLoader().loadAsync(url);
@@ -10818,17 +10827,14 @@ export class ThreeRenderer implements Renderer {
           mesh.updateWorldMatrix(true, false);
           list.push({
             role,
-            geometry: bakePropColors(
-              stripToBatchAttributes(mesh.geometry.clone().applyMatrix4(mesh.matrixWorld)),
-              role
-            ),
+            geometry: preparePropGeometry(mesh.geometry.clone().applyMatrix4(mesh.matrixWorld), kind, role, sheet !== null),
           });
         });
         if (list.length > 0) parts.set(kind, list);
       })
     );
     this.disposePropGeometrySet(this.propSet);
-    this.propSet = { parts };
+    this.propSet = { parts, sheet };
     this.terrainDirty = true;
     // The tunnel props draw from this set (GH-227); their last rebuild may
     // have run before it landed.
@@ -10837,6 +10843,7 @@ export class ThreeRenderer implements Renderer {
 
   /** `disposeDecorGeometrySet`'s counterpart for the prop set's source clones. */
   private disposePropGeometrySet(set: PropGeometrySet): void {
+    set.sheet?.dispose();
     for (const list of set.parts.values()) {
       for (const part of list) part.geometry.dispose();
     }

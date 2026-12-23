@@ -141,12 +141,16 @@ describe('the ceilings themselves are pinned to independent literals', () => {
     expect(b.infantry![0]).toBe(32);
   });
 
+  it('the prop sheet ceiling is exactly 6 MiB at 1024 px (GH-2648, the lead 4 Dec)', () => {
+    expect(budget().prop).toEqual([6, 1024]);
+  });
+
   it('the edge limits are exactly 2560 / 2048 / 3072, and there are no other classes', () => {
     const b = budget();
     expect(b.vehicle![1]).toBe(2560);
     expect(b.building![1]).toBe(2048);
     expect(b.infantry![1]).toBe(3072);
-    expect(Object.keys(b).sort()).toEqual(['building', 'infantry', 'vehicle']);
+    expect(Object.keys(b).sort()).toEqual(['building', 'infantry', 'prop', 'vehicle']);
   });
 
   it('a GLB a hair over each literal ceiling fails the REAL check (85.3 / 85.3 / 42.7 MiB are over 80 / 64 / 32)', () => {
@@ -172,4 +176,38 @@ describe('the size oracle takes literals', () => {
     expect(sizeOf('v.MIP_CHAIN_FACTOR = 1.0\n')).not.toBe(22_369_621);
     expect(sizeOf('v.MIP_CHAIN_FACTOR = 2.0\n')).not.toBe(22_369_621);
   });
+});
+
+/** A JPEG's headers only: SOI, an optional ICC APP2, an SOF0 of the size, and a scan marker. */
+function jpegHeader(w: number, h: number, icc = false): Buffer {
+  const app2 = icc ? Buffer.concat([Buffer.from([0xff, 0xe2, 0x00, 0x14]), Buffer.from('ICC_PROFILE\0\x01\x01RGB ', 'latin1')]) : Buffer.alloc(0);
+  const sof = Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08, h >> 8, h & 255, w >> 8, w & 255, 0x01, 0x01, 0x11, 0x00]);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), app2, sof, Buffer.from([0xff, 0xda, 0x00, 0x02, 0xff, 0xd9])]);
+}
+
+describe('the prop sheet (GH-2648)', () => {
+  const check = (source: Buffer | null, shipped: Buffer | null = source): string => {
+    const base = path.join(scratch, `sheet${n++}`);
+    for (const [dir, data] of [['art', source], ['assets', shipped]] as const) {
+      mkdirSync(path.join(base, dir), { recursive: true });
+      if (data) writeFileSync(path.join(base, dir, 'prop_sheet.jpg'), data);
+    }
+    return py(
+      `f, row = v.check_prop_sheet(${JSON.stringify(path.join(base, 'art'))}, ${JSON.stringify(path.join(base, 'assets'))})\n` +
+        'print(json.dumps({"failures": f, "value": row}))'
+    ).failures.join('\n');
+  };
+
+  it('a 1024 sheet shipped as written passes', () => expect(check(jpegHeader(1024, 1024))).toBe(''));
+  it('a 2048 sheet fails on its bytes (21.33 MiB) and its edge', () => {
+    const f = check(jpegHeader(2048, 2048));
+    expect(f).toMatch(/holds 21\.33 MiB, over the prop ceiling of 6 MiB/);
+    expect(f).toMatch(/2048 px, over the prop limit of 1024 px/);
+  });
+  it('a colour profile fails', () => expect(check(jpegHeader(1024, 1024, true))).toMatch(/colour profile/));
+  it('no sheet fails', () => expect(check(null)).toMatch(/is missing/));
+  it('a shipped copy that differs fails', () => {
+    expect(check(jpegHeader(1024, 1024), jpegHeader(512, 512))).toMatch(/is not the file under art/);
+  });
+  it('a sheet that was never shipped fails', () => expect(check(jpegHeader(1024, 1024), null)).toMatch(/would load nothing/));
 });

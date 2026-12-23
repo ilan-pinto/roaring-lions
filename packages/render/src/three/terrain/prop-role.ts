@@ -113,13 +113,13 @@ export type PropKind = (typeof PROP_KINDS)[number];
  *  `validate_mesh_assets.py`'s `PROP_TRI_CAPS` (that file is Python, not
  *  importable here) and pinned against it by `prop-role.test.ts`. */
 export const PROP_TRI_CAPS: Readonly<Record<PropKind, number>> = {
-  jersey_barrier: 120,
-  water_tank: 220,
-  satellite_dish: 180,
+  jersey_barrier: 420,
+  water_tank: 750,
+  satellite_dish: 520,
   laundry_line: 160,
-  tyre_pile: 260,
+  tyre_pile: 800,
   rebar: 140,
-  wrecked_car: 400,
+  wrecked_car: 1150,
   round_bale: 160,
   culvert_pipe: 140,
   tunnel_mouth: 420,

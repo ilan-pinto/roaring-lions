@@ -298,6 +298,7 @@ import {
   VEHICLE_UNIT_MESHES,
   BUILDING_MESHES,
   VFX_MESHES,
+  PROP_SHEET,
   meshUrl,
   missionUnitTypes,
   withWoundedTypes,
@@ -3207,7 +3208,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // Props (ground plan 2): one call for the kit, keyed by kind. Empty on
     // a map with no road and no building tile (`propKindsFor`), which
     // loads nothing and places nothing.
-    three.loadPropMeshes(meshManifest.props),
+    three.loadPropMeshes(meshManifest.props, meshUrl(PROP_SHEET)),
     // The valley backdrop kit (GH-161): only on a map whose JSON carries a `backdrop` block. The renderer
     // swallows a failure itself (console.error naming the file, the map keeps its skirt), so it never fails
     // the boot.
