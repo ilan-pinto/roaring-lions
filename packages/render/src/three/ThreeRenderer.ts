@@ -216,7 +216,7 @@ import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
-import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
+import { debrisThrowFor, planDebris, planWallDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { barrierFall, collapsesWithoutDebris, structureBurns, structureHitLook, wreckStandsAtOnce, type BarrierFall, type BarrierHit } from './structure-looks';
 import { barrierDustRecipe, planBarrierFall } from './units/barrier-debris';
@@ -234,6 +234,7 @@ import {
   masonryKeyFor,
   facePuffLayer,
   masonryKeysFor,
+  wallMasonryKeysFor,
 } from './units/building-hit';
 import { tileBaseToneHex } from './terrain/ground';
 import {
@@ -328,6 +329,7 @@ import {
   withClassColumn,
   type Munition,
   type MunitionClassId,
+  type MunitionClassRow,
 } from './munitions';
 import {
   initShakeState,
@@ -2681,6 +2683,8 @@ export class ThreeRenderer implements Renderer {
     dustMul?: number;
     /** GH-3088: the fewest ticks between two bursts at the building, for a step that sets one (`burst_min_ticks`). */
     minTicks?: number;
+    /** GH-3088: the class and size of the wall burst this round draws (the tank gun's, or `missile_he`'s for a missile the table does not map). */
+    wallBurst?: Munition;
     /** GH-1957: a missile-kind round's fire tick: its hit is matched on any tick from it on (`takeStructShot`). */
     missileFireTick?: number;
   }[] = [];
@@ -2694,6 +2698,8 @@ export class ThreeRenderer implements Renderer {
   private rubbleShowcasePending = false;
   /** GH-1197 P3: the last tick a building threw a hit-face burst (`HIT_BURST_MIN_TICKS`). */
   private readonly structHitBurstTick = new Map<number, number>();
+  /** GH-3088: the missile impact's recipe at a wall (`wallHitRecipe`). */
+  private readonly wallHitRecipes = new Map<string, readonly FlipbookLayerSpec[]>();
   /** GH-3088: the last tick a round of a no-burst step (small arms, an MG) was fired at each building, so its hit is drawn
    *  at the face it struck and not at the building's centre. A round that is not here (a strike's splash, a stray) keeps
    *  the centre puff. One entry a building, written on every such shot: it allocates nothing. */
@@ -7750,13 +7756,20 @@ export class ThreeRenderer implements Renderer {
       const missile = shellKind === 'missile';
       const k = structureHitScale(hitStep);
       const mapped = weaponMunition(wp);
+      const hitMunition: Munition = k !== 1 || mapped === null ? { cls: 'direct_he', splash: direct.reference_splash_tiles * k } : mapped;
+      // GH-3088: the warhead step's round that bursts ON the wall draws its class's wall burst: the tank gun's, a mapped missile's
+      // (`missile_he`), and for a missile the table does not map (a Kornet, a Spike, an RPG-7) `missile_he`'s at its reference size.
+      const wallBurst: Munition | null = k !== 1 ? null
+        : munitionRow(hitMunition.cls).wall_burst !== undefined ? hitMunition
+        : missile ? { cls: 'missile_he', splash: munitionRow('missile_he').reference_splash_tiles } : null;
       this.pendingStructShots.push({
         shooter: e.shooter,
         structure: e.structure as number,
         resolveTick: missile ? missileResolveTick(cls, this.structAimDistance(e.structure as number, e.shooter), e.tick) : e.tick,
         // The warhead step (k 1) keeps a mapped round's own class row; a lighter step draws the direct_he row at its scale
         // whether or not the table maps the round (a 40 mm grenade is mapped, and still a 0.03 kg-class burst).
-        munition: k !== 1 || mapped === null ? { cls: 'direct_he', splash: direct.reference_splash_tiles * k } : mapped,
+        munition: hitMunition,
+        ...(wallBurst !== null ? { wallBurst } : {}),
         ...(k !== 1 ? { dustMul: k } : {}),
         ...(hitStep.burst_min_ticks !== undefined ? { minTicks: hitStep.burst_min_ticks } : {}),
         ...(missile ? { missileFireTick: e.tick } : {}),
@@ -14914,6 +14927,9 @@ export class ThreeRenderer implements Renderer {
       cut();
       return false;
     }
+    // GH-3088: a missile's landing draws its own burst at the hit point on the wall (`spawnMissileImpactFx`), so the hit here adds
+    // only the dust and the pieces; a bolt (the tank's round) has no landing of its own, so the hit draws its burst.
+    let missileDrawsBurst = false;
     const land = (): void => {
       cut();
       if (this.quiet) return;
@@ -14925,7 +14941,7 @@ export class ThreeRenderer implements Renderer {
         return;
       }
       this.structHitBurstTick.set(clock, tick);
-      this.spawnBuildingHitFx(structure, by, shot.munition, tick, shot.dustMul ?? 1);
+      this.spawnBuildingHitFx(structure, by, shot.munition, tick, shot.dustMul ?? 1, missileDrawsBurst ? null : (shot.wallBurst ?? null));
     };
     // GH-1930 (the lead, 1 Dec: "tie to arrival"): a direct round's hole, dust and bricks wait for the bolt to reach the
     // wall, on the frame clock (`shellHasLanded`). With no bolt in flight (a catch-up, a round never drawn) they come now,
@@ -14935,8 +14951,12 @@ export class ThreeRenderer implements Renderer {
     // GH-1957: a missile-kind round (Hellfire, RPG, a tank's HE) rides its drawn missile the same way.
     const missile = this.quiet || bolt >= 0 ? null : this.missileFx.claimLanding(by, structure);
     if (bolt >= 0) this.bolts[bolt].onLand = land;
-    else if (missile !== null) missile.onLand = land;
-    else land();
+    else if (missile !== null) {
+      missileDrawsBurst = shot.wallBurst !== undefined;
+      missile.hitTick = tick;
+      if (shot.wallBurst !== undefined) missile.wallBurst = shot.wallBurst;
+      missile.onLand = land;
+    } else land();
     return true;
   }
 
@@ -15143,7 +15163,7 @@ export class ThreeRenderer implements Renderer {
    * the wall, in the building's own ramp with a quarter charred; and the masonry dust (`building_hit_dust`) at the
    * face. Never at the centroid. Returns the pieces placed.
    */
-  private spawnBuildingHitFx(structure: number, shooter: number, m: Munition, tick: number, dustMul = 1): number {
+  private spawnBuildingHitFx(structure: number, shooter: number, m: Munition, tick: number, dustMul = 1, burst: Munition | null = null): number {
     const { face, px, py, groundY, hitY, type } = this.structHitPoint(structure, shooter, tick);
     const dirRad = Math.atan2(face.ny, face.nx);
     const look = structureHitLook(type.id);
@@ -15154,7 +15174,8 @@ export class ThreeRenderer implements Renderer {
     const row = munitionRow(m.cls);
     // GH-3088: a round that bursts on the wall (the tank gun's `wall_burst`) is a flash and a ball outside the face, with a
     // light pulse and a wider face dust, not only pieces. Presentation only: the fireball's size is the class row's own.
-    const wb = row.wall_burst;
+    const burstRow = burst !== null ? munitionRow(burst.cls) : null;
+    const wb = burstRow?.wall_burst;
     const dust = dustMul * (wb?.dust_mul ?? 1);
     const recipe = this.flipbookRecipeOf(em);
     if (recipe) this.flipbook.spawnRecipe(recipe, px, hitY, py, 0, dirRad, groundY, dust);
@@ -15164,16 +15185,16 @@ export class ThreeRenderer implements Renderer {
         this.particleSystem.spawn(layer, px, py, dirRad / (Math.PI * 2), dust, prio, fxLayerIndex(em.layer, layer.additive ?? false));
       }
     }
-    if (wb !== undefined && this.flipbook.ready) {
-      this.flipbook.spawnRecipe(wallBurstRecipe(row, m.splash), px, hitY, py, 0, dirRad, groundY);
-      const light = munitionLightSpec(row, m.splash);
+    if (burst !== null && burstRow !== null && wb !== undefined && this.flipbook.ready) {
+      this.flipbook.spawnRecipe(wallBurstRecipe(burstRow, burst.splash), px, hitY, py, 0, dirRad, groundY);
+      const light = munitionLightSpec(burstRow, burst.splash);
       if (light) this.flashLights.spawn(px, py, hitY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
     const pool = this.debris;
     if (pool === null) return 0;
     const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
-    const keys = masonryKeysFor(type.color);
+    const keys = wallMasonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];
     const colors: THREE.Color[] = [];
     // A per-hit salt, so two hits on one face do not throw the identical spray; still a function of sim data.
@@ -15185,7 +15206,7 @@ export class ThreeRenderer implements Renderer {
     const back = breach ? breach.back : n;
     const away = breach ? breach.away : 0;
     for (let k = 0; k < back; k++) {
-      plans.push(planDebris(px, hitY, py, salt + k, k < t.clods, t, this.ringHeightAt, { dirRad, spreadRad: HIT_EJECTA_SPREAD_RAD }));
+      plans.push(planWallDebris(px, hitY, py, salt + k, k < t.clods, dirRad, dustMul, this.ringHeightAt));
       colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
     }
     if (away > 0) {
@@ -15307,6 +15328,21 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
+   * GH-3088: `missile_impact`'s recipe for a round that hit a WALL: the emitter's own fireball and dirt (a ground blast's, 700 ms and
+   * thrown up) give way to the class's wall burst, and its smoke stays. Cached per class and emitter, like the column recipes.
+   */
+  private wallHitRecipe(recipe: readonly FlipbookLayerSpec[], row: MunitionClassRow, splash: number): readonly FlipbookLayerSpec[] {
+    const key = `${row.wall_burst?.life_ms}:${row.nominal_fireball_tiles}:${splash}:${recipe.length}`;
+    let out = this.wallHitRecipes.get(key);
+    if (out === undefined) {
+      // The ball first: a later layer sized `scale_from: 'fireball'` reads the recipe's FIRST layer.
+      out = [...wallBurstRecipe(row, splash), ...recipe.filter((layer) => layer.type !== 'fire' && layer.type !== 'dirt')];
+      this.wallHitRecipes.set(key, out);
+    }
+    return out;
+  }
+
+  /**
    * GH-250: the HEAT impact -- `missile_impact.json`, spawned where the
    * missile visibly lands, off the frame clock (spec D7). `spawnCollapseFx`'s
    * loop, except the particles leave along the missile's own heading (a spall
@@ -15316,35 +15352,48 @@ export class ThreeRenderer implements Renderer {
    */
   private spawnMissileImpactFx(
     l: Pick<MissileLanding, 'x' | 'y' | 'headingTurns' | 'power' | 'scale' | 'miss' | 'munition' | 'atStructure'> &
-      Partial<Pick<MissileLanding, 'variant'>>
+      Partial<Pick<MissileLanding, 'variant' | 'structure' | 'shooter' | 'hitTick' | 'wallBurst'>>
   ): void {
     // GH-1197: a landing with a reach (a missile with a splash, a kamikaze's warhead, a swarm's bomblet)
     // draws its two-part ring; an intercept carries no munition and bursts in the air with none.
     // A round fired at a building throws masonry from its hit face instead (P3); a miss still marks the ground.
     this.spawnReachFx(l.munition, l.x, l.y, !(l.atStructure === true && !l.miss));
     const em = this.emitterLibrary.byName(MISSILE_IMPACT_EMITTER_ID);
-    const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, l.x, l.y);
+    // GH-3088: a missile that HIT a building bursts at the point on the wall it hit (where its own trail ends and where the
+    // pieces leave), just outside the face, not at the building's centroid over the roof. Its fireball is the class's wall
+    // burst (the same 300 ms ball and white core as the tank's round), its smoke and light and spall go out from that face.
+    const wall = l.atStructure === true && !l.miss && l.structure !== undefined && l.shooter !== undefined && l.hitTick !== undefined
+      ? this.structHitPoint(l.structure, l.shooter, l.hitTick)
+      : null;
+    const cls = l.munition?.cls ?? null;
+    const burstRow = wall !== null && l.wallBurst !== undefined && munitionRow(l.wallBurst.cls).wall_burst !== undefined ? munitionRow(l.wallBurst.cls) : null;
+    const ox = wall !== null ? wall.px : l.x;
+    const oy = wall !== null ? wall.py : l.y;
+    const headingTurns = wall !== null ? Math.atan2(wall.face.ny, wall.face.nx) / (Math.PI * 2) : l.headingTurns;
+    const worldY = wall !== null ? wall.hitY : groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, l.x, l.y);
     // Defilade T4 (D6): `missile_impact`'s flipbook recipe replaces its
     // fireball and smoke once the atlases are in; the spall shards stay.
-    const recipe = this.classColumnRecipe(MISSILE_IMPACT_EMITTER_ID, this.flipbookRecipeOf(em), l.munition?.cls ?? null);
+    let recipe = this.classColumnRecipe(MISSILE_IMPACT_EMITTER_ID, this.flipbookRecipeOf(em), cls);
+    if (recipe !== null && burstRow !== null && l.wallBurst !== undefined) recipe = this.wallHitRecipe(recipe, burstRow, l.wallBurst.splash);
     if (recipe && !this.quiet) {
-      this.flipbook.spawnRecipe(recipe, l.x, worldY, l.y, l.power, l.headingTurns * Math.PI * 2);
+      if (wall !== null) this.flipbook.spawnRecipe(recipe, ox, worldY, oy, l.power, headingTurns * Math.PI * 2, wall.groundY);
+      else this.flipbook.spawnRecipe(recipe, ox, worldY, oy, l.power, headingTurns * Math.PI * 2);
     }
     if (em && this.particleSystem) {
       const prio = em.budget_priority ?? 7;
       for (const layer of em.particles) {
         if (recipe && flipbookSupersedes(layer)) continue;
         if (layer.mesh_burst && this.explosionBursts.ready) {
-          this.explosionBursts.spawn(l.x, worldY, l.y, tileHash(Math.floor(l.x), Math.floor(l.y)), l.power, EXPLOSION_BURST_DEFAULT_DURATION_MS);
+          this.explosionBursts.spawn(ox, worldY, oy, tileHash(Math.floor(l.x), Math.floor(l.y)), l.power, EXPLOSION_BURST_DEFAULT_DURATION_MS);
           continue;
         }
         const offset = (layer.direction_offset_deg ?? 0) / 360;
-        this.particleSystem.spawn(layer, l.x, l.y, l.headingTurns + offset, l.power, prio, fxLayerIndex(em.layer, layer.additive ?? false));
+        this.particleSystem.spawn(layer, ox, oy, headingTurns + offset, l.power, prio, fxLayerIndex(em.layer, layer.additive ?? false));
       }
     }
     const light = blastLightSpec(em, l.scale);
-    if (light) this.flashLights.spawn(l.x, l.y, worldY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
-    this.shakeState = pushShake(this.shakeState, blastShake(em, l.scale), l.x, l.y);
+    if (light) this.flashLights.spawn(ox, oy, worldY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+    this.shakeState = pushShake(this.shakeState, blastShake(em, l.scale), ox, oy);
     if (l.miss) {
       // GH-1892: a round that misses into the ground leaves its class's crater, long along its heading
       // for a direct-fire round and near round for a top-attack dive. A hit leaves none (it burst on

@@ -2,7 +2,7 @@
  * GH-1197 P3: the hit face, the ejecta cone and the masonry keys. Literal oracles.
  */
 import { describe, expect, it } from 'vitest';
-import { FACE_PUFF_SCALE_PER_PX, HIT_EJECTA_SPREAD_RAD, facePuffLayer, hitFace, masonryKeyFor, masonryKeysFor } from './building-hit';
+import { FACE_PUFF_SCALE_PER_PX, HIT_EJECTA_SPREAD_RAD, facePuffLayer, hitFace, masonryKeyFor, masonryKeysFor, wallMasonryKeysFor } from './building-hit';
 import { debrisThrowFor, planDebris } from './debris-flight';
 
 // A 2x2 house over tiles 20..21: its faces are x = 20 and 22, y = 20 and 22.
@@ -76,5 +76,17 @@ describe('the small-arms face puff is a soft dust, half a second, not a disc (GH
     const big = facePuffLayer({ radius_px: 18, life_frames: 60 });
     expect(big.duration_ms[1]).toBeCloseTo(1000, 6);
     expect(big.scale.base).toBeCloseTo(0.234, 6);
+  });
+});
+
+describe('the pieces a hit knocks off a wall are the wall\'s own colour (GH-3088, the Metal pictures)', () => {
+  it('limestone.3 throws .3, .4, .5 and a quarter at .6: its own ramp, never the cool grey of a charred collapse chunk', () => {
+    const keys = wallMasonryKeysFor('limestone.3');
+    expect(keys).toEqual({ ramp: ['limestone.3', 'limestone.4', 'limestone.5'], charred: 'limestone.6' });
+    const seen = new Set(Array.from({ length: 24 }, (_, k) => masonryKeyFor(keys, k)));
+    expect([...seen].sort()).toEqual(['limestone.3', 'limestone.4', 'limestone.5', 'limestone.6']);
+    for (const k of seen) expect(k.startsWith('gunmetal')).toBe(false);
+    // The collapse keeps its charred grey (nothing in a collapse was changed).
+    expect(masonryKeysFor('limestone.3').charred).toBe('gunmetal.2');
   });
 });
