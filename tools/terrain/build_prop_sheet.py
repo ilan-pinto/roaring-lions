@@ -28,7 +28,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)
@@ -72,11 +72,18 @@ REAL = {
     'water_tank': {'tris': 700, 'scale': (1.0, 1.0, 1.0)},
     'satellite_dish': {'tris': 500, 'scale': (0.7, 0.7, 0.7)},
     'wrecked_car': {'tris': 1100, 'long': 4.2},
-    'tyre_pile': {'tris': 760, 'scale': (1.0, 1.0, 1.0), 'stacks': True},
+    'tyre_pile': {'tris': 570, 'scale': (1.0, 1.0, 1.0), 'stacks': 0.88, 'lean_tris': 95},
 }
 #: Today's tyre pile covers about twice the accepted stack's ground, so the accepted stack (three tyres) stands three
 #: times, turned, with whole tyres taken off two of them: (x, y, yaw degrees, tyres left).
-TYRE_STACKS = ((-0.32, -0.28, 0.0, 3), (0.32, -0.21, 127.0, 2), (0.01, 0.29, 251.0, 1))
+TYRE_STACKS = ((-0.36, -0.32, 0.0, 3), (0.36, -0.31, 127.0, 2), (0.36, 0.32, 251.0, 1))
+#: One more tyre leans against the first stack: stood on edge, `LEAN_DEGREES` off the ground's plane.
+LEAN_DEGREES = 70.0
+#: Each stack and the leaning tyre carry an open centre: a dark disc inside a raised, lighter rim (sRGB).
+TYRE_TONES = {'hole': '0B0A09', 'rim': '5C5750', 'rubber': '343230'}
+HOLE_SEGMENTS = 10
+#: The burnt-out car's colours (sRGB).
+BURNT = {'rust_dark': '6B3A1E', 'rust': 'AC6A34', 'ash': 'ABA498', 'soot': '2B2622'}
 #: The height of the gap above the first and the second tyre of the accepted stack, metres.
 TYRE_GAPS = {1: 0.265, 2: 0.535}
 NEW_SOURCES = ('laundry_line', 'rebar')
@@ -179,16 +186,14 @@ def real_cell(kind, ob):
     return shrink(px.reshape(h, w, 4)[:, :, :3].astype(np.float64), INNER)
 
 
-def painted_cell(kind, ob):
-    """Wear over the role's own colour, painted per texel from the surface point under it."""
+def surface(ob):
+    """(world, covered): the surface point under each texel of an INNER cell, and which texels have one."""
     me = ob.data
     me.calc_loop_triangles()
     uv = me.uv_layers.active.data
     verts = np.array([tuple(v.co) for v in me.vertices])
-    height = verts[:, 2].max()
-    base = srgb_to_lin(np.array([int(ROLE_HEX[ROLES[kind]][i:i + 2], 16) / 255.0 for i in (0, 2, 4)]))
-    out = np.zeros((INNER, INNER, 3))
-    done = np.zeros((INNER, INNER), dtype=bool)
+    world = np.zeros((INNER, INNER, 3))
+    covered = np.zeros((INNER, INNER), dtype=bool)
     ys, xs = np.mgrid[0:INNER, 0:INNER]
     centres = np.stack([(xs + 0.5) / INNER, (ys + 0.5) / INNER], axis=2)
     for tri in me.loop_triangles:
@@ -205,16 +210,17 @@ def painted_cell(kind, ob):
         if not inside.any():
             continue
         va, vb, vc = (verts[i] for i in tri.vertices)
-        world = l1[inside][:, None] * va + l2[inside][:, None] * vb + (1 - l1[inside] - l2[inside])[:, None] * vc
-        grain = 1.0 + 0.16 * (vnoise3(world, 34.0, 11) - 0.5) + 0.10 * (vnoise3(world, 8.0, 23) - 0.5)
-        col = base[None, :] * grain[:, None]
-        foot = np.clip(1.0 - world[:, 2] / (0.2 * height), 0, 1)
-        dust = (foot * (0.25 + 0.5 * vnoise3(world, 11.0, 37)))[:, None]
-        col = col * (1 - dust) + DUST[None, :] * dust
         yy, xx = np.nonzero(inside)
-        out[lo[1] + yy, lo[0] + xx] = lin_to_srgb(col)
-        done[lo[1] + yy, lo[0] + xx] = True
-    for _ in range(GUTTER):  # grow the islands so a mip does not pull in the background
+        world[lo[1] + yy, lo[0] + xx] = (l1[inside][:, None] * va + l2[inside][:, None] * vb
+                                         + (1 - l1[inside] - l2[inside])[:, None] * vc)
+        covered[lo[1] + yy, lo[0] + xx] = True
+    return world, covered
+
+
+def grown(out, done):
+    """Grow the painted islands by the gutter so a mip does not pull in the background; the rest takes their mean."""
+    done = done.copy()
+    for _ in range(GUTTER):
         total, n = np.zeros_like(out), np.zeros(done.shape)
         for axis, step in ((0, 1), (0, -1), (1, 1), (1, -1)):
             m = np.roll(done, step, axis)
@@ -225,6 +231,80 @@ def painted_cell(kind, ob):
         done |= grow
     out[~done] = out[done].mean(axis=0)
     return out
+
+
+def hex_lin(h):
+    return srgb_to_lin(np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]))
+
+
+def painted_cell(kind, ob):
+    """Wear over the role's own colour, painted per texel from the surface point under it."""
+    world, covered = surface(ob)
+    pts = world[covered]
+    height = pts[:, 2].max()
+    grain = 1.0 + 0.16 * (vnoise3(pts, 34.0, 11) - 0.5) + 0.10 * (vnoise3(pts, 8.0, 23) - 0.5)
+    col = hex_lin(ROLE_HEX[ROLES[kind]])[None, :] * grain[:, None]
+    foot = np.clip(1.0 - pts[:, 2] / (0.2 * height), 0, 1)
+    dust = (foot * (0.25 + 0.5 * vnoise3(pts, 11.0, 37)))[:, None]
+    col = col * (1 - dust) + DUST[None, :] * dust
+    out = np.zeros((INNER, INNER, 3))
+    out[covered] = lin_to_srgb(col)
+    return grown(out, covered)
+
+
+def smooth(lo, hi, x):
+    t = np.clip((x - lo) / (hi - lo), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def burnt_cell(ob, source):
+    """A burnt-out, long-dead car (the manager, 23 Dec): mostly rust, which no vehicle's paint is, with soot, a little
+    pale ash and dust low down. Only
+    the colour changes; the accepted bake lends its panel lines and keeps its black tyres. Colours after photographs of
+    burnt-out cars (File:Burnt_out_car_wreck_-_geograph.org.uk_-_6813228.jpg and its neighbours on Wikimedia Commons)."""
+    world, covered = surface(ob)
+    pts = world[covered]
+    height = pts[:, 2].max()
+    src = srgb_to_lin(source)[covered]
+    lum = src @ np.array([0.2126, 0.7152, 0.0722])
+    detail = np.clip((lum / max(np.median(lum), 1e-4)) ** 0.45, 0.6, 1.3)[:, None]
+
+    def mix(a, b, t):
+        return a * (1 - t[:, None]) + b * t[:, None]
+
+    col = mix(np.broadcast_to(hex_lin(BURNT['rust_dark']), src.shape), hex_lin(BURNT['rust'])[None, :],
+              smooth(0.3, 0.7, vnoise3(pts, 3.0, 41) + 0.35 * (vnoise3(pts, 11.0, 43) - 0.5)))
+    ash = smooth(0.58, 0.68, vnoise3(pts, 1.6, 47) + 0.3 * (vnoise3(pts, 7.0, 53) - 0.5))
+    col = mix(col, hex_lin(BURNT['ash'])[None, :], ash)
+    soot = smooth(0.58, 0.74, vnoise3(pts, 2.2, 59) + 0.25 * (pts[:, 2] / height - 0.5))
+    col = mix(col, hex_lin(BURNT['soot'])[None, :], soot * 0.9)
+    col = col * detail * (1.0 + 0.18 * (vnoise3(pts, 26.0, 61) - 0.5))[:, None]
+    foot = np.clip(1.0 - pts[:, 2] / (0.42 * height), 0, 1) * (0.45 + 0.5 * vnoise3(pts, 9.0, 67))
+    col = mix(col, DUST[None, :], foot)
+    tyre = (lum < 0.035) & (pts[:, 2] < 0.5 * height)
+    col[tyre] = src[tyre]
+    out = np.zeros((INNER, INNER, 3))
+    out[covered] = lin_to_srgb(col)
+    return grown(out, covered)
+
+
+def swatches(ob, cell):
+    """Three flat patches in a part of the tyre's cell that no face uses: hole, rim, rubber. Returns their UVs."""
+    _world, covered = surface(ob)
+    uvs = []
+    for name in ('hole', 'rim', 'rubber'):
+        size = 12
+        free = next(((x, y) for y in range(0, INNER - size, 2) for x in range(0, INNER - size, 2)
+                     if not covered[y:y + size, x:x + size].any()), None)
+        if free is None:
+            break
+        x, y = free
+        covered[y:y + size, x:x + size] = True
+        cell[y:y + size, x:x + size] = np.array([int(TYRE_TONES[name][i:i + 2], 16) / 255.0 for i in (0, 2, 4)])
+        uvs.append(((x + size / 2) / INNER, (y + size / 2) / INNER))
+    if len(uvs) == 3:
+        return uvs
+    raise SystemExit('[tyre_pile] no free texels for the flat patches')
 
 
 # ---------------------------------------------------------------- geometry
@@ -261,14 +341,14 @@ def settle(ob):
     ob.data.transform(Matrix.Translation((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2])))
 
 
-def keep_tyres(me, tyres):
+def keep_tyres(me, tyres, size=1.0):
     """Cut the stack at the gap above `tyres` tyres and close what the cut opens. A new face takes its vertex's UV."""
     if tyres not in TYRE_GAPS:
         return
     bm = bmesh.new()
     bm.from_mesh(me)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
-    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, TYRE_GAPS[tyres]),
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, TYRE_GAPS[tyres] * size),
                            plane_no=(0, 0, 1), clear_outer=True)
     rim = [e for e in bm.edges if e.is_boundary]
     if rim:
@@ -283,24 +363,98 @@ def keep_tyres(me, tyres):
     bm.free()
 
 
-def stacks(ob):
-    """The accepted tyre stack, stood `TYRE_STACKS` times and joined into one mesh. Every copy shares the UVs."""
+def stacks(ob, size):
+    """The accepted tyre stack, scaled evenly and stood `TYRE_STACKS` times, joined into one mesh. Every copy shares
+    the UVs. The one loose tyre is made and reduced on its own by `lone_tyre` and joined by `lean_against`.
+    Returns (mesh, radius, one frame per open centre: matrix, height above it)."""
     settle(ob)
-    made = []
-    for x, y, yaw, tyres in TYRE_STACKS:
+    ob.data.transform(Matrix.Diagonal((size, size, size, 1.0)))
+    lo, hi = extent(ob)
+    radius = float(max(hi[0], hi[1], -lo[0], -lo[1]))
+    made, frames = [], []
+
+    def stand(tyres, matrix):
         copy = ob.copy()
         copy.data = ob.data.copy()
-        keep_tyres(copy.data, tyres)
-        copy.data.transform(Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(yaw), 4, 'Z'))
+        keep_tyres(copy.data, tyres, size)
+        _lo, top = extent(copy)
+        copy.data.transform(matrix)
         bpy.context.scene.collection.objects.link(copy)
         made.append(copy)
+        frames.append(matrix @ Matrix.Translation((0, 0, float(top[2]))))
+        return copy
+
+    for x, y, yaw, tyres in TYRE_STACKS:
+        stand(tyres, Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(yaw), 4, 'Z'))
     bpy.data.objects.remove(ob)
     bpy.ops.object.select_all(action='DESELECT')
     for c in made:
         c.select_set(True)
     bpy.context.view_layer.objects.active = made[0]
     bpy.ops.object.join()
-    return made[0]
+    return made[0], radius, frames
+
+
+def lone_tyre(ob, size, triangles, rubber_uv):
+    """One tyre of the accepted stack at `size`, reduced by itself and coloured flat rubber: stood on edge it shows its
+    underside, which the bake painted with pale dust."""
+    one = ob.copy()
+    one.data = ob.data.copy()
+    bpy.context.scene.collection.objects.link(one)
+    settle(one)
+    one.data.transform(Matrix.Diagonal((size, size, size, 1.0)))
+    keep_tyres(one.data, 1, size)
+    reduce_to('tyre_pile', one, triangles)
+    for loop in one.data.uv_layers.active.data:
+        loop.uv = rubber_uv
+    return one
+
+
+def lean_against(ob, one, radius, frames):
+    """Tip the loose tyre about X so its face looks away from the first stack and a little up, stand it on the ground
+    against that stack, and join it on."""
+    x, y = TYRE_STACKS[0][0], TYRE_STACKS[0][1]
+    tip = Matrix.Rotation(math.radians(-LEAN_DEGREES), 4, 'X')
+    _lo, top = extent(one)
+    one.data.transform(tip)
+    lo, _hi = extent(one)
+    move = Matrix.Translation((x, y + radius - 0.02 - float(lo[1]), -float(lo[2])))
+    one.data.transform(move)
+    frames.append(move @ tip @ Matrix.Translation((0, 0, float(top[2]))))
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    one.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.join()
+
+
+def open_centres(ob, radius, frames, uvs):
+    """A dark disc and a raised lighter rim on each frame: an open tyre centre. `HOLE_SEGMENTS` * 3 - 2 triangles each."""
+    hole_uv, rim_uv = uvs[:2]
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    layer = bm.loops.layers.uv.active
+
+    def ring(frame, r, z):
+        return [bm.verts.new(frame @ Vector((r * math.cos(2 * math.pi * i / HOLE_SEGMENTS),
+                                              r * math.sin(2 * math.pi * i / HOLE_SEGMENTS), z)))
+                for i in range(HOLE_SEGMENTS)]
+
+    def face(verts, uv):
+        f = bm.faces.new(verts)
+        f.smooth = False
+        for loop in f.loops:
+            loop[layer].uv = uv
+
+    for frame in frames:
+        outer, lip = ring(frame, radius * 0.86, 0.004), ring(frame, radius * 0.5, 0.035)
+        for i in range(HOLE_SEGMENTS):
+            j = (i + 1) % HOLE_SEGMENTS
+            face((outer[i], outer[j], lip[j], lip[i]), rim_uv)
+        face(ring(frame, radius * 0.5, 0.012), hole_uv)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(ob.data)
+    bm.free()
 
 
 def fit(ob, spec):
@@ -387,6 +541,9 @@ def build():
         bpy.ops.wm.open_mainfile(filepath=path)
         ob = the_mesh(kind)
         inner = painted_cell(kind, ob) if kind in NEW_SOURCES else real_cell(kind, ob)
+        if kind == 'wrecked_car':
+            inner = burnt_cell(ob, inner)
+        patches = swatches(ob, inner) if kind == 'tyre_pile' else None
         inners[kind] = inner
         col, row = CELLS[kind]
         cell = np.pad(inner, ((GUTTER, CELL - INNER - GUTTER), (GUTTER, CELL - INNER - GUTTER), (0, 0)), mode='edge')
@@ -394,8 +551,12 @@ def build():
         sheet[top - CELL:top, col * CELL:(col + 1) * CELL] = cell
         if kind in REAL:
             if REAL[kind].get('stacks'):
-                ob = stacks(ob)
+                one = lone_tyre(ob, REAL[kind]['stacks'], REAL[kind]['lean_tris'], patches[2])
+                ob, radius, frames = stacks(ob, REAL[kind]['stacks'])
             reduce_to(kind, ob, REAL[kind]['tris'])
+            if REAL[kind].get('stacks'):
+                lean_against(ob, one, radius, frames)
+                open_centres(ob, radius, frames, patches)
             ob = fit(ob, REAL[kind])
         ob.data.materials.clear()
         if kind in REAL:

@@ -39,7 +39,7 @@ const CELLS = {
 // 10% uneven from the accepted shape). One tile is 3 m.
 const GROUND = {
   jersey_barrier: [1.836, 0.603], water_tank: [1.147, 1.05], satellite_dish: [0.658, 0.699],
-  wrecked_car: [4.2, 1.757], tyre_pile: [1.39, 1.33],
+  wrecked_car: [4.2, 1.757], tyre_pile: [1.415, 1.286],
 } as const;
 
 describe.each(Object.keys(CELLS) as (keyof typeof CELLS)[])('props/%s.glb on the sheet (GH-2648)', (kind) => {
