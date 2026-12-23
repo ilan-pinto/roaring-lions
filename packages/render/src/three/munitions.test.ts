@@ -37,6 +37,7 @@ import {
   withClassColumn,
   type MunitionClassId,
   type MunitionsTable,
+  holeRowOf,
   munitionForCharge,
 } from './munitions';
 import { FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
@@ -573,14 +574,38 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
   });
   // GH-3031 S3. Mutations: the `breach` key taken out of the table (null, and no hole is drawn); a splash given to the
   // munition (a breach hurts nobody in the sim, so nothing drawn from it may state a reach).
-  it('a breach is a charge of its own in the table: the demolition row\'s man-sized cut, and no splash', () => {
+  it('a breach is a charge of its own in the table: the demolition class, and no splash', () => {
     expect(MUNITIONS.charge.breach).toBe('demolition');
     const m = munitionForCharge('breach');
-    expect(m).toEqual({ cls: 'demolition', splash: 0 });
-    const hole = munitionRow('demolition').hole;
-    expect([hole?.axis, hole?.shape, hole?.half_width_tiles, hole?.half_height_tiles]).toEqual(['wall', 'cut', 0.13, 0.21]);
+    expect(m?.cls).toBe('demolition');
+    expect(m?.splash).toBe(0);
     expect(munitionForCharge('placed_charge')).toEqual({ cls: 'demolition', splash: 0 });
     expect(munitionForCharge('breach', { ...MUNITIONS, charge: { placed_charge: 'demolition' } })).toBeNull();
+  });
+  // The opening a man walks through (the manager, 23 Dec, from the lead's pictures: the thrown charge's 0.8 by 1.3 m cut
+  // read as a hatch). The sizes are literals in metres at 3 m a tile, not the row read back. Mutations: `holeRowOf`
+  // returning the class's row (the breach is the thrown charge's cut again); `munitionForCharge` dropping the row;
+  // the row's half-height put back to 0.21 (1.26 m, under a man); the row given to `placed_charge` too.
+  it('a breach cuts its OWN opening, 1.0 by 1.9 m: a man walks through it, and a thrown charge\'s cut is as it was', () => {
+    const TILE_M = 3;
+    const MAN_M = 1.8;
+    const own = holeRowOf(munitionForCharge('breach')!);
+    expect([own?.axis, own?.shape]).toEqual(['wall', 'cut']);
+    expect(Math.abs(own!.half_width_tiles * 2 * TILE_M - 1.0)).toBeLessThan(0.01);
+    expect(Math.abs(own!.half_height_tiles * 2 * TILE_M - 1.9)).toBeLessThan(0.01);
+    expect(own!.half_height_tiles * 2 * TILE_M).toBeGreaterThan(MAN_M);
+    // Only the opening is its own: soot and cracks are the thrown charge's, and no other channel exists on the row.
+    const thrown = munitionRow('demolition').hole!;
+    expect([own?.soot_tiles, own?.cracks]).toEqual([thrown.soot_tiles, thrown.cracks]);
+    expect(Object.keys(own!).sort()).toEqual(['axis', 'cracks', 'half_height_tiles', 'half_width_tiles', 'shape', 'soot_tiles']);
+    // The thrown charge and the placed charge keep the class's cut.
+    expect([thrown.half_width_tiles, thrown.half_height_tiles]).toEqual([0.13, 0.21]);
+    expect(holeRowOf(munitionForCharge('placed_charge')!)).toBe(thrown);
+    expect(holeRowOf({ cls: 'demolition', splash: 2.5 })).toBe(thrown);
+    expect(Object.keys(MUNITIONS.charge_hole ?? {})).toEqual(['breach']);
+    // A table with no row for the kind falls back to the class's hole, as slice 3 first shipped it.
+    const bare = { ...MUNITIONS, charge_hole: {} };
+    expect(holeRowOf(munitionForCharge('breach', bare)!, bare)).toBe(thrown);
   });
   it('the new classes keep their parent\'s blast in EVERY channel, so the blast looks as it did: only the hole differs', () => {
     const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined });

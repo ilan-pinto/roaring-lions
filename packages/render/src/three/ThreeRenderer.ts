@@ -308,6 +308,7 @@ import {
 import {
   classBlastRecipe,
   drawsClassBlast,
+  holeRowOf,
   munitionForCharge,
   munitionForSupport,
   munitionForWeapon,
@@ -14812,7 +14813,7 @@ export class ThreeRenderer implements Renderer {
     wall: { x: number; y: number; z: number; nx: number; nz: number },
     roofAt?: { x: number; y: number }
   ): void {
-    const hole = munitionRow(m.cls).hole;
+    const hole = holeRowOf(m);
     if (hole === undefined) return;
     if (hole.axis === 'roof') this.cutRoofHole(s, m, tick, roofAt);
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
@@ -14822,7 +14823,7 @@ export class ThreeRenderer implements Renderer {
    *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
@@ -14855,7 +14856,7 @@ export class ThreeRenderer implements Renderer {
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const spec = holeSpecOf(row);
     const st = this.sim.structures;
@@ -14897,7 +14898,7 @@ export class ThreeRenderer implements Renderer {
   /** The class's hole at door height (its foot on the ground) on the face of `structure` nearest unit `from`, at the
    *  wall point (`px`, `py`). Nothing for a class with no hole row. */
   private cutDoorHole(structure: number, m: Munition | null, from: number, px: number, py: number, tick: number): void {
-    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    const row = m === null ? undefined : holeRowOf(m);
     if (m === null || row === undefined) return;
     const st = this.sim.structures;
     const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[from], this.curY[from]);
@@ -14907,8 +14908,9 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * GH-3031 S3 (design section 7, "no new art"): the picture of a `structureBreached` event. The team's charge cuts the
-   * `breach` charge's class hole (today the `demolition` row's man-sized `cut`) at door height, on the face nearest the
-   * team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's own power).
+   * `breach` charge's own hole (`charge_hole.breach`: a `cut` a man walks through) with its foot on the ground, on the
+   * face nearest the team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's
+   * own power).
    *
    * What it does NOT draw, on purpose: no reach ring and no splash-sized debris. Those state a danger radius, and the
    * sim's breach hurts nobody (the men inside are put out unharmed); a ring here would lie about the sim. The munition

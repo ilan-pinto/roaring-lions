@@ -26,10 +26,16 @@
       "additionalProperties": { "$ref": "#/$defs/class_id" }
     },
     "charge": {
-      "description": "A charge that is not a weapon -> class. `placed_charge`: a placed charge, reach `blast_tiles`. `breach` (GH-3031): a team's breach of a building, which hurts nobody, so only the class's wall hole is read.",
+      "description": "A charge that is not a weapon -> class. `placed_charge`: a placed charge, reach `blast_tiles`. `breach` (GH-3031): a team's breach of a building, which hurts nobody, so only a wall hole is read: its own in `charge_hole`, else the class's.",
       "type": "object",
       "propertyNames": { "enum": ["placed_charge", "breach"] },
       "additionalProperties": { "$ref": "#/$defs/class_id" }
+    },
+    "charge_hole": {
+      "description": "GH-3031: a charge kind's OWN opening, read in place of its class's `hole` and of nothing else in the class row. `breach`: the opening a team blows to walk in by, a man's height with its foot on the ground. A kind with no row here cuts its class's hole.",
+      "type": "object",
+      "propertyNames": { "enum": ["breach"] },
+      "additionalProperties": { "$ref": "#/$defs/class/properties/hole" }
     }
   },
   "$defs": {

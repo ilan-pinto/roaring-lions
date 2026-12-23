@@ -360,7 +360,7 @@ describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c,
   });
 });
 
-describe('a team\'s breach cuts the same door cut and throws a charge\'s dust, and states no reach (GH-3031 S3)', { timeout: 60_000 }, () => {
+describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dust, and states no reach (GH-3031 S3)', { timeout: 60_000 }, () => {
   const breached = (by: number, s: number, tick = 30): SimEvent => ({ kind: 'structureBreached', tick, structure: s, by }) as SimEvent;
   interface Fx { spawnCollapseFx(...a: unknown[]): boolean; blastRings: { spawn(...a: unknown[]): void }; spawnDebris(...a: unknown[]): void }
   const spies = (r: ThreeRenderer) => {
@@ -370,16 +370,18 @@ describe('a team\'s breach cuts the same door cut and throws a charge\'s dust, a
 
   // The team here carries rifles only, as the Breach Team does: the hole must not be looked up through its weapons.
   // Mutations: the event case dropped (no hole); the munition taken from the team's weapons (no hole for a rifle team);
-  // the face taken from the centroid side and not the team's (the axis); the foot not on the ground (the height).
-  it('by a team with no demolition weapon, on the east wall: one cut of 0.13 x 0.21, its foot on the ground', () => {
+  // the face taken from the centroid side and not the team's (the axis); the foot not on the ground (the height);
+  // the breach's own row not read where the cut is sized (0.13 x 0.21, the thrown charge's) or where its height is
+  // set (the foot 0.106 above or below the ground).
+  it('by a team with no demolition weapon, on the east wall: one cut of 0.167 x 0.317 (1.0 by 1.9 m), its foot on the ground', () => {
     const { r, p, shooter, s } = world(RIFLES, [22.8, 20.5]);
     r.onEvents([breached(shooter, s)]);
     const entry = p.buildingHoles.get(s)!;
     expect(entry.holes).toHaveLength(1);
     const h = entry.holes[0];
-    expect([h.hw, h.hh, h.shape, h.soot]).toEqual([0.13, 0.21, 3, 0.3]);
+    expect([h.hw, h.hh, h.shape, h.soot]).toEqual([0.167, 0.317, 3, 0.3]);
     expect(h.axis).toEqual([1, 0, 0]);
-    expect(h.c[1]).toBeCloseTo(0.21, 4);
+    expect(h.c[1]).toBeCloseTo(0.317, 4);
     r.dispose();
   });
   it('the hole is on the wall nearest the team: from the north it faces north', () => {
@@ -449,7 +451,7 @@ describe('a team\'s breach cuts the same door cut and throws a charge\'s dust, a
     r.onEvents([breached(shooter, s, 400)]);
     const holes = p.buildingHoles.get(s)!.holes;
     expect(holes).toHaveLength(1);
-    expect(holes[0].hw).toBeCloseTo(0.13 * 1.25, 6);
+    expect(holes[0].hw).toBeCloseTo(0.167 * 1.25, 6);
     r.dispose();
   });
 });

@@ -96,6 +96,8 @@ export interface MunitionsTable {
   weapons: Record<string, MunitionClassId>;
   support: Partial<Record<SupportMunitionKind, MunitionClassId>>;
   charge: Partial<Record<ChargeMunitionKind, MunitionClassId>>;
+  /** GH-3031: a charge kind's own opening, in place of its class's `hole` (and of nothing else in the class row). */
+  charge_hole?: Partial<Record<ChargeMunitionKind, MunitionHoleRow>>;
 }
 
 export const MUNITIONS: MunitionsTable = table as unknown as MunitionsTable;
@@ -164,6 +166,8 @@ export function ragdollPushForKill(key: string | undefined, t: MunitionsTable = 
 export interface Munition {
   readonly cls: MunitionClassId;
   readonly splash: number;
+  /** GH-3031: the opening this munition cuts when it is not its class's (`charge_hole`). Read it through `holeRowOf`. */
+  readonly hole?: MunitionHoleRow;
 }
 
 /** The class row. Throws on a class the table does not carry: every id in
@@ -204,7 +208,15 @@ export function munitionForSupport(kind: SupportMunitionKind, splashTiles: numbe
  *  debris throw sized by a splash). Null when the table does not map the kind. */
 export function munitionForCharge(kind: ChargeMunitionKind, t: MunitionsTable = MUNITIONS): Munition | null {
   const cls = t.charge[kind];
-  return cls === undefined ? null : { cls, splash: 0 };
+  if (cls === undefined) return null;
+  const hole = t.charge_hole?.[kind];
+  return hole === undefined ? { cls, splash: 0 } : { cls, splash: 0, hole };
+}
+
+/** The opening a munition leaves in a building: its own (a charge kind's `charge_hole` row), else its class's. Every
+ *  reader of a hole row goes through this, so a munition's height on the wall and the cut drawn there cannot differ. */
+export function holeRowOf(m: Munition, t: MunitionsTable = MUNITIONS): MunitionHoleRow | undefined {
+  return m.hole ?? munitionRow(m.cls, t).hole;
 }
 
 /** True when this munition draws its class row rather than its emitter's look. */

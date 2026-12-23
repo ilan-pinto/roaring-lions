@@ -183,5 +183,8 @@
   "charge": {
     "placed_charge": "demolition",
     "breach": "demolition"
+  },
+  "charge_hole": {
+    "breach": { "axis": "wall", "shape": "cut", "half_width_tiles": 0.167, "half_height_tiles": 0.317, "soot_tiles": 0.3, "cracks": { "count": 2, "reach": 0.8 } }
   }
 }
