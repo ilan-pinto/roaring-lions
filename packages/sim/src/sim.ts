@@ -14813,29 +14813,35 @@ export class Sim {
   }
 
   /**
-   * GH-2990: whether a one-tile passage lies within a tile ahead of hull i's nose, were it at (x, y) heading along
-   * the unit vector (ux, uy), and i is not in that passage yet. A stop the rule puts off is taken up again on the
-   * first clear ground, and beyond a hull parked before a gate that ground is the gate: the vehicle then fights, or
-   * parks, across the only way through (qasr_liwan_4_clearance: the forecourt's people shut in behind an IFV). So
-   * with a passage just ahead the rule stands aside and the stop is where it was before the rule. A hull whose
-   * centre or nose is in a passage already is not held back: on is its way out.
-   * Reads the terrain mask only (a wall to this hull's kind); four samples a quarter tile apart.
+   * GH-2990: whether hull i, were it at (x, y) heading along the unit vector (ux, uy), has a one-tile passage ahead
+   * of its centre, as far as a tile beyond its nose, and its centre is not in one. A stop the rule puts off is taken
+   * up again on the first clear ground, and beyond a hull parked before a gate that ground is the gate: the vehicle
+   * then fights, or parks, across the only way through (qasr_liwan_4_clearance: the forecourt's people shut in
+   * behind an IFV, and on another seed behind an APC whose nose was in the gate when it wanted to halt). So with a
+   * passage ahead the rule stands aside and the stop is where it was before the rule. A hull whose centre is in a
+   * passage is not held back: on is its way out.
+   * Reads the terrain mask only (a wall to this hull's kind), a quarter tile at a time.
    */
   private sepPassageAhead(i: number, x: Fx, y: Fx, ux: Fx, uy: Fx): boolean {
     const type = this.unitTypes[this.typeIdx[i]];
     const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
     if (this.sepPassage(clip, x >> 16, y >> 16)) return false;
-    for (let k = 0; k <= 4; k++) {
-      const d = fx.add(type.sepBound, k * (ONE >> 2));
+    const reach = fx.add(type.sepBound, ONE);
+    for (let d = ONE >> 2; d <= reach; d += ONE >> 2) {
       const sx = fx.add(x, fx.mul(ux, d));
       const sy = fx.add(y, fx.mul(uy, d));
       if (sx < 0 || sy < 0) break;
       const tx = sx >> 16;
       const ty = sy >> 16;
       if (tx >= this.width || ty >= this.height) break;
-      if (this.sepPassage(clip, tx, ty)) return k > 0;
+      if (this.sepPassage(clip, tx, ty)) return true;
     }
     return false;
+  }
+
+  /** `sepPassageAhead` of hull i where it stands, along its facing. */
+  private sepGateAhead(i: number): boolean {
+    return this.sepPassageAhead(i, this.posX[i], this.posY[i], fx.cos(this.facing[i]), fx.sin(this.facing[i]));
   }
 
   /**
@@ -14848,18 +14854,17 @@ export class Sim {
   private sepHaltRefused(i: number): boolean {
     if (!this.sepIsHull(i)) return false;
     const p = this.sepThru[i];
-    // A stop is not carried into a one-tile passage: with one just ahead the halt is accepted where the hull stands,
-    // as before the rule (`sepPassageAhead`).
-    const gate = this.sepPassageAhead(i, this.posX[i], this.posY[i], fx.cos(this.facing[i]), fx.sin(this.facing[i]));
+    // A stop is not carried into a one-tile passage: with one ahead the halt is accepted where the hull stands, as
+    // before the rule (`sepPassageAhead`, asked last: only of a hull that would otherwise be refused).
     if (p === 0) {
-      if (gate || !this.sepMayRefuse(i) || !this.sepInside(i)) {
+      if (!this.sepMayRefuse(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
         this.sepThru[i] = SEP_THRU_HELD;
         return false;
       }
       this.sepThruX[i] = this.posX[i];
       this.sepThruY[i] = this.posY[i];
       this.sepThruLive = true;
-    } else if (gate || p >= SEP_THRU_TICKS || this.sepThruFar(i) || !this.sepInside(i)) {
+    } else if (p >= SEP_THRU_TICKS || this.sepThruFar(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
       this.sepThru[i] = SEP_THRU_HELD;
       return false;
     }

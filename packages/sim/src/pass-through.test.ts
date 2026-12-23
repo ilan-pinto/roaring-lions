@@ -1656,6 +1656,24 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     expect(overlap(sim, parked, mover), 'where it would have halted before the rule').toBeGreaterThan(TENTH);
   });
 
+  it('a mover whose nose is in the gate when it wants to halt, its centre short of it, halts there: it is not driven into the gate', () => {
+    // The second way the same mission was lost (seed 20): the APC wanted to halt with its nose in the gate.
+    const { sim, tank, gunner, target } = gated(false);
+    const parked = sim.spawn(tank, 0, fx.from(28.8), fx.from(20.5), EAST);
+    const mover = sim.spawn(gunner, 0, fx.from(28.2), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(35.0), fx.from(22.5), WEST); // 6 tiles off at x 29.34: nose at 30.34, in the gate
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let halted = 0;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      if (!haltedToFire(sim, mover)) continue;
+      halted++;
+      expect(xOf(sim, mover), `halted at ${at(sim, mover)}, tick ${t}`).toBeLessThan(30.0);
+    }
+    expect(halted).toBeGreaterThan(100);
+    expect(overlap(sim, parked, mover), 'where it halted before the rule').toBeGreaterThan(TENTH);
+  });
+
   it('a gate two tiles wide is no passage: the halt is refused as anywhere, and the mover halts clear', () => {
     const { sim, tank, gunner, target } = gated(true);
     const parked = sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
@@ -1671,11 +1689,11 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
   });
 
-  it('a mover already in the gate, inside a hull parked in it, goes on through: the way out of a passage is on', () => {
+  it('a mover whose centre is in the gate, inside a hull parked there, goes on through: the way out of a passage is on', () => {
     const { sim, tank, fast, target } = gated(false);
-    const parked = sim.spawn(tank, 0, fx.from(30.5), fx.from(20.5), EAST);
-    const mover = sim.spawn(fast, 0, fx.from(29.7), fx.from(20.5), EAST);
-    sim.spawn(target, 1, fx.from(35.5), fx.from(22.5), WEST); // 6 tiles off at x 29.85
+    const parked = sim.spawn(tank, 0, fx.from(31.2), fx.from(20.5), EAST);
+    const mover = sim.spawn(fast, 0, fx.from(29.8), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(36.0), fx.from(22.5), WEST); // 6 tiles off at x 30.34: its centre is in the gate
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
     let first = -1;
     for (let t = 0; t < 400 && first < 0; t++) {
