@@ -15795,7 +15795,9 @@ export class ThreeRenderer implements Renderer {
     scale: number = SELECTED_RING_SCALE,
     colorHex: string = this.opts.teamColors[colorSlot(side, this.viewer)],
     arcFraction = 0,
-    pulse = false
+    pulse = false,
+    /** Does the team ring's dusk gain apply? The faint ring's, and a lifted one's (GH-2846), or dusk would draw it no brighter. */
+    duskGain = batch === this.teamRing
   ): boolean {
     const p = this.ringScratch;
     p.x = x;
@@ -15804,7 +15806,7 @@ export class ThreeRenderer implements Renderer {
     p.color = cachedHexToLinear(colorHex);
     // GH-1403: the team ring at dusk is brighter, never bigger (overlays scale with zoom, and that is faithful). At a
     // gain of exactly 1 (every light but dusk) this is skipped and the ring pushes the cached tuple as before.
-    if (batch === this.teamRing && this.teamRingGain !== 1) {
+    if (duskGain && this.teamRingGain !== 1) {
       const c = p.color;
       const g = this.teamRingGain;
       const out = this.teamRingColor;
@@ -16790,13 +16792,14 @@ export class ThreeRenderer implements Renderer {
         if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
       }
       // GH-2846: a unit under an officer's command wears the same ring at a SELECTED ring's weight (0.95, 2.5 px) and its own
-      // 1x size, so it is told from a selected one (x1.25). It goes in the selected rings' batch: no new draw call. Amber is
+      // 1x size, so it is told from a selected one (x1.25). It goes in the selected rings' batch, so the most it can
+      // add is that batch's one draw call when nothing is selected. Amber is
       // the neutral team slot, which is the HUD's --warn in every colour-vision set (the lead, 4 Oct 2026).
       if (!selected && inside < 0 && !woundRung) {
         const cmd = isOwnSide(side, this.viewer) ? this.commandRings?.get(i) : undefined;
         const lifted =
           cmd !== undefined &&
-          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[cmd === 'noSight' ? 2 : colorSlot(side, this.viewer)]);
+          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[cmd === 'noSight' ? 2 : colorSlot(side, this.viewer)], 0, false, cmd === 'lifted');
         if (!lifted) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
       }
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);

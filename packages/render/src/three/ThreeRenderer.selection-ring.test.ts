@@ -116,7 +116,7 @@ function setUp() {
     const batch = priv.selectionRing;
     const real = batch.push.bind(batch);
     vi.spyOn(batch, 'push').mockImplementation((p, sampleY, key) => {
-      pushed.push({ ...p });
+      pushed.push({ ...p, color: [...p.color] });
       keys.push(key ?? -1);
       return real(p, sampleY, key);
     });
@@ -333,6 +333,19 @@ describe('command rings (GH-2846)', () => {
     w.frame();
     expect(w.keys).toEqual([w.b]);
     expect(w.pushed[0].color).toEqual(cachedHexToLinear(TEAM[2]));
+  });
+  it('at dusk a lifted ring takes the faint ring\'s own gain, so it still rises above it; the amber does not', () => {
+    const w = withTeam();
+    w.renderer.debugSetTeamRingGain(1.8);
+    w.renderer.commandRings = new Map([[w.a, 'lifted'], [w.b, 'noSight']]);
+    w.frame();
+    expect([...w.pushed[0].color]).toEqual(cachedHexToLinear(TEAM[0]).map((v) => v * 1.8));
+    expect(w.pushed[1].color).toEqual(cachedHexToLinear(TEAM[2]));
+    // A selected ring is as it was.
+    w.renderer.commandRings = null;
+    w.renderer.selection = [w.a];
+    w.frame();
+    expect(w.pushed[0].color).toEqual(cachedHexToLinear(TEAM[0]));
   });
   it('a selected unit keeps its selected ring, one in a building gets none, and nobody is lifted without an officer', () => {
     const w = withTeam();

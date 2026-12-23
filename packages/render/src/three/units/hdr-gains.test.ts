@@ -71,5 +71,8 @@ describe('the dusk team ring (GH-1403, option B)', () => {
     expect(brightest).toBeGreaterThan(0.7); // the yellow neutral: the scan reads the real palette
     expect(TEAM_RING.coreAlpha * brightest * HDR_GAINS.duskTeamRing).toBeLessThan(DUSK_RING_COMPOSITE_CEILING);
     expect(DUSK_RING_COMPOSITE_CEILING).toBeLessThan(BLOOM_THRESHOLD);
+    // GH-2846: a lifted ring is the viewer's own colour at a selected ring's alpha with the same gain.
+    const own = Math.max(...[team.colors, ...Object.values(team.variants)].map((set) => luminanceOf(set.kedem)));
+    expect(0.95 * own * HDR_GAINS.duskTeamRing).toBeLessThan(DUSK_RING_COMPOSITE_CEILING);
   });
 });
