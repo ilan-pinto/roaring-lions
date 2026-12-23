@@ -97,7 +97,8 @@ describe('Save and quit (main.ts)', () => {
   });
 
   it('the runtime a save or a replay is put back onto is built with the officer it was sent in with (GH-298 S7)', () => {
-    expect(main).toMatch(/const officer = replay !== undefined \? replay\.inputs\.officer : \(resumed\?\.inputs\.officer \?\? null\);/);
+    expect(main).toMatch(/const recordedOfficer = replay !== undefined \? replay\.inputs\.officer : \(resumed\?\.inputs\.officer \?\? null\);/);
+    expect(main).toMatch(/const officer = recordedOfficer \?\? officerSent\(officerPick\);/); // the deploy row's pick (GH-2847) only when none is recorded
     expect(main).toMatch(/runtime = startMission\(sim, resolvedMission, \{[\s\S]*?\n {8}officer,\n[\s\S]*?\}, renderer\);/);
   });
 

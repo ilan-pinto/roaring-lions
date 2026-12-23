@@ -10350,15 +10350,12 @@ fieldset.rl-versus__maps {
   border-color: var(--ink-mute);
 }
 .rl-officer-row__opt[aria-pressed='true'] {
-  border-color: var(--commend);
-  background: color-mix(in srgb, var(--commend) 14%, var(--well));
+  border-color: var(--selected);
+  background: var(--selected-fill);
 }
 .rl-officer-row__opt[aria-disabled='true'] {
-  cursor: default;
-  border-color: var(--panel-frame);
-}
-.rl-officer-row__opt[aria-disabled='true'] .rl-officer-row__name {
-  color: var(--ink-mute);
+  cursor: not-allowed;
+  opacity: var(--disabled-opacity);
 }
 .rl-officer-row__pic {
   width: 2.5rem;
@@ -10366,9 +10363,6 @@ fieldset.rl-versus__maps {
   flex: none;
   object-fit: cover;
   object-position: 50% 25%;
-}
-.rl-officer-row__opt[aria-disabled='true'] .rl-officer-row__pic {
-  filter: grayscale(1) brightness(0.6);
 }
 .rl-officer-row__body {
   display: flex;
