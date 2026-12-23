@@ -308,6 +308,7 @@ import {
 import {
   classBlastRecipe,
   drawsClassBlast,
+  munitionForCharge,
   munitionForSupport,
   munitionForWeapon,
   munitionRow,
@@ -7454,6 +7455,10 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'structureBreached') {
+        // GH-3031 S3: a team blew a breach and the building stands. Nothing about the building's hp, band or footprint
+        // changed, so no terrain or damage refresh: the event draws its hole and its dust, and that is all.
+        this.drawBreach(e.structure, e.by, e.tick);
       } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
         // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
         // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
@@ -14886,13 +14891,39 @@ export class ThreeRenderer implements Renderer {
   /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
-    const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
+    this.cutDoorHole(structure, typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition), thrower, px, py, tick);
+  }
+
+  /** The class's hole at door height (its foot on the ground) on the face of `structure` nearest unit `from`, at the
+   *  wall point (`px`, `py`). Nothing for a class with no hole row. */
+  private cutDoorHole(structure: number, m: Munition | null, from: number, px: number, py: number, tick: number): void {
     const row = m === null ? undefined : munitionRow(m.cls).hole;
     if (m === null || row === undefined) return;
     const st = this.sim.structures;
-    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[from], this.curY[from]);
     // Door height: the opening's foot on the ground.
     this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
+  }
+
+  /**
+   * GH-3031 S3 (design section 7, "no new art"): the picture of a `structureBreached` event. The team's charge cuts the
+   * `breach` charge's class hole (today the `demolition` row's man-sized `cut`) at door height, on the face nearest the
+   * team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's own power).
+   *
+   * What it does NOT draw, on purpose: no reach ring and no splash-sized debris. Those state a danger radius, and the
+   * sim's breach hurts nobody (the men inside are put out unharmed); a ring here would lie about the sim. The munition
+   * comes from the table's `charge.breach`, never from the team's weapons: the Breach Team carries no demolition
+   * weapon, and a hole looked up through the weapon list would be drawn for the demo squad and not for it.
+   *
+   * A catch-up tick (`quiet`) keeps the hole, which is state the player must find on arrival, and drops the dust,
+   * as a `structureHit` does. A per-tile wall never gets here: its breach levels the tile (`structureDestroyed`).
+   */
+  private drawBreach(structure: number, by: number, tick: number): void {
+    if (by < 0 || by >= this.curX.length) return;
+    if (structure < 0 || structure >= this.sim.structureCount || this.sim.structures.alive[structure] !== 1) return;
+    const [px, py] = this.chargeWallPoint(structure, by);
+    this.cutDoorHole(structure, munitionForCharge('breach'), by, px, py, tick);
+    if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */

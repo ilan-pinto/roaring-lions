@@ -181,6 +181,7 @@
     "mortar_barrage": "mortar"
   },
   "charge": {
-    "placed_charge": "demolition"
+    "placed_charge": "demolition",
+    "breach": "demolition"
   }
 }

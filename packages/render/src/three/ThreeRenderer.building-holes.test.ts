@@ -360,6 +360,100 @@ describe('a demolition charge cuts a clean door cut at door height (ruling Q1 c,
   });
 });
 
+describe('a team\'s breach cuts the same door cut and throws a charge\'s dust, and states no reach (GH-3031 S3)', { timeout: 60_000 }, () => {
+  const breached = (by: number, s: number, tick = 30): SimEvent => ({ kind: 'structureBreached', tick, structure: s, by }) as SimEvent;
+  interface Fx { spawnCollapseFx(...a: unknown[]): boolean; blastRings: { spawn(...a: unknown[]): void }; spawnDebris(...a: unknown[]): void }
+  const spies = (r: ThreeRenderer) => {
+    const f = r as unknown as Fx;
+    return { dust: vi.spyOn(f, 'spawnCollapseFx'), ring: vi.spyOn(f.blastRings, 'spawn'), debris: vi.spyOn(f, 'spawnDebris') };
+  };
+
+  // The team here carries rifles only, as the Breach Team does: the hole must not be looked up through its weapons.
+  // Mutations: the event case dropped (no hole); the munition taken from the team's weapons (no hole for a rifle team);
+  // the face taken from the centroid side and not the team's (the axis); the foot not on the ground (the height).
+  it('by a team with no demolition weapon, on the east wall: one cut of 0.13 x 0.21, its foot on the ground', () => {
+    const { r, p, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    r.onEvents([breached(shooter, s)]);
+    const entry = p.buildingHoles.get(s)!;
+    expect(entry.holes).toHaveLength(1);
+    const h = entry.holes[0];
+    expect([h.hw, h.hh, h.shape, h.soot]).toEqual([0.13, 0.21, 3, 0.3]);
+    expect(h.axis).toEqual([1, 0, 0]);
+    expect(h.c[1]).toBeCloseTo(0.21, 4);
+    r.dispose();
+  });
+  it('the hole is on the wall nearest the team: from the north it faces north', () => {
+    const { r, p, shooter, s } = world(RIFLES, [21, 18.2]);
+    r.onEvents([breached(shooter, s)]);
+    expect(p.buildingHoles.get(s)!.holes[0].axis).toEqual([0, 0, -1]);
+    r.dispose();
+  });
+
+  // Run for a rifle team and for a team that does carry charges (the demo squad): the second is the one a thrown charge's
+  // ring would be drawn for, since that ring is sized by the weapon's splash.
+  // Mutations: the dust dropped; the reach ring or the splash debris drawn (`spawnDemolitionBlast` called in its place).
+  for (const [who, type] of [['a rifle team', RIFLES], ['a team that carries charges', SAPPER]] as const) it(`${who}: the dust is the thrown charge's, at the wall point and at its power; no ring and no splash debris`, () => {
+    const { r, shooter, s } = world(type, [22.8, 20.5]);
+    const spy = spies(r);
+    r.onEvents([breached(shooter, s)]);
+    expect(spy.dust).toHaveBeenCalledTimes(1);
+    const [id, x, y, power] = spy.dust.mock.calls[0] as [string, number, number, number];
+    expect([id, power]).toEqual(['demolition_blast', 0.35]);
+    // The house's east face is x = 22; the team stands at y = 20.5.
+    expect(x).toBeCloseTo(22, 4);
+    expect(y).toBeCloseTo(20.5, 4);
+    expect(spy.ring).not.toHaveBeenCalled();
+    expect(spy.debris).not.toHaveBeenCalled();
+    r.dispose();
+  });
+
+  // Mutation: the `quiet` test dropped (a catch-up throws its dust late), or made to skip the hole too.
+  it('on a catch-up tick the hole is kept and the dust is not thrown', () => {
+    const { r, p, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    const spy = spies(r);
+    r.setQuiet(true);
+    r.onEvents([breached(shooter, s)]);
+    r.setQuiet(false);
+    expect(p.buildingHoles.get(s)!.holes).toHaveLength(1);
+    expect(spy.dust).not.toHaveBeenCalled();
+    r.dispose();
+  });
+
+  // Mutation: the bounds test on `by` dropped (the wall point is read from undefined positions).
+  // A building that fell on the same tick is already down when the batch is drawn: no dust at a wall that is not there.
+  // Mutation: the `alive` test dropped.
+  it('a breach of a building that is already down draws nothing', () => {
+    const { sim, r, p, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    const spy = spies(r);
+    sim.debugDestroyStructure(s);
+    r.onEvents([breached(shooter, s)]);
+    expect(p.buildingHoles.size).toBe(0);
+    expect(spy.dust).not.toHaveBeenCalled();
+    r.dispose();
+  });
+
+  it('an event that names no team draws nothing', () => {
+    const { r, p, s } = world(RIFLES, [22.8, 20.5]);
+    const spy = spies(r);
+    r.onEvents([breached(-1, s)]);
+    r.onEvents([breached(99, s)]);
+    expect(p.buildingHoles.size).toBe(0);
+    expect(spy.dust).not.toHaveBeenCalled();
+    r.dispose();
+  });
+
+  // The holes' own rule (GH-1197 P4, `addHole`): a hit beside an older hole widens it, up to 1.6 times, and adds none.
+  it('a second breach at the same place widens the first cut, as any second hit there does; it is still one hole', () => {
+    const { r, p, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    r.onEvents([breached(shooter, s, 30)]);
+    r.onEvents([breached(shooter, s, 400)]);
+    const holes = p.buildingHoles.get(s)!.holes;
+    expect(holes).toHaveLength(1);
+    expect(holes[0].hw).toBeCloseTo(0.13 * 1.25, 6);
+    r.dispose();
+  });
+});
+
 describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', { timeout: 60_000 }, () => {
   it('the strike a 0.80 x 0.55 bay, the barrage round the mortar\'s 0.12; a building outside the splash stays whole', () => {
     const strike = world(RIFLES);

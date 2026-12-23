@@ -37,6 +37,7 @@ import {
   withClassColumn,
   type MunitionClassId,
   type MunitionsTable,
+  munitionForCharge,
 } from './munitions';
 import { FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 import { jetsBody } from './ejecta-jets';
@@ -569,6 +570,17 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
     expect(MUNITIONS.charge.placed_charge).toBe('demolition');
     expect(MUNITIONS.weapons.gun_120).toBe('tank_gun');
     expect(MUNITIONS.weapons.gl_40).toBe('grenade');
+  });
+  // GH-3031 S3. Mutations: the `breach` key taken out of the table (null, and no hole is drawn); a splash given to the
+  // munition (a breach hurts nobody in the sim, so nothing drawn from it may state a reach).
+  it('a breach is a charge of its own in the table: the demolition row\'s man-sized cut, and no splash', () => {
+    expect(MUNITIONS.charge.breach).toBe('demolition');
+    const m = munitionForCharge('breach');
+    expect(m).toEqual({ cls: 'demolition', splash: 0 });
+    const hole = munitionRow('demolition').hole;
+    expect([hole?.axis, hole?.shape, hole?.half_width_tiles, hole?.half_height_tiles]).toEqual(['wall', 'cut', 0.13, 0.21]);
+    expect(munitionForCharge('placed_charge')).toEqual({ cls: 'demolition', splash: 0 });
+    expect(munitionForCharge('breach', { ...MUNITIONS, charge: { placed_charge: 'demolition' } })).toBeNull();
   });
   it('the new classes keep their parent\'s blast in EVERY channel, so the blast looks as it did: only the hole differs', () => {
     const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined });

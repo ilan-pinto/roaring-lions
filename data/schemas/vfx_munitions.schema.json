@@ -26,9 +26,9 @@
       "additionalProperties": { "$ref": "#/$defs/class_id" }
     },
     "charge": {
-      "description": "A placed charge (`placed_charge`, reach `blast_tiles`) -> class.",
+      "description": "A charge that is not a weapon -> class. `placed_charge`: a placed charge, reach `blast_tiles`. `breach` (GH-3031): a team's breach of a building, which hurts nobody, so only the class's wall hole is read.",
       "type": "object",
-      "propertyNames": { "enum": ["placed_charge"] },
+      "propertyNames": { "enum": ["placed_charge", "breach"] },
       "additionalProperties": { "$ref": "#/$defs/class_id" }
     }
   },
