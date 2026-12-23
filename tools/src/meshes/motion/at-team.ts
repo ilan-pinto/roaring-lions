@@ -89,6 +89,9 @@ export const DEPLOY_SPREAD_MAX_DEG = 40;
 export const ELBOW_UNDER_M = 0.05;
 export const ELBOW_OUT_M = 0.08;
 export const ELBOW_WEIGHT = 0.5;
+/** ...and for the observer's hold on the glasses, where at 0.5 his elbows wandered from key to key (his arms read 23 at
+ *  the first key and 33-39 further on). */
+export const ELBOW_WEIGHT_GLASSES = 2;
 /** The carried launcher turns with his shoulders by this fraction of their turn off his own heading (the whole of it swept
  *  the bore 28-29 degrees a stride; none of it put the tube 229 samples into his head). */
 export const CARRY_SWEEP_FRAC = 0.3;
@@ -111,6 +114,13 @@ const BINO_HANG_MAX_M = 0.06;
 const CARRY_STANDOFF_MAX_M = 0.05;
 const BINO_EYE_GAP_MAX_M = 0.06;
 const BINO_EYE_GAP_M = 0.015;
+/** His fists hold the barrels this far ahead of their middle, metres: off his face (round 2's review: on the middle his
+ *  forearms stood 114 vertices deep in his own head and chest; the eyecups stay at his eyes). */
+const BINO_FIST_FWD_M = 0.02;
+/** Each man's elbows are held this much further out than the sculpt has them, metres: the choices tried where a hold is
+ *  first taken in a clip; the one that leaves the fewest of his arm vertices in his own head and chest is kept for it
+ *  (round 3: at the sculpt's own the observer's raised arms read 105 and the gunner's 43-78). */
+const ELBOW_OUT_CHOICES_M = [0, 0.03, 0.06] as const;
 /** A barrel is thicker than the carbine's channel through each fist, metres in radius (34 mm against the handguard's about
  *  25 and the pistol grip's about 20): the fist sits that much further off the barrel's axis, its palm on the surface. */
 export const BARREL_THICKER_M = { support: 0.009, fire: 0.014 } as const;
@@ -328,6 +338,11 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   // head dominantly own, any role but the weapon's), and his carbine's samples (its vertices, and its edges at 2 cm)
   const torsoTris = new Map<Who, [Pt, Pt, Pt][]>();
   const gunSamples = new Map<Who, V3[]>();
+  const launcherTris: [Pt, Pt, Pt][] = [];
+  // `mesh_gait.measureArmInBody`'s own reading: the vertices his upper arms and forearms dominantly own, against the
+  // triangles his head, neck and spine own
+  const armPts = new Map<Who, Pt[]>();
+  const gateTorso = new Map<Who, [Pt, Pt, Pt][]>();
   const tris: [number, number, number][] = [];
   /** The vertices `own` holds, and the edges between two of them at 2 cm: a part's samples, as the gate takes them. */
   let samplesOf: (own: (i: number) => boolean) => V3[];
@@ -361,10 +376,18 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       }
       return pts;
     };
+    {
+      const isLauncher = new Set<Node>([spikeB, ...legB.values(), heldB.R, heldB.L]);
+      launcherTris.push(...tris.filter((t) => t.every((i) => isLauncher.has(verts[i].joint))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
+    }
     for (const m of men.values()) {
       const isTorso = new Set([m.spine, m.neck, m.head, rig.node(`${m.p}_pelvis`)]);
       torsoTris.set(m.p, tris.filter((t) => t.every((i) => isTorso.has(verts[i].joint) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
       gunSamples.set(m.p, samplesOf((i) => verts[i].joint === m.weapon && verts[i].role === 'weapon'));
+      const arms = new Set([m.fire.upper, m.fire.fore, m.support.upper, m.support.fore]);
+      armPts.set(m.p, verts.map((_, i) => i).filter((i) => arms.has(verts[i].joint) && verts[i].role !== 'weapon').map(ptOf));
+      const isGate = new Set([m.spine, m.neck, m.head]);
+      gateTorso.set(m.p, tris.filter((t) => t.every((i) => isGate.has(verts[i].joint))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
     }
   }
   /** Triangles under a pose, as a soup the winding number is read against; and their bounds. */
@@ -386,6 +409,23 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     }
     return { soup: buildTriChunks(Float64Array.from(flat)), lo, hi };
   };
+  /** His arm vertices inside his own head, neck or torso under `pose`: the gate's count (`launcher_arms`, `mesh_spotter`). */
+  const armsInBody = (pose: Pose, m: Man): number => {
+    const { soup, lo, hi } = soupOf(pose, gateTorso.get(m.p)!);
+    const cache = new Map<Node, Xf>();
+    const world = (n: Node): Xf => rig.worldOf(n, pose, cache);
+    let n = 0;
+    for (const b of armPts.get(m.p)!) {
+      let q: V3 = [0, 0, 0];
+      if (b.influences) for (const f of b.influences) q = add(q, scale(carry(rig, world, f.joint, f.p), f.w));
+      else q = carry(rig, world, b.joint, b.p);
+      if (q[0] < lo[0] || q[1] < lo[1] || q[2] < lo[2] || q[0] > hi[0] || q[1] > hi[1] || q[2] > hi[2]) continue;
+      if (windingInside(q[0], q[1], q[2], soup)) n++;
+    }
+    return n;
+  };
+  /** The launcher (canister, CLU, grips, legs) where `pose` has it. */
+  const launcherSoup = (pose: Pose): ReturnType<typeof buildTriChunks> => soupOf(pose, launcherTris).soup;
   const torsoSoup = (pose: Pose, m: Man): ReturnType<typeof buildTriChunks> => soupOf(pose, torsoTris.get(m.p)!).soup;
   /** How many of his carbine's samples lie inside his own torso with the carbine's bone at world `W`. */
   const carbineInside = (soup: ReturnType<typeof buildTriChunks>, m: Man, W: Xf): number => {
@@ -433,6 +473,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   };
   const POLE: V3 = [-0.2, -1, 0];
   const manOf = new Map<Hand, Man>([...men.values()].flatMap((m) => [[m.fire, m], [m.support, m]] as [Hand, Man][]));
+  const elbowOut = new Map<Who, number>([[G, 0], [S, 0]]);
+  let spotChosen = false;
   /** The charge on an elbow that stands over its shoulder or out beyond it (ELBOW_*). */
   const elbowCharge = (h: Hand) => (pose: Pose): number => {
     const m = manOf.get(h)!;
@@ -440,7 +482,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const lat = lateral(pose, m);
     const out = Math.sign(dot(sub(sh, rig.worldOf(m.spine, pose).t), lat)) || 1;
     const o = out * dot(sub(el, sh), lat);
-    return ELBOW_WEIGHT * (Math.max(0, el[1] - (sh[1] - ELBOW_UNDER_M)) + Math.max(0, o - ELBOW_OUT_M) + Math.max(0, restOut(h) - o));
+    const floor = restOut(h) + elbowOut.get(m.p)!;
+    return (m === mS ? ELBOW_WEIGHT_GLASSES : ELBOW_WEIGHT) * (Math.max(0, el[1] - (sh[1] - ELBOW_UNDER_M)) + Math.max(0, o - Math.max(ELBOW_OUT_M, floor)) + Math.max(0, floor - o));
   };
   /** How far outboard of its shoulder the sculpt has this elbow, the arm against his ribs: no elbow goes further in
    *  (charged in alone, an elbow went 125 mm inboard of its shoulder, through his chest). */
@@ -463,6 +506,25 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const key = `${tagNow} ${m.p} ${which}`;
     const was = elbowNotes.get(key) ?? { over: -Infinity, out: -Infinity };
     elbowNotes.set(key, { over: Math.max(was.over, el[1] - sh[1]), out: Math.max(was.out, out * dot(sub(el, sh), lat)) });
+  };
+  /** Try each of ELBOW_OUT_CHOICES_M for `m`'s two fists as `place` puts them on a copy of `pose`; keep the one that
+   *  leaves the fewest of his arm vertices in his own head, neck and torso (the least out on a tie). */
+  const chooseElbows = (what: string, m: Man, place: (trial: Pose) => void, pose: Pose): void => {
+    let least = Infinity, pick = 0;
+    const read: string[] = [];
+    const clear = (): void => { for (const h of [m.fire, m.support]) { h.searched = false; setHandMemoryOf(h.st, undefined); } };
+    for (const out of ELBOW_OUT_CHOICES_M) {
+      elbowOut.set(m.p, out);
+      clear();
+      const trial: Pose = new Map(pose);
+      place(trial);
+      const n = armsInBody(trial, m);
+      read.push(`${Math.round(out * 1000)} mm ${n}`);
+      if (n < least) { least = n; pick = out; }
+    }
+    elbowOut.set(m.p, pick);
+    clear();
+    armNotes.push(`${tagNow} ${m.p} on ${what}, elbows out by / arm vertices in his body: ${read.join(', ')}; took ${Math.round(pick * 1000)}`);
   };
   const gripOnce = (pose: Pose, h: Hand, s: Station, fresh: boolean): { cost: number; stretch: number } => {
     const nodes = [h.upper, h.fore, h.st.hand];
@@ -565,19 +627,26 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   /** Degrees about his forward axis, his lateral one and the vertical; then metres stood off his chest along his forward. */
   type Swing = readonly [number, number, number, number];
   const swingNotes: string[] = [];
+  const armNotes: string[] = [];
+  /** How many clear swings of a HELD carbine are compared by his arms. */
+  const HELD_SWING_CHOICES = 48;
   /** The swings tried, least first: about his forward axis and his lateral one (SWING_STEP_DEG apart to SWING_MAX_DEG),
    *  and about the vertical through the sling point (10 degrees apart to 30). */
-  const SWINGS: Swing[] = (() => {
+  const swingsTo = (maxDeg: number, stepDeg: number, yawMax: number, yawStep: number, offMax: number): Swing[] => {
     const out: [number, number, number, number, number][] = [];
-    for (let d = 0; d <= SWING_STANDOFF_MAX_M + 1e-9; d += 0.01) {
-      for (let c = -30; c <= 30; c += 10) {
-        for (let a = -SWING_MAX_DEG; a <= SWING_MAX_DEG; a += SWING_STEP_DEG) {
-          for (let b = -SWING_MAX_DEG; b <= SWING_MAX_DEG; b += SWING_STEP_DEG) out.push([a, b, c, d, Math.abs(a) + Math.abs(b) + 2 * Math.abs(c) + 1000 * d]);
+    for (let d = 0; d <= offMax + 1e-9; d += 0.01) {
+      for (let c = -yawMax; c <= yawMax; c += yawStep) {
+        for (let a = -maxDeg; a <= maxDeg; a += stepDeg) {
+          for (let b = -maxDeg; b <= maxDeg; b += stepDeg) out.push([a, b, c, d, Math.abs(a) + Math.abs(b) + 2 * Math.abs(c) + 1000 * d]);
         }
       }
     }
     return out.sort((x, y) => x[4] - y[4]).map(([a, b, c, d]) => [a, b, c, Math.round(d * 100) / 100] as const);
-  })();
+  };
+  const SWINGS: Swing[] = swingsTo(SWING_MAX_DEG, SWING_STEP_DEG, 30, 10, SWING_STANDOFF_MAX_M);
+  /** ...and where none of those is clear, a hung carbine is tried further (round 3: in the huddle the gunner's had no
+   *  clear swing beside the launcher, and stood 336 vertices deep in the CLU). */
+  const SWINGS_WIDE: Swing[] = swingsTo(90, 15, 60, 20, 0.12);
   /** The carbine at its sculpted seat in the spine's frame under `pose`, and what a swing about its sling point does there:
    *  `total` is how far the swing is from clear (1 + metres while it is not SWING_CLEAR_M outside his legs, or deeper in
    *  his trunk's capsules than the sculpt holds it, or not hanging muzzle-down; else a thousandth for each sample of it
@@ -610,13 +679,17 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     };
     const at = (q: Q, off: V3): Xf => ({ t: add(add(pivot, qrot(q, sub(W0.t, pivot))), off), r: qnorm(qmul(q, W0.r)), s: W0.s });
     let soup: ReturnType<typeof buildTriChunks> | null = null;
+    let lsoup: ReturnType<typeof buildTriChunks> | null = null;
     return {
       total: (sw) => {
         const q = rotAt(sw), off = scale(fwd, sw[3]);
         const v = miss(q, off);
         if (v > 0) return 1 + v;
         soup ??= torsoSoup(pose, m);
-        return carbineInside(soup, m, at(q, off)) * 1e-3;
+        // the gunner's carbine hangs beside his own load: no sample of it inside the launcher either (round 2's huddle
+        // left 666 of its vertices in the CLU; nothing read the one against the other)
+        if (m === mG) lsoup ??= launcherSoup(pose);
+        return (carbineInside(soup, m, at(q, off)) + (lsoup ? carbineInside(lsoup, m, at(q, off)) : 0)) * 1e-3;
       },
       apply: (sw) => {
         const Wn = at(rotAt(sw), scale(fwd, sw[3]));
@@ -632,6 +705,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
    *  misses least; then every key takes it. `fixed`: that swing, no search. */
   const settle = (tag: string, poses: Pose[], m: Man, held: boolean, fixed?: Swing): Swing => {
     let pick: Swing = fixed ?? [0, 0, 0, 0];
+    const zeros: Swing[] = [];
     if (!fixed) {
       const step = Math.max(1, Math.floor(poses.length / 12));
       const evals = poses.filter((_, i) => i % step === 0).map((p) => swingAt(p, m, held));
@@ -643,7 +717,42 @@ export function applyAtTeam(doc: Document, id: string): string[] {
           if (worst >= best) break;
         }
         if (worst < best) { best = worst; pick = c; }
-        if (best === 0) break;
+        if (worst === 0) zeros.push(c);
+        if (best === 0 && (!held || zeros.length >= HELD_SWING_CHOICES)) break;
+      }
+      if (best > 0 && !held) {
+        const before = best;
+        for (const c of SWINGS_WIDE) {
+          let worst = 0;
+          for (const e of evals) {
+            worst = Math.max(worst, e.total(c));
+            if (worst >= best) break;
+          }
+          if (worst < best) { best = worst; pick = c; }
+          if (best === 0) break;
+        }
+        if (best < before) armNotes.push(`${tag} ${m.p} carbine: none of the usual swings clear (${before >= 1 ? 'in his legs' : `${Math.round(before * 1e3)} samples in`}), the wider search took (${pick.join(', ')})`);
+      }
+      if (held && zeros.length > 1) {
+        // a held carbine takes his fists with it: of the first clear swings, the one that leaves the fewest of his arm
+        // vertices in his own chest (round 3: the least swing alone read 122 in the observer's walk, the next 59)
+        // (read at nine keys across the clip: at three, a walk's choice read 27 there and 48 between them)
+        const at3 = Array.from({ length: 9 }, (_, k) => poses[Math.min(poses.length - 1, Math.round((k * (poses.length - 1)) / 8))]);
+        let least = Infinity;
+        const read: string[] = [];
+        for (const c of zeros) {
+          let w = 0;
+          for (const p0 of at3) {
+            const trial: Pose = new Map(p0);
+            setHoldDt(null);
+            swingAt(trial, m, held).apply(c);
+            w = Math.max(w, armsInBody(trial, m));
+          }
+          read.push(`${w}`);
+          if (w < least) { least = w; pick = c; }
+        }
+        for (const h of [m.fire, m.support]) setHandMemoryOf(h.st, undefined);
+        armNotes.push(`${tag} ${m.p} held swings read ${read.join(' / ')}, took ${least}`);
       }
       swingNotes.push(`${tag} ${m.p} (${pick.slice(0, 3).join(', ')}) deg${pick[3] > 0 ? ` and ${Math.round(pick[3] * 1000)} mm off` : ''}${best >= 1 ? `, ${((best - 1) * 1000).toFixed(0)} mm short of clear` : best > 0 ? `, ${Math.round(best * 1e3)} samples in his torso` : ''}`);
     }
@@ -733,6 +842,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const M = modelOf(pose, spikeB, Lrest);
     atRest(pose, mG.weapon);
     fistsOn(pose, ['R', 'L']);
+    if (fresh) chooseElbows('the grips, carried', mG, (trial) => { grip(trial, mG.fire, gripSt(M, 'R'), true); grip(trial, mG.support, gripSt(M, 'L'), true); }, pose);
     note(`${G} firing fist on the right grip`, grip(pose, mG.fire, gripSt(M, 'R'), fresh));
     note(`${G} support fist on the left grip`, grip(pose, mG.support, gripSt(M, 'L'), fresh));
   };
@@ -911,9 +1021,16 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const B = at(binoGap ?? BINO_EYE_GAP_M);
     placeModel(pose, binosB, Brest, B);
     atRest(pose, strapB, 0);
-    const barrel = (z: number, thicker: number): Station => ({ point: apply(B, [0, 0, z]), axis: qrot(B.r, [0, 1, 0]), ref: qrot(B.r, [1, 0, 0]), thicker });
+    const barrel = (z: number, thicker: number): Station => ({ point: apply(B, [0, -BINO_FIST_FWD_M, z]), axis: qrot(B.r, [0, 1, 0]), ref: qrot(B.r, [1, 0, 0]), thicker });
     // his right fist on the right barrel (glTF +Z), his left on the left
     const zFire = Math.sign(dot(sub(w(mS.fire.upper).t, w(mS.support.upper).t), qrot(B.r, [0, 0, 1]))) * 0.5 * ax.binos.spacing;
+    if (!spotChosen) {
+      spotChosen = true;
+      chooseElbows('the glasses', mS, (trial) => {
+        grip(trial, mS.fire, barrel(zFire, BARREL_THICKER_M.fire), true);
+        grip(trial, mS.support, barrel(-zFire, BARREL_THICKER_M.support), true);
+      }, pose);
+    }
     note(`${S} firing fist on its barrel`, grip(pose, mS.fire, barrel(zFire, BARREL_THICKER_M.fire), fresh0));
     note(`${S} support fist on its barrel`, grip(pose, mS.support, barrel(-zFire, BARREL_THICKER_M.support), fresh0));
   };
@@ -938,6 +1055,10 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const eyeNow = carry(rig, rig.worlds(pose), mG.head, mG.eye);
     if (recoil === 0) eyeMiss.worst = Math.max(eyeMiss.worst, len(sub(eyeNow, apply(deployed, sp.eye))));
     fistsOn(pose, ['R', 'L']);
+    if (fi === 0 && recoil === 0) {
+      const D0 = deployed;
+      chooseElbows('the grips, deployed', mG, (trial) => { grip(trial, mG.fire, gripSt(D0, 'R'), true); grip(trial, mG.support, gripSt(D0, 'L'), true); }, pose);
+    }
     note(`${G} firing fist on the right grip`, grip(pose, mG.fire, gripSt(deployed, 'R'), fi === 0));
     note(`${G} support fist on the left grip`, grip(pose, mG.support, gripSt(deployed, 'L'), fi === 0));
     raise(pose, fi === 0);
@@ -1036,6 +1157,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   lines.push(`at_team launcher on the shoulder, stood out from his head: ${carryNotes.join('; ')}`);
   lines.push(`at_team glasses, stood off his chest where they hang, and their eye relief: ${hangNotes.join('; ')}`);
   lines.push(`at_team carbines, each swung about its sling point clear of his legs and out of his torso (one swing a clip): ${swingNotes.join('; ')}`);
+  lines.push(`at_team arms: ${armNotes.join('; ')}`);
   const worst = Math.max(idleStretch, moveStretch, pinnedStretch, kneelStretch, fireStretch);
   if (worst > MAX_WRIST_STRETCH_M && !draft) {
     throw new Error(`${id}: a wrist stretches ${(worst * 1000).toFixed(1)} mm to its station (idle ${(idleStretch * 1000).toFixed(1)}, move ${(moveStretch * 1000).toFixed(1)}, pinned ${(pinnedStretch * 1000).toFixed(1)}, kneel ${(kneelStretch * 1000).toFixed(1)}, fire ${(fireStretch * 1000).toFixed(1)}); the bound is ${MAX_WRIST_STRETCH_M * 1000} mm`);

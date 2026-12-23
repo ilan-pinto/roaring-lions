@@ -1706,8 +1706,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'demo_squad.glb kneel demo_b_head 0.0228',
       'demo_squad.glb work demo_b_head 0.0228',
       // (at_team's observer is that f1, 1.76 m tall, since GH-2955: the same gap, his head only; the gunner's reads)
-      'at_team.glb move at_spot_head 0.0268',
-      'at_team.glb moveFire at_spot_head 0.0268',
+      'at_team.glb move at_spot_head 0.0272',
+      'at_team.glb moveFire at_spot_head 0.0272',
       'rpg_team.glb pinned rpg_load_head 0.0227',
       // GH-746 Meshy pilot (9 Nov): the skinned Rifle Squad's head joint was measured on the sculpt (the chin, 1.448 m on
       // f1) and the run leans the head forward over it, so the face's centroid sits 1-3 cm from the joint in the ground
@@ -3637,7 +3637,7 @@ const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
   // not posed; GH-2961 (the lead, 22 Dec) settles how a dropped weapon lies, for every team, and deletes these lines.
   'at_team.glb': {
     fall: {
-      'at_fire_root joint:at_fire_spike': -773.9, 'at_fire_root joint:at_fire_grip_l': -110.9, 'at_fire_root joint:at_fire_grip_r': -271.6,
+      'at_fire_root joint:at_fire_spike': -773.9, 'at_fire_root joint:at_fire_grip_l': -110.9, 'at_fire_root joint:at_fire_grip_r': -264.1,
       'at_fire_root joint:at_fire_leg_a': -837.4, 'at_fire_root joint:at_fire_leg_b': -778.8, 'at_fire_root joint:at_fire_leg_c': -814.0,
     },
     wreck: {

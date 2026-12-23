@@ -68,7 +68,7 @@ const HAND = { fire: 'L', support: 'R' } as const;
 
 /** The launcher's own frame L at the bind pose, in the team's frame (glTF, metres): origin the canister's rear end on the
  *  bore, +X the bore, +Y up, +Z the gunner's right. On `at_fire_spike`. */
-const L_REST: { t: V3; r: Q } = { t: [0.01, 1.527, 0.51085], r: [0, 0, 0.01230423, 0.9999243] };
+const L_REST: { t: V3; r: Q } = { t: [0.01, 1.528, 0.51085], r: [0, 0, 0.01230423, 0.9999243] };
 /** The gunner's stations in L (the gear's drawn dimensions): the middles of the CLU's two side grips. */
 const GRIP_R: V3 = [0.62, -0.28, -0.008];
 const GRIP_L: V3 = [0.62, -0.28, -0.332];
@@ -81,6 +81,8 @@ const CAP_RADIUS_M = 0.083;
 const B_REST: { t: V3; r: Q } = { t: [-0.16916, 1.34571, -0.3877], r: [0, 0, 0.21643956, 0.97629601] };
 const BARREL_Z_M = 0.055;
 const BARREL_RADIUS_M = 0.034;
+/** His fists hold the barrels this far ahead of their middle, toward the lenses and off his face (round 3). */
+const BARREL_FWD_M = 0.02;
 /** A barrel is thicker than the carbine's channel through each fist: the fist's point stands this far off its axis. */
 const BARREL_OFF_M = { fire: 0.014, support: 0.009 } as const;
 
@@ -213,7 +215,7 @@ function stationOf(m: Model, p: string, which: 'fire' | 'support', held: 'carry'
   }
   // the observer: his own carbine as the sculpt holds it (the station IS where it passes through his fist), or a barrel
   if (held === 'carry') return { bone: `${p}_weapon`, point: fistPoint(m, p, which) };
-  return { bone: 'at_spot_binos', point: inB([0, 0, which === 'fire' ? BARREL_Z_M : -BARREL_Z_M]), axis: qrot(B_REST.r, [0, 1, 0]), off: BARREL_OFF_M[which] };
+  return { bone: 'at_spot_binos', point: inB([0, -BARREL_FWD_M, which === 'fire' ? BARREL_Z_M : -BARREL_Z_M]), axis: qrot(B_REST.r, [0, 1, 0]), off: BARREL_OFF_M[which] };
 }
 /** The worst a fist's point is off its station over `times`, metres. */
 function fistOff(file: string, clip: string, p: string, which: 'fire' | 'support', held: 'carry' | 'deployed', times?: (i: { keys: number[]; all: number[] }) => number[]): { off: number; n: number } {
@@ -655,4 +657,68 @@ describe('at_team refit (d): no stretched skin outside the body', () => {
     const r = stretchedSkin(withLeftBehind(FILE, 'at_fire'), 'kneel', 'at_fire');
     expect(r.worst).toBeGreaterThan(0);
   });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (e) The export carries its four role meshes and nothing else (round 3, 23 Dec). `validate:meshes` warned "dropped 1
+//     unroled mesh object(s): ['Icosphere']" on this file. That object is NOT in the export: Blender's glTF importer makes
+//     it, as every bone's display shape, when the gate imports any rigged file (31 of them warned; the gate's import now
+//     asks for none). This row is the export's own half: a mesh node with no role, or a name outside the four, is refused
+//     here, whatever makes it.
+// ---------------------------------------------------------------------------------------------------------------------
+const ROLE_MESHES = ['boot', 'face', 'uniform', 'weapon'];
+type NodeJson = { name?: string; mesh?: number; extras?: { rl_role?: string } };
+function strayMeshNodes(nodes: readonly NodeJson[]): string[] {
+  return nodes.filter((n) => n.mesh !== undefined && !(ROLE_MESHES.includes(n.name ?? '') && n.extras?.rl_role === n.name)).map((n) => n.name ?? '(unnamed)');
+}
+describe("at_team's export: four role meshes, no stray object (GH-2955)", () => {
+  it('every mesh node is boot, face, uniform or weapon, and says so in rl_role', () => {
+    const nodes = (readGlb(FILE).json.nodes ?? []) as NodeJson[];
+    expect(strayMeshNodes(nodes)).toEqual([]);
+    expect(nodes.filter((n) => n.mesh !== undefined).map((n) => n.name).sort()).toEqual(ROLE_MESHES);
+  });
+  it("constructed: a bone-shape 'Icosphere' or a role mesh with no rl_role is named", () => {
+    const nodes = (readGlb(FILE).json.nodes ?? []) as NodeJson[];
+    expect(strayMeshNodes([...nodes, { name: 'Icosphere', mesh: 0 }])).toEqual(['Icosphere']);
+    expect(strayMeshNodes([{ name: 'uniform', mesh: 0 }])).toEqual(['uniform']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (f) The gunner's carbine and his launcher do not stand in each other (round 3, 23 Dec). Nothing read the one against
+//     the other: (b) reads the launcher against the hands and forearms that hold it, `launcher_clearance` against the
+//     men's heads, necks and torsos. Round 2's huddle left 666 of the carbine's vertices inside the CLU (`pinned`), seen
+//     on a still. In the carry the two only overlap on screen: 0 vertices, the nearest 17 mm apart.
+// ---------------------------------------------------------------------------------------------------------------------
+const LAUNCHER_PART = /^at_fire_(spike|leg_[abc]|grip_[lr])$/;
+function carbineInLauncher(file: string, clip: string): { carbineIn: number; launcherIn: number; carbine: number; launcher: number } {
+  const m = model(file);
+  const gun = m.verts.map((v, i) => (v.role === 'weapon' && v.dom === 'at_fire_weapon' ? i : -1)).filter((i) => i >= 0);
+  const lau = m.verts.map((v, i) => (v.role === 'weapon' && LAUNCHER_PART.test(v.dom) ? i : -1)).filter((i) => i >= 0);
+  const gunTris = m.tris.filter((t) => t.every((i) => m.verts[i].role === 'weapon' && m.verts[i].dom === 'at_fire_weapon'));
+  const lauTris = m.tris.filter((t) => t.every((i) => m.verts[i].role === 'weapon' && LAUNCHER_PART.test(m.verts[i].dom)));
+  if (gun.length < 500 || lau.length < 500 || gunTris.length < 500 || lauTris.length < 500) throw new Error(`${file}: carbine ${gun.length} vertices / ${gunTris.length} triangles, launcher ${lau.length} / ${lauTris.length}`);
+  const { tracks, start, end } = readClip(m.glb, clip);
+  let carbineIn = 0, launcherIn = 0;
+  for (let s = 0; s < SAMPLES; s++) {
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, start + ((end - start) * s) / (SAMPLES - 1)), m.ibm);
+    const soup = (tris: readonly (readonly number[])[]): ReturnType<typeof buildTriChunks> => {
+      const flat: number[] = [];
+      for (const t of tris) for (const i of t) flat.push(...skinned(m.verts[i], mats));
+      return buildTriChunks(Float64Array.from(flat));
+    };
+    const inside = (ids: readonly number[], sp: ReturnType<typeof buildTriChunks>): number => ids.reduce((n, i) => { const q = skinned(m.verts[i], mats); return n + (windingInside(q[0], q[1], q[2], sp) ? 1 : 0); }, 0);
+    carbineIn = Math.max(carbineIn, inside(gun, soup(lauTris)));
+    launcherIn = Math.max(launcherIn, inside(lau, soup(gunTris)));
+  }
+  return { carbineIn, launcherIn, carbine: gun.length, launcher: lau.length };
+}
+describe("at_team: the gunner's carbine and his launcher stay out of each other (GH-2955)", () => {
+  for (const clip of HELD) {
+    it(`${clip}: no vertex of the carbine inside the launcher, nor of the launcher inside the carbine`, () => {
+      const r = carbineInLauncher(FILE, clip);
+      expect(r.carbineIn, `${r.carbineIn} of the carbine's ${r.carbine} vertices inside the launcher`).toBe(0);
+      expect(r.launcherIn, `${r.launcherIn} of the launcher's ${r.launcher} vertices inside the carbine`).toBe(0);
+    });
+  }
 });

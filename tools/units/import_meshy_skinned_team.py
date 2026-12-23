@@ -309,6 +309,10 @@ SOURCES["at_team"] = dict(
     head_keeps_width=True,
     gear=dict(atlas_px=2048),
     cut_armpits=True,
+    # the four scraps about the saved man's carbine (9, 14, 17 and 22 triangles): loose in the air once it hangs
+    drop_islands=30,
+    # ...and the sleeve cloth Meshy fused to the carbine: ribbons off it once it hangs
+    strip_gun_cloth=True,
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
@@ -1542,9 +1546,102 @@ ARMPIT_FREE_M = 0.065
 ELBOW_FREE_M = 0.045
 #: ...and each side's collar goes this deep into its own side before its lid.
 ARMPIT_INSET_M = 0.015
+#: ...the trunk's own, under the arm, this deep.
+ARMPIT_POCKET_M = 0.04
 #: ...and a vertex this much further out carries nothing of the other side.
 ARMPIT_BLEND_M = 0.04
 _TRUNK = ("spine", "pelvis", "neck", "head", "thigh_L", "thigh_R")
+
+
+#: `_strip_gun_cloth`: a carbine face is cloth when its texels are this olive (CIE L*a*b*: L* at least, chroma over, hue in).
+GUN_CLOTH_L_MIN, GUN_CLOTH_C_MIN, GUN_CLOTH_HUE = 18.0, 8.0, (85.0, 150.0)
+#: ...and a scrap of at most this many faces that the cut leaves loose goes with it.
+GUN_SCRAP_FACES = 12
+_FACE_BARY = np.array([[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]])
+
+
+def _strip_gun_cloth(ob, prefix, image):
+    """Take the sleeve's cloth off the carbine (GH-2955, round 3).
+
+    Meshy fused the cloth that lay on the saved man's carbine to it: about a hundred faces of the `weapon` shell are the
+    uniform's olive (L* 34, hue 123 against the gun's L* 5). On a rifleman they lie along his sleeves and chest. Where
+    the carbine hangs on its sling they hang off it as ribbons, in front of both men's chests in the kneel and by the
+    gunner's hip in the carry. A face is cloth by its OWN texels (four samples inside it); a scrap the cut leaves loose
+    (GUN_SCRAP_FACES or fewer) goes too, and so does the 4-face sliver that already lay loose at its sling swivel. The gun's dark faces are not read by anything but colour:
+    a face of it lit to the same olive would go as well, and none is (the diagnostic that also cut every face of L* 18
+    or more holed the receiver; this one does not)."""
+    me = ob.data
+    W_, H_ = image.size
+    px = np.empty(W_ * H_ * 4, np.float32); image.pixels.foreach_get(px); px = px.reshape(H_, W_, 4)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    uvl = bm.loops.layers.uv.verify()
+    key = lambda v: tuple(round(c, 4) for c in v.co)                       # noqa: E731
+    cloth = []
+    for f in bm.faces:
+        uv = _FACE_BARY @ np.array([l[uvl].uv[:] for l in f.loops][:3])
+        ix = np.clip((uv[:, 0] % 1.0 * W_).astype(int), 0, W_ - 1); iy = np.clip((uv[:, 1] % 1.0 * H_).astype(int), 0, H_ - 1)
+        L, a_, b_ = _lab(px[iy, ix, :3].astype(np.float64).mean(0))
+        hue = math.degrees(math.atan2(b_, a_)) % 360.0
+        if L >= GUN_CLOTH_L_MIN and math.hypot(a_, b_) > GUN_CLOTH_C_MIN and GUN_CLOTH_HUE[0] < hue < GUN_CLOTH_HUE[1]:
+            cloth.append(f)
+    cloth_set = set(cloth)
+    ids = {}
+    wid = [ids.setdefault(key(v), len(ids)) for v in bm.verts]
+    parent = list(range(len(ids)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    kept = [f for f in bm.faces if f not in cloth_set]
+    for f in kept:
+        r = find(wid[f.verts[0].index])
+        for v in f.verts[1:]:
+            parent[find(wid[v.index])] = r
+    comps = {}
+    for f in kept:
+        comps.setdefault(find(wid[f.verts[0].index]), []).append(f)
+    scraps = [fs for fs in comps.values() if len(fs) <= GUN_SCRAP_FACES]
+    n_before = len(bm.faces)
+    bmesh.ops.delete(bm, geom=cloth + [f for fs in scraps for f in fs], context="FACES")
+    bm.to_mesh(me); bm.free(); me.update()
+    log(f"{prefix}: carbine -- {len(cloth)} cloth-coloured faces and {len(scraps)} loose scraps ({sum(len(fs) for fs in scraps)} faces) taken off; "
+        f"{n_before} -> {len(me.polygons)} faces")
+
+
+def _drop_islands(ob, prefix, max_faces):
+    """Delete the uniform shell's loose islands of at most `max_faces` faces (GH-2955, round 3).
+
+    The saved man carries four scraps Meshy left about his carbine, 9 to 22 triangles and 4 to 8 cm each, three bound to
+    his spine and one to his left forearm (the Rifle Squad's own f1 has the same four). They touch the gun at rest, so
+    the first import's debris sweep (DEBRIS_GAP_M) kept them, and across the chest of a rifleman they are hidden behind
+    it. Where the carbine hangs on its sling they are left in the air in front of his chest. An island is found by
+    POSITION: the shell is split at its uv seams."""
+    me = ob.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    ids = {}
+    wid = [ids.setdefault(tuple(round(c, 4) for c in v.co), len(ids)) for v in bm.verts]
+    parent = list(range(len(ids)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    for f in bm.faces:
+        r = find(wid[f.verts[0].index])
+        for v in f.verts[1:]:
+            parent[find(wid[v.index])] = r
+    comps = {}
+    for f in bm.faces:
+        comps.setdefault(find(wid[f.verts[0].index]), []).append(f)
+    doomed = [fs for fs in comps.values() if len(fs) <= max_faces]
+    if doomed:
+        bmesh.ops.delete(bm, geom=[f for fs in doomed for f in fs], context="FACES")
+        bm.to_mesh(me); me.update()
+    bm.free()
+    log(f"{prefix}: {len(doomed)} loose islands dropped ({sorted(len(fs) for fs in doomed)} faces)")
 
 
 def _cut_armpits(ob, prefix, J, slot):
@@ -1590,14 +1687,18 @@ def _cut_armpits(ob, prefix, J, slot):
         v = Vector((axis_xy.x - c.x, axis_xy.y - c.y, 0.0))
         return v.normalized() if v.length > 1e-9 else Vector()
 
-    def part(tag, a_names, b_names, joint, free, inward_a, inward_b):
+    def part(tag, a_names, b_names, joint, free, inward_a, inward_b, inset_b=ARMPIT_INSET_M, band_over=None):
         a_gi = [gi[n] for n in a_names if n in gi]; b_gi = [gi[n] for n in b_names if n in gi]
         wa = lambda v: sum(v[dl].get(g_, 0.0) for g_ in a_gi)              # noqa: E731
         wb = lambda v: sum(v[dl].get(g_, 0.0) for g_ in b_gi)              # noqa: E731
         A = {v for v in bm.verts if wa(v) >= 0.5}
         B = {v for v in bm.verts if v not in A and wb(v) >= 0.5}
-        seam = [f for f in bm.faces if f not in doomed and any(v in A for v in f.verts) and any(v in B for v in f.verts)
-                and max((v.co - joint).length for v in f.verts) > free]
+        straddle = [f for f in bm.faces if f not in doomed and any(v in A for v in f.verts) and any(v in B for v in f.verts)
+                    and max((v.co - joint).length for v in f.verts) > free]
+        # all round the joint: a face left over it (round 3 tried leaving the shoulder's cap whole) has a vertex on the
+        # cut's rim, which rides its own side alone, and so steps from arm to trunk inside itself: 7 such faces a side
+        # drew out to 0.22 m when the gunner reached for his grip
+        seam = straddle
         if not seam:
             return
         seam_set = set(seam)
@@ -1609,12 +1710,21 @@ def _cut_armpits(ob, prefix, J, slot):
             for e in f.edges:
                 kept.setdefault(frozenset((key(e.verts[0]), key(e.verts[1]))), f)
 
-        def close(S, inward, lose):
+        tally = {}
+
+        def close(S, inward, lose, inset=ARMPIT_INSET_M, other=None, loose=False):
+            # an edge is this side's when both its ends are, or (round 3) when one is and the other is NEITHER side's
+            # (a vertex no side carries by half), or, for the arm (`loose`), when both are neither's: left out, those
+            # edges stayed open, and the arm let down showed the sky through the top of the observer's right shoulder
             edges = []
             for f in seam:
                 vs = list(f.verts)
                 for a, b in ((vs[0], vs[1]), (vs[1], vs[2]), (vs[2], vs[0])):
-                    if a in S and b in S and key(a) != key(b):
+                    mine = (a in S) + (b in S); theirs = (a in other) + (b in other)
+                    if frozenset((key(a), key(b))) in kept and key(a) != key(b) and S is A:
+                        kind = "".join(sorted(("A" if v in A else "B" if v in B else "N") for v in (a, b)))
+                        tally[kind] = tally.get(kind, 0) + 1
+                    if theirs == 0 and (mine == 2 or mine == 1 or (loose and mine == 0)) and key(a) != key(b):
                         k = frozenset((key(a), key(b)))
                         if k in kept:
                             edges.append((a, b, kept[k]))
@@ -1646,7 +1756,7 @@ def _cut_armpits(ob, prefix, J, slot):
             for a, b, _f in edges:
                 for v in (a, b):
                     if key(v) not in twin:
-                        twin[key(v)] = bm.verts.new(v.co + inward(v.co) * ARMPIT_INSET_M, v)
+                        twin[key(v)] = bm.verts.new(v.co + inward(v.co) * inset, v)
                         own_only(twin[key(v)])
             comps = {}
             for a, b, f in edges:
@@ -1677,8 +1787,39 @@ def _cut_armpits(ob, prefix, J, slot):
                             l[uvl].uv = uv
                         made += 1
             return len(twin), made
-        ta_, fa_ = close(A, inward_a, b_gi)
-        tb_, fb_ = close(B, inward_b, a_gi)
+        banded = 0
+        if band_over is not None:
+            # over the joint the cut faces STAY, as the trunk's: a copy of each with its arm-side vertices doubled and
+            # given the weights of that face's nearest trunk vertex. Without them the arm let down from the sculpt's
+            # raised hold opened a mouth between the collar and the shoulder that showed the sky (the "white patch" on
+            # the observer's right shoulder, rounds 2 and 3): a cut along a line of contact has two open ends, and no
+            # collar or lid closes those. The copies ride the trunk alone, so they do not stretch.
+            dup = {}
+            for f in seam:
+                if sum((v.co.z for v in f.verts), 0.0) / len(f.verts) < band_over:
+                    continue
+                own = [v for v in f.verts if v in B]
+                if not own:
+                    continue
+                vs = []
+                for v in f.verts:
+                    if v in B:
+                        vs.append(v)
+                    else:
+                        if key(v) not in dup:
+                            dup[key(v)] = bm.verts.new(v.co, min(own, key=lambda b_: (b_.co - v.co).length))
+                        vs.append(dup[key(v)])
+                try:
+                    nf = bm.faces.new(vs, f)
+                except ValueError:
+                    continue
+                for l_new, l_old in zip(nf.loops, f.loops):
+                    l_new[uvl].uv = l_old[uvl].uv
+                banded += 1
+            report.append(f"{tag}: {banded} cut faces over the joint kept as the trunk's")
+        ta_, fa_ = close(A, inward_a, b_gi, other=B, loose=True)
+        tb_, fb_ = close(B, inward_b, a_gi, inset_b, other=A)
+        report.append(f"{tag}: cut edges by their ends' sides {dict(sorted(tally.items()))}")
         doomed.update(seam)
         parted = 0
         for v in bm.verts:
@@ -1701,7 +1842,10 @@ def _cut_armpits(ob, prefix, J, slot):
     for side in ("R", "L"):
         r = RIG_SIDE[side]
         sh = Vector(J["shoulder"][side]) + slot; el = Vector(J["elbow"][side]) + slot; wr = Vector(J["wrist"][side]) + slot
-        part(f"armpit {side}", (f"upperarm_{r}", f"forearm_{r}", f"hand_{r}"), _TRUNK, sh, ARMPIT_FREE_M, toward_segment(sh, el), to_trunk)
+        # the trunk's lid goes ARMPIT_POCKET_M in, a hollow the arm's own closed end turns in (at 15 mm that end stood
+        # inside the trunk)
+        part(f"armpit {side}", (f"upperarm_{r}", f"forearm_{r}", f"hand_{r}"), _TRUNK, sh, ARMPIT_FREE_M, toward_segment(sh, el), to_trunk,
+             inset_b=ARMPIT_POCKET_M, band_over=sh.z)
         part(f"elbow {side}", (f"forearm_{r}", f"hand_{r}"), (f"upperarm_{r}",), el, ELBOW_FREE_M, toward_segment(el, wr), toward_segment(sh, el))
     if doomed:
         bmesh.ops.delete(bm, geom=list(doomed), context="FACES")
@@ -2928,6 +3072,10 @@ def _build_from_blend(team_id, path):
             shells[p][role] = ob
         if cfg.get("cut_armpits"):
             _cut_armpits(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)))
+        if cfg.get("drop_islands"):
+            _drop_islands(shells[p]["uniform"], p, cfg["drop_islands"])
+        if cfg.get("strip_gun_cloth"):
+            _strip_gun_cloth(shells[p]["weapon"], p, image)
         zs = [v.co.z for o in shells[p].values() for v in o.data.vertices]
         log(f"{p}: x{sz:.4f} tall, x{sxy} across -> stands {max(zs):.4f} m (feet at {min(zs) * 1000:+.1f} mm); "
             f"{sum(len(o.data.polygons) for o in shells[p].values())} triangles, carbine {Js[p]['gun']['length']:.3f} m")

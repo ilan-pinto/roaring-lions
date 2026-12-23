@@ -445,6 +445,22 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
 
 - **Its blind spot.** The 0.10 m floor means a vertex bound to the wrong bone near its joint (a shoulder vertex left on
   the spine) never moves far enough to be read. The gate finds sheets and wedges; it does not check the binding.
+- **Round 3, as built (23 Dec).** The men stand at 11,215 and 11,201 triangles. Four changes to the body's cut, all in
+  `tools/units/import_meshy_skinned_team.py`: (1) the four loose islands of the saved man's uniform (9, 14, 17 and 22
+  faces; f1 has them in `inf_squad.glb` too) are dropped; (2) the 82 cloth-coloured faces Meshy fused to the carbine,
+  and the 3 scraps the cut leaves, come off it: they were the ribbons at both men's chests and the gunner's hip,
+  unseen on a rifleman because his carbine lies on his chest; (3) the cut faces over each shoulder stay as the
+  trunk's own copy, which closes the mouth that showed through on top of the observer's right shoulder (a hole, not
+  a texture gap); (4) the trunk's lid under the arm is 40 mm deep. Leaving the shoulder's top uncut was tried and
+  failed the stretch gate (7 faces a side, to 0.22 m). In the motion pass each fist hold picks its elbow stand-off
+  (0, 30 or 60 mm) and the observer's held carbine its swing by the gate's own arm count; the observer's fists hold
+  the glasses 20 mm ahead of their middle. Gate (f) is new: no vertex of the gunner's carbine inside his launcher,
+  nor the reverse, in any held clip (round 2's `pinned` had 666). Gate (e): the export carries four role meshes and
+  no other mesh node.
+- **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
+  against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
+  its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
+  (fire) against 40; his `move` and `moveFire` read 39 and every row of the observer is under its limit.
 - **The hip-crease ratchet of 12** (triangles a thigh, shin or foot carries 10 % or more of) is only half inherited. f1
   reads 6 in `kneel` on the Rifle Squad's own file; the gunner reads 12 because round 2 sat him back on his rear heel,
   which folds the hip further. The number stays for the lead to rule on together with the seat.
