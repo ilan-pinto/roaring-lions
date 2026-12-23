@@ -7,6 +7,9 @@ Read at 921a559a6. M3 Pro, ANGLE/Metal, quality high, 1440x900 at DPR 2, music o
 `ein_qasab-in-motion.mp4`: 16 s, 1920x1080, 60 frames a second. Left without, right with. First 8 s: camera (17, 39), zoom 1. Then 8 s:
 camera (16, 42), zoom 2.5. From tick 100 on.
 
+Made with `tools/src/perf/glint-clip.ts` (its header has the command; `--l1=460 --t1=180 --l2=280 --t2=230`), then encoded with ffmpeg to
+14 MB (libx264, two passes, 7,000 kbit/s). The script stops at the lossless takes, `raw-z1.mkv` and `raw-z2.5.mkv`.
+
 Every frame is stepped on the sim clock, so the speed is the game's own. Each moment is drawn twice with zero elapsed time between: once with
 the water glitter's gain at 0, once with it. Nothing else differs; the glint on metal is on in both. One pixel of the clip is one pixel of a
 2x screen: watch it at full size, because a smaller picture loses dots.
