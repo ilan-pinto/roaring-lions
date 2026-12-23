@@ -1360,15 +1360,15 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
 `tools/src/mesh_gait.test.ts` ("how the dead rest") reads, in every `fall`, `fallAlt`, `wreck` and `wreckAlt` clip on disk, the
 four things the sink gates above cannot see: the rifle's top at the corpse's rest (limit 200 mm), the rifle's float (limit 20 mm),
 the `uniform` mesh's float (limit 30 mm) and what sinks at the groin plate, battle belt, night-vision sets and left hand (limit 0).
-Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 17 lines, `WEAPON_REST_FLOATING` none, `BODY_FLOATING` 5,
-`KIT_SINK_UNDER` 7; 39, 12, 15 and 37 before GH-2961's first two teams; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
+Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 13 lines, `WEAPON_REST_FLOATING` none, `BODY_FLOATING` 1,
+`KIT_SINK_UNDER` 3; 39, 12, 15 and 37 before GH-2961's first two teams; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
 The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
 The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".
 
 ### A dead man lets go of his rifle: `pnpm rest:meshes` (GH-2961, 23 Dec 2026, 0 credits)
 
 `tools/src/meshes/death-rest-pass.ts` (the maths in `motion/death-rest.ts`, the posed triangles in `motion/posed-mesh.ts`) runs
-after `kit:meshes` and before `encode:meshes`, on the teams in `REST_TEAMS`: `inf_squad`, `sarim_rifles` and `yahalom_squad` so far. It writes the
+after `kit:meshes` and before `encode:meshes`, on the teams in `REST_TEAMS`: `inf_squad`, `sarim_rifles`, `yahalom_squad` and `demo_squad` so far. It writes the
 death clips alone: the root's height, the weapon bone's place and turn, and where the table asks the turns of his limbs and the places of his headcloth and of what he wears in front. Everything else in the file is
 compared byte for byte before it is written (`restProof`), and a file already through it (`extras.rl_rest`) is refused; re-run it with
 `--from=<rev>`. A kitted team without its kit is refused too, because the kit's parts decide what may touch the ground.
@@ -1445,6 +1445,9 @@ compared byte for byte before it is written (`restProof`), and a file already th
   their sleeves are thicker): chest 148 to 155 mm up before and 6 to 7 now, hips 184 to 202 and 16. The kit's vest and belt give way on four
   bones a man (`KIT_FRONTS`), 14 to 22 mm and 68 to 84. A helmet without the kit's goggles is 34 to 43 mm up (the Rifle Squad's 24 at most): his head
   rests on them, and one clip serves every kit.
+- **The Combat Engineers** (GH-1572): the same pose and the same numbers within 5 mm (a bare helmet 34 and 46 mm up). They let go at 1.50
+  and 1.58 s and the rifles lie at 40 and 136 mm from their hands. `demo_b`'s rifle stood through `demo_a`
+  (59 triangles), they fell through each other (190) and flat they would lie so too (90): `demo_a` goes 0.18 m aside, and all are none. One commit, not two: in the old pose no place for `demo_b`'s rifle was both quiet and clear of `demo_a`.
 - **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
   men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.

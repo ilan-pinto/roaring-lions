@@ -71,6 +71,17 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     // One man alone would have to go 0.47 m, and they would still fall through each other.
     goesOn: { 'fall/yah_a': [-0.1, -0.38], 'fall/yah_b': [0.28, 0.18] },
   },
+  demo_squad: {
+    kit: true,
+    seamScraps: 0,
+    pictureRoomM: 0.15,
+    figures: ['demo_a', 'demo_b'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: ENGINEER_PRONE },
+    fronts: KIT_FRONTS,
+    // demo_b's rifle stood through demo_a, and flat the two men would cross: 0.18 m to the side clears them, on the way down too.
+    goesOn: { 'fall/demo_a': [0, 0.18] },
+  },
   sarim_rifles: {
     kit: false,
     seamScraps: 0,

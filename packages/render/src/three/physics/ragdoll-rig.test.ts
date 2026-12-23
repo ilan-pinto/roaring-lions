@@ -279,7 +279,7 @@ describe('the rest of a limb stays on it; only what the trunk carried is let go 
 describe('what a man wears in front stays on him (GH-2961)', () => {
   // Its bones are leaves on his spine and pelvis; one as long as `LIMB_LEAF_M` would be a body on a strap. In every kit he can wear:
   // fewer parts may make the longer leaf (f0's whole vest read over it at the first armour tier and under it at the third).
-  it.each([['inf_squad', 3], ['yahalom_squad', 2]] as const)('%s in each of its 64 kits: eleven bodies a man and his rifle on its sling, no more', async (team, men) => {
+  it.each([['inf_squad', 3], ['yahalom_squad', 2], ['demo_squad', 2]] as const)('%s in each of its 64 kits: eleven bodies a man and his rifle on its sling, no more', async (team, men) => {
     const bytes = readFileSync(`${REPO}art/meshes/${team}.glb`);
     let read = 0;
     for (let kit = 0; kit < 64; kit++) {
