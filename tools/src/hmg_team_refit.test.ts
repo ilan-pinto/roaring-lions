@@ -1,6 +1,7 @@
 // The Heavy MG Team's own gates (GH-2802 plan section 7). Only G3's BOUND is here so far: plan section 8 step 0 fixes it
 // on the shipped `militia_cell`, whose men the team is cut from, before any `hmg_team` reading exists. The team's rows
 // join it when the team is built.
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -575,4 +576,73 @@ describe('G8: the gun reads', () => {
     expect(sum / area, 'mean shaded L*').toBeLessThanOrEqual(41);
     expect(dark / area, 'share under L* 25').toBeLessThanOrEqual(0.15);
   });
+});
+
+/**
+ * G9, at every key of the gun served and carried: where each hand closes (85 % of the way to the far tenth of the
+ * forearm's skin, as the motion step seats it) is within `GRIP_MM` of the place it holds, taken from the part's own
+ * `points.json` and hung on the joint that carries it.
+ */
+describe('G9: the hands stay on the grips at every key', () => {
+  const GRIP_MM = 5;
+  /** `hmg_team_build.py`'s GUN_BALANCE: the carried gun's joint sits at this point of the gun. */
+  const BALANCE: P3 = [0.2, 0.195, 0];
+  const POINTS = JSON.parse(readFileSync(fileURLToPath(new URL('../../art/parts/hmg_team/points.json', import.meta.url)), 'utf8')) as {
+    gun: Record<'grip_l' | 'grip_r' | 'barrel_hold' | 'trunnion', P3>;
+    folded: Record<'shoulder' | 'leg_hold', P3>;
+  };
+  const from = (p: P3, o: P3): P3 => [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+  /** Man, anatomical hand, the gear joint, the place on it from that joint's rest, the clips. */
+  const ROWS: readonly (readonly [string, 'right' | 'left', string, P3, readonly string[]])[] = [
+    // the standing gun's joint is its trunnion, where it would swing on the tripod
+    ['hmg_gun', 'right', 'hmg_dep_gun', from(POINTS.gun.grip_r, POINTS.gun.trunnion), ['idle', 'fire']],
+    ['hmg_gun', 'left', 'hmg_dep_gun', from(POINTS.gun.grip_l, POINTS.gun.trunnion), ['idle', 'fire']],
+    ['hmg_gun', 'right', 'hmg_carry_gun', from(POINTS.gun.barrel_hold, BALANCE), ['move', 'moveFire']],
+    ['hmg_load', 'left', 'hmg_carry_tripod', from(POINTS.folded.leg_hold, POINTS.folded.shoulder), ['move', 'moveFire']],
+    ['hmg_load', 'right', 'hmg_carry_box', [0, 0, 0], ['move', 'moveFire']],
+  ];
+
+  it.each(ROWS)('%s %s hand on %s', (man, side, gear, place, clips) => {
+    const glb = readGlb(TEAM);
+    const skin = glb.json.skins![0];
+    const nodes = glb.json.nodes!;
+    const names = skin.joints.map((n) => nodes[n].name!);
+    const ibm = readAccessor(glb, skin.inverseBindMatrices!);
+    const rest = (joint: string): P3 => {
+      const m = ibm.data.subarray(names.indexOf(joint) * 16, names.indexOf(joint) * 16 + 16);
+      return [0, 4, 8].map((o) => -(m[o] * m[12] + m[o + 1] * m[13] + m[o + 2] * m[14])) as P3;
+    };
+    const right = rest(`${man}_upperarm_L`)[2] > rest(`${man}_upperarm_R`)[2] ? 'L' : 'R';
+    const bone = `${man}_forearm_${(side === 'right') === (right === 'L') ? 'L' : 'R'}`;
+    const elbow = rest(bone);
+    const own: P3[] = [];
+    for (const node of nodes) {
+      if (node.mesh === undefined || node.name === 'weapon') continue;
+      const prim = glb.json.meshes![node.mesh].primitives[0];
+      const pos = readAccessor(glb, prim.attributes.POSITION).data;
+      const jt = readAccessor(glb, prim.attributes.JOINTS_0).data;
+      for (let v = 0; v < jt.length / 4; v++) if (names[jt[v * 4]] === bone) own.push([pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]);
+    }
+    expect(own.length, `${bone} vertices`).toBeGreaterThan(50);
+    const far = own.map((p) => Math.hypot(...from(p, elbow)));
+    const cut = [...far].sort((a, b) => a - b)[Math.floor(far.length * 0.9)];
+    const end = own.filter((_, i) => far[i] >= cut);
+    const mid = [0, 1, 2].map((k) => end.reduce((s, p) => s + p[k], 0) / end.length) as P3;
+    const reach = Math.hypot(...from(mid, elbow));
+    const hand = [0, 1, 2].map((k) => elbow[k] + ((mid[k] - elbow[k]) / reach) * Math.min(0.38, reach * 0.85)) as P3;
+    const held = [0, 1, 2].map((k) => rest(gear)[k] + place[k]) as P3;
+    const at = (m: ArrayLike<number>, p: P3): P3 =>
+      [0, 1, 2].map((k) => m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k]) as P3;
+    for (const clip of clips) {
+      const { tracks } = readClip(glb, clip);
+      const times = [...new Set([...tracks.values()].flatMap((t) => [...t.times]))];
+      expect(times.length, `${clip} keys`).toBeGreaterThan(20);
+      let worst = 0;
+      for (const t of times) {
+        const mats = computeSkinMats(skin, nodeWorlds(glb, tracks, t), ibm);
+        worst = Math.max(worst, Math.hypot(...from(at(mats[names.indexOf(bone)], hand), at(mats[names.indexOf(gear)], held))));
+      }
+      expect.soft(worst * 1000, `${clip}: mm`).toBeLessThanOrEqual(GRIP_MM);
+    }
+  }, 120_000);
 });
