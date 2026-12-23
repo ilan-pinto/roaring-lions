@@ -117,6 +117,6 @@
   "unlock": {
     "roe_rating_min": 85,
     "after_mission": "tel_marum_1_recon",
-    "price": 2400
+    "price": 3000
   }
 }

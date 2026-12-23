@@ -142,6 +142,8 @@
 // grew by four files. Nothing fields one: no shipped mission has an officer slot, no room registers one, and `MissionRuntime` refuses to build one
 // (`isOfficerType`, new here, true only of a type with an `officer` block). They follow `demo_tzav`, so no type index moved; no pin, `tuning.ts`
 // export or snapshot row moved either. Every shipped world plays byte for byte as before: the epoch stays 10 (1014928180 -> 360866709).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 360866709 } as const;
+// Epoch 10, fingerprint 2365668082: `officer_armour`'s `unlock.price` is 3,000 (the lead, 23 Dec 2026, GH-2843), not 2,400. A price is no sim value:
+// no pin, `tuning.ts` export or snapshot row moved, and the epoch stays 10 (360866709 -> 2365668082).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2365668082 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

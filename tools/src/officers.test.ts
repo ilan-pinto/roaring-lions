@@ -161,7 +161,7 @@ describe('the officers carry the accepted numbers (G-NUM and names.md, literal)'
 
   it('earned gates and prices (N-3, N-4)', () => {
     expect(Object.fromEntries(IDS.map((id) => [id, get(id).unlock]))).toEqual({
-      officer_armour: { roe_rating_min: 85, after_mission: 'tel_marum_1_recon', price: 2400 },
+      officer_armour: { roe_rating_min: 85, after_mission: 'tel_marum_1_recon', price: 3000 },
       officer_engineer: { stars_min: 30, price: 1800 },
       officer_fires: { stars_min: 20, price: 1500 },
       officer_infantry: { after_mission: 'beit_sahwan_4_subterranean', price: 1200 },
