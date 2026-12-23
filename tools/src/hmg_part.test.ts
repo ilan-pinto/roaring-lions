@@ -138,6 +138,10 @@ describe('the tripod and the spare box (art/parts/hmg_team/tripod.glb)', () => {
     expect(low.length, 'corners between 0.7 and 1.0 m').toBeGreaterThan(3);
     expect(low.reduce((sum, p) => sum + p[0] - chordX(p[1]), 0) / low.length, 'bow, m').toBeGreaterThanOrEqual(0.04);
     const feed = points.filter((p) => Math.hypot(p[0] + 0.05, p[1] - 1.42, p[2] + 0.07) < 0.08);
+    // all of the strip's end: a belt wide enough puts its outer corners out of reach and would read as narrow
+    // distinct places: the GLB repeats a corner for every face that uses it
+    const corners = new Set(feed.map((p) => p.map((v) => v.toFixed(3)).join(' ')));
+    expect(corners.size, 'corners at the feed').toBeGreaterThanOrEqual(6);
     const xs = feed.map((p) => p[0]);
     expect(Math.max(...xs) - Math.min(...xs), 'width at the feed, m').toBeLessThanOrEqual(0.09);
   });
