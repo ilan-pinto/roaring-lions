@@ -2,7 +2,8 @@
  * GH-298 (S9a, GH-2842): no officer is on the Roar-coin shelf (lead, 30 Sep: an officer is earned or bought with
  * credits, never with coins), and until `OFFICERS_OPEN` no officer is on any shelf (S9b). The coin rule is judged on the
  * shipped officer types fed to the catalogue builder directly, `storeUnitsOf`, because `storeUnits` leaves them out while
- * the switch is closed. Every id and price below is a literal.
+ * the switch is closed. Every id is a literal. The prices are this file's own, so a new shipped price changes nothing
+ * here: tools/src/officers.test.ts holds the shipped ones.
  */
 import { describe, expect, it } from 'vitest';
 import { OFFICERS_OPEN, listedUnit, units } from '@lions/data';
@@ -14,7 +15,12 @@ import { emptyRoar, type RoarWallet } from './wallet';
 type UnitEntry = Parameters<typeof storeUnitsOf>[0][number];
 
 const OFFICERS = ['officer_infantry', 'officer_fires', 'officer_armour', 'officer_engineer'] as const;
-const shipped = (id: (typeof OFFICERS)[number]): UnitEntry => units[id];
+const PRICE = { officer_infantry: 1000, officer_fires: 2000, officer_armour: 3000, officer_engineer: 4000 } as const;
+/** The shipped officer, at this file's price. */
+function shipped(id: (typeof OFFICERS)[number]): UnitEntry {
+  const u = units[id] as unknown as { unlock?: { price?: number } };
+  return { ...u, unlock: { ...u.unlock, price: PRICE[id] } } as unknown as UnitEntry;
+}
 
 /** The same file with its `officer` block taken out: the control that proves a refusal is the filter's, not the price's. */
 function unOfficered(id: (typeof OFFICERS)[number]): UnitEntry {
@@ -51,13 +57,11 @@ describe('GH-298 S9b: no officer is in the Stores while OFFICERS_OPEN is false',
 
 describe('GH-298 S9a: officers are off the coin path', () => {
   it('reads all four officers as officers with a credit price (the fixture is what it claims)', () => {
-    const prices = OFFICERS.map((id) => {
-      const u = shipped(id) as unknown as { officer?: { branch: string }; unlock?: { price?: number } };
-      expect(u.officer).toBeDefined();
-      return u.unlock?.price;
-    });
-    // Literals from the unit files: 1200, 1500, 2400, 1800 credits.
-    expect(prices).toEqual([1200, 1500, 2400, 1800]);
+    for (const id of OFFICERS) {
+      const u = units[id] as unknown as { officer?: { branch: string }; unlock?: { price?: number } };
+      expect(u.officer, id).toBeDefined();
+      expect(u.unlock?.price, id).toBeGreaterThan(0);
+    }
   });
 
   it('keeps every officer in the catalogue, marked noCoins, and marks nothing else', () => {
@@ -74,10 +78,10 @@ describe('GH-298 S9a: officers are off the coin path', () => {
   it('puts no officer on the coin shelf: a credit price, no coin price, no Buy, against a wallet that could pay', () => {
     const { units: shelf } = storeItems(inputOf(OFFICERS.map(shipped)));
     expect(shelf.map((i) => [i.id, i.credits, i.coins])).toEqual([
-      ['officer_infantry', 1200, undefined],
-      ['officer_fires', 1500, undefined],
-      ['officer_armour', 2400, undefined],
-      ['officer_engineer', 1800, undefined],
+      ['officer_infantry', 1000, undefined],
+      ['officer_fires', 2000, undefined],
+      ['officer_armour', 3000, undefined],
+      ['officer_engineer', 4000, undefined],
     ]);
     for (const item of shelf) {
       expect(coinCost(item)).toBeNull();
@@ -93,10 +97,10 @@ describe('GH-298 S9a: officers are off the coin path', () => {
       expect(r.ok).toBe(false);
       expect(r.account).toBe(w);
     }
-    // 1200 credits is 120 coins (`coinPrice`: credits / 10, rounded up to a multiple of 10).
+    // 1000 credits is 100 coins (`coinPrice`: credits / 10, rounded up to a multiple of 10).
     const ok = buyWithCoins(input, rich(), { kind: 'unit', unitId: 'officer_infantry_plain' }, 7);
     expect(ok.ok).toBe(true);
-    expect(ok.account.coins.free).toBe(50_000 - 120);
+    expect(ok.account.coins.free).toBe(50_000 - 100);
   });
 
   it('refuses a coin Buy of a tier on a noCoins unit, on the card and in the purchase; the unmarked tier sells (the control)', () => {
