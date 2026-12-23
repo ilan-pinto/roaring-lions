@@ -417,7 +417,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   rally: { officer: 'int' }, // GH-298 (officers S5): the officer is named in its own field, never in `ids`
   assaultOrder: { officer: 'int', squads: 'ids' },
   digIn: { officer: 'int' },
-  demolish: { ids: 'ids', structure: 'int' },
+  demolish: { ids: 'ids', structure: 'int', mode: { opt: ['breach'] } },
   chargeTunnel: { ids: 'ids', tunnel: 'int' },
   defuse: { ids: 'ids', device: 'int' },
   enterTunnel: { ids: 'ids', tunnel: 'int' },
@@ -923,6 +923,19 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     const rounds = id < (self.count as number) ? (armed[typeIdx[id]].weapons[k & 1]?.magazine ?? 0) : 0;
     const load = rounds > 0 ? rounds : 0;
     if (stores[k] < 0 || stores[k] > load) throw new SnapshotRefused(`unit ${id}: ${stores[k]} rounds left in slot ${k & 1}, outside 0..${load}`);
+  }
+  // GH-3031: the breach columns. A mode is 0, 1 or 2, and a slot past the unit count holds none. `breachLive` is latched by the
+  // first accepted breach order and never cleared; with it false hash() does not fold `demoMode`, so a set byte would part two
+  // peers unseen (the officer columns' reason), and a world built without the option (`breachOpen`) refuses every breach
+  // order, so it can never have latched. A unit on a breach is alive or was (the order outlives nobody: stepDemolition skips
+  // the dead), so no order check is made on the dead.
+  const demoMode = self.demoMode as Uint8Array;
+  const breachLive = self.breachLive === true;
+  if (breachLive && self.breachOpen !== true) throw new SnapshotRefused('the snapshot holds a breach, this world does not take the order');
+  for (let i = 0; i < demoMode.length; i++) {
+    if (demoMode[i] > 2) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} is not 0, 1 or 2`);
+    if (demoMode[i] !== 0 && !breachLive) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} with breachLive false`);
+    if (demoMode[i] !== 0 && i >= (self.count as number)) throw new SnapshotRefused(`unit ${i}: a demolition mode past the unit count`);
   }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.

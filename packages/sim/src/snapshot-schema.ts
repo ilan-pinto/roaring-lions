@@ -487,6 +487,13 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // magazine, so the format pin moves by exactly these two rows.
   { name: 'storesLeft', cls: 'state', kind: typed('Int32Array', { capacityTimes: 2 }) },
   { name: 'storesLive', cls: 'state', kind: SCALAR },
+  // GH-3031 (the player's breach, S1), APPENDED: each unit's demolition mode (0 none, 1 on a breach order, 2 a demolisher held
+  // off automatic demolition since its last breach), the `breachLive` latch hash() reads the column behind (set by the first
+  // accepted breach order, never cleared), and `breachOpen`: whether this world takes the order at all (config: fixed by the
+  // constructor option, and a snapshot holding a breach is refused by a world built without it).
+  { name: 'demoMode', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'breachOpen', cls: 'config', kind: SCALAR },
+  { name: 'breachLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

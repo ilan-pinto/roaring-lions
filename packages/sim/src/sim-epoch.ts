@@ -191,6 +191,12 @@
 // old-mission saves were re-made. No golden pin moved (the columns join the hash only once a stop has been refused, which no pinned world
 // does), but a recorded order that ends or halts inside a standing hull now plays differently. Same promotion as GH-2962, so the epoch stays 11.
 // Epoch 11, fingerprint 963317529: REHEARSAL: gh2962-gh2990-one (GH-2962 and GH-2990: sepGoalCap, sepThru rows, the pass-through rule) merged on the 14-branch sum.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 963317529 } as const;
+// Epoch 11, fingerprint 3177059086: the player's breach (GH-3031 S1) ADDED `BREACH_WORLD_PIN` and one `tuning.ts` export (`BREACH_SECONDS`), and appended three
+// sim snapshot rows (`demoMode` and `breachLive`, state; `breachOpen`, config). The state rows are encoded on every world, so the snapshot schema digest moves and
+// refuses every epoch-10 save as `older_version`, and epoch 10 ships with the promotion before this lands: the epoch moves to 11. No existing pin moved: a world
+// takes the order only when built with the `breach` option, which no shipped world, room or other golden world sets, and every new read is behind `breachLive`.
+// The two old mission saves were re-made and read the epoch-10 pair's hashes.
+// Epoch 11, fingerprint 3491255581: REHEARSAL: GH-3031 S1 (the player's breach; BREACH_WORLD_PIN, demoMode / breachOpen / breachLive rows) merged on the sum with gh2962-gh2990-one.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3491255581 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

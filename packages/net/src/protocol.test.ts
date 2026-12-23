@@ -74,6 +74,15 @@ describe('parseClientMsg', () => {
       expect(JSON.stringify(parsed)).not.toContain('AAAA');
     }
   });
+  // Mutation: `mode` dropped and the rest kept (the order then reaches every seat as a plain demolition).
+  it('GH-3031: a breach is refused whole until its room gate exists; it is never rebuilt as a plain demolition', () => {
+    const cmd = (c: Record<string, unknown>): string => JSON.stringify({ t: 'cmd', seq: 0, cmd: c });
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode: 'breach' }))).toBeNull();
+    // Any value: the field's presence is the refusal, so a later mode is not let through as a demolition either.
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode: 'x' }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode: null }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2 }))).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'demolish', ids: [1], structure: 2 } });
+  });
   it('GH-698: an unload point is both coordinates, integers, or neither; anything else voids the order', () => {
     const parse = (cmd: Record<string, unknown>) => parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd }));
     expect(parse({ kind: 'unload', ids: [1], x: 65536, y: 131072 })).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'unload', ids: [1], x: 65536, y: 131072 } });

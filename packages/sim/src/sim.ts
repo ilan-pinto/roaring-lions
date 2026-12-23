@@ -270,6 +270,7 @@ import {
   DEVICE_EYE_RANGE_SQ,
   DEVICE_SEARCH_RANGE_SQ,
   DEVICE_HALT_RANGE_SQ,
+  BREACH_SECONDS,
   DEFUSE_SECONDS,
   DEFUSE_RANGE_SQ,
 } from './tuning';
@@ -363,6 +364,8 @@ export interface UnitTypeJson {
   abilities?: readonly string[];
   /** Seconds of held station to bring a building down. Absent = DEMO_SECONDS. */
   demolition_time_s?: number;
+  /** GH-3031: seconds of held station to blow a breach (the `breach` mode of `demolish`). Absent = BREACH_SECONDS. */
+  breach_time_s?: number;
   /** How this unit takes a building apart. Absent means `charges`.
    *  Schema-constrained to charges|blade; typed loosely because JSON module
    *  imports widen string literals — same reason as `mobility.domain`. */
@@ -764,6 +767,10 @@ export interface UnitType {
   canDemolish: boolean;
   /** Ticks of held station to bring a building down. Per unit since the D9. */
   demolitionTicks: number;
+  /** GH-3031: takes the `breach` mode of a `demolish` order (the ability `breach`). Never read on an automatic demolition. */
+  canBreach: boolean;
+  /** GH-3031: ticks of held station to blow a breach. */
+  breachTicks: number;
   /**
    * Grinds rather than setting charges: drains the building's structural HP
    * every tick it works, so the building crumbles as it goes and damage it has
@@ -1393,6 +1400,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     demolitionTicks: fx.toInt(
       fx.mul(fx.from(json.demolition_time_s ?? DEMO_SECONDS), fx.fromInt(TICKS_PER_SECOND)),
     ),
+    canBreach: abilities.includes('breach'),
+    breachTicks: fx.toInt(fx.mul(fx.from(json.breach_time_s ?? BREACH_SECONDS), fx.fromInt(TICKS_PER_SECOND))),
     bladeDemolition: json.demolition_method === 'blade',
     swarm: swarmFromJson(json),
     placed: placedChargeFromJson(json),
@@ -1609,7 +1618,7 @@ export type Command =
    * fine for a mosque: designating the structure is how the player takes
    * responsibility for a protected site, and the ROE bill that follows.
    */
-  | { kind: 'demolish'; ids: number[]; structure: number }
+  | { kind: 'demolish'; ids: number[]; structure: number; mode?: 'breach' }
   /**
    * Set a collapse charge on a tunnel route. The team walks to the nearest
    * spoil still showing on the surface and works there; the route must be
@@ -1867,6 +1876,8 @@ export type SimEvent =
   | { kind: 'revealed'; tick: number; side: number; count: number }
   | { kind: 'structureHit'; tick: number; structure: number; by: number; damage: Fx; hpLeft: Fx }
   | { kind: 'structureDestroyed'; tick: number; structure: number; by: number }
+  /** GH-3031: a breach charge fired on `structure`, set by unit `by`. The building stands. */
+  | { kind: 'structureBreached'; tick: number; structure: number; by: number }
   /** GH-1438 E1: gate `structure` finished swinging open: its tiles are passable from this tick. */
   | { kind: 'gateOpened'; tick: number; structure: number }
   /** GH-1438 E1: gate `structure` finished swinging shut: its tiles are blocked from this tick. */
@@ -2004,7 +2015,7 @@ export type SimEvent =
  */
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
-  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
+  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'structureBreached', 'gateOpened', 'gateClosed', 'garrison',
   'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'repaired', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
@@ -2055,6 +2066,9 @@ export interface SimConfig {
    *  config. Absent: `[true, false]`, single-player's rule. Side 2 (civilians)
    *  is never human-held. Not hashed (R-2). */
   humanHeld?: readonly [boolean, boolean];
+  /** GH-3031: whether this world takes the `breach` mode of `demolish`. Absent: false, and such an order is refused
+   *  whole. Fixed for the world's life. Not hashed. */
+  breach?: boolean;
 }
 
 /** Read-only detection factors for one observer→target pair (debug overlay). */
@@ -2234,6 +2248,13 @@ interface DetectionScan {
   all: boolean;
 }
 const DET_SCAN = new WeakMap<object, DetectionScan>();
+
+/** GH-3031: `demoMode`, one byte a unit. Written on every accepted `demolish`, so an old mode never sticks. */
+const DEMO_MODE_NONE = 0;
+/** On a breach order (the `breach` mode of `demolish`). */
+const DEMO_MODE_BREACH = 1;
+/** A demolisher that has breached: no automatic demolition until the player's next order (design section 8, trap 2). */
+const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
   readonly width: number;
@@ -2627,6 +2648,9 @@ export class Sim {
   private readonly braceClock: Int32Array;
   private readonly demoTicks: Int32Array;
   private readonly demoTarget: Int32Array;
+  /** GH-3031: 0 = no breach, 1 = this unit's `demolishOrder` is a breach, 2 = a demolisher held off the automatic
+   *  demolition since a breach of its ended (`endBreachHeld`). Written on every accepted `demolish`. */
+  private readonly demoMode: Uint8Array;
   /**
    * Structure the player explicitly designated for demolition, -1 when none.
    *
@@ -3181,6 +3205,10 @@ export class Sim {
 
   /** 1 = a person holds that side; index 2 (civilians) stays 0. */
   private readonly humanHeldBySide = new Uint8Array(3);
+  /** GH-3031: this world takes breach orders (`SimConfig.breach`). */
+  private readonly breachOpen: boolean;
+  /** GH-3031: set by the first accepted breach order; every breach read and the hash fold sit behind it. */
+  private breachLive = false;
 
   constructor(config: SimConfig) {
     const held = config.humanHeld ?? [true, false];
@@ -3189,6 +3217,7 @@ export class Sim {
     }
     this.humanHeldBySide[0] = held[0] ? 1 : 0;
     this.humanHeldBySide[1] = held[1] ? 1 : 0;
+    this.breachOpen = config.breach === true;
     this.width = config.width;
     this.height = config.height;
     this.capacity = config.capacity;
@@ -3313,6 +3342,7 @@ export class Sim {
     this.braceClock = new Int32Array(n);
     this.demoTicks = new Int32Array(n);
     this.demoTarget = new Int32Array(n).fill(-1);
+    this.demoMode = new Uint8Array(n);
     this.demolishOrder = new Int32Array(n).fill(-1);
     this.chargeOrder = new Int32Array(n).fill(-1);
     this.chargeTicks = new Int32Array(n);
@@ -4802,6 +4832,7 @@ export class Sim {
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
+    this.breachOrderEnds(id); // GH-3031
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
     this.defuseOrder[id] = -1;
@@ -5144,6 +5175,7 @@ export class Sim {
     this.boardGoal[unitId] = -1;
     this.garrisonGoal[unitId] = -1;
     this.demolishOrder[unitId] = -1;
+    this.breachOrderEnds(unitId); // GH-3031
     this.demoTicks[unitId] = 0;
     this.demoTarget[unitId] = -1;
     this.chargeOrder[unitId] = -1;
@@ -5299,7 +5331,9 @@ export class Sim {
       return 1 - this.stHp[s] / max;
     }
     // GH-298 (officers S3): against the ticks this job takes now, an engineer officer's work rate included.
-    return this.demoTicks[id] / (this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[id]) : type.demolitionTicks);
+    // GH-3031: a breach is measured against its own time, not the demolition's.
+    const need = this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH ? type.breachTicks : type.demolitionTicks;
+    return this.demoTicks[id] / (this.officerLive ? workTicks(need, this.auraWorkRate[id]) : need);
   }
 
   /** Fraction of a tunnel charge set, 0..1 — ticks worked over ticks needed,
@@ -6899,6 +6933,7 @@ export class Sim {
       // otherwise the designation survives the player changing their mind
       // and fires again the moment the unit next halts near that building.
       this.demolishOrder[id] = -1;
+      this.breachOrderEnds(id); // GH-3031
       // A charge designation dies with the same change of mind, or the
       // team quietly resumes the countdown the next time it halts within
       // reach of that route's spoil.
@@ -7486,6 +7521,9 @@ export class Sim {
       // GH-976 (R0.5): the first statement. A command that could damage, or take a unit off the board, is dropped
       // while a set-up is active, before any side effect (the containment filter below writes columns).
       if (this.setupLive && this.setupActive && SETUP_REFUSED_KINDS.has(cmd.kind)) continue;
+      // GH-3031: a breach in a world that does not take one is refused WHOLE, before any side effect (never run as a
+      // plain demolition, which would level the building).
+      if (cmd.kind === 'demolish' && cmd.mode !== undefined && (cmd.mode !== 'breach' || !this.breachOpen)) continue;
       if (cmd.kind === 'setupReady') {
         this.applySetupReady(cmd.side);
         continue;
@@ -7733,11 +7771,25 @@ export class Sim {
         // of an adjacent-open-tile arrival) still aim at the real target.
         const dtx = fx.toInt(gx);
         const dty = fx.toInt(gy);
+        const breach = cmd.mode === 'breach';
+        if (breach) {
+          // GH-3031 (design section 2.1): refused whole on a gate, an unfinished work, and a building with no seats.
+          // `demolish` still handles those.
+          const st = this.structureTypes[this.stTypeIdx[s]];
+          if (st.gate !== null || this.stProgress[s] < ONE || (!st.perTile && st.garrisonSlots === 0)) continue;
+        }
         for (const id of cmd.ids) {
           if (this.alive[id] === 0 || this.routed[id] === 1) continue;
-          if (!this.unitTypes[this.typeIdx[id]].canDemolish) continue;
+          // Nor the side's own structure (a work it owns, or its camp): per id, by the id's side.
+          if (breach && (this.stOwner[s] === this.side[id] || this.stProducesFor[s] === this.side[id])) continue;
+          // GH-3031: a breach is filtered on `canBreach`, never on `canDemolish` (a breacher that is no demolisher must not
+          // gain the automatic demolition by taking this order).
+          if (breach ? !this.unitTypes[this.typeIdx[id]].canBreach : !this.unitTypes[this.typeIdx[id]].canDemolish) continue;
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
           this.demolishOrder[id] = s;
+          // Written on EVERY accepted demolish, so an old mode never sticks to the next order.
+          this.demoMode[id] = breach ? DEMO_MODE_BREACH : DEMO_MODE_NONE;
+          if (breach) this.breachLive = true;
           // A fresh designation restarts the clock: charges laid against the
           // last building do not carry over to this one.
           this.demoTicks[id] = 0;
@@ -7811,6 +7863,7 @@ export class Sim {
           // A fresh designation restarts the clock, demolish's rule.
           this.chargeTicks[id] = 0;
           this.demolishOrder[id] = -1;
+          this.breachOrderEnds(id); // GH-3031
           this.defuseOrder[id] = -1; // GH-7 S3
           this.defuseTicks[id] = 0;
           // Walk to the nearest tile of the route itself. A route has no
@@ -7872,6 +7925,7 @@ export class Sim {
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
           this.demolishOrder[id] = -1;
+          this.breachOrderEnds(id); // GH-3031
           this.wpCount[id] = 0;
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
@@ -7941,6 +7995,7 @@ export class Sim {
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
           this.demolishOrder[id] = -1;
+          this.breachOrderEnds(id); // GH-3031
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
           this.defuseOrder[id] = -1;
@@ -8011,6 +8066,7 @@ export class Sim {
           if (this.garrisonedIn[id] >= 0 || this.carriedBy[id] >= 0) continue; // the building or the vehicle is the hold (D2)
           this.defuseOrder[id] = -1; // GH-7 S3: a held stance is not a defuse
           this.defuseTicks[id] = 0;
+          this.breachStops(id); // GH-3031: nor a breach
           this.haltUnit(id);
           this.haltAir(id);
           if (cmd.stance === 'ambush') this.setAmbush(id, cmd.radius ?? AMBUSH_RADIUS_DEFAULT);
@@ -8023,6 +8079,9 @@ export class Sim {
           // not take its designation away (and the team working that device is exempt from it anyway).
           this.defuseOrder[id] = -1;
           this.defuseTicks[id] = 0;
+          // GH-3031: and a breach, or a halted team still blows the charge and is billed for it. Not in haltUnit, for the
+          // defuse's reason; a plain demolition is left standing on purpose (haltUnit).
+          if (id >= 0 && id < this.count) this.breachStops(id);
           this.haltUnit(id);
           this.haltAir(id);
         }
@@ -8519,6 +8578,10 @@ export class Sim {
     if (this.garrisonedIn[target] >= 0 || this.carriedBy[target] >= 0 || this.tunnelIn[target] >= 0) {
       return { kind: 'noSolution' };
     }
+    // GH-3031, dead ground: the skip `engageable` makes, so the panel never offers the shot.
+    if (this.breachLive && this.garrisonedIn[shooter] >= 0 && this.demoMode[target] === DEMO_MODE_BREACH && this.demoTarget[target] === this.garrisonedIn[shooter]) {
+      return { kind: 'noSolution' };
+    }
     if (this.contact[sSide * cap + target] < IDENTIFIED_AT) return { kind: 'unidentified' };
 
     const tx = this.posX[target];
@@ -8737,6 +8800,7 @@ export class Sim {
       this.boardGoal[id] = -1;
       this.garrisonGoal[id] = -1;
       this.demolishOrder[id] = -1;
+      this.breachOrderEnds(id); // GH-3031
       this.demoTicks[id] = 0;
       this.demoTarget[id] = -1;
       this.chargeOrder[id] = -1;
@@ -9466,6 +9530,9 @@ export class Sim {
     // and taking it down is the only way to reach them. A tunnel is the same
     // idea a third time — the earth is in the way, and Yahalom is the way in.
     if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) return false;
+    // GH-3031, dead ground: the men inside a building cannot fire at a team while its breach clock runs on THAT building
+    // (`demoTarget` is set only while the team is stopped in reach, not pinned). Every other enemy can.
+    if (this.breachLive && this.garrisonedIn[shooter] >= 0 && this.demoMode[t] === DEMO_MODE_BREACH && this.demoTarget[t] === this.garrisonedIn[shooter]) return false;
     if (this.contact[sSide * this.capacity + t] < IDENTIFIED_AT) return false;
     // A weapon that cannot elevate does not get to pick a target it could
     // never hit. Filtered here rather than at the hit roll so the shooter
@@ -9872,6 +9939,168 @@ export class Sim {
     return false;
   }
 
+  /** GH-3031: unit `i`'s breach order is over, and nothing holds the unit. */
+  private endBreach(i: number): void {
+    this.demolishOrder[i] = -1;
+    this.demoMode[i] = DEMO_MODE_NONE;
+    this.demoTicks[i] = 0;
+    this.demoTarget[i] = -1;
+  }
+
+  /**
+   * GH-3031: unit `i`'s breach is over and it STAYS where the breach was: the charge fired, there was nothing to breach,
+   * the building fell to someone else, the unit broke, or the player stopped it (`halt`, a held stance). A demolisher
+   * is then held off the automatic demolition (`DEMO_MODE_BREACHED`) until an order sends it somewhere: without the hold a
+   * demo squad whose breach ended would level, one demolition time later and at the full price, the very house the
+   * player ordered left standing (design section 8, trap 2). A unit that is no demolisher has no automatic demolition to
+   * be held off, and keeps mode 0.
+   */
+  private endBreachHeld(i: number): void {
+    this.endBreach(i);
+    if (this.unitTypes[this.typeIdx[i]].canDemolish) this.demoMode[i] = DEMO_MODE_BREACHED;
+  }
+
+  /**
+   * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
+   * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
+   * order that clears `demolishOrder`, and by `garrison` and `load`, which leave a plain demolition standing. Reads
+   * nothing in a world that never took a breach.
+   */
+  private breachOrderEnds(id: number): void {
+    if (!this.breachLive) return;
+    const m = this.demoMode[id];
+    if (m === DEMO_MODE_BREACH) this.endBreach(id);
+    else if (m !== DEMO_MODE_NONE) this.demoMode[id] = DEMO_MODE_NONE;
+  }
+
+  /**
+   * GH-3031: `halt` or a held stance reached unit `id`: it stays where it is. A breach it was on is over (a halted team
+   * must not blow the charge), and a demolisher is HELD, not released: the player who stops a breach, or a squad standing
+   * at a house it breached, has not asked for the house to come down. Only an order that moves the unit releases the hold.
+   */
+  private breachStops(id: number): void {
+    if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
+  }
+
+  /** GH-3031: is a living man of another fighting side inside structure `s`? */
+  private enemyInside(s: number, side: number): boolean {
+    if (this.stOccupants[s] === 0) return false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 1 && this.garrisonedIn[i] === s && this.side[i] !== side && this.side[i] <= 1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-3031 (design section 4): where the men inside come out when `s` is breached by a team at (px, py). The open foot
+   * tile touching the footprint, corners included, FARTHEST from the team; a tie goes to the lower tile index (the scan
+   * is in ascending index and takes a strictly greater distance). -1 when no such tile exists. Not `exitTile`: ordinary
+   * exits do not move. The scan is the bounding box grown by one, and each tile is then tested against the footprint
+   * itself: on an L-shaped house the box alone offers a corner tiles away from any wall.
+   */
+  private breachExitTile(s: number, px: Fx, py: Fx): number {
+    const w = this.width;
+    let best = -1;
+    let bestSq = -1;
+    for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
+      for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
+        if (x < 0 || y < 0 || x >= w || y >= this.height) continue;
+        if (this.blocked[y * w + x] !== 0) continue;
+        if (!this.touchesStructure(s, x, y)) continue;
+        const d = distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), px), fx.sub(fx.add(fx.fromInt(y), HALF), py));
+        if (d > bestSq) {
+          bestSq = d;
+          best = y * w + x;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** GH-3031: is tile (x, y) one of the eight around a tile of structure `s`? */
+  private touchesStructure(s: number, x: number, y: number): boolean {
+    const w = this.width;
+    for (let ny = y - 1; ny <= y + 1; ny++) {
+      if (ny < 0 || ny >= this.height) continue;
+      for (let nx = x - 1; nx <= x + 1; nx++) {
+        if (nx < 0 || nx >= w) continue;
+        if (this.structureOfTile[ny * w + nx] === s) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * GH-3031 (design sections 2.1, 3 and 4): team `i`'s charge fires on `s`, a building with seats. The building stands.
+   * Every living man of another fighting side inside is put out on the far side, broken (suppression to the cap with the
+   * team as its source, pinned, routed), and takes no damage; with no open tile beside the building he stays inside,
+   * pinned. Men of those sides walking to it, or waiting at its door, lose that order. Every breach order of the team's
+   * side on this building ends, and each of those teams is given today's `garrison` order when the men came out.
+   * One `structureBreached` event, whatever the number of teams.
+   */
+  private fireBreach(i: number, s: number): void {
+    const mySide = this.side[i];
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const out = this.breachExitTile(s, px, py);
+    for (let j = 0; j < this.count; j++) {
+      if (this.alive[j] === 0 || this.side[j] === mySide || this.side[j] > 1) continue;
+      if (this.garrisonGoal[j] === s && this.garrisonedIn[j] < 0) {
+        // On his way in, or waiting at the door: he would step in on the next tick. He stops where he is, unless he had
+        // already broken on the way (a rout keeps its garrison goal): a fleeing man is left to flee.
+        this.garrisonGoal[j] = -1;
+        if (this.routed[j] === 0) {
+          this.moving[j] = 0;
+          this.fieldRef[j] = -1;
+        }
+        continue;
+      }
+      if (this.garrisonedIn[j] !== s) continue;
+      this.suppression[j] = SUPP_CAP;
+      this.suppFromX[j] = px;
+      this.suppFromY[j] = py;
+      this.suppFromSet[j] = 1;
+      if (this.pinned[j] === 0) {
+        this.pinned[j] = 1;
+        this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: j });
+      }
+      if (out < 0) continue;
+      this.garrisonedIn[j] = -1;
+      if (this.stOccupants[s] > 0) this.stOccupants[s]--;
+      const ox = out % this.width;
+      this.posX[j] = fx.add(fx.fromInt(ox), HALF);
+      this.posY[j] = fx.add(fx.fromInt((out - ox) / this.width), HALF);
+      this.pendingEvents.push({ kind: 'garrison', tick: this.tickCount, entity: j, structure: s, entered: false });
+      // He is sent running from where he now stands, whether or not he had already broken inside: a man who broke in
+      // there never left (a rout moves nobody out of a building), and the flight he was given then was measured from the
+      // middle of the house, so it can point through the team. Only the flag and its event are one-shot.
+      const broke = this.routed[j] === 0;
+      if (broke) {
+        this.routed[j] = 1;
+        if (this.fmLive) this.fmForget(j);
+      }
+      this.startRout(j);
+      if (broke) this.pendingEvents.push({ kind: 'routed', tick: this.tickCount, entity: j });
+    }
+    for (let j = 0; j < this.count; j++) {
+      if (this.alive[j] === 0 || this.side[j] !== mySide) continue;
+      if (this.demoMode[j] !== DEMO_MODE_BREACH || this.demolishOrder[j] !== s) continue;
+      this.endBreach(j);
+      if (out >= 0 && this.canGarrisonOrder(j)) {
+        this.sendToGarrison(j, s, false);
+      } else {
+        // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
+        // its goal is the middle of a standing house, which it would walk at for ever.
+        this.moving[j] = 0;
+        this.fieldRef[j] = -1;
+      }
+      // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
+      // neighbour until an order sends it elsewhere (design section 8, trap 2).
+      if (this.unitTypes[this.typeIdx[j]].canDemolish) this.demoMode[j] = DEMO_MODE_BREACHED;
+    }
+    this.pendingEvents.push({ kind: 'structureBreached', tick: this.tickCount, structure: s, by: i });
+  }
+
   /**
    * Break and run (GDD 5.5a, "away from fire"). The direction, in order:
    *
@@ -9899,6 +10128,9 @@ export class Sim {
     // GH-7 S3: nor a defuse (else a rallied team within reach would restart its clock unordered).
     this.defuseOrder[i] = -1;
     this.defuseTicks[i] = 0;
+    // GH-3031: nor a breach, for the same reason, and a demolisher is held (a squad that rallies beside the house must not
+    // level it). A plain demolition keeps today's behaviour.
+    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH) this.endBreachHeld(i);
     const mySide = this.side[i];
     let nx = 0;
     let ny = 0;
@@ -11848,6 +12080,7 @@ export class Sim {
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
+    this.breachOrderEnds(id); // GH-3031
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
     this.defuseOrder[id] = -1;
@@ -13786,6 +14019,7 @@ export class Sim {
     this.boardGoal[id] = -1; // a garrison order replaces a pending `load`, as move, halt and attack do
     this.defuseOrder[id] = -1; // GH-7 S3: and a defuse (a team inside cannot work a device outside)
     this.defuseTicks[id] = 0;
+    this.breachOrderEnds(id); // GH-3031: and a breach (a plain demolition keeps today's behaviour)
     const gx = this.stCx[s];
     const gy = this.stCy[s];
     this.garrisonGoal[id] = s;
@@ -13980,6 +14214,7 @@ export class Sim {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.defuseOrder[id] = -1; // GH-7 S3: boarding ends a defuse (nobody works a device from inside a hull)
     this.defuseTicks[id] = 0;
+    this.breachOrderEnds(id); // GH-3031: and a breach
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -14167,7 +14402,9 @@ export class Sim {
       // by definition and would quietly raze the shed above its route.
       if (this.tunnelIn[i] >= 0) continue;
       const type = this.unitTypes[this.typeIdx[i]];
-      if (!type.canDemolish) continue;
+      // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
+      const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
+      if (!type.canDemolish && !breaching) continue;
       // GH-976 (R0.5): weapons tight. No charge is set before the bell, wherever the team halts.
       if (tight) {
         this.demoTicks[i] = 0;
@@ -14207,6 +14444,13 @@ export class Sim {
       // the order has been carried out and must not latch onto a neighbour.
       const ordered = this.demolishOrder[i];
       if (ordered >= 0 && this.stAlive[ordered] === 0) this.demolishOrder[i] = -1;
+      // GH-3031: a breach whose building is gone, or whose order was cleared elsewhere, is over. It never falls through
+      // to the automatic search below, on this tick or (a demolisher is held) on a later one: that search would level
+      // whatever stands beside the team.
+      if (breaching && this.demolishOrder[i] < 0) {
+        this.endBreachHeld(i);
+        continue;
+      }
 
       let best = -1;
       if (this.demolishOrder[i] >= 0) {
@@ -14217,9 +14461,19 @@ export class Sim {
         // so if it is still walking, `best` simply stays -1.
         const s = this.demolishOrder[i];
         const blocked = this.stOccupants[s] > 0 && this.friendlyInside(s, this.side[i]);
-        if (!blocked && this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ) {
+        const inReach = this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ;
+        // GH-3031: a building with no enemy inside has nothing to breach. The order ends with no charge and no cost, at
+        // the wall (never on the walk, where the team cannot know) and on any tick of the clock.
+        if (breaching && inReach && !this.structureTypes[this.stTypeIdx[s]].perTile && !this.enemyInside(s, this.side[i])) {
+          this.endBreachHeld(i);
+          continue;
+        }
+        if (!blocked && inReach) {
           best = s;
         }
+      } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
+        // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until the
+        // player's next order releases it (`breachOrderEnds`).
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
@@ -14273,11 +14527,20 @@ export class Sim {
       // GH-298 (officers S3): under an engineer officer's work site the job takes fewer ticks; the blade's per-tick
       // bite below divides by the same count, so the total is unchanged. E6's placed charge is set in this branch, so it
       // inherits the rate with no code of its own.
-      const demoNeed = this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[i]) : type.demolitionTicks;
+      const baseNeed = breaching ? type.breachTicks : type.demolitionTicks;
+      const demoNeed = this.officerLive ? workTicks(baseNeed, this.auraWorkRate[i]) : baseNeed;
       if (++this.demoTicks[i] >= demoNeed) {
         this.demoTicks[i] = 0;
         this.demoTarget[i] = -1;
-        if (type.placed !== null) {
+        if (breaching && !this.structureTypes[this.stTypeIdx[best]].perTile) {
+          // GH-3031: the charge fires and the building stands. Every breach order on it is done.
+          this.fireBreach(i, best);
+        } else if (breaching) {
+          // A wall, fence or barrier: the tile falls, as a demolition's does (design section 3.2). The order is done, and a
+          // demolisher is held off the automatic search as after any breach (the fence beside the gap is not next).
+          this.endBreachHeld(i);
+          this.destroyStructure(best, i);
+        } else if (type.placed !== null) {
           // The charge is SET, not the building taken: it falls when the fuse runs out
           // (stepCharges). The order is done, and the carrier backs away on its own.
           this.setPlacedCharge(best, i, type.placed);
@@ -14286,7 +14549,7 @@ export class Sim {
         } else {
           this.destroyStructure(best, i);
         }
-      } else if (type.bladeDemolition) {
+      } else if (type.bladeDemolition && !breaching) {
         // A blade takes a bite of the building every tick it works, so the
         // thing visibly comes apart and damage it has already taken counts.
         // Scaled to maxHp rather than remaining HP: a fresh building still
@@ -17365,6 +17628,7 @@ export class Sim {
     h = hashArray(h, this.demoTicks);
     h = hashArray(h, this.demoTarget);
     h = hashArray(h, this.demolishOrder);
+    if (this.breachLive) h = hashArray(h, this.demoMode); // GH-3031: a world with no breach order keeps its hash
     h = hashWord(h, this.structureCount_);
     h = hashArray(h, this.stAlive);
     h = hashArray(h, this.stHp);

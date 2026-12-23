@@ -773,3 +773,10 @@ export const DEFUSE_SECONDS = 15;
 /** A `defuse` team works a device from within this, in tile² (Q16.16): 1 tile. Wider than the 0.75-tile trigger radius of the
  *  first device type, so a team stopped on the first tick it is within reach is never on top of it. */
 export const DEFUSE_RANGE_SQ = 65536; // 1.0
+
+// --- GH-3031: the player's breach (the `breach` mode of `demolish`) ----------------------------------------------------------
+/** Seconds of held station to blow a breach when a `breach` unit's type authors no `breach_time_s`. The lead's ruling of
+ *  22 Dec 2026: 5, not the design's 3 for the Breach Team. Measured over 20 seeds an arm: at 3 s a house watched by a second
+ *  squad still fell to the team in 20 of 20 in five of six placements; at 5 s in 0 to 2 of 20 in four of them. An unwatched
+ *  house behind smoke is 20 of 20 at either. A plain number of seconds, as DEFUSE_SECONDS: converted to ticks at load. */
+export const BREACH_SECONDS = 5;
