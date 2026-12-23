@@ -776,6 +776,7 @@ import {
   type MeshWreck,
   type MeshDeathEnv,
 } from './units/mesh-death';
+import { deathPickFor } from './units/death-posture';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
@@ -11708,7 +11709,11 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(entity);
       } else {
         const kx = this.killerX[id];
-        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
+        // GH-3095: a crew killed at its weapon falls from there, if its file has a death for it (`unitDepth` still holds its last pose).
+        const variants = this.infantryTemplates(entity.typeId, st.side[id]);
+        const says = variants && pickMeshVariant(variants, id).deathByPosture;
+        const pick = deathPickFor(id, new Set(entity.actions.keys()), says, this.unitDepth[id]);
+        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] }, pick);
         this.meshDying.push(dying);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
@@ -13985,6 +13990,7 @@ export class ThreeRenderer implements Renderer {
       at: { x, y, z, yaw },
       away: [ax, az],
       push: ragdollPushForKill(this.killerWeapon[id]),
+      pick: dying.pick,
       handle: dying,
     };
   }

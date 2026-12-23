@@ -12,7 +12,7 @@ import { concealFigures } from '../units/squad-rig';
 import { MS_PER_TICK } from '../decal-maths';
 import { METRES_PER_TILE as METRES } from '../units/squad-motion';
 import type { Rapier } from './rapier';
-import { HANDOFF_MS, buildFigures, drawnFigureRoots, groundPatch, writePose } from './ragdoll-rig';
+import { HANDOFF_MS, buildFigures, drawnFigureRoots, groundPatch, holdStanding, writePose } from './ragdoll-rig';
 import { MAX_STEPS, POSE_STRIDE, RagdollIncident } from './ragdoll-world';
 
 /** What a GLB mesh is, by its name in the file: the man, what he wears, or what he carries. */
@@ -79,6 +79,7 @@ export function settle(R: Rapier, t: MeshUnitTemplate, typeId: string, raw: THRE
   const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(at.x, at.z, () => 0), boxes: [] });
   inc.advanceTo(t0 + 5_000);
   writePose(driver, inc.poseAt(t0 + 5_000, new Float64Array(inc.bodyCount * POSE_STRIDE)));
+  holdStanding(driver, e.root, 1);
   e.root.updateMatrixWorld(true);
   const reach = extents(e.root, raw);
   return {

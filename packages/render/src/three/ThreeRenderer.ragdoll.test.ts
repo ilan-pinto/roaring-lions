@@ -389,3 +389,60 @@ describe('a dying man is drawn once (GH-2960)', () => {
     w.r.dispose();
   }, 60_000);
 });
+
+describe('a crew killed at its weapon falls from there (GH-3095)', () => {
+  /** The squad's file with a second death, and (or not) the field that says which posture plays which. */
+  async function crew(says: object | null): Promise<MeshUnitTemplate> {
+    const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/inf_squad.glb`));
+    for (const name of ['fall', 'wreck']) {
+      const alt = gltf.animations.find((c) => c.name === name)!.clone();
+      alt.name = `${name}Alt`;
+      gltf.animations.push(alt);
+    }
+    if (says) gltf.scene.userData = { ...gltf.scene.userData, rl_death_by_posture: says };
+    return buildMeshUnitTemplate(gltf, 'kdf', 'crew.glb');
+  }
+  const SAYS = { deployed: ['fall', 'wreck'], carried: ['fallAlt', 'wreckAlt'] };
+  const OTHER_WAY = { deployed: ['fallAlt', 'wreckAlt'], carried: ['fall', 'wreck'] };
+
+  /** The death played, the one the ragdoll was handed, and the corpse left with the ragdolls off. */
+  async function dies(says: object | null, depth: number) {
+    const mesh = await crew(says);
+    const out: unknown[] = [];
+    const OFF: RenderQuality = { ...ON, physics: { ragdolls: 0 } };
+    for (const quality of [ON, OFF]) {
+      const w = await world(quality, mesh);
+      const sys = (w.p as unknown as { ragdolls: { claim(d: { pick?: unknown }): boolean } }).ragdolls;
+      const claim = vi.spyOn(sys, 'claim');
+      tick(w.sim, w.r, 1);
+      const depths = (w.r as unknown as { unitDepth: Float64Array }).unitDepth;
+      w.sim.debugKill(w.victim);
+      depths[w.victim] = depth;
+      tick(w.sim, w.r, 1);
+      const d = w.p.meshDying[0];
+      out.push(d.entity.currentClip);
+      if (quality === ON) out.push((claim.mock.calls[0][0] as { pick?: unknown }).pick);
+      else {
+        for (let i = 0; i < 60 && w.p.meshDying.length > 0; i++) tick(w.sim, w.r, 1);
+        out.push(d.entity.currentClip);
+      }
+      w.r.dispose();
+    }
+    return out;
+  }
+  const MAIN = ['fall', { fall: 'fall', wreck: 'wreck' }, 'fall', 'wreck'];
+  const ALT = ['fallAlt', { fall: 'fallAlt', wreck: 'wreckAlt' }, 'fallAlt', 'wreckAlt'];
+
+  it('plays, hands the ragdoll and leaves the death its file names for the posture it was killed in', async () => {
+    expect(await dies(SAYS, 1)).toEqual(MAIN);
+    expect(await dies(SAYS, 0)).toEqual(ALT);
+    expect(await dies(OTHER_WAY, 1)).toEqual(ALT);
+    expect(await dies(OTHER_WAY, 0)).toEqual(MAIN);
+  }, 60_000);
+
+  it('takes no notice of posture when the file says nothing', async () => {
+    const down = await dies(null, 1);
+    expect(down).toEqual(await dies(null, 0));
+    expect([MAIN, ALT]).toContainEqual(down);
+  }, 60_000);
+});

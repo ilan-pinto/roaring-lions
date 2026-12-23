@@ -154,7 +154,7 @@ import { carryTeamMark } from './team-mask';
 import { carryRoleMerge } from './role-merge';
 import { carrySunGlint, stripSunGlint } from './sun-glint';
 import { carryCivilianHue } from './civilian-hue';
-import { pickDeathClips } from './mesh-anim';
+import { pickDeathClips, type DeathClipPick } from './mesh-anim';
 import { legacyOf, recordLegacyBase } from '../twin-identity';
 
 /** GH-943 P3 (T1): queues a subtree for node adoption (`ThreeRenderer.queueNodeAdoption`, a no-op on legacy). */
@@ -312,6 +312,8 @@ export interface KillerRef {
 export interface DyingMeshUnit {
   readonly entity: MeshUnitEntity;
   readonly entityId: number;
+  /** The fall and the corpse, picked once at the kill: the wreck and a ragdoll both read this one. */
+  readonly pick: DeathClipPick;
   t: number;
   readonly baseWorldY: number;
   swaps: readonly MeshFadeSwap[];
@@ -475,7 +477,7 @@ export function yawCorpseRoots(entity: MeshUnitEntity, state: ToppleState): void
  *  `cut` forces a one-frame switch (the topple's swap, D5); otherwise D2
  *  decides. */
 function startWreck(d: DyingMeshUnit, cut: boolean): void {
-  const pick = pickDeathClips(d.entityId, new Set(d.entity.actions.keys()));
+  const pick = d.pick;
   applyMeshClip(d.entity, pick.wreck, { once: true, cut });
   d.wreckAction = d.entity.actions.get(pick.wreck) ?? null;
   d.phase = 'settling';
@@ -522,17 +524,21 @@ function beginFadePhase(d: DyingMeshUnit, adopt: AdoptQueue | undefined): void {
  *  which is what makes the per-entity fall/wreck pick (`pickDeathClips`)
  *  vary entity to entity rather than picking the same corpse for every body
  *  in a mission. `killer` is threaded through for the topple direction (D5)
- *  and otherwise unused here. */
-export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, killer: KillerRef | null = null): DyingMeshUnit {
+ *  and otherwise unused here. `chosen` is the death the team's file asks for by posture (`units/death-posture.ts`);
+ *  without it the pick is by entity id. */
+export function beginMeshDeath(
+  entity: MeshUnitEntity, entityId: number = 0, killer: KillerRef | null = null, chosen?: DeathClipPick
+): DyingMeshUnit {
   // GH-2869: the glint ends at the KILL, not at the settle. A falling figure's weapon swings through every angle, and a pose that
   // lines it up with the sun lit the GH-1361 lobe past 1.0 into bloom mid-fall. The settle's own strip (`pushMeshWreck`) stays,
   // and is a no-op on a root stripped here. Only this entity's meshes change: a living figure sharing the source keeps its glint.
   stripSunGlint(entity.root);
   const available = new Set(entity.actions.keys());
-  const pick = pickDeathClips(entityId, available);
+  const pick = chosen ?? pickDeathClips(entityId, available);
   const base = {
     entity,
     entityId,
+    pick,
     t: 0,
     baseWorldY: entity.root.position.y,
     swaps: [] as readonly MeshFadeSwap[],
