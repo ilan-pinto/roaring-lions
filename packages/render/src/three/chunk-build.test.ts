@@ -28,6 +28,7 @@ import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer
 import { chunkCount, chunkGridFor, chunksTouching, orderChunksByPriority, sliceChunk, type ChunkGrid } from './terrain/chunks';
 import { wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import { srgbToLinearByte, toGeometry } from './terrain/mesh';
+import { toneWork } from './terrain/tones';
 import type { MeshData } from './terrain/types';
 
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -556,4 +557,30 @@ describe('a graphics context that comes back re-emits the chunks from the inputs
     expect(() => renderer.render(scene, cam)).not.toThrow();
     expect(renderer.info.render.triangles).toBe(tris);
   }, 120_000);
+});
+
+// GH-3100: a collapse cuts a 32x32 chunk again on the frame a house falls, and that cut used to parse about 390,000 colour
+// strings and run about 5,800 palette searches (the same hundred questions, tile after tile): most of its 60 ms. A count,
+// not a clock: the machine this runs on is shared. The count is read AFTER a full build, which is when a collapse cuts in
+// the game too, so it says what a cut costs on a loaded map, not what the first build of a map asks (117 parses and 46
+// searches on long_crest, read once by hand on 23 Dec 2026).
+describe('a chunk cut on a built map asks the tone module almost nothing (GH-3100)', () => {
+  it('milh_flats_l, after a full build: every chunk of both layers parses and searches under 2,000 colours in all, and none when cut again', () => {
+    const r = rig('milh_flats_l');
+    const grid = chunkGridFor(r.width, r.height, 'ground') as ChunkGrid;
+    const fresh = r.build(null, 'chunks');
+    const sources = [fresh.state.groundSource, fresh.state.scatterSource];
+    const cutAll = (): number => {
+      let drawn = 0;
+      for (let c = 0; c < chunkCount(grid); c++) for (const source of sources) if (source?.cut(grid, c) != null) drawn++;
+      return drawn;
+    };
+    const before = toneWork();
+    expect(cutAll()).toBe(2 * chunkCount(grid)); // nine chunks, both layers: the premise
+    const first = toneWork();
+    expect(first.parses - before.parses).toBeLessThan(2000);
+    expect(first.searches - before.searches).toBeLessThan(2000);
+    cutAll();
+    expect(toneWork()).toEqual(first);
+  });
 });
