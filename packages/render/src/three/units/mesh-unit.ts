@@ -50,6 +50,7 @@ import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
 import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
+import { FOOT_MUZZLE_AXES, FOOT_MUZZLE_TIPS } from './foot-muzzle';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
 import {
   applyCivilianTint,
@@ -433,7 +434,7 @@ export function instantiateMeshUnit(
     actions.set(name, mixer.clipAction(clip));
   }
 
-  const squad = buildSquadRig(root, mixer, template.figures ?? [], template.figureClips ?? null);
+  const squad = buildSquadRig(root, mixer, template.figures ?? [], template.figureClips ?? null, FOOT_MUZZLE_TIPS[typeId], FOOT_MUZZLE_AXES[typeId]);
   return { typeId, root, mixer, actions, currentClip: null, clipScale: template.clipScale, fades: new Map(), squad };
 }
 
