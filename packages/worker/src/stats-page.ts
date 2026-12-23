@@ -104,7 +104,12 @@ const table=(el,head,rows)=>{el.innerHTML='<tr>'+head.map((h)=>'<th>'+h+'</th>')
 const OTHERS=(n)=>n?' <span class="muted">('+fmt(n,0)+' other)</span>':'';
 const VERBS=${JSON.stringify(TELEMETRY_ORDER_VERBS)};
 function accountRow(a){
-  return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(a.unlocks.join(', '))+'">'+fmt(a.unlocks.length,0)+'</td>'+'<td>'+esc(a.tiers.map((t)=>t.replace(/\\./g,' ')).join(', '))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
+  /* GH-3004: each list comes as the start of its stored text, with the count of all its names. A name is of the characters of an id,
+     so it is whole between its quotes; the one the cut went through has no closing quote. */
+  const names=(text)=>Array.from(String(text).matchAll(/"([a-z0-9_.]+)"/g),(m)=>m[1]);
+  const shown=(list,all)=>list.length===0?(all>0?fmt(all,0)+' not shown':''):list.join(', ')+(all>list.length?' and '+fmt(all-list.length,0)+' more':'');
+  const units=names(a.unlocks),tiers=names(a.tiers);
+  return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(shown(units,a.unlocked))+'">'+fmt(a.unlocked,0)+'</td>'+'<td>'+esc(shown(tiers.map((t)=>t.replace(/\\./g,' ')),a.upgrades))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
 }
 const utc=(t)=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
 /* What the lists show: their limits, and the note of one that has more rows than that. */

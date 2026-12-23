@@ -15,7 +15,7 @@ import { readCapped } from './read-capped';
 import { TELEMETRY_ORDER_VERBS, type TelemetryOrderVerb } from '@lions/data/telemetry';
 import { causesOf, ofMission, OTHER } from './known-names';
 import { errorSummary } from './match/error-summary';
-import { LIST_MAX } from './list-limits';
+import { ACCOUNT_TEXT, LIST_MAX } from './list-limits';
 import { inOrder, middleOf } from './medians';
 import { ipBudgetAddress } from './rate-day';
 import { READ_MAX, recentEvents } from './recent-events';
@@ -253,29 +253,29 @@ export async function testers(db: D1Like, f: StatsFilter) {
 
 /** The latest `accounts` snapshot per real player (D3/D4 -- rebuildable from
  *  events, truncated ids). `accounts.t/dev/tester` match `where()`'s columns
- *  directly, so no prefix or join is needed. The newest `READ_MAX` snapshots are read, whatever the filter. */
+ *  directly, so no prefix or join is needed. The newest `READ_MAX` snapshots are read, whatever the filter.
+ *  GH-3004: of each of an account's two lists the page is sent how many names it holds (`unlocked`, `upgrades`) and the first
+ *  `ACCOUNT_TEXT` characters of the stored text, as they are: the page takes the whole names out. No stored list is read here. */
 export async function accounts(db: D1Like, f: StatsFilter) {
   const w = where(f);
+  // A row ingest could never have written (not JSON, or no list) counts nothing and names nothing: one bad row must not 500 the page.
+  const cut = (list: 'unlocks' | 'tiers'): string => `CASE WHEN typeof(${list}) = 'text' THEN CASE WHEN json_valid(${list}) THEN CASE WHEN json_type(${list}) = 'array' THEN substr(${list}, 1, ${ACCOUNT_TEXT[list]}) END END END`;
+  const count = (list: 'unlocks' | 'tiers'): string => `CASE WHEN typeof(${list}) = 'text' THEN CASE WHEN json_valid(${list}) THEN json_array_length(${list}) END END`;
   const rows = await db
-    .prepare(`SELECT player, t, credits, earned, unlocks, tiers, tester
+    .prepare(`SELECT player, t, credits, earned, ${cut('unlocks')} AS unlocks, ${count('unlocks')} AS unlocked, ${cut('tiers')} AS tiers, ${count('tiers')} AS upgrades, tester
               FROM (SELECT * FROM accounts ORDER BY t DESC LIMIT ${READ_MAX}) WHERE ${w.sql} ORDER BY t DESC LIMIT ${LIST_MAX.accounts + 1}`)
     .bind(...w.args)
-    .all<{ player: string; t: number; credits: number; earned: number; unlocks: string; tiers: string; tester: string | null }>();
-  const parseArray = (s: string): string[] => {
-    try {
-      return JSON.parse(s) as string[];
-    } catch {
-      return []; // a row ingest could never have written, but one bad row must not 500 the whole page
-    }
-  };
+    .all<{ player: string; t: number; credits: number; earned: number; unlocks: string | null; unlocked: number | null; tiers: string | null; upgrades: number | null; tester: string | null }>();
   return rows.results.map((r) => ({
     player: r.player.slice(0, 8),
     tester: r.tester,
     lastSeen: r.t,
     credits: r.credits,
     earned: r.earned,
-    unlocks: parseArray(r.unlocks),
-    tiers: parseArray(r.tiers),
+    unlocks: r.unlocks ?? '',
+    unlocked: r.unlocked ?? 0,
+    tiers: r.tiers ?? '',
+    upgrades: r.upgrades ?? 0,
   }));
 }
 

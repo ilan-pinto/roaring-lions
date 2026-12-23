@@ -316,6 +316,18 @@ describe('the page says where it stopped', { timeout: 30_000 }, () => {
       }
     });
 
+    it('an account row: the count of all its names, the names that came whole, and how many more there are', async () => {
+      const db = openTestD1();
+      const units = Array.from({ length: 64 }, (_, i) => `u${String(i).padStart(31, '0')}`); // the longest list of units intake takes
+      db.raw.prepare("INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, dev) VALUES ('p1', ?, 1, 1, ?, ?, 0)").run(at, JSON.stringify(units), JSON.stringify(['inf_squad.armour.1']));
+      const page = await openAll(db);
+      const cells = page.doc.querySelectorAll('#accounts tr')[1]?.querySelectorAll('td');
+      expect(cells?.[4]?.textContent).toBe('64');
+      expect(cells?.[4]?.getAttribute('title')).toBe(`${units.slice(0, 17).join(', ')} and 47 more`);
+      expect(cells?.[5]?.textContent).toBe('inf_squad armour 1');
+      page.dom.window.close();
+    });
+
     it('the days shown are the newest', async () => {
       const db = openTestD1();
       LISTS.days?.[1](db, 401);

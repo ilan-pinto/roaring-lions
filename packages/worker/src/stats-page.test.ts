@@ -118,8 +118,10 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
       tester: string | null;
       credits: number;
       earned: number;
-      unlocks: string[];
-      tiers: string[];
+      unlocks: string;
+      unlocked: number;
+      tiers: string;
+      upgrades: number;
       lastSeen: number;
     }) => string;
     const row = accountRow({
@@ -127,12 +129,23 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
       tester: 'dani',
       credits: 100,
       earned: 200,
-      unlocks: ['inf_squad'],
-      tiers: ['inf_squad.armour.1'],
+      unlocks: '["inf_squad"]',
+      unlocked: 1,
+      tiers: '["inf_squad.armour.1"]',
+      upgrades: 1,
       lastSeen: 1700000000000,
     });
-    expect(row).toContain('inf_squad armour 1');
+    expect(row).toContain('<td class="n" title="inf_squad">1</td><td>inf_squad armour 1</td>');
     expect(row).not.toContain('<td>,</td>');
+    // GH-3004: a list comes as the start of its stored text. The names whole in it are shown, with how many more there are; the
+    // name the cut went through is not, and neither is anything that is no name.
+    const long = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '["inf_squad","mbt_lavi","ifv_na', unlocked: 64, tiers: '["inf_squad.armour.1","a b",7,"<b>","mbt_lavi.gun.2', upgrades: 256, lastSeen: 1700000000000 });
+    expect(long).toContain('<td class="n" title="inf_squad, mbt_lavi and 62 more">64</td><td>inf_squad armour 1 and 255 more</td>');
+    const none = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '', unlocked: 0, tiers: '', upgrades: 0, lastSeen: 1700000000000 });
+    expect(none).toContain('<td class="n" title="">0</td><td></td>');
+    // A list with no name whole in it says how many it holds; one that is no text at all (bytes, as a list of numbers) draws as none.
+    const odd = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '[[1],[2]]', unlocked: 2, tiers: [91, 34, 97, 34, 93] as unknown as string, upgrades: 1, lastSeen: 1700000000000 });
+    expect(odd).toContain('<td class="n" title="2 not shown">2</td><td>1 not shown</td>');
   });
 });
 
