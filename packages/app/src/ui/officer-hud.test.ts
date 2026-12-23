@@ -56,6 +56,20 @@ describe('the HUD with an officer on the field', () => {
     expect(/\n\.rl-card__badge \{[^}]*inset-inline-start: 3px;[^}]*top: 3px;/.test(css)).toBe(true);
     expect(/\n\.rl-card__frame > \.rl-rank \{[^}]*inset-inline: auto 3px;[^}]*top: auto; bottom: 3px;/.test(css)).toBe(true);
   });
+  it('keeps "Commanding" readable (4.5 to 1) over the brightest ground the see-through panel can stand on', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    const { ramps } = JSON.parse(readFileSync(join(process.cwd(), 'data/palette.json'), 'utf8')) as { ramps: Record<string, { colors: string[] }> };
+    const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const mix = (a: number[], b: number[], share: number): number[] => a.map((v, i) => v * share + b[i] * (1 - share));
+    const lum = (c: number[]): number => c.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
+    // What the panel lets through, and what the rule makes of the green: both read off the sheet, the ground a literal white.
+    const panel = Number(/--panel-bg: color-mix\(in srgb, var\(--rl-shadow-1\) (\d+)%, transparent\)/.exec(css)?.[1]) / 100;
+    const tone = /\.rl-officer__status\[data-tone='good'\] \{ color: (?:var\(--good\)|color-mix\(in srgb, var\(--good\) (\d+)%, var\(--ink\)\)); \}/.exec(css);
+    expect(tone).not.toBeNull();
+    const text = mix(rgb(ramps.scrub.colors[0]), rgb(ramps.limestone.colors[0]), Number(tone?.[1] ?? 100) / 100);
+    const behind = mix(rgb(ramps.shadow.colors[1]), [1, 1, 1], panel);
+    expect((lum(text) + 0.05) / (lum(behind) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  });
   it('says on a covered unit\'s card whose command it is under', () => {
     const { sim, squad, maya } = world();
     const facts = { under: 'Maya', recovering: false, working: false, spottedBy: null, digTicks: 0, dugIn: false };

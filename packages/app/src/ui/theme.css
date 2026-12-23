@@ -11951,7 +11951,8 @@ fieldset.rl-versus__maps {
 }
 .rl-officer__branch { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: var(--track-label); color: var(--ink-label); }
 .rl-officer__status { font-size: var(--t-body); }
-.rl-officer__status[data-tone='good'] { color: var(--good); }
+/* Lifted toward the ink: --good alone reads 3.8 to 1 here where the panel stands over white smoke (`officer-hud.test.ts`). */
+.rl-officer__status[data-tone='good'] { color: color-mix(in srgb, var(--good) 75%, var(--ink)); }
 .rl-officer__status[data-tone='warn'] { color: var(--warn); }
 .rl-officer__status[data-tone='bad'] { color: var(--bad-text); }
 .rl-officer__status[data-tone='dim'] { color: var(--ink-dim); }
