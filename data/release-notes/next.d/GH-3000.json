@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["The game no longer stutters for a moment when the first soldier falls in a mission."]
+}
