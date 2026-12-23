@@ -11,7 +11,9 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Sim, type SimEvent, type StructureTypeJson } from '@lions/sim';
 import structuresJson from '../../../../data/structures.json';
+import collapseEmitter from '../../../../data/vfx/structure_collapse.json';
 import type { RendererOptions, TerrainTones } from '../api';
+import type { EmitterSpec } from '../vfx/emitters';
 import { ThreeRenderer } from './ThreeRenderer';
 import { MESH_SCALE } from './units/mesh-anim';
 import type { BuildingMeshTemplate } from './units/mesh-building';
@@ -77,6 +79,14 @@ interface Priv {
   updateBuildingMeshes(): void;
   spawnCollapseFx(id: string, ...rest: unknown[]): boolean;
   spawnFlatFx(...args: unknown[]): void;
+  spawnCollapseFlash(...args: unknown[]): void;
+  stampGroundDecal(...args: unknown[]): void;
+  flashLights: { spawn(...args: unknown[]): void };
+  shakeState: { live: readonly unknown[] };
+  hitStop: { remainingMs: number };
+  lastHitFrom: Map<number, { x: number; y: number }>;
+  buildingMeshIdleEntities: Map<number, THREE.Object3D>;
+  buildingMeshWreckEntities: Map<number, THREE.Object3D>;
   flipbook: { setAtlases(a: THREE.Texture, b: THREE.Texture): void; spawnRecipe(layers: readonly unknown[], ...rest: unknown[]): number };
 }
 
@@ -173,5 +183,43 @@ describe('GH-3002: a cut wire tile drops no building debris', () => {
     expect(chunks(p.debris!)).toBe(TYPES[id].per_tile ? 6 : 18);
     expect(p.collapseShrouds.liveCount).toBe(1);
     r.dispose();
+  });
+});
+
+describe('GH-3002: with the collapse effect loaded, a cut marks and shakes nothing', () => {
+  /** One structure alone in its world, the shipped `structure_collapse.json` loaded: what its death did. Alone, because
+   *  hit-stop keeps the larger of two requests, so a second death after a wall's would read as none either way. */
+  function deathOf(id: string) {
+    const { sim, r, p, placed } = world(id);
+    r.useEmitters([collapseEmitter as unknown as EmitterSpec], (k) => (k.startsWith('#') ? k : '#C8B494'));
+    const rubble = vi.spyOn(p, 'stampGroundDecal');
+    const flash = vi.spyOn(p, 'spawnCollapseFlash');
+    const light = vi.spyOn(p.flashLights, 'spawn');
+    p.lastHitFrom.set(placed[0], { x: 1, y: 1 });
+    destroy(sim, r, placed[0]);
+    const read = {
+      rubble: rubble.mock.calls.length,
+      flash: flash.mock.calls.length,
+      light: light.mock.calls.length,
+      shake: p.shakeState.live.length,
+      hitStop: p.hitStop.remainingMs > 0,
+      rememberedHit: p.lastHitFrom.has(placed[0]),
+    };
+    p.updateBuildingMeshes();
+    const mesh = { standing: p.buildingMeshIdleEntities.has(placed[0]), cut: p.buildingMeshWreckEntities.has(placed[0]) };
+    r.dispose();
+    return { read, mesh };
+  }
+
+  it('control: the wall leaves a rubble mark, flashes, lights, shakes and freezes, and keeps standing under its cloud', () => {
+    const { read, mesh } = deathOf('wall');
+    expect(read).toEqual({ rubble: 1, flash: 1, light: 1, shake: 1, hitStop: true, rememberedHit: false });
+    expect(mesh).toEqual({ standing: true, cut: false });
+  });
+
+  it('the wire does none of it, and its cut mesh stands at once', () => {
+    const { read, mesh } = deathOf('concertina_wire');
+    expect(read).toEqual({ rubble: 0, flash: 0, light: 0, shake: 0, hitStop: false, rememberedHit: false });
+    expect(mesh).toEqual({ standing: false, cut: true });
   });
 });
