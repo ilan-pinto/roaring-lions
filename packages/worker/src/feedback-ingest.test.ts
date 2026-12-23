@@ -391,6 +391,68 @@ describe('POST /api/feedback: rate limits', () => {
   });
 });
 
+describe('POST /api/feedback: a reserve for an address that has sent nothing today, past a request bucket', () => {
+  // Literals: the shared buckets, and the reserve behind each, as the rule states them.
+  const PRIVACY_PER_DAY = 30;
+  const PRIVACY_RESERVE = 70;
+  const REPORT_PER_DAY = 60;
+  const REPORT_RESERVE = 60;
+  const PRIVACY = { v: 1, t: NOW, source: 'privacy', category: 'privacy', text: 'Request: access', build: '0.0.0', context: {} };
+  const REPORT = { v: 1, t: NOW, source: 'match', category: 'report', text: '', build: '0.1.0', context: {}, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } };
+  const from = (n: number) => ({ 'cf-connecting-ip': `198.51.100.${n}` });
+  const counter = (h: ReturnType<typeof setup>, scope: string) =>
+    (h.db.raw.prepare('SELECT COALESCE(SUM(n), 0) AS n FROM rate_day WHERE scope = ?').get(scope) as { n: number }).n;
+
+  for (const [name, meta, shared, reserve, scope] of [
+    ['a privacy request', PRIVACY, PRIVACY_PER_DAY, PRIVACY_RESERVE, 'feedback-privacy'],
+    ['a report', REPORT, REPORT_PER_DAY, REPORT_RESERVE, 'feedback-report'],
+  ] as const) {
+    it(`${name}: past the ${shared} a day, an address's first of the day still lands, out of a reserve of ${reserve}; its second does not`, async () => {
+      const h = setup({ TICKET_SECRET: 'test-secret' });
+      h.count(scope, shared);
+      expect((await h.post({ meta, headers: from(1) })).status).toBe(201);
+      expect(counter(h, `${scope}-first`)).toBe(1);
+      expect(counter(h, scope)).toBe(shared);
+      expect(counter(h, 'feedback-ip')).toBe(1);
+      expect((await h.post({ meta, headers: from(1) })).status).toBe(429);
+      expect(counter(h, `${scope}-first`)).toBe(1);
+      expect(h.rows()).toHaveLength(1);
+    });
+
+    it(`${name}: once the reserve is spent too, an address's first of the day is refused, and nothing is counted`, async () => {
+      const h = setup({ TICKET_SECRET: 'test-secret' });
+      h.count(scope, shared);
+      h.count(`${scope}-first`, reserve - 1);
+      expect((await h.post({ meta, headers: from(2) })).status).toBe(201);
+      const res = await h.post({ meta, headers: from(3) });
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual({ retryAfter: 35_200 });
+      expect(counter(h, `${scope}-first`)).toBe(reserve);
+      expect(counter(h, 'feedback-ip')).toBe(1);
+    });
+  }
+
+  it('an address that sent any note today has no reserve; with the shared bucket open, the reserve is not spent', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    expect((await h.post({ meta: PRIVACY, headers: from(4) })).status).toBe(201);
+    expect(counter(h, 'feedback-privacy-first')).toBe(0);
+    h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'feedback-privacy'").run(PRIVACY_PER_DAY);
+    expect((await h.post({ meta: PRIVACY, headers: from(4) })).status).toBe(429);
+    expect((await h.post({ headers: from(5) })).status).toBe(201);
+    expect((await h.post({ meta: PRIVACY, headers: from(5) })).status).toBe(429);
+  });
+
+  it('feedback has no reserve, and with no per-address count (no secret) neither has a request: past the bucket is refused', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.count('feedback-all', FEEDBACK_LIMITS.global.max);
+    expect((await h.post({ headers: from(6) })).status).toBe(429);
+    const bare = setup();
+    bare.count('feedback-privacy', PRIVACY_PER_DAY);
+    expect((await bare.post({ meta: PRIVACY, headers: from(7) })).status).toBe(429);
+    expect(bare.rows()).toHaveLength(0);
+  });
+});
+
 describe('POST /api/feedback: the kill switch', () => {
   it('env FEEDBACK_CLOSED closes it: POST 410, GET {"open":false}, nothing stored', async () => {
     const h = setup({ FEEDBACK_CLOSED: '1' });

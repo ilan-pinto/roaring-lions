@@ -27,7 +27,7 @@
  * list never reads a blob. No IP is ever stored.
  */
 import type { Env } from './d1';
-import { anySpent, bumpAll, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, type DayBudget } from './rate-day';
+import { bumpAll, dayCounts, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, type DayBudget } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import {
@@ -69,6 +69,10 @@ export const PRIVACY_PER_DAY = 30;
  *  ones, so a flood of reports cannot starve feedback and a feedback flood cannot silence a report. Reports are anonymous (no player or
  *  session id by design), so the per-address count below (`FEEDBACK_IP_PER_DAY`) is their per-reporter limit. */
 export const REPORT_PER_DAY = 60;
+/** Past `PRIVACY_PER_DAY` or `REPORT_PER_DAY`, a request still lands from an address that has sent no note today, out of a
+ *  reserve of its own: the day's requests are shared among many senders rather than taken by a few. Only where the address is
+ *  counted (`ipSecret` set); a note of any category from the address today spends its first. */
+export const FIRST_OF_DAY_RESERVE = { privacy: 70, report: 60 } as const;
 
 /** What attachments may add to D1, which is also the telemetry store (free
  *  tier 500 MB). Past either budget a note still lands, without its
@@ -118,6 +122,13 @@ function dayBudgetsFor(meta: FeedbackMeta): DayBudget[] {
   const all: DayBudget = { scope: 'feedback-all', key: '', cap: FEEDBACK_LIMITS.global.max };
   if (meta.player !== undefined || meta.session !== undefined) return [all];
   return [{ scope: 'feedback-anon', key: '', cap: FEEDBACK_LIMITS.anonymous.max }, all];
+}
+
+/** The reserve behind a request's bucket (`FIRST_OF_DAY_RESERVE`), or null for any other note. */
+function reserveFor(meta: FeedbackMeta): DayBudget | null {
+  if (meta.category === 'privacy') return { scope: 'feedback-privacy-first', key: '', cap: FIRST_OF_DAY_RESERVE.privacy };
+  if (meta.category === 'report') return { scope: 'feedback-report-first', key: '', cap: FIRST_OF_DAY_RESERVE.report };
+  return null;
 }
 
 /** Whether `want` more attachment bytes stay inside both D1 budgets. */
@@ -238,12 +249,23 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
   let { shot, replay } = parts;
 
   try {
-    const budgets = dayBudgetsFor(meta);
+    let budgets = dayBudgetsFor(meta);
     const secret = ipSecret(env);
-    if (ip && secret) budgets.unshift({ scope: 'feedback-ip', key: await ipKey(secret, ip, now), cap: FEEDBACK_IP_PER_DAY });
-    // Every counter is read before anything else and counted after everything else: a note refused here or below writes nothing,
-    // and one refused by its session's or its player's limit spends nothing of its address's day.
-    if (await anySpent(env.DB, budgets, now)) return reply(429, { retryAfter: secondsToNextDay(now) });
+    const address: DayBudget | null = ip && secret ? { scope: 'feedback-ip', key: await ipKey(secret, ip, now), cap: FEEDBACK_IP_PER_DAY } : null;
+    const reserve = address === null ? null : reserveFor(meta);
+    // Every counter is read before anything else (one statement) and counted after everything else: a note refused here or below
+    // writes nothing, and one refused by its session's or its player's limit spends nothing of its address's day.
+    const read = [...(address === null ? [] : [address]), ...budgets, ...(reserve === null ? [] : [reserve])];
+    const n = await dayCounts(env.DB, read, now);
+    const full = (i: number): boolean => (n[i] ?? 0) >= (read[i] as DayBudget).cap;
+    const shared = address === null ? 0 : 1;
+    if (address !== null && full(0)) return reply(429, { retryAfter: secondsToNextDay(now) });
+    if (budgets.some((_, i) => full(shared + i))) {
+      // The shared bucket is spent: an address with nothing sent today may still use the reserve, if it has room.
+      if (address === null || reserve === null || (n[0] ?? 0) > 0 || full(read.length - 1)) return reply(429, { retryAfter: secondsToNextDay(now) });
+      budgets = [reserve];
+    }
+    if (address !== null) budgets.unshift(address);
     if (meta.category !== 'privacy' && meta.category !== 'report') {
       const wait = (await limitedFor(env, 'session', meta.session, FEEDBACK_LIMITS.session, now)) ?? (await limitedFor(env, 'player', meta.player, FEEDBACK_LIMITS.player, now));
       if (wait !== null) return reply(429, { retryAfter: wait });

@@ -99,7 +99,7 @@ describe('the privacy category on POST /api/feedback', () => {
 });
 
 describe('privacy requests have their own daily bucket (L3)', () => {
-  it('30 a day, then 429; feedback is unaffected, and privacy rows do not spend the anonymous or global buckets', async () => {
+  it('30 a day, then only an address\'s first of the day (it sent ten here); feedback is unaffected, and privacy rows do not spend the anonymous or global buckets', async () => {
     const h = setup();
     const count = (db: typeof h.db, scope: string, n: number) =>
       db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES (?, '', ?, ?)").run(scope, Math.floor(NOW / 86_400_000), n);
@@ -108,8 +108,10 @@ describe('privacy requests have their own daily bucket (L3)', () => {
       for (let i = 0; i < 30; i++) expect((await s.post(META, `198.51.100.${Math.floor(i / 10)}`)).status).toBe(201);
     };
     await thirty(h);
-    const res = await h.post();
-    expect(res.status).toBe(429);
+    expect((await h.post(META, '198.51.100.2')).status).toBe(429);
+    // past the 30, an address with nothing sent today still lands, out of the reserve
+    expect((await h.post(META, '198.51.100.3')).status).toBe(201);
+    expect((await h.post(META, '198.51.100.3')).status).toBe(429);
     // an ordinary anonymous note still lands: the 30 privacy rows are not in its bucket
     expect((await h.post({ ...META, source: 'menu', category: 'idea', text: 'more tanks', contact: undefined })).status).toBe(201);
     // 90 anonymous ordinary notes + 30 privacy rows would be 120 > 100 if privacy rows spent the anonymous bucket

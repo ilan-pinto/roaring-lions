@@ -29,6 +29,7 @@ const L1 = '00000000-0000-4000-8000-000000000001';
 const INGEST = { maxEvents: 50, bodyMax: 64 * 1024, ip: 600, player: 600, global: 5000 };
 const FEEDBACK = { bodyMax: 448 * 1024, ip: 10, session: 10, player: 20, anonymous: 100, global: 500, attachmentsPerDay: 16 * 1024 * 1024 };
 const PRIVACY_PER_DAY = 30;
+const PRIVACY_RESERVE = 70;
 const CRASH = { bodyMax: 6144, launch: 10, ip: 20, all: 200 };
 
 beforeEach(() => {
@@ -370,9 +371,19 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
       expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy'")).toBe(PRIVACY_PER_DAY);
     });
 
-    it('the first one past it: 2 calls', async () => {
+    it('the first one past it, from an address with nothing sent today: the reserve takes it, 5 calls', async () => {
       const h = setup();
       asked(h, PRIVACY_PER_DAY);
+      expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(201);
+      pin(h.meter, 5, 5);
+      expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy'")).toBe(PRIVACY_PER_DAY);
+      expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy-first'")).toBe(1);
+    });
+
+    it('the first one past it and past the reserve: 2 calls', async () => {
+      const h = setup();
+      asked(h, PRIVACY_PER_DAY);
+      seedRateDay(h.db, 'feedback-privacy-first', '', PRIVACY_RESERVE);
       expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(429);
       pin(h.meter, 2, 2);
     });
