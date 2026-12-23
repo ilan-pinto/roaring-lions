@@ -12,7 +12,7 @@ planes, with its own bake like the house's twin (`lod_twin_bake.py`).
 
 Geometry, measured off `shanty.glb` (depth maps of each side), Blender's frame:
   walls      x -2.82..2.80, y -1.42..2.17, to the underside of the roof; gables on the x ends
-  openings   one in each gable end, y -0.72..1.46, z 0.91..1.82, open through, as on the full shed
+  openings   one in each gable end, y -0.72..1.46, z 0.91..1.82; open through on the full shed, a dark panel here
   roof       ridge along x at y 0.35, z 3.17; eaves y -1.65 and 2.35 at z 2.43; x -2.90..2.90; ridge cap to 3.20;
              RIBS half-waves of corrugation
   window     front (-y) wall, open: x 1.67..2.16, z 1.13..1.71; frame 1.53..2.32 x 1.02..1.85, sill at 0.93
@@ -91,9 +91,11 @@ def shape():
         s.wall("x", plane, sign, y0, y1, 0.0, low, hole)
         s.poly([(plane, y0, low), (plane, y1, low), (plane, y1, under(y1)), (plane, yr, under(yr)),
                 (plane, y0, under(y0))], (sign, 0, 0))
-        sill = len(s.polys)                             # `reveal` adds the sill first
-        s.reveal("x", plane, sign, hole, 0.20)
-        s.paint[sill] = (below, 0.55)                   # the bake ray misses it: it came out black
+        # the opening is a flat dark panel: a modelled ledge sat in shadow facing the sky and read as a bar
+        h0, h1, v0, v1 = hole
+        # painted from the wall below it (the bake ray goes through); 0.65 renders as the full opening's middle tone
+        s.paint[len(s.polys)] = (below, 0.65)
+        s.poly([(plane, h0, v0), (plane, h1, v0), (plane, h1, v1), (plane, h0, v1)], (sign, 0, 0))
     xa, xb = -2.90, 2.90
     xs = [xa + (xb - xa) * k / RIBS for k in range(RIBS + 1)]
     for eave, sign in ((yr - half, -1), (yr + half, 1)):
