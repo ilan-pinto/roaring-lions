@@ -426,6 +426,13 @@ describe("a hit is drawn at its weapon's step (GH-3088): the tank round throws t
     expect(burst(TANK, 't_warhead_round').pieces).toBe(20);
     expect(burst(LAVI, 'gun_120').pieces).toBe(22);
   });
+  it('a 40 mm grenade, which the class table maps, is on the light step too: it draws 2 pieces and small dust, not its class row\'s 16', () => {
+    const GL = shooter('t_gl', { id: 'gl_40', type: 'he', penetration: 20 });
+    const g = burst(GL, 'gl_40');
+    expect(g.dustScale.length).toBeGreaterThan(0);
+    expect(Math.max(...g.dustScale)).toBeLessThan(0.5);
+    expect(g.pieces).toBe(2);
+  });
   it("its face dust is that much smaller: the warhead's at full magnitude, the 30 mm round's at 0.28", () => {
     const small = burst(AUTOCANNON, 'cannon_30').dustScale;
     const big = burst(TANK, 't_warhead_round').dustScale;

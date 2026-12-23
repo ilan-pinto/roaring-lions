@@ -98,6 +98,7 @@
     "support:capture": "pnpm --filter @lions/tools support:capture",
     "dust:coverage": "pnpm --filter @lions/tools dust:coverage",
     "atgm:capture": "pnpm --filter @lions/tools atgm:capture",
+    "hit-sheet:capture": "pnpm --filter @lions/tools hit-sheet:capture --",
     "e6:capture": "pnpm --filter @lions/tools e6:capture",
     "tunnel:capture": "pnpm --filter @lions/tools tunnel:capture",
     "banner:capture": "pnpm --filter @lions/tools banner:capture",

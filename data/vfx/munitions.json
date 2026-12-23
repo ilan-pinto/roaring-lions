@@ -184,10 +184,10 @@
     "placed_charge": "demolition"
   },
   "structure_hits": {
-    "description": "GH-3088: what a hit on a building draws, by weapon. Every shipped weapon is on one of three steps, so a new weapon cannot ship without choosing one (`structure-hit-steps.test.ts`). small_arms: a dust puff at the face that was hit, no pieces. autocannon: a burst a cube-root smaller than the warhead's. warhead: a direct round's class row at its own size (an ATGM, an RPG, a tank round; the indirect rounds sit here too, their landing draws its own class blast). `w_kg_tnt` is the TNT-equivalent the step is sized from (explosion-physics skill, munitions-table section 1) and `basis` says how well it is known. `burst_min_ticks` is the fewest ticks between two bursts at one building (the default, 4, is `HIT_BURST_MIN_TICKS`): a piece lies 90 s and the pool holds 1,024, so a gun that fires twenty times a second is given fewer. The burst of a round `weapons` (above) does not map to a class is the class row scaled by cbrt(w / warhead.w), which the renderer applies to the pieces' count (by its square), their throw and apex, and the face dust (a piece's own size is not scaled). Presentation only: the sim never reads this.",
+    "description": "GH-3088: what a hit on a building draws, by weapon. Every shipped weapon is on one of three steps, so a new weapon cannot ship without choosing one (`structure-hit-steps.test.ts`). small_arms: a dust puff at the face that was hit, no pieces. light_he (the 30 mm cannons and the 40 mm grenade, 0.03 to 0.04 kg of explosive): a burst a cube-root smaller than the warhead's, and fewer of them. warhead: a direct round's class row at its own size (an ATGM, an RPG, a tank round; the indirect rounds sit here too, their landing draws its own class blast). `w_kg_tnt` is the TNT-equivalent the step is sized from (explosion-physics skill, munitions-table section 1) and `basis` says how well it is known. `burst_min_ticks` is the fewest ticks between two bursts at one building (the default, 4, is `HIT_BURST_MIN_TICKS`): a piece lies 90 s and the pool holds 1,024, so a gun that fires twenty times a second is given fewer. The burst of a round `weapons` (above) does not map to a class is the class row scaled by cbrt(w / warhead.w), which the renderer applies to the pieces' count (by its square), their throw and apex, and the face dust (a piece's own size is not scaled). Presentation only: the sim never reads this.",
     "steps": {
       "small_arms": { "burst": false, "w_kg_tnt": 0, "basis": "none", "puff": { "radius_px": 9, "life_frames": 12 } },
-      "autocannon": { "burst": true, "w_kg_tnt": 0.03, "basis": "estimate", "burst_min_ticks": 10 },
+      "light_he": { "burst": true, "w_kg_tnt": 0.03, "basis": "estimate", "burst_min_ticks": 10 },
       "warhead": { "burst": true, "w_kg_tnt": 1.3, "basis": "derived" }
     },
     "weapons": {
@@ -207,13 +207,13 @@
       "rws_50": "small_arms",
       "rws_mg": "small_arms",
       "suppressed_carbines": "small_arms",
-      "cannon_30": "autocannon",
-      "chain_gun_30": "autocannon",
-      "zu23_twin": "autocannon",
+      "cannon_30": "light_he",
+      "chain_gun_30": "light_he",
+      "zu23_twin": "light_he",
       "bomblet_dive": "warhead",
       "charges": "warhead",
       "dpicm_155": "warhead",
-      "gl_40": "warhead",
+      "gl_40": "light_he",
       "grad_122": "warhead",
       "gun_120": "warhead",
       "hellfire": "warhead",
