@@ -347,10 +347,17 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // (seed 1 differs too, at 2200 / 1960). Were seedOf(2): 1720 / 1380.
     // Re-read for GH-2750 (Sarim's anti-armour weapons rank KDF's unarmed D9 at its plain distance): seedOf(0) = 1000 is still the first that differs, the same
     // winner, side 1 by annihilation: at 3140 ticks under the room's table, at 3520 under the single-player one (seeds 1 and 2 differ too). Were 2780 / 3100.
+    // Re-read for GH-2962 (a vehicle drives round a parked hull that covers its goal): seedOf(0) = 1000 still differs, the same winner; the
+    // room's game is unmoved at 3140 ticks and the single-player one ends at 3740. Was 3520.
+    // Re-read for GH-2962's fallback (a vehicle that cannot get round drives through) and its release of a hull it is already inside: seedOf(0) = 1000
+    // still differs, the same winner, at 3340 ticks under the room's table and 3280 under the single-player one. Were 3140 / 3740.
+    // Re-read for the merge of GH-2962's fallback with GH-2990's rule as it stands now (a gate looked for along the hull's way, and a refused halt to fire
+    // given 2 s or 1.5 tiles): seedOf(0) = 1000 still differs, the same winner, at 4200 ticks under the room's table and 3800 under the single-player
+    // one. Were 3340 / 3280.
     const seed = seedOf(0);
     expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3140 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3520 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 4200 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3800 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 

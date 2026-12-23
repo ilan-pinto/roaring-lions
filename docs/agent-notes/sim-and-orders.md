@@ -1355,13 +1355,184 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **Type-level reads do not know.** `versus` outcome rules, the computer's composition and the formation class ask whether the TYPE has weapons, so
   a dry unit still counts as armed there. Decide that before a versus roster unit gets a magazine.
 
-## A goal just past a parked hull ends the order short (GH-2962, as it behaves today)
+## A goal just past a parked hull: drive round (GH-2962)
 
 The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary
-hull would overlap it **at its goal**. It asks nothing about where the mover stands. So a goal a little way past a
-parked, friendly, enemy or mobility-killed hull ends the order at first contact, on the near side: on open ground a D9,
-Lavi or Namer ordered 1 to 2 tiles past a parked Lavi stops 3 to 4.5 tiles short. `moving` goes to 0, so the order is
-gone and no "stuck with an order" count sees it. A goal clear of the hull is reached: the mover steers round, or ghosts
-through after the valve. A destroyed hull has no body and blocks nothing. A friendly order onto the parked hull's own
-tile is a different path: `reservedTilesFor` moves the slot to a free tile. Pinned by
-`packages/sim/src/contact-stop.test.ts`; `pnpm contact-stop:probe` prints the case and counts it in play.
+hull would overlap it at its goal. A goal a little way past a parked hull therefore stopped the order on the near side.
+
+A vehicle beside a parked hull that covers its goal (the goal is outside that hull, but the vehicle there could touch
+it at some facing) is now **held off**: the valve does not open onto any parked vehicle. If the goal is past that hull
+it goes round, `sepLast` holds a mark of the goal's tile, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
+ends the leg at `SEP_PASS_TICKS` (`sepHeld`, `sepGoalHull`, `sepGoalCover`). No new saved state.
+Two releases, built on the pass-through rule (GH-2990): a parked hull the mover already overlaps does not hold it
+(`sepParked`), and a pass whose count is full drives through (the fallback, below).
+Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
+
+**The fallback.** When a pass's count is full (`SEP_PASS_TICKS`, 80) going round has failed, and the vehicle may drive
+through the parked one. It may do so only where the pass-through rule (GH-2990) can still put the end of the leg off:
+the last leg, of a kind `sepEndGuarded` covers, with no stop refused within 5 tiles before (`sepMayRefuse`). Any other
+leg ends at contact, and a queued one then takes its next leg. While it is inside on a full count, B+ does not end the
+leg halfway through; it goes on to its goal, where the end is refused until it is clear. Off a pass the count never
+passes 41, so a count of 80 is always a pass's.
+- **It is not a promise that nothing stops inside.** Measured on plain moves (sim-guard's tenth read, 1,969
+  drive-throughs in random worlds of 1 to 5 parked hulls): 116 ended over 0.1 tile inside a parked hull, against 371
+  when it is only held off and 1,323 on dev; with one parked hull, 0 of 146 against 46 on dev.
+- **Known limit 1, a target met on the way through.** An attack-mover's halt to fire is refused for 2 s or 1.5 tiles
+  only, and it can then halt inside; if the target goes, it can also end its leg inside, because one stop has already
+  been refused there. "No fallback for an attack-mover" was measured and not taken (the manager, 23 Dec): it left 77
+  stops over a tile short on the versus probe against 28 (dev 23), and 388 against 311 in missions (dev 505).
+- **Known limit 2, a pocket between parked hulls.** A goal where the vehicle does not fit: it drives in, the end is
+  refused, the clearing finds no step that is no deeper, and it stops inside where holding off and dev both stopped
+  clear and short. 26 of the 1,969, 25 of them with three or more parked hulls round the goal.
+- Sim-guard's ninth read found three ways the first version left a hull inside (the contact stop ending the leg
+  halfway through; a queued attack-move; a stop already refused nearby). Each has its literal world in
+  `contact-stop.test.ts`.
+
+**What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past
+a parked Lavi ends off the lane, about 2.4 tiles short (the jeep reaches the spot). A goal clear of the parked hull is as
+before and heavy hulls still clip its corner. Pinned by `packages/sim/src/contact-stop.test.ts`;
+`pnpm contact-stop:probe` prints the case and counts it in play.
+
+## A vehicle may not stop inside a standing vehicle (GH-2990, the pass-through rule)
+
+The lead's ruling of 22 Dec 2026: a vehicle passing through another on the separation valve may not stop, or halt to
+fire, until it is clear. Design and measurements: the GH-2990 issue. Spec: `packages/sim/src/pass-through.test.ts`.
+
+**The principle: a stop may be refused, never revoked.** A hull at rest, or halted on its target, is never put under
+way by this rule. A player's halt is always obeyed. Only a stop of the sim's own making is refused, and only for a
+hull (a separation participant longer than wide) whose body is more than `SEP_INSIDE_MIN` (0.1 tile) inside a hull
+that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called only from `stepMovement`).
+
+**Three stops are refused:**
+- **The end of a leg** (`sepEndRefused`, at the tail of `stepMovement`). The hull then clears: `sepClearStep` takes,
+  each tick, the first step the ground allows that goes no deeper into anything (straight on, then 45 and 90 degrees
+  to each side). While it clears its goal is its own position, so a goal anywhere else is one it has since been
+  given, and the clearing gives way to it. A building job is the one order whose goal can be the tile the builder
+  stands on, so `assignBuilder` ends a clearing itself. Not refused: a queued leg, a formation member, a pinned
+  unit, a kamikaze, a sweeper, and a leg that ends at its work (demolish, focus, garrison, board, charge, defuse, a
+  build site).
+- **An attack-mover's halt to fire** (`sepHaltRefused`). It drives on as any mover (and has the moving stance)
+  until it is clear, `SEP_THRU_HALT_TICKS` (40, 2 s) have gone, it is `SEP_THRU_HALT_TILES_SQ` (1.5 tiles) from
+  where the halt was first refused or a one-tile passage lies ahead of it (below), whichever comes first; then the
+  halt is accepted where it stands.
+  - **Why the halt's limits are shorter than the leg's** (the manager's ruling, 23 Dec). A halt to fire is the one
+    refused stop that carries a hull on towards what it is shooting at. With the limits it had first (120 ticks, 5 tiles)
+    a refused gun truck on `long_crest` ended 0.9 tile nearer its enemy and lived 49 s in place of 87; the KDF,
+    whose hulls can afford the step, won 78.5% of 192 fresh KDF-friendly games against 46.4% without the rule (the
+    mirror 55.7% for west, Sarim-friendly 66.1% KDF). With the short limits: 54.2%, 47.9% and 54.2%, all inside
+    60/40, and no plan lost on 20 seeds.
+  - **What it costs.** A hull more than about 1.5 tiles deep (a 2-tile hull end to end, or two abreast under 0.75
+    tile apart) is no longer driven clear by its halt: it stops 1.5 tiles on, still inside. Time two standing hulls
+    spend over 0.3 tile inside each other, versus and missions on 20 seeds: 18.2 pair-hours without the rule, 6.5
+    with the first limits, 10.8 with the short ones (63% of the cut kept); pairs in versus that never part 44, 7, 30.
+  - **It can end deeper than it began** (the eighth sim-guard read, 3,000 random two-hull worlds a row). A hull
+    refused near the edge of another on its way in is stopped 1.5 tiles on, nearer the middle: of 1,968 refusals
+    placed inside, 1,502 ended clear and 160 (8%) ended deeper than the halt was first wanted, 85 of them by over
+    0.3 tile, the worst by 0.88; of 218 that drove in from outside, 56 ended clear and 39 (18%) deeper. With the
+    first limits: 5 of 1,968 and none of 218. Mean overlap still falls (0.50 to 0.18 tile, and 0.68 to 0.45).
+  - **A halt that ran out uses up the clearing at the end of that leg.** Once in a place: the halt was refused
+    here, so the end of a leg within 5 tiles of it is accepted where it falls, inside the hull, and the vehicle
+    parks there with no enemy left. Measured: a hull parked at x 20.5, a gunner from 19.5 at 0.5 tile/s, goals at
+    21.3, 21.6 and 22.0 end 1.00, 0.90 and 0.48 tile inside, where the first limits ended clear at 22.42. No
+    worse than before the rule. If some of the cut is wanted back, letting a leg's end be refused after a halt that
+    ran out is the place to look; it needs its own measurement and a bound against orders sent again and again.
+  - **Measured and not taken** (scratch only; do not measure again). Pulling aside in place of driving on (a step
+    to a side that brings the hull no nearer its target): 49.0 / 68.8 / 67.2 (mirror, KDF-friendly, Sarim-friendly).
+    Aside, then backing up (no vehicle reverses in the sim today): 45.8 / 65.6 / 58.9. That plus a halt taken at
+    half clear (0.3 tile): 52.1 / 64.1 / 57.3. Those three keep 95 to 104% of the cut and leave the KDF-friendly
+    cell outside 60/40, so most of the shift is what unstacking is worth on that map and not the direction of the
+    step. Aside and back with the short limits: 46.4 / 60.9 / 49.5, 74% kept. That with the half-clear halt: 50.0 /
+    56.8 / 50.0, 70% kept; it would need vehicles that back up and two more saved values a unit, for 7 points of
+    the cut.
+- **The hold of an attack order.** `stepFocus`, and the attack order itself when the prey is already in reach,
+  only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
+  `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
+  leaves a clearing hull alone, and the order's end waits for it. Two things keep this from moving a hull that
+  stands. The order reads "under way" as `sepMoves` (the predicate the hull grid uses for every other body) AND
+  either `displaced` (it really moved on the last tick) or `sepOwes` (a stop of its is being refused), taken before
+  the order forgets what says so. Each half was found missing by a sim-guard read: `moving` alone is also a hull
+  halted on its target, held at a formation checkpoint, or given a move earlier in the same tick; `displaced` alone
+  is not a hull whose step was refused for one tick in the middle of a refused halt, which was stopped deeper than
+  the rule had found it. What is left over on purpose: a plain mover whose step is refused on the very tick of the
+  order stops where it is, as it does without the rule. And one staged tick is left open: a hull that took the last
+  step of a leg on the tick before, given a move and then an attack order in the same tick, has `displaced` 1 and
+  `moving` 1 without having stepped on this leg, and is driven clear (the fifth read: 1 such arrival in 7,200
+  random worlds, and that one was not driven). And the proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
+  given after the attack order in the same tick is obeyed where the hull stands.
+
+**A stop is not carried into a one-tile passage** (`sepGateAhead`, `sepPassageAhead`). A stop the rule puts off is
+taken up again on the first clear ground, and beyond a hull parked before a gate that ground is the gate.
+`qasr_liwan_4_clearance` was lost on 18 of 20 seeds that way: three vehicles made for the clinic's one-tile south
+gate, the IFV's halt was refused inside the APC, and it fought from the gate tile for 25 s with the forecourt's
+people shut in behind it. So:
+- **A halt to fire** is accepted where the hull stands, as before the rule, when a one-tile passage lies ahead of
+  the hull's centre ON ITS WAY (`sepGateAhead`): the tiles its next steps lead to, as `stepMovement` will take
+  them. That is the flow field's own next tiles from the tile the hull stands on, two for a hull two tiles long
+  and three for the longest (`ceil(sepBound + 1)`). Where its tile has no direction of the field's it makes
+  straight for its goal (movement's final leg) and the look goes along that line; on its goal's own tile it is
+  not leaving the tile, and nothing is looked for. NOT along the facing: a hull follows its field at once and
+  turns at its turn rate, so one that has just come round onto a gate's row can point most of a right angle off
+  the way it is going, and the first cut, which looked along the facing, still drove it into the gate (the sixth
+  sim-guard read: 15 of 746 far approaches, 51 of 1,899 close ones). A gate the hull is pointing at but not
+  making for is none of its business. This is a fourth way a refused halt ends, beside clear, out of time and
+  too far.
+- **A clearing step** is not taken towards a passage (`sepPassageAhead` along the step, a quarter tile at a time
+  as far as a tile beyond the nose), nor into a passage tile from outside one (a step is shorter than that look's
+  first sample and can cut a gate's corner). The look along the step is what keeps a clearing hull out of a
+  gate's mouth: of 7,102 random clearings beside a gate, 1,289 came to rest in the mouth with it and 1,462 with
+  the tile check alone; none ended in the gate either way. The cost: a hull with no other step ends where it
+  stands, which can be inside the other hull, as before the rule (558 of those 7,102).
+- **A hull whose CENTRE is in a passage is not held back**: on is its way out. A nose in the gate is not being in
+  it (the one seed the first cut still lost). If such a hull comes clear while its centre is still in the passage,
+  it halts there: the rule stops carrying a stop INTO a passage, it does not empty one. Likewise a hull inside a
+  corridor one tile wide and several long drives on and may halt further along it.
+- A hull that wanted to halt with its body already across a gate, its centre short of it, halts there, as it did
+  before the rule.
+- **Known residuals** (the seventh sim-guard read, by running; none has code):
+  - A refused halt whose target drops out of reach runs on in the "target gone for now" branch, which does not
+    ask about a gate; the hull regains its target once it is in the gate and halts there (2 of 3,008 random close
+    approaches, traced).
+  - On the straight-line leg the look is along the line, and the wall slide can turn a step into the gate beside
+    it. Only a goal on a closed tile gives a moving hull that leg (a sweeper's contact): 20 of 3,590 random close
+    sweeps to a closed tile. The read's cure, not taken: ask the tile the step really lands on, in movement's
+    slide order.
+  - Separation can steer a refused hull off its route into a passage beside it: 4 of 1,215 on random terrain were
+    carried into a passage tile that way, and 1 halted there.
+  - The straight-line look is not cut off at the goal: a gate up to a tile beyond the nose past the goal also
+    answers yes, and the halt is the one the hull had before the rule.
+  - The attack-order hold (`sepHoldRefused`) does not ask about a gate. Its refusal only starts a clearing, which
+    does; but the chase then resumes, and a second hold within 5 tiles is accepted where it falls (3 of 834).
+- **The cost in overlap.** A halt taken on a gate's account is one the hull would otherwise have carried clear:
+  22 of 746 far approaches to a gate, 220 of 1,899 close ones and 169 of 3,008 at random facings ended inside
+  another hull where the rule without the passage test ended clear. On the shipped maps the question answers yes
+  for 1.0% of tile and goal pairs.
+A passage is an open tile with a wall, or the map's edge, on both sides of it, west and east or north and south, on
+the mask that is a wall to that hull (`blockedVehicleMask` for a vehicle); terrain and the hull's own field only,
+no new state. A gate two tiles wide is not one. The look along a line (a clearing step, a final leg) does not
+stop at a wall, so a passage behind a one-tile wall is seen through it; the cost is the stop the hull would have
+had before the rule. Passages are 490 of the 147,400 open vehicle tiles on the shipped maps. Measured on every
+plan at 30 seeds: see the GH-2990 issue.
+
+**Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
+time, a passage ahead, pinned, no way out, or given somewhere else to go) no stop of that hull is refused again
+until it is 5 tiles from where one last was (`sepThruX`, `sepThruY`; `SEP_THRU_TILES_SQ`, how near the same place is, not the halt's 1.5). Nothing forgets the place but distance: no order does. One refusal
+may run on from a halt into the end of that leg or into a hold. Without this an order given again and again started
+a fresh refusal each time, and a hull sent twice a second to a goal inside a parked hull never stood. Do not add a
+reset on an order.
+
+**State.** `sepThru` (one byte: 0 nothing owed; 1 to 120 a halt refused; 127 a hold proposed; 129 to 248 clearing;
+255 a stop accepted, forgotten at the first step that leaves the hull clear) and the place. All three are snapshot
+rows and fold into `hash()` only after the first refusal (`sepThruLive`), so a world that never refuses hashes as
+before. A body at rest owes nothing: the count is zeroed in the one skip every resting body takes, not at the forty
+places that stop a unit.
+
+**A known cost of the hold:** a hull at rest on an attack order owes nothing, so nothing remembers that hold. If
+its prey steps a tile out of reach and back, the hull chases, and the stop that ends the chase is a new one: inside a
+hull that has since parked in it, it is refused and the hull clears (1.8 tiles in the sim-guard read's world, where
+without the rule it moved 0.45). Once in a place, like every refusal. An attack-mover in the same spot stays, because
+its accepted halt is marked. "An accepted stop is never re-opened" is said of a hull that stands: one whose target
+was lost for a tick has stepped off, and an attack order given on that step finds a hull under way.
+
+**Not covered, on purpose:** the attack order's other stops (prey dead or lost with the hull at rest, guns gone),
+turning on the spot, and a sweeper that ARRIVES at a remembered place under a parked hull (the contact stop ends its
+leg more than the tile and a half it searches from: an older stall, with or without this rule).

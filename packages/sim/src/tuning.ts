@@ -329,6 +329,41 @@ export const ROUT_DISTANCE = 393216; // 6 tiles
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
  *  the count has fallen below it again, so a jam never becomes a deadlock. */
 export const SEP_VALVE_TICKS = 40;
+/** GH-2962: how long a hull goes on trying to drive round a parked one that covers its goal, in the valve's count
+ *  (2 a tick standing, 1 a tick steering), before it ends the leg where it stands. It never ghosts while trying. */
+export const SEP_PASS_TICKS = 80;
+/** The pass-through rule (GH-2990): a hull is "inside" a standing hull when their bodies overlap by more than
+ *  this (0.1 tile x 65536 = 6553.6, rounded). Under it two bodies graze, and no stop is refused for a graze. */
+export const SEP_INSIDE_MIN = 6554;
+/** The longest the end of a leg is refused (120 ticks, 6 s): after it the vehicle stops where it is, as it did
+ *  before the rule. It is also the top of the range of `sepThru` a refused halt counts in; a halt's own limit is
+ *  SEP_THRU_HALT_TICKS. */
+export const SEP_THRU_TICKS = 120;
+/** The allowance of a refused halt to fire (the manager's ruling of 23 Dec): 40 ticks (2 s) and 1.5 tiles in a
+ *  straight line from where the halt was refused (squared, in the units `distSqFx` returns: 1.5 x 1.5 x 65536),
+ *  whichever comes first; then the vehicle halts where it is, as it did before the rule. A halt to fire is the
+ *  one stop the rule refuses that carries a hull towards what it is shooting at, so it has the short limits: with
+ *  the limits it had first (120 ticks, 5 tiles) a refused gun truck on `long_crest` ended 0.9 tile nearer its enemy, and
+ *  KDF won 78.5% of 192 fresh KDF-friendly games against 46.4% without the rule; with these, 54.2%. The price is
+ *  overlap: time two standing hulls spend over 0.3 tile inside each other, versus and missions on 20 seeds, is
+ *  18.2 pair-hours without the rule, 6.5 with the first limits and 10.8 with these. */
+export const SEP_THRU_HALT_TICKS = 40;
+export const SEP_THRU_HALT_TILES_SQ = 147456;
+/** How near "the same place" is (5 tiles; squared, in the units `distSqFx` returns: 5 x 5 x 65536). A stop is
+ *  refused once in a place: when a refusal is over, no stop of that hull (a halt, the end of a leg, an attack
+ *  order's hold) is refused again until it is this far, in a straight line, from where one last was
+ *  (`sepMayRefuse`). It limits no refusal while it runs: a halt has SEP_THRU_HALT_TILES_SQ, and the clearing at
+ *  the end of a leg needs no distance limit. (It was first the halt's own limit too: the manager's number, 22 Dec.) */
+export const SEP_THRU_TILES_SQ = 1638400;
+/** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
+ *  refused (it is accepted at SEP_THRU_HALT_TICKS, so nothing writes above that). SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
+ *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
+ *  not a pinned crawl, that leaves it clear of every standing hull. SEP_THRU_HOLD: stepFocus stopped the vehicle
+ *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
+ *  Nothing writes 41..126, 128 or 249..254. */
+export const SEP_THRU_HOLD = 127;
+export const SEP_THRU_CLEAR = 128;
+export const SEP_THRU_HELD = 255;
 /** cos 45 = sin 45 in Q16.16 (0.70711 x 65536 = 46340.95, rounded): the steering turn. */
 export const SEP_COS_45 = 46341;
 /** Halvings of a follow step: a hull behind a same-way mover closes up to within 1/32 of its step of contact. */

@@ -182,6 +182,15 @@
 // and keep every history line above this one (epochs 1 to 10).
 // Epoch 11, fingerprint 1803453477: REHEARSAL: GH-3057 (refuse entry to a held house; no pin, tuning export or snapshot row, so its own record kept 2748736289) merged on the rest; the fingerprint is the union's.
 // Epoch 11, fingerprint 1886329768: REHEARSAL: GH-3063 (the wells and the road-party recon missions: umm_zeitoun_1_recon and qarn_hadid_1_recon, shipped data, no pin or snapshot row) merged on the rest; the fingerprint follows the mission content (1803453477 -> 1886329768 after step 3, wells alone 98546295).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1886329768 } as const;
+// Epoch 11, fingerprint 1507442234: a vehicle drives round a parked hull that covers its goal and never ghosts into it (GH-2962).
+// `tuning.ts` gains `SEP_PASS_TICKS` and the snapshot schema one scratch row (`sepGoalCap`); no golden pin moved, but a recorded move order near a parked hull now plays
+// differently, so an epoch-10 save is refused (as for GH-1360 S5b).
+// Epoch 11, fingerprint 255267487: a vehicle inside a standing hull may not begin a stop of the sim's own making until it is clear (GH-2990,
+// the pass-through rule), merged onto GH-2962's drive-round. `tuning.ts` gains `SEP_INSIDE_MIN` and the five `SEP_THRU_*` values, and four
+// snapshot `state` rows are appended (`sepThru`, `sepThruLive`, `sepThruX`, `sepThruY`): the snapshot witness's tick-500 read moved and the two
+// old-mission saves were re-made. No golden pin moved (the columns join the hash only once a stop has been refused, which no pinned world
+// does), but a recorded order that ends or halts inside a standing hull now plays differently. Same promotion as GH-2962, so the epoch stays 11.
+// Epoch 11, fingerprint 963317529: REHEARSAL: gh2962-gh2990-one (GH-2962 and GH-2990: sepGoalCap, sepThru rows, the pass-through rule) merged on the 14-branch sum.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 963317529 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
