@@ -10524,10 +10524,14 @@ export class Sim {
       const splashSq = fx.mul(p.splash, p.splash);
       // `count` read once: a man this blast wounds (GH-707) is not hit by it again.
       const n = this.count;
+      // GH-2975: a carrier the strike destroys sets its riders down, a civilian among them IN PLACE under his own id, and the loop below
+      // may not have reached him yet: a man downed since the strike began is not hit again by it.
+      const evFrom = this.pendingEvents.length;
       for (let i = 0; i < n; i++) {
         if (this.alive[i] === 0) continue;
         const dSq = distSqFx(fx.sub(this.posX[i], s.x), fx.sub(this.posY[i], s.y));
         if (dSq > splashSq) continue;
+        if (this.downedSince(i, evFrom)) continue;
         const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), p.splash));
         const stSwarm = this.unitTypes[this.typeIdx[i]].swarm;
         if (stSwarm !== null) this.swarmSplash(i, stSwarm, p.splash, p.damage, s.by, 'strike', ''); // E6: a called strike is a splash
@@ -10657,7 +10661,10 @@ export class Sim {
       // GH-2946 (the lead, 22 Dec): men this round wounds survive this same round. The direct damage below can drop the
       // target's men as wounded bodies (`fallMan`, GH-707), spawned at its feet with ids from here up; the splash is bounded
       // to the ids that existed before it. A later round, or later fire, still hurts them.
+      // GH-2975: a man this direct damage puts down IN PLACE (a civilian, or the rider of a soft carrier it destroys: the bail-out
+      // downs him) keeps his id, below `before`; `evFrom` is where this round began in the tick's events, so the splash can skip him.
       const before = this.count;
+      const evFrom = this.pendingEvents.length;
       this.applySuppression(
         target,
         fx.mul(this.prSupp[pr], BOUNCE_SUPP_MULT),
@@ -10668,7 +10675,7 @@ export class Sim {
         w.coverIgnore,
       );
       this.applyDamage(target, this.prDamage[pr], shooter, 'direct', w.id);
-      if (this.prSplash[pr] > 0) this.splashAt(pr, this.posX[target], this.posY[target], target, before);
+      if (this.prSplash[pr] > 0) this.splashAt(pr, this.posX[target], this.posY[target], target, before, evFrom);
       return;
     }
 
@@ -10863,22 +10870,25 @@ export class Sim {
     // count is read once, before the first bomblet: a man bomblet k wounds is not killed by bomblet k + 1. A LATER salvo still can.
     const before = this.count;
     // A man who goes down IN PLACE (an `in_place` type: the civilian) keeps his id, which is below `before`: the next bomblet would
-    // reach him and `applyDamage` destroys a man who is down. So each bomblet reports the ids it dropped in place, and the rest of
-    // the salvo skips them. Scratch for this one call only: nothing here is hashed or saved.
-    const spared: number[] = [];
+    // reach him and `applyDamage` destroys a man who is down. `downedSince` reads him back from the `woundedDown` events the salvo
+    // itself has pushed (GH-2975: the one mechanism for every splash path), so the rest of the salvo skips him.
+    const evFrom = this.pendingEvents.length;
     for (let k = 0; k < sub.count; k++) {
       const ang = this.rng.nextU32(shooter) & 0xffff;
       const rad = fx.mul(this.rng.nextU32(shooter) >>> 16, sub.scatter);
       const x = fx.add(cx, fx.mul(fx.cos(ang), rad));
       const y = fx.add(cy, fx.mul(fx.sin(ang), rad));
       this.pendingEvents.push({ kind: 'submunition', tick: this.tickCount, by: shooter, weaponId, x, y, index: k, count: sub.count });
-      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId, before, spared);
+      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId, before, evFrom);
     }
   }
 
   /** `upTo`, when given, bounds the ids it reaches to those below it: a direct hit passes the count from before its damage, so
-   *  the men that damage wounded are spared (GH-2946). A ground impact leaves it out and reaches every id that exists when it starts. */
-  private splashAt(pr: number, x: Fx, y: Fx, excludeId: number, upTo = -1): void {
+   *  the men that damage wounded are spared (GH-2946). A ground impact leaves it out and reaches every id that exists when it starts.
+   *  `evFrom` (GH-2975) is where the round began in this tick's events; left out it is where THIS pass begins, so a ground impact that
+   *  destroys a soft carrier at a lower id than its rider cannot then kill the rider its own bail-out put down. */
+  private splashAt(pr: number, x: Fx, y: Fx, excludeId: number, upTo = -1, evFromIn = -1): void {
+    const evFrom = evFromIn >= 0 ? evFromIn : this.pendingEvents.length;
     const splash = this.prSplash[pr];
     const splashSq = fx.mul(splash, splash);
     const dmg = this.prDamage[pr];
@@ -10899,6 +10909,7 @@ export class Sim {
         // E6: a diver is not hurt by its own bomblet (it has already paid with the member).
         if (i !== shooter) this.swarmSplash(i, iType.swarm, splash, dmg, shooter, 'splash', weaponId);
       } else if (iType.isSoft) {
+        if (this.downedSince(i, evFrom)) continue;
         this.applyDamage(i, scaled, shooter, 'splash', weaponId);
       }
       this.applySuppression(
@@ -10916,10 +10927,13 @@ export class Sim {
   /** Splash from something that detonated in place rather than in flight. `weaponId` is the weapon that made the blast, '' for none
    *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). `upTo`, when given, bounds the ids it
    *  reaches to those below it: a device (GH-2935), a kamikaze's strike and a bomblet salvo (GH-2946) pass the count from before their
-   *  direct effect (or first bomblet), so the men that wounded are spared. `spared`, given by a salvo, is the ids the salvo has already
-   *  put DOWN IN PLACE (same id, so `upTo` cannot see them): they take no further damage from it, and a man this call puts down in place
-   *  is added. Every other caller leaves both out and reaches every id that exists when the splash starts, as before. */
-  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1, spared?: number[]): void {
+   *  direct effect (or first bomblet), so the men that wounded are spared. `evFrom`, given by the same three (GH-2975), is where the
+   *  round began in this tick's events: a man put DOWN IN PLACE since then (a civilian, or a rider the bail-out of the carrier this round
+   *  destroyed put down) keeps his id, which `upTo` cannot see, so he is skipped. A caller that leaves them out (a placed charge,
+   *  `debugSplash`) reaches every id that exists when the splash starts, and `evFrom` is where this pass begins: it still spares a rider
+   *  its own pass puts down (a soft carrier it destroys at a lower id). */
+  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1, evFromIn = -1): void {
+    const evFrom = evFromIn >= 0 ? evFromIn : this.pendingEvents.length;
     const splashSq = fx.mul(splash, splash);
     // The source: whoever set it off, where they stand -- or, with nobody to
     // credit, the blast point itself.
@@ -10937,13 +10951,25 @@ export class Sim {
       const iType = this.unitTypes[this.typeIdx[i]];
       if (iType.swarm !== null) this.swarmSplash(i, iType.swarm, splash, dmg, by, 'splash', weaponId);
       else if (iType.isSoft) {
-        if (spared !== undefined && spared.includes(i)) continue;
-        const wasDown = this.woundState[i] === WOUND_DOWN;
+        if (this.downedSince(i, evFrom)) continue;
         this.applyDamage(i, fx.mul(dmg, falloff), by, 'splash', weaponId);
-        if (spared !== undefined && !wasDown && this.alive[i] === 1 && this.woundState[i] === WOUND_DOWN) spared.push(i);
       }
       this.applySuppression(i, fx.mul(supp, BOUNCE_SUPP_MULT), true, srcSide, srcX, srcY);
     }
+  }
+
+  /** GH-2975: whether `id` was put DOWN IN PLACE (a `woundedDown` event naming it) since index `from` of this tick's events, which is
+   *  where the round in progress began. A man downed in place keeps his id, so the count bound of GH-2946 cannot spare him; the events
+   *  can, and they need no state of their own (`pendingEvents` is reset at the end of every tick). A round reads `from` once, before its
+   *  direct effect (or first bomblet, or first strike victim), and every later splash pass of that round asks. An earlier round of the
+   *  same tick is before `from`, so a later round still kills him, as the rule says. */
+  private downedSince(id: number, from: number): boolean {
+    const ev = this.pendingEvents;
+    for (let k = from; k < ev.length; k++) {
+      const e = ev[k];
+      if (e.kind === 'woundedDown' && e.entity === id) return true;
+    }
+    return false;
   }
 
   /** E6 (GH-274): live members of a swarm, `ceil(hp / member_hp)`; -1 for a unit that is not one.
@@ -11054,8 +11080,9 @@ export class Sim {
    * not also hit the man it just made. A splash that follows DIRECT damage (a hit, a kamikaze,
    * a device: GH-2935, GH-2946) is bounded to the count read before that damage, and a bomblet
    * salvo to the count before its first bomblet, so the round that downed him spares him too.
-   * A man downed IN PLACE has no new id: a salvo skips him through its `spared` list; the per-tick system loops that still read `count` live
-   * meet a fresh `wounded` (no weapon, nothing queued, default columns) and do nothing with
+   * A man downed IN PLACE has no new id: a shell, a salvo, a kamikaze, a device and a strike skip him through `downedSince` (GH-2975), and so does
+   * any other splash pass for the men its own pass puts down (a placed charge, `debugSplash`: a soft carrier it destroys, then its rider);
+   * the per-tick system loops that still read `count` live meet a fresh `wounded` (no weapon, nothing queued, default columns) and do nothing with
    * it; `destroy`'s passenger loop matches `carriedBy`, which a fresh id never has. Ids are
    * never reused, so every per-id table (`contact`, rng streams) is already at its default.
    *
@@ -13183,6 +13210,7 @@ export class Sim {
       // GH-2946: men this strike wounds (or a carrier's bail-out it causes drops) survive this same strike: the splash below
       // is bounded to the ids that existed before the direct effect. A later round, or later fire, still hurts them.
       const before = this.count;
+      const evFrom = this.pendingEvents.length;
       const tType = this.unitTypes[this.typeIdx[target]];
       if (tType.isSoft) {
         this.applyDamage(target, w.damage, i, 'direct', w.id);
@@ -13222,7 +13250,7 @@ export class Sim {
         }
       }
       if (w.splash > 0) {
-        this.splashDirect(this.posX[target], this.posY[target], w.splash, w.damage, w.suppPerMiss, i, target, w.id, before);
+        this.splashDirect(this.posX[target], this.posY[target], w.splash, w.damage, w.suppPerMiss, i, target, w.id, before, evFrom);
       }
       this.destroy(i, target, 'spent', w.id);
     }
@@ -13461,8 +13489,11 @@ export class Sim {
     this.dvAlive[d] = 0;
     // GH-2935 (the lead, 22 Dec): men this blast wounds survive this same blast. The direct effect below can drop the
     // trigger's men as wounded bodies (`fallMan`), spawned at the trigger's feet with ids from here up; the splash is
-    // bounded to the ids that existed before it, so it never reaches them. A later blast, or later fire, still can.
+    // bounded to the ids that existed before it, so it never reaches them. A later blast, or later fire, still can. A man put
+    // down IN PLACE keeps his old id (a civilian; a rider the trigger's bail-out downs, GH-2975), which that bound cannot see:
+    // `evFrom` is where this blast began in the tick's events, and the splash skips whoever went down since.
     const before = this.count;
+    const evFrom = this.pendingEvents.length;
     // GH-2935: the trigger reports the contact to its formation FIRST. The direct effect below can kill it, and a dead unit has
     // already left its group (`fmForget` in `destroy`), so a contact raised after would reach nobody: the Column behind a lead
     // squad killed on a device would walk on.
@@ -13500,7 +13531,7 @@ export class Sim {
       }
     }
     // No side filter: the owner's own soft units in the radius are hurt too, and every hull in it is shaken.
-    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '', before);
+    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '', before, evFrom);
   }
 
   // ---------------------------------------------------------------------------------------------
