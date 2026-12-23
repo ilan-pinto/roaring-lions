@@ -6,6 +6,7 @@
  *                                                            --gpu=swiftshader for the software one, and it refuses to run on a backend it did not ask for)
  *   pnpm hit-sheet:capture -- --label=after  --port=5198     (run in the branch)
  *   (--only=120mm,kornet re-takes just those rows; a long run needs `timeout` of 40 minutes on SwiftShader, about 4 minutes a row)
+ *   pnpm hit-sheet:capture -- --label=after --landing     (every 50 ms for 300 ms after each round LANDS, one picture a rung: weapons at the same moment of their own hit)
  *   pnpm hit-sheet:capture -- --label=after --load [--seconds=60]    (the pool and frame-time run: four 120 mm tanks, a house down)
  *   pnpm hit-sheet:capture -- --compose --before=<dir> --after=<dir> --out=<dir>
  *
@@ -35,6 +36,10 @@ const ZOOMS = [1, 2.5] as const;
 /** Times after the first round, ms: the hit landing, the cloud, the settled rubble. */
 const RUNGS_MS = [150, 600, 2500] as const;
 const MAP = 'beit_sahwan_outskirts';
+/** `--landing`: pictures this long after the round LANDS (the first impact drawn), every 50 ms for 300 ms, so weapons whose rounds
+ *  take different times to arrive are compared at the same moment of their own hit. 50 ms is exactly 3 frames at 60 fps. */
+export const LANDING_OFFSETS_MS = [0, 50, 100, 150, 200, 250, 300] as const;
+export const landingName = (id: string, zoom: number, offsetMs: number): string => `${id}-z${zoom}-land+${String(offsetMs).padStart(3, '0')}.png`;
 
 export interface HitSubject {
   id: string;
@@ -128,6 +133,7 @@ async function main(): Promise<void> {
     return;
   }
 
+  const landing = process.argv.includes('--landing');
   const label = arg('label');
   if (label !== 'before' && label !== 'after') throw new Error('--label=before|after is required');
   const port = await claimPort('hit-sheet-captures', 'HIT_SHEET_PORT', 5197);
@@ -270,12 +276,35 @@ async function main(): Promise<void> {
         continue;
       }
       const firstTick = await page.evaluate(() => (window as unknown as LionsWindow).__lions.sim.tickCount + 1);
+      if (landing) {
+        // The first impact drawn at the building (a wall burst, a face puff, a missile's blast) is the round's landing:
+        // wrap the three entries the renderer draws one through and flag the first, read by the pump above.
+        await page.evaluate(() => {
+          const R = (window as unknown as { __lions: { renderer: Record<string, unknown> } }).__lions.renderer;
+          (window as unknown as { __hitLanded: boolean }).__hitLanded = false;
+          for (const name of ['spawnBuildingHitFx', 'spawnFacePuff', 'spawnMissileImpactFx']) {
+            const orig = (R[name] as (...a: unknown[]) => unknown).bind(R);
+            R[name] = (...a: unknown[]) => {
+              (window as unknown as { __hitLanded: boolean }).__hitLanded = true;
+              return orig(...a);
+            };
+          }
+        });
+      }
       let pumped = 0;
-      for (const tMs of RUNGS_MS) {
-        const step = tMs - pumped;
-        pumped = tMs;
+      const rungs: { name: (id: string, zoom: number) => string; step: number; untilLanded: boolean; label: string }[] = landing
+        ? LANDING_OFFSETS_MS.map((off, i) => ({
+            name: (id, zoom) => landingName(id, zoom, off), step: i === 0 ? 4000 : off - LANDING_OFFSETS_MS[i - 1], untilLanded: i === 0, label: `land+${off}`,
+          }))
+        : RUNGS_MS.map((tMs) => {
+            const step = tMs - pumped;
+            pumped = tMs;
+            return { name: (id: string, zoom: number) => `${id}-z${zoom}-${String(tMs).padStart(5, '0')}.png`, step, untilLanded: false, label: `+${tMs}` };
+          });
+      for (const rung of rungs) {
+        const step = rung.step;
         await page.evaluate(
-          ([ms, startTick, sh, hs, wid, rounds, every, tickMs, frameMs]) => {
+          ([ms, startTick, sh, hs, wid, rounds, every, tickMs, frameMs, untilLanded]) => {
             const L = (window as unknown as LionsWindow).__lions;
             let acc = 0;
             let done = 0;
@@ -283,6 +312,7 @@ async function main(): Promise<void> {
             const frames: number[] = [];
             for (let left = ms; left > 0; left -= frameMs) frames.push(Math.min(frameMs, left));
             for (const f of frames) {
+              if (untilLanded && (window as unknown as { __hitLanded?: boolean }).__hitLanded === true) break;
               L.renderer.frame(1, f);
               acc += f;
               while (done < total && acc >= (done + 1) * tickMs) {
@@ -300,7 +330,7 @@ async function main(): Promise<void> {
               }
             }
           },
-          [step, firstTick, shooter, house.s, sub.weapon, sub.rounds, sub.everyTicks, TICK_MS, FRAME_MS] as const
+          [step, firstTick, shooter, house.s, sub.weapon, sub.rounds, sub.everyTicks, TICK_MS, FRAME_MS, rung.untilLanded] as const
         );
         for (const zoom of ZOOMS) {
           const at = await page.evaluate(
@@ -320,7 +350,7 @@ async function main(): Promise<void> {
             width: CROP.width,
             height: CROP.height,
           };
-          await page.screenshot({ path: path.join(out, `${sub.id}-z${zoom}-${String(tMs).padStart(5, '0')}.png`), clip });
+          await page.screenshot({ path: path.join(out, rung.name(sub.id, zoom)), clip });
         }
       }
       await page.evaluate(
@@ -332,7 +362,7 @@ async function main(): Promise<void> {
       console.log(`${label}: ${sub.id} done`);
     }
     const tick = await page.evaluate(() => (window as unknown as LionsWindow).__lions.sim.tickCount);
-    fs.writeFileSync(path.join(out, 'sheet.json'), JSON.stringify({ label, env, port, map: MAP, house, tick, zooms: ZOOMS, rungsMs: RUNGS_MS, notes }, null, 2) + '\n');
+    fs.writeFileSync(path.join(out, 'sheet.json'), JSON.stringify({ label, env, port, map: MAP, house, tick, zooms: ZOOMS, rungsMs: landing ? LANDING_OFFSETS_MS : RUNGS_MS, landing, notes }, null, 2) + '\n');
     console.log(`conditions: ${env}, tick ${tick}`);
     await page.close();
   } finally {

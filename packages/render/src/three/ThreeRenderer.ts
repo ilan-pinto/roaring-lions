@@ -308,6 +308,7 @@ import {
 } from './blast-spec';
 import {
   classBlastRecipe,
+  wallBurstRecipe,
   drawsClassBlast,
   munitionForSupport,
   munitionForWeapon,
@@ -7468,7 +7469,14 @@ export class ThreeRenderer implements Renderer {
           // struck; any other unmatched hit (a strike's splash, an indirect round's) keeps today's puff at the centre.
           const fired = this.structPuffShotTick.get(e.by * 65536 + hitStruct);
           if (fired !== undefined && e.tick - fired <= 40) {
-            this.structFacePuff(hitStruct, e.by, e.tick);
+            // GH-3088: the puff comes with the ROUND, on the frame clock, like every other impact: it rides the streak
+            // that is flying at this building. With none in flight (a catch-up, a round never drawn) it comes now.
+            const hs = hitStruct;
+            const by = e.by;
+            const tick = e.tick;
+            const streak = this.quiet ? -1 : claimLandingBolt(this.bolts, by, hs);
+            if (streak >= 0) this.bolts[streak].onLand = () => this.structFacePuff(hs, by, tick);
+            else this.structFacePuff(hs, by, tick);
           } else {
             this.spawnFlatFx(
               fx.toNumber(this.sim.structures.cx[hitStruct]),
@@ -7959,6 +7967,11 @@ export class ThreeRenderer implements Renderer {
           if (tagStrike) {
             b.shooter = e.shooter;
             b.target = e.target;
+          }
+          // GH-3088: a streak fired at a building remembers who and which, so its hit's puff rides it to the wall.
+          if (atStruct && isDirectFireShell(shellKind)) {
+            b.latchShooter = e.shooter;
+            b.structure = e.structure as number;
           }
           this.bolts.push(b);
         }
@@ -15015,17 +15028,26 @@ export class ThreeRenderer implements Renderer {
     const dirRad = Math.atan2(face.ny, face.nx);
     // The dust, at the face, drifting out along its normal.
     const em = this.emitterLibrary.byName(BUILDING_HIT_DUST_EMITTER_ID);
+    const row = munitionRow(m.cls);
+    // GH-3088: a round that bursts on the wall (the tank gun's `wall_burst`) is a flash and a ball outside the face, with a
+    // light pulse and a wider face dust, not only pieces. Presentation only: the fireball's size is the class row's own.
+    const wb = row.wall_burst;
+    const dust = dustMul * (wb?.dust_mul ?? 1);
     const recipe = this.flipbookRecipeOf(em);
-    if (recipe) this.flipbook.spawnRecipe(recipe, px, hitY, py, 0, dirRad, groundY, dustMul);
+    if (recipe) this.flipbook.spawnRecipe(recipe, px, hitY, py, 0, dirRad, groundY, dust);
     else if (em && this.particleSystem) {
       const prio = em.budget_priority ?? 6;
       for (const layer of em.particles) {
-        this.particleSystem.spawn(layer, px, py, dirRad / (Math.PI * 2), dustMul, prio, fxLayerIndex(em.layer, layer.additive ?? false));
+        this.particleSystem.spawn(layer, px, py, dirRad / (Math.PI * 2), dust, prio, fxLayerIndex(em.layer, layer.additive ?? false));
       }
+    }
+    if (wb !== undefined && this.flipbook.ready) {
+      this.flipbook.spawnRecipe(wallBurstRecipe(row, m.splash), px, hitY, py, 0, dirRad, groundY);
+      const light = munitionLightSpec(row, m.splash);
+      if (light) this.flashLights.spawn(px, py, hitY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const row = munitionRow(m.cls);
     const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = masonryKeysFor(type.color);
@@ -15034,7 +15056,7 @@ export class ThreeRenderer implements Renderer {
     // A per-hit salt, so two hits on one face do not throw the identical spray; still a function of sim data.
     const salt = (tick % 4096) * 64;
     // GH-1930: a class with a `breach` row (the tank gun) throws `back` pieces off the hit face and `away` pieces out
-    // inward from the far side (GH-3088: 16 back, 6 inward: a front-wall burst blows most of its masonry back, the rest is stylised, physics-reviewer), the hit point mirrored through the centroid, along the inward normal (explosion-physics
+    // inward from the far side (GH-3088: 22 back, none inward: a front-wall burst blows its masonry back and the inward pieces would stop inside, physics-reviewer), the hit point mirrored through the centroid, along the inward normal (explosion-physics
     // section 7.3: a front face spalls back, a breach drives bricks through). Every other class: all `n` back (ruling Q3).
     const breach = row.breach;
     const back = breach ? breach.back : n;
