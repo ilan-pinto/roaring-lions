@@ -2,7 +2,7 @@
   "unit": "inf_squad",
   "variant": "lead",
   "source": "assets/meshes/inf_squad.glb",
-  "source_sha256": "0b8f8b67ef80003021df0d5bbe0714e73f0c9b86136799837f9a37c827381bc0",
+  "source_sha256": "d1f056d4dac008c554133d0d083fec51dfb4b0a461d245dc2334c596032023b6",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
