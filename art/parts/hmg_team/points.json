@@ -1,0 +1,96 @@
+{
+  "frame": "glTF metres, +X the muzzle, +Y up, +Z the gun's right",
+  "gun": {
+    "about": "the gun's own frame: the origin is the foot of the cradle's pin",
+    "socket": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "trunnion": [
+      0.0,
+      0.135,
+      0.0
+    ],
+    "muzzle": [
+      1.1,
+      0.195,
+      0.0
+    ],
+    "rear": [
+      -0.525,
+      0.195,
+      0.0
+    ],
+    "grip_l": [
+      -0.5,
+      0.195,
+      -0.1
+    ],
+    "grip_r": [
+      -0.5,
+      0.195,
+      0.1
+    ],
+    "feed": [
+      -0.05,
+      0.215,
+      -0.07
+    ],
+    "barrel_hold": [
+      0.55,
+      0.195,
+      0.0
+    ],
+    "grip_meshes": {
+      "grip_l": "grip_l__wood",
+      "grip_r": "grip_r__wood"
+    }
+  },
+  "tripod": {
+    "about": "the spread tripod's frame: the origin is the ground under the socket",
+    "socket": [
+      0.0,
+      1.205,
+      0.0
+    ],
+    "feet": [
+      [
+        -0.7,
+        0.0,
+        0.0
+      ],
+      [
+        0.35,
+        0.0,
+        0.6062
+      ],
+      [
+        0.35,
+        0.0,
+        -0.6062
+      ]
+    ]
+  },
+  "folded": {
+    "about": "the folded tripod's frame: the head toward -X, the feet toward +X",
+    "shoulder": [
+      0.3,
+      -0.066,
+      0.0
+    ],
+    "leg_hold": [
+      0.55,
+      -0.018,
+      0.0312
+    ]
+  },
+  "box": {
+    "about": "the spare box's frame: on the ground, long side along X",
+    "handle": [
+      0.0,
+      0.265,
+      0.0
+    ]
+  }
+}
