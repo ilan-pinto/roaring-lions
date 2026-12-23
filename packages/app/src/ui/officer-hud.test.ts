@@ -63,15 +63,32 @@ describe('the HUD with an officer on the field', () => {
     const many = (sel: number[]): string | undefined => draw(sim, sel, deps()).querySelector<HTMLElement>('.rl-selbox')?.dataset.many;
     expect([many([squad, maya, ...more.slice(0, 2)]), many([squad, maya, ...more.slice(0, 3)]), many([])]).toEqual(['0', '1', '0']);
   });
-  it('the width at which it stands beside them holds two cards, the gap and both minimaps\' room', () => {
+  it('one width decides the card: whole beside them where two cards and the gap fit between the minimaps, a slim row below', () => {
     const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
-    const rem = (name: string, at = 0): number => Number(new RegExp(`--${name}: ([\\d.]+)rem;`).exec(css.slice(at))?.[1]);
-    const need = (minimap: number): number => 2 * rem('card-w') + rem('s1h') + 2 * minimap + 2 * (rem('s1') + 1 / 16) + 2 * rem('s2');
-    const wide = Number(/@container rl-selbox \(min-width: ([\d.]+)rem\) \{/.exec(css)?.[1]);
-    const large = Number(/@container rl-selbox \(min-width: [\d.]+rem\) and \(max-width: ([\d.]+)rem\)/.exec(css)?.[1]);
-    expect(wide - need(rem('minimap'))).toBeGreaterThanOrEqual(0);
-    expect(wide - need(rem('minimap'))).toBeLessThan(1);
-    expect(large - need(rem('minimap', css.indexOf("[data-minimap='large'] {")))).toBeGreaterThanOrEqual(0);
+    const rem = (name: string): number => Number(new RegExp(`--${name}: ([\\d.]+)rem;`).exec(css)?.[1]);
+    // The box is what is left between the minimaps, whichever size they have, so the one number serves both.
+    expect(css).toMatch(/\n\.rl-selbox \{[^}]*width: max\(var\(--card-w\), calc\(100% - 2 \* var\(--minimap\) - 2 \* var\(--minimap-frame\) - 2 \* var\(--s2\)\)\);/);
+    const at = [...css.matchAll(/@container rl-selbox \(width (>=|<) ([\d.]+)rem\) \{/g)].map((m) => [m[1], Number(m[2])]);
+    expect(at.map((a) => a[0])).toEqual(['>=', '<']);
+    expect(at[0][1]).toBe(at[1][1]);
+    const spare = Number(at[0][1]) - (2 * rem('card-w') + rem('s1h'));
+    expect(spare).toBeGreaterThanOrEqual(0);
+    expect(spare).toBeLessThan(1);
+  });
+  it('the slim row drops the portrait, the branch and the second set of buttons, and nothing else: the call\'s price stays', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    const from = css.indexOf('@container rl-selbox (width <');
+    const slim = css.slice(from, css.indexOf('\n}', from));
+    const gone = [...slim.matchAll(/\n {2}([^{}]+?) \{([^}]*)\}/g)].filter((m) => /display: none|visibility|opacity|font-size: 0/.test(m[2])).flatMap((m) => m[1].split(/,\s*/));
+    expect(gone.sort()).toEqual(['.rl-officer__art', '.rl-officer__branch', '.rl-orders__officer']);
+  });
+  it('draws what the next priority call costs, free or not, in his card', () => {
+    const { sim } = world();
+    const line = (cost: number): string | null | undefined => {
+      const view = officerCard({ name: 'Sagi', branch: 'fires', down: false, pinned: false, inside: false, helped: 0, orders: [{ id: 'call_strike', uses: null, waitTicks: 0, intel: { cost, have: 300 }, hulls: null }] });
+      return draw(sim, [], { ...deps(), slot: () => ({ view, typeId: 'officer_fires', down: false, refused: null, selected: false }) }).querySelector('.rl-officer__sub')?.textContent;
+    };
+    expect([line(0), line(250)]).toEqual(['Next call: free', 'Next call: 250 intel']);
   });
   it('leads a mixed selection with him, and puts the rank tab on him alone', () => {
     const { sim, squad, maya } = world();

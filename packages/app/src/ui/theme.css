@@ -11904,10 +11904,14 @@ fieldset.rl-versus__maps {
   border: 1px solid var(--panel-frame);
   pointer-events: auto;
 }
-/* Where it stands: beside the order row and the unit card, whole, and in one place whatever is selected. Two cards, the gap and
-   the minimap's room on both sides need 85.75rem of this box (about 1530 px of window at a 16 px root); a narrower one stacks
-   them. The row's width is the bound `.rl-orders` and `.rl-cluster` have, taken off this box instead of the window. */
-.rl-selbox { container: rl-selbox / inline-size; width: 100%; }
+/* Where it stands. The box is the room between the minimaps, the bound `.rl-orders` and `.rl-cluster` have, so one width says
+   what fits whichever size the minimap is: two cards and the gap (57.9rem, about 1530 px of window at a 16 px root) and he
+   stands whole beside the order row and the unit card, in one place whatever is selected; less, and he is a slim row over them. */
+.rl-selbox {
+  container: rl-selbox / inline-size;
+  width: max(var(--card-w), calc(100% - 2 * var(--minimap) - 2 * var(--minimap-frame) - 2 * var(--s2)));
+  max-width: 100%;
+}
 .rl-selrow,
 .rl-selcol { display: flex; flex-direction: column; align-items: center; gap: var(--s1h); min-width: 0; }
 /* No officer on the field: the column is laid out as if these three were not there. */
@@ -11915,13 +11919,11 @@ fieldset.rl-versus__maps {
 .rl-selbox[data-officer='0'] :is(.rl-selrow, .rl-selcol) { display: contents; }
 .rl-orders__officer { display: contents; }
 .rl-orders__officer .rl-officer__key { border: 0; padding: 0; font-size: inherit; font-weight: 600; }
-@container rl-selbox (min-width: 86rem) {
+@container rl-selbox (width >= 58rem) {
   .rl-selbox[data-officer='1'] > .rl-selrow {
     display: grid;
     grid-template-columns: var(--card-w) minmax(0, 1fr);
     align-items: end;
-    width: calc(100% - 2 * var(--minimap) - 2 * var(--minimap-frame) - 2 * var(--s2));
-    margin-inline: auto;
   }
   .rl-selbox[data-officer='1'] .rl-selcol { align-items: flex-start; }
   .rl-selbox[data-officer='1'] :is(.rl-orders, .rl-cluster) { max-width: 100%; justify-content: flex-start; }
@@ -11930,12 +11932,6 @@ fieldset.rl-versus__maps {
   .rl-selbox[data-many='1'] .rl-officer { grid-row: 1 / span 2; }
   .rl-selbox[data-many='1'] .rl-orders { grid-column: 2; }
   .rl-selbox[data-many='1'] .rl-cluster { grid-column: 1 / -1; grid-row: 3; justify-content: center; }
-}
-/* The larger minimap (`[data-minimap='large']`, 17.5rem) leaves less: 94.5rem. Stacked again, inside the same width. */
-@container rl-selbox (min-width: 86rem) and (max-width: 94.5rem) {
-  [data-minimap='large'] .rl-selbox[data-officer='1'] > .rl-selrow { display: flex; align-items: center; }
-  [data-minimap='large'] .rl-selbox[data-officer='1'] .rl-selcol { align-items: center; }
-  [data-minimap='large'] .rl-selbox[data-officer='1'] :is(.rl-orders, .rl-cluster) { justify-content: center; }
 }
 .rl-officer__frame {
   position: relative;
@@ -12014,3 +12010,15 @@ fieldset.rl-versus__maps {
 /* He has fallen (M-5): the card stays, greyed, his orders off. */
 .rl-officer[data-down='1'] .rl-officer__art,
 .rl-officer[data-down='1'] .rl-officer__orders { filter: grayscale(1); opacity: var(--disabled-opacity); }
+/* The slim row (the lead's mock stands him beside the card, which a window under 1530 px has no room for): name, status, orders
+   and what the next call costs, on one line. The frame stays as a small button, so a mouse can still select him, and his orders
+   are drawn once: this row already touches the order row. */
+@container rl-selbox (width < 58rem) {
+  .rl-officer { width: auto; max-width: 100%; align-items: center; padding: var(--s1) var(--s2); }
+  .rl-officer__art,
+  .rl-officer__branch,
+  .rl-orders__officer { display: none; }
+  .rl-officer__frame { display: flex; align-items: center; gap: var(--s1); width: auto; height: 1.5rem; padding-inline: var(--s1); }
+  .rl-officer__frame > :is(.rl-rank, .rl-officer__key) { position: static; }
+  .rl-officer__body { flex-flow: row wrap; align-items: center; gap: var(--s1) var(--s2); }
+}
