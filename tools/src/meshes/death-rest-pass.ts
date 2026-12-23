@@ -7,7 +7,8 @@
  * beside him (its top 388 to 517 mm up), and the man lay up to 54 mm in the ground or 61 mm above it. A re-run of the motion
  * pass would also have rewritten his living clips; this one writes the four death clips and nothing else.
  *
- * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height, and the
+ * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height (and, for the man
+ * who would fall across another, its place), and the
  * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. And ONE thing of the mesh:
  * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). Where the table asks, also the
  * turn of thighs and neck (`motion/dead-limbs.ts`), and a bone of its own for the headcloth (`motion/headcloth.ts`). It runs after the kit,
@@ -49,6 +50,8 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     clips: [['fall', 'wreck']],
     prone: { fall: RIFLE_PRONE },
     fronts: true,
+    // The least that clears the man behind him, kit and rifle and all, and 10 mm.
+    goesOn: { 'fall/f1': [0.278, -0.034] },
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
     approved: {
       'fall/f0': { side: -1, yaw: 350, dx: 0.467, dz: -0.116 },
@@ -65,6 +68,8 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     laid: { fall: ['leg_L', 'leg_R', 'head'] },
     prone: { fallAlt: SARIM_PRONE },
     cloth: true,
+    // The same, and his rifle's muzzle then a rifle's length from the next man's hand.
+    goesOn: { 'fallAlt/sar1': [0.2725, -0.0992] },
     approved: {
       'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
       'fall/sar1': { side: 1, yaw: 350, dx: 0.25, dz: 0.05 },

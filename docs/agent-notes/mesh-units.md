@@ -1406,6 +1406,12 @@ compared byte for byte before it is written (`restProof`), and a file already th
   rifles stay where the lead put them, to 0.5 mm. `fromS` on the third keeps him from letting go with the rifle over his head: the
   smoothest moment was one, and it flew 1.6 m. **Commit "the Rifle Squad lies flat" holds all of it; the lead decides it from a
   picture, and it comes out alone (revert, rebuild, encode).**
+- **Nobody comes to rest inside another man** (`goesOn`, 23 Dec 2026). The rear man's head lay in the front man's shin and boot, on
+  dev too (`f0` in `f1`, `sar0` in `sar1`). The front man now goes on 0.28 m (`f1`) and 0.29 m (`sar1`) while he pitches forward, his
+  rifle with him: just enough to clear every part of the other man, kit and rifle, with 14 mm (`f1`) and 18 mm (`sar1`) to
+  spare along the way he went. Of the spots that clear, `sar1`'s is one where his muzzle does not point at `sar0`'s hand. The falls were baked with the hips held over one spot, so this also takes 0.2 m off the way his
+  planted boot dragged back. Mid-fall the two still graze with their legs in the air (24 and 27 triangles at worst, 330 and 120
+  before): the test names both numbers. The Rifle Squad would need 0.40 m to clear that too; no way up to 0.40 m clears the Sarim men.
 - **What he wears in front gives way under him** (`RestTeam.fronts`, `motion/worn-front.ts`). What held him up was mostly nothing
   one could see: the kit's groin plate, 170 mm further out than his hips, hidden on a squad without the kit and yet in the lift,
   because all kits share one clip. Kit that stands out further than his body at the same height, and a loose scrap of magazine the

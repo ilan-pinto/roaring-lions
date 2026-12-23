@@ -80,6 +80,19 @@ const RIFLE_MOVED: Readonly<Record<string, readonly [number, number]>> = {
   'wreckAlt/sar2': [-0.12, 0],
 };
 
+/** One man of each pair that lay through each other comes to rest farther on, the way he falls (GH-2961): along the ground, m, he and his
+ *  rifle alike. The man behind had his head in this man's shin and boot. */
+const MAN_MOVED: Readonly<Record<string, readonly [number, number]>> = {
+  'wreck/f1': [0.278, -0.034],
+  'wreckAlt/sar1': [0.2725, -0.0992],
+};
+/** On the way down the same two pairs still graze, for up to a third of a second with their legs in the air: the first man's triangles that
+ *  touch the second, at the worst instant. It read 330 and 120. To clear that as well the Rifle Squad's man would have to go 0.40 m,
+ *  and no way up to 0.40 m clears the Sarim man. Every other pair: none. */
+const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 24, 'fallAlt sar0 sar1': 27 };
+/** So little that this much less is not enough (m). */
+const MOVED_TO_SPARE_M = 0.03;
+
 /** A boot at rest: its lowest point off the ground at most this (m). It read 0.050 to 0.090. And nothing of a leg under it. */
 const BOOT_OFF_GROUND_MAX_M = 0.01;
 /** His head the same: it read 0.048 on his back. */
@@ -257,12 +270,46 @@ for (const team of DEAD) {
         expect(inAir, 'men whose rifle leaves the hand in the air').toBe(air);
       });
 
+      it(`${corpse}: no man lies through another, nor through another's rifle, and none was moved farther than that takes`, () => {
+        // Every triangle of a man, with every part of the upgrade kit on him and his rifle: more than he ever wears at once.
+        const pos = mesh.positions(rig.sample(tracks(corpse), clipRange(tracks(corpse))[0]));
+        const of = (man: string): Uint32Array => mergedTris(mesh, (p) => p.man === man);
+        for (const [i, a] of team.men.entries()) {
+          expect(of(a).length, `${a}: triangles`).toBeGreaterThan(3000);
+          for (const b of team.men.slice(i + 1)) expect.soft(crossings(pos, of(a), pos, of(b)), `triangles of ${a} through ${b}`).toBe(0);
+          const [dx, dz] = MAN_MOVED[`${corpse}/${a}`] ?? [0, 0];
+          if (dx === 0 && dz === 0) continue;
+          const back = MOVED_TO_SPARE_M / Math.hypot(dx, dz);
+          const less = new Float32Array(pos);
+          for (const v of new Set(of(a))) { less[v * 3] -= dx * back; less[v * 3 + 2] -= dz * back; }
+          const rest = mergedTris(mesh, (p) => p.man !== a);
+          expect.soft(crossings(less, of(a), less, rest), `${a}, ${MOVED_TO_SPARE_M} m less far: triangles through the others`).toBeGreaterThan(0);
+        }
+      });
+
+      it(`${fall}: on the way down no man goes through another, but for the grazes named above`, () => {
+        const tr = tracks(fall);
+        const of = team.men.map((man) => mergedTris(mesh, (p) => !p.weapon && p.man === man));
+        const worst = new Map<string, number>();
+        for (const t of denseTimes(tr, 48)) {
+          const pos = mesh.positions(rig.sample(tr, t));
+          for (const [i, a] of team.men.entries()) for (let j = i + 1; j < team.men.length; j++) {
+            const pair = `${fall} ${a} ${team.men[j]}`;
+            worst.set(pair, Math.max(worst.get(pair) ?? 0, crossings(pos, of[i], pos, of[j])));
+          }
+        }
+        expect(worst.size, 'pairs read').toBe(3);
+        for (const [pair, n] of worst) expect.soft(n, `${pair}: triangles of the first through the second, at the worst instant`).toBe(GRAZE_ON_THE_WAY[pair] ?? 0);
+      }, 120_000);
+
       it(`${corpse}: every rifle lies where the lead approved it, but for the moves named above`, () => {
         // Three points of the rifle's bone: its place and its turn. Read off the file of the approved pictures.
         const w = rig.worlds(rig.sample(tracks(corpse), clipRange(tracks(corpse))[0]));
         for (const man of team.men) {
           const at = w(`${man}_weapon`);
-          const [dx, dz] = RIFLE_MOVED[`${corpse}/${man}`] ?? [0, 0];
+          const [rx, rz] = RIFLE_MOVED[`${corpse}/${man}`] ?? [0, 0];
+          const [mx, mz] = MAN_MOVED[`${corpse}/${man}`] ?? [0, 0];
+          const [dx, dz] = [rx + mx, rz + mz];
           const was = APPROVED[`${corpse}/${man}`].map(([x, y, z]) => [x + dx, y, z + dz]);
           ([[0, 0, 0], [0.3, 0, 0], [0, 0.3, 0]] as const).forEach((p, i) => {
             const now = apply(at, p as unknown as V3);
@@ -299,9 +346,10 @@ for (const team of DEAD) {
         const w = rig.worlds(pose);
         const pos = mesh.positions(pose);
         for (const man of team.men) {
+          const [dx, dz] = MAN_MOVED[`${corpse}/${man}`] ?? [0, 0];
           for (const [joint, was] of Object.entries(PRONE_OUTLINE[`${corpse}/${man}`])) {
             const now = w(`${man}_${joint}`).t;
-            expect.soft(Math.hypot(now[0] - was[0], now[2] - was[2]), `${man}_${joint} along the ground, m`).toBeLessThan(outlineMax(man, joint));
+            expect.soft(Math.hypot(now[0] - was[0] - dx, now[2] - was[2] - dz), `${man}_${joint} along the ground, m`).toBeLessThan(outlineMax(man, joint));
           }
           const mine = Array.from(new Set(mesh.pieces.filter((p) => p.man === man && !p.weapon).flatMap((p) => Array.from(p.verts))));
           const body = Array.from(new Set(mesh.pieces.filter((p) => p.man === man && !p.weapon && !p.mesh.startsWith('kit_')).flatMap((p) => Array.from(p.verts))));

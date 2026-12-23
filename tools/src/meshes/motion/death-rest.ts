@@ -12,6 +12,9 @@
  *    none; one that is still swinging the rifle up makes it a throw), a long flight, a lie far from his own hand or near
  *    another man's, a lie that shows the open side of a rifle cut from a sculpt, and a lie that copies the man before him.
  *
+ * A man whose table asks comes to rest a little farther on, clear of the man he fell across (`goesOn`); all of the above is then
+ * worked out where he lies.
+ *
  * Nothing before `KEEP_S` moves: the ragdoll starts from this clip at 0.20 s (`HANDOFF_MS`, `ragdoll-rig.ts`), and it is
  * not this pass's to change.
  */
@@ -47,6 +50,10 @@ export interface RestTeam {
   readonly laid?: Readonly<Record<string, readonly Limb[]>>;
   /** The falls he ends face down and off the ground, and how he is laid down whole (`dead-prone.ts`). */
   readonly prone?: Readonly<Record<string, ProneShape>>;
+  /** By `<fall>/<man>`: he comes to rest this much farther on (m, along the ground), his rifle with him, clear of the man he fell
+   *  across. The falls were baked with the hips held over one spot, so a man who pitches forward drags his planted boot back
+   *  under him; let him travel the way he falls, and the boot drags less. */
+  readonly goesOn?: Readonly<Record<string, readonly [dx: number, dz: number]>>;
   /** What he wears in front has bones of its own and gives way under him (`worn-front.ts`). */
   readonly fronts?: boolean;
   /** His headcloth has a bone of its own and hangs (`headcloth.ts`). */
@@ -71,6 +78,9 @@ export const RELEASE_WINDOW: readonly [number, number] = [0.2, 0.6];
  *  from then on it may cross nothing of any man (s). */
 export const BODY_CLEAR_S = 0.1;
 export const HANDS_CLEAR_S = 0.2;
+/** He goes on (`goesOn`) while his head comes down through these shares of its drop: from the step he stumbles on until he is past his
+ *  own knees, before he reaches the man beside him. */
+export const GOES_ON_WINDOW: readonly [number, number] = [0.15, 0.5];
 const MAX_TRIES = 600;
 /** The farthest the firing hand may lie from the nearest point of the rifle, corpse at rest (m). */
 export const HAND_GAP_MAX_M = 0.3;
@@ -258,6 +268,20 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       }
       limbDegs.set(prefix, flat.said);
     }
+  }
+  // 0a. A man who would fall across another goes on past him.
+  for (const { prefix } of team.figures) {
+    const by = team.goesOn?.[`${clip}/${prefix}`];
+    if (!by) continue;
+    const root = rig.node(`${prefix}_root`);
+    const headY = times.map((_, i) => rig.worldOf(rig.node(`${prefix}_head`), poses[2 * i]).t[1]);
+    const [a, b] = GOES_ON_WINDOW.map((share) => times[releaseIndex(headY, share)]);
+    fine.forEach((t, i) => {
+      const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+      const share = x * x * (3 - 2 * x);
+      const was = poses[i].get(root)!;
+      if (share > 0) poses[i].set(root, { ...was, t: [was.t[0] + by[0] * share, was.t[1], was.t[2] + by[1] * share] });
+    });
   }
   const posed = poses.map((p) => mesh.positions(p));
 

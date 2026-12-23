@@ -2508,6 +2508,10 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // 0.17-0.35 m, a third of idle's -- so it is one-sided: at least
   // three-quarters of idle's own height, no upper bound (a fall may start
   // from any upright pose).
+  // Two men go on by exactly this much, on purpose (GH-2961, 23 Dec 2026): each used to come to rest under the head of the man behind
+  // him (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
+  // what the 0.05 is for, and it stands for every other man.
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);
@@ -2520,7 +2524,9 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
       const rest = idle.find((i) => i.root === f.root);
       expect(rest, `${r.file} ${clip}: ${f.root} has no idle counterpart`).toBeDefined();
       // Falsified by pointing this at 'move': the run reads metres, not centimetres.
-      expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(0.05);
+      const goesOn = GOES_ON_M[`${r.file} ${clip} ${f.root}`];
+      if (goesOn === undefined) expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(0.05);
+      else expect(Math.abs(f.horizontalM - goesOn), `${r.file} ${clip} ${f.root}: goes on ${f.horizontalM.toFixed(4)} m, by the table ${goesOn}`).toBeLessThan(0.002);
       // Opens standing: at least three-quarters of the file's own idle hip
       // height. One-sided on purpose -- `meshy_soldier`'s fall opens TALLER
       // than its low-ready idle (0.96 m vs 0.81 m), and a fall may start
