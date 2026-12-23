@@ -82,7 +82,7 @@ pinned (7 Oct); nothing a living team draws under the ground; every armed walker
 6. **Clips:** the ten of `militia_cell`.
 7. **Atlas:** 2560 x 1024, 13.33 MiB, under the 32 MiB / 3072 px ceiling. **Q4 approved "2K textures"; this is
    wider than 2K, and so is GH-2802's 3072 px.** It is on the card for the lead (§9, §10).
-8. **Triangles:** about 8,870; cap 9,000.
+8. **Triangles:** about 8,654; cap 9,000.
 9. **Meshy:** **0 planned, hard cap 0.**
 10. **Reviews:** the Opus high-effort infantry review; one Metal check; the lead sees pictures before it merges.
 11. **Effort:** about 5 to 7 days [E] (the design's row said 6, ceiling 9 [S]).
@@ -227,13 +227,13 @@ left it out. `IOU_LIMIT` does not move.
 
 | Part | Real | Proposed | Triangles | Tag |
 |---|---|---|---|---|
-| **Binoculars** | 7x50 class: about 0.18 x 0.19 x 0.07 m | **0.18 m long, 0.19 m wide, 0.07 m deep**: two tapered 12-sided barrels, objective housings 62 mm across, prism shoulders, a bridge, two eyecups. Length pinned at 0.180 m ± 5 mm | 260 | [E] sizes, photo 3 |
+| **Binoculars** | 7x50 class: about 0.18 x 0.19 x 0.07 m | **0.18 m long, 0.19 m wide, 0.07 m deep**: two 6-sided barrels with objective housings 62 mm across, and a bridge (no separate eyecups or prism shoulders: under 3 px at zoom 1). At most 48 triangles (the manager, 23 Dec). Length pinned at 0.180 m ± 5 mm | 48 | [E] sizes, photo 3 |
 | Neck strap | a 20 mm band | 20 mm, collar to the bridge | 40 | [E] |
 | **Radio set** | **305 x 180 x 410 mm** | **305 wide x 180 deep x 410 tall**, pinned ± 5 mm: a ribbed case with bevelled edges, a top panel with two knobs, the antenna socket at the top right corner | 250 | [S] size; photo 8 |
 | Harness and handset | two shoulder straps; a handset on a cord | two 38 mm straps over his shoulders (the militia harness width [S]); the handset clipped to the left strap | 150 | [E] |
 | Bare fittings | socket, latches, worn corners | the antenna socket and four latches, on the `metal` role | 40 | photo 8 |
 | **Whip** | 0.91 m and 1.5 m real; the brief: about 1.2 m | **1.20 m**, pinned ± 10 mm; 8-sided, 16 mm at the base to 8 mm at the tip, on a 60 mm flexible base; it leans 8 degrees back | 80 | [S] the brief; [E] thickness |
-| **The kit** | | | **820** | |
+| **The kit** | | | **608** | |
 
 Nothing is thicker, longer or boxier than its source to read better.
 
@@ -261,8 +261,8 @@ real 16 mm and lets the set and the binoculars carry the read, but that sets the
 |---|---|---|
 | Men, living | 3,469 a man [M] | 6,938 |
 | Corpse twins | 554 a man [M] | 1,108 |
-| Kit | `manpad_team`'s binoculars: 12 | 820 |
-| **File** | 7,709 to 13,052 [M] | **about 8,870; cap 9,000** |
+| Kit | `manpad_team`'s binoculars: 12 | 608 |
+| **File** | 7,709 to 13,052 [M] | **about 8,654; cap 9,000** |
 | Joints | 38 (`militia_cell`) [M] | **40**: the base's 38 after the motion pass, plus `obs_spot_binos` and `obs_radio_ant` |
 | Atlas | 2048 x 1024, 10.67 MiB [M] | **2560 x 1024, 13.33 MiB**: the B3 atlas unchanged in the first 2048 px, the kit's 512 x 1024 tile beside it. The B3 atlas has no free 128 px square [M], so the kit cannot go inside it. Under the 32 MiB / 3072 px ceiling; the ratchet does not move |
 | Material, draws | one baked material | one baked material, `TEXCOORD_0` only. **+0 draws expected**, by the HMG plan's code read of the role merge [S, HMG plan §4.2; not re-read here]; the build reads `renderer.info` beside `militia_cell` as the check |
@@ -544,14 +544,14 @@ or browser before the lead's approval of these numbers.
 | Number | Design and brief of 19 Nov | Proposed | Why |
 |---|---|---|---|
 | Men | 2 on B3, by the importer | 2 on B3, 1.70 m, cut from the militia bytes at `13f667ff+militia-gear` | `model.glb` is not on this Mac [M] |
-| Optic | `kit.binoculars`: a 12-triangle box, 0.16 x 0.24 x 0.12 m, `metal` | binoculars shaped as binoculars, 0.18 x 0.19 x 0.07 m, 260 triangles, a dielectric role (question 3) | kit at real sizes; a `metal` role draws black |
+| Optic | `kit.binoculars`: a 12-triangle box, 0.16 x 0.24 x 0.12 m, `metal` | binoculars shaped as binoculars, 0.18 x 0.19 x 0.07 m, at most 48 triangles, a dielectric role (decided by the manager, 23 Dec) | kit at real sizes; a `metal` role draws black |
 | Scope | a tripod scope in the design row; none in the brief | none | the brief |
 | Radio | a whip of about 1.2 m, "as the silhouette cue" | a 305 x 180 x 410 mm set [S] on his back, a 1.20 m whip 16 to 8 mm thick (question 2) | the whip is 0.24 px wide at zoom 1 and 0.6 px at the maximum |
 | Arms | `sarim_rifle` in hand | both rifles kept, 0.887 m; no exemption | "every figure armed" |
 | Posture | "one man kneels" | both kneel whenever halted: the observer with his glasses up, the radio man aiming (question 1). `idle` is a standing pose that play almost never shows | the sim kneels every stopped armed man |
 | Clips | idle, move, fire, moveFire, down, wreck, pinned, the kneel set | the same ten; `kneel` is the rest and the firing pose; `kneelIn` and `kneelOut` start standing and carry the observer's hand change; no renderer change | the runtime draws `kneel` at depth 1 |
 | Who fires | carbines, both men | the radio man, with recoil; the observer observes. The flash stays at the unit's centre, as on every rifle team | observers observe |
-| Triangles | not stated | about 8,870, cap 9,000 | `militia_cell` 8,046 [M] plus 820 |
+| Triangles | not stated | about 8,654, cap 9,000 | `militia_cell` 8,046 [M] plus 608 |
 | Joints | not stated | 40 | 38 [M] plus 2 |
 | Atlas | "2K textures" (Q4) | **2560 x 1024**, 13.33 MiB: wider than 2K (GH-2802's is 3072 x 1024) | no free 128 px in B3's atlas [M]; inside the 3072 px class ceiling |
 | Tone | not stated | set L* 32 to 42, binoculars L* 20 to 30, as drawn; metal fittings shaded L* 33 to 41, at most 15 % under 25, recesses authored at 10 % | reads on a tan man on sand |
@@ -581,14 +581,13 @@ area (§5.1).
   is the boxy, oversized kit the lead has ruled against.
 - *Default if unanswered:* real size; the set and the binoculars carry it.
 
-**3. The binoculars: the brief's `kit.binoculars` box, or a pair shaped as binoculars?** Not blocking.
+**Decided, not a question: the binoculars** (the manager, 23 Dec). A pair shaped as binoculars, as long as it costs
+no more than a few dozen triangles: at most 48 (two 6-sided barrels and a bridge, a dielectric role), against the
+brief's 12-triangle `metal` box, which draws near-black. The first draft's 260-triangle pair is cut to that; at under
+3 px on screen the eyecups and prism shoulders do not read. `manpad_team`'s spotter keeps the box; that is not this
+slice's.
 
-- *Recommended:* the shaped pair of §5.1, at 260 triangles. The brief rules what he holds; the standing rule on kit
-  (real sizes, nothing boxy) rules how it is modelled. The box is the right size class but is one box, and its
-  `metal` role draws it near-black.
-- *Default if unanswered:* the shaped pair. `manpad_team`'s spotter keeps the box; that is not this slice's.
-
-**4. The march speed.** NOT blocking. The data's 0.8 tiles/s is 2.4 m/s, a jog in the skill's run band, with a
+**3. The march speed.** NOT blocking. The data's 0.8 tiles/s is 2.4 m/s, a jog in the skill's run band, with a
 14.5 kg set on one man; the skill's loaded road march is about 1.35 m/s (0.45 tiles/s). *Recommended and default:
 keep the data*, with the shorter stride carrying the load. A speed change is a data change that needs a balance run
 and the cost-curve fit again, in its own slice.
@@ -599,7 +598,7 @@ and the cost-curve fit again, in its own slice.
   are inside the infantry ceiling (32 MiB / 3072 px) and both keep the B3 atlas at its 2048 x 1024, but neither is
   "2K" as Q4 approved it. If 2K is a hard limit, the kit has to displace B3 texels, and that comes back as a plan.
 - **The shipped B3 rifle draws at about Y 0.019,** under the Y 0.02 floor for dark gear, on every B3 team (§5.3).
-  Observed here; not changed here.
+  Observed here; not changed here. The manager, 23 Dec: too close to the floor to touch; left as shipped.
 
 **Not a question any more:** whether the second man kneels or stands. The sim kneels every halted armed man, so
 both rest kneeling; the brief's "one man kneels" is met and exceeded.
