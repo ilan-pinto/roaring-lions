@@ -682,10 +682,12 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
 - **The node twin draws the same terrain2 ground (GH-3085)**: the open slot plain with the mottle under it, the other slots hex-tiled
   with patches weighed by height, dry soil as the sixth weight, the height-aware blend, and the soil tone laid before the road. The maths
   is `ground-maths.ts` (`splitDrySoil`, `groundBlend`'s `t2`) on `terrain2.ts`'s own functions and constants. The legacy side spells the
-  same sums as GLSL text, so `terrain2-parity.test.ts` runs that text beside the shared maths on 6,000 fragments: change one, change both.
+  same sums as GLSL text, so change one, change both. Two tests hold them together: `terrain2-parity.test.ts` runs that text beside the
+  shared maths, and `mesh.node.anti-tile.test.ts` runs the two whole fragment shaders, three's generated one included, on the same made-up
+  images (`glsl-run.support.ts`), which is what catches a wrong sampler, height, gradient or skip in `mesh.node.ts`.
 - **Where a dry-soil patch meets the GH-1226 height blend (node path only): rock wins on slopes and crests, soil wins in hollows.** A
   patch IS open ground, so the blend trades it for rock exactly as it trades sand; in a hollow the loose fines gather, so the patch keeps
-  its edge there instead of being softened to sand. Counted on the 44 desert and green maps in the tree, test tiles included (23 Dec 2026): soil is 9-12%
+  its edge there instead of being softened to sand. Counted on the 44 desert and green maps in the tree, test tiles included (23 Dec 2026, a throwaway script, not in the tree): soil is 9-12%
   of arid ground and 19-22% of green; the two meet on ten maps, where rock takes 1% (`khan_rafid_2`) to 23% (`beit_sahwan_4`) of the
   patch area. Flat maps, `rujm_sawda` and the green maps never meet.
 - **A node skip (`TSL.If`) may only ASSIGN.** three runs an `If` body more than once while it builds, so taps built inside are built

@@ -160,7 +160,7 @@ function sample(n: number): Frag[] {
   });
 }
 
-describe("both paths draw the same ground on a terrain2 map (today's shader text against the shared maths)", () => {
+describe("today's terrain2 shader text and the shared maths give one ground (the node shader itself: `mesh.node.anti-tile.test.ts`)", () => {
   const frags = sample(6000);
 
   it('the sample reaches soil, its edge, roads, walls and slots with no height (or the comparison below proves nothing)', () => {

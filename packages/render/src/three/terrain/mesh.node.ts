@@ -389,7 +389,7 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
         const x = TSL.vec4(s.mean, 0).toVar();
         // Slot 1 is the rock: a height blend raises its weight, and reads its texture for the edge, where the map's own weight is 0.
         if (slot === 1 && record !== undefined) x.assign(texel);
-        else TSL.If((live[slot] as N).greaterThan(0), () => x.assign(texel));
+        else TSL.If((live[slot] as N).greaterThan(0), () => void x.assign(texel));
         return x;
       };
       const open = plain(slots[0] as (typeof slots)[number]);
