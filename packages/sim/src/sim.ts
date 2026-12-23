@@ -296,6 +296,10 @@ export interface WeaponJson {
   splash_tiles?: number;
   suppression?: number;
   rof_per_min?: number;
+  /** GH-3016: rounds this weapon holds. Absent is the unlimited stock. */
+  magazine?: number;
+  /** Read only to refuse it beside `magazine`: nothing reloads a weapon in the field yet (GH-3016). */
+  reload_s?: number;
   min_range_tiles?: number;
   can_target?: string[];
   collateral_risk?: number;
@@ -649,6 +653,9 @@ export interface WeaponStats {
   /** E6 (GH-274 item 3): the dwell/heat/cooldown of a `directed_energy` weapon, or null for
    *  every other weapon (all of them today). */
   beam: BeamStats | null;
+  /** GH-3016: rounds a unit spawns with in this slot, or -1 for the unlimited stock (every weapon without `magazine`).
+   *  The rounds LEFT are `storesLeft`. */
+  magazine: number;
 }
 
 /** E3's bomblet block, loaded. `supp` is already per-stat-divided, like
@@ -660,6 +667,9 @@ export interface SubmunitionStats {
   splash: Fx;
   supp: Fx;
 }
+
+/** GH-3016: the most rounds a weapon's `magazine` may hold. The schema says the same. */
+export const MAX_MAGAZINE = 10000;
 
 /** Bomblets a round may carry. The schema says the same; the loader holds it
  *  because a count is a loop bound per landing. */
@@ -1219,7 +1229,20 @@ function weaponFromJson(w: WeaponJson): WeaponStats {
     submunitions: submunitionsFromJson(w.id, w.submunitions),
     coverIgnore: coverIgnoreFromJson(w.id, w.cover_ignore, w.submunitions),
     beam: beamFromJson(w, cls),
+    magazine: magazineFromJson(w, cls),
   };
+}
+
+/** GH-3016: `magazine`, loaded: a whole number of rounds, 1 to MAX_MAGAZINE, or -1 when absent (unlimited). Two pairs are
+ *  refused rather than ignored: a beam fires no rounds, so its count would never fall; and `reload_s`, because no rule
+ *  refills a weapon in the field yet, so an authored reload would silently never come. */
+function magazineFromJson(w: WeaponJson, cls: number): number {
+  const m = w.magazine;
+  if (m === undefined) return -1;
+  if (!Number.isInteger(m) || m < 1 || m > MAX_MAGAZINE) throw new Error(`weapon ${w.id}: magazine must be a whole number in 1-${MAX_MAGAZINE}, got ${m}`);
+  if (cls === WEAPON_CLASS.directed_energy) throw new Error(`weapon ${w.id}: a beam fires no rounds, so it takes no magazine`);
+  if (w.reload_s !== undefined) throw new Error(`weapon ${w.id}: reload_s beside a magazine is not supported yet (nothing reloads a weapon in the field)`);
+  return m;
 }
 
 /** E6 (GH-274 item 3): `beam`, loaded. A directed-energy weapon must carry one, no other may,
@@ -1343,6 +1366,14 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   const wheeled = json.mobility.wheeled ?? !FOOT_ROLES.has(json.role ?? '');
   const isKamikaze = abilities.includes('kamikaze');
   const armed = (json.weapons ?? []).length > 0;
+  // GH-3016: only the first two weapons fire, so a count on a later one would never fall.
+  if ((json.weapons ?? []).some((w, s) => s >= 2 && w.magazine !== undefined)) {
+    throw new Error(`unit ${json.id}: only a unit's first two weapons fire, so a later one takes no magazine`);
+  }
+  // GH-3016: a munition that is its own warhead never fires a round (stepKamikaze), so its count would never fall.
+  if (isKamikaze && (json.weapons ?? []).some((w) => w.magazine !== undefined)) {
+    throw new Error(`unit ${json.id}: a kamikaze fires no rounds, so its weapon takes no magazine`);
+  }
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
   const type: UnitType = {
     id: json.id,
@@ -2859,6 +2890,11 @@ export class Sim {
   /** GH-884: true once a type carrying `hull.aps.reserve` is registered (the deferred fold, `airLive`'s shape).
    *  It must never key on `hasAps`: the golden d_tank has APS and no reserve, and its pin stays flat. */
   private apsStockLive = false;
+  /** GH-3016: rounds left in each weapon slot (`[id * 2 + slot]`), written at spawn and by each shot of a weapon with a
+   *  `magazine`; 0 and never read for any other weapon (`dry`). Hashed behind `storesLive`. */
+  private readonly storesLeft: Int32Array;
+  /** GH-3016: true once a type with a weapon `magazine` is registered (the deferred fold, `apsStockLive`'s shape). */
+  private storesLive = false;
   /** contact confidence and state per (side, target): index side*capacity+target */
   private readonly contact: Int32Array;
   private readonly contactState: Uint8Array;
@@ -2972,6 +3008,8 @@ export class Sim {
     readonly apsAmmo: Int32Array;
     /** GH-884: reserve rounds behind the magazine (0 for a type with no `reserve`). */
     readonly apsReserveLeft: Int32Array;
+    /** GH-3016: rounds left per weapon slot (`[id * 2 + slot]`); meaningful only where the weapon's `magazine` is not -1. */
+    readonly storesLeft: Int32Array;
     readonly veterancy: Uint8Array;
     /** Current primary engagement target per unit, -1 when none. */
     readonly curTarget: Int32Array;
@@ -3333,6 +3371,7 @@ export class Sim {
     this.apsRecent = new Int32Array(n);
     this.apsLastTick = new Int32Array(n).fill(-100000);
     this.apsReserveLeft = new Int32Array(n);
+    this.storesLeft = new Int32Array(n * 2);
     this.apsRearmClock = new Int32Array(n);
     this.repairTarget = new Int32Array(n).fill(-1);
     this.repairBy = new Int32Array(n).fill(-1);
@@ -3388,6 +3427,7 @@ export class Sim {
       firepowerKilled: this.firepowerKilled,
       apsAmmo: this.apsAmmo,
       apsReserveLeft: this.apsReserveLeft,
+      storesLeft: this.storesLeft,
       veterancy: this.veterancy,
       curTarget: this.curTarget,
       routed: this.routed,
@@ -3470,6 +3510,8 @@ export class Sim {
     if (type.isAirCarrier) this.airLive = true;
     // GH-884: the first type with an APS reserve turns the stock fold on. Never `hasAps`.
     if (type.apsReserve >= 0) this.apsStockLive = true;
+    // GH-3016: the first type with a weapon magazine turns the stores fold on.
+    if (type.weapons.some((w) => w.magazine >= 0)) this.storesLive = true;
     // GH-707: the first wound-related type turns the wound block's hash fold on.
     if (type.wounds !== null || type.rescue !== null || type.canCarry !== null || type.isWounded) {
       this.woundLive = true;
@@ -5362,6 +5404,12 @@ export class Sim {
     }
     this.apsAmmo[id] = type.apsMagazine;
     if (type.apsReserve >= 0) this.apsReserveLeft[id] = type.apsReserve;
+    if (this.storesLive) {
+      // GH-3016: full stores at spawn, in the two slots that fire.
+      for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
+        if (type.weapons[slot].magazine >= 0) this.storesLeft[id * 2 + slot] = type.weapons[slot].magazine;
+      }
+    }
     // E1 (GH-709): the first aura-carrying unit turns the field-works fold on, so the aura
     // columns its heal writes are hashed (spec §2 E1). At SPAWN, not at type registration:
     // only a mission that fields one pays for it, and no shipped unit carries an aura.
@@ -7143,8 +7191,10 @@ export class Sim {
 
   /** Whether group member `i` is an aircraft the formation's contact call sends out (Ruling 12): `strike` or `spot`
    *  by its type, in an element that is on call for contact, and free to take an order (not coming down). The halt
-   *  drill leaves exactly these flying, because the call is about to give them somewhere to go. */
+   *  drill leaves exactly these flying, because the call is about to give them somewhere to go. A `strike` with every
+   *  weapon dry (GH-3016) has nothing to strike with and stays with the group. */
   private fmAnswersCall(tpl: CompiledFormation, i: number): boolean {
+    if (this.unitTypes[this.typeIdx[i]].fmCall === FM_CALL_STRIKE && this.allDry(i)) return false;
     return this.fmCanBeCalled(tpl, i) && this.airState[i] !== AIR_LANDING;
   }
 
@@ -8415,8 +8465,10 @@ export class Sim {
 
     let best: HitProjection = { kind: 'noSolution' };
     let bestP = -1;
-    for (const w of type.weapons) {
+    for (let s = 0; s < type.weapons.length; s++) {
+      const w = type.weapons[s];
       if (this.garrisonedIn[shooter] >= 0 && !w.firesFromBuilding) continue;
+      if (this.dry(shooter, s, w)) continue; // GH-3016: no round, no shot to price
       if (dSq > this.reachSq(shooter, w) || this.minRangeBlocks(w, dSq, target)) continue;
       if (!w.isIndirect) {
         if (this.losRay(px >> 16, py >> 16, tx >> 16, ty >> 16, this.eyeLift(shooter), 0) < 0) continue;
@@ -8568,8 +8620,11 @@ export class Sim {
    *  the scripted hold (window AND volley) would then keep it up for good. A
    *  target still there keeps the hold: detection takes time, and the volley
    *  is the exposure the KDF is owed. Always false for a scripted side, whose
-   *  surfacing is exactly what it was. */
+   *  surfacing is exactly what it was, but for a raider whose every weapon is dry
+   *  (GH-3016), on either side: its volley can never finish, so holding for it would
+   *  keep it up for good. It still stays up for its whole window. */
   private raidHasNoTarget(i: number): boolean {
+    if (this.allDry(i)) return true;
     if (!this.isHumanHeld(this.side[i])) return false;
     if (this.unitTypes[this.typeIdx[i]].weapons.length === 0) return true;
     return !this.hasTargetFrom(i, this.posX[i], this.posY[i]);
@@ -8723,7 +8778,9 @@ export class Sim {
    *  facing a wall and burns its whole window achieving nothing. */
   private hasTargetFrom(i: number, vx: Fx, vy: Fx): boolean {
     const type = this.unitTypes[this.typeIdx[i]];
-    const w = type.weapons[0];
+    const lead = this.leadSlot(i, type);
+    const w = type.weapons[lead];
+    if (this.dry(i, lead, w)) return false; // GH-3016: nothing to fire, so nothing it could engage
     const sSide = this.side[i];
     const gx = vx >> 16;
     const gy = vy >> 16;
@@ -9871,6 +9928,44 @@ export class Sim {
     this.facing[id] = (this.facing[id] + step) & 0xffff;
   }
 
+  /** GH-3016: is weapon `w`, in `slot` of unit `id`, out of rounds? Never true for a weapon with no `magazine`, and the
+   *  loader gives one to the two slots that fire alone, so `slot` is always one with stores of its own. */
+  private dry(id: number, slot: number, w: WeaponStats): boolean {
+    return w.magazine >= 0 && this.storesLeft[id * 2 + slot] <= 0;
+  }
+
+  /** GH-3016: does unit `id` carry weapons and have every one that can fire run dry? False for an unarmed unit, and for
+   *  any unit with one unlimited weapon. */
+  private allDry(id: number): boolean {
+    if (!this.storesLive) return false;
+    const weapons = this.unitTypes[this.typeIdx[id]].weapons;
+    if (weapons.length === 0) return false;
+    for (let s = 0; s < weapons.length && s < 2; s++) if (!this.dry(id, s, weapons[s])) return false;
+    return true;
+  }
+
+  /** GH-3016: has unit `id` run out of rounds in what it would need against `t`? A weapon of it is dry and none it has left
+   *  could ever be aimed at `t` (`couldEngage`: an empty missile beside a gun that cannot elevate, under an aircraft). False
+   *  for a unit with nothing dry, whatever else the world holds, so such a unit keeps the old rule. */
+  private outOfRoundsFor(id: number, t: number): boolean {
+    if (!this.storesLive) return false;
+    const weapons = this.unitTypes[this.typeIdx[id]].weapons;
+    for (let s = 0; s < weapons.length && s < 2; s++) if (this.dry(id, s, weapons[s])) return !this.couldEngage(id, t);
+    return false;
+  }
+
+  /** GH-3016: the slot that leads unit `id`: its target is the unit's (`curTarget`), the hull turns to it and a wall in the
+   *  way is judged by it. Slot 0, unless slot 0 is dry and there is a second weapon: a tank whose main gun is empty faces
+   *  what its coax shoots, and is not taken for a unit with nothing in the open to fire at. */
+  private leadSlot(id: number, type: UnitType): number {
+    return this.storesLive && type.weapons.length > 1 && this.dry(id, 0, type.weapons[0]) ? 1 : 0;
+  }
+
+  /** GH-3016: one round leaves `slot`. Called by every path that fires a round (`fireAt`, `fireAtStructure`). */
+  private spendRound(id: number, slot: number, w: WeaponStats): void {
+    if (w.magazine >= 0) this.storesLeft[id * 2 + slot]--;
+  }
+
   private stepCombat(): void {
     this.aimTurned.fill(0);
     this.braceWant.fill(0);
@@ -9909,7 +10004,8 @@ export class Sim {
       // Ambush: weapons cold until a target closes to the trap range with a
       // clear line of sight — then spring and fight normally this same tick.
       if (this.stance[i] === 1) {
-        if (!this.checkAmbushSpring(i)) {
+        // GH-3016: a unit with nothing left to fire does not spring: it would give itself away for no shot.
+        if (this.allDry(i) || !this.checkAmbushSpring(i)) {
           this.engaging[i] = 0;
           this.curTarget[i] = -1;
           this.curStructure[i] = -1;
@@ -9953,15 +10049,16 @@ export class Sim {
       let engagedClose = false;
       this.curStructure[i] = -1;
       const inside = this.garrisonedIn[i] >= 0;
+      const lead = this.leadSlot(i, type); // GH-3016: 0 for every unit whose first weapon is not dry
       for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
         const w = type.weapons[slot];
-        // Indirect fire does not go out of a window (G4).
-        if (inside && !w.firesFromBuilding) {
-          if (slot === 0) this.curTarget[i] = -1;
+        // Indirect fire does not go out of a window (G4), and a dry weapon picks nothing (GH-3016).
+        if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) {
+          if (slot === lead) this.curTarget[i] = -1;
           continue;
         }
         const target = this.selectTarget(i, w);
-        if (slot === 0) this.curTarget[i] = target;
+        if (slot === lead) this.curTarget[i] = target;
         if (target < 0) continue;
         anyTarget = true;
         // From the window, for a man inside (G1).
@@ -9973,7 +10070,7 @@ export class Sim {
 
         // Hull turns toward the primary threat. Stationary, always; on the
         // move, only where facing cannot cost anything — see aimHullAt.
-        if (slot === 0) {
+        if (slot === lead) {
           this.aimHullAt(i, fx.atan2(fx.sub(this.posY[target], oy), fx.sub(this.posX[target], ox)));
         }
 
@@ -9994,7 +10091,7 @@ export class Sim {
         for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
           const w = type.weapons[slot];
           if (STRUCT_DAMAGE[w.cls] === 0) continue;
-          if (inside && !w.firesFromBuilding) continue;
+          if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
           const s = this.selectStructureTarget(i, w);
           if (s < 0) continue;
           anyTarget = true;
@@ -10010,9 +10107,9 @@ export class Sim {
           if (this.structDistSq(s, sox, soy) <= this.effSq(i, w)) {
             engagedClose = true;
           }
-          if (slot === 0) this.curStructure[i] = s;
+          if (slot === lead) this.curStructure[i] = s;
           const [tx, ty] = this.nearestStructTile(s, sox, soy);
-          if (slot === 0) {
+          if (slot === lead) {
             this.aimHullAt(i, fx.atan2(fx.sub(ty, soy), fx.sub(tx, sox)));
           }
           if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
@@ -10044,13 +10141,13 @@ export class Sim {
             for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
               const w = type.weapons[slot];
               if (STRUCT_DAMAGE[w.cls] === 0) continue;
-              if (inside && !w.firesFromBuilding) continue;
+              if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
               breaching = true;
-              if (slot === 0) this.curStructure[i] = s;
-              if (slot === 0) {
+              if (slot === lead) this.curStructure[i] = s;
+              if (slot === lead) {
                 this.aimHullAt(i, fx.atan2(fx.sub(ty, this.posY[i]), fx.sub(tx, this.posX[i])));
               }
               if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
@@ -10328,6 +10425,7 @@ export class Sim {
     const willHit = roll < p;
 
     this.cooldown[shooter * 2 + slot] = w.ticksBetweenShots;
+    this.spendRound(shooter, slot, w);
     this.lastFired[shooter] = this.tickCount;
     // GH-859 P1b: a member that opens fire reports contact at its target. selectTarget is hostile-only but for one case,
     // GH-1438 E6's flagged shooter firing on a civilian (side 2): that is no contact, so it is kept out by the side test.
@@ -10500,6 +10598,7 @@ export class Sim {
     const willHit = roll < p;
 
     this.cooldown[shooter * 2 + slot] = w.ticksBetweenShots;
+    this.spendRound(shooter, slot, w);
     this.lastFired[shooter] = this.tickCount;
     if (this.fmLive) this.fmPend(shooter, tx, ty); // GH-859 P1b: and one that fires on a building (selectStructureTarget picks hostile structures only; selectBreachTarget can pick a neutral wall, but returns -1 for a side a person holds, which every formation order comes from in play, so a breach reports no contact there. A bot seat that a probe or a test orders a formation for is not person-held, so there a breach on a neutral wall does report contact)
 
@@ -14565,8 +14664,8 @@ export class Sim {
       ) {
         continue;
       }
-      if (this.firepowerKilled[i] === 1) {
-        // Its guns are gone: the order stands (the target may still die, or
+      if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
+        // Its guns are gone, or empty (GH-3016): the order stands (the target may still die, or
         // be lost, and hand it back), but it is not walked a step closer to
         // an enemy it can no longer shoot. A chase this step started stops
         // here -- left alone, the leg would carry it onto the target's last
@@ -14681,6 +14780,7 @@ export class Sim {
     let los = 0; // 0 not yet traced, 1 clear, -1 blocked
     for (let s = 0; s < weapons.length && s < 2; s++) {
       const w = weapons[s];
+      if (this.dry(i, s, w)) continue; // GH-3016: an empty weapon neither reaches it nor holds the unit for it
       if (air ? !w.canTargetAir : !w.canTargetGround) continue;
       // The squared range this unit stops at, from where it stands (R-22).
       let reachSq = this.effSq(i, w);
@@ -14919,6 +15019,7 @@ export class Sim {
     for (let s = 0; s < weapons.length && s < 2; s++) {
       const w = weapons[s];
       if (this.garrisonedIn[shooter] >= 0 && !w.firesFromBuilding) continue;
+      if (this.dry(shooter, s, w)) continue; // GH-3016
       if (air ? !w.canTargetAir : !w.canTargetGround) continue;
       if (this.weaponHurts(w, target, px, py)) return true;
     }
@@ -14954,6 +15055,7 @@ export class Sim {
       const w = weapons[s];
       if (weaponId !== undefined && w.id !== weaponId) continue;
       if (this.garrisonedIn[shooter] >= 0 && !w.firesFromBuilding) continue;
+      if (this.dry(shooter, s, w)) continue; // GH-3016
       if (air ? !w.canTargetAir : !w.canTargetGround) continue;
       const z = penZ(w.penetration, this.presentedArmor(target, px, py, w.cls));
       if (fx.normCdf(z) < PEN_HURTS_MIN) continue;
@@ -14978,6 +15080,7 @@ export class Sim {
     const weapons = this.unitTypes[this.typeIdx[i]].weapons;
     for (let s = 0; s < weapons.length && s < 2; s++) {
       if (this.garrisonedIn[i] >= 0 && !weapons[s].firesFromBuilding) continue;
+      if (this.dry(i, s, weapons[s])) continue; // GH-3016: so a dry unit takes no fire order and does not sweep
       if (air ? weapons[s].canTargetAir : weapons[s].canTargetGround) return true;
     }
     return false;
@@ -16705,6 +16808,13 @@ export class Sim {
       h = hashWord(h, 0x41500884); // 'AP' GH-884
       h = hashArray(h, this.apsReserveLeft);
       h = hashArray(h, this.apsRearmClock);
+    }
+    // Weapon stores (GH-3016): the deferred fold, `apsStockLive`'s shape. Nothing (no marker, no length word) is folded until
+    // a type with a weapon `magazine` is registered, so no pin moves before one is. The column leaves its default only
+    // through such a type.
+    if (this.storesLive) {
+      h = hashWord(h, 0x53543016); // 'ST' GH-3016
+      h = hashArray(h, this.storesLeft);
     }
     // Mobility kills (#706): the deferred fold, field works' D1 shape. The two
     // columns are folded only once a mobility result (stuck or slowed) has been

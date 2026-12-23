@@ -168,6 +168,12 @@
 // or the first bomblet, so the bodies they drop are no longer inside their own blast. That changes what a mission plays out to, so a save made at
 // epoch 10 is refused. It MOVED `SPLASH_WOUNDED_PIN` (653253902 -> 1730017319) and no other pin; the snapshot rows are unchanged.
 // Epoch 11, fingerprint 695050858: REHEARSAL: GH-2946 (epoch 11, 625019099 on its own branch) merged onto GH-10, the officers and the devices; the pin list and the tuning exports are the union.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 695050858 } as const;
+// Epoch 11, fingerprint 3708371372: weapon magazines (GH-3016, GH-57 S2) ADDED `MAGAZINE_WORLD_PIN` and appended two sim snapshot rows
+// (`storesLeft`, `storesLive`), so, as at epochs 2 to 5 and 10, the snapshot schema digest refuses every older save and the epoch moves with it.
+// No existing pin, `tuning.ts` export or data value moved: the fold is behind `storesLive`, which no shipped type sets, so every golden pin and
+// both old-mission saves' hashes read as before. It takes 11 because it lands after the promotion that ships 10 (one bump per promotion);
+// if it ever lands before that promotion, it belongs to 10 instead. (2325563367 before GH-2829's devices in Beit Sahwan IV; 2748736289 is dev's.)
+// Epoch 11, fingerprint 1803453477: REHEARSAL: GH-3016 (weapon magazines, 3708371372 on its own branch) merged onto GH-2946, GH-10, the officers and the devices; the pin list, the tuning exports and the snapshot rows are the union.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1803453477 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

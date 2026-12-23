@@ -1328,3 +1328,23 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **Closed in versus rooms (D11)**: `validateCommand` refuses `tend` whole in a room, and `versusRoster()`/`appendedSpecials` register the medic through `withoutTend` (no `tend_radius_tiles`), so a room never runs the job. Open it by data when the 54-cell read rules.
 - Presentation: a tending medic does not play the `treat` kneel (the renderer's rescue pose keys on TREATING/CARRYING/DELIVERING only): a follow-up if the lead wants it. The card line is `hud.card.medic.*` (`ui/medic-card.ts`).
 - Known and left: a second medic still walks to a squad a first medic is merely standing beside (it is only excluded when it is that medic's tend JOB); heals take the max over medics and never stack, so the walk is wasted, not harmful.
+
+## Weapon magazines (GH-3016, GH-57 slice S2)
+
+- **The rule.** `weapons[].magazine` (whole, 1 to 10,000) is the rounds a unit spawns with in that slot. `fireAt` and `fireAtStructure` each
+  cost one (`spendRound`); at 0 the slot is silent (`dry`). Absent is -1 in `WeaponStats.magazine`, the unlimited stock. No shipped unit has one.
+- **No refill.** Nothing reloads a weapon in the field: not `reload_s`, the regen, a camp or an APS aura. The loader and
+  `tools/validate_sortie.mjs` (R8) REFUSE `reload_s` beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a
+  third weapon (only two slots fire).
+  GH-10's resupply is the first refill: write `storesLeft`, never above the type's `magazine` (restore refuses more).
+- **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
+  every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
+  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
+- **What a dry unit does** (each has a test in `magazine.test.ts`):
+  - A dry slot 0 hands the lead to slot 1 (`leadSlot`): `curTarget`, the hull's facing and the wall rule follow the weapon that can fire.
+  - With nothing left that could be aimed at the target (`outOfRoundsFor`: a dry missile beside a gun that cannot elevate, too): it takes no
+    attack order on it, and stops where it stands under one it already has, as a firepower-killed hull does.
+  - With every weapon dry (`allDry`): it does not sweep; its ambush does not spring; it does not surface; a raider goes back below when its window
+    ends although its volley is unfinished; a `strike` aircraft does not answer a formation call.
+- **Type-level reads do not know.** `versus` outcome rules, the computer's composition and the formation class ask whether the TYPE has weapons, so
+  a dry unit still counts as armed there. Decide that before a versus roster unit gets a magazine.
