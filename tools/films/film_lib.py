@@ -335,7 +335,7 @@ class Kit:
     """The shipped GLBs, each imported once and then instanced, in the colours the game gives them."""
 
     def __init__(self, fog=None):
-        self.fog, self.cache, self.flats = fog, {}, {}
+        self.fog, self.cache, self.flats, self.heads = fog, {}, {}, {}
 
     def _import(self, rel):
         before = set(bpy.data.objects)
@@ -362,10 +362,14 @@ class Kit:
             self.flats[role] = flat("role_" + role, palette(ROLE_KEYS[role]), self.fog)
         return self.flats[role]
 
-    def load(self, rel, figure=None, clip="idle", samples=1):
-        """`samples` poses of a clip, each [(role, mesh, matrix)]. `figure` keeps one man of a team, stood on the origin."""
-        key = (rel, figure, clip, samples)
+    def load(self, rel, figure=None, clip="idle", samples=1, head=None):
+        """`samples` poses of a clip, each [(role, mesh, matrix)]. `figure` keeps one man of a team, stood on the origin.
+        `head`: "only" keeps what hangs on the head bone, "off" drops it; None keeps both."""
+        key = (rel, figure, clip, samples) + ((head,) if head else ())
         if key in self.cache:
+            return self.cache[key]
+        if rel in SWAPS:
+            self.cache[key] = self._swap(*SWAPS[rel], clip, samples)
             return self.cache[key]
         new = self._import(rel)
         arm = next((o for o in new if o.type == "ARMATURE"), None)
@@ -385,7 +389,7 @@ class Kit:
         if figure is not None:
             home = arm.matrix_world @ arm.data.bones[figure + "_root"].head_local
             home.z = 0
-        keep, poses = {}, []
+        keep, poses, heads = {}, [], []
         for i in range(samples):
             if act is not None:
                 f0, f1 = act.frame_range
@@ -394,6 +398,8 @@ class Kit:
             bpy.context.view_layer.update()
             dg = bpy.context.evaluated_depsgraph_get()
             parts = []
+            if head:
+                heads.append(Matrix.Translation(-home) @ arm.matrix_world @ arm.pose.bones[figure + "_head"].matrix)
             for o in new:
                 if o.type != "MESH" or o.name.startswith(("kit_", "WRECK_", "Icosphere")) or "_kit_" in o.name:
                     continue
@@ -401,7 +407,7 @@ class Kit:
                 me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=dg)
                 if figure is not None:
                     if o.name not in keep:
-                        keep[o.name] = self._figure_verts(o, arm, figure)
+                        keep[o.name] = self._figure_verts(o, arm, figure, head)
                     self._cut(me, keep[o.name])
                 if len(me.polygons) == 0:
                     bpy.data.meshes.remove(me)
@@ -419,16 +425,30 @@ class Kit:
         for a in list(bpy.data.actions):  # every clip: the next file's must be the only ones of their name
             bpy.data.actions.remove(a)
         self.cache[key] = poses
+        self.heads[key] = heads
         return poses
 
+    def _swap(self, body, body_figure, face, face_figure, size, nudge, drop, clip, samples):
+        """One figure's head on another's body, carried by the body's own head bone."""
+        out = [[p for p in parts if p[0] not in drop] for parts in self.load(body, body_figure, clip, samples, "off")]
+        head = self.load(face, face_figure, "idle", 1, "only")[0]
+        there, moves = self.heads[(face, face_figure, "idle", 1, "only")][0], self.heads[(body, body_figure, clip, samples, "off")]
+        rest = self.heads[(body, body_figure, clip, samples, "off")][0].to_3x3().inverted()
+        for parts, now in zip(out, moves):
+            m = Matrix.Translation(now.translation + Vector(nudge)) @ (now.to_3x3() @ rest).to_4x4() @ Matrix.Scale(size, 4) @ Matrix.Translation(-there.translation)
+            parts += [("head_" + role, me, m @ mw) for role, me, mw in head]
+        return out
+
     @staticmethod
-    def _figure_verts(ob, arm, prefix):
+    def _figure_verts(ob, arm, prefix, head=None):
         names = {g.index: g.name for g in ob.vertex_groups}
 
         def mine(name):
             b = arm.data.bones.get(name)
             while b is not None and b.parent is not None:
                 b = b.parent
+            if head and (name in (prefix + "_head", prefix + "_neck") if head == "only" else name != prefix + "_head") is False:
+                return False
             return b is not None and b.name.startswith(prefix) and b.name[len(prefix):].startswith(("_", "w_"))
         ok = {i for i, n in names.items() if mine(n)}
         return {v.index for v in ob.data.vertices
@@ -463,17 +483,23 @@ class Kit:
         return out
 
 
+# A figure made of two shipped ones: body, its man, face, its man, head size, nudge in metres, parts of the body left out.
+# Idit's own model (officer_infantry) is torn at the sleeves and hands when seen as large as a film shows her.
+SWAPS = {"idit": ("inf_squad", "f0", "officer_infantry", "maya", 1.06, (0.015, 0, 0.075), ())}
+
 # Length of a clip's cycle in seconds and the ground it covers in metres: each GLB's own `rl_gait`.
 GAIT = {"inf_squad": (0.625, 1.871), "sarim_rifles": (0.625, 1.853), "at_team": (0.667, 1.541), "inf_medic_squad": (0.667, 1.918),
         "civilians/civilian_woman": (0.633, 1.730), "civilians/civilian_child": (0.633, 1.744),
-        "civilians/farm_worker": (0.633, 1.730)}
+        "civilians/farm_worker": (0.633, 1.730), "civilians/office_worker": (0.633, 1.706),
+        "officer_infantry": (0.667, 3.81)}  # the last has no rl_gait: measured from its boots on the ground, a sprint
 
 
 class Actor:
     """One figure, or one whole team, that can walk, stand, kneel and fire. Poses are baked once per clip and
     swapped each frame, so a crowd costs no rig evaluation."""
 
-    def __init__(self, kit, rel, figure=None, seed=0):
+    def __init__(self, kit, rel, figure=None, seed=0, size=1.0):
+        self.size = size
         self.kit, self.rel, self.figure, self.seed, self.obs = kit, rel, figure, seed, {}
 
     def speed(self):
@@ -485,7 +511,7 @@ class Actor:
         n = 16 if clip in ("move", "moveFire") else 20
         poses = self.kit.load(self.rel, self.figure, clip, n)
         k = int(((t / cycle + h01(self.seed, 77)) % 1.0) * n) % n
-        m = Matrix.Translation(pos) @ Matrix.Rotation(turn, 4, "Z")
+        m = Matrix.Translation(pos) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Scale(self.size, 4)
         seen = set()
         for role, me, mw in poses[k]:
             if role not in self.obs:
@@ -544,6 +570,60 @@ def earth(name, texture, tone, metres, fog=None, bump=0.35):
     if fog is not None:
         fog_in(m, fog)
     return m
+
+
+def sandbags(name, centre, along, length, height, fog=None, seed=0):
+    """A laid wall of filled bags. No two alike: each sags over the ones below it, and its cloth creases."""
+    tones = []
+    for i, k in enumerate((0.80, 0.92, 1.0, 1.10)):
+        m = flat(f"{name}{i}", tuple(c * k for c in palette("limestone.4")), None, 0.95)
+        nt, b = m.node_tree, m.node_tree.nodes["Principled BSDF"]
+        co, weave, dirt, add2, bump = (nt.nodes.new("ShaderNodeTexCoord"), nt.nodes.new("ShaderNodeTexWave"), nt.nodes.new("ShaderNodeTexWave"),
+                                       nt.nodes.new("ShaderNodeMath"), nt.nodes.new("ShaderNodeBump"))
+        weave.bands_direction, dirt.bands_direction = "X", "Z"
+        weave.inputs["Scale"].default_value = dirt.inputs["Scale"].default_value = 55
+        for w in (weave, dirt):
+            nt.links.new(co.outputs["Object"], w.inputs["Vector"])
+        nt.links.new(weave.outputs["Fac"], add2.inputs[0])
+        nt.links.new(dirt.outputs["Fac"], add2.inputs[1])
+        nt.links.new(add2.outputs[0], bump.inputs["Height"])
+        bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.25, 0.002
+        nt.links.new(bump.outputs[0], b.inputs["Normal"])
+        if fog is not None:
+            fog_in(m, fog)
+        tones.append(m)
+    course, long, deep, nu, nv = 0.128, 0.60, 0.33, 36, 20
+    turn = Matrix.Translation(centre) @ Matrix.Rotation(along, 4, "Z")
+    for row in range(max(1, round(height / course))):
+        for lane in (-1, 1):
+            x, j = -length / 2 - long * (0.5 * (row % 2) + 0.2 * (lane > 0)), 0
+            while x < length / 2:
+                k = (row, lane, j, seed)
+                w = long * (0.88 + 0.26 * h01(*k, 1))
+                hz = course * (1.16 + 0.22 * h01(*k, 2))
+                dy = deep * (0.94 + 0.16 * h01(*k, 3))
+                verts = []
+                for v in range(nv + 1):
+                    a = math.pi * v / nv - math.pi / 2
+                    for u in range(nu):
+                        q = 2 * math.pi * u / nu
+                        ca, sa, cq, sq = math.cos(a), math.sin(a), math.cos(q), math.sin(q)
+
+                        def sp(c, e):
+                            return math.copysign(abs(c) ** e, c)
+                        px, py, pz = sp(ca, 0.62) * sp(cq, 0.55), sp(ca, 0.62) * sp(sq, 0.72), sp(sa, 0.72)
+                        end = abs(px) ** 3
+                        crease = (vnoise(px * 4 + 9 * j, py * 3 + row * 5, pz * 3, seed + 3) - 0.5) * 0.030 + (vnoise(px * 13 + j, py * 9, pz * 9 + row, seed + 4) - 0.5) * 0.010
+                        sag = -0.020 * px * px + 0.014 * (vnoise(px * 1.6 + 3 * j, row * 2.3, lane, seed + 5) - 0.5)
+                        verts.append((px * (w / 2 + crease), py * (dy / 2 * (1 - 0.16 * end) + crease), pz * hz / 2 * (1 - 0.34 * end) + sag))
+                faces = [(v * nu + u, v * nu + (u + 1) % nu, (v + 1) * nu + (u + 1) % nu, (v + 1) * nu + u) for v in range(nv) for u in range(nu)]
+                me = bpy.data.meshes.new(name)
+                me.from_pydata(verts, [], faces)
+                me.materials.append(tones[int(h01(*k, 6) * 3.99)])
+                me.shade_smooth()
+                tilt = Matrix.Rotation((h01(*k, 7) - 0.5) * 0.13, 4, "Z") @ Matrix.Rotation((h01(*k, 8) - 0.5) * 0.09, 4, "Y") @ Matrix.Rotation((h01(*k, 9) - 0.5) * 0.10, 4, "X")
+                add(name, me, turn @ Matrix.Translation((x + w / 2, lane * 0.155 + 0.03 * (h01(*k, 10) - 0.5), course * (row + 0.55))) @ tilt)
+                x, j = x + w * 0.965, j + 1
 
 
 def fit_scale(w, d, h, fw, fd):

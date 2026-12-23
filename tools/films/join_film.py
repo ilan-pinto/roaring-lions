@@ -1,12 +1,12 @@
 """Frames + words + sound -> one film (docs/cinematics/blender-films-plan.md).
 
-    blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light [--stills]
+    blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light [--final] [--stills] [--from=DIR]
 
 Runs in Blender for its Python and its text. Puts the game's tone curve on the linear frames: three.js
 ACESFilmicToneMapping at exposure 1.0, then sRGB, the same sums `OutputPass` does.
 
-The words are burned in HERE ONLY, so that the lead can judge them in a preview. In the game they are
-drawn over the film from the locale files and never baked into it.
+The words are burned in only for the lead to judge. In the game they are drawn over the film from the locale
+files, so --final writes two films: <film>.mp4 with no words, for the game, and <film>_with_words.mp4.
 """
 import json
 import os
@@ -87,11 +87,14 @@ def text_plate(text, big, out, who=None):
 
 def main():
     args = dict((a.lstrip("-").split("=", 1) + [""])[:2] for a in sys.argv[sys.argv.index("--") + 1:])
-    film = args["film"]
+    film, final = args["film"], "final" in args
+    global SIZE
+    if final:
+        SIZE = (1920, 1080)
     with open(os.path.join(REPO, "tools", "films", film + ".words.json")) as f:
         spec = json.load(f)
     base = os.path.join(REPO, "art", "film-renders", film)
-    src = os.path.join(base, args.get("from", "preview2"))
+    src = os.path.join(base, args.get("from", "final" if final else "preview2"))
     if "stills" in args:
         for n in sorted(f for f in os.listdir(src) if f.endswith(".exr") and f[0].isdigit()):
             px = (game_tone(load(os.path.join(src, n))) * 255 + 0.5).astype(np.uint8)
@@ -107,10 +110,20 @@ def main():
         raise SystemExit(f"{wav}: no sound yet; run {film}_sound.py first")
     plates = [(w["from"], w["to"], text_plate(w["text"], w.get("title", False), os.path.join(base, f"word_{i}.png"), w.get("who")))
               for i, w in enumerate(spec["words"])]
-    out = os.path.join(base, film + "_preview.mp4")
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS),
-                            "-i", "-", "-i", wav, "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "slow", "-crf", "19",
-                            "-af", "loudnorm=I=-16:TP=-1.5:LRA=14", "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-t", str(spec["seconds"]), "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    sound = ["-af", "loudnorm=I=-16:TP=-1.5:LRA=14", "-ar", "48000", "-c:a", "aac"]
+    # The final's rate is the plan's: 1.7 Mbit/s, picture and sound together.
+    rate = ["-b:v", "1570k", "-maxrate", "4000k", "-bufsize", "8000k"] if final else ["-crf", "19"]
+
+    def encoder(name):
+        return subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS),
+                                 "-i", "-", "-i", wav, "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "slow", *rate,
+                                 *sound, "-b:a", "128k" if final else "160k", "-t", str(spec["seconds"]), "-movflags", "+faststart",
+                                 os.path.join(base, name)], stdin=subprocess.PIPE)
+    enc = encoder(film + ("_with_words.mp4" if final else "_preview.mp4"))
+    clean = encoder(film + ".mp4") if final else None
+
+    def eight(px):
+        return (np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes()
     for n in range(1, count + 1):
         t = (n - 0.5) / FPS
         px = game_tone(load(os.path.join(src, f"{n:04d}.exr")))
@@ -119,6 +132,8 @@ def main():
             k = min(1.0, max(0.0, (t - a) / (b - a)))
             fade *= k if ease == "in" else 1 - k
         px = px * fade
+        if clean:
+            clean.stdin.write(eight(px))
         for a, b, plate in plates:
             k = min(1.0, max(0.0, (t - a) / 0.35), max(0.0, (b - t) / 0.35))
             if a <= t <= b and k > 0:
@@ -126,11 +141,12 @@ def main():
                 shade[2:, 2:] = plate[:-2, :-2]
                 px = px * (1 - 0.75 * k * shade)
                 px = px * (1 - k * plate) + k * plate * 0.93
-        enc.stdin.write((np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes())
-    enc.stdin.close()
-    if enc.wait() != 0:
-        raise SystemExit("ffmpeg failed")
-    print(f"FILM {out}")
+        enc.stdin.write(eight(px))
+    for e in filter(None, (enc, clean)):
+        e.stdin.close()
+        if e.wait() != 0:
+            raise SystemExit("ffmpeg failed")
+        print(f"FILM {e.args[-1]}")
 
 
 if __name__ == "__main__":

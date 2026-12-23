@@ -1,6 +1,6 @@
 """First Light, the pilot film: 52 seconds in eight shots (docs/cinematics/blender-films-plan.md, section 2).
 
-    blender -b --factory-startup --python tools/films/first_light.py -- [--shots=1,2] [--frames=1,40] [--out=DIR]
+    blender -b --factory-startup --python tools/films/first_light.py -- [--final] [--shots=1,2] [--at=0.6,2.4] [--out=DIR]
 
 The game's own models, in their own colours. Fast preview light, not the finished look.
 Frames are linear EXR; `join_film.py` puts on the game's tone curve, the words and the sound.
@@ -33,7 +33,7 @@ SHELL = 2.61  # seconds into shot 5: the round that lands in the gate, on the ba
 
 WARM = (1.0, 0.62, 0.28)
 MAP, MISSION = "marj_perimeter", "beit_sahwan_breach"
-IDIT, SHAI = ("officer_infantry", "maya"), ("inf_squad", "f1")  # the team, and the figure kept from it
+IDIT, SHAI = ("idit", None), ("inf_squad", "f1")  # the team, and the figure kept from it
 
 
 def dig_level(t):
@@ -167,7 +167,7 @@ def shot_room(sc, cam):
     for g in grains:
         g.visible_shadow = False  # so near the bulb, a grain's shadow is a dark smudge on the wall
     kit = fl.Kit()
-    idit, shai = fl.Actor(kit, *IDIT, seed=1), fl.Actor(kit, *SHAI, seed=2)
+    idit, shai = fl.Actor(kit, *IDIT, seed=1, size=0.955), fl.Actor(kit, *SHAI, seed=2)
     first, second = DIGS[0], DIGS[1]
 
     def step(t):
@@ -500,7 +500,7 @@ def shot_gate(sc, cam):
     out.fog.set(0.0035, 9, (0.022, 0.030, 0.052))
     fl.lamp("yard", at(21.2, 25.2, 4.5), (1.0, 0.80, 0.56), 1300, 0.25)
     for y in (20.62, 23.38):
-        out.kit.place("buildings/sandbag_wall", at(17.75, y), math.pi / 2, (0.8, 1, 0.85))
+        fl.sandbags(f"bags{y}", at(17.75, y), math.pi / 2, 2.4, 0.93, out.fog, int(y))
     west = heading(-1, 0)
     men = [(fl.Actor(out.kit, "inf_squad", "f0", 51), "kneel", at(18.05, 20.75), west + 0.10, 0.72),
            (fl.Actor(out.kit, "inf_squad", "f2", 52), "kneel", at(18.05, 23.05), west - 0.08, 0.72),
@@ -524,7 +524,14 @@ def shot_gate(sc, cam):
         if gone:
             major.hide()
         else:
-            major.show(t, "idle", at(17.35, 21.75), mix(west, west + 0.5, smooth(0.9, 1.5, t)), 2.4)
+            # He runs up from the yard into the open gate, stops, and turns from one man to the other.
+            a, b, by = at(19.3, 22.45), at(17.35, 21.75), 1.25
+            left = max(0.0, by - t) * major.speed()
+            way = (b - a).normalized()
+            if left > 0:
+                major.show(t, "move", b - way * left, math.atan2(way.y, way.x))
+            else:
+                major.show(t, "idle", b, mix(math.atan2(way.y, way.x), west + 0.75, smooth(by, by + 0.35, t)) - 1.0 * smooth(1.9, 2.3, t), 2.4)
         for i, (m, where) in enumerate(zip(theirs, spots)):
             m.show(t + 0.3 * i, where, 0, on=t < 4.3)
         for i, r in enumerate(runners):
@@ -557,7 +564,7 @@ def shot_lane(sc, cam):
     turn = heading(way.x, way.y)
     side = Vector((-way.y, way.x, 0))
     mother, child = fl.Actor(out.kit, "civilians/civilian_woman", seed=3), fl.Actor(out.kit, "civilians/civilian_child", seed=9)
-    more = [(fl.Actor(out.kit, "civilians/farm_worker", seed=11), 2.5, -0.75), (fl.Actor(out.kit, "civilians/civilian_woman", seed=12), 3.3, 0.55)]
+    more = [(fl.Actor(out.kit, "civilians/office_worker", seed=11), 2.5, -0.75), (fl.Actor(out.kit, "civilians/civilian_woman", seed=12), 3.3, 0.55)]
     chasers = [fl.Actor(out.kit, "sarim_rifles", f"sar{i}", 100 + i) for i in range(3)]
     shots = [Muzzle(110 + i, 160, 0.12) for i in range(2)]
     rim = fl.lamp("rim", (0, 0, 3), (1.0, 0.66, 0.36), 150, 0.5, shadow=False)
@@ -588,22 +595,17 @@ def shot_lane(sc, cam):
     return step
 
 
-def dawn_sky(strength):
-    return fl.sky((0.22, 0.25, 0.32), (0.06, 0.09, 0.16), (0.05, 0.045, 0.045), strength,
-                  band=(0.95, 0.42, 0.15), band_toward=(-0.98, -0.17), band_height=0.10)
-
-
 def shot_wall(sc, cam):
     """First light on two faces. Idit at the wall with the count; Shai, who has the yard now."""
     out = Outside(clear=(8, 14, 24, 30))
     out.hills()
-    bg, _ = dawn_sky(0.9)
+    # The warm band that stands all round the horizon at first light, here behind the two of them.
+    bg, _ = fl.sky((0.24, 0.25, 0.31), (0.06, 0.09, 0.16), (0.05, 0.045, 0.045), 0.9, band=(1.05, 0.44, 0.17), band_toward=(1, 0), band_height=0.115)
     glow_sun = fl.sun("dawn", (-0.95, -0.30, 0.16), (1.0, 0.62, 0.36), 1.0, angle=6)
     out.fog.set(0.0045, 5, (0.22, 0.20, 0.21))
-    for y in (21.5, 22.5):
-        out.kit.place("buildings/sandbag_wall", at(16.6, y), math.pi / 2)
+    fl.sandbags("bags", at(16.6, 22.0), math.pi / 2, 6.4, 1.09, out.fog, 5)
     cube("step", (1.3, 6.0, 0.30), at(17.15, 22.0, 0.15), out.soil)
-    idit, shai = fl.Actor(out.kit, *IDIT, seed=1), fl.Actor(out.kit, *SHAI, seed=2)
+    idit, shai = fl.Actor(out.kit, *IDIT, seed=1, size=0.955), fl.Actor(out.kit, *SHAI, seed=2)
     west = heading(-1, 0)
     guards = [(fl.Actor(out.kit, "inf_squad", "f0", 21), at(18.6, 19.6), west + 0.5), (fl.Actor(out.kit, "inf_squad", "f2", 22), at(19.6, 24.6), west - 0.4)]
     dust = Dust(20, (0.42, 0.38, 0.35), 41)

@@ -62,7 +62,7 @@ Words are drawn by the game over the picture, never baked into it, so they can b
 come back once the sound is agreed.
 
 **Who plays whom.** There is no 3D Shai or Idit. Shai is a bearded rifleman of `inf_squad`; Idit is the woman of
-`officer_infantry`; the major is that team's signaller. They do not match the portraits. The child is drawn more like
+`officer_infantry` (her head, on a rifleman's body); the major is that team's signaller. They do not match the portraits. The child is drawn more like
 a cartoon than the rest.
 
 ### Files each shot uses
@@ -74,9 +74,9 @@ GLBs are in `art/meshes/`, `.blend` sources in `art/src/`.
 | 1 | `digger_crew.glb`, `sarim_rifles.glb` | The tunnel, its props and lamp |
 | 2 | `inf_squad.glb`, `officer_infantry.glb` | The room, the map board (drawn from the mission's own map file), table, bulb, mug |
 | 3–4 | The map's own buildings, walls, trees and bushes; `sarim_rifles.glb` | The shafts, the dust, the ground beyond the map's edge |
-| 5 | `inf_squad.glb`, `at_team.glb`, `officer_infantry.glb`, `buildings/sandbag_wall.glb` | The helmet, the flashes |
-| 6 | `civilians/civilian_woman.glb`, `civilian_child.glb`, `farm_worker.glb`, `sarim_rifles.glb` | |
-| 7 | As shot 2, and the sandbags | The sky |
+| 5 | `inf_squad.glb`, `at_team.glb`, `officer_infantry.glb` | The helmet, the flashes, the sandbags |
+| 6 | `civilians/civilian_woman.glb`, `civilian_child.glb`, `office_worker.glb`, `sarim_rifles.glb` | |
+| 7 | As shot 2 | The sky, the sandbags |
 | 8 | Everything in the mission file: `inf_squad`, `at_team`, `inf_medic_squad`, `vehicles/apc_eitan`, `vehicles/jeep_shoded` | Nothing. A script places it all from `data/maps/marj_perimeter.json` and the mission file |
 
 Three gaps to know about:
@@ -224,12 +224,21 @@ blender -b --factory-startup --python tools/films/join_film.py -- --film=first_l
 
 Every frame waits while the machine's 1-minute load is 60 or more (`RL_FILM_MAX_LOAD`), so a shared laptop stays usable.
 
-**Faults I can see in the stills, to mend before the final render:** shot 7 has no orange
-band at the horizon, as the dawn photos do; its sandbags are too blocky; Idit's
-sleeve has a ragged edge and her hands stand away from her body; the man with the hoe in shot 6 stands still while the
-others run; in shot 5 the major hardly moves.
+**The lead said yes on 23 Dec** to the story, the words of section 2 and the numbers of section 4, after these were mended:
+the major runs up into the gate; the man with the hoe is gone; shot 7 has the warm band at the horizon and sandbags of
+its own (`film_lib.sandbags`); and Idit is her own head on a rifleman's body (`film_lib.SWAPS`), because her shipped
+model is torn at the sleeves and hands when seen this large. She now carries a rifle.
 
-**With the preview in front of you:**
+**The final film:** the frames are independent, so machines can share them by shot.
+
+```bash
+blender -b --factory-startup --python tools/films/first_light.py -- --final          # or --final --shots=1,2,3
+blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --final
+```
+
+It writes `first_light.mp4` with no words, for the game, and `first_light_with_words.mp4` to look at.
+
+**What was asked with the preview:**
 1. The final numbers in section 4.
 2. The words in section 2.
 3. **The subject.** A night attack from tunnels is close to real events, and this cut shows the attackers and a family
