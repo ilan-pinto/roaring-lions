@@ -2511,7 +2511,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // These men go on by exactly this much, on purpose (GH-2961 and GH-1572, 23 Dec 2026): they used to come to rest in the man beside
   // them (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
   // what the 0.05 is for, and it stands for every other man.
-  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.164, 'mortar_team.glb fall mtr_crew1_root': 0.5853, 'mortar_team.glb fall mtr_no3_root': 0.6011 };
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.3672, 'mortar_team.glb fall mtr_crew1_root': 0.6731, 'mortar_team.glb fall mtr_no3_root': 0.612 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);

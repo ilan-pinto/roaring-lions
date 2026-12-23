@@ -26,7 +26,7 @@ const DEAD = [
   { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'demo_squad.glb', men: ['demo_a', 'demo_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'inf_grenadier.glb', men: ['gre0', 'gre1', 'gre2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
-  { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 0]] },
+  { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 1]] },
   { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], fronts: [], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
@@ -45,9 +45,9 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreck/gre1': [[0.0346, 0.0141, -0.7708], [-0.1982, -0.053, -0.5939], [0.2154, 0.018, -0.5314]],
   'wreck/gre2': [[-1.4172, 0.1297, -1.4153], [-1.7012, 0.0341, -1.3994], [-1.3673, 0.0274, -1.1377]],
   // The Mortar Team's three carbines, the same.
-  'wreck/mtr_crew0': [[-0.6591, 0.0602, 0.3594], [-0.742, 0.3468, 0.3278], [-0.6358, 0.0996, 0.6558]],
-  'wreck/mtr_crew1': [[0.2391, 0.0728, 2.1073], [0.2116, 0.3593, 2.0228], [0.1362, 0.1433, 2.3801]],
-  'wreck/mtr_no3': [[-1.3203, 0.0735, 2.099], [-1.4083, 0.3596, 2.0788], [-1.1355, 0.1463, 2.3239]],
+  'wreck/mtr_crew0': [[-0.8168, 0.0602, 0.2442], [-0.9055, 0.3468, 0.2430], [-0.6935, 0.0996, 0.5149]],
+  'wreck/mtr_crew1': [[0.2267, 0.0728, 1.7577], [0.1720, 0.3593, 1.6878], [0.2233, 0.1433, 2.0493]],
+  'wreck/mtr_no3': [[-1.4585, 0.0735, 1.7061], [-1.5487, 0.3596, 1.7015], [-1.2375, 0.1463, 1.8955]],
   'wreck/sar0': [[-0.7303, 0.0528, 0.6419], [-0.4528, 0.1169, 0.5478], [-0.6398, 0.079, 0.9267]],
   'wreck/sar1': [[0.2184, 0.0528, -0.7691], [0.4915, 0.1169, -0.6628], [0.1046, 0.079, -0.4928]],
   'wreck/sar2': [[-0.9378, 0.0528, -1.6429], [-0.6448, 0.1169, -1.6364], [-0.9501, 0.079, -1.3443]],
@@ -105,13 +105,13 @@ const outlineMax = (man: string, joint: string): number => (man.startsWith('sar'
  *  kit's goggles stand out further, so a bare helmet is 34 to 46 mm up. The Grenadiers, on their backs, read 0.101 to
  *  0.118 (head), 0.139 to 0.218 (boots) and 0.085 to 0.116 (forearms). The plate on their backs is a hump: they lie on it, on head, arms
  *  and heels, and what is between bridges, the seat 23 to 48 mm up and the stout man's head 38. The Mortar Team, on their backs too, read 0.186
- *  to 0.217 (head), 0.203 to 0.216 (boots) and 0.052 to 0.154 (hands). What they lie over is a pack, thicker than the plate: the seat stays 83 to 92 mm
- *  up, and the thighs with it. */
+ *  to 0.217 (head), 0.203 to 0.216 (boots) and 0.052 to 0.154 (hands). What they lie over is a pack, thicker than the plate: the seat stays 57 to 72 mm
+ *  up (it read 45 to 57), the left thigh 61 to 79 (64 to 72) and the right 16 to 25 (91 to 101). */
 const LIES_ON: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   'sarim_rifles.glb': { spine: 0.01, pelvis: 0.01, head: 0.01, thigh_L: 0.01, thigh_R: 0.01, foot_L: 0.01, foot_R: 0.01, upperarm_L: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'inf_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.025, thigh_L: 0.01, thigh_R: 0.01, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'inf_grenadier.glb': { spine: 0.01, pelvis: 0.05, head: 0.04, foot_L: 0.01, foot_R: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
-  'mortar_team.glb': { spine: 0.01, pelvis: 0.095, head: 0.01, foot_L: 0.01, foot_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
+  'mortar_team.glb': { spine: 0.01, pelvis: 0.075, head: 0.01, thigh_L: 0.082, thigh_R: 0.028, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'demo_squad.glb': { spine: 0.012, pelvis: 0.02, head: 0.048, thigh_L: 0.01, thigh_R: 0.01, shin_L: 0.015, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'yahalom_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.045, thigh_L: 0.01, thigh_R: 0.015, shin_L: 0.015, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
 };
@@ -139,23 +139,23 @@ const ENGINEER_MOVED: Readonly<Record<string, readonly [number, number]>> = {
   // The first Grenadier's boot lay in the second's helmet.
   'wreck/gre0': [0, 0.14],
   // The Mortar Team fell through each other and into the tube standing between them: 1.8 m of outstretched arms a man, three men and a mortar.
-  'wreck/mtr_crew0': [-0.1, -0.13],
-  'wreck/mtr_crew1': [0.49, 0.32],
-  'wreck/mtr_no3': [-0.43, 0.42],
+  'wreck/mtr_crew0': [-0.32, -0.18],
+  'wreck/mtr_crew1': [0.575, 0.35],
+  'wreck/mtr_no3': [-0.61, 0.05],
 };
 /** On the way down the same two pairs still graze, for up to a third of a second with their legs in the air: the first man's triangles that
  *  touch the second, at the worst instant. It read 330 and 120. To clear that as well the Rifle Squad's man would have to go 0.40 m,
  *  and no way up to 0.40 m clears the Sarim man. Every other pair: none. */
-const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 24, 'fallAlt sar0 sar1': 27, 'fall mtr_crew0 mtr_crew1': 64, 'fall mtr_crew1 mtr_no3': 240 };
-/** The Mortar Team kneels shoulder to shoulder at the tube, limbs through each other before anyone falls, and that start is not the rest's to change
- *  (`KEEP_S`): it is read from here (s). They go down through one another as they did, up to 240 triangles for a tenth of a second (it was 387
- *  and stayed); but from `APART_FROM_S` on, all three on the ground, nobody touches anybody, to the end. */
+const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 24, 'fallAlt sar0 sar1': 27 };
+/** The Mortar Team starts on its feet, shoulder to shoulder at the tube, limbs through each other before anyone falls, and that start is not
+ *  the rest's to change (`KEEP_S`): it is read from here (s), and from here to the end nobody touches anybody. It read 387, and stayed. */
 const READ_FROM_S: Readonly<Record<string, number>> = { 'mortar_team.glb': 0.3 };
 /** The mortar stands on between them; from here on (s) nobody goes through it. */
 const MORTAR_FROM_S = 1;
-const APART_FROM_S: Readonly<Record<string, number>> = { 'mortar_team.glb': 1.3 };
 /** So little that this much less is not enough (m): he would lie through another, or go through him more on the way down. */
 const MOVED_TO_SPARE_M = 0.03;
+/** How fast a dying man may be carried along the ground (m/s): a slow walk. Two of the Mortar Team went 0.6 m at 10 m/s. */
+const STUMBLE_MAX_MS = 1;
 
 /** A boot at rest: its lowest point off the ground at most this (m). It read 0.050 to 0.090. And nothing of a leg under it. */
 const BOOT_OFF_GROUND_MAX_M = 0.01;
@@ -382,9 +382,6 @@ for (const team of DEAD) {
           const pair = `${fall} ${team.men[i]} ${team.men[j]}`;
           expect.soft(n, `${pair}: triangles of the first through the second, at the worst instant`).toBe(GRAZE_ON_THE_WAY[pair] ?? 0);
         }
-        const apart = times.findIndex((t) => t >= (APART_FROM_S[team.file] ?? Infinity));
-        const late = (all: readonly Float32Array[], pair: readonly [number, number]): number => (apart < 0 ? 0 : worstOf(all.slice(apart), pair));
-        for (const pair of pairs) expect.soft(late(at, pair), `${fall} ${team.men[pair[0]]} ${team.men[pair[1]]}: through each other once they are down`).toBe(0);
         // One who falls beside the mortar stays out of it too, from the collapse on.
         const prop = standing(rig, mesh);
         const falls = times.findIndex((t) => t >= MORTAR_FROM_S);
@@ -402,10 +399,24 @@ for (const team of DEAD) {
           });
           const end = less[less.length - 1];
           const lies = crossings(end, mergedTris(mesh, (p) => p.man === man), end, mergedTris(mesh, (p) => p.man !== man));
-          const more = pairs.filter((pair) => pair.includes(k)).some((pair) => worstOf(less, pair) > worst.get(pair)! || late(less, pair) > 0) || (prop.length > 0 && less.slice(falls).some((pos) => crossings(pos, of[k], pos, prop) > 0));
-          expect.soft(lies > 0 || more, `${man} could stop ${MOVED_TO_SPARE_M} m short: he lies through nobody (${lies}) and grazes nobody more`).toBe(true);
+          // A pair that grazes anyway may graze a triangle more or less wherever he stops, and says nothing: only one that is clear does.
+          const more = pairs.filter((pair) => pair.includes(k)).some((pair) => worst.get(pair) === 0 && worstOf(less, pair) > 0) || (prop.length > 0 && less.slice(falls).some((pos) => crossings(pos, of[k], pos, prop) > 0));
+          expect.soft(lies > 0 || more, `${man} could stop ${MOVED_TO_SPARE_M} m short: he lies through nobody (${lies}) and touches nobody new`).toBe(true);
         }
       }, 120_000);
+
+      it(`${fall}: nobody is carried off faster than a man stumbles`, () => {
+        // The falls are baked with the hips over one spot, so all of the root's way along the ground is the pass's own.
+        const tr = tracks(fall);
+        const [t0, t1] = clipRange(tr);
+        const n = Math.round((t1 - t0) * 96);
+        expect(n, 'steps read').toBeGreaterThan(100);
+        for (const man of team.men) {
+          const at = Array.from({ length: n + 1 }, (_, i) => rig.worldOf(rig.node(`${man}_root`), rig.sample(tr, t0 + ((t1 - t0) * i) / n)).t);
+          const top = at.slice(1).reduce((m, p, i) => Math.max(m, (Math.hypot(p[0] - at[i][0], p[2] - at[i][2]) * n) / (t1 - t0)), 0);
+          expect.soft(top, `${man}: his fastest along the ground, m/s`).toBeLessThan(STUMBLE_MAX_MS);
+        }
+      });
 
       it(`${corpse}: every rifle lies where its sheet shows it, but for the moves named above`, () => {
         // Three points of the rifle's bone: its place and its turn. Read off the file of the approved pictures.
@@ -687,7 +698,7 @@ describe('mortar_team.glb: the mortar, the bag and the scraps (GH-1572)', () => 
     expect(gap, 'from the bag to the nearest of him, m').toBeLessThan(BAG_BESIDE_M);
   }, 60_000);
 
-  it('the scraps of cloth on their carbines are drawn on a living man, and gone when the carbine is let go of', () => {
+  it('the scraps of cloth on their carbines are drawn on a living man, and not drawn at any moment of his death', () => {
     const count = men.map((man) => on(new RegExp(`^${man}_shreds$`)).length / 3);
     expect(count, 'faces, by man').toEqual([74, 15, 76]);
     for (const anim of doc.getRoot().listAnimations()) {

@@ -95,6 +95,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     prone: { fall: SUPINE },
     // The boot of the first lay in the second's helmet.
     goesOn: { 'fall/gre0': [0, 0.14] },
+    goesOnS: { 'fall/gre0': [0.3, 1] },
   },
   mortar_team: {
     kit: false,
@@ -104,7 +105,8 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     figures: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
     prone: { fall: SUPINE_HANDS },
-    goesOn: { 'fall/mtr_crew0': [-0.1, -0.13], 'fall/mtr_crew1': [0.49, 0.32], 'fall/mtr_no3': [-0.43, 0.42] },
+    goesOn: { 'fall/mtr_crew0': [-0.32, -0.18], 'fall/mtr_crew1': [0.575, 0.35], 'fall/mtr_no3': [-0.61, 0.05] },
+    goesOnS: { 'fall/mtr_crew0': [0.3, 1.3], 'fall/mtr_crew1': [0.3, 1.35], 'fall/mtr_no3': [0.3, 1.3] },
     // Once his hand has hit the ground: the carbine is a hand's breadth up at most then, and slow. The swing before it is no moment to open it.
     letsGoS: { 'fall/mtr_crew0': [1.33, 1.46], 'fall/mtr_crew1': [1.24, 1.38], 'fall/mtr_no3': [1.39, 1.54] },
     setDown: { prefix: 'mtr_no3', bone: 'bag', by: [0.5, 0.4], yawDeg: 30, fromS: 0.8, toS: 1.2 },

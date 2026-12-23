@@ -57,6 +57,9 @@ export interface RestTeam {
    *  across. The falls were baked with the hips held over one spot, so a man who pitches forward drags his planted boot back
    *  under him; let him travel the way he falls, and the boot drags less. */
   readonly goesOn?: Readonly<Record<string, readonly [dx: number, dz: number]>>;
+  /** By `<fall>/<man>`, from when to when he goes that way (s into the fall), where `GOES_ON_WINDOW` is no time at all: a man who sits
+   *  down backward is through it in a tenth of a second, and 0.6 m in that was 10 m/s. */
+  readonly goesOnS?: Readonly<Record<string, readonly [from: number, to: number]>>;
   /** By `<fall>/<man>`, when he may let go (s into the fall), where the usual share of his head's drop is the wrong moment: the Mortar
    *  Team's arm swings the carbine at 6 to 9 m/s through all of that, and a hand that opened there threw it. Nothing of him is laid flat
    *  before it either: the carbine hangs on his chest, and went into the ground with it. */
@@ -287,7 +290,8 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     if (!by) continue;
     const root = rig.node(`${prefix}_root`);
     const headY = times.map((_, i) => rig.worldOf(rig.node(`${prefix}_head`), poses[2 * i]).t[1]);
-    const [a, b] = GOES_ON_WINDOW.map((share) => times[releaseIndex(headY, share)]);
+    const [a, b] = team.goesOnS?.[`${clip}/${prefix}`] ?? GOES_ON_WINDOW.map((share) => times[releaseIndex(headY, share)]);
+    if (a < KEEP_S) throw new Error(`death rest: ${clip}/${prefix} goes on from ${a} s, before ${KEEP_S}`);
     fine.forEach((t, i) => {
       const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
       const share = x * x * (3 - 2 * x);

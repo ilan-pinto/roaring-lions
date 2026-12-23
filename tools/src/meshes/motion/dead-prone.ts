@@ -37,6 +37,9 @@ export interface ProneShape {
   readonly onChest?: boolean;
   /** On his back: his chest gives back at the waist by as little as brings his head down, and at most this much (degrees). */
   readonly archDeg?: number;
+  /** On his back over a pack: his waist bends back so that his hips hang down past its edge, and their weight rocks all of him that far
+   *  over it (degrees). His neck pays for the second: it goes back until his head is down again, and his chest after it. */
+  readonly hangs?: { readonly waistDeg: number; readonly rockDeg: number };
   /** The head is turned about its own long axis until he faces this far below level (degrees): his cheek is down, not his nose. */
   readonly faceBelowDeg?: number;
 }
@@ -82,8 +85,10 @@ export const SUPINE: ProneShape = { ankleDeg: 0, archDeg: 12, last: ['upperarm_R
 ] };
 
 /** The Mortar Team: the same on the Rifle Squad's skeleton, whose hands have bones of their own. They lie over the packs on their
- *  backs, so a thigh comes a degree further down than a Grenadier's. */
-export const SUPINE_HANDS: ProneShape = { ...SUPINE, last: ['upperarm_L', 'forearm_L', 'hand_L'], parts: SUPINE.parts.flatMap((p): Part[] => {
+ *  backs, thicker than a Grenadier's plate. Stiff at the waist each was a bridge from his pack to his boots: seat 82 to 91 mm up, left
+ *  thigh 119 to 137. Bent back over it: 57 to 72 and 61 to 79. Rocked 8 degrees instead of 4 the seat gains 2 to 6 mm more, but his calf
+ *  lies on the ground and holds a boot 12 to 17 up. Rolled to either side his seat comes down 15 mm at best, and an arm and a leg go up. */
+export const SUPINE_HANDS: ProneShape = { ...SUPINE, hangs: { waistDeg: 20, rockDeg: 4 }, last: ['upperarm_L', 'forearm_L', 'hand_L'], parts: SUPINE.parts.flatMap((p): Part[] => {
   const x = p.turns.slice(-1);
   if (p.turns.startsWith('thigh')) return [{ ...p, mostDeg: 30 }];
   if (!p.turns.startsWith('forearm')) return [p];
@@ -173,6 +178,13 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
     const { up, tiltDeg } = settle(body, mean(body), [0, -1, 0]);
     turnBy('pelvis', qfromTo(up, [0, 1, 0]));
     degs.push(`trunk ${tiltDeg.toFixed(0)}`);
+    if (shape.hangs) {
+      const { waistDeg, rockDeg } = shape.hangs;
+      const axis = down(at('pelvis'), at('neck'));
+      turnBy('pelvis', qaxis(axis, (-(waistDeg + rockDeg) * Math.PI) / 180));
+      turnBy('spine', qaxis(axis, (waistDeg * Math.PI) / 180));
+      degs.push(`waist ${waistDeg}, rock ${rockDeg}`);
+    }
     const neck = shape.parts.find((p) => p.turns === 'neck');
     if (shape.archDeg && neck) {
       const head = vertsOf(neck.carries);
