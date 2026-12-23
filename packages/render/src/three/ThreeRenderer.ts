@@ -216,6 +216,8 @@ import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
+import { BreachStoneBatch } from './units/breach-stone-batch';
+import { planBreachStones } from './units/breach-stones';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
@@ -2358,6 +2360,8 @@ export class ThreeRenderer implements Renderer {
   private blastRings!: BlastRingPool;
   /** GH-1197 P2: the 3D debris pool, null on a preset that builds none (`low`). */
   private debris: DebrisPool | null = null;
+  /** GH-3031: the heaps of stones at the foot of breached openings; with the debris pool, so none on a preset without one. */
+  private breachStones: BreachStoneBatch | null = null;
   /** GH-1197: a class blast's flipbook recipe, built once per (class, splash). */
   private readonly classRecipes = new Map<string, FlipbookLayerSpec[]>();
   /** GH-1962: an emitter's flipbook recipe with a class's own column rise (`withClassColumn`), keyed `emitter:class`. */
@@ -3998,6 +4002,9 @@ export class ThreeRenderer implements Renderer {
     if (debrisQuality.pool > 0) {
       this.debris = new DebrisPool(debrisQuality);
       this.scene.add(this.debris.group);
+      // GH-3031: under the debris group, so whatever hides the debris (the minimap's photograph) hides the heaps too.
+      this.breachStones = new BreachStoneBatch(debrisQuality.shadows);
+      this.debris.group.add(this.breachStones.group);
     }
     // Same "always present, draws nothing until fed" shape as the FX meshes
     // just above -- both start at drawRange 0 (`beginFrame`/`endFrame`
@@ -4897,6 +4904,7 @@ export class ThreeRenderer implements Renderer {
     this.collapseFlashBursts.dispose();
     this.flipbook.dispose();
     this.debris?.dispose();
+    this.breachStones?.dispose();
     for (const s of [...this.buildingHoles.keys()]) this.dropBuildingHoles(s);
     this.smokePlumes.dispose();
     this.collapseShrouds.dispose();
@@ -14912,30 +14920,52 @@ export class ThreeRenderer implements Renderer {
    * face nearest the team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's
    * own power).
    *
+   * It also lays a small heap of stones at the opening's foot (`layBreachStones`).
+   *
    * What it does NOT draw, on purpose: no reach ring and no splash-sized debris. Those state a danger radius, and the
    * sim's breach hurts nobody (the men inside are put out unharmed); a ring here would lie about the sim. The munition
    * comes from the table's `charge.breach`, never from the team's weapons: the Breach Team carries no demolition
    * weapon, and a hole looked up through the weapon list would be drawn for the demo squad and not for it.
    *
-   * A catch-up tick (`quiet`) keeps the hole, which is state the player must find on arrival, and drops the dust,
-   * as a `structureHit` does. A per-tile wall never gets here: its breach levels the tile (`structureDestroyed`).
+   * A catch-up tick (`quiet`) keeps the hole and its stones, which are state the player must find on arrival, and
+   * drops the dust, as a `structureHit` does. A per-tile wall never gets here: its breach levels the tile (`structureDestroyed`).
    */
   private drawBreach(structure: number, by: number, tick: number): void {
     if (by < 0 || by >= this.curX.length) return;
     if (structure < 0 || structure >= this.sim.structureCount || this.sim.structures.alive[structure] !== 1) return;
     const [px, py] = this.chargeWallPoint(structure, by);
-    this.cutDoorHole(structure, munitionForCharge('breach'), by, px, py, tick);
-    // BREACH-STONES (GH-3031): the place for the heap of stones at the foot of the opening (the lead's decision of
-    // 23 Dec). Nothing is laid yet, on purpose: the heap is to be made of the wall pieces of GH-3088 (pieces that leave
-    // a wall and stay lying), which are not on dev, and no second kind of piece is to be built for it. When they are
-    // here, lay them from this line, at the wall point (px, py) on the face nearest unit `by`:
-    // - a heap, not a throw: within a step of the wall's foot. A longer throw draws a danger radius, and the sim's
-    //   breach hurts nobody (the reason no ring and no splash debris are drawn here);
-    // - masonry pieces in the building's own colour, none inside it (its ground floor is never drawn);
-    // - on a catch-up tick (`this.quiet`) the heap already at rest, as the hole is kept;
-    // - a second breach at the same place adds no second heap, as it adds no second hole.
-    // The numbers (count, reach, piece size, how long they lie) are the lead's to approve first.
+    const m = munitionForCharge('breach');
+    const cutsBefore = this.buildingHoles.get(structure)?.holes.length ?? 0;
+    this.cutDoorHole(structure, m, by, px, py, tick);
+    // BREACH-STONES (GH-3031): a NEW opening gets its heap. A second breach at the same place widens the first cut and
+    // lays nothing, and a building that took no cut (it draws none) gets no stones at the foot of a wall left whole.
+    if (m !== null && (this.buildingHoles.get(structure)?.holes.length ?? 0) > cutsBefore) this.layBreachStones(structure, by, px, py, m);
     if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
+  }
+
+  /**
+   * GH-3031 (the lead's decision of 23 Dec): the small heap of stones at the foot of a breach's opening, on the face of
+   * `structure` nearest unit `by`, at the wall point (`px`, `py`). Six pieces in the debris pool's shapes and the
+   * building's own colours, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
+   * flying pieces, so they have no flight and no fade, and a catch-up tick lays the same heap. Where they lie, and why
+   * so close to the wall: `units/breach-stones.ts`.
+   */
+  private layBreachStones(structure: number, by: number, px: number, py: number, m: Munition): void {
+    const batch = this.breachStones;
+    const row = holeRowOf(m);
+    if (batch === null || row === undefined) return;
+    const st = this.sim.structures;
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[by], this.curY[by]);
+    // The wall's own colour and the two steps below it: fresh stone, none of it charred (a breach scorches little).
+    const ramp = masonryKeysFor(this.sim.structureTypes[st.typeIdx[structure]].color).ramp;
+    batch.add(
+      structure,
+      planBreachStones(structure, px, py, face.nx, face.ny, row.half_width_tiles).map((p) => ({
+        ...p,
+        groundY: this.ringHeightAt(p.x, p.z),
+        color: ringColorLinear(paletteHex(ramp[p.tone])),
+      }))
+    );
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
@@ -14986,6 +15016,7 @@ export class ThreeRenderer implements Renderer {
     if (entry === undefined) return;
     entry.mats.dispose();
     this.buildingHoles.delete(s);
+    this.breachStones?.drop(s); // GH-3031: a breach's stones are part of its hole
   }
 
   /**

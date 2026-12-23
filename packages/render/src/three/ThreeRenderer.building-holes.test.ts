@@ -454,6 +454,78 @@ describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dus
     expect(holes[0].hw).toBeCloseTo(0.167 * 1.25, 6);
     r.dispose();
   });
+
+  // The stones (the lead's decision of 23 Dec). The house's east face is x = 22 and the team stands at y = 20.5.
+  interface Stones { breachStones: { heapCount: number; pieceCount: number; heapsOf(s: number): readonly (readonly { x: number; z: number; size: number; groundY: number; color: THREE.Color }[])[] } | null }
+  const stonesOf = (r: ThreeRenderer) => (r as unknown as Stones).breachStones!;
+
+  // Mutations: `layBreachStones` not called; the face taken from the wrong side (the heap west of the wall, inside the
+  // house); the opening's half-width not read from the breach's row (the span along the wall); the charred key used.
+  it('a breach lays one heap of six stones outside the wall it opened, within 0.75 m of it and beside the opening, in the wall\'s colours', () => {
+    const { r, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    r.onEvents([breached(shooter, s)]);
+    const b = stonesOf(r);
+    expect([b.heapCount, b.pieceCount]).toEqual([1, 6]);
+    // The wall is `limestone.3`: its own key and the two steps below it. Not `gunmetal.2`, the charred key of a collapse.
+    const ramp = ['limestone.3', 'limestone.4', 'limestone.5'].map((k) => hexToLinear(paletteHex(k)));
+    const charred = hexToLinear(paletteHex('gunmetal.2'));
+    const same = (c: THREE.Color, k: number[]): boolean => Math.abs(c.r - k[0]) + Math.abs(c.g - k[1]) + Math.abs(c.b - k[2]) < 1e-4;
+    for (const p of b.heapsOf(s)[0]) {
+      expect(p.x - p.size / 2).toBeGreaterThanOrEqual(22 - 1e-9);
+      expect(p.x + p.size / 2).toBeLessThanOrEqual(22.25 + 1e-9);
+      expect(Math.abs(p.z - 20.5)).toBeLessThanOrEqual(0.167 + 0.25 + 1e-9);
+      expect(ramp.some((k) => same(p.color, k))).toBe(true);
+      expect(same(p.color, charred)).toBe(false);
+    }
+    r.dispose();
+  });
+
+  // Mutations: the "new opening" test dropped (a second heap on the widened cut); the heap laid only when not `quiet`
+  // (a player arriving late finds the opening and no stones).
+  it('a second breach at the same place lays no second heap, and a catch-up tick lays the same heap as a live one', () => {
+    const { r, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    r.onEvents([breached(shooter, s, 30)]);
+    const first = stonesOf(r).heapsOf(s)[0].map((p) => [p.x, p.z, p.size]);
+    r.onEvents([breached(shooter, s, 400)]);
+    expect([stonesOf(r).heapCount, stonesOf(r).pieceCount]).toEqual([1, 6]);
+    r.dispose();
+    const late = world(RIFLES, [22.8, 20.5]);
+    late.r.setQuiet(true);
+    late.r.onEvents([breached(late.shooter, late.s, 30)]);
+    late.r.setQuiet(false);
+    expect(stonesOf(late.r).heapsOf(late.s)[0].map((p) => [p.x, p.z, p.size])).toEqual(first);
+    late.r.dispose();
+  });
+
+  // They are part of the hole and have no clock: an hour of sim and frames later they lie where they were laid, and
+  // they go when the building's holes go.
+  // Mutations: the drop not wired into `dropBuildingHoles`; a fade put on the heap.
+  it('the stones stay as long as the opening does, and leave with the building', () => {
+    const { sim, r, p, shooter, s } = world(RIFLES, [22.8, 20.5]);
+    r.onEvents([breached(shooter, s)]);
+    const laid = stonesOf(r).heapsOf(s)[0].map((x) => [x.x, x.z]);
+    for (let i = 0; i < 400; i++) r.frame(1, 10_000);
+    expect(stonesOf(r).pieceCount).toBe(6);
+    expect(stonesOf(r).heapsOf(s)[0].map((x) => [x.x, x.z])).toEqual(laid);
+    sim.debugDestroyStructure(s);
+    r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: s, by: -1 } as SimEvent]);
+    for (let i = 0; i < 40; i++) {
+      p.updateBuildingMeshes();
+      r.frame(1, 100);
+    }
+    expect(p.buildingHoles.has(s)).toBe(false);
+    expect([stonesOf(r).heapCount, stonesOf(r).pieceCount]).toEqual([0, 0]);
+    r.dispose();
+  });
+
+  // Mutation: the heap laid from `cutDoorHole` (every thrown charge would leave one).
+  it('a thrown charge and a tank round lay none: the heap is the breach\'s', () => {
+    const { r, shooter, s } = world(TANK);
+    r.onEvents([fireAt(shooter, s, 'cannon_30'), hit(shooter, s)]);
+    landBolts(r);
+    expect(stonesOf(r).heapCount).toBe(0);
+    r.dispose();
+  });
 });
 
 describe('the strike and the barrage punch the roofs inside their splash (ruling Q1 d)', { timeout: 60_000 }, () => {
