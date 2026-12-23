@@ -125,7 +125,9 @@ describe('accounts (GH-3004): what one account sends the page is bounded', () =>
     const send = (events: unknown[]) => handleIngest(new Request('https://g.dev/api/events', { method: 'POST', body: JSON.stringify({ events }) }), env, T0 + 1000);
     return { db, send };
   };
-  // The longest lists intake takes: 64 unit names of 32 characters, 256 upgrade names of 68.
+  // The longest lists a stored row can hold: 64 unit names of 32 characters, 256 upgrade names of 68. Intake took any name of
+  // those shapes until it knew the game's own (`known-only.ts`), and rows are kept 180 days, so such a row is put as it was stored.
+  const stored = (db: ReturnType<typeof openTestD1>) => db.raw.prepare('INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, tester, dev) VALUES (?, ?, 1, 1, ?, ?, NULL, 0)');
   const longUnits = Array.from({ length: 64 }, (_, i) => `u${String(i).padStart(31, '0')}`);
   const longTiers = Array.from({ length: 256 }, (_, i) => `${'t'.repeat(32)}.k${String(i).padStart(31, '0')}.9b`);
 
@@ -134,17 +136,24 @@ describe('accounts (GH-3004): what one account sends the page is bounded', () =>
     expect(LIST_MAX.accounts).toBe(500);
   });
 
-  it('the largest account intake takes: both counts are whole, and the first 600 and 2,500 characters of its lists are sent', async () => {
+  it('the largest account a stored row holds: both counts are whole, and the first 600 and 2,500 characters of its lists are sent', async () => {
     const { db, send } = open();
     const event = base(1, T0, { type: 'account', reason: 'purchase', credits: 1, earned: 1, unlocks: longUnits, tiers: longTiers });
-    expect(isTelemetryEvent(event)).toBe(true);
-    await send([event]);
+    expect(isTelemetryEvent(event)).toBe(true); // the shapes intake takes
+    stored(db).run(id(1), T0, JSON.stringify(longUnits), JSON.stringify(longTiers));
     const rows = await stats.accounts(db, all);
     expect(rows).toHaveLength(1);
     expect([rows[0]?.unlocked, rows[0]?.upgrades]).toEqual([64, 256]);
     expect(rows[0]?.unlocks).toBe(JSON.stringify(longUnits).slice(0, 600));
     expect(rows[0]?.tiers).toBe(JSON.stringify(longTiers).slice(0, 2_500));
     expect([rows[0]?.unlocks.length, rows[0]?.tiers.length]).toEqual([600, 2_500]);
+    // The same account sent today: none of these is a name the game has, so each is stored as an other. The counts are the same.
+    await send([{ ...event, player: id(2), t: T0 + 1 }]);
+    const [today] = await stats.accounts(db, all);
+    const others = (n: number) => JSON.stringify(Array.from({ length: n }, () => '~other'));
+    expect([today?.player, today?.unlocked, today?.upgrades]).toEqual(['00000000', 64, 256]);
+    expect([today?.unlocks, today?.tiers]).toEqual([others(64), others(256)]);
+    expect([others(64).length, others(256).length]).toEqual([577, 2_305]); // eight characters a name, a comma between: whole inside each cut
   });
 
   // The answer is largest when the text sent holds the most quotes, since each is two bytes in it: all 64 and all 256 names inside

@@ -1,4 +1,5 @@
 import { isTelemetryEvent, type TelemetryEvent } from '@lions/data/telemetry';
+import { knownOnly } from './known-only';
 import type { D1Like, D1Stmt, Env } from './d1';
 import { bump, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
 import { readCapped } from './read-capped';
@@ -52,7 +53,7 @@ export async function handleIngest(req: Request, env: Env, now: number): Promise
     if (!Array.isArray(body.events) || body.events.length > MAX_EVENTS) return NO_CONTENT();
     // One request speaks for one player (#559 M-3): the game only ever sends
     // its own, and a request naming fifty players cost fifty summary upserts.
-    const valid = body.events.filter(isTelemetryEvent);
+    const valid = body.events.filter(isTelemetryEvent).map(knownOnly); // GH-3004: a name the game does not have is stored as one other
     const player = valid[0]?.player;
     events = valid.filter((e) => e.player === player);
     if (player === undefined || events.length === 0) return NO_CONTENT();

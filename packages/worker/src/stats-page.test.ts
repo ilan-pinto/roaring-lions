@@ -146,6 +146,18 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
     // A list with no name whole in it says how many it holds; one that is no text at all (bytes, as a list of numbers) draws as none.
     const odd = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '[[1],[2]]', unlocked: 2, tiers: [91, 34, 97, 34, 93] as unknown as string, upgrades: 1, lastSeen: 1700000000000 });
     expect(odd).toContain('<td class="n" title="2 not shown">2</td><td>1 not shown</td>');
+    // A name the game does not have is stored as `~other` in its place: the names are shown, then how many others, then how many more
+    // the text sent does not hold.
+    const other = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '["~other","inf_squad","~other","mbt_lavi","~oth', unlocked: 7, tiers: '["~other"]', upgrades: 1, lastSeen: 1700000000000 });
+    expect(other).toContain('<td class="n" title="inf_squad, mbt_lavi, 2 other and 3 more">7</td><td>1 other</td>');
+    const others = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '["~other","~other"', unlocked: 64, tiers: '["a.b.1","~other"]', upgrades: 2, lastSeen: 1700000000000 });
+    expect(others).toContain('<td class="n" title="2 other and 62 more">64</td><td>a b 1, 1 other</td>');
+  });
+});
+
+describe('STATS_HTML: the loadouts note (GH-3004)', () => {
+  it('says what the other figure counts', () => {
+    expect(STATS_HTML).toContain('<h2>Loadouts</h2><p class="muted">A name the page does not know is counted as other: its figures are of different names, not of units, and all the names the game does not have are one name a report.</p>');
   });
 });
 

@@ -42,10 +42,12 @@ export const GPU_FAMILIES: readonly string[] = [
   ...[5, 6, 7, 8].map((n) => `Qualcomm Adreno ${n}xx`),
   'Apple (other)', 'NVIDIA (other)', 'AMD (other)', 'Intel (other)', 'Qualcomm Adreno (other)', 'ARM Mali', 'Software (no GPU)', 'Unknown', 'Other',
 ];
+/** The makers whose other cards are counted together, in the order they are tried. */
+export const GPU_MAKERS: readonly string[] = ['Apple', 'NVIDIA', 'AMD', 'Intel', 'Qualcomm Adreno'];
 /** SQL: the family of an event's `gpu`, one of `GPU_FAMILIES`. */
 export const gpuFamilySql = (gpu: string): string =>
   `CASE WHEN ${gpu} IS NULL THEN 'Unknown' WHEN instr('|${GPU_FAMILIES.join('|')}|', '|' || ${gpu} || '|') > 0 AND instr(${gpu}, '|') = 0 THEN ${gpu}
-        ${['Apple', 'NVIDIA', 'AMD', 'Intel', 'Qualcomm Adreno'].map((maker) => `WHEN ${gpu} GLOB '${maker}*' THEN '${maker} (other)'`).join(' ')} ELSE 'Other' END`;
+        ${GPU_MAKERS.map((maker) => `WHEN ${gpu} GLOB '${maker}*' THEN '${maker} (other)'`).join(' ')} ELSE 'Other' END`;
 
 /** SQL: how many units outside `UNIT_IDS` a payload's object of counts names (null when it has none): the names it holds, one a colon (no
  *  id has one), less the known ones among them. */

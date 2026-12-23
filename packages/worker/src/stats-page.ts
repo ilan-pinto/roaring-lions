@@ -59,7 +59,7 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><div class="wrap"><table id="tutorial-legacy"></table></div>
 <h2>Missions</h2><p class="muted" data-cut="events" data-panel="missions" hidden></p><div class="wrap"><table id="missions"></table></div>
 <h2>Brigade accounts</h2><p class="muted" data-cut="accounts" hidden></p><p class="muted" data-cut="more-accounts" hidden></p><div class="wrap"><table id="accounts"></table></div>
-<h2>Loadouts</h2><p class="muted">A name the page does not know is counted as other: its figures are of different names, not of units.</p><p class="muted" data-cut="events" data-panel="loadouts" hidden></p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
+<h2>Loadouts</h2><p class="muted">A name the page does not know is counted as other: its figures are of different names, not of units, and all the names the game does not have are one name a report.</p><p class="muted" data-cut="events" data-panel="loadouts" hidden></p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
 <h2>Field health</h2>
 <p class="muted">From the crash, frame-time and start-up events (GH-1410). A session is crash-free when it sent no error. Percentiles are the median of the samples' own, grouped by graphics-card family. A crash counts once for each report that held it: the game sends one as it happens.</p>
 <p class="muted" data-cut="events" data-panel="health" hidden></p>
@@ -105,11 +105,16 @@ const OTHERS=(n)=>n?' <span class="muted">('+fmt(n,0)+' other)</span>':'';
 const VERBS=${JSON.stringify(TELEMETRY_ORDER_VERBS)};
 function accountRow(a){
   /* GH-3004: each list comes as the start of its stored text, with the count of all its names. A name is of the characters of an id,
-     so it is whole between its quotes; the one the cut went through has no closing quote. */
-  const names=(text)=>Array.from(String(text).matchAll(/"([a-z0-9_.]+)"/g),(m)=>m[1]);
-  const shown=(list,all)=>list.length===0?(all>0?fmt(all,0)+' not shown':''):list.join(', ')+(all>list.length?' and '+fmt(all-list.length,0)+' more':'');
+     so it is whole between its quotes; the one the cut went through has no closing quote. A name the game does not have is stored as ~other in
+     its place: those are counted, after the names. */
+  const names=(text)=>Array.from(String(text).matchAll(/"([a-z0-9_.]+|~other)"/g),(m)=>m[1]);
+  const shown=(found,all,label)=>{
+    const known=found.filter((n)=>n!=='~other').map(label),others=found.length-known.length;
+    const parts=known.concat(others>0?[fmt(others,0)+' other']:[]);
+    return parts.length===0?(all>0?fmt(all,0)+' not shown':''):parts.join(', ')+(all>found.length?' and '+fmt(all-found.length,0)+' more':'');
+  };
   const units=names(a.unlocks),tiers=names(a.tiers);
-  return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(shown(units,a.unlocked))+'">'+fmt(a.unlocked,0)+'</td>'+'<td>'+esc(shown(tiers.map((t)=>t.replace(/\\./g,' ')),a.upgrades))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
+  return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(shown(units,a.unlocked,(n)=>n))+'">'+fmt(a.unlocked,0)+'</td>'+'<td>'+esc(shown(tiers,a.upgrades,(t)=>t.replace(/\\./g,' ')))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
 }
 const utc=(t)=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
 /* What the lists show: their limits, and the note of one that has more rows than that. */
