@@ -229,7 +229,7 @@ default zoom [E]; they stay 45 mm, and the long barrel and the men's postures ca
 | Spare box | - | 60 |
 | **File** | 7,709 to 13,052 [M] | **about 12,400; cap 12,500** |
 | Atlas | 2048 x 1024, 10.67 MiB, every B3 team [M] | **3072 x 1024, 16.00 MiB**: the B3 atlas unchanged in the first 2048 px, the gun's 1024 x 1024 tile in the last third. Under the 32 MiB / 3072 px ceiling; the ratchet does not move |
-| Material, draw calls | one baked material | one baked material. Bare gun steel is the `weapon` role; the tripod, the boxes and the grips are dielectric roles (§4.3). The runtime's role merge groups by material, so the new roles add no draw [S, the tech-artist review of `745eb0cfa`]; the build confirms it by reading `renderer.info` beside `militia_cell`. **`pnpm perf:census` does not gate this team**: its roster is a fixed list (`tools/src/perf/three-units.ts`) without `hmg_team` [M]. The reading that counts is one `pnpm perf:memory` run on Metal (own port, music off), reported against `memory-budgets.ts` |
+| Material, draw calls | one baked material | one baked material. Bare gun steel is the `weapon` role; the tripod, the boxes and the grips are dielectric roles (§4.3). **+0 draws, provided the new roles sample the same bake** [M, code read]: the role merge is on (`units/mesh-unit.ts:74`, `ROLE_MERGE_ENABLED`; applied at `:299-306`); its `stateKey` (`units/role-merge.ts:111-135`) holds no role, roughness or metalness; `planRoleMerge` (`:151-170`) groups parts by that key, by whether they carry an environment, and by bake; and `wood`, `gear` and `gunmetal` all carry one (`environment-classes.ts:98-100`). The gun's tile is in the team's one atlas, so it is the same bake. The build still reads `renderer.info` beside `militia_cell` as the check. **`pnpm perf:census` does not gate this team**: its roster is a fixed list (`tools/src/perf/three-units.ts`) without `hmg_team` [M]. The reading that counts is one `pnpm perf:memory` run on Metal (own port, music off), reported against `memory-budgets.ts` |
 | Joints | 38 as shipped (militia) to 63 [M] | the two men's joints as the base has them + `prop` + 5 gear bones (§6.1) |
 
 **The cap will bind.** 12,400 of 12,500 is 0.9 % of headroom on an estimate. So the cuts are fixed now, in this
@@ -270,8 +270,9 @@ Y and L* are computed from `data/palette.json` [M]. "Shaded" is Y x (1 - 0.7), t
 | Grip wood | `wood`, 0 | `mud[2]` #584535 | 0.066 / 30.8 | 0.066 / 30.8 | 5.0 | 3.3 |
 
 - **The rule that makes it read (gate G8), on the SHADED tone:** the gun steel's area-weighted mean is **shaded L*
-  33 to 41**, and **at most 15 % of its texels are under shaded L* 25** [E]. At about 65 % base, 20 % crests and
-  15 % recesses the mean is Y 0.096, L* 37 [E]. With the environment off (metal 0.45) the same atlas draws at about
+  33 to 41**, and **at most 15 % of its texels are under shaded L* 25** [E]. The recesses draw at about L* 22, under the 25 line, so their share is **authored at about 10 %**, not at the
+  limit: at 70 % base, 20 % crests and 10 % recesses the mean is Y 0.098, L* 37.5 [E], and the wear noise has 5
+  points of room before the 15 % limit, which stays 15 %. With the environment off (metal 0.45) the same atlas draws at about
   L* 47, still under the men's tan. The metal's reflection of the sky comes on top and is not counted: the gate is
   a floor.
 - Real DShKs in photos 4, 6 and 9 are near-black. This is the one place the plan departs from the photos, on
@@ -408,7 +409,7 @@ written in the commit message. Reused checks get the team's row and one mutation
 | G12 | **Roster** | `mesh_roster.test.ts`, `e5_staged.test.ts` | the id has a GLB; `down`/`wreck` present; `hull.figures` 2 equals the `_death_root` count; the id is in `data/units` and not in staging | leave the JSON in both places: the half-landed pin is red |
 | G13 | **The art gate** | `pnpm validate:meshes` | IoU under 0.88 against every mesh (nearest: `recoilless_team`, `atgm_cell`, `mortar_crew`, `militia_cell`); fill; texture budget; the textured-infantry set and its TypeScript twin | remove the id from `TEXTURED_INFANTRY_TYPES`: `textured-infantry.test.ts` red |
 | G14 | **The part's contract** | new `tools/src/hmg_part.test.ts` | the part's triangle counts, origin and `points.json` are literals; the team's deployed and carried guns are each the part's vertices under a RIGID transform (rotation and translation only: pairwise distances equal within 0.01 mm) | change a size constant in the builder: red; **scale one copy by 1.01**: red; shear one copy: red |
-| G15 | **One gun drawn** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` (g) | at every key of every clip, exactly one gun copy and one tripod copy have a bone scale over 0.999 and the other is under 1e-6: the deployed ones in `idle fire pinned down wreck`, the carried ones in `move moveFire`. It reads SCALE, so a copy moved out of sight still counts as drawn | leave the carried gun at scale 1 in `idle`: red (two drawn); hide both in `fire`: red (none drawn); move the carried copy 50 m away at scale 1: still red |
+| G15 | **One gun drawn** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` (g) | at every key of every clip, exactly one gun copy and one tripod copy have an **accumulated** scale over 0.999 and the other under 1e-6: the deployed ones in `idle fire pinned down wreck`, the carried ones in `move moveFire`. **Accumulated means the product of the scales down the whole parent chain, read from the world matrix, not the bone's own key:** the carried gun hangs under the gunner's spine, whose root is at scale 0 in `down` and `wreck`, and the deployed gun under `prop`, at scale 0 in `move`, so each reads 1 on its own bone while its parent hides it, and a gate on the bone's own scale would turn correct bytes red. It reads scale, not position, so a copy moved out of sight still counts as drawn | leave the carried gun at scale 1 in `idle`: red (two drawn); hide both in `fire`: red (none drawn); move the carried copy 50 m away at scale 1: still red |
 
 `IOU_LIMIT`, the fill minimum and the texture budget do not move. If the IoU against `recoilless_team` or
 `atgm_cell` is over the limit, the answer is the profile (question 1's standing gunner is the lever), and the
@@ -420,8 +421,9 @@ decision goes to the lead.
 
 Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender job at a time.
 
+0. **The joint-gap bound:** read G3's measure on the shipped `militia_cell.glb` (numpy, no render), and **commit the
+   measured bound as a literal in the test before any `hmg_team` reading exists**, so it cannot be fitted to the result.
 1. **The proof** (§3.2): `tools/units/hmg_team_cut.py` (numpy), G1. Two failures stop.
-0. **The joint-gap bound:** read G3's measure on the shipped `militia_cell.glb` and fix the bound (numpy, no render).
 2. **The gun part:** `blender -b --factory-startup --python tools/units/hmg_part.py` writes `art/parts/hmg_team/*`,
    the gun and the tripod; G14. (A Blender run: after the lead's approval of these numbers.)
 3. **The team, pre-motion:** `tools/units/hmg_team_build.py` (numpy and Pillow, the GH-2799 pattern) writes
@@ -483,7 +485,7 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
 | Dead crew | not stated | the gun stays standing (decided) | until GH-2961's pass |
 | Effort | 7 days, ceiling 10 | about 7 to 9 days [E] | |
 
-## 10. The one open question for the lead
+## 10. Open questions for the lead: one that decides the build, one that does not
 
 **Does the gunner stand or kneel?** The manager asks the lead.
 
@@ -495,6 +497,11 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
   a LOW tripod** behind sandbags, unmanned.
 - *Default if unanswered:* the approved kneeling design, at a 0.60 m bore. The same gun and the same legs serve both;
   only the leg spread and the gunner's pose differ.
+
+**A second question, NOT blocking the build: the march speed.** The data's 0.6 tiles/s is 1.8 m/s; the
+`infantry-movement` skill's loaded road march is about 1.35 m/s (0.45 tiles/s). *Default: keep the data*, with the
+decided short step carrying the difference. Changing the speed is a data change that needs a balance run and the
+cost-curve fit again, in its own slice.
 
 **Decided on 23 Dec by the manager, no longer questions:** the gun is code-built at 0 credits; it is drawn twice
 with the idle copy hidden (G15); it stays standing when the crew is dead; the men come from the militia bytes at
@@ -510,7 +517,7 @@ enclosed turret and shares nothing with this slice.
 - Whether the 3072 x 1024 atlas is needed, or the gun's tile fits unused space in B3's 2048 x 1024 (not measured).
 - The tall tripod's real size and weight, the DShK's time into action, and how a real crew carries it: no source found.
 - How the trunnion divides the 1,625 mm, and every `points.json` value marked [E].
-- G3's joint-gap bound (measured on `militia_cell` in step 0), and whether the role merge really adds no draw.
+- G3's joint-gap bound (measured on `militia_cell` in step 0).
 - Whether a 150 steps/min shuffle reads well on these legs; the gait pass and the stills decide.
 - Other stations' Meshy spend this week.
 - Whether the at_team gate-import fix (`315c2963d`) is on `dev` when this builds; it is on the at_team branch today.
