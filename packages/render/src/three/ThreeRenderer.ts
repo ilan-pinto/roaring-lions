@@ -14925,6 +14925,16 @@ export class ThreeRenderer implements Renderer {
     if (structure < 0 || structure >= this.sim.structureCount || this.sim.structures.alive[structure] !== 1) return;
     const [px, py] = this.chargeWallPoint(structure, by);
     this.cutDoorHole(structure, munitionForCharge('breach'), by, px, py, tick);
+    // BREACH-STONES (GH-3031): the place for the heap of stones at the foot of the opening (the lead's decision of
+    // 23 Dec). Nothing is laid yet, on purpose: the heap is to be made of the wall pieces of GH-3088 (pieces that leave
+    // a wall and stay lying), which are not on dev, and no second kind of piece is to be built for it. When they are
+    // here, lay them from this line, at the wall point (px, py) on the face nearest unit `by`:
+    // - a heap, not a throw: within a step of the wall's foot. A longer throw draws a danger radius, and the sim's
+    //   breach hurts nobody (the reason no ring and no splash debris are drawn here);
+    // - masonry pieces in the building's own colour, none inside it (its ground floor is never drawn);
+    // - on a catch-up tick (`this.quiet`) the heap already at rest, as the hole is kept;
+    // - a second breach at the same place adds no second heap, as it adds no second hole.
+    // The numbers (count, reach, piece size, how long they lie) are the lead's to approve first.
     if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
   }
 
