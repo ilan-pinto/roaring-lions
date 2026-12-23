@@ -231,6 +231,7 @@ import {
   HIT_STANDOFF_TILES,
   hitFace,
   masonryKeyFor,
+  facePuffLayer,
   masonryKeysFor,
 } from './units/building-hit';
 import { tileBaseToneHex } from './terrain/ground';
@@ -2701,7 +2702,18 @@ export class ThreeRenderer implements Renderer {
     if (row === undefined) return;
     if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
     const at = this.structHitPoint(structure, by, tick);
-    this.spawnFlatFx(at.px, at.py, this.opts.nearMissColor, row.radius_px, row.life_frames, at.hitY - at.groundY);
+    this.spawnFacePuff(at.px, at.hitY, at.py, at.groundY, Math.atan2(at.face.ny, at.face.nx), row);
+  }
+  /**
+   * GH-3088: the dust a small-arms round raises at the wall: a soft flipbook puff (`facePuffLayer`) off the face, along its
+   * normal; the flat sprite (a hard-edged disc, "a coin" at zoom 2.5) only where the flipbook is not ready.
+   */
+  private spawnFacePuff(px: number, hitY: number, pz: number, groundY: number, dirRad: number, row: { radius_px: number; life_frames: number }): void {
+    if (this.flipbook.ready) {
+      this.flipbook.spawnRecipe([facePuffLayer(row)], px, hitY, pz, 0, dirRad, groundY);
+      return;
+    }
+    this.spawnFlatFx(px, pz, this.opts.nearMissColor, row.radius_px, row.life_frames, hitY - groundY);
   }
   /** Presentation sim time at the last `updateFx`, null before the first. */
   /** Presentation sim time at the last `frame()`, null before the first. */
@@ -15128,7 +15140,7 @@ export class ThreeRenderer implements Renderer {
     // A per-hit salt, so two hits on one face do not throw the identical spray; still a function of sim data.
     const salt = (tick % 4096) * 64;
     // GH-1930: a class with a `breach` row (the tank gun) throws `back` pieces off the hit face and `away` pieces out
-    // through the far face, the hit point mirrored through the centroid, along the inward normal (explosion-physics
+    // inward from the far side (GH-3088: 16 back, 6 inward: a front-wall burst blows most of its masonry back, the rest is stylised, physics-reviewer), the hit point mirrored through the centroid, along the inward normal (explosion-physics
     // section 7.3: a front face spalls back, a breach drives bricks through). Every other class: all `n` back (ruling Q3).
     const breach = row.breach;
     const back = breach ? breach.back : n;
@@ -15790,7 +15802,9 @@ export class ThreeRenderer implements Renderer {
       : groundY + (this.drawnBuildingSize(s)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL);
     const tiles = (maxX - minX + 1) * (maxY - minY + 1);
     const chunks = planCollapseChunks(s, minX, minY, maxX, maxY, hitFrom, radius, collapseChunkCount(tiles, type.perTile));
-    return pool.spawn(...this.collapsePlans(chunks, roofY, type.color, fly));
+    const [plans, colors] = this.collapsePlans(chunks, roofY, type.color, fly);
+    // GH-3088: a falling house always gets its pieces: with the pool full it takes the oldest ones (`DebrisPool.spawn`).
+    return pool.spawn(plans, colors, undefined, 'masonry', true);
   }
 
   /** The pool's plans and colours for planned collapse chunks launched from `roofY`, in the masonry of `colorKey`. */

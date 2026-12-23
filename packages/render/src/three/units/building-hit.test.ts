@@ -2,7 +2,7 @@
  * GH-1197 P3: the hit face, the ejecta cone and the masonry keys. Literal oracles.
  */
 import { describe, expect, it } from 'vitest';
-import { HIT_EJECTA_SPREAD_RAD, hitFace, masonryKeyFor, masonryKeysFor } from './building-hit';
+import { FACE_PUFF_SCALE_PER_PX, HIT_EJECTA_SPREAD_RAD, facePuffLayer, hitFace, masonryKeyFor, masonryKeysFor } from './building-hit';
 import { debrisThrowFor, planDebris } from './debris-flight';
 
 // A 2x2 house over tiles 20..21: its faces are x = 20 and 22, y = 20 and 22.
@@ -52,5 +52,29 @@ describe("the masonry is the building's own ramp", () => {
     expect([0, 1, 2, 3, 4, 5, 6, 7].map((k) => masonryKeyFor(keys, k))).toEqual([
       'limestone.3', 'limestone.4', 'limestone.5', 'gunmetal.2', 'limestone.4', 'limestone.5', 'limestone.3', 'gunmetal.2',
     ]);
+  });
+});
+
+describe('the small-arms face puff is a soft dust, half a second, not a disc (GH-3088)', () => {
+  const layer = facePuffLayer({ radius_px: 9, life_frames: 30 });
+  it('is one dust smoke layer of two small puffs', () => {
+    expect(layer.type).toBe('smoke');
+    expect(layer.count).toBe(2);
+    expect(layer.tint).toBe(1);
+    // 9 px at 0.013 a pixel: 0.117 tiles, a third of the 30 mm burst's dust (0.5 x 0.285 = 0.14) and a quarter of a tank's (0.5).
+    expect(FACE_PUFF_SCALE_PER_PX).toBe(0.013);
+    expect(layer.scale.base).toBeCloseTo(0.117, 6);
+    expect(layer.scale.base + (layer.scale.rand ?? 0)).toBeLessThan(0.16);
+  });
+  it('fades inside about half a second (30 frames = 500 ms), the second puff 40 ms late', () => {
+    expect(layer.duration_ms[1]).toBeCloseTo(500, 6);
+    expect(layer.duration_ms[0]).toBeCloseTo(400, 6);
+    expect(layer.delay_ms).toEqual([0, 40]);
+    expect(layer.duration_ms[1] + layer.delay_ms[1]).toBeLessThanOrEqual(600);
+  });
+  it('follows the row: a longer life or a bigger radius is a longer, bigger puff', () => {
+    const big = facePuffLayer({ radius_px: 18, life_frames: 60 });
+    expect(big.duration_ms[1]).toBeCloseTo(1000, 6);
+    expect(big.scale.base).toBeCloseTo(0.234, 6);
   });
 });

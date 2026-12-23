@@ -2,7 +2,8 @@
  * GH-3088: the hit sheet. One house, four weapons (a rifle squad, a 30 mm IFV, a Kornet team, a 120 mm tank), each
  * hitting it through the real renderer, photographed at zoom 1 and zoom 2.5, before and after the branch.
  *
- *   pnpm hit-sheet:capture -- --label=before --port=5197     (run in a checkout of origin/dev)
+ *   pnpm hit-sheet:capture -- --label=before --port=5197     (run in a checkout of origin/dev; on a Mac it starts on Metal by itself,
+ *                                                            --gpu=swiftshader for the software one, and it refuses to run on a backend it did not ask for)
  *   pnpm hit-sheet:capture -- --label=after  --port=5198     (run in the branch)
  *   (--only=120mm,kornet re-takes just those rows; a long run needs `timeout` of 40 minutes on SwiftShader, about 4 minutes a row)
  *   pnpm hit-sheet:capture -- --label=after --load [--seconds=60]    (the pool and frame-time run: four 120 mm tanks, a house down)
@@ -54,6 +55,17 @@ export const HIT_SUBJECTS: readonly HitSubject[] = [
   { id: '120mm', unit: 'mbt_lavi', weapon: 'gun_120', rounds: 1, everyTicks: 1 },
 ];
 
+/**
+ * The backend the run asked for must be the backend it got: `--gpu=metal` (the default on macOS) on a machine whose
+ * WebGL renderer is not Metal is a refusal, never a quiet SwiftShader sheet taken for a Metal one. Returns the problem, or null.
+ */
+export function backendMismatch(backend: 'metal' | 'swiftshader', unmaskedRenderer: string): string | null {
+  const metal = /metal/i.test(unmaskedRenderer);
+  if (backend === 'metal' && !metal) return `asked for Metal, the browser reports "${unmaskedRenderer}"`;
+  if (backend === 'swiftshader' && !/swiftshader/i.test(unmaskedRenderer)) return `asked for SwiftShader, the browser reports "${unmaskedRenderer}"`;
+  return null;
+}
+
 export function hitSheetHtml(labels: readonly string[], rows: readonly { subject: string; zoom: number; tMs: number; files: Record<string, string> }[]): string {
   const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const head = labels.map((l) => `<th>${esc(l)}</th>`).join('');
@@ -92,6 +104,7 @@ type LionsWindow = { __lions: Lions };
 async function main(): Promise<void> {
   const { chromium } = await import('playwright');
   const { ensureDevServer, stopDevServer, readUnmaskedRenderer } = await import('../golden-diff/browser');
+  const { claimGpuBackend, gpuLaunchArgs } = await import('../ui-review/gpu');
   const { FREEZE_FRAME_LOOP_SCRIPT } = await import('../golden-diff/capture-protocol');
   const { settleScript, parseSettleResult } = await import('./blast-captures');
 
@@ -126,10 +139,13 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  const browser = await chromium.launch({ headless: true });
+  const backend = claimGpuBackend('hit-sheet-captures');
+  const browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(backend) });
   const notes: string[] = [];
   try {
     const gl = (await readUnmaskedRenderer(browser)).replace(/\|/g, '/');
+    const mismatch = backendMismatch(backend, gl);
+    if (mismatch !== null) throw new Error(`${mismatch}: no sheet was taken (pass --gpu=swiftshader to take one on purpose)`);
     const env = `${process.platform}-${process.arch} ${gl} ${VIEWPORT.width}x${VIEWPORT.height} dsf1`;
     const page = await browser.newPage({ viewport: { width: VIEWPORT.width, height: VIEWPORT.height }, deviceScaleFactor: 1 });
     await page.addInitScript(musicOffInitScript());
@@ -145,6 +161,8 @@ async function main(): Promise<void> {
       const settle = parseSettleResult(await page.evaluate(settleScript(30_000)));
       notes.push(`settle: ${JSON.stringify(settle)}`);
       await page.evaluate(FREEZE_FRAME_LOOP_SCRIPT);
+      // The shroud off, as a still of the hit and not of the fog (on Metal the house stood in it).
+      await page.evaluate(() => (window as unknown as { __lions: { renderer: { setDebugLayerVisible(l: string, v: boolean): void } } }).__lions.renderer.setDebugLayerVisible('fog', false));
     };
     await boot();
     let booted = true;

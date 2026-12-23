@@ -91,6 +91,6 @@ describe('the steps are sized by the cube-root rule (GH-3088)', () => {
   });
 
   it('every small-arms step carries the puff the renderer draws at the face', () => {
-    expect(MUNITIONS.structure_hits.steps.small_arms.puff).toEqual({ radius_px: 9, life_frames: 12 });
+    expect(MUNITIONS.structure_hits.steps.small_arms.puff).toEqual({ radius_px: 9, life_frames: 30 });
   });
 });
