@@ -95,6 +95,8 @@ export type VehicleTrackKind = 'tracked' | 'wheeled' | 'single';
 export const VEHICLE_TRACK_KIND: Readonly<Record<string, VehicleTrackKind>> = {
   mbt_lavi: 'tracked',
   mbt_lavi_camo: 'tracked',
+  // GH-298: the command tank, the Lavi's hull and running gear.
+  officer_armour: 'tracked',
   // GH-709: the Te'o Howitzer's six road wheels a side and tracked loop (`gear: tracks`).
   spg_long_range: 'tracked',
   // GH-709 Phase 7: the Te'o Cluster Howitzer, the Te'o's own running gear.

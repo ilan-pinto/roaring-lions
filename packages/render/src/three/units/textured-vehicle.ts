@@ -69,7 +69,7 @@ export const TEXTURED_VEHICLE_TYPES: ReadonlySet<string> = new Set([
   'scout_shachaf',
   // GH-298 (2026-09-30): the command Lavi is mbt_lavi.glb's own bake with a
   // kit mast and cupola joined into its turret nodes
-  // (tools/vehicles/export_officer_armour.py). Held art until Stage 5.
+  // (tools/vehicles/export_officer_armour.py).
   'officer_armour',
   // GH-709: the Lavi Ambush Tank is mbt_lavi.glb's own bake with a Blender net
   // joined into its four live nodes (tools/vehicles/export_lavi_camo.py).

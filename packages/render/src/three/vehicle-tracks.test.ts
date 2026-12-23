@@ -19,6 +19,7 @@ import {
 describe('trackKindFor', () => {
   it('classifies every roster ground vehicle', () => {
     expect(trackKindFor('mbt_lavi')).toBe('tracked');
+    expect(trackKindFor('officer_armour')).toBe('tracked'); // GH-298: the Lavi's hull
     expect(trackKindFor('ifv_namer')).toBe('tracked');
     expect(trackKindFor('dozer_d9')).toBe('tracked');
     expect(trackKindFor('veh_ambulance')).toBe('tracked');
