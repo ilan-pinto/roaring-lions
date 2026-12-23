@@ -475,17 +475,17 @@ export function buildFigures(
         ...motionOf(w1, w2, atM),
       };
     });
-    // A dropped weapon has parts of its own (a tripod's legs), so no leaf rule finds it: it is named. Its long parts are capsules on it.
+    // A dropped weapon has parts of its own (a tripod's legs), so no leaf rule finds it: it is named. Each of its parts is a capsule on it.
     froot.traverse((o) => {
       const bone = o as THREE.Bone;
       if (!bone.isBone || !dropped.has(bone.name) || !drawn(bone)) return;
       let parent = -1;
       for (let p = bone.parent; p !== null && parent < 0; p = p.parent) parent = links.findIndex((l) => l.bone === p);
       if (parent < 0) return;
-      const link: RagdollLink = { bone, parent, shapeBones: [bone, ...boneChildren(bone)], hinge: false, endsChain: true };
-      const limbs = limbLeaves(link, sources, NONE);
-      const capsule = rodCapsule(bone, sources) ?? localCapsule(link, sources, limbs.map((l) => l.bone));
-      carried.push({ bone, capsule, parent, limbs });
+      const shapeOf = (b: THREE.Bone): LocalCapsule =>
+        rodCapsule(b, sources) ?? localCapsule({ bone: b, parent, shapeBones: [b], hinge: false, endsChain: true }, sources, []);
+      const limbs = boneChildren(bone).filter((b) => drawn(b) && sources.has(b)).map((b) => ({ bone: b, capsule: shapeOf(b) }));
+      carried.push({ bone, capsule: shapeOf(bone), parent, limbs });
     });
     // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
     for (const c of carried) {

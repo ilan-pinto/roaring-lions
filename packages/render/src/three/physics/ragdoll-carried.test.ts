@@ -1,0 +1,153 @@
+/**
+ * GH-3095: a crew's launcher that falls with the man killed carrying it comes to rest lying on the ground, not sunk in it and not propped
+ * on him: on flat ground and on a slope. On the real Rapier, off the drawn vertices.
+ *
+ *   RAGDOLL_CARRIED=<glb> pnpm exec vitest run packages/render/src/three/physics/ragdoll-carried.test.ts
+ *
+ * measures a file that is not in the repository too. A shipped file joins by itself the day it declares `rl_death_by_posture.carried`;
+ * until one does, the launcher is made here, in the numbers of a man-portable one, so the check never runs on nothing.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { parseGlbHeadless } from '../units/headless-gltf';
+import { applyMeshClip } from '../units/mesh-clip';
+import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
+import { TEXTURED_INFANTRY_TYPES } from '../units/textured-infantry';
+import { loadRapier, type Rapier } from './rapier';
+import { HANDOFF_MS, buildFigures, groundPatch, holdStanding, writePose } from './ragdoll-rig';
+import { POSE_STRIDE, RagdollIncident } from './ragdoll-world';
+
+const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
+const AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
+/** One elevation level a tile, the steepest ground a map commonly has: 25.5%. */
+const LEVEL_A_TILE = 0.2552;
+
+/**
+ * Read 23 Dec 2026, metres, worst lowest / middle highest, flat then slope. The launcher made here: -0.036 / 0.163, -0.041 / 0.168. The
+ * Spike team's next file: -0.080 / 0.342, -0.082 / 0.353. As a joint of the man's spine, before: made -0.064 / 0.666, -0.164 / 0.613;
+ * Spike -0.211 / 0.442, -0.186 / 0.421. The rifles that ship sink 0.05 to 0.07 in the middle and 0.25 at worst.
+ */
+const MADE_LOWEST_M = -0.05;
+const FILE_LOWEST_M = -0.1;
+const TOP_M = 0.4;
+
+/** The Rifle Squad whose f1 shoulders a tube 1.2 m long and 0.16 m across, three 0.6 m legs folded under it, a grip below, and a part
+ *  folded away (scaled to nothing). */
+async function madeLauncher(): Promise<MeshUnitTemplate> {
+  const gltf = await parseGlbHeadless(readFileSync(`${MESHES}inf_squad.glb`));
+  gltf.scene.updateMatrixWorld(true);
+  const spine = gltf.scene.getObjectByName('f1_spine')!;
+  const bone = (name: string, on: THREE.Object3D, x: number, y: number, z: number): THREE.Bone => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.matrix.makeTranslation(x, y, z).premultiply(on.matrixWorld.clone().invert());
+    b.matrix.decompose(b.position, b.quaternion, b.scale);
+    on.add(b);
+    b.updateMatrixWorld(true);
+    return b;
+  };
+  const p = spine.getWorldPosition(new THREE.Vector3());
+  const mid = [p.x + 0.15, p.y + 0.5, p.z + 0.2] as const;
+  const tube = bone('tube', spine, ...mid);
+  const legs = [-0.06, 0, 0.06].map((z, i) => bone(`leg_${i}`, tube, mid[0] - 0.3, mid[1] - 0.12, mid[2] + z));
+  const grip = bone('grip', tube, mid[0] - 0.4, mid[1] - 0.22, mid[2]);
+  const folded = bone('folded', tube, ...mid);
+  const skeleton = new THREE.Skeleton([tube, ...legs, grip, folded]);
+  const part = (long: number, across: number, joint: number, at: readonly [number, number, number]): void => {
+    const g = new THREE.BoxGeometry(long, across, across, 24, 2, 2).translate(...at);
+    const n = g.getAttribute('position').count;
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 === 0 ? joint : 0)), 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+    const mesh = new THREE.SkinnedMesh(g, new THREE.MeshStandardMaterial());
+    mesh.name = 'weapon';
+    gltf.scene.add(mesh);
+    mesh.bind(skeleton, new THREE.Matrix4());
+  };
+  part(1.2, 0.16, 0, mid);
+  [-0.06, 0, 0.06].forEach((z, i) => part(0.6, 0.03, i + 1, [mid[0] - 0.3, mid[1] - 0.12, mid[2] + z]));
+  part(0.14, 0.05, 4, [mid[0] - 0.4, mid[1] - 0.22, mid[2]]);
+  part(0.5, 0.05, 5, mid);
+  folded.scale.setScalar(0);
+  const t = buildMeshUnitTemplate(gltf, 'kdf', 'made.glb', false, undefined, undefined, undefined, false);
+  return { ...t, deathByPosture: { carried: { fall: 'fall', wreck: 'wreck' }, standing: ['tube'] } };
+}
+
+/** The launcher's lowest and highest drawn point, each above the ground under it, metres. */
+function rest(R: Rapier, t: MeshUnitTemplate, id: number, bearing: number, push: boolean, slope: number): { low: number; high: number } {
+  const ground = (x: number): number => (x - AT.x) * slope;
+  const e = instantiateMeshUnit(t, 'carried');
+  applyMeshClip(e, 'idle', { cut: true });
+  e.mixer.update(0.2);
+  const { figures, driver } = buildFigures(e, t, AT, {
+    entityId: id, deathTick: 40, away: [Math.cos(bearing), Math.sin(bearing)], pick: t.deathByPosture!.carried,
+    ...(push && { push: { horizontalMS: 3.5, upMS: 1.8 } }),
+  });
+  const t0 = 40 * 50 + HANDOFF_MS;
+  const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(AT.x, AT.z, ground), boxes: [] });
+  inc.advanceTo(t0 + 5_000);
+  writePose(driver, inc.poseAt(t0 + 5_000, new Float64Array(inc.bodyCount * POSE_STRIDE)));
+  holdStanding(driver, e.root, 1);
+  e.root.updateMatrixWorld(true);
+  const named = new Set(t.deathByPosture!.standing);
+  const ofLauncher = (b: THREE.Object3D | null): boolean => b !== null && (named.has(b.name) || ofLauncher(b.parent));
+  let low = Infinity;
+  let high = -Infinity;
+  const v = new THREE.Vector3();
+  e.root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const mine = m.skeleton.bones.map((b) => ofLauncher(b) && Math.abs(b.matrixWorld.determinant()) > 1e-12);
+    const { position: P, skinIndex: J } = m.geometry.attributes;
+    for (let i = 0; i < P.count; i++) {
+      if (!mine[J.getX(i)]) continue;
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+      const up = (v.y - ground(v.x)) * 3;
+      low = Math.min(low, up);
+      high = Math.max(high, up);
+    }
+  });
+  return { low, high };
+}
+
+function declares(file: string): boolean {
+  const b = readFileSync(file);
+  const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8')) as { scenes: { extras?: { rl_death_by_posture?: { carried?: unknown } } }[] };
+  return j.scenes.some((s) => s.extras?.rl_death_by_posture?.carried !== undefined);
+}
+const FILES = [...readdirSync(MESHES).filter((f) => f.endsWith('.glb')).map((f) => MESHES + f), ...(process.env.RAGDOLL_CARRIED ? [process.env.RAGDOLL_CARRIED] : [])].filter(declares);
+const LAUNCHERS: readonly (readonly [string, number, () => Promise<MeshUnitTemplate>])[] = [
+  ['a launcher made here', MADE_LOWEST_M, madeLauncher],
+  ...FILES.map((f) => {
+    const id = f.slice(f.lastIndexOf('/') + 1, -4);
+    return [id, FILE_LOWEST_M, async () => buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(f)), 'kdf', id, TEXTURED_INFANTRY_TYPES.has(id) || f === process.env.RAGDOLL_CARRIED)] as const;
+  }),
+];
+
+it('each part of a dropped launcher that is drawn has a shape: three legs and a grip, not the folded one', async () => {
+  const t = await madeLauncher();
+  const { figures } = buildFigures(instantiateMeshUnit(t, 'carried'), t, AT, { entityId: 7, deathTick: 40, away: [1, 0], pick: t.deathByPosture!.carried });
+  const dropped = figures.flatMap((f) => f.bodies.filter((b) => b.slung && b.extra));
+  expect(dropped).toHaveLength(1);
+  expect(dropped[0].extra!.map((c) => c.radius > 0.02 && c.radius < 0.09)).toEqual([true, true, true, true]);
+});
+
+let R: Rapier;
+beforeAll(async () => {
+  R = await loadRapier();
+}, 60_000);
+
+describe.each(LAUNCHERS)('%s, dropped by the man who carried it', (_what, lowest, make) => {
+  it.each([['flat ground', 0], ['a slope of one level a tile', LEVEL_A_TILE]] as const)('comes to rest on %s', async (_g, slope) => {
+    const t = await make();
+    const all: { low: number; high: number }[] = [];
+    for (const id of [7, 12]) for (const b of [0, 1, 2, 3]) for (const push of [false, true]) all.push(rest(R, t, id, 0.7 + (b * Math.PI) / 2, push, slope));
+    const lows = all.map((r) => r.low).sort((a, b) => a - b);
+    const highs = all.map((r) => r.high).sort((a, b) => a - b);
+    expect(lows).toHaveLength(16);
+    expect(lows[0], 'its lowest point in the worst of 16 deaths, metres above the ground').toBeGreaterThan(lowest);
+    expect(lows[0], 'it hangs in the air').toBeLessThan(0.02);
+    expect(highs[8], 'its highest point in the middle death: propped on the man').toBeLessThan(TOP_M);
+  }, 60_000);
+});
