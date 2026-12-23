@@ -198,7 +198,7 @@ def _shade(twin, img, shades, paints):
     img.pixels.foreach_set(px.ravel())
 
 
-def _bake(name, twin, full_objs, out_tex, shades, paints):
+def _bake(name, twin, full_objs, out_tex, shades, paints, post=None):
     import bpy
     for o in full_objs:
         for m in o.data.materials:
@@ -231,6 +231,8 @@ def _bake(name, twin, full_objs, out_tex, shades, paints):
                         use_selected_to_active=True, cage_extrusion=CAGE, max_ray_distance=0.0, use_clear=True)
     if shades or paints:
         _shade(twin, img, shades, paints)
+    if post:
+        post(twin, img, full_objs)
     img.filepath_raw = out_tex
     img.file_format = "JPEG"
     bpy.context.scene.render.image_settings.quality = 90

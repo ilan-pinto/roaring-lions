@@ -23,11 +23,11 @@ How. Nothing here is a decimate. The twin is built from numbers MEASURED off
      quads are still cut in courses, a left-over of the flat-tone build; the cuts
      carry no colour now.
 
-Colour. The stone courses and their joints are the full wall's own, baked onto the
-twin's small atlas (512 px, colour only, no light: `lod_twin_bake`), so the twin
-ships ONE material like the other twins. This replaces GH-974's option (a), one
-texel of the full wall's bake per face: flat faces read as smooth concrete panels
-beside the full wall's rough stone. Nothing is painted on: no drawn joint line.
+Colour. The full wall's colour texture is nearly even: the stone a player sees up close is its NORMAL MAP lit by the
+sun. So the twin's small atlas (512 px) is the full wall's colour baked onto it (`lod_twin_bake`) and then darkened and
+shaded by that relief (`relief`), with no compass direction in it, and faded out at the tile ends so a run shows no hard
+line at every tile. The twin ships ONE material like the other twins. This replaces GH-974's option (a), one texel of the
+full wall's bake per face, which read as smooth concrete panels beside the full wall's rough stone.
 
 The unwrap is its own: instanced walls run both ways, so both long faces are seen
 and neither gets `lod_twin_bake`'s reduced "hidden face" share.
@@ -63,6 +63,12 @@ COURSES = 3           # quad cuts up the body
 JOINTS = ((-0.8, -0.2, 0.45, 0.95), (-1.1, -0.5, 0.15, 0.8), (-0.9, -0.35, 0.3, 1.05))   # quad cuts per course
 TOP_STONES = 6        # quad cuts along the coping
 END_CUT = 0.04        # the last quad cut before the tile's end, m
+RELIEF_GAIN = 2.6     # how much a tilted texel of the full wall darkens the twin's colour
+RELIEF_UP = 0.6       # light from above: a surface turned up is paler, one turned down darker
+RELIEF_FLOOR = 0.40   # and no darker than this, of the flat colour (linear)
+RELIEF_GIVE_BACK = 0.7    # of the mean brightness the darkening took
+END_FLAT = 0.06       # m from a tile end with no relief at all, then
+END_FADE = 0.10       # m over which it comes back
 RAYS_Y = 7
 TRI_CEILING = 110
 CREDIT = ("Compound wall LOD1 (GH-974, GH-3043) -- built in Blender from code "
@@ -126,6 +132,78 @@ def build(top_h, t):
     return shell
 
 
+def relief(twin, img, full_objs):
+    """Bake the full wall's stone relief into the twin's colour (GH-3043).
+
+    The full wall's colour texture is pale and nearly even; the courses a player sees up close are its NORMAL MAP lit by
+    the sun, which a colour bake cannot carry. So a texel is darkened by how far the full wall's surface there tilts away
+    from the twin's own flat face, and shaded a little by whether it tilts up or down. No compass direction: a run is
+    yawed per tile and both long faces show, and up and down survive a yaw."""
+    import bpy
+    import numpy as np
+
+    def baked(name, kind, sources):
+        nimg = bpy.data.images.new(name, B.TEX_PX, B.TEX_PX, alpha=False, float_buffer=True)
+        nimg.colorspace_settings.name = "Non-Color"
+        for m in twin.data.materials:
+            nt = m.node_tree
+            node = nt.nodes.new("ShaderNodeTexImage")
+            node.image = nimg
+            nt.nodes.active = node
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in sources:
+            o.select_set(True)
+        twin.select_set(True)
+        bpy.context.view_layer.objects.active = twin
+        bpy.ops.object.bake(type=kind, normal_space="OBJECT", margin=6, margin_type="EXTEND",
+                            use_selected_to_active=bool(sources), cage_extrusion=B.CAGE if sources else 0.0,
+                            max_ray_distance=0.0, use_clear=True)
+        px = np.empty(B.TEX_PX * B.TEX_PX * 4, dtype=np.float32)
+        nimg.pixels.foreach_get(px)
+        v = px.reshape(B.TEX_PX, B.TEX_PX, 4)[:, :, :3].copy()
+        for m in twin.data.materials:
+            nt = m.node_tree
+            for node in [n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image == nimg]:
+                nt.nodes.remove(node)
+        bpy.data.images.remove(nimg)
+        return v
+
+    def normals(name, sources):
+        v = baked(name, "NORMAL", sources) * 2.0 - 1.0
+        return v / np.maximum(np.linalg.norm(v, axis=2, keepdims=True), 1e-6)
+
+    full_n = normals("wall_lod1_n_full", full_objs)
+    flat_n = normals("wall_lod1_n_flat", [])
+    tilt = 1.0 - np.clip((full_n * flat_n).sum(axis=2), 0.0, 1.0)
+    # One texel of dilation, so a joint survives minification at play zoom.
+    wide = tilt.copy()
+    for axis in (0, 1):
+        wide = np.maximum(wide, np.maximum(np.roll(wide, 1, axis), np.roll(wide, -1, axis)))
+    up = full_n[:, :, 2] - flat_n[:, :, 2]    # Blender Z is up
+    factor = np.clip(1.0 - RELIEF_GAIN * (0.5 * tilt + 0.5 * wide) + RELIEF_UP * up, RELIEF_FLOOR, 1.25)
+    # The full wall's tile has a bevel at each end. Drawn into a run it is a hard line at every tile, which the lit
+    # full wall does not show at play zoom: fade the relief out there, on every face that is not itself a tile end.
+    x = baked("wall_lod1_position", "POSITION", [])[:, :, 0]
+    if not 1.4 < float(np.abs(x).max()) < 1.6:
+        raise SystemExit(f"wall_lod1: the position bake reads |x| up to {float(np.abs(x).max()):.3f}, not the tile's 1.5")
+    fade = np.clip((HALF - np.abs(x) - END_FLAT) / END_FADE, 0.0, 1.0)
+    fade = np.where(np.abs(flat_n[:, :, 0]) > 0.5, 1.0, fade)
+    factor = 1.0 + (factor - 1.0) * fade
+
+    px = np.empty(B.TEX_PX * B.TEX_PX * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(B.TEX_PX, B.TEX_PX, 4)
+    c = px[:, :, :3]
+    linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4) * factor[:, :, None]
+    # The mean colour of the wall must not drop with the joints: give it back, clipped at white.
+    linear = np.clip(linear * (1.0 + RELIEF_GIVE_BACK * (1.0 / float(factor.mean()) - 1.0)), 0.0, 1.0)
+    px[:, :, :3] = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+    img.pixels.foreach_set(px.ravel())
+    img.update()
+    print(f"[wall_lod1] relief: tilt p50 {np.percentile(tilt, 50):.3f} p90 {np.percentile(tilt, 90):.3f}; "
+          f"factor mean {factor.mean():.3f}")
+
+
 def unwrap(ob):
     """Every face at the same texel density: a wall tile is rotated to its run, so no side is hidden."""
     bpy.ops.object.select_all(action="DESELECT")
@@ -162,7 +240,7 @@ def main():
     if len(twin.data.polygons) != len(shell.polys):
         raise SystemExit(f"wall_lod1: {len(shell.polys)} polygons described, {len(twin.data.polygons)} built")
     unwrap(twin)
-    img = B._bake("wall_lod1", twin, full_objs, OUT_TEX, {}, {})
+    img = B._bake("wall_lod1", twin, full_objs, OUT_TEX, {}, {}, post=relief)
     for o in full_objs:
         bpy.data.meshes.remove(o.data)    # frees the name `wall` for the twin
     B._finish(twin, img)
