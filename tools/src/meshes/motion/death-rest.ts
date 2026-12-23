@@ -286,13 +286,15 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const posed = poses.map((p) => mesh.positions(p));
 
   // 1. The man.
+  // What is shrunk to nothing the whole way down (the charge an engineer sets only in `work`) is a point in the air, and holds nobody up.
+  const hidden = new Set([...new Set(mesh.dominant)].filter((bone) => poses.every((p) => rig.worldOf(bone, p).s < 1e-6)));
   const lifts = new Map<string, number[]>();
   const floats = new Map<string, number>();
   const release = new Map<string, number>();
   for (const { prefix } of team.figures) {
     // What he wears in front gives way to the ground (1a); it does not hold him up.
     const gives = new Set(team.fronts ? frontBones(prefix).map((b) => rig.node(b)) : []);
-    const verts = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]));
+    const verts = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]) && !hidden.has(mesh.dominant[v]));
     const low = posed.map((pos) => lowest(pos, verts));
     const head = rig.node(`${prefix}_head`);
     release.set(prefix, releaseIndex(times.map((_, i) => rig.worldOf(head, poses[2 * i]).t[1]), RELEASE_WINDOW[0]));

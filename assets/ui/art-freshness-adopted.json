@@ -31,7 +31,7 @@
     "plate:spg_long_range": "b2f732726f4cc8896b5445a468ece7faf71cafd76b26e462a6dcdbaed8a87a0f",
     "plate:ugv_recon_dog": "eca7ed24b9af248631c88bfc0eedb7adc56d885ded37ae6ef2e03433ff03518d",
     "plate:veh_ambulance": "4a98d6e79481e71f8e221d5a240cddc4332bf2cb95c724b97a1dd6451f4438f0",
-    "plate:yahalom_squad": "417a407819c03095f47982fbd985937b325ae0bfcd93911f7c95a97479ed4b86",
+    "plate:yahalom_squad": "7915a385e952a9bac1399943a0910b01455ef814012627cb2b25ad7e80e3e236",
     "portrait:at_nlos_team": "ff235a8a010b4dbb7da0f06b193686f9e154455d1bd6158ad42c80c08805ae06",
     "portrait:atgm_cell": "8fa8f84803bea591fb603db079d5fca931771527833d43302ee3dbaa361b3b24",
     "portrait:attack_drone": "308af3dcfb68a88906069cea511e9e9c63135e26632d4bce01b5941870d7ad95",
@@ -59,6 +59,6 @@
     "portrait:sniper_team": "8a39366405215ae40fa9faf990f3c21589f938d8e610186f3a1cab4f72518957",
     "portrait:spg_long_range": "b2f732726f4cc8896b5445a468ece7faf71cafd76b26e462a6dcdbaed8a87a0f",
     "portrait:technical": "b87e2f228c46f838f759db77b259ca08500a96c355a0a319517f4e68b2f3aa7b",
-    "portrait:yahalom_squad": "417a407819c03095f47982fbd985937b325ae0bfcd93911f7c95a97479ed4b86"
+    "portrait:yahalom_squad": "7915a385e952a9bac1399943a0910b01455ef814012627cb2b25ad7e80e3e236"
   }
 }

@@ -59,6 +59,16 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
       'fall/f2': { side: -1, yaw: 180, dx: 0.517, dz: -0.23, fromS: 1.5 },
     },
   },
+  yahalom_squad: {
+    kit: true,
+    seamScraps: 0,
+    pictureRoomM: 0.15,
+    figures: ['yah_a', 'yah_b'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    // Both go on 0.15 m the way they fall and part by a third of a metre each to the side: clear of each other at rest and on the way
+    // down. One man alone would have to go 0.47 m, and they would still fall through each other.
+    goesOn: { 'fall/yah_a': [-0.1, -0.38], 'fall/yah_b': [0.28, 0.18] },
+  },
   sarim_rifles: {
     kit: false,
     seamScraps: 0,
