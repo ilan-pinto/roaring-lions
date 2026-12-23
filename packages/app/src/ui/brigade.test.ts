@@ -642,9 +642,9 @@ describe('showBrigade — the bay', () => {
   });
 
   // GH-3102 (the manager's review): on a short window the row is one line. A gate that only repeats the Buy's price is marked
-  // and leaves the screen there (a screen reader still reads it, in its place); a stars gate is never marked. Falsified: the
-  // mark set on every gate; the mark never set; the short block's `flex-direction: row` dropped; the marked gate's clip
-  // dropped. Each turns this red.
+  // and leaves the screen there (a screen reader still reads it, in its place); a stars gate is never marked, and nor is any
+  // gate with no Buy drawn. Falsified: the mark set on every gate; the mark never set; the mark set before the Buy's own
+  // condition; the short block's `flex-direction: row` dropped; the marked gate's clip dropped. Each turns this red.
   it('makes the row one line on a short window, and hides only a gate that repeats the price', () => {
     const priced = units.map((u) =>
       u.id === 'ifv_namer' ? { ...u, unlock: { price: 1200 } } : u.id === 'breach_team' ? { ...u, unlock: { starsMin: 12, price: 600 } } : u
@@ -654,6 +654,11 @@ describe('showBrigade — the bay', () => {
     expect(host.querySelector<HTMLElement>('.rl-garage__gate')?.dataset.priceOnly).toBe('1');
     select(host, 'breach_team');
     expect(host.querySelector<HTMLElement>('.rl-garage__gate')?.dataset.priceOnly).toBeUndefined();
+    // No account (site data blocked): no Buy is drawn, so the gate is the only price on the bay and is never marked.
+    const bare = mount({ units: priced, ledger: {}, possibleStars: 78 });
+    select(bare, 'ifv_namer');
+    expect(bare.querySelector('.rl-garage__buy')).toBeNull();
+    expect(bare.querySelector<HTMLElement>('.rl-garage__gate')?.dataset.priceOnly).toBeUndefined();
 
     const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const at = css.indexOf('@container garage-bay (max-height: 40rem)');

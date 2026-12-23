@@ -1537,9 +1537,6 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
       const unlock = el('div', 'rl-garage__unlock');
       bay.appendChild(unlock);
       const gate = el('p', 'rl-garage__gate', row.reason);
-      // GH-3102: a gate that is the price alone says what the Buy button says. Marked, so a short window can take it off the
-      // screen (never out of the reading order: a screen reader still reads it). A stars or Conduct gate says something else.
-      if (row.unlock.price !== undefined && row.reason === t('gate.buy', { n: row.unlock.price })) gate.dataset.priceOnly = '1';
       unlock.appendChild(gate);
       if (row.unlock.price !== undefined && state.credits !== undefined && opts.onBuy) {
         const price = row.unlock.price;
@@ -1565,6 +1562,10 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
           answer(opts.onBuy?.(u.id, price), 'unit-buy', { kind: 'unit', unitId: u.id });
         });
         unlock.appendChild(buy);
+        // GH-3102: a gate that is the price alone says what this button says. Marked (only once the button is drawn: without
+        // an account it is the only price on the bay), so a short window can take it off the screen, never out of the
+        // reading order: a screen reader still reads it. A stars or Conduct gate says something else.
+        if (row.reason === t('gate.buy', { n: price })) gate.dataset.priceOnly = '1';
         if (credits < price) {
           unlock.appendChild(el('div', 'rl-garage__short', t('garage.buy.short', { n: price - credits })));
         }
