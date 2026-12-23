@@ -66,6 +66,12 @@ function descendants(rig: Rig, top: Node): Node[] {
   });
 }
 
+/** The bones the resting pass gave what a man wears (`rl_rest`; GH-1572): no living clip keys them, so they ride what they hang from. */
+function wornBones(doc: Document): ReadonlySet<string> {
+  const rest = doc.getRoot().listScenes()[0].getExtras().rl_rest as { fronts?: Record<string, number> } | undefined;
+  return new Set(Object.keys(rest?.fronts ?? {}));
+}
+
 /** Whether `w` works with both fists fused to a weapon of its own (the module comment's second way). */
 export function worksHeld(rig: Rig, w: string): boolean {
   return rlHands(rig)?.source === 'meshy' && rig.has(`${w}_weapon`) && rig.has(`${w}_hand_L`) && rig.has(`${w}_hand_R`);
@@ -108,8 +114,9 @@ export function applyWork(doc: Document, id: string, workers: readonly string[],
   for (const name of shows) if (!nodes.includes(rig.node(name))) nodes.push(rig.node(name));
   assertHiddenElsewhere(doc, id, shows);
   const held = workers.filter((w) => worksHeld(rig, w));
+  const worn = wornBones(doc);
   /** What a held worker's spine carries: both arms, both fists, the weapon, the neck and the head. */
-  const carried = new Map<string, Node[]>(held.map((w) => [w, descendants(rig, rig.node(`${w}_spine`))]));
+  const carried = new Map<string, Node[]>(held.map((w) => [w, descendants(rig, rig.node(`${w}_spine`)).filter((n) => !worn.has(n.getName()))]));
   for (const w of workers) {
     const moved = held.includes(w)
       ? [rig.node(`${w}_spine`), ...carried.get(w)!]
