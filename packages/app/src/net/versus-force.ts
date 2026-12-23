@@ -154,6 +154,12 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
  *  the map's name, and keying here means no caller has to pass the table (the probes that forgot the reserved ground once described a world no room builds). */
 const SARIM_BY_SEATS: ReadonlyMap<SandboxAnchors, readonly SandboxPlacement[]> = new Map([[VERSUS_SEATS.tel_marum, VERSUS_SARIM_TEL_MARUM]]);
 
+// SCRATCH (measurement tree only, never commit): a candidate Sarim table from the environment, for every map this process plays.
+const SCRATCH_TABLE: readonly SandboxPlacement[] | undefined = (() => {
+  const j = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.RL_SARIM_TABLE;
+  return j ? (JSON.parse(j) as SandboxPlacement[]) : undefined;
+})();
+
 /** A seat's force handicap (GH-1389, `SeatConfig.withhold`): unit type id -> how many of its placements stay home. */
 export type Withhold = Readonly<Record<string, number>>;
 
@@ -164,7 +170,7 @@ export type Withhold = Readonly<Record<string, number>>;
  * the very array, so a room with no level spawns what it always did.
  */
 export function versusForceOf(faction: Faction, withhold?: Withhold, anchors?: SandboxAnchors): readonly SandboxPlacement[] {
-  const force = faction === 'sarim' ? (anchors === undefined ? undefined : SARIM_BY_SEATS.get(anchors)) ?? VERSUS_SARIM : VERSUS_KDF;
+  const force = faction === 'sarim' ? SCRATCH_TABLE ?? (anchors === undefined ? undefined : SARIM_BY_SEATS.get(anchors)) ?? VERSUS_SARIM : VERSUS_KDF;
   if (withhold === undefined || Object.keys(withhold).length === 0) return force;
   const left = new Map(Object.entries(withhold));
   const out: SandboxPlacement[] = [];

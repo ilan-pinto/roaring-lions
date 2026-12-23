@@ -1,0 +1,9 @@
+$ tsx src/backtest/versus-probe.ts -- --economy --maps=wadi_tarfan --seed-from=240 --seeds=192
+versus probe (report-only): force value kdf 6664, sarim 6412; 192 seeds per cell (seeds 240..431, seedOf(240) = 1901560); cap 600 s, decided on surviving value
+bar (GH-561): within 60/40 at 48 seeds per spawn order; open now: beit_sahwan_outskirts, tel_marum, wadi_tarfan, milh_flats, rujm_sawda, wadi_tarfan_l, milh_flats_l, long_crest
+seat table: room (humanHeld [true, true], seatRules of a versus config)
+economy: buildMatchWorld + matchTick; start kdf 1500 / sarim 2400; pop cap kdf 40 / sarim 56; income as shipped
+self-check: 1 map(s), 4 economy controls, a repeat and a built-per-side check each -- passed
+map                     cell            west  east  draw  annih/stale/cap/mutual  mean min  built K/S     purse K/S     med/adm/rej   reading
+wadi_tarfan             KDF friendly    104   88    0     164/0/28/0              4.6       3.1/8.7       103/117       1.0/0.9/0.1   KDF 54.2%  within 60/40
+wadi_tarfan             Sarim friendly  63    129   0     143/0/49/0              5.5       3.1/8.8       120/116       1.0/1.1/0.1   KDF 67.2%  OUTSIDE 60/40

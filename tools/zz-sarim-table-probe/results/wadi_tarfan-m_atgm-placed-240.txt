@@ -1,0 +1,8 @@
+$ tsx src/backtest/versus-probe.ts -- --arr=kdf/sarim,sarim/kdf --maps=wadi_tarfan --seed-from=240 --seeds=192
+versus probe (report-only): force value kdf 6664, sarim 6501; 192 seeds per cell (seeds 240..431, seedOf(240) = 1901560); cap 600 s, decided on surviving value
+bar (GH-561): within 60/40 at 48 seeds per spawn order; open now: beit_sahwan_outskirts, tel_marum, wadi_tarfan, milh_flats, rujm_sawda, wadi_tarfan_l, milh_flats_l, long_crest
+seat table: room (humanHeld [true, true], seatRules of a versus config)
+self-check: 1 map(s), 2 controls and a repeat each -- passed
+map                     cell            west  east  draw  annih/stale/cap/mutual  mean min  reading
+wadi_tarfan             KDF friendly    97    95    0     192/0/0/0               2.5       KDF 50.5%  within 60/40
+wadi_tarfan             Sarim friendly  96    96    0     192/0/0/0               2.5       level  within 60/40

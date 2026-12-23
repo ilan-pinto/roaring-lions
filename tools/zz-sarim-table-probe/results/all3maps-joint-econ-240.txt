@@ -1,0 +1,13 @@
+$ tsx src/backtest/versus-probe.ts -- --economy --maps=tel_marum,wadi_tarfan,wadi_tarfan_l --seed-from=240 --seeds=192
+versus probe (report-only): force value kdf 6664, sarim 6736; 192 seeds per cell (seeds 240..431, seedOf(240) = 1901560); cap 600 s, decided on surviving value
+bar (GH-561): within 60/40 at 48 seeds per spawn order; open now: beit_sahwan_outskirts, tel_marum, wadi_tarfan, milh_flats, rujm_sawda, wadi_tarfan_l, milh_flats_l, long_crest
+seat table: room (humanHeld [true, true], seatRules of a versus config)
+economy: buildMatchWorld + matchTick; start kdf 1500 / sarim 2400; pop cap kdf 40 / sarim 56; income as shipped
+self-check: 3 map(s), 4 economy controls, a repeat and a built-per-side check each -- passed
+map                     cell            west  east  draw  annih/stale/cap/mutual  mean min  built K/S     purse K/S     med/adm/rej   reading
+tel_marum               KDF friendly    81    111   0     162/0/30/0              4.4       3.3/7.9       58/130        1.0/1.6/0.2   Sarim 57.8%  within 60/40
+tel_marum               Sarim friendly  105   87    0     150/0/42/0              4.8       3.4/7.9       130/12        1.0/2.0/0.1   Sarim 54.7%  within 60/40
+wadi_tarfan             KDF friendly    82    110   0     161/0/31/0              4.3       3.0/7.8       95/122        1.0/1.5/0.1   Sarim 57.3%  within 60/40
+wadi_tarfan             Sarim friendly  117   75    0     159/0/33/0              4.3       3.1/7.6       88/115        1.0/1.4/0.0   Sarim 60.9%  OUTSIDE 60/40
+wadi_tarfan_l           KDF friendly    105   87    0     180/0/12/0              4.2       3.0/9.0       87/76         1.0/1.1/0.0   KDF 54.7%  within 60/40
+wadi_tarfan_l           Sarim friendly  90    102   0     176/0/16/0              4.3       3.0/8.7       84/76         1.0/1.1/0.0   KDF 53.1%  within 60/40

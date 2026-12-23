@@ -1,0 +1,99 @@
+# Versus with the joint change: the rooms players get, and Sarim starting tables (measured, nothing changed on the branch)
+
+Builder-f, 23 Dec. Joint head: claude/gh2962-gh2990-one (sim 7972c216c). "Dev" is the branch's base. Every number is
+the KDF's share of the games, in percent. Two seed blocks of 192 games a cell: the SEARCH block (probe seeds 240 to
+431, the block of the big table) and a FRESH block (12000 to 12191) nothing was chosen on. "Pooled" is both, 384 games.
+One standard error of a 192-game share is 3.6 points, of a 384-game share 2.6, and of the difference between two
+384-game shares 3.6.
+
+## 1. Which rooms a player gets
+
+- KDF against KDF (mirror): the two starting forces, to annihilation. This is the probe's default arm, and the eight
+  mirror cells of the big table are these rooms.
+- KDF against Sarim, to annihilation: an ECONOMY room on tel_marum, wadi_tarfan and wadi_tarfan_l: the starting forces
+  plus camps, purses, production and income. The probe's `--economy` arm.
+- KDF against Sarim, camp mode: on wadi_tarfan and wadi_tarfan_l, the starting forces and a camp to raze. The probe's
+  `--mode=camp --arr=kdf/sarim,sarim/kdf` arm.
+- The faction cells of the big table (37.0%, 64.6%, 60.9%) were the two starting forces fought to annihilation with
+  no camp. No player gets that room for KDF against Sarim. They stay below as a diagnostic only.
+
+## 2. Dev against the joint head, in those rooms
+
+"K" is the KDF at the friendly (west) end or hosting, "S" is Sarim there.
+
+| Room | dev, search | joint, search | dev, fresh | joint, fresh | dev, pooled | joint, pooled |
+|---|---|---|---|---|---|---|
+| tel_marum economy K / S | 42.2 / 44.8 | 42.2 / 45.3 | not read | not read | | |
+| wadi_tarfan economy K / S | 45.8 / 46.4 | 42.7 / 39.1 | 50.0 / 48.4 | 41.7 / 43.8 | 47.9 / 47.4 | 42.2 / 41.4 |
+| wadi_tarfan camp mode K / S | 51.0 / 53.6 | 47.9 / 50.5 | 53.1 / 57.8 | 53.1 / 52.6 | 52.1 / 55.7 | 50.5 / 51.6 |
+| wadi_tarfan_l economy K / S | 44.8 / 45.8 | 54.7 / 53.1 | 50.0 / 49.0 | 58.9 / 59.4 | 47.4 / 47.4 | 56.8 / 56.2 |
+| wadi_tarfan_l camp mode K / S | 53.1 / 60.4 | 51.0 / 63.0 | 59.9 / 64.1 | 60.4 / 60.9 | 56.5 / 62.2 | 55.7 / 62.0 |
+
+- wadi_tarfan's economy room moves about 6 points toward Sarim; wadi_tarfan_l's about 9 points toward the KDF.
+- Pooled, no economy cell is outside 60/40 with the change (the worst is 41.4%). One block read 39.1%.
+- wadi_tarfan_l's camp-mode room with Sarim hosting is outside 60/40 TODAY (60.4% and 64.1%) and the change does not
+  move it (62.2% to 62.0% pooled).
+- The camp-mode mirrors (search block): wadi_tarfan east 55.7% to 50.5%, wadi_tarfan_l east 53.1% to 51.6%.
+
+## 3. Sarim starting tables
+
+Method: the candidate table replaces Sarim's on the map being played, in a scratch tree, through the same function a
+room reads (`versusForceOf`). The unchanged table fed in this way reproduces the joint head's reading to the game.
+Six tables a map were read on the search block: one unit fewer (wadi_tarfan) or more (wadi_tarfan_l) of each of the
+five types, and the whole force one tile back or forward. Three a map went to the fresh block. A unit "fewer" is the
+last of its type in the table, as a computer level's handicap takes it; a unit "more" is appended.
+
+### wadi_tarfan (economy K / S, then camp mode K / S)
+
+| Sarim starts with | search | fresh | pooled |
+|---|---|---|---|
+| the table as it is | 42.7 / 39.1, 47.9 / 50.5 | 41.7 / 43.8, 53.1 / 52.6 | 42.2 / 41.4, 50.5 / 51.6 |
+| **one Rocket Battery fewer (1, not 2)** | 45.8 / 43.2, 52.1 / 52.1 | 45.8 / 49.5, 58.3 / 55.2 | 45.8 / 46.4, 55.2 / 53.6 |
+| one MANPAD Team fewer (1, not 2) | 43.8 / 42.2, 49.0 / 50.5 | 47.4 / 49.0, 54.2 / 59.9 | 45.6 / 45.6, 51.6 / 55.2 |
+| one ATGM Cell fewer (13, not 14) | 51.0 / 52.1, 55.7 / 56.8 | 52.1 / 56.8, 59.9 / 63.5 | 51.6 / 54.4, 57.8 / 60.2 |
+| one AA Gun Truck fewer | 54.2 / 67.2, 69.3 / 65.1 | not judged | |
+| one Sarim Rifles section fewer | 38.5 / 40.6, 55.7 / 47.4 | not judged | |
+| the whole force one tile back | 54.7 / 41.7, 56.8 / 54.2 | not judged | |
+
+- Best: one Rocket Battery fewer. On the fresh block the economy room reads 45.8% / 49.5%, inside 45 to 55; camp mode
+  58.3% / 55.2%, inside 60/40 but not inside 45 to 55. Pooled, all four are between 45.8% and 55.2%.
+- It is a small step: about 4 to 5 points on the economy room, which is little more than one standard error.
+- The economy room and the camp-mode room pull opposite ways on this map: the economy leans to Sarim and camp mode is
+  level, so anything that lifts the economy by 10 points (one ATGM Cell fewer) pushes camp mode to 60%.
+- Sarim's starting value goes from 6,736 to 6,535 (the KDF's is 6,664).
+
+### wadi_tarfan_l
+
+| Sarim starts with | search | fresh | pooled |
+|---|---|---|---|
+| the table as it is | 54.7 / 53.1, 51.0 / 63.0 | 58.9 / 59.4, 60.4 / 60.9 | 56.8 / 56.2, 55.7 / 62.0 |
+| **one ATGM Cell more (15, not 14)** | 41.7 / 44.8, 48.4 / 49.0 | 52.1 / 52.6, 54.7 / 53.1 | 46.9 / 48.7, 51.6 / 51.0 |
+| one Rocket Battery more (3, not 2) | 52.1 / 50.0, 48.4 / 52.6 | 51.0 / 55.7, 57.8 / 57.8 | 51.6 / 52.9, 53.1 / 55.2 |
+| one AA Gun Truck more | 45.8 / 53.1, 49.5 / 41.7 | 54.7 / 58.3, 51.6 / 50.5 | 50.3 / 55.7, 50.5 / 46.1 |
+| one Sarim Rifles section more | 45.8 / 47.4, 54.7 / 60.4 | not judged | |
+| one MANPAD Team more | 56.2 / 50.5, 56.2 / 61.5 | not judged | |
+| the whole force one tile forward | 59.9 / 60.9, 59.9 / 59.4 | not judged | |
+
+- Best, by the fresh block: one ATGM Cell more. All four cells read inside 45 to 55 there (52.1, 52.6, 54.7, 53.1), and
+  pooled (46.9, 48.7, 51.6, 51.0). It also brings in the camp-mode cell that is outside 60/40 today. Its economy cells
+  read 41.7% / 44.8% on the search block, so it swings 10 points between blocks.
+- Second: one Rocket Battery more. Never outside 60/40 on either block; pooled 51.6 to 55.2.
+- Sarim's starting value goes from 6,736 to 6,971 (one ATGM Cell) or 6,937 (one Rocket Battery).
+
+### What a table change carries with it
+
+- All six judged tables pass the starting-layout spec's checks on both maps (no overlapping bodies, rows in order,
+  no body on an income zone, the move bound). The check was shown to fail on a deliberately bad table.
+- tel_marum's own table changed positions only, same units. These change the number of units, which is new.
+- The tables are keyed by a map's seat entry; wadi_tarfan_l has none today, so it needs one (its own markers) or
+  another key. Small.
+- A table moves only that map's KDF-against-Sarim rooms. Mirrors do not field Sarim.
+- The probe's computer buys toward the mix of the starting force, so a unit more or fewer also shifts what it buys.
+- Not read: tel_marum on the fresh block; the tunnel arm; win modes other than camp; any table on dev.
+
+## 4. Diagnostic only: the starting forces alone, to annihilation (not a room)
+
+wadi_tarfan K / S: dev fresh 59.4 / 56.8; joint 41.7 / 37.0 (search), 53.6 / 41.1 (fresh); one Rocket Battery fewer
+47.4 / 47.7 pooled. wadi_tarfan_l: dev fresh 64.6 / 58.3; joint 64.6 / 60.9 (search), 67.7 / 65.1 (fresh); one ATGM
+Cell more 62.0 / 53.4 pooled.
+

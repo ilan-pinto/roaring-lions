@@ -1,0 +1,17 @@
+$ tsx src/backtest/versus-probe.ts -- --mode=camp --arr=kdf/sarim,sarim/kdf --maps=wadi_tarfan --seed-from=12000 --seeds=192
+versus modes probe: 192 seeds from 12000 (seed 1000 + 7919 n), bar 60/40, goal share at least 70%, passive seat must lose
+self-check: ok
+wadi_tarfan camp kdf/sarim active:   west (kdf) 104 / east (sarim) 88 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 184 s
+wadi_tarfan camp kdf/sarim timing:   median 167 s to win over 192 goal games, rush wins (before 120 s) 36
+wadi_tarfan camp kdf/sarim passive west: west (kdf) 0 / east (sarim) 192 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 63 s
+wadi_tarfan camp kdf/sarim passive east: west (kdf) 192 / east (sarim) 0 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 80 s
+wadi_tarfan camp kdf/sarim defend west: west (kdf) 2 / east (sarim) 190 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 70 s
+wadi_tarfan camp kdf/sarim defend east: west (kdf) 187 / east (sarim) 5 / draw 0  by goal 189, wipe 0, mutual 0, stalemate 0, cap 3  mean 123 s
+  => wadi_tarfan camp kdf/sarim: fair within (54.2%); decisive within (54.2% of 192); goal share 100.0% ok; G1b contested 1.6% (report only); G5 active ok (189 wipes, 189 razed, mean 26 s of 120, 0 never razed); passive west loses (goal share 100.0%); G5 passive west n/a (no wipe) (0 wipes, 0 razed, mean 0 s of 120, 0 never razed); passive east loses (goal share 100.0%); G5 passive east n/a (no wipe) (0 wipes, 0 razed, mean 0 s of 120, 0 never razed); G5 defend west ok (2 wipes, 2 razed, mean 38 s of 120, 0 never razed); G5 defend east ok (2 wipes, 2 razed, mean 32 s of 120, 0 never razed); G4 holds west 2 / east 5 of 192 balanced
+wadi_tarfan camp sarim/kdf active:   west (sarim) 77 / east (kdf) 115 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 186 s
+wadi_tarfan camp sarim/kdf timing:   median 174 s to win over 192 goal games, rush wins (before 120 s) 34
+wadi_tarfan camp sarim/kdf passive west: west (sarim) 0 / east (kdf) 192 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 79 s
+wadi_tarfan camp sarim/kdf passive east: west (sarim) 192 / east (kdf) 0 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 66 s
+wadi_tarfan camp sarim/kdf defend west: west (sarim) 2 / east (kdf) 190 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 96 s
+wadi_tarfan camp sarim/kdf defend east: west (sarim) 190 / east (kdf) 2 / draw 0  by goal 192, wipe 0, mutual 0, stalemate 0, cap 0  mean 66 s
+  => wadi_tarfan camp sarim/kdf: fair within (59.9%); decisive within (59.9% of 192); goal share 100.0% ok; G1b contested 1.0% (report only); G5 active ok (190 wipes, 190 razed, mean 28 s of 120, 0 never razed); passive west loses (goal share 100.0%); G5 passive west n/a (no wipe) (0 wipes, 0 razed, mean 0 s of 120, 0 never razed); passive east loses (goal share 100.0%); G5 passive east n/a (no wipe) (0 wipes, 0 razed, mean 0 s of 120, 0 never razed); G5 defend west ok (2 wipes, 2 razed, mean 56 s of 120, 0 never razed); G5 defend east ok (3 wipes, 3 razed, mean 37 s of 120, 0 never razed); G4 holds west 2 / east 2 of 192 balanced
