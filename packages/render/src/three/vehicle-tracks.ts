@@ -49,6 +49,10 @@
  *
  * ## Tracked vs wheeled vs single, and where the numbers come from
  *
+ * (GH-3089: a vehicle may now carry its OWN measured footprint, in
+ * `VEHICLE_TRACK_FOOTPRINT`; what follows describes the per-kind fallback
+ * every other vehicle still draws with.)
+ *
  * `TRACK_FOOTPRINT`'s gauge/length/width numbers are AUTHORED for visual
  * distinctness, not sourced from any real vehicle's track gauge -- no unit
  * JSON declares one, the same "judgement call, not a sourced fact" honesty
@@ -103,11 +107,17 @@ export const VEHICLE_TRACK_KIND: Readonly<Record<string, VehicleTrackKind>> = {
   dozer_d9: 'tracked',
   // GH-707 P2: the Pered armoured ambulance runs on tracks (no `gear`, so the schema's `tracks`).
   veh_ambulance: 'tracked',
+  // GH-3089: the Shiryonan demolition carrier runs on tracks (no `gear`, so the schema's `tracks`).
+  demo_tzav: 'tracked',
   apc_eitan: 'wheeled',
   jeep_shoded: 'wheeled',
   technical: 'wheeled',
   gun_truck: 'wheeled',
   rocket_battery: 'wheeled',
+  // GH-3089: the Kipod (six wheels), the Shachaf scout car (four) and the Remetz laser carrier (a six-wheeled truck), all `gear: wheels`.
+  apc_kipod: 'wheeled',
+  scout_shachaf: 'wheeled',
+  aa_remetz: 'wheeled',
   moto_rpg: 'single',
 };
 
@@ -129,12 +139,68 @@ export interface TrackFootprint {
 }
 
 /** Authored, not sourced -- see this file's top comment, "Tracked vs
- *  wheeled vs single, and where the numbers come from". */
+ *  wheeled vs single, and where the numbers come from". A vehicle with a row
+ *  in `VEHICLE_TRACK_FOOTPRINT` below does not use these. */
 export const TRACK_FOOTPRINT: Readonly<Record<VehicleTrackKind, TrackFootprint>> = {
   tracked: { gaugeTiles: 0.22, halfLengthTiles: 0.28, halfWidthTiles: 0.06 },
   wheeled: { gaugeTiles: 0.16, halfLengthTiles: 0.22, halfWidthTiles: 0.035 },
   single: { gaugeTiles: 0, halfLengthTiles: 0.2, halfWidthTiles: 0.03 },
 };
+
+/**
+ * A vehicle's OWN footprint, measured on its model (GH-3089): how far its
+ * tyres or tracks stand from its centre line, and how wide one of them is
+ * where it meets the ground. A vehicle with a row here lays its ruts under
+ * its own running gear; one without draws at its kind's authored footprint
+ * above, which is narrower than any model in the roster (the Eitan's wheels
+ * stand 0.42 tile out and its ruts are drawn 0.16 out).
+ *
+ * The numbers are the model's, read by `tools/src/meshes/track-contact.ts`
+ * (every `rubber` vertex within 10 cm of the ground, wheel by wheel or track
+ * by track; one GLB unit is one metre, three metres to a tile) and pinned to
+ * the files by `tools/src/vehicle_track_rows.test.ts`. The real vehicle each
+ * is compared with is beside its row; all four are fictional, so the real
+ * figure is the nearest class, and the model wins where they differ, because
+ * a rut has to sit under the wheel that is drawn.
+ *
+ * `halfLengthTiles` is the kind's: the stamp's length follows the stamp
+ * spacing (`decal-maths.ts`'s `TRACK_STAMP_HALF_LENGTH`), not the vehicle.
+ *
+ * Known limit, not yet seen in a picture: stamps are laid every half tile of
+ * the CENTRE's path, so on an arc of radius R the outer rut's stamps are
+ * `0.5 * (R + gauge) / R` apart and stop meeting when `R < 6.25 * gauge`.
+ * At the kinds' gauges that was a turn tighter than 1.0 to 1.4 tiles; at
+ * these rows it is 2.1 to 3.1 tiles.
+ */
+export const VEHICLE_TRACK_FOOTPRINT: Readonly<Record<string, TrackFootprint>> = {
+  // Model: tyre centre lines 1.505 m out, tyres 0.545 m wide (all six within 7 mm of each other).
+  // Real, a heavy wheeled carrier 3.0 m wide (Boxer): wheel track 2.58 m (1.29 m out; one variant's published
+  // figure), 415/80 R27 tyres (0.415 m). The model's hull is 3.70 m wide, 23% wider: its wheels stand 17% further
+  // out and its tyres are 31% wider.
+  apc_kipod: { gaugeTiles: 0.502, halfLengthTiles: 0.22, halfWidthTiles: 0.091 },
+  // Model: 1.014 m out, tyres 0.471 m wide. Real, a 4x4 scout car 2.55 m wide (Fennek): 12.00 R20 tyres, about
+  // 0.31 to 0.34 m; no published wheel track was found, and (2.55 - 0.34) / 2 = 1.11 m out is its upper bound.
+  // The model's hull is the real width (2.48 m), but its tyres are 39 to 52% wider than the real ones; the rut
+  // follows the tyre that is drawn.
+  scout_shachaf: { gaugeTiles: 0.338, halfLengthTiles: 0.22, halfWidthTiles: 0.078 },
+  // Model: 1.263 m out, tyres 0.427 m wide. Real, a 6x6 tactical truck 2.49 m wide (MTVR): wheel track 2.05 m
+  // (1.03 m out), 16.00 R20 tyres (16 in, 0.41 m). The tyre agrees to 5%; the model's hull is 3.72 m wide, 49%
+  // wider, and its wheels stand 23% further out.
+  aa_remetz: { gaugeTiles: 0.421, halfLengthTiles: 0.22, halfWidthTiles: 0.071 },
+  // Model: track centre lines 1.501 m out, tracks 0.687 m wide. Real, a heavy engineering vehicle on a tank hull
+  // (the Puma, on the Centurion's): 3.38 m wide. No track width or track spacing was found in a source that could
+  // be linked, so neither is stated here. The model's hull is 4.16 m wide, 23% wider, and its tracks are as wide
+  // as the Namer's model (0.685 m).
+  demo_tzav: { gaugeTiles: 0.5, halfLengthTiles: 0.28, halfWidthTiles: 0.114 },
+};
+
+/** The footprint a vehicle's marks are laid with: its own measured row if it
+ *  has one, else its kind's. `null` for an id outside `VEHICLE_TRACK_KIND`. */
+export function trackFootprintFor(unitId: string): TrackFootprint | null {
+  const kind = trackKindFor(unitId);
+  if (kind === null) return null;
+  return VEHICLE_TRACK_FOOTPRINT[unitId] ?? TRACK_FOOTPRINT[kind];
+}
 
 /**
  * Distance between successive stamps along a vehicle's path, tiles --
@@ -208,15 +274,16 @@ export interface TrackMarkCenter {
  * along world +x, `0.25` along world +y (that module's own test names this
  * "facing south"), and this function's own perpendicular is a 90-degree
  * rotation of that forward vector, so the two centres are always mirror
- * images either side of the vehicle's line of travel.
+ * images either side of the vehicle's line of travel. `footprint` is the
+ * vehicle's own (`trackFootprintFor`); left out, it is the kind's.
  */
 export function trackStampCenters(
   cx: number,
   cy: number,
   facingNorm: number,
-  kind: VehicleTrackKind
+  kind: VehicleTrackKind,
+  footprint: TrackFootprint = TRACK_FOOTPRINT[kind]
 ): readonly TrackMarkCenter[] {
-  const footprint = TRACK_FOOTPRINT[kind];
   if (footprint.gaugeTiles === 0) return [{ x: cx, y: cy }];
   const facingRad = facingNorm * Math.PI * 2;
   const fwdX = Math.cos(facingRad);

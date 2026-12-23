@@ -7,10 +7,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   VEHICLE_TRACK_KIND,
+  VEHICLE_TRACK_FOOTPRINT,
   TRACK_FOOTPRINT,
   STAMP_SPACING_TILES,
   MAX_PLAUSIBLE_TRACK_STEP_TILES,
   trackKindFor,
+  trackFootprintFor,
   stepTrackAccum,
   trackStampCenters,
   trackMarkCorners,
@@ -28,6 +30,11 @@ describe('trackKindFor', () => {
     expect(trackKindFor('gun_truck')).toBe('wheeled');
     expect(trackKindFor('rocket_battery')).toBe('wheeled');
     expect(trackKindFor('moto_rpg')).toBe('single');
+    // GH-3089: the four that left no marks.
+    expect(trackKindFor('apc_kipod')).toBe('wheeled');
+    expect(trackKindFor('scout_shachaf')).toBe('wheeled');
+    expect(trackKindFor('aa_remetz')).toBe('wheeled');
+    expect(trackKindFor('demo_tzav')).toBe('tracked');
   });
 
   it('returns null, not a default, for anything outside the closed table', () => {
@@ -60,6 +67,45 @@ describe('TRACK_FOOTPRINT', () => {
   it('tracked is wider and longer than wheeled -- visually distinct, per the project lead naming both', () => {
     expect(TRACK_FOOTPRINT.tracked.gaugeTiles).toBeGreaterThan(TRACK_FOOTPRINT.wheeled.gaugeTiles);
     expect(TRACK_FOOTPRINT.tracked.halfWidthTiles).toBeGreaterThan(TRACK_FOOTPRINT.wheeled.halfWidthTiles);
+  });
+});
+
+describe('trackFootprintFor (GH-3089)', () => {
+  it("a vehicle with its own row draws with it, and its row is not its kind's", () => {
+    expect(trackFootprintFor('apc_kipod')).toEqual({ gaugeTiles: 0.502, halfLengthTiles: 0.22, halfWidthTiles: 0.091 });
+    expect(trackFootprintFor('scout_shachaf')).toEqual({ gaugeTiles: 0.338, halfLengthTiles: 0.22, halfWidthTiles: 0.078 });
+    expect(trackFootprintFor('aa_remetz')).toEqual({ gaugeTiles: 0.421, halfLengthTiles: 0.22, halfWidthTiles: 0.071 });
+    expect(trackFootprintFor('demo_tzav')).toEqual({ gaugeTiles: 0.5, halfLengthTiles: 0.28, halfWidthTiles: 0.114 });
+  });
+
+  it("a vehicle without one draws with its kind's, and an id outside the table has none", () => {
+    expect(trackFootprintFor('apc_eitan')).toBe(TRACK_FOOTPRINT.wheeled);
+    expect(trackFootprintFor('ifv_namer')).toBe(TRACK_FOOTPRINT.tracked);
+    expect(trackFootprintFor('moto_rpg')).toBe(TRACK_FOOTPRINT.single);
+    expect(trackFootprintFor('inf_squad')).toBeNull();
+    expect(trackFootprintFor('heli_peten')).toBeNull();
+  });
+
+  it('every own row belongs to a vehicle in the table, is a pair, and keeps the stamp length of its kind', () => {
+    const ids = Object.keys(VEHICLE_TRACK_FOOTPRINT);
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
+      const kind = VEHICLE_TRACK_KIND[id];
+      expect(kind, id).toBeDefined();
+      expect(kind, id).not.toBe('single');
+      const row = VEHICLE_TRACK_FOOTPRINT[id];
+      expect(row.halfLengthTiles, id).toBe(TRACK_FOOTPRINT[kind].halfLengthTiles);
+      // The two ruts do not touch: each one's inner edge is outside the centre line.
+      expect(row.gaugeTiles - row.halfWidthTiles, id).toBeGreaterThan(0);
+    }
+  });
+
+  it("the stamp centres stand at the vehicle's own spacing when its footprint is passed, and at the kind's when not", () => {
+    const own = trackStampCenters(10, 10, 0, 'wheeled', VEHICLE_TRACK_FOOTPRINT.apc_kipod);
+    expect(own[0].y - 10).toBeCloseTo(0.502, 9);
+    expect(own[1].y - 10).toBeCloseTo(-0.502, 9);
+    const kinds = trackStampCenters(10, 10, 0, 'wheeled');
+    expect(kinds[0].y - 10).toBeCloseTo(TRACK_FOOTPRINT.wheeled.gaugeTiles, 9);
   });
 });
 
