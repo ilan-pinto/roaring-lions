@@ -5,6 +5,29 @@ Rifle Squad and Sarim Rifles only. Pictures for the lead; the models are not on 
 Blender stills from the game's camera angle, daylight, not the game's own renderer. Small pictures are at the game's size on a
 2x screen: zoom 2.5 and zoom 1. Each model at its unupgraded look, except the row that names the kit.
 
+## 23 December: boots, headcloth and lying flat (newest)
+
+"Before" is 3f0d5c2dc, the models behind the pictures the lead saw. "After" is a468f29dc.
+
+| Picture | What it shows | Decided? |
+|---|---|---|
+| `rest-rifle-squad.jpg` | The three Rifle Squad men from the side. The boots now touch the ground. | The boots, yes |
+| `rest-sarim-back.jpg` | The Sarim man on his back. Boots and head now touch the ground. | No |
+| `rest-sarim-face-down.jpg` | The Sarim man face down. He now lies on chest, hips and thighs. | No |
+| `rest-play-angle.jpg` | The same men from the game's camera angle | |
+| `fall-after.jpg` | One man of each fall after the change; the headcloth hangs and lags | The headcloth, yes |
+
+- **The Rifle Squad men's chests and hips are still in the air.** The boots came down as ruled, but the side view shows the
+  uniform 115 to 142 mm up at the chest and 135 to 163 mm at the hips. Apart from the boots, only the head, the left hand and
+  one hanging pouch come near the ground. It was so before as well. The ruling keeps the body where it is, so nothing was changed.
+- **The face-down Sarim man's rifle moved** 85, 35 and 120 mm (man 1, 2, 3), just clear of his right arm.
+- **His seams open wider at the neck and the vest's armhole,** because the figure is made of rigid parts and he bends more. It is
+  plain from the side up close and hardly shows from the game's angle.
+- No photo was found of a headcloth on a falling man, so the swing during the fall is judged by eye. Prone figure used:
+  <https://en.wikipedia.org/wiki/Prone_position>.
+
+## Earlier rounds
+
 | Picture | What it shows |
 |---|---|
 | `corpses.jpg` | At rest, before and after |
@@ -20,9 +43,6 @@ Blender stills from the game's camera angle, daylight, not the game's own render
 - **The fall changed after the first pictures, the lying positions did not.** The three `strip-` pictures show the fall of
   b67788d2b. Since e8328c9c7 a rifle tips over under its own weight and stops where it slaps down; every rifle and man still
   comes to rest on the approved spot.
-- **From the side the Rifle Squad's boots rest 50 to 77 mm off the ground.** That is so in the approved positions too, and the
-  camera of the game hardly shows it.
-- **The cloth on a Sarim fighter's head swings out like a board** as he starts to fall. It is in the clip from before.
 - **The left man's rifle in the Rifle Squad was turned after the first round.** It looked like a bar to the next man's hand. It
   now lies 148 mm from his own hand and 468 mm from the next man's, and `corners.jpg` shows it from all four corners.
 - **From the quarter-turn corner only,** the upper right man's body hides most of the rear man's rifle, so it can pass for the
