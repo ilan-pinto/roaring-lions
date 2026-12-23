@@ -11917,8 +11917,6 @@ fieldset.rl-versus__maps {
 /* No officer on the field: the column is laid out as if these three were not there. */
 .rl-selbox[data-officer='0'],
 .rl-selbox[data-officer='0'] :is(.rl-selrow, .rl-selcol) { display: contents; }
-.rl-orders__officer { display: contents; }
-.rl-orders__officer .rl-officer__key { border: 0; padding: 0; font-size: inherit; font-weight: 600; }
 @container rl-selbox (width >= 58rem) {
   .rl-selbox[data-officer='1'] > .rl-selrow {
     display: grid;
@@ -12011,13 +12009,11 @@ fieldset.rl-versus__maps {
 .rl-officer[data-down='1'] .rl-officer__art,
 .rl-officer[data-down='1'] .rl-officer__orders { filter: grayscale(1); opacity: var(--disabled-opacity); }
 /* The slim row (the lead's mock stands him beside the card, which a window under 1530 px has no room for): name, status, orders
-   and what the next call costs, on one line. The frame stays as a small button, so a mouse can still select him, and his orders
-   are drawn once: this row already touches the order row. */
+   and what the next call costs, on one line. The frame stays as a small button, so a mouse can still select him. */
 @container rl-selbox (width < 58rem) {
   .rl-officer { width: auto; max-width: 100%; align-items: center; padding: var(--s1) var(--s2); }
   .rl-officer__art,
-  .rl-officer__branch,
-  .rl-orders__officer { display: none; }
+  .rl-officer__branch { display: none; }
   .rl-officer__frame { display: flex; align-items: center; gap: var(--s1); width: auto; height: 1.5rem; padding-inline: var(--s1); }
   .rl-officer__frame > :is(.rl-rank, .rl-officer__key) { position: static; }
   .rl-officer__body { flex-flow: row wrap; align-items: center; gap: var(--s1) var(--s2); }

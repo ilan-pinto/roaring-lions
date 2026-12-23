@@ -34,7 +34,7 @@ function draw(sim: Sim, selected: number[], officer?: HudDeps['officer']): HTMLE
   return host;
 }
 const deps = (chips: NonNullable<HudDeps['officer']>['chips'] = () => null): NonNullable<HudDeps['officer']> => ({
-  slot: () => ({ view: VIEW, typeId: 'officer_infantry', down: false, refused: null, selected: false }),
+  slot: () => ({ view: VIEW, typeId: 'officer_infantry', down: false, refused: null }),
   chips, keyCap: () => 'E', tip: () => '', select: () => {}, order: () => {},
 });
 
@@ -75,18 +75,28 @@ describe('the HUD with an officer on the field', () => {
     expect(spare).toBeGreaterThanOrEqual(0);
     expect(spare).toBeLessThan(1);
   });
-  it('the slim row drops the portrait, the branch and the second set of buttons, and nothing else: the call\'s price stays', () => {
+  it('the slim row drops the portrait and the branch, and nothing else: the call\'s price stays', () => {
     const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
     const from = css.indexOf('@container rl-selbox (width <');
     const slim = css.slice(from, css.indexOf('\n}', from));
     const gone = [...slim.matchAll(/\n {2}([^{}]+?) \{([^}]*)\}/g)].filter((m) => /display: none|visibility|opacity|font-size: 0/.test(m[2])).flatMap((m) => m[1].split(/,\s*/));
-    expect(gone.sort()).toEqual(['.rl-officer__art', '.rl-officer__branch', '.rl-orders__officer']);
+    expect(gone.sort()).toEqual(['.rl-officer__art', '.rl-officer__branch']);
+  });
+  it('his calls stand on his card and never in the order row beside it, selected or not, so in either layout they are there once', () => {
+    const { sim, squad, maya } = world();
+    const view = officerCard({ name: 'Maya', branch: 'infantry', down: false, pinned: false, inside: false, helped: 1, orders: (['rally', 'assault_order'] as const).map((id) => ({ id, uses: { left: 1, max: 2 }, waitTicks: 0, intel: null, hulls: null })) });
+    for (const sel of [[], [squad], [maya], [maya, squad]]) {
+      const host = draw(sim, sel, { ...deps(), slot: () => ({ view, typeId: 'officer_infantry', down: false, refused: null }) });
+      expect([...host.querySelectorAll('.rl-sel button')].filter((b) => /Rally|Assault on my mark/.test(b.textContent ?? '')).map((b) => b.closest('.rl-officer') !== null), String(sel)).toEqual([true, true]);
+      expect(host.querySelector('.rl-orders:not(.rl-orders--formation)')?.textContent, String(sel)).not.toMatch(/Rally|Assault/);
+      host.remove();
+    }
   });
   it('draws what the next priority call costs, free or not, in his card', () => {
     const { sim } = world();
     const line = (cost: number): string | null | undefined => {
       const view = officerCard({ name: 'Sagi', branch: 'fires', down: false, pinned: false, inside: false, helped: 0, orders: [{ id: 'call_strike', uses: null, waitTicks: 0, intel: { cost, have: 300 }, hulls: null }] });
-      return draw(sim, [], { ...deps(), slot: () => ({ view, typeId: 'officer_fires', down: false, refused: null, selected: false }) }).querySelector('.rl-officer__sub')?.textContent;
+      return draw(sim, [], { ...deps(), slot: () => ({ view, typeId: 'officer_fires', down: false, refused: null }) }).querySelector('.rl-officer__sub')?.textContent;
     };
     expect([line(0), line(250)]).toEqual(['Next call: free', 'Next call: 250 intel']);
   });

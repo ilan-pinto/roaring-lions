@@ -1061,7 +1061,6 @@ export class Hud {
       row.className = 'rl-selrow';
       const col = document.createElement('div');
       col.className = 'rl-selcol';
-      this.orderBar.append(this.officerSlot.row);
       col.append(this.formationBar, this.orderBar, this.cluster);
       row.append(this.officerSlot.el, col);
       this.officerBox.append(row);
