@@ -139,7 +139,7 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat()) } : {};
   const wornBack = team.wornBack ? { wornBack: { [`${team.wornBack.prefix}_${team.wornBack.bone}`]: addWornBack(doc, team.wornBack, team.clips.flat()) } } : {};
   const left = baseHash(doc);
-  const seam = { ...(team.seamScraps > 0 && { seamScraps: team.seamScraps }), ...(left !== fittedTo && { body: { before: fittedTo, after: left } }) };
+  const seam = { ...(team.seamScraps > 0 && { seamScraps: team.seamScraps }), ...(team.kit && left !== fittedTo && { body: { before: fittedTo, after: left } }) };
   const rested = restDeaths(doc, team);
   scene.setExtras({
     ...extras,
