@@ -20,8 +20,8 @@ export const OFFICER_1V1_CEILING = 0.25;
 
 export interface OfficerCell {
   readonly wins: number;
-  /** Rallies and assaults the sim took. At 0 the row measured a body, not an officer. */
-  readonly orders: number;
+  /** Assaults the sim took, about one a run. At 0 the row measured a body, not an officer. Not her rallies: with smoke she needs none. */
+  readonly assaults: number;
 }
 export interface OfficerStepReading {
   readonly seeds: number;
@@ -34,27 +34,28 @@ export interface OfficerStepReading {
 /** `extra`: rifle squads added to the attack. The gate adds none; its test adds five to see the row go red. */
 export function officerCell(who: UnitTypeJson, ratio: 1 | 2, smoke: boolean, seeds: number, extra = 0): OfficerCell {
   let wins = 0;
-  let orders = 0;
+  let assaults = 0;
   for (let s = 0; s < seeds; s++) {
     const r = townRun({ name: who.id, who, plan: 'follow' }, 6 * ratio + extra, 60000 + ratio * 1000 + s, smoke);
     if (r.squads.some((g) => g > r.officerId)) throw new Error('officerStep: the officer was not spawned last, so the arms are not paired');
     if (r.won) wins++;
-    orders += r.rallies + r.assaults;
+    assaults += r.assaults;
   }
-  return { wins, orders };
+  return { wins, assaults };
 }
 
-export function officerStepReading(seeds: number): OfficerStepReading {
+/** `cell` is a parameter so the test can record which rows are read. */
+export function officerStepReading(seeds: number, cell: typeof officerCell = officerCell): OfficerStepReading {
   const maya = units.officer_infantry as unknown as UnitTypeJson;
   const served = veteran(maya);
   return {
     seeds,
-    even: [officerCell(maya, 1, false, seeds), officerCell(served, 1, false, seeds), officerCell(maya, 1, true, seeds), officerCell(served, 1, true, seeds)],
-    double: [officerCell(maya, 2, false, seeds), officerCell(maya, 2, true, seeds)],
+    even: [cell(maya, 1, false, seeds), cell(served, 1, false, seeds), cell(maya, 1, true, seeds), cell(served, 1, true, seeds)],
+    double: [cell(maya, 2, false, seeds), cell(maya, 2, true, seeds)],
   };
 }
 
-export const officerStepPasses = (r: OfficerStepReading): boolean => r.even.every((c) => c.wins / r.seeds <= OFFICER_1V1_CEILING && c.orders > 0);
+export const officerStepPasses = (r: OfficerStepReading): boolean => r.even.length > 0 && r.even.every((c) => c.wins / r.seeds <= OFFICER_1V1_CEILING && c.assaults > 0);
 
 export function officerStep(seeds = 60): TargetResult {
   const r = officerStepReading(seeds);
@@ -65,9 +66,9 @@ export function officerStep(seeds = 60): TargetResult {
     detail:
       `Maya, as bought / full service — 1:1=${pct(bought)}/${pct(served)} 1:1+smoke=${pct(boughtSmoke)}/${pct(servedSmoke)}` +
       ` · recorded: 2:1=${pct(r.double[0])} 2:1+smoke=${pct(r.double[1])}` +
-      ` · fewest orders a run ${(Math.min(...r.even.map((c) => c.orders)) / r.seeds).toFixed(1)}`,
+      ` · fewest assaults a run ${(Math.min(...r.even.map((c) => c.assaults)) / r.seeds).toFixed(1)}`,
     measured: `1:1 at most → ${pct([...r.even].sort((a, b) => b.wins - a.wins)[0])}`,
-    target: '1:1 with her, smoked or not, still fails (≤25%)',
+    target: '1:1 with her, smoked or not, still fails (≤25%), her assault order given',
     pass: officerStepPasses(r),
   };
 }

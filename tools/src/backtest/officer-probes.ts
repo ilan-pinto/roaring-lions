@@ -1,6 +1,6 @@
-// GH-2849 (officers S12): what each field commander buys on the backtest's own fights. REPORT-ONLY: nothing here gates, no band
-// is set and `pnpm balance` does not run it. Run: pnpm --filter @lions/tools exec tsx src/backtest/officer-probes.ts
-//   [--seeds=60] [--only=maya,sagi,ronen,dalia] [--no-max]     (--only=gate prints one table: what the planned gate lets by)
+// GH-2849 (officers S12): what each field commander buys on the backtest's own fights. The report below is REPORT-ONLY.
+// But `townRun` (Maya's plan) and `veteran` are also what `pnpm balance`'s gate runs (`officer-step.ts`): a change there moves it. Run: pnpm --filter @lions/tools exec tsx src/backtest/officer-probes.ts
+//   [--seeds=60] [--only=maya,sagi,ronen,dalia] [--no-max]     (--only=gate prints one table: what the gate lets by)
 //
 // The ruling it reads against (GH-298, G-NUM `docs/campaign/heroes/numbers.md`): an officer buys AT MOST ONE ratio step. 1:1 with
 // an officer, with or without smoke, must still fail (<= 25%). G-NUM measured this on 2 Oct with an emulation; this is the sim's
@@ -158,9 +158,9 @@ export function townTable(arms: readonly TownArm[], seeds: number): TownCell[][]
   );
 }
 
-// ---- what the planned gate can notice -----------------------------------------------------------------------------------------
+// ---- what the gate can notice -------------------------------------------------------------------------------------------------
 
-/** The plan's enforced clause is "1:1 + Maya <= 25%", with and without smoke. This is how much extra force that clause lets by:
+/** The enforced clause (`officer-step.ts`) is "1:1 + Maya <= 25%", with and without smoke. This is how much extra force that clause lets by:
  *  the 1:1 fight at the gate's own seeds with `extra` more rifle squads, with and without her. Wins of `seeds`. */
 export const EXTRA_SQUADS = [0, 1, 2, 3, 4, 5, 6] as const;
 export function gateReach(who: UnitTypeJson | null, smoke: boolean, seeds: number): number[] {
@@ -314,7 +314,7 @@ function main(): void {
   const dalia = officer('officer_engineer');
   const none: TownArm = { name: 'no officer', who: null };
   const list = Array.from({ length: seeds }, (_, s) => s);
-  console.log('REPORT ONLY: no band is set and nothing here gates.');
+  console.log('REPORT ONLY: this table gates nothing. The gate is `officerStep`, in `pnpm balance`.');
   if (only.has('gate')) {
     const table = (label: string): void => {
       console.log(`\nWhat "1:1 + Maya <= 25%" lets by, ${label}: wins of ${seeds} at 1:1 with extra rifle squads (6 defenders; +6 is 2:1). 25% is ${Math.floor(seeds / 4)}.`);

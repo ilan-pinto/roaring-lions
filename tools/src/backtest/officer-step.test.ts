@@ -2,7 +2,7 @@
 import { units } from '@lions/data';
 import { describe, expect, it } from 'vitest';
 import { officer, townRun, veteran, type TownArm } from './officer-probes';
-import { officerCell, officerStepPasses } from './officer-step';
+import { officerCell, officerStepPasses, officerStepReading } from './officer-step';
 import { urbanAssault } from './targets';
 
 const NONE: TownArm = { name: 'no officer', who: null };
@@ -16,15 +16,41 @@ describe('an officer buys at most one ratio step (GH-2849)', () => {
     expect(even[0].wins).toBe(0);
     expect(even.map((c) => officerStepPasses({ seeds: 12, even: [c], double: [] }))).toEqual([true, false]);
   }, 60_000);
-  it('each clause is needed: a quarter is the ceiling on all four 1:1 rows, and a row she gave no order in proves nothing', () => {
-    const ok = { wins: 15, orders: 60 };
-    const with4 = (i: number, c: { wins: number; orders: number }): boolean => officerStepPasses({ seeds: 60, even: [0, 1, 2, 3].map((k) => (k === i ? c : ok)), double: [ok, ok] });
+  it('each clause is needed: a quarter is the ceiling on all four 1:1 rows, and a row she gave no assault in proves nothing', () => {
+    const ok = { wins: 15, assaults: 60 };
+    const with4 = (i: number, c: { wins: number; assaults: number }): boolean => officerStepPasses({ seeds: 60, even: [0, 1, 2, 3].map((k) => (k === i ? c : ok)), double: [ok, ok] });
     expect(with4(0, ok)).toBe(true);
     for (const i of [0, 1, 2, 3]) {
-      expect(with4(i, { wins: 16, orders: 60 }), `row ${i}, 16 of 60`).toBe(false);
-      expect(with4(i, { wins: 0, orders: 0 }), `row ${i}, no orders`).toBe(false);
+      expect(with4(i, { wins: 16, assaults: 60 }), `row ${i}, 16 of 60`).toBe(false);
+      expect(with4(i, { wins: 0, assaults: 0 }), `row ${i}, no assault`).toBe(false);
     }
   });
+  it('reads these six rows, and no others', () => {
+    const seen: unknown[] = [];
+    const r = officerStepReading(60, (who, ratio, smoke, seeds, extra) => {
+      seen.push([who.id, who.aura?.area?.[0].radius, who.orders?.rally?.charges, ratio, smoke, seeds, extra]);
+      return { wins: seen.length, assaults: 1 };
+    });
+    // Bought: a radius of 5 and two rallies. Full service: 6 and three.
+    expect(seen).toEqual([
+      ['officer_infantry', 5, 2, 1, false, 60, undefined],
+      ['officer_infantry', 6, 3, 1, false, 60, undefined],
+      ['officer_infantry', 5, 2, 1, true, 60, undefined],
+      ['officer_infantry', 6, 3, 1, true, 60, undefined],
+      ['officer_infantry', 5, 2, 2, false, 60, undefined],
+      ['officer_infantry', 5, 2, 2, true, 60, undefined],
+    ]);
+    expect([r.even.map((c) => c.wins), r.double.map((c) => c.wins)]).toEqual([[1, 2, 3, 4], [5, 6]]);
+    expect(officerStepPasses({ seeds: 60, even: [], double: [] })).toBe(false);
+  });
+  it('a row is fought on the smoke gate\'s seeds: one seed at a time, 61000 up and 62000 up', () => {
+    const wonAt = (seeds: number): number => officerCell(MAYA.who as NonNullable<TownArm['who']>, 2, false, seeds).wins;
+    const mine = [1, 2, 3, 4, 5, 6].map((n) => wonAt(n));
+    let sum = 0;
+    expect(mine).toEqual([0, 1, 2, 3, 4, 5].map((s) => (sum += townRun(MAYA, 12, 62000 + s, false).won ? 1 : 0)));
+    expect(new Set(mine).size, 'some won, some lost').toBeGreaterThan(1);
+    expect(mine[5]).toBeLessThan(6);
+  }, 60_000);
   it('the arm without an officer is the smoke gate\'s own fight, seed for seed', () => {
     const wins: boolean[] = [];
     for (let s = 0; s < 10; s++) {
