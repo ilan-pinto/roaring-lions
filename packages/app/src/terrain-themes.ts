@@ -56,6 +56,9 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
   arid: {
     open: paletteColor('limestone.3'),
     cover: [paletteColor('limestone.2'), paletteColor('dust.1'), paletteColor('dust.0')],
+    // GH-3109: the stones on the ground are limestone, like the walls they fell from; the dust tones above drew them
+    // as yellow and orange tiles.
+    rubble: { lit: paletteColor('limestone.1'), shade: paletteColor('limestone.7') },
     blocked: paletteColor('limestone.4'),
     underBuilding: paletteColor('shadow.0'),
     // The approved arid road tone (ground plan Task 8, D2/F-8): the road is

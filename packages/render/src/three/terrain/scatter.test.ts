@@ -29,6 +29,8 @@ const TONES = {
   haze: '#E0B87A',
 };
 const SWARD_TONES = { ...TONES, scatter: 'sward' as const };
+/** GH-3109: a theme with its own stone tones, as arid has. */
+const RUBBLE_TONES = { ...TONES, rubble: { lit: '#F2E8D5', shade: '#333821' } };
 
 function flat(w: number, h: number): TerrainInput {
   return {
@@ -227,6 +229,7 @@ describe('buildScatter', () => {
       ['open ground, sward scatter', nearElevationEdge(() => {}), SWARD_TONES],
       ['knoll', nearElevationEdge((i) => { i.decor = new Uint8Array([3, 0]); }), TONES],
       ['cover rubble', nearElevationEdge((i) => { i.cover[0] = 3; }), TONES],
+      ['shaded cover rubble (arid)', nearElevationEdge((i) => { i.cover[0] = 3; }), RUBBLE_TONES],
       // 'ridge (blocked)' used to be a case here and is gone: a `^` ridge
       // emits no grain at all, so it has nothing to contain and the case
       // would have passed by checking an empty loop -- exactly what this
@@ -383,7 +386,7 @@ describe('buildScatter', () => {
     });
   });
 
-  it('every triangle winds toward the camera', () => {
+  it.each([['one face', TONES], ['shaded stones', RUBBLE_TONES]])('every triangle winds toward the camera (%s)', (_, tones) => {
     // MeshBasicMaterial defaults to FrontSide (terrainMaterial(), reused for
     // the scatter mesh), so a wrong winding does not render dark -- it
     // renders as nothing. Every quad this builder emits falls into one of
@@ -391,7 +394,7 @@ describe('buildScatter', () => {
     // flat (all three vertices share Y, like a tile top), an east-face band
     // shares X, a south-face band shares Z -- so the same VIEW_DIRECTION dot
     // product and the same classifier apply unchanged.
-    const m = buildScatter(richMap(), TONES, '#14150F');
+    const m = buildScatter(richMap(), tones, '#14150F');
     expect(m.indices.length).toBeGreaterThan(0);
     const at = (i: number): [number, number, number] => [
       m.positions[i * 3], m.positions[i * 3 + 1], m.positions[i * 3 + 2],
@@ -499,5 +502,145 @@ describe('D9: the discs retire (N-6)', () => {
     const bush = quantise(composite(base, tones.low, grain === 'stone' ? 0.55 : 0.8), PALETTE_HEXES);
     expect([fleckLo, fleckHi, bush]).not.toContain(disc);
     expect(hexesOf(data).has(disc.toUpperCase())).toBe(false);
+  });
+});
+
+/** Every mark of a mesh as its colour and its corners in screen pixels (a mark is a fan, so its triangles share verts). */
+function marksOf(mesh: MeshData): { color: string; y: number; pts: [number, number][] }[] {
+  const n = mesh.positions.length / 3;
+  const root = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    root[find(mesh.indices[i + 1])] = find(mesh.indices[i]);
+    root[find(mesh.indices[i + 2])] = find(mesh.indices[i]);
+  }
+  const marks = new Map<number, { color: string; y: number; pts: [number, number][] }>();
+  for (let i = 0; i < n; i++) {
+    const [wx, wy, wz] = [mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]];
+    const color = [0, 1, 2].map((c) => mesh.colors[i * 3 + c].toFixed(3)).join(',');
+    const m = marks.get(find(i)) ?? { color, y: wy, pts: [] };
+    m.pts.push([isoX(wx, wz), isoY(wx, wz)]);
+    marks.set(find(i), m);
+  }
+  return [...marks.values()];
+}
+const width = (pts: [number, number][]): number => Math.max(...pts.map((p) => p[0])) - Math.min(...pts.map((p) => p[0]));
+const areaOf = (pts: [number, number][]): number =>
+  Math.abs(pts.reduce((sum, [x, y], i) => sum + x * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * y, 0)) / 2;
+const boxRectangle = (pts: [number, number][]): boolean =>
+  pts.every(([x, y], i) => Math.abs(x - pts[(i + 1) % pts.length][0]) < 1e-3 || Math.abs(y - pts[(i + 1) % pts.length][1]) < 1e-3);
+
+/** An 8x8 flat map, every tile the same cover. */
+function covered(level: number): TerrainInput {
+  const input = flat(8, 8);
+  input.cover = new Uint8Array(64).fill(level);
+  return input;
+}
+
+describe('cover rubble reads as stones, and its three levels apart (GH-3109)', () => {
+  // The cover pieces are whatever a covered map draws that a bare one does not (the open-ground grain is shared).
+  const bare = new Set(marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).map((m) => m.color + m.pts.join(';')));
+  const piecesOf = (level: number, tones: TerrainTones = TONES): ReturnType<typeof marksOf> =>
+    marksOf(buildScatter(covered(level), tones, BACKGROUND)).filter((m) => !bare.has(m.color + m.pts.join(';')));
+
+  it.each([1, 2, 3])('level %i draws cover + 2 pieces a tile, none of them a flat screen rectangle', (level) => {
+    const pieces = piecesOf(level);
+    expect(pieces.length).toBe(64 * (level + 2));
+    expect(pieces.filter((m) => boxRectangle(m.pts))).toEqual([]);
+    for (const m of pieces) expect(m.pts.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('each level is clearly bigger than the one below, and only level 3 lays two slabs a tile', () => {
+    const median = (a: number[]): number => [...a].sort((p, q) => p - q)[Math.floor(a.length / 2)];
+    const [one, two, three] = [1, 2, 3].map((level) => median(piecesOf(level).map((m) => width(m.pts))));
+    expect(two).toBeGreaterThan(one * 1.25);
+    expect(three).toBeGreaterThan(two * 1.25);
+    const slabs = (level: number): number => piecesOf(level).filter((m) => m.pts.length === 4).length;
+    expect([slabs(1), slabs(2), slabs(3)]).toEqual([0, 0, 128]);
+  });
+
+  it('a theme without rubble tones keeps one colour a level, three different ones', () => {
+    const colors = [1, 2, 3].map((level) => [...new Set(piecesOf(level).map((m) => m.color))]);
+    expect(colors.map((c) => c.length)).toEqual([1, 1, 1]);
+    expect(new Set(colors.map((c) => c[0])).size).toBe(3);
+  });
+
+  it('a theme with rubble tones shades each stone and lays its paler top above the shade', () => {
+    const pieces = piecesOf(2, RUBBLE_TONES);
+    const light = (color: string): number => color.split(',').reduce((sum, c) => sum + Number(c), 0);
+    const inside = ([x, y]: [number, number], poly: [number, number][]): boolean => {
+      // Convex outline: the point is on the same side of every edge, with a hundredth of a pixel to spare.
+      const sides = poly.map(([ax, ay], i) => {
+        const [bx, by] = poly[(i + 1) % poly.length];
+        return ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / Math.hypot(bx - ax, by - ay);
+      });
+      return sides.every((d) => d > -0.01) || sides.every((d) => d < 0.01);
+    };
+    expect(pieces.length).toBe(64 * 4 * 2);
+    const byColor = new Map<string, number>();
+    for (const m of pieces) byColor.set(m.color, (byColor.get(m.color) ?? 0) + 1);
+    expect([...byColor.values()]).toEqual([256, 256]);
+    for (let i = 0; i < pieces.length; i += 2) {
+      const [shade, top] = [pieces[i], pieces[i + 1]];
+      expect(top.y).toBeGreaterThan(shade.y);
+      expect(areaOf(top.pts)).toBeLessThan(areaOf(shade.pts));
+      expect(light(top.color)).toBeGreaterThan(light(shade.color));
+      for (const p of top.pts) expect(inside(p, shade.pts), 'a top pokes out of its own stone').toBe(true);
+    }
+  });
+
+  it('no mark on stone ground, on a knoll or at a slope foot is a regular diamond', () => {
+    const diamond = (pts: [number, number][]): boolean =>
+      pts.length === 4 && Math.abs(pts[0][0] - pts[2][0]) < 1e-3 && Math.abs(pts[1][1] - pts[3][1]) < 1e-3;
+    const knolls = flat(8, 8);
+    knolls.decor = new Uint8Array(64).fill(3);
+    for (const input of [flat(8, 8), knolls, richMap()]) {
+      const marks = marksOf(buildScatter(input, TONES, BACKGROUND));
+      expect(marks.length).toBeGreaterThan(50);
+      expect(marks.filter((m) => diamond(m.pts)).length).toBe(0);
+    }
+  });
+
+  it('every outline is convex, so the fan that fills it never folds over', () => {
+    const concave = (pts: [number, number][]): boolean => {
+      const turns = pts.map(([ax, ay], i) => {
+        const [bx, by] = pts[(i + 1) % pts.length];
+        const [cx, cy] = pts[(i + 2) % pts.length];
+        return (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+      });
+      return turns.some((t) => t > 1e-3) && turns.some((t) => t < -1e-3);
+    };
+    for (const level of [1, 2, 3]) {
+      const input = flat(48, 48);
+      input.cover = new Uint8Array(48 * 48).fill(level);
+      const marks = marksOf(buildScatter(input, TONES, BACKGROUND));
+      expect(marks.length).toBeGreaterThan(48 * 48 * 3);
+      expect(marks.filter((m) => concave(m.pts)).length).toBe(0);
+    }
+  });
+
+  it('grass ground has no flat box on it: only the 1 px blades are upright rectangles', () => {
+    const marks = marksOf(buildScatter(flat(8, 8), SWARD_TONES, BACKGROUND));
+    expect(marks.length).toBeGreaterThan(400);
+    expect(marks.filter((m) => boxRectangle(m.pts) && width(m.pts) > 1.5)).toEqual([]);
+    // The dry tussock is there as stems, not gone.
+    expect(marks.filter((m) => m.pts.length === 3).length).toBeGreaterThan(0);
+  });
+
+  it('a stone fleck on open ground is smaller than any cover stone', () => {
+    // Open stone ground draws flecks (5 corners) and tufts (3 corners).
+    const flecks = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 5);
+    expect(flecks.length).toBeGreaterThan(100);
+    expect(Math.max(...flecks.map((m) => width(m.pts)))).toBeLessThan(5.3);
+  });
+
+  it('the dry bush is a tuft of thin stems, smaller in ink than a cover-2 stone', () => {
+    // Only a stem has three corners: the stone flecks beside it have five.
+    const stems = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 3);
+    expect(stems.length).toBeGreaterThan(0);
+    expect(stems.length % 5).toBe(0);
+    const tuftInk = (stems.reduce((s, m) => s + areaOf(m.pts), 0) / stems.length) * 5;
+    const stoneInk = piecesOf(2).reduce((s, m) => s + areaOf(m.pts), 0) / piecesOf(2).length;
+    expect(tuftInk).toBeLessThan(stoneInk * 0.6);
   });
 });
