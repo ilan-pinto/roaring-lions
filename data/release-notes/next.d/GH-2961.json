@@ -1,0 +1,6 @@
+{
+  "$comment": "Draft. The lead approves the wording (GH-2961).",
+  "units": [],
+  "rules": [],
+  "fixes": ["Dead soldiers of the Rifle Squad and the Sarim Rifles no longer grip a rifle that stands up out of their hands: it lies on the ground beside them."]
+}
