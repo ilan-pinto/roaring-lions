@@ -14,11 +14,16 @@ describe('main.ts wires an accepted support call to the audio', () => {
   it('passes renderer.supportCalled’s return value to audio.supportPlan, inside the accepted branch', () => {
     expect(main).toContain('audio.supportPlan(renderer.supportCalled(call, out.x, out.y, sim.tickCount + 1))');
     const accepted = main.indexOf('if (out.ok) {\n          renderer.addOrderMarker');
-    const wired = main.indexOf('audio.supportPlan(renderer.supportCalled(');
+    const wired = main.indexOf('audio.supportPlan(renderer.supportCalled(call, ');
     expect(accepted).toBeGreaterThan(0);
     expect(wired).toBeGreaterThan(accepted);
-    // ...and nowhere a refused call could reach it.
-    expect(main.match(/audio\.supportPlan\(/g)).toHaveLength(1);
+    // ...and nowhere a refused call could reach it. The one other call is the fires officer's priority call (GH-2846):
+    // `officer-orders.ts` runs `called` only once `canPriorityCall` has said yes, the check the runtime takes the call by.
+    const plans = main.split('\n').filter((l) => l.includes('audio.supportPlan(')).map((l) => l.trim());
+    expect(plans).toEqual([
+      "called: (x, y) => audio.supportPlan(renderer.supportCalled('air_strike', x, y, sim.tickCount + 1)),",
+      'audio.supportPlan(renderer.supportCalled(call, out.x, out.y, sim.tickCount + 1));',
+    ]);
   });
 
   it('feeds the support voices from the per-tick audio update, once, not from a second clock', () => {
