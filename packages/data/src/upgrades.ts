@@ -155,7 +155,7 @@ export function readPath(unit: UpgradableUnit, path: string): number | undefined
  *  copy of `root`, mutating only the fresh copies this call itself created.
  *  `root` must already be a top-level shallow copy owned by the caller.
  *  `unitId` is only used to name the unit in a thrown message. */
-function addDeltaAlongPath(root: Record<string, unknown>, path: string, delta: number, unitId: string): void {
+export function addDeltaAlongPath(root: Record<string, unknown>, path: string, delta: number, unitId: string): void {
   const segments = parsePath(path);
   let container: Record<string, unknown> = root;
   for (let i = 0; i < segments.length; i++) {

@@ -23,6 +23,7 @@ import { standMapStructures } from '../map-sim';
 import { startInputsJson, parseStartInputs } from '../mission-resume';
 import { startMission } from '../mission-start';
 import { deployedLedger } from '../ui/deploy-select';
+import { withService } from '../officer-record';
 import { upgradePrepass } from '../upgrade-prepass';
 import { localizedUnit } from '../unit-text';
 import { runFrames, seatWorldFor } from './frame-step';
@@ -74,7 +75,7 @@ export function buildMissionWorld(o: { missionId: string; seed: number; inputs: 
   const tunnelRoutes: TunnelRouteJson[] = map.tunnels.map(tunnelRouteOf);
   for (let i = 0; i < tunnelRoutes.length; i++) if (sim.addTunnel(tunnelRoutes[i]) !== i) throw new Error('tunnel registered out of order');
   const typeOf = new Map<string, number>();
-  for (const registered of prepass.registered) typeOf.set(registered.id, sim.addUnitType(localizedUnit(registered) as Parameters<typeof sim.addUnitType>[0]));
+  for (const registered of withService(prepass.registered, inputs.ledger)) typeOf.set(registered.id, sim.addUnitType(localizedUnit(registered) as Parameters<typeof sim.addUnitType>[0]));
   for (const f of formations) sim.addFormationType(f);
 
   const gateOf = (id: string): ReturnType<typeof kdfUnlockGate> | undefined => {

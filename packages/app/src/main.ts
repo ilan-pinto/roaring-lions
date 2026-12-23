@@ -20,6 +20,7 @@ import {
 import { stallHintLine, stallStart, stallStep, tickIsActive } from './ui/stall-hint';
 import { nameKind, type NamesJson } from './names';
 import { applyRosterCarryover } from './roster-carryover';
+import { recordOfficer, withService } from './officer-record';
 import { attachedFor } from './attached-force';
 import { logDestroyed, logMissionEvent, logWoundEvacuated, newMissionLog, type MissionLog } from './mission-log';
 import { lostRecordFor, predecessorOf } from './roster-lost';
@@ -2693,8 +2694,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // through untouched -- only a KDF unit can carry a bought tier -- and
   // `unitInfo` (cost/gate lookup) below still reads the raw JSON, never this
   // patched copy, because cost is not patchable.
+  // GH-2847: a mission's officer walks in with what his service has earned, read from the ledger the run was sent in with (a
+  // replay's own; a save resumes only onto the ledger it was started from). A sandbox fields him as he is in the data.
+  const fieldedTypes = mission === null ? prepass.registered : withService(prepass.registered, ledger);
   if (versusWorld === null) {
-    for (const registered of prepass.registered) {
+    for (const registered of fieldedTypes) {
       typeOf.set(registered.id, sim.addUnitType(localizedUnit(registered)));
     }
     // GH-859 P1a: the combat formations, after the unit types and in `formations`' own order (a group row's type is
@@ -3644,10 +3648,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // name (CR9). A feed line already posted, and the chat's mute button until the chat opens or the inbox changes, keep the fallback they drew.
   if (chatFilterLoad !== null) await rk().untilLoadedOrAborted(chatFilterLoad, req.signal);
   if (req.signal.aborted) abandon('left while the chat filter loaded');
+  // GH-298 (officers S7): the officer this run was sent in with. The deploy screen offers none yet (officers S11), so today only
+  // a save or a replay can carry one, and the runtime it is restored onto must be built with him.
+  const officer = replay !== undefined ? replay.inputs.officer : (resumed?.inputs.officer ?? null);
   if (resolvedMission) {
-    // GH-298 (officers S7): the officer this run was sent in with. The deploy screen offers none yet (officers S10), so today only
-    // a save or a replay can carry one, and the runtime it is restored onto must be built with him.
-    const officer = replay !== undefined ? replay.inputs.officer : (resumed?.inputs.officer ?? null);
     try {
       // One ledger for the runtime and the loadout (GH-254), so the roster
       // draw telemetry reports can never read a different pool than the one
@@ -3954,7 +3958,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       (i) => sim.state.routed[i] === 1
     );
   // GH-2845 (officers S10a): the field commander. Everything here is quiet until an officer is on the field.
-  const officerInfoByType = officerInfoFrom(units);
+  const officerInfoByType = officerInfoFrom(Object.fromEntries(fieldedTypes.map((u) => [u.id, u])));
   const officerInfoOf = (o: number) => officerInfoByType.get(sim.unitTypes[sim.state.typeIdx[o]].id) ?? null;
   /** Whose card is up. */
   const officerNow = (): number => shownOfficer(sim, officersOf(sim, me), renderer.selection);
@@ -7096,7 +7100,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           // address, never on a defeat (`victoryMark`, ./challenge via ./posture). Its mark joins the same all-or-none
           // victory write, and `posture.settleVictory` pays its coin there.
           const challengeMark = runtime && posture.victoryMark(mission, ledger, runAmendments, runtime, mev);
-          const updatedLedger: CampaignLedger = posture.withChallengeMark(carryover ? carryover.ledger : { ...ledger, ...mev.ledger }, mission.id, challengeMark);
+          const settledLedger: CampaignLedger = posture.withChallengeMark(carryover ? carryover.ledger : { ...ledger, ...mev.ledger }, mission.id, challengeMark);
+          // GH-2847: the officer's record, in the same write. A defeat writes nothing, so a lost retry neither wounds nor heals him.
+          const updatedLedger = mev.result === 'victory' && runtime ? recordOfficer(settledLedger, mission, officer, runtime.officerOutcome()) : settledLedger;
           if (mev.result === 'victory')
             telemetry().campaignProgress(mission.id, Object.keys(updatedLedger['campaign.mission_results'] ?? {}).length);
           let payout: ReturnType<typeof payVictory> | null = null;

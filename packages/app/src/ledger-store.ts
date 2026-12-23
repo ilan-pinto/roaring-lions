@@ -117,8 +117,19 @@ export interface LostRecord {
   cause?: KillCause;
 }
 
+/** GH-298 (field-commanders design 1.5): one officer's service record, keyed by his unit type. `ledger-shape.ts` checks it. */
+export interface OfficerRecord {
+  id: string;
+  /** Missions he was fielded in and survived: his service. */
+  missions: number;
+  /** 1: wounded, and out of the next won mission. */
+  out: 0 | 1;
+  /** The mission he was wounded in, while he is out. */
+  wounded_in?: string;
+}
+
 /**
- * The app's ledger: `@lions/sim`'s, plus the three keys E2/E4 add and one
+ * The app's ledger: `@lions/sim`'s, plus the keys the app adds and one
  * counter. None of them is in any mission's `ledger.requires`/`produces`
  * contract, none is on `mission.schema.json`'s enum of legal ledger keys, and
  * `checkEnd` carries them through its merge untouched because it builds what it
@@ -135,6 +146,8 @@ export interface CampaignLedger extends LedgerData {
    *  `LedgerMissingEntry`, here widened with the app's `slot`/`enlisted` it carried through opaquely). Absent on a
    *  save that never had a man taken. */
   'roster.missing'?: (RosterEntry & { missionId: string })[];
+  /** GH-298: the officers' service records (`officer-record.ts`, the only writer). Absent until one has been fielded. */
+  'roster.officers'?: OfficerRecord[];
   /** Monotone slot counter, the mirror of `campaign.names_issued`. */
   'campaign.slots_issued'?: number;
 }

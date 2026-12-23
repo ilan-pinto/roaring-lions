@@ -256,6 +256,7 @@ export {
   type UpgradeTrack,
   type UpgradeTracks,
 } from './upgrades';
+export { applyService, serviceReached, type ServiceStep } from './officer-service';
 
 /** GH-1394/GH-1395: the one pure pre-pass over a mission's JSON (difficulty postures, then amendments),
  *  run before the runtime is built so the sim never learns a posture exists. */
