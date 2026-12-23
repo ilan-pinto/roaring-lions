@@ -3238,6 +3238,15 @@ def _build_from_blend(team_id, path):
             raise SystemExit(f"{role}: lost its armature modifier in the join")
         if len(ob.data.uv_layers) != 1:
             raise SystemExit(f"{role}: {[l.name for l in ob.data.uv_layers]} uv layers after the join, want one (the material reads the first)")
+        # the mesh DATA is named for its role, as every other team's is: the saved blend's own `uniform`, `weapon` ...
+        # datablocks are still loaded here, so the joined ones came out `uniform.002`, and a reader that goes by the
+        # mesh's name (mesh_gait.test.ts's rest walk, GH-3014) did not find the team
+        stale = bpy.data.meshes.get(role)
+        if stale is not None and stale is not ob.data:
+            stale.name = f"{role}_saved"
+        ob.data.name = role
+        if ob.data.name != role:
+            raise SystemExit(f"{role}: its mesh data is named {ob.data.name!r}, want {role!r}")
     rig.build_clips(arm_obj, team_id)
     atg.compose_atlas(image, merged, cfg["gear"]["atlas_px"], tones)
     gx, gy = hands0["glove"]

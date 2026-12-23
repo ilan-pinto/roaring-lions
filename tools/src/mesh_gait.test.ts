@@ -855,7 +855,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   // (import_meshy_kdf_team.py), boot = below 0.09 H; the 576 both used to
   // read was kit.py's own boot mesh.
   'demo_squad.glb move': 11034, // GH-826 unit 1 (13 Nov 2026): the skinned Meshy body's own boots, two men; was 428 (spike-walk, 6 Oct: 214 each)
-  'at_team.glb move': 514, // spike-walk (6 Oct): the gunner walks too -- two men's boots, 257 each
+  'at_team.glb move': 7584, // GH-2955 (23 Dec 2026): the Rifle Squad's saved man's own boots, two men, 3,792 each; was 514 (spike-walk, 6 Oct: 257 each)
   'sniper_team.glb move': 332, // B7: Meshy boots on the standing walker
   // B3 (2026-09-30): Meshy figures -- one 2,000-tri remesh cut into rig.py
   // parts, so the boot mesh is the figure's own boots, not kit's.
@@ -905,7 +905,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   // same legs as its `move` (rig.py's `build_move_fire_clip`, or the
   // captured run under the three captured teams' aim), so the same count.
   'demo_squad.glb moveFire': 11034, // as move (GH-826 unit 1); was 428
-  'at_team.glb moveFire': 514,
+  'at_team.glb moveFire': 7584, // as move (GH-2955); was 514
   'sniper_team.glb moveFire': 332,
   'militia_cell.glb moveFire': 704,
   'rpg_team.glb moveFire': 640,
@@ -3800,6 +3800,7 @@ const WEAPON_KIT_PARTS: readonly string[] = ['foregrip', 'red_dot', 'laser_box',
 /** Who draws a weapon in the death clips, by file: the men's roots (`prop` is mortar_team's tube). Every
  *  other walked file draws none there. */
 const WEAPON_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'at_team.glb': ['at_fire_root', 'at_spot_root'], // GH-2955: each man's carbine; the gunner's `weapon` is his carbine and the launcher
   'demo_squad.glb': ['demo_a_root', 'demo_b_root'],
   'inf_grenadier.glb': ['gre0_root', 'gre1_root', 'gre2_root'],
   'inf_squad.glb': ['f0_root', 'f1_root', 'f2_root'],

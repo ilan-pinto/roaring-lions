@@ -515,6 +515,15 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   eye to the eyepiece (20 mm) and a winding check of the tripod's legs against both men. The file carries no
   `rl_fire`, so the round still starts at the renderer's generic point, not at the tube's mouth (1.17 m ahead of the
   team's origin, 0.50 m to its left, 1.03 m up in `fire`); that is unchanged by the sit and is open.
+- **Leg 2, the pipeline (23 Dec).** `rl_fire` is on the file (muzzle 1.171, 1.032, 0.499; backblast -0.024, 1.026,
+  0.497; gate (i)), and the renderer already reads `rl_fire.muzzle` for any type that declares it. The gait pass
+  declares `move` and `moveFire` (stride 1.5547 m, cycle 0.625 s); `encode:meshes` (GH-3007, merged from dev) takes
+  the colour profile out. The importer now names each joined mesh's data for its role: they came out `uniform.002`,
+  `weapon.002`, which hid the file from every reader that goes by the mesh's name. Named properly, the death-clip
+  weapon gates read it for the first time, and four rows are **red and open**: in `fall` and `wreck` the gunner's
+  launcher rides his spine as he falls and its tripod leg ends 837 mm under the ground; each carbine is 365 mm under
+  at its lowest and stands 416 mm up at rest (the Rifle Squad's own recorded faults are -402 and 388 to 427). No
+  debt line was written for them: that is the lead's, with GH-2961.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
