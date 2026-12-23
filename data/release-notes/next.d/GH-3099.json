@@ -3,6 +3,6 @@
   "rules": [],
   "fixes": [
     "Tyre and track marks now lie under each vehicle's own wheels or tracks and are as wide as them.",
-    "Tyre and track marks now follow a vehicle round its turns, and a vehicle that turns on the spot leaves a ring."
+    "Tyre and track marks now follow a vehicle round its turns, and a tracked vehicle that turns on the spot leaves a ring."
   ]
 }

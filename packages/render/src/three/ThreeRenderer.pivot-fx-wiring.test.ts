@@ -404,7 +404,12 @@ describe('a turn on the spot lays a ring of marks (GH-3099)', () => {
     await ring(TANK, 'tread', 0.436);
   });
 
-  it('a wheeled hull lays tyre marks at its own, tighter', async () => {
-    await ring({ ...TANK, id: 'jeep_shoded' }, 'tyre', 0.29);
+  it('a wheeled hull lays nothing: a wheeled vehicle cannot turn on the spot', async () => {
+    const w = await world({ ...TANK, id: 'jeep_shoded' });
+    w.parkTicks(8);
+    for (let t = 1; t <= 100; t++) w.pivotTick(t * 0.01);
+    w.parkTicks(30);
+    expect(w.decals.filter((d) => d.kind === 'tyre' || d.kind === 'tread')).toHaveLength(0);
+    w.renderer.dispose();
   });
 });

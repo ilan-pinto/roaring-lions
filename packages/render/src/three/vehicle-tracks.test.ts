@@ -11,6 +11,7 @@ import {
   TRACK_FOOTPRINT,
   trackKindFor,
   trackFootprintFor,
+  liftSideTrack,
   newSideTrack,
   stepSideTrack,
   type TrackChord,
@@ -127,6 +128,46 @@ describe('trackFootprintFor (GH-3089)', () => {
 
 // GH-3099: one mark-laying counter a side. Every expectation below is a literal or plain geometry of the path fed
 // in; none calls back into the module for its right-hand side.
+describe('liftSideTrack (a wheeled hull turning on the spot)', () => {
+  it('lays the mark it was on up to the halt, nothing for the turn, and goes on from where the wheel now stands', () => {
+    const side = newSideTrack();
+    const out: TrackChord[] = [];
+    // East to 1.0: the lead-in ends at 0.25, a mark closes at 0.75, and 0.25 of the next is open at the halt.
+    for (let k = 0; k <= 100; k++) stepSideTrack(side, k * 0.01, 0, out);
+    expect(out).toHaveLength(1);
+    // The hull turns half a turn about a centre 0.29 south of the wheel: the wheel swings to 0.58 south, in 60 steps.
+    for (let k = 1; k <= 60; k++) {
+      const a = -Math.PI / 2 + (k / 60) * Math.PI;
+      liftSideTrack(side, 1 + 0.29 * Math.cos(a), 0.29 + 0.29 * Math.sin(a), out);
+    }
+    // One mark more: the open quarter tile, closed where the wheel stood when the hull halted. Nothing for the turn.
+    expect(out).toHaveLength(2);
+    expect(out[1].x).toBeCloseTo(0.875, 9);
+    expect(out[1].y).toBeCloseTo(0, 9);
+    expect(out[1].halfChordTiles).toBeCloseTo(0.125, 9);
+    // Driving off west from the new place: the first mark starts there (no lead-in) and is one spacing long.
+    const [sx, sy] = [side.px, side.py];
+    expect(sy).toBeCloseTo(0.58, 9);
+    for (let k = 1; k <= 60; k++) stepSideTrack(side, sx - k * 0.01, sy, out);
+    expect(out).toHaveLength(3);
+    expect(out[2].x).toBeCloseTo(sx - 0.25, 9);
+    expect(out[2].y).toBeCloseTo(0.58, 9);
+    expect(out[2].halfChordTiles).toBeCloseTo(0.25, 9);
+  });
+
+  it('a first sight only seeds, and a wheel that has not moved changes nothing', () => {
+    const side = newSideTrack();
+    const out: TrackChord[] = [];
+    liftSideTrack(side, 3, 4, out);
+    expect(side.seeded).toBe(true);
+    expect(side.lead).toBe(true);
+    const before = { ...side };
+    liftSideTrack(side, 3, 4, out);
+    expect(side).toEqual(before);
+    expect(out).toEqual([]);
+  });
+});
+
 describe('stepSideTrack', () => {
   const run = (points: readonly (readonly [number, number])[]): TrackChord[] => {
     const side = newSideTrack();

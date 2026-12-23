@@ -817,6 +817,7 @@ import { TunnelXray, XRAY_COLOR_KEYS, XRAY_STEP, type XrayRoute } from './tunnel
 import {
   trackFootprintFor,
   trackKindFor,
+  liftSideTrack,
   newSideTrack,
   stepSideTrack,
   type SideTrack,
@@ -6796,7 +6797,7 @@ export class ThreeRenderer implements Renderer {
           if (kind) {
             // GH-3099: one mark-laying counter a SIDE (`stepSideTrack`). Each side's contact point is the centre
             // plus or minus the footprint's half spacing across the hull's facing, so it moves when the hull drives
-            // AND when it turns: a turn draws two arcs, a turn on the spot a ring. A side's first sight only seeds
+            // AND when it turns: a turn draws two arcs, a tracked hull's turn on the spot a ring. A side's first sight only seeds
             // it (no phantom line from a zero-filled position), and a jump seeds it afresh.
             const facingNorm = fx.toNumber(st.facing[i]);
             const first = this.vehicleSideTracks[i * 2] === undefined;
@@ -6813,11 +6814,15 @@ export class ThreeRenderer implements Renderer {
               chords.length = 0;
               // A motorcycle has one line (spacing 0): one side, on the centre.
               const sides = g === 0 ? 1 : 2;
+              // A wheeled hull that turns without its centre moving draws no ring: a wheeled vehicle cannot turn
+              // on the spot, so its wheels are taken to their new places and lay nothing on the way.
+              const lifted = kind !== 'tracked' && dx === 0 && dy === 0;
               for (let k = 0; k < sides; k++) {
                 // `k`, not `side`: in this package that word means a team (`side-literals.test.ts`).
                 const sign = k === 0 ? 1 : -1;
                 const track = (this.vehicleSideTracks[i * 2 + k] ??= newSideTrack());
-                stepSideTrack(track, this.curX[i] + sign * perpX, this.curY[i] + sign * perpY, chords);
+                if (lifted) liftSideTrack(track, this.curX[i] + sign * perpX, this.curY[i] + sign * perpY, chords);
+                else stepSideTrack(track, this.curX[i] + sign * perpX, this.curY[i] + sign * perpY, chords);
               }
               // A versus seat gets no prints from a vehicle the fog hides
               // from it (N1a final review): the sides above still step, so

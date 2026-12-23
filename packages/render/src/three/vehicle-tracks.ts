@@ -72,16 +72,16 @@
  * as long as that stretch of path and turned along it, and closes a mark
  * early when its path has turned 30 degrees. So a straight is two rows of
  * half-tile marks, as it always was; a turn is two arcs, the outer with more
- * marks than the inner; a turn on the spot is a ring (both sides travel the
+ * marks than the inner; a tracked hull's turn on the spot is a ring (both sides travel the
  * one circle, so half a turn closes it; ten to twelve marks round), where
  * there used to be nothing because the centre does not move; and a reversal
  * ends its marks at the turning point. A mark is baked where
  * it is laid and never moves afterwards, as a real print does not.
  *
  * A wheeled vehicle cannot turn on the spot in life and can in the sim (a
- * halted hull turns onto its target), so it draws a small ring, mostly under
- * itself: honest about what the sim does, and the lead's to judge (the
- * tech-artist would lay nothing for a wheeled vehicle whose centre is still). A tracked hull
+ * halted hull turns onto its target). It lays nothing while its centre is
+ * still: its wheels are taken to their new places (`liftSideTrack`) and the
+ * ruts go on from there when it drives off. Only a tracked hull draws a ring. A tracked hull
  * also gets the pivot scuff and churn (`units/ground-churn.ts`), unchanged.
  * One line a side is kept for every vehicle: a real wheeled vehicle's rear
  * wheels cut inside its front ones in a turn, and that is left out.
@@ -411,6 +411,27 @@ function closeChord(t: SideTrack, ex: number, ey: number, out: TrackChord[]): vo
   t.lead = false;
   t.sx = ex;
   t.sy = ey;
+  t.len = 0;
+  t.heading = Number.NaN;
+}
+
+/**
+ * One sim tick for one side of a WHEELED vehicle whose centre has not moved: the hull has turned on the spot, which
+ * a wheeled vehicle cannot do in life (the sim turns any halted hull onto its target). The wheel is taken to its new
+ * place without touching the ground between: the mark it was laying when it halted is closed there and laid, the
+ * turn itself lays nothing, and the next mark begins where the wheel now stands, with no lead-in.
+ */
+export function liftSideTrack(t: SideTrack, x: number, y: number, out: TrackChord[]): void {
+  if (!t.seeded) {
+    seedSideTrack(t, x, y);
+    return;
+  }
+  if (x === t.px && y === t.py) return;
+  if (t.px !== t.sx || t.py !== t.sy) closeChord(t, t.px, t.py, out);
+  t.px = x;
+  t.py = y;
+  t.sx = x;
+  t.sy = y;
   t.len = 0;
   t.heading = Number.NaN;
 }
