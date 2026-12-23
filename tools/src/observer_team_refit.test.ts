@@ -380,12 +380,17 @@ describe('G5: the team tears no joint', () => {
 
 /**
  * G7: no weapon or piece of kit passes through a man, in any clip that draws it. The rifle is the exception the plan did
- * not foresee: the shipped militia's own rifle already sits in its man's shoulder and thigh (read on `militia_cell`
- * with this same measure, the worse of its two men, 23 Dec), so each man here is held to no deeper than that. `fire` is
- * the kneel on this team, so it takes the militia's kneel; the observer never shoulders, so his `moveFire` is `move`.
+ * not foresee: the shipped militia's own rifle already sits in its man's shoulder and thigh. Each man here is held to
+ * his own reading when the team was built (23 Dec), and no reading may pass the militia's worse man in that clip, read
+ * on `militia_cell` with this same measure. `fire` is the kneel on this team, so it takes the militia's kneel; the
+ * observer never shoulders, so his `moveFire` is `move`.
  */
-const RIFLE_IN_OWN_TRUNK: Readonly<Record<string, number>> = {
+const MILITIA_RIFLE: Readonly<Record<string, number>> = {
   fire: 38, idle: 117, kneel: 38, kneelIn: 191, kneelOut: 206, move: 151, moveFire: 151, pinned: 44,
+};
+const RIFLE_IN_OWN_TRUNK: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  obs_spot: { fire: 0, idle: 0, kneel: 0, kneelIn: 113, kneelOut: 113, move: 148, moveFire: 148, pinned: 0 },
+  obs_radio: { fire: 36, idle: 113, kneel: 36, kneelIn: 171, kneelOut: 176, move: 151, moveFire: 28, pinned: 44 },
 };
 describe('G7: weapon and kit stay out of the men', () => {
   const trunk = (man: string, bones = ['head', 'neck', 'spine', 'pelvis', 'thigh_L', 'thigh_R']) => (name: string): boolean =>
@@ -393,9 +398,9 @@ describe('G7: weapon and kit stay out of the men', () => {
   const BARE = (role: string): boolean => role !== 'charge' && role !== 'metal';
   // part, its roles, whose body, at least this many samples of it, how many may be inside
   const ROWS: readonly (readonly [string, readonly string[], readonly [string, string[]?], number, Readonly<Record<string, number>>?])[] = [
-    ['obs_spot_weapon', ['weapon'], ['obs_spot'], 100, RIFLE_IN_OWN_TRUNK],
+    ['obs_spot_weapon', ['weapon'], ['obs_spot'], 100, RIFLE_IN_OWN_TRUNK.obs_spot],
     ['obs_spot_weapon', ['weapon'], ['obs_radio'], 100],
-    ['obs_radio_weapon', ['weapon'], ['obs_radio'], 100, RIFLE_IN_OWN_TRUNK],
+    ['obs_radio_weapon', ['weapon'], ['obs_radio'], 100, RIFLE_IN_OWN_TRUNK.obs_radio],
     ['obs_radio_weapon', ['weapon'], ['obs_spot'], 100],
     [BINOS, ['charge', 'metal'], ['obs_spot', ['head']], 40],
     [BINOS, ['charge', 'metal'], ['obs_radio'], 40],
@@ -415,6 +420,7 @@ describe('G7: weapon and kit stay out of the men', () => {
         }
         expect(r.instants, `${clip}: instants drawn`).toBeGreaterThan(0);
         expect(r.samples, `${clip}: samples of ${joint}`).toBeGreaterThan(atLeast);
+        expect(allowed?.[clip] ?? 0, `${clip}: the ceiling against the militia's`).toBeLessThanOrEqual(MILITIA_RIFLE[clip]);
         expect.soft(r.worstInside, `${clip}: samples of ${joint} inside`).toBeLessThanOrEqual(allowed?.[clip] ?? 0);
       }
     },
