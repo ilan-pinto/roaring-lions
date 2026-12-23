@@ -52,8 +52,10 @@ function parkedLavis(sim: Sim, lavi: number, parked: readonly Body[]): number[] 
 }
 
 /** Stuck Lavis, walls, and a D9 ordered to raise a 1 x 1 work on tile (18, 16). Returns the tick it was finished
- *  (-1: never, in 700 ticks), where the D9 stood at the end and how far inside a stuck Lavi it stood there. */
-function build(parked: readonly Body[], d9At: Body, walls: readonly Tile[], watch?: (tick: number, sim: Sim, d9: number) => void) {
+ *  (-1: never, in 700 ticks), where the D9 stood at the end and how far inside a stuck Lavi it stood there.
+ *  `otherFirst`: a second D9, far off at (30.5, 5.5), is first ordered to raise a work of its own on tile (33, 5), so
+ *  the work watched here is the second site in the table, not the first. */
+function build(parked: readonly Body[], d9At: Body, walls: readonly Tile[], watch?: (tick: number, sim: Sim, d9: number) => void, otherFirst = false) {
   const sim = new Sim({ seed: 9, width: 40, height: 32, capacity: 16 });
   const lavi = sim.addUnitType(LAVI);
   const dozer = sim.addUnitType(DOZER);
@@ -61,10 +63,15 @@ function build(parked: readonly Body[], d9At: Body, walls: readonly Tile[], watc
   for (const [x, y] of walls) sim.setBlocked(x, y, true);
   const others = parkedLavis(sim, lavi, parked);
   const d9 = sim.spawn(dozer, 0, d9At[0] as Fx, d9At[1] as Fx, d9At[2] as Fx);
+  if (otherFirst) {
+    const other = sim.spawn(dozer, 0, (30.5 * ONE) as Fx, (5.5 * ONE) as Fx, 0 as Fx);
+    sim.queueCommand({ kind: 'construct', ids: [other], structType: work, x: 33, y: 5 });
+  }
   sim.queueCommand({ kind: 'construct', ids: [d9], structType: work, x: 18, y: 16 });
+  const mine = otherFirst ? 1 : 0;
   let done = -1;
   for (let t = 0; t < 700 && done < 0; t++) {
-    for (const e of sim.tick()) if (e.kind === 'structureComplete') done = t;
+    for (const e of sim.tick()) if (e.kind === 'structureComplete' && e.site === mine) done = t;
     watch?.(t, sim, d9);
   }
   const inside = Math.max(...others.map((j) => depth(sim, d9, j)));
@@ -130,5 +137,30 @@ describe('a D9 sent to build is not stopped short of its site by the hold-off (G
     expect(r.done).toBe(511);
     expect(r.inside).toBeGreaterThan(0.9);
     expect(r.inside).toBeLessThan(0.95);
+  });
+
+  // The first world again, with its work the second site in the table (a D9 far off was given a work of its own
+  // first). The rule reads "has a site", not a site's number.
+  it('the same for a work that is not the first site: finished at tick 465', () => {
+    const r = build([[1087440, 1002368, 1200], [1027145, 1192872, 51894]], [362332, 1171176, 0], [], undefined, true);
+    expect(r.done).toBe(465);
+    expect(r.inside).toBeLessThan(0);
+  });
+
+  // Sim-guard's world (the read of 23 Dec). Three stuck Lavis stand between the D9 and its tile. The pass's count fills,
+  // the hold gives way, the D9 drives into the Lavi in its way -- and the contact stop would then end its leg there,
+  // 1.19 tiles inside it at (15.41, 16.27) and out of reach of the site: deep in a hull AND nothing built, which is worse
+  // than either sim before (both stop clear, at (13.96, 16.03) and (14.21, 16.27), and never build).
+  // So the contact stop does not end a builder's leg halfway through a hull on a full count, as it does not end a
+  // guarded mover's: it goes on, in reach of its site, and the work is finished at tick 477.
+  // The price, pinned as it is: it builds from 1.14 tiles inside the Lavi. Nothing clears a builder out of a hull.
+  it('driven in on a full count, its leg is not ended halfway through the hull: finished at tick 477', () => {
+    const r = build([[1200614, 1117995, 38371], [1054515, 1078768, 9919], [1063120, 1147762, 9219]], [429215, 751291, 0], []);
+    expect(r.done).toBe(477);
+    expect(r.inside).toBeGreaterThan(1.1);
+    expect(r.inside).toBeLessThan(1.2);
+    // And the same for a work that is not the first site.
+    const second = build([[1200614, 1117995, 38371], [1054515, 1078768, 9919], [1063120, 1147762, 9219]], [429215, 751291, 0], [], undefined, true);
+    expect(second.done).toBe(477);
   });
 });

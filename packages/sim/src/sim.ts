@@ -15156,14 +15156,17 @@ export class Sim {
           }
           // Once a hull is inside on a full count (the fallback, below) the parked hull no longer counts as holding it
           // (`sepParked` skips a hull it overlaps), so B+ must not end the leg there, halfway through: it goes on to
-          // its goal, where the pass-through rule refuses the end until it is clear. A count that full is a pass's:
-          // off a pass it never passes 41, a step over the valve's 40. Asked last, so `sepAtContact` reads the bodies
-          // `sepBlockedBy` placed; whoever reads them after `sepInside` places them again.
+          // its goal, where the pass-through rule refuses the end until it is clear. A count that full is a pass's, or
+          // a builder's whose pass has just given way (below): off a pass any other hull never passes 41, a step over
+          // the valve's 40. A builder inside on a full count is not ended halfway through either: stopped there it is
+          // out of reach of its site and deep in the hull, and its end is never refused, so it goes on to its tile.
+          // Asked last, so `sepAtContact` reads the bodies `sepBlockedBy` placed; whoever reads them after `sepInside`
+          // places them again.
           const bplus =
             !rangeGoal &&
             (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) &&
             this.sepAtContact(i, bj, jStill) &&
-            !(wait >= SEP_PASS_TICKS && this.sepEndGuarded(i) && this.sepInside(i));
+            !(wait >= SEP_PASS_TICKS && (this.sepEndGuarded(i) || this.buildSite[i] >= 0) && this.sepInside(i));
           // GH-2962, the fallback: going round has failed when a pass's count is full. The hull may then drive through,
           // as it did before the drive-round -- but only where the pass-through rule (GH-2990) can still put the end
           // of this leg off until the hull is clear: the last leg (a queued one ends at contact and takes the next),
