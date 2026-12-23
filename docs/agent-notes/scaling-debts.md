@@ -296,6 +296,15 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
       under `FIELD_BUILD_BUDGET_CELLS` a tick, half to each side, and the rest are queued. See "The field-build
       budget" in `sim-and-orders.md` (the spike's 64x64 group order: 12.53 ms, against 28.06 ms with the spreading off). Many single orders in one
       tick (the spike's `scatter` scene) are not spread.
+      **Two player orders are one order a unit inside the sim, and the budget sees neither (read 23 Dec 2026, 7aca68e7f; nothing
+      built):** a patrol (`stepPatrolStance` gives each member its own single move in one tick: a field a unit and a one-unit slot
+      search) and a garrison or demolish walk (`snapReachableTile` builds a scratch field from each unit's own tile, never cached).
+      On a 96x96 map a patrol order crosses 20 ms at about 50 units (40 units: 17.9 ms, 51: 21.1 ms) and a garrison at about 40
+      infantry (19: 9.5 ms; 40: 22.2 ms); on 48x48 a 54-unit patrol is 8.1 ms. No game played for the read reached that: the
+      largest side was 40 units in 24 economy rooms and 25 in 70 mission runs. Nobody outside the sim sends an order a unit: the app
+      sends one command with all the ids, the computer player group orders, and missions at most 11 uncharged builds a tick. A busy
+      M5 Pro, medians of five worlds. If armies grow toward 300 the patrol comes first (123 units: 96.6 ms on 96x96): a patrol leg
+      can be one group move, which the budget already spreads, at the price of every replay with a patrol in it.
     - **The renderer is not the obstacle.** The empty scene draws 26 more calls (131 -> 157): 12 because the ground
       and scatter chunk above 48x48, and 14 for the props the mirror added. A unit costs no more than it did. One
       frame at 300 units read 1,048 and 1,058 calls. A 64x64 map in the CI census would need its own empty-scene
