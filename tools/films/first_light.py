@@ -240,12 +240,13 @@ class Outside:
             me.from_pydata([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)], [], [(0, 1, 2, 3)])
             me.materials.append(self.soil)
             fl.add("ground", me)
-        for y, row in enumerate(self.grid["rows"]):
-            for x, c in enumerate(row):
-                if c == "r":
-                    cube("road", (3, 3, 0.03), at(x + 0.5, y + 0.5, 0.0), track)
-        for k in range(1, 40):  # the road runs on past the map
-            cube("road", (3, 3, 0.03), at(-k + 0.5, 23.5, 0.0), track)
+        # Flat sheets that throw no shadow: beside the shell's low flash an edge is a dark line across the ground.
+        road = bpy.data.meshes.new("road")
+        road.from_pydata([(-1.5, -1.5, 0), (1.5, -1.5, 0), (1.5, 1.5, 0), (-1.5, 1.5, 0)], [], [(0, 1, 2, 3)])
+        road.materials.append(track)
+        tiles = [(x, y) for y, row in enumerate(self.grid["rows"]) for x, c in enumerate(row) if c == "r"]
+        for x, y in tiles + [(-k, 23) for k in range(1, 40)]:  # the road runs on past the map
+            fl.add("road", road, Matrix.Translation(at(x + 0.5, y + 0.5, 0.006))).visible_shadow = False
         for i, (centre, obs) in enumerate(self.houses):
             on = i in lit
             if on:
