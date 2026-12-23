@@ -581,6 +581,7 @@ import {
   resetRunningGear,
   stepRunningGear,
   type RunningGearInput,
+  type RunningGearSpec,
   type RunningGearState,
 } from './units/running-gear';
 import {
@@ -775,6 +776,7 @@ import {
   type MeshDeathEnv,
 } from './units/mesh-death';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
+import { warmVehicleGear } from './units/gear-warm';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
 import type { MeshFaction } from './units/mesh-role';
@@ -11945,6 +11947,10 @@ export class ThreeRenderer implements Renderer {
         if (deathRoot) entity.root.remove(deathRoot);
         attachMeshSilhouette(entity.root, this.silhouetteMaterialFor(st.side[i]));
         if (deathRoot) entity.root.add(deathRoot);
+        // GH-3100: what this hull's first MOVE will draw, made and compiled now. AFTER the two writes above that a gear set's material
+        // is a clone of: the team variant (the mark is part of the program's key) and the silhouette stencil stamp
+        // (`markSilhouetteOccludee`, inside the attach; a clone cut before it would never mask an outline).
+        if (template.runningGear) this.warmVehicleGearPrograms(key, entity, template.runningGear);
         this.vehicleMeshEntities.set(i, entity);
         this.scene.add(entity.root);
       }
@@ -13277,6 +13283,19 @@ export class ThreeRenderer implements Renderer {
         };
       },
     ]);
+  }
+
+  /**
+   * GH-3100: at a hull's clone, makes the gear sets it will draw through once it moves (one per gear part and material, so another
+   * side's variant gets its own) and, once per template key, compiles their programs (`units/gear-warm.ts`), so the frame a hull
+   * first moves finds them cached. A set with no instance is not drawn, so a parked frame is unchanged. Every preset. The same
+   * switch as `warmVehiclePrograms`, and the legacy path only: a node boot has no `glRenderer`, makes no set here, and so its
+   * frames are untouched too.
+   */
+  private warmVehicleGearPrograms(key: string, entity: VehicleMeshEntity, spec: RunningGearSpec): void {
+    if (this.glRenderer === null || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    warmVehicleGear(this.programWarmer, key, entity, this.vehicleInstances, spec, this.viewCamera, this.scene);
   }
 
   /**

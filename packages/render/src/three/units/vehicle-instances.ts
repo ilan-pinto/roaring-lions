@@ -113,6 +113,13 @@ export function vehicleKeepsGearOnClone(entity: VehicleMeshEntity): boolean {
   return false;
 }
 
+/** GH-3100: the meshes of `entity`'s gear parts, in collection order: what a moving hull sends to a gear set (`syncVehicleParts`). */
+export function gearPartsOf(entity: VehicleMeshEntity): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  for (const part of vehiclePartsOf(entity)) if (part.gear) out.push(part.mesh);
+  return out;
+}
+
 /**
  * Hands every part back to the clone's own draw (a dying hull, a reloaded template, a torn-down renderer): `visible` as the template
  * authored it. Safe on an entity that was never collected.
@@ -376,6 +383,15 @@ export class VehicleInstances {
    */
   pushGear(source: THREE.Mesh, world: THREE.Matrix4, spec: RunningGearSpec, row: Float32Array): void {
     this.setFor(this.gearSets, source, { spec, table: this.table }).push(world, row);
+  }
+
+  /**
+   * GH-3100: the mesh of the gear set `source` will draw through once its hull moves, made now if it is not there yet. A set with
+   * no instance is not drawn (`flush`), so making one early changes no frame; it is there so its programs can be compiled before
+   * the frame that first needs them (`gear-warm.ts`).
+   */
+  gearSetMesh(source: THREE.Mesh, spec: RunningGearSpec): THREE.InstancedMesh {
+    return this.setFor(this.gearSets, source, { spec, table: this.table }).mesh;
   }
 
   /** One entity's gear row for this frame into a scratch buffer, the same one for every part it pushes. */

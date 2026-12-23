@@ -321,6 +321,42 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
     is per vehicle because three (r170, and still r186) re-uploads a standard
     material's `onBeforeCompile` uniforms only on a material change:
     `uniformsNeedUpdate` is honoured for `ShaderMaterial` alone.
+  - **Its programs are compiled at the type's first clone (GH-3100, 23 Dec
+    2026).** A moving hull's gear parts draw through GEAR sets
+    (`vehicle-instances.ts`), and neither a set nor its program existed until
+    the first hull moved, so three compiled them inside that frame: 62 to
+    75 ms on ANGLE/Metal for the first vehicle to move in a fight on Long
+    Crest (RL Old Mac), five programs. `warmVehicleGear`
+    (`units/gear-warm.ts`) now makes a hull's gear sets when the hull is
+    cloned, empty, and for the type's first hull hands them to the
+    `ProgramWarmer` the death programs use. An empty set is hidden
+    (`PartSet.flush`), so a parked frame draws what it drew. The moving hull
+    then draws through that very set, so nothing is compiled twice and
+    nothing is held on the side. Another side's variant gets its own set at
+    its own clone and a scarred hull gets one when it moves, both on the
+    type's program (a variant's colour and a scar's colour and roughness are
+    uniforms).
+    **The call must stay AFTER the two writes a gear set's material is a
+    clone of**: the team variant (the mark is part of the program's key) and
+    `attachMeshSilhouette`, which stamps the body material into the
+    silhouette stencil. A clone keeps what the material was when it was cut:
+    cut before the stamp, every moving hull stops masking outlines, and
+    neither a gate nor a golden scenario would see it (no scenario moves a
+    hull, and stencil state is not part of a program's key). The first draft
+    of this change had exactly that order; a review caught it.
+    `ThreeRenderer.gear-warm.test.ts` now holds both orders.
+    What it does not cover: a node boot (no set is made early there; legacy
+    path only, like the death warm); a type first cloned in the middle of a
+    mission, which compiles on the frame it appears, as its death programs
+    already do; and a template reload or a restored GL context, after which
+    the warmer still holds the key and the first move compiles again (the
+    death warm has the same limit). The `environment` debug layer does not
+    reach a gear clone, now or before: a set cut while the layer was on keeps
+    its environment when the layer goes off. Specs: `units/gear-warm.test.ts`
+    and `gear-warm-shipped.test.ts` count programs in three's own cache over
+    a fake GL context (all 17 shipped files with gear, own and hostile
+    variant); `ThreeRenderer.gear-warm.test.ts` is the wiring. The real frame
+    is read on Metal with the long-frame instrument, not here.
   - **Witnessed by `pnpm weight:capture -- --running-gear`**, the
     `running-gear` debug layer's A/B on moving vehicles. No gated golden
     scenario moves a vehicle. The Lavi's track barely shows from the game
