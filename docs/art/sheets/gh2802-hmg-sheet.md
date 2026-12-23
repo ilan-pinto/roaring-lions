@@ -6,6 +6,11 @@ Blender EEVEE stills of the built file, not the game's renderer. The in-game Met
 Play zoom is 15 px to the metre at zoom 1 (64 px tile, 3 m a tile). The third pass changes only the belt; its row
 from the gun's left side shows it best.
 
+## Changed after the lead's yes
+
+The march row. The walk was taking a 0.81 m step, over the plan's 0.75 m limit; it now takes 0.695 m at 150 steps a
+minute, at the same speed. Nothing else in the pictures changed.
+
 ## What changed since the first pass
 
 ![before and after](gh2802-hmg-before-after.jpg)
