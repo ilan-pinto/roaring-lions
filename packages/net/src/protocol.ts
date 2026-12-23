@@ -46,9 +46,11 @@ export const FORFEIT_MS = 60_000;
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
   'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
+  'defuse', // GH-7 S3: appended, so no existing kind moves
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
   'enterTunnel', 'vent',
+  'rally', 'assaultOrder', 'digIn', 'priorityCall', // GH-298 (officers S5, S6): rebuilt here, refused in every room by `validateCommand`
   'setupReady', 'fortify', 'unfortify', // GH-976 v2: the set-up commands, open on the wire since WP4 (a set-up room only: `validateCommand`)
 ] as const satisfies readonly Command['kind'][];
 
@@ -166,11 +168,14 @@ export type ServerMsg =
   | { t: 'error'; code: ErrorCode; build?: string };
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-/** A frame tick on the wire: an integer in 0..0x7fffffff. */
-/** A `hello`'s `from`: a whole tick no higher than 0x7fffffff. The transport applies the same rule to its own `from` option. */
+/** A frame tick on the wire: an integer in 0..0x7fffffff. A `hello`'s and a `log`'s `from`, and an `ack`'s or `hash`'s
+ *  `tick`, are held to it (GH-2595). The shape alone does not bound an ack by the match: the room clamps it to the last
+ *  minted tick (room-core's `ack`), which is what keeps a seat that acks far ahead inside the behind stall. The transport
+ *  applies the same rule to its own `from` option. */
 export const isFromTick = (v: unknown): v is number => isInt(v) && v >= 0 && v <= 0x7fffffff;
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
+const isPausesLeft = (v: unknown): v is number => isInt(v) && v >= 0 && v <= PAUSES_PER_SEAT;
 /** The most distinct unit ids one command may name (#559 F2). A seat fields a
  *  few dozen units in versus; this bounds what one message can make both
  *  sims chew on, and what the room stores, far above any real selection. */
@@ -255,6 +260,9 @@ export function cleanCommand(v: unknown): Command | null {
     case 'chargeTunnel':
     case 'enterTunnel':
       return ids === null || !isInt(c.tunnel) ? null : { kind, ids, tunnel: c.tunnel };
+    case 'defuse':
+      // GH-7 S3: the device is an index into the sim's table; whether it exists is `ownership.ts`'s.
+      return ids === null || !isInt(c.device) ? null : { kind, ids, device: c.device };
     case 'vent':
       // GH-681: the mode is one of the two words, never a default -- an order
       // that does not say whether its units come back down is refused.
@@ -276,6 +284,15 @@ export function cleanCommand(v: unknown): Command | null {
         : null;
     case 'smoke':
       return ids === null || !isInt(c.x) || !isInt(c.y) ? null : { kind, ids, x: c.x, y: c.y };
+    case 'rally':
+    case 'digIn':
+      // GH-298 (officers S5): the officer rides in its own field, never `ids`; an `ids` sent with it is dropped.
+      return isInt(c.officer) ? { kind, officer: c.officer } : null;
+    case 'assaultOrder': {
+      if (!isInt(c.officer)) return null;
+      const squads = cleanIds(c.squads);
+      return squads === null ? null : { kind, officer: c.officer, squads };
+    }
     case 'setStance': {
       if (ids === null) return null;
       if (c.stance === 'patrol') {
@@ -315,6 +332,9 @@ export function cleanCommand(v: unknown): Command | null {
       return isInt(c.side) && isSupportKind(c.support) && isInt(c.x) && isInt(c.y)
         ? { kind, side: c.side, support: c.support, x: c.x, y: c.y }
         : null;
+    case 'priorityCall':
+      // GH-298 (officers S6): the fires officer's call, a `support` with no kind to name.
+      return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
     case 'construct':
     case 'cancelConstruct':
       // The sim's own field-works orders (GH-277) never travel: a client sends
@@ -380,8 +400,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       const cmd = isInt(m.seq) ? cleanCommand(m.cmd) : null;
       return cmd !== null && isInt(m.seq) ? { t: 'cmd', seq: m.seq, cmd } : null;
     }
-    case 'ack': return isInt(m.tick) ? { t: 'ack', tick: m.tick } : null;
-    case 'hash': return isInt(m.tick) && isInt(m.h) ? { t: 'hash', tick: m.tick, h: m.h } : null;
+    case 'ack': return isFromTick(m.tick) ? { t: 'ack', tick: m.tick } : null;
+    case 'hash': return isFromTick(m.tick) && isInt(m.h) ? { t: 'hash', tick: m.tick, h: m.h } : null;
     case 'bye': return { t: 'bye' };
     case 'pause': return { t: 'pause' };
     case 'resume': return { t: 'resume' };
@@ -503,7 +523,8 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       return isInt(m.part) && isInt(m.parts) && m.part >= 0 && m.part < m.parts
         ? { t: 'log', config: c, frames: m.frames, part: m.part, parts: m.parts, ...from } : null;
     }
-    case 'paused': return isSeat(m.seat) && isInt(m.remainingMs) && Array.isArray(m.pausesLeft) && m.pausesLeft.length === 2 && m.pausesLeft.every(isInt)
+    // GH-2595: bounded as `dropped` is: the room clamps both figures (`pausedMsg`), so nothing it sends is refused.
+    case 'paused': return isSeat(m.seat) && isInt(m.remainingMs) && m.remainingMs >= 0 && Array.isArray(m.pausesLeft) && m.pausesLeft.length === 2 && m.pausesLeft.every(isPausesLeft)
       ? { t: 'paused', seat: m.seat, remainingMs: m.remainingMs, pausesLeft: [m.pausesLeft[0], m.pausesLeft[1]] } : null;
     case 'cmdRefused': return { t: 'cmdRefused' };
     case 'chat': return isSeat(m.seat) && isStr(m.text) ? { t: 'chat', seat: m.seat, text: m.text } : null;

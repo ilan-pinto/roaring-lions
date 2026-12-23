@@ -1,3 +1,4 @@
+import { MAX_DEVICES } from './devices';
 import { FORMATION_ROWS, MAX_EVAC_POINTS, MAX_PATROL_WAYPOINTS, MAX_SITES } from './tuning';
 
 // The snapshot schema (net sim snapshot, stage 1, Task 2): the ONE table that
@@ -426,6 +427,46 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // `buildMatchWorld`); the two clocks are state, written by `stepAirOnly` every tick the rule is on and folded into hash() only then.
   { name: 'airOnlyGrace', cls: 'config', kind: SCALAR },
   { name: 'airOnlySince', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
+  // GH-7 S1 (mission-declared explosive devices), APPENDED. The registered device types are config (rebuilt by the setup that
+  // registers them, like `unitTypes`); the table, its count, the per-device random stream and the `devLive` hash latch are
+  // state. The stream is a plain typed column (not an `Rng`), so it is an ordinary typed row. Encoded even when empty, so the
+  // format pin moves by exactly these rows.
+  { name: 'deviceTypes', cls: 'config', kind: obj('array') },
+  { name: 'dvAlive', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvX', cls: 'state', kind: typed('Int32Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvY', cls: 'state', kind: typed('Int32Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvType', cls: 'state', kind: typed('Int16Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvOwner', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_DEVICES }) },
+  { name: 'dvCount', cls: 'state', kind: SCALAR },
+  { name: 'dvRng', cls: 'state', kind: typed('Uint32Array', { fixed: MAX_DEVICES }) },
+  { name: 'devLive', cls: 'state', kind: SCALAR },
+  // GH-7 S2 (the device contact ladder), APPENDED: each side's confidence and contact state on each device.
+  { name: 'dvContact', cls: 'state', kind: typed('Int32Array', { fixed: 2 * MAX_DEVICES }) },
+  { name: 'dvContactState', cls: 'state', kind: typed('Uint8Array', { fixed: 2 * MAX_DEVICES }) },
+  // GH-7 S3 (the defuse order), APPENDED: the device each unit is ordered to defuse (-1 none) and its clock.
+  { name: 'defuseOrder', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'defuseTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  // GH-298 (officers, build plan GH-2796 S3), APPENDED: every sim property of the officer work, S3 to S7, at once, so the
+  // schema digest and the save epoch move once (the lead's D1). Fourteen per-unit `state` columns (the six officer aura
+  // columns, two order slots a unit of charges and cooldowns, the S5 timers and dig-in, and a fallen man's officer), the
+  // `officerLive` latch (state), and S4's `firstEngager` (scratch: refilled at the head of stepCombat before any read).
+  // The state rows are encoded even when no officer exists, so the format pin moves by exactly these rows.
+  { name: 'auraSuppDecay', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'auraRoutTicks', cls: 'state', kind: typed('Int16Array', 'capacity') },
+  { name: 'auraDistribute', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'auraWorkRate', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'auraBuildRate', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'auraSigMult', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'ordCharges', cls: 'state', kind: typed('Uint8Array', { capacityTimes: 2 }) },
+  { name: 'ordCooldown', cls: 'state', kind: typed('Int32Array', { capacityTimes: 2 }) },
+  { name: 'sigBoostUntil', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'assaultUntil', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'recoverUntil', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'digSettle', cls: 'state', kind: typed('Int16Array', 'capacity') },
+  { name: 'dugIn', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'bornOfOfficer', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'firstEngager', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'officerLive', cls: 'state', kind: SCALAR },
   // GH-2779 (the field-build budget), APPENDED. The tick's spent cells, all callers' and per side, are zeroed at the top of every tick
   // before anything reads them: scratch. The deferred slot-field lists (per side key: first, last, count; per unit: next, tile, domain,
   // anchor) carry a group order's unbuilt slot fields across ticks: state, encoded even when empty, so the format pin moves by exactly

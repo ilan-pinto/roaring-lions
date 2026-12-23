@@ -7,7 +7,7 @@ import { lastOf, makeQueue, T0 } from './test-kit';
 
 async function run(n: number, o: { windowMs?: number; until?: number; started?: boolean } = {}) {
   const windowMs = o.windowMs ?? 60_000;
-  const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
+  const q = await makeQueue({ env: { ROOM_DAY_CAP: '9999', ROOM_DAY_OPEN_CAP: '9999', ROOM_DAY_PUBLIC_CAP: '9999' } });
   q.rooms.setEvery(o.started === true ? { started: true } : { over: true });
   const waiting: Awaited<ReturnType<typeof q.join>>[] = [];
   for (let i = 0; i < n; i++) {

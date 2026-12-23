@@ -49,6 +49,12 @@ into `art/meshes/`, the encoder mirrors it into `assets/meshes/`, and any other
 order ships a stale stride. Same shape, and the same rule, as `pnpm wreck:meshes`
 for vehicles.
 
+**No embedded image carries a colour profile (GH-3007).** Three squads re-exported on 21-22 Dec 2026 shipped a 480-byte
+sRGB ICC profile in their JPEG: Blender 5.3.0's glTF exporter writes one, 5.2.0's does not (same test file). Chrome for Testing 159.0.8154.6, started plainly, refuses to decode it and the unit draws
+untextured, while Playwright's headless Chromium, which CI uses, decodes it, so no capture saw it. `encode:meshes` takes a
+profile out of the source and the shipped file (`tools/src/meshes/image-profile.ts`; lossless, no pixel is re-encoded), its
+`--check` fails on a source that has one, and `validate:meshes` reads both trees (`check_image_profiles`).
+
 - **The motion pass (5 Oct) owns how infantry hold, kneel, stand and step**
   (`tools/src/meshes/motion/`, contract v5). Four things a later change will get
   wrong. **It refuses a file it has already been through** (`extras.rl_motion`):
@@ -69,7 +75,10 @@ for vehicles.
   its own path to its slot (`units/squad-rig.ts`), the kneel is read through
   `stanceOf(i)` (`units/stance.ts`, #402's `brace`/`braceTicks`,
   feature-detected), and recoil is a spine kick after the mixer, one figure
-  per shot. Gates: `mesh_hold.test.ts` (hands on the weapon, eye on the bore)
+  per shot. **What turns a bone after the mixer takes the turn off again before the
+  next update** (`keepClean`, `putBackClean`, GH-3037): three writes a bone only
+  when its clip's value changed, so on a paused frame, or on a head no kneel clip
+  keys, the kicks and leans piled up and the man span. Gates: `mesh_hold.test.ts` (hands on the weapon, eye on the bore)
   and `mesh_gait.test.ts`.
 - **Nothing a living team draws is under the ground** (ground-fix and
   ground-debt, 6 Oct; `motion/ground.ts`, `motion/carry.ts`). Every rigged
@@ -1090,7 +1099,7 @@ What read those arrays later, and where each now gets it:
 |---|---|
 | culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
 | a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
-| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test), plus its own vertices' moments, for the axis of a rifle or a bare forearm (GH-2960). |
 | the infantry kit | merged into the geometry at template build, before the hold. |
 | `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
 
@@ -1170,3 +1179,188 @@ One consequence worth knowing: a body's culling sphere is now the template's bin
 clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 for a clone posed at its idle clip (measured in
 `mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
 visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).
+
+## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
+
+The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the
+Meshy source is not in the tree: `tools/units/sarim_rifles_gear.py` starts from `git show 13f667ff:art/meshes/sarim_rifles.glb`
+(the pre-motion file, `rl_motion.base`), always, so a rebuild is the whole chain and nothing is edited post hoc:
+
+    python3 tools/units/sarim_rifles_gear.py      # needs numpy + Pillow; writes the pre-motion art/meshes/sarim_rifles.glb
+    pnpm motion:meshes -- --id=sarim_rifles --base=13f667ff+sarim-gear
+    pnpm gait:meshes -- --id=sarim_rifles
+    pnpm encode:meshes
+    blender -b -P tools/units/save_sarim_rifles_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=sarim_rifles
+
+- ONE gear mesh: the rifle's `sling` (role `webbing`, 33 triangles a man), bound to the joint the rifle is on in the pre-motion file.
+  `MotionTeam.sling` (teams.ts) makes the motion pass rebind it to the weapon bone with the rifle (`apply-hold.ts`, which throws if
+  the count is wrong or a `sling` mesh meets a team with no flag) and keep it out of the hand (`handPoint(..., ignoreSling)`; `kit.py`'s
+  gloves are `webbing` on the forearm too, so the exclusion is per team). Two gates: `mesh_gait.test.ts` "the sarim_rifles sling rides
+  the rifle" (the dominant joint of every `webbing` vertex is `<man>_weapon`) and `mesh_rescue.test.ts` "the rifle sling is not the hand".
+- Everything else is PAINT on the body's own 2048 x 1024 atlas, UVs untouched: the Meshy plate carrier recoloured, its whole footprint, to
+  the olive ramp at its own luminance (so the MOLLE rows and slots stay), four magazine pockets and two 38 mm harness straps painted on
+  it. The importer weighted the back panel and the shoulder pads to the UPPER-ARM bones, so the footprint is by geometry (spine
+  triangles in the band, upper-arm triangles by their texel, the neck column only for its pads' orange); the keffiyeh drape is left.
+  The sling's one colour is a 16 px block in the atlas's black gutter, found by `find_gutter` (an 8 px margin clear of every island).
+- Why no belt, yoke or strap GEOMETRY (the reviews measured them): a belt on the pelvis floated 36 mm off the spine-bound hem at rest
+  (55 idle, 74 pinned) with the shirt through it, and the bake has its own belt; a yoke plate on the spine floated 38 mm or sank 26 mm
+  into the upper-arm-bound back panel; a strap over the shoulder floated 17.8 mm (bar 15) over the torn neck drape, and trimmed to the
+  bar it was patches. Paint cannot float. A thin "strap" or "belt" needs a body whose surface is one bone's.
+- The sling rides the rifle, so it takes the rifle's own dip in `fall` and `fallAlt`: the only `BACK_GEAR_UNDER` debt (GH-2658).
+- No hip bottle or satchel: a hip item clashed 5 to 32 mm and sat 8 to 141 mm under the ground in `fall`.
+- The three height builds are deferred: `crew_builds.check_team` refuses the plan's table (every man is under its 5% rule).
+
+Mask ownership (GH-2690 round 3): the carrier recolour only writes texels the carrier owns. `paint_body` builds an `others` mask from every triangle of every body mesh that is not a carrier triangle (corner texels included, since the importer's 72-triangle joint balls, the fists and elbows, pin their uvs to one texel) and restores them from the bake; `joint_ball_triangles` drops those balls from the carrier sets (two shoulder balls are spine-bound). A post-condition raises if any owned-elsewhere texel moved. The orange tips at the shoulders are keffiyeh-drape texels (hiding the keffiyeh mesh removes them), untouched.
+
+## Combat Engineers' firing-cable reel, apron, plate bag and forward fall (GH-2694, 20 Dec 2026, 0 credits)
+
+Numbers: `docs/superpowers/specs/2026-12-17-engineer-reel-apron-bag-numbers.md` (the lead's ruling of 20 Dec: Plan B, a graft on the shipped model,
+G1 forward fall, no Meshy). The Meshy source is gone, so the source is the importer's own scene, `art/src/units/demo_squad.blend`, which this change
+SAVES with its edits (never a GLB without its `.blend`). The chain, each step on the file the last wrote:
+
+    blender -b art/src/units/demo_squad.blend --python tools/units/demo_squad_reel.py -- art/meshes/demo_squad.glb --save   # G1 clips, the reel, rl_hands/rl_skinned stamped on the scene
+    pnpm motion:meshes -- --id=demo_squad --base=demo_squad.blend+reel
+    pnpm gait:meshes -- --id=demo_squad
+    blender -b -P tools/units/export_infantry_kit.py -- --team demo_squad ; pnpm kit:meshes -- --teams ; pnpm encode:meshes
+    blender -b -P tools/render_unit_portraits.py -- --only=demo_squad
+
+- **Reel.** `kit.cable_spool` (`metal`, 40 triangles, a 0.52 m octagon on edge) is replaced by a `webbing` mesh of 284 triangles: a CTS 100/200 m reel
+  at 1.00x (flange 0.300, 3 mm flanges 0.125 apart, drum 0.130, cable to 0.270, a U frame 0.175 deep of 20 mm square tubes with the handle over the top,
+  two 25 mm straps over the yoke), worn FLAT (axis fore-aft), rigid weight 1 on `demo_a_spine` (the lead's ruling of 20 Dec: it first hung on
+  demo_b's pelvis), centre 1.26 m up and 0.200 m across (disc y 1.11-1.41, z 0.05-0.35, all on the carrier), tilted 7.5 degrees top-back, nearest points 11 mm (carrier, radio
+  pouch), 12 (arm, `fall`), 48 (yoke); the straps run from the handle forward over the yoke to its top front. demo_a's plate bag has no drag handle (`Team.reel_figure`): the reel hangs over it. Every face is pinned to one of the team's five texels (olive.2 flanges, olive.3 rims and straps, shadow.0 cable (one dark tone, 21 Dec),
+  shadow.0 frame): no texture, no new material, draw calls unchanged. `inf_kit_parts.TEAMS["demo_squad"].prims`/`bank_prims`
+  say `webbing` (not `metal`), so the kit's fit and census see it as body.
+- **Forward fall (G1).** `mocap.CAPTURED["demo_squad"]["death_from"] = {"fall": "fallAlt"}`: `fall` and `wreck` are the Yahalom engineer capture's forward fall
+  (`mocap.build_deaths`). The back gear then lies ABOVE the ground (reel +189 / +403 mm in `fall` / `wreck`, radio pack +242 / +507; the Opus review reads the reel +197 / +403); what is left under is the plate bag's
+  front edge in `fall` alone (-7.9 / -8.7) and the CARBINE: `WEAPON_UNDER` rows re-pinned, the sheet's D7. The corpse does NOT lie on it: in `wreck` the carbine stands muzzle-down beside the head,
+  32.9° / 34.5° from horizontal (demo_a / demo_b), its top 360 / 368 mm above the ground, 0.53 m (horizontally) from the spine joint and 0.68-0.69 m from the pelvis (measured 22 Dec 2026, GH-2883).
+- **Apron and bag.** `tools/units/inf_kit_demo_detail.py` adds real geometry to the fitted v7 shells of the ONE team whose row sets `break_up`; the shared
+  v7 parts are untouched. Rays onto the shell give every surface point. Apron: shield cut (0.24 to 0.13 wide) by moving each vertex ALONG the shell to its
+  narrower lateral coordinate (a plain lateral scale slid the wings into the thigh: demo_a kneelIn `groin_thigh` 92 against the ceiling 84), 15 mm binding
+  3 mm proud, a 0.20 x 0.035 flap with a fold groove, 2 x 3 slots, two tie loops (406 triangles, `DEMO_PART_TRIS` groin 440). Bag: a 15 mm binding up the
+  sides and along the hem (an OPEN U, `BAG_SIDE_RUN` 0.14 m under the collar: the sheet's closed ring put 4-8 forearm and upper-arm edges over demo_a's pierce
+  ceilings, so its top run and upper sides are dropped), a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the
+  0.345 m bag has no room for real PALS gaps), a loop panel, a back drag handle. Rule the pierce ratchet taught: a part added on a shell must not add pierce
+  edges, and the cause is rarely the thick part: bisect by switching features off, never by thinning them.
+- **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
+  the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
+  in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
+- **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises and rests there: in `wreck` the
+  pelvis joint is 286 / 311 mm above the ground (demo_a / demo_b) and the torso's underside (body vertices on the pelvis, spine and hips) 148 / 156 mm. NOTHING holds
+  him up: the kit under the torso (carrier, groin, battle belt, pouches) sits between it and the ground, and everything but the carbine and the boots stays at least
+  72 / 80 mm up (the lowest is the left hand). The only things at or under the ground are the left boot's toe (0 mm) and the carbine, which stands beside the head,
+  0.53 m from the spine joint, not under him (measured 22 Dec 2026, GH-2883; the earlier text here said he was "propped on his toes and on the carbine"). The hover
+  is the capture's pose. The carbine's depths (`WEAPON_UNDER`: foregrip -75 / -67, suppressor -158 / -147, weapon -67 / -78 mm) are its own muzzle-down stance.
+  The Yahalom corpse does the same, so it is the capture, not this team's graft.
+- **Re-pinned on the lead's ruling of 20 Dec (GH-1573, not the new parts):** `mesh_hand_holds` demo_b firing floor 0.14 to 0.12 (reads 0.1250; the
+  instrument counts weapon surface within 8 mm of the palm and at his own sculpted grip there is little: the old 0.15 was a fist 21 mm off his grip);
+  pierce demo_b kneelIn upperarm 74 to 76 and kneelOut forearm 33 to 34.
+
+## Yahalom Engineers die forward only (GH-2800, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
+
+`yahalom_squad`'s `fall` is the engineer capture's forward fall and `wreck` its last frame (`mocap.CAPTURED["yahalom_squad"]`: `death_from={"fall": "fallAlt"}`, `drop_alt=True`, which
+`build_deaths` honours by building no `fallAlt`/`wreckAlt` pair). With no `wreckAlt` in the file, `pickDeathClips` names `fall`/`wreck` for every entity: no runtime change, no other
+team's bytes or pick moves. The chain, on the saved scene (`art/src/units/yahalom_squad.blend` now carries the forward clips and the importer's `rl_hands`/`rl_gear`/`rl_skinned`):
+
+    RL_BLEND_SOURCE_ROOT=$PWD blender -b art/src/units/yahalom_squad.blend --python tools/units/yahalom_forward_fall.py -- art/meshes/yahalom_squad.glb --shipped <the old art GLB> --save
+    pnpm motion:meshes -- --id=yahalom_squad --base="working tree"      # with the Nov-18 tooling, see below
+    pnpm gait:meshes -- --id=yahalom_squad
+    blender -b -P tools/units/export_infantry_kit.py -- --team yahalom_squad ; pnpm kit:meshes -- --teams ; pnpm encode:meshes
+    PATH=<venv>:$PATH blender -b -P tools/render_unit_portraits.py -- --only=yahalom_squad     # needs PIL
+
+`yahalom_squad` is not in `ELBOW_FIGURES`. **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/{apply-hold,hands,hold,kneel,teams}.ts`,
+swapped in for the two runs and put back), so every living clip and `down` is byte-identical to what shipped (the 12 clips compared accessor by accessor: only `fall` and `wreck` differ). Re-running
+the CURRENT motion pass on yahalom would also bring yah_b to his own sculpted grip (GH-1573, the `PENDING_REBUILD` row, which therefore stays) and move his arms in every living clip: it read
+13 pierce rows over their ceilings (`test_inf_kit_pierce.py`: yah_b upper/forearm/hand, up to +20 edges), his support fist 0.1022 against floors of 0.12 / 0.12 / 0.11 and 2 gear samples in `move`
+(`launcher_clearance.test.ts`, ruled 0). Those are the lead's to rule with the GH-1573 rebuild of yahalom; GH-2800 does not take them. Pre-kit encode 1,529,300 B, with the kit 1,606,140 B (the same +76,840 B as before).
+Back gear: only the carrier's FRONT plate is under the ground, mid-fall (-8.1 / -7.3 mm); the rifle and
+suppressor still dip, -6.5 (lpvo) to -186 mm (suppressor), in `fall` and `wreck`. The carbine is NOT under the body: on the corpse it stands muzzle-down about 0.4 m to the side of the head, 33-35° from horizontal, its top 366 / 348 mm above the ground (yah_a / yah_b) (measured 22 Dec 2026 for GH-2883, the same way as the Rifle Squad's below). Against the old backward fall the weapon sits 10-39 mm DEEPER, on the corpse too (suppressor -152.6/-154.7 -> -163.1/-186.1, weapon_light -13/-19 -> -40/-58); only the buried part is hidden, by the ground. The GH-2694 pelvis hover now comes with every Yahalom death, not half: in `wreck` the pelvis joint rests 306 / 287 mm up (yah_a / yah_b), the torso's underside 155 / 148 mm, and nothing holds it there: the kit under the torso stays at least 78 / 71 mm up, and the only things at or under the ground are the left boot's toe and the carbine beside the head, 0.53 m from the spine joint (measured 22 Dec 2026). The hover is the capture's pose, not a prop on the carbine. Both teams that die forward (yahalom_squad, demo_squad) share one capture, so every corpse of either matches; a second forward capture is the way to restore variety. inf_squad's radio-kit burials (GH-2658) are the next follow-up.
+
+## Militia Cell base gear (GH-2799, 21 Dec 2026, Route B, 0 Meshy credits)
+
+Same method as the Sarim Rifles gear above, on `militia_cell`'s own binding:
+
+    python3 tools/units/militia_cell_gear.py      # numpy + Pillow; writes the pre-motion art/meshes/militia_cell.glb from `git show 13f667ff:`
+    pnpm motion:meshes -- --id=militia_cell --base=13f667ff+militia-gear
+    pnpm gait:meshes -- --id=militia_cell
+    pnpm encode:meshes
+    blender -b -P tools/units/save_militia_cell_blend.py ; blender -b -P tools/render_unit_portraits.py -- --only=militia_cell
+
+- The carrier is recoloured to `ramps.dust[5]` (#806032, faded dust-brown) at its own luminance, with the sibling's painted rig, as coded: four magazine pockets (flaps, stitching, a gunmetal[3] toggle) and two 38 mm shoulder harness straps, front and back (no pouch pair, no cross-strap); the sling
+  is `ramps.dust[5]` too. `dust[4]` (#96703C) was tried first and failed `mesh_fragments.test.ts` G2 (5-triangle pieces on `mil0_spine`, Lab 56/10/38, 6.7 from the KDF claw literal
+  (54, 16, 40)): the carrier tone must stay more than 10 deltaE from the claw literals.
+- The militia's CORPSE (`death_root`, 554 triangles a man) samples 75,643 texels of the carrier's footprint (the sibling's file shares 0 such texels with a corpse). Those texels
+  are not another part's, so the ownership mask treats them by a looser texel test (`CARRIER_CORPSE_SAT`, `CARRIER_CORPSE_DARK`) instead of excluding them (excluding them left 40% of the
+  living carrier unpainted) or forcing them (the dead man's non-carrier texels would move). The post-condition now covers `others | keep_corpse`.
+- **The "33 triangles a man" in the GH-2690 notes is a log artefact** (`nt // 9`). A sling is 100 triangles a man (sarim_rifles 300 for 3 men, militia_cell 200 for 2; 200 vertices a man).
+- `wreck` scale-hides the rifle with the living men, so the sling reads nothing there: `BACK_GEAR['militia_cell.glb'].undrawnIn = ['wreck']`. `down` keeps the dropped rifle and the sling at or above the ground. No debt line.
+- The gear script's guards (GH-2799 review): it LOGS the texels its clamp undid (7,945, the grown edge of a painted triangle) and fails above `SPILL_CEILING` 8,200, because the clamp
+  itself hides a paint that spills onto a fist; and its post-condition compares the finished atlas with the bake after the last write (pin blocks, which deliberately take a pinned
+  texel's own colour, are skipped).
+
+## The Rifle Squad dies forward only (GH-2883, 21 Dec 2026, 0 credits; part of GH-1572, risk R6)
+
+`inf_squad`'s `fall` is the Sarim capture's forward `fallAlt` and `wreck` its last frame (the lead's ruling A of the three options: the sarim capture, three separate
+performances f0/f1/f2, against the engineer capture, whose two figures would have given f2 a copy of f0). The three are separate in the FALL only: all three
+figures end in the same corpse pose (the pelvis, spine, head and thigh quaternions are equal at the last frame), so the three `wreck` bodies lie alike, as
+`sarim_rifles`' `fallAlt` and the old backward fall did. `mocap.CAPTURED["inf_squad"]`: `clips["fallAlt"]=("sarim_rifles", (f0, f1, f2))`,
+`death_from={"fall": "fallAlt"}`, `drop_alt=True`: no `fallAlt`/`wreckAlt` in the file, so `pickDeathClips` names `fall`/`wreck` for every entity and no other team's bytes or pick move
+(`inf_grenadier` and `mortar_team` have their own rows and are untouched; a sha256 sweep of the other 352 GLBs under `art/meshes` and `assets/meshes` is identical to dev). The chain, on the saved
+scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and the stamped `rl_hands`/`rl_skinned`):
+
+    RL_BLEND_SOURCE_ROOT=$PWD blender -b art/src/units/inf_squad.blend --python tools/units/inf_squad_forward_fall.py -- <scratch.glb> --shipped <the old art GLB> --save
+    pnpm motion:meshes -- --id=inf_squad --in=<scratch.glb> --out=art/meshes/inf_squad.glb --base="working tree"      # the Nov-18 tooling, see below
+    pnpm gait:meshes -- --id=inf_squad
+    pnpm kit:meshes -- --teams --id=inf_squad ; pnpm encode:meshes
+    blender -b -P tools/render_unit_portraits.py -- --only=inf_squad
+
+- **No hands pass, no elbow pass, no kit re-export.** The file already carries `rl_hands` (base `skinned-import`: the hands pass would refuse it) and `inf_squad` is not in `ELBOW_FIGURES`
+  (`elbow-pass.ts`). The shipped kit source `art/parts/inf_kit/inf_squad.glb` grafts without a stale refusal (its `rl_kit_base` hash still matches, the live accessors being byte-identical).
+- **The motion and gait passes were run on the Nov-18 tooling** (`git show 1a1852fa8:` of `motion-pass.ts`, `gait-pass.ts` and `motion/*`, swapped in and put back; cmp identical to dev afterwards), as GH-2800
+  did. The CURRENT motion pass on this scene moves f1 and f2's arms, hands and weapon in every living clip (the GH-1573 `PENDING_REBUILD` rows, f1 5.76 mm and f2 24.56 mm): left to the lead's GH-1573 rebuild. With the Nov-18
+  tooling a control build (no death change) reproduced all 11 clips of the shipped file accessor by accessor, 0 differing; the real build's ACCESSORS differ in `fall` and `wreck` only (`down`, `fire`, `idle`, `kneel`, `kneelIn`, `kneelOut`, `move`, `moveFire`, `pinned`: 0).
+  The file is not otherwise byte-identical: the base-colour JPEG was re-encoded on the way through Blender (559,296 -> 559,877 B, an sRGB ICC profile and 72 dpi added), with identical
+  decoded pixels (2048 x 2048, max channel delta 0).
+- **Back gear: every line clears.** In `fall` and `wreck` the radio pack (+344 / +435 mm), panel (+349 / +450), whips (+266 / +269), pouches (+475 / +569), carriers (+34 to +65) and throat and yoke all read above the ground.
+  The 15 `BACK_GEAR_UNDER` lines (fall: whip_long -408.0 ... wreck: f2 pouch -48.4) are deleted, none left, the table is 10 lines.
+- **The weapon gets deeper (named, not fixed; GH-1572). It is NOT hidden under the body:** in `wreck`, and at the end of `fall`, each man's rifle stands muzzle-down in the ground beside his head, about 0.41-0.43 m to the side of the line from his pelvis to his head and level with, or just past, the head, 61-69° from horizontal (f0 69.4°, f1 65.0°, f2 61.3°; the long axis of the `weapon` mesh's vertices). Its top is 403 / 388 / 427 mm above the ground (f0 / f1 / f2) and its bottom -402 / -402 / -362 mm (the suppressor's tip -542 / -545 / -493). Only the buried part is hidden, by the ground; above it a standing rifle shows beside each corpse (seen from straight above, 20-28% of its above-ground vertices have any of the man's own geometry over them within 5 cm). Measured 22 Dec 2026 on these bytes with `mesh_gait.ts`'s own `readGlb`/`nodeWorlds`/`skinPoint` (a scratch script, not committed; its `weapon` minima reproduce the `WEAPON_UNDER` lines to 0.1 mm). The depths: Rifle -259..-287 -> -362..-402 mm, suppressor -365..-403 -> -493..-545, foregrip -256..-294, laser_box -233..-282, lpvo -268..-319, weapon_light -289..-335. The red_dot
+  is NEW debt only in `wreck`, the body at rest (f0 -35, f1 -39 mm; it was clear on the corpse, +31..+65). In `fall` it IMPROVED, from -146..-162 to -35 / -39, and f2 is now clear
+  (+9 mm). 40 `WEAPON_UNDER` lines, up from 39 (92 in the table). The Yahalom and the Engineers made the same kind of trade, but this one is 3-4 times larger: there the weapon went
+  10-39 mm deeper, here the rifle goes 100-115 mm deeper and the suppressor 127-142 mm.
+- **Variety.** Both teams that die forward on the engineer capture (yahalom_squad, demo_squad) share it; the Rifle Squad now shares the Sarim capture's `fallAlt` with `sarim_rifles`' alternate death. No third forward capture exists in `art/mocap`.
+- **The skinned f1 pilot** shows no new tearing: max 14.9 / p99.9 4.0 (the backward fall: 22.0 / 6.8), where each number is a unitless RATIO, an edge's length at the clip's
+  last frame over its length at the clip's FIRST frame (not the bind pose), over the three men's `uniform` mesh. It was a scratch measurement (a Blender script, not committed, its output not kept), so treat it as indicative; the footprint table does not move (idle is byte-identical;
+  `inf_squad` 0.64) and the garage plate is not re-shot here (the manager's go).
+- **The `ragdoll` golden scenario will move.** It stands two `inf_squad` teams (`tools/src/golden-diff/baseline.ts`, the `ragdoll` entry at line 2102), and each ragdoll starts
+  from the `fall` clip sampled at 0.20 s (`HANDOFF_MS`, `packages/render/src/three/physics/ragdoll-rig.ts` line 32; the clip is picked at line 229). At 0.20 s the pelvis
+  (the pelvis joint to the spine joint) is 41.0 / 39.4 / 36.8° from vertical (f0 / f1 / f2; the clip's first frame is already 33.8°, standing in `idle` 9.0-9.8°), and the
+  trunk (pelvis joint to neck joint) 27.3 / 26.3 / 23.1°. It needs a CI bless, with the lead looking at the picture. **That bless approves the ragdoll, not the corpse.**
+  The scenario draws only ragdolls (one at physics rest, one 0.2 s into its fall), never the animated `wreck` pose. Ragdolls are live on `medium` (8 at once) and `high`
+  (16) since GH-1400 (`RAGDOLL_PRESETS_LIVE = true` in `packages/render/src/three/preset-live.ts`, the lead's ruling of 18 Nov, PR 1566, applied in `ThreeRenderer`'s
+  constructor; `quality.ts`'s table still reads 0 on every preset and its comment says so, but the renderer overrides it). On `low`, and for every death past the cap, a
+  player sees the animated `fall` and the `wreck` corpse, rifle standing beside the head, and no gated picture shows that.
+- **Depths no gate checks (ungated, named for GH-1572).** The below-ground census (`measureLowestVertex`) reads living clips only, and in the death clips only the back
+  gear (`BACK_GEAR`, spine-bound parts) and the weapon (`WEAPON_UNDER`) are gated. Read the readers' way (every key and midpoint, kit parts by name, the hand as the
+  `uniform` vertices whose dominant joint is `hand_L`), mm, worst over `fall` (time) and on the corpse (`wreck`):
+  - `groin` (pelvis): -150.0 (f0, 1.63 s), -93.8 (f1, 1.71 s), -55.3 (f2, 1.79 s); corpse -53.7 (f0), -24.6 (f1), f2 clear (+32).
+  - `battle_belt` (pelvis): -88.1 (f0), -62.6 (f1), -20.6 (f2), mid-fall; corpse -7.9 (f0), f1 and f2 clear.
+  - NVG (head): `nvg_bino` -36.0 / -39.3 / -18.3 and `nvg_mono` -25.0 / -28.3 / -7.3, worst AT REST (2.2-2.4 s, held into `wreck`), not mid-fall.
+  - left hand (`uniform`, `hand_L`): corpse -29.6 (f0), -38.9 (f1), -7.0 (f2).
+  - smaller: the body (`uniform`) -14.6 / -15.0 / -5.6 mid-fall, f1's `helmet_cover` -4.5 at rest, the boots -3.3 to -3.4 mid-fall.
+- **Reference photos, all PARTIAL (none shows a worn ruck on a man face-down; about 20 pages checked):**
+  [prone and crawling under a full combat load](https://www.dvidshub.net/image/8893342/soldiers-conquer-25-meter-high-crawl-combat-gear-during-epfa-al-tanf-garrison) (10th Mountain, 25 m high crawl in body armour, SSG Fred Brown, 12 Feb 2025);
+  [low crawl to cover in full combat gear](https://www.dvidshub.net/image/9638850/stay-low-move-fast-reacting-contact) (Best Squad lane, Steven Roussel, 18 Apr 2026);
+  [prone on the elbows, high crawl](https://www.dvidshub.net/image/9630640/combat-field-test-trial-run) (Combat Field Test, SGT Aaron Troutman, 31 Mar 2026);
+  [high crawl during a ruck march](https://www.dvidshub.net/image/8331679/meddac-b-leader-validation-exercise) (whether the crawler wears the ruck is not stated; Sgt. Emma Roberts, 8 Apr 2024);
+  [the pack's form, a radio rucksack with its antenna, worn standing](https://www.dvidshub.net/image/4288395) (Wolfhound direction-finding training, SSG Armando Limon, 2018).
+
+### How the dead rest: the resting gate (GH-3014, part of GH-2961 and GH-1572)
+
+`tools/src/mesh_gait.test.ts` ("how the dead rest") reads, in every `fall`, `fallAlt`, `wreck` and `wreckAlt` clip on disk, the
+four things the sink gates above cannot see: the rifle's top at the corpse's rest (limit 200 mm), the rifle's float (limit 20 mm),
+the `uniform` mesh's float (limit 30 mm) and what sinks at the groin plate, battle belt, night-vision sets and left hand (limit 0).
+Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 39 lines, `WEAPON_REST_FLOATING` 12, `BODY_FLOATING` 15,
+`KIT_SINK_UNDER` 37; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
+The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
+The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".

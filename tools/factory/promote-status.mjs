@@ -11,8 +11,9 @@
 //   2. from each PR's BODY, the issues it closes: a closing keyword and the issue, `Closes GH-1822` (the PR template's
 //      line) or `Fixes #1822`. A title mention is NOT used: titles also name parents ("R4-F1 of GH-559"), and closing a
 //      parent epic because a child shipped would be wrong;
-//   3. each such issue not already done gets status:done, loses status:in-progress and status:in-dev, is closed as completed, and gets one
-//      comment naming the PR and the commit that reached main.
+//   3. each such issue not already done, and marked as in work (status:in-progress, status:in-dev or any factory work
+//      label), gets status:done, loses those labels, is closed as completed, and gets one comment naming the PR and the
+//      commit that reached main.
 //
 // A PR that reached main but closes no issue is LISTED in the run summary, never guessed at, so a missed flip is visible;
 // where its title names an issue, the summary names it too, for a flip by hand. Measured on the 51 PRs on dev before the
@@ -108,11 +109,12 @@ export function planFlip(prs, issues) {
       if (removeWork.length || removeInProgress || removeInDev) flip.push({ issue: n, prs: from, close: false, removeInProgress, removeInDev, removeWork });
       else skipped.push({ issue: n, why: 'already done' });
     }
-    // Only an issue the factory marked in progress is flipped (steward review of PR 1865): a PR body edited after the merge
+    // Only an issue the factory marked as in work is flipped (steward review of PR 1865): a PR body edited after the merge
     // can then name only an issue that was already in work. `status:done` but still open is a partial earlier run, finished.
-    // An issue merged to dev carries status:in-dev in place of status:in-progress (dev-status.mjs); either marks it as in work.
-    else if (!issue.labels.includes(IN_PROGRESS) && !issue.labels.includes(IN_DEV) && !issue.labels.includes(DONE))
-      skipped.push({ issue: n, why: `not ${IN_PROGRESS} or ${IN_DEV} (flip by hand if it should be done)` });
+    // An issue merged to dev carries status:in-dev in place of status:in-progress (dev-status.mjs); either marks it as in
+    // work, and so does any factory work label (GH-2959: a slice labelled factory:building alone never left in progress).
+    else if (!issue.labels.includes(IN_PROGRESS) && !issue.labels.includes(IN_DEV) && !issue.labels.includes(DONE) && workLabelsOf(issue.labels).length === 0)
+      skipped.push({ issue: n, why: `no factory work label and not ${IN_PROGRESS} or ${IN_DEV} (flip by hand if it should be done)` });
     else flip.push({ issue: n, prs: from, close: issue.state !== 'closed', removeInProgress: issue.labels.includes(IN_PROGRESS), removeInDev: issue.labels.includes(IN_DEV), removeWork: workLabelsOf(issue.labels) });
   }
   return { flip, unlinked: unlinked.sort((a, b) => a.pr - b.pr), skipped };

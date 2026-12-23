@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["Anti-tank teams no longer ignore a stunned D9 Dov or ambulance when an enemy building is in reach."]
+}

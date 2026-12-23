@@ -80,8 +80,11 @@ import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
+import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
+import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
+import { intelTagFailures, tagKilledFailures } from './validate_tags.mjs';
 import {
   buildableOwnerFailures,
   fieldWorksCarrierReport,
@@ -239,6 +242,8 @@ const schemas = {
   // (the T-wall's `wall_tone`/`wall_self_lit`), so every field it named
   // was a comment.
   structure: loadJson(join(ROOT, 'data/schemas/structure.schema.json')),
+  // GH-7 S4: explosive device types (data/devices.json), placed by a mission's `devices` block.
+  device: loadJson(join(ROOT, 'data/schemas/device.schema.json')),
   doctrine: loadJson(join(ROOT, 'data/schemas/doctrine.schema.json')),
   doctrinePick: loadJson(join(ROOT, 'data/schemas/doctrine_pick.schema.json')),
   versus: loadJson(join(ROOT, 'data/schemas/versus_rules.schema.json')),
@@ -269,7 +274,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.cosmetic && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.cosmetic && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps && schemas.device
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -305,6 +310,7 @@ if (
     chatFilter: ajv.compile(schemas.chatFilter),
     releaseNotes: ajv.compile(schemas.releaseNotes),
     deploySteps: ajv.compile(schemas.deploySteps),
+    device: ajv.compile(schemas.device),
   };
   checked += validateDir(join(ROOT, 'data/units'), validators.unit, 'unit.schema');
   checked += validateDir(join(ROOT, 'data/missions'), validators.mission, 'mission.schema');
@@ -341,6 +347,7 @@ if (
   checked += validateFile(join(ROOT, 'data/front/menu_diorama.json'), validators.diorama, 'diorama.schema');
   checked += validateFile(join(ROOT, 'data/hints/first_use.json'), validators.hints, 'first_use_hints.schema');
   checked += validateFile(join(ROOT, 'data/structures.json'), validators.structure, 'structure.schema');
+  checked += validateFile(join(ROOT, 'data/devices.json'), validators.device, 'device.schema');
   checked += validateFile(join(ROOT, 'data/coupons.json'), validators.coupons, 'coupons.schema');
   checked += validateFile(join(ROOT, 'data/avatars/presets.json'), validators.avatarPresets, 'avatar_presets.schema');
   checked += validateFile(join(ROOT, 'data/accounts/min_win_seconds.json'), validators.minWin, 'min_win_seconds.schema');
@@ -405,6 +412,8 @@ if (
 // down (data/structures.json sanity, map row legality) also uses these — do
 // not re-declare them there.
 const structureCatalogue = loadJson(join(ROOT, 'data/structures.json'));
+// GH-7 S4: the explosive device types a mission's `devices` block names (data/devices.json).
+const deviceCatalogue = loadJson(join(ROOT, 'data/devices.json'));
 const structureSymbols = new Map(
   Object.entries(structureCatalogue?.types ?? {}).map(([id, spec]) => [spec.symbol, id])
 );
@@ -477,6 +486,12 @@ const garrisonableSymbols = new Set(
       failures.push(...upgradeTierFailures(rel(file), u, unitHasPath));
     }
   }
+  // GH-7 S4: the device catalogue's own rules: the id is the key, the munition class exists, and every defuse carrier
+  // stops short of every type's trigger radius (tools/validate_devices.mjs, rule T3: GH-7 S3's note 1).
+  if (deviceCatalogue) {
+    const munitionClasses = new Set(Object.keys(loadJson(join(ROOT, 'data/vfx/munitions.json'))?.classes ?? {}));
+    failures.push(...deviceTypeFailures(deviceCatalogue, unitsById.values(), munitionClasses, 'data/devices.json'));
+  }
   for (const file of jsonFilesIn(join(ROOT, 'data/missions'))) {
     const mi = loadJson(file);
     if (!mi) continue;
@@ -494,6 +509,7 @@ const garrisonableSymbols = new Set(
     }
     const markerNames = new Set(Object.keys(map.markers ?? {}));
     const zoneNames = new Set(Object.keys(map.zones ?? {}));
+    failures.push(...officerSlotFailures(mi, map, new Set(structureSymbols.keys()), rel(file))); // GH-298, rules 4 and 5
     const tunnelsById = new Map((map.tunnels ?? []).map((t) => [t.id, t]));
     const hasAbility = (unitId, ability) =>
       (unitsById.get(unitId)?.abilities ?? []).includes(ability);
@@ -873,7 +889,6 @@ const garrisonableSymbols = new Set(
     // needs its role. Left to runtime these throw mid-mission, which means the
     // failure surfaces in a playtest rather than in CI.
     const declaredGroups = new Set();
-    const declaredTags = new Set();
     const walkPlacements = (node, visit) => {
       if (Array.isArray(node)) {
         for (const v of node) walkPlacements(v, visit);
@@ -884,7 +899,6 @@ const garrisonableSymbols = new Set(
     };
     walkPlacements(mi, (pl) => {
       if (pl.group) declaredGroups.add(pl.group);
-      if (pl.tag) declaredTags.add(pl.tag);
       if (pl.in_tunnel !== undefined) {
         const route = tunnelsById.get(pl.in_tunnel);
         if (!route) {
@@ -993,17 +1007,9 @@ const garrisonableSymbols = new Set(
         );
       }
     });
-    // A mission that declares it consumes intel but tags nothing is a no-op: the
-    // requirement reads a list that can never match anything it spawns. Invisible in
-    // play, which is the whole failure the carry-over spine exists to remove.
-    const consumesIntel = (mi.ledger?.requires ?? []).includes('intel.marked_positions');
-    const producesIntel = (mi.ledger?.produces ?? []).includes('intel.marked_positions');
-    if ((consumesIntel || producesIntel) && declaredTags.size === 0) {
-      failures.push(
-        `${rel(file)}: declares intel.marked_positions in its ledger contract but no ` +
-          `placement carries a "tag" — nothing can be marked or matched`
-      );
-    }
+    // The tags a trigger or the ledger names (a `tag_killed` nothing can satisfy, an intel contract with nothing to mark):
+    // tools/validate_tags.mjs.
+    failures.push(...tagKilledFailures(mi, rel(file)), ...intelTagFailures(mi, rel(file)));
     // The grade is written only where the contract asks for it (`checkEnd`'s produce
     // loop), so a campaign mission that omits the key is ungraded forever and the
     // board's stars read 0 with every test green -- exactly how this shipped. The rule
@@ -1096,6 +1102,9 @@ const garrisonableSymbols = new Set(
     // GH-1438 E13 (b): no ground side-0 unit starts within 4.5 tiles of a civilian, a muster marker or a gate
     // centre. This is the AUTHORED spread; the laid-out reading is tools/src/validate_force_to_gate.test.ts.
     failures.push(...authoredForceToGateFailures(mi, map, structureCatalogue?.types, unitsById, rel(file)));
+    // GH-7 S4: a mission's explosive devices: a known type on an open tile inside the map, clear of the start, a defuse
+    // carrier fielded, at most 16, and a tag of their own. tools/validate_devices.mjs.
+    failures.push(...deviceFailures(mi, map, structureCatalogue?.types, deviceCatalogue?.types, unitsById, rel(file)));
     // GH-1438 E13 (a): a civilian muster is outside every evacuate_before zone. (c): on a mission with a gate, a muster's
     // crowd cannot walk to the refuge with every gate shut. tools/validate_muster.mjs.
     failures.push(...musterZoneFailures(mi, map, rel(file)));
@@ -1708,6 +1717,20 @@ const garrisonableSymbols = new Set(
   const en = loadJson(join(ROOT, 'packages/app/src/i18n/en.json')) ?? {};
   const unitFiles = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
   failures.push(...validateBranches(unitFiles, { en }));
+}
+
+// --- field commanders (GH-298, build plan GH-2796 S1): the rules the unit schema cannot hold -------
+// Until the officer types land in data/units (plan S9) no shipped unit is an officer, so rules 1-3 find nothing
+// here; tools/src/officers_staged.test.ts runs the same functions over the staged officers. The non-officer
+// rules (no orders, service or officer aura fields without an `officer` block) apply to every shipped unit now.
+{
+  const unitDocs = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));
+  for (const { file, doc } of unitDocs) failures.push(...officerUnitFailures(doc, file));
+  failures.push(...assaultOrderOwnerFailures(unitDocs));
+  const officerIds = officerIdsOf(unitDocs.map((u) => u.doc));
+  for (const dir of ['data/missions', 'data/doctrines', 'data/versus']) {
+    for (const file of jsonFilesIn(join(ROOT, dir))) failures.push(...officerNamedFailures(loadJson(file), officerIds, rel(file)));
+  }
 }
 
 // --- chat word lists (GH-1417 S2): provenance, licence record and tiers -------

@@ -65,6 +65,9 @@ export interface WsTransportHooks {
   onAdvisor?(from: 'human' | 'advisor', a: AdvisorMsg): void;
   /** The advisor scope each seat has seated, or null (N4a). */
   onAdvisors?(present: [AdvisorScope | null, AdvisorScope | null]): void;
+  /** Frames arrived and are held for `take` (a `frame`, or a reconnect's `log`): GH-2958's hidden-tab driver runs them from here,
+   *  since a hidden tab gets no animation frames. Called after the transport's own state is updated; never for a gap. */
+  onFrame?(): void;
 }
 
 type Stalled = Extract<TransportStatus, { kind: 'stalled' }>;
@@ -327,12 +330,14 @@ export class WsTransport implements MatchTransport {
         // A report sent while the link was down was lost with it: the room has
         // this seat back now, and keeps only a seat's first report anyway.
         if (this.overTick !== null && this.overResult !== null) this.send({ t: 'over', tick: this.overTick, result: this.overResult });
+        this.hooks.onFrame?.();
         return;
       case 'frame': {
         const r = this.clock.push({ tick: msg.tick, cmds: msg.cmds });
         if (r === 'gap') { this.sock?.close(); return; }   // the reconnect fetches the log
         // A pause outlasts the frames in flight: only the room's `resume` ends it.
         if (this.stalled === null && this.st.kind !== 'paused') this.st = { kind: 'live', behind: this.clock.behind() };
+        this.hooks.onFrame?.();
         return;
       }
       case 'stall': {

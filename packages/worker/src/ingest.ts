@@ -1,6 +1,6 @@
 import { isTelemetryEvent, type TelemetryEvent } from '@lions/data/telemetry';
 import type { D1Like, D1Stmt, Env } from './d1';
-import { bump, ipKey, ipSecret } from './rate-day';
+import { bump, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
 import { readCapped } from './read-capped';
 import { errorSummary } from './match/error-summary';
 
@@ -36,7 +36,7 @@ export async function handleIngest(req: Request, env: Env, now: number): Promise
     if (req.method !== 'POST' || !originAllowed(req, env)) return NO_CONTENT();
     const ip = req.headers.get('cf-connecting-ip');
     if (env.INGEST_LIMIT && ip) {
-      const { success } = await env.INGEST_LIMIT.limit({ key: ip }); // held in memory by the binding, never stored
+      const { success } = await env.INGEST_LIMIT.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906); held in memory by the binding, never stored
       if (!success) return NO_CONTENT();
     }
     // M5: reject on the declared size before reading the body at all, so an

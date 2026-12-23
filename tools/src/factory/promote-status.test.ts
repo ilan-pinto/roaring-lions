@@ -67,11 +67,20 @@ describe('planFlip', () => {
       [{ number: 10, body: 'Closes GH-1 and closes GH-2' }],
       new Map<number, IssueNow>([
         [1, { number: 1, state: 'closed', labels: [IN_PROGRESS] }],
-        [2, open(2, ['factory:in-review'])],
+        [2, open(2, ['factory:triaged', 'lock:main-ts'])],
       ])
     );
     expect(plan.flip).toEqual([{ issue: 1, prs: [10], close: false, removeInProgress: true, removeInDev: false, removeWork: [] }]);
-    expect(plan.skipped).toEqual([{ issue: 2, why: 'not status:in-progress or status:in-dev (flip by hand if it should be done)' }]);
+    expect(plan.skipped).toEqual([{ issue: 2, why: 'no factory work label and not status:in-progress or status:in-dev (flip by hand if it should be done)' }]);
+  });
+  // GH-2959: the same slice label alone, at the promotion.
+  it('flips and closes an open issue that carries factory:building alone; one with no work label stays skipped', () => {
+    const plan = planFlip(
+      [{ number: 41, body: 'Closes GH-12. Closes GH-13' }],
+      new Map<number, IssueNow>([[12, open(12, ['factory:building'])], [13, open(13, ['factory:ruled'])]])
+    );
+    expect(plan.flip).toEqual([{ issue: 12, prs: [41], close: true, removeInProgress: false, removeInDev: false, removeWork: ['factory:building'] }]);
+    expect(plan.skipped.map((s) => s.issue)).toEqual([13]);
   });
   it('flips an issue merged to dev (status:in-dev), removing that label', () => {
     const plan = planFlip([{ number: 40, body: 'Closes GH-11' }], new Map<number, IssueNow>([[11, open(11, ['status:in-dev'])]]));

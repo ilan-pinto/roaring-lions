@@ -267,6 +267,12 @@ describe("the room's real spawn: buildMatchWorld (GH-1360 S4, review of PR 1893)
 //
 // GH-2678 (the lead's ruling of 17 Dec on PR 1915: the band stays 0.60): with VEHICLE_TO_INFANTRY_GAP at 2 (GH-1360 S5b) the GH-2023 table read 62.5% / 55.7% here, so the
 // table was re-authored again (the second Kornet line two tiles further out, dy 6..12): 50.0% / 55.7% on seedOf(0..191). The held-out block is now seedOf(76000..).
+//
+// GH-2786 (the lead's ruling of 20 Dec on PR 2756: ship the GH-2750 D9 rule, re-tune this cell after it): with Sarim's Kornets now shooting KDF's unarmed D9, which
+// the probe's attack-move walks out ahead of the halted armour, the GH-2678 table read 63.5% / 62.5% here, held for one PR as a named exemption. The table was
+// re-authored again (the first Kornet line one tile further out, the rear cluster one tile back, the whole table one tile along the line): 54.2% / 50.5% on
+// seedOf(0..191), and the exemption is gone. The held-out block is now seedOf(97000..). The reasoning and the reads on other blocks are on
+// `VERSUS_SARIM_TEL_MARUM`.
 // ---------------------------------------------------------------------------------------------------------------------
 describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const SEEDS = 24;
@@ -276,6 +282,7 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
   const BAND_LOW = 0.4;
   // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2) moved this cell KDF-friendly: the GH-2023 table read 62.5% (kdf/sarim) / 55.7% (sarim/kdf) here. The lead kept the band at 0.60
   // (17 Dec, on PR 1915), so GH-2678 re-authored the table instead (the second Kornet line two tiles further out): it reads KDF 50.0% (96 of 192) / 55.7% (107 of 192) on this block.
+  // GH-2750 moved it out again (63.5% / 62.5%, held as GH-2786's named exemption on PR 2756); GH-2786's table reads 54.2% (104 of 192) / 50.5% (97 of 192) here.
   const BAND_HIGH = 0.6;
   const TABLE_SEEDS = 192;
   function kdfShare(map: MapId, arrangement: readonly [Faction, Faction], seeds: number = SEEDS): number {

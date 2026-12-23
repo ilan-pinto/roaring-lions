@@ -102,6 +102,7 @@ import {
   versusModes,
   flagBlockOf,
   structures,
+  deviceTypes,
 } from '@lions/data';
 // B6-6: no map or mission JSON is on the entry chunk. The manifest above answers every synchronous question (names, the
 // board's objectives and ledger contracts); a map or a mission loads by id, through `importWithRetry`, where a screen needs it.
@@ -145,6 +146,8 @@ import { clock as missionClock, showDebrief, type DebriefCoins, type DebriefCred
 import { campaignComplete, closingExchange } from './campaign-close';
 import { ratingPrompt, type RatingPrompt } from './ui/feedback-prompt';
 import { browserFeedbackSession, type FeedbackSession, type SessionNote } from './feedback/session';
+import { fitReportLines } from './feedback/report';
+import { reportOnce } from './feedback/report-once';
 import { collectContext, type ContextInput } from './feedback/context';
 import { installErrorRing, recentErrors } from './feedback/errors';
 import { holdDraft, readDraft } from './feedback/draft';
@@ -218,6 +221,7 @@ import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInter
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
 import { frameLoopFrozen, setFrameLoopFrozen } from './frame-freeze';
+import { consoleStep, type StepOptions } from './console-step';
 import {
   alertNotice,
   CivilianFeed,
@@ -324,6 +328,7 @@ import type * as SandboxSarim from './sandbox-sarim';
 import { OfflineMatchGone, dropOffline, isOfflineTransport } from './net/offline-slot';
 import { blockedOrderNotes, dockHeld, escapeOpensPause, hudExit, matchLeaveCopy, ordersWait, pauseEndClosesMenu, quitHref, roomExitCopy, roomOrderSink, roomPauseCall, surrenderCopy, surrenderOffered } from './net/room-pause';
 import { CatchUpQuiet, roomTickCap, tickCostEma, INITIAL_TICK_COST_MS } from './net/catch-up';
+import { HiddenFrames } from './net/hidden-frames';
 import { safeStorage as safeStorageLike } from './telemetry/identity';
 import { accountsEnabled } from './account/enabled';
 import { readBinding } from './account/binding';
@@ -363,6 +368,7 @@ import {
 import { reloadMenuHref, routes } from './shell/links';
 import { versusRoutes } from './shell/versus-routes';
 import { loadSeat } from './net/ticket-store';
+import { pauseOffersReport, reportOfferOf } from './net/report-target';
 import { pickJsonFile } from './pick-file';
 import { campaignWorldJson, demoCut, setWebDemo, webDemoActive, WEB_DEMO_OPEN } from './shell/demo-cut';
 import { gateDemoRoutes } from './shell/demo-routes';
@@ -1502,6 +1508,9 @@ async function main(): Promise<void> {
       const { armOfflineMatch } = await importWithRetry(() => import('./net/offline-match'));
       return armOfflineMatch({
         ...req,
+        // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the Store specials this player owns (single-player view: earned or
+        // bought with coins) join their camp menu in this offline match against the computer, and in no room.
+        owned: accountState().boughtUnits,
         computerName: t('versus.cpu.callsign'),
         build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
         seed: crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff,
@@ -2683,6 +2692,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // an INDEX into this table). Config, not state: it moves no hash until a formation is ordered. A versus room's
     // `buildMatchWorld` registered the same table already, so only the other worlds do it here.
     for (const f of formations) sim.addFormationType(f);
+    // GH-7 S4: the explosive device types, in `deviceTypes`' own order (a placed device's type is an INDEX into this
+    // table), before `MissionRuntime.start()` places a mission's `devices`. Config, not state: it moves no hash until a
+    // device is placed. No versus room places one (the design's rule 6), so only these worlds register them.
+    for (const d of deviceTypes) sim.addDeviceType(d);
   }
 
   // Which ROE reasons have already been narrated, so the advice attached to a
@@ -3243,17 +3256,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       }
     );
   };
-  // The wreck half of every building this map stands, started after the
-  // first frame. Failing is survivable in the strongest sense available
-  // here: the type simply keeps the procedural wreck `updateStructures`
-  // is already drawing for it, so the warning is the whole cost.
-  const wreckMeshLoader = (structureId: string): void => {
+  // The wreck half of a building type this map stands, started by the
+  // renderer at the first hit on the type (GH-2190). Failing is survivable:
+  // the type's dead buildings draw their collapse rubble and no wreck mesh, so
+  // the warning is the whole cost. Resolves when the load has landed or
+  // failed, never rejects: the renderer waits on it to release a building
+  // held standing.
+  const wreckMeshLoader = (structureId: string): Promise<void> => {
     const files = BUILDING_MESHES[structureId];
-    // The longest-latency load in the boot -- 9.6 MiB of collapsed masonry
-    // that nobody is waiting for -- and therefore the one most likely to
-    // land after a leave.
-    if (disposed || !files) return;
-    three.loadBuildingWreckMesh(structureId, meshUrl(files.wreck)).catch((err: unknown) => {
+    // The longest-latency load in the level -- 9.6 MiB of collapsed masonry
+    // across a map's types -- and therefore the one most likely to land after
+    // a leave.
+    if (disposed || !files) return Promise.resolve();
+    return three.loadBuildingWreckMesh(structureId, meshUrl(files.wreck)).catch((err: unknown) => {
       if (disposed) return;
       console.warn(`[lions] building wreck mesh FAILED for ${structureId}:`, err);
       failedMesh.push(`${structureId}_wreck`);
@@ -3620,6 +3635,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   if (chatFilterLoad !== null) await rk().untilLoadedOrAborted(chatFilterLoad, req.signal);
   if (req.signal.aborted) abandon('left while the chat filter loaded');
   if (resolvedMission) {
+    // GH-298 (officers S7): the officer this run was sent in with. The deploy screen offers none yet (officers S10), so today only
+    // a save or a replay can carry one, and the runtime it is restored onto must be built with him.
+    const officer = replay !== undefined ? replay.inputs.officer : (resumed?.inputs.officer ?? null);
     try {
       // One ledger for the runtime and the loadout (GH-254), so the roster
       // draw telemetry reports can never read a different pool than the one
@@ -3640,6 +3658,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         ledger: sentLedger,
         loaned: loanedForce,
         loanedReinforce,
+        officer,
         unitInfo: (id) => {
           const u = (units as Record<string, (typeof units)[keyof typeof units] | undefined>)[id];
           if (!u || u.faction !== 'kdf') return null;
@@ -3659,7 +3678,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // it is assigned only inside the deploy screen's callback.
       const picks = deploySelection as DeploySelection | null;
       // GH-1395 slice 2 (D10): the amendment ids are a start input, so Save and quit carries them and a resume rebuilds the amended mission.
-      startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments }) ?? null;
+      startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments, officer }) ?? null;
       // GH-2104: the same descriptor, plus the sim's seed and this build, is the header of the replay of this mission.
       if (sk !== null && startInputs !== null && typeof startInputs === 'object' && !Array.isArray(startInputs) && resumed === null && !replaying && !isTutorialMission) {
         missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim });
@@ -3751,22 +3770,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
   }
 
-  // The art the game may still need but nobody is waiting for -- a mesh
-  // vehicle's wreck sprite, a deferred buildable's billboard fallback, and
-  // every BUILDING WRECK mesh -- starts two frames after deploy, so the first
-  // picture the player sees is not competing with 40 PNG decodes and 9.6 MiB
-  // of collapsed masonry. Deliberately after `loading.done()`, not between the
-  // two waits like the deferred unit meshes: a briefing is read for seconds
-  // and a wreck is minutes away, so nothing is lost by waiting.
-  //
-  // It fails soft and cannot draw a hole: a wreck mesh that is still in
-  // flight leaves `buildingMeshWreckTemplates` without the type,
-  // which is exactly the state in which `updateStructures` keeps drawing the
-  // procedural wreck -- see `loadBuildingWreckMesh`'s own doc comment.
+  // The art the game may still need but nobody is waiting for starts two
+  // frames after deploy, so the first picture the player sees is not
+  // competing with it. Deliberately after `loading.done()`, not between the
+  // two waits like the deferred unit meshes: a briefing is read for seconds,
+  // so nothing is lost by waiting.
   const afterFirstFrame: Array<() => void> = [];
-  afterFirstFrame.push(() => {
-    for (const id of meshPlan.buildings) wreckMeshLoader(id);
-  });
+  // GH-2190 (the lead's ruling, 20 Dec): the wreck meshes no longer load here. Each type's loads at the first hit on it (or its
+  // first death, for a building killed from untouched), and a dead building keeps its standing clone under the cloud until it
+  // lands. A type nobody hits never loads its wreck, which is the memory this saves. Handed over at once: a hit can come on the
+  // first tick.
+  three.deferBuildingWreckMeshes(meshPlan.buildings, wreckMeshLoader);
   // GH-748: the fire-support aircraft -- the Peten gunship over a barrage and
   // the strike jet over an air strike. Not units, so not in the roster plan.
   // 1.8 MiB together, fetched on every boot (the sandbox included, which
@@ -4445,11 +4459,34 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  this one's own echoed back -- go to the HUD feed. The feed sets
    *  `innerHTML`, so the callsign and the text both go through `chatFeedLine`,
    *  which escapes them. */
+  /** GH-2911: whom a Report names, a PUBLIC match's other seat (`net/report-target.ts`), or null. Read here, before the chat, because the
+   *  chat offers Report too (GH-2249) and the block reads the same id; `openReport` below opens the one dialog. */
+  const reportOffer = reportOfferOf({ reportTarget: match.reportTarget, seat: netSeat, spectating });
+  /** GH-2249 (GH-2920 part 2, the lead's ruling of 22 Dec): one report per match, for every entry. */
+  const reportSent = reportOnce();
+  /** GH-2249: a seat's member public id, for the persistent block: the lobby's labels (the hand-over), else the report target the
+   *  connect step kept for the other seat of a public match (GH-2919's reload path). A reload of a FRIEND room keeps no id, so a block
+   *  cannot recognise the member until the next room (disclosed in the PR). */
+  const seatPublicId = (seat: Seat): string | null =>
+    match.labels?.[seat]?.publicId ?? (reportOffer !== null && seat === reportOffer.peer ? reportOffer.target : null);
   const chatInbox = room !== null && netConfig !== null && !spectating
-    ? rk().inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat)
+    ? rk().inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat, {
+        blocks: rk().browserBlockList(),
+        publicIdOf: seatPublicId,
+      })
     : null;
   const netChat = room !== null && netConfig !== null && !spectating && chatInbox !== null && netSeat !== null
-    ? new (rk().NetChat)(document.body, { send: (text) => room.chat(text), sendQuick: (id) => room.quick(id), nameOf: (seat) => seatName(seat), inbox: chatInbox, peer: netSeat === 0 ? 1 : 0 })
+    ? new (rk().NetChat)(document.body, {
+        send: (text) => room.chat(text),
+        sendQuick: (id) => room.quick(id),
+        // GH-2948: a public room drops typed lines (GH-687), so its chat builds no text input.
+        ...(match.publicRoom === true ? { quickOnly: true } : {}),
+        nameOf: (seat) => seatName(seat),
+        inbox: chatInbox,
+        peer: netSeat === 0 ? 1 : 0,
+        // GH-2249: Report from the chat, with the room's last lines; only where a Report is offered at all.
+        ...(reportOffer !== null ? { report: () => openReport?.(true), reportState: reportSent } : {}),
+      })
     : null;
   if (netChat !== null) onDispose(() => netChat.dispose());
   // GH-2719: a seat that waited in its own lobby (a reload) brings what that lobby said of chat; a handed-over seat's inbox has it.
@@ -4631,6 +4668,43 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       map: mapId,
       tick: sim.tickCount,
     };
+  };
+  /** GH-2911: Report the other player, in a PUBLIC match only (`match.reportTarget`, `net/report-target.ts`: this tab's stored seat
+   *  says the casual queue gave it, and the other seat is a member). The pause menu and the end panel offer it, and the dialog
+   *  (`ui/report-dialog.ts`) stacks over either; `closeOpenDialog()` in this battlefield's teardown takes it down. Null in a friend
+   *  room, against the computer, in the campaign and for a spectator: no control is drawn (`reportOfferOf`). A send outlives the
+   *  dialog (the match's end closes it) but not this screen: `req.signal` aborts it. */
+  /** GH-2249: from the chat (`fromChat`), the report carries the room's last lines, taken ONCE as the dialog opens: what it shows is
+   *  what every send and retry carries. From the pause menu or the end panel it carries none. Either way a report the server stored
+   *  mutes the reported seat for the rest of the room (the chat-safety design's automatic mute). */
+  const openReport = reportOffer === null ? null : (fromChat = false): void => {
+    // One on its way, or sent already: the entries are disabled and open nothing; this is the one place that holds it.
+    if (reportSent.busy()) return;
+    closeOpenDialog();
+    const peer = reportOffer.peer;
+    const snap = fromChat && chatInbox !== null ? chatInbox.snapshot() : null;
+    const fit = snap === null ? null : fitReportLines(snap.lines, peer, snap.shown);
+    const lines = fit === null || fit.lines.length === 0 ? null : fit;
+    rk().reportDialog(document.body, {
+      name: seatName(peer),
+      ...(netSeat !== null ? { ownName: seatName(netSeat) } : {}),
+      ...(lines !== null ? { lines: { preview: lines.lines.map((z) => ({ by: z.line.by, shown: z.shown })), dropped: lines.dropped } } : {}),
+      // The wait: from Send until the answer, no entry opens another report, even after this dialog was closed (its send is not
+      // aborted by a close) or the match ended over it. A stored report ends it as sent; anything else leaves Report open again.
+      send: async (reason, note, signal) => {
+        if (!reportSent.begin()) return { kind: 'aborted' };
+        let stored = false;
+        try {
+          const r = await fb.report({ publicId: reportOffer.target, reason, note, ...(lines !== null ? { lines: lines.lines.map((z) => z.line) } : {}) }, { signal });
+          stored = r.kind === 'sent';
+          return r;
+        } finally {
+          reportSent.settle(stored);
+        }
+      },
+      onSent: () => chatInbox?.setMuted(peer, true),
+      signal: req.signal,
+    });
   };
   /** The pause menu's Quit, confirmed. Same wording as the HUD's own "leave
    *  the mission" confirm (hud.ts's leaveBtn) -- both ask the identical
@@ -4835,6 +4909,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // An ended or voided match cannot be given up (N1b task 10): Quit,
       // which leaves, stands in for Surrender.
       ...(surrenderOffered(r.status()) ? { onSurrender } : {}),
+      // GH-2911: a public match's Report (never on a desync's report form).
+      ...(openReport !== null && pauseOffersReport(reportOffer, report) ? { onReport: () => openReport(), reportState: reportSent } : {}),
       ...(call.note ? { pauseNote: t('pause.noPausesLeft') } : {}),
     });
   };
@@ -7656,10 +7732,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         }
       : {}),
   };
-  const stepFrames = (maxTicks: number): number => {
+  const stepFrames = (maxTicks: number, hidden = false): number => {
     // What is still waiting behind the first tick of this batch: the room's
-    // backlog (a rejoin's log), nothing in single-player.
-    catchUpQuiet.begin(room?.behind() ?? 0);
+    // backlog (a rejoin's log), nothing in single-player. A batch run while the
+    // tab is hidden (GH-2958) is quiet throughout: nobody is there to see or hear it.
+    catchUpQuiet.begin(room?.behind() ?? 0, hidden);
     const { ran, dropped } = runFramesWith(frameStep, maxTicks, roomDigestAbsent);
     if (dropped > 0) console.warn(`[net] dropped ${dropped} command(s) naming units this seat does not command (tick ${sim.tickCount})`);
     return ran;
@@ -7759,6 +7836,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
       ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
+      // GH-2911: a public match's Report, from the end panel too.
+      ...(openReport !== null ? { report: () => openReport(), reportState: reportSent } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },
@@ -7773,6 +7852,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // Seeded with a nominal 60 fps frame, which is exactly what Pixi's ticker
   // reported before its first update.
   let lastFrameMs = 1000 / 60;
+
+  // The console's stepping pair (`console-step.ts`): `__lions.step(n[, { paint: false }])` and `__lions.paint(alpha, dtMs)`.
+  const consoleSteps = consoleStep({
+    stepFrames,
+    frame: (alpha, dtMs) => renderer.frame(alpha, dtMs),
+    lastFrameMs: () => lastFrameMs,
+    tickCount: () => sim.tickCount,
+  });
 
   // Dev hook: deterministic headless stepping from the console
   // (`__lions.step(1200)` fast-forwards a minute of battle).
@@ -7804,13 +7891,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // `net()` instead: hashes agreed, stalls, reconnects (`net/net-report.ts`).
       ...(netSeat === null
         ? {
-            step: (n: number) => {
+            step: (n: number, opts?: StepOptions) => {
               // H3: a tool never sees a half transition, and `step(n)` is
               // still n ticks from the end state.
               endIntro();
-              stepFrames(n);
-              renderer.frame(1, lastFrameMs);
-              return sim.tickCount;
+              return consoleSteps.step(n, opts);
+            },
+            // GH-1419 (the trailer's frame-stepped capture, `console-step.ts`): one frame at a chosen alpha and frame time,
+            // after `step(n, { paint: false })`. Presentation only; absent in a room like `step` itself.
+            paint: (alpha: number, dtMs: number) => {
+              endIntro();
+              return consoleSteps.paint(alpha, dtMs);
             },
           }
         : { net: () => rk().netReport(transport, netSeat, netConfig, sim.tickCount, { rejoin: settled?.rejoin ?? null, snapshot: producer?.stats() ?? null }) }),
@@ -7892,6 +7983,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       /** GH-1741: resolves `true` once the insignia's distance field has replaced its placeholder, `false` if its load failed
        *  (`Renderer.insigniaReady`). The golden-baseline capture awaits it before it settles; nothing at boot does. */
       insigniaReady: () => renderer.insigniaReady(),
+      /** GH-2190: every building wreck loaded (`Renderer.wrecksReady`); the golden-baseline capture awaits it beside the insignia. */
+      wrecksReady: () => renderer.wrecksReady(),
 
       /** E6 (GH-274) chunk C: what the beam batch was handed last frame for laser carrier `id`'s weapon
        *  `slot` (look numbers and both ends), or null - read off the batch's inputs (`Renderer.beamDrawn`),
@@ -8254,6 +8347,28 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  compares this frame's with. */
   let roomStatusSeen: TransportStatus = room?.status() ?? { kind: 'local' };
   let telFrameAt = 0;
+  /** One batch of the room's frames, from the frame loop or, while the tab is hidden, from the frame's own arrival (GH-2958):
+   *  the room's frames are the only clock (R33) either way. `hidden` runs the batch quiet and the caller draws nothing. */
+  const runRoomFrames = (now: number, hidden: boolean): void => {
+    const t0 = performance.now();
+    // A spectated game stops at the arena's cap tick, as the arena's own players do.
+    const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind());
+    // GH-2104: a replayed mission stops where the recording does, as a spectated game stops at the arena's cap.
+    const cap = replay?.capTicks ?? spectate?.capTicks;
+    const ran = stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)), hidden);
+    if (ran > 0) {
+      lastTickAt = now;
+      tickCostMs = tickCostEma(tickCostMs, (performance.now() - t0) / ran);
+    }
+    // N1b task 10 (R-B11): the sim's own result shows at once; a room's
+    // surrender or leave only once the drain has nothing left to run.
+    if (replay !== undefined && sim.tickCount >= replay.capTicks) endReplay();
+    if (versusRoom) {
+      const result = rk().matchResult(matchDecided?.result ?? null, roomEnding, ran === 0);
+      if (result !== null) showMatchEnd(result);
+      else if (spectate !== undefined && sim.tickCount >= spectate.capTicks) endSpectate('cap');
+    }
+  };
   const loop = (): void => {
     rafId = requestAnimationFrame(loop);
     // GH-943 P0: the harness's frame-loop freeze (`frame-freeze.ts`). The loop keeps re-arming through the NATIVE rAF, runs no
@@ -8299,24 +8414,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         }
       }
     } else if (netEnd === null) {
-      const t0 = performance.now();
-      // A spectated game stops at the arena's cap tick, as the arena's own players do.
-      const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind());
-      // GH-2104: a replayed mission stops where the recording does, as a spectated game stops at the arena's cap.
-      const cap = replay?.capTicks ?? spectate?.capTicks;
-      const ran = stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)));
-      if (ran > 0) {
-        lastTickAt = now;
-        tickCostMs = tickCostEma(tickCostMs, (performance.now() - t0) / ran);
-      }
-      // N1b task 10 (R-B11): the sim's own result shows at once; a room's
-      // surrender or leave only once the drain has nothing left to run.
-      if (replay !== undefined && sim.tickCount >= replay.capTicks) endReplay();
-      if (versusRoom) {
-        const result = rk().matchResult(matchDecided?.result ?? null, roomEnding, ran === 0);
-        if (result !== null) showMatchEnd(result);
-        else if (spectate !== undefined && sim.tickCount >= spectate.capTicks) endSpectate('cap');
-      }
+      runRoomFrames(now, false);
     }
     if (netEnd === null) netScore?.update(rk().scoreOf(sim));
     if (netEnd === null && netPoints !== null) { const pv = pointsViewNow(); if (pv !== null) netPoints.update(pv); }
@@ -8445,6 +8543,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     updateHover();
   };
   rafId = requestAnimationFrame(loop);
+  // GH-2958: a hidden tab gets no animation frames, so the loop above stops and this seat would stop acking; the room
+  // behind-stalls on it within 2 s and both players wait for as long as the tab stays hidden. The room's frames keep arriving
+  // on the socket, so while the tab is hidden each arrival runs what it released, quiet and undrawn. Only a seat in a live
+  // room: a spectator and a replay ack nothing. The tick still comes from the room's frame, never from wall time.
+  if (room !== null && netSeat !== null && !spectating && replay === undefined) {
+    const hiddenFrames = new HiddenFrames(
+      () => document.visibilityState === 'hidden' && netEnd === null,
+      () => runRoomFrames(performance.now(), true),
+    );
+    room.setHooks({ onFrame: () => hiddenFrames.onFrame() });
+    onDispose(() => hiddenFrames.dispose());
+  }
   // GH-2104: the viewer reads the replayed sim through these two and nothing else.
   replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash() }) });
   if (spectate !== undefined && netConfig !== null) {
