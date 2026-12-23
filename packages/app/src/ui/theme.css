@@ -7611,6 +7611,22 @@ fieldset.rl-sandbox__sides {
   font-size: var(--t-band);
   color: var(--bad-text);
 }
+/* GH-3102: a locked unit's gate, price and Buy. The bay scrolls as a whole on a short window (GH-498, below 820 high), and
+   this row came last, under the plate, the specification and the blurb: at 1280x720 the Buy sat below the fold. Sticky to
+   the bay's bottom edge, the Deploy button's rule (GH-417 B-02): where the bay is short enough it sits exactly where it
+   always did; where it is not, it rides the bottom edge, on the panel's own solid colour so the text scrolling under it is
+   hidden rather than read through it. Under 1200 wide the body is the scroller, and it rides that edge instead. */
+.rl-garage__unlock {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  flex-shrink: 0;
+  padding-block: var(--s2);
+  background: var(--panel-bg-solid);
+}
 /* What this type's kit cost, directly under the panel it bought numbers
    into. Absent when nothing has been spent -- read text, not a badge, so it
    sits at the same weight the blurb below it does. */

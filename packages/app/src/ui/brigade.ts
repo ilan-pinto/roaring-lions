@@ -1532,7 +1532,11 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     if (blurb !== undefined) bay.appendChild(el('p', 'rl-garage__blurb', blurb));
 
     if (row.locked) {
-      bay.appendChild(el('p', 'rl-garage__gate', row.reason));
+      // GH-3102: the gate, the price and the Buy are one row, the bay's last, held at its foot (`.rl-garage__unlock`): on a
+      // short window the bay scrolls, and the one decision this unit asks for no longer waits below the fold.
+      const unlock = el('div', 'rl-garage__unlock');
+      bay.appendChild(unlock);
+      unlock.appendChild(el('p', 'rl-garage__gate', row.reason));
       if (row.unlock.price !== undefined && state.credits !== undefined && opts.onBuy) {
         const price = row.unlock.price;
         const credits = state.credits;
@@ -1556,9 +1560,9 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
           buy.disabled = true; // one purchase per render; the answer redraws
           answer(opts.onBuy?.(u.id, price), 'unit-buy', { kind: 'unit', unitId: u.id });
         });
-        bay.appendChild(buy);
+        unlock.appendChild(buy);
         if (credits < price) {
-          bay.appendChild(el('div', 'rl-garage__short', t('garage.buy.short', { n: price - credits })));
+          unlock.appendChild(el('div', 'rl-garage__short', t('garage.buy.short', { n: price - credits })));
         }
       }
     }

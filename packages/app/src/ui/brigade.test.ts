@@ -589,6 +589,29 @@ describe('showBrigade — the bay', () => {
     expect(text(host, '.rl-garage__gate')).toBe('Buy for 1200 credits');
   });
 
+  // GH-3102: on a short window the bay scrolls (GH-498), and the gate, the price and the Buy came last: at 1280x720 the Buy
+  // sat below the fold. They are one row now, the bay's last child, held at its foot. jsdom lays nothing out, so the hold is
+  // read off the sheet. Falsified: appending the Buy to the bay instead of the row, a sibling after the row, `position:
+  // relative` or `bottom: 1rem` on the rule, or its solid panel colour dropped; each turns this red.
+  it("holds a locked unit's gate, price and Buy in one row at the bay's foot", () => {
+    const priced = units.map((u) => (u.id === 'ifv_namer' ? { ...u, unlock: { price: 1200 } } : u));
+    const host = mount({ units: priced, ledger: {}, possibleStars: 78, credits: 100, onBuy: () => undefined });
+    select(host, 'ifv_namer');
+    const bay = host.querySelector('.rl-garage__bay');
+    const row = bay?.lastElementChild;
+    expect(row?.className).toBe('rl-garage__unlock');
+    expect([...(row?.children ?? [])].map((c) => c.className)).toEqual(['rl-garage__gate', 'rl-btn rl-garage__buy', 'rl-garage__short']);
+
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const body = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => m[1].split(',').map((x) => x.trim()).includes('.rl-garage__unlock'))
+      .map((m) => m[2])
+      .join(';');
+    expect(body).toMatch(/(^|;)\s*position\s*:\s*sticky\s*;/);
+    expect(body).toMatch(/(^|;)\s*bottom\s*:\s*0\s*;/);
+    expect(body).toMatch(/(^|;)\s*background\s*:\s*var\(--panel-bg-solid\)\s*;/);
+  });
+
   it('shows no Buy control without an account, and none on an unpriced or open unit', () => {
     const host = mount({ units, ledger: {}, possibleStars: 78 });
     expect(host.querySelector('.rl-garage__buy')).toBeNull();
