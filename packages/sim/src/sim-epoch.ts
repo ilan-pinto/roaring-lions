@@ -181,6 +181,7 @@
 // promotion): where this merges with PR 3042, PR 3030, GH-2978 or GH-2990, keep a single `epoch: 11`, keep the fingerprint of whichever merged tree this lands on,
 // and keep every history line above this one (epochs 1 to 10).
 // Epoch 11, fingerprint 1803453477: REHEARSAL: GH-3057 (refuse entry to a held house; no pin, tuning export or snapshot row, so its own record kept 2748736289) merged on the rest; the fingerprint is the union's.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1803453477 } as const;
+// Epoch 11, fingerprint 1886329768: REHEARSAL: GH-3063 (the wells and the road-party recon missions: umm_zeitoun_1_recon and qarn_hadid_1_recon, shipped data, no pin or snapshot row) merged on the rest; the fingerprint follows the mission content (1803453477 -> 1886329768 after step 3, wells alone 98546295).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1886329768 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
