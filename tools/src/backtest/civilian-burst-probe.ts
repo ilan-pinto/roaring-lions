@@ -5,7 +5,7 @@
 //   pnpm civilian-burst:probe [-- --seeds=17]
 //
 // REPORT-ONLY: it prints a table and exits 0 whatever it says. Five hand-placed worlds, one per splash path that can down a man in place,
-// each on the shipped unit JSON (`civilians`, `spg_cluster`, `technical`, `loiter_drone`, `roadside_charge`, the infantry caller):
+// each on the shipped unit JSON (`civilians`, `spg_cluster`, `mortar_crew`, `technical`, `loiter_drone`, `roadside_charge`, the infantry caller):
 //   salvo     a `spg_cluster` fires one bomblet salvo at a tank with eight civilians (30 hp each) standing round it;
 //   kamikaze  a `loiter_drone` strikes a `technical` (30 hp) with three civilians (30 hp) aboard: the bail-out downs them, then the splash;
 //   device    a `technical` (30 hp) with three civilians aboard drives onto a `roadside_charge`;
