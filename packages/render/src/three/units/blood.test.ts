@@ -15,12 +15,14 @@ import {
 
 import { BLOOD_SEGMENT, UNIT_HOOK_SEGMENTS, UNIT_SEGMENTS_WITHOUT_NODE_TERM } from '../material-names';
 import { PROGRAM_KEY } from './blood';
+import { PORTED_MATERIAL_KEYS } from '../backend/unported';
 
 describe('the node census (GH-3103)', () => {
-  it('names the blood hook as a unit segment with no node term, equal to the legacy program key', () => {
+  it('names the blood hook as a unit segment WITH a node term, equal to the legacy program key', () => {
     expect(BLOOD_SEGMENT).toBe(PROGRAM_KEY);
     expect(UNIT_HOOK_SEGMENTS.has(BLOOD_SEGMENT)).toBe(true);
-    expect(UNIT_SEGMENTS_WITHOUT_NODE_TERM.has(BLOOD_SEGMENT)).toBe(true);
+    expect(UNIT_SEGMENTS_WITHOUT_NODE_TERM.has(BLOOD_SEGMENT)).toBe(false);
+    expect(PORTED_MATERIAL_KEYS.has(BLOOD_SEGMENT)).toBe(true);
   });
 });
 
@@ -117,5 +119,26 @@ describe('bloodifyEntity', () => {
     const before = weapon.material;
     bloodifyEntity(root, rig, 7, false, 0, tones);
     expect(weapon.material).toBe(before);
+  });
+  it('60 bodies of one template: the part mask is baked ONCE on the template geometry, every body shares it, and each costs one material clone and no vertex data', () => {
+    const template = figure();
+    const rig = addBloodParts(template);
+    if (rig === null) throw new Error('no rig');
+    const tmesh = template.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    const geometry = tmesh.geometry;
+    const mask = geometry.getAttribute(BLOOD_PART_ATTRIBUTE);
+    const attributes = Object.keys(geometry.attributes).sort();
+    const bodies = Array.from({ length: 60 }, () => template.clone());
+    const materials = new Set<THREE.Material>();
+    for (const [i, body] of bodies.entries()) {
+      expect(bloodifyEntity(body, rig, i, i % 2 === 0, 0, tones)).toBe(true);
+      const mesh = body.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+      expect(mesh.geometry, `body ${i} shares the template's geometry`).toBe(geometry);
+      materials.add(mesh.material as THREE.Material);
+    }
+    // Nothing was added to or rebuilt in the shared geometry by 60 men dying.
+    expect(geometry.getAttribute(BLOOD_PART_ATTRIBUTE)).toBe(mask);
+    expect(Object.keys(geometry.attributes).sort()).toEqual(attributes);
+    expect(materials.size).toBe(60);
   });
 });

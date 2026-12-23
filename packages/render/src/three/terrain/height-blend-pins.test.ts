@@ -54,7 +54,7 @@ describe('L2: the legacy ground program (dry and every wet tier) is main\'s, dig
 // -- L4: the legacy decal program ----------------------------------------------------------------------------------------------------
 
 const DECAL_PALETTE = Object.fromEntries(
-  ['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear'].map((k) => [k, '#808080'])
+  ['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear', 'blood', 'bloodMid', 'bloodDry'].map((k) => [k, '#808080'])
 ) as never;
 
 describe('L4: the legacy decal program is main\'s', () => {
@@ -79,15 +79,15 @@ const DECAL_PINS: Record<'dry' | 'wet', { defines: unknown; vertex: string; frag
   dry: {
     defines: {},
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch).
-    fragment: 'dcd1edf3e65414126dcb033f3c60ca2119269097ab7e072d690226cc4bbef429:11175',
+    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch); GH-3103: the blood kind (one more branch and the three blood colours, +1818 chars, the vertex program and the uniform names untouched).
+    fragment: 'fa50fe618c3f5040a8e0352fa907d98b6ec8d6af713ebe68b556555232894504:12993',
     uniforms: '81bca1376fb849126953aa7cbda35fbb75d32748844a716d5b7f15d8498e9815:434',
   },
   wet: {
     defines: { DECAL_WET: '' },
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    // GH-1892, as dry.
-    fragment: '358c7fd42c254acdb6fe47a7417cf2ec33e730ca370933db32757ca5943f6218:11681',
+    // GH-1892, as dry; GH-3103, as dry.
+    fragment: '325124662c9cb714cc64219cd1bfc18416f9a752c34aa4b73b31b1a11fa9ed67:13499',
     uniforms: 'f0f060f71c4635e07dc369ce3e9088bfc0183b0756bdb88524629bf8a5136f24:457',
   },
 };

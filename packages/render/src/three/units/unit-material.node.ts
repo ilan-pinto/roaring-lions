@@ -44,6 +44,7 @@ import { sootTerms, type SootMaths } from '../world-materials.node';
 import { rimTerms, type RimMaths } from './rain-rim.node';
 import { floorTerms, type FloorMaths } from './wounded-read.node';
 import { civilianHueTerms, type CivilianHueMaths } from './civilian-hue.node';
+import { bloodTerms, type BloodMaths } from './blood.node';
 
 /** The unit twin's shared maths, injected (`material-maths.ts`'s `MATERIAL_MATHS.unit`). */
 export interface UnitMaths {
@@ -56,6 +57,8 @@ export interface UnitMaths {
   readonly floor: FloorMaths;
   /** GH-1438 E14: a civilian's clothing hue and chroma. */
   readonly hue: CivilianHueMaths;
+  /** GH-3103: the body blood stain (`blood.node.ts`). */
+  readonly blood: BloodMaths;
 }
 
 export interface NodeUnitDeps {
@@ -72,7 +75,7 @@ const NAME_PREFIX = 'rl-node-material-unit';
  * (`unit-material.node.test.ts`): `SOOT_PROGRAM_KEY`, `RG_PROGRAM_KEY`, `TEAM_MASK_PROGRAM_KEY`, `RAIN_RIM_PROGRAM_KEY`,
  * `WOUNDED_FLOOR_PROGRAM_KEY`, and `CIVILIAN_HUE_PROGRAM_KEY` (the map chunk's tail, so before the mark).
  */
-export const UNIT_TERM_ORDER = ['rl-soot', 'rl-running-gear-1', 'rl-running-gear-i1', 'rl-civ-hue', 'rl-unit-mark-3', 'rl-unit-rain-rim', 'rl-wounded-floor'] as const;
+export const UNIT_TERM_ORDER = ['rl-soot', 'rl-running-gear-1', 'rl-running-gear-i1', 'rl-civ-hue', 'rl-unit-mark-3', 'rl-blood', 'rl-unit-rain-rim', 'rl-wounded-floor'] as const;
 export type UnitSegment = (typeof UNIT_TERM_ORDER)[number];
 
 /** The census term a segment with no node term is named by. */
@@ -183,6 +186,9 @@ export interface UnitTermContext {
   /** The object's legacy `color` (`vec3`, object-scoped). */
   readonly materialColor: UN;
   color: UN;
+  /** GH-3103: the surface slots (`float`, after the maps): the object's roughness and metalness, which a term may rewrite per pixel. */
+  roughness: UN;
+  metalness: UN;
   position: UN;
   normal: UN;
   emissive: UN | null;
@@ -206,6 +212,7 @@ export function unitTermTable(maths: UnitMaths): ReadonlyArray<readonly [UnitSeg
     ['rl-running-gear-i1', runningGearInstancedTerms(maths.rg)],
     ['rl-civ-hue', civilianHueTerms(maths.hue)],
     ['rl-unit-mark-3', [...teamMarkTerms(maths.team), ...insigniaTerms(maths.insignia)]],
+    ['rl-blood', bloodTerms(maths.blood)],
     ['rl-unit-rain-rim', rimTerms(maths.rim)],
     ['rl-wounded-floor', floorTerms(maths.floor)],
   ];
@@ -363,6 +370,8 @@ export function createNodeUnitMaterial(deps: NodeUnitDeps, legacy: THREE.MeshSta
     materialColor,
     // The map chunk: `diffuseColor *= texel` (alpha included; the opacity is three's own multiply after the colour).
     color: (texel !== null ? T.vec4(materialColor.mul(texel.rgb), texel.a) : T.vec4(materialColor, 1)).toVar('rlUnitColorMap'),
+    roughness: (base.roughnessMap ? roughness.mul(T.materialReference('roughnessMap', 'texture').g) : roughness) as UN,
+    metalness: (base.metalnessMap ? metalness.mul(T.materialReference('metalnessMap', 'texture').b) : metalness) as UN,
     position: T.positionLocal,
     normal: T.normalLocal,
     emissive: null,
@@ -389,8 +398,8 @@ export function createNodeUnitMaterial(deps: NodeUnitDeps, legacy: THREE.MeshSta
     return colour;
   })() as never;
   twin.opacityNode = (base.alphaMap ? opacity.mul(T.materialReference('alphaMap', 'texture').g) : opacity) as never;
-  twin.roughnessNode = (base.roughnessMap ? roughness.mul(T.materialReference('roughnessMap', 'texture').g) : roughness) as never;
-  twin.metalnessNode = (base.metalnessMap ? metalness.mul(T.materialReference('metalnessMap', 'texture').b) : metalness) as never;
+  twin.roughnessNode = ctx.roughness as never;
+  twin.metalnessNode = ctx.metalness as never;
   if (ctx.emissive !== null) twin.emissiveNode = T.materialEmissive.add(ctx.emissive) as never;
   if (ctx.output !== null) twin.outputNode = ctx.output as never;
   if (ctx.position !== T.positionLocal || ctx.normal !== T.normalLocal) {

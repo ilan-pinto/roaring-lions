@@ -18,19 +18,28 @@
 import * as THREE from 'three';
 import { hexToLinear } from '../terrain/shared';
 import { FX_RENDER_ORDER } from './render-order';
+import { recordLegacyBase } from '../twin-identity';
+import { BLOOD_MAX_FIGURES, BLOOD_PART_ATTRIBUTE, BLOOD_RECORD_KEY, BLOOD_STAIN_ROUGHNESS, bloodNow } from './blood-maths';
 
-/** One clock for every bloodied material: seconds on the SIM clock, written once a frame. */
-export const bloodNow: { value: number } = { value: 0 };
+export { BLOOD_MAX_FIGURES, BLOOD_PART_ATTRIBUTE, BLOOD_RECORD_KEY };
+
+export { bloodNow };
 
 /** The program-key segment of a bloodied material; the import-free copy is `BLOOD_SEGMENT` in `material-names.ts` (pinned equal in `blood.test.ts`). */
 export const PROGRAM_KEY = 'rl-blood';
+/** On a bloodied MESH: true once its materials are cut (`bloodifyEntity` is idempotent on it). */
 export const BLOOD_USERDATA_KEY = 'rlBlood';
-/** The per-vertex part attribute: 0 = takes no blood, k = the k-th figure's torso, pelvis or thigh. */
-export const BLOOD_PART_ATTRIBUTE = 'rlBloodPart';
+
+/** What a bloodied material is cut with: JSON-safe, so a `Material.clone` keeps it. */
+export interface BloodRecord {
+  readonly seed: number;
+  readonly birth: number;
+  readonly lie: number;
+  readonly wounds: readonly V3[];
+  readonly tones: readonly V3[];
+}
 /** Where a template root keeps its rig (`BloodRig`), read back by every clone of it (`Object3D.clone` copies `userData`). */
 export const BLOOD_RIG_KEY = 'rlBloodRig';
-/** The most figures a type may carry; a team with more would need a wider uniform array (the test over the roster pins the real maximum). */
-export const BLOOD_MAX_FIGURES = 8;
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The pure core: bone names -> figures -> a per-vertex mask -> a wound spot. No three, no sim; `tools/src/blood_parts.test.ts` runs it.
@@ -280,7 +289,7 @@ const GLSL = /* glsl */ `float rlStainK = 0.0;
 
 /** After the metalness is read: a stained patch is cloth soaked through, never bare metal (a lit wet patch on a metallic part was a pink pixel). */
 const GLSL_SURFACE = `metalnessFactor *= 1.0 - rlStainK;
-roughnessFactor = mix(roughnessFactor, 0.72, rlStainK);`;
+roughnessFactor = mix(roughnessFactor, ${BLOOD_STAIN_ROUGHNESS.toFixed(2)}, rlStainK);`;
 /** A role-merged material (`role-merge.ts`) has already REPLACED the metalness chunk with this declaration, so the rule goes after it. */
 const MERGED_METALNESS = /float metalnessFactor = [^;]*;/;
 
@@ -311,18 +320,27 @@ export function patchBloodFragment(f: string): string {
 }
 
 /** A material cut for one man: a clone of `src` (which may already be a corpse twin) that keeps every hook `src` has, plus the blood rule. */
-function bloodMaterialFor(src: THREE.Material, seed: number, lie: boolean, nowSec: number, wounds: readonly V3[], tones: BloodTones): THREE.Material {
+export function bloodMaterialFor(src: THREE.Material, seed: number, lie: boolean, nowSec: number, wounds: readonly V3[], tones: BloodTones): THREE.Material {
   const std = src as THREE.MeshStandardMaterial;
   const clone = std.clone();
   clone.customProgramCacheKey = () => `${std.customProgramCacheKey()}|${PROGRAM_KEY}`;
   const prior = std.onBeforeCompile;
+  // The record the node twin reads per drawn object (`blood.node.ts`): plain numbers, so every `Material.clone` (JSON-copied userData)
+  // carries it. The legacy uniforms below are built from the SAME record, so the two backends cannot be fed different men.
+  const record: BloodRecord = {
+    seed,
+    birth: nowSec,
+    lie: lie ? 1 : 0,
+    wounds: Array.from({ length: BLOOD_MAX_FIGURES }, (_, k) => [...(wounds[Math.min(k, wounds.length - 1)] ?? [0, 0, 0])] as V3),
+    tones: [[...tones.fresh], [...tones.mid], [...tones.dry]] as V3[],
+  };
   const uniforms = {
     uBloodNow: bloodNow,
-    uBloodBirth: { value: nowSec },
-    uBloodSeed: { value: seed },
-    uBloodLie: { value: lie ? 1 : 0 },
-    uBloodW: { value: Array.from({ length: BLOOD_MAX_FIGURES }, (_, k) => new THREE.Vector3(...(wounds[Math.min(k, wounds.length - 1)] ?? [0, 0, 0]))) },
-    uBloodCol: { value: [tones.fresh, tones.mid, tones.dry].map((c) => new THREE.Vector3(c[0], c[1], c[2])) },
+    uBloodBirth: { value: record.birth },
+    uBloodSeed: { value: record.seed },
+    uBloodLie: { value: record.lie },
+    uBloodW: { value: record.wounds.map((w) => new THREE.Vector3(w[0], w[1], w[2])) },
+    uBloodCol: { value: record.tones.map((c) => new THREE.Vector3(c[0], c[1], c[2])) },
   };
   clone.onBeforeCompile = (shader, renderer) => {
     prior.call(std, shader, renderer);
@@ -330,7 +348,10 @@ function bloodMaterialFor(src: THREE.Material, seed: number, lie: boolean, nowSe
     shader.vertexShader = patchBloodVertex(shader.vertexShader);
     shader.fragmentShader = patchBloodFragment(shader.fragmentShader);
   };
-  clone.userData = { ...(clone.userData as Record<string, unknown>), [BLOOD_USERDATA_KEY]: { seed } };
+  clone.userData = { ...(clone.userData as Record<string, unknown>), [BLOOD_RECORD_KEY]: record };
+  // A clone site: the shared unit twin is memoised on the root of this chain, so 60 men of one template draw ONE node twin, not 60.
+  // After the userData rewrite above, which would drop the (non-enumerable) link.
+  recordLegacyBase(clone, std);
   clone.needsUpdate = true;
   return clone;
 }
