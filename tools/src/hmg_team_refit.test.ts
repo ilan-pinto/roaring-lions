@@ -2,9 +2,11 @@
 // on the shipped `militia_cell`, whose men the team is cut from, before any `hmg_team` reading exists. The team's rows
 // join it when the team is built.
 import { fileURLToPath } from 'node:url';
+import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { readAccessor, readGlb, type GlbFile } from './mesh_gait';
-import { measureJointGaps, type JointReading } from './meshes/joint-gap';
+import { surfaceTableFor } from '../../packages/render/src/three/units/unit-surface';
+import { computeSkinMats, measureArmInBody, measureMountedPartInBody, nodeWorlds, readAccessor, readClip, readGlb, skinPoint, type GlbFile } from './mesh_gait';
+import { distToTriSq, measureJointGaps, type JointReading } from './meshes/joint-gap';
 
 /**
  * G3, millimetres: the most `militia_cell`'s own rims open at each joint, over its living clips and both men (measured
@@ -129,4 +131,448 @@ describe('G3: the joint gaps of the figure the Heavy MG Team is cut from', () =>
     const unwelded = bootBridges(militia, 'mil0_foot_L', 'mil0_shin_L', true).glb;
     expect(gunner(detached(unwelded, 'mil0_foot_L', 1, -0.3), 'foot_L')).toBeGreaterThan(100);
   }, 120_000);
+});
+
+/**
+ * G2, the export census of the team file. Men and gear share one 3072 x 1024 atlas: the men's bake in the first two
+ * thirds, the part's tile in the last. The gear bones do NOT start with a man's prefix (the plan's `hmg_gun_dep` would
+ * read as one of the gunner's bones wherever a man is matched by name).
+ */
+const TEAM = fileURLToPath(new URL('../../art/meshes/hmg_team.glb', import.meta.url));
+const TILE_U = 2 / 3;
+/** Mesh triangles by role. Men: 2 x 4,023. Part: gun 1,580 on the tripod and 1,164 carried (no cradle, box or
+ * belt), tripod 500 + 500, box 60 + 60. */
+const ROLE_TRIS: Readonly<Record<string, number>> = { boot: 554, face: 74, keffiyeh: 710, uniform: 5830, sling: 200 };
+const TEAM_TRIS = 8046 + 1580 + 1164 + 500 + 500 + 60 + 60;
+const GEAR_BONES = ['hmg_box', 'hmg_carry_box', 'hmg_carry_gun', 'hmg_carry_tripod', 'hmg_dep_gun', 'prop'];
+
+describe('G2: what the Heavy MG Team file holds', () => {
+  const census = () => {
+    const glb = readGlb(TEAM);
+    const nodes = glb.json.nodes!;
+    const names = glb.json.skins![0].joints.map((n) => nodes[n].name!);
+    const meshes = nodes
+      .filter((n) => n.mesh !== undefined)
+      .map((n) => {
+        const prim = glb.json.meshes![n.mesh!].primitives[0];
+        const uv = readAccessor(glb, prim.attributes.TEXCOORD_0).data;
+        const jt = readAccessor(glb, prim.attributes.JOINTS_0).data;
+        const idx = readAccessor(glb, prim.indices!).data;
+        return { name: n.name!, uv, bones: Array.from(idx, (v) => names[jt[v * 4]]), corners: Array.from(idx) };
+      });
+    return { names, meshes };
+  };
+
+  it('holds the men\'s six role meshes, plus wood and charge, and nothing else', () => {
+    expect(census().meshes.map((m) => m.name).sort()).toEqual(['boot', 'charge', 'face', 'keffiyeh', 'sling', 'uniform', 'weapon', 'wood']);
+  });
+
+  it('has the two men, their sixteen joints and two ankles, and the six gear bones', () => {
+    const { names } = census();
+    for (const man of ['hmg_gun', 'hmg_load']) expect(names.filter((n) => n.startsWith(`${man}_`)).length, man).toBe(18);
+    expect(names.filter((n) => !n.startsWith('hmg_gun_') && !n.startsWith('hmg_load_')).sort()).toEqual(GEAR_BONES);
+    expect(names.filter((n) => /^mil\d/.test(n))).toEqual([]);
+  });
+
+  it('has each man\'s rifle on his back, and none in a hand', () => {
+    const glb = readGlb(TEAM);
+    const nodes = glb.json.nodes!;
+    const names = glb.json.skins![0].joints.map((n) => nodes[n].name!);
+    const seen: Record<string, number> = {};
+    for (const n of nodes) {
+      if (n.name !== 'weapon' && n.name !== 'sling') continue;
+      const prim = glb.json.meshes![n.mesh!].primitives[0];
+      const pos = readAccessor(glb, prim.attributes.POSITION).data;
+      const jt = readAccessor(glb, prim.attributes.JOINTS_0).data;
+      for (let v = 0; v < jt.length / 4; v++) {
+        const bone = names[jt[v * 4]];
+        expect(bone, n.name).not.toContain('forearm');
+        if (!bone.endsWith('_spine')) continue;
+        seen[bone] = (seen[bone] ?? 0) + 1;
+        // the spine joints stand at x = 0 and 0.12: a slung rifle is wholly behind the man's back
+        expect(pos[v * 3], `${n.name} ${bone}`).toBeLessThan((bone === 'hmg_gun_spine' ? 0 : 0.12) - 0.04);
+      }
+    }
+    expect(Object.keys(seen).sort()).toEqual(['hmg_gun_spine', 'hmg_load_spine']);
+  });
+
+  it('carries the spare box in the loader\'s right hand, which is +Z of him whatever its bone is called', () => {
+    const glb = readGlb(TEAM);
+    const nodes = glb.json.nodes!;
+    const box = nodes.findIndex((n) => n.name === 'hmg_carry_box');
+    const parent = nodes.findIndex((n) => n.children?.includes(box));
+    expect(nodes[parent].name).toMatch(/^hmg_load_forearm_[LR]$/);
+    const world = nodeWorlds(glb, new Map(), 0);
+    const root = nodes.findIndex((n) => n.name === 'hmg_load_root');
+    expect(world[parent][14]).toBeGreaterThan(world[root][14]);
+  });
+
+  it('counts its triangles', () => {
+    const { meshes } = census();
+    for (const [role, n] of Object.entries(ROLE_TRIS)) expect(meshes.find((m) => m.name === role)!.corners.length / 3, role).toBe(n);
+    expect(meshes.reduce((sum, m) => sum + m.corners.length / 3, 0)).toBe(TEAM_TRIS);
+    expect(TEAM_TRIS).toBeLessThanOrEqual(12500);
+  });
+
+  it('no face of a man samples the part\'s tile, and no face of the part samples the men\'s', () => {
+    let gear = 0;
+    let men = 0;
+    for (const m of census().meshes)
+      m.corners.forEach((v, i) => {
+        const u = m.uv[v * 2];
+        if (GEAR_BONES.includes(m.bones[i])) {
+          gear++;
+          expect(u, `${m.name} ${m.bones[i]} u`).toBeGreaterThan(TILE_U);
+        } else {
+          men++;
+          expect(u, `${m.name} ${m.bones[i]} u`).toBeLessThanOrEqual(TILE_U);
+        }
+      });
+    expect(gear / 3).toBe(TEAM_TRIS - 8046);
+    expect(men / 3).toBe(8046);
+  });
+});
+
+/**
+ * A copy's shape: how far each triangle corner is from the copy's middle (unchanged by any rigid move; changed by a
+ * scale, a lost face or one piece shifted against the rest) and the signed volume its faces sweep about that middle
+ * (turns sign under a mirror).
+ */
+function shape(glb: GlbFile, keep: (node: string, bone: string) => boolean): { radii: number[]; volume: number } {
+  const nodes = glb.json.nodes!;
+  const names = glb.json.skins?.[0].joints.map((n) => nodes[n].name!);
+  const tris: number[][][] = [];
+  for (const n of nodes) {
+    if (n.mesh === undefined) continue;
+    const prim = glb.json.meshes![n.mesh].primitives[0];
+    const pos = readAccessor(glb, prim.attributes.POSITION).data;
+    const idx = readAccessor(glb, prim.indices!).data;
+    const jt = names ? readAccessor(glb, prim.attributes.JOINTS_0).data : null;
+    for (let t = 0; t < idx.length; t += 3) {
+      if (!keep(n.name!, jt ? names![jt[idx[t] * 4]] : '')) continue;
+      tris.push([0, 1, 2].map((k) => [0, 1, 2].map((c) => pos[idx[t + k] * 3 + c])));
+    }
+  }
+  const mid = [0, 1, 2].map((c) => tris.reduce((s, t) => s + t[0][c] + t[1][c] + t[2][c], 0) / (tris.length * 3));
+  const local = tris.map((t) => t.map((p) => p.map((x, c) => x - mid[c])));
+  const radii = local.flatMap((t) => t.map((p) => Math.hypot(...p))).sort((a, b) => a - b);
+  const volume = local.reduce((s, [a, b, c]) => s + (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+  return { radii, volume };
+}
+
+const part = (file: string): GlbFile => readGlb(fileURLToPath(new URL(`../../art/parts/hmg_team/${file}`, import.meta.url)));
+type Pieces = readonly (readonly [string, (node: string) => boolean])[];
+const gunPieces: Pieces = [['dshk.glb', (n) => n !== 'cradle__weapon']];
+/** To march, the ammunition box and its belt come off. */
+const marchPieces: Pieces = [['dshk.glb', (n) => !['cradle__weapon', 'box__charge', 'belt__weapon'].includes(n)]];
+const tripodPiece = (name: string): Pieces => [['tripod.glb', (n) => n === name]];
+
+const partShape = ([[file, keep]]: Pieces): { radii: number[]; volume: number } => shape(part(file), keep);
+
+/** G14, the team half: every copy in the team file is the part, moved and turned, never resized, mirrored or cut down. */
+describe('G14: the team draws the part as it was built', () => {
+  const copies: readonly (readonly [string, Pieces])[] = [
+    ['hmg_dep_gun', gunPieces],
+    ['hmg_carry_gun', marchPieces],
+    ['hmg_carry_tripod', tripodPiece('folded__charge')],
+    ['hmg_box', tripodPiece('box__charge')],
+    ['hmg_carry_box', tripodPiece('box__charge')],
+    ['prop', tripodPiece('spread__charge')],
+  ];
+  it.each(copies)('%s', (bone, pieces) => {
+    const want = partShape(pieces);
+    // `prop` also carries the cradle, which is checked on its own: the tripod is its `charge` faces.
+    const got = shape(readGlb(TEAM), (node, b) => b === bone && (bone !== 'prop' || node === 'charge'));
+    expect(got.radii.length, 'corners').toBe(want.radii.length);
+    expect(Math.max(...got.radii.map((r, i) => Math.abs(r - want.radii[i]))), 'worst corner, m').toBeLessThan(2e-4);
+    expect(got.volume, 'signed volume').toBeCloseTo(want.volume, 5);
+  });
+
+  it('the cradle stands on the tripod', () => {
+    const want = shape(part('dshk.glb'), (n) => n === 'cradle__weapon');
+    const got = shape(readGlb(TEAM), (node, b) => b === 'prop' && node === 'weapon');
+    expect(got.radii.length).toBe(want.radii.length);
+    expect(Math.max(...got.radii.map((r, i) => Math.abs(r - want.radii[i])))).toBeLessThan(2e-4);
+    expect(got.volume).toBeCloseTo(want.volume, 5);
+  });
+});
+
+/** G15: in every clip, at every key, one gun, one tripod and one box are drawn: the standing set or the carried set. */
+describe('G15: one gun, one tripod, one box', () => {
+  const PAIRS = [['hmg_dep_gun', 'hmg_carry_gun'], ['prop', 'hmg_carry_tripod'], ['hmg_box', 'hmg_carry_box']] as const;
+
+  it('draws the standing copy outside a march and the carried one in it', () => {
+    const glb = readGlb(TEAM);
+    const nodes = glb.json.nodes!;
+    const scaleOf = (m: ArrayLike<number>): number => Math.hypot(m[0], m[1], m[2]);
+    const clips = glb.json.animations!.map((a) => a.name!);
+    for (const clip of clips) {
+      const { tracks, start, end } = readClip(glb, clip);
+      const times = new Set<number>([start, end]);
+      for (const tr of tracks.values()) for (const t of tr.times) times.add(t);
+      const carried = clip === 'move' || clip === 'moveFire';
+      for (const t of times) {
+        const world = nodeWorlds(glb, tracks, t);
+        for (const [standing, borne] of PAIRS) {
+          const at = (name: string): number => scaleOf(world[nodes.findIndex((n) => n.name === name)]);
+          expect(at(standing), `${clip} @${t} ${standing}`).toBeCloseTo(carried ? 0 : 1, 5);
+          expect(at(borne), `${clip} @${t} ${borne}`).toBeCloseTo(carried ? 1 : 0, 5);
+        }
+      }
+    }
+    expect(clips.sort()).toEqual(['down', 'fire', 'idle', 'move', 'moveFire', 'pinned', 'wreck']);
+  });
+});
+
+/** The gun stays standing when the team dies, so neither body may lie through its tripod. */
+describe('the dead lie clear of the gun', () => {
+  it.each(['down', 'wreck'])('%s: every corpse vertex is outside the tripod\'s width', (clip) => {
+    const glb = readGlb(TEAM);
+    const nodes = glb.json.nodes!;
+    const skin = glb.json.skins![0];
+    const { tracks, end } = readClip(glb, clip);
+    const mats = computeSkinMats(skin, nodeWorlds(glb, tracks, end), readAccessor(glb, skin.inverseBindMatrices!));
+    let seen = 0;
+    for (const n of nodes) {
+      if (n.mesh === undefined) continue;
+      const prim = glb.json.meshes![n.mesh].primitives[0];
+      const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+      const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      const points = readAccessor(glb, prim.attributes.POSITION);
+      const jt = joints.data;
+      for (let v = 0; v < joints.count; v++) {
+        const name = nodes[skin.joints[jt[v * 4]]].name!;
+        const who = /^(hmg_gun|hmg_load)_death_/.exec(name)?.[1];
+        if (!who) continue;
+        const z = skinPoint(points, joints, weights, v, mats)[2];
+        seen++;
+        expect(who === 'hmg_gun' ? z : -z, `${who} ${n.name}`).toBeGreaterThan(0.66);
+      }
+    }
+    expect(seen).toBeGreaterThan(1000);
+  });
+});
+
+const TEAM_CLIPS = ['fire', 'idle', 'move', 'moveFire', 'pinned'];
+const MEN = ['hmg_gun', 'hmg_load'];
+
+/** G3 on the team itself: no pose of its own opens a rim further than the shipped militia's own clips do. */
+describe('G3: the team tears no joint', () => {
+  it('reads all fifteen joints of both men in all five living clips, each within the militia\'s bound', () => {
+    const readings = measureJointGaps(readGlb(TEAM));
+    for (const man of MEN) expect(readings.filter((r) => r.man === man).map((r) => r.joint).sort()).toEqual(JOINTS);
+    for (const r of readings) {
+      expect(Object.keys(r.byClip).sort(), `${r.man} ${r.joint} clips`).toEqual(TEAM_CLIPS);
+      expect.soft(mm(r), `${r.man} ${r.joint} mm`).toBeLessThanOrEqual(JOINT_GAP_BOUND_MM[kind(r.joint)]);
+    }
+  }, 120_000);
+});
+
+type P3 = [number, number, number];
+interface Drawn {
+  readonly role: string;
+  readonly bone: string;
+  readonly tris: readonly (readonly [P3, P3, P3])[];
+}
+
+/** The team at one key of one clip: every triangle that is drawn (its joint not scaled away), skinned. */
+function drawn(glb: GlbFile, clip: string, t: number): Drawn[] {
+  const nodes = glb.json.nodes!;
+  const skin = glb.json.skins![0];
+  const worlds = nodeWorlds(glb, readClip(glb, clip).tracks, t);
+  const mats = computeSkinMats(skin, worlds, readAccessor(glb, skin.inverseBindMatrices!));
+  const out = new Map<string, { role: string; bone: string; tris: [P3, P3, P3][] }>();
+  for (const n of nodes) {
+    if (n.mesh === undefined) continue;
+    const prim = glb.json.meshes![n.mesh].primitives[0];
+    const pos = readAccessor(glb, prim.attributes.POSITION);
+    const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+    const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+    const idx = readAccessor(glb, prim.indices!).data;
+    for (let i = 0; i < idx.length; i += 3) {
+      const joint = skin.joints[joints.data[idx[i] * 4]];
+      if (Math.hypot(worlds[joint][0], worlds[joint][1], worlds[joint][2]) < 0.5) continue;
+      const bone = nodes[joint].name!;
+      const key = `${n.name} ${bone}`;
+      if (!out.has(key)) out.set(key, { role: n.name!, bone, tris: [] });
+      out.get(key)!.tris.push([0, 1, 2].map((k) => skinPoint(pos, joints, weights, idx[i + k], mats)) as [P3, P3, P3]);
+    }
+  }
+  return [...out.values()];
+}
+
+/** Every key time of a clip, thinned to at most `n` of them. */
+function keysOf(glb: GlbFile, clip: string, n = 9): number[] {
+  const all = [...new Set([...readClip(glb, clip).tracks.values()].flatMap((tr) => [...tr.times]))].sort((a, b) => a - b);
+  const step = Math.max(1, Math.ceil(all.length / n));
+  return all.filter((_, i) => i % step === 0);
+}
+
+const least = (points: readonly P3[], tris: Drawn['tris']): number =>
+  Math.sqrt(points.reduce((best, p) => tris.reduce((m, [a, b, c]) => Math.min(m, distToTriSq(p, a, b, c)), best), Infinity));
+const corners = (parts: readonly Drawn[]): P3[] => parts.flatMap((d) => d.tris.flat());
+
+/**
+ * Where one hand closes: 85 % of the way from the elbow to the middle of the forearm's farthest tenth, and no more than
+ * 0.38 m. One point, not the fingers: a row that passes on any fingertip passes with the hand a palm off the thing.
+ */
+function hand(all: readonly Drawn[], man: string, side: 'L' | 'R', elbow: P3): P3 {
+  const pts = corners(all.filter((d) => d.bone === `${man}_forearm_${side}` && d.role === 'uniform'));
+  const far = pts.map((p) => Math.hypot(p[0] - elbow[0], p[1] - elbow[1], p[2] - elbow[2]));
+  const cut = [...far].sort((a, b) => a - b)[Math.floor(far.length * 0.9)];
+  const end = pts.filter((_, i) => far[i] >= cut);
+  const mid = [0, 1, 2].map((k) => end.reduce((s, p) => s + p[k], 0) / end.length);
+  const reach = Math.hypot(mid[0] - elbow[0], mid[1] - elbow[1], mid[2] - elbow[2]);
+  return [0, 1, 2].map((k) => elbow[k] + ((mid[k] - elbow[k]) / reach) * Math.min(0.38, reach * 0.85)) as P3;
+}
+
+/** The man's anatomical right arm, by where it is at rest: +Z, whatever its bone is called. */
+function rightSide(glb: GlbFile, man: string): 'L' | 'R' {
+  const world = nodeWorlds(glb, new Map(), 0);
+  const z = (s: string): number => world[glb.json.nodes!.findIndex((n) => n.name === `${man}_upperarm_${s}`)][14];
+  return z('L') > z('R') ? 'L' : 'R';
+}
+
+/** G9: the hands hold what the clip says they hold. Each row: the man, which hand, and what it must touch. */
+describe('G9: hands on the gun and the loads', () => {
+  const ROWS: readonly (readonly [string, readonly string[], string, 'right' | 'left', (d: Drawn) => boolean])[] = [
+    ['the right grip', ['idle', 'fire'], 'hmg_gun', 'right', (d) => d.bone === 'hmg_dep_gun' && d.role === 'wood'],
+    ['the left grip', ['idle', 'fire'], 'hmg_gun', 'left', (d) => d.bone === 'hmg_dep_gun' && d.role === 'wood'],
+    ['the carried barrel', ['move', 'moveFire'], 'hmg_gun', 'right', (d) => d.bone === 'hmg_carry_gun'],
+    ['the folded tripod', ['move', 'moveFire'], 'hmg_load', 'left', (d) => d.bone === 'hmg_carry_tripod'],
+    ['the box handle', ['move', 'moveFire'], 'hmg_load', 'right', (d) => d.bone === 'hmg_carry_box'],
+  ];
+  it.each(ROWS)('%s, within 40 mm in %s', (_, clips, man, which, what) => {
+    const glb = readGlb(TEAM);
+    const right = rightSide(glb, man);
+    const side = which === 'right' ? right : right === 'L' ? 'R' : 'L';
+    const elbowNode = glb.json.nodes!.findIndex((n) => n.name === `${man}_forearm_${side}`);
+    for (const clip of clips) {
+      for (const t of keysOf(glb, clip)) {
+        const all = drawn(glb, clip, t);
+        const m = nodeWorlds(glb, readClip(glb, clip).tracks, t)[elbowNode];
+        const tris = all.filter(what).flatMap((d) => d.tris);
+        expect(tris.length, `${clip} @${t}: nothing to hold`).toBeGreaterThan(0);
+        expect(least([hand(all, man, side, [m[12], m[13], m[14]])], tris), `${clip} @${t}`).toBeLessThanOrEqual(0.04);
+      }
+    }
+  }, 120_000);
+});
+
+/** G5: no slung rifle passes through the gun, the tripod or the box, in any clip that draws them together. */
+describe('G5: the slung rifles are clear of the gear', () => {
+  it.each(TEAM_CLIPS)('%s', (clip) => {
+    const glb = readGlb(TEAM);
+    let read = 0;
+    for (const t of keysOf(glb, clip, 6)) {
+      const all = drawn(glb, clip, t);
+      const gear = all.filter((d) => !MEN.some((m) => d.bone.startsWith(`${m}_`))).flatMap((d) => d.tris);
+      for (const man of MEN) {
+        const rifle = corners(all.filter((d) => d.bone === `${man}_spine` && d.role === 'weapon'));
+        expect(rifle.length, `${man} rifle`).toBeGreaterThan(0);
+        read++;
+        expect(least(rifle, gear), `${clip} @${t} ${man}`).toBeGreaterThan(0.01);
+      }
+    }
+    expect(read).toBeGreaterThan(1);
+  }, 120_000);
+});
+
+/**
+ * G4: the new arm poses bury no more of an arm than the figure's own shipped poses do. Zero is not to be had: a cut
+ * figure's upper arm starts inside its chest, and `militia_cell`'s own two men read 129 to 249 vertices inside (23 Dec).
+ */
+const ARM_INSIDE_MAX = 249;
+describe('G4: no arm inside the body', () => {
+  it.each(MEN.flatMap((man) => TEAM_CLIPS.map((clip) => [man, clip] as const)))('%s %s', (man, clip) => {
+    const r = measureArmInBody(TEAM, clip, man);
+    expect(r.instants, 'instants drawn').toBeGreaterThan(0);
+    expect(r.samples, 'arm vertices').toBeGreaterThan(200);
+    expect(r.worstInside, 'arm vertices inside').toBeLessThanOrEqual(ARM_INSIDE_MAX);
+  }, 120_000);
+});
+
+/** G6: neither man stands inside the gun, the tripod or the box. */
+describe('G6: the gear stays out of the men', () => {
+  const trunkOf = (men: readonly string[]) => (name: string): boolean =>
+    men.some((m) => ['head', 'neck', 'spine', 'pelvis', 'thigh_L', 'thigh_R'].some((b) => name === `${m}_${b}`));
+  const ROWS: readonly (readonly [string, readonly string[], readonly string[], number])[] = [
+    ['prop', ['idle', 'fire', 'pinned'], MEN, 500],
+    ['hmg_dep_gun', ['idle', 'fire', 'pinned'], MEN, 500],
+    ['hmg_box', ['idle', 'fire', 'pinned'], MEN, 100],
+    ['hmg_carry_gun', ['move', 'moveFire'], MEN, 500],
+    ['hmg_carry_tripod', ['move', 'moveFire'], MEN, 500],
+    ['hmg_carry_box', ['move', 'moveFire'], MEN, 100],
+  ];
+  it.each(ROWS)('%s', (joint, clips, men, atLeast) => {
+    for (const clip of clips) {
+      const r = measureMountedPartInBody(TEAM, clip, { roles: ['weapon', 'charge', 'wood'], joint, bodyJoint: trunkOf(men) });
+      expect(r.instants, `${clip}: instants drawn`).toBeGreaterThan(0);
+      expect(r.samples, `${clip}: gear samples`).toBeGreaterThan(atLeast);
+      expect.soft(r.worstInside, `${clip}: samples inside a man`).toBe(0);
+    }
+  }, 120_000);
+});
+
+/**
+ * G8: the gun reads as drawn. The game draws metal as albedo x (1 - metalness) under its sky, so the tone judged is that
+ * shaded one: the gun's steel must average L* 33 to 41 (under the men's tan, over a dark blob), with at most 15 % of its
+ * surface under L* 25. Sampled over each face of the standing gun, weighted by the face's area.
+ */
+describe('G8: the gun reads', () => {
+  const METAL = 0.7;
+  const linear = (c: number): number => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const lightness = (y: number): number => (y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y);
+
+  it('the metalness judged by is the one the game draws with', () => {
+    expect(surfaceTableFor('clear', true).gunmetal.metalness).toBe(METAL);
+  });
+
+  it('the gun\'s steel is L* 33 to 41 shaded, at most 15 % under 25, and the gun is 1,625 mm', () => {
+    const glb = readGlb(TEAM);
+    const bv = glb.json.bufferViews![glb.json.images![0].bufferView!];
+    const img = jpeg.decode(glb.bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength), { useTArray: true });
+    const nodes = glb.json.nodes!;
+    const names = glb.json.skins![0].joints.map((n) => nodes[n].name!);
+    const node = nodes.find((n) => n.name === 'weapon')!;
+    const prim = glb.json.meshes![node.mesh!].primitives[0];
+    const pos = readAccessor(glb, prim.attributes.POSITION).data;
+    const uv = readAccessor(glb, prim.attributes.TEXCOORD_0).data;
+    const jt = readAccessor(glb, prim.attributes.JOINTS_0).data;
+    const idx = readAccessor(glb, prim.indices!).data;
+    let area = 0;
+    let sum = 0;
+    let dark = 0;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let t = 0; t < idx.length; t += 3) {
+      const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+      if (names[jt[a * 4]] !== 'hmg_dep_gun') continue;
+      for (const v of [a, b, c]) {
+        lo = Math.min(lo, pos[v * 3]);
+        hi = Math.max(hi, pos[v * 3]);
+      }
+      const e = [0, 1, 2].map((k) => pos[b * 3 + k] - pos[a * 3 + k]);
+      const f = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]);
+      const face = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2;
+      const N = 4;
+      const n = (N * (N + 1)) / 2;
+      for (let i = 0; i < N; i++) {
+        for (let j = 0; j < N - i; j++) {
+          const u = (i + 1 / 3) / N;
+          const w = (j + 1 / 3) / N;
+          const at = (k: number): number => uv[a * 2 + k] * (1 - u - w) + uv[b * 2 + k] * u + uv[c * 2 + k] * w;
+          const px = (Math.floor(at(1) * img.height) * img.width + Math.floor(at(0) * img.width)) * 4;
+          const y = (0.2126 * linear(img.data[px]) + 0.7152 * linear(img.data[px + 1]) + 0.0722 * linear(img.data[px + 2])) * (1 - METAL);
+          area += face / n;
+          sum += lightness(y) * (face / n);
+          if (lightness(y) < 25) dark += face / n;
+        }
+      }
+    }
+    expect(hi - lo).toBeCloseTo(1.625, 2);
+    expect(sum / area, 'mean shaded L*').toBeGreaterThanOrEqual(33);
+    expect(sum / area, 'mean shaded L*').toBeLessThanOrEqual(41);
+    expect(dark / area, 'share under L* 25').toBeLessThanOrEqual(0.15);
+  });
 });

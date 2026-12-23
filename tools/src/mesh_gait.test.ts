@@ -3001,6 +3001,7 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   militia_cell: { standing: ['mil0_root', 'mil1_root'], walking: ['mil0_root', 'mil1_root'] },
   yahalom_squad: { standing: ['yah_a_root', 'yah_b_root'], walking: ['yah_a_root', 'yah_b_root'] },
   rpg_team: { standing: ['rpg_fire_root', 'rpg_load_root'], walking: ['rpg_fire_root', 'rpg_load_root'] },
+  hmg_team: { standing: ['hmg_gun_root', 'hmg_load_root', 'prop'], walking: ['hmg_gun_root', 'hmg_load_root'] },
   demo_squad: { standing: ['demo_a_root', 'demo_b_root', 'prop'], walking: ['demo_a_root', 'demo_b_root'] },
   manpad_team: { standing: ['mpd_fire_root', 'mpd_spot_root'], walking: ['mpd_fire_root', 'mpd_spotw_root'] },
   at_team: { standing: ['at_fire_root', 'at_spot_root'], walking: ['at_fire_root', 'at_spot_root'] },
@@ -3092,8 +3093,8 @@ describe('on the ground in the living clips -- every figure and held item', () =
     expect(grounded).toEqual(Object.keys(GROUNDED_DRAWN).sort());
     // The nine #414 grounded and the thirteen files it recorded as debt, plus
     // inf_medic_squad (GH-707 P2), ugv_recon_dog (GH-709 Phase 8), inf_grenadier
-    // (Phase 3) and at_nlos_team (Phase 7). Was 22.
-    expect(grounded).toHaveLength(26);
+    // (Phase 3), at_nlos_team (Phase 7) and hmg_team (GH-2802). Was 22.
+    expect(grounded).toHaveLength(27);
     expect([...GROUNDED_FILES].sort()).toEqual(RIGS.map((r) => r.file).sort());
   });
 
@@ -3598,6 +3599,8 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
+  // GH-2802: what the two men carry on the march. The gun that stands is on `prop`, which is no man's.
+  'hmg_team.glb': ['hmg_carry_box', 'hmg_carry_gun', 'hmg_carry_tripod'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   'yahalom_squad.glb': ['yah_b_charge'],
@@ -3767,6 +3770,7 @@ const WEAPON_KIT_PARTS: readonly string[] = ['foregrip', 'red_dot', 'laser_box',
  *  other walked file draws none there. */
 const WEAPON_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'demo_squad.glb': ['demo_a_root', 'demo_b_root'],
+  'hmg_team.glb': ['prop'], // the gun stays standing on its tripod beside its dead
   'inf_grenadier.glb': ['gre0_root', 'gre1_root', 'gre2_root'],
   'inf_squad.glb': ['f0_root', 'f1_root', 'f2_root'],
   'mortar_team.glb': ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root', 'prop'],
@@ -4315,6 +4319,7 @@ const BODY_MEN: Readonly<Record<string, number>> = {
   'charge_squad.glb': 2,
   'demo_squad.glb': 2,
   'digger_crew.glb': 1,
+  'hmg_team.glb': 2,
   'inf_grenadier.glb': 3,
   'inf_medic_squad.glb': 2,
   'inf_squad.glb': 3,

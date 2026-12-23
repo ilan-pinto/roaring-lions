@@ -48,6 +48,7 @@ const G2_BLIND: Readonly<Record<string, readonly string[]>> = {
   breach_team: ['brc_cover', 'brc_point'],
   charge_squad: ['chg0', 'chg1'],
   digger_crew: ['dig'],
+  hmg_team: ['hmg_gun', 'hmg_load'], // militia_cell's two men, cut exactly (GH-2802)
   manpad_team: ['mpd_fire', 'mpd_spot'],
   militia_cell: ['mil0', 'mil1'],
   mortar_crew: ['emtr_crew0', 'emtr_crew1'],
@@ -64,8 +65,8 @@ const G2_BLIND: Readonly<Record<string, readonly string[]>> = {
 const teams = infantryTeams(MESHES, (d) => readdirSync(d));
 
 describe('G2: no claw-coloured geometry off the hand', () => {
-  it('reads the whole population (23 teams)', () => {
-    expect(teams.length).toBe(23);
+  it('reads the whole population (24 teams)', () => {
+    expect(teams.length).toBe(24);
   });
   it.each(teams)('%s: the builds G2 cannot see are exactly the listed ones', (team, glb) => {
     expect(strayClawReport(glb).blind.sort(), `${team}: a build became readable (or unreadable): update G2_BLIND`).toEqual([...(G2_BLIND[team] ?? [])].sort());

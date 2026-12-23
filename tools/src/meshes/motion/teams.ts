@@ -80,6 +80,8 @@ export interface MotionTeam {
   /** The crew-served gunner seated on the gun, and the team's `fire`
    *  (`motion/crew-fire.ts`): atgm_cell and mortar_crew. */
   readonly crewFire?: boolean;
+  /** The Heavy MG Team's own clips (`motion/hmg-team.ts`): hmg_team. */
+  readonly hmg?: boolean;
   /** The 60 mm crew's own clips (`motion/mortar-crew.ts`): mortar_team. */
   readonly mortar?: boolean;
   /** The unit's `mobility.speed_tiles_s` (pinned against the JSON by test). */
@@ -235,6 +237,10 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     figures: [{ prefix: 'nl_lead', weapon: 'rifle' }],
     hold: true, kneel: false, formation: false, stride: true, ground: true, crewFire: true, speedTiles: 0.6,
   },
+  // GH-2802: two militia men and a code-built gun. The standing gun, the march loads and the gunner's recoil are its
+  // own step (`motion/hmg-team.ts`); the walk is the ordinary stride and the huddle the ordinary pinned.
+  // A shallower huddle: at the full 40 degrees the gunner's head goes into the cradle of his own gun.
+  hmg_team: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, hmg: true, speedTiles: 0.6, pinnedFold: { spine: 24 } },
   digger_crew: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.5 },
   // Ground only (ground-debt, 6 Oct): neither was through this pass before.
   // The sniper's walk is rig.py's pendulum, kept as it is -- it gains ankles

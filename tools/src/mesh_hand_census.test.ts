@@ -44,6 +44,7 @@ const HAND_CENSUS_EXEMPT: Readonly<Record<string, string>> = {
   breach_team: 'one separable claw; the firing arm is fused into the torso',
   charge_squad: 'open claws, wide; chg0 holds nothing',
   digger_crew: 'arm fused into the torso: no separable hand',
+  hmg_team: 'the militia cell\'s two men, cut exactly (GH-2802): the same open claws',
   inf_grenadier: 'open tan claws on the launchers',
   inf_medic_squad: 'open claws, the firing hand a block 0.12 m thick',
   manpad_team: 'open claws; mpd_spot holds only a spotting scope',
@@ -82,7 +83,7 @@ const teams = infantryTeams(MESHES, (d) => readdirSync(d));
 
 describe('G1: every figure has exactly two modelled hands', () => {
   it('reads the population it says it reads (a census of nothing passes everything)', () => {
-    expect(teams.length).toBe(23);
+    expect(teams.length).toBe(24); // hmg_team (GH-2802) is the 24th
     expect(teams.map(([t]) => t)).toContain('inf_squad');
     expect(teams.map(([t]) => t)).toContain('mortar_team');
     expect(teams.reduce((n, [, g]) => n + figureBuilds(g).length, 0)).toBeGreaterThanOrEqual(60);

@@ -55,6 +55,7 @@ import { collapseConstantTracks, tidyArms } from './motion/tidy';
 import { HANDS_TEAMS } from './hands-pass';
 import { applyCrewFire, applyCrewPinned } from './motion/crew-fire';
 import { applyMortarCrew } from './motion/mortar-crew';
+import { applyHmgTeam } from './motion/hmg-team';
 import { addFeet } from './motion/feet';
 import { MOTION_TEAMS, MOTION_VERSION, recoilOf, type MotionTeam } from './motion/teams';
 import { isMain } from '../../is-main.mjs';
@@ -90,6 +91,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   // `fire` is built from the grounded idle and moves no leg, so it stays on
   // the ground (`mesh_gait.test.ts`'s census reads it).
   if (spec.crewFire) lines.push(...applyCrewFire(doc, id));
+  // The same place, for the same reason: it solves hands against a grounded figure and writes its own clips.
+  if (spec.hmg) lines.push(...applyHmgTeam(doc));
   if (spec.kneel) lines.push(...applyKneel(doc, id, spec, holds[0]?.ctx ?? []));
   if (spec.rescue) lines.push(...applyRescue(doc, id, spec, holds[0]?.ctx ?? []));
   if (needsPinned(doc)) lines.push(...applyPinned(doc, id));

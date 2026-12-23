@@ -59,7 +59,7 @@ const teams = infantryTeams(MESHES, (d) => readdirSync(d));
 
 describe('G8: every figure carries a weapon of its own', () => {
   it('reads the population it says it reads', () => {
-    expect(teams.length).toBe(23);
+    expect(teams.length).toBe(24); // hmg_team (GH-2802) is the 24th
   });
 
   it('the exemptions name real builds of real teams', () => {
