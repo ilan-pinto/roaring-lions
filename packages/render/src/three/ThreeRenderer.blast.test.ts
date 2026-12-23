@@ -675,10 +675,19 @@ const JEEP: UnitTypeJson = {
   sensors: { optics: 2, sight_tiles: 10, signature: 1 },
 };
 
-/** GH-3089: a wheeled vehicle with its OWN measured row in `VEHICLE_TRACK_FOOTPRINT` (the jeep has none). Registered
+/** GH-3089: a second wheeled vehicle with its own measured row in `VEHICLE_TRACK_FOOTPRINT`. Registered
  *  last, so no other type's index moves. */
 const KIPOD: UnitTypeJson = {
   id: 'apc_kipod',
+  role: 'apc',
+  hull: { hp: 400, armor: { front: 8, side: 8, rear: 8 } },
+  mobility: { speed_tiles_s: 6, wheeled: true },
+  sensors: { optics: 2, sight_tiles: 10, signature: 1 },
+};
+
+/** GH-3099: the one vehicle that lays a single line (`'single'`, spacing 0). Registered last, like the Kipod. */
+const MOTO: UnitTypeJson = {
+  id: 'moto_rpg',
   role: 'apc',
   hull: { hp: 400, armor: { front: 8, side: 8, rear: 8 } },
   mobility: { speed_tiles_s: 6, wheeled: true },
@@ -709,6 +718,7 @@ function harness(
   sim.addUnitType(SOFT);
   sim.addUnitType(JEEP);
   sim.addUnitType(KIPOD);
+  sim.addUnitType(MOTO);
   const r = new ThreeRenderer(sim, {
     ...makeOpts(),
     ...(opts.decalShowcase ? { decalShowcase: opts.decalShowcase } : {}),
@@ -924,24 +934,39 @@ describe('the ground remembers (spec §3.3)', () => {
   });
   // GH-3089. The table's own rows reach the ground: literals, not the table read back.
   it("lays each vehicle's prints at its own spacing and width (GH-3089, GH-3099)", () => {
-    const { r, priv } = harness();
-    const spy = vi.spyOn(priv, 'stampGroundDecal');
-    driveOneTile(r, 'apc_kipod');
-    const kipod = spy.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tyre');
-    spy.mockClear();
-    driveOneTile(r, 'jeep_shoded');
-    const jeep = spy.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tyre');
-    expect(kipod.length).toBeGreaterThanOrEqual(2);
-    expect(jeep.length).toBeGreaterThanOrEqual(2);
-    // A pair straddles the path: twice the half spacing apart, whichever way the vehicle heads (the jeep steers
-    // round the parked Kipod, so its pair is not square to the map).
-    const apart = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
-    expect(apart(kipod[0], kipod[1])).toBeCloseTo(2 * 0.502, 6);
+    // Each in a world of its own, so each drives the straight line y = 12.5 the helper orders (a second vehicle
+    // would steer round the first, and since GH-3099 each side lays its marks at its own time).
+    const prints = (id: string): { x: number; z: number; halfWidth: number; halfLength: number; facingRad: number }[] => {
+      const { r, priv } = harness();
+      const spy = vi.spyOn(priv, 'stampGroundDecal');
+      driveTiles(r, id, 2, 40);
+      const out = spy.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tyre');
+      r.dispose();
+      return out;
+    };
+    const kipod = prints('apc_kipod');
+    const jeep = prints('jeep_shoded');
+    expect(kipod.length).toBeGreaterThanOrEqual(4);
+    expect(jeep.length).toBeGreaterThanOrEqual(4);
+    // A mark lies its vehicle's half spacing to one side of the line driven. Literals: 12.5 is the helper's row.
+    for (const s of kipod) expect(Math.abs(s.z - 12.5)).toBeCloseTo(0.502, 6);
     expect(kipod.every((s) => s.halfWidth === 0.091)).toBe(true);
     // The jeep drew at the wheeled kind's 0.16 and 0.035 until GH-3099 measured it.
-    expect(apart(jeep[0], jeep[1])).toBeCloseTo(2 * 0.29, 6);
+    for (const s of jeep) expect(Math.abs(s.z - 12.5)).toBeCloseTo(0.29, 6);
     expect(jeep.every((s) => s.halfWidth === 0.058)).toBe(true);
-    r.dispose();
+    // The motorcycle has one line, on the line driven: one mark a half tile, not two.
+    const moto = prints('moto_rpg');
+    expect(moto.length).toBe(3);
+    for (const s of moto) expect(s.z).toBeCloseTo(12.5, 9);
+    expect(moto.map((s) => Number(s.x.toFixed(6)))).toEqual([4, 4.5, 5]);
+    // Both sides are there, and on a straight each mark is one spacing long plus its feather (0.25 + 0.04).
+    for (const marks of [kipod, jeep]) {
+      expect(new Set(marks.map((s) => Math.sign(s.z - 12.5))).size).toBe(2);
+      for (const s of marks) {
+        expect(s.halfLength).toBeCloseTo(0.29, 9);
+        expect(Math.sin(s.facingRad)).toBeCloseTo(0, 9);
+      }
+    }
   });
   it("lays a measured vehicle's launch churn behind its own wheels (GH-3089)", () => {
     const { r, priv, sim } = harness();

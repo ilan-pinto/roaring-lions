@@ -285,7 +285,7 @@ import {
   OIL_RADIUS_TILES,
   PERSISTENT_CAPACITY,
   PERSISTENT_GRID,
-  TRACK_STAMP_HALF_LENGTH,
+  TRACK_FEATHER_TILES,
   type DecalKind,
   type DecalStamp,
 } from './decal-pool';
@@ -817,10 +817,12 @@ import { TunnelXray, XRAY_COLOR_KEYS, XRAY_STEP, type XrayRoute } from './tunnel
 import {
   trackFootprintFor,
   trackKindFor,
-  stepTrackAccum,
+  newSideTrack,
+  stepSideTrack,
+  type SideTrack,
+  type TrackChord,
   trackStampCenters,
   MAX_PLAUSIBLE_TRACK_STEP_TILES,
-  STAMP_SPACING_TILES,
   TRACK_FOOTPRINT,
 } from './vehicle-tracks';
 import {
@@ -3471,18 +3473,21 @@ export class ThreeRenderer implements Renderer {
   /**
    * Vehicle track marks (tread ruts, tyre prints), now stamped into
    * `decalsFading` -- see `./vehicle-tracks.ts`'s own top comment for the
-   * roster and footprint account. `vehicleTrackAccumTiles` is the
-   * per-entity distance-since-last-stamp accumulator `stepTrackAccum`
-   * carries forward; `vehicleTrackSeeded` mirrors `turretSeeded`/
-   * `animSeeded`'s own pattern -- an entity's first tick only records its
-   * position, so a freshly spawned or reinforced vehicle does not stamp a
-   * phantom line from `(0, 0)` (the `Float64Array` zero-fill) to its actual
-   * spawn tile. There is no track clock of its own any more: a print is
-   * dated `stampSimMs(tickCount)` and aged by the decal material's sim-time
+   * roster and footprint account. `vehicleSideTracks` holds one
+   * `SideTrack` a side (entity `i`'s at `2i` and `2i + 1`; a motorcycle
+   * uses the first only), made the first tick the vehicle is seen and
+   * stepped by `stepSideTrack` (GH-3099). A side's first sight only records
+   * its position, so a freshly spawned or reinforced vehicle does not stamp
+   * a phantom line to its spawn tile. `vehicleTrackFacing` is the facing a
+   * vehicle was last stepped at, so a parked hull that has not turned costs
+   * nothing. There is no track clock of its own: a print is dated
+   * `stampSimMs(tickCount)` and aged by the decal material's sim-time
    * `uNowSec`.
    */
-  private readonly vehicleTrackAccumTiles: Float64Array;
-  private readonly vehicleTrackSeeded: Uint8Array;
+  private readonly vehicleSideTracks: (SideTrack | undefined)[] = [];
+  private readonly vehicleTrackFacing: Float64Array;
+  /** Scratch for the marks one vehicle's tick completes; emptied before each use. */
+  private readonly trackChordScratch: TrackChord[] = [];
   /** GH-2056: the per-tile traffic weight and the layers laid (`units/ground-wear.ts`), written once per sim tick. */
   private readonly groundWear: WearState;
   /** GH #144: `SmokeMesh`'s own animation clock, in the "accumulated
@@ -3610,8 +3615,7 @@ export class ThreeRenderer implements Renderer {
     this.rotorWashSlot = new Int32Array(n).fill(-1);
     this.exhaustSlot = new Int32Array(n).fill(-1);
     this.damageSmokeSlot = new Int32Array(n).fill(-1);
-    this.vehicleTrackAccumTiles = new Float64Array(n);
-    this.vehicleTrackSeeded = new Uint8Array(n);
+    this.vehicleTrackFacing = new Float64Array(n);
     this.groundWear = createWear(this.sim.width, this.sim.height);
     // GH-984 N2: the disturbers' ring and arrays, what each unit type does to vegetation, and the churn/clod state.
     this.disturbField = new DisturbField(n);
@@ -4580,9 +4584,9 @@ export class ThreeRenderer implements Renderer {
    *     (`updateVehicleAmbientFx`), and no hull thrown into lag, squat and
    *     lean by the weight model, which seeds each vehicle from
    *     `entitySpeed` on its first stepped frame (`stepVehicleWeight`'s R-N
-   *     seed). A tracked vehicle's first `snapshot()` marks it seeded
-   *     without stamping (`vehicleTrackSeeded`), and the second finds it
-   *     still, so no phantom track runs from the zero-fill to its spawn.
+   *     seed). A vehicle's first `snapshot()` seeds each side's mark
+   *     counter where it stands without stamping (`vehicleSideTracks`), so
+   *     no phantom track runs from the zero-fill to its spawn.
    *  3. **Structure instancer room** -- `fitStructureInstancers`.
    *  4. **Terrain.** `rebuildTerrain` reads the sim's structures, and a
    *     mission's own arrive after `init`. Marked dirty so the next frame
@@ -6790,54 +6794,54 @@ export class ThreeRenderer implements Renderer {
         if (!type.isAir) {
           const kind = trackKindFor(type.id);
           if (kind) {
-            // First tick after spawn/reinforcement only seeds -- avoids a
-            // phantom straight-line stamp from the Float64Array zero-fill
-            // to this entity's real spawn tile, mirroring turretSeeded/
-            // animSeeded's own established pattern above.
-            if (this.vehicleTrackSeeded[i] === 1 && (dx !== 0 || dy !== 0)) {
-              const r = stepTrackAccum(this.vehicleTrackAccumTiles[i], dx, dy);
-              this.vehicleTrackAccumTiles[i] = r.accumTiles;
+            // GH-3099: one mark-laying counter a SIDE (`stepSideTrack`). Each side's contact point is the centre
+            // plus or minus the footprint's half spacing across the hull's facing, so it moves when the hull drives
+            // AND when it turns: a turn draws two arcs, a turn on the spot a ring. A side's first sight only seeds
+            // it (no phantom line from a zero-filled position), and a jump seeds it afresh.
+            const facingNorm = fx.toNumber(st.facing[i]);
+            const first = this.vehicleSideTracks[i * 2] === undefined;
+            // A parked hull that has not turned has nothing to step: skip the trigonometry.
+            if (first || dx !== 0 || dy !== 0 || facingNorm !== this.vehicleTrackFacing[i]) {
+              this.vehicleTrackFacing[i] = facingNorm;
+              const footprint = trackFootprintFor(type.id) ?? TRACK_FOOTPRINT[kind];
+              const g = footprint.gaugeTiles;
+              // `trackStampCenters`' own perpendicular, written out so a tick allocates nothing.
+              const facingRad = facingNorm * Math.PI * 2;
+              const perpX = -Math.sin(facingRad) * g;
+              const perpY = Math.cos(facingRad) * g;
+              const chords = this.trackChordScratch;
+              chords.length = 0;
+              // A motorcycle has one line (spacing 0): one side, on the centre.
+              const sides = g === 0 ? 1 : 2;
+              for (let k = 0; k < sides; k++) {
+                // `k`, not `side`: in this package that word means a team (`side-literals.test.ts`).
+                const sign = k === 0 ? 1 : -1;
+                const track = (this.vehicleSideTracks[i * 2 + k] ??= newSideTrack());
+                stepSideTrack(track, this.curX[i] + sign * perpX, this.curY[i] + sign * perpY, chords);
+              }
               // A versus seat gets no prints from a vehicle the fog hides
-              // from it (N1a final review): the accumulator above still runs,
-              // so the spacing is the same once it comes into sight. Never
-              // true in single-player (`hiddenFromViewer` reads `versus` first).
-              if (r.stamps > 0 && !this.hiddenFromViewer(i)) {
-                const facingNorm = fx.toNumber(st.facing[i]);
+              // from it (N1a final review): the sides above still step, so
+              // the marks join up once it comes into sight. Never true in
+              // single-player (`hiddenFromViewer` reads `versus` first).
+              if (chords.length > 0 && !this.hiddenFromViewer(i)) {
                 const decalKind = kind === 'tracked' ? 'tread' : 'tyre';
-                // GH-3089: the vehicle's own measured footprint where it has one, else its kind's.
-                const footprint = trackFootprintFor(type.id) ?? TRACK_FOOTPRINT[kind];
                 const simMs = stampSimMs(this.sim.tickCount);
-                // F-11: the accumulator crossed each 0.5 BEHIND where the
-                // vehicle now is -- by the leftover `accumTiles` for the last
-                // stamp, and a further spacing for each earlier one -- so each
-                // stamp is placed back along this tick's motion by exactly
-                // that much. Stamping at the current position instead makes
-                // consecutive spacings 0.5 plus-or-minus a tick's travel,
-                // and R-15's feather overlap (sized for exactly 0.5) doubles
-                // or gaps at every seam.
-                const dist = Math.hypot(dx, dy);
-                const ux = dx / dist;
-                const uy = dy / dist;
-                for (let s = 0; s < r.stamps; s++) {
-                  const back = r.accumTiles + (r.stamps - 1 - s) * STAMP_SPACING_TILES;
-                  const ox = this.curX[i] - ux * back;
-                  const oy = this.curY[i] - uy * back;
-                  for (const c of trackStampCenters(ox, oy, facingNorm, kind, footprint)) {
-                    this.stampGroundDecal({
-                      kind: decalKind,
-                      x: c.x,
-                      z: c.y,
-                      halfLength: TRACK_STAMP_HALF_LENGTH,
-                      halfWidth: footprint.halfWidthTiles,
-                      facingRad: facingNorm * Math.PI * 2,
-                      seed: decalSeed(decalKind, c.x, c.y),
-                      simMs,
-                    });
-                  }
+                for (const c of chords) {
+                  this.stampGroundDecal({
+                    kind: decalKind,
+                    x: c.x,
+                    z: c.y,
+                    // Half a feather past each end (R-15): two marks that share an end overlap by exactly one
+                    // feather. A full-spacing mark is `TRACK_STAMP_HALF_LENGTH` long, as every mark used to be.
+                    halfLength: c.halfChordTiles + TRACK_FEATHER_TILES / 2,
+                    halfWidth: footprint.halfWidthTiles,
+                    facingRad: c.angleRad,
+                    seed: decalSeed(decalKind, c.x, c.y),
+                    simMs,
+                  });
                 }
               }
             }
-            this.vehicleTrackSeeded[i] = 1;
           }
         }
       }

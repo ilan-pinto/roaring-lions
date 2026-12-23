@@ -98,7 +98,7 @@ describe('churnStamps', () => {
   });
 
   it("GH-3089: with a vehicle's own footprint the churn marks lie on its ruts, not on the kind's", () => {
-    const own = { gaugeTiles: 0.5, halfLengthTiles: 0.28, halfWidthTiles: 0.114 };
+    const own = { gaugeTiles: 0.5, halfWidthTiles: 0.114 };
     const pivot = churnStamps(CHURN_EVENT_PIVOT, 10, 10, 0, 'tracked', own);
     expect(pivot.map((c) => Math.abs(c.y - 10))).toEqual([0.5, 0.5]);
     const launch = churnStamps(CHURN_EVENT_LAUNCH, 10, 10, 0, 'tracked', own);

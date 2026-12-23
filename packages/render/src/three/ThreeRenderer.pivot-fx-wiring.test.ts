@@ -129,6 +129,7 @@ interface Decal {
   z: number;
   halfLength: number;
   halfWidth: number;
+  facingRad: number;
   simMs: number;
 }
 
@@ -362,5 +363,48 @@ describe('pivot scuff through the snapshot-side wiring (GH-1207)', () => {
     w.parkTicks(100);
     expect(scuffs(w)).toHaveLength(0);
     w.renderer.dispose();
+  });
+});
+
+// GH-3099: each side lays its own marks along its own path, so a hull turning on the spot draws a ring where
+// it used to draw nothing (its centre does not move). Literals: 0.436 is the Lavi's half spacing, 0.29 the jeep's.
+describe('a turn on the spot lays a ring of marks (GH-3099)', () => {
+  const ring = async (type: UnitTypeJson, kind: string, spacing: number): Promise<void> => {
+    const w = await world(type);
+    w.parkTicks(8);
+    expect(w.decals.filter((d) => d.kind === kind), 'parked: no marks').toHaveLength(0);
+    // One full turn at 3.6 degrees a tick. A mark closes once its side's path has turned more than 30 degrees, so
+    // every 9 ticks (32.4 degrees); the first 32.4 are the lead-in, which is not laid.
+    for (let t = 1; t <= 100; t++) w.pivotTick(t * 0.01);
+    const marks = w.decals.filter((d) => d.kind === kind);
+    expect(marks.length, 'ten marks a side').toBe(20);
+    const half = (16.2 * Math.PI) / 180;
+    for (const m of marks) {
+      // The middle of a 32.4 degree chord of a circle of the vehicle's half spacing, about the hull's centre.
+      expect(Math.hypot(m.x - HOME.x, m.z - HOME.y)).toBeCloseTo(spacing * Math.cos(half), 4);
+      // Half the chord, and half a feather (0.04) past each end.
+      expect(m.halfLength).toBeCloseTo(spacing * Math.sin(half) + 0.04, 4);
+      // Turned along the ring, not along the hull: at right angles to the spoke through its middle.
+      expect(Math.cos(m.facingRad - Math.atan2(m.z - HOME.y, m.x - HOME.x))).toBeCloseTo(0, 6);
+    }
+    // The two sides are opposite one another about the centre, mark for mark.
+    for (let k = 0; k < marks.length; k += 2) {
+      expect(marks[k].x + marks[k + 1].x).toBeCloseTo(HOME.x * 2, 6);
+      expect(marks[k].z + marks[k + 1].z).toBeCloseTo(HOME.y * 2, 6);
+    }
+    // Stopped again: nothing more is laid.
+    const laid = w.decals.length;
+    w.parkTicks(30);
+    expect(w.decals.filter((d) => d.kind === kind).length).toBe(marks.length);
+    expect(w.decals.length).toBe(laid);
+    w.renderer.dispose();
+  };
+
+  it('a tracked hull lays tread at its own spacing', async () => {
+    await ring(TANK, 'tread', 0.436);
+  });
+
+  it('a wheeled hull lays tyre marks at its own, tighter', async () => {
+    await ring({ ...TANK, id: 'jeep_shoded' }, 'tyre', 0.29);
   });
 });
