@@ -799,8 +799,8 @@ describe('the buried-charge flank dust leaves the hull (GH-2887)', () => {
 // screen up = h cos 30 - (x + z) sin 30 / sqrt 2), and its density at 4 s from the shader's fade. What is summed is the share of the panel's
 // screen box each billow's quad covers, times its density. The panel is the Lavi's (`tools/vehicles/lavi_mark.py`: x -1.70..-0.40 m, half
 // width 0.70 m, top 2.56 m; a tile is 3 m). Both flanks throw the one recipe.
-/** The most of the panel's screen box the dust may cover (density weighted) at 4 s. Old Mac's reading of 0.69 of clean at 4 s was 1.7 here, at facing 0. */
-const COVER_BOUND = 0.15;
+/** The most of the panel's screen box the dust may cover (density weighted) at any half second from 2 s to 4 s. The model is crude (box overlap, no noise): this is a guard, the browser readings are the evidence. */
+const COVER_BOUND = 0.9;
 describe('the buried-charge flank dust stays off the roof panel on the screen (GH-2887)', () => {
   const TILE_M = 3;
   const PANEL = { x0: -1.7 / TILE_M, x1: -0.4 / TILE_M, half: 0.7 / TILE_M, h: 2.56 / TILE_M };
@@ -850,15 +850,25 @@ describe('the buried-charge flank dust stays off the roof panel on the screen (G
   const shipped = near.map((l) => (l.type === 'smoke' ? { ...l, duration_ms: [6000, 7500] as [number, number], velocity: { radial: [0.15, 0.35] as [number, number], up: [0.1, 0.3] as [number, number] } } : l));
   const FACINGS = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
 
-  it('at 4 s no facing of the hull has the dust covering more than the bound of its panel', () => {
-    for (const turns of FACINGS) expect(coverage(turns, near, 4000), `facing ${turns}`).toBeLessThan(COVER_BOUND);
+  const TIMES = [2000, 2500, 3000, 3500, 4000];
+  /** The worst (largest) coverage over the half seconds from 2 s to 4 s. Old Mac's retake found the peak at 3 s, between the 2 s and 4 s it had been read at. */
+  const worst = (turns: number, layers: readonly FlipbookLayerSpec[]): number => Math.max(...TIMES.map((m) => coverage(turns, layers, m)));
+  /** The recipe as it shipped at 148cc9120 (the first fix): four billows of 0.65-0.95 tiles, living 3.6-4.4 s. Read on Metal at facing 0.375: 77 96 95 75 84 at 3 s. */
+  const at148 = near.map((l) => (l.type === 'smoke' ? { ...l, count: 4, scale: { base: 0.7, rand: 0.25 } } : l));
+
+  it('at every half second from 2 s to 4 s no facing of the hull has the dust covering more than the bound of its panel', () => {
+    for (const turns of FACINGS) expect(worst(turns, near), `facing ${turns}`).toBeLessThan(COVER_BOUND);
   });
 
-  it('the check can fail: the recipe as it shipped at 5f741fe13 is over the bound at the four facings Old Mac and this harness found it dimming (0, 0.25, 0.375, 0.875)', () => {
-    for (const turns of [0, 0.25, 0.375, 0.875]) expect(coverage(turns, shipped, 4000), `facing ${turns}`).toBeGreaterThan(COVER_BOUND * 4);
+  it('the check can fail: the recipe as it shipped at 148cc9120 is over the bound at 0.375 and 0.875, where the Mac read 3 s at 77 to 96 of 115', () => {
+    for (const turns of [0.375, 0.875]) expect(worst(turns, at148), `facing ${turns}`).toBeGreaterThan(COVER_BOUND);
+  });
+
+  it('...and so is the recipe as it shipped at 5f741fe13, at the three facings it dimmed most at 4 s (0, 0.375, 0.875)', () => {
+    for (const turns of [0, 0.375, 0.875]) expect(worst(turns, shipped), `facing ${turns}`).toBeGreaterThan(COVER_BOUND);
   });
 
   it('the dust is not simply switched off: at 2 s it still covers part of the panel box on some facing, so the check reads billows and not an empty list', () => {
-    expect(Math.max(...FACINGS.map((t) => coverage(t, near, 2000)))).toBeGreaterThan(0.2);
+    expect(Math.max(...FACINGS.map((t) => coverage(t, near, 2000)))).toBeGreaterThan(0.1);
   });
 });

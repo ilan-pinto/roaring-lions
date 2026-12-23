@@ -117,10 +117,10 @@ describe('GH-2887 third pass: no dip at 1 s', () => {
   // The retake read: at 1 s the soil is gone and the dust, which began at 80 ms as small billows, was a small dark puff that then grew. The
   // dust now begins with the burst and at a size that already shows; the soil lives past 1 s, so one hands over to the other.
   it('the dust starts within 50 ms of the burst, at 0.7 tiles or more, and the soil billows live to at least 1.5 s (the burst) and 1.2 s (the flank) at the longest', () => {
-    for (const [e, soilMs] of [[blast, 1500], [flank, 1200]] as const) {
+    for (const [e, soilMs, minBase] of [[blast, 1500, 0.7], [flank, 1200, 0.7]] as const) {
       for (const f of flipOf(e).filter((x) => x.type === 'smoke')) {
         expect((f as Flip & { delay_ms: [number, number] }).delay_ms[0] + (f as Flip & { delay_ms: [number, number] }).delay_ms[1]).toBeLessThanOrEqual(50);
-        expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
+        expect(f.scale.base).toBeGreaterThanOrEqual(minBase);
       }
       expect(Math.max(...flipOf(e).filter((x) => x.type === 'dirt').map((x) => x.duration_ms[1]))).toBeGreaterThanOrEqual(soilMs);
     }
@@ -176,9 +176,12 @@ describe('GH-2887 roof: the late dust under a hull stays off the roof panel', ()
   it('the dust beside the hull is as visible as it was while it lasts: the same count, density and billow width, and the soft puffs still hang at 4 s', () => {
     for (const e of [flank]) {
       const smoke = flipOf(e).filter((x) => x.type === 'smoke');
-      expect(smoke.reduce((a, f) => a + f.count, 0)).toBeGreaterThanOrEqual(4);
+      expect(smoke.reduce((a, f) => a + f.count, 0)).toBeGreaterThanOrEqual(5);
       for (const f of smoke) {
         expect(f.alpha).toBeGreaterThanOrEqual(0.34);
+        // GH-2887 (Old Mac's 3 s peak): five billows of 0.7 to 0.8 tiles, not four of 0.7 to 0.95: the same dust in smaller pieces, so the top
+        // rim of a billow rising in front of the hull does not reach the roof panel.
+        expect(f.scale.base + (f.scale.rand ?? 0)).toBeLessThanOrEqual(0.8);
         expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
         // GH-2887 (the roof, in screen space): a billow rises about a tile by 4 s and is drawn over the hull from the camera's side, so the
         // flipbook dust is all but gone by 4 s (at most 0.05 for the longest-lived one) and holds at least 0.15 at 2 s. What hangs on to 4 s is the puff layer.
