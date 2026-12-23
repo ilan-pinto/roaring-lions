@@ -27,7 +27,8 @@ import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
-import { PRONE_BONES } from './motion/dead-prone';
+import { proneBones, RIFLE_PRONE, SARIM_PRONE } from './motion/dead-prone';
+import { addFronts, frontBones } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
@@ -46,12 +47,13 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.15,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
-    laid: { fall: ['leg_L', 'leg_R'] },
+    prone: { fall: RIFLE_PRONE },
+    fronts: true,
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
     approved: {
-      'fall/f0': { side: -1, yaw: 350, dx: 0.5, dz: -0.1 },
-      'fall/f1': { side: -1, yaw: 320, dx: 0.5, dz: 0 },
-      'fall/f2': { side: -1, yaw: 180, dx: 0.55, dz: -0.2 },
+      'fall/f0': { side: -1, yaw: 350, dx: 0.467, dz: -0.116 },
+      'fall/f1': { side: -1, yaw: 320, dx: 0.469, dz: -0.022 },
+      'fall/f2': { side: -1, yaw: 180, dx: 0.517, dz: -0.23, fromS: 1.5 },
     },
   },
   sarim_rifles: {
@@ -61,7 +63,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
     laid: { fall: ['leg_L', 'leg_R', 'head'] },
-    prone: ['fallAlt'],
+    prone: { fallAlt: SARIM_PRONE },
     cloth: true,
     approved: {
       'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
@@ -80,8 +82,9 @@ export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSI
 export function restTracks(team: RestTeam): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
-    ...(team.prone?.includes(pair[0]) ? PRONE_BONES.map((b) => `${b}.rotation`) : []),
-      ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
+    ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
+    ...(team.fronts ? frontBones('').map((b) => `${b.slice(1)}.translation`) : []),
+    ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
     ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
   ].map((track) => `${clip}/${prefix}_${track}`)))));
 }
@@ -99,12 +102,13 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   // given and the one it leaves. `infantry-kit-shipped.test.ts` holds the first to the kit's source and the second to the file.
   const fittedTo = baseHash(doc);
   if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
-  const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
   const cloth = team.cloth ? { cloth: addCloth(doc, team.figures.map((f) => f.prefix)) } : {};
+  const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.clips.flat()) } : {};
+  const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
   const rested = restDeaths(doc, team);
   scene.setExtras({
     ...extras,
-    rl_rest: { version: REST_VERSION, ...seam, ...cloth, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
+    rl_rest: { version: REST_VERSION, ...seam, ...cloth, ...fronts, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
   });
   return rested;
 }
@@ -157,7 +161,7 @@ export function restProof(before: Document, after: Document, free: ReadonlySet<s
   return out;
 }
 
-/** The cloth's own bone changes nothing in a living man: every vertex of every clip the pass may not write stands where it stood. */
+/** A bone of its own for his headcloth or for what he wears in front changes nothing in a living man: every vertex of every clip the pass may not write stands where it stood. */
 export function clothFaults(before: Document, after: Document, team: RestTeam): string[] {
   const men = team.figures.map((f) => f.prefix);
   const [a, b] = [before, after].map((doc) => { const rig = new Rig(doc); return { rig, mesh: new PosedMesh(rig, men), anims: doc.getRoot().listAnimations() }; });
@@ -174,7 +178,7 @@ export function clothFaults(before: Document, after: Document, team: RestTeam): 
       const [pa, pb] = [a.mesh.positions(a.rig.sample(ta, t)), b.mesh.positions(b.rig.sample(tb, t))];
       for (let k = 0; k < pa.length; k++) worst = Math.max(worst, Math.abs(pa[k] - pb[k]));
     }
-    if (!(worst < 1e-6)) out.push(`${clip}: a vertex moved ${(worst * 1000).toFixed(3)} mm with the headcloth's new bone`);
+    if (!(worst < 1e-6)) out.push(`${clip}: a vertex moved ${(worst * 1000).toFixed(3)} mm with the new bone`);
   }
   return out;
 }
@@ -192,10 +196,9 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   const team = REST_TEAMS[id];
   const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps) : [];
   if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
-  if (team.cloth) {
-    faults.push(...clothFaults(before, after, team));
-    addCloth(before, team.figures.map((f) => f.prefix));
-  }
+  if (team.cloth || team.fronts) faults.push(...clothFaults(before, after, team));
+  if (team.cloth) addCloth(before, team.figures.map((f) => f.prefix));
+  if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.clips.flat());
   faults.push(...restProof(before, after, restTracks(team)));
   if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   writeFileSync(file, written);
@@ -213,7 +216,7 @@ async function main(): Promise<void> {
     for (const r of await restFile(path.join(repo, rel), id, old)) {
       console.log(
         `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
-          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.limbDegs && `; laid down ${r.limbDegs} deg`}`
+          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.limbDegs && `; laid down ${r.limbDegs} deg`}${r.pressedMm && `; pressed in ${r.pressedMm} mm`}`
       );
     }
   }

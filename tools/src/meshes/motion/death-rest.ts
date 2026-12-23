@@ -22,7 +22,8 @@ import { clipRange, denseTimes, Rig, tracksOf, type Pose, type Track } from './r
 import { writeTrack } from './edit';
 import { easeIn, limbBone, limbDrop, roomFor, withTurn, type Limb } from './dead-limbs';
 import { hangingCloth } from './headcloth';
-import { flatShare, layFlat } from './dead-prone';
+import { flatShare, layFlat, type ProneShape } from './dead-prone';
+import { frontBones, inwards, pressed, pressFor } from './worn-front';
 import { settle } from './settle';
 
 export { settle };
@@ -44,8 +45,10 @@ export interface RestTeam {
   readonly approved?: Readonly<Record<string, Lay>>;
   /** By fall, the limbs laid down on the ground at its end (`dead-limbs.ts`). */
   readonly laid?: Readonly<Record<string, readonly Limb[]>>;
-  /** The falls he ends face down, held up off the ground by an arm that was folded under him: laid down whole (`dead-prone.ts`). */
-  readonly prone?: readonly string[];
+  /** The falls he ends face down and off the ground, and how he is laid down whole (`dead-prone.ts`). */
+  readonly prone?: Readonly<Record<string, ProneShape>>;
+  /** What he wears in front has bones of its own and gives way under him (`worn-front.ts`). */
+  readonly fronts?: boolean;
   /** His headcloth has a bone of its own and hangs (`headcloth.ts`). */
   readonly cloth?: boolean;
 }
@@ -56,6 +59,8 @@ export interface Lay {
   readonly yaw: number;
   readonly dx: number;
   readonly dz: number;
+  /** He lets go no earlier than this (s): the smoothest moment may be one with the rifle still over his head, and then it flies. */
+  readonly fromS?: number;
 }
 
 /** The keys up to here are left exactly as they are (s). */
@@ -164,6 +169,8 @@ export interface RestedFigure {
   readonly flatSlideM: number;
   /** How far each limb laid down was turned (degrees). */
   readonly limbDegs: string;
+  /** What he wears in front, vest and belt: pressed in at rest, of its most on the way (mm). */
+  readonly pressedMm: string;
 }
 
 /** One moment he could let go: the instant's index, the rifle there, and the speed it is carried at. */
@@ -238,13 +245,14 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const turned: { node: Node; from: number }[] = [];
   const limbDegs = new Map<string, string>();
   // 0. A man who ends face down: every part of him to the ground, before it is asked how high he must be.
-  if (team.prone?.includes(clip)) {
+  const prone = team.prone?.[clip];
+  if (prone) {
     for (const { prefix } of team.figures) {
-      const flat = layFlat(rig, mesh, prefix, poses[poses.length - 1]);
+      const flat = layFlat(rig, mesh, prefix, poses[poses.length - 1], prone);
       const head = rig.node(`${prefix}_head`);
       const headY = poses.map((p) => rig.worldOf(head, p).t[1]);
       for (const [bone, turn] of flat.turns) {
-        const share = flatShare(fine, headY, bone.getName());
+        const share = flatShare(fine, headY, bone.getName(), prone);
         for (let i = 0; i < fine.length; i++) if (share[i] > 0) poses[i] = withTurn(poses[i], bone, qslerp([0, 0, 0, 1], turn, share[i]));
         turned.push({ node: bone, from: share.findIndex((x) => x > 0) });
       }
@@ -258,7 +266,9 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const floats = new Map<string, number>();
   const release = new Map<string, number>();
   for (const { prefix } of team.figures) {
-    const verts = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts');
+    // What he wears in front gives way to the ground (1a); it does not hold him up.
+    const gives = new Set(team.fronts ? frontBones(prefix).map((b) => rig.node(b)) : []);
+    const verts = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]));
     const low = posed.map((pos) => lowest(pos, verts));
     const head = rig.node(`${prefix}_head`);
     release.set(prefix, releaseIndex(times.map((_, i) => rig.worldOf(head, poses[2 * i]).t[1]), RELEASE_WINDOW[0]));
@@ -284,6 +294,19 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       poses[i].set(root, { ...x, t: [x.t[0], x.t[1] + d, x.t[2]] });
       for (const p of mesh.pieces) if (p.man === prefix) for (const v of p.verts) posed[i][v * 3 + 1] += d;
     }
+  }
+
+  // 1a. What he wears in front: pressed in as far as the ground asks at each instant, along the smoothest curve that does it.
+  const presses = new Map<Node, number[]>();
+  if (team.fronts) {
+    for (const bone of team.figures.flatMap(({ prefix }) => frontBones(prefix).map((b) => rig.node(b)))) {
+      const into = inwards(rig, bone);
+      const need = poses.map((p, i) => (i < 2 * keep ? 0 : pressFor(rig, mesh, bone, p, into, TOUCH_M)));
+      const press = solveLift(need, 2 * keep, need.map(() => 1));
+      press.forEach((by, i) => { if (by > 0) poses[i] = pressed(poses[i], bone, into, by); });
+      presses.set(bone, press);
+    }
+    for (let i = 0; i < fine.length; i++) posed[i] = mesh.positions(poses[i]);
   }
 
   // 1b. His legs and his head, down to the ground with the rest of him.
@@ -346,10 +369,12 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const headY = times.map((_, i) => rig.worldOf(rig.node(`${prefix}_head`), poses[2 * i]).t[1]);
     // He has let go before the rifle he holds would go into the ground.
     const buried = posed.findIndex((pos) => lowest(pos, rifle) < 0);
+    const given = team.approved?.[`${clip}/${prefix}`];
     const goes: Go[] = [];
     for (let i = releaseIndex(headY, RELEASE_WINDOW[0]); i <= releaseIndex(headY, RELEASE_WINDOW[1]); i++) {
       const r = 2 * i;
       if (buried >= 0 && r >= buried) break;
+      if (fine[r] < (given?.fromS ?? 0)) continue;
       const w0 = rig.worldOf(bone, poses[r]);
       const c0 = apply(w0, axes.com);
       const was = rig.worldOf(bone, poses[r - 4]);
@@ -360,7 +385,6 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     if (goes.length === 0) throw new Error(`death rest: ${clip} ${prefix}: his rifle is in the ground before he lets go`);
 
     const lies: Lie[] = [];
-    const given = team.approved?.[`${clip}/${prefix}`];
     for (const sideSign of given ? [given.side] : ([1, -1] as const)) {
       const s = settle(all, axes.com, scale(axes.side, sideSign));
       const flat = qfromTo(s.up, [0, 1, 0]);
@@ -496,6 +520,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       lay: best.lie.lay,
       flatSlideM: best.fallen.flatSlideM,
       limbDegs: limbDegs.get(prefix) ?? '',
+      pressedMm: [...presses].filter(([b]) => b.getName().startsWith(`${prefix}_`)).map(([, p]) => [p[n * 2 - 2], Math.max(...p)].map((x) => Math.round(x * 1000)).join(' of ')).join(', '),
     });
   }
 
@@ -529,6 +554,13 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     keyed(doc, fallAnim, track, fine, from, rows);
     const end = rows[rows.length - 1];
     writeTrack(doc, corpseAnim, node, 'rotation', [c0, c1], [...end, ...end]);
+  }
+
+  for (const bone of presses.keys()) {
+    const rows = poses.map((p) => p.get(bone)!.t);
+    const end = rows[rows.length - 1];
+    writeTrack(doc, fallAnim, bone, 'translation', fine, rows.flat());
+    writeTrack(doc, corpseAnim, bone, 'translation', [c0, c1], [...end, ...end]);
   }
 
   // 4. Last, his headcloth: it hangs from the head and lies on the chest they ended with.

@@ -3578,6 +3578,7 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
  *                  launcher (817, `weapon`): drawn in neither `down` nor `wreck`
  *   breach_team    brc_point shield (48, `metal`): drawn in neither
+ *   inf_squad      each man's vest front and belt front (`kit_uniform`), scrap at the belly (`uniform`; GH-2961): drawn in both, clear
  *   sarim_rifles   each man's loose headcloth (146, `keffiyeh`; GH-2961): drawn in every
  *                  death clip, and never under
  *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
@@ -3599,6 +3600,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
+  'inf_squad.glb': ['f0_frontbelt_L', 'f0_frontbelt_R', 'f0_frontscrap', 'f0_frontvest_L', 'f0_frontvest_R', 'f1_frontbelt_L', 'f1_frontbelt_R', 'f1_frontscrap', 'f1_frontvest_L', 'f1_frontvest_R', 'f2_frontbelt_L', 'f2_frontbelt_R', 'f2_frontscrap', 'f2_frontvest_L', 'f2_frontvest_R'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   'sarim_rifles.glb': ['sar0_cloth', 'sar1_cloth', 'sar2_cloth'],
   'yahalom_squad.glb': ['yah_b_charge'],
@@ -3607,6 +3609,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
 /** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'inf_squad.glb': ['f0_root joint:f0_frontbelt_L', 'f0_root joint:f0_frontbelt_R', 'f0_root joint:f0_frontscrap', 'f0_root joint:f0_frontvest_L', 'f0_root joint:f0_frontvest_R', 'f1_root joint:f1_frontbelt_L', 'f1_root joint:f1_frontbelt_R', 'f1_root joint:f1_frontscrap', 'f1_root joint:f1_frontvest_L', 'f1_root joint:f1_frontvest_R', 'f2_root joint:f2_frontbelt_L', 'f2_root joint:f2_frontbelt_R', 'f2_root joint:f2_frontscrap', 'f2_root joint:f2_frontvest_L', 'f2_root joint:f2_frontvest_R'],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
   'sarim_rifles.glb': ['sar0_root joint:sar0_cloth', 'sar1_root joint:sar1_cloth', 'sar2_root joint:sar2_cloth'],
 };

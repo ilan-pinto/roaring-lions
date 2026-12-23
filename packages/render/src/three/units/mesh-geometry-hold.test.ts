@@ -217,13 +217,14 @@ describe('a ragdoll still fits its capsules', () => {
     // Literals, taken from `ragdoll-rig.ts` on a template nobody held (re-taken at GH-2960, whose sample pose moves them), on
     // `art/meshes/inf_squad.glb`. A fit that drifted a bit (a rounded point, a box taken in the wrong frame) fails here.
     const radiusHalfHeight = [
-      [0.12145018860640623, 0.01976397331915933], [0.14999999944931164, 0.1273772875758644],
+      [0.12145018860640623, 0.01976397331915933], [0.14999999944931164, 0.10128636770018476],
       [0.12877978756890854, 0.07232805633995748], [0.06962716735048954, 0.10586538766209706],
       [0.056593755542430804, 0.14149279714198368], [0.061034487988197224, 0.1289957138413287],
       [0.06066411512679946, 0.12069857364646129], [0.11681434229781162, 0.09038221250806139],
       [0.10165196811179025, 0.13416418993652773], [0.11859286207056587, 0.0948378888714447],
       [0.09980466784769969, 0.13834347049680765],
-      // The twelfth is his rifle, a body of its own on its sling (re-taken at GH-2961: the scraps of sleeve that came off it had
+      // The second is his trunk, 26 mm a side shorter than it was (0.12738): what he wears in front has bones of its own and rides on
+      // him instead of widening the fit (GH-2961). The twelfth is his rifle, a body of its own on its sling (re-taken at GH-2961: the scraps of sleeve that came off it had
       // widened the fit to 0.0485 on him, and to 0.0644 and 0.0625 on the other two).
       [0.0473248, 0.2818621],
     ];
@@ -277,12 +278,13 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
   // `JSON.stringify(steady(figures))` (every body of every figure: radius, half height, centre, rotation, joint wiring, velocities, on
   // `steady`'s grid) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
   // kid box taken in the child's frame, a centre or a rotation moved) changes the hash.
-  // Two re-taken at GH-2961 (the dropped rifle). inf_squad: only the three rifle bodies moved, their scraps of sleeve gone.
+  // Two re-taken at GH-2961 (the dropped rifle). inf_squad: only the three rifle bodies moved, their scraps of sleeve gone;
+  // then the three trunks, 23 to 26 mm a side shorter, once what a man wears in front had bones of its own. No other body of his moved.
   // sarim_rifles: nothing moved by more than 2.2e-8, the rounding of a re-written root track, a digit on `steady`'s grid;
   // then once more for its headcloth, which has a bone of its own: one body a man, the neck, now holds his head as every other team's does
   // (radius 0.077 to 0.125 m), where the cloth had made the head a limb by itself.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 12, digest: 'eca76f3bfb18053b', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
+    inf_squad: { figures: 3, bodies: 12, digest: '20b0c7477cb0c390', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
     sniper_team: { figures: 2, bodies: 9, digest: '58fc94c9c10c5964', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
     at_team: { figures: 2, bodies: 10, digest: 'e174d495475194ae', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
     mortar_team: { figures: 3, bodies: 12, digest: '90037c219348cc03', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },

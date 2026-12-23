@@ -198,7 +198,9 @@ describe(`${team}: the kit in art/meshes`, () => {
         j.getElement(v, ej);
         w.getElement(v, ew);
         const p = rl.parts[tag.getScalar(v)];
-        expect(joints[ej[0]]).toBe(`${p.figure}_${p.bone}`);
+        // What gives way under a man lying on it has a bone of its own, a leaf on the table's bone (`worn-front.ts`, GH-2961).
+        const leaf = /_front(vest|belt)_[LR]$/.test(joints[ej[0]]) ? skin.listJoints()[ej[0]].getParentNode() : null;
+        expect(leaf?.getName() ?? joints[ej[0]]).toBe(`${p.figure}_${p.bone}`);
         expect(ew[0]).toBe(1);
       }
     }
