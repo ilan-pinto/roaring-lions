@@ -1331,8 +1331,28 @@ it at some facing) is now **held off**: the valve does not open onto any parked 
 it goes round, `sepLast` holds a mark of the goal's tile, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
 ends the leg at `SEP_PASS_TICKS` (`sepHeld`, `sepGoalHull`, `sepGoalCover`). No new saved state.
 Two releases, built on the pass-through rule (GH-2990): a parked hull the mover already overlaps does not hold it
-(`sepParked`), and a pass whose count is full drives through, as before, on a leg that rule guards (`sepEndGuarded`).
+(`sepParked`), and a pass whose count is full drives through (the fallback, below).
 Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
+
+**The fallback.** When a pass's count is full (`SEP_PASS_TICKS`, 80) going round has failed, and the vehicle may drive
+through the parked one. It may do so only where the pass-through rule (GH-2990) can still put the end of the leg off:
+the last leg, of a kind `sepEndGuarded` covers, with no stop refused within 5 tiles before (`sepMayRefuse`). Any other
+leg ends at contact, and a queued one then takes its next leg. While it is inside on a full count, B+ does not end the
+leg halfway through; it goes on to its goal, where the end is refused until it is clear. Off a pass the count never
+passes 41, so a count of 80 is always a pass's.
+- **It is not a promise that nothing stops inside.** Measured on plain moves (sim-guard's tenth read, 1,969
+  drive-throughs in random worlds of 1 to 5 parked hulls): 116 ended over 0.1 tile inside a parked hull, against 371
+  when it is only held off and 1,323 on dev; with one parked hull, 0 of 146 against 46 on dev.
+- **Known limit 1, a target met on the way through.** An attack-mover's halt to fire is refused for 2 s or 1.5 tiles
+  only, and it can then halt inside; if the target goes, it can also end its leg inside, because one stop has already
+  been refused there. "No fallback for an attack-mover" was measured and not taken (the manager, 23 Dec): it left 77
+  stops over a tile short on the versus probe against 28 (dev 23), and 388 against 311 in missions (dev 505).
+- **Known limit 2, a pocket between parked hulls.** A goal where the vehicle does not fit: it drives in, the end is
+  refused, the clearing finds no step that is no deeper, and it stops inside where holding off and dev both stopped
+  clear and short. 26 of the 1,969, 25 of them with three or more parked hulls round the goal.
+- Sim-guard's ninth read found three ways the first version left a hull inside (the contact stop ending the leg
+  halfway through; a queued attack-move; a stop already refused nearby). Each has its literal world in
+  `contact-stop.test.ts`.
 
 **What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past
 a parked Lavi ends off the lane, about 2.4 tiles short (the jeep reaches the spot). A goal clear of the parked hull is as

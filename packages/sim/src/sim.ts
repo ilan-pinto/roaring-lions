@@ -15149,7 +15149,7 @@ export class Sim {
           // Once a hull is inside on a full count (the fallback, below) the parked hull no longer counts as holding it
           // (`sepParked` skips a hull it overlaps), so B+ must not end the leg there, halfway through: it goes on to
           // its goal, where the pass-through rule refuses the end until it is clear. A count that full is a pass's:
-          // off a pass it stops rising at the valve's 40. Asked last, so `sepAtContact` reads the bodies
+          // off a pass it never passes 41, a step over the valve's 40. Asked last, so `sepAtContact` reads the bodies
           // `sepBlockedBy` placed; whoever reads them after `sepInside` places them again.
           const bplus =
             !rangeGoal &&

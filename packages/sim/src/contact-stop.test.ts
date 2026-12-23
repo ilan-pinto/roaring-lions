@@ -2,8 +2,8 @@
 // the NEAR side, because the parked hull covers the goal. The lead's ruling (22 Dec): the vehicle drives round, never
 // ghosts through the hull it is passing and never ends overlapping it. Where the parked hull leaves no room on the goal,
 // it ends beside it. Overlaps from other causes (halt, firing, spawn) are not this rule's.
-// Since 23 Dec, where going round fails on a leg the pass-through rule (GH-2990) guards, it drives through and does not
-// stop inside: see the fallback's tests below.
+// Since 23 Dec, where going round fails on a last leg where the pass-through rule (GH-2990) can still refuse the stop,
+// it drives through, and the end of the leg is refused until it is clear: see the fallback's tests below.
 //
 // Fixtures are unarmed, so nothing fires. Both hulls are 2 x 1 tiles (half length 1.0, half width 0.5): two of them
 // nose to tail touch with their centres 2.0 tiles apart. The parked one stands at x 14, so a mover's hull at a goal
@@ -347,7 +347,7 @@ function lane(opts: { moverX?: number; second?: number } = {}) {
   return { sim, mover, parked, second };
 }
 
-describe('when the way round fails it drives through, and does not stop inside (GH-2962)', () => {
+describe('when the way round fails it drives through (GH-2962)', () => {
   // Just past the parked hull and a little to one side: near enough to count as covered (within 1.5 of its axis),
   // yet a hull standing there at the mover's facing is clear of it, so the order does not end at contact.
   it('a walled lane: the goal is reached, clear of the parked hull', () => {
@@ -486,6 +486,32 @@ describe('a vehicle the fallback drove through is not left inside (GH-2962, the 
     const r = ninth({ parkedFacing: 16384, second: [20.9, 20.5, 40960], lane: true, speed: 2, from: [21.9, 20.5], facing: 24576, to: [[20, 20.6]] });
     expect(r.short).toBeGreaterThan(1.5);
     expect(r.moving).toBe(0);
+  });
+
+  it('a leg the rule does not guard is still ended by the contact stop, inside on a full count or not', () => {
+    // Sim-guard's world (the tenth read). A swept leg, the mover inside parked A and held off parked B, which goes
+    // on the tick after the count fills (80): nothing holds it any more, and only B+ ends the leg where it stands.
+    const sim = new Sim({ seed: 5, width: 48, height: 40, capacity: 8 });
+    const tank = sim.addUnitType(TANK);
+    const type = sim.addUnitType(ninthMover(0.5, false));
+    for (let x = 0; x < 48; x++) for (const y of [19, 21]) sim.setBoulder(x, y, true);
+    sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), 0);
+    const b = sim.spawn(tank, 0, fx.from(20.12), fx.from(20.06), 20480);
+    const mover = sim.spawn(type, 0, fx.from(21.7), fx.from(20.09), 32768);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(19.23), y: fx.from(20.41), exact: true });
+    const count = (sim as unknown as { sepWait: Uint8Array }).sepWait;
+    let gone = -1;
+    for (let t = 0; t < 400; t++) {
+      markSweeping(sim, mover);
+      if (gone < 0 && count[mover] >= 80) {
+        sim.debugKill(b);
+        gone = t;
+      }
+      sim.tick();
+    }
+    expect(gone).toBeGreaterThan(0);
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(sim.state.posX[mover] / ONE).toBeGreaterThan(21.5);
   });
 
   it('a leg with another queued behind it does not drive through: it ends at contact and takes the next', () => {

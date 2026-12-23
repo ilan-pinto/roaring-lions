@@ -5,8 +5,11 @@ cannot swing round, passes to a goal clear of the hull (they may clip, as before
 stops, unloading or turning on the spot.
 
 **Changed on 23 Dec (the manager's build, with the pass-through rule of GH-2990):** where going round fails, the
-vehicle now drives through, as it did before this change, and does not stop inside. The promise holds only for the
-attempt to go round, and for legs the pass-through rule does not guard.
+vehicle now drives through, as it did before this change, on a last leg where the pass-through rule can still refuse
+the stop until it is clear. That is not a promise that it never stops inside: an attack-mover that meets a target on
+the way through can halt inside when its 2 s or 1.5 tiles run out, and a goal in a pocket between parked hulls can
+leave it inside (the numbers are in `docs/agent-notes/sim-and-orders.md`, "The fallback"). The promise above holds
+only for the attempt to go round, and for legs the fallback does not drive through.
 
 ## Why the first version (`bc04b6571`) fails
 
