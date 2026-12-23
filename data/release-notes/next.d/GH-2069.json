@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "On Retina and other high-resolution screens, Medium and Low graphics now draw the battlefield at a lower resolution so battles run smoother. High is unchanged."
+    "On Retina and other high-resolution screens, Low graphics now draw the battlefield at a lower resolution so battles run smoother. Medium and High are unchanged."
   ]
 }
