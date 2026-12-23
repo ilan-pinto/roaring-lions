@@ -36,6 +36,8 @@ interface Pending {
   resolve(v: unknown): void;
   reject(e: Error): void;
   method: string;
+  sessionId?: string;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 type Listener = (params: Record<string, unknown>) => void;
@@ -43,12 +45,19 @@ type Listener = (params: Record<string, unknown>) => void;
 /** The one domain this module refuses to speak: with it enabled Blink keeps a copy of every download (see the head of this file). */
 export const FORBIDDEN_DOMAIN = 'Network.';
 
+/** How long one protocol command may go unanswered before the walk fails (see `Connection.send`). */
+export const COMMAND_TIMEOUT_MS = 300_000;
+
 /** One websocket to the browser; sessions are multiplexed over it by `sessionId` (flattened targets). */
 export class Connection {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private closed = false;
+  /** Test and diagnosis only (`RL_RAW_DIAG=network`): lets the Network domain through, to measure what the inspector costs on THIS launcher. */
+  allowNetwork = false;
+  /** Per-command hang guard; a field so a test can shorten it. */
+  commandTimeoutMs = COMMAND_TIMEOUT_MS;
 
   private constructor(private readonly ws: WebSocket) {
     ws.on('message', (data) => {
@@ -57,15 +66,21 @@ export class Connection {
         const p = this.pending.get(msg.id);
         if (!p) return;
         this.pending.delete(msg.id);
+        if (p.timer) clearTimeout(p.timer);
         if (msg.error) p.reject(new Error(`${p.method}: ${msg.error.message}`));
         else p.resolve(msg.result);
       } else if (msg.method) {
+        // A renderer that dies leaves its pending commands unanswered for ever: Playwright rejected them at once, so must this.
+        if (msg.method === 'Inspector.targetCrashed' || msg.method === 'Target.targetCrashed') this.rejectSession(msg.sessionId, `the page crashed (${msg.method})`);
         for (const l of this.listeners.get(`${msg.sessionId ?? ''}|${msg.method}`) ?? []) l(msg.params ?? {});
       }
     });
     ws.on('close', () => {
       this.closed = true;
-      for (const p of this.pending.values()) p.reject(new Error(`${p.method}: the browser's DevTools socket closed`));
+      for (const p of this.pending.values()) {
+        if (p.timer) clearTimeout(p.timer);
+        p.reject(new Error(`${p.method}: the browser's DevTools socket closed`));
+      }
       this.pending.clear();
     });
   }
@@ -86,13 +101,28 @@ export class Connection {
 
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
     // A hard refusal, not a convention: the whole point of this module is that no network agent exists to hold copies.
-    if (method.startsWith(FORBIDDEN_DOMAIN)) return Promise.reject(new Error(`${method}: the Network domain is never enabled here (GH-3071): it makes the browser keep a copy of every download`));
+    if (!this.allowNetwork && method.startsWith(FORBIDDEN_DOMAIN)) return Promise.reject(new Error(`${method}: the Network domain is never enabled here (GH-3071): it makes the browser keep a copy of every download`));
     if (this.closed) return Promise.reject(new Error(`${method}: the browser's DevTools socket is closed`));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method });
+      // A hang guard, not a budget: a command the browser never answers (a dead renderer, a stuck navigation) must fail the walk with a message,
+      // as it did under Playwright, not hold the CI step to its job timeout. Sized above the slowest legitimate command (a heap snapshot on SwiftShader).
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`${method}: no answer from the browser in ${this.commandTimeoutMs / 1000} s`));
+      }, this.commandTimeoutMs);
+      this.pending.set(id, { resolve, reject, method, sessionId, timer });
       this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
+  }
+
+  private rejectSession(sessionId: string | undefined, why: string): void {
+    for (const [id, p] of this.pending) {
+      if (p.sessionId !== sessionId) continue;
+      this.pending.delete(id);
+      if (p.timer) clearTimeout(p.timer);
+      p.reject(new Error(`${p.method}: ${why}`));
+    }
   }
 
   on(sessionId: string, method: string, l: Listener): void {
@@ -152,17 +182,26 @@ export function findChromium(): { exe: string; headlessFlag: string; what: strin
   return { exe: full, headlessFlag: '--headless=new', what: 'full Chromium in the new headless mode (no headless shell installed: its baseline differs from Playwright\'s)' };
 }
 
+/** What a diagnosis run may switch on (`RL_RAW_DIAG=network,otr`); a gate run refuses it. Never set in CI. */
+export interface RawDiag {
+  /** Send `Network.enable` on the page: the raw launcher with the inspector on. */
+  network?: boolean;
+  /** Open the page in an off-the-record browser context. */
+  otr?: boolean;
+}
+
 export class RawBrowser {
   private constructor(
     readonly child: ChildProcess,
     private readonly conn: Connection,
     readonly browserCdp: Session,
     private readonly profile: string,
-    readonly what: string
+    readonly what: string,
+    private readonly diag: RawDiag = {}
   ) {}
 
   /** Launches Chromium with the DevTools port open on an ephemeral port and connects to it. `args` are the GPU flags. */
-  static async launch(args: readonly string[]): Promise<RawBrowser> {
+  static async launch(args: readonly string[], diag: RawDiag = {}): Promise<RawBrowser> {
     const { exe, headlessFlag, what } = findChromium();
     const profile = mkdtempSync(path.join(tmpdir(), 'rl-raw-cdp-'));
     const child = spawn(
@@ -172,31 +211,45 @@ export class RawBrowser {
     );
     let stderr = '';
     child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
+    let spawnError: Error | undefined;
+    child.once('error', (e) => (spawnError = e)); // ENOENT and the like: an instrument failure with a message, not an unhandled event
     // Chromium writes the port and the browser's websocket path to <profile>/DevToolsActivePort once it listens.
     const file = path.join(profile, 'DevToolsActivePort');
     const deadline = Date.now() + 30_000;
     while (!existsSync(file)) {
-      if (child.exitCode !== null || Date.now() > deadline) {
-        child.kill();
+      if (spawnError || child.exitCode !== null || Date.now() > deadline) {
+        child.kill('SIGKILL');
         rmSync(profile, { recursive: true, force: true });
-        throw new Error(`${what} did not open a DevTools port (exit ${child.exitCode}): ${stderr.slice(-400)}`);
+        throw new Error(`${what} did not open a DevTools port (${spawnError ? spawnError.message : `exit ${child.exitCode}`}): ${stderr.slice(-400)}`);
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    const [port, wsPath] = readFileSync(file, 'utf8').trim().split('\n');
-    const conn = await Connection.open(`ws://127.0.0.1:${port}${wsPath}`);
-    return new RawBrowser(child, conn, new Session(conn, undefined), profile, what);
+    let conn: Connection;
+    try {
+      const [port, wsPath] = readFileSync(file, 'utf8').trim().split('\n');
+      conn = await Connection.open(`ws://127.0.0.1:${port}${wsPath}`);
+    } catch (e) {
+      // Spawned and not connected: nothing else holds a handle to this browser, so take it down here.
+      child.kill('SIGKILL');
+      rmSync(profile, { recursive: true, force: true });
+      throw e;
+    }
+    conn.allowNetwork = diag.network === true;
+    return new RawBrowser(child, conn, new Session(conn, undefined), profile, what, diag);
   }
 
   /** A new page in the default context, sized `width`x`height` at `dpr`, with `initScripts` run before any of its scripts. */
   async newPage(opts: { width: number; height: number; dpr: number; initScripts: readonly string[] }): Promise<RawPage> {
-    const { targetId } = (await this.browserCdp.send('Target.createTarget', { url: 'about:blank' })) as { targetId: string };
+    // `otr` (diagnosis): an off-the-record context, as Playwright's `browser.newContext()` makes (in-memory cache and Cache Storage).
+    const ctx = this.diag.otr ? ((await this.browserCdp.send('Target.createBrowserContext', {})) as { browserContextId: string }).browserContextId : undefined;
+    const { targetId } = (await this.browserCdp.send('Target.createTarget', { url: 'about:blank', ...(ctx ? { browserContextId: ctx } : {}) })) as { targetId: string };
     const { sessionId } = (await this.browserCdp.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
     const session = new Session(this.conn, sessionId);
     const page = new RawPage(session);
     // `Page` for navigation events and `Runtime` for page errors: the two Playwright also enables. NOT `Network` (this file's reason).
     await session.send('Page.enable');
     await session.send('Runtime.enable');
+    if (this.diag.network) await session.send('Network.enable'); // diagnosis only
     await session.send('Emulation.setDeviceMetricsOverride', { width: opts.width, height: opts.height, deviceScaleFactor: opts.dpr, mobile: false });
     for (const source of opts.initScripts) await session.send('Page.addScriptToEvaluateOnNewDocument', { source });
     return page;
@@ -211,7 +264,10 @@ export class RawBrowser {
     if (this.child.exitCode === null) {
       this.child.kill();
       await new Promise<void>((r) => {
-        const t = setTimeout(r, 5000);
+        const t = setTimeout(() => {
+          if (this.child.exitCode === null) this.child.kill('SIGKILL');
+          r();
+        }, 5000);
         this.child.once('exit', () => {
           clearTimeout(t);
           r();
@@ -237,7 +293,8 @@ export class RawPage implements WalkPage {
 
   async goto(url: string): Promise<void> {
     const loaded = new Promise<void>((resolve) => this.cdp.on('Page.loadEventFired', () => resolve()));
-    await this.cdp.send('Page.navigate', { url });
+    const nav = (await this.cdp.send('Page.navigate', { url })) as { errorText?: string };
+    if (nav.errorText) throw new Error(`navigating to ${url} failed: ${nav.errorText}`);
     await loaded;
   }
 

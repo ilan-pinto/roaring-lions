@@ -10,6 +10,8 @@ interface Fake {
   received: { id: number; method: string; params: Record<string, unknown>; sessionId?: string }[];
   /** `reply(method)` -> the `result` to answer with (default `{}`). */
   replies: Record<string, (params: Record<string, unknown>) => unknown>;
+  /** methods the fake never answers */
+  silent: Set<string>;
   push(msg: object): void;
   close(): void;
 }
@@ -21,6 +23,7 @@ async function fakeBrowser(): Promise<Fake> {
     url: `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`,
     received: [],
     replies: {},
+    silent: new Set<string>(),
     push: (msg) => wss.clients.forEach((c) => c.send(JSON.stringify(msg))),
     close: () => wss.close(),
   };
@@ -28,6 +31,7 @@ async function fakeBrowser(): Promise<Fake> {
     ws.on('message', (data) => {
       const m = JSON.parse(String(data)) as Fake['received'][number];
       fake.received.push(m);
+      if (fake.silent.has(m.method)) return;
       ws.send(JSON.stringify({ id: m.id, result: fake.replies[m.method]?.(m.params) ?? {} }));
     });
   });
@@ -69,6 +73,35 @@ describe('the raw driver never enables the network inspector (GH-3071)', () => {
     await page.evaluate('1 + 1');
     expect(fake.received.length).toBeGreaterThan(4);
     expect(fake.received.filter((r) => r.method.startsWith('Network.'))).toEqual([]);
+  });
+});
+
+describe('a walk never hangs on a browser that stops answering (GH-3071 review)', () => {
+  it('rejects a command the browser never answers, with its name', async () => {
+    const { fake, conn } = await connect();
+    conn.commandTimeoutMs = 150;
+    fake.silent.add('Page.neverAnswered');
+    const silent = new Session(conn, 'S1').send('Page.neverAnswered');
+    await expect(silent).rejects.toThrow(/Page.neverAnswered: no answer from the browser in 0.15 s/);
+  });
+
+  it('rejects every pending command of a page whose renderer crashed, and only that page\'s', async () => {
+    const { fake, conn } = await connect();
+    fake.silent.add('Runtime.evaluate');
+    const a = new Session(conn, 'S1').send('Runtime.evaluate', { expression: '1' });
+    const b = new Session(conn, 'S2').send('Runtime.evaluate', { expression: '2' });
+    await new Promise((r) => setTimeout(r, 50));
+    fake.push({ sessionId: 'S1', method: 'Inspector.targetCrashed', params: {} });
+    await expect(a).rejects.toThrow(/Runtime.evaluate: the page crashed \(Inspector.targetCrashed\)/);
+    conn.commandTimeoutMs = 1; // b is still pending: it is not S1's
+    expect(await Promise.race([b.then(() => 'answered', () => 'rejected'), new Promise((r) => setTimeout(() => r('pending'), 50))])).not.toBe('answered');
+  });
+
+  it('goto fails on a navigation the browser refused, instead of waiting for a load that never comes', async () => {
+    const { fake, conn } = await connect();
+    const page = new RawPage(new Session(conn, 'S1'));
+    fake.replies['Page.navigate'] = () => ({ errorText: 'net::ERR_CONNECTION_REFUSED' });
+    await expect(page.goto('http://127.0.0.1:1/')).rejects.toThrow(/navigating to http:\/\/127.0.0.1:1\/ failed: net::ERR_CONNECTION_REFUSED/);
   });
 });
 

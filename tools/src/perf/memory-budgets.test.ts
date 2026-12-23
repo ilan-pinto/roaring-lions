@@ -361,7 +361,7 @@ describe('the production-bundle budgets (GH-2905)', () => {
 
   // GH-3071. Literal oracle: the all-Chromium-processes readings of CI run 51234202386 (PR 3079, three attempts of the `memory` job, the same walk
   // with the network inspector off, three missions each), copied from its logs: the LARGEST of each kind over the 3 x 3 walks.
-  //   menu (first menu and the one after the board, n=6) 766.0 .. 838.4   board (n=3) 537 .. 561.1   mission (n=9) 1724 .. 1872.6   menu after a leave (n=9) 867 .. 915.9
+  //   menu (first menu and the one after the board, n=6) 765.5 .. 838.4   board (n=3) 537 .. 561.1   mission (n=9) 1724 .. 1872.6   menu after a leave (n=9) 867 .. 915.9
   // Each ceiling is that x MARGIN.processOff 1.07, rounded up. The 1.07 is not a feeling: leaving one whole run out and ceiling-ing the other two
   // from their largest reading, the unseen run's largest read at most 1.038 over it (menu 1.037, board 1.038, mission 1.020, menu after 1.010), so
   // 1.07 is 1.9 times the worst run-to-run excess measured, and 4% to 5% of the walk's own spread above the largest reading seen.
@@ -369,7 +369,7 @@ describe('the production-bundle budgets (GH-2905)', () => {
     const p = PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'];
     const was = PREVIEW_INSPECTOR_ON_BUDGETS['linux-x64-swiftshader'];
     expect(p.inspector).toBe('off');
-    expect(p.menu.processMiB).toBe(up(838.4, MARGIN.processOff)); // "menu (again, after the board)", attempt 2
+    expect(p.menu.processMiB).toBe(up(838.4, MARGIN.processOff)); // the first "menu" of attempt 3
     expect(p.menuAfterProcessMiB).toBe(up(915.9, MARGIN.processOff)); // "menu after umm_zeitoun_4_clearance", attempt 2
     expect(p.mission.processMiB).toBe(up(1872.6, MARGIN.processOff)); // "mission umm_zeitoun_4_clearance", attempt 1
     expect(p.board.processMiB).toBe(up(561.1, MARGIN.processOff));

@@ -481,6 +481,9 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
  *   darwin the dev numbers, not re-measured on this basis: two Metal walks (M5 Pro, n=1 each, 21 and 22 Dec) read board 754 and 732 (dev
  *          662, which the dev-server walk on the same M5 Pro already reads 666 against); mission 2490 and menu after it 1681
  *          (dev 2880 and 1743), one walk. Not re-derived: not gated in CI.
+ * GH-3071: the LINUX process ceilings above are the inspector-ON ones, kept as `PREVIEW_INSPECTOR_ON_BUDGETS`. The ones in the table below are CI's own, read
+ * with the inspector off, on a disk profile in the default browser context (Playwright's `newContext()` is off-the-record: its in-memory cache and Cache
+ * Storage were part of what the old walk read, about 46 MiB of the network service, measured). `docs/PERFORMANCE.md`, "The browser's network inspector".
  * `memory-budgets.test.ts` recomputes every one of these from literals.
  */
 export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {

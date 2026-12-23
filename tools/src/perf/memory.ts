@@ -11,6 +11,9 @@
 //   pnpm perf:memory -- --serve=dev --keep-source-maps # ...serving the dev server's inline maps as they are
 //   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
 //   pnpm perf:memory -- --inspector=on                 # GH-3071: the Playwright walk, whose browser keeps a copy of every download (default: off)
+//                                                      #   NB the default is off, and a budget judges only a walk made the way it was measured: the dev-server
+//                                                      #   budgets and the Mac ones were read with it on, so `--gate --serve=dev` and a Mac `--gate` need --inspector=on
+//                                                      #   (exit 3 without it, never a pass). Diagnosis only: RL_RAW_DIAG=network,otr (never with --gate).
 //   pnpm perf:memory -- --inject-leak-mib=100          # GH-3071: a falsification run: hold 100 MiB of canvas pixels after the first mission
 //
 // ONE browser, ONE page, ONE JS realm for the whole walk -- the menu, the
@@ -378,7 +381,11 @@ async function main(): Promise<number> {
       browserCdp = (await browser.newBrowserCDPSession()) as unknown as Cdp;
     } else {
       // No Playwright between the walk and the browser: nothing enables `Network`, so nothing keeps a copy of a download.
-      rawBrowser = await RawBrowser.launch(gpuLaunchArgs(backend));
+      const diagEnv = (process.env.RL_RAW_DIAG ?? '').split(',').map((x) => x.trim());
+      const diag = { network: diagEnv.includes('network'), otr: diagEnv.includes('otr') };
+      if ((diag.network || diag.otr) && args.gate) throw new InstrumentError('RL_RAW_DIAG (network, otr) is a diagnosis switch: a --gate walk refuses it');
+      if (diag.network || diag.otr) console.warn(`[${TAG}] RL_RAW_DIAG=${process.env.RL_RAW_DIAG}: a DIAGNOSIS run (network inspector ${diag.network ? 'ON' : 'off'}, off-the-record context ${diag.otr ? 'yes' : 'no'}), not a measurement`);
+      rawBrowser = await RawBrowser.launch(gpuLaunchArgs(backend), diag);
       console.log(`[${TAG}] browser: ${rawBrowser.what}, driven over the DevTools protocol, Network domain never enabled`);
       const rawPage = await rawBrowser.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts: [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT] });
       if (strip) {
@@ -453,6 +460,16 @@ async function main(): Promise<number> {
       for (const e of [...new Set(pageErrors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
     }
     console.log(`[${TAG}] walk took ${((Date.now() - t0) / 1000).toFixed(0)} s, ${boots} document load(s)`);
+    // GH-3071 review: whether the production bundle's service worker is registered and its cache filled in THIS arm, so an inspector-off walk
+    // that never started it (its few MiB of process and its Cache Storage would be missing from the total) shows in the log, not by surprise.
+    try {
+      const sw = (await page.evaluate(
+        'navigator.serviceWorker ? Promise.all([navigator.serviceWorker.getRegistrations(), caches.keys()]).then(([r, k]) => ({ registrations: r.length, active: r.filter((x) => x.active).length, controlled: !!navigator.serviceWorker.controller, caches: k.length })) : ({ registrations: -1 })'
+      )) as { registrations: number; active?: number; controlled?: boolean; caches?: number };
+      console.log(`[${TAG}] service worker: ${JSON.stringify(sw)}`);
+    } catch (e) {
+      console.log(`[${TAG}] service worker: not read (${(e as Error).message.slice(0, 80)})`);
+    }
     if (strip) {
       console.log(
         `[${TAG}] inline source maps stripped: ${strip.maps} from ${strip.withMaps} of ${strip.scripts} script(s), ` +
