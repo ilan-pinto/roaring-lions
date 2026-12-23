@@ -1,11 +1,12 @@
 // GH-3008: `pnpm epoch:close`. Every refusal here is driven by a constructed input and was watched going red when its check was removed
 // (the falsification table is in the commit message). The happy path runs on the REAL text of the files the tool edits, held in memory,
 // so a registry that has drifted from a file (a count, a spelling) is red here and not on the day of a promotion.
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { closeEpoch, contentDirs, parseArgs, type Io, type Options } from './epoch-close';
+import { closeEpoch, contentDirs, parseArgs, realIo, type Io, type Options } from './epoch-close';
 import {
   addedRows,
   applySites,
@@ -202,6 +203,18 @@ describe('the content directories the report names', () => {
     expect(dirs.length).toBeGreaterThanOrEqual(10);
     for (const d of ['data/units', 'data/maps', 'data/missions']) expect(dirs).toContain(d);
     expect(contentDirs('nothing here')).toEqual([]);
+  });
+});
+
+describe('the real Io', () => {
+  it('reads an absolute path as itself (a --playtest-log outside the tree; found when one was glued onto the root and ENOENT came after a 22-minute run)', () => {
+    const f = path.join(os.tmpdir(), `epoch-close-abs-${process.pid}.txt`);
+    writeFileSync(f, 'credit ladder: 1 over 1 missions\n');
+    try {
+      expect(realIo().readText(f)).toContain('credit ladder');
+    } finally {
+      rmSync(f);
+    }
   });
 });
 
