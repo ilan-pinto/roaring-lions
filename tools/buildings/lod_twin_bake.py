@@ -26,8 +26,9 @@ class Shell:
 
     def __init__(self):
         self.polys = []
+        self.shade = {}      # polygon index -> factor on its baked colour (an opening's inside: see `_shade`)
 
-    def poly(self, pts, want):
+    def poly(self, pts, want, shade=None):
         p = [tuple(float(c) for c in q) for q in pts]
         nx = ny = nz = 0.0
         for i, a in enumerate(p):                       # Newell's normal, good for any planar polygon
@@ -37,6 +38,8 @@ class Shell:
             nz += (a[0] - b[0]) * (a[1] + b[1])
         if nx * want[0] + ny * want[1] + nz * want[2] < 0:
             p = p[::-1]
+        if shade is not None:
+            self.shade[len(self.polys)] = shade
         self.polys.append(p)
 
     def tri_count(self):
@@ -72,16 +75,16 @@ class Shell:
                 pt = (lambda u, z: (plane, u, z)) if axis == "x" else (lambda u, z: (u, plane, z))
                 self.poly([pt(a, c), pt(b, c), pt(b, d), pt(a, d)], want)
 
-    def reveal(self, axis, plane, sign, hole, depth):
+    def reveal(self, axis, plane, sign, hole, depth, shade=None):
         """The four sides of an opening, going `depth` inward from the wall."""
         a0, a1, b0, b1 = hole
         inner = plane - sign * depth
         pt = (lambda p, u, z: (p, u, z)) if axis == "x" else (lambda p, u, z: (u, p, z))
         side = (lambda d: (0, d, 0)) if axis == "x" else (lambda d: (d, 0, 0))
-        self.poly([pt(plane, a0, b0), pt(plane, a1, b0), pt(inner, a1, b0), pt(inner, a0, b0)], (0, 0, 1))
-        self.poly([pt(plane, a0, b1), pt(plane, a1, b1), pt(inner, a1, b1), pt(inner, a0, b1)], (0, 0, -1))
-        self.poly([pt(plane, a0, b0), pt(plane, a0, b1), pt(inner, a0, b1), pt(inner, a0, b0)], side(1))
-        self.poly([pt(plane, a1, b0), pt(plane, a1, b1), pt(inner, a1, b1), pt(inner, a1, b0)], side(-1))
+        self.poly([pt(plane, a0, b0), pt(plane, a1, b0), pt(inner, a1, b0), pt(inner, a0, b0)], (0, 0, 1), shade)
+        self.poly([pt(plane, a0, b1), pt(plane, a1, b1), pt(inner, a1, b1), pt(inner, a0, b1)], (0, 0, -1), shade)
+        self.poly([pt(plane, a0, b0), pt(plane, a0, b1), pt(inner, a0, b1), pt(inner, a0, b0)], side(1), shade)
+        self.poly([pt(plane, a1, b0), pt(plane, a1, b1), pt(inner, a1, b1), pt(inner, a1, b0)], side(-1), shade)
 
     def drum(self, cx, cy, r, z0, z1, n=10):
         ring = [(cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
@@ -155,7 +158,27 @@ def _unwrap(name, ob):
     print(f"[{name}] unwrapped: {len(ob.data.polygons)} polygons, {hidden} hidden-facing (UV x{HIDDEN_UV_SCALE})")
 
 
-def _bake(name, twin, full_objs, out_tex):
+def _shade(twin, img, shades):
+    """Darken the listed polygons' texels. The bake is colour only, so the inside of an opening comes out as pale as
+    the wall round it; on the full mesh the shadow does that work."""
+    import numpy as np
+    px = np.empty(TEX_PX * TEX_PX * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(TEX_PX, TEX_PX, 4)
+    factor = np.ones((TEX_PX, TEX_PX), dtype=np.float32)
+    uv = twin.data.uv_layers.active.data
+    for i, f in shades.items():
+        loops = twin.data.polygons[i].loop_indices
+        us = [uv[k].uv[0] * TEX_PX for k in loops]
+        vs = [uv[k].uv[1] * TEX_PX for k in loops]
+        x0, x1 = max(int(min(us)) - 2, 0), min(math.ceil(max(us)) + 2, TEX_PX)
+        y0, y1 = max(int(min(vs)) - 2, 0), min(math.ceil(max(vs)) + 2, TEX_PX)
+        factor[y0:y1, x0:x1] = np.minimum(factor[y0:y1, x0:x1], f)
+    px[:, :, :3] *= factor[:, :, None]
+    img.pixels.foreach_set(px.ravel())
+
+
+def _bake(name, twin, full_objs, out_tex, shades):
     import bpy
     for o in full_objs:
         for m in o.data.materials:
@@ -186,6 +209,8 @@ def _bake(name, twin, full_objs, out_tex):
     bpy.context.view_layer.objects.active = twin
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=6, margin_type="EXTEND",
                         use_selected_to_active=True, cage_extrusion=CAGE, max_ray_distance=0.0, use_clear=True)
+    if shades:
+        _shade(twin, img, shades)
     img.filepath_raw = out_tex
     img.file_format = "JPEG"
     bpy.context.scene.render.image_settings.quality = 90
@@ -230,8 +255,10 @@ def author(name, shell, ceiling, src_full, out_glb, out_blend, out_tex, credit):
     full_hi = [max(p[i] for p in full_pts) for i in range(3)]
     check(name, shell, ceiling, full_lo, full_hi)
     twin = _twin_object(name, shell)
+    if len(twin.data.polygons) != len(shell.polys):     # `shade` is by polygon index
+        raise SystemExit(f"{name}: {len(shell.polys)} polygons described, {len(twin.data.polygons)} built")
     _unwrap(name, twin)
-    img = _bake(name, twin, full_objs, out_tex)
+    img = _bake(name, twin, full_objs, out_tex, shell.shade)
     for o in full_objs:
         bpy.data.meshes.remove(o.data)    # frees the name `wall` for the twin
     _finish(twin, img)
