@@ -15,11 +15,12 @@ const enemyIds = readdirSync(DIR)
 const store = (over: Partial<StoreInput> = {}): StoreInput => ({ units: [], ledger: {}, credits: 0, owned: {}, ...over });
 
 describe('addsInput', () => {
-  it('passes every file of data/units/enemy as `enemies`, not the sarim subset', () => {
+  it('passes every fielded file of data/units/enemy as `enemies`, not the sarim subset', () => {
     expect(enemyIds.length).toBeGreaterThanOrEqual(17);
     const a = addsInput('mbt_lavi', store());
     expect(a).not.toBeNull();
-    expect(a!.enemies.map((e) => e.id).sort()).toEqual(enemyIds);
+    // Neither hurts nor shrugs off what nobody can meet or buy (GH-2802); wounded_sarim is spawned by wounds only.
+    expect(a!.enemies.map((e) => e.id).sort()).toEqual(enemyIds.filter((id) => id !== 'hmg_team' && id !== 'wounded_sarim'));
     expect(a!.enemies.some((e) => e.faction !== 'sarim')).toBe(true);
   });
 

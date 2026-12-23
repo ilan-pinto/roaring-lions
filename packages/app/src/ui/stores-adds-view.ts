@@ -4,10 +4,11 @@
 // numbers included, is a catalogue key with params, so `?pseudo=1` brackets every text node in the panel. The panel
 // carries no Buy and reads no wallet: it takes the Stores' own `StoreInput` and the shipped data, nothing else.
 // Everything it makes is one element the caller mounts and removes.
-import { doctrines, units, world } from '@lions/data';
+import { doctrinePicks, doctrines, units, world } from '@lions/data';
 import { missions } from '@lions/data/content';
 import type { MissionJson } from '@lions/sim';
 import { t } from '../i18n/t';
+import { fieldedIds } from './fielded';
 import threatTable from './generated/threat-table.json';
 import { roleBadgeSvg, roleLabel, type RoleBucket } from './role';
 import {
@@ -41,13 +42,16 @@ let fixed: Fixed | null = null;
 function shipped(): Fixed {
   if (fixed !== null) return fixed;
   const list = Object.values(units) as unknown as UnitJson[];
+  const played = Object.values(missions) as unknown as MissionJson[];
+  // The same rule the threat table is built with: an enemy nobody can field is neither in "Hurt by" nor shrugged off.
+  const fielded = fieldedIds({ missions: played, menus: Object.values(doctrines), picks: Object.values(doctrinePicks) });
   fixed = {
     all: new Map(list.map((u) => [u.id, u])),
     kdf: list.filter((u) => u.faction === 'kdf'),
-    // Every unit of data/units/enemy (sarim, ashwar, rif): the threat table's own domain. The model throws for a
-    // hard KDF type missing from the table, so a narrower list would disagree with it.
-    enemies: list.filter((u) => u.faction !== 'kdf' && u.faction !== 'civilian'),
-    missions: Object.values(missions) as unknown as MissionJson[],
+    // Every fielded unit of data/units/enemy (sarim, ashwar, rif): the threat table's own domain. The model throws
+    // for a hard KDF type missing from the table, so a narrower list would disagree with it.
+    enemies: list.filter((u) => u.faction !== 'kdf' && u.faction !== 'civilian' && fielded.has(u.id)),
+    missions: played,
     worldMissionIds: (world.regions as { towns: { missions: string[] }[] }[]).flatMap((r) => r.towns.flatMap((x) => x.missions)),
     versusMenu: new Set(doctrines.kdf.menu),
   };

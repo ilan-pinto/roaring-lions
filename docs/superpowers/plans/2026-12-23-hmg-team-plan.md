@@ -444,7 +444,8 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
 3. **The team, pre-motion:** `tools/units/hmg_team_build.py` (numpy and Pillow, the GH-2799 pattern) writes
    `art/meshes/hmg_team.glb` from the `13f667ff+militia-gear` men, the part twice, the tripod twice and the box, with the
    3072 x 1024 atlas. `rig.py`: `SUPPORTED_TEAMS`, `TEAM_MESH_OWNER`, `TEAM_FIGURES`, `expect_faction` "enemy",
-   `PART_BONE`.
+   `PART_BONE`. **As built: `rig.py` was not touched.** `hmg_team_build.py` assembles the team without it, so the
+   `rig.py` rows named here and in §6.1 do not exist.
 4. `pnpm motion:meshes -- --id=hmg_team` (new `motion/hmg-team.ts`; the pass refuses a second run, so re-run from
    `--from=<rev>` or `--base=`). The falsifying mutations of G3, G7 and G15 are made on its OUTPUT.
 5. `pnpm gait:meshes -- --id=hmg_team`.

@@ -84,7 +84,7 @@ describe('the shipped picks pass the cost-curve bar', () => {
     expect(shipped.result.fit.n).toBe(48);
   });
 
-  // T4b: the net values, LITERALS to four decimals. Base tier is design §3.3's column exactly; max tier is per branch
+  // T4b: the net values, LITERALS to four decimals. Base tier was design §3.3's column until GH-2802 refit the curve; max tier is per branch
   // since PR 1584 (the design's pre-PR 1584 unbranched column is superseded). Sarim's max-tier column is a reading, not gated.
   const pins: [string, number, number, number, boolean][] = [
     ['kdf_airmobile', +0.0028, -0.0032, -0.0015, true],

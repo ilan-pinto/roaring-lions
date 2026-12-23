@@ -21,7 +21,10 @@ const domainOf = (u: UnitTypeJson): 'air' | 'ground' =>
 
 const kdf = load('data/units/kdf');
 const enemies = load('data/units/enemy');
-const armed = enemies.filter((e) => e.role !== 'wounded' && weaponsOf(e).length > 0);
+/** Armed enemies no mission and no menu fields, written out: take a name off when one does (GH-2802). */
+const UNFIELDED = ['hmg_team'];
+const everyArmed = enemies.filter((e) => e.role !== 'wounded' && weaponsOf(e).length > 0);
+const armed = everyArmed.filter((e) => !UNFIELDED.includes(e.id));
 const committed = JSON.parse(readFileSync(THREAT_TABLE_PATH, 'utf8')) as Record<string, string[]>;
 const built = buildThreatTable();
 
@@ -33,6 +36,11 @@ describe('threat table', () => {
   it('has keys and lists sorted', () => {
     expect(Object.keys(committed)).toEqual([...Object.keys(committed)].sort());
     for (const l of Object.values(committed)) expect(l).toEqual([...l].sort());
+  });
+
+  it('leaves out a unit nobody can field, and no other armed enemy (GH-2802)', () => {
+    const named = new Set(Object.values(committed).flat());
+    expect(everyArmed.map((e) => e.id).filter((id) => !named.has(id)).sort()).toEqual(UNFIELDED);
   });
 
   it('literals (R0.10)', () => {

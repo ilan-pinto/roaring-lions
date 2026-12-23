@@ -9,16 +9,22 @@
 // presents its SIDE plate: it faces 90 degrees (16384 of 65536) with the
 // shooter due east four tiles away, so the bearing is 0 and rel = 16384, which
 // lies strictly between ARC_60 and ARC_120 (R0.9). `focusHurts` tests no range.
+// An enemy no mission and no menu fields is in no list (GH-2802, `ui/fielded.ts`):
+// a player cannot meet it, so a new mission or menu that does needs a regenerate.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Sim, unitTypeFromJson, type UnitTypeJson } from '../../../packages/sim/src/sim';
 import { fx } from '../../../packages/sim/src/fixed';
+import { fieldedIds } from '../../../packages/app/src/ui/fielded';
 import { isMain } from '../../is-main.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const KDF_DIR = resolve(ROOT, 'data/units/kdf');
 const ENEMY_DIR = resolve(ROOT, 'data/units/enemy');
+const MISSION_DIR = resolve(ROOT, 'data/missions');
+const DOCTRINE_DIR = resolve(ROOT, 'data/doctrines');
+const PICK_DIR = resolve(DOCTRINE_DIR, 'picks');
 export const THREAT_TABLE_PATH = resolve(ROOT, 'packages/app/src/ui/generated/threat-table.json');
 
 /** Tile of the KDF unit, the shooter, and the KDF unit's facing in turns x 65536 (90 degrees). */
@@ -27,11 +33,11 @@ const SHOOTER_TILE = 10;
 const ROW = 8;
 const SIDE_FACING = 16384;
 
-function readDir(dir: string): UnitTypeJson[] {
+function readDir<T = UnitTypeJson>(dir: string): T[] {
   return readdirSync(dir)
     .filter((f) => f.endsWith('.json'))
     .sort()
-    .map((f) => JSON.parse(readFileSync(resolve(dir, f), 'utf8')) as UnitTypeJson);
+    .map((f) => JSON.parse(readFileSync(resolve(dir, f), 'utf8')) as T);
 }
 
 interface Pair {
@@ -61,8 +67,13 @@ export function askPair(enemy: UnitTypeJson, kdf: UnitTypeJson, kdfFacing = SIDE
 
 export function buildThreatTable(): Record<string, string[]> {
   const kdf = readDir(KDF_DIR);
+  const fielded = fieldedIds({
+    missions: readDir<unknown>(MISSION_DIR),
+    menus: readDir<{ menu?: string[] }>(DOCTRINE_DIR),
+    picks: readDir<{ ops?: { op: string; units?: string[] }[] }>(PICK_DIR),
+  });
   const enemies = readDir(ENEMY_DIR).filter(
-    (e) => e.role !== 'wounded' && ((e as { weapons?: unknown[] }).weapons ?? []).length > 0,
+    (e) => fielded.has(e.id) && e.role !== 'wounded' && ((e as { weapons?: unknown[] }).weapons ?? []).length > 0,
   );
   const out: Record<string, string[]> = {};
   for (const k of [...kdf].sort((a, b) => (a.id < b.id ? -1 : 1))) {
