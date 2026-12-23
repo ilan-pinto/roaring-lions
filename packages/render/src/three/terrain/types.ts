@@ -7,6 +7,7 @@
  * these rather than redeclaring them.
  */
 import type { GroveFamily, OpenScatter, TerrainTones } from '../../api';
+import type { GroundRect } from './prop-walls';
 
 /** Plain-array geometry. No three.js types, so builders stay headless. */
 export interface MeshData {
@@ -132,4 +133,11 @@ export interface TerrainInput {
    * `composeTerrain` (GH-871 P3). Absent means the shared mixes. `propPlacements` reads it.
    */
   propMix?: TerrainTones['propMix'];
+  /**
+   * GH-3104: the drawn low pieces (`prop-walls.ts`'s `lowPiecesOf`), whose tiles the draw mask opens. Read by
+   * `propPlacements` alone. Absent on a map with none.
+   */
+  lowPieces?: readonly GroundRect[];
+  /** GH-3104: the map's named markers, `[x, y]` tiles: no prop is moved onto one. Read by `propPlacements` alone. */
+  propKeepOut?: readonly (readonly [number, number])[];
 }

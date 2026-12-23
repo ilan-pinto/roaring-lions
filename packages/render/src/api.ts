@@ -971,6 +971,8 @@ export interface Renderer {
   // --- world data pushed in
   setElevation(elevation: Uint8Array): void;
   setDecor(decor: Uint8Array): void;
+  /** GH-3104: the map's named markers, `[x, y]` tiles. A prop moved off a wall is never moved onto one. */
+  setPropKeepOut(points: readonly (readonly [number, number])[]): void;
   useEmitters(list: EmitterSpec[], resolve: (key: string) => string): void;
 
   // --- art. The sprite loaders (`loadSprites`, `loadStructureSprite`) were

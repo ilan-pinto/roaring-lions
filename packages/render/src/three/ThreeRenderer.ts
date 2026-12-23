@@ -809,6 +809,7 @@ import { RainBatch } from './units/rain-batch';
 import { rainColour } from './units/rain-maths';
 import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
+import { lowPiecesOf } from './terrain/prop-walls';
 import { drawBlockedMask } from './terrain/draw-mask';
 import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
@@ -9022,6 +9023,12 @@ export class ThreeRenderer implements Renderer {
   //     `onEvents`'s own doc comment for what still has to happen before a
   //     particle actually appears); the sheet maps and tutorial focus stay
   //     retained only, for B3/B4.
+  private propKeepOut: readonly (readonly [number, number])[] = [];
+  setPropKeepOut(points: readonly (readonly [number, number])[]): void {
+    this.propKeepOut = points;
+    this.terrainDirty = true;
+  }
+
   setElevation(elevation: Uint8Array): void {
     this.crownRawLevels = elevation;
     this.applyCrowns();
@@ -17774,7 +17781,8 @@ export class ThreeRenderer implements Renderer {
       this.opts.weather === 'rain',
       grassTones === null,
       // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
-      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks',
+      this.propKeepOut
     );
     const composed = build.composed;
     this.terrainState = build.state;
@@ -18544,8 +18552,11 @@ export function composeTerrainFrom(
    * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
    * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
    */
-  retain: 'whole' | 'chunks' = 'whole'
+  retain: 'whole' | 'chunks' = 'whole',
+  /** GH-3104: the map's named markers (`setPropKeepOut`), which no prop is moved onto. */
+  keepOut: readonly (readonly [number, number])[] = []
 ): ComposedTerrainBuild {
+  const pieces = lowPiecesOf(sim);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
@@ -18575,6 +18586,8 @@ export function composeTerrainFrom(
     ...(wet ? { wet: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
+    // GH-3104: what a prop must not stand in, and where it must not be moved to. Read by `propPlacements`.
+    ...(pieces.length > 0 ? { lowPieces: pieces, propKeepOut: keepOut } : {}),
   };
   // One surface for both builders and for the diff -- each used to build its
   // own from the same `input`.

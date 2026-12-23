@@ -18,8 +18,9 @@
 import { tileHash } from '../../tile-hash';
 import { cachedRoadGraph, SCATTER_ROAD_CLEAR } from './decor-place';
 import { ROAD_HALF_WIDTH, roadDistanceAt, type RoadGraph } from './road-graph';
-import { DECOR_GROVE, DECOR_RIDGE, DECOR_ROAD } from './shared';
+import { DECOR_DITCH, DECOR_GROVE, DECOR_RIDGE, DECOR_ROAD } from './shared';
 import type { PropKind } from './prop-role';
+import { boxOf, HAND_TILES, PROP_FOOTPRINT, rectsTouch, tilesUnder, type Box, type GroundRect } from './prop-walls';
 import { buildTerrainSurface, surfaceWorldY } from './surface';
 import type { TerrainInput } from './types';
 
@@ -235,6 +236,11 @@ function footprintClear(
 ): boolean {
   const cos = Math.cos(yawTurns * TAU);
   const sin = Math.sin(yawTurns * TAU);
+  // Distance to the road changes no faster than the ground crossed, so one reading at the centre (itself a sample)
+  // settles most footprints: on the road, or too far for any of it to reach.
+  const centreRoad = roadDistanceAt(graph, px, pz);
+  if (centreRoad < ROAD_HALF_WIDTH) return false;
+  const nearRoad = centreRoad < ROAD_HALF_WIDTH + Math.hypot(long, across) / 2;
   for (let i = 0; i <= 14; i++) {
     for (let j = 0; j <= 6; j++) {
       const a = (i / 14 - 0.5) * long;
@@ -245,7 +251,7 @@ function footprintClear(
       const ty = Math.floor(z);
       if (tx < 0 || ty < 0 || tx >= input.width || ty >= input.height) return false;
       if (input.blocked[ty * input.width + tx] !== 0) return false;
-      if (roadDistanceAt(graph, x, z) < ROAD_HALF_WIDTH) return false;
+      if (nearRoad && roadDistanceAt(graph, x, z) < ROAD_HALF_WIDTH) return false;
     }
   }
   return true;
@@ -272,6 +278,113 @@ function standClear(
     }
   }
   return null;
+}
+
+export interface Stand {
+  readonly kind: PropKind;
+  readonly x: number;
+  readonly z: number;
+  readonly yawTurns: number;
+}
+
+/** How far a prop may be moved off a wall, tiles (the lead's limit). */
+export const PIECE_NUDGE_MAX = 1;
+const PIECE_NUDGE_STEP = 0.05;
+const PIECE_NUDGE_DIRECTIONS = 16;
+
+const rectOf = (s: Stand, [long, across]: readonly [number, number]): GroundRect => ({
+  x: s.x,
+  z: s.z,
+  halfX: long / 2,
+  halfZ: across / 2,
+  yawTurns: s.yawTurns,
+});
+
+/**
+ * GH-3104: every prop within a hand's width of a drawn low piece is turned or moved, at most `PIECE_NUDGE_MAX`, to the
+ * nearest clear spot, and left out when there is none. A prop that was not touching is returned as the same object.
+ *
+ * The new spot keeps clear of pieces, buildings, the road surface and every other prop. Ground the prop did not already
+ * lie on must also not be a marker, a doorstep (the tile on a building's camera side, +x or +z) or a one-tile gap a
+ * vehicle drives through.
+ */
+export function standOffPieces(input: TerrainInput, graph: RoadGraph, props: readonly Stand[], pieces: readonly GroundRect[]): Stand[] {
+  const { width, height } = input;
+  const markers = new Set((input.propKeepOut ?? []).map(([x, z]) => z * width + x));
+  const walled = new Set<number>();
+  for (const p of pieces) for (const t of tilesUnder(p, width, height)) walled.add(t);
+  const solid = (x: number, z: number): boolean => {
+    if (x < 0 || z < 0 || x >= width || z >= height) return true;
+    const t = z * width + x;
+    return input.blocked[t] !== 0 || (input.boulder?.[t] ?? 0) !== 0 || walled.has(t);
+  };
+  const noGo = (t: number): boolean => {
+    const x = t % width;
+    const z = Math.floor(t / width);
+    if (markers.has(t)) return true;
+    if (isBuildingTile(input, x - 1, z) || isBuildingTile(input, x, z - 1)) return true;
+    return !solid(x, z) && ((solid(x - 1, z) && solid(x + 1, z)) || (solid(x, z - 1) && solid(x, z + 1)));
+  };
+
+  const out: (Stand | null)[] = [...props];
+  for (let i = 0; i < props.length; i++) {
+    const prop = props[i];
+    const size = PROP_FOOTPRINT[prop.kind];
+    if (!size) continue;
+    const was = rectOf(prop, size);
+    if (!pieces.some((p) => rectsTouch(was, p))) continue;
+
+    // Only what a moved prop could reach.
+    const reach = PIECE_NUDGE_MAX + Math.max(...size);
+    const near = pieces.filter((p) => rectsTouch(was, p, reach)).map((rect) => ({ rect, box: boxOf(rect) }));
+    const others: { rect: GroundRect; box: Box }[] = [];
+    out.forEach((o, j) => {
+      const s = o && PROP_FOOTPRINT[o.kind];
+      if (j === i || !o || !s) return;
+      const rect = rectOf(o, s);
+      if (rectsTouch(was, rect, reach)) others.push({ rect, box: boxOf(rect) });
+    });
+    const before = tilesUnder(was, width, height);
+    const centre = Math.floor(prop.z) * width + Math.floor(prop.x);
+
+    const fits = (c: Stand): boolean => {
+      const rect = rectOf(c, size);
+      const box = boxOf(rect);
+      const touches = (o: { rect: GroundRect; box: Box }): boolean => rectsTouch(rect, o.rect, HAND_TILES, box, o.box);
+      if (near.some(touches) || others.some(touches)) return false;
+      if (!footprintClear(input, graph, c.x, c.z, c.yawTurns, size)) return false;
+      const cx = Math.floor(c.x);
+      const cz = Math.floor(c.z);
+      if (cz * width + cx !== centre) {
+        const t = cz * width + cx;
+        if (isForbiddenPropTile(input, cx, cz) || (input.boulder?.[t] ?? 0) !== 0) return false;
+        if (input.decor?.[t] === DECOR_DITCH || roadDistanceAt(graph, c.x, c.z) < ROADSIDE_BAND[0]) return false;
+      }
+      for (const t of tilesUnder(rect, width, height)) if (!before.has(t) && noGo(t)) return false;
+      return true;
+    };
+
+    // A barrier lies along its road, so it moves but never turns.
+    const turns = prop.kind === 'jersey_barrier' ? 1 : YAW_STEPS;
+    const search = (): Stand | null => {
+      const rings = Math.round(PIECE_NUDGE_MAX / PIECE_NUDGE_STEP);
+      for (let r = 0; r <= rings; r++) {
+        const radius = r * PIECE_NUDGE_STEP;
+        for (let k = 0; k < turns; k++) {
+          const turn = k % 2 === 1 ? (k + 1) / 2 : -(k / 2);
+          const yawTurns = (prop.yawTurns + turn / YAW_STEPS + 1) % 1;
+          for (let d = 0; d < (r === 0 ? 1 : PIECE_NUDGE_DIRECTIONS); d++) {
+            const angle = (d / PIECE_NUDGE_DIRECTIONS) * TAU;
+            const c = { kind: prop.kind, x: prop.x + radius * Math.cos(angle), z: prop.z + radius * Math.sin(angle), yawTurns };
+            if (fits(c)) return c;
+          }
+        }
+      }
+      return null;
+    };
+    out[i] = search();
+  }
+  return out.filter((s): s is Stand => s !== null);
 }
 
 /**
@@ -394,9 +507,13 @@ export function propPlacements(input: TerrainInput, cap: number = PROP_CAP, turn
   candidates.sort((a, b) => a.sortHash - b.sortHash);
 
   const surface = buildTerrainSurface(input);
-  const accepted: { kind: PropKind; x: number; z: number; yawTurns: number }[] = [];
+  const pieces = input.lowPieces ?? [];
+  // With low pieces on the map, a prop's final spot can depend on any neighbour, so the layout is chosen at the full
+  // cap and cut afterwards: that keeps the prefix property (N-22).
+  const limit = pieces.length > 0 ? Math.max(cap, PROP_CAP) : cap;
+  const accepted: Stand[] = [];
   for (const c of candidates) {
-    if (accepted.length >= cap) break;
+    if (accepted.length >= limit) break;
     let clear = true;
     for (const a of accepted) {
       if (Math.hypot(c.x - a.x, c.z - a.z) < PROP_SPACING) {
@@ -419,7 +536,9 @@ export function propPlacements(input: TerrainInput, cap: number = PROP_CAP, turn
         return stand ? [{ kind: a.kind, ...stand }] : [];
       });
 
-  return stood.map((a) => ({
+  const placed = pieces.length > 0 ? standOffPieces(input, graph, stood, pieces).slice(0, cap) : stood;
+
+  return placed.map((a) => ({
     kind: a.kind,
     x: a.x,
     z: a.z,

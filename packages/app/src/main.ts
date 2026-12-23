@@ -3290,6 +3290,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // held to agree before the renderer is constructed -- see there.
   renderer.setDecor(map.decor);
   renderer.setElevation(map.elevation);
+  renderer.setPropKeepOut(Object.values(map.markers));
   // Task 5: the briefing's full objective list, off the mission's own JSON
   // rather than `runtime.objectiveList` -- the deploy screen is read before
   // the mission ticks at all, so every objective is 'active' and no clock has
