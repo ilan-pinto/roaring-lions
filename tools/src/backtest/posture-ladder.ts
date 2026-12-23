@@ -196,16 +196,15 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)' },
   { plan: 'qasr_liwan_4_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 21 (defeat)' },
   // GH-1360 S5b, re-read on origin/dev of 15 Dec 2026 (the first reading, on the 30 Nov base, recorded five other monotone cells; they pass now and their entries are gone). Measured at the CI ladder's 8 seeds.
-  // `mina_sahil_1_buildup` loses one pinned Standard seed (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. `bir_tarsha_3_clearance` and
-  // `beit_sahwan_4_subterranean` each lose one Easier seed (1 and 5) while Standard wins 30/30: Easier 7/8 < Standard. None of the four is covered by the lead's "Accept it" of 30 Nov, which was given on the earlier reading.
+  // `mina_sahil_1_buildup` loses one pinned Standard seed (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. `bir_tarsha_3_clearance` loses
+  // one Easier seed (1) while Standard wins 30/30: Easier 7/8 < Standard. Neither is covered by the lead's "Accept it" of 30 Nov, which was given on the earlier reading. (`beit_sahwan_4_subterranean`
+  // lost Easier seed 5 the same way; its two entries went with GH-2829, GH-7 S6, whose plan wins all 8 Easier seeds, as the gate's stale-exemption check asked.)
   ...(
     [
       ['mina_sahil_1_buildup', 'easier', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
       ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
       ['bir_tarsha_3_clearance', 'easier', 'all-seeds', '7/8, missed 1 (defeat)'],
       ['bir_tarsha_3_clearance', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
-      ['beit_sahwan_4_subterranean', 'easier', 'all-seeds', '7/8, missed 5 (defeat)'],
-      ['beit_sahwan_4_subterranean', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
     ] as const
   ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, seeds: 8, measured, issue: S5B_ISSUE, ruling: S5B_RULING })),
 ];

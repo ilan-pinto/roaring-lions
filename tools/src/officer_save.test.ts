@@ -121,8 +121,10 @@ const devicesNear = (sim: Sim, me: number): number[] =>
 
 describe('officers S7: he stands clear of the force on every shipped mission that could offer a slot', () => {
   it('no ground body of either side is within a tile of him, whoever goes', () => {
-    const ids = Object.values(missions as unknown as Record<string, MissionJson & { phase: string }>).filter((m) => !['breach', 'recon'].includes(m.phase) && (m.starting_force ?? []).length > 0).map((m) => m.id);
+    const shipped = missions as unknown as Record<string, MissionJson & { phase: string }>;
+    const ids = Object.values(shipped).filter((m) => !['breach', 'recon'].includes(m.phase) && (m.starting_force ?? []).length > 0).map((m) => m.id);
     expect(ids.length).toBeGreaterThan(20);
+    let mined = 0;
     for (const id of ids) {
       for (const unit of ['officer_infantry', 'officer_armour']) {
         const { sim, runtime } = world(id, { unit });
@@ -134,9 +136,15 @@ describe('officers S7: he stands clear of the force on every shipped mission tha
           .filter((e) => e !== me[0] && !sim.unitTypes[st.typeIdx[e]].isAir && st.carriedBy[e] < 0 && st.garrisonedIn[e] < 0 && st.tunnelIn[e] < 0)
           .map((e) => Math.hypot(st.posX[e] - st.posX[me[0]], st.posY[e] - st.posY[me[0]]) / 65536);
         expect(Math.min(...gaps), `${id} ${unit}`).toBeGreaterThanOrEqual(0.99);
+        // The devices the mission authors are in the world, or the next line reads an empty field and passes on any of them.
+        const authored = shipped[id].devices?.length ?? 0;
+        expect(sim.deviceCount, `${id} ${unit}: the devices it authors`).toBe(authored);
+        if (authored > 0) mined++;
         expect(devicesNear(sim, me[0]), `${id} ${unit}: a device near his start`).toEqual([]);
       }
     }
+    // Beit Sahwan IV was the first (PR 2907), read with each officer. With no mined mission in the list the device check reads nothing.
+    expect(mined, 'worlds with a device in them').toBeGreaterThanOrEqual(2);
   }, 60_000);
 
   it('a device under Ronen is seen where he was walked to, which no authored position gives', () => {

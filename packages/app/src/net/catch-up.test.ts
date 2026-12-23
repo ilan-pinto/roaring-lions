@@ -81,6 +81,16 @@ describe('CatchUpQuiet', () => {
     return Array.from({ length: ticks }, () => q.next());
   }
 
+  it('GH-2958: a batch begun quiet throughout is quiet on every tick, a backlog or none; the next plain batch plays again', () => {
+    const q = new CatchUpQuiet();
+    q.begin(2, true);
+    expect([q.next(), q.next(), q.next()]).toEqual([true, true, true]);
+    q.begin(0, true);
+    expect(q.next()).toBe(true);
+    q.begin(2);
+    expect([q.next(), q.next()]).toEqual([false, false]);
+  });
+
   it('a batch of 100 held frames is quiet until 20 are left behind the tick, then plays', () => {
     const out = run(100, 100);
     // The tick with 21 held (20 behind it) is the first that plays.
@@ -118,8 +128,9 @@ describe('main.ts wires the quiet catch-up', () => {
   const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
   const tick = main.slice(main.indexOf('const runTick = (): void => {'), main.indexOf('intelMoments?.beforeTick(sim);') + 400);
   it('stepFrames starts each batch from the room\'s backlog, and 0 outside a room', () => {
-    const step = main.slice(main.indexOf('const stepFrames = (maxTicks: number): number => {'), main.indexOf('const { ran, dropped } = runFrames'));
-    expect(step).toContain('catchUpQuiet.begin(room?.behind() ?? 0);');
+    const step = main.slice(main.indexOf('const stepFrames = (maxTicks: number, hidden = false): number => {'), main.indexOf('const { ran, dropped } = runFrames'));
+    // GH-2958: a hidden-tab batch is quiet throughout.
+    expect(step).toContain('catchUpQuiet.begin(room?.behind() ?? 0, hidden);');
   });
   it('runTick asks once per tick, drops the renderer\'s bursts, and mutes audio and voice', () => {
     expect(tick).toContain('tickQuiet = catchUpQuiet.next();');

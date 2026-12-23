@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
+import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import {
@@ -920,7 +920,7 @@ import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
-import { deviceMarkOf, deviceMunition, identifiedDeviceTriangles } from './units/device-marks';
+import { DEVICE_MARK_LIFT_PX, deviceMarkOf, deviceMunition, identifiedDeviceTriangles } from './units/device-marks';
 
 
 
@@ -11254,6 +11254,7 @@ export class ThreeRenderer implements Renderer {
       const neck = f.neck !== null ? f.lean.neck : 0;
       const head = f.head !== null ? f.lean.head : 0;
       if (turn === 0 && pitch === 0 && yaw === 0 && neck === 0 && head === 0) continue;
+      keepClean(f);
       if (dirty) {
         entity.root.updateMatrixWorld(true);
         dirty = false;
@@ -11555,6 +11556,7 @@ export class ThreeRenderer implements Renderer {
       // hidden ones collapsed AFTER it (below); a type with figures 1 takes neither path.
       const shownFigures =
         squad && type.figures > 1 ? figuresShown(type.figures, st.figuresUp[i], squad.figures.length) : null;
+      if (squad) putBackClean(squad);
       if (squad && shownFigures !== null) revealFigures(squad, shownFigures);
       // A medic with a casualty aboard draws as one rig (its `carry` clip), not as bearers walking
       // to formation slots.
@@ -16944,11 +16946,6 @@ export class ThreeRenderer implements Renderer {
     if (this.sim.deviceCount > 0) {
       const markScale = contactScale(this.camera.zoom);
       const halo = this.overlayColor(WORLD_HALO_COLOR_KEY);
-      const beingWorked = new Set<number>();
-      // Our own teams only: an enemy team working a device must not hide its mark, or the mark would point at a hidden body.
-      for (let i = 0; i < n; i++) {
-        if (st.alive[i] === 1 && isOwnSide(st.side[i], this.viewer) && this.defuseProgress(i) > 0) beingWorked.add(this.sim.defuseTarget(i));
-      }
       for (let d = 0; d < this.sim.deviceCount; d++) {
         if (!this.sim.deviceAlive(d)) continue;
         const info = this.sim.deviceInfo(d);
@@ -16959,7 +16956,7 @@ export class ThreeRenderer implements Renderer {
         const anchor: [number, number, number] = [dx, groundWorldY(elevation, width, height, dx, dy), dy];
         const team = this.opts.teamColors[colorSlot(info.owner, this.viewer)] ?? this.overlayColor('team.hostile');
         const h = CONTACT_MARK.halfPx * markScale;
-        const at = billboardPoint(anchor, 0, CONTACT_MARK.liftPx * markScale);
+        const at = billboardPoint(anchor, 0, DEVICE_MARK_LIFT_PX * markScale);
         if (mark.shape === 'suspected') {
           for (const tri of contactHaloTriangles('unknown', h, CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
           for (const tri of contactTriangles('unknown', h)) this.overlayBatch.triangle(at, tri, team, 1);
@@ -16972,9 +16969,7 @@ export class ThreeRenderer implements Renderer {
           this.overlayBatch.ellipseRing(anchor, rightR, upR, 3, halo, CONTACT_MARK.haloAlpha);
           this.overlayBatch.ellipseRing(anchor, rightR, upR, 1.5, team, 0.55);
         }
-        // While a team of ours works it, the team's own progress ring and HP bar stand on this spot: the diamond, which would
-        // sit over the bar, steps aside; the ring stays.
-        if (beingWorked.has(d)) continue;
+        // It stays while a team works the device: it is live until the defuse is done, and the team stands beside it.
         for (const tri of identifiedDeviceTriangles(h + CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
         for (const tri of identifiedDeviceTriangles(h)) this.overlayBatch.triangle(at, tri, team, 1);
       }

@@ -27,6 +27,8 @@ import {
   selectionRefusal,
   shotErrors,
   stillTicks,
+  garageStills,
+  stillsAt,
   yawAt,
   type ContentFacts,
   type MissionFacts,
@@ -157,12 +159,12 @@ describe(`${SHOTS_FILE}: the trailer's shots, against the shipped content`, () =
   it('a moving camera that stops before the window ends is an error; one key is a static camera', () => {
     const bad = mutate('s02_the_valley', (s) => ((s.camera as Record<string, unknown>[])[1].at_s = 12));
     expect(shotErrors(bad, facts).join('\n')).toMatch(/moving camera's last key must be at or after to_s/);
-    const late = mutate('s01_rocket_salvo', (s) => ((s.camera as Record<string, unknown>[])[0].at_s = 60));
+    const late = mutate('s01_rocket_salvo', (s) => ((s.camera as Record<string, unknown>[])[0].at_s = (s.from_s as number) + 1));
     expect(shotErrors(late, facts).join('\n')).toMatch(/first camera key must be at or before from_s/);
   });
 
   it('a time that falls between ticks is an error', () => {
-    const bad = mutate('s05_carrier_burns', (s) => (s.peak_s = 71.01));
+    const bad = mutate('s05_first_contact', (s) => (s.peak_s = (s.peak_s as number) + 0.01));
     expect(shotErrors(bad, facts).join('\n')).toMatch(/must fall on a whole tick/);
   });
 
@@ -337,3 +339,25 @@ describe('the encoder and the PNG reader', () => {
   });
 });
 
+
+describe('garageStills', () => {
+  // GH-3022: the garage shot wrote `head`, `peak` and `tail` with no extension, so nothing that looks for pictures found them.
+  it('names the three stills as PNG files, inside the window', () => {
+    const stills = garageStills(8);
+    expect([...stills.values()].flat()).toEqual(['head.png', 'peak.png', 'tail.png']);
+    const frames = [...stills.keys()];
+    expect(frames).toEqual([...frames].sort((a, b) => a - b));
+    expect(frames[0]).toBeGreaterThanOrEqual(1);
+    expect(frames[2]).toBeLessThanOrEqual(8 * 60);
+  });
+});
+
+describe('stillsAt', () => {
+  // GH-3022: a peak on the tail's tick wrote the tail only, and an older peak.png stayed beside it unnoticed.
+  it('keeps both names when two stills fall on one tick', () => {
+    const ticks = stillTicks({ from_s: 35, peak_s: 40, to_s: 41 });
+    const stills = stillsAt(ticks.map((s) => ({ at: s.tick, name: s.name })));
+    expect([...stills.values()].flat()).toEqual(['head', 'peak', 'tail']);
+    expect(stills.get(ticks[2].tick)).toEqual(['peak', 'tail']);
+  });
+});

@@ -8,7 +8,7 @@
     {
       "id": "gh687-open-testers",
       "issue": "GH-687",
-      "text": "OPENING the casual queue to testers, by hand, only after every step above is done: insert the testers into `queue_tester` in the PRODUCTION accounts D1 (`INSERT INTO queue_tester (member_id, added_at) VALUES ('<member id>', <epoch ms>)`, one row each; the admin UI is slice 2)."
+      "text": "OPENING the casual queue to testers, by hand, only after every step above is done and migration 0009 is applied (step `gh2877-d1-0009`: its `admin_action` rebuild is what accepts the action `tester`): add each tester on /stats/members. Find the member by Player ID or name, write a reason on their card (8 to 200 characters), press `Add tester`, and confirm. This needs the /stats password, a game session whose member is in `admin_member`, and the D1 `flags` row `admin` = 'open'; each change is journalled in `admin_action`. Only if the page cannot be used: insert the row by hand in the PRODUCTION accounts D1 (`INSERT INTO queue_tester (member_id, added_at) VALUES ('<member id>', <epoch ms>)`, where `<member id>` is the internal `member.id`, not the Player ID), which writes no journal row."
     },
     {
       "id": "gh687-open-flag",
