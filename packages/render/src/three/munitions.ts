@@ -64,7 +64,7 @@ export interface MunitionClassRow {
   /** GH-1930: a wall hit throws `back` pieces off the hit face and `away` pieces out through the far face. */
   breach?: { back: number; away: number };
   /** GH-3088: a wall hit also draws the class fireball outside the face (`wallBurstRecipe`), the class light, and a wider face dust. */
-  wall_burst?: { life_ms: number; core_ms: number; offset_tiles: number; dust_mul: number };
+  wall_burst?: { life_ms: number; core_ms: number; offset_tiles: number; dust_mul: number; dust_drift: number };
   crater_c?: number;
   /** GH-1892: each impact's crater radius is the class's own times a uniform factor in `1 +- crater_spread`. */
   crater_spread?: number;

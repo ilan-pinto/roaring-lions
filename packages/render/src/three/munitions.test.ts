@@ -477,15 +477,15 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
     expect(tank.breach).toEqual({ back: 22, away: 0 });
   });
 
-  it('a shell that bursts on a wall (GH-3088): a 3.7 m ball for 300 ms and a 50 ms core, centred 0.25 tile outside the face', () => {
-    expect(tank.wall_burst).toEqual({ life_ms: 300, core_ms: 50, offset_tiles: 0.25, dust_mul: 1.5 });
+  it('a shell that bursts on a wall (GH-3088): a 3.7 m ball for 300 ms and a 50 ms core, centred 0.08 tile outside the face', () => {
+    expect(tank.wall_burst).toEqual({ life_ms: 300, core_ms: 50, offset_tiles: 0.08, dust_mul: 1.5, dust_drift: 0.5 });
     const recipe = wallBurstRecipe(tank, m!.splash);
     expect(recipe).toHaveLength(2);
     const [ball, core] = recipe;
     expect([ball.type, ball.count, ball.duration_ms]).toEqual(['fire', 1, [300, 300]]);
     expect([core.type, core.count, core.duration_ms]).toEqual(['fire', 1, [50, 50]]);
-    expect(ball.offset).toEqual({ along_bore: 0.25 });
-    expect(core.offset).toEqual({ along_bore: 0.25 });
+    expect(ball.offset).toEqual({ along_bore: 0.08 });
+    expect(core.offset).toEqual({ along_bore: 0.08 });
     // The ball is the class's own 0.62 tile radius: 2 x 0.62 x 3 m = 3.72 m, inside the 3.5 to 4 m of ~1.5 kg of TNT (skill, table).
     expect(2 * 0.62 * 3).toBeGreaterThanOrEqual(3.5);
     expect(2 * 0.62 * 3).toBeLessThanOrEqual(4);

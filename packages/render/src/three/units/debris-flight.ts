@@ -166,8 +166,12 @@ export function planDebris(
   };
 }
 
-/** GH-3088: a wall hit throws its masonry in a cone about the outward normal, 56 degrees across. */
-export const WALL_DEBRIS_CONE_HALF_RAD = (28 * Math.PI) / 180;
+/** GH-3088: a wall hit throws its masonry in a cone about the outward normal, 76 degrees across (Metal r4: 56 left the pieces as one clump for
+ *  the first 0.3 s). */
+export const WALL_DEBRIS_CONE_HALF_RAD = (38 * Math.PI) / 180;
+/** Where the pieces leave, across the hole: the width along the wall and the height, tiles, of the patch of wall they come from (a
+ *  breach is not a point). Scaled by the burst's size. */
+export const WALL_DEBRIS_SOURCE_TILES: readonly [number, number] = [0.45, 0.3];
 /** Elevation of a piece off the horizontal, radians: most at -10 to +35 degrees, a few (the top `WALL_DEBRIS_HIGH_SHARE`) up to +60. */
 export const WALL_DEBRIS_ELEVATION_RAD: readonly [number, number] = [(-10 * Math.PI) / 180, (35 * Math.PI) / 180];
 export const WALL_DEBRIS_HIGH_ELEVATION_RAD = (60 * Math.PI) / 180;
@@ -212,7 +216,11 @@ export function planWallDebris(
   const dx = Math.cos(heading);
   const dz = Math.sin(heading);
   const vh = speed * Math.cos(elev);
-  const p0: [number, number, number] = [x, y0 + half, z];
+  // The patch of wall the piece comes from: across the hole along the wall (the tangent to the heading's normal) and up or down it.
+  const [srcW, srcH] = WALL_DEBRIS_SOURCE_TILES;
+  const across = (lds(0.4142135624, 21) - 0.5) * srcW * speedScale;
+  const up = (lds(0.7320508076, 22) - 0.5) * srcH * speedScale;
+  const p0: [number, number, number] = [x - Math.sin(dirRad) * across, y0 + half + up, z + Math.cos(dirRad) * across];
   const v0: [number, number, number] = [dx * vh, speed * Math.sin(elev), dz * vh];
   const tail = flightTail(p0, v0, dx, dz, half, groundAt, 0.05);
   const u = h(5) * 2 - 1;

@@ -108,15 +108,16 @@
           "properties": { "back": { "type": "integer", "minimum": 0, "maximum": 32 }, "away": { "type": "integer", "minimum": 0, "maximum": 32 } }
         },
         "wall_burst": {
-          "description": "GH-3088: a round of this class that bursts on a wall draws its class fireball (the row's own size, `nominal_fireball_tiles`) on the OUTSIDE of the hit face, with the class light, and a wider face dust. `life_ms` is the fireball's life (a wall burst is a quarter second, not the ground blast's), `core_ms` the white core's (2 to 3 frames), `offset_tiles` how far out along the face normal the ball is centred, `dust_mul` the face dust's size against a plain hit's.",
+          "description": "GH-3088: a round of this class that bursts on a wall draws its class fireball (the row's own size, `nominal_fireball_tiles`) on the OUTSIDE of the hit face, with the class light, and a wider face dust. `life_ms` is the fireball's life (a wall burst is a quarter second, not the ground blast's), `core_ms` the white core's (2 to 3 frames), `offset_tiles` how far out along the face normal the ball is centred, `dust_mul` the face dust's size against a plain hit's, `dust_drift` how far it drifts out along the normal and rises, against a plain hit's (a burst's dust comes out of the hole and stays near it).",
           "type": "object",
-          "required": ["life_ms", "core_ms", "offset_tiles", "dust_mul"],
+          "required": ["life_ms", "core_ms", "offset_tiles", "dust_mul", "dust_drift"],
           "additionalProperties": false,
           "properties": {
             "life_ms": { "type": "number", "exclusiveMinimum": 0, "maximum": 500 },
             "core_ms": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
             "offset_tiles": { "type": "number", "minimum": 0, "maximum": 1 },
-            "dust_mul": { "type": "number", "minimum": 1, "maximum": 3 }
+            "dust_mul": { "type": "number", "minimum": 1, "maximum": 3 },
+            "dust_drift": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
           }
         },
         "crater_c": { "type": "number", "exclusiveMinimum": 0, "description": "GH-1892: the class's mean crater radius is c x reference_splash_tiles (one size per class, never per weapon)." },

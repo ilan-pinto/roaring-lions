@@ -144,8 +144,8 @@ describe('a wall hit throws its masonry outward from the first frame, never as a
     expect(ratios[0]).toBeGreaterThan(0.9);
   });
 
-  it('every piece leaves AWAY from the wall at once: a horizontal speed along the normal, inside a 56 degree cone', () => {
-    const cone = (28 * Math.PI) / 180;
+  it('every piece leaves AWAY from the wall at once: a horizontal speed along the normal, inside a 76 degree cone', () => {
+    const cone = (38 * Math.PI) / 180;
     for (const p of wall(64)) {
       const [vx, vy, vz] = p.v0;
       expect(vx).toBeGreaterThan(0);
@@ -154,6 +154,20 @@ describe('a wall hit throws its masonry outward from the first frame, never as a
       expect(debrisPositionAt(p, 50)[0]).toBeGreaterThan(HIT.x);
       expect(Math.atan2(vy, Math.hypot(vx, vz))).toBeLessThanOrEqual((60 * Math.PI) / 180 + 1e-9);
     }
+  });
+
+  it('the first direction is spread: at 0.1 s the pieces already span 0.65 tile along the wall (they left as one clump before), and come from across the hole, not from one point', () => {
+    const plans = wall(22);
+    expect(spread(plans, 100).along).toBeGreaterThan(0.65);
+    // Launch points across the 0.45 x 0.3 patch, never all one point.
+    const zs = plans.map((p) => p.p0[2]);
+    const ys = plans.map((p) => p.p0[1]);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(0.3);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeLessThanOrEqual(0.45 + 1e-9);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.18);
+    // A burst a third the size comes from a third of the patch.
+    const small = Array.from({ length: 22 }, (_, k) => planWallDebris(HIT.x, HIT.y, HIT.z, 40 * 64 + k, k < 12, 0, 0.3, flat));
+    expect(Math.max(...small.map((p) => p.p0[2])) - Math.min(...small.map((p) => p.p0[2]))).toBeLessThanOrEqual(0.45 * 0.3 + 1e-9);
   });
 
   it('elevation: most pieces between -10 and +35 degrees, a few higher; 3 to 12 m/s (a tile is 3 m) for a piece not climbing, slower the steeper it goes', () => {

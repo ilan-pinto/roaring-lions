@@ -99,6 +99,10 @@ interface Priv {
   flashLights: { spawn(...args: unknown[]): void };
   flipbook: { ready: boolean; spawnRecipe(...args: unknown[]): number };
   particleSystem: { spawn(...args: unknown[]): void } | null;
+  explosionBursts: { ready: boolean; spawn(...args: unknown[]): void };
+  holeRoot(s: number): unknown;
+  surfaceAlong(...args: unknown[]): unknown;
+  cutBuildingHole(...args: unknown[]): void;
   spawnCollapseDebris(structure: number, fly: boolean): number;
   missileFx: { missiles: unknown[] };
   spawnMissileImpactFx(l: Record<string, unknown>): void;
@@ -179,7 +183,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
         expect(slot.p0[0]).toBeCloseTo(22.05, 4);
         dot += slot.v0[0] * toShooter[0] + slot.v0[2] * toShooter[1];
         // Inside the +-35 degree cone about +x.
-        expect(Math.abs(Math.atan2(slot.v0[2], slot.v0[0]))).toBeLessThanOrEqual((35 * Math.PI) / 180 + 1e-6);
+        expect(Math.abs(Math.atan2(slot.v0[2], slot.v0[0]))).toBeLessThanOrEqual((38 * Math.PI) / 180 + 1e-6);
         n++;
       }
     }
@@ -696,13 +700,98 @@ describe('a missile that hits a building bursts at the hit point on the wall, 30
     }
   });
 
-  it('two fire layers only: the 300 ms ball and the 50 ms core, 0.25 tile out from the face; no 700 ms ground fireball and no dirt thrown up', () => {
+  it('two fire layers and nothing else: the 300 ms ball and the 50 ms core, 0.08 tile out from the face; no 700 ms ground fireball, no dirt thrown up, no multi-second smoke cloud (the face dust is the hit\'s)', () => {
     const layers = burst(hitAt).calls.flatMap((c) => c.layers);
-    const fire = layers.filter((l) => l.type === 'fire');
-    expect(fire.map((l) => l.duration_ms[1]).sort((a, b) => a - b)).toEqual([50, 300]);
-    for (const l of fire) expect(l.offset?.along_bore).toBe(0.25);
-    expect(layers.some((l) => l.type === 'dirt')).toBe(false);
-    expect(layers.some((l) => l.type === 'smoke')).toBe(true);
+    expect(layers.map((l) => l.type)).toEqual(['fire', 'fire']);
+    expect(layers.map((l) => l.duration_ms[1]).sort((a, b) => a - b)).toEqual([50, 300]);
+    for (const l of layers) expect(l.offset?.along_bore).toBe(0.08);
+  });
+
+  it('no particle sprite and no mesh burst for a wall hit (they are drawn on the GROUND at the hit: a white ball below the hole, orange spall on the ground); a miss still throws them', () => {
+    const count = (land: (h: number, s: number) => Record<string, unknown>, ready: boolean): number => {
+      const { r, p, shooter: s, house } = world(KORNET);
+      r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+      vi.spyOn(p.explosionBursts, 'ready', 'get').mockReturnValue(ready);
+      const sprites = vi.spyOn(p.particleSystem!, 'spawn').mockImplementation(() => {});
+      const mesh = vi.spyOn(p.explosionBursts, 'spawn').mockImplementation(() => {});
+      p.spawnMissileImpactFx({ x: 21, y: 21, headingTurns: 0.31, power: 1, scale: 1, miss: false, munition: { cls: 'missile_he', splash: 1.3 }, ...land(house, s) });
+      r.dispose();
+      return sprites.mock.calls.length + mesh.mock.calls.length;
+    };
+    for (const meshReady of [false, true]) {
+      expect(count(hitAt, meshReady)).toBe(0);
+      expect(count((h, s) => ({ ...hitAt(h, s), miss: true }), meshReady)).toBeGreaterThan(0);
+    }
+  });
+
+  /** Every smoke instance one hit draws, over a whole round (fire event, hit, flight): what the face dust and anything else spawned. */
+  function smokeOf(type: UnitTypeJson, weapon: string): { count: number; maxScale: number; maxDurationMs: number; areaMs: number; maxDrift: number; maxUp: number } {
+    const { sim, r, p, shooter: s, house } = world(type);
+    r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+    vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+    r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+    sim.tickCount = 1000;
+    for (let i = 0; i < 600 && (p.missileFx.missiles.length > 0 || p.bolts.length > 0); i++) r.frame(1, 50);
+    const out = { count: 0, maxScale: 0, maxDurationMs: 0, areaMs: 0, maxDrift: 0, maxUp: 0 };
+    for (const c of recipe.mock.calls) {
+      const sizeMul = (c[7] as number | undefined) ?? 1;
+      for (const L of c[0] as { type: string; count: number; duration_ms: number[]; scale: { base: number }; velocity: { along_bore?: number[]; up: number[] } }[]) {
+        if (L.type !== 'smoke') continue;
+        const n = sizeMul === 1 ? L.count : Math.max(1, Math.round(L.count * sizeMul * sizeMul));
+        const scale = L.scale.base * sizeMul;
+        out.count += n;
+        out.maxScale = Math.max(out.maxScale, scale);
+        out.maxDurationMs = Math.max(out.maxDurationMs, L.duration_ms[1]);
+        out.areaMs += n * scale * scale * L.duration_ms[1];
+        out.maxDrift = Math.max(out.maxDrift, L.velocity.along_bore?.[1] ?? 0);
+        out.maxUp = Math.max(out.maxUp, L.velocity.up[1]);
+      }
+    }
+    r.dispose();
+    return out;
+  }
+
+  it('the 120 mm round throws at least as much dust as the Kornet in every measure (count, puff size, life, area x time), and both stay at the wall', () => {
+    const tank = smokeOf(LAVI, 'gun_120');
+    const kornet = smokeOf(KORNET, 'hellfire');
+    expect(kornet.count).toBeGreaterThan(0);
+    expect(tank.count).toBeGreaterThanOrEqual(kornet.count);
+    expect(tank.maxScale).toBeGreaterThanOrEqual(kornet.maxScale);
+    expect(tank.maxDurationMs).toBeGreaterThanOrEqual(kornet.maxDurationMs);
+    expect(tank.areaMs).toBeGreaterThanOrEqual(kornet.areaMs);
+    // The Kornet had the emitter's own two 3.5 to 5 s clouds, 6 puffs each, on top of the face dust (Metal r4: at 1 s it covered its hole
+    // and reached the ground): its dust is the face dust and nothing longer.
+    expect(kornet.maxDurationMs).toBeLessThanOrEqual(3200);
+    expect(kornet.count).toBeLessThanOrEqual(6);
+    // The face dust drifts out and rises half as far as a plain hit's (1.0 and 0.6 tile/s): the burst comes from the hole.
+    for (const d of [tank, kornet]) {
+      expect(d.maxDrift).toBeCloseTo(0.5, 9);
+      expect(d.maxUp).toBeCloseTo(0.3, 9);
+    }
+  });
+
+  it('the ball, the dust and the pieces start at the wall the mesh DRAWS (where the hole is cut), not on the footprint edge half a tile out: the tank round and the Kornet', () => {
+    for (const [type, weapon] of [[LAVI, 'gun_120'], [KORNET, 'hellfire']] as const) {
+      const { sim, r, p, shooter: s, house } = world(type);
+      r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+      // A wall set back 0.6 tile from the footprint's east edge (x = 22), found by the same ray the hole uses.
+      vi.spyOn(p, 'holeRoot').mockReturnValue(new THREE.Object3D());
+      vi.spyOn(p, 'surfaceAlong').mockImplementation((...a: unknown[]) => new THREE.Vector3(21.4, (a[1] as THREE.Vector3).y, (a[1] as THREE.Vector3).z));
+      vi.spyOn(p, 'cutBuildingHole').mockImplementation(() => {});
+      const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+      r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+      sim.tickCount = 1000;
+      for (let i = 0; i < 600 && (p.missileFx.missiles.length > 0 || p.bolts.length > 0); i++) r.frame(1, 50);
+      const xs = recipe.mock.calls.map((c) => c[1] as number);
+      expect(xs.length).toBeGreaterThanOrEqual(2); // the ball and the dust
+      for (const x of xs) expect(x).toBeCloseTo(21.45, 4);
+      const slot = p.debris!.slot(0, 0);
+      expect(slot.p0[0]).toBeCloseTo(21.45, 3);
+      r.dispose();
+    }
   });
 
   it('a miss, or a landing with no resolved hit, is as before: the centroid, the 700 ms fireball', () => {
@@ -723,6 +812,7 @@ describe('a missile that hits a building bursts at the hit point on the wall, 30
     expect(missile.wall_burst!.life_ms).toBe(300);
     expect(tank.nominal_fireball_tiles!).toBeGreaterThanOrEqual(missile.nominal_fireball_tiles!);
     expect(tank.wall_burst!.offset_tiles).toBe(missile.wall_burst!.offset_tiles);
+    expect(tank.wall_burst!.dust_mul).toBeGreaterThanOrEqual(missile.wall_burst!.dust_mul);
   });
 
   for (const weapon of ['hellfire', 'kornet']) {
