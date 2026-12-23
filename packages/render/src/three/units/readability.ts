@@ -210,6 +210,8 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // fire-control case spread it wider than mortar_team's 0.56.
   at_nlos_team: 0.72,
   inf_grenadier: 0.68,
+  // GH-298 S9b: the officers.
+  officer_infantry: 0.45, officer_fires: 0.45, officer_armour: 1.35, officer_engineer: 0.5,
 };
 
 /** The ring radius for a unit type: its own row, else the class value. */
@@ -277,6 +279,8 @@ export const ELLIPSE_BY_TYPE: Readonly<Record<string, RingEllipse>> = {
   rocket_battery: { along: 1.25, across: 0.64, offsetAlong: 0.01 },
   // E6 (GH-274) chunk A2 (25 Oct): the Remetz Laser Carrier, a fresh `unit-footprints.ts` run at 7.0 m (hull and tyres; the turret is excluded; was 1.67 x 1.04 at 7.6 m).
   aa_remetz: { along: 1.53, across: 0.96, offsetAlong: 0 },
+  // GH-298 S9b: the officers.
+  officer_armour: { along: 1.35, across: 0.89, offsetAlong: -0.22 },
 };
 
 /**
