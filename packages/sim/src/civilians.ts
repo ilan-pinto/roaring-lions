@@ -283,27 +283,35 @@ export class CivilianFlight {
     const st = sim.state;
     for (const civ of civIds) {
       if (this.evacuatedSet.has(civ) || st.alive[civ] === 0) continue;
-      // E3: a mission hands in a GROUP's ids, and a group name is not owned by one side: a soldier whose placement
-      // shares a civilian group's name is never counted out and taken off the map. Every id a caller passed before
-      // E3 was a civilian, so this skips nobody there.
-      if (st.side[civ] !== 2) continue;
-      // The same rule livingIn and contestedIn were fixed for: a buried body's
-      // coordinates name a tile it is not standing on. Counting one here
-      // evacuates a family that never moved, deletes it, and writes the
-      // fabricated rescue into the ledger.
-      if (st.tunnelIn[civ] >= 0) continue;
-      // GH-707: a DOWN or STABILISED civilian lying in the zone has not reached the refuge --
-      // he was shot there, or crawled there. He leaves only by rescue (D5), and the rescue
-      // path, not this one, takes him off the map and his side's wounded count.
-      if (st.woundState[civ] !== 0) continue;
-      const tx = st.posX[civ] >> 16;
-      const ty = st.posY[civ] >> 16;
-      if (tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3]) {
+      if (this.standsIn(sim, civ, zone)) {
         this.evacuatedSet.add(civ);
         st.alive[civ] = 0;
         out.push(civ);
       }
     }
     return out;
+  }
+
+  /** Whether civilian `civ`, alive and not yet counted, stands in `zone` (`[x, y, w, h]` in tiles) as one who has ARRIVED:
+   *  the one rule `collect` counts an arrival by, and the ledger's read of a late arrival (GH-3023) shares it so the two
+   *  cannot drift. Reads; writes nothing. */
+  standsIn(sim: Sim, civ: number, zone: readonly number[]): boolean {
+    const st = sim.state;
+    // E3: a mission hands in a GROUP's ids, and a group name is not owned by one side: a soldier whose placement
+    // shares a civilian group's name is never counted out and taken off the map. Every id a caller passed before
+    // E3 was a civilian, so this skips nobody there.
+    if (st.side[civ] !== 2) return false;
+    // The same rule livingIn and contestedIn were fixed for: a buried body's
+    // coordinates name a tile it is not standing on. Counting one here
+    // evacuates a family that never moved, deletes it, and writes the
+    // fabricated rescue into the ledger.
+    if (st.tunnelIn[civ] >= 0) return false;
+    // GH-707: a DOWN or STABILISED civilian lying in the zone has not reached the refuge --
+    // he was shot there, or crawled there. He leaves only by rescue (D5), and the rescue
+    // path, not this one, takes him off the map and his side's wounded count.
+    if (st.woundState[civ] !== 0) return false;
+    const tx = st.posX[civ] >> 16;
+    const ty = st.posY[civ] >> 16;
+    return tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3];
   }
 }
