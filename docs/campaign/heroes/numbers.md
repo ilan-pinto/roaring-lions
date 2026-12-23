@@ -368,6 +368,9 @@ optimal ladder, spending nothing else.
 | Dalia | `stars_min` **30** | **13** | #14 | **1,800** | 8 (1916) | #10 | **+2** |
 | Ronen | Conduct ≥ **85** AND `after_mission tel_marum_1_recon` | **12** | #13 | **2,400** | 10 (2411) | #13 | **0** |
 
+> **Ruled since (the lead, 23 Dec 2026, GH-2843): Ronen costs 3,000 credits, not 2,400.** The other three stand. The set is
+> 7,700. The table above is the walk as it was measured then; the re-walk of 22 Dec, on GH-2843, is the one he ruled on.
+
 **Recommendation: keep the spec's prices** (decision N-3). Reasons:
 
 - **The band (R).** All four sit inside the earned-and-bought band of 850–3,200
@@ -450,7 +453,7 @@ read low in playtest.
 |---|---|---|
 | N-1 | Dig-in's `cover_cap`: spec P was 2; at 2 the 1→2 rung measures ×2.33 force (more than one step). | **Cap 1**: dig-in lifts open ground to light cover only (×1.35 at most). |
 | N-2 | Ronen's command tank is a free MBT outside the starting force: 1:1 + his hull alone wins 63% on the §5.7 town. | **His tank replaces one `mbt_lavi` in the starting force**, and his slot is offered only where the force fields one (7 of 11 slot missions after his gate). His net effect is then the aura, under +1 hull. |
-| N-3 | Prices. | **Keep 1,200 / 1,500 / 1,800 / 2,400** (Maya / Sagi / Dalia / Ronen). The set is 6,900 = 1.18 ladders. Accept the §4.2 cap exception for Maya and Sagi, as for `breach_team`. |
+| N-3 | Prices. | **Keep 1,200 / 1,500 / 1,800 / 2,400** (Maya / Sagi / Dalia / Ronen). *Ruled 23 Dec 2026 (GH-2843): Ronen 3,000.* The set is 6,900 = 1.18 ladders. Accept the §4.2 cap exception for Maya and Sagi, as for `breach_team`. |
 | N-4 | Earned gates. | **Keep the spec's**: Maya after `beit_sahwan_4_subterranean` (opens after #5), Sagi ≥ 20 stars (#9), Dalia ≥ 30 stars (#13), Ronen Conduct ≥ 85 AND `tel_marum_1_recon` (#12). |
 | N-5 | Maya's numbers. | **Keep P**: Presence r5, recovery ×1.5, rout ×1.5; Rally r4, 2 charges, 30 s, self-signature ×2 for 10 s; Assault r6, 20 s, pin 0.85, taken ×0.8, 20 s after-cost at λ × 0.5. 1:1 + smoke stays at 0% even at the top of every band. |
 | N-6 | Sagi's numbers. | **Keep P**: observed scatter ×0.5 (+52–57% kill rate against a second tube's +80–101%), priority scatter 0.15, 60 s cooldown, **1 free call** a mission (a perfect free strike keeps 1:1 + smoke at 12.5%). |
