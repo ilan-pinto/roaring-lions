@@ -1,8 +1,8 @@
-"""First Light, the pilot film: 24 seconds in five shots (docs/cinematics/blender-films-plan.md, section 2).
+"""First Light, the pilot film: 52 seconds in eight shots (docs/cinematics/blender-films-plan.md, section 2).
 
     blender -b --factory-startup --python tools/films/first_light.py -- [--shots=1,2] [--frames=1,40] [--out=DIR]
 
-Grey-block preview: the game's own models in plain grey; only lamps, windows and the sky are tinted.
+The game's own models, in their own colours. Fast preview light, not the finished look.
 Frames are linear EXR; `join_film.py` puts on the game's tone curve, the words and the sound.
 """
 import math
@@ -16,19 +16,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import film_lib as fl  # noqa: E402
 from film_lib import at, h01, mix, palette, smooth  # noqa: E402
 
-# The numbers the lead approved on 23 Dec 2026 for the preview. The final's wait for his yes.
-PREVIEW = {"engine": "BLENDER_EEVEE", "size": (640, 360), "fps": 12, "samples": 16}
-SHOTS = {1: (0, 6), 2: (6, 4), 3: (10, 4), 4: (14, 4), 5: (18, 6)}  # start second, length
+# 24 Dec: a bigger, smoother preview than the first, because the lead asked to see the people. Still Eevee,
+# still minutes on a laptop. The final's numbers wait for the lead's yes.
+PREVIEW = {"engine": "BLENDER_EEVEE", "size": (1280, 720), "fps": 24, "samples": 16}
+FINAL = {"engine": "CYCLES", "size": (1920, 1080), "fps": 24, "samples": 128}  # --final; the film waits for the lead's yes
 
-# When the digging is heard, in seconds of shot 1. first_light_sound.py reads this table too.
-SCRAPES = [(0.7, 1.9, 0.55), (3.7, 5.7, 1.0)]
+# The picture is cut on the bars of the game's own theme (92 beats a minute). first_light_sound.py reads this table.
+BAR = 4 * 60 / 92
+NAMES = ["the tunnel", "the warning", "the ground opens", "they come up", "the gate", "the families", "the wall", "the yard"]
+BARS = [0, 2, 5, 7, 9, 11, 13, 16, 20]
+SHOTS = {i + 1: (BARS[i] * BAR, (BARS[i + 1] - BARS[i]) * BAR) for i in range(8)}  # start second, length
+
+# When the digging is heard in the room, in seconds of shot 2: (from, to, how strong).
+DIGS = [(0.65, 1.96, 0.5), (3.91, 7.2, 1.0)]
+SHELL = 2.61  # seconds into shot 5: the round that lands in the gate, on the bar
 
 WARM = (1.0, 0.62, 0.28)
 MAP, MISSION = "marj_perimeter", "beit_sahwan_breach"
+IDIT, SHAI = ("officer_infantry", "maya"), ("inf_squad", "f1")  # the team, and the figure kept from it
 
 
-def scrape_level(t):
-    return max((g * smooth(a, a + 0.15, t) * (1 - smooth(b - 0.2, b + 0.25, t)) for a, b, g in SCRAPES), default=0)
+def dig_level(t):
+    return max((g * smooth(a, a + 0.15, t) * (1 - smooth(b - 0.2, b + 0.25, t)) for a, b, g in DIGS), default=0)
+
+
+def heading(dx, dy):
+    """The turn that faces a figure along (dx, dy) in tiles."""
+    return math.atan2(-dy, dx)
 
 
 def cube(name, size, pos, mat, bevel=0.0):
@@ -45,7 +59,7 @@ def cube(name, size, pos, mat, bevel=0.0):
     return fl.add(name, me, Matrix.Translation(pos))
 
 
-# --- shot 1: the room ----------------------------------------------------
+# --- 2: the warning ------------------------------------------------------
 def map_image():
     """The map on the board, drawn from the mission's own grid: roads, walls, houses, each on its tile."""
     import numpy as np
@@ -71,14 +85,14 @@ def map_image():
 
 def shot_room(sc, cam):
     fl.sky((0, 0, 0), (0, 0, 0), (0, 0, 0), 0.0)
-    wall, dark, pale = fl.grey("block", 0.36), fl.grey("wood", 0.16), fl.grey("paper", 0.62)
-    tin = fl.grey("tin", 0.42, rough=0.45)
-    cube("floor", (6, 7, 0.1), (0, 0, -0.05), fl.grey("floor", 0.22))
-    cube("ceiling", (6, 7, 0.1), (0, 0, 2.75), wall)
-    joint = fl.grey("joint", 0.22)
+    wall, dark, pale = fl.flat("block", palette("karst.1")), fl.flat("wood", palette("dust.6")), fl.flat("paper", palette("limestone.0"))
+    tin = fl.flat("tin", palette("limestone.0"), rough=0.35)
+    cube("floor", (6, 11, 0.1), (0, -2, -0.05), fl.flat("floor", palette("karst.3")))
+    cube("ceiling", (6, 11, 0.1), (0, -2, 2.75), wall)
+    joint = fl.flat("joint", palette("karst.3"))
     cube("back", (6, 0.1, 2.8), (0, 2.68, 1.35), joint)
     for side in (-1, 1):
-        cube("side", (0.1, 7, 2.8), (side * 2.55, 0, 1.35), wall)
+        cube("side", (0.1, 11, 2.8), (side * 2.55, -2, 1.35), wall)
     # Bare block courses on the back wall, each block a hair out of line.
     for r in range(14):
         for c in range(-7, 8):
@@ -88,7 +102,7 @@ def shot_room(sc, cam):
             cube("block", (0.388, 0.06, 0.188), (x, 2.61 - 0.012 * h01(r, c, 9), 0.1 + r * 0.2), wall, 0.008)
     # The board: a wood frame, the map, and above it the empty line the number will be written on.
     cube("frame", (2.0, 0.05, 1.86), (0, 2.53, 1.50), dark, 0.01)
-    board = fl.grey("slate", 0.045)
+    board = fl.flat("slate", palette("shadow.0"))
     cube("slate", (1.9, 0.02, 1.76), (0, 2.50, 1.50), board)
     paper = fl.grey("map", 0.6)
     tex = paper.node_tree.nodes.new("ShaderNodeTexImage")
@@ -101,7 +115,7 @@ def shot_room(sc, cam):
         uv.data[i].uv = c
     me.materials.append(paper)
     fl.add("map", me, Matrix.Translation((0, 2.485, 1.33)))
-    chalk = fl.grey("chalk", 0.75)
+    chalk = fl.flat("chalk", palette("limestone.0"))
     cube("line", (1.1, 0.004, 0.009), (0, 2.487, 2.08), chalk)  # the empty line
     for i in range(5):
         cube("note", (0.17, 0.003, 0.11 + 0.05 * h01(i, 5)), (0.80, 2.487, 1.82 - 0.21 * i), pale)
@@ -135,111 +149,105 @@ def shot_room(sc, cam):
     water.materials.append(wet)
     fl.add("water", water, Matrix.Translation((0.42, 0.10, 0.868)))
     # One bulb on a wire.
-    bulb_mat = fl.glow("bulb", WARM, 60)
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, location=(0, 0, 0))
+    bulb_mat = fl.glow("bulb", WARM, 40)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.03, location=(0, 0, 0))
     bulb = bpy.context.object
     bulb.data.materials.append(bulb_mat)
     bulb.visible_shadow = False
-    wire = cube("wire", (0.008, 0.008, 0.62), (0, 0, 0), dark)
-    light = fl.lamp("bulb", (0, 0, 0), WARM, 46, 0.03)
-    fl.lamp("bounce", (0, -1.4, 0.4), (1.0, 0.7, 0.45), 3.0, 0.8, shadow=False)
-    hang = Vector((0.35, 1.05, 2.70))
-    dust = fl.glow("dust", (0.9, 0.62, 0.36), 0.35)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.0045)
+    wire = cube("wire", (0.008, 0.008, 0.42), (0, 0, 0), dark)
+    light = fl.lamp("bulb", (0, 0, 0), (1.0, 0.72, 0.42), 95, 0.04)
+    fl.lamp("bounce", (0.2, -3.0, 1.7), (1.0, 0.76, 0.55), 38, 1.0, shadow=False)
+    hang = Vector((0.15, 0.55, 2.70))
+    dust = fl.glow("dust", (0.9, 0.7, 0.45), 0.5)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.005)
     seed = bpy.context.object.data
     bpy.data.objects.remove(bpy.context.object)
     seed.materials.append(dust)
-    grains = [fl.add("grain", seed) for _ in range(150)]
+    grains = [fl.add("grain", seed) for _ in range(170)]
     for g in grains:
         g.visible_shadow = False  # so near the bulb, a grain's shadow is a dark smudge on the wall
+    kit = fl.Kit()
+    idit, shai = fl.Actor(kit, *IDIT, seed=1), fl.Actor(kit, *SHAI, seed=2)
+    first, second = DIGS[0], DIGS[1]
 
     def step(t):
-        k = scrape_level(t)
-        for i, v in enumerate(water.vertices):
+        k = dig_level(t)
+        for v in water.vertices:
             r = math.hypot(v.co.x, v.co.y)
             v.co.z = k * 0.0016 * math.sin(r * 560 - t * 46) * (0.35 + r / 0.05 * 0.65)
         water.update()
-        swing = 0.010 * math.sin(t * 2.6) + 0.05 * k * math.sin(t * 5.1)
-        tip = hang + Vector((math.sin(swing), 0, -math.cos(swing))) * 0.62
+        swing = 0.012 * math.sin(t * 2.6) + 0.06 * k * math.sin(t * 5.1)
+        tip = hang + Vector((math.sin(swing), 0, -math.cos(swing))) * 0.42
         wire.matrix_world = Matrix.Translation((hang + tip) / 2) @ Matrix.Rotation(-swing, 4, "Y")
         bulb.location = light.location = tip - Vector((0, 0, 0.03))
-        dip = 1 - 0.30 * k * (0.5 + 0.5 * math.sin(t * 31)) * h01(int(t * 12), 4)
-        light.data.energy = 46 * dip
-        fl.set_glow(bulb_mat, 60 * dip)
+        dip = 1 - 0.35 * k * h01(int(t * 12), 4)
+        light.data.energy = 95 * dip
+        fl.set_glow(bulb_mat, 40 * dip)
         for i, g in enumerate(grains):
-            a, b, _ = SCRAPES[0] if i < 40 else SCRAPES[1]
-            born = mix(a + 0.1, b, h01(i, 1))
+            born = (first[0] if i < 50 else second[0]) + (0.9 if i < 50 else 2.2) * h01(i, 1)
             age = t - born
             fall = 0.5 * 2.2 * age * age if age < 0.35 else 0.135 + 0.77 * (age - 0.35)
             z = 2.66 - fall
             g.hide_render = age < 0 or z < 0.0
-            g.location = (mix(-1.3, 1.5, h01(i, 2)) + 0.02 * math.sin(age * 5 + i), mix(0.9, 2.42, h01(i, 3)), z)
+            g.location = (mix(-1.6, 1.6, h01(i, 2)) + 0.02 * math.sin(age * 5 + i), mix(-0.6, 2.42, h01(i, 3)), z)
             g.scale = (0.5 + h01(i, 7),) * 3
-        p = smooth(0, 6, t) * 0.55 + t / 6 * 0.45
-        eye = Vector((0.40, mix(-1.45, -0.95, p), mix(1.44, 1.47, p)))
-        shake = 0.0025 * k
-        eye += Vector((shake * math.sin(t * 71), 0, shake * math.sin(t * 83)))
-        fl.aim(cam, eye, (mix(0.20, 0.06, p), 2.5, mix(0.62, 1.50, smooth(0.8, 4.2, t))))  # the mug first, clear of the caption, then up to the empty line
-        cam.data.lens = 27
+        # She is at the board; he is by the table. At the first dig he looks up at her; at the second she turns.
+        idit.show(t, "idle", (1.02, 1.35, 0), mix(math.radians(118), math.radians(216), smooth(4.3, 5.3, t)), 3.2)
+        shai.show(t, "idle", (-1.12, 0.62, 0), mix(math.radians(-62), math.radians(8), smooth(1.4, 2.4, t)), 3.6)
+        p = smooth(0, 7.83, t) * 0.5 + t / 7.83 * 0.5
+        eye = Vector((mix(0.55, 0.05, p), mix(-3.3, -2.35, p), mix(1.50, 1.52, p)))
+        eye += Vector((0.004 * k * math.sin(t * 71), 0, 0.004 * k * math.sin(t * 83)))
+        fl.aim(cam, eye, (0.0, 1.6, mix(1.10, 1.24, p)))
+        cam.data.lens = 30
     return step
 
 
-# --- shots 2 to 5: outside -----------------------------------------------
+# --- outside -------------------------------------------------------------
 SHAFT = (12.6, 21.5)
+MOON = ((0.5, 0.75, 0.75), (0.55, 0.70, 1.0))
 
 
 class Outside:
     """The mission's ground, with the villages, the yard and the far hills."""
 
-    def __init__(self, lit=(), hole=False, soil=0.24, stone=0.30, clear=None):
+    def __init__(self, lit=(), hole=None, clear=None):
         self.fog = fl.Fog()
-        soil_value = soil
-        stone = fl.grey("stone", stone, self.fog)
-        glass = fl.grey("glass", 0.05, self.fog, 0.3)
-        self.kit = fl.Kit(stone, glass)
+        self.kit = fl.Kit(self.fog)
         self.grid, self.mission, self.houses = fl.place_map(self.kit, MAP, MISSION, clear)
-        soil = self.soil = fl.grey("soil", soil, self.fog)
-        cx, cy = at(*SHAFT).x, at(*SHAFT).y
+        self.soil = fl.earth("soil", "desert_sand_tile.jpg", "limestone.3", 12, self.fog)
+        track = fl.earth("track", "knoll_scree_tile.jpg", "limestone.4", 6, self.fog)
         far, half = 2600, 6.0
+        boxes = [(-far, far, -far, far)]
         if hole:
+            cx, cy = at(*hole).x, at(*hole).y
             boxes = [(-far, far, cy + half, far), (-far, far, -far, cy - half),
                      (-far, cx - half, cy - half, cy + half), (cx + half, far, cy - half, cy + half)]
-        else:
-            boxes = [(-far, far, -far, far)]
         for x0, x1, y0, y1 in boxes:
             me = bpy.data.meshes.new("ground")
             me.from_pydata([(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)], [], [(0, 1, 2, 3)])
-            me.materials.append(soil)
+            me.materials.append(self.soil)
             fl.add("ground", me)
-        track = fl.grey("track", soil_value * 1.3, self.fog)
         for y, row in enumerate(self.grid["rows"]):
             for x, c in enumerate(row):
                 if c == "r":
                     cube("road", (3, 3, 0.03), at(x + 0.5, y + 0.5, 0.0), track)
         for k in range(1, 40):  # the road runs on past the map
             cube("road", (3, 3, 0.03), at(-k + 0.5, 23.5, 0.0), track)
-        self.windows = []
         for i, (centre, obs) in enumerate(self.houses):
             on = i in lit
-            m = fl.glow(f"window{i}", WARM, 0.0)
-            pool = None
-            for ob in obs:
-                if ob["role"] == "glass":
-                    ob.material_slots[0].link = "OBJECT"
-                    ob.material_slots[0].material = m if on else glass
             if on:
+                m = fl.glow(f"window{i}", WARM, 0.0)
+                for ob in obs:
+                    if ob["role"] == "glass":
+                        ob.material_slots[0].link = "OBJECT"
+                        ob.material_slots[0].material = m
                 pool = fl.lamp(f"pool{i}", at(centre[0] + 0.3, centre[1] + 1.35, 1.8), WARM, 0, 0.3)
-            self.windows.append((i, centre, m, pool, on))
+                fl.set_glow(m, 5.0)  # the village windows stay lit all night: the lead's choice, 23 Dec
+                pool.data.energy = 130
 
-    def light(self, i, level):
-        _, _, m, pool, on = self.windows[i]
-        if on:
-            fl.set_glow(m, 5.0 * level)
-            pool.data.energy = 130 * level
-
-    def hills(self, value=0.10):
+    def hills(self, key="limestone.7"):
         """A low broken line far out: coastal plain, not mountains."""
-        mat = fl.grey("hills", value, self.fog)
+        mat = fl.flat("hills", palette(key), self.fog)
         c = at(24, 24)
         for ring, (r, top) in enumerate(((700, 13), (1250, 34), (2100, 62))):
             n = 220
@@ -257,136 +265,366 @@ class Outside:
             fl.add("hills", me)
 
 
-def night():
-    fl.sky((0.030, 0.045, 0.080), (0.006, 0.010, 0.024), (0.004, 0.005, 0.009), 1.0)
-    return fl.sun("moon", (0.5, 0.75, 0.75), (0.55, 0.70, 1.0), 0.42, angle=2)
+def night(moon=0.9):
+    fl.sky((0.045, 0.065, 0.115), (0.010, 0.016, 0.036), (0.006, 0.008, 0.013), 1.0)
+    return fl.sun("moon", *MOON, moon, angle=2)
+
+
+def post_lamps(power=1.0):
+    return [fl.lamp("post", at(20.0, 20.7, 3.2), WARM, 500 * power, 0.2), fl.lamp("post", at(27.4, 27.1, 3.4), WARM, 320 * power, 0.2)]
+
+
+class Dust:
+    """Soft balls of dust that roll out low from a place at a time, the way falling earth pushes air."""
+
+    def __init__(self, count, colour=(0.33, 0.30, 0.26), seed=0):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1)
+        ball = bpy.context.object.data
+        bpy.data.objects.remove(bpy.context.object)
+        ball.shade_smooth()
+        ball.materials.append(fl.puff_material("dust", colour))
+        self.obs, self.seed = [fl.add("puff", ball) for _ in range(count)], seed
+
+    def show(self, t, where, born, size=1.0, reach=1.0, rise=0.75, alpha=0.26, spread=0.85, fade=9.0):
+        for i, p in enumerate(self.obs):
+            r = lambda k: h01(i, k, self.seed)  # noqa: E731
+            age = t - born - spread * r(1) ** 1.6
+            p.hide_render = age <= 0
+            if age <= 0:
+                continue
+            a = 6.28319 * r(2)
+            go = size * 0.6 + reach * (1.2 + 3.0 * r(3)) * (1 - math.exp(-1.1 * age)) / 1.1
+            up = (0.05 + rise * r(5) ** 2) * (1 - math.exp(-0.9 * age)) * size
+            p.location = Vector(where) + Vector((math.cos(a) * go, math.sin(a) * go, 0.05 + up))
+            s = size * (0.25 + (1 - math.exp(-0.9 * age)) * (0.6 + 0.7 * r(6)))
+            p.scale = (s, s, s * 0.62)
+            p.color = (1, 1, 1, alpha * smooth(0, 0.25, age) * (1 - smooth(fade * 0.4, fade, age)))
+
+
+class Muzzle:
+    """A rifle's flash: two frames of light, in bursts."""
+
+
+    def __init__(self, seed, power=60, size=0.09):
+        self.m = fl.glow("flash", (1.0, 0.72, 0.36), 45)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=size)
+        self.ob = bpy.context.object
+        self.ob.data.materials.append(self.m)
+        self.ob.visible_shadow = False
+        self.li, self.seed, self.power = fl.lamp("flash", (0, 0, 0), (1.0, 0.72, 0.40), 0, 0.05), seed, power
+
+    def fires(self, t):
+        """Bursts of three or four rounds, about nine a second, then a pause."""
+        slot = int(t / 0.65)
+        return h01(slot, self.seed, 3) < 0.62 and (t % 0.65) < 0.44 and (t * 9 + h01(self.seed, 8)) % 1.0 < 0.40
+
+    def show(self, t, pos, turn, on=True):
+        lit = on and self.fires(t)
+        self.ob.hide_render = not lit
+        self.li.data.energy = self.power if lit else 0
+        self.ob.location = self.li.location = pos
+        self.ob.rotation_euler = (h01(int(t * 24), self.seed) * 6, 0, turn)
+        self.ob.scale = (2.4, 0.8, 0.8)
+
+
+def shot_tunnel(sc, cam):
+    """Under the ground, before any of it: a man digging by a lamp, and two more waiting behind him with rifles."""
+    fl.sky((0, 0, 0), (0, 0, 0), (0, 0, 0), 0.0)
+    wall = fl.earth("clay", "knoll_scree_tile.jpg", "dust.5", 2.2, bump=0.8)
+    n, m = 110, 40
+    verts, faces = [], []
+    for i in range(n):
+        x = -3.5 + 13.0 * i / (n - 1)
+        for j in range(m):
+            a = 6.28319 * j / m
+            w = 1 + 0.30 * (fl.vnoise(x * 1.7, math.cos(a) * 1.6 + 5, math.sin(a) * 1.6 + 5, 1) - 0.5) + 0.16 * (fl.vnoise(x * 5, math.cos(a) * 5 + 9, math.sin(a) * 5 + 9, 2) - 0.5)
+            y, z = 0.98 * w * math.cos(a), 1.02 + 1.10 * w * math.sin(a)
+            verts.append((x, y, max(z, 0.02 * fl.vnoise(x * 4, y * 4, 0, 3))))
+    faces = [(i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m, (i + 1) * m + j) for i in range(n - 1) for j in range(m)]
+    verts.append((9.5, 0, 1.0))
+    faces += [((n - 1) * m + j, (n - 1) * m + (j + 1) % m, len(verts) - 1) for j in range(m)]
+    me = bpy.data.meshes.new("tunnel")
+    me.from_pydata(verts, [], faces)
+    me.materials.append(wall)
+    fl.add("tunnel", me)
+    wood = fl.flat("prop", palette("dust.5"))
+    for x in (0.4, 2.7, 5.0):
+        for y in (-0.80, 0.80):
+            cube("post", (0.10, 0.10, 1.95), (x, y, 0.95), wood, 0.01)
+        cube("beam", (0.12, 1.75, 0.12), (x, 0, 1.92), wood, 0.01)
+    kit = fl.Kit()
+    lamp_mat = fl.glow("lantern", WARM, 30)
+    cube("lantern", (0.09, 0.09, 0.15), (5.0, 0.55, 1.60), lamp_mat, 0.01).visible_shadow = False
+    key = fl.lamp("lantern", (4.86, 0.50, 1.58), (1.0, 0.66, 0.34), 130, 0.05)
+    fl.lamp("near", (0.6, 0.35, 1.75), (1.0, 0.74, 0.48), 26, 0.25)
+    fl.lamp("fill", (-1.6, -0.3, 1.5), (0.60, 0.70, 0.95), 12, 0.5, shadow=False)
+    digger = fl.Actor(kit, "digger_crew", seed=5)
+    men = [fl.Actor(kit, "sarim_rifles", "sar0", 6), fl.Actor(kit, "sarim_rifles", "sar1", 7)]
+    dust = Dust(14, (0.40, 0.32, 0.24), 4)
+
+    def step(t):
+        key.data.energy = 130 * (0.94 + 0.06 * math.sin(t * 9) * h01(int(t * 8), 2))
+        digger.show(t, "idle", (6.6, 0.05, 0), math.radians(168), 1.33)
+        men[0].show(t, "kneel", (3.55, 0.52, 0), math.radians(200), 3.0)
+        men[1].show(t, "move", (mix(8.9, 8.9 - 5.2 * 1.2, t / 5.22), -0.40, 0), math.pi, 1.54)
+        dust.show(t + 3, (6.3, 0, 0.3), 0, 0.5, 0.25, 0.6, 0.07, 3.0)
+        fl.aim(cam, (mix(-0.9, 0.35, t / 5.22), -0.12, 1.28), (6.0, 0.05, 0.92))
+        cam.data.lens = 30
+    return step
 
 
 NEAR_VILLAGE = [0, 1, 4, 5]  # the houses round tile (8, 8), in map order
+# Where the shafts come up round the post (tiles), and when, in seconds of shot 3.
+PITS = [((12.6, 21.5), 0.9), ((21.5, 33.0), 1.6), ((14.6, 27.5), 2.2), ((34.8, 20.5), 2.75), ((27.5, 33.6), 3.2)]
 
 
-def post_lamps():
-    return [fl.lamp("post", at(20.0, 20.7, 3.2), WARM, 500, 0.2), fl.lamp("post", at(27.4, 27.1, 3.4), WARM, 320, 0.2)]
-
-
-def shot_road(sc, cam):
-    out = Outside(lit=(0, 2, 3, 5, 6, 7))
+def shot_opens(sc, cam):
+    out = Outside(lit=(0, 2, 3, 5, 6, 7, 8, 9, 10, 11))
     out.hills()
-    night()
-    out.fog.set(0.0016, 30, (0.012, 0.018, 0.034))
-    post_lamps()
+    night(0.55)
+    out.fog.set(0.0014, 30, (0.014, 0.021, 0.040))
+    post_lamps(1.6)
+    black, turned = fl.glow("pit", (0, 0, 0), 0), fl.earth("turned", "knoll_scree_tile.jpg", "dust.6", 3, out.fog, 0.8)
+    pits = []
+    for k, (where, born) in enumerate(PITS):
+        c = at(*where)
+        ring = [1 + 0.16 * math.sin(3 * a + k) + 0.10 * math.sin(7 * a + 2 * k) for a in (6.28319 * i / 48 for i in range(48))]
+        me = bpy.data.meshes.new("pit")
+        me.from_pydata([(0, 0, 0)] + [(1.9 * r * math.cos(6.28319 * i / 48), 1.9 * r * math.sin(6.28319 * i / 48), 0) for i, r in enumerate(ring)],
+                       [], [(0, 1 + i, 1 + (i + 1) % 48) for i in range(48)])
+        me.materials.append(black)
+        rim = bpy.data.meshes.new("rim")
+        rv = [((1.9 + d) * r * math.cos(6.28319 * i / 48), (1.9 + d) * r * math.sin(6.28319 * i / 48), z * (0.6 + 0.8 * h01(i, k, 5)))
+              for d, z in ((0, 0.05), (0.35, 0.34), (1.3, 0.0)) for i, r in enumerate(ring)]
+        rim.from_pydata(rv, [], [(q * 48 + i, q * 48 + (i + 1) % 48, (q + 1) * 48 + (i + 1) % 48, (q + 1) * 48 + i) for q in (0, 1) for i in range(48)])
+        rim.materials.append(turned)
+        men = [fl.Actor(out.kit, "sarim_rifles", f"sar{i % 3}", 10 * k + i) for i in range(4)]
+        glowing = fl.lamp("pit", c + Vector((0, 0, 0.8)), WARM, 0, 0.3)
+        pits.append((c, born, fl.add("pit", me, Matrix.Translation(c + Vector((0, 0, 0.04)))), fl.add("rim", rim, Matrix.Translation(c)),
+                     Dust(26, (0.34, 0.33, 0.33), 20 + k), men, glowing))
+    yard = at(24, 23.5)
 
     def step(t):
-        for i in range(len(out.houses)):
-            out.light(i, 1.0)
-        p = t / 4
-        eye = at(mix(42.0, 36.0, p), mix(47.5, 45.5, p), mix(47, 42, p))
-        fl.aim(cam, eye, at(mix(21.4, 19.8, p), mix(20.2, 19.4, p), 0))
-        cam.data.lens = 40
+        for c, born, pit, rim, dust, men, glowing in pits:
+            g = smooth(born, born + 0.28, t)
+            pit.hide_render = rim.hide_render = g <= 0
+            pit.scale, rim.scale = (max(g, 0.01),) * 3, (max(g, 0.01),) * 3
+            glowing.data.energy = 160 * smooth(born + 0.2, born + 0.8, t)
+            dust.show(t, c, born, 1.0, 1.0, 1.4, 0.20, 0.6)
+            to = (yard - c).normalized()
+            for i, m in enumerate(men):
+                age = t - born - 0.55 - 0.34 * i
+                if age <= 0:
+                    m.hide()
+                    continue
+                side = Vector((-to.y, to.x, 0)) * (i % 2 - 0.5) * 2.2
+                m.show(t, "move", c + to * (1.5 + age * m.speed()) + side, math.atan2(to.y, to.x))
+        p = t / 5.22
+        fl.aim(cam, at(mix(40.0, 36.5, p), mix(46.5, 44.0, p), mix(40, 33, p)), at(mix(22.6, 21.2, p), mix(23.6, 24.0, p), 0))
+        cam.data.lens = 38
     return step
 
 
-def shot_ground(sc, cam):
-    out = Outside(lit=NEAR_VILLAGE, hole=True, clear=(2, 5, 17, 19))  # no bush here: against a lit wall it reads as a person
-    out.hills()
-    night()
-    out.fog.set(0.0022, 12, (0.012, 0.018, 0.034))
-    # The post's lamp, behind the camera, is what lights the earth.
-    fl.lamp("post", at(16.4, 22.6, 5.0), (1.0, 0.80, 0.58), 1500, 0.15)
-    c = at(*SHAFT)
-    n, half = 120, 6.0
-    verts = [(c.x - half + 2 * half * i / n, c.y - half + 2 * half * j / n, 0) for j in range(n + 1) for i in range(n + 1)]
+def broken_ground(out, where, half=6.0, radius=1.55):
+    """A patch of the mission's ground with a hole in it, its near side a ramp a man can run up."""
+    c = at(*where)
+    n = 130
+    verts = []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            x, y = -half + 2 * half * i / n, -half + 2 * half * j / n
+            r, a = math.hypot(x, y), math.atan2(y, x)
+            edge = radius * (1 + 0.13 * math.sin(3 * a + 0.7) + 0.08 * math.sin(7 * a + 2) + 0.05 * math.sin(17 * a))
+            rim = smooth(half - 0.2, half - 1.5, max(abs(x), abs(y)))
+            z = rim * (0.20 * math.exp(-((r - edge - 0.35) / 0.45) ** 2) * (0.5 + fl.vnoise(x * 3, y * 3, 0, 8)) + (h01(i, j, 11) - 0.5) * 0.05 * math.exp(-(r / 3.4) ** 2))
+            z -= 2.6 * (1 - smooth(edge - 0.18, edge + 0.05, r))
+            verts.append((c.x + x, c.y + y, z))
     faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(n) for i in range(n)]
-    patch = bpy.data.meshes.new("patch")
-    patch.from_pydata(verts, [], faces)
-    patch.materials.append(out.soil)
-    fl.add("patch", patch)
-    info = []
-    for i, (x, y, _) in enumerate(verts):
-        dx, dy = x - c.x, y - c.y
-        r, a = math.hypot(dx, dy), math.atan2(dy, dx)
-        edge = 1.55 * (1 + 0.13 * math.sin(3 * a + 0.7) + 0.08 * math.sin(7 * a + 2) + 0.05 * math.sin(17 * a))
-        info.append((r, edge, h01(i, 11), smooth(half - 0.2, half - 1.5, max(abs(dx), abs(dy)))))
-    puff = fl.puff_material("dust", (0.30, 0.31, 0.33))  # earth, never fire: no warm tint
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1)
-    ball = bpy.context.object.data
-    bpy.data.objects.remove(bpy.context.object)
-    ball.shade_smooth()
-    ball.materials.append(puff)
-    puffs = [fl.add("puff", ball) for _ in range(150)]
-    eye0, look = at(14.0, 23.75, 2.15), at(11.55, 18.0, 0.55)
-    toward = (Vector(eye0) - c).normalized()
+    me = bpy.data.meshes.new("patch")
+    me.from_pydata(verts, [], faces)
+    me.materials.append(out.soil)
+    fl.add("patch", me)
+    return c
+
+
+def shot_shaft(sc, cam):
+    """At ground level: men with rifles come up out of the shaft and run for the post, past the lens."""
+    out = Outside(lit=NEAR_VILLAGE, hole=SHAFT, clear=(2, 5, 19, 26))
+    out.hills()
+    night(1.3)
+    out.fog.set(0.0030, 10, (0.020, 0.028, 0.050))
+    c = broken_ground(out, SHAFT)
+    fl.lamp("under", c + Vector((-0.5, 0.4, -0.9)), WARM, 420, 0.25)
+    fl.lamp("behind", c + Vector((-4.5, 3.2, 2.6)), (1.0, 0.74, 0.46), 520, 0.3)
+    fl.lamp("post", at(17.6, 24.6, 4.2), (1.0, 0.80, 0.58), 900, 0.2)
+    dust = Dust(46, (0.36, 0.33, 0.30), 31)
+    men = [(fl.Actor(out.kit, "sarim_rifles", f"sar{i % 3}", 40 + i), 0.05 + 0.72 * i, (-0.5, 0.5, 0.0, -0.8, 0.65, -0.2)[i]) for i in range(6)]
+    ways = [heading(1, d) for d in (1.05, 0.12, 0.98, 0.02, 0.22, 1.12)]
 
     def step(t):
-        sag, drop = smooth(0.5, 1.6, t), smooth(1.5, 1.95, t)
-        shiver = 0.012 * smooth(0.1, 0.5, t) * (1 - drop)
-        co = []
-        for (x, y, _), (r, edge, h, rim) in zip(verts, info):
-            z = -0.42 * sag * math.exp(-(r / 1.9) ** 2) * rim
-            z += rim * (h - 0.5) * (0.035 + shiver * 2 * math.sin(t * 60 + h * 40)) * math.exp(-(r / 3.0) ** 2)
-            z -= 4.5 * drop * (1 - smooth(edge - 0.16, edge + 0.05, r)) * (0.9 + 0.1 * h)
-            co += (x, y, z)
-        patch.vertices.foreach_set("co", co)
-        patch.update()
-        for i, order in enumerate((2, 0, 3, 1)):  # one after another, not in a row
-            off = 2.05 + 0.42 * i
-            flick = 1.0 if t < off - 0.1 else (0.25 if t < off else 0.0)
-            out.light(NEAR_VILLAGE[order], flick)
-        for i, p in enumerate(puffs):
-            born = 1.62 + 0.85 * h01(i, 1) ** 1.6
-            age = t - born
-            if age <= 0:
-                p.hide_render = True
+        dust.show(t + 2.2, c, 0, 0.9, 0.55, 1.6, 0.11, 2.6, 14)
+        for (m, born, side), way in zip(men, ways):
+            run = (t - born) * m.speed() * 0.92
+            if run <= 0:
+                m.hide()
                 continue
-            p.hide_render = False
-            a = 6.28319 * h01(i, 2)
-            # It rolls out low along the ground, the way falling earth pushes air, and hardly climbs.
-            speed = 1.2 + 3.0 * h01(i, 3)
-            reach = 1.1 + speed * (1 - math.exp(-1.1 * age)) / 1.1
-            d = Vector((math.cos(a), math.sin(a), 0)) * reach + toward * reach * 1.1 * h01(i, 4)
-            up = (0.05 + 0.75 * h01(i, 5) ** 2) * (1 - math.exp(-0.9 * age))
-            p.location = c + d + Vector((0, 0, 0.05 + up))
-            s = 0.25 + 1.0 * (1 - math.exp(-0.9 * age)) * (0.6 + 0.7 * h01(i, 6))
-            p.scale = (s, s, s * 0.62)
-            p.color = (1, 1, 1, 0.26 * smooth(0, 0.25, age))
-        k = smooth(1.4, 1.7, t) * (1 - smooth(2.0, 3.0, t))
-        eye = Vector(eye0) + Vector((0.02 * k * math.sin(t * 53), 0, 0.03 * k * math.sin(t * 67)))
-        fl.aim(cam, eye, look)
-        cam.data.lens = 24
+            d = Vector((math.cos(way), math.sin(way), 0))
+            z = mix(-2.0, 0.0, smooth(0.0, 1.0, run / 2.6))  # up the ramp
+            m.show(t, "move", c + d * (run - 1.5) + Vector((-d.y, d.x, 0)) * side * 0.8 + Vector((0, 0, z)), way)
+        eye = at(16.6, 23.95, 0.95) + Vector((0.012 * math.sin(t * 9.1), 0, 0.016 * math.sin(t * 11.7)))
+        fl.aim(cam, eye, c + Vector((0.2, 0.2, 1.05)))
+        cam.data.lens = 30
     return step
+
+
+def helmet(mat):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=20, radius=0.145)
+    ob = bpy.context.object
+    me = ob.data
+    for v in me.vertices:
+        if v.co.z < -0.02:
+            v.co.z = -0.02 + (v.co.z + 0.02) * 0.10
+            v.co.x *= 1.10
+            v.co.y *= 1.07
+        v.co.x *= 1.14
+    me.materials.append(mat)
+    me.shade_smooth()
+    return ob
+
+
+def shot_gate(sc, cam):
+    """The west gate, from inside. The major stands in it. A round lands. The others are still firing; he is not there."""
+    out = Outside(lit=NEAR_VILLAGE, clear=(8, 14, 24, 30))
+    out.hills()
+    night(1.5)
+    out.fog.set(0.0035, 9, (0.022, 0.030, 0.052))
+    fl.lamp("yard", at(21.2, 25.2, 4.5), (1.0, 0.80, 0.56), 1300, 0.25)
+    for y in (20.62, 23.38):
+        out.kit.place("buildings/sandbag_wall", at(17.75, y), math.pi / 2, (0.8, 1, 0.85))
+    west = heading(-1, 0)
+    men = [(fl.Actor(out.kit, "inf_squad", "f0", 51), "kneel", at(18.05, 20.75), west + 0.10, 0.72),
+           (fl.Actor(out.kit, "inf_squad", "f2", 52), "kneel", at(18.05, 23.05), west - 0.08, 0.72),
+           (fl.Actor(out.kit, "at_team", "at_spot", 53), "kneel", at(18.75, 23.75), west - 0.16, 0.72)]
+    major = fl.Actor(out.kit, "officer_infantry", "sig", 54)
+    ours = [Muzzle(60 + i, 90) for i in range(3)]
+    theirs = [Muzzle(70 + i, 260, 0.16) for i in range(5)]
+    spots = [at(6.5, 19.0, 1.2), at(8.4, 22.6, 1.1), at(5.2, 24.8, 1.3), at(9.6, 20.6, 1.2), at(7.4, 27.0, 1.2)]
+    runners = [fl.Actor(out.kit, "sarim_rifles", f"sar{i}", 80 + i) for i in range(3)]
+    burst, burst_mat = fl.lamp("burst", at(16.3, 21.7, 1.0), (1.0, 0.78, 0.48), 0, 0.5), fl.glow("burst", (1.0, 0.70, 0.36), 0)
+    dust = Dust(80, (0.40, 0.35, 0.30), 90)
+    lid = helmet(fl.flat("helmet", palette("olive.2"), out.fog))
+    lid_light = fl.lamp("lid", at(18.6, 22.6, 1.6), (0.70, 0.80, 1.0), 0, 0.2)
+
+    def step(t):
+        gone = t >= SHELL
+        for i, (m, clip, pos, turn, high) in enumerate(men):
+            m.show(t, clip, pos, turn, 2.33)
+            f = Vector((math.cos(turn), math.sin(turn), 0))
+            ours[i].show(t, pos + f * 0.95 + Vector((0, 0, high)), turn, on=t < SHELL or t > SHELL + 1.4)
+        if gone:
+            major.hide()
+        else:
+            major.show(t, "idle", at(17.35, 21.75), mix(west, west + 0.5, smooth(0.9, 1.5, t)), 2.4)
+        for i, (m, where) in enumerate(zip(theirs, spots)):
+            m.show(t + 0.3 * i, where, 0, on=t < 4.3)
+        for i, r in enumerate(runners):
+            r.show(t, "move", at(5.0 + i * 1.7 + t * 0.85, 20.2 + i * 1.6), heading(1, 0.1))
+        k = max(0.0, 1 - (t - SHELL) / 0.30) if gone else 0.0
+        burst.data.energy = 11000 * k * k
+        dust.show(t, at(16.6, 21.7), SHELL, 1.25, 1.35, 2.6, 0.30, 0.35, 12)
+        fly = min(1.0, max(0.0, (t - SHELL) / 0.62))
+        lid.hide_render = not gone
+        roll = (1 - fly) * 7
+        lid.matrix_world = (Matrix.Translation(at(mix(17.4, 18.92, fly), mix(21.8, 22.62, fly), 0.07 + 1.5 * fly * (1 - fly) * 1.7))
+                            @ Matrix.Rotation(0.5 + roll, 4, "Z") @ Matrix.Rotation(-0.55 + roll * 1.3, 4, "X"))
+        lid_light.data.energy = 26 * smooth(SHELL + 0.8, SHELL + 1.8, t)
+        shake = 0.05 * math.exp(-3.2 * (t - SHELL)) if gone else 0.004
+        q = smooth(SHELL + 0.7, 5.0, t)
+        eye = at(mix(20.15, 19.85, q), mix(23.0, 22.95, q), mix(1.55, 0.72, q)) + Vector((0, shake * math.sin(t * 61), shake * math.sin(t * 47)))
+        fl.aim(cam, eye, at(mix(16.9, 18.3, q), mix(21.75, 22.5, q), mix(1.02, 0.42, q)))
+        cam.data.lens = 28
+    return step
+
+
+def shot_lane(sc, cam):
+    """A mother and a child run down the lane towards the post, with men behind them."""
+    out = Outside(lit=NEAR_VILLAGE, clear=(6, 7, 22, 22))
+    out.hills()
+    night(1.5)
+    out.fog.set(0.0040, 9, (0.024, 0.030, 0.050))
+    glow_home = fl.lamp("fire", at(8.2, 10.9, 2.6), (1.0, 0.50, 0.20), 2600, 0.8)
+    way = Vector((0.52, 0.855, 0)).normalized()  # in tiles, from the houses down to the west gate
+    turn = heading(way.x, way.y)
+    side = Vector((-way.y, way.x, 0))
+    mother, child = fl.Actor(out.kit, "civilians/civilian_woman", seed=3), fl.Actor(out.kit, "civilians/civilian_child", seed=9)
+    more = [(fl.Actor(out.kit, "civilians/farm_worker", seed=11), 2.5, -0.75), (fl.Actor(out.kit, "civilians/civilian_woman", seed=12), 3.3, 0.55)]
+    chasers = [fl.Actor(out.kit, "sarim_rifles", f"sar{i}", 100 + i) for i in range(3)]
+    shots = [Muzzle(110 + i, 160, 0.12) for i in range(2)]
+    rim = fl.lamp("rim", (0, 0, 3), (1.0, 0.66, 0.36), 150, 0.5, shadow=False)
+    front = fl.lamp("front", (0, 0, 3), (0.62, 0.74, 1.0), 34, 0.8, shadow=False)
+    dust = Dust(24, (0.36, 0.32, 0.28), 33)
+
+    def step(t):
+        v = mother.speed() / 3 * 0.98  # tiles a second
+        lead = Vector((10.0, 13.4, 0)) + way * v * t
+
+        def spot(back, off, z=0.0):
+            q = lead - way * back + side * off
+            return at(q.x, q.y, z)
+        mother.show(t, "move", spot(0, 0.10), turn)
+        child.show(t, "move", spot(0.06, -0.16), turn)
+        for m, back, off in more:
+            m.show(t, "move", spot(back, off), turn, 0.633)
+        for i, m in enumerate(chasers):
+            m.show(t, "move", spot(5.0 + 0.9 * i - 0.06 * t, (2.7, 3.5, 4.3)[i]), turn)
+        for i, m in enumerate(shots):
+            m.show(t, spot(4.7 + 0.9 * i - 0.06 * t, (2.7, 3.5)[i], 1.35), turn)
+        glow_home.data.energy = 2600 * (0.8 + 0.2 * fl.vnoise(t * 7, 0, 0))
+        rim.location, front.location = spot(1.0, 0.9, 2.6), spot(-1.5, -0.8, 2.0)
+        dust.show(t + 2, spot(3.6, 0), 0, 0.8, 0.5, 0.8, 0.06, 3, 20)
+        bob = Vector((0.02 * math.sin(t * 9.9), 0, 0.022 * math.sin(t * 19.8)))
+        fl.aim(cam, spot(-2.15, -0.85, 1.25) + bob, spot(0.9, 0.42, 1.02))
+        cam.data.lens = 32
+    return step
+
+
+def dawn_sky(strength):
+    return fl.sky((0.22, 0.25, 0.32), (0.06, 0.09, 0.16), (0.05, 0.045, 0.045), strength,
+                  band=(0.95, 0.42, 0.15), band_toward=(-0.98, -0.17), band_height=0.10)
 
 
 def shot_wall(sc, cam):
-    out = Outside()
-    out.hills(0.06)
-    # Before the sun is up: no direct light at all, only the sky.
-    bg, band = fl.sky((0.20, 0.23, 0.30), (0.05, 0.075, 0.135), (0.02, 0.02, 0.025), 0.62,
-                      band=(0.95, 0.36, 0.10), band_toward=(-0.98, -0.17), band_height=0.085)
-    dark = fl.grey("figure", 0.05, out.fog)
-    people = fl.Kit(dark, dark)
-    kit = out.kit
-    # The west gate is the two open tiles, rows 21 and 22, in the yard's wall.
-    kit.place("buildings/sandbag_wall", at(16.6, 21.5), math.pi / 2)
-    kit.place("buildings/sandbag_wall", at(16.6, 22.5), math.pi / 2)
-    cube("step", (1.3, 3.2, 0.40), at(17.15, 22.0, 0.2), out.soil)
-    people.place("inf_squad", at(17.15, 21.80, 0.40), math.pi, figure=SHAI)
-    people.place("officer_infantry", at(17.15, 22.25, 0.40), math.pi - 0.35, figure=IDIT)
+    """First light on two faces. Idit at the wall with the count; Shai, who has the yard now."""
+    out = Outside(clear=(8, 14, 24, 30))
+    out.hills()
+    bg, _ = dawn_sky(0.9)
+    glow_sun = fl.sun("dawn", (-0.95, -0.30, 0.16), (1.0, 0.62, 0.36), 1.0, angle=6)
+    out.fog.set(0.0045, 5, (0.22, 0.20, 0.21))
+    for y in (21.5, 22.5):
+        out.kit.place("buildings/sandbag_wall", at(16.6, y), math.pi / 2)
+    cube("step", (1.3, 6.0, 0.30), at(17.15, 22.0, 0.15), out.soil)
+    idit, shai = fl.Actor(out.kit, *IDIT, seed=1), fl.Actor(out.kit, *SHAI, seed=2)
+    west = heading(-1, 0)
+    guards = [(fl.Actor(out.kit, "inf_squad", "f0", 21), at(18.6, 19.6), west + 0.5), (fl.Actor(out.kit, "inf_squad", "f2", 22), at(19.6, 24.6), west - 0.4)]
+    dust = Dust(20, (0.42, 0.38, 0.35), 41)
 
     def step(t):
-        p = t / 4
-        bg.inputs["Strength"].default_value = mix(0.55, 0.78, p)
-        band.inputs[1].default_value = mix(0.55, 1.0, p)
-        out.fog.set(mix(0.0060, 0.0052, p), 3.2, tuple(mix(a, b, p) for a, b in zip((0.115, 0.13, 0.165), (0.20, 0.185, 0.19))))
-        fl.aim(cam, at(20.6, 22.35, 1.75), at(10, 21.75, 3.3))
-        cam.data.lens = 40
+        p = t / 7.83
+        bg.inputs["Strength"].default_value = mix(0.75, 1.15, p)
+        glow_sun.data.energy = mix(0.7, 1.7, p)
+        idit.show(t, "idle", at(17.05, 22.28, 0.30), mix(west - 0.25, west + 0.55, smooth(4.6, 5.8, t)), 3.4)
+        shai.show(t, "idle", at(17.05, 21.70, 0.30), mix(west + 0.12, west - 2.5, smooth(6.0, 7.3, t)), 3.8)
+        for g, pos, turn in guards:
+            g.show(t, "idle", pos, turn, 3.1)
+        dust.show(t + 6, at(19.5, 21.5), 0, 1.6, 0.8, 1.2, 0.05, 5, 40)
+        fl.aim(cam, at(mix(15.15, 15.42, p), mix(22.45, 22.25, p), 1.62), at(17.05, 21.98, mix(1.36, 1.44, p)))
+        cam.data.lens = 36
     return step
 
 
-SHAI, IDIT = "f1", "maya"  # the figure kept from each team
-
-
 def shot_yard(sc, cam):
-    out = Outside(soil=0.44, stone=0.46)  # as pale as the game's sand and block
+    """Everyone still inside runs to the place the mission gives them. The last frame is the first frame of play."""
+    out = Outside()
     # The game's own dawn (time-of-day.ts), with this mission's fill 0.9 and shadow 0.7.
     water, bounce, key = palette("water.0"), palette("dust.4"), palette("limestone.1")
     fl.sky(water, water, bounce, 0.75 * 0.9 / math.pi)
@@ -398,43 +636,72 @@ def shot_yard(sc, cam):
     toward = (rx / k * math.cos(el), -rz / k * math.cos(el), math.sin(el))
     fl.sun("sun", toward, key, 2.0 * 0.7)
     fl.sun("sun_in_shadow", toward, key, 2.0 * 0.3, shadow=False)
-    folder = {"apc_eitan": "vehicles/", "jeep_shoded": "vehicles/"}
-    men = fl.Kit(fl.grey("force", 0.17, out.fog), fl.grey("force_glass", 0.04, out.fog))
-    for u in out.mission["starting_force"]:
-        men.place(folder.get(u["unit"], "") + u["unit"], at(u["at"][0] + 0.5, u["at"][1] + 0.5))
+    # Where each comes from (tiles), and the second it arrives. Orders are the mission file's.
+    start_from = [((18.6, 21.4), 3.4), ((22.0, 20.2), 3.9), ((20.4, 23.2), 4.2), ((23.6, 25.4), 4.4), ((20.0, 20.6), 3.2), ((24.4, 25.0), 3.6),
+                  ((17.2, 23.2), 5.0), ((22.8, 20.4), 4.4), ((21.2, 20.0), 3.0)]
+    troops = []
+    for i, u in enumerate(out.mission["starting_force"]):
+        end = Vector((u["at"][0] + 0.5, u["at"][1] + 0.5, 0))
+        a, by = start_from[i % len(start_from)]
+        a = Vector((*a, 0))
+        if u["unit"] in GROUND:
+            troops.append((u["unit"], fl.Actor(out.kit, u["unit"], seed=i), a, end, by))
+        else:
+            troops.append((u["unit"], out.kit.place("vehicles/" + u["unit"], (0, 0, 0)), a, end, by))
+    rest = {id(o): o.matrix_world.copy() for name, who, *_ in troops if name not in GROUND for o in who}
     # The game's camera: flat, 30 degrees down, from the south-east corner. `camera.ts`.
     d = Vector((math.cos(math.radians(30)) / math.sqrt(2), -math.cos(math.radians(30)) / math.sqrt(2), 0.5))
     game_width = 1280 / (64 / math.sqrt(2)) * fl.TILE  # metres across a 1280 px window at zoom 1
 
     def step(t):
-        p = smooth(0.4, 5.2, t)
-        start = out.mission["map"]["player_start"]
-        aim_at = at(22.4, 25.6, 1.0).lerp(at(start[0], start[1], 0), p)
+        for name, who, a, end, by in troops:
+            way = end - a
+            face = heading(way.x, way.y)
+            if name in GROUND:
+                left = max(0.0, by - t) * who.speed() / 3  # tiles still to run
+                if left > 0:
+                    pos = end - way.normalized() * min(left, way.length)
+                    who.show(t, "move" if left < way.length else "idle", at(pos.x, pos.y), face)
+                else:
+                    who.show(t, "idle", at(end.x, end.y), face * (1 - smooth(by, by + 0.7, t)), 2.33)
+            else:
+                pos = a.lerp(end, smooth(0.4, by, t))
+                m = Matrix.Translation(at(pos.x, pos.y)) @ Matrix.Rotation(face * (1 - smooth(by - 1.4, by, t)), 4, "Z")
+                for o in who:
+                    o.matrix_world = m @ rest[id(o)]
+        p = smooth(1.2, 7.6, t)
+        aim_at = at(20.6, 23.4, 1.0).lerp(at(*(v for v in out.mission["map"]["player_start"])), p)
         cam.data.type = "ORTHO"
-        cam.data.ortho_scale = 21.0 * (game_width / 21.0) ** p
+        cam.data.ortho_scale = 17.0 * (game_width / 17.0) ** p
         fl.aim(cam, aim_at + d * 200, aim_at)
     return step
 
 
-BUILD = {1: shot_room, 2: shot_road, 3: shot_ground, 4: shot_wall, 5: shot_yard}
+GROUND = {"inf_squad", "at_team", "inf_medic_squad"}
+BUILD = {1: shot_tunnel, 2: shot_room, 3: shot_opens, 4: shot_shaft, 5: shot_gate, 6: shot_lane, 7: shot_wall, 8: shot_yard}
+
+
+def frames_of(s, fps):
+    first = round(SHOTS[s][0] * fps) + 1
+    return first, round((SHOTS[s][0] + SHOTS[s][1]) * fps) + 1 - first
 
 
 def main():
-    args = dict(a.lstrip("-").split("=", 1) for a in sys.argv[sys.argv.index("--") + 1:]) if "--" in sys.argv else {}
-    cfg = PREVIEW
-    out = args.get("out", os.path.join(fl.REPO, "art", "film-renders", "first_light", "preview"))
+    args = dict(a.lstrip("-").split("=", 1) if "=" in a else (a.lstrip("-"), "") for a in sys.argv[sys.argv.index("--") + 1:]) if "--" in sys.argv else {}
+    cfg = FINAL if "final" in args else PREVIEW
+    out = args.get("out", os.path.join(fl.REPO, "art", "film-renders", "first_light", "final" if "final" in args else "preview2"))
     shots = [int(s) for s in args["shots"].split(",")] if "shots" in args else sorted(SHOTS)
-    only = {int(f) for f in args["frames"].split(",")} if "frames" in args else None
+    at_times = [float(v) for v in args["at"].split(",")] if "at" in args else None  # seconds into each shot: stills
     for s in shots:
-        start, length = SHOTS[s]
-        first, count = start * cfg["fps"] + 1, length * cfg["fps"]
+        first, count = frames_of(s, cfg["fps"])
+        only = {first + min(count - 1, round(v * cfg["fps"])) for v in at_times} if at_times else None
         want = [n for n in range(first, first + count) if only is None or n in only]
         if all(os.path.exists(os.path.join(out, f"{n:04d}.exr")) for n in want):
             continue
         sc, cam = fl.fresh_scene(cfg)
         step = BUILD[s](sc, cam)
         fl.render_frames(sc, out, first, count, cfg["fps"], step, only)
-        print(f"FILM shot {s}: frames {first} to {first + count - 1} on disk")
+        print(f"FILM shot {s}, {NAMES[s - 1]}: frames {first} to {first + count - 1}")
 
 
 if __name__ == "__main__":

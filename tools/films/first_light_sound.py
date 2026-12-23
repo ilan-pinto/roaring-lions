@@ -1,9 +1,11 @@
-"""The sound of First Light: 24 seconds, no music (docs/cinematics/blender-films-plan.md, section 2).
+"""The sound of First Light (docs/cinematics/blender-films-plan.md, section 2).
 
     blender -b --factory-startup --python tools/films/first_light_sound.py
 
-Runs in Blender only for its numpy. The digging, the fall and the radio are made here; the wind, the
-engine and the far rifle fire are the game's own files. The same file comes out on every run.
+Runs in Blender only for its numpy. The bed is the game's own theme, in the two cuts the lead picked by ear
+(`tools/recut_music.py`); the picture is cut on its bars. Every effect is one of the game's real recordings or
+cleared effects (rifles, shell and bomb bursts, the whistle), some slowed, sped up or dulled. Nothing here is
+synthesised, and the procedural wind beds are not used: the lead switched those off on 9 Oct 2026.
 """
 import os
 import subprocess
@@ -13,133 +15,137 @@ import wave
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from first_light import SCRAPES  # noqa: E402  the picture's own times
+from first_light import BAR, BARS, DIGS, PITS, SHELL, SHOTS  # noqa: E402  the picture's own times
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SR, SECONDS = 48000, 24
-RNG = np.random.default_rng(20261223)
-mix = np.zeros((SR * SECONDS, 2))
+SR, SECONDS = 48000, BARS[-1] * BAR
+mix = np.zeros((int(SR * SECONDS), 2))
+
+
+def h(i, k):
+    x = np.sin(i * 127.1 + k * 311.7) * 43758.5453
+    return x - np.floor(x)
+
+
+def asset(rel, channels=1):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(REPO, "assets", "audio", rel + ".m4a"), "-ac", str(channels), "-ar", str(SR), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(float).reshape(-1, channels)
 
 
 def band(x, lo, hi):
-    """Keep lo..hi Hz, with soft shoulders so that nothing rings."""
     f = np.fft.rfftfreq(len(x), 1 / SR)
     up = 1 / (1 + (lo / np.maximum(f, 1e-6)) ** 4) if lo else 1.0
     return np.fft.irfft(np.fft.rfft(x) * up / (1 + (f / hi) ** 4), len(x))
 
 
-def noise(s):
-    return RNG.standard_normal(int(SR * s))
+def rate(x, r):
+    """Play it faster (r > 1: smaller, sharper) or slower (r < 1: bigger, lower)."""
+    return np.interp(np.arange(0, len(x) - 1, r), np.arange(len(x)), x)
 
 
-def level(x, rms):
-    return x * rms / max(1e-9, np.sqrt(np.mean(x * x)))
-
-
-def ramp(n, a, b):
-    """0 to 1 over the first `a` seconds, back to 0 over the last `b`."""
-    e = np.ones(n)
+def ease(x, a, b):
+    x = x.copy()
     i, j = int(a * SR), int(b * SR)
+    shape = (lambda q: q[:, None]) if x.ndim == 2 else (lambda q: q)
     if i:
-        e[:i] = np.sin(np.linspace(0, np.pi / 2, i)) ** 2
+        x[:i] *= shape(np.sin(np.linspace(0, np.pi / 2, i)) ** 2)
     if j:
-        e[-j:] *= np.cos(np.linspace(0, np.pi / 2, j)) ** 2
-    return e
+        x[-j:] *= shape(np.cos(np.linspace(0, np.pi / 2, j)) ** 2)
+    return x
 
 
-def put(x, start, gain=1.0, pan=0.0):
+def put(x, start, gain=1.0, pan=0.0, peak=True):
     a = int(start * SR)
-    x = x[:max(0, len(mix) - a)] * gain
-    mix[a:a + len(x), 0] += x * np.cos((pan + 1) * np.pi / 4) * 1.414
-    mix[a:a + len(x), 1] += x * np.sin((pan + 1) * np.pi / 4) * 1.414
+    if a >= len(mix):
+        return
+    x = x[:len(mix) - a]
+    if x.ndim == 1:
+        if peak:
+            x = x / max(1e-9, np.abs(x).max())
+        x = np.stack([x * np.cos((pan + 1) * np.pi / 4), x * np.sin((pan + 1) * np.pi / 4)], 1)
+    mix[a:a + len(x)] += x * gain
 
 
-def asset(rel):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(REPO, "assets", "audio", rel), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
-                         capture_output=True, check=True).stdout
-    return np.frombuffer(raw, np.float32).astype(float)
+def far(x, metres):
+    """Air and walls take the top off a sound, and the distance spreads it."""
+    d = band(x, 40, max(260, 9000 / (1 + metres / 40)))
+    out = np.concatenate([d, np.zeros(SR)])
+    for k, (late, g) in enumerate(((0.043, .40), (0.091, .32), (0.17, .24), (0.29, .16), (0.46, .10))):
+        i = int(late * SR)
+        out[i:i + len(d)] += band(d, 60, 1400 / (1 + k * 0.5)) * g
+    return out
 
 
-def scrape(s, muffle):
-    """Iron pulled through packed earth, heard through a floor: slow strokes, each a run of small catches."""
-    n = int(SR * s)
-    t = np.arange(n) / SR
-    out = np.zeros(n)
-    at = 0.0
-    while at < s - 0.15:
-        dur = 0.34 + 0.16 * RNG.random()
-        m = min(n - int(at * SR), int(dur * SR))
-        u = np.arange(m) / m
-        catch = np.interp(np.arange(m), np.linspace(0, m, int(dur * 58)), RNG.random(int(dur * 58)) ** 2)
-        out[int(at * SR):int(at * SR) + m] += band(noise(dur + 0.01)[:m], 90, muffle) * catch * np.sin(np.pi * u) ** 0.7
-        at += dur + 0.05 + 0.10 * RNG.random()
-    out = level(out, 1.0) + level(band(noise(s)[:n], 28, 75), 0.5) * (0.6 + 0.4 * np.sin(6.283 * 2.1 * t))
-    return level(out * ramp(n, 0.12, 0.2), 1.0)
+rifles = [asset(f"small_arms/small_arms_0{i}")[:, 0] for i in (1, 2, 3)]
+shells = [asset(f"barrage_impact/barrage_impact_0{i}")[:, 0] for i in (1, 2, 3)]
+bombs = [asset(f"strike_impact/strike_impact_0{i}")[:, 0] for i in (1, 2, 3)]
+whistle = asset("incoming_whistle/incoming_whistle_02")[:, 0]
+calm, battle = asset("music/holding_the_perimeter_calm", 2), asset("music/holding_the_perimeter_battle", 2)
+t0 = {s: SHOTS[s][0] for s in SHOTS}
+beat = BAR / 4
+
+# The music: calm for seven bars, the battle cut for six, a held breath at the wall, and calm again for the yard.
+put(ease(calm[:int(7 * BAR * SR)], 1.2, 0.03), 0, 0.52)
+put(ease(battle[:int(6 * BAR * SR)], 0.02, 0.10), t0[4], 0.46)
+put(ease(calm[int(4 * BAR * SR):int(7 * BAR * SR)], 0.9, 0.5), t0[7], 0.24)
+put(ease(calm[:int(4 * BAR * SR)], 0.3, 1.6), t0[8], 0.58)
 
 
-def grit(s, count, lo=2500):
-    out = np.zeros(int(SR * s))
-    for _ in range(count):
-        k = int(SR * (0.004 + 0.012 * RNG.random()))
-        a = int((len(out) - k) * RNG.random() ** 1.4)
-        out[a:a + k] += band(noise(0.02)[:k], lo, 9000) * np.exp(-np.linspace(0, 6, k)) * RNG.random()
-    return level(out, 1.0)
+def dig(start, gain, muffle, i, pan=0.0):
+    """A pick going into packed earth: a shell burst's own body, sped up until it is a hand's blow."""
+    hit = ease(rate(shells[i % 3][:int(1.2 * SR)], 2.5 + 0.5 * h(i, 1)), 0.0, 0.12)
+    put(band(hit, 70, muffle), start, gain * (0.8 + 0.3 * h(i, 2)), pan)
+    fall = ease(rate(shells[(i + 1) % 3][int(0.10 * SR):int(1.3 * SR)], 1.5), 0.04, 0.4)  # and the earth it brings down
+    put(band(fall, 300, muffle * 3), start + 0.13, gain * 0.20, pan)
 
 
-# 1. The room, 0 to 6
-put(level(band(noise(6), 40, 160), 0.007) * ramp(SR * 6, 0.8, 0.2), 0)
-put(np.sin(6.283 * 100 * np.arange(SR * 6) / SR) * ramp(SR * 6, 0.8, 0.2), 0, 0.0022)
-for (a, b, g), muffle in zip(SCRAPES, (420, 800)):
-    put(scrape(b - a, muffle), a, 0.085 * g, -0.25 + 0.3 * g)
-put(grit(1.6, 26), 4.3, 0.006)
+for i in range(4):  # in the tunnel: close, once a half bar, on the beat
+    dig(i * 2 * beat + beat, 0.42, 2600, i, 0.1)
+n = 0
+for a, b, g in DIGS:  # through a floor: only the thud of it
+    at = t0[2] + a
+    while at < t0[2] + b:
+        dig(at, 0.36 * g, 240 + 260 * g, n, -0.2)
+        at, n = at + beat, n + 1
 
-# 2. The road, 6 to 10; the wind goes on under shot 3 until the ground gives way
-wind = level(asset("ambience/amb_open.m4a")[:SR * 6], 0.030)
-put(wind * ramp(len(wind), 0.5, 0.4), 5.8)
-put(scrape(2.4, 300), 7.3, 0.020, -0.3)
+# The ground opens, five times round the post.
+for k, (_, born) in enumerate(PITS):
+    put(far(rate(bombs[k % 3], 0.80 + 0.05 * k), 60 + 30 * k), t0[3] + born, (0.62, 0.44, 0.40, 0.36, 0.42)[k], (-.3, -.1, -.6, .5, .2)[k])
+put(ease(band(rate(bombs[2], 0.55), 25, 160), 0.7, 1.5), t0[3] + 0.1, 0.34)
 
-# 3. The ground opens: it groans from 10.5, goes at 11.5, and then there is nothing
-put(level(band(noise(1.4), 24, 90), 0.06) * ramp(int(SR * 1.4), 1.2, 0.05), 10.3)
-put(grit(1.0, 60, 1200), 10.7, 0.012)
-n = int(SR * 2.4)
-t = np.arange(n) / SR
-thud = np.sin(6.283 * (34 * t + 26 * (1 - np.exp(-9 * t)) / 9)) * np.exp(-3.4 * t)
-fall = level(band(noise(2.4), 45, 900), 0.30) * np.exp(-2.6 * t) + level(band(noise(2.4), 25, 110), 0.28) * np.exp(-1.7 * t)
-put((0.62 * thud + fall) * ramp(n, 0.03, 0.9), 11.52)
-put(grit(1.7, 260, 900) * np.exp(-1.9 * np.arange(int(SR * 1.7)) / SR), 11.75, 0.045)
 
-# 4. The wall: far firing dies away, then the radio, and nobody answers it
-far = level(asset("ambience/amb_open.m4a")[SR * 8:SR * 13], 0.018)
-put(far * ramp(len(far), 0.6, 0.6), 13.8)
-shots = [asset(f"small_arms/{f}") for f in sorted(os.listdir(os.path.join(REPO, "assets", "audio", "small_arms"))) if f.endswith(".m4a")]
-if not shots:
-    raise SystemExit("no rifle files in assets/audio/small_arms")
-for i, (at, g) in enumerate(((13.95, 1.0), (14.12, .8), (14.28, .9), (14.62, .6), (14.75, .55), (15.15, .30), (15.7, .16))):
-    s = band(shots[i % len(shots)], 60, 520)  # a kilometre of air takes the crack off
-    tail = np.convolve(np.pad(s, (0, SR // 2)), np.exp(-np.linspace(0, 7, 4800)) * RNG.standard_normal(4800), "same")
-    put(level(s, 1.0), at, 0.030 * g, 0.5)
-    put(level(tail, 1.0), at + 0.12, 0.012 * g, 0.2)
-for at, s in ((15.25, 1.0), (16.55, 0.75)):
-    hiss = band(noise(s), 500, 3000)
-    hiss = level(np.tanh(level(hiss, 0.9)), 0.034) * ramp(len(hiss), 0.004, 0.012)
-    k = int(0.012 * SR)
-    hiss[:k] += level(band(noise(0.02)[:k], 2500, 9000), 0.10) * np.exp(-np.linspace(0, 6, k))
-    hiss[-k:] += level(band(noise(0.02)[:k], 2000, 8000), 0.08) * np.exp(-np.linspace(0, 6, k))
-    put(hiss, at, 1.0, -0.15)
+def burst(start, gain, metres, i, pan):
+    put(far(rate(rifles[i % 3], 0.97 + 0.06 * h(i, 5)), metres), start, gain, pan)
 
-# 5. The yard: a starter turns twice, the engine catches, and it idles under the title
-yard = level(asset("ambience/amb_open.m4a")[SR * 16:SR * 22 + SR // 4], 0.022)
-put(yard * ramp(len(yard), 0.4, 0.7), 17.75)
-idle = asset("engines/wheeled_idle_a.m4a")
-idle = np.tile(idle, 2)[:int(SR * 5.0)]
-for at, s in ((18.35, 0.28), (18.74, 0.36)):
-    q = np.arange(int(SR * s)) / SR
-    put(level(np.sign(np.sin(6.283 * 23 * q)) * band(noise(s)[:len(q)], 180, 1500), 0.05) * ramp(len(q), 0.02, 0.05), at, 1, 0.1)
-put(level(idle, 0.075) * ramp(len(idle), 0.25, 0.8), 19.0, 1, 0.1)
 
-peak = np.abs(mix).max()
-mix = np.tanh(mix * 1.15) if peak > 0.9 else mix
-mix *= 0.80 / np.abs(mix).max()
+for i in range(5):  # they come up: firing starts, still a way off
+    burst(t0[4] + 0.9 + i * 0.93, 0.16 + 0.03 * i, 150, i, (-0.7, 0.4, -0.2, 0.7, 0.0)[i])
+# The gate: ours close, theirs far; the round comes in on the bar; then the ears are gone.
+for i, (at, g, m, p) in enumerate(((0.05, .42, 8, -.4), (0.55, .26, 120, .1), (1.05, .40, 8, .5), (1.75, .24, 140, -.2))):
+    burst(t0[5] + at, g, m, i, p)
+put(ease(whistle[-int(2.2 * SR):], 0.5, 0.05), t0[5] + SHELL - 2.12, 0.30, -0.2)
+put(shells[0], t0[5] + SHELL, 0.95)
+put(band(bombs[0], 25, 700), t0[5] + SHELL, 0.80)
+for i in range(3):
+    burst(t0[5] + SHELL + 1.2 + 0.62 * i, 0.10, 260, i, (-.5, .4, .1)[i])
+# The lane.
+for i, (at, g) in enumerate(((0.5, .20), (1.9, .24), (3.0, .17), (4.2, .13))):
+    burst(t0[6] + at, g, 90, i + 1, (.6, -.5, .7, -.3)[i])
+put(far(shells[1], 220), t0[6] + 2.61, 0.30, 0.6)
+put(far(bombs[1], 400), t0[6] + 4.7, 0.34, -0.4)
+# First light: it dies away.
+for i, (at, g) in enumerate(((0.9, .085), (2.7, .055), (5.0, .030))):
+    burst(t0[7] + at, g, 420, i, (.5, -.5, .3)[i])
+
+# The music and the far fire duck for a second and a half after the round lands.
+a = int((t0[5] + SHELL + 0.10) * SR)
+k = np.arange(len(mix) - a) / SR
+duck = np.interp(k, [0, 0.25, 0.9, 2.4], [1.0, 0.55, 0.50, 1.0])
+mix[a:] *= duck[:, None]
+
+mix = np.tanh(mix * 1.1)
+mix *= 0.89 / np.abs(mix).max()
 out = os.path.join(REPO, "art", "film-renders", "first_light", "first_light.wav")
 os.makedirs(os.path.dirname(out), exist_ok=True)
 with wave.open(out, "wb") as w:
@@ -148,5 +154,6 @@ with wave.open(out, "wb") as w:
     w.setframerate(SR)
     w.writeframes((np.clip(mix, -1, 1) * 32767).astype("<i2").tobytes())
 print("SOUND", out)
-for s in range(0, SECONDS, 1):
-    print(f"SOUND {s:2d}s rms {20 * np.log10(np.sqrt(np.mean(mix[s * SR:(s + 1) * SR] ** 2)) + 1e-9):6.1f} dB peak {20 * np.log10(np.abs(mix[s * SR:(s + 1) * SR]).max() + 1e-9):6.1f}")
+for s in SHOTS:
+    x = mix[int(t0[s] * SR):int((t0[s] + SHOTS[s][1]) * SR)]
+    print(f"SOUND shot {s} rms {20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-9):6.1f} dB, peak {20 * np.log10(np.abs(x).max() + 1e-9):6.1f}")

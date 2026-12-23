@@ -17,7 +17,7 @@ import bpy
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FPS, SIZE = 12, (640, 360)
+FPS, SIZE = 24, (1280, 720)
 
 # three.js r186 tonemapping_pars_fragment: rows of ACESInputMat and ACESOutputMat, and the 1/0.6.
 ACES_IN = np.array([[0.59719, 0.35458, 0.04823], [0.07600, 0.90834, 0.01566], [0.02840, 0.13383, 0.83777]], np.float32)
@@ -41,7 +41,7 @@ def load(path):
     return a.reshape(h, w, 4)[::-1, :, :3]
 
 
-def text_plate(text, big, out):
+def text_plate(text, big, out, who=None):
     """White words on nothing, drawn by Blender with its own font, as coverage 0..1."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
@@ -52,7 +52,7 @@ def text_plate(text, big, out):
     sc.eevee.taa_render_samples = 16
     cu = bpy.data.curves.new("t", "FONT")
     cu.body, cu.align_x, cu.align_y = text, "CENTER", "CENTER"
-    cu.size = 0.60 if big else 0.27
+    cu.size = 0.66 if big else 0.25
     if big:
         cu.space_character = 1.15
     m = bpy.data.materials.new("w")
@@ -62,8 +62,14 @@ def text_plate(text, big, out):
     m.node_tree.links.new(e.outputs[0], o.inputs[0])
     cu.materials.append(m)
     ob = bpy.data.objects.new("t", cu)
-    ob.location = (0, 0 if big else -2.18, 0)
+    ob.location = (0, 1.55 if big else -2.14, 0)
     sc.collection.objects.link(ob)
+    if who:  # the speaker, small, above the line
+        w = cu.copy()
+        w.body, w.size = who, 0.17
+        name = bpy.data.objects.new("w", w)
+        name.location = (0, -1.80, 0)
+        sc.collection.objects.link(name)
     cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
     cam.data.type, cam.data.ortho_scale, cam.location = "ORTHO", 9.2, (0, 0, 5)
     sc.collection.objects.link(cam)
@@ -85,26 +91,26 @@ def main():
     with open(os.path.join(REPO, "tools", "films", film + ".words.json")) as f:
         spec = json.load(f)
     base = os.path.join(REPO, "art", "film-renders", film)
-    src = os.path.join(base, "preview")
+    src = os.path.join(base, args.get("from", "preview2"))
     if "stills" in args:
         for n in sorted(f for f in os.listdir(src) if f.endswith(".exr") and f[0].isdigit()):
             px = (game_tone(load(os.path.join(src, n))) * 255 + 0.5).astype(np.uint8)
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{px.shape[1]}x{px.shape[0]}",
                             "-i", "-", "-update", "1", os.path.join(base, "still_" + n[:-4] + ".png")], input=px.tobytes(), check=True)
         return
-    count = spec["seconds"] * FPS
+    count = round(spec["seconds"] * FPS)
     missing = [n for n in range(1, count + 1) if not os.path.exists(os.path.join(src, f"{n:04d}.exr"))]
     if missing:
         raise SystemExit(f"{film}: {len(missing)} of {count} frames are not drawn yet, the first is {missing[0]}")
     wav = os.path.join(base, film + ".wav")
     if not os.path.exists(wav):
         raise SystemExit(f"{wav}: no sound yet; run {film}_sound.py first")
-    plates = [(w["from"], w["to"], text_plate(w["text"], w.get("title", False), os.path.join(base, f"word_{i}.png")))
+    plates = [(w["from"], w["to"], text_plate(w["text"], w.get("title", False), os.path.join(base, f"word_{i}.png"), w.get("who")))
               for i, w in enumerate(spec["words"])]
     out = os.path.join(base, film + "_preview.mp4")
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS),
-                            "-i", "-", "-i", wav, "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "slow", "-crf", "16",
-                            "-c:a", "aac", "-b:a", "160k", "-t", str(spec["seconds"]), "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+                            "-i", "-", "-i", wav, "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "slow", "-crf", "19",
+                            "-af", "loudnorm=I=-16:TP=-1.5:LRA=14", "-ar", "48000", "-c:a", "aac", "-b:a", "160k", "-t", str(spec["seconds"]), "-movflags", "+faststart", out], stdin=subprocess.PIPE)
     for n in range(1, count + 1):
         t = (n - 0.5) / FPS
         px = game_tone(load(os.path.join(src, f"{n:04d}.exr")))
@@ -117,7 +123,7 @@ def main():
             k = min(1.0, max(0.0, (t - a) / 0.35), max(0.0, (b - t) / 0.35))
             if a <= t <= b and k > 0:
                 shade = np.zeros_like(plate)
-                shade[1:, 1:] = plate[:-1, :-1]
+                shade[2:, 2:] = plate[:-2, :-2]
                 px = px * (1 - 0.75 * k * shade)
                 px = px * (1 - k * plate) + k * plate * 0.93
         enc.stdin.write((np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes())

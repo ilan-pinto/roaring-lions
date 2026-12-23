@@ -1,13 +1,16 @@
 {
-  "seconds": 24,
-  "fades": [[0.0, 0.8, "in"], [23.4, 24.0, "out"]],
+  "seconds": 52.174,
+  "fades": [[0.0, 1.0, "in"], [51.2, 52.1, "out"]],
   "words": [
-    { "from": 0.9, "to": 2.0, "text": "[Scraping under the floor]" },
-    { "from": 2.2, "to": 3.5, "text": "[It stops]" },
-    { "from": 3.9, "to": 5.6, "text": "[Closer]" },
-    { "from": 6.5, "to": 9.6, "text": "The Beit Sahwan road, the night it was cut." },
-    { "from": 11.7, "to": 13.3, "text": "[The ground gives way]" },
-    { "from": 15.2, "to": 17.6, "text": "[A radio. No answer.]" },
-    { "from": 21.0, "to": 23.6, "text": "First Light", "title": true }
+    { "from": 1.3, "to": 4.9, "text": "Four years of digging under the Marj." },
+    { "from": 5.9, "to": 9.0, "text": "\"At night I hear it under the hut.\"", "who": "Shai Hammai, company commander" },
+    { "from": 9.3, "to": 12.7, "text": "\"I told the major. He told me to train my company.\"" },
+    { "from": 13.6, "to": 17.9, "text": "It came up in one night, all round the post." },
+    { "from": 26.6, "to": 28.7, "text": "The major died at the gate." },
+    { "from": 29.4, "to": 33.4, "text": "The families around the wire had nowhere else to go." },
+    { "from": 34.7, "to": 37.6, "text": "At first light, the senior officer still inside was a captain." },
+    { "from": 38.2, "to": 41.2, "text": "The map board, and the count, were Idit Zohar's." },
+    { "from": 42.6, "to": 46.4, "text": "Hold the yard until the relief column comes up the road." },
+    { "from": 47.6, "to": 51.4, "text": "First Light", "title": true }
   ]
 }

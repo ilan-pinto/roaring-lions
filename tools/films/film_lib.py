@@ -10,12 +10,14 @@ No `random` and no `mathutils.noise`: `h01` below is the only source of variatio
 import json
 import math
 import os
+import time
 
 import bpy
 from mathutils import Matrix, Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TILE = 3.0
+MAX_LOAD = float(os.environ.get("RL_FILM_MAX_LOAD", "60"))  # the 1-minute load above which no frame is started
 
 # building-fit.ts, the `stretch` rule
 MIN_BUILDING_HEIGHT = 1.2 * TILE
@@ -78,6 +80,24 @@ def fresh_scene(cfg):
     r.image_settings.exr_codec = "ZIP"
     sc.eevee.taa_render_samples = cfg["samples"]
     sc.eevee.use_shadows = True
+    if cfg["engine"] == "CYCLES":
+        c = sc.cycles
+        c.samples, c.use_adaptive_sampling, c.adaptive_threshold = cfg["samples"], True, 0.02
+        c.use_denoising, c.denoiser = True, "OPENIMAGEDENOISE"
+        c.seed = 0
+        c.max_bounces, c.diffuse_bounces, c.transparent_max_bounces = 6, 3, 48  # 48: the dust is many thin sheets
+        c.sample_clamp_indirect = 4.0
+        prefs = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("METAL",):  # the graphics chip where there is one, so the processor stays free for others
+            try:
+                prefs.compute_device_type = kind
+                prefs.get_devices()
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                if any(d.use for d in prefs.devices):
+                    c.device = "GPU"
+            except TypeError:
+                pass
     # The frames are linear; the game's tone curve is put on by join_film.py.
     sc.view_settings.view_transform = "Standard"
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
@@ -284,27 +304,75 @@ def sky(horizon, zenith, ground, strength, band=None, band_toward=(-1, 0), band_
 
 
 # --- the game's models ---------------------------------------------------
-class Kit:
-    """The shipped GLBs, each imported once and then instanced. `mat` paints everything grey."""
+def fog_in(m, fog):
+    """Put the scene's haze between a material and its output."""
+    nt = m.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    src = out.inputs["Surface"].links[0].from_socket
+    g = nt.nodes.new("ShaderNodeGroup")
+    g.node_tree = fog.group
+    nt.links.new(src, g.inputs[0])
+    nt.links.new(g.outputs[0], out.inputs["Surface"])
 
-    def __init__(self, mat, glass):
-        self.mat, self.glass, self.cache = mat, glass, {}
+
+def flat(name, colour, fog=None, rough=0.85):
+    m = grey(name, 0.5, fog, rough)
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*colour, 1)
+    return m
+
+
+# The lit step of each role's ramp, for the few models that ship no texture (decor-role.ts, prop-role.ts,
+# mesh-role.ts; the sandbag wall's own key in structures.json).
+ROLE_KEYS = {
+    "foliage": "scrub.1", "trunk": "dust.4", "rock": "limestone.7", "sand": "limestone.4", "rust": "dust.6",
+    "wall": "limestone.3", "glass": "shadow.1", "metal": "gunmetal.2", "weapon": "gunmetal.3", "wood": "dust.4",
+    "webbing": "olive.2", "boot": "dust.6", "uniform": "olive.1", "face": "skin.0", "skin_shadow": "skin.1",
+    "keffiyeh": "limestone.2",
+}
+
+
+class Kit:
+    """The shipped GLBs, each imported once and then instanced, in the colours the game gives them."""
+
+    def __init__(self, fog=None):
+        self.fog, self.cache, self.flats = fog, {}, {}
 
     def _import(self, rel):
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=os.path.join(REPO, "art", "meshes", rel + ".glb"))
-        return [o for o in bpy.data.objects if o not in before]
+        new = [o for o in bpy.data.objects if o not in before]
+        for m in {s.material for o in new if o.type == "MESH" for s in o.material_slots if s.material}:
+            if m.get("rl_done"):
+                continue
+            m["rl_done"] = 1
+            b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if b is None:
+                continue
+            for k, v in (("Roughness", 0.85), ("Metallic", 0.0)):
+                for link in list(b.inputs[k].links):
+                    m.node_tree.links.remove(link)
+                b.inputs[k].default_value = v
+            b.inputs["Specular IOR Level"].default_value = 0.25
+            if self.fog is not None:
+                fog_in(m, self.fog)
+        return new
 
-    def load(self, rel, figure=None):
-        """[(name, mesh, matrix)] for a GLB, standing in its `idle` pose. `figure` keeps one man of a team."""
-        key = (rel, figure)
+    def role_material(self, role):
+        if role not in self.flats:
+            self.flats[role] = flat("role_" + role, palette(ROLE_KEYS[role]), self.fog)
+        return self.flats[role]
+
+    def load(self, rel, figure=None, clip="idle", samples=1):
+        """`samples` poses of a clip, each [(role, mesh, matrix)]. `figure` keeps one man of a team, stood on the origin."""
+        key = (rel, figure, clip, samples)
         if key in self.cache:
             return self.cache[key]
         new = self._import(rel)
         arm = next((o for o in new if o.type == "ARMATURE"), None)
-        idle = [a for a in bpy.data.actions if a.name.split(".")[0] == "idle"]
-        if idle:
-            act = idle[-1]
+        act = next((a for a in bpy.data.actions if a.name == clip), None)
+        if act is None and clip != "idle":
+            raise SystemExit(f"{rel}: no clip {clip}")
+        if act is not None:
             for o in new:
                 if o.animation_data is None:
                     continue
@@ -313,57 +381,62 @@ class Kit:
                 o.animation_data.action = act
                 slots = [s for s in act.slots if s.name_display == o.name] or list(act.slots)
                 o.animation_data.action_slot = slots[0]
-            bpy.context.scene.frame_set(int(act.frame_range[0]))
-        bpy.context.view_layer.update()
-        dg = bpy.context.evaluated_depsgraph_get()
-        parts = []
-        for o in new:
-            if o.type != "MESH" or o.name.startswith(("kit_", "WRECK_", "Icosphere")) or "_kit_" in o.name:
-                continue
-            ev = o.evaluated_get(dg)
-            me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=False, depsgraph=dg)
-            if figure is not None:
-                self._keep_figure(o, arm, me, figure)
-            if len(me.polygons) == 0:
-                bpy.data.meshes.remove(me)
-                continue
-            role = o.name.split(".")[0]
-            me.materials.clear()
-            me.materials.append(self.glass if role == "glass" else self.mat)
-            parts.append((role, me, o.matrix_world.copy()))
-        if not parts:
+        home = Vector((0, 0, 0))
+        if figure is not None:
+            home = arm.matrix_world @ arm.data.bones[figure + "_root"].head_local
+            home.z = 0
+        keep, poses = {}, []
+        for i in range(samples):
+            if act is not None:
+                f0, f1 = act.frame_range
+                f = f0 + (f1 - f0) * i / samples
+                bpy.context.scene.frame_set(int(f), subframe=f - int(f))
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            parts = []
+            for o in new:
+                if o.type != "MESH" or o.name.startswith(("kit_", "WRECK_", "Icosphere")) or "_kit_" in o.name:
+                    continue
+                ev = o.evaluated_get(dg)
+                me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=dg)
+                if figure is not None:
+                    if o.name not in keep:
+                        keep[o.name] = self._figure_verts(o, arm, figure)
+                    self._cut(me, keep[o.name])
+                if len(me.polygons) == 0:
+                    bpy.data.meshes.remove(me)
+                    continue
+                role = o.get("rl_role") or o.name.split(".")[0]
+                if not any(me.materials):
+                    me.materials.clear()
+                    me.materials.append(self.role_material(role))
+                parts.append((o.name.split(".")[0], me, Matrix.Translation(-home) @ ev.matrix_world))
+            poses.append(parts)
+        if not poses[0]:
             raise SystemExit(f"{rel}: nothing to draw (figure {figure})")
         for o in new:
             bpy.data.objects.remove(o, do_unlink=True)
-        for a in list(bpy.data.actions):  # every clip: the next file's `idle` must be the only one
+        for a in list(bpy.data.actions):  # every clip: the next file's must be the only ones of their name
             bpy.data.actions.remove(a)
-        self.cache[key] = parts
-        return parts
+        self.cache[key] = poses
+        return poses
 
     @staticmethod
-    def figures(arm):
-        return sorted(b.name[:-5] for b in arm.data.bones
-                      if b.parent is None and b.name.endswith("_root") and not b.name.endswith(("w_root", "_death_root"))
-                      and b.name != "prop_root")
-
-    def _keep_figure(self, ob, arm, me, prefix):
-        import bmesh
+    def _figure_verts(ob, arm, prefix):
         names = {g.index: g.name for g in ob.vertex_groups}
 
-        def root(bone):
-            while bone.parent is not None:
-                bone = bone.parent
-            return bone.name
-        keep = set()
-        for v in ob.data.vertices:
-            if not v.groups:
-                continue
-            g = max(v.groups, key=lambda q: q.weight)
-            b = arm.data.bones.get(names.get(g.group, ""))
-            if b is not None:
-                rest = root(b)
-                if rest.startswith(prefix) and rest[len(prefix):].startswith(("_", "w_")):
-                    keep.add(v.index)
+        def mine(name):
+            b = arm.data.bones.get(name)
+            while b is not None and b.parent is not None:
+                b = b.parent
+            return b is not None and b.name.startswith(prefix) and b.name[len(prefix):].startswith(("_", "w_"))
+        ok = {i for i, n in names.items() if mine(n)}
+        return {v.index for v in ob.data.vertices
+                if v.groups and max(v.groups, key=lambda q: q.weight).group in ok}
+
+    @staticmethod
+    def _cut(me, keep):
+        import bmesh
         bm = bmesh.new()
         bm.from_mesh(me)
         bm.verts.ensure_lookup_table()
@@ -373,7 +446,7 @@ class Kit:
 
     def bounds(self, rel):
         lo, hi = Vector((9e9,) * 3), Vector((-9e9,) * 3)
-        for _, me, mw in self.load(rel):
+        for _, me, mw in self.load(rel)[0]:
             for v in me.vertices:
                 p = mw @ v.co
                 for i in range(3):
@@ -383,11 +456,94 @@ class Kit:
     def place(self, rel, pos, turn=0.0, scale=(1, 1, 1), figure=None):
         m = Matrix.Translation(pos) @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Diagonal((*scale, 1))
         out = []
-        for role, me, mw in self.load(rel, figure):
+        for role, me, mw in self.load(rel, figure)[0]:
             ob = add(f"{rel}:{role}", me, m @ mw)
             ob["role"] = role
             out.append(ob)
         return out
+
+
+# Length of a clip's cycle in seconds and the ground it covers in metres: each GLB's own `rl_gait`.
+GAIT = {"inf_squad": (0.625, 1.871), "sarim_rifles": (0.625, 1.853), "at_team": (0.667, 1.541), "inf_medic_squad": (0.667, 1.918),
+        "civilians/civilian_woman": (0.633, 1.730), "civilians/civilian_child": (0.633, 1.744),
+        "civilians/farm_worker": (0.633, 1.730)}
+
+
+class Actor:
+    """One figure, or one whole team, that can walk, stand, kneel and fire. Poses are baked once per clip and
+    swapped each frame, so a crowd costs no rig evaluation."""
+
+    def __init__(self, kit, rel, figure=None, seed=0):
+        self.kit, self.rel, self.figure, self.seed, self.obs = kit, rel, figure, seed, {}
+
+    def speed(self):
+        c, s = GAIT[self.rel]
+        return s / c
+
+    def show(self, t, clip, pos, turn, cycle=None):
+        cycle = cycle or (GAIT[self.rel][0] if clip in ("move", "moveFire") else 2.33)
+        n = 16 if clip in ("move", "moveFire") else 20
+        poses = self.kit.load(self.rel, self.figure, clip, n)
+        k = int(((t / cycle + h01(self.seed, 77)) % 1.0) * n) % n
+        m = Matrix.Translation(pos) @ Matrix.Rotation(turn, 4, "Z")
+        seen = set()
+        for role, me, mw in poses[k]:
+            if role not in self.obs:
+                self.obs[role] = add(f"{self.rel}:{self.figure}:{role}", me)
+            ob = self.obs[role]
+            ob.data, ob.matrix_world, ob.hide_render = me, m @ mw, False
+            seen.add(role)
+        for role, ob in self.obs.items():
+            if role not in seen:
+                ob.hide_render = True
+
+    def hide(self):
+        for ob in self.obs.values():
+            ob.hide_render = True
+
+
+def vnoise(x, y, z, seed=0):
+    """Hand-rolled value noise, 0..1."""
+    xi, yi, zi = math.floor(x), math.floor(y), math.floor(z)
+    fx, fy, fz = (smooth(0, 1, v) for v in (x - xi, y - yi, z - zi))
+    out = 0.0
+    for i in (0, 1):
+        for j in (0, 1):
+            for k in (0, 1):
+                w = (fx if i else 1 - fx) * (fy if j else 1 - fy) * (fz if k else 1 - fz)
+                out += w * h01(xi + i, yi + j, zi + k, seed)
+    return out
+
+
+def earth(name, texture, tone, metres, fog=None, bump=0.35):
+    """The game's ground: a photographed tile as a ratio to its own mean, times a palette tone (`surface.ts`)."""
+    import numpy as np
+    img = bpy.data.images.load(os.path.join(REPO, "assets", "textures", texture), check_existing=True)
+    px = np.empty(img.size[0] * img.size[1] * 4, np.float32)
+    img.pixels.foreach_get(px)
+    c = px.reshape(-1, 4)[::7, :3]
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4).mean(0)
+    m = grey(name, 0.5, None, 0.95)
+    nt = m.node_tree
+    n, l, b = nt.nodes, nt.links, nt.nodes["Principled BSDF"]
+    geo, mp, tex, mul = (n.new("ShaderNodeNewGeometry"), n.new("ShaderNodeVectorMath"), n.new("ShaderNodeTexImage"),
+                         n.new("ShaderNodeVectorMath"))
+    mp.operation = mul.operation = "MULTIPLY"
+    mp.inputs[1].default_value = (1 / metres,) * 3
+    tex.image = img
+    tex.projection, tex.projection_blend = "BOX", 0.3
+    l.new(geo.outputs["Position"], mp.inputs[0])
+    l.new(mp.outputs[0], tex.inputs[0])
+    l.new(tex.outputs["Color"], mul.inputs[0])
+    mul.inputs[1].default_value = tuple(t / v for t, v in zip(palette(tone), c))
+    l.new(mul.outputs[0], b.inputs["Base Color"])
+    bp = n.new("ShaderNodeBump")
+    bp.inputs["Strength"].default_value, bp.inputs["Distance"].default_value = bump, 0.05
+    l.new(tex.outputs["Color"], bp.inputs["Height"])
+    l.new(bp.outputs[0], b.inputs["Normal"])
+    if fog is not None:
+        fog_in(m, fog)
+    return m
 
 
 def fit_scale(w, d, h, fw, fd):
@@ -469,6 +625,8 @@ def render_frames(sc, out_dir, first, count, fps, step, only=None):
         path = os.path.join(out_dir, f"{n:04d}.exr")
         if os.path.exists(path):
             continue
+        while os.getloadavg()[0] >= MAX_LOAD:  # a shared laptop: let the others finish first
+            time.sleep(5)
         step(i / fps)
         # Written under another name first, so a stopped run never leaves half a frame behind.
         part = os.path.join(out_dir, f"part_{n:04d}.exr")
