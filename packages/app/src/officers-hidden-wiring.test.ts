@@ -63,6 +63,9 @@ describe('the officer orders are wired for every battlefield (GH-2845)', () => {
   it('a priority call flies the air strike\'s jet, and its sound follows the same plan (GH-2846)', () => {
     expect(at("called: (x, y) => audio.supportPlan(renderer.supportCalled('air_strike', x, y, sim.tickCount + 1)),")).toBeGreaterThan(at('createOfficerOrders({\n'));
   });
+  it('a fallen officer\'s orders leave the order row, though his id stays in the selection', () => {
+    expect(src).toMatch(/refused, selected: !facts\.down && renderer\.selection\.includes\(o\) \};/);
+  });
   it('a minimap order puts an armed officer order down before anything else reads the click', () => {
     const order = src.slice(at('      order: (x, y, mods) => {\n        // An armed patrol'));
     const down = order.indexOf('if (officerOrders.disarm()) return;');

@@ -46,13 +46,22 @@ describe('the HUD with an officer on the field', () => {
   });
   it('stands beside the order row and the unit card in one box, and a HUD given no officer keeps today\'s stack', () => {
     const { sim, maya } = world();
-    const row = draw(sim, [maya], deps()).querySelector<HTMLElement>('.rl-sel > .rl-selbox > .rl-selrow');
-    expect(row?.dataset.officer).toBe('1');
+    const row = draw(sim, [maya], deps()).querySelector<HTMLElement>('.rl-sel > .rl-selbox[data-officer="1"] > .rl-selrow');
     expect([...(row?.children ?? [])].map((c) => c.className)).toEqual(['rl-officer', 'rl-selcol']);
     expect([...(row?.lastElementChild?.children ?? [])].map((c) => c.classList[0])).toEqual(['rl-orders', 'rl-orders', 'rl-cluster']);
-    expect(draw(sim, [maya], { ...deps(), slot: () => null }).querySelector<HTMLElement>('.rl-selrow')?.dataset.officer).toBe('0');
+    // Every battlefield but a room gives the deps. With no officer on it the boxes are not there for the layout: an empty one
+    // took a gap of its own and lifted the feed 6 px in every mission.
+    expect(draw(sim, [maya], { ...deps(), slot: () => null }).querySelector<HTMLElement>('.rl-selbox')?.dataset.officer).toBe('0');
+    const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    expect(css).toContain(".rl-selbox[data-officer='0'],\n.rl-selbox[data-officer='0'] :is(.rl-selrow, .rl-selcol) { display: contents; }");
     const bare = draw(sim, [maya]).querySelector('.rl-sel');
     expect([...(bare?.children ?? [])].map((c) => c.classList[0]).filter((c) => /rl-(sel|orders|cluster)/.test(c))).toEqual(['rl-orders', 'rl-orders', 'rl-cluster']);
+  });
+  it('five unit types or more take the whole width under him; four stand beside him', () => {
+    const { sim, squad, maya } = world();
+    const more = (['mortar_team', 'ifv_namer', 'mbt_lavi', 'inf_medic_squad'] as const).map((id, i) => sim.spawn(sim.addUnitType(units[id] as unknown as UnitTypeJson), 0, fx.from(6 + 2 * i), fx.from(20)));
+    const many = (sel: number[]): string | undefined => draw(sim, sel, deps()).querySelector<HTMLElement>('.rl-selbox')?.dataset.many;
+    expect([many([squad, maya, ...more.slice(0, 2)]), many([squad, maya, ...more.slice(0, 3)]), many([])]).toEqual(['0', '1', '0']);
   });
   it('the width at which it stands beside them holds two cards, the gap and both minimaps\' room', () => {
     const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
