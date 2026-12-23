@@ -187,9 +187,7 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 20 (defeat)' },
   // Act IV (v0.135.0), Jurf Nadi IV, Harder. Mina Sahil III's Harder entry (29/30, missed 28) is gone (GH-3091): the plan wins all 30 Harder seeds on dev of 23 Dec 2026.
   { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '27/30, missed 8, 15, 24 (defeat)' },
-  // Bir Tarsha IV (the Marj), Easier with the relief: seed 23.
-  { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'all-seeds', seeds: 30, measured: '29/30, missed 23 (defeat)' },
-  { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'monotone', seeds: 30, measured: 'Easier 29/30, Standard 30/30, Harder 30/30' },
+  // Bir Tarsha IV's two Easier-with-the-relief entries (29/30, missed 23) are gone (GH-3091): the plan wins all 30 seeds at every reading on dev of 23 Dec 2026.
   // Wadi Halam I and Qasr Liwan IV, Harder.
   // GH-1360 S5b: the CI ladder (8 seeds) on the S5b head prints 7/8, missed seed 7, beside the nightly's 29/30 on the base: pinned as printed.
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)' },

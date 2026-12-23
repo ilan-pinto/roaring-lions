@@ -12,7 +12,7 @@ describe('report-only posture cells (GH-1761)', () => {
     const v = postureVerdict(cell('jurf_nadi_3_clearance', 'easier', 'all-seeds', FAIL('jurf_nadi_3_clearance', 'easier')));
     expect(v.red).toBe(false);
     expect(v.line).toMatch(/^jurf_nadi_3_clearance \[easier\]: FAILED — .* -- report-only \(GH-1761/);
-    const m = postureVerdict(cell('bir_tarsha_4_clearance', 'easier+relief', 'monotone', 'bir_tarsha_4_clearance [easier+relief]: FAILED — win rate is not monotone'));
+    const m = postureVerdict(cell('jurf_nadi_3_clearance', 'easier+relief', 'monotone', 'jurf_nadi_3_clearance [easier+relief]: FAILED — win rate is not monotone'));
     expect(m.red).toBe(false);
     expect(m.line).toMatch(/report-only \(GH-1761/);
   });
@@ -98,6 +98,15 @@ describe('report-only posture cells (GH-1761)', () => {
     expect(postureVerdict(cell('mina_sahil_3_clearance', 'harder', 'all-seeds', undefined, 30))).toEqual({ red: false });
     const f = FAIL('mina_sahil_3_clearance', 'harder');
     expect(postureVerdict(cell('mina_sahil_3_clearance', 'harder', 'all-seeds', f, 30))).toEqual({ red: true, line: f });
+  });
+  // GH-3091: Bir Tarsha IV at Easier with the relief wins all 30 seeds on dev (23 Dec 2026; seed 23, the recorded miss, in 2.7 min), and so do Easier, Standard and Harder, so
+  // both of its entries are gone. Each half is red with its entry put back.
+  it('GH-3091: bir_tarsha_4_clearance [easier+relief] has no entry at either check: a pass at 30 seeds is silent, and a failure there is red', () => {
+    for (const check of ['all-seeds', 'monotone'] as const) {
+      expect(postureVerdict(cell('bir_tarsha_4_clearance', 'easier+relief', check, undefined, 30)), check).toEqual({ red: false });
+      const f = `bir_tarsha_4_clearance [easier+relief]: FAILED — ${check}`;
+      expect(postureVerdict(cell('bir_tarsha_4_clearance', 'easier+relief', check, f, 30)), check).toEqual({ red: true, line: f });
+    }
   });
   it('GH-1360 S5b: wadi_halam_1_fords [harder] keeps its entry and records the S5b head\'s 8-seed reading beside the nightly\'s', () => {
     const e = POSTURE_REPORT_ONLY.find((x) => x.plan === 'wadi_halam_1_fords' && x.variant === 'harder' && x.check === 'all-seeds');
