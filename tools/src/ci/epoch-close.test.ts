@@ -1,11 +1,12 @@
 // GH-3008: `pnpm epoch:close`. Every refusal here is driven by a constructed input and was watched going red when its check was removed
 // (the falsification table is in the commit message). The happy path runs on the REAL text of the files the tool edits, held in memory,
 // so a registry that has drifted from a file (a count, a spelling) is red here and not on the day of a promotion.
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { closeEpoch, contentDirs, parseArgs, type Io, type Options } from './epoch-close';
+import { closeEpoch, contentDirs, parseArgs, realIo, type Io, type Options } from './epoch-close';
 import {
   addedRows,
   applySites,
@@ -205,6 +206,62 @@ describe('the content directories the report names', () => {
   });
 });
 
+describe('the real Io', () => {
+  it('reads an absolute path as itself (a --playtest-log outside the tree; found when one was glued onto the root and ENOENT came after a 22-minute run)', () => {
+    const f = path.join(os.tmpdir(), `epoch-close-abs-${process.pid}.txt`);
+    writeFileSync(f, 'credit ladder: 1 over 1 missions\n');
+    try {
+      expect(realIo().readText(f)).toContain('credit ladder');
+    } finally {
+      rmSync(f);
+    }
+  });
+});
+
+describe('closeEpoch: the digest places after the surrender stack (seen red on the GH-3008 sum, where the surrender stack had landed)', () => {
+  // That layout, as text: four DIGEST_ constants (two of them the current ones), and the officer_save literal. Synthetic, so it holds on any tree.
+  const shipped = [
+    '/** the table before E8 */', 'const DIGEST_BEFORE_E8 = 65675699;', 'const DIGEST_ABDUCT = 1626469548;',
+    'const DIGEST_SURRENDER = 3001543675;', 'const DIGEST_ABDUCT_SURRENDER = 171936596;', 'it("x", () => { expect(a).toBe(DIGEST_SURRENDER); });', '',
+  ].join('\n');
+  const officer = "    expect(runtimeSchemaDigestOf(offered.runtime)).toBe(3001543675); // a comment after it\n";
+  it('a digest move rewrites the constants that hold the old values, by value, and the officer_save literal', async () => {
+    const w: World = mkWorld({
+      playtest: cleanLog,
+      vitest: (files) => {
+        if (files.includes('tools/src/runtime_digest_shipped.test.ts') && !(w.files.get('tools/src/runtime_digest_shipped.test.ts') ?? '').includes('= 777;')) {
+          return { testResults: [
+            failing('tools/src/runtime_digest_shipped.test.ts', 'a campaign mission', 777, 3001543675),
+            failing('tools/src/runtime_digest_shipped.test.ts', 'a mission that abducts', 888, 171936596),
+            failing('tools/src/officer_save.test.ts', 'the slot nobody fills', 777, 3001543675),
+          ] };
+        }
+        if (files.includes('tools/src/sim_epoch.test.ts') && files.length === 1) return { testResults: [failing('tools/src/sim_epoch.test.ts', 'the sim epoch follows the golden pins > the fingerprint recorded beside the epoch is the one the pins hash to', 4242, 0)] };
+        return { testResults: [] };
+      },
+    });
+    w.files.set('playtest.log', w.playtest);
+    w.files.set('tools/src/runtime_digest_shipped.test.ts', shipped);
+    w.files.set('tools/src/officer_save.test.ts', officer);
+    await closeEpoch(opts({ epoch: 11 }), fakeIo(w));
+    const out = w.files.get('tools/src/runtime_digest_shipped.test.ts')!;
+    expect(out).toContain('const DIGEST_SURRENDER = 777;');
+    expect(out).toContain('const DIGEST_ABDUCT_SURRENDER = 888;');
+    expect(out).toContain('const DIGEST_BEFORE_E8 = 65675699;'); // its value did not move: untouched
+    expect(w.files.get('tools/src/officer_save.test.ts')).toContain('.toBe(777); // a comment after it');
+  });
+});
+
+describe('a gate that prints no FAILED', () => {
+  it('the min_win_seconds floor line is a gate, and makes a file log exit 1 (found on a real log whose only FAILED lines were the stale ladder)', () => {
+    const line = 'min_win_seconds: wadi_halam_5_depot floor 77 s is above a quarter of the fastest win (302 s)';
+    const log = `credit ladder: 150 over 2 missions\n${line}\ncredit ladder: FAILED — expected 100, got 150\n`;
+    expect(classifyPlaytest(log, parseLadder(log)!).gates).toEqual([line]);
+    expect(logExitStatus(`${line}\n`)).toBe(1);
+    expect(logExitStatus('min_win_seconds: 48 of 48 floors at or below a quarter of the fastest win over 30 seeds\n')).toBe(0);
+  });
+});
+
 describe('arguments', () => {
   it('needs a history line, and refuses unknown options', () => {
     expect(typeof parseArgs([])).toBe('string');
@@ -326,7 +383,8 @@ describe('closeEpoch: refusals write nothing', () => {
 describe('closeEpoch: the bookkeeping, in order, on the real files', () => {
   it('writes the pair, the witness pin, the digest literals, the credits and the fingerprint, and prints old and new', async () => {
     const witnessOld = witnessLiteral(real('packages/sim/src/snapshot-witness.test.ts'));
-    const digestOld = Number(/const DIGEST_BEFORE_E8 = (\d+);/.exec(real('tools/src/runtime_digest_shipped.test.ts'))![1]);
+    // The current shipped digest is the number officer_save pins; whichever DIGEST_ constant holds it today is the site (dev: DIGEST_BEFORE_E8; after the surrender stack: DIGEST_SURRENDER).
+    const digestOld = Number(/runtimeSchemaDigestOf\(offered\.runtime\)\)\.toBe\((\d+)\)/.exec(real('tools/src/officer_save.test.ts'))![1]);
     const fpOld = Number(/fingerprint: (\d+) \} as const/.exec(real('packages/sim/src/sim-epoch.ts'))![1]);
     const w: World = mkWorld({
       playtest: `m: credits 100\ncredit ladder: ${oldC + 20} over 48 missions\ncredit ladder: FAILED — expected ${oldC}, got ${oldC + 20}\ncredits: FAILED — campaign 1 expected ${oldC}, got ${oldC + 20}\n`,
@@ -352,7 +410,7 @@ describe('closeEpoch: the bookkeeping, in order, on the real files', () => {
     expect(f('packages/sim/src/snapshot-witness.test.ts')).toContain(`// Was ${witnessOld}.`);
     expect(f('packages/sim/src/snapshot-witness.test.ts')).toContain('toBe(31337);');
     // the digest literals: both registered sites
-    expect(f('tools/src/runtime_digest_shipped.test.ts')).toContain('const DIGEST_BEFORE_E8 = 99;');
+    expect(f('tools/src/runtime_digest_shipped.test.ts')).toMatch(/const DIGEST_[A-Z0-9_]+ = 99;/);
     expect(f('tools/src/officer_save.test.ts')).toContain('.toBe(99);');
     // the credits: the two constants and a derived literal
     expect(readConstInt(f('tools/src/backtest/playtest.ts'), 'LADDER_CREDITS', 'p')).toBe(oldC + 20);
