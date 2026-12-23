@@ -8093,13 +8093,14 @@ export class ThreeRenderer implements Renderer {
         // GH-3095: what a missile throws backwards leaves its tube's rear, never the mouth: from there it would blow through the
         // tube and the crew.
         if (tubeRear !== null && layer.direction_offset_deg === 180) {
-          this.particleSystem.spawn(layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, tubeRear.level, tubeRear.up);
+          this.particleSystem.spawn(layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, tubeRear.level, tubeRear.up, true);
           continue;
         }
         // Its core stands at the mouth. A layer thrown all round (`cone_deg` 360, the default) is the dust the launch kicks up,
         // and dust is on the ground whatever the tube's height.
-        const lift = tubeRaised && (layer.cone_deg ?? 360) < 360 ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
-        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift);
+        const atMouth = tubeRaised && (layer.cone_deg ?? 360) < 360;
+        const lift = atMouth ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
+        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift, atMouth);
       }
     } else if (muzzleShown && !airLaunch) {
       // No emitter authored for this weapon class yet: the flat-colour
@@ -11378,7 +11379,7 @@ export class ThreeRenderer implements Renderer {
     const prio = em.budget_priority ?? 5;
     for (const layer of em.particles) {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
-      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, at?.level ?? 1, at?.up ?? 0);
+      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, at?.level ?? 1, at?.up ?? 0, at !== undefined);
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);

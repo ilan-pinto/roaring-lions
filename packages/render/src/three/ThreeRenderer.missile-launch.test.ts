@@ -77,7 +77,7 @@ interface Privates {
 }
 
 /** One particle layer as it was spawned: whose emitter, which layer of it, where, which way (turns), how high, how strong, how fast. */
-interface Puff { emitter: 'launch' | 'backblast'; layer: number; x: number; y: number; dir: number; lift: number; magnitude: number; speed: number }
+interface Puff { emitter: 'launch' | 'backblast'; layer: number; x: number; y: number; dir: number; lift: number; magnitude: number; speed: number; centred: boolean }
 
 /** The seated Spike team's points (GH-2955, the file not landed yet), given to today's at_team so the squad case is tested now. */
 const SEATED_SPIKE: FirePoints = { muzzle: [1.1714, 1.032, 0.4988], backblast: [-0.0243, 1.0265, 0.4966] };
@@ -133,8 +133,8 @@ async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoi
   const back = p.emitterLibrary.byName('rpg_backblast')?.particles ?? [];
   const puffs: Puff[] = [];
   vi.spyOn(p.particleSystem, 'spawn').mockImplementation(((spec: never, x: number, y: number, dir: number, magnitude: number,
-    _p: number, _l: number, _vx: number, _vy: number, _det: unknown, speed: number | undefined, lift: number | undefined) => {
-    const rest = { x, y, dir: ((dir % 1) + 1) % 1, lift: lift ?? 0, magnitude, speed: speed ?? 1 };
+    _p: number, _l: number, _vx: number, _vy: number, _det: unknown, speed: number | undefined, lift: number | undefined, centred: boolean | undefined) => {
+    const rest = { x, y, dir: ((dir % 1) + 1) % 1, lift: lift ?? 0, magnitude, speed: speed ?? 1, centred: centred === true };
     const a = launch.indexOf(spec);
     const b = back.indexOf(spec);
     if (a >= 0) puffs.push({ emitter: 'launch', layer: a, ...rest });
@@ -170,6 +170,7 @@ describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, fac
     }
     expect(launch[0].lift, 'the hot core').toBeCloseTo(mouth[2], 3);
     expect(launch[2].lift, 'the dust ring').toBe(0);
+    expect(launch.map((q) => q.centred), 'the core on the mouth, the smoke on the rear, the dust standing on the ground').toEqual([true, true, false]);
   });
 
   it('everything thrown backwards leaves the rear, once: the launch smoke and one backblast, as level as the tube is', async () => {
@@ -184,6 +185,7 @@ describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, fac
       expect(q.dir).toBeCloseTo(0.5, 6);
       expect(q.speed).toBeCloseTo(level, 3);
     }
+    expect(back.every((q) => q.centred)).toBe(true);
     for (const q of back) expect(q.magnitude, 'a soft launch: 0.7 of the RPG').toBeCloseTo(0.28, 6);
   });
 });
@@ -223,6 +225,7 @@ describe('what GH-3095 leaves alone', () => {
     expect(missiles[0].launchLiftPx).toBe(6);
     const launch = puffs.filter((q) => q.emitter === 'launch');
     expect(launch.map((q) => q.lift)).toEqual([0, 0, 0]);
+    expect(puffs.some((q) => q.centred)).toBe(false);
     expect(launch.map((q) => [q.x, q.y]), 'all three where they always were, the smoke too').toEqual(Array(3).fill([launch[0].x, launch[0].y]));
     const back = puffs.filter((q) => q.emitter === 'backblast');
     expect(back.length).toBe(layers.back);
