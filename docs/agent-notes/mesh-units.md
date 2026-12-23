@@ -1380,6 +1380,9 @@ compared byte for byte before it is written (`restProof`), and a file already th
   ground, friction once it is down, and it stops on the facet its own weight settles it on. The release moment and the lie are
   searched together for the cheapest pair; the costs are the review's list (a jolt as he lets go, a long flight, a lie far from
   his hand or near another man's, the open side of a cut sculpt showing, a lie that copies the man before).
+  The jolt is not charged where an end of the rifle stands on the ground as he lets go, and that end may be a kit part the squad
+  does not wear: the Rifle Squad's bare rifles then tip from 130 to 150 mm up (the second review: 2.4 / 3.7 / 5.1 m/s, straight
+  down, read as the landing).
 - **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
   lets go before the held rifle would be buried.
 - **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.52 / 1.60 s of 2.38, an end of the rifle at the ground), and

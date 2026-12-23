@@ -19,8 +19,8 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', falls: [['fall', 'wreck', 0]] },
-  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', falls: [['fall', 'wreck', 0]] },
+  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
 /** The ragdoll takes its start from the clip at 0.20 s: nothing may be let go before this. */
@@ -171,20 +171,25 @@ for (const team of DEAD) {
         for (const man of team.men) {
           const weapon = mesh.pieces.filter((p) => p.man === man && p.weapon && p.mesh === 'weapon');
           const gun = steel(Array.from(new Set(weapon.flatMap((p) => Array.from(p.verts)))).map(at));
+          expect(handVerts(rig, mesh, man, team.support).length, `${man}: support hand vertices`).toBeGreaterThan(20);
           expect(gun.length, `${man}: rifle vertices`).toBeGreaterThan(100);
-          const to = (other: string): number => {
+          const to = (other: string, hand: string): number => {
             let gap = Infinity;
-            for (const h of handVerts(rig, mesh, other, team.hand).map(at)) for (const g of gun) gap = Math.min(gap, len(sub(h, g)));
+            for (const h of handVerts(rig, mesh, other, hand).map(at)) for (const g of gun) gap = Math.min(gap, len(sub(h, g)));
             return gap;
           };
-          const gap = to(man);
-          for (const other of team.men) if (other !== man) expect.soft(to(other), `${man}'s rifle lies nearer ${other}'s hand (his own: ${gap.toFixed(3)} m)`).toBeGreaterThan(gap);
+          const gap = to(man, team.hand);
+          // Either hand of another man: on the first build a rifle lay at the next man's support hand.
+          for (const other of team.men) {
+            if (other === man) continue;
+            for (const hand of [team.hand, team.support]) expect.soft(to(other, hand), `${man}'s rifle lies nearer ${other}'s ${hand} (his own: ${gap.toFixed(3)} m)`).toBeGreaterThan(gap);
+          }
           expect.soft(openFromAbove(weapon.flatMap((p) => Array.from(p.tris, at))), `${man}: his rifle lies open side up`).toBeLessThan(OPEN_MAX);
           expect.soft(gap, `${man}: his hand to the rifle, m`).toBeLessThan(HAND_GAP_MAX_M);
           // And not still in it: a rifle that never left his hand reads 0 here.
           expect.soft(gap, `${man}: the rifle is still in his hand`).toBeGreaterThan(0.02);
         }
-      });
+      }, 120_000);
     }
   });
 }
