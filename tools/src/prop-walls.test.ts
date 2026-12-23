@@ -168,6 +168,7 @@ describe('no prop stands in a wall (GH-3104)', () => {
     const all = levels();
     expect(all.length).toBeGreaterThanOrEqual(62);
     let touchedToday = 0;
+    let untouchedLevels = 0;
     const bad: string[] = [];
     for (const l of all) {
       const today = propPlacements(l.input, PROP_CAP);
@@ -177,6 +178,11 @@ describe('no prop stands in a wall (GH-3104)', () => {
         if (overlaps(p, l.oracle)) touchedToday++;
         // Clear by more than the hand's width: byte for byte.
         else if (!overlaps(p, l.oracle, 0.04) && !kept.has(JSON.stringify(p))) bad.push(`${l.name}: ${p.kind} moved without cause`);
+      }
+      // A level with no conflict is placed exactly as before, in the same order.
+      if (!today.some((p) => overlaps(p, l.oracle, 0.04))) {
+        untouchedLevels++;
+        if (JSON.stringify(now) !== JSON.stringify(today)) bad.push(`${l.name}: changed with nothing in a piece`);
       }
       const was = new Set(today.map((p) => JSON.stringify(p)));
       for (const p of now) {
@@ -189,5 +195,6 @@ describe('no prop stands in a wall (GH-3104)', () => {
     expect(bad).toEqual([]);
     // Today's placement does put props in walls, so the sweep above is not of an empty set.
     expect(touchedToday).toBeGreaterThan(40);
+    expect(untouchedLevels).toBeGreaterThan(20);
   });
 });

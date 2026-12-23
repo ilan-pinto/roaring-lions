@@ -305,8 +305,13 @@ const rectOf = (s: Stand, [long, across]: readonly [number, number]): GroundRect
  * nearest clear spot, and left out when there is none. A prop that was not touching is returned as the same object.
  *
  * The new spot keeps clear of pieces, buildings, the road surface and every other prop. Ground the prop did not already
- * lie on must also not be a marker, a doorstep (the tile on a building's camera side, +x or +z) or a one-tile gap a
- * vehicle drives through.
+ * lie on must also not be a marker, a doorstep or a gap a vehicle drives through. No data holds the last two, so both
+ * are presentation choices (the factory manager accepted them on GH-3104), and nothing outside the picture reads them:
+ *
+ * - a doorstep is the tile against a building's +x or +z face. The camera only ever sees those two faces, so a door the
+ *   player can see is on one of them (`tools/building_facing.py` gates a building's front to them);
+ * - a gap a vehicle drives through is an open tile with solid ground on two opposite sides (a building, a ridge,
+ *   boulders, a low piece or the map's edge). It is one tile wide, so anything standing on it is driven through.
  */
 export function standOffPieces(input: TerrainInput, graph: RoadGraph, props: readonly Stand[], pieces: readonly GroundRect[]): Stand[] {
   const { width, height } = input;
