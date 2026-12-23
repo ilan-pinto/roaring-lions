@@ -8,11 +8,14 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import type { EmitterSpec, ParticleSpec } from '../vfx/emitters';
 import type { ParticleSystem } from '../vfx/particles';
+import type { BuildingMeshTemplate } from './units/mesh-building';
+import { MESH_SCALE } from './units/mesh-anim';
 import { ThreeRenderer } from './ThreeRenderer';
 import type { FirePoints } from './units/fire-points';
 import { parseGlbHeadless } from './units/headless-gltf';
@@ -75,6 +78,11 @@ interface Privates {
   particleSystem: ParticleSystem;
   emitterLibrary: { byName(id: string): EmitterSpec | undefined };
   flashLights: { spawn(x: number, y: number, baseY: number, spec: { intensity?: number; radius_tiles?: number }): void };
+  buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
+  fog: Uint8Array;
+  updateBuildingMeshes(): void;
+  updateCutaway(alpha: number, dtMs: number): void;
+  updateMeshUnits(alpha: number, dtMs: number): void;
 }
 
 /** One particle layer as it was spawned: whose emitter, which layer of it, where, which way (turns), how high, how strong, how fast. */
@@ -115,10 +123,19 @@ function fireEvent(shooter: number, target: number): SimEvent {
 }
 
 /** One shot of `team`, facing +x unless `facing` (turns) says otherwise, at a target on +x: the missile in flight and every particle layer of the two launch emitters. */
-async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoints; weapon?: 'atgm' | 'mortar'; facing?: number; ramp?: boolean; room?: 'seen' | 'hidden' } = {}) {
+async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoints; weapon?: 'atgm' | 'mortar'; facing?: number; ramp?: boolean; room?: 'seen' | 'hidden'; floors?: number; side?: 0 | 1; leaves?: boolean } = {}) {
   const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
-  const shooter = sim.spawn(sim.addUnitType(TYPE(team, o.weapon)), 0, fx.from(10.5), fx.from(10.5));
-  const target = sim.spawn(sim.addUnitType(TYPE('digger_crew')), 1, fx.from(16.5), fx.from(10.5));
+  // In a house of tiles 10 and 11 each way the team's own position is the middle of it, (11, 11).
+  const at = o.floors === undefined ? 10.5 : 11;
+  const side = o.side ?? 0;
+  const shooter = sim.spawn(sim.addUnitType(TYPE(team, o.weapon)), side, fx.from(at), fx.from(at));
+  const target = sim.spawn(sim.addUnitType(TYPE('digger_crew')), 1 - side, fx.from(16.5), fx.from(10.5));
+  if (o.floors !== undefined) {
+    const house = sim.addStructureType({ id: 'house', hp_per_tile: 200, height_px: 22, color: 'limestone.3', garrison_slots: 4, floors: o.floors });
+    const s = sim.addStructure(house, [10 * 24 + 10, 10 * 24 + 11, 11 * 24 + 10, 11 * 24 + 11]);
+    sim.state.garrisonedIn[shooter] = s;
+    sim.structures.occupants[s] = 1;
+  }
   sim.state.facing[shooter] = fx.from(o.facing ?? 0);
   const r = new ThreeRenderer(sim, makeOpts(o.room ? { versus: true, viewerSide: 1 } : {}));
   if (o.room) vi.spyOn(r as unknown as { isVisible(x: number, y: number): boolean }, 'isVisible').mockReturnValue(o.room === 'seen');
@@ -129,9 +146,25 @@ async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoi
   const template = buildMeshUnitTemplate(gltf, faction, `${team}.glb`, TEXTURED_INFANTRY_TYPES.has(team));
   p.meshUnitTemplates.set(team, [o.fire ? { ...template, fire: o.fire } : template]);
   r.useEmitters([fireMissile, fireMortar, rpgBackblast] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#FFB43C'));
+  if (o.floors !== undefined) {
+    // A plain box 2 tiles high, so the floor of a two-storey house is 1 tile up.
+    const root = new THREE.Group();
+    root.scale.setScalar(MESH_SCALE);
+    const wall = new THREE.MeshStandardMaterial();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6).translate(0, 3, 0), wall));
+    p.buildingMeshIdleTemplates.set('house', { root, materials: [wall], geometries: [] });
+  }
   r.snapshot();
   r.snapshot();
-  (r as unknown as { updateMeshUnits(a: number, dt: number): void }).updateMeshUnits(1, 50);
+  if (o.floors !== undefined) {
+    p.updateBuildingMeshes();
+    p.fog.fill(0);
+    for (let k = 0; k < 30; k++) {
+      p.updateMeshUnits(1, 10);
+      p.updateCutaway(1, 10);
+    }
+  }
+  p.updateMeshUnits(1, 50);
   const entity = p.meshUnitEntities.get(shooter);
   if (!entity) throw new Error(`${team}: not drawn as a mesh -- the template did not install`);
   const launch = p.emitterLibrary.byName(o.weapon === 'mortar' ? fireMortar.id : 'fire_missile')?.particles ?? [];
@@ -148,12 +181,14 @@ async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoi
   }) as never);
   const bursts: string[] = [];
   vi.spyOn(r as unknown as { spawnNamedBurst(id: string): void }, 'spawnNamedBurst').mockImplementation((id) => void bursts.push(id));
-  const lights: { intensity?: number; radius?: number }[] = [];
-  vi.spyOn(p.flashLights, 'spawn').mockImplementation((_x, _y, _b, spec) => void lights.push({ intensity: spec.intensity, radius: spec.radius_tiles }));
+  const drawn = entity.root.position.clone();
+  if (o.leaves) sim.state.garrisonedIn[shooter] = -1; // out of the house since the last frame
+  const lights: { baseY: number; intensity?: number; radius?: number }[] = [];
+  vi.spyOn(p.flashLights, 'spawn').mockImplementation((_x, _y, baseY, spec) => void lights.push({ baseY, intensity: spec.intensity, radius: spec.radius_tiles }));
   r.onEvents([fireEvent(shooter, target)]);
   const missiles = p.missileFx.missiles;
   r.dispose();
-  return { missiles, puffs, bursts, lights, entity, layers: { launch: launch.length, back: back.length } };
+  return { missiles, puffs, bursts, entity, drawn, lights, layers: { launch: launch.length, back: back.length } };
 }
 
 describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, faction, fire, mouth, liftPx, rear, jets }) => {
@@ -288,13 +323,77 @@ describe('the launch flash (GH-3095; the lead, 23 Dec: 0.3 for the NLOS, Spike a
     expect([launch[1].size, launch[2].size], 'the smoke and the dust are not the flash').toEqual([fireMissile.particles[1].size_px, fireMissile.particles[2].size_px]);
     expect(puffs.filter((q) => q.emitter === 'backblast').map((q) => q.size)).toEqual(rpgBackblast.particles.map((l) => l.size_px));
     expect([...lights].sort((a, b) => b.radius! - a.radius!), 'the launch light, then the backblast\'s, as wide as before').toEqual([
-      { intensity: expect.closeTo(want.launch, 6), radius: 3 },
-      { intensity: expect.closeTo(want.back, 6), radius: 2.5 },
+      { baseY: 0, intensity: expect.closeTo(want.launch, 6), radius: 3 },
+      { baseY: 0, intensity: expect.closeTo(want.back, 6), radius: 2.5 },
     ]);
   });
 
   it('is the missile\'s alone: the Kornet cell\'s file firing a mortar flashes as before', async () => {
     const { lights } = await shoot('atgm_cell', 'enemy', { weapon: 'mortar' });
     expect(lights.map((l) => l.intensity)).toEqual([0.9]);
+  });
+});
+
+describe('a missile fired from inside a building starts where the team is drawn (GH-3097)', () => {
+  /** One tile in lift pixels: 1 / 0.0255155. */
+  const PX = 39.1919;
+
+  it.each([[1, 0], [2, 1]])('a house of %i floor(s): the seated Spike\'s missile, core, smoke and backblast stand on floor height %f', async (floors, up) => {
+    const { missiles, puffs, drawn, lights } = await shoot('at_team', 'kdf', { fire: SEATED_SPIKE, floors });
+    expect(drawn.y, 'the team is drawn on that floor').toBeCloseTo(up, 3);
+    expect(Math.hypot(drawn.x - 11, drawn.z - 11), 'at its own place, not in the middle').toBeGreaterThan(0.2);
+    // Mouth (0.3905 ahead, 0.1663 right, 0.344 up) and rear (-0.0081, 0.1655, 0.3422), in tiles, from where it is drawn.
+    expect(missiles[0].sx).toBeCloseTo(drawn.x + 0.3905, 3);
+    expect(missiles[0].sy).toBeCloseTo(drawn.z + 0.1663, 3);
+    expect(missiles[0].launchLiftPx).toBeCloseTo((up + 0.344) * PX, 1);
+    const [core, smoke, dust] = puffs.filter((q) => q.emitter === 'launch');
+    expect([core.x, core.y, core.lift]).toEqual([expect.closeTo(drawn.x + 0.3905, 3), expect.closeTo(drawn.z + 0.1663, 3), expect.closeTo(up + 0.344, 3)]);
+    expect(dust.lift, 'the dust ring lies on the floor').toBeCloseTo(up, 3);
+    const back = puffs.filter((q) => q.emitter === 'backblast');
+    expect(back.length).toBeGreaterThan(0);
+    for (const q of [smoke, ...back]) {
+      expect([q.x, q.y, q.lift]).toEqual([expect.closeTo(drawn.x - 0.0081, 3), expect.closeTo(drawn.z + 0.1655, 3), expect.closeTo(up + 0.3422, 3)]);
+    }
+    expect(lights.length).toBe(2);
+    for (const l of lights) expect(l.baseY, 'both lights stand over the floor').toBeCloseTo(up, 3);
+  });
+
+  it('a launcher whose file measures no tube keeps its old offsets, from where it is drawn and on that floor', async () => {
+    const { missiles, puffs, drawn, lights } = await shoot('rpg_team', 'enemy', { floors: 2 });
+    expect(drawn.y).toBeCloseTo(1, 3);
+    expect(missiles[0].sx).toBeCloseTo(drawn.x + 0.4, 3);
+    expect(missiles[0].sy).toBeCloseTo(drawn.z, 3);
+    expect(missiles[0].launchLiftPx).toBeCloseTo(6 + PX, 1);
+    for (const q of puffs.filter((x) => x.emitter === 'launch')) expect([q.lift, q.centred]).toEqual([expect.closeTo(1, 3), false]);
+    const back = puffs.filter((q) => q.emitter === 'backblast');
+    expect(back.length).toBeGreaterThan(0);
+    for (const q of back) {
+      // A quarter tile behind, on the line from (11, 11) to the target at (16.5, 10.5): (-0.249, +0.0226).
+      expect(q.x).toBeCloseTo(drawn.x - 0.249, 3);
+      expect(q.y).toBeCloseTo(drawn.z + 0.0226, 3);
+      expect([q.lift, q.centred]).toEqual([expect.closeTo(1, 3), false]);
+    }
+    for (const l of lights) expect(l.baseY).toBeCloseTo(1, 3);
+  });
+
+  it('an enemy team in a building the seat does not see into still fires from the building\'s middle, on the ground', async () => {
+    const { missiles, drawn } = await shoot('at_team', 'kdf', { fire: SEATED_SPIKE, floors: 2, side: 1 });
+    expect([drawn.x, drawn.y, drawn.z]).toEqual([11, 0, 11]);
+    expect(missiles.length).toBe(1);
+    expect(missiles[0].sx).toBeCloseTo(11.3905, 3);
+    expect(missiles[0].launchLiftPx).toBeCloseTo(13.48, 1);
+  });
+
+  it('a team that has left the house since the last frame fires from where it is, not from its old room', async () => {
+    const { missiles, drawn } = await shoot('at_team', 'kdf', { fire: SEATED_SPIKE, floors: 2, leaves: true });
+    expect(drawn.y).toBeCloseTo(1, 3);
+    expect(missiles[0].sx).toBeCloseTo(11.3905, 3);
+    expect(missiles[0].launchLiftPx).toBeCloseTo(13.48, 1);
+  });
+
+  it('a mortar in the same house is as it was', async () => {
+    const { bursts, puffs } = await shoot('mortar_crew', 'enemy', { weapon: 'mortar', floors: 2 });
+    expect(bursts).toEqual(['mortar_base_dust']);
+    for (const q of puffs) expect(q.lift).toBe(0);
   });
 });

@@ -1,0 +1,6 @@
+{
+  "$comment": "Proposed by the GH-3097 build for the lead to reword or drop; the PR is parked until after the release.",
+  "units": [],
+  "rules": [],
+  "fixes": ["Anti-tank teams firing from inside a building launch the missile from where they stand, on their floor."]
+}
