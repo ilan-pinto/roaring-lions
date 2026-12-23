@@ -38,6 +38,7 @@
     "construct",
     "repair"
   ],
+  "breach_time_s": 7,
   "weapons": [
     {
       "id": "carbines",

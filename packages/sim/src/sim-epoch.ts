@@ -143,6 +143,10 @@
 // refuses every epoch-10 save as `older_version`, and epoch 10 ships with the promotion before this lands: the epoch moves to 11. No existing pin moved: a world
 // takes the order only when built with the `breach` option, which no shipped world, room or other golden world sets, and every new read is behind `breachLive`.
 // The two old mission saves were re-made and read the epoch-10 pair's hashes.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3177059086 } as const;
+// Epoch 11, fingerprint 2823845051: the demo squad's breach clock is 7 seconds (GH-3031; the lead's ruling of 23 Dec 2026), authored as `breach_time_s`
+// in `data/units/kdf/demo_squad.json`; the Breach Team authors none and keeps `BREACH_SECONDS`, 5. One data line. No pin, snapshot row or `tuning.ts` export
+// moved: the field is read only by a unit on a breach (`breachLive`), which no shipped world takes, and epoch 11 has not shipped, so no save was made
+// under the old number: the epoch stays 11 and the fingerprint follows the data.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2823845051 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

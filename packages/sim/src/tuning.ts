@@ -724,5 +724,6 @@ export const DEFUSE_RANGE_SQ = 65536; // 1.0
 /** Seconds of held station to blow a breach when a `breach` unit's type authors no `breach_time_s`. The lead's ruling of
  *  22 Dec 2026: 5, not the design's 3 for the Breach Team. Measured over 20 seeds an arm: at 3 s a house watched by a second
  *  squad still fell to the team in 20 of 20 in five of six placements; at 5 s in 0 to 2 of 20 in four of them. An unwatched
- *  house behind smoke is 20 of 20 at either. A plain number of seconds, as DEFUSE_SECONDS: converted to ticks at load. */
+ *  house behind smoke is 20 of 20 at either. A plain number of seconds, as DEFUSE_SECONDS: converted to ticks at load.
+ *  The demo squad authors 7 in its own file (the lead's ruling of 23 Dec 2026); the Breach Team authors none and takes this. */
 export const BREACH_SECONDS = 5;
