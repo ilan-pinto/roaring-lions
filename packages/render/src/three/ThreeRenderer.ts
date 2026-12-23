@@ -16841,7 +16841,7 @@ export class ThreeRenderer implements Renderer {
       const ringHex = i === groupPrimary ? primaryRingHex(this.opts.teamColors[ringSlot]) : this.opts.teamColors[ringSlot];
       if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex, 0, false, this.selectedRingGain))) {
         const ringCenter = billboardPoint(anchor, 0, -2);
-        this.overlayBatch.ellipseRing(ringCenter, r + 7, (r + 7) / 2, 2, ringHex, 1);
+        this.overlayBatch.ellipseRing(ringCenter, r + 7, (r + 7) / 2, 2, ringHex, 1, undefined, this.selectedRingGain); // on a roof too, or a squad in a house reads dimmer at dusk
       }
 
       // Control-group badge: a disc in the group's colour with its numeral

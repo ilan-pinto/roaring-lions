@@ -692,7 +692,7 @@ describe('the selected ring has one colour (VR-34)', () => {
     expect(at).toBeGreaterThan(0);
     const block = tr.slice(at, tr.indexOf('}', at));
     const fallback = /ellipseRing\(ringCenter,[^;]*\);/.exec(block)?.[0] ?? '';
-    expect(fallback).toMatch(/,\s*ringHex,\s*1\);$/);
+    expect(fallback).toMatch(/,\s*ringHex,\s*1,\s*undefined,\s*this\.selectedRingGain\);$/); // and the same dusk gain (GH-2846)
   });
 });
 

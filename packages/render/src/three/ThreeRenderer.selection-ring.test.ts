@@ -393,6 +393,25 @@ describe('command rings (GH-2846)', () => {
     expect(w.pushed.map((p) => [...p.color])).toEqual([cachedHexToLinear(TEAM[0]).map((v) => v * 1.8)]);
     expect(w.amber.map((r) => r.p.color)).toEqual([cachedHexToLinear(AMBER)]);
   });
+  it('a selected unit in a building takes the same gain on its roof ring, in the colour that is drawn', () => {
+    const w = withTeam();
+    w.renderer.selection = [w.inside];
+    // Vertices of the overlay soup in the team colour, plain and at 1.8 times (other marks share the soup).
+    const [r, g, b] = cachedHexToLinear(TEAM[0]);
+    const inColour = (k: number): number => {
+      const { colors: c, count } = (w.priv.overlayBatch as unknown as { soup: { colors: Float32Array; count: number } }).soup;
+      let n = 0;
+      for (let i = 0; i < count * 3; i += 3) if ([r, g, b].every((v, ch) => c[i + ch] === Math.fround(v * k))) n++;
+      return n;
+    };
+    w.frame();
+    expect(w.ellipse).toHaveBeenCalledTimes(1);
+    const plain = inColour(1);
+    expect([plain > 0, inColour(1.8)]).toEqual([true, 0]);
+    w.renderer.debugSetSelectedRingGain(1.8);
+    w.frame();
+    expect([inColour(1), inColour(1.8)]).toEqual([0, plain]);
+  });
   it('a selected unit keeps its selected ring, one in a building gets none, and nobody is lifted without an officer', () => {
     const w = withTeam();
     w.renderer.selection = [w.a];

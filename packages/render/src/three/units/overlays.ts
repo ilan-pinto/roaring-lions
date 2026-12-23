@@ -746,9 +746,12 @@ export class OverlayBatch {
     strokeWidthPx: number,
     colorHex: string,
     alpha: number,
-    segments: number = OVERLAY_RING_SEGMENTS
+    segments: number = OVERLAY_RING_SEGMENTS,
+    /** On the colour, as the ground rings' dusk gain is (GH-2846). At 1 the cached tuple goes in untouched. */
+    gain: number = 1
   ): void {
-    pushEllipseRingPx(this.soup, anchor, rightR, upR, strokeWidthPx, cachedHexToLinear(colorHex), alpha, segments);
+    const c = cachedHexToLinear(colorHex);
+    pushEllipseRingPx(this.soup, anchor, rightR, upR, strokeWidthPx, gain === 1 ? c : [c[0] * gain, c[1] * gain, c[2] * gain], alpha, segments);
   }
 
   /** A filled band between two concentric ellipses -- the range envelope's
