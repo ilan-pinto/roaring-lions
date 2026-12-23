@@ -114,7 +114,7 @@ interface World {
   sim: Sim;
   r: ThreeRenderer;
   priv: Private;
-  /** A north-south fence run of three, and a lone east-west pair. */
+  /** A north-south run of three, and a lone east-west pair. The type is `wall`: a fence is cut, not grown in (GH-3002). */
   ns: number[];
   ew: number[];
   posts: number[];
@@ -124,7 +124,7 @@ interface World {
 function build(register = true): World {
   const sim = new Sim({ seed: 1, width: 12, height: 12, capacity: 1 });
   const w = sim.width;
-  const fence = sim.addStructureType({ id: 'fence', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true });
+  const fence = sim.addStructureType({ id: 'wall', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true });
   const post = sim.addStructureType({ id: 'sandbag_post', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true });
   const shanty = sim.addStructureType({ id: 'shanty', hp_per_tile: 80, height_px: 11, color: 'dust.1' });
   const ns = [0, 1, 2].map((i) => sim.addStructure(fence, [3 + (2 + i) * w]));
@@ -133,12 +133,12 @@ function build(register = true): World {
   const sh = sim.addStructure(shanty, [1 + 9 * w]);
   const r = new ThreeRenderer(sim, makeOpts());
   const priv = r as unknown as Private;
-  for (const id of ['fence', 'sandbag_post', 'shanty']) {
+  for (const id of ['wall', 'sandbag_post', 'shanty']) {
     priv.buildingMeshIdleTemplates.set(id, realTemplate());
     priv.buildingMeshWreckTemplates.set(id, realTemplate());
   }
   if (register) {
-    for (const id of ['fence', 'sandbag_post']) {
+    for (const id of ['wall', 'sandbag_post']) {
       priv.structureInstances.setIdleTemplate(id, priv.buildingMeshIdleTemplates.get(id)!);
       priv.structureInstances.setWreckTemplate(id, priv.buildingMeshWreckTemplates.get(id)!);
     }
@@ -178,14 +178,14 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
   it('chunks walls 16 tiles on a 48x48 map and 32 above it, through the renderer\'s own constructor', () => {
     const meshesOn = (size: number): number => {
       const sim = new Sim({ seed: 1, width: size, height: size, capacity: 1 });
-      const fence = sim.addStructureType({ id: 'fence', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true });
+      const fence = sim.addStructureType({ id: 'wall', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true });
       for (const x of [1, 20, 33]) sim.addStructure(fence, [x + 2 * size]);
       const r = new ThreeRenderer(sim, makeOpts());
       const priv = r as unknown as Private;
-      priv.buildingMeshIdleTemplates.set('fence', realTemplate());
-      priv.buildingMeshWreckTemplates.set('fence', realTemplate());
-      priv.structureInstances.setIdleTemplate('fence', priv.buildingMeshIdleTemplates.get('fence')!);
-      priv.structureInstances.setWreckTemplate('fence', priv.buildingMeshWreckTemplates.get('fence')!);
+      priv.buildingMeshIdleTemplates.set('wall', realTemplate());
+      priv.buildingMeshWreckTemplates.set('wall', realTemplate());
+      priv.structureInstances.setIdleTemplate('wall', priv.buildingMeshIdleTemplates.get('wall')!);
+      priv.structureInstances.setWreckTemplate('wall', priv.buildingMeshWreckTemplates.get('wall')!);
       priv.updateBuildingMeshes();
       return priv.structureInstances.meshes().length;
     };
@@ -215,7 +215,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     priv.updateBuildingMeshes();
     // Every instance of the `wall` mesh of both types (a post has its own template).
     const geoOf = (id: string): THREE.BufferGeometry => (priv.buildingMeshIdleTemplates.get(id)!.root.getObjectByName('wall') as THREE.Mesh).geometry;
-    const mats = [...instancesOf(priv, geoOf('fence')), ...instancesOf(priv, geoOf('sandbag_post'))];
+    const mats = [...instancesOf(priv, geoOf('wall')), ...instancesOf(priv, geoOf('sandbag_post'))];
     expect(mats.length).toBe(ns.length + ew.length + posts.length);
     const all = [...ns, ...ew, ...posts];
     // Clones for the same tiles (the A/B switch is the oracle).
@@ -241,7 +241,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
       expect(priv.buildingMeshIdleEntities.has(s), `clone ${s} survived the switch back`).toBe(false);
       expect(priv.structureInstances.hasIdle(s)).toBe(true);
     }
-    expect(instancesOf(priv, geoOf('fence')).length + instancesOf(priv, geoOf('sandbag_post')).length).toBe(all.length);
+    expect(instancesOf(priv, geoOf('wall')).length + instancesOf(priv, geoOf('sandbag_post')).length).toBe(all.length);
   });
 
   it('keeps the run facing as the structure instances report it', () => {
@@ -254,8 +254,8 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
   it('a destroyed tile is gone from the standing set and drawn once in the wreck set, same place and facing', () => {
     const { sim, priv, ns } = build();
     priv.updateBuildingMeshes();
-    const wall = (priv.buildingMeshIdleTemplates.get('fence')!.root.getObjectByName('wall') as THREE.Mesh).geometry;
-    const idleMat = priv.buildingMeshIdleTemplates.get('fence')!.root.getObjectByName('wall') as THREE.Mesh;
+    const wall = (priv.buildingMeshIdleTemplates.get('wall')!.root.getObjectByName('wall') as THREE.Mesh).geometry;
+    const idleMat = priv.buildingMeshIdleTemplates.get('wall')!.root.getObjectByName('wall') as THREE.Mesh;
     const before = instancesOf(priv, wall, idleMat.material as THREE.Material);
     expect(before.length).toBe(5);
     const victim = ns[1];
@@ -265,7 +265,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     expect(priv.structureInstances.hasWreck(victim)).toBe(true);
     // 4 standing tiles remain in the standing wall set; the wreck set holds the one that fell.
     const standing = instancesOf(priv, wall, idleMat.material as THREE.Material);
-    const wreckMesh = priv.structureInstances.meshes().find((m) => m.count === 1 && m.material === (priv.buildingMeshWreckTemplates.get('fence')!.root.getObjectByName('wall') as THREE.Mesh).material);
+    const wreckMesh = priv.structureInstances.meshes().find((m) => m.count === 1 && m.material === (priv.buildingMeshWreckTemplates.get('wall')!.root.getObjectByName('wall') as THREE.Mesh).material);
     expect(wreckMesh).toBeDefined();
     expect(standing.length).toBe(4);
     // No standing instance sits where the wreck does.
@@ -286,7 +286,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     priv.updateBuildingMeshes();
     sim.structures.alive[ns[0]] = 0;
     priv.updateBuildingMeshes();
-    const wreckWall = priv.buildingMeshWreckTemplates.get('fence')!.root.getObjectByName('wall') as THREE.Mesh;
+    const wreckWall = priv.buildingMeshWreckTemplates.get('wall')!.root.getObjectByName('wall') as THREE.Mesh;
     const set = priv.structureInstances.meshes().find((m) => m.count === 1 && m.material === wreckWall.material)!;
     const height = (): number => new THREE.Vector3().setFromMatrixColumn(matrixOf(set, 0), 1).length();
     const width = (): number => new THREE.Vector3().setFromMatrixColumn(matrixOf(set, 0), 0).length();
@@ -317,11 +317,11 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     priv.refreshBuildingDamage(ns[0]);
     expect(priv.buildingDamageBand.get(ns[0])).toBe(3);
     expect(priv.structureInstances.stateOf(ns[0])).toBe(3);
-    const scarred = priv.structureInstances.meshes().filter((m) => m.count === 1 && m.material !== priv.buildingMeshIdleTemplates.get('fence')!.materials[0] && m.material !== priv.buildingMeshWreckTemplates.get('fence')!.materials[0]);
+    const scarred = priv.structureInstances.meshes().filter((m) => m.count === 1 && m.material !== priv.buildingMeshIdleTemplates.get('wall')!.materials[0] && m.material !== priv.buildingMeshWreckTemplates.get('wall')!.materials[0]);
     expect(scarred.length).toBe(2);
     expect((scarred[0].material as THREE.MeshStandardMaterial).roughness).toBeGreaterThan(0.6);
     // The other fence tiles stayed where they were.
-    const wall = (priv.buildingMeshIdleTemplates.get('fence')!.root.getObjectByName('wall') as THREE.Mesh);
+    const wall = (priv.buildingMeshIdleTemplates.get('wall')!.root.getObjectByName('wall') as THREE.Mesh);
     expect(instancesOf(priv, wall.geometry, wall.material as THREE.Material).length).toBe(4);
     // Back to a clean band (a repair): the tile returns to the clean set.
     sim.structures.hp[ns[0]] = hpMax;
@@ -345,7 +345,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     expect(priv.buildingDamageBand.get(ns[0])).toBe(3);
     r.debugPerTileInstancing(false);
     priv.updateBuildingMeshes();
-    const base = priv.buildingMeshIdleTemplates.get('fence')!.materials[0];
+    const base = priv.buildingMeshIdleTemplates.get('wall')!.materials[0];
     const mats: THREE.Material[] = [];
     priv.buildingMeshIdleEntities.get(ns[0])!.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) mats.push((o as THREE.Mesh).material as THREE.Material);
@@ -371,7 +371,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
   it('a killed tile holds its standing mesh under the collapse shroud, as a clone does', () => {
     const { priv, ns } = build();
     // The measured bounds a loaded type has: the shroud is sized from them and holds only where it can.
-    priv.buildingMeshBounds.set('fence', new THREE.Vector3(1, 0.3, 0.2));
+    priv.buildingMeshBounds.set('wall', new THREE.Vector3(1, 0.3, 0.2));
     priv.updateBuildingMeshes();
     priv.beginCollapseShroud(ns[0], 3.5, 2.5);
     expect(priv.buildingMeshSwapHold.has(ns[0])).toBe(true);
@@ -379,7 +379,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
 
   it('keeps the clone path for a type with a construction mesh (a clip plane cannot be instanced)', () => {
     const { priv, ns } = build();
-    priv.buildingMeshConstructionTemplates.set('fence', realTemplate());
+    priv.buildingMeshConstructionTemplates.set('wall', realTemplate());
     // `perTileInstanced` consults the construction map: the type stands up as clones.
     priv.updateBuildingMeshes();
     // construction template present and progress is full (ONE): standing clone path.
@@ -519,7 +519,7 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     for (let i = 0; i < 12; i++) added.push(sim.addStructure(fenceType, [i + 11 * sim.width]));
     priv.updateBuildingMeshes();
     for (const s of added) expect(priv.structureInstances.hasIdle(s), `tile ${s}`).toBe(true);
-    const wall = (priv.buildingMeshIdleTemplates.get('fence')!.root.getObjectByName('wall') as THREE.Mesh);
+    const wall = (priv.buildingMeshIdleTemplates.get('wall')!.root.getObjectByName('wall') as THREE.Mesh);
     expect(instancesOf(priv, wall.geometry, wall.material as THREE.Material).length).toBe(5 + 12);
   });
 
@@ -533,8 +533,8 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
       return g;
     });
     const lod: BuildingMeshTemplate = { root: base.root, materials: base.materials, geometries: geos };
-    expect(priv.structureInstances.setIdleLod1('fence', lod)).toBe(true);
-    const fenceGeos = new Set(priv.buildingMeshIdleTemplates.get('fence')!.geometries);
+    expect(priv.structureInstances.setIdleLod1('wall', lod)).toBe(true);
+    const fenceGeos = new Set(priv.buildingMeshIdleTemplates.get('wall')!.geometries);
     const twinGeos = new Set(geos);
     const fenceDrawn = (): THREE.InstancedMesh[] =>
       priv.structureInstances.meshes().filter((m) => m.visible && (fenceGeos.has(m.geometry) || twinGeos.has(m.geometry)));
