@@ -1,0 +1,175 @@
+/**
+ * GH-3002: a cut barbed wire tile drops no building debris. Wire is a per-tile structure, so its death runs the whole
+ * building collapse; the design says it is "cut, not blown: no dust" (`docs/design/barriers.md`).
+ *
+ * Every structure type here is `data/structures.json`'s own row, and the chunk counts are literals. A compound wall
+ * stands in the same world as the wire, so a harness that throws nothing at all cannot pass.
+ *
+ * Harness: `ThreeRenderer.collapse-debris.test.ts`'s (an injected box template, no GLB, no GL).
+ */
+import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { Sim, type SimEvent, type StructureTypeJson } from '@lions/sim';
+import structuresJson from '../../../../data/structures.json';
+import type { RendererOptions, TerrainTones } from '../api';
+import { ThreeRenderer } from './ThreeRenderer';
+import { MESH_SCALE } from './units/mesh-anim';
+import type { BuildingMeshTemplate } from './units/mesh-building';
+import type { DebrisPool } from './units/debris-pool';
+
+vi.mock('three', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('three')>();
+  class FakeWebGLRenderer {
+    outputColorSpace = actual.SRGBColorSpace;
+    domElement: unknown = {};
+    setClearColor(): void {}
+    render(): void {}
+    getContext(): { isContextLost(): boolean } {
+      return { isContextLost: () => false };
+    }
+    forceContextLoss(): void {}
+    dispose(): void {}
+  }
+  return { ...actual, WebGLRenderer: FakeWebGLRenderer };
+});
+
+const TONES: TerrainTones = {
+  open: '#C8B494', cover: ['#8F9464', '#6E7449', '#4E5433'],
+  blocked: '#3A3C33', underBuilding: '#23241F', road: '#E6D8BE', rut: '#4E5433',
+  rock: '#8E9491', rockLit: '#F2E8D5', earth: '#6E7449', low: '#8F9464',
+  trunk: '#4E5433', trunkLit: '#8F9464', leafDark: '#333821', leafMid: '#4E5433',
+  leafLit: '#6E7449', bladeLit: '#8F9464', bladeShade: '#4E5433', spoil: '#6E7449',
+  crownRatio: 0.52, scatter: 'stone', groveFamily: 'desert_tree', haze: '#E0B87A',
+};
+
+function makeOpts(extra: Partial<RendererOptions> = {}): RendererOptions {
+  return {
+    background: '#14150F',
+    teamColors: ['#C8B494', '#6E7449', '#8E9491'],
+    hullColors: ['#8F9464', '#6E7449', '#4E5433'],
+    infantryColors: ['#8F9464', '#6E7449', '#4E5433'],
+    groupColors: ['#C8B494', '#6E7449', '#8E9491', '#3A3C33', '#E6D8BE', '#4E5433', '#8E9491', '#F2E8D5', '#6E7449'],
+    terrainTones: TONES,
+    tracerColors: ['#F2E8D5', '#E6D8BE'],
+    shellColors: ['#FFB43C', '#E8541E'],
+    flashColor: '#F2E8D5',
+    nearMissColor: '#6E7449',
+    interceptColor: '#8E9491',
+    ...extra,
+  };
+}
+
+function template(): BuildingMeshTemplate {
+  const root = new THREE.Group();
+  root.scale.setScalar(MESH_SCALE);
+  const base = new THREE.MeshStandardMaterial({ color: 0xc8b494 });
+  root.add(new THREE.Mesh(new THREE.BoxGeometry(8.1, 3, 8.1).translate(0, 1.5, 0), base));
+  return { root, materials: [base], geometries: [] };
+}
+
+interface Priv {
+  debris: DebrisPool | null;
+  collapseShrouds: { readonly liveCount: number };
+  buildingMeshSwapHold: Map<number, number>;
+  buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
+  buildingMeshWreckTemplates: Map<string, BuildingMeshTemplate>;
+  updateBuildingMeshes(): void;
+  spawnCollapseFx(id: string, ...rest: unknown[]): boolean;
+  spawnFlatFx(...args: unknown[]): void;
+  flipbook: { setAtlases(a: THREE.Texture, b: THREE.Texture): void; spawnRecipe(layers: readonly unknown[], ...rest: unknown[]): number };
+}
+
+const W = 40;
+const TYPES = structuresJson.types as unknown as Record<string, StructureTypeJson & { per_tile?: boolean }>;
+
+/** One structure of each named type, spaced apart: one tile for a per-tile type, 2x2 otherwise. */
+function world(...ids: string[]) {
+  const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
+  const placed = ids.map((id, i) => {
+    const row = TYPES[id];
+    const side = row.per_tile ? 1 : 2;
+    const tiles: number[] = [];
+    for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) tiles.push((10 + y) * W + 10 + i * 8 + x);
+    return sim.addStructure(sim.addStructureType(row), tiles);
+  });
+  const r = new ThreeRenderer(sim, makeOpts());
+  r.snapshot();
+  r.snapshot();
+  const p = r as unknown as Priv;
+  for (const id of ids) {
+    p.buildingMeshIdleTemplates.set(id, template());
+    p.buildingMeshWreckTemplates.set(id, template());
+  }
+  p.updateBuildingMeshes();
+  p.flipbook.setAtlases(new THREE.Texture(), new THREE.Texture());
+  return { sim, r, p, placed };
+}
+
+function destroy(sim: Sim, r: ThreeRenderer, s: number): void {
+  sim.debugDestroyStructure(s);
+  r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: s, by: -1 } as SimEvent]);
+}
+
+const chunks = (pool: DebrisPool): number => pool.meshes[0].count + pool.meshes[1].count + pool.meshes[2].count;
+
+describe('GH-3002: a cut wire tile drops no building debris', () => {
+  /** A wall, then the wire, in one world: what each death added. */
+  function wallThenWire(quiet = false) {
+    const { sim, r, p, placed } = world('wall', 'concertina_wire');
+    r.setQuiet(quiet);
+    const dust = vi.spyOn(p.flipbook, 'spawnRecipe');
+    const burst = vi.spyOn(p, 'spawnCollapseFx');
+    const puffs = vi.spyOn(p, 'spawnFlatFx');
+    const read = () => ({
+      chunks: chunks(p.debris!),
+      billows: dust.mock.calls.length,
+      shrouds: p.collapseShrouds.liveCount,
+      bursts: burst.mock.calls.length,
+      puffs: puffs.mock.calls.length,
+      holds: p.buildingMeshSwapHold.size,
+    });
+    const before = read();
+    destroy(sim, r, placed[0]);
+    const afterWall = read();
+    destroy(sim, r, placed[1]);
+    const afterWire = read();
+    r.dispose();
+    const added = (a: typeof before, b: typeof before) =>
+      Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v - a[k as keyof typeof a]]));
+    return { wall: added(before, afterWall), wire: added(afterWall, afterWire) };
+  }
+
+  it('control: the wall tile throws 6 chunks, dust, a shroud and its burst', () => {
+    const { wall } = wallThenWire();
+    expect(wall).toMatchObject({ chunks: 6, billows: 1, shrouds: 1, bursts: 1, holds: 1 });
+  });
+
+  it('the wire throws no chunk', () => {
+    expect(wallThenWire().wire.chunks).toBe(0);
+  });
+
+  it('a catch-up places no wire chunk at rest either', () => {
+    const { wall, wire } = wallThenWire(true);
+    expect(wall.chunks).toBe(6);
+    expect(wire.chunks).toBe(0);
+  });
+
+  it('the wire raises no dust: no billows, shroud, burst or fallback puffs, and no hold before the cut mesh', () => {
+    expect(wallThenWire().wire).toMatchObject({ billows: 0, shrouds: 0, bursts: 0, puffs: 0, holds: 0 });
+  });
+
+  const others = Object.keys(TYPES).filter((id) => id !== 'concertina_wire');
+
+  it('the list of other types is the shipped one', () => {
+    expect(TYPES.concertina_wire).toBeDefined();
+    expect(others.length).toBeGreaterThan(25);
+  });
+
+  it.each(others)('%s keeps its collapse', (id) => {
+    const { sim, r, p, placed } = world(id);
+    destroy(sim, r, placed[0]);
+    expect(chunks(p.debris!)).toBe(TYPES[id].per_tile ? 6 : 18);
+    expect(p.collapseShrouds.liveCount).toBe(1);
+    r.dispose();
+  });
+});
