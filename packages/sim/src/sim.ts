@@ -15144,8 +15144,16 @@ export class Sim {
           // mark. From then to the leg's end it is held off EVERY parked vehicle, and the count, never paid off (only
           // `last` 0 pays), runs out at `SEP_PASS_TICKS`. A range order is never held.
           const passing = last >= 2;
-          const held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
-          const round = passing || (held >= 0 && this.sepGoesRound(i, held));
+          let held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
+          let round = passing || (held >= 0 && this.sepGoesRound(i, held));
+          // A build leg ends at its work, beside the site, and the hold must not end it anywhere else: held 1.5 tiles
+          // short, the builder stood with its order kept and the work was never raised. It still goes round where it
+          // can. Where it cannot (the parked hull is not passed on the way, or the pass's count is full) the hold
+          // gives way to what there was before it: the contact stop, or the valve.
+          if (held >= 0 && this.buildSite[i] >= 0 && (!round || wait >= SEP_PASS_TICKS)) {
+            held = -1;
+            round = false;
+          }
           // Once a hull is inside on a full count (the fallback, below) the parked hull no longer counts as holding it
           // (`sepParked` skips a hull it overlaps), so B+ must not end the leg there, halfway through: it goes on to
           // its goal, where the pass-through rule refuses the end until it is clear. A count that full is a pass's:
