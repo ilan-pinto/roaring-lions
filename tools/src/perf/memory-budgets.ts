@@ -290,7 +290,7 @@ export const TAB_MARGIN = { js: 1.1, gpu: 1.05, bitmaps: 1.15, tab: 1.05 } as co
  *  the same tree reads the same bytes on every run and every machine), so it
  *  gets the smallest margin. The leak budgets are percentages of the FIRST
  *  menu reading. Budgets round UP to a whole MiB. */
-export const MARGIN = { js: 1.25, gpu: 1.15, process: 1.25, bitmaps: 1.15 } as const;
+export const MARGIN = { js: 1.25, gpu: 1.15, process: 1.25, processOff: 1.07, bitmaps: 1.15 } as const;
 
 /** A ceiling for a reading that is 0 today would be 0 x 1.15 = 0, and any one
  *  bitmap would fail it; this is the floor a bitmap ceiling is given instead. */
@@ -486,16 +486,17 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
 export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   'linux-x64-swiftshader': {
     basis: 'preview',
-    inspector: 'on',
+    inspector: 'off',
     conditions:
       'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, production bundle (vite build + vite preview) with its service worker, ' +
-      'JS/GPU/bitmaps min(dev ceiling, GH-2070 production reading of 8 Dec x margin), process PR 2913 CI n=1 x margin (lead, 22 Dec), ' +
-      'margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
-    menu: { jsTotalMiB: 64, gpuMiB: 266, processMiB: 1299, bitmapsMiB: 16 },
+      'browser driven over the DevTools protocol with the Network domain never enabled (GH-3071), ' +
+      'JS/GPU/bitmaps min(dev ceiling, GH-2070 production reading of 8 Dec x margin), process CI run 51234202386 (PR 3079, GH-3071) attempts 1-3, n=3 walks of 3 missions, x1.07; ' +
+      'JS x1.25 GPU x1.15 bitmaps x1.15; leak bounds the dev budget\'s',
+    menu: { jsTotalMiB: 64, gpuMiB: 266, processMiB: 898, bitmapsMiB: 16 },
     menuAfterJsTotalMiB: 75,
-    menuAfterProcessMiB: 1959,
-    board: { jsTotalMiB: 20, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
-    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 3037, bitmapsMiB: 148 },
+    menuAfterProcessMiB: 981,
+    board: { jsTotalMiB: 20, gpuMiB: 159, processMiB: 601, bitmapsMiB: 16 },
+    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 2004, bitmapsMiB: 148 },
     leak: MEMORY_BUDGETS['linux-x64-swiftshader'].leak,
   },
   'darwin-arm64-metal': {
@@ -513,11 +514,39 @@ export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   },
 };
 
+/**
+ * GH-3071: the production-bundle budgets of the Linux runner AS THEY WERE before the inspector was taken out: every process ceiling read with
+ * Playwright's network inspector on, so each carries about 200 MiB (after a mission) to 750 MiB (the third leave) of the browser's own copies of
+ * every download. Kept, unchanged, so that `--inspector=on` still judges the walk it was measured on and so that the comparison against the
+ * inspector-off ceilings above is a test, not a memory (`memory-budgets.test.ts`: the same injected leak, judged by both).
+ * Do not lower these: nothing gates on them in CI.
+ */
+export const PREVIEW_INSPECTOR_ON_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
+  'linux-x64-swiftshader': {
+    basis: 'preview',
+    inspector: 'on',
+    conditions:
+      'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, production bundle (vite build + vite preview) with its service worker, ' +
+      'JS/GPU/bitmaps min(dev ceiling, GH-2070 production reading of 8 Dec x margin), process PR 2913 CI n=1 x margin (lead, 22 Dec), ' +
+      'margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+    menu: { jsTotalMiB: 64, gpuMiB: 266, processMiB: 1299, bitmapsMiB: 16 },
+    menuAfterJsTotalMiB: 75,
+    menuAfterProcessMiB: 1959,
+    board: { jsTotalMiB: 20, gpuMiB: 159, processMiB: 810, bitmapsMiB: 16 },
+    mission: { jsTotalMiB: 149, gpuMiB: 1015, processMiB: 3037, bitmapsMiB: 148 },
+    leak: MEMORY_BUDGETS['linux-x64-swiftshader'].leak,
+  },
+};
+
 /** The budget for a walk made in capture environment `env` on `serve`: never one measured on the other basis. Undefined: no
  *  budget for that pair, which the gate reports as exit 3 ("nothing was judged"), never a pass. */
 export function memoryBudgetFor(env: string, serve: ServeBasis, inspector: 'on' | 'off'): MemoryBudget | undefined {
-  const b = (serve === 'preview' ? PREVIEW_MEMORY_BUDGETS : MEMORY_BUDGETS)[env];
-  return b !== undefined && b.basis === serve && b.inspector === inspector ? b : undefined;
+  const tables = serve === 'preview' ? [PREVIEW_MEMORY_BUDGETS, PREVIEW_INSPECTOR_ON_BUDGETS] : [MEMORY_BUDGETS];
+  for (const t of tables) {
+    const b = t[env];
+    if (b !== undefined && b.basis === serve && b.inspector === inspector) return b;
+  }
+  return undefined;
 }
 
 /** GH-2070, PROPOSED (the lead rules on a ceiling): SwiftShader, 1400x900 @1x, `--serve=preview` (the production bundle the desktop

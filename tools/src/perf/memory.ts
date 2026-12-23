@@ -488,7 +488,8 @@ async function main(): Promise<number> {
     if (!budget) {
       console.error(
         `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
-          `${args.desktop ? '' : ` on --serve=${args.serve}`} -- nothing was judged (exit 3).`
+          `${args.desktop ? '' : ` on --serve=${args.serve} with --inspector=${args.inspector}`} -- nothing was judged (exit 3).` +
+          (args.inspector === 'off' && !args.desktop ? ' (a budget measured with the inspector on judges only --inspector=on)' : '')
       );
       return EXIT_NO_BUDGET;
     }

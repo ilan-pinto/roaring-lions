@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gateFor, parseArgs } from './memory-args';
-import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
+import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_INSPECTOR_ON_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
 const LINUX = 'linux-x64-swiftshader';
@@ -40,7 +40,8 @@ describe('perf:memory picks its budget by --serve (GH-2905)', () => {
 
   it('the default is the production bundle, judged by the production budget', () => {
     expect(parseArgs(['--gate'], '/repo').serve).toBe('preview');
-    expect(gateFor(LINUX, parseArgs(['--gate', '--inspector=on'], '/repo'))?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
+    expect(gateFor(LINUX, parseArgs(['--gate'], '/repo'))?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
+    expect(gateFor(LINUX, parseArgs(['--gate', '--inspector=on'], '/repo'))?.conditions).toBe(PREVIEW_INSPECTOR_ON_BUDGETS[LINUX].conditions);
     expect(procFails(['--inspector=on'])).toEqual([]);
   });
   it('--serve=dev is judged by the dev-server budget, never the production one', () => {
@@ -60,12 +61,16 @@ describe('perf:memory picks its budget by --serve (GH-2905)', () => {
     expect(parseArgs(['--gate'], '/repo').inspector).toBe('off');
     expect(parseArgs(['--gate', '--inspector=on'], '/repo').inspector).toBe('on');
     expect(() => parseArgs(['--inspector=maybe'], '/repo')).toThrow(/--inspector must be on or off/);
-    for (const [serve, budgets] of [['preview', PREVIEW_MEMORY_BUDGETS], ['dev', MEMORY_BUDGETS]] as const) {
-      const b = budgets[LINUX];
-      const other = b.inspector === 'on' ? 'off' : 'on';
-      expect(gateFor(LINUX, parseArgs(['--gate', `--serve=${serve}`, `--inspector=${b.inspector}`], '/repo'))?.conditions).toBe(b.conditions);
-      expect(gateFor(LINUX, parseArgs(['--gate', `--serve=${serve}`, `--inspector=${other}`], '/repo'))).toBeUndefined();
-    }
+    const g = (extra: string[], env = LINUX) => gateFor(env, parseArgs(['--gate', ...extra], '/repo'));
+    // The Linux production walk has a budget of each kind, and they are not the same budget.
+    expect(g(['--inspector=off'])?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
+    expect(g(['--inspector=on'])?.conditions).toBe(PREVIEW_INSPECTOR_ON_BUDGETS[LINUX].conditions);
+    expect(g(['--inspector=off'])?.conditions).not.toBe(g(['--inspector=on'])?.conditions);
+    // Everything else was measured with the inspector on, so an off walk of it has no budget (exit 3), never a pass.
+    expect(g(['--serve=dev', '--inspector=on'])?.conditions).toBe(MEMORY_BUDGETS[LINUX].conditions);
+    expect(g(['--serve=dev', '--inspector=off'])).toBeUndefined();
+    expect(g(['--inspector=off'], 'darwin-arm64-metal')).toBeUndefined();
+    expect(g(['--inspector=on'], 'darwin-arm64-metal')?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'].conditions);
   });
   it('memory.ts takes its gate from gateFor and nothing else', () => {
     const src = readFileSync(join(import.meta.dirname, 'memory.ts'), 'utf8');

@@ -2081,6 +2081,41 @@ The JS and the GL ledger read the same on both to within a MiB (menu 50.3 and 24
 `--inject-leak-mib=200` read 1001.6 MiB at the menu after the mission against 798.0 without it: +203.6 MiB of process, JS 58.2 against 58.3,
 GL 242.4 against 242.4.
 
+**CI's own readings, inspector on and off (PR 3079, run 51234202386, three attempts of the `memory` job, three missions each; process total, MiB).**
+Both walks ran in each attempt, on the same runner and the same bundle. Largest, smallest and mean of each kind over the three attempts
+(menu n=6: the first menu and the one after the board; board n=3; mission n=9; menu after a leave n=9):
+
+| kind | on: min..max (mean) | off: min..max (mean, sd) | the inspector's copies, mean |
+|---|---|---|---|
+| menu | 904..1057 (965) | 766..838 (795, 24) | 170 |
+| board | 677..696 (684) | 537..561 (546, 11) | 138 |
+| mission | 2130..2532 (2357) | 1724..1873 (1788, 45) | 569 |
+| menu after a leave | 1356..1683 (1517) | 867..916 (893, 18) | 624 |
+
+The copies are not a constant: with the inspector on, the menu after the first, second and third leave read 1368, 1509, 1659 (attempt 1) while
+with it off the same three read 872, 901, 906. The game's own process total after a leave is flat across missions; the old gate's grew 150 MiB
+a leave, and its menu-after ceiling (1959) therefore had about 1,050 MiB of room over what the game itself holds. JS and the GL ledger read the
+same both ways (JS within 1 to 3 MiB, GPU to the byte), so none of their ceilings moved.
+
+The new process ceilings are each kind's largest off reading x `MARGIN.processOff` 1.07, rounded up: menu 898 (was 1299), menu after a leave 981
+(was 1959), board 601 (was 810), mission 2004 (was 3037). Only down. **Why 1.07:** leaving one attempt out and ceiling-ing from the other two's
+largest reading, the unseen attempt's largest read at most 1.038 over it (menu 1.037, board 1.038, mission 1.020, menu after 1.010), so 1.07 is
+1.9 times the worst run-to-run excess seen, and each ceiling sits 7% above the largest of its nine readings. On a normal fit each ceiling is
+4.4 to 5.1 standard deviations over its kind's mean, about 1 reading in 100,000 per kind; with n=9 and tails that are probably fatter, plan on
+a red by chance in the low hundreds of runs, not millions, and read a single red against the three previous attempts before acting. A tighter
+margin (1.05) would catch a 100 MiB leak on every baseline but leaves 1.4 times the worst excess for the menu and board; 1.10 is safer against
+chance and misses a 100 MiB leak on 7 baselines in 9. The forced garbage collection before every reading is already in the walk (the JS ledger
+is collected twice); the run-to-run spread is in native memory, which a collection does not move.
+
+**What the new gate catches that the old one does not.** A leak that survives a mission's leave adds its size to the menu-after reading:
+- today's gate (inspector on, ceiling 1959) misses a leak of up to 299 MiB on the third leave's reading (1659.4 + 299 = 1958.4), and up to about 600 on the first;
+- the new gate (ceiling 981) is red on every baseline from +115 MiB, on six of the nine baseline readings at +100 MiB (the other three read 867 to 872) and on the highest from +66 MiB.
+
+`memory-budgets.test.ts` holds both as literals (attempt 1's readings, plus an injected 125 MiB: the old budget passes it, the new one reports
+`menu after a: all Chromium processes 1031.0 MiB <= 981`), and a one-line mutation of either ceiling turns it red. A leak that exists only
+inside a mission (gone at the leave) is judged by the mission ceiling, 2004, which a 100 MiB leak does not cross: the leave is what this gate
+sees.
+
 ### The CI gate
 
 **Since GH-2905 (21 Dec 2026) the gate walks the production bundle.** The job
