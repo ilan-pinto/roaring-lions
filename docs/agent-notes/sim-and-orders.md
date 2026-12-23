@@ -710,8 +710,12 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   target-motion test and the shooter stance for up to `dress_s` (3 s) per checkpoint. That matches the sim's existing
   short-halt pricing (a unit that has just stopped is still priced as moving for a short while).
 - **Follow-ups** (marked DONE as each lands):
-  - M-3: a halted row's OUT member, medic or aircraft returns to the pre-halt checkpoint slot. `fmHome` should be
-    re-stamped to the member's position when the halt runs. Needs a re-pin and a re-read of the medic probe.
+  - M-3 (DONE, GH-2323): the halt drill re-stamps `fmHome` to where each OUT member stands. An aircraft that answers
+    the halt's own call is stamped there too (`fmCallAircraft(..., halted)`), not at the march slot it was bound for.
+    A halted row's called member now comes home to where the halt stopped the row. The golden hash and every witness
+    row are unchanged. `pnpm formations:probe -- --probe=medic` (60 seeds) prints byte-identical output on dev and
+    the branch: no medic in it gets home within the 220 s game. Two `formation-calls.test.ts` cases that pinned
+    the old home were re-pinned.
   - M-5 (DONE, GH-2297): `fmCanBeCalled` leaves a mobility-killed aircraft out, so it is neither `could` nor an
     answerer. An air hull's mobility kill is permanent (the field fix and every aura skip air), so the row latches
     `fgCalled` 2. Before, a downed strike helicopter in a Column was SENT on the sortie (`fgCalled` 1, duty OUT, a
