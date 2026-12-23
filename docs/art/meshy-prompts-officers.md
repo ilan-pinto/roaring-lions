@@ -142,17 +142,17 @@ flags, patches, text or markings of any kind.
    `pnpm typecheck`; `pnpm lint`.
 5. Provenance in `docs/ASSET_PROVENANCE.md`; one commit per unit; push.
 
-## Result (2026-09-30, measured on the shipped bytes)
+## Result (measured again on the shipped bytes 2026-12-23, after the GH-2841 rework)
 
 | unit | credits | task ids (preview / refine / remesh) | tris | fill @ 64 px | nearest IoU (limit 0.88) | file |
 |---|---|---|---|---|---|---|
-| `officer_infantry` | 35 | `01a0f33e-aa5b…` / `01a0f33f-9c56…` / `01a0f342-783f…` | 7,429 | 0.096 | 0.589 vs `officer_engineer` | `art/meshes/officer_infantry.glb`, 1.15 MiB (0.48 encoded) |
-| `officer_fires` | 35 | `01a0f341-6d50…` / `01a0f342-41c0…` / `01a0f344-2e47…` | 7,292 | 0.091 | 0.517 vs `digger_crew` | `art/meshes/officer_fires.glb`, 1.13 MiB (0.47) |
-| `officer_engineer` | 35 | `01a0f341-6e1f…` / `01a0f342-49ef…` / `01a0f344-2e90…` | 7,521 | 0.103 | 0.589 vs `officer_infantry` | `art/meshes/officer_engineer.glb`, 1.18 MiB (0.47) |
-| `officer_armour` | 0 | none (Blender variant) | 8,610 | 0.134 | 0.556 vs `scout_shachaf`; 0.525 vs `mbt_lavi` (R8) | `art/meshes/vehicles/officer_armour.glb`, 2.72 MiB (2.38) |
+| `officer_infantry` | 35 | `01a0f33e-aa5b…` / `01a0f33f-9c56…` / `01a0f342-783f…` | 7,929 | 0.099 | 0.446 vs `inf_medic_squad` | `art/meshes/officer_infantry.glb`, 1.95 MiB (1.23 encoded) |
+| `officer_fires` | 35 | `01a0f341-6d50…` / `01a0f342-41c0…` / `01a0f344-2e47…` | 9,655 | 0.094 | 0.463 vs `recon_zikit` | `art/meshes/officer_fires.glb`, 2.18 MiB (1.30) |
+| `officer_engineer` | 35 | `01a0f341-6e1f…` / `01a0f342-49ef…` / `01a0f344-2e90…` | 7,515 | 0.083 | 0.446 vs `mortar_crew` | `art/meshes/officer_engineer.glb`, 1.81 MiB (1.11) |
+| `officer_armour` | 0 | none (Blender variant) | 8,610 (and 8,627 in its wreck) | 0.134 | 0.695 vs `spg_cluster`; 0.525 vs `mbt_lavi` (R8) | `art/meshes/vehicles/officer_armour.glb`, 3.12 MiB (2.44) |
 | **total** | **105** of 155 planned (310 cap); ledger 175 = B0b's 70 + these 105 | | | | | |
 
-`pnpm validate:meshes`: *mesh gate passed: 57 mesh unit(s) rendered and checked against
+On 2026-09-30, `pnpm validate:meshes`: *mesh gate passed: 57 mesh unit(s) rendered and checked against
 38 sprite unit(s)*; the four are on the `NOT palette-checked` line (bakes). No re-roll was
 needed; the two deviations Meshy made (Sagi's helmet and rifle-across-the-chest instead of
 the A-pose; a sleeve badge on every figure) were absorbed in the importer. Captures at
