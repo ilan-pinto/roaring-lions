@@ -1282,11 +1282,13 @@ describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
 // nothing: a change to it moved no golden. This 1,200-tick world reaches it with each kind of round: an RPG's direct hit, a loitering
 // munition's strike and a cluster burst each drop men as wounded bodies, and that same round's splash kills some of them on the tick
 // they fell. The test asserts each of those happened, by weapon, so a change that quietly stops one fails here and not only on the
-// number. GH-2946 (men a round wounds survive that same round) moves this pin on purpose, and its expected counts with it.
+// number. GH-2946 (men a round wounds survive that same round) moved this pin on purpose, and its expected counts with it.
 
-// SPLASH_WOUNDED_PIN: born 2026-12-22 (GH-2973), read from the first run of 1,200 ticks. It moves when what a splash reaches changes, or a wound
-// rule; say why in the commit that moves it.
-const SPLASH_WOUNDED_PIN = 653253902;
+// SPLASH_WOUNDED_PIN: born 2026-12-22 (GH-2973) at 653253902, read from the first run of 1,200 ticks. It moves when what a splash reaches changes, or a wound
+// rule; say why in the commit that moves it. MOVED 2026-12-22 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
+// 1730017319: the rocket's hit, the drone's strike and the cluster's burst no longer kill the men they drop on the tick they fall, so the
+// replay forks from the first such round (the rocket's, tick 241). The three counts below went from 1, 4 and 2 same-round kills to none.
+const SPLASH_WOUNDED_PIN = 1730017319;
 
 describe('determinism of a splash on men who can be wounded (1,200-tick replay, GH-2973)', () => {
   it('two runs from the seed agree, and every kind of round drops men whom its own splash then reaches', () => {
@@ -1298,12 +1300,14 @@ describe('determinism of a splash on men who can be wounded (1,200-tick replay, 
     // The last man each drops, by tick: the cluster's burst lands at 813, so the run leaves 387 ticks of margin past it for a
     // change that only delays a round. Past that margin, re-scan the seed (the helper says how) rather than loosen a count.
     expect(a.lastDown).toEqual({ '3': 743, '4': 813, '5': 185 });
-    // Killed by a splash on the tick they fell, by whose: the rocket's own hit 1, the drone's strike 4, and 2 by a later bomblet
-    // of the burst that dropped them (a bomblet never reaches the man it drops itself: it reads the count once). This is the path.
-    expect(a.sameTickSplash).toEqual({ sw_warhead: 4, sw_rocket: 1, sw_dpicm: 2 });
-    expect(a.otherShooterSplash).toBe(0); // every same-tick kill is by the shooter that dropped the man
-    // A later round still reaches a body (1), and the man already lying wounded before any round is killed by the rocket's splash.
-    expect(a.laterSplash).toBe(1);
+    // Killed by a splash on the tick they fell, by whose. Before GH-2946: the rocket's own hit 1, the drone's strike 4, and 2 by a later
+    // bomblet of the burst that dropped them. Now none: a round's splash, a kamikaze's and a whole salvo of bomblets are bounded to the men
+    // who stood there before the round (each mutation of those bounds turns this red). This is the path.
+    expect(a.sameTickSplash).toEqual({});
+    expect(a.otherShooterSplash).toBe(0); // and no other shooter's round lands on the very tick a man fell
+    // A later round still reaches a body: 6 of the 8 men dropped are killed by a splash on a later tick (the shooters keep firing at
+    // the squads); the other 2 are not killed by a splash. Before GH-2946 it was 1 later kill, the other 7 having died the tick they fell.
+    expect(a.laterSplash).toBe(6);
     expect(a.earlierBody).toBe('splash sw_rocket');
   });
 

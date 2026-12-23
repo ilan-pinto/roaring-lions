@@ -163,6 +163,11 @@
 // play, but main ships epoch 9 and S2's bump to 10 is unshipped: every save from before this change is already refused, so the epoch stays
 // 10 (one bump per promotion, the lead, 14 Dec).
 // Epoch 10, fingerprint 2128906349: GH-10 (the ordered repair, S1 to S4) merged onto the GH-7 devices, the GH-298 officers and SPLASH_WOUNDED_PIN: the pin list is larger, and the repair rows follow the officer rows in the snapshot schema.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2128906349 } as const;
+// Epoch 11, fingerprint 625019099: men a round wounds survive that same round (GH-2946, the lead's ruling of 22 Dec: the device rule of GH-2935 applies to
+// every round). A direct hit's splash, a kamikaze's and a whole salvo of bomblets (one salvo is one round) read `count` before the direct damage
+// or the first bomblet, so the bodies they drop are no longer inside their own blast. That changes what a mission plays out to, so a save made at
+// epoch 10 is refused. It MOVED `SPLASH_WOUNDED_PIN` (653253902 -> 1730017319) and no other pin; the snapshot rows are unchanged.
+// Epoch 11, fingerprint 695050858: REHEARSAL: GH-2946 (epoch 11, 625019099 on its own branch) merged onto GH-10, the officers and the devices; the pin list and the tuning exports are the union.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 695050858 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
