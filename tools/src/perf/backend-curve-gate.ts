@@ -98,6 +98,15 @@
 //   lookup a draw, so its frame times are not the curve's)
 //   [--map64] (GH-2766, REPORT-ONLY: every page builds its world on the bigger-maps spike's 64x64 scratch map,
 //   `map64-spike-map.ts`, and the census prints the gate's reading without judging it; refused with `--gate`)
+//   [--pixel-budget=preset,off] [--passes-at=300] [--pass-rounds=6] [--burn-pass=<Pass>:<ms>]
+//
+// GH-2069 (Performance C5):
+// - `--pixel-budget` runs each page under the preset's own pixel budget (`preset`, the default: `three/pixel-budget.ts`) or
+//   with it switched off (`off`: `maxPixelRatio` = `PIXEL_RATIO_CAP`, the ratio every preset drew at before GH-2069). Both
+//   in one list interleave the arms page by page, so a before/after reads one tree, one browser, one load.
+// - `--passes-at=<target>` adds the post chain's per-pass breakdown (`measurePasses`) at that checkpoint.
+// - `--burn-pass=<Pass>:<ms>` is its falsification: a busy-wait inside that pass's `render()`. Only that pass's arm and
+//   `-post` may move by about `ms`; if another arm moves, the breakdown is attributing cost to the wrong pass.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -113,6 +122,7 @@ import { formatLongFrames, wreckFrameCompiles } from './long-frames';
 import { claimPortOrAttach } from '../ui-review/port';
 import { gpuLaunchArgs, resolveGpuBackend, type GpuBackend } from '../ui-review/gpu';
 import { ensureDevServer, stopDevServer } from '../golden-diff/browser';
+import { PIXEL_RATIO_CAP } from '../../../packages/render/src/three/pixel-budget';
 
 const TAG = 'backend-curve-gate';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -150,7 +160,14 @@ interface Args {
   traceDrawStates: boolean;
   /** GH-2766: build every page's world on the 64x64 scratch map (`BenchOptions.map64`); report only. */
   map64: boolean;
+  budgets: readonly PixelBudgetArm[];
+  passesAt: number | undefined;
+  passRounds: number | undefined;
+  burnPass: { pass: string; ms: number } | undefined;
 }
+
+/** GH-2069: a page under the preset's pixel budget, or with it off (the pre-GH-2069 ratio). */
+type PixelBudgetArm = 'preset' | 'off';
 
 function parseList<T>(raw: string | undefined, fallback: readonly T[], parse: (s: string) => T): readonly T[] {
   if (raw === undefined || raw === 'true') return fallback;
@@ -193,6 +210,27 @@ function parseArgs(argv: readonly string[]): Args {
   if (frames !== undefined && !(Number.isInteger(frames) && frames >= 1)) throw new Error(`${TAG}: --frames "${framesRaw}" is not a positive integer`);
   if (gate && (only.size !== 1 || !only.has('census'))) throw new Error(`${TAG}: --gate judges the census alone: pass --only=census`);
   if (gate && flags.has('map64')) throw new Error(`${TAG}: --map64 is report-only: the census budget is the 48x48 world's, so it never runs with --gate`);
+  const budgets = parseList<PixelBudgetArm>(flags.get('pixel-budget'), ['preset'], (b) => {
+    if (b !== 'preset' && b !== 'off') throw new Error(`${TAG}: --pixel-budget "${b}" (known: preset, off)`);
+    return b;
+  });
+  const intFlag = (k: string): number | undefined => {
+    const raw = flags.get(k);
+    if (raw === undefined) return undefined;
+    const n = Number(raw);
+    if (!(Number.isInteger(n) && n >= 1)) throw new Error(`${TAG}: --${k} "${raw}" is not a positive integer`);
+    return n;
+  };
+  const burnRaw = flags.get('burn-pass');
+  let burnPass: { pass: string; ms: number } | undefined;
+  if (burnRaw !== undefined) {
+    const [pass, msRaw] = burnRaw.split(':');
+    const ms = Number(msRaw);
+    if (!pass || !(ms > 0)) throw new Error(`${TAG}: --burn-pass "${burnRaw}" is not <Pass>:<ms>`);
+    burnPass = { pass, ms };
+  }
+  const passesAt = intFlag('passes-at');
+  if (burnPass !== undefined && passesAt === undefined) throw new Error(`${TAG}: --burn-pass falsifies the breakdown: pass --passes-at too`);
   return {
     // `localhost` by default (what every recorded run used); overridable
     // because a dev server started with `--host 127.0.0.1` is NOT reachable
@@ -216,6 +254,10 @@ function parseArgs(argv: readonly string[]): Args {
     noProgramWarm: flags.has('no-program-warm'),
     traceDrawStates: flags.has('trace-draw-states'),
     map64: flags.has('map64'),
+    budgets,
+    passesAt,
+    passRounds: intFlag('pass-rounds'),
+    burnPass,
   };
 }
 
@@ -268,7 +310,8 @@ function printCurve(label: string, report: BackendReport): void {
   const c0 = report.canvas;
   console.log(`\n[${TAG}] ${label} curve (ms):`);
   console.log(
-    `  canvas ${c0.cssWidth}x${c0.cssHeight} CSS px x DPR ${c0.pixelRatio} = drawing buffer ${c0.bufferWidth}x${c0.bufferHeight}; ` +
+    `  canvas ${c0.cssWidth}x${c0.cssHeight} CSS px x DPR ${c0.pixelRatio} = drawing buffer ${c0.bufferWidth}x${c0.bufferHeight}` +
+      ` (composer target ${c0.composerWidth}x${c0.composerHeight}${c0.composerWidth === c0.bufferWidth && c0.composerHeight === c0.bufferHeight ? '' : ' -- MISMATCH'}); ` +
       `preset ${report.quality}; empty-scene calls ${report.emptyCensus.calls.join('/')}`
   );
   console.log('  render = frame() alone (submit, no GPU sync); synced = frame() + 1x1 readPixels (CPU + GPU wall)');
@@ -320,6 +363,26 @@ function printCurve(label: string, report: BackendReport): void {
   }
 }
 
+/** GH-2069: the per-pass breakdown, one line per arm. `paired` is the arm minus `all` in the same round, the median over
+ *  rounds: what turning that pass off saves, so a pass's cost reads as the negative of it. */
+function printPasses(label: string, report: BackendReport): void {
+  for (const c of report.checkpoints) {
+    const b = c.passes;
+    if (!b) continue;
+    console.log(`\n[${TAG}] ${label} post chain by pass at target ${c.target} (living ${c.livingAtMeasure}, tick ${c.tickCount}); ${b.rounds} rounds x ${b.frames} synced frames${b.burn ? `; BURN ${b.burn.ms} ms in ${b.burn.pass}` : ''}`);
+    console.log(`  chain ${b.passNames.join('>')}`);
+    const med = (v: readonly number[]): number => [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)] as number;
+    const all = b.arms.find((a) => a.name === 'all');
+    for (const a of b.arms) {
+      const paired = all ? a.medians.map((m, i) => m - (all.medians[i] as number)) : [];
+      console.log(
+        `  ${a.name.padEnd(20)} synced med ${fmt(med(a.medians), 6)}  paired ${fmt(paired.length ? med(paired) : 0, 6)} ` +
+          `(faster ${paired.filter((d) => d < 0).length}/${paired.length})  calls ${a.calls}  held ${a.held ? 'yes' : 'NO'}  rounds ${a.medians.map((m) => m.toFixed(1)).join('/')}`
+      );
+    }
+  }
+}
+
 /** Runs one exported measurement function (`measureThreeMesh`,
  *  `measureSkinnedInfantry`) inside a fresh page,
  *  serialising its result back to Node as JSON. The `onProgress` callback
@@ -348,6 +411,7 @@ interface PageRun {
   /** `census-moving` is GH-2295's report-only page: its `report` is `{ movingCensus, outcome, report }`, not a census run. */
   measurement: Measurement | 'census-moving';
   dpr: number;
+  budget: PixelBudgetArm;
   quality: BenchQuality;
   repeat: number;
   loadBefore: string;
@@ -414,21 +478,33 @@ async function main(): Promise<number> {
     }
 
     const runs = report.runs as PageRun[];
-    const runPage = async (measurement: Measurement, dpr: number, quality: BenchQuality, repeat: number): Promise<PageRun> => {
+    const runPage = async (measurement: Measurement, dpr: number, quality: BenchQuality, repeat: number, budget: PixelBudgetArm = 'preset'): Promise<PageRun> => {
       const pageErrors: string[] = [];
       const loadBefore = formatLoad({ loadavg });
-      console.log(`\n[${TAG}] === ${measurement} dpr=${dpr} quality=${quality} repeat=${repeat} (load ${loadBefore}) ===`);
+      console.log(`\n[${TAG}] === ${measurement} dpr=${dpr} quality=${quality} pixel-budget=${budget} repeat=${repeat} (load ${loadBefore}) ===`);
       const page = await freshPage(browser, origin, dpr, pageErrors);
       let result: unknown;
       if (measurement === 'skinned') {
         result = await runInPage(page, 'measureSkinnedInfantry');
       } else {
-        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', { quality, censusOnly: measurement === 'census', timedFrames: args.frames, traceDrawStates: args.traceDrawStates, map64: args.map64 });
-        printCurve(`three (real shipped meshes, ${measurement})`, r);
+        const bench: BenchOptions = {
+          quality,
+          censusOnly: measurement === 'census',
+          timedFrames: args.frames,
+          traceDrawStates: args.traceDrawStates,
+          map64: args.map64,
+          ...(budget === 'off' ? { maxPixelRatio: PIXEL_RATIO_CAP } : {}),
+          ...(args.passesAt === undefined ? {} : { passBreakdownAt: args.passesAt }),
+          ...(args.passRounds === undefined ? {} : { passRounds: args.passRounds }),
+          ...(args.burnPass === undefined ? {} : { burnPass: args.burnPass }),
+        };
+        const r = await runInPage<BackendReport>(page, 'measureThreeMesh', bench);
+        printCurve(`three (real shipped meshes, ${measurement}, pixel budget ${budget})`, r);
+        printPasses(`three (dpr ${dpr}, ${quality}, pixel budget ${budget})`, r);
         result = r;
       }
       await page.close();
-      const run: PageRun = { measurement, dpr, quality, repeat, loadBefore, loadAfter: formatLoad({ loadavg }), pageErrors, report: result };
+      const run: PageRun = { measurement, dpr, budget, quality, repeat, loadBefore, loadAfter: formatLoad({ loadavg }), pageErrors, report: result };
       console.log(`[${TAG}] load after: ${run.loadAfter}`);
       runs.push(run);
       write();
@@ -444,10 +520,10 @@ async function main(): Promise<number> {
       }
       for (let rep = 1; rep <= args.repeat; rep++) {
         for (const dpr of args.dprs) {
-          for (const quality of args.qualities) {
-            const run = await runPage(measurement, dpr, quality, rep);
+          for (const quality of args.qualities) for (const budget of args.budgets) {
+            const run = await runPage(measurement, dpr, quality, rep, budget);
             if (measurement === 'census') {
-              const arm = `dpr ${dpr}, ${quality}`;
+              const arm = `dpr ${dpr}, ${quality}, budget ${budget}`;
               censusByArm.set(arm, [...(censusByArm.get(arm) ?? []), run.report as BackendReport]);
             }
             if (args.map64 && measurement === 'census') {
@@ -522,7 +598,7 @@ async function main(): Promise<number> {
       console.log(`\n[${TAG}] census, force on the move (dpr ${dpr}, ${quality}):`);
       for (const line of movingLines(outcome, parked)) console.log(`  ${line}`);
       for (const e of pageErrors.slice(0, 5)) console.log(`  moving page error (report only): ${e}`);
-      runs.push({ measurement: 'census-moving', dpr, quality, repeat: 0, loadBefore, loadAfter: formatLoad({ loadavg }), pageErrors, report: { movingCensus: true, outcome, report: moved } });
+      runs.push({ measurement: 'census-moving', dpr, budget: 'preset', quality, repeat: 0, loadBefore, loadAfter: formatLoad({ loadavg }), pageErrors, report: { movingCensus: true, outcome, report: moved } });
       exit = exitWithMoving(exit, outcome);
       const gear = gearWitness(outcome);
       console.log(`\n[${TAG}] ${gear.line}`);
