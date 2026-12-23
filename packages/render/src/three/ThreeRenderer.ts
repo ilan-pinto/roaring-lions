@@ -117,7 +117,7 @@ import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintClon
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
-import { firePointOnMap, levelShare } from './units/fire-points';
+import { firePointOnMap, launchPoints, levelShare } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
@@ -7720,7 +7720,7 @@ export class ThreeRenderer implements Renderer {
     const shotS = presentationSimMs(this.sim.tickCount, 0) / 1000;
     this.lastShotSimS[e.shooter] = shotS;
     const squadRig = this.meshUnitEntities.get(e.shooter)?.squad;
-    const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
+    const firePts = launchPoints(this.meshUnitTemplates.get(type.id)?.[0]?.fire, shellKind === 'missile' && st.garrisonedIn[e.shooter] >= 0);
     // GH-3097: a missile team in a building fires from where it is DRAWN there, not from the building's centre on the ground.
     const stand = this.missileStand(e.shooter, shellKind === 'missile');
     // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.

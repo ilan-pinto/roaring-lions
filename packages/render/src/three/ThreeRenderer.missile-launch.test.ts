@@ -384,6 +384,25 @@ describe('a missile fired from inside a building starts where the team is drawn 
     expect(missiles[0].launchLiftPx).toBeCloseTo(13.48, 1);
   });
 
+  /** The seated Spike with its tube's ends as the standing crew carries it: mouth (1.204, 1.544, 0.469) m, rear (0.006, 1.513, 0.541) m. */
+  const BOTH: FirePoints = { ...SEATED_SPIKE, standing: { muzzle: [1.204, 1.544, 0.469], backblast: [0.006, 1.513, 0.541] } };
+
+  it('a crew that measures its tube standing too launches from there in a building, where it never kneels', async () => {
+    const { missiles, puffs, drawn } = await shoot('at_team', 'kdf', { fire: BOTH, floors: 2 });
+    expect(missiles[0].sx).toBeCloseTo(drawn.x + 0.4013, 3);
+    expect(missiles[0].sy).toBeCloseTo(drawn.z + 0.1563, 3);
+    expect(missiles[0].launchLiftPx).toBeCloseTo((1 + 0.5147) * PX, 1);
+    const back = puffs.filter((q) => q.emitter === 'backblast');
+    expect(back.length).toBeGreaterThan(0);
+    for (const q of back) expect([q.x, q.y, q.lift]).toEqual([expect.closeTo(drawn.x + 0.002, 3), expect.closeTo(drawn.z + 0.1803, 3), expect.closeTo(1.5043, 3)]);
+  });
+
+  it('and from its seat in the open', async () => {
+    const { missiles } = await shoot('at_team', 'kdf', { fire: BOTH });
+    expect(missiles[0].sx).toBeCloseTo(10.8905, 3);
+    expect(missiles[0].launchLiftPx).toBeCloseTo(13.48, 1);
+  });
+
   it('a team that has left the house since the last frame fires from where it is, not from its old room', async () => {
     const { missiles, drawn } = await shoot('at_team', 'kdf', { fire: SEATED_SPIKE, floors: 2, leaves: true });
     expect(drawn.y).toBeCloseTo(1, 3);
