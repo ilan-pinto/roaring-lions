@@ -139,6 +139,10 @@ describe('every budgeted write route stays under 50 D1 queries per invocation, p
   });
 
   it('every non-GET route is pinned or named exempt, and no list names a route that does not exist', () => {
-    expect(unpinned(PINS, 'write')).toEqual({ unlisted: [], ghosts: [] });
+    // GH-2682: the two branch routes are in the table since the switch shipped open. They act only on a member holding a
+    // branched tier, so they are pinned on that world, in write-budget-open.test.ts (whose own coverage check holds them);
+    // named here so a removed route still shows as a ghost.
+    const onTheBranchedWorld = { 'POST branch/switch': null, 'POST branch/return': null };
+    expect(unpinned({ ...PINS, ...onTheBranchedWorld }, 'write')).toEqual({ unlisted: [], ghosts: [] });
   });
 });

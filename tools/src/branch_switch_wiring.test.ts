@@ -120,7 +120,9 @@ describe('the branch switch reaches production through its default (GH-1384)', (
     expect(naming.filter((f) => !MAY_NAME_THE_SWITCH.has(f))).toEqual([]);
     const assigning = FILES.filter(({ src }) => /BRANCHES_OPEN\s*(:\s*boolean\s*)?=/.test(src)).map(({ file }) => file);
     expect(assigning).toEqual(['packages/data/src/branches-open.ts']);
-    expect(readFileSync(join(ROOT, 'packages/data/src/branches-open.ts'), 'utf8')).toMatch(/export const BRANCHES_OPEN: boolean = false;/);
+    // GH-2682: the switch ships OPEN (the lead's GH-1384 ruling of 27 Nov), and it is one-way (22 Nov): closing it again is a
+    // rollback with a design of its own, never a one-word edit, so this pin reads `true`.
+    expect(readFileSync(join(ROOT, 'packages/data/src/branches-open.ts'), 'utf8')).toMatch(/export const BRANCHES_OPEN: boolean = true;/);
   });
   // The PR 1584 review's N2: the Bug-note replay start once spread `BRANCHES_OPEN ? { picks } : {}` inline in main.ts, and a
   // `true ?` there passed every test. Its `picks` now come only through `replayStartPicks` (pinned closed in replay.test.ts),

@@ -1,14 +1,18 @@
 /**
- * GH-1680 C9 with the switch AS SHIPPED (`BRANCHES_OPEN` false): the branch-open settle does nothing. A row holding the
+ * GH-1680 C9 with the switch CLOSED (`BRANCHES_OPEN` false, mocked; it ships open since GH-2682): the branch-open settle does nothing. A row holding the
  * Lavi's firepower 3 with no pick reads, writes and journals exactly as before C9, and a row that holds a pick is not
  * stripped by a settle against the closed (empty) table; since C10 it refuses every write instead (BRANCHES_OPEN is one-way,
  * below). `branch-settle.test.ts` flips the switch open.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { branchesOneWay, settleRow, type BrigadeRow } from './credit';
 import { handleAccount } from './routes';
 import { accountHarness, seedWalletMember } from './test-kit';
+
+// GH-2682: the switch ships OPEN; this file keeps the CLOSED world under test (the world the one-way guard, C10, and
+// any rollback design would return to), by the same `vi.mock` the open files use. Hoisted above the imports.
+vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 const DAY = 86_400_000;
 const T0 = 20_000 * DAY + 3_600_000;

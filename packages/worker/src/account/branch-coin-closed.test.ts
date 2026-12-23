@@ -1,11 +1,15 @@
 /**
- * GH-1384, the member's coin path with the branch switch as shipped (closed): the spend route and the claim are dev's bytes. A
+ * GH-1384, the member's coin path with the branch switch closed (mocked; it ships open since GH-2682): the spend route and the claim are dev's bytes. A
  * `branch` on a body is an unknown field and is ignored as any was, a branched tier is a plain linear tier, and no journal
  * detail, receipt or entitlement gains a `branch` key. `branch-coin.test.ts` holds the same routes with the switch open.
  */
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { claim, deviceLavi, free, lavi, member, rows, setup, spend, sum, tier, walletEntitlements } from './branch-coin-kit';
+
+// GH-2682: the switch ships OPEN; this file keeps the CLOSED world under test (the world the one-way guard, C10, and
+// any rollback design would return to), by the same `vi.mock` the open files use. Hoisted above the imports.
+vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: false }));
 
 describe('the switch closed: spend and claim are dev\'s', () => {
   it('the switch is closed', () => {

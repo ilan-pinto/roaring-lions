@@ -60,13 +60,17 @@ describe('ReplayRecorder', () => {
 });
 
 // GH-1384, the PR 1584 review's N2: the replay start's `picks` come only through `replayStartPicks`, whose default is the
-// branch switch. Closed (as shipped), the start the battlefield begins is dev's: no `picks` key, byte for byte.
+// branch switch. Closed (passed false; the switch ships open since GH-2682), the start the battlefield begins is dev's: no `picks` key, byte for byte.
 describe('replayStartPicks (GH-1384)', () => {
   const owned = { mbt_lavi: { firepower: 2 } };
-  it('closed, as shipped: adds nothing, so the recorded start is dev\'s bytes', () => {
-    expect(replayStartPicks(owned)).toEqual({});
+  // GH-2682: the switch ships OPEN, so the default carries the picks; the closed bytes stay pinned by passing `false`.
+  it('as shipped (open since GH-2682): the default carries the picks', () => {
+    expect(replayStartPicks(owned)).toEqual({ picks: { mbt_lavi: { firepower: 2 } } });
+  });
+  it('closed (passed false): adds nothing, so the recorded start is dev\'s bytes', () => {
+    expect(replayStartPicks(owned, false)).toEqual({});
     const r = new ReplayRecorder();
-    r.begin({ ...start(), ...replayStartPicks(owned) });
+    r.begin({ ...start(), ...replayStartPicks(owned, false) });
     expect(r.log(0, 0)).toBe(
       '{"v":1,"start":{"mission":"beit_sahwan_2_foothold","build":"0.122.0","seed":20260727,"ledger":{},"tiers":{},"unlocks":[],"deploy":null},"commands":[],"hash":0,"tick":0}'
     );

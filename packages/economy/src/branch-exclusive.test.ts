@@ -2,8 +2,8 @@
  * GH-1384 §5: both branches of a branched tier can never be owned at once.
  *
  * Every `applyUpgrades` here passes the branch switch OPEN (`true`), and every economy function a branched table, so the
- * branch rules are tested while the shipped switch (`BRANCHES_OPEN`) stays closed; `branch-switch.test.ts` holds the closed
- * build to dev.
+ * branch rules are tested whatever the shipped switch (`BRANCHES_OPEN`, open since GH-2682) reads; `branch-switch.test.ts`
+ * holds the closed build to dev, under a mock.
  *
  * The fixtures are LITERAL and inline (an oracle takes literals: CLAUDE.md, the falsification
  * casebook), and every economy function under test is handed `branchedTable([FX_TANK, FX_IFV])`, so

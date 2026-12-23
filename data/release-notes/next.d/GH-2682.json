@@ -1,0 +1,9 @@
+{
+  "$comment": "HOLD FOR LEAD: copy. Draft lines for the branched upgrade tiers opening; the lead confirms or rewords them before this merges.",
+  "units": [],
+  "rules": [
+    "On thirteen units the last upgrade is now a choice of two branches. The one you do not choose is given up for good.",
+    "Already own that last upgrade? It now counts as the first branch. In the Garage you can switch it to the other once for free, or return it for a refund."
+  ],
+  "fixes": []
+}
