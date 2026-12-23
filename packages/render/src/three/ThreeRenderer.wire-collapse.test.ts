@@ -2,6 +2,9 @@
  * GH-3002: a cut barbed wire tile drops no building debris. Wire is a per-tile structure, so its death runs the whole
  * building collapse; the design says it is "cut, not blown: no dust" (`docs/design/barriers.md`).
  *
+ * Slice 2 adds the other barriers, which break rather than collapse, and pins that every other type keeps the
+ * building's look.
+ *
  * Every structure type here is `data/structures.json`'s own row, and the chunk counts are literals. A compound wall
  * stands in the same world as the wire, so a harness that throws nothing at all cannot pass.
  *
@@ -81,6 +84,8 @@ interface Priv {
   spawnFlatFx(...args: unknown[]): void;
   spawnCollapseFlash(...args: unknown[]): void;
   stampGroundDecal(...args: unknown[]): void;
+  spawnBuildingHitFx(s: number, shooter: number, m: { cls: 'direct_he'; splash: number }, tick: number, dustMul?: number): number;
+  structFacePuff(s: number, by: number, tick: number): void;
   flashLights: { spawn(...args: unknown[]): void };
   shakeState: { live: readonly unknown[] };
   hitStop: { remainingMs: number };
@@ -145,6 +150,77 @@ function destroy(sim: Sim, r: ThreeRenderer, s: number): void {
 
 const chunks = (pool: DebrisPool): number => pool.meshes[0].count + pool.meshes[1].count + pool.meshes[2].count;
 
+/** The barriers of `data/structure-looks.json`, written out: any other type keeps the building's look. */
+const BARRIERS = ['concertina_wire', 'earth_berm', 'fence', 'hesco', 'jersey_barrier', 'sandbag_post', 'sandbag_wall', 't_wall'];
+/** Lumps and clods that fly when each breaking barrier falls (the lead's table). */
+const FALL_PIECES: readonly (readonly [string, number])[] = [
+  ['t_wall', 12], ['hesco', 36], ['sandbag_wall', 5], ['sandbag_post', 5], ['jersey_barrier', 7], ['earth_berm', 10],
+];
+/** Pieces a heavy (warhead-step) direct hit throws off each barrier that survives it. */
+const HIT_PIECES: readonly (readonly [string, number])[] = [
+  ['concertina_wire', 0], ['fence', 0], ['t_wall', 8], ['hesco', 14], ['sandbag_wall', 4], ['sandbag_post', 4],
+  ['jersey_barrier', 5], ['earth_berm', 8],
+];
+
+/** One structure alone in its world, the shipped `structure_collapse.json` loaded: what its death did. Alone, because
+ *  hit-stop keeps the larger of two requests, so a second death after a wall's would read as none either way. */
+function deathOf(id: string) {
+  const { sim, r, p, placed } = world(id);
+  r.useEmitters([collapseEmitter as unknown as EmitterSpec], (k) => (k.startsWith('#') ? k : '#C8B494'));
+  const rubble = vi.spyOn(p, 'stampGroundDecal');
+  const flash = vi.spyOn(p, 'spawnCollapseFlash');
+  const light = vi.spyOn(p.flashLights, 'spawn');
+  p.lastHitFrom.set(placed[0], { x: 1, y: 1 });
+  destroy(sim, r, placed[0]);
+  const read = {
+    rubble: rubble.mock.calls.length,
+    flash: flash.mock.calls.length,
+    light: light.mock.calls.length,
+    shake: p.shakeState.live.length,
+    hitStop: p.hitStop.remainingMs > 0,
+    rememberedHit: p.lastHitFrom.has(placed[0]),
+  };
+  p.updateBuildingMeshes();
+  const mesh = { standing: p.buildingMeshIdleEntities.has(placed[0]), cut: p.buildingMeshWreckEntities.has(placed[0]) };
+  r.dispose();
+  return { read, mesh };
+}
+
+/** Grinds one structure to an eighth of its hp (the burning bands are 1 and 2), then cuts it. */
+function wornThenCut(id: string) {
+  const { sim, r, p, placed } = world(id);
+  sim.debugDamageStructure(placed[0], 1);
+  const hpLeft = sim.structures.hp[placed[0]];
+  r.onEvents([{ kind: 'structureHit', tick: sim.tickCount, structure: placed[0], by: -1, damage: 1, hpLeft } as SimEvent]);
+  const worn = p.buildingBurning.has(placed[0]);
+  destroy(sim, r, placed[0]);
+  p.updateBuildingMeshes();
+  const cut = p.buildingBurning.has(placed[0]);
+  r.dispose();
+  return { worn, cut };
+}
+
+/** The wreck's height the frame it appears, as a share of the template's, and whether it is still growing. */
+function cutMesh(id: string, instanced: boolean) {
+  const { sim, r, p, placed } = worldDrawn(instanced, id);
+  const added = vi.spyOn(p.structureInstances, 'addWreck');
+  destroy(sim, r, placed[0]);
+  p.stepCollapseShrouds(10_000); // past the hold under a building's cloud
+  p.updateBuildingMeshes();
+  let scaleY: number;
+  if (instanced) {
+    expect(p.structureInstances.hasWreck(placed[0])).toBe(true);
+    const scale = new THREE.Vector3();
+    added.mock.calls[0][2].decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
+    scaleY = scale.y;
+  } else {
+    scaleY = p.buildingMeshWreckEntities.get(placed[0])!.scale.y;
+  }
+  const growing = p.buildingMeshSettling.has(placed[0]) || p.instancedSettling.has(placed[0]);
+  r.dispose();
+  return { height: Number((scaleY / MESH_SCALE).toFixed(3)), growing };
+}
+
 describe('GH-3002: a cut wire tile drops no building debris', () => {
   /** A wall, then the wire, in one world: what each death added. */
   function wallThenWire(quiet = false) {
@@ -191,11 +267,11 @@ describe('GH-3002: a cut wire tile drops no building debris', () => {
     expect(wallThenWire().wire).toMatchObject({ billows: 0, shrouds: 0, bursts: 0, puffs: 0, holds: 0 });
   });
 
-  const others = Object.keys(TYPES).filter((id) => id !== 'concertina_wire');
+  const others = Object.keys(TYPES).filter((id) => !BARRIERS.includes(id));
 
   it('the list of other types is the shipped one', () => {
-    expect(TYPES.concertina_wire).toBeDefined();
-    expect(others.length).toBeGreaterThan(25);
+    expect(BARRIERS.every((id) => TYPES[id] !== undefined)).toBe(true);
+    expect(others.length).toBeGreaterThan(20);
   });
 
   it.each(others)('%s keeps its collapse', (id) => {
@@ -208,29 +284,6 @@ describe('GH-3002: a cut wire tile drops no building debris', () => {
 });
 
 describe('GH-3002: with the collapse effect loaded, a cut marks and shakes nothing', () => {
-  /** One structure alone in its world, the shipped `structure_collapse.json` loaded: what its death did. Alone, because
-   *  hit-stop keeps the larger of two requests, so a second death after a wall's would read as none either way. */
-  function deathOf(id: string) {
-    const { sim, r, p, placed } = world(id);
-    r.useEmitters([collapseEmitter as unknown as EmitterSpec], (k) => (k.startsWith('#') ? k : '#C8B494'));
-    const rubble = vi.spyOn(p, 'stampGroundDecal');
-    const flash = vi.spyOn(p, 'spawnCollapseFlash');
-    const light = vi.spyOn(p.flashLights, 'spawn');
-    p.lastHitFrom.set(placed[0], { x: 1, y: 1 });
-    destroy(sim, r, placed[0]);
-    const read = {
-      rubble: rubble.mock.calls.length,
-      flash: flash.mock.calls.length,
-      light: light.mock.calls.length,
-      shake: p.shakeState.live.length,
-      hitStop: p.hitStop.remainingMs > 0,
-      rememberedHit: p.lastHitFrom.has(placed[0]),
-    };
-    p.updateBuildingMeshes();
-    const mesh = { standing: p.buildingMeshIdleEntities.has(placed[0]), cut: p.buildingMeshWreckEntities.has(placed[0]) };
-    r.dispose();
-    return { read, mesh };
-  }
 
   it('control: the wall leaves a rubble mark, flashes, lights, shakes and freezes, and keeps standing under its cloud', () => {
     const { read, mesh } = deathOf('wall');
@@ -246,19 +299,6 @@ describe('GH-3002: with the collapse effect loaded, a cut marks and shakes nothi
 });
 
 describe('GH-3002: worn steel wire does not burn', () => {
-  /** Grinds one structure to an eighth of its hp (the burning bands are 1 and 2), then cuts it. */
-  function wornThenCut(id: string) {
-    const { sim, r, p, placed } = world(id);
-    sim.debugDamageStructure(placed[0], 1);
-    const hpLeft = sim.structures.hp[placed[0]];
-    r.onEvents([{ kind: 'structureHit', tick: sim.tickCount, structure: placed[0], by: -1, damage: 1, hpLeft } as SimEvent]);
-    const worn = p.buildingBurning.has(placed[0]);
-    destroy(sim, r, placed[0]);
-    p.updateBuildingMeshes();
-    const cut = p.buildingBurning.has(placed[0]);
-    r.dispose();
-    return { worn, cut };
-  }
 
   it('control: a worn wall burns, and its wreck keeps the fire', () => {
     expect(wornThenCut('wall')).toEqual({ worn: true, cut: true });
@@ -270,26 +310,6 @@ describe('GH-3002: worn steel wire does not burn', () => {
 });
 
 describe('GH-3002: the cut mesh stands at its full size at once', () => {
-  /** The wreck's height the frame it appears, as a share of the template's, and whether it is still growing. */
-  function cutMesh(id: string, instanced: boolean) {
-    const { sim, r, p, placed } = worldDrawn(instanced, id);
-    const added = vi.spyOn(p.structureInstances, 'addWreck');
-    destroy(sim, r, placed[0]);
-    p.stepCollapseShrouds(10_000); // past the hold under a building's cloud
-    p.updateBuildingMeshes();
-    let scaleY: number;
-    if (instanced) {
-      expect(p.structureInstances.hasWreck(placed[0])).toBe(true);
-      const scale = new THREE.Vector3();
-      added.mock.calls[0][2].decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
-      scaleY = scale.y;
-    } else {
-      scaleY = p.buildingMeshWreckEntities.get(placed[0])!.scale.y;
-    }
-    const growing = p.buildingMeshSettling.has(placed[0]) || p.instancedSettling.has(placed[0]);
-    r.dispose();
-    return { height: Number((scaleY / MESH_SCALE).toFixed(3)), growing };
-  }
 
   it.each([
     ['as a clone', false],
@@ -305,5 +325,90 @@ describe('GH-3002: the cut mesh stands at its full size at once', () => {
     ['instanced', true],
   ])('%s, the cut wire is full size and does not grow', (_, instanced) => {
     expect(cutMesh('concertina_wire', instanced)).toEqual({ height: 1, growing: false });
+  });
+});
+
+describe('GH-3002: a broken barrier flies its own pieces and dust, and no blast', () => {
+  it.each(FALL_PIECES)('%s breaks into %i pieces and one dust, with no shroud, burst or hold', (id, n) => {
+    const { sim, r, p, placed } = world(id);
+    const dust = vi.spyOn(p.flipbook, 'spawnRecipe');
+    const burst = vi.spyOn(p, 'spawnCollapseFx');
+    destroy(sim, r, placed[0]);
+    expect({
+      pieces: chunks(p.debris!), dust: dust.mock.calls.length, shrouds: p.collapseShrouds.liveCount,
+      bursts: burst.mock.calls.length, holds: p.buildingMeshSwapHold.size,
+    }).toEqual({ pieces: n, dust: 1, shrouds: 0, bursts: 0, holds: 0 });
+    r.dispose();
+  });
+
+  it.each(FALL_PIECES)('%s leaves its mark but neither flashes, lights, shakes nor freezes, and its wreck stands', (id) => {
+    const { read, mesh } = deathOf(id);
+    expect(read).toEqual({ rubble: 1, flash: 0, light: 0, shake: 0, hitStop: false, rememberedHit: false });
+    expect(mesh).toEqual({ standing: false, cut: true });
+  });
+
+  it('the broken wreck is full size at once', () => {
+    expect(cutMesh('t_wall', true)).toEqual({ height: 1, growing: false });
+  });
+
+  it.each(HIT_PIECES)('a worn %s never catches fire', (id) => {
+    expect(wornThenCut(id)).toEqual({ worn: false, cut: false });
+  });
+});
+
+describe('GH-3002: a hit on a barrier that survives it', () => {
+  /** One direct_he hit at `dustMul` of the warhead's size (the weapon's step, GH-3088), by whatever stands at the origin. */
+  function hit(id: string, dustMul = 1) {
+    const { r, p, placed } = world(id);
+    const dust = vi.spyOn(p.flipbook, 'spawnRecipe');
+    const thrown = vi.spyOn(p.debris!, 'spawn');
+    const pieces = p.spawnBuildingHitFx(placed[0], 0, { cls: 'direct_he', splash: 1.3 * dustMul }, 5, dustMul);
+    const out = { pieces, dust: dust.mock.calls.length, plans: thrown.mock.calls[0]?.[0] ?? [] };
+    r.dispose();
+    return out;
+  }
+
+  it.each(HIT_PIECES)('%s throws %i pieces from a heavy hit', (id, n) => {
+    const got = hit(id);
+    expect({ pieces: got.pieces, dust: got.dust }).toEqual({ pieces: n, dust: n === 0 ? 0 : 1 });
+  });
+
+  // 0.285 is the light step's size against the warhead's (30 mm, 0.03 kg against 1.3 kg): about a tenth of the pieces.
+  it('a 30 mm hit throws about a tenth of them, at least one', () => {
+    expect([hit('t_wall', 0.285).pieces, hit('hesco', 0.285).pieces, hit('wall', 0.285).pieces]).toEqual([1, 1, 2]);
+  });
+
+  it('control: a compound wall still throws the whole direct row (12 clods and 8 chunks)', () => {
+    expect(hit('wall').pieces).toBe(20);
+  });
+
+  it('three quarters of a T-wall hit comes off the far face', () => {
+    // The tile is at (10.5, 10.5) and the shooter at the origin, so the far face's pieces start beyond the middle.
+    const beyond = hit('t_wall').plans.filter((pl) => pl.p0[0] + pl.p0[2] > 21);
+    expect(beyond.length).toBe(6);
+  });
+
+  /** An unmatched hit (no tracked shot), then a rifle's face puff: the flat puffs and the flipbook puffs. */
+  function puffs(id: string) {
+    const { sim, r, p, placed } = world(id);
+    const flat = vi.spyOn(p, 'spawnFlatFx');
+    const soft = vi.spyOn(p.flipbook, 'spawnRecipe');
+    r.onEvents([{ kind: 'structureHit', tick: sim.tickCount, structure: placed[0], by: -1, damage: 1, hpLeft: 30 } as SimEvent]);
+    p.structFacePuff(placed[0], 0, 5);
+    const layers = soft.mock.calls.flatMap((c) => c[0] as readonly { type: string }[]).map((l) => l.type);
+    r.dispose();
+    return { flat: flat.mock.calls.length, soft: layers };
+  }
+
+  it('control: a wall puffs both ways', () => {
+    expect(puffs('wall')).toEqual({ flat: 1, soft: ['smoke'] });
+  });
+
+  it.each(['concertina_wire', 'fence'])('%s raises no puff of either kind', (id) => {
+    expect(puffs(id)).toEqual({ flat: 0, soft: [] });
+  });
+
+  it('a rifle round on HESCO spurts soil', () => {
+    expect(puffs('hesco').soft).toEqual(['dirt']);
   });
 });

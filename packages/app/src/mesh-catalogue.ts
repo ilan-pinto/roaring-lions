@@ -41,7 +41,7 @@
  */
 
 import { DECOR, type ParsedMap } from '@lions/data';
-import { collapsesWithoutDebris } from '@lions/render';
+import { wreckStandsAtOnce } from '@lions/render';
 import { terrainTonesFor } from './terrain-themes';
 
 /** Which ramp pair a rigged mesh is shaded through. Mirrors
@@ -760,7 +760,7 @@ export function meshPlanFor(
 export interface MeshManifest {
   readonly rigged: readonly { id: string; urls: readonly string[]; faction: MeshFactionName }[];
   readonly vehicles: readonly { id: string; url: string }[];
-  /** `wreck` only for a type cut rather than blown (GH-3002): it is loaded before the mission starts. */
+  /** `wreck` only for a barrier that is cut or broken rather than blown (GH-3002): it is loaded before the mission starts. */
   readonly buildings: readonly { id: string; url: string; construction?: string; lod1?: string; wreck?: string }[];
   readonly decor: ReadonlyMap<string, string>;
   readonly props: ReadonlyMap<PropKindName, string>;
@@ -808,7 +808,7 @@ export function meshManifestFor(plan: MeshPlan): MeshManifest {
         url: meshUrl(idle),
         ...(construction === undefined ? {} : { construction: meshUrl(construction) }),
         ...(lod1 === undefined ? {} : { lod1: meshUrl(lod1) }),
-        ...(collapsesWithoutDebris(id) ? { wreck: meshUrl(wreck) } : {}),
+        ...(wreckStandsAtOnce(id) ? { wreck: meshUrl(wreck) } : {}),
       };
     }),
     decor: new Map(

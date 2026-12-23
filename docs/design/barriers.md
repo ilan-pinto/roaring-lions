@@ -337,6 +337,9 @@ outside the sim: the app only sends `construct` commands (invariant 4). The 20 H
 
 ## 5. Art needed, per type: numbers for the lead (before any render)
 
+None of these barriers burns (GH-3002, the lead, 23 Dec). How each looks when hit or broken is data:
+`data/structure-looks.json`, per structure type.
+
 Scale: 1 tile = 3 m = 3 GLB units; 1 m is about 15 px at zoom 1. Colours are palette keys only, applied
 at load from the role ramp unless the type is in `TEXTURED_BUILDING_EXEMPT`. Every per-tile type needs a
 `PER_TILE_FACING` entry (`packages/render/src/three/units/run-direction.ts`), an `idle` and `wreck` GLB,
@@ -347,14 +350,14 @@ PR 996).
 
 | Type | Status | Real size (source / estimate) | Proposed mesh (m, per tile) | Triangles (idle / wreck) | Textures | Palette keys (`levant-terrain`) | Collapse and breach read (`explosion-physics`) |
 |---|---|---|---|---|---|---|---|
-| Perimeter fence `f` | **ships** (19,616 tris, 729 KB, 1 texture) | chain-link on posts, 2.4-3 m (est.) | as shipped | 19,616 / shipped. **Propose a LOD1 at ≤ 2,000**: it is 6× a wall tile | 1 (exempt) | as shipped | post snaps, panel folds flat: no chunks |
-| Concertina wire `x` (new) | **reworked GH-2854, awaiting the lead's pictures** (984 / 536 tris, 0 textures) | triple coil about 1 m high, 1.5-2 m wide (est.) | 3.0 × 1.6 × 1.42 (3 coils of 0.80 m, 4 turns a coil a tile, a 90 × 45 mm ribbon, about 3.7× real tape for readability; pickets 80 × 60 mm × 1.50 m, two a tile; the lead's ruling of 22 Dec) | ≤ 1,500 / ≤ 600 (the cut tile: a gap with knotted ends) | 0 | `gunmetal.0` through `wall_tone` (galvanised steel; the T-wall already uses it as a tone) | cut, not blown: a 1.50 m bare gap, each cut end knotted, one picket leaning at 40°; no dust |
+| Perimeter fence `f` | **ships** (19,616 tris, 729 KB, 1 texture) | chain-link on posts, 2.4-3 m (est.) | as shipped | 19,616 / shipped. **Propose a LOD1 at ≤ 2,000**: it is 6× a wall tile | 1 (exempt) | as shipped | cut, not blown: post snaps, panel folds flat, no chunks or dust; a hit draws nothing of the fence's (GH-3002) |
+| Concertina wire `x` (new) | **reworked GH-2854, awaiting the lead's pictures** (984 / 536 tris, 0 textures) | triple coil about 1 m high, 1.5-2 m wide (est.) | 3.0 × 1.6 × 1.42 (3 coils of 0.80 m, 4 turns a coil a tile, a 90 × 45 mm ribbon, about 3.7× real tape for readability; pickets 80 × 60 mm × 1.50 m, two a tile; the lead's ruling of 22 Dec) | ≤ 1,500 / ≤ 600 (the cut tile: a gap with knotted ends) | 0 | `gunmetal.0` through `wall_tone` (galvanised steel; the T-wall already uses it as a tone) | cut, not blown: a 1.50 m bare gap, each cut end sprung back against its picket with a loose loop at the gap's edge (an estimate: no photo shows the ends), both pickets upright; no dust, and a hit draws nothing of the wire's (GH-3002) |
 | Compound wall `=` | **ships** (3,087 tris, LOD1 310) | masonry or block 2-2.5 m (est.) | as shipped | as shipped | 3 (exempt) | Marj (Gaza coastal): grey block `karst.1` (ΔE 4.9); Sur hills: stone `limestone.*`; Rujm Sawda: basalt `karst.4` | wall fails **away** from the charge; whole blocks land a few to tens of metres off (sourced, §7.3); 6 chunks a tile already (`PER_TILE_WALL_CHUNKS`) |
-| T-wall `T` | **ships** (840 tris, 0 textures) | about 3.6 m tall, 1.5 m wide panels (est.) | as shipped | as shipped | 0 | `gunmetal.0` tone (shipped) | slab topples as one piece, does not shatter |
-| HESCO `H` | **ships** (4,352 tris, 3 textures) | as shipped | as shipped | as shipped | 3 (exempt) | as shipped | burst bags spill soil (`dust.*`), no chunks |
-| Sandbags `g` `q` | **ships** | as shipped | as shipped | as shipped | 0 | as shipped | bags slump |
-| Jersey barrier `j` | **ships as a prop** (101 tris, prop cap 120) | about 0.8 m tall, 3 m long concrete (est.) | 3.0 × 0.6 × 0.8, reuse the prop | 101 / ≤ 200 (cracked, shifted) | 0 | concrete new `karst.1`, weathered `karst.2` | cracks and shifts; blade pushes it aside |
-| Earth berm `B` (new) | **new** | 1.5-2 m high, 3-4 m base, pushed soil (est.) | 3.0 × 3.0 × 1.6, a trapezoid run | ≤ 400 / ≤ 200 (pushed flat) | 0 | soil by theme: terra rossa `terracotta.1` (Sur hills), loess or `dust.*` (Marj, Negev), basalt soil `mud.1` (Golan; theme-only) | a blade cut is a notch, not an explosion; a charge throws soil, and dust stays thinner than smoke (rule 6) |
+| T-wall `T` | **ships** (840 tris, 0 textures) | about 3.6 m tall, 1.5 m wide panels (est.) | as shipped | as shipped | 0 | `gunmetal.0` tone (shipped) | slab falls mostly whole, does not shatter; 8-15 lumps come from the break with one short puff at the foot; a heavy hit knocks 6-10 lumps off, mostly the far face (GH-3002, estimates) |
+| HESCO `H` | **ships** (4,352 tris, 3 textures) | as shipped | as shipped | as shipped | 3 (exempt) | as shipped | burst bags spill soil (`dust.*`): a soil fan and 4-8 stones when it falls, a soil spurt when hit; no lumps of bag (GH-3002, estimates) |
+| Sandbags `g` `q` | **ships** | as shipped | as shipped | as shipped | 0 | as shipped | bags slump: a sand puff and a few bag scraps, no lumps (GH-3002, estimates) |
+| Jersey barrier `j` | **ships as a prop** (101 tris, prop cap 120) | about 0.8 m tall, 3 m long concrete (est.) | 3.0 × 0.6 × 0.8, reuse the prop | 101 / ≤ 200 (cracked, shifted) | 0 | concrete new `karst.1`, weathered `karst.2` | cracks and shifts; blade pushes it aside; 4-6 lumps from a heavy hit, 6-8 when it breaks (GH-3002, estimates) |
+| Earth berm `B` (new) | **new** | 1.5-2 m high, 3-4 m base, pushed soil (est.) | 3.0 × 3.0 × 1.6, a trapezoid run | ≤ 400 / ≤ 200 (pushed flat) | 0 | soil by theme: terra rossa `terracotta.1` (Sur hills), loess or `dust.*` (Marj, Negev), basalt soil `mud.1` (Golan; theme-only) | a blade cut is a notch, not an explosion; a charge throws soil, and dust stays thinner than smoke (rule 6); 8-12 small clods close by when it breaks (GH-3002, estimates) |
 | Rubble barricade `u` (new) | **new** | 1-1.5 m of broken concrete, cars, drums (est.) | 3.0 × 2.0 × 1.2 | ≤ 1,200 / ≤ 400 | 0 | concrete `karst.1`/`karst.2`, rust `terracotta.2` (rebar) | scatters; reuse the collapse debris path |
 
 **New-art total:** 3 new idle meshes and 3 wrecks (wire, berm, rubble barricade); one promotion from

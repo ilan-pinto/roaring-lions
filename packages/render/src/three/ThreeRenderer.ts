@@ -218,7 +218,8 @@ import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
-import { collapsesWithoutDebris, structureBurns } from './structure-looks';
+import { barrierFall, collapsesWithoutDebris, structureBurns, structureHitLook, wreckStandsAtOnce, type BarrierFall, type BarrierHit } from './structure-looks';
+import { barrierDustRecipe, planBarrierFall } from './units/barrier-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
 import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, HOLE_SNAP_HEAD_TILES, HOLE_SNAP_STEP_TILES, HOLE_SNAP_TRIES, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
@@ -2699,18 +2700,25 @@ export class ThreeRenderer implements Renderer {
   /** GH-3088: the face puff of a small-arms (or held-back) hit, behind the same fog gate as a burst. */
   private structFacePuff(structure: number, by: number, tick: number): void {
     const row = MUNITIONS.structure_hits.steps.small_arms.puff;
-    if (row === undefined) return;
+    if (row === undefined || this.hitDrawsNothing(structure)) return;
     if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
     const at = this.structHitPoint(structure, by, tick);
-    this.spawnFacePuff(at.px, at.hitY, at.py, at.groundY, Math.atan2(at.face.ny, at.face.nx), row);
+    const look = structureHitLook(at.type.id);
+    const soil = look !== undefined && look !== 'none' && look.dust !== 'pale';
+    this.spawnFacePuff(at.px, at.hitY, at.py, at.groundY, Math.atan2(at.face.ny, at.face.nx), row, soil);
+  }
+  /** GH-3002: a type whose hit draws nothing of its own (`data/structure-looks.json` `hit: "none"`: wire, fence). */
+  private hitDrawsNothing(structure: number): boolean {
+    return structureHitLook(this.sim.structureTypes[this.sim.structures.typeIdx[structure]].id) === 'none';
   }
   /**
    * GH-3088: the dust a small-arms round raises at the wall: a soft flipbook puff (`facePuffLayer`) off the face, along its
    * normal; the flat sprite (a hard-edged disc, "a coin" at zoom 2.5) only where the flipbook is not ready.
    */
-  private spawnFacePuff(px: number, hitY: number, pz: number, groundY: number, dirRad: number, row: { radius_px: number; life_frames: number }): void {
+  private spawnFacePuff(px: number, hitY: number, pz: number, groundY: number, dirRad: number, row: { radius_px: number; life_frames: number }, soil = false): void {
     if (this.flipbook.ready) {
-      this.flipbook.spawnRecipe([facePuffLayer(row)], px, hitY, pz, 0, dirRad, groundY);
+      const puff = facePuffLayer(row);
+      this.flipbook.spawnRecipe([soil ? { ...puff, type: 'dirt', tint: 0 } : puff], px, hitY, pz, 0, dirRad, groundY);
       return;
     }
     this.spawnFlatFx(px, pz, this.opts.nearMissColor, row.radius_px, row.life_frames, hitY - groundY);
@@ -7451,9 +7459,9 @@ export class ThreeRenderer implements Renderer {
         } else if (this.takeStructShot(e.by, hitStruct, e.tick)) {
           // GH-1197 P3: an explosive direct-fire round: masonry and dust from the hit face (or nothing, in fog
           // or during a catch-up), in place of the centroid puff.
-        } else if (this.quiet) {
+        } else if (this.quiet || this.hitDrawsNothing(hitStruct)) {
           // A tick far behind the live edge: the building's damage above is
-          // kept, the dust it threw is not.
+          // kept, the dust it threw is not. GH-3002: nor does a cut type (`hit: "none"`) ever raise one.
         } else if (!isGrindingHit(this.sim, e.by, hitStruct)) {
           // GH-3088: a small-arms or MG round (`structure_hits.small_arms`) puffs at the face it struck, at the height it
           // struck; any other unmatched hit (a strike's splash, an indirect round's) keeps today's puff at the centre.
@@ -7522,7 +7530,10 @@ export class ThreeRenderer implements Renderer {
         // GH-3002: a type cut rather than blown (`data/structure-looks.json`,
         // barbed wire) takes no part of the collapse: nothing below that is
         // seen, and neither the rubble mark nor the chunks, seen or not.
-        const cut = collapsesWithoutDebris(this.sim.structureTypes[this.sim.structures.typeIdx[deadStruct]].id);
+        const deadTypeId = this.sim.structureTypes[this.sim.structures.typeIdx[deadStruct]].id;
+        const cut = collapsesWithoutDebris(deadTypeId);
+        // ...and a barrier that breaks (`collapse: "break"`) flies its own pieces and dust instead (`spawnBarrierFall`).
+        const fall = barrierFall(deadTypeId);
         // N1b task 13 (R-N14 leak 3): a versus seat sees no fireball, shroud,
         // light, shake or freeze for a collapse in fog -- they would mark a
         // hostile building's fall the seat cannot see. The rubble below still
@@ -7544,7 +7555,9 @@ export class ThreeRenderer implements Renderer {
         // answer to "does this change shell impacts": `shell_impact.json` and
         // `tunnel_collapse.json` reach that method with no structure at all,
         // so neither can reach this line and neither is touched.
-        if (collapseSeen) this.beginCollapseShroud(deadStruct, bx, by);
+        // Everything a building's fall does as a BLAST: the shroud, the burst, the flash, light, shake and freeze.
+        const blast = collapseSeen && fall === undefined;
+        if (blast) this.beginCollapseShroud(deadStruct, bx, by);
         // Rubble over the footprint (R-12). F-10: the surface is refreshed
         // HERE, not left to the next frame's `rebuildTerrain` -- the sim has
         // already cleared the pad's `blocked` tiles, but until the surface
@@ -7574,9 +7587,10 @@ export class ThreeRenderer implements Renderer {
           this.stampGroundDecal(this.persistentStamp('rubble', bx, by, rubbleRadiusTiles(minX, minY, maxX, maxY)));
           // GH-1197 P5: the flying debris, added under the shroud (unchanged). Flown when the collapse is seen; else
           // placed at rest -- settled rubble is state, like the decal under it.
-          this.spawnCollapseDebris(deadStruct, collapseSeen);
+          if (fall === undefined) this.spawnCollapseDebris(deadStruct, collapseSeen);
+          else this.spawnBarrierFall(deadStruct, fall, collapseSeen);
         }
-        if (collapseSeen && !this.spawnCollapseFx('structure_collapse', bx, by, collapsePower, collapseYawTurns)) {
+        if (blast && !this.spawnCollapseFx('structure_collapse', bx, by, collapsePower, collapseYawTurns)) {
           for (let k = 0; k < 14; k++) {
             const a = tileHash(k * 7 + deadStruct, k * 13 + deadStruct);
             const b = tileHash(k * 31 + deadStruct, k * 3 + deadStruct);
@@ -7590,7 +7604,7 @@ export class ThreeRenderer implements Renderer {
         // same null/zero rule as the kill and the shell, at the footprint's
         // own power -- outside the particle fallback above on purpose, since
         // the light and the freeze are not particles.
-        if (collapseSeen) {
+        if (blast) {
           const em = this.emitterLibrary.byName(STRUCTURE_COLLAPSE_EMITTER_ID);
           const light = blastLightSpec(em, collapsePower);
           // Low, at street level, OUTSIDE the building's camera-facing corner
@@ -13012,8 +13026,8 @@ export class ThreeRenderer implements Renderer {
         if (burn && burn.remainingMs === Infinity) burn.remainingMs = WRECK_BURN_SECONDS * 1000;
       }
       const wreckTemplate = this.buildingMeshWreckTemplates.get(type.id);
-      // GH-3002: a cut type raises no dust for its wreck to grow out of, so it stands at full size at once.
-      const grows = !collapsesWithoutDebris(type.id);
+      // GH-3002: a cut or broken barrier raises no shroud for its wreck to grow out of, so it stands at full size at once.
+      const grows = !wreckStandsAtOnce(type.id);
       if (wreckTemplate && this.structureInstances.handlesWreck(type.id)) {
         if (!this.structureInstances.hasWreck(s)) {
           // The instanced wreck: the same placement, facing and fit as the
@@ -15119,6 +15133,9 @@ export class ThreeRenderer implements Renderer {
   private spawnBuildingHitFx(structure: number, shooter: number, m: Munition, tick: number, dustMul = 1): number {
     const { face, px, py, groundY, hitY, type } = this.structHitPoint(structure, shooter, tick);
     const dirRad = Math.atan2(face.ny, face.nx);
+    const look = structureHitLook(type.id);
+    if (look === 'none') return 0;
+    if (look !== undefined) return this.spawnBarrierHit(structure, look, m, tick, dustMul, px, hitY, py, groundY, dirRad, type.color);
     // The dust, at the face, drifting out along its normal.
     const em = this.emitterLibrary.byName(BUILDING_HIT_DUST_EMITTER_ID);
     const recipe = this.flipbookRecipeOf(em);
@@ -15771,6 +15788,67 @@ export class ThreeRenderer implements Renderer {
     const at = showcaseAnchor(ground.input, surface, anchor);
     for (const s of decalShowcase(showcaseSites(ground.input, surface, at))) this.stampGroundDecal(s);
     this.showcasePending = false;
+  }
+
+  /**
+   * GH-3002: a heavy hit on a barrier (`structure-looks.ts`): its own dust at the face, and its own count of lumps and
+   * clods, `far_share` of them off the far face. The counts are the barrier's, scaled by the share of the round's class
+   * row that the weapon's step keeps (`debrisThrowFor`), and the throw is the step's own. Returns the pieces placed.
+   */
+  private spawnBarrierHit(
+    structure: number, look: BarrierHit, m: Munition, tick: number, dustMul: number,
+    px: number, hitY: number, py: number, groundY: number, dirRad: number, colorKey: string
+  ): number {
+    if (this.flipbook.ready) this.flipbook.spawnRecipe(barrierDustRecipe(look.dust, 3, 0.3), px, hitY, py, 0, dirRad, groundY, dustMul);
+    const pool = this.debris;
+    if (pool === null) return 0;
+    const row = munitionRow(m.cls);
+    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
+    const share = (t.clods + t.chunks) / (row.debris.clods + row.debris.chunks);
+    const clods = look.clods > 0 ? Math.max(1, Math.round(look.clods * share)) : 0;
+    const lumps = look.lumps > 0 ? Math.max(1, Math.round(look.lumps * share)) : 0;
+    const n = clods + lumps;
+    const away = Math.round(n * look.far_share);
+    const st = this.sim.structures;
+    const far = breachFarPoint(px, py, fx.toNumber(st.cx[structure]), fx.toNumber(st.cy[structure]));
+    const keys = masonryKeysFor(colorKey);
+    const throwOf = { clods, chunks: lumps, throwTiles: t.throwTiles, apexTiles: t.apexTiles };
+    const salt = (tick % 4096) * 64;
+    const plans: DebrisPlan[] = [];
+    const colors: THREE.Color[] = [];
+    for (let k = 0; k < n; k++) {
+      const behind = k >= n - away;
+      plans.push(planDebris(
+        behind ? far.x : px, hitY, behind ? far.z : py, salt + k, k < clods, throwOf, this.ringHeightAt,
+        { dirRad: behind ? dirRad + Math.PI : dirRad, spreadRad: HIT_EJECTA_SPREAD_RAD }
+      ));
+      colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
+    }
+    return pool.spawn(plans, colors);
+  }
+
+  /**
+   * GH-3002: a barrier broken (`collapse: "break"`): a short low throw of its own lumps and clods from half its height,
+   * away from the side it was last hit from, and its own dust at the foot. No shroud, burst or blast: what broke it has
+   * drawn its own. `fly` false places the pieces at rest, as a collapse does. Returns the pieces placed.
+   */
+  private spawnBarrierFall(s: number, fall: BarrierFall, fly: boolean): number {
+    const st = this.sim.structures;
+    const type = this.sim.structureTypes[st.typeIdx[s]];
+    const cx = (st.minX[s] + st.maxX[s] + 1) / 2;
+    const cz = (st.minY[s] + st.maxY[s] + 1) / 2;
+    const groundY = this.ringHeightAt(cx, cz);
+    if (fly && this.flipbook.ready) this.flipbook.spawnRecipe(barrierDustRecipe(fall.dust, fall.billows, 0.8), cx, groundY, cz, 0, 0, groundY);
+    const hitFrom = this.lastHitFrom.get(s) ?? null;
+    this.lastHitFrom.delete(s);
+    const pool = this.debris;
+    if (pool === null) return 0;
+    const y0 = groundY + (type.heightPx * WORLD_Y_PER_LIFT_PIXEL) / 2;
+    const away = hitFrom === null ? null : Math.atan2(cz - hitFrom.y, cx - hitFrom.x);
+    const planned = planBarrierFall(s, cx, y0, cz, away, fall, this.ringHeightAt);
+    const keys = masonryKeysFor(type.color);
+    const colors = planned.map((_, k) => ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
+    return pool.spawn(fly ? planned : planned.map((p) => restingPlan(p)), colors, undefined, 'masonry', true);
   }
 
   /**

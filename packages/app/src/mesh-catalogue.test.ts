@@ -196,10 +196,10 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     expect(manifest.buildings.find((b) => b.id === 'wall')?.lod1).toBe(meshUrl('buildings/wall_lod1.glb'));
   });
 
-  it('GH-3002: only a type cut rather than blown loads its wreck with its standing mesh', () => {
-    const manifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['concertina_wire', 'wall']));
+  it('GH-3002: only a cut or broken barrier loads its wreck with its standing mesh', () => {
+    const manifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['concertina_wire', 't_wall', 'wall']));
     expect(manifest.buildings.find((b) => b.id === 'concertina_wire')?.wreck).toBe(meshUrl('buildings/concertina_wire_wreck.glb'));
-    expect(manifest.buildings.filter((b) => b.wreck !== undefined).map((b) => b.id)).toEqual(['concertina_wire']);
+    expect(manifest.buildings.filter((b) => b.wreck !== undefined).map((b) => b.id).sort()).toEqual(['concertina_wire', 't_wall']);
     // ...and main.ts loads it before the mission starts, on the same job as the standing mesh.
     const main = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'main.ts'), 'utf8');
     expect(main).toContain('three.loadBuildingWreckMesh(m.id, m.wreck)');

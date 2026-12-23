@@ -1,6 +1,43 @@
 {
-  "description": "GH-3002: how a structure type LOOKS where it is not a building. Presentation only: the renderer reads it and the sim never does. A type with no entry keeps the building's collapse. collapse \"none\": cut, not blown -- no chunks, dust, flash, light, shake, hit-stop or rubble mark, and the wreck mesh stands at once, full size, loaded with the standing one. burns false: no fire or smoke when worn down.",
+  "description": "GH-3002: how a structure type LOOKS where it is not a building. Presentation only: the renderer reads it and the sim never does. A type with no entry keeps the building's look. None of the listed barriers burns. collapse \"none\": cut, not blown -- no chunks, dust, flash, light, shake, hit-stop or rubble mark. collapse \"break\": broken, not blown -- no shroud, burst, flash, light, shake or hit-stop; the fall's lumps and clods fly and its dust rises, over the rubble mark. Either way the wreck mesh stands at once at full size, loaded with the standing one. hit \"none\": a hit draws nothing of the barrier's; else the pieces and dust a heavy hit throws, scaled down by the weapon's own step (munitions.json structure_hits). Every count is an estimate (GH-3002, the lead's table).",
   "types": {
-    "concertina_wire": { "collapse": "none", "burns": false }
+    "concertina_wire": { "collapse": "none", "burns": false, "hit": "none" },
+    "fence": { "collapse": "none", "burns": false, "hit": "none" },
+    "t_wall": {
+      "collapse": "break",
+      "burns": false,
+      "hit": { "lumps": 8, "clods": 0, "far_share": 0.75, "dust": "pale" },
+      "fall": { "lumps": 12, "clods": 0, "throw_tiles": 1.0, "apex_tiles": 0.8, "dust": "pale", "billows": 4 }
+    },
+    "hesco": {
+      "collapse": "break",
+      "burns": false,
+      "hit": { "lumps": 0, "clods": 14, "far_share": 0, "dust": "soil" },
+      "fall": { "lumps": 6, "clods": 30, "throw_tiles": 1.2, "apex_tiles": 1.2, "dust": "soil_and_pale", "billows": 8 }
+    },
+    "sandbag_wall": {
+      "collapse": "break",
+      "burns": false,
+      "hit": { "lumps": 0, "clods": 4, "far_share": 0, "dust": "pale" },
+      "fall": { "lumps": 0, "clods": 5, "throw_tiles": 0.6, "apex_tiles": 0.5, "dust": "pale", "billows": 4 }
+    },
+    "sandbag_post": {
+      "collapse": "break",
+      "burns": false,
+      "hit": { "lumps": 0, "clods": 4, "far_share": 0, "dust": "pale" },
+      "fall": { "lumps": 0, "clods": 5, "throw_tiles": 0.6, "apex_tiles": 0.5, "dust": "pale", "billows": 4 }
+    },
+    "jersey_barrier": {
+      "collapse": "break",
+      "burns": false,
+      "hit": { "lumps": 5, "clods": 0, "far_share": 0.25, "dust": "pale" },
+      "fall": { "lumps": 7, "clods": 0, "throw_tiles": 0.8, "apex_tiles": 0.6, "dust": "pale", "billows": 3 }
+    },
+    "earth_berm": {
+      "collapse": "break",
+      "burns": false,
+      "hit": { "lumps": 0, "clods": 8, "far_share": 0, "dust": "soil" },
+      "fall": { "lumps": 0, "clods": 10, "throw_tiles": 0.6, "apex_tiles": 0.5, "dust": "soil", "billows": 4 }
+    }
   }
 }

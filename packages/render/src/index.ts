@@ -26,8 +26,8 @@ export type { GradeJson } from './three/grade-maths';
 // to translate `Settings.video.quality` into `RendererOptions.quality`
 // before the renderer's chunk has loaded.
 export { QUALITY_PRESETS, RAGDOLL_SHOWCASE_CAP, type RenderQuality } from './quality';
-// GH-3002: the app loads a cut type's wreck with its standing mesh. Data only, no three.
-export { collapsesWithoutDebris } from './three/structure-looks';
+// GH-3002: the app loads a cut or broken barrier's wreck with its standing mesh. Data only, no three.
+export { wreckStandsAtOnce } from './three/structure-looks';
 // Per-seat kit (Task 6): which vehicle template a (type, side) draws from.
 // Pure and three-free, so it stays on the barrel; the app's room-kit test
 // holds it against `buildMatchWorld`, which decides "side 1 gets its own
