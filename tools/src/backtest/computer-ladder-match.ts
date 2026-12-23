@@ -21,6 +21,8 @@ import { runFrames, seatWorldFor } from '../../../packages/app/src/net/frame-ste
 import { decideOnHashTick, goalsOf, productionOf, type LocalDecision } from '../../../packages/app/src/net/outcome';
 import { FogTracker } from '../../../packages/app/src/net/computer/fog-tracker';
 import { OrderDesk } from '../../../packages/app/src/net/computer/order-desk';
+import { createCommander } from '../../../packages/app/src/net/computer/commander';
+import { commanderOptionsOf } from '../../../packages/app/src/net/computer/level-behaviour';
 import { sideView, type SideView } from '../../../packages/app/src/net/computer/view';
 import { passive, rush, REALTIME_EVERY_TICKS } from '../../../packages/app/src/net/computer/policy';
 import { OPEN_COMPUTER_CELLS } from '../../../packages/app/src/net/computer/open-cells';
@@ -176,10 +178,14 @@ export function ladderCells(opts: { maps?: string; cells?: string; economy?: boo
 }
 
 /** One match: the player on `plan` against the computer at `level` (null: no level, today's computer), on `map`, in the cell
- *  `mode` (default: the mirror in annihilation, as the ladder always ran). */
-export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void): MatchRun {
+ *  `mode` (default: the mirror in annihilation, as the ladder always ran).
+ *
+ *  `plays` (GH-1626) is for a probe that must tell a level's FORCE from its BEHAVIOUR: the computer still fields `level`'s force,
+ *  and its commander is built from `plays`' row of `LEVEL_BEHAVIOUR`. Absent, the seat builds its own commander from `level`,
+ *  as it always did; `plays === level` is the same match (`computer_group_march.test.ts` holds that). */
+export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void, plays?: ComputerLevelId): MatchRun {
   const req = ladderRequest(map, level, seed, mode);
-  const { transport, config, computer } = offlineMatch(req);
+  const { transport, config, computer } = offlineMatch(req, plays === undefined ? {} : { commander: createCommander(commanderOptionsOf(plays)) });
 
   const world = buildMatchWorld(config);
   const economy = isEconomyCell(mode) ? economyLive(world, map, mode) : undefined;
