@@ -882,6 +882,13 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   straight sides; `bay` a superellipse. Soot replaces the char halo: radial, centred, never shifted up (the upward V is a fire
   pattern), `gunmetal.3` toward `shadow.1` at the core. The Hellfire and the kamikaze warhead are `missile_he`, the vest is
   `vest` (each their parent's blast channel for channel, another hole). A hole past its reach (`holeReachOps`) is skipped.
+- **`buried_charge` (GH-2887)** is the class a buried or ground explosive DEVICE draws (`data/devices.json`'s `roadside_charge`; the
+  device path reads the class from the device type, sized by its `splash_tiles`, so the drawn ring is the sim's splash). It
+  is `blast_from: emitter` like `demolition`, with a 2.7 m buried-charge crater (`crater_c` 0.28), soil CLODS (no stone chunks),
+  a crown of 9-12 jets at 45-50 degrees whose fastest throws 5-10 w, and a faint surge (alpha 0.2). Oracles, from the charge's
+  1.7 kg by cube root, are in `munitions.test.ts`. **What data cannot reach:** a device's dust column is the shared
+  `demolition_blast` emitter, named in code by `onDeviceDetonated` (a class's `dust` row is not read on that path), so the
+  0.45 dust cap (rule 6) is not a `buried_charge` knob; retuning that emitter also changes the charge squad's `eod_breach` blast.
 - **Why world space, not object space** (the coordinator's ruling on PR 1221): a standing building never moves or rotates
   at runtime (placed once and frozen, `freezeStatic`; its facing is gated), so its world frame is its object frame; world
   space also keeps a hole round under the non-uniform `buildingFitFor` scale. Anything that moves a standing root must

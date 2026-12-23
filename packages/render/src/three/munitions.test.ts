@@ -623,3 +623,96 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
     expect(hole.half_width_tiles).toBe(hole.half_height_tiles);
   });
 });
+
+describe('buried_charge: the roadside device\'s class (GH-2887), by cube-root scaling for about 1.7 kg of TNT', () => {
+  // Every oracle is the physics (explosion-physics skill, physics.md sections 3.1, 4.5, 4.6, 5.1, 5.2, 2.1) computed here from the charge,
+  // never read back from the row. 1.7 kg is the charge the issue names; one tile is 3 m.
+  const W = 1.7;
+  const w = Math.cbrt(W); // 1.1935
+  const row = (): ReturnType<typeof munitionRow> => munitionRow('buried_charge');
+  const DEVICE_SPLASH = JSON.parse(readFileSync(new URL('../../../../data/devices.json', import.meta.url), 'utf8')).types.roadside_charge.splash_tiles as number;
+
+  it('draws the sim\'s own reach as the inner ring (rule 1): 1.6 tiles is the 10 psi line, 4.0 w = 4.77 m, within 2%', () => {
+    expect(DEVICE_SPLASH).toBe(1.6);
+    expect(Math.abs(DEVICE_SPLASH - (4.0 * w) / 3) / DEVICE_SPLASH).toBeLessThan(0.02);
+    const ring = ringSpecFor({ cls: 'buried_charge', splash: DEVICE_SPLASH });
+    expect(ring?.splash).toBe(DEVICE_SPLASH);
+  });
+
+  it('draws the outer wave on the 5 psi line, 5.6 w = 6.68 m = 2.23 tiles, within 2%, and fainter than the inner ring (not additive)', () => {
+    const r = row().ring!;
+    expect(Math.abs(r.outer_k * DEVICE_SPLASH - (5.6 * w) / 3) / ((5.6 * w) / 3)).toBeLessThan(0.02);
+    expect(r.inner_additive).toBe(false);
+  });
+
+  it('digs a BURIED crater: 2.6 to 3.1 m across (the 0.45 kg buried-charge tests, S51: 1.7 m from 0.15-0.45 kg and about 2 m from 0.45 kg, scaled by cube root), 2.7 to 3.3 times the surface formula', () => {
+    const diameterM = 2 * munitionCraterTiles(row()) * 3;
+    const surface = 0.8 * w; // Kinney & Graham, physics.md 5.1
+    expect(diameterM).toBeGreaterThanOrEqual(2.6); // the low S51 figure scaled to 1.7 kg (physics-reviewer's reading)
+    expect(diameterM).toBeLessThanOrEqual(3.1 * 1.01); // 2 m from 0.45 kg, scaled by (1.7 / 0.45)^(1/3)
+    expect(diameterM / surface).toBeGreaterThan(2.7);
+    expect(diameterM / surface).toBeLessThan(3.3);
+  });
+
+  it('scorches about the fireball\'s footprint: 3.2 to 3.4 w across, so a radius of 0.63 to 0.68 tiles, within 10%', () => {
+    const r = munitionScorchTiles(row(), DEVICE_SPLASH);
+    expect(r).toBeGreaterThan(((3.2 * w) / 2 / 3) * 0.9);
+    expect(r).toBeLessThan(((3.4 * w) / 2 / 3) * 1.1);
+  });
+
+  it('throws soil CLODS, never stone chunks, and leaves no wall hole', () => {
+    expect(row().debris.clods).toBeGreaterThan(0);
+    expect(row().debris.chunks).toBe(0);
+    expect(row().hole).toBeUndefined();
+  });
+
+  it('throws its clods out to 5 w = 6 m (the fast few) at the cone\'s ballistic apex: range x tan(47.5 deg) / 4, within 15%', () => {
+    const rangeM = row().debris.throw_tiles * 3;
+    expect(Math.abs(rangeM - 5 * w) / (5 * w)).toBeLessThan(0.05);
+    const apexM = (rangeM * Math.tan((47.5 * Math.PI) / 180)) / 4;
+    expect(Math.abs(row().debris.apex_tiles * 3 - apexM) / apexM).toBeLessThan(0.15);
+  });
+
+  it('crowns the first second with 8 to 16 jets in a 45 to 50 degree cone (rule 8), the fastest throwing 5 to 10 w (6 to 12 m)', () => {
+    const j = row().jets!;
+    expect(j.count[0]).toBeGreaterThanOrEqual(8);
+    expect(j.count[1]).toBeLessThanOrEqual(16);
+    expect(j.elevation_deg).toEqual([45, 50]);
+    // The fastest jet tops out at `apex_tiles` at its own elevation: its range is 4 x apex / tan(elevation) (JET_GRAVITY, ejecta-jets.ts).
+    for (const deg of j.elevation_deg) {
+      const rangeM = ((4 * j.apex_tiles) / Math.tan((deg * Math.PI) / 180)) * 3;
+      expect(rangeM, `${deg} deg`).toBeGreaterThanOrEqual(5 * w);
+      expect(rangeM, `${deg} deg`).toBeLessThanOrEqual(10 * w * 1.05);
+    }
+  });
+
+  // GH-2887 (the lead, 22 Dec 2026: "the soil goes up and not only outwards"): a steeper SECOND wave, the thin fast core the burst throws over its
+  // skirt (physics.md 4.6: speed falls steeply with launch radius; the cone is a little steeper near the centre). The near-vertical steepness is a
+  // stated craft choice, [game], not a source: what stays sourced is that its throw is no wider than the first wave's 10 w and its top is under the
+  // authored 0.6 of the dense column 10 w (4 tiles), so a taller core cannot be bought by throwing the soil further.
+  it('throws a steeper, taller second wave (GH-2887) whose throw stays inside the sourced 10 w and whose top stays under 0.6 of the dense column', () => {
+    const j = row().jets!;
+    const s = j.secondary!;
+    expect(s.elevation_deg).toEqual([66, 78]);
+    expect(Math.min(...s.elevation_deg)).toBeGreaterThan(Math.max(...j.elevation_deg)); // steeper than the first wave, all of it
+    const apexTiles = j.apex_tiles * s.apex_share;
+    expect(apexTiles).toBeGreaterThan(j.apex_tiles); // taller than the first wave
+    const columnTiles = (10 * w) / 3;
+    expect(apexTiles).toBeLessThanOrEqual(0.6 * columnTiles);
+    for (const deg of s.elevation_deg) {
+      const rangeM = ((4 * apexTiles) / Math.tan((deg * Math.PI) / 180)) * 3;
+      expect(rangeM, `${deg} deg`).toBeLessThanOrEqual(10 * w * 1.05);
+    }
+    expect(s.delay_ms[0]).toBeGreaterThan(0); // after the first wave, never with it
+    expect(s.count_share).toBeLessThanOrEqual(0.5); // a core, not a second crown
+  });
+
+  // A shallow burial leaves only local currents from each ray, not a full ring (S51, S60); the reach is GH-1918's stylised 1.1 w, kept inside the drawn splash.
+  it('keeps the base surge FAINT (rule 8): inside the drawn reach, reaching 1.1 w tiles, at an alpha under every other class\'s 0.3', () => {
+    const s = row().jets!.surge!;
+    expect(Math.abs(s.reach_tiles - 1.1 * w) / (1.1 * w)).toBeLessThan(0.03);
+    expect(s.reach_tiles).toBeLessThan(DEVICE_SPLASH);
+    expect(s.alpha).toBeLessThan(0.3);
+    expect(row().jets!.sheath.alpha).toBeLessThanOrEqual(0.3);
+  });
+});

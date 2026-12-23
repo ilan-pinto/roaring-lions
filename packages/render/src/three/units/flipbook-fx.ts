@@ -392,7 +392,8 @@ const FRAG = /* glsl */ `
       alpha = density * mix(uSmokeAlpha, 0.97, oil) * smoothstep(0.0, 0.06, vT) * (1.0 - smoothstep(late, 1.0, vT));
     } else {
       // GH-1918: a DIRT billow reads its tint as how long it stays dark (a jet's soil); 0, every other dirt, is the shipped ramp.
-      col = mix(uDirtDark, uDirt, smoothstep(0.0, 0.6, vT) * (1.0 - vTint)) * uLight * shade;
+      // GH-2887: vWhite on a DIRT billow greys it toward dark gunmetal (a grey-brown soil); 0, every shipped dirt, is the ramp exactly.
+      col = mix(mix(uDirtDark, uDirt, smoothstep(0.0, 0.6, vT) * (1.0 - vTint)), uSmoke * 0.6, vWhite) * uLight * shade;
       alpha = density * 0.95 * (1.0 - smoothstep(0.45, 1.0, vT));
     }
     gl_FragColor = vec4(col, alpha * vAlpha);
@@ -750,7 +751,10 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   const smokeAlpha = o.mul(o.mul(o.mul(density, o.mix(i.smokeAlpha, L(0.97), oil)), ss(0, 0.06, t)), o.sub(L(1), o.smoothstep(late, L(1), t)));
 
   // DIRT: the ground's dust tones, lit.
-  const dirtCol = o.mul(o.mul(o.mix(c.dirtDark, c.dirt, o.mul(ss(0, 0.6, t), o.sub(L(1), i.tint))), i.light), shade);
+  // GH-2887: `white` on a DIRT billow is how far it greys, toward a dark gunmetal (a grey-brown soil, not the dust ramp's mustard);
+  // 0 (every shipped dirt) is the ground's dust tones exactly, `mix(x, y, 0) == x`.
+  const dirtBase = o.mix(c.dirtDark, c.dirt, o.mul(ss(0, 0.6, t), o.sub(L(1), i.tint)));
+  const dirtCol = o.mul(o.mul(o.mix(dirtBase, o.mul(c.smoke, L(0.6)), i.whiteAmount), i.light), shade);
   const dirtAlpha = o.mul(o.mul(density, L(0.95)), o.sub(L(1), ss(0.45, 1, t)));
 
   const byType = (f: T, sm: T, d: T): T => o.selectLt(i.type, L(0.5), f, o.selectLt(i.type, L(1.5), sm, d));
@@ -801,7 +805,7 @@ export interface FlipbookSpawn {
   type: typeof FLIP_FIRE | typeof FLIP_SMOKE | typeof FLIP_DIRT | typeof FLIP_SPARK;
   /** SMOKE only: 0 soot, 1 dust; NEGATIVE is oil (-1..0, `-oil`), which overrides dust. */
   tint?: number;
-  /** SMOKE only, 0..1: how far the puff turns white (HE smoke), beside `tint`. */
+  /** SMOKE: 0..1, how far the puff turns white (HE smoke), beside `tint`. DIRT (GH-2887): how far it greys toward dark gunmetal. */
   white?: number;
   /** 0..1, a multiplier on the drawn alpha (GH-1197). Absent is 1. */
   alpha?: number;

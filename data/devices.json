@@ -9,7 +9,7 @@
       "penetration": 120,
       "suppression": 90,
       "signature": 0.15,
-      "munition": "demolition"
+      "munition": "buried_charge"
     }
   }
 }

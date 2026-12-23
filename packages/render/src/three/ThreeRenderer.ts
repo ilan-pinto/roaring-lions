@@ -938,6 +938,7 @@ import {
   suspectedDeviceHalo,
   suspectedDeviceTriangles,
 } from './units/device-marks';
+import { BURIED_CHARGE_BLAST_EMITTER_ID, BURIED_CHARGE_FLANK_EMITTER_ID, DEFAULT_HULL_HALF_LENGTH_TILES, DEFAULT_HULL_HALF_WIDTH_TILES, UNDER_HULL_LIGHT_SHARE, hullFlankPoints, hullSkirtSpawns, jetsLeavingFlank, type FlankPoint, type HullFootprint } from './units/device-blast';
 
 
 
@@ -7296,7 +7297,7 @@ export class ThreeRenderer implements Renderer {
         const dx = fx.toNumber(e.x);
         const dy = fx.toNumber(e.y);
         const own = e.trigger >= 0 && isOwnSide(this.sim.state.side[e.trigger], this.fogViewer);
-        if (hostileEffectVisible(this.versus, own, this.isVisible(dx, dy))) this.onDeviceDetonated(dx, dy, e.typeId);
+        if (hostileEffectVisible(this.versus, own, this.isVisible(dx, dy))) this.onDeviceDetonated(dx, dy, e.typeId, e.trigger);
       } else if (e.kind === 'tunnelContact' && isOwnSide(e.side, this.viewer) && e.level === 'identified') {
         // GH-471: the discovery beat. `observer` is the carrier that read
         // the route (-1 when spoil alone got it there); the beam starts at
@@ -8452,7 +8453,7 @@ export class ThreeRenderer implements Renderer {
    * climbing past it as the fireball fades -- an emergent sequencing from
    * each effect's own envelope shape, not an explicit spawn-time delay.
    */
-  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false, munitionCls: MunitionClassId | null = null): boolean {
+  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false, munitionCls: MunitionClassId | null = null, boreRad = 0): boolean {
     if (!this.particleSystem) return false;
     const em = this.emitterLibrary.byName(id);
     if (!em) return false;
@@ -8469,7 +8470,7 @@ export class ThreeRenderer implements Renderer {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every
       // other caller, which is the shipped call.
-      if (liftWu === 0) this.flipbook.spawnRecipe(recipe, bx, worldY, by, power);
+      if (liftWu === 0) this.flipbook.spawnRecipe(recipe, bx, worldY, by, power, boreRad);
       else this.flipbook.spawnRecipe(recipe, bx, worldY + liftWu, by, power, 0, worldY);
     }
     for (const layer of em.particles) {
@@ -15427,32 +15428,69 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-7 S5: an explosive device going off (`deviceDetonated`), at its tile centre. Nothing new is authored: the type's munition
-   * class (`demolition` for the roadside charge) draws its two-part ring at the type's own `splash_tiles` -- the radius the sim
-   * dealt the splash over, so the picture cannot lie about who was hurt (explosion-physics rule 1) -- and the class's emitter,
-   * `demolition_blast`, is the blast, as for the charge squad's `eod_breach`. Its dust is the emitter's own and is NOT yet thinner
-   * than a smoke screen (rule 6): its puff peaks at 0.8 and still reads 0.5 at 0.6 s, over the 0.45 cap -- true of `eod_breach`
-   * today too, and a retune of the shared emitter is an art change of its own. The class row's light, shake and crater are
-   * thrown as `spawnClassBlast` throws them (the demolition row's shake has no falloff, so it is none, as there), and the scorch goes through the one ground-decal entry (`stampGroundDecal`,
-   * persistent band). A device is never fired, so it has no shooter, no bolt and no `impact`; a ground charge has no line of
-   * flight, so its crater is round (bearing null, straight down).
+   * GH-7 S5: an explosive device going off (`deviceDetonated`), at its tile centre. The type's munition class draws its two-part ring at the
+   * type's own `splash_tiles` -- the radius the sim dealt the splash over, so the picture cannot lie about who was hurt (explosion-physics
+   * rule 1). GH-2887: the roadside charge's class (`buried_charge`) has its OWN emitter, `buried_charge_blast` (dark soil first, no flame at all, no source shows one
+   * there; a brown column that hangs for seconds and stays under the 0.45 dust cap, rule 6), where every other class keeps `demolition_blast`, the
+   * masonry charge's (`eod_breach` is unchanged by a pixel). Under a VEHICLE (the tripping unit's type is wheeled or tracked) the blast is thrown from
+   * the hull's two flanks (`buried_charge_flank`, `units/device-blast.ts`): no flame, a quarter of the light, dust-toned, and only the jets that leave
+   * away from the hull, so nothing bright lands on the deck. The class row's light, shake and crater are thrown as `spawnClassBlast` throws them (the
+   * shake has no falloff, so it is none, as there), and the scorch goes through the one ground-decal entry (`stampGroundDecal`, persistent band). A
+   * device is never fired, so it has no shooter, no bolt and no `impact`; a ground charge has no line of flight, so its crater is round (bearing null,
+   * straight down).
    */
-  private onDeviceDetonated(x: number, y: number, typeId: string): void {
+  private onDeviceDetonated(x: number, y: number, typeId: string, trigger = -1): void {
     const m = deviceMunition(typeId);
     this.spawnReachFx(m, x, y);
-    // No munition class here: `demolition_blast` draws no flipbook today, and a class passed now would quietly switch on the
-    // class's column if one were ever added to the emitter.
-    this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, x, y, DEMOLITION_BLAST_POWER, tileHash(Math.floor(x * 4), Math.floor(y * 4)));
+    // GH-2887: a buried charge has its own blast (soil first, no flame, a brown column that hangs), not the masonry charge's
+    // white fireball. Every other class (and a type the catalogue lacks) keeps `demolition_blast`, as before.
+    const buried = m !== null && m.cls === 'buried_charge';
+    const hull = buried ? this.hullUnder(trigger) : null;
+    const flanks = hull === null ? null : hullFlankPoints(hull.x, hull.y, hull.facing, hull.halfWidth);
+    const salt = tileHash(Math.floor(x * 4), Math.floor(y * 4));
+    if (flanks !== null) {
+      // Under a hull: from its two sides, no flame at the centre, nothing over the deck.
+      // GH-2887: the flank's bore is its outward normal, so a layer's `along_bore` drift carries dust AWAY from the hull and never over its roof.
+      for (const f of flanks) this.spawnCollapseFx(BURIED_CHARGE_FLANK_EMITTER_ID, f.x, f.y, DEMOLITION_BLAST_POWER, salt, 0, false, null, Math.atan2(f.ny, f.nx));
+      // ...and a low skirt of dust round the hull's edge that joins the two, so the cloud wraps the ends instead of two puffs at its sides.
+      if (hull !== null && this.flipbook.ready && !this.quiet) {
+        const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, hull.x, hull.y);
+        for (const o of hullSkirtSpawns(hull, groundY, salt)) this.flipbook.spawn(o);
+      }
+    } else {
+      // No munition class here: neither emitter draws a flipbook today, and a class passed now would quietly switch on the
+      // class's column if one were ever added to the emitter.
+      this.spawnCollapseFx(buried ? BURIED_CHARGE_BLAST_EMITTER_ID : DEMOLITION_BLAST_EMITTER_ID, x, y, DEMOLITION_BLAST_POWER, salt);
+    }
     if (m === null) return;
     const row = munitionRow(m.cls);
     const light = munitionLightSpec(row, m.splash);
     if (light) {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
-      this.flashLights.spawn(x, y, worldY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+      // Under a hull the flash is a quarter as bright and dust-toned: the deck must not light up (the roof panel stays readable).
+      const spec = flanks === null ? light : { ...light, color: 'dust.2', intensity: (light.intensity ?? 0) * UNDER_HULL_LIGHT_SHARE };
+      this.flashLights.spawn(x, y, worldY, spec, this.overlayColor(spec.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
     this.shakeState = pushShake(this.shakeState, munitionShake(row), x, y);
-    this.stampCrater({ cls: m.cls, x, y, bearingRad: null, elevationDeg: 90, salt: Math.floor(x) * 4096 + Math.floor(y) });
+    this.stampCrater({ cls: m.cls, x, y, bearingRad: null, elevationDeg: 90, salt: Math.floor(x) * 4096 + Math.floor(y) }, flanks);
     this.stampGroundDecal(this.persistentStamp('scorch', x, y, munitionScorchTiles(row, m.splash)));
+  }
+
+  /** GH-2887: the hull the sim says tripped a device, if the tripping unit is a vehicle (`wheeled` is the sim's word for wheeled and tracked):
+   *  its position, facing (turns) and half-width across, from the sim's public state and the footprint table. Read-only (invariant 4). */
+  private hullUnder(trigger: number): HullFootprint | null {
+    if (trigger < 0 || trigger >= this.sim.state.typeIdx.length) return null;
+    const type = this.sim.unitTypes[this.sim.state.typeIdx[trigger]];
+    if (!type.wheeled) return null;
+    const e = ELLIPSE_BY_TYPE[type.id];
+    return {
+      x: fx.toNumber(this.sim.state.posX[trigger]),
+      y: fx.toNumber(this.sim.state.posY[trigger]),
+      facing: fx.toNumber(this.sim.state.facing[trigger]),
+      halfLength: e?.along ?? DEFAULT_HULL_HALF_LENGTH_TILES,
+      halfWidth: e?.across ?? DEFAULT_HULL_HALF_WIDTH_TILES,
+      offsetAlong: e?.offsetAlong ?? 0,
+    };
   }
 
   /** GH-7 S5: how far unit `i` is through working a device, 0 to 1; 0 when it is not working one (walking to it included: the
@@ -15878,7 +15916,7 @@ export class ThreeRenderer implements Renderer {
    * then the crater over it, both shaped by `craterShape` from the impact's own data. A class with no
    * `crater_c` leaves none.
    */
-  private stampCrater(impact: CraterImpact): void {
+  private stampCrater(impact: CraterImpact, flanks: readonly FlankPoint[] | null = null): void {
     const row = munitionRow(impact.cls);
     if (row.crater_c === undefined) return;
     const shape = craterShape(impact, row);
@@ -15891,8 +15929,15 @@ export class ThreeRenderer implements Renderer {
     if (row.jets !== undefined && this.flipbook.ready && !this.quiet) {
       const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, impact.x, impact.y);
       const jets = ejectaJets(impact, row, c.facingRad, shape.fan);
-      for (const o of ejectaJetSpawns(jets, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
-      for (const o of ejectaSurgeSpawns(impact, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+      if (flanks === null) {
+        for (const o of ejectaJetSpawns(jets, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+        for (const o of ejectaSurgeSpawns(impact, row, impact.x, groundY, impact.y)) this.flipbook.spawn(o);
+      } else {
+        // GH-2887, under a hull: each flank throws the jets that leave away from the hull; the ring-shaped surge (it would cross the deck) is not thrown.
+        for (const f of flanks) {
+          for (const o of ejectaJetSpawns(jetsLeavingFlank(jets, f), row, f.x, groundY, f.y)) this.flipbook.spawn(o);
+        }
+      }
     }
   }
 

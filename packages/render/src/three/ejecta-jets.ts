@@ -68,6 +68,8 @@ export const BODY_TRAIL = -0.6;
 export const FIREBALL_LIFE = 0.6;
 /** Seconds of travel a jet billow is streaked along its flight (`flipbookStreakOps`): long, thin, tapering. */
 export const JET_STRETCH_S = 0.2;
+/** GH-2887: a jet's fat lump is this fraction of the row's `clump_scale` at the least, up to the whole of it (each lump draws its own). */
+export const CLUMP_SIZE_FROM = 0.55;
 /** A fire lobe trails this share of the way back to the blast (`stretch_s` < 0): the lobes and the soot they turn to are spikes
  *  that hold their shape as they slow, not round blobs. */
 export const LOBE_TRAIL = -0.5;
@@ -91,12 +93,20 @@ export interface JetsRow {
   puffs: number;
   /** A jet billow's scale, tiles (the flipbook's `scale`). */
   puff_tiles: number;
-  sheath: { puffs: number; scale_tiles: number; life_ms: [number, number]; alpha: number };
+  sheath: { puffs: number; scale_tiles: number; life_ms: [number, number]; alpha: number; /** 0 soot, 1 dust (absent: 1, today's). */ tint?: number };
+  /** GH-2887: how far a jet billow stays the dark soil tone (the flipbook's DIRT tint); absent is `JET_DIRT_TINT`. */
+  tint?: number;
+  /** GH-2887: how far a jet billow greys toward dark gunmetal (the flipbook's DIRT `white`); absent is none. */
+  grey?: number;
+  /** GH-2887, UNEVEN jets: each jet draws its own width and streak length from these ranges (multipliers), and `clump_share` of the jets carry
+   *  one fat lump near the tip, `clump_scale` times a billow. Absent: today's even, tapering strings (every other class is byte for byte as before). */
+  ragged?: { width: [number, number]; length: [number, number]; clump_share: number; clump_scale: number };
   /** The SECOND wave (the lead, 30 Nov: "create a secondary wave bursting as well"): `count_share` as many jets, between the first
-   *  wave's, `apex_share` as tall, launched lower and `delay_ms` later. */
+   *  wave's, `apex_share` as tall, launched lower and `delay_ms` later. GH-2887: a share OVER 1 at a steeper elevation is a taller core
+   *  (the roadside charge's: the soil goes up, not only out); its throw is still `4 x apex / tan(elevation)`, which the class's test holds in the sourced band. */
   secondary?: { count_share: number; apex_share: number; elevation_deg: [number, number]; delay_ms: [number, number] };
   /** The base surge: a low ring of dust billows rolling out along the ground to `reach_tiles`, `delay_ms` after the burst. */
-  surge?: { billows: number; reach_tiles: number; scale_tiles: number; life_ms: [number, number]; delay_ms: number; alpha: number };
+  surge?: { billows: number; reach_tiles: number; scale_tiles: number; life_ms: [number, number]; delay_ms: number; alpha: number; /** 0 soot, 1 dust (absent: 1). */ tint?: number };
   /** GH-1962: this class's smoke BODY (`jetsBody`): its density (`alpha`, absolute, replacing `BODY_ALPHA`) and how far each billow trails
    *  back along its rise (`trail`, negative, replacing `BODY_TRAIL`). A class that omits it keeps the shipped body. */
   body?: { alpha?: number; trail?: number };
@@ -224,7 +234,7 @@ export function ejectaSurgeSpawns(
       durationMs: s.life_ms[0] + (s.life_ms[1] - s.life_ms[0]) * rnd(),
       scale: s.scale_tiles,
       type: FLIP_SMOKE,
-      tint: 1,
+      tint: s.tint ?? 1,
       alpha: s.alpha / FLIPBOOK_SMOKE_ALPHA,
       stretch: SURGE_TRAIL,
     });
@@ -247,6 +257,13 @@ export function ejectaJetSpawns(jets: readonly EjectaJet[], row: Pick<MunitionCl
     const v = jet.speed * Math.sin(jet.elevationRad);
     const flightMs = ((2 * v) / JET_GRAVITY) * 1000;
     const size = jet.wave === 0 ? 1 : SECOND_WAVE_SCALE;
+    // GH-2887: an UNEVEN jet (a class with `ragged`): its own width and streak length, and sometimes a fat lump near the tip. Drawn from a
+    // stream of the jet's own numbers, so no other jet, impact or class moves.
+    const rg = j.ragged;
+    const rr = rg === undefined ? null : stream(Math.floor(jet.headingRad * 100000) ^ Math.floor(jet.speed * 1000) ^ (jet.wave * 0x2f1d));
+    const widthK = rg === undefined || rr === null ? 1 : rg.width[0] + (rg.width[1] - rg.width[0]) * rr();
+    const lengthK = rg === undefined || rr === null ? 1 : rg.length[0] + (rg.length[1] - rg.length[0]) * rr();
+    const clump = rg !== undefined && rr !== null && rr() < rg.clump_share;
     for (let p = 0; p < j.puffs; p++) {
       const along = p / Math.max(1, j.puffs - 1);
       const f = PUFF_SPEED_FROM + (1 - PUFF_SPEED_FROM) * along;
@@ -257,11 +274,29 @@ export function ejectaJetSpawns(jets: readonly EjectaJet[], row: Pick<MunitionCl
         // The whole branch lives as long as its tip: its slow root billows settle at the crater as its wide base.
         durationMs: Math.max(250, JET_LIFE_OF_FLIGHT * flightMs),
         // A branch: thick at its root, tapering to a point at its tip.
-        scale: j.puff_tiles * size * (JET_TAPER[0] + (JET_TAPER[1] - JET_TAPER[0]) * along),
+        scale: j.puff_tiles * size * widthK * (JET_TAPER[0] + (JET_TAPER[1] - JET_TAPER[0]) * along),
         alpha: JET_ROOT_ALPHA + (1 - JET_ROOT_ALPHA) * along,
         type: FLIP_DIRT,
-        tint: JET_DIRT_TINT,
-        stretch: JET_STRETCH_S,
+        tint: j.tint ?? JET_DIRT_TINT,
+        white: j.grey,
+        stretch: JET_STRETCH_S * lengthK,
+      });
+    }
+    if (clump && rg !== undefined) {
+      // The lump near the tip (Graettinger's biggest lumps ride the finger tips): short-streaked, fat, a touch slower than the tip.
+      const f = 0.85;
+      out.push({
+        x, y: groundY, z,
+        vx: cx * h * f, vy: v * f, vz: cz * h * f,
+        delayMs: jet.delayMs,
+        durationMs: Math.max(250, JET_LIFE_OF_FLIGHT * flightMs),
+        // Each lump its own size and its own streak, so none reads as a petal of the same flower: 0.55 to 1 of the row's scale.
+        scale: j.puff_tiles * size * rg.clump_scale * (CLUMP_SIZE_FROM + (1 - CLUMP_SIZE_FROM) * (rr?.() ?? 1)),
+        alpha: 1,
+        type: FLIP_DIRT,
+        tint: j.tint ?? JET_DIRT_TINT,
+        white: j.grey,
+        stretch: JET_STRETCH_S * (0.25 + 0.5 * (rr?.() ?? 0.5)),
       });
     }
     const s = j.sheath;
@@ -278,7 +313,7 @@ export function ejectaJetSpawns(jets: readonly EjectaJet[], row: Pick<MunitionCl
         durationMs: s.life_ms[0] + ((s.life_ms[1] - s.life_ms[0]) * p) / Math.max(1, s.puffs - 1),
         scale: s.scale_tiles,
         type: FLIP_SMOKE,
-        tint: 1,
+        tint: s.tint ?? 1,
         alpha: s.alpha / FLIPBOOK_SMOKE_ALPHA,
       });
     }
