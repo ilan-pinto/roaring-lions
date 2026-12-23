@@ -17,7 +17,7 @@
  *     tick it spawns: left idle beside a house, a demolisher levels it;
  *  3. photographs BEFORE two ticks into the 7 s clock (the team at the wall, the house whole), the team halfway through
  *     the clock, and steps the sim until the cell is out of the house;
- *  4. photographs the dust at three moments and the settled hole (AFTER), each at zoom 2.5 and 1;
+ *  4. photographs the dust at three moments, the squad going in at two, and the settled hole (AFTER), each at zoom 2.5 and 1;
  *  5. last, levels the same house (`debugDestroyStructure`) and photographs the wreck, for scale against what the
  *     breach left standing. A failure there is reported and does not void the pictures already taken.
  *
@@ -281,15 +281,23 @@ await frames(18);
 await both('4-dust-0.4s');
 await frames(36);
 await both('5-dust-1.0s');
-// Settled: three seconds of sim (the team walks in, the cell runs) and four of presentation.
-await page.evaluate(() => (window as unknown as LionsWindow).__lions.step(60));
+// The squad going through: the sim a quarter of a second on, then a second on, with what the sim says of the team each time.
+for (const [ticks, name] of [[5, '6-squad-going-in-0.25s'], [15, '7-squad-going-in-1.0s']] as const) {
+  await page.evaluate((n) => (window as unknown as LionsWindow).__lions.step(n), ticks);
+  await frames(6);
+  r = await read();
+  say(`${name}: tick ${r.tick}, team inside ${r.teamIn}, cell inside ${r.cellIn}`);
+  await both(name);
+}
+// Settled: two more seconds of sim (the cell runs) and four of presentation.
+await page.evaluate(() => (window as unknown as LionsWindow).__lions.step(40));
 await frames(240);
 r = await read();
 say(`after: tick ${r.tick}, house up ${r.houseUp}, cell inside ${r.cellIn}, team alive ${r.teamAlive}, team inside ${r.teamIn}, holes ${r.holes}`);
 if (!r.houseUp) failures.push('the house is down: that is a demolition, not a breach');
 if (r.cellIn) failures.push('the cell is inside the house after the breach');
 if (r.holes < 1) failures.push(`the renderer lists ${r.holes} hole(s) on the house: no cut was drawn (or the list could not be read)`);
-await both('6-after');
+await both('8-after');
 
 // --- for scale: the same house levelled ----------------------------------------
 try {
@@ -299,7 +307,7 @@ try {
   await page.evaluate(() => (window as unknown as LionsWindow).__lions.step(20));
   await page.waitForTimeout(500);
   await frames(240);
-  await both('7-levelled-for-scale');
+  await both('9-levelled-for-scale');
 } catch (err) {
   say(`the levelled picture was not taken: ${err instanceof Error ? err.message : String(err)}`);
 }
