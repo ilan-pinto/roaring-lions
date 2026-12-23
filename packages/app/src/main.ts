@@ -4417,7 +4417,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               if (info === null) return null;
               const facts = officerFacts(sim, o, info, officerDesk(), (i) => smokeClock.ready(i, sim.tickCount));
               const refused = officerRefused !== null && performance.now() < officerRefused.until ? officerRefused.id : null;
-              return { view: officerCard(facts, officerOrders.armed()?.order ?? null), typeId: sim.unitTypes[sim.state.typeIdx[o]].id, down: facts.down, refused, selected: renderer.selection.includes(o) };
+              return { view: officerCard(facts, officerOrders.armed()?.order ?? null), typeId: sim.unitTypes[sim.state.typeIdx[o]].id, down: facts.down, refused, selected: !facts.down && renderer.selection.includes(o) };
             },
             chips: (id) => officerChipFacts(sim, id, officersOf(sim, me), (o) => officerInfoOf(o)?.short ?? ''),
             keyCap: (action) => keyLabel(bindings[action] ?? OFFICER_ACTIONS.find((a) => a.id === action)?.key ?? ''),

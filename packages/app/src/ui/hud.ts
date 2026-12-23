@@ -553,7 +553,7 @@ export class Hud {
   private readonly orderBar: HTMLDivElement;
   /** GH-2845: the field commander's card, null where the HUD was given none. */
   private readonly officerSlot: OfficerSlot | null;
-  private officerRow: HTMLElement | null = null;
+  private officerBox: HTMLElement | null = null;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
   /** The formation row above the order row (GH-859 P1a): built once, repainted at 4 Hz like the orders. */
   private readonly formationBar: HTMLDivElement;
@@ -1054,17 +1054,18 @@ export class Hud {
     if (this.officerSlot !== null) {
       // His card stands beside the order row and the card under it, and never moves (the mock, section 1). A window too
       // narrow for both cards side by side stacks them (`theme.css`, `rl-selbox`).
-      const box = document.createElement('div');
-      box.className = 'rl-selbox';
-      this.officerRow = document.createElement('div');
-      this.officerRow.className = 'rl-selrow';
+      this.officerBox = document.createElement('div');
+      this.officerBox.className = 'rl-selbox';
+      this.officerBox.dataset.officer = '0';
+      const row = document.createElement('div');
+      row.className = 'rl-selrow';
       const col = document.createElement('div');
       col.className = 'rl-selcol';
       this.orderBar.append(this.officerSlot.row);
       col.append(this.formationBar, this.orderBar, this.cluster);
-      this.officerRow.append(this.officerSlot.el, col);
-      box.append(this.officerRow);
-      this.sel.append(box);
+      row.append(this.officerSlot.el, col);
+      this.officerBox.append(row);
+      this.sel.append(this.officerBox);
       this.tipDisposers.push(() => this.officerSlot?.dispose());
     } else this.sel.append(this.formationBar, this.orderBar, this.cluster);
 
@@ -2494,10 +2495,14 @@ export class Hud {
     const sim = this.deps.sim;
     const officer = this.deps.officer?.slot() ?? null;
     this.officerSlot?.render(officer);
-    if (this.officerRow !== null) this.officerRow.dataset.officer = officer === null ? '0' : '1';
     // Alive only. A selection outlives its units by up to a tick, and a chip
     // reporting a corpse's health reads as a bug in the health bar.
     const sel = this.deps.getSelection().filter((i) => sim.state.alive[i] === 1);
+    if (this.officerBox !== null) {
+      this.officerBox.dataset.officer = officer === null ? '0' : '1';
+      // Beside his card the chips stand two to a row at 1600 px: more than two rows of them go under it, at full width.
+      this.officerBox.dataset.many = new Set(sel.map((i) => sim.state.typeIdx[i])).size > 4 ? '1' : '0';
+    }
     this.engagingShownFor = -1;
     if (sel.length === 0) {
       this.orderBar.style.display = 'none';

@@ -54,6 +54,9 @@ describe('the officer orders are wired for every battlefield (GH-2845)', () => {
   it('the per-tick half runs outside the mission-only block, so the sandbox has its feed lines and its smoke clock', () => {
     expect(at('\n    officerTick(events);\n')).toBeLessThan(at('\n    if (runtime && mission) {\n      const missionEvents'));
   });
+  it('a fallen officer\'s orders leave the order row, though his id stays in the selection', () => {
+    expect(src).toMatch(/refused, selected: !facts\.down && renderer\.selection\.includes\(o\) \};/);
+  });
   it('a minimap order puts an armed officer order down before anything else reads the click', () => {
     const order = src.slice(at('      order: (x, y, mods) => {\n        // An armed patrol'));
     const down = order.indexOf('if (officerOrders.disarm()) return;');
