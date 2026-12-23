@@ -180,7 +180,7 @@ function warp(doc: Document, rig: Rig, anim: Animation, prefix: string, feet: Fo
 export function applyStride(doc: Document, id: string, spec: MotionTeam): string[] {
   const lines: string[] = [];
   const v = spec.speedTiles * MESH_METRES_PER_TILE;
-  const cadence = targetCadence(v);
+  const cadence = spec.cadence ?? targetCadence(v);
   for (const anim of doc.getRoot().listAnimations()) {
     if (anim.getName() !== 'move' && anim.getName() !== 'moveFire') continue;
     const rig = new Rig(doc);

@@ -381,6 +381,10 @@ nearer 106 to 120 steps a minute, which at a 0.72 m step is 1.3 to 1.4 m/s (0.43
 shuffle. `rl_gait` is measured by the gait pass on the exported bytes; the declared value must equal a fresh
 measure, a new row pins the step at 0.75 m or less, and the clamp must not be doing the work.
 
+**As built.** `teams.ts` sets `cadence: 2.5` for this team: a 0.695 m step at 150 a minute (G17, 0.65 to 0.75 m).
+One departure: each foot is down for 47 % of the cycle, so there is a very short moment with neither down, not the
+longer double support named above. At 1.8 m/s the rig's legs cannot reach far enough for it at this step.
+
 **`teams.ts` row:** `hmg_team: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground:
 true, speedTiles: 0.6 }` plus a new step `motion/hmg-team.ts` for the grips, the loads and the recoil key. Hands
 close on the grips by `twoBoneIK`, refused over `CREW_GRIP_GAP_M` (0.04 m), as `crew-fire.ts` does.
@@ -410,6 +414,7 @@ written in the commit message. Reused checks get the team's row and one mutation
 | G14 | **The part's contract** | new `tools/src/hmg_part.test.ts` | the part's triangle counts, origin and `points.json` are literals; the team's deployed and carried guns are each the part's vertices under a RIGID transform (rotation and translation only: pairwise distances equal within 0.01 mm) | change a size constant in the builder: red; **scale one copy by 1.01**: red; shear one copy: red |
 | G15 | **One gun drawn** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` (g) | at every key of every clip, exactly one gun copy and one tripod copy have an **accumulated** scale over 0.999 and the other under 1e-6: the deployed ones in `idle fire pinned down wreck`, the carried ones in `move moveFire`. **Accumulated means the product of the scales down the whole parent chain, read from the world matrix, not the bone's own key:** the carried gun hangs under the gunner's spine, whose root is at scale 0 in `down` and `wreck`, and the deployed gun under `prop`, at scale 0 in `move`, so each reads 1 on its own bone while its parent hides it, and a gate on the bone's own scale would turn correct bytes red. It reads scale, not position, so a copy moved out of sight still counts as drawn | leave the carried gun at scale 1 in `idle`: red (two drawn); hide both in `fire`: red (none drawn); move the carried copy 50 m away at scale 1: still red |
 | G16 | **The gunner is braced** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` | at every key of `idle` and `fire`: the foot on his own left at least 0.25 m ahead of the other; trunk (pelvis to neck) 8 to 25 degrees forward; eyes at least 0.15 m behind the rear sight, within 0.04 m of the line over both sights and 0.07 m of the bore sideways | feet together, head bowed, trunk upright, bent over, head pushed forward, head turned aside: each red |
+| G17 | **Short quick steps** | `hmg_team_refit.test.ts` | the step in `move` and `moveFire` (half of `rl_gait.strideM`) is 0.65 to 0.75 m | the walk at the speed's own step rate: 0.81 m, red; at 3.2 steps a second: 0.55 m, red |
 
 `IOU_LIMIT`, the fill minimum and the texture budget do not move. If the IoU against `recoilless_team` or
 `atgm_cell` is over the limit, the answer is the profile (question 1's standing gunner is the lever), and the
