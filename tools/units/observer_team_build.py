@@ -78,6 +78,52 @@ def turned(piece, turn):
     return pos @ turn.T, nrm @ turn.T, uv, idx
 
 
+#: how far the dead man's set sits into the highest point of his back under it, m
+SET_SINK = 0.03
+#: the dead man's whip: this far round from dead ahead toward his own right, degrees, and its tip this high, m
+WHIP_LAID_YAW_DEG = 20.0
+WHIP_LAID_TIP_Y = 0.012
+
+
+def turn_between(a, b):
+    """The rotation that carries direction `a` onto direction `b` (both unit)."""
+    v, c = np.cross(a, b), float(a @ b)
+    k = np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
+    return np.eye(3) + k + k @ k / (1.0 + c)
+
+
+def lay_dead_set(gear, radio, points, corpse, origin, slot):
+    """The set, fittings and whip again, on the radio man's corpse (`corpse`: its vertices from his root). The living
+    man and everything on him are scaled away in `down` and `wreck`; only what rides his death root is drawn there.
+    He lies face down with his head toward +X, so living up is +X and living forward is down, and his right stays +Z."""
+    length = corpse[:, 0].max() - corpse[:, 0].min()
+    if not (length > 1.5 and corpse[:, 1].max() < 0.6):
+        raise SystemExit(f"the radio man's corpse is not lying along X: {length:.2f} m long, {corpse[:, 1].max():.2f} m high")
+    case = radio["set__charge"][0]
+    feet = corpse[:, 0].min()
+    band = corpse[(corpse[:, 0] > feet + case[:, 1].min()) & (corpse[:, 0] < feet + case[:, 1].max())]
+    mid = float(band[band[:, 1] > np.median(band[:, 1]), 2].mean())
+    under = band[np.abs(band[:, 2] - mid) < np.abs(case[:, 2]).max()]
+    top = under[:, 1].max() - SET_SINK
+    lay = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    shift = np.array([feet, top + points["radio"]["backPlaneX"], mid])
+
+    def laid(piece):
+        pos, nrm, uv, idx = turned(piece, lay)
+        return pos + shift, nrm, uv, idx
+
+    gear.add("charge", laid(radio["set__charge"]), origin, slot)
+    gear.add("metal", laid(radio["fittings__metal"]), origin, slot)
+    foot, tip = (lay @ np.array(points["radio"][k]) + shift for k in ("socket", "tip"))
+    reach = np.linalg.norm(tip - foot)
+    drop = (WHIP_LAID_TIP_Y - foot[1]) / reach
+    flat = np.sqrt(1.0 - drop * drop)
+    yaw = np.radians(WHIP_LAID_YAW_DEG)
+    flop = turn_between((tip - foot) / reach, np.array([flat * np.cos(yaw), drop, flat * np.sin(yaw)]))
+    pos, nrm, uv, idx = laid(radio["whip__charge"])
+    gear.add("charge", ((pos - foot) @ flop.T + foot, nrm @ flop.T, uv, idx), origin, slot)
+
+
 def place_kit(g, parts):
     """The two kit joints and every piece on its joint -> {role: rows}."""
     j = g.j
@@ -113,6 +159,12 @@ def place_kit(g, parts):
         gear.add("charge", radio[name], root["obs_radio"], slot_radio)
     gear.add("metal", radio["fittings__metal"], root["obs_radio"], slot_radio)
     gear.add("charge", radio["whip__charge"], root["obs_radio"], slot_ant)
+
+    slot_dead = names.index("obs_radio_death_root")
+    uniform = next(m for m in j["meshes"] if m["name"] == "uniform")["primitives"][0]["attributes"]
+    on_corpse = g.acc(uniform["JOINTS_0"])[:, 0].astype(int) == slot_dead
+    corpse = g.acc(uniform["POSITION"]).astype(float)[on_corpse] - root["obs_radio"]
+    lay_dead_set(gear, radio, points, corpse, root["obs_radio"], slot_dead)
     return gear.roles
 
 

@@ -256,8 +256,8 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // plan's, which stand the pair apart from the militia's own. A jog: 1.60 m strides at 3.0 steps a second.
   observer_team: {
     figures: [
-      { prefix: 'obs_spot', weapon: 'rifle', recoil: null, kneels: true, slot: [0.3, 0.4] },
-      { prefix: 'obs_radio', weapon: 'rifle', kneels: true, slot: [-0.35, -0.45] },
+      { prefix: 'obs_spot', weapon: 'rifle', recoil: null, kneels: true, slot: [0.35, -0.6] },
+      { prefix: 'obs_radio', weapon: 'rifle', kneels: true, slot: [-0.45, 0.75] },
     ],
     hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.8, sling: true, cadence: 3.0, swingLift: 0.14,
     fireKneels: true,

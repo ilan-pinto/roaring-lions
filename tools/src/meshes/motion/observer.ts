@@ -56,7 +56,8 @@ const FIST_OFF = 0.055;
 /** The share of the glasses' rise over which the arms pass from the rifle hold to the glasses' solve. */
 const EASE_W = 0.4;
 /** How far the radio man stands turned from his facing in `idle`, deg: the set shows behind him. */
-const SIDE_ON_DEG = 90;
+/** Negative turns him to his own right, away from the observer, who stands on his left front. */
+const SIDE_ON_DEG = -90;
 /** The hung rifle's middle, from the spine joint at rest (m): in front of his right chest. */
 const HANG_AT: V3 = [0.2, 0.07, 0.09];
 /** ...and in `pinned`, where his fist is on the grip: lower, or the arm folds past what the militia's own does. */

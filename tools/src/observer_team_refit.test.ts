@@ -92,10 +92,10 @@ describe('G2: what the Observer Team file holds', () => {
     expect(meshes().map((m) => m.role).sort()).toEqual(['boot', 'charge', 'face', 'keffiyeh', 'metal', 'sling', 'uniform', 'weapon']);
   });
 
-  it("counts its triangles: the militia's 8,046 and the kit's 490", () => {
+  it("counts its triangles: the militia's 8,046 and the kit's 788, 298 of them on the dead", () => {
     const roles = { boot: 554, face: 74, keffiyeh: 710, sling: 200, uniform: 5830, weapon: 678 };
     for (const [role, n] of Object.entries(roles)) expect(meshes().find((m) => m.role === role)!.idx.length / 3, role).toBe(n);
-    expect(meshes().reduce((sum, m) => sum + m.idx.length / 3, 0)).toBe(8046 + 490);
+    expect(meshes().reduce((sum, m) => sum + m.idx.length / 3, 0)).toBe(8046 + 788);
   });
 
   it("no face of a man samples the kit's tile, and no face of the kit samples the men's", () => {
@@ -112,7 +112,7 @@ describe('G2: what the Observer Team file holds', () => {
           expect(u, `${m.role} u`).toBeGreaterThan(BODY_U);
         }
       }
-    expect(kit / 3).toBe(490);
+    expect(kit / 3).toBe(788);
     expect(men / 3).toBe(8046);
   });
 });
@@ -554,4 +554,54 @@ describe('G6: no arm inside the body', () => {
     },
     120_000
   );
+});
+
+/** The set, its fittings and its whip, laid on the dead radio man: 192 + 40 + 66 triangles. */
+const DEAD_SET_TRIANGLES = 298;
+
+describe('G17: the dead radio man still has his set', () => {
+  it('draws the set, the fittings and the whip on his corpse, and nothing on the observer', () => {
+    const meshes = meshesOf(readGlb(TEAM));
+    const on = (bone: string): number =>
+      meshes.filter((m) => m.role === 'charge' || m.role === 'metal').reduce((sum, m) => sum + trisWhere(m, (b) => b === bone).length, 0);
+    expect(on('obs_radio_death_root')).toBe(DEAD_SET_TRIANGLES);
+    expect(on('obs_spot_death_root')).toBe(0);
+  });
+
+  it.each(DEAD)('%s: it lies on his back and the whip reaches the ground', (clip) => {
+    const glb = readGlb(TEAM);
+    const nodes = glb.json.nodes!;
+    const skin = glb.json.skins![0];
+    const { tracks, end } = readClip(glb, clip);
+    const mats = computeSkinMats(skin, nodeWorlds(glb, tracks, end), readAccessor(glb, skin.inverseBindMatrices!));
+    const drawn = (roles: readonly string[]): P3[] =>
+      nodes
+        .filter((n) => n.mesh !== undefined && roles.includes(n.name!))
+        .flatMap((n) => {
+          const a = glb.json.meshes![n.mesh!].primitives[0].attributes;
+          const [pos, jt, wt] = [a.POSITION, a.JOINTS_0, a.WEIGHTS_0].map((x) => readAccessor(glb, x));
+          const out: P3[] = [];
+          for (let v = 0; v < jt.count; v++)
+            if (nodes[skin.joints[jt.data[v * 4]]].name === 'obs_radio_death_root') out.push(skinPoint(pos, jt, wt, v, mats));
+          return out;
+        });
+    const body = drawn(['uniform']);
+    const kit = drawn(['charge', 'metal']);
+    expect(body.length, 'corpse vertices').toBeGreaterThan(400);
+    expect(kit.length, 'kit vertices').toBeGreaterThan(100);
+    const low = Math.min(...kit.map((p) => p[1]));
+    expect(low, 'under the ground').toBeGreaterThanOrEqual(0);
+    expect(low, "the whip's tip on the ground").toBeLessThanOrEqual(0.05);
+    // the case: what stands within 0.1 m of the fittings' underside rests on the back below it
+    const fittings = drawn(['metal']);
+    const mid = [0, 2].map((k) => fittings.reduce((s, p) => s + p[k], 0) / fittings.length);
+    const xs = body.map((p) => p[0]);
+    expect(mid[0], 'on the head side of his middle').toBeGreaterThan((Math.min(...xs) + Math.max(...xs)) / 2 + 0.1);
+    const near = (p: P3, r: number): boolean => Math.abs(p[0] - mid[0]) <= r && Math.abs(p[2] - mid[1]) <= r;
+    const back = Math.max(...body.filter((p) => near(p, 0.2)).map((p) => p[1]));
+    const under = Math.min(...drawn(['charge']).filter((p) => near(p, 0.12)).map((p) => p[1]));
+    expect(Number.isFinite(back), 'the set is over his body').toBe(true);
+    expect(under - back, `the set's underside ${under.toFixed(3)} on his back ${back.toFixed(3)}`).toBeGreaterThanOrEqual(-0.08);
+    expect(under - back, `the set's underside ${under.toFixed(3)} on his back ${back.toFixed(3)}`).toBeLessThanOrEqual(0.04);
+  });
 });
