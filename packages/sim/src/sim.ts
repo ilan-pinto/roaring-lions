@@ -15146,12 +15146,22 @@ export class Sim {
           const passing = last >= 2;
           const held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
           const round = passing || (held >= 0 && this.sepGoesRound(i, held));
+          // Once a hull is inside on a full count (the fallback, below) the parked hull no longer counts as holding it
+          // (`sepParked` skips a hull it overlaps), so B+ must not end the leg there, halfway through: it goes on to
+          // its goal, where the pass-through rule refuses the end until it is clear. Asked last, so `sepAtContact`
+          // reads the bodies `sepBlockedBy` placed; whoever reads them after `sepInside` places them again.
           const bplus =
-            !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
+            !rangeGoal &&
+            (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) &&
+            this.sepAtContact(i, bj, jStill) &&
+            !(passing && wait >= SEP_PASS_TICKS && this.sepEndGuarded(i) && this.sepInside(i));
           // GH-2962, the fallback: going round has failed when a pass's count is full. The hull may then drive through,
-          // as it did before the drive-round -- but only on a leg whose end the pass-through rule guards (GH-2990), so
-          // that it does not stop inside. On any other leg it stops where it is, as before.
-          const spent = round && held >= 0 && wait >= SEP_PASS_TICKS && this.sepEndGuarded(i);
+          // as it did before the drive-round -- but only where the pass-through rule (GH-2990) can still put the end
+          // of this leg off until the hull is clear: the last leg (a queued one ends at contact and takes the next),
+          // of a kind the rule guards, with no stop refused in this place before (`sepMayRefuse`: a second end here
+          // is accepted as it falls). On any other leg it stops where it is, as before.
+          const spent =
+            round && held >= 0 && wait >= SEP_PASS_TICKS && this.wpCount[i] === 0 && this.sepEndGuarded(i) && this.sepMayRefuse(i);
           const atContact = spent
             ? bplus
             : round && held >= 0

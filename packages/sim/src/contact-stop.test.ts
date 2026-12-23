@@ -375,3 +375,102 @@ describe('when the way round fails it drives through, and does not stop inside (
     expect(r.deepest[0]).toBeLessThan(0.001);
   });
 });
+
+// Sim-guard's ninth read (23 Dec) found three ways the drive-through left a vehicle inside the parked one. Each has
+// its literal world here. The parked TANK stands at 20.5,20.5; "the lane" is boulder rows 19 and 21, a wall to a
+// vehicle on both sides, so a parked hull across it leaves no way round. These movers turn at 60 degrees a second.
+const NINTH_GUN = { id: 'ninth_gun', type: 'small_arms', range_tiles: 8, effective_range_tiles: 6, accuracy: 0.6, penetration: 8, damage: 1, suppression: 0, rof_per_min: 60 };
+const ninthMover = (speed: number, armed: boolean): UnitTypeJson => ({
+  ...TANK,
+  id: `ninth_mover_${speed}${armed ? '_armed' : ''}`,
+  hull: { hp: 30000, armor: { front: 300, side: 200, rear: 100 } },
+  mobility: { speed_tiles_s: speed, turn_rate_deg_s: 60, footprint: { half_length_tiles: 1.0, half_width_tiles: 0.5 } },
+  sensors: { optics: 1, sight_tiles: armed ? 14 : 2, signature: 1 },
+  ...(armed ? { weapons: [NINTH_GUN] } : {}),
+});
+/** Something to shoot at: it neither fires nor moves, and the gun cannot hurt it. */
+const NINTH_TARGET: UnitTypeJson = {
+  id: 'ninth_target',
+  role: 'infantry',
+  hull: { hp: 30000, armor: { front: 300, side: 300, rear: 300 } },
+  mobility: { speed_tiles_s: 0.5 },
+  sensors: { optics: 1, sight_tiles: 4, signature: 4 },
+};
+
+interface Ninth {
+  /** The parked hull's facing, raw (65536 a turn). */
+  parkedFacing: number;
+  lane?: boolean;
+  speed: number;
+  from: [number, number];
+  /** One order, or two: the second is appended. With a target they are attack-moves. */
+  to: [number, number][];
+  target?: [number, number];
+  /** A stop refused here before, written by hand: the "once in a place" state of the pass-through rule. */
+  refusedAt?: [number, number];
+}
+
+function ninth(o: Ninth) {
+  const sim = new Sim({ seed: 5, width: 48, height: 40, capacity: 8 });
+  const tank = sim.addUnitType(TANK);
+  const type = sim.addUnitType(ninthMover(o.speed, o.target !== undefined));
+  if (o.lane) for (let x = 0; x < 48; x++) for (const y of [19, 21]) sim.setBoulder(x, y, true);
+  const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), o.parkedFacing);
+  const mover = sim.spawn(type, 0, fx.from(o.from[0]), fx.from(o.from[1]), 0);
+  if (o.target) sim.spawn(sim.addUnitType(NINTH_TARGET), 1, fx.from(o.target[0]), fx.from(o.target[1]), 0);
+  if (o.refusedAt) {
+    const s = sim as unknown as { sepThruLive: boolean; sepThru: Uint8Array; sepThruX: Int32Array; sepThruY: Int32Array };
+    s.sepThruLive = true;
+    s.sepThru[mover] = 255;
+    s.sepThruX[mover] = fx.from(o.refusedAt[0]);
+    s.sepThruY[mover] = fx.from(o.refusedAt[1]);
+  }
+  o.to.forEach((g, k) =>
+    sim.queueCommand({ kind: o.target ? 'attackMove' : 'move', ids: [mover], x: fx.from(g[0]), y: fx.from(g[1]), exact: true, append: k > 0 })
+  );
+  let deepest = 0;
+  for (let t = 0; t < 800; t++) {
+    sim.tick();
+    deepest = Math.max(deepest, depth(sim, mover, parked));
+  }
+  const goal = o.to[o.to.length - 1];
+  const short = Math.hypot(sim.state.posX[mover] / ONE - goal[0], sim.state.posY[mover] / ONE - goal[1]);
+  return { deepest, inside: depth(sim, mover, parked), short, moving: sim.state.moving[mover] };
+}
+
+describe('a vehicle the fallback drove through is not left inside (GH-2962, the ninth read)', () => {
+  it('the contact stop does not end its leg halfway through: it reaches the point', () => {
+    // Was: stopped 0.44 tile inside the parked hull and 2.3 tiles short, by the ordinary stop at contact.
+    const r = ninth({ parkedFacing: 53248, lane: true, speed: 1, from: [18.3, 20.5], to: [[21.9, 20.7]] });
+    expect(r.deepest).toBeGreaterThan(0.5);
+    expect(r.short).toBeLessThan(0.3);
+    expect(r.inside).toBeLessThan(0.1);
+    expect(r.moving).toBe(0);
+  });
+
+  it('a point just past the parked hull, where a hull would overlap it: driven through, the end is refused until it is clear', () => {
+    const r = ninth({ parkedFacing: 49152, lane: true, speed: 2, from: [24.5, 20.5], to: [[19.4, 20.5]] });
+    expect(r.deepest).toBeGreaterThan(0.5);
+    // It rests a third of a tile past the point, which is where it is clear.
+    expect(r.short).toBeLessThan(0.5);
+    expect(r.inside).toBeLessThan(0.1);
+    expect(r.moving).toBe(0);
+  });
+
+  it('where a stop was refused nearby the end would be accepted as it falls, so it does not drive through', () => {
+    // The same world with a refusal on record 0.4 tile from the start (written by hand: sim-guard found no pair of
+    // real orders that gives it). Was: driven through and left 0.35 tile inside, at the point.
+    const r = ninth({ parkedFacing: 49152, lane: true, speed: 2, from: [24.5, 20.5], to: [[19.4, 20.5]], refusedAt: [24.1, 20.4] });
+    expect(r.deepest).toBeLessThan(0.1);
+    expect(r.short).toBeGreaterThan(1);
+    expect(r.moving).toBe(0);
+  });
+
+  it('a leg with another queued behind it does not drive through: it ends at contact and takes the next', () => {
+    // An attack-move past the parked hull with a leg queued behind it and a target 6 tiles off. Was: driven in, its
+    // halt to fire refused for 13 ticks (the 1.5 tiles) and then accepted 0.80 tile inside.
+    const r = ninth({ parkedFacing: 8192, speed: 3, from: [19.2, 24.3], to: [[20.8, 19.8], [26.2, 14.6]], target: [16, 17] });
+    expect(r.deepest).toBeLessThan(0.1);
+    expect(r.short).toBeLessThan(0.3);
+  });
+});
