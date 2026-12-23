@@ -79,11 +79,21 @@ REAL = {
 TYRE_STACKS = ((-0.36, -0.32, 0.0, 3), (0.36, -0.31, 127.0, 2), (0.36, 0.32, 251.0, 1))
 #: One more tyre leans against the first stack: stood on edge, `LEAN_DEGREES` off the ground's plane.
 LEAN_DEGREES = 70.0
-#: Each stack and the leaning tyre carry an open centre: a dark disc inside a raised, lighter rim (sRGB).
-TYRE_TONES = {'hole': '0B0A09', 'rim': '5C5750', 'rubber': '343230'}
+#: Each stack and the leaning tyre carry an open centre: a dark disc inside a raised, lighter rim.
 HOLE_SEGMENTS = 10
-#: The burnt-out car's colours (sRGB).
-BURNT = {'rust_dark': '6B3A1E', 'rust': 'AC6A34', 'ash': 'ABA498', 'soot': '2B2622'}
+
+
+def palette(key):
+    """An authored colour as `ramp.index` of data/palette.json, returned as sRGB hex."""
+    ramp, index = key.split('.')
+    with open(os.path.join(REPO, 'data', 'palette.json')) as f:
+        return json.load(f)['ramps'][ramp]['colors'][int(index)].lstrip('#')
+
+
+#: The tyres' flat patches and the burnt-out car's colours, all palette keys.
+TYRE_TONES = {'hole': palette('shadow.2'), 'rim': palette('karst.4'), 'rubber': palette('gunmetal.3')}
+BURNT = {'rust_dark': palette('terracotta.2'), 'rust': palette('terracotta.0'), 'ash': palette('karst.1'),
+         'soot': palette('shadow.0')}
 #: The height of the gap above the first and the second tyre of the accepted stack, metres.
 TYRE_GAPS = {1: 0.265, 2: 0.535}
 NEW_SOURCES = ('laundry_line', 'rebar')
@@ -187,13 +197,15 @@ def real_cell(kind, ob):
 
 
 def surface(ob):
-    """(world, covered): the surface point under each texel of an INNER cell, and which texels have one."""
+    """(world, covered, up): the surface point under each texel of an INNER cell, which texels have one, and how
+    far its face points up or down (0 upright, 1 flat)."""
     me = ob.data
     me.calc_loop_triangles()
     uv = me.uv_layers.active.data
     verts = np.array([tuple(v.co) for v in me.vertices])
     world = np.zeros((INNER, INNER, 3))
     covered = np.zeros((INNER, INNER), dtype=bool)
+    up = np.zeros((INNER, INNER))
     ys, xs = np.mgrid[0:INNER, 0:INNER]
     centres = np.stack([(xs + 0.5) / INNER, (ys + 0.5) / INNER], axis=2)
     for tri in me.loop_triangles:
@@ -214,7 +226,8 @@ def surface(ob):
         world[lo[1] + yy, lo[0] + xx] = (l1[inside][:, None] * va + l2[inside][:, None] * vb
                                          + (1 - l1[inside] - l2[inside])[:, None] * vc)
         covered[lo[1] + yy, lo[0] + xx] = True
-    return world, covered
+        up[lo[1] + yy, lo[0] + xx] = abs(tri.normal.z)
+    return world, covered, up
 
 
 def grown(out, done):
@@ -239,7 +252,7 @@ def hex_lin(h):
 
 def painted_cell(kind, ob):
     """Wear over the role's own colour, painted per texel from the surface point under it."""
-    world, covered = surface(ob)
+    world, covered, _up = surface(ob)
     pts = world[covered]
     height = pts[:, 2].max()
     grain = 1.0 + 0.16 * (vnoise3(pts, 34.0, 11) - 0.5) + 0.10 * (vnoise3(pts, 8.0, 23) - 0.5)
@@ -258,13 +271,14 @@ def smooth(lo, hi, x):
 
 
 def burnt_cell(ob, source):
-    """A burnt-out, long-dead car (the manager, 23 Dec): mostly rust, which no vehicle's paint is, with soot, a little
-    pale ash and dust low down. Only
-    the colour changes; the accepted bake lends its panel lines and keeps its black tyres. Colours after photographs of
-    burnt-out cars (File:Burnt_out_car_wreck_-_geograph.org.uk_-_6813228.jpg and its neighbours on Wikimedia Commons)."""
-    world, covered = surface(ob)
+    """A burnt-out, long-dead car (the manager, 23 Dec): dark rust with the bright tone as the exception, soot that
+    takes most of the roof and hood, a little pale ash and dust low down. Only the colour changes; the accepted bake
+    lends its panel lines and keeps its black tyres. After photographs of burnt-out cars
+    (File:Burnt_out_car_wreck_-_geograph.org.uk_-_6813228.jpg and its neighbours on Wikimedia Commons)."""
+    world, covered, up = surface(ob)
     pts = world[covered]
     height = pts[:, 2].max()
+    top = (up[covered] > 0.55) & (pts[:, 2] > 0.4 * height)
     src = srgb_to_lin(source)[covered]
     lum = src @ np.array([0.2126, 0.7152, 0.0722])
     detail = np.clip((lum / max(np.median(lum), 1e-4)) ** 0.45, 0.6, 1.3)[:, None]
@@ -273,10 +287,10 @@ def burnt_cell(ob, source):
         return a * (1 - t[:, None]) + b * t[:, None]
 
     col = mix(np.broadcast_to(hex_lin(BURNT['rust_dark']), src.shape), hex_lin(BURNT['rust'])[None, :],
-              smooth(0.3, 0.7, vnoise3(pts, 3.0, 41) + 0.35 * (vnoise3(pts, 11.0, 43) - 0.5)))
-    ash = smooth(0.58, 0.68, vnoise3(pts, 1.6, 47) + 0.3 * (vnoise3(pts, 7.0, 53) - 0.5))
+              smooth(0.52, 0.80, vnoise3(pts, 3.0, 41) + 0.35 * (vnoise3(pts, 11.0, 43) - 0.5)))
+    ash = smooth(0.62, 0.72, vnoise3(pts, 1.6, 47) + 0.3 * (vnoise3(pts, 7.0, 53) - 0.5))
     col = mix(col, hex_lin(BURNT['ash'])[None, :], ash)
-    soot = smooth(0.58, 0.74, vnoise3(pts, 2.2, 59) + 0.25 * (pts[:, 2] / height - 0.5))
+    soot = smooth(0.52, 0.68, vnoise3(pts, 2.2, 59) + 0.25 * (pts[:, 2] / height - 0.5) + 0.17 * top)
     col = mix(col, hex_lin(BURNT['soot'])[None, :], soot * 0.9)
     col = col * detail * (1.0 + 0.18 * (vnoise3(pts, 26.0, 61) - 0.5))[:, None]
     foot = np.clip(1.0 - pts[:, 2] / (0.42 * height), 0, 1) * (0.45 + 0.5 * vnoise3(pts, 9.0, 67))
@@ -290,7 +304,7 @@ def burnt_cell(ob, source):
 
 def swatches(ob, cell):
     """Three flat patches in a part of the tyre's cell that no face uses: hole, rim, rubber. Returns their UVs."""
-    _world, covered = surface(ob)
+    _world, covered, _up = surface(ob)
     uvs = []
     for name in ('hole', 'rim', 'rubber'):
         size = 12
