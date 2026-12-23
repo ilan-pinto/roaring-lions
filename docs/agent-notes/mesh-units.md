@@ -49,6 +49,12 @@ into `art/meshes/`, the encoder mirrors it into `assets/meshes/`, and any other
 order ships a stale stride. Same shape, and the same rule, as `pnpm wreck:meshes`
 for vehicles.
 
+**No embedded image carries a colour profile (GH-3007).** Three squads re-exported on 21-22 Dec 2026 shipped a 480-byte
+sRGB ICC profile in their JPEG: Blender 5.3.0's glTF exporter writes one, 5.2.0's does not (same test file). Chrome for Testing 159.0.8154.6, started plainly, refuses to decode it and the unit draws
+untextured, while Playwright's headless Chromium, which CI uses, decodes it, so no capture saw it. `encode:meshes` takes a
+profile out of the source and the shipped file (`tools/src/meshes/image-profile.ts`; lossless, no pixel is re-encoded), its
+`--check` fails on a source that has one, and `validate:meshes` reads both trees (`check_image_profiles`).
+
 - **The motion pass (5 Oct) owns how infantry hold, kneel, stand and step**
   (`tools/src/meshes/motion/`, contract v5). Four things a later change will get
   wrong. **It refuses a file it has already been through** (`extras.rl_motion`):
@@ -69,7 +75,10 @@ for vehicles.
   its own path to its slot (`units/squad-rig.ts`), the kneel is read through
   `stanceOf(i)` (`units/stance.ts`, #402's `brace`/`braceTicks`,
   feature-detected), and recoil is a spine kick after the mixer, one figure
-  per shot. Gates: `mesh_hold.test.ts` (hands on the weapon, eye on the bore)
+  per shot. **What turns a bone after the mixer takes the turn off again before the
+  next update** (`keepClean`, `putBackClean`, GH-3037): three writes a bone only
+  when its clip's value changed, so on a paused frame, or on a head no kneel clip
+  keys, the kicks and leans piled up and the man span. Gates: `mesh_hold.test.ts` (hands on the weapon, eye on the bore)
   and `mesh_gait.test.ts`.
 - **Nothing a living team draws is under the ground** (ground-fix and
   ground-debt, 6 Oct; `motion/ground.ts`, `motion/carry.ts`). Every rigged
@@ -1090,7 +1099,7 @@ What read those arrays later, and where each now gets it:
 |---|---|
 | culling | each skinned body's `boundingSphere`, computed once on the template at the bind pose (three computes it lazily from `position`); a clone copies it. The geometry's own sphere and box are settled by `releaseAfterUpload`. |
 | a clone's silhouette | the shell, built at template time (`prepareMeshSilhouettes`) and cached on the body geometries, so a spawn after the upload is a cache hit; a skinned silhouette takes the union of its bodies' spheres. |
-| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test). |
+| a ragdoll's capsules | `units/joint-shapes.ts`: per joint, the box of its vertices in its bone's frame and each child joint's box in the parent's frame (min and max are order-independent, so a box of boxes is the same box the points made, bit for bit: the old fit, kept as literals in the test), plus its own vertices' moments, for the axis of a rifle or a bare forearm (GH-2960). |
 | the infantry kit | merged into the geometry at template build, before the hold. |
 | `garage-view` | builds the same templates for a pose fit that reads the arrays, and does not call the hold. Keep it that way. |
 
@@ -1345,3 +1354,13 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
   [prone on the elbows, high crawl](https://www.dvidshub.net/image/9630640/combat-field-test-trial-run) (Combat Field Test, SGT Aaron Troutman, 31 Mar 2026);
   [high crawl during a ruck march](https://www.dvidshub.net/image/8331679/meddac-b-leader-validation-exercise) (whether the crawler wears the ruck is not stated; Sgt. Emma Roberts, 8 Apr 2024);
   [the pack's form, a radio rucksack with its antenna, worn standing](https://www.dvidshub.net/image/4288395) (Wolfhound direction-finding training, SSG Armando Limon, 2018).
+
+### How the dead rest: the resting gate (GH-3014, part of GH-2961 and GH-1572)
+
+`tools/src/mesh_gait.test.ts` ("how the dead rest") reads, in every `fall`, `fallAlt`, `wreck` and `wreckAlt` clip on disk, the
+four things the sink gates above cannot see: the rifle's top at the corpse's rest (limit 200 mm), the rifle's float (limit 20 mm),
+the `uniform` mesh's float (limit 30 mm) and what sinks at the groin plate, battle belt, night-vision sets and left hand (limit 0).
+Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 39 lines, `WEAPON_REST_FLOATING` 12, `BODY_FLOATING` 15,
+`KIT_SINK_UNDER` 37; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
+The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
+The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".

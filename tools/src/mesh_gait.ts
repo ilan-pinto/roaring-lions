@@ -3569,6 +3569,10 @@ export interface GearLowest {
   readonly total: number;
   /** Instants read with the piece drawn. */
   readonly instants: number;
+  /** GH-3014: the same piece at the clip's LAST instant (a corpse's rest, or `fall`'s end): its lowest vertex and its
+   *  highest, metres above y = 0. NaN when the piece is not drawn at the last instant. */
+  readonly restLowestM: number;
+  readonly restHighestM: number;
 }
 
 /**
@@ -3665,9 +3669,10 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
   const totals = new Map<string, number>();
   for (const p of parts) for (const k of p.key) totals.set(k, (totals.get(k) ?? 0) + 1);
   const out = new Map<string, { lowestM: number; joint: string; atS: number; below: number; instants: number }>();
+  const rest = new Map<string, { lowest: number; highest: number }>();
   for (const t of times) {
     const worlds = nodeWorlds(glb, tracks, t);
-    const now = new Map<string, { y: number; joint: string; below: number }>();
+    const now = new Map<string, { y: number; joint: string; below: number; top: number }>();
     for (const p of parts) {
       const mats = computeSkinMats(p.skin, worlds, p.ibm);
       for (let v = 0; v < p.idx.length; v++) {
@@ -3675,14 +3680,16 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
         if (jointScale(worlds[j]) <= HIDDEN_SCALE) continue;
         const y = skinPoint(p.pos, p.joints, p.weights, p.idx[v], mats)[1];
         const cur = now.get(p.key[v]);
-        if (!cur) now.set(p.key[v], { y, joint: names[j], below: y < 0 ? 1 : 0 });
+        if (!cur) now.set(p.key[v], { y, joint: names[j], below: y < 0 ? 1 : 0, top: y });
         else {
           if (y < 0) cur.below++;
+          if (y > cur.top) cur.top = y;
           if (y < cur.y) Object.assign(cur, { y, joint: names[j] });
         }
       }
     }
-    for (const [k, { y, joint, below }] of now) {
+    for (const [k, { y, joint, below, top }] of now) {
+      if (t === times[times.length - 1]) rest.set(k, { lowest: y, highest: top });
       const cur = out.get(k);
       if (!cur) out.set(k, { lowestM: y, joint, atS: t, below, instants: 1 });
       else {
@@ -3695,7 +3702,8 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
   return [...out]
     .map(([k, r]) => {
       const [root, piece] = k.split('\u0000');
-      return { root, gear: piece, ...r, total: totals.get(k) ?? 0 };
+      const at = rest.get(k);
+      return { root, gear: piece, ...r, total: totals.get(k) ?? 0, restLowestM: at?.lowest ?? NaN, restHighestM: at?.highest ?? NaN };
     })
     .sort((a, b) => a.root.localeCompare(b.root) || a.gear.localeCompare(b.gear));
 }

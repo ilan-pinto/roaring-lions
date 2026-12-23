@@ -60,8 +60,12 @@ export interface RagdollBodySpec {
   /** The body's origin: its bone's origin, the joint to its parent. World metres. */
   readonly at: V3;
   readonly capsule: RagdollCapsule;
+  /** Further capsules on the same body, for the long leaves that ride it (a forearm with no hand bone, a rifle). */
+  readonly extra?: readonly RagdollCapsule[];
   /** A hinge's axis (world), or null for a ball joint. Ignored on a root body. */
   readonly hinge: V3 | null;
+  /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
+  readonly slung?: boolean;
   readonly linvel: V3;
   readonly angvel: V3;
 }
@@ -101,6 +105,8 @@ function capsuleVolume(c: RagdollCapsule): number {
   return Math.PI * c.radius * c.radius * (2 * c.halfHeight) + (4 / 3) * Math.PI * c.radius ** 3;
 }
 
+const capsulesOf = (b: RagdollBodySpec): readonly RagdollCapsule[] => (b.extra ? [b.capsule, ...b.extra] : [b.capsule]);
+
 interface Tone {
   readonly joint: ImpulseJoint;
   readonly hinge: boolean;
@@ -138,7 +144,7 @@ export class RagdollIncident {
       );
     }
     spec.figures.forEach((fig, f) => {
-      const volume = fig.bodies.reduce((v, b) => v + capsuleVolume(b.capsule), 0);
+      const volume = fig.bodies.reduce((v, b) => v + capsulesOf(b).reduce((w, c) => w + capsuleVolume(c), 0), 0);
       const density = volume > 0 ? FIGURE_MASS_KG / volume : 1000;
       const own: RigidBody[] = [];
       for (const b of fig.bodies) {
@@ -148,17 +154,18 @@ export class RagdollIncident {
             .setLinvel(b.linvel[0], b.linvel[1], b.linvel[2])
             .setAngvel({ x: b.angvel[0], y: b.angvel[1], z: b.angvel[2] })
         );
-        const c = b.capsule;
-        world.createCollider(
-          R.ColliderDesc.capsule(c.halfHeight, c.radius)
-            .setTranslation(c.centre[0] - b.at[0], c.centre[1] - b.at[1], c.centre[2] - b.at[2])
-            .setRotation({ x: c.rot[0], y: c.rot[1], z: c.rot[2], w: c.rot[3] })
-            .setDensity(density)
-            .setCollisionGroups(figureGroups(f))
-            .setFriction(RAGDOLL_FRICTION)
-            .setRestitution(RAGDOLL_RESTITUTION),
-          rb
-        );
+        for (const c of capsulesOf(b)) {
+          world.createCollider(
+            R.ColliderDesc.capsule(c.halfHeight, c.radius)
+              .setTranslation(c.centre[0] - b.at[0], c.centre[1] - b.at[1], c.centre[2] - b.at[2])
+              .setRotation({ x: c.rot[0], y: c.rot[1], z: c.rot[2], w: c.rot[3] })
+              .setDensity(density)
+              .setCollisionGroups(figureGroups(f))
+              .setFriction(RAGDOLL_FRICTION)
+              .setRestitution(RAGDOLL_RESTITUTION),
+            rb
+          );
+        }
         own.push(rb);
         this.bodies.push(rb);
       }
@@ -167,6 +174,11 @@ export class RagdollIncident {
         const p = fig.bodies[b.parent];
         const a1 = { x: b.at[0] - p.at[0], y: b.at[1] - p.at[1], z: b.at[2] - p.at[2] };
         const a2 = { x: 0, y: 0, z: 0 };
+        if (b.slung) {
+          // No limits and no tone: nothing holds it. The rope only keeps it by the man.
+          world.createImpulseJoint(R.JointData.rope(Math.hypot(a1.x, a1.y, a1.z), a2, a2), own[b.parent], own[i], true).setContactsEnabled(false);
+          return;
+        }
         const data = b.hinge !== null
           ? R.JointData.revolute(a1, a2, { x: b.hinge[0], y: b.hinge[1], z: b.hinge[2] })
           : R.JointData.spherical(a1, a2);

@@ -15,7 +15,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { applyTerrain, parseMap, roadMaskOf, structures as structureCatalogue } from '../../packages/data/src/index';
+import { applyTerrain, deviceTypes, parseMap, roadMaskOf, structures as structureCatalogue } from '../../packages/data/src/index';
 import { MissionRuntime, type LedgerData } from '../../packages/sim/src/mission';
 import { Sim } from '../../packages/sim/src/sim';
 import type { TunnelRouteJson } from '../../packages/sim/src/tunnels';
@@ -105,6 +105,8 @@ export function makeWorld(
 
   const typeIds = new Map<string, number>();
   for (const [id, u] of Object.entries(units)) typeIds.set(id, sim.addUnitType(u as never));
+  // GH-7 S6: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   const nameOf = new Map<number, string>([...typeIds].map(([id, t]) => [t, id]));
 
   const runtime = new MissionRuntime(sim, mission as never, {

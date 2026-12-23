@@ -131,6 +131,11 @@
     "fail_below": 40,
     "structure_penalty_mult": 1
   },
+  "devices": [
+    { "type": "roadside_charge", "at": [38, 21], "tag": "bs_hvt_atgm" },
+    { "type": "roadside_charge", "at": [38, 18], "tag": "bs_technical_patrol" },
+    { "type": "roadside_charge", "at": [34, 10] }
+  ],
   "enemy": {
     "faction": "ashwar",
     "doctrine_profile": "the network beneath",

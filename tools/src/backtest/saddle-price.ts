@@ -44,7 +44,7 @@ import {
 } from '@lions/sim';
 import { SWEEP_SEEDS } from './passive-sweep';
 import { telMarum3ArmourPlan } from './plans/tel_marum';
-import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf } from '@lions/data';
+import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf, deviceTypes } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { START_LAYOUT } from '../mission-harness';
 
@@ -102,6 +102,8 @@ function walk(seed: number, foot: 'pass' | 'defile', perfectEyes: boolean, footK
   for (const r of tunnelRoutes) sim.addTunnel(r);
   const typeOf = new Map<string, number>();
   for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u));
+  // GH-7 S6: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   const rt = new MissionRuntime(sim, mission, {
     startLayout: START_LAYOUT, // GH-1360 S3b: shipped missions start in the assembly layout
     typeIdOf: (u) => typeOf.get(u) as number,
