@@ -17536,6 +17536,7 @@ export class Sim {
     this.focusTarget[i] = -1;
     this.focusLost[i] = 0;
     this.demolishOrder[i] = -1;
+    this.breachOrderEnds(i); // GH-3031 x GH-18 (rehearsal): a prisoner's cleared demolition order ends a breach, as every clear does
     this.chargeOrder[i] = -1;
     this.chargeTicks[i] = 0;
     if (this.tnOrderLive) this.tunnelGoal[i] = -1;

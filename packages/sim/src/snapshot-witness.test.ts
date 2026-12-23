@@ -499,7 +499,8 @@ describe('snapshot format pin', () => {
     // Was 337603977. REHEARSAL step 4: GH-3016 (weapon magazines) appended `storesLeft` and `storesLive` after the five repair rows, read off a fresh run. (3042 alone read 1082374578 on dev: 3495666988 -> 1082374578; 2970 alone read 337603977.)
     // Was 935591044. REHEARSAL step 10: gh2962-gh2990-one appended `sepGoalCap` (scratch) and sepThru, sepThruLive, sepThruX, sepThruY (state). (alone on dev: 3495666988 -> 3533060981.)
     // Was 1748348507. REHEARSAL step 11: GH-3031 S1 (the player's breach) appended demoMode (state), breachOpen (config) and breachLive (state).
-    expect(h >>> 0).toBe(241482940);
+    // Was 241482940. REHEARSAL step 12: the surrender stack (GH-18) appended the prisoner columns (and a sixth snapshot row set).
+    expect(h >>> 0).toBe(944134153);
   });
 });
 

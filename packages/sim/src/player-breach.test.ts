@@ -1121,8 +1121,8 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     );
     expect(own.length).toBe(3);
     const sites = clears.filter((n) => !own.includes(n));
-    // REHEARSAL (GH-10 x GH-3031): nine since the repair order (GH-10 S2) clears one too, and ends the breach on the next line.
-    expect(sites.length).toBe(9);
+    // REHEARSAL (GH-10 and GH-18 x GH-3031): ten since the repair order (GH-10 S2) and a prisoner's surrender (GH-18) each clear one too, and end the breach on the next line.
+    expect(sites.length).toBe(10);
     for (const n of sites) expect(src[n + 1].trim(), `sim.ts line ${n + 2}`).toMatch(/^this\.breachOrderEnds\(\w+\);/);
   });
 
