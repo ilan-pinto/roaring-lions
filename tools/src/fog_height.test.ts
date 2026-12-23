@@ -4,7 +4,7 @@
  * The oracle is the sim's own public answer, `Sim.canObserve`, never a second copy of the rule. One scout, of five sight ranges in turn, stands on a spread of
  * open tiles, off their centres too; the fog it lifts (`computeFog`, fed by `fogReliefOf`, as the renderer and the versus computer feed it) must be, tile by tile,
  * what `canObserve` says of each tile's centre. Left out, because the fog does not model them: a tile inside a building (the sim sees
- * a whole building when it sees any of it), smoke (none stands here) and a man at a window (GH-3064).
+ * a whole building when it sees any of it) and smoke (none stands here). A man at a window: `fog_window.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
@@ -53,7 +53,7 @@ function read(id: keyof typeof maps): { compared: number; hiddenByGround: number
         const s = sim.structureAt(x, y);
         return s >= 0 && sim.structureTypes[sim.structures.typeIdx[s]].lowProfile;
       },
-      viewerSide: 0,
+      windowOf: () => null, viewerSide: 0,
     };
     const fog = computeFog(new Uint8Array(w * map.height), { ...input, relief });
     const flat = computeFog(new Uint8Array(w * map.height), { ...input, relief: level });

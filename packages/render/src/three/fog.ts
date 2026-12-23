@@ -55,10 +55,12 @@ export interface FogInput {
   readonly isLowProfile: (x: number, y: number) => boolean;
   /** GH-3054: the ground a sight line must clear. Required, so no caller can forget it; `fogReliefOf` builds it from a `Sim`. */
   readonly relief: FogRelief;
+  /** GH-3064: the window unit `i` looks from, null when it stands in the open. Required, for the same reason; `fogWindowOf` builds it. */
+  readonly windowOf: (i: number) => FogWindow | null;
   /** The side whose units reveal (network design §5.1); 0 in single-player. */
   readonly viewerSide: number;
   /** Field works (#277): fixed eyes that are not entities -- a complete own
-   *  sensor structure, or a garrison in a building with a sight bonus. Tile
+   *  sensor structure. Tile
    *  coordinates (centre, may be fractional), sight in tiles. Absent or empty
    *  is today's behaviour exactly. */
   readonly extraObservers?: readonly { readonly x: number; readonly y: number; readonly sight: number }[];
@@ -72,6 +74,21 @@ export interface FogRelief {
   readonly eyeHeight: number;
   /** What a wall or a rock adds to the ground it stands on. */
   readonly blockRise: number;
+}
+
+/** GH-3064: how a man in a building looks out, as the sim has it (`Sim.lookoutOf`, `Sim.lookoutTile`). */
+export interface FogWindow {
+  /** His sight from inside, in tiles. */
+  readonly sight: number;
+  /** Levels his floor lifts his eye above the ground of the window's tile. */
+  readonly lift: number;
+  /** The building's footprint box, in tiles, both ends included: no window is outside it. */
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  /** The tile he looks from toward the centre of tile (x, y), row-major. */
+  readonly tileToward: (x: number, y: number) => number;
 }
 
 /**
@@ -128,7 +145,9 @@ export function computeFog(prev: Uint8Array, input: FogInput): Uint8Array {
   // 2. Reveal: only living units on the viewer's side.
   for (let i = 0; i < entityCount; i++) {
     if (alive[i] === 0 || side[i] !== viewerSide) continue;
-    revealFrom(fog, input, posX[i] / 65536, posY[i] / 65536, sightByType[typeIdx[i]]);
+    const window = input.windowOf(i);
+    if (window === null) revealFrom(fog, input, posX[i] / 65536, posY[i] / 65536, sightByType[typeIdx[i]]);
+    else revealFromWindow(fog, input, window);
   }
 
   if (extraObservers !== undefined) {
@@ -159,6 +178,26 @@ function revealFrom(fog: Uint8Array, input: FogInput, ux: number, uy: number, si
   }
 }
 
+/** GH-3064: `revealFrom` for a man in a building. Each tile is looked at from the window the sim would pick for it, lifted to his
+ *  floor, and his reach is measured from there. His own walls need no exception: the window is the building's nearest tile to the one
+ *  looked at, and every step of the line is nearer still. */
+function revealFromWindow(fog: Uint8Array, input: FogInput, window: FogWindow): void {
+  const { width, height, blocked, isLowProfile, relief } = input;
+  const { sight, lift } = window;
+  const r = Math.ceil(sight);
+  for (let y = Math.max(0, window.minY - r); y <= Math.min(height - 1, window.maxY + r); y++) {
+    for (let x = Math.max(0, window.minX - r); x <= Math.min(width - 1, window.maxX + r); x++) {
+      const t = y * width + x;
+      if (fog[t] === 2) continue;
+      const eye = window.tileToward(x, y);
+      const ex = eye % width;
+      const ey = (eye - ex) / width;
+      if ((x - ex) * (x - ex) + (y - ey) * (y - ey) > sight * sight) continue;
+      if (hasSight(blocked, width, isLowProfile, relief, ex, ey, x, y, lift)) fog[t] = 2;
+    }
+  }
+}
+
 /**
  * Bresenham line-of-sight over `blocked` and the ground (`renderer.ts:1052-1071`): walls
  * and rising ground cast fog shadows. The wall tile itself is always visible (you can see the
@@ -178,8 +217,9 @@ function revealFrom(fog: Uint8Array, input: FogInput, ux: number, uy: number, si
  * GH-3054: the ground, by the sim's own comparison (`Sim.losRay`). The line runs from eye height over the first tile to eye
  * height over the last; a tile between them hides what is behind it when its ground, plus `blockRise` if a wall stands on it,
  * is above the line there. Cross-multiplied by the step count, so it stays in integers as the sim's does. On flat ground it is
- * the old rule exactly: a wall blocks, nothing else does. What it leaves out of the sim's rule is smoke, and the window a
- * garrisoned man looks from (GH-3064). `fog_height.test.ts` holds it against `Sim.canObserve` on every shipped map.
+ * the old rule exactly: a wall blocks, nothing else does. `lift` raises the eye over the first tile: a garrison's floors above the
+ * ground (GH-3064). What it leaves out of the sim's rule is smoke. `fog_height.test.ts` and `fog_window.test.ts` hold it against
+ * `Sim.canObserve` on every shipped map.
  */
 export function hasSight(
   blocked: Uint8Array,
@@ -189,7 +229,8 @@ export function hasSight(
   x0: number,
   y0: number,
   x1: number,
-  y1: number
+  y1: number,
+  lift = 0
 ): boolean {
   const dx = Math.abs(x1 - x0);
   const dy = Math.abs(y1 - y0);
@@ -197,7 +238,7 @@ export function hasSight(
   const sy = y0 < y1 ? 1 : -1;
   const { elevation, eyeHeight, blockRise } = relief;
   const total = dx > dy ? dx : dy;
-  const h0 = elevation[y0 * w + x0] + eyeHeight;
+  const h0 = elevation[y0 * w + x0] + eyeHeight + lift;
   const rise = elevation[y1 * w + x1] + eyeHeight - h0;
   /** The line's height over the tile the loop is on, times `total`. */
   let line = h0 * total;

@@ -4,10 +4,8 @@
  *
  *  - A COMPLETE (`progress >= ONE`), living sensor structure the viewer owns
  *    sees from its centroid at its sensor sight.
- *  - A viewer's garrisoned unit in a COMPLETE, living structure of the
- *    viewer's whose aura carries a garrison sight bonus sees from the
- *    centroid at its own sight plus the bonus -- the sim's `garrisonAura`
- *    returns null while `progress !== ONE`, so an unfinished site gives none.
+ *
+ * A garrison's sight bonus is not here: it is part of what the sim says a man sees from his window (`fogWindowOf`, GH-3064).
  *
  * These reveal along the same sight line as a unit (`computeFog`'s
  * `revealFrom`: walls and rising ground). The sim's sensor detection asks for
@@ -19,8 +17,6 @@
 export interface WorksAura {
   /** Sensor sight in tiles, or null when the aura has no sensor. */
   readonly sensorSight: number | null;
-  /** Garrison sight bonus in tiles (0 = none). */
-  readonly sightBonus: number;
 }
 
 export interface WorksObserverInput {
@@ -36,9 +32,6 @@ export interface WorksObserverInput {
   readonly cy: (s: number) => number;
   /** The aura of structure `s`'s type, null when it has none. */
   readonly auraOf: (s: number) => WorksAura | null;
-  /** The viewer's living garrisoned units: the structure each sits in and
-   *  its own sight in tiles. */
-  readonly garrisoned: readonly { readonly structure: number; readonly sight: number }[];
 }
 
 export function collectWorksObservers(
@@ -50,14 +43,7 @@ export function collectWorksObservers(
     if (input.progress[s] < input.complete) continue;
     const aura = input.auraOf(s);
     if (aura === null) continue;
-    const x = input.cx(s);
-    const y = input.cy(s);
-    if (aura.sensorSight !== null) (out ??= []).push({ x, y, sight: aura.sensorSight });
-    if (aura.sightBonus > 0) {
-      for (const g of input.garrisoned) {
-        if (g.structure === s) (out ??= []).push({ x, y, sight: g.sight + aura.sightBonus });
-      }
-    }
+    if (aura.sensorSight !== null) (out ??= []).push({ x: input.cx(s), y: input.cy(s), sight: aura.sensorSight });
   }
   return out;
 }

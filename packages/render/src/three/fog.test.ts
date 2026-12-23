@@ -44,6 +44,7 @@ function oneUnitInput(tx: number, ty: number, sight: number, overrides: Partial<
     blocked: new Uint8Array(W * H),
     isLowProfile: () => false,
     relief: FLAT,
+    windowOf: () => null,
     viewerSide: 0,
     ...overrides,
   };
@@ -254,6 +255,7 @@ function oneUnitEach(viewerSide: number): FogInput {
     blocked: new Uint8Array(20),
     isLowProfile: () => false,
     relief: FLAT,
+    windowOf: () => null,
     viewerSide,
   };
 }

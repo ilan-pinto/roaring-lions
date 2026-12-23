@@ -8,7 +8,7 @@
  * different board from the one its player sees.
  */
 import { fx, type Sim } from '@lions/sim';
-import { computeFog, fogReliefOf, isFogVisible, type FogInput } from '@lions/render';
+import { computeFog, fogReliefOf, fogWindowOf, isFogVisible, type FogInput } from '@lions/render';
 
 /** The renderer refreshes fog on every FOURTH snapshot (`ThreeRenderer.snapshot`). */
 const FOG_EVERY = 4;
@@ -52,6 +52,7 @@ export class FogTracker {
         return s >= 0 && sim.structureTypes[sim.structures.typeIdx[s]].lowProfile;
       },
       relief: fogReliefOf(sim),
+      windowOf: fogWindowOf(sim),
       viewerSide: this.viewerSide,
     };
     this.fog = computeFog(this.fog, input);
