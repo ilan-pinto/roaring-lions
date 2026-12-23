@@ -271,6 +271,7 @@ async function sheet(map: string): Promise<void> {
   // From files, not data URLs: nine full frames in one document closed the browser.
   const cell = (arm: Arm, z: string, end: string): string => `<figure><img src="${map}-${z}-${arm}${end}.png"><figcaption>${arm} ${z}${end}</figcaption></figure>`;
   const html = path.join(OUT, `sheet-${map}.html`);
+  // music-off: exempt -- a local HTML page of this run's own pictures; the game is never loaded on it
   const page = await browser.newPage({ viewport: { width: 2460, height: 800 } });
   writeFileSync(
     html,
