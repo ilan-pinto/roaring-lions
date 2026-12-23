@@ -3582,3 +3582,40 @@ ms resolution), and the cost is not additive: removing ANY of them recovers most
 **Not measured:** a GPU with nothing else on it, program and texture counts, the whole-frame `ein_qasab` against `wadi_halam_basin` line, `--pairs` as a budget
 estimator (its cells read about 2x the sustained medians on this machine at times: block alternation is a different clock regime, so it ranks terms and does
 not replace the budget rows), and tick time. The 525-drop step on `low` is the one P4 shipped unmeasured: it reads rain 0.0 here.
+
+## Sun glint on unit metal and glass (GH-1361 slice 1, G-cost, GH-2954, 22 Dec 2026)
+
+The design estimates the lobe at **under 0.05 ms** (`docs/superpowers/specs/2026-11-16-sun-glint-design.md` section 6).
+
+**Hiding the `glint` layer cannot measure it.** The layer writes 0 into the gain uniform and every glint program still computes the lobe. The `-glint` row of
+`perf:fx --breakdown` exists, but the cost is read by `--glint-pairs=<blocks>x<frames>`, which times four arms against the baseline in ABBA blocks: `null`
+(baseline against itself), `glint` (the layer hidden), `glint-program` (the glint materials recompiled on the live page without the lobe) and `glint-same` (the
+same recompile with nothing changed). Differences are baseline minus arm, so a cost is positive. The verdict rule was written and tested before the run: under or
+over 0.05 ms only when the pooled 95% interval clears it and both control arms' intervals include 0.
+
+**Conditions.** ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro), 1440x900 at DPR 2 (canvas 2880x1800), sim frozen at tick 160 (161 on arid day `high`), own
+dev server, music off, one browser, tree `ebdc71f90`. 1-minute load 2.8 to 4.5 during the runs (5-minute 3.1 to 7.6; no other measurement was running). 28 blocks
+of 16 synced frames, each block timed as one span because `performance.now` steps 0.1 ms here. Views: the force (the side-0 unit nearest its median tile) at zoom
+1, 1.6 and 2.5; arid is `beit_sahwan_outskirts`, dusk the same with `&tod=dusk`, rain `ein_qasab`. 16 glint clones; 12 materials drawn without the lobe in every
+view of the `glint-program` arm. On the arid views hiding the layer drops the pre-bloom peak from 1.9 to 4.8 down to about 0.6 to 0.7, and compiling the lobe out
+lands on the same figure.
+
+Pooled over the three zooms (n=84), mean and 95% half-width, ms:
+
+| Scene, preset | frame at zoom 1 | null | layer hidden | same-shader recompile | **lobe compiled out** | rule says |
+|---|---|---|---|---|---|---|
+| arid day, high | 17.2 | 0.019 ±0.063 | -0.117 ±0.179 | 0.082 ±0.066 | **0.094 ±0.073** | not resolved (a control reads nonzero) |
+| arid day, medium | 13.2 | 0.079 ±0.052 | 0.087 ±0.049 | -0.024 ±0.049 | **0.097 ±0.048** | not resolved (a control reads nonzero) |
+| arid dusk, high | 17.1 | 0.029 ±0.062 | 0.068 ±0.051 | -0.019 ±0.060 | **0.131 ±0.052** | over 0.05 |
+| arid dusk, medium | 13.5 | 0.020 ±0.053 | 0.023 ±0.056 | -0.011 ±0.049 | **0.073 ±0.048** | not resolved |
+| rain, high | 15.8 | 0.022 ±0.066 | -0.057 ±0.063 | -0.054 ±0.063 | **0.057 ±0.063** | not resolved |
+| rain, medium | 12.4 | -0.003 ±0.046 | 0.022 ±0.045 | 0.006 ±0.047 | **0.035 ±0.052** | not resolved |
+
+**Read.** By the rule, one of six is over the estimate, none is under, five are not resolved. Taken together (an average made after the run, not part of the rule):
+the compiled-out arm averages 0.08 ms against 0.00 for the same-shader recompile and 0.03 for the null, and is positive in all six. So the lobe probably costs
+about 0.05 to 0.1 ms, at or above the estimate, about half a percent of a 16.7 ms frame. The control arms reach 0.08 by themselves, so this instrument cannot
+resolve it more finely. No shader, gain or preset was changed.
+
+A first run the same day, timing frame by frame, is not a result: its differences were multiples of the 0.1 ms step.
+
+Not measured: `low`, any GPU but the M3 Pro, the WebGPU path (the node twin of the lobe is not built), and a force larger than the sandbox's.
