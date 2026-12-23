@@ -3551,6 +3551,10 @@ export interface GearSpec {
   readonly meshes: readonly string[];
   readonly kitParts: readonly string[];
   readonly joints?: readonly string[];
+  /** GH-2955: bones whose vertices a WHOLE-mesh rule leaves out (at_team's launcher shares the `weapon` mesh with the
+   *  gunner's carbine and is judged by its own rows). The kit and joint rules still see them. Absent or empty, the
+   *  reading is exactly what it was without the field. */
+  readonly exceptJoints?: readonly string[];
 }
 
 export interface GearLowest {
@@ -3613,6 +3617,12 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
   const seenKit = new Set<string>();
   const seenJoint = new Set<string>();
   const gearJoints = gear.joints ?? [];
+  const exceptJoints = gear.exceptJoints ?? [];
+  const domBone = (skin: { joints: number[] }, joints: Accessor, weights: Accessor, i: number): string => {
+    let b = 0;
+    for (let k = 1; k < 4; k++) if (weights.data[i * 4 + k] > weights.data[i * 4 + b]) b = k;
+    return names[skin.joints[joints.data[i * 4 + b]]];
+  };
   for (const n of nodes) {
     if (n.mesh === undefined || n.skin === undefined) continue;
     const mesh = meshes[n.mesh];
@@ -3631,7 +3641,8 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
       const key: string[] = [];
       for (let i = 0; i < pos.count; i++) {
         let label: string | undefined;
-        if (wholeMesh) label = meshName;
+        if (wholeMesh && !(exceptJoints.length > 0 && exceptJoints.includes(domBone(skin, joints, weights, i)))) label = meshName;
+        else if (wholeMesh) label = undefined;
         else {
           const name = kitIds ? kitTable?.[kitIds.data[i]]?.part : undefined;
           if (name !== undefined && gear.kitParts.includes(name)) {

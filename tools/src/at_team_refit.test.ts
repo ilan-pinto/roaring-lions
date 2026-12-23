@@ -29,6 +29,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import jpeg from 'jpeg-js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildTriChunks, computeSkinMats, type Mat4, nodeWorlds, readAccessor, readClip, readGlb, windingInside } from './mesh_gait';
 
@@ -916,9 +917,10 @@ describe('at_team refit (h): the gunner sits at the sight', () => {
 // ---------------------------------------------------------------------------------------------------------------------
 const FIRE_POINT_MAX_M = 0.02;
 type FirePts = { muzzle?: V3; backblast?: V3 };
-function firePointRead(file: string, clip: string, shift: V3 = [0, 0, 0]): { declared: FirePts | undefined; muzzleOff: number; rearOff: number; inside: number; instants: number; span: number } {
+function firePointRead(file: string, clip: string, shift: V3 = [0, 0, 0], standing = false): { declared: FirePts | undefined; muzzleOff: number; rearOff: number; inside: number; instants: number; span: number } {
   const m = model(file);
-  const declared = ((m.glb.json as { scenes?: { extras?: { rl_fire?: FirePts } }[] }).scenes?.[0]?.extras ?? {}).rl_fire;
+  const whole = ((m.glb.json as { scenes?: { extras?: { rl_fire?: FirePts & { standing?: FirePts } } }[] }).scenes?.[0]?.extras ?? {}).rl_fire;
+  const declared: FirePts | undefined = standing ? whole?.standing : whole;
   const out = { declared, muzzleOff: 0, rearOff: 0, inside: 0, instants: 0, span: 0 };
   if (!declared?.muzzle || !declared.backblast) return out;
   const muzzle = add(declared.muzzle, shift), rear = declared.backblast;
@@ -926,7 +928,8 @@ function firePointRead(file: string, clip: string, shift: V3 = [0, 0, 0]): { dec
   const men = m.tris.filter((t) => t.every((i) => m.verts[i].role !== 'weapon' && bodyOfBoth(m.verts[i].dom)));
   if (can.length < 100 || men.length < 5000) throw new Error(`${file}: ${can.length} canister vertices, ${men.length} body triangles`);
   const { tracks, start, end } = readClip(m.glb, clip);
-  for (let s = 0; s < SAMPLES; s++) {
+  // the standing points are declared at the clip's FIRST frame, and read there
+  for (let s = 0; s < (standing ? 1 : SAMPLES); s++) {
     const t = start + ((end - start) * s) / (SAMPLES - 1);
     const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
     out.instants++;
@@ -969,8 +972,225 @@ describe('at_team refit (i): the round leaves the tube\'s mouth', () => {
     const r = firePointRead(FILE, 'fire', [0, 0.03, 0]);
     expect(r.muzzleOff).toBeGreaterThan(FIRE_POINT_MAX_M);
   });
+  // `rl_fire.standing` (23 Dec 2026): the same caps where the carry holds the tube, for a team drawn standing (a
+  // garrison). Falsified, run: red when absent (the first two expects, on 29fad9a43's bytes), and by the two rows below.
+  it(`idle, first frame: rl_fire.standing within ${FIRE_POINT_MAX_M * 1000} mm of the carried canister's caps, neither inside a man`, () => {
+    const r = firePointRead(FILE, 'idle', [0, 0, 0], true);
+    expect(r.declared?.muzzle, 'rl_fire.standing.muzzle').toBeDefined();
+    expect(r.declared?.backblast, 'rl_fire.standing.backblast').toBeDefined();
+    expect(r.instants).toBe(1);
+    expect(r.muzzleOff, `muzzle ${(r.muzzleOff * 1000).toFixed(1)} mm off`).toBeLessThanOrEqual(FIRE_POINT_MAX_M);
+    expect(r.rearOff, `backblast ${(r.rearOff * 1000).toFixed(1)} mm off`).toBeLessThanOrEqual(FIRE_POINT_MAX_M);
+    expect(r.inside).toBe(0);
+  });
+  it('a standing muzzle declared 30 mm off the cap reads over the limit, and the standing points are not the seated ones', () => {
+    expect(firePointRead(FILE, 'idle', [0, 0.03, 0], true).muzzleOff).toBeGreaterThan(FIRE_POINT_MAX_M);
+    expect(firePointRead(FILE, 'fire', [0, 0, 0], true).muzzleOff).toBeGreaterThan(0.2);
+  });
   it('the carried launcher is far from both points (they are the deployed launcher\'s)', () => {
     const r = firePointRead(FILE, 'idle');
     expect(r.muzzleOff).toBeGreaterThan(0.2);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (j) The launcher in the death clips (the manager's ruling of 23 Dec 2026). `fall` and `wreck` are the team hit at the
+// sight: the launcher stands exactly where `fire` has it, dead still while the gunner falls from under it, and neither
+// man falls through it. `fallAlt` and `wreckAlt` are the team hit carrying it: the tube lies near level on its side
+// beside him, on the ground and not in it, its tripod closed. `rl_death_by_posture` says which is which.
+// Falsified, run: see the last three rows (constructed bytes) and the commit message (the rows on 7510201f2's bytes).
+// ---------------------------------------------------------------------------------------------------------------------
+const STILL_MAX_M = 0.002;
+/** Glove-coloured triangles left on the observer's carbine: the importer reads Blender's own faces and this reads the
+ *  exported triangles through the shipped JPEG, so the rim differs: 24 read on the build of 23 Dec 2026, every one of them
+ *  within 6/255 of the limit (the gunner's undropped carbine reads 175). */
+const GLOVE_TRIS_MAX = 30;
+const STILL_MAX_DEG = 0.2;
+const LIE_TILT_MAX_DEG = 5;
+const TUBE_DIAMETER_M = 2 * CAP_RADIUS_M;
+const FRAME_S = 1 / 60;
+/** The instant the ragdoll takes the men over (the renderer's hand-off), read as well as every frame. */
+const HANDOFF_S = 0.2;
+
+function launcherRead(file: string, clip: string): { driftM: number; driftDeg: number; atS: number; low: [number, number]; lastLow: number; lastAxisUp: number; lastTilt: number; feet: [number, number]; frames: number; handoff: boolean } {
+  const m = model(file);
+  const ref = readClip(m.glb, 'fire');
+  const R = computeSkinMats(m.skin, nodeWorlds(m.glb, ref.tracks, ref.start), m.ibm)[m.jointOf('at_fire_spike')];
+  const probe: V3[] = [[0, 0, 0], [1.2, 0, 0], [0, 0.3, 0], [0, 0, 0.3]];
+  const want = probe.map((q) => xf(R, inL(q)));
+  const { tracks, start, end } = readClip(m.glb, clip);
+  const launcher = m.verts.filter((v) => v.role === 'weapon' && LAUNCHER_PART.test(v.dom));
+  const legs = LEG_JOINTS.map((j) => m.verts.filter((v) => v.dom === j));
+  if (launcher.length < 2000) throw new Error(`${file}: a launcher of ${launcher.length} vertices`);
+  const times: number[] = [];
+  for (let t = start; t < end; t += FRAME_S) times.push(t);
+  times.push(end);
+  const handoff = start + HANDOFF_S <= end;
+  if (handoff) times.push(start + HANDOFF_S);
+  const out = { driftM: 0, driftDeg: 0, atS: 0, low: [Infinity, -Infinity] as [number, number], lastLow: 0, lastAxisUp: 0, lastTilt: 0, feet: [Infinity, -Infinity] as [number, number], frames: 0, handoff };
+  for (const t of times) {
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
+    const S = mats[m.jointOf('at_fire_spike')];
+    const got = probe.map((q) => xf(S, inL(q)));
+    out.frames++;
+    const d = len(sub(got[0], want[0]));
+    let a = 0;
+    for (let k = 1; k < 4; k++) {
+      const u = sub(got[k], got[0]), w = sub(want[k], want[0]);
+      a = Math.max(a, (Math.acos(Math.min(1, dot(u, w) / (len(u) * len(w)))) * 180) / Math.PI);
+    }
+    if (d > out.driftM || a > out.driftDeg) out.atS = t - start;
+    out.driftM = Math.max(out.driftM, d);
+    out.driftDeg = Math.max(out.driftDeg, a);
+    const low = launcher.reduce((y, v) => Math.min(y, skinned(v, mats)[1]), Infinity);
+    out.low = [Math.min(out.low[0], low), Math.max(out.low[1], low)];
+    for (const leg of legs) {
+      const f = leg.reduce((y, v) => Math.min(y, skinned(v, mats)[1]), Infinity);
+      out.feet = [Math.min(out.feet[0], f), Math.max(out.feet[1], f)];
+    }
+    if (t === end) {
+      const bore = sub(got[1], got[0]);
+      out.lastLow = low;
+      out.lastAxisUp = Math.max(got[0][1], got[1][1]);
+      out.lastTilt = (Math.asin(Math.abs(bore[1]) / len(bore)) * 180) / Math.PI;
+    }
+  }
+  return out;
+}
+
+/** A copy of `file` with the launcher bone's translation moved by `d` metres on each of its own axes, over the middle
+ *  tenth of `clip`'s keys (the whole clip when it has fewer than ten). */
+function withNudgedLauncher(file: string, clip: string, d: number): string {
+  const m = model(file);
+  const raw = readFileSync(file);
+  const bin = Buffer.from(m.glb.bin);
+  const anim = m.glb.json.animations!.find((a) => a.name === clip)!;
+  const node = m.names.indexOf('at_fire_spike');
+  const ch = anim.channels.find((c) => c.target.node === node && c.target.path === 'translation')!;
+  const acc = m.glb.json.accessors![anim.samplers[ch.sampler].output];
+  const bv = m.glb.json.bufferViews![acc.bufferView!];
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const from = acc.count < 10 ? 0 : Math.floor(acc.count * 0.45), to = acc.count < 10 ? acc.count : Math.ceil(acc.count * 0.55);
+  for (let k = from; k < to; k++) for (let c = 0; c < 3; c++) bin.writeFloatLE(bin.readFloatLE(base + k * 12 + c * 4) + d, base + k * 12 + c * 4);
+  const out = Buffer.from(raw);
+  bin.copy(out, 20 + raw.readUInt32LE(12) + 8);
+  const f = path.join(scratch, `nudged_${clip}_${d}.glb`);
+  writeFileSync(f, out);
+  return f;
+}
+
+describe('at_team refit (j): the launcher in the death clips', () => {
+  it('rl_death_by_posture names the two pairs and the standing bone', () => {
+    const m = model(FILE);
+    const ex = (m.glb.json as { scenes?: { extras?: { rl_death_by_posture?: unknown } }[] }).scenes?.[0]?.extras?.rl_death_by_posture;
+    expect(ex).toEqual({ deployed: ['fall', 'wreck'], carried: ['fallAlt', 'wreckAlt'], standing: ['at_fire_spike'] });
+    // everything of the launcher is under that one bone
+    const parent = new Map<number, number>();
+    (m.glb.json.nodes ?? []).forEach((n, i) => { for (const c of n.children ?? []) parent.set(c, i); });
+    for (const j of LAUNCHER_JOINTS) {
+      if (j === 'at_fire_spike') continue;
+      expect(m.names[parent.get(m.names.indexOf(j)) ?? -1], `${j}'s parent`).toBe('at_fire_spike');
+    }
+  });
+  for (const clip of ['fall', 'wreck'] as const) {
+    it(`${clip}: the launcher holds fire's place in the world at every frame (${STILL_MAX_M * 1000} mm, ${STILL_MAX_DEG} degrees), its feet on the ground`, () => {
+      const r = launcherRead(FILE, clip);
+      expect(r.frames).toBeGreaterThan(clip === 'fall' ? 100 : 2);
+      if (clip === 'fall') expect(r.handoff, `the ${HANDOFF_S} s frame was read`).toBe(true);
+      expect(r.driftM, `${(r.driftM * 1000).toFixed(2)} mm off at ${r.atS.toFixed(3)} s`).toBeLessThanOrEqual(STILL_MAX_M);
+      expect(r.driftDeg, `${r.driftDeg.toFixed(3)} degrees off at ${r.atS.toFixed(3)} s`).toBeLessThanOrEqual(STILL_MAX_DEG);
+      expect(r.feet[0], `lowest foot ${(r.feet[0] * 1000).toFixed(2)} mm`).toBeGreaterThanOrEqual(FOOT_BAND_M[0]);
+      expect(r.feet[1], `highest foot ${(r.feet[1] * 1000).toFixed(2)} mm`).toBeLessThanOrEqual(FOOT_BAND_M[1]);
+    });
+    it(`${clip}: no sample of the launcher inside either man`, () => {
+      const r = insideCount(FILE, clip, LAUNCHER_JOINTS, bodyOfBoth);
+      expect(r.instants).toBe(SAMPLES);
+      expect(r.samples).toBeGreaterThan(500);
+      expect(r.worst, r.where).toBe(0);
+    });
+  }
+  for (const clip of ['fallAlt', 'wreckAlt'] as const) {
+    it(`${clip}: the tube is never under the ground, and ends lying: on the ground (0 to 2 mm), its axis under one tube diameter up, within ${LIE_TILT_MAX_DEG} degrees of level, the tripod closed`, () => {
+      const r = launcherRead(FILE, clip);
+      expect(r.low[0], `lowest ${(r.low[0] * 1000).toFixed(2)} mm`).toBeGreaterThanOrEqual(0);
+      expect(r.lastLow, `at rest its lowest point ${(r.lastLow * 1000).toFixed(2)} mm`).toBeLessThanOrEqual(0.002);
+      expect(r.lastAxisUp, `at rest the launcher's line ${(r.lastAxisUp * 1000).toFixed(0)} mm up`).toBeLessThanOrEqual(TUBE_DIAMETER_M);
+      expect(r.lastTilt, `${r.lastTilt.toFixed(1)} degrees off level`).toBeLessThanOrEqual(LIE_TILT_MAX_DEG);
+      const t = tripodRead(FILE, clip);
+      expect(t.socket).toBeLessThanOrEqual(SOCKET_MAX_M);
+      if (clip === 'wreckAlt') expect(t.apart, `legs ${t.apart.toFixed(1)} degrees apart`).toBeLessThanOrEqual(LEGS_APART_MAX_DEG);
+    });
+    it(`${clip}: no sample of the lying launcher inside either man where the clip ends`, () => {
+      const r = insideCount(FILE, clip, LAUNCHER_JOINTS, bodyOfBoth, 'last');
+      expect(r.samples).toBeGreaterThan(500);
+      expect(r.worst, r.where).toBe(0);
+    });
+  }
+  // the readings can fail, both ways
+  it('a launcher moved 3 mm an axis in the middle of the fall reads over the limit, and is found there', () => {
+    const r = launcherRead(withNudgedLauncher(FILE, 'fall', 0.003), 'fall');
+    expect(r.driftM).toBeGreaterThan(STILL_MAX_M);
+    expect(r.atS).toBeGreaterThan(0.3);
+    expect(r.atS).toBeLessThan(2.2);
+  });
+  it('the carried fall is not still (it drops), and the deployed one does not lie (it stands)', () => {
+    expect(launcherRead(FILE, 'fallAlt').driftM).toBeGreaterThan(0.3);
+    const r = launcherRead(FILE, 'fall');
+    expect(r.lastAxisUp).toBeGreaterThan(TUBE_DIAMETER_M);
+  });
+  it('a lying launcher moved 50 mm an axis, either way, is under the ground or off it', () => {
+    for (const d of [0.05, -0.05]) {
+      const r = launcherRead(withNudgedLauncher(FILE, 'wreckAlt', d), 'wreckAlt');
+      expect(r.low[0] < 0 || r.lastLow > 0.002, `${d}: lowest ${(r.low[0] * 1000).toFixed(1)} mm, at rest ${(r.lastLow * 1000).toFixed(1)} mm`).toBe(true);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (k) No glove on the observer's carbine. The saved man's carbine carries faces painted with his Meshy gloves (the bake
+// painted the fists onto the gun they held). Under a fist they cannot be seen; the observer takes both hands off his
+// carbine to raise the glasses and they hung on it as brown fragments. The importer drops them from HIS copy; the
+// gunner's keeps them (the brief: the observer's, at_team's copy only).
+// Read as the importer reads: the texel under each triangle's centre, glove when red exceeds blue by more than 25/255
+// and red exceeds green. Falsified, run: the gunner's carbine, the same geometry undropped, reads 175 by this very
+// reading (asserted below), and the observer's read 175 on 7510201f2's bytes.
+// ---------------------------------------------------------------------------------------------------------------------
+function gloveTris(file: string, bone: string): { tris: number; warm: number } {
+  const m = model(file);
+  const glb = m.glb;
+  const image = (glb.json as { images?: { bufferView?: number }[] }).images?.[0];
+  if (image?.bufferView === undefined) throw new Error(`${file}: no embedded image`);
+  const bv = glb.json.bufferViews![image.bufferView];
+  const img = jpeg.decode(Buffer.from(glb.bin.buffer, glb.bin.byteOffset + (bv.byteOffset ?? 0), bv.byteLength), { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 });
+  const uvs: ReturnType<typeof readAccessor>[] = [];
+  for (const node of glb.json.nodes ?? []) {
+    if (node.mesh === undefined || node.skin === undefined) continue;
+    for (const pr of glb.json.meshes![node.mesh].primitives) uvs.push(readAccessor(glb, pr.attributes.TEXCOORD_0));
+  }
+  const out = { tris: 0, warm: 0 };
+  for (const t of m.tris) {
+    const vs = t.map((i) => m.verts[i]);
+    if (!vs.every((v) => v.role === 'weapon' && v.dom === bone)) continue;
+    out.tris++;
+    let u = 0, w = 0;
+    for (const v of vs) { u += uvs[v.prim].data[v.i * 2] / 3; w += uvs[v.prim].data[v.i * 2 + 1] / 3; }
+    const x = Math.min(img.width - 1, Math.max(0, Math.floor(u * img.width))), y = Math.min(img.height - 1, Math.max(0, Math.floor(w * img.height)));
+    const o = (y * img.width + x) * 4;
+    const r = img.data[o], g = img.data[o + 1], b = img.data[o + 2];
+    if (r - b > 25 && r > g) out.warm++;
+  }
+  return out;
+}
+
+describe("at_team refit (k): no glove fragment on the observer's carbine", () => {
+  it('the observer\'s carbine carries no glove-coloured triangle, and is still a carbine', () => {
+    const r = gloveTris(FILE, 'at_spot_weapon');
+    expect(r.warm, `${r.warm} of ${r.tris}`).toBeLessThanOrEqual(GLOVE_TRIS_MAX);
+    expect(r.tris).toBeGreaterThan(950);
+  });
+  it('the reading sees them where they are: the gunner\'s carbine, the same geometry, undropped', () => {
+    const r = gloveTris(FILE, 'at_fire_weapon');
+    expect(r.tris).toBeGreaterThan(1150);
+    expect(r.warm).toBeGreaterThan(120);
   });
 });

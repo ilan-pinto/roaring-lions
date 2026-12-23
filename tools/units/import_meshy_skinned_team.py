@@ -1624,6 +1624,9 @@ HAND_SPIKE_EDGE_M, HAND_SPIKE_SLENDER, HAND_SPIKE_REACH = 0.025, 8.0, 0.9
 HAND_CUFF_REACH_M = 0.075
 #: ...and, with the cuffs, any that reaches further than this on the FINGERS' side: the last needle (round 5).
 HAND_TIP_REACH_M = 0.09
+#: a face of the observer's carbine is glove, not gun, when its texel is this much redder than blue (0..1, the bake's own
+#: values: the glove reads 72, 49, 33 of 255 and the carbine 17 grey)
+GLOVE_FRAGMENT_WARM = 25.0 / 255.0
 
 
 def _drop_hand_spikes(ob, prefix, J, slot, cuffs=True):
@@ -3230,6 +3233,27 @@ def _build_from_blend(team_id, path):
     tones = {"binos": [float(x) for x in dark_olive], "strap": [float(x) for x in np.median(gun, 0)]}
     log(f"{team_id}: texel blocks -- binoculars sRGB {np.round(np.array(tones['binos']) * 255).astype(int).tolist()} (the helmet crown's darker olive, {len(crown)} texels), "
         f"strap {np.round(np.array(tones['strap']) * 255).astype(int).tolist()} (the carbine's median)")
+    # The saved man's carbine carries pieces of his Meshy gloves (the bake painted the fists onto the gun they held, and
+    # the cut left those faces with it). With the hands on the gun they sit under the fists; the observer takes his
+    # hands OFF it to raise the glasses, and they hang on the slung carbine as brown fragments. Dropped on his copy
+    # alone, by the texel at each face's centre: warm (red over blue by more than GLOVE_FRAGMENT_WARM, red over green),
+    # which no part of the carbine is. The gunner's carbine and the Rifle Squad's own file are not touched.
+    if "at_spot" in shells:
+        ob = shells["at_spot"]["weapon"]; me = ob.data; uvl = me.uv_layers.active.data
+        bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+        doomed = []
+        for f, poly in zip(bm.faces, me.polygons):
+            u = sum(uvl[li].uv[0] for li in poly.loop_indices) / poly.loop_total
+            v = sum(uvl[li].uv[1] for li in poly.loop_indices) / poly.loop_total
+            r_, g_, b_ = px[min(H0 - 1, int(v * H0)), min(W0 - 1, int(u * W0)), :3]
+            if r_ - b_ > GLOVE_FRAGMENT_WARM and r_ > g_:
+                doomed.append(f)
+        n_all = len(bm.faces)
+        if not 100 <= len(doomed) <= 260:
+            raise SystemExit(f"{team_id}: {len(doomed)} glove-coloured faces on the observer's carbine, expected about 175 of {n_all}")
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")
+        bm.to_mesh(me); bm.free(); me.update()
+        log(f"{team_id}: the observer's carbine: {len(doomed)} glove-coloured faces of {n_all} dropped (the gunner's keeps its {len(shells[figures[0]['prefix']]['weapon'].data.polygons)})")
     gun_tris = len(shells[figures[0]["prefix"]]["weapon"].data.polygons)
     merged = rig.join_by_role(parts)
     for role, ob in merged.items():

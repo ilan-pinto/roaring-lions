@@ -524,6 +524,22 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   launcher rides his spine as he falls and its tripod leg ends 837 mm under the ground; each carbine is 365 mm under
   at its lowest and stands 416 mm up at rest (the Rifle Squad's own recorded faults are -402 and 388 to 427). No
   debt line was written for them: that is the lead's, with GH-2961.
+- **Round 10, the launcher in the death clips (23 Dec, the manager's ruling (c)).** This supersedes the "red and open"
+  death rows of leg 2. `fall` and `wreck` are the team hit at the sight: the launcher stands exactly where `fire`
+  has it (the bone keyed 343 times against the gunner's fall, so it is still in the world; drift under 2 mm and
+  0.2 degrees at every 1/60 s and at 0.20 s), and the gunner falls 316 mm aside of the Rifle Squad's place ((-100,
+  0, -300) mm, the least on a 0.1 m grid that leaves none of the launcher in him). `fallAlt` and `wreckAlt` are new,
+  the team hit carrying it: the same fall, the tube dropped off his shoulder to lie level on its end rings a metre to
+  his right, rolled 78 degrees until its sight and closed tripod touch the ground (its line 82 mm up; the whole
+  launcher stands 378 mm at its highest, the sight, so "nothing over one tube diameter" holds for the tube's line and
+  not for the sight on it). Scene extras: `rl_death_by_posture = { deployed: [fall, wreck], carried: [fallAlt,
+  wreckAlt], standing: [at_fire_spike] }` (every launcher bone is at_fire_spike or its child), read by GH-3095; until
+  then the renderer picks the pair by the entity's hash. `rl_fire.standing` (muzzle 1.204, 1.544, 0.469; backblast
+  0.010, 1.509, 0.540) is the carried tube's caps at `idle`'s first frame, for a team drawn standing. The rifle rows
+  (GH-2680, GH-3014) read each carbine apart from the launcher (`WEAPON_MESH_NOT_RIFLE`); both carbines carry debt
+  lines (GH-2961). The observer's carbine loses the 163 faces painted with the saved man's gloves (his copy only).
+  The lead's ruling of 23 Dec (as relayed): the gunner's arm (57 in idle and fire) and the dark gloves (L* 21.99 to
+  22.47) are accepted, pinned at the readings.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
