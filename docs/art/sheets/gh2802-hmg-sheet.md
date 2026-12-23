@@ -1,16 +1,18 @@
-# GH-2802 Sarim Heavy MG Team: pictures for approval, second pass
+# GH-2802 Sarim Heavy MG Team: pictures for approval, third pass
 
 ![sheet](gh2802-hmg-sheet.jpg)
 
 Blender EEVEE stills of the built file, not the game's renderer. The in-game Metal check is still to be arranged.
-Play zoom is 15 px to the metre at zoom 1 (64 px tile, 3 m a tile).
+Play zoom is 15 px to the metre at zoom 1 (64 px tile, 3 m a tile). The third pass changes only the belt; its row
+from the gun's left side shows it best.
 
 ## What changed since the first pass
 
 ![before and after](gh2802-hmg-before-after.jpg)
 
 1. The gunner stands braced: the foot on his own left ahead, leaning in a little, eyes behind the sights.
-2. A belt of twelve flat steps runs from the feed down into the box on the ground. The loader has a hand on it.
+2. A thin belt hangs in a curve from the feed into the box on the ground: dark links with a row of brass along one
+   edge. The loader has a hand on it.
 3. The box under the receiver is gone.
 4. The gun is near black, with lighter steel on the barrel's fins. This reverses the plan's mid grey.
 
