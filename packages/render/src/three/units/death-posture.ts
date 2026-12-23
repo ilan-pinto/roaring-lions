@@ -4,7 +4,8 @@
  * A crew-served team's file may say, in its scene extras:
  *   `rl_death_by_posture = { "deployed": ["fall","wreck"], "carried": ["fallAlt","wreckAlt"], "standing": ["at_fire_spike"] }`
  * A crew killed down at its weapon plays `deployed`, one killed on its feet `carried`; `standing` names the bones that stay where they
- * stand while a ragdoll takes the men. A file that says nothing keeps the pick by entity id (`pickDeathClips`). Presentation only.
+ * stand while a ragdoll takes the men. Only for a file with a `kneel` clip: that is the clip the depth is drawn with. A crew without one
+ * (the NLOS team) shows its weapon set up at depth 0, so depth would pick the wrong death for it, and the two pairs are refused. A file that says nothing keeps the pick by entity id (`pickDeathClips`). Presentation only.
  */
 import type * as THREE from 'three';
 import { pickDeathClips, type DeathClipPick } from './mesh-anim';
@@ -39,8 +40,8 @@ export function parseDeathPostureExtras(
     const v = said[key];
     if (v === undefined) return undefined;
     const pair = Array.isArray(v) && v.length === 2 ? PAIRS.find((p) => p.fall === v[0] && p.wreck === v[1]) : undefined;
-    if (pair && clips.has(pair.fall) && clips.has(pair.wreck)) return pair;
-    console.warn(`mesh-unit: ${label} declares rl_death_by_posture."${key}" as ${JSON.stringify(v)}, not a fall and its wreck in the file -- ignored`);
+    if (pair && clips.has(pair.fall) && clips.has(pair.wreck) && clips.has('kneel')) return pair;
+    console.warn(`mesh-unit: ${label} declares rl_death_by_posture."${key}" as ${JSON.stringify(v)}, not a fall and its wreck in a file that kneels -- ignored`);
     return undefined;
   };
   const deployed = pairOf('deployed');

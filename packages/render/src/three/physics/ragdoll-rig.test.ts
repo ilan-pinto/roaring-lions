@@ -407,6 +407,26 @@ describe('a launcher that stays standing while its gunner falls (GH-3095)', () =
     expect(figureLinks(f1)).toHaveLength(13);
   });
 
+  it('hung from a rifle, it does not cost the rifle its own body', async () => {
+    const { figures } = fallen(await withLauncher(true, 'f1_weapon'));
+    expect(figures.map((f) => f.bodies.length)).toEqual([12, 12, 12]);
+  });
+
+  it('a team killed while turning: the launcher starts from where it was drawn, not from the sim\'s bearing', async () => {
+    const t = await withLauncher(true);
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    e.root.position.set(AT.x + 0.1, AT.y, AT.z);
+    e.root.rotation.y = AT.yaw + 0.8;
+    const screen = placed(e.root, 'post');
+    const { driver } = buildFigures(e, t, AT, SEED);
+    expect(e.root.rotation.y).toBe(AT.yaw);
+    e.root.position.set(AT.x + 0.1, AT.y, AT.z); // `blendFromScreen` at weight 0
+    holdStanding(driver, e.root, 0);
+    const now = placed(e.root, 'post');
+    expect(now.p.distanceTo(screen.p) * 3).toBeLessThan(1e-4);
+    expect(now.q.angleTo(screen.q)).toBeLessThan(1e-3);
+  });
+
   it('the whole ragdoll starts from the death picked at the kill, and the launcher never moves while it runs', async () => {
     const t = await withLauncher(true);
     const run = async (pick?: { fall: 'fall' | 'fallAlt'; wreck: 'wreck' }) => {

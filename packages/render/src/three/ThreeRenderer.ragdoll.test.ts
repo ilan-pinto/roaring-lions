@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { FS_AIR_STRIKE, FS_MORTAR_BARRAGE, Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
+import { BRACE_DROPPING, BRACE_KNEELING, BRACE_NONE, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { ThreeRenderer } from './ThreeRenderer';
@@ -444,5 +444,24 @@ describe('a crew killed at its weapon falls from there (GH-3095)', () => {
     const down = await dies(null, 1);
     expect(down).toEqual(await dies(null, 0));
     expect([MAIN, ALT]).toContainEqual(down);
+  }, 60_000);
+
+  it('reads the posture the crew was really drawn in: kneeling in the sim it dies set up, half way down it dies on its feet', async () => {
+    const mesh = await crew(SAYS);
+    const deathOf = async (brace: number, ticksLeft: number): Promise<string | null> => {
+      const w = await world({ ...ON, physics: { ragdolls: 0 } }, mesh);
+      // The sim's own words for it, drawn once while the crew is alive.
+      w.sim.state.brace[w.victim] = brace;
+      w.sim.state.braceTicks[w.victim] = ticksLeft;
+      w.r.frame(1, 16);
+      w.sim.debugKill(w.victim);
+      tick(w.sim, w.r, 1);
+      const clip = w.p.meshDying[0].entity.currentClip;
+      w.r.dispose();
+      return clip;
+    };
+    expect(await deathOf(BRACE_KNEELING, 0)).toBe('fall');
+    expect(await deathOf(BRACE_DROPPING, 4), 'a quarter of the way').toBe('fallAlt');
+    expect(await deathOf(BRACE_NONE, 0)).toBe('fallAlt');
   }, 60_000);
 });

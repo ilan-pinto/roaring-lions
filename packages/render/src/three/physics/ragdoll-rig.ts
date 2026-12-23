@@ -201,7 +201,7 @@ const drawn = (bone: THREE.Bone): boolean => Math.abs(bone.matrixWorld.determina
 function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>, standing: ReadonlySet<string>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
   const out: { bone: THREE.Bone; capsule: LocalCapsule }[] = [];
   for (const bone of boneChildren(link.bone, standing)) {
-    if (boneChildren(bone).length > 0 || !drawn(bone)) continue;
+    if (boneChildren(bone, standing).length > 0 || !drawn(bone)) continue;
     const capsule = rodCapsule(bone, sources);
     if (capsule !== null) out.push({ bone, capsule });
   }
@@ -336,11 +336,15 @@ interface Placed {
   readonly s: THREE.Vector3;
 }
 
-/** The drawn bones of `root` that stay standing, each placed in `root`'s frame. */
-function standingBones(root: THREE.Object3D, standing: ReadonlySet<string>): { bone: THREE.Bone; to: Placed }[] {
+/** The drawn bones of `root` that stay standing, each placed in `root`'s frame as it would be turned to `yaw`: a ragdoll's root takes the
+ *  sim's yaw at the handoff, whatever the screen drew. */
+function standingBones(root: THREE.Object3D, standing: ReadonlySet<string>, yaw: number): { bone: THREE.Bone; to: Placed }[] {
   if (standing.size === 0) return [];
   root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert();
+  const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(root.rotation.x, yaw, root.rotation.z, root.rotation.order));
+  const inv = new THREE.Matrix4().compose(root.position, turned, root.scale);
+  if (root.parent) inv.premultiply(root.parent.matrixWorld);
+  inv.invert();
   return bonesOf(root)
     .filter((b) => standing.has(b.name) && drawn(b))
     .map((bone) => {
@@ -382,7 +386,7 @@ export function buildFigures(
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
   const pick = seed.pick ?? pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
   const standing = new Set(template.deathByPosture?.standing);
-  const from = standingBones(entity.root, standing);
+  const from = standingBones(entity.root, standing, at.yaw);
   const falls = entity.actions.has(pick.fall);
   const clip: ClipName = falls ? pick.fall : standingClip(entity, template, at);
   const h = PHYSICS_STEP_MS;
@@ -477,7 +481,7 @@ export function buildFigures(
     }
     figures.push({ bodies });
   });
-  const to = standingBones(entity.root, standing);
+  const to = standingBones(entity.root, standing, at.yaw);
   const held = to.map((t) => ({ ...t, from: from.find((f) => f.bone === t.bone)?.to ?? t.to }));
   return { figures, driver: { bones, rot0, scale0, held } };
 }

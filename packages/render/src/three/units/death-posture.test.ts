@@ -8,7 +8,7 @@ import { deathPickFor, parseDeathPostureExtras } from './death-posture';
 
 const MAIN = { fall: 'fall', wreck: 'wreck' };
 const ALT = { fall: 'fallAlt', wreck: 'wreckAlt' };
-const ALL = new Set<ClipName>(['fall', 'wreck', 'fallAlt', 'wreckAlt']);
+const ALL = new Set<ClipName>(['fall', 'wreck', 'fallAlt', 'wreckAlt', 'kneel']);
 /** What ids 1 to 8 picked before this field existed. */
 const ID_PICKS = ['wreck', 'wreckAlt', 'wreck', 'wreckAlt', 'wreck', 'wreckAlt', 'wreck', 'wreckAlt'];
 const FIELD = { deployed: ['fall', 'wreck'], carried: ['fallAlt', 'wreckAlt'], standing: ['at_fire_spike'] };
@@ -63,9 +63,10 @@ describe('rl_death_by_posture, read off a file', () => {
     ['a list', [], ALL],
     ['a fall with the other wreck', { deployed: ['fall', 'wreckAlt'] }, ALL],
     ['one clip', { deployed: ['fall'] }, ALL],
-    ['clips the file has not got', { carried: ['fallAlt', 'wreckAlt'] }, new Set<ClipName>(['fall', 'wreck'])],
-    ['a fall the file has not got', { carried: ['fallAlt', 'wreckAlt'] }, new Set<ClipName>(['wreckAlt'])],
-    ['a wreck the file has not got', { carried: ['fallAlt', 'wreckAlt'] }, new Set<ClipName>(['fall', 'wreck', 'fallAlt'])],
+    ['clips the file has not got', { carried: ['fallAlt', 'wreckAlt'] }, new Set<ClipName>(['fall', 'wreck', 'kneel'])],
+    ['a fall the file has not got', { carried: ['fallAlt', 'wreckAlt'] }, new Set<ClipName>(['wreckAlt', 'kneel'])],
+    ['a wreck the file has not got', { carried: ['fallAlt', 'wreckAlt'] }, new Set<ClipName>(['fall', 'wreck', 'fallAlt', 'kneel'])],
+    ['a pair in a file that never kneels', { deployed: ['fall', 'wreck'] }, new Set<ClipName>(['fall', 'wreck'])],
     ['a bone the file has not got', { standing: ['tripod'] }, ALL],
     ['a node that is no bone', { standing: ['not_a_bone'] }, ALL],
     ['one name, not a list, for no bone', { standing: 'tripod' }, ALL],
