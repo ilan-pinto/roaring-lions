@@ -89,14 +89,52 @@ export interface MunitionClassRow {
 
 export type SupportMunitionKind = 'air_strike' | 'mortar_barrage';
 
+/** GH-3088: the three steps a hit on a building is drawn at (`structure_hits` in `munitions.json`). */
+export type StructureHitStepId = 'small_arms' | 'autocannon' | 'warhead';
+
+export interface StructureHitStep {
+  /** A direct round of this step throws masonry and face dust; false draws only `puff`. */
+  burst: boolean;
+  /** The TNT-equivalent the step is sized from, kg. */
+  w_kg_tnt: number;
+  basis: 'sourced' | 'derived' | 'estimate' | 'none';
+  /** The fewest sim ticks between two bursts at one building; absent is `HIT_BURST_MIN_TICKS`. */
+  burst_min_ticks?: number;
+  puff?: { radius_px: number; life_frames: number };
+}
+
+export interface StructureHitsTable {
+  steps: Record<StructureHitStepId, StructureHitStep>;
+  weapons: Record<string, StructureHitStepId>;
+}
+
 export interface MunitionsTable {
   classes: Partial<Record<MunitionClassId, MunitionClassRow>>;
   weapons: Record<string, MunitionClassId>;
   support: Partial<Record<SupportMunitionKind, MunitionClassId>>;
   charge: Partial<Record<'placed_charge', MunitionClassId>>;
+  structure_hits: StructureHitsTable;
 }
 
 export const MUNITIONS: MunitionsTable = table as unknown as MunitionsTable;
+
+/** GH-3088: the step a weapon's hit on a building is drawn at, or null for a weapon the table does not list (a
+ *  `structure-hit-steps.test.ts` failure: every shipped weapon is listed). */
+export function structureHitStepOf(weaponId: string, t: MunitionsTable = MUNITIONS): StructureHitStep | null {
+  const id = t.structure_hits.weapons[weaponId];
+  return id === undefined ? null : t.structure_hits.steps[id];
+}
+
+/**
+ * GH-3088: how big a step's burst is against the warhead's, the cube-root rule (explosion-physics: every visible length
+ * scales with W^(1/3), so a charge 40 times smaller draws a burst 3.4 times smaller across, and its pieces, which scale
+ * with the area, 12 times fewer). 1 for the warhead itself, 0 for a step that throws no burst.
+ */
+export function structureHitScale(step: StructureHitStep, t: MunitionsTable = MUNITIONS): number {
+  if (!step.burst) return 0;
+  const ref = t.structure_hits.steps.warhead.w_kg_tnt;
+  return ref > 0 ? Math.cbrt(step.w_kg_tnt / ref) : 1;
+}
 
 /** GH-1223: a ragdoll's push, m/s. The default is what every death took before the push moved into the data. */
 export interface RagdollPush {

@@ -1193,13 +1193,15 @@ export class FlipbookFx {
    * Spawns a recipe authored as an emitter's `flipbook` array
    * (`vfx_emitter.schema.json`'s `flipbook_layer`), at origin (x, h, z) in
    * world units, at `power`, with the bore along `dirRad` (x = cos, z = sin)
-   * and the ground at `groundH` for an `at_ground` layer. The numbers live in
+   * and the ground at `groundH` for an `at_ground` layer. `sizeMul` (GH-3088, default 1, which
+   * changes nothing) scales every billow's size and, by its square, the count of each layer (at least one). The numbers live in
    * `data/vfx/*.json`; this is the one interpreter. Returns the instance count.
    */
   spawnRecipe(
     layers: readonly FlipbookLayerSpec[],
     x: number, h: number, z: number, power: number,
-    dirRad = 0, groundH = h
+    dirRad = 0, groundH = h,
+    sizeMul = 1
   ): number {
     const dx = Math.cos(dirRad);
     const dz = Math.sin(dirRad);
@@ -1213,7 +1215,9 @@ export class FlipbookFx {
       // The lowest effects tier: sparks go, and a layer that declares
       // `low_fraction` spawns only that share of its count (rounded up).
       if (this.fxDetail === 0 && type === FLIP_SPARK) continue;
-      const count = this.fxDetail === 0 && L.low_fraction !== undefined ? Math.ceil(L.count * L.low_fraction - 1e-9) : L.count;
+      const count0 = this.fxDetail === 0 && L.low_fraction !== undefined ? Math.ceil(L.count * L.low_fraction - 1e-9) : L.count;
+      // GH-3088: a smaller burst is a lighter cloud, by the square of its size (an area), never none: 1 changes nothing.
+      const count = sizeMul === 1 ? count0 : Math.max(1, Math.round(count0 * sizeMul * sizeMul));
       const off = L.offset ?? {};
       const v = L.velocity;
       const y0 = (L.at_ground ? groundH : h) + (off.up ?? 0);
@@ -1234,6 +1238,7 @@ export class FlipbookFx {
         const s = L.scale;
         let scale = s.base + (s.per_power ?? 0) * power + (s.per_index_power ?? 0) * k * power + (s.rand ? s.rand * this.rand() : 0);
         if (L.scale_from === 'fireball') scale *= fireball;
+        scale *= sizeMul;
         this.push(
           px, y0, pz,
           Math.cos(a) * radial + dx * along, up, Math.sin(a) * radial + dz * along,

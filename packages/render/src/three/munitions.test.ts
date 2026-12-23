@@ -472,7 +472,7 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
     expect(tank.crater_spread).toBe(0.2);
     expect(munitionScorchTiles(tank, m!.splash)).toBeCloseTo(0.87, 9);
     expect(tank.hole).toEqual({ axis: 'wall', shape: 'coursed', half_width_tiles: 0.13, half_height_tiles: 0.21, soot_tiles: 0.62, cracks: { count: 4, reach: 0.8 } });
-    expect(tank.breach).toEqual({ back: 4, away: 6 });
+    expect(tank.breach).toEqual({ back: 9, away: 13 });
   });
 
   it('its fireball is measured at 200 ms on its own short life (build note B1)', () => {

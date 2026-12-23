@@ -4,7 +4,7 @@
   "title": "VFX munition classes (GH-1197)",
   "description": "data/vfx/munitions.json: how big a weapon's blast is DRAWN. A weapon's reach S is read from its own JSON (splash_tiles, or submunitions.splash_tiles), never copied here, so the two can never disagree. The inner shock ring is S exactly (the damage reach); the outer pressure wave is outer_k x S and is not damage. Fireball f x S, crater c x reference_splash_tiles (per class, GH-1892), scorch s x S, light radius radius_per_splash x S (or a nominal radius_tiles), debris counts scale with (S / reference_splash_tiles)^2. PRESENTATION ONLY: the sim reads none of it. Colours are palette keys; raw hex is rejected.",
   "type": "object",
-  "required": ["classes", "weapons", "support", "charge"],
+  "required": ["classes", "weapons", "support", "charge", "structure_hits"],
   "additionalProperties": false,
   "properties": {
     "description": { "type": "string" },
@@ -30,9 +30,51 @@
       "type": "object",
       "propertyNames": { "enum": ["placed_charge"] },
       "additionalProperties": { "$ref": "#/$defs/class_id" }
+    },
+    "structure_hits": {
+      "description": "GH-3088: what a hit on a building draws, by weapon: three steps, and the step of every weapon.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "weapons"],
+      "properties": {
+        "description": { "type": "string" },
+        "steps": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["small_arms", "autocannon", "warhead"],
+          "properties": {
+            "small_arms": { "$ref": "#/$defs/hit_step" },
+            "autocannon": { "$ref": "#/$defs/hit_step" },
+            "warhead": { "$ref": "#/$defs/hit_step" }
+          }
+        },
+        "weapons": {
+          "description": "weaponId -> step. Every shipped weapon must be listed (`structure-hit-steps.test.ts`).",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z0-9_]+$" },
+          "additionalProperties": { "enum": ["small_arms", "autocannon", "warhead"] }
+        }
+      }
     }
   },
   "$defs": {
+    "hit_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["burst", "w_kg_tnt", "basis"],
+      "properties": {
+        "burst": { "type": "boolean", "description": "A direct round of this step throws masonry and face dust from the hit face; false draws only `puff`." },
+        "w_kg_tnt": { "type": "number", "minimum": 0, "description": "TNT-equivalent the step is sized from, kg (0 for a round with no explosive)." },
+        "basis": { "enum": ["sourced", "derived", "estimate", "none"], "description": "How well `w_kg_tnt` is known." },
+        "burst_min_ticks": { "type": "integer", "minimum": 1, "description": "The fewest sim ticks between two bursts at one building; absent is the renderer's HIT_BURST_MIN_TICKS (4)." },
+        "puff": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["radius_px", "life_frames"],
+          "properties": { "radius_px": { "type": "number", "exclusiveMinimum": 0 }, "life_frames": { "type": "number", "exclusiveMinimum": 0 } }
+        }
+      }
+    },
     "class_id": { "enum": ["grenade", "mortar", "direct_he", "heavy_artillery", "air_strike", "demolition", "blade", "tank_gun", "missile_he", "vest"] },
     "palette_ref": {
       "type": "string",
