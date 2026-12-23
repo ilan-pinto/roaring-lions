@@ -60,7 +60,7 @@ describe('the small-arms face puff is a soft dust, half a second, not a disc (GH
   it('is one dust smoke layer of two small puffs', () => {
     expect(layer.type).toBe('smoke');
     expect(layer.count).toBe(2);
-    expect(layer.tint).toBe(1);
+    expect(layer.tint).toBe(0.5);
     // 9 px at 0.013 a pixel: 0.117 tiles, a third of the 30 mm burst's dust (0.5 x 0.285 = 0.14) and a quarter of a tank's (0.5).
     expect(FACE_PUFF_SCALE_PER_PX).toBe(0.013);
     expect(layer.scale.base).toBeCloseTo(0.117, 6);

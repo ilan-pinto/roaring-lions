@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { HIT_SUBJECTS, backendMismatch, hitSheetHtml } from './hit-sheet-captures';
+import { HIT_SUBJECTS, LANDING_OFFSETS_MS, backendMismatch, hitSheetHtml, landingName } from './hit-sheet-captures';
 
 const REPO = path.resolve(__dirname, '../../..');
 const munitions = JSON.parse(fs.readFileSync(path.join(REPO, 'data/vfx/munitions.json'), 'utf8')) as { structure_hits: { weapons: Record<string, string> } };
@@ -25,5 +25,11 @@ describe('the GH-3088 hit sheet (the pure half)', () => {
     expect(backendMismatch('swiftshader', soft)).toBeNull();
     expect(backendMismatch('metal', soft)).toContain('asked for Metal');
     expect(backendMismatch('swiftshader', metal)).toContain('asked for SwiftShader');
+  });
+  it('--landing: seven pictures, 0 to 300 ms after the landing, every 50 ms (3 frames at 60 fps), named by the offset', () => {
+    expect([...LANDING_OFFSETS_MS]).toEqual([0, 50, 100, 150, 200, 250, 300]);
+    for (let i = 1; i < LANDING_OFFSETS_MS.length; i++) expect((LANDING_OFFSETS_MS[i] - LANDING_OFFSETS_MS[i - 1]) / (1000 / 60)).toBeCloseTo(3, 9);
+    expect(landingName('120mm', 2.5, 50)).toBe('120mm-z2.5-land+050.png');
+    expect(landingName('rifle', 1, 0)).toBe('rifle-z1-land+000.png');
   });
 });

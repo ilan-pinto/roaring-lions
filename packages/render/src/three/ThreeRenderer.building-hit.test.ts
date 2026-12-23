@@ -95,9 +95,11 @@ interface Priv {
   pendingStructShots: unknown[];
   spawnFlatFx(...args: unknown[]): void;
   spawnFacePuff(...args: unknown[]): void;
+  flashLights: { spawn(...args: unknown[]): void };
   flipbook: { ready: boolean; spawnRecipe(...args: unknown[]): number };
   particleSystem: { spawn(...args: unknown[]): void } | null;
   spawnCollapseDebris(structure: number, fly: boolean): number;
+  bolts: unknown[];
 }
 
 /** A 2x2 house at tiles (20..21, 20..21), colour limestone.3, and a side-1 shooter EAST of it at (27.5, 20.5). */
@@ -302,7 +304,7 @@ describe('a missile fired at a building throws no ground debris on landing (its 
   });
 });
 
-describe('a tank round on a building breaches it: 16 pieces back off the hit face, 6 inward from the far side (GH-1930, GH-3088)', () => {
+describe('a tank round on a building breaches it: all 22 pieces back off the hit face (GH-1930, GH-3088)', () => {
   /** Every live piece: its start x and its velocity . (shooter - centre). */
   function pieces(p: Priv): Array<{ x: number; towardShooter: number }> {
     const toShooter = [27.5 - 21, 20.5 - 21];
@@ -317,7 +319,7 @@ describe('a tank round on a building breaches it: 16 pieces back off the hit fac
     return out;
   }
 
-  it('22 pieces: 16 from the east (hit) face thrown back toward the shooter, 6 from the west face thrown away from it', () => {
+  it('22 pieces, all from the east (hit) face thrown back toward the shooter, none from the far face', () => {
     const { r, p, shooter: s, house } = world(LAVI);
     r.onEvents([fireAt(s, house, 'gun_120'), hit(s, house)]);
     landBolts(r);
@@ -325,11 +327,10 @@ describe('a tank round on a building breaches it: 16 pieces back off the hit fac
     expect(all).toHaveLength(22);
     const back = all.filter((q) => q.towardShooter > 0);
     const away = all.filter((q) => q.towardShooter < 0);
-    expect(back).toHaveLength(16);
-    expect(away).toHaveLength(6);
+    expect(back).toHaveLength(22);
+    expect(away).toHaveLength(0);
     // The hit face is x = 22 + the 0.05 standoff; the far face its mirror through the centre x = 21: 19.95.
     for (const q of back) expect(q.x).toBeCloseTo(22.05, 4);
-    for (const q of away) expect(q.x).toBeCloseTo(19.95, 4);
     r.dispose();
   });
 });
@@ -557,5 +558,81 @@ describe('a falling house always gets its pieces, however full the pool is (GH-3
     expect(placed).toBeGreaterThanOrEqual(10);
     expect(pool.liveCount).toBeGreaterThanOrEqual(cap);
     r.dispose();
+  });
+});
+
+describe('a shell bursting on a wall is a flash and a ball outside it, a pulse of light and a wider dust (GH-3088)', () => {
+  /** The fire layers a world's flipbook was asked for, and the dust recipe's size multiplier, over one hit landed. */
+  function landed(type: UnitTypeJson, weapon: string): { fire: number; core: number; atX: number[]; light: number; dustMul: number; r: ThreeRenderer } {
+    const { r, p, shooter: s, house } = world(type);
+    vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+    const light = vi.spyOn(p.flashLights, 'spawn');
+    r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+    landBolts(r);
+    const layers = recipe.mock.calls.flatMap((c) => (c[0] as { type: string; duration_ms: number[] }[]).map((l) => ({ l, x: c[1] as number })));
+    const fire = layers.filter((q) => q.l.type === 'fire');
+    const dust = recipe.mock.calls.find((c) => (c[0] as { type: string }[])[0].type === 'smoke');
+    return {
+      fire: fire.length, core: fire.filter((q) => q.l.duration_ms[1] <= 60).length, atX: fire.map((q) => q.x), light: light.mock.calls.length,
+      dustMul: dust === undefined ? 0 : (dust[7] as number), r,
+    };
+  }
+
+  it('the 120 mm: a 240 ms fireball and a 50 ms core at the face (x = 22 plus the standoff), one light, dust 1.5 x a plain hit', () => {
+    const q = landed(LAVI, 'gun_120');
+    expect(q.fire).toBe(2);
+    expect(q.core).toBe(1);
+    for (const x of q.atX) expect(x).toBeCloseTo(22.05, 4);
+    expect(q.light).toBe(1);
+    expect(q.dustMul).toBe(1.5);
+    q.r.dispose();
+  });
+
+  it('nothing before the shell lands, and no fireball, light or wider dust for a 30 mm or a rifle', () => {
+    const early = world(LAVI);
+    vi.spyOn(early.p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const fire = vi.spyOn(early.p.flipbook, 'spawnRecipe');
+    early.r.onEvents([fireAt(early.shooter, early.house, 'gun_120'), hit(early.shooter, early.house)]);
+    expect(fire).not.toHaveBeenCalled();
+    early.r.dispose();
+    for (const [type, weapon] of [[shooter('t_cannon', { id: 'cannon_30', type: 'autocannon', penetration: 120 }), 'cannon_30'], [RIFLES, 'rifles']] as const) {
+      const q = landed(type, weapon);
+      expect(q.fire).toBe(0);
+      expect(q.light).toBe(0);
+      expect(q.dustMul).not.toBe(1.5);
+      q.r.dispose();
+    }
+  });
+});
+
+describe('a 30 mm hit throws its chips when the round arrives, not with the shot (GH-3088)', () => {
+  it('no pieces while the burst is in flight; its 2 chips when it lands', () => {
+    const { r, p, shooter: s, house } = world(shooter('t_cannon', { id: 'cannon_30', type: 'autocannon', penetration: 120 }));
+    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    expect(p.debris!.liveCount).toBe(0);
+    landBolts(r);
+    expect(p.debris!.liveCount).toBe(2);
+    r.dispose();
+  });
+});
+
+describe('a rifle hit puffs when its round arrives, on the frame clock, not with the shot (GH-3088)', () => {
+  it('no puff while the streak is in flight; one at the face when it lands; at once with no streak drawn', () => {
+    const { r, p, shooter: s, house } = world(RIFLES);
+    const face = vi.spyOn(p, 'spawnFacePuff');
+    r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
+    expect(face.mock.calls).toHaveLength(0);
+    landBolts(r);
+    expect(faceDraws(face)).toHaveLength(1);
+    r.dispose();
+    // A catch-up has no streak to wait for: the hit still draws at once.
+    const quiet = world(RIFLES);
+    const faceQ = vi.spyOn(quiet.p, 'spawnFacePuff');
+    quiet.r.onEvents([fireAt(quiet.shooter, quiet.house, 'rifles'), hit(quiet.shooter, quiet.house)]);
+    quiet.p.bolts.length = 0;
+    quiet.r.onEvents([hit(quiet.shooter, quiet.house, 6)]);
+    expect(faceDraws(faceQ).length).toBeGreaterThanOrEqual(1);
+    quiet.r.dispose();
   });
 });
