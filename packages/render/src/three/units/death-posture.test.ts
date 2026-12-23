@@ -69,6 +69,15 @@ describe('rl_death_by_posture, read off a file', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('standing bones with no carried death are kept, with a warning: a crew killed on the move would leave them in the air', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(parseDeathPostureExtras({ deployed: ['fall', 'wreck'], standing: ['at_fire_spike'] }, ALL, rig(), 'x.glb')?.standing).toEqual(['at_fire_spike']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('hanging');
+    parseDeathPostureExtras({ standing: ['at_fire_spike'] }, new Set<ClipName>(['fall', 'wreck']), rig(), 'never kneels.glb');
+    expect(warn, 'a crew that never kneels is always set up').toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['a string', 'fall', ALL],
     ['a list', [], ALL],

@@ -78,16 +78,20 @@ interface Privates {
 }
 
 /** One particle layer as it was spawned: whose emitter, which layer of it, where, which way (turns), how high, how strong, how fast. */
-interface Puff { emitter: 'launch' | 'backblast'; layer: number; x: number; y: number; dir: number; lift: number; magnitude: number; speed: number; centred: boolean; size: unknown }
+interface Puff { emitter: 'launch' | 'backblast'; layer: number; x: number; y: number; dir: number; lift: number; magnitude: number; speed: number; centred: boolean; size: unknown; cone: number | undefined; hot: boolean }
 
 /** The seated Spike team's points (GH-2955, the file not landed yet), given to today's at_team so the squad case is tested now. */
 const SEATED_SPIKE: FirePoints = { muzzle: [1.1714, 1.032, 0.4988], backblast: [-0.0243, 1.0265, 0.4966] };
 
-interface Case { team: string; faction: 'kdf' | 'enemy'; fire?: FirePoints; mouth: [number, number, number]; liftPx: number; rear: [number, number, number]; level: number }
+/** What leaves the rear: is it flame, its cone in degrees, its speed against the authored one. The flame, then the two smokes. */
+const LEVEL: [hot: boolean, cone: number, speed: number][] = [[true, 22, 1], [false, 40, 1], [false, 30, 1]];
+const UPRIGHT: [hot: boolean, cone: number, speed: number][] = [[true, 22, 0.249], [false, 360, 1], [false, 360, 1]];
+
+interface Case { team: string; faction: 'kdf' | 'enemy'; fire?: FirePoints; mouth: [number, number, number]; liftPx: number; rear: [number, number, number]; jets: [hot: boolean, cone: number, speed: number][] }
 const CASES: Case[] = [
-  { team: 'at_nlos_team', faction: 'kdf', mouth: [10.7951, 10.5579, 0.7008], liftPx: 27.46, rear: [10.6462, 10.5839, 0.1134], level: 0.2493 },
-  { team: 'atgm_cell', faction: 'enemy', mouth: [10.7446, 10.502, 0.239], liftPx: 9.37, rear: [10.4229, 10.506, 0.2384], level: 1 },
-  { team: 'at_team', faction: 'kdf', fire: SEATED_SPIKE, mouth: [10.8905, 10.6663, 0.344], liftPx: 13.48, rear: [10.4919, 10.6655, 0.3422], level: 1 },
+  { team: 'at_nlos_team', faction: 'kdf', mouth: [10.7951, 10.5579, 0.7008], liftPx: 27.46, rear: [10.6462, 10.5839, 0.1134], jets: UPRIGHT },
+  { team: 'atgm_cell', faction: 'enemy', mouth: [10.7446, 10.502, 0.239], liftPx: 9.37, rear: [10.4229, 10.506, 0.2384], jets: LEVEL },
+  { team: 'at_team', faction: 'kdf', fire: SEATED_SPIKE, mouth: [10.8905, 10.6663, 0.344], liftPx: 13.48, rear: [10.4919, 10.6655, 0.3422], jets: LEVEL },
 ];
 
 const TYPE = (id: string, weapon: 'atgm' | 'mortar' = 'atgm'): UnitTypeJson => ({
@@ -135,7 +139,7 @@ async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoi
   const puffs: Puff[] = [];
   vi.spyOn(p.particleSystem, 'spawn').mockImplementation(((spec: ParticleSpec, x: number, y: number, dir: number, magnitude: number,
     _p: number, _l: number, _vx: number, _vy: number, _det: unknown, speed: number | undefined, lift: number | undefined, centred: boolean | undefined) => {
-    const rest = { x, y, dir: ((dir % 1) + 1) % 1, lift: lift ?? 0, magnitude, speed: speed ?? 1, centred: centred === true, size: spec.size_px };
+    const rest = { x, y, dir: ((dir % 1) + 1) % 1, lift: lift ?? 0, magnitude, speed: speed ?? 1, centred: centred === true, size: spec.size_px, cone: spec.cone_deg, hot: spec.additive === true };
     // A softened core is a copy of its layer: known by the lifetime it still shares with it.
     const a = launch.findIndex((l) => l.lifetime_ms === spec.lifetime_ms);
     const b = back.findIndex((l) => l.lifetime_ms === spec.lifetime_ms);
@@ -152,7 +156,7 @@ async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoi
   return { missiles, puffs, bursts, lights, entity, layers: { launch: launch.length, back: back.length } };
 }
 
-describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, faction, fire, mouth, liftPx, rear, level }) => {
+describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, faction, fire, mouth, liftPx, rear, jets }) => {
   it('the missile starts at the mouth, at its height', async () => {
     const { missiles } = await shoot(team, faction, { fire });
     expect(missiles.length).toBe(1);
@@ -177,7 +181,7 @@ describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, fac
     expect(launch.map((q) => q.centred), 'the core on the mouth, the smoke on the rear, the dust standing on the ground').toEqual([true, true, false]);
   });
 
-  it('everything thrown backwards leaves the rear, once: the launch smoke and one backblast, as level as the tube is', async () => {
+  it('everything thrown backwards leaves the rear, once: the launch smoke and one backblast', async () => {
     const { puffs, layers } = await shoot(team, faction, { fire });
     const back = puffs.filter((q) => q.emitter === 'backblast');
     expect(layers.back).toBeGreaterThan(0);
@@ -187,10 +191,15 @@ describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, fac
       expect(q.y).toBeCloseTo(rear[1], 3);
       expect(q.lift).toBeCloseTo(rear[2], 3);
       expect(q.dir).toBeCloseTo(0.5, 6);
-      expect(q.speed).toBeCloseTo(level, 3);
     }
     expect(back.every((q) => q.centred)).toBe(true);
     for (const q of back) expect(q.magnitude, 'a soft launch: 0.7 of the RPG').toBeCloseTo(0.28, 6);
+  });
+
+  it('the flame leaves as level as the tube is; the smoke in a jet behind a level tube, all round under an upright one', async () => {
+    const { puffs } = await shoot(team, faction, { fire });
+    const rearward = puffs.filter((q) => q.emitter === 'backblast' || q.layer === 1);
+    expect(rearward.map((q) => [q.hot, q.cone, Number(q.speed.toFixed(3))])).toEqual(jets);
   });
 });
 

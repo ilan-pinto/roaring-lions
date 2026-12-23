@@ -469,7 +469,7 @@ import {
   MISS_SCORCH_POWER,
 } from './units/missile-fx';
 import type { MissileLanding, TargetTrack } from './units/missiles';
-import { launchLayer, launchLight, launchStrength } from './units/soft-launch';
+import { exhaustOf, launchLayer, launchLight, launchStrength } from './units/soft-launch';
 import { missileClassOf, missileDurationS, missileResolveTick, SIM_PROJ_SPEED_TILES_S } from './units/missiles';
 import { SwarmBatch, extractSwarmParts, newSwarmEntityScratch, type SwarmBatchEvent, type SwarmFrameEnvScratch } from './units/swarm-batch';
 import type { DiveRequest } from './units/swarm-layout';
@@ -7790,8 +7790,8 @@ export class ThreeRenderer implements Renderer {
     let mzZ: number;
     // GH-1820: true only for a MEASURED barrel tip (below); `muzzleHeights` then raises the light and the particles to it.
     let muzzleRaised = false;
-    // GH-3095: true only for a missile out of a tube whose mouth the GLB measures (`rl_fire.muzzle`): the round, its hot core and
-    // its smoke leave at the mouth's height. A mortar's measured muzzle keeps its particles on the ground, as before.
+    // GH-3095: true only for a missile out of a tube whose mouth the GLB measures (`rl_fire.muzzle`): the round and its hot
+    // core leave at the mouth's height (its smoke leaves the rear, below). A mortar's measured muzzle keeps its particles on the ground, as before.
     let tubeRaised = false;
     if (meshTurretPivot) {
       // Anchor at the mesh vehicle's own turret pivot -- its REAL, per-entity
@@ -8096,7 +8096,8 @@ export class ThreeRenderer implements Renderer {
         // GH-3095: what a missile throws backwards leaves its tube's rear, never the mouth: from there it would blow through the
         // tube and the crew.
         if (tubeRear !== null && layer.direction_offset_deg === 180) {
-          this.particleSystem.spawn(layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, tubeRear.level, tubeRear.up, true);
+          const out = exhaustOf(layer, tubeRear.level);
+          this.particleSystem.spawn(out.layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, out.speed, tubeRear.up, true);
           continue;
         }
         // Its core stands at the mouth. A layer thrown all round (`cone_deg` 360, the default) is the dust the launch kicks up,
@@ -11382,7 +11383,8 @@ export class ThreeRenderer implements Renderer {
     const prio = em.budget_priority ?? 5;
     for (const layer of em.particles) {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
-      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, at?.level ?? 1, at?.up ?? 0, at !== undefined);
+      const out = exhaustOf(layer, at?.level ?? 1);
+      this.particleSystem.spawn(out.layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, out.speed, at?.up ?? 0, at !== undefined);
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);

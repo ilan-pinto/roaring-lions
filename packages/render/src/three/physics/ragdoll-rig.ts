@@ -490,6 +490,7 @@ export function buildFigures(
 const _m = new THREE.Matrix4();
 const _pinv = new THREE.Matrix4();
 const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 
@@ -523,7 +524,7 @@ export function holdStanding(driver: RagdollDriver, root: THREE.Object3D, w: num
   const t = Math.min(1, Math.max(0, w));
   root.updateMatrixWorld(true);
   for (const { bone, from, to } of driver.held) {
-    _m.compose(_p.lerpVectors(from.p, to.p, t), _q.slerpQuaternions(from.q, to.q, t), new THREE.Vector3().lerpVectors(from.s, to.s, t));
+    _m.compose(_p.lerpVectors(from.p, to.p, t), _q.slerpQuaternions(from.q, to.q, t), _s.lerpVectors(from.s, to.s, t));
     _m.premultiply(root.matrixWorld);
     if (bone.parent) _m.premultiply(_pinv.copy(bone.parent.matrixWorld).invert());
     _m.decompose(bone.position, bone.quaternion, bone.scale);

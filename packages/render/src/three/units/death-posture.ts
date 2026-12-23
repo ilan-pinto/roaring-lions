@@ -54,6 +54,9 @@ export function parseDeathPostureExtras(
     console.warn(`mesh-unit: ${label} declares rl_death_by_posture.standing ${JSON.stringify(n)}, not a bone in the file -- ignored`);
     return false;
   });
+  if (standing.length > 0 && !carried && clips.has('kneel')) {
+    console.warn(`mesh-unit: ${label} declares rl_death_by_posture.standing with no "carried" pair -- a crew killed on the move would leave ${standing.join(', ')} hanging`);
+  }
   if (!deployed && !carried && standing.length === 0) return undefined;
   return { ...(deployed && { deployed }), ...(carried && { carried }), standing };
 }
