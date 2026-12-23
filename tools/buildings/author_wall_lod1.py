@@ -36,8 +36,8 @@ across islands; each face instead takes ONE texel, chosen by projection:
   - sample a 5 x 5 grid over every face, ray-cast each point along the face normal onto
     the full wall's surface (BVH), read the hit triangle's UV and the bake's texel;
   - sort all of them into one pool by brightness;
-  - each face takes the pool's texel at the quantile its tone names (`TONES`,
-    `JOINT_TONE`), set on all its loops (a constant UV: the shader's normal-map frame
+  - each stone face takes the pool's texel at the quantile its tone names (`TONES`), and each
+    joint face one darker stone texel from above the full wall's base band (`joint_uv`), set on all its loops (a constant UV: the shader's normal-map frame
     degenerates to the geometric normal, which is right for a flat twin).
 
 ONE mesh, role `wall` (the roof coping and the body joined; GH-974): the full wall's
@@ -69,7 +69,9 @@ JOINTS = ((-0.8, -0.2, 0.45, 0.95), (-1.1, -0.5, 0.15, 0.8), (-0.9, -0.35, 0.3, 
 TOP_STONES = 6        # the coping's flat top and faces, cut along the run
 END_JOINT = 0.04      # a dark joint at one end of the tile, m, so a run reads as segments like the full wall
 TONES = (0.30, 0.55, 0.78)   # stone tones: quantiles of the full wall's own texels, darkest to lightest
-JOINT_TONE = 0.06
+JOINT_TONE = 0.06     # marks a joint face in `tone`; its texel is `BakeSampler.joint_uv`, not a quantile
+JOINT_SHADE = 0.75    # a joint's colour against the median stone
+BASE_Z = 0.15         # m, the full wall's orange base band ends below this
 RAYS_Y = 7
 TRI_CEILING = 110
 CREDIT = ("Compound wall LOD1 (GH-974, GH-3043) -- built in Blender from code "
@@ -149,6 +151,25 @@ class BakeSampler:
                     continue
                 out.append((uv, col))
         return out
+
+    def joint_uv(self):
+        """(uv, colour) for a joint: of the full wall's long faces above its base band, the texel nearest JOINT_SHADE
+        times their median. The pool's darkest texels are the orange base, which drew as orange lines."""
+        import numpy as np
+        uvs, cols = [], []
+        for pos, uv in self.tri_uv:
+            n = (pos[1] - pos[0]).cross(pos[2] - pos[0])
+            if n.length < 1e-12 or abs(n.y) / n.length < 0.3 or min(p.z for p in pos) < BASE_Z:
+                continue
+            for i in range(4):
+                for j in range(4 - i):
+                    a, b = (i + 0.33) / 4, (j + 0.33) / 4
+                    q = uv[0] * (1 - a - b) + uv[1] * a + uv[2] * b
+                    uvs.append(q)
+                    cols.append(self.texel(q))
+        cols = np.array(cols)
+        k = int(np.argmin(((cols - np.median(cols, axis=0) * JOINT_SHADE) ** 2).sum(axis=1)))
+        return uvs[k], cols[k]
 
     def face_uv(self, corners, normal):
         """(uv, colour) for one planar quad/tri, or None if nothing of it lies over the full wall."""
@@ -255,13 +276,15 @@ def project_uvs(parts, sampler, tone):
     if not pool:
         raise SystemExit("wall_lod1: no surface of the full wall to project from")
     pool.sort(key=lambda smp: float(smp[1].sum()))
+    joint = sampler.joint_uv()
+    print(f"[wall_lod1] joint texel {[int(round(float(c) * 255)) for c in joint[1]]}")
     area_sum, col_sum = 0.0, np.zeros(3)
     for ob in parts:
         me = ob.data
         layer = me.uv_layers.new(name="UVMap")
         for poly in me.polygons:
             key = frozenset(tuple(round(v, 4) for v in me.vertices[i].co) for i in poly.vertices)
-            uv, col = pool[int(tone[key] * (len(pool) - 1))]
+            uv, col = joint if tone[key] == JOINT_TONE else pool[int(tone[key] * (len(pool) - 1))]
             faces += 1
             for li in poly.loop_indices:
                 layer.data[li].uv = (uv[0], uv[1])

@@ -927,15 +927,15 @@ import { DEVICE_MARK_LIFT_PX, deviceMarkOf, deviceMunition, identifiedDeviceTria
 
 /**
  * GH-2017: the instanced types whose full-art textures `loadBuildingMesh` uploads at load when an own-bake LOD1 twin draws in
- * its place below zoom 2 (`uploadTemplateTextures`). The shanty: before its twin it was drawn at zoom 1 and so uploaded,
+ * its place below zoom 2 (`uploadTemplateTextures`). The shanty only: before its twin it was drawn at zoom 1 and so uploaded,
  * and this keeps its memory where it was (`pnpm perf:memory`, M3 Pro Metal: decoded bitmaps and GPU ledger at dev's level on
- * all three walk missions). The concrete post and the pump house (GH-3043) follow it by the same reasoning, NOT measured:
- * 64 MiB of GPU texture each (three 2048 px maps with mips).
- * The HOUSE has the same shape since GH-974 and is left out on purpose: measured with it in, every
+ * all three walk missions). The HOUSE has the same shape since GH-974 and is left out on purpose: measured with it in, every
  * mission traded 16 MiB of bitmaps for 22 MiB of GPU, and umm_zeitoun's GPU ledger is the tight budget (983 of 1,015 with it,
  * 960 without). A cold full art (decoded only on the first zoom past 2) would save both, and is not this change.
+ * The CONCRETE post and the PUMP HOUSE got twins in GH-3043 and are left out too (64 MiB of GPU texture each): the first
+ * zoom past 2 uploads them.
  */
-const UPLOAD_FULL_ART_AT_LOAD: ReadonlySet<string> = new Set(['shanty', 'concrete', 'pump_house']);
+const UPLOAD_FULL_ART_AT_LOAD: ReadonlySet<string> = new Set(['shanty']);
 
 /** The mortar barrage's profile index: the ONE renderer-side copy of tuning.ts `FS_MORTAR_BARRAGE`, pinned by
  *  `munitions.test.ts` against the sim's constant. */

@@ -27,6 +27,7 @@ class Shell:
     def __init__(self):
         self.polys = []
         self.shade = {}      # polygon index -> factor on its baked colour (an opening's inside: see `_shade`)
+        self.paint = {}      # polygon index -> (donor polygon index, factor): for a face the bake cannot see
 
     def poly(self, pts, want, shade=None):
         p = [tuple(float(c) for c in q) for q in pts]
@@ -158,27 +159,46 @@ def _unwrap(name, ob):
     print(f"[{name}] unwrapped: {len(ob.data.polygons)} polygons, {hidden} hidden-facing (UV x{HIDDEN_UV_SCALE})")
 
 
-def _shade(twin, img, shades):
+def _inside(uvs, grow=2.0):
+    """Texel mask (rows from v = 0) of one UV polygon in pixels, grown by `grow`: its own shape, not its box."""
+    import numpy as np
+    ys, xs = np.mgrid[0:TEX_PX, 0:TEX_PX] + 0.5
+    inside = np.zeros((TEX_PX, TEX_PX), dtype=bool)
+    near = np.zeros((TEX_PX, TEX_PX), dtype=bool)
+    for i, (ax, ay) in enumerate(uvs):
+        bx, by = uvs[(i + 1) % len(uvs)]
+        if ay != by:
+            cross = ((ay > ys) != (by > ys)) & (xs < (bx - ax) * (ys - ay) / (by - ay) + ax)
+            inside ^= cross
+        ex, ey = bx - ax, by - ay
+        t = np.clip(((xs - ax) * ex + (ys - ay) * ey) / max(ex * ex + ey * ey, 1e-9), 0.0, 1.0)
+        near |= (xs - ax - t * ex) ** 2 + (ys - ay - t * ey) ** 2 <= grow * grow
+    return inside | near
+
+
+def _shade(twin, img, shades, paints):
     """Darken the listed polygons' texels. The bake is colour only, so the inside of an opening comes out as pale as
     the wall round it; on the full mesh the shadow does that work."""
     import numpy as np
     px = np.empty(TEX_PX * TEX_PX * 4, dtype=np.float32)
     img.pixels.foreach_get(px)
     px = px.reshape(TEX_PX, TEX_PX, 4)
-    factor = np.ones((TEX_PX, TEX_PX), dtype=np.float32)
     uv = twin.data.uv_layers.active.data
+
+    def mask(i):
+        return _inside([(uv[k].uv[0] * TEX_PX, uv[k].uv[1] * TEX_PX) for k in twin.data.polygons[i].loop_indices])
+
+    factor = np.ones((TEX_PX, TEX_PX), dtype=np.float32)
     for i, f in shades.items():
-        loops = twin.data.polygons[i].loop_indices
-        us = [uv[k].uv[0] * TEX_PX for k in loops]
-        vs = [uv[k].uv[1] * TEX_PX for k in loops]
-        x0, x1 = max(int(min(us)) - 2, 0), min(math.ceil(max(us)) + 2, TEX_PX)
-        y0, y1 = max(int(min(vs)) - 2, 0), min(math.ceil(max(vs)) + 2, TEX_PX)
-        factor[y0:y1, x0:x1] = np.minimum(factor[y0:y1, x0:x1], f)
+        m = mask(i)
+        factor[m] = np.minimum(factor[m], f)
     px[:, :, :3] *= factor[:, :, None]
+    for i, (donor, f) in paints.items():
+        px[mask(i), :3] = np.median(px[mask(donor), :3], axis=0) * f
     img.pixels.foreach_set(px.ravel())
 
 
-def _bake(name, twin, full_objs, out_tex, shades):
+def _bake(name, twin, full_objs, out_tex, shades, paints):
     import bpy
     for o in full_objs:
         for m in o.data.materials:
@@ -209,8 +229,8 @@ def _bake(name, twin, full_objs, out_tex, shades):
     bpy.context.view_layer.objects.active = twin
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, margin=6, margin_type="EXTEND",
                         use_selected_to_active=True, cage_extrusion=CAGE, max_ray_distance=0.0, use_clear=True)
-    if shades:
-        _shade(twin, img, shades)
+    if shades or paints:
+        _shade(twin, img, shades, paints)
     img.filepath_raw = out_tex
     img.file_format = "JPEG"
     bpy.context.scene.render.image_settings.quality = 90
@@ -258,7 +278,7 @@ def author(name, shell, ceiling, src_full, out_glb, out_blend, out_tex, credit):
     if len(twin.data.polygons) != len(shell.polys):     # `shade` is by polygon index
         raise SystemExit(f"{name}: {len(shell.polys)} polygons described, {len(twin.data.polygons)} built")
     _unwrap(name, twin)
-    img = _bake(name, twin, full_objs, out_tex, shell.shade)
+    img = _bake(name, twin, full_objs, out_tex, shell.shade, shell.paint)
     for o in full_objs:
         bpy.data.meshes.remove(o.data)    # frees the name `wall` for the twin
     _finish(twin, img)

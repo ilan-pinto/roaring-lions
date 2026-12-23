@@ -87,10 +87,13 @@ def shape():
     hole = (-0.72, 1.46, 0.91, 1.82)
     low = min(under(y0), under(y1))
     for plane, sign in ((x1, 1), (x0, -1)):
+        below = len(s.polys)                            # `wall` adds the strip under the hole first
         s.wall("x", plane, sign, y0, y1, 0.0, low, hole)
         s.poly([(plane, y0, low), (plane, y1, low), (plane, y1, under(y1)), (plane, yr, under(yr)),
                 (plane, y0, under(y0))], (sign, 0, 0))
+        sill = len(s.polys)                             # `reveal` adds the sill first
         s.reveal("x", plane, sign, hole, 0.20)
+        s.paint[sill] = (below, 0.55)                   # the bake ray misses it: it came out black
     xa, xb = -2.90, 2.90
     xs = [xa + (xb - xa) * k / RIBS for k in range(RIBS + 1)]
     for eave, sign in ((yr - half, -1), (yr + half, 1)):
