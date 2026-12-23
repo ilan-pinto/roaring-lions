@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClipName } from '../../sheet';
-import { deathPickFor, parseDeathPostureExtras } from './death-posture';
+import { deathPickFor, parseDeathPostureExtras, standingBonesOf } from './death-posture';
 
 const MAIN = { fall: 'fall', wreck: 'wreck' };
 const ALT = { fall: 'fallAlt', wreck: 'wreckAlt' };
@@ -47,6 +47,17 @@ describe('the death a crew plays', () => {
     const says = parseDeathPostureExtras({ carried: ['fallAlt', 'wreckAlt'] }, ALL, rig(), 'x.glb');
     expect(says).toEqual({ carried: ALT, standing: [] });
     expect([1, 2, 3, 4, 5, 6, 7, 8].map((id) => deathPickFor(id, ALL, says, 1).wreck)).toEqual(ID_PICKS);
+  });
+});
+
+describe('the bones that stay standing', () => {
+  const set = { fall: 'fall', wreck: 'wreck' } as const;
+  const carried = { fall: 'fallAlt', wreck: 'wreckAlt' } as const;
+  it('stay for every death but the carried one', () => {
+    expect(standingBonesOf({ deployed: set, carried, standing: ['at_fire_spike'] }, set)).toEqual(['at_fire_spike']);
+    expect(standingBonesOf({ deployed: set, carried, standing: ['at_fire_spike'] }, carried)).toEqual([]);
+    expect(standingBonesOf({ standing: ['at_fire_spike'] }, carried)).toEqual(['at_fire_spike']);
+    expect(standingBonesOf(undefined, set)).toEqual([]);
   });
 });
 

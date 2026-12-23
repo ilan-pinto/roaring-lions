@@ -27,6 +27,7 @@
  */
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
+import { standingBonesOf } from '../units/death-posture';
 import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { pickDeathClips, type DeathClipPick } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
@@ -385,7 +386,7 @@ export function buildFigures(
   at: { x: number; y: number; z: number; yaw: number }, seed: RagdollSeed
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
   const pick = seed.pick ?? pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
-  const standing = new Set(template.deathByPosture?.standing);
+  const standing = new Set(standingBonesOf(template.deathByPosture, pick));
   const from = standingBones(entity.root, standing, at.yaw);
   const falls = entity.actions.has(pick.fall);
   const clip: ClipName = falls ? pick.fall : standingClip(entity, template, at);

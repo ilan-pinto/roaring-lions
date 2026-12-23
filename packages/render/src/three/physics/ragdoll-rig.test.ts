@@ -482,6 +482,20 @@ describe('a launcher that stays standing while its gunner falls (GH-3095)', () =
     expect(placed(e.root, 'post').p.distanceTo(home.p) * 3).toBeLessThan(1e-4);
   });
 
+  it('falls with the man who was carrying it: only the set-up death leaves it standing', async () => {
+    const t = await withLauncher(true);
+    const says = { ...t, deathByPosture: { deployed: { fall: 'fall', wreck: 'wreck' }, carried: { fall: 'fallAlt', wreck: 'wreckAlt' }, standing: ['post'] } } as const;
+    const die = (fall: 'fall' | 'fallAlt') => {
+      const e = instantiateMeshUnit(says, 'inf_squad');
+      const { driver } = buildFigures(e, says, AT, { ...SEED, pick: { fall, wreck: fall === 'fall' ? 'wreck' : 'wreckAlt' } });
+      return { held: driver.held.map((h) => h.bone.name), moved: driver.bones.map((b) => b.name) };
+    };
+    expect(die('fall').held).toEqual(['post']);
+    expect(die('fall').moved).not.toContain('post');
+    expect(die('fallAlt').held).toEqual([]);
+    expect(die('fallAlt').moved).toContain('post');
+  });
+
   it('a hidden one (folded on the walk) is left alone', async () => {
     const t = await withLauncher(true);
     t.root.getObjectByName('post')!.scale.setScalar(0);

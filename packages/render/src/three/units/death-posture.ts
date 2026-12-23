@@ -5,7 +5,8 @@
  *   `rl_death_by_posture = { "deployed": ["fall","wreck"], "carried": ["fallAlt","wreckAlt"], "standing": ["at_fire_spike"] }`
  * A crew killed down at its weapon plays `deployed`, one killed on its feet `carried`; `standing` names the bones that stay where they
  * stand while a ragdoll takes the men. Only for a file with a `kneel` clip: that is the clip the depth is drawn with. A crew without one
- * (the NLOS team) shows its weapon set up at depth 0, so depth would pick the wrong death for it, and the two pairs are refused. A file that says nothing keeps the pick by entity id (`pickDeathClips`). Presentation only.
+ * (the NLOS team) shows its weapon set up at depth 0, so depth would pick the wrong death for it, and the two pairs are refused. A file
+ * that says nothing keeps the pick by entity id (`pickDeathClips`). Presentation only.
  */
 import type * as THREE from 'three';
 import { pickDeathClips, type DeathClipPick } from './mesh-anim';
@@ -14,7 +15,7 @@ import type { ClipName } from '../../sheet';
 export interface DeathByPosture {
   readonly deployed?: DeathClipPick;
   readonly carried?: DeathClipPick;
-  /** Bones no ragdoll moves, by name. */
+  /** Bones no ragdoll moves, by name, unless the death is the `carried` one: a launcher in a man's hands falls with him. */
   readonly standing: readonly string[];
 }
 
@@ -55,6 +56,11 @@ export function parseDeathPostureExtras(
   });
   if (!deployed && !carried && standing.length === 0) return undefined;
   return { ...(deployed && { deployed }), ...(carried && { carried }), standing };
+}
+
+/** The bones that stay where they are while a ragdoll plays the death `pick`. */
+export function standingBonesOf(says: DeathByPosture | undefined, pick: DeathClipPick): readonly string[] {
+  return says === undefined || says.carried?.fall === pick.fall ? [] : says.standing;
 }
 
 /** The fall and the corpse of one death. `depth` is how far down the team was when it was killed, null when nobody saw it alive. */
