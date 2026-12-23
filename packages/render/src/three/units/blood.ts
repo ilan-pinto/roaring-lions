@@ -178,8 +178,12 @@ function bindPositions(mesh: THREE.SkinnedMesh): V3[] {
   const out: V3[] = [];
   const m = new THREE.Matrix4();
   const v = new THREE.Vector3();
+  // NOT `mesh.bindMatrixInverse`: three rewrites it from the mesh's WORLD matrix every `updateMatrixWorld` in 'attached' bind mode, so on
+  // a scaled template root it carries the root's scale (a wound 2.5 times too far out, off the body: no blood on any man). The inverse of
+  // `bindMatrix`, which is fixed at `bind()`, is the bind-pose space the `position` attribute is in.
+  const inv = new THREE.Matrix4().copy(mesh.bindMatrix).invert();
   mesh.skeleton.bones.forEach((_, i) => {
-    m.copy(mesh.skeleton.boneInverses[i]).invert().premultiply(mesh.bindMatrixInverse);
+    m.copy(mesh.skeleton.boneInverses[i]).invert().premultiply(inv);
     v.setFromMatrixPosition(m);
     out.push([v.x, v.y, v.z]);
   });

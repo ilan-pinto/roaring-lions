@@ -785,8 +785,9 @@ import {
   bloodifyEntity,
   type BloodTones,
 } from './units/blood';
+import { bloodDryHexFor } from './units/blood-maths';
 import { bloodAllowed } from './units/blood-gate';
-import { BloodMarks, type BloodSink } from './units/blood-marks';
+import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
@@ -3741,7 +3742,7 @@ export class ThreeRenderer implements Renderer {
         wear: this.overlayColor(decalKeys.wear),
         blood: this.overlayColor(decalKeys.blood),
         bloodMid: this.overlayColor(decalKeys.bloodMid),
-        bloodDry: this.overlayColor(decalKeys.bloodDry),
+        bloodDry: bloodDryHexFor(this.overlayColor(decalKeys.bloodDry), resolveTimeOfDay(opts.timeOfDay)),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -7137,6 +7138,11 @@ export class ThreeRenderer implements Renderer {
       }
     }
     for (const e of events) {
+      // GH-3103: a wounded man carried out, admitted or rejoined is RESCUED, so his pool dries and fades (the event is the signal, not `removed`).
+      if (this.bloodOn) {
+        const rescued = rescuedEntityOf(e as { kind: string; entity?: number });
+        if (rescued >= 0) this.bloodRescued(rescued);
+      }
       // A tick far behind the live edge (`setQuiet`) throws no burst: the
       // events whose whole effect is a one-shot flash, round or puff are
       // dropped here, and the ones that leave something standing (a wreck, a
@@ -15888,7 +15894,7 @@ export class ThreeRenderer implements Renderer {
   /** The ramp, resolved once through the palette (so a team-colour variant or a resolver sees the same keys). */
   private bloodTonesNow(): BloodTones {
     if (this.bloodToneSet === null) {
-      this.bloodToneSet = bloodTones({ fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: this.overlayColor('blood.2') });
+      this.bloodToneSet = bloodTones({ fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: bloodDryHexFor(this.overlayColor('blood.2'), this.timeOfDay) });
     }
     return this.bloodToneSet;
   }
@@ -15897,7 +15903,7 @@ export class ThreeRenderer implements Renderer {
   private bloodBodyTonesNow(): BloodTones {
     if (this.bloodBodyToneSet === null) {
       this.bloodBodyToneSet = bloodTones(
-        { fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: this.overlayColor('blood.2') },
+        { fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: bloodDryHexFor(this.overlayColor('blood.2'), this.timeOfDay) },
         this.opts.weather === 'rain' ? BLOOD_WET_BODY_SCALE : 1
       );
     }

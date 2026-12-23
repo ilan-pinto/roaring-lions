@@ -1,6 +1,7 @@
 // GH-3103: the shader patch's anchors against three's own standard shader, the per-vertex part mask on a real THREE skeleton, and the
 // per-entity material cut (only the parts that can take blood get a clone). The roster-wide claims live in tools/src/blood_parts.test.ts.
 import * as THREE from 'three';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BLOOD_PART_ATTRIBUTE,
@@ -68,6 +69,7 @@ function figure(withTorso = true): THREE.Group {
   const root = new THREE.Group();
   bones.forEach((b) => root.add(b));
   root.add(mesh);
+  root.updateMatrixWorld(true); // the Skeleton reads each bone's matrixWorld for its inverses: a loaded GLB has been through this already
   mesh.bind(new THREE.Skeleton(bones));
   return root;
 }
@@ -80,6 +82,18 @@ describe('addBloodParts', () => {
     const mesh = root.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
     expect([...(mesh.geometry.getAttribute(BLOOD_PART_ATTRIBUTE).array as Float32Array)]).toEqual([1, 1, 0, 0]);
     expect(bloodRigOfRoot(root)).toBe(rig);
+  });
+  it('reads the bones in the MESH\'s own bind space even when the template root is scaled (three overwrites bindMatrixInverse with the scaled world matrix)', () => {
+    const root = figure();
+    // The shipped GLB roots are scaled (a man about 1 tall is drawn through a 2.5 scale): the stock `Object3D.updateMatrixWorld`
+    // path then rewrites the skinned mesh's bindMatrixInverse from its world matrix, which the bind pose never was.
+    root.scale.setScalar(2.5);
+    root.updateMatrixWorld(true);
+    const rig = addBloodParts(root);
+    expect(rig?.figs).toHaveLength(1);
+    // The figure's bones sit at y = 0 (pelvis) and 0.2 (spine) in the bind pose, whatever the root's scale.
+    expect(rig?.figs[0]?.pelvisPos[1]).toBeCloseTo(0, 6);
+    expect(rig?.figs[0]?.spinePos[1]).toBeCloseTo(0.2, 6);
   });
   it('a rig with no spine and pelvis has nobody to bleed: no rig, no attribute', () => {
     const root = figure(false);
@@ -140,5 +154,20 @@ describe('bloodifyEntity', () => {
     expect(geometry.getAttribute(BLOOD_PART_ATTRIBUTE)).toBe(mask);
     expect(Object.keys(geometry.attributes).sort()).toEqual(attributes);
     expect(materials.size).toBe(60);
+  });
+});
+
+describe('the renderer wires the rescue signal to the sim event (GH-3103)', () => {
+  const src = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
+  const onEvents = src.slice(src.indexOf('  onEvents(events: SimEvent[]): void {'), src.indexOf('  onEvents(events: SimEvent[]): void {') + 4000);
+  it('onEvents fades the pool of the entity a rescue event names, and nothing keys it off the removed flag', () => {
+    expect(onEvents).toContain('rescuedEntityOf(e');
+    expect(onEvents).toContain('this.bloodRescued(rescued)');
+    expect(src).not.toMatch(/st\.removed\[id\] === 1\)\s*this\.bloodRescued/);
+    expect(src).not.toMatch(/removed\[[a-z]+\] === 1[^\n]*\n?[^\n]*bloodRescued/);
+  });
+  it('the dusk-lifted dry tone reaches the decal palette and both tone sets', () => {
+    expect(src).toContain('bloodDry: bloodDryHexFor(this.overlayColor(decalKeys.bloodDry), resolveTimeOfDay(opts.timeOfDay))');
+    expect(src.match(/dry: bloodDryHexFor\(this\.overlayColor\('blood\.2'\), this\.timeOfDay\)/g)).toHaveLength(2);
   });
 });

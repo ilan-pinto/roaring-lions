@@ -76,3 +76,20 @@ export function bloodStainOps<T>(o: Ops<T>, i: BloodStainInput<T>): { rgb: [T, T
   }
   return { rgb: [out[0] as T, out[1] as T, out[2] as T], k: o.mul(o.max(mask, rim), rlIn) };
 }
+
+/**
+ * Dusk lifts the DRY blood tone (GH-3103, Old Mac's Metal pictures): a pool is the lit ground times (tone / ground albedo), and the dusk
+ * grade lifts blue in near-black. The dry tone #4A2012 lands at about 6-18 on the screen against a ground of (84, 64, 40), so the blue lift
+ * wins and the pool reads blue-black ((6, 4, 11) on one side, (18, 7, 12) on the other). Lifted by this factor in sRGB it keeps its hue
+ * (red the largest channel, at about twice green) and sits nearer the ground's value. Dawn and day are untouched. The factor is a first
+ * reading, not a measurement: the pictures at dusk are the witness, and it is the one number to turn.
+ */
+export const BLOOD_DUSK_DRY_LIFT = 1.9;
+
+/** The dry tone `hex` ('#RRGGBB') under `light`: lifted at dusk, as given otherwise. */
+export function bloodDryHexFor(hex: string, light: 'dawn' | 'day' | 'dusk'): string {
+  if (light !== 'dusk') return hex;
+  const h = hex.charAt(0) === '#' ? hex.slice(1) : hex;
+  const ch = (i: number): string => Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * BLOOD_DUSK_DRY_LIFT)).toString(16).padStart(2, '0');
+  return `#${ch(0)}${ch(2)}${ch(4)}`.toUpperCase();
+}

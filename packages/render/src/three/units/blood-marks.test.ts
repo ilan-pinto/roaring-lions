@@ -6,6 +6,8 @@ import {
   BloodMarks,
   LIE_TIMEOUT_SEC,
   PENDING_CAP,
+  RESCUE_EVENT_KINDS,
+  rescuedEntityOf,
   POOL_BUDGET,
   SMALL_CAP_BASE,
   SMALL_CAP_MAX,
@@ -179,5 +181,34 @@ describe('bodies stay the larger mark', () => {
     const m = new BloodMarks(f.sink);
     for (let i = 0; i < POOL_BUDGET + 20; i++) m.pool(i, 0, 0.4, 0, -1);
     expect(f.stamps).toHaveLength(POOL_BUDGET);
+  });
+});
+
+describe('which way a wounded man leaves decides whether his pool fades (GH-3103)', () => {
+  // One row per reason a wounded man stops being on the board. `removed` is 1 for the first five and `evacuated` is false for all of them,
+  // which is why neither is the signal: only the sim event says why. Event shapes are the sim's own (`SimEvent`).
+  const reasons: readonly { why: string; event: { kind: string; entity: number }; rescued: boolean }[] = [
+    { why: 'carried to an evacuation point', event: { kind: 'woundEvacuated', entity: 7 }, rescued: true },
+    { why: 'admitted at an aid post', event: { kind: 'woundAdmitted', entity: 7 }, rescued: true },
+    { why: 'released from the field hold to his squad', event: { kind: 'woundRejoined', entity: 7 }, rescued: true },
+    { why: 'taken off the board by a script', event: { kind: 'removed', entity: 7 }, rescued: false },
+    { why: 'lost when the post he was admitted at fell', event: { kind: 'woundLost', entity: 7 }, rescued: false },
+    { why: 'shot dead where he lay', event: { kind: 'destroyed', entity: 7 }, rescued: false },
+    { why: 'stabilised by a medic (still on the ground)', event: { kind: 'woundStabilised', entity: 7 }, rescued: false },
+    { why: 'went down wounded (the start, not the end)', event: { kind: 'woundedDown', entity: 7 }, rescued: false },
+  ];
+  it.each(reasons)('$why: pool fades = $rescued', ({ event, rescued }) => {
+    const f = fake();
+    const m = new BloodMarks(f.sink);
+    m.wounded(7, 3, 3, 0.4, 1000);
+    m.step(0);
+    const id = rescuedEntityOf(event);
+    if (id >= 0) m.rescued(id, 5);
+    expect(id).toBe(rescued ? 7 : -1);
+    expect(f.fades.size).toBe(rescued ? 1 : 0);
+  });
+  it('the rescue list is exactly these three kinds, and an event with no entity names nobody', () => {
+    expect([...RESCUE_EVENT_KINDS].sort()).toEqual(['woundAdmitted', 'woundEvacuated', 'woundRejoined']);
+    expect(rescuedEntityOf({ kind: 'woundEvacuated' })).toBe(-1);
   });
 });

@@ -2,7 +2,7 @@
 // oracle: it takes only its literals, never the function under test.
 import { describe, expect, it } from 'vitest';
 import { NUMBER_OPS } from '../fog-ops';
-import { BLOOD_STAIN_ROUGHNESS, bloodStainOps } from './blood-maths';
+import { BLOOD_DUSK_DRY_LIFT, BLOOD_STAIN_ROUGHNESS, bloodDryHexFor, bloodStainOps } from './blood-maths';
 
 const ss = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -90,5 +90,26 @@ describe('bloodStainOps on numbers', () => {
   });
   it('is the literal 0.72 roughness the GLSL surface rule uses', () => {
     expect(BLOOD_STAIN_ROUGHNESS).toBe(0.72);
+  });
+});
+
+describe('the dry tone under dusk light (GH-3103, Old Mac\'s dusk pictures)', () => {
+  const channels = (hex: string): V => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as V;
+  const DRY = '#4A2012';
+  it('day and dawn keep the palette tone as it is', () => {
+    expect(bloodDryHexFor(DRY, 'day')).toBe(DRY);
+    expect(bloodDryHexFor(DRY, 'dawn')).toBe(DRY);
+  });
+  it('dusk lifts it, red stays the largest channel (at least twice green) and green stays above blue, and nothing clips', () => {
+    const [r, g, b] = channels(bloodDryHexFor(DRY, 'dusk'));
+    const [r0] = channels(DRY);
+    expect(r).toBeGreaterThan(r0 * 1.5);
+    expect(r).toBeGreaterThanOrEqual(2 * g);
+    expect(g).toBeGreaterThan(b);
+    expect(r).toBeLessThan(255);
+  });
+  it('the lift is the pinned factor, per channel', () => {
+    expect(BLOOD_DUSK_DRY_LIFT).toBe(1.9);
+    expect(channels(bloodDryHexFor('#102030', 'dusk'))).toEqual([30, 61, 91]);
   });
 });

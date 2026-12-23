@@ -188,3 +188,17 @@ export class BloodMarks {
     this.pending = still;
   }
 }
+
+/**
+ * The sim events that mean a wounded man was RESCUED (GH-707): carried to an evacuation point (`woundEvacuated`), admitted at an aid post
+ * (`woundAdmitted`), or released from the field hold to rejoin his squad (`woundRejoined`). His `removed` flag is NOT that signal: a script's
+ * `remove` trigger, an abduction and the two rescue ends all leave `removed` 1 with `evacuated` false, so only the event says why he went.
+ * A man lost at a fallen post (`woundLost`), shot dead (`destroyed`), removed by a script (`removed`) or stabilised on the spot
+ * (`woundStabilised`) is NOT rescued: his pool stays and ages as any other.
+ */
+export const RESCUE_EVENT_KINDS: readonly string[] = ['woundEvacuated', 'woundAdmitted', 'woundRejoined'];
+
+/** The entity a rescue event names, or -1 for any other event. */
+export function rescuedEntityOf(e: { readonly kind: string; readonly entity?: number }): number {
+  return RESCUE_EVENT_KINDS.includes(e.kind) && e.entity !== undefined ? e.entity : -1;
+}
