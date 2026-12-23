@@ -17,7 +17,7 @@
  */
 import { tileHash } from '../../tile-hash';
 import { cachedRoadGraph, SCATTER_ROAD_CLEAR } from './decor-place';
-import { roadDistanceAt, type RoadGraph } from './road-graph';
+import { ROAD_HALF_WIDTH, roadDistanceAt, type RoadGraph } from './road-graph';
 import { DECOR_GROVE, DECOR_RIDGE, DECOR_ROAD } from './shared';
 import type { PropKind } from './prop-role';
 import { buildTerrainSurface, surfaceWorldY } from './surface';
@@ -208,6 +208,73 @@ function pickKind(mix: readonly (readonly [PropKind, number])[], hash: number): 
 }
 
 /**
+ * GH-2648: ground footprints, [long, across] in tiles, of the props longer than a tile. A wrecked car is a real
+ * 4.2 x 1.757 m on 3 m tiles, so its own hashed yaw can put a corner into a house or onto the road.
+ */
+export const LONG_PROP_FOOTPRINT: Partial<Readonly<Record<PropKind, readonly [number, number]>>> = {
+  wrecked_car: [4.2 / 3, 1.757 / 3],
+};
+
+/** Nudges tried in order, tiles: the candidate's own spot first. */
+const NUDGES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2],
+  [0.2, 0.2], [-0.2, 0.2], [0.2, -0.2], [-0.2, -0.2],
+  [0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4],
+];
+const YAW_STEPS = 16;
+
+/** Whether a `long x across` rectangle at `(px, pz)` touches no blocked tile and no road surface. */
+function footprintClear(
+  input: TerrainInput,
+  graph: RoadGraph,
+  px: number,
+  pz: number,
+  yawTurns: number,
+  [long, across]: readonly [number, number]
+): boolean {
+  const cos = Math.cos(yawTurns * TAU);
+  const sin = Math.sin(yawTurns * TAU);
+  for (let i = 0; i <= 14; i++) {
+    for (let j = 0; j <= 6; j++) {
+      const a = (i / 14 - 0.5) * long;
+      const b = (j / 6 - 0.5) * across;
+      const x = px + a * cos + b * sin;
+      const z = pz - a * sin + b * cos;
+      const tx = Math.floor(x);
+      const ty = Math.floor(z);
+      if (tx < 0 || ty < 0 || tx >= input.width || ty >= input.height) return false;
+      if (input.blocked[ty * input.width + tx] !== 0) return false;
+      if (roadDistanceAt(graph, x, z) < ROAD_HALF_WIDTH) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Where a long prop stands: the first spot and yaw, from its own outwards, whose footprint is clear; `null` when none
+ * is (the prop is then left out, rather than drawn inside a wall). Pure in the map, so the prefix property holds.
+ */
+function standClear(
+  input: TerrainInput,
+  graph: RoadGraph,
+  x: number,
+  z: number,
+  yawTurns: number,
+  footprint: readonly [number, number]
+): { x: number; z: number; yawTurns: number } | null {
+  for (const [dx, dz] of NUDGES) {
+    for (let k = 0; k < YAW_STEPS; k++) {
+      // 0, +1, -1, +2, -2 ... steps off the hashed yaw.
+      const step = k % 2 === 1 ? (k + 1) / 2 : -(k / 2);
+      const yaw = (yawTurns + step / YAW_STEPS + 1) % 1;
+      if (footprintClear(input, graph, x + dx, z + dz, yaw, footprint)) return { x: x + dx, z: z + dz, yawTurns: yaw };
+    }
+  }
+  return null;
+}
+
+/**
  * Every prop this map places, in acceptance order (so `propPlacements(input,
  * 75)` is a prefix of `propPlacements(input)` -- N-22).
  *
@@ -234,7 +301,7 @@ function pickKind(mix: readonly (readonly [PropKind, number])[], hash: number): 
  * candidates already accepted (which do not depend on `cap`), never on
  * whether a later one will be considered.
  */
-export function propPlacements(input: TerrainInput, cap: number = PROP_CAP): PropPlacement[] {
+export function propPlacements(input: TerrainInput, cap: number = PROP_CAP, turnLong: boolean = true): PropPlacement[] {
   const { width, height } = input;
   const graph = cachedRoadGraph(input);
   // The theme's own mixes when it names them (GH-871 P3), the shared ones otherwise.
@@ -341,7 +408,18 @@ export function propPlacements(input: TerrainInput, cap: number = PROP_CAP): Pro
     accepted.push({ kind: c.kind, x: c.x, z: c.z, yawTurns: c.yawTurns });
   }
 
-  return accepted.map((a) => ({
+  // GH-2648: a long prop is turned (and nudged) clear AFTER the layout is chosen, so every other prop stands where it
+  // did and the mix still only picks the kind. `turnLong` is false only in the test that compares the two.
+  const stood = !turnLong
+    ? accepted
+    : accepted.flatMap((a) => {
+        const footprint = LONG_PROP_FOOTPRINT[a.kind];
+        if (!footprint) return [a];
+        const stand = standClear(input, graph, a.x, a.z, a.yawTurns, footprint);
+        return stand ? [{ kind: a.kind, ...stand }] : [];
+      });
+
+  return stood.map((a) => ({
     kind: a.kind,
     x: a.x,
     z: a.z,
