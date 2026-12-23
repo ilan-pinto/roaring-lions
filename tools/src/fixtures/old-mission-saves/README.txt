@@ -87,3 +87,4 @@ REHEARSAL (step 2, GH-10 on dev; hashes identical to the retired pair): the pair
 REHEARSAL (step 3, GH-2946 on GH-10, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
 REHEARSAL (step 4, GH-3016 on GH-2946, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
 REHEARSAL (step 10, gh2962-gh2990-one on the 14, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
+REHEARSAL (step 11, GH-3031 S1 on the sum, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.

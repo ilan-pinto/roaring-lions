@@ -16855,6 +16855,7 @@ export class Sim {
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
+    this.breachOrderEnds(id); // GH-3031 x GH-10 (rehearsal): the repair order takes a breach team off its breach, as every other clear does
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
     this.moving[id] = 0;

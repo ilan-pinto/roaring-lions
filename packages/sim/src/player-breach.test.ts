@@ -842,8 +842,9 @@ describe('nothing to breach (design 2.1)', () => {
   it('a civilian inside with the cell stays inside, untouched', () => {
     const f = field({ houseType: HOUSE });
     const civ = f.sim.spawn(f.types.t_cell, 2, fx.from(12.5), fx.from(7.5));
-    f.sim.queueCommand({ kind: 'garrison', ids: [civ], structure: f.house });
+    // REHEARSAL (GH-3057 x GH-3031): as below: seated through the door's own step.
     f.run(ORDER);
+    (f.sim as unknown as { enterStructure(id: number, s: number): void }).enterStructure(civ, f.house);
     expect(f.sim.state.garrisonedIn[civ]).toBe(f.house);
     f.breach();
     f.run(FIRES + 1);
@@ -892,8 +893,9 @@ describe('nothing to breach (design 2.1)', () => {
   it('one of the side\'s own men inside with the enemy: the clock waits, and runs when he leaves', () => {
     const f = field();
     const own = f.sim.spawn(f.types.t_squad, 0, fx.from(9.5), fx.from(8.5));
-    f.sim.queueCommand({ kind: 'garrison', ids: [own], structure: f.house });
+    // REHEARSAL (GH-3057 x GH-3031): the door refuses a man of another side to a house with the cell seated, so the mixed house is seated through the door's own step, as a capture would leave it (GH-3032).
     f.run(ORDER);
+    (f.sim as unknown as { enterStructure(id: number, s: number): void }).enterStructure(own, f.house);
     expect(f.sim.state.garrisonedIn[own]).toBe(f.house);
     f.breach();
     f.run(ORDER + 200);
@@ -1119,7 +1121,8 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     );
     expect(own.length).toBe(3);
     const sites = clears.filter((n) => !own.includes(n));
-    expect(sites.length).toBe(8);
+    // REHEARSAL (GH-10 x GH-3031): nine since the repair order (GH-10 S2) clears one too, and ends the breach on the next line.
+    expect(sites.length).toBe(9);
     for (const n of sites) expect(src[n + 1].trim(), `sim.ts line ${n + 2}`).toMatch(/^this\.breachOrderEnds\(\w+\);/);
   });
 
