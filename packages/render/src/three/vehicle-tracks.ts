@@ -49,9 +49,11 @@
  *
  * ## Tracked vs wheeled vs single, and where the numbers come from
  *
- * (GH-3089: a vehicle may now carry its OWN measured footprint, in
- * `VEHICLE_TRACK_FOOTPRINT`; what follows describes the per-kind fallback
- * every other vehicle still draws with.)
+ * (GH-3089, GH-3099: every vehicle that lays a PAIR of marks now carries
+ * its OWN measured footprint, in `VEHICLE_TRACK_FOOTPRINT`. What follows
+ * describes the per-kind table, which is left for the one-mark motorcycle,
+ * for a stamp's length, for the decal showcase's two runs and for the pivot
+ * test's threshold.)
  *
  * `TRACK_FOOTPRINT`'s gauge/length/width numbers are AUTHORED for visual
  * distinctness, not sourced from any real vehicle's track gauge -- no unit
@@ -132,7 +134,8 @@ export interface TrackFootprint {
   /** Half the left/right offset between a pair's two marks, tiles. Zero for
    *  `'single'`, which stamps exactly one mark centred on the vehicle. */
   readonly gaugeTiles: number;
-  /** Half the mark's length along the direction of travel, tiles. */
+  /** Half the mark's length along the direction of travel, tiles. Nothing draws with it: a stamp's length follows
+   *  the stamp spacing (`TRACK_STAMP_HALF_LENGTH`). Kept until the second half of GH-3099 gives a stamp its own length. */
   readonly halfLengthTiles: number;
   /** Half the mark's width across the direction of travel, tiles. */
   readonly halfWidthTiles: number;
@@ -148,29 +151,40 @@ export const TRACK_FOOTPRINT: Readonly<Record<VehicleTrackKind, TrackFootprint>>
 };
 
 /**
- * A vehicle's OWN footprint, measured on its model (GH-3089): how far its
- * tyres or tracks stand from its centre line, and how wide one of them is
- * where it meets the ground. A vehicle with a row here lays its ruts under
- * its own running gear; one without draws at its kind's authored footprint
- * above, which is narrower than any model in the roster (the Eitan's wheels
- * stand 0.42 tile out and its ruts are drawn 0.16 out).
+ * A vehicle's OWN footprint, measured on its model (GH-3089 for four,
+ * GH-3099 for the other twelve): how far its tyres or tracks stand from its
+ * centre line, and how wide one of them is where it meets the ground. A
+ * vehicle with a row here lays its ruts under its own running gear. Every
+ * vehicle that lays a pair has one; the kind's authored footprint above is
+ * narrower than any model in the roster (the Eitan's wheels stand 0.42 tile
+ * out and its ruts were drawn 0.16 out), and only the motorcycle still
+ * draws with it.
  *
  * The numbers are the model's, read by `tools/src/meshes/track-contact.ts`
- * (every `rubber` vertex within 10 cm of the ground, wheel by wheel or track
- * by track; one GLB unit is one metre, three metres to a tile) and pinned to
+ * (what stands within 10 cm of the ground: under a wheel every vertex,
+ * whatever its mesh's role, and along a track the `rubber` ones; one GLB
+ * unit is one metre, three metres to a tile) and pinned to
  * the files by `tools/src/vehicle_track_rows.test.ts`. The real vehicle each
- * is compared with is beside its row; all four are fictional, so the real
- * figure is the nearest class, and the model wins where they differ, because
- * a rut has to sit under the wheel that is drawn.
+ * is compared with is beside its row. Some are fictional, so the real figure
+ * is the nearest class, and the model wins where they differ, because a rut
+ * has to sit under the wheel that is drawn. A real figure is stated only
+ * where a source that could be read gives it; "nominal" for a tyre is the
+ * width its size designation names, not a measurement.
  *
  * `halfLengthTiles` is the kind's: the stamp's length follows the stamp
  * spacing (`decal-maths.ts`'s `TRACK_STAMP_HALF_LENGTH`), not the vehicle.
  *
- * Known limit, not yet seen in a picture: stamps are laid every half tile of
- * the CENTRE's path, so on an arc of radius R the outer rut's stamps are
- * `0.5 * (R + gauge) / R` apart and stop meeting when `R < 6.25 * gauge`.
- * At the kinds' gauges that was a turn tighter than 1.0 to 1.4 tiles; at
- * these rows it is 2.1 to 3.1 tiles.
+ * Known limit, and wider rows make it WORSE: stamps are laid every half tile
+ * of the CENTRE's path, so on an arc of radius R the outer rut's stamps are
+ * `0.5 * (R + gauge) / R` apart and stop meeting when `R < 6.25 * gauge`,
+ * while the inner rut's pile up. At the kinds' gauges that was a turn
+ * tighter than 1.0 to 1.4 tiles; at these rows it is 1.5 tiles (the Rocket
+ * Battery) to 3.4 (the Namer). A vehicle turning at its full rate drives a
+ * circle of speed over turn rate: the Lavi 1.58 tiles, the Namer 1.86, the
+ * Eitan 1.15, the jeep 1.04. All four met before and gap now (the Lavi's
+ * outer stamps are 0.64 tile apart and 0.58 long). The second half of
+ * GH-3099, a distance counter for each side, removes the limit; the two
+ * halves should reach players together.
  */
 export const VEHICLE_TRACK_FOOTPRINT: Readonly<Record<string, TrackFootprint>> = {
   // Model: tyre centre lines 1.505 m out, tyres 0.545 m wide (all six within 7 mm of each other).
@@ -192,10 +206,54 @@ export const VEHICLE_TRACK_FOOTPRINT: Readonly<Record<string, TrackFootprint>> =
   // be linked, so neither is stated here. The model's hull is 4.16 m wide, 23% wider, and its tracks are as wide
   // as the Namer's model (0.685 m).
   demo_tzav: { gaugeTiles: 0.5, halfLengthTiles: 0.28, halfWidthTiles: 0.114 },
+
+  // GH-3099, the twelve that drew at their kind's footprint (tracked 0.22 out and 0.06 half-wide, wheeled 0.16 and 0.035).
+  // Model: track centre lines 1.309 m out, tracks 0.643 m wide. Real, the Merkava Mk 4: 3.72 m wide without its
+  // skirts. No track width or track spacing was found in a source that could be read, so neither is stated here.
+  // The Ambush Tank is the same hull under its nets and reads the same to the millimetre.
+  mbt_lavi: { gaugeTiles: 0.436, halfLengthTiles: 0.28, halfWidthTiles: 0.107 },
+  mbt_lavi_camo: { gaugeTiles: 0.436, halfLengthTiles: 0.28, halfWidthTiles: 0.107 },
+  // Model: 1.420 m out, tracks 0.512 m wide. Real, the M109: 3.15 m wide without fenders, track centre lines 2.769 m
+  // apart (1.385 m out), 15 in shoes (0.381 m); all three from one source that cites the vehicle's manuals. The
+  // model's tracks stand 3% further out and are 34% wider. The Cluster Howitzer is the same model.
+  spg_long_range: { gaugeTiles: 0.473, halfLengthTiles: 0.28, halfWidthTiles: 0.085 },
+  spg_cluster: { gaugeTiles: 0.473, halfLengthTiles: 0.28, halfWidthTiles: 0.085 },
+  // Model: 1.641 m out, tracks 0.685 m wide. Real, the Namer: 3.8 m wide, on the Merkava's running gear; no track
+  // width or spacing was found for either. The Pered ambulance is on the Namer's hull and reads the same.
+  ifv_namer: { gaugeTiles: 0.547, halfLengthTiles: 0.28, halfWidthTiles: 0.114 },
+  veh_ambulance: { gaugeTiles: 0.547, halfLengthTiles: 0.28, halfWidthTiles: 0.114 },
+  // Model: 1.556 m out, shoes 0.781 m wide. Real, the D9R: track gauge 2.25 m (1.125 m out), 24 in shoes (0.61 m;
+  // 22 to 30 in are offered), 3.30 m wide over the trunnions. The model's tracks stand 38% further out, the furthest
+  // from a real machine's spacing in this table, and are 28% wider.
+  dozer_d9: { gaugeTiles: 0.519, halfLengthTiles: 0.28, halfWidthTiles: 0.13 },
+  // Model: tyre centre lines 1.265 m out, tyres 0.365 m wide (all eight within 13 mm). Real, the Eitan: 3.0 m wide
+  // (one source says 2.8); no wheel track or tyre size is published. The nearest class with figures is the Boxer:
+  // 2.99 m wide on 415/80 R27 tyres (0.415 m nominal), so its tyre centres are at most 1.29 m out. The model's
+  // wheels are within 2% of that bound and its tyres 12% narrower.
+  apc_eitan: { gaugeTiles: 0.422, halfLengthTiles: 0.22, halfWidthTiles: 0.061 },
+  // Model: 0.869 m out, tyres 0.346 m wide. Real, an HMMWV (M1151): 2.31 m wide, wheel track 1.82 m (0.91 m out),
+  // 37x12.5 R16.5 tyres (0.318 m nominal). The model's wheels stand 5% further in and its tyres are 9% wider.
+  // Only the outer 0.21 m of each tyre is a `rubber` mesh; the inner 0.13 m is `hull`, and the texture paints both
+  // as one tyre. The reader takes the whole tyre under a wheel whatever its role (`unlabelledM`), and a review found
+  // it: read as rubber alone this row was 0.312 and 0.036, a mark under the outer two thirds of the tyre.
+  jeep_shoded: { gaugeTiles: 0.29, halfLengthTiles: 0.22, halfWidthTiles: 0.058 },
+  // Model: 0.708 m out, tyres 0.283 m wide. Real, a Land Cruiser 79 pickup: 1.80 m wide, wheel track 1.515 m at the
+  // front and 1.420 m at the rear (0.76 and 0.71 m out), 7.50 R16 tyres (0.19 m nominal) or 225 section. The model's
+  // wheels stand where the real rear ones do; its tyres are 26 to 49% wider.
+  technical: { gaugeTiles: 0.236, halfLengthTiles: 0.22, halfWidthTiles: 0.047 },
+  // Model: 1.177 m out, tyres 0.409 m wide, four wheels. A loose comparison only, a medium army truck (Ural-4320,
+  // which has six wheels): 2.5 m wide, wheel track 2.0 m (1.0 m out), 14.00-20 tyres (0.37 m). The model's wheels
+  // stand 18% further out and its tyres are 11% wider.
+  gun_truck: { gaugeTiles: 0.392, halfLengthTiles: 0.22, halfWidthTiles: 0.068 },
+  // Model: 0.701 m out, tyres 0.280 m wide, six wheels. No real six-wheeled launcher of this size was found. The
+  // nearest class is a 107 mm launcher on a pickup or light truck: a Land Cruiser 79's rear wheels are 0.71 m out.
+  // The truck that carries the Grad (Ural-375) is far bigger: wheel track 2.0 m, 14.00-20 tyres.
+  rocket_battery: { gaugeTiles: 0.234, halfLengthTiles: 0.22, halfWidthTiles: 0.047 },
 };
 
 /** The footprint a vehicle's marks are laid with: its own measured row if it
- *  has one, else its kind's. `null` for an id outside `VEHICLE_TRACK_KIND`. */
+ *  has one, else its kind's (the motorcycle, and a vehicle added to the table
+ *  before it is measured). `null` for an id outside `VEHICLE_TRACK_KIND`. */
 export function trackFootprintFor(unitId: string): TrackFootprint | null {
   const kind = trackKindFor(unitId);
   if (kind === null) return null;

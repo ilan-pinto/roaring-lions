@@ -78,9 +78,27 @@ describe('trackFootprintFor (GH-3089)', () => {
     expect(trackFootprintFor('demo_tzav')).toEqual({ gaugeTiles: 0.5, halfLengthTiles: 0.28, halfWidthTiles: 0.114 });
   });
 
+  it('GH-3099: the twelve that drew at their kind have their own rows too, as literals', () => {
+    const tracked = (gaugeTiles: number, halfWidthTiles: number) => ({ gaugeTiles, halfLengthTiles: 0.28, halfWidthTiles });
+    const wheeled = (gaugeTiles: number, halfWidthTiles: number) => ({ gaugeTiles, halfLengthTiles: 0.22, halfWidthTiles });
+    expect(trackFootprintFor('mbt_lavi')).toEqual(tracked(0.436, 0.107));
+    expect(trackFootprintFor('mbt_lavi_camo')).toEqual(tracked(0.436, 0.107));
+    expect(trackFootprintFor('spg_long_range')).toEqual(tracked(0.473, 0.085));
+    expect(trackFootprintFor('spg_cluster')).toEqual(tracked(0.473, 0.085));
+    expect(trackFootprintFor('ifv_namer')).toEqual(tracked(0.547, 0.114));
+    expect(trackFootprintFor('veh_ambulance')).toEqual(tracked(0.547, 0.114));
+    expect(trackFootprintFor('dozer_d9')).toEqual(tracked(0.519, 0.13));
+    expect(trackFootprintFor('apc_eitan')).toEqual(wheeled(0.422, 0.061));
+    expect(trackFootprintFor('jeep_shoded')).toEqual(wheeled(0.29, 0.058));
+    expect(trackFootprintFor('technical')).toEqual(wheeled(0.236, 0.047));
+    expect(trackFootprintFor('gun_truck')).toEqual(wheeled(0.392, 0.068));
+    expect(trackFootprintFor('rocket_battery')).toEqual(wheeled(0.234, 0.047));
+    // Every pair in the table is measured now: only the one-mark motorcycle is left on its kind.
+    const onKind = Object.keys(VEHICLE_TRACK_KIND).filter((id) => !(id in VEHICLE_TRACK_FOOTPRINT));
+    expect(onKind).toEqual(['moto_rpg']);
+  });
+
   it("a vehicle without one draws with its kind's, and an id outside the table has none", () => {
-    expect(trackFootprintFor('apc_eitan')).toBe(TRACK_FOOTPRINT.wheeled);
-    expect(trackFootprintFor('ifv_namer')).toBe(TRACK_FOOTPRINT.tracked);
     expect(trackFootprintFor('moto_rpg')).toBe(TRACK_FOOTPRINT.single);
     expect(trackFootprintFor('inf_squad')).toBeNull();
     expect(trackFootprintFor('heli_peten')).toBeNull();

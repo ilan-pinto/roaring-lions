@@ -923,7 +923,7 @@ describe('the ground remembers (spec §3.3)', () => {
     r.dispose();
   });
   // GH-3089. The table's own rows reach the ground: literals, not the table read back.
-  it("lays a measured vehicle's prints at its own spacing and width, and the rest at their kind's (GH-3089)", () => {
+  it("lays each vehicle's prints at its own spacing and width (GH-3089, GH-3099)", () => {
     const { r, priv } = harness();
     const spy = vi.spyOn(priv, 'stampGroundDecal');
     driveOneTile(r, 'apc_kipod');
@@ -938,8 +938,9 @@ describe('the ground remembers (spec §3.3)', () => {
     const apart = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
     expect(apart(kipod[0], kipod[1])).toBeCloseTo(2 * 0.502, 6);
     expect(kipod.every((s) => s.halfWidth === 0.091)).toBe(true);
-    expect(apart(jeep[0], jeep[1])).toBeCloseTo(2 * 0.16, 6);
-    expect(jeep.every((s) => s.halfWidth === 0.035)).toBe(true);
+    // The jeep drew at the wheeled kind's 0.16 and 0.035 until GH-3099 measured it.
+    expect(apart(jeep[0], jeep[1])).toBeCloseTo(2 * 0.29, 6);
+    expect(jeep.every((s) => s.halfWidth === 0.058)).toBe(true);
     r.dispose();
   });
   it("lays a measured vehicle's launch churn behind its own wheels (GH-3089)", () => {

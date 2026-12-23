@@ -117,9 +117,9 @@ const FRAME_MS = 1000 / 60;
 /** Where the only hull in the world stands. Literal, so the dust geometry
  *  assertions do not recompute what the renderer computes. */
 const HOME = { x: 6.5, y: 6.5 };
-/** `TRACK_FOOTPRINT.tracked.gaugeTiles`, as a literal: the distance from the
- *  hull's centreline to each track's centre, tiles. */
-const TRACK_GAUGE_TILES = 0.22;
+/** The Lavi's own row (`VEHICLE_TRACK_FOOTPRINT.mbt_lavi.gaugeTiles`, GH-3099), as a literal: the distance from
+ *  the hull's centreline to each track's centre, tiles. It was the tracked kind's 0.22 until the Lavi was measured. */
+const TRACK_GAUGE_TILES = 0.436;
 /** `SCUFF_RADIUS_TILES`: the pivot scuff's half extents, tiles. */
 const SCUFF_RADIUS_TILES = 1;
 
@@ -303,7 +303,7 @@ describe('pivot dust through the frame-side wiring (GH-1207)', () => {
   });
 
   // GH-3089: a tracked hull with its own measured row (`VEHICLE_TRACK_FOOTPRINT`) throws the dust off its own tracks.
-  // 0.5 is the Tzav's half spacing as a literal; the Lavi above stays at the kind's 0.22.
+  // 0.5 is the Tzav's half spacing as a literal; the Lavi above throws from its own 0.436 (GH-3099).
   it("a tracked hull with a measured row throws its pivot dust from its own tracks' spacing (GH-3089)", async () => {
     const w = await world({ ...TANK, id: 'demo_tzav' });
     w.parkTicks(8);
