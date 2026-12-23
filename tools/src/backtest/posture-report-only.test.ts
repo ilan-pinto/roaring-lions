@@ -92,6 +92,13 @@ describe('report-only posture cells (GH-1761)', () => {
       expect(v.line).toMatch(/stale exemption/);
     }
   });
+  // GH-3091: Mina Sahil III at Harder wins all 30 seeds on dev (23 Dec 2026; the nightly called its entry stale), so the entry is gone. Both halves are red with the entry put
+  // back: a pass at 30 seeds is then a stale exemption, and a failure is then report-only.
+  it('GH-3091: mina_sahil_3_clearance [harder] all-seeds has no entry: a pass at 30 seeds is silent, and a failure there is red', () => {
+    expect(postureVerdict(cell('mina_sahil_3_clearance', 'harder', 'all-seeds', undefined, 30))).toEqual({ red: false });
+    const f = FAIL('mina_sahil_3_clearance', 'harder');
+    expect(postureVerdict(cell('mina_sahil_3_clearance', 'harder', 'all-seeds', f, 30))).toEqual({ red: true, line: f });
+  });
   it('GH-1360 S5b: wadi_halam_1_fords [harder] keeps its entry and records the S5b head\'s 8-seed reading beside the nightly\'s', () => {
     const e = POSTURE_REPORT_ONLY.find((x) => x.plan === 'wadi_halam_1_fords' && x.variant === 'harder' && x.check === 'all-seeds');
     expect(e?.measured).toBe('29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)');

@@ -185,9 +185,8 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   { plan: 'jurf_nadi_3_clearance', variant: 'easier+relief', check: 'all-seeds', seeds: 30, measured: '28/30, missed 8, 9 (defeat)' },
   { plan: 'jurf_nadi_3_clearance', variant: 'easier+relief', check: 'monotone', seeds: 30, measured: 'Easier 28/30, Standard 30/30, Harder 29/30' },
   { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 20 (defeat)' },
-  // Act IV (v0.135.0), Jurf Nadi IV and Mina Sahil III, Harder.
+  // Act IV (v0.135.0), Jurf Nadi IV, Harder. Mina Sahil III's Harder entry (29/30, missed 28) is gone (GH-3091): the plan wins all 30 Harder seeds on dev of 23 Dec 2026.
   { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '27/30, missed 8, 15, 24 (defeat)' },
-  { plan: 'mina_sahil_3_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 28 (defeat)' },
   // Bir Tarsha IV (the Marj), Easier with the relief: seed 23.
   { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'all-seeds', seeds: 30, measured: '29/30, missed 23 (defeat)' },
   { plan: 'bir_tarsha_4_clearance', variant: 'easier+relief', check: 'monotone', seeds: 30, measured: 'Easier 29/30, Standard 30/30, Harder 30/30' },
