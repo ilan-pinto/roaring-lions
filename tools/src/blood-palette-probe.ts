@@ -9,7 +9,8 @@ const palette = JSON.parse(readFileSync(new URL('../../data/palette.json', impor
   ramps: Record<string, { colors: string[] }>;
   reserved: { team: { colors: Record<string, string>; variants: Record<CvdKind, Record<string, string>> }; vfx: { colors: Record<string, string> } };
 };
-const blood: readonly string[] = palette.ramps.blood?.colors ?? process.argv.slice(2);
+// BLOOD=#RRGGBB,... measures other tones (the dusk-lifted ramp, GH-3103) instead of the palette's.
+const blood: readonly string[] = process.env.BLOOD !== undefined ? process.env.BLOOD.split(',') : palette.ramps.blood?.colors ?? process.argv.slice(2);
 const KINDS: readonly CvdKind[] = ['deuteranopia', 'protanopia', 'tritanopia'];
 const sets: Record<string, Record<string, string>> = { default: palette.reserved.team.colors, ...palette.reserved.team.variants };
 const lin = (hex: string): readonly [number, number, number] =>

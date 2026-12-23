@@ -78,18 +78,19 @@ export function bloodStainOps<T>(o: Ops<T>, i: BloodStainInput<T>): { rgb: [T, T
 }
 
 /**
- * Dusk lifts the DRY blood tone (GH-3103, Old Mac's Metal pictures): a pool is the lit ground times (tone / ground albedo), and the dusk
- * grade lifts blue in near-black. The dry tone #4A2012 lands at about 6-18 on the screen against a ground of (84, 64, 40), so the blue lift
- * wins and the pool reads blue-black ((6, 4, 11) on one side, (18, 7, 12) on the other). Lifted by this factor in sRGB it keeps its hue
- * (red the largest channel, at about twice green) and sits nearer the ground's value. Dawn and day are untouched. The factor is a first
- * reading, not a measurement: the pictures at dusk are the witness, and it is the one number to turn.
+ * Dusk lifts the blood ramp (GH-3103, Old Mac's Metal pictures). A pool is the lit ground times (tone / ground albedo), and the dusk grade
+ * lifts blue in near-black, so the palette's tones land at about 6 to 20 on the screen against a ground of (83, 64, 40) and read blue-black.
+ * Each tone is lifted in sRGB by its own factor, which keeps its hue (red the largest channel) and brings it nearer the ground's value.
+ * The factors are READINGS from the pictures, not derived: fresh 1.4 gives red 72 / 71, drying (1.6 gave 58 / 53, 1.9 gave 74 / 71) 1.7, dry
+ * 2.3 gives red 61 / 56 (the lead's reading on KDF / Sarim ground). They are chosen so a pool never brightens as it ages: the lifted red
+ * channel goes down fresh, drying, dry (`blood-maths.test.ts`). Dawn and day are untouched, and nothing here keys on weather.
  */
-export const BLOOD_DUSK_DRY_LIFT = 1.9;
+export const BLOOD_DUSK_LIFT = { fresh: 1.4, mid: 1.7, dry: 2.3 } as const;
 
-/** The dry tone `hex` ('#RRGGBB') under `light`: lifted at dusk, as given otherwise. */
-export function bloodDryHexFor(hex: string, light: 'dawn' | 'day' | 'dusk'): string {
+/** The ramp tone `hex` ('#RRGGBB') of kind `tone` under `light`: lifted at dusk by `BLOOD_DUSK_LIFT[tone]`, as given otherwise. */
+export function bloodToneHexFor(hex: string, light: 'dawn' | 'day' | 'dusk', tone: 'fresh' | 'mid' | 'dry', lift: Readonly<Record<'fresh' | 'mid' | 'dry', number>> = BLOOD_DUSK_LIFT): string {
   if (light !== 'dusk') return hex;
   const h = hex.charAt(0) === '#' ? hex.slice(1) : hex;
-  const ch = (i: number): string => Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * BLOOD_DUSK_DRY_LIFT)).toString(16).padStart(2, '0');
+  const ch = (i: number): string => Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * lift[tone])).toString(16).padStart(2, '0');
   return `#${ch(0)}${ch(2)}${ch(4)}`.toUpperCase();
 }

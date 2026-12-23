@@ -2,7 +2,7 @@
 // oracle: it takes only its literals, never the function under test.
 import { describe, expect, it } from 'vitest';
 import { NUMBER_OPS } from '../fog-ops';
-import { BLOOD_DUSK_DRY_LIFT, BLOOD_STAIN_ROUGHNESS, bloodDryHexFor, bloodStainOps } from './blood-maths';
+import { BLOOD_DUSK_LIFT, BLOOD_STAIN_ROUGHNESS, bloodToneHexFor, bloodStainOps } from './blood-maths';
 
 const ss = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -93,23 +93,35 @@ describe('bloodStainOps on numbers', () => {
   });
 });
 
-describe('the dry tone under dusk light (GH-3103, Old Mac\'s dusk pictures)', () => {
+describe('the blood ramp under dusk light (GH-3103, Old Mac\'s dusk pictures)', () => {
   const channels = (hex: string): V => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as V;
-  const DRY = '#4A2012';
-  it('day and dawn keep the palette tone as it is', () => {
-    expect(bloodDryHexFor(DRY, 'day')).toBe(DRY);
-    expect(bloodDryHexFor(DRY, 'dawn')).toBe(DRY);
+  const RAMP = { fresh: '#8E1210', mid: '#6A1511', dry: '#4A2012' } as const;
+  const TONES = ['fresh', 'mid', 'dry'] as const;
+  const dusk = (lift?: Readonly<Record<'fresh' | 'mid' | 'dry', number>>): V[] => TONES.map((t) => channels(bloodToneHexFor(RAMP[t], 'dusk', t, lift)));
+  it('day and dawn keep every palette tone as it is, byte for byte', () => {
+    for (const t of TONES) {
+      expect(bloodToneHexFor(RAMP[t], 'day', t)).toBe(RAMP[t]);
+      expect(bloodToneHexFor(RAMP[t], 'dawn', t)).toBe(RAMP[t]);
+    }
   });
-  it('dusk lifts it, red stays the largest channel (at least twice green) and green stays above blue, and nothing clips', () => {
-    const [r, g, b] = channels(bloodDryHexFor(DRY, 'dusk'));
-    const [r0] = channels(DRY);
-    expect(r).toBeGreaterThan(r0 * 1.5);
-    expect(r).toBeGreaterThanOrEqual(2 * g);
-    expect(g).toBeGreaterThan(b);
-    expect(r).toBeLessThan(255);
+  it('the factors are the ones read off the pictures', () => {
+    expect(BLOOD_DUSK_LIFT).toEqual({ fresh: 1.4, mid: 1.7, dry: 2.3 });
+    expect(channels(bloodToneHexFor('#102030', 'dusk', 'dry'))).toEqual([37, 74, 110]);
   });
-  it('the lift is the pinned factor, per channel', () => {
-    expect(BLOOD_DUSK_DRY_LIFT).toBe(1.9);
-    expect(channels(bloodDryHexFor('#102030', 'dusk'))).toEqual([30, 61, 91]);
+  it('a dusk pool never gets brighter as it ages: the lifted red falls fresh, drying, dry', () => {
+    const [f, m, d] = dusk();
+    expect(f[0]).toBeGreaterThan(m[0]);
+    expect(m[0]).toBeGreaterThan(d[0]);
+  });
+  it('the earlier dry-only lift of 1.9 breaks that ordering (the check can fail)', () => {
+    const [, m, d] = dusk({ fresh: 1, mid: 1, dry: 1.9 });
+    expect(d[0]).toBeGreaterThan(m[0]);
+  });
+  it('red stays the largest channel of every dusk tone, at least twice green', () => {
+    for (const [r, g, b] of dusk()) {
+      expect(r).toBeGreaterThanOrEqual(2 * g);
+      expect(g).toBeGreaterThanOrEqual(b);
+      expect(r).toBeLessThan(255);
+    }
   });
 });

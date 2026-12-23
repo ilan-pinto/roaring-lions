@@ -785,7 +785,7 @@ import {
   bloodifyEntity,
   type BloodTones,
 } from './units/blood';
-import { bloodDryHexFor } from './units/blood-maths';
+import { bloodToneHexFor } from './units/blood-maths';
 import { bloodAllowed } from './units/blood-gate';
 import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
@@ -3740,9 +3740,9 @@ export class ThreeRenderer implements Renderer {
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
         wear: this.overlayColor(decalKeys.wear),
-        blood: this.overlayColor(decalKeys.blood),
-        bloodMid: this.overlayColor(decalKeys.bloodMid),
-        bloodDry: bloodDryHexFor(this.overlayColor(decalKeys.bloodDry), resolveTimeOfDay(opts.timeOfDay)),
+        blood: bloodToneHexFor(this.overlayColor(decalKeys.blood), resolveTimeOfDay(opts.timeOfDay), 'fresh'),
+        bloodMid: bloodToneHexFor(this.overlayColor(decalKeys.bloodMid), resolveTimeOfDay(opts.timeOfDay), 'mid'),
+        bloodDry: bloodToneHexFor(this.overlayColor(decalKeys.bloodDry), resolveTimeOfDay(opts.timeOfDay), 'dry'),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -15894,10 +15894,19 @@ export class ThreeRenderer implements Renderer {
   // (the dead awaiting their settle, the pools waiting for the fog, the small marks) are `units/blood-marks.ts`.
   // ------------------------------------------------------------------
 
-  /** The ramp, resolved once through the palette (so a team-colour variant or a resolver sees the same keys). */
+  /** The ramp's three hexes through the palette (a team-colour variant or a resolver sees the same keys), lifted at dusk (`BLOOD_DUSK_LIFT`). */
+  private bloodRampHex(): { fresh: string; mid: string; dry: string } {
+    return {
+      fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh'),
+      mid: bloodToneHexFor(this.overlayColor('blood.1'), this.timeOfDay, 'mid'),
+      dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry'),
+    };
+  }
+
+  /** The ramp, resolved once (the spatter's fresh tone; the body's own set is `bloodBodyTonesNow`). */
   private bloodTonesNow(): BloodTones {
     if (this.bloodToneSet === null) {
-      this.bloodToneSet = bloodTones({ fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: bloodDryHexFor(this.overlayColor('blood.2'), this.timeOfDay) });
+      this.bloodToneSet = bloodTones(this.bloodRampHex());
     }
     return this.bloodToneSet;
   }
@@ -15906,7 +15915,7 @@ export class ThreeRenderer implements Renderer {
   private bloodBodyTonesNow(): BloodTones {
     if (this.bloodBodyToneSet === null) {
       this.bloodBodyToneSet = bloodTones(
-        { fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: bloodDryHexFor(this.overlayColor('blood.2'), this.timeOfDay) },
+        this.bloodRampHex(),
         this.opts.weather === 'rain' ? BLOOD_WET_BODY_SCALE : 1
       );
     }

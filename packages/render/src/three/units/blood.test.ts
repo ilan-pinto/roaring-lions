@@ -166,8 +166,12 @@ describe('the renderer wires the rescue signal to the sim event (GH-3103)', () =
     expect(src).not.toMatch(/st\.removed\[id\] === 1\)\s*this\.bloodRescued/);
     expect(src).not.toMatch(/removed\[[a-z]+\] === 1[^\n]*\n?[^\n]*bloodRescued/);
   });
-  it('the dusk-lifted dry tone reaches the decal palette and both tone sets', () => {
-    expect(src).toContain('bloodDry: bloodDryHexFor(this.overlayColor(decalKeys.bloodDry), resolveTimeOfDay(opts.timeOfDay))');
-    expect(src.match(/dry: bloodDryHexFor\(this\.overlayColor\('blood\.2'\), this\.timeOfDay\)/g)).toHaveLength(2);
+  it('the dusk-lifted ramp reaches the decal palette (all three tones) and both tone sets (one source)', () => {
+    for (const [k, t] of [['blood', 'fresh'], ['bloodMid', 'mid'], ['bloodDry', 'dry']] as const) {
+      expect(src).toContain(`${k}: bloodToneHexFor(this.overlayColor(decalKeys.${k}), resolveTimeOfDay(opts.timeOfDay), '${t}')`);
+    }
+    expect(src.match(/bloodTones\(\s*this\.bloodRampHex\(\)/g)).toHaveLength(2);
+    expect(src).toContain("fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh')");
+    expect(src).toContain("dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry')");
   });
 });
