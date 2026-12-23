@@ -484,6 +484,25 @@ describe('the pages', () => {
     expect(detailHtml({ ...d, session: null, timeline: [] })).not.toContain('Only the newest');
   });
 
+  it('a report draws no "Filed as issue" box, and a note that can be filed does (GH-2263: a report is never filed, the server answers 409)', () => {
+    const { detailHtml } = renderers();
+    const base = {
+      id: 1, ref: 'FB-0001', receivedAt: NOW, who: 'anonymous', tester: null, player: null, session: null, contact: null, build: '0.1.0', commit: null,
+      source: 'match', category: 'report', rating: null, text: '', mission: null, tick: null, status: 'new', transitions: ['triaged'], issueNumber: null,
+      note: null, context: { report: { reported_public_id: 'K7Q2ABCD', reason: 'abuse' } }, shot: false, replay: null, issue: null, timeline: [], lines: [],
+    };
+    // `filed` is offered in the transitions on purpose: only the missing issue link keeps the button off a report.
+    const report = detailHtml({ ...base, transitions: ['triaged', 'filed'] });
+    expect(report).not.toContain('fb-issue-no');
+    expect(report).not.toContain('Filed as issue');
+    expect(report).not.toContain('File as GitHub issue');
+    // The control: the same page for a note that has an issue link draws both, so the two checks above can fail.
+    const note = detailHtml({ ...base, category: 'bug', source: 'pause', text: 'it broke', transitions: ['filed'], issue: { title: 't', body: 'b', url: 'https://github.com/x', truncated: false } });
+    expect(note).toContain('fb-issue-no');
+    expect(note).toContain('Filed as issue');
+    expect(note).toContain('File as GitHub issue');
+  });
+
   it('a report\'s chat lines are escaped, isolated one by one, labelled by side, and said to be unverified (GH-2249)', () => {
     const { detailHtml } = renderers();
     const d = {
