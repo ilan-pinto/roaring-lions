@@ -243,7 +243,7 @@ import {
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
 import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
-import { footMuzzleWorld } from './units/foot-muzzle';
+import { footMuzzleWorld, pickFootShooter } from './units/foot-muzzle';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -7733,7 +7733,9 @@ export class ThreeRenderer implements Renderer {
       const pool = fromTube || fromGrenadeLauncher ? launchers : armed;
       if (pool.length > 0) {
         const shot = squadRig.shots++;
-        const fig = pool[(shot + (hashEntityId(e.shooter) % pool.length)) % pool.length];
+        // GH-3083: the turn goes round the men whose barrel bears on the target (`pickFootShooter`); with no measured rifles it is
+        // exactly the old `pool[(shot + hash % n) % n]`. The kick below and the muzzle read this one man.
+        const fig = pickFootShooter(pool, shot + (hashEntityId(e.shooter) % pool.length), tx, ty, this.curX[e.shooter], this.curY[e.shooter]);
         shooterFig = fig;
         const kind = fig.recoil!;
         fig.kicks.push({

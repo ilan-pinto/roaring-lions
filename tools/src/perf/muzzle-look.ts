@@ -2,7 +2,7 @@
 /**
  * GH-3083, the look: where does a foot unit's round (and flash) start, against where its rifles are?
  *
- *     pnpm exec tsx src/perf/muzzle-look.ts <out-dir> [--port=5183] [--only=inf_squad]
+ *     tools/node_modules/.bin/tsx src/perf/muzzle-look.ts <out-dir> [--port=5183 | MUZZLE_LOOK_PORT] [--only=inf_squad]
  *
  * A squad is spawned beside one `digger_crew` target five tiles up the lane, the loop is frozen, and the
  * sim is stepped tick by tick until the first shot. Then, at zoom 1 and 2.5, it READS BACK:
@@ -25,13 +25,14 @@ import { fileURLToPath } from 'node:url';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { FREEZE_FRAME_LOOP_SCRIPT, REPAINT_SCRIPT } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
+import { claimPort } from '../ui-review/port';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
 
 const TAG = 'muzzle-look';
 const argv = process.argv.slice(2);
 const arg = (n: string, d: string): string => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
 const out = argv.find((a) => !a.startsWith('--')) ?? path.join(process.env.CLAUDE_SCRATCHPAD ?? '/tmp', 'muzzle-look');
-const port = Number(arg('port', '5183'));
+const port = await claimPort(TAG, 'MUZZLE_LOOK_PORT', 5183);
 const only = arg('only', '');
 const postures = arg('postures', 'kneel,standing,pinned').split(',');
 const ZOOMS = [1, 2.5] as const;
@@ -55,6 +56,11 @@ interface FigureRead {
   prefix: string;
   shown: boolean;
   depth: number;
+  /** GH-3083: shots this man has recoiled for, and the angle his rifle points off the line to the target (ground plane, degrees). */
+  kicks: number;
+  bearingDeg: number | null;
+  barrelEnd: { x: number; y: number } | null;
+  targetEnd: { x: number; y: number } | null;
   muzzle: { x: number; y: number } | null;
   stock: { x: number; y: number } | null;
   lengthPx: number | null;
@@ -96,7 +102,7 @@ try {
     for (const posture of postures) {
       inFlight = `${subject.id} / ${posture}`;
       const setup = await page.evaluate(
-        async ([typeId, x, posture]) => {
+        async ([typeId, x, posture, later]) => {
           const L = (window as any).__lions;
           const F = 65536;
           for (let i = 0; i < L.sim.entityCount; i++) if (L.sim.state.alive[i] === 1) L.sim.removeFromPlay(i);
@@ -125,15 +131,20 @@ try {
             L.step(1);
             if (L.renderer.lastShotSimS[id] !== before) { fired = true; break; }
           }
+          // GH-3083: `--later=<n>` reads the n-th shot after the first instead, once the squad has turned to face its target.
+          for (let t = 0; t < 900 && fired && later > 0 && L.renderer.meshUnitEntities.get(id).squad.shots < later + 1; t++) {
+            if (L.sim.state.alive[target] !== 1) target = L.sim.spawn(di, 1, L.sim.state.posX[id], 2 * F);
+            L.step(1);
+          }
           return { id, target, fired, pinned: L.sim.state.pinned[id], tick: L.sim.tickCount };
         },
-        [subject.id, subject.x, posture] as const
+        [subject.id, subject.x, posture, Number(arg('later', '0'))] as const
       );
       console.log(`${subject.id}/${posture}: entity ${setup.id}, fired ${setup.fired}, pinned flag ${setup.pinned}`);
       for (const zoom of ZOOMS) {
         inFlight = `${subject.id} / ${posture} / zoom ${zoom}`;
         const read: Read = await page.evaluate(
-          ([id, , z, liftPx, liftWorld, tips]) => {
+          ([id, target, z, liftPx, liftWorld, tips]) => {
             const L = (window as any).__lions;
             const F = 65536;
             const R = L.renderer;
@@ -178,14 +189,32 @@ try {
               const tl = tips[fig.prefix + '_weapon'];
               let m: any = null;
               let s: any = null;
+              let bearingDeg: number | null = null;
+              let barrelEnd: any = null;
+              let targetEnd: any = null;
               if (bone && tl && fig.shown) {
                 bone.updateWorldMatrix(true, false);
                 const q = bone.localToWorld(cam.position.clone().set(tl.tip[0], tl.tip[1], tl.tip[2])).project(cam);
                 m = { x: ((q.x + 1) / 2) * W, y: ((1 - q.y) / 2) * H };
                 const r = bone.localToWorld(cam.position.clone().set(tl.butt[0], tl.butt[1], tl.butt[2])).project(cam);
                 s = { x: ((r.x + 1) / 2) * W, y: ((1 - r.y) / 2) * H };
+                // GH-3083 bearing: the angle between where the rifle points and the line from its tip to the target, in the ground plane.
+                const wt = bone.localToWorld(cam.position.clone().set(tl.tip[0], tl.tip[1], tl.tip[2]));
+                const wb = bone.localToWorld(cam.position.clone().set(tl.butt[0], tl.butt[1], tl.butt[2]));
+                const bx = wt.x - wb.x;
+                const bz = wt.z - wb.z;
+                const dx = L.sim.state.posX[target] / F - wt.x;
+                const dz = L.sim.state.posY[target] / F - wt.z;
+                bearingDeg = (Math.abs(Math.atan2(bx * dz - bz * dx, bx * dx + bz * dz)) * 180) / Math.PI;
+                // two lines from the tip, both level (same height as the tip), one tile long: along the barrel (butt to tip) and at the target
+                const bl = Math.hypot(bx, bz) || 1;
+                const dl = Math.hypot(dx, dz) || 1;
+                const pb = cam.position.clone().set(wt.x + (bx / bl) * 1.0, wt.y, wt.z + (bz / bl) * 1.0).project(cam);
+                const pt = cam.position.clone().set(wt.x + (dx / dl) * 1.0, wt.y, wt.z + (dz / dl) * 1.0).project(cam);
+                barrelEnd = { x: ((pb.x + 1) / 2) * W, y: ((1 - pb.y) / 2) * H };
+                targetEnd = { x: ((pt.x + 1) / 2) * W, y: ((1 - pt.y) / 2) * H };
               }
-              figures.push({ prefix: fig.prefix, shown: fig.shown, depth: fig.depth, muzzle: m, stock: s, lengthPx: m ? Math.hypot(m.x - s.x, m.y - s.y) : null });
+              figures.push({ prefix: fig.prefix, shown: fig.shown, depth: fig.depth, kicks: fig.kicks.length, bearingDeg, barrelEnd, targetEnd, muzzle: m, stock: s, lengthPx: m ? Math.hypot(m.x - s.x, m.y - s.y) : null });
             }
             return { clip: e.currentClip, centre: centrePx, roundStart, flashGround, figures };
           },
@@ -195,6 +224,22 @@ try {
         const clip = { x: Math.max(0, read.centre.x - 300), y: Math.max(0, read.centre.y - 220), width: 600, height: 400 };
         const base = `${subject.id}-${posture}-z${zoom}`;
         await page.screenshot({ path: path.join(out, `${base}.png`), clip });
+        await page.evaluate((lines) => {
+          for (const l of lines as { x1: number; y1: number; x2: number; y2: number; color: string }[]) {
+            const len = Math.hypot(l.x2 - l.x1, l.y2 - l.y1);
+            const d = document.createElement('div');
+            d.setAttribute('data-muzzle-look', '1');
+            d.style.cssText = `position:fixed;pointer-events:none;z-index:99998;left:${l.x1}px;top:${l.y1 - 1}px;width:${len}px;height:2px;background:${l.color};transform-origin:0 50%;transform:rotate(${Math.atan2(l.y2 - l.y1, l.x2 - l.x1)}rad)`;
+            document.body.appendChild(d);
+          }
+        }, read.figures.flatMap((f) =>
+          f.muzzle && f.barrelEnd && f.targetEnd
+            ? [
+                { x1: f.muzzle.x, y1: f.muzzle.y, x2: f.barrelEnd.x, y2: f.barrelEnd.y, color: '#20e040' },
+                { x1: f.muzzle.x, y1: f.muzzle.y, x2: f.targetEnd.x, y2: f.targetEnd.y, color: '#ffe020' },
+              ]
+            : []
+        ));
         await page.evaluate((marks) => {
           for (const m of marks as { x: number; y: number; color: string; r: number; fill: boolean }[]) {
             const d = document.createElement('div');
@@ -220,7 +265,7 @@ try {
           file: `${base}-marked.png`,
         };
         rows.push(row);
-        console.log(`  zoom ${zoom}: clip ${read.clip}, round->nearest muzzle ${row.nearestRoundPx?.toFixed(1)} px (farthest ${row.farthestRoundPx?.toFixed(1)}), flash(ground)->nearest ${row.nearestFlashPx?.toFixed(1)} px, rifle ${read.figures.map((f) => f.lengthPx?.toFixed(0)).join('/')} px long`);
+        console.log(`  zoom ${zoom}: clip ${read.clip}, round->nearest muzzle ${row.nearestRoundPx?.toFixed(1)} px (farthest ${row.farthestRoundPx?.toFixed(1)}), flash(ground)->nearest ${row.nearestFlashPx?.toFixed(1)} px, rifle ${read.figures.map((f) => f.lengthPx?.toFixed(0)).join('/')} px long, bearing off target ${read.figures.map((f) => f.bearingDeg?.toFixed(0)).join('/')} deg, recoiled ${read.figures.map((f) => f.kicks).join('/')}`);
       }
     }
   }

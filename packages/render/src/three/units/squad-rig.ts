@@ -96,6 +96,8 @@ export interface FigureRig {
   /** GH-3083: this man's weapon bone and his rifle's tip in its local frame (`foot-muzzle.ts`); null when the team has no measured tip. */
   readonly weapon: THREE.Bone | null;
   readonly muzzleTip: readonly [number, number, number] | null;
+  /** The rifle's barrel direction in the same bone frame (butt to tip), for the bearing test. */
+  readonly muzzleAxis: readonly [number, number, number] | null;
   /** The lean this figure is drawn with now (`stepLean`). */
   lean: Lean;
   /** Spine, neck and head as the mixer left them, before this frame's kick, lean and aim went on top
@@ -156,7 +158,8 @@ export function buildSquadRig(
   mixer: THREE.AnimationMixer,
   specs: readonly FigureSpec[],
   figureClips: ReadonlyMap<string, ReadonlyMap<ClipName, THREE.AnimationClip>> | null,
-  muzzleTips?: FootMuzzleTips
+  muzzleTips?: FootMuzzleTips,
+  muzzleAxes?: FootMuzzleTips
 ): SquadRig | null {
   if (specs.length === 0) return null;
   const squad = figureClips !== null && specs.every((s) => s.squad);
@@ -165,6 +168,7 @@ export function buildSquadRig(
     const neck = findBone(root, `${s.prefix}_neck`);
     const head = findBone(root, `${s.prefix}_head`);
     const muzzleTip = muzzleTips?.[s.prefix] ?? null;
+    const muzzleAxis = muzzleAxes?.[s.prefix] ?? null;
     const weapon = muzzleTip ? findBone(root, `${s.prefix}_weapon`) : null;
     const rootBone = findBone(root, `${s.prefix}_root`);
     let group: THREE.Group | null = null;
@@ -205,6 +209,7 @@ export function buildSquadRig(
       head,
       weapon,
       muzzleTip: weapon ? muzzleTip : null,
+      muzzleAxis: weapon ? muzzleAxis : null,
       lean: { spine: 0, neck: 0, head: 0 },
       clean: [spine, neck, head].filter((b) => b !== null).map((bone) => ({ bone, q: bone.quaternion.clone() })),
       turned: false,

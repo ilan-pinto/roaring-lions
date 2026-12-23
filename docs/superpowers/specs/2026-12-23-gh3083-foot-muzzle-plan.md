@@ -52,19 +52,54 @@ picture goes through `visual-baseline-bless` and is looked at, per the gate's ru
 Tests: `ThreeRenderer.foot-muzzle.test.ts` (real renderer, real GLBs, literal tips: round start = the shooter's tip to 1e-3 tile, men take turns, an unbelievable matrix falls back) and `tools/src/foot_muzzle.test.ts` (the table against the GLBs, 2 mm).
 Falsified, each by a one-line mutation of the implementation, run and restored: new branch disabled (4 of 6 red), always man 0 (2 red), tip offset dropped (4 red), believability guard removed (2 red); a 1 cm nudge to one table entry turns the tools test red.
 
-Instrument readings, nearest man's muzzle to the round start (px, zoom 1 / 2.5), same setup and ticks as before, `after/`:
+Instrument readings, nearest man's muzzle to the round start (px, zoom 1 / 2.5), same setup and ticks as before, first shot of a fresh squad (`after/`; with the bearing pick the shooter is the man whose rifle is closest to the target, which is not always the nearest to the round start, so these are a little above the first build's):
 
 | team | posture | before | after |
 |---|---|---|---|
-| Rifle Squad | kneeling | 6.6 / 16.4 | 3.2 / 8.1 |
-| Rifle Squad | moving fire | 9.8 / 24.5 | 5.0 / 12.5 |
-| Sarim Rifles | kneeling | 5.8 / 14.5 | 4.7 / 11.7 |
+| Rifle Squad | kneeling | 6.6 / 16.4 | 3.9 / 9.6 |
+| Rifle Squad | moving fire | 9.8 / 24.5 | 5.9 / 14.9 |
+| Sarim Rifles | kneeling | 5.8 / 14.5 | 1.7 / 4.2 |
 | Sarim Rifles | moving fire | 11.6 / 29.1 | 4.2 / 10.5 |
 
 This reading is blunt: it is taken about one tick after the shot (the instrument steps once, then paints), when the rifle has already moved 31-46% of its own length from the start point, and the nearest man is not always the shooter, so it never reads 0. The exact claim is the unit test's, at the fire instant. The pictures show the tracer leaving a man's rifle.
 
+## Bearing: the turn goes round the men whose rifle points at the target (same branch, after the manager's look at the pictures)
+
+The shot belongs to one man, so which man is now visible. `pickFootShooter` (`units/foot-muzzle.ts`) takes the squad's men whose rifle
+points within 35 degrees (in the ground plane) of the line from his tip to the target; the turn (`shot + hash`) goes round only those;
+if none does, the man whose rifle comes closest takes it. The recoil kick and the muzzle read the same man (one return value).
+Per shot, one pass over the squad's own few men, no allocation, nothing reaches the sim; a squad with any unmeasured man (a launcher
+team, a team with no table row, an implausible bone matrix) keeps today's pick.
+
+The barrel line is two measured points on the rifle, not a bone axis: the table holds tip minus butt (rearmost and foremost vertices
+of the weapon mesh, from `art/meshes/<id>.glb`), as a unit vector in the bone's frame, carried as a direction through the bone matrix.
+`tools/src/foot_muzzle.test.ts` re-measures it; `ThreeRenderer.foot-muzzle.test.ts` poses the real bones at known turns and checks the
+angle against a butt-to-tip line from two literal points (agree to 1 degree; a swapped axis reads 34 degrees off, red). The pictures
+draw the green line (barrel, from the tip) beside the yellow line (to the target) so the two can be compared by eye.
+
+Why 35: measured poses, the angle each man's rifle is off the target (`after/run.log`, `after-settled/run.log`).
+
+| team, posture | first shot of a fresh squad | settled burst (8th shot) |
+|---|---|---|
+| Rifle Squad, kneeling | 77 / 85 / 80 | 9 / 8 / 3 |
+| Rifle Squad, moving fire | 107 / 52 / 102 | 22 / 10 / 7 |
+| Sarim Rifles, kneeling | 72 / 76 / 70 | 4 / 1 / 6 |
+| Sarim Rifles, moving fire | 87 / 55 / 78 | 4 / 1 / 6 |
+
+A settled man is within 22 degrees, so 35 keeps all of them in the turn and drops a man pointing elsewhere. At the first shot the squad
+has not yet turned to face its target (the shot comes before the body has turned: how the squad turns is not part of this slice), so
+nobody is within 35 and the closest man takes it; in all four first-shot cells the man who shot was the closest one (marked in the
+`recoiled` column of the logs). The settled pictures (`after-settled/`) show the barrels lying on the line to the target and the
+round starting exactly on the shooter's tip (0.0 px, Rifle Squad). On screen a rifle that looks "nearly at" the target can be near 80
+degrees off in the ground plane: the dimetric view puts world "up the lane" at about 27 degrees above horizontal and a rifle pointing
+right near world +x, a quarter turn away.
+
+A settled standing burst: infantry halt and kneel to fire, so a standing shot exists only as moving fire; the "moving fire" rows are
+the nearest thing in play, and no unit in play shows another. Pinned men never fire, so there is no pinned shot to draw.
+
 Known limits, from the render-vfx/tech-artist review (none blocks):
-- The origin is the shooter's tip, but the guard checks the tip's distance, not the barrel's bearing. In `after/inf_squad-standing-z2.5-marked.png` the third man's rifle points about 120 degrees away from the tracer. A follow-up could prefer a man whose barrel bears on the target. Not measured how often.
-- Both "standing" pictures have the men at kneel depth 0.5-0.75, not a settled standing burst; the pinned posture cannot fire, so it has no picture.
-- A garrisoned man drawn at a station more than 1.5 tiles from the unit's centre falls back to the old origin; a nearer one fires from its floor. No test.
-- No golden-baseline scenario fires a foot rifle at its capture tick (headless count of `fire` events per scenario); only `combat` (report-only) can. The two unit tests are the guard.
+- A garrisoned man drawn at a station more than 1.5 tiles from the unit's centre falls back to the old origin; a nearer one fires from
+  its floor. No test.
+- No golden-baseline scenario fires a foot rifle at its capture tick (headless count of `fire` events per scenario); only `combat`
+  (report-only) can. The CI run on the first push of this PR confirmed no stored picture moved (visual-scenes 1 and 2 green).
+- The renderer test proves the wiring, the tools test the values: the literal tips in the renderer test equal the table.

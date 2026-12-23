@@ -34,6 +34,26 @@ export const FOOT_MUZZLE_TIPS: Readonly<Record<string, FootMuzzleTips>> = {
   },
 };
 
+/** Figure prefix -> the rifle's barrel direction (unit vector, butt to tip) in its weapon bone's local frame, by team id. Re-measured by `foot_muzzle.test.ts`. */
+export const FOOT_MUZZLE_AXES: Readonly<Record<string, FootMuzzleTips>> = {
+  inf_squad: {
+    f0: [0.3116, -0.7176, -0.6229],
+    f1: [0.4383, -0.3801, -0.8145],
+    f2: [0.4447, -0.3451, -0.8265],
+  },
+  sarim_rifles: {
+    sar0: [0.9634, 0.1409, 0.2282],
+    sar1: [0.9634, 0.1409, 0.2282],
+    sar2: [0.9634, 0.1409, 0.2282],
+  },
+};
+
+/**
+ * How far off the line to the target a rifle may point, horizontally, and still count as bearing on it (radians). Proposed from
+ * the measured poses (`docs/agent-notes/gh3083-muzzle-look/`): see the plan note's "Bearing" section for the readings it rests on.
+ */
+export const FOOT_MUZZLE_BEARING_MAX_RAD = (35 * Math.PI) / 180;
+
 /**
  * How far from the unit's drawn centre a measured tip may stand and still be believed, in tiles. A man is within about half a
  * tile of the centre (slots are under a metre, a kneeling spread a little more); a bone matrix that was never refreshed (a unit
@@ -58,4 +78,77 @@ export function footMuzzleWorld(
   if (!Number.isFinite(scratch.x + scratch.y + scratch.z)) return null;
   if (Math.hypot(scratch.x - centreX, scratch.z - centreY) > FOOT_MUZZLE_MAX_FROM_CENTRE_TILES) return null;
   return out.copy(scratch);
+}
+
+const scratchAxis = new THREE.Vector3();
+/** One slot per man of the squad, per shot, no allocation: a squad has a handful of men, a larger pool takes the old turn. */
+const bearingErr = new Float64Array(16);
+
+/** What `pickFootShooter` reads off a man. A structural subset of `FigureRig`. */
+export interface FootShooterCandidate {
+  readonly weapon: THREE.Object3D | null;
+  readonly muzzleTip: readonly [number, number, number] | null;
+  readonly muzzleAxis: readonly [number, number, number] | null;
+}
+
+/**
+ * The angle (radians, 0 to PI) between where this man's rifle points and the line from his rifle's tip to the target, in the
+ * ground plane (world x, z = tile x, y). A barrel pointing straight up or down has no bearing and reads PI. `null` when the bone
+ * matrix is not believable (same test as `footMuzzleWorld`).
+ */
+export function footBarrelError(
+  c: FootShooterCandidate,
+  targetX: number,
+  targetY: number,
+  centreX: number,
+  centreY: number
+): number | null {
+  if (!c.weapon || !c.muzzleTip || !c.muzzleAxis) return null;
+  scratch.set(c.muzzleTip[0], c.muzzleTip[1], c.muzzleTip[2]).applyMatrix4(c.weapon.matrixWorld);
+  if (!Number.isFinite(scratch.x + scratch.y + scratch.z)) return null;
+  if (Math.hypot(scratch.x - centreX, scratch.z - centreY) > FOOT_MUZZLE_MAX_FROM_CENTRE_TILES) return null;
+  scratchAxis.set(c.muzzleAxis[0], c.muzzleAxis[1], c.muzzleAxis[2]).transformDirection(c.weapon.matrixWorld);
+  const bx = scratchAxis.x;
+  const bz = scratchAxis.z;
+  const dx = targetX - scratch.x;
+  const dz = targetY - scratch.z;
+  if (!Number.isFinite(bx + bz + dx + dz)) return null;
+  if (Math.hypot(bx, bz) < 1e-3 || Math.hypot(dx, dz) < 1e-6) return Math.PI;
+  return Math.abs(Math.atan2(bx * dz - bz * dx, bx * dx + bz * dz));
+}
+
+/**
+ * GH-3083: which man of `pool` takes this shot. `turn` is what `onFire` always used (`shot + hash % n`, taken `% n`). When every
+ * man's rifle is measured and believable, the turn goes round only the men whose barrel bears on the target (within
+ * `FOOT_MUZZLE_BEARING_MAX_RAD`); when none does, the man whose barrel comes closest. When any man is not measured (a launcher
+ * team, a team with no table row, an unbelievable bone matrix) or the pool is large, it is today's pick, untouched. Per shot, over
+ * the squad's own few men, no allocation; the recoil and the muzzle read the same man because the caller uses the one returned.
+ */
+export function pickFootShooter<T extends FootShooterCandidate>(
+  pool: readonly T[],
+  turn: number,
+  targetX: number,
+  targetY: number,
+  centreX: number,
+  centreY: number
+): T {
+  const n = pool.length;
+  const old = pool[turn % n];
+  if (n < 2 || n > bearingErr.length) return old;
+  let bearing = 0;
+  let best = 0;
+  for (let i = 0; i < n; i++) {
+    const err = footBarrelError(pool[i], targetX, targetY, centreX, centreY);
+    if (err === null) return old;
+    bearingErr[i] = err;
+    if (err <= FOOT_MUZZLE_BEARING_MAX_RAD) bearing++;
+    if (err < bearingErr[best]) best = i;
+  }
+  if (bearing === 0) return pool[best];
+  let k = turn % bearing;
+  for (let i = 0; i < n; i++) {
+    if (bearingErr[i] > FOOT_MUZZLE_BEARING_MAX_RAD) continue;
+    if (k-- === 0) return pool[i];
+  }
+  return old;
 }

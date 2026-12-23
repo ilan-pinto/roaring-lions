@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
+import { footBarrelError } from './units/foot-muzzle';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
 import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
@@ -72,6 +73,16 @@ const TIPS: Record<string, Record<string, readonly [number, number, number]>> = 
   inf_squad: { f0: [0.1974, -0.5774, -0.5115], f1: [0.2021, -0.5604, -0.5237], f2: [0.2155, -0.5346, -0.5582] },
   sarim_rifles: { sar0: [0.8563, 0.0678, 0.2187], sar1: [0.8563, 0.0678, 0.2187], sar2: [0.8563, 0.0678, 0.2187] },
 };
+/** Bone-local barrel directions (butt to tip), literal, from `muzzle-weapon-probe.mts` output (tip minus butt, normalised). */
+const AXES: Record<string, Record<string, readonly [number, number, number]>> = {
+  inf_squad: { f0: [0.3116, -0.7176, -0.6229], f1: [0.4383, -0.3801, -0.8145], f2: [0.4447, -0.3451, -0.8265] },
+  sarim_rifles: { sar0: [0.9634, 0.1409, 0.2282], sar1: [0.9634, 0.1409, 0.2282], sar2: [0.9634, 0.1409, 0.2282] },
+};
+/** Bone-local butt (rearmost vertex of the rifle), literal, same probe: the second measured point, so the barrel line is tip - butt and not a bone axis. */
+const BUTTS: Record<string, Record<string, readonly [number, number, number]>> = {
+  inf_squad: { f0: [-0.0581, 0.0109, -0.0008], f1: [-0.1466, -0.258, 0.1244], f2: [-0.1611, -0.2424, 0.1417] },
+  sarim_rifles: { sar0: [0.0009, -0.0573, 0.0161], sar1: [0.0009, -0.0573, 0.0161], sar2: [0.0009, -0.0573, 0.0161] },
+};
 const FACTION = { inf_squad: 'kdf', sarim_rifles: 'enemy' } as const;
 type Team = keyof typeof FACTION;
 
@@ -112,6 +123,16 @@ async function setUp(team: Team) {
   return { sim, r, p, shooter, target, squad: entity.squad, entity };
 }
 
+/**
+ * Pose one man's weapon bone by hand: his rifle points along world bearing `deg` (0 = +x tile, 90 = -y tile... see `compose`), his tip
+ * lands at the unit's centre plus `spread` so the believability guard holds. The renderer reads exactly this matrix at fire time.
+ */
+function aim(bone: THREE.Bone, tip: readonly [number, number, number], axis: readonly [number, number, number], towardX: number, towardZ: number, cx: number, cz: number, spread: number): void {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...axis).normalize(), new THREE.Vector3(towardX, 0, towardZ).normalize());
+  const rotatedTip = new THREE.Vector3(...tip).applyQuaternion(q);
+  bone.matrixWorld.compose(new THREE.Vector3(cx + spread - rotatedTip.x, 1 - rotatedTip.y, cz - rotatedTip.z), q, new THREE.Vector3(1, 1, 1));
+}
+
 for (const team of ['inf_squad', 'sarim_rifles'] as const) {
   describe(`${team}: the shot leaves the rifle of the man who recoils (GH-3083)`, () => {
     it('the round starts at the own tip of the man who shoots, at a real height, not at the squad centre', async () => {
@@ -132,21 +153,71 @@ for (const team of ['inf_squad', 'sarim_rifles'] as const) {
       r.dispose();
     });
 
-    it('the men take turns: consecutive shots leave consecutive men, each from his own rifle', async () => {
+    it('the angle is read from the rifle itself: it equals the line from butt to tip, worked out from two literal points, in the real pose', async () => {
+      const { sim, squad, shooter, target } = await setUp(team);
+      const tx = fx.toNumber(sim.state.posX[target]);
+      const ty = fx.toNumber(sim.state.posY[target]);
+      // put each man's rifle in a different, known direction by turning his real bone about the vertical, then compare
+      squad.figures.forEach((f, i) => {
+        const bone = f.weapon as THREE.Bone;
+        bone.matrixWorld.premultiply(new THREE.Matrix4().makeRotationY(((i * 70 + 20) * Math.PI) / 180));
+        // keep the tip believable: shift the rotated bone so its tip is back at the unit centre
+        const tipW = new THREE.Vector3(...TIPS[team][f.prefix]).applyMatrix4(bone.matrixWorld);
+        bone.matrixWorld.premultiply(new THREE.Matrix4().makeTranslation(10.5 - tipW.x, 0, 10.5 - tipW.z));
+      });
+      squad.figures.forEach((f) => {
+        const bone = f.weapon as THREE.Bone;
+        const tip = new THREE.Vector3(...TIPS[team][f.prefix]).applyMatrix4(bone.matrixWorld);
+        const butt = new THREE.Vector3(...BUTTS[team][f.prefix]).applyMatrix4(bone.matrixWorld);
+        const bx = tip.x - butt.x;
+        const bz = tip.z - butt.z;
+        const dx = tx - tip.x;
+        const dz = ty - tip.z;
+        const expected = Math.abs(Math.atan2(bx * dz - bz * dx, bx * dx + bz * dz));
+        const got = footBarrelError(f, tx, ty, fx.toNumber(sim.state.posX[shooter]), fx.toNumber(sim.state.posY[shooter]));
+        expect(got, `${f.prefix} is believable`).not.toBeNull();
+        expect(Math.abs((got as number) - expected) * (180 / Math.PI), `${f.prefix}: the table axis and the two-point barrel agree to 1 degree`).toBeLessThan(1);
+      });
+      void shooter;
+    });
+
+    it('the men who bear take turns, each from his own rifle, and the man 120 degrees off never shoots', async () => {
       const { r, p, shooter, target, squad } = await setUp(team);
-      const starts: string[] = [];
-      for (let k = 0; k < squad.figures.length; k++) {
+      // target is straight up the -y lane from the shooter: world direction (0, 0, -1). Men 0 and 1 point at it (one 15 degrees off);
+      // man 2 points 120 degrees off (a vector 120 degrees round from (0,0,-1)).
+      const toward = [[0, -1], [Math.sin((15 * Math.PI) / 180), -Math.cos((15 * Math.PI) / 180)], [Math.sin((120 * Math.PI) / 180), -Math.cos((120 * Math.PI) / 180)]];
+      squad.figures.forEach((f, i) => aim(f.weapon as THREE.Bone, TIPS[team][f.prefix], AXES[team][f.prefix], toward[i][0], toward[i][1], 10.5, 10.5, 0.15 * i));
+      const shotBy: number[] = [];
+      for (let k = 0; k < 8; k++) {
         const before = p.bolts.length;
         const kicksBefore = squad.figures.map((f) => f.kicks.length);
         r.onEvents([fireEvent(shooter, target)]);
-        const fig = squad.figures.find((f, i) => f.kicks.length === kicksBefore[i] + 1 && !starts.includes(f.prefix));
-        expect(fig, `shot ${k} belongs to a man who has not shot yet`).toBeTruthy();
-        const expected = new THREE.Vector3(...TIPS[team][(fig as { prefix: string }).prefix]).applyMatrix4(((fig as { weapon: THREE.Bone }).weapon).matrixWorld);
+        const who = squad.figures.map((f, i) => (f.kicks.length === kicksBefore[i] + 1 ? i : -1)).filter((i) => i >= 0);
+        expect(who.length, `shot ${k}: exactly one man recoils`).toBe(1);
+        const fig = squad.figures[who[0]];
+        // the recoil man and the muzzle man are one man: the round starts at HIS tip
+        const expected = new THREE.Vector3(...TIPS[team][fig.prefix]).applyMatrix4((fig.weapon as THREE.Bone).matrixWorld);
         expect(p.bolts[before].sx).toBeCloseTo(expected.x, 3);
         expect(p.bolts[before].sy).toBeCloseTo(expected.z, 3);
-        starts.push((fig as { prefix: string }).prefix);
+        shotBy.push(who[0]);
       }
-      expect(new Set(starts).size, 'every man shot once').toBe(squad.figures.length);
+      expect(shotBy, 'man 2, whose rifle is 120 degrees off, never shoots').not.toContain(2);
+      expect(new Set(shotBy), 'men 0 and 1, who bear, both shoot').toEqual(new Set([0, 1]));
+      for (let k = 1; k < shotBy.length; k++) expect(shotBy[k], 'and they take turns').not.toBe(shotBy[k - 1]);
+      r.dispose();
+    });
+
+    it('when nobody bears, the man whose rifle comes closest takes every shot', async () => {
+      const { r, p, shooter, target, squad } = await setUp(team);
+      const deg = [150, 100, 170].map((d) => (d * Math.PI) / 180);
+      squad.figures.forEach((f, i) => aim(f.weapon as THREE.Bone, TIPS[team][f.prefix], AXES[team][f.prefix], Math.sin(deg[i]), -Math.cos(deg[i]), 10.5, 10.5, 0.15 * i));
+      for (let k = 0; k < 5; k++) {
+        const before = p.bolts.length;
+        r.onEvents([fireEvent(shooter, target)]);
+        const expected = new THREE.Vector3(...TIPS[team][squad.figures[1].prefix]).applyMatrix4((squad.figures[1].weapon as THREE.Bone).matrixWorld);
+        expect(p.bolts[before].sx).toBeCloseTo(expected.x, 3);
+      }
+      expect(squad.figures[1].kicks.length).toBe(5);
       r.dispose();
     });
 
