@@ -11904,6 +11904,29 @@ fieldset.rl-versus__maps {
   border: 1px solid var(--panel-frame);
   pointer-events: auto;
 }
+/* Where it stands: beside the order row and the unit card, whole, and in one place whatever is selected. Two cards, the gap and
+   the minimap's room on both sides need 85.75rem of this box (about 1530 px of window at a 16 px root); a narrower one stacks
+   them. The row's width is the bound `.rl-orders` and `.rl-cluster` have, taken off this box instead of the window. */
+.rl-selbox { container: rl-selbox / inline-size; width: 100%; }
+.rl-selrow,
+.rl-selcol { display: flex; flex-direction: column; align-items: center; gap: var(--s1h); min-width: 0; }
+.rl-orders__officer { display: contents; }
+.rl-orders__officer .rl-officer__key { border: 0; padding: 0; font-size: inherit; font-weight: 700; }
+@container rl-selbox (min-width: 86rem) {
+  .rl-selrow[data-officer='1'] {
+    display: grid;
+    grid-template-columns: var(--card-w) minmax(0, 1fr);
+    align-items: end;
+    width: calc(100% - 2 * var(--minimap) - 2 * var(--minimap-frame) - 2 * var(--s2));
+    margin-inline: auto;
+  }
+  .rl-selrow[data-officer='1'] > .rl-selcol { align-items: flex-start; }
+  .rl-selrow[data-officer='1'] :is(.rl-orders, .rl-cluster) { max-width: 100%; justify-content: flex-start; }
+}
+/* The larger minimap (`[data-minimap='large']`, 17.5rem) leaves less: 94.5rem. */
+@container rl-selbox (min-width: 86rem) and (max-width: 94.5rem) {
+  [data-minimap='large'] .rl-selrow[data-officer='1'] { display: flex; width: auto; }
+}
 .rl-officer__frame {
   position: relative;
   flex: 0 0 auto;
