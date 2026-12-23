@@ -1,9 +1,10 @@
-# The Sarim Heavy MG Team (`hmg_team`) and the shared HMG part: plan and numbers for the lead (GH-2802, slice S3 of GH-1382)
+# The Sarim Heavy MG Team (`hmg_team`): plan and numbers for the lead (GH-2802, slice S3 of GH-1382)
 
 **Status: PLAN ONLY.** Nothing here is built. No Meshy call, no render, no browser, no Blender run, no GLB, `.blend`,
 code or data change comes with this document (risk R6: the lead approves the numbers first). Written 23 Dec 2026
 against `origin/dev` `586b5549c`. It follows the shape of the Spike AT Team plan
 (`2026-12-22-at-team-kit-plan.md`, GH-2955) and the Militia Cell plan (`2026-12-20-militia-cell-kit-plan.md`, GH-2799).
+Revised the same day after the tech-artist review of `745eb0cfa` and the manager's decisions of 23 Dec.
 
 Tags: **[M]** measured here (headless numpy reads of the shipped GLBs with
 `docs/superpowers/plans/2026-12-22-infantry-figure-measure.py`, greps of `origin/dev`; nothing written to `art/` or
@@ -15,8 +16,14 @@ headwrap or text on any part.
 
 - GH-1382, the lead, 19 Nov: both teams on the shipped B3 figure at 0 credits (Q4); the units land unbuyable (Q7);
   descriptive names (Q9); no mission places them (Q10). Q4 also approved "the HMG as a Meshy part at max detail"
-  (35 credits planned inside 70, ceiling 200). This plan does not need that spend (§5, question 2).
-- The manager, 23 Dec: **the shared HMG part is made in this slice, and the carrier (GH-2801, S2) reuses it** (§5).
+  (35 credits planned inside 70, ceiling 200); the manager decided on 23 Dec that the gun is code-built instead.
+- **GH-2801 keeps its enclosed turret; nothing here is shared (the lead's 19 Nov brief).** The gun part is this
+  team's alone, and the carrier keeps the 14.5 mm in its own Meshy body. GH-2802's line "after S2, whose HMG part
+  it reuses" is superseded; the manager notes it on GH-2801. The two slices do not depend on each other.
+- **Decided by the manager, 23 Dec** (recorded as decisions, not questions): the gun is code-built at 0 credits;
+  it is drawn twice, and the copy not in use is hidden, so a parked team draws one gun; the gun stays standing
+  when the crew is dead; the men are cut from the militia bytes at `13f667ff+militia-gear`; the march uses short
+  steps (0.75 m or less) at a higher cadence, at the same speed.
 - Standing: reference photos first, as links only; the lead approves art numbers before any render; kit at real
   sizes; every figure armed; nothing a living team draws under the ground; every armed walker ships `moveFire`.
 
@@ -24,19 +31,19 @@ headwrap or text on any part.
 
 ## 0. The first question, and the plan's defaults
 
-**The first question for the lead: does the gunner stand or kneel?** The approved design (19 Nov, §4.2 row 14) wrote
+**The one open question, for the lead: does the gunner stand or kneel?** The approved design (19 Nov, §4.2 row 14) wrote
 "gunner prone-to-kneel behind the gun, loader kneeling", with the gun about 0.6 m up. Every photo found of a DShK on
 its tripod in the field (§1, photos 1 to 5 and 10) shows the **tall** tripod and a **standing** gunner, the bore at
-his chest or shoulder. A low ground tripod exists (photos 7 and 8) but no photo found shows a militia crew firing a
-DShK from one. So the plan recommends the tall tripod and a standing gunner, with the loader kneeling at the
+his chest or shoulder. A low ground tripod exists (photos 7 and 8), and **photo 8, the only Levant ground gun in the set, is on a low
+tripod behind sandbags**; no photo found shows a crew firing a DShK from one. So the plan recommends the tall tripod and a standing gunner, with the loader kneeling at the
 ammunition box. That sets aside "halt and kneel to fire" for one man of this team, which is the lead's bar to move,
 not mine. **Default if unanswered: the approved design's low tripod and kneeling gunner** (§6 gives both).
 
 **Defaults** (each can be changed):
 
 1. **Gun:** a DShKM-pattern 12.7 mm, because the staged data already names it (`dshk_tripod`) and Sarim's
-   `technical` already fires a `dshk` [S, unit JSON]. Built in code at its sourced size, **0 Meshy credits** (§4, §5).
-2. **Body:** two men of the shipped B3 figure (`militia_cell`), 1.70 m, cut from the shipped bytes, 0 credits (§3).
+   `technical` already fires a `dshk` [S, unit JSON]. Built in code at its sourced size, **0 Meshy credits**, for this team alone (decided; §4, §5).
+2. **Body:** two men of the shipped B3 figure (`militia_cell`), 1.70 m, cut from the militia bytes at `13f667ff+militia-gear`, 0 credits (decided; §3).
 3. **Arms:** both men keep the B3 rifle (0.887 m [M]) slung across the back. No `UNARMED_EXEMPT` row.
 4. **Displace:** the gun comes off the tripod. The gunner carries the gun on his right shoulder; the loader carries
    the folded tripod and the box (§6).
@@ -44,9 +51,10 @@ not mine. **Default if unanswered: the approved design's low tripod and kneeling
    `fall` (no B3 crew team has one) and no kneel set (§6).
 6. **Atlas:** 3072 x 1024, 16.00 MiB, under the 32 MiB / 3072 px ceiling (§4).
 7. **Triangles:** at most 12,500 in the file, under the heaviest shipped rigid crew team (`manpad_team`, 13,052 [M]).
+   The estimate leaves 0.9 % of headroom, so the cuts are named in advance (§4.2).
 8. **Meshy:** **0 planned, hard cap 0.**
 9. **Reviews:** at most 4 Opus high-effort rounds; one Metal check; the lead sees pictures before it merges.
-10. **Effort:** about 7 to 9 days [E] (the design's row said 7, ceiling 10 [S]; the shared part adds about 1).
+10. **Effort:** about 7 to 9 days [E] (the design's row said 7, ceiling 10 [S]).
 
 ---
 
@@ -60,14 +68,15 @@ Nothing is downloaded into the repo; each image was viewed as a thumbnail in scr
 | 1 | **Firing; the gunner's stance; his own rifle** | [Ukrainian Land Forces, Yavoriv, 7 Apr 2016](https://commons.wikimedia.org/wiki/File:A_soldier_with_the_Ukrainian_Land_Forces_fires_a_Degtyaryov-Shpagin_Large-Caliber_heavy_machine_gun.jpg) (CC0) | "A soldier ... fires a Degtyaryov-Shpagin Large-Caliber Modernized (1946 pattern) heavy machine gun" | The gunner **stands**, both hands on the rear grips at shoulder height, smoke at the muzzle. Three long tubular legs, olive, one to the rear. **His rifle is slung across his back.** An ammunition box on the ground behind him. | YES |
 | 2 | **A militia gunner; the belt** | [Kurdish militant, northern Iraq, 1991](https://commons.wikimedia.org/wiki/File:Kurdish_militant_with_machine_gun,_Northern_Iraq,_1991.jpg) (public domain) | "Kurdish militant with machine gun during the 1991 Iraqi uprisings" | A man in civilian clothes stands behind the gun on the tall tripod, arms out to the grips. A long belt hangs from the feed to the ground. | YES |
 | 3 | **A militia crew at an emplaced gun** | [Jamiat-e Islami, Kunar, Oct 1987](https://commons.wikimedia.org/wiki/File:Jamiat_e-Islami_in_Shultan_Valley_1987_with_Dashaka.jpg) (CC BY-SA 3.0) | '"Dashaka" .50 cal. machine gun position in Shultan Valley' | Four men round the gun on the tall tripod, barrel raised. A grey-green ammunition box on the gun's side, a ring sight, one man with a rifle. | YES (posed, not firing) |
-| 4 | **The gun in profile at standing height** | [Afghan Local Police, Paktika, 4 Sep 2011](https://commons.wikimedia.org/wiki/File:Afghan_Local_Policemen_monitor_a_valley_from_an_observation_post_at_Paktika_province,_Afghanistan,_Sept._4,_2011_110904-A-AR883-003.jpg) (public domain) | "Afghan Local Policemen monitor a valley from an observation post" | The whole gun side-on: finned barrel, muzzle brake, front sight, cradle, the tripod head at a standing man's waist. Two men behind it. | YES |
+| 4 | **The gun in profile at standing height** | [Afghan Local Police, Paktika, 4 Sep 2011](https://commons.wikimedia.org/wiki/File:Afghan_Local_Policemen_monitor_a_valley_from_an_observation_post_at_Paktika_province,_Afghanistan,_Sept._4,_2011_110904-A-AR883-003.jpg) (public domain) | "Afghan Local Policemen monitor a valley from an observation post" | The whole gun side-on: finned barrel, muzzle brake, front sight, cradle, the tripod head at the standing man's **chest**, behind a waist-high wall. Two men behind it. | YES |
 | 5 | **A crew of two: gunner and second man** | [Luhansk region fire training, 2017](https://commons.wikimedia.org/wiki/File:На_Луганщині_пройшли_заняття_з_вогневої_підготовки_01.jpg) (CC BY-SA 2.0) | "DShK machine gun." | The gunner at the grips; a second man at his shoulder, pointing out the target. The belt hangs from the feed. The tripod head and its three leg roots. | YES |
 | 6 | **The gun's shape, clean** | [UM Cugir display, 2004](https://commons.wikimedia.org/wiki/File:Mitraliera_DShK_UM_Cugir.jpg) (CC BY-SA 3.0) | "DShK MG ... made by UM Cugir on display" | Slotted muzzle brake, finned barrel over the gas tube, ring anti-aircraft sight, belt in the feed, two wooden spade grips, the cradle on the tripod head. | YES (shape; a 12.7 x 99 export model) |
 | 7 | **A low tripod** | [Fort Bragg museum plaque](https://commons.wikimedia.org/wiki/File:Russian_12.7mm_Machine_Gun_(10470398666).jpg) (CC0) | "Special Warfare Museum, Fort Bragg" | A drawing of the DShK-38 with its three legs spread nearly flat. | PARTIAL: a drawing, no people |
 | 8 | **A Levant militia's ground gun** | [IDF, southern Lebanon, 26 Aug 2006](https://commons.wikimedia.org/wiki/File:Flickr_-_Israel_Defense_Forces_-_Hezbollah_Weaponry_Found_in_Lebanon_(3).jpg) (CC BY 2.0) | "found a stockpile of weaponry" | A heavy machine gun on a **low** tripod behind sandbags under trees, an ammunition box on it, a wooden grip. | PARTIAL: the caption does not name the gun, and it looks like a later 12.7 mm on its own tripod, not a DShK |
-| 9 | **A pedestal mount; the box on the gun; a militia gunner** (for the carrier, §5) | [YPG fighter, Dec 2013](https://commons.wikimedia.org/wiki/File:Kurdish_YPG_Fighter_(11485990975).jpg) (CC BY 2.0) | "YPG" | The gun on a pedestal in a pickup bed, a large ammunition box on the gun's **left** side, the gunner standing behind in a headwrap. | YES |
+| 9 | **The box on the gun's left; a militia gunner** | [YPG fighter, Dec 2013](https://commons.wikimedia.org/wiki/File:Kurdish_YPG_Fighter_(11485990975).jpg) (CC BY 2.0) | "YPG" | The gun on a pedestal in a pickup bed, a large ammunition box on the gun's **left** side, the gunner standing behind in a headwrap. | YES |
 | 10 | **The tall tripod beside a standing man** | [Peshmerga, Sep 2014](https://commons.wikimedia.org/wiki/File:Peshmerga_Kurdish_Army_(15186750329).jpg) (CC BY 2.0) | "YPG" (as uploaded) | The gun on its tripod in a truck bed; the tripod head at the standing man's waist, the bore at his chest. | YES (size) |
 | 11 | **A kneeling man at a low gun** | [Ukraine 80th Brigade, DShKM-TK, May 2021](https://commons.wikimedia.org/wiki/File:UA_80th_brigade_DShKM-TK_03.jpg) (CC BY 4.0) | "training with DShKM-TK" | A man kneels over the gun on a short bipod to load it. | PARTIAL: a later bipod variant, not the tripod gun |
+| 12 | **Carrying a folded tripod** | [Australian soldier, Camp Taji, 28 Feb 2016](https://commons.wikimedia.org/wiki/File:An_Australian_soldier_with_Task_Group_Taji_carries_two_50-caliber_machine_gun_tripods_during_group_competitions_at_Camp_Taji,_Iraq,_Feb_28,_2016.jpg) (CC BY-SA 4.0) | "carries two .50-caliber machine gun tripods during group competitions" | One man walks with two folded M3 tripods, one on each shoulder, a hand on each, the feet forward and down; his rifle hangs at his side. | YES for the loader's tripod (an M3, not the DShK's; a competition, and two tripods) |
 
 Manual: the US Army's FM 23-65 for the M2, a public-domain scan on Commons:
 [FM 23-65, June 1991](https://commons.wikimedia.org/wiki/File:FM_23-65_Browning_Machine_Gun_Caliber_.50_HB,_M2_June_1991_(Change_2).pdf).
@@ -75,11 +84,11 @@ It is the nearest public crew drill for a 12.7 mm gun on a tripod.
 
 **Gaps, said plainly:**
 
-- **No photo of a crew carrying or displacing a DShK was found.** Commons search answered empty or refused from this
-  station for every carry query. The displace in §6 rests on the gun's weight and on the M2 drill, not on a picture.
+- **No photo of a man carrying the gun itself was found**, for a DShK or an M2. Photo 12 covers a folded tripod on
+  a shoulder. The gunner's carry in §6 rests on the gun's weight and on the M2 drill, not on a picture.
 - No published size or weight was found for the DShKM's tall tripod. Every tripod number here is an estimate scaled
   from photo 1 against the gunner.
-- No photo shows a militia crew firing a DShK from a low tripod.
+- No photo shows a crew firing a DShK from a low tripod. Photo 8's low gun is unmanned and is not named as a DShK.
 - FM 23-65 was not re-read page by page here; the weights quoted from it in §2 are marked.
 
 ---
@@ -91,16 +100,16 @@ It is the nearest public crew drill for a 12.7 mm gun on a tripod.
 | Gun length | **1,625 mm** | [S] Wikipedia, [DShK](https://en.wikipedia.org/wiki/DShK) infobox (secondary) |
 | Barrel | 1,070 mm | [S] same |
 | Gun mass | **34 kg**, gun only; 157 kg on the wheeled mount | [S] same |
-| Feed | 50-round belt; the 1938 gun feeds from the left, a licensed 38/46 version from either side | [S] same |
+| Feed | 50-round belt; a licensed 38/46 version feeds from either side [S, the DShK page]. **The box is on the gun's left in photo 9** | [S] as marked |
 | Rate, range | 600 rounds/min cyclic; 2,000 m effective, 2,500 m maximum | [S] same |
 | A 50-round 12.7 x 108 belt | 11 kg | [S] Wikipedia, [NSV](https://en.wikipedia.org/wiki/NSV_machine_gun) infobox |
-| A lighter 12.7's ground tripod | 16 kg (NSV: 25 kg gun, 41 kg on tripod) | [S] same |
+| A lighter 12.7's ground tripod | 16 kg (NSV: 25 kg gun, 41 kg on tripod). The only published tripod weight found | [S] same |
 | M2 for comparison | 1,654 mm, barrel 1,143 mm | [S] Wikipedia, [M2 Browning](https://en.wikipedia.org/wiki/M2_Browning) infobox |
 | M2 loads by man | receiver about 60 lb, barrel about 24 lb, M3 tripod about 44 lb, each carried by one man | [E] recalled from FM 23-65, not re-read here |
 | Tall tripod, bore height | about **1.40 m** | [E] photo 1, scaled on the gunner at 1.82 m in boots and helmet |
-| Tall tripod, head height | about 1.10 m | [E] photo 1; photos 4 and 10 agree (a standing man's waist) |
+| Tall tripod, head height | about 1.10 m | [E] photo 1. Photo 10 agrees (a standing man's waist); **photo 4 does not** (his chest), so 1.10 m is one real setting, not the only one |
 | Tall tripod, legs and footprint | legs about 1.30 m; feet on a circle of about 0.70 m radius | [E] photo 1 |
-| Tall tripod, mass | not found; 16 to 20 kg for the two lighter tripods above | not established |
+| Tall tripod, mass | not found. The NSV's tripod is 16 kg [S]; the M3's about 20 kg is recalled, not re-read [E] | not established |
 | Ammunition box | about 0.36 x 0.11 x 0.25 m | [E] photos 3 and 9, scaled on the gun |
 | Crew | gunner, a second man (loader, target indication), bearers | [S] photos 3 and 5; FM 23-65 for the M2 |
 
@@ -117,14 +126,15 @@ It is the nearest public crew drill for a 12.7 mm gun on a tripod.
 
 | Fact | Value | Tag |
 |---|---|---|
-| `art/meshes/militia_cell.glb` | 2,044,124 B; **8,046 triangles**; 38 joints; rigid, **0 vertices with a second influence**; atlas 2048 x 1024 (10.67 MiB) | [M] |
-| A B3 man | **3,469 living triangles** (boot 277, face 37, keffiyeh 355, uniform 2,361, weapon 339, sling 100) **+ 554 corpse** | [M] |
+| `art/meshes/militia_cell.glb`, as shipped | 2,044,124 B; **8,046 triangles**; 38 joints (19 a man); rigid, **0 vertices with a second influence**; atlas 2048 x 1024 (10.67 MiB) | [M] |
+| A B3 man, as shipped | **3,469 living triangles** (boot 277, face 37, keffiyeh 355, uniform 2,361, weapon 339, sling 100) **+ 554 corpse** | [M] |
 | Height | 1.7006 m and 1.7014 m; rifle 0.887 m | [M] |
 | Clips | `down fire idle kneel kneelIn kneelOut move moveFire pinned wreck`; nothing under the ground in any | [M] |
 | Death | `down` and `wreck` hide the living man and his rifle and show the corpse twin | [S] militia plan §1 |
 | The Meshy source `01a0f30b/model.glb` | **not on this Mac**: `art/meshy/militia-cell-20260930-01a0f30b/` holds `task.json` and a thumbnail only, in this worktree and the main checkout; `roaring-lions-art-backup` holds the unshipped 21 Dec body, not B3 | [M] ls, find |
 | `art/src/units/militia_cell.blend` | tracked (GH-2799) | [M] ls |
-| The pre-motion bytes | `git show 13f667ff:art/meshes/militia_cell.glb`, the base GH-2799 and GH-2690 graft from | [S] `mesh-units.md`, "Militia Cell base gear" |
+| `git show 13f667ff:art/meshes/militia_cell.glb` | **7,846 triangles, 32 joints (16 a man), no sling**, 6 clips (`down fire idle move moveFire wreck`); 3,369 living + 554 corpse a man. Before the gear pass and before the motion pass | [M] |
+| **The base this plan cuts from** | the gear pass's pre-motion output, `13f667ff+militia-gear`: `python3 tools/units/militia_cell_gear.py` writes it from `13f667ff`, and the motion pass takes it as `--base=13f667ff+militia-gear`. It carries the sling (100 triangles a man) and the painted carrier. The shipped file has three more joints a man than `13f667ff`; which pass adds each is read at build, not assumed | [S] `mesh-units.md`, "Militia Cell base gear"; [M] the counts |
 
 Crew teams measured for the budget [M]:
 
@@ -148,12 +158,13 @@ Crew teams measured for the budget [M]:
 
 | Route | Credits | For | Against |
 |---|---|---|---|
-| **B (recommended): cut the two men from the shipped bytes** (`13f667ff`, pre-motion) | **0** | The figure is rigid, one part to one bone, so a cut is a copy: no re-skinning and no stretch. GH-2690 and GH-2799 both graft on these bytes. The B3 men already kneel, huddle and walk through the motion pass | No new team has been built this way yet (the two precedents edit the SAME team). Open claws stay, with their named rows |
+| **B (decided, the manager, 23 Dec): cut the two men from the militia bytes at `13f667ff+militia-gear`** | **0** | The figure is rigid, one part to one bone, so a cut is a copy: no re-skinning and no stretch. GH-2690 and GH-2799 both graft on these bytes. The B3 men already kneel, huddle and walk through the motion pass | No new team has been built this way yet (the two precedents edit the SAME team). Open claws stay, with their named rows |
 | I: the importer, if RL Old Mac holds `01a0f30b/model.glb` | 0 | the brief's written path (19 Nov, §5) | not established that the file exists anywhere; the importer adds kneeler and walker twins (three bodies a man) |
 | A: a new body | 35 to 60 | a figure of its own | outside Q4; posed-body prompts failed five times this month [S, at_team plan §3.2] |
 
-**Step 1 of the build is a proof, at 0 credits, about half a day [E].** Cut `mil0` out of the `13f667ff` bytes by his
-joints into a one-man file and compare it with the same man in the source: **every vertex and every joint at 0.000
+**Step 1 of the build is a proof, at 0 credits, about half a day [E].** Regenerate the base in scratch with `militia_cell_gear.py`, log its hash, cut `mil0` out of it by his
+joints into a one-man file and compare it with the same man **in that base** (not in `13f667ff` itself, which has
+no sling and fewer joints): **every vertex and every joint at 0.000
 mm**, every UV equal. It is a copy, so the bar is exact; the at_team bar of 99 % within 2 mm was for a re-skinned
 body and does not apply. The bar, the pair and the script are fixed in writing before the run. **Two failures stop
 the work** and it comes back to the lead before anything else is built.
@@ -198,8 +209,8 @@ world; the team reads on the ring and the icon.
 | Cradle and pintle | a yoke under the receiver on a vertical pin | yoke 0.20 m wide; pin 40 mm across, 60 mm long | 200 | [E] photos 4 and 6 |
 | Box on the gun, with a belt stub | 50 rounds, 11 kg | 0.36 x 0.11 x 0.25 m, on the **left** | 250 | [S] side; [E] size |
 | Ring sight | a ring and post on an arm | ring 0.12 m across | 90 | [E] photo 6 |
-| **The shared gun, all of the above** | | | **1,640** | |
-| Tall tripod | bore 1.40 m, head 1.10 m, legs 1.30 m, feet at 0.70 m radius | the same; three tube legs 45 mm across with feet, a head with the socket | 500 | [E] photo 1 |
+| **The gun, all of the above** | | | **1,640** | |
+| Tall tripod | bore 1.40 m, head 1.10 m, legs 1.30 m, feet at 0.70 m radius | the same; three tube legs 45 mm across with feet, a head with the socket | 500 | [E] photo 1; folded on a shoulder as in photo 12 |
 | Low tripod (the default if question 1 is not answered) | legs spread nearly flat (photo 7) | the same legs at a wider spread: bore 0.60 m | 500 | [E] |
 | Spare box on the ground by the loader | 0.36 x 0.11 x 0.25 m | the same | 60 | [E] |
 
@@ -218,136 +229,104 @@ default zoom [E]; they stay 45 mm, and the long barrel and the men's postures ca
 | Spare box | - | 60 |
 | **File** | 7,709 to 13,052 [M] | **about 12,400; cap 12,500** |
 | Atlas | 2048 x 1024, 10.67 MiB, every B3 team [M] | **3072 x 1024, 16.00 MiB**: the B3 atlas unchanged in the first 2048 px, the gun's 1024 x 1024 tile in the last third. Under the 32 MiB / 3072 px ceiling; the ratchet does not move |
-| Material, draw calls | one baked material | one baked material; the gun is `weapon`-role geometry in the same skinned set, so no added material. `pnpm perf:census` gates it on CI |
-| Joints | 38 (militia) to 63 [M] | 38 for the men + `prop` + 5 gear bones (§6.1) |
+| Material, draw calls | one baked material | one baked material. Bare gun steel is the `weapon` role; the tripod, the boxes and the grips are dielectric roles (§4.3). The runtime's role merge groups by material, so the new roles add no draw [S, the tech-artist review of `745eb0cfa`]; the build confirms it by reading `renderer.info` beside `militia_cell`. **`pnpm perf:census` does not gate this team**: its roster is a fixed list (`tools/src/perf/three-units.ts`) without `hmg_team` [M]. The reading that counts is one `pnpm perf:memory` run on Metal (own port, music off), reported against `memory-budgets.ts` |
+| Joints | 38 as shipped (militia) to 63 [M] | the two men's joints as the base has them + `prop` + 5 gear bones (§6.1) |
 
-**Why the gun is drawn twice.** glTF has no parent switch, so a gun that must stand still on the ground in `fire`
-and ride a walking man's shoulder in `move` is either one mesh counter-keyed against his sway (it wobbles between
-keys) or two copies switched by scale keys. The shipped crew teams already switch kneelers and walkers that way. Two
-copies cost 1,640 triangles and cannot wobble. Question 4 offers the cheaper way.
+**The cap will bind.** 12,400 of 12,500 is 0.9 % of headroom on an estimate. So the cuts are fixed now, in this
+order, and each is reported if used: (1) the carried copy drops the ring sight and the box on the gun (-340); (2)
+the barrel's fins go from 14 rings to 10 on both copies (about -300 [E]); (3) the spare box on the ground goes
+(-60). The cap is not raised to let the gun in; if all three are not enough, it goes back to the manager.
 
-### 4.3 Colour: palette keys, and the gun's tone
+**The gun is drawn twice (decided, the manager, 23 Dec).** glTF has no parent switch, so a gun that must stand
+still on the ground in `fire` and ride a walking man's shoulder in `move` is two copies switched by scale keys, the
+way the shipped crew teams switch kneelers and walkers. **The copy not in use is hidden, not moved away:** its bone
+is at scale 0 at every key of the clip, so a parked team draws exactly one gun and a marching team exactly one.
+Gate G15 counts the drawn copies in every clip.
 
-The gun's 1024 x 1024 tile is painted in code from palette keys, with hand-rolled noise for wear (never
-`mathutils.noise`). Relative luminance Y and L* are computed from `data/palette.json` [M]:
+### 4.3 Colour: palette keys, roles, and the tone the gun DRAWS at
 
-| Role | Key | Y | L* | Against sand `dust[2]` (Y 0.333) | Against green `scrub[0]` (Y 0.218) |
-|---|---|---|---|---|---|
-| Gun body, the base | `gunmetal[2]` #5C625F | 0.118 | 41.0 | 2.8 times darker | 1.8 times darker |
-| Worn edges, fin crests, feed cover top | `gunmetal[1]` #8E9491 | 0.290 | 60.8 | 1.1 times darker | 1.3 times lighter |
-| Recesses only (fin gaps, the brake's slots) | `gunmetal[3]` #363B39 | 0.042 | 24.3 | 7.9 | 5.2 |
-| Tripod legs, box (faded paint, photo 1) | `olive[1]` #6E7449 | 0.163 | 47.3 | 2.0 | 1.3 |
-| Dust on the feet and box lid | `dust[3]` #AC8248 | 0.252 | 57.3 | 1.3 | 1.2 lighter |
-| Belt (brass) | `signal[2]` #A07218 | 0.196 | 51.4 | 1.7 | 1.1 |
-| Grip wood | `mud[2]` #584535 | 0.066 | 30.8 | 5.0 | 3.3 |
+**The atlas tone is not the drawn tone.** The `weapon` role draws as the `gunmetal` surface class
+(`units/unit-surface.ts`, `TEAM_ROLE_CLASS`). Its metalness is 0.45, lifted to the 0.7 cap when the sky environment
+is on, which is the default [M, `SURFACE_PARAMS`, `withMetalCap`]. A metal's diffuse is its albedo times
+(1 - metalness). So the first draft's `gunmetal[2]` body (L* 41 in the atlas) would have drawn at about L* 22, and
+an olive tripod on the same role at about L* 26: the dark blob the at_team build warned of. Two changes:
 
-- **The rule that makes it read:** the gun's area-weighted mean is **L* 38 to 46**, and **at most 15 % of its texels
-  are under L* 25** [E]. Real DShKs in photos 4, 6 and 9 are near-black; this is the one place the plan departs from
-  the photos, on purpose, by drawing a worn and dusty gun (photo 1's is grey, not black).
+1. **Only bare gun steel is on the `weapon` role.** The tripod, both boxes and the grips are painted steel and wood,
+   so they take dielectric roles: `wood` for the grips, and a `gear`-class role for the tripod and boxes (`charge` or
+   `webbing`; `webbing` makes a `BACK_GEAR` row mandatory, so the build picks by which rows each drags in and says
+   which). Both classes are metalness 0 [M].
+2. **The steel's albedo is lifted** so that it lands at a mid tone AFTER the metal factor.
+
+Y and L* are computed from `data/palette.json` [M]. "Shaded" is Y x (1 - 0.7), the environment-on case:
+
+| Part | Role (class, metal) | Key | Atlas Y / L* | **Shaded Y / L*** | Against sand `dust[2]` (Y 0.333) | Against green `scrub[0]` (Y 0.218) |
+|---|---|---|---|---|---|---|
+| Gun steel, the base | `weapon` (gunmetal, 0.7) | `gunmetal[1]` #8E9491 | 0.290 / 60.8 | **0.087 / 35.4** | 3.8 times darker | 2.5 times darker |
+| Worn edges, fin crests, feed cover top | `weapon` | `gunmetal[0]` #C3C7C4 | 0.564 / 79.9 | 0.169 / 48.1 | 2.0 | 1.3 |
+| Recesses only (fin gaps, the brake's slots) | `weapon` | `gunmetal[2]` #5C625F | 0.118 / 41.0 | 0.035 / 22.0 | 9.4 | 6.2 |
+| Belt (brass) | `weapon` | `signal[0]` #DDA92A | 0.440 / 72.2 | 0.132 / 43.1 | 2.5 | 1.7 |
+| Tripod legs, boxes (faded paint, photo 1) | gear class, 0 | `olive[1]` #6E7449 | 0.163 / 47.3 | 0.163 / 47.3 | 2.0 | 1.3 |
+| Dust on the feet and box lids | gear class, 0 | `dust[3]` #AC8248 | 0.252 / 57.3 | 0.252 / 57.3 | 1.3 | 1.2 times lighter |
+| Grip wood | `wood`, 0 | `mud[2]` #584535 | 0.066 / 30.8 | 0.066 / 30.8 | 5.0 | 3.3 |
+
+- **The rule that makes it read (gate G8), on the SHADED tone:** the gun steel's area-weighted mean is **shaded L*
+  33 to 41**, and **at most 15 % of its texels are under shaded L* 25** [E]. At about 65 % base, 20 % crests and
+  15 % recesses the mean is Y 0.096, L* 37 [E]. With the environment off (metal 0.45) the same atlas draws at about
+  L* 47, still under the men's tan. The metal's reflection of the sky comes on top and is not counted: the gate is
+  a floor.
+- Real DShKs in photos 4, 6 and 9 are near-black. This is the one place the plan departs from the photos, on
+  purpose: a worn, dusty gun (photo 1's is grey, not black), because a near-black gun on a metal role draws as a hole.
 - The men are B3's tan and dust, so the gun is the dark element between two light men on sand, and the brass belt
   and worn fin crests are the light element on green. The olive tripod is the weakest read on scrub (1.3 times);
   that is accepted, because its legs are thin.
-- Roughness and metal come from the runtime's per-role table (`units/unit-surface.ts`); the GLB ships base colour
-  only, as every textured infantry type does. No `ROLE_PALETTE` or `LIT_GAIN` is ported.
+- The GLB ships base colour only, as every textured infantry type does. Roughness and metal are the runtime's. No
+  `ROLE_PALETTE` or `LIT_GAIN` is ported, and no surface class is changed for this unit.
 
 ---
 
-## 5. The shared HMG part (S2 follows this section as written)
+## 5. The gun part (this team's alone)
 
-The manager's ruling: this slice makes the part, and the carrier reuses it. The part is **the gun**. The tripod is
-the team's alone. The part is designed once for both hosts.
+**GH-2801 keeps its enclosed turret; nothing here is shared (the lead's 19 Nov brief).** This slice does not wait
+for S2 and S2 takes nothing from it. Both slices append to `@lions/data`'s `units`, move the versus pins and hold
+`lock:en-json`, so whichever merges second rebases; that is the only tie between them.
 
 ### 5.1 Files
 
 | File | What |
 |---|---|
-| `tools/units/hmg_part.py` | the Blender builder, in code: sizes from §4.1 as named constants, each with its source |
-| `art/parts/hmg/dshkm.blend`, `dshkm.glb` | the part: no skin, no animation, one material slot name, UVs into its own tile |
-| `art/parts/hmg/dshkm.jpg` | the 1024 x 1024 base-colour tile (§4.3) |
-| `art/parts/hmg/points.json` | the points below, in the part's frame, measured from its vertices by the builder (the `art/parts/mortar_crew/points.json` convention) |
-| `art/parts/hmg_team/tripod.blend`, `tripod.glb` | the team's tripod: **not shared** |
+| `tools/units/hmg_part.py` | the Blender builder, in code: the sizes of §4.1 as named constants, each with its source; hand-rolled noise only |
+| `art/parts/hmg_team/dshk.blend`, `dshk.glb` | the gun: no skin, no animation, UVs into its own tile (the path the 19 Nov brief names) |
+| `art/parts/hmg_team/dshk.jpg` | the 1024 x 1024 base-colour tile (§4.3), copied into the last third of the team's atlas |
+| `art/parts/hmg_team/tripod.blend`, `tripod.glb` | the tripod, spread and folded |
+| `art/parts/hmg_team/points.json` | the points below, measured from the part's vertices by the builder (the `art/parts/mortar_crew/points.json` convention) |
 
-### 5.2 Frame, origin and pivots
+### 5.2 Frame and points
 
-Real metres. **+X is the muzzle, +Y is up, +Z is the gun's right.** (In Blender the builder works Z-up and the
-exporter converts, as every tool here does.)
+Real metres. **+X is the muzzle, +Y is up, +Z is the gun's right** (the builder works Z-up in Blender and the
+exporter converts).
 
-| Point (`points.json`) | Position | Meaning |
+| Point | Position | Meaning |
 |---|---|---|
-| origin `socket` | (0, 0, 0) | the foot of the cradle's pintle pin, where it meets the host's socket. The pin runs from y 0 down to y -0.060, 40 mm across: the host sinks it in its own socket |
-| `traverse_axis` | the Y axis through the origin | the host turns the whole part about it |
-| `trunnion` | (0, 0.135, 0) [E] | the elevation axis, parallel to Z. `hmg_gun` and everything under it turn about it; `hmg_cradle` does not |
+| origin `socket` | (0, 0, 0) | the foot of the cradle's pin, where it sits in the tripod's head |
+| `trunnion` | (0, 0.135, 0) [E] | the elevation axis, parallel to Z; the gun turns about it, the cradle does not |
 | `bore` | the line y = 0.195, z = 0 [E] | the barrel's axis at 0 degrees |
-| `muzzle` | (1.100, 0.195, 0) | where the round leaves; the host writes it to `rl_fire.muzzle` |
-| `rear` | (-0.525, 0.195, 0) | the back of the spade-grip frame; 1.100 + 0.525 = 1.625 m [S] |
-| `grip_l`, `grip_r` | (-0.50, 0.195, -0.10) and (-0.50, 0.195, +0.10) [E] | the two grip centres, for a gunner's hands |
-| `feed` | (-0.05, 0.215, -0.07) [E] | where the belt enters, on the left |
+| `muzzle` | (1.100, 0.195, 0) | where the round leaves; written to the team's `rl_fire.muzzle` |
+| `rear` | (-0.525, 0.195, 0) | the back of the grip frame; 1.100 + 0.525 = 1.625 m [S] |
+| `grip_l`, `grip_r` | (-0.50, 0.195, -0.10) and (-0.50, 0.195, +0.10) [E] | the two grip centres, for the gunner's hands; the builder also records which vertices are each grip (gate G9) |
+| `feed` | (-0.05, 0.215, -0.07) [E] | where the belt enters, on the left (photo 9) |
 
-The 1,625 mm is sourced; how it splits about the trunnion is an estimate from photo 6 and is fixed by the builder
-before either host uses it.
+The 1,625 mm is sourced; how it divides about the trunnion is an estimate from photo 6, fixed by the builder.
 
-### 5.3 Nodes, roles and triangles
+### 5.3 Pieces
 
-| Node | Parent | Holds | Triangles | Each host |
-|---|---|---|---|---|
-| `hmg_cradle` | the part's root | yoke and pintle pin | 200 | must keep |
-| `hmg_gun` (origin at `trunnion`) | `hmg_cradle` | receiver, feed cover, finned barrel, gas tube, muzzle brake, front and rear sights, the grip frame and two grips | 1,100 | must keep |
-| `hmg_feed` | `hmg_gun` | the box on its bracket, left side, and a belt stub into the feed | 250 | may drop |
-| `hmg_ring_sight` | `hmg_gun` | the anti-aircraft ring and post | 90 | may drop |
-| **Total** | | | **1,640** (1,300 with both optional nodes dropped) | |
-
-The part's GLB carries `extras.rl_part = "hmg"` and no game role. **The host names the role:** the team merges the
-nodes into its `weapon` role mesh on its own bones (§6.1); the carrier merges them into `turret_metal` under
-`turret_pivot`. Same vertices, same UVs, both times.
-
-**Not in the part:** a tripod, a pedestal, a ring mount, a gun shield, a spare box, a crew. Each host adds its own.
-
-### 5.4 What the carrier's mount needs, and what the part gives it
-
-| Need | Fact | So |
-|---|---|---|
-| Traverse | the vehicle runtime turns one node, `turret_pivot` (`extras.rl_pivot = "turret"`), in yaw only (`units/mesh-vehicle.ts`) [M] | S2 puts `turret_pivot` on the roof mount's vertical axis and the part's `socket` on that axis. All 360 degrees are the runtime's |
-| Elevation | **the runtime has no elevation pivot** [M, grep `rl_pivot`] | S2 bakes `hmg_gun` at **0 degrees** (bore level). The part still elevates about `trunnion` for the team's clips and for any later runtime pivot; S2 writes no elevation of its own |
-| Mount | photo 9: a pedestal with the gun on a pin | S2 models its own pedestal or hatch ring on the carrier's roof, ending in a socket 40 mm across and 60 mm deep, its top about 0.35 m over the roof [E] |
-| Sweep | muzzle 1.100 m and rear 0.525 m from the axis, bore 0.195 m over the socket | S2 keeps a clear cylinder of **1.15 m radius**, from 0.10 m over the socket upward: no hatch lid, aerial, stowage or shield inside it |
-| Shield | none in photos 9 and 10 | none in the part. If S2 wants one it is S2's own `turret_plate` node under `turret_pivot`: it must leave the bore a window at least 0.20 m wide and 0.22 m tall, and stay clear of `hmg_feed` (0.30 m to the left of the bore) [E] |
-| Feed side | left [S] | the part's box is on the left. A carrier fed from a hull bin drops `hmg_feed` and keeps the gun |
-| Texture | the carrier is one 2048 x 2048 material | S2 copies the part's tile into a free 512 x 512 rectangle of its atlas (the carrier is about 306 px a metre; the 1.6 m gun fills about 500 px) and moves the part's UVs by that one scale and offset. No re-unwrap |
-| Team mark | hull only, on a carrier [S, CLAUDE.md] | the gun takes none |
-| Wreck and damage | the wreck twin shares the live meshes | the gun follows `turret_pivot` in the wreck recipe like any turret part; no new mechanism |
-| Budget | carrier remesh 5,000, cap 8,000 [S, the 19 Nov brief] | +1,300 to 1,640 triangles, +0 draw calls (merged into `turret_metal`) |
-
-### 5.5 For GH-2801 (S2)
-
-> **What S2 takes from S3:** `art/parts/hmg/dshkm.glb`, its tile `dshkm.jpg` and `points.json`, as merged with
-> GH-2802. S2 grafts the part under the carrier's `turret_pivot` with the part's `socket` on the pivot's axis and
-> `hmg_gun` at 0 degrees, merges it into `turret_metal`, copies the tile into its own atlas at 512 px, and reads
-> `muzzle` for the carrier's fire point. S2 builds its own mount (and shield, if it wants one) to §5.4's socket and
-> clear cylinder.
->
-> **What S2 must not change:** the part's geometry, sizes, node names, origin, pivots, UVs or texels. It may drop
-> `hmg_feed` and `hmg_ring_sight` and may add nodes of its own. Anything else it needs is a change to
-> `tools/units/hmg_part.py`, re-exported for both hosts in one commit, with the team's gates re-run.
->
-> **What changes in S2's own plan:** the 19 Nov brief's carrier prompt asks Meshy for "a small round cone-shaped
-> turret ... with one long heavy machine gun barrel". With a shared gun the Meshy body must come **without** a gun:
-> a flat roof with a hatch ring right of centre. That prompt edit costs nothing (no S2 call has been made [M, the
-> ledger]) and the brief's three `hmg_team_dshk` calls (35 credits) are not made at all.
->
-> **One mismatch for the lead (question 3):** the carrier's staged weapon is `kpvt_14_5`, a 14.5 mm gun, and the
-> shared part is a 12.7 mm DShKM. The data is the lead's approved text and this plan does not touch it.
->
-> **Order:** S3 merges first. Both slices append to `@lions/data`'s `units` and move the versus pins, and both hold
-> `lock:en-json`, so S2 rebases on S3.
-
-**S2 first, or S3 first: the cost of each.**
-
-| | S3 builds the part first (ruled) | S3 waits for S2 |
-|---|---|---|
-| Blocked time | none: S2 has no plan, branch or call yet [M] | S3 waits for a vehicle slice of about 5 days plus its Meshy rounds |
-| Meshy | 0 for the gun; S2's body prompt loses its turret | 35 planned, 60 worst case, for a gun fused into one object that the team must then cut apart |
-| Fit | pivots and node names decided once, here | the team inherits whatever the carrier's graft needed |
-| Risk | the carrier may want a change to the part: one builder edit, both hosts re-exported | two gun models if the team cannot use the carrier's |
+| Piece | Holds | Role | Triangles |
+|---|---|---|---|
+| cradle | yoke and pin | `weapon` | 200 |
+| gun | receiver, feed cover, finned barrel, gas tube, muzzle brake, front and rear sights, the grip frame | `weapon` | 1,100 (with the grips) |
+| grips | the two wooden grips | `wood` | (in the gun's count) |
+| box on the gun, belt stub | the box on its bracket, left side; the belt | box: gear class; belt: `weapon` | 250 |
+| ring sight | the anti-aircraft ring and post | `weapon` | 90 |
+| **The gun, whole** | | | **1,640** |
 
 ---
 
@@ -355,18 +334,20 @@ nodes into its `weapon` role mesh on its own bones (§6.1); the carrier merges t
 
 ### 6.1 Bones
 
-The men keep B3's 19 joints each. Added, all rigid, one part to one bone, authored as a Python table:
+The men keep the joints the base gives them (§3.1). Added, all rigid, one part to one bone, authored as a Python
+table:
 
 | Bone | Parent | Drawn in | Holds |
 |---|---|---|---|
-| `prop` | the team root, never keyed | `idle fire pinned down wreck` | the deployed tripod and `hmg_cradle` |
+| `prop` | the team root; its position is never keyed, **its scale is 0 at every key of `move` and `moveFire`** and 1 elsewhere, as `mesh_gait.test.ts`'s "a ground prop is packed away while the team moves" requires; that test's literal list of prop teams gains `hmg_team.glb` | `idle fire pinned down wreck` | the deployed tripod and the cradle |
 | `hmg_gun_dep` | `prop`, at `trunnion` | the same | the deployed gun: elevation and the recoil key |
 | `hmg_box` | `prop` | the same | the spare box on the ground |
 | `hmg_gun_carry` | the gunner's spine | `move moveFire` | the carried gun |
 | `hmg_tripod_carry` | the loader's spine | `move moveFire` | the folded tripod |
 | `hmg_box_carry` | the loader's right hand | `move moveFire` | the box in his hand |
 
-Each is scale-keyed to 0 outside its clips, the way the shipped crew teams hide walkers. `rig.py`'s `PART_BONE`
+Each is at scale 0 at every key outside its clips (hidden, not moved away), the way the shipped crew teams hide
+walkers; gate G15 counts the result. `rig.py`'s `PART_BONE`
 and `TEAM_FIGURES` are extended, never silenced. All six gear bones are listed in `mesh_gait.test.ts`'s `GEAR_BONES`.
 
 ### 6.2 The clips
@@ -375,7 +356,7 @@ and `TEAM_FIGURES` are extended, never silenced. All six gear bones are listed i
 |---|---|---|---|
 | `idle` | The gun stands deployed. **Recommended:** the gunner stands behind it, hands on the grips, bore at 1.40 m; the loader kneels on the left at the box, head turning inside the existing 60 degree twist. **Default:** the gunner kneels behind a 0.60 m bore | photos 1, 2, 5; default: photo 7 and the design row | a halted unit is an emplaced gun |
 | `fire` | The same, firing: `hmg_gun_dep` recoils 8 mm along the bore once every 0.2 s (300 rounds/min is 5 a second [S]) and the gunner's shoulders take it; the loader's left hand is at the belt. The tripod does not move | photo 1 (smoke at the muzzle, the gunner braced); photo 5 | plays on the sim's `fire` events |
-| `move` | The displace: gun on the gunner's right shoulder, muzzle forward and 10 degrees up, his right hand on the barrel; folded tripod on the loader's left shoulder, the box in his right hand; both rifles on their backs. Gunner leans +6 degrees, loader +4 (`infantry-movement`: 2 to 11 under load), with longer double support | [E]: no photo (§1). 34 kg and 11 kg are sourced; one load a man follows FM 23-65's drill | 0.6 tiles/s = 1.8 m/s, a loaded walk (walk band, under 2 m/s) |
+| `move` | The displace: gun on the gunner's right shoulder, muzzle forward and 10 degrees up, his right hand on the barrel; folded tripod on the loader's left shoulder, feet forward and down, his left hand on a leg (photo 12), the box in his right hand; both rifles on their backs. Gunner leans +6 degrees, loader +4 (`infantry-movement`: 2 to 11 under load), with longer double support | the tripod: photo 12. The gun on the shoulder: [E], no photo (§1). 34 kg and 11 kg are sourced; one load a man follows FM 23-65's drill | 0.6 tiles/s = 1.8 m/s; short quick steps (see Gait) |
 | `moveFire` | **The march carry, not a firing pose:** `move`'s walk and loads, no aim, no recoil | the at_team ruling of 22 Dec [S]: a tripod gun is not fired walking | exists because every armed walker ships one; the unit halts to fire |
 | `pinned` | Both men kneel in the huddle (the 7 Oct ruling), the gunner beside the left rear leg, the loader at the box. The gun stays up, unmanned | [E] | suppression resistance 0.55 |
 | `down`, `wreck` | B3's own: the living men and their rifles are hidden, the corpse twins lie beside the gun. **The gun stays standing on its tripod** | B3 as shipped [M] | no `fall`: the forward-fall programme (GH-1572) and the dropped-weapon pass (GH-2961) are not in this slice |
@@ -391,8 +372,14 @@ sim set-up time, which is a sim change with a balance run and is not proposed he
 does); it does not elevate against aircraft (the `fire` clip is level, although `can_target` includes air); no
 reload is drawn; crew 3 is drawn as 2; in a building the team is not drawn at all.
 
-**Gait.** `rl_gait` is measured by the gait pass on the exported bytes. Target [E]: a 1.0 s cycle and a 1.8 m
-stride at 1.8 m/s. The declared value must equal a fresh measure, and the clamp must not be doing the work.
+**Gait (decided, the manager, 23 Dec): short steps at a higher cadence, at the same speed.** A man with 34 kg on
+one shoulder does not stride out: `infantry-movement` gives a shorter step and about 30 % longer double support
+under load. Target: **a step of 0.72 m (0.75 m at most), 150 steps a minute, so a 1.44 m stride and a 0.80 s cycle
+at 1.8 m/s** [E]. The first draft's 1.8 m stride is withdrawn. Said plainly: a real crew under this load marches
+nearer 106 to 120 steps a minute, which at a 0.72 m step is 1.3 to 1.4 m/s (0.43 to 0.48 tiles/s); the data's
+0.6 tiles/s is the approved number and is not touched, so the cadence carries the difference and reads as a hurried
+shuffle. `rl_gait` is measured by the gait pass on the exported bytes; the declared value must equal a fresh
+measure, a new row pins the step at 0.75 m or less, and the clamp must not be doing the work.
 
 **`teams.ts` row:** `hmg_team: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground:
 true, speedTiles: 0.6 }` plus a new step `motion/hmg-team.ts` for the grips, the loads and the recoil key. Hands
@@ -407,20 +394,21 @@ written in the commit message. Reused checks get the team's row and one mutation
 
 | # | Gate | Where | Checks | Falsified by |
 |---|---|---|---|---|
-| G1 | **Refit proof** | new `tools/src/hmg_team_refit.test.ts` (a) | the cut man equals his source: every vertex, joint and UV at 0.000 mm on the shipped bytes | shift one vertex 0.01 mm in the cut: red |
-| G2 | **Export census** | the same file (b) | the role meshes are exactly `boot face keffiyeh uniform weapon sling`; no other mesh node (no bone-shape Icosphere); no face of the body samples a texel of the gun's tile, and none of the gun samples the body's | add an empty Icosphere node: red; move one gun UV into the body's third: red |
-| G3 | **Joint gap**, the rigid form of the stretch gate | the same file (c), with `mesh_hinge.test.ts`'s row for the team | at every joint of both men in every clip, the open gap between the two parts' rims is at most 6 mm [E], and the gunner's shoulders and elbows are included by name. Its blind spot is stated: it reads rims, not a part bound to the wrong bone | rotate the gunner's upper arm 25 degrees more in `fire`: red |
+| G1 | **Refit proof** | new `tools/src/hmg_team_refit.test.ts` (a) | the cut man equals the same man in the `13f667ff+militia-gear` base (regenerated, its hash pinned as a literal): every vertex, joint and UV at 0.000 mm | shift one vertex 0.01 mm in the cut: red |
+| G2 | **Export census** | the same file (b) | the role meshes are exactly the base's (`boot face keffiyeh uniform weapon sling`, read from the `13f667ff+militia-gear` bytes) plus the two this plan adds (`wood`, and the tripod's gear-class mesh); no other mesh node (no bone-shape Icosphere); no face of the body samples a texel of the gun's tile, and none of the gun samples the body's | add an empty Icosphere node: red; move one gun UV into the body's third: red |
+| G3 | **Joint gap**, the rigid form of the stretch gate | the same new file (c). **Not `mesh_hinge.test.ts`:** that file reads only GLBs carrying `rl_elbow_hinge`, which the elbow pass writes, and this team does not go through it (§8), so a row there would read nothing | at every joint of both men in every clip, the open gap between the two parts' rims is at most a bound. **The bound is measured first, not guessed:** step 0 reads the same measure on `militia_cell`'s own shipped clips and the bound is that file's worst joint (6 mm is a placeholder [E] until then). Not vacuous: it names the joints it read and fails on fewer than the base's. Its blind spot is stated: it reads rims, not a part bound to the wrong bone | rotate the gunner's upper arm 25 degrees more in `fire` on the exported bytes: red |
 | G4 | **Arm in body** | `launcher_arms.test.ts` (`measureArmInBody`), a row a man a clip | 0 arm samples inside his own head, neck or torso, in all seven clips; not vacuous (samples over 500) | drop the elbow stand-off to 0 in `move`: red |
 | G5 | **Weapon against support weapon, every clip** | the same new file (d), on at_team's gate (f) | 0 vertices of either man's rifle inside the gun, the tripod or the box, and the reverse, in **all seven clips**, the death clips included. A clip where a part is scaled out must report 0 instants for that part, by name, not a silent pass | slide the gunner's slung rifle 80 mm to his right in `move`: red |
-| G6 | **Gun and tripod out of the men** | `launcher_clearance.test.ts`, MOUNTED row (`measureMountedPartInBody`) and a carried row | 0 samples of the deployed gun or tripod inside either man in `idle fire pinned`; 0 of the carried gun or tripod inside its carrier in `move moveFire` | move the loader's kneel slot 0.15 m toward the tripod: red |
-| G7 | **Under the ground** | `mesh_gait.test.ts`: the tree-wide census, `GEAR_BONES`, the grounded sets | nothing a living man draws under y 0 in any clip; the tripod's three feet at 0 to 2 mm in `idle fire pinned down wreck`; no `WEAPON_UNDER`, `BONE_GEAR_UNDER` or `BACK_GEAR_UNDER` line is expected, and one appearing goes to the lead | lower `prop` 5 mm: red; rotate the carried gun's muzzle 40 degrees down in `move`: red |
-| G8 | **The gun reads** | new, in `hmg_team_refit.test.ts` (e), numpy on the atlas | the gun's texels: area-weighted mean L* 38 to 46, at most 15 % under L* 25; the gun 1,625 mm ± 10 | repaint the base `gunmetal[3]`: red; scale the part 0.97: red |
-| G9 | **Hands on the gun** | `crew_on_gun.test.ts`, `mesh_hand_holds.test.ts` | each of the gunner's hands within 0.04 m of its grip point in `idle` and `fire`; his right hand on the barrel and the loader's on the box handle in `move` | move `grip_r` 0.06 m in `points.json`: red |
+| G6 | **Gun and tripod out of the men** | `launcher_clearance.test.ts`, MOUNTED row (`measureMountedPartInBody`) and a carried row | 0 samples of the deployed gun or tripod inside either man in `idle fire pinned`, read on the `prop` joint AND on `hmg_gun_dep` (if the measure reads `prop` alone it is extended to the named gear bones, and each row asserts over 500 samples so it cannot pass on an unread gun); 0 of the carried gun or tripod inside its carrier in `move moveFire` | move the loader's kneel slot 0.15 m toward the tripod: red |
+| G7 | **Under the ground** | `mesh_gait.test.ts`: the tree-wide census, `GEAR_BONES`, the grounded sets, the packed-prop test | nothing a living man draws under y 0 in any clip; the tripod's three feet at 0 to 2 mm in `idle fire pinned down wreck`; `prop` at scale 0 in `move` and `moveFire`; no `WEAPON_UNDER`, `BONE_GEAR_UNDER` or `BACK_GEAR_UNDER` line is expected, and one appearing goes to the lead | **mutate the exported bytes AFTER the motion pass**, in a scratch copy: lower `prop`'s rest and keys 5 mm: red. (Lowering it in the build stays green, because the pass's `seatProp` re-seats the prop at `GROUND_CLEAR`; that mutation proves nothing.) Also on the exported bytes: rotate the carried gun's muzzle 40 degrees down in `move`: red; set `prop`'s scale to 1 in `move`: red |
+| G8 | **The gun reads, as drawn** | new, in `hmg_team_refit.test.ts` (e), numpy on the atlas | the SHADED tone, albedo x (1 - metalness), with the metalness a literal 0.7 pinned against `surfaceTableFor('clear', true).gunmetal` by a second assertion: the `weapon`-role gun texels' area-weighted mean shaded L* 33 to 41, at most 15 % under shaded L* 25; the tripod, boxes and grips are NOT on the `weapon` role; the gun 1,625 mm ± 10 | repaint the base `gunmetal[2]` (atlas L* 41, the first draft's value): red; move the tripod's faces to the `weapon` role: red; scale the part 0.97: red |
+| G9 | **Hands on the gun** | new, in `hmg_team_refit.test.ts` (f). **Not `measureCrewOnGun`:** it reads `weapon` vertices on the `prop` joint, and this gun is on `hmg_gun_dep`; it also takes the nearest vertex anywhere on the weapon | each of the gunner's hand points within a literal **0.04 m** of the nearest vertex of ITS OWN grip (the grip vertex sets come from `points.json`, on `hmg_gun_dep`), in `idle` and `fire`; his right hand within 0.04 m of the carried barrel and the loader's of the box handle and a tripod leg in `move` and `moveFire`; not vacuous (each grip set over 20 vertices) | move the motion step's `grip_r` target 0.06 m: red (the hand follows the target off the grip) |
 | G10 | **Every figure armed** | `mesh_armed.test.ts` | both men carry a weapon of their own; **no `UNARMED_EXEMPT` row** for this team | delete the loader's rifle from the build: red |
 | G11 | **Gait and facing** | `mesh_gait.test.ts` | declared `rl_gait` equals a fresh measure; facing per figure; `moveFire` present; the team is not in `GAIT_EXEMPT` | write a stride 5 % long into `rl_gait`: red |
 | G12 | **Roster** | `mesh_roster.test.ts`, `e5_staged.test.ts` | the id has a GLB; `down`/`wreck` present; `hull.figures` 2 equals the `_death_root` count; the id is in `data/units` and not in staging | leave the JSON in both places: the half-landed pin is red |
 | G13 | **The art gate** | `pnpm validate:meshes` | IoU under 0.88 against every mesh (nearest: `recoilless_team`, `atgm_cell`, `mortar_crew`, `militia_cell`); fill; texture budget; the textured-infantry set and its TypeScript twin | remove the id from `TEXTURED_INFANTRY_TYPES`: `textured-infantry.test.ts` red |
-| G14 | **The shared part's contract** | new `tools/src/hmg_part.test.ts` | the part's node names, origin, `points.json` and triangle counts are literals; the team's deployed and carried guns are the part's vertices under a rigid transform | rename `hmg_gun` in the builder: red; this is the test S2 inherits |
+| G14 | **The part's contract** | new `tools/src/hmg_part.test.ts` | the part's triangle counts, origin and `points.json` are literals; the team's deployed and carried guns are each the part's vertices under a RIGID transform (rotation and translation only: pairwise distances equal within 0.01 mm) | change a size constant in the builder: red; **scale one copy by 1.01**: red; shear one copy: red |
+| G15 | **One gun drawn** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` (g) | at every key of every clip, exactly one gun copy and one tripod copy have a bone scale over 0.999 and the other is under 1e-6: the deployed ones in `idle fire pinned down wreck`, the carried ones in `move moveFire`. It reads SCALE, so a copy moved out of sight still counts as drawn | leave the carried gun at scale 1 in `idle`: red (two drawn); hide both in `fire`: red (none drawn); move the carried copy 50 m away at scale 1: still red |
 
 `IOU_LIMIT`, the fill minimum and the texture budget do not move. If the IoU against `recoilless_team` or
 `atgm_cell` is over the limit, the answer is the profile (question 1's standing gunner is the lever), and the
@@ -433,24 +421,26 @@ decision goes to the lead.
 Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender job at a time.
 
 1. **The proof** (§3.2): `tools/units/hmg_team_cut.py` (numpy), G1. Two failures stop.
-2. **The shared part:** `blender -b --factory-startup --python tools/units/hmg_part.py` writes `art/parts/hmg/*`; then
-   the tripod; G14.
+0. **The joint-gap bound:** read G3's measure on the shipped `militia_cell.glb` and fix the bound (numpy, no render).
+2. **The gun part:** `blender -b --factory-startup --python tools/units/hmg_part.py` writes `art/parts/hmg_team/*`,
+   the gun and the tripod; G14. (A Blender run: after the lead's approval of these numbers.)
 3. **The team, pre-motion:** `tools/units/hmg_team_build.py` (numpy and Pillow, the GH-2799 pattern) writes
-   `art/meshes/hmg_team.glb` from the `13f667ff` men, the part twice, the tripod twice and the box, with the
+   `art/meshes/hmg_team.glb` from the `13f667ff+militia-gear` men, the part twice, the tripod twice and the box, with the
    3072 x 1024 atlas. `rig.py`: `SUPPORTED_TEAMS`, `TEAM_MESH_OWNER`, `TEAM_FIGURES`, `expect_faction` "enemy",
    `PART_BONE`.
 4. `pnpm motion:meshes -- --id=hmg_team` (new `motion/hmg-team.ts`; the pass refuses a second run, so re-run from
-   `--from=<rev>` or `--base=`).
+   `--from=<rev>` or `--base=`). The falsifying mutations of G3, G7 and G15 are made on its OUTPUT.
 5. `pnpm gait:meshes -- --id=hmg_team`.
-6. No `hands:meshes` (`HANDS_TEAMS` is the Rifle Squad), no `elbow:meshes` (the 13 grafted teams), no infantry kit
-   (Sarim has no upgrades).
+6. No `hands:meshes` (`HANDS_TEAMS` is the Rifle Squad), no `elbow:meshes` (the 13 grafted teams; `militia_cell` is
+   not one [M], and both men's arms hold loads), no infantry kit (Sarim has no upgrades). So no `rl_elbow_hinge`, and
+   `mesh_hinge.test.ts` does not read this file.
 7. `pnpm encode:meshes`, then `pnpm encode:meshes -- --check`, which must write nothing.
 8. `blender -b -P tools/units/save_hmg_team_blend.py` writes `art/src/units/hmg_team.blend` (the GH-2799 pattern).
 9. Gates: `git status art/meshes/`, then `pnpm validate:meshes`, then
    `npx vitest run tools/src/mesh_roster.test.ts tools/src/mesh_gait.test.ts` and the files of §7.
 10. Stills of every clip (`tools/render_clip_pose.py`), four turntable angles, a play-zoom sheet beside
     `recoilless_team`, `atgm_cell` and `militia_cell`: **after the lead's go**. Then the reviews, then one Metal
-    check on an own port, headless, music off.
+    check on an own port, headless, music off, which is also the `pnpm perf:memory` reading.
 11. Portraits (`tools/render_unit_portraits.py -- --only=hmg_team`, team and lead; `tools/portrait_manifest.py`):
     after the manager's go.
 
@@ -458,8 +448,7 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
 
 - `git mv docs/campaign/special_units/gh1382/hmg_team.json data/units/enemy/hmg_team.json`, unchanged; the staging
   README's table loses its row.
-- `art/meshes/hmg_team.glb`, `assets/meshes/hmg_team.glb`, `art/src/units/hmg_team.blend`; `art/parts/hmg/*`;
-  `art/parts/hmg_team/tripod.*`.
+- `art/meshes/hmg_team.glb`, `assets/meshes/hmg_team.glb`, `art/src/units/hmg_team.blend`; `art/parts/hmg_team/*`.
 - `packages/app/src/mesh-catalogue.ts` (`RIGGED_UNIT_MESHES`); `TEXTURED_INFANTRY_EXEMPT` and
   `TEXTURED_INFANTRY_TYPES`; `teams.ts`; `fire-points` (`rl_fire.muzzle` from `points.json`); `readability.ts`, whose
   footprint tables are regenerated by `tools/src/perf/unit-footprints.ts`, never hand-edited.
@@ -479,37 +468,38 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
 
 | Number | Design of 19 Nov | Proposed | Why |
 |---|---|---|---|
-| Gun | a DShK as a Meshy part, 1.6 m, 400 to 1,500 triangles, 35 credits | code-built, **1,625 mm**, 34 kg class, **1,640 triangles**, 0 credits | sourced size; separate pivots for two hosts |
+| Gun | a DShK as a Meshy part, 1.6 m, 400 to 1,500 triangles, 35 credits | code-built (decided), **1,625 mm**, 34 kg class, **1,640 triangles**, 0 credits; this team's alone | sourced size |
 | Gunner | prone or kneeling, gun at 0.6 m | **standing** at a 1.40 m bore (default: kneeling at 0.60 m) | photos 1 to 5 and 10 |
 | Loader | kneeling | kneeling at the box, on the left | photo 5; left feed [S] |
-| Men | 2 on B3 | 2 on B3, 1.70 m, from the shipped bytes | the Meshy source is not on this Mac |
+| Men | 2 on B3 | 2 on B3, 1.70 m, from the militia bytes at `13f667ff+militia-gear` (decided) | the Meshy source is not on this Mac |
 | Arms | not stated | both rifles on the back; no exemption | photo 1; "every figure armed" |
-| On the march | weapon hidden (the crew-team habit) | **gun on the gunner's shoulder, tripod and box on the loader** | the signature weapon reads while moving |
+| On the march | weapon hidden (the crew-team habit) | **gun on the gunner's shoulder, tripod and box on the loader**; drawn twice, the idle copy hidden (decided) | the signature weapon reads while moving |
 | Clips | all, with a kneel set | 7: `idle move fire moveFire pinned down wreck` | the crew-served set |
 | Triangles | not stated | about 12,400, cap 12,500 | under `manpad_team`'s 13,052 |
 | Atlas | 2K | 3072 x 1024, 16.00 MiB | under 32 MiB / 3072 px |
-| Gun tone | "gunmetal, faded green-grey" | mean L* 38 to 46, at most 15 % under L* 25; brass belt | reads on sand and on green |
+| Gun tone | "gunmetal, faded green-grey" | **as drawn** at metal 0.7: steel mean shaded L* 33 to 41, at most 15 % under 25; tripod, boxes and grips on dielectric roles; brass belt | reads on sand and on green |
 | Meshy | 35 planned, 95 ceiling for this row | **0, hard cap 0** | |
+| Gait | not stated | step 0.72 m (0.75 at most), 150 steps/min, cycle 0.80 s, at 1.8 m/s (decided) | a loaded man steps short |
+| Dead crew | not stated | the gun stays standing (decided) | until GH-2961's pass |
 | Effort | 7 days, ceiling 10 | about 7 to 9 days [E] | |
 
-## 10. Open questions for the lead
+## 10. The one open question for the lead
 
-1. **Standing or kneeling gunner?** *Recommended:* standing at the tall tripod, as every field photo shows, with the
-   loader kneeling; it is also the profile that separates this team from the two-kneeler ATGM and recoilless teams.
-   *Default if unanswered:* the approved design's kneeling gunner at a 0.60 m bore.
-2. **The gun: code-built at 0 credits, or the Meshy part Q4 approved (35 planned)?** *Recommended and default:*
-   code-built. It is exact to the sourced length, comes apart on the pivots both hosts need, and cannot arrive fused
-   or baked with light. The Meshy part stays approved and unspent, as the fallback if the close-up fails review.
-3. **The carrier's gun is `kpvt_14_5` in the data and a 12.7 mm DShKM in the shared part.** *Recommended and
-   default:* keep the data as approved and accept the shared gun on the carrier; at play zoom the two are one long
-   finned barrel [E]. The alternative is a second, longer barrel for S2, which the manager's ruling is meant to avoid.
-4. **Draw the gun twice (deployed and carried, +1,640 triangles), or once?** *Recommended and default:* twice: no
-   wobble on the tripod, and the gun is seen on the march. Once saves the triangles and hides the gun while moving,
-   as `atgm_cell` does.
-5. **Does the gun stay standing when the crew is dead?** *Recommended and default:* yes, upright on its tripod
-   beside the corpse twins, until GH-2961's pass decides how weapons rest.
-6. **The body source.** *Recommended and default:* cut from the shipped bytes after the exact proof (§3.2). If RL
-   Old Mac turns out to hold the B3 `model.glb`, the importer route is available instead.
+**Does the gunner stand or kneel?** The manager asks the lead.
+
+- *Recommended:* **stand**, at the tall tripod with the bore at 1.40 m, the loader kneeling at the box. Six field
+  photos of a DShK on its tripod show it (1 to 5 and 10), and it is the profile that separates this team from the
+  two-kneeler ATGM and recoilless teams.
+- *Against it, said plainly:* it changes the lead's approved design of 19 Nov (gunner prone or kneeling, gun about
+  0.6 m up) and sets aside "halt and kneel to fire" for one man. **Photo 8, the only Levant ground gun found, is on
+  a LOW tripod** behind sandbags, unmanned.
+- *Default if unanswered:* the approved kneeling design, at a 0.60 m bore. The same gun and the same legs serve both;
+  only the leg spread and the gunner's pose differ.
+
+**Decided on 23 Dec by the manager, no longer questions:** the gun is code-built at 0 credits; it is drawn twice
+with the idle copy hidden (G15); it stays standing when the crew is dead; the men come from the militia bytes at
+`13f667ff+militia-gear`; the march uses steps of 0.75 m or less at a higher cadence. The carrier (GH-2801) keeps its
+enclosed turret and shares nothing with this slice.
 
 ## Not established here
 
@@ -520,6 +510,8 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
 - Whether the 3072 x 1024 atlas is needed, or the gun's tile fits unused space in B3's 2048 x 1024 (not measured).
 - The tall tripod's real size and weight, the DShK's time into action, and how a real crew carries it: no source found.
 - How the trunnion divides the 1,625 mm, and every `points.json` value marked [E].
-- Whether RL Old Mac holds the B3 Meshy model. Other stations' Meshy spend this week.
+- G3's joint-gap bound (measured on `militia_cell` in step 0), and whether the role merge really adds no draw.
+- Whether a 150 steps/min shuffle reads well on these legs; the gait pass and the stills decide.
+- Other stations' Meshy spend this week.
 - Whether the at_team gate-import fix (`315c2963d`) is on `dev` when this builds; it is on the at_team branch today.
 - The effort.
