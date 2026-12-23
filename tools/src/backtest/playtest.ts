@@ -18,11 +18,11 @@ import {
   creditBounds,
   maxPicks,
   maxTiers,
-  listedUnit,
   units,
   world,
   type UpgradableUnit,
 } from '@lions/data';
+import { creditCatalogue } from './credit-catalogue';
 import { branchTwoMaxTierLabel } from './pinned-only';
 import { missions } from '@lions/data/content';
 // `tools` importing a pure module out of `packages/app` is the established
@@ -4345,14 +4345,7 @@ for (const [label, got, want] of [
 // What the coin design quotes: the shipped credit catalogue and the campaigns it
 // takes. A report, not a gate -- it moves with every price and every ladder change.
 {
-  let catalogue = 0;
-  const priced = (u: { unlock?: { price?: number }; upgrades?: Record<string, { tiers?: { price?: number }[] }> }): void => {
-    catalogue += u.unlock?.price ?? 0;
-    for (const track of Object.values(u.upgrades ?? {})) for (const tier of track.tiers ?? []) catalogue += tier.price ?? 0;
-  };
-  // What the Stores sell: `listedUnit` leaves the officers out while their switch is off (GH-298).
-  const kdf = Object.values(units).filter((u) => listedUnit(u as Parameters<typeof listedUnit>[0]));
-  for (const u of kdf) priced(u as Parameters<typeof priced>[0]);
+  const catalogue = creditCatalogue();
   const campaignsAt = (per: number): string => (per > 0 ? (catalogue / per).toFixed(2) : 'never');
   console.log(
     `credits: catalogue ${catalogue} credits (shipped KDF JSON), ` +
