@@ -5,7 +5,21 @@ Rifle Squad and Sarim Rifles only. Pictures for the lead; the models are not on 
 Blender stills from the game's camera angle, daylight, not the game's own renderer. Small pictures are at the game's size on a
 2x screen: zoom 2.5 and zoom 1. Each model at its unupgraded look, except the row that names the kit.
 
-## 23 December: boots, headcloth and lying flat (newest)
+## 23 December, evening: one sheet, three questions (newest)
+
+`rest-all-questions.jpg` replaces the four `rest-` pictures below. `fall-rifle-squad-flat.jpg` is one Rifle Squad man's fall into the
+new pose. "Before" is 3f0d5c2dc, "boots only" is a468f29dc, "flat" is 0a9198655. Each question stands alone: a no takes out one commit.
+
+1. **Rifle Squad flat?** Chest 115 to 142 mm up before, now 5 to 6; hips 135 to 163, now 4 to 17. The rifles did not move.
+2. **Sarim man on his back?** Boots and head came down 48 to 114 mm.
+3. **Sarim man face down?** Chest, hips and thighs came down 142 to 238 mm. His rifles moved 85, 35 and 120 mm.
+
+- **The Rifle Squad's outline from above is close, not the same:** hips 0, heads 8 cm, ankles up to 9.5 cm, the right hand 15 to 18 cm.
+- **Known, stays:** the helmet is 12 to 24 mm off the ground on a squad without the upgrade kit; it cannot be seen at play zoom.
+- **Known, stays:** from ground level one sees through two small gaps at the front edge of the Rifle Squad's vest, and the Sarim
+  man's seams at neck and armhole. A small turn of his head and arms does not close them. Neither shows from the play camera.
+
+## 23 December, afternoon: boots, headcloth and lying flat
 
 "Before" is 3f0d5c2dc, the models behind the pictures the lead saw. "After" is a468f29dc.
 
