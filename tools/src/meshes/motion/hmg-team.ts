@@ -128,8 +128,9 @@ function toRest(c: Crew, pose: Pose, man: Man): void {
     if (!n.getName().startsWith(`${man}_`) || n.getName().startsWith(`${man}_death`)) continue;
     const rest = c.rig.rest.get(n)!;
     const cur = pose.get(n)!;
-    // the root keeps the clip's height: the ground step set it
-    const t: V3 = n.getName() === `${man}_root` ? [rest.t[0], cur.t[1], rest.t[2]] : [...rest.t];
+    // The root keeps the clip's height, which the ground step set, a micron up: with the legs back at rest the soles
+    // otherwise land a few femtometres under the ground, and the ground gates read that as below it.
+    const t: V3 = n.getName() === `${man}_root` ? [rest.t[0], cur.t[1] + 1e-6, rest.t[2]] : [...rest.t];
     pose.set(n, { t, r: [...rest.r] as Q, s: cur.s });
   }
 }
@@ -167,7 +168,7 @@ function manned(c: Crew, pose: Pose, at: Standing): number {
   toRest(c, pose, 'hmg_load');
   kneelBody(rig, pose, kneelerOf(rig, 'hmg_load', c.verts));
   lean(c, pose, 'hmg_load_spine', 10 + at.breath);
-  rotateWorld(rig, pose, rig.node('hmg_load_head'), qaxis(Y, deg(-25)));
+  rotateWorld(rig, pose, rig.node('hmg_load_head'), qaxis(Y, deg(-20)));
   const load = c.arms.hmg_load;
   // Both hands rest: the left on the raised knee, the right low beside the box.
   const knee = (s: 'L' | 'R'): V3 => rig.worldOf(rig.node(`hmg_load_shin_${s}`), pose).t;

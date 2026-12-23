@@ -3001,7 +3001,8 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   militia_cell: { standing: ['mil0_root', 'mil1_root'], walking: ['mil0_root', 'mil1_root'] },
   yahalom_squad: { standing: ['yah_a_root', 'yah_b_root'], walking: ['yah_a_root', 'yah_b_root'] },
   rpg_team: { standing: ['rpg_fire_root', 'rpg_load_root'], walking: ['rpg_fire_root', 'rpg_load_root'] },
-  hmg_team: { standing: ['hmg_gun_root', 'hmg_load_root', 'prop'], walking: ['hmg_gun_root', 'hmg_load_root'] },
+  // no kneel clips: the gunner stands to the gun and the loader already kneels (GH-2802 plan section 6)
+  hmg_team: { standing: ['hmg_gun_root', 'hmg_load_root', 'prop'], walking: ['hmg_gun_root', 'hmg_load_root'], clips: ['fire', 'idle', 'move', 'moveFire', 'pinned'] },
   demo_squad: { standing: ['demo_a_root', 'demo_b_root', 'prop'], walking: ['demo_a_root', 'demo_b_root'] },
   manpad_team: { standing: ['mpd_fire_root', 'mpd_spot_root'], walking: ['mpd_fire_root', 'mpd_spotw_root'] },
   at_team: { standing: ['at_fire_root', 'at_spot_root'], walking: ['at_fire_root', 'at_spot_root'] },
