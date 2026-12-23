@@ -7704,7 +7704,7 @@ export class ThreeRenderer implements Renderer {
     // GH-1197 P3: an explosive direct-fire round at a building is matched to the hit that resolves it, which throws
     // masonry from the hit face. Registered whatever the fog: the hit decides what is drawn.
     // GH-3088: how big the burst is comes from the weapon's step (`structure_hits` in `munitions.json`): a round the class
-    // table maps keeps its own size, one it does not (an autocannon, a Kornet, an RPG-7) takes the direct_he row scaled by
+    // table maps keeps its own size, one it does not (a 30 mm cannon, a Kornet, an RPG-7) takes the direct_he row scaled by
     // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
     const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
     if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
@@ -7720,8 +7720,10 @@ export class ThreeRenderer implements Renderer {
         shooter: e.shooter,
         structure: e.structure as number,
         resolveTick: missile ? missileResolveTick(cls, this.structAimDistance(e.structure as number, e.shooter), e.tick) : e.tick,
-        munition: mapped ?? { cls: 'direct_he', splash: direct.reference_splash_tiles * k },
-        ...(mapped === null && k !== 1 ? { dustMul: k } : {}),
+        // The warhead step (k 1) keeps a mapped round's own class row; a lighter step draws the direct_he row at its scale
+        // whether or not the table maps the round (a 40 mm grenade is mapped, and still a 0.03 kg-class burst).
+        munition: k !== 1 || mapped === null ? { cls: 'direct_he', splash: direct.reference_splash_tiles * k } : mapped,
+        ...(k !== 1 ? { dustMul: k } : {}),
         ...(hitStep.burst_min_ticks !== undefined ? { minTicks: hitStep.burst_min_ticks } : {}),
         ...(missile ? { missileFireTick: e.tick } : {}),
       });

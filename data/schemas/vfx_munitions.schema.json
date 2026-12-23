@@ -41,10 +41,10 @@
         "steps": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["small_arms", "autocannon", "warhead"],
+          "required": ["small_arms", "light_he", "warhead"],
           "properties": {
             "small_arms": { "$ref": "#/$defs/hit_step" },
-            "autocannon": { "$ref": "#/$defs/hit_step" },
+            "light_he": { "$ref": "#/$defs/hit_step" },
             "warhead": { "$ref": "#/$defs/hit_step" }
           }
         },
@@ -52,7 +52,7 @@
           "description": "weaponId -> step. Every shipped weapon must be listed (`structure-hit-steps.test.ts`).",
           "type": "object",
           "propertyNames": { "pattern": "^[a-z0-9_]+$" },
-          "additionalProperties": { "enum": ["small_arms", "autocannon", "warhead"] }
+          "additionalProperties": { "enum": ["small_arms", "light_he", "warhead"] }
         }
       }
     }

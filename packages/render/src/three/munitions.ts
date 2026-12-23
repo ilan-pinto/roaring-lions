@@ -90,7 +90,7 @@ export interface MunitionClassRow {
 export type SupportMunitionKind = 'air_strike' | 'mortar_barrage';
 
 /** GH-3088: the three steps a hit on a building is drawn at (`structure_hits` in `munitions.json`). */
-export type StructureHitStepId = 'small_arms' | 'autocannon' | 'warhead';
+export type StructureHitStepId = 'small_arms' | 'light_he' | 'warhead';
 
 export interface StructureHitStep {
   /** A direct round of this step throws masonry and face dust; false draws only `puff`. */

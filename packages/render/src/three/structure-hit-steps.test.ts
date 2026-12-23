@@ -59,9 +59,10 @@ describe('every shipped weapon is on a step (GH-3088)', () => {
     const at = (id: string): string | undefined => (MUNITIONS.structure_hits.weapons as Record<string, string>)[id];
     expect(at('rifles')).toBe('small_arms');
     expect(at('pkm')).toBe('small_arms');
-    expect(at('cannon_30')).toBe('autocannon');
-    expect(at('chain_gun_30')).toBe('autocannon');
-    expect(at('zu23_twin')).toBe('autocannon');
+    expect(at('cannon_30')).toBe('light_he');
+    expect(at('chain_gun_30')).toBe('light_he');
+    expect(at('zu23_twin')).toBe('light_he');
+    expect(at('gl_40')).toBe('light_he');
     expect(at('kornet')).toBe('warhead');
     expect(at('gun_120')).toBe('warhead');
     expect(at('howitzer_155')).toBe('warhead');
@@ -73,20 +74,20 @@ describe('the steps are sized by the cube-root rule (GH-3088)', () => {
     expect(structureHitScale(MUNITIONS.structure_hits.steps.small_arms)).toBe(0);
     expect(structureHitScale(MUNITIONS.structure_hits.steps.warhead)).toBe(1);
     // literal: (0.03 / 1.3) ** (1 / 3) = 0.28470
-    expect(structureHitScale(MUNITIONS.structure_hits.steps.autocannon)).toBeCloseTo(0.2847, 4);
+    expect(structureHitScale(MUNITIONS.structure_hits.steps.light_he)).toBeCloseTo(0.2847, 4);
   });
 
   it('the sizes and how well each is known are the ones written down (a change here is a decision, not a tidy-up)', () => {
     const s = MUNITIONS.structure_hits.steps;
     expect([s.small_arms.w_kg_tnt, s.small_arms.basis]).toEqual([0, 'none']);
-    expect([s.autocannon.w_kg_tnt, s.autocannon.basis, s.autocannon.burst_min_ticks]).toEqual([0.03, 'estimate', 10]);
+    expect([s.light_he.w_kg_tnt, s.light_he.basis, s.light_he.burst_min_ticks]).toEqual([0.03, 'estimate', 10]);
     expect([s.warhead.w_kg_tnt, s.warhead.basis]).toEqual([1.3, 'derived']);
   });
 
   it('a table whose warhead is a thousandth the size draws the same step as a thousand times smaller across (cbrt, not linear)', () => {
     const t = JSON.parse(JSON.stringify(MUNITIONS)) as MunitionsTable;
-    t.structure_hits.steps.autocannon.w_kg_tnt = t.structure_hits.steps.warhead.w_kg_tnt / 1000;
-    expect(structureHitScale(t.structure_hits.steps.autocannon, t)).toBeCloseTo(0.1, 6);
+    t.structure_hits.steps.light_he.w_kg_tnt = t.structure_hits.steps.warhead.w_kg_tnt / 1000;
+    expect(structureHitScale(t.structure_hits.steps.light_he, t)).toBeCloseTo(0.1, 6);
   });
 
   it('every small-arms step carries the puff the renderer draws at the face', () => {
