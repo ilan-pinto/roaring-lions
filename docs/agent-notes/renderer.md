@@ -974,3 +974,13 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
 - **Measured** (15 Dec 2026, M5 Pro, ANGLE Metal, 1280x720 DPR 1, `high`, 1-minute load 17-18): the 65 checkpoint's timed frames
   compiled 0 programs (before: `render#7 +2` debris, `render#151 +2` rings); the blast pools' warm is 4 programs (p60-p63 in the
   trace) and 1.6 ms of main thread at the first frame.
+
+## An open building (GH-1868)
+
+- A type of two storeys or more whose mesh has NO horizontal deck is **open** (`topFloorLevel`'s `open`). Only the field camp is: sandbags, a
+  tent and a mast round a yard (`tools/src/cut_rim_floors.test.ts` pins that it is the only one).
+- Its garrison is drawn on the ground at the sim's position, held or selected, with the ring at their feet. It gets no floor cap, and no cut
+  takes its tent and mast: there is no roof to look under. The volumes of a cut beside it still work on its neighbours.
+- **Drawing only.** The sim still puts the garrison's eye one level up (`floors` 2), so the men see and shoot from there.
+- Two or more squads in it stand on one spot, as they always did with nothing selected: stations are placed only while a building is cut.
+- A re-export that adds a deck ends all of this by itself, and turns that test red.

@@ -101,14 +101,17 @@ describe('topFloorLevel: where the top occupied floor stands (the garrison roof 
       expect(topFloorLevel(hall, null, 0, 1, 0.3).floor).toBe(0);
       for (const bad of [0, 1, -0.2, 1.5, NaN]) expect(topFloorLevel(hall, null, 0, 2, bad).floor, String(bad)).toBeCloseTo(0.44, 2);
     });
-    it('reads the highest vertex when the mesh has no deck at all (the camp)', () => {
-      // Two vertical walls 4 t x 4 t, 1.3 t high, and not one horizontal triangle: a footprint, a highest vertex, no slab.
-      const camp = [0, 0, 0, 4, 0, 0, 4, 1.3, 0, 0, 0, 0, 0, 0, 4, 0, 1.3, 4];
-      const lv = topFloorLevel(camp, null, 0, 2, 0.4);
-      expect(lv.floor).toBeCloseTo(0.52, 5);
-      expect(lv.ceiling).toBe(Infinity);
-      expect(topFloorLevel(camp, null, 0, 2).floor).toBeCloseTo(0.65, 5);
-    });
+  });
+  it('a mesh with no deck at all (the camp) has no upper floor: its garrison stands on the ground, whatever `floors` or a share says (GH-1868)', () => {
+    // Two vertical walls 4 t x 4 t, 1.3 t high, and not one horizontal triangle: a footprint, a highest vertex, no slab.
+    const camp = [0, 0, 0, 4, 0, 0, 4, 1.3, 0, 0, 0, 0, 0, 0, 4, 0, 1.3, 4];
+    for (const [floors, share] of [[2, undefined], [2, 0.4], [3, undefined]] as const) {
+      expect(topFloorLevel(camp, null, 0, floors, share)).toEqual({ floor: 0, ceiling: Infinity, modelled: true, open: true });
+    }
+    // One deck anywhere and it is a roofed building again; a one-storey type is never asked.
+    expect(topFloorLevel([...camp, ...slab(1.2, 4, 4, false)], null, 0, 2)).toMatchObject({ open: false, modelled: false });
+    expect(topFloorLevel(camp, null, 0, 1).open).toBe(false);
+    expect(topFloorLevel(house, null, 0, 2).open).toBe(false);
   });
   it('modelled: true where the mesh has a slab at the top floor (the house), false on the fallback (the apartment deck, a lone roof)', () => {
     expect(topFloorLevel(house, null, 0, 2).modelled).toBe(true);
