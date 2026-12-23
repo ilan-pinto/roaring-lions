@@ -47,7 +47,7 @@ JPEG_QUALITY = 95
 
 # team frame, glTF metres: +X forward, +Y up, +Z anatomical right
 #: the binoculars at rest, from their man's root: the eyepieces' middle, on his chest under the strap
-BINOS_HUNG_AT = (0.18, 1.30, -0.033)
+BINOS_HUNG_AT = (0.175, 1.38, -0.133)
 #: their frame turned so the barrels hang down, the side that was up facing forward
 BINOS_HUNG = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
 
@@ -86,12 +86,18 @@ def place_kit(g, parts):
     with open(os.path.join(parts, "points.json")) as fh:
         points = json.load(fh)
     names = [j["nodes"][k]["name"] for k in j["skins"][0]["joints"]]
+    face = next(m for m in j["meshes"] if m["name"] == "face")["primitives"][0]["attributes"]
+    skinned = g.acc(face["JOINTS_0"])[:, 0].astype(int)
+    seen = g.acc(face["POSITION"]).astype(float)
     root = {}
     for man in MEN.values():
-        world = hb.world_matrix(j, hb.node_index(j, f"{man}_root"))
-        if not np.allclose(world[:3, :3], np.eye(3), atol=1e-6):
-            raise SystemExit(f"{man}: his root is turned at rest, the parts' frames assume it is not")
-        root[man] = world[:3, 3] * np.array([1.0, 0.0, 1.0])
+        # the parts are written in the team's frame (+X ahead of a man, +Z his right); the base's root BONE is turned half
+        # round at rest, which the joints added below take up, so what must hold is that the man himself faces +X
+        head = hb.world_matrix(j, hb.node_index(j, f"{man}_head"))[:3, 3]
+        ahead = seen[skinned == names.index(f"{man}_head")][:, 0].mean() - head[0]
+        if not ahead > 0.0:
+            raise SystemExit(f"{man}: his face is {ahead:.3f} m ahead of his head joint, the parts' frames assume he faces +X")
+        root[man] = hb.world_matrix(j, hb.node_index(j, f"{man}_root"))[:3, 3] * np.array([1.0, 0.0, 1.0])
 
     hung = root["obs_spot"] + np.array(BINOS_HUNG_AT)
     socket = root["obs_radio"] + np.array(points["radio"]["socket"])

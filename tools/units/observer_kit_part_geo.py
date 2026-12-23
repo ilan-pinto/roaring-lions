@@ -111,12 +111,15 @@ def bridge():
 NECK_Y = 0.033
 STRAP_PATH = ((-0.085, 0.000, 1.478), (-0.062, 0.072, 1.476), (-0.012, 0.097, 1.468), (0.042, 0.087, 1.440),
               (0.090, 0.062, 1.390), (0.130, 0.030, 1.305))
+#: how far toward his left (+y) and up (+z) each point of the path goes from there: the glasses hang on the LEFT of his
+#: chest, where his rifle at the low ready does not run through them (`observer_team_build.BINOS_HUNG_AT`)
+STRAP_HUNG_SHIFT = ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.02, 0.0), (0.06, 0.03), (0.10, 0.08))
 
 
 def strap():
     t = []
     for s in (-1, 1):
-        points = [(x, NECK_Y + s * y, z) for x, y, z in STRAP_PATH]
+        points = [(x, NECK_Y + s * y + left, z + up) for (x, y, z), (left, up) in zip(STRAP_PATH, STRAP_HUNG_SHIFT)]
         t += ribbon(points, [(0.0, 1.0, 0.0)] * len(points), 0.010, 0.003, "strap")
     return t
 

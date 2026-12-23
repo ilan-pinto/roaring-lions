@@ -78,6 +78,9 @@ export interface MotionTeam {
   /** Steps a second, for a walk `targetCadence` does not describe: men under a heavy load take short quick steps
    *  (hmg_team, GH-2802 plan section 6). The speed is the data's either way. */
   readonly cadence?: number;
+  /** The swinging ankle's lift at mid-swing, m, where `gaitShape`'s folds this team's knee further than its source
+   *  figure's own walk opens it (observer_team, GH-2803). */
+  readonly swingLift?: number;
   /** Draw the team as separate men (`extras.rl_figures[].squad`). Defaults to
    *  `formation`. Needs every figure listed, and a team with a shared `prop`
    *  bone cannot be split per figure, so it stays one player. */
@@ -256,7 +259,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
       { prefix: 'obs_spot', weapon: 'rifle', recoil: null, kneels: true, slot: [0.3, 0.4] },
       { prefix: 'obs_radio', weapon: 'rifle', kneels: true, slot: [-0.35, -0.45] },
     ],
-    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.8, sling: true, cadence: 3.0,
+    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.8, sling: true, cadence: 3.0, swingLift: 0.14,
     fireKneels: true,
     observer: { spot: 'obs_spot', radio: 'obs_radio', right: 'L', eyeY: 1.59 },
   },

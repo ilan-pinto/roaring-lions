@@ -191,7 +191,8 @@ describe('the kit shares one tile, and points.json matches its bytes', () => {
     expect(p.binoculars.barrels.length).toBe(2);
     const glass = part(binos(), 'binos__charge').points;
     for (const barrel of p.binoculars.barrels) {
-      expect(barrel.points.length, 'vertices of a barrel').toBeGreaterThan(20);
+      // the approved barrel has six sides: twelve corners (the plan's "over 20 vertices" counts them as exported, split by face: G8)
+      expect(barrel.points.length, 'corners of a barrel').toBe(12);
       for (const q of barrel.points) expect(Math.min(...glass.map((g) => Math.hypot(g[0] - q[0], g[1] - q[1], g[2] - q[2]))), 'on the part').toBeLessThan(1e-4);
     }
     for (const e of p.binoculars.eyepieces) near(e[0], 0, 0.001, 'an eyepiece');

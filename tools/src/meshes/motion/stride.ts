@@ -198,7 +198,7 @@ export function applyStride(doc: Document, id: string, spec: MotionTeam): string
       }
       if ((spec.strideMode ?? 'replant') === 'replant') {
         const before = plantedSpeed(rig, tracks0, feet);
-        const r = replantFigure(doc, anim, prefix, want, gaitShape(v));
+        const r = replantFigure(doc, anim, prefix, want, { ...gaitShape(v), ...(spec.swingLift !== undefined ? { lift: spec.swingLift } : {}) });
         const after = plantedSpeed(new Rig(doc), tracksOf(anim), feetOf(new Rig(doc), prefix));
         lines.push(
           `replant ${prefix} ${anim.getName()}: planted ${before.toFixed(2)} -> ${after.toFixed(2)} m/s (want ${want.toFixed(2)}), ` +

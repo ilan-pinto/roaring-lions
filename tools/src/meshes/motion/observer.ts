@@ -9,14 +9,14 @@
  *    `kneel` and `fire`, riding his head, and through `kneelIn` / `kneelOut` on the aim's own timing;
  *  - **hangs his rifle** muzzle-down on his chest in every halted clip, swung about its butt by the least angle that
  *    clears his legs and the ground (`motion/spotter.ts`'s rule); in `pinned` his right fist is on its grip;
- *  - keeps the rifle at the low ready in `moveFire` too: he never shoulders it;
+ *  - keeps the rifle at the low ready in `moveFire` too (`move`'s upper body): he never shoulders it;
  *  - sweeps his head over the `kneel` loop.
  *
  * The radio man (`${radio}`) keeps the base's hold and kneel. This step turns him side-on in `idle`, so the set shows
  * behind his back (and squares him up through `kneelIn`, turns him again through `kneelOut`), leans him into the walk under the set's weight and sways the whip at the stride's rate.
  */
 import type { Document, Node } from '@gltf-transform/core';
-import { heldBones, holdFrame, type HoldContext } from './apply-hold';
+import { heldBones, type HoldContext } from './apply-hold';
 import { writeTrack } from './edit';
 import { rlElbowHinge, twoBoneIK } from './hold';
 import { transitionAim } from './kneel';
@@ -42,10 +42,19 @@ const HUNG = ['idle', 'kneel', 'fire', 'pinned'];
 const HEAD_SWEEP_DEG = 20;
 const LEAN_DEG = { spot: 2, radio: 5 };
 const WHIP_SWAY_DEG = 4;
+/** How much wider than the Spike spotter's the glasses' way up bows out from the chest: without it the elbow folds past
+ *  what the militia's own does. */
+const RAISE_BOW = 3 * SPOT_RAISE_BOW;
+/** ...and dips under the straight line, m. */
+const RAISE_DIP = 0.05;
+/** The share of the glasses' rise over which the arms pass from the rifle hold to the glasses' solve. */
+const EASE_W = 0.4;
 /** How far the radio man stands turned from his facing in `idle`, deg: the set shows behind him. */
 const SIDE_ON_DEG = 90;
 /** The hung rifle's middle, from the spine joint at rest (m): in front of his right chest. */
-const HANG_AT: V3 = [0.2, 0.17, 0.09];
+const HANG_AT: V3 = [0.2, 0.07, 0.09];
+/** ...and in `pinned`, where his fist is on the grip: lower, or the arm folds past what the militia's own does. */
+const PINNED_HANG_DROP = 0.05;
 /** The fists' stations on a barrel: along it (share of half-length, + toward the eyepieces) and round it (degrees from
  *  under it toward its outer side). */
 const ALONG = [-0.7, -0.35, 0, 0.3] as const;
@@ -156,13 +165,18 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
   const fistHere = (pose: Pose, who: 'right' | 'left'): V3 => apply(rig.worldOf(arms[who].fo, pose), apply(invert(rig.restWorld.get(arms[who].fo)!), fist[who]));
   const gripLocal = apply(invert(rig.worldOf(weapon, pose0)), fistHere(pose0, 'right'));
 
+  // he never shoulders it: `moveFire` is `move` above the hips (read before this step rewrites `move`)
+  const stride = doc.getRoot().listAnimations().find((a) => a.getName() === 'move');
+  if (!stride) throw new Error(`${id}: no move`);
+  const moveTracks = tracksOf(stride);
+  const [m0, m1] = clipRange(moveTracks);
+  const cycle = m1 - m0;
+  const upper = [...heldBones(spec.spot).map((b) => rig.node(b)), weapon];
+
   const lines = [`observer ${spec.spot}: glasses ${glass.length} verts, raised eyepieces at (${eye.map((x) => x.toFixed(3)).join(', ')}); rifle ${gunPts.length} verts`];
   const radioRoot = R('root');
   const ant = R('ant');
   const radioSpine = R('spine');
-  const stride = doc.getRoot().listAnimations().find((a) => a.getName() === 'move')!;
-  const [m0, m1] = clipRange(tracksOf(stride));
-  const cycle = m1 - m0;
 
   for (const anim of doc.getRoot().listAnimations()) {
     const name = anim.getName();
@@ -183,8 +197,10 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
 
     const poses = times.map((t) => {
       const pose = rig.sample(tracks, t);
-      // he never shoulders it: moveFire is held at the low ready, as move is
-      if (name === 'moveFire') holdFrame(rig, pose, hold, 0);
+      if (name === 'moveFire') {
+        const walk = rig.sample(moveTracks, m0 + ((t - t0) % cycle));
+        for (const n of upper) pose.set(n, walk.get(n) ?? rig.rest.get(n)!);
+      }
       if (walking) {
         for (const [bone, deg_] of [[spine, LEAN_DEG.spot], [radioSpine, LEAN_DEG.radio]] as const) turnWorld(rig, pose, bone, qaxis([0, 0, 1], -deg(deg_)));
       }
@@ -200,7 +216,8 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
       return norm([f[0], 0, f[2]]);
     };
     const swing = (pose: Pose, dirDeg: number): { theta: number; k: V3; pivot: V3; base: Xf } => {
-      const base = hungAt(pose);
+      const low = hungAt(pose);
+      const base: Xf = name === 'pinned' ? { ...low, t: add(low.t, [0, -PINNED_HANG_DROP, 0]) } : low;
       const pivot = apply(base, buttLocal);
       const X = qrot(base.r, boreLocal);
       const fwd = fwdOf(pose);
@@ -281,10 +298,22 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
       const pole = (who: 'right' | 'left', fwdK: number): V3 => norm(add(add([0, -0.6, 0], scale(leftW, who === 'right' ? -1 : 1)), scale(fwd, fwdK)));
       const solve = (who: 'right' | 'left', target: V3, p: V3): number => twoBoneIK(rig, pose, arms[who].up, arms[who].fo, fist[who], target, p, true, hinge[arms[who].up.getName()]);
       if (w > 0) {
-        const bow = scale(fwd, SPOT_RAISE_BOW * Math.sin(Math.PI * w));
+        const arc = Math.sin(Math.PI * w);
+        const bow = add(scale(fwd, RAISE_BOW * arc), [0, -RAISE_DIP * arc, 0]);
         for (const who of ['right', 'left'] as const) {
           const from = fistHere(pose, who);
-          miss = Math.max(miss, solve(who, add(lerp3(from, fistOn(g, who, station.get(who)!), w), bow), pole(who, 0)));
+          const joints = [arms[who].up, arms[who].fo];
+          const was = joints.map((n) => pose.get(n) ?? rig.rest.get(n)!);
+          const err = solve(who, add(lerp3(from, fistOn(g, who, station.get(who)!), w), bow), pole(who, 0));
+          if (w >= EASE_W) miss = Math.max(miss, err);
+          // the solver's elbow direction is not the hold's: ease into it, or the arm snaps on the first key of the rise
+          else {
+            const k = smoothstep(w / EASE_W);
+            joints.forEach((n, j) => {
+              const now = pose.get(n)!;
+              pose.set(n, { t: lerp3(was[j].t, now.t, k), r: qslerp(was[j].r, now.r, k), s: now.s });
+            });
+          }
         }
       } else if (name === 'pinned') {
         solve('right', apply(rig.worldOf(weapon, pose), gripLocal), pole('right', 0.2));
