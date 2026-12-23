@@ -1,0 +1,24 @@
+// Scratch. The old and the new flowfield.ts on the same 96x96 map (Long Crest) and the same goals, foot column null, in each engine.
+import { createRequire } from 'node:module';
+const { build } = createRequire(import.meta.url)('~/dev/rl-epoch-new/node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js') as { build: (o: object) => Promise<{ outputFiles: { text: string }[] }> };
+import { readFileSync } from 'node:fs';
+import { chromium, firefox, webkit } from 'playwright';
+import { Sim } from '@lions/sim';
+import { parseMap, applyTerrain } from '@lions/data';
+import { maps } from '@lions/data/content';
+const [OLD, NEW] = process.argv.slice(2) as [string, string];
+const js = async (f: string, name: string): Promise<string> => (await build({ entryPoints: [f], bundle: true, format: 'iife', globalName: name, write: false })).outputFiles[0]!.text;
+const code = [await js(OLD, 'FOLD'), await js(NEW, 'FNEW')];
+const map = parseMap(maps.long_crest as never); const sim = new Sim({ seed: 1, width: map.width, height: map.height, capacity: 1 }); applyTerrain(map, sim);
+const w = map.width, h = map.height, blocked = Array.from(sim.blocked), elevation = Array.from(sim.elevation);
+const goals: number[] = []; for (let i = 0; goals.length < 134; i = (i + 7919) % (w * h)) if (blocked[i] === 0) goals.push(i);
+const body = `(() => { const b = Uint8Array.from(D.blocked), e = Uint8Array.from(D.elevation), out = { old: [], new: [] }, f = { old: new FOLD.FlowField(D.w, D.h), new: new FNEW.FlowField(D.w, D.h) }; let same = true;
+  for (let r = 0; r < 14; r++) for (const k of r % 2 ? ['old', 'new'] : ['new', 'old']) { const t0 = performance.now(); for (const g of D.goals) f[k].compute(b, e, g % D.w, (g / D.w) | 0); const ms = performance.now() - t0; if (r >= 4) out[k].push(ms / D.goals.length * 1000); }
+  for (let i = 0; i < f.old.cost.length; i++) if (f.old.cost[i] !== f.new.cost[i]) same = false;
+  const m = (a) => a.sort((x, y) => x - y)[a.length >> 1]; return { old: Math.round(m(out.old)), new: Math.round(m(out.new)), spread: [out.old[0], out.old.at(-1), out.new[0], out.new.at(-1)].map(Math.round), same }; })()`;
+const D = JSON.stringify({ w, h, blocked, elevation, goals });
+console.log('node', process.version, JSON.stringify((0, eval)(`${code[0]}\n${code[1]}\nvar D = ${D};\n${body}`.replaceAll('var FOLD', 'globalThis.FOLD').replaceAll('var FNEW', 'globalThis.FNEW'))));
+for (const [n, t] of [['chromium', chromium], ['firefox', firefox], ['webkit', webkit]] as const) {
+  const br = await t.launch(); try { const p = await br.newPage(); await p.addScriptTag({ content: code[0]! }); await p.addScriptTag({ content: code[1]! }); await p.addScriptTag({ content: `var D = ${D};` }); console.log(n, br.version(), JSON.stringify(await p.evaluate(body))); } catch (x) { console.log(n, 'ERROR', String(x).slice(0, 200)); } finally { await br.close(); }
+}
+void readFileSync; process.exit(0);

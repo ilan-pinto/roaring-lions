@@ -1,0 +1,138 @@
+// Report-only. ms per sim tick, raw samples, on (a) a versus room's world topped up to N units, (b) a mission played by its own plan.
+// One arm per process; the same file is copied into both trees. `Sim.prototype.tick` is wrapped, so nothing else is timed.
+//   npx tsx src/perf/zz-tick.ts versus <map> <units> <seed> <warmup> <ticks> [mags|repair]
+// Combined branch only: `mags` gives every weapon a magazine of 10000 (never dry); `repair` orders four engineer squads onto damaged hulls.
+//   npx tsx src/perf/zz-tick.ts mission mina_sahil_2_clearance <seed>
+import { writeFileSync } from 'node:fs';
+import { FlowField, Sim, fx } from '@lions/sim';
+import { units as unitData } from '@lions/data';
+import { computeFog } from '../../../packages/render/src/three/fog';
+import { maps } from '@lions/data/content';
+void maps;
+const [mode, id, ...n] = process.argv.slice(2);
+const samples: number[] = [];
+let last: Sim | null = null;
+const kinds = new Map<string, number>();
+const fires: number[] = [];
+const livingAt: number[] = [];
+const fieldsAt: number[] = [];
+const fieldMsAt: number[] = [];
+let tf = 0;
+let tfMs = 0;
+const orig = Sim.prototype.tick;
+let on = false;
+const SLOW = Number(process.env['SLOW'] ?? 0); // ms of planted extra work a tick: the check that this bench can see 5%
+let fieldMs = 0;
+let fields = 0;
+Sim.prototype.tick = function (this: Sim) {
+  last = this;
+  const t0 = performance.now();
+  const ev = orig.call(this);
+  if (SLOW > 0) { const until = performance.now() + SLOW; while (performance.now() < until) { /* the planted slowdown */ } }
+  const dt = performance.now() - t0;
+  if (on) { samples.push(dt); let f = 0; for (const e of ev) if (e.kind === 'fire') f++; fires.push(f); livingAt.push(alive(this)); fieldsAt.push(tf); fieldMsAt.push(+tfMs.toFixed(3)); }
+  if (on) for (const [k, v] of cur) { const l = phase.get(k) ?? []; l[samples.length - 1] = +v.toFixed(4); phase.set(k, l); }
+  cur.clear();
+  tf = 0;
+  tfMs = 0;
+  for (const e of ev) kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
+  return ev;
+};
+const compute = FlowField.prototype.compute;
+if (process.env['FIELDS']) FlowField.prototype.compute = function (this: FlowField, ...a: Parameters<typeof compute>) { const t0 = performance.now(); const r = compute.apply(this, a); tf++; tfMs += performance.now() - t0; if (last?.tickCount === 400) { fieldMs += performance.now() - t0; fields++; } return r; } as typeof compute;
+// PHASES=1: the time in each step of the tick (the prototype's own step* methods, outermost only), a tick at a time.
+const phase = new Map<string, number[]>();
+const cur = new Map<string, number>();
+if (process.env['PHASES']) {
+  let depth = 0;
+  const proto = Sim.prototype as unknown as Record<string, unknown>;
+  for (const name of Object.getOwnPropertyNames(Sim.prototype)) {
+    if (!/^step[A-Z]/.test(name) || typeof proto[name] !== 'function') continue;
+    const f = proto[name] as (...a: unknown[]) => unknown;
+    proto[name] = function (this: Sim, ...a: unknown[]) { if (depth > 0) return f.apply(this, a); depth++; const t0 = performance.now(); try { return f.apply(this, a); } finally { depth--; cur.set(name, (cur.get(name) ?? 0) + performance.now() - t0); } };
+  }
+}
+const alive = (s: Sim): number => { let c = 0; for (let i = 0; i < s.entityCount; i++) c += s.state.alive[i] === 1 ? 1 : 0; return c; };
+const q = (xs: number[], p: number): number => xs[Math.min(xs.length - 1, Math.floor(p * xs.length))];
+let startLiving = 0;
+const fogMs: number[] = [];
+const living: number[] = [];
+let repairOrders = 0;
+if (mode === 'versus') {
+  const [units, seed, warmup, ticks] = n.map(Number);
+  const rules = n[4] === 'repair';
+  const mags = n[4] === 'mags';
+  if (mags) {
+    const probe = new Sim({ seed: 1, width: 8, height: 8, capacity: 1 });
+    let armed = 0;
+    for (const u of Object.values(unitData) as { weapons?: { magazine?: number }[] }[]) {
+      for (const g of u.weapons ?? []) g.magazine = 10000;
+      // A kamikaze takes no magazine: the sim refuses the type, so it keeps its data.
+      try { probe.addUnitType(u as never); armed++; } catch { for (const g of u.weapons ?? []) delete g.magazine; }
+    }
+    console.log(`magazines on ${armed} types`);
+  }
+  const { roomConfig, order, livingOf, layoutOf } = await import('../backtest/versus-probe');
+  const { buildMatchWorld, matchTick } = await import('../../../packages/app/src/net/match-world');
+  const arr = ['kdf', 'sarim'] as const;
+  const w = buildMatchWorld(roomConfig(id as never, arr, seed));
+  const { sideOfEnd } = layoutOf(arr);
+  // Top up with copies of each side's own room force, on open tiles in rings round its anchor.
+  const kindsOf = ([0, 1] as const).map((s) => w.bySide[s].map((e) => w.sim.state.typeIdx[e]));
+  const { ringTiles } = await import('./three-units') as unknown as { ringTiles?: (s: Sim, x: number, y: number, t: Set<number>) => Generator<[number, number]> };
+  if (ringTiles === undefined) throw new Error('three-units exports no ringTiles');
+  const taken = new Set<number>();
+  const rings = ([0, 1] as const).map((s) => { const [x, y] = w.anchors[w.endOfSide[s]]; return ringTiles(w.sim, Math.floor(x), Math.floor(y), taken); });
+  const k = [0, 0];
+  const demoT = w.typeOf.get('demo_squad');
+  if (demoT === undefined) throw new Error('no demo_squad in the room roster');
+  const engineers: number[] = [];
+  for (let e = 0; e < 4; e++) { const at = rings[0].next(); if (at.done) throw new Error('no tile'); engineers.push(w.sim.spawn(demoT, 0, fx.from(at.value[0] + 0.5), fx.from(at.value[1] + 0.5))); }
+  if (rules) {
+    // The room strips the repair block (GH-10 S3); put the shipped one back on the built type.
+    const probe = new Sim({ seed: 1, width: 8, height: 8, capacity: 1 });
+    const t = probe.unitTypes[probe.addUnitType((unitData as unknown as Record<string, never>)['demo_squad'])] as unknown as { repair?: unknown };
+    if (!t.repair) throw new Error('the shipped demo_squad has no repair block here: not the combined branch');
+    (w.sim.unitTypes[demoT] as unknown as { repair: unknown }).repair = t.repair;
+  }
+  const sight = w.sim.unitTypes.map((t) => t.sight / 65536);
+  let fog: Uint8Array = new Uint8Array(w.sim.width * w.sim.height);
+  const low = (x: number, y: number): boolean => { const b = w.sim.structureAt(x, y); return b >= 0 && w.sim.structureTypes[w.sim.structures.typeIdx[b]].lowProfile; };
+  const st = w.sim.state;
+  while (w.sim.entityCount < units) {
+    const s = (w.sim.entityCount % 2) as 0 | 1;
+    const at = rings[s].next();
+    if (at.done) throw new Error('no open tile left');
+    w.sim.spawn(kindsOf[s][k[s]++ % kindsOf[s].length], s, fx.from(at.value[0] + 0.5), fx.from(at.value[1] + 0.5));
+  }
+  for (let t = 0; t < warmup + ticks; t++) {
+    if (t % 400 === 0) order(w.sim, (s) => (process.env['ONE_SIDE'] && s === 1 && t > 0 ? [] : livingOf(w.sim, s)), sideOfEnd);
+    if (t === warmup) { on = true; startLiving = alive(w.sim); }
+    if (rules && t % 100 === 50) {
+      const hurt = livingOf(w.sim, 0).filter((i) => st.mobilityKilled[i] === 1 || st.hp[i] < w.sim.unitTypes[st.typeIdx[i]].hp * 0.8);
+      const hulls = hurt.filter((i) => w.sim.unitTypes[st.typeIdx[i]].moveDomain === 1);
+      engineers.forEach((e, j) => { if (st.alive[e] === 1 && hulls.length > 0) { w.sim.queueCommand({ kind: 'repair', ids: [e], target: hulls[j % hulls.length] } as never); repairOrders++; } });
+    }
+    matchTick(w);
+    if (on && t % 4 === 0) {
+      const t0 = performance.now();
+      fog = computeFog(fog, { width: w.sim.width, height: w.sim.height, entityCount: w.sim.entityCount, alive: st.alive, side: st.side, typeIdx: st.typeIdx, posX: st.posX, posY: st.posY, sightByType: sight, blocked: w.sim.blocked, isLowProfile: low, relief: { elevation: w.sim.elevation, eyeHeight: 1, blockRise: 2 }, viewerSide: 0, extraObservers: undefined } as never);
+      fogMs.push(performance.now() - t0);
+    }
+    if ((t + 1 - warmup) % 500 === 0) living.push(alive(w.sim));
+  }
+} else {
+  const { run, setSweep } = await import('../backtest/playtest-run');
+  const { ms2Plan } = await import('../backtest/plans/mina_sahil_2');
+  setSweep(Number(n[0]), true);
+  on = true;
+  run(id as never, ms2Plan, {}, 'victory', id);
+  samples.splice(0, 200);
+}
+const st0 = (last as unknown as { repairLive?: boolean; storesLive?: boolean });
+const s = last as unknown as Sim;
+const sorted = [...samples].sort((a, b) => a - b);
+const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+console.log('RESULT ' + JSON.stringify({ mode, id, n, tick400: fields ? { fieldMs: +fieldMs.toFixed(1), fields } : undefined, ticks: samples.length, median: +q(sorted, 0.5).toFixed(4), p95: +q(sorted, 0.95).toFixed(4), mean: +mean.toFixed(4), max: +sorted[sorted.length - 1].toFixed(2), repairOrders, live: { repair: st0.repairLive ?? null, stores: st0.storesLive ?? null }, fog: fogMs.length ? { median: +q([...fogMs].sort((a, b) => a - b), 0.5).toFixed(4), p95: +q([...fogMs].sort((a, b) => a - b), 0.95).toFixed(4) } : null, living, startLiving, endLiving: alive(s), spawned: s.entityCount, tick: s.tickCount, hash: String(s.hash()), kinds: Object.fromEntries([...kinds].sort()) }));
+if (process.env['OUT']) writeFileSync(process.env['OUT'], JSON.stringify({ samples, fires, fogMs, living, livingAt, fieldsAt, fieldMsAt, phase: Object.fromEntries(phase) }));
+process.exit(0);
