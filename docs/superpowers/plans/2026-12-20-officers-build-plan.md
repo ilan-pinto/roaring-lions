@@ -459,6 +459,10 @@ runs `pnpm factory:verify`, which picks gates from the changed paths (`tools/fac
 - **Paths:** `data/missions/*.json` `officer_slots` and `officer_at`, wave by wave (D10); the Sarim observer and
   Rif raid-leader `tag_killed` rows with the labels from `names.md` §4 (≤ 48 characters, `HOLD FOR LEAD: copy`);
   `(officer:<id>)` playtest lines; each mission's passive control with each officer, expected DEFEAT.
+- **Where she starts:** behind the men, not beside the first group in (GH-2849's measurement). The rule and a checked tile
+  for each of the 31 missions are in `tools/src/officer_starts.test.ts`. For a mission given its slot, copy its `PLANNED`
+  tile onto the map as a marker, name that in `officer_at`, and delete the row; `DEFAULT` rows need no marker. If the
+  mission's force, front or layout has changed since, the test says so and the tile is chosen again.
 - **Gates:** `validate:data`, `pnpm playtest`, sim-epoch test.
 - **Hash:** golden no. **Epoch:** fingerprint moves (missions are content); the epoch stays unless the lead reads
   a slot as a play change for mid-mission saves (no older build could field one, so no older save differs).
