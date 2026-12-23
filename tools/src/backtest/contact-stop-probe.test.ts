@@ -24,7 +24,7 @@ const acceptStop = (sim: Sim, id: number): void => {
   if (p > 128 && p < 255) sim.state.sepThru[id] = 248;
 };
 
-function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; walled?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean } = {}) {
+function watched(goalX: number, opts: { speed?: number; moverX?: number; disable?: boolean; walled?: boolean; ticks?: number; parkedFacing?: number; parkedSide?: number; staged?: boolean; firing?: (t: number) => boolean; reorderAt?: number } = {}) {
   const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
   const mover = sim.addUnitType(hull('probe_mover', opts.speed ?? 3));
   const parked = sim.addUnitType(hull('probe_parked', 3));
@@ -36,8 +36,15 @@ function watched(goalX: number, opts: { speed?: number; moverX?: number; disable
   sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX), y: fx.from(16) });
   for (let t = 0; t < (opts.ticks ?? 400); t++) {
     if (opts.staged === true) acceptStop(sim, a);
+    if (t === opts.reorderAt) sim.queueCommand({ kind: 'move', ids: [a], x: fx.from(goalX - 1), y: fx.from(16) });
     sim.tick();
     if (opts.disable === true && t === 0) sim.state.mobilityKilled[a] = 1;
+    if (opts.firing !== undefined) {
+      // The fixtures carry no weapon: the two columns that say "halted to fire" are written for the probe to read.
+      const c = sim as unknown as { attackMove: Uint8Array; engaging: Uint8Array };
+      c.attackMove[a] = opts.firing(t) ? 1 : 0;
+      c.engaging[a] = opts.firing(t) ? 1 : 0;
+    }
     tracker.sample();
   }
   return tracker;
@@ -96,6 +103,31 @@ describe('ContactTracker (GH-2962)', () => {
 
   it('an order standing still for 10 s beside a stationary hull is one stall, counted once', () => {
     const t = watched(24, { speed: 0, moverX: 11.5, ticks: 600 });
+    expect(t.stalls).toMatchObject([{ unit: 'probe_mover', why: 'other' }]);
+  });
+
+  it('a vehicle halted to fire is not stalled, however long it stands', () => {
+    expect(watched(24, { speed: 0, moverX: 11.5, ticks: 600, firing: () => true }).stalls).toEqual([]);
+  });
+
+  it('time halted to fire does not count: 20 s of firing and then under 10 s of standing is not a stall', () => {
+    expect(watched(24, { speed: 0, moverX: 11.5, ticks: 550, firing: (t) => t < 400 }).stalls).toEqual([]);
+  });
+
+  // Traced on umm_zeitoun_4, seed 8: an Eitan halted to fire for 9 s, then given a plain move and held one second.
+  // Counted whole, the 10 s ran out under the new order and read "other".
+  it('9 s of firing, then a new order and a short hold, is not a stall', () => {
+    expect(watched(24, { speed: 0, moverX: 11.5, ticks: 220, firing: (t) => t < 180, reorderAt: 180 }).stalls).toEqual([]);
+  });
+
+  it('a new order does not restart the count: a vehicle ordered again while stuck is still a stall', () => {
+    const t = watched(24, { speed: 0, moverX: 11.5, ticks: 230, reorderAt: 100 });
+    expect(t.stalls).toMatchObject([{ unit: 'probe_mover', why: 'other' }]);
+  });
+
+  it('firing does not forgive the standing either: stuck between bursts, the quiet time adds up to a stall', () => {
+    // 5 s firing, 5 s quiet, in turn: no quiet spell is 10 s long, the three of them are 15 s.
+    const t = watched(24, { speed: 0, moverX: 11.5, ticks: 600, firing: (k) => Math.floor(k / 100) % 2 === 0 });
     expect(t.stalls).toMatchObject([{ unit: 'probe_mover', why: 'other' }]);
   });
 
@@ -558,7 +590,7 @@ describe('the pairs that never parted (GH-2990)', () => {
 
 describe('the report (GH-2962)', () => {
   const stop = (over: Partial<Stop>): Stop => ({ unit: 'a', id: 1, side: 0, short: 4, past: true, cls: 'beyond', blocker: 'hull', friendly: true, attackMove: false, ordered: false, ...over });
-  const stall = (why: 'fighting' | 'other') => ({ unit: 'a', why, id: 1, tick: 0, sepWait: 0, x: 0, y: 0, gx: 0, gy: 0 });
+  const stall = (why: 'at-work' | 'other') => ({ unit: 'a', why, id: 1, tick: 0, sepWait: 0, x: 0, y: 0, gx: 0, gy: 0 });
   const records: GameRecord[] = [
     {
       name: 'run 1',
@@ -581,7 +613,7 @@ describe('the report (GH-2962)', () => {
         stop({ short: 1 }),
         stop({ blocker: 'foot' }),
       ],
-      stalls: [stall('fighting'), stall('other')],
+      stalls: [stall('at-work'), stall('other')],
     },
     { name: 'run 2', group: 'alpha', offPlan: true, spells: 5, stops: [], stalls: [], rests: 1, overlaps: [], overlapPairsAtEnd: 0 },
     { name: 'run 3', group: 'beta', offPlan: false, spells: 5, stops: [], stalls: [], rests: 2, overlaps: [{ unit: 'a', id: 3, with: 'b', depth: 0.6 }], overlapPairsAtEnd: 2 },
@@ -601,9 +633,9 @@ describe('the report (GH-2962)', () => {
       '2 distinct vehicles; median 4.0 tiles short; over 3 tiles short 2',
       'friendly blocker 2, enemy 1; plain move 2, attack-move 1; side 0 2, other sides 1; order carried on to a queued leg 1',
       'most often: alpha 3',
-      'stalls (ordered, still 10 s beside a stationary hull): 2',
+      'stalls (ordered, still 10 s beside a stationary hull, time halted to fire not counted): 2',
       'other: 1',
-      'fighting: 1',
+      'at-work: 1',
       'came to rest: 12 times; overlapping another hull 3 (over 0.1 tile 2), deepest 0.60; pairs still overlapping at the end 3',
     ]);
   });

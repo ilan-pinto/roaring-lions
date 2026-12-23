@@ -48,7 +48,7 @@ export interface Stop {
 
 export interface Stall {
   unit: string;
-  why: 'fighting' | 'waiting-formation' | 'disabled' | 'pinned' | 'at-work' | 'other';
+  why: 'waiting-formation' | 'disabled' | 'pinned' | 'at-work' | 'other';
   /** Where to look: the unit, the tick, its valve count, and where it stood and was bound, in tiles. */
   id: number;
   tick: number;
@@ -375,10 +375,12 @@ export class ContactTracker {
       if (c.sepThru !== undefined) this.refusal(i, refusalState(c.sepThru[i]), c);
       if (moving && this.wasMoving[i] === 0) this.spells++;
       if (!moving && this.wasMoving[i] === 1) this.rested(i, c);
-      if (moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i]) this.still[i]++;
-      else {
+      if (!(moving && this.wasMoving[i] === 1 && s.posX[i] === this.lastX[i] && s.posY[i] === this.lastY[i])) {
         this.still[i] = 0;
         this.counted[i] = 0;
+      } else if (!haltedToFire(c, i)) {
+        // Time halted to fire is neither counted nor forgiven: a vehicle stuck between bursts still adds up.
+        this.still[i]++;
       }
       this.wasMoving[i] = moving ? 1 : 0;
       this.lastX[i] = s.posX[i];
@@ -671,7 +673,6 @@ export class ContactTracker {
   private why(i: number, c: Columns): Stall['why'] {
     const s = this.sim.state;
     if (s.mobilityKilled[i] === 1) return 'disabled';
-    if (haltedToFire(c, i)) return 'fighting';
     if (c.fmDuty[i] === FM_DUTY_WAIT) return 'waiting-formation';
     if (s.demoTarget[i] >= 0) return 'at-work';
     if (s.pinned[i] === 1 || c.brace[i] !== 0) return 'pinned';
@@ -810,9 +811,9 @@ export function report(label: string, records: readonly GameRecord[]): string[] 
     `  friendly blocker ${n((s) => s.friendly)}, enemy ${n((s) => !s.friendly)}; plain move ${n((s) => !s.attackMove)}, attack-move ${n((s) => s.attackMove)}; ` +
       `side 0 ${n((s) => s.side === 0)}, other sides ${n((s) => s.side !== 0)}; order carried on to a queued leg ${n((s) => s.ordered)}`,
     `  most often: ${top.map(([g, k]) => `${g} ${k}`).join(', ')}`,
-    `stalls (ordered, still 10 s beside a stationary hull): ${stalls.length}`,
+    `stalls (ordered, still 10 s beside a stationary hull, time halted to fire not counted): ${stalls.length}`,
   ];
-  for (const why of ['other', 'fighting', 'at-work', 'waiting-formation', 'disabled', 'pinned'] as const) {
+  for (const why of ['other', 'at-work', 'waiting-formation', 'disabled', 'pinned'] as const) {
     const k = stalls.filter((s) => s.why === why).length;
     if (k > 0) lines.push(`  ${why}: ${k}`);
   }
