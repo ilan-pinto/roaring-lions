@@ -84,3 +84,4 @@ Made with this script, run with `npx tsx` from `tools/` of a worktree at the bui
 A new sim epoch, snapshot format or state table legitimately refuses these: then the test is red on purpose, and the
 fixtures are retired with the change that refuses them, saying so.
 REHEARSAL (step 2, GH-10 on dev; hashes identical to the retired pair): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
+REHEARSAL (step 3, GH-2946 on GH-10, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
