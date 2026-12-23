@@ -786,6 +786,7 @@ export type { MeshFaction } from './units/mesh-role';
 import { decalGroundY, groundWorldY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
+import { fogReliefOf } from './fog-relief';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
@@ -6972,6 +6973,7 @@ export class ThreeRenderer implements Renderer {
       sightByType: this.sightByType,
       blocked: this.sim.blocked,
       isLowProfile: (x, y) => this.isLowProfileTile(x, y),
+      relief: fogReliefOf(this.sim),
       viewerSide: this.fogViewer,
       extraObservers: this.worksObservers(),
     };
@@ -6982,8 +6984,8 @@ export class ThreeRenderer implements Renderer {
   /**
    * Field works (#277): the fixed eyes that are not entities -- the rules
    * live in `works-observers.ts` (complete sensors; garrison sight bonus only
-   * from a COMPLETE structure, as the sim's `garrisonAura`). Accepted: these
-   * reveal with LOS in fog while the sim's sensor detection has none.
+   * from a COMPLETE structure, as the sim's `garrisonAura`). They reveal along
+   * the same sight line as a unit, their own walls included.
    * Read-only; undefined (today's input exactly) when there are none.
    */
   private worksObservers(): { x: number; y: number; sight: number }[] | undefined {

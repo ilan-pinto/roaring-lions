@@ -12,10 +12,15 @@
  * Reported in `task-B4.1-report.md`.
  */
 import { describe, it, expect } from 'vitest';
-import { computeFog, hasSight, isFogVisible, type FogInput } from './fog';
+import { BLOCK_RISE, EYE_HEIGHT } from '@lions/sim';
+import { computeFog, hasSight, isFogVisible, type FogInput, type FogRelief } from './fog';
 
 const W = 20;
 const H = 20;
+
+/** Ground of the given levels, looked over with the sim's own two heights. */
+const ground = (elevation: ArrayLike<number>): FogRelief => ({ elevation, eyeHeight: EYE_HEIGHT, blockRise: BLOCK_RISE });
+const FLAT = ground(new Uint8Array(W * H));
 
 /** Q16.16 for tile centre `(tx + 0.5, ty + 0.5)`. */
 function centerPos(tx: number, ty: number): { x: number; y: number } {
@@ -38,6 +43,7 @@ function oneUnitInput(tx: number, ty: number, sight: number, overrides: Partial<
     sightByType: Float64Array.from([sight]),
     blocked: new Uint8Array(W * H),
     isLowProfile: () => false,
+    relief: FLAT,
     viewerSide: 0,
     ...overrides,
   };
@@ -182,27 +188,27 @@ describe('hasSight: Bresenham over blocked, with a lowProfile exemption', () => 
     const blocked = new Uint8Array(w * 1);
     blocked[2] = 1; // tile (2, 0) is blocked...
     const isLowProfile = (x: number, y: number): boolean => x === 2 && y === 0; // ...but low-profile.
-    expect(hasSight(blocked, w, isLowProfile, 0, 0, 4, 0)).toBe(true);
+    expect(hasSight(blocked, w, isLowProfile, FLAT, 0, 0, 4, 0)).toBe(true);
   });
 
   it('a non-low-profile blocked tile on the line DOES block sight', () => {
     const w = 5;
     const blocked = new Uint8Array(w * 1);
     blocked[2] = 1; // tile (2, 0), not low-profile.
-    expect(hasSight(blocked, w, () => false, 0, 0, 4, 0)).toBe(false);
+    expect(hasSight(blocked, w, () => false, FLAT, 0, 0, 4, 0)).toBe(false);
   });
 
   it('an unobstructed line returns true', () => {
     const w = 5;
     const blocked = new Uint8Array(w * 1);
-    expect(hasSight(blocked, w, () => false, 0, 0, 4, 0)).toBe(true);
+    expect(hasSight(blocked, w, () => false, FLAT, 0, 0, 4, 0)).toBe(true);
   });
 
   it('the destination tile itself may be blocked and still be visible ("you can see the building you stand next to")', () => {
     const w = 5;
     const blocked = new Uint8Array(w * 1);
     blocked[4] = 1; // the target tile (4, 0) itself.
-    expect(hasSight(blocked, w, () => false, 0, 0, 4, 0)).toBe(true);
+    expect(hasSight(blocked, w, () => false, FLAT, 0, 0, 4, 0)).toBe(true);
   });
 
   it('a diagonal line is blocked by a wall it actually crosses', () => {
@@ -210,7 +216,7 @@ describe('hasSight: Bresenham over blocked, with a lowProfile exemption', () => 
     const h = 5;
     const blocked = new Uint8Array(w * h);
     blocked[2 * w + 2] = 1; // (2, 2), on the (0,0)->(4,4) diagonal.
-    expect(hasSight(blocked, w, () => false, 0, 0, 4, 4)).toBe(false);
+    expect(hasSight(blocked, w, () => false, FLAT, 0, 0, 4, 4)).toBe(false);
   });
 });
 
@@ -247,6 +253,7 @@ function oneUnitEach(viewerSide: number): FogInput {
     sightByType: new Float64Array([2]),
     blocked: new Uint8Array(20),
     isLowProfile: () => false,
+    relief: FLAT,
     viewerSide,
   };
 }
@@ -279,5 +286,40 @@ describe('computeFog: extraObservers (Field Works, #277)', () => {
     const a = computeFog(emptyFog(), base);
     const b = computeFog(emptyFog(), { ...base, extraObservers: [] });
     expect(Array.from(b)).toEqual(Array.from(a));
+  });
+});
+
+describe('GH-3054: rising ground hides what is behind it, by the sim\'s own heights', () => {
+  const none = (): boolean => false;
+  /** One row of ground, looked along from its first tile to its last. */
+  const along = (levels: number[], walls: number[] = [], low = none): boolean => {
+    const blocked = new Uint8Array(levels.length);
+    for (const x of walls) blocked[x] = 1;
+    return hasSight(blocked, levels.length, low, ground(levels), 0, 0, levels.length - 1, 0);
+  };
+  it('two levels hide the ground behind them, one does not', () => {
+    expect(along([0, 0, 1, 0, 0])).toBe(true);
+    expect(along([0, 0, 2, 0, 0])).toBe(false);
+  });
+  it('is the same from both ends', () => {
+    expect(along([0, 0, 0, 2, 3])).toBe(true);
+    expect(along([3, 2, 0, 0, 0])).toBe(true);
+    expect(along([0, 2, 0, 0, 3])).toBe(false);
+    expect(along([3, 0, 0, 2, 0])).toBe(false);
+  });
+  it('from high ground a unit sees over a low house, and a house on the same hill still blocks', () => {
+    expect(along([4, 0, 0, 0, 0], [2])).toBe(true);
+    expect(along([4, 4, 4, 4, 4], [2])).toBe(false);
+  });
+  it('a low wall is seen over, but not the rise it stands on', () => {
+    expect(along([0, 0, 1, 0, 0], [2], () => true)).toBe(true);
+    expect(along([0, 0, 2, 0, 0], [2], () => true)).toBe(false);
+  });
+  it('computeFog darkens the far side of a ridge and keeps the ridge itself lit', () => {
+    const levels = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) levels[y * W + 10] = 3;
+    const fog = computeFog(emptyFog(), oneUnitInput(6, 10, 8, { relief: ground(levels) }));
+    expect([9, 10, 11, 13].map((x) => fog[10 * W + x])).toEqual([2, 2, 0, 0]);
+    expect(computeFog(emptyFog(), oneUnitInput(6, 10, 8))[10 * W + 13]).toBe(2);
   });
 });

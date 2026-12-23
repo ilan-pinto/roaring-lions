@@ -9,7 +9,7 @@ import { buildTerrainSurface } from '../../../packages/render/src/three/terrain/
 import { SHOWCASE_CLEAR_TILES, showcaseAnchor, showcaseSites } from '../../../packages/render/src/three/decal-showcase';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
-import { AFTERMATH_SCENARIO, RUBBLE_SCENARIO, SCENARIOS, threeUrl } from './capture-protocol';
+import { QARN_CLEAR, AFTERMATH_SCENARIO, RUBBLE_SCENARIO, SCENARIOS, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 
 describe('the rubble scenario frames the showcase it exists for', () => {
@@ -28,9 +28,9 @@ describe('the rubble scenario frames the showcase it exists for', () => {
     expect(sites.map((s) => s.kind).sort()).toEqual(['flat', 'road']);
   });
 
-  it('stands both clear of the sandbox force, with no orders and no unit flown over them', () => {
+  it('stands both clear of the sandbox force, with only the fog lifted and no unit flown over them', () => {
     for (const s of sites) expect(Math.hypot(s.x - ax, s.y - ay)).toBeGreaterThanOrEqual(SHOWCASE_CLEAR_TILES);
-    expect(RUBBLE_SCENARIO.orders).toBeUndefined();
+    expect(RUBBLE_SCENARIO.orders).toBe(QARN_CLEAR);
     expect(RUBBLE_SCENARIO.zoom).toBe(2.2);
   });
 
