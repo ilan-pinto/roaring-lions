@@ -6,6 +6,9 @@ import { CRASHES_A_DAY } from './stat-day';
 import { LIST_MAX } from './list-limits';
 import { READ_MAX } from './recent-events';
 
+/** GH-3004: D1's size limit for a database on the Free plan, in megabytes, as the page shows it beside the size. */
+export const DB_LIMIT_MB = 500;
+
 const ramp = (name: string, i: number): string =>
   (palette as { ramps: Record<string, { colors: string[] }> }).ramps[name].colors[i];
 
@@ -52,6 +55,8 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <select id="tester"><option value="">Any tester</option></select>
 </div>
 <p data-cut="page" style="font-weight:600" hidden></p>
+<p class="muted" id="db-size" hidden></p>
+<p id="db-held" style="font-weight:600" hidden></p>
 <p class="muted" data-cut="events" data-panel="summary" hidden></p><div class="stats" id="summary"></div>
 <h2>Players per day</h2><p class="muted" data-cut="events" data-panel="perday" hidden></p><p class="muted" data-cut="more-days" hidden></p><div class="wrap"><table id="perday"></table></div>
 <h2>Campaign funnel</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><div class="wrap"><table id="funnel"></table></div>
@@ -139,6 +144,21 @@ function totalNotes(r,max){
     health:'Boots, the reports of a crash and the samples of a graphics-card family are totals for the whole range, and crashes are listed by their reports.'+gap+cap+' The other figures here, and the name and message of a crash, are '+recent
   }};
 }
+/* The telemetry database's size, in megabytes of a million bytes, against the plan's limit; '' when the read reported none. */
+function dbLine(r){
+  if(!r||typeof r.dbBytes!=='number')return '';
+  const mb=r.dbBytes/1e6;
+  return 'Telemetry database: '+fmt(mb,mb<10?1:0)+' of ${DB_LIMIT_MB} MB'+(typeof r.lineBytes==='number'?'. Reports are held back from '+fmt(r.lineBytes/1e6,0)+' MB.':'');
+}
+/* GH-3004: '' unless /api/events is holding telemetry back (r.held, from /stats/api/reach): since when, the last size a write read, and the last day whose test read none. */
+function heldLine(r){
+  const h=r&&r.held;
+  if(!h)return '';
+  const day=(d)=>new Date(d*864e5).toISOString().slice(0,10);
+  return 'Telemetry is held back since '+new Date(h.since).toISOString().slice(0,16).replace('T',' ')+' UTC: the database reached its line. One report a day is stored to test the size.'
+    +(h.size?' Last size read: '+fmt(h.size.bytes/1e6,0)+' MB on '+day(h.size.day)+'.':'')
+    +(typeof h.failed==='number'?' Last test that read no size: '+day(h.failed)+'; that day stayed closed.':'');
+}
 /* What each note says about data the panels did not read; '' hides it. r is /stats/api/reach (null: it did not answer), cr the crash panel's answer; testers: the view is one of testers, which the daily totals do not tell apart. */
 function cutNotes(r,cr,testers){
   const unknown='This page could not check whether older data was left out of these figures.';
@@ -164,6 +184,8 @@ async function load(){
   const over=(rows,limit)=>!!rows&&rows.length>limit;
   const notes={...cutNotes(rc,cr,$('who').value==='testers'||$('tester').value!==''),...moreNotes({days:over(days,LISTS.days),steps:fun.moreSteps,accounts:over(acc,LISTS.accounts),errors:over(hl&&hl.topErrors,LISTS.errors),groups:over(cr&&cr.groups,LISTS.groups),testers:over(tes,LISTS.testers)})};
   const down={summary:!s,missions:!mis};
+  $('db-size').textContent=dbLine(rc);$('db-size').hidden=dbLine(rc)==='';
+  $('db-held').textContent=heldLine(rc);$('db-held').hidden=heldLine(rc)==='';
   for(const p of document.querySelectorAll('[data-cut]')){if(p.dataset.cut==='more-timeline')continue;const n=down[p.dataset.panel]?'These figures could not be read.':(notes.panels&&notes.panels[p.dataset.panel])??notes[p.dataset.cut];p.textContent=n;p.hidden=n===''||(p.dataset.cut==='timeline'&&$('tl-title').hidden)}
   $('summary').innerHTML=!s?'':[['Players',s.players,0],['Sessions',s.sessions,0],['Hours played',s.hoursPlayed,1],['Median min / player',s.medianMinutesPerPlayer,0],['Came back another day',s.returnedDay2,0,' ('+Math.round(100*s.returnRate)+'%)']]
     .map(([l,v,d,suffix])=>'<div class="stat"><b>'+fmt(v,d)+(suffix||'')+'</b>'+l+'</div>').join('');

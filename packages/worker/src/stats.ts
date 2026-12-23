@@ -1,4 +1,6 @@
 import type { D1Like, Env } from './d1';
+import { dbSizeOf } from './db-size';
+import { FULL_FLAG, INGEST_FULL, dbFullBytes } from './ingest';
 import { CAMPAIGN_ORDER, MISSION_TARGET_MINUTES } from './campaign-order';
 import { labelTutorialRows } from './tutorial-funnel';
 import { STATS_HTML } from './stats-page';
@@ -323,6 +325,11 @@ export interface Reach {
   players: { before: number | null };
   accounts: { before: number | null };
   totals?: { through: number; gap: boolean; crashes: string[]; crashReports: number };
+  /** The telemetry database's size in bytes, as D1 reported it with this read (`db-size.ts`); null when it reported none. */
+  dbBytes: number | null;
+  /** GH-3004: null unless /api/events is holding telemetry back (`ingest.ts`, the kept state). `since`: when the line was crossed. `size`: the last
+   *  size a write read, with its day, and `failed`: the last day whose test read none, each from the day rows of the last two days (null: none). */
+  held: { since: number; size: { day: number; bytes: number } | null; failed: number | null } | null;
 }
 /** Storage order as one number: the legacy table's ids, then the requests' from here up. */
 const REQUESTS_FROM = 1_000_000_000_000;
@@ -338,14 +345,20 @@ const positionOf = (c: StatCursor): number => (c.batchId > 0 ? REQUESTS_FROM + c
 export async function reach(db: D1Like, f: StatsFilter): Promise<Reach> {
   const stored = await cappedDays(db, f);
   const leftOut = (column: string, table: string, order: string): string => `(SELECT ${column} FROM ${table} ORDER BY ${order} DESC LIMIT 1 OFFSET ${READ_MAX})`;
-  const row = await db
+  // GH-3004: the latest of the intake's day rows (two days are kept): `n > 1` holds a size a write read, 1 a test that read none.
+  const fullDay = (column: string, which: string): string => `(SELECT ${column} FROM rate_day WHERE scope = '${INGEST_FULL}' AND key = '' AND ${which} ORDER BY day DESC LIMIT 1)`;
+  const read = await db
     .prepare(
-      `SELECT COUNT(*) AS events, MIN(received_at) AS before, MIN(src * ${REQUESTS_FROM} + seq) AS oldest, ${leftOut('first_seen', 'players', 'rowid')} AS players, ${leftOut('t', 'accounts', 't')} AS accounts
+      `SELECT COUNT(*) AS events, MIN(received_at) AS before, MIN(src * ${REQUESTS_FROM} + seq) AS oldest, ${leftOut('first_seen', 'players', 'rowid')} AS players, ${leftOut('t', 'accounts', 't')} AS accounts,
+         (SELECT updated_at FROM flags WHERE name = '${FULL_FLAG}' AND value = 'full') AS heldSince, ${fullDay('day', 'n > 1')} AS readDay, ${fullDay('n', 'n > 1')} AS readBytes, ${fullDay('day', 'n = 1')} AS failedDay
        FROM ${recentEvents(READ_MAX + 1)}`
     )
-    .first<{ events: number; before: number | null; oldest: number | null; players: number | null; accounts: number | null }>();
+    .all<{ events: number; before: number | null; oldest: number | null; players: number | null; accounts: number | null; heldSince: number | null; readDay: number | null; readBytes: number | null; failedDay: number | null }>(); // not `first()`: the result carries the database's size
+  const row = read.results[0] ?? null;
   const before = row !== null && row.events > READ_MAX ? row.before : null;
   return {
+    dbBytes: dbSizeOf(read),
+    held: row === null || row.heldSince === null ? null : { since: row.heldSince, size: row.readDay === null || row.readBytes === null ? null : { day: row.readDay, bytes: row.readBytes }, failed: row.failedDay },
     events: { before, inRange: before !== null && before >= f.since },
     players: { before: row?.players ?? null },
     accounts: { before: row?.accounts ?? null },
@@ -486,7 +499,7 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
     try {
       switch (path) {
         case '/stats/api/reach':
-          return json(await reach(env.DB, f));
+          return json({ ...(await reach(env.DB, f)), lineBytes: dbFullBytes(env) });
         case '/stats/api/summary':
           return json(await summary(env.DB, f));
         case '/stats/api/per-day':

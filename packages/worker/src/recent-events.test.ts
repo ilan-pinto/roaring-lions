@@ -81,7 +81,7 @@ describe('the panels past the bound', () => {
     request(db, T0, [{ type: 'mission_start', mission: B }], 'early');
     beats(db, READ_MAX - 1, T0 + DAY);
     expect(await missions(db, all)).toMatchObject([{ mission: B, attempts: 1 }]);
-    expect(await reach(db, all)).toEqual({ events: { before: null, inRange: false }, players: { before: null }, accounts: { before: null } });
+    expect(await reach(db, all)).toEqual({ dbBytes: null, held: null, events: { before: null, inRange: false }, players: { before: null }, accounts: { before: null } }); // node:sqlite reports no size
   });
 
   it('players and account snapshots: the newest up to the bound, and reach says from when, from one row past it', async () => {

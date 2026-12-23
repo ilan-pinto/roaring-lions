@@ -27,6 +27,9 @@ export interface Env {
   DB: D1Like;
   ASSETS: { fetch(request: Request): Promise<Response> };
   INGEST_LIMIT?: RateLimiter;
+  /** GH-3004: the size of the telemetry database, in bytes, at which /api/events stores no more that day (`ingest.ts`,
+   *  `DB_FULL_BYTES`, 320,000,000). A `vars` value of digits; anything else is the default. */
+  TELEMETRY_DB_FULL_BYTES?: string;
   /** Comma-separated extra origins allowed to POST (e.g. a custom domain). */
   ALLOWED_ORIGINS?: string;
   /** Rate limit on POST /stats/login, keyed on the connecting IP (its /64 for IPv6, GH-2906). */

@@ -30,7 +30,7 @@ function internalError(): Response {
 
 /** The Worker's own routes: the answer before its security headers, or null for a path that is the game's files. */
 async function ownRoute(req: Request, env: Env, ctx: WaitUntilCtx | undefined, pathname: string): Promise<Response | null> {
-  if (pathname === '/api/events') return handleIngest(req, env, Date.now());
+  if (pathname === '/api/events') return handleIngest(req, env, Date.now(), ctx);
   if (pathname === '/api/feedback') return handleFeedback(req, env, Date.now());
   // GH-1414: the desktop build's crash reports. Closed until the lead opens flags.crash.
   if (pathname === '/api/crash') return handleCrash(req, env, Date.now());

@@ -234,7 +234,8 @@ describe('the stored daily totals: rows of one slice and of one day', () => {
     const own = await openRowD1();
     try {
       await storeRequests(own.raw.db, 30, 3);
-      const answers = () => Promise.all(PANELS.map(async (p) => [p, await (await statsGet(own.db, `${p}?range=all`)).text()]));
+      // The database's size, which `reach` carries, falls when the two tables are dropped: it is not one of the totals.
+      const answers = () => Promise.all(PANELS.map(async (p) => [p, (await (await statsGet(own.db, `${p}?range=all`)).text()).replace(/"dbBytes":\d+/, '"dbBytes":0')]));
       const before = await answers();
       await own.raw.db.prepare('DROP TABLE stat_day').run();
       await own.raw.db.prepare('DROP TABLE stat_cursor').run();
