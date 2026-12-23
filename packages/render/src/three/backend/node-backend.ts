@@ -366,7 +366,33 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
       await renderer.compileAsync(scene, camera);
     },
     async compileObject(object, scene, camera) {
-      await renderer.compileAsync(object, camera, scene);
+      // GH-3103: a pipeline is keyed by the TARGET it draws into (its colour and depth formats), so an object is compiled the way the frame
+      // will draw it: into the scene pass's own target (the canvas's depth24plus is not the scene's depth32float-stencil8), and, when it is an
+      // AO occluder, through the pre-pass's override into the pre-pass's target. `compileAsync` reads the bound target and the scene's
+      // override in its synchronous part, before its first await, so each is set for the call and put back at once: the frame loop
+      // can run during the awaits and never sees either.
+      if (!chain || !builtFor || builtFor.scene !== scene || builtFor.camera !== camera) build({ scene, camera, quality: builtFor?.quality ?? DEFAULT_QUALITY });
+      const ao = aoStage.parts()?.prePass;
+      let occluder = false;
+      object.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && opts.aoMaths.isOccluder(o)) occluder = true;
+      });
+      const draws: [THREE.RenderTarget | null, THREE.Material | null][] = [[chain?.scenePass.renderTarget ?? null, null]];
+      if (ao !== undefined && occluder) draws.push([ao.renderTarget, (ao.overrideMaterial as THREE.Material | null) ?? null]);
+      for (const [target, override] of draws) {
+        const prevTarget = renderer.getRenderTarget();
+        const prevOverride = scene.overrideMaterial;
+        let pending: Promise<void>;
+        try {
+          renderer.setRenderTarget(target);
+          scene.overrideMaterial = override;
+          pending = renderer.compileAsync(object, camera, scene);
+        } finally {
+          renderer.setRenderTarget(prevTarget);
+          scene.overrideMaterial = prevOverride;
+        }
+        await pending;
+      }
     },
     render(scene, camera) {
       passes.beginFrame();

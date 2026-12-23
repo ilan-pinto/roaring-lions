@@ -9339,7 +9339,7 @@ export class ThreeRenderer implements Renderer {
         if (rig === null || this.nodeBackend === null) return;
         bloodifyEntity(probe, rig, 0, false, 0, this.bloodBodyTonesNow());
         this.adoptNodeMaterials(probe);
-        void this.nodeBackend.compileObject?.(probe, this.scene, this.viewCamera);
+        void this.nodeBackend.compileObject?.(probe, this.scene, this.viewCamera).catch(() => undefined);
         this.bloodWarmProbes.push(probe);
         return;
       }
@@ -9347,7 +9347,9 @@ export class ThreeRenderer implements Renderer {
       this.programWarmer ??= new ProgramWarmer(this.glRenderer);
       warmBloodBody(this.programWarmer, `blood:${typeId}:${seq}:${k}`, probe, this.viewCamera, this.scene, this.bloodBodyTonesNow());
     });
-    if (this.glRenderer !== null && !this.nodeDrawn() && programWarmOn() && this.opts.quality?.fxDetail !== 0) {
+    if (this.opts.quality?.fxDetail === 0) return;
+    if (this.nodeDrawn()) void this.nodeBackend?.compileObject?.(this.ensureSpatter().mesh, this.scene, this.viewCamera).catch(() => undefined);
+    else if (this.glRenderer !== null && programWarmOn()) {
       this.programWarmer ??= new ProgramWarmer(this.glRenderer);
       this.programWarmer.warm('blood:spatter', this.ensureSpatter().mesh, this.viewCamera, this.scene);
     }
@@ -16030,6 +16032,8 @@ export class ThreeRenderer implements Renderer {
     const x = this.curX[id];
     const z = this.curY[id];
     bloodifyEntity(entity.root, rig, id, false, this.bloodSimMs() / 1000, this.bloodBodyTonesNow());
+    // GH-943 P3 (T1): `bloodifyEntity` put a legacy clone on the mesh; on a node boot it draws the twin only once adopted.
+    this.queueNodeAdoption(entity.root);
     const root = entity.root;
     marks.beginLie(
       root,
@@ -16056,6 +16060,7 @@ export class ThreeRenderer implements Renderer {
     const rig = bloodRigOfRoot(entity.root);
     if (rig === null) return;
     bloodifyEntity(entity.root, rig, id, true, this.bloodSimMs() / 1000, this.bloodBodyTonesNow());
+    this.queueNodeAdoption(entity.root); // as `bleedDead`: the clone draws its twin only once adopted (node)
     marks.wounded(id, this.curX[id] + 0.05, this.curY[id], 0.4, this.bloodSimMs());
   }
 

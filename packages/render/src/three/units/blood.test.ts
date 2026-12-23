@@ -240,4 +240,41 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     expect(body).toContain('warmBloodBody(');
     expect(body).toContain('compileObject?.(');
   });
+
+  it('NODE: a bleeding man draws his twin only once adopted, so bleedDead and bleedWounded queue the adoption right after the cut', () => {
+    for (const [fn, call] of [['bleedDead', 'bloodifyEntity(entity.root, rig, id, false,'], ['bleedWounded', 'bloodifyEntity(entity.root, rig, id, true,']] as const) {
+      const at = src.indexOf(`private ${fn}(`);
+      const body = src.slice(at, at + 2400);
+      const cut = body.indexOf(call);
+      expect(cut, `${fn} cuts the figure for blood`).toBeGreaterThan(0);
+      expect(body.slice(cut, cut + 420), `${fn} queues node adoption of the cut root`).toContain('this.queueNodeAdoption(entity.root)');
+    }
+  });
+
+  it('NODE: the spatter is warmed too (its scene-pass and AO pre-pass pipelines), and a rejected warm is swallowed', () => {
+    const at = src.indexOf('private warmBloodForType(');
+    const body = src.slice(at, at + 3200);
+    expect(body).toContain('this.nodeBackend?.compileObject?.(this.ensureSpatter().mesh, this.scene, this.viewCamera).catch(');
+    expect(body).toContain('compileObject?.(probe, this.scene, this.viewCamera).catch(');
+  });
+
+  it('NODE: compileObject compiles for the target the frame draws into (scene pass, then the AO pre-pass with its override) and puts the renderer back before it awaits', () => {
+    const nb = readFileSync(new URL('../backend/node-backend.ts', import.meta.url), 'utf8');
+    const at = nb.indexOf('async compileObject(');
+    const body = nb.slice(at, at + 2600);
+    expect(body).toContain('chain?.scenePass.renderTarget');
+    expect(body).toContain('ao.renderTarget');
+    expect(body).toContain('ao.overrideMaterial');
+    expect(body).toContain('opts.aoMaths.isOccluder(o)');
+    // The set-and-restore brackets the CALL, not the await: `compileAsync` reads both in its synchronous part.
+    const set = body.indexOf('renderer.setRenderTarget(target)');
+    const call = body.indexOf('pending = renderer.compileAsync(object, camera, scene)');
+    const restore = body.indexOf('renderer.setRenderTarget(prevTarget)');
+    const wait = body.indexOf('await pending');
+    expect(set).toBeGreaterThan(0);
+    expect(call).toBeGreaterThan(set);
+    expect(restore).toBeGreaterThan(call);
+    expect(wait).toBeGreaterThan(restore);
+    expect(body).toContain('scene.overrideMaterial = prevOverride');
+  });
 });
