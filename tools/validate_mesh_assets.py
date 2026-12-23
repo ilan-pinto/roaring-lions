@@ -238,6 +238,8 @@ TEXTURED_BUILDING_EXEMPT = {
     "shanty_lod1",
     # GH-3043: the concrete post's and the pump house's twins, each with its own 512 px bake.
     "concrete_lod1", "pump_house_lod1",
+    # GH-3043: the compound wall's twin, its own 512 px bake of `wall.glb` so the stone courses show.
+    "wall_lod1",
 }
 
 # 2026-09-07: the identical override, extended by the project lead to six

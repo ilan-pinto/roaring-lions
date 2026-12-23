@@ -25,7 +25,7 @@ const dom = vi.hoisted(() => {
 });
 
 const stub = vi.hoisted(() => ({
-  made: [] as { url: string; template: unknown }[], gate: null as Promise<void> | null, fail: false, swap: null as string | null,
+  made: [] as { url: string; template: unknown; allowTextured: boolean }[], gate: null as Promise<void> | null, fail: false, swap: null as string | null,
   /** Meshes `render()` was handed over a geometry with an attribute whose array is gone and was never put back: three's upload would throw on each. */
   bad: 0,
 }));
@@ -67,7 +67,7 @@ vi.mock('./units/mesh-building', async (importOriginal) => {
       const { readFileSync: read } = await import('node:fs');
       const id = (stub.swap !== null && stub.made.length > 0 ? stub.swap : url).replace(/\.glb$/, '');
       const t = actual.buildBuildingMeshTemplate(await parse(read(new URL(`../../../../art/meshes/buildings/${id}.glb`, import.meta.url))), wallColorKey, wallSurface, allowTextured);
-      stub.made.push({ url, template: t });
+      stub.made.push({ url, template: t, allowTextured });
       return t;
     },
   };
@@ -513,6 +513,27 @@ describe('an instanced LOD1 twin the instanced set refused is not filed', () => 
     // Red if the twin is filed whenever its type is instanced: a disposed template would stay in the map and be parsed again at a restore.
     expect(await load(false)).toBe(true);
     expect(await load(true)).toBe(false);
+  }, 60_000);
+});
+
+describe('the compound wall LOD1 twin draws with its own bake (GH-3043)', () => {
+  it('a per-tile type with a textured twin keeps it as a template of its own, and its sets draw that material', async () => {
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 1 });
+    sim.addStructureType({ id: 'wall', hp_per_tile: 300, height_px: 30, color: 'limestone.1', per_tile: true } as never);
+    const r = new ThreeRenderer(sim, makeOpts());
+    const p = r as unknown as Priv & {
+      buildingMeshLod1Templates: Map<string, BuildingMeshTemplate>;
+      structureInstances: { setIdleLod1: (id: string, t: BuildingMeshTemplate, own?: boolean) => boolean };
+    };
+    const paired = vi.spyOn(p.structureInstances, 'setIdleLod1');
+    await r.loadBuildingMesh('wall', 'wall.glb', null, undefined, 'wall_lod1.glb');
+    // Red if the per-tile path borrows the full wall's material: the twin's UVs map into its own atlas.
+    const twin = p.buildingMeshLod1Templates.get('wall');
+    expect(twin).toBeDefined();
+    expect(paired).toHaveBeenCalledWith('wall', twin, true);
+    // Red if it is loaded as untextured: the real loader throws on a textured GLB it was not told about.
+    expect(stub.made.find((m) => m.url === 'wall_lod1.glb')?.allowTextured).toBe(true);
+    r.dispose();
   }, 60_000);
 });
 

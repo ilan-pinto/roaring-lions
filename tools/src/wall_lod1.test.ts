@@ -1,14 +1,13 @@
 // GH-974: `wall_lod1` pinned against its source, `wall`, from the BYTES of both GLBs.
 //
-// The twin is drawn INSTEAD of the compound wall below zoom 2.0, with the wall's own
-// material, so five things must stay true of it or the swap shows. None of this imports
+// The twin is drawn INSTEAD of the compound wall below zoom 2.0, with its own small
+// bake of the wall (GH-3043), so five things must stay true of it or the swap shows. None of this imports
 // the exporter or the renderer: the oracle is the two files and literals.
-//   - ONE node, one primitive, `rl_role` wall (the roof and body joined: the renderer pairs a one-mesh
-//     twin to the full wall's shared material);
+//   - ONE node, one primitive, `rl_role` wall (the roof and body joined: one draw per chunk-set);
 //   - the same bounds, within 5 mm (a taller or fatter twin pops at the swap);
 //   - at most 350 triangles, and under 12% of the wall's (the point of the asset);
-//   - zero materials, images and textures (it borrows the wall's), but a UV0 on every
-//     primitive, every UV inside the unit square (it samples the wall's bake: option (a));
+//   - ONE material and ONE image, a JPEG of 512 px (the wall's stone courses, baked), and a UV0 on every
+//     primitive, every UV inside the unit square;
 //   - both files are the SHIPPED art/meshes sources, not a scratch copy.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -89,12 +88,18 @@ describe('wall_lod1 is a twin of wall (GH-974)', () => {
     expect(triangles(twin.json) / triangles(full.json)).toBeLessThan(0.04);
   });
 
-  it('ships no material, image or texture, and a UV0 inside the unit square on every primitive', () => {
-    expect(twin.json.materials ?? []).toEqual([]);
-    expect(twin.json.images ?? []).toEqual([]);
-    expect(twin.json.textures ?? []).toEqual([]);
-    // The wall it borrows from ships exactly one of each.
-    expect(full.json.materials?.length).toBe(1);
+  it('ships its own one material and one 512 px JPEG, and a UV0 inside the unit square on every primitive', () => {
+    expect(twin.json.materials?.length).toBe(1);
+    expect(twin.json.textures?.length).toBe(1);
+    expect(twin.json.images?.length).toBe(1);
+    const image = (twin.json.images as { mimeType: string; bufferView: number }[])[0];
+    expect(image.mimeType).toBe('image/jpeg');
+    // The size is read from the JPEG's own start-of-frame marker, not from anything the GLB says about it.
+    const view = twin.json.bufferViews[image.bufferView];
+    const jpeg = twin.bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+    let at = 2;
+    while (jpeg[at] === 0xff && !(jpeg[at + 1] >= 0xc0 && jpeg[at + 1] <= 0xc2)) at += 2 + jpeg.readUInt16BE(at + 2);
+    expect([jpeg.readUInt16BE(at + 7), jpeg.readUInt16BE(at + 5)]).toEqual([512, 512]);
     for (const m of twin.json.meshes) {
       for (const p of m.primitives) {
         const id = p.attributes.TEXCOORD_0;

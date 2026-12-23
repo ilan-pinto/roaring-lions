@@ -47,4 +47,7 @@ export const TEXTURED_BUILDING_TYPES: ReadonlySet<string> = new Set([
   // GH-3043: the concrete post's and the pump house's twins, the same: FILE ids with their own 512 px bake.
   'concrete_lod1',
   'pump_house_lod1',
+  // GH-3043: and the compound wall's, whose stone courses are the full wall's, baked: one flat texel a face read as
+  // smooth concrete. The one twin of a per-tile type that owns its material.
+  'wall_lod1',
 ]);

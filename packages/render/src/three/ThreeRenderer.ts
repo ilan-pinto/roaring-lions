@@ -10340,19 +10340,22 @@ export class ThreeRenderer implements Renderer {
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
     // `updateBuildingMeshes` is in the twin's sets from its first frame.
     let lod1Template: BuildingMeshTemplate | null = null;
-    if (lod1Url && structureType.perTile && !constructionUrl) {
+    // A twin that ships its own bake (`TEXTURED_BUILDING_TYPES` names `<id>_lod1`) keeps its own material, whatever the
+    // type is drawn as; only a zero-material per-tile twin borrows the full mesh's (the path below).
+    const lodTextured = TEXTURED_BUILDING_TYPES.has(`${structureId}_lod1`);
+    if (lod1Url && structureType.perTile && !lodTextured && !constructionUrl) {
       try {
         lod1Template = await loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, false, false, wallTreatmentOf(structureType));
       } catch (e) {
         console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} failed to load; drawing full art at every zoom`, e);
       }
     }
-    // The clone-drawn types (the house) keep their twin as a template of their own. It ships its OWN bake (a
-    // textured building: `TEXTURED_BUILDING_TYPES` names `<id>_lod1`), so it owns its material and texture.
+    // The clone-drawn types (the house), and a per-tile type whose twin is textured (the compound wall, GH-3043), keep the
+    // twin as a template of their own: it owns its material and texture.
     let cloneLod1: BuildingMeshTemplate | null = null;
-    if (lod1Url && !structureType.perTile && !constructionUrl) {
+    if (lod1Url && (!structureType.perTile || lodTextured) && !constructionUrl) {
       try {
-        cloneLod1 = await loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, TEXTURED_BUILDING_TYPES.has(`${structureId}_lod1`), false, wallTreatmentOf(structureType));
+        cloneLod1 = await loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, lodTextured, false, wallTreatmentOf(structureType));
         this.adoptEnvironment(cloneLod1.materials, 'building');
         if (this.opts.maxTextureSize !== undefined) await capTextureSize(cloneLod1.root, this.opts.maxTextureSize);
       } catch (e) {
@@ -10408,6 +10411,12 @@ export class ThreeRenderer implements Renderer {
       this.structureInstances.setIdleTemplate(structureId, idleTemplate, structureType.perTile ? undefined : STRUCTURE_CHUNK_TILES_BUILDING);
       if (cloneLod1 && !this.structureInstances.setIdleLod1(structureId, cloneLod1, true)) {
         console.error(`loadBuildingMesh: ${structureId} LOD1 twin ${lod1Url} is not instanceable; its clones keep it, its instances draw full art at every zoom`);
+        if (structureType.perTile) {
+          // A per-tile run has no clones to keep it for.
+          this.buildingMeshLod1Templates.delete(structureId);
+          disposeBuildingMeshTemplate(cloneLod1);
+          cloneLod1 = null;
+        }
       } else if (cloneLod1 && UPLOAD_FULL_ART_AT_LOAD.has(structureId)) {
         this.uploadTemplateTextures(idleTemplate);
       }
@@ -10451,7 +10460,6 @@ export class ThreeRenderer implements Renderer {
       loadBuildingMeshTemplate(idleUrl, wallColorKey, wallSurface, allowTextured, true, treatment)
     );
     if (cloneLod1 && lod1Url) {
-      const lodTextured = TEXTURED_BUILDING_TYPES.has(`${structureId}_lod1`);
       this.holdBuildingTemplate(`${structureId}:lod1`, cloneLod1, 'other', () =>
         loadBuildingMeshTemplate(lod1Url, wallColorKey, wallSurface, lodTextured, true, treatment)
       );
