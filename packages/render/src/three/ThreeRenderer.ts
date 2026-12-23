@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
+import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import {
@@ -11256,6 +11256,7 @@ export class ThreeRenderer implements Renderer {
       const neck = f.neck !== null ? f.lean.neck : 0;
       const head = f.head !== null ? f.lean.head : 0;
       if (turn === 0 && pitch === 0 && yaw === 0 && neck === 0 && head === 0) continue;
+      keepClean(f);
       if (dirty) {
         entity.root.updateMatrixWorld(true);
         dirty = false;
@@ -11557,6 +11558,7 @@ export class ThreeRenderer implements Renderer {
       // hidden ones collapsed AFTER it (below); a type with figures 1 takes neither path.
       const shownFigures =
         squad && type.figures > 1 ? figuresShown(type.figures, st.figuresUp[i], squad.figures.length) : null;
+      if (squad) putBackClean(squad);
       if (squad && shownFigures !== null) revealFigures(squad, shownFigures);
       // A medic with a casualty aboard draws as one rig (its `carry` clip), not as bearers walking
       // to formation slots.
