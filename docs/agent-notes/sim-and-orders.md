@@ -1348,9 +1348,38 @@ that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called 
   unit, a kamikaze, a sweeper, and a leg that ends at its work (demolish, focus, garrison, board, charge, defuse, a
   build site).
 - **An attack-mover's halt to fire** (`sepHaltRefused`). It drives on as any mover (and has the moving stance)
-  until it is clear, `SEP_THRU_TICKS` (120) have gone, it is `SEP_THRU_TILES_SQ` (5 tiles) from where the halt was
-  first refused or a one-tile passage lies ahead of it (below), whichever comes first; then the halt is accepted
-  where it stands.
+  until it is clear, `SEP_THRU_HALT_TICKS` (40, 2 s) have gone, it is `SEP_THRU_HALT_TILES_SQ` (1.5 tiles) from
+  where the halt was first refused or a one-tile passage lies ahead of it (below), whichever comes first; then the
+  halt is accepted where it stands.
+  - **Why the halt's limits are shorter than the leg's** (the manager's ruling, 23 Dec). A halt to fire is the one
+    refused stop that carries a hull on towards what it is shooting at. With the limits it had first (120 ticks, 5 tiles)
+    a refused gun truck on `long_crest` ended 0.9 tile nearer its enemy and lived 49 s in place of 87; the KDF,
+    whose hulls can afford the step, won 78.5% of 192 fresh KDF-friendly games against 46.4% without the rule (the
+    mirror 55.7% for west, Sarim-friendly 66.1% KDF). With the short limits: 54.2%, 47.9% and 54.2%, all inside
+    60/40, and no plan lost on 20 seeds.
+  - **What it costs.** A hull more than about 1.5 tiles deep (a 2-tile hull end to end, or two abreast under 0.75
+    tile apart) is no longer driven clear by its halt: it stops 1.5 tiles on, still inside. Time two standing hulls
+    spend over 0.3 tile inside each other, versus and missions on 20 seeds: 18.2 pair-hours without the rule, 6.5
+    with the first limits, 10.8 with the short ones (63% of the cut kept); pairs in versus that never part 44, 7, 30.
+  - **It can end deeper than it began** (the eighth sim-guard read, 3,000 random two-hull worlds a row). A hull
+    refused near the edge of another on its way in is stopped 1.5 tiles on, nearer the middle: of 1,968 refusals
+    placed inside, 1,502 ended clear and 160 (8%) ended deeper than the halt was first wanted, 85 of them by over
+    0.3 tile, the worst by 0.88; of 218 that drove in from outside, 56 ended clear and 39 (18%) deeper. With the
+    first limits: 5 of 1,968 and none of 218. Mean overlap still falls (0.50 to 0.18 tile, and 0.68 to 0.45).
+  - **A halt that ran out uses up the clearing at the end of that leg.** Once in a place: the halt was refused
+    here, so the end of a leg within 5 tiles of it is accepted where it falls, inside the hull, and the vehicle
+    parks there with no enemy left. Measured: a hull parked at x 20.5, a gunner from 19.5 at 0.5 tile/s, goals at
+    21.3, 21.6 and 22.0 end 1.00, 0.90 and 0.48 tile inside, where the first limits ended clear at 22.42. No
+    worse than before the rule. If some of the cut is wanted back, letting a leg's end be refused after a halt that
+    ran out is the place to look; it needs its own measurement and a bound against orders sent again and again.
+  - **Measured and not taken** (scratch only; do not measure again). Pulling aside in place of driving on (a step
+    to a side that brings the hull no nearer its target): 49.0 / 68.8 / 67.2 (mirror, KDF-friendly, Sarim-friendly).
+    Aside, then backing up (no vehicle reverses in the sim today): 45.8 / 65.6 / 58.9. That plus a halt taken at
+    half clear (0.3 tile): 52.1 / 64.1 / 57.3. Those three keep 95 to 104% of the cut and leave the KDF-friendly
+    cell outside 60/40, so most of the shift is what unstacking is worth on that map and not the direction of the
+    step. Aside and back with the short limits: 46.4 / 60.9 / 49.5, 74% kept. That with the half-clear halt: 50.0 /
+    56.8 / 50.0, 70% kept; it would need vehicles that back up and two more saved values a unit, for 7 points of
+    the cut.
 - **The hold of an attack order.** `stepFocus`, and the attack order itself when the prey is already in reach,
   only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
   `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
@@ -1422,7 +1451,7 @@ plan at 30 seeds: see the GH-2990 issue.
 
 **Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
 time, a passage ahead, pinned, no way out, or given somewhere else to go) no stop of that hull is refused again
-until it is 5 tiles from where one last was (`sepThruX`, `sepThruY`). Nothing forgets the place but distance: no order does. One refusal
+until it is 5 tiles from where one last was (`sepThruX`, `sepThruY`; `SEP_THRU_TILES_SQ`, how near the same place is, not the halt's 1.5). Nothing forgets the place but distance: no order does. One refusal
 may run on from a halt into the end of that leg or into a hold. Without this an order given again and again started
 a fresh refusal each time, and a hull sent twice a second to a goal inside a parked hull never stood. Do not add a
 reset on an order.

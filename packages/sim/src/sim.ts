@@ -167,6 +167,8 @@ import {
   SEP_THRU_CLEAR,
   SEP_THRU_HELD,
   SEP_THRU_HOLD,
+  SEP_THRU_HALT_TICKS,
+  SEP_THRU_HALT_TILES_SQ,
   SEP_THRU_TICKS,
   SEP_THRU_TILES_SQ,
   SEP_VALVE_TICKS,
@@ -2132,7 +2134,8 @@ export class Sim {
   private sepThruLive = false;
   /** GH-2990: where a stop of this hull was last refused (0, 0 is "nowhere"; no order writes it). A stop is
    *  refused once in a place: not again until the hull is SEP_THRU_TILES from here (`sepMayRefuse`). While `sepThru`
-   *  is 1..SEP_THRU_TICKS it is also the origin of that halt's distance limit. Hashed with `sepThru`. */
+   *  is 1..SEP_THRU_TICKS it is also the origin of that halt's own, shorter distance limit (`sepHaltFar`). Hashed
+   *  with `sepThru`. */
   private readonly sepThruX: Int32Array;
   private readonly sepThruY: Int32Array;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
@@ -14346,7 +14349,7 @@ export class Sim {
         // A refused halt whose target has gone for now: the count runs on until the hull is clear, so a target
         // that flickers at the edge of range cannot start it again and again.
         if (!this.sepInside(i)) this.sepThru[i] = 0;
-        else this.sepThru[i] = pass >= SEP_THRU_TICKS || this.sepThruFar(i) ? SEP_THRU_HELD : pass + 1;
+        else this.sepThru[i] = pass >= SEP_THRU_HALT_TICKS || this.sepHaltFar(i) ? SEP_THRU_HELD : pass + 1;
       }
       // Getting down, down, or getting up: a man on one knee does not walk.
       // Only a unit that halts to fire ever leaves BRACE_NONE.
@@ -14781,6 +14784,12 @@ export class Sim {
     return false;
   }
 
+  /** GH-2990: whether i is 1.5 tiles (SEP_THRU_HALT_TILES_SQ) or more, in a straight line, from where its halt to
+   *  fire was refused: the short allowance of a refused halt, which is the stop that carries a hull towards its target. */
+  private sepHaltFar(i: number): boolean {
+    return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_HALT_TILES_SQ;
+  }
+
   /** GH-2990: whether i is 5 tiles (SEP_THRU_TILES_SQ) or more, in a straight line, from where a stop of its was last refused. */
   private sepThruFar(i: number): boolean {
     return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_TILES_SQ;
@@ -14882,9 +14891,10 @@ export class Sim {
   /**
    * GH-2990, site B: whether the halt to fire that attack-mover i would begin or keep this tick is refused. A halt
    * already accepted is kept (never revoked). A halt that would begin inside a standing hull is refused, and counted,
-   * until the hull is clear, SEP_THRU_TICKS have gone, it is SEP_THRU_TILES from where it was first refused or a
-   * one-tile passage lies ahead of it (`sepGateAhead`), whichever comes first; then it is accepted where the hull
-   * stands. (A pinned unit holds no target, so none reaches here.)
+   * until the hull is clear, SEP_THRU_HALT_TICKS have gone (2 s), it is 1.5 tiles (SEP_THRU_HALT_TILES_SQ) from
+   * where it was first refused or a one-tile passage lies ahead of it (`sepGateAhead`), whichever comes first; then
+   * it is accepted where the hull stands. The halt has shorter limits than the end of a leg because it is the stop
+   * that carries a hull on towards its target. (A pinned unit holds no target, so none reaches here.)
    */
   private sepHaltRefused(i: number): boolean {
     if (!this.sepIsHull(i)) return false;
@@ -14899,7 +14909,7 @@ export class Sim {
       this.sepThruX[i] = this.posX[i];
       this.sepThruY[i] = this.posY[i];
       this.sepThruLive = true;
-    } else if (p >= SEP_THRU_TICKS || this.sepThruFar(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
+    } else if (p >= SEP_THRU_HALT_TICKS || this.sepHaltFar(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
       this.sepThru[i] = SEP_THRU_HELD;
       return false;
     }

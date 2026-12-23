@@ -11,7 +11,7 @@ import type { FormationJson } from './formation-template';
 import { Sim, type UnitTypeJson } from './sim';
 import { capsuleOverlap, hullCapsule } from './separation';
 import { encodeSim, restoreSim } from './snapshot';
-import { SEP_THRU_CLEAR, SEP_THRU_HELD, SEP_THRU_HOLD, SEP_THRU_TICKS, SEP_THRU_TILES_SQ } from './tuning';
+import { SEP_THRU_CLEAR, SEP_THRU_HALT_TICKS, SEP_THRU_HALT_TILES_SQ, SEP_THRU_HELD, SEP_THRU_HOLD, SEP_THRU_TICKS, SEP_THRU_TILES_SQ } from './tuning';
 
 const TENTH = 6554;
 const EAST = 0;
@@ -153,20 +153,27 @@ const isPassing = (p: number): boolean => p >= 1 && p <= SEP_THRU_TICKS;
 const isClearing = (p: number): boolean => p > SEP_THRU_CLEAR && p < SEP_THRU_HELD;
 
 describe('the three ranges of the column (GH-2990)', () => {
-  it('are the literals the design names: 120 ticks of passing, clearing from 129, accepted at 255; and 5 tiles', () => {
+  it('are the literals the design names: 120 ticks of clearing from 129, accepted at 255; and 5 tiles', () => {
     expect([SEP_THRU_TICKS, SEP_THRU_CLEAR, SEP_THRU_HELD]).toEqual([120, 128, 255]);
     expect(SEP_THRU_TILES_SQ).toBe(5 * 5 * 65536);
+  });
+
+  it('a refused halt has the short allowance: 40 ticks of passing, and 1.5 tiles', () => {
+    expect(SEP_THRU_HALT_TICKS).toBe(40);
+    expect(SEP_THRU_HALT_TILES_SQ).toBe(1.5 * 1.5 * 65536);
   });
 });
 
 describe('a halt to fire is refused inside a standing hull (GH-2990, site B)', () => {
   it('an attack-mover that meets its target while inside a parked hull drives clear, then halts', () => {
     const { sim, tank, gunner, target } = world();
-    // A parked hull, and the attack-mover one tile behind its centre on the same line: bodies half a tile deep in
-    // each other (segments 20.0..21.0 and 19.0..20.0 touch end to end; radius 0.5 each; overlap 1.0 tile).
+    // A parked hull, and the attack-mover 0.6 tile ahead of its centre on the same line, on its way out of it:
+    // segments 20.0..21.0 and 20.6..21.6, radius 0.5 each, overlap 1.0 tile. It takes its target, and would halt,
+    // at x 21.63 (6 tiles from it), 0.87 tile inside: clear is 0.8 tile on, 31 ticks at its speed, within the
+    // 40 ticks a refused halt is given.
     const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
-    const mover = sim.spawn(gunner, 0, fx.from(19.5), fx.from(20.5), EAST);
-    sim.spawn(target, 1, fx.from(24.5), fx.from(24.5), WEST);
+    const mover = sim.spawn(gunner, 0, fx.from(21.1), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(26.1), fx.from(24.5), WEST);
     expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
     const x0 = sim.state.posX[parked];
@@ -191,7 +198,33 @@ describe('a halt to fire is refused inside a standing hull (GH-2990, site B)', (
     expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
     expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
     expect(haltedInside, 'ticks halted to fire inside the parked hull').toBe(0);
-    expect(xOf(sim, mover)).toBeLessThan(19.5 + 4);
+    expect(xOf(sim, mover)).toBeLessThan(21.63 + 1.0);
+  });
+
+  it('deep inside a parked hull the mover drives on for 2 s and no longer, and halts where that leaves it', () => {
+    const { sim, tank, gunner, target } = world();
+    // One tile behind the parked hull's centre: it would halt at x 20.03, and clear is 2.4 tiles on. At its speed
+    // the 40 ticks take it 1.0 tile.
+    const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(gunner, 0, fx.from(19.5), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(24.5), fx.from(24.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let passing = 0;
+    let from = -1;
+    for (let t = 0; t < 400; t++) {
+      const before = xOf(sim, mover);
+      sim.tick();
+      if (isPassing(passOf(sim, mover))) {
+        if (from < 0) from = before;
+        passing++;
+      }
+    }
+    expect(passing).toBe(40);
+    expect(passOf(sim, mover)).toBe(255);
+    expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
+    expect(overlap(sim, parked, mover), `mover at ${at(sim, mover)}`).toBeGreaterThan(TENTH);
+    expect(xOf(sim, mover) - from).toBeGreaterThan(0.9);
+    expect(xOf(sim, mover) - from).toBeLessThan(1.1);
   });
 });
 
@@ -218,12 +251,14 @@ describe('a leg does not end inside a standing hull (GH-2990, site A)', () => {
 describe('a stop is refused, never revoked (GH-2990)', () => {
   it('two attack-movers abreast and inside each other: one passes, the other halts, and neither drives on through the enemy', () => {
     const { sim, fast, target } = world();
-    // Abreast, 0.6 tile apart: bodies 0.4 tile inside each other, the same speed, parallel attack-moves to x 44.5.
+    // Abreast, 0.8 tile apart: bodies 0.2 tile inside each other, the same speed, parallel attack-moves to x 44.5.
+    // The one that passes is clear 1.5 tiles ahead of the other (0.5 along and 0.8 across between the two bodies'
+    // lines, 0.94 apart): at 0.6 tile apart the short allowance leaves them 0.22 tile inside each other.
     const a = sim.spawn(fast, 0, fx.from(8.5), fx.from(20.5), EAST);
-    const b = sim.spawn(fast, 0, fx.from(8.5), fx.from(21.1), EAST);
-    sim.spawn(target, 1, fx.from(30.5), fx.from(20.8), WEST);
+    const b = sim.spawn(fast, 0, fx.from(8.5), fx.from(21.3), EAST);
+    sim.spawn(target, 1, fx.from(30.5), fx.from(20.9), WEST);
     sim.queueCommand({ kind: 'attackMove', ids: [a], x: fx.from(44.5), y: fx.from(20.5), exact: true });
-    sim.queueCommand({ kind: 'attackMove', ids: [b], x: fx.from(44.5), y: fx.from(21.1), exact: true });
+    sim.queueCommand({ kind: 'attackMove', ids: [b], x: fx.from(44.5), y: fx.from(21.3), exact: true });
     let bothPassing = 0;
     for (let t = 0; t < 600; t++) {
       sim.tick();
@@ -256,9 +291,10 @@ describe('a stop is refused, never revoked (GH-2990)', () => {
       expect(haltedToFire(sim, post), `post at ${at(sim, post)}`).toBe(true);
       const px = sim.state.posX[post];
       const py = sim.state.posY[post];
-      // The newcomer appears 0.4 tile inside it, abreast, and is sent on an attack-move of its own.
-      sim.teleport(comer, px, fx.add(py, fx.from(0.6)));
-      sim.queueCommand({ kind: 'attackMove', ids: [comer], x: fx.from(44.5), y: fx.toNumber(py) + 0.6 > 0 ? fx.add(py, fx.from(0.6)) : py, exact: true });
+      // The newcomer appears 0.2 tile inside it, abreast, and is sent on an attack-move of its own: clear is 1.5
+      // tiles ahead, which a refused halt is given.
+      sim.teleport(comer, px, fx.add(py, fx.from(0.8)));
+      sim.queueCommand({ kind: 'attackMove', ids: [comer], x: fx.from(44.5), y: fx.add(py, fx.from(0.8)), exact: true });
       for (let t = 0; t < 300; t++) {
         sim.tick();
         expect([sim.state.posX[post], sim.state.posY[post]], `tick ${t}`).toEqual([px, py]);
@@ -285,7 +321,7 @@ describe('a stop is refused, never revoked (GH-2990)', () => {
 });
 
 describe('every refusal ends (GH-2990)', () => {
-  it('a halt refused where there is no way on is accepted after 120 ticks, where the hull stands', () => {
+  it('a halt refused where there is no way on is accepted after 40 ticks, where the hull stands', () => {
     const { sim, parked, mover } = boxedIn();
     let refusedTicks = 0;
     let acceptedAt = -1;
@@ -294,7 +330,7 @@ describe('every refusal ends (GH-2990)', () => {
       if (isPassing(passOf(sim, mover))) refusedTicks++;
       if (acceptedAt < 0 && refusedTicks > 0 && passOf(sim, mover) === 255) acceptedAt = t;
     }
-    expect(refusedTicks).toBe(SEP_THRU_TICKS);
+    expect(refusedTicks).toBe(40);
     expect(acceptedAt).toBeGreaterThan(0);
     expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
     expect(overlap(sim, parked, mover)).toBeGreaterThan(TENTH);
@@ -424,9 +460,11 @@ describe('the column is saved and hashed (GH-2990)', () => {
 describe('who the rule reads, and what it leaves alone (GH-2990)', () => {
   it('three abreast: all three end halted to fire, clear of each other, short of the target', () => {
     const { sim, fast, target } = world();
-    const ids = [20.5, 21.1, 21.7].map((y) => sim.spawn(fast, 0, fx.from(8.5), fx.from(y), EAST));
-    sim.spawn(target, 1, fx.from(30.5), fx.from(21.1), WEST);
-    ids.forEach((id, k) => sim.queueCommand({ kind: 'attackMove', ids: [id], x: fx.from(44.5), y: fx.from(20.5 + 0.6 * k), exact: true }));
+    // 0.85 tile apart, each 0.15 tile inside its neighbour. With three, the one refused is taken as halted 1.35
+    // tiles ahead (0.92 from its neighbour's line); at 0.8 apart that leaves the pair 0.13 tile inside each other.
+    const ids = [20.5, 21.35, 22.2].map((y) => sim.spawn(fast, 0, fx.from(8.5), fx.from(y), EAST));
+    sim.spawn(target, 1, fx.from(30.5), fx.from(21.35), WEST);
+    ids.forEach((id, k) => sim.queueCommand({ kind: 'attackMove', ids: [id], x: fx.from(44.5), y: fx.from(20.5 + 0.85 * k), exact: true }));
     for (let t = 0; t < 600; t++) sim.tick();
     for (const id of ids) {
       expect(haltedToFire(sim, id), `unit ${id} at ${at(sim, id)}`).toBe(true);
@@ -580,7 +618,7 @@ describe('an accepted stop (GH-2990)', () => {
 });
 
 describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () => {
-  it('a target that comes and goes every few ticks cannot keep a boxed-in hull passing: 120 ticks, once', () => {
+  it('a target that comes and goes every few ticks cannot keep a boxed-in hull passing: 40 ticks, once', () => {
     const { sim, mover, target } = boxedIn();
     let passingTicks = 0;
     let after = 0;
@@ -598,15 +636,17 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
         expect(p, `tick ${t}`).toBe(255);
       }
     }
-    expect(passingTicks).toBe(SEP_THRU_TICKS);
+    expect(passingTicks).toBe(40);
     expect(after).toBeGreaterThan(300);
   });
 
   it('a refused halt whose target is lost for good owes nothing once the hull is clear', () => {
     const { sim, tank, gunner, target } = world();
+    // On its way out of the parked hull: its halt is refused at x 21.63, and clear is 31 ticks on, inside the 40
+    // the count may run to.
     const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
-    const mover = sim.spawn(gunner, 0, fx.from(19.5), fx.from(20.5), EAST);
-    const tgt = sim.spawn(target, 1, fx.from(24.5), fx.from(24.5), WEST);
+    const mover = sim.spawn(gunner, 0, fx.from(21.1), fx.from(20.5), EAST);
+    const tgt = sim.spawn(target, 1, fx.from(26.1), fx.from(24.5), WEST);
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
     let t = 0;
     for (; t < 400 && !isPassing(passOf(sim, mover)); t++) sim.tick();
@@ -618,6 +658,7 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
       if (passOf(sim, mover) === before + 1) counted++;
     }
     expect(counted, 'ticks the count ran on with no target held').toBeGreaterThan(5);
+    expect(counted, 'it came clear before the count ran out').toBeLessThan(39);
     sim.tick();
     expect(passOf(sim, mover), `mover at ${at(sim, mover)}`).toBe(0);
     expect(sim.state.moving[mover]).toBe(1);
@@ -628,8 +669,9 @@ describe('the count cannot be restarted, and a refusal gives way (GH-2990)', () 
     const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
     const mover = sim.spawn(gunner, 0, fx.from(19.5), fx.from(20.5), EAST);
     sim.spawn(target, 1, fx.from(24.5), fx.from(24.5), WEST);
-    // Its goal is 0.7 tile past the parked hull's centre, on the next tile: 68 ticks away, and 1.3 tiles inside.
-    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(21.2), y: fx.from(20.5), exact: true });
+    // Its goal is 0.1 tile past the parked hull's centre: its halt is refused at x 20.03, and the goal is 23 ticks
+    // on from there, inside the 40 a refused halt is given, and deep inside the hull.
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(20.6), y: fx.from(20.5), exact: true });
     let passed = 0;
     let cleared = 0;
     let clearedHolding = 0;
@@ -730,7 +772,7 @@ describe('a hull whose leg end is refused follows no field (GH-2990)', () => {
   });
 });
 
-describe('the distance limit: 5 tiles from where the halt was refused, whichever comes first (GH-2990)', () => {
+describe('the distance limit: 1.5 tiles from where the halt was refused, whichever comes first (GH-2990)', () => {
   /** A lane one tile wide between boulder rows, eight hulls parked in it nose to tail from x 20.5, and a fast gunner
    *  inside the first, attack-moving east down the lane with a target in reach the whole way. It cannot steer out,
    *  so once its valve opens it drives on through the row. */
@@ -742,7 +784,7 @@ describe('the distance limit: 5 tiles from where the halt was refused, whichever
     const face = south ? ONE / 4 : EAST;
     const row = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => sim.spawn(tank, 0, ...P(20.5 + 2 * k, 20.5), face));
     const mover = sim.spawn(fast, 0, ...P(20.4, 20.5), face);
-    // Abeam of where the limit will stop it (25.4), so it is in reach from the first tick to the last.
+    // In reach from the first tick to the last (the limit stops the mover at about 21.9).
     const tgt = sim.spawn(target, 1, ...P(24.5, 24.5), WEST);
     const [gx, gy] = P(38.5, 20.5);
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: gx, y: gy, exact: true });
@@ -751,7 +793,7 @@ describe('the distance limit: 5 tiles from where the halt was refused, whichever
   const insideAny = (sim: Sim, mover: number, row: readonly number[]): boolean => row.some((j) => overlap(sim, j, mover) > TENTH);
 
   for (const how of ['holding its target', 'its target lost on the way', 'holding its target, driving south'] as const) {
-    it(`a fast hull passing down a row of parked ones stops 5 tiles on, still inside, long before 6 s (${how})`, () => {
+    it(`a fast hull passing down a row of parked ones stops 1.5 tiles on, still inside, long before 2 s (${how})`, () => {
       const south = how.endsWith('south');
       const { sim, mover, target, row } = alongARow(south);
       const along = (id: number): number => (south ? yOf(sim, id) : xOf(sim, id));
@@ -771,13 +813,13 @@ describe('the distance limit: 5 tiles from where the halt was refused, whichever
         }
       }
       expect(from, 'a halt was refused').toBeGreaterThan(0);
-      expect(passingTicks).toBeLessThan(SEP_THRU_TICKS);
+      expect(passingTicks).toBeLessThan(40);
       // One step of 0.15 tile is taken on the tick the limit is found passed.
-      expect(furthest).toBeGreaterThan(4.8);
-      expect(furthest).toBeLessThan(5.2);
+      expect(furthest).toBeGreaterThan(1.3);
+      expect(furthest).toBeLessThan(1.7);
       if (how !== 'its target lost on the way') {
         expect(haltedToFire(sim, mover), `mover at ${at(sim, mover)}`).toBe(true);
-        expect(along(mover) - from).toBeLessThan(5.2);
+        expect(along(mover) - from).toBeLessThan(1.7);
         expect(insideAny(sim, mover, row)).toBe(true);
       }
     });
@@ -856,7 +898,7 @@ describe('the clearing step (GH-2990)', () => {
 });
 
 describe('a refused halt with no target left (GH-2990)', () => {
-  it('still ends after 120 ticks when the hull cannot get clear, and never turns into a clearing', () => {
+  it('still ends after 40 ticks when the hull cannot get clear, and never turns into a clearing', () => {
     const { sim, mover, target } = boxedIn();
     let passingTicks = 0;
     for (let t = 0; t < 400; t++) {
@@ -869,7 +911,7 @@ describe('a refused halt with no target left (GH-2990)', () => {
         expect(p, `tick ${t}`).toBe(255);
       }
     }
-    expect(passingTicks).toBe(SEP_THRU_TICKS);
+    expect(passingTicks).toBe(40);
   });
 });
 
@@ -1463,10 +1505,10 @@ describe('a stop is refused once in a place (GH-2990)', () => {
         if (p !== 0 && p < SEP_THRU_HELD) owed++;
         if (sim.state.posX[mover] !== px || sim.state.posY[mover] !== py) lastStep = t;
       }
-      // One refusal: a halt (120 ticks at most) that may run on into the end of the leg (120 more).
+      // One refusal: a halt (40 ticks at most) that may run on into the end of the leg (120 more).
       expect(owed).toBeGreaterThan(0);
-      expect(owed).toBeLessThanOrEqual(2 * SEP_THRU_TICKS);
-      expect(lastStep, `its last step; mover at ${at(sim, mover)}`).toBeLessThan(2 * SEP_THRU_TICKS + 2 * every);
+      expect(owed).toBeLessThanOrEqual(SEP_THRU_HALT_TICKS + SEP_THRU_TICKS);
+      expect(lastStep, `its last step; mover at ${at(sim, mover)}`).toBeLessThan(SEP_THRU_HALT_TICKS + SEP_THRU_TICKS + 2 * every);
       expect(haltedToFire(sim, mover)).toBe(true);
     });
   }
@@ -1520,15 +1562,16 @@ describe('a stop is refused once in a place (GH-2990)', () => {
   });
 
   it('a halt to fire: within 5 tiles of the last refusal it is accepted where the hull is', () => {
-    // The mover takes its target, and would halt, half a tile on: at x 20.03, 6 tiles from it. `dx` is from 19.5.
+    // The mover takes its target, and would halt, half a tile on: at x 21.63, 6 tiles from it and 0.87 tile inside
+    // the parked hull, which a refused halt clears in its 40 ticks. `dx` is from 21.1.
     for (const [dx, refused] of [[0, true], [4, false], [-4, false], [6, true], [-5, true]] as const) {
       const { sim, tank, gunner, target } = world();
       const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
-      const mover = sim.spawn(gunner, 0, fx.from(19.5), fx.from(20.5), EAST);
-      sim.spawn(target, 1, fx.from(24.5), fx.from(24.5), WEST);
+      const mover = sim.spawn(gunner, 0, fx.from(21.1), fx.from(20.5), EAST);
+      sim.spawn(target, 1, fx.from(26.1), fx.from(24.5), WEST);
       const z = inner(sim);
       if (dx !== 0) {
-        z.sepThruX[mover] = fx.from(19.5 + dx);
+        z.sepThruX[mover] = fx.from(21.1 + dx);
         z.sepThruY[mover] = fx.from(20.5);
       }
       sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
@@ -1721,21 +1764,31 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
   });
 
   it('a halt refused well short of a gate is accepted when the gate comes within reach: the mover stops before it, still inside', () => {
-    const { sim, tank, gunner, target } = gated(false);
+    const { sim, tank, fast, target } = gated(false);
+    // The halt is wanted on tile 27, from where the gate (two tiles on from tile 28) is not yet on the mover's way.
+    // The 1.5 tiles a refused halt is given would end with its nose in the gate; the gate comes within reach as
+    // the mover crosses onto tile 28, and the halt is taken there.
     const parked = sim.spawn(tank, 0, fx.from(27.5), fx.from(20.5), EAST);
-    const mover = sim.spawn(gunner, 0, fx.from(26.6), fx.from(20.5), EAST);
-    sim.spawn(target, 1, fx.from(32.6), fx.from(22.5), WEST); // 6 tiles off at x 26.94: a tile and more short of the gate's reach
+    const mover = sim.spawn(fast, 0, fx.from(26.0), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(33.2), fx.from(22.5), WEST); // 6 tiles off at x 27.54
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
     let refused = 0;
     let halted = 0;
+    let from = -1;
     for (let t = 0; t < 400; t++) {
+      const before = xOf(sim, mover);
       sim.tick();
-      if (isPassing(passOf(sim, mover))) refused++;
+      if (isPassing(passOf(sim, mover))) {
+        if (from < 0) from = before;
+        refused++;
+      }
       if (!haltedToFire(sim, mover)) continue;
       halted++;
       expect(overGate(xOf(sim, mover)), `halted over the gate at ${at(sim, mover)}, tick ${t}`).toBe(false);
     }
-    expect(refused, 'ticks its halt was refused').toBeGreaterThan(10);
+    expect(from, 'where its halt was first refused: on tile 27').toBeGreaterThan(27.5);
+    expect(from).toBeLessThan(28.0);
+    expect(refused, 'ticks its halt was refused').toBeGreaterThan(1);
     expect(halted).toBeGreaterThan(100);
     // Clear of the parked hull is x 29.5, which is over the gate: it stopped short of that, on the gate's account.
     expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeGreaterThan(TENTH);
@@ -1901,9 +1954,10 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
 
   it('a gate two tiles wide is no passage: the halt is refused as anywhere, and the mover halts clear', () => {
     const { sim, tank, gunner, target } = gated(true);
+    // It would halt at x 29.69, 0.81 tile inside the parked hull: clear is 0.7 tile on, inside a refused halt's 40 ticks.
     const parked = sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
-    const mover = sim.spawn(gunner, 0, fx.from(27.6), fx.from(20.5), EAST);
-    sim.spawn(target, 1, fx.from(34.4), fx.from(22.5), WEST);
+    const mover = sim.spawn(gunner, 0, fx.from(29.2), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(35.35), fx.from(22.5), WEST);
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
     let first = -1;
     for (let t = 0; t < 400 && first < 0; t++) {
@@ -1916,7 +1970,9 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
 
   it('a mover whose centre is in the gate, inside a hull parked there, goes on through: the way out of a passage is on', () => {
     const { sim, tank, fast, target } = gated(false);
-    const parked = sim.spawn(tank, 0, fx.from(31.2), fx.from(20.5), EAST);
+    // The parked hull's centre is just short of the gate, so clear of it is 1.4 tiles on from the halt: inside the
+    // 1.5 a refused halt is given. The mover ends with its centre through the gate.
+    const parked = sim.spawn(tank, 0, fx.from(29.9), fx.from(20.5), EAST);
     const mover = sim.spawn(fast, 0, fx.from(29.8), fx.from(20.5), EAST);
     sim.spawn(target, 1, fx.from(36.0), fx.from(22.5), WEST); // 6 tiles off at x 30.34: its centre is in the gate
     sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
@@ -1927,7 +1983,7 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     }
     expect(first).toBeGreaterThan(0);
     expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
-    expect(overGate(xOf(sim, mover)), `halted at ${at(sim, mover)}`).toBe(false);
+    expect(xOf(sim, mover), `halted at ${at(sim, mover)}`).toBeGreaterThan(31.0);
   });
 
   it('a leg that ends inside a hull parked before a gate does not clear into the gate: it slides out to one side', () => {
