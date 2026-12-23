@@ -467,15 +467,29 @@ describe('G5: the slung rifles are clear of the gear', () => {
     let read = 0;
     for (const t of keysOf(glb, clip, 6)) {
       const all = drawn(glb, clip, t);
-      const gear = all.filter((d) => !MEN.some((m) => d.bone.startsWith(`${m}_`))).flatMap((d) => d.tris);
+      const held = all.filter((d) => !MEN.some((m) => d.bone.startsWith(`${m}_`)));
+      const gear = held.flatMap((d) => d.tris);
       for (const man of MEN) {
         const rifle = corners(all.filter((d) => d.bone === `${man}_spine` && d.role === 'weapon'));
         expect(rifle.length, `${man} rifle`).toBeGreaterThan(0);
         read++;
         expect(least(rifle, gear), `${clip} @${t} ${man}`).toBeGreaterThan(0.01);
+        const own = all.filter((d) => d.bone === `${man}_spine` && d.role === 'weapon').flatMap((d) => d.tris);
+        expect(least(corners(held), own), `${clip} @${t} ${man}, the gear against his rifle`).toBeGreaterThan(0.01);
       }
     }
     expect(read).toBeGreaterThan(1);
+  }, 120_000);
+
+  // The living men, rifles and all, are scaled away here, and the militia's corpses carry none: the only weapon left is
+  // the standing gun and its cradle (on `prop`).
+  it.each(['down', 'wreck'])('%s: no slung rifle is drawn, only the standing gun and its cradle', (clip) => {
+    const glb = readGlb(TEAM);
+    for (const t of keysOf(glb, clip, 6)) {
+      const armed = drawn(glb, clip, t).filter((d) => d.role === 'weapon');
+      expect(armed.map((d) => d.bone).sort(), `${clip} @${t}`).toEqual(['hmg_dep_gun', 'prop']);
+      expect(armed.find((d) => d.bone === 'prop')!.tris.length, `${clip} @${t} cradle`).toBe(196);
+    }
   }, 120_000);
 });
 
