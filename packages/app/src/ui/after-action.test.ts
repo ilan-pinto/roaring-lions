@@ -313,4 +313,10 @@ describe('the officer who was sent in (GH-2847)', () => {
     expect(rows({ unsaved: true, officer: fell })).toEqual([]);
   });
   it('nobody sent: no row', () => expect(rows({ officer: null })).toEqual([]));
+  it('one the mission opened is named on a win that was kept, and only there', () => {
+    const newOfficers = [{ type: 'officer_infantry', name: 'Maya' }];
+    expect(rows({ newOfficers })).toEqual([['changed', 'Maya can now be sent in.', null, false]]);
+    expect(rows({ newOfficers, unsaved: true })).toEqual([]);
+    expect(rows({ newOfficers, result: 'defeat' })).toEqual([]);
+  });
 });

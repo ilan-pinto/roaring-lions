@@ -93,4 +93,9 @@ describe('the officer the player picks is the one who goes (GH-2847)', () => {
     once('officer: officer?.unit,');
     once('mission, runtime.officerOutcome(), settledLedger, updatedLedger),');
   });
+  it('an officer the mission opened is read off the listed officers, on a victory, across the whole victory write', () => {
+    once("newOfficers: mev.result === 'victory' ? newlyUnlocked(listedOfficers, ledger, updatedLedger)");
+    once('const listedOfficers = Object.values(units).filter((u) => isOfficerUnit(u) && listedUnit(u))');
+    once('officers: listedOfficers,');
+  });
 });

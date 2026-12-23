@@ -1356,6 +1356,7 @@
   "aar.officer.step": "From the next mission: {step}.",
   "aar.officer.fell": "{name} was wounded and sits out the next mission.",
   "aar.officer.fellLost": "{name} was wounded, but a lost mission records nothing: fit for the next try.",
+  "aar.officer.opened": "{name} can now be sent in.",
   "aar.changed.buyable": "Can now be bought: {list}",
   "aar.changed.buyableSub": "In the garage. Not added to your force.",
   "aar.changed.carries": "Carries forward: {text}",

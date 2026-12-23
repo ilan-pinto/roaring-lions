@@ -3018,12 +3018,13 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const woundsOf = units as Readonly<Record<string, { hull?: { wounds?: { type: string } } } | undefined>>;
   // GH-2847 (officers S11): who may go into this mission's officer slot; null for a mission without one, and while `OFFICERS_OPEN` is
   // false (`listedUnit`). Not for a resumed run or a replay: their officer is in the save or the recording.
+  const listedOfficers = Object.values(units).filter((u) => isOfficerUnit(u) && listedUnit(u)).map((u) => ({ id: u.id, name: localizedUnit(u).name, unlock: kdfUnlockGate(u, boughtUnits) }));
   const officerView =
     resolvedMission !== undefined && resumed === null && !replaying
       ? officerRow({
           mission: resolvedMission,
           ledger,
-          officers: Object.values(units).filter((u) => isOfficerUnit(u) && listedUnit(u)).map((u) => ({ id: u.id, name: localizedUnit(u).name, unlock: kdfUnlockGate(u, boughtUnits) })),
+          officers: listedOfficers,
           last: lastOfficer(safeStorage()),
         })
       : null;
@@ -7363,6 +7364,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               // GH-1395 slice 2: the challenge rung, on a win played with amendments on; worded in the lazy chunk.
               challenge: mev.result === 'victory' ? posture.victoryRung(mission, runAmendments, challengeMark, runtime, mev) : null,
               officer: officerUnit === undefined ? null : officerReport({ ...officerUnit, name: localizedUnit(officerUnit).name }, mission, runtime.officerOutcome(), settledLedger, updatedLedger),
+              newOfficers: mev.result === 'victory' ? newlyUnlocked(listedOfficers, ledger, updatedLedger).map((u) => ({ type: u.id, name: u.name.split(' ')[0] })) : [],
             });
             // GH-1394 slice 2 (D11): one line suggesting Easier on a lost campaign mission, never a change.
             const suggestion = posture.defeatSuggestion(mev.result, mission, ledger);

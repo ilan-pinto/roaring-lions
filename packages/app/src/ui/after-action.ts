@@ -105,6 +105,8 @@ export interface AfterActionInputs {
   challenge?: ChallengeRung | null;
   /** GH-2847: the officer who was sent in (`officerReport`); absent when none was. */
   officer?: OfficerReport | null;
+  /** GH-2847: the officers this mission opened, by first name. Not in `unlocks`, which says "can now be bought". */
+  newOfficers?: readonly { readonly type: string; readonly name: string }[];
 }
 
 /** One Roar-coin payout as the report words it. A function, never a table resolved at
@@ -322,6 +324,9 @@ export function afterAction(i: AfterActionInputs): AfterAction {
       const { name, missions, reached, type } = i.officer;
       const sub = reached.map((s) => t('aar.officer.step', { step: stepText(s) })).join(' ');
       changed.push({ mark: '', tone: 'commend', text: t('aar.officer.lived', { name, n: missions }), ...(sub === '' ? {} : { sub }), person: { type, lost: false } });
+    }
+    for (const { type, name } of i.newOfficers ?? []) {
+      changed.push({ mark: '', tone: 'commend', text: t('aar.officer.opened', { name }), person: { type, lost: false } });
     }
     for (const p of i.promotions) {
       changed.push({
