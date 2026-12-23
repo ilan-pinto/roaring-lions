@@ -472,6 +472,14 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   frame), and the gunner's stands 10 mm off along his forward mid-transition. The last needle at the glasses was on
   the fingers' side of the observer's near fist: its faces reaching past 90 mm from the hand's centre are dropped
   (8), with the wrist untouched.
+- **Round 5, the launcher's colour (23 Dec).** Through round 4 the launcher drew black: the gear's uv left the
+  join as a second uv set (`TEXCOORD_1`) and its `TEXCOORD_0` was one corner of the atlas, texel sRGB (8, 5, 0). The
+  gear's uv layer now takes the carbine's layer name, the importer refuses two layers after the join, and
+  `mesh_spike_atlas.test.ts` reads what the launcher's faces draw. The tripod's tubes take the Spike bake's light
+  olive panels (collars and feet stay dark). Drawn, linear luminance by area: whole launcher 0.087 (L* 35.4), tube
+  and CLU 0.091, tripod 0.084, against the old Meshy launcher's 0.074 (L* 32.8) and the band for olive drab paint,
+  0.11 +- 0.03 (`rts-art-direction`, `references/materials-and-lighting.md` section 2). The glasses' texel block
+  reads 0.008 (L* 6.8) now that it is drawn: not changed here.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53

@@ -37,7 +37,8 @@ passes beside his head on the right when his eye is on the sight (photos 1, 2 an
 Colour: the recovered Spike's own bake (`art/parts/at_team/spike.jpg`, `at_team_part.py`), 512 x 512 at the left of the
 atlas's bottom strip, as the mortar's is. Each face of the canister, the CLU and the tripod takes the bake by barycentric
 uv off the nearest face of the recovered Spike of its own tone class (the light olive panels for the canister and the
-CLU's body; the dark panels for caps, lenses, the eyepiece, grips, handle and tripod). The binoculars and the strap are
+CLU's body and the tripod's tubes; the dark panels for caps, lenses, the eyepiece, grips, handle and the tripod's
+collars and feet). The binoculars and the strap are
 texel blocks painted right of it, from the body bake's own texels (the helmet's darker olive; the carbine's dark).
 Faces are told apart through the join by an integer face attribute, `rl_atlas` (0 body, 1 Spike bake, 2 texel).
 No mathutils.noise.
@@ -330,10 +331,11 @@ def build_spike(mat):
         bm, cls = _new_bm()
         U = LEG_UPPER_M
         _lathe(bm, a, a + d * U, [(0.0, LEG_R_M[0] + 0.004), (0.03 / U, LEG_R_M[0] + 0.004), (0.035 / U, LEG_R_M[0]), (1.0 - 0.03 / U, LEG_R_M[0]),
-                                  (1.0 - 0.028 / U, LEG_R_M[0] + 0.004), (1.0, LEG_R_M[0] + 0.004)], LEG_SIDES, cls, [1, 1, 1, 1, 1])
+                                  (1.0 - 0.028 / U, LEG_R_M[0] + 0.004), (1.0, LEG_R_M[0] + 0.004)], LEG_SIDES, cls, [1, 1, 0, 1, 1])
         lo = LEG_LEN_M - LEG_LOWER_M
         _lathe(bm, a + d * lo, a + d * LEG_LEN_M, [(0.0, LEG_R_M[1]), (1.0 - FOOT_H_M / LEG_LOWER_M, LEG_R_M[1]),
-                                                (1.0 - FOOT_H_M / LEG_LOWER_M, FOOT_R_M), (1.0, FOOT_R_M - 0.004)], LEG_SIDES, cls, [1, 1, 1])
+                                                (1.0 - FOOT_H_M / LEG_LOWER_M, FOOT_R_M), (1.0, FOOT_R_M - 0.004)], LEG_SIDES, cls, [0, 1, 1])
+        # the two tubes of a leg are the light olive (round 5, G: the tripod read as a black bar); collars and foot dark
         legs[key] = _finish(f"at_fire_leg_{key}", bm, cls, mat, "weapon", 1)
     held = {}
     for side in ("R", "L"):

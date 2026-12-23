@@ -85,4 +85,63 @@ describe("at_team's atlas carries the Spike's own bake (GH-2955)", () => {
     expect(spike).toBe(SPIKE_TRIS);
     for (const [j, n] of Object.entries(GLASSES_TRIS)) expect(by[j], j).toBe(n);
   });
+
+  // What the launcher's FACES draw, not what the atlas holds (round 5, G). Through round 4 the block was right and the
+  // launcher black: the gear's uv went out as TEXCOORD_1 and its TEXCOORD_0 was one corner of the atlas.
+  it('one uv set a primitive; every corner of the Spike, its sight and its tripod samples the Spike block, and what they draw is its olive', async () => {
+    const r = await drawn(process.env.RL_AT_TEAM_GLB ?? FILE);
+    expect(r.sets).toEqual([]);
+    expect(r.corners).toBeGreaterThan(3 * SPIKE_TRIS - 1);
+    expect(r.outside, `${r.outside} of ${r.corners} corners outside the Spike block`).toBe(0);
+    // linear luminance, by area: the old Meshy launcher's is 0.074 (L* 32.8) on the frozen rigid file
+    expect(r.luma, `launcher luminance ${r.luma.toFixed(4)}`).toBeGreaterThan(LAUNCHER_LUMA[0]);
+    expect(r.luma, `launcher luminance ${r.luma.toFixed(4)}`).toBeLessThan(LAUNCHER_LUMA[1]);
+    expect(r.glassesOutside).toBe(0);
+  });
 });
+
+/** What the launcher draws, linear luminance by area: about the old launcher's 0.074, and under the top of the band the
+ *  rts-art-direction skill gives olive drab paint (0.11 +- 0.03; `references/materials-and-lighting.md` section 2). */
+const LAUNCHER_LUMA = [0.06, 0.14] as const;
+/** The glasses' and the strap's texel blocks stand right of the Spike block, in the strip. */
+const STRIP_BLOCKS = [512, 1536, 2048, 2048] as const;
+
+async function drawn(file: string): Promise<{ sets: string[]; corners: number; outside: number; luma: number; glassesOutside: number }> {
+  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(file);
+  const root = doc.getRoot();
+  const joints = root.listSkins()[0].listJoints().map((j) => j.getName());
+  const img = jpeg.decode(root.listTextures()[0].getImage()!, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 });
+  const lin = (c: number): number => { const x = c / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+  const sets: string[] = [];
+  let corners = 0, outside = 0, glassesOutside = 0, sum = 0, area = 0;
+  const within = (u: number, v: number, [x0, y0, x1, y1]: readonly [number, number, number, number]): boolean =>
+    u * img.width >= x0 && u * img.width <= x1 && v * img.height >= y0 && v * img.height <= y1;
+  for (const mesh of root.listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      sets.push(...prim.listSemantics().filter((x) => x.startsWith('TEXCOORD_') && x !== 'TEXCOORD_0'));
+      const J = prim.getAttribute('JOINTS_0')!.getArray()!;
+      const P = prim.getAttribute('POSITION')!.getArray()!;
+      const UV = prim.getAttribute('TEXCOORD_0')!.getArray()!;
+      const I = prim.getIndices()!.getArray()!;
+      for (let t = 0; t < I.length; t += 3) {
+        const j = joints[J[I[t] * 4]];
+        const tri = [I[t], I[t + 1], I[t + 2]];
+        if (j in GLASSES_TRIS) { for (const i of tri) if (!within(UV[i * 2], UV[i * 2 + 1], STRIP_BLOCKS)) glassesOutside++; continue; }
+        if (!SPIKE_BONES.test(j)) continue;
+        for (const i of tri) { corners++; if (!within(UV[i * 2], UV[i * 2 + 1], SPIKE_BLOCK)) outside++; }
+        const p = tri.map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
+        const e1 = p[1].map((x, k) => x - p[0][k]), e2 = p[2].map((x, k) => x - p[0][k]);
+        const a = 0.5 * Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]);
+        // four samples a face: its centroid and three points toward its corners
+        for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]]) {
+          const u = w.reduce((s, x, k) => s + x * UV[tri[k] * 2], 0), v = w.reduce((s, x, k) => s + x * UV[tri[k] * 2 + 1], 0);
+          const x = Math.min(img.width - 1, Math.max(0, Math.floor(u * img.width))), y = Math.min(img.height - 1, Math.max(0, Math.floor(v * img.height)));
+          const o = (y * img.width + x) * 4;
+          sum += (a / 4) * (0.2126 * lin(img.data[o]) + 0.7152 * lin(img.data[o + 1]) + 0.0722 * lin(img.data[o + 2]));
+        }
+        area += a;
+      }
+    }
+  }
+  return { sets, corners, outside, luma: area ? sum / area : 0, glassesOutside };
+}

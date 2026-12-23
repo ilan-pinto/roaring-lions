@@ -3200,6 +3200,14 @@ def _build_from_blend(team_id, path):
                 raise SystemExit(f"{ob.name}: vertex groups with no bone: {sorted(missing)}")
             parts.append(ob)
     rig.rig_parts(extra_parts, arm_obj, extra_forced, {s_["prefix"] for s_ in figures})
+    # the gear's uv layer takes the NAME of the carbine's: a join keeps layers apart by name, and through round 4 the
+    # launcher's uv went out as TEXCOORD_1 beside a TEXCOORD_0 of (0, 0), so every face of the Spike, the CLU, the tripod
+    # and the glasses drew the atlas's bottom-left texel, sRGB (8, 5, 0): the "black bar" (round 5, G)
+    uv_name = shells[figures[0]["prefix"]]["weapon"].data.uv_layers.active.name
+    for ob in extra_parts:
+        if len(ob.data.uv_layers) != 1:
+            raise SystemExit(f"{ob.name}: {len(ob.data.uv_layers)} uv layers on a gear part, want 1")
+        ob.data.uv_layers[0].name = uv_name
     parts += extra_parts
     # the texel blocks' tones, read off the body bake BEFORE the atlas is composed: the helmet's darker olive (the 0.2
     # luminance quantile of the head's own texels above the brow, GH-1706's rule) and the carbine's dark (its median)
@@ -3228,6 +3236,8 @@ def _build_from_blend(team_id, path):
         mod = next((m for m in ob.modifiers if m.type == "ARMATURE"), None)
         if mod is None or mod.object is not arm_obj:
             raise SystemExit(f"{role}: lost its armature modifier in the join")
+        if len(ob.data.uv_layers) != 1:
+            raise SystemExit(f"{role}: {[l.name for l in ob.data.uv_layers]} uv layers after the join, want one (the material reads the first)")
     rig.build_clips(arm_obj, team_id)
     atg.compose_atlas(image, merged, cfg["gear"]["atlas_px"], tones)
     gx, gy = hands0["glove"]
