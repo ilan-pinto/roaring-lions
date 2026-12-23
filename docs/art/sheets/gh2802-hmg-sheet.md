@@ -8,8 +8,8 @@ from the gun's left side shows it best.
 
 ## Changed after the lead's yes
 
-The march row. The walk was taking a 0.81 m step, over the plan's 0.75 m limit; it now takes 0.695 m at 150 steps a
-minute, at the same speed. Nothing else in the pictures changed.
+The march row. The walk was taking a 0.81 m step, over the plan's 0.75 m limit; it now takes 0.757 m at 143 steps a
+minute, at the same speed. 0.75 m cannot be had at this speed inside the walking band the mesh gait test holds. Nothing else in the pictures changed.
 
 ## What changed since the first pass
 
