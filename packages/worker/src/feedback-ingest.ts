@@ -27,7 +27,7 @@
  * list never reads a blob. No IP is ever stored.
  */
 import type { Env } from './d1';
-import { bumpAll, dayCounts, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, type DayBudget } from './rate-day';
+import { bump, bumpAll, dayCounts, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, type DayBudget } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import {
@@ -249,7 +249,7 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
   let { shot, replay } = parts;
 
   try {
-    let budgets = dayBudgetsFor(meta);
+    const budgets = dayBudgetsFor(meta);
     const secret = ipSecret(env);
     const address: DayBudget | null = ip && secret ? { scope: 'feedback-ip', key: await ipKey(secret, ip, now), cap: FEEDBACK_IP_PER_DAY } : null;
     const reserve = address === null ? null : reserveFor(meta);
@@ -258,19 +258,29 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
     const read = [...(address === null ? [] : [address]), ...budgets, ...(reserve === null ? [] : [reserve])];
     const n = await dayCounts(env.DB, read, now);
     const full = (i: number): boolean => (n[i] ?? 0) >= (read[i] as DayBudget).cap;
+    const refuse = (): Response => reply(429, { retryAfter: secondsToNextDay(now) });
     const shared = address === null ? 0 : 1;
-    if (address !== null && full(0)) return reply(429, { retryAfter: secondsToNextDay(now) });
-    if (budgets.some((_, i) => full(shared + i))) {
-      // The shared bucket is spent: an address with nothing sent today may still use the reserve, if it has room.
-      if (address === null || reserve === null || (n[0] ?? 0) > 0 || full(read.length - 1)) return reply(429, { retryAfter: secondsToNextDay(now) });
-      budgets = [reserve];
-    }
-    if (address !== null) budgets.unshift(address);
+    const sharedFull = budgets.some((_, i) => full(shared + i));
+    if (address !== null && full(0)) return refuse();
+    // The reserve is for an address with nothing sent today: it is read as 0 above, and claimed below by counting the address
+    // against a cap of 1, so of requests from one address at once only one is its first.
+    const mayReserve = reserve !== null && (n[0] ?? 0) === 0 && !full(read.length - 1);
+    if (sharedFull && !mayReserve) return refuse();
     if (meta.category !== 'privacy' && meta.category !== 'report') {
       const wait = (await limitedFor(env, 'session', meta.session, FEEDBACK_LIMITS.session, now)) ?? (await limitedFor(env, 'player', meta.player, FEEDBACK_LIMITS.player, now));
       if (wait !== null) return reply(429, { retryAfter: wait });
     }
-    if (!(await bumpAll(env.DB, budgets, now))) return reply(429, { retryAfter: secondsToNextDay(now) });
+    if (reserve === null) {
+      if (!(await bumpAll(env.DB, address === null ? budgets : [address, ...budgets], now))) return refuse();
+    } else {
+      // A request (`reserve` is set only where the address is counted): the address first, as its first of the day if it can be.
+      const a = address as DayBudget;
+      const first = mayReserve && (await bump(env.DB, a.scope, a.key, now, 1));
+      if (!first && (sharedFull || !(await bump(env.DB, a.scope, a.key, now, a.cap)))) return refuse();
+      // Then the shared bucket, and past it (or on losing its last place) the reserve, for the address's first alone.
+      const taken = (!sharedFull && (await bumpAll(env.DB, budgets, now))) || (first && (await bump(env.DB, reserve.scope, reserve.key, now, reserve.cap)));
+      if (!taken) return refuse();
+    }
   } catch {
     return STORAGE();
   }

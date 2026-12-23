@@ -442,6 +442,43 @@ describe('POST /api/feedback: a reserve for an address that has sent nothing tod
     expect((await h.post({ meta: PRIVACY, headers: from(5) })).status).toBe(429);
   });
 
+  /** The test D1 with every read held 20 ms, so concurrent requests all read before any of them counts, as they can on D1 itself. */
+  const slowDb = (db: ReturnType<typeof openTestD1>): Env['DB'] => {
+    type St = ReturnType<typeof db.prepare>;
+    const wrap = (st: St): St => ({ ...st, bind: (...a: unknown[]) => wrap(st.bind(...a)), first: async <T>() => { await new Promise((r) => setTimeout(r, 20)); return st.first<T>(); } }) as St;
+    return { ...db, prepare: (q: string) => wrap(db.prepare(q)) } as Env['DB'];
+  };
+
+  it('twelve requests at once from one address past the bucket: the reserve takes one, the first of the day is claimed once', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.env.DB = slowDb(h.db);
+    h.count('feedback-privacy', PRIVACY_PER_DAY);
+    const got = await Promise.all(Array.from({ length: 12 }, () => h.post({ meta: PRIVACY, headers: from(8) })));
+    expect(got.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(counter(h, 'feedback-privacy-first')).toBe(1);
+    expect(h.rows()).toHaveLength(1);
+  });
+
+  it('two first requests race for the last place in the bucket: the one that loses it lands out of the reserve', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.env.DB = slowDb(h.db);
+    h.count('feedback-privacy', PRIVACY_PER_DAY - 1);
+    const got = await Promise.all([h.post({ meta: PRIVACY, headers: from(9) }), h.post({ meta: PRIVACY, headers: from(10) })]);
+    expect(got.map((r) => r.status)).toEqual([201, 201]);
+    expect(counter(h, 'feedback-privacy')).toBe(PRIVACY_PER_DAY);
+    expect(counter(h, 'feedback-privacy-first')).toBe(1);
+  });
+
+  it('three at once from one address for the last place in the bucket: one takes it, and only the first of the day may fall back on the reserve', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.env.DB = slowDb(h.db);
+    h.count('feedback-privacy', PRIVACY_PER_DAY - 1);
+    const got = await Promise.all(Array.from({ length: 3 }, () => h.post({ meta: PRIVACY, headers: from(11) })));
+    expect(counter(h, 'feedback-privacy')).toBe(PRIVACY_PER_DAY);
+    expect(counter(h, 'feedback-privacy-first')).toBeLessThanOrEqual(1);
+    expect(got.filter((r) => r.status === 201).length).toBe(1 + counter(h, 'feedback-privacy-first'));
+  });
+
   it('feedback has no reserve, and with no per-address count (no secret) neither has a request: past the bucket is refused', async () => {
     const h = setup({ TICKET_SECRET: 'test-secret' });
     h.count('feedback-all', FEEDBACK_LIMITS.global.max);

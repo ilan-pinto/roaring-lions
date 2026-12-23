@@ -380,6 +380,15 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
       expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy-first'")).toBe(1);
     });
 
+    it('one past it from an address that sent a note today: no reserve, 2 calls', async () => {
+      const h = setup();
+      expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(201);
+      h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'feedback-privacy'").run(PRIVACY_PER_DAY);
+      h.reset();
+      expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(429);
+      pin(h.meter, 2, 2);
+    });
+
     it('the first one past it and past the reserve: 2 calls', async () => {
       const h = setup();
       asked(h, PRIVACY_PER_DAY);
