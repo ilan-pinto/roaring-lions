@@ -222,6 +222,11 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'auto | webgpu | webgl2 | legacy — which renderer draws (GH-943; default legacy; node backends draw a bare scene pass until P1; a fallback is logged)',
   },
   {
+    name: 'blood',
+    // GH-3103 MOCK. A value flag like `tod`; `blood-flag.ts` reads it. Absent draws nothing.
+    blurb: '1 | 2 — blood on fallen and wounded soldiers, never civilians (GH-3103 mock; absent draws none)',
+  },
+  {
     name: 'tod',
     // A value flag like `lang`, not a SANDBOX_FLAGS boolean --
     // `dawn | day | dusk | night` are values, not an on/off switch, so

@@ -48,7 +48,7 @@ const hash32 = (x: number, y: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9 };
+const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9, blood: 10 };
 /** GH-1892: the crater's four-harmonic outline, literals (lobes 2 3 5 7, amplitudes 0.06 0.045 0.02 0.01, phase keys 1 7.31 13.17 29.73). */
 const craterRw = (s: number, t: number, seed: number): number => {
   const r = Math.hypot(s, t);
@@ -120,6 +120,9 @@ function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, a
     case 'wear':
       // GH-2056, literals: 0.09 of the wear tone, a soft wobbled ellipse (wobble 0.14, 3 lobes, inner edge 0.25), no fade.
       return { alpha: 0.09 * (1 - ss(0.25, 1, wob(s, t, seed, 0.14, 3))), colour: 8 };
+    case 'blood':
+      // GH-3103 mock: the node twin has no blood term yet (the legacy shader draws it), so the shared maths answers none.
+      return { alpha: 0, colour: 9 };
     case 'ejecta': {
       // GH-1892, literals: the blanket; `hl` carries the fan on this kind.
       const r = Math.hypot(s, t);

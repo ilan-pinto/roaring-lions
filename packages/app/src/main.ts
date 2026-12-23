@@ -354,6 +354,7 @@ import { buildingFitOf } from './building-fit-flag';
 import { garrisonFloorSharesOf } from './garrison-floor-shares';
 import { environmentLightOf } from './environment-flag';
 import { duskReadOf } from './dusk-read-flag';
+import { bloodOf } from './blood-flag';
 import { duskTeamRingOf } from './dusk-ring-flag';
 import { registerServiceWorker } from './service-worker';
 import {
@@ -2948,6 +2949,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ...(environmentLightOf(params) ? {} : { environmentLight: false }),
     // GH-1403: the dusk figure read, OFF by default and held for the lead; `&duskread` turns it on. Only a dusk renderer acts on it.
     ...(duskReadOf(params) ? { duskRead: true } : {}),
+    ...(bloodOf(params) > 0 ? { blood: bloodOf(params) } : {}),
     // GH-1403 (the lead's option B): the dusk team ring, ON by default (the renderer acts on it only at dusk); `&duskring=0` is the A/B switch.
     ...(duskTeamRingOf(params) ? {} : { duskTeamRing: false }),
     ...(gpuChoice.value !== undefined ? { gpu: gpuChoice.value } : {}),

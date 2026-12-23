@@ -162,7 +162,7 @@ import { roadBands } from './terrain/ground-maths';
 
 /** Every mark this pool draws. Order fixes `DECAL_KIND_INDEX` -- see that
  *  constant's own doc comment for why the order itself is load-bearing. */
-export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear';
+export type DecalKind = 'crater' | 'scorch' | 'oil' | 'rubble' | 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear' | 'blood';
 
 /**
  * `DecalKind` as a small integer, written into the `aDecal` vertex
@@ -190,6 +190,8 @@ export const DECAL_KIND_INDEX: Readonly<Record<DecalKind, number>> = {
   ejecta: 8,
   // GH-2056: the worn path / grime a place gathers from traffic (`units/ground-wear.ts`). Persistent pool. Appended, so no index moved.
   wear: 9,
+  // GH-3103 mock: the pool a fallen or wounded soldier lies in. Persistent pool, aged on the SIM clock (spread, then dry). Appended.
+  blood: 10,
 };
 
 /** `tread`/`tyre` (R-15's 180 s fade), `churn` (GH-984 N2, `CHURN_FADE_SEC`) and `scuff` (GH-1207,
@@ -577,6 +579,10 @@ export interface DecalPalette {
   readonly tyre: string;
   /** GH-2056: worn ground (index 8, appended, so no colour index moved). */
   readonly wear: string;
+  /** GH-3103 mock: fresh, drying and dry blood (indices 9, 10, 11; appended, so no colour index moved). */
+  readonly blood: string;
+  readonly bloodMid: string;
+  readonly bloodDry: string;
 }
 
 /** `DecalPalette`'s keys in colour-index order -- `uColors[i]` is
@@ -591,6 +597,9 @@ export const DECAL_PALETTE_ORDER: readonly (keyof DecalPalette)[] = [
   'tread',
   'tyre',
   'wear',
+  'blood',
+  'bloodMid',
+  'bloodDry',
 ];
 
 /** Spec §5's approved opacities, per kind (the lead's numbers -- do not
@@ -756,6 +765,15 @@ export const COLOUR_RUBBLE_B = 5;
 export const COLOUR_TREAD = 6;
 export const COLOUR_TYRE = 7;
 export const COLOUR_WEAR = 8;
+export const COLOUR_BLOOD = 9;
+export const COLOUR_BLOOD_MID = 10;
+export const COLOUR_BLOOD_DRY = 11;
+/** GH-3103 mock. A pool: it spreads over `BLOOD_SPREAD_SEC`, is fresh until `BLOOD_FRESH_SEC`, is dry by `BLOOD_DRY_SEC`. */
+export const BLOOD_ALPHA = 0.94;
+export const BLOOD_SPREAD_SEC = 6;
+export const BLOOD_FRESH_SEC = 8;
+export const BLOOD_MID_SEC = 30;
+export const BLOOD_DRY_SEC = 120;
 
 /**
  * F-22 (fix round 1): what a decal fragment MULTIPLIES the lit ground by.
@@ -833,6 +851,9 @@ export const DECAL_PALETTE_KEYS: Readonly<Record<keyof DecalPalette, string>> = 
   tyre: 'limestone.6',
   // GH-2056: compacted, trampled ground reads PALER than the dust beside it (levant-terrain materials-and-palette: "Dirt track", limestone.4).
   wear: 'limestone.4',
+  blood: 'blood.0',
+  bloodMid: 'blood.1',
+  bloodDry: 'blood.2',
 };
 
 /** Under rain a track is a print in mud: `tread` and `tyre` both resolve to

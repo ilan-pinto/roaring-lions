@@ -148,6 +148,14 @@ import {
   COLOUR_TREAD,
   COLOUR_TYRE,
   COLOUR_WEAR,
+  COLOUR_BLOOD,
+  COLOUR_BLOOD_MID,
+  COLOUR_BLOOD_DRY,
+  BLOOD_ALPHA,
+  BLOOD_SPREAD_SEC,
+  BLOOD_FRESH_SEC,
+  BLOOD_MID_SEC,
+  BLOOD_DRY_SEC,
   DECAL_GROUND_FLOOR,
   DECAL_KIND_INDEX,
   DECAL_PALETTE_ORDER,
@@ -604,6 +612,7 @@ ${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * si
     float t = vOffset.y;
     float a = 0.0;
     int ci = 0;
+    vec2 bloodMix = vec2(0.0);
 
     if (kind == ${DECAL_KIND_INDEX.crater}) {
       float rw = craterRadius(vOffset, seed);
@@ -672,10 +681,33 @@ ${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * si
       float rw = wobbledRadius(vOffset, seed, ${f(WEAR_WOBBLE)}, ${f(WEAR_LOBES)});
       a = ${f(WEAR_ALPHA)} * (1.0 - smoothstep(${f(WEAR_EDGE_INNER)}, 1.0, rw));
       ci = ${COLOUR_WEAR};
+    } else if (kind == ${DECAL_KIND_INDEX.blood}) {
+      // GH-3103 mock: the pool under a fallen or wounded man. It spreads for BLOOD_SPREAD_SEC (an eased growth of the
+      // main blot's radius), throws a few satellite drops as it does, and darkens fresh -> mid -> dry on the SIM clock.
+      float grow = smoothstep(0.0, ${f(BLOOD_SPREAD_SEC)}, max(ageSec, 0.0));
+      float scl = mix(0.30, 1.0, grow);
+      float rw = wobbledRadius(vOffset / (0.62 * scl), seed, 0.13, 3.0) * (1.0 + 0.07 * sin(9.0 * atan(vOffset.y, vOffset.x) + seed * 40.0));
+      float main = 1.0 - smoothstep(0.62, 1.0, rw);
+      float drops = 0.0;
+      for (int k = 0; k < 4; k++) {
+        float fk = float(k);
+        float ang = 6.2831853 * fract(sin(seed * 91.7 + fk * 12.9898) * 43758.5453);
+        float dst = 0.66 + 0.26 * fract(sin(seed * 37.1 + fk * 78.233) * 43758.5453);
+        float rad = 0.055 + 0.06 * fract(sin(seed * 12.3 + fk * 39.346) * 43758.5453);
+        float born = smoothstep(0.15 + 0.15 * fk, 0.55 + 0.15 * fk, grow);
+        drops = max(drops, born * (1.0 - smoothstep(rad * 0.55, rad, length(vOffset - dst * vec2(cos(ang), sin(ang))))));
+      }
+      a = ${f(BLOOD_ALPHA)} * max(main, drops);
+      float dryT = max(ageSec, 0.0);
+      float toMid = smoothstep(${f(BLOOD_FRESH_SEC)}, ${f(BLOOD_MID_SEC)}, dryT);
+      float toDry = smoothstep(${f(BLOOD_MID_SEC)}, ${f(BLOOD_DRY_SEC)}, dryT);
+      ci = ${COLOUR_BLOOD};
+      bloodMix = vec2(toMid, toDry);
     }
 
     if (a <= 0.0) discard;
     vec3 colour = uColors[ci];
+    if (kind == ${DECAL_KIND_INDEX.blood}) colour = mix(mix(uColors[${COLOUR_BLOOD}], uColors[${COLOUR_BLOOD_MID}], bloodMix.x), uColors[${COLOUR_BLOOD_DRY}], bloodMix.y);
     // The ground tone under THIS fragment (fix wave I-3): the decal's own
     // tile tone, with the road surface and its shoulder mixed in exactly as
     // GroundMaterial mixes them, from the same control B texel -- road-graph

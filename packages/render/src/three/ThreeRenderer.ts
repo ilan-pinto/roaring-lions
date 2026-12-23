@@ -774,6 +774,7 @@ import {
   type MeshWreck,
   type MeshDeathEnv,
 } from './units/mesh-death';
+import { BloodSpatter, bloodAllowed, bloodifyEntity, bloodNow, bloodTones, type BloodStrength, type BloodTones, BLOOD_FIGURES } from './units/blood';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
@@ -2836,6 +2837,14 @@ export class ThreeRenderer implements Renderer {
    *  `units/mesh-death.ts`'s own top comment is the full account of what
    *  this array is for. */
   private readonly meshDying: DyingMeshUnit[] = [];
+  // GH-3103 mock: blood. `bloodStrength` 0 draws nothing. Everything below is presentation; the sim is never read for more than it already is.
+  private bloodStrength: BloodStrength = 0;
+  private bloodToneSet: BloodTones | null = null;
+  private bloodSpatter: BloodSpatter | null = null;
+  private bloodDecalBudget = 600;
+  private bloodLandings = 0;
+  private readonly bloodWounded = new Set<number>();
+
   /** Permanent mesh wreckage -- the mesh-path counterpart of `renderer.ts`'s
    *  `wrecks`/`wreckLayer`, populated only for a unit type whose GLB
    *  carries a `wreck` `AnimationClip` (`mesh-death.ts`'s own "Wreck
@@ -3504,6 +3513,7 @@ export class ThreeRenderer implements Renderer {
     // anything reads `opts.quality`. Both are on: `high` gets a copy with 16 ragdolls and `softParticles`, `medium` one
     // with 8 ragdolls.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
+    this.bloodStrength = opts.blood === 1 || opts.blood === 2 ? opts.blood : 0;
     // FIRST, before any loader can be built: every shipped GLB carries
     // `KHR_draco_mesh_compression` (level load time, step 4), and a
     // `GLTFLoader` constructed without a decoder throws on the first one.
@@ -3716,6 +3726,9 @@ export class ThreeRenderer implements Renderer {
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
         wear: this.overlayColor(decalKeys.wear),
+        blood: this.overlayColor(decalKeys.blood),
+        bloodMid: this.overlayColor(decalKeys.bloodMid),
+        bloodDry: this.overlayColor(decalKeys.bloodDry),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -5153,6 +5166,10 @@ export class ThreeRenderer implements Renderer {
     this.updateFarShadow();
     this.warmBlastPrograms();
     this.updateMeshUnits(alpha, dtMs);
+    if (this.bloodStrength > 0) {
+      bloodNow.value = presentationSimMs(this.sim.tickCount, alpha) / 1000;
+      this.bloodSpatter?.step(Math.min(dtMs / 1000, 0.1), 1);
+    }
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
     // After the vehicles and the swarms: the beam's two ends are a turret pivot and a swarm member,
@@ -7965,6 +7982,8 @@ export class ThreeRenderer implements Renderer {
         this.fireLinkFlashes.push({ target: e.target, startS: this.fireLinkClockS + landingDelayS(flightS) });
       }
     }
+
+    if (this.bloodStrength > 0 && e.willHit && !atStruct && e.target >= 0 && !this.quiet) this.spatterHit(e.shooter, e.target);
 
     // LEAD DECISION (28 Sep, GH-250): no ground backblast for an AIR
     // launcher. Every fire-emitter layer, its light and the flat fallback
@@ -11454,6 +11473,7 @@ export class ThreeRenderer implements Renderer {
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
         entity = instantiateMeshUnit(template, type.id, i);
+        if (type.isWounded) this.bleedWounded(entity, i, type.id, st.side[i]);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits
@@ -11661,6 +11681,7 @@ export class ThreeRenderer implements Renderer {
         const kx = this.killerX[id];
         const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
         this.meshDying.push(dying);
+        if (this.bloodStrength > 0 && id < n) this.bleedDead(entity, id);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
       }
@@ -15830,6 +15851,94 @@ export class ThreeRenderer implements Renderer {
     }
     // The entity id keys the batch's position cache (fix round 1).
     return batch.push(p, this.decalSampleY, i, arcFraction, pulse);
+  }
+
+  // ------------------------------------------------------------------
+  // GH-3103 mock: blood. One gate (`bloodFor`), three effects (body rule, ground pool, hit spatter).
+  // ------------------------------------------------------------------
+
+  /** The tones, resolved once through the palette (so a team-colour variant or a resolver sees the same keys). */
+  private bloodTonesNow(): BloodTones {
+    if (this.bloodToneSet === null) {
+      this.bloodToneSet = bloodTones({ fresh: this.overlayColor('blood.0'), mid: this.overlayColor('blood.1'), dry: this.overlayColor('blood.2') });
+    }
+    return this.bloodToneSet;
+  }
+
+  /** May this man bleed? Strength on, not side 2, and the catalogue's faction is a soldier's. */
+  private bloodFor(typeId: string, side: number): boolean {
+    return bloodAllowed(this.bloodStrength, this.meshUnitLoads.get(typeId)?.faction, side);
+  }
+
+  private ensureSpatter(): BloodSpatter {
+    if (this.bloodSpatter === null) {
+      const t = this.bloodTonesNow().fresh;
+      this.bloodSpatter = new BloodSpatter(
+        256,
+        t,
+        (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
+        (x, z, big) => {
+          // Every other landing leaves a mark: the persistent pool is shared with the craters.
+          this.bloodLandings += 1;
+          if (big || this.bloodLandings % 2 === 0) this.stampBlood(x, z, big ? 0.16 : 0.09);
+        }
+      );
+      this.scene.add(this.bloodSpatter.mesh);
+    }
+    return this.bloodSpatter;
+  }
+
+  /** One pool on the ground, through the one decal entry, on the sim clock. `halfTiles` is the quad's half extent. */
+  private stampBlood(x: number, z: number, halfTiles: number): void {
+    if (this.bloodDecalBudget <= 0) return;
+    if (this.stampGroundDecal(this.persistentStamp('blood', x, z, halfTiles))) this.bloodDecalBudget -= 1;
+  }
+
+  /** Where each figure of a squad lies, in tiles around the entity's (x, z), turned by its yaw. */
+  private bloodSpots(entity: MeshUnitEntity, typeId: string, x: number, z: number): [number, number][] {
+    const fig = BLOOD_FIGURES[typeId];
+    if (fig === undefined) return [[x, z]];
+    const yaw = entity.root.rotation.y;
+    const c = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    return fig.centres.map(([fx, fz]): [number, number] => [x + (fx * c + fz * sn) / 3, z + (-fx * sn + fz * c) / 3]);
+  }
+
+  private bleedDead(entity: MeshUnitEntity, id: number): void {
+    const st = this.sim.state;
+    const type = this.sim.unitTypes[st.typeIdx[id]];
+    if (!this.bloodFor(type.id, st.side[id]) || type.isAir || st.garrisonedIn[id] >= 0) return;
+    const x = this.curX[id];
+    const z = this.curY[id];
+    const tones = this.bloodTonesNow();
+    if (!this.bloodWounded.has(id)) bloodifyEntity(entity.root, type.id, id, this.bloodStrength, presentationSimMs(this.sim.tickCount, 1) / 1000, tones);
+    const half = this.bloodStrength === 2 ? 0.62 : 0.44;
+    for (const [sx, sz] of this.bloodSpots(entity, type.id, x, z)) this.stampBlood(sx, sz, half);
+    if (this.opts.quality?.fxDetail !== 0) {
+      const k = this.killerX[id];
+      const dx = Number.isNaN(k) ? 0 : x - k;
+      const dz = Number.isNaN(k) ? 1 : z - this.killerY[id];
+      this.ensureSpatter().spawn(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z) + 0.33, z, dx, dz, this.bloodStrength === 2 ? 26 : 14, 1);
+    }
+  }
+
+  private bleedWounded(entity: MeshUnitEntity, id: number, typeId: string, side: number): void {
+    if (!this.bloodFor(typeId, side) || this.bloodWounded.has(id)) return;
+    this.bloodWounded.add(id);
+    bloodifyEntity(entity.root, typeId, id, this.bloodStrength, presentationSimMs(this.sim.tickCount, 1) / 1000, this.bloodTonesNow());
+    const half = this.bloodStrength === 2 ? 0.55 : 0.40;
+    this.stampBlood(this.curX[id] + 0.05, this.curY[id], half);
+  }
+
+  /** A hit on a soldier: a short spatter from the line of fire (a fan the hit threw), never on a civilian. */
+  private spatterHit(shooter: number, target: number): void {
+    const st = this.sim.state;
+    const type = this.sim.unitTypes[st.typeIdx[target]];
+    if (type.isAir || !this.bloodFor(type.id, st.side[target]) || this.opts.quality?.fxDetail === 0) return;
+    const x = this.curX[target];
+    const z = this.curY[target];
+    const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
+    this.ensureSpatter().spawn(x, gy + 0.33, z, x - this.curX[shooter], z - this.curY[shooter], this.bloodStrength === 2 ? 9 : 5, 1);
   }
 
   /**

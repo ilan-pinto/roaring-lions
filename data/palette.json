@@ -162,6 +162,16 @@
         "#7A5514"
       ],
       "note": "Added for the compound gate (GH-1438 E2, the lead's 22 Nov approval of Q8): the yellow that heavy gate steel and hazard paint wear, DDA92A at the top down to 7A5514 in the shade. Descending brightness like every ramp: index 0 is the lightest. RESERVED for gate and hazard paint: no terrain, building wall, unit or vehicle takes it, and no theme names it in TerrainTones.paletteRamps. `theme_only` keeps it OUT of the shared quantiser set, so no existing map's composed terrain can move. The gate structure rows draw signal.1."
+    },
+    "blood": {
+      "theme_only": true,
+      "role": "RESERVED for blood on a fallen or wounded soldier (GH-3103 mock): fresh, drying, dry. Never terrain, a building, a ring, a mark or a warning.",
+      "colors": [
+        "#8E1210",
+        "#5C0F0E",
+        "#30160F"
+      ],
+      "note": "PROPOSED by the GH-3103 mock; `tools/src/blood-palette-probe.ts` is the measurement (CIE76, plain and under Machado 2009 deuteranopia, protanopia and tritanopia, against all four team-colour sets, vfx.fire and ember, terracotta and skin). Fresh is the one that must not read as the hostile ring (#D93A2B): it is darker (L* about 27 against 51) and 19.5 from it, 24.5 from the tritanopia hostile; the two further tones are 32 and 40 away. Descending brightness. theme_only keeps it out of the terrain quantiser."
     }
   },
   "reserved": {
@@ -232,5 +242,5 @@
     }
   },
   "mask_key": "#FF00FF",
-  "total_colors": 93
+  "total_colors": 96
 }

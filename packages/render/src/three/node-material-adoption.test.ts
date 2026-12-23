@@ -45,7 +45,7 @@ const DECAL_PALETTE = {
   oil: '#14150F',
   rubbleA: '#A28C6E',
   rubbleB: '#75624A',
-  wear: '#B8A182',
+  wear: '#B8A182', blood: '#8E1210', bloodMid: '#5C0F0E', bloodDry: '#30160F',
   tread: '#806032',
   tyre: '#8C7659',
 };

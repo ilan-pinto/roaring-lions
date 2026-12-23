@@ -437,7 +437,7 @@ describe('churn (GH-984 N2): turned earth where a hull pivots or digs in', () =>
   it('is the sixth kind, in the fading pool, in the tread colour, with its approved opacity and a 120 s linear fade', () => {
     expect(DECAL_KIND_INDEX.churn).toBe(6);
     expect(DECAL_KIND_INDEX.scuff).toBe(7);
-    expect(Object.values(DECAL_KIND_INDEX).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(Object.values(DECAL_KIND_INDEX).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(isFadingKind('churn')).toBe(true);
     expect(isFadingKind('crater')).toBe(false);
     expect(CHURN_ALPHA).toBe(0.5);
@@ -546,7 +546,7 @@ describe('createDecalMaterial', () => {
     rubbleB: '#75624A',
     tread: '#806032',
     tyre: '#8C7659',
-    wear: '#B8A182',
+    wear: '#B8A182', blood: '#8E1210', bloodMid: '#5C0F0E', bloodDry: '#30160F',
   };
   const m = createDecalMaterial(palette);
   it('is a translucent, depth-tested, non-writing decal', () => {
@@ -563,14 +563,14 @@ describe('createDecalMaterial', () => {
   });
   it('takes linear colours in the palette order the kinds index', () => {
     const c = m.uniforms.uColors.value as THREE.Vector3[];
-    expect(c).toHaveLength(9);
+    expect(c).toHaveLength(12);
     expect(c[0].toArray()).toEqual(hexToLinear('#23241F'));
     expect(c[7].toArray()).toEqual(hexToLinear('#8C7659'));
     expect(c[8].toArray()).toEqual(hexToLinear('#B8A182'));
     // Every slot, not just the ends: a swapped pair in the middle would draw
     // rubble in the tread's colour and no endpoint check would see it. The
     // order is pinned literally -- it is the index `decalAlpha` returns.
-    expect(DECAL_PALETTE_ORDER).toEqual(['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear']);
+    expect(DECAL_PALETTE_ORDER).toEqual(['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear', 'blood', 'bloodMid', 'bloodDry']);
     DECAL_PALETTE_ORDER.forEach((key, i) => expect(c[i].toArray()).toEqual(hexToLinear(palette[key])));
   });
   // F-22 (fix round 1): multiplied onto the LIT ground, so a lip in shade
@@ -882,6 +882,9 @@ describe('the wet decals (GH-871 P4 T5): mud prints and crater water', () => {
       tread: 'dust.5',
       tyre: 'limestone.6',
       wear: 'limestone.4',
+      blood: 'blood.0',
+      bloodMid: 'blood.1',
+      bloodDry: 'blood.2',
     });
     expect(WET_DECAL_PALETTE_KEYS).toEqual({ ...DECAL_PALETTE_KEYS, tread: 'mud.3', tyre: 'mud.3', wear: 'mud.2' });
     expect(decalPaletteKeysFor(undefined)).toBe(DECAL_PALETTE_KEYS);
@@ -928,7 +931,7 @@ describe('the wet decals (GH-871 P4 T5): mud prints and crater water', () => {
 
   const palette = {
     craterBowl: '#23241F', craterLip: '#E6D8BE', scorch: '#23241F', oil: '#14150F',
-    rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#806032', tyre: '#8C7659', wear: '#B8A182',
+    rubbleA: '#A28C6E', rubbleB: '#75624A', tread: '#806032', tyre: '#8C7659', wear: '#B8A182', blood: '#8E1210', bloodMid: '#5C0F0E', bloodDry: '#30160F',
   };
   const wetUniforms = { uWetSky: { value: new THREE.Vector3(0.3, 0.4, 0.5) }, uPuddleReflect: { value: 0.25 } };
   const dryMat = createDecalMaterial(palette);

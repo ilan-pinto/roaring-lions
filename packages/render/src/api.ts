@@ -570,6 +570,12 @@ export interface RendererOptions {
    */
   duskRead?: boolean;
   /**
+   * GH-3103 MOCK: blood and injuries on fallen and wounded soldiers of both sides (never on civilians). 1 = a wound and a stain, a
+   * pool under the man, a short spatter on a hit; 2 = stronger. Absent or 0 draws and installs nothing. The app sets it from `&blood=1|2`
+   * (`blood-flag.ts`). Presentation only: nothing here is read by the sim.
+   */
+  blood?: 0 | 1 | 2;
+  /**
    * GH-1403 (the lead's ruling of 20 Nov 2026, option B): the faint TEAM ring under every unselected unit is brighter at
    * dusk, its team colour x `HDR_GAINS.duskTeamRing` (`three/units/hdr-gains.ts`); size, width, alpha and zoom scaling are
    * untouched. **ON by default at dusk**; only an explicit `false` draws today's ring (the app's `&duskring=0`, an A/B
