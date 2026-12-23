@@ -16,6 +16,7 @@ import { clipRange, denseTimes, Rig, tracksOf } from './meshes/motion/rig';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 
+const ENGINEERS: readonly string[] = ['yahalom_squad.glb', 'demo_squad.glb'];
 /** What the kit wears in front, and the bone each hangs on. */
 const KIT_FRONTS_ON = [['frontvest_L', 'spine'], ['frontvest_R', 'spine'], ['frontbelt_L', 'pelvis'], ['frontbelt_R', 'pelvis']];
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
@@ -150,9 +151,11 @@ const HAND_GAP_MAX_M = 0.3;
 const GRAVITY = 9.81;
 const GRAVITY_OFF_MAX = 1.5;
 const DRIFT_MAX = 1.5;
-/** So low the rifle is on the ground (m): it comes down some 45 mm from one reading to the next, and while it tips over on its muzzle the
- *  straight line between two keys lifts it 5 to 7 mm. */
-const TOUCH_M = 0.008;
+/** So low the rifle is on the ground (m). The engineers' come down some 45 mm from one reading to the next, and while one tips over on
+ *  its muzzle the straight line between two keys lifts it 5 to 7 mm. */
+const touchM = (file: string): number => (ENGINEERS.includes(file) ? 0.008 : 0.004);
+/** The least a rifle measures from end to end as it lies (m): the engineers' carbine reads 0.67 to 0.72, without its kit. */
+const rifleM = (file: string): number => (ENGINEERS.includes(file) ? 0.6 : 0.7);
 /** What a rifle with an end on the ground may gain downward beyond gravity (m/s^2): the reader's error and nothing for the
  *  pass. An even turn with its height made to follow the ground read 35 to 78 here, 4.6 to 9.0 g. */
 const PULL_ON_GROUND_MAX = 1.5;
@@ -273,7 +276,7 @@ for (const team of DEAD) {
           const free = at[GO + 2].low > 0.004;
           if (free) inAir++;
           expect.soft(free ? len(jolt) : Math.hypot(jolt[0], jolt[2]), `${man}: the jolt as he lets go, m/s`).toBeLessThan(JOLT_MAX_MS);
-          const touched = at.findIndex((x, i) => i > GO && x.low < TOUCH_M);
+          const touched = at.findIndex((x, i) => i > GO && x.low < touchM(team.file));
           expect(touched, `${man}: the rifle never reaches the ground`).toBeGreaterThan(0);
           let read = 0;
           for (let i = GO + 2; i + 2 < at.length; i++) {
@@ -488,7 +491,7 @@ for (const team of DEAD) {
           const [lo, hi] = [Math.min(...along), Math.max(...along)];
           const [muzzleAt, points] = (tip[0] - mid[0]) * Math.cos(heading) + (tip[2] - mid[2]) * Math.sin(heading) > 0 ? [hi, heading] : [lo, heading + Math.PI];
           const muzzle = [mid[0] + muzzleAt * Math.cos(heading), mid[2] + muzzleAt * Math.sin(heading)];
-          expect(hi - lo, `${man}: his rifle's length, m`).toBeGreaterThan(0.6);
+          expect(hi - lo, `${man}: his rifle's length, m`).toBeGreaterThan(rifleM(team.file));
           for (const other of team.men) {
             if (other === man) continue;
             for (const side of [team.hand, team.support]) {
