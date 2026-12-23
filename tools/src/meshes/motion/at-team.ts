@@ -57,7 +57,7 @@ import type { Animation, Document, Node } from '@gltf-transform/core';
 import { writeTrack } from './edit';
 import { describeHands, type HandStation } from './hands';
 import { placeHand, rotateWorld, setHandMemoryOf, setHoldDt } from './hold';
-import { kneelerOf, lowestY, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR } from './kneel';
+import { footWorld, kneelerOf, legIK, lowestY, plantLeg, shiftRoot, type Kneeler, type Pt, KNEEL_GROUND_CLEAR } from './kneel';
 import { add, apply, compose, cross, deg, dot, invert, len, lerp3, norm, qaxis, qbasis, qconj, qmul, qnorm, qrot, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
 import { channelFrames, frame, lerpXf, qfromToSafe, rollAbout } from './mortar-crew';
 import { carry, clipRange, restSkinnedVertices, Rig, tracksOf, type Pose } from './rig';
@@ -80,6 +80,19 @@ export const CARRY_PITCH_DEG = 1.41;
 export const LOAD_LEAN_DEG = 4;
 /** The gunner's lean to the sight, kneeling, degrees forward (a man at an eyepiece, not sighting a carbine). */
 export const SIGHT_LEAN_DEG = 23;
+/** The gunner SITS behind the launcher to fire (the lead's ruling of 23 Dec 2026, the Dutch Spike photo): buttocks on the
+ *  ground, both knees up, feet flat ahead of him. His torso leans this far forward to the sight, degrees [E: read off the
+ *  photo, 10 to 15]; each ankle stands this far ahead of its hip and this far outboard of it, metres [E].
+ *
+ *  The knees are as high as two readings on the bytes allow, and no higher. The skin at the hip crease (gate (d)'s leg
+ *  ratchet, 12 triangles): with the ankles 0.52 m ahead and a 12 degree lean it read 31; at 0.70 m and 10 degrees, with
+ *  the legs solved from the standing rest (below), 4; at 0.62 m, 13; at 0.56 m, 22. And the tripod's side legs, which
+ *  come down across him, the right one lower over his right shin (the sight is left of the tube, so he sits left of the
+ *  tripod's centre): with both ankles 0.10 m outboard at 0.70 m, 18 samples of that leg stood in his shin. So the left
+ *  foot is outside the tripod's left leg and the right foot runs straight ahead, inside its right leg. */
+export const SIT_LEAN_DEG = 10;
+const SIT_ANKLE_FWD_M = 0.7;
+const SIT_ANKLE_OUT_M = { L: 0.22, R: 0 } as const;
 /** The closed tripod of the carry (`foldLegs`): each foot's centre this far off the closed tripod's axis (the feet are 26
  *  mm in radius: 52 mm between neighbours' centres), and the pitches tried, degrees up from the bore's direction. */
 const STOW_FOOT_R_M = 0.03;
@@ -87,7 +100,7 @@ const STOW_PITCHES_DEG = [0, 2.5, 5, 7.5, 10];
 /** The tripod's fixed legs, deployed, stand between these off the vertical, degrees: each is spread until its foot is on
  *  the ground. */
 export const DEPLOY_SPREAD_MIN_DEG = 15;
-export const DEPLOY_SPREAD_MAX_DEG = 40;
+export const DEPLOY_SPREAD_MAX_DEG = 60;   // (40 for the kneel; seated, the head stands about 0.5 m up and the 0.75 m legs spread wide [E])
 /** A holding arm's elbow is charged for standing higher than this far under its own shoulder joint, and for standing
  *  further outboard of it than `ELBOW_OUT_M`, metres; `ELBOW_WEIGHT` a metre (a degree of wrist past its limit costs 0.004). */
 export const ELBOW_UNDER_M = 0.05;
@@ -1016,6 +1029,41 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const want = qmul(own(pose, mG).r, rig.restWorld.get(mG.head)!.r);
     rotateWorld(rig, pose, mG.head, qmul(want, qconj(rig.worldOf(mG.head, pose).r)));
   };
+  /** The gunner from the hips down, SEATED: his root lowered until his buttocks (the lowest of his pelvis and thighs) rest
+   *  on the ground, each ankle SIT_ANKLE_FWD_M ahead of its hip and SIT_ANKLE_OUT_M (his own left, right) outboard, the knee up, the sole flat
+   *  and on the ground. */
+  const seatPts = mG.body.filter((b) => /_(pelvis|hip_[LR]|thigh_[LR])$/.test(b.joint.getName()));
+  const sitLower = (pose: Pose): void => {
+    const k = mG.kneeler;
+    const legs = [[k.back, k.backFoot], [k.front, k.frontFoot]] as const;
+    // both legs are solved from the standing rest, not from the kneel's legs: `legIK` turns a thigh by the shortest arc
+    // from where it is, so the leg that came from the kneel's grounded knee kept a roll about its own axis that the
+    // other did not, and the skin between the spine and that thigh stretched for it (11 triangles on the left, 2 on the
+    // right, at the same hip angle)
+    for (const [leg] of legs) for (const n of [leg.thigh, leg.shin, leg.foot]) atRest(pose, n);
+    const mid = rig.worldOf(mG.spine, pose).t[2];
+    const o = own(pose, mG);
+    const fwd = qrot(o.r, [1, 0, 0]);
+    const hips0 = legs.map(([leg]) => rig.worldOf(leg.thigh, pose).t);
+    const ankles = legs.map(([leg], i): V3 => {
+      const out = Math.sign(hips0[i][2] - mid) || 1;
+      return [hips0[i][0] + fwd[0] * SIT_ANKLE_FWD_M, leg.ankleRest[1], hips0[i][2] + fwd[2] * SIT_ANKLE_FWD_M + out * SIT_ANKLE_OUT_M[leg.thigh.getName().endsWith('_L') ? 'L' : 'R']];
+    });
+    const pole: V3 = [fwd[0] * 0.3, 1, fwd[2] * 0.3];
+    shiftRoot(rig, pose, k, 0.15 - hips0[0][1]);
+    for (let round = 0; round < 4; round++) {
+      legs.forEach(([leg], i) => {
+        legIK(rig, pose, leg, ankles[i], pole);
+        footWorld(rig, pose, leg, [0, 0, 0, 1]);
+      });
+      shiftRoot(rig, pose, k, KNEEL_GROUND_CLEAR - lowestY(rig, pose, seatPts));
+    }
+    legs.forEach(([leg, foot], i) => {
+      legIK(rig, pose, leg, ankles[i], pole);
+      footWorld(rig, pose, leg, [0, 0, 0, 1]);
+      plantLeg(rig, pose, leg, foot, KNEEL_GROUND_CLEAR);
+    });
+  };
   // where the launcher stands: its eye point on his eye at the kneel's first key, the bore level along his heading
   let deployed: Xf | null = null;
   let spreads: number[] = [];
@@ -1062,18 +1110,19 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   };
   const kneelFrame = (pose: Pose, fi: number, recoil: number): Pose => {
     if (anchor) for (const n of gLower) pose.set(n, anchor.get(n) ?? rig.rest.get(n)!);
-    gunnerSeat(pose, SIGHT_LEAN_DEG - recoil);
+    else sitLower(pose);
+    gunnerSeat(pose, SIT_LEAN_DEG - recoil);
     if (!anchor) {
       ground(pose, mG);
       anchor = new Map(pose);
     }
     ground(pose, mS);
     if (!deployed) {
-      gunnerSeat(pose, SIGHT_LEAN_DEG);
+      gunnerSeat(pose, SIT_LEAN_DEG);
       const eye = carry(rig, rig.worlds(pose), mG.head, mG.eye);
       const o = own(pose, mG);
       deployed = { t: sub(eye, qrot(o.r, sp.eye)), r: o.r, s: 1 };
-      gunnerSeat(pose, SIGHT_LEAN_DEG - recoil);
+      gunnerSeat(pose, SIT_LEAN_DEG - recoil);
     }
     placeModel(pose, spikeB, Lrest, deployed);
     const eNow = deployLegs(pose);
@@ -1196,11 +1245,15 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const times = Array.from(new Set([...tr.values()].flatMap((x) => Array.from(x.times)))).sort((x, y) => x - y);
     const from = name === 'kneelIn' ? idlePoses[0] : kneelPoses[0];
     const to = name === 'kneelIn' ? kneelPoses[0] : idlePoses[0];
-    const nodes = [...new Set([...[...tr.values()].map((x) => x.node), ...ownedAll])];
+    const nodes = [...new Set([...[...tr.values()].map((x) => x.node), ...ownedAll, ...gLower])];
     const poses = times.map((t) => {
       const pose = rig.sample(tr, t);
       const u = smoothstep((t - t0) / (t1 - t0));
       for (const n of ownedAll) pose.set(n, lerpXf(from.get(n) ?? rig.rest.get(n)!, to.get(n) ?? rig.rest.get(n)!, u));
+      // the gunner sits and rises: his hips and legs go from the carry's first key to the seat (the Rifle Squad's own
+      // transition kneels him), and he is kept out of the ground on the way
+      for (const n of gLower) pose.set(n, lerpXf(from.get(n) ?? rig.rest.get(n)!, to.get(n) ?? rig.rest.get(n)!, u));
+      ground(pose, mG);
       return pose;
     });
     // the kneeling end IS the kneel's first key, whole (its bodies are grounded there, and the tripod stands on that ground)

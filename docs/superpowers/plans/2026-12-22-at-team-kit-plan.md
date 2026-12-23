@@ -500,6 +500,21 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   6.2, [E]). Gate (g) in `at_team_refit.test.ts` reads the socket distance in every clip (10 mm) and, in the carry,
   the angle between legs (5 degrees), the angle to the bore (10 degrees), the feet across the closed tripod (0.06 m)
   and a winding check of the legs against both men's whole bodies.
+- **Round 9, the gunner sits to fire (23 Dec, the lead's ruling on GH-2955).** Wherever this plan says the gunner
+  kneels behind the CLU to fire, read "sits": buttocks on the ground, knees up, feet flat ahead, as in photo 2. The
+  observer still kneels beside him with the glasses up. `kneel` and `fire` hold the sit; `kneelIn` and `kneelOut`
+  are re-keyed in code for him to sit and rise, in the same 0.2 s (the sim's `KNEEL_DROP_TICKS`, 4 ticks): no new
+  clip and no new slot. `moveFire` is `move` key for key and is unchanged. As built **[E]**: torso 10 degrees
+  forward, each ankle 0.70 m ahead of its hip, the left foot 0.22 m outboard (outside the tripod's left leg) and the
+  right straight ahead (inside its right leg); the tripod's head 0.571 m up, its fixed 0.75 m legs spread 42.2
+  degrees to the ground, the bore 1.031 m up, his eye 0.871 m up and on the eyepiece. The knees are as high as two
+  readings allow: gate (d)'s hip-crease ratchet (12; the sit reads 4, where 0.62 m ahead read 13 and 0.52 m read 31)
+  and the tripod's right leg over his right shin. Both legs are solved from the standing rest, because a leg solved
+  from the kneel's grounded knee kept a roll that stretched the hip skin (11 triangles against 2). Gate (h) in
+  `at_team_refit.test.ts` reads the hips (0 to 10 mm up), the boots (0 to 10 mm), the tripod's feet (0 to 2 mm), the
+  eye to the eyepiece (20 mm) and a winding check of the tripod's legs against both men. The file carries no
+  `rl_fire`, so the round still starts at the renderer's generic point, not at the tube's mouth (1.17 m ahead of the
+  team's origin, 0.50 m to its left, 1.03 m up in `fire`); that is unchanged by the sit and is open.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53

@@ -815,3 +815,94 @@ describe('at_team refit (g): the tripod stays in one piece, and is closed in the
     expect(r.toBore).toBeGreaterThan(45);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (h) The gunner SITS behind the launcher to fire (the lead's ruling of 23 Dec 2026): his eye at the eyepiece, his buttocks
+// and his boots on the ground, the tripod's feet on it, and no tripod leg through either man.
+// Falsified, run, each on real bytes:
+//   - the two hips rows are red on 266e902b9's bytes, the kneel (the lowest of his pelvis and thighs, his kneeling thigh,
+//     60.5 mm up); the other rows are green there, because a kneeling man's eye was at the eyepiece too;
+//   - the two tripod rows are red on a build of this sit with both ankles 0.10 m outboard and 0.70 m ahead (36 samples of
+//     the right tripod leg in his right shin, in each clip);
+//   - the hips and the boots rows are red on a build with the ankles 0.76 m ahead, where the left leg runs out of reach
+//     (13.4 mm and 13.0 mm up);
+//   - the eye and the tripod's feet cannot be read red on a sit that was built, so the last row reads them where they
+//     are wrong: standing in the carry.
+// ---------------------------------------------------------------------------------------------------------------------
+/** The gunner's eye at rest (the file's `rl_at_team.eyes.at_fire`) and the sight's eye point in the launcher's frame. */
+const EYE_REST: V3 = [0.36068, 1.63198, 0.28131];
+const EYEPIECE_L: V3 = [0.363, -0.16, -0.215];
+const EYE_MAX_M = 0.02;
+const HIPS_OVER_MAX_M = 0.01;
+const FOOT_BAND_M = [0, 0.002] as const;
+const SEATED = ['kneel', 'fire'] as const;
+/** His boots in the sit: the lowest vertex of each, metres over the ground (nothing under, nothing floating over 10 mm). */
+const BOOT_BAND_M = [0, 0.01] as const;
+
+function seatRead(file: string, clip: string): { eye: number; hipsLow: [number, number]; feet: [number, number]; boots: [number, number]; instants: number } {
+  const m = model(file);
+  const { tracks, start, end } = readClip(m.glb, clip);
+  const out = { eye: 0, hipsLow: [Infinity, -Infinity] as [number, number], feet: [Infinity, -Infinity] as [number, number], boots: [Infinity, -Infinity] as [number, number], instants: 0 };
+  const boots = ['L', 'R'].map((sd) => m.verts.filter((v) => v.role !== 'weapon' && v.dom === `at_fire_foot_${sd}`));
+  const seat = m.verts.filter((v) => v.role !== 'weapon' && /^at_fire_(pelvis|hip_[LR]|thigh_[LR])$/.test(v.dom));
+  const legs = LEG_JOINTS.map((j) => m.verts.filter((v) => v.dom === j));
+  for (let s = 0; s < SAMPLES; s++) {
+    const t = start + ((end - start) * s) / (SAMPLES - 1);
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
+    out.instants++;
+    const eye = xf(mats[m.jointOf('at_fire_head')], EYE_REST);
+    out.eye = Math.max(out.eye, len(sub(eye, xf(mats[m.jointOf('at_fire_spike')], inL(EYEPIECE_L)))));
+    const low = seat.reduce((y, v) => Math.min(y, skinned(v, mats)[1]), Infinity);
+    out.hipsLow = [Math.min(out.hipsLow[0], low), Math.max(out.hipsLow[1], low)];
+    for (const leg of legs) {
+      const f = leg.reduce((y, v) => Math.min(y, skinned(v, mats)[1]), Infinity);
+      out.feet = [Math.min(out.feet[0], f), Math.max(out.feet[1], f)];
+    }
+    for (const boot of boots) {
+      if (boot.length < 50) throw new Error(`${file}: a boot of ${boot.length} vertices`);
+      const f = boot.reduce((y, v) => Math.min(y, skinned(v, mats)[1]), Infinity);
+      out.boots = [Math.min(out.boots[0], f), Math.max(out.boots[1], f)];
+    }
+  }
+  return out;
+}
+
+describe('at_team refit (h): the gunner sits at the sight', () => {
+  for (const clip of SEATED) {
+    it(`${clip}: his buttocks on the ground (the lowest of his pelvis and thighs 0 to ${HIPS_OVER_MAX_M * 1000} mm up)`, () => {
+      const r = seatRead(FILE, clip);
+      expect(r.instants).toBe(SAMPLES);
+      expect(r.hipsLow[0], `lowest ${(r.hipsLow[0] * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0);
+      expect(r.hipsLow[1], `highest ${(r.hipsLow[1] * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(HIPS_OVER_MAX_M);
+    });
+    it(`${clip}: every tripod foot ${FOOT_BAND_M[0] * 1000} to ${FOOT_BAND_M[1] * 1000} mm over the ground`, () => {
+      const r = seatRead(FILE, clip);
+      expect(r.feet[0], `lowest foot ${(r.feet[0] * 1000).toFixed(2)} mm`).toBeGreaterThanOrEqual(FOOT_BAND_M[0]);
+      expect(r.feet[1], `highest foot ${(r.feet[1] * 1000).toFixed(2)} mm`).toBeLessThanOrEqual(FOOT_BAND_M[1]);
+    });
+  }
+  for (const clip of SEATED) {
+    it(`${clip}: his boots on the ground (the lowest of each ${BOOT_BAND_M[0] * 1000} to ${BOOT_BAND_M[1] * 1000} mm up)`, () => {
+      const r = seatRead(FILE, clip);
+      expect(r.boots[0], `lowest boot ${(r.boots[0] * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(BOOT_BAND_M[0]);
+      expect(r.boots[1], `highest boot ${(r.boots[1] * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(BOOT_BAND_M[1]);
+    });
+    it(`${clip}: no sample of a tripod leg inside either man (his legs and boots included)`, () => {
+      const r = insideCount(FILE, clip, LEG_JOINTS, bodyOfBoth);
+      expect(r.instants).toBe(SAMPLES);
+      expect(r.samples).toBeGreaterThan(500);
+      expect(r.worst, r.where).toBe(0);
+    });
+  }
+  it(`kneel: his eye within ${EYE_MAX_M * 1000} mm of the eyepiece at every sample`, () => {
+    const r = seatRead(FILE, 'kneel');
+    expect(r.eye, `${(r.eye * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(EYE_MAX_M);
+  });
+  // the reading can fail: standing in the carry his hips are far over the ground and his eye far from the sight
+  it('idle: the same reading is far over both limits', () => {
+    const r = seatRead(FILE, 'idle');
+    expect(r.hipsLow[0]).toBeGreaterThan(0.3);
+    expect(r.eye).toBeGreaterThan(0.1);
+    expect(r.feet[0]).toBeGreaterThan(0.3);
+  });
+});
