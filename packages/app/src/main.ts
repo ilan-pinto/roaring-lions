@@ -6659,6 +6659,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           if (renderer.unitGroup[i] === slot) renderer.unitGroup[i] = 0;
         }
         for (const i of mine) renderer.unitGroup[i] = slot;
+        // GH-3096: the bar is rebuilt on the tick, and with the clock stopped none comes; the group shows as it is assigned.
+        groupsBar.refresh();
         dispatch({ kind: 'group', slot, action: 'assign' });
         hud.note(
           mine.length
@@ -8529,6 +8531,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       const kept = pruneHiddenHostiles(renderer.selection, seatSight);
       if (kept !== renderer.selection) renderer.selection = kept;
     }
+    // GH-3096: what follows the selection and the pointer is built on the tick, and with the clock stopped (the pause chip, a
+    // paused room) none comes. Every frame, whatever the clock does; the HUD builds only when the selection or the hover is not
+    // the one it shows. Not under the pause menu: nothing can be selected there, and the panels behind it stand still.
+    if (pauseHandle === null) hud.onFrame();
     // S-F F2 C3: the world supply route, on demand, from the HUD beat's one
     // view. Hover and focus alike (`Hud.logisticsHeld`); a confirm dialog or
     // the pause menu clears it. Timed on the frame clock, never sim ticks.

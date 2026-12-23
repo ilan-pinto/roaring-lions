@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "While the game is paused, the unit card, the orders and the group bar now follow what you select at once, and the panels beside the pointer follow the pointer."
+  ]
+}

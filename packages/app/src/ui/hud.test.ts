@@ -4422,6 +4422,60 @@ describe('held building count (lead ruling 2026-10-14: the badge left the world)
     const { hud } = heldRig({ sim: w.sim, hoverFriendly: () => w.ours });
     expect(hud.heldTarget).toBe(w.own);
   });
+
+  // GH-3096: the tag is built on the tick; with the clock stopped the frame builds it when the hover changes.
+  it('a hover that changes with no tick shows the tag, names the building and takes the tag away again', () => {
+    const w = heldWorld();
+    let over = -1;
+    let unit = -1;
+    const { host, hud } = heldRig({ sim: w.sim, hoverStructure: () => over, hoverFriendly: () => unit });
+    const tag = host.querySelector<HTMLElement>('.rl-held')!;
+    expect([tag.style.display, hud.heldTarget]).toEqual(['none', -1]);
+    over = w.own;
+    hud.onFrame();
+    expect([tag.style.display, tag.dataset.side, hud.heldTarget]).toEqual(['', 'own', w.own]);
+    expect(tag.textContent).toContain(t('hud.held.inside', { n: 1, cap: 2 }));
+    over = -1;
+    hud.onFrame();
+    expect([tag.style.display, hud.heldTarget]).toEqual(['none', -1]);
+    unit = w.ours; // a unit inside, under the pointer
+    hud.onFrame();
+    expect([tag.style.display, hud.heldTarget]).toEqual(['', w.own]);
+  });
+
+  it('a hover-only build before the first tick keeps to the disclosure set', () => {
+    const w = heldWorld();
+    let over = -1;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const hud = new Hud(host, {
+      sim: w.sim, getSelection: () => [], getMission: () => null, hoverStructure: () => over, hoverEntity: () => -1,
+      gameVersion: '0.1', commander: TEST_COMMANDER, isShown: (el) => el !== 'card',
+    });
+    hud.onFrame(); // the first frame: the hover as it stands
+    over = w.own;
+    hud.onFrame(); // no tick has run
+    const tag = host.querySelector<HTMLElement>('.rl-held')!;
+    expect(tag.style.display).toBe('');
+    expect(tag.hasAttribute('data-hud-hidden')).toBe(true); // the tag is revealed with the card, and the card is hidden
+    hud.destroy();
+  });
+
+  it('a pointer that rests on a building, or on a unit inside one, builds nothing more', () => {
+    const w = heldWorld();
+    let over = -1;
+    let unit = -1;
+    let builds = 0; // every build applies the disclosure set first, and nothing else on a frame asks it
+    const { hud } = heldRig({ sim: w.sim, hoverStructure: () => over, hoverFriendly: () => unit, isShown: () => (builds++, true) });
+    for (const rest of [() => (over = w.own), () => ((over = -1), (unit = w.ours))]) {
+      rest();
+      hud.onFrame();
+      const after = builds;
+      expect(after).toBeGreaterThan(0);
+      for (let i = 0; i < 60; i++) hud.onFrame();
+      expect(builds).toBe(after);
+    }
+  });
 });
 
 describe('field works on the card (GH-277)', () => {
@@ -4523,5 +4577,389 @@ describe('the unit card: wound record and bleed ring (GH-707 P2)', () => {
     const held = clusterRig(() => [squad], {}, world).host.querySelector<HTMLElement>('.rl-bleed');
     expect(held?.getAttribute('data-held')).toBe('1');
     expect(held?.textContent).toContain('Stabilised');
+  });
+});
+
+// GH-3096: what follows the selection and the pointer is rebuilt on the HUD's tick. With the clock stopped (the strip's pause
+// chip, a paused room) no tick comes, so the frame loop tells the HUD each frame, and the HUD rebuilds only when the selection
+// (with the armed order or formation) or the hover is not the one it last built for.
+describe('a selection made between ticks reaches the card on the next frame (GH-3096)', () => {
+  const cluster = (r: ClusterRig): HTMLElement => r.host.querySelector<HTMLElement>('.rl-cluster')!;
+  const orders = (r: ClusterRig): HTMLElement => r.host.querySelector<HTMLElement>('.rl-orders:not(.rl-orders--formation)')!;
+
+  it('one unit: its card and its orders show with no tick, and no order is given', () => {
+    const world = makeForce();
+    let sel: number[] = [];
+    const r = clusterRig(() => sel, {}, world);
+    expect([cluster(r).style.display, orders(r).style.display]).toEqual(['none', 'none']);
+    sel = [world.namer];
+    r.hud.onFrame();
+    expect(r.host.querySelector('.rl-card__name')?.textContent).toBe('Namer IFV');
+    expect([cluster(r).style.display, orders(r).style.display]).toEqual(['', '']);
+    expect(r.order('move')).not.toBeNull();
+    expect([r.calls, r.queued]).toEqual([[], 0]);
+  });
+
+  it('several units: their chips show with no tick', () => {
+    const world = makeForce();
+    let sel: number[] = [];
+    const r = clusterRig(() => sel, {}, world);
+    sel = [world.squads[0], world.squads[1], world.namer];
+    r.hud.onFrame();
+    expect(r.chips()).toHaveLength(2); // two Rifle Squads on one chip, the Namer on its own
+    expect(orders(r).style.display).toBe('');
+  });
+
+  it('a selection dropped with no tick takes the card and the orders away', () => {
+    const world = makeForce();
+    let sel: number[] = [world.namer];
+    const r = clusterRig(() => sel, {}, world);
+    expect(r.host.querySelector('.rl-card__name')).not.toBeNull();
+    sel = [];
+    r.hud.onFrame();
+    expect([cluster(r).style.display, orders(r).style.display]).toEqual(['none', 'none']);
+  });
+
+  it('another unit of the same count, and a unit added to the SAME array, are both seen', () => {
+    const world = makeForce();
+    const sel: number[] = [world.namer];
+    const r = clusterRig(() => sel, {}, world);
+    sel[0] = world.at;
+    r.hud.onFrame();
+    expect(r.host.querySelector('.rl-card__name')?.textContent).not.toBe('Namer IFV');
+    expect(r.chips()).toHaveLength(0);
+    sel.push(world.namer);
+    r.hud.onFrame();
+    expect(r.chips()).toHaveLength(2);
+  });
+
+  it('a later unit swapped for another, and a unit dropped off the end, are both seen', () => {
+    const world = makeForce();
+    const names = (r: ClusterRig): string => r.chips().map((c) => c.textContent).join('|');
+    const sel: number[] = [world.squads[0], world.namer];
+    const r = clusterRig(() => sel, {}, world);
+    r.hud.onFrame();
+    const before = names(r);
+    expect(r.chips()).toHaveLength(2);
+    sel[1] = world.at; // the same count and the same first unit
+    r.hud.onFrame();
+    expect(r.chips()).toHaveLength(2);
+    expect(names(r)).not.toBe(before);
+    sel.pop(); // what is left is the start of what was shown
+    r.hud.onFrame();
+    expect(r.chips()).toHaveLength(0);
+    expect(r.host.querySelector('.rl-card__name')).not.toBeNull();
+  });
+
+  it('a works selected with no tick shows its card, and deselected, loses it', () => {
+    let works = -1;
+    const r = clusterRig(() => [], { selectedWorks: () => works, worksCardOf: () => ({ name: 'Clinic', percent: 40, refund: 180 }) });
+    expect(cluster(r).style.display).toBe('none');
+    works = 7;
+    r.hud.onFrame();
+    expect(cluster(r).textContent).toContain('40% built');
+    works = -1;
+    r.hud.onFrame();
+    expect(cluster(r).style.display).toBe('none');
+  });
+
+  it('a frame with the selection the card was built for builds nothing', () => {
+    const world = makeForce();
+    let built = 0;
+    let sel: number[] = [world.namer];
+    const r = clusterRig(() => sel, { portrait: () => (built++, '/sprites/x.png') }, world);
+    const after = built;
+    expect(after).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i++) r.hud.onFrame();
+    sel = [world.namer]; // a new array holding the same unit is the same selection
+    r.hud.onFrame();
+    expect(built).toBe(after);
+    sel = [world.at];
+    r.hud.onFrame();
+    expect(built).toBeGreaterThan(after);
+  });
+
+  it('a dead unit the app still lists does not make every frame build', () => {
+    const world = makeForce();
+    let built = 0;
+    const sel: number[] = [world.namer, world.at];
+    const r = clusterRig(() => sel, { portrait: () => (built++, '/sprites/x.png') }, world);
+    world.sim.debugKill(world.at);
+    for (let i = 0; i < 5; i++) r.tick(); // the content tick builds the Namer's card
+    const after = built;
+    expect(r.host.querySelector('.rl-card__name')?.textContent).toBe('Namer IFV');
+    for (let i = 0; i < 60; i++) r.hud.onFrame();
+    expect(built).toBe(after);
+  });
+
+  it('an order armed with no tick lights its button, and put down, goes dark; the same for a formation', () => {
+    const world = makeForce();
+    let armed: 'move' | 'patrol' | null = null;
+    let formation: 'column' | null = null;
+    const r = clusterRig(() => [world.namer, world.squads[0]], { armedOrder: () => armed, armedFormation: () => formation }, world);
+    const lit = (): string[] => [...r.host.querySelectorAll<HTMLElement>('.rl-orders [data-armed="1"]')].map((b) => b.dataset.order ?? b.dataset.formation ?? '?');
+    expect(lit()).toEqual([]);
+    armed = 'move';
+    r.hud.onFrame();
+    expect(lit()).toEqual(['move']);
+    armed = 'patrol';
+    r.hud.onFrame();
+    expect(lit()).toEqual(['patrol']);
+    armed = null;
+    formation = 'column';
+    r.hud.onFrame();
+    expect(lit()).toEqual(['column']);
+    formation = null;
+    r.hud.onFrame();
+    expect(lit()).toEqual([]);
+  });
+
+  it('an order or a formation that stays armed does not make every frame build', () => {
+    const world = makeForce();
+    let built = 0;
+    let armed: 'move' | null = null;
+    let formation: 'column' | null = null;
+    const r = clusterRig(() => [world.namer], { portrait: () => (built++, '/sprites/x.png'), armedOrder: () => armed, armedFormation: () => formation }, world);
+    for (const arm of [() => (armed = 'move'), () => (formation = 'column')]) {
+      arm();
+      r.hud.onFrame();
+      const after = built;
+      for (let i = 0; i < 60; i++) r.hud.onFrame();
+      expect(built).toBe(after);
+    }
+  });
+
+  it('a build before the first tick keeps to the disclosure set: a hidden order row is not shown by a selection', () => {
+    const world = makeForce();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const hud = new Hud(host, {
+      sim: world.sim,
+      getSelection: () => [world.namer],
+      getMission: () => null,
+      hoverStructure: () => -1,
+      hoverEntity: () => -1,
+      gameVersion: '0.1',
+      commander: TEST_COMMANDER,
+      isShown: (el) => el !== 'orders',
+    });
+    hud.onFrame(); // no tick has run
+    const row = host.querySelector<HTMLElement>('.rl-orders:not(.rl-orders--formation)')!;
+    expect(host.querySelector('.rl-card__name')?.textContent).toBe('Namer IFV');
+    expect(row.hasAttribute('data-hud-hidden')).toBe(true);
+    expect(host.querySelector<HTMLElement>('.rl-cluster')!.hasAttribute('data-hud-hidden')).toBe(false);
+    hud.destroy();
+  });
+
+  it('a card built by the tick is the one the next frame compares with', () => {
+    const world = makeForce();
+    let built = 0;
+    let sel: number[] = [];
+    const r = clusterRig(() => sel, { portrait: () => (built++, '/sprites/x.png') }, world);
+    sel = [world.namer];
+    for (let i = 0; i < 5; i++) r.tick(); // a content tick builds the card
+    const after = built;
+    expect(after).toBeGreaterThan(0);
+    r.hud.onFrame();
+    expect(built).toBe(after);
+  });
+
+  it('a hover that changes does not build the card again', () => {
+    const world = makeForce();
+    let built = 0;
+    let hover = -1;
+    const r = clusterRig(() => [world.namer], { portrait: () => (built++, '/sprites/x.png'), hoverEntity: () => hover }, world);
+    const after = built;
+    for (const over of [world.at, -1, world.squads[0]]) {
+      hover = over;
+      r.hud.onFrame();
+    }
+    expect(built).toBe(after);
+  });
+
+  /** A HUD whose selection, hover and cursor are knobs, with counts of what was asked of it. */
+  function hoverRig(): {
+    hud: Hud; host: HTMLElement; ids: number[]; set: (k: { sel?: number[]; hover?: number; cursor?: 'attack' | 'advance' }) => void;
+    asked: () => number; taught: () => number; builds: () => number; contentTick: () => void;
+  } {
+    const { sim, ids } = makeSim();
+    let sel: number[] = [];
+    let hover = -1;
+    let cursor: 'attack' | 'advance' = 'attack';
+    let asked = 0;
+    let taught = 0;
+    let shownAsked = 0; // every build applies the disclosure set first, and nothing else on a frame asks it
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const hud = new Hud(host, {
+      sim,
+      getSelection: () => sel,
+      getMission: () => null,
+      hoverStructure: () => -1,
+      hoverEntity: () => hover,
+      hoverCursor: () => cursor,
+      gameVersion: '0.1',
+      commander: TEST_COMMANDER,
+      hint: () => (asked++, sel.length > 0 || hover >= 0 ? { key: 'hud.hint.selected' } : null),
+      isShown: () => (shownAsked++, true),
+      onProjectedFireShown: () => {
+        taught++;
+      },
+    });
+    const contentTick = (): void => {
+      for (let i = 0; i < 5; i++) hud.onTick();
+    };
+    contentTick();
+    return {
+      hud, host, ids, asked: () => asked, taught: () => taught, builds: () => shownAsked, contentTick,
+      set: (k) => {
+        if (k.sel !== undefined) sel = k.sel;
+        if (k.hover !== undefined) hover = k.hover;
+        if (k.cursor !== undefined) cursor = k.cursor;
+      },
+    };
+  }
+
+  it('the hint line follows a selection made and dropped with no tick', () => {
+    const r = hoverRig();
+    const hint = r.host.querySelector<HTMLElement>('.rl-hint')!;
+    expect(hint.style.display).toBe('none');
+    r.set({ sel: [r.ids[0]] });
+    r.hud.onFrame();
+    expect(hint.style.display).toBe('');
+    expect(hint.textContent).not.toBe('');
+    r.set({ sel: [] });
+    r.hud.onFrame();
+    expect(hint.style.display).toBe('none');
+  });
+
+  it('the hint line follows a hover with no tick', () => {
+    const r = hoverRig();
+    const hint = r.host.querySelector<HTMLElement>('.rl-hint')!;
+    r.set({ hover: r.ids[1] });
+    r.hud.onFrame();
+    expect(hint.style.display).toBe('');
+    r.set({ hover: -1 });
+    r.hud.onFrame();
+    expect(hint.style.display).toBe('none');
+  });
+
+  it('the projected-fire panel shows for a hover made with no tick, follows the cursor, and goes with the hover', () => {
+    const r = hoverRig();
+    const fire = r.host.querySelector<HTMLElement>('.rl-fire')!;
+    r.set({ sel: [r.ids[0]] });
+    r.contentTick();
+    expect(fire.style.display).toBe('none');
+    r.set({ hover: r.ids[1] });
+    r.hud.onFrame();
+    expect(fire.style.display).toBe('');
+    expect(fire.textContent).toContain(t('hud.fire.clickTargets'));
+    r.set({ cursor: 'advance' });
+    r.hud.onFrame();
+    expect(fire.textContent).toContain(t('hud.fire.clickAdvances'));
+    r.set({ hover: -1 });
+    r.hud.onFrame();
+    expect(fire.style.display).toBe('none');
+  });
+
+  it('the panel shows for a SELECTION made with no tick while the pointer already rests on a unit', () => {
+    const r = hoverRig();
+    const fire = r.host.querySelector<HTMLElement>('.rl-fire')!;
+    r.set({ hover: r.ids[1] });
+    r.contentTick();
+    expect(fire.style.display).toBe('none');
+    r.set({ sel: [r.ids[0]] });
+    r.hud.onFrame();
+    expect(fire.style.display).toBe('');
+  });
+
+  it('frames teach nothing: the panel is learned from three content ticks, however many frames painted it', () => {
+    const r = hoverRig();
+    r.set({ sel: [r.ids[0]], hover: r.ids[1] });
+    r.contentTick(); // streak 1
+    for (let i = 0; i < 20; i++) {
+      r.set({ cursor: i % 2 === 0 ? 'advance' : 'attack' }); // a change every frame, so every frame paints
+      r.hud.onFrame();
+    }
+    r.contentTick(); // streak 2
+    expect(r.taught()).toBe(0);
+    r.contentTick(); // streak 3
+    expect(r.taught()).toBe(1);
+  });
+
+  it('a panel a frame took away has to be held three content ticks again', () => {
+    const r = hoverRig();
+    r.set({ sel: [r.ids[0]], hover: r.ids[1] });
+    r.contentTick(); // streak 1
+    r.contentTick(); // streak 2
+    r.set({ hover: -1 });
+    r.hud.onFrame(); // hidden between two ticks
+    r.set({ hover: r.ids[1] });
+    r.hud.onFrame();
+    r.contentTick(); // streak 1 again, not 3
+    expect(r.taught()).toBe(0);
+  });
+
+  it('the hint is asked only for what it reads: a cursor change alone, or an own unit under the pointer alone, asks it nothing', () => {
+    const { sim, ids } = makeSim();
+    let cursor: 'attack' | 'advance' = 'attack';
+    let own = -1;
+    let hover = -1;
+    let asked = 0;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const hud = new Hud(host, {
+      sim, getSelection: () => [ids[0]], getMission: () => null, hoverStructure: () => -1, hoverEntity: () => hover, hoverFriendly: () => own,
+      hoverCursor: () => cursor, gameVersion: '0.1', commander: TEST_COMMANDER, hint: () => (asked++, null),
+    });
+    for (let i = 0; i < 5; i++) hud.onTick();
+    const after = asked;
+    cursor = 'advance';
+    hud.onFrame();
+    own = ids[1];
+    hud.onFrame();
+    expect(asked).toBe(after);
+    hover = ids[1]; // the hovered unit is what the hint reads
+    hud.onFrame();
+    expect(asked).toBe(after + 1);
+  });
+
+  it('the first frame, before any tick, takes the hover as it stands and builds nothing', () => {
+    const { sim, ids } = makeSim();
+    let hover = -1;
+    let asked = 0;
+    let builds = 0;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const hud = new Hud(host, {
+      sim, getSelection: () => [], getMission: () => null, hoverStructure: () => -1, hoverEntity: () => hover,
+      hoverCursor: () => 'default', gameVersion: '0.1', commander: TEST_COMMANDER, hint: () => (asked++, null), isShown: () => (builds++, true),
+    });
+    hud.onFrame(); // the cursor already has a name; nothing has been built for any hover yet
+    hud.onFrame();
+    expect([asked, builds]).toEqual([0, 0]);
+    hover = ids[1];
+    hud.onFrame(); // and from there a change is seen
+    expect(asked).toBe(1);
+    expect(builds).toBeGreaterThan(0);
+  });
+
+  it('a frame with the same selection, hover and cursor builds nothing and asks the hint nothing', () => {
+    const r = hoverRig();
+    r.set({ sel: [r.ids[0]], hover: r.ids[1], cursor: 'advance' });
+    r.hud.onFrame();
+    const [asked, builds] = [r.asked(), r.builds()];
+    expect(asked).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i++) r.hud.onFrame();
+    expect([r.asked(), r.builds()]).toEqual([asked, builds]);
+  });
+
+  it('a hover the tick has painted is the one the next frame compares with', () => {
+    const r = hoverRig();
+    r.set({ sel: [r.ids[0]], hover: r.ids[1], cursor: 'advance' });
+    r.contentTick();
+    const [asked, builds] = [r.asked(), r.builds()];
+    r.hud.onFrame();
+    expect([r.asked(), r.builds()]).toEqual([asked, builds]);
   });
 });

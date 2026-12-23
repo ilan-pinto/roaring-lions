@@ -542,6 +542,15 @@ export class Hud {
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
   /** The formation row above the order row (GH-859 P1a): built once, repainted at 4 Hz like the orders. */
   private readonly formationBar: HTMLDivElement;
+  /** GH-3096: the selection, the works and the armed order and formation the cluster and its rows were last built for.
+   *  `renderCard` is their one writer; `onFrame` reads them. */
+  private readonly cardFor: number[] = [];
+  private cardWorksFor = -1;
+  private cardArmedOrder: OrderId | null = null;
+  private cardArmedFormation: FormationId | null = null;
+  /** GH-3096: the hover the hint line, the fire panel and the held tag were last built for (`noteHover`). */
+  private readonly hoverFor: { entity: number; structure: number; friendly: number; cursor: CursorName | null } = { entity: -1, structure: -1, friendly: -1, cursor: null };
+  private hoverNoted = false;
   private readonly formationTagEl: HTMLSpanElement;
   private readonly formationBtns = new Map<FormationId, HTMLButtonElement>();
   /** The row as last painted, so a tooltip shown later words each inert reason with the row's own parameters. */
@@ -1427,6 +1436,7 @@ export class Hud {
     this.renderHint();
     this.renderFire();
     this.renderHeld();
+    this.noteHover();
   }
 
   /**
@@ -1440,6 +1450,60 @@ export class Hud {
   placeFire(x: number, y: number): void {
     this.fire.style.left = `${Math.round(x + FIRE_OFFSET.x)}px`;
     this.fire.style.top = `${Math.round(y + FIRE_OFFSET.y)}px`;
+  }
+
+  /**
+   * GH-3096: every frame, from the frame loop. What follows the selection and the pointer is built on the tick (`onTick`), and
+   * with the clock stopped no tick comes: the strip's pause chip and a paused room both leave the pointer live. So two things
+   * are compared here with what was last built, and built at once when they differ:
+   *
+   * - the selection, the selected works and the armed order and formation: the card, the chips and the two order rows;
+   * - the hover (the unit, the building, the own unit under the pointer, and the cursor).
+   *
+   * Either one rebuilds the projected-fire panel and the held-building tag. A frame with nothing changed compares and builds
+   * nothing. Nothing here counts ticks: the panel's taught streak is the tick's alone (`renderFire`).
+   *
+   * The hint line is asked for less often than that, because its source is not a plain read: it keeps the six-second window
+   * of a first-use hint and marks one seen. It is asked only when what it reads has changed: the selection or the hovered unit.
+   *
+   * The first frame has nothing to compare the hover with: the hover as it stands is taken as the start, and builds nothing.
+   *
+   * The disclosure set is applied first: `onTick` is its other caller, and a build before the first tick would otherwise show
+   * a row the set hides (a watcher's order row).
+   */
+  onFrame(): void {
+    const sel = this.deps.getSelection();
+    const built = this.cardFor;
+    let sameSelection =
+      sel.length === built.length &&
+      (this.deps.selectedWorks?.() ?? -1) === this.cardWorksFor &&
+      (this.deps.armedOrder?.() ?? null) === this.cardArmedOrder &&
+      (this.deps.armedFormation?.() ?? null) === this.cardArmedFormation;
+    for (let i = 0; sameSelection && i < sel.length; i++) sameSelection = sel[i] === built[i];
+    if (!this.hoverNoted) this.noteHover();
+    const sameEntity = this.deps.hoverEntity() === this.hoverFor.entity;
+    const sameHover =
+      sameEntity &&
+      this.deps.hoverStructure() === this.hoverFor.structure &&
+      (this.deps.hoverFriendly?.() ?? -1) === this.hoverFor.friendly &&
+      (this.deps.hoverCursor?.() ?? null) === this.hoverFor.cursor;
+    if (sameSelection && sameHover) return;
+    this.applyVisibility();
+    if (!sameSelection) this.renderCard();
+    if (!sameSelection || !sameEntity) this.renderHint();
+    if (!this.paintFire()) this.fireVisibleStreak = 0;
+    this.renderHeld();
+    this.noteHover();
+  }
+
+  /** GH-3096: the hover the hint line, the fire panel and the held tag were last built for. Written where all three have just
+   *  been built: the content tick and `onFrame`. */
+  private noteHover(): void {
+    this.hoverNoted = true;
+    this.hoverFor.entity = this.deps.hoverEntity();
+    this.hoverFor.structure = this.deps.hoverStructure();
+    this.hoverFor.friendly = this.deps.hoverFriendly?.() ?? -1;
+    this.hoverFor.cursor = this.deps.hoverCursor?.() ?? null;
   }
 
   /** The structure the held tag describes, -1 when it is hidden: `main.ts`
@@ -2211,17 +2275,22 @@ export class Hud {
    * than once more on every tick the panel stays up after that.
    */
   private renderFire(): void {
-    const html = this.projectedFireHtml();
-    const visible = html !== '';
-    this.fireShownFor = visible ? this.deps.hoverEntity() : -1;
-    this.fire.style.display = visible ? '' : 'none';
-    if (visible) this.fire.innerHTML = html + this.fireClickLine();
-    if (!visible) {
+    if (!this.paintFire()) {
       this.fireVisibleStreak = 0;
       return;
     }
     this.fireVisibleStreak++;
     if (this.fireVisibleStreak === FIRE_TAUGHT_STREAK) this.deps.onProjectedFireShown?.();
+  }
+
+  /** The panel itself, and whether it shows. GH-3096: `onFrame` paints it too, and counts nothing: the streak above is in ticks. */
+  private paintFire(): boolean {
+    const html = this.projectedFireHtml();
+    const visible = html !== '';
+    this.fireShownFor = visible ? this.deps.hoverEntity() : -1;
+    this.fire.style.display = visible ? '' : 'none';
+    if (visible) this.fire.innerHTML = html + this.fireClickLine();
+    return visible;
   }
 
   /**
@@ -2450,9 +2519,17 @@ export class Hud {
 
   private renderCard(): void {
     const sim = this.deps.sim;
+    // GH-3096: what this build is for, as the app holds it (a dead unit still listed included, or `onFrame` would build every
+    // frame until the app drops it). Copied: the app may change its own array in place.
+    const all = this.deps.getSelection();
+    this.cardFor.length = all.length;
+    for (let i = 0; i < all.length; i++) this.cardFor[i] = all[i];
+    this.cardWorksFor = this.deps.selectedWorks?.() ?? -1;
+    this.cardArmedOrder = this.deps.armedOrder?.() ?? null;
+    this.cardArmedFormation = this.deps.armedFormation?.() ?? null;
     // Alive only. A selection outlives its units by up to a tick, and a chip
     // reporting a corpse's health reads as a bug in the health bar.
-    const sel = this.deps.getSelection().filter((i) => sim.state.alive[i] === 1);
+    const sel = all.filter((i) => sim.state.alive[i] === 1);
     this.engagingShownFor = -1;
     if (sel.length === 0) {
       this.orderBar.style.display = 'none';
