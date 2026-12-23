@@ -496,7 +496,8 @@ describe('snapshot format pin', () => {
     // the move is exactly the new rows. 3495666988 is read off a fresh run. No golden hash moved: nothing folds the block, and
     // nothing reads a column, until an officer spawns.
     // Was 3495666988. REHEARSAL step 2: GH-10 S2 (the ordered repair) appended five `state` rows (repairTarget, repairBy, repairTicks, repairStep, repairLive), read off a fresh run.
-    expect(h >>> 0).toBe(337603977);
+    // Was 337603977. REHEARSAL step 4: GH-3016 (weapon magazines) appended `storesLeft` and `storesLive` after the five repair rows, read off a fresh run. (3042 alone read 1082374578 on dev: 3495666988 -> 1082374578; 2970 alone read 337603977.)
+    expect(h >>> 0).toBe(935591044);
   });
 });
 
