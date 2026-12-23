@@ -40,6 +40,12 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.15,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
+    // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
+    approved: {
+      'fall/f0': { side: -1, yaw: 350, dx: 0.5, dz: -0.1 },
+      'fall/f1': { side: -1, yaw: 320, dx: 0.5, dz: 0 },
+      'fall/f2': { side: -1, yaw: 180, dx: 0.55, dz: -0.2 },
+    },
   },
   sarim_rifles: {
     kit: false,
@@ -47,6 +53,14 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.08,
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
+    approved: {
+      'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
+      'fall/sar1': { side: 1, yaw: 350, dx: 0.25, dz: 0.05 },
+      'fall/sar2': { side: 1, yaw: 10, dx: 0.25, dz: 0 },
+      'fallAlt/sar0': { side: 1, yaw: 20, dx: -0.05, dz: 0.05 },
+      'fallAlt/sar1': { side: 1, yaw: 50, dx: -0.15, dz: 0.05 },
+      'fallAlt/sar2': { side: -1, yaw: 310, dx: 0.05, dz: 0.05 },
+    },
   },
 };
 
@@ -157,7 +171,7 @@ async function main(): Promise<void> {
     for (const r of await restFile(path.join(repo, rel), id, old)) {
       console.log(
         `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
-          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)`
+          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)`
       );
     }
   }

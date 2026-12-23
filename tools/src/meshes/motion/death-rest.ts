@@ -4,10 +4,10 @@
  * 1. THE MAN is raised or lowered on his root so that his lowest piece just touches the ground (`solveLift`). While he
  *    stands on his own feet he is left alone; from the collapse on, the correction is the smoothest curve that never lets
  *    a piece under the ground, so he does not bounce.
- * 2. THE RIFLE leaves his hands as he collapses (`RELEASE_WINDOW`), falls freely (`drop`: gravity down, one steady speed
- *    along the ground, then friction), and lies on its side beside him, on the facet its own weight settles it on
- *    (`settle`). When he lets go and where it lies are searched together for the cheapest pair in which it never crosses any
- *    man, on the way down or at rest (`restDeaths`). Dear are: a jolt at the moment he lets go (a hand going slack gives
+ * 2. THE RIFLE leaves his hands as he collapses (`RELEASE_WINDOW`), falls freely until an end touches, tips over on that end
+ *    and slaps flat (`tumble`), and lies on its side beside him, on the facet its own weight settles it on (`settle`). When he
+ *    lets go and where it lies are searched together for the cheapest pair in which it never crosses any man, on the way down
+ *    or at rest (`restDeaths`); a lie the lead has approved is kept, and only the way down to it is searched. Dear are: a jolt at the moment he lets go (a hand going slack gives
  *    none; one that is still swinging the rifle up makes it a throw), a long flight, a lie far from his own hand or near
  *    another man's, a lie that shows the open side of a rifle cut from a sculpt, and a lie that copies the man before him.
  *
@@ -32,6 +32,17 @@ export interface RestTeam {
   /** Seen from any corner of the camera, a dropped rifle keeps this far from every other man's hand in the picture (m): nearer,
    *  and it reads as a bar between the two men, though a metre of ground may lie between them. */
   readonly pictureRoomM: number;
+  /** Lies the lead has approved, by `<fall>/<man>`: these are taken as they are, and only when he lets go and how the rifle
+   *  comes down is searched. A team without them gets the cheapest lie the search finds. */
+  readonly approved?: Readonly<Record<string, Lay>>;
+}
+/** Where a rifle lies: which side is down, its heading in steps of the search, and its middle from the palm of the hand that
+ *  held it, along the ground (m). */
+export interface Lay {
+  readonly side: 1 | -1;
+  readonly yaw: number;
+  readonly dx: number;
+  readonly dz: number;
 }
 
 /** The keys up to here are left exactly as they are (s). */
@@ -64,6 +75,11 @@ const ALIKE_DEG = 30;
 const POINTS_AT_DEG = 40;
 /** Room kept between the lying rifle's outline and anything of a man lower than it (m). */
 const LIE_ROOM_M = 0.02;
+/** The spins it may leave his hands with (rad/s), and how long it lies still before the clip ends (s). */
+const SPINS = Array.from({ length: 25 }, (_, i) => i / 2);
+const STILL_S = 0.1;
+/** Where the middle of a lying rifle is tried, from the palm, each way (m). */
+const GRID_M = Array.from({ length: 49 }, (_, i) => Math.round((i - 24) * 5) / 100);
 
 /**
  * The smoothest vertical correction `l` over a uniform grid with `l >= need` everywhere, `l = 0` on the first `keep`
@@ -177,6 +193,9 @@ export interface RestedFigure {
   /** The share of the rifle, seen from above, that is the inside of an open sculpt. */
   readonly openShare: number;
   readonly tried: number;
+  readonly lay: Lay;
+  /** What is left of its slide once it lies flat (m). */
+  readonly flatSlideM: number;
 }
 
 /** One moment he could let go: the instant's index, the rifle there, and the speed it is carried at. */
@@ -198,6 +217,7 @@ interface Lie {
   readonly joltDegS: number;
   readonly openShare: number;
   readonly muzzle: number;
+  readonly lay: Lay;
 }
 
 const merged = (pieces: readonly Piece[], key: 'tris' | 'verts'): Uint32Array => {
@@ -334,7 +354,8 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     if (goes.length === 0) throw new Error(`death rest: ${clip} ${prefix}: his rifle is in the ground before he lets go`);
 
     const lies: Lie[] = [];
-    for (const sideSign of [1, -1]) {
+    const given = team.approved?.[`${clip}/${prefix}`];
+    for (const sideSign of given ? [given.side] : ([1, -1] as const)) {
       const s = settle(all, axes.com, scale(axes.side, sideSign));
       const flat = qfromTo(s.up, [0, 1, 0]);
       const outline = all.map((p) => qrot(flat, sub(p, axes.com)));
@@ -343,7 +364,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       const openShare = openFromAbove(gunShape.map((p) => qrot(flat, p)));
       const line = body.map((p) => qrot(flat, sub(p, axes.com)));
       const lastOver = lastCovered(posed, bodies, goes[0].r, top + LIE_ROOM_M);
-      for (let yaw = 0; yaw < 360; yaw += 10) {
+      for (const yaw of given ? [given.yaw] : Array.from({ length: 36 }, (_, i) => i * 10)) {
         const turn = qaxis([0, 1, 0], (yaw * Math.PI) / 180);
         const foot = thin(outline.map((p) => qrot(turn, p)));
         const steel = thin(line.map((p) => qrot(turn, p)));
@@ -352,8 +373,8 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
         const ahead = qrot(rot, axes.long);
         const muzzle = (Math.atan2(ahead[2], ahead[0]) * 180) / Math.PI;
         const alike = Math.max(0, ...muzzles.map((m) => 1 - Math.abs(((muzzle - m + 540) % 360) - 180) / ALIKE_DEG));
-        for (let dx = -1.2; dx <= 1.2001; dx += 0.05) {
-          for (let dz = -1.2; dz <= 1.2001; dz += 0.05) {
+        for (const dx of given ? [given.dx] : GRID_M) {
+          for (const dz of given ? [given.dz] : GRID_M) {
             const com: V3 = [palm[0] + dx, rise, palm[2] + dz];
             let gap = Infinity;
             let clearFrom = -1;
@@ -375,11 +396,11 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
             const near = 2.5 * gap + 0.6 * Math.hypot(com[0] + toGrip[0] - palm[0], com[2] + toGrip[2] - palm[2]) + 2 * Math.max(0, 0.3 - other);
             for (const go of goes) {
               const f = flight(go.c0, go.v0[1], com);
-              if (go.r + (f.fallS + SLAP_S) * FPS * 2 <= clearFrom) continue;
+              if (!given && go.r + (f.fallS + SLAP_S) * FPS * 2 <= clearFrom) continue;
               const joltMs = len(sub(f.v, go.v0));
               const joltRad = len(sub(scale(turnOf(go.w0.r, rot), 1 / (f.fallS + SLAP_S)), go.spin));
               const cost = near + 0.6 * joltMs + 0.05 * joltRad + 1.2 * Math.hypot(com[0] - go.c0[0], com[2] - go.c0[2]) + 2 * openShare + 0.6 * alike;
-              lies.push({ rot, com, tilt: s.tiltDeg, cost, go, joltMs, joltDegS: (joltRad * 180) / Math.PI, openShare, muzzle });
+              lies.push({ rot, com, tilt: s.tiltDeg, cost, go, joltMs, joltDegS: (joltRad * 180) / Math.PI, openShare, muzzle, lay: { side: sideSign, yaw, dx, dz } });
             }
           }
         }
@@ -390,40 +411,54 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const arms = new Set(['hand_L', 'hand_R', 'forearm_L', 'forearm_R'].map((b) => `${prefix}_${b}`));
     const notArms = bodies.filter((_, i) => !arms.has(mesh.dominant[bodies[i - (i % 3)]].getName()));
     let tried = 0;
-    let best: { lie: Lie; path: Xf[]; land: number } | null = null;
-    const failed: Lie[] = [];
+    let best: { lie: Lie; fallen: Tumble; joltMs: number; joltRad: number } | null = null;
     const reach = body.map((p) => dot(sub(p, axes.com), axes.long));
     const [butt, muzzleEnd] = [Math.min(...reach), Math.max(...reach)];
     const reachesFor = (lie: Lie): boolean => {
       const ahead = qrot(lie.rot, axes.long);
       return reachesForHand(thin(body.map((p) => add(qrot(lie.rot, sub(p, axes.com)), lie.com))), add(lie.com, scale(ahead, muzzleEnd)), ahead, muzzleEnd - butt, others, team.pictureRoomM);
     };
-    for (const lie of lies) {
-      if (reachesFor(lie)) continue;
-      // A lie next to one that crossed him, let go at the same moment, would cross him too.
-      if (failed.some((f) => f.go === lie.go && Math.abs(dot4(f.rot, lie.rot)) > 0.98 && Math.hypot(f.com[0] - lie.com[0], f.com[2] - lie.com[2]) < 0.12)) continue;
-      if (tried++ > MAX_TRIES) break;
-      const r = lie.go.r;
-      const fallen = drop(lie.go.w0, axes.com, all, lie.go.v0, lie, fine.slice(r).map((t) => t - fine[r]));
-      let ok = true;
-      for (let k = 0; ok && r + k < fine.length; k++) {
+    const gyration = (axis: V3): number => Math.sqrt(gun.reduce((a, p) => { const q = sub(p, axes.com); return a + dot(q, q) - dot(q, axis) ** 2; }, 0) / gun.length);
+    /** The ways down to one lie from one moment, each with what it costs. */
+    const waysDown = (lie: Lie): { lie: Lie; fallen: Tumble; joltMs: number; joltRad: number; cost: number }[] => {
+      const { r, w0, v0, spin } = lie.go;
+      const at = fine.slice(r).map((t) => t - fine[r]);
+      const under = underTurn(w0.r, lie.rot, axes.com, all);
+      return SPINS.flatMap((rate) => {
+        const fallen = tumble(w0, axes.com, under, gyrationIn(w0.r, gyration), v0[1], rate, lie, at);
+        if (!fallen || fallen.landS > at[at.length - 1] - STILL_S) return [];
+        const joltMs = len(sub(fallen.v, v0));
+        const joltRad = len(sub(fallen.spin, spin));
+        return [{ lie, fallen, joltMs, joltRad, cost: 0.6 * joltMs + 0.1 * joltRad + 4 * fallen.flatSlideM + 0.5 * fallen.landS }];
+      }).sort((x, y) => x.cost - y.cost);
+    };
+    const clear = (r: number, world: readonly Xf[]): boolean => {
+      for (let k = 0; r + k < fine.length; k++) {
         const t = fine[r + k] - fine[r];
         if (t < BODY_CLEAR_S) continue;
         // Once both are still, every eighth instant is every instant.
         if (t > 0.8 && r + k !== fine.length - 1 && k % 8 !== 0) continue;
-        const pos = placed(posed[r + k], rifle, all, fallen.world[k]);
-        ok = crossings(pos, gunTris, pos, t < HANDS_CLEAR_S ? notArms : bodies) === 0;
+        const pos = placed(posed[r + k], rifle, all, world[k]);
+        if (crossings(pos, gunTris, pos, t < HANDS_CLEAR_S ? notArms : bodies) > 0) return false;
       }
-      if (ok) {
-        best = { lie, path: fallen.world, land: fallen.landS };
-        break;
-      }
-      failed.push(lie);
+      return true;
+    };
+    const failed: Lie[] = [];
+    // An approved lie: every moment and every spin are weighed together. Otherwise lie by lie, the cheapest first.
+    const asked = given ? [lies] : lies.map((l) => [l]);
+    for (const batch of asked) {
+      if (!given && reachesFor(batch[0])) continue;
+      // A lie next to one that crossed him, let go at the same moment, would cross him too.
+      if (failed.some((f) => f.go === batch[0].go && Math.abs(dot4(f.rot, batch[0].rot)) > 0.98 && Math.hypot(f.com[0] - batch[0].com[0], f.com[2] - batch[0].com[2]) < 0.12)) continue;
+      const ways = batch.flatMap(waysDown).sort((x, y) => x.cost - y.cost);
+      best = ways.find((w) => tried++ <= MAX_TRIES && clear(w.lie.go.r, w.fallen.world)) ?? null;
+      if (best || tried > MAX_TRIES) break;
+      failed.push(batch[0]);
     }
     if (!best) throw new Error(`death rest: ${clip} ${prefix}: no place beside his hand is clear (${lies.length} lies, ${tried} tried)`);
     const { r, c0 } = best.lie.go;
-    loose.set(prefix, { from: r, world: best.path });
-    const last = best.path[best.path.length - 1];
+    loose.set(prefix, { from: r, world: best.fallen.world });
+    const last = best.fallen.world[best.fallen.world.length - 1];
     const lying = all.map((p) => apply(last, p));
     for (const p of thin(lying)) taken.add(cellOf(p[0], p[2]));
     muzzles.push(best.lie.muzzle);
@@ -435,7 +470,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       clip,
       prefix,
       releaseS: fine[r],
-      landS: fine[r] + best.land,
+      landS: fine[r] + best.fallen.landS,
       liftEndMm: lifts.get(prefix)![n - 1] * 1000,
       liftMaxMm: Math.max(...lifts.get(prefix)!) * 1000,
       floatMaxMm: floats.get(prefix)! * 1000,
@@ -443,11 +478,13 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       handGapMm: gap * 1000,
       slideM: Math.hypot(best.lie.com[0] - c0[0], best.lie.com[2] - c0[2]),
       tiltDeg: best.lie.tilt,
-      joltMs: best.lie.joltMs,
-      joltDegS: best.lie.joltDegS,
+      joltMs: best.joltMs,
+      joltDegS: (best.joltRad * 180) / Math.PI,
       otherGapMm: Math.min(...others.map((h) => Math.min(...steelLying.map((g) => len(sub(h, g)))))) * 1000,
       openShare: best.lie.openShare,
       tried,
+      lay: best.lie.lay,
+      flatSlideM: best.fallen.flatSlideM,
     });
   }
 
@@ -519,6 +556,9 @@ export function reachesForHand(rifle: readonly V3[], muzzle: V3, ahead: V3, leng
     return rifle.some((p) => { const [x, y] = see(p); return flat.some((h) => Math.hypot(h[0] - x, h[1] - y) < room); });
   });
 }
+
+/** A radius of gyration asked for about a world axis, of a body whose frame stands at `r`. */
+const gyrationIn = (r: Q, about: (axis: V3) => number) => (axis: V3): number => about(qrot(qconj(r), axis));
 
 const dot4 = (a: Q, b: Q): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 
@@ -619,7 +659,7 @@ export function openFromAbove(tris: readonly V3[]): number {
 /** After the centre of mass has fallen, the end still in the air has this long to slap down (s). */
 const SLAP_S = 0.06;
 
-/** The free fall from `c0` that ends lying at `com`: how long it falls, the speed it leaves with, how long it then slides.
+/** A first guess that ranks the lies before any is tried: the free fall from `c0` that ends lying at `com`, how long it falls, the speed it leaves with, how long it then slides.
  *  The speed along the ground is the one from which friction stops it exactly there. */
 export function flight(c0: V3, vy0: number, com: V3): { readonly fallS: number; readonly v: V3; readonly slideS: number } {
   const vy = Math.max(LEAVES_AT[0], Math.min(LEAVES_AT[1], vy0));
@@ -630,26 +670,127 @@ export function flight(c0: V3, vy0: number, com: V3): { readonly fallS: number; 
   return { fallS, v: d < 1e-9 ? [0, vy, 0] : [(v * (com[0] - c0[0])) / d, vy, (v * (com[2] - c0[2])) / d], slideS: v / brake };
 }
 
+/** The steps of `tumble`: of time (s; fifty to a key, so every key falls on one), and of the turn it reads the ground's height along. */
+const TICK_S = 1 / (100 * FPS);
+const TURNS = 240;
+
+/** How high the middle of a rifle is above the ground with its lowest corner on it, along the turn from `from` to `to`; and how
+ *  far its farthest corner is from its middle (m). */
+export interface Under {
+  readonly heights: readonly number[];
+  readonly reach: number;
+}
+export function underTurn(from: Q, to: Q, com: V3, points: readonly V3[]): Under {
+  const local = points.map((p) => sub(p, com));
+  const heights = Array.from({ length: TURNS + 1 }, (_, i) => { const q = qslerp(from, to, i / TURNS); let low = Infinity; for (const p of local) low = Math.min(low, qrot(q, p)[1]); return TOUCH_M - low; });
+  return { heights, reach: Math.max(...local.map(len)) };
+}
+
+export interface Tumble {
+  readonly world: Xf[];
+  /** Lying still, and lying flat: seconds after he let go. */
+  readonly landS: number;
+  readonly flatS: number;
+  /** How far it still slides once it lies flat (m). */
+  readonly flatSlideM: number;
+  /** The speed it leaves with, and the spin about the turn's own axis (rad/s, a vector). */
+  readonly v: V3;
+  readonly spin: V3;
+}
+
 /**
- * The rifle from his hands to the ground: its centre of mass falls freely (`flight`), it turns at an even rate towards how it
- * will lie, and when an end touches first the rest of it slaps down. World transforms, one per `at`.
+ * The rifle from his hands to the ground, let go at `w0` with the spin `rate` (rad/s) towards how it will lie. It turns along
+ * the shortest way to `lie`, and only the ground changes how fast: in the air it keeps its spin and its centre of mass falls
+ * freely; where a corner touches, the ground pushes up as hard as it must to keep that corner out, and no push ever pulls it
+ * down. That push turns the rifle about the corner (`gyration` is its radius about the turn's axis) and, by friction, takes
+ * its speed along the ground: a little while it tips, most in the slap that ends it. The speed it leaves with is the one that
+ * stops it exactly at `lie`. World transforms, one per `at`; null when it does not come to lie there before the last of them.
  */
-export function drop(w0: Xf, com: V3, points: readonly V3[], v0: V3, lie: { readonly rot: Q; readonly com: V3 }, at: readonly number[]): { readonly world: Xf[]; readonly landS: number } {
+export function tumble(w0: Xf, com: V3, under: Under, gyration: (axis: V3) => number, vy0: number, rate: number, lie: { readonly rot: Q; readonly com: V3 }, at: readonly number[]): Tumble | null {
   const c0 = apply(w0, com);
-  const { fallS, v, slideS } = flight(c0, v0[1], lie.com);
-  const turnS = fallS + SLAP_S;
-  // What the farthest corner cuts off its arc between two keys: reach x (angle between them) squared / 8.
-  const step = (len(turnOf(w0.r, lie.rot)) * (at.length > 1 ? at[1] - at[0] : 0)) / turnS;
-  const cut = Math.max(TURNING_M, (Math.max(...points.map((p) => len(sub(p, com)))) * step * step) / 8);
+  const vec = turnOf(w0.r, lie.rot);
+  const angle = len(vec);
+  if (angle < 1e-6) return null;
+  const axis = scale(vec, 1 / angle);
+  const { heights, reach } = under;
+  const inertia = (gyration(axis) * angle) ** 2;
+  const end = at[at.length - 1];
+  const fall = (room: number): { y: number[]; u: number[]; drag: number[]; flat: number } | null => {
+    // Room for what a corner cuts below its arc between two keys: none where it starts (it is where his hands had it), none at rest.
+    const slack = Math.min(room, Math.max(0, c0[1] - heights[0]));
+    const table = heights.map((h, i) => h + Math.min(room, slack + (room * 8 * i) / TURNS, (room * 8 * (TURNS - i)) / TURNS));
+    const ground = (u: number): readonly [number, number] => {
+      const x = Math.min(TURNS - 1e-9, Math.max(0, u * TURNS));
+      const i = Math.floor(x);
+      return [table[i] + (table[i + 1] - table[i]) * (x - i), (table[i + 1] - table[i]) * TURNS];
+    };
+    let y = c0[1];
+    let vy = Math.max(LEAVES_AT[0], Math.min(LEAVES_AT[1], vy0));
+    let u = 0;
+    let du = rate / angle;
+    let taken = 0;
+    let flat = -1;
+    const out = { y: [y], u: [u], drag: [0], flat: 0 };
+    for (let k = 1; k * TICK_S <= end + TICK_S; k++) {
+      vy -= GRAVITY * TICK_S;
+      y += vy * TICK_S;
+      u += du * TICK_S;
+      if (u < -0.02) return null;
+      if (u >= 1) {
+        // Round before anything touched: a rifle does not stop turning in the air.
+        if (flat < 0 && y > lie.com[1] + 0.01) return null;
+        if (flat < 0) flat = k * TICK_S;
+        u = 1;
+        du = 0;
+      }
+      const [h, slope] = u >= 1 ? [lie.com[1], 0] : ground(u);
+      if (y <= h) {
+        y = h;
+        const into = slope * du - vy;
+        if (into > 0) {
+          const push = into / (1 + (slope * slope) / inertia);
+          vy += push;
+          du -= (push * slope) / inertia;
+          taken += FRICTION * push;
+        }
+      }
+      out.y.push(y);
+      out.u.push(u);
+      out.drag.push(taken);
+    }
+    return flat < 0 ? null : { ...out, flat };
+  };
+  // The room follows from how fast it turns, and how fast it turns hardly from the room: twice round.
+  let room = TURNING_M;
+  let run = fall(room);
+  for (let i = 0; run && i < 2; i++) {
+    const per = Math.round((at.length > 1 ? at[1] - at[0] : 0) / TICK_S);
+    let widest = 0;
+    for (let k = per; k < run.u.length; k += 8) widest = Math.max(widest, (run.u[k] - run.u[k - per]) * angle);
+    room = Math.max(TURNING_M, (reach * widest * widest) / 8);
+    run = fall(room);
+  }
+  if (!run) return null;
+  const { y, u, drag, flat } = run;
+  // The speed along the ground, less what friction has taken so far: the start that carries it exactly to where it lies.
+  const far = Math.hypot(lie.com[0] - c0[0], lie.com[2] - c0[2]);
+  const way = (speed: number): number => drag.reduce((a, d) => a + Math.max(0, speed - d) * TICK_S, 0);
+  let [lo, hi] = [0, 20];
+  for (let i = 0; i < 50; i++) if (way((lo + hi) / 2) < far) lo = (lo + hi) / 2; else hi = (lo + hi) / 2;
+  const speed = hi;
+  if (speed >= drag[drag.length - 1]) return null;
+  const along: V3 = far < 1e-9 ? [0, 0, 0] : [(lie.com[0] - c0[0]) / far, 0, (lie.com[2] - c0[2]) / far];
+  const gone: number[] = [];
+  let sum = 0;
+  let still = flat;
+  drag.forEach((d, k) => { gone.push(sum); const v = Math.max(0, speed - d); sum += v * TICK_S; if (v > 0) still = Math.max(still, k * TICK_S); });
   const world = at.map((t): Xf => {
-    const u = Math.min(1, t / turnS);
-    const r = qslerp(w0.r, lie.rot, u);
-    const slid = Math.min(slideS, Math.max(0, t - fallS));
-    const run = Math.min(t, fallS) + slid - (slid * slid) / (2 * Math.max(1e-9, slideS));
-    const free = c0[1] + v[1] * t - (GRAVITY * t * t) / 2;
-    const support = u >= 1 ? lie.com[1] : -Math.min(...points.map((p) => qrot(r, sub(p, com))[1])) + TOUCH_M + cut * Math.min(1, (1 - u) * 8);
-    const c: V3 = [c0[0] + v[0] * run, Math.max(free, support), c0[2] + v[2] * run];
-    return { r, s: 1, t: sub(c, qrot(r, com)) };
+    const k = Math.min(y.length - 1, Math.round(t / TICK_S));
+    if (t >= still) return { r: lie.rot, s: 1, t: sub(lie.com, qrot(lie.rot, com)) };
+    const q = u[k] >= 1 ? lie.rot : qslerp(w0.r, lie.rot, u[k]);
+    const g = Math.min(far, gone[k]);
+    return { r: q, s: 1, t: sub([c0[0] + along[0] * g, y[k], c0[2] + along[2] * g], qrot(q, com)) };
   });
-  return { world, landS: Math.max(turnS, fallS + slideS) };
+  const vy = Math.max(LEAVES_AT[0], Math.min(LEAVES_AT[1], vy0));
+  return { world, landS: still, flatS: flat, flatSlideM: far - Math.min(far, gone[Math.round(flat / TICK_S)]), v: [along[0] * speed, vy, along[2] * speed], spin: scale(axis, rate) };
 }

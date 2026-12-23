@@ -19,9 +19,22 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, falls: [['fall', 'wreck', 0]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, falls: [['fall', 'wreck', 2]] },
   { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
+
+/** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
+const APPROVED: Readonly<Record<string, readonly (readonly [number, number, number])[]>> = {
+  'wreck/f0': [[0.4373, 0.0654, 0.8453], [0.5096, 0.3542, 0.8088], [0.1632, 0.1202, 0.7364]],
+  'wreck/f1': [[1.3057, 0.0666, -0.2846], [1.3883, 0.3549, -0.278], [1.1231, 0.1242, -0.5156]],
+  'wreck/f2': [[1.1507, 0.0602, -1.7034], [1.092, 0.3466, -1.6361], [1.4371, 0.1002, -1.6235]],
+  'wreck/sar0': [[-0.7303, 0.0528, 0.6419], [-0.4528, 0.1169, 0.5478], [-0.6398, 0.079, 0.9267]],
+  'wreck/sar1': [[0.2184, 0.0528, -0.7691], [0.4915, 0.1169, -0.6628], [0.1046, 0.079, -0.4928]],
+  'wreck/sar2': [[-0.9378, 0.0528, -1.6429], [-0.6448, 0.1169, -1.6364], [-0.9501, 0.079, -1.3443]],
+  'wreckAlt/sar0': [[-0.7889, 0.0528, 0.5006], [-0.4992, 0.1169, 0.4562], [-0.7492, 0.079, 0.7968]],
+  'wreckAlt/sar1': [[-0.0068, 0.0528, -0.3362], [0.2218, 0.1169, -0.5196], [0.1757, 0.079, -0.0995]],
+  'wreckAlt/sar2': [[-0.727, 0.0195, -2.0803], [-0.6033, -0.0563, -1.8177], [-0.4559, 0.0166, -2.2088]],
+};
 
 /** The camera looks down at 30 degrees from one of four corners. In its picture a dropped rifle keeps `room` (`DEAD`) from every
  *  hand of another man, and no such hand lies ahead of the muzzle, within the rifle's own length and this far to either side
@@ -40,6 +53,13 @@ const HAND_GAP_MAX_M = 0.3;
 const GRAVITY = 9.81;
 const GRAVITY_OFF_MAX = 1.5;
 const DRIFT_MAX = 1.5;
+/** What a rifle with an end on the ground may gain downward beyond gravity (m/s^2): the reader's error and nothing for the
+ *  pass. An even turn with its height made to follow the ground read 35 to 78 here, 4.6 to 9.0 g. */
+const PULL_ON_GROUND_MAX = 1.5;
+/** Of its spin, what may change between two 96ths of a second in the air (degrees a second). */
+const SPIN_OFF_MAX = 20;
+/** The way it may still go once it lies flat (m). It read 0.14 to 0.21. */
+const SLIDE_FLAT_MAX_M = 0.03;
 /** A hand going slack changes the rifle's speed by at most this (m/s). A clip that threw it read 4.4 to 4.6. */
 const JOLT_MAX_MS = 2.5;
 /** Of the lying rifle seen from above, how much may be the inside of an open sculpt. */
@@ -79,7 +99,7 @@ for (const team of DEAD) {
     });
     const tracks = (clip: string): ReturnType<typeof tracksOf> => tracksOf(doc.getRoot().listAnimations().find((a) => a.getName() === clip)!);
 
-    /** The key before the rifle has moved 50 mm in his hand. */
+    /** The key before the rifle has moved 30 mm in his hand. */
     const inHand = (tr: ReturnType<typeof tracksOf>, man: string, t: number): V3[] => {
       const w = rig.worlds(rig.sample(tr, t));
       const rel = compose(invert(w(`${man}_${team.hand}`)), w(`${man}_weapon`));
@@ -90,7 +110,7 @@ for (const team of DEAD) {
       const at = (t: number): V3[] => inHand(tr, man, t);
       const times = denseTimes(tr, 48);
       const held = at(times[0]);
-      const i = times.findIndex((t) => at(t).some((p, k) => len(sub(p, held[k])) > 0.05));
+      const i = times.findIndex((t) => at(t).some((p, k) => len(sub(p, held[k])) > 0.03));
       return i < 0 ? Infinity : times[Math.max(0, i - 1)];
     };
 
@@ -102,7 +122,7 @@ for (const team of DEAD) {
           expect.soft(t, `${man}: never lets go`).toBeLessThan(clipRange(tracks(fall))[1] - 0.5);
           expect.soft(t, `${man}: lets go at ${t.toFixed(2)} s`).toBeGreaterThan(EARLIEST_LET_GO_S);
           // `mesh_hold_station.test.ts` stops asking for his fist on the grip at the moment the FILE names, so the file must
-          // name the moment the clip shows (the 50 mm of `letGo` take a loose rifle up to two 48ths of a second).
+          // name the moment the clip shows (the 30 mm of `letGo` take a loose rifle up to two 48ths of a second).
           const named = declared[`${fall}/${man}`];
           expect.soft(t - named, `${man}: lets go at ${t.toFixed(3)} s, the file says ${named}`).toBeGreaterThan(-1 / 48);
           expect.soft(t - named, `${man}: lets go at ${t.toFixed(3)} s, the file says ${named}`).toBeLessThan(3 / 48);
@@ -126,45 +146,69 @@ for (const team of DEAD) {
         expect(read, 'instants read').toBeGreaterThan(team.men.length * 20);
       }, 120_000);
 
-      it(`${fall}: the rifle leaves a slack hand and falls freely`, () => {
+      it(`${fall}: the rifle leaves a slack hand, and nothing but its weight ever pulls it down`, () => {
         const tr = tracks(fall);
+        const declared = (doc.getRoot().listScenes()[0].getExtras().rl_rest as { letGoS: Record<string, number> }).letGoS;
         let inAir = 0;
         for (const man of team.men) {
           const gun = Array.from(new Set(mesh.pieces.filter((p) => p.man === man && p.weapon && p.mesh === 'weapon').flatMap((p) => Array.from(p.verts))));
           // What touches the ground first may be a part of his kit on the rifle.
           const carried = Array.from(new Set(mesh.pieces.filter((p) => p.man === man && p.weapon).flatMap((p) => Array.from(p.verts))));
-          const from = letGo(fall, man);
-          const at = Array.from({ length: 60 }, (_, i) => from + (i - 4) / 48).filter((t) => t <= clipRange(tr)[1]).map((t) => {
-            const pos = mesh.positions(rig.sample(tr, t));
+          // The moment the file names; the test above holds it to the moment the clip shows.
+          const go = declared[`${fall}/${man}`];
+          const bone = rig.node(`${man}_weapon`);
+          // From a 24th of a second before he lets go to the end, by 96ths: the eighth is the moment itself.
+          const at = Array.from({ length: Math.round((clipRange(tr)[1] - go) * 96) + 5 }, (_, i) => {
+            const t = Math.min(clipRange(tr)[1], go + (i - 4) / 96);
+            const pose = rig.sample(tr, t);
+            const pos = mesh.positions(pose);
             const c: V3 = [0, 1, 2].map((k) => gun.reduce((a, v) => a + pos[v * 3 + k], 0) / gun.length) as V3;
-            return { t, c, low: Math.min(...carried.map((v) => pos[v * 3 + 1])) };
+            return { t, c, q: rig.worldOf(bone, pose).r, low: Math.min(...carried.map((v) => pos[v * 3 + 1])) };
           });
-          const v = at.slice(1).map((x, i) => sub(x.c, at[i].c).map((d) => d * 48) as V3);
-          // The very instant, to a 96th of a second: back from there to the last step in which the rifle sat still in his hand.
-          const step = 1 / 96;
-          const slipped = (t: number): boolean => { const a = inHand(tr, man, t); return inHand(tr, man, t - step).some((p, k) => len(sub(p, a[k])) > 0.004); };
-          let go = Math.round((from + 1 / 48) / step) * step;
-          while (go > EARLIEST_LET_GO_S && slipped(go)) go -= step;
-          const mean = (t: number): V3 => { const pos = mesh.positions(rig.sample(tr, t)); return [0, 1, 2].map((k) => gun.reduce((a, g) => a + pos[g * 3 + k], 0) / gun.length) as V3; };
-          const speed = (a: number, b: number): V3 => sub(mean(b), mean(a)).map((d) => d / (b - a)) as V3;
-          // Its speed in the last 24th of a second in his hand against the first 48th out of it.
-          const jolt = len(sub(speed(go, go + 2 * step), speed(go - 4 * step, go)));
-          // A rifle whose end meets the ground in that 48th is stopped by the ground, not by thin air: gravity's own blow.
-          const after = mesh.positions(rig.sample(tr, go + 2 * step));
-          if (Math.min(...carried.map((g) => after[g * 3 + 1])) > 0.004) {
-            inAir++;
-            expect.soft(jolt, `${man}: the jolt as he lets go, m/s`).toBeLessThan(JOLT_MAX_MS);
+          const GO = 4;
+          const speed = (i: number, j: number): V3 => sub(at[j].c, at[i].c).map((d) => (d * 96) / (j - i)) as V3;
+          // Its speed in the last 24th of a second in his hand against the first 48th out of it. The ground may stop it at once, and
+          // that is no fault of the hand's: up and down only a rifle still in the air is asked.
+          const jolt = sub(speed(GO, GO + 2), speed(0, GO));
+          const free = at[GO + 2].low > 0.004;
+          if (free) inAir++;
+          expect.soft(free ? len(jolt) : Math.hypot(jolt[0], jolt[2]), `${man}: the jolt as he lets go, m/s`).toBeLessThan(JOLT_MAX_MS);
+          const touched = at.findIndex((x, i) => i > GO && x.low < 0.004);
+          expect(touched, `${man}: the rifle never reaches the ground`).toBeGreaterThan(0);
+          let read = 0;
+          for (let i = GO + 2; i + 2 < at.length; i++) {
+            const a = [0, 1, 2].map((k) => (at[i + 2].c[k] - 2 * at[i].c[k] + at[i - 2].c[k]) * 48 * 48) as V3;
+            read++;
+            // The ground pushes; it never pulls. So down it gains at most what falling gives it, touching or not.
+            expect.soft(-a[1], `${man} at ${at[i].t.toFixed(3)} s: pulled down, m/s^2`).toBeLessThan(GRAVITY + (i + 2 < touched ? GRAVITY_OFF_MAX : PULL_ON_GROUND_MAX));
+            if (i + 2 >= touched) continue;
+            expect.soft(-a[1], `${man} at ${at[i].t.toFixed(3)} s: held up with nothing under it, m/s^2`).toBeGreaterThan(GRAVITY - GRAVITY_OFF_MAX);
+            expect.soft(Math.hypot(a[0], a[2]), `${man} at ${at[i].t.toFixed(3)} s: pushed along with nothing touching it, m/s^2`).toBeLessThan(DRIFT_MAX);
           }
-          const landed = at.findIndex((x, i) => i > 5 && x.low < 0.004);
-          expect(landed, `${man}: the rifle never reaches the ground`).toBeGreaterThan(0);
-          // Free flight only: two keys after he lets go, to a key before anything touches.
-          for (let i = 7; i < landed - 1; i++) {
-            const a = sub(v[i], v[i - 1]).map((d) => d * 48);
-            expect.soft(Math.abs(a[1] + GRAVITY), `${man} at ${at[i].t.toFixed(2)} s: off gravity, m/s^2`).toBeLessThan(GRAVITY_OFF_MAX);
-            expect.soft(Math.hypot(a[0], a[2]), `${man} at ${at[i].t.toFixed(2)} s: pushed along with nothing touching it, m/s^2`).toBeLessThan(DRIFT_MAX);
-          }
+          expect(read, `${man}: instants read`).toBeGreaterThan(30);
+          // In the air its spin does not change either.
+          const turn = (i: number): number => { const [p, q] = [at[i].q, at[i + 1].q]; return ((2 * Math.acos(Math.min(1, Math.abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3])))) * 180 * 96) / Math.PI; };
+          for (let i = GO + 1; i + 1 < touched - 1; i++) expect.soft(Math.abs(turn(i) - turn(GO)), `${man} at ${at[i].t.toFixed(3)} s: its spin changes in the air, degrees a second`).toBeLessThan(SPIN_OFF_MAX);
+          // Flat on the ground it has spent its speed: it does not slide on as if on ice.
+          const last = at[at.length - 1];
+          const flat = at.findIndex((x, i) => i > GO && 2 * Math.acos(Math.min(1, Math.abs(x.q[0] * last.q[0] + x.q[1] * last.q[1] + x.q[2] * last.q[2] + x.q[3] * last.q[3]))) < 0.02);
+          expect.soft(Math.hypot(last.c[0] - at[flat].c[0], last.c[2] - at[flat].c[2]), `${man}: slides on once it lies flat, m`).toBeLessThan(SLIDE_FLAT_MAX_M);
+          expect.soft(at[flat].t, `${man}: lies flat only at ${at[flat].t.toFixed(2)} s`).toBeLessThan(last.t - 0.1);
         }
         expect(inAir, 'men whose rifle leaves the hand in the air').toBe(air);
+      });
+
+      it(`${corpse}: every rifle lies where the lead approved it`, () => {
+        // Three points of the rifle's bone: its place and its turn. Read off the file of the approved pictures.
+        const w = rig.worlds(rig.sample(tracks(corpse), clipRange(tracks(corpse))[0]));
+        for (const man of team.men) {
+          const at = w(`${man}_weapon`);
+          const was = APPROVED[`${corpse}/${man}`];
+          ([[0, 0, 0], [0.3, 0, 0], [0, 0.3, 0]] as const).forEach((p, i) => {
+            const now = apply(at, p as unknown as V3);
+            expect.soft(len(sub(now, was[i] as unknown as V3)), `${man}'s rifle, point ${i}: ${now.map((x) => x.toFixed(4)).join(', ')}`).toBeLessThan(0.0005);
+          });
+        }
       });
 
       it(`${corpse}: the rifle lies beside his firing hand, and the fall ends exactly there`, () => {

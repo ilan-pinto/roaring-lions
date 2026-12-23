@@ -1376,19 +1376,22 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **The man** is raised or lowered so his lowest piece just touches (0.4 mm), on the smoothest curve that never lets a piece under
   (`solveLift`). At rest the Rifle Squad comes up 54 / 40 / 19 mm and Sarim's backward fall down 60 mm. The largest lift is
   150 mm, f0 at 1.6 s, where his groin plate was 150 mm under. Up to 57 mm of air (f2) is left mid-fall: the price of no bounce.
-- **The rifle** is held as before until he lets go, then is a falling body (`flight`, `drop`): gravity down, ONE speed along the
-  ground, friction once it is down, and it stops on the facet its own weight settles it on. The release moment and the lie are
-  searched together for the cheapest pair; the costs are the review's list (a jolt as he lets go, a long flight, a lie far from
-  his hand or near another man's, the open side of a cut sculpt showing, a lie that copies the man before).
-  The jolt is not charged where an end of the rifle stands on the ground as he lets go, and that end may be a kit part the squad
-  does not wear: the Rifle Squad's bare rifles then tip from 130 to 150 mm up (the second review: 2.4 / 3.7 / 5.1 m/s, straight
-  down, read as the landing).
+- **The rifle** is held as before until he lets go, then is a body of its own (`tumble`): it falls freely and keeps its spin
+  until a corner touches, the ground pushes that corner up (and never pulls), the push tips it over, and friction takes its speed
+  along the ground, most of it in the slap that ends the tip. It stops on the facet its own weight settles it on. What is given
+  and not simulated: it turns the shortest way to how it will lie, and nothing bounces. The release and the lie are searched for
+  the cheapest pair (a jolt as he lets go, a lie far from his hand or near another man's, the open side of a cut sculpt showing,
+  a lie that copies the man before).
+  The first build turned it at an even rate and made its height follow the ground: the physics review read 4.6 to 9.0 g downward
+  and 0.14 to 0.21 m of slide once flat. Now no more than its weight ever pulls it, and it slides 4 mm at most.
+- **An approved lie is data** (`RestTeam.approved`): the lead approved how these nine lie, so only the release and the way down
+  are searched, and `mesh_death_rest.test.ts` holds three points of each rifle to 0.5 mm. Still open: as he lets go the spin still
+  jumps from the hand's to the turn's own axis (100 to 910 degrees a second, f1 the most).
 - **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
   lets go before the held rifle would be buried.
-- **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.52 / 1.60 s of 2.38, an end of the rifle at the ground), and
-  the rifle lies 0.38 to 0.51 m from there. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward 4.6 m/s
-  cut to nothing, the rifle hung at head height and drifted 1.1 m, and it read as a throw. Between 0.94 and 1.35 s it falls
-  through his own head and arms.
+- **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.48 / 1.58 s of 2.38), and the rifle lies 0.42 to 0.59 m
+  from there, still at 1.78 / 1.63 / 1.95 s. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward
+  4.6 m/s cut to nothing, the rifle hung at head height and drifted 1.1 m, and it read as a throw.
 - **What a dropped rifle crosses.** It is excused 0.1 s to leave the trunk and legs and 0.2 s to leave the hands and forearms it
   was drawn inside; after that it crosses no triangle of any man, at every key and midpoint.
 
@@ -1409,5 +1412,5 @@ compared byte for byte before it is written (`restProof`), and a file already th
   pass (`rest:meshes` starts again from it), never to the finished one.
 
 `tools/src/mesh_death_rest.test.ts` asks the shipped files what the resting gate cannot: that he lets go, that the loose rifle
-crosses nobody, that in the air it answers to gravity alone, that it lies within 300 mm of his firing hand and nearer it than any
+crosses nobody, that in the air it answers to gravity alone and on the ground nothing pulls it down either, that it lies within 300 mm of his firing hand and nearer it than any
 other man's, closed side up, and that the fall ends on the corpse to 0.1 mm.
