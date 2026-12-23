@@ -416,7 +416,7 @@ import {
   type TiledDecorPlacements,
 } from './terrain/decor-place';
 import { isDecorMeshRole, type DecorMeshRole } from './terrain/decor-role';
-import { propPlacements, type PropPlacement } from './terrain/prop-place';
+import { drawnProps, layoutOf, propPlacements, type PropLayout, type PropPlacement } from './terrain/prop-place';
 import { isPropMeshRole, PROP_MESH_ROLES, type PropKind, type PropMeshRole } from './terrain/prop-role';
 import {
   buildPropMesh,
@@ -4436,6 +4436,18 @@ export class ThreeRenderer implements Renderer {
   /** `Renderer.reseed` (`api.ts`): `init`'s own seeding, run again against
    *  the sim as it stands now. Nothing else -- see `seedFromSim`. */
   reseed(): void {
+    // GH-3104: the mission's own structures are in by now and nothing has happened yet (a resumed save restores the
+    // world after this), so the prop places are chosen here, not at whichever frame next rebuilds the ground.
+    const input = terrainInputOf(
+      this.sim,
+      this.retained.decor,
+      this.retained.elevationLevels,
+      this.opts.terrainTones,
+      this.drawnCrown(),
+      this.opts.weather === 'rain',
+      this.propKeepOut
+    );
+    this.keptProps = layoutOf(input, propPlacements(input));
     this.seedFromSim();
   }
 
@@ -9024,13 +9036,17 @@ export class ThreeRenderer implements Renderer {
   //     particle actually appears); the sheet maps and tutorial focus stay
   //     retained only, for B3/B4.
   private propKeepOut: readonly (readonly [number, number])[] = [];
+  /** GH-3104: the level's prop places. Null until the first build, and again when the map data under them changes. */
+  private keptProps: PropLayout | null = null;
   setPropKeepOut(points: readonly (readonly [number, number])[]): void {
     this.propKeepOut = points;
+    this.keptProps = null;
     this.terrainDirty = true;
   }
 
   setElevation(elevation: Uint8Array): void {
     this.crownRawLevels = elevation;
+    this.keptProps = null;
     this.applyCrowns();
     this.refreshSurface();
     this.terrainDirty = true;
@@ -9101,6 +9117,7 @@ export class ThreeRenderer implements Renderer {
   }
   setDecor(decor: Uint8Array): void {
     this.retained.decor = decor;
+    this.keptProps = null;
     if (this.crownRawLevels) {
       this.applyCrowns();
       this.refreshSurface();
@@ -17782,10 +17799,12 @@ export class ThreeRenderer implements Renderer {
       grassTones === null,
       // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
       chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks',
-      this.propKeepOut
+      this.propKeepOut,
+      this.keptProps
     );
     const composed = build.composed;
     this.terrainState = build.state;
+    this.keptProps = build.state.propLayout ?? null;
     let controlTexels = 0;
     // The haze's low-lying reference (N-19): the median open-ground level of
     // the input the ground was just built from. Elevation never changes
@@ -18516,46 +18535,22 @@ export interface ComposedTerrainBuild {
  * collapse stop paying for the whole map. With `prev` null, or a `prev` that
  * cannot be compared (another map, replaced decor or elevation), it is a full
  * build. The decor placements splice the same way, with their own wider
- * margin (`spliceDecor`). Every other layer (residual, boxes, prop
- * placements) is rebuilt in full either way: together they cost a few
- * milliseconds. Prop placements cannot splice per tile: they are sorted and
- * spaced map-wide under a cap (`prop-place.ts`).
+ * margin (`spliceDecor`). Every other layer (residual, boxes) is rebuilt in
+ * full either way: together they cost a few milliseconds. Prop PLACES are not
+ * rebuilt at all (GH-3104): they are chosen for the level's first build, carried
+ * in the state, and only filtered (`drawnProps`), so nothing jumps when
+ * something falls elsewhere.
  */
-/** The draw mask (`terrain/draw-mask.ts`) with a crown's tiles cleared. */
-function crownDrawMask(sim: Sim, crown: Uint8Array | null): Uint8Array {
-  const mask = drawBlockedMask(sim);
-  return crown ? unterraceCrowns(mask, crown) : mask;
-}
-
-export function composeTerrainFrom(
-  prev: TerrainBuildState | null,
+/** What the terrain builders read, taken from the sim and the map data this renderer was handed. */
+function terrainInputOf(
   sim: Sim,
   decor: Uint8Array | null,
   elevation: Uint8Array | null,
-  hasArt: (structureId: string) => boolean,
   tones: TerrainTones,
-  resolveColor: ((key: string) => string) | undefined,
-  background: string,
-  /** Crown summits (`terrain/crown.ts`): the tiles drawn as a smooth dome
-   *  rather than a terrace, or null for none. `elevation` must already carry
-   *  their lift. */
-  crown: Uint8Array | null = null,
-  /** `opts.weather === 'rain'`: control C is baked (GH-871 P4). */
-  wet: boolean = false,
-  /** GH-1167 S5: the scatter's sward strokes (`ScatterOptions.swardMarks`); `false` on a node boot that draws the 3D grass field. A
-   *  `prev` built with the other value is not spliced from: the build is full. */
-  swardMarks: boolean = true,
-  /**
-   * GH-1819, cut C. `'whole'` (the default, and every map of 48x48 or less): build the whole-map ground and scatter and keep
-   * them, so a collapse can splice them (`state.ground`). `'chunks'` (a CHUNKED map): hold NO whole-map build; the chunk
-   * layers cut each chunk straight from the tile emitters over this build's own inputs (`state.groundSource`), and a collapse
-   * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
-   * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
-   */
-  retain: 'whole' | 'chunks' = 'whole',
-  /** GH-3104: the map's named markers (`setPropKeepOut`), which no prop is moved onto. */
-  keepOut: readonly (readonly [number, number])[] = []
-): ComposedTerrainBuild {
+  crown: Uint8Array | null,
+  wet: boolean,
+  keepOut: readonly (readonly [number, number])[]
+): TerrainInput {
   const pieces = lowPiecesOf(sim);
   const input: TerrainInput = {
     width: sim.width,
@@ -18589,6 +18584,47 @@ export function composeTerrainFrom(
     // GH-3104: what a prop must not stand in, and where it must not be moved to. Read by `propPlacements`.
     ...(pieces.length > 0 ? { lowPieces: pieces, propKeepOut: keepOut } : {}),
   };
+  return input;
+}
+
+/** The draw mask (`terrain/draw-mask.ts`) with a crown's tiles cleared. */
+function crownDrawMask(sim: Sim, crown: Uint8Array | null): Uint8Array {
+  const mask = drawBlockedMask(sim);
+  return crown ? unterraceCrowns(mask, crown) : mask;
+}
+
+export function composeTerrainFrom(
+  prev: TerrainBuildState | null,
+  sim: Sim,
+  decor: Uint8Array | null,
+  elevation: Uint8Array | null,
+  hasArt: (structureId: string) => boolean,
+  tones: TerrainTones,
+  resolveColor: ((key: string) => string) | undefined,
+  background: string,
+  /** Crown summits (`terrain/crown.ts`): the tiles drawn as a smooth dome
+   *  rather than a terrace, or null for none. `elevation` must already carry
+   *  their lift. */
+  crown: Uint8Array | null = null,
+  /** `opts.weather === 'rain'`: control C is baked (GH-871 P4). */
+  wet: boolean = false,
+  /** GH-1167 S5: the scatter's sward strokes (`ScatterOptions.swardMarks`); `false` on a node boot that draws the 3D grass field. A
+   *  `prev` built with the other value is not spliced from: the build is full. */
+  swardMarks: boolean = true,
+  /**
+   * GH-1819, cut C. `'whole'` (the default, and every map of 48x48 or less): build the whole-map ground and scatter and keep
+   * them, so a collapse can splice them (`state.ground`). `'chunks'` (a CHUNKED map): hold NO whole-map build; the chunk
+   * layers cut each chunk straight from the tile emitters over this build's own inputs (`state.groundSource`), and a collapse
+   * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
+   * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
+   */
+  retain: 'whole' | 'chunks' = 'whole',
+  /** GH-3104: the map's named markers (`setPropKeepOut`), which no prop is moved onto. */
+  keepOut: readonly (readonly [number, number])[] = [],
+  /** GH-3104: the level's prop places, when the caller holds newer ones than `prev` does. */
+  kept: PropLayout | null = null
+): ComposedTerrainBuild {
+  const input = terrainInputOf(sim, decor, elevation, tones, crown, wet, keepOut);
   // One surface for both builders and for the diff -- each used to build its
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
@@ -18651,6 +18687,9 @@ export function composeTerrainFrom(
     });
   }
 
+  // GH-3104: the placer runs for the level's first build only; later builds keep those places.
+  const layout = kept ?? (prev !== null && prev.decor === input.decor ? prev.propLayout : undefined) ?? layoutOf(input, propPlacements(input));
+
   return {
     composed: {
       input,
@@ -18659,9 +18698,12 @@ export function composeTerrainFrom(
       residual,
       buildings,
       decorPlacements: decorTiled.placements,
-      propPlacements: propPlacements(input),
+      propPlacements: drawnProps(layout, input, surface),
     },
-    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+    state: {
+      ...terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+      propLayout: layout,
+    },
     rebuiltTiles,
     dirtyTiles,
     changedTiles: prev !== null && changed !== null ? changed : null,

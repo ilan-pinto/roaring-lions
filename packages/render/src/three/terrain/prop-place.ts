@@ -23,6 +23,7 @@ import type { PropKind } from './prop-role';
 import { boxOf, HAND_TILES, PROP_FOOTPRINT, rectsTouch, tilesUnder, type Box, type GroundRect } from './prop-walls';
 import { buildTerrainSurface, surfaceWorldY } from './surface';
 import type { TerrainInput } from './types';
+import type { TerrainSurface } from './surface';
 
 const TAU = Math.PI * 2;
 
@@ -292,7 +293,7 @@ export const PIECE_NUDGE_MAX = 1;
 const PIECE_NUDGE_STEP = 0.05;
 const PIECE_NUDGE_DIRECTIONS = 16;
 
-const rectOf = (s: Stand, [long, across]: readonly [number, number]): GroundRect => ({
+const rectOf = (s: Omit<Stand, 'kind'>, [long, across]: readonly [number, number]): GroundRect => ({
   x: s.x,
   z: s.z,
   halfX: long / 2,
@@ -550,4 +551,39 @@ export function propPlacements(input: TerrainInput, cap: number = PROP_CAP, turn
     y: surfaceWorldY(surface, a.x, a.z),
     yawTurns: a.yawTurns,
   }));
+}
+
+/** GH-3104: where a level's props were put when it loaded, with the ground they were put on. */
+export interface PropLayout {
+  readonly placements: readonly PropPlacement[];
+  readonly blocked: Uint8Array;
+  readonly cover: Uint8Array;
+  /** How many low pieces there were: any past this were raised since (the structure table only grows). */
+  readonly pieces: number;
+}
+
+/** `placements` (`propPlacements(input)`) kept with copies of the ground they were chosen on. */
+export function layoutOf(input: TerrainInput, placements: readonly PropPlacement[]): PropLayout {
+  return { placements, blocked: input.blocked.slice(), cover: input.cover.slice(), pieces: input.lowPieces?.length ?? 0 };
+}
+
+/**
+ * GH-3104: the kept props that are still drawn on the ground as it is now. A prop's place is chosen once: a fall or a
+ * new work only stops a prop being drawn (rubble on its tile, a building over it, a piece raised through it). Nothing
+ * moves and nothing new appears, so a prop never jumps because a building fell elsewhere. A kept prop takes the new
+ * surface height, which differs only beside changed ground.
+ */
+export function drawnProps(layout: PropLayout, input: TerrainInput, surface: TerrainSurface): PropPlacement[] {
+  const { width, height } = input;
+  const raised = (input.lowPieces ?? []).slice(layout.pieces);
+  return layout.placements.flatMap((p) => {
+    const t = Math.floor(p.z) * width + Math.floor(p.x);
+    if (input.cover[t] !== 0 && input.cover[t] !== layout.cover[t]) return [];
+    const size = PROP_FOOTPRINT[p.kind];
+    const rect = size ? rectOf(p, size) : null;
+    for (const u of rect ? tilesUnder(rect, width, height) : [t]) if (input.blocked[u] !== 0 && layout.blocked[u] === 0) return [];
+    if (rect && raised.some((q) => rectsTouch(rect, q))) return [];
+    const y = surfaceWorldY(surface, p.x, p.z);
+    return [y === p.y ? p : { ...p, y }];
+  });
 }

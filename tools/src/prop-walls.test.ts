@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { maps } from '../../packages/data/src/content';
 import { parseMap, type MapJson } from '../../packages/data/src/map';
 import structures from '../../data/structures.json';
-import { PROP_CAP, propPlacements, type PropPlacement } from '../../packages/render/src/three/terrain/prop-place';
+import { drawnProps, layoutOf, PROP_CAP, propPlacements, type PropPlacement } from '../../packages/render/src/three/terrain/prop-place';
+import { buildTerrainSurface } from '../../packages/render/src/three/terrain/surface';
 import { LOW_PIECE_HALF, lowPiecesOf, type PieceWorld } from '../../packages/render/src/three/terrain/prop-walls';
 import type { TerrainInput } from '../../packages/render/src/three/terrain/types';
 import { terrainTonesFor } from '../../packages/app/src/terrain-themes';
@@ -36,7 +37,7 @@ const PIECE_M: Record<string, readonly [number, number]> = {
   sandbag_wall: [2.98, 0.69],
 };
 
-const types = structures.types as Record<string, { low_profile?: boolean; per_tile?: boolean }>;
+const types = structures.types as Record<string, { low_profile?: boolean; per_tile?: boolean; rubble_cover?: number }>;
 
 interface Piece {
   readonly x: number;
@@ -50,6 +51,8 @@ interface Level {
   readonly input: TerrainInput;
   readonly world: PieceWorld;
   readonly oracle: readonly Piece[];
+  /** What each single fall takes: a whole building, or one tile of a run. */
+  readonly falls: readonly { readonly type: string; readonly tiles: readonly number[] }[];
 }
 
 /** A map as the renderer sees it, with `extra` structures (a mission's) on top. */
@@ -95,6 +98,7 @@ function level(name: string, mapId: keyof typeof maps, extra: readonly { type: s
     name,
     world,
     oracle,
+    falls: all.flatMap((s) => (types[s.type].per_tile === true ? s.tiles.map((t) => ({ type: s.type, tiles: [t] })) : [s])),
     input: { width: m.width, height: m.height, decor: m.decor, elevation: m.elevation, blocked, cover: m.cover, boulder: m.boulder, propMix: terrainTonesFor(m).propMix },
   };
 }
@@ -197,4 +201,37 @@ describe('no prop stands in a wall (GH-3104)', () => {
     expect(touchedToday).toBeGreaterThan(40);
     expect(untouchedLevels).toBeGreaterThan(20);
   });
+});
+
+describe('a fall moves nothing elsewhere (GH-3104)', () => {
+  it('no single building or wall falling, on any map or mission layout, changes a prop off the fallen tiles', () => {
+    let falls = 0;
+    const bad: string[] = [];
+    for (const l of levels()) {
+      const input = { ...l.input, lowPieces: lowPiecesOf(l.world) };
+      const layout = layoutOf(input, propPlacements(input));
+      const surface = buildTerrainSurface(input);
+      const before = layout.placements.map((p) => ({ key: `${p.kind} ${p.x} ${p.z} ${p.yawTurns}`, tile: Math.floor(p.z) * input.width + Math.floor(p.x) }));
+      for (const fall of l.falls) {
+        falls++;
+        // As the sim leaves a fallen structure: its tiles open, covered by its rubble.
+        const blocked = input.blocked.slice();
+        const cover = input.cover.slice();
+        for (const t of fall.tiles) {
+          blocked[t] = 0;
+          cover[t] = types[fall.type].rubble_cover ?? 0;
+        }
+        const after = new Set(drawnProps(layout, { ...input, blocked, cover }, surface).map((p) => `${p.kind} ${p.x} ${p.z} ${p.yawTurns}`));
+        const fallen = new Set(fall.tiles);
+        let kept = 0;
+        for (const p of before) {
+          if (after.has(p.key)) kept++;
+          else if (!fallen.has(p.tile)) bad.push(`${l.name}: ${p.key} left when a ${fall.type} fell elsewhere`);
+        }
+        if (after.size > kept) bad.push(`${l.name}: ${after.size - kept} appeared when a ${fall.type} fell`);
+      }
+    }
+    expect(falls).toBeGreaterThan(3000);
+    expect(bad.length, bad.slice(0, 5).join('; ')).toBe(0);
+  }, 60_000);
 });

@@ -33,6 +33,7 @@
  * the one the last build used, or the map's size or flatness differs, there
  * is nothing to diff against and the caller does a full build.
  */
+import type { PropLayout } from './prop-place';
 import type { ChunkSource } from './chunks';
 import type { TiledDecorPlacements } from './decor-place';
 import { LIGHT_FIELD_RADIUS, type TerrainSurface } from './surface';
@@ -73,6 +74,8 @@ export interface TerrainBuildState {
   readonly decorPlacements: TiledDecorPlacements;
   /** GH-1167 S5: the scatter's `swardMarks` option it was built with. A build with the other value cannot splice from this one. */
   readonly swardMarks: boolean;
+  /** GH-3104: the level's prop places, carried from the first build to every later one. */
+  readonly propLayout?: PropLayout;
 }
 
 export function terrainBuildState(
