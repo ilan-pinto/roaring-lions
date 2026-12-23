@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { FM_DUTY_WAIT, ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
 import { SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
 import { formations, units } from '@lions/data';
-import { ContactTracker, hullDepth, DEEP_TILES, VALVE_OPEN, causeReport, haltedToFire, report, type GameRecord, type Onset, type Stop, isolatedLine } from './contact-stop-probe';
+import { ContactTracker, hullDepth, DEEP_TILES, VALVE_OPEN, causeReport, haltedToFire, refusalReport, refusalState, report, type GameRecord, type Onset, type Refusal, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -618,6 +618,29 @@ describe('the report (GH-2962)', () => {
 describe('the isolated table (GH-2962)', () => {
   it('reads the shortfall as a straight line, so an end off to one side is not short-changed', () => {
     expect(isolatedLine('jeep', 15.5, { x: 14.5, y: 17 })).toContain('1.41 short');
+  });
+});
+
+describe("the probe's record of what the pass-through rule refused (GH-2990)", () => {
+  it('reads the column in its three ranges', () => {
+    // 249..254 are never written; the sim's own test for a clearing is "above 128, below 255", and so is this.
+    expect([0, 1, 120, 121, 127, 128, 129, 248, 254, 255].map(refusalState)).toEqual([0, 1, 1, 0, 0, 0, 2, 2, 2, 0]);
+  });
+
+  it('the report counts each kind, lists vehicle types under it, and leaves the hold row out when there is none', () => {
+    const r = (unit: string, kind: Refusal['kind'], ticks: number, tiles: number, inside = false): Refusal => ({ unit, id: 0, tick: 1, kind, ticks, tiles, inside, intoEnd: false, open: false });
+    const game = (refusals: Refusal[] | undefined): GameRecord => ({ ...watched(15.5, { ticks: 1 }).record('g', 'spec'), refusals });
+    expect(refusalReport([game(undefined)]), 'a sim without the rule').toEqual([]);
+    const two = refusalReport([game([r('tank', 'halt', 20, 1), r('tank', 'halt', 40, 3), r('jeep', 'halt', 120, 5, true), r('tank', 'end', 10, 0.5)])]);
+    expect(two[0]).toBe('stops the pass-through rule refused: 4 (a halt to fire 3, the end of a leg 1, the hold of an attack order 0)');
+    expect(two.some((l) => l.includes('attack order hold'))).toBe(false);
+    const cells = (line: string | undefined): string[] => (line ?? '').trim().split(/\s+/);
+    // "a halt to fire": n 3, clear 2, inside 1, into end 0, open 0, then seconds p50 p90 max and tiles p50 p90 p99 max.
+    expect(cells(two.find((l) => l.trim().startsWith('a halt to fire'))).slice(4)).toEqual(['3', '2', '1', '0', '0', '2.0', '6.0', '6.0', '3.0', '5.0', '5.0', '5.0']);
+    expect(cells(two.find((l) => l.trim().startsWith('tank')))).toEqual(['tank', '2', '2', '0', '0', '0', '1.0', '2.0', '2.0', '1.0', '3.0', '3.0', '3.0']);
+    const three = refusalReport([game([r('tank', 'hold', 12, 0.8)])]);
+    expect(three[0]).toContain('the hold of an attack order 1');
+    expect(cells(three.find((l) => l.trim().startsWith('an attack order hold'))).slice(4, 6)).toEqual(['1', '1']);
   });
 });
 
