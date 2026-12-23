@@ -3,7 +3,10 @@
  * house, photographed through the live renderer. Slice 3's hole and dust are presentation, and no golden scenario
  * breaches, so this is the only place anybody sees them.
  *
- *   pnpm --filter @lions/tools exec tsx src/perf/breach-captures.ts <out dir> [--port=5191] [--gpu=metal|swiftshader] [--attach]
+ *   pnpm --filter @lions/tools exec tsx src/perf/breach-captures.ts <out dir> [--port=5191] [--gpu=metal|swiftshader] [--attach] [--no-look]
+ *
+ * After its first picture (the house whole, the team at the wall) it WAITS, up to ten minutes, for a file named `go` in
+ * the out dir, and stops without a breach on a file named `stop` or on no answer (exit 3). `--no-look` skips the wait.
  *
  * It serves its own tree on `--port=<n>` (else BREACH_CAPTURE_PORT, else 5191), and refuses a port something already
  * holds (`ui-review/port.ts`). One dev server, one browser, music off before boot. Metal on macOS; a software GPU is
@@ -38,6 +41,8 @@ import { claimPortOrAttach } from '../ui-review/port';
 const TAG = 'breach-captures';
 const FIXED = 65536;
 const ZOOMS = [2.5, 1.0] as const;
+/** How long the run waits, after its first picture, to be told to go on. */
+const LOOK_WAIT_S = 600;
 /** The south-east house: footprint x 36..39, y 30..32, centre (38, 31.5). Nothing stands between it and the camera, which looks
  *  along +x +y and never turns. The damage sheet's house (28..31, 10..12) has the apartment block at (34..38, 16..19) in
  *  front of it: the first run from this script photographed that block's roof, with the team and the hole behind it. */
@@ -258,6 +263,26 @@ r = await read();
 say(`before: tick ${r.tick}, house up ${r.houseUp}, cell inside ${r.cellIn}, holes ${r.holes}, clock ${r.clock.toFixed(2)}`);
 if (r.holes > 0) failures.push(`the house already carries ${r.holes} hole(s) before the breach`);
 await both('1-before');
+
+// --- the look -------------------------------------------------------------------
+// The sim is stepped by hand, so the run can wait here at no cost. Somebody looks at 1-before (the wall, the team and the
+// ground in front of them, all in view?) and then makes a file `go` in the out dir, or `stop`. No answer in time is a stop.
+if (!process.argv.includes('--no-look')) {
+  const go = path.join(out, 'go');
+  const stop = path.join(out, 'stop');
+  say(`look: 1-before is written. Waiting up to ${LOOK_WAIT_S} s for ${go} (or ${stop})`);
+  let answer = 'no answer';
+  for (let k = 0; k < LOOK_WAIT_S && answer === 'no answer'; k++) {
+    if (fs.existsSync(stop)) answer = 'stop';
+    else if (fs.existsSync(go)) answer = 'go';
+    else await new Promise((res) => setTimeout(res, 1000));
+  }
+  say(`look: ${answer}`);
+  if (answer !== 'go') {
+    say(`${TAG}: stopped after the first picture; nothing was breached`);
+    await finish(3);
+  }
+}
 
 let sawClock = r.clock > 0;
 let breachTick = -1;
