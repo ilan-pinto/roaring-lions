@@ -725,17 +725,19 @@ describe('G16: the gunner is braced, eyes behind the sights', () => {
 });
 
 /**
- * G17 (plan section 6, the march): a man with 34 kg on one shoulder does not stride out. The plan's target is a 0.72 m
- * step (0.75 at most), so 150 steps a minute at the unit's 1.8 m/s. `rl_gait.strideM` is one cycle, two steps, as the
- * gait pass measured it on these bytes (G11 holds the declaration to a fresh measure).
+ * G17 (plan section 6, the march): a man with 34 kg on one shoulder does not stride out. The plan asks for a 0.72 m
+ * step (0.75 at most), which cannot be had: `mesh_gait.test.ts` holds a walk under 2 m/s to fewer than 2.4 steps a
+ * second, and at the unit's 1.8 m/s that is a step over 0.75 m. So this pins the shortest walk that gate allows.
+ * `rl_gait.strideM` is one cycle, two steps, as the gait pass measured it on these bytes (G11 holds the declaration to
+ * a fresh measure).
  */
 describe('G17: the march is short quick steps', () => {
-  it('steps 0.65 to 0.75 m in move and moveFire', () => {
+  it('steps 0.65 to 0.775 m in move and moveFire', () => {
     const glb = readGlb(fileURLToPath(new URL('../../art/meshes/hmg_team.glb', import.meta.url)));
     const gait = (glb.json.scenes![0] as { extras?: { rl_gait?: Record<string, { strideM: number }> } }).extras?.rl_gait;
     for (const clip of ['move', 'moveFire']) {
       const step = (gait?.[clip]?.strideM ?? 0) / 2;
-      expect(step, `${clip}: step, m`).toBeLessThanOrEqual(0.75);
+      expect(step, `${clip}: step, m`).toBeLessThanOrEqual(0.775);
       expect(step, `${clip}: step, m`).toBeGreaterThanOrEqual(0.65);
     }
   });

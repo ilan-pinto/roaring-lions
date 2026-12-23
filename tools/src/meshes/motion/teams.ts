@@ -243,7 +243,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // GH-2802: two militia men and a code-built gun. The standing gun, the march loads and the gunner's recoil are its
   // own step (`motion/hmg-team.ts`); the walk is the ordinary stride and the huddle the ordinary pinned.
   // A shallower huddle: at the full 40 degrees the gunner's head goes into the cradle of his own gun.
-  hmg_team: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, hmg: true, speedTiles: 0.6, cadence: 2.5, pinnedFold: { spine: 24 } },
+  hmg_team: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, hmg: true, speedTiles: 0.6, cadence: 2.28, pinnedFold: { spine: 24 } },
   digger_crew: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.5 },
   // Ground only (ground-debt, 6 Oct): neither was through this pass before.
   // The sniper's walk is rig.py's pendulum, kept as it is -- it gains ankles
