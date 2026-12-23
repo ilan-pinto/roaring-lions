@@ -91,3 +91,4 @@ REHEARSAL (step 10, gh2962-gh2990-one on the 14, epoch 11): the pair is re-made 
 REHEARSAL (step 11, GH-3031 S1 on the sum, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
 REHEARSAL (step 12, surrender stack on the sum, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
 REHEARSAL (step 13, fortification stack on the sum, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.
+REHEARSAL (fallback step 14, without gh2962-gh2990-one, epoch 11): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.

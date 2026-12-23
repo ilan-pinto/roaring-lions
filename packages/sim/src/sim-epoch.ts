@@ -187,6 +187,7 @@
 // `tuning.ts` export or golden pin moved and the sim reads nothing new, so the epoch stays 10 and the fingerprint follows
 // (2581363831 -> 725966775).
 // Epoch 11, fingerprint 3054642492: REHEARSAL: the fortification stack (GH-73 B1 to B5 and the barrier works: run columns, seal anchors, foot cost; tip 2988) merged on the sum.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3054642492 } as const;
+// Epoch 11, fingerprint 2583716487: REHEARSAL (fallback sum, without gh2962-gh2990-one): the first 14, the breach (GH-3031 S1), the surrender stack (GH-18) and the fortification stack (GH-73)
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2583716487 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

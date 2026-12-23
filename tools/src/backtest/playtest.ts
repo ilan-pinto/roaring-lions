@@ -4469,14 +4469,14 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // now waits for the Eitan (or its gun being out) before the shaft head and goes round the belt, and it wins in 2.8 min with ROE
 // 100, not 5.4 min with ROE 94 (230 is what it paid before GH-1360 S5b). Stars (113) did not move. Was 11171. `CAMPAIGN_CREDITS`
 // moves with it, 11171 -> 11227. No `min_win_seconds` floor moved.
-// GH-73 B3 (2026-12-21, the first barrier works' resist): +20 (jurf_nadi_4 195 -> 215), added on top, 11227 -> 11247; its own note follows. And in the rehearsal sum GH-2962/GH-2990 moves four other missions (+22, 11247 -> 11269): beit_sahwan_breach 180 -> 200, beit_sahwan_3_clearance 285 -> 280, deir_amun_3_subterranean 250 -> 255, qarn_hadid_3_clearance 237 -> 239.
+// GH-73 B3 (2026-12-21, the first barrier works' resist): +20 (jurf_nadi_4 195 -> 215), added on top, 11227 -> 11247; its own note follows.
 // GH-73 B3 (2026-12-21, the first barrier works: `barrier.resist` on the sandbag wall, HESCO and T-wall, the GH-66 table): +20, 11171 -> 11191, read off the
 // printed per-mission credits of a full playtest on the branch against a full playtest of its base (B2, fd2fffc55), seed 424242. One mission moves:
 // jurf_nadi_4 +20 (195 -> 215; its two authored HESCO now stop small arms and the HMG). Qasr Liwan IV's plan is re-scripted for the yard-tunnel cells that cut
 // the compound wall now the yard's sandbags stop rifles, and is back at 230. Stars did not move. Was 11171. `CAMPAIGN_CREDITS` (packages/economy) moves with it.
 // Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (bir_tarsha_3 31 -> 23, fastest 95 s; jurf_nadi_2 80 -> 77,
 // fastest 310 s); no floor was raised.
-const LADDER_CREDITS = 11269;
+const LADDER_CREDITS = 11247;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
