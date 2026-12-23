@@ -217,12 +217,16 @@ describe.each(SPECS)('a real-sim snapshot rejoin ($name)', (spec) => {
     expect(b2.transport.stats().desyncTick).toBeNull();
     for (const msgs of p.loop.received.values()) expect(msgs.some((m) => m.t === 'desync')).toBe(false);
     expectByteEqual(p.a, b2, spec);
+    // The seat that came back stores the room's snapshot again at the next cadence tick, 3,599, from the world it restored:
+    // a second reload boots on that one, not on 2,399 (the manager's question, GH-3080).
+    expect(b2.snapshotStats()).toMatchObject({ encodes: 1, mismatch: 0, refused: 0, failed: 0, skipped: {} });
+    expect(accepted(b2)).toBe(1);
   }, 30_000);
 
   it('FALLBACK: a restore that refuses restarts from zero, replays 0..N, and the bytes at 3,599 still equal the seat that never left', async () => {
     const p = await played(spec);
     const refuse = { restore: (): never => { throw new SnapshotRefused('test'); } };
-    const b2 = await reloaded(p, { rejoin: true, restore: refuse });
+    const b2 = await reloaded(p, { rejoin: true, produce: true, restore: refuse });
     // The fallback ran (positive evidence), and it is a whole log: nothing below tick 0 is skipped.
     expect(b2.rejoin()).toEqual({ path: 'full', reason: 'refused' });
     expect(b2.transport.behind()).toBeGreaterThanOrEqual(2990);
@@ -234,5 +238,10 @@ describe.each(SPECS)('a real-sim snapshot rejoin ($name)', (spec) => {
     expect(b2.transport.stats().desyncTick).toBeNull();
     for (const msgs of p.loop.received.values()) expect(msgs.some((m) => m.t === 'desync')).toBe(false);
     expectByteEqual(p.a, b2, spec);
+    // A seat that replayed the whole log stores snapshots again too. 1,199 passed while it was more than a cadence behind
+    // (skipped). 2,399 is offered and refused: the room takes one attempt per seat per tick, and this seat made its own
+    // before the reload. 3,599 is stored.
+    expect(b2.snapshotStats()).toMatchObject({ encodes: 2, mismatch: 0, refused: 1, failed: 0, skipped: { behind: 1 } });
+    expect(accepted(b2)).toBe(1);
   }, 30_000);
 });
