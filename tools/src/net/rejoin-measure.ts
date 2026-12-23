@@ -254,6 +254,32 @@ export interface RoomResult {
   load: { start: number; end: number };
   /** Mode `on` only: what the snapshot path did, else null. */
   snapshot: OnReadings | null;
+  /** The browser's replay as it went: its first and its last tick reading after the boot, and the room's tick at the
+   *  end (what it had to reach). Read whether or not it went live, so a run cut off at the time limit still gives a
+   *  speed. Null when the browser never reported a tick. */
+  replay: ReplayProgress | null;
+}
+
+/** The replay's progress: `fromTick` at `fromAt`, `toTick` at `toAt` (wall ms), and the room's tick, `target`. */
+export interface ReplayProgress { fromTick: number; fromAt: number; toTick: number; toAt: number; target: number }
+
+/** The replay's speed in ticks a second, and at that speed the seconds still to go to `target` (0 once reached); null
+ *  with under a second of readings, too short to time. A LINEAR estimate: a sim's tick cost changes over a match. */
+export function replaySpeed(p: ReplayProgress): { ticksPerS: number; remainingS: number } | null {
+  const spanMs = p.toAt - p.fromAt;
+  if (spanMs < 1000 || p.toTick <= p.fromTick) return null;
+  const ticksPerS = ((p.toTick - p.fromTick) * 1000) / spanMs;
+  return { ticksPerS, remainingS: Math.max(0, p.target - p.toTick) / ticksPerS };
+}
+
+/** The replay line under a row: how far it got, how fast, and (cut off) what is left at that speed. */
+export function replayLine(p: ReplayProgress | null, prefix: string): string {
+  if (p === null) return `${prefix}replay: no tick reading`;
+  const sp = replaySpeed(p);
+  const head = `${prefix}replay: tick ${p.toTick} of ${p.target} after ${f1((p.toAt - p.fromAt) / 1000)} s of readings (from tick ${p.fromTick})`;
+  if (sp === null) return `${head}, too short to time`;
+  const rest = p.toTick >= p.target ? '' : `; at that speed about ${Math.round(sp.remainingS)} s more to reach the room (a linear estimate)`;
+  return `${head}, ${Math.round(sp.ticksPerS)} ticks/s${rest}`;
 }
 
 /** What mode `on` reads beside the timing: the browser's own report and both Node seats' producer counters. */
@@ -479,7 +505,7 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
     mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: null, seat0TickAtDrop: null, seat1TickAtDrop: null,
     boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [],
     load: { start: loadavg()[0], end: loadavg()[0] },
-    snapshot: null,
+    snapshot: null, replay: null,
   };
   const samples: TickSample[] = [];
   const sampler = setInterval(() => { samples.push({ t: Date.now(), tick: c0.tick() }); }, 10);
@@ -510,6 +536,10 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
       if (r.defined && tl.bootAt === null) tl.bootAt = now;
       if (r.seen !== null) {
         if (result.firstSeen === null && r.seen.tickCount !== null) result.firstSeen = { status: r.seen.status, tickCount: r.seen.tickCount };
+        if (r.seen.tickCount !== null) {
+          if (result.replay === null) result.replay = { fromTick: r.seen.tickCount, fromAt: now, toTick: r.seen.tickCount, toAt: now, target: c0.tick() };
+          else { result.replay.toTick = r.seen.tickCount; result.replay.toAt = now; result.replay.target = c0.tick(); }
+        }
         const st = r.seen.status;
         if (st?.kind === 'live' && (st.behind ?? Infinity) <= 2 && (r.seen.tickCount ?? 0) >= (result.seat1TickAtDrop ?? 0)) {
           tl.liveAt = now;
@@ -635,6 +665,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
   for (const r of rows) {
     if (r.boot === null || r.frozen === null) {
       lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
+      if (r.replay !== null) lines.push(replayLine(r.replay, '  '));
       continue;
     }
     lines.push(
@@ -644,6 +675,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       `  opponent frozen: longest ${r.frozen.longestMs} ms (${r.frozen.longestRoomTicks} room ticks, newest tick before it ${r.frozen.tickBeforeLongest}), total ${r.frozen.totalMs} ms (${r.frozen.totalRoomTicks} room ticks)`,
       `  seat 0 stalls at live: ${stallSummary(r.seat0StatsAtLive)}   (at the drop: ${stallSummary(r.seat0Stats)})`,
       ...(r.charged === null ? [] : [chargedLine(r.charged, '  ')]),
+      replayLine(r.replay, '  '),
       `  load average (1 min) ${f1(r.load.start)} -> ${f1(r.load.end)}`,
     );
     if (r.snapshot !== null) lines.push(...onLines(r.snapshot));
@@ -721,12 +753,12 @@ export async function run(argv: readonly string[]): Promise<number> {
         const c0 = room.players[0].client;
         if (why !== null || c0 === null) {
           log(`room ${room.code} @ ${room.ticks}: ${why ?? 'no client'}`);
-          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
           continue;
         }
         if (ctx === null) {
           log(`room ${room.code} reached tick ${c0.tick()} (--no-browser: not measured)`);
-          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: 'no browser', seat0TickAtDrop: c0.tick(), seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: c0.transport.stats(), seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: 'no browser', seat0TickAtDrop: c0.tick(), seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: c0.transport.stats(), seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
           continue;
         }
         log(`room ${room.code} reached ${room.ticks}: reloading seat 1 in the browser at ${room.throttle}x`);

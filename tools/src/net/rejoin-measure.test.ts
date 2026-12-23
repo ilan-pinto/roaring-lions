@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
-import { chargedOf, formatTable, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { chargedOf, formatTable, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
 import { chargeStall, newLedger } from './stall-ledger';
 
 describe('parseArgs', () => {
@@ -141,8 +141,10 @@ describe('seat 0 stalls', () => {
       browserNet: null, firstSeen: null, tickCountAtLive: 6039,
       seat0Stats: stats(0, 0, 0, 0), seat0StatsAtLive: stats(0, 0, 1, 1455),
       consoleErrors: [], load: { start: 1, end: 1 }, snapshot: null,
+      replay: { fromTick: 0, fromAt: 10_000, toTick: 6039, toAt: 16_000, target: 6039 },
     };
     const out = formatTable([row], 'gpu', 'conditions');
+    expect(out).toContain('  replay: tick 6039 of 6039 after 6 s of readings (from tick 0), 1007 ticks/s\n');
     expect(out).toContain('seat 0 stalls at live: gone 0 (longest 0 ms), behind 1 (longest 1455 ms)');
     expect(out).toContain('(at the drop: gone 0 (longest 0 ms), behind 0 (longest 0 ms))');
     // GH-2958 part 2: the throttle in the heading, and the room's own stall split into the boot and the replay.
@@ -150,6 +152,18 @@ describe('seat 0 stalls', () => {
     expect(out).toContain('room charged seat 1: gone 31.3 s (the boot, on the disconnect clock), behind 92.4 s (the replay), longest 123.7 s');
     const ended = formatTable([{ ...row, boot: null, frozen: null, skipped: 'the room ended (forfeit) during the reload', charged: { gone: 60_000, behind: 0, longest: 60_000 } }], 'gpu', 'c');
     expect(ended).toContain('off @ 6000, 20x: NOT MEASURED -- the room ended (forfeit) during the reload; room charged seat 1: gone 60.0 s');
+    // A run cut off at the time limit still gives the speed, and what is left at it.
+    const cut = formatTable([{ ...row, boot: null, frozen: null, skipped: 'the browser was not live 600 s after navigation (booted: true)', replay: { fromTick: 0, fromAt: 2_000, toTick: 12_000, toAt: 602_000, target: 28_800 } }], 'gpu', 'c');
+    expect(cut).toContain('  replay: tick 12000 of 28800 after 600 s of readings (from tick 0), 20 ticks/s; at that speed about 840 s more to reach the room (a linear estimate)');
+  });
+
+  it('replaySpeed: ticks a second over the readings, and the seconds left at that speed; null when too short to time', () => {
+    expect(replaySpeed({ fromTick: 100, fromAt: 0, toTick: 3100, toAt: 2000, target: 6100 })).toEqual({ ticksPerS: 1500, remainingS: 2 });
+    expect(replaySpeed({ fromTick: 0, fromAt: 0, toTick: 500, toAt: 1000, target: 400 })).toEqual({ ticksPerS: 500, remainingS: 0 });
+    expect(replaySpeed({ fromTick: 0, fromAt: 0, toTick: 500, toAt: 999, target: 900 })).toBeNull();
+    expect(replaySpeed({ fromTick: 7, fromAt: 0, toTick: 7, toAt: 5000, target: 900 })).toBeNull();
+    expect(replayLine(null, '  ')).toBe('  replay: no tick reading');
+    expect(replayLine({ fromTick: 0, fromAt: 0, toTick: 9, toAt: 500, target: 900 }, '')).toBe('replay: tick 9 of 900 after 0.5 s of readings (from tick 0), too short to time');
   });
 
   it('chargedOf reads seat 1 alone from the ledger', () => {
