@@ -90,10 +90,16 @@ for (const team of DEAD) {
 
     for (const [fall, corpse, air] of team.falls) {
       it(`${fall}: he lets go, after the ragdoll's start and before the end`, () => {
+        const declared = (doc.getRoot().listScenes()[0].getExtras().rl_rest as { letGoS: Record<string, number> }).letGoS;
         for (const man of team.men) {
           const t = letGo(fall, man);
           expect.soft(t, `${man}: never lets go`).toBeLessThan(clipRange(tracks(fall))[1] - 0.5);
           expect.soft(t, `${man}: lets go at ${t.toFixed(2)} s`).toBeGreaterThan(EARLIEST_LET_GO_S);
+          // `mesh_hold_station.test.ts` stops asking for his fist on the grip at the moment the FILE names, so the file must
+          // name the moment the clip shows (the 50 mm of `letGo` take a loose rifle up to two 48ths of a second).
+          const named = declared[`${fall}/${man}`];
+          expect.soft(t - named, `${man}: lets go at ${t.toFixed(3)} s, the file says ${named}`).toBeGreaterThan(-1 / 48);
+          expect.soft(t - named, `${man}: lets go at ${t.toFixed(3)} s, the file says ${named}`).toBeLessThan(3 / 48);
         }
       });
 
