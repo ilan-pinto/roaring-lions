@@ -688,7 +688,7 @@ describe('one world halo (VR-35)', () => {
 describe('the selected ring has one colour (VR-34)', () => {
   it('the flat fallback ring draws in the same ringHex the ground ring is pushed with', () => {
     const tr = readFileSync(fileURLToPath(new URL('../ThreeRenderer.ts', import.meta.url)), 'utf8');
-    const at = tr.indexOf('this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex)');
+    const at = tr.indexOf('this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex, 0, false, this.selectedRingGain)');
     expect(at).toBeGreaterThan(0);
     const block = tr.slice(at, tr.indexOf('}', at));
     const fallback = /ellipseRing\(ringCenter,[^;]*\);/.exec(block)?.[0] ?? '';
