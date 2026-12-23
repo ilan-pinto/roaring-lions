@@ -30,6 +30,11 @@
       "issue": "GH-2877",
       "when": "deferred",
       "text": "Set the secret `QUEUE_LOCK_PEPPER` on the GAME Worker only (never the relay), a long random value of its own, apart from `RATING_PEPPER` and `TICKET_SECRET` (`npx wrangler secret put QUEUE_LOCK_PEPPER`). With it unset, no identity lock can be made or read: the lock admin on /stats/members answers 503, and `flags.casual` = 'open' reads as 'testers' (the /stats switch refuses to write open). Rotating it drops every lock at once, which is the stated recovery. Do this before opening the queue to anyone but testers, and before locking anyone."
+    },
+    {
+      "id": "gh3004-stat-day-migration",
+      "issue": "GH-3004",
+      "text": "Apply migration `packages/worker/migrations/0009_stat_day.sql` to the TELEMETRY database `roaring-lions-telemetry` before the Worker that reads it goes live, from the branch worktree (`npx wrangler d1 migrations apply roaring-lions-telemetry --remote`). It adds `stat_day` (counts by UTC day of receipt; over everyone; nothing in it names a player, a session or a tester, or tells tester traffic from the rest) and `stat_cursor`. This release also adds an hourly schedule (`43 * * * *`), which Cloudflare shows under the Worker's triggers after the deploy; the migration must be applied before that release goes live, or each hourly run fails until it is. /stats itself does not fail without it: it answers as it did before, from the newest stored events alone. Nothing to backfill: the hourly runs total what is already stored, a fixed amount a run, and /stats says how far they have got."
     }
   ]
 }

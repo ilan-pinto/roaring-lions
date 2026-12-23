@@ -126,7 +126,7 @@ describe('routes', () => {
       const res = await stats.handleStats(new Request(`https://g.dev${path}`, { headers: { cookie } }), withPw, T0);
       expect(res.status).toBe(200);
       const body = (await res.json()) as unknown;
-      // GH-2480: loadouts answers { missions, capped }; accounts is still a list.
+      // GH-2480: loadouts answers { missions }; accounts is still a list.
       expect(Array.isArray(path.endsWith('loadouts') ? (body as { missions: unknown }).missions : body)).toBe(true);
     }
   });

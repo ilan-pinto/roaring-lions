@@ -19,16 +19,19 @@ export const READ_MAX = 2_500;
  * backwards, and CROSS JOIN keeps the requests the outer loop. `UNION ALL` runs its arms in order, and the outer LIMIT
  * counts across both; each arm's own LIMIT is what makes its ORDER BY count.
  * Every stored request holds at least one event, so at most `max` requests are read.
+ * An event's JSON is taken out of its request once, as `v`, and every column is read from that one text: SQLite then parses
+ * it once, not once a column.
  */
 export const recentEvents = (max: number = READ_MAX): string => `(
   SELECT * FROM (
-    SELECT json_extract(j.value, '$.type') AS type, json_extract(j.value, '$.player') AS player,
-           json_extract(j.value, '$.session') AS session, json_extract(j.value, '$.tester') AS tester,
-           json_extract(j.value, '$.build') AS build, json_extract(j.value, '$.mission') AS mission,
-           json_extract(j.value, '$.t') AS t, b.received_at AS received_at,
-           CASE WHEN json_extract(j.value, '$.dev') = 1 THEN 1 ELSE 0 END AS dev, j.value AS payload,
-           1 AS src, b.id AS seq, j.key AS pos
-    FROM event_batch b CROSS JOIN json_each(b.events) j ORDER BY b.id DESC LIMIT ${max})
+    SELECT json_extract(v, '$.type') AS type, json_extract(v, '$.player') AS player,
+           json_extract(v, '$.session') AS session, json_extract(v, '$.tester') AS tester,
+           json_extract(v, '$.build') AS build, json_extract(v, '$.mission') AS mission,
+           json_extract(v, '$.t') AS t, received_at,
+           CASE WHEN json_extract(v, '$.dev') = 1 THEN 1 ELSE 0 END AS dev, v AS payload,
+           1 AS src, seq, pos
+    FROM (SELECT b.id AS seq, b.received_at AS received_at, j.key AS pos, j.value AS v
+          FROM event_batch b CROSS JOIN json_each(b.events) j ORDER BY b.id DESC LIMIT ${max}))
   UNION ALL
   SELECT * FROM (
     SELECT type, player, session, tester, build, mission, t, received_at, dev, payload, 0 AS src, id AS seq, 0 AS pos

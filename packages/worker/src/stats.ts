@@ -5,17 +5,21 @@ import { STATS_HTML } from './stats-page';
 import { loginPageHtml } from './login-page';
 import { FEEDBACK_HTML, FEEDBACK_PAGE_CSP } from './feedback-page';
 import { MEMBERS_HTML } from './members-page';
-import { fieldHealth, HEALTH_ROW_CAP } from './field-health';
+import { fieldHealth } from './field-health';
 import { crashSummary } from './crash-ingest';
 import { handleFeedbackApi } from './feedback-triage';
 import { handleAdminApi } from './admin/api';
 import { SESSION_COOKIE, readCookie, verifySession, sessionCookieHeader, clearedSessionCookieHeader, passwordsMatch } from './auth';
 import { cleanCallsign } from '@lions/net';
 import { readCapped } from './read-capped';
-import type { TelemetryOrderVerb } from '@lions/data/telemetry';
+import { TELEMETRY_ORDER_VERBS, type TelemetryOrderVerb } from '@lions/data/telemetry';
+import { causesOf, ofMission, OTHER } from './known-names';
 import { errorSummary } from './match/error-summary';
+import { LIST_MAX } from './list-limits';
+import { inOrder, middleOf } from './medians';
 import { ipBudgetAddress } from './rate-day';
 import { READ_MAX, recentEvents } from './recent-events';
+import { afterCursor, cappedDays, CAUSES_JSON, eventSums, firstDay, hasTotals, STORED_EVENT, storedMissions, storedSums, type MissionKind, type StatCursor } from './stat-day';
 
 export interface StatsFilter {
   since: number;
@@ -28,6 +32,8 @@ const TICKS_PER_MINUTE = 20 * 60;
 /** The campaign list bound as ONE value, a JSON array read by `IN_CAMPAIGN`, so a read keeps only campaign missions in
  *  SQL however long the campaign grows (one bound value, never near D1's 100 a statement). GH-2478. */
 const CAMPAIGN_JSON = JSON.stringify(CAMPAIGN_ORDER);
+/** Each campaign mission's place in the campaign, by its id. */
+const PLACE_JSON = JSON.stringify(Object.fromEntries(CAMPAIGN_ORDER.map((m, i) => [m, i])));
 const IN_CAMPAIGN = 'mission IN (SELECT value FROM json_each(?))';
 const DAY_MS = 86_400_000;
 
@@ -51,34 +57,30 @@ function where(f: StatsFilter, prefix = ''): { sql: string; args: unknown[] } {
   return { sql: parts.join(' AND '), args };
 }
 
-const median = (xs: number[]): number | null => {
-  if (xs.length === 0) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
 
+/** `hoursPlayed` is a total (GH-3004): the stored days and the beats after them. The rest are distinct counts and a median
+ *  over the recent events. `r`: an event the recent figures count; `a`: one the totals have not. */
 export async function summary(db: D1Like, f: StatsFilter) {
   const w = where(f);
+  const totals = await hasTotals(db, f);
+  const a = totals ? afterCursor(f) : w;
   const row = await db
     .prepare(
-      `SELECT COUNT(DISTINCT player) AS players, COUNT(DISTINCT session) AS sessions,
-              SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats
-       FROM ${recentEvents()} WHERE ${w.sql}`
+      `SELECT COUNT(DISTINCT CASE WHEN r THEN player END) AS players, COUNT(DISTINCT CASE WHEN r THEN session END) AS sessions,
+              SUM(CASE WHEN a AND type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
+              ${totals ? `COALESCE(${storedSums('play')} ->> '$.beats', 0)` : '0'} AS stored
+       FROM (SELECT player, session, type, (${w.sql}) AS r, (${a.sql}) AS a FROM ${recentEvents()}) WHERE r OR a`
     )
-    .bind(...w.args)
-    .first<{ players: number; sessions: number; beats: number | null }>();
+    .bind(...(totals ? [firstDay(f)] : []), ...w.args, ...a.args)
+    .first<{ players: number; sessions: number; beats: number | null; stored: number }>();
   // GH-2477: the per-player figures in SQL, ONE row back (it was one row per player in the window, folded here). Each
-  // player's beats ranked in one pass: the median is the middle row for an odd count, the mean of the two middle rows for
-  // an even one (rows (n + 1) / 2 and (n + 2) / 2, integer division: the same rule as `median`).
+  // player's beats in order (`middleOf`).
   const perPlayer = await db
     .prepare(
-      `SELECT COALESCE(SUM(days >= 2), 0) AS returned,
-              AVG(CASE WHEN rn IN ((n + 1) / 2, (n + 2) / 2) THEN beats END) AS median
-       FROM (SELECT beats, days, ROW_NUMBER() OVER (ORDER BY beats) AS rn, COUNT(*) OVER () AS n
-             FROM (SELECT SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
-                          COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
-                   FROM ${recentEvents()} WHERE ${w.sql} GROUP BY player))`
+      `SELECT returned, ${middleOf('beats')} AS median FROM (SELECT COALESCE(SUM(days >= 2), 0) AS returned, ${inOrder('beats')} AS beats
+       FROM (SELECT SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
+                    COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
+             FROM ${recentEvents()} WHERE ${w.sql} GROUP BY player))`
     )
     .bind(...w.args)
     .first<{ returned: number; median: number | null }>();
@@ -87,13 +89,14 @@ export async function summary(db: D1Like, f: StatsFilter) {
   return {
     players,
     sessions: row?.sessions ?? 0,
-    hoursPlayed: ((row?.beats ?? 0) * 60) / 3600,
+    hoursPlayed: (((row?.beats ?? 0) + (row?.stored ?? 0)) * 60) / 3600,
     medianMinutesPerPlayer: perPlayer?.median ?? 0,
     returnedDay2,
     returnRate: players > 0 ? returnedDay2 / players : 0,
   };
 }
 
+/** The newest days, the oldest of them first. */
 export async function perDay(db: D1Like, f: StatsFilter) {
   const w = where(f, 'e.');
   const rows = await db
@@ -102,11 +105,11 @@ export async function perDay(db: D1Like, f: StatsFilter) {
               COUNT(DISTINCT CASE WHEN date(p.first_seen / 1000, 'unixepoch') = date(e.t / 1000, 'unixepoch') THEN e.player END) AS new
        FROM ${recentEvents()} e CROSS JOIN players p ON p.player = e.player
        WHERE ${w.sql}
-       GROUP BY day ORDER BY day`
+       GROUP BY day ORDER BY day DESC LIMIT ${LIST_MAX.days + 1}`
     )
     .bind(...w.args)
     .all<{ day: string; players: number; new: number }>();
-  return rows.results.map((r) => ({ day: r.day, new: r.new, returning: r.players - r.new }));
+  return rows.results.reverse().map((r) => ({ day: r.day, new: r.new, returning: r.players - r.new }));
 }
 
 export async function funnel(db: D1Like, f: StatsFilter) {
@@ -124,99 +127,110 @@ export async function funnel(db: D1Like, f: StatsFilter) {
   return CAMPAIGN_ORDER.map((mission) => ({ mission, started: by.get(mission)?.started ?? 0, won: by.get(mission)?.won ?? 0 }));
 }
 
+/** The steps the most players reached. `moreSteps`: there are others. */
 export async function tutorialFunnel(db: D1Like, f: StatsFilter) {
   const w = where(f);
   const rows = await db
     .prepare(
       `SELECT json_extract(payload, '$.id') AS beat, json_extract(payload, '$.step') AS step,
               json_extract(payload, '$.steps') AS steps, COUNT(DISTINCT player) AS players
-       FROM ${recentEvents()} WHERE ${w.sql} AND type = 'tutorial_step' GROUP BY beat, step, steps`
+       FROM ${recentEvents()} WHERE ${w.sql} AND type = 'tutorial_step' GROUP BY beat, step, steps ORDER BY players DESC, beat, step LIMIT ${LIST_MAX.steps + 1}`
     )
     .bind(...w.args)
     .all<{ beat: string | null; step: number; steps: number; players: number }>();
-  return labelTutorialRows(rows.results.map((r) => ({ id: r.beat, step: r.step, steps: r.steps, players: r.players })));
+  const kept = rows.results.slice(0, LIST_MAX.steps); // cut here: the page gets them in step order
+  return { tutorial: labelTutorialRows(kept.map((r) => ({ id: r.beat, step: r.step, steps: r.steps, players: r.players }))), moreSteps: rows.results.length > LIST_MAX.steps };
 }
 
-/** GH-2479: every read is grouped per campaign mission (the list filtered in SQL), none a row per event. Three statements,
- *  as before: the per-mission counts and the top loss cause from one scan; the median win from a window that keeps at most
- *  the two middle wins of each mission; the most failed objective. A tie between causes goes to the cause seen first (the
- *  earliest event), then the name: the fold this replaced kept the first one its unordered scan met. */
+/** The median win of each mission, in minutes, over the recent events. */
+async function medianWins(db: D1Like, w: { sql: string; args: unknown[] }): Promise<(mission: string) => number | null> {
+  const wins = await db
+    .prepare(
+      `SELECT mission, ${middleOf('ticks')} AS tick FROM (
+         SELECT mission, ${inOrder('tick')} AS ticks FROM (
+           SELECT mission, json_extract(payload, '$.tick') AS tick FROM ${recentEvents()}
+           WHERE ${w.sql} AND type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' AND ${IN_CAMPAIGN}) GROUP BY mission)`
+    )
+    .bind(...w.args, CAMPAIGN_JSON)
+    .all<{ mission: string; tick: number | null }>();
+  const by = new Map(wins.results.map((r) => [r.mission, r.tick]));
+  return (mission) => {
+    const tick = by.get(mission) ?? null;
+    return tick === null ? null : tick / TICKS_PER_MINUTE;
+  };
+}
+
+type Counts = { [name: string]: number | Counts | undefined };
+type Units = Record<string, number>;
+/** What two readings of the totals hold, put together by name. */
+function plus(a: Counts, b: Counts): Counts {
+  const out = { ...a };
+  for (const [k, y] of Object.entries(b)) {
+    const x = out[k];
+    if (typeof y === 'number') out[k] = (typeof x === 'number' ? x : 0) + y;
+    else if (y !== undefined) out[k] = plus(typeof x === 'object' ? x : {}, y);
+  }
+  return out;
+}
+
+/** Each mission's counts of these kinds over a view (GH-3004): the stored days and the events after them, or, where there are no totals, the
+ *  recent events. One statement, two rows a mission a kind at most, so both come from one moment. */
+async function missionSums<T>(db: D1Like, f: StatsFilter, ...kinds: MissionKind[]): Promise<Map<string, Partial<T>>> {
+  const totals = await hasTotals(db, f);
+  const w = totals ? afterCursor(f) : where(f);
+  // `?1` comes before any `?`, which SQLite numbers from the last one it met.
+  const recent = `WITH sums AS MATERIALIZED (${eventSums(`SELECT ${STORED_EVENT} FROM ${recentEvents()} WHERE ${w.sql}`, '?1', kinds)}) ${kinds.map((kind) => `SELECT part AS mission, ${kind} AS totals FROM sums WHERE ${kind} IS NOT NULL`).join(' UNION ALL ')}`;
+  const { results } = await db
+    .prepare([recent, ...(totals ? kinds.map(storedMissions) : [])].join(' UNION ALL '))
+    .bind(CAUSES_JSON, ...w.args, ...(totals ? kinds.map(() => firstDay(f)) : []))
+    .all<{ mission: string; totals: string }>();
+  const by = new Map<string, Counts>();
+  for (const r of results) by.set(r.mission, plus(by.get(r.mission) ?? {}, JSON.parse(r.totals) as Counts));
+  return by as Map<string, Partial<T>>;
+}
+/** The name with the most, the first of `order` among equals. */
+const topOf = (counts: Record<string, number> | undefined, order: readonly string[]): string | null =>
+  order.reduce<string | null>((top, name) => ((counts?.[name] ?? 0) > (top === null ? 0 : (counts?.[top] ?? 0)) ? name : top), null);
+
+/** Attempts, wins, the top loss cause, the mean ROE and the most-failed objective add up; the median win is over the recent events.
+ *  A tie goes to the one the mission lists first. `otherCauses` and `otherObjectives`, when there are some: how
+ *  many had a name the game does not have. Those are never the top one. */
 export async function missions(db: D1Like, f: StatsFilter) {
-  const w = where(f);
-  const counts = await db
-    .prepare(
-      `WITH e AS MATERIALIZED (
-         -- A start's payload is never read: a legacy row with a malformed one must not fail the panel (the Opus read).
-         SELECT mission, type, t,
-                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.result') END AS result,
-                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.cause') END AS cause,
-                CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.roe') END AS roe
-         FROM ${recentEvents()} WHERE ${w.sql} AND type IN ('mission_start', 'mission_end') AND ${IN_CAMPAIGN}
-       ),
-       causes AS (
-         SELECT mission, cause, ROW_NUMBER() OVER (PARTITION BY mission ORDER BY COUNT(*) DESC, MIN(t), cause) AS rank
-         FROM e WHERE type = 'mission_end' AND cause IS NOT NULL AND cause <> '' GROUP BY mission, cause
-       )
-       SELECT a.mission, a.attempts, a.ends, a.wins, a.roe, c.cause AS topCause
-       FROM (SELECT mission, SUM(type = 'mission_start') AS attempts, SUM(type = 'mission_end') AS ends,
-                    SUM(type = 'mission_end' AND result = 'victory') AS wins,
-                    TOTAL(CASE WHEN type = 'mission_end' THEN roe END) AS roe
-             FROM e GROUP BY mission) a
-       LEFT JOIN causes c ON c.mission = a.mission AND c.rank = 1`
-    )
-    .bind(...w.args, CAMPAIGN_JSON)
-    .all<{ mission: string; attempts: number; ends: number; wins: number; roe: number; topCause: string | null }>();
-  const middle = await db
-    .prepare(
-      `SELECT mission, tick FROM (
-         SELECT mission, json_extract(payload, '$.tick') AS tick,
-                ROW_NUMBER() OVER (PARTITION BY mission ORDER BY json_extract(payload, '$.tick')) AS rn,
-                COUNT(*) OVER (PARTITION BY mission) AS n
-         FROM ${recentEvents()}
-         WHERE ${w.sql} AND type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' AND ${IN_CAMPAIGN}
-       ) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)`
-    )
-    .bind(...w.args, CAMPAIGN_JSON)
-    .all<{ mission: string; tick: number }>();
-  const failedObj = await db
-    .prepare(
-      `SELECT mission, json_extract(payload, '$.objective') AS objective, COUNT(*) AS n
-       FROM ${recentEvents()} WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed' AND ${IN_CAMPAIGN}
-       GROUP BY mission, objective ORDER BY n DESC`
-    )
-    .bind(...w.args, CAMPAIGN_JSON)
-    .all<{ mission: string; objective: string; n: number }>();
-  const byMission = new Map(counts.results.map((r) => [r.mission, r]));
-  return CAMPAIGN_ORDER.filter((m) => (byMission.get(m)?.attempts ?? 0) > 0).map((mission) => {
-    const c = byMission.get(mission);
-    const ends = c?.ends ?? 0;
-    const wins = c?.wins ?? 0;
-    return {
-      mission,
-      attempts: c?.attempts ?? 0,
-      wins,
-      winRate: ends ? wins / ends : null,
-      // The two middle wins (one for an odd count): the median of the wins' minutes, as it was computed before.
-      medianWinMinutes: median(middle.results.filter((r) => r.mission === mission).map((r) => r.tick / TICKS_PER_MINUTE)),
-      targetMinutes: MISSION_TARGET_MINUTES[mission] ?? null,
-      topCause: c?.topCause ?? null,
-      meanRoe: ends ? (c?.roe ?? 0) / ends : null,
-      mostFailedObjective: failedObj.results.find((r) => r.mission === mission)?.objective ?? null,
-    };
+  const by = await missionSums<{ starts: number; ends: number; wins: number; roe: number; causes: Record<string, number>; failed: Record<string, number> }>(db, f, 'missions');
+  const medianWin = await medianWins(db, where(f));
+  return CAMPAIGN_ORDER.flatMap((mission) => {
+    const { starts = 0, ends = 0, wins = 0, roe = 0, causes, failed } = by.get(mission) ?? {};
+    if (starts === 0) return [];
+    const [otherCauses, otherObjectives] = [causes?.[OTHER] ?? 0, failed?.[OTHER] ?? 0];
+    return [
+      {
+        mission,
+        attempts: starts,
+        wins,
+        winRate: ends ? wins / ends : null,
+        medianWinMinutes: medianWin(mission),
+        targetMinutes: MISSION_TARGET_MINUTES[mission] ?? null,
+        topCause: topOf(causes, causesOf(mission)),
+        meanRoe: ends ? roe / ends : null,
+        mostFailedObjective: topOf(failed, causesOf(mission))?.replace('objective:', '') ?? null,
+        ...(otherCauses > 0 ? { otherCauses } : {}),
+        ...(otherObjectives > 0 ? { otherObjectives } : {}),
+      },
+    ];
   });
 }
 
 /** Testers are explicitly labelled people, not sandbox/dev traffic to be
  *  filtered out (F4) -- `players.dev` latches via MAX, so a tester who once
  *  opened free-play would otherwise vanish from this list entirely. The newest `READ_MAX` players by first visit are read
- *  (a `players` row keeps its rowid when it is updated). */
+ *  (a `players` row keeps its rowid when it is updated), and the ones seen last are listed. */
 export async function testers(db: D1Like, f: StatsFilter) {
   const rows = await db
     .prepare(
       `SELECT tester, MAX(missions_won) AS missionsWon,
               SUM(seconds_played) / 3600.0 AS hours, MAX(last_seen) AS lastSeen
        FROM (SELECT * FROM players ORDER BY rowid DESC LIMIT ${READ_MAX}) WHERE tester IS NOT NULL AND last_seen >= ?
-       GROUP BY tester ORDER BY lastSeen DESC`
+       GROUP BY tester ORDER BY lastSeen DESC LIMIT ${LIST_MAX.testers + 1}`
     )
     .bind(f.since)
     .all<{ tester: string; missionsWon: number; hours: number; lastSeen: number }>();
@@ -224,19 +238,15 @@ export async function testers(db: D1Like, f: StatsFilter) {
   // F5: "furthest won" is the CAMPAIGN_ORDER-highest mission among a tester's
   // own campaign_progress events, not MAX(last_won) (alphabetical, and blind
   // to a later win followed by an earlier replay).
-  // GH-2478: one row per (tester, campaign mission), not one per progress event ever sent.
+  // GH-2478: one row per tester, not one per progress event ever sent; the page's own testers only.
   const progress = await db
-    .prepare(`SELECT tester, mission FROM ${recentEvents()} WHERE type = 'campaign_progress' AND tester IS NOT NULL AND ${IN_CAMPAIGN} GROUP BY tester, mission`)
-    .bind(CAMPAIGN_JSON)
-    .all<{ tester: string; mission: string }>();
-  const order = new Map(CAMPAIGN_ORDER.map((m, i) => [m, i]));
-  const furthestByTester = new Map<string, string>();
-  for (const { tester, mission } of progress.results) {
-    const idx = order.get(mission);
-    if (idx === undefined) continue;
-    const cur = furthestByTester.get(tester);
-    if (cur === undefined || idx > (order.get(cur) ?? -1)) furthestByTester.set(tester, mission);
-  }
+    .prepare(
+      `SELECT tester, MAX(${ofMission('?1', 'mission')}) AS furthest FROM ${recentEvents()}
+       WHERE type = 'campaign_progress' AND ${ofMission('?1', 'mission')} IS NOT NULL AND tester IN (SELECT value FROM json_each(?2)) GROUP BY tester`
+    )
+    .bind(PLACE_JSON, JSON.stringify(rows.results.map((r) => r.tester)))
+    .all<{ tester: string; furthest: number }>();
+  const furthestByTester = new Map(progress.results.map((r) => [r.tester, CAMPAIGN_ORDER[r.furthest]]));
 
   return rows.results.map((r) => ({ ...r, furthestWon: furthestByTester.get(r.tester) ?? null }));
 }
@@ -248,7 +258,7 @@ export async function accounts(db: D1Like, f: StatsFilter) {
   const w = where(f);
   const rows = await db
     .prepare(`SELECT player, t, credits, earned, unlocks, tiers, tester
-              FROM (SELECT * FROM accounts ORDER BY t DESC LIMIT ${READ_MAX}) WHERE ${w.sql} ORDER BY t DESC LIMIT 500`)
+              FROM (SELECT * FROM accounts ORDER BY t DESC LIMIT ${READ_MAX}) WHERE ${w.sql} ORDER BY t DESC LIMIT ${LIST_MAX.accounts + 1}`)
     .bind(...w.args)
     .all<{ player: string; t: number; credits: number; earned: number; unlocks: string; tiers: string; tester: string | null }>();
   const parseArray = (s: string): string[] => {
@@ -269,103 +279,31 @@ export async function accounts(db: D1Like, f: StatsFilter) {
   }));
 }
 
-interface LoadoutUnitAcc {
-  deployed: number;
-  fromRoster: number;
-  bought: number;
-}
+/** To a thousandth: the page shows a tenth. */
+const mean = (sum: number, over: number): number => Math.round((1_000 * sum) / over) / 1_000;
 
-interface LoadoutMissionAcc {
-  runs: number;
-  loadoutRuns: number;
-  endedRuns: number;
-  units: Map<string, LoadoutUnitAcc>;
-  orders: Map<TelemetryOrderVerb, number>;
-}
-
-/** The most mission_start/mission_end rows the loadouts fold reads: field health's cap (GH-2480). */
-export const LOADOUT_ROW_CAP = HEALTH_ROW_CAP;
-
-/** Per-mission loadout and order means, folded in TypeScript from raw
- *  `mission_start`/`mission_end` payloads (spec S4, D3). An old client sends
- *  neither `deployed` nor `orders`; that run still counts in `runs`, but never
- *  contributes a zero to a mean -- `loadoutRuns`/`endedRuns` are the
- *  denominators, counted from the runs that actually carry the fields.
- *  GH-2480: the fold reads at most `cap` rows of campaign missions, the newest first, and `capped` says it stopped there
- *  (a full read, exactly `cap` rows, counts as capped, as field health's does). */
-export async function loadouts(db: D1Like, f: StatsFilter, cap = LOADOUT_ROW_CAP) {
-  const w = where(f);
-  const rows = await db
-    .prepare(
-      `SELECT mission, type, payload FROM ${recentEvents()} WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND ${IN_CAMPAIGN}
-       ORDER BY t DESC LIMIT ?`
-    )
-    .bind(...w.args, CAMPAIGN_JSON, cap)
-    .all<{ mission: string; type: string; payload: string }>();
-
-  const byMission = new Map<string, LoadoutMissionAcc>();
-  const missionAcc = (mission: string): LoadoutMissionAcc => {
-    let a = byMission.get(mission);
-    if (!a) {
-      a = { runs: 0, loadoutRuns: 0, endedRuns: 0, units: new Map(), orders: new Map() };
-      byMission.set(mission, a);
-    }
-    return a;
-  };
-  const unitAcc = (a: LoadoutMissionAcc, id: string): LoadoutUnitAcc => {
-    let u = a.units.get(id);
-    if (!u) {
-      u = { deployed: 0, fromRoster: 0, bought: 0 };
-      a.units.set(id, u);
-    }
-    return u;
-  };
-
-  for (const row of rows.results) {
-    let payload: Record<string, unknown>;
-    try {
-      payload = JSON.parse(row.payload) as Record<string, unknown>;
-    } catch {
-      continue; // a row ingest could never have written, but the fold must not 500 the page over it
-    }
-    const a = missionAcc(row.mission);
-    if (row.type === 'mission_start') {
-      a.runs++;
-      const deployed = payload.deployed as Record<string, number> | undefined;
-      if (deployed !== undefined) {
-        a.loadoutRuns++;
-        const fromRoster = (payload.fromRoster as Record<string, number> | undefined) ?? {};
-        for (const [id, n] of Object.entries(deployed)) unitAcc(a, id).deployed += n;
-        for (const [id, n] of Object.entries(fromRoster)) unitAcc(a, id).fromRoster += n;
-      }
-    } else {
-      const orders = payload.orders as Partial<Record<TelemetryOrderVerb, number>> | undefined;
-      if (orders !== undefined) {
-        a.endedRuns++;
-        const bought = (payload.bought as Record<string, number> | undefined) ?? {};
-        for (const [id, n] of Object.entries(bought)) unitAcc(a, id).bought += n;
-        for (const [verb, n] of Object.entries(orders) as [TelemetryOrderVerb, number][]) {
-          a.orders.set(verb, (a.orders.get(verb) ?? 0) + n);
-        }
-      }
-    }
-  }
-
-  const missions = CAMPAIGN_ORDER.filter((m) => byMission.has(m)).map((mission) => {
-    const a = byMission.get(mission)!;
-    const units = [...a.units.entries()]
-      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
-      .map(([id, u]) => ({
-        unit: id,
-        deployed: a.loadoutRuns > 0 ? u.deployed / a.loadoutRuns : null,
-        fromRoster: a.loadoutRuns > 0 ? u.fromRoster / a.loadoutRuns : null,
-        bought: a.endedRuns > 0 ? u.bought / a.endedRuns : null,
-      }));
+/** Per-mission loadout and order means (spec S4, D3). An old client sends neither `deployed` nor `orders`; that run still
+ *  counts in `runs`, but never contributes a zero to a mean -- `loadoutRuns`/`endedRuns` are the denominators, counted from
+ *  the runs that actually carry the fields. Every figure adds up. `other` counts the different units a run named that the game
+ *  does not have. */
+export async function loadouts(db: D1Like, f: StatsFilter) {
+  const by = await missionSums<{ runs: number; loadoutRuns: number; endedRuns: number; deployed: Units; fromRoster: Units; bought: Units; orders: Partial<Record<TelemetryOrderVerb, number>> }>(db, f, 'starts', 'ends');
+  const missions = CAMPAIGN_ORDER.flatMap((mission) => {
+    const m = by.get(mission);
+    if (m === undefined) return [];
+    const { runs = 0, loadoutRuns = 0, endedRuns = 0 } = m;
+    const per = (counts: Units | undefined, unit: string, over: number): number | null => (over > 0 ? mean(counts?.[unit] ?? 0, over) : null);
+    const units = [...new Set([m.deployed, m.fromRoster, m.bought].flatMap((counts) => Object.keys(counts ?? {})))].sort().map((unit) => ({
+      unit: unit === OTHER ? 'other' : unit,
+      deployed: per(m.deployed, unit, loadoutRuns),
+      fromRoster: per(m.fromRoster, unit, loadoutRuns),
+      bought: per(m.bought, unit, endedRuns),
+    }));
     const orders: Partial<Record<TelemetryOrderVerb, number>> = {};
-    for (const [verb, sum] of a.orders) orders[verb] = sum / a.endedRuns;
-    return { mission, runs: a.runs, loadoutRuns: a.loadoutRuns, endedRuns: a.endedRuns, units, orders };
+    for (const verb of TELEMETRY_ORDER_VERBS) if (m.orders?.[verb] !== undefined) orders[verb] = mean(m.orders[verb], endedRuns);
+    return [{ mission, runs, loadoutRuns, endedRuns, units, orders }];
   });
-  return { missions, capped: rows.results.length >= cap };
+  return { missions };
 }
 
 export async function timeline(db: D1Like, tester: string) {
@@ -373,30 +311,45 @@ export async function timeline(db: D1Like, tester: string) {
     .prepare(
       `SELECT t, type, mission, json_extract(payload, '$.result') AS result, json_extract(payload, '$.tick') AS tick
        FROM ${recentEvents()} WHERE tester = ? AND type IN ('mission_start', 'mission_end', 'campaign_progress')
-       ORDER BY t DESC LIMIT 200`
+       ORDER BY t DESC LIMIT ${LIST_MAX.timeline + 1}`
     )
     .bind(tester)
     .all<{ t: number; type: string; mission: string | null; result: string | null; tick: number | null }>();
   return rows.results;
 }
 
+export interface Reach {
+  events: { before: number | null; inRange: boolean };
+  players: { before: number | null };
+  accounts: { before: number | null };
+  totals?: { through: number; gap: boolean; crashes: string[]; crashReports: number };
+}
+/** Storage order as one number: the legacy table's ids, then the requests' from here up. */
+const REQUESTS_FROM = 1_000_000_000_000;
+const positionOf = (c: StatCursor): number => (c.batchId > 0 ? REQUESTS_FROM + c.batchId : c.eventsId);
+
 /** GH-3004: what the reads above left out, so the page can say so beside the figures. `events.before` is when the newest event that
  *  was NOT read was received (null when every stored event was read): what was received after it is all counted.
  *  `events.inRange`: the chosen range reaches back past it. `players.before` and `accounts.before` are the first visit and
- *  the snapshot time of the newest row left out. One row more than the bound is read, to learn there is one. */
-export async function reach(db: D1Like, f: StatsFilter) {
+ *  the snapshot time of the newest row left out. One row more than the bound is read, to learn there is one.
+ *  `totals` is there once there are stored days (GH-3004): they count what was received up to `through`; `gap`: events of the
+ *  range lie after it and before the newest `READ_MAX`, so they are in neither; `crashes`: the days that had more different crashes than a day keeps,
+ *  and `crashReports`: every crash report of those days, listed or not. */
+export async function reach(db: D1Like, f: StatsFilter): Promise<Reach> {
+  const stored = await cappedDays(db, f);
   const leftOut = (column: string, table: string, order: string): string => `(SELECT ${column} FROM ${table} ORDER BY ${order} DESC LIMIT 1 OFFSET ${READ_MAX})`;
   const row = await db
     .prepare(
-      `SELECT COUNT(*) AS events, MIN(received_at) AS before, ${leftOut('first_seen', 'players', 'rowid')} AS players, ${leftOut('t', 'accounts', 't')} AS accounts
+      `SELECT COUNT(*) AS events, MIN(received_at) AS before, MIN(src * ${REQUESTS_FROM} + seq) AS oldest, ${leftOut('first_seen', 'players', 'rowid')} AS players, ${leftOut('t', 'accounts', 't')} AS accounts
        FROM ${recentEvents(READ_MAX + 1)}`
     )
-    .first<{ events: number; before: number | null; players: number | null; accounts: number | null }>();
+    .first<{ events: number; before: number | null; oldest: number | null; players: number | null; accounts: number | null }>();
   const before = row !== null && row.events > READ_MAX ? row.before : null;
   return {
     events: { before, inRange: before !== null && before >= f.since },
     players: { before: row?.players ?? null },
     accounts: { before: row?.accounts ?? null },
+    ...(stored === null ? {} : { totals: { through: stored.cursor.through, gap: before !== null && (row?.oldest ?? 0) > positionOf(stored.cursor) && before >= Math.floor(f.since / DAY_MS) * DAY_MS, crashes: stored.crashes, crashReports: stored.reports } }),
   };
 }
 
@@ -539,7 +492,7 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
         case '/stats/api/per-day':
           return json(await perDay(env.DB, f));
         case '/stats/api/funnel':
-          return json({ campaign: await funnel(env.DB, f), tutorial: await tutorialFunnel(env.DB, f) });
+          return json({ campaign: await funnel(env.DB, f), ...(await tutorialFunnel(env.DB, f)) });
         case '/stats/api/missions':
           return json(await missions(env.DB, f));
         case '/stats/api/testers':

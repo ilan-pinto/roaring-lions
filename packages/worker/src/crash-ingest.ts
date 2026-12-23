@@ -26,6 +26,7 @@
  * launch and the global count, in that order, each refusing at its cap. The day limits count a keyed hash of the address
  * (`rate-day.ts`): the address itself is never stored, and neither is anything else of the request.
  */
+import { LIST_MAX } from './list-limits';
 import type { Env } from './d1';
 import { DAY_MS, bump, countToday, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
 import { originAllowed } from './origin';
@@ -171,7 +172,7 @@ export async function crashSummary(env: Env, since: number) {
     .all<Omit<CrashRow, 'stack'> & { stack: string | null }>();
   const groups = await env.DB.prepare(
     `SELECT kind, version, gpu, COUNT(*) AS n, COUNT(DISTINCT launch) AS launches
-     FROM crash_report WHERE received_at >= ? GROUP BY kind, version, gpu ORDER BY n DESC LIMIT 30`
+     FROM crash_report WHERE received_at >= ? GROUP BY kind, version, gpu ORDER BY n DESC LIMIT ${LIST_MAX.groups + 1}`
   )
     .bind(since)
     .all<{ kind: string; version: string; gpu: string; n: number; launches: number }>();

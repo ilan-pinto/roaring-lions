@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { accounts, missions, reach, summary, testers, timeline, type StatsFilter } from './stats';
 import { sessionTimeline } from './feedback-triage';
 import { READ_MAX, recentEvents } from './recent-events';
+import { totalSlice } from './stat-day';
 import { STATS_HTML } from './stats-page';
 import { ROWS_NOW, statsGet } from './stats-rows.test-helper';
 import { openTestD1 } from './test-d1';
@@ -207,6 +208,7 @@ describe('the page says where it stopped', { timeout: 30_000 }, () => {
       page: `This page reads the newest ${MAX} rows of each kind, and some lists below are cut off: the note beside each says how far back it reaches.`,
       testers: `This list reaches back to first visits on 2026-12-19 00:01 UTC: only the newest ${MAX} browsers are read, so a tester who first came earlier can be missing, or show too few missions and hours.`,
       accounts: `This list reaches back to 2026-12-19 00:00 UTC: only the newest ${MAX} account snapshots are read. Older ones are not listed.`,
+      'more-accounts': 'Only the 500 newest snapshots are listed. There are more.',
       crashes: `These counts reach back to 2026-12-19 00:00 UTC: only the newest ${MAX} crash reports are read. Reports received earlier are not counted.`,
     });
     page.dom.window.close();
@@ -232,6 +234,143 @@ describe('the page says where it stopped', { timeout: 30_000 }, () => {
     expect(await badge(100)).toBe('100 new');
     expect(await badge(101)).toBe('100+ new');
     expect(await badge(250)).toBe('100+ new');
+  });
+
+  it('once there are stored days: each event panel says which figures are totals and which are recent only, with the gap and the days with more crashes than are kept', async () => {
+    /** The visible note of each event panel. */
+    const panels = (page: Awaited<ReturnType<typeof openPage>>) => Object.fromEntries([...page.doc.querySelectorAll<HTMLElement>('[data-panel]')].filter((p) => !p.hidden).map((p) => [p.dataset.panel, p.textContent]));
+    const whole = `recent only: they read the newest ${MAX} stored events, which is everything stored.`;
+    const db = openTestD1();
+    request(db, ROWS_NOW - 2 * DAY, [{ type: 'client_error', hash: '0000000a', name: 'E', message: 'm' }]);
+    await totalSlice(db);
+    const small = await openPage(db);
+    expect(panels(small)).toEqual({
+      summary: `Hours played is a total for the whole range. The other figures here are ${whole}`,
+      perday: `These figures are ${whole}`,
+      funnel: `These figures are ${whole}`,
+      missions: `Attempts, win rate, top loss cause, mean ROE and most-failed objective are totals for the whole range. Median minutes are ${whole}`,
+      loadouts: 'Every figure here is a total for the whole range. The means are over the runs with data, the number in brackets.',
+      health: `Boots, the reports of a crash and the samples of a graphics-card family are totals for the whole range, and crashes are listed by their reports. The other figures here, and the name and message of a crash, are ${whole}`,
+    });
+    const top = `Totals below count everything received up to 2026-12-18 00:00 UTC, and the newest events after that. They go by whole UTC days of receipt, from the day the range starts in. Figures marked recent only read the newest ${MAX} stored events`;
+    expect((small.doc.querySelector('[data-cut="page"]') as HTMLElement).textContent).toBe(`${top}, and go by the clock of the player.`);
+    small.dom.window.close();
+
+    beats(db, READ_MAX + 50, ROWS_NOW - DAY); // 50 beats (and the crash) lie before the newest READ_MAX; the cursor is before them
+    db.raw.exec(`UPDATE stat_day SET totals = '{"0000000a":6,"~other":1}' WHERE kind = 'crashes'; INSERT INTO stat_day (kind, name, day, totals) VALUES ('crashes', '', 20800, '{"~other":2}')`);
+    const page = await openPage(db);
+    const back = 'recent only: they reach back to 2026-12-19 00:00 UTC, which is later than the chosen range starts, so counts are too low, and rates and medians cover the newer events only.';
+    const gap = ` More than ${MAX} events arrived after 2026-12-18 00:00 UTC: those received up to 2026-12-19 00:00 UTC are not in the totals yet, so they are too low for now.`;
+    expect(panels(page)).toEqual({
+      summary: `Hours played is a total for the whole range.${gap} The other figures here are ${back}`,
+      perday: `These figures are ${back} The first day shown may be incomplete.`,
+      funnel: `These figures are ${back}`,
+      missions: `Attempts, win rate, top loss cause, mean ROE and most-failed objective are totals for the whole range.${gap} Median minutes are ${back}`,
+      loadouts: `Every figure here is a total for the whole range. The means are over the runs with data, the number in brackets.${gap}`,
+      health: `Boots, the reports of a crash and the samples of a graphics-card family are totals for the whole range, and crashes are listed by their reports.${gap} On 2026-12-13 and 1 more day there were more different crashes than the 30 a day keeps: of the 9 crash reports received then, some are of crashes not listed, and the count of a listed one may be too high or too low. The other figures here, and the name and message of a crash, are ${back}`,
+    });
+    expect((page.doc.querySelector('[data-cut="page"]') as HTMLElement).textContent).toBe(`${top} and reach back to 2026-12-19 00:00 UTC, and go by the clock of the player.`);
+    page.dom.window.close();
+  });
+
+  describe('a list with more rows than it shows', () => {
+    const at = ROWS_NOW - DAY;
+    /** The page over the whole range, which its lists fill once it is chosen. */
+    const openAll = async (db: Db) => {
+      const page = await openPage(db);
+      const range = page.doc.getElementById('range') as HTMLSelectElement;
+      page.doc.getElementById('testers')?.replaceChildren();
+      range.value = 'all';
+      range.dispatchEvent(new page.dom.window.Event('change'));
+      await expect.poll(() => page.doc.querySelectorAll('#testers th').length).toBeGreaterThan(0);
+      return page;
+    };
+    const c = (n: number) => `WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ${n})`;
+    const inBatches = (db: Db, n: number, event: (i: number) => Record<string, unknown>) => {
+      for (let i = 0; i < n; i += 50) request(db, at, Array.from({ length: Math.min(50, n - i) }, (_, k) => event(i + k)));
+    };
+    /** Each list: its limit, a store that gives it `n` rows, the rows on the page and the note. */
+    const LISTS: Record<string, [max: number, fill: (db: Db, n: number) => void, table: string, note: string]> = {
+      days: [400, (db, n) => {
+        db.raw.exec("INSERT INTO players (player, first_seen, last_seen) VALUES ('p', 1, 1)");
+        inBatches(db, n, (i) => ({ type: 'heartbeat', t: at - i * DAY }));
+      }, 'perday', 'Only the newest 400 days are listed. There are more.'],
+      steps: [100, (db, n) => inBatches(db, n, (i) => ({ type: 'tutorial_step', step: i, steps: 200, id: `s${i}` })), 'tutorial', 'Only the 100 steps the most players reached are listed, in both tutorial tables together. There are more.'],
+      accounts: [500, (db, n) => db.raw.exec(`${c(n)} INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, dev) SELECT 'p' || i, ${at} + i, 1, 1, '[]', '[]', 0 FROM c`), 'accounts', 'Only the 500 newest snapshots are listed. There are more.'],
+      errors: [30, (db, n) => {
+        for (let i = 0; i < n; i++) request(db, at, [{ type: 'client_error', hash: i.toString(16).padStart(8, '0'), name: 'E', message: 'm' }]); // a request each: one counts for three crashes at most
+      }, 'health-errors', 'Only the first 30 crashes are listed. There are more.'],
+      groups: [30, (db, n) => db.raw.exec(`${c(n)} INSERT INTO crash_report (received_at, t, kind, launch, uptime_s, version, electron, platform, arch, gpu) SELECT ${at}, 1, 'renderer_gone', 'l', 1, '1.' || i, '33', 'darwin', 'arm64', 'g' FROM c`), 'crash-groups', 'Only the 30 largest groups are listed. There are more.'],
+      testers: [500, (db, n) => db.raw.exec(`${c(n)} INSERT INTO players (player, first_seen, last_seen, tester) SELECT 'p' || i, ${at}, ${at} + i, 't' || i FROM c`), 'testers', 'Only the 500 testers seen last are listed. There are more.'],
+    };
+    it.each(Object.keys(LISTS))('%s: at its limit no note, one past it the limit is shown and the note says there are more', async (list) => {
+      const [max, fill, table, note] = LISTS[list] as (typeof LISTS)[string];
+      for (const [n, want] of [[max, {}], [max + 1, { [`more-${list}`]: note }]] as const) {
+        const db = openTestD1();
+        fill(db, n);
+        const page = await openAll(db);
+        const text = page.notes().text;
+        expect(Object.fromEntries(Object.entries(text).filter(([k]) => k.startsWith('more-'))), String(n)).toEqual(want);
+        expect(page.doc.querySelectorAll(`#${table} tr`).length - 1, String(n)).toBe(max);
+        page.dom.window.close();
+      }
+    });
+
+    it('the days shown are the newest', async () => {
+      const db = openTestD1();
+      LISTS.days?.[1](db, 401);
+      const page = await openAll(db);
+      const days = [...page.doc.querySelectorAll('#perday tr td:first-child')].map((x) => x.textContent);
+      expect([days.length, days.at(-1)]).toEqual([400, '2026-12-19']);
+      page.dom.window.close();
+    });
+
+    it('a timeline, once it is opened: 200 events, and one more', async () => {
+      for (const [n, want] of [[200, undefined], [201, 'Only the newest 200 events are listed. There are more.']] as const) {
+        const db = openTestD1();
+        db.raw.exec(`INSERT INTO players (player, first_seen, last_seen, tester) VALUES ('p', 1, ${at}, 'dana')`);
+        inBatches(db, n, () => ({ type: 'mission_start', mission: 'beit_sahwan_breach', tester: 'dana' }));
+        const page = await openPage(db);
+        (page.doc.querySelector('#testers button') as HTMLButtonElement).click();
+        await expect.poll(() => page.doc.querySelectorAll('#timeline tr').length).toBe(201);
+        expect(page.notes().text['more-timeline']).toBe(want);
+        page.dom.window.close();
+      }
+    });
+  });
+
+  it('a name the page does not know is shown as other, beside the ones it does', async () => {
+    const db = openTestD1();
+    const mission = 'beit_sahwan_breach';
+    request(db, ROWS_NOW - DAY, [{ type: 'mission_start', mission, deployed: { inf_squad: 1, zz_new: 1 } }, { type: 'mission_end', mission, result: 'defeat', cause: 'zz' }, { type: 'objective', mission, status: 'failed', objective: 'zz' }]);
+    const page = await openPage(db);
+    expect([...page.doc.querySelectorAll('#loadout-units tr td:nth-child(2)')].map((x) => x.textContent)).toEqual(['inf_squad', 'other']);
+    expect([6, 8].map((n) => page.doc.querySelector(`#missions tr td:nth-child(${n})`)?.textContent)).toEqual(['— (1 other)', '— (1 other)']);
+    page.dom.window.close();
+  });
+
+  it('the testers view says it is recent only, whatever is stored; the view of everyone does not', async () => {
+    const db = openTestD1();
+    request(db, ROWS_NOW - DAY, [{ type: 'heartbeat', tester: 'dana' }]);
+    await totalSlice(db);
+    const page = await openPage(db);
+    const top = () => (page.doc.querySelector('[data-cut="page"]') as HTMLElement).textContent;
+    expect(top()).not.toContain('testers view');
+    const who = page.doc.getElementById('who') as HTMLSelectElement;
+    who.value = 'testers';
+    who.dispatchEvent(new page.dom.window.Event('change'));
+    await expect.poll(top).toBe(`The testers view is recent only: its event figures read the newest ${MAX} stored events, never the daily totals. `);
+    for (const panel of ['summary', 'perday', 'funnel', 'missions', 'loadouts', 'health']) expect(page.doc.querySelector(`[data-panel="${panel}"]`)?.textContent, panel).toBe('The testers view is recent only. ');
+    page.dom.window.close();
+  });
+
+  it.each(['summary', 'missions'])('%s cannot be read: its note says so, and the other panels fill', async (panel) => {
+    const page = await openPage(past(), [panel]);
+    expect(page.doc.querySelector(`[data-panel="${panel}"]`)?.textContent).toBe('These figures could not be read.');
+    expect((page.doc.querySelector(`[data-panel="${panel}"]`) as HTMLElement).hidden).toBe(false);
+    expect(page.doc.querySelectorAll('#testers tr').length).toBeGreaterThan(1);
+    expect(page.doc.querySelectorAll('#funnel tr').length).toBeGreaterThan(1);
+    page.dom.window.close();
   });
 
   it('when that check does not answer, the page says it does not know', async () => {

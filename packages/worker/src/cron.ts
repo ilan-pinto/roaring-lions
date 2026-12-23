@@ -48,6 +48,7 @@ import { purgeExpired, purgePrivacyRequests } from './feedback-triage';
 import { accountCron, accountExpiry } from './account/sweep';
 import { sweepAdminViews } from './admin/view-sweep';
 import { sweepQueueLocks } from './queue/lock-sweep';
+import { statTotals } from './stat-day';
 import { purgeDesyncs } from './match/desync-log';
 import { purgeSnapMismatches } from './match/snap-mismatch-log';
 import { errorSummary } from './match/error-summary';
@@ -78,6 +79,16 @@ async function settleSweeps(sweeps: readonly Sweep[]): Promise<void> {
   });
   if (named.length === 1) throw new Error(`cron: ${named[0]}`);
   if (named.length > 1) throw new AggregateError(named.map((n) => new Error(n)), `cron: ${named.length} sweeps failed -- ${named.join('; ')}`);
+}
+
+/** GH-3004: the hourly trigger (`triggers.crons` in wrangler.jsonc), which totals stored events for /stats and does nothing else. */
+export const STAT_TOTALS_CRON = '43 * * * *';
+
+/** One firing of a Cron Trigger. The hourly line is an invocation, and a budget, of its own; every other firing, one that
+ *  names no line included, is the daily pass. */
+export async function runCron(env: Env, now: number, cron: unknown): Promise<void> {
+  if (cron === STAT_TOTALS_CRON) await settleSweeps(statTotals(env.DB, now));
+  else await runCronPass(env, now, passOf(now));
 }
 
 /**
