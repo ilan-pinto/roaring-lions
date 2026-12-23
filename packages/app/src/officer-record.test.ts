@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
+import { missions } from '@lions/data/content';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
-import { sanitiseLedger } from './ledger-shape';
+import { sanitiseLedger } from '@lions/economy';
 import type { CampaignLedger, OfficerRecord } from './ledger-store';
 import { garageOfficer, officerReport, recordOfficer, withService } from './officer-record';
 
@@ -45,8 +46,22 @@ describe('what a won mission writes on an officer', () => {
     const out = led({ id: 'officer_infantry', missions: 1, out: 1, wounded_in: 'x' });
     expect(recordOfficer(out, { id: 'beit_sahwan_0_tutorial', ledger: { produces: [] } }, null, NOBODY, false)).toBe(out);
   });
-  it('the shape check takes every record this writes, unchanged', () => {
-    for (const l of [recordOfficer({}, MISSION, MAYA, LIVED, false), recordOfficer({}, MISSION, MAYA, FELL, false)]) expect(sanitiseLedger(l)).toBe(l);
+  it('the server\'s shape check takes every record this writes, unchanged, over a whole campaign', () => {
+    const ids = Object.values(units).filter((u) => 'officer' in u).map((u) => u.id);
+    let l: CampaignLedger = {};
+    const seen = new Set<string>();
+    Object.keys(missions).forEach((id, i) => {
+      const mission = { id, ledger: { produces: ['roster.surviving_units'] } };
+      // Each in turn, every third one falls, every seventh mission is a replay, and now and then nobody goes.
+      const unit = i % 9 === 8 ? null : { unit: ids[i % ids.length] };
+      l = recordOfficer(l, mission, unit, unit === null ? NOBODY : i % 3 === 1 ? FELL : LIVED, i % 7 === 6);
+      expect(sanitiseLedger(l), id).toBe(l);
+      for (const r of l['roster.officers'] ?? []) seen.add(`${r.id} ${r.out === 1 ? `out ${r.wounded_in === id}` : 'fit'}${r.missions >= 6 ? ' full service' : ''}`);
+    });
+    // Not vacuous: all four were written fit and wounded where they fell, and service reached its last step.
+    expect(ids).toHaveLength(4);
+    for (const id of ids) expect([...seen]).toEqual(expect.arrayContaining([`${id} fit`, `${id} out true`]));
+    expect([...seen].some((x) => x.endsWith('full service'))).toBe(true);
   });
 });
 
