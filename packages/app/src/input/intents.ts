@@ -34,7 +34,9 @@ export type PlayerIntent =
   /** GH-1946 (the medic heal design, D3): these medics go and stand beside THIS damaged friendly squad until it is healed. Only the right-click on one makes it. */
   | { kind: 'tend'; ids: number[]; target: number }
   | { kind: 'garrison'; ids: number[]; structure: number }
-  | { kind: 'demolish'; ids: number[]; structure: number }
+  /** `mode: 'breach'` (GH-3031): blow a way into the building and leave it standing. Only the armed Breach button makes one
+   *  (`input/breach.ts`); a right-click never does, so every existing click keeps its meaning (the lead, 23 Dec 2026). */
+  | { kind: 'demolish'; ids: number[]; structure: number; mode?: 'breach' }
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
   /** GH-7 S3: these `defuse` units work THIS device until it is safe. Made by the right-click on a device the viewer's side has
    *  identified (GH-7 S5, `resolvePointer`'s device rung), and never on one it has not: the sim walks a team to any device it is
@@ -132,7 +134,14 @@ export function applyIntent(sink: CommandSink, intent: PlayerIntent, map: MapSiz
       });
       return;
     case 'demolish':
-      sink.queueCommand({ kind: 'demolish', ids: intent.ids, structure: intent.structure });
+      // GH-3031: the mode travels or the order is not sent as a breach at all. It is never dropped to a plain `demolish`
+      // here: that would level the building the player meant to leave standing.
+      sink.queueCommand({
+        kind: 'demolish',
+        ids: intent.ids,
+        structure: intent.structure,
+        ...(intent.mode !== undefined ? { mode: intent.mode } : {}),
+      });
       return;
     case 'chargeTunnel':
       sink.queueCommand({ kind: 'chargeTunnel', ids: intent.ids, tunnel: intent.tunnel });

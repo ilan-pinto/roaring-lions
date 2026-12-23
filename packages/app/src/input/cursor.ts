@@ -91,6 +91,10 @@ export interface CursorHints {
   /** A combat formation is armed (GH-859 P1a): the next click spends it. The resolution passed
    *  alongside is `resolveFormationOrder`'s. Absent: none armed. */
   armedFormation?: 'column' | 'attack' | 'ambush';
+  /** The Breach button is armed (GH-3031), and whether the click under the pointer would send a breach
+   *  (`resolveBreachOrder`, the click's own resolver): `ok` draws the `demolish` cursor (the charge at a wall: reuse,
+   *  not a new drawing), `refused` the blocked one. Absent: not armed. */
+  armedBreach?: 'ok' | 'refused';
 }
 
 /** The cursor each armed formation wears. */
@@ -373,6 +377,9 @@ export function cursorFor(res: Resolution, hints: CursorHints): CursorName {
   // a waypoint, whatever is under the pointer -- the patrol sight where one may go, blocked where
   // `patrolPointOk` refuses (rock, a wall, off the map).
   if (hints.armedPatrol !== undefined) return hints.armedPatrol === 'ok' ? 'patrol' : 'blocked';
+  // The armed Breach button (GH-3031) owns the click the same way: the next left click is a breach or nothing,
+  // whatever a right-click would have meant here.
+  if (hints.armedBreach !== undefined) return hints.armedBreach === 'ok' ? 'demolish' : 'blocked';
   // An armed formation (GH-859 P1a) is the armed Move's argument again: the resolution is
   // `resolveFormationOrder`'s, so it already carries the refused ground, the empty selection and
   // (in a versus room) the no-order answer; what is under the pointer is irrelevant to a march.

@@ -18,8 +18,9 @@
  *
  * No DOM. `Sim` is read, never written.
  */
-import { WOUND_DOWN, WOUND_NONE, WOUND_STABILISED, fx, type Sim, type SupportKind } from '@lions/sim';
-import { isHostileSide } from '@lions/render';
+import { ONE, WOUND_DOWN, WOUND_NONE, WOUND_STABILISED, fx, type Sim, type SupportKind } from '@lions/sim';
+import { heldBuilding, heldShown, isHostileSide, isOwnSide } from '@lions/render';
+import type { BreachTarget, BreachWorld } from './breach';
 import { resolveMoveOrder, resolvePointer, type IntentWorld, type Resolution } from './intents';
 import { badgeFor, cursorFor, cursorKey, type CursorHints, type CursorName } from './cursor';
 import { resolveFormationOrder } from './formation';
@@ -76,6 +77,36 @@ export function simIntentWorld(sim: Sim, inFlaggedZone: (x: number, y: number) =
     canRescue: (i, target) => sim.canRescue(i, target) && (!versusRoom || sim.state.side[target] === sim.state.side[i]),
     // The same test H uses (`haltTargets`): a unit inside a building holds.
     garrisoned: (i) => sim.state.garrisonedIn[i] >= 0,
+  };
+}
+
+/**
+ * GH-3031: what structure `s` is to `viewer` for the armed Breach button (`input/breach.ts`), as the viewer may know it.
+ *
+ * "Shown as held by an enemy" is the banner's own rule (`heldBuilding` and `heldShown`, the one the minimap outline and
+ * the HUD's "2 / 4 inside" read): a building held by someone else counts only while a tile of it is in sight, so the
+ * button can never be a way to read a garrison off the dark. `unfit` is asked before `enemy` on purpose: a per-tile
+ * work (a sandbag post) can hold a man, and the button promises that the building stands.
+ *
+ * This words the click. It does not decide the breach: the sim accepts or drops the order on its own rules, and
+ * `pointer-breach.test.ts` holds this answer against a real `Sim` for every shipped structure type.
+ */
+export function breachTargetOf(sim: Sim, s: number, viewer: number, isVisible: (wx: number, wy: number) => boolean): BreachTarget {
+  const str = sim.structures;
+  const held = heldBuilding(sim, s, sim.entityCount);
+  const shown = held !== null && heldShown(sim, held, viewer, isVisible) ? held : null;
+  if (isOwnSide(str.owner[s], viewer) || isOwnSide(sim.structureProducesFor(s), viewer) || (shown !== null && isOwnSide(shown.holder, viewer))) return 'yours';
+  const type = sim.structureTypes[str.typeIdx[s]];
+  if (type.perTile || type.garrisonSlots === 0 || str.progress[s] < ONE) return 'unfit';
+  return shown !== null && isHostileSide(shown.holder, viewer) ? 'enemy' : 'empty';
+}
+
+/** The armed Breach button's view of a real `Sim`: the one adapter, for the click and the hover alike. */
+export function simBreachWorld(sim: Sim, viewer: number, isVisible: (wx: number, wy: number) => boolean): BreachWorld {
+  return {
+    structureAt: (x, y) => sim.structureAt(Math.floor(x), Math.floor(y)),
+    canBreach: (i) => sim.unitTypes[sim.state.typeIdx[i]].canBreach,
+    targetOf: (s) => breachTargetOf(sim, s, viewer, isVisible),
   };
 }
 
@@ -352,6 +383,9 @@ export interface CursorContext {
    *  (`formationsOpenIn`). The cursor reads `resolveFormationOrder`, the click's own resolver.
    *  Absent or null: not armed. */
   readonly armedFormation?: { readonly id: FormationId; readonly ids: number[]; readonly open: boolean; readonly reason?: FormationClosedReason } | null;
+  /** The armed Breach button (GH-3031): would a click at this point send a breach (`resolveBreachOrder`)? Absent or
+   *  null: not armed. */
+  readonly breachAt?: ((x: number, y: number) => boolean) | null;
 }
 
 export interface CursorRead {
@@ -375,9 +409,11 @@ export function cursorAt(sim: Sim, world: IntentWorld, p: PointerPoint, ctx: Cur
   const rallyAt = ctx.armed === null ? (ctx.rallyAt ?? null) : null;
   // An armed patrol is the same shape: the click places a waypoint, not an order.
   const patrolAt = ctx.armed === null && rallyAt === null ? (ctx.patrolAt ?? null) : null;
-  const ids = rallyAt !== null || patrolAt !== null ? [] : ctx.ids;
+  // And an armed breach: the click is a breach or nothing, never the order a right-click would give here.
+  const breachAt = ctx.armed === null && rallyAt === null && patrolAt === null ? (ctx.breachAt ?? null) : null;
+  const ids = rallyAt !== null || patrolAt !== null || breachAt !== null ? [] : ctx.ids;
   // An armed formation spends the click as a march: the plain move's ground, the formation's verb.
-  const formation = ctx.armed === null && rallyAt === null && patrolAt === null ? (ctx.armedFormation ?? null) : null;
+  const formation = ctx.armed === null && rallyAt === null && patrolAt === null && breachAt === null ? (ctx.armedFormation ?? null) : null;
   const res = formation !== null
     ? resolveFormationOrder(world, { ids: formation.ids, formation: formation.id, x: p.x, y: p.y, append: false, formationsOpen: formation.open, closedReason: formation.reason, classOf: (i) => formationClassOfUnit(sim, i) })
     : armedMove
@@ -415,6 +451,7 @@ export function cursorAt(sim: Sim, world: IntentWorld, p: PointerPoint, ctx: Cur
     pinned: wholeOrderPinned(sim.state, orderIds),
     ...(rallyAt !== null ? { armedRally: rallyAt(p.x, p.y) ? ('ok' as const) : ('refused' as const) } : {}),
     ...(patrolAt !== null ? { armedPatrol: patrolAt(p.x, p.y) ? ('ok' as const) : ('refused' as const) } : {}),
+    ...(breachAt !== null ? { armedBreach: breachAt(p.x, p.y) ? ('ok' as const) : ('refused' as const) } : {}),
   };
   const name = cursorFor(res, hints);
   const key = cursorKey(
