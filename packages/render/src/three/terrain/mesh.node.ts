@@ -23,8 +23,9 @@
  * whose raw weight is 0 skips its three taps, exactly, as the legacy does; the ROCK is tapped always under a height blend, which exposes
  * rock where the map paints none. Every tap inside a skip is explicit-gradient, and what a skip's condition reads is assigned before it.
  *
- * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov). A wet owner gets the DRY graph, byte for byte: the graph
- * never reads `owner.wet` or its define; only the list of unported terms does.
+ * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov) and, on `high`, the glint
+ * on that water's ripple rings (GH-1361 slice 2). A wet owner gets the DRY graph, byte for byte: the graph
+ * never reads `owner.wet`, its define or its wet program; only the list of unported terms does.
  *
  * **The uniforms stay a record.** The twin reads the legacy object's `uniforms` table every render (`onRenderUpdate`): numbers and
  * vectors are re-bound from `rec.value` (a slot's mean is REPLACED when its image lands, not mutated), and the eight textures are
@@ -76,6 +77,9 @@ import { tslIntOps, tslOps, type N, type Tsl } from '../fog-pass.node';
 export const NODE_GROUND_MATERIAL_NAME = 'rl-node-material-ground';
 /** What the twin does not draw, as the census names it (`UNPORTED_TERMS_KEY`). The relief read landed in T4: only the wet terms remain. */
 export const GROUND_WET_TERM = 'rl-ground: wet terms';
+/** GH-1361 slice 2: the glint on the ripple rings, which only `high`'s wet program has. Its own entry, because it is the one wet term that needs
+ *  more than the water: the fog's shroud texture and the way to the bright sky (`docs/agent-notes/renderer.md`, "Glint on ripple rings"). */
+export const GROUND_GLITTER_TERM = 'rl-ground: wet terms, ring glint';
 
 /**
  * The ground maths the twin is handed as VALUES (`material-maths.ts`'s `MATERIAL_MATHS.ground`). `mesh.ts`, `control-map.ts` and
@@ -471,7 +475,8 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   mat.name = NODE_GROUND_MATERIAL_NAME;
   mat.colorNode = colour as never;
   mat.normalNode = lightNormal as never;
-  if (owner.wet) mat.userData.rlUnportedTerms = [GROUND_WET_TERM];
+  const unported = [...(owner.wet ? [GROUND_WET_TERM] : []), ...(owner.wet && owner.wetProgramNow.glitter ? [GROUND_GLITTER_TERM] : [])];
+  if (unported.length > 0) mat.userData.rlUnportedTerms = unported;
   return { material: mat as unknown as THREE.Material, numbers, textures };
 }
 

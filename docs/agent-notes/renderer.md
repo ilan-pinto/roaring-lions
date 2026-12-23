@@ -929,17 +929,49 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   bloom's high-pass is fully open by 1.01, so the line feeds a faint bloom.
 - **Geometry.** The camera is orthographic, so the half-vector H is the same everywhere: a glint depends on the surface NORMAL, never on
   screen position, and it moves as a unit turns. No flat surface can mirror this sun (water, roofs, windows), which is why only
-  tilted and curved parts glint, and why water (W) is a separate stylised term in slice 2.
+  tilted and curved parts glint, and why the light on water (slice 2) is a term of its own, on the ripples' tilted sides.
 - **Clones.** `Material.clone()` drops `onBeforeCompile`, so `carrySunGlint` runs at every site that runs `carryTeamMark` (scar, running
   gear, death fade). A running-gear clone's key already NAMES glint (it copies the base's), so the carry installs the patch without
   doubling the key; the hook set is tracked by identity, not by the key. A wounded copy chains its source's hook itself.
 - **The flag.** `setSunGlintPass` is the `glint` layer; `stepSunGlint` runs every frame in `frame()` and writes the shared gain from that
   flag, so a hide holds across a repaint. It is independent of `unit-surface`.
-- **Not in slice 1.** Water glitter, the `ein_qasab` gated scenario (D3, D9), the WebGPU twin. The segment is in `UNIT_HOOK_SEGMENTS` with
+- **Not in slice 1.** The WebGPU twin. The segment is in `UNIT_HOOK_SEGMENTS` with
   no node term (`UNIT_SEGMENTS_WITHOUT_NODE_TERM`), so a node boot draws the clone without it and the census names `rl-unit: rl-sun-glint`.
-  Slice 2 reads `sunGlintGainNow()` for W's gain.
 - **Gate consequences.** The glint is an HDR point on a lined-up barrel, so `vehicle` and `kitted` hold pixels over 1.0 and left
   `BLOOM_ZERO_SCENARIOS` (hiding bloom there moves 485 / 55 px). `glint` is checked on those two frames.
+
+## Glint on ripple rings (GH-1361 slice 2, second version)
+
+- **What it is.** Where a raindrop's ring spreads on the marsh or a road puddle, the side of the ring tilted toward the bright part of the sky
+  shows a short pale dash along its edge, and the rest of the ring shows faintly. Water with no ring has no light. `glintAt` in
+  `terrain/wet-shading.ts` is the maths and says what each number is; `terrain/mesh.ts` builds the GLSL from it.
+- **Why not points.** The first version (23 Dec 2026) followed the rulings D3 and D5 of 16 Nov to the letter: round points on 2% of the water's
+  cells, in the sun's colour at gain 2. Filmed on RL Old Mac it read as round white dots of one size, evenly spread, caused by nothing, and at
+  zoom 2.5 they bloomed like small lamps. An overcast map has no sun to glitter either. Do not bring the points back.
+- **Whose rings.** The shader's own (`rlRipple`), the ones that already bend the water. The white ovals beside them are the rain batch's splashes
+  (`units/rain-maths.ts`), another system on other places. The two do not share a position.
+- **Direction.** `uGlitterDir` is the ground part of the half-vector between the sun's side of the sky and the camera, written with the other wet
+  uniforms. The camera is orthographic and never turns, so it is one direction for the whole map: down the screen and a little left.
+- **Light, and why it cannot bloom.** `directSpecular += uWetSky * rlWetGlit` behind three's lights: the sky's colour, not the sun's, so no sun
+  shadow falls on it. The gain is 1.6, the bright patch of an overcast over its average; sky x (gain + the water's own mirror) stays under
+  the bloom threshold of 1.0 (real water returns a few percent of the sky at this angle, so the strength is an exaggeration, on purpose), and `ThreeRenderer.wet-ground.test.ts` holds that sum.
+- **Where it compiles.** `WetProgram.glitter`, true in `WET_PROGRAM_TIERS.full` only: `high`, on a ground built under `weather: 'rain'`. Medium, low
+  and every dry map keep their program AND their uniform list byte for byte (`height-blend-pins`, `theme-identity`). It is keyed on no map id.
+- **Fog of war.** The term is multiplied by `glitterSight` of the fog pass's OWN shroud texture: exactly 0 over every tile not in sight now. The
+  threshold is 0.88, because the corner of one unseen tile inside seen ground reads 0.876 (`wet-shading.test.ts` measures it).
+- **Size.** The line is 1.8 pixels to each side, between 0.012 and 0.03 tiles, so it reads at zoom 1 and stays a line at zoom 2.5.
+  The light takes 0.35 of the ring's life to rise: at 0.12 it peaked while the ring was smaller than its line, and at zoom 1 each one began
+  as a dot. Panned in quarter pixels at zoom 1 and DPR 1 (SwiftShader, 79 glints), the hardest case, a glint's peak moves by 14 of 255 at the
+  median and 47 at the 90th percentile.
+- **Switches.** The `glint` layer hides it with the metal's lobe, through `writeGlitterGain`, which runs every frame. Reduced motion turns it off.
+  The minimap's photograph is taken without it. The names keep `glitter`, as the cost probe and the film script read them.
+- **Cost.** It runs in the ripples' own loop: one hash more for each ring line a pixel lies on, and one fog read where that is lit. The first version
+  read at most 0.10 ms on RL Old Mac, against a budget of 0.3 ms at DPR 2. This one has not been read yet. The command: `pnpm perf:fx -- --breakdown
+  --maps=ein_qasab --presets=high --dpr=2 --configs= --probes=no-glitter,full "--views=ein_qasab:17,39,1;ein_qasab:16,42,2.5" --rounds=8 --pairs=12x20
+  --port=5231 --label=glint`. Read `paired` on `probe:no-glitter`: NEGATIVE is what the glint costs. `baseline` and `probe:full` should read about 0.
+- **WebGPU: not drawn, and named.** The node ground draws a wet map DRY (`GROUND_WET_TERM`, and `GROUND_GLITTER_TERM` for this one), so the water
+  itself has to be ported first (control C, the coverage, the ripples and their hash). After that the glint needs `glintAt` in the ripple nodes
+  and the shroud as a texture node. It no longer needs the sun's shadowed colour, so no lighting model of its own.
 
 ## The vehicle death-program warm-up (GH-2217)
 

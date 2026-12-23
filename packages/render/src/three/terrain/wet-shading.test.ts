@@ -10,7 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tileHash } from '../../tile-hash';
+import { VIEW_DIRECTION } from '../camera';
+import { buildShroudData } from '../shroud-texture';
 import {
+  GLINT_LINE_MAX_TILES,
+  RIPPLE_BAND_HALF_TILES,
+  glintAt,
+  glintBrightness,
+  glintDirection,
+  glitterSight,
   capOffset,
   edgeDistanceTiles,
   rimWeight,
@@ -251,5 +259,132 @@ describe('the ripples', () => {
     for (const pkg of ['render', 'app', 'sim', 'data']) walk(join(root, pkg, 'src'));
     // `mesh.ts` interpolates them from this file; none retypes one.
     expect(hits).toEqual([]);
+  });
+});
+
+describe('the glint on ripple rings (GH-1361 slice 2)', () => {
+  /** A lit direction for the maths, world (-1, 1) made unit; the last test here works out the game's own from the sun and the camera. */
+  const LIT: [number, number] = [-Math.SQRT1_2, Math.SQRT1_2];
+  // Ring 0 of cell (73, 68) at t = 5 s, worked out by `port.py`, written from the doc comments: its centre and its radius.
+  const [CX, CZ, R] = [36.670583778361326, 34.14884363980731, 0.057574136412392035];
+  /** The point at `deg` round that ring from the lit side, `r` tiles from its centre. */
+  const at = (deg: number, r: number): [number, number] => {
+    const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    return [CX + r * (LIT[0] * c - LIT[1] * s), CZ + r * (LIT[1] * c + LIT[0] * s)];
+  };
+
+  it('reads what an independent port reads: a dash on the lit side, a faint ring behind it, a line one width on screen', () => {
+    expect(glintAt(...at(0, R), 5, LIT)).toBeCloseTo(0.7116985307783114, 9);
+    expect(glintAt(...at(40, R), 5, LIT)).toBeCloseTo(0.4362806932497313, 9);
+    expect(glintAt(...at(180, R), 5, LIT), 'the far side is 0.15 of the dash').toBeCloseTo(0.1067547796167467, 9);
+    // Half the light 0.006 tiles off the edge close up, and 0.0099 tiles off it at zoom 1 (a pixel is 0.011 tiles at DPR 2).
+    expect(glintAt(...at(0, R + 0.006), 5, LIT)).toBeCloseTo(0.3558492653892552, 9);
+    expect(glintAt(...at(0, R + 0.0099), 5, LIT, 0.011)).toBeCloseTo(0.355849265388966, 9);
+    // Far out, where a pixel is wider than the line, it dims by its share of the pixel instead of breaking up.
+    expect(glintAt(...at(0, R), 5, LIT, 0.12)).toBeCloseTo(0.3558492653891557, 9);
+  });
+
+  it('still water without a ring under it has no light at all, at any zoom', () => {
+    expect(glintAt(...at(0, R + 0.05), 5, LIT)).toBe(0);
+    let lit = 0;
+    let onRing = 0;
+    for (const px of [0.004, 0.011]) {
+      for (let i = 0; i < 400; i++) {
+        for (let j = 0; j < 400; j++) {
+          const [x, z] = [30 + i * 0.01 + 0.0013, 34 + j * 0.01 + 0.0017];
+          if (glintAt(x, z, 7.3, LIT, px) <= 0) continue;
+          lit++;
+          // `rippleRaw` is the ring the water itself is bent by: no glint may stand where that is flat. Its band is 0.025 tiles wide
+          // to each side and the widest line is 0.03, so the water within 0.006 tiles is asked, not the point alone.
+          const near = [0, 0.006, -0.006].some((dx) => [0, 0.006, -0.006].some((dz) => Math.abs(rippleRaw(x + dx, z + dz, 7.3).swing) > 0));
+          if (near) onRing++;
+        }
+      }
+    }
+    expect(lit).toBeGreaterThan(1000);
+    expect(onRing).toBe(lit);
+    expect(GLINT_LINE_MAX_TILES).toBeLessThanOrEqual(RIPPLE_BAND_HALF_TILES + 0.0051);
+  });
+
+  it('brightness varies from ring to ring: 3 in 10 are dark, a bright one is rare, and the next birth draws again', () => {
+    expect(glintBrightness(0)).toBe(0);
+    expect(glintBrightness(0.3)).toBe(0);
+    expect(glintBrightness(0.65)).toBeCloseTo(0.25, 12);
+    expect(glintBrightness(1)).toBe(1);
+    // One ring over 60 lives, sampled at the same age: a dash somewhere round it each time, and not the same one twice.
+    const peaks: number[] = [];
+    for (let n = 0; n < 60; n++) {
+      let best = 0;
+      for (let deg = 0; deg < 360; deg += 5) best = Math.max(best, glintAt(...at(deg, R), 5 + n * 0.9, LIT));
+      peaks.push(best);
+    }
+    expect(peaks.filter((v) => v < 0.02).length).toBeGreaterThan(8);
+    expect(peaks.filter((v) => v > 0.4).length).toBeGreaterThan(5);
+    expect(new Set(peaks.filter((v) => v > 0.02).map((v) => v.toFixed(6))).size).toBeGreaterThan(30);
+  });
+
+  it('rises as the ring opens, never bright while it is too small to be a ring, and is gone when the ring is', () => {
+    // The same ring across its life: birth is at 5 - 0.47978 x 0.9 s.
+    const born = 5 - 0.47978447010326697 * 0.9;
+    const peak = (u: number): number => glintAt(...at(0, 0.12 * u), born + u * 0.9, LIT);
+    expect(peak(0.001)).toBeLessThan(0.01);
+    // At a tenth of its life the ring is 0.012 tiles across the radius, less than its own line at zoom 1: a bright one there is a dot.
+    expect(peak(0.1)).toBeLessThan(0.25 * peak(0.35));
+    expect(peak(0.35)).toBeGreaterThan(0.75);
+    expect(peak(0.6)).toBeLessThan(peak(0.35));
+    expect(peak(0.999)).toBeLessThan(0.01);
+  });
+
+  it('the lit side lies between the bright sky and the camera, and the dash turns with it', () => {
+    const cam: [number, number, number] = [VIEW_DIRECTION.x, VIEW_DIRECTION.y, VIEW_DIRECTION.z];
+    // The sun's (-0.406, 0.819, 0.406) as literals, and the camera's own direction, summed on the ground by hand.
+    const [hx, hz] = [-0.406 + cam[0], 0.406 + cam[2]];
+    const n = Math.hypot(hx, hz);
+    const got = glintDirection([-0.406, 0.819, 0.406], cam);
+    expect(got[0]).toBeCloseTo(hx / n, 12);
+    expect(got[1]).toBeCloseTo(hz / n, 12);
+    expect(Math.hypot(...got)).toBeCloseTo(1, 12);
+    expect(glintDirection([0, 1, 0], [0, 1, 0])).toEqual([0, 0]);
+    // The dash moves to the side the light is on.
+    expect(glintAt(...at(180, R), 5, [-LIT[0], -LIT[1]])).toBeCloseTo(0.7116985307783114, 9);
+  });
+
+  it('NEVER through the fog of war: over every tile not in sight, whatever its neighbours, the sight factor is exactly 0', () => {
+    const N = 12;
+    const at = (d: Uint8Array, u: number, v: number): number => {
+      // The GPU's bilinear, clamped fetch of the 2-texels-a-tile shroud at tile position (u, v), 0..1.
+      const [x, y] = [u * 2 - 0.5, v * 2 - 0.5];
+      const [x0, y0] = [Math.floor(x), Math.floor(y)];
+      const px = (i: number, j: number): number => d[Math.min(2 * N - 1, Math.max(0, j)) * 2 * N + Math.min(2 * N - 1, Math.max(0, i))] / 255;
+      const [fx, fy] = [x - x0, y - y0];
+      return (px(x0, y0) * (1 - fx) + px(x0 + 1, y0) * fx) * (1 - fy) + (px(x0, y0 + 1) * (1 - fx) + px(x0 + 1, y0 + 1) * fx) * fy;
+    };
+    let worst = 0;
+    let seen = 0;
+    // Eleven fogs: one lone explored tile in ground in sight (the worst case), then random fields of all three levels.
+    for (let f = 0; f < 11; f++) {
+      const fog = new Uint8Array(N * N).map((_, i) => (f === 0 ? (i === 6 * N + 6 ? 1 : 2) : tileHash(i, 900 + f) < 0.75 ? 2 : tileHash(i, 950 + f) < 0.7 ? 1 : 0));
+      const d = buildShroudData(fog, N, N);
+      for (let ty = 0; ty < N; ty++) {
+        for (let tx = 0; tx < N; tx++) {
+          for (let k = 0; k <= 8; k++) {
+            for (let l = 0; l <= 8; l++) {
+              const v = at(d, tx + k / 8, ty + l / 8);
+              if (fog[ty * N + tx] === 2) {
+                if (glitterSight(v) > 0) seen++;
+              } else {
+                worst = Math.max(worst, v);
+                expect(glitterSight(v), `fog ${f}, tile ${tx},${ty}`).toBe(0);
+              }
+            }
+          }
+        }
+      }
+    }
+    // Non-vacuous both ways: the worst dark tile comes close to the threshold, and ground in sight does glint.
+    expect(worst).toBeCloseTo(0.8765, 3);
+    expect(seen).toBeGreaterThan(1000);
+    expect(glitterSight(1)).toBe(1);
+    expect(glitterSight(128 / 255)).toBe(0);
   });
 });

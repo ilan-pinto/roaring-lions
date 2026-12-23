@@ -860,7 +860,10 @@ describe('BASELINES layerChecks', () => {
     // lit unit bodies at a readable size.
     expect(byLayer.get('unit-surface')?.sort()).toEqual(['kitted', 'vehicle']);
     // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it.
-    expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle']);
+    // Slice 2: the same layer hides the glint on the water's ripple rings, which only the one rain map shows.
+    expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle', 'wetland']);
+    // Ruling D9: the four rain layers had no gated frame before `wetland`.
+    for (const layer of ['wet', 'marsh', 'ripples', 'rain']) expect(byLayer.get(layer), layer).toEqual(['wetland']);
   });
 
   it('sets every floor strictly below the signal it was measured from, on both metrics', () => {
@@ -889,6 +892,14 @@ describe('BASELINES layerChecks', () => {
         // GH-2667: linux-x64-swiftshader, visual-scenes (2), bit-identical: ci.yml run 50131380431 job 154579389631 (dev 5433a1c12),
         // run 50158524347 job 154675015032 (dev a69318f8f) and run 50126730619 job 154563036730 (a PR merge ref); four more PR runs read the same.
         backdrop: { px: 230860, mean: 8.1488 },
+      },
+      wetland: {
+        // GH-1361 slice 2, 23 Dec 2026: relief-read-signal.ts --scenario=wetland, 3 fresh-page runs on linux SwiftShader, bit-identical.
+        glint: { px: 391, mean: 0.0317 },
+        wet: { px: 1309, mean: 0.6091 },
+        marsh: { px: 887, mean: 0.4191 },
+        ripples: { px: 373, mean: 0.0324 },
+        rain: { px: 12103, mean: 0.6885 },
       },
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.

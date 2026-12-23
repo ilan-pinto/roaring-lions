@@ -410,12 +410,13 @@ describe('--pairs, --probes, --configs (GH-871 cheap-wet follow-up)', () => {
   });
 
   it('every probe table entry is a distinct, nameable thing (literals for the shipped tiers)', () => {
-    expect(PROGRAM_PROBES.full).toEqual({ rim: 'gradient', ripples: true, roughness: 'full' });
-    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water' });
-    expect(PROGRAM_PROBES['off-rw']).toEqual({ rim: 'off', ripples: false, roughness: 'water' });
+    expect(PROGRAM_PROBES.full).toEqual({ rim: 'gradient', ripples: true, roughness: 'full', glitter: true });
+    expect(PROGRAM_PROBES['no-glitter']).toEqual({ rim: 'gradient', ripples: true, roughness: 'full', glitter: false });
+    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water', glitter: false });
+    expect(PROGRAM_PROBES['off-rw']).toEqual({ rim: 'off', ripples: false, roughness: 'water', glitter: false });
     // The probe that used to be called `lite` is not the shipped tier; it is named for what it is.
     expect(Object.keys(PROGRAM_PROBES)).not.toContain('lite');
-    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water' });
+    expect(PROGRAM_PROBES['mask-rw-rip']).toEqual({ rim: 'mask', ripples: true, roughness: 'water', glitter: false });
     const names = [...Object.keys(PROGRAM_PROBES), ...Object.keys(RAIN_PROBES), ...Object.keys(RAIN_SHADER_PROBES)];
     expect(new Set(names).size).toBe(names.length);
   });
