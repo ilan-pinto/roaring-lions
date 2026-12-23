@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": ["In large battles the game now does far less work to choose each unit's target."]
+}

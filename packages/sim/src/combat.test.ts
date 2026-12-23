@@ -182,6 +182,41 @@ describe('detection (GDD 5.1)', () => {
   });
 });
 
+// GH-3094: the target scan asks "has my side identified him" ahead of `engageable`, which asks it again. A second copy of
+// one rule, so its bound and its row are held together here: for either side, and with the other side's knowledge set the
+// opposite way. Riflemen only: an exemption for one kind of target would need its own case. Literals: 0.70 is 45875 in Q16.16.
+describe('the target scan and its filter agree on who is identified', () => {
+  interface Scan {
+    contact: Int32Array;
+    selectTarget(shooter: number, w: unknown): number;
+    engageable(shooter: number, w: unknown, t: number): boolean;
+  }
+  const CAPACITY = 16;
+  it.each([0, 1] as const)('a side-%i shooter takes the nearest man his OWN side holds at 0.70, and not a hair under', (side) => {
+    const sim = new Sim({ seed: 0x3094, width: 24, height: 16, capacity: CAPACITY });
+    const inf = sim.addUnitType(INF);
+    const other = side === 0 ? 1 : 0;
+    const near = sim.spawn(inf, other, fx.from(8.5), fx.from(8.5)); // 3 tiles off, scanned before the shooter
+    const shooter = sim.spawn(inf, side, fx.from(5.5), fx.from(8.5));
+    const far = sim.spawn(inf, other, fx.from(10.5), fx.from(8.5)); // 5 tiles off, scanned after both
+    const scan = sim as unknown as Scan;
+    const rifle = sim.unitTypes[inf].weapons[0];
+    const set = (id: number, mine: number, theirs: number): void => {
+      scan.contact[side * CAPACITY + id] = mine;
+      scan.contact[other * CAPACITY + id] = theirs;
+    };
+    set(far, 65536, 0);
+    for (const [held, seen] of [[0, false], [16384, false], [45874, false], [45875, true], [45876, true], [65536, true]] as const) {
+      set(near, held, seen ? 0 : 65536);
+      expect(scan.engageable(shooter, rifle, near), `the filter at ${held}`).toBe(seen);
+      expect(scan.selectTarget(shooter, rifle), `the scan at ${held}`).toBe(seen ? near : far);
+    }
+    set(near, 45874, 65536);
+    set(far, 45874, 65536);
+    expect(scan.selectTarget(shooter, rifle)).toBe(-1);
+  });
+});
+
 describe('hit chance (GDD 5.2)', () => {
   it('close stationary shots hit more often than long-range ones', () => {
     const hitRate = (rangeTiles: number): number => {

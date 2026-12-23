@@ -9234,6 +9234,7 @@ export class Sim {
    * in its own order, and the ONE copy of it: the scan, the ordered-focus
    * preference (GH-420, R-2) and stepFocus's reach test (R-3) all ask here,
    * so what a slot may shoot and what an order may prefer cannot drift.
+   * (The scan also asks the contact test itself first, for cost: GH-3094.)
    * Writes `engageDSq`, `engageOX` and `engageOY` when it returns true.
    * Penetration is NOT part of it:
    * the scan ranks an unhurtable target as a last resort rather than
@@ -9254,6 +9255,7 @@ export class Sim {
     // and taking it down is the only way to reach them. A tunnel is the same
     // idea a third time — the earth is in the way, and Yahalom is the way in.
     if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) return false;
+    // GH-3094: `selectTarget`'s scan asks this same test first, for cost. Change both together.
     if (this.contact[sSide * this.capacity + t] < IDENTIFIED_AT) return false;
     // A weapon that cannot elevate does not get to pick a target it could
     // never hit. Filtered here rather than at the hit roll so the shooter
@@ -9344,7 +9346,12 @@ export class Sim {
     // this weapon, 2 = none. Asked lazily, once, and only if a firepower-killed
     // hull turns up, so a scan with neither pays nothing.
     let structInReach = 0;
+    const known = this.side[shooter] * this.capacity;
     for (let t = 0; t < this.count; t++) {
+      // GH-3094: `engageable`'s own contact test, asked ahead of it for cost alone: it rejects most pairs of a scan that
+      // runs for every unit under every weapon. `engageable` still decides; this may only skip what it would refuse, so
+      // an exemption added to that test there has to come here too.
+      if (this.contact[known + t] < IDENTIFIED_AT) continue;
       if (!this.engageable(shooter, w, t)) continue;
       const dSq = this.engageDSq;
       // "Can this weapon hurt that?" — the real penetration chance against the
