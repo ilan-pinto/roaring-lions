@@ -139,7 +139,13 @@ LUG_DOWN_M = 0.012
 # ---- the atlas
 BODY_V = 0.75
 BLOCK_PX = 16
-TEXEL_BLOCKS = {"binos": (0, 0), "strap": (1, 0)}
+TEXEL_BLOCKS = {"binos": (0, 0), "strap": (1, 0), "grips": (2, 0)}
+#: No texel block is darker than this, linear luminance: the darkest real dielectrics are charcoal 0.02 and rubber 0.023
+#: (rts-art-direction, references/materials-and-lighting.md section 2). Read off the bake, the glasses came to 0.008, the
+#: strap to 0.006 and the grips (then on the Spike bake's dark panels) to 0.009 at the median: darker than anything real.
+#: A darker tone is scaled up to SWATCH_LUMA, its hue kept.
+SWATCH_LUMA_FLOOR = 0.02
+SWATCH_LUMA = 0.03
 
 
 def log(msg):
@@ -506,8 +512,13 @@ def extras(figures, Js, shells, body_mat, atlas_px):
     gun_tree, _gv = _tree([shells["at_fire"]["weapon"]])
     spike, legs, held = build_spike(body_mat)
     n_ref = paint_from_bake(spike, strip_frac)
-    for o in [*legs.values(), *(h[0] for h in held.values())]:
+    for o in legs.values():
         paint_from_bake(o, strip_frac)
+    for h in held.values():
+        # the grips are one texel block (polymer; the carbine's dark, lifted to SWATCH_LUMA), not the bake's dark panels
+        me_ = h[0].data
+        me_.attributes["rl_atlas"].data.foreach_set("value", [2] * len(me_.polygons))
+        _pin(h[0], "grips", atlas_px)
     tris = {"spike": len(spike.data.polygons) + sum(len(h[0].data.polygons) for h in held.values()), **{f"leg_{k}": len(o.data.polygons) for k, o in legs.items()}}
     sh = Vector(Jg["shoulder"]["R"]) + slot           # anatomical right: Blender -Y of his slot
     head = [o for r, o in shells["at_fire"].items() if r != "weapon"]
@@ -688,8 +699,17 @@ def compose_atlas(image, merged, atlas_px, tones):
     out[strip:, :] = bh                                   # Blender's rows run from the BOTTOM
     out[:strip, :] = np.array(olive + [1.0], np.float32)
     out[:strip, :strip] = sp
+    tones = dict(tones); tones.setdefault("grips", tones["strap"])
     for name, (cx, cy) in TEXEL_BLOCKS.items():
-        rgb = np.array(list(tones[name]) + [1.0], np.float32)
+        c = np.array(tones[name], np.float64)
+        lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+        Y = float(lin @ np.array([0.2126, 0.7152, 0.0722]))
+        if Y < SWATCH_LUMA_FLOOR:
+            lin = lin * (SWATCH_LUMA / max(Y, 1e-6))
+            lifted = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+            print(f"[at_team_gear] texel block {name}: sRGB {np.round(c * 255).astype(int).tolist()} (Y {Y:.4f}) lifted to {np.round(lifted * 255).astype(int).tolist()} (Y {SWATCH_LUMA})")
+            c = lifted
+        rgb = np.array(list(c) + [1.0], np.float32)
         top = body_h + cy * BLOCK_PX
         r0 = atlas_px - (top + BLOCK_PX); r1 = atlas_px - top
         out[r0:r1, strip + cx * BLOCK_PX:strip + (cx + 1) * BLOCK_PX] = rgb

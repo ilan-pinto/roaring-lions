@@ -480,6 +480,13 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   and CLU 0.091, tripod 0.084, against the old Meshy launcher's 0.074 (L* 32.8) and the band for olive drab paint,
   0.11 +- 0.03 (`rts-art-direction`, `references/materials-and-lighting.md` section 2). The glasses' texel block
   reads 0.008 (L* 6.8) now that it is drawn: not changed here.
+- **Round 6, `down` and the swatches (23 Dec).** `down` is the Rifle Squad's kneel with the hands to the head. The
+  launcher no longer rides the gunner's spine there: it stands on its tripod as the kneel has it, 550 mm forward of
+  the kneel's place, the least that keeps it out of both men and off the gunner's carbine. Each carbine takes its
+  shift per clip, not one for the three death clips: in `down` the gunner's is 7 mm from the Rifle Squad's
+  placement and the observer's 14 mm (the least that leaves none of it in his own head or torso). The glasses, the
+  strap and the CLU grips are texel blocks lifted to linear luminance 0.03 (they read 0.006 to 0.009; the floor is
+  0.02, charcoal, `rts-art-direction`), and `mesh_spike_atlas.test.ts` holds the floor.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
