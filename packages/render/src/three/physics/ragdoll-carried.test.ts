@@ -17,6 +17,7 @@ import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } fro
 import { TEXTURED_INFANTRY_TYPES } from '../units/textured-infantry';
 import { loadRapier, type Rapier } from './rapier';
 import { HANDOFF_MS, buildFigures, groundPatch, holdStanding, writePose } from './ragdoll-rig';
+import { settle } from './ragdoll-settle-lib';
 import { POSE_STRIDE, RagdollIncident } from './ragdoll-world';
 
 const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
@@ -32,10 +33,15 @@ const LEVEL_A_TILE = 0.2552;
 const MADE_LOWEST_M = -0.05;
 const FILE_LOWEST_M = -0.1;
 const TOP_M = 0.4;
+/** The rifles of a crew killed at its weapon: 315 and 319 read 24 Dec 2026, against 1596 with the standing launcher read as one. */
+const SET_TOP_MM = 600;
 
 /** The Rifle Squad whose f1 shoulders a tube 1.2 m long and 0.16 m across, three 0.6 m legs folded under it, a grip below, and a part
  *  folded away (scaled to nothing). */
 async function madeLauncher(): Promise<MeshUnitTemplate> {
+  return (await made()).t;
+}
+async function made(): Promise<{ t: MeshUnitTemplate; raw: THREE.Object3D }> {
   const gltf = await parseGlbHeadless(readFileSync(`${MESHES}inf_squad.glb`));
   gltf.scene.updateMatrixWorld(true);
   const spine = gltf.scene.getObjectByName('f1_spine')!;
@@ -71,7 +77,10 @@ async function madeLauncher(): Promise<MeshUnitTemplate> {
   part(0.5, 0.05, 5, mid);
   folded.scale.setScalar(0);
   const t = buildMeshUnitTemplate(gltf, 'kdf', 'made.glb', false, undefined, undefined, undefined, false);
-  return { ...t, deathByPosture: { carried: { fall: 'fall', wreck: 'wreck' }, standing: ['tube'] } };
+  return {
+    t: { ...t, deathByPosture: { deployed: { fall: 'fallAlt', wreck: 'wreckAlt' }, carried: { fall: 'fall', wreck: 'wreck' }, standing: ['tube'] } },
+    raw: gltf.scene,
+  };
 }
 
 /** The launcher's lowest and highest drawn point, each above the ground under it, metres. */
@@ -137,6 +146,19 @@ let R: Rapier;
 beforeAll(async () => {
   R = await loadRapier();
 }, 60_000);
+
+describe('the settle check of the shipped teams reads such a crew as the game kills it', () => {
+  it.each([7, 8])('entity %i: at the weapon it stands and is nobody\'s rifle, on the move it falls and is read', async (entityId) => {
+    const { t } = await made();
+    const { raw } = await made();
+    const die = (clip: 'idle' | 'kneel') => settle(R, t, 'made', raw, { entityId, clip, bearing: 0.7 });
+    const top = (s: ReturnType<typeof settle>): number => Math.max(...s.figures.map((f) => f.weaponTopMm ?? 0));
+    expect(die('idle').standing).toEqual([]);
+    const set = die('kneel');
+    expect(set.standing).toEqual(['tube']);
+    expect(top(set), 'the highest rifle, mm').toBeLessThan(SET_TOP_MM);
+  }, 60_000);
+});
 
 describe.each(LAUNCHERS)('%s, dropped by the man who carried it', (_what, lowest, make) => {
   it.each([['flat ground', 0], ['a slope of one level a tile', LEVEL_A_TILE]] as const)('comes to rest on %s', async (_g, slope) => {
