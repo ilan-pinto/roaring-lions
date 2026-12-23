@@ -18,6 +18,12 @@ describe('mission log (GH-417, L-6)', () => {
     ]);
   });
 
+  it('never counts the officer among the losses: he is wounded, and the report says so itself (GH-2847)', () => {
+    const log = newMissionLog();
+    for (const unit of ['officer_infantry', 'inf_squad']) logMissionEvent(log, { kind: 'unitLost', tick: 400, entity: 7, unit }, { ...ctx, officer: 'officer_infantry' });
+    expect(log.losses.map((x) => x.type)).toEqual(['inf_squad']);
+  });
+
   // GH-1380 (the PR 1648 review): a man taken out of play is not a loss. The runtime's `removed` carries an entity and a unit
   // id exactly as `unitLost` does, so only its KIND keeps it out of the debrief's losses. The `unitLost` beside it is the
   // control. Falsified: taking `removed` as a loss too in `logMissionEvent`.

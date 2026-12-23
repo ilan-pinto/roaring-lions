@@ -5,7 +5,7 @@ import { units } from '@lions/data';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
 import { sanitiseLedger } from './ledger-shape';
 import type { CampaignLedger, OfficerRecord } from './ledger-store';
-import { recordOfficer, withService } from './officer-record';
+import { garageOfficer, officerReport, recordOfficer, withService } from './officer-record';
 
 const MISSION = { id: 'qarn_hadid_2', ledger: { produces: ['roster.surviving_units'] } };
 const MAYA = { unit: 'officer_infantry' };
@@ -45,6 +45,36 @@ describe('what a won mission writes on an officer', () => {
   });
 });
 
+describe('what the debrief is told', () => {
+  const maya = { ...Object.values(units).find((u) => u.id === 'officer_infantry')!, name: 'Maya Pereg' };
+  const report = (missions: number, outcome = LIVED, mission = MISSION) => {
+    const before = missions === 0 ? {} : led({ id: 'officer_infantry', missions, out: 0 });
+    return officerReport(maya, mission, outcome, before, recordOfficer(before, mission, MAYA, outcome));
+  };
+  it('the count with this mission in it, and only the step this mission reached', () => {
+    expect(report(0)).toEqual({ type: 'officer_infantry', name: 'Maya', lived: true, missions: 1, reached: [] });
+    expect(report(2)).toMatchObject({ missions: 3, reached: [{ missions: 3 }] });
+    expect(report(3)).toMatchObject({ missions: 4, reached: [] });
+    expect(report(5)).toMatchObject({ missions: 6, reached: [{ missions: 6 }] });
+  });
+  it('one who fell has earned nothing by it', () => expect(report(2, FELL)).toMatchObject({ lived: false, missions: 2, reached: [] }));
+  it('nothing without an officer on the field, or on a mission that writes nothing', () => {
+    expect(report(2, NOBODY)).toBeNull();
+    expect(report(2, LIVED, { id: 'beit_sahwan_0_tutorial', ledger: { produces: [] } })).toBeNull();
+  });
+});
+
+describe('what the Garage is told', () => {
+  const of = (id: string, l: CampaignLedger) => garageOfficer(Object.values(units).find((u) => u.id === id)!, l);
+  it('his branch, his record and every step ahead of him; nothing for a unit', () => {
+    expect(of('officer_infantry', {})).toMatchObject({ branch: 'infantry', missions: 0, woundedIn: null, service: [{ missions: 3 }, { missions: 6 }] });
+    expect(of('officer_infantry', led({ id: 'officer_infantry', missions: 3, out: 1, wounded_in: 'q' }))).toMatchObject({ missions: 3, woundedIn: 'q' });
+    expect(of('officer_infantry', led({ id: 'officer_infantry', missions: 3, out: 0, wounded_in: 'q' }))?.woundedIn).toBeNull();
+    expect(of('officer_fires', {})?.service).toEqual([]);
+    expect(of('inf_squad', {})).toBeUndefined();
+  });
+});
+
 describe('what the next mission fields of it', () => {
   const roster = Object.values(units) as unknown as UnitTypeJson[];
   it('the sim gets Maya with a presence of 6 and a third rally after six missions, and every other type as it was', () => {
@@ -71,6 +101,6 @@ describe('the boot and the victory write (main.ts cannot be booted by a unit tes
   });
   it('only a victory records him, inside the one victory write', () => {
     expect(main).toMatch(/const updatedLedger = mev\.result === 'victory' && runtime \? recordOfficer\(settledLedger, mission, officer, runtime\.officerOutcome\(\)\) : settledLedger;/);
-    expect(main.split('settledLedger')).toHaveLength(4);
+    expect(main.split('settledLedger')).toHaveLength(5); // the fourth: the debrief's before and after (`officerReport`)
   });
 });

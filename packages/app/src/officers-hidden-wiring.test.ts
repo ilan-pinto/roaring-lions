@@ -19,7 +19,9 @@ describe('officers are hidden (GH-298 S9b)', () => {
   it('the switch is closed', () => expect(OFFICERS_OPEN).toBe(false));
 
   it('main.ts lists the KDF roster through `listedUnit` in the garage and the debrief, and never offers an officer in a dock', () => {
-    expect(main.filter((l) => l.includes('.filter((u) => listedUnit(u))'))).toHaveLength(2);
+    expect(main.filter((l) => l.includes('.filter((u) => listedUnit(u))'))).toHaveLength(1);
+    // GH-2847: the debrief's "can now be bought" never names an officer, open or closed: one just earned cannot be bought.
+    expect(main.filter((l) => l.includes('.filter((u) => listedUnit(u, false))'))).toHaveLength(1);
     const raw = main.filter((l) => /u\.faction === 'kdf' && u\.role !== 'wounded'/.test(l));
     expect(raw).toHaveLength(2); // the sandbox's dock and a mission's
     for (const l of raw) expect(l).toMatch(/sandboxDockIds\.has\(u\.id\)|!isOfficerUnit\(u\)/);
@@ -59,5 +61,36 @@ describe('the officer orders are wired for every battlefield (GH-2845)', () => {
     const down = order.indexOf('if (officerOrders.disarm()) return;');
     expect(down).toBeGreaterThan(0);
     expect(down).toBeLessThan(order.indexOf('formationArming.spend('));
+  });
+});
+
+/** GH-2847 (officers S11): the deploy row's pick, from the screen to the runtime, the save, the replay and the browser. */
+describe('the officer the player picks is the one who goes (GH-2847)', () => {
+  const src = main.join('\n');
+  const once = (needle: string): number => {
+    expect(src.split(needle), needle).toHaveLength(2);
+    return src.indexOf(needle);
+  };
+  it('the row is asked for only of officers a screen may list, and never for a save or a replay', () => {
+    once('.filter((u) => isOfficerUnit(u) && listedUnit(u))');
+    once('resolvedMission !== undefined && resumed === null && !replaying\n      ? officerRow({');
+  });
+  it('nobody is picked until the row is drawn', () => {
+    once('let officerPick: string | null = null;');
+    expect(src.split('officerPick = ')).toHaveLength(2);
+    once('officerPick = id;');
+  });
+  it('a recorded officer comes before the pick; the pick is remembered; both starts carry him', () => {
+    const sent = once('const officer = recordedOfficer ?? officerSent(officerPick);');
+    expect(sent).toBeLessThan(once('if (recordedOfficer === null && officer !== null) rememberOfficer(safeStorage(), officer.unit);'));
+    once('amendments: runAmendments, officer })');
+    once('...(officer !== null ? { officer } : {}),');
+  });
+  it('the art of everyone who could go is fetched with the force', () => {
+    once('withWoundedTypes(new Set([...missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), ...officerTypes]), woundsOf)');
+  });
+  it('the debrief is told who was sent, and the loss log leaves him out', () => {
+    once('officer: officer?.unit,');
+    once('mission, runtime.officerOutcome(), settledLedger, updatedLedger),');
   });
 });

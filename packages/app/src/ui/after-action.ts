@@ -16,6 +16,8 @@ import { causeSummary, causeText, type KillCause } from '../kill-cause';
 import type { LoggedLoss } from '../mission-log';
 import type { InvoiceLine } from './conduct-invoice';
 import type { GroundPin } from './ground-view';
+import type { OfficerReport } from '../officer-record';
+import { stepText } from './officer-text';
 
 /** Losses closer than this, in tiles, share one pin on the ground. */
 export const PIN_MERGE_TILES = 2;
@@ -101,6 +103,8 @@ export interface AfterActionInputs {
   /** GH-1395 slice 2: the challenge rung, already worded by the lazy challenge code (`challengeRung`); present only on a
    *  run played with amendments on. Drawn after the three stars, on a win only. Not a star (D2). */
   challenge?: ChallengeRung | null;
+  /** GH-2847: the officer who was sent in (`officerReport`); absent when none was. */
+  officer?: OfficerReport | null;
 }
 
 /** One Roar-coin payout as the report words it. A function, never a table resolved at
@@ -277,6 +281,11 @@ export function afterAction(i: AfterActionInputs): AfterAction {
         : causes.every((c) => c === undefined) ? undefined : causeSummary(causes, i.typeName);
     poor.push({ mark: `−${n}`, tone: 'bad', text: t('aar.poor.lostFresh', { type: i.typeName(type), n }), ...(sub !== undefined ? { sub } : {}) });
   }
+  // GH-2847: a wounded officer, once: he is no lost crew (`mission-log.ts` leaves him out). Not when the win was not kept
+  // (KS-12): then his wound was not written either.
+  if (i.officer && !i.officer.lived && !(won && i.unsaved)) {
+    poor.push({ mark: '', tone: 'bad', text: t(won ? 'aar.officer.fell' : 'aar.officer.fellLost', { name: i.officer.name }), person: { type: i.officer.type, lost: true } });
+  }
   if (won) {
     for (const o of i.objectives.filter((x) => !x.primary && x.status !== 'complete')) {
       poor.push({ mark: o.carries ? '★★★' : '—', tone: 'bad', text: t('aar.poor.missed', { text: o.text }) });
@@ -308,6 +317,11 @@ export function afterAction(i: AfterActionInputs): AfterAction {
         changed.push({ mark: `+${a.coins}`, tone: 'commend', text: coinAwardText(a) });
       }
       changed.push({ mark: '', tone: 'plain', text: t('debrief.coins.total', { n: i.coins.balance }), sub: t('debrief.coins.totalSub') });
+    }
+    if (i.officer?.lived) {
+      const { name, missions, reached, type } = i.officer;
+      const sub = reached.map((s) => t('aar.officer.step', { step: stepText(s) })).join(' ');
+      changed.push({ mark: '', tone: 'commend', text: t('aar.officer.lived', { name, n: missions }), ...(sub === '' ? {} : { sub }), person: { type, lost: false } });
     }
     for (const p of i.promotions) {
       changed.push({

@@ -20,7 +20,8 @@ import {
 import { stallHintLine, stallStart, stallStep, tickIsActive } from './ui/stall-hint';
 import { nameKind, type NamesJson } from './names';
 import { applyRosterCarryover } from './roster-carryover';
-import { recordOfficer, withService } from './officer-record';
+import { garageOfficer, officerReport, recordOfficer, withService } from './officer-record';
+import { lastOfficer, officerRow, officerSent, rememberOfficer } from './officer-choice';
 import { attachedFor } from './attached-force';
 import { logDestroyed, logMissionEvent, logWoundEvacuated, newMissionLog, type MissionLog } from './mission-log';
 import { lostRecordFor, predecessorOf } from './roster-lost';
@@ -1300,7 +1301,7 @@ async function main(): Promise<void> {
     const garageUnits = (bought: ReadonlySet<string>): BrigadeUnit[] =>
       Object.values(units)
         // GH-707 P2: `wounded_kdf` is faction kdf and costs nothing, but it is a casualty the sim
-        // makes, not a unit anyone buys, fields or upgrades: not in the garage. Nor is an officer yet (GH-298).
+        // makes, not a unit anyone buys, fields or upgrades: not in the garage. Nor is an officer while `OFFICERS_OPEN` is false (GH-298).
         .filter((u) => listedUnit(u))
         .map((u) => ({
           id: u.id,
@@ -1309,6 +1310,7 @@ async function main(): Promise<void> {
           unlock: kdfUnlockGate(u, bought),
           ...kdfBrigadeTraits(u),
           upgrades: 'upgrades' in u ? u.upgrades : undefined,
+          officer: garageOfficer(u, ledgerStore.readLedger()),
         }));
     const kdfUnits = garageUnits(boughtUnits);
     // Loaded once: the set of ids never changes, whatever is bought.
@@ -3014,8 +3016,22 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // the 1 Hz sweep. A versus room does the same since wounds opened to versus
   // (the lead, 23 Oct 2026).
   const woundsOf = units as Readonly<Record<string, { hull?: { wounds?: { type: string } } } | undefined>>;
+  // GH-2847 (officers S11): who may go into this mission's officer slot; null for a mission without one, and while `OFFICERS_OPEN` is
+  // false (`listedUnit`). Not for a resumed run or a replay: their officer is in the save or the recording.
+  const officerView =
+    resolvedMission !== undefined && resumed === null && !replaying
+      ? officerRow({
+          mission: resolvedMission,
+          ledger,
+          officers: Object.values(units).filter((u) => isOfficerUnit(u) && listedUnit(u)).map((u) => ({ id: u.id, name: localizedUnit(u).name, unlock: kdfUnlockGate(u, boughtUnits) })),
+          last: lastOfficer(safeStorage()),
+        })
+      : null;
+  // The pick is made after the art is fetched, so every officer who could go is fetched with the force.
+  const recordedOfficer = replay !== undefined ? replay.inputs.officer : (resumed?.inputs.officer ?? null);
+  const officerTypes = recordedOfficer !== null ? [recordedOfficer.unit] : (officerView?.options ?? []).filter((x) => x.woundedIn === null).map((x) => x.id);
   const meshRoster = mission
-    ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
+    ? withWoundedTypes(new Set([...missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), ...officerTypes]), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
       ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
@@ -3335,6 +3351,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // tutorial and a campaign that has no roster yet -- and `deployedLedger`
   // then hands the runtime the original ledger object itself.
   let deploySelection: DeploySelection | null = replay !== undefined ? replay.inputs.deploy : resumed?.inputs.deploy == null ? null : { chosen: new Set(resumed.inputs.deploy) };
+  // GH-2847: the officer the deploy screen has picked. Null until its row is drawn, so nobody goes who was not shown.
+  let officerPick: string | null = null;
   // Up before the canvas exists, so the player never sees the terrain draw
   // itself in or the units stand around as procedural boxes waiting for their
   // sheets. It comes down once the art gate below has settled.
@@ -3371,6 +3389,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           // From the RESOLVED force, the array `loanedForce` indexes (GH-183).
           attached: attachedFor(m.starting_force ?? [], loanedForce, unitName),
           unitName,
+          ...(officerView === null
+            ? {}
+            : {
+                officer: {
+                  view: officerView,
+                  missionName: (id: string) => (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name,
+                  onChange: (id: string | null) => {
+                    officerPick = id;
+                  },
+                },
+              }),
         };
       })()
     : undefined;
@@ -3648,9 +3677,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // name (CR9). A feed line already posted, and the chat's mute button until the chat opens or the inbox changes, keep the fallback they drew.
   if (chatFilterLoad !== null) await rk().untilLoadedOrAborted(chatFilterLoad, req.signal);
   if (req.signal.aborted) abandon('left while the chat filter loaded');
-  // GH-298 (officers S7): the officer this run was sent in with. The deploy screen offers none yet (officers S11), so today only
-  // a save or a replay can carry one, and the runtime it is restored onto must be built with him.
-  const officer = replay !== undefined ? replay.inputs.officer : (resumed?.inputs.officer ?? null);
+  // GH-298 (officers S7): the officer this run was sent in with: the deploy screen's pick (GH-2847), or the one a save or a replay
+  // carries, because the runtime it is restored onto must be built with him.
+  const officer = recordedOfficer ?? officerSent(officerPick);
+  if (recordedOfficer === null && officer !== null) rememberOfficer(safeStorage(), officer.unit);
   if (resolvedMission) {
     try {
       // One ledger for the runtime and the loadout (GH-254), so the roster
@@ -3737,6 +3767,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         deploy: picks === null ? null : [...picks.chosen],
         // GH-1395 slice 2 (D10): the replay rebuilds the amended mission, not the plain one under its name.
         ...(runAmendments.length > 0 ? { amendments: [...runAmendments] } : {}),
+        // GH-2847: without him a bug note's replay would fight the same battle one body short.
+        ...(officer !== null ? { officer } : {}),
       });
       // Read after `startMission` has spawned the force: living side-0 units
       // by type, and how many the placements drew from the roster (R-3, R-4).
@@ -7022,6 +7054,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           rosterOf: (id) => runtime?.rosterEntryOf(id),
           causeOf: (id) => causeOfLost.get(id),
           zone: (id) => map.zones[id],
+          officer: officer?.unit,
         });
         if (tut) tut = advance(tut, { kind: 'mission', event: mev }, performance.now());
         if (mev.kind === 'built' && isOwnSide(mev.side, me)) tutDeployed++;
@@ -7227,7 +7260,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // treatment -- the sim never reads it either (`grade.ts`).
             const kdfUnits = Object.values(units)
               // GH-707 P2: not the wounded -- a casualty is never "newly unlocked" -- nor an officer nobody can send in yet (GH-298).
-              .filter((u) => listedUnit(u))
+              // Never an officer (`false`): the line says "can now be bought", and one the campaign has just earned cannot be.
+              .filter((u) => listedUnit(u, false))
               .map((u) => ({
                 id: u.id,
                 name: localizedUnit(u).name ?? u.id,
@@ -7285,6 +7319,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                   })
                 : [];
             const typeName = (id: string): string => textUnitName(id);
+            const officerUnit = officer === null ? undefined : Object.values(units).find((u) => u.id === officer.unit);
             // GH-417 (H5): the after-action report. Its words are
             // `after-action.ts`'s; the log is what this run remembered.
             const report = afterAction({
@@ -7327,6 +7362,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               typeName,
               // GH-1395 slice 2: the challenge rung, on a win played with amendments on; worded in the lazy chunk.
               challenge: mev.result === 'victory' ? posture.victoryRung(mission, runAmendments, challengeMark, runtime, mev) : null,
+              officer: officerUnit === undefined ? null : officerReport({ ...officerUnit, name: localizedUnit(officerUnit).name }, mission, runtime.officerOutcome(), settledLedger, updatedLedger),
             });
             // GH-1394 slice 2 (D11): one line suggesting Easier on a lost campaign mission, never a change.
             const suggestion = posture.defeatSuggestion(mev.result, mission, ledger);

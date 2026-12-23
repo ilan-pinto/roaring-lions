@@ -29,6 +29,7 @@ import type { GlanceRow } from './briefing-glance';
 import type { GroundMark } from './ground-marks';
 import { groundView, type GroundView } from './ground-view';
 import { forceBar, type AttachedUnit, type ForceBar } from './force-bar';
+import type { OfficerChoice } from './officer-row';
 import { briefingVideo as makeBriefingVideo } from './briefing-video';
 import { backdropPlan } from './cinematics-model';
 import { prefersReducedMotion, prefersSaveData } from './motion';
@@ -362,6 +363,8 @@ export interface FieldOrder {
   attached: readonly AttachedUnit[];
   /** A unit type's display name. */
   unitName?: (type: string) => string;
+  /** GH-2847: the officer slot, on a mission that has one. */
+  officer?: OfficerChoice;
 }
 
 export interface LoadingScreen {
@@ -972,6 +975,7 @@ export function showLoading(
       deploy,
       back,
       unitName: field.unitName,
+      officer: field.officer,
       onChange: (sel) => force?.onChange(sel),
     });
     box.append(head, left, side, bar.el);

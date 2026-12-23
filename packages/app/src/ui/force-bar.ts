@@ -21,6 +21,7 @@ import { t } from '../i18n/t';
 import type { DeployEntry, DeployRosterView } from './deploy-roster';
 import { defaultSelection, isComplete, toggleEntry, type DeploySelection } from './deploy-select';
 import { deployLockReason } from './deploy-reason';
+import { officerRowEl, type OfficerChoice } from './officer-row';
 import { unitIcon } from './portrait';
 import { veteranEffect } from './veteran-effect';
 import { woundRecordText } from './service-record';
@@ -88,6 +89,8 @@ export function forceBar(opts: {
   back?: HTMLButtonElement | null;
   /** A unit type's display name, for a demanded place the pool cannot fill. */
   unitName?: (type: string) => string;
+  /** GH-2847: the mission's officer slot, when it has one and there is an officer to offer. */
+  officer?: OfficerChoice;
   onChange(sel: DeploySelection): void;
 }): ForceBar {
   const { view } = opts;
@@ -120,6 +123,7 @@ export function forceBar(opts: {
   why.hidden = true;
   opts.deploy.setAttribute('aria-describedby', why.id);
   go.appendChild(why);
+  if (opts.officer) bar.appendChild(officerRowEl(opts.officer));
   bar.append(head, slots, go);
 
   let bench: HTMLElement | null = null;

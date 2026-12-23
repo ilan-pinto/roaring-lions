@@ -288,3 +288,29 @@ describe('promotionsBetween', () => {
     expect(promotionsBetween(before, after)).toEqual([{ name: 'Tzur', type: 'inf_squad', from: 2, to: 3 }]);
   });
 });
+
+describe('the officer who was sent in (GH-2847)', () => {
+  const MAYA = { type: 'officer_infantry', name: 'Maya', lived: true, missions: 3, reached: [{ missions: 3, patch: { 'aura.area[0].radius': 1 } }] };
+  /** His rows, with the column each stands in. */
+  const rows = (over: Partial<AfterActionInputs>): unknown[] => {
+    const a = afterAction(wh5(over));
+    return (['well', 'poor', 'changed'] as const).flatMap((c) => a[c].filter((x) => x.person?.type === 'officer_infantry').map((x) => [c, x.text, x.sub ?? null, x.person?.lost]));
+  };
+  const fell = { ...MAYA, lived: false, reached: [] };
+  it('won and lived: the count, and the step it reached', () => {
+    expect(rows({ officer: MAYA })).toEqual([['changed', 'Maya came through. 3 missions.', 'From the next mission: command radius +1 tile.', false]]);
+    expect(rows({ officer: { ...MAYA, missions: 1, reached: [] } })).toEqual([['changed', 'Maya came through. 1 mission.', null, false]]);
+  });
+  it('won and fell: wounded, and what it costs', () => {
+    expect(rows({ officer: fell })).toEqual([['poor', 'Maya was wounded and sits out the next mission.', null, true]]);
+  });
+  it('lost and fell: nothing is recorded, and it says so; lost and lived: no row', () => {
+    expect(rows({ result: 'defeat', officer: fell })).toEqual([['poor', 'Maya was wounded, but a lost mission records nothing: fit for the next try.', null, true]]);
+    expect(rows({ result: 'defeat', officer: MAYA })).toEqual([]);
+  });
+  it('a win that could not be saved claims nothing about him, either way', () => {
+    expect(rows({ unsaved: true, officer: MAYA })).toEqual([]);
+    expect(rows({ unsaved: true, officer: fell })).toEqual([]);
+  });
+  it('nobody sent: no row', () => expect(rows({ officer: null })).toEqual([]));
+});

@@ -4,9 +4,10 @@
  *
  * Victory only, and that is the CALLER's rule, as it is `applyRosterCarryover`'s: a defeat writes nothing at all.
  */
-import { applyService } from '@lions/data';
+import { applyService, serviceReached, type ServiceStep } from '@lions/data';
 import type { MissionOfficer } from '@lions/sim';
 import type { CampaignLedger, OfficerRecord } from './ledger-store';
+import type { GarageOfficer } from './ui/garage-officer';
 
 /** The missions officer `id` has been fielded in and survived. */
 export const officerService = (ledger: CampaignLedger, id: string): number => ledger['roster.officers']?.find((r) => r.id === id)?.missions ?? 0;
@@ -47,4 +48,43 @@ export function recordOfficer(
     else after[at] = now;
   }
   return changed ? { ...ledger, 'roster.officers': after } : ledger;
+}
+
+/** What the debrief says about the officer who was sent in. */
+export interface OfficerReport {
+  readonly type: string;
+  /** The first name, as the HUD card and the deploy row use it. */
+  readonly name: string;
+  readonly lived: boolean;
+  /** His missions, this one counted. */
+  readonly missions: number;
+  /** The steps of service this mission reached. */
+  readonly reached: readonly ServiceStep[];
+}
+
+/** `before` and `after` are the ledgers on either side of `recordOfficer`. Null when no officer took the field, and on a mission that
+ *  writes nothing to the ledger: neither has anything to say. */
+export function officerReport(
+  unit: { readonly id: string; readonly name: string },
+  mission: { readonly ledger: { readonly produces: readonly unknown[] } },
+  outcome: { readonly fielded: boolean; readonly alive: boolean },
+  before: CampaignLedger,
+  after: CampaignLedger
+): OfficerReport | null {
+  if (!outcome.fielded || mission.ledger.produces.length === 0) return null;
+  const was = officerService(before, unit.id);
+  const missions = officerService(after, unit.id);
+  return { type: unit.id, name: unit.name.split(' ')[0], lived: outcome.alive, missions, reached: serviceReached(unit, missions).filter((s) => s.missions > was) };
+}
+
+/** The Garage's view of an officer: his branch, his record in this campaign and what service gives him. Undefined for a unit. */
+export function garageOfficer(u: { readonly id: string }, ledger: CampaignLedger): GarageOfficer | undefined {
+  if (!('officer' in u)) return undefined;
+  const r = ledger['roster.officers']?.find((x) => x.id === u.id);
+  return {
+    branch: (u.officer as { branch: string }).branch,
+    missions: r?.missions ?? 0,
+    woundedIn: r?.out === 1 ? (r.wounded_in ?? '') : null,
+    service: serviceReached(u, Infinity),
+  };
 }

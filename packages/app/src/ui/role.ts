@@ -71,7 +71,7 @@ export function roleBucket(type: {
  * computes has one small, direct test, separate from whether the DOM element
  * that answer gets written to actually renders it.
  */
-export function bucketVisible(unitBucket: RoleBucket, selected: RoleBucket | 'all'): boolean {
+export function bucketVisible<B extends string = RoleBucket>(unitBucket: B, selected: B | 'all'): boolean {
   return selected === 'all' || unitBucket === selected;
 }
 

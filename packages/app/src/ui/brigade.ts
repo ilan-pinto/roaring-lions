@@ -71,6 +71,8 @@ import { flash, prefersReducedMotion } from './motion';
 import { routes } from '../shell/links';
 import { footBack, footLink, screenFoot } from './foot';
 import type { Disposer } from '../shell/router';
+import { officerPanel, officerState, type GarageOfficer } from './garage-officer';
+import { officerTitle } from './officer-text';
 import { bucketVisible, roleBadgeSvg, roleBucket, roleLabel, type RoleBucket } from './role';
 import { showStores, type CoinAsk, type StoresShelf, type StoresWallet } from './stores';
 import { blockText, creditBlock, netText, type SpendGate } from './spend-gate';
@@ -106,6 +108,8 @@ export interface BrigadeUnit {
    *  as what the type could become once it is unlocked -- tier 1 of every track
    *  expanded, its price and benefits shown, no Buy anywhere on it. */
   upgrades?: UpgradeTracks;
+  /** GH-2847: a field commander. He stands in a section of his own after the units, under no role tab. */
+  officer?: GarageOfficer;
 }
 
 /** The account as a purchase or a reset left it, which is what the caller
@@ -664,6 +668,8 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
   function classify(): Row[] {
     const out = state.units.map((u) => classifyRow(u, opts.ledger, opts.missionName));
     out.sort((a, b2) => {
+      // GH-2847: the officers after every unit, in the data's order, open or not.
+      if (a.u.officer !== undefined || b2.u.officer !== undefined) return (a.u.officer === undefined ? 0 : 1) - (b2.u.officer === undefined ? 0 : 1);
       if (a.locked !== b2.locked) return a.locked ? 1 : -1;
       if (!a.locked || !b2.locked) return 0; // both available: stable, preserves input order
       const [rankA, valA] = bindingGate(a.unlock, opts.ledger);
@@ -862,14 +868,17 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
   let panel: StatPanel | null = null;
 
   // --- the rail -------------------------------------------------------------
-  const present = new Set(rows.map((r) => roleBucket(r.u)));
-  const buckets: readonly (RoleBucket | 'all')[] = ['all', ...BUCKET_ORDER.filter((b) => present.has(b))];
-  let bucket: RoleBucket | 'all' = 'all';
+  /** The tab a unit stands under: an officer's own, else its role's. */
+  type Bucket = RoleBucket | 'officers';
+  const bucketOf = (u: BrigadeUnit): Bucket => (u.officer !== undefined ? 'officers' : roleBucket(u));
+  const present = new Set(rows.map((r) => bucketOf(r.u)));
+  const buckets: readonly (Bucket | 'all')[] = ['all', ...BUCKET_ORDER.filter((b) => present.has(b)), ...(present.has('officers') ? (['officers'] as const) : [])];
+  let bucket: Bucket | 'all' = 'all';
   let selectedId: string = retainSelection('', rows.map((r) => r.u.id));
 
   const tabs = el('div', 'rl-garage__tabs');
   tabs.setAttribute('role', 'tablist');
-  const tabEls = new Map<RoleBucket | 'all', HTMLButtonElement>();
+  const tabEls = new Map<Bucket | 'all', HTMLButtonElement>();
   for (const b of buckets) {
     const tab = document.createElement('button');
     tab.type = 'button';
@@ -954,19 +963,27 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
       const merged: UpgradableUnit = { ...opts.baseOf(row.u.id), id: row.u.id, upgrades: row.u.upgrades };
       return { row, kit: kitSummary(merged, ownedTiers(row.u, state.owned), picksOf(row.u.id)) };
     });
-    for (const { row, kit } of sortKit ? sortByKit(drawn, (d) => d.kit.level) : drawn) {
+    const ofUnits = drawn.filter((d) => d.row.u.officer === undefined);
+    const ofOfficers = drawn.filter((d) => d.row.u.officer !== undefined);
+    for (const { row, kit } of [...(sortKit ? sortByKit(ofUnits, (d) => d.kit.level) : ofUnits), ...ofOfficers]) {
       const { u } = row;
+      if (row === ofOfficers[0]?.row) {
+        const section = el('div', 'rl-garage__cards-head', t('garage.bucket.officers'));
+        section.setAttribute('role', 'presentation');
+        cards.appendChild(section);
+      }
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'rl-garage__card';
       card.dataset.unit = u.id;
       card.dataset.locked = row.locked ? '1' : '0';
-      card.dataset.bucket = roleBucket(u);
+      card.dataset.bucket = bucketOf(u);
       card.dataset.focusKey = `card:${u.id}`;
       card.setAttribute('role', 'option');
 
       const status = cardStatus({ locked: row.locked, bought: u.unlock?.bought === true, maxed: kit.maxed });
-      card.dataset.status = status;
+      const shown = u.officer === undefined ? status : officerState(u.officer, { locked: row.locked, bought: u.unlock?.bought === true });
+      card.dataset.status = shown;
       card.dataset.kit = String(kit.level);
 
       const src = opts.portrait?.(u.id) ?? null;
@@ -1019,7 +1036,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
         el(
           'div',
           'rl-garage__card-chip',
-          row.locked ? t('garage.chip.locked', { why: row.short }) : t(`garage.chip.${status}`)
+          row.locked ? t('garage.chip.locked', { why: row.short }) : t(`garage.chip.${shown}`)
         )
       );
       if (row.locked) card.title = row.reason;
@@ -1256,8 +1273,10 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     for (const row of rows) {
       const card = cardEls.get(row.u.id);
       if (card === undefined) continue;
-      card.hidden = !bucketVisible(roleBucket(row.u), bucket);
+      card.hidden = !bucketVisible(bucketOf(row.u), bucket);
     }
+    const section = cards.querySelector<HTMLElement>('.rl-garage__cards-head');
+    if (section !== null) section.hidden = !bucketVisible('officers', bucket);
     // Controller ruling (T9): a filter change can hide the card the roving
     // tab stop was on, and a stop Tab can no longer reach is worse than one
     // on the wrong unit -- every tab change resets it.
@@ -1508,7 +1527,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     }
 
     bay.appendChild(el('h2', 'rl-garage__name', u.name));
-    bay.appendChild(el('div', 'rl-garage__role', roleLabel(u.role)));
+    bay.appendChild(el('div', 'rl-garage__role', u.officer === undefined ? roleLabel(u.role) : officerTitle(u.officer.branch)));
     if (isSpecialForces(u)) bay.appendChild(specialTag('rl-garage__tag'));
 
     // The stat panel -- base, kit and (while a rung is hovered) preview, all
@@ -1561,6 +1580,11 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
           bay.appendChild(el('div', 'rl-garage__short', t('garage.buy.short', { n: price - credits })));
         }
       }
+    }
+
+    // GH-2847: an officer has no tracks; the board says who he is and what his service has earned.
+    if (u.officer !== undefined) {
+      board.appendChild(officerPanel(u.officer, { locked: row.locked, bought: u.unlock?.bought === true, missionName: opts.missionName }));
     }
 
     // --- the tracks ---

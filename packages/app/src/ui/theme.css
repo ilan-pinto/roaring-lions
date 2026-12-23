@@ -7234,6 +7234,36 @@ fieldset.rl-sandbox__sides {
   letter-spacing: var(--track-label);
   text-transform: uppercase;
 }
+.rl-garage__card[data-status='wounded'] .rl-garage__card-chip {
+  color: var(--warn);
+}
+/* GH-2847: the officers' own part of the rail, and what the board says about one. */
+.rl-garage__cards-head {
+  margin-top: var(--s2);
+  font: 600 var(--t-s) var(--font-body);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--ink-label);
+}
+.rl-garage__cards-head[hidden] {
+  display: none;
+}
+.rl-garage__officer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.rl-garage__officer p {
+  margin: 0;
+  font-size: var(--t-body);
+  color: var(--ink-dim);
+}
+.rl-garage__officer .rl-garage__officer-service {
+  color: var(--ink);
+}
+.rl-garage__officer .rl-garage__officer-wound {
+  color: var(--warn);
+}
 /* The kit, where a type has any, sits at the card's far edge; a kitted card
    also takes a steel edge (§3.1) so the rail reads "kitted" at a glance. */
 .rl-garage__card-kit {
@@ -10283,6 +10313,78 @@ fieldset.rl-versus__maps {
 }
 .rl-force__bench-close {
   margin-top: var(--s2);
+}
+/* GH-2847: the officer slot, a row of its own over the force (ui/officer-row.ts). It wraps rather than scrolls: five short
+   buttons at most. */
+.rl-officer-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.rl-officer-row__title {
+  width: 10rem;
+  margin: 0;
+  font: 600 var(--t-s) var(--font-body);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--ink-label);
+}
+.rl-officer-row__opt {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 18rem;
+  min-height: 3rem;
+  padding: var(--s1) var(--s3) var(--s1) var(--s1);
+  font: inherit;
+  text-align: start;
+  color: var(--ink);
+  background: var(--well);
+  border: 1px solid var(--panel-frame);
+  cursor: pointer;
+}
+.rl-officer-row__opt:hover,
+.rl-officer-row__opt:focus-visible {
+  border-color: var(--ink-mute);
+}
+.rl-officer-row__opt[aria-pressed='true'] {
+  border-color: var(--commend);
+  background: color-mix(in srgb, var(--commend) 14%, var(--well));
+}
+.rl-officer-row__opt[aria-disabled='true'] {
+  cursor: default;
+  border-color: var(--panel-frame);
+}
+.rl-officer-row__opt[aria-disabled='true'] .rl-officer-row__name {
+  color: var(--ink-mute);
+}
+.rl-officer-row__pic {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  object-fit: cover;
+  object-position: 50% 25%;
+}
+.rl-officer-row__opt[aria-disabled='true'] .rl-officer-row__pic {
+  filter: grayscale(1) brightness(0.6);
+}
+.rl-officer-row__body {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: var(--s2);
+}
+.rl-officer-row__name {
+  font: 800 var(--t-strip) / 1.1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rl-officer-row__sub,
+.rl-officer-row__note {
+  margin: 0;
+  font: var(--t-body) / 1.3 var(--font-body);
+  color: var(--ink-dim);
 }
 
 /* ====================================================================== */

@@ -63,6 +63,8 @@ export interface LogContext {
   causeOf?(entity: number): KillCause | undefined;
   /** A zone's rect `[x, y, w, h]`, if the map declares it. */
   zone(id: string): readonly number[] | undefined;
+  /** The type id of the officer who was sent in, if any. */
+  officer?: string;
 }
 
 /** One `MissionEvent`, remembered if the report needs it. */
@@ -76,6 +78,8 @@ export function logMissionEvent(
   ctx: LogContext
 ): void {
   if (ev.kind === 'unitLost' && 'entity' in ev && 'unit' in ev) {
+    // GH-2847: an officer is wounded, never lost: the report has a line of its own for him (`OfficerReport`).
+    if (ev.unit === ctx.officer) return;
     const p = ctx.positionOf(ev.entity);
     const r = ctx.rosterOf(ev.entity);
     const cause = ctx.causeOf?.(ev.entity);

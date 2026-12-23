@@ -16,6 +16,7 @@
  * own hash agrees.
  */
 import { BRANCHES_OPEN } from '@lions/data';
+import type { MissionOfficer } from '@lions/sim';
 
 export const COMMANDS_MAX_BYTES = 64 * 1024;
 export const START_MAX_BYTES = 32 * 1024;
@@ -40,6 +41,8 @@ export interface ReplayStart {
   /** GH-1395 slice 2 (D10): the amendments to the orders the run was started with; absent for an unamended run. A replay
    *  without them would rebuild the plain mission under the amended run's name. */
   amendments?: readonly string[];
+  /** GH-2847: the officer sent in; absent when none was. */
+  officer?: MissionOfficer;
 }
 
 /** GH-1384: the start's `picks` field, spread into the start the battlefield begins. Only once branching is open: while
