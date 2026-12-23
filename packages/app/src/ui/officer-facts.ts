@@ -3,7 +3,7 @@
 // Who stands under an officer's presence is worked out here from the type's own `aura` and the positions, by
 // `stepUnitAuras`' rule: the sim publishes what a unit RECEIVES (`state.auraSuppDecay` and its neighbours), never from
 // whom. `officer-facts.test.ts` holds the two together: a unit this file calls covered is one the sim has written to.
-import { DOMAIN_FOOT, DOMAIN_VEHICLE, WOUND_NONE, fx, type Sim } from '@lions/sim';
+import { DOMAIN_FOOT, DOMAIN_VEHICLE, WEAPON_CLASS, WOUND_NONE, fx, type Sim } from '@lions/sim';
 import type { OfficerBranch, OfficerChipFacts, OfficerFacts, OfficerOrderFacts, OfficerOrderId } from './officer-card';
 import { OFFICER_ORDER_IDS } from './officer-card';
 
@@ -120,13 +120,21 @@ export function officerCovers(sim: Sim, o: number, i: number): boolean {
   );
 }
 
-/** Does observer `o` see what unit `i`'s indirect weapon is firing at? */
+/** Is unit `i` a mortar or a rocket launcher of `o`'s side with something to fire at? The classes `fireAt` lets an observer
+ *  correct, NOT `isIndirect`: the over-the-hill missile team is that and gains nothing. A gun knocked out keeps a stale target. */
+function gunHasTarget(sim: Sim, o: number, i: number): boolean {
+  const st = sim.state;
+  if (st.alive[i] !== 1 || st.side[i] !== st.side[o] || st.firepowerKilled[i] === 1 || contained(sim, i)) return false;
+  const target = st.curTarget[i];
+  const type = sim.unitTypes[st.typeIdx[i]];
+  return target >= 0 && st.alive[target] === 1 && type.weapons.some((w) => w.cls === WEAPON_CLASS.mortar || w.cls === WEAPON_CLASS.rocket);
+}
+
+/** Does observer `o` see what unit `i`'s mortar or launcher is firing at? */
 export function officerSpots(sim: Sim, o: number, i: number): boolean {
   const st = sim.state;
-  if (sim.unitTypes[st.typeIdx[o]].observerScatter === null || st.alive[i] !== 1 || st.side[i] !== st.side[o]) return false;
-  const target = st.curTarget[i];
-  if (target < 0 || st.alive[target] !== 1 || !sim.unitTypes[st.typeIdx[i]].weapons.some((w) => w.isIndirect)) return false;
-  return sim.canObserve(o, st.posX[target], st.posY[target]);
+  if (sim.unitTypes[st.typeIdx[o]].observerScatter === null || !gunHasTarget(sim, o, i)) return false;
+  return sim.canObserve(o, st.posX[st.curTarget[i]], st.posY[st.curTarget[i]]);
 }
 
 /** Own vehicles near `o` that carry smoke, himself included: smoke and bound's party. */
