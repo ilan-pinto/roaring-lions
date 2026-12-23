@@ -6,6 +6,8 @@
  * calls `frame()`, so a tile is in sight only where a test writes 2 into the fog grid).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { planDebris } from './units/debris-flight';
 import { MUNITIONS } from './munitions';
 import { Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
@@ -92,8 +94,10 @@ interface Priv {
   fog: Uint8Array;
   pendingStructShots: unknown[];
   spawnFlatFx(...args: unknown[]): void;
-  flipbook: { spawnRecipe(...args: unknown[]): number };
+  spawnFacePuff(...args: unknown[]): void;
+  flipbook: { ready: boolean; spawnRecipe(...args: unknown[]): number };
   particleSystem: { spawn(...args: unknown[]): void } | null;
+  spawnCollapseDebris(structure: number, fly: boolean): number;
 }
 
 /** A 2x2 house at tiles (20..21, 20..21), colour limestone.3, and a side-1 shooter EAST of it at (27.5, 20.5). */
@@ -121,6 +125,11 @@ function fireAt(shooterId: number, house: number, weaponId: string, tick = 5): S
 /** The centroid puffs among a `spawnFlatFx` spy's calls: the house's centre is (21, 21). Muzzle fallbacks are not. */
 function centroidPuffs(spy: { mock: { calls: unknown[][] } }): number {
   return spy.mock.calls.filter((c) => c[0] === 21 && c[1] === 21).length;
+}
+
+/** The `spawnFacePuff` calls at the east face (x = 22 plus the standoff) with the small-arms row (9 px, 30 frames). */
+function faceDraws(spy: { mock: { calls: unknown[][] } }): unknown[][] {
+  return spy.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && (c[5] as { radius_px: number }).radius_px === 9 && (c[5] as { life_frames: number }).life_frames === 30);
 }
 
 function hit(shooterId: number, house: number, tick = 5): SimEvent {
@@ -205,15 +214,32 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
   it('a rifle hit puffs at the face it struck (GH-3088), throws nothing, and leaves no centroid puff', () => {
     const { r, p, shooter: s, house } = world(RIFLES);
     const puff = vi.spyOn(p, 'spawnFlatFx');
+    const face = vi.spyOn(p, 'spawnFacePuff');
     r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
     landBolts(r);
     expect(centroidPuffs(puff)).toBe(0);
-    // The east face is x = 22 plus the 0.05 standoff; the row is `structure_hits.steps.small_arms.puff` (9 px, 12 frames); lifted up the wall.
-    const atFace = puff.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && c[3] === 9 && c[4] === 12);
+    // The east face is x = 22 plus the 0.05 standoff; the row is `structure_hits.steps.small_arms.puff` (9 px, 30 frames); lifted up the wall.
+    const atFace = faceDraws(face);
     expect(atFace).toHaveLength(1);
-    expect(atFace[0][5] as number).toBeGreaterThan(0);
+    expect((atFace[0][1] as number) - (atFace[0][3] as number)).toBeGreaterThan(0);
     expect(p.debris!.liveCount).toBe(0);
     r.dispose();
+  });
+
+  it('a rifle hit with the flipbook ready is a soft smoke layer, not the flat disc; with it not ready, the flat sprite remains (GH-3088)', () => {
+    for (const ready of [true, false]) {
+      const { r, p, shooter: s, house } = world(RIFLES);
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(ready);
+      const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+      const flat = vi.spyOn(p, 'spawnFlatFx');
+      r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
+      landBolts(r);
+      const dust = recipe.mock.calls.filter((c) => Math.abs((c[1] as number) - 22.05) < 1e-4 && (c[0] as { type: string }[])[0].type === 'smoke' && (c[0] as unknown[]).length === 1);
+      const disc = flat.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && c[3] === 9 && c[4] === 30);
+      expect(dust).toHaveLength(ready ? 1 : 0);
+      expect(disc).toHaveLength(ready ? 0 : 1);
+      r.dispose();
+    }
   });
 
   it('a hit with no round in flight (a stray splash) keeps the centroid puff', () => {
@@ -276,7 +302,7 @@ describe('a missile fired at a building throws no ground debris on landing (its 
   });
 });
 
-describe('a tank round on a building breaches it: 9 pieces back off the hit face, 13 out through the far face (GH-1930, GH-3088)', () => {
+describe('a tank round on a building breaches it: 16 pieces back off the hit face, 6 inward from the far side (GH-1930, GH-3088)', () => {
   /** Every live piece: its start x and its velocity . (shooter - centre). */
   function pieces(p: Priv): Array<{ x: number; towardShooter: number }> {
     const toShooter = [27.5 - 21, 20.5 - 21];
@@ -291,7 +317,7 @@ describe('a tank round on a building breaches it: 9 pieces back off the hit face
     return out;
   }
 
-  it('22 pieces: 9 from the east (hit) face thrown back toward the shooter, 13 from the west face thrown away from it', () => {
+  it('22 pieces: 16 from the east (hit) face thrown back toward the shooter, 6 from the west face thrown away from it', () => {
     const { r, p, shooter: s, house } = world(LAVI);
     r.onEvents([fireAt(s, house, 'gun_120'), hit(s, house)]);
     landBolts(r);
@@ -299,8 +325,8 @@ describe('a tank round on a building breaches it: 9 pieces back off the hit face
     expect(all).toHaveLength(22);
     const back = all.filter((q) => q.towardShooter > 0);
     const away = all.filter((q) => q.towardShooter < 0);
-    expect(back).toHaveLength(9);
-    expect(away).toHaveLength(13);
+    expect(back).toHaveLength(16);
+    expect(away).toHaveLength(6);
     // The hit face is x = 22 + the 0.05 standoff; the far face its mirror through the centre x = 21: 19.95.
     for (const q of back) expect(q.x).toBeCloseTo(22.05, 4);
     for (const q of away) expect(q.x).toBeCloseTo(19.95, 4);
@@ -461,14 +487,13 @@ describe("a hit is drawn at its weapon's step (GH-3088): the tank round throws t
     // One hull with both weapons, so the two rounds share a shooter and a house.
     const both: UnitTypeJson = { ...AUTOCANNON, id: 't_both', weapons: [...AUTOCANNON.weapons!, ...TANK.weapons!] };
     const { r, p, shooter: s, house } = world(both);
-    const puff = vi.spyOn(p, 'spawnFlatFx');
+    const face = vi.spyOn(p, 'spawnFacePuff');
     r.onEvents([fireAt(s, house, 'cannon_30', 5), hit(s, house, 5)]);
     landBolts(r);
-    expect(puff.mock.calls.filter((c) => c[3] === 9 && c[4] === 12)).toHaveLength(0);
+    expect(face.mock.calls).toHaveLength(0);
     r.onEvents([fireAt(s, house, 'cannon_30', 7), hit(s, house, 7)]);
     landBolts(r);
-    const faced = puff.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && c[3] === 9 && c[4] === 12);
-    expect(faced).toHaveLength(1);
+    expect(faceDraws(face)).toHaveLength(1);
     expect(p.debris!.liveCount).toBe(2);
     // The warhead step's own clock: a round one tick after the autocannon's burst, on the SAME house, still throws its 20.
     const before = p.debris!.liveCount;
@@ -480,17 +505,18 @@ describe("a hit is drawn at its weapon's step (GH-3088): the tank round throws t
 
   it("a rifle hit's face puff is behind the fog gate, and only a shooter that fired at the building gets one", () => {
     const hidden = world(RIFLES, { versus: true, viewerSide: 0 });
-    const puffH = vi.spyOn(hidden.p, 'spawnFlatFx');
+    const puffH = vi.spyOn(hidden.p, 'spawnFacePuff');
     hidden.r.onEvents([fireAt(hidden.shooter, hidden.house, 'rifles'), hit(hidden.shooter, hidden.house)]);
-    expect(puffH.mock.calls.filter((c) => c[3] === 9 && c[4] === 12 && Math.abs((c[0] as number) - 22.05) < 1e-4)).toHaveLength(0);
+    expect(faceDraws(puffH)).toHaveLength(0);
     hidden.r.dispose();
     // Another shooter that never fired at the building: its hit keeps the centre puff, however recently a rifle fired.
     const stray = world(RIFLES);
     const other = stray.sim.spawn(0, 1, fx.from(27.5), fx.from(22.5));
     const puffS = vi.spyOn(stray.p, 'spawnFlatFx');
+    const faceS = vi.spyOn(stray.p, 'spawnFacePuff');
     stray.r.onEvents([fireAt(stray.shooter, stray.house, 'rifles', 5), hit(other, stray.house, 6)]);
     expect(centroidPuffs(puffS)).toBe(1);
-    expect(puffS.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4)).toHaveLength(0);
+    expect(faceS.mock.calls).toHaveLength(0);
     stray.r.dispose();
   });
 
@@ -510,5 +536,26 @@ describe("a hit is drawn at its weapon's step (GH-3088): the tank round throws t
     // Launch speed follows the apex, which the step scales by 0.2847; measured 0.339 with it, 0.635 without (the hashed
     // spread differs between 2 pieces and 20, so the bound is loose on purpose).
     expect(cannon / warhead).toBeLessThan(0.5);
+  });
+});
+
+describe('a falling house always gets its pieces, however full the pool is (GH-3088)', () => {
+  it('with every slot live, the collapse places all of its chunks over the oldest pieces; a hit still places none', () => {
+    const { r, p, house } = world(RIFLES);
+    const pool = p.debris!;
+    const cap = pool.quality.pool;
+    const plans = (n: number) =>
+      Array.from({ length: n }, (_, k) => planDebris(20, 1, 20, k, false, { clods: 0, chunks: 1, throwTiles: 1, apexTiles: 0.5 }, () => 0, { dirRad: 0, spreadRad: 0 }));
+    const colors = (n: number) => Array.from({ length: n }, () => new THREE.Color(0.5, 0.5, 0.5));
+    // Every slot live, dated sim 0 (a piece lies 90 s); the collapse is at sim 10 s.
+    pool.step(16, 0);
+    while (pool.spawn(plans(1), colors(1), 0) === 1);
+    expect(pool.liveCount).toBeGreaterThanOrEqual(cap);
+    pool.step(16, 10_000);
+    expect(pool.spawn(plans(5), colors(5), 10_000)).toBe(0);
+    const placed = p.spawnCollapseDebris(house, true);
+    expect(placed).toBeGreaterThanOrEqual(10);
+    expect(pool.liveCount).toBeGreaterThanOrEqual(cap);
+    r.dispose();
   });
 });
