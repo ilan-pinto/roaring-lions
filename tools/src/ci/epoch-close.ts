@@ -19,6 +19,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../../is-main.mjs';
 import {
   addedRows,
   addedWhenKinds,
@@ -86,6 +87,13 @@ export interface Io {
 }
 
 const line = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** The directories and files the fingerprint folds as shipped content: read from the fingerprint test's own `SIM_CONTENT_DIRS` list, so
+ *  this report can never name a different set than the gate hashes (and this file never spells the list). */
+export function contentDirs(epochTestSource: string): string[] {
+  const m = /SIM_CONTENT_DIRS = \[([\s\S]*?)\] as const/.exec(epochTestSource);
+  return m === null ? [] : [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+}
 
 function pinsAt(io: Io, ref: string | null): string[] | null {
   if (ref === null) return null;
@@ -282,7 +290,7 @@ export async function closeEpoch(o: Options, io: Io): Promise<{ wrote: boolean; 
   const classes = [
     pinMoves.length > 0 ? 'golden pins' : null,
     changed(io, mb, 'packages/sim/src/tuning.ts').length > 0 ? 'tuning.ts' : null,
-    changed(io, mb, 'data/units', 'data/structures.json', 'data/devices.json', 'data/maps', 'data/missions', 'data/formations', 'data/doctrines', 'data/versus', 'data/difficulty', 'data/challenges', 'data/computer', 'data/layouts').length > 0 ? 'shipped content' : null,
+    changed(io, mb, ...contentDirs(io.readText('tools/src/sim_epoch.test.ts'))).length > 0 ? 'shipped content' : null,
   ].filter((x): x is string => x !== null);
   say(`epoch record: epoch ${curEpoch} -> ${epoch}, fingerprint ${fpOld} -> ${fpNew}`);
   say(`  moved by: ${classes.length > 0 ? `inputs changed against the base: ${classes.join(', ')}` : 'no pin, tuning export or content file differs from the base: only a person reading the history line can say why it moved'}`);
@@ -370,7 +378,7 @@ export function parseArgs(argv: readonly string[]): Options | string {
   };
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   const opts = parseArgs(process.argv.slice(2));
   if (typeof opts === 'string') {
     console.error(opts);

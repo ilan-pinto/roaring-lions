@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { closeEpoch, parseArgs, type Io, type Options } from './epoch-close';
+import { closeEpoch, contentDirs, parseArgs, type Io, type Options } from './epoch-close';
 import {
   addedRows,
   applySites,
@@ -193,6 +193,15 @@ describe('the witness pin and the epoch record', () => {
   });
   it('reads which rows a diff added', () => {
     expect(addedRows("+  { name: 'demoMode', cls: 'state', kind: x },\n   { name: 'old', cls: 'state' },\n+  // { name: 'c', cls: 'x'\n")).toEqual(['demoMode']);
+  });
+});
+
+describe('the content directories the report names', () => {
+  it('are the fingerprint test\'s own list, read from its text (a list the tool spelled itself could drift from the gate)', () => {
+    const dirs = contentDirs(real('tools/src/sim_epoch.test.ts'));
+    expect(dirs.length).toBeGreaterThanOrEqual(10);
+    for (const d of ['data/units', 'data/maps', 'data/missions']) expect(dirs).toContain(d);
+    expect(contentDirs('nothing here')).toEqual([]);
   });
 });
 
