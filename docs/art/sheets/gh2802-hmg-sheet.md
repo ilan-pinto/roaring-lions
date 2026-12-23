@@ -44,3 +44,14 @@ reading, updated for the four changes.
   forearm.
 - The carried gun has no belt on it; the box is in the loader's hand.
 - The dead lie beside the standing gun, boots raised a little.
+
+## The two changes made after the lead's yes
+
+![before and now](gh2802-hmg-changes.jpg)
+
+- **The loader** takes the belt higher up, leans in 14 degrees and rests the other hand 6 cm further to the side, so
+  each hand shows from 6 of the 8 facings (it was 3 and 5).
+- **The march** takes a 0.757 m step at 143 a minute in place of 0.81 m at about 133, at the same speed. A still barely
+  shows it.
+- The last rows are the game itself (ANGLE/Metal) on the final mesh, militia above and this team below. The KDF is in
+  range, so the "idle" frames are firing too.
