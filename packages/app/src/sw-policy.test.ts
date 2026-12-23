@@ -417,3 +417,111 @@ describe('the service worker when the cache refuses (GH-2933)', () => {
     }
   });
 });
+
+/**
+ * GH-3072: three rules every returning player's loading rests on: only a good answer is stored, it is stored under this
+ * build's name, and a deploy drops the older builds' caches. The fakes above ignore WHICH cache they are asked for, so none
+ * of them can see the last two; here Cache Storage has names.
+ */
+describe('the service worker\'s caches, by name (GH-3072)', () => {
+  const HREF = 'http://localhost:4173/sw.js?v=2.0.0';
+  const NOW = 'lions-2.0.0';
+  const FILES = [['a mesh', '/meshes/lavi.glb', false], ['a hashed script', '/assets/index-abc123.js', false], ['the page itself', '/', true]] as const;
+  const BAD = [[404, 'basic'], [500, 'basic'], [206, 'basic'], [200, 'opaque'], [200, 'cors']] as const;
+  type Store = Record<string, Record<string, string>>;
+  const answer = (body: string, status = 200, type = 'basic'): Response => {
+    const typed = (r: Response): Response => {
+      const clone = r.clone.bind(r);
+      return Object.defineProperties(r, { type: { value: type }, clone: { value: () => typed(clone()) } });
+    };
+    return typed(new Response(body, { status }));
+  };
+
+  /** A real cache takes time. One that finished at once would make work the worker never waits for look done. */
+  const slow = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
+
+  /** The shipped worker over `store` (cache name, then path, then body), which it reads and changes in place. */
+  function boot(store: Store, network: () => Response = () => answer('fresh')) {
+    const listeners: Record<string, (e: unknown) => void> = {};
+    const at = (request: { url: string }): string => new URL(request.url).pathname;
+    const read = (name: string, request: { url: string }): Response | undefined => {
+      const body = store[name]?.[at(request)];
+      return body === undefined ? undefined : answer(body);
+    };
+    /** Every write, noted when it is ASKED for: one the worker never waits for has not landed yet when a test looks. */
+    const writes: string[] = [];
+    /** The caches that exist each time the worker takes over the open pages. */
+    const claims: string[][] = [];
+    const context = vm.createContext({
+      URL, URLSearchParams, console,
+      self: {
+        location: { href: HREF, origin: new URL(HREF).origin },
+        addEventListener: (t: string, fn: (e: unknown) => void) => { listeners[t] = fn; },
+        clients: { claim: async () => { const names = Object.keys(store); await slow(); claims.push(names); } },
+      },
+      caches: {
+        keys: async () => Object.keys(store),
+        delete: async (name: string) => { await slow(); return delete store[name]; },
+        open: async (name: string) => {
+          const cache = (store[name] ??= {});
+          return { match: async (r: { url: string }) => read(name, r), put: async (r: { url: string }, v: Response) => { writes.push(at(r)); const body = await v.text(); await slow(); cache[at(r)] = body; } };
+        },
+        match: async (r: { url: string }) => Object.keys(store).map((name) => read(name, r)).find(Boolean),
+      },
+      fetch: async () => network(),
+    });
+    vm.runInContext(readFileSync(SW_PATH, 'utf8'), context);
+    /** Sends one event and waits for everything the worker asked to be kept alive for. */
+    const send = async (type: string, event: object = {}): Promise<Response | undefined> => {
+      const waits: Promise<unknown>[] = [];
+      let served: Promise<Response> | undefined;
+      listeners[type]?.({ ...event, respondWith: (p: Promise<Response>) => { served = p; }, waitUntil: (p: Promise<unknown>) => { waits.push(p); } });
+      const page = await served;
+      await Promise.all(waits);
+      return page;
+    };
+    const load = (path: string, navigate: boolean): Promise<Response | undefined> =>
+      send('fetch', { request: { url: new URL(path, HREF).href, method: 'GET', mode: navigate ? 'navigate' : 'no-cors', headers: { get: () => null } } });
+    return { send, load, claims, writes };
+  }
+
+  it.each(FILES)('%s: an answer that is not a plain 200 of our own reaches the page and is never stored', async (_, path, navigate) => {
+    for (const [status, type] of BAD) {
+      const worker = boot({}, () => answer('bad', status, type));
+      const page = await worker.load(path, navigate);
+      await slow(); // a write nobody waits for has been asked for by now
+      expect([status, type, page?.status, await page?.text(), worker.writes]).toEqual([status, type, status, 'bad', []]);
+    }
+  });
+
+  it('a refresh that is not a plain 200 of our own never replaces the stored mesh', async () => {
+    for (const [status, type] of BAD) {
+      const store: Store = { [NOW]: { '/meshes/lavi.glb': 'stored' } };
+      const worker = boot(store, () => answer('bad', status, type));
+      const page = await worker.load('/meshes/lavi.glb', false);
+      await slow();
+      expect([status, type, await page?.text(), worker.writes, store]).toEqual([status, type, 'stored', [], { [NOW]: { '/meshes/lavi.glb': 'stored' } }]);
+    }
+  });
+
+  it.each(FILES)('%s is stored under this build\'s name, and an older build\'s copy is neither served nor touched', async (_, path, navigate) => {
+    const store: Store = { 'lions-1.0.0': { [path]: 'old' } };
+    const page = await boot(store).load(path, navigate);
+    expect([await page?.text(), store]).toEqual(['fresh', { 'lions-1.0.0': { [path]: 'old' }, [NOW]: { [path]: 'fresh' } }]);
+  });
+
+  it('a stored mesh is served from this build\'s cache, and its refresh lands there too', async () => {
+    const store: Store = { 'lions-1.0.0': { '/meshes/lavi.glb': 'old' }, [NOW]: { '/meshes/lavi.glb': 'stored' } };
+    const page = await boot(store).load('/meshes/lavi.glb', false);
+    expect([await page?.text(), store]).toEqual(['stored', { 'lions-1.0.0': { '/meshes/lavi.glb': 'old' }, [NOW]: { '/meshes/lavi.glb': 'fresh' } }]);
+  });
+
+  it('a deploy deletes every older build\'s cache before it takes over the page, and keeps this build\'s and anyone else\'s', async () => {
+    const mine = { '/meshes/lavi.glb': 'mine' };
+    const store: Store = { 'lions-1.0.0': { '/': 'old' }, 'lions-1.9.0': {}, 'lions-dev': {}, [NOW]: mine, 'another-app': { '/': 'theirs' } };
+    const worker = boot(store);
+    await worker.send('activate');
+    expect(store).toEqual({ [NOW]: mine, 'another-app': { '/': 'theirs' } });
+    expect(worker.claims).toEqual([[NOW, 'another-app']]);
+  });
+});
