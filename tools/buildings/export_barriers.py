@@ -535,13 +535,18 @@ PICKET = (0.08, 0.06, 1.50)        # 80 x 60 mm, 1.50 m
 #: One picket a row, the two rows staggered 1.5 m along the run.
 PICKET_AT = ((-0.75, -WIRE_D / 2), (0.75, WIRE_D / 2))
 
-# The cut tile: a bare gap, each cut end bunched into a knot.
+# The cut tile: a bare gap. Cut under tension, each end springs back (GH-3002, the lead's table): its last turns close
+# up against the nearest picket and lean into the gap, with one loose loop lying at the gap's edge. The middle is clear.
+# NO PHOTO shows the sprung ends; this is an estimate from the manager's description.
 GAP = 1.50
-STUB_SEG = 8                       # a coil's last 0.8 of a turn before the knot
-KNOT_SEG = 8
+STUB_SEG = 8                       # a coil's last 0.8 of a turn before the bunch
+LOOP_SEG = 8                       # the loose loop
+LOOP_R = 0.34                      # its radius: its inner edge stays 0.45 m from the gap's middle
+LOOP_TILT = 14.0                   # degrees off the ground it lies at
 STUB_WHOLE = 3                     # rings a stub shares with the whole coil, from the tile end
-STUB_SHRINK = 0.15                 # how much of the coil's radius a stub loses on its way into the knot
-STUB_BUNCH = 1.3                   # how hard its turns close up on the way (1 = evenly spaced)
+STUB_SHRINK = 0.15                 # how much of the coil's radius a stub loses on its way into the bunch
+STUB_BUNCH = 1.7                   # how hard its turns close up on the way (1 = evenly spaced)
+STUB_LEAN = 0.10                   # how far the bunched turns tip into the gap, m along the run per m of height
 
 
 def ribbon_rings(pts, radials):
@@ -635,10 +640,10 @@ def coil_rings(k):
     return [[q + off for q in ring] for ring in rings]
 
 
-def stub_rings(k, side, knot):
+def stub_rings(k, side, bunch):
     """What is left of coil `k` on the `side` (+-1) of the cut: from the tile
     end, at the phase the whole coil has there, its turns closing up and
-    dropping into the knot."""
+    closing up against the picket and leaning into the gap."""
     cy, cz = WIRE_COILS[k]
     pts, radials = [], []
     for i in range(STUB_SEG + 1):
@@ -647,9 +652,10 @@ def stub_rings(k, side, knot):
         a = WIRE_PHASE[k] - side * 2 * math.pi * i / WIRE_SEG
         r = (WIRE_D - RIBBON_T) / 2.0 * (1.0 - STUB_SHRINK * pull)
         start = HALF - 2 * HALF * min(i, STUB_WHOLE - 1) / (WIRE_TURNS * WIRE_SEG)
-        x = side * (start - (start - abs(knot.x)) * (1.0 - (1.0 - u) ** STUB_BUNCH))
-        y, z = cy + (knot.y - cy) * pull, cz + (knot.z - cz) * pull
-        pts.append(Vector((x, y + r * math.cos(a), max(RIBBON_T / 2.0, z + r * math.sin(a)))))
+        x = side * (start - (start - abs(bunch.x)) * (1.0 - (1.0 - u) ** STUB_BUNCH))
+        y, z = cy + (bunch.y - cy) * pull, cz + (bunch.z - cz) * pull
+        lift = r * math.sin(a)
+        pts.append(Vector((x - side * STUB_LEAN * pull * lift, y + r * math.cos(a), max(RIBBON_T / 2.0, z + lift))))
         radials.append(Vector((0.0, math.cos(a), math.sin(a))))
     rings = ribbon_rings(pts, radials)
     # At the tile end the stub IS the whole coil, so a cut tile joins a live one.
@@ -667,22 +673,19 @@ def stub_rings(k, side, knot):
     return rings
 
 
-def knot_rings(side, centre):
-    """The cut end bunched up: a tight tangle about `centre`, moved so its
-    innermost corner stands exactly at the gap's edge and it rests on the
-    ground."""
+def loose_loop_rings(side):
+    """One turn that came free: lying nearly flat at the gap's edge, on the side's own half of the depth."""
+    tilt = math.radians(LOOP_TILT)
     pts, radials = [], []
-    for i in range(KNOT_SEG + 1):
-        a = 2 * math.pi * i / KNOT_SEG
-        r = 0.24 + 0.10 * kit._jit(61, i, side > 0)
-        d = Vector((0.7 * math.sin(3 * a + side), math.cos(2 * a + 0.5), math.sin(3 * a + 2.0 * side)))
-        pts.append(centre + d * r)
-        radials.append(d.normalized())
+    for i in range(LOOP_SEG + 1):
+        a = 2 * math.pi * i / LOOP_SEG + (0.4 if side > 0 else 1.7)
+        r = LOOP_R * (1.0 + 0.08 * kit._jit(61, i % LOOP_SEG, side > 0))
+        d = Vector((math.cos(a) * math.cos(tilt), math.sin(a), math.cos(a) * math.sin(tilt) * side))
+        pts.append(Vector((side * 0.82, side * 0.22, 0.0)) + d * r)
+        radials.append(Vector((0.0, 0.0, 1.0)))
     rings = ribbon_rings(pts, radials)
-    inner = min(side * q.x for ring in rings for q in ring)
     low = min(q.z for ring in rings for q in ring)
-    off = Vector((side * (GAP / 2.0 - inner), 0.0, -low))
-    return [[q + off for q in ring] for ring in rings]
+    return [[q + Vector((0.0, 0.0, -low)) for q in ring] for ring in rings]
 
 
 def picket(name, x, y, lean=0.0):
@@ -701,17 +704,18 @@ def build_concertina_wire(state):
         parts = [ribbon(f"wire_coil_{k}", coil_rings(k)) for k in range(len(WIRE_COILS))]
         parts += [picket(f"wire_picket_{i}", x, y) for i, (x, y) in enumerate(PICKET_AT)]
         return parts
-    # Cut, not blown: a bare gap through all three coils, each end bunched into a
-    # knot, one picket leaning and one still standing, both clear of the gap.
+    # Cut, not blown: a bare gap through all three coils, each end sprung back against
+    # its picket with a loose loop at the gap's edge. Both pickets stand: a leaning
+    # one read as a black stroke across the gap.
     parts = []
     for side in (-1, 1):
-        knot = Vector((side * 1.05, 0.0, 0.32))
-        parts.append(ribbon(f"wire_knot_{side}", knot_rings(side, knot), split=False))
+        bunch = Vector((side * 1.0, 0.0, 0.45))
+        parts.append(ribbon(f"wire_loop_{side}", loose_loop_rings(side), split=False))
         for k in range(len(WIRE_COILS)):
-            parts.append(ribbon(f"wire_stub_{k}_{side}", stub_rings(k, side, knot)))
+            parts.append(ribbon(f"wire_stub_{k}_{side}", stub_rings(k, side, bunch)))
     edge = GAP / 2.0 + PICKET[0] / 2.0
     parts.append(picket("wire_picket_0", -edge, PICKET_AT[0][1]))
-    parts.append(picket("wire_picket_1", edge, PICKET_AT[1][1], lean=40.0))
+    parts.append(picket("wire_picket_1", edge, PICKET_AT[1][1]))
     return parts
 
 
