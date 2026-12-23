@@ -11926,9 +11926,10 @@ fieldset.rl-versus__maps {
   color: var(--commend);
   pointer-events: none;
 }
+/* On the unit card the other three corners are taken: the role badge, the kit icon and the status mark. */
+.rl-card__frame > .rl-rank { inset-inline: auto 3px; top: auto; bottom: 3px; }
 .rl-chip:has(> .rl-rank) { position: relative; }
 .rl-officer__key {
-  font-family: var(--font-mono);
   font-size: var(--t-xs);
   color: var(--ink-dim);
   border: 1px solid var(--panel-rule);
@@ -11971,7 +11972,7 @@ fieldset.rl-versus__maps {
 .rl-officer__pips { display: inline-flex; gap: 2px; }
 .rl-officer__pips > i { width: 0.3125rem; height: 0.3125rem; background: var(--commend); }
 .rl-officer__pips > i[data-spent] { background: none; outline: 1px solid var(--ink-dim); outline-offset: -1px; }
-.rl-officer__wait { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-mute); }
+.rl-officer__wait { font-variant-numeric: tabular-nums; font-size: var(--t-xs); color: var(--ink-mute); }
 .rl-officer__wait:empty { display: none; }
 .rl-officer__order[data-inert='1'] { opacity: var(--disabled-opacity); color: var(--ink-dim); }
 .rl-officer__order[data-armed='1'] { opacity: 1; }

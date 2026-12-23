@@ -21,7 +21,7 @@ function field(...placed: [keyof typeof units, number, number][]) {
   return { sim, ids };
 }
 
-function rig(sim: Sim, over: { desk?: PriorityDesk | null; selected?: number[]; ready?: (i: number) => boolean } = {}) {
+function rig(sim: Sim, over: { desk?: PriorityDesk | null; selected?: number[]; ready?: (i: number) => boolean; ground?: 'blocked' | 'offmap' } = {}) {
   const sent: Command[] = [];
   const notes: string[] = [];
   const refused: string[] = [];
@@ -36,6 +36,7 @@ function rig(sim: Sim, over: { desk?: PriorityDesk | null; selected?: number[]; 
     note: (x) => notes.push(x),
     retire: (x) => { const at = notes.lastIndexOf(x); if (at >= 0) notes.splice(at, 1); },
     refused: (id) => refused.push(id),
+    ground: () => over.ground ?? 'open',
     marker: () => {},
     onArmed: () => {},
   });
@@ -92,6 +93,12 @@ describe('the facts and chips off the shipped data', () => {
     sim.debugSuppress(squad, 20000);
     expect(chips()).toMatchObject({ under: 'Maya', recovering: true });
     expect(officerChipFacts(sim, squad, [], () => '')).toBeNull();
+  });
+  it('a crew that lays tunnel charges works faster beside Dalia too, as the sim has it', () => {
+    const { sim, ids: [dalia, yahalom, rifles] } = field(['officer_engineer', 10, 10], ['yahalom_squad', 11, 10], ['inf_squad', 10, 11]);
+    const working = (i: number) => officerChipFacts(sim, i, [dalia], () => 'Dalia')?.working;
+    expect([working(yahalom), working(rifles)]).toEqual([true, false]);
+    expect(sim.state.auraWorkRate[yahalom]).toBeGreaterThan(65536);
   });
   it('the tooltips\' numbers', () => {
     const { sim, ids } = field(['officer_infantry', 5, 5], ['officer_armour', 20, 20], ['officer_engineer', 40, 40]);
@@ -180,6 +187,13 @@ describe('the priority call', () => {
     expect(r.notes).toContain('<b>Priority call refused:</b> Sagi cannot see that point');
     expect(r.o.armed()).toEqual({ order: 'call_strike' });
   });
+  it('a point he sees and still no call (the battle has ended): put down, and never "cannot see"', () => {
+    const { sim } = field(['officer_fires', 10, 10]);
+    const r = rig(sim, { desk: desk({ canPriorityCall: () => false }) });
+    r.o.press(0);
+    r.o.spend(12, 10);
+    expect([r.sent, r.notes, r.refused, r.o.armed()]).toEqual([[], [], ['call_strike'], null]);
+  });
   it('is refused before it arms while it cools or costs too much', () => {
     const { sim } = field(['officer_fires', 10, 10]);
     const cooling = rig(sim, { desk: desk({ priorityCallCooldown: 740 }) });
@@ -227,6 +241,28 @@ describe('smoke and bound', () => {
     expect(r.notes).toEqual(['<b>Smoke and bound refused:</b> no vehicle near Ronen has smoke ready']);
     const laid = events.find((e) => e.kind === 'smokeLaid')?.tick ?? 0;
     expect([clock.ready(lavi, laid + 899), clock.ready(lavi, laid + 900)]).toEqual([false, true]);
+  });
+  it('ground no hull can stand on is refused in the plain Move\'s words, before the click and after, and the order stays armed', () => {
+    const { sim } = field(['officer_armour', 10, 20]);
+    const r = rig(sim, { ground: 'blocked' });
+    r.o.press(0);
+    r.o.spend(16, 20);
+    const said = r.o.aim(22, 20);
+    expect(said?.refused).toBe(true);
+    r.o.spend(22, 20);
+    expect(r.sent).toEqual([]);
+    expect(r.notes.at(-1)).toBe(said?.text);
+    expect(r.o.armed()).toEqual({ order: 'smoke_and_bound', smokeAt: { x: 16, y: 20 } });
+  });
+  it('promises nothing beside the pointer once he has fallen', () => {
+    const { sim, ids: [ronen] } = field(['officer_armour', 10, 20]);
+    const r = rig(sim);
+    r.o.press(0);
+    expect(r.o.aim(16, 20)).not.toBeNull();
+    sim.debugKill(ronen);
+    expect(r.o.aim(16, 20)).toBeNull();
+    r.o.spend(16, 20);
+    expect([r.sent, r.o.armed()]).toEqual([[], null]);
   });
   it('four vehicles go at most, he among them, as the button says', () => {
     const { sim, ids: [ronen, a, b, c, d] } = field(['officer_armour', 20, 20], ['mbt_lavi', 23, 20], ['mbt_lavi', 17, 20], ['mbt_lavi', 20, 24], ['mbt_lavi', 20, 15]);

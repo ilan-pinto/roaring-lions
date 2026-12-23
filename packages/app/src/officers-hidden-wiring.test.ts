@@ -43,3 +43,21 @@ describe('officers are hidden (GH-298 S9b)', () => {
     expect(UNPRICED_WORTH).toBe(300);
   });
 });
+
+/** GH-2845: what `main.ts` does with the officer's orders, read from its source for the same reason. */
+describe('the officer orders are wired for every battlefield (GH-2845)', () => {
+  const src = main.join('\n');
+  const at = (needle: string): number => {
+    expect(src.split(needle), needle).toHaveLength(2);
+    return src.indexOf(needle);
+  };
+  it('the per-tick half runs outside the mission-only block, so the sandbox has its feed lines and its smoke clock', () => {
+    expect(at('\n    officerTick(events);\n')).toBeLessThan(at('\n    if (runtime && mission) {\n      const missionEvents'));
+  });
+  it('a minimap order puts an armed officer order down before anything else reads the click', () => {
+    const order = src.slice(at('      order: (x, y, mods) => {\n        // An armed patrol'));
+    const down = order.indexOf('if (officerOrders.disarm()) return;');
+    expect(down).toBeGreaterThan(0);
+    expect(down).toBeLessThan(order.indexOf('formationArming.spend('));
+  });
+});

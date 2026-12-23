@@ -527,6 +527,7 @@
   "hud.officer.status.inside": "Inside · not commanding",
   "hud.officer.status.down": "Down · orders off",
   "hud.officer.nextCallFree": "Next call: free",
+  "hud.officer.sitsOut": "Sits out the next won mission",
   "hud.officer.nextCall": "Next call: {n} intel",
   "hud.officer.order.rally": "Rally",
   "hud.officer.order.assault_order": "Assault on my mark",

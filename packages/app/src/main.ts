@@ -3965,6 +3965,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** The order button that stays red for a moment after a refusal. */
   let officerRefused: { id: OfficerOrderId; until: number } | null = null;
   let officerAimShown = false;
+  const refuseOfficerOrder = (id: OfficerOrderId): void => {
+    officerRefused = { id, until: performance.now() + OFFICER_REFUSED_MS };
+    audio.playCue(CRITICAL_CUES.uiDeny);
+  };
   const officerOrders: OfficerOrders = createOfficerOrders({
     sim,
     officer: officerNow,
@@ -3975,10 +3979,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     smokeReady: (i) => smokeClock.ready(i, sim.tickCount),
     note: (text, tone) => hud.note(text, tone),
     retire: (text, tone) => hud.retireNote(text, tone),
-    refused: (id) => {
-      officerRefused = { id, until: performance.now() + OFFICER_REFUSED_MS };
-      audio.playCue(CRITICAL_CUES.uiDeny);
-    },
+    refused: refuseOfficerOrder,
+    ground: (x, y) => intentWorld.groundAt(x, y),
     marker: (x, y) => renderer.addOrderMarker(x, y),
     // Two armed modes cannot both own the next click: an officer's order disarms every other.
     onArmed: () => {
@@ -3989,6 +3991,16 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       production?.setRallyArmed(null);
     },
   });
+  /** GH-2845: what the officers' orders did this tick, and one who has just fallen. Run for EVERY battlefield, not only for a
+   *  mission: the sandbox has officers and no `mission`. */
+  const officerTick = (events: readonly SimEvent[]): void => {
+    if (!sim.officersLive) return;
+    smokeClock.observe(events);
+    for (const n of officerWatch.afterTick(officersOf(sim, me), events)) {
+      hud.note(n.text, n.tone);
+      if (n.refused !== null) refuseOfficerOrder(n.refused);
+    }
+  };
   /** E, or a click on his picture: select him, and on the second press bring the camera to him. A fallen one does nothing. */
   const selectOfficer = (centre: boolean): void => {
     const o = officerNow();
@@ -5167,6 +5179,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           hud.note(t('intent.patrol.cancelled'), 'info');
           return;
         }
+        // GH-2845: an officer's armed order wants a point on the field; a minimap order puts it down, as the field's right-click does.
+        if (officerOrders.disarm()) return;
         voice.hint({ hostile: false });
         // GH-859 P1a: an armed formation is spent by a minimap click as by the field's: it goes there.
         if (formationArming.spend(x, y, mods.append) !== null) return;
@@ -6935,6 +6949,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // Nothing is scored: no objective, wave or Conduct line exists here.
     // A room adds its own runtime's purchases (N3 Task 6), each seat hearing its own only.
     if (!mission) announceAlerts(roomAlertsForTick(alertState, events, roomEvents, alertWorld, sim.tickCount));
+    officerTick(events);
     if (economyRt !== null && !tickQuiet) voice.onMission(roomArrivals(roomEvents));
     // Versus field works: each seat hears its own works' events (started, refused, complete, cancelled, destroyed), worded
     // as a mission's are.
@@ -6987,18 +7002,6 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // sim (invariant 4). The tick count goes the other way -- into the
       // model, as the cooldown's own clock.
       announceAlerts(alertsForTick(alertState, events, missionEvents, alertWorld, sim.tickCount));
-      // GH-2845: what the officers' orders did this tick, and one who has just fallen.
-      if (sim.officersLive) {
-        smokeClock.observe(events);
-        for (const n of officerWatch.afterTick(officersOf(sim, me), events)) {
-          hud.note(n.text, n.tone);
-          if (n.refused !== null) {
-            officerRefused = { id: n.refused, until: performance.now() + OFFICER_REFUSED_MS };
-            audio.playCue(CRITICAL_CUES.uiDeny);
-          }
-        }
-      }
-
       for (const e of events) {
         const cause = killCauses.observe(e);
         if (e.kind === 'destroyed') {

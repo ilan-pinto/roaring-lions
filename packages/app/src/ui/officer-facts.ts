@@ -203,7 +203,7 @@ export function officerChipFacts(sim: Sim, i: number, officers: readonly number[
   return {
     under: over.length > 0 ? short(over[0]) : null,
     recovering: st.suppression[i] > 0 && effect((e) => e.suppDecay < PLAIN_SUPP_DECAY),
-    working: (type.canDemolish || type.canConstruct) && effect((e) => e.workRate > fx.fromInt(1) || e.buildRate > fx.fromInt(1)),
+    working: (type.canDemolish || type.canConstruct || type.canTunnelCharge) && effect((e) => e.workRate > fx.fromInt(1) || e.buildRate > fx.fromInt(1)),
     spottedBy: eye === undefined ? null : short(eye),
     digTicks: sim.digSettleOf(i),
     dugIn: sim.isDugIn(i),

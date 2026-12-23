@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
@@ -48,6 +50,11 @@ describe('the HUD with an officer on the field', () => {
     expect(chips.map((c) => [c.querySelector('.rl-chip__name')?.textContent?.includes('Maya'), c.querySelector('.rl-rank') !== null])).toEqual([[true, true], [false, false]]);
     expect(draw(sim, [maya], deps()).querySelector('.rl-card__frame .rl-rank')).not.toBeNull();
     expect(draw(sim, [squad], deps()).querySelector('.rl-card__frame .rl-rank')).toBeNull();
+  });
+  it('keeps the rank tab off the corner the role badge has, where there is a portrait', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    expect(/\n\.rl-card__badge \{[^}]*inset-inline-start: 3px;[^}]*top: 3px;/.test(css)).toBe(true);
+    expect(/\n\.rl-card__frame > \.rl-rank \{[^}]*inset-inline: auto 3px;[^}]*top: auto; bottom: 3px;/.test(css)).toBe(true);
   });
   it('says on a covered unit\'s card whose command it is under', () => {
     const { sim, squad, maya } = world();

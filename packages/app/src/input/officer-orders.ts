@@ -91,6 +91,8 @@ export interface OfficerOrdersDeps {
   smokeReady(id: number): boolean;
   note(text: string, tone: 'info' | 'mute'): void;
   retire(text: string, tone: 'info' | 'mute'): void;
+  /** What the ground is there, by the plain Move's own test (`IntentWorld.groundAt`). */
+  ground(x: number, y: number): 'open' | 'blocked' | 'offmap';
   /** An order was refused before it reached the sim: the deny cue, and its button goes red. */
   refused(id: OfficerOrderId): void;
   marker(x: number, y: number): void;
@@ -171,6 +173,12 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
     return spec === null ? [] : smokeLine(at(o), ready(o).map(at), spec, { x, y }, sim);
   };
 
+  /** Why a hull cannot be sent there, in the plain Move's words, or null for ground it can. */
+  const badGround = (x: number, y: number): string | null => {
+    const g = deps.ground(x, y);
+    return g === 'open' ? null : t(g === 'offmap' ? 'intent.ground.offmap' : 'intent.ground.blocked');
+  };
+
   const activate = (id: OfficerOrderId): void => {
     const o = deps.officer();
     if (o < 0 || officerDown(sim, o) || deps.info(o)?.orders.includes(id) !== true) return;
@@ -223,7 +231,13 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
       if (arm.order === 'call_strike') {
         const [px, py] = [fx.from(x), fx.from(y)];
         if (deps.desk()?.canPriorityCall(px, py) !== true) {
-          // Everything but the point was asked above, so it is the point. It stays armed: he tries the next one.
+          // A point he does see and still no call: the battle is over. Nothing to say, and nothing left to click for.
+          if (sim.canObserve(o, px, py)) {
+            putDown();
+            deps.refused(order);
+            return true;
+          }
+          // It stays armed: the player tries the next point.
           refuse(o, order, 'no_sight');
           return true;
         }
@@ -241,6 +255,12 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
         setNote(t('hud.officer.arm.drive', { name: deps.info(o)?.short ?? '' }));
         return true;
       }
+      const bad = badGround(x, y);
+      if (bad !== null) {
+        deps.note(bad, 'mute');
+        deps.refused(order);
+        return true;
+      }
       // Asked again from where the hulls stand now: seconds may have passed since the first click.
       for (const s of screens(o, arm.smokeAt.x, arm.smokeAt.y)) deps.sink.queueCommand({ kind: 'smoke', ids: [s.id], x: fx.from(s.x), y: fx.from(s.y) });
       deps.sink.queueCommand({ kind: 'move', ids: party(o), x: fx.from(x), y: fx.from(y) });
@@ -249,12 +269,15 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
       return true;
     },
     aim(x, y) {
-      if (arm === null) return null;
+      if (arm === null || officerDown(sim, owner)) return null;
       if (arm.order === 'call_strike') {
         const seen = sim.canObserve(owner, fx.from(x), fx.from(y));
         return seen ? null : { text: t('hud.officer.aim.noSight', { name: deps.info(owner)?.short ?? '' }), refused: true };
       }
-      if (arm.smokeAt !== null) return null;
+      if (arm.smokeAt !== null) {
+        const bad = badGround(x, y);
+        return bad === null ? null : { text: bad, refused: true };
+      }
       const n = screens(owner, x, y).length;
       return { text: t('hud.officer.aim.smoke', { n }), refused: n === 0 };
     },

@@ -90,7 +90,9 @@ export function officerCard(f: OfficerFacts, armed: OfficerOrderId | null = null
     branch: `hud.officer.branch.${f.branch}`,
     status: statusOf(f),
     sub:
-      f.down || call === null
+      f.down
+        ? { key: 'hud.officer.sitsOut', params: {} }
+        : call === null
         ? null
         : call.cost === 0
           ? { key: 'hud.officer.nextCallFree', params: {} }

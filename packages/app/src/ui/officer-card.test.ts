@@ -42,11 +42,11 @@ describe('officerCard', () => {
     expect(inert({ ...MAYA, orders: [{ ...rally, id: 'smoke_and_bound', uses: null, hulls: 1 }] })).toBe(false);
     for (const k of ['down', 'pinned', 'inside'] as const) expect(inert({ ...MAYA, [k]: true }), k).toBe(true);
   });
-  it('the next call: free, then its price, and nothing once he is down', () => {
+  it('the small line: the next call, free and then its price; a fallen officer sits out', () => {
     const sub = (f: OfficerFacts): string | null => { const s = officerCard(f).sub; return s && t(s.key, s.params); };
     expect(sub(sagi(0, 0))).toBe('Next call: free');
     expect(sub(sagi(250, 0))).toBe('Next call: 250 intel');
-    expect(sub({ ...sagi(250, 0), down: true })).toBeNull();
+    expect(sub({ ...sagi(250, 0), down: true })).toBe('Sits out the next won mission');
     expect(sub(MAYA)).toBeNull();
   });
   it('a wait is rounded up, so it never reads 0 while it holds', () => {
