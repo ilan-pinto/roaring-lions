@@ -1,4 +1,4 @@
-gh298-gh7.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-298 S5 with
+reh.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-298 S5 with
 GH-7 S4 merged in (the officer columns and the explosive devices; sim epoch 10), with the hashes of the same run carried on
 unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
 requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
@@ -79,3 +79,4 @@ Made with this script, run with `npx tsx` from `tools/` of a worktree at the bui
 
 A new sim epoch, snapshot format or state table legitimately refuses these: then the test is red on purpose, and the
 fixtures are retired with the change that refuses them, saying so.
+REHEARSAL (step 2, GH-10 on dev; hashes identical to the retired pair): the pair is re-made at every merge step of claude/rehearsal-epoch-11 as reh.<mission>.json.

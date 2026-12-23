@@ -2237,6 +2237,9 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 
   it('pins its runtime digest', () => {
     expect(run().rt.digest()).toBe(OFFICER_RUNTIME_DIGEST_PIN);
+  });
+});
+
 // REPAIR_WORLD_PIN (GH-10 S2, the ordered repair): a NEW pin, not a moved one. No other replay in this file sends a `repair` order, so the
 // deferred `repairLive` block (the repairer's target, the hull's worker, step and clock) is outside every one of them, and under the latch
 // (D13) none of them moved; this is the replay that sees it. The world is `repair-world.test-helper.ts`'s, 3,400 ticks: two engineers
