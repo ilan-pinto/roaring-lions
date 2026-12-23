@@ -66,7 +66,9 @@ describe('main.ts wires the hidden-tab driver (GH-2958)', () => {
   it('the frame loop runs the same batch, not quiet', () => {
     expect(loop).toContain('runRoomFrames(now, false, replayPlan.waitedOn);');
     const batch = main.slice(main.indexOf('const runRoomFrames = (now: number, hidden: boolean, waitedOn: { seat: number; budgetMs: number } | undefined): void => {'), main.indexOf('const loop = (): void => {'));
-    expect(batch).toContain('const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind(), waitedOn);');
+    expect(batch).toContain('const room1 = replayBatchCap(transport.status(), tickCostMs, room?.behind(), waitedOn, lastBatch);');
+    // GH-3080: the batch records what it ran and what each tick cost, so the next replay batch grows with what was measured.
+    expect(batch).toContain('lastBatch = { ran, msPerTick };');
     expect(batch).toContain('stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)), hidden);');
   });
 

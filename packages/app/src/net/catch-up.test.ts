@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf, replayFrame, REPLAY_BUDGET_MS, REPLAY_DRAW_EVERY_MS, REPLAY_INPUT_HOLD_MS } from './catch-up';
+import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf, replayFrame, REPLAY_BUDGET_MS, REPLAY_DRAW_EVERY_MS, REPLAY_INPUT_HOLD_MS, replayBatchCap } from './catch-up';
 
 describe('catchUpTicks', () => {
   it('nothing behind runs nothing', () => {
@@ -212,5 +212,29 @@ describe('GH-3080: while the room waits on THIS seat\'s replay, the frame goes t
   });
   it('the DEV seam still sets the batch, for a measurement', () => {
     expect(replayFrame(behind1, 1, 6000, 100, 40)).toEqual({ draw: false, waitedOn: { seat: 1, budgetMs: 40 } });
+  });
+});
+
+describe('GH-3080: the replay batch starts small and grows with what was measured', () => {
+  const behind1 = { kind: 'stalled', reason: 'behind', seat: 1 } as const;
+  const waited = { seat: 1, budgetMs: 100 };
+  it('a first batch on the pessimistic seed (2 ms) at a real 10 ms a tick runs at most twice the last batch, not 50 ticks (500 ms)', () => {
+    expect(roomTickCap(behind1, 2, 6000, waited)).toBe(50);                       // what the seed alone gives
+    expect(replayBatchCap(behind1, 2, 6000, waited, null)).toBe(MAX_CATCHUP_TICKS);   // nothing measured yet: the floor
+    expect(replayBatchCap(behind1, 2, 6000, waited, { ran: 4, msPerTick: 10 })).toBe(8);
+  });
+  it('the last measured cost per tick wins over a lower average, so the batch fits the budget at once', () => {
+    expect(replayBatchCap(behind1, 2, 6000, waited, { ran: 8, msPerTick: 10 })).toBe(10);
+    expect(replayBatchCap(behind1, 2, 6000, waited, { ran: 40, msPerTick: 10 })).toBe(10);
+    expect(replayBatchCap(behind1, 20, 6000, waited, { ran: 40, msPerTick: 10 })).toBe(5);   // a higher average still wins
+  });
+  it('a fast seat still grows to its full batch, doubling', () => {
+    expect(replayBatchCap(behind1, 1, 6000, waited, { ran: 4, msPerTick: 1 })).toBe(8);
+    expect(replayBatchCap(behind1, 1, 6000, waited, { ran: 64, msPerTick: 1 })).toBe(100);
+  });
+  it('outside the replay it is today\'s cap, whatever was measured', () => {
+    expect(replayBatchCap(behind1, 2, 6000, undefined, { ran: 4, msPerTick: 10 })).toBe(roomTickCap(behind1, 2, 6000));
+    const live = { kind: 'live', behind: 6000 } as const;
+    expect(replayBatchCap(live, 2, 6000, undefined, null)).toBe(6);
   });
 });

@@ -327,7 +327,7 @@ import type * as VersusKit from './versus-kit';
 import type * as SandboxSarim from './sandbox-sarim';
 import { OfflineMatchGone, dropOffline, isOfflineTransport } from './net/offline-slot';
 import { blockedOrderNotes, dockHeld, escapeOpensPause, hudExit, matchLeaveCopy, ordersWait, pauseEndClosesMenu, quitHref, roomExitCopy, roomOrderSink, roomPauseCall, surrenderCopy, surrenderOffered } from './net/room-pause';
-import { CatchUpQuiet, replayFrame, roomTickCap, tickCostEma, waitedOnBudgetOf, INITIAL_TICK_COST_MS } from './net/catch-up';
+import { CatchUpQuiet, replayBatchCap, replayFrame, tickCostEma, waitedOnBudgetOf, INITIAL_TICK_COST_MS } from './net/catch-up';
 import { HiddenFrames } from './net/hidden-frames';
 import { safeStorage as safeStorageLike } from './telemetry/identity';
 import { accountsEnabled } from './account/enabled';
@@ -8345,6 +8345,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  average of what `stepFrames` took per frame it ran (app code on the
    *  frame clock; the sim never sees it). Sizes a rejoin's catch-up. */
   let tickCostMs = INITIAL_TICK_COST_MS;
+  /** GH-3080: what the last batch ran and what each tick cost, so a replay batch starts small and grows with what was
+   *  measured (`replayBatchCap`). Null until a batch has run. */
+  let lastBatch: { ran: number; msPerTick: number } | null = null;
   /** GH-3080: this frame's plan (`replayFrame`), and when the battlefield was last drawn. */
   const DRAW_EVERY_FRAME = { draw: true, waitedOn: undefined } as const;
   let replayPlan: { draw: boolean; waitedOn: { seat: number; budgetMs: number } | undefined } = DRAW_EVERY_FRAME;
@@ -8366,13 +8369,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const runRoomFrames = (now: number, hidden: boolean, waitedOn: { seat: number; budgetMs: number } | undefined): void => {
     const t0 = performance.now();
     // A spectated game stops at the arena's cap tick, as the arena's own players do.
-    const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind(), waitedOn);
+    const room1 = replayBatchCap(transport.status(), tickCostMs, room?.behind(), waitedOn, lastBatch);
     // GH-2104: a replayed mission stops where the recording does, as a spectated game stops at the arena's cap.
     const cap = replay?.capTicks ?? spectate?.capTicks;
     const ran = stepFrames(cap === undefined ? room1 : Math.max(0, Math.min(room1, cap - sim.tickCount)), hidden);
     if (ran > 0) {
       lastTickAt = now;
-      tickCostMs = tickCostEma(tickCostMs, (performance.now() - t0) / ran);
+      const msPerTick = (performance.now() - t0) / ran;
+      tickCostMs = tickCostEma(tickCostMs, msPerTick);
+      lastBatch = { ran, msPerTick };
     }
     // N1b task 10 (R-B11): the sim's own result shows at once; a room's
     // surrender or leave only once the drain has nothing left to run.

@@ -91,6 +91,17 @@ export const REPLAY_BUDGET_MS = 100;
  *  player is watching a match hurry forward, and the HUD line says so, every frame. */
 export const REPLAY_DRAW_EVERY_MS = 500;
 
+/** GH-3080: the cap of a batch the room waits on (`waitedOn`), from what the last batch measured (`last`: how many ticks
+ *  it ran and what each cost; null before any). The average starts from a pessimistic 2 ms, which is optimistic on a slow
+ *  computer (10 ms a tick at 20x), so a first 100 ms batch sized on it ran 50 ticks, about 500 ms. Now the batch takes the
+ *  higher of the average and the last measured cost, and runs at most twice what the last batch ran (the floor before
+ *  any), so it starts small and grows with what was measured. Without `waitedOn` it is `roomTickCap`, unchanged. */
+export function replayBatchCap(status: TransportStatus, tickCostMs: number, held: number | undefined, waitedOn: { seat: number; budgetMs: number } | undefined, last: { ran: number; msPerTick: number } | null): number {
+  if (waitedOn === undefined) return roomTickCap(status, tickCostMs, held);
+  const cap = roomTickCap(status, Math.max(tickCostMs, last?.msPerTick ?? 0), held, waitedOn);
+  return Math.min(cap, Math.max(MAX_CATCHUP_TICKS, 2 * (last?.ran ?? 0)));
+}
+
 /** GH-3080: for this long after the player's last pointer, key or wheel input, every frame is today's (drawn, the shipped
  *  budget), so what they click is what they see: a pick reads the live positions, and an undrawn frame would leave them
  *  clicking a picture up to `REPLAY_DRAW_EVERY_MS` old. The replay runs at full speed again once they stop. */
