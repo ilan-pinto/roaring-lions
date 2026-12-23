@@ -541,10 +541,13 @@ export function woundedOf(sim: Sim, side: 0 | 1): number[] {
 
 /** How many of each type `faction`'s placed versus force fields
  *  (`versusForceOf`): the doctrine's own force mix, which the plan rebuilds
- *  toward. */
-export function forceMixOf(faction: Faction): Map<string, number> {
+ *  toward. `anchors`: the game's seats, so that a map with a force table of
+ *  its own (GH-2990: one unit apart from the generic one on the two Wadi
+ *  Tarfan maps) is rebuilt toward the force it fields there; absent, the
+ *  generic table's mix. */
+export function forceMixOf(faction: Faction, anchors?: SandboxAnchors): Map<string, number> {
   const out = new Map<string, number>();
-  for (const [id] of versusForceOf(faction)) out.set(id, (out.get(id) ?? 0) + 1);
+  for (const [id] of versusForceOf(faction, undefined, anchors)) out.set(id, (out.get(id) ?? 0) + 1);
   return out;
 }
 
@@ -809,7 +812,7 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
     if (livingOf(w.sim, side).length !== 0) throw new Error('versus probe: the wipe control left a unit standing');
   }
   const menus = [w.doctrineBySide[0].menu, w.doctrineBySide[1].menu] as const;
-  const mixes = [forceMixOf(w.factions[0]), forceMixOf(w.factions[1])] as const;
+  const mixes = [forceMixOf(w.factions[0], w.anchors), forceMixOf(w.factions[1], w.anchors)] as const;
   const builtBySide: [number, number] = [0, 0];
   const rescue: [number, number, number] = [0, 0, 0]; // KDF medic teams delivered, men admitted to the camp, men back in a squad
   const rescueBuy = opts.rescueBuy ?? RESCUE_BUY_DEFAULT;

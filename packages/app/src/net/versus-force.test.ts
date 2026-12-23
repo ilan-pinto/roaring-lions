@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { units } from '@lions/data';
 import type { MatchConfig } from '@lions/net';
-import { versusSpawns, campOf, factionsBySide, versusForceOf, versusUnitTypes, VERSUS_KDF, VERSUS_SARIM } from './versus-force';
+import { versusSpawns, campOf, factionsBySide, versusForceOf, versusUnitTypes, VERSUS_KDF, VERSUS_SARIM, VERSUS_SARIM_TEL_MARUM, VERSUS_SARIM_WADI_TARFAN, VERSUS_SARIM_WADI_TARFAN_L } from './versus-force';
 import { unitCost } from './outcome';
 import { SANDBOX_KDF } from '../sandbox-force';
+import { parseMap } from '@lions/data';
+import { maps } from '@lions/data/content';
 import { versusAnchors } from './versus-seats';
 import { buildWorld } from './versus-world.test-helper';
 
@@ -197,4 +199,62 @@ describe('LD1 (N3 Task 2): the spawn end follows the seat, the side follows the 
     const { sim, typeOf, map } = buildWorld('tel_marum');
     expect(() => versusSpawns(sim, typeOf, versusAnchors(map), ['kdf', 'sarim'], ['friendly', 'friendly'])).toThrow(/two ends/);
   });
+});
+
+// GH-2990: once a vehicle goes round a parked one and does not stop inside it, the generic Sarim table reads off level in opposite directions on the two Wadi
+// Tarfan maps. Each gets a table one unit apart from it. The tables are written out here as LITERALS (the type and place of the one unit), not derived from the
+// constants under test.
+describe("Sarim's tables on the two Wadi Tarfan maps (GH-2990)", () => {
+  const value = (force: readonly (readonly [string, number, number])[]): number => force.reduce((sum, [id]) => sum + unitCost(id), 0);
+  const seatsOf = (id: 'wadi_tarfan' | 'wadi_tarfan_l' | 'tel_marum' | 'milh_flats' | 'beit_sahwan_outskirts') => versusAnchors(parseMap(maps[id]));
+
+  it('the small map fields the generic table without its last rocket battery; the large map fields it plus one Kornet team', () => {
+    expect(VERSUS_SARIM).toHaveLength(26);
+    expect(VERSUS_SARIM[25]).toEqual(['rocket_battery', -4, 5]);
+    expect(VERSUS_SARIM_WADI_TARFAN).toHaveLength(25);
+    expect(VERSUS_SARIM_WADI_TARFAN).toEqual(VERSUS_SARIM.slice(0, 25));
+    expect(VERSUS_SARIM_WADI_TARFAN.filter(([id]) => id === 'rocket_battery')).toEqual([['rocket_battery', -4, -5]]);
+    expect(VERSUS_SARIM_WADI_TARFAN_L).toHaveLength(27);
+    expect(VERSUS_SARIM_WADI_TARFAN_L.slice(0, 26)).toEqual([...VERSUS_SARIM]);
+    expect(VERSUS_SARIM_WADI_TARFAN_L[26]).toEqual(['atgm_cell', 0, -3]);
+    // No two of a table's units are placed on one spot, and the generic table itself did not move.
+    for (const t of [VERSUS_SARIM_WADI_TARFAN, VERSUS_SARIM_WADI_TARFAN_L]) expect(new Set(t.map(([, dx, dy]) => `${dx},${dy}`)).size).toBe(t.length);
+    expect(value(VERSUS_SARIM)).toBe(6736);
+    expect(value(VERSUS_SARIM_WADI_TARFAN)).toBe(6535);
+    expect(value(VERSUS_SARIM_WADI_TARFAN_L)).toBe(6971);
+  });
+
+  it('each map reads its own table by its seats, and no other map, faction or caller without seats does', () => {
+    expect(versusForceOf('sarim', undefined, seatsOf('wadi_tarfan'))).toBe(VERSUS_SARIM_WADI_TARFAN);
+    expect(versusForceOf('sarim', undefined, seatsOf('wadi_tarfan_l'))).toBe(VERSUS_SARIM_WADI_TARFAN_L);
+    expect(versusForceOf('sarim', undefined, seatsOf('tel_marum'))).toBe(VERSUS_SARIM_TEL_MARUM);
+    for (const id of ['milh_flats', 'beit_sahwan_outskirts'] as const) expect(versusForceOf('sarim', undefined, seatsOf(id)), id).toBe(VERSUS_SARIM);
+    expect(versusForceOf('sarim')).toBe(VERSUS_SARIM);
+    for (const id of ['wadi_tarfan', 'wadi_tarfan_l'] as const) expect(versusForceOf('kdf', undefined, seatsOf(id)), id).toBe(VERSUS_KDF);
+    // A handicap is taken from the map's own table.
+    expect(versusForceOf('sarim', { rocket_battery: 1 }, seatsOf('wadi_tarfan')).filter(([id]) => id === 'rocket_battery')).toHaveLength(0);
+    expect(versusForceOf('sarim', { atgm_cell: 15 }, seatsOf('wadi_tarfan_l')).filter(([id]) => id === 'atgm_cell')).toHaveLength(0);
+  });
+
+  it('the large map is entered in the seat table on its own named seats, to the tile: no seat moved', () => {
+    const m = maps.wadi_tarfan_l as { markers: Record<string, readonly number[]> };
+    expect([m.markers.versus_0, m.markers.versus_1]).toEqual([[20, 20], [75, 75]]);
+    const a = seatsOf('wadi_tarfan_l');
+    expect([[...a.friendly], [...a.hostile]]).toEqual([[20, 20], [75, 75]]);
+  });
+
+  for (const [mapId, n] of [['wadi_tarfan', 25], ['wadi_tarfan_l', 27]] as const) {
+    for (const ends of [['friendly', 'hostile'], ['hostile', 'friendly']] as const) {
+      it(`a room on ${mapId} spawns Sarim's ${n} units on open ground (KDF at the ${ends[0]} end), and the KDF's as everywhere`, () => {
+        const { sim, typeOf, map } = buildWorld(mapId);
+        const force = versusSpawns(sim, typeOf, versusAnchors(map), ['kdf', 'sarim'], ends);
+        expect(force.bySide[1]).toHaveLength(n);
+        expect(force.bySide[0]).toHaveLength(VERSUS_KDF.length);
+        const ids = force.bySide[1].map((i) => sim.unitTypes[sim.state.typeIdx[i]].id);
+        expect(ids.filter((id) => id === 'rocket_battery')).toHaveLength(mapId === 'wadi_tarfan' ? 1 : 2);
+        expect(ids.filter((id) => id === 'atgm_cell')).toHaveLength(mapId === 'wadi_tarfan' ? 14 : 15);
+        for (const i of force.bySide[1]) expect(sim.blocked[(sim.state.posY[i] >> 16) * sim.width + (sim.state.posX[i] >> 16)]).toBe(0);
+      });
+    }
+  }
 });

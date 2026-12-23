@@ -48,8 +48,12 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
   const d2 = (i: number, st: number) => (pos(sim, i).x - mid(st).x) ** 2 + (pos(sim, i).y - mid(st).y) ** 2;
   // GH-2649: the second the demolition squad was lost (0 while it stands).
   let demoGone = 0;
+  // GH-2962: the seconds the blade has spent pinned while under way, in all (never reset; a pin breaks and comes back). Pinned a tile short of a work it crawls there, a few thousandths of
+  // a tile a second, for as long as the pin lasts. A player sees both: the pinned strip and card, and a blade that has all but stopped.
+  let crawl = 0;
   for (let s = 1; s < 700; s++) at(s, () => {
     if (demoGone === 0 && live(demo).length === 0) demoGone = s;
+    for (const b of live(blade)) if (sim.state.pinned[b] === 1 && sim.state.moving[b] === 1) crawl++;
     for (const [i, name] of born) {
       if (sim.state.alive[i] === 1) alive.add(i);
       else if (alive.delete(i) && dbg) console.log(`  t=${s} dead ${name}`);
@@ -70,7 +74,14 @@ export const ms3Plan: Plan = (sim, rt, ids, at) => {
     // GH-2649: and at once if the demolition squad was lost in the first 155 s. On dev this never fires over the 30 sweep seeds (every run
     // byte-identical): where it would change a run (seeds 14, 28, 29 and 424242) the squad falls at 162 to 202 s and the blade finishes alone.
     // With a turret that traverses (GH-1889) a quay cell lives longer and takes it at 148 s (seed 2), and the blade alone misses the 360 s raze.
-    if (ph >= 1 && s >= 140 && s % 20 === 0 && (works.filter((w) => S.alive[w] === 1).length <= 6 || (demoGone > 0 && demoGone <= 155))) {
+    // GH-2962 / GH-2990: and once the blade has crawled pinned for 15 s in all. Seed 27 was this plan's slow tail before that change (349 s of the 360 on dev, 104 s over the median win):
+    // a rifle cell on the quay pins the blade short of its work and it crawls for a minute and more while the guns wait for the works to be half down. Where the blade rests at the first
+    // rally decides which work it is sent to and when: with it 0.09 tile further on (a hull no longer ends its leg inside another hull, here the Namer beside it) that seed missed the 360 s,
+    // and on dev's own movement six of twelve nudges of 0.02 to 0.08 tile to that resting place missed it too. With this the guns go in at 220 s on that seed and it wins at 297 s, as it does
+    // under all twelve nudges (278 to 297 s). It fires on 3 of the 30 sweep seeds (8, 19 and 27; on dev's movement 14 and 27), and the other 27 runs are identical.
+    // The 15 is not a tuned point: at 10, 20 and 30 s the plan wins 30 of 30 as well (it fires on 4, 3 and 2 seeds; slowest win 297, 297 and 305 s). What was changed is this
+    // scripted plan, not the mission and not how vehicles drive.
+    if (ph >= 1 && s >= 140 && s % 20 === 0 && (works.filter((w) => S.alive[w] === 1).length <= 6 || (demoGone > 0 && demoGone <= 155) || crawl >= 15)) {
       sim.queueCommand({ kind: 'attackMove', ids: [...live(lavi), ...live(namer)], ...M(9.5, 33.5) });
       sim.queueCommand({ kind: 'attackMove', ids: live([s1, s2, s3]), ...M(7.5, 34.5) });
     }

@@ -16,7 +16,7 @@ import { startFaceOf, type StartFront } from '@lions/sim';
 import { entriesOf, freePlayStart, overlaps, versusCells, versusStart, type Start } from './backtest/spacing-census';
 import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { sandboxAnchors } from '../../packages/app/src/sandbox-anchors';
-import { VERSUS_SARIM, VERSUS_SARIM_TEL_MARUM, versusForceOf } from '../../packages/app/src/net/versus-force';
+import { VERSUS_SARIM, VERSUS_SARIM_TEL_MARUM, VERSUS_SARIM_WADI_TARFAN, VERSUS_SARIM_WADI_TARFAN_L, versusForceOf } from '../../packages/app/src/net/versus-force';
 import { SANDBOX_KDF } from '../../packages/app/src/sandbox-force';
 import { frontOf } from '../../packages/app/src/start-force-layout';
 import { sidesOfFactions, validateConfig, type Faction, type MatchConfig } from '@lions/net';
@@ -89,7 +89,8 @@ describe('versus cells: each end stands in the assembly layout (GH-1360 S4)', ()
       const es = entriesOf(sim);
       // Ids: friendly end first, each in table order (the order the tables spawn): the per-side type sequence is the table's.
       const fac = c.arrangement as readonly [Faction, Faction];
-      const tableTypes = [versusForceOf(fac[0]).map(([id]) => id), versusForceOf(fac[1]).map(([id]) => id)];
+      // The map's own table where it has one (GH-2990: the two Wadi Tarfan maps field a Sarim force one unit apart from the generic one).
+      const tableTypes = [versusForceOf(fac[0], undefined, anchors).map(([id]) => id), versusForceOf(fac[1], undefined, anchors).map(([id]) => id)];
       let at = 0;
       for (const e of [0, 1]) {
         const got: string[] = [];
@@ -310,8 +311,11 @@ describe('the tel_marum KDF v Sarim cell under the assembly (GH-1900)', () => {
     expect(own).toBe(VERSUS_SARIM_TEL_MARUM);
     expect(own.map(([id]) => id)).toEqual(VERSUS_SARIM.map(([id]) => id));
     expect(own.some((p, i) => p[1] !== VERSUS_SARIM[i][1] || p[2] !== VERSUS_SARIM[i][2])).toBe(true);
-    // The other versus maps, the sandbox's heuristic anchors and a withhold keep the generic table.
-    for (const id of ['wadi_tarfan', 'wadi_tarfan_l', 'milh_flats'] as const) expect(versusForceOf('sarim', undefined, versusAnchors(parseMap(maps[id]))), id).toBe(VERSUS_SARIM);
+    // A map with no table of its own, the sandbox's heuristic anchors and a withhold keep the generic table. The two Wadi Tarfan maps have their own since
+    // GH-2990 (one unit apart from the generic one each; `versus-force.test.ts` pins them).
+    expect(versusForceOf('sarim', undefined, versusAnchors(parseMap(maps.milh_flats)))).toBe(VERSUS_SARIM);
+    expect(versusForceOf('sarim', undefined, versusAnchors(parseMap(maps.wadi_tarfan)))).toBe(VERSUS_SARIM_WADI_TARFAN);
+    expect(versusForceOf('sarim', undefined, versusAnchors(parseMap(maps.wadi_tarfan_l)))).toBe(VERSUS_SARIM_WADI_TARFAN_L);
     expect(versusForceOf('sarim')).toBe(VERSUS_SARIM);
     expect(versusForceOf('sarim', { atgm_cell: 14 }, tel).filter(([id]) => id === 'atgm_cell')).toHaveLength(0);
     expect(versusForceOf('kdf', undefined, tel)).toBe(versusForceOf('kdf'));

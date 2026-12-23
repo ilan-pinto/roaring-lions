@@ -137,6 +137,9 @@ export const VERSUS_SEATS: Readonly<Record<string, SandboxAnchors>> = {
   beit_sahwan_outskirts: { friendly: [4, 22], hostile: [40, 23] },
   tel_marum: { friendly: [26, 45], hostile: [29, 17] },
   wadi_tarfan: { friendly: [10, 10], hostile: [37, 37] },
+  // GH-2990: the map's own named seats (`versus_0`, `versus_1`), to the tile. Entered so that Sarim's table for this map can be keyed by this entry
+  // (`SARIM_BY_SEATS`); a map without an entry gets a fresh object from its markers on every call, which nothing can be keyed by. No seat moves.
+  wadi_tarfan_l: { friendly: [20, 20], hostile: [75, 75] },
 };
 
 /** Where a versus room's two seats stand on `map`: seat 0 on `friendly`,

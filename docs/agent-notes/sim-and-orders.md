@@ -1540,6 +1540,25 @@ passes 41, so a count of 80 is always a pass's.
   halfway through; a queued attack-move; a stop already refused nearby). Each has its literal world in
   `contact-stop.test.ts`.
 
+**A build leg gives way (23 Dec).** A builder's leg ends at its work, on the approach tile beside the site
+(`assignBuilder`), and nowhere else is any use: held off a stuck hull that covers that tile, a D9 was ended two tiles
+short with nothing built (6 of 600 random worlds that build on dev). So for a hull with a `buildSite` the hold gives
+way: it still goes round where it can, but where it cannot, or once the pass's count is full, it is not held (the
+valve and B+ as before GH-2962, and the pass mark is dropped); and once it is inside a hull on a full count, B+ does
+not end its leg halfway through, as it does not end a guarded mover's. Its end is never refused (`sepEndGuarded`
+leaves a build leg out), so nothing clears a builder out of a hull: it can build from inside one.
+- Measured, 600 random worlds (one D9, a 1 x 1 work, 1 to 3 stuck Lavis within 2.5 tiles), works finished: 408 on
+  dev, 415 held off only, 430 with this; none lost against either. Ends over 0.1 tile inside: 23 / 14 / 23, and 10 of
+  the 23 have built from there (4 on dev). Sim-guard, 18,000 worlds: 124 end over 0.1 tile deeper than both.
+- **The plain exemption ("a build leg is never held off") was measured and not taken:** it reads 408, row for row
+  dev's, so the 13 worlds that going round gains are lost again.
+- A builder's count can now read 80 or 81 off a pass (its pass has just given way), where any other hull's never
+  passes 41. `assignBuilder` carries that count into a re-ordered leg; measured neutral.
+- **A sweep leg is NOT given the same rule.** `stepSweep` re-sends a sweeper held more than `SWEEP_ARRIVE_SQ` from a
+  last-seen place for the rest of the game (3 of 600 random worlds that search it on dev; 23 gained). The build rule
+  on a sweep leg brings the 3 back but ends inside a parked hull in 25 worlds against 5, and seven tests of
+  `contact-stop.test.ts` pin a sweep leg as never driven into one. Spec: `work-leg-hold-off.test.ts`.
+
 **What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past
 a parked Lavi ends off the lane, about 2.4 tiles short (the jeep reaches the spot). A goal clear of the parked hull is as
 before and heavy hulls still clip its corner. Pinned by `packages/sim/src/contact-stop.test.ts`;

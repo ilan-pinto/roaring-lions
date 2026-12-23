@@ -1,1 +1,1 @@
-{"units": [], "rules": [], "fixes": ["A vehicle ordered just past a parked one now tries to drive round it first, and drives through it, as before, if there is no way round."]}
+{"units": [], "rules": ["In online matches on Wadi Tarfan, Sarim starts with one Rocket Battery instead of two; on the large map, with fifteen ATGM Cells instead of fourteen."], "fixes": ["A vehicle sent just past a parked one now gets there: it goes round, or slowly through if there is no way round. Before, it often stopped short."]}

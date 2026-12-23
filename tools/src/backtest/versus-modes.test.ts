@@ -683,8 +683,14 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // Re-read for GH-2750 (anti-armour weapons rank an unarmed hard hull, each seat's D9, at its plain distance): wadi_tarfan's world hash at tick 1000 moves (a
     // shot picks the D9), the runtime digest and the game's result do not (still `mutual` at 1240). rujm_sawda does not move. Was { hash 4056840550 }; the merge
     // base (1e4560775) reads it (watched).
-    wadi_tarfan: { probe: { hash: 713083585, digest: 2869811842 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
-    rujm_sawda: { probe: { hash: 30520901, digest: 4231359619 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
+    // Re-read for GH-2962 / GH-2990 (a vehicle holds off a standing one, drives round it, and on a full count drives through and clears it). wadi_tarfan: the games are tick
+    // for tick the same to 171; at 172 a side-0 Shoded jeep that dev keeps held, its count full, behind a Namer halted to fire drives on. The state at tick 1000 moves, the
+    // runtime digest with it (the raids stand elsewhere on the flags); the result does not (still `mutual` at 1240). rujm_sawda: the same to tick 534; at 535 a side-1 Lavi that
+    // dev leaves standing in one place with the Lavi and the Namer halted to fire in front of it (three hulls within 0.2 tile) drives out of them. Side 1's raid then
+    // arrives in another order, and at tick 1400 side 0 alone holds the other flag: side 0 by the objective, where both held at once (`mutual`), at the same tick.
+    // Were { hash 713083585, digest 2869811842 } (wadi_tarfan) and { hash 30520901, digest 4231359619, `mutual` at 1400 } (rujm_sawda); dev's movement reads those (watched).
+    wadi_tarfan: { probe: { hash: 3176014634, digest: 3515045679 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    rujm_sawda: { probe: { hash: 2036206874, digest: 207594071 }, result: { winner: 0, by: 'objective', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
     const g = playMode(map, 'flag', seedOf(35000), { probeAt: 1000 });
