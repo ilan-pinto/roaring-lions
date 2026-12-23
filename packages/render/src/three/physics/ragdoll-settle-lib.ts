@@ -21,7 +21,7 @@ export type PartKind = 'body' | 'worn' | 'weapon' | 'aerial';
 const KIND: Readonly<Record<string, PartKind>> = {
   boot: 'body', face: 'body', uniform: 'body', keffiyeh: 'body',
   kit_uniform: 'worn', webbing: 'worn', charge: 'worn',
-  weapon: 'weapon', kit_weapon: 'weapon', sling: 'weapon',
+  weapon: 'weapon', kit_weapon: 'weapon', sling: 'weapon', launcher: 'weapon',
 };
 export function partKind(mesh: string): PartKind {
   return KIND[mesh] ?? 'body';

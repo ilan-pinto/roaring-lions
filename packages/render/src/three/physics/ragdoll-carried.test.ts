@@ -17,7 +17,7 @@ import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } fro
 import { TEXTURED_INFANTRY_TYPES } from '../units/textured-infantry';
 import { loadRapier, type Rapier } from './rapier';
 import { HANDOFF_MS, buildFigures, groundPatch, holdStanding, writePose } from './ragdoll-rig';
-import { settle } from './ragdoll-settle-lib';
+import { partKind, settle } from './ragdoll-settle-lib';
 import { POSE_STRIDE, RagdollIncident } from './ragdoll-world';
 
 const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
@@ -148,6 +148,9 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('the settle check of the shipped teams reads such a crew as the game kills it', () => {
+  it('a launcher in a node of its own is a weapon, not a part of the man', () => {
+    expect(partKind('launcher')).toBe('weapon');
+  });
   it.each([7, 8])('entity %i: at the weapon it stands and is nobody\'s rifle, on the move it falls and is read', async (entityId) => {
     const { t } = await made();
     const { raw } = await made();
