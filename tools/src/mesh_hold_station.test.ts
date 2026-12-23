@@ -90,13 +90,27 @@ describe('GH-1573: a hold station per man', () => {
   }, 120_000);
 
   it("the first man keeps the stored row itself, so his hold, and his bytes, do not move", async () => {
+    let sawOwn = 0;
     for (const id of fusedTeams()) {
       const rig = await rigOf(id);
       const rh = rlHands(rig)!;
       const first = Object.keys(rh.weapons)[0];
-      expect(stationsFor(rig, rh, first, weaponFrameOf(rig, first)!, 'L'), `${id} ${first}`).toBe(rh.stations);
+      const wf = weaponFrameOf(rig, first)!;
+      const own = rh.figure_stations?.[first];
+      if (!own) expect(stationsFor(rig, rh, first, wf, 'L'), `${id} ${first}`).toBe(rh.stations);
+      else {
+        // a file imported since the fix carries the first man's own row too (at_team, GH-2955: the first such file), and
+        // `stationsFor` reads it first: it is the stored row in VALUE, so his hold does not move either
+        sawOwn++;
+        expect(stationsFor(rig, rh, first, wf, 'L'), `${id} ${first}: his own row is the stored row`).toEqual(rh.stations);
+        // falsified here: his own row moved 10 mm is no longer the stored row
+        const moved = { ...rh, figure_stations: { ...rh.figure_stations, [first]: { ...own, grip: { ...own.grip, t: [own.grip.t[0] + 0.01, own.grip.t[1], own.grip.t[2]] as [number, number, number] } } } };
+        expect(stationsFor(rig, moved, first, wf, 'L').grip.t[0]).not.toBe(rh.stations.grip.t[0]);
+        expect(stationsFor(rig, moved, first, wf, 'L')).not.toEqual(rh.stations);
+      }
       for (const p of Object.keys(rh.weapons).slice(1)) expect(stationsFor(rig, rh, p, weaponFrameOf(rig, p)!, 'L'), `${id} ${p}`).not.toBe(rh.stations);
     }
+    expect(sawOwn, 'files whose first man carries his own row (at_team)').toBeGreaterThanOrEqual(1);
   }, 120_000);
 
   it("a man's own row is read by bone side, and agrees with his derivation, on either shoot side", async () => {

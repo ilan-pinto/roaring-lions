@@ -2,7 +2,7 @@
   "unit": "at_team",
   "variant": "team",
   "source": "assets/meshes/at_team.glb",
-  "source_sha256": "39e9cd80e94e08fbbc1dac80a62ad9ac24587a65ace9eced0d013106af67ff0c",
+  "source_sha256": "2a7788705a2c803cf45cf2d9f665fc7b18ee0c8f6689f2e60b272c989f2d7017",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -13,8 +13,8 @@
   "ndc_box": [
     0.06,
     0.94,
-    0.0852,
-    0.9148
+    0.1474,
+    0.8526
   ],
   "materials": {
     "baked": 4,

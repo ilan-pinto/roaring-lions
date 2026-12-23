@@ -36,6 +36,10 @@ const WARM_MIN_L = 12;
 
 /** Per man: the most warm faces, and the most warm area (cm2), the weapon mesh may carry. */
 const CEILING: Readonly<Record<string, Readonly<Record<string, { faces: number; cm2: number }>>>> = {
+  // GH-2955 (the Anti-Tank Team, read 24 Dec 2026 on the shipped bytes): the pilot's f1 through the pilot's row, so the
+  // pilot's class of skirt (f1: 318 faces). The gunner 245 faces, 360.7 cm2; the observer 84 and 127.9, his glove
+  // fragment on the carbine dropped at import (163 faces, round 10). A ratchet, not a pass. Watched red at a ceiling of 0.
+  at_team: { at_fire: { faces: 245, cm2: 361 }, at_spot: { faces: 84, cm2: 128 } },
   demo_squad: { demo_a: { faces: 2, cm2: 1.5 }, demo_b: { faces: 2, cm2: 1.5 } },
   // GH-826 unit "Yahalom" (17 Nov 2026): the same body through the same row (`gun_skirt_vest_only`), read on its shipped bytes
   // (2 faces a man, 1.3 and 1.4 cm2)
@@ -77,7 +81,7 @@ const TREE_WALK_TIMEOUT_MS = 60_000;
 describe('the weapon mesh of a skinned Meshy team carries no cloth', { timeout: TREE_WALK_TIMEOUT_MS }, () => {
   it('reads the population it says it reads, and every man has a ceiling', () => {
     expect(rows.map(([t, f]) => `${t}/${f}`).sort()).toEqual([
-      'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',
+      'at_team/at_fire', 'at_team/at_spot', 'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',
       'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
     ]);
     for (const [team, fig, glb] of rows) {

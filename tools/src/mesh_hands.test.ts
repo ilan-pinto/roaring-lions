@@ -176,6 +176,14 @@ const FUSED_HAND_OPEN: Readonly<Record<string, readonly string[]>> = {
   'yahalom_squad yah_a_R': ['palm breadth', 'visible forearm', 'hung elbow height over stature'],
   'yahalom_squad yah_b_L': ['hand length', 'palm breadth', 'hung elbow height over stature'],
   'yahalom_squad yah_b_R': ['palm breadth', 'hung elbow height over stature'],
+  // GH-2955 (the Anti-Tank Team, read 24 Dec 2026 on the shipped bytes): the Rifle Squad's saved man (f1) at 1.80 and
+  // 1.76 m, so the pilot's f1 readings: firing palms 0.072 and 0.068 across (0.085), hung elbows 0.641 and 0.653 (0.605
+  // to 0.625). The observer's rows are f1's own. The gunner's two more: his firing forearm 0.295 at 1.80 m (0.285), and
+  // his support fist 0.120 across (0.115), opened for the launcher's grip.
+  'at_team at_fire_L': ['palm breadth', 'visible forearm', 'hung elbow height over stature'],
+  'at_team at_fire_R': ['palm breadth', 'hung elbow height over stature'],
+  'at_team at_spot_L': ['palm breadth', 'hung elbow height over stature'],
+  'at_team at_spot_R': ['hung elbow height over stature'],
   // The Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's body in three scalings of its own, so the pilot's named
   // readings, moved by the scalings (read 20 Nov on the shipped bytes). The firing palms 0.070-0.071 across (0.085), as the
   // pilot's; the hung elbows out of 0.605-0.625 -- 0.641-0.653 on the two men of 1.78 and 1.83 m, as the pilot's 0.641-0.651,
@@ -192,6 +200,7 @@ const FUSED_HAND_OPEN: Readonly<Record<string, readonly string[]>> = {
 
 /** The figures of each fused team (literals: a team that ships fused without a row here fails the population check). */
 const FUSED_FIGURES: Readonly<Record<string, readonly string[]>> = {
+  at_team: ['at_fire', 'at_spot'], // GH-2955 (22 Dec 2026): the Rifle Squad's saved man (f1), two scalings
   demo_squad: ['demo_a', 'demo_b'],
   inf_squad: ['f0', 'f1', 'f2'],
   mortar_team: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], // the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's body
@@ -200,8 +209,8 @@ const FUSED_FIGURES: Readonly<Record<string, readonly string[]>> = {
 
 describe('a fused (Meshy) figure\'s hands, against the same bands: every violation named', () => {
   const fused = readdirSync(MESHES).filter((n) => n.endsWith('.glb')).map((n) => n.slice(0, -4)).filter((t) => isFusedHands(`${MESHES}${t}.glb`));
-  it('reads the fused population: the Rifle Squad and the Combat Engineers, and every exemption names one of their hands', () => {
-    expect(fused).toEqual(['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad']);
+  it('reads the fused population: the Rifle Squad, its bodies\' teams and the Combat Engineers, and every exemption names one of their hands', () => {
+    expect(fused).toEqual(['at_team', 'demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad']);
     expect(Object.keys(FUSED_FIGURES).sort()).toEqual(fused);
     for (const k of Object.keys(FUSED_HAND_OPEN)) {
       const [team, hand] = k.split(' ');
