@@ -140,13 +140,25 @@ describe('GH-2887 roof: the late dust under a hull stays off the roof panel', ()
   const TILE_PX = 45;
 
   it('every flank dust billow, worst case (the shortest life, the widest scale, the fastest inward drift), is clear of the roof at 2 s and 4 s', () => {
-    for (const f of flipOf(flank).filter((x) => x.type === 'smoke') as (Flip & { velocity: { radial: [number, number] } })[]) {
+    for (const f of [flank].flatMap((e) => flipOf(e).filter((x) => x.type === 'smoke')) as (Flip & { velocity: { radial: [number, number]; along_bore?: [number, number] } })[]) {
       for (const ms of [2000, 4000]) {
         const t = Math.min(1, ms / f.duration_ms[0]);
-        const drift = (f.velocity.radial[1] / 1.2) * (1 - Math.exp(-1.2 * (ms / 1000)));
+        // The flank's bore is its outward normal (`ThreeRenderer.onDeviceDetonated`): `along_bore` is drift AWAY from the hull, and a billow's
+        // radial part, at its worst, points straight in. The inward speed is what is left of that after the slowest outward drift.
+        const inward = Math.max(0, f.velocity.radial[1] - (f.velocity.along_bore?.[0] ?? 0));
+        const drift = (inward / 1.2) * (1 - Math.exp(-1.2 * (ms / 1000)));
         const radius = RIM * 0.5 * (f.scale.base + (f.scale.rand ?? 0)) * (0.55 + 1.3 * Math.sqrt(t));
         expect(centre - drift - radius, `billow at ${ms} ms`).toBeGreaterThanOrEqual(ROOF_HALF_WIDTH_TILES);
       }
+    }
+  });
+
+  it('no flank billow can head toward the hull at all, and none leaves faster than the old burst did (the first quarter second does not move out)', () => {
+    for (const f of [flank].flatMap((e) => flipOf(e).filter((x) => x.type === 'smoke')) as (Flip & { velocity: { radial: [number, number]; along_bore?: [number, number] } })[]) {
+      const outwardMin = (f.velocity.along_bore?.[0] ?? 0) - f.velocity.radial[1];
+      expect(outwardMin, 'the slowest billow, with its radial part pointing straight in, still goes out').toBeGreaterThan(0);
+      // 0.35 tiles/s: the old data's fastest radial speed (a billow in the old data could go that fast outward, at one heading in 360).
+      expect((f.velocity.along_bore?.[1] ?? 0) + f.velocity.radial[1], 'the fastest outward speed').toBeLessThanOrEqual(0.35);
     }
   });
 
@@ -161,13 +173,19 @@ describe('GH-2887 roof: the late dust under a hull stays off the roof panel', ()
     }
   });
 
-  it('the dust beside the hull is as visible as it was: the same count, the same density at 4 s, at least the same billow width', () => {
-    const smoke = flipOf(flank).filter((x) => x.type === 'smoke');
-    expect(smoke.reduce((a, f) => a + f.count, 0)).toBeGreaterThanOrEqual(4);
-    for (const f of smoke) {
-      expect(f.alpha).toBeGreaterThanOrEqual(0.34);
-      expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
-      expect(smokeDensityAt(f, 4000, f.duration_ms[0])).toBeGreaterThanOrEqual(0.08);
+  it('the dust beside the hull is as visible as it was while it lasts: the same count, density and billow width, and the soft puffs still hang at 4 s', () => {
+    for (const e of [flank]) {
+      const smoke = flipOf(e).filter((x) => x.type === 'smoke');
+      expect(smoke.reduce((a, f) => a + f.count, 0)).toBeGreaterThanOrEqual(4);
+      for (const f of smoke) {
+        expect(f.alpha).toBeGreaterThanOrEqual(0.34);
+        expect(f.scale.base).toBeGreaterThanOrEqual(0.7);
+        // GH-2887 (the roof, in screen space): a billow rises about a tile by 4 s and is drawn over the hull from the camera's side, so the
+        // flipbook dust is all but gone by 4 s (at most 0.05 for the longest-lived one) and holds at least 0.15 at 2 s. What hangs on to 4 s is the puff layer.
+        expect(smokeDensityAt(f, 4000, f.duration_ms[1]), 'the longest-lived billow at 4 s').toBeLessThanOrEqual(0.05);
+        expect(smokeDensityAt(f, 2000, f.duration_ms[0])).toBeGreaterThanOrEqual(0.15);
+      }
+      for (const l of layers(e)) expect(sampleLerp(l.alpha_over_life, 4000 / l.lifetime_ms[0], 0)).toBeGreaterThanOrEqual(0.08);
     }
   });
 });
@@ -187,7 +205,7 @@ describe('buried_charge_flank: under a hull, soil and dust and nothing hot', () 
     const peak = (e: object): number => Math.max(...flipOf(e).filter((f) => f.type === 'smoke').map((f) => smokeDensityAt(f, 600, f.duration_ms[1])));
     expect(peak(flank)).toBeLessThanOrEqual(0.3);
     expect(peak(flank)).toBeLessThan(peak(blast));
-    for (const f of flipOf(flank).filter((x) => x.type === 'smoke')) expect(smokeDensityAt(f, 4000, f.duration_ms[0])).toBeGreaterThanOrEqual(0.08);
+    for (const l of layers(flank)) expect(sampleLerp(l.alpha_over_life, 4000 / l.lifetime_ms[0], 0)).toBeGreaterThanOrEqual(0.08);
   });
 
   it('two flanks together throw no more dust billows than the single open-ground blast does, plus one', () => {

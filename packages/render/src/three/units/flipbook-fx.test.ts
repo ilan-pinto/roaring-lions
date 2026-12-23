@@ -25,6 +25,8 @@ import missileImpact from '../../../../../data/vfx/missile_impact.json';
 import catastrophicKill from '../../../../../data/vfx/catastrophic_kill.json';
 import fireApfsds from '../../../../../data/vfx/fire_apfsds.json';
 import fireHeat from '../../../../../data/vfx/fire_heat.json';
+import flank from '../../../../../data/vfx/buried_charge_flank.json';
+import { hullFlankPoints } from './device-blast';
 
 function atlas(): THREE.DataTexture {
   return new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -754,5 +756,109 @@ describe('a layer alpha multiplier (GH-1197: the dust ceilings)', () => {
     expect(frag).toMatch(/smoothstep\(0\.7, 1\.0, vT\)\) \* vAlpha\)/);
     expect(fx.fireMesh.material.fragmentShader).toBe(frag);
     fx.dispose();
+  });
+});
+
+// GH-2887: a flank's dust drifts away from the hull, never across it: the recipe's `along_bore` runs along the bore the renderer hands
+// `spawnRecipe` (the flank's outward normal), through the real interpreter and the real data.
+describe('the buried-charge flank dust leaves the hull (GH-2887)', () => {
+  const smoke = (flank.flipbook as FlipbookLayerSpec[]).filter((l) => l.type === 'smoke');
+  const outwardSpeeds = (layers: readonly FlipbookLayerSpec[], normalRad: number, seeds: number): number[] => {
+    const out: number[] = [];
+    for (let s = 0; s < seeds; s++) {
+      const fx = ready(64);
+      let k = s * 7919 + 13;
+      (fx as unknown as { rand: () => number }).rand = () => ((k = (k * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+      fx.spawnRecipe(layers, 0, 0, 0, 1, normalRad);
+      for (const r of instances(fx)) out.push(r[3] * Math.cos(normalRad) + r[5] * Math.sin(normalRad));
+    }
+    return out;
+  };
+
+  it('every billow of 40 seeds, on each of four flanks, has a positive speed along the outward normal', () => {
+    const perSeed = smoke.reduce((n, l) => n + l.count, 0);
+    for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const speeds = outwardSpeeds(smoke, a, 40);
+      expect(speeds.length).toBe(40 * perSeed);
+      expect(Math.min(...speeds), `normal ${a}`).toBeGreaterThan(0.04);
+    }
+  });
+
+  it('the check can fail: the same billows with the old velocity (random heading, no bore drift) do head toward the hull', () => {
+    const old = smoke.map((l) => ({ ...l, velocity: { radial: [0.15, 0.35] as [number, number], up: l.velocity.up } }));
+    expect(Math.min(...outwardSpeeds(old, 0, 40))).toBeLessThan(-0.05);
+  });
+});
+
+// GH-2887: THE ROOF, IN SCREEN SPACE. Old Mac's panel reading (B - R of the roof recognition panel, 22 Dec, Metal): 115 clean, 111 at 2 s, 78 at
+// 4 s with the dust beside the hull as authored. The dust never crosses the roof in the world; it RISES (the smoke shader: `0.22 * age` up, plus
+// the billow's own `up`), and the camera looks down at 30 degrees, so a billow thrown from the flank BEHIND the hull climbs the screen into the
+// panel. So this check works where the harm is: the real recipes through the real `spawnRecipe`, each billow placed with the shader's own
+// arithmetic (`flipbook-fx.ts`, the smoke branch of the vertex shader: `aVel * (1 - exp(-1.2 age)) / 1.2 + (0.10, 0.22, 0.04) * age`, size
+// `scale * (0.55 + 1.3 sqrt t)`, lifted `0.32 size` up the screen), projected through the 30 degree dimetric view (screen right = (x - z) / sqrt 2,
+// screen up = h cos 30 - (x + z) sin 30 / sqrt 2), and its density at 4 s from the shader's fade. What is summed is the share of the panel's
+// screen box each billow's quad covers, times its density. The panel is the Lavi's (`tools/vehicles/lavi_mark.py`: x -1.70..-0.40 m, half
+// width 0.70 m, top 2.56 m; a tile is 3 m). Both flanks throw the one recipe.
+/** The most of the panel's screen box the dust may cover (density weighted) at 4 s. Old Mac's reading of 0.69 of clean at 4 s was 1.7 here, at facing 0. */
+const COVER_BOUND = 0.15;
+describe('the buried-charge flank dust stays off the roof panel on the screen (GH-2887)', () => {
+  const TILE_M = 3;
+  const PANEL = { x0: -1.7 / TILE_M, x1: -0.4 / TILE_M, half: 0.7 / TILE_M, h: 2.56 / TILE_M };
+  const HALF_WIDTH = 0.9;
+  const S2 = Math.SQRT1_2;
+  const SIN30 = 0.5;
+  const COS30 = Math.sqrt(3) / 2;
+  const toScreen = (x: number, h: number, z: number): [number, number] => [(x - z) * S2, h * COS30 - (x + z) * S2 * SIN30];
+  const smooth = (a: number, b: number, v: number): number => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const overlap = (a0: number, a1: number, b0: number, b1: number): number => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+
+  /** Sum over every smoke billow at `ms` of (density x the share of the panel's screen box its quad covers), for a hull facing `turns`. */
+  const coverage = (turns: number, near: readonly FlipbookLayerSpec[], ms: number, seeds = 12): number => {
+    const a = turns * Math.PI * 2;
+    const fwd = [Math.cos(a), Math.sin(a)];
+    const side = [-Math.sin(a), Math.cos(a)];
+    const corners: [number, number][] = [];
+    for (const u of [PANEL.x0, PANEL.x1]) for (const v of [-PANEL.half, PANEL.half]) corners.push(toScreen(fwd[0] * u + side[0] * v, PANEL.h, fwd[1] * u + side[1] * v));
+    const bx = [Math.min(...corners.map((c) => c[0])), Math.max(...corners.map((c) => c[0]))];
+    const by = [Math.min(...corners.map((c) => c[1])), Math.max(...corners.map((c) => c[1]))];
+    const panelArea = (bx[1] - bx[0]) * (by[1] - by[0]);
+    let total = 0;
+    for (let sd = 0; sd < seeds; sd++) {
+      for (const f of hullFlankPoints(0, 0, turns, HALF_WIDTH)) {
+        const fx = ready(64);
+        let k = sd * 7919 + 13;
+        (fx as unknown as { rand: () => number }).rand = () => ((k = (k * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+        fx.spawnRecipe(near.filter((l) => l.type === 'smoke'), f.x, 0, f.y, 1, Math.atan2(f.ny, f.nx));
+        for (const r of instances(fx)) {
+          const age = (ms - r[6]) / 1000;
+          const t = age * 1000 / r[7];
+          if (t < 0 || t > 1) continue;
+          const e = (1 - Math.exp(-1.2 * age)) / 1.2;
+          const [px, py, pz] = [r[0] + r[3] * e + 0.1 * age, r[1] + r[4] * e + 0.22 * age, r[2] + r[5] * e + 0.04 * age];
+          const size = r[8] * (0.55 + 1.3 * Math.sqrt(t));
+          const [sx, sy] = toScreen(px, py, pz);
+          const cy = sy + 0.32 * size;
+          const share = (overlap(sx - size / 2, sx + size / 2, bx[0], bx[1]) * overlap(cy - size / 2, cy + size / 2, by[0], by[1])) / panelArea;
+          total += share * 0.85 * (1 - smooth(0.4, 1, t));
+        }
+      }
+    }
+    return total / seeds;
+  };
+  const near = flank.flipbook as FlipbookLayerSpec[];
+  /** The recipe as it shipped at 5f741fe13: random heading, no bore drift, the same lift for both flanks. */
+  const shipped = near.map((l) => (l.type === 'smoke' ? { ...l, duration_ms: [6000, 7500] as [number, number], velocity: { radial: [0.15, 0.35] as [number, number], up: [0.1, 0.3] as [number, number] } } : l));
+  const FACINGS = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875];
+
+  it('at 4 s no facing of the hull has the dust covering more than the bound of its panel', () => {
+    for (const turns of FACINGS) expect(coverage(turns, near, 4000), `facing ${turns}`).toBeLessThan(COVER_BOUND);
+  });
+
+  it('the check can fail: the recipe as it shipped at 5f741fe13 is over the bound at the four facings Old Mac and this harness found it dimming (0, 0.25, 0.375, 0.875)', () => {
+    for (const turns of [0, 0.25, 0.375, 0.875]) expect(coverage(turns, shipped, 4000), `facing ${turns}`).toBeGreaterThan(COVER_BOUND * 4);
+  });
+
+  it('the dust is not simply switched off: at 2 s it still covers part of the panel box on some facing, so the check reads billows and not an empty list', () => {
+    expect(Math.max(...FACINGS.map((t) => coverage(t, near, 2000)))).toBeGreaterThan(0.2);
   });
 });

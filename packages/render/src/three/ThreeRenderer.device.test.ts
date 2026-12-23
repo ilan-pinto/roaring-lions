@@ -83,6 +83,7 @@ interface Priv {
   stampGroundDecal(s: DecalStamp): boolean;
   flashLights: { spawn(...args: unknown[]): void };
   spawnCollapseFx(...args: unknown[]): void;
+  flipbook: { ready: boolean; spawnRecipe(...args: unknown[]): number };
   stampCrater(...args: unknown[]): void;
   versus: boolean;
   isVisible(x: number, y: number): boolean;
@@ -293,6 +294,24 @@ describe('a buried charge going off under a vehicle (GH-2887)', () => {
     expect(ys[0]).toBeCloseTo(12.5 - 1.3, 6);
     expect(ys[1]).toBeCloseTo(12.5 + 1.3, 6);
     for (const c of calls) expect(c[1]).toBeCloseTo(20.5, 6);
+    // GH-2887: each flank hands the flipbook ITS OUTWARD NORMAL as the bore (the 9th argument), so the dust's `along_bore` drift leaves the hull:
+    // the south-side point (y + 1.3) looks toward +y (pi/2), the north-side point toward -y.
+    const bores = emitter.mock.calls.map((c) => [c[2] as number, c[8] as number]).sort((a, b) => a[0] - b[0]);
+    expect(bores[0][1]).toBeCloseTo(-Math.PI / 2, 6);
+    expect(bores[1][1]).toBeCloseTo(Math.PI / 2, 6);
+    r.dispose();
+  });
+
+  it('the flipbook gets the flank\'s outward normal as its bore: the dust\'s drift leaves the hull (the call reaches the interpreter, not only spawnCollapseFx)', () => {
+    const { r, p, tank } = withTank();
+    Object.defineProperty(p.flipbook, 'ready', { get: () => true });
+    const recipe = vi.spyOn(p.flipbook, 'spawnRecipe').mockReturnValue(0);
+    r.onEvents([detonated(20.5, 12.5, tank)]);
+    // Each flank's recipe is its own call; the bore (dirRad, the 6th argument) is its outward normal, +/- pi/2 for a tank facing east.
+    const bores = recipe.mock.calls.filter((c) => (c[0] as { type: string }[]).some((l) => l.type === 'smoke')).map((c) => c[5] as number).sort((a, b) => a - b);
+    expect(bores).toHaveLength(2);
+    expect(bores[0]).toBeCloseTo(-Math.PI / 2, 6);
+    expect(bores[1]).toBeCloseTo(Math.PI / 2, 6);
     r.dispose();
   });
 

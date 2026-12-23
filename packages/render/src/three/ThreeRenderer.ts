@@ -8336,7 +8336,7 @@ export class ThreeRenderer implements Renderer {
    * climbing past it as the fireball fades -- an emergent sequencing from
    * each effect's own envelope shape, not an explicit spawn-time delay.
    */
-  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false, munitionCls: MunitionClassId | null = null): boolean {
+  private spawnCollapseFx(id: string, bx: number, by: number, power = 1, yawTurns = 0, liftWu = 0, jetsShape = false, munitionCls: MunitionClassId | null = null, boreRad = 0): boolean {
     if (!this.particleSystem) return false;
     const em = this.emitterLibrary.byName(id);
     if (!em) return false;
@@ -8353,7 +8353,7 @@ export class ThreeRenderer implements Renderer {
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, bx, by);
       // `liftWu` (GH-709, an airburst) raises the whole recipe; 0 for every
       // other caller, which is the shipped call.
-      if (liftWu === 0) this.flipbook.spawnRecipe(recipe, bx, worldY, by, power);
+      if (liftWu === 0) this.flipbook.spawnRecipe(recipe, bx, worldY, by, power, boreRad);
       else this.flipbook.spawnRecipe(recipe, bx, worldY + liftWu, by, power, 0, worldY);
     }
     for (const layer of em.particles) {
@@ -15317,7 +15317,8 @@ export class ThreeRenderer implements Renderer {
     const salt = tileHash(Math.floor(x * 4), Math.floor(y * 4));
     if (flanks !== null) {
       // Under a hull: from its two sides, no flame at the centre, nothing over the deck.
-      for (const f of flanks) this.spawnCollapseFx(BURIED_CHARGE_FLANK_EMITTER_ID, f.x, f.y, DEMOLITION_BLAST_POWER, salt);
+      // GH-2887: the flank's bore is its outward normal, so a layer's `along_bore` drift carries dust AWAY from the hull and never over its roof.
+      for (const f of flanks) this.spawnCollapseFx(BURIED_CHARGE_FLANK_EMITTER_ID, f.x, f.y, DEMOLITION_BLAST_POWER, salt, 0, false, null, Math.atan2(f.ny, f.nx));
       // ...and a low skirt of dust round the hull's edge that joins the two, so the cloud wraps the ends instead of two puffs at its sides.
       if (hull !== null && this.flipbook.ready && !this.quiet) {
         const groundY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, hull.x, hull.y);
