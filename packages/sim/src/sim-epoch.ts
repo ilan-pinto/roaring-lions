@@ -148,6 +148,8 @@
 // `data/vfx/munitions.json`). `data/devices.json` is in the content pin as a whole file, and `munition` is the one field in it that only the
 // renderer reads (`deviceMunition`); no code in packages/sim reads it. No pin, `tuning.ts` export, snapshot row or sim-read data field moved, so every world
 // plays byte for byte as before: the epoch stays 10 and only the fingerprint follows the content (2748736289 -> 2224564634, on dev's pilot, officer and device pins).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2224564634 } as const;
+// REHEARSAL ONLY (23 Dec 2026). Epoch 10, fingerprint 3247071088: GH-2887's `buried_charge` and GH-3054's authored starts for
+// `qarn_hadid_1_recon` and `umm_zeitoun_1_recon` together. Whether the starts bump the epoch is not decided here.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3247071088 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
