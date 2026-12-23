@@ -418,6 +418,13 @@ Readability floors at zoom 1 are printed, never grown (28 Oct).
 The lead's bar (`infantry-movement`): right-shoulder grip with recoil, halt and kneel to fire, every figure armed,
 varied bodies. "RPG on the shoulder with backblast" is the RPG's rule, not the Spike's.
 
+**The tripod in the carry (as built, round 8).** It is carried in one piece: each leg's root stays on its socket on
+the hub in every clip, and in `idle`, `move`, `moveFire` and `pinned` the three legs are closed together (3.7 degrees
+between any two, feet 52 mm apart across) and swung on their hinges to point forward under the canister, 2.4
+degrees off the bore, at the hub's depth. **[E]** The forward stop is an estimate: no source gives the Spike
+head's leg stops. The fallback, legs hanging straight down from the CLU, was not needed (no sample of a leg in
+either man at 0 degrees of pitch).
+
 | Phase | Real | Today | Proposed | Verdict |
 |---|---|---|---|---|
 | Carry | the canister on the shoulder, front raised (photo 3); the whole system weighs 26.8 kg [S] | Spike level on the right shoulder (`SPIKE_CARRY_DEG` 1.41), upright walk | the same shouldered carry with the tripod legs folded along the canister; **+4 degrees of load lean**; the carbine hangs in front | more real; the carry angle stays (lead-accepted 6 Oct) |
@@ -487,14 +494,12 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   placement and the observer's 14 mm (the least that leaves none of it in his own head or torso). The glasses, the
   strap and the CLU grips are texel blocks lifted to linear luminance 0.03 (they read 0.006 to 0.009; the floor is
   0.02, charcoal, `rts-art-direction`), and `mesh_spike_atlas.test.ts` holds the floor.
-- **Round 7, the tripod in the carry (23 Dec).** Hinged on the hub, 0.46 m under the bore, the legs stood 27.8
-  degrees off the tube in `idle`, `move`, `moveFire` and `pinned`. A 0.75 m leg on that hinge cannot lie within 5
-  degrees of the tube and have its foot within 0.15 m of the bore, so in the carry the three legs leave the hub and
-  are stowed along the canister's right side (away from his head): parallel to the bore, 0.112 m off it, 35
-  degrees apart, their hinge ends 0.44 m from the rear. They are their own bones moved whole: no new bone, no scale
-  swap, +0 draw calls. The hub stays under the CLU. Gate (g) in `at_team_refit.test.ts` holds 5 degrees and 0.15 m.
-  The kneel, fire and death clips are as they were; `kneelIn` and `kneelOut` blend from the carry, so their carry
-  end follows it.
+- **Rounds 7 and 8, the tripod in the carry (23 Dec).** Hinged on the hub the legs stood 27.8 degrees off the tube
+  in the carry clips. Round 7 (80753ab4e) laid them along the canister off the hub, which made a tripod that comes
+  apart; round 8 undoes that. The legs stay on their sockets, closed, pointing forward under the canister (section
+  6.2, [E]). Gate (g) in `at_team_refit.test.ts` reads the socket distance in every clip (10 mm) and, in the carry,
+  the angle between legs (5 degrees), the angle to the bore (10 degrees), the feet across the closed tripod (0.06 m)
+  and a winding check of the legs against both men's whole bodies.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53

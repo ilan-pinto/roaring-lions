@@ -80,11 +80,10 @@ export const CARRY_PITCH_DEG = 1.41;
 export const LOAD_LEAN_DEG = 4;
 /** The gunner's lean to the sight, kneeling, degrees forward (a man at an eyepiece, not sighting a carbine). */
 export const SIGHT_LEAN_DEG = 23;
-/** The stowed legs of the carry (`foldLegs`): where their hinge ends lie along the bore from the canister's rear, how far
- *  their axes lie off the bore (the cap's 83 mm radius and the foot's 26 mm, and 3 mm), and the angle between neighbours. */
-const STOW_X_M = 0.44;
-const STOW_R_M = 0.112;
-const STOW_FAN_DEG = 35;
+/** The closed tripod of the carry (`foldLegs`): each foot's centre this far off the closed tripod's axis (the feet are 26
+ *  mm in radius: 52 mm between neighbours' centres), and the pitches tried, degrees up from the bore's direction. */
+const STOW_FOOT_R_M = 0.03;
+const STOW_PITCHES_DEG = [0, 2.5, 5, 7.5, 10];
 /** The tripod's fixed legs, deployed, stand between these off the vertical, degrees: each is spread until its foot is on
  *  the ground. */
 export const DEPLOY_SPREAD_MIN_DEG = 15;
@@ -316,25 +315,22 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const fistsOn = (pose: Pose, on: readonly ('R' | 'L')[]): void => {
     for (const k of ['R', 'L'] as const) atRest(pose, heldB[k], on.includes(k) ? 0 : 1);
   };
-  /** The carry (plan section 6.2, "legs folded along the canister"): each leg lies along the tube on its right side, away
-   *  from his head, its hinge end STOW_X_M from the canister's rear and its axis STOW_R_M off the bore, the three
-   *  STOW_FAN_DEG apart about the bore. Hinged on the hub, 0.46 m under the bore, a 0.75 m leg cannot both lie within 5
-   *  degrees of the tube and bring its foot within 0.15 m of the bore (it stood 28 degrees off, round 6 review), so in the
-   *  carry the legs are off the hub and stowed: their own bones, moved whole (no new bone, no scale swap, +0 draw calls).
+  /** The carry (plan section 6.2): the tripod in one piece, its legs CLOSED and swung on their hinges to point forward
+   *  under the canister, `pitchDeg` up from the bore's direction (0: parallel to it, at the hub's depth). Each foot is
+   *  aimed STOW_FOOT_R_M off the closed tripod's axis, on its own hinge's side, so the feet lie together without meeting.
+   *  The forward stop is an ESTIMATE [E]: no source gives the Spike head's leg stops. (Round 7 moved the legs off the hub
+   *  to lie along the tube: a tripod that comes apart. Their roots stay on the hub's sockets.)
    *  Call it after the launcher is placed: a leg's bone is the launcher's child, so its local does not change with it. */
-  const foldLegs = (pose: Pose): void => {
-    const M = modelOf(pose, spikeB, Lrest);
-    legKeys.forEach((k, i) => {
-      const lg = ax.spike.legs[k];
-      const th = deg((i - (legKeys.length - 1) / 2) * STOW_FAN_DEG);
-      const q = qfromToSafe(lg.folded, [1, 0, 0]);
-      // the launcher's frame as the file has it: +X the bore, +Y up, +Z his right
-      const at: V3 = [STOW_X_M, STOW_R_M * Math.sin(th), STOW_R_M * Math.cos(th)];
-      const X: Xf = { t: sub(at, qrot(q, lg.hinge)), r: q, s: 1 };
-      const b = legB.get(k)!;
-      pose.set(b, { ...rig.localFor(b, compose(compose(compose(M, X), invert(Lrest)), rig.restWorld.get(b)!), pose), s: 1 });
-    });
+  const closedDir = (k: string, pitchDeg: number): V3 => {
+    const sp = ax.spike, lg = sp.legs[k];
+    const c: V3 = [Math.cos(deg(pitchDeg)), Math.sin(deg(pitchDeg)), 0];
+    // the feet's ring about the closed axis: each leg's own side of the hub, seen along the bore
+    const r = sub(lg.hinge, sp.hub);
+    const side = norm([0, -(Math.abs(r[2]) < 1e-6 ? 1 : -0.5), Math.sign(r[2]) * (Math.abs(r[2]) < 1e-6 ? 0 : 0.866)]);
+    const foot = add(add(sp.hub, scale(c, sp.leg_length)), scale(side, STOW_FOOT_R_M));
+    return norm(sub(foot, lg.hinge));
   };
+  const foldLegs = (pose: Pose, pitchDeg = 0): void => { for (const k of legKeys) setLeg(pose, k, closedDir(k, pitchDeg)); };
 
   // ---- per frame helpers (as `mortar-crew.ts`'s) ----------------------------------------------------------------------
   const own = (pose: Pose, m: Man): Xf => {
@@ -1157,6 +1153,40 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   lines.push(`at_team fire: the kneel with a ${RECOIL_DEG} deg rock at ${RECOIL_PEAK_S} s, back by ${RECOIL_END_S} s; worst wrist stretch ${(fireStretch * 1000).toFixed(1)} mm (${stats.where})`);
   setHoldDt(null);
 
+  // ---- the carried tripod against the men ------------------------------------------------------------------------------
+  // One pitch for the four carry clips: the least of STOW_PITCHES_DEG at which no sample of a leg is inside either man
+  // (the whole body, both men) at any pose read. A leg's local depends on the pitch alone, so it is set after the fact.
+  {
+    const bodyAll = tris.filter((t) => t.every((i) => verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const pick = (ps: Pose[]): Pose[] => [0, 0.25, 0.5, 0.75].map((f) => ps[Math.floor(f * (ps.length - 1))]);
+    const readPoses = [...pick(idlePoses), ...pick(movePoses), ...pick(pinnedPoses)];
+    const inAt = (pitch: number): number => {
+      let n = 0;
+      for (const p0 of readPoses) {
+        const pose: Pose = new Map(p0);
+        foldLegs(pose, pitch);
+        const body = soupOf(pose, bodyAll);
+        const cache = new Map<Node, Xf>();
+        for (const bone of legB.values()) for (const q of launcherSamples.get(bone)!) {
+          const r = carry(rig, (x: Node) => rig.worldOf(x, pose, cache), bone, q);
+          if (r[0] < body.lo[0] || r[1] < body.lo[1] || r[2] < body.lo[2] || r[0] > body.hi[0] || r[1] > body.hi[1] || r[2] > body.hi[2]) continue;
+          if (windingInside(r[0], r[1], r[2], body.soup)) n++;
+        }
+      }
+      return n;
+    };
+    let P = 0, left = Infinity;
+    const tried: string[] = [];
+    for (const pitch of STOW_PITCHES_DEG) {
+      const n = inAt(pitch);
+      tried.push(`${pitch}: ${n}`);
+      if (n < left) { left = n; P = pitch; }
+      if (n === 0) break;
+    }
+    if (left !== 0) throw new Error(`${id}: the closed tripod meets a man at every pitch tried (${tried.join(', ')}): hang it straight down instead`);
+    for (const ps of [idlePoses, movePoses, pinnedPoses]) for (const pose of ps) foldLegs(pose, P);
+    lines.push(`at_team carry: the tripod closed and swung forward on its hinges, ${P} deg up from the bore's direction (samples of a leg in a man, by pitch: ${tried.join(', ')})`);
+  }
   // ---- the transitions -------------------------------------------------------------------------------------------------
   const ownedAll = [...mG.owned, ...mS.owned, ...props];
   const transition = (name: 'kneelIn' | 'kneelOut'): { times: number[]; poses: Pose[]; nodes: Node[] } => {
