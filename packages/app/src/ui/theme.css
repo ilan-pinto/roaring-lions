@@ -10357,6 +10357,12 @@ fieldset.rl-versus__maps {
   cursor: not-allowed;
   opacity: var(--disabled-opacity);
 }
+.rl-officer-row__out {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 24rem;
+}
 .rl-officer-row__pic {
   width: 2.5rem;
   height: 2.5rem;

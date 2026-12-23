@@ -64,9 +64,9 @@ export function officerRowEl(o: OfficerChoice): HTMLElement {
     const body = el('span', 'rl-officer-row__body');
     body.appendChild(el('span', 'rl-officer-row__name', name));
     if (x !== undefined) {
-      const s = el('span', 'rl-officer-row__sub');
+      const s = el('span', x.woundedIn === null ? 'rl-officer-row__sub' : 'rl-officer-row__note');
       subs.set(x.id, s);
-      body.appendChild(s);
+      if (x.woundedIn === null) body.appendChild(s);
     }
     b.appendChild(body);
     // `aria-disabled`, not `disabled`: a keyboard or a screen reader still reaches him, and reads why.
@@ -79,7 +79,17 @@ export function officerRowEl(o: OfficerChoice): HTMLElement {
       o.onChange(chosen);
     });
     buttons.set(id, b);
-    row.appendChild(b);
+    const why = out ? subs.get(x.id) : undefined;
+    if (why === undefined) {
+      row.appendChild(b);
+      return;
+    }
+    // Beside the button, not in it: the button is dimmed, and inside it the one line that says why was too faint to read.
+    why.id = `rl-officer-row-why-${x?.id}`;
+    b.setAttribute('aria-describedby', why.id);
+    const pair = el('div', 'rl-officer-row__out');
+    pair.append(b, why);
+    row.appendChild(pair);
   };
 
   if (view.options.some((x) => x.woundedIn === null)) {

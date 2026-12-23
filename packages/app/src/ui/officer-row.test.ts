@@ -15,7 +15,7 @@ const RONEN = opt('officer_armour', 'Ronen', { takesPlace: true });
 function mount(view: Partial<OfficerRowView>) {
   const sent: (string | null)[] = [];
   const row = officerRowEl({ view: { options: [], noPlace: [], chosen: null, ...view }, missionName: (id) => (id === 'qarn_hadid_2' ? 'Qarn Hadid II' : undefined), onChange: (id) => sent.push(id) });
-  const read = () => [...row.querySelectorAll<HTMLButtonElement>('button')].map((b) => [b.querySelector('.rl-officer-row__name')?.textContent, b.querySelector('.rl-officer-row__sub')?.textContent ?? null, b.getAttribute('aria-pressed')]);
+  const read = () => [...row.querySelectorAll<HTMLButtonElement>('button')].map((b) => [b.querySelector('.rl-officer-row__name')?.textContent, (b.querySelector('.rl-officer-row__sub') ?? row.querySelector(`[id="${b.getAttribute('aria-describedby') ?? ''}"]`))?.textContent ?? null, b.getAttribute('aria-pressed')]);
   const press = (name: string): void => [...row.querySelectorAll('button')].find((b) => b.textContent?.startsWith(name))?.click();
   return { row, sent, read, press };
 }
@@ -40,6 +40,12 @@ describe('the officer row', () => {
     press('None');
     expect(read().map((r) => r[2])).toEqual(['false', 'false', 'true']);
     expect(sent).toEqual(['officer_infantry', 'officer_armour', null]);
+  });
+  it('says why a wounded officer stays outside his dimmed button, where it can be read', () => {
+    const { row } = mount({ options: [MAYA, DALIA], chosen: 'officer_infantry' });
+    const b = row.querySelector<HTMLElement>('[data-officer="officer_engineer"]');
+    const why = b?.nextElementSibling;
+    expect([why?.className, why?.id, b?.textContent]).toEqual(['rl-officer-row__note', b?.getAttribute('aria-describedby'), 'Dalia']);
   });
   it('a wounded officer cannot be pressed, and can still be reached and read', () => {
     const { row, sent, press } = mount({ options: [MAYA, DALIA], chosen: 'officer_infantry' });
