@@ -150,9 +150,34 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['rocket_battery', -7, 3],
 ];
 
+/**
+ * Sarim's force on `wadi_tarfan` and on `wadi_tarfan_l` (GH-2990), one unit apart from `VERSUS_SARIM` each. Once a vehicle goes round a parked vehicle, drives
+ * through it if it must and does not stop inside (GH-2962, GH-2990), the KDF's armour arrives differently on these two maps and the generic table reads off
+ * level in opposite directions: Sarim ahead on the small map, the KDF ahead on the large one. So the small map's Sarim fields one rocket battery fewer (the
+ * table's last entry, so no other id or per-entity stream moves) and the large map's one Kornet team more (appended, for the same reason; it stands in the
+ * second line at dy -3, between two of its own). Neither changes an offset of the other 25.
+ *
+ * KDF share, KDF / Sarim at the friendly end, three seed blocks summed (the probe's seed indices 240..431, 12000..12191 and 13000..13383; 768 games a cell). The
+ * first block is the one the twelve candidates were screened on and the second the one the finalists were compared on, so the sum flatters the choice a little;
+ * the third, half the games, was read after it:
+ *   wadi_tarfan, economy:   before the movement change 48.2% / 47.4%; with it and the generic table 42.8% / 40.2%; with this table 45.4% / 45.2%.
+ *   wadi_tarfan, camp mode: 53.0% / 51.4%; 50.1% / 47.1%; 54.0% / 53.9%.
+ *   wadi_tarfan_l, economy:   48.2% / 45.8%; 54.2% / 54.2%; 45.8% / 47.7%.
+ *   wadi_tarfan_l, camp mode: 56.0% / 59.9%; 56.2% / 59.5%; 52.9% / 52.7%.
+ * Every cell is inside 60/40 with the generic table too (the narrowest 40.2%); the tables bring all eight to between 45% and 55%. Still tuned points: twelve
+ * one-unit tables were read on the first block (one more or one fewer of each type, and the whole force a tile forward or back), and on the large map one more
+ * rocket battery reads as well as one more Kornet team (50.7% / 52.6% and 54.6% / 55.7%).
+ */
+export const VERSUS_SARIM_WADI_TARFAN: readonly SandboxPlacement[] = VERSUS_SARIM.slice(0, -1);
+export const VERSUS_SARIM_WADI_TARFAN_L: readonly SandboxPlacement[] = [...VERSUS_SARIM, ['atgm_cell', 0, -3]];
+
 /** Per-map force tables, keyed by the map's SEAT ENTRY itself (`VERSUS_SEATS`' own object, which `versusAnchors` hands back): the spawner knows its anchors, not
  *  the map's name, and keying here means no caller has to pass the table (the probes that forgot the reserved ground once described a world no room builds). */
-const SARIM_BY_SEATS: ReadonlyMap<SandboxAnchors, readonly SandboxPlacement[]> = new Map([[VERSUS_SEATS.tel_marum, VERSUS_SARIM_TEL_MARUM]]);
+const SARIM_BY_SEATS: ReadonlyMap<SandboxAnchors, readonly SandboxPlacement[]> = new Map([
+  [VERSUS_SEATS.tel_marum, VERSUS_SARIM_TEL_MARUM],
+  [VERSUS_SEATS.wadi_tarfan, VERSUS_SARIM_WADI_TARFAN],
+  [VERSUS_SEATS.wadi_tarfan_l, VERSUS_SARIM_WADI_TARFAN_L],
+]);
 
 /** A seat's force handicap (GH-1389, `SeatConfig.withhold`): unit type id -> how many of its placements stay home. */
 export type Withhold = Readonly<Record<string, number>>;

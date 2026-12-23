@@ -206,7 +206,7 @@ export function economyWorld(map: MapId, arr: Arrangement, seed: number, tunnels
   }
   const { sideOfEnd } = layoutOf(arr);
   const menus = [m.doctrineBySide[0].menu, m.doctrineBySide[1].menu] as const;
-  const mixes = [forceMixOf(m.factions[0]), forceMixOf(m.factions[1])] as const;
+  const mixes = [forceMixOf(m.factions[0], m.anchors), forceMixOf(m.factions[1], m.anchors)] as const;
   const plan = tunnels === undefined ? null : new TunnelPlan(m, tunnels);
   // The squad that lost a man stays home (out of the attack-move): it must be alive to take him back.
   const home = rescue ? standARescue(m) : -1;

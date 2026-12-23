@@ -354,10 +354,14 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // Re-read for the merge of GH-2962's fallback with GH-2990's rule as it stands now (a gate looked for along the hull's way, and a refused halt to fire
     // given 2 s or 1.5 tiles): seedOf(0) = 1000 still differs, the same winner, at 4200 ticks under the room's table and 3800 under the single-player
     // one. Were 3340 / 3280.
-    const seed = seedOf(0);
-    expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 4200 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3800 });
+    // Re-read for GH-2990's Sarim table on wadi_tarfan (`VERSUS_SARIM_WADI_TARFAN`: the generic table without its last rocket battery): seeds 0 to 7 now
+    // play the SAME game under both seat tables (seedOf(0) = 1000: side 0 at 2640 under both), and seedOf(8) = 64352 is the first of seeds 0-23 that differs,
+    // the same winner, side 0 by annihilation: at 1940 ticks under the room's table, at 1800 under the single-player one. Were seedOf(0): 4200 / 3800, side 1;
+    // with the map's row taken out of `SARIM_BY_SEATS` those read back (watched).
+    const seed = seedOf(8);
+    expect(seed).toBe(64352);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1940 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1800 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -1114,5 +1118,18 @@ describe('the aircraft-only end rule in the placed-force world (GH-2298)', () =>
     expect(parsePerSeed({ ...raw, airOnly: false }, 'x').faults.join('\n')).toContain('airOnly');
     const unknown = { ...raw, cells: [{ ...raw.cells[0], rows: [{ ...raw.cells[0].rows[0], by: 'airborne' }] }] };
     expect(parsePerSeed(unknown, 'x').faults).toHaveLength(1);
+  });
+});
+
+// GH-2990: a map with a Sarim table of its own is rebuilt toward the force it fields THERE. The plan's mix is where a table's reading in an economy room comes
+// from as much as the start itself: read through the generic mix, the wadi_tarfan and wadi_tarfan_l economy cells were not the games the tables were measured on.
+describe('the build plan follows the map\'s own force table (GH-2990)', () => {
+  const mixOn = (map: 'wadi_tarfan' | 'wadi_tarfan_l' | 'tel_marum' | 'milh_flats', faction: 'kdf' | 'sarim') => forceMixOf(faction, buildMatchWorld(roomConfig(map, ['kdf', 'sarim'], 1)).anchors);
+  it('one rocket battery on wadi_tarfan, fifteen Kornet teams on wadi_tarfan_l, and the generic mix everywhere else and with no seats given', () => {
+    expect(Object.fromEntries(forceMixOf('sarim'))).toEqual({ sarim_rifles: 2, atgm_cell: 14, gun_truck: 6, manpad_team: 2, rocket_battery: 2 });
+    expect(Object.fromEntries(mixOn('wadi_tarfan', 'sarim'))).toEqual({ sarim_rifles: 2, atgm_cell: 14, gun_truck: 6, manpad_team: 2, rocket_battery: 1 });
+    expect(Object.fromEntries(mixOn('wadi_tarfan_l', 'sarim'))).toEqual({ sarim_rifles: 2, atgm_cell: 15, gun_truck: 6, manpad_team: 2, rocket_battery: 2 });
+    expect(mixOn('tel_marum', 'sarim')).toEqual(forceMixOf('sarim'));
+    for (const map of ['wadi_tarfan', 'wadi_tarfan_l'] as const) expect(mixOn(map, 'kdf')).toEqual(forceMixOf('kdf'));
   });
 });
