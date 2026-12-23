@@ -1,6 +1,6 @@
 /**
  * How a man and his rifle come to rest (GH-2961). Two edits to a baked fall, and to the corpse pose it ends on (and, for the
- * teams whose table asks, his legs laid down, `dead-legs.ts`, and his headcloth left to hang, `headcloth.ts`):
+ * teams whose table asks, his legs and head laid down, `dead-limbs.ts`, and his headcloth left to hang, `headcloth.ts`):
  *
  * 1. THE MAN is raised or lowered on his root so that his lowest piece just touches the ground (`solveLift`). While he
  *    stands on his own feet he is left alone; from the collapse on, the correction is the smoothest curve that never lets
@@ -20,7 +20,7 @@ import { crossings, lowest, PosedMesh, type Piece } from './posed-mesh';
 import { add, apply, cross, dot, invert, len, norm, qaxis, qconj, qfromTo, qmul, qrot, qslerp, scale, sub, type Q, type V3, type Xf } from './math';
 import { clipRange, denseTimes, Rig, tracksOf, type Pose, type Track } from './rig';
 import { writeTrack } from './edit';
-import { easeIn, legDrop, roomFor, SIDES, withTurn } from './dead-legs';
+import { easeIn, limbBone, limbDrop, roomFor, withTurn, type Limb } from './dead-limbs';
 import { hangingCloth } from './headcloth';
 
 export interface RestFigure {
@@ -38,8 +38,8 @@ export interface RestTeam {
   /** Lies the lead has approved, by `<fall>/<man>`: these are taken as they are, and only when he lets go and how the rifle
    *  comes down is searched. A team without them gets the cheapest lie the search finds. */
   readonly approved?: Readonly<Record<string, Lay>>;
-  /** The falls at whose end his legs are laid down (`dead-legs.ts`). */
-  readonly legs?: readonly string[];
+  /** By fall, the limbs laid down on the ground at its end (`dead-limbs.ts`). */
+  readonly laid?: Readonly<Record<string, readonly Limb[]>>;
   /** His headcloth has a bone of its own and hangs (`headcloth.ts`). */
   readonly cloth?: boolean;
 }
@@ -203,8 +203,8 @@ export interface RestedFigure {
   readonly lay: Lay;
   /** What is left of its slide once it lies flat (m). */
   readonly flatSlideM: number;
-  /** How far each leg was turned down at the hip (degrees), if they were. */
-  readonly legDegs: string;
+  /** How far each limb laid down was turned (degrees). */
+  readonly limbDegs: string;
 }
 
 /** One moment he could let go: the instant's index, the rifle there, and the speed it is carried at. */
@@ -311,24 +311,25 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     }
   }
 
-  // 1b. His legs, down to the ground with the rest of him.
+  // 1b. His legs and his head, down to the ground with the rest of him.
   const turned: { node: Node; from: number }[] = [];
-  const legDegs = new Map<string, string>();
-  if (team.legs?.includes(clip)) {
+  const limbDegs = new Map<string, string>();
+  const laid = team.laid?.[clip] ?? [];
+  if (laid.length > 0) {
     for (const { prefix } of team.figures) {
       const from = 2 * release.get(prefix)!;
       const degs: string[] = [];
-      for (const side of SIDES) {
-        const thigh = rig.node(`${prefix}_thigh_${side}`);
-        const { turn, deg } = legDrop(rig, mesh, prefix, side, poses[poses.length - 1], TOUCH_M);
-        const room = poses.map((p, i) => (i < from ? 0 : roomFor(rig, mesh, prefix, side, p, turn, TOUCH_M)));
+      for (const limb of laid) {
+        const bone = rig.node(limbBone(prefix, limb));
+        const { turn, deg } = limbDrop(rig, mesh, prefix, limb, poses[poses.length - 1], TOUCH_M);
+        const room = poses.map((p, i) => (i < from ? 0 : roomFor(rig, mesh, prefix, limb, p, turn, TOUCH_M)));
         const share = easeIn(room, from);
-        if (!share) throw new Error(`death rest: ${clip} ${prefix}: his ${side} leg cannot come down without going into the ground on the way`);
-        for (let i = from; i < fine.length; i++) if (share[i] > 0) poses[i] = withTurn(poses[i], thigh, qslerp([0, 0, 0, 1], turn, share[i]));
-        turned.push({ node: thigh, from: share.findIndex((x) => x > 0) });
-        degs.push(`${side} ${deg.toFixed(1)}`);
+        if (!share) throw new Error(`death rest: ${clip} ${prefix}: his ${limb} cannot come down without going into the ground on the way`);
+        for (let i = from; i < fine.length; i++) if (share[i] > 0) poses[i] = withTurn(poses[i], bone, qslerp([0, 0, 0, 1], turn, share[i]));
+        turned.push({ node: bone, from: share.findIndex((x) => x > 0) });
+        degs.push(`${limb} ${deg.toFixed(1)}`);
       }
-      legDegs.set(prefix, degs.join(' '));
+      limbDegs.set(prefix, degs.join(', '));
     }
     for (let i = 0; i < fine.length; i++) posed[i] = mesh.positions(poses[i]);
   }
@@ -520,7 +521,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       tried,
       lay: best.lie.lay,
       flatSlideM: best.fallen.flatSlideM,
-      legDegs: legDegs.get(prefix) ?? '',
+      limbDegs: limbDegs.get(prefix) ?? '',
     });
   }
 

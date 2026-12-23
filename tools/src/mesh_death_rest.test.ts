@@ -20,7 +20,7 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
   { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: ['wreck'], falls: [['fall', 'wreck', 2]] },
-  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: [] as string[], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
+  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
 /** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
@@ -36,21 +36,30 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreckAlt/sar2': [[-0.727, 0.0195, -2.0803], [-0.6033, -0.0563, -1.8177], [-0.4559, 0.0166, -2.2088]],
 };
 
-/** The Rifle Squad's men as the lead approved them lying: these joints (m) stay where that file had them. */
+/** The men as the lead approved them lying: these joints (m) stay where that file had them. */
 const APPROVED_BODY: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
   'wreck/f0': { head: [-0.1198, 0.2681, 0.5648], hand_L: [0.2621, 0.1452, 0.8553], hand_R: [-0.4715, 0.2629, 0.338], pelvis: [-0.4963, 0.3123, 1.0718] },
   'wreck/f1': { head: [0.7668, 0.2438, -0.4729], hand_L: [1.1549, 0.118, -0.1914], hand_R: [0.4201, 0.2434, -0.7032], pelvis: [0.4034, 0.2893, 0.02] },
   'wreck/f2': { head: [-0.151, 0.2625, -1.5134], hand_L: [0.2648, 0.1259, -1.2401], hand_R: [-0.5006, 0.2718, -1.7604], pelvis: [-0.4989, 0.3126, -1.0331] },
+  'wreck/sar0': { neck: [-0.9046, 0.18, 0.9937], forearm_L: [-0.7081, 0.2582, 1.3026], forearm_R: [-0.5505, 0.1566, 0.8553], pelvis: [-0.2639, 0.2119, 1.1608] },
+  'wreck/sar1': { neck: [-0.1046, 0.18, -0.1063], forearm_L: [0.0919, 0.2582, 0.2027], forearm_R: [0.2496, 0.1566, -0.2447], pelvis: [0.5361, 0.2119, 0.0608] },
+  'wreck/sar2': { neck: [-1.2046, 0.1801, -1.1063], forearm_L: [-1.0081, 0.2583, -0.7973], forearm_R: [-0.8505, 0.1567, -1.2447], pelvis: [-0.5639, 0.212, -0.9392] },
 };
 /** THE ONE CHANGE to that pose: the lead then saw the boots 50 to 90 mm off the ground, and had the legs laid down. Knees and
- *  ankles where they lie since; in the approved file the ankles stood 60 to 89 mm higher. */
-const LEGS_LAID: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
+ *  ankles where they lie since; in the approved file the ankles stood 60 to 89 mm higher. The Sarim man on his back is laid down
+ *  the same way (boots from 63 and 114 mm), and his head with him, from 48 mm. */
+const LAID: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
   'wreck/f0': { shin_L: [-0.677, 0.1816, 1.3505], foot_L: [-1.0027, 0.1766, 1.6379], shin_R: [-0.89, 0.2517, 0.849], foot_R: [-1.1478, 0.0886, 1.1553] },
   'wreck/f1': { shin_L: [0.2323, 0.1712, 0.2955], foot_L: [-0.0806, 0.1783, 0.5715], shin_R: [0.0176, 0.2391, -0.201], foot_R: [-0.2331, 0.0896, 0.0943] },
   'wreck/f2': { shin_L: [-0.6529, 0.1906, -0.7569], foot_L: [-0.953, 0.1933, -0.4922], shin_R: [-0.8748, 0.2541, -1.2608], foot_R: [-1.1078, 0.0944, -0.9801] },
+  'wreck/sar0': { head: [-0.9667, 0.1544, 0.9826], shin_L: [-0.0191, 0.1321, 1.2561], foot_L: [0.371, 0.0734, 1.2569], shin_R: [0.0463, 0.1397, 1.0165], foot_R: [0.4323, 0.1022, 1.0881] },
+  'wreck/sar1': { head: [-0.1667, 0.1544, -0.1174], shin_L: [0.7809, 0.1321, 0.1561], foot_L: [1.171, 0.0734, 0.1569], shin_R: [0.8463, 0.1397, -0.0835], foot_R: [1.2324, 0.1022, -0.0119] },
+  'wreck/sar2': { head: [-1.2666, 0.1545, -1.1174], shin_L: [-0.3191, 0.1322, -0.8439], foot_L: [0.071, 0.0734, -0.8431], shin_R: [-0.2537, 0.1397, -1.0835], foot_R: [0.1324, 0.1022, -1.0119] },
 };
 /** A boot at rest: its lowest point off the ground at most this (m). It read 0.050 to 0.090. And nothing of a leg under it. */
 const BOOT_OFF_GROUND_MAX_M = 0.01;
+/** His head the same (it read 0.048 on his back); the Rifle Squad's f0 lies on his helmet's rim, 18 mm. */
+const HEAD_OFF_GROUND_MAX_M: Readonly<Record<string, number>> = { 'inf_squad.glb wreck': 0.02, 'sarim_rifles.glb wreck': 0.01 };
 const UNDER_GROUND_MAX_M = 0.001;
 
 /** The hem of a headcloth: what hangs more than this below the head joint in the man's rest (m). */
@@ -237,35 +246,36 @@ for (const team of DEAD) {
         }
       });
 
-      it.runIf((team.laid as readonly string[]).includes(corpse))(`${corpse}: his boots lie on the ground, and only his legs moved for it`, () => {
+      it.runIf((team.laid as readonly string[]).includes(corpse))(`${corpse}: his boots and his head lie on the ground, and nothing else moved for it`, () => {
         const pose = rig.sample(tracks(corpse), clipRange(tracks(corpse))[0]);
         const w = rig.worlds(pose);
         const pos = mesh.positions(pose);
         for (const man of team.men) {
-          for (const [joint, was] of [...Object.entries(APPROVED_BODY[`${corpse}/${man}`]), ...Object.entries(LEGS_LAID[`${corpse}/${man}`])]) {
+          for (const [joint, was] of [...Object.entries(APPROVED_BODY[`${corpse}/${man}`]), ...Object.entries(LAID[`${corpse}/${man}`])]) {
             const now = w(`${man}_${joint}`).t;
             expect.soft(len(sub(now, was as unknown as V3)), `${man}_${joint}: ${now.map((x) => x.toFixed(4)).join(', ')}`).toBeLessThan(0.0005);
           }
-          for (const side of ['L', 'R']) {
-            const low = (bones: readonly string[]): number => {
-              const mine = new Set(bones.map((b) => `${man}_${b}_${side}`));
+          const low = (bones: readonly string[]): number => {
+              const mine = new Set(bones.map((b) => `${man}_${b}`));
               const vs = mesh.pieces.filter((p) => p.man === man && !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => mine.has(mesh.dominant[v].getName())));
               expect(vs.length, `${man}: vertices of ${bones.join()}`).toBeGreaterThan(50);
               return Math.min(...vs.map((v) => pos[v * 3 + 1]));
-            };
-            expect.soft(low(['foot']), `${man}: his ${side} boot off the ground, m`).toBeLessThan(BOOT_OFF_GROUND_MAX_M);
-            expect.soft(low(['thigh', 'shin', 'foot']), `${man}: his ${side} leg under the ground, m`).toBeGreaterThan(-UNDER_GROUND_MAX_M);
+          };
+          expect.soft(Math.abs(low(['head'])), `${man}: his head off the ground, m`).toBeLessThan(HEAD_OFF_GROUND_MAX_M[`${team.file} ${corpse}`]);
+          for (const side of ['L', 'R']) {
+            expect.soft(low([`foot_${side}`]), `${man}: his ${side} boot off the ground, m`).toBeLessThan(BOOT_OFF_GROUND_MAX_M);
+            expect.soft(low([`thigh_${side}`, `shin_${side}`, `foot_${side}`]), `${man}: his ${side} leg under the ground, m`).toBeGreaterThan(-UNDER_GROUND_MAX_M);
           }
         }
       });
 
-      it.runIf((team.laid as readonly string[]).includes(corpse))(`${fall}: his legs never go under the ground from the collapse on`, () => {
+      it.runIf((team.laid as readonly string[]).includes(corpse))(`${fall}: his legs and head never go under the ground from the collapse on`, () => {
         const tr = tracks(fall);
-        const legs = Array.from(new Set(mesh.pieces.filter((p) => !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => /_(thigh|shin|foot)_[LR]$/.test(mesh.dominant[v].getName())))));
+        const limbs = Array.from(new Set(mesh.pieces.filter((p) => !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => /_((thigh|shin|foot)_[LR]|head)$/.test(mesh.dominant[v].getName())))));
         const [, end] = clipRange(tr);
         for (const t of denseTimes(tr, 96).filter((x) => x > end - 1)) {
           const pos = mesh.positions(rig.sample(tr, t));
-          expect.soft(Math.min(...legs.map((v) => pos[v * 3 + 1])), `at ${t.toFixed(3)} s: a leg under the ground, m`).toBeGreaterThan(-0.002);
+          expect.soft(Math.min(...limbs.map((v) => pos[v * 3 + 1])), `at ${t.toFixed(3)} s: a leg or his head under the ground, m`).toBeGreaterThan(-0.002);
         }
       });
 

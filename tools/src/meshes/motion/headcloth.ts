@@ -108,6 +108,13 @@ const DRAWN_IN_DEG_S = 300;
 
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 
+/** How far it may swing at one instant: out, and to either side (radians). */
+interface Room {
+  readonly most: number;
+  readonly least: number;
+  readonly side: number;
+}
+
 /** The turn of the cloth from its rest at each of `times`, given what it hangs from at each, over a ground `floor` high. */
 export function hang(shape: ClothShape, times: readonly number[], at: readonly ClothAt[], floor: (x: number, z: number) => number = () => 0): Q[] {
   const rest = norm(shape.weight);
@@ -136,14 +143,24 @@ export function hang(shape: ClothShape, times: readonly number[], at: readonly C
     while (a < OUT_MAX_DEG && lowestAt(w, out0 + rad(a + 1), s) >= GROUND_M) a++;
     return out0 + rad(a);
   };
+  /** How far to each side the ground lets it slide while it lies against him. Where it has no room there even as it hung, the
+   *  ground is under all of it, and only swinging out gets it clear: then the sides are free. */
+  const sidesAt = (w: ClothAt): readonly [number, number] => {
+    const reach = (sign: number): number => {
+      let b = 0;
+      while (b < SIDE_MAX_DEG && lowestAt(w, out0, side0 + sign * rad(b + 1)) >= GROUND_M) b++;
+      return side0 + sign * rad(b);
+    };
+    return lowestAt(w, out0, side0) < GROUND_M ? [side0 - rad(SIDE_MAX_DEG), side0 + rad(SIDE_MAX_DEG)] : [reach(-1), reach(1)];
+  };
   /** How far out it hung at the last step, and how far to the side. */
   let sideways = side0;
   let held = out0;
   /** The nearest way it may point: not into the chest, not past its reach, not under the ground. */
-  const allowed = (dir: V3, w: ClothAt, most: number): V3 => {
+  const allowed = (dir: V3, w: ClothAt, { most, least, side: far }: Room): V3 => {
     const [out, side] = angles(qrot(qconj(w.chest), dir));
     let o = Math.max(out0, Math.min(most, out < out0 - Math.PI / 2 ? out + 2 * Math.PI : out));
-    const s = Math.max(side0 - rad(SIDE_MAX_DEG), Math.min(side0 + rad(SIDE_MAX_DEG), side));
+    const s = Math.max(least, Math.min(far, side));
     const way = (a: number): V3 => wayTo(w, a, s);
     const lowest = (a: number): number => lowestAt(w, a, s);
     sideways = s;
@@ -161,19 +178,20 @@ export function hang(shape: ClothShape, times: readonly number[], at: readonly C
     held = o;
     return way(o);
   };
-  const swing = (most: readonly number[]): { readonly turns: Q[]; readonly sides: number[] } => {
+  const swing = (room: readonly Room[]): { readonly turns: Q[]; readonly sides: number[] } => {
     let k = 0;
-    const sample = (t: number): ClothAt & { readonly most: number } => {
+    const sample = (t: number): ClothAt & Room => {
       while (k + 2 < times.length && times[k + 1] <= t) k++;
       const f = Math.max(0, Math.min(1, (t - times[k]) / (times[k + 1] - times[k])));
+      const mix = (of: (r: Room) => number): number => of(room[k]) * (1 - f) + of(room[k + 1]) * f;
       const [a, b] = [at[k], at[k + 1]];
       const sign = a.chest.reduce((n, x, i) => n + x * b.chest[i], 0) < 0 ? -1 : 1;
       const q = a.chest.map((x, i) => x * (1 - f) + sign * b.chest[i] * f);
       const l = Math.hypot(...q);
-      return { pivot: add(scale(a.pivot, 1 - f), scale(b.pivot, f)), chest: q.map((x) => x / l) as unknown as Q, most: most[k] * (1 - f) + most[k + 1] * f };
+      return { pivot: add(scale(a.pivot, 1 - f), scale(b.pivot, f)), chest: q.map((x) => x / l) as unknown as Q, most: mix((r) => r.most), least: mix((r) => r.least), side: mix((r) => r.side) };
     };
     held = out0;
-    let dir = allowed([0, -1, 0], at[0], most[0]);
+    let dir = allowed([0, -1, 0], at[0], room[0]);
     let pivot = at[0].pivot;
     let v: V3 = [0, 0, 0];
     const turns: Q[] = [turned(at[0].chest, dir)];
@@ -189,7 +207,7 @@ export function hang(shape: ClothShape, times: readonly number[], at: readonly C
         const drag = scale(sub(w.pivot, pivot), 1 / h);
         v = add(drag, scale(sub(add(v, [0, -GRAVITY * h, 0]), drag), left));
         const was = add(pivot, scale(dir, long));
-        dir = allowed(norm(sub(add(was, scale(v, h)), w.pivot)), w, w.most);
+        dir = allowed(norm(sub(add(was, scale(v, h)), w.pivot)), w, w);
         v = scale(sub(add(w.pivot, scale(dir, long)), was), 1 / h);
         pivot = w.pivot;
       }
@@ -201,12 +219,22 @@ export function hang(shape: ClothShape, times: readonly number[], at: readonly C
   };
   // Once as if the ground never closed in on it, for how it hangs sideways; then the room it has at each instant, and never more
   // at an instant than it can be drawn back from by the time there is less. Three times over, for it hangs otherwise when drawn back.
-  let last = swing(times.map(() => out0 + rad(OUT_MAX_DEG)));
+  const drawn = (room: number[], sign: number): number[] => {
+    for (let i = room.length - 2; i >= 0; i--) room[i] = sign * Math.min(sign * room[i], sign * room[i + 1] + rad(DRAWN_IN_DEG_S) * (times[i + 1] - times[i]));
+    return room;
+  };
+  const sides = at.map(sidesAt);
+  const least = drawn(sides.map((x) => x[0]), -1);
+  const side = drawn(sides.map((x) => x[1]), 1);
+  let last = swing(times.map((_, i) => ({ most: out0 + rad(OUT_MAX_DEG), least: least[i], side: side[i] })));
   for (let round = 0; round < 3; round++) {
-    const most = at.map((w, i) => roomAt(w, last.sides[i]));
-    for (let i = most.length - 2; i >= 0; i--) most[i] = Math.min(most[i], most[i + 1] + rad(DRAWN_IN_DEG_S) * (times[i + 1] - times[i]));
-    last = swing(most);
+    const most = drawn(at.map((w, i) => roomAt(w, last.sides[i])), 1);
+    last = swing(most.map((m, i) => ({ most: m, least: least[i], side: side[i] })));
   }
+  last.turns.forEach((q, i) => {
+    const low = Math.min(...shape.points.map((p) => add(at[i].pivot, qrot(q, p))).map((p) => p[1] - floor(p[0], p[2])));
+    if (low < -GROUND_M) throw new Error(`headcloth: ${(-low * 1000).toFixed(1)} mm under what it lies on at ${times[i].toFixed(3)} s, and no swing clears it`);
+  });
   return last.turns;
 }
 

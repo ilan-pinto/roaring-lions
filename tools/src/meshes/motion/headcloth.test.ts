@@ -1,8 +1,8 @@
-/** The swinging headcloth and the ease of a leg, on cases worked by hand (GH-2961). The shipped files: `mesh_death_rest.test.ts`. */
+/** The swinging headcloth and the ease of a limb, on cases worked by hand (GH-2961). The shipped files: `mesh_death_rest.test.ts`. */
 import { describe, expect, it } from 'vitest';
-import { easeIn } from './dead-legs';
+import { easeIn } from './dead-limbs';
 import { hang, type ClothAt, type ClothShape } from './headcloth';
-import { qaxis, qrot, type Q, type V3 } from './math';
+import { qaxis, qmul, qrot, type Q, type V3 } from './math';
 
 /** A strip 0.3 m long hanging straight down from the joint, the man facing +x. */
 const strip: ClothShape = { weight: [0, -0.15, 0], points: [[0, 0, 0], [0, -0.1, 0], [0, -0.2, 0], [0, -0.3, 0]], ahead: [1, 0, 0] };
@@ -58,6 +58,17 @@ describe('a headcloth that hangs', () => {
       expect.soft((Math.acos(Math.min(1, c)) * 180 * 96) / Math.PI, `at ${(i / 96).toFixed(2)} s: degrees a second`).toBeLessThan(400);
     }
   });
+  it('slides off a man on his back no further to the side than the ground lets it', () => {
+    // Flat on his back and rolled 60 degrees onto one side, his neck 0.03 m up: slid 35 degrees downhill it would be under the ground however far out it swung.
+    const rolled = qmul(qaxis([1, 0, 0], (60 * Math.PI) / 180), leant(90));
+    const d = run(2, () => ({ pivot: [0, 0.03, 0], chest: rolled }));
+    const hem = 0.03 + 0.3 * d[d.length - 1][1];
+    expect(hem).toBeGreaterThan(0);
+    expect(hem).toBeLessThan(0.02);
+  });
+  it('says so when there is no way clear, instead of leaving it in the ground', () => {
+    expect(() => run(0.5, () => ({ pivot: [0, -0.1, 0], chest: upright }))).toThrow(/no swing clears it/);
+  });
   it('folds on the ground instead of going into it, without a jump, over a chest that comes down level', () => {
     // Face down, level, the joint sinking from 0.6 m to 0.1 m: straight down it is 0.3 m long.
     const at = (t: number): ClothAt => ({ pivot: [0, Math.max(0.1, 0.6 - 0.5 * t), 0], chest: leant(-90) });
@@ -73,7 +84,7 @@ describe('a headcloth that hangs', () => {
   });
 });
 
-describe('the ease of a leg', () => {
+describe('the ease of a limb', () => {
   it('takes the whole of the time when nothing is in the way, and ends at the full turn', () => {
     const s = easeIn(new Array<number>(41).fill(1), 10)!;
     expect(s.slice(0, 11).every((x) => x === 0)).toBe(true);

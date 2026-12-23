@@ -10,7 +10,7 @@
  * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height, and the
  * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. And ONE thing of the mesh:
  * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). Where the table asks, also the
- * thighs' rotation (`motion/dead-legs.ts`), and a bone of its own for the headcloth (`motion/headcloth.ts`). It runs after the kit,
+ * turn of thighs and neck (`motion/dead-limbs.ts`), and a bone of its own for the headcloth (`motion/headcloth.ts`). It runs after the kit,
  * because the kit's parts are what touches the ground first (the groin plate, the goggles) and what lies on the rifle's side.
  *
  * WHAT IT REFUSES: a file already through it (`extras.rl_rest` on the scene), a team that wears a kit and has not got it,
@@ -26,6 +26,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
+import { limbBone } from './motion/dead-limbs';
 import { addCloth } from './motion/headcloth';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
@@ -44,7 +45,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.15,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
-    legs: ['fall'],
+    laid: { fall: ['leg_L', 'leg_R'] },
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
     approved: {
       'fall/f0': { side: -1, yaw: 350, dx: 0.5, dz: -0.1 },
@@ -58,6 +59,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.08,
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
+    laid: { fall: ['leg_L', 'leg_R', 'head'] },
     cloth: true,
     approved: {
       'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
@@ -76,7 +78,7 @@ export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSI
 export function restTracks(team: RestTeam): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
-    ...(team.legs?.includes(pair[0]) ? ['thigh_L.rotation', 'thigh_R.rotation'] : []),
+    ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
     ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
   ].map((track) => `${clip}/${prefix}_${track}`)))));
 }
@@ -208,7 +210,7 @@ async function main(): Promise<void> {
     for (const r of await restFile(path.join(repo, rel), id, old)) {
       console.log(
         `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
-          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.legDegs && `; legs down ${r.legDegs} deg`}`
+          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.limbDegs && `; laid down ${r.limbDegs} deg`}`
       );
     }
   }

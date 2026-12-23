@@ -1387,9 +1387,10 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **An approved lie is data** (`RestTeam.approved`): the lead approved how these nine lie, so only the release and the way down
   are searched, and `mesh_death_rest.test.ts` holds three points of each rifle to 0.5 mm. Still open: as he lets go the spin still
   jumps from the hand's to the turn's own axis (100 to 910 degrees a second, f1 the most).
-- **His legs lie down with him** (`RestTeam.legs`, `motion/dead-legs.ts`). The lift is one number for the whole man, so he touched
+- **His legs, and on his back his head, lie down with him** (`RestTeam.laid`, `motion/dead-limbs.ts`). The lift is one number for the whole man, so he touched
   with his trunk while his boots hung 50 to 90 mm up, which the lead saw at once from the side. Each thigh is turned at the hip, in
-  the plane the leg hangs in, until the first of the leg touches: 3.4 to 8.4 degrees on the Rifle Squad. Knees and ankles keep their
+  the plane the leg hangs in, until the first of the leg touches: 3.4 to 8.4 degrees on the Rifle Squad, 4.6 and 8.5 on Sarim's `fall`, whose head tips
+  back 16 degrees at the neck. Knees and ankles keep their
   bend, nothing above the hips moves, and the turn comes in on the widest even curve that keeps every leg vertex over the ground.
 - **A headcloth hangs** (`RestTeam.cloth`, `motion/headcloth.ts`). kit.py's scarf was one stiff sheet on the head bone, and a head
   thrown back swung its hem 63 degrees (`fall`) and 80 (`fallAlt`) out from hanging, like a board. What hangs below the head joint
