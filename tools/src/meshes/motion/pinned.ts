@@ -73,10 +73,10 @@ const LAID_CLEARANCE = 0.003;
 
 /**
  * The world transform that lays a rigid object, now at `w` with rest points `pts`, on the ground: its long axis along
- * +X, its nearest point at `x` and its middle at `z`. Of the rolls about that axis the one that lies flattest, each
+ * +X, turned `headingDeg` from there towards +Z (the team's right), its nearest point at `x` and its middle at `z`. Of the rolls about that axis the one that lies flattest, each
  * pitched until both halves of it touch (a tripod rests on two feet and its head, not on its feet alone).
  */
-export function laidDown(w: Xf, pts: readonly V3[], x: number, z: number): Xf {
+export function laidDown(w: Xf, pts: readonly V3[], x: number, z: number, headingDeg = 0): Xf {
   const q = pts.map((p) => apply(w, p));
   const mean = (k: number): number => q.reduce((a, v) => a + v[k], 0) / q.length;
   const c: V3 = [mean(0), mean(1), mean(2)];
@@ -112,11 +112,13 @@ export function laidDown(w: Xf, pts: readonly V3[], x: number, z: number): Xf {
     const span = Math.max(...at.map((v) => v[1])) - lowest(at, () => true);
     if (!best || span < best.span - 1e-6) best = { r, span };
   }
-  const at = d.map((v) => qrot(best!.r, v));
+  // Turned last, about the vertical: which way it points changes nothing of how it lies.
+  const turned = headingDeg === 0 ? best!.r : qmul(qaxis([0, 1, 0], deg(-headingDeg)), best!.r);
+  const at = d.map((v) => qrot(turned, v));
   const zs = at.map((v) => v[2]);
   const t: V3 = [x - Math.min(...at.map((v) => v[0])), LAID_CLEARANCE - lowest(at, () => true), z - (Math.min(...zs) + Math.max(...zs)) / 2];
-  const from = qrot(best!.r, [w.t[0] - c[0], w.t[1] - c[1], w.t[2] - c[2]]);
-  return { t: [from[0] + t[0], from[1] + t[1], from[2] + t[2]], r: qnorm(qmul(best!.r, w.r)), s: w.s };
+  const from = qrot(turned, [w.t[0] - c[0], w.t[1] - c[1], w.t[2] - c[2]]);
+  return { t: [from[0] + t[0], from[1] + t[1], from[2] + t[2]], r: qnorm(qmul(turned, w.r)), s: w.s };
 }
 
 export function applyPinned(doc: Document, id: string): string[] {
@@ -174,7 +176,7 @@ export function applyPinned(doc: Document, id: string): string[] {
     const node = rig.node(lay.bone);
     // `restVertices` are rest WORLD points; `laidDown` reads them in the bone's own frame.
     const own = invert(rig.restWorld.get(node)!);
-    return { node, world: laidDown(rig.worldOf(node, first), verts.filter((v) => v.joint === node).map((v) => apply(own, v.p)), lay.x, lay.z) };
+    return { node, world: laidDown(rig.worldOf(node, first), verts.filter((v) => v.joint === node).map((v) => apply(own, v.p)), lay.x, lay.z, lay.headingDeg) };
   });
   const laid = new Set(lain.map((l) => l.node));
   // Who carries what: a laid object is on the ground, not part of the man whose bone it hangs from.

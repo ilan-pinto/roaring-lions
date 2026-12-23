@@ -107,9 +107,10 @@ export interface MotionTeam {
    *  hand (17.8 mm) and the mono tubes and the mount in the support forearm (5-6 mm); with none, no pair is over 4 mm. */
   readonly pinnedFold?: Partial<Record<'spine' | 'neck' | 'head', number>>;
   /** Rigid bones (a ground prop, or a long item in the hand) laid on the ground in `pinned`: the nearest point at `x`
-   *  metres ahead of the team's origin, the middle at `z` to its right. Out of the kneel's sink test (GH-2841). Never a
+   *  metres ahead of the team's origin, the middle at `z` to its right, the long axis `headingDeg` from straight ahead
+   *  towards the right (0 when absent). Out of the kneel's sink test (GH-2841). Never a
    *  scale to 0: the renderer cuts, instead of blending, between clips whose scales differ. */
-  readonly pinnedLays?: readonly { readonly bone: string; readonly x: number; readonly z: number }[];
+  readonly pinnedLays?: readonly { readonly bone: string; readonly x: number; readonly z: number; readonly headingDeg?: number }[];
 }
 
 /**
@@ -296,7 +297,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // and Dalia kneel beside them; Dalia rests the probe's tip on the ground (`kneelRests`). Sagi kneels at his tripod by
   // the importer's own seat in every standing clip and walks on his D6 walker, so he is no figure of the pass. No wedge
   // (their slots are the importer's), and one player a team (`squad: false`: officer_fires shares a `prop`).
-  // Sagi's folded head goes 61 mm into the standing designator, so in `pinned` it is knocked over past him; Dalia's
+  // Sagi's folded head goes 61 mm into the standing designator, so in `pinned` it is knocked over across his front; Dalia's
   // probe, swung down by the fold, kept her on her feet, so it lies beside her right side (`pinnedLays`).
   officer_infantry: {
     figures: [{ prefix: 'maya', kneels: true, jog: { arms: ['L', 'R'], ...JOG } }, { prefix: 'sig', weapon: 'rifle', kneels: true, pocketShift: HUMERAL_POCKET_SHIFT }],
@@ -305,7 +306,8 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   officer_fires: {
     figures: [{ prefix: 'rto', weapon: 'rifle', kneels: true, pocketShift: HUMERAL_POCKET_SHIFT }],
     hold: true, kneel: true, formation: false, squad: false, stride: true, ground: true, speedTiles: 0.9, fireKneels: true,
-    pinnedLays: [{ bone: 'prop', x: 0.68, z: 0.5 }],
+    // Across his front, its head to the team's right: laid straight ahead (x 0.68, z 0.5) its tip was 2.1 m out, through a wall.
+    pinnedLays: [{ bone: 'prop', x: 0.59, z: 0.36, headingDeg: 102 }],
   },
   officer_engineer: {
     figures: [{ prefix: 'dalia', kneels: true, kneelRests: 'probe', carry: { forearm: 'R', pitchDeg: -25, bone: 'probe' }, jog: { arms: ['L'], ...JOG } }, { prefix: 'sap', weapon: 'rifle', kneels: true, pocketShift: SAP_POCKET_SHIFT }],

@@ -1423,7 +1423,8 @@ Their unit types landed in S9b (GH-2843), so they are ordinary rows of the catal
   and the rear toe are all on the ground. He breathes from the spine alone (`planted`): a pelvis
   sway with no ankle to give rocks the sole through the ground.
 - **Things that would stop the huddle are laid down in `pinned`** (`MotionTeam.pinnedLays`):
-  Sagi's tripod is knocked over ahead of him and Dalia's probe lies beside her. Never hide them
+  Sagi's tripod is knocked over across his front (`headingDeg`: straight ahead its tip was 2.1 m out, through a wall half a tile
+  off) and Dalia's probe lies beside her; `mesh_officers.test.ts` holds how far each reaches. Never hide them
   with a zero scale: the renderer cuts, instead of blending, between clips whose scales differ.
   With them down every figure takes the full default fold.
 - **The cut.** `sig` and `rto` use `at_team`'s measured two-segment arm (`measured_elbow`); it
