@@ -21,6 +21,8 @@
  *  5. lets the game play on until that same order's breach (the cell is out of the house), kills the cell so nobody
  *     fights in the picture, gives the dust six seconds, and photographs the opening and its stones at zoom 2.5 and 1:
  *     `button-3-opening-z<zoom>.png`. This is the one frame of the set where a PLAYER'S click made the opening.
+ *     When no breach comes within a minute (the squad pinned on its way in, as on 23 Dec) it says so, takes no
+ *     picture and ends; the opening is then photographed by `breach-opening-captures.ts`, whose squad starts at the wall.
  *
  * STAGED, and the captions must say so:
  *  - the cell and the squad are spawned by this script, and the squad is selected through `__lions.sel`;
@@ -33,7 +35,7 @@
  *
  * It REFUSES (exit 1) when a picture would not show what it claims: no Breach button, the button not armed, the
  * cursor not the breach's, no line beside it, the building gone or the cell out before the click, or no order line
- * in the feed after it, no breach within a minute, the building down, or not exactly one cut and one heap of twelve
+ * in the feed after it, or, once a breach has come, the building down, or not exactly one cut and one heap of twelve
  * stones on the renderer's own lists.
  */
 import { chromium, type Page } from 'playwright';
@@ -340,7 +342,20 @@ try {
 } catch {
   breached = false;
 }
-if (!breached) await refuse(`no breach within ${BREACH_WAIT_MS / 1000} s of the order: the cell is still inside`);
+if (!breached) {
+  // Not a refusal: no picture is taken, so none claims anything. The run of 23 Dec ended here: the squad walked at a
+  // held house under the cell's fire and was pinned, and a pinned team does not breach. The words' pictures stand.
+  const team = await page.evaluate(
+    ([id]) => {
+      const u = (window as unknown as LionsWindow).__lions.units(0).find((q) => q.id === id);
+      return u === undefined ? 'not alive' : `alive at (${u.x.toFixed(1)}, ${u.y.toFixed(1)})`;
+    },
+    [ids.team] as const
+  );
+  say(`NO OPENING PICTURE: no breach within ${BREACH_WAIT_MS / 1000} s of the order; the cell is still inside and the squad is ${team}`);
+  say(`${TAG}: done, without button-3-opening`);
+  await finish(0);
+}
 const after = await page.evaluate(
   ([house, cell, team]) => {
     const L = (window as unknown as LionsWindow).__lions;
