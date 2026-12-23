@@ -187,6 +187,16 @@ describe('advisor panel: the proposal strip', () => {
     expect(m.host.querySelector('.rl-advisor__count')?.textContent).toBe('1.5 s');
   });
 
+  // GH-3031: a breach travels as a `demolish` with `mode: 'breach'`. The building stands after it, so the strip must not
+  // call it a demolition; the lead approved the words on 23 Dec 2026.
+  // Mutations: the mode not read (both read "Demolish"); the two keys swapped.
+  it('words a breach as a breach and a demolition as a demolition, for one unit and for several', () => {
+    expect(describeCommand({ kind: 'demolish', ids: [4], structure: 2, mode: 'breach' })).toBe('Breach a building with 1 unit');
+    expect(describeCommand({ kind: 'demolish', ids: [4, 5, 6], structure: 2, mode: 'breach' })).toBe('Breach a building with 3 units');
+    expect(describeCommand({ kind: 'demolish', ids: [4], structure: 2 })).toBe('Demolish a building with 1 unit');
+    expect(describeCommand({ kind: 'demolish', ids: [4, 5, 6], structure: 2 })).toBe('Demolish a building with 3 units');
+  });
+
   it('an advise-scope advisor cannot propose: a proposal is ignored, never shown or queued', () => {
     const m = mount();
     m.panel.onPresence('advise');

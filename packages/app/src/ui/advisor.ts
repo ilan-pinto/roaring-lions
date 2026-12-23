@@ -110,7 +110,8 @@ export function describeCommand(cmd: Command): string {
     case 'unload': return t('net.advisor.cmd.unload', { n });
     case 'garrison': return t('net.advisor.cmd.garrison', { n });
     case 'load': return t('net.advisor.cmd.load', { n });
-    case 'demolish': return t('net.advisor.cmd.demolish', { n });
+    // GH-3031: a breach is a `demolish` in its `breach` mode, and it levels nothing, so it is never worded as a demolition.
+    case 'demolish': return t(cmd.mode === 'breach' ? 'net.advisor.cmd.demolish.breach' : 'net.advisor.cmd.demolish', { n });
     case 'chargeTunnel': return t('net.advisor.cmd.chargeTunnel', { n });
     case 'defuse': return t('net.advisor.cmd.defuse', { n });
     case 'enterTunnel': return t('net.advisor.cmd.enterTunnel', { n });

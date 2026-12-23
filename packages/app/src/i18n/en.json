@@ -507,6 +507,7 @@
   "net.advisor.cmd.garrison": "Garrison {n, plural, one {# unit} other {# units}} in a building",
   "net.advisor.cmd.load": "Load {n, plural, one {# unit} other {# units}} onto a transport",
   "net.advisor.cmd.demolish": "Demolish a building with {n, plural, one {# unit} other {# units}}",
+  "net.advisor.cmd.demolish.breach": "Breach a building with {n, plural, one {# unit} other {# units}}",
   "net.advisor.cmd.chargeTunnel": "Set a charge on a tunnel with {n, plural, one {# unit} other {# units}}",
   "net.advisor.cmd.defuse": "Defuse a device with {n, plural, one {# unit} other {# units}}",
   "net.advisor.cmd.enterTunnel": "Take {n, plural, one {# unit} other {# units}} into a tunnel",
