@@ -166,6 +166,13 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // Free play only (`sandboxLayoutOf`): a mission starts as its own file says, and a room's world is the config both machines share.
     blurb: 'assembly | table — dev: where a Free play force stands at the start (GH-1360 S4; default assembly, the layout a mission uses): table keeps the spawn tables\' own offsets, which is what the visual gate\'s captures pass so their frames do not depend on the start layout; a mission or a room ignores it',
   },
+  {
+    name: 'breach',
+    // GH-3031 slice 4. A dev instrument like `layout`, not a SANDBOX_FLAGS extra, so the Free play picker does not offer it: the
+    // Breach order is not in any shipped mission yet (Deir Amun II is to be the first), and this is how it is tried and photographed.
+    // Free play only (`sandboxBreachOf`): a mission or a room ignores it and says so.
+    blurb: 'dev: offer the Breach order in this Free play (GH-3031): select a demolition squad, press Breach, click a building the enemy holds; a mission or a room ignores it',
+  },
   { name: 'net', blurb: 'new | <room code> — N0: run this sandbox in a two-seat lockstep room (both seats order the KDF force)' },
   { name: 'mode', blurb: 'versus — with ?net=new, open the room as a versus match rather than a shared sandbox (a joiner takes the room\'s mode)' },
   { name: 'seat', blurb: '0 | 1 — written by the app after ?net=new; informational' },
@@ -372,6 +379,17 @@ export function sandboxLayoutOf(params: URLSearchParams, freePlay: boolean): { v
   if (!freePlay) return { value: 'assembly', warning: `&layout=${raw} is ignored: only Free play picks a start layout` };
   if (raw === 'assembly' || raw === 'table') return { value: raw };
   return { value: 'assembly', warning: `&layout=${raw} is not a layout (assembly | table); using the assembly` };
+}
+
+/**
+ * GH-3031 slice 4: whether this boot OFFERS the Breach order (the button on the order row), from `&breach`. Free play only, and
+ * off unless asked: no shipped mission offers the breach yet, and no room does. Anywhere else the key is ignored and said so. A
+ * dev instrument that never changes how a real mission scores: a mission never reads it.
+ */
+export function sandboxBreachOf(params: URLSearchParams, freePlay: boolean): { value: boolean; warning?: string } {
+  if (!params.has('breach')) return { value: false };
+  if (!freePlay) return { value: false, warning: '&breach is ignored: only Free play offers the Breach order' };
+  return { value: true };
 }
 
 /** The sim's unit capacity (lifetime spawns: `spawn` never reuses a dead slot) when no flag asks otherwise. Every mission, every room and every
