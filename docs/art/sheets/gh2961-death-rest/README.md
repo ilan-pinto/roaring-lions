@@ -8,14 +8,17 @@ Blender stills from the game's camera angle, daylight, not the game's own render
 | Picture | What it shows |
 |---|---|
 | `corpses.jpg` | At rest, before and after |
+| `corners.jpg` | The Rifle Squad at rest, after, from the four corners of the camera |
 | `strip-rifle-squad.jpg` | The Rifle Squad's fall, before above after |
 | `strip-sarim-backward.jpg`, `strip-sarim-forward.jpg` | The two Sarim falls |
 | `scraps.jpg` | The Rifle Squad's rifle with and without 168 faces of sleeve, dropped and firing |
 
 ## Look at these
 
-- **The left man's rifle in the Rifle Squad** is his (123 mm from his hand, 453 mm from the next man's), but from this side it
-  reaches to the next man's fingertips and looks like a bar between them. From the other side it is clear.
+- **The left man's rifle in the Rifle Squad was turned after the first round.** It looked like a bar to the next man's hand. It
+  now lies 148 mm from his own hand and 468 mm from the next man's, and `corners.jpg` shows it from all four corners.
+- **From the quarter-turn corner only,** the upper right man's body hides most of the rear man's rifle, so it can pass for the
+  wrong man's. On the ground the two are 397 mm apart. This was so in the first round too.
 - **The end of the Rifle Squad's stock is ragged.** It is the bought model's own open edge, seen now that the rifle is out of his
   shoulder. It stays as it is.
 - **The rifle goes up over his head before it drops.** That swing is in the captured fall and is not changed here.
