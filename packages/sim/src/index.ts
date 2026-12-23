@@ -127,6 +127,8 @@ export {
   type HitProjection,
   type SimEventKindsAreExhaustive,
 } from './sim';
+// GH-3054: the two heights of the sight line (`losRay`), so the fog of war compares with the sim's own numbers. Read-only.
+export { BLOCK_RISE, EYE_HEIGHT } from './sim';
 // Halt-to-fire clip timing for the renderer (spec 2026-10-05-infantry-halt-to-fire §5).
 export { KNEEL_DROP_TICKS, KNEEL_RISE_TICKS } from './tuning';
 // Capture the flag v2 (GH-976): the early bell's delay, for the HUD's "bell in 5 s" line.

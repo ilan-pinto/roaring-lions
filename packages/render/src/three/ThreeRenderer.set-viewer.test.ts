@@ -132,3 +132,43 @@ describe('Renderer.setViewer (GH-954 W1)', () => {
     r.dispose();
   });
 });
+
+describe('GH-3054: the renderer hands the fog the sim\'s ground', () => {
+  it('a ridge hides the ground, and the enemy, behind it', () => {
+    const see = (ridge: number): { far: boolean; near: boolean; pick: boolean } => {
+      const { sim } = world();
+      for (let y = 0; y < W; y++) sim.setElevation(12, y, ridge);
+      const enemy = sim.spawn(0, 1, fx.from(14.5), fx.from(6.5));
+      const r = new ThreeRenderer(sim, makeOpts({ viewerSide: 0, versus: true }));
+      r.snapshot();
+      const out = { far: r.isVisible(14.5, 6.5), near: r.isVisible(11.5, 6.5), pick: priv(r).pickable(enemy) };
+      r.dispose();
+      return out;
+    };
+    expect(see(0)).toEqual({ far: true, near: true, pick: true });
+    expect(see(3)).toEqual({ far: false, near: true, pick: false });
+  });
+});
+
+describe('GH-3064: the renderer hands the fog the window', () => {
+  it('a man in a four-tile house sees past his own walls on every side; the same man beside it does not', () => {
+    const see = (inside: boolean): boolean[] => {
+      const sim = new Sim({ seed: 3, width: W, height: W, capacity: 8 });
+      const man = sim.addUnitType({ ...SCOUT, mobility: { speed_tiles_s: 4 }, abilities: ['garrison'] } as typeof SCOUT);
+      const house = sim.addStructureType({ id: 'house', hp_per_tile: 400, height_px: 30, color: 'limestone.3', garrison_slots: 2, floors: 2 });
+      const s = sim.addStructure(house, [20, 21, 22, 23].map((x) => 20 * W + x));
+      const id = sim.spawn(man, 0, fx.from(19.5), fx.from(20.5));
+      if (inside) sim.queueCommand({ kind: 'garrison', ids: [id], structure: s });
+      for (let t = 0; t < 40; t++) sim.tick();
+      expect(sim.state.garrisonedIn[id]).toBe(inside ? s : -1);
+      const r = new ThreeRenderer(sim, makeOpts({ viewerSide: 0 }));
+      r.snapshot();
+      // 5 tiles off the west end and 5 off the east end: his sight is 6.
+      const out = [r.isVisible(15.5, 20.5), r.isVisible(28.5, 20.5)];
+      r.dispose();
+      return out;
+    };
+    expect(see(true)).toEqual([true, true]);
+    expect(see(false)).toEqual([true, false]);
+  });
+});

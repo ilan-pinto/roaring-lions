@@ -795,6 +795,7 @@ export type { MeshFaction } from './units/mesh-role';
 import { decalGroundY, groundWorldY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
+import { fogReliefOf, fogWindowOf } from './fog-relief';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
@@ -7039,6 +7040,8 @@ export class ThreeRenderer implements Renderer {
       sightByType: this.sightByType,
       blocked: this.sim.blocked,
       isLowProfile: (x, y) => this.isLowProfileTile(x, y),
+      relief: fogReliefOf(this.sim),
+      windowOf: fogWindowOf(this.sim),
       viewerSide: this.fogViewer,
       extraObservers: this.worksObservers(),
     };
@@ -7048,20 +7051,14 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * Field works (#277): the fixed eyes that are not entities -- the rules
-   * live in `works-observers.ts` (complete sensors; garrison sight bonus only
-   * from a COMPLETE structure, as the sim's `garrisonAura`). Accepted: these
-   * reveal with LOS in fog while the sim's sensor detection has none.
+   * live in `works-observers.ts` (complete sensors). They reveal along
+   * the same sight line as a unit, their own walls included. A garrison's
+   * sight bonus is in its window's sight (`fogWindowOf`).
    * Read-only; undefined (today's input exactly) when there are none.
    */
   private worksObservers(): { x: number; y: number; sight: number }[] | undefined {
     const sim = this.sim;
     const st = sim.structures;
-    const g = sim.state;
-    const garrisoned: { structure: number; sight: number }[] = [];
-    for (let i = 0; i < sim.entityCount; i++) {
-      if (g.alive[i] === 0 || g.side[i] !== this.fogViewer || g.garrisonedIn[i] < 0) continue;
-      garrisoned.push({ structure: g.garrisonedIn[i], sight: this.sightByType[g.typeIdx[i]] });
-    }
     return collectWorksObservers({
       viewer: this.fogViewer,
       structureCount: sim.structureCount,
@@ -7076,10 +7073,8 @@ export class ThreeRenderer implements Renderer {
         if (aura === null) return null;
         return {
           sensorSight: aura.sensor !== null ? fx.toNumber(aura.sensor.sight) : null,
-          sightBonus: fx.toNumber(aura.sightBonus),
         };
       },
-      garrisoned,
     });
   }
 
