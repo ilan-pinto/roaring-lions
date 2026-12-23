@@ -129,6 +129,19 @@ describe('the tripod and the spare box (art/parts/hmg_team/tripod.glb)', () => {
     expect(e.max[2], 'the whole belt is left of the bore').toBeLessThan(0);
   });
 
+  // The manager, the same day, on the first belt: it read as cardboard stacked, wide and dead straight. It hangs
+  // loose: bowed toward the muzzle of the straight line from the feed to the box, and a narrow strip.
+  it('hangs the belt in a curve, a narrow strip', () => {
+    const points = (parts().get('belt__weapon') as PartMesh).points;
+    const chordX = (y: number): number => -0.25 + (0.2 * (y - 0.24)) / (1.42 - 0.24);
+    const low = points.filter((p) => p[1] > 0.7 && p[1] < 1.0);
+    expect(low.length, 'corners between 0.7 and 1.0 m').toBeGreaterThan(3);
+    expect(low.reduce((sum, p) => sum + p[0] - chordX(p[1]), 0) / low.length, 'bow, m').toBeGreaterThanOrEqual(0.04);
+    const feed = points.filter((p) => Math.hypot(p[0] + 0.05, p[1] - 1.42, p[2] + 0.07) < 0.08);
+    const xs = feed.map((p) => p[0]);
+    expect(Math.max(...xs) - Math.min(...xs), 'width at the feed, m').toBeLessThanOrEqual(0.09);
+  });
+
   it('has a spare box 0.36 x 0.25 x 0.11 m standing on the ground', () => {
     const e = extent([parts().get('box__charge') as PartMesh]);
     near(e.size[0], 0.36, 0.005, 'long');

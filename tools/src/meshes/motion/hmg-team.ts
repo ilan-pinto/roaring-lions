@@ -204,7 +204,7 @@ function manned(c: Crew, pose: Pose, at: Standing): number {
   reach(c, pose, load.left, add(raised, [-0.02, 0.07, 0]));
   const onBelt = add(rig.worldOf(rig.node('prop'), pose).t, points.belt.hold);
   // that elbow goes well out: turned in, it passes through his own side
-  return Math.max(worst, hold(c, pose, load.right, onBelt, 'the belt', [-0.4, -1, 2.5 * load.right.side]));
+  return Math.max(worst, hold(c, pose, load.right, onBelt, 'the belt', [0.1, -2, 2.5 * load.right.side]));
 }
 
 /** The world transform that carries a gear joint so that its rest point `from` lands on `to`, turned by `pitchDeg`. */

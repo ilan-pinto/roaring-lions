@@ -39,15 +39,15 @@ LEG_BEARINGS = (180.0, 60.0, -60.0)  # one to the rear (photo 1), glTF x/z
 
 # ---------------------------------------------------------------- the spare box and the belt, about the same point
 BOX_FROM_SOCKET = (-0.25, 0.55)       # where the box stands: behind the socket, on the gun's left (+Y)
-#: the belt's line, a cubic from the feed (the gun sits SOCKET_Z up) out to the left, down, and into the box from above
+#: the belt's line, a cubic from the feed (the gun sits SOCKET_Z up): out and forward, then hanging back into the box
 BELT_FROM = (FEED[0], FEED[1], SOCKET_Z + FEED[2])
-BELT_OUT = (-0.10, 0.40, SOCKET_Z + FEED[2])
-BELT_DOWN = (BOX_FROM_SOCKET[0], 0.60, 1.10)
+BELT_OUT = (0.14, 0.34, SOCKET_Z + FEED[2])
+BELT_DOWN = (0.05, 0.62, 0.90)
 BELT_TO = (BOX_FROM_SOCKET[0], BOX_FROM_SOCKET[1], BOX_H - 0.01)
-BELT_STEPS = 12                        # visible steps, no single rounds
-# wide and light, then narrow and dark: along the bore, across, and tone
-BELT_STEP = ((0.105, 0.026, "brass"), (0.075, 0.016, "dust"))
-BELT_HOLD_AT = 0.7                     # how far along the line the loader's hand takes it
+BELT_STEPS = 12                        # links along it; no single rounds
+BELT_W, BELT_T = 0.08, 0.012           # across (along the bore), and thin seen from the front
+BELT_BRASS = 0.028                     # of the width, the rear edge: the cases showing past the dark steel links
+BELT_HOLD_AT = 0.55                    # how far along the line the loader's hand takes it
 
 
 # ---------------------------------------------------------------- primitives
@@ -66,6 +66,10 @@ def _mul(a, s):
 
 def _cross(a, b):
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
 
 
 def _unit(a):
@@ -281,23 +285,33 @@ def belt_at(t):
                  + t * t * t * BELT_TO[k] for k in range(3))
 
 
-def _plate(p0, p1, wide, thick, mat):
-    """A flat box from p0 to p1: `wide` along +X (squared off to the run), `thick` across both."""
-    d = _unit(_sub(p1, p0))
-    w = _unit(_sub((1.0, 0.0, 0.0), _mul(d, d[0])))
-    n = _cross(d, w)
-    v = [_add(p, _add(_mul(w, sw * wide / 2), _mul(n, sn * thick / 2))) for p in (p0, p1) for sn in (-1, 1) for sw in (-1, 1)]
-    out = []
-    for a, b, c, e in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
-        out += [(v[a], v[b], v[c], mat, False), (v[a], v[c], v[e], mat, False)]
-    return out
-
-
 def belt():
-    """Flat steps of brass from the feed to the box on the ground, draped: out of the feed, then down."""
+    """One strip from the feed to the box on the ground, hanging loose: dark steel links, a row of brass along its rear
+    edge. The two ends are open, one inside the receiver and one inside the box."""
+    rings = []
+    for i in range(BELT_STEPS + 1):
+        u = i / BELT_STEPS
+        d = _unit(_sub(belt_at(min(1.0, u + 1e-3)), belt_at(max(0.0, u - 1e-3))))
+        w = _unit(_sub((1.0, 0.0, 0.0), _mul(d, d[0])))
+        n = _cross(d, w)
+        p = belt_at(u)
+        across = (-BELT_W / 2, -BELT_W / 2 + BELT_BRASS, BELT_W / 2)
+        rings.append((w, n, [[_add(p, _add(_mul(w, a), _mul(n, s * BELT_T / 2))) for a in across] for s in (-1, 1)]))
     t = []
+
+    def quad(a, b, c, e, out, mat):
+        if _dot(_cross(_sub(b, a), _sub(c, a)), out) < 0:
+            a, b, c, e = e, c, b, a
+        t.extend([(a, b, c, mat, False), (a, c, e, mat, False)])
+
     for i in range(BELT_STEPS):
-        t += _plate(belt_at(i / BELT_STEPS), belt_at((i + 1) / BELT_STEPS), *BELT_STEP[i % 2])
+        (w, n, (lo, hi)), (_, _, (lo2, hi2)) = rings[i], rings[i + 1]
+        brass = "brass" if i % 2 == 0 else "dust"
+        for face, face2, out in ((lo, lo2, _mul(n, -1.0)), (hi, hi2, n)):
+            quad(face[0], face[1], face2[1], face2[0], out, brass)
+            quad(face[1], face[2], face2[2], face2[1], out, "steel")
+        quad(lo[0], hi[0], hi2[0], lo2[0], _mul(w, -1.0), brass)
+        quad(lo[2], hi[2], hi2[2], lo2[2], w, "steel")
     return t
 
 

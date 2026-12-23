@@ -207,7 +207,7 @@ world; the team reads on the ring and the icon.
 | Muzzle brake | slotted, wider than the barrel | 0.14 m long, 0.07 m across | (in the gun) | [E] photo 6 |
 | Spade grips | two wooden grips on a rear frame | two grips 0.11 m long, 0.20 m apart | (in the gun) | [E] photo 6 |
 | Cradle and pintle | a yoke under the receiver on a vertical pin | yoke 0.20 m wide; pin 40 mm across, 60 mm long | 200 | [E] photos 4 and 6 |
-| Belt from the feed to the spare box | 50 rounds, 11 kg | twelve flat steps, no single rounds, draped from the left of the receiver into the box; no box on the gun | 144 | [S] side; photos 2 and 5; the manager, 23 Dec |
+| Belt from the feed to the spare box | 50 rounds, 11 kg | one thin strip 80 mm wide, dark steel links with a row of brass along its rear edge, no single rounds, hanging in a curve from the left of the receiver into the box; no box on the gun | 144 | [S] side; photos 2 and 5; the manager, 23 Dec |
 | Ring sight | a ring and post on an arm | ring 0.12 m across | 90 | [E] photo 6 |
 | **The gun, all of the above** | | | **1,360** | |
 | Tall tripod | bore 1.40 m, head 1.10 m, legs 1.30 m, feet at 0.70 m radius | the same; three tube legs 45 mm across with feet, a head with the socket | 500 | [E] photo 1; folded on a shoulder as in photo 12 |
@@ -264,7 +264,7 @@ Y and L* are computed from `data/palette.json` [M]. "Shaded" is Y x (1 - 0.7), t
 | Gun steel, the base | `weapon` (gunmetal, 0.7) | `gunmetal[3]` #363B39 | 0.043 / 24 | **0.013 / 11** | near black | near black |
 | Fin crests, feed cover top, worn flecks | `weapon` | `gunmetal[1]` #8E9491 | 0.290 / 60.8 | 0.087 / 35.4 | the lighter edges | the lighter edges |
 | Recesses (fin gaps, the brake's slots) | `weapon` | `gunmetal[3]` #363B39 | 0.043 / 24 | 0.013 / 11 | near black | near black |
-| Belt | `weapon` | `dust[1]` and `dust[3]`, alternating steps | | | the light strip | the light strip |
+| Belt | `weapon` | links `gunmetal[3]`; brass edge `dust[1]` and `dust[3]`, alternating | | | dark, with a light edge | a light edge |
 | Tripod legs, boxes (faded paint, photo 1) | gear class, 0 | `olive[1]` #6E7449 | 0.163 / 47.3 | 0.163 / 47.3 | 2.0 | 1.3 |
 | Dust on the feet and box lids | gear class, 0 | `dust[3]` #AC8248 | 0.252 / 57.3 | 0.252 / 57.3 | 1.3 | 1.2 times lighter |
 | Grip wood | `wood`, 0 | `mud[2]` #584535 | 0.066 / 30.8 | 0.066 / 30.8 | 5.0 | 3.3 |

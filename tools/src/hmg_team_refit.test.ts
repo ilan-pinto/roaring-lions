@@ -630,7 +630,7 @@ describe('G9: the hands stay on the grips at every key', () => {
     ['hmg_load', 'left', 'hmg_carry_tripod', from(POINTS.folded.leg_hold, POINTS.folded.shoulder), ['move', 'moveFire']],
     ['hmg_load', 'right', 'hmg_carry_box', [0, 0, 0], ['move', 'moveFire']],
     // the belt is on the standing tripod's joint, whose rest is the ground under the socket
-    ['hmg_load', 'right', 'prop', [-0.216, 0.874, -0.531], ['idle', 'fire']],
+    ['hmg_load', 'right', 'prop', [0.021, 1.011, -0.465], ['idle', 'fire']],
   ];
 
   it.each(ROWS)('%s %s hand on %s', (man, side, gear, place, clips) => {
