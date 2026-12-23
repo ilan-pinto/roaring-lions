@@ -48,7 +48,7 @@
       "say": { "speaker": "net", "text": "Ward held, four minutes. Nothing came out of that compound that we did not carry out of it." } },
     { "id": "get_four_in", "type": "evacuate_before", "primary": true, "target": "ward", "count": 4, "seconds": 300,
       "text": "Get four people into the ward inside five minutes",
-      "say": { "speaker": "idit", "text": "Four inside the wall. There is room in there for the other two and eighty seconds of clock; that is your decision, not mine." },
+      "say": { "speaker": "idit", "text": "Four inside the wall. There is room in there for the rest, and whatever clock is left; that is your decision, not mine." },
       "say_on_fail": { "speaker": "shai", "text": "Five minutes. We held the compound and put nobody in it, which is the one way this was always going to be lost." } },
     { "id": "take_the_market", "type": "capture", "primary": false, "target": "market", "seconds": 15,
       "text": "Take the market and hold it for fifteen seconds",
@@ -110,7 +110,7 @@
   ],
   "aftermath": "That night the block commander moved into the civic hall, the one building in Khan Rafid that nothing of the brigade's would touch.",
   "debrief": {
-    "victory": { "speaker": "idit", "text": "Four inside the wall and the wall held. That is the first compound in this district we have stood in without taking it apart." },
+    "victory": { "speaker": "idit", "text": "The four we needed are inside the wall, and the wall held. That is the first compound in this district we have stood in without taking it apart." },
     "defeat": { "speaker": "shai", "text": "Not today. The ward stays a compound on a mound, and the next time we go in, he knows how." }
   }
 }

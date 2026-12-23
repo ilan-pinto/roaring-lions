@@ -105,7 +105,7 @@
   ],
   "aftermath": "Clearing the souk turned up a second floor in the upper souk that nobody had been let onto, and two of the taken were held there. Idit asked where they were from before she asked anything else.",
   "debrief": {
-    "victory": { "speaker": "idit", "text": "Six of the eight into the ward, and the town is still standing. I will write the other two down, the same way I wrote down the ones at the compound." },
+    "victory": { "speaker": "idit", "text": "The ward has the six it had to have, and the town is still standing. Anyone who did not get in I will write down, the same way I wrote down the ones at the compound." },
     "defeat": { "speaker": "shai", "text": "Not today. The souk, the ward and the houses between them were one job, and we did not finish it." }
   }
 }

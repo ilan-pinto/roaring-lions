@@ -95,7 +95,7 @@
       "say": { "speaker": "idit", "text": "The alley is empty. Nobody fought over them; they were walked off it while the drone was over the souk." } }
   ],
   "debrief": {
-    "victory": { "speaker": "shai", "text": "Two into the ward and two still in the alley. Four seats, one street and thirty tiles — that arithmetic does not get better by being braver." },
+    "victory": { "speaker": "shai", "text": "Two into the ward was the order, with four seats, one street and thirty tiles. That arithmetic does not get better by being braver." },
     "defeat": { "speaker": "idit", "text": "Not today. The town still has people living in it, and we know less of who is holding it than we came for." }
   }
 }
