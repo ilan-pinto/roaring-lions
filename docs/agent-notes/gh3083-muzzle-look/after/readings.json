@@ -1,0 +1,517 @@
+{
+  "gpu": "swiftshader",
+  "rows": [
+    {
+      "subject": "inf_squad",
+      "posture": "kneel",
+      "zoom": 1,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 713.9585163321844,
+        "y": 432.0636940397532
+      },
+      "flashGround": {
+        "x": 713.9585163321844,
+        "y": 444.8698790730316
+      },
+      "figures": [
+        {
+          "prefix": "f0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 691.8017735708634,
+            "y": 444.45661049031463
+          },
+          "stock": {
+            "x": 681.2240973814469,
+            "y": 441.1995932566118
+          },
+          "lengthPx": 11.067763768204733
+        },
+        {
+          "prefix": "f1",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 714.9200043595524,
+            "y": 442.65186900348783
+          },
+          "stock": {
+            "x": 705.7398025782325,
+            "y": 443.2821780363371
+          },
+          "lengthPx": 9.20181472442483
+        },
+        {
+          "prefix": "f2",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 713.5794421435952,
+            "y": 428.85676264718404
+          },
+          "stock": {
+            "x": 704.3925086020457,
+            "y": 430.84499077400795
+          },
+          "lengthPx": 9.39961695927768
+        }
+      ],
+      "nearestRoundPx": 3.2292578399843297,
+      "farthestRoundPx": 25.38711539229989,
+      "nearestFlashPx": 2.4174424285532643,
+      "file": "inf_squad-kneel-z1-marked.png"
+    },
+    {
+      "subject": "inf_squad",
+      "posture": "kneel",
+      "zoom": 2.5,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 734.8962908304611,
+        "y": 405.159235099383
+      },
+      "flashGround": {
+        "x": 734.8962908304611,
+        "y": 437.174697682579
+      },
+      "figures": [
+        {
+          "prefix": "f0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 679.5044339271584,
+            "y": 436.14152622578666
+          },
+          "stock": {
+            "x": 653.0602434536172,
+            "y": 427.9989831415296
+          },
+          "lengthPx": 27.66940942051184
+        },
+        {
+          "prefix": "f1",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 737.3000108988812,
+            "y": 431.6296725087196
+          },
+          "stock": {
+            "x": 714.3495064455813,
+            "y": 433.20544509084266
+          },
+          "lengthPx": 23.004536811062074
+        },
+        {
+          "prefix": "f2",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 733.948605358988,
+            "y": 397.1419066179601
+          },
+          "stock": {
+            "x": 710.9812715051143,
+            "y": 402.1124769350198
+          },
+          "lengthPx": 23.49904239819418
+        }
+      ],
+      "nearestRoundPx": 8.073144599960802,
+      "farthestRoundPx": 63.467788480749775,
+      "nearestFlashPx": 6.0436060713832065,
+      "file": "inf_squad-kneel-z2.5-marked.png"
+    },
+    {
+      "subject": "inf_squad",
+      "posture": "standing",
+      "zoom": 1,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 692.659441138119,
+        "y": 450.9016963908436
+      },
+      "flashGround": {
+        "x": 692.659441138119,
+        "y": 459.6806734179448
+      },
+      "figures": [
+        {
+          "prefix": "f0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 712.975455257646,
+            "y": 427.5359208137892
+          },
+          "stock": {
+            "x": 719.2541505117299,
+            "y": 432.8108443137595
+          },
+          "lengthPx": 8.200416576259713
+        },
+        {
+          "prefix": "f1",
+          "shown": true,
+          "depth": 0.75,
+          "muzzle": {
+            "x": 684.3260492776442,
+            "y": 435.5058765992492
+          },
+          "stock": {
+            "x": 696.0420604589756,
+            "y": 436.71439260956566
+          },
+          "lengthPx": 11.778175960150774
+        },
+        {
+          "prefix": "f2",
+          "shown": true,
+          "depth": 0.5,
+          "muzzle": {
+            "x": 696.4520589207849,
+            "y": 454.17460961177204
+          },
+          "stock": {
+            "x": 688.8771179385363,
+            "y": 446.27807712044256
+          },
+          "lengthPx": 10.942346927015748
+        }
+      ],
+      "nearestRoundPx": 5.0095818784727175,
+      "farthestRoundPx": 30.962879356127313,
+      "nearestFlashPx": 6.685857333434464,
+      "file": "inf_squad-standing-z1-marked.png"
+    },
+    {
+      "subject": "inf_squad",
+      "posture": "standing",
+      "zoom": 2.5,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 681.6486028452975,
+        "y": 452.25424097710896
+      },
+      "flashGround": {
+        "x": 681.6486028452975,
+        "y": 474.20168354486196
+      },
+      "figures": [
+        {
+          "prefix": "f0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 732.4386381441146,
+            "y": 393.83980203447294
+          },
+          "stock": {
+            "x": 748.1353762793249,
+            "y": 407.02711078439876
+          },
+          "lengthPx": 20.50104144064963
+        },
+        {
+          "prefix": "f1",
+          "shown": true,
+          "depth": 0.75,
+          "muzzle": {
+            "x": 660.8151231941106,
+            "y": 413.76469149812283
+          },
+          "stock": {
+            "x": 690.1051511474387,
+            "y": 416.78598152391413
+          },
+          "lengthPx": 29.445439900376606
+        },
+        {
+          "prefix": "f2",
+          "shown": true,
+          "depth": 0.5,
+          "muzzle": {
+            "x": 691.1301473019622,
+            "y": 460.43652402942996
+          },
+          "stock": {
+            "x": 672.1927948463409,
+            "y": 440.6951928011064
+          },
+          "lengthPx": 27.35586731753921
+        }
+      ],
+      "nearestRoundPx": 12.523954696181546,
+      "farthestRoundPx": 77.40719839031792,
+      "nearestFlashPx": 16.71464333358617,
+      "file": "inf_squad-standing-z2.5-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "kneel",
+      "zoom": 1,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 689.2116558368092,
+        "y": 446.9497020126358
+      },
+      "flashGround": {
+        "x": 689.2116558368092,
+        "y": 460.3590050071883
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 693.8937096126617,
+            "y": 446.62525615059263
+          },
+          "stock": {
+            "x": 681.7878982974718,
+            "y": 444.39109160950926
+          },
+          "lengthPx": 12.310246089969747
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 716.5852465035081,
+            "y": 443.3581387421277
+          },
+          "stock": {
+            "x": 704.4794344988562,
+            "y": 441.1239585084711
+          },
+          "lengthPx": 12.310249616008393
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 712.8155737354683,
+            "y": 430.0854071322177
+          },
+          "stock": {
+            "x": 700.7097607191992,
+            "y": 427.8512274755434
+          },
+          "lengthPx": 12.310250506109504
+        }
+      ],
+      "nearestRoundPx": 4.693281653318048,
+      "farthestRoundPx": 29.009470556705022,
+      "nearestFlashPx": 14.509909896895186,
+      "file": "sarim_rifles-kneel-z1-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "kneel",
+      "zoom": 2.5,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 673.0291395920231,
+        "y": 442.3742550315894
+      },
+      "flashGround": {
+        "x": 673.0291395920231,
+        "y": 475.89751251797077
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 684.7342740316544,
+            "y": 441.5631403764815
+          },
+          "stock": {
+            "x": 654.4697457436794,
+            "y": 435.9777290237732
+          },
+          "lengthPx": 30.77561522492451
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 741.4631162587704,
+            "y": 433.3953468553194
+          },
+          "stock": {
+            "x": 711.1985862471405,
+            "y": 427.80989627117776
+          },
+          "lengthPx": 30.775624040021228
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 732.0389343386706,
+            "y": 400.2135178305443
+          },
+          "stock": {
+            "x": 701.7744017979979,
+            "y": 394.6280686888585
+          },
+          "lengthPx": 30.775626265273544
+        }
+      ],
+      "nearestRoundPx": 11.733204133295182,
+      "farthestRoundPx": 72.52367639176235,
+      "nearestFlashPx": 36.274774742238144,
+      "file": "sarim_rifles-kneel-z2.5-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "standing",
+      "zoom": 1,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 687.9163620945754,
+        "y": 433.0588336726414
+      },
+      "flashGround": {
+        "x": 687.9163620945754,
+        "y": 444.2911875140835
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 708.9033094053169,
+            "y": 426.7255052592757
+          },
+          "stock": {
+            "x": 719.6278156784614,
+            "y": 431.33229701527875
+          },
+          "lengthPx": 11.672084864577236
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 0.75,
+          "muzzle": {
+            "x": 683.7428804652315,
+            "y": 433.50480750014566
+          },
+          "stock": {
+            "x": 697.0042902600102,
+            "y": 431.6904025567606
+          },
+          "lengthPx": 13.384956295917943
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 0.5,
+          "muzzle": {
+            "x": 695.9263888333139,
+            "y": 453.78934969806426
+          },
+          "stock": {
+            "x": 693.7072408252307,
+            "y": 443.1390881213949
+          },
+          "lengthPx": 10.879002230593578
+        }
+      ],
+      "nearestRoundPx": 4.197242138034284,
+      "farthestRoundPx": 22.224194541886522,
+      "nearestFlashPx": 11.565636286670507,
+      "file": "sarim_rifles-standing-z1-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "standing",
+      "zoom": 2.5,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 669.7909052364387,
+        "y": 407.6470841816035
+      },
+      "flashGround": {
+        "x": 669.7909052364387,
+        "y": 435.72796878520876
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 722.2582735132922,
+            "y": 391.81376314818914
+          },
+          "stock": {
+            "x": 749.0695391961536,
+            "y": 403.3307425381969
+          },
+          "lengthPx": 29.18021216144332
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 0.75,
+          "muzzle": {
+            "x": 659.3572011630787,
+            "y": 408.7620187503642
+          },
+          "stock": {
+            "x": 692.5107256500254,
+            "y": 404.2260063919015
+          },
+          "lengthPx": 33.46239073979475
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 0.5,
+          "muzzle": {
+            "x": 689.8159720832846,
+            "y": 459.4733742451606
+          },
+          "stock": {
+            "x": 684.2681020630766,
+            "y": 432.8477203034872
+          },
+          "lengthPx": 27.197505576483817
+        }
+      ],
+      "nearestRoundPx": 10.493105345085716,
+      "farthestRoundPx": 55.560486354716204,
+      "nearestFlashPx": 28.91409071667624,
+      "file": "sarim_rifles-standing-z2.5-marked.png"
+    }
+  ]
+}

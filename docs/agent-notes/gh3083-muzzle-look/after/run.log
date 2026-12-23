@@ -1,0 +1,15 @@
+[muzzle-look] starting a dev server on :5183...
+inf_squad/kneel: entity 30, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 3.2 px (farthest 25.4), flash(ground)->nearest 2.4 px, rifle 11/9/9 px long
+  zoom 2.5: clip null, round->nearest muzzle 8.1 px (farthest 63.5), flash(ground)->nearest 6.0 px, rifle 28/23/23 px long
+inf_squad/standing: entity 32, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 5.0 px (farthest 31.0), flash(ground)->nearest 6.7 px, rifle 8/12/11 px long
+  zoom 2.5: clip null, round->nearest muzzle 12.5 px (farthest 77.4), flash(ground)->nearest 16.7 px, rifle 21/29/27 px long
+sarim_rifles/kneel: entity 34, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 4.7 px (farthest 29.0), flash(ground)->nearest 14.5 px, rifle 12/12/12 px long
+  zoom 2.5: clip null, round->nearest muzzle 11.7 px (farthest 72.5), flash(ground)->nearest 36.3 px, rifle 31/31/31 px long
+sarim_rifles/standing: entity 36, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 4.2 px (farthest 22.2), flash(ground)->nearest 11.6 px, rifle 12/13/11 px long
+  zoom 2.5: clip null, round->nearest muzzle 10.5 px (farthest 55.6), flash(ground)->nearest 28.9 px, rifle 29/33/27 px long
+[muzzle-look] dev server process group stopped.
+exit 0

@@ -1,0 +1,6 @@
+{
+  "$comment": "Proposed by the GH-3083 build for the lead to reword or drop; the PR is parked until after the release.",
+  "units": [],
+  "rules": [],
+  "fixes": ["Rifle squads and Sarim fighters now fire from their own rifles: each shot leaves the barrel of the man who fires, not a point between the men."]
+}

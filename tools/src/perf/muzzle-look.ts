@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- page.evaluate bodies reach the renderer's private fields (bolts, threeCamera, squad figures) through `window.__lions`; typing them would mean exporting those privates for a report-only instrument. */
 /**
  * GH-3083, the look: where does a foot unit's round (and flash) start, against where its rifles are?
  *
@@ -6,7 +7,7 @@
  * A squad is spawned beside one `digger_crew` target five tiles up the lane, the loop is frozen, and the
  * sim is stepped tick by tick until the first shot. Then, at zoom 1 and 2.5, it READS BACK:
  *  - the round's origin: the newest rifle round's `sx, sy` (the renderer's own `bolts`, i.e. `mzX, mzY` of
- *    `onFire`), lifted by the rifle profile's `baseLiftPx` (5 lift pixels), projected through the live camera;
+ *    `onFire`), lifted by the rifle profile's `baseLiftPx` (5 lift pixels) plus the round's own `muzzleLiftPx` (0 before GH-3083), projected through the live camera;
  *  - the flash origin: the same x/y at ground height (the issue's reading of the last `else` branch);
  *  - each living figure's muzzle: the skinned vertex of its `f#_weapon` bone that lies furthest toward the
  *    target, carried through the skeleton as it stands this frame, projected through the same camera.
@@ -132,14 +133,12 @@ try {
       for (const zoom of ZOOMS) {
         inFlight = `${subject.id} / ${posture} / zoom ${zoom}`;
         const read: Read = await page.evaluate(
-          ([id, target, z, liftPx, liftWorld, tips]) => {
+          ([id, , z, liftPx, liftWorld, tips]) => {
             const L = (window as any).__lions;
             const F = 65536;
             const R = L.renderer;
             const ux = L.sim.state.posX[id] / F;
             const uy = L.sim.state.posY[id] / F;
-            const tx = L.sim.state.posX[target] / F;
-            const ty = L.sim.state.posY[target] / F;
             R.camera.x = ux;
             R.camera.y = uy;
             R.camera.zoom = z;
@@ -162,7 +161,7 @@ try {
             for (let i = bolts.length - 1; i >= 0; i--) {
               const b = bolts[i];
               if (b.kind !== 'rifle' && b.kind !== 'mg') continue;
-              const p = V.set(b.sx, groundY + liftPx * liftWorld, b.sy).project(cam);
+              const p = V.set(b.sx, groundY + (liftPx + (b.muzzleLiftPx ?? 0)) * liftWorld, b.sy).project(cam);
               roundStart = { x: ((p.x + 1) / 2) * W, y: ((1 - p.y) / 2) * H };
               const g = V.set(b.sx, groundY, b.sy).project(cam);
               flashGround = { x: ((g.x + 1) / 2) * W, y: ((1 - g.y) / 2) * H };

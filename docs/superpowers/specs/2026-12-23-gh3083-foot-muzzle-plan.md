@@ -1,4 +1,4 @@
-# GH-3083: a foot unit's round starts at a man's rifle (plan only, no code)
+# GH-3083: a foot unit's round starts at a man's rifle (look, plan, and the build on this branch)
 
 Look first, then a plan. Instrument: `tools/src/perf/muzzle-look.ts` (SwiftShader, `beit_sahwan_outskirts`, one `digger_crew` five tiles off,
 read back from the live renderer: the newest rifle round's origin lifted by `SHELL_PROFILES.rifle.baseLiftPx` (5), against each living man's
@@ -19,11 +19,7 @@ through the bone's world matrix this frame (`tips-*.json`, measured over `art/me
 Reading: at zoom 1 the start is a fraction of a man from the nearest rifle (a flash of 130 ms and a 5 px tracer: I would not call it visible) but a
 whole man from the farthest. At zoom 2.5 it is visible: moving fire shows the tracer leaving empty ground between the men
 (`inf_squad-standing-z2.5-marked.png`), kneeling shows it from the middle man while the two others recoil with nothing leaving them.
-The flash starts at the ground point (blue), a body-height lower again. Real squads: the muzzle flash and the tracer both start at the man's own
-muzzle, each man his own: [Suppressive Fire (US Army, Commons)](https://commons.wikimedia.org/wiki/File:Flickr_-_The_U.S._Army_-_Suppressive_Fire.jpg),
-[Combined Resolve XIII live fire (Commons)](https://commons.wikimedia.org/wiki/File:Combined_Resolve_XIII_Live_Fire_200116-A-KF690-1046.jpg),
-[Combined arms live fire exercise, Afghan Army (Commons)](https://commons.wikimedia.org/wiki/File:Combined_arms_live_fire_exercise_for_Afghan_Army_130512-A-QA210-889.jpg)
-(titles from a web search; I have not opened them, the lead should look before quoting one).
+The flash starts at the ground point (blue), a body-height lower again. Real squads fire each man from his own muzzle; photo links were left out of this note because none of them was opened and checked.
 
 ## Plan (render-vfx), cheapest answer
 
@@ -49,3 +45,26 @@ picture goes through `visual-baseline-bless` and is looked at, per the gate's ru
 - Launcher teams, `mg` figures and the other 11 grafted infantry teams: a table row each once their tips are measured; start with the two teams here.
 - A rifle tip is a rest-pose vertex; a shot fired in a posture that bends the rifle (aim lean) reads the bone, so it follows the aim. Not separately measured.
 - The recoil kick runs 0 to 120 ms after the shot: the round leaves at the shot, the man's spine kicks after. Same as today.
+
+## Built (same branch)
+
+`units/foot-muzzle.ts` (table + `footMuzzleWorld`), `FigureRig.weapon` / `muzzleTip` (`squad-rig.ts`), one branch in `onFire` (`ThreeRenderer.ts`, between the crew `rl_fire` branch and the old `else`).
+Tests: `ThreeRenderer.foot-muzzle.test.ts` (real renderer, real GLBs, literal tips: round start = the shooter's tip to 1e-3 tile, men take turns, an unbelievable matrix falls back) and `tools/src/foot_muzzle.test.ts` (the table against the GLBs, 2 mm).
+Falsified, each by a one-line mutation of the implementation, run and restored: new branch disabled (4 of 6 red), always man 0 (2 red), tip offset dropped (4 red), believability guard removed (2 red); a 1 cm nudge to one table entry turns the tools test red.
+
+Instrument readings, nearest man's muzzle to the round start (px, zoom 1 / 2.5), same setup and ticks as before, `after/`:
+
+| team | posture | before | after |
+|---|---|---|---|
+| Rifle Squad | kneeling | 6.6 / 16.4 | 3.2 / 8.1 |
+| Rifle Squad | moving fire | 9.8 / 24.5 | 5.0 / 12.5 |
+| Sarim Rifles | kneeling | 5.8 / 14.5 | 4.7 / 11.7 |
+| Sarim Rifles | moving fire | 11.6 / 29.1 | 4.2 / 10.5 |
+
+This reading is blunt: it is taken about one tick after the shot (the instrument steps once, then paints), when the rifle has already moved 31-46% of its own length from the start point, and the nearest man is not always the shooter, so it never reads 0. The exact claim is the unit test's, at the fire instant. The pictures show the tracer leaving a man's rifle.
+
+Known limits, from the render-vfx/tech-artist review (none blocks):
+- The origin is the shooter's tip, but the guard checks the tip's distance, not the barrel's bearing. In `after/inf_squad-standing-z2.5-marked.png` the third man's rifle points about 120 degrees away from the tracer. A follow-up could prefer a man whose barrel bears on the target. Not measured how often.
+- Both "standing" pictures have the men at kneel depth 0.5-0.75, not a settled standing burst; the pinned posture cannot fire, so it has no picture.
+- A garrisoned man drawn at a station more than 1.5 tiles from the unit's centre falls back to the old origin; a nearer one fires from its floor. No test.
+- No golden-baseline scenario fires a foot rifle at its capture tick (headless count of `fire` events per scenario); only `combat` (report-only) can. The two unit tests are the guard.
