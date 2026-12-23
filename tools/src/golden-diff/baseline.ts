@@ -2253,46 +2253,46 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     // CI runs after the bless.
     //
     // The floors are a third of three fresh-page runs of `relief-read-signal.ts --scenario=wetland` (linux SwiftShader, own dev server, 23 Dec
-    // 2026), bit-identical, repaint control 0 px / 0.0000: glint 257 / 0.0201, wet 1053 / 0.6040, marsh 771 / 0.4165, ripples 1 / 0.0030, rain
-    // 12106 / 0.6884. WATCHED GOING RED: the glitter's light term times 0 leaves `glint` at 16 px / 0.0012 (the unit metal in the frame's corner).
+    // 2026), bit-identical, repaint control 0 px / 0.0000: glint 391 / 0.0317, wet 1309 / 0.6091, marsh 887 / 0.4191, ripples 373 / 0.0324,
+    // rain 12103 / 0.6885. WATCHED GOING RED: the glint's light term times 0 leaves `glint` at 16 px / 0.0012 (the unit metal in the frame's corner).
     region: null,
     maxDiffPixels: 40,
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
       {
         layer: 'glint',
-        minDiffPixels: 85,
-        minMeanAbsChannelDelta: 0.0067,
+        minDiffPixels: 130,
+        minMeanAbsChannelDelta: 0.0105,
         rationale:
-          'GH-1361 slice 2: the sun glitter on the marsh and the puddles in sight. The force stands at the frame\'s edge, so its own metal is ' +
-          'worth only 16 px / 0.0012 here: both floors fail if the water stops glittering and the guns do not.',
+          'GH-1361 slice 2: the glint on the ripple rings, on the marsh and the puddles in sight. The force stands at the frame\'s edge, so its own metal is ' +
+          'worth only 16 px / 0.0012 here: both floors fail if the rings lose their light and the guns do not.',
       },
       {
         layer: 'wet',
-        minDiffPixels: 351,
-        minMeanAbsChannelDelta: 0.2013,
+        minDiffPixels: 436,
+        minMeanAbsChannelDelta: 0.203,
         rationale:
-          'The puddle and marsh water (`uWetAmp`), and the ripples and glitter on it: hiding it bares the wet ground under the water.',
+          'The puddle and marsh water (`uWetAmp`), and the ripples and their glint on it: hiding it bares the wet ground under the water.',
       },
       {
         layer: 'marsh',
-        minDiffPixels: 257,
-        minMeanAbsChannelDelta: 0.1388,
+        minDiffPixels: 295,
+        minMeanAbsChannelDelta: 0.1396,
         rationale:
           'The marsh water alone (`uMarshAmp`); the road puddles stay, which is why it reads less than `wet`.',
       },
       {
         layer: 'ripples',
-        minDiffPixels: 0,
-        minMeanAbsChannelDelta: 0.001,
+        minDiffPixels: 124,
+        minMeanAbsChannelDelta: 0.0107,
         rationale:
-          'The rings on the water move 1 px over pixelmatch\'s threshold and 0.0030 in magnitude at this zoom, so the magnitude floor alone ' +
-          'carries this check; the repaint control reads 0.0000, so 0.0010 is signal.',
+          'The rings on the water with the glint that rides them: the glint is compiled into the ripple loop, so hiding the ripples takes both. ' +
+          'Without the glint the bend and swing alone read 0 px / 0.0030 here, under both floors.',
       },
       {
         layer: 'rain',
-        minDiffPixels: 4035,
-        minMeanAbsChannelDelta: 0.2294,
+        minDiffPixels: 4034,
+        minMeanAbsChannelDelta: 0.2295,
         rationale:
           'The falling rain\'s one mesh, streaks and splashes, across the whole frame.',
       },

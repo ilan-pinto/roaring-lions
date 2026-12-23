@@ -860,15 +860,15 @@ export const HALAM_BACKDROP_SCENARIO: Scenario = {
 
 /** GH-1361 slice 2 (the lead's ruling D9, 16 Nov 2026): the first gated look at a rain map. `ein_qasab` is a wetland, so it rains and its
  *  ground is the `THEME_WET` program. The camera stands on the marsh's west edge beside the sandbox force's own anchor (`kdf_start`,
- *  4,44), so the frame holds marsh water, reeds and road puddles IN SIGHT -- where the sun glitter may show -- and, to the north and
+ *  4,44), so the frame holds marsh water, reeds and road puddles IN SIGHT -- where the glint on the ripple rings may show -- and, to the north and
  *  east, the same water under the fog of war, where it may not. Zoom 1, the play zoom. Tick 100, absolute: the rain, the ripples and
- *  the glitter all run on the sim clock, so the frame holds still. It gives the `wet`, `marsh`, `ripples`, `rain` and (on water)
+ *  their glint all run on the sim clock, so the frame holds still. It gives the `wet`, `marsh`, `ripples`, `rain` and (on water)
  *  `glint` layers their first checks. */
 export const WETLAND_SCENARIO: Scenario = {
   id: 'wetland',
   description:
     'ein_qasab @ (17,39), zoom 1, tick 100 -- rain on the marsh edge and the road puddles beside the force: the wet ground, the ' +
-    'ripples, the falling rain and the sun glitter, in sight and under the fog of war (GH-1361).',
+    'ripples, the falling rain and the glint on the rings, in sight and under the fog of war (GH-1361).',
   sandboxMap: 'ein_qasab',
   cameraTile: [17, 39],
   ticks: 100, // unused when targetTick is set

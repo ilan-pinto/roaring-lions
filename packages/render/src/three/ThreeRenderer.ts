@@ -115,7 +115,7 @@
  */
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
-import { setSunGlintPass, stepSunGlint, stripSunGlint, sunGlintGainNow } from './units/sun-glint';
+import { setSunGlintPass, stepSunGlint, stripSunGlint, sunGlintPassOn } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
@@ -162,7 +162,7 @@ import {
 import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
-import {
+import { VIEW_DIRECTION,
   updateDimetricCamera,
   worldToScreenThree,
   screenToWorldThree,
@@ -361,6 +361,7 @@ import {
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
+import { GLINT_GAIN, glintDirection } from './terrain/wet-shading';
 import { T2_ALBEDOS, T2_MOTTLE_GAIN, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
@@ -3666,7 +3667,7 @@ export class ThreeRenderer implements Renderer {
     // A `DataTexture` and nothing else -- no GL context needed, so this
     // belongs here rather than in `init()`. Its `FogOfWarPass` does not.
     this.shroud = new ShroudTexture(sim.width, sim.height);
-    // GH-1361 slice 2: the water glitter reads the fog pass's own texture, so no dot shows where the player cannot see.
+    // GH-1361 slice 2: the ring glint reads the fog pass's own texture, so none shows where the player cannot see.
     this.bindGlitterShroud();
     const smokeQuality = opts.quality ?? QUALITY_PRESETS.high;
     this.smokeMesh = new SmokeMesh(sim.width, sim.height, smokeQuality.fxDetail ?? 2, smokeQuality.smokeBillboardGain);
@@ -6447,7 +6448,7 @@ export class ThreeRenderer implements Renderer {
     // different last-framed tick had the blades laid over around different units. The disturbance amplitude is the multiplier the
     // `disturb` debug layer already owns; it is 0 for the render, so the photograph is the foliage at rest.
     const disturbAmpWas = this.disturbU.amp.value;
-    // GH-1361 slice 2: the glitter is a live twinkle on the sim clock, not ground: a photograph would freeze its dots into the minimap.
+    // GH-1361 slice 2: the ring glint is live, on the sim clock, not ground: a photograph would freeze it into the minimap.
     const glitter = this.groundMat.uniforms.uGlitterGain ?? null;
     const glitterWas = (glitter?.value as number | undefined) ?? 0;
     const restore = (): void => {
@@ -16130,11 +16131,11 @@ export class ThreeRenderer implements Renderer {
     this.writeGlitterGain();
   }
 
-  /** GH-1361 slice 2: the water glitter's gain, the glint's own (`sunGlintGainNow`: 0 while the `glint` layer is hidden, so the hide
-   *  holds across a repaint). 0 under reduced motion, as the ripples are: the dots twinkle. */
+  /** GH-1361 slice 2: the ring glint's gain, 0 while the `glint` layer is hidden (`sunGlintPassOn`, so the hide holds across a repaint)
+   *  and under reduced motion, which stills the rings it lies on. */
   private writeGlitterGain(): void {
     const gain = this.groundMat.uniforms.uGlitterGain;
-    if (gain !== undefined) gain.value = this.reducedNow ? 0 : sunGlintGainNow();
+    if (gain !== undefined) gain.value = !this.reducedNow && sunGlintPassOn() ? GLINT_GAIN : 0;
   }
 
   private bindGlitterShroud(): void {
@@ -16271,6 +16272,10 @@ export class ThreeRenderer implements Renderer {
     const [r, g, b] = hexToLinear(this.overlayColor(RAIN_SUN_KEY));
     (this.groundMat.uniforms.uWetSky.value as THREE.Vector3).set(r * k, g * k, b * k);
     (this.groundMat.uniforms.uWetRim.value as THREE.Vector3).fromArray(hexToLinear(this.overlayColor('mud.3')));
+    // GH-1361 slice 2: the side of a ripple ring that mirrors the bright part of the sky, which is where the sun stands behind the cloud.
+    const d = this.resolvedLights.direction;
+    const lit = glintDirection([d.x, d.y, d.z], [VIEW_DIRECTION.x, VIEW_DIRECTION.y, VIEW_DIRECTION.z]);
+    (this.groundMat.uniforms.uGlitterDir?.value as THREE.Vector2 | undefined)?.set(lit[0], lit[1]);
   }
 
   /**

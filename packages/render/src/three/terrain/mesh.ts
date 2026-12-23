@@ -71,21 +71,16 @@ import {
 } from './road-graph';
 import {
   RIM_GRAD_FLOOR,
-  GLITTER_ATTACK,
-  GLITTER_AXIS,
-  GLITTER_CELL_TILES,
-  GLITTER_DECAY,
-  GLITTER_DENSITY,
-  GLITTER_DOT_MAX_TILES,
-  GLITTER_DOT_PIXELS,
-  GLITTER_DOT_TILES,
-  GLITTER_EPOCH_STRIDE,
-  GLITTER_FIRE_STREAM,
-  GLITTER_FORESHORTEN,
-  GLITTER_LIFE_S,
-  GLITTER_PHASE_STREAM,
-  GLITTER_SHORE_HI,
-  GLITTER_SHORE_LO,
+  GLINT_ARC_FULL_COS,
+  GLINT_ARC_NONE_COS,
+  GLINT_BIRTH_STREAM,
+  GLINT_BIRTH_STRIDE,
+  GLINT_DARK_SHARE,
+  GLINT_LINE_MAX_TILES,
+  GLINT_LINE_MIN_TILES,
+  GLINT_LINE_PIXELS,
+  GLINT_RING,
+  GLINT_RISE,
   GLITTER_SIGHT_HI,
   GLITTER_SIGHT_LO,
   RIPPLES_PER_CELL,
@@ -1187,7 +1182,7 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
  * interpolated from it, and `mesh.test.ts` pins that the compiled string
  * carries them. What the terms are, and why, is that file's header.
  *
- * Four blocks, and a fifth where the program has the sun glitter, in the order three.js runs the chunks they follow:
+ * Four blocks, and a fifth where the program has the ring glint, in the order three.js runs the chunks they follow:
  *  - HEADER (after `<common>`): the wet uniforms, `rlRipHash` and `rlRipple`.
  *  - COLOR (after `<color_fragment>`, behind the blend and the relief albedo):
  *    the water and puddle surface, the rim, and the ripple's swing. Its locals
@@ -1196,7 +1191,7 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
  *  - ROUGHNESS (after `<roughnessmap_fragment>`): the per-surface roughness,
  *    written into three's own `roughnessFactor`.
  *  - NORMAL (after the relief normal): the ripple's tilt.
- *  - LIGHT (after `<lights_fragment_begin>`, `glitter` only): the glitter, on the sun's shadowed colour.
+ *  - LIGHT (after `<lights_fragment_begin>`, `glitter` only): the ring glint, on the overcast sky's radiance.
  *
  * `uWetSky` is `overcast.0` linear x the rain `hazeRadiance` (the
  * constructor's `applyWetUniforms`). It is mixed into the ALBEDO, as the plan's
@@ -1258,31 +1253,29 @@ vec3 rlRipple(vec2 p, float t) {
 }
 `;
 
-/** GH-1361 slice 2: `glitterAt` and its two uniforms (`wet-shading.ts` says what each number is). `textureLod` below, never an implicit-derivative
- *  fetch: it is read inside a branch. */
-const WET_GLITTER_FN_GLSL = /* glsl */ `
+/** GH-1361 slice 2: the ring glint's uniforms, and what the ripple function hands back through them: `rlRipGlint`, the light on the rings
+ *  at this fragment, from the pixel size in `rlRipPx` (`wet-shading.ts`'s `glintAt` is the maths and says what each number is). */
+const WET_GLINT_HEAD_GLSL = /* glsl */ `
 uniform float uGlitterGain;
+uniform vec2 uGlitterDir;
 uniform sampler2D uGlitterShroud;
-// Sun glitter at world xz p, sim time t, pixel size px in tiles: 0..1. The bank test reads the water mask at the dot's centre.
-float rlGlitter(vec2 p, float t, float px) {
-  vec2 rlGq = vec2(p.x - p.y, (p.x + p.y) * ${f5(GLITTER_FORESHORTEN)}) * ${f5(GLITTER_AXIS)};
-  vec2 rlGc = floor(rlGq / ${f5(GLITTER_CELL_TILES)});
-  int rlGx = int(rlGc.x);
-  int rlGy = int(rlGc.y);
-  float rlGa = t / ${f5(GLITTER_LIFE_S)} + rlRipHash(rlGx + ${GLITTER_PHASE_STREAM[0]}, rlGy + ${GLITTER_PHASE_STREAM[1]});
-  float rlGe = floor(rlGa);
-  if (rlRipHash(rlGx + ${GLITTER_FIRE_STREAM[0]} + int(rlGe) * ${GLITTER_EPOCH_STRIDE}, rlGy + ${GLITTER_FIRE_STREAM[1]}) >= ${f5(GLITTER_DENSITY)}) return 0.0;
-  vec2 rlGw = vec2(rlGc.x + 0.5, (rlGc.y + 0.5) / ${f5(GLITTER_FORESHORTEN)}) * ${f5(GLITTER_CELL_TILES * GLITTER_AXIS)};
-  vec2 rlGm = textureLod(uControlC, vec2(rlGw.y + rlGw.x, rlGw.y - rlGw.x) / uMapSize, 0.0).rg;
-  float rlGb = smoothstep(${f5(GLITTER_SHORE_LO)}, ${f5(GLITTER_SHORE_HI)}, max(rlGm.r * uMarshAmp, rlGm.g) * uWetAmp);
-  float rlGd = length(rlGq - (rlGc + 0.5) * ${f5(GLITTER_CELL_TILES)});
-  float rlGs = 2.0 * clamp(${f5(GLITTER_DOT_PIXELS)} * px, ${f5(GLITTER_DOT_TILES)}, ${f5(GLITTER_DOT_MAX_TILES)});
-  float rlGr = min(1.0, rlGs / max(px, 0.00001));
-  float rlGu = rlGa - rlGe;
-  float rlGv = smoothstep(0.0, ${f5(GLITTER_ATTACK)}, rlGu) * (1.0 - smoothstep(${f5(1 - GLITTER_DECAY)}, 1.0, rlGu));
-  return (1.0 - smoothstep(0.0, rlGs, rlGd)) * rlGr * rlGr * rlGv * rlGb;
-}
+float rlRipGlint = 0.0;
+float rlRipPx = 0.0;
 `;
+
+/** The ring glint, inside the ripple function's own ring loop, so it costs no second walk over the rings. */
+const WET_GLINT_RING_GLSL = /* glsl */ `
+    float rlGh = clamp(${f5(GLINT_LINE_PIXELS)} * rlRipPx, ${f5(GLINT_LINE_MIN_TILES)}, ${f5(GLINT_LINE_MAX_TILES)});
+    float rlGl = 1.0 - smoothstep(0.0, rlGh, abs(rlD - rlRadius));
+    if (rlGl > 0.0) {
+      float rlGb = clamp((rlRipHash(rlCx + ${GLINT_BIRTH_STREAM[0]} + rlKa + int(floor(rlX)) * ${GLINT_BIRTH_STRIDE}, rlCz + ${GLINT_BIRTH_STREAM[1]}) - ${f5(GLINT_DARK_SHARE)}) / ${f5(1 - GLINT_DARK_SHARE)}, 0.0, 1.0);
+      float rlGa = mix(${f5(GLINT_RING)}, 1.0, smoothstep(${f5(GLINT_ARC_NONE_COS)}, ${f5(GLINT_ARC_FULL_COS)}, dot(rlDv, uGlitterDir) / max(rlD, 0.00001)));
+      rlRipGlint += rlGb * rlGb * rlGa * rlGl * smoothstep(0.0, ${f5(GLINT_RISE)}, rlU) * (1.0 - rlU * rlU) * min(1.0, 2.0 * rlGh / max(rlRipPx, 0.00001));
+    }
+`;
+
+/** The ripple function with the ring glint in its loop. */
+const WET_RIPPLE_GLINT_FN_GLSL = WET_RIPPLE_FN_GLSL.replace('    rlSwing += rlS;\n', (line) => `${line}${WET_GLINT_RING_GLSL.slice(1)}`);
 
 const WET_COLOR_HEAD_GLSL = /* glsl */ `
 vec4 rlWetC = texture2D(uControlC, rlCtlUv);
@@ -1291,6 +1284,11 @@ float rlWetPud = rlWetC.g * uWetAmp * rlTop;
 float rlWetM = max(rlWetMarsh, rlWetPud);
 float rlWetRefl = (rlWetMarsh * uMarshReflect + rlWetPud * uPuddleReflect) / max(rlWetMarsh + rlWetPud, 0.0001);
 float rlWetCov = smoothstep(${f5(WATER_COVER_LO)}, ${f5(WATER_COVER_HI)}, rlWetM);
+`;
+
+const WET_COLOR_PIXEL_GLSL = /* glsl */ `
+// One pixel's size on screen, in tiles, for the ring glint's line (the camera's right axis is not foreshortened).
+rlRipPx = length(dFdx(vRlWorldXZ));
 `;
 
 const WET_COLOR_RIPPLE_GLSL = /* glsl */ `
@@ -1327,21 +1325,18 @@ const WET_COLOR_SURFACE_GLSL = /* glsl */ `
 vec3 rlWetWater = mix(vec3(${f5(WATER_ALBEDO)}) * diffuseColor.rgb, uWetSky, rlWetRefl);
 `;
 
-/** Water in sight only: the shroud gate is a factor of the term itself, so no dot reaches the bloom from under the fog of war. */
+/** Water in sight only: the shroud gate is a factor of the term itself, so no glint shows from under the fog of war. */
 const WET_COLOR_GLITTER_GLSL = /* glsl */ `
-// Sun glitter: water fragments in sight only, on the sim clock. rlWetGlit is read behind the lights.
+// The rings' light, where the player sees the water. rlWetGlit is read behind the lights.
 float rlWetGlit = 0.0;
-float rlWetPx = length(dFdx(vRlWorldXZ));
-if (uGlitterGain > 0.0 && rlWetCov > 0.0) {
-  float rlWetSeen = smoothstep(${f5(GLITTER_SIGHT_LO)}, ${f5(GLITTER_SIGHT_HI)}, textureLod(uGlitterShroud, rlCtlUv, 0.0).r);
-  if (rlWetSeen > 0.0) rlWetGlit = uGlitterGain * rlWetCov * rlWetSeen * rlGlitter(vRlWorldXZ, uRippleTimeSec, rlWetPx);
+if (uGlitterGain > 0.0 && rlRipGlint > 0.0) {
+  rlWetGlit = uGlitterGain * min(rlRipGlint, 1.0) * rlWetCov * smoothstep(${f5(GLITTER_SIGHT_LO)}, ${f5(GLITTER_SIGHT_HI)}, textureLod(uGlitterShroud, rlCtlUv, 0.0).r);
 }
 `;
 
-/** After three's light loops: the directional loop is the last to write `directLight`, and the sun is the scene's only directional
- *  light, so its colour here is the sun's, its shadow and the rain's dimming included (`mesh.test.ts` pins the chunk's order). */
+/** Behind three's lights, so nothing scales it: the overcast sky's own radiance, mirrored. It is not the sun's, so it takes no sun shadow. */
 const WET_GLITTER_LIGHT_GLSL = /* glsl */ `
-reflectedLight.directSpecular += directLight.color * rlWetGlit;
+reflectedLight.directSpecular += uWetSky * rlWetGlit;
 `;
 
 const WET_COLOR_COMPOSE_RIM_GLSL = /* glsl */ `
@@ -1372,7 +1367,7 @@ export const THEME_WET_DEFINE = 'THEME_WET';
 
 /**
  * Which wet terms a wet ground program compiles (GH-871 cheap-wet follow-up).
- * `FULL_WET_PROGRAM` is the P4 program plus the sun glitter (GH-1361), and is what `high` draws;
+ * `FULL_WET_PROGRAM` is the P4 program plus the ring glint (GH-1361), and is what `high` draws;
  * the cheaper tiers drop terms at COMPILE time, never with a runtime branch.
  *
  *  - `rim`: `'gradient'` reads the mask's gradient off `dFdx`/`dFdy` (the derivative
@@ -1392,7 +1387,8 @@ export interface WetProgram {
   readonly rim: 'gradient' | 'mask' | 'off';
   readonly ripples: boolean;
   readonly roughness: 'full' | 'water';
-  /** GH-1361 slice 2 (ruling D3: `high` only): the sun glitter on water. Off, not one line or uniform of it is compiled. */
+  /** GH-1361 slice 2 (ruling D3: `high` only): the glint on the ripple rings, so it needs `ripples`. Off, not one line or uniform of it is
+   *  compiled. */
   readonly glitter: boolean;
 }
 
@@ -1417,7 +1413,7 @@ export function sameWetProgram(a: WetProgram, b: WetProgram): boolean {
   return a.rim === b.rim && a.ripples === b.ripples && a.roughness === b.roughness && a.glitter === b.glitter;
 }
 
-/** A program's name in a cache key: `rim-<r>-rip<0|1>-rough-<full|water>`, and `-glit` when it draws the sun glitter. */
+/** A program's name in a cache key: `rim-<r>-rip<0|1>-rough-<full|water>`, and `-glit` when it draws the ring glint. */
 export function wetProgramId(w: WetProgram): string {
   return `rim-${w.rim}-rip${w.ripples ? 1 : 0}-rough-${w.roughness}${w.glitter ? '-glit' : ''}`;
 }
@@ -1426,9 +1422,9 @@ export function wetProgramId(w: WetProgram): string {
 export function wetHeaderGlsl(w: WetProgram): string {
   return joinGlsl([
     WET_UNIFORMS_GLSL,
-    ...(w.ripples || w.glitter ? [WET_HASH_FN_GLSL] : []),
-    ...(w.ripples ? [WET_RIPPLE_FN_GLSL] : []),
-    ...(w.glitter ? [WET_GLITTER_FN_GLSL] : []),
+    ...(w.ripples ? [WET_HASH_FN_GLSL] : []),
+    ...(w.glitter ? [WET_GLINT_HEAD_GLSL] : []),
+    ...(w.ripples ? [w.glitter ? WET_RIPPLE_GLINT_FN_GLSL : WET_RIPPLE_FN_GLSL] : []),
   ]);
 }
 
@@ -1436,6 +1432,7 @@ export function wetHeaderGlsl(w: WetProgram): string {
 export function wetColorGlsl(w: WetProgram): string {
   return joinGlsl([
     WET_COLOR_HEAD_GLSL,
+    ...(w.glitter ? [WET_COLOR_PIXEL_GLSL] : []),
     ...(w.ripples ? [WET_COLOR_RIPPLE_GLSL] : []),
     ...(w.rim === 'gradient' ? [WET_COLOR_RIM_GRADIENT_GLSL] : w.rim === 'mask' ? [WET_COLOR_RIM_MASK_GLSL] : []),
     WET_COLOR_SURFACE_GLSL,
@@ -1537,10 +1534,10 @@ function wetUniforms(): Record<string, THREE.IUniform> {
   };
 }
 
-/** GH-1361 slice 2: the sun glitter's two, added only for a program that draws it (`high`'s), so `medium` and `low` keep the record they
+/** GH-1361 slice 2: the ring glint's three, added only for a program that draws it (`high`'s), so `medium` and `low` keep the record they
  *  had. Off, and under a shroud that says "never seen", until `ThreeRenderer` binds its own and writes the gain. */
 function glitterUniforms(): Record<string, THREE.IUniform> {
-  return { uGlitterGain: { value: 0 }, uGlitterShroud: { value: defaultControlC() } };
+  return { uGlitterGain: { value: 0 }, uGlitterDir: { value: new THREE.Vector2(0, 0) }, uGlitterShroud: { value: defaultControlC() } };
 }
 
 /**

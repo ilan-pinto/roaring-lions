@@ -307,7 +307,7 @@ describe('a wet owner', () => {
       censusUnported(mesh)
         .filter((h) => h.kind === 'partial')
         .map((h) => h.key);
-    // GH-1361 slice 2: the glitter is named too, and only for a program that has it (`high`'s).
+    // GH-1361 slice 2: the ring glint is named too, and only for a program that has it (`high`'s).
     expect(partial(wet.mesh)).toEqual([GROUND_WET_TERM, GROUND_GLITTER_TERM]);
     const lite = await compile(new GroundMaterial({ wet: true, wetProgram: WET_PROGRAM_TIERS.lite }));
     expect(partial(lite.mesh)).toEqual([GROUND_WET_TERM]);

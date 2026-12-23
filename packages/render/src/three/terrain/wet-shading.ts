@@ -41,8 +41,8 @@
  *    (by up to `RIPPLE_TILT_DEG` per ring) and swings the reflectance by
  *    `RIPPLE_REFLECT_SWING` (+-15%). The summed tilt is CAPPED at
  *    `RIPPLE_TILT_DEG` (8 degrees): two rings can land on one point.
- *  - GLITTER (GH-1361 slice 2, technique W; the `full` tier only): sparse round points on water that catch the sun. See
- *    `glitterAt`.
+ *  - RING GLINT (GH-1361 slice 2; the `full` tier only): the flank of a ripple ring that mirrors the bright side of the sky. See
+ *    `glintAt`.
  *  - ROUGHNESS: open 0.62, road mud 0.45, basalt top 0.55, water 0.08, each
  *    blended by its own weight, written into three's `roughnessFactor`.
  *
@@ -197,7 +197,7 @@ function ringAt(
   cx: number,
   cz: number,
   k: number
-): { s: number; dx: number; dz: number; d: number } {
+): { s: number; dx: number; dz: number; d: number; u: number; radius: number; birth: number } {
   const ka = k * RIPPLE_RING_STRIDE;
   const hx = tileHash(cx + RIPPLE_X_STREAM[0] + ka, cz + RIPPLE_X_STREAM[1]);
   const hz = tileHash(cx + RIPPLE_Z_STREAM[0] + ka, cz + RIPPLE_Z_STREAM[1]);
@@ -212,7 +212,7 @@ function ringAt(
   const dz = pz - centreZ;
   const d = Math.hypot(dx, dz);
   const band = clamp01(1 - Math.abs(d - radius) / RIPPLE_BAND_HALF_TILES);
-  return { s: (1 - u) * band * Math.sign(d - radius), dx, dz, d };
+  return { s: (1 - u) * band * Math.sign(d - radius), dx, dz, d, u, radius, birth: Math.floor(x) };
 }
 
 /**
@@ -245,90 +245,90 @@ export function rippleAt(px: number, pz: number, tSec: number): Ripple {
 }
 
 /**
- * WATER GLITTER (GH-1361 slice 2: technique W, the lead's rulings D3 and D5 of 16 Nov 2026).
+ * RING GLINT (GH-1361 slice 2, the second version, 23 Dec 2026). The first drew round points on water that caught the SUN: in motion they
+ * read as white dots with nothing that caused them, and an overcast map has no sun to catch. So the light now comes from the ring a
+ * raindrop leaves, and it is the SKY's.
  *
- * With this camera and this sun a flat water surface never mirrors the sun to the viewer (the half-vector is 38 degrees off
- * vertical, a ripple tilts 8), so this is a stylised term: a raindrop's crown makes a steep facet that lives for an instant, and a
- * few of them face the sun. The water plane is cut into cells that are SQUARE ON SCREEN; each cell draws once per epoch, on the SIM
- * clock, whether its facet fires (`GLITTER_DENSITY`, 2%), and a firing cell shows ONE round dot that rises and dies inside the
- * epoch. The shader adds `the sun's shadowed colour x uGlitterGain x glitterAt x glitterShore x coverage x glitterSight` to the direct specular.
+ * A ring's flank is tilted water. On one side it is turned toward the half-vector between the bright part of the sky (the side the sun
+ * stands behind the cloud) and the camera, and there it mirrors that sky: a short, flat dash along the ring's edge (`GLINT_ARC_*`). The rest
+ * of the ring shows faintly (`GLINT_RING`), so the dash has something to belong to. Each birth of a ring draws its own brightness from the
+ * tile hash (`glintBrightness`), most of them dim and many none at all; it rises as the ring opens and dies as the ring fades.
  *
- * **Never through the fog of war.** The fog pass dims explored ground by 0.4 only, and an HDR dot survives that and blooms, so the
- * term is multiplied by `glitterSight` of the SAME shroud texture, BEFORE bloom: exactly 0 over every tile that is not in sight now.
+ * The shader adds `uWetSky x uGlitterGain x glintAt x coverage x glitterSight` to the lit colour. `uWetSky` is the
+ * overcast's average, about 0.43 linear, and the patch the sun stands behind is taken as 1.6 times that, about 0.69. The whole patch is
+ * added, where real water at this angle returns a few percent of it: an exaggeration, on purpose, so the dash reads at play zoom.
+ * Over dark water the sum stays under the bloom threshold (1.0), so nothing blooms at any zoom.
+ *
+ * **Never through the fog of war.** The term is multiplied by `glitterSight` of the fog pass's own shroud texture: exactly 0 over every
+ * tile that is not in sight now.
  */
-/** The chance a cell's facet fires in one epoch (ruling D3: 2% density). */
-export const GLITTER_DENSITY = 0.02;
-/** A cell's side, in tiles across the screen. */
-export const GLITTER_CELL_TILES = 0.07;
-/** A dot's half-brightness radius, in the same unit; it falls from its very centre to nothing at twice this. A glint is a point, so it
- *  keeps about one size on SCREEN: `GLITTER_DOT_PIXELS` pixels, never less than `GLITTER_DOT_TILES` (close up) and never more than
- *  `GLITTER_DOT_MAX_TILES` (far out: twice it is half a cell). A bigger dot close up read as a lamp, a smaller one was gone at zoom 1. */
-export const GLITTER_DOT_TILES = 0.012;
-export const GLITTER_DOT_MAX_TILES = 0.0175;
-export const GLITTER_DOT_PIXELS = 1.6;
-/** One epoch, seconds of sim time. */
-export const GLITTER_LIFE_S = 0.5;
-/** The rise and the fall, as shares of an epoch: a flash that dies away, with no time held at full. */
-export const GLITTER_ATTACK = 0.15;
-export const GLITTER_DECAY = 0.85;
-/** The camera's right and forward axes on the ground, per component, and the ground's foreshortening along forward: the camera is
- *  dimetric and never turns (`camera.ts`; `wet-shading.test.ts` pins both against `VIEW_DIRECTION`). */
-export const GLITTER_AXIS = Math.SQRT1_2;
-export const GLITTER_FORESHORTEN = 0.5;
+/** The bright patch of the overcast over its average. */
+export const GLINT_GAIN = 1.6;
+/** The dash: full where the ring's flank is within this cosine of the lit direction (20 degrees), gone at the second (55 degrees). */
+export const GLINT_ARC_FULL_COS = 0.94;
+export const GLINT_ARC_NONE_COS = 0.57;
+/** The rest of the ring, as a share of its dash. */
+export const GLINT_RING = 0.15;
+/** The line's half-width along the ring's radius: this many pixels, between these two in tiles. */
+export const GLINT_LINE_PIXELS = 1.8;
+export const GLINT_LINE_MIN_TILES = 0.012;
+export const GLINT_LINE_MAX_TILES = 0.03;
+/** The share of a ring's life its light takes to rise. Not shorter: under about 0.2 the ring is still smaller than its own line at zoom 1, so
+ *  a glint that is bright by then is a white dot first and a ring after. */
+export const GLINT_RISE = 0.35;
+/** The share of births that show no light at all; above it, brightness climbs from 0 to 1 as a square, so a bright one is rare. */
+export const GLINT_DARK_SHARE = 0.3;
 /**
- * The shroud value (0..1) at which a dot starts to show, and where it is full. A tile that is NOT in sight reads at most 0.876 at any
+ * The shroud value (0..1) at which a glint starts to show, and where it is full. A tile that is NOT in sight reads at most 0.876 at any
  * point of it, whatever its neighbours are (the corner of one explored tile in the middle of ground in sight, after the 3x3 blur and
- * the bilinear sample), so below 0.88 there is no glitter at all. `wet-shading.test.ts` measures that.
+ * the bilinear sample), so below 0.88 there is no glint at all. `wet-shading.test.ts` measures that.
  */
 export const GLITTER_SIGHT_LO = 0.88;
 export const GLITTER_SIGHT_HI = 1;
-/** The soft water mask at which a dot starts to show and where it is full, read ONCE, at the dot's own centre: a dot by the bank is
- *  dimmer as a whole, not cut in half. */
-export const GLITTER_SHORE_LO = 0.65;
-export const GLITTER_SHORE_HI = 0.8;
-/** Fresh `tileHash` streams, as the ripples' are; the epoch steps the first coordinate by a stride. */
-export const GLITTER_PHASE_STREAM: readonly [number, number] = [16033, 16141];
-export const GLITTER_FIRE_STREAM: readonly [number, number] = [16253, 16361];
-export const GLITTER_EPOCH_STRIDE = 797;
+/** A fresh `tileHash` stream, as the ripples' are; each birth steps the first coordinate by a stride. */
+export const GLINT_BIRTH_STREAM: readonly [number, number] = [16033, 16141];
+export const GLINT_BIRTH_STRIDE = 797;
 
-/** How much of a dot the fog of war lets through, from the shroud texture's value (0 never seen, 0.502 explored, 1 in sight). */
+/** How much of a glint the fog of war lets through, from the shroud texture's value (0 never seen, 0.502 explored, 1 in sight). */
 export function glitterSight(shroud: number): number {
   return smoothstep(GLITTER_SIGHT_LO, GLITTER_SIGHT_HI, shroud);
 }
 
-/** The world `(x, z)` of the middle of the glitter cell that holds `(px, pz)`: where the dot is, and where its bank test is made. */
-export function glitterCentre(px: number, pz: number): [number, number] {
-  const cx = Math.floor(((px - pz) * GLITTER_AXIS) / GLITTER_CELL_TILES);
-  const cy = Math.floor(((px + pz) * GLITTER_AXIS * GLITTER_FORESHORTEN) / GLITTER_CELL_TILES);
-  const right = (cx + 0.5) * GLITTER_CELL_TILES;
-  const forward = ((cy + 0.5) * GLITTER_CELL_TILES) / GLITTER_FORESHORTEN;
-  return [(right + forward) * GLITTER_AXIS, (forward - right) * GLITTER_AXIS];
-}
-
-/** How much of a dot shows this close to the bank, from the soft water mask at the dot's centre. */
-export function glitterShore(m: number): number {
-  return smoothstep(GLITTER_SHORE_LO, GLITTER_SHORE_HI, m);
-}
-
-/** A dot's brightness over its epoch, `u` in 0..1: 0 at both ends. */
-export function glitterEnvelope(u: number): number {
-  return smoothstep(0, GLITTER_ATTACK, u) * (1 - smoothstep(1 - GLITTER_DECAY, 1, u));
+/** One birth's brightness, 0..1, from its hash. */
+export function glintBrightness(hash: number): number {
+  const b = clamp01((hash - GLINT_DARK_SHARE) / (1 - GLINT_DARK_SHARE));
+  return b * b;
 }
 
 /**
- * The glitter at world `(px, pz)`, sim time `tSec`, 0..1. `pixelTiles` is one pixel's size on screen in tiles: it sets the dot's
- * size, and a dot smaller than a pixel is dimmed by its area instead of flickering in and out between pixels.
+ * The lit direction on the ground, world `(x, z)`, unit length: the horizontal part of the half-vector between the way to the bright sky
+ * (`toSky`, the scene's sun direction) and the way to the camera (`toCamera`), both unit vectors.
  */
-export function glitterAt(px: number, pz: number, tSec: number, pixelTiles = 0): number {
-  const qx = (px - pz) * GLITTER_AXIS;
-  const qy = (px + pz) * GLITTER_AXIS * GLITTER_FORESHORTEN;
-  const cx = Math.floor(qx / GLITTER_CELL_TILES);
-  const cy = Math.floor(qy / GLITTER_CELL_TILES);
-  const age = tSec / GLITTER_LIFE_S + tileHash(cx + GLITTER_PHASE_STREAM[0], cy + GLITTER_PHASE_STREAM[1]);
-  const epoch = Math.floor(age);
-  if (tileHash(cx + GLITTER_FIRE_STREAM[0] + epoch * GLITTER_EPOCH_STRIDE, cy + GLITTER_FIRE_STREAM[1]) >= GLITTER_DENSITY) return 0;
-  const d = Math.hypot(qx - (cx + 0.5) * GLITTER_CELL_TILES, qy - (cy + 0.5) * GLITTER_CELL_TILES);
-  const radius = Math.min(GLITTER_DOT_MAX_TILES, Math.max(GLITTER_DOT_TILES, GLITTER_DOT_PIXELS * pixelTiles));
-  const area = Math.min(1, (2 * radius) / Math.max(pixelTiles, 1e-5));
-  return (1 - smoothstep(0, 2 * radius, d)) * area * area * glitterEnvelope(age - epoch);
+export function glintDirection(toSky: Vec3, toCamera: Vec3): [number, number] {
+  const x = toSky[0] + toCamera[0];
+  const z = toSky[2] + toCamera[2];
+  const n = Math.hypot(x, z);
+  return n < 1e-6 ? [0, 0] : [x / n, z / n];
+}
+
+/**
+ * The light on the rings at world `(px, pz)`, sim time `tSec`, 0..1. `lit` is `glintDirection`; `pixelTiles` is one pixel's size on
+ * screen in tiles, which sets the line's width: a line thinner than a pixel is dimmed by its share of one instead of breaking up.
+ */
+export function glintAt(px: number, pz: number, tSec: number, lit: readonly [number, number], pixelTiles = 0): number {
+  const cx = Math.floor(px / RIPPLE_CELL_TILES);
+  const cz = Math.floor(pz / RIPPLE_CELL_TILES);
+  const half = Math.min(GLINT_LINE_MAX_TILES, Math.max(GLINT_LINE_MIN_TILES, GLINT_LINE_PIXELS * pixelTiles));
+  const thin = Math.min(1, (2 * half) / Math.max(pixelTiles, 1e-5));
+  let sum = 0;
+  for (let k = 0; k < RIPPLES_PER_CELL; k++) {
+    const r = ringAt(px, pz, tSec, cx, cz, k);
+    const line = 1 - smoothstep(0, half, Math.abs(r.d - r.radius));
+    if (line <= 0) continue;
+    const birth = tileHash(cx + GLINT_BIRTH_STREAM[0] + k * RIPPLE_RING_STRIDE + r.birth * GLINT_BIRTH_STRIDE, cz + GLINT_BIRTH_STREAM[1]);
+    const facing = (r.dx * lit[0] + r.dz * lit[1]) / Math.max(r.d, 1e-5);
+    const arc = GLINT_RING + (1 - GLINT_RING) * smoothstep(GLINT_ARC_NONE_COS, GLINT_ARC_FULL_COS, facing);
+    sum += glintBrightness(birth) * arc * line * smoothstep(0, GLINT_RISE, r.u) * (1 - r.u * r.u);
+  }
+  return Math.min(1, sum) * thin;
 }

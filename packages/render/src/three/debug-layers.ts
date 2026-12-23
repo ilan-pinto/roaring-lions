@@ -602,7 +602,7 @@ export const DEBUG_LAYERS = [
   'ragdolls',
   // GH-1361 slice 1: the sun-glint lobe on unit glass and gunmetal (`units/sun-glint.ts`). A FLAG `stepSunGlint` consults on EVERY frame
   // before it writes the shared gain uniform, so a hide holds across a repaint (the `unitsDebugHidden` standard). Witnessed by the
-  // gated `vehicle` scenario's layer check. Slice 2: the same flag hides the sun glitter on a rain map's water (`terrain/mesh.ts`),
+  // gated `vehicle` scenario's layer check. Slice 2: the same flag hides the glint on a rain map's ripple rings (`terrain/mesh.ts`),
   // witnessed by the `wetland` scenario.
   'glint',
 ] as const;

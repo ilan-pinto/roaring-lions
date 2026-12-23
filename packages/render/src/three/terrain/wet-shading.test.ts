@@ -13,14 +13,11 @@ import { tileHash } from '../../tile-hash';
 import { VIEW_DIRECTION } from '../camera';
 import { buildShroudData } from '../shroud-texture';
 import {
-  GLITTER_AXIS,
-  GLITTER_CELL_TILES,
-  GLITTER_DOT_MAX_TILES,
-  GLITTER_FORESHORTEN,
-  glitterAt,
-  glitterCentre,
-  glitterEnvelope,
-  glitterShore,
+  GLINT_LINE_MAX_TILES,
+  RIPPLE_BAND_HALF_TILES,
+  glintAt,
+  glintBrightness,
+  glintDirection,
   glitterSight,
   capOffset,
   edgeDistanceTiles,
@@ -265,68 +262,93 @@ describe('the ripples', () => {
   });
 });
 
-describe('the sun glitter on water (GH-1361 slice 2)', () => {
-  /** The world point at the middle of a glitter cell: the foreshortening undone, by hand. */
-  const centre = (cx: number, cy: number): [number, number] => {
-    const right = (cx + 0.5) * 0.07;
-    const fwd = ((cy + 0.5) * 0.07) / 0.5;
-    return [(right + fwd) * Math.SQRT1_2, (fwd - right) * Math.SQRT1_2];
+describe('the glint on ripple rings (GH-1361 slice 2)', () => {
+  /** A lit direction for the maths, world (-1, 1) made unit; the last test here works out the game's own from the sun and the camera. */
+  const LIT: [number, number] = [-Math.SQRT1_2, Math.SQRT1_2];
+  // Ring 0 of cell (73, 68) at t = 5 s, worked out by `port.py`, written from the doc comments: its centre and its radius.
+  const [CX, CZ, R] = [36.670583778361326, 34.14884363980731, 0.057574136412392035];
+  /** The point at `deg` round that ring from the lit side, `r` tiles from its centre. */
+  const at = (deg: number, r: number): [number, number] => {
+    const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    return [CX + r * (LIT[0] * c - LIT[1] * s), CZ + r * (LIT[1] * c + LIT[0] * s)];
   };
-  it('fires about 2% of the cells an epoch, and other cells in the next one (D3)', () => {
-    for (const t of [3, 40, 700]) {
-      let lit = 0;
-      let both = 0;
-      for (let cx = 0; cx < 200; cx++) {
-        for (let cy = 200; cy < 400; cy++) {
-          const [x, z] = centre(cx, cy);
-          const now = glitterAt(x, z, t) > 0;
-          if (now) lit++;
-          if (now && glitterAt(x, z, t + 0.5) > 0) both++;
+
+  it('reads what an independent port reads: a dash on the lit side, a faint ring behind it, a line one width on screen', () => {
+    expect(glintAt(...at(0, R), 5, LIT)).toBeCloseTo(0.7116985307783114, 9);
+    expect(glintAt(...at(40, R), 5, LIT)).toBeCloseTo(0.4362806932497313, 9);
+    expect(glintAt(...at(180, R), 5, LIT), 'the far side is 0.15 of the dash').toBeCloseTo(0.1067547796167467, 9);
+    // Half the light 0.006 tiles off the edge close up, and 0.0099 tiles off it at zoom 1 (a pixel is 0.011 tiles at DPR 2).
+    expect(glintAt(...at(0, R + 0.006), 5, LIT)).toBeCloseTo(0.3558492653892552, 9);
+    expect(glintAt(...at(0, R + 0.0099), 5, LIT, 0.011)).toBeCloseTo(0.355849265388966, 9);
+    // Far out, where a pixel is wider than the line, it dims by its share of the pixel instead of breaking up.
+    expect(glintAt(...at(0, R), 5, LIT, 0.12)).toBeCloseTo(0.3558492653891557, 9);
+  });
+
+  it('still water without a ring under it has no light at all, at any zoom', () => {
+    expect(glintAt(...at(0, R + 0.05), 5, LIT)).toBe(0);
+    let lit = 0;
+    let onRing = 0;
+    for (const px of [0.004, 0.011]) {
+      for (let i = 0; i < 400; i++) {
+        for (let j = 0; j < 400; j++) {
+          const [x, z] = [30 + i * 0.01 + 0.0013, 34 + j * 0.01 + 0.0017];
+          if (glintAt(x, z, 7.3, LIT, px) <= 0) continue;
+          lit++;
+          // `rippleRaw` is the ring the water itself is bent by: no glint may stand where that is flat. Its band is 0.025 tiles wide
+          // to each side and the widest line is 0.03, so the water within 0.006 tiles is asked, not the point alone.
+          const near = [0, 0.006, -0.006].some((dx) => [0, 0.006, -0.006].some((dz) => Math.abs(rippleRaw(x + dx, z + dz, 7.3).swing) > 0));
+          if (near) onRing++;
         }
       }
-      expect(lit / 40000, `t ${t}`).toBeGreaterThan(0.017);
-      expect(lit / 40000, `t ${t}`).toBeLessThan(0.023);
-      expect(both, `t ${t}: a dot does not sit still`).toBeLessThan(lit * 0.06);
     }
+    expect(lit).toBeGreaterThan(1000);
+    expect(onRing).toBe(lit);
+    expect(GLINT_LINE_MAX_TILES).toBeLessThanOrEqual(RIPPLE_BAND_HALF_TILES + 0.0051);
   });
-  it('reads what an independent port reads, and is ROUND ON SCREEN: the same radius across and, foreshortened, along the view', () => {
-    // A Python port written from the doc comment; the point is the middle of cell (-40, 381) at t = 5 s.
-    const [x, z] = [35.8114229331927, 39.72172343315431];
-    const k = Math.SQRT1_2;
-    expect(glitterAt(x, z, 5)).toBeCloseTo(0.07494130864163573, 9);
-    // 0.012 tiles across the screen is half its brightness...
-    expect(glitterAt(x + 0.012 * k, z - 0.012 * k, 5)).toBeCloseTo(0.03747065432079701, 9);
-    // ...and so is 0.024 tiles along the view, which the camera draws half as long.
-    expect(glitterAt(x + 0.024 * k, z + 0.024 * k, 5)).toBeCloseTo(0.037470654320815734, 9);
-    expect(glitterAt(x + 0.012 * k, z + 0.012 * k, 5)).toBeCloseTo(0.06323172916636687, 9);
-    // At zoom 1 (a pixel is 0.011 tiles at DPR 2) the same dot is drawn wider on the ground, so it keeps its size on screen...
-    expect(glitterAt(x + 0.0175 * k, z - 0.0175 * k, 5, 0.011)).toBeCloseTo(0.0374706543208262, 9);
-    expect(glitterAt(x + 0.0175 * k, z - 0.0175 * k, 5)).toBeCloseTo(0.013513451035631525, 9);
-    // ...and far out (a pixel as big as the cell) it is dimmed by its area, not left to flicker.
-    expect(glitterAt(x, z, 5, 0.07)).toBeCloseTo(0.018735327160408932, 9);
-    // The two axes are the camera's.
-    expect(Math.abs(VIEW_DIRECTION.x)).toBeCloseTo(Math.abs(VIEW_DIRECTION.z), 12);
-    expect(VIEW_DIRECTION.y).toBeCloseTo(GLITTER_FORESHORTEN, 12);
-    expect(GLITTER_AXIS).toBeCloseTo(VIEW_DIRECTION.x / Math.hypot(VIEW_DIRECTION.x, VIEW_DIRECTION.z), 12);
-  });
-  it('a dot stays inside its cell, and is dark at both ends of its epoch', () => {
-    expect(2 * GLITTER_DOT_MAX_TILES).toBeLessThanOrEqual(GLITTER_CELL_TILES / 2);
-    expect(glitterEnvelope(0)).toBe(0);
-    expect(glitterEnvelope(1)).toBe(0);
-    expect(glitterEnvelope(0.15)).toBe(1);
-    expect(glitterEnvelope(0.575)).toBeCloseTo(0.5, 12);
-    // And it is gone before the water's own edge (the mask's 0.5), full a little way in.
-    expect(glitterShore(0.5)).toBe(0);
-    expect(glitterShore(0.65)).toBe(0);
-    // The bank test is made at the dot: every point of a cell answers with one centre, the middle worked out by hand above.
-    const [cx, cz] = centre(12, 340);
-    for (const [dr, df] of [[0, 0], [0.03, 0], [-0.03, 0.06], [0.02, -0.06]]) {
-      const got = glitterCentre(cx + (dr + df) * Math.SQRT1_2, cz + (df - dr) * Math.SQRT1_2);
-      expect(got[0]).toBeCloseTo(cx, 9);
-      expect(got[1]).toBeCloseTo(cz, 9);
+
+  it('brightness varies from ring to ring: 3 in 10 are dark, a bright one is rare, and the next birth draws again', () => {
+    expect(glintBrightness(0)).toBe(0);
+    expect(glintBrightness(0.3)).toBe(0);
+    expect(glintBrightness(0.65)).toBeCloseTo(0.25, 12);
+    expect(glintBrightness(1)).toBe(1);
+    // One ring over 60 lives, sampled at the same age: a dash somewhere round it each time, and not the same one twice.
+    const peaks: number[] = [];
+    for (let n = 0; n < 60; n++) {
+      let best = 0;
+      for (let deg = 0; deg < 360; deg += 5) best = Math.max(best, glintAt(...at(deg, R), 5 + n * 0.9, LIT));
+      peaks.push(best);
     }
-    expect(glitterShore(0.8)).toBe(1);
+    expect(peaks.filter((v) => v < 0.02).length).toBeGreaterThan(8);
+    expect(peaks.filter((v) => v > 0.4).length).toBeGreaterThan(5);
+    expect(new Set(peaks.filter((v) => v > 0.02).map((v) => v.toFixed(6))).size).toBeGreaterThan(30);
   });
+
+  it('rises as the ring opens, never bright while it is too small to be a ring, and is gone when the ring is', () => {
+    // The same ring across its life: birth is at 5 - 0.47978 x 0.9 s.
+    const born = 5 - 0.47978447010326697 * 0.9;
+    const peak = (u: number): number => glintAt(...at(0, 0.12 * u), born + u * 0.9, LIT);
+    expect(peak(0.001)).toBeLessThan(0.01);
+    // At a tenth of its life the ring is 0.012 tiles across the radius, less than its own line at zoom 1: a bright one there is a dot.
+    expect(peak(0.1)).toBeLessThan(0.25 * peak(0.35));
+    expect(peak(0.35)).toBeGreaterThan(0.75);
+    expect(peak(0.6)).toBeLessThan(peak(0.35));
+    expect(peak(0.999)).toBeLessThan(0.01);
+  });
+
+  it('the lit side lies between the bright sky and the camera, and the dash turns with it', () => {
+    const cam: [number, number, number] = [VIEW_DIRECTION.x, VIEW_DIRECTION.y, VIEW_DIRECTION.z];
+    // The sun's (-0.406, 0.819, 0.406) as literals, and the camera's own direction, summed on the ground by hand.
+    const [hx, hz] = [-0.406 + cam[0], 0.406 + cam[2]];
+    const n = Math.hypot(hx, hz);
+    const got = glintDirection([-0.406, 0.819, 0.406], cam);
+    expect(got[0]).toBeCloseTo(hx / n, 12);
+    expect(got[1]).toBeCloseTo(hz / n, 12);
+    expect(Math.hypot(...got)).toBeCloseTo(1, 12);
+    expect(glintDirection([0, 1, 0], [0, 1, 0])).toEqual([0, 0]);
+    // The dash moves to the side the light is on.
+    expect(glintAt(...at(180, R), 5, [-LIT[0], -LIT[1]])).toBeCloseTo(0.7116985307783114, 9);
+  });
+
   it('NEVER through the fog of war: over every tile not in sight, whatever its neighbours, the sight factor is exactly 0', () => {
     const N = 12;
     const at = (d: Uint8Array, u: number, v: number): number => {
@@ -359,7 +381,7 @@ describe('the sun glitter on water (GH-1361 slice 2)', () => {
         }
       }
     }
-    // Non-vacuous both ways: the worst dark tile comes close to the threshold, and ground in sight does glitter.
+    // Non-vacuous both ways: the worst dark tile comes close to the threshold, and ground in sight does glint.
     expect(worst).toBeCloseTo(0.8765, 3);
     expect(seen).toBeGreaterThan(1000);
     expect(glitterSight(1)).toBe(1);

@@ -17,8 +17,8 @@
  * Steps 2-6 after the taps are ONE function, `ground-maths.ts`'s `groundBlend`, written against `Ops<T>`: this file samples and
  * wires, and `ground-maths.test.ts` evaluates the composition on numbers (`mesh.node.test.ts` pins the wiring).
  *
- * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov) and, on `high`, the sun glitter
- * on that water (GH-1361 slice 2). A wet owner gets the DRY graph, byte for byte: the graph
+ * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov) and, on `high`, the glint
+ * on that water's ripple rings (GH-1361 slice 2). A wet owner gets the DRY graph, byte for byte: the graph
  * never reads `owner.wet`, its define or its wet program; only the list of unported terms does.
  *
  * **The uniforms stay a record.** The twin reads the legacy object's `uniforms` table every render (`onRenderUpdate`): numbers and
@@ -59,9 +59,9 @@ import { tslIntOps, tslOps, type N, type Tsl } from '../fog-pass.node';
 export const NODE_GROUND_MATERIAL_NAME = 'rl-node-material-ground';
 /** What the twin does not draw, as the census names it (`UNPORTED_TERMS_KEY`). The relief read landed in T4: only the wet terms remain. */
 export const GROUND_WET_TERM = 'rl-ground: wet terms';
-/** GH-1361 slice 2: the sun glitter on water, which only `high`'s wet program has. Its own entry, because it is the one wet term that needs
- *  more than the water: the fog's shroud texture and the sun's shadowed colour (`docs/agent-notes/renderer.md`, "Sun glitter on water"). */
-export const GROUND_GLITTER_TERM = 'rl-ground: wet terms, sun glitter';
+/** GH-1361 slice 2: the glint on the ripple rings, which only `high`'s wet program has. Its own entry, because it is the one wet term that needs
+ *  more than the water: the fog's shroud texture and the way to the bright sky (`docs/agent-notes/renderer.md`, "Glint on ripple rings"). */
+export const GROUND_GLITTER_TERM = 'rl-ground: wet terms, ring glint';
 /** SPIKE (`&terrain2`): what the twin of a terrain2 owner does not draw. */
 export const GROUND_TERRAIN2_TERM = 'rl-ground: terrain2 height blend, soil and open-ground mottle (spike)';
 

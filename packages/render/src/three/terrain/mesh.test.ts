@@ -824,20 +824,21 @@ describe('the wet program tiers (GH-871 cheap-wet follow-up): what each compiles
     expect(minimal.frag.length).toBeLessThan(lite.frag.length);
   });
 
-  it('GH-1361 slice 2: only full draws the sun glitter; lite and minimal compile no line and declare no uniform of it', () => {
-    const words = ['rlGlitter', 'rlWetGlit', 'uGlitterGain', 'uGlitterShroud', 'directLight.color'];
+  it('GH-1361 slice 2: only full draws the ring glint; lite and minimal compile no line and declare no uniform of it', () => {
+    const words = ['rlRipGlint', 'rlRipPx', 'rlWetGlit', 'uGlitterGain', 'uGlitterDir', 'uGlitterShroud'];
     for (const word of words) expect(full.frag, word).toContain(word);
     for (const t of [lite, minimal]) {
       for (const word of words) expect(t.frag, word).not.toContain(word);
       expect(t.m.uniforms.uGlitterGain).toBeUndefined();
+      expect(t.m.uniforms.uGlitterDir).toBeUndefined();
       expect(t.m.uniforms.uGlitterShroud).toBeUndefined();
     }
-    for (const word of words.slice(0, 4)) expect(dryFrag, word).not.toContain(word);
-    // The cost run's door may ask a lite ground for full: it gains the two uniforms the program reads.
+    for (const word of words) expect(dryFrag, word).not.toContain(word);
+    // The cost run's door may ask a lite ground for full: it gains the three uniforms the program reads.
     const m = new GroundMaterial({ wet: true, wetProgram: WET_PROGRAM_TIERS.lite });
     m.setWetProgram(WET_PROGRAM_TIERS.full);
     expect(m.uniforms.uGlitterGain.value).toBe(0);
-    // `high` without the glitter (`perf:fx --probes=no-glitter`) is its own program: today's `full` before this slice.
+    // `high` without the glint (`perf:fx --probes=no-glitter`) is its own program: today's `full` before this slice.
     const off = new GroundMaterial({ wet: true, wetProgram: { ...WET_PROGRAM_TIERS.full, glitter: false } });
     expect(off.customProgramCacheKey()).toBe('rl-ground-wet-rim-gradient-rip1-rough-full');
     expect(createHash('sha256').update(compiled(off).fragmentShader).digest('hex')).toBe('3606083dbb76fdef2f33e4c3301bea85cb28d9ff18e55f120242ddb50dfccc29');
@@ -948,29 +949,28 @@ describe('GroundMaterial({ wet: true }) -- the THEME_WET program', () => {
     expect(rough).toBeLessThan(normal);
   });
 
-  it('GH-1361 slice 2: the glitter is the sun\'s shadowed light on water in sight, and nothing else', () => {
+  it('GH-1361 slice 2: the glint is the overcast sky, mirrored on the ripple rings the water draws, in sight only', () => {
     const f = wetC.fragmentShader;
-    // Behind the light loops, on their last `directLight`. In three's chunk the directional loop must be the last to write it (the
-    // sun is the scene's only directional light), and its shadow must be multiplied in before that.
-    const add = f.indexOf('reflectedLight.directSpecular += directLight.color * rlWetGlit;');
+    // Behind the lights, where nothing scales it, and on the sky's colour: an overcast map has no sun to catch.
+    const add = f.indexOf('reflectedLight.directSpecular += uWetSky * rlWetGlit;');
     expect(add).toBeGreaterThan(f.indexOf('#include <lights_fragment_begin>'));
     expect(add).toBeLessThan(f.indexOf('#include <lights_fragment_maps>'));
-    const chunk = THREE.ShaderChunk.lights_fragment_begin;
-    const writes = [...chunk.matchAll(/get\w+LightInfo\( [^;]*directLight \);/g)].map((m) => m[0]);
-    expect(writes.at(-1)).toBe('getDirectionalLightInfo( directionalLight, directLight );');
-    expect(chunk.indexOf('directionalShadowMap[ i ]')).toBeGreaterThan(chunk.indexOf(writes.at(-1) as string));
-    // Every factor is in the term: gain, water coverage, sight, dot. Sight is read from the shroud on the ground's own map uv.
-    expect(f).toContain('rlWetGlit = uGlitterGain * rlWetCov * rlWetSeen * rlGlitter(vRlWorldXZ, uRippleTimeSec, rlWetPx);');
-    expect(f).toContain('smoothstep(0.88000, 1.00000, textureLod(uGlitterShroud, rlCtlUv, 0.0).r)');
-    expect(f).toContain('if (uGlitterGain > 0.0 && rlWetCov > 0.0) {');
+    // It is written inside the ripple function's own loop, from that loop's ring, and from nowhere else.
+    const ring = f.indexOf('rlRipGlint += ');
+    expect(ring).toBeGreaterThan(f.indexOf('rlSwing += rlS;'));
+    expect(ring).toBeLessThan(f.indexOf('if (rlLen > 0.14054)'));
+    expect(f.split('rlRipGlint += ').length).toBe(2);
+    // The pixel size is known before the ripples run, and is taken outside every branch.
+    expect(f.indexOf('rlRipPx = length(dFdx(vRlWorldXZ));')).toBeGreaterThan(0);
+    expect(f.indexOf('rlRipPx = length(dFdx(vRlWorldXZ));')).toBeLessThan(f.indexOf('if (uRippleAmp > 0.0 && rlWetM >= 0.5) {'));
+    // Every factor is in the term: gain, the rings' light capped at 1, water coverage, sight from the shroud on the ground's own map uv.
+    expect(f).toContain('rlWetGlit = uGlitterGain * min(rlRipGlint, 1.0) * rlWetCov * smoothstep(0.88000, 1.00000, textureLod(uGlitterShroud, rlCtlUv, 0.0).r);');
     // And the mirror's numbers, as literals.
     for (const s of [
-      'vec2(p.x - p.y, (p.x + p.y) * 0.50000) * 0.70711', 'floor(rlGq / 0.07000)', '>= 0.02000) return 0.0;', 't / 0.50000 + rlRipHash(rlGx + 16033, rlGy + 16141)',
-      'rlRipHash(rlGx + 16253 + int(rlGe) * 797, rlGy + 16361)', '(rlGc + 0.5) * 0.07000', '2.0 * clamp(1.60000 * px, 0.01200, 0.01750)', 'min(1.0, rlGs / max(px, 0.00001))',
-      'smoothstep(0.0, 0.15000, rlGu) * (1.0 - smoothstep(0.15000, 1.0, rlGu))',
-      // the bank test, at the cell's middle (0.07 x sqrt 1/2 = 0.04950), on the same mask the water is drawn from
-      'vec2(rlGc.x + 0.5, (rlGc.y + 0.5) / 0.50000) * 0.04950', 'textureLod(uControlC, vec2(rlGw.y + rlGw.x, rlGw.y - rlGw.x) / uMapSize, 0.0).rg',
-      'smoothstep(0.65000, 0.80000, max(rlGm.r * uMarshAmp, rlGm.g) * uWetAmp)', 'smoothstep(0.0, rlGs, rlGd)',
+      'clamp(1.80000 * rlRipPx, 0.01200, 0.03000)', '1.0 - smoothstep(0.0, rlGh, abs(rlD - rlRadius))',
+      'rlRipHash(rlCx + 16033 + rlKa + int(floor(rlX)) * 797, rlCz + 16141) - 0.30000) / 0.70000, 0.0, 1.0)',
+      'mix(0.15000, 1.0, smoothstep(0.57000, 0.94000, dot(rlDv, uGlitterDir) / max(rlD, 0.00001)))',
+      'rlGb * rlGb * rlGa * rlGl * smoothstep(0.0, 0.35000, rlU) * (1.0 - rlU * rlU) * min(1.0, 2.0 * rlGh / max(rlRipPx, 0.00001))',
     ]) expect(f, s).toContain(s);
   });
 

@@ -860,7 +860,7 @@ describe('BASELINES layerChecks', () => {
     // lit unit bodies at a readable size.
     expect(byLayer.get('unit-surface')?.sort()).toEqual(['kitted', 'vehicle']);
     // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it.
-    // Slice 2: the same layer hides the sun glitter on water, which only the one rain map shows.
+    // Slice 2: the same layer hides the glint on the water's ripple rings, which only the one rain map shows.
     expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle', 'wetland']);
     // Ruling D9: the four rain layers had no gated frame before `wetland`.
     for (const layer of ['wet', 'marsh', 'ripples', 'rain']) expect(byLayer.get(layer), layer).toEqual(['wetland']);
@@ -895,11 +895,11 @@ describe('BASELINES layerChecks', () => {
       },
       wetland: {
         // GH-1361 slice 2, 23 Dec 2026: relief-read-signal.ts --scenario=wetland, 3 fresh-page runs on linux SwiftShader, bit-identical.
-        glint: { px: 257, mean: 0.0201 },
-        wet: { px: 1053, mean: 0.604 },
-        marsh: { px: 771, mean: 0.4165 },
-        ripples: { px: 1, mean: 0.003 },
-        rain: { px: 12106, mean: 0.6884 },
+        glint: { px: 391, mean: 0.0317 },
+        wet: { px: 1309, mean: 0.6091 },
+        marsh: { px: 887, mean: 0.4191 },
+        ripples: { px: 373, mean: 0.0324 },
+        rain: { px: 12103, mean: 0.6885 },
       },
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.

@@ -144,9 +144,9 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
- * GH-1361 slice 2 (the sun glitter on water, `high` on a rain map): the wetland's `program` (a fifth THEME_WET block and the terms in
- * the header and colour blocks) and its `scene` (the ground's two new uniform names), regenerated. Its `light` did not move.
- *      wetland:                  program 670b523077f1. Was 0ce466f4749b.   scene a453e57fd0a4. Was 1d69126e30ac.
+ * GH-1361 slice 2 (the glint on ripple rings, `high` on a rain map): the wetland's `program` (a fifth THEME_WET block and the terms in
+ * the header and colour blocks) and its `scene` (the ground's three new uniform names), regenerated. Its `light` did not move.
+ *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 91bc7b321e01. Was 1d69126e30ac.
  *      arid, green and highland: unchanged, all three lines.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
@@ -422,6 +422,7 @@ function stripWetBlocks(src: string): string {
 /** The uniforms only a wet ground declares (`GroundMaterial`'s `wetUniforms`), as literals. */
 const WET_UNIFORMS = [
   'uControlC',
+  'uGlitterDir',
   'uGlitterGain',
   'uGlitterShroud',
   'uMarshAmp',

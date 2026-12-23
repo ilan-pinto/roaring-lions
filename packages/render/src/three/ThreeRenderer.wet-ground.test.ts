@@ -457,19 +457,38 @@ describe('debugSetWetTuning (R-12: the concrete class only)', () => {
   });
 });
 
-describe('the sun glitter on water (GH-1361 slice 2)', () => {
+describe('the glint on ripple rings (GH-1361 slice 2)', () => {
   const HIGH: Partial<RendererOptions> = { ...RAIN, quality: { colorVision: 'default', ...QUALITY_PRESETS.high } as unknown as RendererOptions['quality'] };
   const gain = (r: ThreeRenderer): number | undefined => priv(r).groundMat.uniforms.uGlitterGain?.value as number | undefined;
 
-  it('high on a rain map draws it, at the glint\'s own gain (2, D5), under the fog pass\'s OWN shroud texture', () => {
+  it('high on a rain map draws it, under the fog pass\'s OWN shroud texture, lit from between the sun\'s side of the sky and the camera', () => {
     const { r } = setUp(HIGH);
     r.frame(1, 0);
-    expect(gain(r)).toBe(2);
+    expect(gain(r)).toBe(1.6);
+    const u = priv(r).groundMat.uniforms;
     const shroud = (r as unknown as { shroud: { texture: THREE.DataTexture } }).shroud.texture;
-    expect(priv(r).groundMat.uniforms.uGlitterShroud.value).toBe(shroud);
+    expect(u.uGlitterShroud.value).toBe(shroud);
+    // By hand: the sun is (-0.406, 0.406) on the ground and the camera's own part is (0.612, 0.612), so (0.2064, 1.0184), made unit.
+    const dir = u.uGlitterDir.value as THREE.Vector2;
+    expect(dir.x).toBeCloseTo(0.1986, 3);
+    expect(dir.y).toBeCloseTo(0.9801, 3);
     r.dispose();
   });
-  it('medium and low have no glitter to draw (D3: high only), and neither has a map that does not rain', () => {
+  it('cannot bloom: the brightest ring the shader can add, over the brightest water, stays under the threshold of 1.0', () => {
+    const { r } = setUp(HIGH);
+    r.frame(1, 0);
+    const u = priv(r).groundMat.uniforms;
+    const sky = u.uWetSky.value as THREE.Vector3;
+    const peak = Math.max(sky.x, sky.y, sky.z);
+    expect(peak).toBeCloseTo(0.433, 2);
+    // The water under a ring mirrors the same sky at its own reflectance (0.38 marsh, 0.35 puddle), swung by up to 15% by the ring.
+    const water = Math.max(u.uMarshReflect.value as number, u.uPuddleReflect.value as number) * 1.15;
+    expect(peak * ((gain(r) as number) + water)).toBeLessThan(1);
+    // Not a vacuous bound: the ring is clearly brighter than the water it stands on.
+    expect(gain(r) as number).toBeGreaterThan(3 * water);
+    r.dispose();
+  });
+  it('medium and low have no glint on the water (D3: high only), and neither has a map that does not rain', () => {
     for (const preset of ['medium', 'low'] as const) {
       const { r } = setUp({ ...RAIN, quality: { colorVision: 'default', ...QUALITY_PRESETS[preset] } as unknown as RendererOptions['quality'] });
       r.frame(1, 0);
@@ -491,14 +510,14 @@ describe('the sun glitter on water (GH-1361 slice 2)', () => {
     r.frame(1, 0);
     expect(gain(r)).toBe(0);
     r.setDebugLayerVisible('glint', true);
-    expect(gain(r)).toBe(2);
+    expect(gain(r)).toBe(1.6);
     r.dispose();
   });
   it('reduced motion turns it off, live, and a show of the layer does not turn it back on', () => {
     let reduced = false;
     const { r } = setUp({ ...HIGH, reducedMotion: () => reduced });
     r.frame(1, 0);
-    expect(gain(r)).toBe(2);
+    expect(gain(r)).toBe(1.6);
     reduced = true;
     r.frame(1, 0);
     expect(gain(r)).toBe(0);
@@ -513,7 +532,7 @@ describe('the sun glitter on water (GH-1361 slice 2)', () => {
     const restore = (r as unknown as { hideForGroundPhoto(): () => void }).hideForGroundPhoto();
     expect(gain(r)).toBe(0);
     restore();
-    expect(gain(r)).toBe(2);
+    expect(gain(r)).toBe(1.6);
     r.dispose();
   });
 });

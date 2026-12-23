@@ -62,11 +62,11 @@ export interface ProgramProbe {
 }
 export const PROGRAM_PROBES: Readonly<Record<string, ProgramProbe>> = {
   full: { rim: 'gradient', ripples: true, roughness: 'full', glitter: true },
-  // GH-1361 slice 2: `high`'s own program without the sun glitter. `probe:no-glitter` reads NEGATIVE when the glitter costs.
+  // GH-1361 slice 2: `high`'s own program without the ring glint. `probe:no-glitter` reads NEGATIVE when the glint costs.
   'no-glitter': { rim: 'gradient', ripples: true, roughness: 'full', glitter: false },
   'rim-mask': { rim: 'mask', ripples: true, roughness: 'full', glitter: true },
   'rim-off': { rim: 'off', ripples: true, roughness: 'full', glitter: true },
-  'no-ripples': { rim: 'gradient', ripples: false, roughness: 'full', glitter: true },
+  'no-ripples': { rim: 'gradient', ripples: false, roughness: 'full', glitter: false },
   // NOT the shipped `lite` tier (that is `mask-rw-rip`): no ripple code and the full roughness table.
   'mask-norip': { rim: 'mask', ripples: false, roughness: 'full', glitter: false },
   // The cost-ladder candidates: each drops the ripple code (low draws none) and varies rim and roughness.
