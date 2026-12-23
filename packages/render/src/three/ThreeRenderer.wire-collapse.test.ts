@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { Sim, type SimEvent, type StructureTypeJson } from '@lions/sim';
+import { Sim, type SimEvent } from '@lions/sim';
 import structuresJson from '../../../../data/structures.json';
 import collapseEmitter from '../../../../data/vfx/structure_collapse.json';
 import type { RendererOptions, TerrainTones } from '../api';
@@ -91,7 +91,8 @@ interface Priv {
 }
 
 const W = 40;
-const TYPES = structuresJson.types as unknown as Record<string, StructureTypeJson & { per_tile?: boolean }>;
+type StructureRow = Parameters<Sim['addStructureType']>[0];
+const TYPES = structuresJson.types as unknown as Record<string, StructureRow>;
 
 /** One structure of each named type, spaced apart: one tile for a per-tile type, 2x2 otherwise. */
 function world(...ids: string[]) {
