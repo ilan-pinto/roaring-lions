@@ -1,5 +1,6 @@
 /**
- * How a man and his rifle come to rest (GH-2961). Two edits to a baked fall, and to the corpse pose it ends on:
+ * How a man and his rifle come to rest (GH-2961). Two edits to a baked fall, and to the corpse pose it ends on (and, for the
+ * teams whose table asks, his legs laid down, `dead-legs.ts`, and his headcloth left to hang, `headcloth.ts`):
  *
  * 1. THE MAN is raised or lowered on his root so that his lowest piece just touches the ground (`solveLift`). While he
  *    stands on his own feet he is left alone; from the collapse on, the correction is the smoothest curve that never lets
@@ -14,11 +15,13 @@
  * Nothing before `KEEP_S` moves: the ragdoll starts from this clip at 0.20 s (`HANDOFF_MS`, `ragdoll-rig.ts`), and it is
  * not this pass's to change.
  */
-import type { Animation, Document } from '@gltf-transform/core';
+import type { Animation, Document, Node } from '@gltf-transform/core';
 import { crossings, lowest, PosedMesh, type Piece } from './posed-mesh';
 import { add, apply, cross, dot, invert, len, norm, qaxis, qconj, qfromTo, qmul, qrot, qslerp, scale, sub, type Q, type V3, type Xf } from './math';
 import { clipRange, denseTimes, Rig, tracksOf, type Pose, type Track } from './rig';
 import { writeTrack } from './edit';
+import { easeIn, legDrop, roomFor, SIDES, withTurn } from './dead-legs';
+import { hangingCloth } from './headcloth';
 
 export interface RestFigure {
   readonly prefix: string;
@@ -35,6 +38,10 @@ export interface RestTeam {
   /** Lies the lead has approved, by `<fall>/<man>`: these are taken as they are, and only when he lets go and how the rifle
    *  comes down is searched. A team without them gets the cheapest lie the search finds. */
   readonly approved?: Readonly<Record<string, Lay>>;
+  /** The falls at whose end his legs are laid down (`dead-legs.ts`). */
+  readonly legs?: readonly string[];
+  /** His headcloth has a bone of its own and hangs (`headcloth.ts`). */
+  readonly cloth?: boolean;
 }
 /** Where a rifle lies: which side is down, its heading in steps of the search, and its middle from the palm of the hand that
  *  held it, along the ground (m). */
@@ -196,6 +203,8 @@ export interface RestedFigure {
   readonly lay: Lay;
   /** What is left of its slide once it lies flat (m). */
   readonly flatSlideM: number;
+  /** How far each leg was turned down at the hip (degrees), if they were. */
+  readonly legDegs: string;
 }
 
 /** One moment he could let go: the instant's index, the rifle there, and the speed it is carried at. */
@@ -302,12 +311,35 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     }
   }
 
+  // 1b. His legs, down to the ground with the rest of him.
+  const turned: { node: Node; from: number }[] = [];
+  const legDegs = new Map<string, string>();
+  if (team.legs?.includes(clip)) {
+    for (const { prefix } of team.figures) {
+      const from = 2 * release.get(prefix)!;
+      const degs: string[] = [];
+      for (const side of SIDES) {
+        const thigh = rig.node(`${prefix}_thigh_${side}`);
+        const { turn, deg } = legDrop(rig, mesh, prefix, side, poses[poses.length - 1], TOUCH_M);
+        const room = poses.map((p, i) => (i < from ? 0 : roomFor(rig, mesh, prefix, side, p, turn, TOUCH_M)));
+        const share = easeIn(room, from);
+        if (!share) throw new Error(`death rest: ${clip} ${prefix}: his ${side} leg cannot come down without going into the ground on the way`);
+        for (let i = from; i < fine.length; i++) if (share[i] > 0) poses[i] = withTurn(poses[i], thigh, qslerp([0, 0, 0, 1], turn, share[i]));
+        turned.push({ node: thigh, from: share.findIndex((x) => x > 0) });
+        degs.push(`${side} ${deg.toFixed(1)}`);
+      }
+      legDegs.set(prefix, degs.join(' '));
+    }
+    for (let i = 0; i < fine.length; i++) posed[i] = mesh.positions(poses[i]);
+  }
+
   // 2. The rifle.
   const bodies = merged(mesh.pieces.filter((p) => !p.weapon), 'tris');
   const results: RestedFigure[] = [];
   const loose = new Map<string, { from: number; world: Xf[] }>();
   const taken: Set<number> = new Set();
   const muzzles: number[] = [];
+  const lyingRifles: V3[][] = [];
   const endPos = posed[posed.length - 1];
   const handsAtRest = new Map(
     team.figures.map(({ prefix }) => {
@@ -460,6 +492,9 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     loose.set(prefix, { from: r, world: best.fallen.world });
     const last = best.fallen.world[best.fallen.world.length - 1];
     const lying = all.map((p) => apply(last, p));
+    const down = placed(endPos, rifle, all, last);
+    const tris = merged(pieces, 'tris');
+    for (let k = 0; k < tris.length; k += 3) lyingRifles.push([0, 1, 2].map((c): V3 => [down[tris[k + c] * 3], down[tris[k + c] * 3 + 1], down[tris[k + c] * 3 + 2]]));
     for (const p of thin(lying)) taken.add(cellOf(p[0], p[2]));
     muzzles.push(best.lie.muzzle);
     const gunLying = gun.map((p) => apply(last, p));
@@ -485,6 +520,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       tried,
       lay: best.lie.lay,
       flatSlideM: best.fallen.flatSlideM,
+      legDegs: legDegs.get(prefix) ?? '',
     });
   }
 
@@ -509,6 +545,33 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     writeTrack(doc, corpseAnim, root, 'translation', [c0, c1], [...rootEnd, ...rootEnd]);
     writeTrack(doc, corpseAnim, bone, 'translation', [c0, c1], [...end.t, ...end.t]);
     writeTrack(doc, corpseAnim, bone, 'rotation', [c0, c1], [...end.r, ...end.r]);
+  }
+  const [c0, c1] = clipRange(tracksOf(corpseAnim));
+  for (const { node, from } of turned) {
+    const track = tracks.get(`${node.getName()}.rotation`);
+    if (!track) throw new Error(`death rest: ${clip} has no ${node.getName()}.rotation track`);
+    const rows = fine.slice(from).map((_, k) => poses[from + k].get(node)!.r);
+    keyed(doc, fallAnim, track, fine, from, rows);
+    const end = rows[rows.length - 1];
+    writeTrack(doc, corpseAnim, node, 'rotation', [c0, c1], [...end, ...end]);
+  }
+
+  // 4. Last, his headcloth: it hangs from the head and lies on the chest they ended with.
+  if (team.cloth) {
+    // Over the rifles as they lie: it falls on them, not through them.
+    const floor = drapedOver(lyingRifles);
+    for (const { prefix } of team.figures) {
+      const cloth = rig.node(`${prefix}_cloth`);
+      const at = poses.map((p) => rig.worlds(p));
+      const locals = hangingCloth(rig, prefix, fine, (i, node) => at[i](node), floor).map((w, i) => rig.localFor(cloth, w, poses[i]));
+      let prev: Q = locals[0].r;
+      const turns = locals.map((x) => (prev = dot4(x.r, prev) < 0 ? (x.r.map((v) => -v) as Q) : x.r));
+      const end = locals[locals.length - 1];
+      writeTrack(doc, fallAnim, cloth, 'translation', [t0, t1], [...locals[0].t, ...end.t]);
+      writeTrack(doc, fallAnim, cloth, 'rotation', fine, turns.flat());
+      writeTrack(doc, corpseAnim, cloth, 'translation', [c0, c1], [...end.t, ...end.t]);
+      writeTrack(doc, corpseAnim, cloth, 'rotation', [c0, c1], [...turns[turns.length - 1], ...turns[turns.length - 1]]);
+    }
   }
   return results;
 }
@@ -578,6 +641,38 @@ export function handVerts(rig: Rig, mesh: PosedMesh, prefix: string, fireBone: s
 
 const CELL = 0.02;
 const cellOf = (x: number, z: number): number => (Math.floor(x / CELL) + 4096) * 8192 + Math.floor(z / CELL) + 4096;
+
+/** The height cloth is held at over things that lie on the ground: their own top and a little, falling away evenly to either
+ *  side (one down for one along), as cloth drawn over an edge does. So it has no step in it for the cloth to be thrown by. */
+function drapedOver(faces: readonly (readonly V3[])[]): (x: number, z: number) => number {
+  const step = 0.005;
+  const room = 0.006;
+  const key = (i: number, j: number): number => (i + 4096) * 8192 + j + 4096;
+  const top = new Map<number, number>();
+  const seen = new Set<string>();
+  for (const [a, b, c] of faces) {
+    const n = Math.max(1, Math.ceil(Math.max(len(sub(b, a)), len(sub(c, a)), len(sub(c, b))) / 0.01));
+    for (let u = 0; u <= n; u++) {
+      for (let v = 0; u + v <= n; v++) {
+        const p = add(a, add(scale(sub(b, a), u / n), scale(sub(c, a), v / n)));
+        const [i, j, h] = [Math.round(p[0] / step), Math.round(p[2] / step), p[1] + room];
+        if (h <= 0 || seen.has(`${i} ${j} ${Math.round(h / 0.002)}`)) continue;
+        seen.add(`${i} ${j} ${Math.round(h / 0.002)}`);
+        const r = Math.ceil(h / step);
+        for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) {
+          const y = h - step * Math.hypot(x, z);
+          if (y > (top.get(key(i + x, j + z)) ?? 0)) top.set(key(i + x, j + z), y);
+        }
+      }
+    }
+  }
+  return (x, z) => {
+    const [i, j] = [Math.floor(x / step), Math.floor(z / step)];
+    const [f, g] = [x / step - i, z / step - j];
+    const at = (p: number, q: number): number => top.get(key(p, q)) ?? 0;
+    return (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g;
+  };
+}
 
 /** One point per ground cell of an outline. */
 function thin(points: readonly V3[]): V3[] {

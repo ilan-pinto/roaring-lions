@@ -3578,6 +3578,8 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
  *                  launcher (817, `weapon`): drawn in neither `down` nor `wreck`
  *   breach_team    brc_point shield (48, `metal`): drawn in neither
+ *   sarim_rifles   each man's loose headcloth (146, `keffiyeh`; GH-2961): drawn in every
+ *                  death clip, and never under
  *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
  *                  in seven meshes): drawn in neither (it is the `carry` clip's)
  *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip
@@ -3598,6 +3600,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
+  'sarim_rifles.glb': ['sar0_cloth', 'sar1_cloth', 'sar2_cloth'],
   'yahalom_squad.glb': ['yah_b_charge'],
 };
 
@@ -3605,6 +3608,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
+  'sarim_rifles.glb': ['sar0_root joint:sar0_cloth', 'sar1_root joint:sar1_cloth', 'sar2_root joint:sar2_cloth'],
 };
 
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */

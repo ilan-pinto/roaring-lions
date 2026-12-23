@@ -9,7 +9,8 @@
  *
  * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height, and the
  * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. And ONE thing of the mesh:
- * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). It runs after the kit,
+ * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). Where the table asks, also the
+ * thighs' rotation (`motion/dead-legs.ts`), and a bone of its own for the headcloth (`motion/headcloth.ts`). It runs after the kit,
  * because the kit's parts are what touches the ground first (the groin plate, the goggles) and what lies on the rifle's side.
  *
  * WHAT IT REFUSES: a file already through it (`extras.rl_rest` on the scene), a team that wears a kit and has not got it,
@@ -25,6 +26,9 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
+import { addCloth } from './motion/headcloth';
+import { PosedMesh } from './motion/posed-mesh';
+import { clipRange, Rig, tracksOf } from './motion/rig';
 import { restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
 
 export const REST_VERSION = 1;
@@ -40,6 +44,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.15,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
+    legs: ['fall'],
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
     approved: {
       'fall/f0': { side: -1, yaw: 350, dx: 0.5, dz: -0.1 },
@@ -53,6 +58,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.08,
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
+    cloth: true,
     approved: {
       'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
       'fall/sar1': { side: 1, yaw: 350, dx: 0.25, dz: 0.05 },
@@ -68,7 +74,11 @@ export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSI
 
 /** The tracks the pass may write, as `clip/node.path`. */
 export function restTracks(team: RestTeam): Set<string> {
-  return new Set(team.clips.flat().flatMap((clip) => team.figures.flatMap((f) => [`${clip}/${f.prefix}_root.translation`, `${clip}/${f.prefix}_weapon.translation`, `${clip}/${f.prefix}_weapon.rotation`])));
+  return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
+    'root.translation', 'weapon.translation', 'weapon.rotation',
+    ...(team.legs?.includes(pair[0]) ? ['thigh_L.rotation', 'thigh_R.rotation'] : []),
+    ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
+  ].map((track) => `${clip}/${prefix}_${track}`)))));
 }
 
 export function restTeam(doc: Document, id: string): RestedFigure[] {
@@ -85,10 +95,11 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   const fittedTo = baseHash(doc);
   if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
   const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
+  const cloth = team.cloth ? { cloth: addCloth(doc, team.figures.map((f) => f.prefix)) } : {};
   const rested = restDeaths(doc, team);
   scene.setExtras({
     ...extras,
-    rl_rest: { version: REST_VERSION, ...seam, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
+    rl_rest: { version: REST_VERSION, ...seam, ...cloth, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
   });
   return rested;
 }
@@ -141,6 +152,28 @@ export function restProof(before: Document, after: Document, free: ReadonlySet<s
   return out;
 }
 
+/** The cloth's own bone changes nothing in a living man: every vertex of every clip the pass may not write stands where it stood. */
+export function clothFaults(before: Document, after: Document, team: RestTeam): string[] {
+  const men = team.figures.map((f) => f.prefix);
+  const [a, b] = [before, after].map((doc) => { const rig = new Rig(doc); return { rig, mesh: new PosedMesh(rig, men), anims: doc.getRoot().listAnimations() }; });
+  const dead = new Set(team.clips.flat());
+  const out: string[] = [];
+  for (const anim of a.anims) {
+    const clip = anim.getName();
+    if (dead.has(clip)) continue;
+    const [ta, tb] = [tracksOf(anim), tracksOf(b.anims.find((x) => x.getName() === clip)!)];
+    const [t0, t1] = clipRange(ta);
+    let worst = 0;
+    for (let i = 0; i <= 8; i++) {
+      const t = t0 + ((t1 - t0) * i) / 8;
+      const [pa, pb] = [a.mesh.positions(a.rig.sample(ta, t)), b.mesh.positions(b.rig.sample(tb, t))];
+      for (let k = 0; k < pa.length; k++) worst = Math.max(worst, Math.abs(pa[k] - pb[k]));
+    }
+    if (!(worst < 1e-6)) out.push(`${clip}: a vertex moved ${(worst * 1000).toFixed(3)} mm with the headcloth's new bone`);
+  }
+  return out;
+}
+
 /** Runs the pass on `original` (the file's own bytes, or an older revision's) and writes `file`. */
 export async function restFile(file: string, id: string, original: Uint8Array = new Uint8Array(readFileSync(file))): Promise<RestedFigure[]> {
   const io = REST_IO();
@@ -149,11 +182,15 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   const written = await io.writeBinary(doc);
   const before = await io.readBinary(original);
   const after = await io.readBinary(written);
-  // The one change to a mesh the pass makes is proved on its own, then made again on the original, so that every other byte is
-  // still compared.
+  // The changes to a mesh or a skeleton the pass makes are proved on their own, then made again on the original, so that every
+  // other byte is still compared.
   const team = REST_TEAMS[id];
   const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps) : [];
   if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
+  if (team.cloth) {
+    faults.push(...clothFaults(before, after, team));
+    addCloth(before, team.figures.map((f) => f.prefix));
+  }
   faults.push(...restProof(before, after, restTracks(team)));
   if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   writeFileSync(file, written);
@@ -171,7 +208,7 @@ async function main(): Promise<void> {
     for (const r of await restFile(path.join(repo, rel), id, old)) {
       console.log(
         `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
-          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)`
+          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.legDegs && `; legs down ${r.legDegs} deg`}`
       );
     }
   }

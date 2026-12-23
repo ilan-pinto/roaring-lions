@@ -19,8 +19,8 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, falls: [['fall', 'wreck', 2]] },
-  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: ['wreck'], falls: [['fall', 'wreck', 2]] },
+  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: [] as string[], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
 /** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
@@ -35,6 +35,32 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreckAlt/sar1': [[-0.0068, 0.0528, -0.3362], [0.2218, 0.1169, -0.5196], [0.1757, 0.079, -0.0995]],
   'wreckAlt/sar2': [[-0.727, 0.0195, -2.0803], [-0.6033, -0.0563, -1.8177], [-0.4559, 0.0166, -2.2088]],
 };
+
+/** The Rifle Squad's men as the lead approved them lying: these joints (m) stay where that file had them. */
+const APPROVED_BODY: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
+  'wreck/f0': { head: [-0.1198, 0.2681, 0.5648], hand_L: [0.2621, 0.1452, 0.8553], hand_R: [-0.4715, 0.2629, 0.338], pelvis: [-0.4963, 0.3123, 1.0718] },
+  'wreck/f1': { head: [0.7668, 0.2438, -0.4729], hand_L: [1.1549, 0.118, -0.1914], hand_R: [0.4201, 0.2434, -0.7032], pelvis: [0.4034, 0.2893, 0.02] },
+  'wreck/f2': { head: [-0.151, 0.2625, -1.5134], hand_L: [0.2648, 0.1259, -1.2401], hand_R: [-0.5006, 0.2718, -1.7604], pelvis: [-0.4989, 0.3126, -1.0331] },
+};
+/** THE ONE CHANGE to that pose: the lead then saw the boots 50 to 90 mm off the ground, and had the legs laid down. Knees and
+ *  ankles where they lie since; in the approved file the ankles stood 60 to 89 mm higher. */
+const LEGS_LAID: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
+  'wreck/f0': { shin_L: [-0.677, 0.1816, 1.3505], foot_L: [-1.0027, 0.1766, 1.6379], shin_R: [-0.89, 0.2517, 0.849], foot_R: [-1.1478, 0.0886, 1.1553] },
+  'wreck/f1': { shin_L: [0.2323, 0.1712, 0.2955], foot_L: [-0.0806, 0.1783, 0.5715], shin_R: [0.0176, 0.2391, -0.201], foot_R: [-0.2331, 0.0896, 0.0943] },
+  'wreck/f2': { shin_L: [-0.6529, 0.1906, -0.7569], foot_L: [-0.953, 0.1933, -0.4922], shin_R: [-0.8748, 0.2541, -1.2608], foot_R: [-1.1078, 0.0944, -0.9801] },
+};
+/** A boot at rest: its lowest point off the ground at most this (m). It read 0.050 to 0.090. And nothing of a leg under it. */
+const BOOT_OFF_GROUND_MAX_M = 0.01;
+const UNDER_GROUND_MAX_M = 0.001;
+
+/** The hem of a headcloth: what hangs more than this below the head joint in the man's rest (m). */
+const HEM_M = 0.15;
+/** While his back is within this of upright (degrees), the hem hangs within this of straight down. On the head bone it read 63
+ *  in `fall` and 80 in `fallAlt`, a board; standing idle it reads 22, held off by his chest. */
+const UPRIGHT_DEG = 40;
+const HEM_OFF_MAX_DEG: Readonly<Record<string, number>> = { fall: 40, fallAlt: 65 };
+/** The fastest it swings (degrees a second). A head bone's board read 400 and 683; a jump of the solver, 4,700 to 8,600. */
+const HEM_SPEED_MAX = 800;
 
 /** The camera looks down at 30 degrees from one of four corners. In its picture a dropped rifle keeps `room` (`DEAD`) from every
  *  hand of another man, and no such hand lies ahead of the muzzle, within the rifle's own length and this far to either side
@@ -211,6 +237,70 @@ for (const team of DEAD) {
         }
       });
 
+      it.runIf((team.laid as readonly string[]).includes(corpse))(`${corpse}: his boots lie on the ground, and only his legs moved for it`, () => {
+        const pose = rig.sample(tracks(corpse), clipRange(tracks(corpse))[0]);
+        const w = rig.worlds(pose);
+        const pos = mesh.positions(pose);
+        for (const man of team.men) {
+          for (const [joint, was] of [...Object.entries(APPROVED_BODY[`${corpse}/${man}`]), ...Object.entries(LEGS_LAID[`${corpse}/${man}`])]) {
+            const now = w(`${man}_${joint}`).t;
+            expect.soft(len(sub(now, was as unknown as V3)), `${man}_${joint}: ${now.map((x) => x.toFixed(4)).join(', ')}`).toBeLessThan(0.0005);
+          }
+          for (const side of ['L', 'R']) {
+            const low = (bones: readonly string[]): number => {
+              const mine = new Set(bones.map((b) => `${man}_${b}_${side}`));
+              const vs = mesh.pieces.filter((p) => p.man === man && !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => mine.has(mesh.dominant[v].getName())));
+              expect(vs.length, `${man}: vertices of ${bones.join()}`).toBeGreaterThan(50);
+              return Math.min(...vs.map((v) => pos[v * 3 + 1]));
+            };
+            expect.soft(low(['foot']), `${man}: his ${side} boot off the ground, m`).toBeLessThan(BOOT_OFF_GROUND_MAX_M);
+            expect.soft(low(['thigh', 'shin', 'foot']), `${man}: his ${side} leg under the ground, m`).toBeGreaterThan(-UNDER_GROUND_MAX_M);
+          }
+        }
+      });
+
+      it.runIf((team.laid as readonly string[]).includes(corpse))(`${fall}: his legs never go under the ground from the collapse on`, () => {
+        const tr = tracks(fall);
+        const legs = Array.from(new Set(mesh.pieces.filter((p) => !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => /_(thigh|shin|foot)_[LR]$/.test(mesh.dominant[v].getName())))));
+        const [, end] = clipRange(tr);
+        for (const t of denseTimes(tr, 96).filter((x) => x > end - 1)) {
+          const pos = mesh.positions(rig.sample(tr, t));
+          expect.soft(Math.min(...legs.map((v) => pos[v * 3 + 1])), `at ${t.toFixed(3)} s: a leg under the ground, m`).toBeGreaterThan(-0.002);
+        }
+      });
+
+      it.runIf(team.cloth)(`${fall}: his headcloth hangs, and comes to lie on him`, () => {
+        const tr = tracks(fall);
+        const bind = mesh.positions(new Map(rig.rest));
+        for (const man of team.men) {
+          const y = rig.restWorld.get(rig.node(`${man}_head`))!.t[1];
+          // By where it hangs in the rest, never by the bone that carries it: so a file whose cloth is on the head bone is read too.
+          const cloth = Array.from(new Set(mesh.pieces.filter((p) => p.man === man && p.mesh === 'keffiyeh').flatMap((p) => Array.from(p.verts))));
+          const hem = cloth.filter((v) => bind[v * 3 + 1] < y - HEM_M);
+          expect(hem.length, `${man}: vertices of the hem`).toBeGreaterThan(20);
+          const spineRest = rig.restWorld.get(rig.node(`${man}_spine`))!;
+          const upInSpine = apply({ ...invert(spineRest), t: [0, 0, 0] }, [0, 1, 0]);
+          let read = 0;
+          let was: V3 | null = null;
+          for (const t of denseTimes(tr, 96)) {
+            const w = rig.worlds(rig.sample(tr, t));
+            const pos = mesh.positions(rig.sample(tr, t));
+            const head = w(`${man}_head`).t;
+            const d = sub([0, 1, 2].map((k) => hem.reduce((a, v) => a + pos[v * 3 + k], 0) / hem.length) as V3, head);
+            const dir = d.map((x) => x / len(d)) as V3;
+            const deg = (c: number): number => (Math.acos(Math.max(-1, Math.min(1, c))) * 180) / Math.PI;
+            if (deg(apply({ ...w(`${man}_spine`), t: [0, 0, 0] }, upInSpine)[1]) < UPRIGHT_DEG) {
+              read++;
+              expect.soft(deg(-dir[1]), `${man} at ${t.toFixed(3)} s: the hem, degrees from hanging`).toBeLessThan(HEM_OFF_MAX_DEG[fall]);
+            }
+            if (was) expect.soft(deg(dir[0] * was[0] + dir[1] * was[1] + dir[2] * was[2]) * 96, `${man} at ${t.toFixed(3)} s: the hem's swing, degrees a second`).toBeLessThan(HEM_SPEED_MAX);
+            was = dir;
+            expect.soft(Math.min(...cloth.map((v) => pos[v * 3 + 1])), `${man} at ${t.toFixed(3)} s: his headcloth under the ground, m`).toBeGreaterThan(-UNDER_GROUND_MAX_M);
+          }
+          expect(read, `${man}: instants read with his back upright`).toBeGreaterThan(80);
+        }
+      }, 120_000);
+
       it(`${corpse}: the rifle lies beside his firing hand, and the fall ends exactly there`, () => {
         const end = mesh.positions(rig.sample(tracks(fall), clipRange(tracks(fall))[1]));
         const rest = mesh.positions(rig.sample(tracks(corpse), clipRange(tracks(corpse))[0]));
@@ -272,6 +362,28 @@ for (const team of DEAD) {
         }
       }, 120_000);
     }
+
+    it.runIf(team.cloth)('a living man\'s headcloth moves with his head, as it did before it had a bone', () => {
+      const dead = new Set<string>(team.falls.flatMap(([fall, corpse]) => [fall, corpse]));
+      const living = doc.getRoot().listAnimations().map((a) => a.getName()).filter((c) => !dead.has(c));
+      expect(living.length, 'living clips').toBeGreaterThan(8);
+      for (const clip of living) {
+        const tr = tracks(clip);
+        for (const man of team.men) {
+          for (const path of ['translation', 'rotation', 'scale']) {
+            const [head, cloth] = [tr.get(`${man}_head.${path}`)!, tr.get(`${man}_cloth.${path}`)!];
+            expect.soft([...cloth.times], `${clip} ${man} ${path}: times`).toEqual([...head.times]);
+            expect.soft([...cloth.values], `${clip} ${man} ${path}: values`).toEqual([...head.values]);
+          }
+        }
+      }
+      // And it is no parent: a bone with a child is a body of the ragdoll's, and a bone under the head would make the head one.
+      for (const man of team.men) {
+        expect.soft(rig.node(`${man}_cloth`).listChildren()).toHaveLength(0);
+        expect.soft(rig.node(`${man}_cloth`).getParentNode()?.getName()).toBe(`${man}_neck`);
+        expect.soft(rig.node(`${man}_head`).listChildren()).toHaveLength(0);
+      }
+    });
   });
 }
 

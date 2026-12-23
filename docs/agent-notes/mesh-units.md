@@ -1369,7 +1369,7 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 
 `tools/src/meshes/death-rest-pass.ts` (the maths in `motion/death-rest.ts`, the posed triangles in `motion/posed-mesh.ts`) runs
 after `kit:meshes` and before `encode:meshes`, on the teams in `REST_TEAMS`: `inf_squad` and `sarim_rifles` so far. It writes the
-death clips alone, three tracks a man: the root's height, and the weapon bone's place and turn. Everything else in the file is
+death clips alone: the root's height, the weapon bone's place and turn, and where the table asks the thighs' turn and the headcloth's. Everything else in the file is
 compared byte for byte before it is written (`restProof`), and a file already through it (`extras.rl_rest`) is refused; re-run it with
 `--from=<rev>`. A kitted team without its kit is refused too, because the kit's parts decide what may touch the ground.
 
@@ -1387,6 +1387,19 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **An approved lie is data** (`RestTeam.approved`): the lead approved how these nine lie, so only the release and the way down
   are searched, and `mesh_death_rest.test.ts` holds three points of each rifle to 0.5 mm. Still open: as he lets go the spin still
   jumps from the hand's to the turn's own axis (100 to 910 degrees a second, f1 the most).
+- **His legs lie down with him** (`RestTeam.legs`, `motion/dead-legs.ts`). The lift is one number for the whole man, so he touched
+  with his trunk while his boots hung 50 to 90 mm up, which the lead saw at once from the side. Each thigh is turned at the hip, in
+  the plane the leg hangs in, until the first of the leg touches: 3.4 to 8.4 degrees on the Rifle Squad. Knees and ankles keep their
+  bend, nothing above the hips moves, and the turn comes in on the widest even curve that keeps every leg vertex over the ground.
+- **A headcloth hangs** (`RestTeam.cloth`, `motion/headcloth.ts`). kit.py's scarf was one stiff sheet on the head bone, and a head
+  thrown back swung its hem 63 degrees (`fall`) and 80 (`fallAlt`) out from hanging, like a board. What hangs below the head joint
+  (146 vertices a man; whole sheets only, so the wrap round the crown stays) has its own bone, `<man>_cloth`; binding stays rigid,
+  one vertex to one bone, and the faces between brow and chin stretch as a boot's do at the ankle. It hangs on the NECK, never the
+  head: a head with a bone child is a ragdoll body. Living clips copy the head's keys, so nothing moves in them (proved by position,
+  `clothFaults`). In a fall it is a critically damped weight on a string that cannot enter his chest, the ground or a lying rifle.
+  Two traps: over ground that rises under it, free swings on both sides of a bump threw it across at 4,700 to 8,600 degrees a second
+  until it was drawn back in time; and its ragdoll head is one capsule now (it was two), which settled the same or lower (192 deaths,
+  highest body point 587 mm from 887).
 - **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
   lets go before the held rifle would be buried.
 - **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.48 / 1.58 s of 2.38), and the rifle lies 0.42 to 0.59 m
