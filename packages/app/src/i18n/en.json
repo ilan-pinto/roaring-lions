@@ -2209,6 +2209,7 @@
   "conduct.cause.struck": "{place} struck",
   "conduct.cause.strike": "Strike on {place}",
   "conduct.cause.destroyed": "{place} destroyed",
+  "conduct.cause.breached": "{place} breached",
   "conduct.line": "{label}{count, plural, one {} other { ×#}} −{total}",
   "conduct.summary.more": "{line} · +{n} more",
   "conduct.invoice.head": "Conduct {roe} · floor {floor}",

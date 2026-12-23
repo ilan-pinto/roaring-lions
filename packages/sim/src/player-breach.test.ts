@@ -842,8 +842,10 @@ describe('nothing to breach (design 2.1)', () => {
   it('a civilian inside with the cell stays inside, untouched', () => {
     const f = field({ houseType: HOUSE });
     const civ = f.sim.spawn(f.types.t_cell, 2, fx.from(12.5), fx.from(7.5));
-    f.sim.queueCommand({ kind: 'garrison', ids: [civ], structure: f.house });
+    // Seated through the door's own step, not by a garrison order: a house one side holds refuses a man of another at the door (GH-3057), so
+    // an order cannot build this mixed house. A capture, or a civilian who was there first, can.
     f.run(ORDER);
+    (f.sim as unknown as { enterStructure(id: number, s: number): void }).enterStructure(civ, f.house);
     expect(f.sim.state.garrisonedIn[civ]).toBe(f.house);
     f.breach();
     f.run(FIRES + 1);
@@ -892,8 +894,9 @@ describe('nothing to breach (design 2.1)', () => {
   it('one of the side\'s own men inside with the enemy: the clock waits, and runs when he leaves', () => {
     const f = field();
     const own = f.sim.spawn(f.types.t_squad, 0, fx.from(9.5), fx.from(8.5));
-    f.sim.queueCommand({ kind: 'garrison', ids: [own], structure: f.house });
+    // Seated through the door's own step, as above: the door refuses the side's man while the cell holds the house (GH-3057).
     f.run(ORDER);
+    (f.sim as unknown as { enterStructure(id: number, s: number): void }).enterStructure(own, f.house);
     expect(f.sim.state.garrisonedIn[own]).toBe(f.house);
     f.breach();
     f.run(ORDER + 200);
