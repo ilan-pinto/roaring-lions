@@ -1,0 +1,342 @@
+import os from 'node:os';
+import path from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { ChildProcess } from 'node:child_process';
+import { chromium, type Browser, type Page } from 'playwright';
+import { ensureDevServer, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
+import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
+import { musicOffInitScript } from '../ui-review/music-off';
+import { claimPort } from '../ui-review/port';
+import { isMain } from '../../is-main.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
+const TAG = 'live-cadence';
+const VIEWPORT = { width: 1280, height: 720 } as const;
+/** The default device pixel ratio (`--dpr` changes it, for a GPU-plane twin). */
+const DPR_DEFAULT = 1;
+/** The lead's own dev server. Never measured against, never started on. */
+const LEAD_PORT = 5177;
+
+type Quality = 'high' | 'medium' | 'low';
+
+interface Args {
+  units: number[];
+  qualities: Quality[];
+  repeat: number;
+  frames: number;
+  map: string;
+  cap: number;
+  floor: boolean;
+  throttles: number[];
+  busy: number[];
+  gpuload: number[];
+  throttleUnits: number;
+  throttleQuality: Quality;
+  out: string | null;
+  dpr: number;
+}
+
+function parseArgs(argv: readonly string[]): Args {
+  const get = (k: string): string | undefined => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+  const nums = (k: string, d: string): number[] => (get(k) ?? d).split(',').map((s) => {
+    const n = Number(s);
+    if (!Number.isInteger(n) || n < 0) throw new Error(`--${k}: "${s}" is not a whole number`);
+    return n;
+  });
+  const qualities = (get('quality') ?? 'high,medium,low').split(',') as Quality[];
+  for (const q of qualities) if (!['high', 'medium', 'low'].includes(q)) throw new Error(`--quality: unknown preset ${q}`);
+  const throttleQuality = (get('throttle-quality') ?? 'low') as Quality;
+  if (!['high', 'medium', 'low'].includes(throttleQuality)) throw new Error(`--throttle-quality: unknown preset ${throttleQuality}`);
+  return {
+    units: nums('units', '65,150,300'),
+    qualities,
+    repeat: nums('repeat', '2')[0] ?? 2,
+    frames: nums('frames', '900')[0] ?? 900,
+    map: get('map') ?? 'beit_sahwan_outskirts',
+    cap: nums('cap', '512')[0] ?? 512,
+    floor: argv.includes('--floor'),
+    throttles: (get('throttle') ?? '').split(',').filter(Boolean).map(Number),
+    busy: (get('busy') ?? '').split(',').filter(Boolean).map(Number),
+    gpuload: (get('gpuload') ?? '').split(',').filter(Boolean).map(Number),
+    throttleUnits: nums('throttle-units', '65')[0] ?? 65,
+    throttleQuality,
+    out: get('out') ?? null,
+    dpr: Number(get('dpr') ?? DPR_DEFAULT),
+  };
+}
+
+/** Installed before any page script: a rAF recorder that is OFF until a window opens, and a long-task observer
+ *  (`low-end.ts`'s RECORDER_INIT): per presented frame, its timestamp, the ticks it ran, their time, and the time
+ *  `renderer.frame()` took (its CPU share, submission included). */
+const RECORDER_INIT = `(() => {
+  const R = { on: false, t: [], ticks: [], tickMs: [], draw: [], long: [], fires: 0, curTicks: 0, curTick: 0, curDraw: 0 };
+  window.__cadence = R;
+  const raf = window.requestAnimationFrame.bind(window);
+  const loop = (ts) => { if (R.on) { R.t.push(ts); R.ticks.push(R.curTicks); R.tickMs.push(R.curTick); R.draw.push(R.curDraw); } R.curTicks = 0; R.curTick = 0; R.curDraw = 0; raf(loop); };
+  raf(loop);
+  try { new PerformanceObserver((l) => { if (R.on) for (const e of l.getEntries()) R.long.push(e.duration); }).observe({ type: 'longtask', buffered: false }); } catch (e) {}
+})();`;
+
+/** Wraps `sim.tick` (count, time, and the \`fire\` events it returns) and `renderer.frame` (time, and on request the
+ *  draw calls of one whole frame) on the live instances, once: `low-end.ts`'s WRAP. Draw calls are summed by hand
+ *  with \`info.autoReset\` off for that one frame, because a frame is several \`render()\` calls. */
+const WRAP_TICK = `(() => {
+  const L = window.__lions, R = window.__cadence;
+  if (R.wrapped) return; R.wrapped = true;
+  const tick = L.sim.tick.bind(L.sim);
+  L.sim.tick = (...a) => { const t0 = performance.now(); const ev = tick(...a); R.curTick += performance.now() - t0; R.curTicks++;
+    if (R.on && ev) for (const e of ev) if (e.kind === 'fire') R.fires++; return ev; };
+  const frame = L.renderer.frame.bind(L.renderer);
+  const info = L.renderer.renderer && L.renderer.renderer.info;
+  L.renderer.frame = (...a) => { const count = R.count && info; if (count) { info.autoReset = false; info.reset(); }
+    const t0 = performance.now(); frame(...a); R.curDraw += performance.now() - t0;
+    if (count) { R.calls = info.render.calls; R.tris = info.render.triangles; info.autoReset = true; R.count = false; } };
+})()`;
+
+/** Tops the world up to `target` living units through `sim.spawn`, both sides in turn; returns what it read back. */
+const TOP_UP = (target: number): string => `(() => {
+  const L = window.__lions, s = L.sim, st = s.state, F = 65536, W = s.width, H = s.height;
+  const mask = s.blockedVehicleMask || s.blocked;
+  const living = () => L.units(0).length + L.units(1).length;
+  const before = living();
+  const side = [L.units(0), L.units(1)];
+  const tmpl = side.map((us) => us.map((u) => st.typeIdx[u.id]));
+  const cen = side.map((us) => [us.reduce((a, u) => a + u.x, 0) / us.length, us.reduce((a, u) => a + u.y, 0) / us.length]);
+  const used = new Uint8Array(W * H);
+  for (const us of side) for (const u of us) used[Math.floor(u.y) * W + Math.floor(u.x)] = 1;
+  const tiles = [0, 1].map((k) => {
+    const out = [];
+    for (let ty = 0; ty < H; ty++) for (let tx = 0; tx < W; tx++) {
+      const i = ty * W + tx; if (mask[i] || used[i]) continue;
+      const d0 = Math.hypot(tx + 0.5 - cen[k][0], ty + 0.5 - cen[k][1]), d1 = Math.hypot(tx + 0.5 - cen[1 - k][0], ty + 0.5 - cen[1 - k][1]);
+      if (d0 < d1) out.push([d0, tx, ty]);
+    }
+    return out.sort((a, b) => a[0] - b[0]);
+  });
+  const next = [0, 0], made = [0, 0];
+  let k = 0, guard = 0;
+  while (living() < ${target} && guard++ < 4096) {
+    const t = tiles[k][next[k]++];
+    if (!t) { k = 1 - k; if (!tiles[k][next[k]]) break; continue; }
+    s.spawn(tmpl[k][made[k] % tmpl[k].length], k, t[1] * F + F / 2, t[2] * F + F / 2);
+    made[k]++; k = 1 - k;
+  }
+  const types = {}; for (const u of [...L.units(0), ...L.units(1)]) types[u.type] = (types[u.type] || 0) + 1;
+  return { before, after: living(), made, capacity: s.capacity, lifetime: s.entityCount ?? null, types };
+})()`;
+
+/** The second falsification: a rAF callback that spins `ms` of main-thread work every frame, beside the app's loop. */
+const BUSY = (ms: number): string => `(() => { const raf = window.requestAnimationFrame.bind(window);
+  const spin = () => { const end = performance.now() + ${ms}; while (performance.now() < end) {} raf(spin); }; raf(spin); })()`;
+
+/** The GPU-plane falsification: a second WebGL2 canvas over the viewport (opacity 0.02, so it is composited and its work
+ *  must finish before the frame presents) drawing one full-screen triangle a frame whose fragment shader loops `n`
+ *  times a pixel. One draw call and no readback: it adds GPU time and almost no main-thread time, which
+ *  `renderer.frame()`'s own time (printed beside the cadence) shows. */
+const GPU_LOAD = (n: number): string => `(() => {
+  const c = document.createElement('canvas'); c.width = innerWidth * devicePixelRatio; c.height = innerHeight * devicePixelRatio;
+  Object.assign(c.style, { position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', opacity: '0.02', pointerEvents: 'none', zIndex: '2147483647' });
+  document.body.appendChild(c);
+  const gl = c.getContext('webgl2'); if (!gl) throw new Error('no webgl2 for the GPU load');
+  const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, '#version 300 es\\nvoid main(){ vec2 v = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(v * 2.0 - 1.0, 0.0, 1.0); }'));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, '#version 300 es\\nprecision highp float; uniform float u; out vec4 o; void main(){ vec2 q = gl_FragCoord.xy * 0.001 + u; float a = 0.0; for (int i = 0; i < ${n}; i++) { a += sin(q.x * float(i) + a) * cos(q.y + a * 0.5); } o = vec4(fract(a), 0.0, 0.0, 1.0); }'));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = gl.getUniformLocation(p, 'u'); const raf = window.requestAnimationFrame.bind(window); let k = 0;
+  const draw = () => { gl.viewport(0, 0, c.width, c.height); gl.useProgram(p); gl.uniform1f(loc, (k++ % 97) * 0.01); gl.drawArrays(gl.TRIANGLES, 0, 3); raf(draw); };
+  raf(draw);
+})()`;
+
+/** Kills every living unit through the sim's own debug kill: the near-empty floor scene. */
+const KILL_ALL = `(() => { const L = window.__lions; const ids = [...L.units(0), ...L.units(1)].map((u) => u.id); for (const id of ids) L.sim.debugKill(id); return ids.length; })()`;
+
+/** The camera on the centroid of everything living, at zoom 1; returns it. With nothing living, the boot camera. */
+const FRAME_FORCE = `(() => {
+  const L = window.__lions, r = L.renderer, us = [...L.units(0), ...L.units(1)];
+  if (us.length) { r.camera.x = us.reduce((a, u) => a + u.x, 0) / us.length + 0.5; r.camera.y = us.reduce((a, u) => a + u.y, 0) / us.length + 0.5; }
+  r.camera.zoom = 1;
+  return [r.camera.x, r.camera.y, r.camera.zoom];
+})()`;
+
+/** Living units, how many project inside the canvas, the tick, and the visibility state. */
+const READ_WORLD = `(() => {
+  const L = window.__lions, r = L.renderer, us = [...L.units(0), ...L.units(1)];
+  let inFrame = 0;
+  for (const u of us) { const p = r.worldToScreen(u.x + 0.5, u.y + 0.5); if (p.x >= 0 && p.y >= 0 && p.x <= innerWidth && p.y <= innerHeight) inFrame++; }
+  return { living: us.length, inFrame, tick: L.sim.tickCount, vis: document.visibilityState };
+})()`;
+
+/** What preset the renderer actually BUILT, beside what the settings say: the sun's shadow map edge and the post passes. */
+const READ_PRESET = `(() => {
+  let saved = 'none';
+  try { const raw = localStorage.getItem('lions.settings'); if (raw) saved = JSON.parse(raw).video.quality; } catch (e) {}
+  const R = window.__lions.renderer; let shadow = null; const passes = [];
+  try { R.scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) shadow = o.shadow.mapSize.x; }); } catch (e) {}
+  try { const c = R.postChain && R.postChain(); if (c && c.passNames) passes.push(...c.passNames); } catch (e) {}
+  const c = R.canvas || document.querySelector('canvas');
+  return { saved, shadow, passes, buffer: c ? [c.width, c.height] : null, dpr: devicePixelRatio, capacity: window.__lions.sim.capacity };
+})()`;
+
+interface Stats {
+  frames: number;
+  wallMs: number;
+  fps: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+  over20: number;
+  over25: number;
+  over34: number;
+  simRate: number;
+  longTasks: number;
+  longMax: number;
+}
+
+/** The p-th percentile of a sorted list: the value at floor(p% of n), clamped (`low-end.ts`'s `pct`). */
+export function pct(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return NaN;
+  return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))] as number;
+}
+
+/** The window's statistics from its rAF timestamps and the ticks each frame ran. Pure. */
+export function windowStats(t: readonly number[], ticks: readonly number[], long: readonly number[]): Stats {
+  const iv: number[] = [];
+  for (let i = 1; i < t.length; i++) iv.push((t[i] as number) - (t[i - 1] as number));
+  const s = [...iv].sort((a, b) => a - b);
+  const wallMs = t.length > 1 ? (t[t.length - 1] as number) - (t[0] as number) : 0;
+  const nTicks = ticks.slice(1).reduce((a, b) => a + b, 0);
+  const share = (ms: number): number => iv.filter((v) => v > ms).length / Math.max(1, iv.length);
+  return {
+    frames: iv.length,
+    wallMs,
+    fps: wallMs > 0 ? (iv.length * 1000) / wallMs : 0,
+    p50: pct(s, 50),
+    p95: pct(s, 95),
+    p99: pct(s, 99),
+    max: s[s.length - 1] ?? NaN,
+    over20: share(20),
+    over25: share(25),
+    over34: share(34),
+    simRate: wallMs > 0 ? nTicks / (wallMs / 1000) / 20 : 0,
+    longTasks: long.length,
+    longMax: long.length ? Math.max(...long) : 0,
+  };
+}
+
+/** Carried beside `process.exitCode`, because the success path's `process.exit` would otherwise overwrite it. */
+let runFailed = false;
+
+/** GH-2064 review: the conditions that make a window not a measurement, and so FAIL the run (exit 1, the JSON still
+ *  written). A tab that was not `visible` (rAF throttled), a page error, a living count at the window's start that is not the
+ *  cell's own (the top-up or the kill fell short), more than max(1, 2%) of it lost by the window's end (the world changed
+ *  under the window), and a sim under 0.9x real time. The sim rule spares the load twins: loading the main thread is
+ *  their purpose, so a sim that falls behind there is the load showing, not a broken window. Pure. */
+export function cellFailures(
+  cell: { kind: string; units: number },
+  simRate: number,
+  start: { living: number; vis: string },
+  end: { living: number; vis: string },
+  errors: number
+): string[] {
+  const out: string[] = [];
+  if (start.vis !== 'visible' || end.vis !== 'visible') out.push(`HIDDEN ${start.vis}/${end.vis}`);
+  if (errors > 0) out.push(`ERRORS ${errors}`);
+  if (start.living !== cell.units) out.push(`LIVING ${start.living} at the start, asked ${cell.units}`);
+  const lost = start.living - end.living;
+  if (lost > Math.max(1, Math.floor(start.living * 0.02))) out.push(`DRIFT ${start.living}->${end.living}`);
+  const loadTwin = cell.kind === 'twin-throttled' || cell.kind === 'twin-busy' || cell.kind === 'twin-gpu';
+  if (!loadTwin && simRate < 0.9) out.push(`SIM ${simRate.toFixed(2)}x`);
+  return out;
+}
+
+/** The loop's own work per presented frame: `renderer.frame()`'s time over every frame, and the tick time over the
+ *  frames that ran a tick (20 Hz under a 60 Hz loop, so two frames in three run none). Pure. */
+export function workStats(draw: readonly number[], tickMs: readonly number[], ticks: readonly number[]): { drawP50: number; drawP95: number; tickP50: number; tickP95: number } {
+  const d = [...draw].sort((a, b) => a - b);
+  const tk = tickMs.filter((_, i) => (ticks[i] ?? 0) > 0).sort((a, b) => a - b);
+  return { drawP50: pct(d, 50), drawP95: pct(d, 95), tickP50: pct(tk, 50), tickP95: pct(tk, 95) };
+}
+
+interface Cell {
+  units: number;
+  quality: Quality;
+  repeat: number;
+  kind: 'grid' | 'floor' | 'twin-plain' | 'twin-throttled' | 'twin-busy' | 'twin-gpu';
+  throttle: number;
+  /** ms of busy-wait injected into every frame (a rAF callback beside the app's), 0 for none. */
+  busy: number;
+  /** fragment-shader iterations a pixel of the GPU-only load (a second canvas), 0 for none. */
+  gpuload: number;
+}
+
+
+
+// Scratch, never committed to a product branch (GH-3088): four Lavis firing without a pause at four garrisoned houses, the houses and
+// the crews kept alive by the bench, then one house brought down. Reads the debris pool, what it drops, and the frame.
+// Usage: npx tsx src/perf/zz-hits.ts <port> <label> <seconds of fire> <out dir>
+const [PORT, LABEL, SECS, OUT] = process.argv.slice(2) as [string, string, string, string];
+const SETUP = `(() => { const L = window.__lions, s = L.sim, st = s.state, F = 65536, W = s.width, H = s.height, r = L.renderer;
+  const lavi = s.unitTypes.findIndex((t) => t.id === 'mbt_lavi'), rifles = s.unitTypes.findIndex((t) => t.id === 'sarim_rifles');
+  for (const u of [...L.units(0), ...L.units(1)]) s.debugKill(u.id);
+  const S = s.structures, mask = s.blockedVehicleMask || s.blocked, houses = [];
+  for (let i = 0; i < s.structureCount; i++) { const t = s.structureTypes[s.stTypeIdx[i]]; if (s.stAlive[i] && t.garrison !== 0 && t.garrisonCapacity !== 0 && !t.lowProfile) houses.push({ i, id: t.id, x: S.cx[i] / F, y: S.cy[i] / F, cap: t.garrisonCapacity ?? t.garrison }); }
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  let best = null; for (const h of houses) { const near = houses.filter((o) => o !== h).sort((a, b) => d(a, h) - d(b, h)).slice(0, 3); if (near.length < 3) continue; const spread = d(near[2], h); if (!best || spread < best.spread) best = { spread, set: [h, ...near] }; }
+  if (!best) return { error: 'no four houses', houses };
+  const c = { x: best.set.reduce((a, h) => a + h.x, 0) / 4, y: best.set.reduce((a, h) => a + h.y, 0) / 4 };
+  const taken = new Set(), free = (x, y) => x > 1 && y > 1 && x < W - 1 && y < H - 1 && !mask[y * W + x] && !s.blocked[y * W + x];
+  const tile = (h, want, clear) => { let b = null; for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { if (!free(x, y) || taken.has(y * W + x)) continue; const o = { x: x + 0.5, y: y + 0.5 }, e = Math.abs(d(o, h) - want);
+      if (clear) { let ok = true; const n = 24; for (let k = 0; k < n && ok; k++) { const px = o.x + (h.x - o.x) * k / n, py = o.y + (h.y - o.y) * k / n; const ti = Math.floor(py) * W + Math.floor(px); if (s.blocked[ti] && s.structureOfTile && s.structureOfTile[ti] !== h.i) ok = false; } if (!ok) continue; }
+      if (!b || e < b.e) b = { e, x, y }; } taken.add(b.y * W + b.x); return b; };
+  const ids = { lavis: [], crews: [] };
+  for (const h of best.set) { const t = tile(h, 2, false); const id = s.spawn(rifles, 1, t.x * F + F / 2, t.y * F + F / 2); ids.crews.push(id); s.queueCommand({ kind: 'garrison', ids: [id], structure: h.i }); }
+  window.__hit = { ids, houses: best.set, F, tile, lavi, c };
+  r.camera.x = c.x + 0.5; r.camera.y = c.y + 0.5; r.camera.zoom = 1;
+  return { houses: best.set, c, spread: best.spread }; })()`;
+const TANKS = `(() => { const L = window.__lions, s = L.sim, H = window.__hit, F = H.F, g = s.garrisonedIn || s.state.garrisonedIn;
+  const inside = H.ids.crews.map((i) => g[i]);
+  for (const h of H.houses) { const t = H.tile(h, 5, true); const id = s.spawn(H.lavi, 0, t.x * F + F / 2, t.y * F + F / 2, 0); H.ids.lavis.push(id); }
+  const R = { t: [], work: [], asked: 0, placed: 0, hits: {}, shots: 0, fell: 0, bySpawn: [] }; window.__h = R;
+  const hp0 = s.hp.slice(), st0 = s.stHp.slice(); H.keep = new Set(H.houses.map((h) => h.i));
+  const tick = s.tick.bind(s);
+  s.tick = (...a) => { for (const id of [...H.ids.lavis, ...H.ids.crews]) { s.hp[id] = hp0[id]; if (s.suppression) s.suppression[id] = 0; if (s.morale0) s.morale[id] = s.morale0; } for (const i of H.keep) s.stHp[i] = st0[i];
+    const ev = tick(...a); if (ev) for (const e of ev) { if (e.kind === 'fire' && H.ids.lavis.includes(e.shooter)) R.shots++; if (e.kind === 'structureHit') { const k = String(e.weaponId ?? '?'); R.hits[k] = (R.hits[k] || 0) + 1; } if (e.kind === 'structureDestroyed') R.fell++; } return ev; };
+  const pool = L.renderer.debris, sp = pool.spawn.bind(pool);
+  pool.spawn = (plans, ...a) => { const n = sp(plans, ...a); R.asked += plans.length; R.placed += n; R.bySpawn.push([s.tickCount, plans.length, n]); return n; };
+  const fr = L.renderer.frame.bind(L.renderer); L.renderer.__frame = fr; L.renderer.frame = (...a) => { const t0 = performance.now(); fr(...a); R.work.push(performance.now() - t0); };
+  let last = 0; const loop = (ts) => { if (last) R.t.push(ts - last); last = ts; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+  return { inside, lavis: H.ids.lavis.map((i) => [s.state.posX[i] / F, s.state.posY[i] / F]) }; })()`;
+const READ = `(() => { const L = window.__lions, R = window.__h, s = L.sim, H = window.__hit, q = (a, p) => { const b = [...a].sort((x, y) => x - y); return b.length ? +b[Math.min(b.length - 1, Math.floor(p * b.length))].toFixed(2) : null; };
+  const o = { tick: s.tickCount, live: L.renderer.debris.liveCount, used: L.renderer.debris.shapes.map((x) => x.used), asked: R.asked, placed: R.placed, dropped: R.asked - R.placed, shots: R.shots, hits: R.hits, fell: R.fell, aliveL: H.ids.lavis.filter((i) => s.state.alive[i]).length, aliveC: H.ids.crews.filter((i) => s.state.alive[i]).length, frameP50: q(R.t, 0.5), frameP95: q(R.t, 0.95), frameMax: q(R.t, 1), workP50: q(R.work, 0.5), workP95: q(R.work, 0.95), workMax: q(R.work, 1) };
+  R.asked = R.placed = R.shots = 0; R.hits = {}; R.t = []; R.work = []; return o; })()`;
+/** The whole frame, GPU included: drawn at zero elapsed time and drained with a one-pixel read, the debris layer on and off in turn. */
+const SYNCED = `(async () => { const L = window.__lions, r = L.renderer, gl = r.renderer.getContext(), info = r.renderer.info, px = new Uint8Array(4); const out = { on: [], off: [], calls: {}, tris: {} };
+  const one = () => { info.autoReset = false; info.reset(); const t0 = performance.now(); r.__frame(1, 0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const ms = performance.now() - t0; const c = [info.render.calls, info.render.triangles]; info.autoReset = true; return [ms, c]; };
+  for (let k = 0; k < 80; k++) for (const on of k % 2 ? [true, false] : [false, true]) { r.setDebugLayerVisible('debris', on); one(); const [ms, c] = one(); if (k >= 10) out[on ? 'on' : 'off'].push(ms); out.calls[on] = c[0]; out.tris[on] = c[1]; }
+  r.setDebugLayerVisible('debris', true); const q = (a, p) => +a.sort((x, y) => x - y)[Math.floor(p * a.length)].toFixed(2); return { on: [q(out.on, 0.5), q(out.on, 0.95)], off: [q(out.off, 0.5), q(out.off, 0.95)], calls: out.calls, tris: out.tris }; })()`;
+const root = process.cwd().replace(/\/tools$/, '');
+const dev = await ensureDevServer(Number(PORT), root, 'zz-hits'); if (dev === null) throw new Error('port already serving');
+const b = await chromium.launch({ headless: true, args: gpuLaunchArgs('metal') });
+try {
+  const context = await b.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  await context.addInitScript(musicOffInitScript({}, { quality: 'high' })); await context.addInitScript('window.__name = (f) => f;');
+  const page = await context.newPage(); const errs: string[] = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });
+  await page.goto(`http://localhost:${PORT}/?sandbox=beit_sahwan_outskirts`, { waitUntil: 'load', timeout: 120_000 });
+  await page.waitForFunction(() => typeof (window as unknown as { __lions?: unknown }).__lions !== 'undefined', null, { timeout: 180_000 });
+  await page.waitForTimeout(4000); console.log(LABEL, 'setup', JSON.stringify(await page.evaluate(SETUP))); await page.waitForTimeout(8000);
+  console.log(LABEL, 'tanks', JSON.stringify(await page.evaluate(TANKS)));
+  await page.waitForTimeout(3000); await page.evaluate(READ);
+  for (let t = 0; t < Number(SECS); t += 10) { await page.waitForTimeout(10_000); console.log(LABEL, 't' + (t + 10), JSON.stringify(await page.evaluate(READ))); if (t === 0) await page.screenshot({ path: `${OUT}/${LABEL}-10s.png` }); }
+  await page.screenshot({ path: `${OUT}/${LABEL}-full.png` });
+  console.log(LABEL, 'synced', JSON.stringify(await page.evaluate(SYNCED))); await page.waitForTimeout(500); await page.evaluate(READ);
+  await page.evaluate(`(() => { const H = window.__hit, i = H.houses[0].i; H.keep.delete(i); window.__h.bySpawn = []; window.__lions.sim.debugDestroyStructure(i); })()`);
+  await page.waitForTimeout(900); await page.screenshot({ path: `${OUT}/${LABEL}-collapse.png` }); await page.waitForTimeout(4000);
+  console.log(LABEL, 'collapse', JSON.stringify(await page.evaluate(READ)), JSON.stringify(await page.evaluate('window.__h.bySpawn.slice(0, 12)')));
+  const gpu = await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2')!; const e = g.getExtension('WEBGL_debug_renderer_info')!; return g.getParameter(e.UNMASKED_RENDERER_WEBGL) as string; });
+  console.log(LABEL, 'gpu', gpu, 'errs', JSON.stringify(errs.slice(0, 5)));
+} finally { await b.close(); stopDevServer(dev, 'zz-hits'); }
+process.exit(0);
