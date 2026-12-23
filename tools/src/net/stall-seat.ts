@@ -71,7 +71,7 @@ export interface Cell {
   hitchMs: number;
   /** Both directions held at match minute 3, ms; 0 for none. */
   outageMs: number;
-  /** `&catchup=`: the budget while the room is stalled behind this seat; null: the shipped 12 ms. */
+  /** `&catchup=`: the budget while the room is stalled behind this seat; null: no seam, the build's own (12 ms before GH-3080's fix, the replay's 100 ms batch after it). */
   catchupMs: number | null;
 }
 

@@ -85,7 +85,9 @@ export interface MeasureArgs {
   /** The reloading page's CPU throttles (1: none), ascending, unique: a room for each, at each tick count. */
   throttles: number[];
   /** GH-3080: the catch-up budget the reloading page spends while the room waits on its replay, through the app's DEV seam
-   *  (`&catchup=<ms>`, 13-100); null: the shipped budget (12 ms, no seam). A room for each, at each tick count and throttle. */
+   *  (`&catchup=<ms>`, 13-100); null (`12`): no seam, the build's own behaviour -- before GH-3080's fix the 12 ms batch drawn
+   *  every frame, after it the replay's 100 ms batch drawn twice a second. Since the fix every seam value skips draws too, so
+   *  compare builds by their branch, never one `--catchup` value across the fix. A room for each, at each tick count and throttle. */
   catchups: (number | null)[];
   /** The relay rooms' clock period in ms. */
   tickMs: number;
@@ -141,7 +143,7 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       throttles = parts.map(Number).sort((a, b) => a - b);
     } else if (name === '--catchup') {
       const parts = value.split(',');
-      if (!parts.every((p) => /^\d+$/.test(p) && Number(p) >= 12 && Number(p) <= 100)) return { error: `--catchup is a comma-separated list of whole ms 12-100 (12: the shipped budget), got "${value}"` };
+      if (!parts.every((p) => /^\d+$/.test(p) && Number(p) >= 12 && Number(p) <= 100)) return { error: `--catchup is a comma-separated list of whole ms 12-100 (12: no seam, the build's own), got "${value}"` };
       if (new Set(parts).size !== parts.length) return { error: '--catchup entries must be distinct' };
       catchups = parts.map(Number).sort((a, b) => a - b).map((n) => (n === 12 ? null : n));
     } else if (name === '--tick-ms') {
@@ -241,7 +243,7 @@ export interface RoomResult {
   ticks: number;
   /** The reloading page's CPU throttle. */
   throttle: number;
-  /** The catch-up budget through the DEV seam, ms; null: the shipped one. */
+  /** The catch-up budget through the DEV seam, ms; null: no seam, the build's own behaviour. */
   catchup: number | null;
   /** The room's own stall from the drop to live, charged to seat 1 (GH-2958 part 2): `gone` while its socket was closed
    *  (the boot), `behind` after its hello (the replay); and its longest single stall. Null when not read. */
