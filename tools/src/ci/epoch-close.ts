@@ -310,7 +310,7 @@ export async function closeEpoch(o: Options, io: Io): Promise<{ wrote: boolean; 
 // ---- the real Io --------------------------------------------------------------------------------------------------------------------
 
 function realIo(): Io {
-  const abs = (rel: string): string => path.join(ROOT, rel);
+  const abs = (rel: string): string => path.resolve(ROOT, rel); // an absolute --playtest-log stays itself
   const sh = (cmd: string, args: string[]): { status: number; out: string } => {
     const r = spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, NODE_OPTIONS: process.env.NODE_OPTIONS ?? '--max-old-space-size=8192' } });
     return { status: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
