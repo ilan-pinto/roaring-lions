@@ -231,6 +231,7 @@ import {
   HIT_STANDOFF_TILES,
   hitFace,
   masonryKeyFor,
+  facePuffLayer,
   masonryKeysFor,
 } from './units/building-hit';
 import { tileBaseToneHex } from './terrain/ground';
@@ -309,11 +310,15 @@ import {
 } from './blast-spec';
 import {
   classBlastRecipe,
+  wallBurstRecipe,
   drawsClassBlast,
   munitionForSupport,
   munitionForWeapon,
   munitionRow,
   munitionScorchTiles,
+  structureHitScale,
+  structureHitStepOf,
+  MUNITIONS,
   ragdollPushForKill,
   LATCH_PLACED_CHARGE,
   SUPPORT_LATCH,
@@ -2687,6 +2692,10 @@ export class ThreeRenderer implements Renderer {
    *  them (the event names no weapon). The `pendingCharges` pattern. */
   private readonly pendingStructShots: {
     shooter: number; structure: number; resolveTick: number; munition: Munition; indirect?: boolean;
+    /** GH-3088: how big the face dust is against the warhead's (`structureHitScale`); absent is 1. */
+    dustMul?: number;
+    /** GH-3088: the fewest ticks between two bursts at the building, for a step that sets one (`burst_min_ticks`). */
+    minTicks?: number;
     /** GH-1957: a missile-kind round's fire tick: its hit is matched on any tick from it on (`takeStructShot`). */
     missileFireTick?: number;
   }[] = [];
@@ -2700,6 +2709,29 @@ export class ThreeRenderer implements Renderer {
   private rubbleShowcasePending = false;
   /** GH-1197 P3: the last tick a building threw a hit-face burst (`HIT_BURST_MIN_TICKS`). */
   private readonly structHitBurstTick = new Map<number, number>();
+  /** GH-3088: the last tick a round of a no-burst step (small arms, an MG) was fired at each building, so its hit is drawn
+   *  at the face it struck and not at the building's centre. A round that is not here (a strike's splash, a stray) keeps
+   *  the centre puff. One entry a building, written on every such shot: it allocates nothing. */
+  private readonly structPuffShotTick = new Map<number, number>();
+  /** GH-3088: the face puff of a small-arms (or held-back) hit, behind the same fog gate as a burst. */
+  private structFacePuff(structure: number, by: number, tick: number): void {
+    const row = MUNITIONS.structure_hits.steps.small_arms.puff;
+    if (row === undefined) return;
+    if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
+    const at = this.structHitPoint(structure, by, tick);
+    this.spawnFacePuff(at.px, at.hitY, at.py, at.groundY, Math.atan2(at.face.ny, at.face.nx), row);
+  }
+  /**
+   * GH-3088: the dust a small-arms round raises at the wall: a soft flipbook puff (`facePuffLayer`) off the face, along its
+   * normal; the flat sprite (a hard-edged disc, "a coin" at zoom 2.5) only where the flipbook is not ready.
+   */
+  private spawnFacePuff(px: number, hitY: number, pz: number, groundY: number, dirRad: number, row: { radius_px: number; life_frames: number }): void {
+    if (this.flipbook.ready) {
+      this.flipbook.spawnRecipe([facePuffLayer(row)], px, hitY, pz, 0, dirRad, groundY);
+      return;
+    }
+    this.spawnFlatFx(px, pz, this.opts.nearMissColor, row.radius_px, row.life_frames, hitY - groundY);
+  }
   /** Presentation sim time at the last `updateFx`, null before the first. */
   /** Presentation sim time at the last `frame()`, null before the first. */
   private lastFrameSimMs: number | null = null;
@@ -7467,13 +7499,27 @@ export class ThreeRenderer implements Renderer {
           // A tick far behind the live edge: the building's damage above is
           // kept, the dust it threw is not.
         } else if (!isGrindingHit(this.sim, e.by, hitStruct)) {
-          this.spawnFlatFx(
-            fx.toNumber(this.sim.structures.cx[hitStruct]),
-            fx.toNumber(this.sim.structures.cy[hitStruct]),
-            this.opts.nearMissColor,
-            9,
-            12
-          );
+          // GH-3088: a small-arms or MG round (`structure_hits.small_arms`) puffs at the face it struck, at the height it
+          // struck; any other unmatched hit (a strike's splash, an indirect round's) keeps today's puff at the centre.
+          const fired = this.structPuffShotTick.get(e.by * 65536 + hitStruct);
+          if (fired !== undefined && e.tick - fired <= 40) {
+            // GH-3088: the puff comes with the ROUND, on the frame clock, like every other impact: it rides the streak
+            // that is flying at this building. With none in flight (a catch-up, a round never drawn) it comes now.
+            const hs = hitStruct;
+            const by = e.by;
+            const tick = e.tick;
+            const streak = this.quiet ? -1 : claimLandingBolt(this.bolts, by, hs);
+            if (streak >= 0) this.bolts[streak].onLand = () => this.structFacePuff(hs, by, tick);
+            else this.structFacePuff(hs, by, tick);
+          } else {
+            this.spawnFlatFx(
+              fx.toNumber(this.sim.structures.cx[hitStruct]),
+              fx.toNumber(this.sim.structures.cy[hitStruct]),
+              this.opts.nearMissColor,
+              9,
+              12
+            );
+          }
         } else if (e.tick - (this.structPuffTick.get(hitStruct) ?? -99) >= 4) {
           // A blade lands a hit every tick; one puff in four is plenty, and it
           // is counted per structure so two dozers do not double the dust.
@@ -7713,14 +7759,28 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-1197 P3: an explosive direct-fire round at a building is matched to the hit that resolves it, which throws
     // masonry from the hit face. Registered whatever the fog: the hit decides what is drawn.
-    if (atStruct && wp !== undefined && HIT_FACE_CLASSES.has(cls)) {
+    // GH-3088: how big the burst is comes from the weapon's step (`structure_hits` in `munitions.json`): a round the class
+    // table maps keeps its own size, one it does not (a 30 mm cannon, a Kornet, an RPG-7) takes the direct_he row scaled by
+    // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
+    const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
+    if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
+      if (this.structPuffShotTick.size > 512) for (const [k, t] of this.structPuffShotTick) if (e.tick - t > 40) this.structPuffShotTick.delete(k);
+      this.structPuffShotTick.set(e.shooter * 65536 + (e.structure as number), e.tick);
+    }
+    if (atStruct && wp !== undefined && hitStep !== null && hitStep.burst && HIT_FACE_CLASSES.has(cls)) {
       const direct = munitionRow('direct_he');
       const missile = shellKind === 'missile';
+      const k = structureHitScale(hitStep);
+      const mapped = weaponMunition(wp);
       this.pendingStructShots.push({
         shooter: e.shooter,
         structure: e.structure as number,
         resolveTick: missile ? missileResolveTick(cls, this.structAimDistance(e.structure as number, e.shooter), e.tick) : e.tick,
-        munition: weaponMunition(wp) ?? { cls: 'direct_he', splash: direct.reference_splash_tiles },
+        // The warhead step (k 1) keeps a mapped round's own class row; a lighter step draws the direct_he row at its scale
+        // whether or not the table maps the round (a 40 mm grenade is mapped, and still a 0.03 kg-class burst).
+        munition: k !== 1 || mapped === null ? { cls: 'direct_he', splash: direct.reference_splash_tiles * k } : mapped,
+        ...(k !== 1 ? { dustMul: k } : {}),
+        ...(hitStep.burst_min_ticks !== undefined ? { minTicks: hitStep.burst_min_ticks } : {}),
         ...(missile ? { missileFireTick: e.tick } : {}),
       });
       if (this.pendingStructShots.length > 64) this.pendingStructShots.shift();
@@ -7959,6 +8019,11 @@ export class ThreeRenderer implements Renderer {
           if (tagStrike) {
             b.shooter = e.shooter;
             b.target = e.target;
+          }
+          // GH-3088: a streak fired at a building remembers who and which, so its hit's puff rides it to the wall.
+          if (atStruct && isDirectFireShell(shellKind)) {
+            b.latchShooter = e.shooter;
+            b.structure = e.structure as number;
           }
           this.bolts.push(b);
         }
@@ -14785,9 +14850,14 @@ export class ThreeRenderer implements Renderer {
       cut();
       if (this.quiet) return;
       if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
-      if (tick - (this.structHitBurstTick.get(structure) ?? -1e9) < HIT_BURST_MIN_TICKS) return;
-      this.structHitBurstTick.set(structure, tick);
-      this.spawnBuildingHitFx(structure, by, shot.munition, tick);
+      // One clock per step (a 30 mm burst never holds back a tank round), and a hit the clock holds back still puffs.
+      const clock = shot.minTicks !== undefined ? structure + 1_000_000 : structure;
+      if (tick - (this.structHitBurstTick.get(clock) ?? -1e9) < (shot.minTicks ?? HIT_BURST_MIN_TICKS)) {
+        if (shot.minTicks !== undefined) this.structFacePuff(structure, by, tick);
+        return;
+      }
+      this.structHitBurstTick.set(clock, tick);
+      this.spawnBuildingHitFx(structure, by, shot.munition, tick, shot.dustMul ?? 1);
     };
     // GH-1930 (the lead, 1 Dec: "tie to arrival"): a direct round's hole, dust and bricks wait for the bolt to reach the
     // wall, on the frame clock (`shellHasLanded`). With no bolt in flight (a catch-up, a round never drawn) they come now,
@@ -15005,23 +15075,32 @@ export class ThreeRenderer implements Renderer {
    * the wall, in the building's own ramp with a quarter charred; and the masonry dust (`building_hit_dust`) at the
    * face. Never at the centroid. Returns the pieces placed.
    */
-  private spawnBuildingHitFx(structure: number, shooter: number, m: Munition, tick: number): number {
+  private spawnBuildingHitFx(structure: number, shooter: number, m: Munition, tick: number, dustMul = 1): number {
     const { face, px, py, groundY, hitY, type } = this.structHitPoint(structure, shooter, tick);
     const dirRad = Math.atan2(face.ny, face.nx);
     // The dust, at the face, drifting out along its normal.
     const em = this.emitterLibrary.byName(BUILDING_HIT_DUST_EMITTER_ID);
+    const row = munitionRow(m.cls);
+    // GH-3088: a round that bursts on the wall (the tank gun's `wall_burst`) is a flash and a ball outside the face, with a
+    // light pulse and a wider face dust, not only pieces. Presentation only: the fireball's size is the class row's own.
+    const wb = row.wall_burst;
+    const dust = dustMul * (wb?.dust_mul ?? 1);
     const recipe = this.flipbookRecipeOf(em);
-    if (recipe) this.flipbook.spawnRecipe(recipe, px, hitY, py, 0, dirRad, groundY);
+    if (recipe) this.flipbook.spawnRecipe(recipe, px, hitY, py, 0, dirRad, groundY, dust);
     else if (em && this.particleSystem) {
       const prio = em.budget_priority ?? 6;
       for (const layer of em.particles) {
-        this.particleSystem.spawn(layer, px, py, dirRad / (Math.PI * 2), 1, prio, fxLayerIndex(em.layer, layer.additive ?? false));
+        this.particleSystem.spawn(layer, px, py, dirRad / (Math.PI * 2), dust, prio, fxLayerIndex(em.layer, layer.additive ?? false));
       }
+    }
+    if (wb !== undefined && this.flipbook.ready) {
+      this.flipbook.spawnRecipe(wallBurstRecipe(row, m.splash), px, hitY, py, 0, dirRad, groundY);
+      const light = munitionLightSpec(row, m.splash);
+      if (light) this.flashLights.spawn(px, py, hitY, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const row = munitionRow(m.cls);
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles);
+    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = masonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];
@@ -15029,7 +15108,7 @@ export class ThreeRenderer implements Renderer {
     // A per-hit salt, so two hits on one face do not throw the identical spray; still a function of sim data.
     const salt = (tick % 4096) * 64;
     // GH-1930: a class with a `breach` row (the tank gun) throws `back` pieces off the hit face and `away` pieces out
-    // through the far face, the hit point mirrored through the centroid, along the inward normal (explosion-physics
+    // inward from the far side (GH-3088: 22 back, none inward: a front-wall burst blows its masonry back and the inward pieces would stop inside, physics-reviewer), the hit point mirrored through the centroid, along the inward normal (explosion-physics
     // section 7.3: a front face spalls back, a breach drives bricks through). Every other class: all `n` back (ruling Q3).
     const breach = row.breach;
     const back = breach ? breach.back : n;
@@ -15728,7 +15807,9 @@ export class ThreeRenderer implements Renderer {
       : groundY + (this.drawnBuildingSize(s)?.y ?? type.heightPx * WORLD_Y_PER_LIFT_PIXEL);
     const tiles = (maxX - minX + 1) * (maxY - minY + 1);
     const chunks = planCollapseChunks(s, minX, minY, maxX, maxY, hitFrom, radius, collapseChunkCount(tiles, type.perTile));
-    return pool.spawn(...this.collapsePlans(chunks, roofY, type.color, fly));
+    const [plans, colors] = this.collapsePlans(chunks, roofY, type.color, fly);
+    // GH-3088: a falling house always gets its pieces: with the pool full it takes the oldest ones (`DebrisPool.spawn`).
+    return pool.spawn(plans, colors, undefined, 'masonry', true);
   }
 
   /** The pool's plans and colours for planned collapse chunks launched from `roofY`, in the masonry of `colorKey`. */

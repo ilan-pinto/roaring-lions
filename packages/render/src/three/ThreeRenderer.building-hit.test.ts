@@ -5,7 +5,10 @@
  * Harness: the faked `WebGLRenderer` of `ThreeRenderer.versus-leaks.test.ts` (fog starts all-unseen and nothing
  * calls `frame()`, so a tile is in sight only where a test writes 2 into the fog grid).
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { planDebris } from './units/debris-flight';
+import { MUNITIONS } from './munitions';
 import { Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
@@ -71,7 +74,15 @@ function shooter(id: string, weapon: Record<string, unknown>): UnitTypeJson {
 }
 /** An explosive direct-fire round the munitions table does not map (so direct_he at its reference S), and a rifle squad.
  *  GH-1930: this was `gun_120`, which now maps to its own `tank_gun` class (the block at the end of this file). */
-const TANK = shooter('t_tank', { id: 'cannon_30', type: 'autocannon', penetration: 120 });
+const TANK = shooter('t_tank', { id: 't_warhead_round', type: 'autocannon', penetration: 120 });
+/** GH-3088: `munitions.json`'s `structure_hits.weapons` puts every shipped weapon on a step, and a weapon the table does not know throws
+ *  no burst, so the fixture's round is put on the `warhead` step for this file (the step the old "unmapped round" meant). */
+beforeAll(() => {
+  (MUNITIONS.structure_hits.weapons as Record<string, string>)['t_warhead_round'] = 'warhead';
+});
+afterAll(() => {
+  delete (MUNITIONS.structure_hits.weapons as Record<string, string>)['t_warhead_round'];
+});
 /** `mbt_lavi`'s `gun_120`, mapped to `tank_gun` (GH-1930). */
 const LAVI = shooter('t_lavi', { id: 'gun_120', type: 'apfsds', penetration: 700 });
 const RIFLES = shooter('t_rifles', { id: 'rifles', type: 'small_arms', penetration: 8 });
@@ -83,8 +94,12 @@ interface Priv {
   fog: Uint8Array;
   pendingStructShots: unknown[];
   spawnFlatFx(...args: unknown[]): void;
-  flipbook: { spawnRecipe(...args: unknown[]): number };
+  spawnFacePuff(...args: unknown[]): void;
+  flashLights: { spawn(...args: unknown[]): void };
+  flipbook: { ready: boolean; spawnRecipe(...args: unknown[]): number };
   particleSystem: { spawn(...args: unknown[]): void } | null;
+  spawnCollapseDebris(structure: number, fly: boolean): number;
+  bolts: unknown[];
 }
 
 /** A 2x2 house at tiles (20..21, 20..21), colour limestone.3, and a side-1 shooter EAST of it at (27.5, 20.5). */
@@ -114,6 +129,11 @@ function centroidPuffs(spy: { mock: { calls: unknown[][] } }): number {
   return spy.mock.calls.filter((c) => c[0] === 21 && c[1] === 21).length;
 }
 
+/** The `spawnFacePuff` calls at the east face (x = 22 plus the standoff) with the small-arms row (9 px, 30 frames). */
+function faceDraws(spy: { mock: { calls: unknown[][] } }): unknown[][] {
+  return spy.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && (c[5] as { radius_px: number }).radius_px === 9 && (c[5] as { life_frames: number }).life_frames === 30);
+}
+
 function hit(shooterId: number, house: number, tick = 5): SimEvent {
   return { kind: 'structureHit', tick, structure: house, by: shooterId, damage: fx.from(100), hpLeft: fx.from(1000) } as SimEvent;
 }
@@ -131,7 +151,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
   it("an unmapped direct round on the house's east face: direct_he's 12 + 8 pieces, no centroid puff", () => {
     const { r, p, shooter: s, house } = world(TANK);
     const puff = vi.spyOn(p, 'spawnFlatFx');
-    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    r.onEvents([fireAt(s, house, 't_warhead_round'), hit(s, house)]);
     landBolts(r);
     expect(p.debris!.liveCount).toBe(20);
     expect(centroidPuffs(puff)).toBe(0);
@@ -141,7 +161,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
 
   it('throws them back toward the shooter: mean velocity . (shooter - centre) > 0, every piece from the east face', () => {
     const { r, p, shooter: s, house } = world(TANK);
-    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    r.onEvents([fireAt(s, house, 't_warhead_round'), hit(s, house)]);
     landBolts(r);
     const toShooter = [27.5 - 21, 20.5 - 21];
     let dot = 0;
@@ -166,7 +186,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
 
   it("in the house's own ramp: limestone.3, .4, .5 and a quarter gunmetal.2", () => {
     const { r, p, shooter: s, house } = world(TANK);
-    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    r.onEvents([fireAt(s, house, 't_warhead_round'), hit(s, house)]);
     landBolts(r);
     const allowed = ['limestone.3', 'limestone.4', 'limestone.5', 'gunmetal.2'];
     const seen = new Set<string>();
@@ -185,7 +205,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
   it('throws its masonry dust at the face, not the centroid', () => {
     const { r, p, shooter: s, house } = world(TANK);
     const dust = vi.spyOn(p.particleSystem!, 'spawn');
-    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    r.onEvents([fireAt(s, house, 't_warhead_round'), hit(s, house)]);
     landBolts(r);
     const atFace = dust.mock.calls.filter((c) => Math.abs((c[1] as number) - 22.05) < 1e-4);
     expect(atFace.length).toBeGreaterThan(0);
@@ -193,14 +213,35 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
     r.dispose();
   });
 
-  it('a rifle hit keeps the centroid puff and throws nothing new', () => {
+  it('a rifle hit puffs at the face it struck (GH-3088), throws nothing, and leaves no centroid puff', () => {
     const { r, p, shooter: s, house } = world(RIFLES);
     const puff = vi.spyOn(p, 'spawnFlatFx');
+    const face = vi.spyOn(p, 'spawnFacePuff');
     r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
     landBolts(r);
-    expect(centroidPuffs(puff)).toBe(1);
+    expect(centroidPuffs(puff)).toBe(0);
+    // The east face is x = 22 plus the 0.05 standoff; the row is `structure_hits.steps.small_arms.puff` (9 px, 30 frames); lifted up the wall.
+    const atFace = faceDraws(face);
+    expect(atFace).toHaveLength(1);
+    expect((atFace[0][1] as number) - (atFace[0][3] as number)).toBeGreaterThan(0);
     expect(p.debris!.liveCount).toBe(0);
     r.dispose();
+  });
+
+  it('a rifle hit with the flipbook ready is a soft smoke layer, not the flat disc; with it not ready, the flat sprite remains (GH-3088)', () => {
+    for (const ready of [true, false]) {
+      const { r, p, shooter: s, house } = world(RIFLES);
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(ready);
+      const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+      const flat = vi.spyOn(p, 'spawnFlatFx');
+      r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
+      landBolts(r);
+      const dust = recipe.mock.calls.filter((c) => Math.abs((c[1] as number) - 22.05) < 1e-4 && (c[0] as { type: string }[])[0].type === 'smoke' && (c[0] as unknown[]).length === 1);
+      const disc = flat.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && c[3] === 9 && c[4] === 30);
+      expect(dust).toHaveLength(ready ? 1 : 0);
+      expect(disc).toHaveLength(ready ? 0 : 1);
+      r.dispose();
+    }
   });
 
   it('a hit with no round in flight (a stray splash) keeps the centroid puff', () => {
@@ -214,7 +255,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
 
   it('two rounds on one tick throw one burst (at most one a building per 4 ticks)', () => {
     const { r, p, shooter: s, house } = world(TANK);
-    r.onEvents([fireAt(s, house, 'cannon_30'), fireAt(s, house, 'cannon_30'), hit(s, house), hit(s, house)]);
+    r.onEvents([fireAt(s, house, 't_warhead_round'), fireAt(s, house, 't_warhead_round'), hit(s, house), hit(s, house)]);
     landBolts(r);
     expect(p.debris!.liveCount).toBe(20);
     r.dispose();
@@ -226,7 +267,7 @@ describe('a hostile hit in versus fog draws nothing (versus-leaks style)', () =>
     const { r, p, shooter: s, house } = world(TANK, room);
     if (reveal) p.fog[20 * W + 21] = 2;
     const puff = vi.spyOn(p, 'spawnFlatFx');
-    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    r.onEvents([fireAt(s, house, 't_warhead_round'), hit(s, house)]);
     landBolts(r);
     const n = p.debris!.liveCount + centroidPuffs(puff);
     r.dispose();
@@ -263,7 +304,7 @@ describe('a missile fired at a building throws no ground debris on landing (its 
   });
 });
 
-describe('a tank round on a building breaches it: 4 pieces back off the hit face, 6 out through the far face (GH-1930)', () => {
+describe('a tank round on a building breaches it: all 22 pieces back off the hit face (GH-1930, GH-3088)', () => {
   /** Every live piece: its start x and its velocity . (shooter - centre). */
   function pieces(p: Priv): Array<{ x: number; towardShooter: number }> {
     const toShooter = [27.5 - 21, 20.5 - 21];
@@ -278,19 +319,18 @@ describe('a tank round on a building breaches it: 4 pieces back off the hit face
     return out;
   }
 
-  it('10 pieces: 4 from the east (hit) face thrown back toward the shooter, 6 from the west face thrown away from it', () => {
+  it('22 pieces, all from the east (hit) face thrown back toward the shooter, none from the far face', () => {
     const { r, p, shooter: s, house } = world(LAVI);
     r.onEvents([fireAt(s, house, 'gun_120'), hit(s, house)]);
     landBolts(r);
     const all = pieces(p);
-    expect(all).toHaveLength(10);
+    expect(all).toHaveLength(22);
     const back = all.filter((q) => q.towardShooter > 0);
     const away = all.filter((q) => q.towardShooter < 0);
-    expect(back).toHaveLength(4);
-    expect(away).toHaveLength(6);
+    expect(back).toHaveLength(22);
+    expect(away).toHaveLength(0);
     // The hit face is x = 22 + the 0.05 standoff; the far face its mirror through the centre x = 21: 19.95.
     for (const q of back) expect(q.x).toBeCloseTo(22.05, 4);
-    for (const q of away) expect(q.x).toBeCloseTo(19.95, 4);
     r.dispose();
   });
 });
@@ -337,7 +377,7 @@ describe('a tank round that lands on the ground makes its class blast and crater
     const { r, p, shooter: s } = world(TANK);
     const blast = vi.spyOn(p as unknown as Ground, 'spawnClassBlast');
     const flat = vi.spyOn(p, 'spawnFlatFx');
-    r.onEvents([nearMiss(s, 'cannon_30', 12.5, 14.5)]);
+    r.onEvents([nearMiss(s, 't_warhead_round', 12.5, 14.5)]);
     expect(blast).not.toHaveBeenCalled();
     expect(flat).toHaveBeenCalledTimes(1);
     r.dispose();
@@ -351,7 +391,7 @@ describe('the blast waits for the round: a tank hit lands with its bolt, on the 
     spawnBuildingHitFx(...args: unknown[]): number;
   }
 
-  it('a house hit: no bricks, dust or hole until the bolt reaches the wall; then all 10 pieces', () => {
+  it('a house hit: no bricks, dust or hole until the bolt reaches the wall; then all 22 pieces', () => {
     const { r, p, shooter: s, house } = world(LAVI);
     const late = p as unknown as Late;
     const burst = vi.spyOn(late, 'spawnBuildingHitFx');
@@ -364,7 +404,7 @@ describe('the blast waits for the round: a tank hit lands with its bolt, on the 
     expect((p as unknown as { buildingHoles: Map<number, unknown> }).buildingHoles.has(house)).toBe(false);
     landBolts(r);
     expect(burst).toHaveBeenCalledTimes(1);
-    expect(p.debris!.liveCount).toBe(10);
+    expect(p.debris!.liveCount).toBe(22);
     r.dispose();
   });
 
@@ -390,5 +430,209 @@ describe('the blast waits for the round: a tank hit lands with its bolt, on the 
     expect(blast).toHaveBeenCalledTimes(1);
     expect(blast.mock.calls[0]!.slice(2, 4)).toEqual([20.25, 22.75]);
     r.dispose();
+  });
+});
+
+describe("a hit is drawn at its weapon's step (GH-3088): the tank round throws the most, an autocannon round the least", () => {
+  const AUTOCANNON = shooter('t_cannon', { id: 'cannon_30', type: 'autocannon', penetration: 120 });
+  function burst(type: UnitTypeJson, weaponId: string): { pieces: number; dustScale: number[]; dustCount: number } {
+    const { r, p, shooter: s, house } = world(type);
+    const fb = vi.spyOn(p.particleSystem!, 'spawn');
+    r.onEvents([fireAt(s, house, weaponId), hit(s, house)]);
+    landBolts(r);
+    const out = {
+      pieces: p.debris!.liveCount,
+      dustScale: fb.mock.calls.filter((c) => Math.abs((c[1] as number) - 22.05) < 1e-4).map((c) => c[4] as number),
+      dustCount: fb.mock.calls.length,
+    };
+    r.dispose();
+    return out;
+  }
+  it('a 30 mm round throws 1 clod and 1 chunk (cube root of 0.03 kg against 1.3 kg: 0.28 across, 0.08 of the pieces), a warhead 20, a 120 mm round 22', () => {
+    expect(burst(AUTOCANNON, 'cannon_30').pieces).toBe(2);
+    expect(burst(TANK, 't_warhead_round').pieces).toBe(20);
+    expect(burst(LAVI, 'gun_120').pieces).toBe(22);
+  });
+  it('a 40 mm grenade, which the class table maps, is on the light step too: it draws 2 pieces and small dust, not its class row\'s 16', () => {
+    const GL = shooter('t_gl', { id: 'gl_40', type: 'he', penetration: 20 });
+    const g = burst(GL, 'gl_40');
+    expect(g.dustScale.length).toBeGreaterThan(0);
+    expect(Math.max(...g.dustScale)).toBeLessThan(0.5);
+    expect(g.pieces).toBe(2);
+  });
+  it("its face dust is that much smaller: the warhead's at full magnitude, the 30 mm round's at 0.28", () => {
+    const small = burst(AUTOCANNON, 'cannon_30').dustScale;
+    const big = burst(TANK, 't_warhead_round').dustScale;
+    expect(small.length).toBeGreaterThan(0);
+    expect(small[0]).toBeCloseTo(0.2847, 3); // literal: cbrt(0.03 / 1.3)
+    expect(big[0]).toBe(1);
+  });
+  it("a 30 mm gun's bursts are at least 10 ticks apart at one building (a piece lies 90 s and the pool holds 1,024); a warhead's 4", () => {
+    const pieces = (type: UnitTypeJson, id: string, gap: number): number => {
+      const { r, p, shooter: s, house } = world(type);
+      r.onEvents([fireAt(s, house, id, 5), hit(s, house, 5)]);
+      landBolts(r);
+      r.onEvents([fireAt(s, house, id, 5 + gap), hit(s, house, 5 + gap)]);
+      landBolts(r);
+      const n = p.debris!.liveCount;
+      r.dispose();
+      return n;
+    };
+    expect(pieces(AUTOCANNON, 'cannon_30', 9)).toBe(2); // the second is held back
+    expect(pieces(AUTOCANNON, 'cannon_30', 10)).toBe(4);
+    expect(pieces(TANK, 't_warhead_round', 3)).toBe(20);
+    expect(pieces(TANK, 't_warhead_round', 4)).toBe(40);
+  });
+
+  it('a 30 mm hit the burst clock holds back still puffs at the face, and never holds back a warhead (one clock a step)', () => {
+    // One hull with both weapons, so the two rounds share a shooter and a house.
+    const both: UnitTypeJson = { ...AUTOCANNON, id: 't_both', weapons: [...AUTOCANNON.weapons!, ...TANK.weapons!] };
+    const { r, p, shooter: s, house } = world(both);
+    const face = vi.spyOn(p, 'spawnFacePuff');
+    r.onEvents([fireAt(s, house, 'cannon_30', 5), hit(s, house, 5)]);
+    landBolts(r);
+    expect(face.mock.calls).toHaveLength(0);
+    r.onEvents([fireAt(s, house, 'cannon_30', 7), hit(s, house, 7)]);
+    landBolts(r);
+    expect(faceDraws(face)).toHaveLength(1);
+    expect(p.debris!.liveCount).toBe(2);
+    // The warhead step's own clock: a round one tick after the autocannon's burst, on the SAME house, still throws its 20.
+    const before = p.debris!.liveCount;
+    r.onEvents([fireAt(s, house, 't_warhead_round', 8), hit(s, house, 8)]);
+    landBolts(r);
+    expect(p.debris!.liveCount - before).toBe(20);
+    r.dispose();
+  });
+
+  it("a rifle hit's face puff is behind the fog gate, and only a shooter that fired at the building gets one", () => {
+    const hidden = world(RIFLES, { versus: true, viewerSide: 0 });
+    const puffH = vi.spyOn(hidden.p, 'spawnFacePuff');
+    hidden.r.onEvents([fireAt(hidden.shooter, hidden.house, 'rifles'), hit(hidden.shooter, hidden.house)]);
+    expect(faceDraws(puffH)).toHaveLength(0);
+    hidden.r.dispose();
+    // Another shooter that never fired at the building: its hit keeps the centre puff, however recently a rifle fired.
+    const stray = world(RIFLES);
+    const other = stray.sim.spawn(0, 1, fx.from(27.5), fx.from(22.5));
+    const puffS = vi.spyOn(stray.p, 'spawnFlatFx');
+    const faceS = vi.spyOn(stray.p, 'spawnFacePuff');
+    stray.r.onEvents([fireAt(stray.shooter, stray.house, 'rifles', 5), hit(other, stray.house, 6)]);
+    expect(centroidPuffs(puffS)).toBe(1);
+    expect(faceS.mock.calls).toHaveLength(0);
+    stray.r.dispose();
+  });
+
+  it('a 30 mm chip also flies lower than a warhead\'s (the apex scales with the step, not only the count)', () => {
+    const rise = (type: UnitTypeJson, weaponId: string): number => {
+      const { r, p, shooter: s, house } = world(type);
+      const spawn = vi.spyOn(p.debris!, 'spawn');
+      r.onEvents([fireAt(s, house, weaponId), hit(s, house)]);
+      landBolts(r);
+      const plans = spawn.mock.calls.flatMap((c) => c[0] as unknown as { v0: number[] }[]);
+      r.dispose();
+      return Math.max(...plans.map((q) => q.v0[1]));
+    };
+    const warhead = rise(TANK, 't_warhead_round');
+    const cannon = rise(AUTOCANNON, 'cannon_30');
+    expect(warhead).toBeGreaterThan(0);
+    // Launch speed follows the apex, which the step scales by 0.2847; measured 0.339 with it, 0.635 without (the hashed
+    // spread differs between 2 pieces and 20, so the bound is loose on purpose).
+    expect(cannon / warhead).toBeLessThan(0.5);
+  });
+});
+
+describe('a falling house always gets its pieces, however full the pool is (GH-3088)', () => {
+  it('with every slot live, the collapse places all of its chunks over the oldest pieces; a hit still places none', () => {
+    const { r, p, house } = world(RIFLES);
+    const pool = p.debris!;
+    const cap = pool.quality.pool;
+    const plans = (n: number) =>
+      Array.from({ length: n }, (_, k) => planDebris(20, 1, 20, k, false, { clods: 0, chunks: 1, throwTiles: 1, apexTiles: 0.5 }, () => 0, { dirRad: 0, spreadRad: 0 }));
+    const colors = (n: number) => Array.from({ length: n }, () => new THREE.Color(0.5, 0.5, 0.5));
+    // Every slot live, dated sim 0 (a piece lies 90 s); the collapse is at sim 10 s.
+    pool.step(16, 0);
+    while (pool.spawn(plans(1), colors(1), 0) === 1);
+    expect(pool.liveCount).toBeGreaterThanOrEqual(cap);
+    pool.step(16, 10_000);
+    expect(pool.spawn(plans(5), colors(5), 10_000)).toBe(0);
+    const placed = p.spawnCollapseDebris(house, true);
+    expect(placed).toBeGreaterThanOrEqual(10);
+    expect(pool.liveCount).toBeGreaterThanOrEqual(cap);
+    r.dispose();
+  });
+});
+
+describe('a shell bursting on a wall is a flash and a ball outside it, a pulse of light and a wider dust (GH-3088)', () => {
+  /** The fire layers a world's flipbook was asked for, and the dust recipe's size multiplier, over one hit landed. */
+  function landed(type: UnitTypeJson, weapon: string): { fire: number; core: number; atX: number[]; light: number; dustMul: number; r: ThreeRenderer } {
+    const { r, p, shooter: s, house } = world(type);
+    vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+    const light = vi.spyOn(p.flashLights, 'spawn');
+    r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+    landBolts(r);
+    const layers = recipe.mock.calls.flatMap((c) => (c[0] as { type: string; duration_ms: number[] }[]).map((l) => ({ l, x: c[1] as number })));
+    const fire = layers.filter((q) => q.l.type === 'fire');
+    const dust = recipe.mock.calls.find((c) => (c[0] as { type: string }[])[0].type === 'smoke');
+    return {
+      fire: fire.length, core: fire.filter((q) => q.l.duration_ms[1] <= 60).length, atX: fire.map((q) => q.x), light: light.mock.calls.length,
+      dustMul: dust === undefined ? 0 : (dust[7] as number), r,
+    };
+  }
+
+  it('the 120 mm: a 240 ms fireball and a 50 ms core at the face (x = 22 plus the standoff), one light, dust 1.5 x a plain hit', () => {
+    const q = landed(LAVI, 'gun_120');
+    expect(q.fire).toBe(2);
+    expect(q.core).toBe(1);
+    for (const x of q.atX) expect(x).toBeCloseTo(22.05, 4);
+    expect(q.light).toBe(1);
+    expect(q.dustMul).toBe(1.5);
+    q.r.dispose();
+  });
+
+  it('nothing before the shell lands, and no fireball, light or wider dust for a 30 mm or a rifle', () => {
+    const early = world(LAVI);
+    vi.spyOn(early.p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const fire = vi.spyOn(early.p.flipbook, 'spawnRecipe');
+    early.r.onEvents([fireAt(early.shooter, early.house, 'gun_120'), hit(early.shooter, early.house)]);
+    expect(fire).not.toHaveBeenCalled();
+    early.r.dispose();
+    for (const [type, weapon] of [[shooter('t_cannon', { id: 'cannon_30', type: 'autocannon', penetration: 120 }), 'cannon_30'], [RIFLES, 'rifles']] as const) {
+      const q = landed(type, weapon);
+      expect(q.fire).toBe(0);
+      expect(q.light).toBe(0);
+      expect(q.dustMul).not.toBe(1.5);
+      q.r.dispose();
+    }
+  });
+});
+
+describe('a 30 mm hit throws its chips when the round arrives, not with the shot (GH-3088)', () => {
+  it('no pieces while the burst is in flight; its 2 chips when it lands', () => {
+    const { r, p, shooter: s, house } = world(shooter('t_cannon', { id: 'cannon_30', type: 'autocannon', penetration: 120 }));
+    r.onEvents([fireAt(s, house, 'cannon_30'), hit(s, house)]);
+    expect(p.debris!.liveCount).toBe(0);
+    landBolts(r);
+    expect(p.debris!.liveCount).toBe(2);
+    r.dispose();
+  });
+});
+
+describe('a rifle hit puffs when its round arrives, on the frame clock, not with the shot (GH-3088)', () => {
+  it('no puff while the streak is in flight; one at the face when it lands; at once with no streak drawn', () => {
+    const { r, p, shooter: s, house } = world(RIFLES);
+    const face = vi.spyOn(p, 'spawnFacePuff');
+    r.onEvents([fireAt(s, house, 'rifles'), hit(s, house)]);
+    expect(face.mock.calls).toHaveLength(0);
+    landBolts(r);
+    expect(faceDraws(face)).toHaveLength(1);
+    r.dispose();
+    // A catch-up has no streak to wait for: the hit still draws at once.
+    const quiet = world(RIFLES);
+    const faceQ = vi.spyOn(quiet.p, 'spawnFacePuff');
+    quiet.r.onEvents([fireAt(quiet.shooter, quiet.house, 'rifles'), hit(quiet.shooter, quiet.house)]);
+    quiet.p.bolts.length = 0;
+    quiet.r.onEvents([hit(quiet.shooter, quiet.house, 6)]);
+    expect(faceDraws(faceQ).length).toBeGreaterThanOrEqual(1);
+    quiet.r.dispose();
   });
 });
