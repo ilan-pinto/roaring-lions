@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClipName } from '../../sheet';
-import { deathPickFor, parseDeathPostureExtras, standingBonesOf } from './death-posture';
+import { deathPickFor, droppedBonesOf, parseDeathPostureExtras, standingBonesOf } from './death-posture';
 
 const MAIN = { fall: 'fall', wreck: 'wreck' };
 const ALT = { fall: 'fallAlt', wreck: 'wreckAlt' };
@@ -58,6 +58,13 @@ describe('the bones that stay standing', () => {
     expect(standingBonesOf({ deployed: set, carried, standing: ['at_fire_spike'] }, carried)).toEqual([]);
     expect(standingBonesOf({ standing: ['at_fire_spike'] }, carried)).toEqual(['at_fire_spike']);
     expect(standingBonesOf(undefined, set)).toEqual([]);
+  });
+
+  it('drop from the man\'s hands in the carried one, and in no other', () => {
+    expect(droppedBonesOf({ deployed: set, carried, standing: ['at_fire_spike'] }, carried)).toEqual(['at_fire_spike']);
+    expect(droppedBonesOf({ deployed: set, carried, standing: ['at_fire_spike'] }, set)).toEqual([]);
+    expect(droppedBonesOf({ standing: ['at_fire_spike'] }, carried), 'nothing says which death is the carried one').toEqual([]);
+    expect(droppedBonesOf(undefined, carried)).toEqual([]);
   });
 });
 

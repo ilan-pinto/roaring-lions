@@ -66,6 +66,11 @@ export function standingBonesOf(says: DeathByPosture | undefined, pick: DeathCli
   return says === undefined || says.carried?.fall === pick.fall ? [] : says.standing;
 }
 
+/** The same bones in the hands of a man killed carrying the weapon: it leaves him and falls beside him, as a rifle does. */
+export function droppedBonesOf(says: DeathByPosture | undefined, pick: DeathClipPick): readonly string[] {
+  return says?.carried?.fall === pick.fall ? says.standing : [];
+}
+
 /** The fall and the corpse of one death. `depth` is how far down the team was when it was killed, null when nobody saw it alive. */
 export function deathPickFor(
   entityId: number, available: ReadonlySet<ClipName>, says: DeathByPosture | undefined, depth: number | null

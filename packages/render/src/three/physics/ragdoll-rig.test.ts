@@ -496,6 +496,49 @@ describe('a launcher that stays standing while its gunner falls (GH-3095)', () =
     expect(die('fallAlt').moved).toContain('post');
   });
 
+  /** The Rifle Squad with f1's rifle named as the weapon its men set up, killed carrying it. The rifle has a part of its own (a bone),
+   *  or (`under`) is itself the part of a bare mount. */
+  async function carrying(under: boolean, mountScale = 1) {
+    const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/inf_squad.glb`));
+    const rifle = gltf.scene.getObjectByName('f1_weapon')!;
+    const mount = new THREE.Bone();
+    mount.name = 'mount';
+    if (under) {
+      rifle.parent!.add(mount);
+      mount.add(rifle);
+    } else rifle.add(mount);
+    mount.scale.setScalar(mountScale);
+    const DOWN = { fall: 'fall', wreck: 'wreck' } as const;
+    const t = { ...buildMeshUnitTemplate(gltf, 'kdf', 'carried.glb'), deathByPosture: { carried: DOWN, standing: [under ? 'mount' : 'f1_weapon'] } };
+    const e = instantiateMeshUnit(t, 'inf_squad');
+    return { e, ...buildFigures(e, t, AT, { ...SEED, pick: DOWN }) };
+  }
+
+  it('carried, it drops beside the man exactly as his rifle does, though it has parts of its own', async () => {
+    const plain = buildFigures(instantiateMeshUnit(squad, 'inf_squad'), squad, AT, SEED).figures;
+    const { figures } = await carrying(false);
+    expect(figures).toEqual(plain);
+    expect(figures[1].bodies.map((b) => b.slung === true), 'eleven of the man, then the rifle').toEqual([...Array<boolean>(11).fill(false), true]);
+  });
+
+  it('a long part of it (a tripod leg) has its own capsule on it, not on the man', async () => {
+    const plain = buildFigures(instantiateMeshUnit(squad, 'inf_squad'), squad, AT, SEED).figures[1].bodies;
+    const { figures, driver } = await carrying(true);
+    const man = figures[1].bodies;
+    expect(man).toHaveLength(12);
+    expect(man.slice(0, 11)).toEqual(plain.slice(0, 11));
+    expect(man[11].slung).toBe(true);
+    expect(man[11].parent).toBe(plain[11].parent);
+    expect(man[11].extra).toEqual([plain[11].capsule]);
+    expect(driver.bones.map((b) => b.name)).toContain('mount');
+  });
+
+  it('carried but hidden, it is no body', async () => {
+    const { figures, driver } = await carrying(true, 0);
+    expect(figures[1].bodies).toHaveLength(11);
+    expect(driver.bones.map((b) => b.name)).not.toContain('mount');
+  });
+
   it('a hidden one (folded on the walk) is left alone', async () => {
     const t = await withLauncher(true);
     t.root.getObjectByName('post')!.scale.setScalar(0);

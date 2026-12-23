@@ -27,7 +27,7 @@
  */
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
-import { standingBonesOf } from '../units/death-posture';
+import { droppedBonesOf, standingBonesOf } from '../units/death-posture';
 import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { pickDeathClips, type DeathClipPick } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
@@ -388,6 +388,10 @@ export function buildFigures(
   const pick = seed.pick ?? pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
   const standing = new Set(standingBonesOf(template.deathByPosture, pick));
   const from = standingBones(entity.root, standing, at.yaw);
+  // GH-3095: a crew's weapon in the hands of a man killed carrying it. Its own bones made it a joint of his spine, and it came to
+  // rest propped on him; it is a carried thing (above), and drops as his rifle does.
+  const dropped = new Set(droppedBonesOf(template.deathByPosture, pick));
+  const apart = new Set([...standing, ...dropped]);
   const falls = entity.actions.has(pick.fall);
   const clip: ClipName = falls ? pick.fall : standingClip(entity, template, at);
   const h = PHYSICS_STEP_MS;
@@ -406,7 +410,7 @@ export function buildFigures(
   const scale0: THREE.Vector3[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   drawnFigureRoots(entity.root).forEach((froot, f) => {
-    const links = figureLinks(froot, standing);
+    const links = figureLinks(froot, apart);
     if (links.length === 0) return;
     const fw = worldOf(froot);
     const lateral = new THREE.Vector3(0, 0, 1).applyQuaternion(fw.q).normalize();
@@ -443,11 +447,11 @@ export function buildFigures(
       linvel.add(push);
       return { linvel: v3(linvel), angvel: v3(angvel) };
     };
-    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
+    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number; limbs?: { bone: THREE.Bone; capsule: LocalCapsule }[] }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
       const w2 = later.get(link.bone) ?? w1;
-      const leaves = limbLeaves(link, sources, standing);
+      const leaves = limbLeaves(link, sources, apart);
       const limbs = link.endsChain ? leaves : [];
       if (!link.endsChain) for (const l of leaves) carried.push({ ...l, parent: index });
       const cap = localCapsule(link, sources, limbs.map((l) => l.bone));
@@ -471,6 +475,18 @@ export function buildFigures(
         ...motionOf(w1, w2, atM),
       };
     });
+    // A dropped weapon has parts of its own (a tripod's legs), so no leaf rule finds it: it is named. Its long parts are capsules on it.
+    froot.traverse((o) => {
+      const bone = o as THREE.Bone;
+      if (!bone.isBone || !dropped.has(bone.name) || !drawn(bone)) return;
+      let parent = -1;
+      for (let p = bone.parent; p !== null && parent < 0; p = p.parent) parent = links.findIndex((l) => l.bone === p);
+      if (parent < 0) return;
+      const link: RagdollLink = { bone, parent, shapeBones: [bone, ...boneChildren(bone)], hinge: false, endsChain: true };
+      const limbs = limbLeaves(link, sources, NONE);
+      const capsule = rodCapsule(bone, sources) ?? localCapsule(link, sources, limbs.map((l) => l.bone));
+      carried.push({ bone, capsule, parent, limbs });
+    });
     // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
     for (const c of carried) {
       const w1 = worldOf(c.bone);
@@ -478,7 +494,8 @@ export function buildFigures(
       bones.push(c.bone);
       rot0.push(w1.q.clone());
       scale0.push(w1.s.clone());
-      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
+      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true,
+        ...(c.limbs?.length && { extra: c.limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }), ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
     }
     figures.push({ bodies });
   });
