@@ -317,6 +317,13 @@
         174
       ]
     },
+    "officer_armour": {
+      "file": "officer_armour.png",
+      "extent": [
+        156,
+        182
+      ]
+    },
     "officer_engineer": {
       "file": "officer_engineer.png",
       "extent": [

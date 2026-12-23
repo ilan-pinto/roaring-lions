@@ -1,0 +1,23 @@
+{
+  "unit": "officer_armour",
+  "variant": "team",
+  "source": "assets/meshes/vehicles/officer_armour.glb",
+  "source_sha256": "e9ec0418a0aa3645508af888dba6b315b98681152f1df7fb70312ff9825f16d7",
+  "yaw_deg": -125.0,
+  "elevation_deg": 18.0,
+  "fov_deg": 30.0,
+  "fill": [
+    "width",
+    0.92
+  ],
+  "ndc_box": [
+    0.1082,
+    0.8918,
+    0.04,
+    0.96
+  ],
+  "materials": {
+    "baked": 4,
+    "flat": 0
+  }
+}

@@ -52,9 +52,9 @@ describe('unit portrait coverage (GH-153)', () => {
   const ROOT = path.join(__dirname, '../../../..');
   /** Types with no picture at all: the HUD draws the role mark on the hatch. */
   const NO_PICTURE = new Set(['civilians']);
-  /** GH-298: the command Lavi's portrait is rendered with the screens that will show him (S11). Hidden until then, so nothing
-   *  draws the hatch; the gate below refuses to open the officers while he is here. */
-  const PORTRAIT_PENDING = new Set(['officer_armour']);
+  /** Hidden units whose portrait is still to come. Empty since the command Lavi's (GH-2847, 23 Dec 2026); the gate below refuses to
+   *  open the officers while one is named here. */
+  const PORTRAIT_PENDING = new Set<string>();
   it('no officer goes on screen without his portrait: PORTRAIT_PENDING is empty before OFFICERS_OPEN, and each entry has none', () => {
     if (OFFICERS_OPEN) expect([...PORTRAIT_PENDING]).toEqual([]);
     expect([...PORTRAIT_PENDING].filter((id) => id in manifest), 'delete these from PORTRAIT_PENDING').toEqual([]);
