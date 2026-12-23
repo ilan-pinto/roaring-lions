@@ -159,6 +159,7 @@ export const RIGGED_UNIT_MESHES: Readonly<Record<string, RiggedMeshEntry>> = {
   militia_cell: { files: ['militia_cell.glb'], faction: 'enemy' },
   rpg_team: { files: ['rpg_team.glb'], faction: 'enemy' },
   atgm_cell: { files: ['atgm_cell.glb'], faction: 'enemy' },
+  hmg_team: { files: ['hmg_team.glb'], faction: 'enemy' },
   mortar_crew: { files: ['mortar_crew.glb'], faction: 'enemy' },
   charge_squad: { files: ['charge_squad.glb'], faction: 'enemy' },
   // Despite being a motorcycle, `moto_rpg` is built by the same

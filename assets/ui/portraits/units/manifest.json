@@ -177,6 +177,20 @@
         104
       ]
     },
+    "hmg_team": {
+      "file": "hmg_team.png",
+      "extent": [
+        174,
+        146
+      ],
+      "lead": {
+        "file": "lead/hmg_team.png",
+        "extent": [
+          128,
+          174
+        ]
+      }
+    },
     "ifv_namer": {
       "file": "ifv_namer.png",
       "extent": [

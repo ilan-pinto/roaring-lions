@@ -43,6 +43,7 @@ describe('the textured infantry opt-out is a named list', () => {
       'civilians',
       'demo_squad',
       'digger_crew',
+      'hmg_team',
       'inf_grenadier',
       'inf_medic_squad',
       'inf_squad',

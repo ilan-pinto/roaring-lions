@@ -147,6 +147,14 @@
       "blurb": "574794e7"
     }
   },
+  "hmg_team": {
+    "name": "Equipo de ametralladora pesada",
+    "blurb": "Una ametralladora sobre trípode que fija a soldados y camiones ligeros a nueve casillas y dispara desde una ventana. Lenta de mover.",
+    "src": {
+      "name": "470395db",
+      "blurb": "3e1a4779"
+    }
+  },
   "ifv_namer": {
     "name": "VCI Namer",
     "blurb": "Lleva cinco bajo blindaje, pero es su 30mm lo que activa la penalización de zona protegida.",

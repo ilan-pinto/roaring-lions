@@ -40,6 +40,7 @@ export const TEXTURED_INFANTRY_TYPES: ReadonlySet<string> = new Set<string>([
   // B3 (GH-179, 2026-09-30): Meshy figures remeshed from a refined task, so
   // each ships its own base-colour bake -- tools/units/import_meshy_crew_team.py.
   'militia_cell',
+  'hmg_team',
   'rpg_team',
   'atgm_cell',
   // B4 (GH-179, 2026-10-01): the three remaining enemy teams, same path.

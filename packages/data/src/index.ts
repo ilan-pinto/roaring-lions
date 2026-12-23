@@ -126,6 +126,7 @@ import rocketBattery from '../../../data/units/enemy/rocket_battery.json';
 import sarimRifles from '../../../data/units/enemy/sarim_rifles.json';
 import manpadTeam from '../../../data/units/enemy/manpad_team.json';
 import recoillessTeam from '../../../data/units/enemy/recoilless_team.json';
+import hmgTeam from '../../../data/units/enemy/hmg_team.json';
 import civilians from '../../../data/units/civilians.json';
 // GH-707 P2: the wounded, role `wounded`. Not buildable, in no store; a casualty the sim makes.
 import woundedKdf from '../../../data/units/kdf/wounded_kdf.json';
@@ -616,6 +617,8 @@ export const units = {
   aa_remetz: aaRemetz,
   // GH-274 (closes GH-156), registered last so no earlier type index moves.
   demo_tzav: demoTzav,
+  // GH-2802, registered last so no earlier type index moves. No doctrine menu names it (GH-1382 Q7: unbuyable).
+  hmg_team: hmgTeam,
 } as const;
 
 export type UnitId = keyof typeof units;

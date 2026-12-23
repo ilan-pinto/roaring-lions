@@ -69,6 +69,7 @@ describe('unit portrait coverage (GH-153)', () => {
     // A3.3 step 1 (4 Oct). `moto_rpg` and `digger_crew` are one-figure rigs
     // (one root each) and ship the team picture only, so they are not here.
     'militia_cell',
+    'hmg_team',
     'rpg_team',
     'mortar_crew',
     'charge_squad',

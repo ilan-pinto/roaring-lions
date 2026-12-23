@@ -21,6 +21,7 @@ const HALTS_TO_FIRE = [
   'atgm_cell',
   'breach_team',
   'demo_squad',
+  'hmg_team',
   'inf_grenadier',
   'inf_medic_squad', // GH-707 P2: the medics carry carbines and halt to fire like the rifle squad
   'inf_squad',

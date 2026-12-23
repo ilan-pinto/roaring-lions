@@ -123,6 +123,7 @@ const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
     ['breach_team', 'one separable claw, empty in every clip; the support hand is behind the shield'],
     ['charge_squad', 'open claws; chg0 holds no charge'],
     ['digger_crew', 'arm fused into the torso: the pick is in no separable hand'],
+    ['hmg_team', 'the militia cell\'s two men (GH-2802): open claws; the grips are gated in hmg_team_refit'],
     ['inf_grenadier', 'open tan claws on the launchers, the firing claw hidden'],
     ['inf_medic_squad', 'block hands; empty in treat'],
     ['manpad_team', 'open claws; mpd_spot holds nothing'],
@@ -143,7 +144,7 @@ const teams = infantryTeams(MESHES, (d) => readdirSync(d));
 
 describe('G3: each hand closed on its object', () => {
   it('reads the population: every team is a held team xor a named exemption', () => {
-    expect(teams.length).toBe(23);
+    expect(teams.length).toBe(24);
     const names = teams.map(([t]) => t);
     const held = (t: string): boolean => t in HOLDS || t in OBJECT_HOLDS;
     for (const k of [...Object.keys(HOLDS), ...Object.keys(OBJECT_HOLDS), ...Object.keys(HOLD_EXEMPT)]) expect(names, k).toContain(k);

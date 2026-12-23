@@ -329,7 +329,7 @@ TEXTURED_INFANTRY_EXEMPT = {
     "at_team", "demo_squad",
     # B3 (GH-179, 2026-09-30): generated through `pnpm meshy`, each ships its
     # remesh's own bake -- `tools/units/import_meshy_crew_team.py`.
-    "militia_cell", "rpg_team", "atgm_cell",
+    "militia_cell", "rpg_team", "atgm_cell", "hmg_team",
     # B4 (GH-179, 2026-10-01): the three remaining enemy teams, same importer.
     "mortar_crew", "charge_squad", "digger_crew",
     # B5 (GH-179, 2026-10-01): the last KDF team, same importer.

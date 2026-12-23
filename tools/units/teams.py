@@ -654,6 +654,19 @@ def recoilless_team(clip, frame):
     return out
 
 
+def hmg_team(clip, frame):
+    """Heavy MG Team (GH-2802), two drawn. The sheet builder exists for the registry only -- the mesh is cut from the
+    militia's two men by `tools/units/hmg_team_build.py`. Two irregulars and a long barrel on a post between them."""
+    p, st = _standing_posture(clip), _stride(clip, frame)
+    out = kit.figure("hmg_gun", (-0.37, 0.0, 0.0), posture=p, stride=st, headgear="keffiyeh", loadout="irregular",
+                     leader=True)
+    out += kit.figure("hmg_load", (-0.02, 0.82, 0.0), posture=_crew_posture(clip), headgear="keffiyeh",
+                      loadout="irregular")
+    if _weapon_visible(clip):
+        out += kit.launcher("hmg_barrel", (0.45, 0.0, 1.27), pitch=0.0, length=1.2, radius=0.05)
+    return out
+
+
 def manpad_team(clip, frame):
     """MANPAD Team, crew 2. A standing gunner with the missile tube laid across
     his own shoulder at a steep, near-vertical 78 degrees -- the only team in
@@ -724,6 +737,7 @@ TEAMS = {
     "sarim_rifles": (sarim_rifles, "enemy", "INF_SARIM"),
     "recoilless_team": (recoilless_team, "enemy", "INF_RECOILLESS"),
     "manpad_team": (manpad_team, "enemy", "INF_MANPAD"),
+    "hmg_team": (hmg_team, "enemy", "INF_HMG"),
     "inf_medic_squad": (inf_medic_squad, "kdf", "INF_MEDIC"),
     "wounded_kdf": (wounded_kdf, "kdf", "WOUNDED_KDF"),
     "wounded_sarim": (wounded_sarim, "enemy", "WOUNDED_SARIM"),

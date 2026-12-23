@@ -147,6 +147,14 @@
       "blurb": "574794e7"
     }
   },
+  "hmg_team": {
+    "name": "Heavy MG Team",
+    "blurb": "A tripod gun that pins men and light trucks at nine tiles and fires from a window. Slow to move.",
+    "src": {
+      "name": "470395db",
+      "blurb": "3e1a4779"
+    }
+  },
   "ifv_namer": {
     "name": "Namer IFV",
     "blurb": "Carries five under armour, but its 30mm is what arms the protected-zone penalty.",

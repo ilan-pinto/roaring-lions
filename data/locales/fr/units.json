@@ -147,6 +147,14 @@
       "blurb": "574794e7"
     }
   },
+  "hmg_team": {
+    "name": "Équipe de mitrailleuse lourde",
+    "blurb": "Une arme sur trépied qui cloue au sol les fantassins et les camions légers à neuf cases et tire depuis une fenêtre. Lente à déplacer.",
+    "src": {
+      "name": "470395db",
+      "blurb": "3e1a4779"
+    }
+  },
   "ifv_namer": {
     "name": "VCI Namer",
     "blurb": "Transporte cinq hommes sous blindage, mais c'est son 30mm qui déclenche la pénalité de zone protégée.",

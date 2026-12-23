@@ -167,6 +167,9 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // kneel with the rear shin laid back is a wider footprint than the kit pair. 0.46
   // since its tube moved from the hip onto the shoulder (2026-10-01), shorter in front.
   recoilless_team: 0.46, civilians: 0.45,
+  // GH-2802 (23 Dec 2026): the Heavy MG Team, from a fresh `tools/src/perf/unit-footprints.ts` run (footprint 0.483
+  // tile, x1.15 = 0.556): the tripod and the two men round it.
+  hmg_team: 0.56,
   // GH-707 P2 (2026-10-22): the wounded pair, from a fresh `unit-footprints.ts` run (footprint
   // 0.357 and 0.355 tile, a man lying on his front: 1.15 x that is under the foot class value).
   wounded_kdf: 0.45, wounded_sarim: 0.45,

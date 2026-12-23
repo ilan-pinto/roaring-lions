@@ -147,6 +147,14 @@
       "blurb": "574794e7"
     }
   },
+  "hmg_team": {
+    "name": "Schwerer-MG-Trupp",
+    "blurb": "Ein Dreibein-MG, das Fußtruppen und leichte Lastwagen auf neun Felder niederhält und aus einem Fenster feuert. Langsam zu verlegen.",
+    "src": {
+      "name": "470395db",
+      "blurb": "3e1a4779"
+    }
+  },
   "ifv_namer": {
     "name": "Namer IFV",
     "blurb": "Trägt fünf unter Panzerung, doch erst seine 30mm löst die Strafe der Schutzzone aus.",
