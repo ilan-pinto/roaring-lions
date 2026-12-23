@@ -12,6 +12,7 @@ import { factionsBySide, versusSpawns } from './versus-force';
 import { roomReserved } from './versus-reserved';
 import { versusRoster, withoutTend } from './versus-roster';
 import { offlineSpecialsBySide } from './offline-specials';
+import { breachOpenIn } from './versus-breach';
 import { unitCost } from './outcome';
 import { tunnelRouteOf } from './tunnel-route';
 
@@ -123,7 +124,9 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // capacity budgets everyone who ever enters the match. A snapshot restore builds from this config, so
   // it lands in a world of the same capacity.
   const capacity = roomCapacity(config.map);
-  const sim = new Sim({ seed: config.seed, width: map.width, height: map.height, capacity, humanHeld: seatRules(config).humanHeld });
+  // GH-3031 slice 2: a room's sim takes the player's breach only where the gate says so (closed: `VERSUS_BREACH_OPEN`). The third
+  // belt under the sender's drop and the receiver's gate: a breach handed straight to this sim is refused whole.
+  const sim = new Sim({ seed: config.seed, width: map.width, height: map.height, capacity, humanHeld: seatRules(config).humanHeld, breach: breachOpenIn(config.mode) });
   applyTerrain(map, sim);
   // GH-1896 (the lead's ruling of 30 Nov 2026): an annihilation room ends a side that has had only aircraft alive for the grace. A win-mode room
   // plays its goal and never switches this on; a mission is built elsewhere and never does either.

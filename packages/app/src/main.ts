@@ -260,6 +260,7 @@ import { beginPatrol, patrolClick, patrolPointOk, type PatrolDraft } from './inp
 import { formationIds } from './input/formation';
 import { createFormationArming } from './input/formation-arming';
 import { formationClosedReason, formationsOpenIn, roomKindOf } from './net/versus-formations';
+import { breachOpenIn } from './net/versus-breach';
 import { formationRow } from './ui/formation-model';
 import { formationClassOfUnit, formationUnitFacts } from './ui/formation-sim';
 import { callCancelWorks, callWorks, type WorksSeat } from './input/works-call';
@@ -2625,7 +2626,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // thrown error mid-mission, not a graceful cap. `simCapacity` is that 256
   // (`SIM_CAPACITY_DEFAULT`) everywhere but a Free play with `&cap=` (GH-2064,
   // a perf probe's 300 living units): `bootFlags` gives a mission and a room the default.
-  const sim = versusWorld?.sim ?? new Sim({ seed: replay?.seed ?? netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: simCapacity, humanHeld: seatRules(netConfig).humanHeld });
+  // GH-3031 slice 2: this world takes the player's breach wherever `breachOpenIn` says so: a mission, Free play and a sandbox room.
+  // A versus room's sim is `buildMatchWorld`'s, built with the same predicate (closed).
+  const sim = versusWorld?.sim ?? new Sim({ seed: replay?.seed ?? netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: simCapacity, humanHeld: seatRules(netConfig).humanHeld, breach: breachOpenIn(netConfig?.mode) });
   /** What the ownership check asks of the live sim: single-player is seat 0
    *  on side 0 (R10), so the check runs on one code path, room or none. */
   // GH-1381: a Sarim Free play's seat 0 is Sarim's, so its tunnel verbs and its formations pass the ownership check.

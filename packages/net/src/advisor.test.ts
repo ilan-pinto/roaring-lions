@@ -23,6 +23,13 @@ describe('cleanAdvisorMsg', () => {
     expect(JSON.stringify(got)).not.toContain('pad');
   });
 
+  // GH-3031 slice 2. Mutation: `cleanCommand` dropping `mode` (the proposal would then be shown, and accepted, as a demolition).
+  it('GH-3031: a proposed breach keeps its mode, so accepting it can never send a plain demolition in its place; another mode is no proposal', () => {
+    const breach = { kind: 'demolish', ids: [1], structure: 3, mode: 'breach' };
+    expect(cleanAdvisorMsg({ kind: 'proposal', id: 2, cmd: { ...breach, pad: 'x' }, note: 'the east wall' })).toEqual({ kind: 'proposal', id: 2, cmd: breach, note: 'the east wall' });
+    expect(cleanAdvisorMsg({ kind: 'proposal', id: 2, cmd: { ...breach, mode: 'raze' }, note: '' })).toBeNull();
+    expect(cleanAdvisorMsg({ kind: 'proposal', id: 2, cmd: { ...breach, mode: null }, note: '' })).toBeNull();
+  });
   it('a proposal with a command cleanCommand refuses is null', () => {
     expect(cleanAdvisorMsg({ kind: 'proposal', id: 1, cmd: { kind: 'move', ids: [1], x: 1.5, y: 2 }, note: '' })).toBeNull();
     expect(cleanAdvisorMsg({ kind: 'proposal', id: 1, cmd: { kind: 'nope' }, note: '' })).toBeNull();

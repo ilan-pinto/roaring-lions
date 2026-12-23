@@ -67,6 +67,24 @@ describe('OrderDesk', () => {
     desk.onOwnCommands([{ cmd: echo as Command, valid: true }], 3);
     expect(desk.records(10).map((r) => [r.ref, r.status])).toEqual([[a.ref, 'applied']]);
   });
+  // GH-3031 slice 2. Mutation: `cleanCommand` dropping `mode` (the desk would send, and settle, a plain demolition).
+  it('GH-3031: a breach is sent WITH its mode and settles as the room rules on it: dropped in a closed room, never applied as a demolition', () => {
+    const sent: Command[] = [];
+    const desk = new OrderDesk((c) => sent.push(c));
+    const raw = { mode: 'breach', structure: 3, ids: [7, 7], kind: 'demolish' } as unknown as Command;
+    const a = desk.submit(raw, 0) as { ref: number };
+    expect(desk.submit({ kind: 'demolish', ids: [7], structure: 3, mode: 'raze' } as unknown as Command, 0)).toEqual({ error: 'invalid' });
+    desk.onTick(0);
+    const breach: Command = { kind: 'demolish', ids: [7], structure: 3, mode: 'breach' };
+    expect(sent).toEqual([breach]);
+    expect(JSON.stringify(sent[0])).toBe('{"kind":"demolish","ids":[7],"structure":3,"mode":"breach"}');
+    // A plain demolition's echo is NOT this order's: the desk matches by the cleaned JSON, mode included.
+    desk.onOwnCommands([{ cmd: { kind: 'demolish', ids: [7], structure: 3 }, valid: true }], 2);
+    expect(desk.records(10).map((r) => [r.ref, r.status])).toEqual([[a.ref, 'sent']]);
+    // The closed room's verdict on the breach itself.
+    desk.onOwnCommands([{ cmd: breach, valid: false, reason: 'refused by the room' }], 3);
+    expect(desk.records(10).map((r) => [r.ref, r.status, r.reason])).toEqual([[a.ref, 'dropped', 'refused by the room']]);
+  });
   it('a desk with no way to send (an advisor\'s) refuses every order, so its ledger never reports an order nobody sent', () => {
     const desk = new OrderDesk(null);
     expect(desk.submit(halt(1), 0)).toEqual({ error: 'not in this scope' });

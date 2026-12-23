@@ -318,3 +318,25 @@ describe('order: build, cancelBuild, setRally, clearRally (GH-954)', () => {
     expect(said.filter((m) => m.t === 'cmd')).toHaveLength(0);
   });
 });
+
+// GH-3031 slice 2. Mutation: the refusal removed from `buildOrder` (the order is then rebuilt without its `mode` and sent as a
+// plain demolition, which levels the building the caller asked to breach).
+describe('order: a breach is not offered to a model (GH-3031)', () => {
+  it('demolish with a mode is refused by name and nothing is sent; the same order without it is sent as a plain demolition', async () => {
+    const s = await seats(false);
+    const [own] = sideIds(s.wa, 0);
+    expect(s.wa.sim.structureCount).toBeGreaterThan(0);
+    for (const mode of ['breach', 'raze', '', null, 1, false]) {
+      const r = await call(s.ctx, 'order', { verb: 'demolish', ids: [own], structure: 0, mode });
+      expect(r.ok, JSON.stringify(mode)).toBe(false);
+      expect(body(r), JSON.stringify(mode)).toEqual({ error: 'invalid', detail: 'demolish takes no mode: a breach is not offered here, and nothing was sent' });
+    }
+    await s.loop.flush();
+    expect(cmdsBy(s.loop, s.a)).toEqual([]);
+    // The instrument: the verb itself reaches the room, so the refusals above are the mode's and not the order's.
+    const plain = await send(s, { verb: 'demolish', ids: [own], structure: 0 });
+    expect(plain.ok, plain.text).toBe(true);
+    expect(cmdsBy(s.loop, s.a)).toEqual([{ kind: 'demolish', ids: [own], structure: 0 }]);
+    expect(s.wa.sim.hash()).toBe(s.wc.sim.hash());
+  });
+});

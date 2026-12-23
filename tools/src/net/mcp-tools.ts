@@ -708,6 +708,10 @@ function buildOrder(view: SideView, a: Record<string, unknown>, memory: SeatMemo
       return stanceOrder(view, ids, a);
     case 'garrison':
     case 'demolish': {
+      // GH-3031 slice 2: a breach (`mode` on `demolish`) is not offered to a model. It is refused here, by name, because the
+      // order below is rebuilt from `ids` and `structure` alone: a `mode` let through would be sent as a plain demolition, which
+      // levels the building. The schema lists no `mode` either, but this does not rest on the server enforcing it.
+      if (a.mode !== undefined) return { error: 'invalid', detail: `${verb} takes no mode: a breach is not offered here, and nothing was sent` };
       const s = need('structure');
       return typeof s === 'number' ? { kind: verb, ids, structure: s } : s;
     }

@@ -244,10 +244,12 @@ export function cleanCommand(v: unknown): Command | null {
       if (c.x === undefined && c.y === undefined) return { kind, ids };
       return isInt(c.x) && isInt(c.y) ? { kind, ids, x: c.x, y: c.y } : null;
     case 'demolish':
-      // GH-3031: a breach (`mode`) is refused WHOLE until its room gate exists (S2). Dropping the field alone would turn the
-      // order into a plain demolition, which levels the building the sender meant to leave standing.
-      if (c.mode !== undefined) return null;
-      return ids === null || !isInt(c.structure) ? null : { kind, ids, structure: c.structure };
+      // GH-3031: `mode` rides the wire as the one word `breach`, or not at all. Any other value (null, '', another word, a
+      // number) voids the order WHOLE: dropping the field alone would turn it into a plain demolition, which levels the
+      // building the sender meant to leave standing. Whether a room takes a breach is `ownership.ts`'s (`breachAllowed`).
+      if (ids === null || !isInt(c.structure)) return null;
+      if (c.mode === undefined) return { kind, ids, structure: c.structure };
+      return c.mode === 'breach' ? { kind, ids, structure: c.structure, mode: 'breach' } : null;
     case 'garrison':
       // GH-972: `spread` rides the wire, or a versus seat's group order would be a plain one on every machine
       // but the sender's. A non-boolean voids the order, as `append` does.
