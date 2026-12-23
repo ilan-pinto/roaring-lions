@@ -2479,6 +2479,11 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // at_team's `fallAlt` (23 Dec 2026, the manager's ruling) is the same forward fall with the launcher dropped from the
   // carry, where `fall` leaves it standing on its tripod: the pair is picked by posture (`rl_death_by_posture`, GH-3095)
   const FALL_ALT_FILES: string[] = ['at_team.glb', 'sarim_rifles.glb'];
+  // GH-2955 round 11 (23 Dec 2026): at_team's `fall` is the team hit at the sight, a slump from the seat `fire` leaves it
+  // in (the renderer crossfades into `fall`; a standing start lifted the seated gunner 0.73 m first). Its `fallAlt`, the
+  // carried case, starts standing like every other fall.
+  const FALL_STARTS_SEATED: Readonly<Record<string, string>> = { 'at_team.glb': 'fall' };
+  const SLUMP_DRIFT_MAX_M = 0.4;
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
   const withFallAlt = RIGS.filter((r) => r.clips.includes('fallAlt'));
 
@@ -2530,13 +2535,22 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
       const rest = idle.find((i) => i.root === f.root);
       expect(rest, `${r.file} ${clip}: ${f.root} has no idle counterpart`).toBeDefined();
       // Falsified by pointing this at 'move': the run reads metres, not centimetres.
-      expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(0.05);
+      // (a slump from a seat is not a fall in place: the kneeling observer keels over sideways and his hips land 0.39 m,
+      // their own height, to his side; SLUMP_DRIFT_MAX_M holds that, and the seated gunner's stay within the 0.05)
+      expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(FALL_STARTS_SEATED[r.file] === clip && f.root === 'at_spot_root' ? SLUMP_DRIFT_MAX_M : 0.05);
       // Opens standing: at least three-quarters of the file's own idle hip
       // height. One-sided on purpose -- `meshy_soldier`'s fall opens TALLER
       // than its low-ready idle (0.96 m vs 0.81 m), and a fall may start
       // from any upright pose; what it may not do is start from a crouch or
       // the ground (prone hips sit at 0.17-0.35 m, a third of idle's).
-      expect(f.startY, `${r.file} ${clip} ${f.root}: starts standing`).toBeGreaterThanOrEqual(0.75 * (rest as RootTravel).startY);
+      if (FALL_STARTS_SEATED[r.file] === clip) {
+        // the deployed death starts where `fire` ends, seated or kneeling, not standing: its hips open within 1 cm of
+        // `fire`'s own (`at_team_refit.test.ts` (l) holds every bone)
+        const seated = measureRootTravel(r.path, 'fire').find((i) => i.root === f.root);
+        expect(seated, `${r.file} ${clip}: ${f.root} has no fire counterpart`).toBeDefined();
+        expect(Math.abs(f.startY - (seated as RootTravel).startY), `${r.file} ${clip} ${f.root}: starts where fire has him`).toBeLessThan(0.01);
+        expect(f.startY, `${r.file} ${clip} ${f.root}: and that is not standing`).toBeLessThan(0.75 * (rest as RootTravel).startY);
+      } else expect(f.startY, `${r.file} ${clip} ${f.root}: starts standing`).toBeGreaterThanOrEqual(0.75 * (rest as RootTravel).startY);
       expect(f.endY, `${r.file} ${clip} ${f.root}: ends prone`).toBeLessThanOrEqual(0.35);
     }
   });
@@ -3852,7 +3866,9 @@ const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
  *  mesh is his carbine AND the launcher, which stands on its tripod in `fall` and `wreck`, 1.1 m tall, by design; it is
  *  judged by its own rows (BONE_GEAR's, and `at_team_refit.test.ts` (j)). Falsified both ways below. */
 const WEAPON_MESH_NOT_RIFLE: Readonly<Record<string, readonly string[]>> = {
-  'at_team.glb': ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_grip_r', 'at_fire_grip_l'],
+  // (round 11: and the observer's glasses and their strap, `weapon`-role gear on their own bones, judged by BONE_GEAR's
+  // rows: on a man lying on his side they are the highest thing the row would read, 424 mm, and no rifle)
+  'at_team.glb': ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_grip_r', 'at_fire_grip_l', 'at_spot_binos', 'at_spot_strap'],
 };
 
 /** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design: each
@@ -3861,12 +3877,10 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
   // GH-2955 (23 Dec 2026, the manager's ruling): at_team's men are the Rifle Squad's saved man and fall as he does, so each
   // carbine carries his fault (inf_squad's f1 reads -402): recorded here until the weapon-lay pass (GH-2961) lands, and
   // at_team takes it. Read on the bytes, the carbine APART from the launcher (WEAPON_MESH_NOT_RIFLE): the observer's
-  // -365.2 in all four clips; the gunner's -416.7 where he falls beside the standing launcher (`fall`, `wreck`: the
-  // carbine is moved a little further to clear it; it read -396.8 before the launcher stood there) and -377.3 where
-  // he drops it (`fallAlt`, `wreckAlt`). The launcher has no line: it stands, or lies, on the ground.
+  // -365.2 and the gunner's -377.3 in `fallAlt` and `wreckAlt`, the Rifle Squad's fall. `fall` and `wreck` have no line
+  // since round 11: they are the seated slump, and each carbine is laid on the ground beside its man (it read -416.7
+  // and -365.2 there). The launcher has no line: it stands, or lies, on the ground.
   'at_team.glb': {
-    fall: { 'at_fire_root weapon': -416.7, 'at_spot_root weapon': -365.2 },
-    wreck: { 'at_fire_root weapon': -416.7, 'at_spot_root weapon': -365.2 },
     fallAlt: { 'at_fire_root weapon': -377.3, 'at_spot_root weapon': -365.2 },
     wreckAlt: { 'at_fire_root weapon': -377.3, 'at_spot_root weapon': -365.2 },
   },
@@ -4147,10 +4161,9 @@ function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line:
 const WEAPON_TOP_ABOVE: RestDebt = {
   // GH-2955 (23 Dec 2026, the manager's ruling; GH-2680, GH-3014): each carbine stands muzzle-down at rest as the Rifle
   // Squad's does (388 to 427 there), until GH-2961's weapon-lay pass. The carbine alone: the launcher is read apart
-  // (WEAPON_MESH_NOT_RIFLE), standing 1.1 m tall in `fall` and `wreck` by design.
+  // (WEAPON_MESH_NOT_RIFLE), standing 1.1 m tall in `fall` and `wreck` by design. `fall` and `wreck` have no line since
+  // round 11 (the seated slump lays each carbine on its side: 117 and 103 mm).
   'at_team.glb': {
-    fall: { 'at_fire_root weapon': 396.2, 'at_spot_root weapon': 416.7 },
-    wreck: { 'at_fire_root weapon': 396.2, 'at_spot_root weapon': 416.7 },
     fallAlt: { 'at_fire_root weapon': 435.5, 'at_spot_root weapon': 416.7 },
     wreckAlt: { 'at_fire_root weapon': 435.5, 'at_spot_root weapon': 416.7 },
   },
@@ -4445,19 +4458,28 @@ describe('how the dead rest -- the weapon\'s height and float, the body\'s float
     const path = `${MESHES}at_team.glb`;
     const except = [...WEAPON_MESH_NOT_RIFLE['at_team.glb']];
     for (const clip of ['fall', 'wreck']) {
+      // the launcher stands here: unexcluded, the gunner's row reads its top
       const whole = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [] }).find((r) => r.root === 'at_fire_root');
-      const apart = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except });
-      const gunner = apart.find((r) => r.root === 'at_fire_root'), observer = apart.find((r) => r.root === 'at_spot_root');
-      expect(whole && gunner && observer, `${clip}: all three read`).toBeTruthy();
-      if (!whole || !gunner || !observer) continue;
+      const gunner = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except }).find((r) => r.root === 'at_fire_root');
+      expect(whole && gunner, `${clip}: both read`).toBeTruthy();
+      if (!whole || !gunner) continue;
       expect(whole.restHighestM, `${clip}: unexcluded, the row reads the launcher's top`).toBeGreaterThan(1.0);
       expect(whole.total - gunner.total, `${clip}: launcher vertices left out`).toBeGreaterThan(3000);
+      expect(gunner.restHighestM, `${clip}: his carbine lies low`).toBeLessThan(WEAPON_REST_TOP_MAX_M);
+    }
+    for (const clip of ['fallAlt', 'wreckAlt']) {
+      // the Rifle Squad's fall: the carbine's own fault is still read with the launcher left out
+      const apart = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except });
+      const gunner = apart.find((r) => r.root === 'at_fire_root'), observer = apart.find((r) => r.root === 'at_spot_root');
+      expect(gunner && observer, `${clip}: both read`).toBeTruthy();
+      if (!gunner || !observer) continue;
       expect(gunner.restHighestM, `${clip}: the carbine is still read, standing`).toBeGreaterThan(WEAPON_REST_TOP_MAX_M);
       expect(gunner.restHighestM).toBeLessThan(0.6);
       expect(gunner.lowestM, `${clip}: and still read under the ground`).toBeLessThan(-0.3);
       // his carbine is the observer's, less the glove faces dropped from the observer's copy
       expect(gunner.total).toBeGreaterThanOrEqual(observer.total);
-      expect(gunner.total - observer.total).toBeLessThan(400);
+      // (315 vertices of dropped glove faces, and the glasses and strap, 174, read apart)
+      expect(gunner.total - observer.total).toBeLessThan(500);
     }
     // a file with no entry reads byte for byte what it read without the field
     const sq = `${MESHES}inf_squad.glb`;

@@ -1095,7 +1095,7 @@ describe('at_team refit (j): the launcher in the death clips', () => {
   for (const clip of ['fall', 'wreck'] as const) {
     it(`${clip}: the launcher holds fire's place in the world at every frame (${STILL_MAX_M * 1000} mm, ${STILL_MAX_DEG} degrees), its feet on the ground`, () => {
       const r = launcherRead(FILE, clip);
-      expect(r.frames).toBeGreaterThan(clip === 'fall' ? 100 : 2);
+      expect(r.frames).toBeGreaterThan(clip === 'fall' ? 80 : 2);
       if (clip === 'fall') expect(r.handoff, `the ${HANDOFF_S} s frame was read`).toBe(true);
       expect(r.driftM, `${(r.driftM * 1000).toFixed(2)} mm off at ${r.atS.toFixed(3)} s`).toBeLessThanOrEqual(STILL_MAX_M);
       expect(r.driftDeg, `${r.driftDeg.toFixed(3)} degrees off at ${r.atS.toFixed(3)} s`).toBeLessThanOrEqual(STILL_MAX_DEG);
@@ -1192,5 +1192,83 @@ describe("at_team refit (k): no glove fragment on the observer's carbine", () =>
     const r = gloveTris(FILE, 'at_fire_weapon');
     expect(r.tris).toBeGreaterThan(1150);
     expect(r.warm).toBeGreaterThan(120);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (l) The deployed death starts where `fire` ends (round 11, 23 Dec 2026). The renderer crossfades into `fall` in 0.15 s.
+// The Rifle Squad's captured fall starts STANDING, so the seated gunner rose 0.73 m in that crossfade and then fell.
+// `fall` is a seated slump authored from `fire`'s last key: at its first key every bone of both men, the launcher and
+// the glasses is where `fire` leaves it, and neither man's pelvis ever rises above its `fire` height (`wreck` is where
+// `fall` ends, so only its pelvis is read). Falsified, run: on 087eae1f4's bytes the gunner's pelvis rose 730 mm and
+// the row was red (the commit message has the readings).
+// ---------------------------------------------------------------------------------------------------------------------
+const START_MAX_M = 0.005;
+const START_MAX_DEG = 1;
+const PELVIS_RISE_MAX_M = 0.03;
+
+function slumpRead(file: string): { bones: number; worstM: number; worstDeg: number; where: string; rise: Record<string, number> } {
+  const m = model(file);
+  const fire = readClip(m.glb, 'fire');
+  const end = nodeWorlds(m.glb, fire.tracks, fire.end);
+  const fall = readClip(m.glb, 'fall');
+  const start = nodeWorlds(m.glb, fall.tracks, fall.start);
+  const out = { bones: 0, worstM: 0, worstDeg: 0, where: '', rise: {} as Record<string, number> };
+  const axes: V3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  m.names.forEach((name, i) => {
+    if (!/^at_(fire|spot)_/.test(name ?? '')) return;
+    const o0 = xf(end[i], [0, 0, 0]), o1 = xf(start[i], [0, 0, 0]);
+    // a bone drawn at no size in both (the strap at the glasses) has no pose to compare
+    const size = (M: Mat4, o: V3): number => len(sub(xf(M, [1, 0, 0]), o));
+    if (size(end[i], o0) < 1e-4 && size(start[i], o1) < 1e-4) return;
+    out.bones++;
+    const d = len(sub(o1, o0));
+    let a = 0;
+    for (const ax of axes) {
+      const u = sub(xf(end[i], ax), o0), w = sub(xf(start[i], ax), o1);
+      a = Math.max(a, (Math.acos(Math.min(1, dot(u, w) / (len(u) * len(w)))) * 180) / Math.PI);
+    }
+    if (d > out.worstM || a > out.worstDeg) out.where = `${name}: ${(d * 1000).toFixed(1)} mm, ${a.toFixed(2)} degrees`;
+    out.worstM = Math.max(out.worstM, d);
+    out.worstDeg = Math.max(out.worstDeg, a);
+  });
+  for (const p of ['at_fire', 'at_spot']) {
+    const j = m.names.indexOf(`${p}_pelvis`);
+    const y0 = xf(end[j], [0, 0, 0])[1];
+    let top = -Infinity;
+    for (const clip of ['fall', 'wreck']) {
+      const c = readClip(m.glb, clip);
+      const times: number[] = [c.end];
+      for (let t = c.start; t < c.end; t += FRAME_S) times.push(t);
+      for (const t of times) top = Math.max(top, xf(nodeWorlds(m.glb, c.tracks, t)[j], [0, 0, 0])[1]);
+    }
+    out.rise[p] = top - y0;
+  }
+  return out;
+}
+
+describe('at_team refit (l): the deployed death starts where fire ends', () => {
+  it(`fall's first key: every bone within ${START_MAX_M * 1000} mm and ${START_MAX_DEG} degree of fire's last`, () => {
+    const r = slumpRead(FILE);
+    expect(r.bones).toBeGreaterThan(40);
+    expect(r.worstM, r.where).toBeLessThanOrEqual(START_MAX_M);
+    expect(r.worstDeg, r.where).toBeLessThanOrEqual(START_MAX_DEG);
+  });
+  for (const p of ['at_fire', 'at_spot'] as const) {
+    it(`${p}: his pelvis never more than ${PELVIS_RISE_MAX_M * 1000} mm over its fire height in fall or wreck, and he ends down`, () => {
+      const r = slumpRead(FILE);
+      expect(r.rise[p], `${(r.rise[p] * 1000).toFixed(1)} mm`).toBeLessThanOrEqual(PELVIS_RISE_MAX_M);
+      const m = model(FILE);
+      const w = readClip(m.glb, 'wreck');
+      expect(xf(nodeWorlds(m.glb, w.tracks, w.end)[m.names.indexOf(`${p}_head`)], [0, 0, 0])[1], 'his head at rest').toBeLessThan(0.45);
+    });
+  }
+  it('the carried fall is not a slump: it starts standing, far from fire (the reading can fail)', () => {
+    const m = model(FILE);
+    const fire = readClip(m.glb, 'fire');
+    const alt = readClip(m.glb, 'fallAlt');
+    const j = m.names.indexOf('at_fire_pelvis');
+    const rise = xf(nodeWorlds(m.glb, alt.tracks, alt.start)[j], [0, 0, 0])[1] - xf(nodeWorlds(m.glb, fire.tracks, fire.end)[j], [0, 0, 0])[1];
+    expect(rise).toBeGreaterThan(0.5);
   });
 });

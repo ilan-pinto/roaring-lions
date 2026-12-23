@@ -540,6 +540,19 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   lines (GH-2961). The observer's carbine loses the 163 faces painted with the saved man's gloves (his copy only).
   The lead's ruling of 23 Dec (as relayed): the gunner's arm (57 in idle and fire) and the dark gloves (L* 21.99 to
   22.47) are accepted, pinned at the readings.
+- **Round 11, the deployed death is a seated slump (23 Dec, the round-10 review).** The renderer crossfades into
+  `fall` in 0.15 s, and the Rifle Squad's captured fall starts standing: the seated gunner rose 0.73 m and slid
+  0.27 m in that crossfade before he fell. `fall` and `wreck` are now authored in code from `fire`'s last key (91
+  keys, 1.5 s): the gunner goes over backwards, away from the tripod, by a 105-degree turn at his spine with his
+  pelvis where it sat and his feet planted (his pelvis 20 mm over its `fire` height at most; turned at the pelvis
+  the seat of the mesh lifted him 30 to 60 mm); the observer keels over sideways from his kneel, away from the
+  gunner, 85 degrees about the ground under his hips, the leg he falls over folding (held stiff it propped him up
+  79 mm). Arms drop along the body and stay out of the ground; the glasses fall back on their strap; each carbine
+  leaves his spine and lies on its side on the ground beside him (117 and 103 mm at its highest), so the slump
+  pair carries NO carbine debt line; the launcher stays world-still. The round-10 offset (-100, 0, -300) is gone.
+  Gate (l): `fall`'s first key within 5 mm and 1 degree of `fire`'s last on every bone, neither pelvis more than 30
+  mm over its `fire` height. The carried pair is unchanged. `RL_AT_TEAM_SLUMP_ONLY=1` is a development switch
+  (the slump alone, on a built file); the build never sets it.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53

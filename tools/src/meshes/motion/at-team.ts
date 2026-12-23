@@ -474,6 +474,268 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   // the launcher's samples by bone, and each arm's triangles (hand and forearm, the solid the gate reads)
   const launcherB = [spikeB, ...legB.values(), heldB.R, heldB.L];
   const launcherSamples = new Map(launcherB.map((b) => [b, samplesOf((i) => verts[i].joint === b && verts[i].role === 'weapon')]));
+  // ---- the deployed death: a seated slump (round 11, 23 Dec 2026) -----------------------------------------------------
+  // `fall` and `wreck` are the team hit AT THE SIGHT, and they start where `fire` ends, on every bone: the renderer
+  // crossfades into `fall` in 0.15 s, and the Rifle Squad's captured fall starts STANDING, so a seated gunner rose 0.73 m
+  // in that crossfade before he fell. Authored here, in code:
+  //  - the gunner goes over BACKWARDS, away from the tripod: his pelvis and spine turn back about his seat, his feet stay
+  //    where they are planted (the legs are solved to them), his hands leave the grips and his arms drop along his body;
+  //  - the observer keels over SIDEWAYS from his kneel, away from the gunner, as he kneels (one turn about the ground
+  //    under his hips), his arms dropping and the glasses falling back on their strap;
+  //  - each is kept on the ground at every key (his lowest point at the kneel's clearance);
+  //  - each carbine stays where `fire` has it on his spine, and lies down with him;
+  //  - the launcher holds `fire`'s place in the WORLD (it hangs under his spine, so its bone is keyed against him).
+  // On high and medium the ragdoll takes the men over at 0.20 s: both turns start at once (no pause), on a curve that
+  // accelerates into the ground.
+  const SLUMP_S = 1.5;
+  const SLUMP_FPS = 60;
+  const SLUMP_TURN_S: Record<Who, number> = { [G]: 0.75, [S]: 0.85 };
+  const SLUMP_ARMS_S = 0.4;
+  const SLUMP_EXP = 1.4;
+  /** How much of the gunner's backward turn his pelvis takes; his spine takes the rest. */
+  const SLUMP_PELVIS_SHARE = 0;
+  /** The pelvis may not rise above its `fire` height by more than this while a turn is chosen (the gate allows 30 mm). */
+  const SLUMP_RISE_MAX_M = 0.022;
+  const SLUMP_BAKE_S = 1 / 120;
+  const deployedDeath = (): void => {
+    const ftr = tracksOf(anim('fire'));
+    const K = rig.sample(ftr, clipRange(ftr)[1]);
+    const W0 = rig.worldOf(spikeB, K);
+    const under = (top: Node): Node[] => rig.nodes.filter((n) => { for (let x: Node | null | undefined = n; x; x = rig.parent.get(x)) if (x === top) return true; return false; });
+    const pelvisOf = (m: Man): Node => rig.node(`${m.p}_pelvis`);
+    const armsOf = (m: Man): Node[] => [...under(m.fire.upper), ...under(m.support.upper)];
+    const armPts = new Map<Hand, Pt[]>();
+    for (const m of [mG, mS]) for (const h of [m.fire, m.support]) { const set = new Set(under(h.upper)); armPts.set(h, m.body.filter((b) => set.has(b.joint))); }
+    /** His arms let go: from where `fire` has them toward hanging straight along his body, by `a`. */
+    const dropArms = (pose: Pose, m: Man, a: number): void => {
+      const relaxed: Pose = new Map(pose);
+      for (const n of armsOf(m)) atRest(relaxed, n);
+      const down = norm(sub(rig.worldOf(pelvisOf(m), relaxed).t, rig.worldOf(m.neck, relaxed).t));
+      for (const h of [m.fire, m.support]) {
+        const dir = norm(sub(rig.worldOf(h.fore, relaxed).t, rig.worldOf(h.upper, relaxed).t));
+        rotateWorld(rig, relaxed, h.upper, qfromToSafe(dir, down));
+        // ...and not through the ground: a seated man's hanging hand is under his seat, so the arm swings forward of
+        // him (5 degree steps) until all of it is on the ground or over it
+        const pts = armPts.get(h)!;
+        const fwdSwing = qaxis(scale(lateral(K, m), -1), deg(-5));
+        for (let k = 0; k < 24 && lowestY(rig, relaxed, pts) < KNEEL_GROUND_CLEAR; k++) rotateWorld(rig, relaxed, h.upper, fwdSwing);
+      }
+      for (const n of armsOf(m)) pose.set(n, lerpXf(K.get(n) ?? rig.rest.get(n)!, relaxed.get(n)!, a));
+    };
+    const dropHead = (pose: Pose, m: Man, a: number): void => {
+      for (const n of [m.neck, m.head]) pose.set(n, lerpXf(K.get(n) ?? rig.rest.get(n)!, rig.rest.get(n)!, a));
+    };
+    const onGround = (pose: Pose, m: Man): void => shiftRoot(rig, pose, m.kneeler, KNEEL_GROUND_CLEAR - lowestY(rig, pose, m.body));
+    const pelvisY = (pose: Pose, m: Man): number => rig.worldOf(pelvisOf(m), pose).t[1];
+    /** A solved leg is `fire`'s own leg at the first key and the solve by the time the arms are down: the solve does not
+     *  return `fire`'s leg exactly (9 mm at a shin), and a step at the first key is what this clip exists to remove. */
+    const ease = (pose: Pose, legs: readonly { thigh: Node; shin: Node; foot: Node }[], a: number): void => {
+      for (const l of legs) for (const x of [l.thigh, l.shin, l.foot]) pose.set(x, lerpXf(K.get(x) ?? rig.rest.get(x)!, pose.get(x)!, a));
+    };
+    // -- the gunner
+    const latG = lateral(K, mG);
+    const fwdG = qrot(own(K, mG).r, [1, 0, 0]);
+    const legsG = [mG.kneeler.back, mG.kneeler.front];
+    const ankles = legsG.map((l) => rig.worldOf(l.foot, K).t);
+    const soles = legsG.map((l) => rig.worldOf(l.foot, K).r);
+    const poleG: V3 = [fwdG[0] * 0.3, 1, fwdG[2] * 0.3];
+    const gunner = (pose: Pose, e: number, a: number, turn: number): void => {
+      if (e <= 0) return;
+      const back = (d: number): Q => qaxis(scale(latG, -1), deg(-d));
+      rotateWorld(rig, pose, pelvisOf(mG), back(SLUMP_PELVIS_SHARE * turn * e));
+      rotateWorld(rig, pose, mG.spine, back((1 - SLUMP_PELVIS_SHARE) * turn * e));
+      // (his head stays as `fire` has it on his spine: let go to its rest, it met the butt of his slung carbine)
+      dropArms(pose, mG, a);
+      // the grips are drawn again: no fist is on them
+      for (const g of [heldB.R, heldB.L]) pose.set(g, { ...(K.get(g) ?? rig.rest.get(g)!), s: 1 });
+      for (let round = 0; round < 3; round++) {
+        legsG.forEach((leg, i) => { legIK(rig, pose, leg, ankles[i], poleG); footWorld(rig, pose, leg, soles[i]); });
+        if (e > 0) onGround(pose, mG);
+      }
+      legsG.forEach((leg, i) => { legIK(rig, pose, leg, ankles[i], poleG); footWorld(rig, pose, leg, soles[i]); });
+      ease(pose, legsG, a);
+    };
+    let turnG = 0, riseG = 0;
+    for (let T = 115; T >= 40; T -= 5) {
+      const pose: Pose = new Map(K);
+      gunner(pose, 1, 1, T);
+      turnG = T; riseG = pelvisY(pose, mG) - pelvisY(K, mG);
+      if (riseG <= SLUMP_RISE_MAX_M) break;
+    }
+    // -- the observer
+    const fwdS = qrot(own(K, mS).r, [1, 0, 0]);
+    const away = sub(rig.worldOf(pelvisOf(mS), K).t, rig.worldOf(pelvisOf(mG), K).t);
+    const side = Math.sign(dot(cross(fwdS, UP), away)) || 1;
+    const rootS = rig.worldOf(mS.root, K);
+    const hipS = rig.worldOf(pelvisOf(mS), K).t;
+    const pivot: V3 = [hipS[0], 0, hipS[2]];
+    const frontS = mS.kneeler.front;
+    const ankleS = rig.worldOf(frontS.foot, K).t;
+    const soleS = rig.worldOf(frontS.foot, K).r;
+    const poleS: V3 = [fwdS[0], 0.35, fwdS[2]];
+    const observer = (pose: Pose, e: number, a: number, turn: number): void => {
+      if (e <= 0) return;
+      const q = qaxis(fwdS, deg(side * turn * e));
+      pose.set(mS.root, rig.localFor(mS.root, { t: add(pivot, qrot(q, sub(rootS.t, pivot))), r: qnorm(qmul(q, rootS.r)), s: rootS.s }, pose));
+      dropHead(pose, mS, a);
+      dropArms(pose, mS, a);
+      pose.set(binosB, { ...lerpXf(K.get(binosB) ?? rig.rest.get(binosB)!, rig.rest.get(binosB)!, a), s: 1 });
+      pose.set(strapB, { ...rig.rest.get(strapB)!, s: e > 0 ? 1 : 0 });
+      // the leg he falls over gives: its foot stays planted and the knee folds forward along the ground (held stiff, it
+      // propped him up and his pelvis rose 79 mm before he went over)
+      const give = (): void => { legIK(rig, pose, frontS, ankleS, poleS); footWorld(rig, pose, frontS, soleS); };
+      for (let round = 0; round < 3; round++) {
+        give();
+        if (e > 0) onGround(pose, mS);
+      }
+      give();
+      ease(pose, [frontS], a);
+    };
+    const meanY = (pose: Pose, m: Man): number => {
+      const cache = new Map<Node, Xf>();
+      const world = (n: Node): Xf => rig.worldOf(n, pose, cache);
+      let y = 0;
+      for (const b of m.body) {
+        if (b.influences) for (const f of b.influences) y += f.w * carry(rig, world, f.joint, f.p)[1];
+        else y += carry(rig, world, b.joint, b.p)[1];
+      }
+      return y / m.body.length;
+    };
+    let turnS = 90, lowS = Infinity;
+    for (let T = 70; T <= 110; T += 5) {
+      const pose: Pose = new Map(K);
+      observer(pose, 1, 1, T);
+      const y = meanY(pose, mS);
+      if (y < lowS - 1e-6) { lowS = y; turnS = T; }
+    }
+    // -- the keys
+    const n = Math.round(SLUMP_S * SLUMP_FPS);
+    const times = Array.from({ length: n + 1 }, (_, i) => i / SLUMP_FPS);
+    const rise = { [G]: 0, [S]: 0 } as Record<Who, number>;
+    const poses = times.map((t) => {
+      const pose: Pose = new Map(K);
+      const a = smoothstep(Math.min(1, t / SLUMP_ARMS_S));
+      gunner(pose, Math.min(1, t / SLUMP_TURN_S[G]) ** SLUMP_EXP, a, turnG);
+      observer(pose, Math.min(1, t / SLUMP_TURN_S[S]) ** SLUMP_EXP, a, turnS);
+      for (const m of [mG, mS]) rise[m.p] = Math.max(rise[m.p], pelvisY(pose, m) - pelvisY(K, m));
+      return pose;
+    });
+    // how much of the standing launcher is in either man, and of either man in it, over the slump (the gate reads it too)
+    const bodyTris = tris.filter((t) => t.every((i) => verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const lsoup = soupOf(K, launcherTris);
+    // -- each carbine lies down from where it hangs: off his spine to the ground beside him, on its side, level, its
+    // heading kept; at the nearest place (0.1 m grid about the point under it) with none of it in either man or in the
+    // launcher where they come to rest. It leaves his spine on a curve that starts with him and is done in CARBINE_S.
+    const CARBINE_S = 0.6;
+    const rh = (scene.getExtras() as { rl_hands?: { weapons: Record<string, { q: Q }> } }).rl_hands!;
+    const restBody = soupOf(poses[n], bodyTris);
+    const laid: string[] = [];
+    for (const m of [mG, mS]) {
+      const restW = rig.restWorld.get(m.weapon)!;
+      const WK = rig.worldOf(m.weapon, K);
+      const q = rh.weapons[m.p].q;
+      const aR = qrot(q, [1, 0, 0]), uR = qrot(q, [0, 1, 0]);
+      const aK = qrot(qmul(WK.r, qconj(restW.r)), aR);
+      const h = norm([aK[0], 0, aK[2]]);
+      const r1 = qnorm(qmul(qmul(qbasis(h, cross(UP, h)), qconj(qbasis(aR, uR))), restW.r));
+      const ptsAt = (W: Xf): V3[] => { const to = compose(W, invert(restW)); return m.gun.map((b) => apply(to, b.p)); };
+      const mid = (ps: V3[]): V3 => scale(ps.reduce((o, x) => add(o, x), [0, 0, 0] as V3), 1 / ps.length);
+      const c0 = mid(ptsAt(WK));
+      const place = (off: V3): Xf => {
+        const ps = ptsAt({ t: [0, 0, 0], r: r1, s: 1 });
+        const c = mid(ps);
+        const low = Math.min(...ps.map((x) => x[1]));
+        return { t: [c0[0] + off[0] - c[0], KNEEL_GROUND_CLEAR - low, c0[2] + off[2] - c[2]], r: r1, s: 1 };
+      };
+      const grid: V3[] = [];
+      for (let x = -0.8; x <= 0.8 + 1e-9; x += 0.1) for (let z = -0.8; z <= 0.8 + 1e-9; z += 0.1) grid.push([Math.round(x * 10) / 10, 0, Math.round(z * 10) / 10]);
+      grid.sort((p, q2) => len(p) - len(q2));
+      /** Where the carbine is at key `i` on its way to `W1`: off his spine, never under the ground. */
+      const onWay = (i: number, W1: Xf): Xf => {
+        const g = Math.min(1, times[i] / CARBINE_S) ** 2;
+        let W = lerpXf(rig.worldOf(m.weapon, poses[i]), W1, g);
+        const low = Math.min(...ptsAt(W).map((x) => x[1]));
+        if (low < KNEEL_GROUND_CLEAR) W = { ...W, t: add(W.t, [0, KNEEL_GROUND_CLEAR - low, 0]) };
+        return W;
+      };
+      // ...and on its way there it passes through neither his own torso nor the launcher (the nearest clear place for
+      // the gunner's lay across him: 572 samples of it in his torso at 0.375 s)
+      const way = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((u) => Math.round(u * CARBINE_S * SLUMP_FPS));
+      const waySoups = way.map((i) => torsoSoup(poses[i], m));
+      const cost = (W1: Xf): number => {
+        let c = carbineInside(restBody.soup, m, W1) + carbineInside(lsoup.soup, m, W1);
+        for (let k = 0; k < way.length && c === 0; k++) { const W = onWay(way[k], W1); c += carbineInside(waySoups[k], m, W) + carbineInside(lsoup.soup, m, W); }
+        return c;
+      };
+      const pick = grid.find((off) => cost(place(off)) === 0);
+      if (!pick) throw new Error(`${id}: no place within 0.8 m lays ${m.p}'s carbine clear of both men and the launcher`);
+      const W1 = place(pick);
+      const ws = poses.map((_, i) => (i === 0 ? null : onWay(i, W1)));
+      poses.forEach((pose, i) => { const W = ws[i]; if (W) pose.set(m.weapon, { ...rig.localFor(m.weapon, W, pose), s: 1 }); });
+      const top = Math.max(...ptsAt(W1).map((x) => x[1]));
+      laid.push(`${m.p}'s carbine lies (${pick.map((x) => Math.round(x * 1000)).join(', ')}) mm from under where it hung, ${(top * 1000).toFixed(0)} mm at its highest`);
+    }
+    const lpts: V3[] = [];
+    { const c = new Map<Node, Xf>(); for (const bone of launcherB) for (const q of launcherSamples.get(bone)!) lpts.push(carry(rig, (x) => rig.worldOf(x, K, c), bone, q)); }
+    let clash = 0;
+    poses.forEach((pose, i) => {
+      if (i % 6 !== 0 && i !== n) return;
+      const body = soupOf(pose, bodyTris);
+      for (const q of lpts) if (q[0] >= body.lo[0] && q[1] >= body.lo[1] && q[2] >= body.lo[2] && q[0] <= body.hi[0] && q[1] <= body.hi[1] && q[2] <= body.hi[2] && windingInside(q[0], q[1], q[2], body.soup)) clash++;
+      const c = new Map<Node, Xf>();
+      const world = (x: Node): Xf => rig.worldOf(x, pose, c);
+      for (const m of [mG, mS]) for (const b of m.body) {
+        let r: V3 = [0, 0, 0];
+        if (b.influences) for (const f of b.influences) r = add(r, scale(carry(rig, world, f.joint, f.p), f.w));
+        else r = carry(rig, world, b.joint, b.p);
+        if (r[0] >= lsoup.lo[0] && r[1] >= lsoup.lo[1] && r[2] >= lsoup.lo[2] && r[0] <= lsoup.hi[0] && r[1] <= lsoup.hi[1] && r[2] <= lsoup.hi[2] && windingInside(r[0], r[1], r[2], lsoup.soup)) clash++;
+      }
+    });
+    const bones = rig.nodes.filter((x) => CREW.some((p) => x.getName().startsWith(`${p}_`)));
+    const clear = (a: Animation): void => {
+      for (const c of a.listChannels()) {
+        const sm = c.getSampler();
+        c.dispose();
+        if (sm) {
+          const io = [sm.getInput(), sm.getOutput()];
+          sm.dispose();
+          for (const acc of io) if (acc && acc.listParents().every((x) => x === root)) acc.dispose();
+        }
+      }
+    };
+    const write = (a: Animation, tt: number[], pp: Pose[]): void => {
+      clear(a);
+      for (const b of bones) {
+        const at = (q: Pose): Xf => q.get(b) ?? rig.rest.get(b)!;
+        writeTrack(doc, a, b, 'translation', tt, pp.flatMap((q) => [...at(q).t]));
+        writeTrack(doc, a, b, 'rotation', tt, pp.flatMap((q) => [...at(q).r]));
+        writeTrack(doc, a, b, 'scale', tt, pp.flatMap((q) => { const k = at(q).s; return [k, k, k]; }));
+      }
+    };
+    const fallA = anim('fall'), wreckA = anim('wreck');
+    write(fallA, times, poses);
+    write(wreckA, [0, 1 / 48], [poses[n], poses[n]]);
+    // the launcher against his fall: its bone keyed every 1/120 s on the clip as written, so it does not wobble between
+    // the body's keys
+    for (const c of [fallA, wreckA]) {
+      const tr = tracksOf(c);
+      const [t0, t1] = clipRange(tr);
+      const dense = [t0, t1];
+      for (let t = t0; t < t1; t += SLUMP_BAKE_S) dense.push(t);
+      const bake = Array.from(new Set(dense.map((t) => Math.fround(t)))).sort((x, y) => x - y);
+      const locals = bake.map((t) => rig.localFor(spikeB, { t: W0.t, r: W0.r, s: 1 }, rig.sample(tr, t)));
+      writeTrack(doc, c, spikeB, 'translation', bake, locals.flatMap((x) => [...x.t]));
+      writeTrack(doc, c, spikeB, 'rotation', bake, locals.flatMap((x) => [...x.r]));
+      writeTrack(doc, c, spikeB, 'scale', [t0, t1], [1, 1, 1, 1, 1, 1]);
+    }
+    lines.push(`at_team fall / wreck: a seated slump from fire's last key, ${times.length} keys over ${SLUMP_S} s; the gunner goes back ${turnG} deg (pelvis ${SLUMP_PELVIS_SHARE}), his pelvis ${(riseG * 1000).toFixed(1)} mm over its fire height at rest and ${(rise[G] * 1000).toFixed(1)} at most; the observer keels ${turnS} deg to his ${side > 0 ? 'right' : 'left'}, his pelvis ${(rise[S] * 1000).toFixed(1)} mm over at most; ${laid.join('; ')}; ${clash} samples of the launcher in a man or of a man in it`);
+  };
+  if (process.env.RL_AT_TEAM_SLUMP_ONLY === '1') {
+    // a development switch: rewrite `fall` and `wreck` alone, on a file this pass has already been through. The build
+    // never sets it; the same function runs at its place below.
+    deployedDeath();
+    return lines;
+  }
   const armTris = new Map<Hand, [Pt, Pt, Pt][]>();
   for (const m of men.values()) for (const h of [m.fire, m.support]) {
     armTris.set(h, tris.filter((t) => t.every((i) => (verts[i].joint === h.fore || verts[i].joint === h.st.hand) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
@@ -1461,9 +1723,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   }
   // ---- the launcher in the death clips (the manager's ruling of 23 Dec 2026, option (c)) -------------------------------
   // `fall` and `wreck` are the DEPLOYED case: the team is hit at the sight, and the launcher stands exactly where `fire`
-  // has it (every abandoned tripod launcher in the reference photos stands on its spread legs). The men keep the Rifle
-  // Squad's fall; each is moved, whole, by the least (0.1 m grid) that leaves none of the launcher in him and none of
-  // him in it at any key read. `fallAlt` and `wreckAlt` are the CARRIED case: the same fall, the tube dropped off his
+  // has it (every abandoned tripod launcher in the reference photos stands on its spread legs) while the men slump from
+  // their seats (`deployedDeath`, above). `fallAlt` and `wreckAlt` are the CARRIED case: the Rifle Squad's fall, the tube dropped off his
   // shoulder to lie near level on its side beside him, the tripod closed as in the carry. `rl_death_by_posture` names
   // the two pairs for the renderer (GH-3095), and the bone a ragdoll must leave where the deployed clip puts it; until
   // the renderer reads it the pick is the entity's hash.
@@ -1502,75 +1763,6 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     };
     const inSoup = (q: V3, sp: ReturnType<typeof soupOf>): boolean =>
       q[0] >= sp.lo[0] && q[1] >= sp.lo[1] && q[2] >= sp.lo[2] && q[0] <= sp.hi[0] && q[1] <= sp.hi[1] && q[2] <= sp.hi[2] && windingInside(q[0], q[1], q[2], sp.soup);
-    const readKeys = (times: number[]): number[] => {
-      const step = Math.max(1, Math.floor(times.length / 14));
-      return times.filter((_, i) => i % step === 0 || i === times.length - 1);
-    };
-
-    // -- deployed: the launcher stays; each man moves clear of it
-    const stand = launcherAt(W0, K);
-    const shifts = new Map<Who, V3>();
-    const grid: V3[] = [];
-    for (let x = -1.2; x <= 0.6 + 1e-9; x += 0.1) for (let z = -1.5; z <= 1.5 + 1e-9; z += 0.1) grid.push([Math.round(x * 10) / 10, 0, Math.round(z * 10) / 10]);
-    grid.sort((p, q) => len(p) - len(q));
-    for (const m of [mG, mS]) {
-      const bt = bodyTrisOf(m);
-      const frames = [...readKeys(timesOf(fallA)).map((t) => rig.sample(tracksOf(fallA), t)), ...timesOf(wreckA).map((t) => rig.sample(tracksOf(wreckA), t))].map((pose) => {
-        const cache = new Map<Node, Xf>();
-        const world = (n: Node): Xf => rig.worldOf(n, pose, cache);
-        return { soup: soupOf(pose, bt), pts: m.body.map((b) => at(world, b)) };
-      });
-      const cost = (off: V3, all: boolean): number => {
-        let n = 0;
-        for (const f of frames) {
-          for (const q of stand.pts) if (inSoup(sub(q, off), f.soup)) n++;
-          for (const q of f.pts) if (inSoup(add(q, off), stand.soup)) n++;
-          if (n > 0 && !all) return n;
-        }
-        return n;
-      };
-      const at0 = cost(grid[0], true);
-      const pick = at0 === 0 ? grid[0] : grid.find((off) => cost(off, false) === 0);
-      if (!pick) throw new Error(`${id}: no place on the grid leaves ${m.p}'s fall clear of the standing launcher`);
-      shifts.set(m.p, pick);
-      lines.push(`at_team fall / wreck: ${m.p} falls (${pick.map((x) => Math.round(x * 1000)).join(', ')}) mm from the Rifle Squad's place, clear of the standing launcher (samples of it in him and of him in it, unmoved: ${at0})`);
-    }
-    // the launcher hangs under his spine, so its keys counter his fall: one every 1/120 s, so that it does not wobble
-    // between them (the ragdoll takes the men over at 0.20 s and must find it dead still)
-    const BAKE_S = 1 / 120;
-    for (const c of [fallA, wreckA]) {
-      const tr = tracksOf(c);
-      const times = timesOf(c);
-      const shifted = (t: number): Pose => {
-        const pose = rig.sample(tr, t);
-        for (const m of [mG, mS]) {
-          const w = rig.worldOf(m.root, pose);
-          pose.set(m.root, rig.localFor(m.root, { t: add(w.t, shifts.get(m.p)!), r: w.r, s: w.s }, pose));
-        }
-        return pose;
-      };
-      const rootPoses = times.map(shifted);
-      for (const m of [mG, mS]) writeTrack(doc, c, m.root, 'translation', times, rootPoses.flatMap((q) => [...q.get(m.root)!.t]));
-      const dense = [...times];
-      for (let t = times[0]; t < times[times.length - 1]; t += BAKE_S) dense.push(t);
-      const bake = Array.from(new Set(dense.map((t) => Math.fround(t)))).sort((x, y) => x - y);
-      const tr2 = tracksOf(c);
-      const poses = bake.map((t) => {
-        const pose = rig.sample(tr2, t);
-        for (const n of rigid) pose.set(n, { ...(K.get(n) ?? rig.rest.get(n)!), s: 1 });
-        pose.set(spikeB, rig.localFor(spikeB, { t: W0.t, r: W0.r, s: 1 }, pose));
-        return pose;
-      });
-      for (const n of [spikeB, ...rigid]) {
-        const tt = n === spikeB ? bake : [bake[0], bake[bake.length - 1]];
-        const pp = n === spikeB ? poses : [poses[0], poses[poses.length - 1]];
-        writeTrack(doc, c, n, 'translation', tt, pp.flatMap((q) => [...q.get(n)!.t]));
-        writeTrack(doc, c, n, 'rotation', tt, pp.flatMap((q) => [...q.get(n)!.r]));
-        writeTrack(doc, c, n, 'scale', tt, pp.flatMap(() => [1, 1, 1]));
-      }
-      lines.push(`at_team ${c.getName()}: the launcher's bone keyed ${bake.length} times over ${(bake[bake.length - 1] - bake[0]).toFixed(3)} s against his fall`);
-    }
-    lines.push(`at_team fall / wreck: the launcher stands where fire has it, its lowest point ${(stand.low * 1000).toFixed(1)} mm`);
 
     // -- carried: the tube lies beside the gunner
     // as the carry has it (the tripod closed), with its two grips drawn: no hand is on them
@@ -1642,6 +1834,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
         writeTrack(doc, c, n, 'scale', times, poses.flatMap((q) => { const k = q.get(n)!.s; return [k, k, k]; }));
       }
     }
+    deployedDeath();
     scene.setExtras({
       ...((scene.getExtras() ?? {}) as Record<string, unknown>),
       rl_death_by_posture: { deployed: ['fall', 'wreck'], carried: ['fallAlt', 'wreckAlt'], standing: [spikeB.getName()] },
@@ -1656,7 +1849,8 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const built2 = built;
   // (`wreck` is where `fall` ends, so it is asked for the fall's shift first: the carbine must not jump between them)
   const fallPick = new Map<string, V3>();
-  const deathOrder = root.listAnimations().filter((x) => !built2.has(x.getName())).sort((x, y) => Number(!x.getName().startsWith('fall')) - Number(!y.getName().startsWith('fall')));
+  // (`fall` and `wreck` are the seated slump: each carbine stays where `fire` has it on his spine)
+  const deathOrder = root.listAnimations().filter((x) => !built2.has(x.getName()) && x.getName() !== 'fall' && x.getName() !== 'wreck').sort((x, y) => Number(!x.getName().startsWith('fall')) - Number(!y.getName().startsWith('fall')));
   for (const mD of [mG, mS]) for (const a of deathOrder) {
     const gunTris = tris.filter((t) => t.every((i) => verts[i].joint === mD.weapon && verts[i].role === 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const isLauncher = new Set<Node>([spikeB, ...legB.values(), heldB.R, heldB.L]);
