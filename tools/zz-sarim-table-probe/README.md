@@ -34,6 +34,13 @@ Seeds are the probe's `--seed-from` index, 192 games a cell.
 
 Items 1 to 3 have been read since: see section 5 of `RESULTS.md`. Item 4 has not.
 
+## `pnpm factory:verify` is red here
+
+`tools/src/sim_epoch.test.ts` fails on the joint head itself (53e2f549f, without any commit of this folder's later
+results): the pins hash to 992441368 and `SIM_EPOCH_RECORD` says epoch 11 / 255267487. The fingerprint is to be
+recorded once, at the end, for all the sim branches together. The gates after it did not run here, so do not read
+this branch's results commits as gated.
+
 1. tel_marum economy on block 12000, dev and joint:
    `read.sh tel_marum none econ 12000 192`
 2. A third block that nothing has been read on, for the finalists only (suggested: 13000, 384 games):

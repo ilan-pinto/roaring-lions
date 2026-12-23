@@ -137,14 +137,16 @@ both; joint 42.2 / 45.3, 50.0 / 53.1, 46.1 / 49.2.
 - The joint change moves wadi_tarfan_l's economy room by 6 and 8 points toward the KDF over three blocks (section 2
   said about 9), and wadi_tarfan's by 5 and 7 toward Sarim.
 
-### The tunnel arm (block 240, joint head, 192 games a cell)
+### The tunnel arm (block 240, 192 games a cell)
 
-K / S in each cell. The "off" column is the economy game again, and matches it. Not read on dev.
+K / S in each cell. The "off" column is the economy game again, and matches it. Dev (586b5549c) was read on
+wadi_tarfan_l only.
 
 | Map | table | off | Sarim tunnels, no answer | Sarim tunnels, answered | turtle, answered |
 |---|---|---|---|---|---|
 | wadi_tarfan | joint | 42.7 / 39.1 | 53.6 / 47.4 | 50.0 / 49.0 | 84.4 / 85.9 |
 | wadi_tarfan | one Rocket Battery fewer | 45.8 / 43.2 | 58.3 / 53.6 | 57.8 / 51.6 | 85.9 / 90.6 |
+| wadi_tarfan_l | dev | 44.8 / 45.8 | 56.8 / 50.5 | 54.2 / 57.8 | 94.3 / 95.8 |
 | wadi_tarfan_l | joint | 54.7 / 53.1 | 62.5 / 64.1 | 65.6 / 69.8 | 96.9 / 95.3 |
 | wadi_tarfan_l | one ATGM Cell more | 41.7 / 44.8 | 51.0 / 52.6 | 52.6 / 58.3 | 94.3 / 95.8 |
 
@@ -153,4 +155,7 @@ K / S in each cell. The "off" column is the economy game again, and matches it. 
 - wadi_tarfan with tunnels: the shipped table is level (47.4 to 53.6); with one Rocket Battery fewer it leans KDF
   (51.6 to 58.3), inside 60/40.
 - The turtle column is 84 to 97 KDF on every table: the probe's own bar, "the turtle does not win", holds.
-- One block, 192 games a cell, and no dev reading to compare with: this does not say whether the joint change did it.
+- The 62.5 to 69.8 is not there today: dev reads 50.5 to 57.8 in the same two columns on the same seeds. The joint
+  change brings it, by 6 to 14 points a cell. With one ATGM Cell more the joint head is back near dev's figures.
+- The turtle column barely moves: 94.3 / 95.8 on dev, 96.9 / 95.3 on the joint head's shipped table.
+- One block, 192 games a cell.
