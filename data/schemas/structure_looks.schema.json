@@ -4,14 +4,18 @@
   "title": "Structure looks (GH-3002)",
   "description": "data/structure-looks.json: how a structure type looks where it is not a building. Presentation only. Every key of `types` is a structure id of data/structures.json (tools/validate_structure_looks.mjs).",
   "type": "object",
-  "required": [
-    "types"
-  ],
+  "required": ["types"],
   "additionalProperties": false,
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 48 },
+    "tiles": { "type": "number", "exclusiveMinimum": 0, "maximum": 5 },
+    "dust": {
+      "enum": ["pale", "soil", "soil_and_pale"],
+      "description": "pale: the game's dust tone; soil: dark soil billows; soil_and_pale: both."
+    }
+  },
   "properties": {
-    "description": {
-      "type": "string"
-    },
+    "description": { "type": "string" },
     "types": {
       "type": "object",
       "additionalProperties": {
@@ -20,135 +24,47 @@
         "additionalProperties": false,
         "properties": {
           "collapse": {
-            "enum": [
-              "none",
-              "break"
-            ],
+            "enum": ["none", "break"],
             "description": "none: cut, not blown -- no chunks, dust or rubble mark. break: broken, not blown -- `fall` says what flies. Neither raises the building's shroud, burst, flash, light, shake or hit-stop, and both stand the wreck mesh at once at full size."
           },
           "burns": {
             "type": "boolean",
-            "description": "false: worn down, it shows its scars but no fire or smoke (steel wire). Absent: true."
+            "description": "false: worn down, it shows its scars but no fire or smoke. Absent: true."
           },
           "hit": {
-            "description": "What a heavy direct hit that does not kill it draws. none: nothing of the barrier's.",
+            "description": "What a heavy direct hit that does not kill it draws. none: nothing of the barrier's. Absent: a building's.",
             "oneOf": [
-              {
-                "const": "none"
-              },
+              { "const": "none" },
               {
                 "type": "object",
+                "required": ["lumps", "clods", "far_share", "dust"],
                 "additionalProperties": false,
-                "required": [
-                  "lumps",
-                  "clods",
-                  "far_share",
-                  "dust"
-                ],
                 "properties": {
-                  "lumps": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 48
-                  },
-                  "clods": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 48
-                  },
-                  "far_share": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1,
-                    "description": "The share of the pieces thrown off the far face."
-                  },
-                  "dust": {
-                    "enum": [
-                      "pale",
-                      "soil",
-                      "soil_and_pale"
-                    ],
-                    "description": "pale: the game's dust tone; soil: dark soil billows; soil_and_pale: both."
-                  }
+                  "lumps": { "$ref": "#/$defs/count" },
+                  "clods": { "$ref": "#/$defs/count" },
+                  "far_share": { "type": "number", "minimum": 0, "maximum": 1, "description": "The share of the pieces thrown off the far face." },
+                  "dust": { "$ref": "#/$defs/dust" }
                 }
               }
             ]
           },
           "fall": {
             "type": "object",
+            "required": ["lumps", "clods", "throw_tiles", "apex_tiles", "dust", "billows"],
             "additionalProperties": false,
-            "required": [
-              "lumps",
-              "clods",
-              "throw_tiles",
-              "apex_tiles",
-              "dust",
-              "billows"
-            ],
             "properties": {
-              "lumps": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 48
-              },
-              "clods": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 48
-              },
-              "throw_tiles": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "maximum": 5
-              },
-              "apex_tiles": {
-                "type": "number",
-                "exclusiveMinimum": 0,
-                "maximum": 5
-              },
-              "dust": {
-                "enum": [
-                  "pale",
-                  "soil",
-                  "soil_and_pale"
-                ],
-                "description": "pale: the game's dust tone; soil: dark soil billows; soil_and_pale: both."
-              },
-              "billows": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 12
-              }
+              "lumps": { "$ref": "#/$defs/count" },
+              "clods": { "$ref": "#/$defs/count" },
+              "throw_tiles": { "$ref": "#/$defs/tiles" },
+              "apex_tiles": { "$ref": "#/$defs/tiles" },
+              "dust": { "$ref": "#/$defs/dust" },
+              "billows": { "type": "integer", "minimum": 1, "maximum": 12 }
             }
           }
         },
-        "allOf": [
-          {
-            "if": {
-              "type": "object",
-              "required": [
-                "collapse"
-              ],
-              "properties": {
-                "collapse": {
-                  "const": "break"
-                }
-              }
-            },
-            "then": {
-              "type": "object",
-              "required": [
-                "fall"
-              ]
-            },
-            "else": {
-              "type": "object",
-              "properties": {
-                "fall": false
-              }
-            }
-          }
-        ]
+        "if": { "type": "object", "required": ["collapse"], "properties": { "collapse": { "const": "break" } } },
+        "then": { "type": "object", "required": ["fall"] },
+        "else": { "type": "object", "properties": { "fall": false } }
       }
     }
   }
