@@ -1360,15 +1360,15 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
 `tools/src/mesh_gait.test.ts` ("how the dead rest") reads, in every `fall`, `fallAlt`, `wreck` and `wreckAlt` clip on disk, the
 four things the sink gates above cannot see: the rifle's top at the corpse's rest (limit 200 mm), the rifle's float (limit 20 mm),
 the `uniform` mesh's float (limit 30 mm) and what sinks at the groin plate, battle belt, night-vision sets and left hand (limit 0).
-Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 13 lines, `WEAPON_REST_FLOATING` none, `BODY_FLOATING` 1,
-`KIT_SINK_UNDER` 3; 39, 12, 15 and 37 before GH-2961's first two teams; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
+Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 1 line, `WEAPON_REST_FLOATING` none, `BODY_FLOATING` 1,
+`KIT_SINK_UNDER` none; 39, 12, 15 and 37 before GH-2961's first two teams; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
 The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
 The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".
 
 ### A dead man lets go of his rifle: `pnpm rest:meshes` (GH-2961, 23 Dec 2026, 0 credits)
 
 `tools/src/meshes/death-rest-pass.ts` (the maths in `motion/death-rest.ts`, the posed triangles in `motion/posed-mesh.ts`) runs
-after `kit:meshes` and before `encode:meshes`, on the teams in `REST_TEAMS`: `inf_squad`, `sarim_rifles`, `yahalom_squad` and `demo_squad` so far. It writes the
+after `kit:meshes` and before `encode:meshes`, on the teams in `REST_TEAMS`: `inf_squad`, `sarim_rifles`, `yahalom_squad`, `demo_squad`, `inf_grenadier` and `mortar_team` so far. It writes the
 death clips alone: the root's height, the weapon bone's place and turn, and where the table asks the turns of his limbs and the places of his headcloth and of what he wears in front. Everything else in the file is
 compared byte for byte before it is written (`restProof`), and a file already through it (`extras.rl_rest`) is refused; re-run it with
 `--from=<rev>`. A kitted team without its kit is refused too, because the kit's parts decide what may touch the ground.
@@ -1463,6 +1463,23 @@ compared byte for byte before it is written (`restProof`), and a file already th
   further, and the waist at most 12: the seat is 23 to 48 mm up (it was 4 to 13) and the stout man's head 38, the others' down. Settling the bent
   trunk again put his feet in the air; tipping the hips moves the seat by nothing. `gre0`, whose boot lay in `gre1`'s helmet, goes 0.14 m aside
   (at 0.10 they still touched on the way). Not touched: the vest is open at the sides, on the living man too.
+- **The Mortar Team** (GH-1572) falls on its backs too (`SUPINE_HANDS`: hands with bones of their own), three men with 1.8 m of outstretched arms round a
+  tube that stays standing. They lay through each other (387 and 269 triangles) and through the mortar, heads 186 to 217 mm up, boots 203 to 216, carbines 256 to
+  286 under. Now heads, hands and boots are down and nobody touches anybody, or the mortar, from 1.25 s to the end. That takes 0.16, 0.59 and 0.60 m
+  (`mtr_crew0`, `mtr_crew1`, `mtr_no3`), the most of any team; with 3 cm less each touches somebody or the mortar again. What they lie over is a pack, thicker
+  than the Grenadiers' plate: the seat stays 83 to 92 mm up and the thighs 67 to 138, bridged from pack to boots.
+  Before 0.95 s, and on the way down (240 triangles for a tenth of a second at 1.07 s), they still go through one another as shipped: they kneel that close.
+  **When to let go** is the team's own (`letsGoS`, 1.44, 1.37 and 1.54 s). This arm swings the carbine at 6 to 9 m/s all through the usual window, and a hand that
+  opened there threw it (jolts of 3 to 5 m/s; now 0.5 to 1.4). Just after the hand has hit the ground the carbine is slow and a few centimetres up: he puts it down.
+  Two things had to give for it. Nothing of him is laid flat before he lets go (the carbine hangs on his chest bone and went into the ground
+  with it), and until then the carbine in his hand holds him up as his boots do. He bounces 125 to 176 mm off the ground there, and 233 to 266 as shipped.
+  For one frame of the impact his fist, as shipped, is 50 to 60 mm off the grip: not touched, and the test asks for the LAST moment in hand.
+  **The bag comes off** (`motion/set-down.ts`): `mtr_no3`'s round bag lay 256 mm under the ground (GH-2695). It slips off his back from 0.8 to 1.2 s and lies flat beside him.
+  **The scraps** of cloth his sculpt left on the carbine (165 faces, 74 / 15 / 76) are not cut as the Rifle Squad's were, since only 20 have a copy on the man: they ride a bone
+  of their own (`<man>_shreds`) with the weapon's keys, shrunk to nothing in `fall` and `wreck`. It hangs beside `<man>_weapon` and never under it: the ragdoll drops what
+  the trunk carries only while that is a leaf, and with a bone below it the dead man's carbine was a stiff limb. No living clip moves, by position, at any vertex.
+  A later kit must be fitted to the file from BEFORE this pass. In the shipped sculpt and not touched: the chest behind the carbine is open, a few faces of
+  the carbine float over it on the body's own bones, and long threads run from the right upper arm to the chest, on the living man too.
 - **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
   men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.

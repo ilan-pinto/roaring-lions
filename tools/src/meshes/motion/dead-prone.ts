@@ -81,6 +81,15 @@ export const SUPINE: ProneShape = { ankleDeg: 0, archDeg: 12, last: ['upperarm_R
   ]),
 ] };
 
+/** The Mortar Team: the same on the Rifle Squad's skeleton, whose hands have bones of their own. They lie over the packs on their
+ *  backs, so a thigh comes a degree further down than a Grenadier's. */
+export const SUPINE_HANDS: ProneShape = { ...SUPINE, last: ['upperarm_L', 'forearm_L', 'hand_L'], parts: SUPINE.parts.flatMap((p): Part[] => {
+  const x = p.turns.slice(-1);
+  if (p.turns.startsWith('thigh')) return [{ ...p, mostDeg: 30 }];
+  if (!p.turns.startsWith('forearm')) return [p];
+  return [{ ...p, carries: [`forearm_${x}`, `hand_${x}`], end: `hand_${x}` }, { turns: `hand_${x}`, carries: [`hand_${x}`], mostDeg: 60, mayFloat: true }];
+}) };
+
 /** The bones `layFlat` turns, as they are called after the man's own prefix. */
 export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', ...(shape.onChest || shape.archDeg ? ['spine'] : []), ...shape.parts.map((p) => p.turns)];
 
@@ -232,17 +241,17 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
 const LAST_S = 0.35;
 
 /** How much of a bone's turn is in at each instant: it comes in while his head comes down the last of its way, and is all there
- *  when he lands. */
-export function flatShare(times: readonly number[], headY: readonly number[], bone: string, shape: ProneShape): number[] {
+ *  when he lands. With `notBeforeS` nothing of him is laid down before that, and he takes `LAST_S` over it. */
+export function flatShare(times: readonly number[], headY: readonly number[], bone: string, shape: ProneShape, notBeforeS?: number): number[] {
   const end = headY[headY.length - 1];
   const top = headY[0];
   const over = (share: number): number => {
     for (let i = headY.length - 1; i >= 0; i--) if (headY[i] - end > share * (top - end)) return i;
     return 0;
   };
-  const lands = times[over(0.05)];
+  const lands = Math.max(times[over(0.05)], notBeforeS === undefined ? 0 : notBeforeS + LAST_S);
   const last = shape.last.some((x) => bone.endsWith(x));
-  const [a, b] = last ? [lands, Math.min(lands + LAST_S, times[times.length - 1] - 0.05)] : [times[over(0.75)], lands];
+  const [a, b] = last ? [lands, Math.min(lands + LAST_S, times[times.length - 1] - 0.05)] : [notBeforeS ?? times[over(0.75)], lands];
   return times.map((t) => {
     const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
     return x * x * (3 - 2 * x);

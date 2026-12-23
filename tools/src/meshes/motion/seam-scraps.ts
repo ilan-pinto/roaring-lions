@@ -7,7 +7,9 @@
  * This takes the rifle's copy away where the seam runs over CLOTH. Where it runs over a hand the copy stays: it closes the
  * handguard under his fingers in every aimed clip. The man himself is not touched.
  */
-import type { Document, Primitive } from '@gltf-transform/core';
+import type { Animation, Document, Node, Primitive } from '@gltf-transform/core';
+import { addBone, writeTrack } from './edit';
+import { clipRange, Rig, tracksOf } from './rig';
 
 const near = (p: readonly number[]): string => p.map((x) => Math.round(x * 1e4)).join();
 
@@ -100,6 +102,56 @@ export function cutSeamScraps(doc: Document, men: readonly string[], expect: num
   }
   if (!indices.listParents().some((p) => p !== doc.getRoot())) indices.dispose();
   return new Map([...seam].map(([m, s]) => [m, s.cloth.length]));
+}
+
+/**
+ * The same shreds where the man has no copy of them (the Mortar Team): cut, a living man would change. They get a bone of their
+ * own that goes where the rifle goes, key for key, and are shrunk to nothing in the death clips, as the tube and the plate are that
+ * the team carries. It hangs BESIDE the rifle's bone, never under it: the ragdoll lets go of what the trunk carries only while that has
+ * no bone of its own below it, and with one the dead man's rifle was a stiff limb. Returns how many corners went, by man.
+ */
+export function addShreds(doc: Document, men: readonly string[], expect: number, deathClips: readonly string[]): Record<string, number> {
+  const seam = seamFaces(doc, men);
+  const faces = [...seam.values()].reduce((a, s) => a + s.cloth.length, 0);
+  if (faces !== expect) throw new Error(`seam scraps: ${faces} faces of cloth on the rifles, not ${expect}`);
+  const prim = rifleOf(doc);
+  const index = prim.getIndices()!.getArray()!;
+  const cut = new Set([...seam.values()].flatMap((s) => s.cloth));
+  const kept = new Set<number>();
+  for (let t = 0; t < index.length; t += 3) if (!cut.has(t)) for (let k = 0; k < 3; k++) kept.add(index[t + k]);
+  const moved: Record<string, number> = {};
+  for (const man of men) {
+    const rig = new Rig(doc);
+    const gun = rig.node(`${man}_weapon`);
+    const bone = addBone(doc, rig, `${man}_shreds`, gun.getParentNode()!, rig.restWorld.get(gun)!);
+    const joints = rig.skin.listJoints();
+    const [from, to] = [joints.indexOf(gun), joints.indexOf(bone)];
+    const [jo, we] = [prim.getAttribute('JOINTS_0')!, prim.getAttribute('WEIGHTS_0')!];
+    const corners = new Set(seam.get(man)!.cloth.flatMap((t) => [index[t], index[t + 1], index[t + 2]]));
+    for (const v of corners) {
+      if (kept.has(v)) throw new Error(`seam scraps: ${man}'s rifle shares a corner with a shred`);
+      const w = we.getElement(v, [0, 0, 0, 0]);
+      const j = jo.getElement(v, [0, 0, 0, 0]);
+      if (w.some((x, k) => x > 0 && j[k] !== from)) throw new Error(`seam scraps: a shred of ${man}'s rifle does not ride it`);
+      jo.setElement(v, j.map((x) => (x === from ? to : x)));
+    }
+    moved[bone.getName()] = corners.size;
+    for (const anim of doc.getRoot().listAnimations()) {
+      const tracks = tracksOf(anim);
+      rideAlong(doc, anim, bone, gun);
+      if (deathClips.includes(anim.getName())) writeTrack(doc, anim, bone, 'scale', [...clipRange(tracks)], [0, 0, 0, 0, 0, 0]);
+    }
+  }
+  return moved;
+}
+
+/** Gives `bone` the keys `gun` has in this clip, but its size where that is hidden already. */
+export function rideAlong(doc: Document, anim: Animation, bone: Node, gun: Node, paths: readonly ('translation' | 'rotation' | 'scale')[] = ['translation', 'rotation', 'scale']): void {
+  const tracks = tracksOf(anim);
+  for (const path of paths) {
+    const t = tracks.get(`${gun.getName()}.${path}`);
+    if (t) writeTrack(doc, anim, bone, path, [...t.times], [...t.values]);
+  }
 }
 
 /** The proof that a cut took faces away and did nothing else: the rifles' faces that are left are the original's, in order, every

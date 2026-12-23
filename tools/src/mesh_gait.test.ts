@@ -2511,7 +2511,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // These men go on by exactly this much, on purpose (GH-2961 and GH-1572, 23 Dec 2026): they used to come to rest in the man beside
   // them (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
   // what the 0.05 is for, and it stands for every other man.
-  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329 };
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.164, 'mortar_team.glb fall mtr_crew1_root': 0.5853, 'mortar_team.glb fall mtr_no3_root': 0.6011 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);
@@ -3540,7 +3540,7 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  * below reads the `weapon` mesh whole per man, so gear the export binds to its own
  * bone slips past both: mortar_team's round bag (`mortar_team_gear.py`'s `build_bag`,
  * bone `mtr_no3_bag` under `mtr_no3_spine`, 144 vertices merged into `uniform`) lies
- * 0.24 m under the ground on mtr_no3's corpse, because the fall's ground solve
+ * 0.24 m under the ground on mtr_no3's corpse until GH-1572, because the fall's ground solve
  * (`mocap.py`'s `self.L`) never counts it; and a carried tube or baseplate merged into
  * `weapon` would read under the man's `weapon` key, masked by the rifle's own line.
  *
@@ -3563,9 +3563,9 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  * plays (GH-2680's rule: `fall` / `fallAlt`, else `down`, and the corpses), read whole.
  *
  * Read on b5b3da8b6's bytes, mm (worst over every key and midpoint):
- *   mortar_team    mtr_no3 bag (144 in `uniform`): fall -256.0 (1.302 s; at most 132
- *                  of 144 under at one instant), wreck -240.7 (102 of 144), down +440.2
- *                  (drawn, clear). crew0's tube (2,237 in `weapon`), crew1's baseplate
+ *   mortar_team    mtr_no3 bag (144 in `uniform`): was fall -256.0, wreck -240.7; since GH-1572 it
+ *                  slips off his back and lies beside him, on the ground. The scraps of cloth on
+ *                  each man's carbine (165 faces) have a bone too, and are drawn in `down` alone. crew0's tube (2,237 in `weapon`), crew1's baseplate
  *                  (502) and the two men's rounds (801 each, on their roots): drawn in
  *                  no death clip
  *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
@@ -3580,9 +3580,8 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *                  demo_a's cable reel, which settles onto his back
  *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip; since GH-1572 also what each man wears in
  *                  front (vest and belt, two bones each), drawn in all of them and never under
- * Under the ground, two lines in `BONE_GEAR_UNDER`, pinned like GH-2658's at
- * `BACK_GEAR_PIN_MM`. Debt, not design: GH-2695's option A (re-key the bag off his
- * back in `fall` and `wreck`) deletes them.
+ * Under the ground: none. The two lines there were in `BONE_GEAR_UNDER`, pinned like GH-2658's at
+ * `BACK_GEAR_PIN_MM`, went with GH-2695's option A (the bag comes off his back in `fall` and `wreck`), in GH-1572.
  *
  * NOT seen by this gate: gear on a death twin (`*_death_root`, one rigid joint), gear
  * merged onto a BODY bone (yahalom's `webbing` is on the spine; GH-2658 reads it by
@@ -3598,7 +3597,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'demo_squad.glb': ['demo_a_frontbelt_L', 'demo_a_frontbelt_R', 'demo_a_frontvest_L', 'demo_a_frontvest_R', 'demo_a_reel', 'demo_b_frontbelt_L', 'demo_b_frontbelt_R', 'demo_b_frontvest_L', 'demo_b_frontvest_R'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'inf_squad.glb': ['f0_frontbelt_L', 'f0_frontbelt_R', 'f0_frontscrap', 'f0_frontvest_L', 'f0_frontvest_R', 'f1_frontbelt_L', 'f1_frontbelt_R', 'f1_frontscrap', 'f1_frontvest_L', 'f1_frontvest_R', 'f2_frontbelt_L', 'f2_frontbelt_R', 'f2_frontscrap', 'f2_frontvest_L', 'f2_frontvest_R'],
-  'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
+  'mortar_team.glb': ['mtr_crew0_shreds', 'mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_crew1_shreds', 'mtr_no3_bag', 'mtr_no3_round', 'mtr_no3_shreds'],
   'sarim_rifles.glb': ['sar0_cloth', 'sar1_cloth', 'sar2_cloth'],
   'yahalom_squad.glb': ['yah_a_frontbelt_L', 'yah_a_frontbelt_R', 'yah_a_frontvest_L', 'yah_a_frontvest_R', 'yah_b_charge', 'yah_b_frontbelt_L', 'yah_b_frontbelt_R', 'yah_b_frontvest_L', 'yah_b_frontvest_R'],
 };
@@ -3613,13 +3612,15 @@ const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'yahalom_squad.glb': ['yah_a_root joint:yah_a_frontbelt_L', 'yah_a_root joint:yah_a_frontbelt_R', 'yah_a_root joint:yah_a_frontvest_L', 'yah_a_root joint:yah_a_frontvest_R', 'yah_b_root joint:yah_b_frontbelt_L', 'yah_b_root joint:yah_b_frontbelt_R', 'yah_b_root joint:yah_b_frontvest_L', 'yah_b_root joint:yah_b_frontvest_R'],
 };
 
-/** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
-const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
-  'mortar_team.glb': {
-    fall: { 'mtr_no3_root joint:mtr_no3_bag': -256.0 },
-    wreck: { 'mtr_no3_root joint:mtr_no3_bag': -240.7 },
-  },
+/** Drawn in `down` alone, the standing stand-in for a file with no `fall`: there he still holds the rifle, and the scraps of cloth a sculpt left
+ *  on it ride it (GH-1572). In the clips he dies in they are gone. */
+const GEAR_BONES_DRAWN_STANDING: Readonly<Record<string, readonly string[]>> = {
+  'mortar_team.glb': ['mtr_crew0_root joint:mtr_crew0_shreds', 'mtr_crew1_root joint:mtr_crew1_shreds', 'mtr_no3_root joint:mtr_no3_shreds'],
 };
+
+/** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. Empty since GH-1572: the Mortar
+ *  Team's bag was the whole table. */
+const BONE_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {};
 
 interface GearBoneFile {
   readonly file: string;
@@ -3684,7 +3685,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
     for (const clip of g.clips) {
       it(`${g.file} ${clip}: gear on its own bone at or above the ground, or at its recorded depth`, () => {
         const read = measureLowestGear(g.path, clip, { meshes: [], kitParts: [], joints: judgedGearBones(g) });
-        const drawn = GEAR_BONES_DRAWN_IN_DEATH[g.file] ?? [];
+        const drawn = [...(GEAR_BONES_DRAWN_IN_DEATH[g.file] ?? []), ...(clip === 'down' ? GEAR_BONES_DRAWN_STANDING[g.file] ?? [] : [])];
         expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${g.file} ${clip}: who draws what (a gear bone drawn here and not in GEAR_BONES_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual([...drawn].sort());
         const debt = BONE_GEAR_UNDER[g.file]?.[clip] ?? {};
         const keys = new Set(read.map((f) => `${f.root} ${f.gear}`));
@@ -3741,7 +3742,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *   yahalom_squad  was rifle -74.4..-79.8, suppressor -163.1..-186.1, the rest -6.5..-94.3; none since GH-1572, when he began to let go of it
  *   demo_squad     was a mid-fall dip, rifle -148 / -160 and suppressor -215 / -249, and on the corpse demo_a's rifle -5.7; none since GH-1572
  *   inf_grenadier  was launcher and rifle -185..-286 (fall and wreck), about half of it under; none since GH-1572
- *   mortar_team    the three riflemen -256..-286 (fall and wreck); the tube (`prop`) +1.0
+ *   mortar_team    was the three carbines -256..-286 (fall and wreck); none since GH-1572. The tube (`prop`) +1.0
  *   sarim_rifles   was a mid-fall dip, -129..-154 (fall), -311..-312 (fallAlt); none since
  *                  GH-2961, when a dead man began to let go of it (inf_squad's 40 likewise)
  *   sniper_team    `snp_a_death_root`'s rifle 0.0: it rests ON the ground, no line. The
@@ -3749,7 +3750,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
  *   `down`         clear everywhere (a standing fallback in the fall files)
  *
- * Every one under, 6 in all (counted from the table; 92 until GH-2961 took inf_squad's 40 and sarim_rifles' 6, and GH-1572 yahalom_squad's 18 demo_squad's 16 and inf_grenadier's 6), ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * Every one under (none now; 92 until GH-2961 took inf_squad's 40 and sarim_rifles' 6, and GH-1572 yahalom_squad's 18, demo_squad's 16, inf_grenadier's 6 and mortar_team's 6) ships as debt in `WEAPON_UNDER`, a two-sided pin at
  * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
  * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
  * line"); a line nobody reads fails too. Anything with no line must read at or above
@@ -3826,23 +3827,9 @@ function weaponFiles(): { files: WeaponFile[]; unread: string[] } {
 
 const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
 
-/** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design: each
- *  line is to be deleted by the fix. */
-const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
-  'mortar_team.glb': {
-    fall: {
-      'mtr_crew0_root weapon': -257.4,
-      'mtr_crew1_root weapon': -286.3,
-      'mtr_no3_root weapon': -276.0,
-    },
-    wreck: {
-      'mtr_crew0_root weapon': -256.0,
-      'mtr_crew1_root weapon': -286.3,
-      'mtr_no3_root weapon': -276.0,
-    },
-  },
-  // GH-2800: forward fall only; the corpse is its last frame. The rifle and its suppressor are still pushed into the ground at arm's length.
-};
+/** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design. Empty
+ *  since GH-1572: every man who had a line here now lets go of his weapon. */
+const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {};
 const WEAPON_PIN_MM = 1;
 
 /** The pieces a walked file is judged on, as `measureLowestGear` names them. */
@@ -3982,18 +3969,6 @@ function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line:
 }
 
 const WEAPON_TOP_ABOVE: RestDebt = {
-  'mortar_team.glb': {
-    fall: {
-      'mtr_crew0_root weapon': 385.8,
-      'mtr_crew1_root weapon': 367.6,
-      'mtr_no3_root weapon': 369.2,
-    },
-    wreck: {
-      'mtr_crew0_root weapon': 385.8,
-      'mtr_crew1_root weapon': 367.6,
-      'mtr_no3_root weapon': 369.2,
-    },
-  },
   'sniper_team.glb': {
     wreck: {
       'snp_a_death_root weapon': 514,
@@ -4009,15 +3984,8 @@ const BODY_FLOATING: RestDebt = {
     },
   },
 };
-const KIT_SINK_UNDER: RestDebt = {
-  'mortar_team.glb': {
-    fall: {
-      'mtr_crew0_root joint:mtr_crew0_hand_L': -56.7,
-      'mtr_crew1_root joint:mtr_crew1_hand_L': -57.3,
-      'mtr_no3_root joint:mtr_no3_hand_L': -58.9,
-    },
-  },
-};
+/** Empty since GH-1572: the Mortar Team's left hands, 57 to 59 mm under with the carbines in them, were the last. */
+const KIT_SINK_UNDER: RestDebt = {};
 
 /** Every skinned file with a `uniform` mesh and a death clip, and how many men it draws there (literal). */
 const BODY_MEN: Readonly<Record<string, number>> = {
