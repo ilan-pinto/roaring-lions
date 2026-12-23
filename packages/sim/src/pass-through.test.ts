@@ -1563,3 +1563,64 @@ describe('a stop is refused once in a place (GH-2990)', () => {
     expect([z.lastSeenValid[near], z.lastSeenValid[far]], `mover at ${at(sim, mover)}`).toEqual([0, 0]);
   });
 });
+
+describe('a hull may always leave a hull it is already inside (GH-2990)', () => {
+  /** A longer, slower hull (2.4 x 1.2 tiles, 2 tiles/s, 45 degrees/s), for a pair of two sizes. */
+  const LONG: UnitTypeJson = { ...TANK, id: 'pt_long', mobility: { speed_tiles_s: 2, turn_rate_deg_s: 45, footprint: { half_length_tiles: 1.2, half_width_tiles: 0.6 } } };
+
+  it('two parked hulls overlapping on open ground, one ordered to ground clear of the other: it arrives, and stands clear', () => {
+    // The mover beside, across, nose in, tail in and askew, 0.2 to 0.6 tile inside; the goal 4 tiles off in eight
+    // directions, which is clear of the parked hull at any facing (centres over 2 tiles apart never touch).
+    const places: [string, number, number, number][] = [
+      ['beside, 0.2', 0, 0.8, EAST],
+      ['beside, 0.6', 0, 0.4, EAST],
+      ['across, 0.6', 0, 0.9, ONE / 4],
+      ['nose in, 0.6', -1.4, 0, EAST],
+      ['tail in, 0.4', 1.6, 0, EAST],
+      ['askew, 0.5', -0.9, 0.7, ONE / 8],
+    ];
+    const off = [4, 2.83, 0, -2.83, -4, -2.83, 0, 2.83];
+    for (const [name, dx, dy, f] of places) {
+      for (let d = 0; d < 8; d++) {
+        const { sim, tank } = world();
+        const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+        const mover = sim.spawn(tank, 0, fx.from(20.5 + dx), fx.from(20.5 + dy), f);
+        for (let t = 0; t < 40; t++) sim.tick();
+        expect(overlap(sim, parked, mover), name).toBeGreaterThan(TENTH);
+        const gx = fx.from(20.5 + dx + off[d]);
+        const gy = fx.from(20.5 + dy + off[(d + 6) % 8]);
+        sim.queueCommand({ kind: 'move', ids: [mover], x: gx, y: gy, exact: true });
+        for (let t = 0; t < 400; t++) sim.tick();
+        const tag = `${name}, goal ${d * 45} degrees round: at ${at(sim, mover)}`;
+        expect([sim.state.posX[mover], sim.state.posY[mover]], tag).toEqual([gx, gy]);
+        expect(sim.state.moving[mover], tag).toBe(0);
+        expect(overlap(sim, parked, mover), tag).toBeLessThanOrEqual(0);
+        expect(passOf(sim, mover), tag).toBe(0);
+      }
+    }
+  });
+
+  it('and to a goal close beside the hull it is inside: it is not held on its spot, it arrives', () => {
+    // Two worlds from a random census of 1,500 overlapping parked pairs, as raw Q16.16. In both, a hold that reads
+    // the parked hull as "covering the goal" kept the mover on its spot through three orders (GH-2962 alone, at
+    // b5547f1bc); with no hold it drives out and arrives. The rule refuses stops and holds nothing.
+    const worlds: { name: string; long: boolean; parkedF: number; mx: number; my: number; mf: number; gx: number; gy: number }[] = [
+      { name: '0.65 inside, goal 1.7 tiles off', long: false, parkedF: 50454, mx: 1365847, my: 1359705, mf: 17311, gx: 1254355, gy: 1352436 },
+      { name: '0.23 inside, goal 2.9 tiles off', long: true, parkedF: 42729, mx: 1406368, my: 1291442, mf: 35774, gx: 1263141, gy: 1415323 },
+    ];
+    for (const wd of worlds) {
+      const sim = new Sim({ seed: 5, width: 48, height: 40, capacity: 8 });
+      const tank = sim.addUnitType(TANK);
+      const long = sim.addUnitType(LONG);
+      const parked = sim.spawn(tank, 0, 1343488, 1343488, wd.parkedF); // at 20.5,20.5
+      const mover = sim.spawn(wd.long ? long : tank, 0, wd.mx, wd.my, wd.mf);
+      for (let t = 0; t < 40; t++) sim.tick();
+      expect(overlap(sim, parked, mover), wd.name).toBeGreaterThan(TENTH);
+      expect([sim.state.posX[mover], sim.state.posY[mover]], wd.name).toEqual([wd.mx, wd.my]);
+      sim.queueCommand({ kind: 'move', ids: [mover], x: wd.gx, y: wd.gy, exact: true });
+      for (let t = 0; t < 400; t++) sim.tick();
+      expect([sim.state.posX[mover], sim.state.posY[mover]], `${wd.name}: at ${at(sim, mover)}`).toEqual([wd.gx, wd.gy]);
+      expect(sim.state.moving[mover], wd.name).toBe(0);
+    }
+  });
+});
