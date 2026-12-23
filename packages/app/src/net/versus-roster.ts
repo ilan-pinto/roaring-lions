@@ -68,10 +68,12 @@ export const VERSUS_HELD_UNITS: ReadonlySet<string> = new Set([
  * `units` minus `VERSUS_HELD_UNITS`. The ONE list every versus/net world walks
  * (`buildMatchWorld`, the net test world, the versus probe), so
  * the type-index layout cannot differ between them. Each type is the shipped
- * one, wounds included (see `VERSUS_HELD_UNITS`).
+ * one, wounds included (see `VERSUS_HELD_UNITS`), except where a job closed in
+ * versus is stripped: `withoutTend` (GH-1946) and `withoutRepair` (GH-10 S3, which
+ * today copies `demo_squad` and `dozer_d9` without their `repair` block).
  */
 export function versusRoster(): readonly VersusRosterUnit[] {
-  return (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id)).map(withoutTend);
+  return (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id)).map(withoutTend).map(withoutRepair);
 }
 
 /**
@@ -85,4 +87,17 @@ export function withoutTend(u: VersusRosterUnit): VersusRosterUnit {
   const rest: Record<string, number> = { ...r } as Record<string, number>;
   delete rest.tend_radius_tiles;
   return { ...u, rescue: rest } as VersusRosterUnit;
+}
+
+/**
+ * GH-10 S3 (the repair design, D9): the ORDERED repair is CLOSED in every versus room until a versus probe, by the GH-1946 precedent,
+ * so a room registers the engineer and the D9 without their `repair` block (`validateCommand` refuses the `repair` order there too).
+ * Only the block goes: the `repair` ABILITY stays, and with it the passive field-fix assist the room has always had. A unit with no
+ * block is returned ITSELF, by reference, so every room before the change is byte-identical. The open set is data, not a map id.
+ */
+export function withoutRepair(u: VersusRosterUnit): VersusRosterUnit {
+  if ((u as { repair?: unknown }).repair === undefined) return u;
+  const rest: Record<string, unknown> = { ...u };
+  delete rest.repair;
+  return rest as VersusRosterUnit;
 }

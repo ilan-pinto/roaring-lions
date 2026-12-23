@@ -73,6 +73,9 @@ export function simIntentWorld(sim: Sim, inFlaggedZone: (x: number, y: number) =
     // rest on both machines (`validateCommand`), so the click must not offer it.
     // GH-1946: the sim's own tend gate (a medic that can, a squad that is damaged and its own).
     canTend: (i, target) => sim.canTend(i, target),
+    // GH-10 S4: the sim's own repair gate (a fit repairer, an own damaged ground vehicle on the surface). Closed in a versus room by S3's
+    // roster strip, so it answers false there with no rule of its own here.
+    canRepair: (i, target) => sim.canRepairHull(i, target),
     canRescue: (i, target) => sim.canRescue(i, target) && (!versusRoom || sim.state.side[target] === sim.state.side[i]),
     // The same test H uses (`haltTargets`): a unit inside a building holds.
     garrisoned: (i) => sim.state.garrisonedIn[i] >= 0,

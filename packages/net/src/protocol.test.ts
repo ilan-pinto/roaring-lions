@@ -167,6 +167,22 @@ describe('parseClientMsg', () => {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
     }
   });
+  it('GH-10 S3: a repair round-trips exactly, rebuilt, and is refused without ids or an integer target', () => {
+    const ok = { kind: 'repair', ids: [3, 1], target: 9 };
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { ...ok, pad: 1, x: 5 } }))).toEqual({ t: 'cmd', seq: 0, cmd: ok }); // rebuilt, never passed through
+    for (const bad of [
+      { kind: 'repair', ids: [1] },
+      { kind: 'repair', ids: [1], target: 2.5 },
+      { kind: 'repair', ids: [1], target: '9' },
+      { kind: 'repair', ids: [1], target: null },
+      { kind: 'repair', target: 9 },
+      { kind: 'repair', ids: [1.5], target: 9 },
+      { kind: 'repair', ids: 'all', target: 9 },
+    ]) {
+      expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad })), JSON.stringify(bad)).toBeNull();
+    }
+  });
   it('GH-707: a rescue round-trips exactly, and is refused without ids or an integer target', () => {
     const ok = { kind: 'rescue', ids: [3, 1], target: 9 };
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });

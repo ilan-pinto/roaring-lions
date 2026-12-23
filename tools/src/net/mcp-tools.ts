@@ -92,6 +92,8 @@ export const ORDER_WITHHELD = {
   assaultOrder: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
   digIn: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
   priorityCall: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
+  // The ordered repair (GH-10): on the wire since S3, and closed in versus rooms until a versus probe (the repair design, D9).
+  repair: { legal: false, why: 'the ordered repair is closed in versus rooms until a versus probe (GH-10, D9)' },
   // Capture the flag v2 (GH-976): the sim's set-up command. The wire opens in WP4 and the verbs in WP8.
   setupReady: { legal: false, why: 'set-up commands open in WP4' },
   fortify: { legal: false, why: 'set-up commands open in WP4' },

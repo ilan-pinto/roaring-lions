@@ -148,6 +148,21 @@
 // wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
 // as before, so the epoch stays 10 and only the fingerprint follows the pin list.
 // Epoch 10, fingerprint 3193936976: GH-2973 (SPLASH_WOUNDED_PIN, 3096665166 on its own branch) merged onto dev 586b5549c, with the officer runtime and the priority call: only the pin list is larger.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3193936976 } as const;
+// Epoch 9, fingerprint 3179052858: GH-10 S1 adds the `repair` block (`component_s` 30, `hp_per_s` 0.01, `hp_cap` 0.85) to `demo_squad` and `dozer_d9`,
+// data only. The sim reads none of it until S2 (the repair order), so no world plays differently, and no pin, `tuning.ts` export or snapshot row moved;
+// the fingerprint follows the content (3782599610 -> 3179052858, 20 Dec) and the epoch stays 9.
+// Epoch 10, fingerprint 2257251285: the ordered repair (GH-10 S2) ADDED `REPAIR_WORLD_PIN`, nine `tuning.ts` exports (`REPAIR_GAP`,
+// `REPAIR_FLANK_CLEAR`, `REPAIR_FIELD_FIX_RATE` and the five `REPAIR_STEP_*`) and the `repair` command kind, and appended five sim snapshot rows
+// (`repairTarget`, `repairBy`, `repairStep`, `repairTicks`, `repairLive`), so, as at epochs 2 to 5, the snapshot schema digest refuses every older
+// save and the epoch moves with it. No existing pin moved: the fold is behind `repairLive`, set only by an accepted `repair` order, which no shipped
+// mission, plan or versus room sends (the wire refuses the kind until a versus probe). It takes the epoch after the one the last promotion shipped (9).
+// Epoch 10, fingerprint 809223678: GH-2951 (the lead's ruling, 22 Dec) gives the repair reach a clear tile line and puts the GH-706 crew
+// assist under the same line, so an engineer no longer speeds a stuck hull's field fix through a wall. A repairer in place, and one given
+// a repair order, now has its goal where it stands, which moved `REPAIR_WORLD_PIN` (534926874 -> 3211165037); no other pin, tuning export,
+// content value or snapshot row moved, so the fingerprint follows that one pin (2257251285 -> 809223678). The assist change is shipped
+// play, but main ships epoch 9 and S2's bump to 10 is unshipped: every save from before this change is already refused, so the epoch stays
+// 10 (one bump per promotion, the lead, 14 Dec).
+// Epoch 10, fingerprint 2128906349: GH-10 (the ordered repair, S1 to S4) merged onto the GH-7 devices, the GH-298 officers and SPLASH_WOUNDED_PIN: the pin list is larger, and the repair rows follow the officer rows in the snapshot schema.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2128906349 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

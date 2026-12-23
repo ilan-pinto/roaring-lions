@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
-import { VERSUS_HELD_UNITS, versusRoster, withoutTend } from './versus-roster';
+import { VERSUS_HELD_UNITS, versusRoster, withoutRepair, withoutTend } from './versus-roster';
 
 const DOCTRINES = new URL('../../../../data/doctrines/', import.meta.url);
 
@@ -77,5 +77,41 @@ describe('withoutTend: the medic design D11 (TEND is closed in versus rooms)', (
     expect(withoutTend(plain)).toBe(plain);
     const noTend = { id: 'q', rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 } } as never;
     expect(withoutTend(noTend)).toBe(noTend);
+  });
+});
+
+// GH-10 S3 (the repair design, D9): a versus room registers no ORDERED repair job, whatever the shipped data says; the passive assist stays.
+describe('withoutRepair: the repair design D9 (the ordered repair is closed in versus rooms)', () => {
+  const dozer = { id: 'd', abilities: ['demolish', 'construct', 'repair'], repair: { component_s: 30, hp_per_s: 0.01, hp_cap: 0.85 } } as never;
+  it('strips the `repair` block and nothing else, as a copy, keeping the ability; a unit without it is the same object', () => {
+    const out = withoutRepair(dozer) as unknown as Record<string, unknown>;
+    expect(out).toEqual({ id: 'd', abilities: ['demolish', 'construct', 'repair'] });
+    expect('repair' in out).toBe(false);
+    expect(out).not.toBe(dozer);
+    expect((dozer as { repair?: unknown }).repair).toEqual({ component_s: 30, hp_per_s: 0.01, hp_cap: 0.85 }); // the shipped object is untouched
+    const plain = { id: 'p', abilities: ['repair'] } as never;
+    expect(withoutRepair(plain)).toBe(plain);
+  });
+
+  it('the room changes exactly the two repairers\' shipped types and keeps every other one by reference (the shipped medic carries no tend field to strip)', () => {
+    const changed: string[] = [];
+    for (const u of versusRoster()) {
+      const shipped = (units as Record<string, unknown>)[u.id];
+      if (u !== shipped) changed.push(u.id);
+    }
+    expect(changed.sort()).toEqual(['demo_squad', 'dozer_d9']);
+  });
+
+  it('the room\'s engineer and D9 carry no `repair` block and keep the `repair` ability (the passive field-fix assist)', () => {
+    const roster = versusRoster();
+    for (const id of ['demo_squad', 'dozer_d9']) {
+      const u = roster.find((r) => r.id === id) as { repair?: unknown; abilities?: string[] } | undefined;
+      expect(u, id).toBeDefined();
+      expect(u?.repair, id).toBeUndefined();
+      expect(u?.abilities, id).toContain('repair');
+      // Not vacuous: the shipped type does carry the block.
+      expect((units as Record<string, { repair?: unknown }>)[id].repair, id).toBeDefined();
+    }
+    for (const u of roster) expect((u as { repair?: unknown }).repair, u.id).toBeUndefined();
   });
 });
