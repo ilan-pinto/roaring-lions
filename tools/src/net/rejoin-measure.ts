@@ -275,6 +275,8 @@ export interface RoomResult {
   /** GH-3080: the reloading page's frames (gaps between animation frames, ms) from its first tick reading to the end of
    *  the room's stall on it (the replay the room waited on), or to the end of the reading; absent when not read. */
   frames?: FrameSummary | null;
+  /** GH-3080: the frames over 250 ms while it replayed: when each began, ms after the replay's first reading. */
+  longFrames?: { atMs: number; ms: number }[];
   /** GH-3080: when the room's stall on the reloading seat ended, ms after navigation: the end of the replay the room
    *  waited on. A very slow page can catch up and still never be live by the tool's test (2 ticks behind at most), so this
    *  is its own column. Null: the room never stalled on it during the reading, or the stall had not ended. */
@@ -291,6 +293,25 @@ export function waitEndLine(r: Pick<RoomResult, 'waitEndMs'>, prefix: string): s
 export function framesLine(f: FrameSummary | null | undefined, prefix: string): string {
   if (f === null || f === undefined || f.frames === 0) return `${prefix}frames while replaying: not read`;
   return `${prefix}frames while replaying: ${f.frames}, p50 ${f.p50.toFixed(1)} p95 ${f.p95.toFixed(1)} max ${f.max.toFixed(0)} ms, ${f.over250} over 250 ms`;
+}
+
+/** GH-3080: every frame over 250 ms, from the page's frame stamps: when it began, ms after `fromMs` (the start of the
+ *  replay), and how long it ran. */
+export function longFrames(stamps: readonly number[], fromMs: number): { atMs: number; ms: number }[] {
+  const out: { atMs: number; ms: number }[] = [];
+  for (let i = 1; i < stamps.length; i++) {
+    const a = stamps[i - 1] ?? 0;
+    const ms = (stamps[i] ?? 0) - a;
+    if (ms > 250) out.push({ atMs: Math.round(a - fromMs), ms: Math.round(ms) });
+  }
+  return out;
+}
+
+/** The long frames as one line, the first twelve. */
+export function longFramesLine(l: readonly { atMs: number; ms: number }[], prefix: string): string {
+  if (l.length === 0) return `${prefix}frames over 250 ms at: none`;
+  const shown = l.slice(0, 12).map((f) => `${(f.atMs / 1000).toFixed(1)} s (${f.ms} ms)`).join(', ');
+  return `${prefix}frames over 250 ms at: ${shown}${l.length > 12 ? `, and ${l.length - 12} more` : ''} after the replay began`;
 }
 
 /** Records every animation frame's time on the page (GH-3080), read back as `window.__rmFrames`. */
@@ -637,7 +658,9 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
     if (framesFrom !== null) {
       const to = framesTo ?? (await pageNow()) ?? Infinity;
       const stamps = await page.evaluate(() => (window as unknown as { __rmFrames?: number[] }).__rmFrames ?? []).catch((): number[] => []);
-      result.frames = frameSummary(stamps.filter((t) => t >= (framesFrom ?? 0) && t <= to));
+      const inReplay = stamps.filter((t) => t >= (framesFrom ?? 0) && t <= to);
+      result.frames = frameSummary(inReplay);
+      result.longFrames = longFrames(inReplay, framesFrom);
     }
     result.load.end = loadavg()[0];
     result.boot = phases(tl);
@@ -755,6 +778,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       if (r.replay !== null) lines.push(replayLine(r.replay, '  '));
       if (r.waitEndMs !== undefined) lines.push(waitEndLine(r, '  '));
       if (r.frames !== undefined && r.frames !== null) lines.push(framesLine(r.frames, '  '));
+      if (r.longFrames !== undefined) lines.push(longFramesLine(r.longFrames, '  '));
       continue;
     }
     lines.push(
@@ -767,6 +791,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       replayLine(r.replay, '  '),
       waitEndLine(r, '  '),
       framesLine(r.frames, '  '),
+      ...(r.longFrames === undefined ? [] : [longFramesLine(r.longFrames, '  ')]),
       `  load average (1 min) ${f1(r.load.start)} -> ${f1(r.load.end)}`,
     );
     if (r.snapshot !== null) lines.push(...onLines(r.snapshot));

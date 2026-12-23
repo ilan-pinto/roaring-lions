@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
-import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reloadUrl, framesLine, waitEndLine, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reloadUrl, framesLine, waitEndLine, longFrames, longFramesLine, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
 import { chargeStall, newLedger } from './stall-ledger';
 
 describe('parseArgs', () => {
@@ -171,6 +171,13 @@ describe('seat 0 stalls', () => {
     expect(cut).not.toContain('frames while replaying');
     expect(out).toContain('  frames while replaying: not read');
     expect(framesLine({ frames: 0, p50: 0, p95: 0, max: 0, over250: 0 }, '')).toBe('frames while replaying: not read');
+    // GH-3080: when the long frames fall, in seconds since the start of the replay.
+    expect(longFrames([1000, 1016, 1549, 1565, 2515, 2531], 1000)).toEqual([{ atMs: 16, ms: 533 }, { atMs: 565, ms: 950 }]);
+    expect(longFrames([1000, 1250, 1500], 1000)).toEqual([]);
+    expect(longFramesLine([{ atMs: 16, ms: 533 }, { atMs: 565, ms: 950 }], '  ')).toBe('  frames over 250 ms at: 0.0 s (533 ms), 0.6 s (950 ms) after the replay began');
+    expect(longFramesLine([], '')).toBe('frames over 250 ms at: none');
+    expect(longFramesLine(Array.from({ length: 14 }, (_, i) => ({ atMs: i * 1000, ms: 300 })), '')).toContain('11.0 s (300 ms), and 2 more');
+    expect(formatTable([{ ...row, longFrames: [{ atMs: 2_000, ms: 400 }] }], 'gpu', 'c')).toContain('\n  frames over 250 ms at: 2.0 s (400 ms) after the replay began');
     // GH-3080: the end of the room's wait, its own column: a very slow page that never meets the live test still has one.
     expect(formatTable([{ ...row, waitEndMs: 84_360, boot: null, frozen: null, skipped: 'the browser was not live 600 s after navigation (booted: true)' }], 'gpu', 'c'))
       .toContain('\n  room\'s wait on it ended 84.4 s after navigation');
