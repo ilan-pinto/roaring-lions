@@ -12,12 +12,16 @@
       "type": "object",
       "additionalProperties": {
         "type": "object",
-        "required": ["collapse"],
+        "minProperties": 1,
         "additionalProperties": false,
         "properties": {
           "collapse": {
             "enum": ["none"],
-            "description": "none: cut, not blown -- no chunks, dust, flash, light, shake, hit-stop or rubble mark."
+            "description": "none: cut, not blown -- no chunks, dust, flash, light, shake, hit-stop or rubble mark, and the wreck mesh stands at once at full size."
+          },
+          "burns": {
+            "type": "boolean",
+            "description": "false: worn down, it shows its scars but no fire or smoke (steel wire). Absent: true."
           }
         }
       }

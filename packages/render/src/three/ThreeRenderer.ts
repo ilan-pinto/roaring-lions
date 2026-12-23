@@ -218,7 +218,7 @@ import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
-import { collapsesWithoutDebris } from './structure-looks';
+import { collapsesWithoutDebris, structureBurns } from './structure-looks';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
 import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, HOLE_SNAP_HEAD_TILES, HOLE_SNAP_STEP_TILES, HOLE_SNAP_TRIES, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
@@ -12960,6 +12960,8 @@ export class ThreeRenderer implements Renderer {
         if (burn && burn.remainingMs === Infinity) burn.remainingMs = WRECK_BURN_SECONDS * 1000;
       }
       const wreckTemplate = this.buildingMeshWreckTemplates.get(type.id);
+      // GH-3002: a cut type raises no dust for its wreck to grow out of, so it stands at full size at once.
+      const grows = !collapsesWithoutDebris(type.id);
       if (wreckTemplate && this.structureInstances.handlesWreck(type.id)) {
         if (!this.structureInstances.hasWreck(s)) {
           // The instanced wreck: the same placement, facing and fit as the
@@ -12968,10 +12970,10 @@ export class ThreeRenderer implements Renderer {
           this.structureInstances.addWreck(
             s,
             type.id,
-            instanceRootMatrix(spec, buildingSettleScale(0).scaleFactor, INSTANCE_SCRATCH),
+            instanceRootMatrix(spec, grows ? buildingSettleScale(0).scaleFactor : 1, INSTANCE_SCRATCH),
             spec.yaw
           );
-          this.instancedSettling.set(s, { t: 0, spec });
+          if (grows) this.instancedSettling.set(s, { t: 0, spec });
         }
       } else if (wreckTemplate && !this.buildingMeshWreckEntities.has(s)) {
         const root = instantiateBuildingMesh(wreckTemplate);
@@ -12987,11 +12989,12 @@ export class ThreeRenderer implements Renderer {
         // own doc comment and `buildingSettleScale`'s), so the wreck appears
         // already forming rather than instantly at full height.
         const baseScaleY = root.scale.y;
-        const initial = buildingSettleScale(0);
-        root.scale.y = baseScaleY * initial.scaleFactor;
+        if (grows) {
+          root.scale.y = baseScaleY * buildingSettleScale(0).scaleFactor;
+          this.buildingMeshSettling.set(s, { root, t: 0, baseScaleY });
+        }
         this.buildingMeshWreckEntities.set(s, root);
-        this.buildingMeshSettling.set(s, { root, t: 0, baseScaleY });
-        this.scene.add(root);
+        this.scene.add(grows ? root : freezeStatic(root));
       }
     }
     // GH-974: the frame's zoom decides full art or LOD1 twin for every instanced per-tile set.
@@ -13533,7 +13536,7 @@ export class ThreeRenderer implements Renderer {
       // template's own material, so they share one set too.
       this.structureInstances.setIdleState(s, scarMixForBand(band) === 0 ? 0 : band, this.scarMaterialFor(typeId));
     }
-    if (isBurningBand(band)) {
+    if (isBurningBand(band) && structureBurns(typeId)) {
       // Primed to fire on the next step rather than an interval later: the
       // band change is the moment the player is looking.
       if (!this.buildingBurning.has(s)) {

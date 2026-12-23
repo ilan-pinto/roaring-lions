@@ -3180,7 +3180,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // step 3 -- on `beit_sahwan_outskirts` the five wreck GLBs are 9.62
     // MiB of a 47.0 MiB level and `hall_wreck` alone is 3.77, while the
     // earliest a building can fall is minutes of play away.
-    ...meshManifest.buildings.map((m) => three.loadBuildingMesh(m.id, m.url, null, m.construction, m.lod1)),
+    ...meshManifest.buildings.map((m) =>
+      three.loadBuildingMesh(m.id, m.url, null, m.construction, m.lod1).then(() =>
+        // GH-3002: a type cut rather than blown (barbed wire) raises no dust to hide a late wreck, so its wreck lands now,
+        // before the first one can fall. Failing is survivable, as at a first hit: the renderer then asks again there.
+        m.wreck === undefined
+          ? undefined
+          : three.loadBuildingWreckMesh(m.id, m.wreck).catch((err: unknown) => {
+              console.warn(`[lions] building wreck mesh FAILED for ${m.id}:`, err);
+            })
+      )
+    ),
     // The three shared VFX meshes (`units/muzzle-flash.ts`,
     // `units/explosion-burst.ts`, `units/smoke-plume.ts`). Not keyed by
     // anything and wanted by every mission -- 0.46 MiB for the set, so

@@ -41,6 +41,7 @@
  */
 
 import { DECOR, type ParsedMap } from '@lions/data';
+import { collapsesWithoutDebris } from '@lions/render';
 import { terrainTonesFor } from './terrain-themes';
 
 /** Which ramp pair a rigged mesh is shaded through. Mirrors
@@ -759,7 +760,8 @@ export function meshPlanFor(
 export interface MeshManifest {
   readonly rigged: readonly { id: string; urls: readonly string[]; faction: MeshFactionName }[];
   readonly vehicles: readonly { id: string; url: string }[];
-  readonly buildings: readonly { id: string; url: string; construction?: string; lod1?: string }[];
+  /** `wreck` only for a type cut rather than blown (GH-3002): it is loaded before the mission starts. */
+  readonly buildings: readonly { id: string; url: string; construction?: string; lod1?: string; wreck?: string }[];
   readonly decor: ReadonlyMap<string, string>;
   readonly props: ReadonlyMap<PropKindName, string>;
   /** The backdrop kit's served URL, or null. A kit id with no entry in `BACKDROP_MESHES` is null too: the
@@ -800,12 +802,13 @@ export function meshManifestFor(plan: MeshPlan): MeshManifest {
     })),
     vehicles: [...plan.vehicles].map((id) => ({ id, url: meshUrl(VEHICLE_UNIT_MESHES[id]) })),
     buildings: [...plan.buildings].map((id) => {
-      const { idle, construction, lod1 } = BUILDING_MESHES[id];
+      const { idle, construction, lod1, wreck } = BUILDING_MESHES[id];
       return {
         id,
         url: meshUrl(idle),
         ...(construction === undefined ? {} : { construction: meshUrl(construction) }),
         ...(lod1 === undefined ? {} : { lod1: meshUrl(lod1) }),
+        ...(collapsesWithoutDebris(id) ? { wreck: meshUrl(wreck) } : {}),
       };
     }),
     decor: new Map(
