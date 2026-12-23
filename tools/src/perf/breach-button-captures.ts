@@ -17,7 +17,10 @@
  *     order row, moves the mouse over the house, and waits for the game's own cursor key and the line beside the cursor;
  *  3. photographs that at zoom 1 (play zoom) and 2.5: `button-1-armed-hover-z<zoom>.png`;
  *  4. clicks the house, waits for the feed's order line, and photographs it at zoom 2.5 and then 1:
- *     `button-2-ordered-z<zoom>.png`.
+ *     `button-2-ordered-z<zoom>.png`;
+ *  5. lets the game play on until that same order's breach (the cell is out of the house), kills the cell so nobody
+ *     fights in the picture, gives the dust six seconds, and photographs the opening and its stones at zoom 2.5 and 1:
+ *     `button-3-opening-z<zoom>.png`. This is the one frame of the set where a PLAYER'S click made the opening.
  *
  * STAGED, and the captions must say so:
  *  - the cell and the squad are spawned by this script, and the squad is selected through `__lions.sel`;
@@ -30,7 +33,8 @@
  *
  * It REFUSES (exit 1) when a picture would not show what it claims: no Breach button, the button not armed, the
  * cursor not the breach's, no line beside it, the building gone or the cell out before the click, or no order line
- * in the feed after it.
+ * in the feed after it, no breach within a minute, the building down, or not exactly one cut and one heap of twelve
+ * stones on the renderer's own lists.
  */
 import { chromium, type Page } from 'playwright';
 import fs from 'node:fs';
@@ -59,6 +63,12 @@ const VIEW: readonly [number, number] = [38.0, 33.6];
 const ORDER_LINE = 'breach — team moving to the wall';
 const BUTTON = '[data-order="breach"]';
 const WAIT_MS = 20_000;
+/** The squad walks 3.5 tiles and waits its clock: a minute is three times that, in the game's own time. */
+const BREACH_WAIT_MS = 60_000;
+const DUST_MS = 6000;
+/** The breach's opening (half extents, tiles) and its heap: literals, not the renderer's constants. */
+const CUT: readonly [number, number] = [0.167, 0.317];
+const STONES = 12;
 
 interface LionsWindow {
   __lions: {
@@ -66,6 +76,9 @@ interface LionsWindow {
     sel(ids: number[]): number[];
     units(side?: number): { id: number; type: string; x: number; y: number }[];
     renderer: {
+      /** Private on the renderer, read for the refusals only: the cuts and the stones it lists for a building. */
+      buildingHoles?: unknown;
+      breachStones?: { heapsOf(s: number): { size: number }[][] } | null;
       canvas: HTMLCanvasElement;
       camera: { x: number; y: number; zoom: number };
       worldToScreen(wx: number, wy: number): { x: number; y: number };
@@ -314,6 +327,50 @@ else {
       await shot(`button-2-ordered-z${zoom}`);
     }
   }
+}
+
+// --- 3: the breach that click ordered, and the opening it leaves -----------------------------
+let breached = true;
+try {
+  await page.waitForFunction(
+    ([house, cell]) => (window as unknown as LionsWindow).__lions.sim.state.garrisonedIn[cell] !== house,
+    [ids.house, ids.cell] as const,
+    { timeout: BREACH_WAIT_MS }
+  );
+} catch {
+  breached = false;
+}
+if (!breached) await refuse(`no breach within ${BREACH_WAIT_MS / 1000} s of the order: the cell is still inside`);
+const after = await page.evaluate(
+  ([house, cell, team]) => {
+    const L = (window as unknown as LionsWindow).__lions;
+    L.sim.debugKill(cell);
+    const map = L.renderer.buildingHoles;
+    const holes = map instanceof Map ? ((map as Map<number, { holes: { hw: number; hh: number }[] }>).get(house)?.holes ?? []) : null;
+    return {
+      tick: L.sim.tickCount,
+      up: L.sim.structures.alive[house] === 1,
+      teamAlive: L.sim.state.alive[team] === 1,
+      holes: holes === null ? null : holes.map((h) => [h.hw, h.hh] as [number, number]),
+      heaps: (L.renderer.breachStones?.heapsOf(house) ?? []).map((h) => h.length),
+    };
+  },
+  [ids.house, ids.cell, ids.team] as const
+);
+say(`the breach: tick ${after.tick}; building up ${after.up}; squad alive ${after.teamAlive}; cuts ${JSON.stringify(after.holes)}; heaps ${JSON.stringify(after.heaps)}`);
+if (!after.up) await refuse('the building is down: that is a demolition, not a breach');
+if (after.holes === null) await refuse("the renderer's list of cuts could not be read");
+else if (after.holes.length !== 1 || Math.abs(after.holes[0][0] - CUT[0]) > 0.002 || Math.abs(after.holes[0][1] - CUT[1]) > 0.002) {
+  await refuse(`expected one cut of ${CUT.join(' x ')} tiles (half extents) on the house, found ${JSON.stringify(after.holes)}`);
+}
+if (after.heaps.length !== 1 || after.heaps[0] !== STONES) await refuse(`expected one heap of ${STONES} stones, found ${JSON.stringify(after.heaps)}`);
+await page.waitForTimeout(DUST_MS);
+for (const zoom of [2.5, 1.0] as const) {
+  await aimAt(zoom);
+  // The mouse off the battlefield's middle, so no hover is drawn on the house or the squad.
+  await mouseTo(700, 120);
+  await page.waitForTimeout(300);
+  await shot(`button-3-opening-z${zoom}`);
 }
 
 say(`${TAG}: done`);
