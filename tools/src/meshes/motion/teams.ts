@@ -9,6 +9,7 @@
  * wedge so it does not silhouette as inf_squad's (validate:meshes' IoU).
  */
 import type { WeaponKind } from './hold';
+import type { ObserverSpec } from './observer';
 import type { RescueSpec } from './rescue';
 import type { SpotterSpec } from './spotter';
 
@@ -25,8 +26,9 @@ export interface FigureSpec {
   /** Extra root-level nodes that move with this figure (its kneeler body). */
   readonly companions?: readonly string[];
   /** The kick this figure's shots get at runtime (`units/squad-motion.ts`),
-   *  when it is not implied by `weapon` (rifle -> rifle, a tube -> launcher). */
-  readonly recoil?: 'rifle' | 'mg' | 'launcher';
+   *  when it is not implied by `weapon` (rifle -> rifle, a tube -> launcher). `null`: he carries a weapon and does
+   *  not fire it (the Observer Team's observer, GH-2803). */
+  readonly recoil?: 'rifle' | 'mg' | 'launcher' | null;
   /** A long item this figure holds in one hand and CARRIES while walking
    *  (`motion/carry.ts`): in `move` and `moveFire` that arm stops swinging
    *  and the forearm holds the item `pitchDeg` above level. */
@@ -39,7 +41,7 @@ export interface FigureSpec {
 }
 
 export function recoilOf(f: FigureSpec): 'rifle' | 'mg' | 'launcher' | null {
-  if (f.recoil) return f.recoil;
+  if (f.recoil !== undefined) return f.recoil;
   if (!f.weapon) return null;
   return f.weapon === 'rifle' ? 'rifle' : 'launcher';
 }
@@ -83,6 +85,9 @@ export interface MotionTeam {
   /** The crew-served gunner seated on the gun, and the team's `fire`
    *  (`motion/crew-fire.ts`): atgm_cell and mortar_crew. */
   readonly crewFire?: boolean;
+  /** The Observer Team's own clips (`motion/observer.ts`): observer_team. Its observer is held for the walk and kneels
+   *  without the aim. */
+  readonly observer?: ObserverSpec;
   /** The Heavy MG Team's own clips (`motion/hmg-team.ts`): hmg_team. */
   readonly hmg?: boolean;
   /** The 60 mm crew's own clips (`motion/mortar-crew.ts`): mortar_team. */
@@ -244,6 +249,17 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // own step (`motion/hmg-team.ts`); the walk is the ordinary stride and the huddle the ordinary pinned.
   // A shallower huddle: at the full 40 degrees the gunner's head goes into the cradle of his own gun.
   hmg_team: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, hmg: true, speedTiles: 0.6, cadence: 2.28, pinnedFold: { spine: 24 } },
+  // GH-2803: two militia men, binoculars and a radio set. `recoil: null`: the observer observes. The slots are the
+  // plan's, which stand the pair apart from the militia's own. A jog: 1.60 m strides at 3.0 steps a second.
+  observer_team: {
+    figures: [
+      { prefix: 'obs_spot', weapon: 'rifle', recoil: null, kneels: true, slot: [0.3, 0.4] },
+      { prefix: 'obs_radio', weapon: 'rifle', kneels: true, slot: [-0.35, -0.45] },
+    ],
+    hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.8, sling: true, cadence: 3.0,
+    fireKneels: true,
+    observer: { spot: 'obs_spot', radio: 'obs_radio', right: 'L', eyeY: 1.59 },
+  },
   digger_crew: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.5 },
   // Ground only (ground-debt, 6 Oct): neither was through this pass before.
   // The sniper's walk is rig.py's pendulum, kept as it is -- it gains ankles

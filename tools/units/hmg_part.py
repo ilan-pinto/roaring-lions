@@ -51,9 +51,10 @@ def _fraction(index, salt):
     return ((index * 2654435761 + salt * 40503) % 4294967296) / 4294967296.0
 
 
-def piece_uvs(tris):
+def piece_uvs(tris, regions=geo.REGIONS, size=(geo.TILE_PX, geo.TILE_PX)):
     """Blender UVs of every triangle. Triangles of one material in one plane share a flat projection, so a face made
-    of two triangles has no seam; each such group lands wholly inside its material's region."""
+    of two triangles has no seam; each such group lands wholly inside its material's region. `regions` and `size` are
+    the tile's layout: the Observer Team's part (GH-2803) passes its own."""
     groups = {}
     for index, tri in enumerate(tris):
         a, b, c, mat = tri[0], tri[1], tri[2], tri[3]
@@ -71,13 +72,13 @@ def piece_uvs(tris):
         flat = [(p[i], p[j]) for m in members for p in tris[m][:3]]
         lo = (min(p[0] for p in flat), min(p[1] for p in flat))
         ext = (max(p[0] for p in flat) - lo[0], max(p[1] for p in flat) - lo[1])
-        x0, y0, x1, y1 = geo.REGIONS[mat]
+        x0, y0, x1, y1 = regions[mat]
         w, h = x1 - x0 - 2 * INSET, y1 - y0 - 2 * INSET
         s = min(PX_PER_M, w / max(ext[0], 1e-6), h / max(ext[1], 1e-6))
         ox = x0 + INSET + _fraction(number, 1) * max(0.0, w - ext[0] * s)
         oy = y0 + INSET + _fraction(number, 2) * max(0.0, h - ext[1] * s)
         for m in members:
-            out[m] = [((ox + (p[i] - lo[0]) * s) / geo.TILE_PX, 1.0 - (oy + (p[j] - lo[1]) * s) / geo.TILE_PX)
+            out[m] = [((ox + (p[i] - lo[0]) * s) / size[0], 1.0 - (oy + (p[j] - lo[1]) * s) / size[1])
                       for p in tris[m][:3]]
     return out
 
@@ -103,7 +104,7 @@ def material():
     return mat
 
 
-def add_piece(name, tris, mat):
+def add_piece(name, tris, mat, uvs=None):
     index, verts, faces = {}, [], []
     for tri in tris:
         face = []
@@ -123,9 +124,9 @@ def add_piece(name, tris, mat):
     if len(me.polygons) != len(tris):
         raise SystemExit(f"{name}: {len(me.polygons)} faces from {len(tris)} triangles")
     layer = me.uv_layers.new(name="UVMap")
-    for poly, tri, uvs in zip(me.polygons, tris, piece_uvs(tris)):
+    for poly, tri, corners in zip(me.polygons, tris, uvs if uvs is not None else piece_uvs(tris)):
         poly.use_smooth = tri[4]
-        for loop, uv in zip(poly.loop_indices, uvs):
+        for loop, uv in zip(poly.loop_indices, corners):
             layer.data[loop].uv = uv
     me.materials.append(mat)
     me.update()

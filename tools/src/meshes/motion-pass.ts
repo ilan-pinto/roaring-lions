@@ -56,6 +56,7 @@ import { HANDS_TEAMS } from './hands-pass';
 import { applyCrewFire, applyCrewPinned } from './motion/crew-fire';
 import { applyMortarCrew } from './motion/mortar-crew';
 import { applyHmgTeam } from './motion/hmg-team';
+import { applyObserver } from './motion/observer';
 import { addFeet } from './motion/feet';
 import { MOTION_TEAMS, MOTION_VERSION, recoilOf, type MotionTeam } from './motion/teams';
 import { isMain } from '../../is-main.mjs';
@@ -93,11 +94,15 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   if (spec.crewFire) lines.push(...applyCrewFire(doc, id));
   // The same place, for the same reason: it solves hands against a grounded figure and writes its own clips.
   if (spec.hmg) lines.push(...applyHmgTeam(doc));
-  if (spec.kneel) lines.push(...applyKneel(doc, id, spec, holds[0]?.ctx ?? []));
+  // An observer kneels upright, without the aim his rifle's hold would give him: his hold is for the walk alone.
+  const kneelHolds = (holds[0]?.ctx ?? []).filter((c) => c.hold.prefix !== spec.observer?.spot);
+  if (spec.kneel) lines.push(...applyKneel(doc, id, spec, kneelHolds));
   if (spec.rescue) lines.push(...applyRescue(doc, id, spec, holds[0]?.ctx ?? []));
   if (needsPinned(doc)) lines.push(...applyPinned(doc, id));
   // After the kneel and the pinned clip: it reads their bodies and replaces the spotter's arms.
   if (spec.spotter) lines.push(...applySpotter(doc, id, spec.spotter));
+  // The same place: it reads the finished kneel and huddle and replaces the observer's arms and rifle.
+  if (spec.observer) lines.push(...applyObserver(doc, id, spec.observer, holds[0]?.ctx ?? []));
   // After everything that writes `kneel`: `fire` becomes that kneel (`motion/fire-kneels.ts`).
   if (spec.fireKneels) lines.push(...applyFireKneels(doc, id));
   if (spec.work) lines.push(...applyWork(doc, id, spec.work, spec.workShows));

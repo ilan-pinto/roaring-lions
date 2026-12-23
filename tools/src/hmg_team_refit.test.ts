@@ -7,31 +7,7 @@ import jpeg from 'jpeg-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { surfaceTableFor } from '../../packages/render/src/three/units/unit-surface';
 import { computeSkinMats, measureArmInBody, measureMountedPartInBody, nodeWorlds, readAccessor, readClip, readGlb, skinPoint, type GlbFile } from './mesh_gait';
-import { distToTriSq, measureJointGaps, type JointReading } from './meshes/joint-gap';
-
-/**
- * G3, millimetres: the most `militia_cell`'s own rims open at each joint, over its living clips and both men (measured
- * 23 Dec 2026, `measureJointGaps`, rounded UP to 0.1). Left and right are one joint: the militia holds a rifle on one
- * side, which says nothing about what the other arm can do. The plan asked for one file-wide number (the worst); one
- * number a joint is tighter everywhere else.
- *
- * What the gate does NOT catch, measured on the militia's own gunner-to-be in `fire`: at the shoulder (bound 109.9) a
- * 25 degree turn of the upper arm goes over in 3 of its 6 directions (115 to 127 mm; the others read 57, 90, 104), and
- * a 40 mm shift in 3 of 6 (113 to 138; the others 81, 88, 106). It catches a gross tear, not every one.
- *
- * `foot` is 0 because the boot is welded to the shin (see the bridge test). Any opening there is a red.
- */
-export const JOINT_GAP_BOUND_MM: Readonly<Record<string, number>> = {
-  head: 66.8,
-  neck: 81.0,
-  spine: 37.4,
-  upperarm: 109.9,
-  forearm: 44.3,
-  hip: 8.3,
-  thigh: 102.7,
-  shin: 104.1,
-  foot: 0,
-};
+import { distToTriSq, JOINT_GAP_BOUND_MM, measureJointGaps, type JointReading } from './meshes/joint-gap';
 
 /** Every joint a man has, as the measure must report them: a reading that skips one passes it vacuously. */
 const JOINTS = ['foot_L', 'foot_R', 'forearm_L', 'forearm_R', 'head', 'hip_L', 'hip_R', 'neck', 'shin_L', 'shin_R', 'spine', 'thigh_L', 'thigh_R', 'upperarm_L', 'upperarm_R'];

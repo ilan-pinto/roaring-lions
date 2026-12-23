@@ -667,6 +667,19 @@ def hmg_team(clip, frame):
     return out
 
 
+def observer_team(clip, frame):
+    """Observer Team (GH-2803), two drawn. The sheet builder exists for the registry only -- the mesh is cut from the
+    militia's two men by `tools/units/observer_team_build.py`. A man with glasses and a man with a whip on his back."""
+    p, st = _standing_posture(clip), _stride(clip, frame)
+    out = kit.figure("obs_spot", (0.30, 0.40, 0.0), posture=p, stride=st, headgear="keffiyeh", loadout="irregular",
+                     leader=True)
+    out += kit.binoculars("obs_binos", (0.30, 0.40, 0.0), posture=p)
+    out += kit.figure("obs_radio", (-0.35, -0.45, 0.0), posture=p, stride=st, headgear="keffiyeh", loadout="irregular")
+    if _weapon_visible(clip):
+        out.append(kit.tube("obs_whip", 1.2, 0.008, (-0.68, -0.33, 2.05), pitch=math.radians(82.0)))
+    return out
+
+
 def manpad_team(clip, frame):
     """MANPAD Team, crew 2. A standing gunner with the missile tube laid across
     his own shoulder at a steep, near-vertical 78 degrees -- the only team in
@@ -728,6 +741,7 @@ TEAMS = {
     "breach_team": (breach_team, "kdf", "INF_BREACH"),
     "inf_grenadier": (inf_grenadier, "kdf", "INF_GRENADIER"),
     "militia_cell": (militia_cell, "enemy", "INF_MILITIA"),
+    "observer_team": (observer_team, "enemy", "INF_OBSERVER"),
     "rpg_team": (rpg_team, "enemy", "INF_RPG"),
     "atgm_cell": (atgm_cell, "enemy", "INF_ATGM"),
     "mortar_crew": (mortar_crew, "enemy", "INF_MORTAR_E"),
