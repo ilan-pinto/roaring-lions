@@ -480,16 +480,21 @@ describe('G5: the slung rifles are clear of the gear', () => {
 });
 
 /**
- * G4: the new arm poses bury no more of an arm than the figure's own shipped poses do. Zero is not to be had: a cut
- * figure's upper arm starts inside its chest, and `militia_cell`'s own two men read 129 to 249 vertices inside (23 Dec).
+ * G4: each man buries no more of his arms than he did when the team was built, clip by clip. Zero is not to be had: a
+ * cut figure's upper arm starts inside its chest, and `militia_cell`'s own two men read 129 to 249 vertices inside
+ * (23 Dec), so no ceiling here passes the militia's worst.
  */
-const ARM_INSIDE_MAX = 249;
+const ARM_INSIDE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  hmg_gun: { fire: 210, idle: 210, move: 152, moveFire: 152, pinned: 206 },
+  hmg_load: { fire: 134, idle: 134, move: 174, moveFire: 174, pinned: 134 },
+};
 describe('G4: no arm inside the body', () => {
   it.each(MEN.flatMap((man) => TEAM_CLIPS.map((clip) => [man, clip] as const)))('%s %s', (man, clip) => {
     const r = measureArmInBody(TEAM, clip, man);
     expect(r.instants, 'instants drawn').toBeGreaterThan(0);
     expect(r.samples, 'arm vertices').toBeGreaterThan(200);
-    expect(r.worstInside, 'arm vertices inside').toBeLessThanOrEqual(ARM_INSIDE_MAX);
+    expect(ARM_INSIDE[man][clip]).toBeLessThanOrEqual(249);
+    expect(r.worstInside, 'arm vertices inside').toBeLessThanOrEqual(ARM_INSIDE[man][clip]);
   }, 120_000);
 });
 
