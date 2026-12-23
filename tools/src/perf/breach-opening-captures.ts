@@ -2,7 +2,7 @@
  * The breach's opening, for size (GH-3031 slice 3): the man-sized cut a breach leaves, on two buildings, with a rifle
  * squad standing beside it and the thrown charge's smaller cut next to it. For the lead's look at the bigger opening.
  *
- *   pnpm --filter @lions/tools exec tsx src/perf/breach-opening-captures.ts <out dir> [--port=5191] [--gpu=metal|swiftshader] [--attach] [--no-look] [--only=<scene>]
+ *   pnpm --filter @lions/tools exec tsx src/perf/breach-opening-captures.ts <out dir> [--port=5191] [--gpu=metal|swiftshader] [--attach] [--no-look] [--only=<scene>[,<scene>]]
  *
  * It serves its own tree on `--port=<n>` (else BREACH_CAPTURE_PORT, else 5191), and refuses a port something already
  * holds (`ui-review/port.ts`). One dev server, one browser, music off before boot. Metal on macOS; a software GPU is
@@ -20,8 +20,9 @@
  *     before it had a row of its own); and a rifle squad of ours spawned beside the opening, for size;
  *  5. photographs the wall at zoom 1 (play zoom), 2.5 and 4.
  *
- * `--only=<scene>` photographs that one building and no other (it is then the first, so it is not asked about): for a
- * building an earlier run did not reach. A name that is not in `SCENES` is refused before anything starts.
+ * `--only=<scene>[,<scene>]` photographs the named buildings and no other, in `SCENES`' order (the first is not asked
+ * about; pass `--no-look` for the rest): for a building an earlier run did not reach, or two in one run. A name that
+ * is not in `SCENES` is refused before anything starts.
  *
  * The breach's opening has its heap of twelve stones at its foot (`layBreachStones`); the staged thrown charge's cut has
  * none, because a thrown charge lays none.
@@ -43,7 +44,7 @@ const TAG = 'breach-opening-captures';
 const FIXED = 65536;
 const ZOOMS = [1.0, 2.5, 4.0] as const;
 const LOOK_WAIT_S = 600;
-/** Buildings photographed in a full run. `--only` photographs one. */
+/** Buildings photographed in a full run. `--only` photographs the ones it names. */
 const WANTED_FULL = 2;
 const TEAM_TYPE = 'demo_squad';
 const CELL_TYPE = 'sarim_rifles';
@@ -119,16 +120,18 @@ interface LionsWindow {
 const argv = process.argv.slice(2);
 const [outArg] = argv.filter((a) => !a.startsWith('--'));
 if (!outArg) {
-  console.error('usage: breach-opening-captures.ts <out dir> [--port=<n>] [--gpu=metal|swiftshader] [--attach] [--no-look] [--only=<scene>]');
+  console.error('usage: breach-opening-captures.ts <out dir> [--port=<n>] [--gpu=metal|swiftshader] [--attach] [--no-look] [--only=<scene>[,<scene>]]');
   process.exit(2);
 }
 const only = argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
-const scenes = only === undefined ? SCENES : SCENES.filter((q) => q.name === only);
-if (scenes.length === 0) {
-  console.error(`${TAG}: --only=${only} names no scene; the scenes are ${SCENES.map((q) => q.name).join(', ')}`);
+const names = only?.split(',');
+const scenes = names === undefined ? SCENES : SCENES.filter((q) => names.includes(q.name));
+const unknown = (names ?? []).filter((n) => !SCENES.some((q) => q.name === n));
+if (scenes.length === 0 || unknown.length > 0) {
+  console.error(`${TAG}: --only=${only} names no scene${unknown.length > 0 ? ` for "${unknown.join('", "')}"` : ''}; the scenes are ${SCENES.map((q) => q.name).join(', ')}`);
   process.exit(2);
 }
-const WANTED = only === undefined ? WANTED_FULL : 1;
+const WANTED = names === undefined ? WANTED_FULL : scenes.length;
 const out = path.resolve(outArg);
 const { port } = await claimPortOrAttach(TAG, 'BREACH_CAPTURE_PORT', 5191);
 fs.mkdirSync(out, { recursive: true });
