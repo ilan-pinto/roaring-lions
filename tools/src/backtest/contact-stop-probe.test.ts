@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { FM_DUTY_WAIT, ONE, Sim, fx, type UnitTypeJson } from '@lions/sim';
 import { SEP_THRU_CLEAR, SEP_THRU_HELD, SEP_THRU_TICKS, SEP_VALVE_TICKS } from '../../../packages/sim/src/tuning';
-import { formations } from '@lions/data';
-import { ContactTracker, DEEP_TILES, THRU_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, refusalReport, refusalState, report, type GameRecord, type Onset, type Refusal, type Stop, isolatedLine } from './contact-stop-probe';
+import { formations, units } from '@lions/data';
+import { ContactTracker, hullDepth, DEEP_TILES, THRU_HELD, VALVE_OPEN, causeReport, haltedToFire, isolatedCase, refusalReport, refusalState, report, type GameRecord, type Onset, type Refusal, type Stop, isolatedLine } from './contact-stop-probe';
 
 const hull = (id: string, speed: number): UnitTypeJson => ({
   id,
@@ -724,5 +724,26 @@ describe("the probe's record of what the pass-through rule refused (GH-2990)", (
     const three = refusalReport([game([r('tank', 'hold', 12, 0.8)])]);
     expect(three[0]).toContain('the hold of an attack order 1');
     expect(cells(three.find((l) => l.trim().startsWith('an attack order hold'))).slice(4, 6)).toEqual(['1', '1']);
+  });
+});
+
+describe('a vehicle already inside a parked one still gets out (GH-2962)', () => {
+  // Traced in qasr_liwan_2_foothold, seed 10: two parked carriers turned into each other on their formation facing
+  // (today's sim does that too), then the Namer was ordered off. The Eitan covers its goal, so it was held: it backed to
+  // the map edge and every order since ended where it stood, inside. Today it drives out and arrives.
+  it('a Namer 0.16 inside a parked Eitan reaches the point it is ordered to, clear of it', () => {
+    const types = units as unknown as Record<string, UnitTypeJson>;
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const namer = sim.spawn(sim.addUnitType(types.ifv_namer), 0, fx.from(7.02), fx.from(0.5), Math.round(0.166 * ONE));
+    const eitan = sim.spawn(sim.addUnitType(types.apc_eitan), 0, fx.from(7.5), fx.from(2.5), Math.round(0.141 * ONE));
+    expect(hullDepth(sim, namer, eitan)).toBeGreaterThan(0.1);
+    sim.queueCommand({ kind: 'move', ids: [namer], x: fx.from(5.5), y: fx.from(2.5) });
+    let ticks = 0;
+    do {
+      sim.tick();
+      ticks++;
+    } while (sim.state.moving[namer] === 1 && ticks < 1200);
+    expect(Math.hypot(sim.state.posX[namer] / ONE - 5.5, sim.state.posY[namer] / ONE - 2.5)).toBeLessThan(0.3);
+    expect(hullDepth(sim, namer, eitan)).toBeLessThanOrEqual(0);
   });
 });

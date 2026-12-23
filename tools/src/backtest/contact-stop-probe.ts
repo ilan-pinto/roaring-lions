@@ -148,7 +148,7 @@ export interface Onset {
 }
 
 /** How far i's hull is inside j's, in tiles (0 or less: apart or touching). */
-function hullDepth(sim: Sim, i: number, j: number): number {
+export function hullDepth(sim: Sim, i: number, j: number): number {
   const cap = new Int32Array(10);
   [i, j].forEach((k, n) => {
     const t = sim.unitTypes[sim.state.typeIdx[k]];
