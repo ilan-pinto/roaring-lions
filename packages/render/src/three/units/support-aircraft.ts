@@ -31,7 +31,7 @@ import {
   bombFallFraction,
   isFirstRound,
   makeSupportAirPlan,
-  profileOf,
+  dropsProfile,
   reanchor,
   supportAirPose,
   planSpanMs,
@@ -228,7 +228,7 @@ export class SupportAircraftManager {
   onStrike(profile: number, tick: number, x: number, y: number): void {
     for (const f of this.flights) {
       const p = f.plan;
-      if (profileOf(p.kind) !== profile || !isFirstRound(p, tick)) continue;
+      if (!dropsProfile(p.kind, profile) || !isFirstRound(p, tick)) continue;
       if (Math.hypot(x - p.ax, y - p.ay) > REANCHOR_REACH_TILES) continue;
       reanchor(p, tick);
       return;

@@ -347,6 +347,15 @@ describe('command rings (GH-2846)', () => {
     w.frame();
     expect(w.pushed[0].color).toEqual(cachedHexToLinear(TEAM[0]));
   });
+  it('the selected ring\'s dusk gain is a capture knob, 1 as shipped, and moves no other ring', () => {
+    const w = withTeam();
+    expect(() => w.renderer.debugSetSelectedRingGain(0)).toThrow('finite number > 0');
+    w.renderer.debugSetSelectedRingGain(1.8);
+    w.renderer.selection = [w.a];
+    w.renderer.commandRings = new Map([[w.b, 'noSight']]);
+    w.frame();
+    expect(w.pushed.map((p) => [...p.color])).toEqual([cachedHexToLinear(TEAM[0]).map((v) => v * 1.8), [...cachedHexToLinear(TEAM[2])]]);
+  });
   it('a selected unit keeps its selected ring, one in a building gets none, and nobody is lifted without an officer', () => {
     const w = withTeam();
     w.renderer.selection = [w.a];

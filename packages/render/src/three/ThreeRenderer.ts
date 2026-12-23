@@ -1784,6 +1784,8 @@ export class ThreeRenderer implements Renderer {
   /** GH-1403: the gain on the TEAM ring's colour (`hdr-gains.ts`'s `teamRingGain`); 1 leaves the colour untouched. Not
    *  readonly: `debugSetTeamRingGain` is the capture tool's A/B knob. */
   private teamRingGain: number;
+  /** GH-2846: the same on a SELECTED unit's ring. 1 as shipped; the capture knob below is how the lead sees the other. */
+  private selectedRingGain = 1;
   /** The team ring's gained colour, written in place (no allocation in the overlay loop). */
   private readonly teamRingColor: [number, number, number] = [0, 0, 0];
   /**
@@ -15796,8 +15798,8 @@ export class ThreeRenderer implements Renderer {
     colorHex: string = this.opts.teamColors[colorSlot(side, this.viewer)],
     arcFraction = 0,
     pulse = false,
-    /** Does the team ring's dusk gain apply? The faint ring's, and a lifted one's (GH-2846), or dusk would draw it no brighter. */
-    duskGain = batch === this.teamRing
+    /** On the colour. The team ring's dusk gain is the faint ring's, and a lifted one's (GH-2846), or dusk would draw it no brighter. */
+    gain = batch === this.teamRing ? this.teamRingGain : 1
   ): boolean {
     const p = this.ringScratch;
     p.x = x;
@@ -15806,9 +15808,9 @@ export class ThreeRenderer implements Renderer {
     p.color = cachedHexToLinear(colorHex);
     // GH-1403: the team ring at dusk is brighter, never bigger (overlays scale with zoom, and that is faithful). At a
     // gain of exactly 1 (every light but dusk) this is skipped and the ring pushes the cached tuple as before.
-    if (duskGain && this.teamRingGain !== 1) {
+    if (gain !== 1) {
       const c = p.color;
-      const g = this.teamRingGain;
+      const g = gain;
       const out = this.teamRingColor;
       out[0] = c[0] * g;
       out[1] = c[1] * g;
@@ -16405,6 +16407,12 @@ export class ThreeRenderer implements Renderer {
     this.teamRingGain = gain;
   }
 
+  /** GH-2846: the selected ring's gain, the A/B for the lead's dusk ruling. The same terms as `debugSetTeamRingGain`. */
+  debugSetSelectedRingGain(gain: number): void {
+    if (!Number.isFinite(gain) || gain <= 0) throw new Error(`selected ring gain must be a finite number > 0, got ${String(gain)}`);
+    this.selectedRingGain = gain;
+  }
+
   /** The team ring gain in force now. */
   debugTeamRingGain(): number {
     return this.teamRingGain;
@@ -16799,7 +16807,7 @@ export class ThreeRenderer implements Renderer {
         const cmd = isOwnSide(side, this.viewer) ? this.commandRings?.get(i) : undefined;
         const lifted =
           cmd !== undefined &&
-          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[cmd === 'noSight' ? 2 : colorSlot(side, this.viewer)], 0, false, cmd === 'lifted');
+          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[cmd === 'noSight' ? 2 : colorSlot(side, this.viewer)], 0, false, cmd === 'lifted' ? this.teamRingGain : 1);
         if (!lifted) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
       }
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
@@ -16815,7 +16823,7 @@ export class ThreeRenderer implements Renderer {
       // stepped into a building. The group is still told by the badge.
       const ringSlot = colorSlot(side, this.viewer);
       const ringHex = i === groupPrimary ? primaryRingHex(this.opts.teamColors[ringSlot]) : this.opts.teamColors[ringSlot];
-      if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex))) {
+      if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex, 0, false, this.selectedRingGain))) {
         const ringCenter = billboardPoint(anchor, 0, -2);
         this.overlayBatch.ellipseRing(ringCenter, r + 7, (r + 7) / 2, 2, ringHex, 1);
       }

@@ -3982,6 +3982,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     refused: refuseOfficerOrder,
     ground: (x, y) => intentWorld.groundAt(x, y),
     marker: (x, y) => renderer.addOrderMarker(x, y),
+    // The air strike's own flight and sound: the priority call is that strike with a tighter circle (GH-2846).
+    called: (x, y) => audio.supportPlan(renderer.supportCalled('air_strike', x, y, sim.tickCount + 1)),
     // Two armed modes cannot both own the next click: an officer's order disarms every other.
     onArmed: () => {
       armedOrder = null;

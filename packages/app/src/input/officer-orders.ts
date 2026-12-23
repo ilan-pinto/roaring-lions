@@ -96,6 +96,8 @@ export interface OfficerOrdersDeps {
   /** An order was refused before it reached the sim: the deny cue, and its button goes red. */
   refused(id: OfficerOrderId): void;
   marker(x: number, y: number): void;
+  /** A priority call went out: its aircraft (GH-2846). */
+  called(x: number, y: number): void;
   /** One of his orders has just been armed: disarm everything else that owns the next click. */
   onArmed(): void;
 }
@@ -249,6 +251,7 @@ export function createOfficerOrders(deps: OfficerOrdersDeps): OfficerOrders {
         deps.sink.queueCommand({ kind: 'priorityCall', side: sim.state.side[o], x: px, y: py });
         putDown();
         deps.marker(x, y);
+        deps.called(x, y);
         return true;
       }
       if (arm.smokeAt === null) {

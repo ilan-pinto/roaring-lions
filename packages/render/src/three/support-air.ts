@@ -24,7 +24,7 @@
  *
  * `three`-free on purpose: `support-air.test.ts` pins every pose.
  */
-import { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_PRIORITY_CALL } from '@lions/sim';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../project';
 import { AIR_LIFT_PX } from './units/frame-state';
 
@@ -75,6 +75,12 @@ export function supportAirKind(call: string): SupportAirKind | null {
 /** The sim profile index a kind's rounds carry on their `strike` events. */
 export function profileOf(kind: SupportAirKind): number {
   return kind === 'barrage' ? FS_MORTAR_BARRAGE : FS_AIR_STRIKE;
+}
+
+/** Is a `strike` of sim profile `profile` a round of this kind? The officer's priority call is the air strike with half its
+ *  scatter (GH-298), so the same jet flies it (GH-2846). */
+export function dropsProfile(kind: SupportAirKind, profile: number): boolean {
+  return profile === profileOf(kind) || (kind === 'strike' && profile === FS_PRIORITY_CALL);
 }
 
 /** First and last impact, ms after the call is applied, from `FIRE_SUPPORT`. */

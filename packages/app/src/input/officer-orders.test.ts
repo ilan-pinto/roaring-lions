@@ -25,6 +25,7 @@ function rig(sim: Sim, over: { desk?: PriorityDesk | null; selected?: number[]; 
   const sent: Command[] = [];
   const notes: string[] = [];
   const refused: string[] = [];
+  const called: [number, number][] = [];
   const o = createOfficerOrders({
     sim,
     officer: () => shownOfficer(sim, officersOf(sim, 0), over.selected ?? []),
@@ -38,9 +39,10 @@ function rig(sim: Sim, over: { desk?: PriorityDesk | null; selected?: number[]; 
     refused: (id) => refused.push(id),
     ground: () => over.ground ?? 'open',
     marker: () => {},
+    called: (x, y) => called.push([x, y]),
     onArmed: () => {},
   });
-  return { o, sent, notes, refused };
+  return { o, sent, notes, refused, called };
 }
 
 describe('the copied sim constants', () => {
@@ -187,6 +189,8 @@ describe('the priority call', () => {
     expect(r.sent).toEqual([{ kind: 'priorityCall', side: 0, x: 12 * 65536, y: 10 * 65536 }]);
     expect([r.o.armed(), r.notes]).toEqual([null, []]);
     expect(r.o.spend(12, 10)).toBe(false);
+    // One aircraft for the one call (GH-2846).
+    expect(r.called).toEqual([[12, 10]]);
   });
   it('a point he cannot see is refused and leaves it armed; the pointer said so first', () => {
     const { sim } = field(['officer_fires', 10, 10]);
@@ -198,6 +202,7 @@ describe('the priority call', () => {
     expect(r.sent).toEqual([]);
     expect(r.notes).toContain('<b>Priority call refused:</b> Sagi cannot see that point');
     expect(r.o.armed()).toEqual({ order: 'call_strike' });
+    expect(r.called).toEqual([]);
   });
   it('a point he sees and still no call (the battle has ended): put down, and never "cannot see"', () => {
     const { sim } = field(['officer_fires', 10, 10]);

@@ -60,6 +60,9 @@ describe('the officer orders are wired for every battlefield (GH-2845)', () => {
   it('the per-tick half runs outside the mission-only block, so the sandbox has its feed lines and its smoke clock', () => {
     expect(at('\n    officerTick(events);\n')).toBeLessThan(at('\n    if (runtime && mission) {\n      const missionEvents'));
   });
+  it('a priority call flies the air strike\'s jet, and its sound follows the same plan (GH-2846)', () => {
+    expect(at("called: (x, y) => audio.supportPlan(renderer.supportCalled('air_strike', x, y, sim.tickCount + 1)),")).toBeGreaterThan(at('createOfficerOrders({\n'));
+  });
   it('a minimap order puts an armed officer order down before anything else reads the click', () => {
     const order = src.slice(at('      order: (x, y, mods) => {\n        // An armed patrol'));
     const down = order.indexOf('if (officerOrders.disarm()) return;');
