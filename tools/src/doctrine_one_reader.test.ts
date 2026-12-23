@@ -43,6 +43,7 @@ const IMPORTERS_ALLOWED: Readonly<Record<string, string>> = {
   'packages/app/src/doctrine-prepass.ts': 'the one reader',
   'packages/app/src/net/content-digest.ts': 'the shipped base files are in `Content` (the network hash of every room), as data and not as a side\'s menu',
   'packages/app/src/ui/stores-adds-view.ts': 'the Store lists the KDF base menu: a brigade shop, no room, no side',
+  'tools/src/store/threat-table.ts': 'the Store\'s threat-table generator reads every base menu for the enemies a player can meet (GH-2802): data, no room',
   'tools/src/backtest/versus-probe.ts': 'the sweep harness lays an in-memory override over the base files before a world is built, and prints the start values; every read of a ROOM goes through the world',
   'tools/validate_data.mjs': 'the data gate reads the base files to check them: data, no room',
   'tools/validate_doctrine.mjs': 'the doctrine gate (P1-P10) reads the base files to check the picks against them: data, no room',
@@ -81,7 +82,7 @@ describe('T7: one reader of a doctrine file', () => {
     for (const f of Object.keys(IMPORTERS_ALLOWED)) expect(hits(readFileSync(join(ROOT, f), 'utf8'), IMPORT), f).toBeGreaterThan(0);
   });
 
-  it('no non-test file mentions the base record in code except the eight named (an alias or a cast cannot hide a read)', () => {
+  it('no non-test file mentions the base record in code except the nine named (an alias or a cast cannot hide a read)', () => {
     const offenders = files.filter((f) => !isTest(f) && hits(readFileSync(join(ROOT, f), 'utf8'), IMPORT) > 0 && IMPORTERS_ALLOWED[f] === undefined);
     expect(offenders).toEqual([]);
   });
