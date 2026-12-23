@@ -61,6 +61,15 @@ const HOWITZER: UnitTypeJson = {
   sensors: { optics: 1, sight_tiles: 24, signature: 0.6 },
   weapons: [{ id: 'sb_he', type: 'rpg', range_tiles: 18, effective_range_tiles: 14, accuracy: 1, penetration: 30, damage: 520, splash_tiles: 1.6, suppression: 10, rof_per_min: 4 }],
 };
+/** A gun that never hits: every round is a near miss, 520 damage over a 3-tile splash, so it reaches a man standing beside its target. */
+const WILD: UnitTypeJson = {
+  id: 'sb_wild',
+  role: 'infantry',
+  hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.5 },
+  sensors: { optics: 1, sight_tiles: 24, signature: 0.6 },
+  weapons: [{ id: 'sb_wildshell', type: 'rpg', range_tiles: 18, effective_range_tiles: 14, accuracy: 0, penetration: 30, damage: 520, splash_tiles: 3, suppression: 10, rof_per_min: 4 }],
+};
 /** One salvo every 30 s: twelve 90-damage bomblets of a 1-tile splash scattered over 1.2 tiles. */
 const CLUSTER: UnitTypeJson = {
   id: 'sb_cluster',
@@ -318,6 +327,23 @@ describe('a second round on the same tick still kills, whichever path it is (GH-
     const { down, dead } = downAndOut(r.events, civ);
     expect(down).toHaveLength(1);
     // Mutation: `resolveHit` reads `evFrom = 0` rather than the round's own start: the second shell spares him.
+    expect(dead).toEqual([[down[0], 'splash']]);
+  });
+
+  it('two near misses on one target: the first puts him down, the second destroys him on the same tick', () => {
+    const sim = new Sim({ seed: 0x2975, width: 40, height: 16, capacity: 32 });
+    const { civ } = crowd(sim, 20.5, 8.5, -0.5, 0);
+    const wild = sim.addUnitType(WILD);
+    sim.spawn(wild, 1, at(30.5), at(8.5));
+    sim.spawn(wild, 1, at(30.5), at(8.5));
+    const r: Run = { sim, events: [] };
+    for (let i = 0; i < 600 && of(r.events, 'nearMiss').length === 0; i++) step(r, 1);
+    step(r, 1);
+    expect(of(r.events, 'nearMiss')).toHaveLength(2);
+    expect(of(r.events, 'nearMiss')[0].tick).toBe(of(r.events, 'nearMiss')[1].tick);
+    const { down, dead } = downAndOut(r.events, civ);
+    expect(down).toHaveLength(1);
+    // Mutation: `splashAt`'s default `evFrom` is 0 (the tick's first event) instead of where this pass begins: the second near miss spares him.
     expect(dead).toEqual([[down[0], 'splash']]);
   });
 
