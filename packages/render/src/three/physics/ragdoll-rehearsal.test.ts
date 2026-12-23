@@ -78,7 +78,7 @@ describe('the rehearsal handoff (GH-3000)', () => {
     b.dispose();
   }, 60_000);
 
-  it('a cap of 0 (low, and every preset until the switch flips) rehearses nothing and never asks for Rapier', async () => {
+  it('a cap of 0 (low) rehearses nothing and never asks for Rapier', async () => {
     const load = vi.fn(() => Promise.resolve(R));
     const sys = new RagdollSystem<number>(0, ENV, load);
     sys.rehearse(squad, 'inf_squad');
@@ -124,5 +124,136 @@ describe('the rehearsal handoff (GH-3000)', () => {
     expect(sys.ready).toBe(true);
     warn.mockRestore();
     sys.dispose();
+  }, 60_000);
+
+  it('asked once the mission is on screen (the window is shut) it does nothing, and a later system on an open window may still do it', async () => {
+    const shut = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R), () => false);
+    shut.rehearse(squad, 'inf_squad');
+    await settleTasks();
+    expect(rehearsalCount()).toBe(0);
+    const open = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R));
+    open.rehearse(squad, 'inf_squad');
+    await settleTasks();
+    expect(rehearsalCount()).toBe(1);
+    shut.dispose();
+    open.dispose();
+  }, 60_000);
+
+  it('the window shutting between the two tasks drops the rest, frees the clone, and leaves the page free to try again', async () => {
+    let isOpen = true;
+    const freed = vi.spyOn(THREE.AnimationMixer.prototype, 'uncacheRoot');
+    const a = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R), () => isOpen);
+    a.rehearse(squad, 'inf_squad');
+    // The first task is a timer: let it run, then shut the window before the second.
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    const first = freed.mock.calls.length;
+    isOpen = false;
+    await settleTasks();
+    expect(rehearsalCount()).toBe(0);
+    expect(freed.mock.calls.length).toBe(1);
+    expect(first).toBeLessThanOrEqual(1);
+    const b = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R));
+    b.rehearse(squad, 'inf_squad');
+    await settleTasks();
+    expect(rehearsalCount()).toBe(1);
+    freed.mockRestore();
+    a.dispose();
+    b.dispose();
+  }, 60_000);
+
+  it('dispose() cancels a request still waiting for Rapier', async () => {
+    let release: (r: Rapier) => void = () => undefined;
+    const sys = new RagdollSystem<number>(16, ENV, () => new Promise<Rapier>((res) => (release = res)));
+    sys.rehearse(squad, 'inf_squad');
+    sys.dispose();
+    release(R);
+    await settleTasks();
+    expect(rehearsalCount()).toBe(0);
+  }, 60_000);
+
+  it('dispose() cancels the pending timer, and frees the clone when it lands between the two tasks', async () => {
+    const early = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R));
+    early.rehearse(squad, 'inf_squad');
+    await new Promise((r) => setTimeout(r, 0)); // Rapier resolved; the first task is queued, not run
+    early.dispose();
+    await settleTasks();
+    expect(rehearsalCount()).toBe(0);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const freed = vi.spyOn(THREE.AnimationMixer.prototype, 'uncacheRoot');
+      const mid = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R));
+      mid.rehearse(squad, 'inf_squad');
+      await Promise.resolve();
+      await Promise.resolve();
+      vi.advanceTimersToNextTimer(); // the first task: a clone exists now, the second task is queued
+      expect(freed).not.toHaveBeenCalled();
+      mid.dispose();
+      expect(freed).toHaveBeenCalledTimes(1); // freed by dispose, now
+      vi.runAllTimers(); // the cancelled second task never runs
+      expect(rehearsalCount()).toBe(0);
+      expect(freed).toHaveBeenCalledTimes(1);
+      freed.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000);
+
+  it('a step that throws still frees the throwaway world (the finally, not the happy path)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const frees = { n: 0 };
+    class Boom extends R.World {
+      override step(): void {
+        throw new Error('no step');
+      }
+      override free(): void {
+        frees.n++;
+        super.free();
+      }
+    }
+    const broken = { ...R, World: Boom } as unknown as Rapier;
+    const sys = new RagdollSystem<number>(16, ENV, () => Promise.resolve(broken));
+    sys.rehearse(squad, 'inf_squad');
+    await settleTasks();
+    expect(rehearsalCount()).toBe(0);
+    expect(frees.n).toBe(1);
+    warn.mockRestore();
+    sys.dispose();
+  }, 60_000);
+
+  it('the window shutting before the first task, or while Rapier is still loading, runs nothing and makes no clone', async () => {
+    const freed = vi.spyOn(THREE.AnimationMixer.prototype, 'uncacheRoot');
+    let isOpen = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const a = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R), () => isOpen);
+      a.rehearse(squad, 'inf_squad');
+      await Promise.resolve();
+      await Promise.resolve();
+      isOpen = false; // the first task is queued, not run
+      vi.runAllTimers();
+      expect(rehearsalCount()).toBe(0);
+      expect(freed).not.toHaveBeenCalled(); // no clone was ever made
+      a.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+    // Shut while Rapier is still loading: it arrives, finds the window closed, and the page is left free for another system.
+    let isOpen2 = true;
+    let release: (r: Rapier) => void = () => undefined;
+    const b = new RagdollSystem<number>(16, ENV, () => new Promise<Rapier>((res) => (release = res)), () => isOpen2);
+    b.rehearse(squad, 'inf_squad');
+    isOpen2 = false;
+    release(R);
+    await settleTasks();
+    expect(rehearsalCount()).toBe(0);
+    const c = new RagdollSystem<number>(16, ENV, () => Promise.resolve(R));
+    c.rehearse(squad, 'inf_squad');
+    await settleTasks();
+    expect(rehearsalCount()).toBe(1);
+    freed.mockRestore();
+    b.dispose();
+    c.dispose();
   }, 60_000);
 });

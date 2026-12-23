@@ -2688,6 +2688,8 @@ export class ThreeRenderer implements Renderer {
   /** Presentation sim time at the last `updateFx`, null before the first. */
   /** Presentation sim time at the last `frame()`, null before the first. */
   private lastFrameSimMs: number | null = null;
+  /** GH-3000: true from the first `frame()` call: the mission is on screen, and the ragdoll rehearsal's window is shut. */
+  private framesStarted = false;
   /**
    * Sim seconds the current `frame()` presents beyond the previous one --
    * what skinned-mesh clocks and sim-dated particles advance by (GH-391).
@@ -3543,7 +3545,7 @@ export class ThreeRenderer implements Renderer {
     this.ragdolls = new RagdollSystem<DyingMeshUnit>(opts.quality?.physics?.ragdolls ?? 0, {
       groundAt: (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
       boxesNear: (x, z) => this.ragdollBoxesNear(x, z),
-    });
+    }, undefined, () => !this.framesStarted);
     // The world never moves (a shake moves a COPY of the camera), so the scene
     // stops forcing a world-matrix multiply on every object each frame; what
     // does move still updates itself (`static-matrix.ts`).
@@ -5089,6 +5091,7 @@ export class ThreeRenderer implements Renderer {
     // app cancels its frame loop on leave; this is the renderer not relying
     // on that, since `__lions.step()` and the capture tools call it too.
     if (this.disposed) return;
+    this.framesStarted = true;
     // GH-2048: the value gate's held shadow-off toggle (`debugSetSunShadows`). Re-asserted on the one object a per-frame write could
     // flip, so a repaint cannot undo it (the `unitsDebugHidden` lesson); a renderer nobody asked is untouched.
     if (this.sunShadowsDebugOff && this.sceneLights.sun.castShadow) this.sceneLights.sun.castShadow = false;
@@ -9257,7 +9260,8 @@ export class ThreeRenderer implements Renderer {
     for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
-    // GH-3000: the first death's handoff would otherwise be the code's first run (about 90 ms cold, 3 to 4 warm).
+    // GH-3000: the first death's handoff would otherwise be the code's first run (about 90 ms cold, 3 to 4 warm). A rehearsal is
+    // only taken before the first frame (`framesStarted`), so a late load of a type never puts it into play.
     if (templates.length > 0) this.ragdolls.rehearse(templates[0], unitTypeId);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone
     // draws the twin from its first frame.
