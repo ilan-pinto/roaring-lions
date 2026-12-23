@@ -253,7 +253,8 @@ import {
   type IntentWorld,
 } from './input/intents';
 import { ANIMATED_CURSORS, type CursorName } from './input/cursor';
-import { cursorAt, pointerPoint, simIntentWorld, type PointerView } from './input/pointer';
+import { cursorAt, pointerPoint, simBreachWorld, simIntentWorld, type PointerView } from './input/pointer';
+import { breachHoverLine, breachTeamSelected, resolveBreachOrder } from './input/breach';
 import { aimFootprint, callSupport, supportAim } from './input/support-call';
 import { callRally, canRally } from './input/rally-call';
 import { beginPatrol, patrolClick, patrolPointOk, type PatrolDraft } from './input/patrol';
@@ -2134,7 +2135,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, layout: startLayout, capacity: simCapacity, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, capacity: simCapacity, breach: breachOffered, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -3924,7 +3925,24 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // successor on screen after the pointer handlers instead of before them.
   /** The armed order waiting for a click on the map, if any. Only the
    *  point-targeted orders can be armed (Unload only with a loaded air carrier selected, GH-698). */
-  let armedOrder: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | null = null;
+  let armedOrder: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | 'breach' | null = null;
+  // GH-3031 slice 4: the Breach button. `breachOffered` is the boot's (`&breach`, a Free play only: no shipped mission
+  // and no room offers the breach); `breachRoomOpen` is the room's own gate, asked again at the click, so a closed room
+  // prints its line and sends nothing even if the button were ever shown there.
+  const breachRoomOpen = breachOpenIn(netConfig?.mode);
+  const breachWorld = simBreachWorld(sim, me, (wx, wy) => renderer.isVisible(wx, wy));
+  /**
+   * What the mission will take off Conduct for breaching structure `s`, for the line beside the armed cursor.
+   *
+   * NOT WIRED: the sim has no public read of it. `MissionRuntime.step` works the price out privately when the
+   * `structureBreached` event arrives, from the structure type's penalty, the mission's multiplier and its raze
+   * exemptions, and the app must not keep a second copy of that rule. Until the runtime exposes it (a read such as
+   * `MissionRuntime.breachCostOf(structure)`, a sim change) this is 0 and the line reads as the bare word. That is the
+   * true price wherever the button can show today: a Free play has no mission runtime and no Conduct at all.
+   */
+  const breachCostOf: (structure: number) => number = () => 0;
+  /** The armed breach's line is on the cursor tooltip (the works preview's own element; the two are never armed together). */
+  let breachTipOn = false;
   /** The armed patrol's walkers and the points placed so far (Lane A mock, Q7). Read only
    *  while `armedOrder === 'patrol'`; `orders.patrol` writes a fresh one on every arm. */
   let patrolDraft: PatrolDraft | null = null;
@@ -3994,7 +4012,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    * end in the same `runVerb('smoke', …)` call, so what differs between a
    * button and its key is where the point comes from and nothing else.
    */
-  const armOrder = (id: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload'): void => {
+  const armOrder = (id: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | 'breach'): void => {
     armedOrder = armedOrder === id ? null : id;
     if (armedOrder !== 'patrol') patrolDraft = null;
     // Two armed modes cannot both own the next click. Arming an order disarms
@@ -4336,7 +4354,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ...(roomWorksRt !== null ? { roomEconomy: () => rk().roomWorksPurse(roomWorksRt, me) } : {}),
     commander: hudCommander,
     orders,
-    armedOrder: () => armedOrder,
+    // The Breach button is not one of the order row's own ids (it has no drawn mark yet), so the row never sees it armed.
+    armedOrder: () => (armedOrder === 'breach' ? null : armedOrder),
+    // GH-3031 slice 4: the Breach button, only on a boot that offers it. A press arms it (or puts it down); in a room
+    // closed to the breach it arms nothing and says so.
+    ...(breachOffered
+      ? {
+          breach: {
+            offered: () => true,
+            open: () => breachRoomOpen,
+            armed: () => armedOrder === 'breach',
+            press: () => {
+              if (!breachRoomOpen) {
+                hud.note(t('intent.breach.closed'), 'mute');
+                return;
+              }
+              armOrder('breach');
+            },
+          },
+        }
+      : {}),
     // GH-859 P1a: the formation row's buttons are the keys' own functions (`formationArming`, below).
     formations: {
       column: () => void formationArming.activate('column'),
@@ -6023,6 +6060,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           voice.hint({ hostile: false });
           dispatch(out.intent);
           for (const q of out.intent.points) orderMarker(q.x, q.y);
+        }
+        dragStart = null;
+        dragBox.style.display = 'none';
+        return;
+      }
+      // GH-3031 slice 4: the armed Breach button spends this click as a breach or as nothing. A refusal (nobody inside,
+      // the player's own building, a wall or a gate) keeps it armed with the deny cue, as Set rally and the patrol do
+      // on refused ground; a sent order puts it down. The point is the hover cursor's own (a wall is its building).
+      // With nobody left selected who can breach, the mode is put down and this is an ordinary click.
+      if (armedOrder === 'breach' && !breachTeamSelected(breachWorld, myLiving())) armedOrder = null;
+      if (armedOrder === 'breach') {
+        const at = pointerPoint(pointerView, sim, p.x, p.y);
+        const res = resolveBreachOrder(breachWorld, { ids: myLiving(), x: at.x, y: at.y, open: breachRoomOpen });
+        if (res.note) hud.note(res.note.text, res.note.tone);
+        if (res.refused) {
+          audio.playCue(CRITICAL_CUES.uiDeny);
+        } else {
+          armedOrder = null;
+          for (const intent of res.intents) dispatch(intent);
+          if (res.marker) orderMarker(at.x, at.y);
         }
         dragStart = null;
         dragBox.style.display = 'none';
@@ -8207,6 +8264,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // cursor that predicts it can never give different answers. `cursorAt`
   // (input/pointer.ts) is also what pointer.test.ts reads at a fixed pixel.
   const mine = renderer.selection.filter((i) => isOwnSide(sim.state.side[i], me) && sim.state.alive[i] === 1);
+  // GH-3031 slice 4: an armed breach with nobody left selected who can breach is put down (the button is gone too).
+  if (armedOrder === 'breach' && !breachTeamSelected(breachWorld, mine)) armedOrder = null;
   const armedFormationNow = formationArming.armed();
   const { name, key } = cursorAt(sim, intentWorld, pp, {
     ids: mine,
@@ -8214,6 +8273,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     confirm: altHeld,
     armedSmoke: armedOrder === 'smoke',
     armedMove: armedOrder === 'move',
+    // GH-3031 slice 4: the armed breach's cursor reads the click's own resolver (`resolveBreachOrder`).
+    breachAt: armedOrder === 'breach' ? (x, y) => !resolveBreachOrder(breachWorld, { ids: mine, x, y, open: breachRoomOpen }).refused : null,
     // GH-859 P1a: the armed formation's cursor reads the click's own resolver (`resolveFormationOrder`).
     armedFormation: armedFormationNow !== null ? { id: armedFormationNow, ids: formationOrderIds(), open: formationsOpen(), reason: formationClosedNow() } : null,
     // Lane A mock (Q9): the armed patrol's cursor reads the same `patrolPointOk` its click does.
@@ -8231,6 +8292,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           }
         : null,
   });
+  // GH-3031 slice 4: over a building the armed click would breach, the word and the price ride beside the cursor.
+  // `name` is `demolish` exactly when `breachAt` said yes, so the line can never promise a breach the click refuses.
+  if (armedOrder === 'breach' && name === 'demolish' && hs >= 0) {
+    hud.showWorksTip([{ text: breachHoverLine(breachCostOf(hs)), bad: false }], lastCursor.x, lastCursor.y);
+    breachTipOn = true;
+  } else if (breachTipOn) {
+    hud.showWorksTip(null, 0, 0);
+    breachTipOn = false;
+  }
   hoverCursorName = name;
   // Guard the write: a dataset attribute set every frame forces needless
   // style invalidation even when the cursor hasn't changed.

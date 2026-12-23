@@ -324,7 +324,7 @@ export function escapeTarget(
  * assertion here instead of being hidden behind the other two passing.
  */
 export function anyArmed(
-  armedOrder: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | null,
+  armedOrder: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | 'breach' | null,
   armedSupport: SupportKind | null,
   armedRally: number | null,
   /** Field works (GH-277): an armed works type, the fifth source. */

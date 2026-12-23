@@ -99,6 +99,7 @@ import {
 } from './hud-model';
 import {
   ORDERS,
+  breachButton,
   groupChips,
   hpTone,
   orderRow,
@@ -369,6 +370,10 @@ export interface HudDeps {
   orders?: OrderHandlers;
   /** Which order is armed and waiting for a click on the map, if any. */
   armedOrder?: () => OrderId | null;
+  /** The Breach button (GH-3031 slice 4), at the end of the order row: whether this boot offers it, whether the room
+   *  takes a breach, whether it is armed, and what a press does. Absent (every test that does not exercise it, and
+   *  every boot that does not offer the breach): the button never shows. */
+  breach?: { offered: () => boolean; open: () => boolean; armed: () => boolean; press: () => void };
   /** The formation row's buttons (GH-859 P1a), one handler per formation: the very objects the
    *  keys R/T/Y call, so a button and its key are one function (as `orders`). Absent in tests that
    *  do not exercise the row: the buttons then render and do nothing. */
@@ -540,6 +545,8 @@ export class Hud {
   private readonly sel: HTMLDivElement;
   private readonly orderBar: HTMLDivElement;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
+  /** GH-3031 slice 4: the Breach button, after the order row's own. Built once, repainted by `renderOrders`. */
+  private readonly breachBtn: HTMLButtonElement;
   /** The formation row above the order row (GH-859 P1a): built once, repainted at 4 Hz like the orders. */
   private readonly formationBar: HTMLDivElement;
   private readonly formationTagEl: HTMLSpanElement;
@@ -971,6 +978,21 @@ export class Hud {
       // below explains why), so there is no rebuild to lose this listener to.
       this.tipDisposers.push(bindTip(b, () => this.orderTipHtml(spec), { host: this.strip }));
     }
+
+    // GH-3031 slice 4: the Breach button, last in the row. Hidden until `renderOrders` shows it (a boot that offers the
+    // breach, a selection that can). Its word alone: the breach has no approved mark yet.
+    this.breachBtn = document.createElement('button');
+    this.breachBtn.type = 'button';
+    this.breachBtn.className = 'rl-btn rl-order';
+    this.breachBtn.dataset.order = 'breach';
+    this.breachBtn.style.display = 'none';
+    this.breachBtn.addEventListener('click', () => {
+      // As the order row's: an inert button still calls its handler, which says why in the feed.
+      this.deps.breach?.press();
+      this.breachBtn.blur(); // keep the keyboard on the battlefield
+    });
+    this.orderBar.appendChild(this.breachBtn);
+    this.tipDisposers.push(bindTip(this.breachBtn, () => this.breachTipHtml(), { host: this.strip }));
 
     // GH-859 P1a: the formation row, led by its tag, above the order row. Built once, repainted only.
     this.formationBar = document.createElement('div');
@@ -2577,8 +2599,10 @@ export class Hud {
       mountAboard: 0,
       riders: 0,
     };
+    let breachers = 0;
     for (const i of mine) {
       const type = sim.unitTypes[st.typeIdx[i]];
+      if (type.canBreach) breachers++;
       if (st.moving[i] === 1 || sim.waypointCount(i) > 0) facts.underway++;
       if (type.canSmoke) facts.smokers++;
       if (type.canEmbark) facts.riders++;
@@ -2628,6 +2652,27 @@ export class Hud {
       // instead, so the tooltip's "why inert" clause is never one tick stale
       // behind this repaint.
     }
+    // GH-3031 slice 4: the Breach button. Shown only where the boot offers the breach and somebody selected can.
+    const breach = this.deps.breach;
+    const view = breachButton({ offered: breach?.offered() ?? false, open: breach?.open() ?? false, breachers, armed: breach?.armed() ?? false });
+    if (view === null) {
+      this.breachBtn.style.display = 'none';
+    } else {
+      this.breachBtn.style.display = '';
+      this.breachBtn.dataset.armed = view.armed ? '1' : '0';
+      this.breachBtn.dataset.inert = view.inert ? '1' : '0';
+      if (view.inertReason !== undefined) this.breachBtn.dataset.inertReason = view.inertReason;
+      else delete this.breachBtn.dataset.inertReason;
+      this.breachBtn.textContent = t('order.breach');
+    }
+  }
+
+  /** The Breach button's tooltip: what a breach does and, while the room is closed to it, the line that says so
+   *  (read off the button at show time, as `orderTipHtml` does). */
+  private breachTipHtml(): string {
+    const reasonKey = this.breachBtn.dataset.inert === '1' ? this.breachBtn.dataset.inertReason : undefined;
+    const why = reasonKey !== undefined ? `<div class="rl-tip__blurb rl-dim">${t(reasonKey)}</div>` : '';
+    return `<div class="rl-tip__head"><span class="rl-tip__name">${t('order.breach')}</span></div><div class="rl-tip__blurb">${t('hud.order.tip.breach')}</div>${why}`;
   }
 
   /**
