@@ -25,10 +25,10 @@ beforeEach(() => {
     order: (id) => did.push(id),
     tipHost: document.body,
   });
-  document.body.append(slot.el);
+  document.body.append(slot.el, slot.row);
 });
 afterEach(() => { slot.dispose(); document.body.replaceChildren(); setCatalogue('en', en); });
-const draw = (f: OfficerFacts, over: { refused?: 'rally' } = {}): void => slot.render({ view: officerCard(f), typeId: 'officer_infantry', down: f.down, refused: over.refused ?? null });
+const draw = (f: OfficerFacts, over: { refused?: 'rally'; selected?: boolean } = {}): void => slot.render({ view: officerCard(f), typeId: 'officer_infantry', down: f.down, refused: over.refused ?? null, selected: over.selected ?? false });
 
 describe('the commander card', () => {
   it('draws nothing at all without an officer', () => {
@@ -53,6 +53,19 @@ describe('the commander card', () => {
     slot.el.querySelector<HTMLElement>('.rl-officer__frame')?.click();
     slot.el.querySelector<HTMLElement>('.rl-officer__frame')?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
     expect(did).toEqual(['rally', 'select', 'centre']);
+  });
+  it('his orders join the order row while he is selected, and work from there', () => {
+    draw(facts(2));
+    expect(slot.row.childElementCount).toBe(0);
+    draw(facts(1), { selected: true, refused: 'rally' });
+    const orders = [...slot.row.querySelectorAll<HTMLElement>('.rl-order')];
+    expect(orders.map((b) => [b.dataset.officerOrder, b.dataset.inert, b.dataset.refused])).toEqual([['rally', '1', '1'], ['assault_order', '0', '0']]);
+    orders[1].click();
+    expect(did).toEqual(['assault_order']);
+    // The card keeps them too, and with no officer the row is empty again.
+    expect(slot.el.querySelectorAll('.rl-officer__order').length).toBe(2);
+    slot.render(null);
+    expect(slot.row.childElementCount).toBe(0);
   });
   it('every word goes through the catalogue', () => {
     setCatalogue('en', en, (s) => `[${s}]`);

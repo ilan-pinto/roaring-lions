@@ -34,7 +34,7 @@ function draw(sim: Sim, selected: number[], officer?: HudDeps['officer']): HTMLE
   return host;
 }
 const deps = (chips: NonNullable<HudDeps['officer']>['chips'] = () => null): NonNullable<HudDeps['officer']> => ({
-  slot: () => ({ view: VIEW, typeId: 'officer_infantry', down: false, refused: null }),
+  slot: () => ({ view: VIEW, typeId: 'officer_infantry', down: false, refused: null, selected: false }),
   chips, keyCap: () => 'E', tip: () => '', select: () => {}, order: () => {},
 });
 
@@ -43,6 +43,26 @@ describe('the HUD with an officer on the field', () => {
     const { sim, squad } = world();
     expect(draw(sim, [squad], deps()).querySelector('.rl-officer__name')?.textContent).toBe('Maya');
     expect(draw(sim, [squad]).querySelector('.rl-officer')).toBeNull();
+  });
+  it('stands beside the order row and the unit card in one box, and a HUD given no officer keeps today\'s stack', () => {
+    const { sim, maya } = world();
+    const row = draw(sim, [maya], deps()).querySelector<HTMLElement>('.rl-sel > .rl-selbox > .rl-selrow');
+    expect(row?.dataset.officer).toBe('1');
+    expect([...(row?.children ?? [])].map((c) => c.className)).toEqual(['rl-officer', 'rl-selcol']);
+    expect([...(row?.lastElementChild?.children ?? [])].map((c) => c.classList[0])).toEqual(['rl-orders', 'rl-orders', 'rl-cluster']);
+    expect(draw(sim, [maya], { ...deps(), slot: () => null }).querySelector<HTMLElement>('.rl-selrow')?.dataset.officer).toBe('0');
+    const bare = draw(sim, [maya]).querySelector('.rl-sel');
+    expect([...(bare?.children ?? [])].map((c) => c.classList[0]).filter((c) => /rl-(sel|orders|cluster)/.test(c))).toEqual(['rl-orders', 'rl-orders', 'rl-cluster']);
+  });
+  it('the width at which it stands beside them holds two cards, the gap and both minimaps\' room', () => {
+    const css = readFileSync(join(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    const rem = (name: string, at = 0): number => Number(new RegExp(`--${name}: ([\\d.]+)rem;`).exec(css.slice(at))?.[1]);
+    const need = (minimap: number): number => 2 * rem('card-w') + rem('s1h') + 2 * minimap + 2 * (rem('s1') + 1 / 16) + 2 * rem('s2');
+    const wide = Number(/@container rl-selbox \(min-width: ([\d.]+)rem\) \{/.exec(css)?.[1]);
+    const large = Number(/@container rl-selbox \(min-width: [\d.]+rem\) and \(max-width: ([\d.]+)rem\)/.exec(css)?.[1]);
+    expect(wide - need(rem('minimap'))).toBeGreaterThanOrEqual(0);
+    expect(wide - need(rem('minimap'))).toBeLessThan(1);
+    expect(large - need(rem('minimap', css.indexOf("[data-minimap='large'] {")))).toBeGreaterThanOrEqual(0);
   });
   it('leads a mixed selection with him, and puts the rank tab on him alone', () => {
     const { sim, squad, maya } = world();
