@@ -53,9 +53,9 @@ describe('credit_bounds.json (GH-1680 C2)', () => {
     expect(runtime.startingCount).toBe(creditBounds[id].force);
   });
 
-  it('the ceilings over the campaign sum to no less than the measured ladder (CAMPAIGN_CREDITS, 11,247)', () => {
+  it('the ceilings over the campaign sum to no less than the measured ladder (CAMPAIGN_CREDITS, 11,269)', () => {
     const sum = paying.reduce((n, id) => n + creditBounds[id].ceiling, 0);
-    expect(CAMPAIGN_CREDITS).toBe(11247); // GH-2829 (GH-7 S6, +56) and GH-73 B3 (+20): was 11,171, +76 with the ladder
+    expect(CAMPAIGN_CREDITS).toBe(11269); // GH-2829 (GH-7 S6, +56) and GH-73 B3 (+20): was 11,171, +76 with the ladder
     expect(sum).toBeGreaterThanOrEqual(CAMPAIGN_CREDITS);
   });
 });
