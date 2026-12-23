@@ -49,6 +49,7 @@
     "vehicle-health:probe": "pnpm --filter @lions/tools vehicle-health:probe",
     "passive:probe": "pnpm --filter @lions/tools passive:probe",
     "splash-wound:probe": "pnpm --filter @lions/tools splash-wound:probe",
+    "civilian-burst:probe": "pnpm --filter @lions/tools civilian-burst:probe",
     "snapshot:witness": "pnpm --filter @lions/tools snapshot:witness",
     "versus:breach": "pnpm --filter @lions/tools versus:breach",
     "perf:units": "pnpm --filter @lions/tools perf:units",

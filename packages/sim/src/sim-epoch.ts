@@ -151,6 +151,14 @@
 // every round). A direct hit's splash, a kamikaze's and a whole salvo of bomblets (one salvo is one round) read `count` before the direct damage
 // or the first bomblet, so the bodies they drop are no longer inside their own blast. That changes what a mission plays out to, so a save made at
 // epoch 10 is refused. It MOVED `SPLASH_WOUNDED_PIN` (653253902 -> 1730017319) and no other pin; the snapshot rows are unchanged.
+// Epoch 11, fingerprint 625019099 (unchanged): a civilian a blast puts down IN PLACE survives the rest of that same blast (GH-2975, the lead's ruling of
+// 22 Dec, as the GH-2946 rule for men dropped as new bodies). A man downed in place keeps his id, which GH-2946's count bound cannot spare, so a kamikaze's,
+// a device's, a called strike's, a bomblet salvo's and an ordinary shell's later splash passes now skip whoever a `woundedDown` event of that round names (a
+// bare splash, `debugSplash` and a placed charge, skip whoever its own pass puts down): a rider the bail-out of the carrier the round destroyed put down, or a
+// civilian an earlier bomblet did. No golden pin, `tuning.ts` export, snapshot row or data file moved (the new
+// reads use no state of their own), and THIS GATE CANNOT SEE THE CHANGE: the fingerprint folds the golden pins, `tuning.ts` and the shipped content, none of
+// which read `sim.ts`, so a green epoch test says nothing about it. It changes what a mission with civilians plays out to, so it shares epoch 11 with GH-2946
+// (one bump per promotion, the lead).
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 625019099 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
