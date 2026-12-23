@@ -336,6 +336,8 @@ const SUBJECTS: readonly Subject[] = [
   { id: 'atgm_cell', x: 6, bodies: 1, fireRange: 5, moveFire: false, onRequest: true },
   { id: 'mortar_crew', x: 12, bodies: 1, fireRange: 5, moveFire: false, onRequest: true },
   { id: 'recon_zikit', x: 18, bodies: 1, fireRange: 5, moveFire: true, onRequest: true },
+  // GH-2802: the Heavy MG Team, one lane along from the militia: `--only=militia_cell,hmg_team`.
+  { id: 'hmg_team', x: 15, bodies: 1, fireRange: 5, moveFire: false, onRequest: true },
 ];
 
 /** Unarmed, enemy-faction, human-scale, and unchanged by this milestone --
