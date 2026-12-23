@@ -8,8 +8,15 @@ ANGLE/Metal, quality high, music off, run in pairs with the order swapped. Two h
 
 ## Result
 
-**Nothing a player would notice.** Three readings are more than 5% dearer: the fog calculation, the order tick in Node only, and the densest
-part of the fight, which is mostly a different fight.
+**A costs what dev costs. B costs a little more in the simulation, and nothing measurable in frame time, draw calls, loading or memory.** In
+Chromium, live, a player would not notice it. Where B is dearer, by owner:
+
+- **Passing (`gh2962-gh2990-one`): the dense clash, +11 to 32% a tick** at an equal number alive (220-279), 2.29 to 2.65 ms. Rule and crowd
+  were not separated. This is the one group over the 5% line in ordinary play.
+- **Surrender stack: about +2.7 points on the march, while it is switched off.** `surrenderLive` is false in the match, but
+  `this.prisoner[t] === 1` is asked ungated in the pair loops (detection, target choice). Under the line; a gate would likely win it back.
+- **Fortification stack (`ebd9c5c89`): the order tick +18 to 23%, in Node only.** In the live game in Chromium it is level.
+- **Fog (GH-3054): +19% of 0.2 ms**, five times a second. In A as well.
 
 | Reading | dev | A | B |
 |---|---|---|---|
@@ -25,7 +32,8 @@ part of the fight, which is mostly a different fight.
 | Memory in the match, JS / GPU | 94.2-94.7 / 910.3 MiB | 94.7 / 910.3 | 94.7-94.9 / 910.3 |
 | Fog of war, one calculation (five a second) | 0.200 ms | 0.238 (+19%) | 0.225-0.240 |
 
-`perf:census --gate` passes on A: 1,048 calls at 268 living, 131 in the empty scene, 3.422 a unit (pinned 3.434). It was not run on B.
+`perf:census --gate` passes on A: 1,048 calls at 268 living, 131 in the empty scene, 3.422 a unit (pinned 3.434). It was not run on B; B's calls
+are level in the Metal bench above, which is not the gate.
 
 - The fog is GH-3054 (`916607365`): 0.04 ms, five times a second.
 - **The bench can see 5%.** 0.09 ms of planted work a tick read +4.5% and +5.8%. Dev against itself read within 1%.
@@ -35,13 +43,13 @@ part of the fight, which is mostly a different fight.
 
 | | Fields built | Node: dev | Node: B | Node: B with `flowfield.ts` from before `ebd9c5c89` | Live game in Chromium: dev / B |
 |---|---|---|---|---|---|
-| One army (150) | 134-137 on each | 42.2 ms | 52.0 | 43.4 | 43.0 / 42.5 |
+| One army (150) | 134-137 on each (counted in Node) | 42.2 ms | 52.0 | 43.4 | 43.0 / 42.5 |
 | Both armies in one tick | 287-290 on each | 88.3 ms | 107.3 | 89.5 | not run |
 
 - **In Node the step is proven:** it comes in with the fortification stack, and the per-tile foot cost (GH-73 B5, `ebd9c5c89`) is what
   does it. Every shot is the same with and without that file.
-- **It does not reach the player.** In the live game the order tick is level. The two versions of `FlowField.compute` side by side on Long
-  Crest, 134 goals, equal costs in the last field:
+- **It does not reach a player in Chromium.** In the live game the order tick is level. Eight orders a side, each pair within about
+  3 ms. The two versions of `FlowField.compute` side by side, alone, on Long Crest, 134 goals, equal costs in the last field:
 
   | us a field | before | after |
   |---|---|---|
@@ -50,7 +58,8 @@ part of the fight, which is mostly a different fight.
   | Node 25.9, the file alone | 307 | 318 |
   | Firefox 159 | too noisy to judge (373-1,194) | (373-664) |
 
-  So the 20% belongs to how Node compiles that loop inside the full bench. Why was not looked into. Our Node tools and CI pay it.
+  This second test proves little: in Node, where the bench shows 20%, the file alone shows only 4%. So the live run is the evidence, and it is
+  for Chromium 159 alone. Safari and Firefox were not measured live, and the cause of the Node figure is unknown. Our Node tools and CI pay it.
 - **What a player sees, on both versions:** one frame sticks. Usual frames are 17-33 ms; the order's frame is 50 ms (33-67) here, and the tick
   after it runs in the next frame, so no time is lost. With the CPU slowed 4x the frame sticks for 200-267 ms, and the next frames
   run up to 5 ticks at once. The clock keeps at most 250 ms (`MAX_ACC_MS`); anything longer is dropped in single player.
@@ -77,18 +86,19 @@ At an equal number alive, in nine bands of 20 units: B is within 5% of dev in fo
 | detection | 0.67 | 0.80 | 0.80 |
 | movement | 0.30 | 0.40 | 0.40 |
 
-Most of it arrives with the passing rules. That group doesn't change the detection step, so detection's share comes from the fight (more units
-in contact at once). Movement's 0.1 ms is where the passing rules live; how much is the rule and how much the crowd was not separated.
+Most of it arrives with the passing rules. They change `stepMovement` (+33%) and leave the bodies of `stepDetection`, `stepCombat` and
+`selectTarget` as they were, so those two shares look like the crowd: more units in contact at once. That was not separated by a run.
 
-Of the march's 4% in the step-by-step run, 2.7 points come with the surrender stack, the rest in steps of under 1%.
+Of the march's 4% in the step-by-step run, 2.7 points come with the surrender stack, the rest in steps of under 1%. The mission, the same shots on
+both, is +3.3 to 3.9%.
 
 ## Which new rules ran
 
 - Ran, on the shipped path: the fog height, the passing rules, and the wounding code of GH-2946 (men were wounded, but no shot changed against dev).
 - Switched off in what ships, so timed with the switch on (on A): magazines on every weapon +0.2%, same fight shot for shot; the repair order +1.0%
   over the ticks before the fights part. No repair was finished in that run.
-- Not used in these scenes: refusing a held house, the player breach, surrender, wire and berms. Their idle cost is in the numbers above, their cost
-  in use is not.
+- Not used in these scenes: refusing a held house, the player breach, surrender, wire and berms (`breachLive`, `surrenderLive`, `footCostLive`
+  and `runLive` all read false). Their idle cost is in the numbers above, their cost in use is not.
 
 ## Conditions
 
