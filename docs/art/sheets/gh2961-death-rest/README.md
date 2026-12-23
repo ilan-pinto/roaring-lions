@@ -5,7 +5,17 @@ Rifle Squad and Sarim Rifles only. Pictures for the lead; the models are not on 
 Blender stills from the game's camera angle, daylight, not the game's own renderer. Small pictures are at the game's size on a
 2x screen: zoom 2.5 and zoom 1. Each model at its unupgraded look, except the row that names the kit.
 
-## 23 December, evening: one sheet, three questions (newest)
+## 23 December, night: two men no longer lie through each other (newest)
+
+`men-apart.jpg`, one question: may these two men come to rest a little further on? "Before" is 2f27c683d, "now" is 0a6bc91eb.
+
+- One man of the Rifle Squad lies 28 cm further on, one Sarim man (face down) 29 cm, each with his rifle. How they lie has not changed.
+- Triangles of one man through the other at rest, kit and rifle counted: 273 and 109 before, 0 now.
+- **Known:** on the way down the same two still graze for up to a third of a second, legs in the air: 24 and 27 triangles at the
+  worst instant, 330 and 120 before.
+- A no takes out that one commit and nothing else.
+
+## 23 December, evening: one sheet, three questions
 
 `rest-all-questions.jpg` replaces the four `rest-` pictures below. `fall-rifle-squad-flat.jpg` is one Rifle Squad man's fall into the
 new pose. "Before" is 3f0d5c2dc, "boots only" is a468f29dc, "flat" is 0a9198655. Each question stands alone: a no takes out one commit.
