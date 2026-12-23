@@ -140,7 +140,7 @@
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
 // Epoch 10, fingerprint 360866709: the four officer types landed in `data/units/kdf` (GH-298 S9b, GH-2843), so the content the fingerprint folds
 // grew by four files. Nothing fields one: no shipped mission has an officer slot, no room registers one, and `MissionRuntime` refuses to build one
-// (`isOfficerType`, new here, asked only of a type with an `officer` block). They follow `demo_tzav`, so no type index moved; no pin, `tuning.ts`
+// (`isOfficerType`, new here, true only of a type with an `officer` block). They follow `demo_tzav`, so no type index moved; no pin, `tuning.ts`
 // export or snapshot row moved either. Every shipped world plays byte for byte as before: the epoch stays 10 (1014928180 -> 360866709).
 export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 360866709 } as const;
 

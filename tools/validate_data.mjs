@@ -1780,7 +1780,7 @@ function tagKilledUse(mi, tag) {
   for (const { file, doc } of unitDocs) failures.push(...officerUnitFailures(doc, file));
   failures.push(...assaultOrderOwnerFailures(unitDocs));
   const officerIds = officerIdsOf(unitDocs.map((u) => u.doc));
-  for (const dir of ['data/missions', 'data/doctrines', 'data/versus']) {
+  for (const dir of ['data/missions', 'data/doctrines', 'data/versus', 'data/difficulty', 'data/challenges']) {
     for (const file of jsonFilesIn(join(ROOT, dir))) failures.push(...officerNamedFailures(loadJson(file), officerIds, rel(file)));
   }
 }

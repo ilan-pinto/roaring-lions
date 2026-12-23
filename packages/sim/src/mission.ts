@@ -1920,7 +1920,7 @@ export class MissionRuntime {
 
   /**
    * Why a build is refused, or null. The ONE walk of the checks, in their order:
-   * no catalogue entry, the unlock gate, intel (side 1 has none), the camp, the population
+   * no catalogue entry, an officer (never built, GH-298), the unlock gate, intel (side 1 has none), the camp, the population
    * cap, and last the queue bound (R-F4-4). `buildBlockedReason` and `popCapped` both read it,
    * so the order they report cannot drift. `refusedByPopulation` is set to whether the cap was
    * the check that spoke; a field rather than a returned pair so a per-frame dock query
@@ -1991,7 +1991,7 @@ export class MissionRuntime {
    *  fits his hull to the cost curve (N-8), so with his gate open a camp would sell him for it. Asked of the sim's own type
    *  table, not of `unitInfo`: the slot's officer still needs that entry, for the population he takes. */
   private isOfficerType(unitId: string): boolean {
-    // A plain loop: the dock asks this every frame, and `firstRefusal` allocates nothing.
+    // A plain loop, not `some`: `firstRefusal` allocates nothing.
     for (const t of this.sim.unitTypes) if (t.isOfficer && t.id === unitId) return true;
     return false;
   }
