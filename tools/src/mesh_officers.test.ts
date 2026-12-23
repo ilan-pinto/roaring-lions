@@ -39,6 +39,9 @@ const PINNED_HEAD_MAX_M = 1.3;
 const TORSO_FRONT_MAX_M = 0.27;
 /** What a team lays down to huddle, and how high it may stand lying there. */
 const LAID: Readonly<Record<string, string>> = { officer_fires: 'prop', officer_engineer: 'dalia_probe' };
+/** How far from the team's centre it may reach, m. A team can huddle half a tile, 1.5 m, from a wall: the tripod keeps inside
+ *  that (laid straight ahead it read 2.11). Dalia's probe reads 1.57, a thin rod that looks fine: it may not get longer. */
+const LAID_REACH_MAX_M: Readonly<Record<string, number>> = { officer_fires: 1.5, officer_engineer: 1.6 };
 const LAID_TOP_MAX_M = 0.75;
 const LAID_CLEAR_M = 0.05;
 
@@ -230,22 +233,73 @@ describe.each(Object.entries(FIGURES))('%s: the officer figures', (id, figures) 
   });
 });
 
+type Plan = readonly [number, number];
+/** The outline of points on the ground, counter-clockwise. */
+function outline(points: readonly Plan[]): Plan[] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (from: readonly Plan[]): Plan[] => {
+    const out: Plan[] = [];
+    for (const p of from) {
+      while (out.length > 1) {
+        const [a, b] = [out[out.length - 2], out[out.length - 1]];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+/** From a point to an outline: 0 inside it. */
+function clearOf(line: readonly Plan[], p: Plan): number {
+  let inside = true;
+  let gap = Infinity;
+  line.forEach((a, i) => {
+    const b = line[(i + 1) % line.length];
+    const [ex, ey, px, py] = [b[0] - a[0], b[1] - a[1], p[0] - a[0], p[1] - a[1]];
+    if (ex * py - ey * px < 0) inside = false;
+    const t = Math.max(0, Math.min(1, (px * ex + py * ey) / (ex * ex + ey * ey)));
+    gap = Math.min(gap, Math.hypot(px - t * ex, py - t * ey));
+  });
+  return inside ? 0 : gap;
+}
+
+it('clearOf reads the gap to an outline, and 0 inside it', () => {
+  const square = outline([[1, 1], [0, 0], [1, 0], [0.5, 0.5], [0, 1]]);
+  expect(square.length).toBe(4);
+  expect(clearOf(square, [0.9, 0.1])).toBe(0);
+  expect(clearOf(square, [1.3, 0.5])).toBeCloseTo(0.3, 9);
+  expect(clearOf(square, [1.3, 1.4])).toBeCloseTo(0.5, 9);
+});
+
 describe.each(Object.entries(LAID))('%s: what is laid down in pinned', (id, bone) => {
   it('lies on the ground, clear of the men', () => {
-    const all = load(id).posed('pinned');
+    const file = load(id);
+    const all = file.posed('pinned');
     const thing = all.filter((q) => q.v.joint === bone);
     expect(thing.length, `${bone}: vertices`).toBeGreaterThan(10);
     const low = Math.min(...thing.map((q) => q.p[1]));
     expect(low, `${bone}: lowest, m`).toBeGreaterThanOrEqual(0);
     expect(low, `${bone}: lowest, m`).toBeLessThan(0.02);
     expect(Math.max(...thing.map((q) => q.p[1])), `${bone}: highest, m`).toBeLessThan(LAID_TOP_MAX_M);
-    const men = all.filter((q) => q.v.joint !== bone && q.v.joint !== 'prop');
-    // In ground plan: nothing of a man stands or hangs over where it lies.
-    const [x0, x1, z0, z1] = [0, 2].flatMap((k) => [Math.min(...thing.map((q) => q.p[k])), Math.max(...thing.map((q) => q.p[k]))]);
-    const over = men.filter(
-      (q) => q.p[0] > x0 - LAID_CLEAR_M && q.p[0] < x1 + LAID_CLEAR_M && q.p[2] > z0 - LAID_CLEAR_M && q.p[2] < z1 + LAID_CLEAR_M
-    );
-    expect(over.length, `${bone}: a man's vertices over it (${[...new Set(over.map((q) => q.v.joint))].join(', ')})`).toBe(0);
+    // In ground plan, against its own outline and over the whole loop: nothing of a man stands or hangs over where it lies.
+    for (let s = 0; s <= 40; s += 5) {
+      const line = outline(file.posedAt('pinned', s, (v) => v.joint === bone).map((q) => [q.p[0], q.p[2]]));
+      const men = file.posedAt('pinned', s, (v) => v.joint !== bone && v.joint !== 'prop' && v.figure !== 'sagiw' && !v.joint.includes('_death'));
+      expect(men.length, `${id}: vertices of the men`).toBeGreaterThan(1000);
+      const over = men.filter((q) => clearOf(line, [q.p[0], q.p[2]]) < LAID_CLEAR_M);
+      expect(over.length, `${bone} at ${s}/40: a man's vertices over it (${[...new Set(over.map((q) => q.v.joint))].join(', ')})`).toBe(0);
+    }
+  });
+
+  it('lies within reach of the team, not through the next wall', () => {
+    const file = load(id);
+    for (let s = 0; s <= 40; s += 5) {
+      const thing = file.posedAt('pinned', s, (v) => v.joint === bone);
+      expect(thing.length, `${bone}: vertices`).toBeGreaterThan(10);
+      expect(Math.max(...thing.map((q) => Math.hypot(q.p[0], q.p[2]))), `${bone} at ${s}/40: farthest from the team's centre, m`).toBeLessThan(LAID_REACH_MAX_M[id]);
+    }
   });
 });
 
