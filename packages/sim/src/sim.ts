@@ -12697,6 +12697,23 @@ export class Sim {
   }
 
   /**
+   * The role half of `seatEligible`, and the one place it is written (GH-2201): a carrier with `can_carry`
+   * seats only the roles it lists, a wounded rider only by one listing `wounded`; a carrier without it seats
+   * a healthy rider that `canEmbark`. An air carrier's `load` asks it too (`airLoadOrder`), so a medevac does
+   * not land for riders it will never seat. `canBoardOrder` does not ask it yet (see there).
+   */
+  private carryRoleOk(car: number, id: number): boolean {
+    const carType = this.unitTypes[this.typeIdx[car]];
+    const riderType = this.unitTypes[this.typeIdx[id]];
+    const woundedRider = this.woundState[id] !== WOUND_NONE || riderType.isWounded;
+    if (carType.canCarry !== null) {
+      if (woundedRider) return carType.canCarry.includes('wounded');
+      return riderType.canEmbark && carType.canCarry.includes(riderType.role);
+    }
+    return !woundedRider && riderType.canEmbark;
+  }
+
+  /**
    * GH-2206: would `car` seat `id` if it had room? `seatEligible` itself, for a caller that CHOOSES a carrier
    * (`CivilianFlight`), so the choice asks the seating rule and never sends a rider to a seat that refuses him (a medic
    * team's stretcher, `can_carry: ["wounded"]`, for a fleeing resident). A pure read: it changes nothing.
@@ -12718,18 +12735,8 @@ export class Sim {
     // `wounded` whatever his `canEmbark`, and by NO carrier without `can_carry` (an APC is not
     // an ambulance). No shipped type has `can_carry` and every woundState is NONE without
     // wound content, so the shipped answer is exactly the `canEmbark` line, as before.
-    const carType = this.unitTypes[this.typeIdx[car]];
+    if (!this.carryRoleOk(car, id)) return false;
     const riderType = this.unitTypes[this.typeIdx[id]];
-    const woundedRider = this.woundState[id] !== WOUND_NONE || riderType.isWounded;
-    if (carType.canCarry !== null) {
-      if (woundedRider) {
-        if (!carType.canCarry.includes('wounded')) return false;
-      } else if (!riderType.canEmbark || !carType.canCarry.includes(riderType.role)) {
-        return false;
-      }
-    } else if (woundedRider || !riderType.canEmbark) {
-      return false;
-    }
     // GH-707 D3: a medic carrying a wounded does not board anything himself -- no nested
     // carrying; he hands the man over instead (`transferSeat`). Only a `rescue` type can be
     // refused here, and only content gives a type one.
@@ -13156,6 +13163,7 @@ export class Sim {
       const id = ids[k];
       if (this.alive[id] === 0 || this.routed[id] === 1 || id === car) continue;
       if (!this.unitTypes[this.typeIdx[id]].canEmbark || this.carriedBy[id] >= 0) continue;
+      if (!this.carryRoleOk(car, id)) continue; // GH-2201: no landing for a rider its can_carry refuses
       sx += fx.toInt(this.posX[id]);
       sy += fx.toInt(this.posY[id]);
       n++;
@@ -13899,6 +13907,10 @@ export class Sim {
     // Only dismounted elements ride. This also covers vehicle stacking,
     // since no carrier is a foot role.
     if (!this.unitTypes[this.typeIdx[id]].canEmbark) return false;
+    // GH-2201: deliberately NOT `carryRoleOk` here. A ground carrier whose `can_carry` refuses the rider
+    // (a medic team's stretcher seat, an ambulance) still draws the walk a player orders. A fleeing resident is no
+    // longer sent to one (GH-2206: CivilianFlight asks `wouldSeat` first), but the ground order is its own change
+    // with its own playtest read; only the air path is gated (`airLoadOrder`).
     if (this.carriedBy[id] >= 0) return false;
     // GH-707 D3: a carrying medic boards nothing (canSeat refuses him too); refused here
     // so he is not walked to a hull that will never take him.
