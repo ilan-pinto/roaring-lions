@@ -65,6 +65,7 @@ import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
 import { isMain } from '../../is-main.mjs';
 import { chargeStall, newLedger, type StallLedger } from './stall-ledger';
+import { frameSummary, type FrameSummary } from './stall-seat';
 
 // ---------------------------------------------------------------- pure parts
 
@@ -269,7 +270,19 @@ export interface RoomResult {
    *  end (what it had to reach). Read whether or not it went live, so a run cut off at the time limit still gives a
    *  speed. Null when the browser never reported a tick. */
   replay: ReplayProgress | null;
+  /** GH-3080: the reloading page's frames (gaps between animation frames, ms) from its first tick reading to the end of
+   *  the room's stall on it (the replay the room waited on), or to the end of the reading; absent when not read. */
+  frames?: FrameSummary | null;
 }
+
+/** The replay's frames as one line: whether the page stayed responsive while it replayed. */
+export function framesLine(f: FrameSummary | null | undefined, prefix: string): string {
+  if (f === null || f === undefined || f.frames === 0) return `${prefix}frames while replaying: not read`;
+  return `${prefix}frames while replaying: ${f.frames}, p50 ${f.p50.toFixed(1)} p95 ${f.p95.toFixed(1)} max ${f.max.toFixed(0)} ms, ${f.over250} over 250 ms`;
+}
+
+/** Records every animation frame's time on the page (GH-3080), read back as `window.__rmFrames`. */
+const FRAME_RECORDER = `(() => { const a = []; window.__rmFrames = a; const f = (t) => { a.push(t); requestAnimationFrame(f); }; requestAnimationFrame(f); })();`;
 
 /** The replay's progress: `fromTick` at `fromAt`, `toTick` at `toAt` (wall ms), and the room's tick, `target`. */
 export interface ReplayProgress { fromTick: number; fromAt: number; toTick: number; toAt: number; target: number }
@@ -575,6 +588,11 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
     page.on('console', (m) => { if (m.type() === 'error' && result.consoleErrors.length < 8) result.consoleErrors.push(m.text().slice(0, 300)); });
     page.on('pageerror', (e) => { if (result.consoleErrors.length < 8) result.consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`); });
     await page.addInitScript(`try { sessionStorage.setItem(${JSON.stringify(`lions.versus.seat.${room.code}`)}, ${JSON.stringify(JSON.stringify({ ticket: room.tickets[1], seat: 1 }))}); } catch (e) {}`);
+    await page.addInitScript(FRAME_RECORDER);
+    const pageNow = (): Promise<number | null> => page.evaluate(() => performance.now()).catch(() => null);
+    let framesFrom: number | null = null;
+    let framesTo: number | null = null;
+    let sawStall = false;
     const tl: Timeline = { navAt: Date.now(), bootAt: null, liveAt: null };
     await page.goto(reloadUrl(origin, room.code, room.catchup), { waitUntil: 'commit' });
     while (tl.liveAt === null && Date.now() - tl.navAt < LIVE_TIMEOUT_MS) {
@@ -584,7 +602,7 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
       if (r.seen !== null) {
         if (result.firstSeen === null && r.seen.tickCount !== null) result.firstSeen = { status: r.seen.status, tickCount: r.seen.tickCount };
         if (r.seen.tickCount !== null) {
-          if (result.replay === null) result.replay = { fromTick: r.seen.tickCount, fromAt: now, toTick: r.seen.tickCount, toAt: now, target: c0.tick() };
+          if (result.replay === null) { result.replay = { fromTick: r.seen.tickCount, fromAt: now, toTick: r.seen.tickCount, toAt: now, target: c0.tick() }; framesFrom = await pageNow(); }
           else { result.replay.toTick = r.seen.tickCount; result.replay.toAt = now; result.replay.target = c0.tick(); }
         }
         const st = r.seen.status;
@@ -595,11 +613,19 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
       }
       // A boot past the disconnect clock ends the room: that is a reading, not a hang.
       const st = relay.roomStateOf(room.code);
+      // The replay the room waited on ends when its stall on this seat does.
+      if (framesFrom !== null && st !== null && st.status === 'stalled') sawStall = true;
+      if (framesFrom !== null && framesTo === null && sawStall && st !== null && st.status === 'running') framesTo = await pageNow();
       if (tl.liveAt === null && st !== null && st.status === 'ended') { result.skipped = `the room ended (${String(st.endedReason)}) during the reload`; break; }
       if (tl.liveAt === null) await sleep(50);
     }
     clearInterval(charger);
     result.charged = chargedOf(ledger);
+    if (framesFrom !== null) {
+      const to = framesTo ?? (await pageNow()) ?? Infinity;
+      const stamps = await page.evaluate(() => (window as unknown as { __rmFrames?: number[] }).__rmFrames ?? []).catch((): number[] => []);
+      result.frames = frameSummary(stamps.filter((t) => t >= (framesFrom ?? 0) && t <= to));
+    }
     result.load.end = loadavg()[0];
     result.boot = phases(tl);
     if (result.skipped !== null) {
@@ -714,6 +740,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       const at = r.seat0TickAtDrop === null && r.seat1TickAtDrop === null ? '' : ` (seat 0 at ${r.seat0TickAtDrop ?? '?'}, seat 1 at ${r.seat1TickAtDrop ?? '?'})`;
       lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x${catchupOf(r.catchup)}${at}: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
       if (r.replay !== null) lines.push(replayLine(r.replay, '  '));
+      if (r.frames !== undefined && r.frames !== null) lines.push(framesLine(r.frames, '  '));
       continue;
     }
     lines.push(
@@ -724,6 +751,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       `  seat 0 stalls at live: ${stallSummary(r.seat0StatsAtLive)}   (at the drop: ${stallSummary(r.seat0Stats)})`,
       ...(r.charged === null ? [] : [chargedLine(r.charged, '  ')]),
       replayLine(r.replay, '  '),
+      framesLine(r.frames, '  '),
       `  load average (1 min) ${f1(r.load.start)} -> ${f1(r.load.end)}`,
     );
     if (r.snapshot !== null) lines.push(...onLines(r.snapshot));
