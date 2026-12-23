@@ -533,8 +533,8 @@ describe('G7: weapon and kit stay out of the men', () => {
  * inside (23 Dec), so no ceiling here passes the militia's worst.
  */
 const ARM_INSIDE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  obs_spot: { fire: 179, idle: 142, kneel: 179, kneelIn: 242, kneelOut: 242, move: 213, moveFire: 213, pinned: 227 },
-  obs_radio: { fire: 143, idle: 251, kneel: 143, kneelIn: 251, kneelOut: 237, move: 221, moveFire: 134, pinned: 143 },
+  obs_spot: { fire: 169, idle: 143, kneel: 169, kneelIn: 242, kneelOut: 242, move: 213, moveFire: 213, pinned: 227 },
+  obs_radio: { fire: 143, idle: 175, kneel: 143, kneelIn: 251, kneelOut: 237, move: 221, moveFire: 134, pinned: 143 },
 };
 describe('G6: no arm inside the body', () => {
   it.each(MEN.flatMap((man) => LIVING_CLIPS.map((clip) => [man, clip] as const)))(

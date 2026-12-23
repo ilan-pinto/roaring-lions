@@ -16,13 +16,13 @@
  * behind his back (and squares him up through `kneelIn`, turns him again through `kneelOut`), leans him into the walk under the set's weight and sways the whip at the stride's rate.
  */
 import type { Document, Node } from '@gltf-transform/core';
-import { heldBones, type HoldContext } from './apply-hold';
+import { heldBones, holdFrame, type HoldContext } from './apply-hold';
 import { writeTrack } from './edit';
 import { rlElbowHinge, twoBoneIK } from './hold';
 import { transitionAim } from './kneel';
 import { add, apply, compose, cross, deg, dot, invert, len, lerp3, norm, qaxis, qconj, qfromTo, qmul, qrot, qslerp, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
 import { clipRange, denseTimes, restVertices, Rig, tracksOf, type Pose } from './rig';
-import { fistRest, SPOT_FIST_OFF, SPOT_REACH_USE, SPOT_RAISE_BOW, SLING_CLEAR, SLING_DIRS_DEG, SLING_GROUND, SLING_MAX_DEG } from './spotter';
+import { fistRest, SPOT_REACH_USE, SPOT_RAISE_BOW, SLING_CLEAR, SLING_DIRS_DEG, SLING_GROUND, SLING_MAX_DEG } from './spotter';
 
 export interface ObserverSpec {
   /** The man with the binoculars. */
@@ -47,6 +47,12 @@ const WHIP_SWAY_DEG = 4;
 const RAISE_BOW = 3 * SPOT_RAISE_BOW;
 /** ...and dips under the straight line, m. */
 const RAISE_DIP = 0.05;
+/** How far the elbow's pole points down, against 1 out to the side. */
+const ELBOW_DOWN = 0.6;
+/** The radio man's share of the aim while he stands: the rifle a little up, his support hand out from under it. */
+const STANDING_AIM = 0.5;
+/** A fist's middle off its barrel's axis, m: further than the Spike spotter's, so the claw shows past the face. */
+const FIST_OFF = 0.055;
 /** The share of the glasses' rise over which the arms pass from the rifle hold to the glasses' solve. */
 const EASE_W = 0.4;
 /** How far the radio man stands turned from his facing in `idle`, deg: the set shows behind him. */
@@ -86,6 +92,8 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
   const R = (s: string) => rig.node(`${spec.radio}_${s}`);
   const hold = holds.find((h) => h.hold.prefix === spec.spot);
   if (!hold) throw new Error(`${id}: no hold for ${spec.spot}`);
+  const radioHold = holds.find((h) => h.hold.prefix === spec.radio);
+  if (!radioHold) throw new Error(`${id}: no hold for ${spec.radio}`);
   const [spine, neck, head, binos, weapon] = ['spine', 'neck', 'head', 'binos', 'weapon'].map(N);
   const left = spec.right === 'L' ? 'R' : 'L';
   const arms = { right: { up: N(`upperarm_${spec.right}`), fo: N(`forearm_${spec.right}`) }, left: { up: N(`upperarm_${left}`), fo: N(`forearm_${left}`) } };
@@ -124,7 +132,7 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
     const out0 = sub(c, apply(g, barrelLocal[1 - own[who]]));
     const out = norm(sub(out0, scale(axisW, dot(out0, axisW))));
     const down = norm(sub([0, -1, 0], scale(axisW, -axisW[1])));
-    return add(add(c, scale(axisW, st[0] * half)), scale(norm(add(scale(down, Math.cos(deg(st[1]))), scale(out, Math.sin(deg(st[1]))))), SPOT_FIST_OFF));
+    return add(add(c, scale(axisW, st[0] * half)), scale(norm(add(scale(down, Math.cos(deg(st[1]))), scale(out, Math.sin(deg(st[1]))))), FIST_OFF));
   };
 
   // --- the rifle: its vertices in its bone's frame, the butt it swings about, and where it hangs
@@ -201,6 +209,7 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
         const walk = rig.sample(moveTracks, m0 + ((t - t0) % cycle));
         for (const n of upper) pose.set(n, walk.get(n) ?? rig.rest.get(n)!);
       }
+      if (name === 'idle') holdFrame(rig, pose, radioHold, STANDING_AIM);
       if (walking) {
         for (const [bone, deg_] of [[spine, LEAN_DEG.spot], [radioSpine, LEAN_DEG.radio]] as const) turnWorld(rig, pose, bone, qaxis([0, 0, 1], -deg(deg_)));
       }
@@ -278,7 +287,7 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
       }
 
     const out = new Map<Node, { t: number[]; r: number[] }>();
-    const written: Node[] = [binos, ...new Set([...heldBones(spec.spot).map((b) => rig.node(b)), weapon, radioSpine, ant, radioRoot])];
+    const written: Node[] = [binos, ...new Set([...heldBones(spec.spot).map((b) => rig.node(b)), weapon, ...heldBones(spec.radio).map((b) => rig.node(b)), rig.node(radioHold.weaponName), ant, radioRoot])];
     let miss = 0;
     for (const [i, t] of times.entries()) {
       const pose = poses[i];
@@ -295,7 +304,7 @@ export function applyObserver(doc: Document, id: string, spec: ObserverSpec, hol
       const fwd = fwdOf(pose);
       const leftW = norm(cross([0, 1, 0], fwd));
       // elbows down and out
-      const pole = (who: 'right' | 'left', fwdK: number): V3 => norm(add(add([0, -0.6, 0], scale(leftW, who === 'right' ? -1 : 1)), scale(fwd, fwdK)));
+      const pole = (who: 'right' | 'left', fwdK: number): V3 => norm(add(add([0, -ELBOW_DOWN, 0], scale(leftW, who === 'right' ? -1 : 1)), scale(fwd, fwdK)));
       const solve = (who: 'right' | 'left', target: V3, p: V3): number => twoBoneIK(rig, pose, arms[who].up, arms[who].fo, fist[who], target, p, true, hinge[arms[who].up.getName()]);
       if (w > 0) {
         const arc = Math.sin(Math.PI * w);
