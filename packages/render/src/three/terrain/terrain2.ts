@@ -1,7 +1,8 @@
 /**
  * SPIKE (terrain realism, `&terrain2`, 22 Nov 2026): the CC0 ground with real HEIGHT, the height-aware blend, and a sixth open-ground
  * material (dry soil) drawn in by the macro field. The maths and the constants only; the legacy GLSL is `mesh.ts`'s
- * `TERRAIN2_HEADER_GLSL` / `terrain2BlendGlsl`, built from these numbers.
+ * `TERRAIN2_HEADER_GLSL` / `terrain2BlendGlsl`, built from these numbers. The node ground runs the maths itself, through
+ * `groundBlend` (GH-3085); `terrain2-parity.test.ts` runs the two side by side.
  *
  * - **The tiles** are the five Poly Haven CC0 sets the lead approved on 22 Nov (provenance rows in `docs/ASSET_PROVENANCE.md`),
  *   re-encoded by `tools/textures/encode_cc0_tiles.py` as 1024 px RGBA PNGs: RGB the diffuse, A the height
@@ -63,6 +64,16 @@ export type T2AlbedoId = keyof typeof T2_ALBEDOS;
 /** An alpha byte's height: 0 at `T2_HEIGHT_FLOOR`, 1 at 255. (A JPG slot reads alpha 1, so height 1 everywhere.) */
 export function decodeHeight(alphaByte: number): number {
   return (alphaByte - T2_HEIGHT_FLOOR) / (255 - T2_HEIGHT_FLOOR);
+}
+
+/** `decodeHeight` on a SAMPLED alpha (0..1), for the node ground's taps. */
+export function sampledHeight<T>(o: Ops<T>, alpha: T): T {
+  return o.div(o.sub(o.mul(alpha, o.lit(255)), o.lit(T2_HEIGHT_FLOOR)), o.lit(255 - T2_HEIGHT_FLOOR));
+}
+
+/** What a patch of a height-carrying slot hands `antiTileWeights` in place of its luminance ratio: 1 at mid height (`rlAntiTile4`). */
+export function heightPatchBias<T>(o: Ops<T>, height: T): T {
+  return o.add(o.lit(0.5), height);
 }
 
 /**

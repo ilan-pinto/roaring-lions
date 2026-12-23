@@ -194,8 +194,65 @@ describe('heightBlendStage: weights, softening and tone, on literals worked by h
     expect(out.factors).toEqual(inp.factors);
     expect(out.vertexTone).toEqual(inp.vertexTone);
   });
-  it('refuses a slot count other than five', () => {
+  it('refuses a slot count other than five, or six with dry soil', () => {
     expect(() => stageOf(field(0, 128, 128))({ weights: [[1]], factors: [grey(1)], vertexTone: [0, 0, 0] })).toThrow(/five slots/);
+    const seven = Array.from({ length: 7 }, () => grey(0.1));
+    expect(() => stageOf(field(0, 128, 128))({ weights: seven, factors: seven, vertexTone: [0, 0, 0] })).toThrow(/five slots/);
+  });
+});
+
+describe('the sixth weight, dry soil (GH-3085): the approved rock and hollow layers lie on top of a soil patch', () => {
+  const SIX: V[] = [...FACTORS, [0.7, 0.7, 0.7]];
+  it('on a slope the ROCK wins: soil is open ground, so it gives rock the same half, and rock, tone and sum are what an unsplit ground gets', () => {
+    // Falsify: leave the soil out of the give (`movedWeights` keeps weight 5): the patch lies over bare rock and the sum reads 1.15.
+    const split = stageOf(field(63.75, 128, NEUTRAL_B))({ weights: [[0.1], [0.1], [0.2], [0.1], [0.2], [0.3]], factors: SIX, vertexTone: [0.5, 0.4, 0.3] });
+    [0.05, 0.45, 0.15, 0.1, 0.1, 0.15].forEach((want, i) => expect(split.weights[i]?.[0], `weight ${i}`).toBeCloseTo(want, 12));
+    expect(split.weights.reduce((a, b) => a + (b[0] as number), 0)).toBeCloseTo(1, 12);
+    // Falsify: leave the soil out of `groundSoil`'s open share: the tone is mixed by 0.75 x 0.5 x 0.4 instead of 0.7.
+    close(split.vertexTone, [0.4475, 0.4525, 0.4575]);
+  });
+  it('on a bare rock face (e 1) nothing of the patch is left', () => {
+    const out = stageOf(field(255, 128, 255))({ weights: [[0], [0], [0], [0], [0], [1]], factors: SIX, vertexTone: [0.5, 0.4, 0.3] });
+    expect(out.weights.map((x) => x[0])).toEqual([0, 1, 0, 0, 0, 0]);
+  });
+  it('in a hollow the approved fill lies on top: the patch is softened like the open sand, and its tone goes UNDER the hollow tone', () => {
+    // Falsify: soften factor 0 alone; or lay the dry tone after the hollow's.
+    const out = stageOf(field(0, 77, NEUTRAL_B))({
+      weights: [[0.2], [0.1], [0.2], [0.1], [0.1], [0.3]], factors: SIX, vertexTone: [0.5, 0.4, 0.3], underTone: (tone) => tone.map((x) => x / 2),
+    });
+    expect(out.weights.map((x) => x[0])).toEqual([0.2, 0.1, 0.2, 0.1, 0.1, 0.3]);
+    // The open slot and the patch take the SAME softening; the others none.
+    const plain = stageOf(field(0, 77, NEUTRAL_B))({ weights: [[0.2], [0.1], [0.2], [0.1], [0.1], [0.3]], factors: SIX, vertexTone: [0.25, 0.2, 0.15] });
+    const kept = (f: readonly number[], was: readonly number[]): number => (1 - (f[0] as number)) / (1 - (was[0] as number));
+    expect(kept(out.factors[5] as V, SIX[5] as V)).toBeCloseTo(kept(out.factors[0] as V, SIX[0] as V), 12);
+    expect(kept(out.factors[5] as V, SIX[5] as V)).toBeLessThan(0.9);
+    // Halving the ground's tone first and then filling it is what the callback did: nothing of it lies over the fill.
+    close(out.vertexTone, [...plain.vertexTone]);
+  });
+  it('through groundBlend: a full patch is under the hollow fill in a hollow, and leaves nothing on a bare face', () => {
+    // Hollow: 0.55 of the soil tone 0.2 into the ground's 0.5, then the hollow tone at its own 0.45 over it. Bare face: mix(0.5, rock, 0.75), as without a patch.
+    const far = { wall: [-1], controlA: [[1], [0], [0], [0]], controlB: [[0], [1], [1], [0.5]], grainTexel: grey(1), macroTexel: [1] } as const;
+    const run = (f: [V, V, V]) =>
+      groundBlend(
+        VEC, BV, 1,
+        { vertexTone: [0.5, 0.5, 0.5], slotTexels: [grey(1), grey(1), grey(1), grey(1), grey(1)], ...far },
+        {
+          strengths: [[0], [0], [0], [0], [0]], means: [grey(1), grey(1), grey(1), grey(1), grey(1)], grainMean: grey(1), roadOn: [1], grainGain: [0],
+          roadTone: grey(0), shoulderTone: grey(0), rutTone: grey(0), macroAmp: [0], macroBright: grey(1), macroDark: grey(1),
+        },
+        stageOf(f),
+        {
+          mottleTexel: grey(1), mottleMean: grey(1), mottleStrength: [0], soilTexel: grey(1), soilMean: grey(1), soilStrength: [0], soilTone: grey(0.2), soilBias: [0],
+          heights: [[0.5], [0.5], [0.5], [0.5], [0.5], [0.5]], hasHeight: [[1], [1], [1], [1], [1], [1]],
+        }
+      );
+    const hollow = run(field(0, 77, NEUTRAL_B));
+    expect(hollow.soil?.[0]).toBeCloseTo(1, 12);
+    const under = 0.5 + (0.2 - 0.5) * 0.55;
+    close(hollow.colour, HOLLOW.map((h) => under + (h - under) * 0.45));
+    const face = run(field(255, 128, 255));
+    expect(face.soil?.[0]).toBe(0);
+    close(face.colour, ROCK.map((r) => 0.5 + (r - 0.5) * 0.75));
   });
 });
 
