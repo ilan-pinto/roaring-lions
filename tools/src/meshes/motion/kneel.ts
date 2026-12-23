@@ -120,12 +120,12 @@ export function legOf(rig: Rig, p: string, side: 'L' | 'R'): Leg {
 }
 
 /** Set a foot's WORLD rotation (the armature's frame; rest is identity). */
-function footWorld(rig: Rig, pose: Pose, leg: Leg, q: [number, number, number, number]): void {
+export function footWorld(rig: Rig, pose: Pose, leg: Leg, q: [number, number, number, number]): void {
   const shinW = rig.worldOf(leg.shin, pose).r;
   pose.set(leg.foot, { ...pose.get(leg.foot)!, r: qnorm(qmul(qconj(shinW), q)) });
 }
 
-function legIK(rig: Rig, pose: Pose, leg: Leg, target: V3, pole: V3): void {
+export function legIK(rig: Rig, pose: Pose, leg: Leg, target: V3, pole: V3): void {
   const S = rig.worldOf(leg.thigh, pose).t;
   const K = rig.worldOf(leg.shin, pose).t;
   const A = carry(rig, (n) => rig.worldOf(n, pose), leg.shin, leg.ankleRest);

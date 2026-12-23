@@ -178,6 +178,11 @@ def points():
             "leg_hold": gl((0.55, geo.FOLD_OFFSETS[1][0], geo.FOLD_OFFSETS[1][1])),
         },
         "box": {"about": "the spare box's frame: on the ground, long side along X", "handle": gl((0, 0, geo.BOX_H + 0.015))},
+        "belt": {
+            "about": "in the spread tripod's frame: where the spare box stands under it, and the belt's two ends",
+            "box": gl((geo.BOX_FROM_SOCKET[0], geo.BOX_FROM_SOCKET[1], 0.0)),
+            "from": gl(geo.BELT_FROM), "to": gl(geo.BELT_TO), "hold": gl(geo.belt_at(geo.BELT_HOLD_AT)),
+        },
     }
 
 

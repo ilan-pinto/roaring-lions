@@ -141,10 +141,10 @@ describe('G3: the joint gaps of the figure the Heavy MG Team is cut from', () =>
  */
 const TEAM = fileURLToPath(new URL('../../art/meshes/hmg_team.glb', import.meta.url));
 const TILE_U = 2 / 3;
-/** Mesh triangles by role. Men: 2 x 4,023. Part: gun 1,580 on the tripod and 1,164 carried (no cradle, box or
- * belt), tripod 500 + 500, box 60 + 60. */
+/** Mesh triangles by role. Men: 2 x 4,023. Part: gun 1,360 on the tripod and 1,164 carried (no cradle), the belt 144,
+ * tripod 500 + 500, box 60 + 60. */
 const ROLE_TRIS: Readonly<Record<string, number>> = { boot: 554, face: 74, keffiyeh: 710, uniform: 5830, sling: 200 };
-const TEAM_TRIS = 8046 + 1580 + 1164 + 500 + 500 + 60 + 60;
+const TEAM_TRIS = 8046 + 1360 + 1164 + 144 + 500 + 500 + 60 + 60;
 const GEAR_BONES = ['hmg_box', 'hmg_carry_box', 'hmg_carry_gun', 'hmg_carry_tripod', 'hmg_dep_gun', 'prop'];
 
 describe('G2: what the Heavy MG Team file holds', () => {
@@ -264,8 +264,6 @@ function shape(glb: GlbFile, keep: (node: string, bone: string) => boolean): { r
 const part = (file: string): GlbFile => readGlb(fileURLToPath(new URL(`../../art/parts/hmg_team/${file}`, import.meta.url)));
 type Pieces = readonly (readonly [string, (node: string) => boolean])[];
 const gunPieces: Pieces = [['dshk.glb', (n) => n !== 'cradle__weapon']];
-/** To march, the ammunition box and its belt come off. */
-const marchPieces: Pieces = [['dshk.glb', (n) => !['cradle__weapon', 'box__charge', 'belt__weapon'].includes(n)]];
 const tripodPiece = (name: string): Pieces => [['tripod.glb', (n) => n === name]];
 
 const partShape = ([[file, keep]]: Pieces): { radii: number[]; volume: number } => shape(part(file), keep);
@@ -274,7 +272,7 @@ const partShape = ([[file, keep]]: Pieces): { radii: number[]; volume: number } 
 describe('G14: the team draws the part as it was built', () => {
   const copies: readonly (readonly [string, Pieces])[] = [
     ['hmg_dep_gun', gunPieces],
-    ['hmg_carry_gun', marchPieces],
+    ['hmg_carry_gun', gunPieces],
     ['hmg_carry_tripod', tripodPiece('folded__charge')],
     ['hmg_box', tripodPiece('box__charge')],
     ['hmg_carry_box', tripodPiece('box__charge')],
@@ -283,10 +281,19 @@ describe('G14: the team draws the part as it was built', () => {
   it.each(copies)('%s', (bone, pieces) => {
     const want = partShape(pieces);
     // `prop` also carries the cradle, which is checked on its own: the tripod is its `charge` faces.
-    const got = shape(readGlb(TEAM), (node, b) => b === bone && (bone !== 'prop' || node === 'charge'));
+    // `hmg_box` also carries the belt (`weapon`), checked on its own below.
+    const got = shape(readGlb(TEAM), (node, b) => b === bone && ((bone !== 'prop' && bone !== 'hmg_box') || node === 'charge'));
     expect(got.radii.length, 'corners').toBe(want.radii.length);
     expect(Math.max(...got.radii.map((r, i) => Math.abs(r - want.radii[i]))), 'worst corner, m').toBeLessThan(2e-4);
     expect(got.volume, 'signed volume').toBeCloseTo(want.volume, 5);
+  });
+
+  it('the belt goes with the spare box', () => {
+    const want = shape(part('tripod.glb'), (n) => n === 'belt__weapon');
+    const got = shape(readGlb(TEAM), (node, b) => b === 'hmg_box' && node === 'weapon');
+    expect(got.radii.length).toBe(want.radii.length);
+    expect(Math.max(...got.radii.map((r, i) => Math.abs(r - want.radii[i])))).toBeLessThan(2e-4);
+    expect(got.volume).toBeCloseTo(want.volume, 5);
   });
 
   it('the cradle stands on the tripod', () => {
@@ -482,12 +489,12 @@ describe('G5: the slung rifles are clear of the gear', () => {
   }, 120_000);
 
   // The living men, rifles and all, are scaled away here, and the militia's corpses carry none: the only weapon left is
-  // the standing gun and its cradle (on `prop`).
+  // the standing gun, its cradle (on `prop`) and its belt (on `hmg_box`).
   it.each(['down', 'wreck'])('%s: no slung rifle is drawn, only the standing gun and its cradle', (clip) => {
     const glb = readGlb(TEAM);
     for (const t of keysOf(glb, clip, 6)) {
       const armed = drawn(glb, clip, t).filter((d) => d.role === 'weapon');
-      expect(armed.map((d) => d.bone).sort(), `${clip} @${t}`).toEqual(['hmg_dep_gun', 'prop']);
+      expect(armed.map((d) => d.bone).sort(), `${clip} @${t}`).toEqual(['hmg_box', 'hmg_dep_gun', 'prop']);
       expect(armed.find((d) => d.bone === 'prop')!.tris.length, `${clip} @${t} cradle`).toBe(196);
     }
   }, 120_000);
@@ -536,8 +543,10 @@ describe('G6: the gear stays out of the men', () => {
 
 /**
  * G8: the gun reads as drawn. The game draws metal as albedo x (1 - metalness) under its sky, so the tone judged is that
- * shaded one: the gun's steel must average L* 33 to 41 (under the men's tan, over a dark blob), with at most 15 % of its
- * surface under L* 25. Sampled over each face of the standing gun, weighted by the face's area.
+ * shaded one. The manager's ruling of 23 Dec reverses the plan's mid grey: the steel is near black, like every other gun
+ * in the game (the militia rifle's mean is L* 14.7, the recoilless tube's 13.6, the ATGM's 17.9), with lighter steel on
+ * the barrel's edges so it does not become a hole at play zoom. So: a mean of 13 to 22, and lighter edges (L* 33 and up)
+ * over 8 to 35 % of it. Sampled over each face of the standing gun, weighted by the face's area.
  */
 describe('G8: the gun reads', () => {
   const METAL = 0.7;
@@ -548,7 +557,7 @@ describe('G8: the gun reads', () => {
     expect(surfaceTableFor('clear', true).gunmetal.metalness).toBe(METAL);
   });
 
-  it('the gun\'s steel is L* 33 to 41 shaded, at most 15 % under 25, and the gun is 1,625 mm', () => {
+  it('the gun\'s steel is near black (L* 13 to 22 shaded) with lighter edges, and the gun is 1,625 mm', () => {
     const glb = readGlb(TEAM);
     const bv = glb.json.bufferViews![glb.json.images![0].bufferView!];
     const img = jpeg.decode(glb.bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength), { useTArray: true });
@@ -562,7 +571,7 @@ describe('G8: the gun reads', () => {
     const idx = readAccessor(glb, prim.indices!).data;
     let area = 0;
     let sum = 0;
-    let dark = 0;
+    let light = 0;
     let lo = Infinity;
     let hi = -Infinity;
     for (let t = 0; t < idx.length; t += 3) {
@@ -586,14 +595,15 @@ describe('G8: the gun reads', () => {
           const y = (0.2126 * linear(img.data[px]) + 0.7152 * linear(img.data[px + 1]) + 0.0722 * linear(img.data[px + 2])) * (1 - METAL);
           area += face / n;
           sum += lightness(y) * (face / n);
-          if (lightness(y) < 25) dark += face / n;
+          if (lightness(y) >= 33) light += face / n;
         }
       }
     }
     expect(hi - lo).toBeCloseTo(1.625, 2);
-    expect(sum / area, 'mean shaded L*').toBeGreaterThanOrEqual(33);
-    expect(sum / area, 'mean shaded L*').toBeLessThanOrEqual(41);
-    expect(dark / area, 'share under L* 25').toBeLessThanOrEqual(0.15);
+    expect(sum / area, 'mean shaded L*').toBeGreaterThanOrEqual(13);
+    expect(sum / area, 'mean shaded L*').toBeLessThanOrEqual(22);
+    expect(light / area, 'share of lighter edges').toBeGreaterThanOrEqual(0.08);
+    expect(light / area, 'share of lighter edges').toBeLessThanOrEqual(0.35);
   });
 });
 
@@ -619,6 +629,8 @@ describe('G9: the hands stay on the grips at every key', () => {
     ['hmg_gun', 'right', 'hmg_carry_gun', from(POINTS.gun.barrel_hold, BALANCE), ['move', 'moveFire']],
     ['hmg_load', 'left', 'hmg_carry_tripod', from(POINTS.folded.leg_hold, POINTS.folded.shoulder), ['move', 'moveFire']],
     ['hmg_load', 'right', 'hmg_carry_box', [0, 0, 0], ['move', 'moveFire']],
+    // the belt is on the standing tripod's joint, whose rest is the ground under the socket
+    ['hmg_load', 'right', 'prop', [-0.216, 0.874, -0.531], ['idle', 'fire']],
   ];
 
   it.each(ROWS)('%s %s hand on %s', (man, side, gear, place, clips) => {
@@ -662,6 +674,52 @@ describe('G9: the hands stay on the grips at every key', () => {
         worst = Math.max(worst, Math.hypot(...from(at(mats[names.indexOf(bone)], hand), at(mats[names.indexOf(gear)], held))));
       }
       expect.soft(worst * 1000, `${clip}: mm`).toBeLessThanOrEqual(GRIP_MM);
+    }
+  }, 120_000);
+});
+
+/**
+ * G16 (the manager, 23 Dec): the gunner is braced and looks along the gun, not a man standing beside it. In `idle` and
+ * `fire`: the eyes on the line over the two sights, behind the rear one; the foot on his own left ahead; the trunk
+ * leaning in. The sight tops are literals from the part (gun frame x, height over the pin's foot), hung at the socket;
+ * the eye is where the face has it at rest, carried by the head joint.
+ */
+describe('G16: the gunner is braced, eyes behind the sights', () => {
+  const SOCKET: P3 = [0.45, 1.205, 0];
+  const REAR = { x: -0.128, y: 0.32 };
+  const FRONT = { x: 0.921, y: 0.272 };
+  const EYE_FROM_HEAD: P3 = [0.078, 0.121, 0];
+
+  it.each(['idle', 'fire'])('%s', (clip) => {
+    const glb = readGlb(TEAM);
+    const skin = glb.json.skins![0];
+    const nodes = glb.json.nodes!;
+    const node = (name: string): number => nodes.findIndex((n) => n.name === name);
+    const ibm = readAccessor(glb, skin.inverseBindMatrices!);
+    const slot = skin.joints.indexOf(node('hmg_gun_head'));
+    const m = ibm.data.subarray(slot * 16, slot * 16 + 16);
+    const headRest = [0, 4, 8].map((o) => -(m[o] * m[12] + m[o + 1] * m[13] + m[o + 2] * m[14]));
+    const eyeRest = [0, 1, 2].map((k) => headRest[k] + EYE_FROM_HEAD[k]);
+    const right = rightSide(glb, 'hmg_gun');
+    const left = right === 'L' ? 'R' : 'L';
+    const { tracks } = readClip(glb, clip);
+    for (const t of keysOf(glb, clip)) {
+      const world = nodeWorlds(glb, tracks, t);
+      const at = (name: string): P3 => [world[node(name)][12], world[node(name)][13], world[node(name)][14]];
+      // inverse bind, then the posed joint: m4 column-major
+      const local = [0, 1, 2].map((k) => m[k] * eyeRest[0] + m[4 + k] * eyeRest[1] + m[8 + k] * eyeRest[2] + m[12 + k]);
+      const w = world[node('hmg_gun_head')];
+      const eye = [0, 1, 2].map((k) => w[k] * local[0] + w[4 + k] * local[1] + w[8 + k] * local[2] + w[12 + k]) as P3;
+      expect(at(`hmg_gun_foot_${left}`)[0] - at(`hmg_gun_foot_${right}`)[0], `${clip} @${t}: left foot ahead, m`).toBeGreaterThanOrEqual(0.25);
+      const [pelvis, neck] = [at('hmg_gun_pelvis'), at('hmg_gun_neck')];
+      const leanDeg = (Math.atan2(neck[0] - pelvis[0], neck[1] - pelvis[1]) * 180) / Math.PI;
+      expect(leanDeg, `${clip} @${t}: the trunk leans in`).toBeGreaterThanOrEqual(8);
+      expect(leanDeg, `${clip} @${t}: a little, not a crouch`).toBeLessThanOrEqual(25);
+      const rear = SOCKET[0] + REAR.x;
+      const line = SOCKET[1] + REAR.y + ((eye[0] - rear) * (FRONT.y - REAR.y)) / (FRONT.x - REAR.x);
+      expect(eye[0], `${clip} @${t}: the eye is behind the rear sight`).toBeLessThan(rear - 0.15);
+      expect(Math.abs(eye[1] - line), `${clip} @${t}: the eye on the sight line, m`).toBeLessThanOrEqual(0.04);
+      expect(Math.abs(eye[2] - SOCKET[2]), `${clip} @${t}: the eye over the gun, m`).toBeLessThanOrEqual(0.07);
     }
   }, 120_000);
 });

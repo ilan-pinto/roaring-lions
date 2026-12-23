@@ -52,7 +52,6 @@ JPEG_QUALITY = 95                     # the men's bake is re-encoded once: high,
 
 # team frame, glTF metres: +X forward, +Y up, +Z anatomical right (which the figures' own `_L`/`_R` names do not follow)
 PROP_AT = (0.45, 0.0, 0.0)            # the ground under the socket
-BOX_AT = (0.20, 0.0, -0.55)           # on the loader's side, clear of the left front foot
 #: carried gear at rest, from the man's own shoulder joint: up, and toward his neck. The motion pass poses it in every
 #: clip it is drawn in, so this is only where the bind pose has it.
 SHOULDER_SEAT_UP = 0.20
@@ -60,8 +59,6 @@ SHOULDER_SEAT_IN = 0.05
 #: where the carried gun meets the shoulder, in the gun's frame: on the bore just ahead of the receiver, so the rest of
 #: the barrel is within a hand's reach (`barrel_hold`, 0.35 m on) and the receiver rides behind
 GUN_BALANCE = (0.20, 0.195, 0.0)
-#: what a crew takes off the gun to carry it: the ammunition box and its belt
-LEFT_OFF_FOR_THE_MARCH = ("box__charge", "belt__weapon")
 #: the slung rifle: its middle at this height, this far off the back, the muzzle this far from upright toward the free
 #: shoulder
 SLING_AT_Y = 1.17
@@ -304,6 +301,7 @@ def place_gear(g):
         points = json.load(fh)
     socket = np.array(points["tripod"]["socket"])
     prop = np.array(PROP_AT)
+    box_at = prop + np.array(points["belt"]["box"])              # on the loader's side; the belt goes to it
     deployed = prop + socket                                    # the gun's origin when it stands
 
     shoulder = {}
@@ -321,7 +319,7 @@ def place_gear(g):
 
     slot_prop = add_joint(g, "prop", "rig", prop)
     slot_dep = add_joint(g, "hmg_dep_gun", "prop", deployed + np.array(points["gun"]["trunnion"]))
-    slot_box = add_joint(g, "hmg_box", "prop", BOX_AT)
+    slot_box = add_joint(g, "hmg_box", "prop", box_at)
     slot_gun = add_joint(g, "hmg_carry_gun", "hmg_gun_spine", shoulder["hmg_gun"])
     slot_tripod = add_joint(g, "hmg_carry_tripod", "hmg_load_spine", shoulder["hmg_load"])
     slot_hand = add_joint(g, "hmg_carry_box", fore, hand)
@@ -329,15 +327,15 @@ def place_gear(g):
     gear = Gear()
     gear.add("weapon", gun["cradle__weapon"], deployed, slot_prop)
     gear.add("charge", tripod["spread__charge"], prop, slot_prop)
-    gear.add("charge", tripod["box__charge"], BOX_AT, slot_box)
+    gear.add("charge", tripod["box__charge"], box_at, slot_box)
+    gear.add("weapon", tripod["belt__weapon"], prop, slot_box)           # ends in the box, hidden with it on the march
     carried_gun = shoulder["hmg_gun"] - np.array(GUN_BALANCE)
     for name, piece in sorted(gun.items()):
         if name == "cradle__weapon":                            # the cradle stays with the tripod
             continue
         role = name.split("__")[1]
         gear.add(role, piece, deployed, slot_dep)
-        if name not in LEFT_OFF_FOR_THE_MARCH:
-            gear.add(role, piece, carried_gun, slot_gun)
+        gear.add(role, piece, carried_gun, slot_gun)
     gear.add("charge", tripod["folded__charge"], shoulder["hmg_load"] - np.array(points["folded"]["shoulder"]), slot_tripod)
     gear.add("charge", tripod["box__charge"], hand - np.array(points["box"]["handle"]), slot_hand)
 

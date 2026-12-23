@@ -207,9 +207,9 @@ world; the team reads on the ring and the icon.
 | Muzzle brake | slotted, wider than the barrel | 0.14 m long, 0.07 m across | (in the gun) | [E] photo 6 |
 | Spade grips | two wooden grips on a rear frame | two grips 0.11 m long, 0.20 m apart | (in the gun) | [E] photo 6 |
 | Cradle and pintle | a yoke under the receiver on a vertical pin | yoke 0.20 m wide; pin 40 mm across, 60 mm long | 200 | [E] photos 4 and 6 |
-| Box on the gun, with a belt stub | 50 rounds, 11 kg | 0.36 x 0.11 x 0.25 m, on the **left** | 250 | [S] side; [E] size |
+| Belt from the feed to the spare box | 50 rounds, 11 kg | twelve flat steps, no single rounds, draped from the left of the receiver into the box; no box on the gun | 144 | [S] side; photos 2 and 5; the manager, 23 Dec |
 | Ring sight | a ring and post on an arm | ring 0.12 m across | 90 | [E] photo 6 |
-| **The gun, all of the above** | | | **1,640** | |
+| **The gun, all of the above** | | | **1,360** | |
 | Tall tripod | bore 1.40 m, head 1.10 m, legs 1.30 m, feet at 0.70 m radius | the same; three tube legs 45 mm across with feet, a head with the socket | 500 | [E] photo 1; folded on a shoulder as in photo 12 |
 | Low tripod (the default if question 1 is not answered) | legs spread nearly flat (photo 7) | the same legs at a wider spread: bore 0.60 m | 500 | [E] |
 | Spare box on the ground by the loader | 0.36 x 0.11 x 0.25 m | the same | 60 | [E] |
@@ -233,7 +233,7 @@ default zoom [E]; they stay 45 mm, and the long barrel and the men's postures ca
 | Joints | 38 as shipped (militia) to 63 [M] | the two men's joints as the base has them + `prop` + 5 gear bones (§6.1) |
 
 **The cap will bind.** 12,400 of 12,500 is 0.9 % of headroom on an estimate. So the cuts are fixed now, in this
-order, and each is reported if used: (1) the carried copy drops the ring sight and the box on the gun (-340); (2)
+order, and each is reported if used: (1) the carried copy drops the ring sight (-84); (2)
 the barrel's fins go from 14 rings to 10 on both copies (about -300 [E]); (3) the spare box on the ground goes
 (-60). The cap is not raised to let the gun in; if all three are not enough, it goes back to the manager.
 
@@ -261,22 +261,21 @@ Y and L* are computed from `data/palette.json` [M]. "Shaded" is Y x (1 - 0.7), t
 
 | Part | Role (class, metal) | Key | Atlas Y / L* | **Shaded Y / L*** | Against sand `dust[2]` (Y 0.333) | Against green `scrub[0]` (Y 0.218) |
 |---|---|---|---|---|---|---|
-| Gun steel, the base | `weapon` (gunmetal, 0.7) | `gunmetal[1]` #8E9491 | 0.290 / 60.8 | **0.087 / 35.4** | 3.8 times darker | 2.5 times darker |
-| Worn edges, fin crests, feed cover top | `weapon` | `gunmetal[0]` #C3C7C4 | 0.564 / 79.9 | 0.169 / 48.1 | 2.0 | 1.3 |
-| Recesses only (fin gaps, the brake's slots) | `weapon` | `gunmetal[2]` #5C625F | 0.118 / 41.0 | 0.035 / 22.0 | 9.4 | 6.2 |
-| Belt (brass) | `weapon` | `signal[0]` #DDA92A | 0.440 / 72.2 | 0.132 / 43.1 | 2.5 | 1.7 |
+| Gun steel, the base | `weapon` (gunmetal, 0.7) | `gunmetal[3]` #363B39 | 0.043 / 24 | **0.013 / 11** | near black | near black |
+| Fin crests, feed cover top, worn flecks | `weapon` | `gunmetal[1]` #8E9491 | 0.290 / 60.8 | 0.087 / 35.4 | the lighter edges | the lighter edges |
+| Recesses (fin gaps, the brake's slots) | `weapon` | `gunmetal[3]` #363B39 | 0.043 / 24 | 0.013 / 11 | near black | near black |
+| Belt | `weapon` | `dust[1]` and `dust[3]`, alternating steps | | | the light strip | the light strip |
 | Tripod legs, boxes (faded paint, photo 1) | gear class, 0 | `olive[1]` #6E7449 | 0.163 / 47.3 | 0.163 / 47.3 | 2.0 | 1.3 |
 | Dust on the feet and box lids | gear class, 0 | `dust[3]` #AC8248 | 0.252 / 57.3 | 0.252 / 57.3 | 1.3 | 1.2 times lighter |
 | Grip wood | `wood`, 0 | `mud[2]` #584535 | 0.066 / 30.8 | 0.066 / 30.8 | 5.0 | 3.3 |
 
-- **The rule that makes it read (gate G8), on the SHADED tone:** the gun steel's area-weighted mean is **shaded L*
-  33 to 41**, and **at most 15 % of its texels are under shaded L* 25** [E]. The recesses draw at about L* 22, under the 25 line, so their share is **authored at about 10 %**, not at the
-  limit: at 70 % base, 20 % crests and 10 % recesses the mean is Y 0.098, L* 37.5 [E], and the wear noise has 5
-  points of room before the 15 % limit, which stays 15 %. With the environment off (metal 0.45) the same atlas draws at about
-  L* 47, still under the men's tan. The metal's reflection of the sky comes on top and is not counted: the gate is
-  a floor.
-- Real DShKs in photos 4, 6 and 9 are near-black. This is the one place the plan departs from the photos, on
-  purpose: a worn, dusty gun (photo 1's is grey, not black), because a near-black gun on a metal role draws as a hole.
+- **The rule that makes it read (gate G8), on the SHADED tone:** the `weapon`-role faces of the standing gun have an
+  area-weighted mean of **shaded L* 13 to 22**, with **lighter edges (L* 33 and up) over 8 to 35 %** of the area. As
+  built: 77 % steel, 13 % recesses, 10 % crests.
+- **The gun is near black (the manager's ruling, 23 Dec), which reverses this plan's first choice of a mid grey.** It
+  is what photos 4, 6 and 9 show and what every other gun in the game draws (shaded L* mean: militia rifle 14.7,
+  recoilless 13.6, ATGM 17.9). The lighter fin crests are what keeps the long barrel from reading as a hole at play
+  zoom.
 - The men are B3's tan and dust, so the gun is the dark element between two light men on sand, and the brass belt
   and worn fin crests are the light element on green. The olive tripod is the weakest read on scrub (1.3 times);
   that is accepted, because its legs are thin.
@@ -325,9 +324,9 @@ The 1,625 mm is sourced; how it divides about the trunnion is an estimate from p
 | cradle | yoke and pin | `weapon` | 200 |
 | gun | receiver, feed cover, finned barrel, gas tube, muzzle brake, front and rear sights, the grip frame | `weapon` | 1,100 (with the grips) |
 | grips | the two wooden grips | `wood` | (in the gun's count) |
-| box on the gun, belt stub | the box on its bracket, left side; the belt | box: gear class; belt: `weapon` | 250 |
+| belt (in the tripod file, on `hmg_box`) | from the feed into the spare box; hidden with the box on the march | `weapon` | 144 |
 | ring sight | the anti-aircraft ring and post | `weapon` | 90 |
-| **The gun, whole** | | | **1,640** |
+| **The gun, whole** | | | **1,360** |
 
 ---
 
@@ -355,8 +354,8 @@ and `TEAM_FIGURES` are extended, never silenced. All six gear bones are listed i
 
 | Clip | Pose | From | Sim |
 |---|---|---|---|
-| `idle` | The gun stands deployed. **Recommended:** the gunner stands behind it, hands on the grips, bore at 1.40 m; the loader kneels on the left at the box, head turning inside the existing 60 degree twist. **Default:** the gunner kneels behind a 0.60 m bore | photos 1, 2, 5; default: photo 7 and the design row | a halted unit is an emplaced gun |
-| `fire` | The same, firing: `hmg_gun_dep` recoils 8 mm along the bore once every 0.2 s (300 rounds/min is 5 a second [S]) and the gunner's shoulders take it; the loader's left hand is at the belt. The tripod does not move | photo 1 (smoke at the muzzle, the gunner braced); photo 5 | plays on the sim's `fire` events |
+| `idle` | The gun stands deployed. **Recommended:** the gunner stands braced behind it, the foot on his own left ahead, trunk leaning in a little, eyes behind the sights, hands on the grips, bore at 1.40 m; the loader kneels on the left at the box, head turning inside the existing 60 degree twist, his right hand on the belt. **Default:** the gunner kneels behind a 0.60 m bore | photos 1, 2, 5; default: photo 7 and the design row | a halted unit is an emplaced gun |
+| `fire` | The same, firing: `hmg_gun_dep` recoils 8 mm along the bore once every 0.2 s (300 rounds/min is 5 a second [S]) and the gunner's shoulders take it; the loader's right hand (the gun's side of him) is on the belt. The tripod does not move | photo 1 (smoke at the muzzle, the gunner braced); photo 5 | plays on the sim's `fire` events |
 | `move` | The displace: gun on the gunner's right shoulder, muzzle forward and 10 degrees up, his right hand on the barrel; folded tripod on the loader's left shoulder, feet forward and down, his left hand on a leg (photo 12), the box in his right hand; both rifles on their backs. Gunner leans +6 degrees, loader +4 (`infantry-movement`: 2 to 11 under load), with longer double support | the tripod: photo 12. The gun on the shoulder: [E], no photo (§1). 34 kg and 11 kg are sourced; one load a man follows FM 23-65's drill | 0.6 tiles/s = 1.8 m/s; short quick steps (see Gait) |
 | `moveFire` | **The march carry, not a firing pose:** `move`'s walk and loads, no aim, no recoil | the at_team ruling of 22 Dec [S]: a tripod gun is not fired walking | exists because every armed walker ships one; the unit halts to fire |
 | `pinned` | Both men kneel in the huddle (the 7 Oct ruling), the gunner beside the left rear leg, the loader at the box. The gun stays up, unmanned | [E] | suppression resistance 0.55 |
@@ -402,7 +401,7 @@ written in the commit message. Reused checks get the team's row and one mutation
 | G5 | **Weapon against support weapon, every clip** | the same new file (d), on at_team's gate (f) | 0 vertices of either man's rifle inside the gun, the tripod or the box, and the reverse, in **all seven clips**, the death clips included. A clip where a part is scaled out must report 0 instants for that part, by name, not a silent pass | slide the gunner's slung rifle 80 mm to his right in `move`: red |
 | G6 | **Gun and tripod out of the men** | `launcher_clearance.test.ts`, MOUNTED row (`measureMountedPartInBody`) and a carried row | 0 samples of the deployed gun or tripod inside either man in `idle fire pinned`, read on the `prop` joint AND on `hmg_gun_dep` (if the measure reads `prop` alone it is extended to the named gear bones, and each row asserts over 500 samples so it cannot pass on an unread gun); 0 of the carried gun or tripod inside its carrier in `move moveFire` | move the loader's kneel slot 0.15 m toward the tripod: red |
 | G7 | **Under the ground** | `mesh_gait.test.ts`: the tree-wide census, `GEAR_BONES`, the grounded sets, the packed-prop test | nothing a living man draws under y 0 in any clip; the tripod's three feet at 0 to 2 mm in `idle fire pinned down wreck`; `prop` at scale 0 in `move` and `moveFire`; no `WEAPON_UNDER`, `BONE_GEAR_UNDER` or `BACK_GEAR_UNDER` line is expected, and one appearing goes to the lead | **mutate the exported bytes AFTER the motion pass**, in a scratch copy: lower `prop`'s rest and keys 5 mm: red. (Lowering it in the build stays green, because the pass's `seatProp` re-seats the prop at `GROUND_CLEAR`; that mutation proves nothing.) Also on the exported bytes: drop the carried gun 1.5 m in `move`: red; set `prop`'s scale to 1 in `move`: red. (A muzzle-down tilt of the carried gun proves nothing: the gun rides at shoulder height and stays above ground at 40 and at 90 degrees, run 23 Dec.) |
-| G8 | **The gun reads, as drawn** | new, in `hmg_team_refit.test.ts` (e), numpy on the atlas | the SHADED tone, albedo x (1 - metalness), with the metalness a literal 0.7 pinned against `surfaceTableFor('clear', true).gunmetal` by a second assertion: the `weapon`-role gun texels' area-weighted mean shaded L* 33 to 41, at most 15 % under shaded L* 25; the tripod, boxes and grips are NOT on the `weapon` role; the gun 1,625 mm ± 10 | repaint the base `gunmetal[2]` (atlas L* 41, the first draft's value): red; move the tripod's faces to the `weapon` role: red; scale the part 0.97: red |
+| G8 | **The gun reads, as drawn** | new, in `hmg_team_refit.test.ts` (e), numpy on the atlas | the SHADED tone, albedo x (1 - metalness), with the metalness a literal 0.7 pinned against `surfaceTableFor('clear', true).gunmetal` by a second assertion: the `weapon`-role gun faces' area-weighted mean shaded L* 13 to 22, with L* 33 and up over 8 to 35 %; the tripod, boxes and grips are NOT on the `weapon` role; the gun 1,625 mm ± 10 | crests painted as dark as the steel: red; move the tripod's faces to the `weapon` role: red; scale the part 0.97: red |
 | G9 | **Hands on the gun** | new, in `hmg_team_refit.test.ts` (f). **Not `measureCrewOnGun`:** it reads `weapon` vertices on the `prop` joint, and this gun is on `hmg_gun_dep`; it also takes the nearest vertex anywhere on the weapon | each of the gunner's hand points within a literal **0.04 m** of the nearest vertex of ITS OWN grip (the grip vertex sets come from `points.json`, on `hmg_gun_dep`), in `idle` and `fire`; his right hand within 0.04 m of the carried barrel and the loader's of the box handle and a tripod leg in `move` and `moveFire`; not vacuous (each grip set over 20 vertices) | move the motion step's `grip_r` target 0.06 m: red (the hand follows the target off the grip) |
 | G10 | **Every figure armed** | `mesh_armed.test.ts` | both men carry a weapon of their own; **no `UNARMED_EXEMPT` row** for this team | delete the loader's rifle from the build: red |
 | G11 | **Gait and facing** | `mesh_gait.test.ts` | declared `rl_gait` equals a fresh measure; facing per figure; `moveFire` present; the team is not in `GAIT_EXEMPT` | write a stride 5 % long into `rl_gait`: red |
@@ -410,6 +409,7 @@ written in the commit message. Reused checks get the team's row and one mutation
 | G13 | **The art gate** | `pnpm validate:meshes` | IoU under 0.88 against every mesh (nearest: `recoilless_team`, `atgm_cell`, `mortar_crew`, `militia_cell`); fill; texture budget; the textured-infantry set and its TypeScript twin | remove the id from `TEXTURED_INFANTRY_TYPES`: `textured-infantry.test.ts` red |
 | G14 | **The part's contract** | new `tools/src/hmg_part.test.ts` | the part's triangle counts, origin and `points.json` are literals; the team's deployed and carried guns are each the part's vertices under a RIGID transform (rotation and translation only: pairwise distances equal within 0.01 mm) | change a size constant in the builder: red; **scale one copy by 1.01**: red; shear one copy: red |
 | G15 | **One gun drawn** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` (g) | at every key of every clip, exactly one gun copy and one tripod copy have an **accumulated** scale over 0.999 and the other under 1e-6: the deployed ones in `idle fire pinned down wreck`, the carried ones in `move moveFire`. **Accumulated means the product of the scales down the whole parent chain, read from the world matrix, not the bone's own key:** the carried gun hangs under the gunner's spine, whose root is at scale 0 in `down` and `wreck`, and the deployed gun under `prop`, at scale 0 in `move`, so each reads 1 on its own bone while its parent hides it, and a gate on the bone's own scale would turn correct bytes red. It reads scale, not position, so a copy moved out of sight still counts as drawn | leave the carried gun at scale 1 in `idle`: red (two drawn); hide both in `fire`: red (none drawn); move the carried copy 50 m away at scale 1: still red |
+| G16 | **The gunner is braced** (the manager, 23 Dec) | new, in `hmg_team_refit.test.ts` | at every key of `idle` and `fire`: the foot on his own left at least 0.25 m ahead of the other; trunk (pelvis to neck) 8 to 25 degrees forward; eyes at least 0.15 m behind the rear sight, within 0.04 m of the line over both sights and 0.07 m of the bore sideways | feet together, head bowed, trunk upright, bent over, head pushed forward, head turned aside: each red |
 
 `IOU_LIMIT`, the fill minimum and the texture budget do not move. If the IoU against `recoilless_team` or
 `atgm_cell` is over the limit, the answer is the profile (question 1's standing gunner is the lever), and the

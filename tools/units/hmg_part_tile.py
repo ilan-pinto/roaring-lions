@@ -23,10 +23,10 @@ from hmg_part_geo import REGIONS, TILE_PX  # noqa: E402
 
 OUT = os.path.join(REPO, "art", "parts", "hmg_team", "dshk.jpg")
 #: material -> (ramp, step) of data/palette.json
-KEYS = {"steel": ("gunmetal", 1), "crest": ("gunmetal", 0), "recess": ("gunmetal", 2), "brass": ("dust", 1),
+KEYS = {"steel": ("gunmetal", 3), "crest": ("gunmetal", 1), "recess": ("gunmetal", 3), "brass": ("dust", 1),
         "olive": ("olive", 1), "dust": ("dust", 3), "wood": ("dust", 6), "spare": ("gunmetal", 1)}
 VALUE_NOISE = 0.07     # +- share of value, every material
-STEEL_FLECK = 0.93     # fine noise above this is bare worn metal (toward `crest`)
+STEEL_FLECK = 0.95     # fine noise above this is bare worn metal (toward `crest`)
 OLIVE_DUST = 0.68      # coarse noise above this is dust on the paint
 JPEG_QUALITY = 92
 

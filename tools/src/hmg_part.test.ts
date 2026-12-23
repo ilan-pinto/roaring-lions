@@ -45,7 +45,7 @@ describe('the gun (art/parts/hmg_team/dshk.glb)', () => {
   const gun = (): Map<string, PartMesh> => meshes(readGlb(at('dshk.glb')));
 
   it('holds its pieces, each on its role', () => {
-    expect([...gun().keys()].sort()).toEqual(['belt__weapon', 'box__charge', 'cradle__weapon', 'grip_l__wood', 'grip_r__wood', 'gun__weapon', 'ring__weapon']);
+    expect([...gun().keys()].sort()).toEqual(['cradle__weapon', 'grip_l__wood', 'grip_r__wood', 'gun__weapon', 'ring__weapon']);
   });
 
   it('keeps inside the plan triangles, piece by piece', () => {
@@ -54,7 +54,6 @@ describe('the gun (art/parts/hmg_team/dshk.glb)', () => {
     for (const [what, n, budget] of [
       ['cradle', of('cradle__weapon'), 200],
       ['gun with grips', of('gun__weapon', 'grip_l__wood', 'grip_r__wood'), 1100],
-      ['box and belt', of('box__charge', 'belt__weapon'), 250],
       ['ring sight', of('ring__weapon'), 90],
     ] as const) {
       expect(n, what).toBeLessThanOrEqual(budget);
@@ -84,25 +83,18 @@ describe('the gun (art/parts/hmg_team/dshk.glb)', () => {
       expect((g.get(name) as PartMesh).points.length, `${name} vertices`).toBeGreaterThan(20);
     }
   });
-
-  it('carries a 0.36 x 0.25 x 0.11 m box on its left', () => {
-    const e = extent([gun().get('box__charge') as PartMesh]);
-    near(e.size[0], 0.36, 0.005, 'along the bore');
-    near(e.size[1], 0.25, 0.04, 'height with its bracket and handle');
-    expect(e.max[2], 'the whole box is left of the bore').toBeLessThan(0);
-  });
 });
 
 describe('the tripod and the spare box (art/parts/hmg_team/tripod.glb)', () => {
   const parts = (): Map<string, PartMesh> => meshes(readGlb(at('tripod.glb')));
 
   it('holds the tripod spread and folded, and the box', () => {
-    expect([...parts().keys()].sort()).toEqual(['box__charge', 'folded__charge', 'spread__charge']);
+    expect([...parts().keys()].sort()).toEqual(['belt__weapon', 'box__charge', 'folded__charge', 'spread__charge']);
   });
 
   it('keeps inside the plan triangles', () => {
     const p = parts();
-    for (const [name, budget] of [['spread__charge', 500], ['folded__charge', 500], ['box__charge', 60]] as const) {
+    for (const [name, budget] of [['spread__charge', 500], ['folded__charge', 500], ['box__charge', 60], ['belt__weapon', 150]] as const) {
       expect((p.get(name) as PartMesh).tris, name).toBeLessThanOrEqual(budget);
       expect((p.get(name) as PartMesh).tris, name).toBeGreaterThan(budget * 0.8);
     }
@@ -121,6 +113,20 @@ describe('the tripod and the spare box (art/parts/hmg_team/tripod.glb)', () => {
       const foot = feet.filter((p) => Math.hypot(p[0] - 0.7 * Math.cos(r), p[2] - 0.7 * Math.sin(r)) < 0.09);
       expect(foot.length, `a foot at ${bearing} degrees`).toBeGreaterThan(0);
     }
+  });
+
+  // The manager's ruling of 23 Dec: no box under the receiver; one belt from the feed down into the box on the ground.
+  // Literals: the feed is (-0.05, 0.215, -0.07) on the gun, the gun 1.205 up; the box 0.25 behind and 0.55 left.
+  it('has a belt from the feed down into the spare box', () => {
+    const belt = parts().get('belt__weapon') as PartMesh;
+    const from = belt.points.filter((p) => Math.hypot(p[0] + 0.05, p[1] - 1.42, p[2] + 0.07) < 0.08);
+    const into = belt.points.filter((p) => Math.abs(p[0] + 0.25) < 0.08 && Math.abs(p[1] - 0.24) < 0.03 && Math.abs(p[2] + 0.55) < 0.06);
+    expect(from.length, 'corners at the feed').toBeGreaterThan(3);
+    expect(into.length, 'corners in the box mouth').toBeGreaterThan(3);
+    const e = extent([belt]);
+    expect(e.max[1], 'nothing above the feed').toBeLessThan(1.46);
+    expect(e.min[1], 'it stops in the box, not on the ground').toBeGreaterThan(0.2);
+    expect(e.max[2], 'the whole belt is left of the bore').toBeLessThan(0);
   });
 
   it('has a spare box 0.36 x 0.25 x 0.11 m standing on the ground', () => {

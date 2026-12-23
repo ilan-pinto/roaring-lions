@@ -37,6 +37,18 @@ FOOT_R = 0.70             # [E] photo 1
 LEG_R = 0.0225            # [E] 45 mm tube
 LEG_BEARINGS = (180.0, 60.0, -60.0)  # one to the rear (photo 1), glTF x/z
 
+# ---------------------------------------------------------------- the spare box and the belt, about the same point
+BOX_FROM_SOCKET = (-0.25, 0.55)       # where the box stands: behind the socket, on the gun's left (+Y)
+#: the belt's line, a cubic from the feed (the gun sits SOCKET_Z up) out to the left, down, and into the box from above
+BELT_FROM = (FEED[0], FEED[1], SOCKET_Z + FEED[2])
+BELT_OUT = (-0.10, 0.40, SOCKET_Z + FEED[2])
+BELT_DOWN = (BOX_FROM_SOCKET[0], 0.60, 1.10)
+BELT_TO = (BOX_FROM_SOCKET[0], BOX_FROM_SOCKET[1], BOX_H - 0.01)
+BELT_STEPS = 12                        # visible steps, no single rounds
+# wide and light, then narrow and dark: along the bore, across, and tone
+BELT_STEP = ((0.105, 0.026, "brass"), (0.075, 0.016, "dust"))
+BELT_HOLD_AT = 0.7                     # how far along the line the loader's hand takes it
+
 
 # ---------------------------------------------------------------- primitives
 
@@ -178,32 +190,6 @@ def grip(side):
     return tube((GRIP_X, y, BORE_Z - GRIP_LEN / 2), (GRIP_X, y, BORE_Z + GRIP_LEN / 2), GRIP_R, 8, "wood")
 
 
-BOX_X = (-0.05 - BOX_L / 2, -0.05 + BOX_L / 2)
-BOX_Y = (YOKE_W / 2 + 0.005, YOKE_W / 2 + 0.005 + BOX_W)
-
-
-def gun_box():
-    z0 = -0.06
-    t = box(BOX_X, BOX_Y, (z0, z0 + BOX_H - 0.020), "olive")
-    t += box(BOX_X, BOX_Y, (z0 + BOX_H - 0.020, z0 + BOX_H), "olive", top="dust")        # lid
-    t += box((0.040, 0.110), (BOX_Y[0] + 0.035, BOX_Y[1] - 0.035), (z0 + BOX_H, z0 + BOX_H + 0.010), "olive")   # handle, clear of the belt
-    for x in ((-0.035, -0.015), (0.015, 0.035)):                                         # bracket to the cradle
-        t += box(x, (0.040, BOX_Y[0]), (0.040, 0.058), "olive")
-    return t
-
-
-#: the belt's rounds as (y, z): three in the box mouth, then up and over into the feed tray.
-BELT = ((0.190, 0.184), (0.170, 0.188), (0.150, 0.195), (0.133, 0.210), (0.116, 0.224),
-        (0.097, 0.232), (0.080, 0.228), (FEED[1], FEED[2]))
-
-
-def belt():
-    t = []
-    for y, z in BELT:
-        t += tube((-0.115, y, z), (0.015, y, z), 0.0095, 6, "brass")
-    return t
-
-
 def ring():
     """The anti-aircraft ring, on an arm off the feed cover's left."""
     t = torus((-0.02, 0.085, 0.375), (1.0, 0.0, 0.0), RING_R - 0.004, 0.004, 12, 3, "steel")
@@ -213,7 +199,7 @@ def ring():
 
 def gun_pieces():
     return {"cradle__weapon": cradle(), "gun__weapon": gun(), "grip_l__wood": grip(1), "grip_r__wood": grip(-1),
-            "box__charge": gun_box(), "belt__weapon": belt(), "ring__weapon": ring()}
+            "ring__weapon": ring()}
 
 
 # ---------------------------------------------------------------- the tripod
@@ -289,8 +275,35 @@ def spare_box():
     return t
 
 
+def belt_at(t):
+    u = 1.0 - t
+    return tuple(u * u * u * BELT_FROM[k] + 3 * u * u * t * BELT_OUT[k] + 3 * u * t * t * BELT_DOWN[k]
+                 + t * t * t * BELT_TO[k] for k in range(3))
+
+
+def _plate(p0, p1, wide, thick, mat):
+    """A flat box from p0 to p1: `wide` along +X (squared off to the run), `thick` across both."""
+    d = _unit(_sub(p1, p0))
+    w = _unit(_sub((1.0, 0.0, 0.0), _mul(d, d[0])))
+    n = _cross(d, w)
+    v = [_add(p, _add(_mul(w, sw * wide / 2), _mul(n, sn * thick / 2))) for p in (p0, p1) for sn in (-1, 1) for sw in (-1, 1)]
+    out = []
+    for a, b, c, e in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+        out += [(v[a], v[b], v[c], mat, False), (v[a], v[c], v[e], mat, False)]
+    return out
+
+
+def belt():
+    """Flat steps of brass from the feed to the box on the ground, draped: out of the feed, then down."""
+    t = []
+    for i in range(BELT_STEPS):
+        t += _plate(belt_at(i / BELT_STEPS), belt_at((i + 1) / BELT_STEPS), *BELT_STEP[i % 2])
+    return t
+
+
 def tripod_pieces():
-    return {"spread__charge": tripod_spread(), "folded__charge": tripod_folded(), "box__charge": spare_box()}
+    return {"spread__charge": tripod_spread(), "folded__charge": tripod_folded(), "box__charge": spare_box(),
+            "belt__weapon": belt()}
 
 
 # ---------------------------------------------------------------- the tile's layout

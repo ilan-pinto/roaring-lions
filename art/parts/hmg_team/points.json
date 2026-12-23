@@ -92,5 +92,28 @@
       0.265,
       0.0
     ]
+  },
+  "belt": {
+    "about": "in the spread tripod's frame: where the spare box stands under it, and the belt's two ends",
+    "box": [
+      -0.25,
+      0.0,
+      -0.55
+    ],
+    "from": [
+      -0.05,
+      1.42,
+      -0.07
+    ],
+    "to": [
+      -0.25,
+      0.24,
+      -0.55
+    ],
+    "hold": [
+      -0.2162,
+      0.8741,
+      -0.5307
+    ]
   }
 }

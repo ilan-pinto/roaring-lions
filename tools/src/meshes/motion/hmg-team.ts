@@ -3,8 +3,9 @@
  * file `tools/units/hmg_team_build.py` writes. `down` and `wreck` stay the militia's corpses, moved to where each man
  * stood; `pinned` is the ordinary pass's huddle, built from the new idle after this step.
  *
- *  - Standing, the gunner (`hmg_gun`) holds both spade grips, the gun on its tripod at 1.40 m. The loader (`hmg_load`)
- *    kneels on the gun's left beside the spare box.
+ *  - Standing, the gunner (`hmg_gun`) is braced behind the gun, one foot ahead, holding both spade grips and looking
+ *    along the sights; the gun is on its tripod at 1.40 m. The loader (`hmg_load`) kneels on the gun's left beside the
+ *    spare box, a hand on the belt that runs from the feed down to it.
  *  - Marching, the gunner has the gun on his right shoulder with his right hand on the barrel; the loader has the folded
  *    tripod on his left shoulder, a hand on one leg, and the box hanging from his right hand. The legs are the stride
  *    step's own planted walk.
@@ -20,7 +21,7 @@ import { CREW_GRIP_GAP_M, SHOULDER_REACH_M } from './crew-fire';
 import { shiftNode } from './edit';
 import { moveVertices, rebuildBinds, verifyBinds } from './formation';
 import { handPoint, rotateWorld, twoBoneIK } from './hold';
-import { kneelBody, kneelerOf, writeClip } from './kneel';
+import { footWorld, kneelBody, kneelerOf, legIK, legOf, writeClip } from './kneel';
 import { add, deg, len, qaxis, qconj, qrot, scale, sub, type Q, type V3, type Xf } from './math';
 import { carry, denseTimes, restVertices, Rig, tracksOf, type Pose, type RestVertex } from './rig';
 
@@ -38,6 +39,8 @@ const BARREL_RADIUS_M = 0.064;
 export const CARRY_GUN_PITCH_DEG = 10;
 export const CARRY_TRIPOD_PITCH_DEG = -20;
 export const RECOIL_M = 0.008;
+/** The gunner's brace: hips down and forward, the foot on his own left ahead and the other behind, trunk leaning in. */
+export const STANCE = { drop: 0.055, forward: 0.03, frontFoot: 0.24, rearFoot: -0.16, leanDeg: 14, headDeg: -7 } as const;
 export const SHOT_S = 0.2;
 export const FIRE_S = 1.0;
 export const HMG_FPS = 30;
@@ -46,6 +49,7 @@ interface Points {
   readonly gun: { readonly grip_l: V3; readonly grip_r: V3; readonly barrel_hold: V3 };
   readonly folded: { readonly shoulder: V3; readonly leg_hold: V3 };
   readonly tripod: { readonly socket: V3 };
+  readonly belt: { readonly hold: V3 };
 }
 
 const readPoints = (): Points =>
@@ -98,7 +102,7 @@ function crewOf(doc: Document): Crew {
 }
 
 /** Put a man's hand on `target`, sliding the shoulder up to `SHOULDER_REACH_M` toward it. Returns how far it is left. */
-function reach(c: Crew, pose: Pose, arm: Arm, target: V3): number {
+function reach(c: Crew, pose: Pose, arm: Arm, target: V3, pole: V3 = [-0.4, -1, 0.7 * arm.side]): number {
   const { rig } = c;
   const S = rig.worldOf(arm.upper, pose).t;
   const E = rig.worldOf(arm.fore, pose).t;
@@ -112,12 +116,12 @@ function reach(c: Crew, pose: Pose, arm: Arm, target: V3): number {
     const cur = pose.get(arm.upper)!;
     pose.set(arm.upper, { ...cur, t: add(cur.t, slide) });
   }
-  return twoBoneIK(rig, pose, arm.upper, arm.fore, arm.hand, target, [-0.4, -1, 0.7 * arm.side]);
+  return twoBoneIK(rig, pose, arm.upper, arm.fore, arm.hand, target, pole);
 }
 
 /** As `reach`, refused when the hand is further than `CREW_GRIP_GAP_M` from what it holds. */
-function hold(c: Crew, pose: Pose, arm: Arm, target: V3, what: string): number {
-  const gap = reach(c, pose, arm, target);
+function hold(c: Crew, pose: Pose, arm: Arm, target: V3, what: string, pole?: V3): number {
+  const gap = reach(c, pose, arm, target, pole);
   if (gap > CREW_GRIP_GAP_M) throw new Error(`hmg: ${what} is ${(gap * 1000).toFixed(0)} mm out of reach`);
   return gap;
 }
@@ -132,6 +136,27 @@ function toRest(c: Crew, pose: Pose, man: Man): void {
     // otherwise land a few femtometres under the ground, and the ground gates read that as below it.
     const t: V3 = n.getName() === `${man}_root` ? [rest.t[0], cur.t[1] + 1e-6, rest.t[2]] : [...rest.t];
     pose.set(n, { t, r: [...rest.r] as Q, s: cur.s });
+  }
+}
+
+/**
+ * The brace (the manager, 23 Dec): hips down and a little forward, one foot ahead and one behind, both flat. The man's
+ * legs must already be at rest.
+ */
+function brace(c: Crew, pose: Pose, man: Man): void {
+  const { rig } = c;
+  const pelvis = rig.node(`${man}_pelvis`);
+  const root = rig.worldOf(rig.node(`${man}_root`), pose);
+  const d = qrot(qconj(root.r), [STANCE.forward, -STANCE.drop, 0]);
+  pose.set(pelvis, { ...pose.get(pelvis)!, t: add(pose.get(pelvis)!.t, d) });
+  const z = (s: 'L' | 'R'): number => rig.restWorld.get(rig.node(`${man}_foot_${s}`))!.t[2];
+  const rear = z('L') > z('R') ? 'L' : 'R';
+  for (const s of ['L', 'R'] as const) {
+    const leg = legOf(rig, man, s);
+    const ankle = rig.worldOf(leg.foot, pose).t;
+    const to: V3 = [leg.ankleRest[0] + (s === rear ? STANCE.rearFoot : STANCE.frontFoot), ankle[1] + STANCE.drop, leg.ankleRest[2]];
+    legIK(rig, pose, leg, to, [1, 0, 0]);
+    footWorld(rig, pose, leg, [0, 0, 0, 1]);
   }
 }
 
@@ -157,8 +182,10 @@ function manned(c: Crew, pose: Pose, at: Standing): number {
   const onGun = (p: V3): V3 => add(socket, [p[0] - at.kick, p[1], p[2]]);
 
   toRest(c, pose, 'hmg_gun');
-  lean(c, pose, 'hmg_gun_spine', 8 - at.breath - at.kick * 100);
-  lean(c, pose, 'hmg_gun_head', 4);
+  brace(c, pose, 'hmg_gun');
+  lean(c, pose, 'hmg_gun_spine', STANCE.leanDeg - at.breath - at.kick * 100);
+  // the head comes back up, to look along the gun
+  lean(c, pose, 'hmg_gun_head', STANCE.headDeg);
   const gun = c.arms.hmg_gun;
   const worst = Math.max(
     hold(c, pose, gun.right, onGun(points.gun.grip_r), 'the gunner\'s right grip'),
@@ -170,13 +197,14 @@ function manned(c: Crew, pose: Pose, at: Standing): number {
   lean(c, pose, 'hmg_load_spine', 10 + at.breath);
   rotateWorld(rig, pose, rig.node('hmg_load_head'), qaxis(Y, deg(-20)));
   const load = c.arms.hmg_load;
-  // Both hands rest: the left on the raised knee, the right low beside the box.
+  // The left hand rests on the raised knee; the right, on the gun's side of him, feeds the belt.
   const knee = (s: 'L' | 'R'): V3 => rig.worldOf(rig.node(`hmg_load_shin_${s}`), pose).t;
   const [kl, kr] = [knee('L'), knee('R')];
   const raised = kl[1] > kr[1] ? kl : kr;
   reach(c, pose, load.left, add(raised, [-0.02, 0.07, 0]));
-  reach(c, pose, load.right, add(rig.worldOf(load.right.upper, pose).t, [0.1, -0.38, 0.07]));
-  return worst;
+  const onBelt = add(rig.worldOf(rig.node('prop'), pose).t, points.belt.hold);
+  // that elbow goes well out: turned in, it passes through his own side
+  return Math.max(worst, hold(c, pose, load.right, onBelt, 'the belt', [-0.4, -1, 2.5 * load.right.side]));
 }
 
 /** The world transform that carries a gear joint so that its rest point `from` lands on `to`, turned by `pitchDeg`. */
