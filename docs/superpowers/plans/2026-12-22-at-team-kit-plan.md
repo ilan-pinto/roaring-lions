@@ -487,6 +487,14 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   placement and the observer's 14 mm (the least that leaves none of it in his own head or torso). The glasses, the
   strap and the CLU grips are texel blocks lifted to linear luminance 0.03 (they read 0.006 to 0.009; the floor is
   0.02, charcoal, `rts-art-direction`), and `mesh_spike_atlas.test.ts` holds the floor.
+- **Round 7, the tripod in the carry (23 Dec).** Hinged on the hub, 0.46 m under the bore, the legs stood 27.8
+  degrees off the tube in `idle`, `move`, `moveFire` and `pinned`. A 0.75 m leg on that hinge cannot lie within 5
+  degrees of the tube and have its foot within 0.15 m of the bore, so in the carry the three legs leave the hub and
+  are stowed along the canister's right side (away from his head): parallel to the bore, 0.112 m off it, 35
+  degrees apart, their hinge ends 0.44 m from the rear. They are their own bones moved whole: no new bone, no scale
+  swap, +0 draw calls. The hub stays under the CLU. Gate (g) in `at_team_refit.test.ts` holds 5 degrees and 0.15 m.
+  The kneel, fire and death clips are as they were; `kneelIn` and `kneelOut` blend from the carry, so their carry
+  end follows it.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53

@@ -730,3 +730,60 @@ describe("at_team: the gunner's carbine and his launcher stay out of each other 
     });
   }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (g) The tripod in the carry (plan section 6.2: "legs folded along the canister"). Round 6's review: hinged on the hub the
+// three legs stood 28 degrees off the tube in every carry key. They are stowed along it now.
+// Falsified, run: on 0609434d0's bytes the four carry rows are red (27.8 degrees, leg b, in each).
+// ---------------------------------------------------------------------------------------------------------------------
+/** Each leg's hinge and its folded direction at rest, in the launcher's frame (the file's `rl_at_team.spike.legs`). */
+const LEGS: Record<string, { hinge: V3; folded: V3 }> = {
+  a: { hinge: [0.68, -0.46, -0.17], folded: [0.88569, 0.44667, 0.12667] },
+  b: { hinge: [0.63305, -0.46, -0.20939], folded: [0.88483, 0.44667, 0.13252] },
+  c: { hinge: [0.63305, -0.46, -0.13061], folded: [0.88651, 0.44667, 0.12081] },
+};
+const LEG_LEN_M = 0.75;
+const FOLD_MAX_DEG = 5;
+const FOOT_OFF_MAX_M = 0.15;
+
+function tripodFold(file: string, clip: string): { angle: number; foot: number; instants: number; where: string } {
+  const m = model(file);
+  const { tracks, start, end } = readClip(m.glb, clip);
+  let angle = 0, foot = 0, where = '', n = 0;
+  for (let s = 0; s < SAMPLES; s++) {
+    const t = start + ((end - start) * s) / (SAMPLES - 1);
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
+    const S = mats[m.jointOf('at_fire_spike')];
+    const rear = xf(S, inL([0, 0, 0])), bore = sub(xf(S, inL([1.2, 0, 0])), rear);
+    const bl = len(bore);
+    n++;
+    for (const [k, lg] of Object.entries(LEGS)) {
+      const B = mats[m.jointOf(`at_fire_leg_${k}`)];
+      const h = xf(B, inL(lg.hinge)), f = xf(B, inL(add(lg.hinge, mul(lg.folded, LEG_LEN_M))));
+      const d = sub(f, h);
+      const a = (Math.acos(Math.min(1, Math.abs(dot(d, bore)) / (len(d) * bl))) * 180) / Math.PI;
+      const r = sub(f, rear);
+      const off = len(sub(r, mul(bore, dot(r, bore) / (bl * bl))));
+      if (a > angle) { angle = a; where = `leg ${k} at ${t.toFixed(3)} s`; }
+      foot = Math.max(foot, off);
+    }
+  }
+  return { angle, foot, instants: n, where };
+}
+
+describe('at_team refit (g): in the carry the tripod is folded along the canister', () => {
+  for (const clip of CARRY) {
+    it(`${clip}: each leg within ${FOLD_MAX_DEG} degrees of the bore, its foot within ${FOOT_OFF_MAX_M} m of it`, () => {
+      const r = tripodFold(FILE, clip);
+      expect(r.instants).toBe(SAMPLES);
+      expect(r.angle, `${r.angle.toFixed(1)} degrees (${r.where})`).toBeLessThanOrEqual(FOLD_MAX_DEG);
+      expect(r.foot, `foot ${r.foot.toFixed(3)} m off the bore`).toBeLessThanOrEqual(FOOT_OFF_MAX_M);
+    });
+  }
+  // the legs are not hidden to pass: in the kneel they stand spread, far off the bore
+  it('kneel: the same reading is over both limits (the legs are spread on the ground)', () => {
+    const r = tripodFold(FILE, 'kneel');
+    expect(r.angle).toBeGreaterThan(45);
+    expect(r.foot).toBeGreaterThan(0.3);
+  });
+});

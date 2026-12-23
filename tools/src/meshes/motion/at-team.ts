@@ -80,6 +80,11 @@ export const CARRY_PITCH_DEG = 1.41;
 export const LOAD_LEAN_DEG = 4;
 /** The gunner's lean to the sight, kneeling, degrees forward (a man at an eyepiece, not sighting a carbine). */
 export const SIGHT_LEAN_DEG = 23;
+/** The stowed legs of the carry (`foldLegs`): where their hinge ends lie along the bore from the canister's rear, how far
+ *  their axes lie off the bore (the cap's 83 mm radius and the foot's 26 mm, and 3 mm), and the angle between neighbours. */
+const STOW_X_M = 0.44;
+const STOW_R_M = 0.112;
+const STOW_FAN_DEG = 35;
 /** The tripod's fixed legs, deployed, stand between these off the vertical, degrees: each is spread until its foot is on
  *  the ground. */
 export const DEPLOY_SPREAD_MIN_DEG = 15;
@@ -311,7 +316,25 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const fistsOn = (pose: Pose, on: readonly ('R' | 'L')[]): void => {
     for (const k of ['R', 'L'] as const) atRest(pose, heldB[k], on.includes(k) ? 0 : 1);
   };
-  const foldLegs = (pose: Pose): void => { for (const b of legB.values()) atRest(pose, b); };
+  /** The carry (plan section 6.2, "legs folded along the canister"): each leg lies along the tube on its right side, away
+   *  from his head, its hinge end STOW_X_M from the canister's rear and its axis STOW_R_M off the bore, the three
+   *  STOW_FAN_DEG apart about the bore. Hinged on the hub, 0.46 m under the bore, a 0.75 m leg cannot both lie within 5
+   *  degrees of the tube and bring its foot within 0.15 m of the bore (it stood 28 degrees off, round 6 review), so in the
+   *  carry the legs are off the hub and stowed: their own bones, moved whole (no new bone, no scale swap, +0 draw calls).
+   *  Call it after the launcher is placed: a leg's bone is the launcher's child, so its local does not change with it. */
+  const foldLegs = (pose: Pose): void => {
+    const M = modelOf(pose, spikeB, Lrest);
+    legKeys.forEach((k, i) => {
+      const lg = ax.spike.legs[k];
+      const th = deg((i - (legKeys.length - 1) / 2) * STOW_FAN_DEG);
+      const q = qfromToSafe(lg.folded, [1, 0, 0]);
+      // the launcher's frame as the file has it: +X the bore, +Y up, +Z his right
+      const at: V3 = [STOW_X_M, STOW_R_M * Math.sin(th), STOW_R_M * Math.cos(th)];
+      const X: Xf = { t: sub(at, qrot(q, lg.hinge)), r: q, s: 1 };
+      const b = legB.get(k)!;
+      pose.set(b, { ...rig.localFor(b, compose(compose(compose(M, X), invert(Lrest)), rig.restWorld.get(b)!), pose), s: 1 });
+    });
+  };
 
   // ---- per frame helpers (as `mortar-crew.ts`'s) ----------------------------------------------------------------------
   const own = (pose: Pose, m: Man): Xf => {
