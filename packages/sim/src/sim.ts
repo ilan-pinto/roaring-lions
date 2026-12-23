@@ -14,7 +14,7 @@ import { fx, ONE, HALF, FX_MAX, type Fx } from './fixed';
 import { Rng, seedStreams, streamNextU32 } from './rng';
 import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
-import { FlowField, DIR_NONE, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
+import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
 import { assignFormation, type FormationUnit } from './formation';
 import {
   FM_ARRIVE_AMBUSH,
@@ -170,6 +170,8 @@ import {
   SEP_THRU_CLEAR,
   SEP_THRU_HELD,
   SEP_THRU_HOLD,
+  SEP_THRU_HALT_TICKS,
+  SEP_THRU_HALT_TILES_SQ,
   SEP_THRU_TICKS,
   SEP_THRU_TILES_SQ,
   SEP_VALVE_TICKS,
@@ -2380,7 +2382,8 @@ export class Sim {
   private sepThruLive = false;
   /** GH-2990: where a stop of this hull was last refused (0, 0 is "nowhere"; no order writes it). A stop is
    *  refused once in a place: not again until the hull is SEP_THRU_TILES from here (`sepMayRefuse`). While `sepThru`
-   *  is 1..SEP_THRU_TICKS it is also the origin of that halt's distance limit. Hashed with `sepThru`. */
+   *  is 1..SEP_THRU_TICKS it is also the origin of that halt's own, shorter distance limit (`sepHaltFar`). Hashed
+   *  with `sepThru`. */
   private readonly sepThruX: Int32Array;
   private readonly sepThruY: Int32Array;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
@@ -15000,7 +15003,7 @@ export class Sim {
         // A refused halt whose target has gone for now: the count runs on until the hull is clear, so a target
         // that flickers at the edge of range cannot start it again and again.
         if (!this.sepInside(i)) this.sepThru[i] = 0;
-        else this.sepThru[i] = pass >= SEP_THRU_TICKS || this.sepThruFar(i) ? SEP_THRU_HELD : pass + 1;
+        else this.sepThru[i] = pass >= SEP_THRU_HALT_TICKS || this.sepHaltFar(i) ? SEP_THRU_HELD : pass + 1;
       }
       // Getting down, down, or getting up: a man on one knee does not walk.
       // Only a unit that halts to fire ever leaves BRACE_NONE.
@@ -15465,6 +15468,12 @@ export class Sim {
     return false;
   }
 
+  /** GH-2990: whether i is 1.5 tiles (SEP_THRU_HALT_TILES_SQ) or more, in a straight line, from where its halt to
+   *  fire was refused: the short allowance of a refused halt, which is the stop that carries a hull towards its target. */
+  private sepHaltFar(i: number): boolean {
+    return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_HALT_TILES_SQ;
+  }
+
   /** GH-2990: whether i is 5 tiles (SEP_THRU_TILES_SQ) or more, in a straight line, from where a stop of its was last refused. */
   private sepThruFar(i: number): boolean {
     return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_TILES_SQ;
@@ -15486,25 +15495,105 @@ export class Sim {
     return (this.sepThruX[i] | this.sepThruY[i]) === 0 || this.sepThruFar(i);
   }
 
+  /** GH-2990: whether tile (tx, ty) is a one-tile passage in `clip`: open, with a wall (or the map's edge) on both
+   *  sides of it, west and east or north and south. */
+  private sepPassage(clip: Uint8Array, tx: number, ty: number): boolean {
+    const w = this.width;
+    const t = ty * w + tx;
+    if (clip[t] !== 0) return false;
+    if ((tx === 0 || clip[t - 1] !== 0) && (tx === w - 1 || clip[t + 1] !== 0)) return true;
+    return (ty === 0 || clip[t - w] !== 0) && (ty === this.height - 1 || clip[t + w] !== 0);
+  }
+
+  /**
+   * GH-2990: whether hull i, were it at (x, y) heading along the unit vector (ux, uy), has a one-tile passage ahead
+   * of its centre, as far as a tile beyond its nose, and its centre is not in one. A stop the rule puts off is taken
+   * up again on the first clear ground, and beyond a hull parked before a gate that ground is the gate: the vehicle
+   * then fights, or parks, across the only way through (qasr_liwan_4_clearance: the forecourt's people shut in
+   * behind an IFV, and on another seed behind an APC whose nose was in the gate when it wanted to halt). So with a
+   * passage ahead the rule stands aside and the stop is where it was before the rule. A hull whose centre is in a
+   * passage is not held back: on is its way out.
+   * Reads the terrain mask only (a wall to this hull's kind), a quarter tile at a time.
+   */
+  private sepPassageAhead(i: number, x: Fx, y: Fx, ux: Fx, uy: Fx): boolean {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    if (this.sepPassage(clip, x >> 16, y >> 16)) return false;
+    const reach = fx.add(type.sepBound, ONE);
+    for (let d = ONE >> 2; d <= reach; d += ONE >> 2) {
+      const sx = fx.add(x, fx.mul(ux, d));
+      const sy = fx.add(y, fx.mul(uy, d));
+      if (sx < 0 || sy < 0) break;
+      const tx = sx >> 16;
+      const ty = sy >> 16;
+      if (tx >= this.width || ty >= this.height) break;
+      if (this.sepPassage(clip, tx, ty)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether hull i, where it stands, has a one-tile passage ahead ON ITS WAY: the tiles its next steps lead to, as
+   * `stepMovement` will take them. Not along its facing: a hull follows its flow field at once and turns at its
+   * turn rate, so one that has just come round onto a gate's row can point most of a right angle off the way it
+   * is going, and a look along the facing lands on the wall beside the gate (the sixth sim-guard read: such a hull
+   * was still driven into the gate). The way is the field's own next tiles from the tile the hull stands on, as
+   * many as `sepPassageAhead` looks; with no direction of the field's on its tile it makes straight for its goal
+   * (movement's final leg), and the look goes along that line; on its goal's tile it is not leaving the tile. A
+   * hull whose centre is in a passage is not held back. Reads only.
+   */
+  private sepGateAhead(i: number): boolean {
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const type = this.unitTypes[this.typeIdx[i]];
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    const w = this.width;
+    let tx = px >> 16;
+    let ty = py >> 16;
+    if (this.sepPassage(clip, tx, ty)) return false;
+    const f = this.fieldRef[i];
+    if (f >= 0 && this.fields[f].dirs[ty * w + tx] !== DIR_NONE) {
+      const dirs = this.fields[f].dirs;
+      for (let k = (fx.add(type.sepBound, ONE) + 0xffff) >> 16; k > 0; k--) {
+        const d = dirs[ty * w + tx];
+        if (d === DIR_NONE) return false;
+        tx += DIR_DX[d];
+        ty += DIR_DY[d];
+        if (tx < 0 || ty < 0 || tx >= w || ty >= this.height) return false;
+        if (this.sepPassage(clip, tx, ty)) return true;
+      }
+      return false;
+    }
+    if (tx === this.goalX[i] >> 16 && ty === this.goalY[i] >> 16) return false;
+    const dx = fx.clamp(fx.sub(this.goalX[i], px), -3 * ONE, 3 * ONE);
+    const dy = fx.clamp(fx.sub(this.goalY[i], py), -3 * ONE, 3 * ONE);
+    const dist = fx.sqrt(fx.add(fx.mul(dx, dx), fx.mul(dy, dy)));
+    if (dist === 0) return false;
+    return this.sepPassageAhead(i, px, py, fx.div(dx, dist), fx.div(dy, dist));
+  }
+
   /**
    * GH-2990, site B: whether the halt to fire that attack-mover i would begin or keep this tick is refused. A halt
    * already accepted is kept (never revoked). A halt that would begin inside a standing hull is refused, and counted,
-   * until the hull is clear, SEP_THRU_TICKS have gone or it is SEP_THRU_TILES from where it was first refused,
-   * whichever comes first; then it is accepted where the hull stands. (A pinned unit holds no target, so none
-   * reaches here.)
+   * until the hull is clear, SEP_THRU_HALT_TICKS have gone (2 s), it is 1.5 tiles (SEP_THRU_HALT_TILES_SQ) from
+   * where it was first refused or a one-tile passage lies ahead of it (`sepGateAhead`), whichever comes first; then
+   * it is accepted where the hull stands. The halt has shorter limits than the end of a leg because it is the stop
+   * that carries a hull on towards its target. (A pinned unit holds no target, so none reaches here.)
    */
   private sepHaltRefused(i: number): boolean {
     if (!this.sepIsHull(i)) return false;
     const p = this.sepThru[i];
+    // A stop is not carried into a one-tile passage: with one ahead the halt is accepted where the hull stands, as
+    // before the rule (`sepGateAhead`, asked last: only of a hull that would otherwise be refused).
     if (p === 0) {
-      if (!this.sepMayRefuse(i) || !this.sepInside(i)) {
+      if (!this.sepMayRefuse(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
         this.sepThru[i] = SEP_THRU_HELD;
         return false;
       }
       this.sepThruX[i] = this.posX[i];
       this.sepThruY[i] = this.posY[i];
       this.sepThruLive = true;
-    } else if (p >= SEP_THRU_TICKS || this.sepThruFar(i) || !this.sepInside(i)) {
+    } else if (p >= SEP_THRU_HALT_TICKS || this.sepHaltFar(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
       this.sepThru[i] = SEP_THRU_HELD;
       return false;
     }
@@ -15593,8 +15682,10 @@ export class Sim {
     const tileX = px >> 16;
     const tileY = py >> 16;
     const step = this.baseStep(i);
-    const mx = fx.mul(fx.cos(this.facing[i]), step);
-    const my = fx.mul(fx.sin(this.facing[i]), step);
+    const ux = fx.cos(this.facing[i]);
+    const uy = fx.sin(this.facing[i]);
+    const mx = fx.mul(ux, step);
+    const my = fx.mul(uy, step);
     const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
     const sd = this.side[i];
     for (let k = 0; k < 5; k++) {
@@ -15607,6 +15698,10 @@ export class Sim {
       const cty = cy >> 16;
       if (clip[cty * w + ctx] !== 0 || clip[tileY * w + ctx] !== 0 || clip[cty * w + tileX] !== 0) continue;
       if (tight && sd <= 1 && region[cty * w + ctx] !== sd) continue;
+      // Not into a one-tile passage: clear to one side of it, or end where it stands. The step's own tile is asked
+      // as well as the look ahead, whose first sample is a quarter tile out: a shorter step can cut the gate's corner.
+      if (!this.sepPassage(clip, tileX, tileY) && this.sepPassage(clip, ctx, cty)) continue;
+      if (this.sepPassageAhead(i, px, py, fx.sub(fx.mul(ux, c), fx.mul(uy, sn)), fx.add(fx.mul(ux, sn), fx.mul(uy, c)))) continue;
       if (this.sepBlockedBy(i, px, py, cx, cy) >= 0) continue;
       this.displaced[i] = 1;
       this.turnToward(i, fx.atan2(fx.sub(cy, py), fx.sub(cx, px)));
