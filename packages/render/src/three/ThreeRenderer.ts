@@ -16802,12 +16802,12 @@ export class ThreeRenderer implements Renderer {
       // GH-2846: a unit under an officer's command wears the same ring at a SELECTED ring's weight (0.95, 2.5 px) and its own
       // 1x size, so it is told from a selected one (x1.25). It goes in the selected rings' batch, so the most it can
       // add is that batch's one draw call when nothing is selected. Amber is
-      // the neutral team slot, which is the HUD's --warn in every colour-vision set (the lead, 4 Oct 2026).
+      // `team.neutral`, the HUD's --warn in every colour-vision set (the lead, 4 Oct 2026); the third team slot is the civilians'.
       if (!selected && inside < 0 && !woundRung) {
         const cmd = isOwnSide(side, this.viewer) ? this.commandRings?.get(i) : undefined;
         const lifted =
           cmd !== undefined &&
-          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[cmd === 'noSight' ? 2 : colorSlot(side, this.viewer)], 0, false, cmd === 'lifted' ? this.teamRingGain : 1);
+          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, cmd === 'noSight' ? this.overlayColor('team.neutral') : this.opts.teamColors[colorSlot(side, this.viewer)], 0, false, cmd === 'lifted' ? this.teamRingGain : 1);
         if (!lifted) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
       }
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);

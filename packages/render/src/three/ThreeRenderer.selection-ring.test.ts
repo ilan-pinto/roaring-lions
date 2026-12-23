@@ -50,6 +50,8 @@ const TONES: TerrainTones = {
 /** Team and group colours deliberately DISJOINT, so a ring coloured from the
  *  wrong one cannot pass by coincidence. */
 const TEAM: [string, string, string] = ['#2F6FD9', '#C8402A', '#8E9491'];
+/** `team.neutral` in data/palette.json, a literal on purpose: the third team slot is the civilians' pale stone. */
+const AMBER = '#E8C33A';
 const GROUP = ['#B8FF5A', '#6FE0FF', '#FFCE5A', '#3A3C33', '#E6D8BE', '#4E5433', '#8E9491', '#F2E8D5', '#6E7449'];
 
 function makeOpts(): RendererOptions {
@@ -327,12 +329,12 @@ describe('command rings (GH-2846)', () => {
     expect(w.teamKeys()).toEqual([w.b]);
     expect(w.ellipse).not.toHaveBeenCalled();
   });
-  it('a gun he cannot see for wears the amber (the neutral slot, the HUD\'s --warn), never the hostile red', () => {
+  it('a gun he cannot see for wears the amber, `team.neutral` as the HUD\'s --warn does, never the pale third slot the civilians wear (VR-04)', () => {
     const w = withTeam();
     w.renderer.commandRings = new Map([[w.b, 'noSight']]);
     w.frame();
     expect(w.keys).toEqual([w.b]);
-    expect(w.pushed[0].color).toEqual(cachedHexToLinear(TEAM[2]));
+    expect(w.pushed[0].color).toEqual(cachedHexToLinear(AMBER));
   });
   it('at dusk a lifted ring takes the faint ring\'s own gain, so it still rises above it; the amber does not', () => {
     const w = withTeam();
@@ -340,7 +342,7 @@ describe('command rings (GH-2846)', () => {
     w.renderer.commandRings = new Map([[w.a, 'lifted'], [w.b, 'noSight']]);
     w.frame();
     expect([...w.pushed[0].color]).toEqual(cachedHexToLinear(TEAM[0]).map((v) => v * 1.8));
-    expect(w.pushed[1].color).toEqual(cachedHexToLinear(TEAM[2]));
+    expect(w.pushed[1].color).toEqual(cachedHexToLinear(AMBER));
     // A selected ring is as it was.
     w.renderer.commandRings = null;
     w.renderer.selection = [w.a];
@@ -354,7 +356,7 @@ describe('command rings (GH-2846)', () => {
     w.renderer.selection = [w.a];
     w.renderer.commandRings = new Map([[w.b, 'noSight']]);
     w.frame();
-    expect(w.pushed.map((p) => [...p.color])).toEqual([cachedHexToLinear(TEAM[0]).map((v) => v * 1.8), [...cachedHexToLinear(TEAM[2])]]);
+    expect(w.pushed.map((p) => [...p.color])).toEqual([cachedHexToLinear(TEAM[0]).map((v) => v * 1.8), [...cachedHexToLinear(AMBER)]]);
   });
   it('a selected unit keeps its selected ring, one in a building gets none, and nobody is lifted without an officer', () => {
     const w = withTeam();
