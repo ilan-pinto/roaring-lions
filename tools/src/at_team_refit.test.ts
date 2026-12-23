@@ -424,6 +424,11 @@ describe('at_team refit (b): nothing of the launcher in a hand or a forearm, no 
       expect(r.samples).toBeGreaterThan(5000);
       expect(r.worst, r.where).toBe(0);
     });
+  }
+  // each carbine against its own man's torso in EVERY clip, the transitions read through and the deaths too (round 5:
+  // read on the held clips and the transitions' ends alone, `down` hid 51 of the observer's and the gunner's passed
+  // through his chest mid-way, 7)
+  for (const clip of ALL) {
     for (const p of ['at_fire', 'at_spot'] as const) {
       it(`${clip}: no sample of ${p}'s carbine inside his own torso`, () => {
         const r = insideCount(FILE, clip, [`${p}_weapon`], torsoOf(p));

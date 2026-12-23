@@ -1622,6 +1622,8 @@ def _strip_gun_cloth(ob, prefix, image):
 HAND_SPIKE_EDGE_M, HAND_SPIKE_SLENDER, HAND_SPIKE_REACH = 0.025, 8.0, 0.9
 #: ...and any face of a hand that reaches further than this from the hand's centre on the WRIST's side: the glove's cuff.
 HAND_CUFF_REACH_M = 0.075
+#: ...and, with the cuffs, any that reaches further than this on the FINGERS' side: the last needle (round 5).
+HAND_TIP_REACH_M = 0.09
 
 
 def _drop_hand_spikes(ob, prefix, J, slot, cuffs=True):
@@ -1638,7 +1640,7 @@ def _drop_hand_spikes(ob, prefix, J, slot, cuffs=True):
     me = ob.data
     bm = bmesh.new(); bm.from_mesh(me)
     dl = bm.verts.layers.deform.verify()
-    doomed, notes, cuff = [], [], 0
+    doomed, notes, cuff, tips = [], [], 0, 0
     for side in ("L", "R"):
         sd = RIG_SIDE[side]
         wrist = Vector(J["wrist"][side]) + slot
@@ -1660,12 +1662,16 @@ def _drop_hand_spikes(ob, prefix, J, slot, cuffs=True):
                 mine.append(f); notes.append(f"{sd} {L * 1000:.0f} mm")
             elif cuffs and any((v.co - c).length > HAND_CUFF_REACH_M and (v.co - c).dot(c - wrist) < 0 for v in f.verts):
                 mine.append(f); cuff += 1
+            elif cuffs and any((v.co - c).length > HAND_TIP_REACH_M and (v.co - c).dot(c - wrist) > 0 for v in f.verts):
+                # (one needle stood out of the observer's near fist past the glasses, seen from 230 degrees alone: with
+                # the faces past 92 mm gone it is gone, with those past 98 mm it stays; the wrist is not touched)
+                mine.append(f); tips += 1
         doomed += mine
     if doomed:
         bmesh.ops.delete(bm, geom=doomed, context="FACES")
         bm.to_mesh(me); me.update()
     bm.free()
-    log(f"{prefix}: {len(doomed)} spikes off the hands ({', '.join(notes)}; {cuff} of the cuffs)")
+    log(f"{prefix}: {len(doomed)} spikes off the hands ({', '.join(notes)}; {cuff} of the cuffs, {tips} of the fingers' tips)")
 
 
 def _drop_islands(ob, prefix, max_faces):

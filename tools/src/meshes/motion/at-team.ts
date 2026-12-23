@@ -1153,6 +1153,34 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     // the kneeling end IS the kneel's first key, whole (its bodies are grounded there, and the tripod stands on that ground)
     const k = name === 'kneelIn' ? poses.length - 1 : 0;
     for (const n of nodes) poses[k].set(n, kneelPoses[0].get(n) ?? rig.rest.get(n)!);
+    // between its two swings a carbine passed through its man's chest (round 5: 7 samples of the gunner's, mid-way): it
+    // stands off along his forward by a bump that is nothing at both ends, the least (10 mm steps) that leaves no sample
+    // of it in his torso at any key, nor of the gunner's in his launcher
+    for (const m of men.values()) {
+      const us = times.map((t) => (t - t0) / (t1 - t0));
+      const base = poses.map((pz) => rig.worldOf(m.weapon, pz));
+      const inAt = (i: number, d: number): number => {
+        const pz = poses[i];
+        const f = qrot(qmul(rig.worldOf(m.spine, pz).r, qconj(rig.restWorld.get(m.spine)!.r)), [1, 0, 0]);
+        const W: Xf = { t: add(base[i].t, scale(f, d * Math.sin(Math.PI * us[i]))), r: base[i].r, s: base[i].s };
+        return carbineInside(torsoSoup(pz, m), m, W) + (m === mG ? carbineInside(launcherSoup(pz), m, W) : 0);
+      };
+      let D = 0, left = Infinity;
+      for (let d = 0; d <= 0.3 + 1e-9; d += 0.01) {
+        let n = 0;
+        for (let i = 1; i < poses.length - 1; i++) n += inAt(i, d);
+        if (n < left) { left = n; D = d; }
+        if (n === 0) break;
+      }
+      if (D > 0) {
+        for (let i = 1; i < poses.length - 1; i++) {
+          const pz = poses[i];
+          const f = qrot(qmul(rig.worldOf(m.spine, pz).r, qconj(rig.restWorld.get(m.spine)!.r)), [1, 0, 0]);
+          pz.set(m.weapon, rig.localFor(m.weapon, { t: add(base[i].t, scale(f, D * Math.sin(Math.PI * us[i]))), r: base[i].r, s: base[i].s }, pz));
+        }
+        swingNotes.push(`${name} ${m.p} stood ${Math.round(D * 1000)} mm off mid-way${left ? `, ${left} samples still in` : ''}`);
+      }
+    }
     return { times: times.map((t) => t - t0), poses, nodes };
   };
   const tIn = transition('kneelIn');
@@ -1215,24 +1243,25 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       writeTrack(doc, a, b, 'scale', [d0, d1], [1, 1, 1, 1, 1, 1]);
     }
   }
-  // ...and the gunner's carbine, which the fall keys as a rifleman drops it, is shifted clear of the launcher that now lies
-  // where it fell (round 4: 98 of its vertices stood in the launcher in `fall`, 123 in `down`, and `down` is seen in
-  // play). One shift for the three clips, in his spine's frame, the least that leaves no sample of either inside the
-  // other at any key read, no more of the carbine in his own torso than the fall had, and none of it lower than it was.
-  {
+  // ...and each man's carbine, which the fall keys as a rifleman drops it. The gunner's is shifted clear of the launcher
+  // that now lies where it fell (round 4: 98 of its vertices stood in the launcher in `fall`, 123 in `down`, and `down`
+  // is seen in play), and both out of their own man's torso (round 5: 51 of the observer's in `down`). One shift a man
+  // for the three clips, in his spine's frame, the least that leaves no sample of the carbine in his torso at any key
+  // read, nor of the gunner's and the launcher inside each other, and none of it lower than it was.
+  for (const mD of [mG, mS]) {
     const deaths = root.listAnimations().filter((a) => !built.has(a.getName()));
-    const gunTris = tris.filter((t) => t.every((i) => verts[i].joint === mG.weapon && verts[i].role === 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const gunTris = tris.filter((t) => t.every((i) => verts[i].joint === mD.weapon && verts[i].role === 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const isLauncher = new Set<Node>([spikeB, ...legB.values(), heldB.R, heldB.L]);
     const lIdx = verts.map((v, i) => (isLauncher.has(v.joint) ? i : -1)).filter((i) => i >= 0);
-    const toRest = invert(rig.restWorld.get(mG.weapon)!);
+    const toRest = invert(rig.restWorld.get(mD.weapon)!);
     interface Key { a: (typeof deaths)[number]; t: number; pose: Pose; W0: Xf; sR: Q }
     const keys: Key[] = [];
     for (const a of deaths) {
       const tr = tracksOf(a);
-      const times = [...new Set([...(tr.get(`${mG.weapon.getName()}.translation`)?.times ?? []), ...(tr.get(`${mG.weapon.getName()}.rotation`)?.times ?? [])])].sort((x, y) => x - y);
+      const times = [...new Set([...(tr.get(`${mD.weapon.getName()}.translation`)?.times ?? []), ...(tr.get(`${mD.weapon.getName()}.rotation`)?.times ?? [])])].sort((x, y) => x - y);
       for (const t of times) {
         const pose = rig.sample(tr, t);
-        keys.push({ a, t, pose, W0: rig.worldOf(mG.weapon, pose), sR: rig.worldOf(mG.spine, pose).r });
+        keys.push({ a, t, pose, W0: rig.worldOf(mD.weapon, pose), sR: rig.worldOf(mD.spine, pose).r });
       }
     }
     const stepK = Math.max(1, Math.floor(keys.length / 14));
@@ -1240,25 +1269,26 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const lowOf = (W: Xf): number => {
       const to = compose(W, toRest);
       let lo = Infinity;
-      for (const q of gunSamples.get(mG.p)!) lo = Math.min(lo, apply(to, q)[1]);
+      for (const q of gunSamples.get(mD.p)!) lo = Math.min(lo, apply(to, q)[1]);
       return lo;
     };
     const evals = read.map((k) => {
-      const lsoup = launcherSoup(k.pose), tsoup = torsoSoup(k.pose, mG);
+      const lsoup = launcherSoup(k.pose), tsoup = torsoSoup(k.pose, mD);
       const cache = new Map<Node, Xf>();
       const lpts = lIdx.map((i) => carry(rig, (n: Node) => rig.worldOf(n, k.pose, cache), verts[i].joint, verts[i].p));
-      const torso0 = carbineInside(tsoup, mG, k.W0), low0 = lowOf(k.W0);
+      const low0 = lowOf(k.W0);
       const at = (off: V3): Xf => ({ t: add(k.W0.t, qrot(k.sR, off)), r: k.W0.r, s: k.W0.s });
       return {
         k, at,
         cost: (off: V3): number => {
           const W = at(off);
           if (lowOf(W) < Math.min(low0, 0) - 1e-3) return Infinity;
-          if (carbineInside(tsoup, mG, W) > torso0) return Infinity;
-          let n = carbineInside(lsoup, mG, W);
+          let n = carbineInside(tsoup, mD, W);
+          if (mD !== mG) return n;
+          n += carbineInside(lsoup, mD, W);
           if (n === 0) {
             const trial: Pose = new Map(k.pose);
-            trial.set(mG.weapon, rig.localFor(mG.weapon, W, trial));
+            trial.set(mD.weapon, rig.localFor(mD.weapon, W, trial));
             const gs = soupOf(trial, gunTris).soup;
             for (const q of lpts) if (windingInside(q[0], q[1], q[2], gs)) n++;
           }
@@ -1280,15 +1310,15 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       if (worst < best) { best = worst; pick = off; }
       if (best === 0) break;
     }
-    if (!Number.isFinite(best)) throw new Error(`${id}: no shift of the gunner's carbine in the death clips is admissible`);
+    if (!Number.isFinite(best)) throw new Error(`${id}: no shift of ${mD.p}'s carbine in the death clips is admissible`);
     for (const a of deaths) {
       const mine = keys.filter((k) => k.a === a);
-      const local = mine.map((k) => rig.localFor(mG.weapon, { t: add(k.W0.t, qrot(k.sR, pick)), r: k.W0.r, s: k.W0.s }, k.pose));
-      writeTrack(doc, a, mG.weapon, 'translation', mine.map((k) => k.t), local.flatMap((x) => [...x.t]));
-      writeTrack(doc, a, mG.weapon, 'rotation', mine.map((k) => k.t), local.flatMap((x) => [...x.r]));
+      const local = mine.map((k) => rig.localFor(mD.weapon, { t: add(k.W0.t, qrot(k.sR, pick)), r: k.W0.r, s: k.W0.s }, k.pose));
+      writeTrack(doc, a, mD.weapon, 'translation', mine.map((k) => k.t), local.flatMap((x) => [...x.t]));
+      writeTrack(doc, a, mD.weapon, 'rotation', mine.map((k) => k.t), local.flatMap((x) => [...x.r]));
     }
-    lines.push(`at_team death clips (${deaths.map((a) => a.getName()).join(', ')}): the gunner's carbine shifted (${pick.map((x) => Math.round(x * 1000)).join(', ')}) mm in his spine's frame, ` +
-      `${keys.length} keys; samples of it and the launcher inside each other, worst key read: ${before} before, ${best} after`);
+    lines.push(`at_team death clips (${deaths.map((a) => a.getName()).join(', ')}): ${mD.p}'s carbine shifted (${pick.map((x) => Math.round(x * 1000)).join(', ')}) mm in his spine's frame, ` +
+      `${keys.length} keys; samples of it in his torso (and, the gunner's, of it and the launcher inside each other), worst key read: ${before} before, ${best} after`);
   }
   return lines;
 }

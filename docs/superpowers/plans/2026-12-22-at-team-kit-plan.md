@@ -465,6 +465,13 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   and the observer's glove cuffs (12 faces reaching 75 mm back from the hand's centre) are dropped: the cuffs were
   the spikes at the far end of his glasses. The gunner keeps his cuffs: the same cut takes a vertex of his right
   wrist's seam, which gate (c) counts.
+- **Round 5, as built (23 Dec).** Gate (b) reads each carbine against its own man's torso in every clip, 13
+  samples a clip: on round 4's bytes `down` had 51 samples of the observer's carbine in his own torso, and the
+  gunner's passed through his chest mid-way through `kneelIn` and `kneelOut` (7 each). Each man's carbine now
+  takes one shift for the three death clips (gunner (50, 100, 0) mm, observer (50, 50, -50) mm, in the spine's
+  frame), and the gunner's stands 10 mm off along his forward mid-transition. The last needle at the glasses was on
+  the fingers' side of the observer's near fist: its faces reaching past 90 mm from the hand's centre are dropped
+  (8), with the wrist untouched.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
