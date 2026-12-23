@@ -36,12 +36,15 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
   inf_squad: {
     kit: true,
     seamScraps: 168,
+    // At 80 mm the left man's rifle still read as a bar held out to the next man, from the usual side.
+    pictureRoomM: 0.15,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
   },
   sarim_rifles: {
     kit: false,
     seamScraps: 0,
+    pictureRoomM: 0.08,
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
   },

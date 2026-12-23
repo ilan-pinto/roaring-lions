@@ -1386,12 +1386,17 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
   lets go before the held rifle would be buried.
 - **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.52 / 1.60 s of 2.38, an end of the rifle at the ground), and
-  the rifle lies 0.26 to 0.42 m from there. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward 4.6 m/s
+  the rifle lies 0.38 to 0.51 m from there. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward 4.6 m/s
   cut to nothing, the rifle hung at head height and drifted 1.1 m, and it read as a throw. Between 0.94 and 1.35 s it falls
   through his own head and arms.
 - **What a dropped rifle crosses.** It is excused 0.1 s to leave the trunk and legs and 0.2 s to leave the hands and forearms it
   was drawn inside; after that it crosses no triangle of any man, at every key and midpoint.
 
+- **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
+  men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
+  every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.
+  At 80 mm the Rifle Squad's left man still held out his bar, so that team asks 150; the Sarim rifles lie along their own men
+  and keep 80.
 - **168 faces of sleeve come off the Rifle Squad's rifles** (`motion/seam-scraps.ts`, 15 / 80 / 73 a man, before the fall is
   solved). The bought sculpt was cut in two along the seam between rifle and man, and the faces on the seam went to both sides
   (`_split_roles`); in his hands the rifle's copy lies on the man's, on the ground it was a shred of cloth hanging off a rifle.

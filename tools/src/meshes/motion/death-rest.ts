@@ -29,6 +29,9 @@ export interface RestTeam {
   readonly figures: readonly RestFigure[];
   /** Each fall, and the corpse clip that is its last frame. */
   readonly clips: readonly (readonly [fall: string, corpse: string])[];
+  /** Seen from any corner of the camera, a dropped rifle keeps this far from every other man's hand in the picture (m): nearer,
+   *  and it reads as a bar between the two men, though a metre of ground may lie between them. */
+  readonly pictureRoomM: number;
 }
 
 /** The keys up to here are left exactly as they are (s). */
@@ -57,6 +60,8 @@ const LEAVES_AT: readonly [number, number] = [-6, 0.8];
 const BARREL_M = 0.06;
 /** Two rifles whose muzzles point within this of each other look like one rifle printed twice (degrees). */
 const ALIKE_DEG = 30;
+/** No other man's hand lies ahead of its muzzle, within the rifle's own length and this far to either side (degrees). */
+const POINTS_AT_DEG = 40;
 /** Room kept between the lying rifle's outline and anything of a man lower than it (m). */
 const LIE_ROOM_M = 0.02;
 
@@ -288,7 +293,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     team.figures.map(({ prefix }) => {
       const both = new Set(['hand_L', 'hand_R'].map((b) => `${prefix}_${b}`));
       const all = mesh.pieces.filter((p) => p.man === prefix && !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => both.has(mesh.dominant[v].getName())));
-      const seen = all.length > 0 ? all : team.figures.filter((f) => f.prefix === prefix).flatMap((f) => handVerts(rig, mesh, prefix, f.fireBone));
+      const seen = all.length > 0 ? all : ['forearm_L', 'forearm_R'].flatMap((b) => handVerts(rig, mesh, prefix, b));
       return [prefix, thin(seen.map((v): V3 => [endPos[v * 3], endPos[v * 3 + 1], endPos[v * 3 + 2]]))] as const;
     })
   );
@@ -387,7 +392,14 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     let tried = 0;
     let best: { lie: Lie; path: Xf[]; land: number } | null = null;
     const failed: Lie[] = [];
+    const reach = body.map((p) => dot(sub(p, axes.com), axes.long));
+    const [butt, muzzleEnd] = [Math.min(...reach), Math.max(...reach)];
+    const reachesFor = (lie: Lie): boolean => {
+      const ahead = qrot(lie.rot, axes.long);
+      return reachesForHand(thin(body.map((p) => add(qrot(lie.rot, sub(p, axes.com)), lie.com))), add(lie.com, scale(ahead, muzzleEnd)), ahead, muzzleEnd - butt, others, team.pictureRoomM);
+    };
     for (const lie of lies) {
+      if (reachesFor(lie)) continue;
       // A lie next to one that crossed him, let go at the same moment, would cross him too.
       if (failed.some((f) => f.go === lie.go && Math.abs(dot4(f.rot, lie.rot)) > 0.98 && Math.hypot(f.com[0] - lie.com[0], f.com[2] - lie.com[2]) < 0.12)) continue;
       if (tried++ > MAX_TRIES) break;
@@ -482,6 +494,30 @@ function keyed(doc: Document, anim: Animation, tr: Track, fine: readonly number[
     prev = v;
   });
   writeTrack(doc, anim, tr.node, tr.path, times, values);
+}
+
+/** The camera's elevation, and where its picture's right and up lie on the ground from each of the four corners. */
+const ELEVATION = Math.PI / 6;
+const CORNERS = [45, 135, 225, 315].map((deg) => {
+  const a = (deg * Math.PI) / 180;
+  const right: V3 = [-Math.sin(a), 0, Math.cos(a)];
+  const up: V3 = [-Math.sin(ELEVATION) * Math.cos(a), Math.cos(ELEVATION), -Math.sin(ELEVATION) * Math.sin(a)];
+  return (p: V3): readonly [number, number] => [dot(p, right), dot(p, up)];
+});
+
+/** Whether a lying rifle seems to reach for a hand: it comes within `room` of one in the picture, from any corner, or
+ *  one lies ahead of its muzzle within its own length. */
+export function reachesForHand(rifle: readonly V3[], muzzle: V3, ahead: V3, length: number, hands: readonly V3[], room: number): boolean {
+  const along = Math.hypot(ahead[0], ahead[2]);
+  for (const h of hands) {
+    const [x, z] = [h[0] - muzzle[0], h[2] - muzzle[2]];
+    const far = Math.hypot(x, z);
+    if (far < length && (x * ahead[0] + z * ahead[2]) / (far * along) > Math.cos((POINTS_AT_DEG * Math.PI) / 180)) return true;
+  }
+  return CORNERS.some((see) => {
+    const flat = hands.map(see);
+    return rifle.some((p) => { const [x, y] = see(p); return flat.some((h) => Math.hypot(h[0] - x, h[1] - y) < room); });
+  });
 }
 
 const dot4 = (a: Q, b: Q): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];

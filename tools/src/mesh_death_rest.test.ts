@@ -19,9 +19,15 @@ const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', falls: [['fall', 'wreck', 0]] },
-  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, falls: [['fall', 'wreck', 0]] },
+  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
+
+/** The camera looks down at 30 degrees from one of four corners. In its picture a dropped rifle keeps `room` (`DEAD`) from every
+ *  hand of another man, and no such hand lies ahead of the muzzle, within the rifle's own length and this far to either side
+ *  (degrees): either way it read as a bar held out to the next man. */
+const POINTS_AT_DEG = 40;
+const CORNERS_DEG = [45, 135, 225, 315];
 
 /** The ragdoll takes its start from the clip at 0.20 s: nothing may be let go before this. */
 const EARLIEST_LET_GO_S = 0.3;
@@ -183,6 +189,37 @@ for (const team of DEAD) {
           for (const other of team.men) {
             if (other === man) continue;
             for (const hand of [team.hand, team.support]) expect.soft(to(other, hand), `${man}'s rifle lies nearer ${other}'s ${hand} (his own: ${gap.toFixed(3)} m)`).toBeGreaterThan(gap);
+          }
+          // The rifle's line on the ground, and its two ends: the muzzle is the end he holds out from his grip when he fires.
+          const firing = mesh.positions(rig.sample(tracks('fire'), 0));
+          const from = (v: number): V3 => [firing[v * 3], firing[v * 3 + 1], firing[v * 3 + 2]];
+          const grip = handVerts(rig, mesh, man, team.hand).map(from).reduce((a, h, _, l) => [a[0] + h[0] / l.length, a[1] + h[1] / l.length, a[2] + h[2] / l.length] as V3, [0, 0, 0] as V3);
+          const tip = at(Array.from(new Set(weapon.flatMap((p) => Array.from(p.verts)))).reduce((a, v) => (len(sub(from(v), grip)) > len(sub(from(a), grip)) ? v : a)));
+          const mid = gun.reduce((a, g) => [a[0] + g[0] / gun.length, a[1] + g[1] / gun.length, a[2] + g[2] / gun.length] as V3, [0, 0, 0] as V3);
+          const [xx, xz, zz] = gun.reduce(([a, b, c], g) => { const x = g[0] - mid[0], z = g[2] - mid[2]; return [a + x * x, b + x * z, c + z * z]; }, [0, 0, 0]);
+          const heading = Math.atan2(2 * xz, xx - zz) / 2;
+          const along = gun.map((g) => (g[0] - mid[0]) * Math.cos(heading) + (g[2] - mid[2]) * Math.sin(heading));
+          const [lo, hi] = [Math.min(...along), Math.max(...along)];
+          const [muzzleAt, points] = (tip[0] - mid[0]) * Math.cos(heading) + (tip[2] - mid[2]) * Math.sin(heading) > 0 ? [hi, heading] : [lo, heading + Math.PI];
+          const muzzle = [mid[0] + muzzleAt * Math.cos(heading), mid[2] + muzzleAt * Math.sin(heading)];
+          expect(hi - lo, `${man}: his rifle's length, m`).toBeGreaterThan(0.7);
+          for (const other of team.men) {
+            if (other === man) continue;
+            for (const side of [team.hand, team.support]) {
+              const hand = handVerts(rig, mesh, other, side).map(at);
+              for (const deg of CORNERS_DEG) {
+                const c = (deg * Math.PI) / 180;
+                const seen = (p: V3): readonly [number, number] => [p[2] * Math.cos(c) - p[0] * Math.sin(c), p[1] * Math.cos(Math.PI / 6) - (p[0] * Math.cos(c) + p[2] * Math.sin(c)) * Math.sin(Math.PI / 6)];
+                const flat = hand.map(seen);
+                const room = Math.min(...gun.map(seen).map(([x, y]) => Math.min(...flat.map((h) => Math.hypot(h[0] - x, h[1] - y)))));
+                expect.soft(room, `${man}'s rifle to ${other}'s ${side} in the picture from ${deg} degrees, m`).toBeGreaterThan(team.room);
+              }
+              const off = Math.min(...hand.filter((h) => Math.hypot(h[0] - muzzle[0], h[2] - muzzle[1]) < hi - lo).map((h) => {
+                const turn = Math.atan2(h[2] - muzzle[1], h[0] - muzzle[0]) - points;
+                return (Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) * 180) / Math.PI;
+              }));
+              expect.soft(off, `${man}'s rifle points at ${other}'s ${side}, degrees off`).toBeGreaterThan(POINTS_AT_DEG);
+            }
           }
           expect.soft(openFromAbove(weapon.flatMap((p) => Array.from(p.tris, at))), `${man}: his rifle lies open side up`).toBeLessThan(OPEN_MAX);
           expect.soft(gap, `${man}: his hand to the rifle, m`).toBeLessThan(HAND_GAP_MAX_M);
