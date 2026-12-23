@@ -211,10 +211,13 @@ the STANDING pose (§6.2), not the kneel a halted team shows in play. So the gat
 | `recon_zikit` | a whip on a back | three men |
 | `atgm_cell`, `mortar_crew`, `hmg_team` (the issue's) | Sarim two-man teams | kneelers with a post, a tube or a tripod gun |
 
-Nothing was rendered, so no IoU is known, and the pair with `militia_cell` is a real risk: the kit adds little area.
-**If a pair is over 0.88 the levers are, in order:** the standing `idle` pose itself (the observer's stance and
-elbows; the radio man turned side-on so the set shows); then the design's tripod scope. Either goes to the lead.
-`IOU_LIMIT` does not move.
+Nothing can measure an IoU before the build, and the pair with `militia_cell` is a real risk: the kit adds little
+area. **It is the builder's risk, so the standing `idle` is authored apart from `militia_cell` from the start**, not
+after a red gate: the observer with his glasses up, elbows out, rifle hung on his chest; **the radio man turned
+side-on to the gate's view, so the set shows in profile behind his back** and his rifle is seen end-on. If a pair
+still reads over 0.88, the builder's levers are that pose (the observer's stance, the radio man's turn, the gap
+between them), inside the tile's footprint. **Only the design's tripod scope goes to the lead**, because the brief
+left it out. `IOU_LIMIT` does not move.
 
 ---
 
@@ -377,7 +380,7 @@ drafts (a `kneelIn` rebuilt on the knee; a `restKneel` renderer rule) are withdr
 | `kneelIn`, `kneelOut` | **From standing, as the runtime needs:** frame 0 is the walk's standing pose, rifle in both hands, glasses on his chest; over the sim's 0.2 s he drops to the knee while the rifle goes to its hang and the glasses rise to his eyes. `kneelOut` is the reverse. **The hand change is authored here, in keys**, so G7 reads every instant of it | the base's own: standing to the firing kneel | `spotter.ts` already carries the glasses between chest and eyes through these two clips [S] |
 | `move`, `moveFire` | The base's gait at this team's stride, a jog (§6.3); rifle in both hands; glasses on his chest; lean + 2 degrees | The same; lean **+ 5 degrees** under the set; the whip sways | photo 7; `infantry-movement`: 2 to 11 degrees under load |
 | `pinned` | The kneeling huddle, glasses on his chest, his right fist on the hung rifle's grip | The huddle, rifle in hand. **The whip stays up**: it does not fold | the 7 Oct ruling |
-| `idle` | **Stands**, binoculars at his eyes, rifle hung on his chest (photo 4) | **Stands** behind his shoulder, rifle at the low ready, head 40 degrees to the flank; the whip's tip about 2.6 m up [E] | see below |
+| `idle` | **Stands**, binoculars at his eyes, elbows out, rifle hung on his chest (photo 4) | **Stands** behind his shoulder, **side-on to the unit's facing so the set shows** (§4.3), rifle at the low ready, head to the flank; the whip's tip about 2.6 m up [E] | see below |
 | `down`, `wreck` | the base's: the living man and his kit hidden, the corpse twin shown | the same | no `fall`: GH-1572 and GH-2961 are not in this slice |
 
 **What `idle` is for.** In play it is what the team shows only when the sim has it halted AND standing, which for an
@@ -401,13 +404,12 @@ glasses up), not as the base's two riflemen. The brief's "one man kneels" is met
 - **G7 reads keyed poses only and does not see a blend.** Both stay unreal, and are listed below.
 - The death clips scale the men out, so they cut, as on the base.
 
-**The muzzle flash does not come from either man's rifle.** `militia_cell` declares no `rl_fire` [M, its scene
-extras], so the renderer draws the shot from the unit's centre plus a barrel length along its facing, at ground
-height (`ThreeRenderer.ts:7812-7824`, the last branch [M]). This team would inherit that. **Proposed:** declare
-`rl_fire.muzzle` at the radio man's rifle muzzle in `kneel`, measured from the exported bytes
-(`units/fire-points.ts` reads it), so the flash and the round start at the one man who is drawn shooting. Whether a
-two-man rifle team may carry `rl_fire` without a side effect elsewhere was not read; if it may not, the flash stays
-where the base's is and that is reported.
+**The muzzle flash does not come from either man's rifle, and this slice leaves it so.** `militia_cell` declares no
+`rl_fire` [M, its scene extras], so the renderer draws the shot from the unit's centre plus a barrel length along
+its facing, at ground height (`ThreeRenderer.ts:7812-7824`, the last branch [M]). This team fires the same way, like
+every other rifle team. `rl_fire` is **not** used: `firePointOnMap` places one point fixed to the unit's centre and
+facing, and with `formation: true` each figure drifts and turns on its own, so the point would not stay on the
+radio man. The gap is every rifle team's; it is proposed as a renderer slice of its own, which the manager files.
 
 **The motion step.** `teams.ts` gains a row, and a new step `motion/observer.ts` built on `motion/spotter.ts`'s
 solver:
@@ -423,7 +425,7 @@ and ground). `obs_spot` gets no recoil row; `rl_figures` gives `recoil: 'rifle'`
 inside the tile's footprint.
 
 **What stays unreal, said plainly:** the data's `carbines` fire at 160 rounds a minute and one rifle is drawn
-firing; the observer never shoulders his rifle; his glasses are blended, not
+firing; the flash and the round start at the unit's centre at ground height, not at his muzzle; the observer never shoulders his rifle; his glasses are blended, not
 authored, between the kneel and the pinned huddle (0.15 s), and out of the standing `idle` his glasses and rifle
 may pass through each other; the kneel and the hand change take the sim's 0.2 s; the whip is rigid
 and does not whip; no handset is lifted to an ear; the observer marks targets with nothing but his glasses; the
@@ -497,7 +499,7 @@ or browser before the lead's approval of these numbers.
    `TEAM_MESH_OWNER`, `TEAM_FIGURES`, `expect_faction` "enemy", `PART_BONE`. `teams.py`: a `TEAMS` entry.
 4. `pnpm motion:meshes -- --id=observer_team` (`motion/observer.ts`). The pass refuses a second run; re-run from
    `--from=<rev>` or `--base=`. **The falsifying mutations of G5, G7 and G10 are made on its output; G9's and G13's on the final bytes, after
-   the gait pass.** It also writes `rl_fire.muzzle` (§6.2).
+   the gait pass.**
 5. `pnpm gait:meshes -- --id=observer_team`.
 6. No `hands:meshes` (the brief; `HANDS_TEAMS` is the Rifle Squad), no `elbow:meshes` (`militia_cell` is not one of
    the 13 grafted teams), no infantry kit (Sarim has no upgrades).
@@ -548,7 +550,7 @@ or browser before the lead's approval of these numbers.
 | Arms | `sarim_rifle` in hand | both rifles kept, 0.887 m; no exemption | "every figure armed" |
 | Posture | "one man kneels" | both kneel whenever halted: the observer with his glasses up, the radio man aiming (question 1). `idle` is a standing pose that play almost never shows | the sim kneels every stopped armed man |
 | Clips | idle, move, fire, moveFire, down, wreck, pinned, the kneel set | the same ten; `kneel` is the rest and the firing pose; `kneelIn` and `kneelOut` start standing and carry the observer's hand change; no renderer change | the runtime draws `kneel` at depth 1 |
-| Who fires | carbines, both men | the radio man, with recoil; the observer observes. The flash moved to his muzzle by `rl_fire` | observers observe; the base's flash is at the unit's centre [M] |
+| Who fires | carbines, both men | the radio man, with recoil; the observer observes. The flash stays at the unit's centre, as on every rifle team | observers observe |
 | Triangles | not stated | about 8,870, cap 9,000 | `militia_cell` 8,046 [M] plus 820 |
 | Joints | not stated | 40 | 38 [M] plus 2 |
 | Atlas | "2K textures" (Q4) | **2560 x 1024**, 13.33 MiB: wider than 2K (GH-2802's is 3072 x 1024) | no free 128 px in B3's atlas [M]; inside the 3072 px class ceiling |
@@ -563,7 +565,7 @@ or browser before the lead's approval of these numbers.
 kneeling; the sim decides that. `kneel` is one clip for rest and for fire, so he has one pose for both.
 
 - *Recommended:* **he aims his rifle**, from the right shoulder, and fires with recoil. The team's fire is then
-  drawn by someone, the flash can start at his muzzle, and the observer is left to observe.
+  drawn by someone, and the observer is left to observe.
 - *The other way:* the handset at his ear in his right hand, rifle across his thigh in his left (photo 5). It reads
   as a radio man at once, but then nobody is drawn firing while the sim fires 160 rounds a minute, and what the
   player sees no longer equals what the sim does.
@@ -618,7 +620,6 @@ high-effort review; disclosure and attribution.
 - Whether the set on his back clears the back of his headwrap and his rifle's butt in the kneel (G7 decides).
 - The binoculars' real size (every figure is an estimate), and the whip's real thickness.
 - The zoom a mission opens at: the pixel sizes are given at zoom 1 and at the maximum, 2.5.
-- Whether a two-man rifle team may declare `rl_fire.muzzle` without a side effect (§6.2).
 - How the 0.15 s blends out of `kneel` and `idle` look; no gate reads a blend.
 - IoU of the standing `idle` against `militia_cell`, the nearest pair.
 - The `game-hands` reading for either man (G13's numbers are estimates).
