@@ -3794,9 +3794,9 @@ export function findGearBones(path: string): GearBone[] {
 
 /**
  * Whether a vertex on this joint is of the man's head, neck or trunk. What gives way or hangs on its own when he dies has a bone of its
- * own that rides the trunk in every living clip (the Rifle Squad's front, the Sarim headcloth; GH-2961), so it is still his trunk: without
+ * own that rides the trunk in every living clip (the Rifle Squad's front, the Sarim headcloth, GH-2961; the engineer's reel, GH-1572), so it is still his trunk: without
  * it the Rifle Squad's belly had a hole, and 6 vertices of a still arm changed sides.
  */
 function isTrunk(joint: string, figure: string): boolean {
-  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|frontscrap|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
+  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|reel|frontscrap|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
 }

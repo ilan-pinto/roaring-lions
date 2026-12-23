@@ -59,7 +59,8 @@ const TEAMS: Readonly<
   // encode 1,555,884 (the same procedure; the committed file at HEAD reads 1,560,088 by it), with the kit 1,635,468: +79,584 bytes,
   // 77.7 KiB of the 80, 2.3 KiB spare. GH-1572 (23 Dec 2026): his fall grew, not his kit: pre-kit 1,555,336 before by the same
   // procedure, 1,654,132 now that he lies flat; the kit costs 80,412, from 79,588: 1.5 KiB spare.
-  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_654_132, growthKiB: 80 },
+  // His reel has a bone and two tracks of its own in the death clips: 1,663,836, the kit 80,412 still.
+  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_663_836, growthKiB: 80 },
   // GH-826 unit "Yahalom" (17 Nov 2026): the Combat Engineers' body, the same v7 set less the back radio (the pack holds its
   // slot) plus the four specialist items (yah_a 6,655 and yah_b 6,910 triangles drawn). Pre-kit encode 1,529,300 since GH-2800
   // (forward fall only, no fallAlt/wreckAlt: the same procedure: the motion and gait passes, then the encode pass's draco()); with the kit 1,606,140: +76,840 bytes, 75.0 KiB
@@ -214,7 +215,8 @@ describe(`${team}: the kit in art/meshes`, () => {
     const source = await plain.read(SOURCE);
     const fittedTo = source.getRoot().listScenes()[0].getExtras().rl_kit_base;
     const here = baseHash(await doc);
-    // The rest pass takes the seam's scraps of sleeve off the Rifle Squad's rifles after the graft (GH-2961), and names both
+    // The rest pass takes the seam's scraps of sleeve off the Rifle Squad's rifles after the graft (GH-2961), and gives the engineer's reel a
+    // bone (GH-1572), and names both
     // bodies: the one the kit was fitted to, and the one it left, which must be the one in the file.
     const rest = (await doc).getRoot().listScenes()[0].getExtras().rl_rest as { body?: { before: string; after: string } } | undefined;
     if (rest?.body) expect([rest.body.before, rest.body.after]).toEqual([fittedTo, here]);

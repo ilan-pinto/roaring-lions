@@ -68,8 +68,8 @@ function descendants(rig: Rig, top: Node): Node[] {
 
 /** The bones the resting pass gave what a man wears (`rl_rest`; GH-1572): no living clip keys them, so they ride what they hang from. */
 function wornBones(doc: Document): ReadonlySet<string> {
-  const rest = doc.getRoot().listScenes()[0].getExtras().rl_rest as { fronts?: Record<string, number> } | undefined;
-  return new Set(Object.keys(rest?.fronts ?? {}));
+  const rest = doc.getRoot().listScenes()[0].getExtras().rl_rest as { fronts?: Record<string, number>; wornBack?: Record<string, number> } | undefined;
+  return new Set(Object.keys({ ...rest?.fronts, ...rest?.wornBack }));
 }
 
 /** Whether `w` works with both fists fused to a weapon of its own (the module comment's second way). */

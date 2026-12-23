@@ -279,15 +279,17 @@ describe('the rest of a limb stays on it; only what the trunk carried is let go 
 describe('what a man wears in front stays on him (GH-2961)', () => {
   // Its bones are leaves on his spine and pelvis; one as long as `LIMB_LEAF_M` would be a body on a strap. In every kit he can wear:
   // fewer parts may make the longer leaf (f0's whole vest read over it at the first armour tier and under it at the third).
-  it.each([['inf_squad', 3], ['yahalom_squad', 2], ['demo_squad', 2]] as const)('%s in each of its 64 kits: eleven bodies a man and his rifle on its sling, no more', async (team, men) => {
+  // The Combat Engineers' cable reel IS a thing on straps (GH-1572). Stiff on his back it propped him up: of 48 deaths his spine joint
+  // lay 0.46 m over the ground in 15; loose, 0.23 m, and the reel 0.08 m into the ground at most, from 0.13.
+  it.each([['inf_squad', [12, 12, 12], []], ['yahalom_squad', [12, 12], []], ['demo_squad', [13, 12], ['demo_a_reel']]] as const)('%s in each of its 64 kits: eleven bodies a man, his rifle on its sling and the reel on its straps, no more', async (team, bodies, carried) => {
     const bytes = readFileSync(`${REPO}art/meshes/${team}.glb`);
     let read = 0;
     for (let kit = 0; kit < 64; kit++) {
       const tiers = { armour: kit >> 4, sensors: (kit >> 2) & 3, firepower: kit & 3 };
       const t = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', `${team}.glb`, true, tiers);
       const { figures, driver } = buildFigures(instantiateMeshUnit(t, team), t, AT, SEED);
-      expect.soft(figures.map((f) => f.bodies.length), JSON.stringify(tiers)).toEqual(Array.from({ length: men }, () => 12));
-      expect.soft(driver.bones.map((b) => b.name).filter((n) => n.includes('front')), JSON.stringify(tiers)).toEqual([]);
+      expect.soft(figures.map((f) => f.bodies.length), JSON.stringify(tiers)).toEqual(bodies);
+      expect.soft(driver.bones.map((b) => b.name).filter((n) => /front|reel/.test(n)), JSON.stringify(tiers)).toEqual(carried);
       read++;
     }
     expect(read).toBe(64);

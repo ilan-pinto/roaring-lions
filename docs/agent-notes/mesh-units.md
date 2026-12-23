@@ -1243,7 +1243,7 @@ SAVES with its edits (never a GLB without its `.blend`). The chain, each step on
   ceilings, so its top run and upper sides are dropped), a 0.11 m lower flap 15 mm proud with a 10 mm lip, three PALS rows (34 mm pitch, 9 mm gaps: the
   0.345 m bag has no room for real PALS gaps), a loop panel, a back drag handle. Rule the pierce ratchet taught: a part added on a shell must not add pierce
   edges, and the cause is rarely the thick part: bisect by switching features off, never by thinning them.
-- **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean:
+- **Not fixed, measured.** The reel is rigid on `demo_a_spine`, as is the carrier it hangs over, so its gap to the back does NOT change with the lean (on a dead man it does since GH-1572):
   the carrier is 42 mm off the front face at the centre (11 mm at the nearest point) in every clip, and the body-only gap is a near-constant 151-159 mm
   in the Opus review's reading (124-156 in mine, a cell median). (The first build, on demo_b's pelvis, did hang plumb and open from 72 mm to 343.)
 - **The corpse hover, named, not fixed.** In the forward fall (`fall`, and `wreck` after it) the pelvis lands at 1.67 s, then rises and rests there: in `wreck` the
@@ -1448,6 +1448,14 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **The Combat Engineers** (GH-1572): the same pose and the same numbers within 5 mm (a bare helmet 34 and 46 mm up). They let go at 1.50
   and 1.58 s and the rifles lie at 40 and 136 mm from their hands. `demo_b`'s rifle stood through `demo_a`
   (59 triangles), they fell through each other (190) and flat they would lie so too (90): `demo_a` goes 0.18 m aside, and all are none. One commit, not two: in the old pose no place for `demo_b`'s rifle was both quiet and clear of `demo_a`.
+- **The Combat Engineer's cable reel settles onto his back** (GH-1572, `motion/worn-back.ts`; `REST_TEAMS.demo_squad.wornBack`). Alive it is worn where the lead put it on
+  20 Dec, on demo_a's upper back, 11 mm off the thickest kit at the nearest point and 33 mm off the bare man (median 41 and 93): room for every vest. On a dead man that
+  room was air. It has a bone of its own (`demo_a_reel`, a leaf of his spine no living clip keys), and as he lands it slides 0.31 m down his
+  back and 0.11 m in, in half a second, into the hollow of his waist, leant against the vest (20 degrees): 0.13 m lower. One death clip serves every kit, so
+  the vest decides where it stops: under the full kit it touches, with no vest on it could go 21 mm lower (54 where he wears it alive, 17 under the kit). Its two straps go with it, their ends hidden in his back.
+  Nothing else in the file's pictures moves. LOOK at such a fit: a first place read 1 to 8 mm of air and hung there on its frame alone, the drum in the air.
+  In the ragdoll a thing this long on the trunk is a body of its own on a rope (`LIMB_LEAF_M`), and so is the reel now. Stiff, it propped him up: over 48
+  deaths his spine joint lay 0.46 m over the ground in 15; now 0.23 m, and the reel is 0.08 m into the ground at most, from 0.13.
 - **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
   men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.

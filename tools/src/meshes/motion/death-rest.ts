@@ -26,6 +26,7 @@ import { writeTrack } from './edit';
 import { easeIn, limbBone, limbDrop, roomFor, withTurn, type Limb } from './dead-limbs';
 import { hangingCloth } from './headcloth';
 import { flatShare, layFlat, type ProneShape } from './dead-prone';
+import { settledBack, type WornBack } from './worn-back';
 import { frontBones, inwards, pressed, pressFor, type Front } from './worn-front';
 import { settle } from './settle';
 
@@ -56,6 +57,8 @@ export interface RestTeam {
   readonly goesOn?: Readonly<Record<string, readonly [dx: number, dz: number]>>;
   /** What he wears in front has bones of its own and gives way under him (`worn-front.ts`). */
   readonly fronts?: readonly Front[];
+  /** What one of them carries on his back has a bone of its own and settles onto him (`worn-back.ts`). */
+  readonly wornBack?: WornBack;
   /** His headcloth has a bone of its own and hangs (`headcloth.ts`). */
   readonly cloth?: boolean;
 }
@@ -589,7 +592,18 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     writeTrack(doc, corpseAnim, bone, 'translation', [c0, c1], [...end, ...end]);
   }
 
-  // 4. Last, his headcloth: it hangs from the head and lies on the chest they ended with.
+  // 4. What hangs off his back settles onto him; the rifle came to rest clear of it where he wore it, and he lies as he lay.
+  if (team.wornBack) {
+    const back = rig.node(`${team.wornBack.prefix}_${team.wornBack.bone}`);
+    const at = settledBack(rig, team.wornBack, fine, poses);
+    const end = at[at.length - 1];
+    writeTrack(doc, fallAnim, back, 'translation', fine, at.flatMap((x) => [...x.t]));
+    writeTrack(doc, fallAnim, back, 'rotation', fine, at.flatMap((x) => [...x.r]));
+    writeTrack(doc, corpseAnim, back, 'translation', [c0, c1], [...end.t, ...end.t]);
+    writeTrack(doc, corpseAnim, back, 'rotation', [c0, c1], [...end.r, ...end.r]);
+  }
+
+  // 5. Last, his headcloth: it hangs from the head and lies on the chest they ended with.
   if (team.cloth) {
     // Over the rifles as they lie: it falls on them, not through them.
     const floor = drapedOver(lyingRifles);
