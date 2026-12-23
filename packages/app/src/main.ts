@@ -72,6 +72,8 @@ import {
 } from '@lions/render';
 import {
   units,
+  isOfficerUnit,
+  listedUnit,
   mapManifest,
   missionManifest,
   tutorials,
@@ -1291,8 +1293,8 @@ async function main(): Promise<void> {
     const garageUnits = (bought: ReadonlySet<string>): BrigadeUnit[] =>
       Object.values(units)
         // GH-707 P2: `wounded_kdf` is faction kdf and costs nothing, but it is a casualty the sim
-        // makes, not a unit anyone buys, fields or upgrades: not in the garage.
-        .filter((u) => u.faction === 'kdf' && u.role !== 'wounded')
+        // makes, not a unit anyone buys, fields or upgrades: not in the garage. Nor is an officer yet (GH-298).
+        .filter((u) => listedUnit(u))
         .map((u) => ({
           id: u.id,
           name: localizedUnit(u).name,
@@ -5352,7 +5354,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           ? roomMenu.map((id) => roomBook?.get(id) ?? (units as Record<string, (typeof units)[keyof typeof units]>)[id])
           // GH-707 P2: not the wounded -- the dock draws a tile for every unit it is handed, and a
           // casualty is no one's to build (it would read as a free "Wounded Soldier" at 0 logistics).
-          : Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded')
+          // Nor an officer: he comes through a mission's officer slot, never a camp (GH-298), and the runtime refuses him too.
+          : Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded' && !isOfficerUnit(u))
       )
         .map((u) => {
           // The role bucket comes from the SIM's unit type, through the very
@@ -7094,8 +7097,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // exists rather than a second one. `target_minutes` gets that same
             // treatment -- the sim never reads it either (`grade.ts`).
             const kdfUnits = Object.values(units)
-              // GH-707 P2: not the wounded -- a casualty is never "newly unlocked".
-              .filter((u) => u.faction === 'kdf' && u.role !== 'wounded')
+              // GH-707 P2: not the wounded -- a casualty is never "newly unlocked" -- nor an officer nobody can send in yet (GH-298).
+              .filter((u) => listedUnit(u))
               .map((u) => ({
                 id: u.id,
                 name: localizedUnit(u).name ?? u.id,

@@ -38,6 +38,16 @@ describe('VERSUS_HELD_UNITS (GH-698)', () => {
   });
 });
 
+// GH-298 (officers S9b). A LITERAL list: the test above recomputes the filter from the held set, so it cannot see an id missing from it.
+it('versusRoster() holds none of the four officers, which are single-player', () => {
+  const ids = versusRoster().map((u) => u.id as string);
+  expect(ids).toContain('inf_squad');
+  for (const id of ['officer_infantry', 'officer_fires', 'officer_armour', 'officer_engineer']) {
+    expect(Object.keys(units), id).toContain(id);
+    expect(ids, id).not.toContain(id);
+  }
+});
+
 describe('wounds are on in versus (the lead, 23 Oct 2026); rescue is on for the medic team only (3 Nov 2026)', () => {
   it('a room registers the infantry with hull.wounds and both wounded types, and the medic team but neither rescue vehicle', () => {
     const roster = versusRoster();

@@ -107,6 +107,10 @@ import atNlosTeam from '../../../data/units/kdf/at_nlos_team.json';
 import infGrenadier from '../../../data/units/kdf/inf_grenadier.json';
 // GH-274 (closes GH-156): the Shiryonan Demolition Carrier, bought-only, with its placed charge.
 import demoTzav from '../../../data/units/kdf/demo_tzav.json';
+import officerInfantry from '../../../data/units/kdf/officer_infantry.json';
+import officerFires from '../../../data/units/kdf/officer_fires.json';
+import officerArmour from '../../../data/units/kdf/officer_armour.json';
+import officerEngineer from '../../../data/units/kdf/officer_engineer.json';
 import militiaCell from '../../../data/units/enemy/militia_cell.json';
 import rpgTeam from '../../../data/units/enemy/rpg_team.json';
 import atgmCell from '../../../data/units/enemy/atgm_cell.json';
@@ -222,6 +226,7 @@ export {
 /** Brigade economy step 3 (spec 2026-09-15 §4.3): patches a unit's JSON
  *  with its bought upgrade tiers before @lions/sim registers the type. */
 export { BRANCHES_OPEN } from './branches-open';
+export { OFFICERS_OPEN, isOfficerUnit, listedUnit } from './officers-open';
 export {
   applyUpgrades,
   branchedTable,
@@ -616,6 +621,11 @@ export const units = {
   aa_remetz: aaRemetz,
   // GH-274 (closes GH-156), registered last so no earlier type index moves.
   demo_tzav: demoTzav,
+  // GH-298 (officers S9b), registered last so no earlier type index moves. Hidden behind `OFFICERS_OPEN`.
+  officer_infantry: officerInfantry,
+  officer_fires: officerFires,
+  officer_armour: officerArmour,
+  officer_engineer: officerEngineer,
 } as const;
 
 export type UnitId = keyof typeof units;

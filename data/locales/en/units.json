@@ -241,6 +241,30 @@
       "name": "9be4961e"
     }
   },
+  "officer_armour": {
+    "name": "Ronen Heled",
+    "src": {
+      "name": "7abb18b4"
+    }
+  },
+  "officer_engineer": {
+    "name": "Dalia Charsit",
+    "src": {
+      "name": "7bf6042f"
+    }
+  },
+  "officer_fires": {
+    "name": "Sagi Sharav",
+    "src": {
+      "name": "db3e664d"
+    }
+  },
+  "officer_infantry": {
+    "name": "Maya Pereg",
+    "src": {
+      "name": "e8aff00d"
+    }
+  },
   "paramotor": {
     "name": "Powered Parachute",
     "src": {

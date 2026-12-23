@@ -1929,7 +1929,7 @@ export class MissionRuntime {
   private firstRefusal(unitId: string, side: 0 | 1, line?: number): string | null {
     this.refusedByPopulation = false;
     const info = this.ctx.unitInfo?.(unitId, side);
-    if (!info) return 'not available in the field';
+    if (!info || this.isOfficerType(unitId)) return 'not available in the field';
     const unlock = unlockReason(info.unlock as UnlockGate | undefined, this.ctx.ledger);
     if (unlock !== null) return unlock;
     // LD6 ask 2: intel is side 0's, so a side-1 item that costs any is not on its menu.
@@ -1985,6 +1985,15 @@ export class MissionRuntime {
       if (any && !room) return `production queue full (${MAX_LINE_QUEUE})`;
     }
     return null;
+  }
+
+  /** GH-298 (officers S9b): an officer is never built. He comes through the mission's officer slot, and `cost.logistics` only
+   *  fits his hull to the cost curve (N-8), so with his gate open a camp would sell him for it. Asked of the sim's own type
+   *  table, not of `unitInfo`: the slot's officer still needs that entry, for the population he takes. */
+  private isOfficerType(unitId: string): boolean {
+    // A plain loop: the dock asks this every frame, and `firstRefusal` allocates nothing.
+    for (const t of this.sim.unitTypes) if (t.isOfficer && t.id === unitId) return true;
+    return false;
   }
 
   buildBlockedReason(unitId: string, side: 0 | 1 = 0): string | null {

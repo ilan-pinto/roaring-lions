@@ -1364,7 +1364,7 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 
 ## The officer teams (GH-298, reworked in GH-2841, 0 Meshy credits)
 
-Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (sagi, rto),
+Their unit types landed in S9b (GH-2843), so they are ordinary rows of the catalogue and of every sweep over it: `officer_infantry` (maya, sig), `officer_fires` (sagi, rto),
 `officer_engineer` (dalia, sap). Sources are tracked under `art/meshy/`, so they re-export:
 
     tools/units/import_meshy_officers.py -- all

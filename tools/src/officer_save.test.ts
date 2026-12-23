@@ -1,27 +1,19 @@
 // GH-298 (officers S7): the officer sent into a mission is a START INPUT, so a mission save carries him and the resume builds the
-// runtime with him. Judged on shipped missions with the STAGED officers (docs/campaign/heroes/staged: no officer is in data/units
-// before plan slice S9), given a slot here, since no shipped mission offers one yet. The sim half (the row, the refusals on a
-// small world) is packages/sim/src/officer-slot.test.ts; main.ts's own wiring is packages/app/src/mission-resume-wiring.test.ts.
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// runtime with him. Judged on shipped missions with the shipped officer types, given a slot here, since no shipped mission offers
+// one yet. The sim half (the row, the refusals on a small world) is packages/sim/src/officer-slot.test.ts; main.ts's own wiring is
+// packages/app/src/mission-resume-wiring.test.ts.
 import { describe, expect, it } from 'vitest';
 import { missions } from '@lions/data/content';
-import { MissionRuntime, type MissionJson, type MissionOfficer, type Sim, type UnitTypeJson } from '@lions/sim';
+import { MissionRuntime, type MissionJson, type MissionOfficer, type Sim } from '@lions/sim';
 import { parseStartInputs, startInputsJson } from '../../packages/app/src/mission-resume';
 import { parseSuspended, prepareResume, restoreMission, suspendMission } from '../../packages/app/src/mission-save';
 import { runtimeSchemaDigestOf } from '../../packages/sim/src/runtime-snapshot';
 import { HARNESS_SEED, missionStage } from './mission-harness';
 
-const STAGED = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'campaign', 'heroes', 'staged');
-const staged = (id: string): UnitTypeJson => JSON.parse(readFileSync(join(STAGED, `${id}.json`), 'utf8')) as UnitTypeJson;
-
-/** A shipped mission with a slot, started; the officer types are registered whoever is sent in, as the app will register them. */
+/** A shipped mission with a slot, started. The officer types are registered with the roster, whoever is sent in, as the app does. */
 function world(missionId: string, officer: MissionOfficer | null, slots: number | undefined = 1, over: Partial<MissionJson> = {}): { sim: Sim; runtime: MissionRuntime } {
   const { mission, sim, context } = missionStage(missionId);
-  const own = new Map(['officer_infantry', 'officer_armour'].map((id) => [id, sim.addUnitType(staged(id))]));
-  const ctx = context({});
-  const runtime = new MissionRuntime(sim, { ...mission, ...(slots === undefined ? {} : { officer_slots: slots }), ...over }, { ...ctx, typeIdOf: (id) => own.get(id) ?? ctx.typeIdOf(id), officer });
+  const runtime = new MissionRuntime(sim, { ...mission, ...(slots === undefined ? {} : { officer_slots: slots }), ...over }, { ...context({}), officer });
   runtime.start();
   return { sim, runtime };
 }

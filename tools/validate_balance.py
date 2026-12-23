@@ -506,8 +506,16 @@ def fit_curve(samples):
     return a, b
 
 
+def shapes_curve(unit):
+    """Whether a unit is one the curve is FITTED on. An officer (GH-298) is not: his `cost.logistics` was
+    chosen to sit on the curve and nobody ever pays it (N-8), so he is judged against the curve the real
+    prices make and does not bend it. Counted in, the four moved every other unit's reading by a few
+    tenths of a percent and put two doctrine picks outside their +/-0.005."""
+    return "officer" not in unit
+
+
 def load_units(units_dir, also=()):
-    """The (path, unit) rows the curve is fitted on: every JSON under `units_dir` and each `also`
+    """The (path, unit) rows the curve is judged over (`shapes_curve` says which it is fitted on): every JSON under `units_dir` and each `also`
     dir, sorted, civilians and `wounded` left out. Also called by tools/doctrine_balance.py
     (GH-1383), so both scripts fit the same roster."""
     found = glob.glob(os.path.join(units_dir, "**", "*.json"), recursive=True)
@@ -585,10 +593,11 @@ def main():
         branch_note = f", branch {args.branch}" if args.branch is not None else ""
         print(f"max-tier pass: every 'upgrades'-bearing unit patched, K={args.upgrade_cost_factor}{branch_note}\n")
 
-    power_score = build_power_fn([u for _, u in units])
+    fitted = [u for _, u in units if shapes_curve(u)]
+    power_score = build_power_fn(fitted)
 
     samples = []
-    for _, u in units:
+    for u in fitted:
         cost = effective_cost(u)
         if cost <= 0:
             continue

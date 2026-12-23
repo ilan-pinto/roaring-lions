@@ -3,7 +3,7 @@
  * through `storeInputFor`, and the Worker's `spend` decides a purchase over the same input, so a
  * coin ask the screen allows is a coin ask the server allows.
  */
-import { units } from '@lions/data';
+import { listedUnit, units } from '@lions/data';
 import type { UnlockGate } from '@lions/sim';
 import type { LedgerData } from '@lions/sim';
 import type { BrigadeAccount } from './brigade';
@@ -67,16 +67,18 @@ export function buildCoinHalf(
 type UnitEntry = (typeof units)[keyof typeof units];
 
 /** The KDF units the Stores sells, off one account's bought set: a casualty the sim makes
- *  (`wounded`) is not a unit anyone buys, fields or upgrades (GH-707 P2). */
+ *  (`wounded`) is not a unit anyone buys, fields or upgrades (GH-707 P2), and an officer is on no
+ *  shelf until `OFFICERS_OPEN` (GH-298, S9b): `listedUnit` is both rules. The Worker reads this
+ *  catalogue too, so a purchase the screen does not offer is one the server refuses. */
 export function storeUnits(bought: ReadonlySet<string>): StoreUnit[] {
-  return storeUnitsOf(Object.values(units), bought);
+  return storeUnitsOf(Object.values(units).filter((u) => listedUnit(u)), bought);
 }
 
 /**
  * `storeUnits` over a given list of unit JSON entries. GH-298 (S9a): an officer type (one with an `officer` block)
  * stays in the catalogue, because credits still price and buy him (`credit-spend.ts`, `buyUnlock`), but is marked
- * `noCoins`, which takes him off the Roar-coin path (`unitItem`, `buyWithCoins`). Inert until an officer is in
- * `data/units`.
+ * `noCoins`, which takes him off the Roar-coin path (`unitItem`, `buyWithCoins`). `storeUnits` leaves him out altogether
+ * while `OFFICERS_OPEN` is false.
  */
 export function storeUnitsOf(list: readonly UnitEntry[], bought: ReadonlySet<string>): StoreUnit[] {
   return list

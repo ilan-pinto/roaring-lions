@@ -15,12 +15,12 @@ const roar = (() => {
 })();
 const ledger: LedgerData = {};
 
-// main.ts's construction before A2, copied as a literal function.
+// main.ts's construction before A2, copied as a literal function, less the officers (GH-298 S9b: `officer-coins.test.ts`).
 function oldWay(): StoreInput {
   const view = singlePlayerView(brigade, roar);
   const garage = (bought: ReadonlySet<string>) =>
     Object.values(units)
-      .filter((u) => u.faction === 'kdf' && u.role !== 'wounded')
+      .filter((u) => u.faction === 'kdf' && u.role !== 'wounded' && !('officer' in u))
       .map((u) => ({ id: u.id, name: u.name, role: u.role, unlock: kdfUnlockGate(u, bought), upgrades: 'upgrades' in u ? u.upgrades : undefined }));
   const kdfUnits = garage(view.boughtUnits);
   return { units: garage(view.boughtUnits), ledger, credits: brigade.balance, owned: view.ownedTiers, coin: buildCoinHalf(kdfUnits, brigade, roar) };

@@ -389,21 +389,15 @@ function riggedFiles(): RiggedFile[] {
   // B2 (2026-09-30) added `manpad_team` and `recoilless_team`; E5 (2026-10-01) `recon_zikit`;
   // GH-707 P2 (22 Oct) `inf_medic_squad`; GH-709 Phase 8 (2026-10-22) `ugv_recon_dog`, the
   // first quadruped, Phase 3 `inf_grenadier` and Phase 7 `at_nlos_team`. Was 19 and 22.
+  // GH-298 S9b (23 Dec): the three foot officers. Was 23 and 26.
   // Numbers, not `> 0`: a catalogue that lost half its entries would still
   // clear a positive count.
-  expect(Object.keys(RIGGED_UNIT_MESHES).filter((id) => !(id in GAIT_CRAWL_ONLY))).toHaveLength(23);
-  expect(out).toHaveLength(26);
+  expect(Object.keys(RIGGED_UNIT_MESHES).filter((id) => !(id in GAIT_CRAWL_ONLY))).toHaveLength(26);
+  expect(out).toHaveLength(29);
   return out;
 }
 
 const RIGS = riggedFiles();
-
-/** GH-2841: the three officer teams are HELD art (`HELD_MESH_FILES`), outside
- *  `RIGS` until their unit types land; the gates that name them read them now.
- *  A literal: a list derived from the directory could read as empty. */
-const HELD_OFFICERS = ['officer_infantry', 'officer_fires', 'officer_engineer'] as const;
-/** `docs/campaign/heroes/staged/officer_*.json`'s own speed, tiles/s. */
-const HELD_OFFICER_SPEED = 0.9;
 
 // ---------------------------------------------------------------------------
 // Step 1 -- the playback multiplier, across every rigged type.
@@ -554,7 +548,7 @@ describe('mesh unit gait -- the sweep over every rigged type', () => {
     const declaring = RIGS.filter((r) => r.declared !== undefined).map((r) => r.typeId);
     const silent = RIGS.filter((r) => r.declared === undefined).map((r) => r.typeId);
     expect([...new Set(silent)].sort()).toEqual(Object.keys(GAIT_EXEMPT).sort());
-    expect(new Set(declaring).size).toBe(22); // Was 18: + inf_medic_squad (GH-707 P2), + ugv_recon_dog (GH-709 Phase 8), + inf_grenadier (Phase 3), + at_nlos_team (Phase 7)
+    expect(new Set(declaring).size).toBe(25); // GH-298 S9b: + the three foot officers. Was 18: + inf_medic_squad (GH-707 P2), + ugv_recon_dog (GH-709 Phase 8), + inf_grenadier (Phase 3), + at_nlos_team (Phase 7)
     for (const [type, why] of Object.entries(GAIT_EXEMPT)) {
       expect(why.length, `${type}: a reason, not a name`).toBeGreaterThan(20);
     }
@@ -569,7 +563,7 @@ describe('mesh unit gait -- the sweep over every rigged type', () => {
   });
 
   it('every gaited file declares a `move` gait, so none can be skipped by absence', () => {
-    expect(gaited).toHaveLength(25); // Was 21: + inf_medic_squad (GH-707 P2), + ugv_recon_dog's trot (GH-709 Phase 8), + inf_grenadier (Phase 3), + at_nlos_team (Phase 7)
+    expect(gaited).toHaveLength(28); // GH-298 S9b: + the three foot officers. Was 21: + inf_medic_squad (GH-707 P2), + ugv_recon_dog's trot (GH-709 Phase 8), + inf_grenadier (Phase 3), + at_nlos_team (Phase 7)
     for (const rig of gaited) {
       expect(rig.declared?.has('move'), `${rig.file}: rl_gait.move`).toBe(true);
     }
@@ -738,7 +732,8 @@ describe('mesh unit gait -- the sweep over every rigged type', () => {
     // GH-707 P2 (22 Oct): + inf_medic_squad, `move` and `moveFire` -- + 2.
     // GH-709 Phase 8: + 1, the unarmed robot's `move` (no `moveFire`); Phase 3 and Phase 7: + 2
     // each, inf_grenadier's and at_nlos_team's `move` and `moveFire`. Was 37.
-    expect(checked).toBe(44);
+    // GH-298 S9b: + 6, the three foot officers' `move` and `moveFire`.
+    expect(checked).toBe(50);
   });
 });
 
@@ -755,10 +750,10 @@ describe('mesh unit gait -- a foot on the ground stays where it landed', () => {
     });
 
   it('reads every walking figure of every gaited clip', () => {
-    // Rule 1: the population first. 44 locomotion clips less the crawl's two
+    // Rule 1: the population first. 50 locomotion clips less the crawl's two
     // (was 35: + inf_medic_squad's two, GH-707 P2; + ugv_recon_dog's trot, GH-709 Phase 8;
-    // + inf_grenadier's two, Phase 3; + at_nlos_team's two, Phase 7).
-    expect(rows).toHaveLength(42);
+    // + inf_grenadier's two, Phase 3; + at_nlos_team's two, Phase 7; + the officers' six, GH-298 S9b).
+    expect(rows).toHaveLength(48);
     for (const r of rows) expect(r.figures.length, `${r.file} ${r.clip}: figures read`).toBeGreaterThan(0);
   });
 
@@ -858,6 +853,13 @@ const STILL_FIGURE_TRAVEL_M = 0.01;
  * re-export can move either without the other.
  */
 const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
+  // GH-298 S9b: the officers, as exported (S8). The fires team's walking pair is rto and `sagiw`.
+  'officer_infantry.glb move': 582,
+  'officer_infantry.glb moveFire': 582,
+  'officer_fires.glb move': 567,
+  'officer_fires.glb moveFire': 567,
+  'officer_engineer.glb move': 464,
+  'officer_engineer.glb moveFire': 464,
   // B0b (2026-09-30): Meshy remeshes cut into rig.py parts with their bake
   // (import_meshy_kdf_team.py), boot = below 0.09 H; the 576 both used to
   // read was kit.py's own boot mesh.
@@ -1028,8 +1030,8 @@ describe('mesh unit gait -- per figure, not per file', () => {
     // 2026-10-05: + 16 `moveFire` clips, every armed walker's.
     // GH-707 P2 (22 Oct): + inf_medic_squad's `move` and `moveFire`, two men each.
     // GH-709 Phase 8: + 1, ugv_recon_dog's `move`; Phase 3 and Phase 7: + 2 each,
-    // inf_grenadier's and at_nlos_team's move clips. Was 37.
-    expect(rows).toHaveLength(44);
+    // inf_grenadier's and at_nlos_team's move clips. Was 37. GH-298 S9b: + 6, the officers' two each.
+    expect(rows).toHaveLength(50);
     const live = rows.flatMap((r) => r.live.map((f) => `${r.file} ${r.clip} ${f.root}`));
     // 40 visible figures over 20 clips: two each on the six original
     // `kit.py` teams and `yahalom_engineer`, three each on `meshy_soldier`
@@ -1043,7 +1045,7 @@ describe('mesh unit gait -- per figure, not per file', () => {
     // both recoilless walkers.
     // GH-709 Phase 8: + 1, the robot on its own `move`; Phase 3 and Phase 7: + 6 each,
     // inf_grenadier's and at_nlos_team's three men over two clips. Was 77.
-    expect(live).toHaveLength(94); // 2026-10-05: + 36 on the sixteen `moveFire` clips; GH-707 P2: + 4, the medics' two men over two clips
+    expect(live).toHaveLength(106); // GH-298 S9b: + 12, the officers' two men over two clips each. 2026-10-05: + 36 on the sixteen `moveFire` clips; GH-707 P2: + 4, the medics' two men over two clips
     // Both directions, the way GAIT_EXEMPT is: every named still figure must
     // be a figure that really exists and really is still, and every figure
     // that is still must be named.
@@ -1221,6 +1223,9 @@ describe('mesh unit gait -- one file’s locomotion clips against each other', (
       'militia_cell.glb',
       'mortar_crew.glb',
       'mortar_team.glb',
+      'officer_engineer.glb',
+      'officer_fires.glb',
+      'officer_infantry.glb',
       'recoilless_team.glb',
       'recon_zikit.glb',
       'rpg_team.glb',
@@ -1513,7 +1518,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    expect(rows).toHaveLength(296); // B7: 21 GLBs, every one with a face mesh now
+    // GH-298 S9b: + 48, the three officer teams' two men over eight clips each.
+    expect(rows).toHaveLength(344); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1538,6 +1544,9 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'militia_cell.glb',
       'mortar_crew.glb',
       'mortar_team.glb',
+      'officer_engineer.glb',
+      'officer_fires.glb',
+      'officer_infantry.glb',
       'recoilless_team.glb',
       'recon_zikit.glb',
       'rpg_team.glb',
@@ -1659,6 +1668,23 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'mortar_crew.glb pinned',
       // (mortar_team left 20 Nov 2026, the Mortar + Spike uplift: no twins to hide, and its three skinned men fall on their
       // living bodies in `down`, as the Rifle Squad's do)
+      // GH-298 S9b: both men of each officer team on `down` (the corpses show); and Sagi, who kneels and stands on two
+      // roots, one of them hidden in every clip.
+      'officer_engineer.glb down',
+      'officer_engineer.glb down',
+      'officer_fires.glb down',
+      'officer_fires.glb down',
+      'officer_fires.glb down',
+      'officer_fires.glb fire',
+      'officer_fires.glb idle',
+      'officer_fires.glb kneel',
+      'officer_fires.glb kneelIn',
+      'officer_fires.glb kneelOut',
+      'officer_fires.glb move',
+      'officer_fires.glb moveFire',
+      'officer_fires.glb pinned',
+      'officer_infantry.glb down',
+      'officer_infantry.glb down',
       'recoilless_team.glb down',
       'recoilless_team.glb down',
       'recoilless_team.glb down',
@@ -1885,6 +1911,10 @@ const WEAPON_RIGS: readonly {
   { file: 'recoilless_team.glb', role: 'weapon', joint: /_forearm_R$/, figures: 1, clips: ['fire'] },
   // spike-walk (6 Oct): the Zikit's rifle is the hold's now, aimed in the kneel too.
   { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_rifle_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
+  // GH-298 S9b: the officer teams' riflemen, each on the hold (S8). Their officers' own arms are slung or laid across the chest.
+  { file: 'officer_infantry.glb', role: 'weapon', joint: /^sig_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
+  { file: 'officer_fires.glb', role: 'weapon', joint: /^rto_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
+  { file: 'officer_engineer.glb', role: 'weapon', joint: /^sap_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
 ];
 
 /** An aimed clip's weapon may sit this far off its aim elevation (`aimDeg`).
@@ -2067,6 +2097,10 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // Re-read 9 Nov after the real-size fists and forearms (the elbows and wrists moved; the gun did not): -43.51 / -41.38 /
   // -37.55 before.
   // Round 3 (9 Nov: the fists by hand weight, the firing fist 10 mm off the gun): -41.59 / -39.51 / -41.38 before.
+  // GH-298 S9b: the officer teams' riflemen, the hold's low ready.
+  'officer_infantry.glb sig_weapon': -30,
+  'officer_fires.glb rto_weapon': -30,
+  'officer_engineer.glb sap_weapon': -30,
   'inf_squad.glb f0_weapon': -46.35,
   'inf_squad.glb f1_weapon': -41.77,
   'inf_squad.glb f2_weapon': -38.22,
@@ -2203,6 +2237,9 @@ describe('mesh unit weapons -- the axis measured from the weapon, not from a bon
       'inf_squad.glb',
       'manpad_team.glb',
       'militia_cell.glb',
+      'officer_engineer.glb',
+      'officer_fires.glb',
+      'officer_infantry.glb',
       'recoilless_team.glb',
       'recon_zikit.glb',
       'rpg_team.glb',
@@ -2632,6 +2669,9 @@ describe('mesh unit walk-and-fire -- a moving shot plays a locomotion clip', () 
       'militia_cell.glb',
       'mortar_crew.glb',
       'mortar_team.glb',
+      'officer_engineer.glb',
+      'officer_fires.glb',
+      'officer_infantry.glb',
       'recoilless_team.glb',
       'recon_zikit.glb',
       'rpg_team.glb',
@@ -2756,9 +2796,7 @@ const UPRIGHT_IN_MOTION_FRACTION = 0.65;
 const KNEELING_IN_MOTION: Readonly<Record<string, string>> = {};
 
 describe('upright in motion -- every figure walks on its feet', () => {
-  // The officers are held art (`HELD_MESH_FILES`) and outside `RIGS`; they
-  // walk the same clips once their types land, so they are read now.
-  const files = [...RIGS.map((r) => r.file), ...HELD_OFFICERS.map((id) => `${id}.glb`)];
+  const files = RIGS.map((r) => r.file);
   const rows: { key: string; ratio: number }[] = [];
   for (const file of files) {
     const clips = (readGlb(`${MESHES}${file}`).json.animations ?? []).map((a) => a.name ?? '');
@@ -2781,11 +2819,6 @@ describe('upright in motion -- every figure walks on its feet', () => {
     // over `move` and `moveFire`.
     // GH-2841: + 6, the officers' `moveFire` (two men each; `sagiw` took sagi's `move` row). Was 95.
     expect(rows).toHaveLength(101);
-    for (const id of HELD_OFFICERS) {
-      for (const clip of ['move', 'moveFire']) {
-        expect(rows.filter((r) => r.key.startsWith(`${id}.glb ${clip} `)), `${id} ${clip}: figures`).toHaveLength(2);
-      }
-    }
     for (const key of Object.keys(KNEELING_IN_MOTION)) {
       expect(rows.map((r) => r.key), `${key}: an exemption with no figure behind it`).toContain(key);
     }
@@ -2805,37 +2838,6 @@ describe('upright in motion -- every figure walks on its feet', () => {
       );
     });
   }
-});
-
-/**
- * The held officers (GH-2841), which every sweep over `RIGS` skips: the same
- * three rules a walker in the catalogue is held to -- a `moveFire` beside
- * `move` (without one a unit firing on the move slides in its `fire` brace),
- * a declared `rl_gait` that matches its own bytes, and planted feet that stay
- * put at the rate the renderer plays the clip.
- */
-describe('the held officer teams ship what an armed walker ships', () => {
-  it.each(HELD_OFFICERS)('%s: move and moveFire, their rl_gait fresh, and no skating', (id) => {
-    const path = `${MESHES}${id}.glb`;
-    const glb = readGlb(path);
-    const clips = (glb.json.animations ?? []).map((a) => a.name ?? '');
-    expect(clips, `${id}: an armed walker with no moveFire`).toEqual(expect.arrayContaining(['move', 'moveFire']));
-    const declared = parseGaitExtras(glb.json.scenes?.[glb.json.scene ?? 0]?.extras?.rl_gait, id);
-    for (const clip of ['move', 'moveFire'] as const) {
-      const gait = declared?.get(clip);
-      expect(gait, `${id} ${clip}: no declared gait`).toBeDefined();
-      // Motion-passed rigs declare the ground their PLANTED feet cover.
-      const fresh = measurePlantedGround(path, clip);
-      expect(gait!.strideM, `${id} ${clip}: declared stride against the bytes`).toBeCloseTo(fresh.groundPerCycleM, 6);
-      expect(gait!.cycleS, `${id} ${clip}: declared cycle against the bytes`).toBeCloseTo(fresh.clipSeconds, 6);
-      const figures = measureFootSkate(path, clip, HELD_OFFICER_SPEED * 3, multiplierFor(gait!, HELD_OFFICER_SPEED));
-      expect(figures, `${id} ${clip}: figures read`).toHaveLength(2);
-      for (const f of figures) {
-        expect(f.samples, `${id} ${clip} ${f.figure}: contact samples`).toBeGreaterThan(20);
-        expect(f.skate, `${id} ${clip} ${f.figure}: planted-foot speed / body speed`).toBeLessThan(FOOT_SKATE_MAX);
-      }
-    }
-  }, 60_000);
 });
 
 /**
@@ -2893,6 +2895,7 @@ describe('a ground prop is packed away while the team moves', () => {
       'demo_squad.glb',
       'mortar_crew.glb',
       'mortar_team.glb',
+      'officer_fires.glb',
       'recoilless_team.glb',
       'recon_zikit.glb',
     ]);
@@ -3095,7 +3098,7 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   office_worker: { standing: ['Hips'], walking: ['Hips'], clips: ['idle', 'move'] },
   // GH-709 Phase 8: the robot is one rigid body on `dog_root`, standing and trotting.
   ugv_recon_dog: { standing: ['dog_root'], walking: ['dog_root'], clips: ['idle', 'move', 'pinned'] },
-  // GH-2841: the held officers. Sagi's kneeling body stands down for his walker. S8: the kneel clips, since they kneel to fire.
+  // GH-2841: the officers. Sagi's kneeling body stands down for his walker. S8: the kneel clips, since they kneel to fire.
   officer_infantry: { standing: ['maya_root', 'sig_root'], walking: ['maya_root', 'sig_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] },
   officer_fires: { standing: ['prop', 'rto_root', 'sagi_root'], walking: ['rto_root', 'sagiw_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] },
   officer_engineer: { standing: ['dalia_root', 'sap_root'], walking: ['dalia_root', 'sap_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] },
@@ -3132,29 +3135,20 @@ const BELOW_GROUND_BY_DESIGN: Readonly<Record<string, { readonly root: string; r
   },
 };
 
-/** What the grounded gate reads: every rigged file, and the held officers. */
-const GROUND_SUBJECTS = [
-  ...RIGS.map(({ file, path, clips }) => ({ file, path, clips })),
-  ...HELD_OFFICERS.map((id) => {
-    const path = `${MESHES}${id}.glb`;
-    return { file: `${id}.glb`, path, clips: (readGlb(path).json.animations ?? []).map((a) => a.name ?? '') };
-  }),
-];
-
 describe('on the ground in the living clips -- every figure and held item', () => {
   it('grounds every rigged team, and spells out what each draws', () => {
     const grounded = Object.keys(MOTION_TEAMS).filter((id) => MOTION_TEAMS[id].ground).sort();
     expect(grounded).toEqual(Object.keys(GROUNDED_DRAWN).sort());
     // The nine #414 grounded and the thirteen files it recorded as debt, plus
     // inf_medic_squad (GH-707 P2), ugv_recon_dog (GH-709 Phase 8), inf_grenadier
-    // (Phase 3) and at_nlos_team (Phase 7). Was 22. + 3, the held officers (GH-2841).
+    // (Phase 3) and at_nlos_team (Phase 7). Was 22. + 3, the officers (GH-2841).
     expect(grounded).toHaveLength(29);
-    expect([...GROUNDED_FILES].sort()).toEqual(GROUND_SUBJECTS.map((r) => r.file).sort());
+    expect([...GROUNDED_FILES].sort()).toEqual(RIGS.map((r) => r.file).sort());
   });
 
   for (const team of Object.keys(GROUNDED_DRAWN)) {
     const file = groundedFile(team);
-    const r = GROUND_SUBJECTS.find((x) => x.file === file);
+    const r = RIGS.find((x) => x.file === file);
     const clips = GROUNDED_DRAWN[team].clips ?? LIVING_CLIPS;
     const design = BELOW_GROUND_BY_DESIGN[file];
     it(`${team}: has exactly the living clips it is judged in`, () => {

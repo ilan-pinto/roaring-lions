@@ -49,6 +49,8 @@ describe('voiceClassOf (spec §3)', () => {
     aa_remetz: 'crew',
     // GH-274: the Shiryonan carrier is role `engineer`, so the engineer voice, as the D9's.
     demo_tzav: 'engineer',
+    // GH-298 S9b: the officers speak by role until they have lines of their own.
+    officer_infantry: 'infantry', officer_fires: 'infantry', officer_armour: 'crew', officer_engineer: 'engineer',
     civilians: 'infantry', // a class, but no language: civilians never speak (languageOf)
     // GH-709: the ambulance is a crewed hull; the medevac is an air carrier whose role is `apc`, so it
     // carries the Yanshuf's `voice: "air"` override or it would speak as a ground crew.

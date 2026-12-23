@@ -47,13 +47,13 @@ describe('mobility.gear vs the running-gear recipes (#706)', () => {
       expect(`${u.id}: ${gearOf(u)}`).toBe(`${u.id}: ${want}`);
       checked.push(u.id);
     }
-    // Not vacuous: the seventeen ground hulls with a recipe and a unit file (the ten,
+    // Not vacuous: the ground hulls with a recipe and a unit file (the ten,
     // plus GH-709's `veh_ambulance`, `mbt_lavi_camo`, `spg_long_range` and `spg_cluster`,
     // E6's `aa_remetz` and GH-274's `demo_tzav`, tracked, with no `gear` field)
-    // (officer_armour has a recipe and no unit; it is a held mesh).
+    // GH-298 S9b: the command Lavi, `officer_armour`.
     expect(checked.sort()).toEqual([
       'aa_remetz', 'apc_eitan', 'apc_kipod', 'demo_tzav', 'dozer_d9', 'gun_truck', 'ifv_namer', 'jeep_shoded',
-      'mbt_lavi', 'mbt_lavi_camo', 'rocket_battery', 'scout_shachaf', 'spg_cluster', 'spg_long_range', 'technical',
+      'mbt_lavi', 'mbt_lavi_camo', 'officer_armour', 'rocket_battery', 'scout_shachaf', 'spg_cluster', 'spg_long_range', 'technical',
       'veh_ambulance',
     ]);
   });

@@ -4,7 +4,7 @@
 // numbers included, is a catalogue key with params, so `?pseudo=1` brackets every text node in the panel. The panel
 // carries no Buy and reads no wallet: it takes the Stores' own `StoreInput` and the shipped data, nothing else.
 // Everything it makes is one element the caller mounts and removes.
-import { doctrines, units, world } from '@lions/data';
+import { OFFICERS_OPEN, doctrines, isOfficerUnit, units, world } from '@lions/data';
 import { missions } from '@lions/data/content';
 import type { MissionJson } from '@lions/sim';
 import { t } from '../i18n/t';
@@ -43,7 +43,8 @@ function shipped(): Fixed {
   const list = Object.values(units) as unknown as UnitJson[];
   fixed = {
     all: new Map(list.map((u) => [u.id, u])),
-    kdf: list.filter((u) => u.faction === 'kdf'),
+    // An officer nobody can buy or field yet is compared with nothing (GH-298).
+    kdf: list.filter((u) => u.faction === 'kdf' && (OFFICERS_OPEN || !isOfficerUnit(u))),
     // Every unit of data/units/enemy (sarim, ashwar, rif): the threat table's own domain. The model throws for a
     // hard KDF type missing from the table, so a narrower list would disagree with it.
     enemies: list.filter((u) => u.faction !== 'kdf' && u.faction !== 'civilian'),

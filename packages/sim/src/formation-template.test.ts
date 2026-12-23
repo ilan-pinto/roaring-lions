@@ -50,7 +50,7 @@ const CLASS_CODE: Record<string, number> = {
 };
 
 // ---------------------------------------------------------------------------------------------
-describe('formationClassOf: the 50 shipped units against the spec 2.1 table', () => {
+describe('formationClassOf: the 54 shipped units against the spec 2.1 table', () => {
   // The spec's table, id by id, the four proposed overrides included. A literal, not the function.
   const TABLE: Record<string, string> = {
     mbt_lavi: 'armour', mbt_lavi_camo: 'armour', ifv_namer: 'armour', dozer_d9: 'armour',
@@ -65,6 +65,8 @@ describe('formationClassOf: the 50 shipped units against the spec 2.1 table', ()
     inf_medic_squad: 'medic', veh_ambulance: 'medic', air_medevac_heli: 'medic',
     heli_peten: 'aircraft', heli_peten_gunship: 'aircraft', heli_yanshuf: 'aircraft', recon_drone: 'aircraft',
     attack_drone: 'aircraft', drone_swarm: 'aircraft', loiter_drone: 'aircraft', paramotor: 'aircraft',
+    // GH-298 S9b: the officers by role, no override: each walks (or rolls) with the class he commands beside.
+    officer_armour: 'armour', officer_infantry: 'infantry', officer_fires: 'infantry', officer_engineer: 'infantry',
     wounded_kdf: 'none', wounded_sarim: 'none', civilians: 'none',
   };
   // The roles `wheeled` defaults to false for (sim.ts FOOT_ROLES), restated here as a literal.
@@ -81,7 +83,7 @@ describe('formationClassOf: the 50 shipped units against the spec 2.1 table', ()
   const units = files.map((f) => JSON.parse(readFileSync(f, 'utf8')) as UnitClassJson & { id: string; mobility: { wheeled?: boolean } });
 
   it('covers every unit on disk and nothing else (a unit with no row is a red test, not a silent default)', () => {
-    expect(Object.keys(TABLE)).toHaveLength(50);
+    expect(Object.keys(TABLE)).toHaveLength(54);
     expect(units.map((u) => u.id).sort()).toEqual(Object.keys(TABLE).sort());
   });
   it('reads each unit as the table says', () => {
@@ -96,7 +98,7 @@ describe('formationClassOf: the 50 shipped units against the spec 2.1 table', ()
       expect(unitTypeFromJson(u as unknown as UnitTypeJson).fmClass, u.id).toBe(CLASS_CODE[TABLE[u.id]]);
       checked++;
     }
-    expect(checked).toBe(50);
+    expect(checked).toBe(54);
   });
   it('the override wins, and an unknown one throws naming the unit', () => {
     expect(formationClassOf({ id: 'x', role: 'infantry', formation_class: 'armour' }, false)).toBe(ARMOUR);

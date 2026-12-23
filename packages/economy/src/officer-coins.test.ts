@@ -1,27 +1,24 @@
 /**
  * GH-298 (S9a, GH-2842): no officer is on the Roar-coin shelf (lead, 30 Sep: an officer is earned or bought with
- * credits, never with coins). No officer is in `data/units` yet, so these tests feed the four STAGED officer files
- * (`docs/campaign/heroes/staged/`) through the same catalogue builder the shipped units go through, `storeUnitsOf`.
- * Every id and price below is a literal. When S9 lands the four types in `data/units`, this switches to the shipped
- * catalogue, `storeUnits(new Set())`, and pins that none of the four has a coin price there.
+ * credits, never with coins), and until `OFFICERS_OPEN` no officer is on any shelf (S9b). The coin rule is judged on the
+ * shipped officer types fed to the catalogue builder directly, `storeUnitsOf`, because `storeUnits` leaves them out while
+ * the switch is closed. Every id and price below is a literal.
  */
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { units } from '@lions/data';
-import { storeUnitsOf } from './store-input';
+import { OFFICERS_OPEN, listedUnit, units } from '@lions/data';
+import { creditPricesOf } from './credit-migrate';
+import { storeUnits, storeUnitsOf } from './store-input';
 import { buyEnabled, buyWithCoins, coinCost, storeItems, tierItem, type StoreInput, type StoreUnit } from './stores';
 import { emptyRoar, type RoarWallet } from './wallet';
 
 type UnitEntry = Parameters<typeof storeUnitsOf>[0][number];
 
 const OFFICERS = ['officer_infantry', 'officer_fires', 'officer_armour', 'officer_engineer'] as const;
-const staged = (id: string): UnitEntry =>
-  JSON.parse(fs.readFileSync(fileURLToPath(new URL(`../../../docs/campaign/heroes/staged/${id}.json`, import.meta.url)), 'utf8')) as UnitEntry;
+const shipped = (id: (typeof OFFICERS)[number]): UnitEntry => units[id];
 
 /** The same file with its `officer` block taken out: the control that proves a refusal is the filter's, not the price's. */
-function unOfficered(id: string): UnitEntry {
-  const u = { ...(staged(id) as unknown as Record<string, unknown>) };
+function unOfficered(id: (typeof OFFICERS)[number]): UnitEntry {
+  const u = { ...(shipped(id) as unknown as Record<string, unknown>) };
   delete u.officer;
   return { ...u, id: `${id}_plain` } as unknown as UnitEntry;
 }
@@ -36,19 +33,35 @@ function inputOf(list: readonly UnitEntry[]): StoreInput {
   return { units: storeUnitsOf(list, new Set()), ledger: {}, credits: 0, owned: {} };
 }
 
+describe('GH-298 S9b: no officer is in the Stores while OFFICERS_OPEN is false', () => {
+  it('the switch is closed, and the shipped catalogue and its credit price book hold none of the four', () => {
+    expect(OFFICERS_OPEN).toBe(false);
+    const ids = storeUnits(new Set(OFFICERS)).map((u) => u.id);
+    expect(ids).toContain('demo_tzav'); // the catalogue is a real one
+    for (const id of OFFICERS) expect(ids, id).not.toContain(id);
+    const book = JSON.stringify(creditPricesOf());
+    expect(book).toContain('demo_tzav');
+    expect(book).not.toMatch(/officer_/);
+  });
+  it('listedUnit: an officer only while open; a casualty and an enemy never', () => {
+    expect([listedUnit(units.officer_infantry), listedUnit(units.officer_infantry, true)]).toEqual([false, true]);
+    expect([units.inf_squad, units.wounded_kdf, units.militia_cell].map((u) => [listedUnit(u), listedUnit(u, true)])).toEqual([[true, true], [false, false], [false, false]]);
+  });
+});
+
 describe('GH-298 S9a: officers are off the coin path', () => {
-  it('reads all four staged officers as officers with a credit price (the fixture is what it claims)', () => {
+  it('reads all four officers as officers with a credit price (the fixture is what it claims)', () => {
     const prices = OFFICERS.map((id) => {
-      const u = staged(id) as unknown as { officer?: { branch: string }; unlock?: { price?: number } };
+      const u = shipped(id) as unknown as { officer?: { branch: string }; unlock?: { price?: number } };
       expect(u.officer).toBeDefined();
       return u.unlock?.price;
     });
-    // Literals from the staged files: 1200, 1500, 2400, 1800 credits.
+    // Literals from the unit files: 1200, 1500, 2400, 1800 credits.
     expect(prices).toEqual([1200, 1500, 2400, 1800]);
   });
 
   it('keeps every officer in the catalogue, marked noCoins, and marks nothing else', () => {
-    const cat = storeUnitsOf([...OFFICERS.map(staged), unOfficered('officer_infantry')], new Set());
+    const cat = storeUnitsOf([...OFFICERS.map(shipped), unOfficered('officer_infantry')], new Set());
     expect(cat.map((u) => [u.id, u.noCoins])).toEqual([
       ['officer_infantry', true],
       ['officer_fires', true],
@@ -59,7 +72,7 @@ describe('GH-298 S9a: officers are off the coin path', () => {
   });
 
   it('puts no officer on the coin shelf: a credit price, no coin price, no Buy, against a wallet that could pay', () => {
-    const { units: shelf } = storeItems(inputOf(OFFICERS.map(staged)));
+    const { units: shelf } = storeItems(inputOf(OFFICERS.map(shipped)));
     expect(shelf.map((i) => [i.id, i.credits, i.coins])).toEqual([
       ['officer_infantry', 1200, undefined],
       ['officer_fires', 1500, undefined],
@@ -73,7 +86,7 @@ describe('GH-298 S9a: officers are off the coin path', () => {
   });
 
   it('refuses a coin Buy of each officer, and buys the same unit without its officer block (the control)', () => {
-    const input = inputOf([...OFFICERS.map(staged), unOfficered('officer_infantry')]);
+    const input = inputOf([...OFFICERS.map(shipped), unOfficered('officer_infantry')]);
     for (const id of OFFICERS) {
       const w = rich();
       const r = buyWithCoins(input, w, { kind: 'unit', unitId: id }, 7);

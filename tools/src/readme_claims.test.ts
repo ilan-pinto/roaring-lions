@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FACTION_MATCHUP_MAPS, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, PAUSES_PER_SEAT, PAUSE_MS, FORFEIT_MS, VERSUS_FAIR_MAPS, winModesOffered, type WinMode } from '@lions/net';
+import { listedUnit } from '@lions/data';
 import { maps as shippedMaps } from '@lions/data/content';
 
 const maps: Readonly<Record<string, { name: string; rows: readonly string[] }>> = shippedMaps;
@@ -100,14 +101,15 @@ describe('README: credits, coins and the unit table', () => {
   });
   const units = new Map<string, { id: string; unlock?: { roe_rating_min?: number; stars_min?: number; price?: number } }>();
   for (const f of readdirSync(join(ROOT, 'data/units/kdf'))) {
-    const d = json<{ id: string; name: string; unlock?: { roe_rating_min?: number; stars_min?: number; price?: number } }>(`data/units/kdf/${f}`);
-    units.set(d.name, d);
+    const d = json<{ id: string; name: string; faction: string; role: string; officer?: unknown; unlock?: { roe_rating_min?: number; stars_min?: number; price?: number } }>(`data/units/kdf/${f}`);
+    // What the game shows: no casualty, and no officer until `OFFICERS_OPEN` (GH-298 S9b), so the README may name neither.
+    if (listedUnit(d)) units.set(d.name, d);
   }
   const rows = tableRows('### KDF (the player\'s brigade)');
-  it('every KDF unit but the wounded man is in the table, and every name in it is a unit', () => {
+  it('every KDF unit the game shows is in the table, and every name in it is a unit', () => {
     const named = rows.flatMap((r) => r[0].split(', '));
     for (const n of named) expect(units.has(n), n).toBe(true);
-    const missing = [...units.keys()].filter((n) => !named.includes(n) && n !== 'Wounded Soldier');
+    const missing = [...units.keys()].filter((n) => !named.includes(n));
     expect(missing).toEqual([]);
   });
   it('each "Opens" cell is the unit\'s unlock in the data (start, Conduct N, N stars, credits)', () => {

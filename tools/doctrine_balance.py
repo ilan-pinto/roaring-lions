@@ -92,8 +92,9 @@ class Tier:
         self.rows = vb.patch_to_max_tier(rows, k, branch) if k is not None else rows
         self.by_id = {u["id"]: u for _, u in self.rows}
         self.raw = {u["id"]: (p, u) for p, u in rows}
-        self.power = vb.build_power_fn([u for _, u in self.rows])
-        samples = [(self.power(u), vb.effective_cost(u)) for _, u in self.rows if vb.effective_cost(u) > 0]
+        fitted = [u for _, u in self.rows if vb.shapes_curve(u)]
+        self.power = vb.build_power_fn(fitted)
+        samples = [(self.power(u), vb.effective_cost(u)) for u in fitted if vb.effective_cost(u) > 0]
         self.a, self.b = vb.fit_curve(samples)
         self.n = len(samples)
 

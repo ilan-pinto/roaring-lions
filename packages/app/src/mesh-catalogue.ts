@@ -199,6 +199,11 @@ export const RIGGED_UNIT_MESHES: Readonly<Record<string, RiggedMeshEntry>> = {
   // figure cut into rig.py's parts (`tools/units/import_meshy_zikit_team.py`).
   recon_zikit: { files: ['recon_zikit.glb'], faction: 'kdf' },
 
+  // GH-298 (officers S9b): the three foot officers, each a Meshy two-man team (`tools/units/import_meshy_officers.py`).
+  officer_infantry: { files: ['officer_infantry.glb'], faction: 'kdf' },
+  officer_fires: { files: ['officer_fires.glb'], faction: 'kdf' },
+  officer_engineer: { files: ['officer_engineer.glb'], faction: 'kdf' },
+
   // GH-709 unit 10 (2026-10-22): the Chadaf recon robot, a four-legged walker --
   // a Meshy remesh cut into rigid parts on rig.py's dog topology
   // (`tools/units/import_meshy_dog.py`). Textured, so no faction ramp reaches it.
@@ -340,6 +345,9 @@ export const VEHICLE_UNIT_MESHES: Readonly<Record<string, string>> = {
   // under a beam turret built in Blender (`tools/vehicles/export_meshy_remetz.py`). A ground hull with a
   // `turret_pivot`, steered front axle and six spinning wheels. KDF, bought; held from versus.
   aa_remetz: 'vehicles/aa_remetz.glb',
+
+  // GH-298 (officers S9b): Ronen's command tank, the shipped Lavi with a cupola and a mast (`tools/vehicles/export_officer_armour.py`).
+  officer_armour: 'vehicles/officer_armour.glb',
 
   // The two KDF drones (GH-286, batch B0a, 2026-09-30): Meshy text-to-3D
   // previews remeshed at 800 tris and role-split in
@@ -595,23 +603,15 @@ export const STAGED_MESH_FILES: Readonly<Record<string, string>> = {};
 
 /**
  * Art that has landed AHEAD of the type that will draw it -- the opposite
- * of retirement. Two batches hold files here today (the GH-277 field works
- * and the forward camp now live in `BUILDING_MESHES`): GH-298's four officers
- * (spec `2026-09-30-field-commanders-design.md` §7, §8.2 E1), whose unit
- * types arrive at Stage 5 (which moves each file into `RIGGED_UNIT_MESHES`
- * / `VEHICLE_UNIT_MESHES`, runs `pnpm gait:meshes` on the teams -- it is
- * scoped to the catalogue -- and deletes it here); and the E5 special forces
- * (GH-181), whose unit JSON is staged under `docs/campaign/special_units/e5/`
- * until E5 Task 9 wires the catalogue. Each entry names the type that will
+ * of retirement. Empty since GH-298's four officers landed (S9b); the field
+ * works, the forward camp and the E5 special forces went before them. An
+ * entry goes the day its type is in `units`: the file moves into
+ * `RIGGED_UNIT_MESHES` / `VEHICLE_UNIT_MESHES`, and `pnpm gait:meshes` (scoped
+ * to the catalogue) runs on a team. Each entry names the type that will
  * claim it, so "not drawn yet" and "decided not to draw"
  * (`RETIRED_MESH_FILES`) stay distinguishable.
  */
-export const HELD_MESH_FILES: Readonly<Record<string, string>> = {
-  'officer_infantry.glb': 'officer_infantry (GH-298 Stage 5)',
-  'officer_fires.glb': 'officer_fires (GH-298 Stage 5)',
-  'officer_engineer.glb': 'officer_engineer (GH-298 Stage 5)',
-  'vehicles/officer_armour.glb': 'officer_armour (GH-298 Stage 5)',
-};
+export const HELD_MESH_FILES: Readonly<Record<string, string>> = {};
 
 /**
  * The served URL for one catalogue path -- `assets/meshes/<file>`, through
@@ -865,6 +865,8 @@ export function missionUnitTypes(mission: unknown, unitIds: ReadonlySet<string>)
 interface DeferrableUnit {
   readonly id: string;
   readonly faction: string;
+  /** GH-298: an officer is never built, so his art is never fetched for the dock. */
+  readonly officer?: unknown;
 }
 
 /**
@@ -892,7 +894,7 @@ export function deferredBuildables(
 ): Set<string> {
   const out = new Set<string>();
   for (const u of units) {
-    if (u.faction === 'kdf' && hasUnitMesh(u.id) && !roster.has(u.id) && isOpen(u.id)) out.add(u.id);
+    if (u.faction === 'kdf' && u.officer === undefined && hasUnitMesh(u.id) && !roster.has(u.id) && isOpen(u.id)) out.add(u.id);
   }
   return out;
 }

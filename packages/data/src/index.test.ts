@@ -406,6 +406,12 @@ describe('units is pinned to the directory it comes from', () => {
     expect(onDisk.length).toBeGreaterThan(0);
     expect(Object.keys(units).sort()).toEqual(onDisk);
   });
+
+  // The sort above pins no ORDER, and a type's place in `units` is its type index in every world: a type inserted before an
+  // older one moves them all. The next unit goes after these, and this literal follows it.
+  it('ends with the four officers, in order (GH-298, S9b), after demo_tzav', () => {
+    expect(Object.keys(units).slice(-5)).toEqual(['demo_tzav', 'officer_infantry', 'officer_fires', 'officer_armour', 'officer_engineer']);
+  });
 });
 
 describe('tutorials is pinned to the directory it comes from', () => {

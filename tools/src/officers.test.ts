@@ -1,10 +1,7 @@
-// Field commanders, "Officers" on screen (GH-298; build plan GH-2796, slice S1): the four staged officers in
-// docs/campaign/heroes/staged.
+// Field commanders, "Officers" on screen (GH-298; build plan GH-2796): the four officer types in data/units/kdf.
 //
-// They are staged, not in data/units, because a priced KDF unit in data/units shows at once in the Stores (for
-// credits and Roar coins) long before anything can field it. They land in plan slice S9, after the sim (S3-S7) and
-// the price re-walk. Until then this file is the ONLY place the officer rules (tools/validate_officers.mjs) meet an
-// officer: validate_data runs them over data/units, which holds none, so there they check nothing.
+// They landed in plan slice S9b, hidden: no screen lists them while `OFFICERS_OPEN` is false, no versus room registers them and
+// no shipped mission has an officer slot. `validate:data` runs the officer rules (tools/validate_officers.mjs) over them too.
 //
 // The literals below are the oracle: the lead's accepted numbers (G-NUM, docs/campaign/heroes/numbers.md, N-1 to
 // N-12, and names.md), written here by hand, never read from the JSON they judge.
@@ -28,7 +25,7 @@ type Rules = {
 const rules = { officerUnitFailures, officerNamedFailures, officerSlotFailures, officerIdsOf, assaultOrderOwnerFailures } as Rules;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const STAGED = join(ROOT, 'docs', 'campaign', 'heroes', 'staged');
+const KDF = join(ROOT, 'data', 'units', 'kdf');
 
 const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
 const ajv = new (Ajv2020 as unknown as new (o: object) => {
@@ -51,36 +48,33 @@ type Officer = Record<string, unknown> & {
   service?: { missions: number; patch: Record<string, number> }[];
 };
 
-const files = readdirSync(STAGED).filter((f) => f.endsWith('.json')).sort();
-const staged = files.map((file) => ({ file, json: JSON.parse(readFileSync(join(STAGED, file), 'utf8')) as Officer }));
-const byId = new Map(staged.map((s) => [s.json.id, s.json]));
+const kdf = readdirSync(KDF).filter((f) => f.endsWith('.json')).sort().map((file) => ({ file, json: JSON.parse(readFileSync(join(KDF, file), 'utf8')) as Officer }));
+const officers = kdf.filter((u) => u.json.officer !== undefined);
+const byId = new Map(officers.map((s) => [s.json.id, s.json]));
 const get = (id: string): Officer => {
   const o = byId.get(id);
-  if (!o) throw new Error(`${id} is not staged`);
+  if (!o) throw new Error(`${id} is no officer in data/units/kdf`);
   return o;
 };
 const clone = (o: Officer): Officer => JSON.parse(JSON.stringify(o)) as Officer;
 
 const IDS = ['officer_armour', 'officer_engineer', 'officer_fires', 'officer_infantry'] as const;
-const UNIT_FILE_IDS = (readdirSync(join(ROOT, 'data', 'units'), { recursive: true }) as string[])
-  .filter((f) => f.endsWith('.json'))
-  .map((f) => (JSON.parse(readFileSync(join(ROOT, 'data', 'units', f), 'utf8')) as { id: string }).id);
-
-describe('the staged officers (GH-298, plan S1)', () => {
-  it('stages exactly the four officers, each in a file named for its id', () => {
-    expect(staged.map((s) => s.json.id).sort()).toEqual([...IDS]);
-    for (const { file, json } of staged) expect(file).toBe(`${json.id}.json`);
-  });
-
-  it('none is half-landed: not registered in units, no file under data/units (they land in S9)', () => {
-    expect(UNIT_FILE_IDS).toEqual(expect.arrayContaining(['mbt_lavi', 'inf_medic_squad'])); // the walk was real
-    for (const id of IDS) {
-      expect(Object.keys(units), id).not.toContain(id);
-      expect(UNIT_FILE_IDS, id).not.toContain(id);
+describe('the officer types (GH-298)', () => {
+  it('ships exactly the four officers, each in a file named for its id and registered in units', () => {
+    expect(officers.map((s) => s.json.id).sort()).toEqual([...IDS]);
+    for (const { file, json } of officers) {
+      expect(file).toBe(`${json.id}.json`);
+      expect((units as Record<string, unknown>)[json.id], json.id).toEqual(json);
     }
   });
 
-  for (const { file, json } of staged) {
+  it('the three foot teams are two men who can be wounded, as every other squad is (D2); the tank is not', () => {
+    const wounds = { wound_chance: 0.6, bleed_s: 60, type: 'wounded_kdf' };
+    for (const id of ['officer_infantry', 'officer_fires', 'officer_engineer']) expect(get(id).hull, id).toMatchObject({ figures: 2, wounds });
+    expect(get('officer_armour').hull).not.toHaveProperty('wounds');
+  });
+
+  for (const { file, json } of officers) {
     describe(file, () => {
       it('validates against unit.schema.json', () => {
         expect(validate(json), JSON.stringify(validate.errors)).toBe(true);
@@ -92,21 +86,21 @@ describe('the staged officers (GH-298, plan S1)', () => {
   }
 
   it('GH-298 S5: one type carries an assault order; a second is refused, naming both files', () => {
-    expect(rules.assaultOrderOwnerFailures(staged.map((s) => ({ file: s.file, doc: s.json })))).toEqual([]);
-    const maya = staged.find((s) => (s.json as { orders?: { assault_order?: unknown } }).orders?.assault_order !== undefined);
+    expect(rules.assaultOrderOwnerFailures(officers.map((s) => ({ file: s.file, doc: s.json })))).toEqual([]);
+    const maya = officers.find((s) => (s.json as { orders?: { assault_order?: unknown } }).orders?.assault_order !== undefined);
     expect(maya).toBeDefined();
-    const twice = [...staged.map((s) => ({ file: s.file, doc: s.json })), { file: 'copy.json', doc: { ...(maya?.json as object), id: 'officer_copy' } }];
+    const twice = [...officers.map((s) => ({ file: s.file, doc: s.json })), { file: 'copy.json', doc: { ...(maya?.json as object), id: 'officer_copy' } }];
     const f = rules.assaultOrderOwnerFailures(twice);
     expect(f.length).toBe(1);
     expect(f[0]).toContain(maya?.file ?? '?');
     expect(f[0]).toContain('copy.json');
   });
 
-  it('the staged set is what officerIdsOf reads as officers', () => {
-    expect([...rules.officerIdsOf(staged.map((s) => s.json))].sort()).toEqual([...IDS]);
+  it('officerIdsOf reads the four, and nobody else, in the KDF roster', () => {
+    expect([...rules.officerIdsOf(kdf.map((s) => s.json))].sort()).toEqual([...IDS]);
   });
 
-  it('fits every officer on the cost curve inside the band, fitted beside every staged special-units set (N-8)', () => {
+  it('fits every officer on the cost curve inside the band, beside every staged special-units set (N-8)', () => {
     const special = join(ROOT, 'docs', 'campaign', 'special_units');
     const dirs = readdirSync(special).filter((d) => statSync(join(special, d)).isDirectory()).sort();
     const r = spawnSync(
@@ -116,8 +110,6 @@ describe('the staged officers (GH-298, plan S1)', () => {
         '--units',
         'data/units',
         ...dirs.flatMap((d) => ['--also', `docs/campaign/special_units/${d}`]),
-        '--also',
-        'docs/campaign/heroes/staged',
         '--report',
       ],
       { cwd: ROOT, encoding: 'utf8' },
@@ -133,7 +125,22 @@ describe('the staged officers (GH-298, plan S1)', () => {
   });
 });
 
-describe('the staged officers carry the accepted numbers (G-NUM and names.md, literal)', () => {
+describe('the cost curve does not bend for an officer (GH-298, S9b)', () => {
+  // His `cost.logistics` was chosen to sit ON the curve and nobody pays it. Counted into the fit, the four moved every other
+  // unit's reading and put two doctrine picks (kdf_airmobile, kdf_armour) outside their band.
+  it('fits the curve on every priced unit but the officers, and still judges the officers', () => {
+    const r = spawnSync('python3', ['tools/validate_balance.py', '--units', 'data/units'], { cwd: ROOT, encoding: 'utf8' });
+    const all = (readdirSync(join(ROOT, 'data', 'units'), { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => JSON.parse(readFileSync(join(ROOT, 'data', 'units', f), 'utf8')) as { faction: string; role: string })
+      .filter((u) => u.faction !== 'civilian' && u.role !== 'wounded').length;
+    expect(all).toBeGreaterThan(40);
+    expect(/\(n=(\d+)\)/.exec(r.stdout)?.[1], r.stdout + r.stderr).toBe(String(all - 4));
+    expect(r.stdout).toContain(`balance gate passed: ${all} units`);
+  });
+});
+
+describe('the officers carry the accepted numbers (G-NUM and names.md, literal)', () => {
   it('names as ruled (names.md; N-11 replaced "Yoav" with Sagi)', () => {
     expect(Object.fromEntries(IDS.map((id) => [id, get(id).name]))).toEqual({
       officer_armour: 'Ronen Heled',
@@ -218,7 +225,7 @@ describe('the staged officers carry the accepted numbers (G-NUM and names.md, li
   });
 });
 
-// Each rule, shown refusing a staged officer bent one way. Without these a rule that returned [] for everything would
+// Each rule, shown refusing an officer bent one way. Without these a rule that returned [] for everything would
 // pass every "passes every officer rule" case above.
 describe('the officer rules refuse what they must (tools/validate_officers.mjs)', () => {
   const maya = get('officer_infantry');

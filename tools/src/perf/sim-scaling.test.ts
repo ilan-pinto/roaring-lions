@@ -47,8 +47,8 @@ describe('--officers (GH-298 S4)', () => {
     expect(DISTRIBUTION_FILL).toBe('fillFirstEngager');
     expect(typeof (Sim.prototype as unknown as Record<string, unknown>)[DISTRIBUTION_FILL]).toBe('function');
   });
-  it("the staged Ronen loads, turns officerLive on and flags a tank within his 6 tiles, not one past them", () => {
-    // mutation: flaggedCount counting every living unit, or none; the staged path pointing at a missing file
+  it("the shipped Ronen loads, turns officerLive on and flags a tank within his 6 tiles, not one past them", () => {
+    // mutation: flaggedCount counting every living unit, or none; the path pointing at a missing file
     const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 16 });
     const lavi = sim.addUnitType(units.mbt_lavi as unknown as UnitTypeJson);
     const ronen = sim.addUnitType(JSON.parse(readFileSync(OFFICER_ARMOUR_JSON, 'utf8')) as UnitTypeJson);

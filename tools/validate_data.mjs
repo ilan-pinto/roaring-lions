@@ -1773,8 +1773,7 @@ function tagKilledUse(mi, tag) {
 }
 
 // --- field commanders (GH-298, build plan GH-2796 S1): the rules the unit schema cannot hold -------
-// Until the officer types land in data/units (plan S9) no shipped unit is an officer, so rules 1-3 find nothing
-// here; tools/src/officers_staged.test.ts runs the same functions over the staged officers. The non-officer
+// tools/src/officers.test.ts runs the same functions over bent copies, so each rule is shown refusing. The non-officer
 // rules (no orders, service or officer aura fields without an `officer` block) apply to every shipped unit now.
 {
   const unitDocs = jsonFilesIn(join(ROOT, 'data/units')).map((file) => ({ file: rel(file), doc: loadJson(file) }));

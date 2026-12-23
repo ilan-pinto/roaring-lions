@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { units } from '@lions/data';
+import { isOfficerUnit, units } from '@lions/data';
 import { emptyRoar, grantCouponCoins, networkView, singlePlayerView } from '../roar-wallet';
 import { emptyAccount } from '../brigade-account';
 import { validateConfig } from '@lions/net';
@@ -27,7 +27,7 @@ import {
  *  its roster -- the authored `unlock` field names mapped to `UnlockGate`. */
 function kdfUnits(bought: ReadonlySet<string> = new Set()): StoreUnit[] {
   return Object.values(units)
-    .filter((u) => u.faction === 'kdf')
+    .filter((u) => u.faction === 'kdf' && !isOfficerUnit(u)) // no officer is on a shelf (GH-298 S9b)
     .map((u) => {
       const raw = 'unlock' in u ? (u.unlock as { roe_rating_min?: number; stars_min?: number; after_mission?: string; price?: number }) : undefined;
       const unlock: UnlockGate | undefined = raw && {

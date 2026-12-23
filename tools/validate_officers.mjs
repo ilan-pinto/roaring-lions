@@ -1,8 +1,7 @@
 // Field commanders, "Officers" on screen (GH-298; the build plan is GH-2796, slice S1): the rules unit.schema.json
 // cannot hold. Its own module, as validate_garrison.mjs is, because validate_data.mjs runs its whole sweep at import
 // time and exits, so a test cannot import it. validate_data.mjs runs these over data/units, data/missions,
-// data/doctrines and data/versus; tools/src/officers_staged.test.ts runs them over the staged officers in
-// docs/campaign/heroes/staged, which is the only place an officer exists until the types land (plan slice S9).
+// data/doctrines and data/versus; tools/src/officers.test.ts runs them over the four officers and over bent copies.
 //
 // Rules (design 2026-09-30 §1.3-1.4, numbered as there; 4 and 5, plan slice S7, read a mission):
 //   1. an officer carries an EARNED unlock field (after_mission, stars_min or roe_rating_min) AND a price;

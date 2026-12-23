@@ -386,7 +386,7 @@ describe('the billing floor (D-5): a weapon authored at exactly 0.30 bills a str
     expect(fx.from(0.3)).toBe(19661);
     expect(fx.from(0.29)).toBeLessThan(19661);
   });
-  it('the KDF weapons at or above 0.3 are exactly these twelve (a retune across the line goes red here)', () => {
+  it('the KDF weapons at or above 0.3 are exactly these thirteen (a retune across the line goes red here)', () => {
     const dir = join(__dirname, '..', '..', 'data', 'units', 'kdf');
     const found: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
@@ -404,6 +404,7 @@ describe('the billing floor (D-5): a weapon authored at exactly 0.30 bills a str
       'mbt_lavi gun_120 0.55',
       'mbt_lavi_camo gun_120 0.55',
       'mortar_team mortar_60 0.7',
+      'officer_armour gun_120 0.55', // GH-298 S9b: the Lavi's own gun
       'spg_cluster dpicm_155 0.95',
       'spg_long_range howitzer_155 0.8',
     ]);

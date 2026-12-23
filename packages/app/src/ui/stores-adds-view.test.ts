@@ -23,6 +23,12 @@ describe('addsInput', () => {
     expect(a!.enemies.some((e) => e.faction !== 'sarim')).toBe(true);
   });
 
+  it('compares with no officer while they are hidden (GH-298 S9b)', () => {
+    const kdf = addsInput('mbt_lavi_camo', store())!.kdf.map((u) => u.id);
+    expect(kdf).toContain('mbt_lavi');
+    expect(kdf.filter((id) => id.startsWith('officer_'))).toEqual([]);
+  });
+
   it('never counts wounded_kdf as open', () => {
     const w = units.wounded_kdf as { id: string; name: string };
     const a = addsInput('mbt_lavi', store({ units: [{ id: w.id, name: w.name }], owned: {} }));

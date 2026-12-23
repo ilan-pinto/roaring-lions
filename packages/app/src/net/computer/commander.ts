@@ -63,7 +63,7 @@
  * default is all on.
  */
 import { fx, TICKS_PER_SECOND, type Command } from '@lions/sim';
-import { units } from '@lions/data';
+import { isOfficerUnit, units } from '@lions/data';
 import { REALTIME_EVERY_TICKS, RUSH_HOME_TILES, rush } from './policy';
 import type { SideView } from './view';
 import { antiArmourPenetrationOf, classOf, costOf, frontArmourOf, roleOf, speedOf } from './composition';
@@ -162,9 +162,10 @@ function march(ids: readonly number[], to: readonly [number, number], sweep: boo
   return out;
 }
 
-/** What a type with no logistics price (a civilian, a field work) counts for when Hard picks the weakest contact: the median price of the priced roster, so it is neither always the weakest nor never. */
+/** What a type with no logistics price (a civilian, a field work) counts for when Hard picks the weakest contact: the median price of the priced roster, so it is neither always the weakest nor never. Not the officers' (GH-298): their price only fits the hull to the cost curve, nobody pays it, and counted they move the median, 300 to 295. */
 export const UNPRICED_WORTH: number = (() => {
   const priced = Object.values(units as Record<string, { cost?: { logistics?: number } } | undefined>)
+    .filter((u) => u !== undefined && !isOfficerUnit(u))
     .map((u) => u?.cost?.logistics ?? 0)
     .filter((c) => c > 0)
     .sort((a, b) => a - b);

@@ -138,6 +138,10 @@
 // with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
 // Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
 // `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1014928180 } as const;
+// Epoch 10, fingerprint 360866709: the four officer types landed in `data/units/kdf` (GH-298 S9b, GH-2843), so the content the fingerprint folds
+// grew by four files. Nothing fields one: no shipped mission has an officer slot, no room registers one, and `MissionRuntime` refuses to build one
+// (`isOfficerType`, new here, asked only of a type with an `officer` block). They follow `demo_tzav`, so no type index moved; no pin, `tuning.ts`
+// export or snapshot row moved either. Every shipped world plays byte for byte as before: the epoch stays 10 (1014928180 -> 360866709).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 360866709 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

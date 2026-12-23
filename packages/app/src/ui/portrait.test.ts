@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { OFFICERS_OPEN } from '@lions/data';
 import { KIT_PLATE_LEVEL, portraitIds, unitIcon, unitPlate, type PlateCatalogue, type UnitPortraits } from './portrait';
 
 describe('unitIcon (GH-153: the Blender portrait, or nothing)', () => {
@@ -51,6 +52,13 @@ describe('unit portrait coverage (GH-153)', () => {
   const ROOT = path.join(__dirname, '../../../..');
   /** Types with no picture at all: the HUD draws the role mark on the hatch. */
   const NO_PICTURE = new Set(['civilians']);
+  /** GH-298: the command Lavi's portrait is rendered with the screens that will show him (S11). Hidden until then, so nothing
+   *  draws the hatch; the gate below refuses to open the officers while he is here. */
+  const PORTRAIT_PENDING = new Set(['officer_armour']);
+  it('no officer goes on screen without his portrait: PORTRAIT_PENDING is empty before OFFICERS_OPEN, and each entry has none', () => {
+    if (OFFICERS_OPEN) expect([...PORTRAIT_PENDING]).toEqual([]);
+    expect([...PORTRAIT_PENDING].filter((id) => id in manifest), 'delete these from PORTRAIT_PENDING').toEqual([]);
+  });
   /** Figure teams with a portrait: each must also ship the one-figure chip
    *  variant. A literal, not derived from the manifest under test. */
   const FIGURE_TEAMS = [
@@ -102,7 +110,7 @@ describe('unit portrait coverage (GH-153)', () => {
     expect(unitIds.length).toBeGreaterThan(30);
     const bad: string[] = [];
     for (const id of unitIds) {
-      if (NO_PICTURE.has(id)) continue;
+      if (NO_PICTURE.has(id) || PORTRAIT_PENDING.has(id)) continue;
       const entry = manifest[id] as { file: string } | undefined;
       if (entry === undefined) bad.push(`${id}: no portrait`);
       else if (!fs.existsSync(path.join(shipDir, entry.file))) bad.push(`${id}: ${entry.file} missing`);
@@ -259,13 +267,18 @@ describe('unitPlate', () => {
 // Plates the lead deferred by name (22 Oct, GH-709) land as they are captured; the list is empty now
 // (23 Oct: mbt_lavi_camo, spg_long_range, spg_cluster captured). A new art-less unit goes here by name, and the
 // demotion spec below fails the day it gets a plate, so the list cannot outlive its reason.
-const PLATE_PENDING: readonly string[] = [];
+// GH-298 S9b: the four officers, hidden while `OFFICERS_OPEN` is false; their plates are captured with the Garage's officer page (S11).
+const PLATE_PENDING: readonly string[] = ['officer_infantry', 'officer_fires', 'officer_armour', 'officer_engineer'];
 
 describe('unit plate coverage', () => {
   it('a plate-pending unit really has no plate yet (delete it from PLATE_PENDING when it lands)', () => {
     const dir = path.join(__dirname, '../../../../assets/ui/plates/units');
     const plates = (JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as { plates: Record<string, unknown> }).plates;
     for (const id of PLATE_PENDING) expect(plates[id], id).toBeUndefined();
+  });
+
+  it('no officer goes on screen without a plate: none is pending once OFFICERS_OPEN', () => {
+    if (OFFICERS_OPEN) expect(PLATE_PENDING.filter((id) => id.startsWith('officer_'))).toEqual([]);
   });
 
   it('every KDF unit has a plate entry and a file on disk', () => {

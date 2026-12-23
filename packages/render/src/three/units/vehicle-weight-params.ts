@@ -94,6 +94,7 @@ import loiterDrone from '../../../../../data/units/enemy/loiter_drone.json';
 import droneSwarm from '../../../../../data/units/enemy/drone_swarm.json';
 // E6 (GH-274) chunk A2: the Remetz Laser Carrier, a ground hull on the `aa` role default (no `mobility.weight` block).
 import aaRemetz from '../../../../../data/units/kdf/aa_remetz.json';
+import officerArmour from '../../../../../data/units/kdf/officer_armour.json';
 
 const DEG = Math.PI / 180;
 
@@ -141,6 +142,8 @@ const VEHICLE_UNIT_JSON: readonly unknown[] = [
   jeepShoded,
   mbtLavi,
   mbtLaviCamo,
+  // GH-298: Ronen's command tank, the Lavi's hull and weight (the `mbt` role default, none authored).
+  officerArmour,
   scoutShachaf,
   spgLongRange,
   spgCluster,
@@ -180,10 +183,9 @@ export const VEHICLE_WEIGHT_IMPORTED_UNIT_IDS: readonly string[] = Array.from(BY
  * here keeps that pin exact for everything else, and the test asserts the
  * OTHER direction for each entry (no unit JSON on disk yet), so a held id
  * that gains its JSON becomes a red test rather than a silently unread block.
- * Stage 5 of GH-298 moves `officer_armour` into `VEHICLE_UNIT_JSON` and
- * deletes it here.
+ * Empty since `officer_armour` landed (GH-298, officers S9b).
  */
-export const VEHICLE_WEIGHT_HELD_UNIT_IDS: readonly string[] = ['officer_armour'];
+export const VEHICLE_WEIGHT_HELD_UNIT_IDS: readonly string[] = [];
 
 /**
  * Role defaults, keyed by `UnitType.role` -- a field the sim already parses

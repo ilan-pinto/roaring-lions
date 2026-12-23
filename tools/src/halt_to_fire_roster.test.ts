@@ -28,6 +28,9 @@ const HALTS_TO_FIRE = [
   'militia_cell',
   'mortar_crew',
   'mortar_team',
+  'officer_engineer', // GH-298 S9b: the three foot officers' teams carry rifles and kneel to fire (S8)
+  'officer_fires',
+  'officer_infantry',
   'recoilless_team',
   'recon_zikit',
   'rpg_team',

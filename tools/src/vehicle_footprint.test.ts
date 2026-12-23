@@ -20,6 +20,8 @@ const HULL: Record<string, readonly [number, number, number]> = {
   jeep_shoded: [0.8, 0.39, 0],
   mbt_lavi: [1.03, 0.57, -0.22],
   mbt_lavi_camo: [1.1, 0.71, -0.22],
+  // GH-298 S9b (the command Lavi: the Lavi's own hull; its cupola and mast add no ground), measured the same way on 2026-12-23.
+  officer_armour: [1.03, 0.57, -0.22],
   rocket_battery: [0.95, 0.34, 0],
   scout_shachaf: [0.77, 0.42, 0],
   spg_cluster: [1.22, 0.57, -0.08],

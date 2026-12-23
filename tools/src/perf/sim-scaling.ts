@@ -49,7 +49,7 @@
 //   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,400 --ticks=200 --warmup=20 --select-target
 //   npx tsx tools/src/perf/sim-scaling.ts --checkpoints=300,600 --ticks=200 --warmup=20 --select-target --officers
 //
-// --officers (GH-298 S4, GH-2836) registers Ronen's staged JSON (docs/campaign/heroes/staged/officer_armour.json) and
+// --officers (GH-298 S4, GH-2836) registers Ronen's JSON (data/units/kdf/officer_armour.json) and
 // spawns ONE Ronen at the friendly anchor before the first checkpoint, so `officerLive` is on and the friendly vehicles
 // spawned within his 6 tiles are flagged for fire distribution. It also wraps `fillFirstEngager` (S4's O(n) pass at
 // the head of stepCombat) and prints its time and the flagged count per checkpoint. Without the flag no world fields an
@@ -159,8 +159,8 @@ export const TARGET_SCAN = 'selectTarget';
 /** GH-298 S4: Ronen's fire-distribution fill, timed under `--officers` (one name, so the spec can pin it exists). */
 export const DISTRIBUTION_FILL = 'fillFirstEngager';
 
-/** GH-298 S4: the staged Ronen `--officers` spawns, read from the repository, not copied. */
-export const OFFICER_ARMOUR_JSON = new URL('../../../docs/campaign/heroes/staged/officer_armour.json', import.meta.url);
+/** GH-298 S4: the shipped Ronen `--officers` spawns, read from the repository, not copied. */
+export const OFFICER_ARMOUR_JSON = new URL('../../../data/units/kdf/officer_armour.json', import.meta.url);
 
 /** GH-298 S4: living units under a fire-distribution aura (the last aura pass's flags). */
 export function flaggedCount(sim: Sim): number {

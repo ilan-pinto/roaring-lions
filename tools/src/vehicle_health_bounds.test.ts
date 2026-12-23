@@ -21,13 +21,13 @@ import { applyUpgrades, maxPicks, maxTiers, units, type UpgradableUnit } from '@
 
 /** Front armour in mm at or above which a unit is a hard target (tuning.ts SOFT_ARMOR_LIMIT = 30 mm). */
 const SOFT_LIMIT_MM = 30;
-/** Every unit type shipped at 6448d111 (the directory count). */
-const ALL_TYPES = 50;
+/** Every unit type shipped (the directory count): 50 at 6448d111, + the four officers (GH-298 S9b). */
+const ALL_TYPES = 54;
 /** Hard unit types, base tier OR top tier (the two coincide today: no soft unit becomes hard by an upgrade),
  *  counted by hand at 6448d111: mbt_lavi, ifv_namer, apc_eitan, dozer_d9, heli_peten, scout_shachaf, apc_kipod,
  *  heli_peten_gunship, heli_yanshuf, veh_ambulance, air_medevac_heli, mbt_lavi_camo, spg_long_range, spg_cluster,
- *  aa_remetz, demo_tzav. */
-const HARD_TYPES = 16;
+ *  aa_remetz, demo_tzav; + officer_armour (GH-298 S9b). */
+const HARD_TYPES = 17;
 
 interface HullJson extends UpgradableUnit {
   hull: { hp: number; armor: { front: number } };

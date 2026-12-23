@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
+import { HELD_MESH_FILES } from '../../packages/app/src/mesh-catalogue';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STAGED = join(ROOT, 'docs', 'campaign', 'special_units', 'e5');
@@ -58,7 +59,6 @@ const staged = files.map((f) => ({
 const E5_IDS = ['recon_zikit', 'demo_tzav', 'heli_peten_gunship'] as const;
 const LANDED_IDS = E5_IDS.filter((id) => Object.keys(units).includes(id));
 const CATALOGUE = readFileSync(join(ROOT, 'packages', 'app', 'src', 'mesh-catalogue.ts'), 'utf8');
-const HELD_BLOCK = /HELD_MESH_FILES[^=]*=\s*\{([\s\S]*?)\n\};/.exec(CATALOGUE)?.[1] ?? '';
 const MESH_FILE: Record<string, string> = {
   recon_zikit: 'recon_zikit.glb',
   demo_tzav: 'vehicles/demo_tzav.glb',
@@ -71,14 +71,10 @@ describe('E5 special forces: staged and landed partition the three approved unit
     expect([...stagedIds, ...LANDED_IDS].sort()).toEqual([...E5_IDS].sort());
   });
 
-  it('the held-mesh block was actually read (a vacuous regex would pass every pin below)', () => {
-    expect(HELD_BLOCK).toContain('officer_infantry.glb');
-  });
-
   for (const id of E5_IDS) {
     const landed = LANDED_IDS.includes(id);
     it(`${id}: ${landed ? 'landed -- mesh un-held, bought-only, in band' : 'staged -- mesh still held'}`, () => {
-      const held = HELD_BLOCK.includes(`'${MESH_FILE[id]}'`);
+      const held = MESH_FILE[id] in HELD_MESH_FILES;
       expect(held, `${id} mesh held=${held}`).toBe(!landed);
       if (landed) {
         const u = (units as unknown as Record<string, { unlock?: Record<string, unknown> }>)[id];

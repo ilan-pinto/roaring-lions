@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
+import { HELD_MESH_FILES } from '../../packages/app/src/mesh-catalogue';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STAGED = join(ROOT, 'docs', 'campaign', 'special_units', 'gh709');
@@ -73,7 +74,6 @@ const NOT_IN_SET = ['inf_aa_missile', 'inf_rifle_camo'] as const;
 const shipped = units as unknown as Record<string, { unlock?: Record<string, unknown> }>;
 const LANDED_IDS = GH709_IDS.filter((id) => id in shipped);
 const CATALOGUE = readFileSync(join(ROOT, 'packages', 'app', 'src', 'mesh-catalogue.ts'), 'utf8');
-const HELD_BLOCK = /HELD_MESH_FILES[^=]*=\s*\{([\s\S]*?)\n\};/.exec(CATALOGUE)?.[1] ?? '';
 
 const BAND = [4000, 8000] as const;
 
@@ -95,10 +95,6 @@ describe('GH-709: staged and landed partition the nine approved units', () => {
     }
   });
 
-  it('the held-mesh block was actually read (a vacuous regex would pass every landed pin)', () => {
-    expect(HELD_BLOCK).toContain('officer_infantry.glb');
-  });
-
   for (const id of LANDED_IDS) {
     it(`${id}: landed -- registered, bought-only, in band, catalogued, mesh not held`, () => {
       const u = shipped[id];
@@ -107,7 +103,7 @@ describe('GH-709: staged and landed partition the nine approved units', () => {
       expect(price).toBeGreaterThanOrEqual(BAND[0]);
       expect(price).toBeLessThanOrEqual(BAND[1]);
       expect(CATALOGUE).toContain(`${id}:`);
-      expect(HELD_BLOCK).not.toMatch(new RegExp(`['/]${id}\\.glb'`));
+      expect(Object.keys(HELD_MESH_FILES).map((f) => f.replace(/^.*\//, ''))).not.toContain(`${id}.glb`);
     });
   }
 });

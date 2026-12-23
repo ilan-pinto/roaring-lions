@@ -79,7 +79,7 @@ const MAYA: UnitTypeJson = {
   id: 'ow_maya',
   officer: { branch: 'infantry' },
   aura: { area: [{ radius: 5, affects: 'foot', supp_recovery_mult: 1.5, rout_delay_mult: 1.5 }] },
-  // S5: the staged numbers (docs/campaign/heroes/staged/officer_infantry.json).
+  // S5: the shipped numbers (data/units/kdf/officer_infantry.json).
   abilities: ['rally', 'assault_order'],
   orders: {
     rally: { charges: 2, cooldown_s: 30, radius: 4, self_signature_mult: 2.0, self_signature_s: 10 },
@@ -102,7 +102,7 @@ const DALIA: UnitTypeJson = {
     area: [{ radius: 4, affects: 'foot', work_rate_mult: [10, 7], build_rate_mult: [4, 3] }],
     hostile_area: [{ radius: 3, stance: 'ambush', signature_mult: 2 }],
   },
-  // S5: the staged dig-in (docs/campaign/heroes/staged/officer_engineer.json).
+  // S5: the shipped dig-in (data/units/kdf/officer_engineer.json).
   abilities: ['dig_in'],
   orders: { dig_in: { charges: 2, radius: 3, settle_s: 20, cover_step: 1, cover_cap: 1 } },
 };
@@ -115,7 +115,7 @@ const MORTAR: UnitTypeJson = {
     { id: 'tube', type: 'mortar', range_tiles: 12, effective_range_tiles: 10, accuracy: 0.3, penetration: 10, damage: 10, suppression: 0, rof_per_min: 30, splash_tiles: 2 },
   ],
 };
-/** S6: the staged numbers (docs/campaign/heroes/staged/officer_fires.json). */
+/** S6: the shipped numbers (data/units/kdf/officer_fires.json). */
 const SAGI: UnitTypeJson = {
   ...SQUAD,
   id: 'ow_sagi',
