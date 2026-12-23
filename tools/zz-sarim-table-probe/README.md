@@ -32,6 +32,8 @@ Seeds are the probe's `--seed-from` index, 192 games a cell.
 
 ## Not done
 
+Items 1 to 3 have been read since: see section 5 of `RESULTS.md`. Item 4 has not.
+
 1. tel_marum economy on block 12000, dev and joint:
    `read.sh tel_marum none econ 12000 192`
 2. A third block that nothing has been read on, for the finalists only (suggested: 13000, 384 games):

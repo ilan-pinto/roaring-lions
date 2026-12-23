@@ -1,0 +1,24 @@
+$ tsx src/backtest/versus-probe.ts -- --tunnels --maps=wadi_tarfan_l --seed-from=240 --seeds=192
+versus probe (report-only): force value kdf 6664, sarim 6971; 192 seeds per cell (seeds 240..431, seedOf(240) = 1901560); cap 600 s, decided on surviving value
+bar (GH-561): within 60/40 at 48 seeds per spawn order; open now: beit_sahwan_outskirts, tel_marum, wadi_tarfan, milh_flats, rujm_sawda, wadi_tarfan_l, milh_flats_l, long_crest
+seat table: room (humanHeld [true, true], seatRules of a versus config)
+economy: buildMatchWorld + matchTick; start kdf 1500 / sarim 2400; pop cap kdf 40 / sarim 56; income as shipped
+self-check: 1 map(s), 4 economy controls, a repeat and a built-per-side check each -- passed
+tunnel arm (GH-681): the Sarim end's routes registered in every room; cells 1 off, 2 Sarim tunnels vs the economy plan, 3 Sarim tunnels vs the KDF answer, 4 turtle vs the KDF answer
+tunnel self-check: 2 map/spawn pair(s): cell 2 surfaced, cell 1 equal to the routeless game seed for seed -- passed
+map           spawn           cell              KDF  Sarim  draw  annih/stale/cap/mut  mean min  reading                     enter/stall/surf/raid/exit/ident/charge/coll/ckill (totals)
+wadi_tarfan_l KDF friendly    1 off             80   112    0     186/0/6/0            3.8       Sarim 58.3% within          0/0/0/0/0/384/0/0/0
+wadi_tarfan_l KDF friendly    2 on, no answer   98   94     0     187/0/5/0            4.2       KDF 51% within              1760/3/16532/16266/266/384/0/0/0
+wadi_tarfan_l KDF friendly    3 on, answer      101  91     0     182/0/10/0           4.3       KDF 52.6% within            1666/46/17044/16833/211/384/241/61/14
+wadi_tarfan_l KDF friendly    4 turtle          181  11     0     33/0/159/0           8.9       KDF 94.3% OUTSIDE           1152/0/0/0/0/384/314/183/549
+wadi_tarfan_l Sarim friendly  1 off             86   106    0     179/0/13/0           4.0       Sarim 55.2% within          0/0/0/0/0/384/0/0/0
+wadi_tarfan_l Sarim friendly  2 on, no answer   101  91     0     188/0/4/0            4.2       KDF 52.6% within            1783/3/17106/16841/265/384/0/0/0
+wadi_tarfan_l Sarim friendly  3 on, answer      112  80     0     182/0/10/0           4.5       KDF 58.3% within            1719/33/17097/16842/255/384/237/60/15
+wadi_tarfan_l Sarim friendly  4 turtle          184  8      0     19/0/173/0           9.4       KDF 95.8% OUTSIDE           1152/0/0/0/0/384/290/151/453
+the bar (lead, Q1; report-only):
+  wadi_tarfan_l KDF friendly: cell 3 within 60/40 (KDF 101, Sarim 91)
+  wadi_tarfan_l KDF friendly: cell 2 Sarim 94 against cell 1 Sarim 112 -- NO Sarim edge
+  wadi_tarfan_l KDF friendly: cell 4 (turtle) Sarim 11 of 192 -- the turtle does not win
+  wadi_tarfan_l Sarim friendly: cell 3 within 60/40 (KDF 112, Sarim 80)
+  wadi_tarfan_l Sarim friendly: cell 2 Sarim 91 against cell 1 Sarim 106 -- NO Sarim edge
+  wadi_tarfan_l Sarim friendly: cell 4 (turtle) Sarim 8 of 192 -- the turtle does not win

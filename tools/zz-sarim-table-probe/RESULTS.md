@@ -97,3 +97,60 @@ wadi_tarfan K / S: dev fresh 59.4 / 56.8; joint 41.7 / 37.0 (search), 53.6 / 41.
 47.4 / 47.7 pooled. wadi_tarfan_l: dev fresh 64.6 / 58.3; joint 64.6 / 60.9 (search), 67.7 / 65.1 (fresh); one ATGM
 Cell more 62.0 / 53.4 pooled.
 
+
+## 5. A third block, tel_marum's fresh block, and the tunnel arm
+
+Read after sections 1 to 4, on the same branch. "Third" is seeds 13000 to 13383 (384 games a cell, two parts of 192,
+from 13000 and from 13192; each part is its own file in `results/`, so `tab.py` reads only the half it is asked for).
+Nothing was chosen on it. "All three" sums the games of blocks 240, 12000 and 13000 (768 a cell). `none` is the joint
+head's shipped table, read with no hook ("joint" below; section 1 to 3's files call the same reading `generic`).
+The first check (`wadi_tarfan generic econ 240 192`) reproduced the committed file.
+
+Every number is the KDF's share in percent, K / S.
+
+| Room | table | 240 | 12000 | third | all three |
+|---|---|---|---|---|---|
+| wadi_tarfan economy | dev | 45.8 / 46.4 | 50.0 / 48.4 | 48.4 / 47.4 | 48.2 / 47.4 |
+| | joint | 42.7 / 39.1 | 41.7 / 43.8 | 43.5 / 39.1 | 42.8 / 40.2 |
+| | one Rocket Battery fewer | 45.8 / 43.2 | 45.8 / 49.5 | 45.1 / 44.0 | 45.4 / 45.2 |
+| wadi_tarfan camp mode | dev | 51.0 / 53.6 | 53.1 / 57.8 | 53.9 / 47.1 | 53.0 / 51.4 |
+| | joint | 47.9 / 50.5 | 53.1 / 52.6 | 49.7 / 42.7 | 50.1 / 47.1 |
+| | one Rocket Battery fewer | 52.1 / 52.1 | 58.3 / 55.2 | 52.9 / 54.2 | 54.0 / 53.9 |
+| wadi_tarfan_l economy | dev | 44.8 / 45.8 | 50.0 / 49.0 | 49.0 / 44.3 | 48.2 / 45.8 |
+| | joint | 54.7 / 53.1 | 58.9 / 59.4 | 51.6 / 52.1 | 54.2 / 54.2 |
+| | one ATGM Cell more | 41.7 / 44.8 | 52.1 / 52.6 | 44.8 / 46.6 | 45.8 / 47.7 |
+| | one Rocket Battery more | 52.1 / 50.0 | 51.0 / 55.7 | 49.7 / 52.3 | 50.7 / 52.6 |
+| wadi_tarfan_l camp mode | dev | 53.1 / 60.4 | 59.9 / 64.1 | 55.5 / 57.6 | 56.0 / 59.9 |
+| | joint | 51.0 / 63.0 | 60.4 / 60.9 | 56.8 / 57.0 | 56.2 / 59.5 |
+| | one ATGM Cell more | 48.4 / 49.0 | 54.7 / 53.1 | 54.2 / 54.4 | 52.9 / 52.7 |
+| | one Rocket Battery more | 48.4 / 52.6 | 57.8 / 57.8 | 56.0 / 56.2 | 54.6 / 55.7 |
+
+tel_marum economy (block 12000 was the one not read), K / S: dev 42.2 / 44.8 on 240, 49.0 / 42.7 on 12000, 45.6 / 43.8
+both; joint 42.2 / 45.3, 50.0 / 53.1, 46.1 / 49.2.
+
+- wadi_tarfan: one Rocket Battery fewer is still the best read. Its four cells are 45.2 to 54.0 over three blocks
+  (the shipped table: 40.2 to 50.1).
+- wadi_tarfan_l: one ATGM Cell more has all four inside 45 to 55 (45.8 to 52.9); one Rocket Battery more reads 50.7
+  to 55.7. These blocks do not separate the two.
+- A correction to section 2: over three blocks, wadi_tarfan_l's camp-mode room with Sarim hosting is 59.5 (joint) and
+  59.9 (dev). That is just inside 60/40, not outside it.
+- The joint change moves wadi_tarfan_l's economy room by 6 and 8 points toward the KDF over three blocks (section 2
+  said about 9), and wadi_tarfan's by 5 and 7 toward Sarim.
+
+### The tunnel arm (block 240, joint head, 192 games a cell)
+
+K / S in each cell. The "off" column is the economy game again, and matches it. Not read on dev.
+
+| Map | table | off | Sarim tunnels, no answer | Sarim tunnels, answered | turtle, answered |
+|---|---|---|---|---|---|
+| wadi_tarfan | joint | 42.7 / 39.1 | 53.6 / 47.4 | 50.0 / 49.0 | 84.4 / 85.9 |
+| wadi_tarfan | one Rocket Battery fewer | 45.8 / 43.2 | 58.3 / 53.6 | 57.8 / 51.6 | 85.9 / 90.6 |
+| wadi_tarfan_l | joint | 54.7 / 53.1 | 62.5 / 64.1 | 65.6 / 69.8 | 96.9 / 95.3 |
+| wadi_tarfan_l | one ATGM Cell more | 41.7 / 44.8 | 51.0 / 52.6 | 52.6 / 58.3 | 94.3 / 95.8 |
+
+- wadi_tarfan_l with Sarim tunnels: the shipped table is outside 60/40 (62.5 to 69.8, against 53.1 to 54.7 with tunnels
+  off). With one ATGM Cell more the same four cells are 51.0 to 58.3.
+- wadi_tarfan with tunnels: the shipped table is level (47.4 to 53.6); with one Rocket Battery fewer it leans KDF
+  (51.6 to 58.3), inside 60/40.
+- The turtle column is 84 to 97 KDF on every table: the probe's own bar, "the turtle does not win", holds.
+- One block, 192 games a cell, and no dev reading to compare with: this does not say whether the joint change did it.
