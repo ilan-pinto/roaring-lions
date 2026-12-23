@@ -5,6 +5,7 @@
 
 import { BRANCHES_OPEN, branchedTracks, units as shipped, type BranchPick, type UpgradableUnit } from '@lions/data';
 import { atgmPk, apsIntercept, standoff, urbanRatio, urbanSmokeStep, urbanAttackFormation, lanchester, airContested, airDefence, ambush, raidEscape, raidCaught } from '../backtest/targets';
+import { officerStep } from '../backtest/officer-step';
 import { report, unitsAtMaxTier, withRoster, type TargetResult } from '../backtest/harness';
 
 /** Every target, one entry each, so a table can run them one at a time. */
@@ -19,6 +20,8 @@ const TARGETS: readonly (() => TargetResult | TargetResult[])[] = [
   // `urbanAttackFormation` is not a §5.7 target either: it holds the Attack formation to the urban band, so
   // an order that names a formation cannot buy a ratio step the way a screen does (GH-859 P1a, D10).
   () => urbanAttackFormation(),
+  // Not a §5.7 target: an officer may not buy more than the one step a screen does (GH-2849). In both tables, so a tier cannot.
+  () => officerStep(),
   () => lanchester(),
   () => airContested(),
   () => airDefence(),
