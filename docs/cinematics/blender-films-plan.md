@@ -106,15 +106,15 @@ I found no good photo of dust from a fresh collapse. I will look again before th
 
 ## 4. The numbers to approve
 
-**Exact** = a setting we choose, or arithmetic from it. **Estimate** = not measured. The preview will measure it.
+**Exact** = a setting we choose, or arithmetic from it. **Estimate** = not measured. **Measured** = read on this laptop (M5 Pro), 23 Dec.
 
 | | Preview of the pilot (stage 2) | Final pilot (stage 3) | |
 |---|---|---|---|
 | Picture | 640 × 360, grey blocks | 1920 × 1080 | Exact |
 | Frames | 12 a second, 288 in all | 24 a second, 576 in all | Exact |
 | Blender engine and samples | Eevee, 16 | Cycles, 128, with noise removal | Exact |
-| Time per frame | About 1 s | 15 to 40 s | Estimate |
-| Total render time | 5 to 10 min, this laptop | 2.5 to 6.5 hours, an old Mac | Estimate |
+| Time per frame | 0.23 s | 15 to 40 s | Preview measured, final estimated |
+| Total render time | 67 s, this laptop | 2.5 to 6.5 hours, an old Mac | Preview measured, final estimated |
 | Meshy, paid services | 0 | 0 | Exact |
 
 **File sizes, at 1.7 Mbit/s for picture and sound together:**
@@ -183,7 +183,17 @@ accept "made in Blender by this script". The credits must say the films use the 
 
 ## 6. For the lead
 
-**Now:** may I make the preview film: grey blocks, 640 × 360, 24 seconds, 5 to 10 minutes on this laptop?
+**The preview is made** (you said yes on 23 Dec). To make it again:
+
+```bash
+blender -b --factory-startup --python tools/films/first_light.py          # the frames; stop and run again at will
+blender -b --factory-startup --python tools/films/first_light_sound.py    # the sound
+blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light
+```
+
+A frame already on disk is never drawn again: after changing a shot, delete that shot's frames from
+`art/film-renders/first_light/preview/` first. The result is `first_light_preview.mp4`, one folder up.
+The words are burned into the preview only, so that you can judge them.
 
 **With the preview in front of you:**
 1. The final numbers in section 4.

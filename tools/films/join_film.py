@@ -1,0 +1,131 @@
+"""Frames + words + sound -> one film (docs/cinematics/blender-films-plan.md).
+
+    blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light [--stills]
+
+Runs in Blender for its Python and its text. Puts the game's tone curve on the linear frames: three.js
+ACESFilmicToneMapping at exposure 1.0, then sRGB, the same sums `OutputPass` does.
+
+The words are burned in HERE ONLY, so that the lead can judge them in a preview. In the game they are
+drawn over the film from the locale files and never baked into it.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import bpy
+import numpy as np
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+FPS, SIZE = 12, (640, 360)
+
+# three.js r186 tonemapping_pars_fragment: rows of ACESInputMat and ACESOutputMat, and the 1/0.6.
+ACES_IN = np.array([[0.59719, 0.35458, 0.04823], [0.07600, 0.90834, 0.01566], [0.02840, 0.13383, 0.83777]], np.float32)
+ACES_OUT = np.array([[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]], np.float32)
+
+
+def game_tone(rgb):
+    v = (rgb / 0.6) @ ACES_IN.T
+    v = (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081)
+    v = np.clip(v @ ACES_OUT.T, 0, 1)
+    return np.where(v <= 0.0031308, v * 12.92, 1.055 * np.power(v, 1 / 2.4) - 0.055)
+
+
+def load(path):
+    img = bpy.data.images.load(path)
+    img.colorspace_settings.name = "Non-Color"  # the numbers as they were written: linear
+    w, h = img.size
+    a = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(a)
+    bpy.data.images.remove(img)
+    return a.reshape(h, w, 4)[::-1, :, :3]
+
+
+def text_plate(text, big, out):
+    """White words on nothing, drawn by Blender with its own font, as coverage 0..1."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_EEVEE"
+    sc.render.resolution_x, sc.render.resolution_y = SIZE
+    sc.render.film_transparent = True
+    sc.view_settings.view_transform = "Standard"
+    sc.eevee.taa_render_samples = 16
+    cu = bpy.data.curves.new("t", "FONT")
+    cu.body, cu.align_x, cu.align_y = text, "CENTER", "CENTER"
+    cu.size = 0.60 if big else 0.27
+    if big:
+        cu.space_character = 1.15
+    m = bpy.data.materials.new("w")
+    m.use_nodes = True
+    m.node_tree.nodes.clear()
+    e, o = m.node_tree.nodes.new("ShaderNodeEmission"), m.node_tree.nodes.new("ShaderNodeOutputMaterial")
+    m.node_tree.links.new(e.outputs[0], o.inputs[0])
+    cu.materials.append(m)
+    ob = bpy.data.objects.new("t", cu)
+    ob.location = (0, 0 if big else -2.18, 0)
+    sc.collection.objects.link(ob)
+    cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
+    cam.data.type, cam.data.ortho_scale, cam.location = "ORTHO", 9.2, (0, 0, 5)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGBA"
+    sc.render.filepath = out
+    bpy.ops.render.render(write_still=True)
+    img = bpy.data.images.load(out)
+    a = np.empty(SIZE[0] * SIZE[1] * 4, np.float32)
+    img.pixels.foreach_get(a)
+    bpy.data.images.remove(img)
+    return a.reshape(SIZE[1], SIZE[0], 4)[::-1, :, 3:4]
+
+
+def main():
+    args = dict((a.lstrip("-").split("=", 1) + [""])[:2] for a in sys.argv[sys.argv.index("--") + 1:])
+    film = args["film"]
+    with open(os.path.join(REPO, "tools", "films", film + ".words.json")) as f:
+        spec = json.load(f)
+    base = os.path.join(REPO, "art", "film-renders", film)
+    src = os.path.join(base, "preview")
+    if "stills" in args:
+        for n in sorted(f for f in os.listdir(src) if f.endswith(".exr") and f[0].isdigit()):
+            px = (game_tone(load(os.path.join(src, n))) * 255 + 0.5).astype(np.uint8)
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{px.shape[1]}x{px.shape[0]}",
+                            "-i", "-", "-update", "1", os.path.join(base, "still_" + n[:-4] + ".png")], input=px.tobytes(), check=True)
+        return
+    count = spec["seconds"] * FPS
+    missing = [n for n in range(1, count + 1) if not os.path.exists(os.path.join(src, f"{n:04d}.exr"))]
+    if missing:
+        raise SystemExit(f"{film}: {len(missing)} of {count} frames are not drawn yet, the first is {missing[0]}")
+    wav = os.path.join(base, film + ".wav")
+    if not os.path.exists(wav):
+        raise SystemExit(f"{wav}: no sound yet; run {film}_sound.py first")
+    plates = [(w["from"], w["to"], text_plate(w["text"], w.get("title", False), os.path.join(base, f"word_{i}.png")))
+              for i, w in enumerate(spec["words"])]
+    out = os.path.join(base, film + "_preview.mp4")
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIZE[0]}x{SIZE[1]}", "-r", str(FPS),
+                            "-i", "-", "-i", wav, "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "slow", "-crf", "16",
+                            "-c:a", "aac", "-b:a", "160k", "-t", str(spec["seconds"]), "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    for n in range(1, count + 1):
+        t = (n - 0.5) / FPS
+        px = game_tone(load(os.path.join(src, f"{n:04d}.exr")))
+        fade = 1.0
+        for a, b, ease in spec["fades"]:  # from black, or to it
+            k = min(1.0, max(0.0, (t - a) / (b - a)))
+            fade *= k if ease == "in" else 1 - k
+        px = px * fade
+        for a, b, plate in plates:
+            k = min(1.0, max(0.0, (t - a) / 0.35), max(0.0, (b - t) / 0.35))
+            if a <= t <= b and k > 0:
+                shade = np.zeros_like(plate)
+                shade[1:, 1:] = plate[:-1, :-1]
+                px = px * (1 - 0.75 * k * shade)
+                px = px * (1 - k * plate) + k * plate * 0.93
+        enc.stdin.write((np.clip(px, 0, 1) * 255 + 0.5).astype(np.uint8).tobytes())
+    enc.stdin.close()
+    if enc.wait() != 0:
+        raise SystemExit("ffmpeg failed")
+    print(f"FILM {out}")
+
+
+if __name__ == "__main__":
+    main()
