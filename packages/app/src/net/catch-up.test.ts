@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf } from './catch-up';
+import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf, replayFrame, REPLAY_BUDGET_MS, REPLAY_DRAW_EVERY_MS } from './catch-up';
 
 describe('catchUpTicks', () => {
   it('nothing behind runs nothing', () => {
@@ -173,5 +173,36 @@ describe('GH-2958 measurement seam: the budget of a seat the room is stalled beh
     const of = (q: string): number | null => waitedOnBudgetOf(new URLSearchParams(q));
     expect([of('catchup=40'), of('catchup=100'), of('catchup=13')]).toEqual([40, 100, 13]);
     expect([of(''), of('catchup=12'), of('catchup=101'), of('catchup=4'), of('catchup=40ms'), of('catchup=1000')]).toEqual([null, null, null, null, null, null]);
+  });
+});
+
+describe('GH-3080: while the room waits on THIS seat\'s replay, the frame goes to the replay', () => {
+  const behind1 = { kind: 'stalled', reason: 'behind', seat: 1 } as const;
+  it('the constants: a 100 ms batch, the battlefield drawn every 500 ms', () => {
+    expect([REPLAY_BUDGET_MS, REPLAY_DRAW_EVERY_MS]).toEqual([100, 500]);
+  });
+  it('a slow seat (10 ms a tick, a 20x computer) runs 10 ticks a frame where the shipped budget gave it the floor of 4', () => {
+    expect(roomTickCap(behind1, 10, 6000)).toBe(MAX_CATCHUP_TICKS);
+    const plan = replayFrame(behind1, 1, 6000, 100, null);
+    expect(plan).toEqual({ draw: false, waitedOn: { seat: 1, budgetMs: REPLAY_BUDGET_MS } });
+    expect(roomTickCap(behind1, 10, 6000, plan.waitedOn)).toBe(10);
+  });
+  it('drawn every REPLAY_DRAW_EVERY_MS, and that frame keeps the shipped budget, so it is never a long one', () => {
+    expect(replayFrame(behind1, 1, 6000, REPLAY_DRAW_EVERY_MS - 1, null).draw).toBe(false);
+    expect(replayFrame(behind1, 1, 6000, REPLAY_DRAW_EVERY_MS, null)).toEqual({ draw: true, waitedOn: undefined });
+  });
+  it('anything else is today\'s frame: drawn, the shipped budget', () => {
+    const today = { draw: true, waitedOn: undefined };
+    expect(replayFrame({ kind: 'stalled', reason: 'behind', seat: 0 }, 1, 6000, 100, null)).toEqual(today);   // the other seat's
+    expect(replayFrame({ kind: 'stalled', reason: 'gone', seat: 1 }, 1, 6000, 100, null)).toEqual(today);
+    expect(replayFrame({ kind: 'live', behind: 6000 }, 1, 6000, 100, null)).toEqual(today);
+    expect(replayFrame({ kind: 'paused', seat: 0, untilMs: 1 }, 1, 6000, 100, null)).toEqual(today);
+    expect(replayFrame(behind1, null, 6000, 100, null)).toEqual(today);   // a spectator
+    // The last second of the replay plays out drawn, as the quiet catch-up lets it sound (QUIET_BEHIND_TICKS).
+    expect(replayFrame(behind1, 1, QUIET_BEHIND_TICKS, 100, null)).toEqual(today);
+    expect(replayFrame(behind1, 1, QUIET_BEHIND_TICKS + 1, 100, null).draw).toBe(false);
+  });
+  it('the DEV seam still sets the batch, for a measurement', () => {
+    expect(replayFrame(behind1, 1, 6000, 100, 40)).toEqual({ draw: false, waitedOn: { seat: 1, budgetMs: 40 } });
   });
 });

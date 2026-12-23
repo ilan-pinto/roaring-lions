@@ -327,7 +327,7 @@ import type * as VersusKit from './versus-kit';
 import type * as SandboxSarim from './sandbox-sarim';
 import { OfflineMatchGone, dropOffline, isOfflineTransport } from './net/offline-slot';
 import { blockedOrderNotes, dockHeld, escapeOpensPause, hudExit, matchLeaveCopy, ordersWait, pauseEndClosesMenu, quitHref, roomExitCopy, roomOrderSink, roomPauseCall, surrenderCopy, surrenderOffered } from './net/room-pause';
-import { CatchUpQuiet, roomTickCap, tickCostEma, waitedOnBudgetOf, INITIAL_TICK_COST_MS } from './net/catch-up';
+import { CatchUpQuiet, replayFrame, roomTickCap, tickCostEma, waitedOnBudgetOf, INITIAL_TICK_COST_MS } from './net/catch-up';
 import { HiddenFrames } from './net/hidden-frames';
 import { safeStorage as safeStorageLike } from './telemetry/identity';
 import { accountsEnabled } from './account/enabled';
@@ -2521,7 +2521,6 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
   // GH-2958 part 2: a DEV build's measurement seam (`&catchup=`, `net:stall-seat`); a production build never reads it.
   const waitedOnMs = waitedOnBudgetOf(params);
-  const waitedOn = waitedOnMs !== null && netSeat !== null ? { seat: netSeat, budgetMs: waitedOnMs } : undefined;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
@@ -8346,13 +8345,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    *  average of what `stepFrames` took per frame it ran (app code on the
    *  frame clock; the sim never sees it). Sizes a rejoin's catch-up. */
   let tickCostMs = INITIAL_TICK_COST_MS;
+  /** GH-3080: this frame's plan (`replayFrame`), and when the battlefield was last drawn. */
+  const DRAW_EVERY_FRAME = { draw: true, waitedOn: undefined } as const;
+  let replayPlan: { draw: boolean; waitedOn: { seat: number; budgetMs: number } | undefined } = DRAW_EVERY_FRAME;
+  let lastDrawAt = 0;
   /** The room's status as the last frame saw it: what `pauseEndClosesMenu`
    *  compares this frame's with. */
   let roomStatusSeen: TransportStatus = room?.status() ?? { kind: 'local' };
   let telFrameAt = 0;
   /** One batch of the room's frames, from the frame loop or, while the tab is hidden, from the frame's own arrival (GH-2958):
    *  the room's frames are the only clock (R33) either way. `hidden` runs the batch quiet and the caller draws nothing. */
-  const runRoomFrames = (now: number, hidden: boolean): void => {
+  const runRoomFrames = (now: number, hidden: boolean, waitedOn: { seat: number; budgetMs: number } | undefined): void => {
     const t0 = performance.now();
     // A spectated game stops at the arena's cap tick, as the arena's own players do.
     const room1 = roomTickCap(transport.status(), tickCostMs, room?.behind(), waitedOn);
@@ -8417,7 +8420,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         }
       }
     } else if (netEnd === null) {
-      runRoomFrames(now, false);
+      // GH-3080: while the room waits on this seat's replay, the frame goes to the replay and the battlefield is drawn
+      // twice a second; every other frame is today's.
+      replayPlan = replayFrame(transport.status(), spectating ? null : netSeat, room?.behind() ?? 0, now - lastDrawAt, waitedOnMs);
+      runRoomFrames(now, false, replayPlan.waitedOn);
+    } else {
+      replayPlan = DRAW_EVERY_FRAME;
     }
     if (netEnd === null) netScore?.update(rk().scoreOf(sim));
     if (netEnd === null && netPoints !== null) { const pv = pointsViewNow(); if (pv !== null) netPoints.update(pv); }
@@ -8541,9 +8549,13 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       modalOpen: isDialogOpen() || pauseHandle !== null,
       nowMs: performance.now(),
     });
-    renderer.frame(alpha, lastFrameMs * (pose?.timeScale ?? 1));
-
-    updateHover();
+    // GH-3080: a frame that went to this seat's replay skips the draw (and the hover pick that reads it); the HUD above,
+    // the waiting line included, is painted every frame.
+    if (replayPlan.draw) {
+      renderer.frame(alpha, lastFrameMs * (pose?.timeScale ?? 1));
+      lastDrawAt = now;
+      updateHover();
+    }
   };
   rafId = requestAnimationFrame(loop);
   // GH-2958: a hidden tab gets no animation frames, so the loop above stops and this seat would stop acking; the room
@@ -8553,7 +8565,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   if (room !== null && netSeat !== null && !spectating && replay === undefined) {
     const hiddenFrames = new HiddenFrames(
       () => document.visibilityState === 'hidden' && netEnd === null,
-      () => runRoomFrames(performance.now(), true),
+      // Hidden, nothing is drawn: a replay the room waits on gets the replay's batch (`replayFrame`, never drawing).
+      () => runRoomFrames(performance.now(), true, replayFrame(transport.status(), netSeat, room.behind(), 0, waitedOnMs).waitedOn),
     );
     room.setHooks({ onFrame: () => hiddenFrames.onFrame() });
     onDispose(() => hiddenFrames.dispose());

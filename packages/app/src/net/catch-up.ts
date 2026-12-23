@@ -82,6 +82,26 @@ export function waitedOnBudgetOf(params: URLSearchParams): number | null {
   return n > 12 && n <= 100 ? n : null;
 }
 
+/** GH-3080: the batch one animation frame runs while the room waits on THIS seat's replay, ms. A slow computer's frame is
+ *  mostly drawing, so at the shipped 12 ms its share of each frame for the replay shrank as the computer got slower (a 20x
+ *  seat replayed under 48 ticks a second, with the other player frozen). Long enough to replay in earnest; short enough
+ *  that the page still answers a click and acks the room every batch (each tick acks as it runs). */
+export const REPLAY_BUDGET_MS = 100;
+/** GH-3080: while the room waits on this seat's replay, the battlefield is drawn at most this often (twice a second): the
+ *  player is watching a match hurry forward, and the HUD line says so, every frame. */
+export const REPLAY_DRAW_EVERY_MS = 500;
+
+/** What one animation frame does (GH-3080): whether it draws the battlefield, and the budget `roomTickCap` gives a seat the
+ *  room waits on (`undefined`: the shipped one). Only while the room is stalled `behind` on THIS seat with more than
+ *  `QUIET_BEHIND_TICKS` held does a frame skip the draw and spend `REPLAY_BUDGET_MS` (or the DEV seam's `seamMs`); every
+ *  `REPLAY_DRAW_EVERY_MS` it draws, with the shipped budget, so that frame stays short too. Anything else is today's frame,
+ *  and the last second of a replay plays out drawn. App code on the frame clock: the sim never sees it. */
+export function replayFrame(status: TransportStatus, seat: number | null, held: number, sinceDrawMs: number, seamMs: number | null): { draw: boolean; waitedOn: { seat: number; budgetMs: number } | undefined } {
+  const waited = seat !== null && status.kind === 'stalled' && status.reason === 'behind' && status.seat === seat && held > QUIET_BEHIND_TICKS;
+  if (!waited || sinceDrawMs >= REPLAY_DRAW_EVERY_MS) return { draw: true, waitedOn: undefined };
+  return { draw: false, waitedOn: { seat, budgetMs: seamMs ?? REPLAY_BUDGET_MS } };
+}
+
 /** How far behind the live edge a tick may be and still be presented as it
  *  happens: more than this many frames still waiting behind it (one second
  *  of play) and the tick is OLD -- a rejoin running the room's log, or a tab
