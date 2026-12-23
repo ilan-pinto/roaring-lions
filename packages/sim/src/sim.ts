@@ -14,7 +14,7 @@ import { fx, ONE, HALF, FX_MAX, type Fx } from './fixed';
 import { Rng, seedStreams, streamNextU32 } from './rng';
 import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
-import { FlowField, DIR_NONE, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
+import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
 import { assignFormation, type FormationUnit } from './formation';
 import {
   FM_ARRIVE_AMBUSH,
@@ -14839,23 +14839,58 @@ export class Sim {
     return false;
   }
 
-  /** `sepPassageAhead` of hull i where it stands, along its facing. */
+  /**
+   * Whether hull i, where it stands, has a one-tile passage ahead ON ITS WAY: the tiles its next steps lead to, as
+   * `stepMovement` will take them. Not along its facing: a hull follows its flow field at once and turns at its
+   * turn rate, so one that has just come round onto a gate's row can point most of a right angle off the way it
+   * is going, and a look along the facing lands on the wall beside the gate (the sixth sim-guard read: such a hull
+   * was still driven into the gate). The way is the field's own next tiles from the tile the hull stands on, as
+   * many as `sepPassageAhead` looks; with no direction of the field's on its tile it makes straight for its goal
+   * (movement's final leg), and the look goes along that line; on its goal's tile it is not leaving the tile. A
+   * hull whose centre is in a passage is not held back. Reads only.
+   */
   private sepGateAhead(i: number): boolean {
-    return this.sepPassageAhead(i, this.posX[i], this.posY[i], fx.cos(this.facing[i]), fx.sin(this.facing[i]));
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const type = this.unitTypes[this.typeIdx[i]];
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    const w = this.width;
+    let tx = px >> 16;
+    let ty = py >> 16;
+    if (this.sepPassage(clip, tx, ty)) return false;
+    const f = this.fieldRef[i];
+    if (f >= 0 && this.fields[f].dirs[ty * w + tx] !== DIR_NONE) {
+      const dirs = this.fields[f].dirs;
+      for (let k = (fx.add(type.sepBound, ONE) + 0xffff) >> 16; k > 0; k--) {
+        const d = dirs[ty * w + tx];
+        if (d === DIR_NONE) return false;
+        tx += DIR_DX[d];
+        ty += DIR_DY[d];
+        if (tx < 0 || ty < 0 || tx >= w || ty >= this.height) return false;
+        if (this.sepPassage(clip, tx, ty)) return true;
+      }
+      return false;
+    }
+    if (tx === this.goalX[i] >> 16 && ty === this.goalY[i] >> 16) return false;
+    const dx = fx.clamp(fx.sub(this.goalX[i], px), -3 * ONE, 3 * ONE);
+    const dy = fx.clamp(fx.sub(this.goalY[i], py), -3 * ONE, 3 * ONE);
+    const dist = fx.sqrt(fx.add(fx.mul(dx, dx), fx.mul(dy, dy)));
+    if (dist === 0) return false;
+    return this.sepPassageAhead(i, px, py, fx.div(dx, dist), fx.div(dy, dist));
   }
 
   /**
    * GH-2990, site B: whether the halt to fire that attack-mover i would begin or keep this tick is refused. A halt
    * already accepted is kept (never revoked). A halt that would begin inside a standing hull is refused, and counted,
-   * until the hull is clear, SEP_THRU_TICKS have gone or it is SEP_THRU_TILES from where it was first refused,
-   * whichever comes first; then it is accepted where the hull stands. (A pinned unit holds no target, so none
-   * reaches here.)
+   * until the hull is clear, SEP_THRU_TICKS have gone, it is SEP_THRU_TILES from where it was first refused or a
+   * one-tile passage lies ahead of it (`sepGateAhead`), whichever comes first; then it is accepted where the hull
+   * stands. (A pinned unit holds no target, so none reaches here.)
    */
   private sepHaltRefused(i: number): boolean {
     if (!this.sepIsHull(i)) return false;
     const p = this.sepThru[i];
     // A stop is not carried into a one-tile passage: with one ahead the halt is accepted where the hull stands, as
-    // before the rule (`sepPassageAhead`, asked last: only of a hull that would otherwise be refused).
+    // before the rule (`sepGateAhead`, asked last: only of a hull that would otherwise be refused).
     if (p === 0) {
       if (!this.sepMayRefuse(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
         this.sepThru[i] = SEP_THRU_HELD;
@@ -14965,7 +15000,9 @@ export class Sim {
       const cty = cy >> 16;
       if (clip[cty * w + ctx] !== 0 || clip[tileY * w + ctx] !== 0 || clip[cty * w + tileX] !== 0) continue;
       if (tight && sd <= 1 && region[cty * w + ctx] !== sd) continue;
-      // Not into a one-tile passage: clear to one side of it, or end where it stands.
+      // Not into a one-tile passage: clear to one side of it, or end where it stands. The step's own tile is asked
+      // as well as the look ahead, whose first sample is a quarter tile out: a shorter step can cut the gate's corner.
+      if (!this.sepPassage(clip, tileX, tileY) && this.sepPassage(clip, ctx, cty)) continue;
       if (this.sepPassageAhead(i, px, py, fx.sub(fx.mul(ux, c), fx.mul(uy, sn)), fx.add(fx.mul(ux, sn), fx.mul(uy, c)))) continue;
       if (this.sepBlockedBy(i, px, py, cx, cy) >= 0) continue;
       this.displaced[i] = 1;

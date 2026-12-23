@@ -1741,6 +1741,164 @@ describe('a refused stop is not carried into a one-tile passage (GH-2990)', () =
     expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeGreaterThan(TENTH);
   });
 
+  // The sixth sim-guard read: a hull follows its route at once and turns at its turn rate, so one that has just
+  // come round onto the gate's row still points well off it, and a look along the facing alone misses the gate.
+  const TURNER: UnitTypeJson = { ...GUNNER, id: 'pt_turner', mobility: { speed_tiles_s: 3, turn_rate_deg_s: 60, footprint: FOOTPRINT }, sensors: { optics: 1, sight_tiles: 14, signature: 1 } };
+  const SLOW_TURN: UnitTypeJson = { ...TANK, id: 'pt_slow_turn', mobility: { speed_tiles_s: 3, turn_rate_deg_s: 60, footprint: FOOTPRINT } };
+  const turns = (t: number): number => Math.round(t * ONE) & 0xffff;
+  const inGate = (sim: Sim, id: number): boolean => Math.floor(xOf(sim, id)) === 30 && Math.floor(yOf(sim, id)) === 20;
+
+  for (const c of [
+    { how: 'coming down onto the gate from the north, still pointing 80 degrees off its route', parked: [29.4, 19.8, 0.15], mover: [26.0, 12.4, 0.17], prey: [35.3, 21.7], goal: [44.5, 20.5] },
+    { how: 'a few degrees off the row, an eighth of a tile short of the gate', parked: [28.65, 20.4, 0.17], mover: [26.5, 18.5, 0.07], prey: [35.8, 20.4], goal: [44.5, 20.5] },
+    // The straight line to this goal runs into the wall south of the gate: only the field's way goes through it.
+    { how: 'its goal off the row beyond the wall, so the way through the gate is the field\'s alone', parked: [29.4, 19.8, 0.15], mover: [26.0, 12.4, 0.17], prey: [35.3, 21.7], goal: [33.5, 30.5] },
+  ]) {
+    it(`a gate on the route but not along the facing is seen (${c.how}): the mover does not halt in the gate`, () => {
+      const { sim, target } = gated(false);
+      const tank = sim.addUnitType(SLOW_TURN);
+      const turner = sim.addUnitType(TURNER);
+      sim.spawn(tank, 0, fx.from(c.parked[0]), fx.from(c.parked[1]), turns(c.parked[2]));
+      const mover = sim.spawn(turner, 0, fx.from(c.mover[0]), fx.from(c.mover[1]), turns(c.mover[2]));
+      sim.spawn(target, 1, fx.from(c.prey[0]), fx.from(c.prey[1]), WEST);
+      sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(c.goal[0]), y: fx.from(c.goal[1]), exact: true });
+      let halted = 0;
+      for (let t = 0; t < 500; t++) {
+        sim.tick();
+        if (!haltedToFire(sim, mover)) continue;
+        halted++;
+        expect(inGate(sim, mover), `halted in the gate at ${at(sim, mover)}, tick ${t}`).toBe(false);
+      }
+      expect(halted).toBeGreaterThan(50);
+    });
+  }
+
+  it('a clearing step does not cut the corner into the gate: a step shorter than the look-ahead is asked of its own tile', () => {
+    const { sim } = gated(false);
+    const tank = sim.addUnitType(SLOW_TURN);
+    sim.spawn(tank, 0, fx.from(29.35), fx.from(20.92), turns(0.65));
+    const mover = sim.spawn(tank, 0, fx.from(29.6), fx.from(20.41), turns(0.11));
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(29.25), y: fx.from(20.39), exact: true });
+    for (let t = 0; t < 250; t++) sim.tick();
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(inGate(sim, mover), `at rest at ${at(sim, mover)}`).toBe(false);
+  });
+
+  for (const c of [
+    { parked: [28.73, 21.51, 0.01], mover: [28.28, 21.11, 0.987], goal: [28.42, 22.19] },
+    { parked: [28.82, 21.25, 0.162], mover: [29.6, 21.41, 0.951], goal: [28.46, 21.26] },
+  ]) {
+    it(`a clearing does not run up into a gate's mouth (leg end ${c.goal[0]},${c.goal[1]}): a step towards a passage is not taken`, () => {
+      // From the read's random clearings beside a gate: without the look along each step these two came to rest at
+      // 29.98,20.55 and 29.99,20.33, on the gate's row with the nose in the gate.
+      const { sim } = gated(false);
+      const tank = sim.addUnitType(SLOW_TURN);
+      const parked = sim.spawn(tank, 0, fx.from(c.parked[0]), fx.from(c.parked[1]), turns(c.parked[2]));
+      const mover = sim.spawn(tank, 0, fx.from(c.mover[0]), fx.from(c.mover[1]), turns(c.mover[2]));
+      sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(c.goal[0]), y: fx.from(c.goal[1]), exact: true });
+      let cleared = 0;
+      for (let t = 0; t < 250; t++) {
+        sim.tick();
+        if (isClearing(passOf(sim, mover))) cleared++;
+      }
+      expect(cleared, 'the end of the leg was refused').toBeGreaterThan(0);
+      expect(sim.state.moving[mover]).toBe(0);
+      const inMouth = xOf(sim, mover) > 29.0 && Math.abs(yOf(sim, mover) - 20.5) < 0.5;
+      expect(inMouth, `at rest at ${at(sim, mover)}`).toBe(false);
+      expect(overlap(sim, parked, mover), `at rest at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+    });
+  }
+
+  it('a hull in a lane one tile wide clears along it: a step from one passage tile to the next is taken', () => {
+    const { sim, tank } = world();
+    for (let x = 0; x < 48; x++) for (const y of [19, 21]) sim.setBoulder(x, y, true);
+    const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(tank, 0, fx.from(20.9), fx.from(20.5), EAST);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(21.3), y: fx.from(20.5), exact: true });
+    for (let t = 0; t < 400; t++) sim.tick();
+    expect(sim.state.moving[mover]).toBe(0);
+    // Clear of the parked hull is x 22.5, a tile on along the lane.
+    expect(overlap(sim, parked, mover), `at rest at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+    expect(xOf(sim, mover)).toBeGreaterThan(22.0);
+  });
+
+  it('a mover with no field makes straight for its goal, and the gate is looked for along that line', () => {
+    // Movement's final leg: with no direction of the field's on its tile a unit steps straight at its goal. The
+    // field is taken away before every tick, so the whole approach is that line, through the gate.
+    // It starts pointing along the wall, a quarter turn off that line, with its target already in reach: the look
+    // is along the line it will move on, not along its facing.
+    const { sim, tank, target } = gated(false);
+    const turner = sim.addUnitType(TURNER);
+    sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(turner, 0, fx.from(28.2), fx.from(20.5), turns(0.75));
+    sim.spawn(target, 1, fx.from(33.5), fx.from(22.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(32.5), y: fx.from(20.5), exact: true });
+    let halted = 0;
+    for (let t = 0; t < 400; t++) {
+      (inner(sim) as unknown as { fieldRef: Int32Array }).fieldRef[mover] = -1;
+      sim.tick();
+      expect(isPassing(passOf(sim, mover)), `its halt was refused, tick ${t}`).toBe(false);
+      if (!haltedToFire(sim, mover)) continue;
+      halted++;
+      // It takes a few ticks to pick its target up, at 3 tiles a second: it halts short of the gate all the same.
+      expect(xOf(sim, mover), `halted at ${at(sim, mover)}, tick ${t}`).toBeLessThan(30.0);
+    }
+    expect(halted).toBeGreaterThan(100);
+  });
+
+  it('a gate the mover is pointing at but not making for is none of its business: its halt is refused as anywhere', () => {
+    // Its way is north, along the wall; it starts facing the gate, a tile and a half off. A look along the facing
+    // would take the halt where it stands, inside the parked hull.
+    const { sim, target } = gated(false);
+    const tank = sim.addUnitType(SLOW_TURN);
+    const turner = sim.addUnitType(TURNER);
+    sim.spawn(tank, 0, fx.from(28.5), fx.from(19.9), EAST);
+    const mover = sim.spawn(turner, 0, fx.from(28.5), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(28.5), fx.from(15.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(28.5), y: fx.from(8.5), exact: true });
+    let refused = 0;
+    for (let t = 0; t < 200; t++) {
+      sim.tick();
+      if (isPassing(passOf(sim, mover))) refused++;
+    }
+    expect(refused, 'ticks its halt was refused').toBeGreaterThan(0);
+  });
+
+  it('on its goal\'s tile a mover is not leaving it: a gate beyond the goal is not looked for, and its halt is refused as anywhere', () => {
+    const { sim, tank, gunner, target } = gated(false);
+    sim.spawn(tank, 0, fx.from(28.3), fx.from(20.5), EAST);
+    const mover = sim.spawn(gunner, 0, fx.from(29.05), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(34.0), fx.from(22.5), WEST); // in range from the start
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(29.7), y: fx.from(20.5), exact: true });
+    let refused = 0;
+    for (let t = 0; t < 200; t++) {
+      sim.tick();
+      if (isPassing(passOf(sim, mover))) refused++;
+      expect(xOf(sim, mover), `at ${at(sim, mover)}, tick ${t}`).toBeLessThan(30.0);
+    }
+    expect(refused, 'ticks its halt was refused').toBeGreaterThan(0);
+  });
+
+  it('a gate in a wall running west to east is seen down the way as one in a wall running north to south is', () => {
+    const { sim, tank, gunner, target } = world();
+    for (let x = 0; x < 48; x++) if (x !== 20) sim.setBoulder(x, 30, true);
+    const south = turns(0.25);
+    const parked = sim.spawn(tank, 0, fx.from(20.5), fx.from(28.5), south);
+    const mover = sim.spawn(gunner, 0, fx.from(20.5), fx.from(27.6), south);
+    sim.spawn(target, 1, fx.from(22.5), fx.from(34.4), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(20.5), y: fx.from(38.5), exact: true });
+    let halted = 0;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      expect(isPassing(passOf(sim, mover)), `its halt was refused, tick ${t}`).toBe(false);
+      if (!haltedToFire(sim, mover)) continue;
+      halted++;
+      expect(yOf(sim, mover), `halted at ${at(sim, mover)}, tick ${t}`).toBeLessThan(28.9);
+    }
+    expect(halted).toBeGreaterThan(100);
+    expect(overlap(sim, parked, mover), 'where it would have halted before the rule').toBeGreaterThan(TENTH);
+  });
+
   it('a gate two tiles wide is no passage: the halt is refused as anywhere, and the mover halts clear', () => {
     const { sim, tank, gunner, target } = gated(true);
     const parked = sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
