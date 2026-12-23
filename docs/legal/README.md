@@ -100,6 +100,10 @@ PR 1502 closed unmerged. Its work landed as Report player (GH-2911), the server'
 4. **Age-rating answers**: rows 7.2, 7.3, 7.4 and 8.3, and section 10 items 5 and 6.
 5. **Privacy contact**: the two `/privacy` chat bullets are approved (22 Dec); `PRIVACY_UPDATED` is current; the reader now has three names, not four.
 
+## What changed on 23 Dec (proposal, with blood)
+
+GH-3103, the lead's ruling of 23 Dec 2026: blood on fallen and wounded soldiers of both sides, never on civilians, never missing limbs, a "Blood" setting that is on at first. **Nothing is built; the lead has not picked the strength or the red.** The age-rating draft carries it as a PLAN, marked "with blood": rows 0, 1.6, 1.7, 1.8, 1.9, a new section 9a (what it could mean for a rating, from memory and unchecked: the board sites are blocked where it was written) and section 10 item 10. The terms and privacy files are not touched.
+
 ## How to read the citations
 
 - A path, or a path and a symbol, is the file an answer comes from, on `dev` as of 18 Dec 2026 (the third version). A row not marked **[changed 18 Dec]** was re-checked and still holds. A part marked **[changed 22 Dec]** was read on `dev` of 22 Dec.
