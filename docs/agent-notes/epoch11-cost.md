@@ -68,8 +68,8 @@ between tick 287 and 327), so the survivors differ. Men who are down count as li
 | Fight, median | 6.77 | 7.12 (+5%) |
 | Fight, mean | 7.23 | 7.87 (+9%) |
 
-At an equal number alive, B is within 5% of dev in six of the nine bands of 20 units, one of them 6% cheaper. It is 12% dearer at 140-159, and 11 to 32% dearer
-between 220 and 279, the first dense clash. There a tick goes from 2.29 to 2.70 ms:
+At an equal number alive, in nine bands of 20 units: B is within 5% of dev in four, 6% cheaper in one (200-219), 12% dearer at 140-159, and 11 to
+32% dearer between 220 and 279, the first dense clash. That is what lifts the p95 of whole fights by 3 to 18%. There a tick goes from 2.29 to 2.70 ms:
 
 | ms a tick, 220-279 living (three seeds) | dev | + passing | B |
 |---|---|---|---|
@@ -84,7 +84,7 @@ Of the march's 4% in the step-by-step run, 2.7 points come with the surrender st
 
 ## Which new rules ran
 
-- Ran, on the shipped path: the wounding rule (GH-2946), the fog height, the passing rules.
+- Ran, on the shipped path: the fog height, the passing rules, and the wounding code of GH-2946 (men were wounded, but no shot changed against dev).
 - Switched off in what ships, so timed with the switch on (on A): magazines on every weapon +0.2%, same fight shot for shot; the repair order +1.0%
   over the ticks before the fights part. No repair was finished in that run.
 - Not used in these scenes: refusing a held house, the player breach, surrender, wire and berms. Their idle cost is in the numbers above, their cost
