@@ -1624,3 +1624,84 @@ describe('a hull may always leave a hull it is already inside (GH-2990)', () => 
     }
   });
 });
+
+describe('a refused stop is not carried into a one-tile passage (GH-2990)', () => {
+  /** A wall to vehicles down x 30 (boulders: open to the eye), with a gate at y 20 and, when `wide`, at y 21 too. */
+  function gated(wide: boolean): ReturnType<typeof world> {
+    const w = world();
+    for (let y = 0; y < 40; y++) if (y !== 20 && !(wide && y === 21)) w.sim.setBoulder(30, y, true);
+    return w;
+  }
+  /** Whether a 2 x 1 hull lying along x at `x` has any of its body over the gate tile (x 30 to 31). */
+  const overGate = (x: number): boolean => x + 1.0 > 30.0 && x - 1.0 < 31.0;
+
+  it('a halt to fire wanted inside a hull parked before a gate is kept there: the mover does not drive on to fight from the gate', () => {
+    // Found in qasr_liwan_4_clearance: three vehicles made for the clinic's one-tile south gate, the IFV's halt was
+    // refused inside the APC, the first clear ground was the gate, and it fought from there for 25 s with the
+    // forecourt's people shut in behind it.
+    const { sim, tank, gunner, target } = gated(false);
+    const parked = sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(gunner, 0, fx.from(27.6), fx.from(20.5), EAST);
+    // The gun halts its owner at 6 tiles: from here that is x 28.75, inside the parked hull.
+    sim.spawn(target, 1, fx.from(34.4), fx.from(22.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let halted = 0;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      if (!haltedToFire(sim, mover)) continue;
+      halted++;
+      expect(overGate(xOf(sim, mover)), `halted over the gate at ${at(sim, mover)}, tick ${t}`).toBe(false);
+    }
+    expect(halted).toBeGreaterThan(100);
+    expect(overlap(sim, parked, mover), 'where it would have halted before the rule').toBeGreaterThan(TENTH);
+  });
+
+  it('a gate two tiles wide is no passage: the halt is refused as anywhere, and the mover halts clear', () => {
+    const { sim, tank, gunner, target } = gated(true);
+    const parked = sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(gunner, 0, fx.from(27.6), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(34.4), fx.from(22.5), WEST);
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let first = -1;
+    for (let t = 0; t < 400 && first < 0; t++) {
+      sim.tick();
+      if (haltedToFire(sim, mover)) first = t;
+    }
+    expect(first).toBeGreaterThan(0);
+    expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+  });
+
+  it('a mover already in the gate, inside a hull parked in it, goes on through: the way out of a passage is on', () => {
+    const { sim, tank, fast, target } = gated(false);
+    const parked = sim.spawn(tank, 0, fx.from(30.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(fast, 0, fx.from(29.7), fx.from(20.5), EAST);
+    sim.spawn(target, 1, fx.from(35.5), fx.from(22.5), WEST); // 6 tiles off at x 29.85
+    sim.queueCommand({ kind: 'attackMove', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    let first = -1;
+    for (let t = 0; t < 400 && first < 0; t++) {
+      sim.tick();
+      if (haltedToFire(sim, mover)) first = t;
+    }
+    expect(first).toBeGreaterThan(0);
+    expect(overlap(sim, parked, mover), `halted at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+    expect(overGate(xOf(sim, mover)), `halted at ${at(sim, mover)}`).toBe(false);
+  });
+
+  it('a leg that ends inside a hull parked before a gate does not clear into the gate: it slides out to one side', () => {
+    const { sim, tank } = gated(false);
+    const parked = sim.spawn(tank, 0, fx.from(28.5), fx.from(20.5), EAST);
+    const mover = sim.spawn(tank, 0, fx.from(27.6), fx.from(20.5), EAST);
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(27.9), y: fx.from(20.5), exact: true });
+    let cleared = 0;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      if (isClearing(passOf(sim, mover))) cleared++;
+    }
+    expect(cleared, 'the end of the leg was refused').toBeGreaterThan(0);
+    expect(sim.state.moving[mover]).toBe(0);
+    const gate = Math.hypot(xOf(sim, mover) - 30.5, yOf(sim, mover) - 20.5);
+    // Before: at rest at 30.45,20.50, in the gate. Now beside its mouth, its centre over a tile from the gate's.
+    expect(gate, `at rest at ${at(sim, mover)}`).toBeGreaterThan(1.0);
+    expect(overlap(sim, parked, mover), `at rest at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+  });
+});
