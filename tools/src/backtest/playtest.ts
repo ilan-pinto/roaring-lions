@@ -18,6 +18,7 @@ import {
   creditBounds,
   maxPicks,
   maxTiers,
+  listedUnit,
   units,
   world,
   type UpgradableUnit,
@@ -4349,7 +4350,8 @@ for (const [label, got, want] of [
     catalogue += u.unlock?.price ?? 0;
     for (const track of Object.values(u.upgrades ?? {})) for (const tier of track.tiers ?? []) catalogue += tier.price ?? 0;
   };
-  const kdf = Object.values(units).filter((u) => (u as { faction?: string }).faction === 'kdf');
+  // What the Stores sell: `listedUnit` leaves the officers out while their switch is off (GH-298).
+  const kdf = Object.values(units).filter((u) => listedUnit(u as Parameters<typeof listedUnit>[0]));
   for (const u of kdf) priced(u as Parameters<typeof priced>[0]);
   const campaignsAt = (per: number): string => (per > 0 ? (catalogue / per).toFixed(2) : 'never');
   console.log(
