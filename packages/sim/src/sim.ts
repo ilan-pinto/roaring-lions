@@ -2160,8 +2160,8 @@ const DET_SCAN = new WeakMap<object, DetectionScan>();
 const DEMO_MODE_NONE = 0;
 /** On a breach order (the `breach` mode of `demolish`). */
 const DEMO_MODE_BREACH = 1;
-/** A demolisher that has breached, or whose breach ended: no automatic demolition until an order sends it somewhere. `halt` and a
- *  held stance keep the hold (design section 8, trap 2; `breachOrderEnds` and `breachStops`). */
+/** A demolisher that has breached, or whose breach ended: no automatic demolition until an order sends it somewhere. `halt`, a
+ *  held stance and a fire order keep the hold (design section 8, trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
@@ -7814,7 +7814,7 @@ export class Sim {
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
           this.demolishOrder[id] = -1;
-          this.breachOrderEnds(id); // GH-3031
+          this.breachStops(id); // GH-3031: a fire order HOLDS a demolisher, as `halt` does (the lead, 23 Dec); see `breachStops`
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
           this.defuseOrder[id] = -1;
@@ -9752,8 +9752,8 @@ export class Sim {
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
-   * order that clears `demolishOrder`, and by `garrison` and `load`, which leave a plain demolition standing. Reads
-   * nothing in a world that never took a breach.
+   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`), and by `garrison` and
+   * `load`, which leave a plain demolition standing. Reads nothing in a world that never took a breach.
    */
   private breachOrderEnds(id: number): void {
     if (!this.breachLive) return;
@@ -9763,9 +9763,15 @@ export class Sim {
   }
 
   /**
-   * GH-3031: `halt` or a held stance reached unit `id`: it stays where it is. A breach it was on is over (a halted team
-   * must not blow the charge), and a demolisher is HELD, not released: the player who stops a breach, or a squad standing
-   * at a house it breached, has not asked for the house to come down. Only an order that moves the unit releases the hold.
+   * GH-3031: `halt`, a held stance or a fire order (`attack`) reached unit `id`: none of them sends it anywhere. A breach
+   * it was on is over (a halted team must not blow the charge), and a demolisher is HELD, not released: the player who
+   * stops a breach, or a squad standing at a house it breached, has not asked for the house to come down. Only an order
+   * that moves the unit releases the hold.
+   *
+   * The fire order is here by the lead's ruling of 23 Dec. It used to release the squad, and a squad whose target was
+   * already in range did not walk: it levelled the house it was breaching, or had breached, one demolition time later
+   * and at the full price, on a click the player meant for a passing enemy. A squad that does walk to its target keeps
+   * the hold on the way: it levels nothing until an order sends it somewhere.
    */
   private breachStops(id: number): void {
     if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
@@ -14151,7 +14157,7 @@ export class Sim {
         }
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
         // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
-        // that sends it somewhere releases it (`breachOrderEnds`). `halt` and a held stance do not (`breachStops`).
+        // that sends it somewhere releases it (`breachOrderEnds`). `halt`, a held stance and a fire order do not (`breachStops`).
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
