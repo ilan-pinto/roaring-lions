@@ -1203,9 +1203,26 @@ describe("at_team refit (k): no glove fragment on the observer's carbine", () =>
 // `fall` ends, so only its pelvis is read). Falsified, run: on 087eae1f4's bytes the gunner's pelvis rose 730 mm and
 // the row was red (the commit message has the readings).
 // ---------------------------------------------------------------------------------------------------------------------
+/** Each man's firing hand, by bone (the pass names it in its log). */
+const FIRING_HAND: Record<string, string> = { at_fire: 'at_fire_hand_L', at_spot: 'at_spot_hand_L' };
 const START_MAX_M = 0.005;
 const START_MAX_DEG = 1;
-const PELVIS_RISE_MAX_M = 0.03;
+/** Round 12: a seated man going over backwards rolls his pelvis back onto his buttocks, and on this mesh (its seat
+ *  and the pouches behind his hips) that roll lifts the hip joint 151.5 mm at its most (65% of a 100-degree turn); the limit is that
+ *  reading and a small margin. The pops this row exists for were 419 and 752 mm (asserted red below). */
+const PELVIS_RISE_MAX_M = 0.17;
+/** The spine against the pelvis, from its rest: a lumbar spine extends about 30 degrees (round 11 put 95 there). */
+const SPINE_TO_PELVIS_MAX_DEG: Record<string, number> = {
+  at_fire: 40,
+  // the observer's is `fire`'s own hunch over his glasses (48.8, flexion, and `kneel`'s too), which his slump keeps:
+  // he keels over at the root and nothing turns at this joint, so the limit is that reading and no more
+  at_spot: 49,
+};
+/** The carbine stays WITH its man (round 12; round 11 threw the gunner's 0.77 m in 0.2 s, 3.9 m/s). */
+const CARBINE_REL_MAX_MS = 1.5;
+const CARBINE_HAND_MAX_M = 0.3;
+const CARBINE_DROP_MAX_M = 0.3;
+const CARBINE_TOUCH_M = 0.06;
 
 function slumpRead(file: string): { bones: number; worstM: number; worstDeg: number; where: string; rise: Record<string, number> } {
   const m = model(file);
@@ -1247,6 +1264,112 @@ function slumpRead(file: string): { bones: number; worstM: number; worstDeg: num
   return out;
 }
 
+/** The spine's turn against the pelvis from their rest relation, degrees, at its most over fall and wreck. */
+function spineRead(file: string, p: string, clips: readonly string[] = ['fall', 'wreck']): number {
+  const m = model(file);
+  const sp = m.names.indexOf(`${p}_spine`), pv = m.names.indexOf(`${p}_pelvis`);
+  const axes: V3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const rel = (W: Mat4[]): V3[] => {
+    // the spine's axes read in the pelvis's own frame
+    const po = xf(W[pv], [0, 0, 0]), so = xf(W[sp], [0, 0, 0]);
+    const pb = axes.map((a) => sub(xf(W[pv], a), po)), sb = axes.map((a) => sub(xf(W[sp], a), so));
+    return sb.map((v) => [dot(v, pb[0]) / dot(pb[0], pb[0]), dot(v, pb[1]) / dot(pb[1], pb[1]), dot(v, pb[2]) / dot(pb[2], pb[2])] as V3);
+  };
+  // the rest relation: the bind pose, read with no clip's tracks
+  const rest = rel(nodeWorlds(m.glb, new Map() as ReturnType<typeof readClip>['tracks'], 0));
+  let worst = 0;
+  for (const clip of clips) {
+    const c = readClip(m.glb, clip);
+    const times: number[] = [c.end];
+    for (let t = c.start; t < c.end; t += FRAME_S) times.push(t);
+    for (const t of times) {
+      const now = rel(nodeWorlds(m.glb, c.tracks, t));
+      // the angle of the rotation taking `rest` to `now`: from the trace of now * rest^T
+      let tr = 0;
+      for (let k = 0; k < 3; k++) tr += dot(now[k], rest[k]) / (len(now[k]) * len(rest[k]));
+      worst = Math.max(worst, (Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))) * 180) / Math.PI);
+    }
+  }
+  return worst;
+}
+
+/** His carbine through `fall`: its fastest against his chest or his firing hand (whichever it keeps nearer pace with),
+ *  and at rest in `wreck` its nearest point to that hand, how many samples of it are in either man, and how many are in
+ *  his torso when moved CARBINE_TOUCH_M toward it (it lies against him). `shift`: the carbine moved by this from 0.3 s on. */
+function carbineRead(file: string, p: string, hand: string): { speed: number; atS: number; handM: number; inside: number; touching: number; low: number; dropM: number } {
+  const m = model(file);
+  const gun = m.verts.filter((v) => v.dom === `${p}_weapon` && v.role === 'weapon');
+  if (gun.length < 2500) throw new Error(`${file}: a carbine of ${gun.length} vertices`);
+  const sp = m.names.indexOf(`${p}_spine`), hd = m.names.indexOf(hand);
+  if (hd < 0) throw new Error(`${file}: no bone ${hand}`);
+  const fall = readClip(m.glb, 'fall');
+  const out = { speed: 0, atS: 0, handM: 0, inside: 0, touching: 0, low: Infinity, dropM: 0 };
+  let first: V3 | null = null;
+  let prev: { c: V3; inChest: V3; h: V3 } | null = null;
+  for (let t = fall.start; t <= fall.end + 1e-9; t += FRAME_S) {
+    const W = nodeWorlds(m.glb, fall.tracks, t);
+    const mats = computeSkinMats(m.skin, W, m.ibm);
+    let c: V3 = [0, 0, 0];
+    for (const v of gun) { const q = skinned(v, mats); c = add(c, q); out.low = Math.min(out.low, q[1]); }
+    c = mul(c, 1 / gun.length);
+    // the chest's own frame: the point's coordinates on the spine bone's three axes
+    const so = xf(W[sp], [0, 0, 0]);
+    const d = sub(c, so);
+    const inChest = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as V3[]).map((a) => { const e = sub(xf(W[sp], a), so); return dot(d, e) / len(e); }) as V3;
+    const now = { c, inChest, h: xf(W[hd], [0, 0, 0]) };
+    first ??= c;
+    if (prev) {
+      const v = Math.min(len(sub(now.inChest, prev.inChest)), len(sub(sub(now.c, now.h), sub(prev.c, prev.h)))) / FRAME_S;
+      if (v > out.speed) { out.speed = v; out.atS = t - fall.start; }
+    }
+    prev = now;
+  }
+  const wreck = readClip(m.glb, 'wreck');
+  const W = nodeWorlds(m.glb, wreck.tracks, wreck.end);
+  const mats = computeSkinMats(m.skin, W, m.ibm);
+  const pts = gun.map((v) => skinned(v, mats));
+  const h = xf(W[hd], [0, 0, 0]);
+  out.handM = Math.min(...pts.map((q) => len(sub(q, h))));
+  let cr: V3 = [0, 0, 0];
+  for (const q of pts) cr = add(cr, q);
+  cr = mul(cr, 1 / pts.length);
+  out.dropM = Math.hypot(cr[0] - first![0], cr[2] - first![2]);
+  const soupOf = (keep: (dom: string) => boolean): ReturnType<typeof buildTriChunks> => {
+    const flat: number[] = [];
+    for (const tr of m.tris) if (tr.every((i) => m.verts[i].role !== 'weapon' && keep(m.verts[i].dom))) for (const i of tr) flat.push(...skinned(m.verts[i], mats));
+    return buildTriChunks(Float64Array.from(flat));
+  };
+  const men = soupOf(bodyOfBoth);
+  const torso = soupOf((dom) => new RegExp(`^${p}_(spine|pelvis|neck|head)$`).test(dom));
+  for (const q of pts) {
+    if (windingInside(q[0], q[1], q[2], men)) out.inside++;
+    // against his torso: moved CARBINE_TOUCH_M toward it along any of the four ground directions, or down, it is in it
+    for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) if (windingInside(q[0] + dx * CARBINE_TOUCH_M, q[1] + dy * CARBINE_TOUCH_M, q[2] + dz * CARBINE_TOUCH_M, torso)) { out.touching++; break; }
+  }
+  return out;
+}
+
+/** A copy of `file` with `bone`'s translation moved `d` (its own units) on each axis: in `fall` from the key at `from` of the way on, in `wreck` throughout. */
+function withThrown(file: string, bone: string, d: number, from: number): string {
+  const m = model(file);
+  const raw = readFileSync(file);
+  const bin = Buffer.from(m.glb.bin);
+  // `fall` from `from` of the way on, and all of `wreck` (the rest is read there)
+  for (const [clip, start] of [['fall', from], ['wreck', 0]] as const) {
+    const anim = m.glb.json.animations!.find((a) => a.name === clip)!;
+    const ch = anim.channels.find((c) => c.target.node === m.names.indexOf(bone) && c.target.path === 'translation')!;
+    const acc = m.glb.json.accessors![anim.samplers[ch.sampler].output];
+    const bv = m.glb.json.bufferViews![acc.bufferView!];
+    const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+    for (let k = Math.floor(acc.count * start); k < acc.count; k++) for (let c = 0; c < 3; c++) bin.writeFloatLE(bin.readFloatLE(base + k * 12 + c * 4) + d, base + k * 12 + c * 4);
+  }
+  const out = Buffer.from(raw);
+  bin.copy(out, 20 + raw.readUInt32LE(12) + 8);
+  const f = path.join(scratch, `thrown_${bone}.glb`);
+  writeFileSync(f, out);
+  return f;
+}
+
 describe('at_team refit (l): the deployed death starts where fire ends', () => {
   it(`fall's first key: every bone within ${START_MAX_M * 1000} mm and ${START_MAX_DEG} degree of fire's last`, () => {
     const r = slumpRead(FILE);
@@ -1263,6 +1386,34 @@ describe('at_team refit (l): the deployed death starts where fire ends', () => {
       expect(xf(nodeWorlds(m.glb, w.tracks, w.end)[m.names.indexOf(`${p}_head`)], [0, 0, 0])[1], 'his head at rest').toBeLessThan(0.45);
     });
   }
+  for (const p of ['at_fire', 'at_spot'] as const) {
+    it(`${p}: his spine never more than ${SPINE_TO_PELVIS_MAX_DEG[p]} degrees from its rest against his pelvis in fall or wreck`, () => {
+      expect(spineRead(FILE, p)).toBeLessThanOrEqual(SPINE_TO_PELVIS_MAX_DEG[p]);
+    });
+    it(`${p}: his carbine stays with him: ${CARBINE_REL_MAX_MS} m/s at most against his chest or hand, ${p === 'at_fire' ? `at rest within ${CARBINE_HAND_MAX_M} m of his hand or against his torso` : `at rest on the ground within ${CARBINE_DROP_MAX_M} m of the point under where it hung`}, in neither man, over the ground`, () => {
+      const r = carbineRead(FILE, p, FIRING_HAND[p]);
+      expect(r.speed, `${r.speed.toFixed(2)} m/s at ${r.atS.toFixed(3)} s`).toBeLessThanOrEqual(CARBINE_REL_MAX_MS);
+      // the gunner's is the lead's row (round 12, item 2). The observer's was never thrown: it comes off him straight down
+      // as he keels over AWAY from it, so his hand and torso end up to 0.7 m from it; its row is that it lies where it hung
+      if (p === 'at_fire') expect(r.handM <= CARBINE_HAND_MAX_M || r.touching > 0, `${(r.handM * 1000).toFixed(0)} mm from his hand, ${r.touching} samples against his torso`).toBe(true);
+      else expect(r.dropM, `${(r.dropM * 1000).toFixed(0)} mm over the ground from where it hung`).toBeLessThanOrEqual(CARBINE_DROP_MAX_M);
+      expect(r.inside, 'samples of it inside a man at rest').toBe(0);
+      expect(r.low, `lowest ${(r.low * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0);
+    });
+  }
+  it('a carbine moved 0.6 m an axis in one key reads thrown, away from him and off where it hung (both men)', () => {
+    const g = carbineRead(withThrown(FILE, 'at_fire_weapon', 0.6, 0.5), 'at_fire', FIRING_HAND.at_fire);
+    expect(g.speed).toBeGreaterThan(CARBINE_REL_MAX_MS);
+    expect(g.handM <= CARBINE_HAND_MAX_M || g.touching > 0, `gunner: ${g.handM.toFixed(3)} m from his hand, ${g.touching} against his torso, ${g.speed.toFixed(2)} m/s`).toBe(false);
+    const o = carbineRead(withThrown(FILE, 'at_spot_weapon', 0.6, 0.5), 'at_spot', FIRING_HAND.at_spot);
+    expect(o.speed).toBeGreaterThan(CARBINE_REL_MAX_MS);
+    expect(o.dropM).toBeGreaterThan(CARBINE_DROP_MAX_M);
+  });
+  it('the spine reading sees a pose it did not author: 10 degrees in the gunner\'s fire, the observer\'s hunch in his', () => {
+    expect(spineRead(FILE, 'at_fire', ['fire'])).toBeCloseTo(10, 0);
+    expect(spineRead(FILE, 'at_spot', ['fire'])).toBeCloseTo(48.8, 0);
+    expect(spineRead(FILE, 'at_spot', ['idle'])).toBeLessThan(25);
+  });
   it('the carried fall is not a slump: it starts standing, far from fire (the reading can fail)', () => {
     const m = model(FILE);
     const fire = readClip(m.glb, 'fire');

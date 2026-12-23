@@ -4161,9 +4161,14 @@ function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line:
 const WEAPON_TOP_ABOVE: RestDebt = {
   // GH-2955 (23 Dec 2026, the manager's ruling; GH-2680, GH-3014): each carbine stands muzzle-down at rest as the Rifle
   // Squad's does (388 to 427 there), until GH-2961's weapon-lay pass. The carbine alone: the launcher is read apart
-  // (WEAPON_MESH_NOT_RIFLE), standing 1.1 m tall in `fall` and `wreck` by design. `fall` and `wreck` have no line since
-  // round 11 (the seated slump lays each carbine on its side: 117 and 103 mm).
+  // (WEAPON_MESH_NOT_RIFLE), standing 1.1 m tall in `fall` and `wreck` by design. In `fall` and `wreck` the observer's
+  // has no line (the seated slump lays it on its side, 103 mm). The GUNNER's has one since round 12 (24 Dec 2026, the
+  // manager's brief: his carbine stays WITH him as slung, settling on his chest): it lies on its side ON him, he on
+  // his back, so it is his chest that holds it 420 to 534 mm up, not a carbine standing. AWAITING THE MANAGER'S
+  // RULING: the brief asked for the chest and this row's limit is the ground's.
   'at_team.glb': {
+    fall: { 'at_fire_root weapon': 533.9 },
+    wreck: { 'at_fire_root weapon': 533.9 },
     fallAlt: { 'at_fire_root weapon': 435.5, 'at_spot_root weapon': 416.7 },
     wreckAlt: { 'at_fire_root weapon': 435.5, 'at_spot_root weapon': 416.7 },
   },
@@ -4252,6 +4257,12 @@ const WEAPON_TOP_ABOVE: RestDebt = {
   },
 };
 const WEAPON_REST_FLOATING: RestDebt = {
+  // GH-2955 round 12 (24 Dec 2026): the gunner's carbine lies on his chest, he on his back (WEAPON_TOP_ABOVE's note);
+  // its lowest point is on him, 420 mm up. AWAITING THE MANAGER'S RULING, as there.
+  'at_team.glb': {
+    fall: { 'at_fire_root weapon': 420.0 },
+    wreck: { 'at_fire_root weapon': 420.0 },
+  },
   'sarim_rifles.glb': {
     fall: {
       'sar0_root weapon': 49.4,
@@ -4465,7 +4476,10 @@ describe('how the dead rest -- the weapon\'s height and float, the body\'s float
       if (!whole || !gunner) continue;
       expect(whole.restHighestM, `${clip}: unexcluded, the row reads the launcher's top`).toBeGreaterThan(1.0);
       expect(whole.total - gunner.total, `${clip}: launcher vertices left out`).toBeGreaterThan(3000);
-      expect(gunner.restHighestM, `${clip}: his carbine lies low`).toBeLessThan(WEAPON_REST_TOP_MAX_M);
+      // his carbine, read alone, lies on his chest (round 12): half the launcher's height, and its own debt line
+      expect(gunner.restHighestM, `${clip}: his carbine lies on him, not at the launcher's height`).toBeLessThan(0.6);
+      const observer = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except }).find((r) => r.root === 'at_spot_root');
+      expect(observer?.restHighestM, `${clip}: the observer's carbine lies low`).toBeLessThan(WEAPON_REST_TOP_MAX_M);
     }
     for (const clip of ['fallAlt', 'wreckAlt']) {
       // the Rifle Squad's fall: the carbine's own fault is still read with the launcher left out

@@ -491,11 +491,14 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const SLUMP_FPS = 60;
   const SLUMP_TURN_S: Record<Who, number> = { [G]: 0.75, [S]: 0.85 };
   const SLUMP_ARMS_S = 0.4;
+  /** The gunner's legs are the solve by now (eased from `fire`'s own any slower, a thigh grazed a tripod leg at 0.125 s). */
+  const SLUMP_LEGS_S = 0.15;
   const SLUMP_EXP = 1.4;
   /** How much of the gunner's backward turn his pelvis takes; his spine takes the rest. */
-  const SLUMP_PELVIS_SHARE = 0;
-  /** The pelvis may not rise above its `fire` height by more than this while a turn is chosen (the gate allows 30 mm). */
-  const SLUMP_RISE_MAX_M = 0.022;
+  const SLUMP_PELVIS_SHARE = 0.65;
+  /** The pelvis may not rise above its `fire` height by more than this while a turn is chosen (the gate allows 170 mm:
+   *  rolled back onto his seat and the pouches behind his hips, the hip joint reads 151.5 mm up at 100 degrees). */
+  const SLUMP_RISE_MAX_M = 0.155;
   const SLUMP_BAKE_S = 1 / 120;
   const deployedDeath = (): void => {
     const ftr = tracksOf(anim('fire'));
@@ -553,10 +556,10 @@ export function applyAtTeam(doc: Document, id: string): string[] {
         if (e > 0) onGround(pose, mG);
       }
       legsG.forEach((leg, i) => { legIK(rig, pose, leg, ankles[i], poleG); footWorld(rig, pose, leg, soles[i]); });
-      ease(pose, legsG, a);
+      ease(pose, legsG, Math.min(1, a * (SLUMP_ARMS_S / SLUMP_LEGS_S)));
     };
     let turnG = 0, riseG = 0;
-    for (let T = 115; T >= 40; T -= 5) {
+    for (let T = 105; T >= 40; T -= 5) {
       const pose: Pose = new Map(K);
       gunner(pose, 1, 1, T);
       turnG = T; riseG = pelvisY(pose, mG) - pelvisY(K, mG);
@@ -623,14 +626,105 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     // how much of the standing launcher is in either man, and of either man in it, over the slump (the gate reads it too)
     const bodyTris = tris.filter((t) => t.every((i) => verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const lsoup = soupOf(K, launcherTris);
-    // -- each carbine lies down from where it hangs: off his spine to the ground beside him, on its side, level, its
-    // heading kept; at the nearest place (0.1 m grid about the point under it) with none of it in either man or in the
-    // launcher where they come to rest. It leaves his spine on a curve that starts with him and is done in CARBINE_S.
-    const CARBINE_S = 0.6;
+    // -- each carbine stays WITH its man (round 12; round 11 laid the gunner's 0.99 m off, across the gap, at 3.9 m/s).
+    // The GUNNER's stays slung: it goes over with him, in his chest's own frame, and settles ON him, on its side and
+    // level along his body, at the lowest lie that has none of it in either man (every place on the ground against
+    // his side was reached through his torso, or faster than CARBINE_REL_MAX_MS; left riding him rigidly it stood
+    // 766 mm up off his chest). The OBSERVER's lies down beside him as he keels over: off
+    // his spine to the ground, on its side, level, its heading kept, at the nearest place to the point under it (0.1 m
+    // grid) with none of it in either man or the launcher at rest or on the way, in the shortest time (0.1 s steps) that
+    // keeps it at CARBINE_REL_MAX_MS or less against his chest or his firing hand.
+    const CARBINE_REL_MAX_MS = 1.35;
+    const CARBINE_LIE_FROM_M = 0.16;
     const rh = (scene.getExtras() as { rl_hands?: { weapons: Record<string, { q: Q }> } }).rl_hands!;
     const restBody = soupOf(poses[n], bodyTris);
     const laid: string[] = [];
-    for (const m of [mG, mS]) {
+    {
+      const m = mG;
+      const restW = rig.restWorld.get(m.weapon)!;
+      const WK = rig.worldOf(m.weapon, K);
+      const q = rh.weapons[m.p].q;
+      const aR = qrot(q, [1, 0, 0]), uR = qrot(q, [0, 1, 0]);
+      const ptsAt = (W: Xf): V3[] => { const to = compose(W, invert(restW)); return m.gun.map((b) => apply(to, b.p)); };
+      const mid = (ps: V3[]): V3 => scale(ps.reduce((o, x) => add(o, x), [0, 0, 0] as V3), 1 / ps.length);
+      const hip = rig.worldOf(pelvisOf(m), poses[n]).t, neck = rig.worldOf(m.neck, poses[n]).t;
+      const along = norm([neck[0] - hip[0], 0, neck[2] - hip[2]]);
+      const side = cross(UP, along);
+      const torsoEnd = torsoSoup(poses[n], m);
+      /** On its side and level over the point `u` of the way from his hips to his neck and `b` m to the side, turned `yawDeg` from his line, its lowest point `y` up. */
+      const place = (u: number, b: number, yawDeg: number, y: number): Xf => {
+        const h = qrot(qaxis(UP, deg(yawDeg)), along);
+        const r1 = qnorm(qmul(qmul(qbasis(h, cross(UP, h)), qconj(qbasis(aR, uR))), restW.r));
+        const ps = ptsAt({ t: [0, 0, 0], r: r1, s: 1 });
+        const c = mid(ps);
+        const low = Math.min(...ps.map((x) => x[1]));
+        return { t: [hip[0] + (neck[0] - hip[0]) * u + side[0] * b - c[0], y - low, hip[2] + (neck[2] - hip[2]) * u + side[2] * b - c[2]], r: r1, s: 1 };
+      };
+      // every lie tried, each lowered to the first height (20 mm steps up from CARBINE_LIE_FROM_M) with none of it in
+      // either man or the launcher; the lowest-topped first
+      const lies: { W: Xf; what: string; top: number }[] = [];
+      for (const u of [0.5, 0.7]) for (const b of [0, 0.1, -0.1]) for (const yaw of [0, 180]) {
+        for (let y = CARBINE_LIE_FROM_M; y <= 0.6 + 1e-9; y += 0.02) {
+          const W = place(u, b, yaw, y);
+          if (carbineInside(restBody.soup, m, W) + carbineInside(lsoup.soup, m, W) !== 0) continue;
+          // ON him: 40 mm lower, some of it is in his torso
+          if (carbineInside(torsoEnd, m, { ...W, t: add(W.t, [0, -0.04, 0]) }) > 0) lies.push({ W, what: `${Math.round(u * 100)}% of the way from his hips to his neck, ${Math.round(b * 1000)} mm to the side, ${yaw === 0 ? 'muzzle to his head' : 'muzzle to his feet'}`, top: Math.max(...ptsAt(W).map((x) => x[1])) });
+          break;
+        }
+      }
+      lies.sort((p, q2) => p.top - q2.top);
+      const spineK = rig.worldOf(m.spine, K), spineEnd = rig.worldOf(m.spine, poses[n]);
+      const outL = norm(qrot(qconj(spineK.r), sub(mid(ptsAt(WK)), spineK.t)));
+      const L0 = compose(invert(spineK), WK);
+      /** Key `i` on its way to `W1` in `T` s: in his chest's own frame (it goes over with him), swung `sw` out from it at the middle. */
+      const onWay = (i: number, W1: Xf, T: number, sw: number): Xf => {
+        const u = smoothstep(Math.min(1, times[i] / T));
+        const L = lerpXf(L0, compose(invert(spineEnd), W1), u);
+        let W: Xf = { ...compose(rig.worldOf(m.spine, poses[i]), { ...L, t: add(L.t, scale(outL, (sw * Math.sin(Math.PI * u)) / spineK.s)) }), s: 1 };
+        const low = Math.min(...ptsAt(W).map((x) => x[1]));
+        if (low < KNEEL_GROUND_CLEAR) W = { ...W, t: add(W.t, [0, KNEEL_GROUND_CLEAR - low, 0]) };
+        return W;
+      };
+      const chestAt = poses.map((pose) => invert(rig.worldOf(m.spine, pose)));
+      const pace = (W1: Xf, T: number, sw: number): number => {
+        let worst = 0, prev: V3 | null = null;
+        for (let i = 0; i <= n; i++) {
+          const now = scale(apply(chestAt[i], mid(ptsAt(i === 0 ? WK : onWay(i, W1, T, sw)))), spineK.s);
+          if (prev) worst = Math.max(worst, len(sub(now, prev)) * SLUMP_FPS);
+          prev = now;
+        }
+        return worst;
+      };
+      const torsoMemo = new Map<number, ReturnType<typeof torsoSoup>>();
+      const torsoOn = (i: number): ReturnType<typeof torsoSoup> => { let t = torsoMemo.get(i); if (!t) { t = torsoSoup(poses[i], m); torsoMemo.set(i, t); } return t; };
+      const clearOnWay = (W1: Xf, T: number, sw: number): boolean => {
+        // every second key until he and it are both at rest (at nine way-points, 3 samples of it were in his torso at
+        // 0.875 s, between two of them)
+        for (let i = 2; i <= n; i += 2) {
+          if (times[i] > Math.max(T, SLUMP_TURN_S[m.p]) + 2 / SLUMP_FPS) break;
+          const W = onWay(i, W1, T, sw);
+          if (carbineInside(torsoOn(i), m, W) + carbineInside(lsoup.soup, m, W) !== 0) return false;
+        }
+        return true;
+      };
+      const seek = (): { W1: Xf; what: string; T: number; sw: number; v: number } | null => {
+        for (const lie of lies) for (const T of [0.8, 1.0, 1.2]) for (const sw of [0.1, 0.2, 0.3]) {
+          const v = pace(lie.W, T, sw);
+          if (v <= CARBINE_REL_MAX_MS && clearOnWay(lie.W, T, sw)) return { W1: lie.W, what: lie.what, T, sw, v };
+        }
+        return null;
+      };
+      const f = seek();
+      if (!f) throw new Error(`${id}: none of ${lies.length} lies on the gunner's chest is reached clear of his torso and the launcher at ${CARBINE_REL_MAX_MS} m/s or less`);
+      const ws = poses.map((_, i) => (i === 0 ? null : onWay(i, f.W1, f.T, f.sw)));
+      poses.forEach((pose, i) => { const W = ws[i]; if (W) pose.set(m.weapon, { ...rig.localFor(m.weapon, W, pose), s: 1 }); });
+      const restYs = ptsAt(f.W1).map((x) => x[1]);
+      let passing = 0, passingAt = 0;
+      for (let i = 6; i < n; i += 6) { const c = carbineInside(soupOf(poses[i], bodyTris).soup, m, ws[i]!); if (c > passing) { passing = c; passingAt = times[i]; } }
+      laid.push(`${m.p}'s carbine stays slung and settles on him, ${f.what}, there in ${f.T} s swung ${(f.sw * 1000).toFixed(0)} mm out, ${f.v.toFixed(2)} m/s at most against his chest, ${(Math.min(...restYs) * 1000).toFixed(0)} to ${(Math.max(...restYs) * 1000).toFixed(0)} mm up at rest; at most ${passing} of its ${m.gun.length} samples in a passing limb${passing ? ` (at ${passingAt.toFixed(2)} s)` : ''}`);
+    }
+    {
+      const m = mS;
       const restW = rig.restWorld.get(m.weapon)!;
       const WK = rig.worldOf(m.weapon, K);
       const q = rh.weapons[m.p].q;
@@ -648,32 +742,55 @@ export function applyAtTeam(doc: Document, id: string): string[] {
         return { t: [c0[0] + off[0] - c[0], KNEEL_GROUND_CLEAR - low, c0[2] + off[2] - c[2]], r: r1, s: 1 };
       };
       const grid: V3[] = [];
-      for (let x = -0.8; x <= 0.8 + 1e-9; x += 0.1) for (let z = -0.8; z <= 0.8 + 1e-9; z += 0.1) grid.push([Math.round(x * 10) / 10, 0, Math.round(z * 10) / 10]);
+      for (let x = -0.5; x <= 0.5 + 1e-9; x += 0.1) for (let z = -0.5; z <= 0.5 + 1e-9; z += 0.1) grid.push([Math.round(x * 10) / 10, 0, Math.round(z * 10) / 10]);
       grid.sort((p, q2) => len(p) - len(q2));
-      /** Where the carbine is at key `i` on its way to `W1`: off his spine, never under the ground. */
-      const onWay = (i: number, W1: Xf): Xf => {
-        const g = Math.min(1, times[i] / CARBINE_S) ** 2;
-        let W = lerpXf(rig.worldOf(m.weapon, poses[i]), W1, g);
+      /** Where the carbine is at key `i` on its way to `W1`, there in `T` seconds: off his spine, never under the ground. */
+      const onWay = (i: number, W1: Xf, T: number): Xf => {
+        let W = lerpXf(rig.worldOf(m.weapon, poses[i]), W1, smoothstep(Math.min(1, times[i] / T)));
         const low = Math.min(...ptsAt(W).map((x) => x[1]));
         if (low < KNEEL_GROUND_CLEAR) W = { ...W, t: add(W.t, [0, KNEEL_GROUND_CLEAR - low, 0]) };
         return W;
       };
-      // ...and on its way there it passes through neither his own torso nor the launcher (the nearest clear place for
-      // the gunner's lay across him: 572 samples of it in his torso at 0.375 s)
-      const way = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((u) => Math.round(u * CARBINE_S * SLUMP_FPS));
-      const waySoups = way.map((i) => torsoSoup(poses[i], m));
-      const cost = (W1: Xf): number => {
-        let c = carbineInside(restBody.soup, m, W1) + carbineInside(lsoup.soup, m, W1);
-        for (let k = 0; k < way.length && c === 0; k++) { const W = onWay(way[k], W1); c += carbineInside(waySoups[k], m, W) + carbineInside(lsoup.soup, m, W); }
-        return c;
+      const hand = m.fire.st.hand;
+      const handAt = poses.map((pose) => rig.worldOf(hand, pose).t);
+      const chestAt = poses.map((pose) => invert(rig.worldOf(m.spine, pose)));
+      /** Its fastest against his chest or his firing hand, whichever it keeps nearer pace with, m/s. */
+      const pace = (W1: Xf, T: number): number => {
+        let worst = 0, prev: { c: V3; inChest: V3 } | null = null;
+        for (let i = 0; i <= n; i++) {
+          const c = mid(ptsAt(i === 0 ? WK : onWay(i, W1, T)));
+          const now = { c, inChest: apply(chestAt[i], c) };
+          if (prev) worst = Math.max(worst, Math.min(len(sub(now.inChest, prev.inChest)), len(sub(sub(now.c, handAt[i]), sub(prev.c, handAt[i - 1])))) * SLUMP_FPS);
+          prev = now;
+        }
+        return worst;
       };
-      const pick = grid.find((off) => cost(place(off)) === 0);
-      if (!pick) throw new Error(`${id}: no place within 0.8 m lays ${m.p}'s carbine clear of both men and the launcher`);
-      const W1 = place(pick);
-      const ws = poses.map((_, i) => (i === 0 ? null : onWay(i, W1)));
+      const clearOnWay = (W1: Xf, T: number): boolean => {
+        for (const u of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) {
+          const i = Math.round(u * T * SLUMP_FPS);
+          const W = onWay(i, W1, T);
+          if (carbineInside(torsoSoup(poses[i], m), m, W) + carbineInside(lsoup.soup, m, W) !== 0) return false;
+        }
+        return true;
+      };
+      const seek = (): { W1: Xf; off: V3; T: number; v: number } | null => {
+        for (const off of grid) {
+          const W1 = place(off);
+          if (carbineInside(restBody.soup, m, W1) + carbineInside(lsoup.soup, m, W1) !== 0) continue;
+          for (let T = 0.6; T <= 1.4 + 1e-9; T += 0.1) {
+            const v = pace(W1, T);
+            if (v <= CARBINE_REL_MAX_MS && clearOnWay(W1, T)) return { W1, off, T, v };
+          }
+        }
+        return null;
+      };
+      const f = seek();
+      if (!f) throw new Error(`${id}: no place within 0.5 m lays ${m.p}'s carbine clear of both men and the launcher at ${CARBINE_REL_MAX_MS} m/s or less`);
+      const ws = poses.map((_, i) => (i === 0 ? null : onWay(i, f.W1, f.T)));
       poses.forEach((pose, i) => { const W = ws[i]; if (W) pose.set(m.weapon, { ...rig.localFor(m.weapon, W, pose), s: 1 }); });
-      const top = Math.max(...ptsAt(W1).map((x) => x[1]));
-      laid.push(`${m.p}'s carbine lies (${pick.map((x) => Math.round(x * 1000)).join(', ')}) mm from under where it hung, ${(top * 1000).toFixed(0)} mm at its highest`);
+      const pts = ptsAt(f.W1);
+      const hEnd = handAt[n];
+      laid.push(`${m.p}'s carbine lies (${f.off.map((x) => Math.round(x * 1000)).join(', ')}) mm from under where it hung, there in ${f.T.toFixed(1)} s at ${f.v.toFixed(2)} m/s at most against his chest or hand, ${(Math.max(...pts.map((x) => x[1])) * 1000).toFixed(0)} mm at its highest, its nearest point ${(Math.min(...pts.map((x) => len(sub(x, hEnd)))) * 1000).toFixed(0)} mm from his firing hand (${hand.getName()})`);
     }
     const lpts: V3[] = [];
     { const c = new Map<Node, Xf>(); for (const bone of launcherB) for (const q of launcherSamples.get(bone)!) lpts.push(carry(rig, (x) => rig.worldOf(x, K, c), bone, q)); }
@@ -730,12 +847,6 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     }
     lines.push(`at_team fall / wreck: a seated slump from fire's last key, ${times.length} keys over ${SLUMP_S} s; the gunner goes back ${turnG} deg (pelvis ${SLUMP_PELVIS_SHARE}), his pelvis ${(riseG * 1000).toFixed(1)} mm over its fire height at rest and ${(rise[G] * 1000).toFixed(1)} at most; the observer keels ${turnS} deg to his ${side > 0 ? 'right' : 'left'}, his pelvis ${(rise[S] * 1000).toFixed(1)} mm over at most; ${laid.join('; ')}; ${clash} samples of the launcher in a man or of a man in it`);
   };
-  if (process.env.RL_AT_TEAM_SLUMP_ONLY === '1') {
-    // a development switch: rewrite `fall` and `wreck` alone, on a file this pass has already been through. The build
-    // never sets it; the same function runs at its place below.
-    deployedDeath();
-    return lines;
-  }
   const armTris = new Map<Hand, [Pt, Pt, Pt][]>();
   for (const m of men.values()) for (const h of [m.fire, m.support]) {
     armTris.set(h, tris.filter((t) => t.every((i) => (verts[i].joint === h.fore || verts[i].joint === h.st.hand) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));

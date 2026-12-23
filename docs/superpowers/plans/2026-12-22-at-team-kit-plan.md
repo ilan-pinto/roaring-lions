@@ -551,8 +551,21 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   leaves his spine and lies on its side on the ground beside him (117 and 103 mm at its highest), so the slump
   pair carries NO carbine debt line; the launcher stays world-still. The round-10 offset (-100, 0, -300) is gone.
   Gate (l): `fall`'s first key within 5 mm and 1 degree of `fire`'s last on every bone, neither pelvis more than 30
-  mm over its `fire` height. The carried pair is unchanged. `RL_AT_TEAM_SLUMP_ONLY=1` is a development switch
-  (the slump alone, on a built file); the build never sets it.
+  mm over its `fire` height. The carried pair is unchanged.
+- **Round 12 (24 Dec 2026): the slump's spine and the gunner's carbine.** Round 11 put all 105 degrees at one spine
+  joint (95 against the pelvis from rest) and threw the gunner's carbine 0.99 m across the gap (3.9 m/s). Now the
+  gunner's pelvis takes 65% of a 100-degree turn (`SLUMP_PELVIS_SHARE`), leaving 35 at the spine (25 from rest:
+  `fire` leans him 10 forward). Rolled back onto his seat and the pouches behind his hips, the hip joint rises
+  151.5 mm, not the 30 to 60 measured at a 0.3 share, so gate (l)'s rise limit is 170 mm (still red on round 10's
+  419 and 752). His legs ease to their solve in 0.15 s (slower, a thigh grazed a tripod leg at 0.125 s). His carbine
+  stays slung: it goes over with him in his chest's own frame and settles ON him, on its side along his body (1.2
+  s, 1.24 m/s at most against his chest; 420 to 534 mm up, he on his back), so the GH-3014 rifle rows carry a top
+  and a float line for it in `fall` and `wreck`, flagged for the manager's ruling. Every place on the ground against
+  his side was reached through his torso or too fast. The observer's still lies where it hung (0.7 s, 1.34 m/s).
+  New rows in gate (l): spine against pelvis from rest, 40 degrees for the gunner and 49 for the observer (his 48.8
+  is `fire`'s own hunch, which the slump keeps); each carbine 1.5 m/s at most against his chest or firing hand, in
+  neither man, over the ground, the gunner's within 0.3 m of his hand or against his torso, the observer's within
+  0.3 m of the point under where it hung. `RL_AT_TEAM_SLUMP_ONLY` is removed: a full run of the pass is the only path.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
