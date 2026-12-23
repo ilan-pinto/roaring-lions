@@ -20,11 +20,11 @@
  *     before it had a row of its own); and a rifle squad of ours spawned beside the opening, for size;
  *  5. photographs the wall at zoom 1 (play zoom), 2.5 and 4.
  *
- * The breach's opening has its heap of six stones at its foot (`layBreachStones`); the staged thrown charge's cut has
+ * The breach's opening has its heap of twelve stones at its foot (`layBreachStones`); the staged thrown charge's cut has
  * none, because a thrown charge lays none.
  *
  * It REFUSES (exit 1) when a picture would not show what it claims: no breach, the building down, not exactly two cuts
- * on the renderer's own list, cuts whose sizes are not the two rows', or not exactly one heap of six stones on the
+ * on the renderer's own list, cuts whose sizes are not the two rows', or not exactly one heap of twelve stones on the
  * building (all read off the renderer's own records, so a renamed one fails loudly).
  */
 import { chromium, type Page } from 'playwright';
@@ -51,6 +51,8 @@ const OLD_CUT_ALONG = 1.1;
 const NEW_CUT: readonly [number, number] = [0.167, 0.317];
 /** No stone farther than this from the drawn wall, tiles: a literal, not the renderer's constant. */
 const STONE_REACH_TILES = 0.25;
+/** Pieces in a breach's heap: a literal, not the renderer's constant. */
+const STONES = 12;
 const OLD_CUT: readonly [number, number] = [0.13, 0.21];
 
 interface Scene {
@@ -374,7 +376,7 @@ for (const [n, scene] of SCENES.entries()) {
     const away = (p.x - staged.wall[0]) * scene.outward[0] + (p.z - staged.wall[1]) * scene.outward[1];
     if (away < -0.01 || away > STONE_REACH_TILES + 0.01) failures.push(`${scene.name}: a stone lies ${away.toFixed(2)} tiles from the drawn wall, not within ${STONE_REACH_TILES}`);
   }
-  if (staged.heaps.length !== 1 || staged.heaps[0].length !== 6) failures.push(`${scene.name}: the renderer lists ${staged.heaps.length} heap(s) of stones, not one of six (or its record could not be read)`);
+  if (staged.heaps.length !== 1 || staged.heaps[0].length !== STONES) failures.push(`${scene.name}: the renderer lists ${staged.heaps.length} heap(s) of stones, not one of ${STONES} (or its record could not be read)`);
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.002;
   if (staged.holes.length !== 2) failures.push(`${scene.name}: the renderer lists ${staged.holes.length} cut(s), not the breach's and the thrown charge's`);
   else {

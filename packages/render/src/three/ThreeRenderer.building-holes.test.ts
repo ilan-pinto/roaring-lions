@@ -464,22 +464,24 @@ describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dus
 
   // Mutations: `layBreachStones` not called; the stones laid from the plot's wall point and not from the cut's own
   // centre; the face taken from the wrong side (the heap west of the wall, inside the
-  // house); the opening's half-width not read from the breach's row (the span along the wall); the charred key used.
-  it('a breach lays one heap of six stones outside the wall it opened, within 0.75 m of it and beside the opening, in the wall\'s colours', () => {
+  // house); the opening's half-width not read from the breach's row (the span along the wall); a darker step of the
+  // ramp for the paler one; the charred key used.
+  it('a breach lays one heap of twelve stones outside the wall it opened, within 0.75 m of it and at the opening, in the wall\'s own colour or one step paler', () => {
     const { r, shooter, s } = world(RIFLES, [22.8, 20.5]);
     r.onEvents([breached(shooter, s)]);
     const b = stonesOf(r);
-    expect([b.heapCount, b.pieceCount]).toEqual([1, 6]);
-    // The wall is `limestone.3`: its own key and the two steps below it. Not `gunmetal.2`, the charred key of a collapse.
-    const ramp = ['limestone.3', 'limestone.4', 'limestone.5'].map((k) => hexToLinear(paletteHex(k)));
-    const charred = hexToLinear(paletteHex('gunmetal.2'));
+    expect([b.heapCount, b.pieceCount]).toEqual([1, 12]);
+    // The wall is `limestone.3`: its own key and the paler `limestone.2` of a fresh break. Nothing darker (`limestone.4`
+    // was the first build's, and its pieces disappeared on the ground), and not `gunmetal.2`, the charred key of a collapse.
+    const ramp = ['limestone.3', 'limestone.2'].map((k) => hexToLinear(paletteHex(k)));
+    const dark = ['limestone.4', 'limestone.5', 'gunmetal.2'].map((k) => hexToLinear(paletteHex(k)));
     const same = (c: THREE.Color, k: number[]): boolean => Math.abs(c.r - k[0]) + Math.abs(c.g - k[1]) + Math.abs(c.b - k[2]) < 1e-4;
     for (const p of b.heapsOf(s)[0]) {
       expect(p.x - p.size / 2).toBeGreaterThanOrEqual(21.9 - 1e-6);
       expect(p.x + p.size / 2).toBeLessThanOrEqual(21.9 + 0.25 + 1e-6);
       expect(Math.abs(p.z - 20.5)).toBeLessThanOrEqual(0.167 + 0.25 + 1e-9);
       expect(ramp.some((k) => same(p.color, k))).toBe(true);
-      expect(same(p.color, charred)).toBe(false);
+      expect(dark.some((k) => same(p.color, k))).toBe(false);
     }
     r.dispose();
   });
@@ -491,7 +493,7 @@ describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dus
     r.onEvents([breached(shooter, s, 30)]);
     const first = stonesOf(r).heapsOf(s)[0].map((p) => [p.x, p.z, p.size]);
     r.onEvents([breached(shooter, s, 400)]);
-    expect([stonesOf(r).heapCount, stonesOf(r).pieceCount]).toEqual([1, 6]);
+    expect([stonesOf(r).heapCount, stonesOf(r).pieceCount]).toEqual([1, 12]);
     r.dispose();
     const late = world(RIFLES, [22.8, 20.5]);
     late.r.setQuiet(true);
@@ -509,7 +511,7 @@ describe('a team\'s breach cuts its own man-sized cut and throws a charge\'s dus
     r.onEvents([breached(shooter, s)]);
     const laid = stonesOf(r).heapsOf(s)[0].map((x) => [x.x, x.z]);
     for (let i = 0; i < 400; i++) r.frame(1, 10_000);
-    expect(stonesOf(r).pieceCount).toBe(6);
+    expect(stonesOf(r).pieceCount).toBe(12);
     expect(stonesOf(r).heapsOf(s)[0].map((x) => [x.x, x.z])).toEqual(laid);
     sim.debugDestroyStructure(s);
     r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: s, by: -1 } as SimEvent]);

@@ -14952,8 +14952,8 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * GH-3031 (the lead's decision of 23 Dec): the small heap of stones at the foot of a breach's opening, on the face of
-   * `structure` nearest unit `by`, at the point (`px`, `py`) of the drawn wall. Six pieces in the debris pool's shapes and the
-   * building's own colours, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
+   * `structure` nearest unit `by`, at the point (`px`, `py`) of the drawn wall. Twelve pieces in the debris pool's shapes and
+   * the building's own colour, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
    * flying pieces, so they have no flight and no fade, and a catch-up tick lays the same heap. Where they lie, and why
    * so close to the wall: `units/breach-stones.ts`.
    */
@@ -14963,14 +14963,16 @@ export class ThreeRenderer implements Renderer {
     if (batch === null || row === undefined) return;
     const st = this.sim.structures;
     const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[by], this.curY[by]);
-    // The wall's own colour and the two steps below it: fresh stone, none of it charred (a breach scorches little).
-    const ramp = masonryKeysFor(this.sim.structureTypes[st.typeIdx[structure]].color).ramp;
+    // The wall's own colour and the paler step of its fresh break (the hole's `scar` tone): nothing darker and nothing
+    // charred. Dark flat pieces disappear on this ground (the pictures of 23 Dec), and a breach scorches little.
+    const wallKey = this.sim.structureTypes[st.typeIdx[structure]].color;
+    const tones = [wallKey, rampStep(wallKey, -1)];
     batch.add(
       structure,
       planBreachStones(structure, px, py, face.nx, face.ny, row.half_width_tiles).map((p) => ({
         ...p,
         groundY: this.ringHeightAt(p.x, p.z),
-        color: ringColorLinear(paletteHex(ramp[p.tone])),
+        color: ringColorLinear(paletteHex(tones[p.tone])),
       }))
     );
   }

@@ -30,6 +30,8 @@ export class BreachStoneBatch {
   private readonly heaps = new Map<number, PlacedBreachStone[][]>();
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
+  private readonly lean = new THREE.Quaternion();
+  private readonly level = new THREE.Vector3(1, 0, 0);
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly pos = new THREE.Vector3();
   private readonly scl = new THREE.Vector3();
@@ -95,9 +97,10 @@ export class BreachStoneBatch {
         for (const p of heap) {
           const mesh = this.meshes[p.shape];
           const i = used[p.shape]++;
-          this.q.setFromAxisAngle(this.up, p.yaw);
-          // The shape rests on its thin axis: its centre is half its height above the ground.
-          this.m.compose(this.pos.set(p.x, p.groundY + (p.size * DEBRIS_REST_HEIGHT_FRACTION) / 2, p.z), this.q, this.scl.setScalar(p.size));
+          // Turned about the vertical, then leaned about its own level axis (a piece on top; 0 on the ground).
+          this.q.setFromAxisAngle(this.up, p.yaw).multiply(this.lean.setFromAxisAngle(this.level, p.tilt));
+          // The shape rests on its thin axis: its centre is half its height above what it lies on.
+          this.m.compose(this.pos.set(p.x, p.groundY + p.lift + (p.size * DEBRIS_REST_HEIGHT_FRACTION) / 2, p.z), this.q, this.scl.setScalar(p.size));
           mesh.setMatrixAt(i, this.m);
           mesh.setColorAt(i, p.color);
         }
