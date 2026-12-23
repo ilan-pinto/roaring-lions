@@ -85,6 +85,17 @@ interface Priv {
   shakeState: { live: readonly unknown[] };
   hitStop: { remainingMs: number };
   lastHitFrom: Map<number, { x: number; y: number }>;
+  buildingBurning: Map<number, unknown>;
+  buildingMeshSettling: Map<number, unknown>;
+  instancedSettling: Map<number, unknown>;
+  stepCollapseShrouds(dtMs: number): void;
+  structureInstances: {
+    setIdleTemplate(id: string, t: BuildingMeshTemplate): void;
+    setWreckTemplate(id: string, t: BuildingMeshTemplate): void;
+    addWreck(s: number, typeId: string, root: THREE.Matrix4, yaw: number): void;
+    hasIdle(s: number): boolean;
+    hasWreck(s: number): boolean;
+  };
   buildingMeshIdleEntities: Map<number, THREE.Object3D>;
   buildingMeshWreckEntities: Map<number, THREE.Object3D>;
   flipbook: { setAtlases(a: THREE.Texture, b: THREE.Texture): void; spawnRecipe(layers: readonly unknown[], ...rest: unknown[]): number };
@@ -96,6 +107,11 @@ const TYPES = structuresJson.types as unknown as Record<string, StructureRow>;
 
 /** One structure of each named type, spaced apart: one tile for a per-tile type, 2x2 otherwise. */
 function world(...ids: string[]) {
+  return worldDrawn(false, ...ids);
+}
+
+/** `instanced`: the per-tile types draw as the game draws them, one instanced set each, not a clone apiece. */
+function worldDrawn(instanced: boolean, ...ids: string[]) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const placed = ids.map((id, i) => {
     const row = TYPES[id];
@@ -112,6 +128,10 @@ function world(...ids: string[]) {
     p.buildingMeshIdleTemplates.set(id, template());
     p.buildingMeshWreckTemplates.set(id, template());
     p.buildingMeshBounds.set(id, new THREE.Vector3(1, 1, 1));
+    if (instanced) {
+      p.structureInstances.setIdleTemplate(id, p.buildingMeshIdleTemplates.get(id)!);
+      p.structureInstances.setWreckTemplate(id, p.buildingMeshWreckTemplates.get(id)!);
+    }
   }
   p.updateBuildingMeshes();
   p.flipbook.setAtlases(new THREE.Texture(), new THREE.Texture());
@@ -222,5 +242,68 @@ describe('GH-3002: with the collapse effect loaded, a cut marks and shakes nothi
     const { read, mesh } = deathOf('concertina_wire');
     expect(read).toEqual({ rubble: 0, flash: 0, light: 0, shake: 0, hitStop: false, rememberedHit: false });
     expect(mesh).toEqual({ standing: false, cut: true });
+  });
+});
+
+describe('GH-3002: worn steel wire does not burn', () => {
+  /** Grinds one structure to an eighth of its hp (the burning bands are 1 and 2), then cuts it. */
+  function wornThenCut(id: string) {
+    const { sim, r, p, placed } = world(id);
+    sim.debugDamageStructure(placed[0], 1);
+    const hpLeft = sim.structures.hp[placed[0]];
+    r.onEvents([{ kind: 'structureHit', tick: sim.tickCount, structure: placed[0], by: -1, damage: 1, hpLeft } as SimEvent]);
+    const worn = p.buildingBurning.has(placed[0]);
+    destroy(sim, r, placed[0]);
+    p.updateBuildingMeshes();
+    const cut = p.buildingBurning.has(placed[0]);
+    r.dispose();
+    return { worn, cut };
+  }
+
+  it('control: a worn wall burns, and its wreck keeps the fire', () => {
+    expect(wornThenCut('wall')).toEqual({ worn: true, cut: true });
+  });
+
+  it('a worn wire never catches', () => {
+    expect(wornThenCut('concertina_wire')).toEqual({ worn: false, cut: false });
+  });
+});
+
+describe('GH-3002: the cut mesh stands at its full size at once', () => {
+  /** The wreck's height the frame it appears, as a share of the template's, and whether it is still growing. */
+  function cutMesh(id: string, instanced: boolean) {
+    const { sim, r, p, placed } = worldDrawn(instanced, id);
+    const added = vi.spyOn(p.structureInstances, 'addWreck');
+    destroy(sim, r, placed[0]);
+    p.stepCollapseShrouds(10_000); // past the hold under a building's cloud
+    p.updateBuildingMeshes();
+    let scaleY: number;
+    if (instanced) {
+      expect(p.structureInstances.hasWreck(placed[0])).toBe(true);
+      const scale = new THREE.Vector3();
+      added.mock.calls[0][2].decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
+      scaleY = scale.y;
+    } else {
+      scaleY = p.buildingMeshWreckEntities.get(placed[0])!.scale.y;
+    }
+    const growing = p.buildingMeshSettling.has(placed[0]) || p.instancedSettling.has(placed[0]);
+    r.dispose();
+    return { height: Number((scaleY / MESH_SCALE).toFixed(3)), growing };
+  }
+
+  it.each([
+    ['as a clone', false],
+    ['instanced', true],
+  ])('control, %s: the wall wreck starts squashed and grows', (_, instanced) => {
+    const wall = cutMesh('wall', instanced);
+    expect(wall.height).toBeLessThan(0.9);
+    expect(wall.growing).toBe(true);
+  });
+
+  it.each([
+    ['as a clone', false],
+    ['instanced', true],
+  ])('%s, the cut wire is full size and does not grow', (_, instanced) => {
+    expect(cutMesh('concertina_wire', instanced)).toEqual({ height: 1, growing: false });
   });
 });

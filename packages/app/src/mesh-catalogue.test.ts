@@ -196,6 +196,15 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     expect(manifest.buildings.find((b) => b.id === 'wall')?.lod1).toBe(meshUrl('buildings/wall_lod1.glb'));
   });
 
+  it('GH-3002: only a type cut rather than blown loads its wreck with its standing mesh', () => {
+    const manifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['concertina_wire', 'wall']));
+    expect(manifest.buildings.find((b) => b.id === 'concertina_wire')?.wreck).toBe(meshUrl('buildings/concertina_wire_wreck.glb'));
+    expect(manifest.buildings.filter((b) => b.wreck !== undefined).map((b) => b.id)).toEqual(['concertina_wire']);
+    // ...and main.ts loads it before the mission starts, on the same job as the standing mesh.
+    const main = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'main.ts'), 'utf8');
+    expect(main).toContain('three.loadBuildingWreckMesh(m.id, m.wreck)');
+  });
+
   it('wires the ditch\'s LOD1 twin as `ditch_lod1`, a key of its own and never a variant of the family (GH-974)', () => {
     expect(DECOR_LOD1).toEqual({ ditch: 'decor/ditch_lod1.glb' });
     expect(DECOR_MESHES.ditch).toEqual(['decor/ditch_0.glb']); // the placements still name variant 0 only
