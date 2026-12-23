@@ -67,8 +67,10 @@ const TEAMS: Readonly<
   // Combat Engineers' 80 KiB, so the same row. `leader` here is who carries the radio parts: yah_b, not the team's leader;
   // `radio` is what he alone carries (the pouch on his pack's side, the whips off its top) and `noRadio` what nobody does
   // (the assault pack holds the back radio's slot: the 30 Oct "baked gear wins" rule).
+  // GH-1572 (23 Dec 2026): his fall grew, not his kit, as the Rifle Squad's did (GH-2961): pre-kit 1,528,804 before by the same
+  // procedure, 1,627,620 now that he lies flat; the kit costs 77,488, from 76,840.
   yahalom_squad: {
-    figures: ['yah_a', 'yah_b'], hosts: ['uniform', 'weapon'], leader: 'yah_b', preKitEncodedBytes: 1_529_300, growthKiB: 80,
+    figures: ['yah_a', 'yah_b'], hosts: ['uniform', 'weapon'], leader: 'yah_b', preKitEncodedBytes: 1_627_620, growthKiB: 80,
     radio: ['whip_short', 'whip_long', 'radio_pouch'], noRadio: ['radio_panel', 'radio_pack'],
   },
 };

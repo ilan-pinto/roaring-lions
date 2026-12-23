@@ -26,7 +26,7 @@ import { writeTrack } from './edit';
 import { easeIn, limbBone, limbDrop, roomFor, withTurn, type Limb } from './dead-limbs';
 import { hangingCloth } from './headcloth';
 import { flatShare, layFlat, type ProneShape } from './dead-prone';
-import { frontBones, inwards, pressed, pressFor } from './worn-front';
+import { frontBones, inwards, pressed, pressFor, type Front } from './worn-front';
 import { settle } from './settle';
 
 export { settle };
@@ -55,7 +55,7 @@ export interface RestTeam {
    *  under him; let him travel the way he falls, and the boot drags less. */
   readonly goesOn?: Readonly<Record<string, readonly [dx: number, dz: number]>>;
   /** What he wears in front has bones of its own and gives way under him (`worn-front.ts`). */
-  readonly fronts?: boolean;
+  readonly fronts?: readonly Front[];
   /** His headcloth has a bone of its own and hangs (`headcloth.ts`). */
   readonly cloth?: boolean;
 }
@@ -293,7 +293,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const release = new Map<string, number>();
   for (const { prefix } of team.figures) {
     // What he wears in front gives way to the ground (1a); it does not hold him up.
-    const gives = new Set(team.fronts ? frontBones(prefix).map((b) => rig.node(b)) : []);
+    const gives = new Set(team.fronts ? frontBones(prefix, team.fronts).map((b) => rig.node(b)) : []);
     const verts = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]) && !hidden.has(mesh.dominant[v]));
     const low = posed.map((pos) => lowest(pos, verts));
     const head = rig.node(`${prefix}_head`);
@@ -325,7 +325,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   // 1a. What he wears in front: pressed in as far as the ground asks at each instant, along the smoothest curve that does it.
   const presses = new Map<Node, number[]>();
   if (team.fronts) {
-    for (const bone of team.figures.flatMap(({ prefix }) => frontBones(prefix).map((b) => rig.node(b)))) {
+    for (const bone of team.figures.flatMap(({ prefix }) => frontBones(prefix, team.fronts!).map((b) => rig.node(b)))) {
       const into = inwards(rig, bone);
       const need = poses.map((p, i) => (i < 2 * keep ? 0 : pressFor(rig, mesh, bone, p, into, TOUCH_M)));
       const press = solveLift(need, 2 * keep, need.map(() => 1));

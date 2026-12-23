@@ -3586,7 +3586,8 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *                  death clip, and never under
  *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
  *                  in seven meshes): drawn in neither (it is the `carry` clip's)
- *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip
+ *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip; since GH-1572 also what each man wears in
+ *                  front (vest and belt, two bones each), drawn in all of them and never under
  * Under the ground, two lines in `BONE_GEAR_UNDER`, pinned like GH-2658's at
  * `BACK_GEAR_PIN_MM`. Debt, not design: GH-2695's option A (re-key the bag off his
  * back in `fall` and `wreck`) deletes them.
@@ -3606,7 +3607,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'inf_squad.glb': ['f0_frontbelt_L', 'f0_frontbelt_R', 'f0_frontscrap', 'f0_frontvest_L', 'f0_frontvest_R', 'f1_frontbelt_L', 'f1_frontbelt_R', 'f1_frontscrap', 'f1_frontvest_L', 'f1_frontvest_R', 'f2_frontbelt_L', 'f2_frontbelt_R', 'f2_frontscrap', 'f2_frontvest_L', 'f2_frontvest_R'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   'sarim_rifles.glb': ['sar0_cloth', 'sar1_cloth', 'sar2_cloth'],
-  'yahalom_squad.glb': ['yah_b_charge'],
+  'yahalom_squad.glb': ['yah_a_frontbelt_L', 'yah_a_frontbelt_R', 'yah_a_frontvest_L', 'yah_a_frontvest_R', 'yah_b_charge', 'yah_b_frontbelt_L', 'yah_b_frontbelt_R', 'yah_b_frontvest_L', 'yah_b_frontvest_R'],
 };
 
 /** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
@@ -3615,6 +3616,7 @@ const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'inf_squad.glb': ['f0_root joint:f0_frontbelt_L', 'f0_root joint:f0_frontbelt_R', 'f0_root joint:f0_frontscrap', 'f0_root joint:f0_frontvest_L', 'f0_root joint:f0_frontvest_R', 'f1_root joint:f1_frontbelt_L', 'f1_root joint:f1_frontbelt_R', 'f1_root joint:f1_frontscrap', 'f1_root joint:f1_frontvest_L', 'f1_root joint:f1_frontvest_R', 'f2_root joint:f2_frontbelt_L', 'f2_root joint:f2_frontbelt_R', 'f2_root joint:f2_frontscrap', 'f2_root joint:f2_frontvest_L', 'f2_root joint:f2_frontvest_R'],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
   'sarim_rifles.glb': ['sar0_root joint:sar0_cloth', 'sar1_root joint:sar1_cloth', 'sar2_root joint:sar2_cloth'],
+  'yahalom_squad.glb': ['yah_a_root joint:yah_a_frontbelt_L', 'yah_a_root joint:yah_a_frontbelt_R', 'yah_a_root joint:yah_a_frontvest_L', 'yah_a_root joint:yah_a_frontvest_R', 'yah_b_root joint:yah_b_frontbelt_L', 'yah_b_root joint:yah_b_frontbelt_R', 'yah_b_root joint:yah_b_frontvest_L', 'yah_b_root joint:yah_b_frontvest_R'],
 };
 
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
@@ -4083,16 +4085,6 @@ const BODY_FLOATING: RestDebt = {
   'ugv_recon_dog.glb': {
     wreck: {
       'dog_death_root': 129.8,
-    },
-  },
-  'yahalom_squad.glb': {
-    fall: {
-      'yah_a_root': 78.3,
-      'yah_b_root': 71.2,
-    },
-    wreck: {
-      'yah_a_root': 78.3,
-      'yah_b_root': 71.2,
     },
   },
 };

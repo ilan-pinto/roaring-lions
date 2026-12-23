@@ -44,6 +44,8 @@ export function seamFaces(doc: Document, men: readonly string[]): Map<string, { 
   for (const n of node) {
     if (n.getName() === 'weapon') continue;
     for (const p of n.getMesh()!.listPrimitives()) {
+      // What was built and strapped on is no part of the sculpt, and has no picture.
+      if (!p.getAttribute('TEXCOORD_0')) continue;
       const body = read(p);
       for (let t = 0; t < body.index.length; t += 3) {
         if (copies.has(body.texels(t))) continue;

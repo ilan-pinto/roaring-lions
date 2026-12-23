@@ -28,8 +28,8 @@ import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
-import { proneBones, RIFLE_PRONE, SARIM_PRONE } from './motion/dead-prone';
-import { addFronts, frontBones } from './motion/worn-front';
+import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE } from './motion/dead-prone';
+import { addFronts, frontBones, KIT_FRONTS } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
@@ -49,7 +49,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
     prone: { fall: RIFLE_PRONE },
-    fronts: true,
+    fronts: ['frontscrap', ...KIT_FRONTS],
     // The least that clears the man behind him, kit and rifle and all, and 10 mm.
     goesOn: { 'fall/f1': [0.278, -0.034] },
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
@@ -65,8 +65,10 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     pictureRoomM: 0.15,
     figures: ['yah_a', 'yah_b'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
-    // Both go on 0.15 m the way they fall and part by a third of a metre each to the side: clear of each other at rest and on the way
-    // down. One man alone would have to go 0.47 m, and they would still fall through each other.
+    prone: { fall: ENGINEER_PRONE },
+    fronts: KIT_FRONTS,
+    // Both go on 0.15 m the way they fall and part by 0.33 m each to the side: clear of each other at rest and on the whole way down.
+    // One man alone would have to go 0.47 m, and they would still fall through each other.
     goesOn: { 'fall/yah_a': [-0.1, -0.38], 'fall/yah_b': [0.28, 0.18] },
   },
   sarim_rifles: {
@@ -98,7 +100,7 @@ export function restTracks(team: RestTeam): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
     ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
-    ...(team.fronts ? frontBones('').map((b) => `${b.slice(1)}.translation`) : []),
+    ...(team.fronts ? frontBones('', team.fronts).map((b) => `${b.slice(1)}.translation`) : []),
     ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
     ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
   ].map((track) => `${clip}/${prefix}_${track}`)))));
@@ -118,7 +120,7 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   const fittedTo = baseHash(doc);
   if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
   const cloth = team.cloth ? { cloth: addCloth(doc, team.figures.map((f) => f.prefix)) } : {};
-  const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.clips.flat()) } : {};
+  const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat()) } : {};
   const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
   const rested = restDeaths(doc, team);
   scene.setExtras({
@@ -213,7 +215,7 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
   if (team.cloth || team.fronts) faults.push(...clothFaults(before, after, team));
   if (team.cloth) addCloth(before, team.figures.map((f) => f.prefix));
-  if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.clips.flat());
+  if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat());
   faults.push(...restProof(before, after, restTracks(team)));
   if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   writeFileSync(file, written);

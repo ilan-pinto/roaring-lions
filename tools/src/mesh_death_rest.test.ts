@@ -16,12 +16,14 @@ import { clipRange, denseTimes, Rig, tracksOf } from './meshes/motion/rig';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 
+/** What the kit wears in front, and the bone each hangs on. */
+const KIT_FRONTS_ON = [['frontvest_L', 'spine'], ['frontvest_R', 'spine'], ['frontbelt_L', 'pelvis'], ['frontbelt_R', 'pelvis']];
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], falls: [['fall', 'wreck', 2]] },
-  { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: [] as string[], falls: [['fall', 'wreck', 2]] },
-  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [['frontscrap', 'spine'], ...KIT_FRONTS_ON], falls: [['fall', 'wreck', 2]] },
+  { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
+  { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], fronts: [], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
 /** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
@@ -30,8 +32,8 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreck/f1': [[1.3057, 0.0666, -0.2846], [1.3883, 0.3549, -0.278], [1.1231, 0.1242, -0.5156]],
   'wreck/f2': [[1.1507, 0.0602, -1.7034], [1.092, 0.3466, -1.6361], [1.4371, 0.1002, -1.6235]],
   // GH-1572, the engineers: as on the sheet made for the lead, who has said yes to the fix and not yet seen the places.
-  'wreck/yah_a': [[1.1367, 0.0281, -0.9545], [1.3026, -0.174, -1.1016], [1.3388, 0.0326, -0.7328]],
-  'wreck/yah_b': [[0.6331, 0.0371, 0.0036], [0.837, 0.2536, 0.0431], [0.6504, 0.0752, -0.2935]],
+  'wreck/yah_a': [[1.0927, 0.0399, -0.9301], [1.2567, 0.2561, -1.0581], [0.8765, 0.0836, -1.1335]],
+  'wreck/yah_b': [[0.7022, 0.0371, 0.1785], [0.9073, 0.2536, 0.1459], [0.6168, 0.0752, -0.1066]],
   'wreck/sar0': [[-0.7303, 0.0528, 0.6419], [-0.4528, 0.1169, 0.5478], [-0.6398, 0.079, 0.9267]],
   'wreck/sar1': [[0.2184, 0.0528, -0.7691], [0.4915, 0.1169, -0.6628], [0.1046, 0.079, -0.4928]],
   'wreck/sar2': [[-0.9378, 0.0528, -1.6429], [-0.6448, 0.1169, -1.6364], [-0.9501, 0.079, -1.3443]],
@@ -60,21 +62,26 @@ const PRONE_OUTLINE: Readonly<Record<string, Readonly<Record<string, readonly [n
   'wreck/f0': { pelvis: [-0.4963, 0.3123, 1.0718], head: [-0.1198, 0.2681, 0.5648], forearm_L: [0.1266, 0.2867, 1.045], hand_L: [0.2621, 0.1452, 0.8553], forearm_R: [-0.5212, 0.3809, 0.5791], hand_R: [-0.4715, 0.2629, 0.338], shin_L: [-0.6825, 0.2139, 1.3549], foot_L: [-1.0073, 0.2467, 1.6415], shin_R: [-0.8996, 0.2871, 0.8524], foot_R: [-1.1729, 0.1647, 1.1641] },
   'wreck/f1': { pelvis: [0.4034, 0.2893, 0.02], head: [0.7668, 0.2438, -0.4729], forearm_L: [1.0167, 0.2624, 0.0021], hand_L: [1.1549, 0.118, -0.1914], forearm_R: [0.3705, 0.3611, -0.4627], hand_R: [0.4201, 0.2434, -0.7032], shin_L: [0.2289, 0.1922, 0.2981], foot_L: [-0.0831, 0.2238, 0.5735], shin_R: [0.0104, 0.2672, -0.1985], foot_R: [-0.2522, 0.1497, 0.1009] },
   'wreck/f2': { pelvis: [-0.4989, 0.3126, -1.0331], head: [-0.151, 0.2625, -1.5134], forearm_L: [0.1157, 0.2816, -1.0313], hand_L: [0.2648, 0.1259, -1.2401], forearm_R: [-0.5519, 0.3936, -1.5115], hand_R: [-0.5006, 0.2718, -1.7604], shin_L: [-0.6568, 0.2144, -0.7538], foot_L: [-0.956, 0.2447, -0.4898], shin_R: [-0.8867, 0.296, -1.2567], foot_R: [-1.1385, 0.1832, -0.9696] },
+  // The engineers as they fell before, on the same three points; `ENGINEER_MOVED` is asked for on top.
+  'wreck/yah_a': { pelvis: [0.3197, 0.3063, -0.2835], head: [0.7146, 0.3299, -0.7897], forearm_L: [0.8981, 0.2589, -0.3576], hand_L: [1.0495, 0.1492, -0.5796], forearm_R: [0.2823, 0.4189, -0.7878], hand_R: [0.3965, 0.3376, -1.0584], shin_L: [0.1049, 0.2099, 0.0199], foot_L: [-0.2053, 0.225, 0.29], shin_R: [-0.1121, 0.2856, -0.4753], foot_R: [-0.3982, 0.17, -0.2056] },
+  'wreck/yah_b': { pelvis: [-0.3732, 0.2866, 0.4713], head: [0.0461, 0.3102, -0.0587], forearm_L: [0.2151, 0.244, 0.3746], hand_L: [0.3552, 0.1425, 0.1693], forearm_R: [-0.3881, 0.3862, -0.0441], hand_R: [-0.2824, 0.3109, -0.2946], shin_L: [-0.6122, 0.1918, 0.7821], foot_L: [-0.9439, 0.208, 1.0709], shin_R: [-0.822, 0.257, 0.2818], foot_R: [-1.128, 0.1334, 0.5702] },
   'wreckAlt/sar0': { pelvis: [-0.3116, 0.2859, 1.1874], head: [0.1312, 0.3217, 0.6137], forearm_L: [0.2038, 0.253, 1.0774], forearm_R: [-0.2615, 0.4071, 0.7671], shin_L: [-0.4557, 0.2629, 1.432], foot_L: [-0.7507, 0.2927, 1.6923], shin_R: [-0.6583, 0.3589, 0.9922], foot_R: [-0.9077, 0.2472, 1.2766] },
   'wreckAlt/sar1': { pelvis: [0.4884, 0.2859, 0.0874], head: [0.9312, 0.3217, -0.4863], forearm_L: [1.0038, 0.253, -0.0226], forearm_R: [0.5385, 0.4071, -0.3329], shin_L: [0.3443, 0.2629, 0.332], foot_L: [0.0493, 0.2927, 0.5923], shin_R: [0.1417, 0.3589, -0.1078], foot_R: [-0.1077, 0.2472, 0.1766] },
   'wreckAlt/sar2': { pelvis: [-0.6116, 0.286, -0.9126], head: [-0.1688, 0.3218, -1.4863], forearm_L: [-0.0962, 0.253, -1.0226], forearm_R: [-0.5615, 0.4071, -1.3329], shin_L: [-0.7557, 0.2629, -0.668], foot_L: [-1.0507, 0.2927, -0.4077], shin_R: [-0.9583, 0.359, -1.1078], foot_R: [-1.2077, 0.2473, -0.8234] },
 };
 /** Along the ground, m. The Sarim man: the most is an ankle, 40 mm. The Rifle Squad: 95 (an ankle), and the hand
- *  he flung out 177, since the arm that stood on it now lies along the ground. */
+ *  he flung out 177, since the arm that stood on it now lies along the ground. The engineers: 93 (an ankle; his right hand 89). */
 const outlineMax = (man: string, joint: string): number => (man.startsWith('sar') ? 0.045 : joint === 'hand_R' ? 0.18 : 0.1);
 /** What of him lies on the ground, WITHOUT the upgrade kit he may not wear: each of these within so much of it (m). The Sarim man
  *  read 0.142 (chest), 0.202 (hips), 0.174 and 0.238 (thighs), 0.188 (head), 0.069 and 0.234 (boots). The Rifle Squad's read 0.115
  *  to 0.142 (chest), 0.135 to 0.163 (hips), 0.068 to 0.186 (thighs) and 0.189 to 0.214 (right hand). His helmet lies on the kit's
  *  counterweight, so without it it is 24 mm up at most, and the stout man's hips are 17. The rest of him bridges between two that
- *  lie. */
+ *  lie. The engineers read 0.148 to 0.155 (chest), 0.184 to 0.202 (hips), 0.089 to 0.217 (thighs) and 0.244 to 0.274 (right hand); their
+ *  kit's goggles stand out further, so a bare helmet is 34 to 43 mm up. */
 const LIES_ON: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   'sarim_rifles.glb': { spine: 0.01, pelvis: 0.01, head: 0.01, thigh_L: 0.01, thigh_R: 0.01, foot_L: 0.01, foot_R: 0.01, upperarm_L: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'inf_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.025, thigh_L: 0.01, thigh_R: 0.01, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
+  'yahalom_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.045, thigh_L: 0.01, thigh_R: 0.015, shin_L: 0.015, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
 };
 /** The Sarim man's rifles went with him, along the ground (m), just clear of an arm that has come down: 85, 35 and 120 mm. The Rifle
  *  Squad's lie where the lead put them. */
@@ -90,8 +97,8 @@ const MAN_MOVED: Readonly<Record<string, readonly [number, number]>> = {
   'wreck/f1': [0.278, -0.034],
   'wreckAlt/sar1': [0.2725, -0.0992],
 };
-/** The engineers lay through each other for longer, and one alone would have had to go 0.47 m: both go on and part to the sides. These
- *  are in the places above already. */
+/** The engineers lay through each other for longer, and one alone would have had to go 0.47 m: both go on and part to the sides. Their
+ *  rifles' places above have it in them already. */
 const ENGINEER_MOVED: Readonly<Record<string, readonly [number, number]>> = {
   'wreck/yah_a': [-0.1, -0.38],
   'wreck/yah_b': [0.28, 0.18],
@@ -99,7 +106,7 @@ const ENGINEER_MOVED: Readonly<Record<string, readonly [number, number]>> = {
 /** On the way down the same two pairs still graze, for up to a third of a second with their legs in the air: the first man's triangles that
  *  touch the second, at the worst instant. It read 330 and 120. To clear that as well the Rifle Squad's man would have to go 0.40 m,
  *  and no way up to 0.40 m clears the Sarim man. Every other pair: none. */
-const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 24, 'fallAlt sar0 sar1': 27, 'fall yah_a yah_b': 36 };
+const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 24, 'fallAlt sar0 sar1': 27 };
 /** So little that this much less is not enough (m): he would lie through another, or go through him more on the way down. */
 const MOVED_TO_SPARE_M = 0.03;
 
@@ -370,7 +377,7 @@ for (const team of DEAD) {
         const w = rig.worlds(pose);
         const pos = mesh.positions(pose);
         for (const man of team.men) {
-          const [dx, dz] = MAN_MOVED[`${corpse}/${man}`] ?? [0, 0];
+          const [dx, dz] = MAN_MOVED[`${corpse}/${man}`] ?? ENGINEER_MOVED[`${corpse}/${man}`] ?? [0, 0];
           for (const [joint, was] of Object.entries(PRONE_OUTLINE[`${corpse}/${man}`])) {
             const now = w(`${man}_${joint}`).t;
             expect.soft(Math.hypot(now[0] - was[0] - dx, now[2] - was[2] - dz), `${man}_${joint} along the ground, m`).toBeLessThan(outlineMax(man, joint));
@@ -500,10 +507,10 @@ for (const team of DEAD) {
       }, 120_000);
     }
 
-    it.runIf(team.file === 'inf_squad.glb')('what he wears in front gives way in his death clips only, on bones the ragdoll takes for no body', () => {
+    it.runIf(team.fronts.length > 0)('what he wears in front gives way in his death clips only, on bones the ragdoll takes for no body', () => {
       const dead = new Set<string>(team.falls.flatMap(([fall, corpse]) => [fall, corpse]));
       for (const man of team.men) {
-        for (const [name, on] of [['frontscrap', 'spine'], ['frontvest_L', 'spine'], ['frontvest_R', 'spine'], ['frontbelt_L', 'pelvis'], ['frontbelt_R', 'pelvis']]) {
+        for (const [name, on] of team.fronts) {
           const bone = rig.node(`${man}_${name}`);
           expect.soft(bone.listChildren(), `${man}_${name}: children`).toHaveLength(0);
           expect.soft(bone.getParentNode()?.getName()).toBe(`${man}_${on}`);

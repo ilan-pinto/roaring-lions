@@ -61,6 +61,10 @@ export const RIFLE_PRONE: ProneShape = { ankleDeg: 0, onChest: true, faceBelowDe
   ]),
 ] };
 
+/** The engineers: the same fall on the same skeleton (GH-1572), in thicker sleeves. At the Rifle Squad's 50 mm the right elbow pressed
+ *  the sleeve into the ground and his forearm stood up from it by up to 63 degrees. Their boots come to rest toe down, so the ankles give. */
+export const ENGINEER_PRONE: ProneShape = { ...RIFLE_PRONE, ankleDeg: 55, parts: RIFLE_PRONE.parts.map((p) => (p.turns === 'upperarm_R' ? { ...p, endOverM: 0.08 } : p)) };
+
 /** The bones `layFlat` turns, as they are called after the man's own prefix. */
 export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', ...(shape.onChest ? ['spine'] : []), ...shape.parts.map((p) => p.turns)];
 
@@ -68,6 +72,8 @@ export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', .
  *  need 36 to touch, and his shin and boot then stand off the ground instead; at 28 they are 11 mm over it. */
 const WAIST_MAX_DEG = 28;
 const CHEST_UP_DEG = 5;
+/** Nearer the ground than this is on it (m). */
+const DOWN_M = 0.0001;
 
 /** The turns, each in the frame its bone hangs in, that lay a man down whole from the pose he ends in. */
 export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, shape: ProneShape): { readonly turns: ReadonlyMap<Node, Q>; readonly said: string } {
@@ -175,7 +181,8 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
         else b = m;
       }
       deg = a;
-    } else if (!part.mayFloat || sign < 0) throw new Error(`dead prone: ${prefix}'s ${part.turns} does not come to the ground in ${part.mostDeg} degrees`);
+    } else if (sign > 0 && over(0) < DOWN_M) deg = 0; // Down already, with the part before it: turned any way he would only lift.
+    else if (!part.mayFloat || sign < 0) throw new Error(`dead prone: ${prefix}'s ${part.turns} does not come to the ground in ${part.mostDeg} degrees`);
     turnBy(part.turns, qaxis(axis, (deg * Math.PI) / 180));
     degs.push(`${part.turns} ${deg.toFixed(0)}`);
   }
