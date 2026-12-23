@@ -4482,7 +4482,8 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // Every other mission's credits line is the parent's. No win count moved and stars (113) did not move. Was 11171. `CAMPAIGN_CREDITS` moves with it, 11171 -> 11193.
 // The branch's dev parent is older than GH-2829 (beit_sahwan_4 +56, 11227 on dev): on a refreshed branch the same four differences are expected on top of dev's sum (11249), and
 // that is read from a full playtest of the refreshed head, not added up here.
-const LADDER_CREDITS = 11247;
+// epoch-close (epoch 11): +22, 11247 -> 11269 (rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19)). Moved: beit_sahwan_3_clearance: 285 -> 280; beit_sahwan_breach: 180 -> 200; deir_amun_3_subterranean: 250 -> 255; qarn_hadid_3_clearance: 237 -> 239. Was 11247. `CAMPAIGN_CREDITS` moves with it.
+const LADDER_CREDITS = 11269;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

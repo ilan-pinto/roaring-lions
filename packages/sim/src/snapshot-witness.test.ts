@@ -500,7 +500,8 @@ describe('snapshot format pin', () => {
     // Was 935591044. REHEARSAL (fallback, without gh2962-gh2990-one) step 11: GH-3031 S1 (the player's breach) appended demoMode (state), breachOpen (config) and breachLive (state).
     // Was 241482940. REHEARSAL step 12: the surrender stack (GH-18) appended the prisoner columns (and a sixth snapshot row set).
     // Was 944134153. REHEARSAL step 13: the fortification stack (GH-73) appended the run columns, the seal anchors and the foot cost.
-    expect(h >>> 0).toBe(1361494311);
+    // Was 1361494311. rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19) Rows appended: prisoner, rearSent, prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt, surrenderLive, sepThru, sepThruLive, sepThruX, sepThruY, sepGoalCap, repairTarget, repairBy, repairStep, repairTicks, repairLive, storesLeft, storesLive, demoMode, breachOpen, breachLive, siteDir, siteLen, siteCursor, runLive, sealAnchorTile, sealAnchorCount, sealAnchorSkipped, sealBar, anchorBefore, anchorAfter, footCost, footCostLive. 915959718 is read off a fresh run.
+    expect(h >>> 0).toBe(915959718);
   });
 });
 

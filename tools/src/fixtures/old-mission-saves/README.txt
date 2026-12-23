@@ -4,7 +4,8 @@ unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.tes
 requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
 save made before the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. GH-2946 moved the sim epoch to 11 (it changes what a shell, a kamikaze and a bomblet salvo do to the men they wound, and moved
+History. 2026-12-23 (epoch-close, epoch 11): rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19) The pair was retired and re-made as reh.<mission>.json with the build string "epoch-close reh: rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19)"; beit_sahwan_2_foothold: hashes identical to the retired file; epoch 11 -> 11; wadi_halam_1_fords: hashes identical to the retired file; epoch 11 -> 11.
+Before that: GH-2946 moved the sim epoch to 11 (it changes what a shell, a kamikaze and a bomblet salvo do to the men they wound, and moved
 SPLASH_WOUNDED_PIN), which refuses every epoch-10 save as `older_version`. The gh298-gh7 pair was retired and re-made here with the build string
 `GH-2946, same-round wounds` by the script below (ticks 2400). Both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's: no
 shipped mission's first 2,800 ticks differ, only the epoch in the header (and 16 bytes of raw size).
