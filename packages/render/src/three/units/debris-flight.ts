@@ -152,15 +152,97 @@ export function planDebris(
   const dx = Math.cos(heading);
   const dz = Math.sin(heading);
   const v0: [number, number, number] = [dx * vh, vy, dz * vh];
-  // First touchdown: from the flat-ground landing point, refined a few times onto the ground under the arc
-  // (a fixed count, so the plan stays a pure function of its inputs).
-  let t1 = flatT;
+  const tail = flightTail(p0, v0, dx, dz, half, groundAt, flatT);
+  // A random spin axis (uniform on the sphere).
+  const u = h(5) * 2 - 1;
+  const phi = h(6) * Math.PI * 2;
+  const r = Math.sqrt(1 - u * u);
+  return {
+    p0, v0, ...tail,
+    yaw: h(7) * Math.PI * 2, size,
+    spinAxis: [r * Math.cos(phi), u, r * Math.sin(phi)],
+    spinRate: SPIN_RATE[0] + (SPIN_RATE[1] - SPIN_RATE[0]) * h(8),
+    clod,
+  };
+}
+
+/** GH-3088: a wall hit throws its masonry in a cone about the outward normal, 56 degrees across. */
+export const WALL_DEBRIS_CONE_HALF_RAD = (28 * Math.PI) / 180;
+/** Elevation of a piece off the horizontal, radians: most at -10 to +35 degrees, a few (the top `WALL_DEBRIS_HIGH_SHARE`) up to +60. */
+export const WALL_DEBRIS_ELEVATION_RAD: readonly [number, number] = [(-10 * Math.PI) / 180, (35 * Math.PI) / 180];
+export const WALL_DEBRIS_HIGH_ELEVATION_RAD = (60 * Math.PI) / 180;
+export const WALL_DEBRIS_HIGH_SHARE = 0.15;
+/** Launch speed, metres a second (a tile is 3 m), skewed toward the slow end; scaled by the burst's size. */
+export const WALL_DEBRIS_SPEED_MS: readonly [number, number] = [3, 12];
+/** The exponent of the speed draw (below 1 favours the fast end) and how much of its speed a piece climbing at 60 degrees gives up. */
+export const WALL_DEBRIS_SPEED_SKEW = 0.6;
+export const WALL_DEBRIS_CLIMB_SLOWING = 0.6;
+const METRES_PER_TILE = 3;
+
+/**
+ * GH-3088: one piece of masonry knocked off a wall, from its own launch velocity and not from a range and an apex.
+ * Masonry hit from the front flies away from the wall (explosion-physics section 7: a face spalls back, bricks at a few
+ * to about 12 m/s): each piece leaves at once along its own heading (inside the cone about `dirRad`), elevation
+ * (-10 to +35 degrees, a few up to 60) and speed, so nothing hangs above the hit as a stack. `speedScale` is the
+ * burst's size (`structureHitScale`, 1 for the warhead). Hashed from the point and `k`, a pure function of its inputs.
+ */
+export function planWallDebris(
+  x: number, y0: number, z: number, k: number, clod: boolean, dirRad: number, speedScale: number,
+  groundAt: (x: number, z: number) => number
+): DebrisPlan {
+  const [sx, sz] = debrisSeed(x, z);
+  const h = (salt: number): number => debrisHash(sx + salt * 7919, sz, k);
+  const size = (clod ? CLOD_SIZE : CHUNK_SIZE)[0] + ((clod ? CLOD_SIZE : CHUNK_SIZE)[1] - (clod ? CLOD_SIZE : CHUNK_SIZE)[0]) * h(4);
+  const half = (size * DEBRIS_REST_HEIGHT_FRACTION) / 2;
+  // Each piece of one hit takes the next point of a low-discrepancy sequence (offset by a hash of the hit), so a hit's 22
+  // pieces cover the whole cone, elevation band and speed range instead of clumping where a random draw happened to land.
+  const i = k & 63;
+  const lds = (step: number, salt: number): number => (h(salt) + i * step) % 1;
+  const heading = dirRad + (lds(0.6180339887, 3) * 2 - 1) * WALL_DEBRIS_CONE_HALF_RAD;
+  const eu = lds(0.7548776662, 11);
+  const [e0, e1] = WALL_DEBRIS_ELEVATION_RAD;
+  const elev = eu < WALL_DEBRIS_HIGH_SHARE
+    ? e1 + (eu / WALL_DEBRIS_HIGH_SHARE) * (WALL_DEBRIS_HIGH_ELEVATION_RAD - e1)
+    : e0 + ((eu - WALL_DEBRIS_HIGH_SHARE) / (1 - WALL_DEBRIS_HIGH_SHARE)) * (e1 - e0);
+  const [s0, s1] = WALL_DEBRIS_SPEED_MS;
+  // A piece thrown steeply is a slower one (the fast pieces fly nearly flat, the way a face spalls), so the group fans out along
+  // and away from the wall faster than it climbs.
+  const climb = Math.min(1, Math.max(0, elev / WALL_DEBRIS_HIGH_ELEVATION_RAD));
+  const speed = ((s0 + (s1 - s0) * Math.pow(lds(0.5698402910, 12), WALL_DEBRIS_SPEED_SKEW)) * (1 - WALL_DEBRIS_CLIMB_SLOWING * climb) * speedScale) / METRES_PER_TILE;
+  const dx = Math.cos(heading);
+  const dz = Math.sin(heading);
+  const vh = speed * Math.cos(elev);
+  const p0: [number, number, number] = [x, y0 + half, z];
+  const v0: [number, number, number] = [dx * vh, speed * Math.sin(elev), dz * vh];
+  const tail = flightTail(p0, v0, dx, dz, half, groundAt, 0.05);
+  const u = h(5) * 2 - 1;
+  const phi = h(6) * Math.PI * 2;
+  const r = Math.sqrt(1 - u * u);
+  return {
+    p0, v0, ...tail,
+    yaw: h(7) * Math.PI * 2, size,
+    spinAxis: [r * Math.cos(phi), u, r * Math.sin(phi)],
+    spinRate: SPIN_RATE[0] + (SPIN_RATE[1] - SPIN_RATE[0]) * h(8),
+    clod,
+  };
+}
+
+/** The flight from a launch point and velocity to rest: first touchdown (refined a few times onto the ground under
+ *  the arc, a fixed count, so the plan stays a pure function of its inputs), the bounce, the slide along the unit
+ *  heading (`ux`, `uz`). `t1Init` is the first guess of the flight time. */
+function flightTail(
+  p0: readonly [number, number, number], v0: readonly [number, number, number], ux: number, uz: number, half: number,
+  groundAt: (x: number, z: number) => number, t1Init: number
+): Pick<DebrisPlan, 't1' | 'p1' | 'v1' | 't2' | 'p2' | 't3' | 'rest'> {
+  const g = DEBRIS_GRAVITY;
+  const vy = v0[1];
+  let t1 = t1Init;
   let g1 = p0[1];
   for (let i = 0; i < 4; i++) {
-    g1 = groundAt(x + v0[0] * t1, z + v0[2] * t1) + half;
+    g1 = groundAt(p0[0] + v0[0] * t1, p0[2] + v0[2] * t1) + half;
     t1 = fallTime(p0[1], vy, g1);
   }
-  const p1: [number, number, number] = [x + v0[0] * t1, g1, z + v0[2] * t1];
+  const p1: [number, number, number] = [p0[0] + v0[0] * t1, g1, p0[2] + v0[2] * t1];
   // The bounce.
   const vyIn = vy - g * t1;
   const v1: [number, number, number] = [v0[0] * DEBRIS_BOUNCE_KEEP, Math.abs(vyIn) * DEBRIS_RESTITUTION, v0[2] * DEBRIS_BOUNCE_KEEP];
@@ -171,20 +253,10 @@ export function planDebris(
   const vs = Math.hypot(v1[0], v1[2]) * DEBRIS_BOUNCE_KEEP;
   const ts = vs / DEBRIS_SLIDE_DECEL;
   const slide = (vs * vs) / (2 * DEBRIS_SLIDE_DECEL);
-  const rx = p2[0] + dx * slide;
-  const rz = p2[2] + dz * slide;
+  const rx = p2[0] + ux * slide;
+  const rz = p2[2] + uz * slide;
   const rest: [number, number, number] = [rx, groundAt(rx, rz) + half, rz];
-  // A random spin axis (uniform on the sphere).
-  const u = h(5) * 2 - 1;
-  const phi = h(6) * Math.PI * 2;
-  const r = Math.sqrt(1 - u * u);
-  return {
-    p0, v0, t1: t1 * 1000, p1, v1, t2: (t1 + tb) * 1000, p2, t3: (t1 + tb + ts) * 1000,
-    rest, yaw: h(7) * Math.PI * 2, size,
-    spinAxis: [r * Math.cos(phi), u, r * Math.sin(phi)],
-    spinRate: SPIN_RATE[0] + (SPIN_RATE[1] - SPIN_RATE[0]) * h(8),
-    clod,
-  };
+  return { t1: t1 * 1000, p1, v1, t2: (t1 + tb) * 1000, p2, t3: (t1 + tb + ts) * 1000, rest };
 }
 
 /** A plan already at rest: what `setQuiet` places (no flight). */

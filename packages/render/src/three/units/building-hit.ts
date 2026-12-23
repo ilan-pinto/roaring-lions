@@ -68,6 +68,15 @@ export function masonryKeysFor(colorKey: string): MasonryKeys {
   return { ramp: [colorKey, rampStep(colorKey, 1), rampStep(colorKey, 2)], charred: DEBRIS_CHARRED_KEY };
 }
 
+/**
+ * GH-3088: the palette of the pieces a HIT knocks off a wall: the wall's own colour and its two darker ramp steps, and for
+ * the darkest quarter a third step on the wall's OWN ramp, not the fixed cool grey (`gunmetal.2`) of a charred collapse chunk,
+ * which stood out near-black on a beige house. A hit chips plaster and brick: nothing in it is burnt black.
+ */
+export function wallMasonryKeysFor(colorKey: string): MasonryKeys {
+  return { ramp: [colorKey, rampStep(colorKey, 1), rampStep(colorKey, 2)], charred: rampStep(colorKey, 3) };
+}
+
 /** Piece `k`'s key: every fourth charred, the rest cycling the ramp. */
 export function masonryKeyFor(keys: MasonryKeys, k: number): string {
   return k % 4 === 3 ? keys.charred : keys.ramp[k % 3];
