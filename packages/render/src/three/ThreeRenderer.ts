@@ -469,6 +469,7 @@ import {
   MISS_SCORCH_POWER,
 } from './units/missile-fx';
 import type { MissileLanding, TargetTrack } from './units/missiles';
+import { launchLayer, launchLight, launchStrength } from './units/soft-launch';
 import { missileClassOf, missileDurationS, missileResolveTick, SIM_PROJ_SPEED_TILES_S } from './units/missiles';
 import { SwarmBatch, extractSwarmParts, newSwarmEntityScratch, type SwarmBatchEvent, type SwarmFrameEnvScratch } from './units/swarm-batch';
 import type { DiveRequest } from './units/swarm-layout';
@@ -8023,8 +8024,9 @@ export class ThreeRenderer implements Renderer {
     // resolved through the same `overlayColor` every other palette-key
     // consumer in this file already uses, falling back to `vfx.fire`'s own
     // shipped `#FFB43C` if the key is missing.
+    const strength = shellKind === 'missile' ? launchStrength(type.id) : 1;
     if (muzzleShown && emitter?.light) {
-      const light = emitter.light;
+      const light = launchLight(emitter.light, strength);
       this.flashLights.spawn(
         mzX,
         mzY,
@@ -8100,7 +8102,7 @@ export class ThreeRenderer implements Renderer {
         // and dust is on the ground whatever the tube's height.
         const atMouth = tubeRaised && (layer.cone_deg ?? 360) < 360;
         const lift = atMouth ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
-        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift, atMouth);
+        this.particleSystem.spawn(launchLayer(layer, strength), mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift, atMouth);
       }
     } else if (muzzleShown && !airLaunch) {
       // No emitter authored for this weapon class yet: the flat-colour
@@ -11383,7 +11385,8 @@ export class ThreeRenderer implements Renderer {
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
-      this.flashLights.spawn(x, y, gy, em.light, this.overlayColor(em.light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+      const light = launchLight(em.light, launchStrength(this.sim.unitTypes[this.sim.state.typeIdx[shooter]].id));
+      this.flashLights.spawn(x, y, gy, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
   }
 

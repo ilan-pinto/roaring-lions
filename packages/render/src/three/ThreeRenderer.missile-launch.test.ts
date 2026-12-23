@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
-import type { EmitterSpec } from '../vfx/emitters';
+import type { EmitterSpec, ParticleSpec } from '../vfx/emitters';
 import type { ParticleSystem } from '../vfx/particles';
 import { ThreeRenderer } from './ThreeRenderer';
 import type { FirePoints } from './units/fire-points';
@@ -74,10 +74,11 @@ interface Privates {
   missileFx: { missiles: MissileModel[] };
   particleSystem: ParticleSystem;
   emitterLibrary: { byName(id: string): EmitterSpec | undefined };
+  flashLights: { spawn(x: number, y: number, baseY: number, spec: { intensity?: number; radius_tiles?: number }): void };
 }
 
 /** One particle layer as it was spawned: whose emitter, which layer of it, where, which way (turns), how high, how strong, how fast. */
-interface Puff { emitter: 'launch' | 'backblast'; layer: number; x: number; y: number; dir: number; lift: number; magnitude: number; speed: number; centred: boolean }
+interface Puff { emitter: 'launch' | 'backblast'; layer: number; x: number; y: number; dir: number; lift: number; magnitude: number; speed: number; centred: boolean; size: unknown }
 
 /** The seated Spike team's points (GH-2955, the file not landed yet), given to today's at_team so the squad case is tested now. */
 const SEATED_SPIKE: FirePoints = { muzzle: [1.1714, 1.032, 0.4988], backblast: [-0.0243, 1.0265, 0.4966] };
@@ -132,20 +133,23 @@ async function shoot(team: string, faction: 'kdf' | 'enemy', o: { fire?: FirePoi
   const launch = p.emitterLibrary.byName(o.weapon === 'mortar' ? fireMortar.id : 'fire_missile')?.particles ?? [];
   const back = p.emitterLibrary.byName('rpg_backblast')?.particles ?? [];
   const puffs: Puff[] = [];
-  vi.spyOn(p.particleSystem, 'spawn').mockImplementation(((spec: never, x: number, y: number, dir: number, magnitude: number,
+  vi.spyOn(p.particleSystem, 'spawn').mockImplementation(((spec: ParticleSpec, x: number, y: number, dir: number, magnitude: number,
     _p: number, _l: number, _vx: number, _vy: number, _det: unknown, speed: number | undefined, lift: number | undefined, centred: boolean | undefined) => {
-    const rest = { x, y, dir: ((dir % 1) + 1) % 1, lift: lift ?? 0, magnitude, speed: speed ?? 1, centred: centred === true };
-    const a = launch.indexOf(spec);
-    const b = back.indexOf(spec);
+    const rest = { x, y, dir: ((dir % 1) + 1) % 1, lift: lift ?? 0, magnitude, speed: speed ?? 1, centred: centred === true, size: spec.size_px };
+    // A softened core is a copy of its layer: known by the lifetime it still shares with it.
+    const a = launch.findIndex((l) => l.lifetime_ms === spec.lifetime_ms);
+    const b = back.findIndex((l) => l.lifetime_ms === spec.lifetime_ms);
     if (a >= 0) puffs.push({ emitter: 'launch', layer: a, ...rest });
     if (b >= 0) puffs.push({ emitter: 'backblast', layer: b, ...rest });
   }) as never);
   const bursts: string[] = [];
   vi.spyOn(r as unknown as { spawnNamedBurst(id: string): void }, 'spawnNamedBurst').mockImplementation((id) => void bursts.push(id));
+  const lights: { intensity?: number; radius?: number }[] = [];
+  vi.spyOn(p.flashLights, 'spawn').mockImplementation((_x, _y, _b, spec) => void lights.push({ intensity: spec.intensity, radius: spec.radius_tiles }));
   r.onEvents([fireEvent(shooter, target)]);
   const missiles = p.missileFx.missiles;
   r.dispose();
-  return { missiles, puffs, bursts, entity, layers: { launch: launch.length, back: back.length } };
+  return { missiles, puffs, bursts, lights, entity, layers: { launch: launch.length, back: back.length } };
 }
 
 describe.each(CASES)('$team: the launch leaves the tube (GH-3095)', ({ team, faction, fire, mouth, liftPx, rear, level }) => {
@@ -251,5 +255,37 @@ describe('what GH-3095 leaves alone', () => {
   it('the baseplate dust stays with the tripod mortar and does not come to the squad one', async () => {
     expect((await shoot('mortar_crew', 'enemy', { weapon: 'mortar' })).bursts).toEqual(['mortar_base_dust']);
     expect((await shoot('mortar_team', 'kdf', { weapon: 'mortar' })).bursts).toEqual([]);
+  });
+});
+
+describe('the launch flash (GH-3095; the lead, 23 Dec: 0.3 for the NLOS, Spike and Kornet teams)', () => {
+  /** Today's files, by hand: the core 8 to 12 px, the launch light 1.0 over 3 tiles, the backblast light 0.8 over 2.5. */
+  const FULL = { core: [8, 12], launch: 1.0, back: 0.8 };
+  const SOFT = { core: [2.4, 3.6], launch: 0.3, back: 0.24 };
+  it.each([
+    ['at_nlos_team', 'kdf', undefined, SOFT],
+    ['atgm_cell', 'enemy', undefined, SOFT],
+    ['at_team', 'kdf', SEATED_SPIKE, SOFT],
+    ['at_team', 'kdf', undefined, SOFT],
+    ['rpg_team', 'enemy', undefined, FULL],
+    ['recoilless_team', 'enemy', undefined, FULL],
+    ['manpad_team', 'enemy', undefined, FULL],
+    ['inf_grenadier', 'kdf', undefined, FULL],
+  ] as const)('%s', async (team, faction, fire, want) => {
+    const { puffs, lights } = await shoot(team, faction, { fire });
+    const launch = puffs.filter((q) => q.emitter === 'launch');
+    const near = (v: readonly number[]) => v.map((x) => expect.closeTo(x, 6));
+    expect(launch[0].size, 'the hot core').toEqual(near(want.core));
+    expect([launch[1].size, launch[2].size], 'the smoke and the dust are not the flash').toEqual([fireMissile.particles[1].size_px, fireMissile.particles[2].size_px]);
+    expect(puffs.filter((q) => q.emitter === 'backblast').map((q) => q.size)).toEqual(rpgBackblast.particles.map((l) => l.size_px));
+    expect([...lights].sort((a, b) => b.radius! - a.radius!), 'the launch light, then the backblast\'s, as wide as before').toEqual([
+      { intensity: expect.closeTo(want.launch, 6), radius: 3 },
+      { intensity: expect.closeTo(want.back, 6), radius: 2.5 },
+    ]);
+  });
+
+  it('is the missile\'s alone: the Kornet cell\'s file firing a mortar flashes as before', async () => {
+    const { lights } = await shoot('atgm_cell', 'enemy', { weapon: 'mortar' });
+    expect(lights.map((l) => l.intensity)).toEqual([0.9]);
   });
 });

@@ -2,5 +2,5 @@
   "$comment": "Proposed by the GH-3095 build for the lead to reword or drop; the PR is parked until after the release.",
   "units": [],
   "rules": [],
-  "fixes": ["Anti-tank missiles now leave the mouth of the launch tube, with the backblast behind it, not a point near the ground."]
+  "fixes": ["Anti-tank missiles now leave the launch tube itself, and a smaller flash keeps the team that fired in view."]
 }
