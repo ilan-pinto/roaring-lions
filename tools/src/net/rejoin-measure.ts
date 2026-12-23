@@ -363,7 +363,34 @@ export function reachDeadlineMs(ticks: number, tickMs: number): number {
   return ticks * tickMs * 3 + 60_000;
 }
 
-/** Resolves when seat 0 has run `ticks` frames, or says why it never will, `deadlineMs` at the latest. */
+/** How far past its tick count a room may be and still be measured: 10 s of room ticks. Past it the room was waiting
+ *  while another was measured, and the row would not be the reload asked for. */
+export const LATE_TICKS = 200;
+
+/** A browser measurement's window: the live timeout (`LIVE_TIMEOUT_MS`, 10 min) plus a minute for the boot and the read. */
+export const MEASURE_WINDOW_MS = 11 * 60_000;
+
+/**
+ * When to open each room, in ms from the mode's start, so that each reaches its tick count `windowMs` after the one
+ * before it (rooms in the order given, which the run sorts by ticks, then throttle): a room is measured when it gets
+ * there, never left playing on toward the match cap (30,000 ticks, `MAX_TICKS`) while another is measured. Without a
+ * browser the window is 0, and every room opens at once.
+ */
+export function openSchedule(ticks: readonly number[], tickMs: number, windowMs: number): number[] {
+  const out: number[] = [];
+  let prevReach = -Infinity;
+  for (const t of ticks) {
+    const natural = t * tickMs;
+    const reach = Math.max(natural, prevReach + windowMs);
+    out.push(reach - natural);
+    prevReach = reach;
+  }
+  return out;
+}
+
+/** Resolves when seat 0 has run `ticks` frames, or says why it never will, `deadlineMs` at the latest. An ended or
+ *  closed match is refused BEFORE the tick count is read (an ended room has its ticks too), and so is a room more
+ *  than `LATE_TICKS` past its count. */
 export async function reachTicks(
   room: Pick<Room, 'ticks' | 'players'>,
   deadlineMs: number,
@@ -374,11 +401,12 @@ export async function reachTicks(
   if (c0 === null || c1 === null) return 'no in-process client';
   const gaveUpAt = clock.now() + deadlineMs;
   for (;;) {
-    if (c0.tick() >= room.ticks && c1.tick() >= room.ticks - 40) return null;
     const r = c0.result() ?? c1.result();
-    if (r !== null) return `the match ended at tick ${c0.tick()} before ${room.ticks} (${JSON.stringify(r)})`;
+    if (r !== null) return `the match ended at tick ${c0.tick()} (asked for ${room.ticks}) (${JSON.stringify(r)})`;
     const st = c0.transport.status();
     if (st.kind === 'closed' || st.kind === 'desync') return `seat 0 is ${st.kind} at tick ${c0.tick()}`;
+    if (c0.tick() > room.ticks + LATE_TICKS) return `seat 0 is already at tick ${c0.tick()}, more than ${LATE_TICKS} past ${room.ticks}: the room waited while another was measured`;
+    if (c0.tick() >= room.ticks && c1.tick() >= room.ticks - 40) return null;
     if (clock.now() > gaveUpAt) return `seat 0 was at tick ${c0.tick()}, seat 1 at ${c1.tick()}, ${deadlineMs / 1000} s after the wait began: short of ${room.ticks}`;
     await clock.sleep(20);
   }
@@ -664,7 +692,8 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
   const lines = [`GPU: ${gpu}`, conditions, ''];
   for (const r of rows) {
     if (r.boot === null || r.frozen === null) {
-      lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
+      const at = r.seat0TickAtDrop === null && r.seat1TickAtDrop === null ? '' : ` (seat 0 at ${r.seat0TickAtDrop ?? '?'}, seat 1 at ${r.seat1TickAtDrop ?? '?'})`;
+      lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x${at}: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
       if (r.replay !== null) lines.push(replayLine(r.replay, '  '));
       continue;
     }
@@ -739,21 +768,26 @@ export async function run(argv: readonly string[]): Promise<number> {
         await warmUp(ctx, origin);
       }
       log(`mode ${mode}: relay ${relay.url}, build ${build}; pre-playing ${args.ticks.join(', ')} ticks at ${args.tickMs} ms, reloads at ${args.throttles.join(', ')}x`);
-      const mine: Room[] = [];
-      for (const ticks of args.ticks) {
-        for (const throttle of args.throttles) {
-          const room = await openRoom(relay, ticks, throttle, build, mode);
-          rooms.push(room);
-          mine.push(room);
-        }
-      }
-      // Each room is measured when it gets there, the earliest first; the rest keep pre-playing.
-      for (const room of mine) {
+      // Each room opens late enough to reach its tick count one measurement window after the one before it, so it is
+      // measured when it gets there; without a browser every room opens at once.
+      const plan = args.ticks.flatMap((ticks) => args.throttles.map((throttle) => ({ ticks, throttle })));
+      const delays = openSchedule(plan.map((p) => p.ticks), args.tickMs, args.browser ? MEASURE_WINDOW_MS : 0);
+      const modeStart = Date.now();
+      const opening = plan.map((p, i) => sleep(delays[i] ?? 0).then(async () => {
+        const room = await openRoom(relay, p.ticks, p.throttle, build, mode);
+        rooms.push(room);
+        return room;
+      }));
+      // Every opening is awaited below in order; a failure is caught there, not left unhandled here.
+      for (const o of opening) o.catch(() => {});
+      log(`mode ${mode}: rooms open at ${delays.map((d) => `${Math.round(d / 1000)} s`).join(', ')} from ${new Date(modeStart).toISOString()}`);
+      for (const o of opening) {
+        const room = await o;
         const why = await reachTicks(room, reachDeadlineMs(room.ticks, args.tickMs));
         const c0 = room.players[0].client;
         if (why !== null || c0 === null) {
           log(`room ${room.code} @ ${room.ticks}: ${why ?? 'no client'}`);
-          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
           continue;
         }
         if (ctx === null) {
@@ -769,7 +803,7 @@ export async function run(argv: readonly string[]): Promise<number> {
       }
     }
     const conditions = !args.browser ? `no browser; ${args.tickMs} ms room tick, ${process.platform}/${process.arch}` : `Chromium headless (Playwright), ANGLE/Metal, 1280x720 viewport, warm dev server of ${build}, ${args.tickMs} ms room tick, `
-      + `${process.platform}/${process.arch}, load average at the end ${f1(loadavg()[0])}; the later rooms kept pre-playing in Node during an earlier room's measurement`;
+      + `${process.platform}/${process.arch}, load average at the end ${f1(loadavg()[0])}; each room opened to reach its tick count one measurement window (${MEASURE_WINDOW_MS / 60_000} min) after the one before it`;
     const table = formatTable(results, gpu, conditions);
     process.stdout.write(`${table}\n`);
     const outFile = resolve(args.out ?? join(tmpdir(), 'lions-rejoin-measure', `rejoin-measure-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
-import { chargedOf, formatTable, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
 import { chargeStall, newLedger } from './stall-ledger';
 
 describe('parseArgs', () => {
@@ -151,7 +151,8 @@ describe('seat 0 stalls', () => {
     expect(out).toContain('off @ 6000 ticks, 20x CPU (room ABCDEF');
     expect(out).toContain('room charged seat 1: gone 31.3 s (the boot, on the disconnect clock), behind 92.4 s (the replay), longest 123.7 s');
     const ended = formatTable([{ ...row, boot: null, frozen: null, skipped: 'the room ended (forfeit) during the reload', charged: { gone: 60_000, behind: 0, longest: 60_000 } }], 'gpu', 'c');
-    expect(ended).toContain('off @ 6000, 20x: NOT MEASURED -- the room ended (forfeit) during the reload; room charged seat 1: gone 60.0 s');
+    expect(ended).toContain('off @ 6000, 20x (seat 0 at 6000, seat 1 at 6000): NOT MEASURED -- the room ended (forfeit) during the reload; room charged seat 1: gone 60.0 s');
+    expect(formatTable([{ ...row, boot: null, frozen: null, seat0TickAtDrop: null, seat1TickAtDrop: null, skipped: 'no client' }], 'gpu', 'c')).toContain('off @ 6000, 20x: NOT MEASURED -- no client');
     // A run cut off at the time limit still gives the speed, and what is left at it.
     const cut = formatTable([{ ...row, boot: null, frozen: null, skipped: 'the browser was not live 600 s after navigation (booted: true)', replay: { fromTick: 0, fromAt: 2_000, toTick: 12_000, toAt: 602_000, target: 28_800 } }], 'gpu', 'c');
     expect(cut).toContain('  replay: tick 12000 of 28800 after 600 s of readings (from tick 0), 20 ticks/s; at that speed about 840 s more to reach the room (a linear estimate)');
@@ -205,8 +206,8 @@ describe('mode on: onFailures', () => {
 
 describe('reachTicks: a room that never gets there is given up on (S4 review F11)', () => {
   // Two stub clients whose tick the test controls; the clock is virtual and moves only when the tool sleeps.
-  function rig(ticks: { a: number; b: number }, status: { kind: string } = { kind: 'live' }) {
-    const client = (get: () => number) => ({ tick: get, result: () => null, transport: { status: () => status } });
+  function rig(ticks: { a: number; b: number }, status: { kind: string } = { kind: 'live' }, result: unknown = null) {
+    const client = (get: () => number) => ({ tick: get, result: () => result, transport: { status: () => status } });
     const room = { ticks: 1000, players: [{ client: client(() => ticks.a) }, { client: client(() => ticks.b) }] } as unknown as Pick<Room, 'ticks' | 'players'>;
     let t = 0;
     let sleeps = 0;
@@ -226,5 +227,30 @@ describe('reachTicks: a room that never gets there is given up on (S4 review F11
     expect(await reachTicks(rig({ a: 1000, b: 960 }).room, 5000, rig({ a: 0, b: 0 }).clock)).toBeNull();
     const closed = rig({ a: 3, b: 3 }, { kind: 'closed' });
     expect(await reachTicks(closed.room, 5000, closed.clock)).toBe('seat 0 is closed at tick 3');
+  });
+  it('a match already over is refused even at its tick count, and so is a closed seat there', async () => {
+    const over = rig({ a: 1000, b: 1000 }, { kind: 'live' }, { winner: 0 });
+    expect(await reachTicks(over.room, 5000, over.clock)).toBe('the match ended at tick 1000 (asked for 1000) ({"winner":0})');
+    const closed = rig({ a: 1010, b: 1000 }, { kind: 'closed' });
+    expect(await reachTicks(closed.room, 5000, closed.clock)).toBe('seat 0 is closed at tick 1010');
+  });
+  it('a room more than LATE_TICKS past its count is refused: it waited while another was measured', async () => {
+    expect(LATE_TICKS).toBe(200);
+    const late = rig({ a: 1201, b: 1201 });
+    expect(await reachTicks(late.room, 5000, late.clock)).toBe('seat 0 is already at tick 1201, more than 200 past 1000: the room waited while another was measured');
+    expect(await reachTicks(rig({ a: 1200, b: 1200 }).room, 5000, rig({ a: 0, b: 0 }).clock)).toBeNull();
+  });
+});
+
+describe('openSchedule: each room reaches its tick count one measurement window after the one before it', () => {
+  it('the window is 11 minutes', () => { expect(MEASURE_WINDOW_MS).toBe(660_000); });
+  it('two rooms at 28,800 ticks: the second opens 11 minutes later; a later count that is already far enough opens at 0', () => {
+    expect(openSchedule([28_800, 28_800], 50, 660_000)).toEqual([0, 660_000]);
+    expect(openSchedule([6000, 24_000], 50, 660_000)).toEqual([0, 0]);
+    // 6000 reaches at 300 s, so 9000 (natural 450 s) must wait to 960 s: opens at 510 s; the third follows at 1,620 s.
+    expect(openSchedule([6000, 9000, 9000], 50, 660_000)).toEqual([0, 510_000, 1_170_000]);
+  });
+  it('without a browser every room opens at once', () => {
+    expect(openSchedule([28_800, 28_800, 28_800], 50, 0)).toEqual([0, 0, 0]);
   });
 });
