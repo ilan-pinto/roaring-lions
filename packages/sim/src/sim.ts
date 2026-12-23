@@ -7199,10 +7199,13 @@ export class Sim {
   }
 
   /** Whether member `i` is, by type and element, an aircraft the contact call can ever send (a `strike` or `spot` in an
-   *  element on call for contact), whatever it is doing now. Membership only shrinks, so a group with none never will have. */
+   *  element on call for contact), whatever it is doing now. Membership only shrinks, so a group with none never will have.
+   *  A mobility-killed aircraft is not one (M-5, GH-2297): it has come down or is coming down (`forcedLanding`) and nothing
+   *  ever mends it (the crew field fix and every aura skip air), so it can never fly a sortie, and counting it kept the row
+   *  sending it on one it could not fly, or rescanning on every exchange of fire, instead of latching `fgCalled` 2. */
   private fmCanBeCalled(tpl: CompiledFormation, i: number): boolean {
     const ut = this.unitTypes[this.typeIdx[i]];
-    if (!ut.isAir || ut.fmCall === FM_CALL_STAY) return false;
+    if (!ut.isAir || ut.fmCall === FM_CALL_STAY || this.mobilityKilled[i] === 1) return false;
     return tpl.elements[tpl.elementOfClass[ut.fmClass]].onCall === FM_CALL_CONTACT;
   }
 
