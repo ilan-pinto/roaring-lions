@@ -15822,7 +15822,7 @@ export class ThreeRenderer implements Renderer {
         behind ? far.x : px, hitY, behind ? far.z : py, salt + k, k < clods, throwOf, this.ringHeightAt,
         { dirRad: behind ? dirRad + Math.PI : dirRad, spreadRad: HIT_EJECTA_SPREAD_RAD }
       ));
-      colors.push(ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
+      colors.push(ringColorLinear(paletteHex(keys.ramp[k % 2])));
     }
     return pool.spawn(plans, colors);
   }
@@ -15847,7 +15847,9 @@ export class ThreeRenderer implements Renderer {
     const away = hitFrom === null ? null : Math.atan2(cz - hitFrom.y, cx - hitFrom.x);
     const planned = planBarrierFall(s, cx, y0, cz, away, fall, this.ringHeightAt);
     const keys = masonryKeysFor(type.color);
-    const colors = planned.map((_, k) => ringColorLinear(paletteHex(masonryKeyFor(keys, k))));
+    // Its own colour and one step darker. A building's pieces go two steps down and every fourth is charred: no barrier
+    // burns, and two steps below the T-wall's pale concrete is the charred grey.
+    const colors = planned.map((_, k) => ringColorLinear(paletteHex(keys.ramp[k % 2])));
     return pool.spawn(fly ? planned : planned.map((p) => restingPlan(p)), colors, undefined, 'masonry', true);
   }
 

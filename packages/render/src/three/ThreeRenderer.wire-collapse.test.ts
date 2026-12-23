@@ -412,3 +412,29 @@ describe('GH-3002: a hit on a barrier that survives it', () => {
     expect(puffs('hesco').soft).toEqual(['dirt']);
   });
 });
+
+describe('GH-3002: no barrier throws a charred piece', () => {
+  /** The colour of every piece a heavy hit throws off `id`, or (with `fall`) that its breaking throws. */
+  function colours(id: string, fall = false): string[] {
+    const { sim, r, p, placed } = world(id);
+    const thrown = vi.spyOn(p.debris!, 'spawn');
+    if (fall) destroy(sim, r, placed[0]);
+    else p.spawnBuildingHitFx(placed[0], 0, { cls: 'direct_he', splash: 1.3 }, 5, 1);
+    const out = (thrown.mock.calls[0]?.[1] ?? []) as readonly { getHexString(): string }[];
+    r.dispose();
+    return out.map((c) => c.getHexString());
+  }
+
+  // The control: a building's fourth piece is the charred one, the darkest thing it throws.
+  const charred = (): string => colours('wall')[3];
+
+  it('control: a wall hit throws charred pieces', () => {
+    expect(colours('wall').filter((c) => c === charred()).length).toBe(5);
+  });
+
+  it.each(FALL_PIECES)('%s breaks, and is hit, without one', (id, n) => {
+    const fallen = colours(id, true);
+    expect(fallen.length).toBe(n);
+    expect([...fallen, ...colours(id)].filter((c) => c === charred())).toEqual([]);
+  });
+});
