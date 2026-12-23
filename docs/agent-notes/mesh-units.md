@@ -1464,17 +1464,18 @@ compared byte for byte before it is written (`restProof`), and a file already th
   trunk again put his feet in the air; tipping the hips moves the seat by nothing. `gre0`, whose boot lay in `gre1`'s helmet, goes 0.14 m aside
   (at 0.10 they still touched on the way). Not touched: the vest is open at the sides, on the living man too.
 - **The Mortar Team** (GH-1572) falls on its backs too (`SUPINE_HANDS`: hands with bones of their own), three men with 1.8 m of outstretched arms round a
-  tube that stays standing. They lay through each other (387 and 269 triangles) and through the mortar, heads 186 to 217 mm up, boots 203 to 216, carbines 256 to
+  tube that stays standing. They lay through each other (387 and 214 triangles, and through a carbine), and went through the mortar until 2.1 s; heads 186 to 217 mm up, boots 203 to 216, carbines 256 to
   286 under. Now heads, hands and boots are down and nobody touches anybody, or the mortar, from 1.25 s to the end. That takes 0.16, 0.59 and 0.60 m
   (`mtr_crew0`, `mtr_crew1`, `mtr_no3`), the most of any team; with 3 cm less each touches somebody or the mortar again. What they lie over is a pack, thicker
   than the Grenadiers' plate: the seat stays 83 to 92 mm up and the thighs 67 to 138, bridged from pack to boots.
-  Before 0.95 s, and on the way down (240 triangles for a tenth of a second at 1.07 s), they still go through one another as shipped: they kneel that close.
+  Before 0.95 s they still go through one another as shipped: they kneel that close. On the way down two brush twice, 270 triangles at most at 1.05 to 1.11 s and
+  111 at 1.14 to 1.23 s (every hundredth of a second; the test's own instants see 240).
   **When to let go** is the team's own (`letsGoS`, 1.44, 1.37 and 1.54 s). This arm swings the carbine at 6 to 9 m/s all through the usual window, and a hand that
   opened there threw it (jolts of 3 to 5 m/s; now 0.5 to 1.4). Just after the hand has hit the ground the carbine is slow and a few centimetres up: he puts it down.
   Two things had to give for it. Nothing of him is laid flat before he lets go (the carbine hangs on his chest bone and went into the ground
-  with it), and until then the carbine in his hand holds him up as his boots do. He bounces 125 to 176 mm off the ground there, and 233 to 266 as shipped.
+  with it), and until then the carbine in his hand holds him up as his boots do. He bounces 168 to 177 mm off the ground (his own body), 254 to 273 as shipped.
   For one frame of the impact his fist, as shipped, is 50 to 60 mm off the grip: not touched, and the test asks for the LAST moment in hand.
-  **The bag comes off** (`motion/set-down.ts`): `mtr_no3`'s round bag lay 256 mm under the ground (GH-2695). It slips off his back from 0.8 to 1.2 s and lies flat beside him.
+  **The bag comes off** (`motion/set-down.ts`): `mtr_no3`'s ammunition bag lay 256 mm under the ground (GH-2695). It slips off his back from 0.8 to 1.2 s and lies flat beside him.
   **The scraps** of cloth his sculpt left on the carbine (165 faces, 74 / 15 / 76) are not cut as the Rifle Squad's were, since only 20 have a copy on the man: they ride a bone
   of their own (`<man>_shreds`) with the weapon's keys, shrunk to nothing in `fall` and `wreck`. It hangs beside `<man>_weapon` and never under it: the ragdoll drops what
   the trunk carries only while that is a leaf, and with a bone below it the dead man's carbine was a stiff limb. No living clip moves, by position, at any vertex.

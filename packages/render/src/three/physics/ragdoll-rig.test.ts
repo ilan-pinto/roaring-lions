@@ -296,6 +296,21 @@ describe('what a man wears in front stays on him (GH-2961)', () => {
   }, 60_000);
 });
 
+describe('the scraps of cloth on a Mortar Team man\'s carbine (GH-1572)', () => {
+  // Their bone has the carbine's keys and no body: a bone below the carbine's own makes the dead man hold it stiff, and one still
+  // drawn would leave the scraps in the air at his chest while the carbine lies on the ground.
+  it('the carbine falls as a body of its own, and once it lies there the scraps are not drawn', async () => {
+    const { e, figures } = settle(await template('mortar_team'), 'mortar_team', 50);
+    expect(figures.map((f) => f.bodies.filter((b) => b.slung).length)).toEqual([1, 1, 2]); // the third man's other one is his bag
+    e.root.updateMatrixWorld(true);
+    const read = ['mtr_crew0', 'mtr_crew1', 'mtr_no3'].map((man) => {
+      const [scraps, carbine] = ['shreds', 'weapon'].map((b) => e.root.getObjectByName(`${man}_${b}`)!.matrixWorld);
+      return [Math.abs(scraps.determinant()) < 1e-12, Math.abs(carbine.determinant()) > 1e-6];
+    });
+    expect(read).toEqual([[true, true], [true, true], [true, true]]);
+  }, 60_000);
+});
+
 describe('a rig with no fall clip starts from the men who were on screen (GH-2960)', () => {
   /** The figures a death builds, by name, when the entity was playing `clip`. */
   const built = (t: MeshUnitTemplate, typeId: string, clip: 'idle' | 'move'): { figures: number; drawn: string[] } => {
