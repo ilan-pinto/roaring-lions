@@ -144,6 +144,10 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 10, fingerprint 3096665166: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
+// wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
+// as before, so the epoch stays 10 and only the fingerprint follows the pin list.
+// Epoch 10, fingerprint 3193936976: GH-2973 (SPLASH_WOUNDED_PIN, 3096665166 on its own branch) merged onto dev 586b5549c, with the officer runtime and the priority call: only the pin list is larger.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3193936976 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
