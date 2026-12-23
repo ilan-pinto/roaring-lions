@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
-import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reloadUrl, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reloadUrl, framesLine, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
 import { chargeStall, newLedger } from './stall-ledger';
 
 describe('parseArgs', () => {
@@ -164,6 +164,13 @@ describe('seat 0 stalls', () => {
     // A run cut off at the time limit still gives the speed, and what is left at it.
     const cut = formatTable([{ ...row, boot: null, frozen: null, skipped: 'the browser was not live 600 s after navigation (booted: true)', replay: { fromTick: 0, fromAt: 2_000, toTick: 12_000, toAt: 602_000, target: 28_800 } }], 'gpu', 'c');
     expect(cut).toContain('  replay: tick 12000 of 28800 after 600 s of readings (from tick 0), 20 ticks/s; at that speed about 840 s more to reach the room (a linear estimate)');
+    // GH-3080: the page's frames while it replayed, measured or cut off alike; absent, nothing is printed for a cut run.
+    const frames = { frames: 120, p50: 100.4, p95: 212.6, max: 240.2, over250: 0 };
+    expect(formatTable([{ ...row, frames }], 'gpu', 'c')).toContain('\n  frames while replaying: 120, p50 100.4 p95 212.6 max 240 ms, 0 over 250 ms\n');
+    expect(formatTable([{ ...row, frames, boot: null, frozen: null, skipped: 'x' }], 'gpu', 'c')).toContain('\n  frames while replaying: 120, p50 100.4 p95 212.6 max 240 ms, 0 over 250 ms');
+    expect(cut).not.toContain('frames while replaying');
+    expect(out).toContain('  frames while replaying: not read');
+    expect(framesLine({ frames: 0, p50: 0, p95: 0, max: 0, over250: 0 }, '')).toBe('frames while replaying: not read');
   });
 
   it('replaySpeed: ticks a second over the readings, and the seconds left at that speed; null when too short to time', () => {
