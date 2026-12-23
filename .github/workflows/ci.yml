@@ -1720,9 +1720,20 @@ jobs:
       - name: memory -- build the production bundle
         if: env.RUN_SLOW == 'true'
         run: pnpm build
+      # GH-3071, stage 1 of 2. Playwright keeps the browser's network inspector on in every page and service worker, and the inspector
+      # holds a copy of every download (about 200 MiB of the process total after a mission), so every process ceiling below was read with
+      # the measuring tool's own memory in it. `--inspector=off` drives the browser over the DevTools protocol with no Network domain
+      # (`tools/src/perf/raw-cdp.ts`). This stage keeps today's gate on the inspector-ON walk, unchanged, and reads the same walk with
+      # the inspector OFF beside it (report only, `memory-off.json`), so the new ceilings can be derived from this runner's own readings:
+      # three runs of this job, both walks, at every checkpoint. Stage 2 gates the OFF walk with ceilings derived from them and drops this
+      # second walk.
       - name: memory -- the walk, and the leave
         if: env.RUN_SLOW == 'true'
-        run: pnpm perf:memory -- --gate --serve=preview --port=5179 --out=memory-output/memory.json
+        run: pnpm perf:memory -- --gate --serve=preview --inspector=on --port=5179 --out=memory-output/memory.json
+      - name: memory -- the same walk with the inspector off (report only, GH-3071)
+        if: ${{ always() && env.RUN_SLOW == 'true' }}
+        continue-on-error: true
+        run: pnpm perf:memory -- --serve=preview --inspector=off --port=5179 --out=memory-output/memory-off.json
       - name: Upload the readings
         if: ${{ always() && env.RUN_SLOW == 'true' }}
         continue-on-error: true

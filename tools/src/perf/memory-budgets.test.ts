@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseArgs } from './memory-args';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { envKeyFor, judge, MARGIN, MEMORY_BUDGETS, memoryBudgetFor, PREVIEW_MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
@@ -30,6 +31,7 @@ function reading(
 const BUDGET: MemoryBudget = {
   conditions: 'test',
   basis: 'dev',
+  inspector: 'on',
   menu: { jsTotalMiB: 60, gpuMiB: 120, processMiB: 1200, bitmapsMiB: 16 },
   board: { jsTotalMiB: 40, gpuMiB: 80, processMiB: 800, bitmapsMiB: 16 },
   mission: { jsTotalMiB: 150, gpuMiB: 300, processMiB: 2000, bitmapsMiB: 600 },
@@ -311,13 +313,13 @@ describe('the production-bundle budgets (GH-2905)', () => {
   const up = (x: number, m: number): number => Math.ceil(x * m);
   it('judges a walk only by a budget measured on its own basis', () => {
     for (const env of ['linux-x64-swiftshader', 'darwin-arm64-metal']) {
-      expect(memoryBudgetFor(env, 'preview')?.basis).toBe('preview');
-      expect(memoryBudgetFor(env, 'dev')?.basis).toBe('dev');
-      expect(memoryBudgetFor(env, 'preview')).toBe(PREVIEW_MEMORY_BUDGETS[env]);
-      expect(memoryBudgetFor(env, 'dev')).toBe(MEMORY_BUDGETS[env]);
+      expect(memoryBudgetFor(env, 'preview', 'on')?.basis).toBe('preview');
+      expect(memoryBudgetFor(env, 'dev', 'on')?.basis).toBe('dev');
+      expect(memoryBudgetFor(env, 'preview', 'on')).toBe(PREVIEW_MEMORY_BUDGETS[env]);
+      expect(memoryBudgetFor(env, 'dev', 'on')).toBe(MEMORY_BUDGETS[env]);
     }
-    expect(memoryBudgetFor('linux-x64-gpu', 'preview')).toBeUndefined();
-    expect(memoryBudgetFor('linux-x64-gpu', 'dev')).toBeUndefined();
+    expect(memoryBudgetFor('linux-x64-gpu', 'preview', 'on')).toBeUndefined();
+    expect(memoryBudgetFor('linux-x64-gpu', 'dev', 'on')).toBeUndefined();
     for (const b of Object.values(MEMORY_BUDGETS)) expect(b.basis).toBe('dev');
     for (const b of Object.values(PREVIEW_MEMORY_BUDGETS)) expect(b.basis).toBe('preview');
   });
@@ -404,10 +406,20 @@ describe('the production-bundle budgets (GH-2905)', () => {
   it("CI's memory job builds the bundle and walks it with --serve=preview; the census stays on the dev server", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const build = ci.indexOf('name: memory -- build the production bundle');
-    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --port=5179');
+    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --inspector=on --port=5179');
     expect(build).toBeGreaterThan(0);
     expect(walk).toBeGreaterThan(build);
     expect(ci.slice(build, walk)).toContain('run: pnpm build');
     expect(ci).toContain('run: pnpm perf:census -- --port=5183');
+  });
+
+  // GH-3071, stage 1: the gate's walk says which inspector it was measured with, and the same walk is read with the inspector off beside it.
+  it("CI's gate walk names its inspector, and the inspector-off walk beside it judges nothing", () => {
+    const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const lines = ci.split('\n').filter((l) => /run: pnpm perf:memory -- /.test(l));
+    expect(lines.length).toBe(2);
+    const [gate, off] = lines.map((l) => /run: pnpm perf:memory -- (.+)$/.exec(l)?.[1].trim().split(/\s+/) ?? []);
+    expect(parseArgs(gate, '/repo')).toMatchObject({ gate: true, inspector: 'on', serve: 'preview' });
+    expect(parseArgs(off, '/repo')).toMatchObject({ gate: false, inspector: 'off', serve: 'preview' });
   });
 });

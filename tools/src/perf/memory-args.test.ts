@@ -40,19 +40,32 @@ describe('perf:memory picks its budget by --serve (GH-2905)', () => {
 
   it('the default is the production bundle, judged by the production budget', () => {
     expect(parseArgs(['--gate'], '/repo').serve).toBe('preview');
-    expect(gateFor(LINUX, parseArgs(['--gate'], '/repo'))?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
-    expect(procFails([])).toEqual([]);
+    expect(gateFor(LINUX, parseArgs(['--gate', '--inspector=on'], '/repo'))?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
+    expect(procFails(['--inspector=on'])).toEqual([]);
   });
   it('--serve=dev is judged by the dev-server budget, never the production one', () => {
-    expect(gateFor(LINUX, parseArgs(['--gate', '--serve=dev'], '/repo'))?.conditions).toBe(MEMORY_BUDGETS[LINUX].conditions);
-    expect(procFails(['--serve=dev'])).toEqual(['menu after a: all Chromium processes 1566.5 MiB <= 1406 (menu after a mission)']);
+    expect(gateFor(LINUX, parseArgs(['--gate', '--serve=dev', '--inspector=on'], '/repo'))?.conditions).toBe(MEMORY_BUDGETS[LINUX].conditions);
+    expect(procFails(['--serve=dev', '--inspector=on'])).toEqual(['menu after a: all Chromium processes 1566.5 MiB <= 1406 (menu after a mission)']);
   });
   it('--desktop is judged by the desktop tab budget', () => {
     expect(gateFor(LINUX, parseArgs(['--gate', '--desktop'], '/repo'))?.conditions).toBe(DESKTOP_TAB_BUDGETS[LINUX].conditions);
   });
   it('no budget for an unmeasured environment, so the gate exits 3 rather than passing', () => {
-    expect(gateFor('linux-x64-gpu', parseArgs(['--gate'], '/repo'))).toBeUndefined();
-    expect(gateFor('linux-x64-gpu', parseArgs(['--gate', '--serve=dev'], '/repo'))).toBeUndefined();
+    expect(gateFor('linux-x64-gpu', parseArgs(['--gate', '--inspector=on'], '/repo'))).toBeUndefined();
+    expect(gateFor('linux-x64-gpu', parseArgs(['--gate', '--serve=dev', '--inspector=on'], '/repo'))).toBeUndefined();
+  });
+  // GH-3071: the browser's network inspector keeps a copy of every download (about 200 MiB of the process total after a mission), so a
+  // ceiling read with it on judges the measuring tool as well as the game. A budget only ever judges a walk made the way it was measured.
+  it('--inspector defaults to off, and a walk is judged only by a budget measured with the inspector the same way', () => {
+    expect(parseArgs(['--gate'], '/repo').inspector).toBe('off');
+    expect(parseArgs(['--gate', '--inspector=on'], '/repo').inspector).toBe('on');
+    expect(() => parseArgs(['--inspector=maybe'], '/repo')).toThrow(/--inspector must be on or off/);
+    for (const [serve, budgets] of [['preview', PREVIEW_MEMORY_BUDGETS], ['dev', MEMORY_BUDGETS]] as const) {
+      const b = budgets[LINUX];
+      const other = b.inspector === 'on' ? 'off' : 'on';
+      expect(gateFor(LINUX, parseArgs(['--gate', `--serve=${serve}`, `--inspector=${b.inspector}`], '/repo'))?.conditions).toBe(b.conditions);
+      expect(gateFor(LINUX, parseArgs(['--gate', `--serve=${serve}`, `--inspector=${other}`], '/repo'))).toBeUndefined();
+    }
   });
   it('memory.ts takes its gate from gateFor and nothing else', () => {
     const src = readFileSync(join(import.meta.dirname, 'memory.ts'), 'utf8');

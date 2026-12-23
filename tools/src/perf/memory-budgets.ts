@@ -44,6 +44,9 @@ export interface MemoryBudget {
   conditions: string;
   /** The basis these numbers were measured on (GH-2905). A budget only ever judges a walk made on its own basis. */
   basis: ServeBasis;
+  /** Whether the walks behind these numbers had the browser's network inspector on (GH-3071). The inspector keeps a copy of every download, about 200
+   *  MiB of the process total after a mission, so a budget only ever judges a walk made the way it was measured. The dev budgets were read with it on. */
+  inspector: 'on' | 'off';
   menu: Ceiling;
   /** The JS (heap + ArrayBuffers) ceiling for a menu reached AFTER leaving a mission, when it differs from `menu`'s;
    *  every other ceiling of that reading is `menu`'s. */
@@ -375,6 +378,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   // largest measured, rounded up to 5.
   'linux-x64-swiftshader': {
     basis: 'dev',
+    inspector: 'on',
     conditions: 'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, dev server, n=4 (process and bitmaps re-measured at GH-469 savings 1+2+3: CI n=1, Metal n=3; JS re-measured at vite 8 with inline source maps stripped: CI n=3, Metal n=3), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15',
     menu: { jsTotalMiB: 65, gpuMiB: 266, processMiB: 1406, bitmapsMiB: 16 },
     // lead ruling 10 Nov: Meshy Rifle Squad template +7.9 MiB, measured on CI run 42778024885: 68.2-68.9 MiB
@@ -427,6 +431,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   // DOM nodes +0.
   'darwin-arm64-metal': {
     basis: 'dev',
+    inspector: 'on',
     conditions: 'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, dev server, n=4 (process and bitmaps re-measured at GH-469 savings 1+2+3: CI n=1, Metal n=3; JS re-measured at vite 8 with inline source maps stripped: CI n=3, Metal n=3), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15',
     menu: { jsTotalMiB: 68, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     board: { jsTotalMiB: 26, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
@@ -481,6 +486,7 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
 export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   'linux-x64-swiftshader': {
     basis: 'preview',
+    inspector: 'on',
     conditions:
       'linux-x64-swiftshader: ubuntu-latest, SwiftShader, 1400x900 @1x, production bundle (vite build + vite preview) with its service worker, ' +
       'JS/GPU/bitmaps min(dev ceiling, GH-2070 production reading of 8 Dec x margin), process PR 2913 CI n=1 x margin (lead, 22 Dec), ' +
@@ -494,6 +500,7 @@ export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
   },
   'darwin-arm64-metal': {
     basis: 'preview',
+    inspector: 'on',
     conditions:
       'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), JS/GPU/bitmaps min(dev ceiling, ' +
       'GH-2070 production reading of 8 Dec x margin), process the dev numbers (not re-measured on this basis), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
@@ -508,9 +515,9 @@ export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
 
 /** The budget for a walk made in capture environment `env` on `serve`: never one measured on the other basis. Undefined: no
  *  budget for that pair, which the gate reports as exit 3 ("nothing was judged"), never a pass. */
-export function memoryBudgetFor(env: string, serve: ServeBasis): MemoryBudget | undefined {
+export function memoryBudgetFor(env: string, serve: ServeBasis, inspector: 'on' | 'off'): MemoryBudget | undefined {
   const b = (serve === 'preview' ? PREVIEW_MEMORY_BUDGETS : MEMORY_BUDGETS)[env];
-  return b !== undefined && b.basis === serve ? b : undefined;
+  return b !== undefined && b.basis === serve && b.inspector === inspector ? b : undefined;
 }
 
 /** GH-2070, PROPOSED (the lead rules on a ceiling): SwiftShader, 1400x900 @1x, `--serve=preview` (the production bundle the desktop

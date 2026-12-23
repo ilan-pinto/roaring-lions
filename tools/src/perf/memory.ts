@@ -10,6 +10,8 @@
 //   pnpm perf:memory -- --serve=dev                    # the Vite dev server instead (its own budgets, MEMORY_BUDGETS)
 //   pnpm perf:memory -- --serve=dev --keep-source-maps # ...serving the dev server's inline maps as they are
 //   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
+//   pnpm perf:memory -- --inspector=on                 # GH-3071: the Playwright walk, whose browser keeps a copy of every download (default: off)
+//   pnpm perf:memory -- --inject-leak-mib=100          # GH-3071: a falsification run: hold 100 MiB of canvas pixels after the first mission
 //
 // ONE browser, ONE page, ONE JS realm for the whole walk -- the menu, the
 // campaign board, then each mission booted SOFTLY (a same-origin anchor click,
@@ -62,6 +64,11 @@
 // since it would mean the budgets are judging a different page than the one
 // they were measured on.
 //
+// The network inspector (GH-3071). Playwright enables it in every page and service worker it drives, and it holds a copy of every
+// download: about 200 MiB of the process total after a mission. `--inspector=off` (the default) launches Chromium itself and drives it
+// over the DevTools protocol (`raw-cdp.ts`), which never sends a `Network.*` command, so the process total is the game's. A budget
+// carries the inspector it was measured with, and `--gate` judges a walk only by a budget measured the same way.
+//
 // Exit codes: 0 report (or every budget met), 1 OVER BUDGET or a leak check
 // failed, 2 the INSTRUMENT failed (bad arguments, a boot that never finished,
 // a readback that came back empty), 3 `--gate` with no budget for this capture
@@ -70,7 +77,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext } from 'playwright';
 import { ensureDevServer, isServerUp, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
 import { musicOffInitScript } from '../ui-review/music-off';
@@ -80,6 +87,7 @@ import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout }
 import { envKeyFor, type Reading } from './memory-budgets';
 import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
+import { RawBrowser, type Cdp, type WalkPage } from './raw-cdp';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
@@ -95,10 +103,39 @@ export const EXIT_NO_BUDGET = 3;
  *  nothing here asserts a duration. */
 const STEP_TIMEOUT_MS = 240_000;
 
+/** The unmasked GL renderer, read the way `readUnmaskedRenderer` reads it, for a page this file drives itself. */
+const RENDERER_PROBE = `(() => {
+  const c = document.createElement('canvas');
+  const gl = c.getContext('webgl2') ?? c.getContext('webgl');
+  if (!gl) return 'no-webgl';
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'no-debug-renderer-info';
+})()`;
+
+/** `--inject-leak-mib`: holds `mib` MiB of 2D-canvas pixels on `window`, in 4096x4096 (64 MiB) pieces, each touched so the backing store exists. */
+const LEAK_SCRIPT = (mib: number): number => {
+  const w = window as unknown as { __rlLeak?: HTMLCanvasElement[] };
+  const held = (w.__rlLeak ??= []);
+  for (let left = mib; left > 0; left -= 64) {
+    const c = document.createElement('canvas');
+    const side = left >= 64 ? 4096 : Math.max(16, Math.round(Math.sqrt((left * 1048576) / 4)));
+    c.width = side;
+    c.height = side;
+    const g = c.getContext('2d');
+    if (g) {
+      g.fillStyle = '#123456';
+      g.fillRect(0, 0, side, side);
+      g.getImageData(0, 0, 1, 1);
+    }
+    held.push(c);
+  }
+  return held.length;
+};
+
 const MiB = 1048576;
 const mib = (b: number): string => (b / MiB).toFixed(1);
 
-async function processMemory(browserCdp: CDPSession): Promise<{ total: number; byType: Record<string, number>; method: string }> {
+async function processMemory(browserCdp: Cdp): Promise<{ total: number; byType: Record<string, number>; method: string }> {
   const info = (await browserCdp.send('SystemInfo.getProcessInfo')) as { processInfo: { type: string; id: number }[] };
   const byType: Record<string, number> = {};
   let total = 0;
@@ -134,10 +171,10 @@ function darwinFootprint(pid: number): Promise<number> {
 }
 
 /** Writes a V8 heap snapshot (after a forced GC) to `file`: `--heap-snapshots` only. */
-async function writeHeapSnapshot(cdp: CDPSession, page: Page, file: string): Promise<void> {
+async function writeHeapSnapshot(cdp: Cdp, page: WalkPage, file: string): Promise<void> {
   await collectGarbage(cdp, page);
   const chunks: string[] = [];
-  const onChunk = (e: { chunk: string }): void => { chunks.push(e.chunk); };
+  const onChunk = (e: Record<string, unknown>): void => { chunks.push(e.chunk as string); };
   cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
   try {
     await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
@@ -149,7 +186,7 @@ async function writeHeapSnapshot(cdp: CDPSession, page: Page, file: string): Pro
   console.log(`[${TAG}] heap snapshot ${file}`);
 }
 
-async function collectGarbage(cdp: CDPSession, page: Page): Promise<void> {
+async function collectGarbage(cdp: Cdp, page: WalkPage): Promise<void> {
   // An object the page logged is retained by the console for as long as the
   // inspector is attached -- which, under CDP, is always. Drop them first, or
   // a `console.warn(obj)` reads as a leak.
@@ -160,7 +197,7 @@ async function collectGarbage(cdp: CDPSession, page: Page): Promise<void> {
   await page.waitForTimeout(700);
 }
 
-async function read(label: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number): Promise<Reading> {
+async function read(label: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number): Promise<Reading> {
   await collectGarbage(cdp, page);
   const heap = (await cdp.send('Runtime.getHeapUsage')) as {
     usedSize: number;
@@ -215,7 +252,7 @@ async function read(label: string, page: Page, cdp: CDPSession, browserCdp: CDPS
 
 /** A same-origin anchor click, which the shell's `interceptLinks` turns into
  *  a router navigation -- a SOFT one, the way every link in the shell works. */
-async function softNav(page: Page, href: string): Promise<void> {
+async function softNav(page: WalkPage, href: string): Promise<void> {
   await page.evaluate((h) => {
     const a = document.createElement('a');
     a.href = h;
@@ -226,7 +263,7 @@ async function softNav(page: Page, href: string): Promise<void> {
   }, href);
 }
 
-async function waitForMenu(page: Page): Promise<void> {
+async function waitForMenu(page: WalkPage): Promise<void> {
   await page.waitForFunction(
     () => {
       const h = document.querySelector('.rl-scene-host')?.getAttribute('data-host');
@@ -237,7 +274,7 @@ async function waitForMenu(page: Page): Promise<void> {
   );
 }
 
-async function waitForBoard(page: Page): Promise<void> {
+async function waitForBoard(page: WalkPage): Promise<void> {
   await page.waitForFunction(
     () => {
       const wrap = document.querySelector('.rl-world');
@@ -248,7 +285,7 @@ async function waitForBoard(page: Page): Promise<void> {
   );
 }
 
-async function playMission(page: Page, id: string, playS: number, sliceS: number): Promise<void> {
+async function playMission(page: WalkPage, id: string, playS: number, sliceS: number): Promise<void> {
   // A free-play sandbox has no deploy gate (GH-913 L7): waiting for one would only time out.
   if (!id.startsWith('sandbox:')) {
     await dismissDeployGate(page, `${TAG} ${id}`, { selectorTimeoutMs: STEP_TIMEOUT_MS, timeoutMs: STEP_TIMEOUT_MS });
@@ -276,12 +313,12 @@ async function playMission(page: Page, id: string, playS: number, sliceS: number
  *  and the leave's own teardown, and `locator.click` timed out at 60 s on two
  *  of three CI runners waiting for the input to be acknowledged. Same
  *  handlers, same path; just no pointer simulation to wait on. */
-async function domClick(page: Page, selector: string): Promise<void> {
-  await page.waitForSelector(selector, { state: 'attached', timeout: STEP_TIMEOUT_MS }).then((h) => h.dispose());
+async function domClick(page: WalkPage, selector: string): Promise<void> {
+  await page.waitForSelector(selector, { state: 'attached', timeout: STEP_TIMEOUT_MS }).then((h) => (h as { dispose?: () => Promise<void> } | null)?.dispose?.());
   await page.evaluate((sel) => (document.querySelector(sel) as HTMLElement | null)?.click(), selector);
 }
 
-async function leaveMission(page: Page): Promise<string> {
+async function leaveMission(page: WalkPage): Promise<string> {
   const hasLeave = await page.evaluate(() => {
     const b = document.querySelector('.rl-hud__leave');
     return b instanceof HTMLElement && b.offsetParent !== null;
@@ -311,31 +348,64 @@ async function main(): Promise<number> {
   const port = await claimPort(TAG, 'PERF_MEMORY_PORT', 5178);
   let server: ChildProcess | null = null;
   let browser: Browser | null = null;
+  let rawBrowser: RawBrowser | null = null;
   const routeFailures: string[] = [];
   const t0 = Date.now();
   try {
     server = args.serve === 'preview' ? await startPreview(port) : await ensureDevServer(port, REPO_ROOT, TAG);
-    browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(backend) });
-    const renderer = await readUnmaskedRenderer(browser);
+    const strip = args.stripMaps ? emptyTally() : null;
+    const errors: string[] = [];
+    let pageErrors: string[] = errors;
+    let page: WalkPage;
+    let cdp: Cdp;
+    let browserCdp: Cdp;
+    let renderer: string;
+    if (args.inspector === 'on') {
+      // The Playwright walk: every page and service worker it drives has the network inspector on (GH-3071).
+      browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(backend) });
+      renderer = await readUnmaskedRenderer(browser);
+      const context = await browser.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
+      await context.addInitScript(musicOffInitScript());
+      await context.addInitScript(GL_LEDGER_INIT_SCRIPT);
+      if (strip) await routeStripInlineMaps(context, strip, routeFailures);
+      const pwPage = await context.newPage();
+      pwPage.on('pageerror', (e) => errors.push(e.message));
+      pwPage.on('console', (m) => {
+        if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+      });
+      page = pwPage;
+      cdp = (await context.newCDPSession(pwPage)) as unknown as Cdp;
+      browserCdp = (await browser.newBrowserCDPSession()) as unknown as Cdp;
+    } else {
+      // No Playwright between the walk and the browser: nothing enables `Network`, so nothing keeps a copy of a download.
+      rawBrowser = await RawBrowser.launch(gpuLaunchArgs(backend));
+      console.log(`[${TAG}] browser: ${rawBrowser.what}, driven over the DevTools protocol, Network domain never enabled`);
+      const rawPage = await rawBrowser.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts: [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT] });
+      if (strip) {
+        await rawPage.routeScripts((text) => {
+          const s = stripInlineSourceMaps(text);
+          addToTally(strip, s);
+          return s.text;
+        }, routeFailures);
+      }
+      renderer = (await rawPage.evaluate(RENDERER_PROBE)) as string;
+      page = rawPage;
+      cdp = rawPage.cdp;
+      browserCdp = rawBrowser.browserCdp;
+      pageErrors = rawPage.errors;
+    }
     const env = envKeyFor(process.platform, process.arch, renderer);
     console.log(
       `[${TAG}] renderer: ${renderer}  env: ${env}  platform ${process.platform}/${process.arch}  ` +
         `viewport ${args.width}x${args.height} @${args.dpr}x  serve=${args.serve}${args.stripMaps ? ' (inline maps stripped)' : ''}  play ${args.playS} s sim time per mission`
     );
-    const context = await browser.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
-    await context.addInitScript(musicOffInitScript());
-    await context.addInitScript(GL_LEDGER_INIT_SCRIPT);
-    const strip = args.stripMaps ? emptyTally() : null;
-    if (strip) await routeStripInlineMaps(context, strip, routeFailures);
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-    });
-    const cdp = await context.newCDPSession(page);
+    console.log(
+      `[${TAG}] inspector ${args.inspector}: ` +
+        (args.inspector === 'on'
+          ? 'Playwright keeps the browser\'s network inspector on, and it holds a copy of every download -- about 200 MiB of the process total after a mission, +64 MiB in the service worker (GH-2933). These readings include them.'
+          : 'the Network domain is never enabled, so the process total is the game\'s own.')
+    );
     await cdp.send('Performance.enable');
-    const browserCdp = await browser.newBrowserCDPSession();
     const readings: Reading[] = [];
     const base = `http://localhost:${port}`;
 
@@ -367,6 +437,10 @@ async function main(): Promise<number> {
       // soft link home is the same router unmount (GH-913 L7).
       const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
       console.log(`[${TAG}] left ${id} by ${how}`);
+      if (args.injectLeakMiB > 0 && id === walks[0].id) {
+        console.warn(`[${TAG}] INJECTING a ${args.injectLeakMiB} MiB native leak (--inject-leak-mib): this walk is a falsification run, not a measurement`);
+        await page.evaluate(LEAK_SCRIPT, args.injectLeakMiB);
+      }
       await softNav(page, '/');
       await waitForMenu(page);
       await page.waitForTimeout(3000);
@@ -374,9 +448,9 @@ async function main(): Promise<number> {
       if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
-    if (errors.length > 0) {
-      console.warn(`[${TAG}] ${errors.length} page error(s):`);
-      for (const e of [...new Set(errors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
+    if (pageErrors.length > 0) {
+      console.warn(`[${TAG}] ${pageErrors.length} page error(s):`);
+      for (const e of [...new Set(pageErrors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
     }
     console.log(`[${TAG}] walk took ${((Date.now() - t0) / 1000).toFixed(0)} s, ${boots} document load(s)`);
     if (strip) {
@@ -398,7 +472,7 @@ async function main(): Promise<number> {
     printAttribution(readings);
     if (args.out) {
       mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
-      writeFileSync(args.out, JSON.stringify({ env, renderer, args, strip, readings }, null, 2));
+      writeFileSync(args.out, JSON.stringify({ env, renderer, args, inspector: args.inspector, strip, readings }, null, 2));
       console.log(`[${TAG}] wrote ${args.out}`);
     }
     if (!args.gate) return EXIT_OK;
@@ -429,6 +503,7 @@ async function main(): Promise<number> {
     return EXIT_INSTRUMENT;
   } finally {
     if (browser) await browser.close().catch(() => undefined);
+    if (rawBrowser) await rawBrowser.close().catch(() => undefined);
     stopDevServer(server, TAG);
   }
 }

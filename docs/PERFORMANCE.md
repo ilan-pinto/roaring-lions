@@ -2043,6 +2043,44 @@ Candidates 1 and 2 are invisible on screen and together are about **a third
 of the process total**. 3 is the largest single lever and the only one that
 needs an art decision.
 
+### The browser's network inspector is in every figure before GH-3071 (GH-3071, 23 Dec 2026)
+
+Playwright turns the browser's network inspector on in every page and in every service worker it drives, and the inspector keeps a
+copy of every download (the GLBs, the textures, the scripts) for as long as the page lives. `pnpm perf:memory` drove the game through
+Playwright, so its **process** total (every Chromium process, PSS on Linux, `phys_footprint` on a Mac) counted the measuring tool's
+copies as well as the game. GH-2933 found it on a Mac: about 200 MiB in the renderer after a mission, and +63.6 MiB in the service
+worker's own process (+75 MiB after a mission with the inspector on, +8 without).
+
+**Every process figure in this document written before GH-3071 was read with the inspector on**: the GH-469 readings and its three
+savings, the CI gate's ceilings (GH-469, GH-1818, GH-2177's ratchet, GH-2905's production-bundle ceilings and the service worker's
+cost, GH-2929's 94 MiB, GH-2933), the "Memory" subsection of Defilade T4, and the numbers other sections quote from `perf:memory`.
+Read each as "the game, plus up to about 200 MiB (a mission) of the browser's own copies". Only the process total moves: the JS heap
+and its ArrayBuffers, the GL ledger, the decoded bitmaps and the DOM counts are logical readings the inspector does not add to, so
+those figures and the desktop tab budget stand.
+
+`perf:memory --inspector=off` (the default since GH-3071) launches Chromium itself and drives it over the DevTools protocol with
+`tools/src/perf/raw-cdp.ts`, which refuses to send any `Network.*` command (`raw-cdp.test.ts` drives that refusal and watches it go
+red without it). With no network agent there are no copies, in the page or in the worker. `--inspector=on` is the Playwright walk the
+old figures were read with, kept for the A/B. A budget carries the inspector it was measured with, and `--gate` judges a walk only by a
+budget measured the same way (`memoryBudgetFor`; a mismatch is exit 3, never a pass). `--inject-leak-mib=N` holds N MiB of canvas pixels
+after the first mission is left: the process total grows and the JS heap and the GL ledger do not, which is the falsification input for
+a process ceiling.
+
+First reading, one walk each on this session's container (Linux, SwiftShader, 1400x900 @1x, `--serve=dev`, one mission,
+`qarn_hadid_3_clearance`, 10 s of play; n=1, not CI, and on the dev server, so it is the size of the effect and not a number to gate by).
+Process total, MiB:
+
+| checkpoint | inspector on | inspector off | the inspector's copies |
+|---|---|---|---|
+| menu | 821.9 | 762.9 | 59.0 |
+| board | 651.1 | 581.1 | 70.0 |
+| menu again, after the board | 883.8 | 762.7 | 121.1 |
+| mission, after 10 s | 1871.2 | 1652.8 | 218.4 |
+
+The JS and the GL ledger read the same on both to within a MiB (menu 50.3 and 242.4 MiB with it off, 51.1 and 242.4 on), as they should.
+`--inject-leak-mib=200` read 1001.6 MiB at the menu after the mission against 798.0 without it: +203.6 MiB of process, JS 58.2 against 58.3,
+GL 242.4 against 242.4.
+
 ### The CI gate
 
 **Since GH-2905 (21 Dec 2026) the gate walks the production bundle.** The job
