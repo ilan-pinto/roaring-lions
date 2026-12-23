@@ -7627,6 +7627,30 @@ fieldset.rl-sandbox__sides {
   padding-block: var(--s2);
   background: var(--panel-bg-solid);
 }
+/* GH-3102: a short bay at large text. At 1280x720 with the largest text size the bay is about 18 rem high, and the picture,
+   a three-line name in the display size and the row above already need more: the row then covered the name until the
+   player scrolled. Measured in rems of the bay's own height, so the text size is in the reading: under 24 rem, with a row
+   to hold, the name steps down to the section-head size and the picture takes only what the name, the role, the tag and
+   the row leave it; under 20 rem the picture gives way. A size container only where the bay has the grid row's height:
+   stacked (1200 wide and under) it is as tall as its content, and the body scrolls. */
+@media (min-width: 1201px) { /* px-ok */
+  .rl-garage__bay {
+    container: garage-bay / size;
+  }
+}
+@container garage-bay (max-height: 24rem) {
+  .rl-garage__bay:has(> .rl-garage__unlock) > .rl-garage__name {
+    font-size: var(--t-head);
+  }
+  .rl-garage__bay:has(> .rl-garage__unlock) > .rl-garage__plate {
+    max-height: max(0rem, calc(100cqb - 17rem));
+  }
+}
+@container garage-bay (max-height: 20rem) {
+  .rl-garage__bay:has(> .rl-garage__unlock) > .rl-garage__plate {
+    display: none;
+  }
+}
 /* What this type's kit cost, directly under the panel it bought numbers
    into. Absent when nothing has been spent -- read text, not a badge, so it
    sits at the same weight the blurb below it does. */

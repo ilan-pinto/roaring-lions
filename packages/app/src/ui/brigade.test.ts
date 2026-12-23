@@ -612,6 +612,33 @@ describe('showBrigade — the bay', () => {
     expect(body).toMatch(/(^|;)\s*background\s*:\s*var\(--panel-bg-solid\)\s*;/);
   });
 
+  // GH-3102 (the lead's B): at large text the bay is too short for the picture, the whole name and the row; the name steps
+  // down and the picture gives way, measured in rems of the bay's own height. Read off the sheet: each container block must
+  // hold its rules. Falsified: the name rule dropped; the plate's 17rem allowance removed; the 20 rem `display: none` dropped;
+  // the bay's `size` container moved out of its wide-screen media query. Each turns this red.
+  it('gives a short bay with a row the whole name before the picture', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const block = (head: string): string => {
+      const at = css.indexOf(head);
+      expect(at, head).toBeGreaterThan(-1);
+      let depth = 0;
+      for (let i = css.indexOf('{', at); i < css.length; i++) {
+        if (css[i] === '{') depth++;
+        else if (css[i] === '}' && --depth === 0) return css.slice(at, i + 1);
+      }
+      return '';
+    };
+    const short = block('@container garage-bay (max-height: 24rem)');
+    expect(short).toMatch(/\.rl-garage__bay:has\(> \.rl-garage__unlock\) > \.rl-garage__name\s*\{\s*font-size:\s*var\(--t-head\);/);
+    expect(short).toMatch(/> \.rl-garage__plate\s*\{\s*max-height:\s*max\(0rem, calc\(100cqb - 17rem\)\);/);
+    expect(block('@container garage-bay (max-height: 20rem)')).toMatch(/> \.rl-garage__plate\s*\{\s*display:\s*none;/);
+    const wide = [...css.matchAll(/@media \(min-width: 1201px\)\s*\{\s*\.rl-garage__bay\s*\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(wide).toMatch(/container:\s*garage-bay \/ size;/);
+    // ...and never outside it: a stacked bay (1200 wide and under) sizes to its content.
+    const plain = [...css.matchAll(/(^|\})\s*\.rl-garage__bay\s*\{([^}]*)\}/g)].map((m) => m[2]).join(';');
+    expect(plain).toMatch(/container:\s*garage-bay \/ inline-size;/);
+  });
+
   it('shows no Buy control without an account, and none on an unpriced or open unit', () => {
     const host = mount({ units, ledger: {}, possibleStars: 78 });
     expect(host.querySelector('.rl-garage__buy')).toBeNull();
