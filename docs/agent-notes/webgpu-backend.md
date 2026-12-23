@@ -87,6 +87,13 @@ Caveats, each measured: the submit page called `snapshot()` before every reading
 
 The node ground draws terrain2 whole (soil, mottle, height-aware blend), so `rlUnportedTerms` on the ground names the wet term alone. The rules, and which of the rock and the soil wins, are in `terrain-rendering.md`, "terrain2". The decal twin divides by the ground's colour without the soil tone, exactly as the legacy decal does.
 
+Measured 23 Dec 2026 with `tools/src/perf/dry-soil-run.ts` (branch `e7acd6726` against dev `586b5549c`; M3 Pro, WebGPU and ANGLE on Metal, 1440x900 at DPR 2, preset high, by day, frozen before the first tick, music off; sheet `docs/art/sheets/gh3085-dry-soil-sheet.jpg` on branch `claude/gh1226-soil-sheet`):
+
+- **Places.** With the height-blend layers off, the patches overlap the legacy path's by 0.99 to 1.00 (intersection over union) on the desert maps and 0.92 on `wadi_halam_4`, where the 3D grass does not hide them. `umm_zeitoun`, highland and so without terrain2, changed on 0% of its pixels.
+- **Rock and hollow layers** keep their places: the rock's shape overlaps its own from before by 0.94 to 0.98. Its fine grain differs.
+- **Frame time**, node path after minus before, median of interleaved rounds, zoom 1 / 2.5: `milh_flats` -0.97 / -1.09 ms, `wadi_halam_4` -1.46 / -1.62, `deir_amun` -2.86 / -0.96, and `umm_zeitoun` as the control +0.01 / +0.04. Preset medium, `milh_flats`: +0.08 / +0.16. Why high got faster is not proven; the shader now skips taps that count for nothing.
+- Not measured: dusk, rain, and any GPU but this one.
+
 ## The 3D grass field: the sheet and the frame cost (GH-1167 S7/S8)
 
 Design `docs/superpowers/specs/2026-11-11-wadi-halam-3d-grass-design.md` (budget in 5.1, instruments in 5.2). The field is node-path only (`terrain/grass-field*.ts`, built from the node chunk, keyed on `TerrainTones.grassField`, which only the `green` theme sets).
