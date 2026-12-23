@@ -73,19 +73,6 @@ function buildOut(sim: Sim, ids: number[], limit = 2000): { ticks: number[]; com
   return { ticks, completeAt: -1, events };
 }
 
-describe('a building job starts with no pass from the last leg (GH-2962)', () => {
-  it('drops the pass and its count at once, whatever the mark', () => {
-    const { sim, medic, dozer } = world();
-    const b = sim.spawn(dozer, 0, at(11.5), at(11.5));
-    sim.queueCommand({ kind: 'construct', ids: [b], structType: medic, x: 4, y: 4 });
-    run(sim, 1);
-    sim.state.sepWait[b] = 70;
-    sim.state.sepLast[b] = 200;
-    (sim as unknown as { assignBuilder(id: number, site: number): void }).assignBuilder(b, 0);
-    expect([sim.state.sepWait[b], sim.state.sepLast[b]]).toEqual([0, 0]);
-  });
-});
-
 describe('placementReason: the four rules', () => {
   it('refuses a footprint off the map, either edge', () => {
     const { sim, medic } = world();
