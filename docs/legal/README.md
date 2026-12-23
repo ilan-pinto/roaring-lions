@@ -102,7 +102,7 @@ PR 1502 closed unmerged. Its work landed as Report player (GH-2911), the server'
 
 ## What changed on 23 Dec (proposal, with blood)
 
-GH-3103, the lead's ruling of 23 Dec 2026: blood on fallen and wounded soldiers of both sides, never on civilians, never missing limbs, a "Blood" setting that is on at first. **Nothing is built; the lead has not picked the strength or the red.** The age-rating draft carries it as a PLAN, marked "with blood": rows 0, 1.6, 1.7, 1.8, 1.9, a new section 9a (what it could mean for a rating, from memory and unchecked: the board sites are blocked where it was written) and section 10 item 10. The terms and privacy files are not touched.
+GH-3103, the lead's ruling of 23 Dec 2026: blood on fallen and wounded soldiers of both sides, never on civilians, never missing limbs, a "Blood" setting that is on at first. **One strength is picked (the mock's left column) and built on the branch `claude/gh3103-blood`; not yet merged, so nothing in the shipped game shows blood.** The age-rating draft carries it as a PLAN, marked "with blood": rows 0, 1.6, 1.7, 1.8, 1.9, a new section 9a (what it could mean for a rating, from memory and unchecked: the board sites are blocked where it was written) and section 10 item 10. The terms file is NOT touched, and its line 147 ("without blood or gore") must change when this ships. The privacy file is not touched.
 
 ## How to read the citations
 

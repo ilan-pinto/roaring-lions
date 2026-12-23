@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { RIGGED_UNIT_MESHES } from '../../packages/app/src/mesh-catalogue';
-import { bloodAllowed, type BloodStrength } from '../../packages/render/src/three/units/blood-gate';
+import { bloodAllowed } from '../../packages/render/src/three/units/blood-gate';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UNITS = path.join(HERE, '..', '..', 'data', 'units');
@@ -34,7 +34,6 @@ function walk(dir: string): string[] {
 
 const units: UnitFile[] = walk(UNITS).map((f) => JSON.parse(readFileSync(f, 'utf8')) as UnitFile);
 const byId = new Map(units.map((u) => [u.id, u]));
-const STRENGTHS: readonly BloodStrength[] = [0, 1, 2];
 const SIDES = [0, 1, 2, 3];
 
 /** A unit the data calls a civilian, or whose wound type is one (a wounded civilian is a civilian). */
@@ -53,13 +52,11 @@ describe('no civilian type can ever bleed', () => {
     expect(units.length).toBeGreaterThan(40);
   });
 
-  it('refuses every data-civilian on every side at every strength, whatever the catalogue says', () => {
+  it('refuses every data-civilian on every side with the setting on, whatever the catalogue says', () => {
     for (const id of civilianIds) {
-      for (const strength of STRENGTHS) {
-        for (const side of SIDES) {
-          // Through the catalogue's faction (what the renderer reads)...
-          expect(bloodAllowed(strength, factionInCatalogue(id), side), `${id} side ${side} strength ${strength}`).toBe(false);
-        }
+      for (const side of SIDES) {
+        // Through the catalogue's faction (what the renderer reads)...
+        expect(bloodAllowed(true, factionInCatalogue(id), side), `${id} side ${side}`).toBe(false);
       }
     }
   });
@@ -74,22 +71,22 @@ describe('no civilian type can ever bleed', () => {
     }
   });
 
-  it('is not vacuous the other way: every rigged soldier type bleeds on its own side at strength 1 and 2', () => {
+  it('is not vacuous the other way: every rigged soldier type bleeds on its own side with the setting on, and none with it off', () => {
     let soldiers = 0;
     for (const [id, entry] of Object.entries(RIGGED_UNIT_MESHES)) {
       if (civilianIds.has(id)) continue;
       soldiers += 1;
       const side = entry.faction === 'enemy' ? 1 : 0;
-      for (const strength of [1, 2] as const) expect(bloodAllowed(strength, entry.faction, side), `${id}`).toBe(true);
-      expect(bloodAllowed(0, entry.faction, side), `${id} off`).toBe(false);
+      expect(bloodAllowed(true, entry.faction, side), `${id}`).toBe(true);
+      expect(bloodAllowed(false, entry.faction, side), `${id} off`).toBe(false);
     }
     expect(soldiers).toBeGreaterThan(10);
   });
 
   it('side 2 never bleeds even for a soldier type, and an unknown faction is not a soldier', () => {
-    expect(bloodAllowed(2, 'kdf', 2)).toBe(false);
-    expect(bloodAllowed(2, 'enemy', 2)).toBe(false);
-    expect(bloodAllowed(2, undefined, 0)).toBe(false);
-    expect(bloodAllowed(2, 'civilian', 0)).toBe(false);
+    expect(bloodAllowed(true, 'kdf', 2)).toBe(false);
+    expect(bloodAllowed(true, 'enemy', 2)).toBe(false);
+    expect(bloodAllowed(true, undefined, 0)).toBe(false);
+    expect(bloodAllowed(true, 'civilian', 0)).toBe(false);
   });
 });

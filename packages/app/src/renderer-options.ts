@@ -27,6 +27,8 @@ import { TERRAIN_GROUND_TEXTURE, TERRAIN_SLOT_TEXTURES, TERRAIN_WEATHER, TERRAIN
 export interface RendererSettings {
   readonly colorVision: ColorVision;
   readonly quality: Quality;
+  /** GH-3103: the "Blood" setting, read at a mission's boot like `quality`. Absent is off (the menu scene has no deaths to draw it on). */
+  readonly blood?: boolean;
 }
 
 /**
@@ -40,6 +42,7 @@ export interface RendererSettings {
  */
 export function rendererOptionsFor(map: ParsedMap, s: RendererSettings, base: string): RendererOptions {
   return {
+    ...(s.blood === true ? { blood: true } : {}),
     background: paletteColor('shadow.1'),
     teamColors: paletteTeamColors(s.colorVision),
     hullColors: [paletteColor('olive.1'), paletteColor('dust.2'), paletteColor('limestone.1')],

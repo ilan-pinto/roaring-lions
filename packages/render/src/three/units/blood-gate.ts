@@ -9,14 +9,11 @@
  * Presentation only. Nothing here is read by the sim.
  */
 
-/** 0 = off, 1 = strong, 2 = stronger (the `&blood` flag; the setting is on/off and picks the default strength). */
-export type BloodStrength = 0 | 1 | 2;
-
 /** The mesh catalogue's faction names (`MeshFactionName`, `packages/app/src/mesh-catalogue.ts`). */
 export type BloodFaction = 'kdf' | 'enemy' | 'civilian';
 
-export function bloodAllowed(strength: BloodStrength, faction: string | undefined, side: number): boolean {
-  if (strength === 0) return false;
+export function bloodAllowed(enabled: boolean, faction: string | undefined, side: number): boolean {
+  if (!enabled) return false;
   if (side === 2) return false;
   return faction === 'kdf' || faction === 'enemy';
 }

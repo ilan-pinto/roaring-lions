@@ -1,0 +1,121 @@
+// GH-3103: the shader patch's anchors against three's own standard shader, the per-vertex part mask on a real THREE skeleton, and the
+// per-entity material cut (only the parts that can take blood get a clone). The roster-wide claims live in tools/src/blood_parts.test.ts.
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  BLOOD_PART_ATTRIBUTE,
+  BLOOD_USERDATA_KEY,
+  addBloodParts,
+  bloodRigOfRoot,
+  bloodTones,
+  bloodifyEntity,
+  patchBloodFragment,
+  patchBloodVertex,
+} from './blood';
+
+import { BLOOD_SEGMENT, UNIT_HOOK_SEGMENTS, UNIT_SEGMENTS_WITHOUT_NODE_TERM } from '../material-names';
+import { PROGRAM_KEY } from './blood';
+
+describe('the node census (GH-3103)', () => {
+  it('names the blood hook as a unit segment with no node term, equal to the legacy program key', () => {
+    expect(BLOOD_SEGMENT).toBe(PROGRAM_KEY);
+    expect(UNIT_HOOK_SEGMENTS.has(BLOOD_SEGMENT)).toBe(true);
+    expect(UNIT_SEGMENTS_WITHOUT_NODE_TERM.has(BLOOD_SEGMENT)).toBe(true);
+  });
+});
+
+describe('the shader patch', () => {
+  it('patches three\'s own standard shader (every chunk it anchors on exists) and a role-merged fragment with no map_fragment', () => {
+    const v = patchBloodVertex(THREE.ShaderLib.standard.vertexShader);
+    const f = patchBloodFragment(THREE.ShaderLib.standard.fragmentShader);
+    expect(v).toContain(`attribute float ${BLOOD_PART_ATTRIBUTE}`);
+    expect(v).toContain('vRlRest = position;');
+    expect(f).toContain('uBloodW[');
+    expect(f).toContain('metalnessFactor *= 1.0 - rlStainK;');
+    const merged = 'void main() {\n#include <color_fragment>\n#include <metalnessmap_fragment>\n}';
+    expect(patchBloodFragment(merged)).toContain('rlStainK');
+  });
+  it('a ROLE-MERGED material has no metalness chunk (role-merge.ts replaced it with a declaration): the stain rule goes after that declaration', () => {
+    // The shape the live unit materials have (seen in a browser: `rl-role-merge-v1|rl-sun-glint|rl-wounded-floor`), which threw before.
+    const decl = 'float metalnessFactor = mix( metalness, vRlLook.y, uRlSurfOn );';
+    const f = patchBloodFragment(`void main() {\n#include <color_fragment>\nfloat roughnessFactor = mix( roughness, vRlLook.x, uRlSurfOn );\n${decl}\n#include <emissivemap_fragment>\n}`);
+    expect(f.indexOf('metalnessFactor *= 1.0 - rlStainK;')).toBeGreaterThan(f.indexOf(decl));
+    expect(f.indexOf('roughnessFactor = mix(roughnessFactor, 0.72, rlStainK);')).toBeLessThan(f.indexOf('#include <emissivemap_fragment>'));
+  });
+  it('throws, rather than silently drawing nothing, when three drops a chunk', () => {
+    expect(() => patchBloodFragment('void main() {\n}')).toThrow(/color_fragment/);
+    expect(() => patchBloodFragment('void main() {\n#include <color_fragment>\n}')).toThrow(/neither/);
+  });
+});
+
+/** A one-figure rig: a hip-height pelvis, a spine above it, an arm and a weapon, four vertices each owned by one bone. */
+function figure(withTorso = true): THREE.Group {
+  const names = withTorso ? ['f0_pelvis', 'f0_spine', 'f0_upperarm_L', 'f0_weapon'] : ['f0_upperarm_L', 'f0_weapon'];
+  const bones = names.map((n, i) => {
+    const b = new THREE.Bone();
+    b.name = n;
+    b.position.set(0, 0.2 * i, 0);
+    return b;
+  });
+  const geometry = new THREE.BufferGeometry();
+  const nv = names.length;
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+  geometry.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(Array.from({ length: nv }, (_, v) => [v, 0, 0, 0]).flat()), 4));
+  geometry.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(Array.from({ length: nv }, () => [1, 0, 0, 0]).flat()), 4));
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+  const root = new THREE.Group();
+  bones.forEach((b) => root.add(b));
+  root.add(mesh);
+  mesh.bind(new THREE.Skeleton(bones));
+  return root;
+}
+
+describe('addBloodParts', () => {
+  it('marks a spine or pelvis vertex and leaves an arm or a weapon vertex at 0', () => {
+    const root = figure();
+    const rig = addBloodParts(root);
+    expect(rig?.figs).toHaveLength(1);
+    const mesh = root.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    expect([...(mesh.geometry.getAttribute(BLOOD_PART_ATTRIBUTE).array as Float32Array)]).toEqual([1, 1, 0, 0]);
+    expect(bloodRigOfRoot(root)).toBe(rig);
+  });
+  it('a rig with no spine and pelvis has nobody to bleed: no rig, no attribute', () => {
+    const root = figure(false);
+    expect(addBloodParts(root)).toBeNull();
+    const mesh = root.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    expect(mesh.geometry.getAttribute(BLOOD_PART_ATTRIBUTE)).toBeUndefined();
+  });
+  it('refuses to run after the skin arrays are released, rather than baking nothing', () => {
+    const root = figure();
+    const mesh = root.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    (mesh.geometry.getAttribute('skinIndex') as unknown as { array: unknown }).array = null;
+    expect(() => addBloodParts(root)).toThrow(/released/);
+  });
+});
+
+describe('bloodifyEntity', () => {
+  const tones = bloodTones({ fresh: '#8E1210', mid: '#5C0F0E', dry: '#4C2012' });
+  it('cuts a material only for a mesh that can take blood, once, and marks it', () => {
+    const root = figure();
+    const rig = addBloodParts(root);
+    if (rig === null) throw new Error('no rig');
+    const mesh = root.children.find((c) => (c as THREE.SkinnedMesh).isSkinnedMesh) as THREE.SkinnedMesh;
+    const shared = mesh.material;
+    expect(bloodifyEntity(root, rig, 7, false, 0, tones)).toBe(true);
+    expect(mesh.material).not.toBe(shared);
+    expect(mesh.userData[BLOOD_USERDATA_KEY]).toBe(true);
+    const cut = mesh.material;
+    expect(bloodifyEntity(root, rig, 7, false, 0, tones)).toBe(false);
+    expect(mesh.material).toBe(cut);
+  });
+  it('leaves a mesh with no part attribute (a weapon, a boot) on its shared material', () => {
+    const root = figure();
+    const rig = addBloodParts(root);
+    if (rig === null) throw new Error('no rig');
+    const weapon = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial());
+    root.add(weapon);
+    const before = weapon.material;
+    bloodifyEntity(root, rig, 7, false, 0, tones);
+    expect(weapon.material).toBe(before);
+  });
+});
