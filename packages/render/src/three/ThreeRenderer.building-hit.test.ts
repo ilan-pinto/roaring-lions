@@ -449,4 +449,59 @@ describe("a hit is drawn at its weapon's step (GH-3088): the tank round throws t
     expect(pieces(TANK, 't_warhead_round', 3)).toBe(20);
     expect(pieces(TANK, 't_warhead_round', 4)).toBe(40);
   });
+
+  it('a 30 mm hit the burst clock holds back still puffs at the face, and never holds back a warhead (one clock a step)', () => {
+    // One hull with both weapons, so the two rounds share a shooter and a house.
+    const both: UnitTypeJson = { ...AUTOCANNON, id: 't_both', weapons: [...AUTOCANNON.weapons!, ...TANK.weapons!] };
+    const { r, p, shooter: s, house } = world(both);
+    const puff = vi.spyOn(p, 'spawnFlatFx');
+    r.onEvents([fireAt(s, house, 'cannon_30', 5), hit(s, house, 5)]);
+    landBolts(r);
+    expect(puff.mock.calls.filter((c) => c[3] === 9 && c[4] === 12)).toHaveLength(0);
+    r.onEvents([fireAt(s, house, 'cannon_30', 7), hit(s, house, 7)]);
+    landBolts(r);
+    const faced = puff.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4 && c[3] === 9 && c[4] === 12);
+    expect(faced).toHaveLength(1);
+    expect(p.debris!.liveCount).toBe(2);
+    // The warhead step's own clock: a round one tick after the autocannon's burst, on the SAME house, still throws its 20.
+    const before = p.debris!.liveCount;
+    r.onEvents([fireAt(s, house, 't_warhead_round', 8), hit(s, house, 8)]);
+    landBolts(r);
+    expect(p.debris!.liveCount - before).toBe(20);
+    r.dispose();
+  });
+
+  it("a rifle hit's face puff is behind the fog gate, and only a shooter that fired at the building gets one", () => {
+    const hidden = world(RIFLES, { versus: true, viewerSide: 0 });
+    const puffH = vi.spyOn(hidden.p, 'spawnFlatFx');
+    hidden.r.onEvents([fireAt(hidden.shooter, hidden.house, 'rifles'), hit(hidden.shooter, hidden.house)]);
+    expect(puffH.mock.calls.filter((c) => c[3] === 9 && c[4] === 12 && Math.abs((c[0] as number) - 22.05) < 1e-4)).toHaveLength(0);
+    hidden.r.dispose();
+    // Another shooter that never fired at the building: its hit keeps the centre puff, however recently a rifle fired.
+    const stray = world(RIFLES);
+    const other = stray.sim.spawn(0, 1, fx.from(27.5), fx.from(22.5));
+    const puffS = vi.spyOn(stray.p, 'spawnFlatFx');
+    stray.r.onEvents([fireAt(stray.shooter, stray.house, 'rifles', 5), hit(other, stray.house, 6)]);
+    expect(centroidPuffs(puffS)).toBe(1);
+    expect(puffS.mock.calls.filter((c) => Math.abs((c[0] as number) - 22.05) < 1e-4)).toHaveLength(0);
+    stray.r.dispose();
+  });
+
+  it('a 30 mm chip also flies lower than a warhead\'s (the apex scales with the step, not only the count)', () => {
+    const rise = (type: UnitTypeJson, weaponId: string): number => {
+      const { r, p, shooter: s, house } = world(type);
+      const spawn = vi.spyOn(p.debris!, 'spawn');
+      r.onEvents([fireAt(s, house, weaponId), hit(s, house)]);
+      landBolts(r);
+      const plans = spawn.mock.calls.flatMap((c) => c[0] as unknown as { v0: number[] }[]);
+      r.dispose();
+      return Math.max(...plans.map((q) => q.v0[1]));
+    };
+    const warhead = rise(TANK, 't_warhead_round');
+    const cannon = rise(AUTOCANNON, 'cannon_30');
+    expect(warhead).toBeGreaterThan(0);
+    // Launch speed follows the apex, which the step scales by 0.2847; measured 0.339 with it, 0.635 without (the hashed
+    // spread differs between 2 pieces and 20, so the bound is loose on purpose).
+    expect(cannon / warhead).toBeLessThan(0.5);
+  });
 });
