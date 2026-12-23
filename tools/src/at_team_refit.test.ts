@@ -906,3 +906,71 @@ describe('at_team refit (h): the gunner sits at the sight', () => {
     expect(r.feet[0]).toBeGreaterThan(0.3);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// (i) The renderer's fire points (`rl_fire`, `fire-points.ts`): the round leaves the tube's mouth and the back-blast its
+// rear, where the launcher stands in `kneel` and `fire`; neither point is inside a man.
+// Falsified, run: every row is red on 802fde21d's bytes, which declare no `rl_fire` (the first expectation of each),
+// and a row moves the declared muzzle 30 mm and reads it over the limit. The first build that declared the points had
+// the two ends swapped (read along the launcher bone's +X, which is not the bore): both rows red, 1,196.6 mm off.
+// ---------------------------------------------------------------------------------------------------------------------
+const FIRE_POINT_MAX_M = 0.02;
+type FirePts = { muzzle?: V3; backblast?: V3 };
+function firePointRead(file: string, clip: string, shift: V3 = [0, 0, 0]): { declared: FirePts | undefined; muzzleOff: number; rearOff: number; inside: number; instants: number; span: number } {
+  const m = model(file);
+  const declared = ((m.glb.json as { scenes?: { extras?: { rl_fire?: FirePts } }[] }).scenes?.[0]?.extras ?? {}).rl_fire;
+  const out = { declared, muzzleOff: 0, rearOff: 0, inside: 0, instants: 0, span: 0 };
+  if (!declared?.muzzle || !declared.backblast) return out;
+  const muzzle = add(declared.muzzle, shift), rear = declared.backblast;
+  const can = m.verts.filter((v) => v.dom === 'at_fire_spike' && v.role === 'weapon');
+  const men = m.tris.filter((t) => t.every((i) => m.verts[i].role !== 'weapon' && bodyOfBoth(m.verts[i].dom)));
+  if (can.length < 100 || men.length < 5000) throw new Error(`${file}: ${can.length} canister vertices, ${men.length} body triangles`);
+  const { tracks, start, end } = readClip(m.glb, clip);
+  for (let s = 0; s < SAMPLES; s++) {
+    const t = start + ((end - start) * s) / (SAMPLES - 1);
+    const mats = computeSkinMats(m.skin, nodeWorlds(m.glb, tracks, t), m.ibm);
+    out.instants++;
+    const J = mats[m.jointOf('at_fire_spike')];
+    const o = xf(J, inL([0, 0, 0]));
+    const bore = sub(xf(J, inL([1, 0, 0])), o);
+    const pts = can.map((v) => skinned(v, mats));
+    const along = pts.map((q) => dot(sub(q, o), bore));
+    const lo = Math.min(...along), hi = Math.max(...along);
+    const ring = (e: number): V3 => {
+      const r = pts.filter((_, i) => Math.abs(along[i] - e) < 0.005);
+      if (r.length < 8) throw new Error(`${file}: ${r.length} vertices at an end of the canister`);
+      return mul(r.reduce((x, q) => add(x, q), [0, 0, 0] as V3), 1 / r.length);
+    };
+    out.span = hi - lo;
+    out.muzzleOff = Math.max(out.muzzleOff, len(sub(muzzle, ring(hi))));
+    out.rearOff = Math.max(out.rearOff, len(sub(rear, ring(lo))));
+    const flat: number[] = [];
+    for (const tr of men) for (const i of tr) flat.push(...skinned(m.verts[i], mats));
+    const soup = buildTriChunks(Float64Array.from(flat));
+    for (const q of [muzzle, rear]) if (windingInside(q[0], q[1], q[2], soup)) out.inside++;
+  }
+  return out;
+}
+
+describe('at_team refit (i): the round leaves the tube\'s mouth', () => {
+  for (const clip of SEATED) {
+    it(`${clip}: rl_fire.muzzle within ${FIRE_POINT_MAX_M * 1000} mm of the canister's front cap, rl_fire.backblast of its rear cap, neither inside a man`, () => {
+      const r = firePointRead(FILE, clip);
+      expect(r.declared?.muzzle, 'rl_fire.muzzle').toBeDefined();
+      expect(r.declared?.backblast, 'rl_fire.backblast').toBeDefined();
+      expect(r.instants).toBe(SAMPLES);
+      expect(r.span).toBeGreaterThan(CANISTER_LEN_M - 0.01);
+      expect(r.muzzleOff, `muzzle ${(r.muzzleOff * 1000).toFixed(1)} mm off`).toBeLessThanOrEqual(FIRE_POINT_MAX_M);
+      expect(r.rearOff, `backblast ${(r.rearOff * 1000).toFixed(1)} mm off`).toBeLessThanOrEqual(FIRE_POINT_MAX_M);
+      expect(r.inside).toBe(0);
+    });
+  }
+  it('a muzzle declared 30 mm off the cap reads over the limit', () => {
+    const r = firePointRead(FILE, 'fire', [0, 0.03, 0]);
+    expect(r.muzzleOff).toBeGreaterThan(FIRE_POINT_MAX_M);
+  });
+  it('the carried launcher is far from both points (they are the deployed launcher\'s)', () => {
+    const r = firePointRead(FILE, 'idle');
+    expect(r.muzzleOff).toBeGreaterThan(0.2);
+  });
+});

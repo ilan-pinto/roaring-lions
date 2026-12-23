@@ -1335,6 +1335,28 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   replace('fire', nodesKneel, fireTimes, firePoses);
   replace('kneelIn', tIn.nodes, tIn.times, tIn.poses);
   replace('kneelOut', tOut.nodes, tOut.times, tOut.poses);
+  // The renderer's fire points (`rl_fire`, `fire-points.ts`; metres, the file's frame), as the crew teams declare them:
+  // `muzzle` the centre of the canister's front cap and `backblast` the centre of its rear cap, where the launcher
+  // stands in `kneel` and `fire` (it does not move between them: the tripod carries it). Measured on the canister's
+  // own vertices, the end rings within 5 mm of each end along the bore.
+  {
+    const cache = new Map<Node, Xf>();
+    const world = (n: Node): Xf => rig.worldOf(n, kneelPoses[0], cache);
+    // (the bore lies along the gunner's heading; the launcher bone's own +X is not the bore: read along it, the two
+    // ends came out swapped, 1,197 mm off, and gate (i) said so)
+    const bore = qrot(own(kneelPoses[0], mG).r, [1, 0, 0]);
+    const pts = verts.filter((v) => v.joint === spikeB && v.role === 'weapon').map((v) => carry(rig, world, spikeB, v.p));
+    const along = pts.map((q) => dot(q, bore));
+    const lo = Math.min(...along), hi = Math.max(...along);
+    const ring = (e: number): V3 => {
+      const r = pts.filter((_, i) => Math.abs(along[i] - e) < 0.005);
+      if (r.length < 8) throw new Error(`${id}: only ${r.length} canister vertices at an end of the tube`);
+      return [0, 1, 2].map((k) => Math.round((r.reduce((x, q) => x + q[k], 0) / r.length) * 1e4) / 1e4) as V3;
+    };
+    const muzzle = ring(hi), backblast = ring(lo);
+    scene.setExtras({ ...((scene.getExtras() ?? {}) as Record<string, unknown>), rl_fire: { muzzle, backblast } });
+    lines.push(`at_team: rl_fire muzzle (${muzzle.map((x) => x.toFixed(3)).join(', ')}) at the tube's mouth, backblast (${backblast.map((x) => x.toFixed(3)).join(', ')}) at its rear, ${(hi - lo).toFixed(3)} m apart`);
+  }
   // every other clip (the fall and the corpses) keeps its bodies; the props get their keys, each at its rest: the launcher
   // on his shoulder with its legs folded, the glasses on the observer's chest (GH-2961 settles how a dropped weapon lies,
   // for every team at once; nothing is invented here)
