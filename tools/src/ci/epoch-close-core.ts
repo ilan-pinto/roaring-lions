@@ -133,6 +133,9 @@ export function parseLadder(log: string): Ladder | null {
   return { total: Number(m[1]), missions: Number(m[2]), perMission };
 }
 
+/** The one gate line the playtest prints without the word FAILED. */
+const MIN_WIN_FLOOR = /^min_win_seconds: \S+ floor \d+ s is above a quarter of the fastest win/;
+
 export interface PlaytestVerdict { readonly derived: string[]; readonly gates: string[] }
 
 /** Sort the playtest's `FAILED` lines. A line marked `report-only` is a recorded drift, not a gate. The three that merely restate the
@@ -143,6 +146,12 @@ export function classifyPlaytest(log: string, ladder: Ladder): PlaytestVerdict {
   const derived: string[] = [];
   const gates: string[] = [];
   for (const line of log.replace(ANSI, '').split('\n')) {
+    // A gate that prints no FAILED: the min_win_seconds floor over a quarter of the fastest win (found on the GH-3008 extended sum,
+    // where the log's exit was 1 and every FAILED line was the stale ladder).
+    if (MIN_WIN_FLOOR.test(line)) {
+      gates.push(line.trim());
+      continue;
+    }
     if (!/FAILED/.test(line) || /report-only/.test(line)) continue;
     const l = line.trim();
     const d = /^(?:credit ladder|credits): FAILED \S+ (?:campaign \d[^,]*expected \d+, got (\d+)|expected \d+, got (\d+))/.exec(l);
@@ -159,7 +168,7 @@ export function logExitStatus(log: string): number {
   const text = log.replace(ANSI, '');
   const last = /^exit (\d+)\s*$/m.exec(text.trimEnd().split('\n').slice(-1)[0]);
   if (last !== null) return Number(last[1]);
-  return text.split('\n').some((l) => /FAILED/.test(l) && !/report-only/.test(l)) ? 1 : 0;
+  return text.split('\n').some((l) => (/FAILED/.test(l) && !/report-only/.test(l)) || MIN_WIN_FLOOR.test(l)) ? 1 : 0;
 }
 
 /** The refusal: a playtest that did not exit 0 for a reason other than a stale ladder constant. */

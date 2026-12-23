@@ -218,6 +218,16 @@ describe('the real Io', () => {
   });
 });
 
+describe('a gate that prints no FAILED', () => {
+  it('the min_win_seconds floor line is a gate, and makes a file log exit 1 (found on a real log whose only FAILED lines were the stale ladder)', () => {
+    const line = 'min_win_seconds: wadi_halam_5_depot floor 77 s is above a quarter of the fastest win (302 s)';
+    const log = `credit ladder: 150 over 2 missions\n${line}\ncredit ladder: FAILED — expected 100, got 150\n`;
+    expect(classifyPlaytest(log, parseLadder(log)!).gates).toEqual([line]);
+    expect(logExitStatus(`${line}\n`)).toBe(1);
+    expect(logExitStatus('min_win_seconds: 48 of 48 floors at or below a quarter of the fastest win over 30 seeds\n')).toBe(0);
+  });
+});
+
 describe('arguments', () => {
   it('needs a history line, and refuses unknown options', () => {
     expect(typeof parseArgs([])).toBe('string');
