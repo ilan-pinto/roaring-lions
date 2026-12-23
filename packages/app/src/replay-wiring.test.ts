@@ -40,7 +40,7 @@ describe('the replay viewer\'s edit points', () => {
     expect(main).toMatch(/vk !== null && versusRoom && !spectating && netConfig !== null \? new vk\.LiveRecording\(/);
     // GH-2104: a mission's own recording takes the same slot when there is no room's (`mission-replay-wiring.test.ts`).
     expect(main).toMatch(/\.\.\.\(recording !== null \? \{ beforeFrame: recording\.beforeFrame \} : missionRec !== null \? \{ beforeFrame: missionRec\.beforeFrame \} : \{\}\),/);
-    expect(main).toMatch(/const kept = recording !== null && netConfig !== null \? recording\.finish\(sim, result, netConfig\) : null;/);
+    expect(main).toMatch(/const kept = recording !== null && netConfig !== null \? recording\.finish\(sim, result, netConfig, versusWorld\?\.runtime \?\? null\) : null;/);
     // Finished BEFORE the panel, so the button the panel draws is only drawn for a replay that was kept.
     expect(main.indexOf('recording.finish(sim, result, netConfig)')).toBeLessThan(main.indexOf('netEnd = rk().showNetEnd('));
     expect(main).toMatch(/\.\.\.\(kept !== null \? \{ replay: \(\) => req\.navigate\(routes\.replay\(\)\) \} : \{\}\),/);

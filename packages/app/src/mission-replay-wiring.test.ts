@@ -127,7 +127,7 @@ describe('a replay does nothing to the player\'s world', () => {
 
 describe('a finished mission is recorded where the sim runs it, and offered after the report', () => {
   it('the recording is made once the mission has started, from its own start descriptor, the seed and this build, over the live sim', () => {
-    expect(main).toMatch(/missionRec = new sk\.MissionRecording\(\{ build: `\$\{__APP_BUILD__\}\+\$\{__APP_COMMIT__\}`, missionId: resolvedMission\.id, seed: SIM_SEED, start: startInputs, sim \}\);/);
+    expect(main).toMatch(/missionRec = new sk\.MissionRecording\(\{ build: `\$\{__APP_BUILD__\}\+\$\{__APP_COMMIT__\}`, missionId: resolvedMission\.id, seed: SIM_SEED, start: startInputs, sim, runtime \}\);/);
   });
   it('the frame loop gives it the frame it is about to run, and the frame it has run', () => {
     expect(main).toMatch(/\.\.\.\(recording !== null \? \{ beforeFrame: recording\.beforeFrame \} : missionRec !== null \? \{ beforeFrame: missionRec\.beforeFrame \} : \{\}\),/);
@@ -159,7 +159,7 @@ describe('the viewer route boots a mission through the mission\'s own boot', () 
     expect(main).toMatch(/const cap = replay\?\.capTicks \?\? spectate\?\.capTicks;/);
     expect(main).toMatch(/if \(replay !== undefined && sim\.tickCount >= replay\.capTicks\) endReplay\(\);/);
     expect(main).toMatch(/const endReplay = \(\): void => \{\s*if \(netEnd !== null \|\| replay === undefined\) return;\s*netEnd = \(\): void => \{\};\s*replay\.hooks\.onEnd\(\);/);
-    expect(main).toMatch(/replay\?\.hooks\.onReady\(\{ read: \(\) => \(\{ tick: sim\.tickCount \}\), digest: \(\) => \(\{ tick: sim\.tickCount, hash: sim\.hash\(\) \}\) \}\);/);
+    expect(main).toMatch(/replay\?\.hooks\.onReady\(\{ read: \(\) => \(\{ tick: sim\.tickCount \}\), digest: \(\) => \(\{ tick: sim\.tickCount, hash: sim\.hash\(\), \.\.\.\(runtime === null \? \{\} : \{ economy: runtime\.economyHash\(\) \}\) \}\) \}\);/);
   });
 });
 
