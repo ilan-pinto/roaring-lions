@@ -108,6 +108,49 @@ describe('the ground', () => {
     return null;
   }
 
+  /** The tiles a flow-field walk from `from` to `to` visits (the walk `steps` counts). */
+  function route(from: readonly [number, number], to: readonly [number, number]): [number, number][] {
+    const map = parseMap(mapJson);
+    const sim = new Sim({ seed: 11, width: map.width, height: map.height, capacity: 16 });
+    applyTerrain(map, sim);
+    const field = new FlowField(map.width, map.height);
+    field.compute(sim.blocked, sim.elevation, to[0], to[1]);
+    let [x, y] = [Math.floor(from[0]), Math.floor(from[1])];
+    const out: [number, number][] = [[x, y]];
+    for (let n = 0; n <= map.width * map.height && !(x === to[0] && y === to[1]); n++) {
+      const d = field.dirs[y * map.width + x];
+      if (d === undefined || d === DIR_NONE) break;
+      x += DIR_DX[d] ?? 0;
+      y += DIR_DY[d] ?? 0;
+      out.push([x, y]);
+    }
+    return out;
+  }
+
+  // GH-7 S6 (the lead's D11): no explosive device on the civilians' flight. Every leg -- home to muster, muster to the
+  // collection point, and the two groups with no muster straight to it -- stays more than twice the splash (1.6 tiles)
+  // from every device, tile centre to tile centre, so a family can never walk onto one or stand in its blast.
+  it('no device lies within 3.2 tiles of any civilian leg', () => {
+    const devices = (m as unknown as { devices: { at: [number, number] }[] }).devices;
+    expect(devices.length).toBeGreaterThan(0);
+    const legs: [readonly [number, number], readonly [number, number]][] = [];
+    for (const g of m.civilians.groups) {
+      const home = g.at as [number, number];
+      if (g.group !== undefined && g.group in RESIDENTS) {
+        legs.push([home, musterOf(g.group)], [musterOf(g.group), refuge]);
+      } else {
+        legs.push([home, refuge]);
+      }
+    }
+    let nearest = Infinity;
+    for (const [from, to] of legs) {
+      for (const [x, y] of route(from, to)) {
+        for (const dv of devices) nearest = Math.min(nearest, Math.hypot(x - dv.at[0], y - dv.at[1]));
+      }
+    }
+    expect(nearest).toBeGreaterThan(3.2);
+  });
+
   it('no muster stands in the collection zone, and each is on passable ground', () => {
     const map = parseMap(mapJson);
     const sim = new Sim({ seed: 11, width: map.width, height: map.height, capacity: 16 });

@@ -52,6 +52,21 @@ describe('RagdollSystem.claim: the figure cap', () => {
     sys.dispose();
   }, 60_000);
 
+  it('counts the men a depleted squad still draws, not the ones hidden by a node above their bones (GH-2960)', async () => {
+    const sys = await ready(3);
+    const d = death(1, 3);
+    for (const b of [...d.entity.root.children].slice(1)) {
+      const node = new THREE.Group();
+      node.scale.setScalar(0);
+      d.entity.root.add(node);
+      node.add(b);
+    }
+    expect(sys.claim(d)).toBe(true);
+    expect(sys.figuresInUse).toBe(1);
+    expect(sys.claim(death(2, 2))).toBe(true); // 1 + 2 fit under 3
+    sys.dispose();
+  }, 60_000);
+
   it('refuses an entity with no live figure, and a cap of 0 takes nothing (and never loads)', async () => {
     const sys = await ready(2);
     expect(sys.claim(death(1, 0))).toBe(false);

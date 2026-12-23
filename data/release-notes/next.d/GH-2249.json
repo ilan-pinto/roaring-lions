@@ -1,8 +1,7 @@
 {
   "units": [],
   "rules": [
-    "You can block a signed-in player from the chat. The block is kept in this browser and holds in every later room.",
-    "In a public match you can also report a player from the chat, with the room's last messages. A report you send mutes them for the rest of the room."
+    "You can block a signed-in player from the chat. The block is kept in this browser and holds in every later room."
   ],
   "fixes": []
 }

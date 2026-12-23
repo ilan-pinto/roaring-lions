@@ -4,10 +4,12 @@
 // data/doctrines and data/versus; tools/src/officers_staged.test.ts runs them over the staged officers in
 // docs/campaign/heroes/staged, which is the only place an officer exists until the types land (plan slice S9).
 //
-// Rules (design 2026-09-30 §1.3-1.4, numbered as there):
+// Rules (design 2026-09-30 §1.3-1.4, numbered as there; 4 and 5, plan slice S7, read a mission):
 //   1. an officer carries an EARNED unlock field (after_mission, stars_min or roe_rating_min) AND a price;
 //   2. an officer is KDF;
 //   3. an officer id is named in no mission, doctrine menu or versus rules file (he comes only through a slot);
+//   4. a breach or a recon mission has no officer slot;
+//   5. `officer_at` is a marker of the mission's map, on a mission that has a slot;
 //   plus: every `orders` key is in `abilities`, and every officer order kind in `abilities` has an `orders` entry;
 //   `service` steps strictly increase in `missions` and patch only paths the unit has; the ratio fields sit in 1-1.5;
 //   and the officer-only blocks and fields are refused on any unit without an `officer` block, whose aura must keep
@@ -118,6 +120,48 @@ export function officerNamedFailures(doc, officerIds, file) {
     }
   };
   walk(doc, '');
+  return out;
+}
+
+/** Rule 4's phases. A breach is held against the clock, and a free suppression aura on a still perimeter is what the passive
+ *  control exists to catch; recon runs on drones and scouts, where an officer is inert or a spotter shortcut (design §3.1). */
+const NO_OFFICER_PHASES = ['breach', 'recon'];
+
+/** Ground a hull cannot stand on, besides a building's symbol: the ridge, and the boulder, ditch and marsh walls. */
+const VEHICLE_SHUT = ['^', 'b', 'd', '~'];
+
+/**
+ * Rules 4 and 5: a mission's officer slot. `map` is its map, `structureSyms` the set of building symbols. Where he starts is
+ * `officer_at`, else the first `starting_force` placement, and the ground there must take a HULL: Ronen may fill any slot,
+ * and `start()` refuses a placement on shut ground at boot, for him alone.
+ */
+export function officerSlotFailures(mission, map, structureSyms, file) {
+  const out = [];
+  const slots = mission?.officer_slots ?? 0;
+  const markers = map?.markers ?? {};
+  if (slots > 0 && NO_OFFICER_PHASES.includes(mission.phase)) {
+    out.push(`${file}: officer_slots ${slots} in a ${mission.phase} mission -- a breach or a recon has no officer slot (rule 4)`);
+  }
+  if (mission?.officer_at !== undefined) {
+    if (markers[mission.officer_at] === undefined) out.push(`${file}: officer_at "${mission.officer_at}" is not a marker on "${mission.map?.file}" (rule 5)`);
+    if (slots === 0) out.push(`${file}: officer_at with no officer slot (officer_slots is ${slots}): nobody would start there (rule 5)`);
+  }
+  if (slots > 0) {
+    const first = mission.starting_force?.[0];
+    const name = mission.officer_at ?? first?.marker;
+    const pos = name !== undefined ? markers[name] : first?.at;
+    const where = name !== undefined ? `marker "${name}"` : `the first starting placement`;
+    if (first === undefined && name === undefined) {
+      out.push(`${file}: an officer slot with no officer_at and no starting force: he has nowhere to start (rule 5)`);
+    } else if (pos !== undefined) {
+      const [x, y] = pos.map(Math.floor);
+      const sym = map.rows?.[y]?.[x];
+      const built = (mission.structures ?? []).some(({ at, size = [2, 2] }) => at && x >= at[0] && x < at[0] + size[0] && y >= at[1] && y < at[1] + size[1]);
+      if (sym === undefined || VEHICLE_SHUT.includes(sym) || structureSyms.has(sym) || built) {
+        out.push(`${file}: the officer starts at ${where} (${x},${y}), ground a hull cannot stand on${built ? ' (a mission structure)' : ` ("${sym}")`} (rule 5)`);
+      }
+    }
+  }
   return out;
 }
 

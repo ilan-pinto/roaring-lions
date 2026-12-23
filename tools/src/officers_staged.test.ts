@@ -16,15 +16,16 @@ import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 // @ts-expect-error -- a plain .mjs module with no type declarations
-import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerUnitFailures } from '../validate_officers.mjs';
+import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from '../validate_officers.mjs';
 
 type Rules = {
   officerUnitFailures: (u: unknown, file: string) => string[];
   officerNamedFailures: (doc: unknown, ids: ReadonlySet<string> | readonly string[], file: string) => string[];
+  officerSlotFailures: (mission: unknown, map: unknown, structureSyms: ReadonlySet<string>, file: string) => string[];
   officerIdsOf: (docs: readonly unknown[]) => Set<string>;
   assaultOrderOwnerFailures: (files: readonly { file: string; doc: unknown }[]) => string[];
 };
-const rules = { officerUnitFailures, officerNamedFailures, officerIdsOf, assaultOrderOwnerFailures } as Rules;
+const rules = { officerUnitFailures, officerNamedFailures, officerSlotFailures, officerIdsOf, assaultOrderOwnerFailures } as Rules;
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const STAGED = join(ROOT, 'docs', 'campaign', 'heroes', 'staged');
@@ -243,6 +244,45 @@ describe('the officer rules refuse what they must (tools/validate_officers.mjs)'
       'm.json: names the officer "officer_infantry" at enemy.waves[0].units[0].unit -- an officer comes only through a mission\'s officer slot (rule 3)',
     ]);
     expect(rules.officerNamedFailures({ starting_force: [{ unit: 'inf_squad' }] }, new Set(IDS), 'm.json')).toEqual([]);
+  });
+
+  it('rule 4: a breach or a recon mission with an officer slot is refused; the other phases, and an empty slot, are not', () => {
+    const slot = (phase: string, officer_slots?: number): string[] => rules.officerSlotFailures({ phase, officer_slots, starting_force: [{ at: [0, 0] }] }, { rows: ['.'] }, new Set(), 'm.json');
+    for (const phase of ['breach', 'recon']) {
+      expect(slot(phase, 1), phase).toEqual([`m.json: officer_slots 1 in a ${phase} mission -- a breach or a recon has no officer slot (rule 4)`]);
+      expect([...slot(phase, 0), ...slot(phase)], phase).toEqual([]);
+    }
+    for (const phase of ['foothold', 'buildup', 'clearance', 'subterranean']) expect(slot(phase, 1), phase).toEqual([]);
+  });
+
+  it('rule 5: an `officer_at` that is no marker of the map, or on a mission with no slot, is refused', () => {
+    const at = (officer_at: string, officer_slots?: number): string[] =>
+      rules.officerSlotFailures({ phase: 'foothold', officer_slots, officer_at, map: { file: 'a_map' } }, { rows: ['.'], markers: { command_post: [0, 0] } }, new Set(), 'm.json');
+    expect(at('command_post', 1)).toEqual([]);
+    expect(at('comand_post', 1)).toEqual(['m.json: officer_at "comand_post" is not a marker on "a_map" (rule 5)']);
+    expect(at('command_post')).toEqual(['m.json: officer_at with no officer slot (officer_slots is 0): nobody would start there (rule 5)']);
+  });
+
+  it('rule 5: he starts on ground a hull can stand on, whether a marker or the first placement says where', () => {
+    const map = { rows: ['.1^bd~#.'], markers: Object.fromEntries([...'01234567'].map((x) => [`m${x}`, [Number(x), 0]])) };
+    const shut = (mission: object): boolean => rules.officerSlotFailures({ phase: 'foothold', officer_slots: 1, ...mission }, map, new Set(['#']), 'm.json').join('\n').includes('ground a hull cannot stand on');
+    const want = [false, false, true, true, true, true, true, false];
+    expect(want.map((_, x) => shut({ officer_at: `m${x}` }))).toEqual(want);
+    expect(want.map((_, x) => shut({ starting_force: [{ marker: `m${x}` }] }))).toEqual(want);
+    expect(want.map((_, x) => shut({ starting_force: [{ at: [x + 0.5, 0.5] }] }))).toEqual(want);
+    expect(shut({ officer_at: 'm0', structures: [{ at: [0, 0] }] })).toBe(true);
+    expect(shut({ officer_at: 'm1', structures: [{ at: [0, 0] }] }), 'no size is 2 x 2, as the runtime raises it').toBe(true);
+    expect(shut({ officer_at: 'm1', structures: [{ at: [0, 0], size: [1, 1] }] })).toBe(false);
+    expect(rules.officerSlotFailures({ phase: 'foothold', officer_slots: 1 }, map, new Set(), 'm.json')).toEqual([
+      'm.json: an officer slot with no officer_at and no starting force: he has nowhere to start (rule 5)',
+    ]);
+    expect(rules.officerSlotFailures({ phase: 'foothold', starting_force: [{ at: [2, 0] }] }, map, new Set(), 'm.json'), 'no slot, no rule').toEqual([]);
+  });
+
+  it('the mission schema takes 0 or 1 officer slots and no other number', () => {
+    const props = (JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', 'mission.schema.json'), 'utf8')) as { properties: Record<string, object> }).properties;
+    const slots = ajv.compile(props.officer_slots);
+    expect([0, 1, 2, -1, 0.5, '1'].map((n) => slots(n))).toEqual([true, true, false, false, false, false]);
   });
 
   it('an orders key outside abilities, and an order ability with no orders entry, are refused', () => {

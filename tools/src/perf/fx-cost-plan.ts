@@ -101,6 +101,61 @@ export function wetConfigList(probes: readonly string[] = [], only: readonly str
 }
 
 // ---------------------------------------------------------------------------
+// GH-829's layer rows, and the sun glint (GH-2954)
+// ---------------------------------------------------------------------------
+
+/** The single-map breakdown's layer rows: [row name, debug layer hidden for it]. */
+export const BREAKDOWN_LAYERS: readonly (readonly [string, string])[] = [
+  ['units', 'units'],
+  ['buildings', 'buildings'],
+  ['decals', 'decals'],
+  ['scatter', 'scatter'],
+  ['decor', 'decor'],
+  ['props', 'props'],
+  ['overlays', 'overlays'],
+  ['ground-albedo', 'ground-albedo'],
+  ['macro', 'macro'],
+  ['roads', 'roads'],
+  ['haze', 'haze'],
+  ['glint', 'glint'],
+];
+
+/**
+ * Hiding the `glint` layer writes 0 into the lobe's gain uniform. Every glint program still computes the lobe, so
+ * `baseline - glint` cannot see what the lobe costs (the `wet-all` against `wet-program` trap above). This edit,
+ * made to the compiled fragment shader of each glint material on the live page, hands `RE_Direct` back to three's
+ * own function: the lobe is then dead code and the compiler drops it. `--glint-pairs` times both.
+ */
+export const GLINT_PROGRAM_EDIT: readonly [string, string] = ['#define RE_Direct RE_Direct_Glint', '#define RE_Direct RE_Direct_Physical'];
+
+/**
+ * `--glint-pairs`' arms, each against the baseline. `null` is the baseline against itself: the noise floor.
+ * `glint-same` recompiles the glint materials with the SAME shader under a new cache key: what swapping a program
+ * costs by itself, which `glint-program` must be read against.
+ */
+export const GLINT_ARMS = ['null', 'glint', 'glint-program', 'glint-same'] as const;
+
+/** The paired differences of one arm: nearest-rank quartiles, and the mean with its 95% half-width. */
+export function pairStats(diffs: readonly number[]): { readonly q1: number; readonly median: number; readonly q3: number; readonly mean: number; readonly half: number; readonly n: number } {
+  const n = diffs.length;
+  const mean = diffs.reduce((a, b) => a + b, 0) / n;
+  const variance = diffs.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, n - 1);
+  return { q1: quantileOf(diffs, 0.25), median: medianOf(diffs), q3: quantileOf(diffs, 0.75), mean, half: 1.96 * Math.sqrt(variance / n), n };
+}
+
+/** The sun-glint design's estimate for the lobe (section 6), ms a frame. */
+export const GLINT_ESTIMATE_MS = 0.05;
+
+/** The rule, fixed before a run: a call needs the whole 95% interval on one side of the estimate, and every control
+ *  arm's interval to include 0. Anything else is "not resolved", never a number read off a median. */
+export function glintVerdict(cost: { readonly mean: number; readonly half: number }, controls: readonly { readonly mean: number; readonly half: number }[]): string {
+  if (controls.some((c) => Math.abs(c.mean) > c.half)) return 'not resolved: a control arm reads nonzero';
+  if (cost.mean + cost.half < GLINT_ESTIMATE_MS) return `under ${GLINT_ESTIMATE_MS} ms`;
+  if (cost.mean - cost.half > GLINT_ESTIMATE_MS) return `over ${GLINT_ESTIMATE_MS} ms`;
+  return `not resolved against ${GLINT_ESTIMATE_MS} ms`;
+}
+
+// ---------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------
 
@@ -132,6 +187,8 @@ export interface CostArgs {
   /** `--pairs=<blocks>x<frames>`: time every config as ABBA blocks against the baseline, in one
    *  cell (see `runWet`); null is the P4 design (a config per cell, differences of medians). */
   readonly pairs: { readonly blocks: number; readonly frames: number } | null;
+  /** `--glint-pairs=<blocks>x<frames>` (single map): the sun glint's ABBA blocks in place of the config table. */
+  readonly glintPairs: { readonly blocks: number; readonly frames: number } | null;
   /** `--configs=`: the built-in wet configs to time (a subset of `WET_CONFIG_NAMES`); null is all. */
   readonly configs: readonly string[] | null;
   /** `--probes=`: names in `PROGRAM_PROBES` / `RAIN_PROBES`, wet mode only. */
@@ -267,6 +324,15 @@ export function parseCostArgs(argv: readonly string[]): CostArgs {
     if (m === null || Number(m[1]) < 2 || Number(m[2]) < 1) throw new Error(`fx-cost: --pairs wants <blocks>x<frames> (blocks >= 2), got "${rawPairs}"`);
     pairs = { blocks: Number(m[1]), frames: Number(m[2]) };
   }
+  const rawGlint = flag(argv, 'glint-pairs');
+  let glintPairs: { blocks: number; frames: number } | null = null;
+  if (rawGlint !== undefined) {
+    const m = /^(\d+)x(\d+)$/.exec(rawGlint);
+    if (!breakdown) throw new Error('fx-cost: --glint-pairs is a --breakdown option');
+    if (wet) throw new Error('fx-cost: --glint-pairs takes --map, not --maps');
+    if (m === null || Number(m[1]) < 2 || Number(m[2]) < 1) throw new Error(`fx-cost: --glint-pairs wants <blocks>x<frames> (blocks >= 2), got "${rawGlint}"`);
+    glintPairs = { blocks: Number(m[1]), frames: Number(m[2]) };
+  }
   const rawConfigs = flag(argv, 'configs');
   const configs = rawConfigs === undefined ? null : rawConfigs.split(',').map((c) => c.trim()).filter((c) => c !== '');
   if (configs !== null) {
@@ -287,6 +353,7 @@ export function parseCostArgs(argv: readonly string[]): CostArgs {
     maps,
     configs,
     pairs,
+    glintPairs,
     probes,
     dpr: rawDpr === undefined ? 2 : positiveNumber('dpr', rawDpr),
     rounds: rawRounds === undefined ? (wet ? WET_ROUNDS : LEGACY_ROUNDS) : positiveInt('rounds', rawRounds),

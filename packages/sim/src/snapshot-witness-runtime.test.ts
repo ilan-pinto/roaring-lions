@@ -7,6 +7,7 @@ import {
   ABDUCT_WORLD,
   ECONOMY_WORLD,
   FORWARD_WORLD,
+  PRIORITY_WORLD,
   VERSUS_WORKS_WORLD,
   RELIEF_WORLD,
   SINK_WINDOW_WORLD,
@@ -144,6 +145,7 @@ const POISON_CUTS: readonly { spec: RuntimeWorldSpec; Ts: readonly number[] }[] 
   { spec: FORWARD_WORLD, Ts: [20, 100, 136, 300] },
   { spec: VERSUS_WORKS_WORLD, Ts: [3, 100, 150, 200, 330] },
   { spec: ABDUCT_WORLD, Ts: [3, 60, 80, 610] },
+  { spec: PRIORITY_WORLD, Ts: [3, 40, 600, 1230] },
 ];
 
 /** The value of a scratch unit (`MissionRuntime.<row>` or `RowSet.<row>` inside a state record) in a runtime. */
@@ -248,6 +250,7 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
       [FORWARD_WORLD, 300],
       [VERSUS_WORKS_WORLD, 200],
       [ABDUCT_WORLD, 60],
+      [PRIORITY_WORLD, 40],
     ] as const) {
       const w = spec.hooks.build();
       for (let t = 0; t < T; t++) {
@@ -277,8 +280,9 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
     );
     // 95 + ObjectiveState.completeTick (GH-976 P2) + MissionRuntime.appendedAnchors (GH-277 forward camp) + the four side-1 works
     // rows of a works-only runtime (versus field works: worksOfferList1, worksPending1, worksSites1, appendedAnchors1) + E8's
-    // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries.
-    expect(seen.size, 'state rows poisoned').toBe(102);
+    // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries
+    // + officers S6's priorityCalls and priorityReadyTick (GH-298), `when: 'officer'` rows the priority-call world alone fills.
+    expect(seen.size, 'state rows poisoned').toBe(104);
   }, 60_000);
 
   it('a mid-run runtime changes at every top-level state row that has a value, in some cut of some world', () => {
@@ -447,6 +451,17 @@ describe('runtime self-checks that must stay red', () => {
     });
     // `digest()` folds an abduct trigger's word, so the runtime digest in the hash sees it.
     expect(v.hashDivergedAt, 'the pacing word is hashed').not.toBeNull();
+  }, 60_000);
+
+  it('the priority call\'s cooldown forgotten (priority-call world: called on tick 5, cut at 1190, called again on 1205)', () => {
+    const v = selfCheck('priority cooldown reset', PRIORITY_WORLD, 1190, (b) => {
+      const rt = props(b.runtime);
+      const before = rt.priorityReadyTick;
+      rt.priorityReadyTick = 0;
+      return before === 1205;
+    });
+    // `digest()` folds both words once a call was made, so the runtime digest in the hash sees it.
+    expect(v.hashDivergedAt, 'the cooldown is hashed').not.toBeNull();
   }, 60_000);
 
   it('one production line\'s queue emptied (sink world: three builds queued at tick 3)', () => {

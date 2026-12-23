@@ -312,11 +312,11 @@ describe('a barrage and the mission\'s Conduct (ROE)', () => {
 });
 
 describe('the table', () => {
-  it('has the three profiles at the indices the constants name', () => {
-    expect(FIRE_SUPPORT.length).toBe(3);
+  it('has the four profiles at the indices the constants name', () => {
+    expect(FIRE_SUPPORT.length).toBe(4); // + the priority call (GH-298 S6; its row is pinned in officer-fires.test.ts)
     expect([FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_SMOKE_SCREEN]).toEqual([0, 1, 2]);
-    expect(FIRE_SUPPORT.map((p) => p.payload)).toEqual(['he', 'he', 'smoke']);
-    expect(FIRE_SUPPORT.map((p) => p.rounds)).toEqual([1, 6, 3]);
+    expect(FIRE_SUPPORT.map((p) => p.payload)).toEqual(['he', 'he', 'smoke', 'he']);
+    expect(FIRE_SUPPORT.map((p) => p.rounds)).toEqual([1, 6, 3, 1]);
   });
 });
 

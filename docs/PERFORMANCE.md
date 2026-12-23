@@ -3450,6 +3450,96 @@ Whole frame, `ein_qasab` against `wadi_halam_basin` (baseline medians, ms, ein v
 `_coord/wet-theme/p4/cost/run4-final.txt` (with `uptime-run4-before.txt`, `uptime-run4-after.txt`). The earlier tables
 above are kept; their loaded readings of `medium` (inside budget) did not reproduce on the quiet machine.
 
+## What the staged redos spend their extra centre-view time on (GH-2956, part of GH-974, 22 Dec 2026)
+
+M10 (GH-2247) read all three staged redos 0.5 to 0.7 ms over `milh_flats` at the centre. This splits that delta by layer. Report only: the three staged
+`map.json` files were copied over `data/maps/` in a worktree for the run and copied back after; no map, rules, renderer or tuning change is committed.
+
+**Conditions.** ANGLE Metal on an Apple M3 Pro, 1440x900 at DPR 2, one browser, own dev server, music off, sim frozen at the sandbox boot (tick 25 to 30,
+30 entities), 12 rounds of 20 synced frames, each cell one span (the timer steps 0.1 ms), 1-minute load 2.9 to 4.5. Camera on each map's `centre` marker.
+Calls and triangles match M10's redo rows (Rujm 150 calls and 1,468k against its 1,474k, Milh 117 and 1,521k against 1,517k, Tarfan 129 and 1,510k against
+1,513k; control 115 calls), so the staged maps were what drew.
+
+**Method.** Per round and map: the baseline, each layer, the baseline again (the null). The shadow part is the baseline with the shadow map frozen; every
+other geometry layer is hidden with the map frozen, so casting is counted once. A part is (redo's saving) minus (control's saving) in the same round.
+Hiding `backdrop`, which none of these maps draws, reads as an instrument fault, as it should.
+
+ms, mean and 95% half-width; "other layers" is the range of the means of ground, scatter, decor, props, overlays, decals, AO and post:
+
+| Redo | preset | zoom | total over control | structures | shadow casting | other layers | unattributed |
+|---|---|---|---|---|---|---|---|
+| Rujm Sawda | high | 1 | 0.59 ±0.16 | 0.30 ±0.18 | 0.33 ±0.24 | -0.20 to 0.04 | 1.08 ±0.76 |
+| Rujm Sawda | high | 1.6 | 0.57 ±0.10 | 0.48 ±0.20 | 0.18 ±0.17 | -0.27 to 0.25 | 0.03 ±0.99 |
+| Milh Flats (large) | high | 1 | 0.57 ±0.15 | 0.91 ±0.39 | 0.11 ±0.29 | -0.17 to 0.14 | -0.58 ±1.53 |
+| Milh Flats (large) | high | 1.6 | 0.49 ±0.12 | 0.47 ±0.50 | 0.23 ±0.49 | -0.52 to 0.07 | 1.00 ±2.53 |
+| Wadi Tarfan (large) | high | 1 | 0.58 ±0.18 | 0.32 ±0.34 | 0.43 ±0.30 | -0.12 to 0.09 | 0.12 ±1.54 |
+| Wadi Tarfan (large) | high | 1.6 | 0.45 ±0.16 | 0.22 ±0.29 | 0.26 ±0.23 | -0.33 to 0.02 | 0.72 ±0.93 |
+| Rujm Sawda | medium | 1 | 0.48 ±0.10 | 0.44 ±0.09 | 0.09 ±0.15 | 0.01 to 0.20 | -0.38 ±0.52 |
+| Rujm Sawda | medium | 1.6 | 0.53 ±0.15 | 0.36 ±0.20 | 0.31 ±0.13 | -0.17 to 0.07 | 0.22 ±0.91 |
+| Milh Flats (large) | medium | 1 | 0.49 ±0.12 | 0.49 ±0.16 | 0.24 ±0.12 | -0.18 to 0.09 | 0.18 ±0.79 |
+| Milh Flats (large) | medium | 1.6 | 0.42 ±0.14 | 0.60 ±0.23 | 0.14 ±0.27 | -0.32 to 0.10 | 0.21 ±0.69 |
+| Wadi Tarfan (large) | medium | 1 | 0.60 ±0.11 | 0.14 ±0.23 | 0.33 ±0.15 | -0.06 to 0.08 | 0.14 ±0.77 |
+| Wadi Tarfan (large) | medium | 1.6 | 0.59 ±0.19 | 0.43 ±0.32 | 0.22 ±0.32 | -0.20 to 0.26 | -0.30 ±1.86 |
+
+**Read.** Structures are the larger of the two costs in 8 of 12 cells and shadow casting in the other 4; both are positive in all twelve. Nothing else is consistently above 0.
+`units` reads about -0.3 at zoom 1 because only the control draws units there. CPU submit is not higher on the redos, so this is not scene traversal. Each
+part is only good to about 0.2 to 0.6 ms, and the parts do not add up exactly (the unattributed column), so trust the ranking more than a cell.
+
+Draw calls / triangles each layer takes out of the `high` frame when hidden, zoom 1 then zoom 1.6 (the same every round):
+
+| Layer | Rujm Sawda | Milh Flats (large) | Wadi Tarfan (large) | control |
+|---|---|---|---|---|
+| ground | 12 / 321k, 12 / 321k | 14 / 457k, 14 / 457k | 14 / 459k, 14 / 459k | 2 / 147k, 2 / 147k |
+| structures | 48 / 215k, 46 / 200k | 24 / 223k, 24 / 223k | 32 / 156k, 24 / 130k | 20 / 63k, 18 / 57k |
+| scatter | 12 / 81k, 12 / 81k | 14 / 116k, 14 / 116k | 14 / 119k, 14 / 119k | 2 / 39k, 2 / 39k |
+| decor | 8 / 422k, 8 / 160k | 8 / 324k, 8 / 85k | 8 / 396k, 8 / 130k | 10 / 383k, 10 / 187k |
+| props | 2 / 7k, 2 / 5k | 2 / 14k, 2 / 9k | 2 / 7k, 2 / 5k | 2 / 9k, 2 / 8k |
+| units | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 15 / 66k, 0 / 0k |
+| overlays | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 9 / 18k, 6 / 1k |
+| decals | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k |
+| shadow-pass | 30 / 420k, 28 / 275k | 17 / 387k, 17 / 238k | 21 / 371k, 18 / 225k | 26 / 322k, 16 / 193k |
+| ao | 46 / 523k, 45 / 384k | 36 / 566k, 36 / 444k | 40 / 569k, 36 / 421k | 29 / 346k, 22 / 219k |
+| post-rest | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k |
+
+Draw calls / triangles each layer takes out of the `medium` frame when hidden, zoom 1 then zoom 1.6 (the same every round):
+
+| Layer | Rujm Sawda | Milh Flats (large) | Wadi Tarfan (large) | control |
+|---|---|---|---|---|
+| ground | 6 / 161k, 6 / 161k | 7 / 228k, 7 / 228k | 7 / 230k, 7 / 230k | 1 / 74k, 1 / 74k |
+| structures | 24 / 108k, 23 / 100k | 12 / 111k, 12 / 111k | 16 / 78k, 12 / 65k | 10 / 32k, 9 / 29k |
+| scatter | 6 / 40k, 6 / 40k | 7 / 58k, 7 / 58k | 7 / 60k, 7 / 60k | 1 / 20k, 1 / 20k |
+| decor | 4 / 211k, 4 / 80k | 4 / 162k, 4 / 42k | 4 / 198k, 4 / 65k | 5 / 191k, 5 / 93k |
+| props | 1 / 4k, 1 / 3k | 1 / 7k, 1 / 4k | 1 / 3k, 1 / 2k | 1 / 5k, 1 / 4k |
+| units | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 9 / 41k, 0 / 0k |
+| overlays | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 9 / 18k, 6 / 1k |
+| decals | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k |
+| shadow-pass | 30 / 420k, 28 / 275k | 17 / 387k, 17 / 238k | 21 / 372k, 18 / 225k | 26 / 322k, 16 / 193k |
+| ao | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k |
+| post-rest | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k |
+
+On `high` the geometry rows count the AO pre-pass as well as the main pass, so they are about double `medium`'s.
+
+**Where the structure triangles are.** A wall is one mesh per tile; every other building is one mesh per building, whatever its footprint. Walls, shanties and
+houses already draw a lighter twin below zoom 2.0 (310, 2,878 and 516 triangles); pump houses (7,594) and concrete (7,155) have none. Over the whole map,
+meshes times triangles at these zooms:
+
+| Map | wall | shanty | pump house | concrete | house | all | in view (`medium`, measured) |
+|---|---|---|---|---|---|---|---|
+| Rujm Sawda redo | 64k (208) | 23k (8) | 30k (4) | 0 | 1k (2) | 119k | 108k |
+| Milh Flats (large) redo | 53k (172) | 46k (16) | 15k (2) | 14k (2) | 3k (6) | 132k | 111k |
+| Wadi Tarfan (large) redo | 55k (176) | 23k (8) | 15k (2) | 0 | 1k (2) | 94k | 78k |
+| `milh_flats` | 4k (12) | 12k (4) | 0 | 14k (2) | 2k (4) | 32k | 32k |
+
+**What each fix would be.** None is made here, and which redo opens is the lead's call.
+
+1. *Lighter art at play zoom*: new twins for the pump house and concrete, a leaner one for the shanty, and possibly a leaner wall, which is the largest
+   share. Art work per building (mesh, one catalogue line, `validate:meshes`); no map, rule or balance change. In the picture: simpler buildings below zoom 2.0.
+   `milh_flats` draws the same art, so the gap closes less than the redos' own saving.
+2. *No shadow, or a cheaper caster, for small structures*: a small renderer change, no art. It can give back at most the shadow part (about 0.25 ms). In the
+   picture: walls and sheds stop grounding, so yards look flatter, on every map that uses them.
+3. *Fewer structure meshes in the redos*: `map.json` edits. It changes cover and the fight, so the versus probes run again. In the picture: emptier yards. A
+   pump house costs about 24 wall tiles and a shanty about 9, but there are 172 to 208 wall tiles on each map.
+
 ## Wetland cheap wet (GH-871 cheap-wet follow-up, 1 Nov 2026)
 
 P4 merged with `medium` over its wet budget (NET total wet 0.9 / 1.0 ms at zoom 1.6 / 2.5 against 0.7) and `low` at or over its 0.4. This follow-up gives
@@ -3492,3 +3582,40 @@ ms resolution), and the cost is not additive: removing ANY of them recovers most
 **Not measured:** a GPU with nothing else on it, program and texture counts, the whole-frame `ein_qasab` against `wadi_halam_basin` line, `--pairs` as a budget
 estimator (its cells read about 2x the sustained medians on this machine at times: block alternation is a different clock regime, so it ranks terms and does
 not replace the budget rows), and tick time. The 525-drop step on `low` is the one P4 shipped unmeasured: it reads rain 0.0 here.
+
+## Sun glint on unit metal and glass (GH-1361 slice 1, G-cost, GH-2954, 22 Dec 2026)
+
+The design estimates the lobe at **under 0.05 ms** (`docs/superpowers/specs/2026-11-16-sun-glint-design.md` section 6).
+
+**Hiding the `glint` layer cannot measure it.** The layer writes 0 into the gain uniform and every glint program still computes the lobe. The `-glint` row of
+`perf:fx --breakdown` exists, but the cost is read by `--glint-pairs=<blocks>x<frames>`, which times four arms against the baseline in ABBA blocks: `null`
+(baseline against itself), `glint` (the layer hidden), `glint-program` (the glint materials recompiled on the live page without the lobe) and `glint-same` (the
+same recompile with nothing changed). Differences are baseline minus arm, so a cost is positive. The verdict rule was written and tested before the run: under or
+over 0.05 ms only when the pooled 95% interval clears it and both control arms' intervals include 0.
+
+**Conditions.** ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro), 1440x900 at DPR 2 (canvas 2880x1800), sim frozen at tick 160 (161 on arid day `high`), own
+dev server, music off, one browser, tree `ebdc71f90`. 1-minute load 2.8 to 4.5 during the runs (5-minute 3.1 to 7.6; no other measurement was running). 28 blocks
+of 16 synced frames, each block timed as one span because `performance.now` steps 0.1 ms here. Views: the force (the side-0 unit nearest its median tile) at zoom
+1, 1.6 and 2.5; arid is `beit_sahwan_outskirts`, dusk the same with `&tod=dusk`, rain `ein_qasab`. 16 glint clones; 12 materials drawn without the lobe in every
+view of the `glint-program` arm. On the arid views hiding the layer drops the pre-bloom peak from 1.9 to 4.8 down to about 0.6 to 0.7, and compiling the lobe out
+lands on the same figure.
+
+Pooled over the three zooms (n=84), mean and 95% half-width, ms:
+
+| Scene, preset | frame at zoom 1 | null | layer hidden | same-shader recompile | **lobe compiled out** | rule says |
+|---|---|---|---|---|---|---|
+| arid day, high | 17.2 | 0.019 ±0.063 | -0.117 ±0.179 | 0.082 ±0.066 | **0.094 ±0.073** | not resolved (a control reads nonzero) |
+| arid day, medium | 13.2 | 0.079 ±0.052 | 0.087 ±0.049 | -0.024 ±0.049 | **0.097 ±0.048** | not resolved (a control reads nonzero) |
+| arid dusk, high | 17.1 | 0.029 ±0.062 | 0.068 ±0.051 | -0.019 ±0.060 | **0.131 ±0.052** | over 0.05 |
+| arid dusk, medium | 13.5 | 0.020 ±0.053 | 0.023 ±0.056 | -0.011 ±0.049 | **0.073 ±0.048** | not resolved |
+| rain, high | 15.8 | 0.022 ±0.066 | -0.057 ±0.063 | -0.054 ±0.063 | **0.057 ±0.063** | not resolved |
+| rain, medium | 12.4 | -0.003 ±0.046 | 0.022 ±0.045 | 0.006 ±0.047 | **0.035 ±0.052** | not resolved |
+
+**Read.** By the rule, one of six is over the estimate, none is under, five are not resolved. Taken together (an average made after the run, not part of the rule):
+the compiled-out arm averages 0.08 ms against 0.00 for the same-shader recompile and 0.03 for the null, and is positive in all six. So the lobe probably costs
+about 0.05 to 0.1 ms, at or above the estimate, about half a percent of a 16.7 ms frame. The control arms reach 0.08 by themselves, so this instrument cannot
+resolve it more finely. No shader, gain or preset was changed.
+
+A first run the same day, timing frame by frame, is not a result: its differences were multiples of the 0.1 ms step.
+
+Not measured: `low`, any GPU but the M3 Pro, the WebGPU path (the node twin of the lobe is not built), and a force larger than the sandbox's.

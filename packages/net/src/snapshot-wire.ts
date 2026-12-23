@@ -179,8 +179,10 @@ export async function gunzipCapped(gz: Uint8Array, max: number, yieldTurn: () =>
   }
   if (total === 0) return { ok: false, reason: 'bad_gzip' };
   // A heuristic that rejects most multi-member or trailing input: the last four bytes of a member are its inflated
-  // length, so a later member or trailing bytes rarely match the whole output. An empty leading member is not caught;
-  // that is harmless, since the inflated bytes, and so their SHA, are the same as without it.
+  // length, so a later member or trailing bytes rarely match the whole output. It matters where the runtime inflates
+  // every member (Node 22). workerd, which serves the Worker, refuses any byte after the first member itself, and so
+  // does Node 26 (GH-2976). An empty leading member is not caught here; where the runtime lets it through that is
+  // harmless, since the inflated bytes, and so their SHA, are the same as without it.
   const tail = new DataView(gz.buffer, gz.byteOffset, gz.byteLength);
   if (gz.byteLength < 18 || tail.getUint32(gz.byteLength - 4, true) !== total) return { ok: false, reason: 'bad_gzip' };
   const bytes = new Uint8Array(total);

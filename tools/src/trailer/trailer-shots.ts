@@ -281,6 +281,24 @@ export function stillTicks(shot: Pick<MissionShot, 'from_s' | 'peak_s' | 'to_s'>
   ];
 }
 
+/** Still file names grouped by the tick or frame they are taken at. Two stills can share one (a peak on the tail's
+ *  tick), and both are written: a map from a tick to ONE name silently dropped the earlier of them. */
+export function stillsAt(stills: readonly { readonly at: number; readonly name: string }[]): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  for (const s of stills) out.set(s.at, [...(out.get(s.at) ?? []), s.name]);
+  return out;
+}
+
+/** The garage shot's three stills, by painted frame (the bay has no sim tick), each with the file name it is written under. */
+export function garageStills(window_s: number): Map<number, string[]> {
+  const total = Math.round(window_s * FPS);
+  return stillsAt([
+    { at: Math.round(HANDLE_S * FPS), name: 'head.png' },
+    { at: Math.round((window_s / 2) * FPS), name: 'peak.png' },
+    { at: total - Math.round(HANDLE_S * FPS), name: 'tail.png' },
+  ]);
+}
+
 /** The command script as ticks, in queue order (stable for equal ticks). */
 export function commandTicks(cmds: readonly ShotCommand[]): { tick: number; index: number; cmd: ShotCommand }[] {
   return cmds.map((cmd, index) => ({ tick: toTick(cmd.at_s), index, cmd })).sort((p, q) => p.tick - q.tick || p.index - q.index);

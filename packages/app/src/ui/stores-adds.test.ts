@@ -327,9 +327,10 @@ describe('T8 block F: where it can be used', () => {
 
 describe('GH-2045: the versus line is the camp menu, or campaign only', () => {
   const lines = (id: string, over: Partial<AddsInput> = {}) => unitAdds(input(id, over)).where.map((w) => w.kind as string);
-  it('a bought-only unit on no menu is campaign only, and names no brigade room', () => {
+  it('a bought-only unit on no menu is for skirmish against the computer (GH-2362), never campaign only, and names no brigade room', () => {
     const k = lines('spg_long_range');
-    expect(k).toContain('campaignOnly');
+    expect(k).toContain('skirmish');
+    expect(k).not.toContain('campaignOnly');
     expect(k).not.toContain('brigadeRoom');
   });
   it('an earned unit on the menu shows versus and nothing else', () => {
@@ -340,6 +341,11 @@ describe('GH-2045: the versus line is the camp menu, or campaign only', () => {
   });
   it('a held unit on the menu is not versus (VERSUS_HELD_UNITS)', () => {
     expect(lines('mbt_lavi_camo', { versusMenu: new Set(['mbt_lavi_camo']) })).not.toContain('versus');
+  });
+  it('GH-2362: the medic team, a Store special on the KDF camp menu, says versus (its camp menu in skirmish too), not skirmish', () => {
+    const k = lines('inf_medic_squad', { versusMenu: new Set(['inf_medic_squad']) });
+    expect(k).toContain('versus');
+    expect(k).not.toContain('skirmish');
   });
   it('an earned unit on no menu is campaign only', () => {
     expect(lines('at_team')).toContain('campaignOnly');

@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "25aef4bd7dedc9e3a461373678e5ce3e42defb50",
-  "blessedAt": "2026-12-14T09:24:49.421Z",
-  "reason": "GH-2067 (PR 2101, head 25aef4bd7): foot figures and their corpses stop casting shadows below zoom 0.6; fogged is captured at zoom 0.5, so its infantry shadows go (210 px, mean 0.0125). Intended; tech-artist approved.",
+  "commit": "5201c15ef153b184b67b093706b624f554d84ace",
+  "blessedAt": "2026-12-22T22:05:04.419Z",
+  "reason": "GH-2960 the dead fall from their pose; GH-2992 the minimap's steel frame",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "dedafea020974dd1cacf5e9f3eeb7b4ae47be0576567dc8b3a474a2c4e502d0c"
+      "sha256": "d82a52d6e8819f12e98f35045a0e9e59db1d00098064f973d253aa7d4b9636a5"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "75a2b533414dc3ad1c51b4b3cb95131abd4a44c0f9bc013e299de9bb5d2fb16f"
+      "sha256": "e701564a7cac211dfa058433e56b6419f45e8d6f7210713bdf00c1ddcb515918"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "1a164e4feec7e24af1a5ae9d427fd31663a58a5dc2a4a24ec97e4be8069fbdc2"
+      "sha256": "afdcb33dd5d5f490691c60fc60867335f05e061fc05d8ff52068d83948fb89b3"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "23abcbc4624ec98b171239ae4457db5bafedfcefc087eb6d219a71d6f32ef11c"
+      "sha256": "341f3224399bd3d064f986d0df3edd263142e20bed4d4bb0df25111b9a812a6e"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b66faa762f0796cb24b18f4c8ba90e33d4748b9a47f5840cd361e097b8339880"
+      "sha256": "5fa75d13a2441cc96cbe240014249f8b92c0ffa4c2cadc2423edea659c4b56ae"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "434118a497314ba18bdff617d59a1c670b59ba4b82efa453ccb532d89f2f9565"
+      "sha256": "6cf4d1ba2e7b0a9b29c74164554f162538b78a8f610713ea30504c47e4102d92"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "43257ea12a1192e981965fec44005228fb3a741963ae947eb7fd98ee6d7bcbfd"
+      "sha256": "9fc1a3f833ab370f54f7248c26686449e3669b93c27e46043ac3ba9d00cdb4e7"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3b784a8676dab17e164b680d8b5ebebc5b8f4288716f852905636270a48bab26"
+      "sha256": "777660bddf3d43773d8c208fc201d2b98adf872562d9a476c795016f8b1af38f"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "1197e8bc682dbfaadf3c45f7dac5235e08fb369af7491bd76245deb3d776d2db"
+      "sha256": "042a83e7002b2209f1f0b47331998c15c09055a054b9fd699e85375c3241a6b7"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d27d977368b01da4a6f795bccfafebeaf5c802054b2c4604a134f4a423ff724c"
+      "sha256": "f91b1685de9da1bb8b1074babca58ff2d1a99d8cefe2e81a35a6fd6d7f3f9c01"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "afc9ee4d32fa234cd0a6092dde0f96c74fca2d68cb1591890032b8e1bb5c0a67"
+      "sha256": "010c00cda6f797352d04b89efbfbb58773a7e8cfd0b6dc89dba5c31314ae0e20"
     },
     "fog-floor": {
       "tick": 30,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "dcbef78606ba3cc36bf9f577c5b6c5ebb55704c26d8431dd1d7e1508260e6630"
+      "sha256": "2fa3f70a697ad4f7f0665968afe30c5dc798b4057fd99d7eb4d5a380b1c12173"
     }
   }
 }

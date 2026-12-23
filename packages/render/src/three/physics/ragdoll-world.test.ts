@@ -155,3 +155,40 @@ describe('settle and freeze (design section 2, rule 6)', () => {
     inc.dispose();
   });
 });
+
+describe('a carried thing is roped to the man, not held by him (GH-2960)', () => {
+  /** A man with a 0.76 m rod held level in front of his chest, pointing ahead (+x), thrown onto his back (the spin about +z). */
+  function carrying(slung: boolean): { rodUpDeg: number; fromTrunk: number; rope: number } {
+    const man = figure(0, 0, [-1, 0.4, 0]);
+    const trunk = man.bodies[1];
+    const at: V3 = [0.15, 1.35, 0];
+    const s = Math.SQRT1_2;
+    const rod: RagdollBodySpec = {
+      parent: 1, at,
+      capsule: { centre: [0.5, 1.35, 0], rot: [0, 0, -s, s], halfHeight: 0.35, radius: 0.03 },
+      hinge: null, linvel: [-1, 0.4, 0], angvel: [0, 0, 0.3],
+      ...(slung && { slung: true }),
+    };
+    const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [...man.bodies, rod] }], ground: ground(0, 0), boxes: [] });
+    inc.advanceTo(10_000);
+    const p = inc.snapshot();
+    const k = (man.bodies.length) * POSE_STRIDE;
+    const [qx, qy, qz, qw] = [p[k + 3], p[k + 4], p[k + 5], p[k + 6]];
+    // The rod lies along its body's x: the height of that axis is how far it stands up.
+    const upY = 2 * (qx * qy + qw * qz);
+    const fromTrunk = Math.hypot(p[k] - p[POSE_STRIDE], p[k + 1] - p[POSE_STRIDE + 1], p[k + 2] - p[POSE_STRIDE + 2]);
+    inc.dispose();
+    return { rodUpDeg: (Math.asin(Math.min(1, Math.abs(upY))) * 180) / Math.PI, fromTrunk, rope: Math.hypot(at[0] - trunk.at[0], at[1] - trunk.at[1], at[2] - trunk.at[2]) };
+  }
+
+  it('it falls and lies flat, no farther from the trunk than it was held', () => {
+    const rest = carrying(true);
+    expect(rest.rodUpDeg).toBeLessThan(3);
+    expect(rest.fromTrunk).toBeLessThan(rest.rope + 0.02);
+  });
+
+  it('held on a joint, as a limb is, the same rod does not come down: the joint\'s limit keeps it off the ground', () => {
+    // Read 22 Dec: roped 0.0 degrees and 0.24 m from the trunk (rope 0.29); held 18.0 degrees, its far end 0.25 m in the air.
+    expect(carrying(false).rodUpDeg).toBeGreaterThan(12);
+  });
+});
