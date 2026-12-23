@@ -236,13 +236,15 @@ export function debrisFadeAt(simAgeMs: number): number {
 export function debrisThrowFor(
   debris: { clods: number; chunks: number; throw_tiles: number; apex_tiles: number },
   splash: number,
-  referenceSplash: number
+  referenceSplash: number,
+  /** GH-3088: a smaller burst also flies lower (`structureHitScale`); 1, the default, changes nothing. */
+  apexScale = 1
 ): DebrisThrow {
   const r = referenceSplash > 0 && splash > 0 ? splash / referenceSplash : 0;
   return {
     clods: Math.round(debris.clods * r * r),
     chunks: Math.round(debris.chunks * r * r),
     throwTiles: debris.throw_tiles * r,
-    apexTiles: debris.apex_tiles,
+    apexTiles: debris.apex_tiles * apexScale,
   };
 }

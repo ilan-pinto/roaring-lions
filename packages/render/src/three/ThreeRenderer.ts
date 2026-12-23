@@ -314,6 +314,7 @@ import {
   munitionScorchTiles,
   structureHitScale,
   structureHitStepOf,
+  MUNITIONS,
   ragdollPushForKill,
   LATCH_PLACED_CHARGE,
   SUPPORT_LATCH,
@@ -2695,6 +2696,14 @@ export class ThreeRenderer implements Renderer {
    *  at the face it struck and not at the building's centre. A round that is not here (a strike's splash, a stray) keeps
    *  the centre puff. One entry a building, written on every such shot: it allocates nothing. */
   private readonly structPuffShotTick = new Map<number, number>();
+  /** GH-3088: the face puff of a small-arms (or held-back) hit, behind the same fog gate as a burst. */
+  private structFacePuff(structure: number, by: number, tick: number): void {
+    const row = MUNITIONS.structure_hits.steps.small_arms.puff;
+    if (row === undefined) return;
+    if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
+    const at = this.structHitPoint(structure, by, tick);
+    this.spawnFlatFx(at.px, at.py, this.opts.nearMissColor, row.radius_px, row.life_frames, at.hitY - at.groundY);
+  }
   /** Presentation sim time at the last `updateFx`, null before the first. */
   /** Presentation sim time at the last `frame()`, null before the first. */
   private lastFrameSimMs: number | null = null;
@@ -7445,11 +7454,9 @@ export class ThreeRenderer implements Renderer {
         } else if (!isGrindingHit(this.sim, e.by, hitStruct)) {
           // GH-3088: a small-arms or MG round (`structure_hits.small_arms`) puffs at the face it struck, at the height it
           // struck; any other unmatched hit (a strike's splash, an indirect round's) keeps today's puff at the centre.
-          const row = structureHitStepOf('rifles')?.puff;
-          const fired = this.structPuffShotTick.get(hitStruct);
-          if (row !== undefined && fired !== undefined && e.tick - fired <= 40) {
-            const at = this.structHitPoint(hitStruct, e.by, e.tick);
-            this.spawnFlatFx(at.px, at.py, this.opts.nearMissColor, row.radius_px, row.life_frames, at.hitY - at.groundY);
+          const fired = this.structPuffShotTick.get(e.by * 65536 + hitStruct);
+          if (fired !== undefined && e.tick - fired <= 40) {
+            this.structFacePuff(hitStruct, e.by, e.tick);
           } else {
             this.spawnFlatFx(
               fx.toNumber(this.sim.structures.cx[hitStruct]),
@@ -7703,7 +7710,8 @@ export class ThreeRenderer implements Renderer {
     // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
     const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
     if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
-      this.structPuffShotTick.set(e.structure as number, e.tick);
+      if (this.structPuffShotTick.size > 512) for (const [k, t] of this.structPuffShotTick) if (e.tick - t > 40) this.structPuffShotTick.delete(k);
+      this.structPuffShotTick.set(e.shooter * 65536 + (e.structure as number), e.tick);
     }
     if (atStruct && wp !== undefined && hitStep !== null && hitStep.burst && HIT_FACE_CLASSES.has(cls)) {
       const direct = munitionRow('direct_he');
@@ -14763,8 +14771,13 @@ export class ThreeRenderer implements Renderer {
       cut();
       if (this.quiet) return;
       if (!hostileEffectVisible(this.versus, this.structureIsOwn(structure), this.footprintInSight(structure))) return;
-      if (tick - (this.structHitBurstTick.get(structure) ?? -1e9) < (shot.minTicks ?? HIT_BURST_MIN_TICKS)) return;
-      this.structHitBurstTick.set(structure, tick);
+      // One clock per step (a 30 mm burst never holds back a tank round), and a hit the clock holds back still puffs.
+      const clock = shot.minTicks !== undefined ? structure + 1_000_000 : structure;
+      if (tick - (this.structHitBurstTick.get(clock) ?? -1e9) < (shot.minTicks ?? HIT_BURST_MIN_TICKS)) {
+        if (shot.minTicks !== undefined) this.structFacePuff(structure, by, tick);
+        return;
+      }
+      this.structHitBurstTick.set(clock, tick);
       this.spawnBuildingHitFx(structure, by, shot.munition, tick, shot.dustMul ?? 1);
     };
     // GH-1930 (the lead, 1 Dec: "tie to arrival"): a direct round's hole, dust and bricks wait for the bolt to reach the
@@ -14999,7 +15012,7 @@ export class ThreeRenderer implements Renderer {
     const pool = this.debris;
     if (pool === null) return 0;
     const row = munitionRow(m.cls);
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles);
+    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = masonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];
