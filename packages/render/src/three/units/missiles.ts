@@ -154,6 +154,9 @@ export interface MissileLaunch {
   shooter: number;
   /** The weapon's sim `isIndirect` flag (GH-709); absent reads as direct. */
   indirect?: boolean;
+  /** GH-3095: how high the tube's measured mouth stands over its ground, in lift pixels (a ground launcher whose GLB declares
+   *  `rl_fire.muzzle`). Absent, the round leaves at `MISSILE_GROUND_LIFT_PX`; an aircraft's always leaves at `MISSILE_AIR_LIFT_PX`. */
+  launchLiftPx?: number;
 }
 
 export interface MissileModel {
@@ -309,7 +312,7 @@ export function spawnMissile(l: MissileLaunch): MissileModel | null {
   const dist = Math.hypot(dx0, dy0);
   const apexPx = prof.apexPxPerTile === 0 ? 0 : clamp(dist * prof.apexPxPerTile, prof.apexMinPx, prof.apexMaxPx);
   const duration = missileDurationS(l.cls, l.simDistTiles);
-  const launchLiftPx = l.shooterAir ? MISSILE_AIR_LIFT_PX : MISSILE_GROUND_LIFT_PX;
+  const launchLiftPx = l.shooterAir ? MISSILE_AIR_LIFT_PX : (l.launchLiftPx ?? MISSILE_GROUND_LIFT_PX);
   const impactLiftPx = l.targetAir ? MISSILE_AIR_LIFT_PX : MISSILE_GROUND_LIFT_PX;
   const tracking = prof.tracks && l.willHit && l.target >= 0;
   const miss = !l.willHit;
