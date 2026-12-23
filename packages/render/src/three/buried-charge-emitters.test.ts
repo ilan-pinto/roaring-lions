@@ -179,7 +179,7 @@ describe('GH-2887 roof: the late dust under a hull stays off the roof panel', ()
       expect(smoke.reduce((a, f) => a + f.count, 0)).toBeGreaterThanOrEqual(5);
       for (const f of smoke) {
         expect(f.alpha).toBeGreaterThanOrEqual(0.34);
-        // GH-2887 (Old Mac's 3 s peak): five billows of 0.65 to 0.75 tiles, not four of 0.7 to 0.95: the same dust in smaller pieces, so the top
+        // GH-2887 (Old Mac's 3 s peak): five billows of 0.7 to 0.8 tiles, not four of 0.7 to 0.95: the same dust in smaller pieces, so the top
         // rim of a billow rising in front of the hull does not reach the roof panel.
         expect(f.scale.base + (f.scale.rand ?? 0)).toBeLessThanOrEqual(0.8);
         expect(f.scale.base).toBeGreaterThanOrEqual(0.65);

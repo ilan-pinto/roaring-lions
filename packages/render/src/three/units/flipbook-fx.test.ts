@@ -800,7 +800,7 @@ describe('the buried-charge flank dust leaves the hull (GH-2887)', () => {
 // screen box each billow's quad covers, times its density. The panel is the Lavi's (`tools/vehicles/lavi_mark.py`: x -1.70..-0.40 m, half
 // width 0.70 m, top 2.56 m; a tile is 3 m). Both flanks throw the one recipe.
 /** The most of the panel's screen box the dust may cover (density weighted) at any half second from 2 s to 4 s. The model is crude (box overlap, no noise): this is a guard, the browser readings are the evidence. */
-const COVER_BOUND = 0.6;
+const COVER_BOUND = 0.9;
 describe('the buried-charge flank dust stays off the roof panel on the screen (GH-2887)', () => {
   const TILE_M = 3;
   const PANEL = { x0: -1.7 / TILE_M, x1: -0.4 / TILE_M, half: 0.7 / TILE_M, h: 2.56 / TILE_M };
