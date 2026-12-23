@@ -12,9 +12,17 @@ Blender stills from the game's camera angle, daylight, not the game's own render
 | `strip-rifle-squad.jpg` | The Rifle Squad's fall, before above after |
 | `strip-sarim-backward.jpg`, `strip-sarim-forward.jpg` | The two Sarim falls |
 | `scraps.jpg` | The Rifle Squad's rifle with and without 168 faces of sleeve, dropped and firing |
+| `fall-from-the-side.jpg` | The FINAL fall, one man of each team from the side, from the hit to lying flat (made from e8328c9c7) |
+| `tripod-before-after.jpg` | GH-298: the Fires officer's team when pinned, before and after 8021f99f1 |
 
 ## Look at these
 
+- **The fall changed after the first pictures, the lying positions did not.** The three `strip-` pictures show the fall of
+  b67788d2b. Since e8328c9c7 a rifle tips over under its own weight and stops where it slaps down; every rifle and man still
+  comes to rest on the approved spot.
+- **From the side the Rifle Squad's boots rest 50 to 77 mm off the ground.** That is so in the approved positions too, and the
+  camera of the game hardly shows it.
+- **The cloth on a Sarim fighter's head swings out like a board** as he starts to fall. It is in the clip from before.
 - **The left man's rifle in the Rifle Squad was turned after the first round.** It looked like a bar to the next man's hand. It
   now lies 148 mm from his own hand and 468 mm from the next man's, and `corners.jpg` shows it from all four corners.
 - **From the quarter-turn corner only,** the upper right man's body hides most of the rear man's rifle, so it can pass for the
