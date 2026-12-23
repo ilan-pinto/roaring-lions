@@ -5,8 +5,15 @@
  * 2026-10-25-net-sim-snapshot-design §2.2); this is the "before" that S4's
  * payoff is judged against.
  *
- *   pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on]
+ *   pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--throttle=1,6,20]
  *                              [--tick-ms=50] [--out=<file.json>] [--shot-dir=<dir>] [--no-browser]
+ *
+ * `--throttle` (GH-2958 part 2): the reloading page's CPU throttle (CDP `Emulation.setCPUThrottlingRate`), set before
+ * it navigates, so the whole reload (boot and replay) runs on the slow device; a room for each tick count and throttle.
+ * Each row also reads the room's OWN stall from the drop to live, charged to the seat it names (`stall-ledger.ts`):
+ * `gone` is the boot, while the socket is closed (the 60 s disconnect clock runs), and `behind` is the replay after the
+ * hello: how long the room waits on the replay. A room that ends during the reload (a slow boot
+ * past the disconnect clock) is reported as such.
  *
  * Modes: `off` is today's reload (no snapshot is produced, the room's cadence is 0, the browser replays the
  * whole log). `on` (S4 Task 16) has both Node seats produce the room's snapshot, so the browser reloads by
@@ -57,6 +64,7 @@ import { inProcess, rush, type RunningPlayer } from './players';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
 import { isMain } from '../../is-main.mjs';
+import { chargeStall, newLedger, type StallLedger } from './stall-ledger';
 
 // ---------------------------------------------------------------- pure parts
 
@@ -65,12 +73,16 @@ export type Mode = (typeof MODES)[number];
 
 /** The room cap (`MATCH_CAP_TICKS`, 25 min): a room is not measured past it. */
 const MAX_TICKS = 30_000;
-const USAGE = 'usage: pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--tick-ms=50] [--out=<file.json>] [--shot-dir=<dir>] [--no-browser]';
+const USAGE = 'usage: pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--throttle=1,6,20] [--tick-ms=50] [--out=<file.json>] [--shot-dir=<dir>] [--no-browser]';
+/** The highest CPU throttle `--throttle` takes. */
+const MAX_THROTTLE = 40;
 
 export interface MeasureArgs {
   /** Ascending, unique. */
   ticks: number[];
   modes: Mode[];
+  /** The reloading page's CPU throttles (1: none), ascending, unique: a room for each, at each tick count. */
+  throttles: number[];
   /** The relay rooms' clock period in ms. */
   tickMs: number;
   out: string | null;
@@ -84,6 +96,7 @@ export interface MeasureArgs {
 export function parseArgs(argv: readonly string[]): MeasureArgs | { error: string } {
   let ticks = [6000, 24000];
   let modes: Mode[] = ['off'];
+  let throttles = [1];
   let tickMs = 50;
   let out: string | null = null;
   let shotDir: string | null = null;
@@ -98,7 +111,7 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       if (value === undefined) return { error: `--port needs a value\n${USAGE}` };
       continue;
     }
-    if (!['--ticks', '--modes', '--tick-ms', '--out', '--shot-dir'].includes(name)) return { error: `unknown option ${name}\n${USAGE}` };
+    if (!['--ticks', '--modes', '--throttle', '--tick-ms', '--out', '--shot-dir'].includes(name)) return { error: `unknown option ${name}\n${USAGE}` };
     if (value === undefined || value === '') return { error: `${name} needs a value: write ${name}=<value>` };
     if (name === '--ticks') {
       const parts = value.split(',');
@@ -116,6 +129,11 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       for (const p of parts) if (!(MODES as readonly string[]).includes(p)) return { error: `unknown mode "${p}": ${MODES.join(', ')}` };
       if (new Set(parts).size !== parts.length) return { error: '--modes entries must be distinct' };
       modes = parts as Mode[];
+    } else if (name === '--throttle') {
+      const parts = value.split(',');
+      if (!parts.every((p) => /^\d+$/.test(p) && Number(p) >= 1 && Number(p) <= MAX_THROTTLE)) return { error: `--throttle is a comma-separated list of whole numbers 1-${MAX_THROTTLE}, got "${value}"` };
+      if (new Set(parts).size !== parts.length) return { error: '--throttle entries must be distinct' };
+      throttles = parts.map(Number).sort((a, b) => a - b);
     } else if (name === '--tick-ms') {
       if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 1000) return { error: '--tick-ms is 1-1000' };
       tickMs = Number(value);
@@ -125,7 +143,7 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       out = value;
     }
   }
-  return { ticks, modes, tickMs, out, shotDir, browser };
+  return { ticks, modes, throttles, tickMs, out, shotDir, browser };
 }
 
 /** Wall-clock stamps of one rejoin, in ms on one clock. `bootAt`/`liveAt` are null until seen. */
@@ -211,6 +229,11 @@ const WARM_TIMEOUT_MS = 3 * 60_000;
 export interface RoomResult {
   mode: Mode;
   ticks: number;
+  /** The reloading page's CPU throttle. */
+  throttle: number;
+  /** The room's own stall from the drop to live, charged to seat 1 (GH-2958 part 2): `gone` while its socket was closed
+   *  (the boot), `behind` after its hello (the replay); and its longest single stall. Null when not read. */
+  charged: { gone: number; behind: number; longest: number } | null;
   code: string;
   /** Why this room was not measured, else null. */
   skipped: string | null;
@@ -277,6 +300,7 @@ export function onFailures(r: Pick<OnReadings, 'rejoin' | 'browserProducer' | 's
 export interface Room {
   code: string;
   ticks: number;
+  throttle: number;
   tickets: [string, string];
   players: [RunningPlayer, RunningPlayer];
 }
@@ -290,7 +314,7 @@ async function post(relay: LocalRelay, path: string, body: unknown): Promise<Res
 }
 
 /** A KDF v Sarim `tel_marum` room, real time, two scripted `rush` seats. */
-async function openRoom(relay: LocalRelay, ticks: number, build: string, mode: Mode): Promise<Room> {
+async function openRoom(relay: LocalRelay, ticks: number, throttle: number, build: string, mode: Mode): Promise<Room> {
   const created = await post(relay, '/api/match', { player: randomUUID(), callsign: 'Host', build, map: MAP, mode: 'versus', matchup: 'kdf' });
   if (created.status !== 201) throw new Error(`the room refused to open: HTTP ${created.status} ${await created.text()}`);
   const { code, ticket } = (await created.json()) as { code: string; ticket: string };
@@ -305,7 +329,7 @@ async function openRoom(relay: LocalRelay, ticks: number, build: string, mode: M
   for (const seat of [0, 1] as const) {
     players.push(await player.start({ server: relay.url, origin: relay.origin, code, seat, ticket: tickets[seat], build }));
   }
-  return { code, ticks, tickets, players: [players[0], players[1]] };
+  return { code, ticks, throttle, tickets, players: [players[0], players[1]] };
 }
 
 /** How long a room may take to reach `ticks` before the tool gives up on it: three times the real-time length, and a minute (S4 review F11: a stalled room must not hang the run). */
@@ -442,12 +466,17 @@ async function readOn(page: Page, room: Room, c0: AgentClientLike, seat1AtDrop: 
 /** The part of `AgentClient` the readings use. */
 interface AgentClientLike { snapshotStats(): ProducerStats | null }
 
-async function measureBrowserRejoin(ctx: BrowserContext, origin: string, room: Room, mode: Mode, tickMs: number, shotDir: string | null): Promise<RoomResult> {
+/** Seat 1's share of a ledger, or null when nothing was read. */
+export function chargedOf(l: StallLedger): { gone: number; behind: number; longest: number } {
+  return { gone: l.bySeat[1].gone, behind: l.bySeat[1].behind, longest: l.longest[1] };
+}
+
+async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: LocalRelay, room: Room, mode: Mode, tickMs: number, shotDir: string | null): Promise<RoomResult> {
   const c0 = room.players[0].client;
   const c1 = room.players[1].client;
   if (c0 === null || c1 === null) throw new Error('no in-process client');
   const result: RoomResult = {
-    mode, ticks: room.ticks, code: room.code, skipped: null, seat0TickAtDrop: null, seat1TickAtDrop: null,
+    mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: null, seat0TickAtDrop: null, seat1TickAtDrop: null,
     boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [],
     load: { start: loadavg()[0], end: loadavg()[0] },
     snapshot: null,
@@ -461,9 +490,15 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, room: R
   result.seat1TickAtDrop = c1.tick();
   const seat1AtDrop = c1.snapshotStats();
   samples.push({ t: dropAt, tick: c0.tick() });
+  // The room's own stall from the drop on, charged to the seat it names (GH-2958 part 2).
+  const ledger = newLedger();
+  let lastCharge = dropAt;
+  const charger = setInterval(() => { const now = Date.now(); chargeStall(ledger, now, now - lastCharge, relay.roomStateOf(room.code) as never); lastCharge = now; }, 50);
   c1.transport.detach();
   const page = await ctx.newPage();
   try {
+    // The whole reload runs on the slow device: the throttle is set before the page navigates.
+    if (room.throttle > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: room.throttle });
     page.on('console', (m) => { if (m.type() === 'error' && result.consoleErrors.length < 8) result.consoleErrors.push(m.text().slice(0, 300)); });
     page.on('pageerror', (e) => { if (result.consoleErrors.length < 8) result.consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`); });
     await page.addInitScript(`try { sessionStorage.setItem(${JSON.stringify(`lions.versus.seat.${room.code}`)}, ${JSON.stringify(JSON.stringify({ ticket: room.tickets[1], seat: 1 }))}); } catch (e) {}`);
@@ -481,11 +516,18 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, room: R
           result.tickCountAtLive = r.seen.tickCount;
         }
       }
+      // A boot past the disconnect clock ends the room: that is a reading, not a hang.
+      const st = relay.roomStateOf(room.code);
+      if (tl.liveAt === null && st !== null && st.status === 'ended') { result.skipped = `the room ended (${String(st.endedReason)}) during the reload`; break; }
       if (tl.liveAt === null) await sleep(50);
     }
+    clearInterval(charger);
+    result.charged = chargedOf(ledger);
     result.load.end = loadavg()[0];
     result.boot = phases(tl);
-    if (tl.liveAt === null) {
+    if (result.skipped !== null) {
+      // the room ended: already said
+    } else if (tl.liveAt === null) {
       result.skipped = `the browser was not live ${LIVE_TIMEOUT_MS / 1000} s after navigation (booted: ${tl.bootAt !== null})`;
     } else {
       result.frozen = frozenOf(samples, dropAt, tl.liveAt, tickMs);
@@ -500,6 +542,7 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, room: R
     }
   } finally {
     clearInterval(sampler);
+    clearInterval(charger);
     await page.close().catch(() => {});
   }
   return result;
@@ -579,20 +622,28 @@ export function onLines(o: OnReadings): string[] {
   ];
 }
 
+const s1 = (ms: number): string => (ms / 1000).toFixed(1);
+/** The room's own stall charged to the reloading seat, as one line: `prefix` and then the reading, or '' when none. */
+export function chargedLine(c: RoomResult['charged'], prefix: string): string {
+  if (c === null) return '';
+  return `${prefix}room charged seat 1: gone ${s1(c.gone)} s (the boot, on the disconnect clock), behind ${s1(c.behind)} s (the replay), longest ${s1(c.longest)} s`;
+}
+
 /** The table, one row a measured room. */
 export function formatTable(rows: readonly RoomResult[], gpu: string, conditions: string): string {
   const lines = [`GPU: ${gpu}`, conditions, ''];
   for (const r of rows) {
     if (r.boot === null || r.frozen === null) {
-      lines.push(`${r.mode} @ ${r.ticks}: NOT MEASURED -- ${r.skipped ?? 'no browser'}`);
+      lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
       continue;
     }
     lines.push(
-      `${r.mode} @ ${r.ticks} ticks (room ${r.code}, seat 0 at ${r.seat0TickAtDrop}, seat 1 at ${r.seat1TickAtDrop}):`,
+      `${r.mode} @ ${r.ticks} ticks, ${r.throttle}x CPU (room ${r.code}, seat 0 at ${r.seat0TickAtDrop}, seat 1 at ${r.seat1TickAtDrop}):`,
       `  time to live ${r.boot.liveMs} ms   boot ${r.boot.bootMs} ms   replay phase ${r.boot.replayMs} ms`,
       `  frames replayed ${r.tickCountAtLive}   (first reading ${JSON.stringify(r.firstSeen)})`,
       `  opponent frozen: longest ${r.frozen.longestMs} ms (${r.frozen.longestRoomTicks} room ticks, newest tick before it ${r.frozen.tickBeforeLongest}), total ${r.frozen.totalMs} ms (${r.frozen.totalRoomTicks} room ticks)`,
       `  seat 0 stalls at live: ${stallSummary(r.seat0StatsAtLive)}   (at the drop: ${stallSummary(r.seat0Stats)})`,
+      ...(r.charged === null ? [] : [chargedLine(r.charged, '  ')]),
       `  load average (1 min) ${f1(r.load.start)} -> ${f1(r.load.end)}`,
     );
     if (r.snapshot !== null) lines.push(...onLines(r.snapshot));
@@ -655,12 +706,14 @@ export async function run(argv: readonly string[]): Promise<number> {
         });
         await warmUp(ctx, origin);
       }
-      log(`mode ${mode}: relay ${relay.url}, build ${build}; pre-playing ${args.ticks.join(', ')} ticks at ${args.tickMs} ms`);
+      log(`mode ${mode}: relay ${relay.url}, build ${build}; pre-playing ${args.ticks.join(', ')} ticks at ${args.tickMs} ms, reloads at ${args.throttles.join(', ')}x`);
       const mine: Room[] = [];
       for (const ticks of args.ticks) {
-        const room = await openRoom(relay, ticks, build, mode);
-        rooms.push(room);
-        mine.push(room);
+        for (const throttle of args.throttles) {
+          const room = await openRoom(relay, ticks, throttle, build, mode);
+          rooms.push(room);
+          mine.push(room);
+        }
       }
       // Each room is measured when it gets there, the earliest first; the rest keep pre-playing.
       for (const room of mine) {
@@ -668,16 +721,16 @@ export async function run(argv: readonly string[]): Promise<number> {
         const c0 = room.players[0].client;
         if (why !== null || c0 === null) {
           log(`room ${room.code} @ ${room.ticks}: ${why ?? 'no client'}`);
-          results.push({ mode, ticks: room.ticks, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null });
           continue;
         }
         if (ctx === null) {
           log(`room ${room.code} reached tick ${c0.tick()} (--no-browser: not measured)`);
-          results.push({ mode, ticks: room.ticks, code: room.code, skipped: 'no browser', seat0TickAtDrop: c0.tick(), seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: c0.transport.stats(), seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: 'no browser', seat0TickAtDrop: c0.tick(), seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: c0.transport.stats(), seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null });
           continue;
         }
-        log(`room ${room.code} reached ${room.ticks}: reloading seat 1 in the browser`);
-        const r = await measureBrowserRejoin(ctx, origin, room, mode, args.tickMs, args.shotDir);
+        log(`room ${room.code} reached ${room.ticks}: reloading seat 1 in the browser at ${room.throttle}x`);
+        const r = await measureBrowserRejoin(ctx, origin, relay, room, mode, args.tickMs, args.shotDir);
         results.push(r);
         // This room is done: seat 0 leaves quietly so the room stops costing Node time.
         for (const p of room.players) p.client?.transport.detach();

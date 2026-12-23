@@ -4,16 +4,17 @@
 import { describe, expect, it } from 'vitest';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
-import { formatTable, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { chargedOf, formatTable, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { chargeStall, newLedger } from './stall-ledger';
 
 describe('parseArgs', () => {
   it('defaults to the plan\'s run: 6,000 and 24,000 ticks, mode off, a 50 ms tick, the browser on', () => {
-    expect(parseArgs([])).toEqual({ ticks: [6000, 24000], modes: ['off'], tickMs: 50, out: null, shotDir: null, browser: true });
-    expect(parseArgs(['--'])).toEqual({ ticks: [6000, 24000], modes: ['off'], tickMs: 50, out: null, shotDir: null, browser: true });
+    expect(parseArgs([])).toEqual({ ticks: [6000, 24000], modes: ['off'], throttles: [1], tickMs: 50, out: null, shotDir: null, browser: true });
+    expect(parseArgs(['--'])).toEqual({ ticks: [6000, 24000], modes: ['off'], throttles: [1], tickMs: 50, out: null, shotDir: null, browser: true });
   });
   it('takes the options, sorts the ticks, and leaves --port to claimPort', () => {
-    expect(parseArgs(['--', '--port=5300', '--ticks=24000,600', '--modes=off,on', '--tick-ms=2', '--out=/x/y.json', '--shot-dir=/x/shots', '--no-browser']))
-      .toEqual({ ticks: [600, 24000], modes: ['off', 'on'], tickMs: 2, out: '/x/y.json', shotDir: '/x/shots', browser: false });
+    expect(parseArgs(['--', '--port=5300', '--ticks=24000,600', '--modes=off,on', '--throttle=20,1,6', '--tick-ms=2', '--out=/x/y.json', '--shot-dir=/x/shots', '--no-browser']))
+      .toEqual({ ticks: [600, 24000], modes: ['off', 'on'], throttles: [1, 6, 20], tickMs: 2, out: '/x/y.json', shotDir: '/x/shots', browser: false });
   });
   it('refuses a bad --ticks, an unknown mode, a bad --tick-ms and an unknown option', () => {
     expect(parseArgs(['--ticks=abc'])).toHaveProperty('error');
@@ -28,6 +29,9 @@ describe('parseArgs', () => {
     expect(parseArgs(['--modes=off,off'])).toEqual({ error: expect.stringContaining('distinct') });
     expect(parseArgs(['--tick-ms=0'])).toHaveProperty('error');
     expect(parseArgs(['--bogus'])).toEqual({ error: expect.stringContaining('unknown option --bogus') });
+    // GH-2958 part 2: the throttle is 1-40, whole, distinct.
+    for (const bad of ['--throttle=0', '--throttle=41', '--throttle=2.5', '--throttle=6,6', '--throttle=', '--throttle=6,']) expect(parseArgs([bad])).toHaveProperty('error');
+    expect(parseArgs(['--throttle=40'])).toMatchObject({ throttles: [40] });
     expect(parseArgs(['--ticks'])).toHaveProperty('error');
   });
 });
@@ -132,7 +136,7 @@ describe('seat 0 stalls', () => {
   });
   it('prints the reading taken at live beside the baseline from the drop', () => {
     const row: RoomResult = {
-      mode: 'off', ticks: 6000, code: 'ABCDEF', skipped: null, seat0TickAtDrop: 6000, seat1TickAtDrop: 6000,
+      mode: 'off', ticks: 6000, throttle: 20, charged: { gone: 31_250, behind: 92_400, longest: 123_650 }, code: 'ABCDEF', skipped: null, seat0TickAtDrop: 6000, seat1TickAtDrop: 6000,
       boot: { bootMs: 1, liveMs: 3, replayMs: 2 }, frozen: { longestMs: 1, longestRoomTicks: 0, tickBeforeLongest: 0, totalMs: 1, totalRoomTicks: 0 },
       browserNet: null, firstSeen: null, tickCountAtLive: 6039,
       seat0Stats: stats(0, 0, 0, 0), seat0StatsAtLive: stats(0, 0, 1, 1455),
@@ -141,6 +145,19 @@ describe('seat 0 stalls', () => {
     const out = formatTable([row], 'gpu', 'conditions');
     expect(out).toContain('seat 0 stalls at live: gone 0 (longest 0 ms), behind 1 (longest 1455 ms)');
     expect(out).toContain('(at the drop: gone 0 (longest 0 ms), behind 0 (longest 0 ms))');
+    // GH-2958 part 2: the throttle in the heading, and the room's own stall split into the boot and the replay.
+    expect(out).toContain('off @ 6000 ticks, 20x CPU (room ABCDEF');
+    expect(out).toContain('room charged seat 1: gone 31.3 s (the boot, on the disconnect clock), behind 92.4 s (the replay), longest 123.7 s');
+    const ended = formatTable([{ ...row, boot: null, frozen: null, skipped: 'the room ended (forfeit) during the reload', charged: { gone: 60_000, behind: 0, longest: 60_000 } }], 'gpu', 'c');
+    expect(ended).toContain('off @ 6000, 20x: NOT MEASURED -- the room ended (forfeit) during the reload; room charged seat 1: gone 60.0 s');
+  });
+
+  it('chargedOf reads seat 1 alone from the ledger', () => {
+    const l = newLedger();
+    chargeStall(l, 1000, 1000, { status: 'stalled', stall: { reason: 'gone', seat: 1 }, pause: null });
+    chargeStall(l, 3000, 2000, { status: 'stalled', stall: { reason: 'behind', seat: 1 }, pause: null });
+    chargeStall(l, 3500, 500, { status: 'stalled', stall: { reason: 'behind', seat: 0 }, pause: null });
+    expect(chargedOf(l)).toEqual({ gone: 1000, behind: 2000, longest: 3000 });
   });
 });
 

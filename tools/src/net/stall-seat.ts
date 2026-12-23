@@ -49,6 +49,7 @@ import { buildId } from './build-id';
 import { inProcess, rush, type RunningPlayer } from './players';
 import { isMetalRenderer } from './rejoin-measure';
 import { isMain } from '../../is-main.mjs';
+import { chargeStall, newLedger, type StallLedger } from './stall-ledger';
 
 // ---------------------------------------------------------------- pure parts
 
@@ -158,29 +159,8 @@ export function releaseAt(now: number, prevRelease: number, f: Faults, lost: boo
   return Math.max(due, outageUntil);
 }
 
-export interface StallLedger {
-  /** Milliseconds charged to each seat, by reason. */
-  bySeat: [{ behind: number; gone: number }, { behind: number; gone: number }];
-  /** The longest single stall charged to each seat: one unbroken spell, whatever its reason became along the way. */
-  longest: [number, number];
-  /** Milliseconds the room was paused (never charged). */
-  pausedMs: number;
-  /** Internal: the stall running at the last reading. */
-  open: { seat: 0 | 1; since: number } | null;
-}
-export const newLedger = (): StallLedger => ({ bySeat: [{ behind: 0, gone: 0 }, { behind: 0, gone: 0 }], longest: [0, 0], pausedMs: 0, open: null });
-
-/** One reading of the room at `now`, `dt` after the last: the stall it names is charged `dt` to its seat and reason; a
- *  paused room charges nobody. */
-export function chargeStall(l: StallLedger, now: number, dt: number, st: { status: string; stall: { reason: 'behind' | 'gone'; seat: 0 | 1 } | null; pause: unknown } | null): void {
-  const stall = st !== null && st.status === 'stalled' && st.pause === null ? st.stall : null;
-  if (st !== null && st.pause !== null && st.pause !== undefined) l.pausedMs += dt;
-  if (l.open !== null && (stall === null || stall.seat !== l.open.seat)) l.open = null;
-  if (stall === null) return;
-  l.bySeat[stall.seat][stall.reason] += dt;
-  if (l.open === null) l.open = { seat: stall.seat, since: now - dt };
-  l.longest[stall.seat] = Math.max(l.longest[stall.seat], now - l.open.since);
-}
+// The stall ledger lives in `stall-ledger.ts`, which `net:rejoin-measure` reads too; it is re-exported here.
+export { chargeStall, newLedger, type StallLedger } from './stall-ledger';
 
 /** Why a cell stops for visibility, or null: a hidden page is throttled by the browser itself, so its frames and its
  *  stall are not the seat's. `hiddenAt` is the first moment the page left `visible` since live, if it did. */
