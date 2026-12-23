@@ -199,16 +199,22 @@ const ids = await page.evaluate(
     const [tx, ty] = tile as readonly [number, number];
     const house = L.sim.structureAt(tx, ty);
     const houseType = house >= 0 ? L.sim.structureTypes[L.sim.structures.typeIdx[house]].id : 'nothing';
-    const typeOf = (id: string): number => {
-      const i = L.sim.unitTypes.findIndex((t) => t.id === id);
-      if (i < 0) throw new Error(`no unit type "${id}" in this sandbox`);
-      return i;
-    };
-    const at = (p: readonly [number, number]): [number, number] => [Math.round(p[0] * (fixed as number)), Math.round(p[1] * (fixed as number))];
-    const [cx, cy] = at(cellAt as readonly [number, number]);
-    const cell = L.sim.spawn(typeOf(cellType as string), 1, cx, cy);
+    // No named helper in here: tsx wraps one in `__name(...)`, which the page does not have.
+    const cellTypeIdx = L.sim.unitTypes.findIndex((t) => t.id === cellType);
+    const teamTypeIdx = L.sim.unitTypes.findIndex((t) => t.id === teamType);
+    if (cellTypeIdx < 0 || teamTypeIdx < 0) throw new Error(`this sandbox lacks "${cellTypeIdx < 0 ? cellType : teamType}"`);
+    const [cellX, cellY] = cellAt as readonly [number, number];
+    const [teamX, teamY] = teamAt as readonly [number, number];
+    const cell = L.sim.spawn(cellTypeIdx, 1, Math.round(cellX * (fixed as number)), Math.round(cellY * (fixed as number)));
     L.sim.queueCommand({ kind: 'garrison', ids: [cell], structure: house });
-    return { house, houseType, cell, team: -1, teamAt: at(teamAt as readonly [number, number]), teamTypeIdx: typeOf(teamType as string) };
+    return {
+      house,
+      houseType,
+      cell,
+      team: -1,
+      teamAt: [Math.round(teamX * (fixed as number)), Math.round(teamY * (fixed as number))] as [number, number],
+      teamTypeIdx,
+    };
   },
   [HOUSE_TILE, TEAM_AT, CELL_AT, TEAM_TYPE, CELL_TYPE, FIXED] as const
 );
