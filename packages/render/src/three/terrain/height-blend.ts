@@ -207,12 +207,12 @@ export function heightBlendTone<T>(
  * The stage `groundBlend` runs between the rescale and the road. Weights are in `GROUND_SLOTS` order: open, rock, scrub, grove,
  * knoll, and on a terrain2 ground dry soil sixth (GH-3085).
  *
- * WHERE A DRY-SOIL PATCH MEETS THIS BLEND: on a slope or a crest the ROCK wins (the patch is open ground, loose fines on it, and it gives
- * rock the same fraction, so its tone goes with its weight); in a hollow the SOIL wins (fines gather there: it keeps its weight and its
- * texture, and `groundBlend` lays its tone over the hollow fill). So a patch keeps today's place everywhere but on exposed rock.
+ * WHERE A DRY-SOIL PATCH MEETS THIS BLEND, this blend lies ON TOP, at the amplitudes the lead approved (4 Dec 2026): a patch is open ground
+ * and is treated as open ground. On a slope or a crest it gives rock the same fraction, and its tone goes with its weight. In a hollow it
+ * is softened like the sand and its tone (`underTone`) goes UNDER the hollow fill, which was tuned to keep red soil weak there.
  *
  * The rest of the rule. Open, knoll and half the scrub give up the fraction `amp x e` of themselves to the rock slot (the sum is unchanged); the
- * open slot's factor is softened toward 1 in hollows; the tone is the chain `tone <- mix(mix(mix(vertexTone, hollow, aH mH),
+ * open slot's factor (and the dry soil's) is softened toward 1 in hollows; the tone is the chain `tone <- mix(mix(mix(vertexTone, hollow, aH mH),
  * rock, aR mE), mix(rock, joint, aJ), mJ)`: the joint is the joint tone mixed at aJ over PURE rock tone (design 2.3's #A37B6A), laid in at weight mJ. `v.luma` gives the rock slot's luminance ratio `Lr`.
  */
 export function heightBlendStage<T>(
@@ -222,7 +222,7 @@ export function heightBlendStage<T>(
   k: HeightBlendKnobs<T>,
   options: HeightBlendOptions = HEIGHT_BLEND_FULL
 ): GroundStage<T> {
-  return ({ weights, factors, vertexTone }) => {
+  return ({ weights, factors, vertexTone, underTone }) => {
     if ((weights.length !== 5 && weights.length !== 6) || factors.length !== weights.length) {
       throw new Error(`heightBlendStage: five slots expected (six with dry soil), got ${weights.length} weights and ${factors.length} factors`);
     }
@@ -247,8 +247,10 @@ export function heightBlendStage<T>(
       o.sub(wKnoll, giveKnoll),
       ...(wDry !== undefined && giveDry !== undefined ? [o.sub(wDry, giveDry)] : []),
     ];
-    const movedFactors = factors.map((f, i) => (i === 0 ? o.mix(f, v.one3, o.mul(k.soften, mH)) : f));
-    let tone = o.mix(vertexTone, k.hollowTone, o.mul(k.hollowAmp, mH));
+    const movedFactors = factors.map((f, i) => (i === 0 || i === 5 ? o.mix(f, v.one3, o.mul(k.soften, mH)) : f));
+    const dry = movedWeights[5];
+    const ground = underTone !== undefined && dry !== undefined ? underTone(vertexTone, dry) : vertexTone;
+    let tone = o.mix(ground, k.hollowTone, o.mul(k.hollowAmp, mH));
     tone = o.mix(tone, k.rockTone, o.mul(k.rockAmp, mE));
     if (options.joints) tone = o.mix(tone, o.mix(k.rockTone, k.jointTone, k.jointAmp), o.mul(o.mul(k.amp, m.joint), soil));
     return { weights: movedWeights, factors: movedFactors, vertexTone: tone };

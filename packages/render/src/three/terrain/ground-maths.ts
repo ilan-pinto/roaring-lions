@@ -190,6 +190,8 @@ export interface GroundStageInput<T> {
   readonly weights: readonly T[];
   readonly factors: readonly T[];
   readonly vertexTone: T;
+  /** GH-3085: lays the dry soil's tone, at the soil weight handed to it. A stage calls it FIRST, with the soil it left, so its own layers go on top. */
+  readonly underTone?: (tone: T, dryWeight: T) => T;
 }
 export type GroundStage<T> = (inp: GroundStageInput<T>) => GroundStageInput<T>;
 
@@ -281,18 +283,6 @@ export function groundBlend<T>(
     const biased = w.map((wi, i) => heightBiased(o, wi, o.sub(v.luma(factors[i] as T), lit(1))));
     weights = rescaleWeights(o, w, biased);
   }
-  // GH-1226: the optional stage (height and slope). Absent, nothing below changes.
-  let slotFactors: readonly T[] = factors;
-  let baseTone = taps.vertexTone;
-  if (stage) {
-    const staged = stage({ weights, factors, vertexTone: taps.vertexTone });
-    if (staged.weights.length !== weights.length || staged.factors.length !== factors.length) {
-      throw new Error('groundBlend: the stage must return as many weights and factors as it was given');
-    }
-    weights = [...staged.weights];
-    slotFactors = staged.factors;
-    baseTone = staged.vertexTone;
-  }
   // The road.
   const range = lit(roadRangeTiles);
   const bands = roadBands(o, o.mul(bG, range), o.sub(o.mul(bA, lit(2)), lit(1)), o.mul(bB, range));
@@ -303,9 +293,24 @@ export function groundBlend<T>(
   const rut = o.mul(o.mul(bands.rut, gate), o.smoothstep(lit(0.85), lit(1.05), v.luma(grain)));
   const grainTerm = o.mul(surf, o.sub(o.mix(one, grain, k.grainGain), one));
   const offRoad = o.sub(lit(1), surf);
+  /** The dry soil's tone at a soil weight, taken down by the road like the weight itself. */
+  const layDry = t2 && ((x: T, dry: T): T => o.mix(x, t2.soilTone, o.mul(lit(T2_SOIL_TONE), o.mul(dry, offRoad))));
+  // GH-1226: the optional stage (height and slope). Absent, nothing below changes.
+  let slotFactors: readonly T[] = factors;
+  let baseTone = taps.vertexTone;
+  if (stage) {
+    const staged = stage({ weights, factors, vertexTone: taps.vertexTone, ...(layDry ? { underTone: layDry } : {}) });
+    if (staged.weights.length !== weights.length || staged.factors.length !== factors.length) {
+      throw new Error('groundBlend: the stage must return as many weights and factors as it was given');
+    }
+    weights = [...staged.weights];
+    slotFactors = staged.factors;
+    baseTone = staged.vertexTone;
+  } else if (layDry) {
+    baseTone = layDry(baseTone, weights[5] as T);
+  }
   // The tones into the vertex colour, then albedo x macro.
   const soil = t2 ? o.mul(weights[5] as T, offRoad) : undefined;
-  if (t2 && soil !== undefined) baseTone = o.mix(baseTone, t2.soilTone, o.mul(lit(T2_SOIL_TONE), soil));
   let tone = o.mix(baseTone, k.roadTone, surf);
   tone = o.mix(tone, k.shoulderTone, shoulder);
   tone = o.mix(tone, k.rutTone, rut);
