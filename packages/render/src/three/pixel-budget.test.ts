@@ -17,15 +17,17 @@ describe('the pixel budget per preset (GH-2069)', () => {
     expect(pixelRatioFor(QUALITY_PRESETS.high, 3)).toBe(2);
   });
 
-  it('gives medium and low the budgets chosen from the R3 table', () => {
-    expect(PIXEL_BUDGETS.medium).toEqual({ maxPixelRatio: 1.5, resolutionScale: 1 });
-    expect(PIXEL_BUDGETS.low).toEqual({ maxPixelRatio: 1, resolutionScale: 1 });
-    expect(pixelRatioFor(QUALITY_PRESETS.medium, 2)).toBe(1.5);
-    expect(pixelRatioFor(QUALITY_PRESETS.low, 2)).toBe(1);
-    // A 1x screen draws exactly what it drew before, on every preset.
+  it('a 1x screen draws exactly what it drew before, on every preset', () => {
     expect(pixelRatioFor(QUALITY_PRESETS.medium, 1)).toBe(1);
     expect(pixelRatioFor(QUALITY_PRESETS.low, 1)).toBe(1);
     expect(pixelRatioFor(QUALITY_PRESETS.medium, 1.25)).toBe(1.25);
+  });
+
+  it("keeps medium at today's cap, 2 (the lead's ruling, 23 Dec 2026: only low is capped): a Retina screen draws medium at 2x", () => {
+    expect(PIXEL_BUDGETS.medium).toEqual({ maxPixelRatio: 2, resolutionScale: 1 });
+    expect(pixelRatioFor(QUALITY_PRESETS.medium, 1.5)).toBe(1.5);
+    expect(pixelRatioFor(QUALITY_PRESETS.medium, 2)).toBe(2);
+    expect(pixelRatioFor(QUALITY_PRESETS.medium, 3)).toBe(2);
   });
 
   it("caps low's pixel ratio at 1 (the lead's ruling, 8 Dec 2026): a Retina or 3x screen draws low at 1x", () => {

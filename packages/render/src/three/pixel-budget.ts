@@ -41,14 +41,14 @@ export interface PixelBudget {
  * The budget per preset. `high` is pinned (see the header). The other two come from R3 (`docs/PERFORMANCE.md`): at 300
  * living units the synced frame grows 7-8 ms from DPR 1 to DPR 2 on `medium` and `low` while the submit time does not move,
  * and the post passes cost 1.0-2.5 ms in all at DPR 2, so the pixels the SCENE pass fills are most of the growth and only a cap
- * on the ratio buys them back. `low` ("it must run") draws at 1x; `medium` at 1.5x, 56% of a Retina buffer's pixels. The
- * resolution scale stays 1 on every preset: a scale below 1 was not measured, and by extrapolation from the DPR growth it
- * would buy roughly 1-2 ms for a visibly soft 1x screen. `low`'s cap of 1 is the lead's ruling (8 Dec 2026, GH-2069);
- * `medium`'s 1.5 is as this PR proposed. Both are a look change on high-density screens only.
+ * on the ratio buys them back. `low` ("it must run") draws at 1x: the lead's ruling (8 Dec 2026, GH-2069), a look change on
+ * high-density screens only. `medium` keeps today's cap, `PIXEL_RATIO_CAP`: a cap of 1.5 was measured (R3) and the lead ruled
+ * it out (23 Dec 2026), so `medium` draws as it did before this file. The resolution scale stays 1 on every preset: a scale
+ * below 1 was not measured, and by extrapolation from the DPR growth it would buy roughly 1-2 ms for a visibly soft 1x screen.
  */
 export const PIXEL_BUDGETS: { readonly [T in PresetTier]: PixelBudget } = {
   low: { maxPixelRatio: 1, resolutionScale: 1 },
-  medium: { maxPixelRatio: 1.5, resolutionScale: 1 },
+  medium: { maxPixelRatio: PIXEL_RATIO_CAP, resolutionScale: 1 },
   high: { maxPixelRatio: PIXEL_RATIO_CAP, resolutionScale: 1 },
 };
 

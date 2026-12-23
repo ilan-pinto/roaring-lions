@@ -166,23 +166,23 @@ Two more twins tried to load the GPU and do not count as falsifications. `--dpr=
 
 This is item C5 of `docs/superpowers/plans/2026-12-04-commercial-readiness-plan.md` ("Pixel cost: the synced remainder grows 11 to 18 ms with DPR. Resolution scale, post chain cost, per-preset DPR cap"). It builds on R1's bench (the 300 checkpoint below) and answers one question: when a Retina screen doubles the pixel ratio, where do the extra milliseconds go, and which lever buys them back.
 
-**R3. At 300 living units (267 at tick 135) on an Apple M3 Pro through ANGLE/Metal, 1280x720 CSS: going from DPR 1 to DPR 2 adds 7-8 ms to the synced frame on `medium` and `low` (and about 10 ms on `high`), while the submit time barely moves. At DPR 2 the post passes cost 1.0-2.5 ms in all on `medium` and `low`, and grew by about 1 ms of the 7-8. Most of the growth is the scene pass filling four times the pixels, so only a cap on the pixel ratio buys it back. With the proposed budget (`medium` capped at 1.5, `low` at 1), the synced remainder at DPR 2 falls from 20.3-21.1 to 15.9-16.3 ms on `medium` and from 18.6-19.2 to 12.4-12.9 ms on `low`. `high` is unchanged by construction.**
+**R3. At 300 living units (267 at tick 135) on an Apple M3 Pro through ANGLE/Metal, 1280x720 CSS: going from DPR 1 to DPR 2 adds 7-8 ms to the synced frame on `medium` and `low` (and about 10 ms on `high`), while the submit time barely moves. At DPR 2 the post passes cost 1.0-2.5 ms in all on `medium` and `low`, and grew by about 1 ms of the 7-8. Most of the growth is the scene pass filling four times the pixels, so only a cap on the pixel ratio buys it back. With the proposed budget (`medium` capped at 1.5, `low` at 1), the synced remainder at DPR 2 falls from 20.3-21.1 to 15.9-16.3 ms on `medium` and from 18.6-19.2 to 12.4-12.9 ms on `low`. `high` is unchanged by construction. The lead took `low`'s cap (8 Dec 2026) and not `medium`'s (23 Dec 2026): `medium` keeps today's ratio.**
 
-### The budget (PROPOSED, the lead's call)
+### The budget (as ruled: `low` capped at 1 on 8 Dec 2026, `medium` kept at today's ratio on 23 Dec 2026)
 
 `packages/render/src/three/pixel-budget.ts`: pixel ratio = min(devicePixelRatio, the preset's cap) x the preset's resolution scale.
 
 | preset | cap | resolution scale | buffer at 1280x720 CSS, DPR 2 | buffer at DPR 1 |
 |---|---|---|---|---|
 | `high` | 2 (pinned) | 1 | 2560x1440 (unchanged) | 1280x720 (unchanged) |
-| `medium` | 1.5 | 1 | 1920x1080 (56% of the pixels) | 1280x720 (unchanged) |
+| `medium` | 2 (today's; 1.5 was measured below and not taken) | 1 | 2560x1440 (unchanged) | 1280x720 (unchanged) |
 | `low` | 1 | 1 | 1280x720 (25% of the pixels) | 1280x720 (unchanged) |
 
 - `high` is pinned at the pre-GH-2069 ratio (the lead's ruling of 12 Nov 2026 in `quality.ts`: no pixel-ratio cut at `high`), so the golden baselines, captured at `high`, do not move.
 - The resolution scale is 1 on every preset. A scale below 1 was NOT measured. By extrapolation from the DPR 1 -> 2 growth (about 7-8 ms for 4x the pixels), a 0.75 scale on a 1x screen (56% of its pixels) would buy roughly 1-2 ms, for a visibly soft 1x screen. The knob exists and is tested; no preset uses it yet.
 - An explicit `RendererOptions.maxPixelRatio` (the menu's backdrop asks for 1) replaces the preset's budget, so the menu's plate does not move.
 - Not in `QUALITY_PRESETS`: `quality.ts` is on the entry's static closure, which is at its byte ceiling. The budget sits behind `ThreeRenderer.ts`'s dynamic import, like `preset-live.ts`.
-- The cap is a look change on high-density screens at `medium` and `low`; a 1x screen draws byte-for-byte what it drew before on every preset.
+- The cap is a look change on high-density screens at `low` only; `medium` and `high` draw as before, and a 1x screen draws byte-for-byte what it drew before on every preset.
 
 ### Where the DPR-2 milliseconds go: synced frame and post chain, per pass
 
@@ -220,7 +220,7 @@ One tree, the budget toggled per page (`--pixel-budget=preset,off`, interleaved:
 
 All in ms. The synced remainder is synced minus submit: the GPU's share a synced frame, the figure R1 saw grow 11 -> 18 ms with DPR. The composer's render target was read back in every cell and matched the drawing buffer, including the fractional 1.5 (1920x1080). The `high` control moves by noise only (-0.4 to +0.2 ms), which is the evidence that the toggle, not the page order, makes the difference.
 
-What it buys on `medium`: back to about 2 ms over its own DPR-1 synced frame (27-28 ms). On `low`: back to its DPR-1 frame (25.7 ms). R2 (above) had already read 300 `medium` at DPR 2 at 59.5-59.7 fps in the live loop on a 60 Hz clock, so on that clock this is headroom, not a rescue; the live cadence at 120 Hz is still unmeasured.
+What a 1.5 cap would have bought on `medium` (measured, not taken: the lead kept `medium` at today's ratio, 23 Dec 2026): back to about 2 ms over its own DPR-1 synced frame (27-28 ms). On `low`: back to its DPR-1 frame (25.7 ms). R2 (above) had already read 300 `medium` at DPR 2 at 59.5-59.7 fps in the live loop on a 60 Hz clock, so on that clock this is headroom, not a rescue; the live cadence at 120 Hz is still unmeasured.
 
 ### Conditions
 
