@@ -920,7 +920,14 @@ import { capTextureSize } from './units/texture-cap';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
-import { DEVICE_MARK_LIFT_PX, deviceMarkOf, deviceMunition, identifiedDeviceTriangles } from './units/device-marks';
+import {
+  DEVICE_MARK_LIFT_PX,
+  deviceMarkOf,
+  deviceMunition,
+  identifiedDeviceTriangles,
+  suspectedDeviceHalo,
+  suspectedDeviceTriangles,
+} from './units/device-marks';
 
 
 
@@ -16940,7 +16947,7 @@ export class ThreeRenderer implements Renderer {
     }
 
     // GH-7 S5: the explosive devices this side knows of (`units/device-marks.ts`). Nothing for one it has not suspected; the
-    // suspicion diamond for a suspected one; for a found one a filled diamond and the trigger ring, at the sim's own trigger
+    // suspicion diamond, laid flat, for a suspected one; for a found one a filled diamond and the trigger ring, at the sim's own trigger
     // radius, in the owner's team colour (CVD-aware, as a contact mark). Ground-anchored, in the existing overlay batch: no new
     // draw call and no new `renderOrder`.
     if (this.sim.deviceCount > 0) {
@@ -16958,8 +16965,8 @@ export class ThreeRenderer implements Renderer {
         const h = CONTACT_MARK.halfPx * markScale;
         const at = billboardPoint(anchor, 0, DEVICE_MARK_LIFT_PX * markScale);
         if (mark.shape === 'suspected') {
-          for (const tri of contactHaloTriangles('unknown', h, CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
-          for (const tri of contactTriangles('unknown', h)) this.overlayBatch.triangle(at, tri, team, 1);
+          for (const tri of suspectedDeviceHalo(h, CONTACT_MARK.haloPx * markScale)) this.overlayBatch.triangle(at, tri, halo, CONTACT_MARK.haloAlpha);
+          for (const tri of suspectedDeviceTriangles(h)) this.overlayBatch.triangle(at, tri, team, 1);
           continue;
         }
         // The ring in the envelope's convention (a thin, half-strength stroke over a dark underlay), not a unit's solid team ring:

@@ -146,6 +146,26 @@ describe('a device the side knows of is marked; one it does not know of is not (
     r.dispose();
   });
 
+  it('a suspected device draws a flat hollow diamond on the road, 24 px by 12 px, and no ring', () => {
+    const { sim, r, p, device } = world();
+    vi.spyOn(sim, 'deviceContactLevel').mockImplementation((_side: number, d: number) => (d === device ? 1 : 0));
+    const ring = vi.spyOn(p.overlayBatch, 'ellipseRing');
+    const tri = vi.spyOn(p.overlayBatch, 'triangle');
+    p.updateOverlays(1);
+    expect(triggerRings(ring.mock.calls)).toHaveLength(0);
+    expect(tri).toHaveBeenCalledTimes(16); // the halo's eight, then the mark's
+    const reach = (calls: typeof tri.mock.calls) => {
+      const pts = calls.flatMap((c) => c[1] as unknown as [number, number][]);
+      return [Math.max(...pts.map(([x]) => x)), Math.max(...pts.map(([, y]) => y))];
+    };
+    expect(reach(tri.mock.calls.slice(0, 8))).toEqual([15, 7.5]);
+    expect(reach(tri.mock.calls.slice(8))).toEqual([12, 6]);
+    expect(tri.mock.calls[15][2]).toBe(HOSTILE);
+    const at = tri.mock.calls[15][0] as readonly number[];
+    expect([at[0], at[2]]).toEqual([20.5, 20.5]);
+    r.dispose();
+  });
+
   it('a spent device draws nothing, even once found', () => {
     const { sim, r, p, device } = world();
     sim.revealDevice(device, 0);
