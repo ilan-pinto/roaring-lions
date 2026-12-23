@@ -6,6 +6,8 @@
 // went through the nearest-open-tile placer. Bir Tarsha, Bir Tarsha 2 and Umm Zeitoun all failed. Nothing booted
 // every map with the works on, so this does: every shipped map, both sides, flags read by the app's own `bootFlags`,
 // the force placed by the app's own spawners, and the works runtime started over the app's own builders.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DOMAIN_VEHICLE, MissionRuntime, Sim, fx } from '@lions/sim';
 import { applyTerrain, mapManifest, parseMap, units, type MapId } from '@lions/data';
@@ -13,7 +15,7 @@ import { maps } from '@lions/data/content';
 import { bootFlags } from './boot-flags';
 import { sandboxAnchors } from './sandbox-anchors';
 import { standMapStructures } from './map-sim';
-import { SANDBOX_WORKS_KDF } from './sandbox-force';
+import { SANDBOX_RUNTIME_OFFICER, SANDBOX_WORKS_KDF } from './sandbox-force';
 import { sandboxSpawns } from './sandbox-spawn';
 import { sarimSandboxSpawns } from './sandbox-sarim';
 import { sandboxWorksBuilders, sandboxWorksMission } from './sandbox-works';
@@ -170,5 +172,41 @@ describe('Bir Tarsha: the raw builder tile is a wall, and the builder stands on 
     // (25,34) (row 34 reads `.rr.rrrrr` from x 22). GH-1360 S4: the player's force stands in the assembly layout now and a body holds (25,34), so the
     // placer (which refuses an occupied tile) takes the next open tile of ring 2, (26,34). Was (25,34).
     expect(tileOf(sim, builders[0])).toEqual([26, 34]);
+  });
+});
+
+// GH-2845: `&officers` (a development build) puts Sagi in this runtime, because the priority call is answered only by the
+// runtime that fielded its officer. The context is `main.ts`'s; the assertion on its source is below it.
+describe('the sandbox runtime fields Sagi for &officers', () => {
+  it('answers his priority call: free the first time, refused where he cannot see, and paid for after', () => {
+    const mapJson = maps.beit_sahwan_outskirts;
+    const parsed = parseMap(mapJson);
+    const sim = new Sim({ seed: 20261119, width: parsed.width, height: parsed.height, capacity: 256 });
+    applyTerrain(parsed, sim);
+    standMapStructures(sim, parsed);
+    const typeOf = new Map<string, number>();
+    for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u as never));
+    const rt = new MissionRuntime(sim, sandboxWorksMission(sim.structureTypes, sandboxWorksBuilders(sim, typeOf, sandboxAnchors(mapJson)), true), {
+      typeIdOf: (id) => typeOf.get(id) ?? 0,
+      markers: parsed.markers,
+      zones: parsed.zones,
+      officer: { unit: SANDBOX_RUNTIME_OFFICER },
+    });
+    rt.start();
+    const sagi = Array.from({ length: sim.entityCount }, (_, i) => i).filter((i) => sim.unitTypes[sim.state.typeIdx[i]].id === 'officer_fires');
+    expect(sagi).toHaveLength(1);
+    expect(rt.priorityCallCost).toBe(0);
+    const [x, y] = [sim.state.posX[sagi[0]] + fx.from(2), sim.state.posY[sagi[0]]];
+    expect([rt.canPriorityCall(x, y), rt.canPriorityCall(fx.from(1), fx.from(1))]).toEqual([true, false]);
+    sim.queueCommand({ kind: 'priorityCall', side: 0, x, y });
+    rt.applyQueued();
+    rt.step(sim.tick());
+    expect(rt.priorityCallCooldown).toBeGreaterThan(0);
+    expect(rt.priorityCallCost).toBe(250);
+  });
+  it('and the app hands it that officer', () => {
+    const main = readFileSync(fileURLToPath(new URL('./main.ts', import.meta.url)), 'utf8');
+    expect(main).toMatch(/sandboxWorksBuilders\(sim, typeOf, anchors\),\s+wantOfficers\s+\)/);
+    expect(main).toContain('...(wantOfficers ? { officer: { unit: SANDBOX_RUNTIME_OFFICER } } : {})');
   });
 });

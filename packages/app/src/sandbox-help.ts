@@ -50,6 +50,13 @@ export interface SandboxFlag {
   freePlayDefault?: true;
 }
 
+/** GH-2845: `&officers`, the four field commanders on the player's side of a sandbox, in a development build only. NOT in
+ *  `SANDBOX_FLAGS`: that table is the Free play picker's list, and no player may field an officer before `OFFICERS_OPEN`.
+ *  A production build reads the word and does nothing with it. */
+export function officersFlag(params: URLSearchParams, dev: boolean): boolean {
+  return dev && params.has('officers');
+}
+
 /** The opt-in sandbox extras. Each adds only what it names, so a check for
  *  one subsystem is not buried under three others. */
 export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
@@ -301,6 +308,10 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // Free play only (`sandboxCapacityOf`): a mission and a room always build the default sim.
     name: 'cap',
     blurb: '<256-1024> — dev: the Free play sim\u2019s unit capacity (lifetime spawns; default 256) so a perf probe can put 300 living units in the real loop (GH-2064); a mission or a room ignores it',
+  },
+  {
+    name: 'officers',
+    blurb: 'dev builds only: the four field commanders on your side of a KDF sandbox (GH-2845); E selects one, J and K give the orders; Sagi needs the field works on',
   },
   {
     name: 'testcoins',

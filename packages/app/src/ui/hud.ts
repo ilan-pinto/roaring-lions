@@ -76,6 +76,8 @@ import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
 import { auraChipKey, type WorksCardModel } from './works-model';
 import { medicCardLine } from './medic-card';
+import { officerChips, type OfficerChipFacts, type OfficerOrderId } from './officer-card';
+import { createOfficerSlot, rankTabHtml, type OfficerSlot, type OfficerSlotDeps, type OfficerSlotModel } from './officer-slot';
 import {
   beatDwellMs,
   clockText,
@@ -314,6 +316,15 @@ export type OrderHandlers = Record<OrderId, () => void>;
 /** A zone this close to the map's centre (tiles) reads "centre", not a bearing. */
 const ZONE_CENTRE_TILES = 2;
 
+/** GH-2845: the field commander's half of the HUD. Absent (a room, a test of something else) there is no card and no chip. */
+export interface HudOfficerDeps extends Pick<OfficerSlotDeps, 'keyCap' | 'tip' | 'select'> {
+  /** The card to draw now, or null with no officer on the field. */
+  slot(): OfficerSlotModel | null;
+  /** The chips' facts for own unit `id`, or null with no officer on the field. */
+  chips(id: number): OfficerChipFacts | null;
+  order(id: OfficerOrderId): void;
+}
+
 export interface HudDeps {
   sim: Sim;
   getSelection: () => number[];
@@ -363,6 +374,7 @@ export interface HudDeps {
   /** Shai's rank/plate for the mission in play, and Idit's static plate --
    *  see `HudCommanderInfo`'s own doc comment. */
   commander: HudCommanderInfo;
+  officer?: HudOfficerDeps;
   /** What each order button does. Absent in tests that do not exercise the row
    *  — the buttons then render and are inert, which is also what a mission with
    *  no input wiring should look like. */
@@ -539,6 +551,8 @@ export class Hud {
   /** The bottom-centre cluster: the order row over the chips or the card. */
   private readonly sel: HTMLDivElement;
   private readonly orderBar: HTMLDivElement;
+  /** GH-2845: the field commander's card, null where the HUD was given none. */
+  private readonly officerSlot: OfficerSlot | null;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
   /** The formation row above the order row (GH-859 P1a): built once, repainted at 4 Hz like the orders. */
   private readonly formationBar: HTMLDivElement;
@@ -1024,6 +1038,22 @@ export class Hud {
     });
     this.tipDisposers.push(chipTip.dispose);
     this.refreshChipTip = chipTip.refresh;
+    const officer = this.deps.officer;
+    this.officerSlot =
+      officer === undefined
+        ? null
+        : createOfficerSlot({
+            portrait: (typeId) => this.deps.portrait?.(typeId, 'full') ?? null,
+            keyCap: officer.keyCap,
+            tip: officer.tip,
+            select: officer.select,
+            order: (id) => officer.order(id),
+            tipHost: this.strip,
+          });
+    if (this.officerSlot !== null) {
+      this.sel.append(this.officerSlot.el);
+      this.tipDisposers.push(() => this.officerSlot?.dispose());
+    }
     this.sel.append(this.formationBar, this.orderBar, this.cluster);
 
     this.clock = document.createElement('div');
@@ -2450,6 +2480,7 @@ export class Hud {
 
   private renderCard(): void {
     const sim = this.deps.sim;
+    this.officerSlot?.render(this.deps.officer?.slot() ?? null);
     // Alive only. A selection outlives its units by up to a tick, and a chip
     // reporting a corpse's health reads as a bug in the health bar.
     const sel = this.deps.getSelection().filter((i) => sim.state.alive[i] === 1);
@@ -2739,7 +2770,9 @@ export class Hud {
           : {}),
       };
     });
-    const chips = groupChips(facts);
+    // GH-2845: an officer leads a mixed selection. The sort is stable, so without one the row is today's.
+    const isOfficer = (typeId: string): boolean => sim.unitTypes.find((u) => u.id === typeId)?.isOfficer === true;
+    const chips = groupChips(facts).sort((a, b) => Number(isOfficer(b.typeId)) - Number(isOfficer(a.typeId)));
     this.chipTypes = chips.map((c) => c.typeId);
     // The chip tooltip's own lookup table -- see `chipTipHtml` -- kept
     // alongside `chipTypes` rather than derived from it, since the tooltip
@@ -2787,6 +2820,7 @@ export class Hud {
           // (the name column would lose its width and wrap, measured in the
           // mock) and not in the status line (combat state only).
           (c.loaned > 0 ? `<span class="rl-loan rl-loan--tab">${t('hud.onLoan')}</span>` : '') +
+          (isOfficer(c.typeId) ? rankTabHtml() : '') +
           `</div>`
         );
       })
@@ -3012,6 +3046,9 @@ export class Hud {
     // GH-1946: a medic with the tend job says what it is doing (own units only; card text, never a world mark).
     const medicLine = own && type.rescue !== null ? medicCardLine({ tendRadiusSq: type.rescue.tendRadiusSq, state: st.medState[id], patientName: st.medTarget[id] >= 0 ? sim.unitTypes[st.typeIdx[st.medTarget[id]]].name : null }) : null;
     if (medicLine !== null) flags.push(t(medicLine.key, medicLine.params));
+    // GH-2845: what a field commander is doing for this unit (own units only; card text, never a world mark).
+    const officerFactsHere = own ? (this.deps.officer?.chips(id) ?? null) : null;
+    if (officerFactsHere !== null) for (const c of officerChips(officerFactsHere)) flags.push(`<span class="rl-good">${t(c.key, c.params)}</span>`);
     if (type.hasAps) {
       // GH-884: a type with a reserve names it (card text only, never a world mark).
       const apsText =
@@ -3103,6 +3140,7 @@ export class Hud {
       // GH-262, pass C2/C4: the status mark, bottom-left -- the one the
       // condition line below leads with.
       (cornerMark !== null ? statusMarkHtml(cornerMark, PIN_MARK_CARD) : '') +
+      (type.isOfficer ? rankTabHtml() : '') +
       `</div>` +
       `<div class="rl-card__body">` +
       `<div class="rl-card__top">` +

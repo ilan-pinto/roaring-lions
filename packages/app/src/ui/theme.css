@@ -11888,3 +11888,94 @@ fieldset.rl-versus__maps {
 @media (max-width: 36rem) {
   .rl-skirmish__maps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- the field commander's card (GH-2845) -----------------------------------------------------
+   In the bottom-centre stack above the order row, only while an officer is on the field. The lead's
+   mock of 4 Oct: portrait frame with the rank tab and the select key, name and branch, one status
+   line, one button an order. */
+.rl-officer {
+  box-sizing: border-box;
+  width: var(--card-w);
+  max-width: 92vw;
+  display: flex;
+  gap: var(--s2);
+  padding: var(--s2) var(--s2h);
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-frame);
+  pointer-events: auto;
+}
+.rl-officer__frame {
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 4.5rem;
+  height: 4.5rem;
+  padding: 0;
+  background: var(--well);
+  border: 1px solid var(--panel-frame);
+  cursor: pointer;
+}
+.rl-officer__art { width: 100%; height: 100%; object-fit: contain; }
+/* The rank tab: here, on his unit card's frame and on his selection chip (M-3). */
+.rl-rank {
+  position: absolute;
+  inset-inline-start: 3px;
+  top: 3px;
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--commend);
+  pointer-events: none;
+}
+.rl-chip:has(> .rl-rank) { position: relative; }
+.rl-officer__key {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  color: var(--ink-dim);
+  border: 1px solid var(--panel-rule);
+  padding: 0 2px;
+}
+.rl-officer__frame > .rl-officer__key {
+  position: absolute;
+  inset-inline-end: 2px;
+  bottom: 2px;
+  background: var(--panel-bg);
+}
+.rl-officer__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.rl-officer__top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s1h); }
+.rl-officer__name {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.rl-officer__branch { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: var(--track-label); color: var(--ink-label); }
+.rl-officer__status { font-size: var(--t-body); }
+.rl-officer__status[data-tone='good'] { color: var(--good); }
+.rl-officer__status[data-tone='warn'] { color: var(--warn); }
+.rl-officer__status[data-tone='bad'] { color: var(--bad-text); }
+.rl-officer__status[data-tone='dim'] { color: var(--ink-dim); }
+.rl-officer__sub { font-size: var(--t-s); color: var(--ink-mute); }
+.rl-officer__orders { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.rl-officer__order {
+  display: flex;
+  align-items: center;
+  gap: var(--s1h);
+  font-size: var(--t-s);
+  padding: var(--s1) var(--s1h);
+  white-space: nowrap;
+}
+.rl-officer__glyph { width: 0.9375rem; height: 0.9375rem; flex: 0 0 auto; }
+.rl-officer__order[data-family='offensive'] .rl-officer__glyph { color: var(--order-offensive); }
+.rl-officer__order[data-family='control'] .rl-officer__glyph { color: var(--order-control); }
+.rl-officer__order[data-family='obscurant'] .rl-officer__glyph { color: var(--order-obscurant); }
+.rl-officer__pips { display: inline-flex; gap: 2px; }
+.rl-officer__pips > i { width: 0.3125rem; height: 0.3125rem; background: var(--commend); }
+.rl-officer__pips > i[data-spent] { background: none; outline: 1px solid var(--ink-dim); outline-offset: -1px; }
+.rl-officer__wait { font-family: var(--font-mono); font-size: var(--t-xs); color: var(--ink-mute); }
+.rl-officer__wait:empty { display: none; }
+.rl-officer__order[data-inert='1'] { opacity: var(--disabled-opacity); color: var(--ink-dim); }
+.rl-officer__order[data-armed='1'] { opacity: 1; }
+.rl-officer__order[data-refused='1'] { opacity: 1; border-color: var(--bad-text); }
+/* He has fallen (M-5): the card stays, greyed, his orders off. */
+.rl-officer[data-down='1'] .rl-officer__art,
+.rl-officer[data-down='1'] .rl-officer__orders { filter: grayscale(1); opacity: var(--disabled-opacity); }

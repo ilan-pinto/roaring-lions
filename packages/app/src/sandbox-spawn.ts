@@ -7,6 +7,7 @@ import {
   SANDBOX_CIV,
   SANDBOX_ENEMY,
   SANDBOX_KDF,
+  SANDBOX_OFFICERS,
   SANDBOX_SUR,
   SANDBOX_TUNNEL_KDF,
   type SandboxExtras,
@@ -64,6 +65,7 @@ export function sandboxSpawns(
       force.player.push(spawn(id, 0, fxA + dx, fyA + dy));
     }
   }
+  if (extras.officers === true) for (const [id, dx, dy] of SANDBOX_OFFICERS) force.player.push(spawn(id, 0, fxA + dx, fyA + dy));
   for (const [id, dx, dy] of SANDBOX_ENEMY) spawn(id, 1, hxA + dx, hyA + dy, facing);
   if (extras.sur) {
     for (const [id, dx, dy] of SANDBOX_SUR) spawn(id, 1, hxA + dx, hyA + dy, facing);

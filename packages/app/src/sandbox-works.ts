@@ -23,7 +23,9 @@ export interface WorksCatalogueEntry {
 export function sandboxWorksMission(
   types: readonly WorksCatalogueEntry[],
   /** The builders, spawned by the runtime itself: it only counts units it placed as the player's. */
-  builders: readonly { unit: string; at: readonly [number, number] }[]
+  builders: readonly { unit: string; at: readonly [number, number] }[],
+  /** GH-2845, `&officers`: a slot for the officer the runtime fields, and the intel for three calls past the free one. */
+  officer = false
 ): MissionJson {
   const fieldWorks: Record<string, number> = {};
   for (const t of types) if (t.buildable !== null && t.id.startsWith('kdf_')) fieldWorks[t.id] = 2;
@@ -34,7 +36,8 @@ export function sandboxWorksMission(
     ledger: { requires: [], produces: [] },
     objectives: [{ id: 'stand', type: 'survive_until', primary: true, seconds: 86400 }],
     starting_force: builders.map((b) => ({ unit: b.unit, count: 1, at: b.at })),
-    resources: { logistics_start: SANDBOX_WORKS_LOGISTICS, intel_start: 0 },
+    resources: { logistics_start: SANDBOX_WORKS_LOGISTICS, intel_start: officer ? 750 : 0 },
+    ...(officer ? { officer_slots: 1 } : {}),
     field_works: fieldWorks,
   } as MissionJson;
 }

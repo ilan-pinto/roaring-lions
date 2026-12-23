@@ -189,7 +189,7 @@ import { objectiveStatusShout } from './ui/objective-status';
 import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
-import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
+import { OFFICER_ACTIONS, anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, officerDevKey, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
 import { creditTierBuy, creditUnitBuy, guestHandlers, type GarageWrites } from './garage-writes';
 import { legacyOffers, legacyOnStore } from './garage-legacy';
 import { coinHalfFor } from '@lions/economy';
@@ -272,6 +272,9 @@ import { isShippedVideo } from './ui/cinematics-model';
 import { isMountCarrier, roleBucket } from './ui/role';
 import { rosterLanguages, voiceClassOf } from './voice/lines';
 import { VoiceRuntime, voicePlaceholderOn } from './voice/voice-runtime';
+import { createOfficerOrders, createOfficerWatch, createSmokeClock, type OfficerOrders } from './input/officer-orders';
+import { officerCard, type OfficerOrderId } from './ui/officer-card';
+import { officerChipFacts, officerDown, officerFacts, officerInfoFrom, officerTipParams, officersOf, shownOfficer } from './ui/officer-facts';
 import { medicCallInputs, type AnnounceInput } from './voice/announce';
 import { roeNotice } from './ui/roe-notice';
 import {
@@ -294,6 +297,7 @@ import {
   bootPicks,
   bootTiers,
   sandboxUnitTypes,
+  SANDBOX_RUNTIME_OFFICER,
 } from './sandbox-force';
 import {
   RIGGED_UNIT_MESHES,
@@ -315,7 +319,7 @@ import { rendererOptionsFor } from './renderer-options';
 import { bindLiveTeamColors } from './live-team-colors';
 import { garageColors, garageGroundTexture, garageInsigniaTexture, garageModelSource } from './garage-model-source';
 import { standMapStructures } from './map-sim';
-import { sandboxHelp, unknownParams } from './sandbox-help';
+import { officersFlag, sandboxHelp, unknownParams } from './sandbox-help';
 import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
 import { withAntiTile } from './antitile-flag';
@@ -448,6 +452,8 @@ const VERSUS_CALLSIGN_KEY = 'lions.versus.callsign';
 /** Every battlefield's `Sim` seed. A constant, so a feedback replay can rebuild
  *  the battle from the start and the orders alone (GH-464 §4.3). */
 const SIM_SEED = 20260727;
+/** GH-2845: how long an officer's order button stays red after a refusal. */
+const OFFICER_REFUSED_MS = 900;
 
 /** The deploy screen's sections and image, with every path resolved against
  *  BASE (GH-119). A pool picks once, here, at mount. */
@@ -2429,6 +2435,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const wantCiv = flags.civ;
   const wantDitch = flags.ditch;
   const wantWorks = flags.works;
+  // GH-2845: a KDF sandbox in a development build, nowhere else.
+  const wantOfficers = sandboxMap !== null && !inRoom && playSide !== 'sarim' && officersFlag(params, import.meta.env?.DEV === true);
   // GH-1438 E2: one gate of each orientation, sandbox only (a mission has its own structures; a room drops the flag).
   const wantGate = flags.gate && !mission;
   // The ground-mark showcase (Task 15, `three/decal-showcase.ts`): a fixed,
@@ -2853,6 +2861,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       sur: wantSur,
       civ: wantCiv,
       works: wantWorks,
+      officers: wantOfficers,
       layout: startLayout,
     });
   }
@@ -3008,7 +3017,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
-        : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
+        : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks, officers: wantOfficers }), woundsOf);
   // Only the roster's languages decode (N16). The roster is the one the mesh
   // plan already trusts; a unit it misses still plays -- as `missing` -- and
   // the dev note names the key. Set here, before the deploy gate's click, so
@@ -3944,6 +3953,56 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       (i) => sim.state.tunnelIn[i] >= 0,
       (i) => sim.state.routed[i] === 1
     );
+  // GH-2845 (officers S10a): the field commander. Everything here is quiet until an officer is on the field.
+  const officerInfoByType = officerInfoFrom(units);
+  const officerInfoOf = (o: number) => officerInfoByType.get(sim.unitTypes[sim.state.typeIdx[o]].id) ?? null;
+  /** Whose card is up. */
+  const officerNow = (): number => shownOfficer(sim, officersOf(sim, me), renderer.selection);
+  /** The runtime that fielded him answers the priority call: the mission's, or the sandbox's field-works one. */
+  const officerDesk = () => runtime ?? sandboxWorksRt;
+  const smokeClock = createSmokeClock();
+  const officerWatch = createOfficerWatch(sim, officerInfoOf);
+  /** The order button that stays red for a moment after a refusal. */
+  let officerRefused: { id: OfficerOrderId; until: number } | null = null;
+  let officerAimShown = false;
+  const officerOrders: OfficerOrders = createOfficerOrders({
+    sim,
+    officer: officerNow,
+    info: officerInfoOf,
+    desk: officerDesk,
+    selected: myLiving,
+    sink: { queueCommand: (c) => cmdSink.queueCommand(c) },
+    smokeReady: (i) => smokeClock.ready(i, sim.tickCount),
+    note: (text, tone) => hud.note(text, tone),
+    retire: (text, tone) => hud.retireNote(text, tone),
+    refused: (id) => {
+      officerRefused = { id, until: performance.now() + OFFICER_REFUSED_MS };
+      audio.playCue(CRITICAL_CUES.uiDeny);
+    },
+    marker: (x, y) => renderer.addOrderMarker(x, y),
+    // Two armed modes cannot both own the next click: an officer's order disarms every other.
+    onArmed: () => {
+      armedOrder = null;
+      patrolDraft = null;
+      formationArming.disarm();
+      production?.setArmed(null);
+      production?.setRallyArmed(null);
+    },
+  });
+  /** E, or a click on his picture: select him, and on the second press bring the camera to him. A fallen one does nothing. */
+  const selectOfficer = (centre: boolean): void => {
+    const o = officerNow();
+    if (o < 0 || officerDown(sim, o)) return;
+    const already = renderer.selection.length === 1 && renderer.selection[0] === o;
+    if (!already) {
+      renderer.selection = [o];
+      dispatch({ kind: 'select', ids: [o], via: 'click' });
+    }
+    if (!already && !centre) return;
+    renderer.camera.x = fx.toNumber(sim.state.posX[o]);
+    renderer.camera.y = fx.toNumber(sim.state.posY[o]);
+    keepOnMap();
+  };
   /** The mark an order leaves on the field: none while the room is paused,
    *  when the order waits and nothing was ordered (N1b lead ruling M-4). */
   const orderMarker = (x: number, y: number): void => {
@@ -4007,6 +4066,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     if (armedOrder !== null) production?.setRallyArmed(null);
     // GH-859 P1a: and an armed formation (it owns the next click too).
     if (armedOrder !== null) formationArming.disarm();
+    if (armedOrder !== null) officerOrders.disarm();
   };
   const orders: OrderHandlers = {
     attackMove: () => armOrder('attackMove'),
@@ -4334,6 +4394,30 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // Versus field works: the seat's own purse (no income, no Conduct).
     ...(roomWorksRt !== null ? { roomEconomy: () => rk().roomWorksPurse(roomWorksRt, me) } : {}),
     commander: hudCommander,
+    // GH-2845: the field commander. Never in a room: no officer is fielded there and his orders are not a room's.
+    ...(inRoom
+      ? {}
+      : {
+          officer: {
+            slot: () => {
+              const o = officerNow();
+              const info = o < 0 ? null : officerInfoOf(o);
+              if (info === null) return null;
+              const facts = officerFacts(sim, o, info, officerDesk(), (i) => smokeClock.ready(i, sim.tickCount));
+              const refused = officerRefused !== null && performance.now() < officerRefused.until ? officerRefused.id : null;
+              return { view: officerCard(facts, officerOrders.armed()?.order ?? null), typeId: sim.unitTypes[sim.state.typeIdx[o]].id, down: facts.down, refused };
+            },
+            chips: (id) => officerChipFacts(sim, id, officersOf(sim, me), (o) => officerInfoOf(o)?.short ?? ''),
+            keyCap: (action) => keyLabel(bindings[action] ?? OFFICER_ACTIONS.find((a) => a.id === action)?.key ?? ''),
+            tip: (id) => {
+              const o = officerNow();
+              const info = o < 0 ? null : officerInfoOf(o);
+              return info === null ? '' : t(`hud.officer.tip.${id}`, officerTipParams(sim, o, id, info));
+            },
+            select: (centre) => selectOfficer(centre),
+            order: (id) => officerOrders.activate(id),
+          },
+        }),
     orders,
     armedOrder: () => armedOrder,
     // GH-859 P1a: the formation row's buttons are the keys' own functions (`formationArming`, below).
@@ -5245,7 +5329,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       sim,
       sandboxWorksMission(
         sim.structureTypes,
-        sandboxWorksBuilders(sim, typeOf, anchors)
+        sandboxWorksBuilders(sim, typeOf, anchors),
+        wantOfficers
       ),
       {
         typeIdOf: (id) => typeOf.get(id) ?? 0,
@@ -5263,6 +5348,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             role: u.role,
           };
         },
+        ...(wantOfficers ? { officer: { unit: SANDBOX_RUNTIME_OFFICER } } : {}),
       },
       renderer
     );
@@ -5448,6 +5534,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           patrolDraft = null;
           production?.setRallyArmed(null);
           formationArming.disarm();
+          officerOrders.disarm();
         }
       },
       // F4: Set rally on a camp's row. The same mutual exclusion: arming a
@@ -5459,6 +5546,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           patrolDraft = null;
           production?.setArmed(null);
           formationArming.disarm();
+          officerOrders.disarm();
         }
       },
     });
@@ -5978,6 +6066,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         dragBox.style.display = 'none';
         return;
       }
+      // GH-2845: an officer's armed order spends this click (smoke and bound spends two).
+      if (officerOrders.armed() !== null) {
+        const at = pointerPoint(pointerView, sim, p.x, p.y);
+        officerOrders.spend(at.x, at.y);
+        dragStart = null;
+        dragBox.style.display = 'none';
+        return;
+      }
       // GH-859 P1a: an armed formation spends this click as its march. `resolveFormationOrder` decides (the hover
       // cursor reads the same), Shift queues, and it disarms whether or not the ground was taken.
       if (formationArming.armed() !== null) {
@@ -6125,6 +6221,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       armedWorks = null;
       production?.setArmed(null);
       production?.setRallyArmed(null);
+      officerOrders.disarm();
     },
   });
   /**
@@ -6207,6 +6304,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
     // GH-859 P1a: a right-click while a formation is armed puts it down and orders nothing.
     if (formationArming.disarm()) return;
+    // GH-2845: and while an officer's order is armed.
+    if (officerOrders.disarm()) return;
     // Lane A mock (Q8): a right-click while a patrol is armed drops every pending point and
     // sends nothing -- rally's rule, since a patrol is a multi-click mode like it.
     if (armedOrder === 'patrol') {
@@ -6359,7 +6458,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // `selection-model.ts`'s ORDERS with nothing keeping the two in step.
     // `resolveKey` is the one place a raw event becomes an action id now,
     // and this switch is the one place an action id becomes a call.
-    const action = resolveKey(bindings, ev);
+    const action = resolveKey(bindings, ev) ?? (wantOfficers ? officerDevKey(ev) : null);
     // I1 (final review): ONE guard for the whole handler, not one per case.
     // With a modal up, the only key this listener may still act on is a camera
     // pan -- see `passesThroughModal` for why that one is not a game verb, and
@@ -6475,6 +6574,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         if (kind !== null) production?.press(kind);
         break;
       }
+      // GH-2845: the field commander. With none on the field all three are silent, like the dock's keys without a dock.
+      case 'officerSelect':
+        if (!ev.repeat) selectOfficer(false);
+        break;
+      case 'officerOrder1':
+      case 'officerOrder2':
+        // A held key must not spend the second rally.
+        if (!ev.repeat) officerOrders.press(action === 'officerOrder1' ? 0 : 1);
+        break;
       case 'jumpToAlert':
         // Space is also the activation key of whatever holds focus, and the
         // dock's `focusFirst()` and a Tab onto a chip both leave a button
@@ -6575,7 +6683,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         // one place this priority is decided; it hands the tracker Escape
         // first, exclusively, so there is exactly one thing a bare Escape
         // does at a time.
-        const target = escapeTarget(objectivesOpen, isDialogOpen(), anyArmed(armedOrder, armedSupport, armedRally, armedWorks, formationArming.armed()));
+        const target = escapeTarget(objectivesOpen, isDialogOpen(), anyArmed(armedOrder, armedSupport, armedRally, armedWorks, formationArming.armed(), officerOrders.armed()?.order ?? null));
         if (target === 'closeTracker') {
           closeObjectives();
           break;
@@ -6600,6 +6708,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           armedOrder = null;
           patrolDraft = null;
           formationArming.disarm();
+          officerOrders.disarm();
           production?.setArmed(null);
           production?.setRallyArmed(null);
           break;
@@ -6878,6 +6987,17 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // sim (invariant 4). The tick count goes the other way -- into the
       // model, as the cooldown's own clock.
       announceAlerts(alertsForTick(alertState, events, missionEvents, alertWorld, sim.tickCount));
+      // GH-2845: what the officers' orders did this tick, and one who has just fallen.
+      if (sim.officersLive) {
+        smokeClock.observe(events);
+        for (const n of officerWatch.afterTick(officersOf(sim, me), events)) {
+          hud.note(n.text, n.tone);
+          if (n.refused !== null) {
+            officerRefused = { id: n.refused, until: performance.now() + OFFICER_REFUSED_MS };
+            audio.playCue(CRITICAL_CUES.uiDeny);
+          }
+        }
+      }
 
       for (const e of events) {
         const cause = killCauses.observe(e);
@@ -8136,6 +8256,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
   renderer.rangeRingPreview = hf;
   updateWorks(hs, pp.ground.x, pp.ground.y);
+  // GH-2845: what an officer's armed order would do at this point, beside the pointer (the field works' own tooltip).
+  const officerAim = officerOrders.aim(pp.x, pp.y);
+  if (officerAim !== null) hud.showWorksTip([{ text: officerAim.text, bad: officerAim.refused }], lastCursor.x, lastCursor.y);
+  else if (officerAimShown) hud.showWorksTip(null, 0, 0);
+  officerAimShown = officerAim !== null;
 
   // GH-113 / S-F: the armed call's footprint under the cursor -- the same
   // point the click would spend it on (`supportAim`, the pointerPoint rule,
@@ -8208,9 +8333,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // (input/pointer.ts) is also what pointer.test.ts reads at a fixed pixel.
   const mine = renderer.selection.filter((i) => isOwnSide(sim.state.side[i], me) && sim.state.alive[i] === 1);
   const armedFormationNow = formationArming.armed();
+  const officerArm = officerOrders.armed();
   const { name, key } = cursorAt(sim, intentWorld, pp, {
     ids: mine,
-    armed: armedSupport,
+    // GH-2845: a priority call over ground he sees is a strike; everywhere else his armed order answers in `rallyAt`.
+    armed: officerArm?.order === 'call_strike' && officerAim === null ? 'air_strike' : armedSupport,
     confirm: altHeld,
     armedSmoke: armedOrder === 'smoke',
     armedMove: armedOrder === 'move',
@@ -8223,8 +8350,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         : null,
     // F4: the armed rally's cursor reads the runtime's own `canSetRally` at
     // the point the click would send (`callRally`'s `pointerPoint`).
-    rallyAt:
-      armedRally !== null && (runtime ?? economyRt)
+    rallyAt: officerArm !== null && (officerArm.order === 'smoke_and_bound' || officerAim !== null)
+      ? () => officerAim?.refused !== true
+      : armedRally !== null && (runtime ?? economyRt)
         ? (x, y) => {
             const rt = runtime ?? economyRt;
             return rt ? canRally(rt, armedRally ?? -1, x, y, me) : false;

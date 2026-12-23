@@ -10,6 +10,7 @@
  * digit keys are refused as bindings for that reason.
  */
 import type { SupportKind } from '@lions/sim';
+import { OFFICERS_OPEN } from '@lions/data';
 import { t } from '../i18n/t';
 
 export type Action =
@@ -19,7 +20,9 @@ export type Action =
   | 'selectAll' | 'cycleChips' | 'jumpToAlert' | 'keysOverlay' | 'idleNext'
   | 'panUp' | 'panDown' | 'panLeft' | 'panRight' | 'pause' | 'veto'
   // S-F Task 3: the four fire-support calls, Z Q C V, in the dock's left-to-right order.
-  | 'supportScreen' | 'supportBarrage' | 'supportSweep' | 'supportStrike';
+  | 'supportScreen' | 'supportBarrage' | 'supportSweep' | 'supportStrike'
+  // GH-2845: the field commander: select him, his first order, his second.
+  | 'officerSelect' | 'officerOrder1' | 'officerOrder2';
 
 export interface ActionSpec {
   id: Action;
@@ -44,6 +47,21 @@ export interface ActionSpec {
    *  list (PA-01). Its label is still player-safe, because a rebind that
    *  collides with it names it in "Already used by …". */
   hidden?: true;
+}
+
+/** GH-2845 (D11): the officer's three keys. In the table only once officers are open. Until then the table does not hold
+ *  them at all, not even hidden: a player who has put an order of their own on E, J or K must keep it. */
+export const OFFICER_ACTIONS: readonly ActionSpec[] = [
+  { id: 'officerSelect', label: 'keymap.officerSelect', key: 'e', rebindable: true },
+  { id: 'officerOrder1', label: 'keymap.officerOrder1', key: 'j', rebindable: true },
+  { id: 'officerOrder2', label: 'keymap.officerOrder2', key: 'k', rebindable: true },
+];
+
+/** The officer action `key` stands for in the `&officers` sandbox while officers are closed: a key the player's own
+ *  bindings have not spoken for (`resolveKey` is asked first). */
+export function officerDevKey(ev: { key: string; ctrlKey: boolean; metaKey: boolean }): Action | null {
+  if (ev.ctrlKey || ev.metaKey) return null;
+  return OFFICER_ACTIONS.find((a) => a.key === ev.key.toLowerCase())?.id ?? null;
 }
 
 export const ACTIONS: readonly ActionSpec[] = [
@@ -109,6 +127,7 @@ export const ACTIONS: readonly ActionSpec[] = [
   // Controls list and F1 card are unchanged; rebindable all the same, and the
   // key falls through (`AdvisorPanel.veto()` answers false) when nothing shows.
   { id: 'veto', label: 'keymap.veto', key: 'x', rebindable: true, hidden: true },
+  ...(OFFICERS_OPEN ? OFFICER_ACTIONS : []),
 ];
 
 /** The actions a player is SHOWN -- F1's card and the Controls settings
@@ -330,11 +349,13 @@ export function anyArmed(
   /** Field works (GH-277): an armed works type, the fifth source. */
   armedWorks: string | null = null,
   /** GH-859 P1a: an armed combat formation (the row's R/T/Y), the sixth source. */
-  armedFormation: string | null = null
+  armedFormation: string | null = null,
+  /** GH-2845: an officer's armed order (the priority call, smoke and bound), the seventh source. */
+  armedOfficer: string | null = null
 ): boolean {
   // F4: Set rally armed on a camp's row is the fourth source -- Escape
   // disarms it like the others.
-  return armedOrder !== null || armedSupport !== null || armedRally !== null || armedWorks !== null || armedFormation !== null;
+  return armedOrder !== null || armedSupport !== null || armedRally !== null || armedWorks !== null || armedFormation !== null || armedOfficer !== null;
 }
 
 /**
