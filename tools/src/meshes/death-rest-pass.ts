@@ -27,6 +27,7 @@ import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
+import { PRONE_BONES } from './motion/dead-prone';
 import { addCloth } from './motion/headcloth';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
@@ -60,14 +61,15 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
     laid: { fall: ['leg_L', 'leg_R', 'head'] },
+    prone: ['fallAlt'],
     cloth: true,
     approved: {
       'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
       'fall/sar1': { side: 1, yaw: 350, dx: 0.25, dz: 0.05 },
       'fall/sar2': { side: 1, yaw: 10, dx: 0.25, dz: 0 },
-      'fallAlt/sar0': { side: 1, yaw: 20, dx: -0.05, dz: 0.05 },
-      'fallAlt/sar1': { side: 1, yaw: 50, dx: -0.15, dz: 0.05 },
-      'fallAlt/sar2': { side: -1, yaw: 310, dx: 0.05, dz: 0.05 },
+      'fallAlt/sar0': { side: 1, yaw: 20, dx: -0.16, dz: 0.1177 },
+      'fallAlt/sar1': { side: 1, yaw: 50, dx: -0.2478, dz: 0.0266 },
+      'fallAlt/sar2': { side: -1, yaw: 310, dx: -0.1375, dz: 0.0441 },
     },
   },
 };
@@ -78,7 +80,8 @@ export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSI
 export function restTracks(team: RestTeam): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
-    ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
+    ...(team.prone?.includes(pair[0]) ? PRONE_BONES.map((b) => `${b}.rotation`) : []),
+      ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
     ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
   ].map((track) => `${clip}/${prefix}_${track}`)))));
 }

@@ -1392,6 +1392,13 @@ compared byte for byte before it is written (`restProof`), and a file already th
   the plane the leg hangs in, until the first of the leg touches: 3.4 to 8.4 degrees on the Rifle Squad, 4.6 and 8.5 on Sarim's `fall`, whose head tips
   back 16 degrees at the neck. Knees and ankles keep their
   bend, nothing above the hips moves, and the turn comes in on the widest even curve that keeps every leg vertex over the ground.
+- **A man on his face is laid down whole** (`RestTeam.prone`, `motion/dead-prone.ts`; Sarim's `fallAlt`). The bought fall folds his
+  left arm under him and below the floor, so the lift held all of him 142 mm (chest) to 238 mm (a thigh) up on that arm. Before
+  the lift is asked, his trunk is turned 11 degrees onto the face its weight settles it on, and each part outwards from it goes
+  straight up or down at its own joint until it touches. The outline from above is kept: no joint moves more than 40 mm along the
+  ground. His right arm falls last (0.35 s after his head), because laid down at once it swept through the rifle. Three rifles
+  had to make room for an arm that now reaches the ground: 85, 35 and 120 mm from where the lead approved them. **Commit
+  "the Sarim man face down" holds all of it; the lead decides it from a picture, and it comes out alone (revert, rebuild, encode).**
 - **A headcloth hangs** (`RestTeam.cloth`, `motion/headcloth.ts`). kit.py's scarf was one stiff sheet on the head bone, and a head
   thrown back swung its hem 63 degrees (`fall`) and 80 (`fallAlt`) out from hanging, like a board. What hangs below the head joint
   (146 vertices a man; whole sheets only, so the wrap round the crown stays) has its own bone, `<man>_cloth`; binding stays rigid,
