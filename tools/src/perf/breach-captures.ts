@@ -38,13 +38,15 @@ import { claimPortOrAttach } from '../ui-review/port';
 const TAG = 'breach-captures';
 const FIXED = 65536;
 const ZOOMS = [2.5, 1.0] as const;
-/** The house the damage sheet uses (`building-captures.ts`): footprint x 28..31, y 10..12, centre (30, 11.5). */
-const HOUSE_TILE: readonly [number, number] = [28, 10];
-const HOUSE_CENTRE: readonly [number, number] = [30.0, 11.5];
-/** The foot of the south wall, inside the 2-tile reach. */
-const TEAM_AT: readonly [number, number] = [30.0, 14.2];
+/** The south-east house: footprint x 36..39, y 30..32, centre (38, 31.5). Nothing stands between it and the camera, which looks
+ *  along +x +y and never turns. The damage sheet's house (28..31, 10..12) has the apartment block at (34..38, 16..19) in
+ *  front of it: the first run from this script photographed that block's roof, with the team and the hole behind it. */
+const HOUSE_TILE: readonly [number, number] = [36, 30];
+const HOUSE_CENTRE: readonly [number, number] = [38.0, 31.5];
+/** South of the south wall (+y, the face down-left on screen), inside the 2-tile reach. */
+const TEAM_AT: readonly [number, number] = [38.0, 34.2];
 /** Beside the east wall: the cell walks in from here. */
-const CELL_AT: readonly [number, number] = [33.0, 11.5];
+const CELL_AT: readonly [number, number] = [41.0, 31.5];
 const TEAM_TYPE = 'demo_squad';
 const CELL_TYPE = 'sarim_rifles';
 
@@ -231,6 +233,9 @@ for (let k = 0; k < 40; k++) {
   }, [ids.house, ids.cell] as const);
   if (inside) break;
 }
+// Fifteen seconds for the sandbox's own enemy, killed above, to finish burning: BEFORE should hold no blast of theirs.
+await page.evaluate(() => (window as unknown as LionsWindow).__lions.step(300));
+await frames(240);
 // The team is spawned and ordered in one go: a demolisher left idle beside a house levels it by its own rule, and a
 // breach order is what switches that off. So BEFORE is taken two ticks into the clock: the team at the wall, the house whole.
 ids.team = await page.evaluate(
