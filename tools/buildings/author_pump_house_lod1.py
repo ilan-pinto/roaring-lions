@@ -62,7 +62,10 @@ def shape():
     for dx in (-0.45, 0.45):
         for dy in (-0.41, 0.33):
             s.box(cx + dx - 0.07, cx + dx + 0.07, cy + dy - 0.07, cy + dy + 0.07, 0.0, 0.60, skip=("z-", "z+"))
+    riser = len(s.polys)                                   # a box's faces in order: x-, x+, y-, y+, z+
     s.box(-0.19, -0.05, -2.16, -2.02, 1.99, 2.55)
+    # the riser's +x face bakes black (its ray finds no pipe): it takes the colour of the face turned to the camera
+    s.paint[riser + 1] = (riser + 2, 1.0)
     s.box(-0.19, -0.05, -2.02, y0, 2.41, 2.55)
     s.box(x1, 1.97, -0.55, 0.63, 0.0, 0.22, skip=("z-", "x-"))
     # the tank reaches the full mesh's -y bound
