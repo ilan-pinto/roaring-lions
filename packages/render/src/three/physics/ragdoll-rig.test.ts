@@ -259,9 +259,11 @@ describe('the rest of a limb stays on it; only what the trunk carried is let go 
     const { figures, driver } = buildFigures(e, t, AT, SEED);
     const links = figureLinks(liveFigureRoots(e.root)[0]);
     const bodies = figures[0].bodies;
-    // Two forearms and the head: the ends of their chains, rigid on them. The rifle: carried by the trunk, roped.
+    // Two forearms: the ends of their chains, rigid on them. (His head was a third while his headcloth hung on its bone and made it
+    // 0.35 m long; the cloth has its own since GH-2961, and his head is in his neck's capsule like every other man's.) The rifle:
+    // carried by the trunk, roped.
     const rigid = bodies.map((b, i) => (b.extra?.length ? links[i].bone.name : null)).filter((n) => n !== null);
-    expect(rigid.sort()).toEqual(['sar0_neck', 'sar0_upperarm_L', 'sar0_upperarm_R']);
+    expect(rigid.sort()).toEqual(['sar0_upperarm_L', 'sar0_upperarm_R']);
     for (const name of rigid) expect(links.find((l) => l.bone.name === name)!.endsChain).toBe(true);
     expect(bodies.filter((b) => b.slung)).toHaveLength(1);
     // One driven bone a body, in the bodies' order, across the figures.
