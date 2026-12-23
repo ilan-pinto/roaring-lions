@@ -273,6 +273,16 @@ export interface RoomResult {
   /** GH-3080: the reloading page's frames (gaps between animation frames, ms) from its first tick reading to the end of
    *  the room's stall on it (the replay the room waited on), or to the end of the reading; absent when not read. */
   frames?: FrameSummary | null;
+  /** GH-3080: when the room's stall on the reloading seat ended, ms after navigation: the end of the replay the room
+   *  waited on. A very slow page can catch up and still never be live by the tool's test (2 ticks behind at most), so this
+   *  is its own column. Null: the room never stalled on it during the reading, or the stall had not ended. */
+  waitEndMs?: number | null;
+}
+
+/** The end of the room's wait on the reloading seat, as one line. */
+export function waitEndLine(r: Pick<RoomResult, 'waitEndMs'>, prefix: string): string {
+  if (r.waitEndMs === undefined) return `${prefix}room's wait on it: not read`;
+  return r.waitEndMs === null ? `${prefix}room's wait on it: no stall ended during the reading` : `${prefix}room's wait on it ended ${(r.waitEndMs / 1000).toFixed(1)} s after navigation`;
 }
 
 /** The replay's frames as one line: whether the page stayed responsive while it replayed. */
@@ -615,12 +625,13 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
       const st = relay.roomStateOf(room.code);
       // The replay the room waited on ends when its stall on this seat does.
       if (framesFrom !== null && st !== null && st.status === 'stalled') sawStall = true;
-      if (framesFrom !== null && framesTo === null && sawStall && st !== null && st.status === 'running') framesTo = await pageNow();
+      if (framesFrom !== null && framesTo === null && sawStall && st !== null && st.status === 'running') { framesTo = await pageNow(); result.waitEndMs = now - tl.navAt; }
       if (tl.liveAt === null && st !== null && st.status === 'ended') { result.skipped = `the room ended (${String(st.endedReason)}) during the reload`; break; }
       if (tl.liveAt === null) await sleep(50);
     }
     clearInterval(charger);
     result.charged = chargedOf(ledger);
+    if (result.waitEndMs === undefined) result.waitEndMs = null;
     if (framesFrom !== null) {
       const to = framesTo ?? (await pageNow()) ?? Infinity;
       const stamps = await page.evaluate(() => (window as unknown as { __rmFrames?: number[] }).__rmFrames ?? []).catch((): number[] => []);
@@ -740,6 +751,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       const at = r.seat0TickAtDrop === null && r.seat1TickAtDrop === null ? '' : ` (seat 0 at ${r.seat0TickAtDrop ?? '?'}, seat 1 at ${r.seat1TickAtDrop ?? '?'})`;
       lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x${catchupOf(r.catchup)}${at}: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
       if (r.replay !== null) lines.push(replayLine(r.replay, '  '));
+      if (r.waitEndMs !== undefined) lines.push(waitEndLine(r, '  '));
       if (r.frames !== undefined && r.frames !== null) lines.push(framesLine(r.frames, '  '));
       continue;
     }
@@ -751,6 +763,7 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
       `  seat 0 stalls at live: ${stallSummary(r.seat0StatsAtLive)}   (at the drop: ${stallSummary(r.seat0Stats)})`,
       ...(r.charged === null ? [] : [chargedLine(r.charged, '  ')]),
       replayLine(r.replay, '  '),
+      waitEndLine(r, '  '),
       framesLine(r.frames, '  '),
       `  load average (1 min) ${f1(r.load.start)} -> ${f1(r.load.end)}`,
     );

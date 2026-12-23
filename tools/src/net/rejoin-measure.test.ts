@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NetStats } from '@lions/net';
 import type { ProducerStats } from '../../../packages/app/src/net/snapshot-producer';
-import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reloadUrl, framesLine, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
+import { LATE_TICKS, MEASURE_WINDOW_MS, chargedOf, formatTable, openSchedule, replayLine, replaySpeed, frozenOf, isMetalRenderer, onFailures, onLines, parseArgs, phases, reloadUrl, framesLine, waitEndLine, reachDeadlineMs, reachTicks, restartDev, stallSummary, type OnReadings, type Room, type RoomResult } from './rejoin-measure';
 import { chargeStall, newLedger } from './stall-ledger';
 
 describe('parseArgs', () => {
@@ -171,6 +171,13 @@ describe('seat 0 stalls', () => {
     expect(cut).not.toContain('frames while replaying');
     expect(out).toContain('  frames while replaying: not read');
     expect(framesLine({ frames: 0, p50: 0, p95: 0, max: 0, over250: 0 }, '')).toBe('frames while replaying: not read');
+    // GH-3080: the end of the room's wait, its own column: a very slow page that never meets the live test still has one.
+    expect(formatTable([{ ...row, waitEndMs: 84_360, boot: null, frozen: null, skipped: 'the browser was not live 600 s after navigation (booted: true)' }], 'gpu', 'c'))
+      .toContain('\n  room\'s wait on it ended 84.4 s after navigation');
+    expect(formatTable([{ ...row, waitEndMs: 9_000 }], 'gpu', 'c')).toContain('\n  room\'s wait on it ended 9.0 s after navigation\n');
+    expect(waitEndLine({ waitEndMs: null }, '')).toBe("room's wait on it: no stall ended during the reading");
+    expect(waitEndLine({}, '')).toBe("room's wait on it: not read");
+    expect(cut).not.toContain("room's wait");
   });
 
   it('replaySpeed: ticks a second over the readings, and the seconds left at that speed; null when too short to time', () => {
