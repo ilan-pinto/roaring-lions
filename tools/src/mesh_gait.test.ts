@@ -3861,6 +3861,19 @@ const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
 /** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design: each
  *  line is to be deleted by the fix. */
 const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+  // GH-2955 (23 Dec 2026, the manager's ruling): at_team's men are the Rifle Squad's saved man and fall as he does, so the
+  // observer's carbine carries his fault (inf_squad's f1 reads -402): recorded here until the weapon-lay pass (GH-2961)
+  // lands, and at_team takes it. Read on the bytes: -365.2 in both clips. The GUNNER has no line, on purpose: his `weapon`
+  // is his carbine (-396.8 alone) AND the launcher, which rides his spine through the ground (its tripod -837.5). The
+  // launcher gets no debt line; it comes off his spine in `fall` and `wreck`, and the carbine's line is written then.
+  'at_team.glb': {
+    fall: {
+      'at_spot_root weapon': -365.2,
+    },
+    wreck: {
+      'at_spot_root weapon': -365.2,
+    },
+  },
   'demo_squad.glb': {
     // GH-2694 (20 Dec 2026, G1): the forward fall re-reads the gun-side pieces: mid-fall they dip
     // LESS than on the backward fall (the rifle -67.0 / -77.6 against -159.8 / -147.9, the suppressor -158.1 / -147.4 against
@@ -4136,6 +4149,19 @@ function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line:
 }
 
 const WEAPON_TOP_ABOVE: RestDebt = {
+  // GH-2955 (23 Dec 2026, the manager's ruling; GH-2680, GH-3014): each carbine stands muzzle-down at rest as the Rifle
+  // Squad's does (388 to 427 there), until GH-2961's weapon-lay pass. The gunner's reading is his carbine's: the launcher's
+  // own top is 348 mm, under it.
+  'at_team.glb': {
+    fall: {
+      'at_fire_root weapon': 416.1,
+      'at_spot_root weapon': 416.7,
+    },
+    wreck: {
+      'at_fire_root weapon': 416.1,
+      'at_spot_root weapon': 416.7,
+    },
+  },
   'demo_squad.glb': {
     fall: {
       'demo_a_root weapon': 360.4,
