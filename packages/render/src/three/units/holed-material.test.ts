@@ -204,7 +204,12 @@ describe('the hook', () => {
     expect(HOLES_PARS_GLSL).toContain('float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;');
     expect(HOLES_PARS_GLSL).toContain('float reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2.0) * fc);');
     expect(HOLES_PARS_GLSL).toContain('float edgeS = reachS * (0.45 + 0.35 * rlHoleNoise(th, seed, 8) + 0.2 * rlHoleNoise(th * 4.0, seed, 8));');
-    expect(HOLES_PARS_GLSL).toContain('float sootA = rhoT < edgeS ? 1.0 * (0.75 + 0.25 * fall) : 0.0;');
+    // GH-3031: a door cut (shape 3, on a wall) measures its soot from the opening's outline, 0.6 of its soot radius wide.
+    expect(HOLES_PARS_GLSL).toContain('bool cutSoot = shape == 3 && !roof;');
+    expect(HOLES_PARS_GLSL).toContain('if (cutSoot) reachS = soot * 0.6;');
+    expect(HOLES_PARS_GLSL).toContain('float sootAt = cutSoot ? od : rhoT;');
+    expect(HOLES_PARS_GLSL).toContain('float fall = 1.0 - min(sootAt / max(edgeS, 0.000001), 1.0);');
+    expect(HOLES_PARS_GLSL).toContain('float sootA = sootAt < edgeS ? 1.0 * (0.75 + 0.25 * fall) : 0.0;');
     expect(HOLES_PARS_GLSL).toContain('if (rlHoleTint.a < 0.5 && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, min(fall * 2.0, 1.0)), sootA);');
     expect(HOLES_PARS_GLSL).toContain('rlHoleTint = vec4(light ? mix(uRlCrack, uRlInterior, 0.5) : uRlCrack, 1.0);');
   });

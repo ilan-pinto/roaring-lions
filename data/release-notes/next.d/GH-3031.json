@@ -1,0 +1,8 @@
+{
+  "$comment": "GH-3031. Draft for the lead: this sentence is not approved. It covers only the soot of a demolition charge's door cut, which ships today; the player's breach itself is flagged off and has no line.",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "The soot from a demolition charge's cut in a wall now sits round the opening, not as a dark patch beside it."
+  ]
+}

@@ -126,6 +126,7 @@ import {
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
   HOLE_SOOT_CORE_GAIN,
+  HOLE_SOOT_CUT_BAND,
   HOLE_SOOT_EDGE_AMP,
   HOLE_SOOT_EDGE_BASE,
   HOLE_SOOT_EDGE_STREAK,
@@ -392,9 +393,12 @@ void rlHoleApply() {
     float fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * ${f(HOLE_SOOT_WALL_SPREAD)};
     float fc = max(cos(th - fanAt), 0.0);
     float reachS = soot * ((roof ? ${f(HOLE_SOOT_ROOF_UP)} : ${f(HOLE_SOOT_UP)}) + (roof ? ${f(HOLE_SOOT_ROOF_REACH)} : ${f(HOLE_SOOT_FAN_REACH)}) * fc);
+    bool cutSoot = shape == 3 && !roof;
+    if (cutSoot) reachS = soot * ${f(HOLE_SOOT_CUT_BAND)};
+    float sootAt = cutSoot ? od : rhoT;
     float edgeS = reachS * (${f(HOLE_SOOT_EDGE_BASE)} + ${f(HOLE_SOOT_EDGE_AMP)} * rlHoleNoise(th, seed, ${HOLE_SALT_STREAK}) + ${f(HOLE_SOOT_EDGE_STREAK)} * rlHoleNoise(th * 4.0, seed, ${HOLE_SALT_STREAK}));
-    float fall = 1.0 - min(rhoT / max(edgeS, 0.000001), 1.0);
-    float sootA = rhoT < edgeS ? ${f(HOLE_SOOT_ALPHA)} * (${f(HOLE_SOOT_HOLD)} + ${f(1 - HOLE_SOOT_HOLD)} * fall) : 0.0;
+    float fall = 1.0 - min(sootAt / max(edgeS, 0.000001), 1.0);
+    float sootA = sootAt < edgeS ? ${f(HOLE_SOOT_ALPHA)} * (${f(HOLE_SOOT_HOLD)} + ${f(1 - HOLE_SOOT_HOLD)} * fall) : 0.0;
     if (rlHoleTint.a < ${f(HOLE_SOOT_GATE)} && sootA > 0.0) rlHoleTint = vec4(mix(uRlHalo, uRlCrack, min(fall * ${f(HOLE_SOOT_CORE_GAIN)}, 1.0)), sootA);
   }
 }

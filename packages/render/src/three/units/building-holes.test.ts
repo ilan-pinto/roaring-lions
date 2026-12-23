@@ -886,3 +886,66 @@ describe('GH-1971: the bars HANG into the void (S76) and read rust with a dark c
     expect(core / all.length).toBeLessThan(0.7);
   });
 });
+
+// GH-3031 (the lead's pictures of 23 Dec): a door cut stands with its foot on the ground, so the wall smear, which runs DOWN
+// from the hole's centre, had no wall to run down and showed as a dark dome beside the opening. A cut's soot is a band
+// round its own outline. Sizes are the breach row's, as literals (0.167 x 0.317 t, soot 0.3): band 0.6 x 0.3 = 0.18 t at
+// most, from an outline whose jambs chip by up to 0.04 t.
+describe('GH-3031: a door cut\'s soot is a band round the opening, not a smear down the wall', { timeout: 60_000 }, () => {
+  const HW = 0.167;
+  const HH = 0.317;
+  const door = (seed: number): Hole => holeOf(spec('cut', HW, HH, { soot: 0.3 }), seed * 61 + 3);
+  const outside = (x: number, y: number): number => Math.hypot(Math.max(Math.abs(x) - HW, 0), Math.max(Math.abs(y) - HH, 0));
+
+  it('no soot farther than the band from the outline, on 40 seeds: nothing beside the opening at its foot', () => {
+    let far = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const h = door(seed);
+      for (let i = -40; i <= 40; i++) {
+        for (let j = -40; j <= 40; j++) {
+          const x = i * 0.025;
+          const y = j * 0.025;
+          if (at(h, x, y).soot > 0) far = Math.max(far, outside(x, y));
+        }
+      }
+      // Where the dome sat: low and to either side, 0.28 t from the outline.
+      expect(at(h, -0.45, -0.2).soot, `seed ${seed}`).toBe(0);
+      expect(at(h, 0.45, -0.2).soot, `seed ${seed}`).toBe(0);
+    }
+    expect(far).toBeLessThanOrEqual(0.18 + 0.04 + 0.001);
+    expect(far).toBeGreaterThan(0.12);
+  });
+
+  it('both jambs and the head are blackened on every seed, 0.05 t outside the opening', () => {
+    for (let seed = 0; seed < 40; seed++) {
+      const h = door(seed);
+      for (const y of [-0.2, 0, 0.2]) {
+        expect(at(h, -(HW + 0.05), y).soot, `seed ${seed}, left jamb`).toBeGreaterThan(0.7);
+        expect(at(h, HW + 0.05, y).soot, `seed ${seed}, right jamb`).toBeGreaterThan(0.7);
+      }
+      for (const x of [-0.1, 0, 0.1]) expect(at(h, x, HH + 0.06).soot, `seed ${seed}, head`).toBeGreaterThan(0.7);
+    }
+  });
+
+  it('it is darkest at the opening and fades outward', () => {
+    const h = door(4);
+    expect(at(h, 0, HH + 0.02).soot).toBeGreaterThan(at(h, 0, HH + 0.075).soot);
+    expect(at(h, 0, HH + 0.075).soot).toBeGreaterThan(0);
+  });
+
+  it('the band is the WALL cut\'s alone: a cut on a roof keeps the roof\'s patch, and a wall hole of another shape still runs down', () => {
+    let roofFar = 0;
+    for (let seed = 0; seed < 20; seed++) {
+      const h = roofOf(spec('cut', 0.1, 0.1, { soot: 1 }), seed * 97);
+      for (let k = 0; k < 72; k++) {
+        const th = (k / 72) * Math.PI * 2;
+        if (atRoof(h, 0.95 * Math.cos(th), 0.95 * Math.sin(th)).soot > 0) roofFar++;
+      }
+    }
+    expect(roofFar).toBeGreaterThan(0); // 0.95 from the centre is 0.8 outside a 0.1 cut: past any 0.6 band
+    const pitted = holeOf(spec('pitted', 0.06, 0.06, { soot: 1 }), 3);
+    let low = 0;
+    for (let k = 0; k < 36; k++) if (at(pitted, 1.2 * Math.cos(-Math.PI * (k / 36)), 1.2 * Math.sin(-Math.PI * (k / 36))).soot > 0) low++;
+    expect(low).toBeGreaterThan(0);
+  });
+});

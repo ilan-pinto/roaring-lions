@@ -152,6 +152,12 @@ export const HOLE_SOOT_WALL_SPREAD = 1.2;
  *  `sqrt(fall)`. It paints only where no mark is (running alpha under `GATE`), so the crater, lip, bars and rubble stay. */
 export const HOLE_SOOT_UP = 0.5;
 export const HOLE_SOOT_FAN_REACH = 2;
+/** GH-3031: a `cut` (a placed charge's door cut) stands with its foot on the ground, so a smear DOWN the wall has no wall
+ *  to run down: it showed as a dark dome beside the opening, cut off by the ground (the lead's pictures of 23 Dec). A
+ *  cut's soot is a BAND round its opening instead, measured from the opening's own outline: `soot x CUT_BAND` wide at
+ *  most, its edge lobed by the same noise (0.45-1.0 of that), the same fill and colour. 0.6 of the two charges'
+ *  `soot_tiles` 0.3 is 0.18 t: 0.25 to 0.55 m of blackened wall up the jambs and over the head. */
+export const HOLE_SOOT_CUT_BAND = 0.6;
 /** A roof's smear is a modest lopsided patch, 0.7-1.3x its radius: nothing runs downhill on a flat slab. */
 export const HOLE_SOOT_ROOF_UP = 0.7;
 export const HOLE_SOOT_ROOF_REACH = 0.6;

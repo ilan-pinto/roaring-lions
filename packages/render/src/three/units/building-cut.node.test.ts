@@ -314,10 +314,13 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const fanH = glslHash(0, seed * 128 + 36);
     const fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;
     const fc = Math.max(Math.cos(th - fanAt), 0);
-    const reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2) * fc);
+    let reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2) * fc);
+    const cutSoot = shape === 3 && !roof;
+    if (cutSoot) reachS = soot * 0.6;
+    const sootAt = cutSoot ? od : rhoT;
     const edgeS = reachS * (0.45 + 0.35 * glslNoise(th, seed, 8) + 0.2 * glslNoise(th * 4, seed, 8));
-    const fall = 1 - Math.min(rhoT / Math.max(edgeS, 0.000001), 1);
-    const sootA = rhoT < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
+    const fall = 1 - Math.min(sootAt / Math.max(edgeS, 0.000001), 1);
+    const sootA = sootAt < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
     if (tint[3] < 0.5 && sootA > 0) tint = [...mix3(h.halo, h.crack, Math.min(fall * 2, 1)), sootA];
   }
   return { tint };
@@ -915,13 +918,15 @@ describe('G6: no trigger, no change (literals from the base)', () => {
     // Moved again, on purpose, by the photographs' shapes (the lead: "no round cuts"): polygons, teeth, the mesh, the fan.
     // And again by RL Old Mac's review: the scar, broken cracks, the sill rubble, bar stubs, the fan down a wall.
     // And again by GH-1971: the bars hang (the sag seen along the view), the near half's ends, rust with a dark core.
+    // And again by GH-3031: a door cut's soot is a band round its opening (`cutSoot`, `sootAt`), not the smear down the wall.
+    // The same four holes fragments; every vertex program and the three cut-only programs are unchanged.
     expect([sha(c.vertex), sha(c.fragment)]).toEqual(['a491ed32c0d86939', '682bafdb1160be02']);
-    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', 'cb31e4975a59101c']);
-    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', 'f2f2f215404eee97']);
-    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', 'd19efce2af1810b0']);
+    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', '85d7aeb86ee7dd86']);
+    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', '3d0abb8daa0dcdcc']);
+    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '08bfdbfea83c8a5d']);
     expect([sha(cm.vertex), sha(cm.fragment)]).toEqual(['b8d81dc534a98db5', '64c6d08ad774cbf5']);
     expect([sha(cn.vertex), sha(cn.fragment)]).toEqual(['fb88b6d8e2fd43e6', 'ff1c4db3f6c29c6f']);
-    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', '36f6aee3c65cbd90']);
+    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', 'b4e7911dc1270fb6']);
   });
 
   it('an uncut, unholed band material is adopted by nothing and compiles to the node program it compiled to before', async () => {

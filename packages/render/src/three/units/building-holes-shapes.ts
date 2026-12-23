@@ -103,6 +103,7 @@ import {
   HOLE_SHARD_STRETCH,
   HOLE_SOOT_ALPHA,
   HOLE_SOOT_CORE_GAIN,
+  HOLE_SOOT_CUT_BAND,
   HOLE_SOOT_EDGE_AMP,
   HOLE_SOOT_EDGE_BASE,
   HOLE_SOOT_EDGE_STREAK,
@@ -460,12 +461,16 @@ export function holeLayersOps<T>(o: Ops<T>, io: IntOps<T>, flow: HoleFlow<T>, q:
   const fanH = hash(zero, HOLE_SALT_FAN);
   const fanAt = pick(o, q.roof, o.mul(fanH, o.lit(TAU)), o.add(o.lit(-PI / 2), o.mul(o.sub(fanH, o.lit(0.5)), o.lit(HOLE_SOOT_WALL_SPREAD))));
   const fc = o.max(o.cos(o.sub(th, fanAt)), zero);
-  const reachS = o.mul(soot, o.add(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_UP), o.lit(HOLE_SOOT_UP)), o.mul(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_REACH), o.lit(HOLE_SOOT_FAN_REACH)), fc)));
+  // GH-3031: a door cut's soot is a band round its opening, measured from the outline (`out`), not a smear from the centre.
+  const cutSoot = o.mul(isShape(o, shape, 3), not(o, q.roof));
+  const sootAt = pick(o, cutSoot, out, rhoT);
+  const fanReach = o.mul(soot, o.add(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_UP), o.lit(HOLE_SOOT_UP)), o.mul(pick(o, q.roof, o.lit(HOLE_SOOT_ROOF_REACH), o.lit(HOLE_SOOT_FAN_REACH)), fc)));
   const edgeN = o.add(o.add(o.lit(HOLE_SOOT_EDGE_BASE), o.mul(o.lit(HOLE_SOOT_EDGE_AMP), holeNoiseOps(o, io, th, seed, HOLE_SALT_STREAK))), o.mul(o.lit(HOLE_SOOT_EDGE_STREAK), holeNoiseOps(o, io, o.mul(th, o.lit(4)), seed, HOLE_SALT_STREAK)));
+  const reachS = pick(o, cutSoot, o.mul(soot, o.lit(HOLE_SOOT_CUT_BAND)), fanReach);
   const edgeS = o.mul(reachS, edgeN);
-  const s = o.min(o.div(rhoT, o.max(edgeS, o.lit(1e-6))), one);
+  const s = o.min(o.div(sootAt, o.max(edgeS, o.lit(1e-6))), one);
   const fall = o.sub(one, s);
-  const inSmear = lt(o, rhoT, edgeS);
+  const inSmear = lt(o, sootAt, edgeS);
   return {
     cut: o.mul(o.mul(gone, not(o, stub)), not(o, rubble)),
     lip,
