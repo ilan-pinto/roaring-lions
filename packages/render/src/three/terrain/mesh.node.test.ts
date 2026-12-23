@@ -7,9 +7,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { GroundMaterial, GROUND_SLOTS, slotUniforms } from './mesh';
+import { GroundMaterial, GROUND_SLOTS, slotUniforms, WET_PROGRAM_TIERS } from './mesh';
 import { MATERIAL_MATHS } from '../material-maths';
-import { buildNodeGround, GROUND_WET_TERM, NODE_GROUND_MATERIAL_NAME, type NodeGround } from './mesh.node';
+import { buildNodeGround, GROUND_GLITTER_TERM, GROUND_WET_TERM, NODE_GROUND_MATERIAL_NAME, type NodeGround } from './mesh.node';
 import { assertNoImplicitSampleInConditional } from '../sample-uniformity';
 import { censusUnported } from '../backend/unported';
 
@@ -307,7 +307,10 @@ describe('a wet owner', () => {
       censusUnported(mesh)
         .filter((h) => h.kind === 'partial')
         .map((h) => h.key);
-    expect(partial(wet.mesh)).toEqual([GROUND_WET_TERM]);
+    // GH-1361 slice 2: the glitter is named too, and only for a program that has it (`high`'s).
+    expect(partial(wet.mesh)).toEqual([GROUND_WET_TERM, GROUND_GLITTER_TERM]);
+    const lite = await compile(new GroundMaterial({ wet: true, wetProgram: WET_PROGRAM_TIERS.lite }));
+    expect(partial(lite.mesh)).toEqual([GROUND_WET_TERM]);
     expect(partial(dry.mesh)).toEqual([]);
     // The twin itself carries no GLSL hook: nothing but the partial terms is reported.
     expect(censusUnported(dry.mesh).filter((h) => h.kind !== 'partial')).toEqual([]);

@@ -962,7 +962,7 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
 - **Cost: not measured on a GPU yet.** The design's budget is 0.3 ms at DPR 2. On a Mac: `pnpm perf:fx -- --breakdown --maps=ein_qasab --presets=high
   --dpr=2 --configs= --probes=no-glitter,full "--views=ein_qasab:17,39,1;ein_qasab:16,42,2.5" --rounds=8 --pairs=12x20 --port=5231 --label=glint`.
   Read `paired` on `probe:no-glitter`: NEGATIVE is what the glitter costs. `baseline` and `probe:full` are the controls and should read about 0.
-- **WebGPU: not drawn, and named.** The node ground draws a wet map DRY (`GROUND_WET_TERM`), so the water itself has to be ported first (control C,
+- **WebGPU: not drawn, and named.** The node ground draws a wet map DRY (`GROUND_WET_TERM`, and `GROUND_GLITTER_TERM` for this one), so the water itself has to be ported first (control C,
   the coverage, the ripples' hash). After that the glitter needs `glitterAt` as nodes, the shroud as a texture node, and the sun's
   shadowed colour, which TSL gives only inside a lighting model: a `PhysicalLightingModel` subclass with its own `direct()`.
 
