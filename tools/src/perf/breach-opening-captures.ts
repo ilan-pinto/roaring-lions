@@ -20,10 +20,12 @@
  *     before it had a row of its own); and a rifle squad of ours spawned beside the opening, for size;
  *  5. photographs the wall at zoom 1 (play zoom), 2.5 and 4.
  *
- * There is no heap of stones at the foot of the opening: that part is not built (`BREACH-STONES` in ThreeRenderer).
+ * The breach's opening has its heap of six stones at its foot (`layBreachStones`); the staged thrown charge's cut has
+ * none, because a thrown charge lays none.
  *
  * It REFUSES (exit 1) when a picture would not show what it claims: no breach, the building down, not exactly two cuts
- * on the renderer's own list, or cuts whose sizes are not the two rows' (read off the list, so a renamed list fails loudly).
+ * on the renderer's own list, cuts whose sizes are not the two rows', or not exactly one heap of six stones on the
+ * building (all read off the renderer's own records, so a renamed one fails loudly).
  */
 import { chromium, type Page } from 'playwright';
 import fs from 'node:fs';
@@ -86,6 +88,7 @@ interface LionsWindow {
       camera: { x: number; y: number; zoom: number };
       frame(a: number, dt: number): void;
       buildingHoles?: Map<number, { holes: HoleRead[] }>;
+      breachStones?: { heapsOf(s: number): readonly (readonly { x: number; z: number; size: number }[])[] } | null;
       /** Private in the renderer; called here to stage the comparison cut, and missing is a loud failure. */
       cutDoorHole?: (structure: number, m: { cls: string; splash: number }, from: number, px: number, py: number, tick: number) => void;
     };
@@ -344,6 +347,7 @@ for (const [n, scene] of SCENES.entries()) {
         wall: [wx, wy] as [number, number],
         up: L.sim.structures.alive[s as number] === 1,
         squadAlive: L.sim.state.alive[squadId as number] === 1,
+        heaps: (L.renderer.breachStones?.heapsOf(s as number) ?? []).map((h) => h.map((p) => ({ x: p.x, z: p.z, size: p.size }))),
         holes: holes.map((h) => ({ c: [h.c[0], h.c[1], h.c[2]] as [number, number, number], hw: h.hw, hh: h.hh })),
       };
     },
@@ -359,6 +363,8 @@ for (const [n, scene] of SCENES.entries()) {
   );
   if (!staged.up) failures.push(`${scene.name}: the building is down: that is a demolition, not a breach`);
   if (!staged.squadAlive) failures.push(`${scene.name}: the squad for size is not alive`);
+  say(`${scene.name}: stones ` + staged.heaps.map((h) => `${h.length} (${h.map((p) => `${(p.size * 3).toFixed(2)} m at (${p.x.toFixed(2)}, ${p.z.toFixed(2)})`).join('; ')})`).join(' | '));
+  if (staged.heaps.length !== 1 || staged.heaps[0].length !== 6) failures.push(`${scene.name}: the renderer lists ${staged.heaps.length} heap(s) of stones, not one of six (or its record could not be read)`);
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.002;
   if (staged.holes.length !== 2) failures.push(`${scene.name}: the renderer lists ${staged.holes.length} cut(s), not the breach's and the thrown charge's`);
   else {
