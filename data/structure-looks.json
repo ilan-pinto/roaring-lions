@@ -1,0 +1,6 @@
+{
+  "description": "GH-3002: how a structure type LOOKS where it is not a building. Presentation only: the renderer reads it and the sim never does. A type with no entry keeps the building's collapse. collapse \"none\": cut, not blown -- no chunks, dust, flash, light, shake, hit-stop or rubble mark, and the wreck mesh stands at once.",
+  "types": {
+    "concertina_wire": { "collapse": "none" }
+  }
+}

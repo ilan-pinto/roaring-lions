@@ -39,6 +39,8 @@
 //   tools/fixtures/units/** against the unit schema (synthetic, but must parse)
 //   data/structures.json against data/schemas/structure.schema.json, and its
 //                    `color`/`wall_tone` keys against the palette
+//   data/structure-looks.json against data/schemas/structure_looks.schema.json, and every id it names against
+//                    data/structures.json in tools/validate_structure_looks.mjs (GH-3002)
 //   data/palette.json structural sanity (32 locked colours)
 //   every vfx palette_ref resolves to a real palette key — raw hex is how
 //   one contributor quietly breaks the contrast rule for the whole game.
@@ -82,6 +84,7 @@ import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
 import { gateFailures } from './validate_gate.mjs';
+import { structureLookFailures } from './validate_structure_looks.mjs';
 import {
   buildableOwnerFailures,
   fieldWorksAllowanceFailures,
@@ -244,6 +247,7 @@ const schemas = {
   // (the T-wall's `wall_tone`/`wall_self_lit`), so every field it named
   // was a comment.
   structure: loadJson(join(ROOT, 'data/schemas/structure.schema.json')),
+  structureLooks: loadJson(join(ROOT, 'data/schemas/structure_looks.schema.json')),
   doctrine: loadJson(join(ROOT, 'data/schemas/doctrine.schema.json')),
   doctrinePick: loadJson(join(ROOT, 'data/schemas/doctrine_pick.schema.json')),
   versus: loadJson(join(ROOT, 'data/schemas/versus_rules.schema.json')),
@@ -290,6 +294,7 @@ if (
     diorama: ajv.compile(schemas.diorama),
     hints: ajv.compile(schemas.hints),
     structure: ajv.compile(schemas.structure),
+    structureLooks: ajv.compile(schemas.structureLooks),
     doctrine: ajv.compile(schemas.doctrine),
     doctrinePick: ajv.compile(schemas.doctrinePick),
     versus: ajv.compile(schemas.versus),
@@ -346,6 +351,7 @@ if (
   checked += validateFile(join(ROOT, 'data/front/menu_diorama.json'), validators.diorama, 'diorama.schema');
   checked += validateFile(join(ROOT, 'data/hints/first_use.json'), validators.hints, 'first_use_hints.schema');
   checked += validateFile(join(ROOT, 'data/structures.json'), validators.structure, 'structure.schema');
+  checked += validateFile(join(ROOT, 'data/structure-looks.json'), validators.structureLooks, 'structure_looks.schema');
   checked += validateFile(join(ROOT, 'data/coupons.json'), validators.coupons, 'coupons.schema');
   checked += validateFile(join(ROOT, 'data/avatars/presets.json'), validators.avatarPresets, 'avatar_presets.schema');
   checked += validateFile(join(ROOT, 'data/accounts/min_win_seconds.json'), validators.minWin, 'min_win_seconds.schema');
@@ -1791,6 +1797,8 @@ for (const [sym, id] of structureSymbols) {
 // Field works (#277 Task 8): rule 1 (buildable needs owner 0) and rule 5 (a work's symbol is
 // neither terrain nor drawn into any shipped map).
 failures.push(...buildableOwnerFailures(structureCatalogue, 'data/structures.json'));
+// GH-3002: a look keyed on an id no structure has would be silently inert.
+failures.push(...structureLookFailures(structureCatalogue, loadJson(join(ROOT, 'data/structure-looks.json'))));
 // GH-277 follow-on: the production works (a `production` block). `kdfRoles`: the roles of the units the start lines can build.
 {
   const kdfRoles = new Set();

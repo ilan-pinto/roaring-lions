@@ -218,6 +218,7 @@ import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
+import { collapsesWithoutDebris } from './structure-looks';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
 import { HOLE_INTERIOR_TOWARD_CHAR, HOLE_SEED_LIMIT, HOLE_SNAP_HEAD_TILES, HOLE_SNAP_STEP_TILES, HOLE_SNAP_TRIES, addHole, holeExtent, holeSpecOf, type Hole, type HoleSpec } from './units/building-holes';
 import { BuildingHoleMaterials, type HoleColors } from './units/holed-material';
@@ -7480,6 +7481,10 @@ export class ThreeRenderer implements Renderer {
           this.sim.structures.maxY[deadStruct]
         );
         const collapseYawTurns = tileHash(deadStruct, deadStruct * 7 + 1);
+        // GH-3002: a type cut rather than blown (`data/structure-looks.json`,
+        // barbed wire) takes no part of the collapse: nothing below that is
+        // seen, and neither the rubble mark nor the chunks, seen or not.
+        const cut = collapsesWithoutDebris(this.sim.structureTypes[this.sim.structures.typeIdx[deadStruct]].id);
         // N1b task 13 (R-N14 leak 3): a versus seat sees no fireball, shroud,
         // light, shake or freeze for a collapse in fog -- they would mark a
         // hostile building's fall the seat cannot see. The rubble below still
@@ -7491,6 +7496,7 @@ export class ThreeRenderer implements Renderer {
         // either, whoever the building was: the rubble and the surface above
         // and below are the state, and stay.
         const collapseSeen =
+          !cut &&
           !this.quiet &&
           hostileEffectVisible(this.versus, this.structureIsOwn(deadStruct), this.footprintInSight(deadStruct));
         // The shroud, and the swap hold it exists to cover. Spawned HERE and
@@ -7519,7 +7525,9 @@ export class ThreeRenderer implements Renderer {
             input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown()) },
           };
         }
-        {
+        if (cut) {
+          this.lastHitFrom.delete(deadStruct); // what `spawnCollapseDebris` would have forgotten
+        } else {
           const st = this.sim.structures;
           const minX = st.minX[deadStruct];
           const minY = st.minY[deadStruct];

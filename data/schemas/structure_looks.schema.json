@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roaringlions.dev/schemas/structure_looks.schema.json",
+  "title": "Structure looks (GH-3002)",
+  "description": "data/structure-looks.json: how a structure type looks where it is not a building. Presentation only. Every key of `types` is a structure id of data/structures.json (tools/validate_structure_looks.mjs).",
+  "type": "object",
+  "required": ["types"],
+  "additionalProperties": false,
+  "properties": {
+    "description": { "type": "string" },
+    "types": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["collapse"],
+        "additionalProperties": false,
+        "properties": {
+          "collapse": {
+            "enum": ["none"],
+            "description": "none: cut, not blown -- no chunks, dust, flash, light, shake, hit-stop or rubble mark."
+          }
+        }
+      }
+    }
+  }
+}
