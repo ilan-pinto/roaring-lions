@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf, replayFrame, REPLAY_BUDGET_MS, REPLAY_DRAW_EVERY_MS } from './catch-up';
+import { CatchUpQuiet, QUIET_BEHIND_TICKS, catchUpTicks, tickCostEma, roomTickCap, MAX_CATCHUP_TICKS, waitedOnBudgetOf, replayFrame, REPLAY_BUDGET_MS, REPLAY_DRAW_EVERY_MS, REPLAY_INPUT_HOLD_MS } from './catch-up';
 
 describe('catchUpTicks', () => {
   it('nothing behind runs nothing', () => {
@@ -201,6 +201,14 @@ describe('GH-3080: while the room waits on THIS seat\'s replay, the frame goes t
     // The last second of the replay plays out drawn, as the quiet catch-up lets it sound (QUIET_BEHIND_TICKS).
     expect(replayFrame(behind1, 1, QUIET_BEHIND_TICKS, 100, null)).toEqual(today);
     expect(replayFrame(behind1, 1, QUIET_BEHIND_TICKS + 1, 100, null).draw).toBe(false);
+  });
+  it('while the player uses the page (a pointer, a key, the wheel in the last REPLAY_INPUT_HOLD_MS), every frame is today\'s: what they click is what they see', () => {
+    expect(REPLAY_INPUT_HOLD_MS).toBe(500);
+    const today = { draw: true, waitedOn: undefined };
+    expect(replayFrame(behind1, 1, 6000, 100, null, 0)).toEqual(today);
+    expect(replayFrame(behind1, 1, 6000, 100, null, REPLAY_INPUT_HOLD_MS - 1)).toEqual(today);
+    expect(replayFrame(behind1, 1, 6000, 100, null, REPLAY_INPUT_HOLD_MS)).toEqual({ draw: false, waitedOn: { seat: 1, budgetMs: REPLAY_BUDGET_MS } });
+    expect(replayFrame(behind1, 1, 6000, 100, null)).toEqual({ draw: false, waitedOn: { seat: 1, budgetMs: REPLAY_BUDGET_MS } });   // never
   });
   it('the DEV seam still sets the batch, for a measurement', () => {
     expect(replayFrame(behind1, 1, 6000, 100, 40)).toEqual({ draw: false, waitedOn: { seat: 1, budgetMs: 40 } });

@@ -71,11 +71,15 @@ describe('main.ts wires the hidden-tab driver (GH-2958)', () => {
   });
 
   it('GH-3080: the frame loop plans each frame, and only a frame that went to the replay skips the draw', () => {
-    expect(loop).toContain('replayPlan = replayFrame(transport.status(), spectating ? null : netSeat, room?.behind() ?? 0, now - lastDrawAt, waitedOnMs);');
+    expect(loop).toContain('replayPlan = replayFrame(transport.status(), spectating ? null : netSeat, room?.behind() ?? 0, now - lastDrawAt, waitedOnMs, now - lastInputAt);');
     expect(loop).toContain('replayPlan = DRAW_EVERY_FRAME;');
     expect(loop).toMatch(/if \(replayPlan\.draw\) \{\n\s+renderer\.frame\(alpha, lastFrameMs \* \(pose\?\.timeScale \?\? 1\)\);\n\s+lastDrawAt = now;\n\s+updateHover\(\);\n\s+\}/);
     // The HUD's waiting line is painted before, on every frame.
     expect(loop.indexOf('netStatus.paint(')).toBeLessThan(loop.indexOf('if (replayPlan.draw)'));
     expect(loop.match(/renderer\.frame\(/g)).toHaveLength(1);
+    // The player's input (the reviewer's finding: a click on a picture up to 500 ms old picked live positions).
+    expect(loop).toContain('now - lastDrawAt, waitedOnMs, now - lastInputAt);');
+    for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) expect(main).toContain(`onWindow('${type}', noteInput, { capture: true, passive: true });`);
+    expect(main).toContain('const noteInput = (): void => { lastInputAt = performance.now(); };');
   });
 });

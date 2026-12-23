@@ -8349,6 +8349,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const DRAW_EVERY_FRAME = { draw: true, waitedOn: undefined } as const;
   let replayPlan: { draw: boolean; waitedOn: { seat: number; budgetMs: number } | undefined } = DRAW_EVERY_FRAME;
   let lastDrawAt = 0;
+  /** GH-3080: the player's last pointer, key or wheel input: while they use the page, every frame is drawn
+   *  (`REPLAY_INPUT_HOLD_MS`), so a click picks what the picture shows. Presentation only. */
+  let lastInputAt = -Infinity;
+  const noteInput = (): void => { lastInputAt = performance.now(); };
+  onWindow('pointerdown', noteInput, { capture: true, passive: true });
+  onWindow('pointermove', noteInput, { capture: true, passive: true });
+  onWindow('keydown', noteInput, { capture: true, passive: true });
+  onWindow('wheel', noteInput, { capture: true, passive: true });
   /** The room's status as the last frame saw it: what `pauseEndClosesMenu`
    *  compares this frame's with. */
   let roomStatusSeen: TransportStatus = room?.status() ?? { kind: 'local' };
@@ -8422,7 +8430,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     } else if (netEnd === null) {
       // GH-3080: while the room waits on this seat's replay, the frame goes to the replay and the battlefield is drawn
       // twice a second; every other frame is today's.
-      replayPlan = replayFrame(transport.status(), spectating ? null : netSeat, room?.behind() ?? 0, now - lastDrawAt, waitedOnMs);
+      replayPlan = replayFrame(transport.status(), spectating ? null : netSeat, room?.behind() ?? 0, now - lastDrawAt, waitedOnMs, now - lastInputAt);
       runRoomFrames(now, false, replayPlan.waitedOn);
     } else {
       replayPlan = DRAW_EVERY_FRAME;

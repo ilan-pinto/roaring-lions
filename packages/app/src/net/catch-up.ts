@@ -72,7 +72,7 @@ export function roomTickCap(status: TransportStatus, tickCostMs: number, held?: 
 }
 
 /** GH-2958 part 2, a MEASUREMENT seam (`net:stall-seat`): `&catchup=<ms>`, the frame budget a seat spends while the
- *  room is stalled behind it, 13-100; anything else (or absent) is null, the shipped 12 ms. A production build never
+ *  room is stalled behind it, 13-100; anything else (or absent) is null, the build's own budget (`REPLAY_BUDGET_MS`). A production build never
  *  reads it: `import.meta.env.DEV` is `false` there, so the whole branch is dead code. */
 export function waitedOnBudgetOf(params: URLSearchParams): number | null {
   if (!import.meta.env.DEV) return null;
@@ -91,14 +91,20 @@ export const REPLAY_BUDGET_MS = 100;
  *  player is watching a match hurry forward, and the HUD line says so, every frame. */
 export const REPLAY_DRAW_EVERY_MS = 500;
 
+/** GH-3080: for this long after the player's last pointer, key or wheel input, every frame is today's (drawn, the shipped
+ *  budget), so what they click is what they see: a pick reads the live positions, and an undrawn frame would leave them
+ *  clicking a picture up to `REPLAY_DRAW_EVERY_MS` old. The replay runs at full speed again once they stop. */
+export const REPLAY_INPUT_HOLD_MS = 500;
+
 /** What one animation frame does (GH-3080): whether it draws the battlefield, and the budget `roomTickCap` gives a seat the
  *  room waits on (`undefined`: the shipped one). Only while the room is stalled `behind` on THIS seat with more than
  *  `QUIET_BEHIND_TICKS` held does a frame skip the draw and spend `REPLAY_BUDGET_MS` (or the DEV seam's `seamMs`); every
- *  `REPLAY_DRAW_EVERY_MS` it draws, with the shipped budget, so that frame stays short too. Anything else is today's frame,
+ *  `REPLAY_DRAW_EVERY_MS` it draws, with the shipped budget, so that frame stays short too, and so does every frame within
+ *  `REPLAY_INPUT_HOLD_MS` of the player's input (`sinceInputMs`; never, by default). Anything else is today's frame,
  *  and the last second of a replay plays out drawn. App code on the frame clock: the sim never sees it. */
-export function replayFrame(status: TransportStatus, seat: number | null, held: number, sinceDrawMs: number, seamMs: number | null): { draw: boolean; waitedOn: { seat: number; budgetMs: number } | undefined } {
+export function replayFrame(status: TransportStatus, seat: number | null, held: number, sinceDrawMs: number, seamMs: number | null, sinceInputMs = Infinity): { draw: boolean; waitedOn: { seat: number; budgetMs: number } | undefined } {
   const waited = seat !== null && status.kind === 'stalled' && status.reason === 'behind' && status.seat === seat && held > QUIET_BEHIND_TICKS;
-  if (!waited || sinceDrawMs >= REPLAY_DRAW_EVERY_MS) return { draw: true, waitedOn: undefined };
+  if (!waited || sinceDrawMs >= REPLAY_DRAW_EVERY_MS || sinceInputMs < REPLAY_INPUT_HOLD_MS) return { draw: true, waitedOn: undefined };
   return { draw: false, waitedOn: { seat, budgetMs: seamMs ?? REPLAY_BUDGET_MS } };
 }
 
