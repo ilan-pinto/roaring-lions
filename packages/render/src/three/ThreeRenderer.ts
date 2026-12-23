@@ -815,6 +815,7 @@ import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
 import { TunnelXray, XRAY_COLOR_KEYS, XRAY_STEP, type XrayRoute } from './tunnel-xray';
 import {
+  trackFootprintFor,
   trackKindFor,
   stepTrackAccum,
   trackStampCenters,
@@ -6810,7 +6811,8 @@ export class ThreeRenderer implements Renderer {
               if (r.stamps > 0 && !this.hiddenFromViewer(i)) {
                 const facingNorm = fx.toNumber(st.facing[i]);
                 const decalKind = kind === 'tracked' ? 'tread' : 'tyre';
-                const footprint = TRACK_FOOTPRINT[kind];
+                // GH-3089: the vehicle's own measured footprint where it has one, else its kind's.
+                const footprint = trackFootprintFor(type.id) ?? TRACK_FOOTPRINT[kind];
                 const simMs = stampSimMs(this.sim.tickCount);
                 // F-11: the accumulator crossed each 0.5 BEHIND where the
                 // vehicle now is -- by the leftover `accumTiles` for the last
@@ -6827,7 +6829,7 @@ export class ThreeRenderer implements Renderer {
                   const back = r.accumTiles + (r.stamps - 1 - s) * STAMP_SPACING_TILES;
                   const ox = this.curX[i] - ux * back;
                   const oy = this.curY[i] - uy * back;
-                  for (const c of trackStampCenters(ox, oy, facingNorm, kind)) {
+                  for (const c of trackStampCenters(ox, oy, facingNorm, kind, footprint)) {
                     this.stampGroundDecal({
                       kind: decalKind,
                       x: c.x,
@@ -6921,7 +6923,7 @@ export class ThreeRenderer implements Renderer {
     const hidden = this.hiddenFromViewer(i);
     const simMs = stampSimMs(tick);
     if (event !== CHURN_EVENT_NONE && !hidden) {
-      for (const c of churnStamps(event, this.curX[i], this.curY[i], facingNorm, kind)) {
+      for (const c of churnStamps(event, this.curX[i], this.curY[i], facingNorm, kind, trackFootprintFor(type.id) ?? TRACK_FOOTPRINT[kind])) {
         this.stampGroundDecal({
           kind: 'churn',
           x: c.x,
@@ -8646,7 +8648,7 @@ export class ThreeRenderer implements Renderer {
         const pivot = pivotDustMagnitude(speed, this.vehicleWeight.smoothedYawRate[i], trackKindFor(type.id) === 'tracked');
         if (pivot > 0 && !this.hiddenFromViewer(i)) {
           const prio = dust.budget_priority ?? 2;
-          const centers = trackStampCenters(this.curX[i], this.curY[i], facingNorm, 'tracked');
+          const centers = trackStampCenters(this.curX[i], this.curY[i], facingNorm, 'tracked', trackFootprintFor(type.id) ?? TRACK_FOOTPRINT.tracked);
           // Dust off each flank as the tracks counter-rotate -- the same two
           // perpendicular directions the churn's pivot clods use.
           for (let k = 0; k < centers.length; k++) {

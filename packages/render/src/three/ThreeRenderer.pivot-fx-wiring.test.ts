@@ -171,9 +171,9 @@ interface World {
   spawns(): Spawn[];
 }
 
-async function world(): Promise<World> {
+async function world(type: UnitTypeJson = TANK): Promise<World> {
   const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 4 });
-  const id = sim.spawn(sim.addUnitType(TANK), 0, fx.from(HOME.x), fx.from(HOME.y));
+  const id = sim.spawn(sim.addUnitType(type), 0, fx.from(HOME.x), fx.from(HOME.y));
   const renderer = new ThreeRenderer(sim, makeOpts());
   const priv = renderer as unknown as Priv;
   // A viewport, as `init()` would have measured one (`ThreeRenderer.blast.test.ts`
@@ -182,8 +182,8 @@ async function world(): Promise<World> {
   (priv as unknown as { cssHeight: number }).cssHeight = 900;
 
   const gltf = await parseRigidFixture({ parts: [{ nodeName: 'hull_hull', extrasRole: 'hull' }] });
-  priv.vehicleMeshTemplates.set(TANK.id, buildVehicleMeshTemplate(gltf, TANK.id));
-  priv.vehicleMeshBounds.set(TANK.id, new THREE.Vector3(2, 0.8, 1.2));
+  priv.vehicleMeshTemplates.set(type.id, buildVehicleMeshTemplate(gltf, type.id));
+  priv.vehicleMeshBounds.set(type.id, new THREE.Vector3(2, 0.8, 1.2));
 
   renderer.useEmitters([vehicleDust as unknown as EmitterSpec], () => '#8E9491');
   const system = priv.particleSystem;
@@ -299,6 +299,18 @@ describe('pivot dust through the frame-side wiring (GH-1207)', () => {
       expect(frame[0].x + frame[1].x).toBeCloseTo(HOME.x * 2, 6);
       expect(frame[0].y + frame[1].y).toBeCloseTo(HOME.y * 2, 6);
     }
+    w.renderer.dispose();
+  });
+
+  // GH-3089: a tracked hull with its own measured row (`VEHICLE_TRACK_FOOTPRINT`) throws the dust off its own tracks.
+  // 0.5 is the Tzav's half spacing as a literal; the Lavi above stays at the kind's 0.22.
+  it("a tracked hull with a measured row throws its pivot dust from its own tracks' spacing (GH-3089)", async () => {
+    const w = await world({ ...TANK, id: 'demo_tzav' });
+    w.parkTicks(8);
+    for (let t = 1; t <= 24; t++) w.pivotTick(t * 0.01);
+    const spawns = w.spawns();
+    expect(spawns.length, 'a pivot frame spawns dust').toBeGreaterThan(0);
+    for (const spawn of spawns) expect(Math.hypot(spawn.x - HOME.x, spawn.y - HOME.y)).toBeCloseTo(0.5, 3);
     w.renderer.dispose();
   });
 
