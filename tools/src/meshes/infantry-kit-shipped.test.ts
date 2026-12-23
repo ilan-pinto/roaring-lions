@@ -41,13 +41,14 @@ const REPO = fileURLToPath(new URL('../../../', import.meta.url));
  * its `kit_*` nodes stripped by `stripKit`, then the encode pass's own draco()) is 1,965,212 after round 3's fists and
  * retints (1,950,160, then 1,953,472 before), 1,961,376 after round 4's capped fists; shipped with the kit 1,992,080
  * (+30,704 at about 2,700 kit triangles a figure, inside the +64 KiB; with the v7 kit, 7,200 a figure, +110,104 and the Rifle Squad's
- * budget is 128 KiB). `growthKiB` is PER TEAM (the Combat Engineers' row says what theirs is).
+ * budget is 128 KiB). GH-2961 (23 Dec 2026): his fall grew, not his kit. A dead man who lies flat has turns of his own in `fall` (pre-kit
+ * 1,946,508 on dev, 2,112,288 now, the same procedure); the kit costs 112,664, from 111,848. `growthKiB` is PER TEAM (the Combat Engineers' row says what theirs is).
  * `hosts` are the role primitives its kit joins. `leaderOnly` are the parts only the radio man carries.
  */
 const TEAMS: Readonly<
   Record<string, { figures: string[]; hosts: string[]; leader: string; preKitEncodedBytes: number; growthKiB: number; radio?: string[]; noRadio?: string[] }>
 > = {
-  inf_squad: { figures: ['f0', 'f1', 'f2'], hosts: ['uniform', 'weapon'], leader: 'f1', preKitEncodedBytes: 1_961_376, growthKiB: 128 },
+  inf_squad: { figures: ['f0', 'f1', 'f2'], hosts: ['uniform', 'weapon'], leader: 'f1', preKitEncodedBytes: 2_112_288, growthKiB: 128 },
   // GH-826 unit 1 (13 Nov 2026): the Combat Engineers are a skinned Meshy body with a textured carbine, so their devices ride
   // `weapon` as the Rifle Squad's do, and their kit is the same v7 set (demo_a 6,735 and demo_b 6,931 triangles drawn). Pre-kit
   // encode 1,559,820 (the shipped file with its kit stripped by `stripKit`, through the encode pass's draco()); with the kit
