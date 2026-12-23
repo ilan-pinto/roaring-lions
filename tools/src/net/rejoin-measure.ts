@@ -5,7 +5,7 @@
  * 2026-10-25-net-sim-snapshot-design §2.2); this is the "before" that S4's
  * payoff is judged against.
  *
- *   pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--throttle=1,6,20]
+ *   pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--throttle=1,6,20] [--catchup=12,60]
  *                              [--tick-ms=50] [--out=<file.json>] [--shot-dir=<dir>] [--no-browser]
  *
  * `--throttle` (GH-2958 part 2): the reloading page's CPU throttle (CDP `Emulation.setCPUThrottlingRate`), set before
@@ -73,7 +73,7 @@ export type Mode = (typeof MODES)[number];
 
 /** The room cap (`MATCH_CAP_TICKS`, 25 min): a room is not measured past it. */
 const MAX_TICKS = 30_000;
-const USAGE = 'usage: pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--throttle=1,6,20] [--tick-ms=50] [--out=<file.json>] [--shot-dir=<dir>] [--no-browser]';
+const USAGE = 'usage: pnpm net:rejoin-measure -- [--port=5251] [--ticks=6000,24000] [--modes=off,on] [--throttle=1,6,20] [--catchup=12,60] [--tick-ms=50] [--out=<file.json>] [--shot-dir=<dir>] [--no-browser]';
 /** The highest CPU throttle `--throttle` takes. */
 const MAX_THROTTLE = 40;
 
@@ -83,6 +83,9 @@ export interface MeasureArgs {
   modes: Mode[];
   /** The reloading page's CPU throttles (1: none), ascending, unique: a room for each, at each tick count. */
   throttles: number[];
+  /** GH-3080: the catch-up budget the reloading page spends while the room waits on its replay, through the app's DEV seam
+   *  (`&catchup=<ms>`, 13-100); null: the shipped budget (12 ms, no seam). A room for each, at each tick count and throttle. */
+  catchups: (number | null)[];
   /** The relay rooms' clock period in ms. */
   tickMs: number;
   out: string | null;
@@ -97,6 +100,7 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
   let ticks = [6000, 24000];
   let modes: Mode[] = ['off'];
   let throttles = [1];
+  let catchups: (number | null)[] = [null];
   let tickMs = 50;
   let out: string | null = null;
   let shotDir: string | null = null;
@@ -111,7 +115,7 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       if (value === undefined) return { error: `--port needs a value\n${USAGE}` };
       continue;
     }
-    if (!['--ticks', '--modes', '--throttle', '--tick-ms', '--out', '--shot-dir'].includes(name)) return { error: `unknown option ${name}\n${USAGE}` };
+    if (!['--ticks', '--modes', '--throttle', '--catchup', '--tick-ms', '--out', '--shot-dir'].includes(name)) return { error: `unknown option ${name}\n${USAGE}` };
     if (value === undefined || value === '') return { error: `${name} needs a value: write ${name}=<value>` };
     if (name === '--ticks') {
       const parts = value.split(',');
@@ -134,6 +138,11 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       if (!parts.every((p) => /^\d+$/.test(p) && Number(p) >= 1 && Number(p) <= MAX_THROTTLE)) return { error: `--throttle is a comma-separated list of whole numbers 1-${MAX_THROTTLE}, got "${value}"` };
       if (new Set(parts).size !== parts.length) return { error: '--throttle entries must be distinct' };
       throttles = parts.map(Number).sort((a, b) => a - b);
+    } else if (name === '--catchup') {
+      const parts = value.split(',');
+      if (!parts.every((p) => /^\d+$/.test(p) && Number(p) >= 12 && Number(p) <= 100)) return { error: `--catchup is a comma-separated list of whole ms 12-100 (12: the shipped budget), got "${value}"` };
+      if (new Set(parts).size !== parts.length) return { error: '--catchup entries must be distinct' };
+      catchups = parts.map(Number).sort((a, b) => a - b).map((n) => (n === 12 ? null : n));
     } else if (name === '--tick-ms') {
       if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 1000) return { error: '--tick-ms is 1-1000' };
       tickMs = Number(value);
@@ -143,7 +152,7 @@ export function parseArgs(argv: readonly string[]): MeasureArgs | { error: strin
       out = value;
     }
   }
-  return { ticks, modes, throttles, tickMs, out, shotDir, browser };
+  return { ticks, modes, throttles, catchups, tickMs, out, shotDir, browser };
 }
 
 /** Wall-clock stamps of one rejoin, in ms on one clock. `bootAt`/`liveAt` are null until seen. */
@@ -231,6 +240,8 @@ export interface RoomResult {
   ticks: number;
   /** The reloading page's CPU throttle. */
   throttle: number;
+  /** The catch-up budget through the DEV seam, ms; null: the shipped one. */
+  catchup: number | null;
   /** The room's own stall from the drop to live, charged to seat 1 (GH-2958 part 2): `gone` while its socket was closed
    *  (the boot), `behind` after its hello (the replay); and its longest single stall. Null when not read. */
   charged: { gone: number; behind: number; longest: number } | null;
@@ -327,8 +338,16 @@ export interface Room {
   code: string;
   ticks: number;
   throttle: number;
+  catchup: number | null;
   tickets: [string, string];
   players: [RunningPlayer, RunningPlayer];
+}
+
+const catchupOf = (ms: number | null): string => (ms === null ? '' : `, catch-up ${ms} ms`);
+
+/** The reloading page's address: seat 1 of the room, and the DEV catch-up seam when a budget is given (GH-3080). */
+export function reloadUrl(origin: string, code: string, catchup: number | null): string {
+  return `${origin}/free-play/${MAP}?net=${code}&seat=1${catchup === null ? '' : `&catchup=${catchup}`}`;
 }
 
 const log = (s: string): void => { process.stderr.write(`[${TAG}] ${s}\n`); };
@@ -340,7 +359,7 @@ async function post(relay: LocalRelay, path: string, body: unknown): Promise<Res
 }
 
 /** A KDF v Sarim `tel_marum` room, real time, two scripted `rush` seats. */
-async function openRoom(relay: LocalRelay, ticks: number, throttle: number, build: string, mode: Mode): Promise<Room> {
+async function openRoom(relay: LocalRelay, ticks: number, throttle: number, catchup: number | null, build: string, mode: Mode): Promise<Room> {
   const created = await post(relay, '/api/match', { player: randomUUID(), callsign: 'Host', build, map: MAP, mode: 'versus', matchup: 'kdf' });
   if (created.status !== 201) throw new Error(`the room refused to open: HTTP ${created.status} ${await created.text()}`);
   const { code, ticket } = (await created.json()) as { code: string; ticket: string };
@@ -355,7 +374,7 @@ async function openRoom(relay: LocalRelay, ticks: number, throttle: number, buil
   for (const seat of [0, 1] as const) {
     players.push(await player.start({ server: relay.url, origin: relay.origin, code, seat, ticket: tickets[seat], build }));
   }
-  return { code, ticks, throttle, tickets, players: [players[0], players[1]] };
+  return { code, ticks, throttle, catchup, tickets, players: [players[0], players[1]] };
 }
 
 /** How long a room may take to reach `ticks` before the tool gives up on it: three times the real-time length, and a minute (S4 review F11: a stalled room must not hang the run). */
@@ -530,7 +549,7 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
   const c1 = room.players[1].client;
   if (c0 === null || c1 === null) throw new Error('no in-process client');
   const result: RoomResult = {
-    mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: null, seat0TickAtDrop: null, seat1TickAtDrop: null,
+    mode, ticks: room.ticks, throttle: room.throttle, catchup: room.catchup, charged: null, code: room.code, skipped: null, seat0TickAtDrop: null, seat1TickAtDrop: null,
     boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [],
     load: { start: loadavg()[0], end: loadavg()[0] },
     snapshot: null, replay: null,
@@ -557,7 +576,7 @@ async function measureBrowserRejoin(ctx: BrowserContext, origin: string, relay: 
     page.on('pageerror', (e) => { if (result.consoleErrors.length < 8) result.consoleErrors.push(`pageerror: ${e.message.slice(0, 300)}`); });
     await page.addInitScript(`try { sessionStorage.setItem(${JSON.stringify(`lions.versus.seat.${room.code}`)}, ${JSON.stringify(JSON.stringify({ ticket: room.tickets[1], seat: 1 }))}); } catch (e) {}`);
     const tl: Timeline = { navAt: Date.now(), bootAt: null, liveAt: null };
-    await page.goto(`${origin}/free-play/${MAP}?net=${room.code}&seat=1`, { waitUntil: 'commit' });
+    await page.goto(reloadUrl(origin, room.code, room.catchup), { waitUntil: 'commit' });
     while (tl.liveAt === null && Date.now() - tl.navAt < LIVE_TIMEOUT_MS) {
       const r = await readPage(page);
       const now = Date.now();
@@ -693,12 +712,12 @@ export function formatTable(rows: readonly RoomResult[], gpu: string, conditions
   for (const r of rows) {
     if (r.boot === null || r.frozen === null) {
       const at = r.seat0TickAtDrop === null && r.seat1TickAtDrop === null ? '' : ` (seat 0 at ${r.seat0TickAtDrop ?? '?'}, seat 1 at ${r.seat1TickAtDrop ?? '?'})`;
-      lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x${at}: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
+      lines.push(`${r.mode} @ ${r.ticks}, ${r.throttle}x${catchupOf(r.catchup)}${at}: NOT MEASURED -- ${r.skipped ?? 'no browser'}${chargedLine(r.charged, '; ')}`);
       if (r.replay !== null) lines.push(replayLine(r.replay, '  '));
       continue;
     }
     lines.push(
-      `${r.mode} @ ${r.ticks} ticks, ${r.throttle}x CPU (room ${r.code}, seat 0 at ${r.seat0TickAtDrop}, seat 1 at ${r.seat1TickAtDrop}):`,
+      `${r.mode} @ ${r.ticks} ticks, ${r.throttle}x CPU${catchupOf(r.catchup)} (room ${r.code}, seat 0 at ${r.seat0TickAtDrop}, seat 1 at ${r.seat1TickAtDrop}):`,
       `  time to live ${r.boot.liveMs} ms   boot ${r.boot.bootMs} ms   replay phase ${r.boot.replayMs} ms`,
       `  frames replayed ${r.tickCountAtLive}   (first reading ${JSON.stringify(r.firstSeen)})`,
       `  opponent frozen: longest ${r.frozen.longestMs} ms (${r.frozen.longestRoomTicks} room ticks, newest tick before it ${r.frozen.tickBeforeLongest}), total ${r.frozen.totalMs} ms (${r.frozen.totalRoomTicks} room ticks)`,
@@ -770,11 +789,11 @@ export async function run(argv: readonly string[]): Promise<number> {
       log(`mode ${mode}: relay ${relay.url}, build ${build}; pre-playing ${args.ticks.join(', ')} ticks at ${args.tickMs} ms, reloads at ${args.throttles.join(', ')}x`);
       // Each room opens late enough to reach its tick count one measurement window after the one before it, so it is
       // measured when it gets there; without a browser every room opens at once.
-      const plan = args.ticks.flatMap((ticks) => args.throttles.map((throttle) => ({ ticks, throttle })));
+      const plan = args.ticks.flatMap((ticks) => args.throttles.flatMap((throttle) => args.catchups.map((catchup) => ({ ticks, throttle, catchup }))));
       const delays = openSchedule(plan.map((p) => p.ticks), args.tickMs, args.browser ? MEASURE_WINDOW_MS : 0);
       const modeStart = Date.now();
       const opening = plan.map((p, i) => sleep(delays[i] ?? 0).then(async () => {
-        const room = await openRoom(relay, p.ticks, p.throttle, build, mode);
+        const room = await openRoom(relay, p.ticks, p.throttle, p.catchup, build, mode);
         rooms.push(room);
         return room;
       }));
@@ -787,15 +806,15 @@ export async function run(argv: readonly string[]): Promise<number> {
         const c0 = room.players[0].client;
         if (why !== null || c0 === null) {
           log(`room ${room.code} @ ${room.ticks}: ${why ?? 'no client'}`);
-          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, catchup: room.catchup, charged: null, code: room.code, skipped: why, seat0TickAtDrop: c0?.tick() ?? null, seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: null, seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
           continue;
         }
         if (ctx === null) {
           log(`room ${room.code} reached tick ${c0.tick()} (--no-browser: not measured)`);
-          results.push({ mode, ticks: room.ticks, throttle: room.throttle, charged: null, code: room.code, skipped: 'no browser', seat0TickAtDrop: c0.tick(), seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: c0.transport.stats(), seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
+          results.push({ mode, ticks: room.ticks, throttle: room.throttle, catchup: room.catchup, charged: null, code: room.code, skipped: 'no browser', seat0TickAtDrop: c0.tick(), seat1TickAtDrop: room.players[1].client?.tick() ?? null, boot: null, frozen: null, browserNet: null, firstSeen: null, tickCountAtLive: null, seat0Stats: c0.transport.stats(), seat0StatsAtLive: null, consoleErrors: [], load: { start: loadavg()[0], end: loadavg()[0] }, snapshot: null, replay: null });
           continue;
         }
-        log(`room ${room.code} reached ${room.ticks}: reloading seat 1 in the browser at ${room.throttle}x`);
+        log(`room ${room.code} reached ${room.ticks}: reloading seat 1 in the browser at ${room.throttle}x${catchupOf(room.catchup)}`);
         const r = await measureBrowserRejoin(ctx, origin, relay, room, mode, args.tickMs, args.shotDir);
         results.push(r);
         // This room is done: seat 0 leaves quietly so the room stops costing Node time.
