@@ -77,9 +77,11 @@ pinned (7 Oct); nothing a living team draws under the ground; every armed walker
 3. **Radio:** a manpack set on the radio man's back with a 1.20 m whip. Code-built.
 4. **Arms:** both men keep the B3 rifle. The observer's hangs on his chest while he observes; the radio man's is in
    his hands.
-5. **Posture:** both men kneel in `idle` (question 1).
+5. **Posture in `idle`:** the observer kneels; the radio man **stands** behind his shoulder, as the brief's "one
+   man kneels" and photo 1 read. The plan recommends that he kneel too (question 1).
 6. **Clips:** the ten of `militia_cell`.
-7. **Atlas:** 2560 x 1024, 13.33 MiB, under the 32 MiB / 3072 px ceiling.
+7. **Atlas:** 2560 x 1024, 13.33 MiB, under the 32 MiB / 3072 px ceiling. **Q4 approved "2K textures"; this is
+   wider than 2K, and so is GH-2802's 3072 px.** It is on the card for the lead (§9, §10).
 8. **Triangles:** about 8,870; cap 9,000.
 9. **Meshy:** **0 planned, hard cap 0.**
 10. **Reviews:** the Opus high-effort infantry review; one Metal check; the lead sees pictures before it merges.
@@ -95,7 +97,7 @@ Commons search was refusing requests ("too busy"), so the set was drawn from thr
 
 | # | View wanted | Page | Licence | What the image shows (viewed) | Cover |
 |---|---|---|---|---|---|
-| 1 | **The two-man team: one observes, one talks** | [81 mm mortar observers, Luxembourg, 25 Jan 1945](https://commons.wikimedia.org/wiki/File:111-SC-330445_-_How_81mm_mortar_observers_work,_is_demonstrated_by_SSGT_Glenn_K._Keller,_left,_and_PFC_Virgil_Williams,_using_binoculars_and_phone,_near_Oberwampach,_Luxembourg._Both_Men_are_with_the_90th_Infantry_Division.jpg) | public domain | One man **kneels** with binoculars at his eyes in both hands, elbows out, his rifle stood beside him. The second **stands** behind his shoulder with a handset at his ear and the set on his back. About a metre apart. | YES: the team. The second man stands |
+| 1 | **The two-man team: one observes, one talks** | [81 mm mortar observers, Luxembourg, 25 Jan 1945](https://commons.wikimedia.org/wiki/File:111-SC-330445_-_How_81mm_mortar_observers_work,_is_demonstrated_by_SSGT_Glenn_K._Keller,_left,_and_PFC_Virgil_Williams,_using_binoculars_and_phone,_near_Oberwampach,_Luxembourg._Both_Men_are_with_the_90th_Infantry_Division.jpg) | public domain | One man **kneels** with binoculars at his eyes in both hands, elbows out, his rifle stood beside him. The second **stands** about 2 m behind him with a handset at his ear and a field phone at his hip (a phone on a wire, not a radio set on his back). | YES: the team, and the second man stands. Not a radio |
 | 2 | **Binoculars at the eyes; their size on a man** | [Afghan soldier, Sperwan, Apr 2012](https://commons.wikimedia.org/wiki/File:120401-A-1234G-016_An_Afghan_Soldier_scans_the_horizon_for_enemy_forces_during_operations_in_Sperwan,_Panjwayi_District,_Apr._01,_2012.jpg) | CC BY-SA 2.0 | Black rubber-armoured binoculars held to the eyes, the two objectives ahead of the brow, one hand on each barrel, the upper arm level. Dry tan ground. | YES |
 | 3 | **Binoculars, close** | [2CR forward observer, Finland, 7 May 2022](https://commons.wikimedia.org/wiki/File:2CR_Forward_Observer_Calls_for_fire_during_Exercise_Arrow_22_(7182230).jpg) | public domain | Large black binoculars in both hands, each objective housing about as wide as the palm that holds it, lens caps hanging, a neck strap. | YES for shape and size |
 | 4 | **An observation post on a rise** | [Forward observation post, Rovajärvi, 17 May 2024](https://commons.wikimedia.org/wiki/File:Forward_Observation_Post_(8421322).jpg) | public domain | A man stands, one foot up on a rock, binoculars at his eyes, elbows wide; a second man beside him looks the same way. | YES (standing, not kneeling) |
@@ -201,15 +203,16 @@ apart by kit: one has a dark shape at his eyes, the other a dark box on his back
 
 | Neighbour | Why it is near | What separates it |
 |---|---|---|
-| `manpad_team` | the same B3 body; its spotter kneels with binoculars | its other man stands with a tube to 2.17 m; here both kneel, with a box and a whip |
-| `atgm_cell`, `mortar_crew` | two B3-family kneelers | a post or a tube between them; here nothing stands on the ground |
-| `militia_cell` | the same two men | they stand in `idle`; these kneel |
+| `manpad_team` | the same B3 body; its spotter kneels with binoculars and its other man stands. **With the default (the radio man stands) this is the same arrangement, and the nearest pair** | its standing man shoulders a tube to 2.17 m; this one has a box on his back and a rifle across his body |
+| `atgm_cell`, `mortar_crew` | two B3-family kneelers (near only if question 1 is answered "kneel") | a post or a tube between them; here nothing stands on the ground |
+| `militia_cell` | the same two men | both stand in `idle`; here the observer kneels |
 | `sniper_team` (the brief's) | two men, low | a KDF body and a long rifle |
 | `recon_zikit` | a whip on a back | three men, standing |
 | `sarim_rifles`, `hmg_team` (the issue's) | Sarim foot teams | three men standing; a tripod gun |
 
-Nothing was rendered, so no IoU is known. **If a pair is over 0.88 the levers are, in order:** the radio man stands
-in `idle` (photo 1; question 1); then the design's tripod scope. Either goes to the lead. `IOU_LIMIT` does not move.
+Nothing was rendered, so no IoU is known. **If a pair is over 0.88 the levers are, in order:** the radio man's
+posture (question 1: kneeling moves the team away from `manpad_team`, standing away from `atgm_cell`); then the
+design's tripod scope. Either goes to the lead. `IOU_LIMIT` does not move.
 
 ---
 
@@ -229,10 +232,23 @@ in `idle` (photo 1; question 1); then the design's tripod scope. Either goes to 
 
 Nothing is thicker, longer or boxier than its source to read better.
 
-**Said plainly, at play zoom** (about 22 px a metre at the default zoom [E, HMG plan §4.1]): the binoculars draw
-about 4 px across, the set about 7 x 9 px, and **the whip about 26 px tall and a third of a pixel wide**. The brief
-calls the whip the silhouette cue. At a third of a pixel it will be a faint line, and it barely moves the IoU gate,
-which counts area. It stays 16 mm. The set on his back and the dark shape at the observer's eyes carry the read.
+**Said plainly, in pixels** [M, derived from `packages/render/src/three/camera.ts:156-157` and `project.ts`]. The
+frustum's half-width is `vp.width / (TILE_W * zoom * sqrt 2)` tiles, so one tile across the screen is
+`TILE_W * sqrt 2 / 2` = 45.25 px at zoom 1, and a tile is 3 m: **15.1 px a metre across**. The pitch is
+`asin(TILE_H / TILE_W)` = 30 degrees, so a height draws at cos 30: **13.1 px a metre up the screen**. Both scale with
+zoom; the maximum is 2.5 [M, `ZOOM_MAX`, `packages/app/src/ui/camera-input.ts:17`]. (The HMG plan's 22 px a metre is zoom 1.46, not zoom 1.)
+
+| Part | Size | At zoom 1 | At zoom 2.5 |
+|---|---|---|---|
+| Binoculars | 0.18 m across | **2.7 px** | 6.8 px |
+| Radio set | 0.305 m wide, 0.41 m tall | **4.6 x 5.4 px** | 11.5 x 13.4 px |
+| Whip | 1.20 m tall, 16 mm thick at the base | **15.7 px tall, 0.24 px wide** | 39 px tall, 0.6 px wide |
+
+**The whip cannot be the silhouette cue the brief names.** It is under a pixel wide at every zoom the game allows,
+and the IoU gate counts area, so it will not separate this team from a neighbour either. The plan keeps it at its
+real 16 mm and lets the set and the binoculars carry the read, but that sets the brief's sentence aside, so it is
+**question 2 for the lead**, not a decision made here. At zoom 1 the binoculars are under 3 px and the set about
+5 px: small marks, read by their value against a tan man (§5.3), not by their shape.
 
 ### 5.2 The file
 
@@ -295,8 +311,10 @@ Y and L* are computed from `data/palette.json` [M]. "Shaded" is Y x (1 - 0.7).
   dark green used here.
 - The observer's dark binoculars and the radio man's dark box are the two dark marks on two light men; that is the
   team's read on sand. On green the set is the weaker read (2.7 times).
-- The shipped rifle is not touched: its atlas L* 29.8 [M] already draws near L* 14 on the `weapon` role. That is the
-  figure's shipped state on every B3 team and is not this slice's to change.
+- **An observation for the lead, not a fix in this slice:** the shipped B3 rifle's atlas mean is Y 0.062, L* 29.8
+  [M], on the `weapon` role, so with the environment on it draws at about **Y 0.019** (L* 14): under the Y 0.02
+  floor for dark gear (charcoal, `rts-art-direction`). That is the figure's shipped state on `militia_cell`,
+  `sarim_rifles` and every team cut from them, this one included. This slice copies the rifle byte for byte (G1).
 - The GLB ships base colour only. Roughness and metal are the runtime's. No `ROLE_PALETTE` or `LIT_GAIN` is ported,
   no surface class is changed, and textured infantry carry no team colour in the world.
 
@@ -337,16 +355,37 @@ man's root, which the death clips scale to 0, so the kit goes with the living ma
 
 | Clip | `obs_spot` | `obs_radio` | From |
 |---|---|---|---|
-| `idle` | **Kneels**, binoculars at his eyes in both fists, elbows out, his head sweeping ± 20 degrees over the loop. His rifle hangs muzzle-down on his chest by its sling, swung clear of the raised knee | **Kneels** 0.9 m behind his right shoulder, rifle in both hands across the raised thigh, head turned 40 degrees to the flank (inside the 60 degree twist). The whip stands above him | photos 1, 2, 5; the shipped Spike spotter (GH-1847, approved by the lead from mock sheets, 29 Nov) [S] |
-| `kneelIn`, `kneelOut` | **On the knee throughout:** the glasses go down to his chest and the rifle comes up to his shoulder, in the sim's 0.2 s; `kneelOut` is the reverse | on the knee; the rifle comes up | the transition must end inside the sim's window (the skill's pitfall) |
+| `idle` | **Kneels**, binoculars at his eyes in both fists, elbows out, his head sweeping ± 20 degrees over the loop. His rifle hangs muzzle-down on his chest by its sling, swung clear of the raised knee | **Default: stands** 0.9 m behind his right shoulder, rifle in both hands at the low ready, head turned 40 degrees to the flank (inside the 60 degree twist); the whip's tip is about 2.6 m up [E]. **Recommended: kneels** there, rifle across the raised thigh (photo 5) | photos 1, 2, 5; the shipped Spike spotter (GH-1847, approved by the lead from mock sheets, 29 Nov) [S] |
+| `kneelIn`, `kneelOut` | **The base's own, unchanged:** standing with the rifle to the firing kneel in 0.2 s, and back. Glasses on his chest throughout | the base's own | they are played from a walk, so they must start and end standing (below) |
 | `kneel`, `fire` | Kneels and fires from the right shoulder with recoil, glasses on his chest | the same | the base's own clips; "halt and kneel to fire" |
-| `move`, `moveFire` | The base's walk at this team's stride; rifle in both hands; glasses on his chest; lean + 2 degrees | The same; lean **+ 5 degrees** under the set; the whip sways | photo 7; `infantry-movement`: 2 to 11 degrees under load |
+| `move`, `moveFire` | The base's gait at this team's stride, a jog (§6.3); rifle in both hands; glasses on his chest; lean + 2 degrees | The same; lean **+ 5 degrees** under the set; the whip sways | photo 7; `infantry-movement`: 2 to 11 degrees under load |
 | `pinned` | The kneeling huddle, rifle in hand, glasses on his chest | The huddle. **The whip stays up**: it does not fold | the 7 Oct ruling |
 | `down`, `wreck` | the base's: the living man and his kit hidden, the corpse twin shown | the same | no `fall`: GH-1572 and GH-2961 are not in this slice |
 
-**Why `kneelIn` is rebuilt.** The runtime scrubs `kneelIn` from 0 as the unit braces
-(`units/squad-motion.ts:266-268`). In the base file it starts standing. These men are already kneeling in `idle`, so
-the base's clip would stand them up and drop them again in 0.2 s. So `kneelIn` starts at the `idle` pose.
+**The kneel has two starting poses, and the runtime picks by stance depth.** `kneelClipFor`
+(`units/squad-motion.ts:256-269` [M]) plays `kneelIn`, scrubbed from 0, for every brace: from a walk as well as from
+a halt. At depth 1 it draws `kneel` for `idle`, `fire`, `move` and `moveFire` alike, so `fire` is drawn as `kneel`.
+One clip cannot start both standing (from a walk) and kneeling (from this team's `idle`). The first draft rebuilt
+`kneelIn` from the kneeling `idle`; that would have made every walk-to-halt-to-fire jump, and it is withdrawn.
+
+| Starting pose | When | What plays | Authored |
+|---|---|---|---|
+| **Standing, from a walk** | the unit is moving and braces, or halts | `kneelIn`, scrubbed 0 to 1 by the sim's stance, exactly as on `militia_cell`; `kneelOut` on the way back up | the base's two clips, untouched |
+| **The kneeling `idle`** | the unit is halted with no target, then braces | **no `kneelIn` at all:** he is already at depth 1. The glasses come down and the rifle comes up as the mixer's cross-fade from `idle` to `kneel` | nothing new; `idle` and `kneel` share the legs, so only the arms, glasses and rifle differ |
+
+**How the runtime tells them apart: a resting depth, declared per figure.** `rl_figures[]` gains `restKneel: true`
+(on `obs_spot`; on `obs_radio` too if question 1 is answered "kneel"). The rule, in `squad-motion.ts`: a living,
+unpinned figure that declares it has a stance target of 1 whenever its unit is halted, and at depth 1 with `idle`
+desired it plays **`idle`**, not `kneel`. Everything else is today's code. So:
+
+- walk, then halt: depth 0 to 1 through the base's `kneelIn` (standing to kneel), then `idle` (glasses up);
+- halted, then a target: depth stays 1; `idle` cross-fades to `kneel` and `fire`; the shot comes from a man already down;
+- halted, then a move order: depth 1 to 0 through the base's `kneelOut` (kneel to standing), then `move`.
+
+This is a presentation rule only: the sim reads nothing, and no shipped file declares `restKneel`, so no shipped team
+and no golden baseline moves. **It is a renderer change, so it goes to `render-vfx`**, with rows in
+`squad-motion.test.ts` (gate G17). A figure that does not declare it (the standing radio man of the default) is
+today's behaviour to the bit: he stands in `idle` and kneels to fire through the same `kneelIn`.
 
 **The motion step.** `teams.ts` gains a row, and a new step `motion/observer.ts` built on `motion/spotter.ts`'s
 solver:
@@ -359,13 +398,14 @@ joint, carries its sling, and is shouldered in `fire`. So the step keys the `wea
 and the hung position, by the spotter's swing rule (clear of thigh, shin and ground). The slots are [E] and stay
 inside the tile's footprint.
 
-**What stays unreal, said plainly:** 0.2 s is too fast to lower binoculars and shoulder a rifle; the whip is rigid
+**What stays unreal, said plainly:** the hand change from glasses to rifle takes only the mixer's cross-fade; the whip is rigid
 and does not whip; no handset is lifted to an ear; the observer marks targets with nothing but his glasses; the
 team's dead leave no set on the ground; in a building the team is not drawn at all.
 
 ### 6.3 Gait
 
-The radio man carries 14.5 kg and a rifle. `infantry-movement` gives a shorter step under load.
+The radio man carries 14.5 kg and a rifle. `infantry-movement` gives a shorter step under load. **The move is a jog,
+not a walk:** 2.4 m/s is inside the skill's run band (2 to 4 m/s), at 180 steps a minute.
 
 | | `militia_cell`, shipped [M] | `observer_team`, proposed |
 |---|---|---|
@@ -393,22 +433,27 @@ message. Four rules from the HMG review bind all of them:
 |---|---|---|---|---|
 | G1 | **Refit proof** | new `tools/src/observer_team_refit.test.ts` (a) | each cut man equals the same man in the regenerated `13f667ff+militia-gear` base (its hash a pinned literal): every vertex, joint and UV at 0.000 mm; his rifle and sling included | shift one vertex 0.01 mm in the cut: red |
 | G2 | **Export census** | the same file (b) | the role meshes are exactly the base's six (`boot face keffiyeh uniform weapon sling`) plus the kit's two (a gear-class mesh and `metal`); **no other mesh node** (no glTF bone-shape Icosphere); no body face samples a texel at x 2048 or more, and no kit face samples one below it; the rifle's texel census equals the base's (no cloth fused to a weapon); no cap face is added (no new cut through a body) | add an empty Icosphere node: red; move one kit UV into the body's part: red |
-| G3 | **The kit draws what was painted** (the at_team `TEXCOORD_1` fault) | the same file (c), numpy and Pillow on the exported bytes | for each of binoculars, set, whip and fittings: the primitive has `TEXCOORD_0` and **no `TEXCOORD_1`**; the material's `baseColorTexture.texCoord` is absent or 0; 400 area-weighted points on the item's faces, looked up through `TEXCOORD_0` in the decoded atlas, land on **at least 150 distinct texels**, 95 % of them inside the kit's tile, with a mean within 6 deltaE of the tile's authored mean for that item | write the item's UVs to `TEXCOORD_1` and zeros to `TEXCOORD_0`: red (one texel); collapse its UVs to one point inside the tile: red |
+| G3 | **The kit draws what was painted** (the at_team `TEXCOORD_1` fault) | the same file (c), numpy and Pillow on the exported bytes | for each of binoculars, set, whip and fittings: the primitive has `TEXCOORD_0` and **no `TEXCOORD_1`**; the material's `baseColorTexture.texCoord` is absent or 0; 400 area-weighted points on the item's faces, looked up through `TEXCOORD_0` in the decoded atlas, land on **at least 150 distinct texels**, 95 % of them inside the kit's tile, with a mean within 6 deltaE of that item's authored mean, **written in the test as a Lab literal** (computed once from the palette keys of §5.3 and their shares, never read back from the tile or the atlas) | write the item's UVs to `TEXCOORD_1` and zeros to `TEXCOORD_0`: red (one texel); collapse its UVs to one point inside the tile: red |
 | G4 | **The signature items read, as drawn** | the same file (d) | the SHADED tone, albedo x (1 - metalness), the 0.7 a literal pinned against `surfaceTableFor('clear', true).gunmetal` by a second assertion. `metal` fittings: mean shaded L* 33 to 41, at most 15 % under shaded L* 25. **The binoculars, set, harness and whip are NOT on `metal` or `weapon`.** Set: mean L* 32 to 42 and 14 or more under the uniform's back mean. Binoculars: mean L* 20 to 30 and 30 or more under the face's mean. Sizes: set 305 x 180 x 410 ± 5 mm, whip 1.20 m ± 10 mm, binoculars 0.180 m ± 5 mm | repaint the fittings `gunmetal[2]`: red; move the binoculars' faces to `metal`: red; repaint the case `dust[3]`: red; scale the set 0.95: red |
 | G5 | **Joint gap**, the rigid form of the stretch gate | the same file (e). Not `mesh_hinge.test.ts` | at every joint of both men in every clip, the open gap between the two parts' rims is at most a bound **measured first** on `militia_cell`'s own shipped clips and committed as a literal before any reading of this team exists. It names the joints it read and fails on fewer than the base's | rotate the observer's upper arm 25 degrees more in `idle`, on the exported bytes: red |
 | G6 | **Arm in body** | `launcher_arms.test.ts` (`measureArmInBody`), a row a man a clip | 0 arm samples inside his own head, neck or torso, in all ten clips; over 500 samples each | drop the elbow stand-off to 0 in `idle`: red |
 | G7 | **Weapon and kit clear, every clip** | the same new file (f) | in **all ten clips, `down` and `wreck` included**: 0 vertices of each man's rifle inside his own torso or head; 0 inside the other man, the binoculars, the set or the whip, and the reverse; 0 binoculars samples inside his head; 0 samples of the set inside his torso beyond its strap contact. A part whose accumulated scale is 0 in a clip reports **0 instants, by name**, never a silent pass | slide the observer's hung rifle 60 mm into his chest in `idle`: red; move the eyepieces 15 mm back: red (the spotter's own finding: 4 to 10 samples in the head) |
 | G8 | **Hands on the glasses** | the same new file (g). Not `measureCrewOnGun` | in `idle`, each of the observer's fists within a literal **0.04 m** of the nearest vertex of ITS OWN barrel (vertex sets from `points.json`, each over 20 vertices); both men's hands on their rifles by the base's hold in the other living clips | move the right fist's target 0.06 m: red |
-| G9 | **Under the ground** | `mesh_gait.test.ts`: the tree-wide census, `GEAR_BONES`, a `BACK_GEAR` row for `observer_team.glb` (the sling, the set and the whip; worn by `obs_radio`; `undrawnIn: ['wreck']`) | nothing a living man draws under y 0 in any clip; no `WEAPON_UNDER`, `BONE_GEAR_UNDER` or `BACK_GEAR_UNDER` line is expected, and one appearing goes to the lead | on the motion pass's output: rotate the hung rifle's muzzle 50 degrees down in `idle`: red; lower the set 0.9 m in `pinned`: red |
+| G9 | **Under the ground** | `mesh_gait.test.ts`: the tree-wide census, `GEAR_BONES`, a `BACK_GEAR` row for `observer_team.glb` (the sling, the set and the whip; worn by `obs_radio`; `undrawnIn: ['wreck']`) | nothing a living man draws under y 0 in any clip; no `WEAPON_UNDER`, `BONE_GEAR_UNDER` or `BACK_GEAR_UNDER` line is expected, and one appearing goes to the lead | **on the FINAL bytes the test reads** (`art/meshes/observer_team.glb` after the gait pass, in a scratch copy the test is pointed at): translate `obs_spot_weapon` 1.5 m down at every key of `idle`: red; translate the set's vertices 1.5 m down: red. A translation, because a rotation of a rifle that already hangs muzzle-down may not reach the ground |
 | G10 | **The kit goes with the man** | the same new file (h) | at every key of `down` and `wreck`, the binoculars, strap, set and whip have an **accumulated** scale under 1e-6, read from the world matrix; in the eight living clips, over 0.999. Each kit bone's own key reads 1 in the death clips, so a gate on the bone alone would pass a floating whip | re-parent `obs_radio_ant` to `rig` in the output: red (a whip standing over a corpse) |
 | G11 | **Every figure armed** | `mesh_armed.test.ts` | both men carry a weapon of their own; **no `UNARMED_EXEMPT` row** | `rebindVertices(glb, 'obs_spot_weapon', 'obs_radio_spine')` reads `['obs_spot']` |
 | G12 | **Gait and facing** | `mesh_gait.test.ts` | declared `rl_gait` equals a fresh measure; stride 1.60 m ± 0.05; facing per figure; `moveFire` present; not in `GAIT_EXEMPT`; the clamp not at work | write a stride 5 % long into `rl_gait`: red |
-| G13 | **Gloves** | `validate:meshes` | the B3 file has no `glove` mesh [M]. **No `GLOVE_BAKED_TONE` row is added**; a red glove line goes to the lead | - |
 | G14 | **Roster** | `mesh_roster.test.ts`, `e5_staged.test.ts`, `halt_to_fire_roster.test.ts` | the id has a GLB; `down` and `wreck` present; `hull.figures` 2 equals the death-root count; the id is in `data/units` and not in staging | leave the JSON in both places: the half-landed pin is red |
 | G15 | **The art gate** | `pnpm validate:meshes` | IoU under 0.88 against every mesh (§4.3); fill; the texture budget; the textured-infantry set and its TypeScript twin | remove the id from `TEXTURED_INFANTRY_TYPES`: `textured-infantry.test.ts` red |
 | G16 | **Budget** | the same new file (i) | triangles at most 9,000; atlas 2560 x 1024; 41 joints; one material | add a second pair of binoculars: red |
+| G13 | **Hands seen from the game's camera** | `packages/render/src/three/units/game-hands.shipped.test.ts`, which reads every team file (its `teams` list, line 259) | each hand's count of the 8 facings it shows in, in `idle` and `fire`. The base is already exempt: `militia_cell: 'every hand 5 of 8 in idle'` (line 240). **Expected here [E]:** the radio man 5 of 8, as the base; the observer **3 to 5 of 8 in `idle`**, his fists being at his face behind the glasses; `fire` as the base. So the team needs a row in that table, and **a row there is an exemption: it is the manager's or the lead's call, made on the measured reading**, never added by the builder to get green | the row's text states the measured counts; move the observer's fists 0.3 m behind his head in `idle` on the final bytes: the reading drops and the row's count is red |
+| G17 | **The resting kneel** | `squad-motion.test.ts` (the renderer rule of §6.2) | a figure with `restKneel`: halted gives target 1; depth 1 with `idle` desired gives `idle`, with `fire` gives `kneel`; moving gives target 0 and `kneelIn` / `kneelOut` scrub as today. A figure without it: every row of today's table unchanged | drop the `restKneel` test from the rule: the first row is red; return `kneel` for `idle` at depth 1: red |
 
 `IOU_LIMIT`, the fill minimum and the texture budget do not move.
+
+**Gloves: no gate.** The B3 file has no `glove` mesh [M], so the glove band of `validate:meshes` reads nothing on
+this team and nothing here can go red. No `GLOVE_BAKED_TONE` row is added; if a glove line ever appears it goes to
+the lead.
 
 ---
 
@@ -424,8 +469,10 @@ or browser before the lead's approval of these numbers.
 3. **The team, pre-motion:** `tools/units/observer_team_build.py` (numpy and Pillow, the GH-2799 pattern) writes
    `art/meshes/observer_team.glb`: the two men, the kit, the 2560 x 1024 atlas. `rig.py`: `SUPPORTED_TEAMS`,
    `TEAM_MESH_OWNER`, `TEAM_FIGURES`, `expect_faction` "enemy", `PART_BONE`. `teams.py`: a `TEAMS` entry.
+3b. **The renderer rule** (`restKneel`, §6.2) and G17, by `render-vfx`, before the stills.
 4. `pnpm motion:meshes -- --id=observer_team` (`motion/observer.ts`). The pass refuses a second run; re-run from
-   `--from=<rev>` or `--base=`. **The falsifying mutations of G5, G7, G9 and G10 are made on its output.**
+   `--from=<rev>` or `--base=`. **The falsifying mutations of G5, G7 and G10 are made on its output; G9's and G13's on the final bytes, after
+   the gait pass.**
 5. `pnpm gait:meshes -- --id=observer_team`.
 6. No `hands:meshes` (the brief; `HANDS_TEAMS` is the Rifle Squad), no `elbow:meshes` (`militia_cell` is not one of
    the 13 grafted teams), no infantry kit (Sarim has no upgrades).
@@ -470,17 +517,17 @@ or browser before the lead's approval of these numbers.
 | Number | Design and brief of 19 Nov | Proposed | Why |
 |---|---|---|---|
 | Men | 2 on B3, by the importer | 2 on B3, 1.70 m, cut from the militia bytes at `13f667ff+militia-gear` | `model.glb` is not on this Mac [M] |
-| Optic | `kit.binoculars`: a 12-triangle box, 0.16 x 0.24 x 0.12 m, `metal` | binoculars shaped as binoculars, 0.18 x 0.19 x 0.07 m, 260 triangles, a dielectric role (question 2) | kit at real sizes; a `metal` role draws black |
+| Optic | `kit.binoculars`: a 12-triangle box, 0.16 x 0.24 x 0.12 m, `metal` | binoculars shaped as binoculars, 0.18 x 0.19 x 0.07 m, 260 triangles, a dielectric role (question 3) | kit at real sizes; a `metal` role draws black |
 | Scope | a tripod scope in the design row; none in the brief | none | the brief |
-| Radio | a whip of about 1.2 m, "on the second man's pack" | a 305 x 180 x 410 mm set [S] on his back, a 1.20 m whip 16 to 8 mm thick | the whip alone is a third of a pixel wide |
+| Radio | a whip of about 1.2 m, "as the silhouette cue" | a 305 x 180 x 410 mm set [S] on his back, a 1.20 m whip 16 to 8 mm thick (question 2) | the whip is 0.24 px wide at zoom 1 and 0.6 px at the maximum |
 | Arms | `sarim_rifle` in hand | both rifles kept, 0.887 m; no exemption | "every figure armed" |
-| Posture in `idle` | "one man kneels" | both kneel (question 1) | photos 1 and 5 |
-| Clips | idle, move, fire, moveFire, down, wreck, pinned, the kneel set | the same ten; `kneelIn` and `kneelOut` rebuilt on the knee | the men are already down |
+| Posture in `idle` | "one man kneels" | the observer kneels, the radio man stands; recommended: both kneel (question 1) | the brief; photos 1 and 5 |
+| Clips | idle, move, fire, moveFire, down, wreck, pinned, the kneel set | the same ten; `kneelIn` and `kneelOut` are the base's own; a per-figure resting kneel in the renderer | a walk must still brace from standing |
 | Triangles | not stated | about 8,870, cap 9,000 | `militia_cell` 8,046 [M] plus 820 |
 | Joints | not stated | 41 | 38 [M] plus 3 |
-| Atlas | 2K | 2560 x 1024, 13.33 MiB | no free 128 px in B3's atlas [M] |
+| Atlas | "2K textures" (Q4) | **2560 x 1024**, 13.33 MiB: wider than 2K (GH-2802's is 3072 x 1024) | no free 128 px in B3's atlas [M]; inside the 3072 px class ceiling |
 | Tone | not stated | set L* 32 to 42, binoculars L* 20 to 30, as drawn; metal fittings shaded L* 33 to 41, at most 15 % under 25, recesses authored at 10 % | reads on a tan man on sand |
-| Gait | not stated | stride 1.60 m, cycle 0.667 s, 180 steps a minute, at 2.4 m/s; the radio man leans 5 degrees | a loaded man steps short |
+| Gait | not stated | a jog: stride 1.60 m, cycle 0.667 s, 180 steps a minute, at 2.4 m/s; the radio man leans 5 degrees | a loaded man steps short |
 | Meshy | 0 planned, 35 ceiling for this row | **0, hard cap 0** | |
 | Effort | 6 days, ceiling 9 | about 5 to 7 days [E] | |
 
@@ -490,26 +537,44 @@ or browser before the lead's approval of these numbers.
 
 - *Recommended:* **he kneels**, 0.9 m behind the observer, rifle across his thigh, watching the flank (photo 5). The
   blurb says the team sees "from cover", and its signature is 0.35; a man standing beside an observer gives the post
-  away.
+  away. It also moves the idle silhouette away from `manpad_team`.
 - *Against it:* the brief's sentence names one kneeler, and photo 1, the only two-man observer team in the set,
   shows the second man standing. Two kneelers is also the shape of `atgm_cell` and `mortar_crew`.
-- *Default if unanswered:* he kneels. If the silhouette gate then reads a pair over 0.88, him standing is the first
-  lever, and that comes back as a decision.
+- *Default if unanswered:* **he stands**, as the brief reads. The build differs by one `restKneel` flag and one
+  `idle` pose.
 
-**2. The binoculars: the brief's `kit.binoculars` box, or a pair shaped as binoculars?** Not blocking.
+**2. The whip cannot be the silhouette cue. What carries the read?** The brief names the whip "as the silhouette
+cue". At its real 16 mm it draws 0.24 px wide at zoom 1 and 0.6 px at the maximum zoom, and the IoU gate counts
+area (§5.1).
+
+- *Recommended:* keep the whip at its real size, and let the radio set (4.6 x 5.4 px at zoom 1, a dark box on a tan
+  back) and the binoculars carry the read.
+- *The other way:* a whip thick enough to read would be about 70 mm (1 px at zoom 1), four times the real one; that
+  is the boxy, oversized kit the lead has ruled against.
+- *Default if unanswered:* real size; the set and the binoculars carry it.
+
+**3. The binoculars: the brief's `kit.binoculars` box, or a pair shaped as binoculars?** Not blocking.
 
 - *Recommended:* the shaped pair of §5.1, at 260 triangles. The brief rules what he holds; the standing rule on kit
   (real sizes, nothing boxy) rules how it is modelled. The box is the right size class but is one box, and its
   `metal` role draws it near-black.
 - *Default if unanswered:* the shaped pair. `manpad_team`'s spotter keeps the box; that is not this slice's.
 
-**3. The march speed.** NOT blocking. The data's 0.8 tiles/s is 2.4 m/s, a jog, with a 14.5 kg set on one man; the
-`infantry-movement` skill's loaded road march is about 1.35 m/s (0.45 tiles/s). *Recommended and default: keep the
-data*, with the shorter stride carrying the load. A speed change is a data change that needs a balance run and the
-cost-curve fit again, in its own slice.
+**4. The march speed.** NOT blocking. The data's 0.8 tiles/s is 2.4 m/s, a jog in the skill's run band, with a
+14.5 kg set on one man; the skill's loaded road march is about 1.35 m/s (0.45 tiles/s). *Recommended and default:
+keep the data*, with the shorter stride carrying the load. A speed change is a data change that needs a balance run
+and the cost-curve fit again, in its own slice.
 
-**Not questions, because the brief settled them:** the B3 figure at 0 credits; binoculars and a whip of about 1.2 m;
-no scope; both men armed with the `sarim_rifle`; the ten clips; no hands pass; unbuyable; no mission; the Opus
+**Two notes for the lead's card, not questions:**
+
+- **"2K textures" (Q4) against the atlases.** This team's atlas is 2560 x 1024 and GH-2802's is 3072 x 1024. Both
+  are inside the infantry ceiling (32 MiB / 3072 px) and both keep the B3 atlas at its 2048 x 1024, but neither is
+  "2K" as Q4 approved it. If 2K is a hard limit, the kit has to displace B3 texels, and that comes back as a plan.
+- **The shipped B3 rifle draws at about Y 0.019,** under the Y 0.02 floor for dark gear, on every B3 team (§5.3).
+  Observed here; not changed here.
+
+**Not questions, because the brief settled them:** the B3 figure at 0 credits; binoculars and a whip of 1.20 m; no
+scope; both men armed with the `sarim_rifle`; the ten clips; no hands pass; unbuyable; no mission; the Opus
 high-effort review; disclosure and attribution.
 
 ## Not established here
@@ -523,7 +588,9 @@ high-effort review; disclosure and attribution.
 - Whether B3's open claws close on a 62 mm barrel inside the 0.04 m bound.
 - Whether the set on his back clears the back of his headwrap and his rifle's butt in the kneel (G7 decides).
 - The binoculars' real size (every figure is an estimate), and the whip's real thickness.
-- The 22 px a metre at default zoom, taken from the HMG plan and not re-derived.
+- The zoom a mission opens at: the pixel sizes are given at zoom 1 and at the maximum, 2.5.
+- The mixer's cross-fade length between `idle` and `kneel`; if it is a hard cut, the hand change needs a clip.
+- The `game-hands` reading for either man (G13's numbers are estimates).
 - The +0 draw calls, taken from the HMG plan's code read and not re-read.
 - Whether the at_team gate-import fix (`315c2963d`) is on `dev` when this builds; it is not today [M].
 - G5's joint-gap bound (measured in step 0), and the slots.
