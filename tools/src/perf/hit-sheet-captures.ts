@@ -137,11 +137,17 @@ async function main(): Promise<void> {
     page.on('pageerror', (err) => console.log('  page error:', err.message));
     page.on('framenavigated', (f) => console.log('  navigated:', f.url()));
     page.on('console', (m) => { if (m.type() === 'error') console.log('  console error:', m.text().slice(0, 200)); });
-    await page.goto(`http://localhost:${port}/?sandbox=${MAP}&renderer=three`, { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof (window as unknown as { __lions?: unknown }).__lions !== 'undefined');
-    const settle = parseSettleResult(await page.evaluate(settleScript(30_000)));
-    notes.push(`settle: ${JSON.stringify(settle)}`);
-    await page.evaluate(FREEZE_FRAME_LOOP_SCRIPT);
+    // Every subject gets a freshly booted page: a piece of masonry lies 90 s, so a second subject on the same page would be
+    // photographed in the first one's rubble.
+    const boot = async (): Promise<void> => {
+      await page.goto(`http://localhost:${port}/?sandbox=${MAP}&renderer=three`, { waitUntil: 'load' });
+      await page.waitForFunction(() => typeof (window as unknown as { __lions?: unknown }).__lions !== 'undefined');
+      const settle = parseSettleResult(await page.evaluate(settleScript(30_000)));
+      notes.push(`settle: ${JSON.stringify(settle)}`);
+      await page.evaluate(FREEZE_FRAME_LOOP_SCRIPT);
+    };
+    await boot();
+    let booted = true;
 
     // The house: the smallest structure of 4 to 12 tiles wide in both directions, so the whole front fits the crop at
     // zoom 2.5 and the hit lands mid-face. `face` is its east side, the one the shooter stands in front of.
@@ -174,7 +180,7 @@ async function main(): Promise<void> {
           const ti = L.sim.unitTypes.findIndex((t) => t.id === 'mbt_lavi');
           if (ti < 0) throw new Error('mbt_lavi is not in this build');
           const tanks = hs.map((h, i) => ({ s: h.s, id: L.sim.spawn(ti, 1, (h.face + 4.5) * fixed, h.cy * fixed), offset: i * 33 }));
-          const pool = (): number => ((L.renderer as unknown as { debris: { liveCount: number } | null }).debris?.liveCount ?? -1);
+          const rr = L.renderer as unknown as { debris: { liveCount: number } | null };
           const costs: number[] = [];
           const perSecond: { t: number; live: number; p95: number }[] = [];
           let acc = 0;
@@ -207,7 +213,7 @@ async function main(): Promise<void> {
               done++;
               if (done % 20 === 0) {
                 second.sort((a, b) => a - b);
-                perSecond.push({ t: done / 20, live: pool(), p95: second[Math.floor(second.length * 0.95)] ?? 0 });
+                perSecond.push({ t: done / 20, live: rr.debris?.liveCount ?? -1, p95: second[Math.floor(second.length * 0.95)] ?? 0 });
                 second = [];
               }
             }
@@ -228,6 +234,8 @@ async function main(): Promise<void> {
     const only = arg('only').split(',').filter((x) => x.length > 0);
     for (const sub of HIT_SUBJECTS) {
       if (only.length > 0 && !only.includes(sub.id)) continue;
+      if (!booted) await boot();
+      booted = false;
       // A shooter east of the house, four and a half tiles off its east face, on its own ground. Spawned for the window, removed after it.
       const shooter = await page.evaluate(
         ([unit, hx, hy, fixed]) => {
