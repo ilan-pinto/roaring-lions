@@ -87,6 +87,7 @@ export function buildMissionWorld(o: { missionId: string; seed: number; inputs: 
   const sent = deployedLedger(ledger, inputs.deploy);
   const runtime = startMission(sim, resolved, {
     startLayout: compileFormation(assemblyLayout as unknown as FormationJson),
+    surrender: true, // GH-18 B2: as main.ts's campaign start sets it
     typeIdOf: (id) => {
       const t = typeOf.get(id);
       if (t === undefined) throw new Error(`mission references unknown unit ${id}`);

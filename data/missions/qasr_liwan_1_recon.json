@@ -26,7 +26,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.hostages_recovered"
+      "civ.hostages_recovered",
+      "prisoners.taken"
     ]
   },
   "briefing": "One of the people taken at First Light is inside a walled house on the north edge of Qasr Liwan, with one gate onto the lane and one guard thought to be on it. The street twelve tiles west is asleep, and wakes on its own in three minutes. Find the guard from the lane, then walk that one person out through the gate and across the north road to the extraction. The street is not the objective, so do not make it one. Anything of ours over the courtyard wakes the street at once, the drone included, so look at the house from the lane and spend the drone on the rest of the edge.",

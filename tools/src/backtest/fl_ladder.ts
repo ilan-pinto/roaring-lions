@@ -73,6 +73,7 @@ export function runFirstLight(tier: Tier, seed: number, mission: MissionJson = m
     roadMask: roadMaskOf(map),
     tunnels: tunnelRoutes,
     ledger: {},
+    surrender: true, // GH-18 B2: as the campaign mission start sets it
     unitInfo: () => null,
   });
   rt.start();

@@ -24,7 +24,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "briefing": "The ring round Qasr Liwan closes in two places forty tiles apart: the seam, where the north road meets the coast, and the Cut, the checkpoint at the city's foot. Both are dug under, and nine residents are in the south quarter's lanes. Hold both, buying the second force at the camp, and walk six of the residents south through the checkpoint's lane. The mortar, the AT missile and the carrier's cannon are billed near those houses; the rifles are not. A hold with one of their crews standing in it stops counting, so leave enough on each to deal with what comes up.",

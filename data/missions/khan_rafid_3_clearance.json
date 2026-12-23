@@ -10,7 +10,7 @@
   "map": { "file": "khan_rafid_3", "time_of_day": "dusk", "player_start": [24, 45] },
   "ledger": {
     "requires": ["roster.surviving_units", "intel.marked_positions"],
-    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions", "civ.settlements_evacuated"]
+    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions", "civ.settlements_evacuated", "prisoners.taken"]
   },
   "briefing": "The man running this block is in the ward's civic hall, the one building nothing of ours fires on, breaches or brings down by itself. If his people are hurt hard enough he leaves on his own feet, which is the only way he comes out. Take the souk and hold it against anything that comes near your people, and get the people here into the ward. Three of the four pairs are in walled orchards with one gap each, and none boards until a soldier is within four tiles. Every structure you bring down here is billed at twice the usual, and the floor is fifty, so eight houses is this mission. Take the souk, get them in, and be able to say what is still standing.",
   "briefing_sections": [

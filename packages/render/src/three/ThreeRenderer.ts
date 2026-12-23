@@ -4445,8 +4445,9 @@ export class ThreeRenderer implements Renderer {
    * settles into and nothing of the death itself.
    *
    * Which dead slots come back, from the sim's columns alone (it reads them and writes nothing):
-   * `alive === 0`, not `removed` (an abduction, a rescue or an admission is not a death), and a type
-   * that is neither a kamikaze nor a swarm.
+   * `alive === 0`, not `removed` (an abduction, a rescue or an admission is not a death), not `rearSent`
+   * (GH-18 B3b: a prisoner sent to the rear left alive; the live path fades him out), and a type that is
+   * neither a kamikaze nor a swarm.
    *
    * What does NOT come back, each confirmed against the sim and each ruled an accepted gap (lead,
    * snapshot S4 PR 851) because no column says it happened:
@@ -4471,7 +4472,7 @@ export class ThreeRenderer implements Renderer {
     const st = this.sim.state;
     const n = this.snapshottedCount;
     for (let i = 0; i < n; i++) {
-      if (st.alive[i] !== 0 || st.removed[i] !== 0 || this.settledDeadIds.has(i)) continue;
+      if (st.alive[i] !== 0 || st.removed[i] !== 0 || st.rearSent[i] !== 0 || this.settledDeadIds.has(i)) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
       if (type.isKamikaze || type.swarm !== null) continue;
       this.settledDeadIds.add(i);
@@ -11233,7 +11234,7 @@ export class ThreeRenderer implements Renderer {
     const st = this.sim.state;
     const target = leanTarget(
       fx.toNumber(st.suppression[id]),
-      st.pinned[id] === 1,
+      st.pinned[id] === 1 || st.prisoner[id] === 1, // GH-18 B3b: the huddle is the fold; no lean on top once he unpins
       st.routed[id] === 1,
       this.entitySpeed[id] > 0
     );
@@ -11500,6 +11501,7 @@ export class ThreeRenderer implements Renderer {
         alive: st.alive[i],
         routed: st.routed[i],
         pinned: st.pinned[i],
+        prisoner: st.prisoner[i], // GH-18 B3b: the kneeling huddle, held while he is a prisoner (`resolveClip`)
         speed: this.entitySpeed[i],
         firing: this.firingTimer[i] > 0,
         // A tunnel charge OR a field-works build (#277 Task 13): the builder
@@ -11629,9 +11631,12 @@ export class ThreeRenderer implements Renderer {
       // wreck has nothing left to keep track of either.
       detachMeshSilhouette(entity.root);
       // A squad's figure players hand every bone back to the team's death
-      // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
+      // clips (`squad-rig.ts`): stopped here, before anything plays a fall, but NOT
+      // for one who departs alive (GH-18 B3b): `stop()` restores the rest pose,
+      // so a squad-drawn prisoner would stand up, rifle in hand, for the fade.
       // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
-      if (entity.squad) stopSquadPlayersForDeath(entity.squad);
+      const departs = this.evacuated.has(id) || (id < n && st.rearSent[id] === 1);
+      if (entity.squad && !departs) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
       // civilian who reaches the evacuation zone using the identical write a
@@ -11655,7 +11660,9 @@ export class ThreeRenderer implements Renderer {
       // GH-85: the third fork -- a charge carrier whose own warhead went off
       // (`this.detonated`, latched in `onEvents`) leaves no body, exactly as
       // a removed unit leaves none: the blast is the whole of its end.
-      if (this.evacuated.has(id)) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+      // GH-18 B3b: a prisoner sent to the rear (`rearSent`) leaves alive too: he fades as the evacuated do, still in the
+      // huddle he last played, never the death topple (design GH-2794 section 8.1).
+      if (departs) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
       else if (id < n && (st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
         this.scene.remove(entity.root);
         disposeMeshUnitEntity(entity);
@@ -12251,6 +12258,7 @@ export class ThreeRenderer implements Renderer {
           alive: st.alive[i],
           routed: st.routed[i],
           pinned: st.pinned[i],
+          prisoner: st.prisoner[i], // always 0 on a vehicle (only a foot unit gives up), read for one shape
           speed: this.entitySpeed[i],
           firing: this.firingTimer[i] > 0,
           working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0 || this.defuseProgress(i) > 0,

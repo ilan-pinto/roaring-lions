@@ -25,7 +25,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "briefing": "Everyone left in the quarter comes out through the checkpoint where the order road crosses the ring, and some cells are expected among them. The orchard edge west of it holds a missile team and a mortar laid on the crossing. Hold the checkpoint and get the residents through; they gather sixteen tiles up the road, so holding it walks nobody out. Buy the post first; the demolition squad raises it, and levels any house it halts beside. When cells come down among the residents, let the people pass before rifles answer. The tank's gun and the mortar are billed for every resident they reach, and five more for the quarter.",

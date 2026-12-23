@@ -59,6 +59,12 @@ const TEMPLATES = [
     sample: 'cluster munition danger-close to civilians',
     cause: 'danger_close',
   },
+  // GH-18: aimed player fire killing a prisoner.
+  {
+    source: "'prisoner killed'",
+    sample: 'prisoner killed',
+    cause: 'prisoner_killed',
+  },
 ] as const;
 
 const NAMES: PlaceNames = {

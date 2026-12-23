@@ -10,7 +10,7 @@
   "map": { "file": "khan_rafid_2", "player_start": [24, 45] },
   "ledger": {
     "requires": ["roster.surviving_units", "intel.marked_positions"],
-    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "civ.settlements_evacuated"]
+    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "civ.settlements_evacuated", "prisoners.taken"]
   },
   "briefing": "The ward is nine tiles by seven on a mound inside the ring road, its low wall stopping men and not bullets. Six people in three groups are outside it, two in the Old Town to the north and one on the plain to the south. Hold the ward and bring the people in; the clock adds up, and stops while anything hostile stands inside the wall. The cannon is billed for every ten seconds it fires inside, and under forty-five Conduct it is over. He will walk into that compound the moment it is yours, because it is the one place you will not shoot.",
   "briefing_sections": [

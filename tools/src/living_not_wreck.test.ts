@@ -42,7 +42,7 @@ import type { ClipName } from '../../packages/render/src/sheet';
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 
 /** Every living state the sim can put a unit in, as the renderer reads it. */
-const ALIVE: UnitAnimInput = { alive: 1, routed: 0, pinned: 0, speed: 0, firing: false, working: false };
+const ALIVE: UnitAnimInput = { alive: 1, routed: 0, pinned: 0, prisoner: 0, speed: 0, firing: false, working: false };
 const LIVING_STATES: readonly [string, UnitAnimInput][] = [
   ['idle', ALIVE],
   ['moving', { ...ALIVE, speed: 0.9 }],
@@ -54,6 +54,8 @@ const LIVING_STATES: readonly [string, UnitAnimInput][] = [
   ['broken, running', { ...ALIVE, routed: 1, pinned: 1, speed: 1.4 }],
   ['broken, standing', { ...ALIVE, routed: 1, pinned: 1, speed: 0 }],
   ['broken, unpinned, standing', { ...ALIVE, routed: 1, speed: 0 }],
+  // GH-18 B3b: a prisoner, once his suppression has gone (the sim clears `routed` at the surrender): the huddle, never a corpse.
+  ['a prisoner, unpinned', { ...ALIVE, prisoner: 1 }],
 ];
 /** The kneel layer (`kneelClipFor`) can swap these in for a standing clip. */
 const KNEEL_CLIPS: readonly ClipName[] = ['kneel', 'kneelIn', 'kneelOut'];

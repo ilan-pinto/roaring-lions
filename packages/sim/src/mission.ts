@@ -33,6 +33,8 @@ import {
   CONDUCT_GAIN_CAP,
   CONDUCT_GAIN_CIVILIAN,
   CONDUCT_GAIN_ENEMY,
+  CONDUCT_GAIN_PRISONER,
+  CONDUCT_KILL_PRISONER,
   CONDUCT_KILL_WOUNDED_ENEMY,
   CONTEST_RADIUS_SQ,
   CORRIDOR_RECHECK_TICKS,
@@ -223,6 +225,9 @@ export interface LedgerData {
    *  `taken` for the board's account of the taken (spec §4.4). Everyone who came in, not
    *  the target the objective asked for (GH-3023). */
   'civ.hostages_recovered'?: Record<string, number>;
+  /** GH-18: enemy who gave themselves up to the player's men in a mission (on the board at its end, sent to the rear,
+   *  or taken and later killed: each was taken), keyed by mission id, best-of (max) so a replay never double-counts. */
+  'prisoners.taken'?: Record<string, number>;
   /** How many civilian units got out — reached the refuge zone, latched, so
    *  dying afterwards does not un-count them. Written by missions whose
    *  premise includes an evacuation (the breach), read by later missions
@@ -566,6 +571,14 @@ export interface MissionContext {
   /** GH-976: the value of a unit type id, whole numbers, for a `score`'s `per_value_destroyed`. Required by
    *  a `score` objective. A construction constant, not hashed. */
   unitValueOf?: (unitId: string) => number;
+  /** GH-18 B2 (the lead, 20 Dec, Q2/Q6): surrender and prisoners are on. The runtime calls `sim.enableSurrender()` at
+   *  construction iff this is set. Set by the campaign mission start (the tutorial included), the playtest run path and
+   *  the mission harness, and by the tools that claim to copy the campaign's world (`fl_ladder`, `wh_pacing`, `walk_world`,
+   *  the tutorial worlds); never by a versus room or Skirmish (`buildMatchWorld`), free play's works runtime or a perf tool
+   *  (`income-cost` and the spacing census take it out of the harness's context: `withoutSurrender`).
+   *  Refused with `goalsOnly` or `worksOnly`, the two versus runtimes. A construction constant, not hashed here: the sim's
+   *  own fold carries it (`surrenderLive`). */
+  surrender?: true;
 }
 
 /**
@@ -1142,6 +1155,10 @@ export class MissionRuntime {
    *  their death by player fire costs Conduct; a splash kill beside a legitimate target does
    *  not. Grows only with wound content; derived from sim events, so not hashed. */
   private readonly aimedAtWounded = new Set<number>();
+  /** GH-18 (the lead, 20 Dec, Q3): prisoners a player round was AIMED at after they gave up. Only their death by player
+   *  fire costs Conduct (`CONDUCT_KILL_PRISONER`); splash beside a legitimate target does not, and a round fired in the
+   *  tick he surrendered was aimed at a combatant. Grows only with surrender on; derived from sim events, so not hashed. */
+  private readonly aimedAtPrisoner = new Set<number>();
   /** Survivors that came back a stripe more veteran this mission; set in checkEnd. */
   private promotedValue = 0;
   /** The logistics purse, per side, in 1/2400ths of a logistics. Integer on purpose:
@@ -1351,6 +1368,12 @@ export class MissionRuntime {
     // satisfy, so its families move only under fire (GH-279 ruling b).
     this.civFlight = new CivilianFlight({ shepherd: missionShepherds(mission.objectives) });
     if (ctx.worksOnly === true && ctx.goalsOnly === true) throw new Error(`mission ${mission.id}: a runtime is works-only or goals-only, not both`);
+    if (ctx.surrender === true) {
+      if (ctx.worksOnly === true || ctx.goalsOnly === true) {
+        throw new Error(`mission ${mission.id}: surrender is never on in a versus runtime (goals-only or works-only)`);
+      }
+      sim.enableSurrender();
+    }
     for (const def of mission.objectives) {
       if (!SUPPORTED.has(def.type)) {
         throw new Error(
@@ -1526,7 +1549,8 @@ export class MissionRuntime {
       posY: st.posY,
       tunnelIn: st.tunnelIn,
       isAir: (i: number) => sim.unitTypes[st.typeIdx[i]].isAir,
-      isDown: (i: number) => sim.isDown(i),
+      // GH-18: a prisoner contests no income zone and no production line either (`outOfFight` = down or a prisoner).
+      isDown: (i: number) => sim.outOfFight(i),
       width: sim.width,
       get tunnelCount() {
         return sim.tunnelCount;
@@ -4638,6 +4662,14 @@ export class MissionRuntime {
       ) {
         this.aimedAtWounded.add(e.target);
       }
+      // GH-18: the same for a prisoner. Read after the tick resolved, so a man who gave up THIS tick (in stepUpkeep, after
+      // stepCombat fired) was a combatant when the round was aimed, and is not recorded.
+      if (
+        e.kind === 'fire' && e.target >= 0 && st.side[e.shooter] === 0 && st.side[e.target] === 1 &&
+        this.sim.isPrisoner(e.target) && !simEvents.some((d) => d.kind === 'surrendered' && d.entity === e.target)
+      ) {
+        this.aimedAtPrisoner.add(e.target);
+      }
       if (e.kind === 'structureDestroyed') {
         // Only the player's demolitions are judged: the enemy wrecking its
         // own town is their affair, not a mark against your restraint.
@@ -4679,6 +4711,13 @@ export class MissionRuntime {
         if (down && this.aimedAtWounded.has(e.entity) && !simEvents.some((b) => b.kind === 'bledOut' && b.entity === e.entity)) {
           deduct(CONDUCT_KILL_WOUNDED_ENEMY, 'wounded enemy killed');
         }
+        // GH-18: player fire killing a prisoner a player round was aimed at. Splash alone is collateral (as for the wounded).
+        if (this.aimedAtPrisoner.has(e.entity)) deduct(CONDUCT_KILL_PRISONER, 'prisoner killed');
+      } else if (e.kind === 'surrendered' && e.by >= 0 && st.side[e.by] === 0) {
+        // GH-18: an enemy who gave himself up to the player's men. Once per man, in the rescues' cap.
+        if (this.roeGainJudged.has(e.entity)) continue;
+        this.roeGainJudged.add(e.entity);
+        credit(CONDUCT_GAIN_PRISONER, 'prisoner taken');
       } else if ((e.kind === 'woundAdmitted' || e.kind === 'woundEvacuated') && e.side === 0) {
         if (this.roeGainJudged.has(e.entity)) continue;
         this.roeGainJudged.add(e.entity);
@@ -4833,6 +4872,8 @@ export class MissionRuntime {
       // the patrol resumed from an arbitrary leg when the route vented — and
       // queued one dead command per tick for the whole mission meanwhile.
       if (this.sim.state.tunnelIn[p.id] >= 0) continue;
+      // GH-18: nor does a prisoner walk his beat: the sim refuses his orders, so the same churn would follow.
+      if (this.sim.isPrisoner(p.id)) continue;
       // Contact. A patroller that halts to fire walks its beat on a plain
       // move, and a plain move never stops to shoot (spec
       // 2026-10-05-infantry-halt-to-fire §3) -- so without this it would walk
@@ -4869,7 +4910,7 @@ export class MissionRuntime {
     for (let f = 0; f < this.sim.entityCount; f++) {
       if (st.alive[f] === 0 || st.side[f] !== 0 || !tileInZone(st, f, zone)) continue;
       if (st.tunnelIn[f] >= 0) continue;
-      if (this.sim.isDown(f)) continue; // GH-707: a man down holds nothing to contest
+      if (this.sim.outOfFight(f)) continue; // GH-707: a man down holds nothing to contest; GH-18: nor does a prisoner
       if (groundOnly && this.skipsGround(f)) continue;
       if (this.enemyNear(f, zone, groundOnly)) return true;
     }
@@ -4893,7 +4934,7 @@ export class MissionRuntime {
       if (zone !== undefined && !tileInZone(st, e, zone)) continue;
       if (st.tunnelIn[e] >= 0) continue;
       // GH-707 (the lead, 22 Oct): a wounded enemy contests no ground.
-      if (this.sim.isDown(e)) continue;
+      if (this.sim.outOfFight(e)) continue;
       if (groundOnly && this.skipsGround(e)) continue;
       const dx = (fx.sub(st.posX[e], st.posX[f]) >> 8) | 0;
       const dy = (fx.sub(st.posY[e], st.posY[f]) >> 8) | 0;
@@ -4949,7 +4990,7 @@ export class MissionRuntime {
       if (this.sim.unitTypes[st.typeIdx[id]].isAir) continue;
       if (st.garrisonedIn[id] >= 0) continue;
       if (st.carriedBy[id] >= 0) continue;
-      if (this.sim.isDown(id)) continue; // GH-707: a man down holds no rise
+      if (this.sim.outOfFight(id)) continue; // GH-707: a man down holds no rise; GH-18: nor does a prisoner
       const rise = this.riseUnder(id);
       // Seen anywhere but the rise it started on: from here on it can earn.
       if (this.spawnRise[id] !== rise) this.spawnRise[id] = -1;
@@ -4993,7 +5034,7 @@ export class MissionRuntime {
   /** Whether entity `id` is standing in `zone`, by `livingIn`'s rule: alive, on the surface, not down. */
   private standsIn(id: number, zone: readonly number[]): boolean {
     const st = this.sim.state;
-    if (st.alive[id] === 0 || st.tunnelIn[id] >= 0 || this.sim.isDown(id)) return false;
+    if (st.alive[id] === 0 || st.tunnelIn[id] >= 0 || this.sim.outOfFight(id)) return false;
     const tx = st.posX[id] >> 16;
     const ty = st.posY[id] >> 16;
     return tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3];
@@ -5008,7 +5049,7 @@ export class MissionRuntime {
       // is not standing on.
       if (st.tunnelIn[i] >= 0) continue;
       // GH-707 (the lead, 22 Oct): nor does a man down.
-      if (this.sim.isDown(i)) continue;
+      if (this.sim.outOfFight(i)) continue;
       if (groundOnly && this.skipsGround(i)) continue;
       const tx = st.posX[i] >> 16;
       const ty = st.posY[i] >> 16;
@@ -5024,7 +5065,7 @@ export class MissionRuntime {
     const st = this.sim.state;
     for (let k = 0; k < ids.length; k++) {
       const i = ids[k];
-      if (st.alive[i] === 0 || st.tunnelIn[i] >= 0 || this.sim.isDown(i)) continue;
+      if (st.alive[i] === 0 || st.tunnelIn[i] >= 0 || this.sim.outOfFight(i)) continue;
       const tx = st.posX[i] >> 16;
       const ty = st.posY[i] >> 16;
       if (tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3]) return true;
@@ -5038,7 +5079,7 @@ export class MissionRuntime {
     const st = this.sim.state;
     for (const id of this.playerIds) {
       if (st.alive[id] === 0 || st.tunnelIn[id] >= 0) continue;
-      if (this.sim.isDown(id)) continue; // GH-707: same rule as livingIn
+      if (this.sim.outOfFight(id)) continue; // GH-707: same rule as livingIn
       const tx = st.posX[id] >> 16;
       const ty = st.posY[id] >> 16;
       if (tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3]) out.push(id);
@@ -5167,7 +5208,8 @@ export class MissionRuntime {
           // that can, so a "50% casualties" trigger is not satisfied by the
           // enemy quietly losing a man to a `remove` trigger of its own.
           for (const id of this.enemyAtStart) {
-            if (this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1) dead++;
+            // GH-18: a prisoner is a loss to the enemy, as armies count; one sent to the rear is `alive` 0, never `removed`.
+            if ((this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1) || this.sim.isPrisoner(id)) dead++;
           }
           fire = dead * 100 >= (t.on.value ?? 100) * initial;
         }
@@ -5343,7 +5385,7 @@ export class MissionRuntime {
       if (t.do.kind !== 'abduct' || !this.firedTriggers[i]) continue;
       let leader = -1;
       for (const id of this.groups.get(t.do.group ?? '') ?? []) {
-        if (st.alive[id] !== 1 || st.side[id] !== 1 || st.tunnelIn[id] >= 0 || this.sim.isDown(id)) continue;
+        if (st.alive[id] !== 1 || st.side[id] !== 1 || st.tunnelIn[id] >= 0 || this.sim.outOfFight(id)) continue;
         if (leader < 0 || id < leader) leader = id;
       }
       const zone = this.zone(t.do.zone);
@@ -5572,7 +5614,8 @@ export class MissionRuntime {
       let complete = false;
       let failed = false;
       if (d.type === 'destroy_all') {
-        complete = this.enemyIds.length > 0 && this.enemyIds.every((id) => this.sim.state.alive[id] === 0);
+        // GH-18: a prisoner is out of the fight for good, so he counts as done (one sent to the rear is `alive` 0 already).
+        complete = this.enemyIds.length > 0 && this.enemyIds.every((id) => this.sim.state.alive[id] === 0 || this.sim.isPrisoner(id));
       } else if (d.type === 'raze') {
         const targets = this.razeTargets.get(d.id) ?? [];
         complete =
@@ -5648,9 +5691,11 @@ export class MissionRuntime {
         // abduction) sets `alive` to 0 exactly as a death does and also sets `removed`,
         // the one flag that tells the two apart (`casualties_pct` reads it the same way).
         // GH-815: reading `alive` alone ticked the objective for a target who got away.
+        // GH-18 (the lead, 20 Dec, Q4): a captured target completes it too, "captured or killed" (the narrative contract):
+        // a prisoner on the board, or one sent to the rear (`alive` 0, never `removed`, so the killed test takes him).
         complete =
           ids.length > 0 &&
-          ids.every((id) => this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1);
+          ids.every((id) => (this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1) || this.sim.isPrisoner(id));
         // And a target who got away cannot be killed afterwards, so the objective is
         // permanently impossible: fail it now, as `evacuate_before` fails at its deadline.
         // Left active, a primary would hang until the time limit and end as "withdrawn",
@@ -5892,6 +5937,21 @@ export class MissionRuntime {
     const recovered: Record<string, number> = {};
     for (const k of Object.keys(mergedRecovered).sort()) recovered[k] = mergedRecovered[k];
 
+    // GH-18: prisoners taken here, best-of per mission, sorted keys -- `civ.hostages_recovered`'s shape and reasoning. Read
+    // from the sim's own columns (carried by its snapshot), so a resumed mission counts the men taken before the save.
+    let takenHere = 0;
+    for (const id of this.enemyIds) if (this.sim.isPrisoner(id) || this.sim.wasSentToRear(id)) takenHere++;
+    const prevTaken = this.ctx.ledger?.['prisoners.taken'];
+    const mergedTaken: Record<string, number> = {};
+    if (prevTaken !== null && typeof prevTaken === 'object') {
+      const prior = prevTaken as Record<string, number>;
+      for (const k of Object.keys(prior)) mergedTaken[k] = prior[k];
+    }
+    const priorTaken = mergedTaken[this.mission.id];
+    if (typeof priorTaken !== 'number' || takenHere > priorTaken) mergedTaken[this.mission.id] = takenHere;
+    const taken: Record<string, number> = {};
+    for (const k of Object.keys(mergedTaken).sort()) taken[k] = mergedTaken[k];
+
     const produced: LedgerData = {};
     for (const key of this.mission.ledger.produces) {
       if (key === 'roster.surviving_units') {
@@ -5905,6 +5965,7 @@ export class MissionRuntime {
       else if (key === 'roe.mission_ratings') produced[key] = ratings;
       else if (key === 'campaign.mission_results') produced[key] = results;
       else if (key === 'civ.hostages_recovered') produced[key] = recovered;
+      else if (key === 'prisoners.taken') produced[key] = taken;
       else if (key === 'campaign.completed_missions') {
         const prevDone = this.ctx.ledger?.['campaign.completed_missions'];
         const done = Array.isArray(prevDone) ? [...prevDone] : [];

@@ -2340,8 +2340,10 @@ export class Hud {
     const target = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
     // Pass C2/C4 (D4): a pinned target cannot shoot back -- the tutorial's
     // own lesson (`hud.hint.first.pins`), said where the shot is weighed.
-    const targetPinned =
-      sim.state.pinned[hoverId] === 1 && sim.state.routed[hoverId] !== 1
+    // GH-18 B3a: a prisoner is named as one instead, whatever his decaying suppression still says.
+    const targetPinned = sim.state.prisoner[hoverId] === 1
+      ? ` <span class="rl-info rl-fire__note">${t('unit.state.prisoner')}</span>`
+      : sim.state.pinned[hoverId] === 1 && sim.state.routed[hoverId] !== 1
         ? ` <span class="rl-hot rl-fire__note">${symbolSvg('pinned', STRIP_GLYPH_PX)} ${t('hud.fire.targetPinned')}</span>`
         : '';
     const head = `<div class="rl-label">${t('hud.fire.heading', { target: escapeHtml(target) })}${targetPinned}</div>`;
@@ -2818,6 +2820,8 @@ export class Hud {
     // the type-id lookup below, rather than in a second resolver.
     if (this.clusterTipQuiet) return null;
     if (typeId === 'pinned') return t('hud.pinned.explain');
+    // GH-18 B3a: the enemy card's "Prisoner", by the same delegation.
+    if (typeId === 'prisoner') return t('unit.state.prisoner.tip');
     // The single-unit card's "On loan" stamp: same delegation, same reason.
     if (typeId === 'onLoan') return t('hud.onLoan.tip');
     const chip = this.chipViews.find((c) => c.typeId === typeId);
@@ -2942,12 +2946,16 @@ export class Hud {
     const pinned = st.pinned[id] === 1;
     // GH-1946: a man lying wounded is not broken: the sim flags him routed, and the card must not say he is running.
     const routed = st.routed[id] === 1 && !this.isDown(id);
-    const band = combatBand(supp, pinned, routed);
+    // GH-18 B3a: a prisoner is out of the fight, so his decaying suppression is nobody's business: no band, no "up in ~n s",
+    // no "may break", no meter and no corner mark. The word below says all of it.
+    const prisoner = st.prisoner[id] === 1;
+    const band = prisoner ? 'steady' : combatBand(supp, pinned, routed);
     const damage = vehicleDamage(st.mobilityKilled[id] === 1, st.firepowerKilled[id] === 1, st.mobilityDamaged[id] === 1);
-    const state = (cls: string, word: string, mark?: string, tip?: 'pinned'): string =>
+    const state = (cls: string, word: string, mark?: string, tip?: 'pinned' | 'prisoner'): string =>
       `<span class="rl-card__state ${cls}"${tip ? ` data-tip="${tip}" tabindex="0"` : ''}>${mark ?? ''}${mark ? ' ' : ''}${word}</span>`;
     const flags: string[] = [];
     const why: string[] = [];
+    if (prisoner) flags.push(state('rl-info', t('unit.state.prisoner'), undefined, 'prisoner'));
     if (band === 'broken') {
       flags.push(state('rl-bad-text', t('hud.state.broken'), symbolSvg('broken', STRIP_GLYPH_PX)));
       flags.push(`<span class="rl-dim">${t('hud.state.broken.why')}</span>`);
@@ -3067,7 +3075,7 @@ export class Hud {
     const wp = sim.waypointCount(id);
     if (wp > 0) flags.push(t('hud.card.waypoints', { n: wp }));
     // The meter (D2): shown from the first band up, never on a steady unit.
-    const meter = supp >= SHAKEN_FROM || pinned || routed ? suppressionMeterHtml(suppressionMeter(supp, pinned, routed)) : '';
+    const meter = !prisoner && (supp >= SHAKEN_FROM || pinned || routed) ? suppressionMeterHtml(suppressionMeter(supp, pinned, routed)) : '';
     // GH-707 P2: a down wounded's remaining bleed. Null (so nothing is drawn) for every other unit.
     const bleed = bleedView(sim, id);
     const bleedHtml = bleed === null ? '' : bleedRingHtml(bleed);

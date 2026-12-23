@@ -324,6 +324,20 @@ export const ROUT_AFTER_TICKS = 200;
 export const ROUT_SPEED_SHIFT = 1;
 export const ROUT_DISTANCE = 393216; // 6 tiles
 
+/** Surrender (GH-18, design GH-2794 §2-§3; the lead's rulings Q1-Q7 of 20 Dec 2026). Read only once a world has
+ *  called `Sim.enableSurrender()`. A routed side-1 foot unit that no hostile fire has landed on for
+ *  SURRENDER_QUIET_TICKS gives himself up to the nearest side-0 foot unit that holds him identified: within
+ *  SURRENDER_REACH at once, or within SURRENDER_RALLY_REACH on the tick he would otherwise rally. Squared Q16.16
+ *  distances, the `distSqFx` form: 2 tiles is 2^2 x ONE, 4 tiles 4^2 x ONE. */
+export const SURRENDER_REACH_SQ = 262144; // (2 tiles)^2
+export const SURRENDER_RALLY_REACH_SQ = 1048576; // (4 tiles)^2
+/** 2 s with no hostile fire landing on him: the "approached rather than fired on" half of the rule. */
+export const SURRENDER_QUIET_TICKS = 40;
+/** A prisoner with a side-0 guard within this reach counts toward being sent to the rear. (2 tiles)^2. */
+export const PRISONER_GUARD_REACH_SQ = 262144;
+/** Guarded ticks (cumulative: a guard who steps away loses nothing) before a prisoner is sent to the rear, 10 s. */
+export const PRISONER_PROCESS_TICKS = 200;
+
 /** Vehicle separation (GH-421): the valve. A hull's `sepWait` rises by 2 for each tick it stands blocked
  *  and by 1 for each tick it steers round, and falls by 1 for each free tick that follows a free tick;
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
@@ -678,6 +692,12 @@ export const CONDUCT_GAIN_CIVILIAN = 3;
 export const CONDUCT_GAIN_CAP = 10;
 /** Conduct deducted when the player kills an enemy wounded. */
 export const CONDUCT_KILL_WOUNDED_ENEMY = 3;
+/** GH-18 (the lead, 20 Dec, Q3): Conduct for an enemy who gives himself up to the player's men, inside the same
+ *  CONDUCT_GAIN_CAP a mission as the rescues (one restraint budget, so Conduct stays a threshold). */
+export const CONDUCT_GAIN_PRISONER = 2;
+/** GH-18 (the lead, 20 Dec, Q3): Conduct deducted when aimed player fire kills a prisoner. Above the wounded (3): he
+ *  was taken by the player's own men and stood unarmed in front of them; below a civilian casualty (8). */
+export const CONDUCT_KILL_PRISONER = 5;
 /** Longest authored wound/rescue/aid duration, seconds: secondsToTicks' fx.mul wraps at
  *  1638.4 s (32768 ticks x 65536 = 2^31), so the schema and the loader stop at 1600. */
 export const WOUND_MAX_SECONDS = 1600;

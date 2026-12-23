@@ -99,8 +99,15 @@ export function officerRuntime(rt: unknown): boolean {
   return officer !== undefined && officer !== null;
 }
 
+/** Does `rt`'s context turn surrender on (GH-18 B2, `MissionContext.surrender`)? Its `when: 'surrender'` rows (the aimed-at-
+ *  prisoner memory) are written, read and folded into the schema digest; every other runtime's are not. The context is the
+ *  one a restore's target was built with, as for `worksOnly`. */
+export function surrenderRuntime(rt: unknown): boolean {
+  return props(props(rt).ctx).surrender === true;
+}
+
 /** Is `row` one of the runtime's, for a runtime of these kinds? */
-function rowIsOn(row: RuntimeRow, worksOnly: boolean, abduct: boolean, officer: boolean): boolean {
+function rowIsOn(row: RuntimeRow, worksOnly: boolean, abduct: boolean, officer: boolean, surrender: boolean): boolean {
   switch (row.when) {
     case undefined:
       return true;
@@ -110,6 +117,8 @@ function rowIsOn(row: RuntimeRow, worksOnly: boolean, abduct: boolean, officer: 
       return abduct;
     case 'officer':
       return officer;
+    case 'surrender':
+      return surrender;
   }
 }
 
@@ -124,7 +133,8 @@ export function runtimeRowsFor(rt: unknown, cls: RuntimeRow['cls']): RuntimeRow[
   const works = worksOnlyRuntime(rt);
   const abduct = abductRuntime(rt);
   const officer = officerRuntime(rt);
-  return RUNTIME_SNAPSHOT_SCHEMA.filter((r) => r.cls === cls && rowIsOn(r, works, abduct, officer));
+  const surrender = surrenderRuntime(rt);
+  return RUNTIME_SNAPSHOT_SCHEMA.filter((r) => r.cls === cls && rowIsOn(r, works, abduct, officer, surrender));
 }
 
 const stateRowsCache = new Map<string, readonly RuntimeRow[]>();
@@ -184,8 +194,8 @@ function kindString(kind: RuntimeKind): string {
   }
 }
 
-/** One slot per kind of runtime: bit 0 works-only, bit 1 abduct, bit 2 officer. */
-const digestCache: (number | null)[] = new Array<number | null>(8).fill(null);
+/** One slot per kind of runtime: bit 0 works-only, bit 1 abduct, bit 2 officer, bit 3 surrender. */
+const digestCache: (number | null)[] = new Array<number | null>(16).fill(null);
 
 /**
  * The sim's own `hashWord` folded over every row of the runtime table (name, class, kind), every owned
@@ -193,8 +203,8 @@ const digestCache: (number | null)[] = new Array<number | null>(8).fill(null);
  * in their order, gets another number, and `restoreSim` refuses it. Lazy and cached: `snapshot.ts` and this
  * file import each other, so nothing here may run at module load.
  */
-export function runtimeSchemaDigest(worksOnly = false, abduct = false, officer = false): number {
-  const slot = (worksOnly ? 1 : 0) | (abduct ? 2 : 0) | (officer ? 4 : 0);
+export function runtimeSchemaDigest(worksOnly = false, abduct = false, officer = false, surrender = false): number {
+  const slot = (worksOnly ? 1 : 0) | (abduct ? 2 : 0) | (officer ? 4 : 0) | (surrender ? 8 : 0);
   const cached = digestCache[slot];
   if (cached !== null) return cached;
   let h = HASH_SEED;
@@ -204,7 +214,7 @@ export function runtimeSchemaDigest(worksOnly = false, abduct = false, officer =
   // A `when` row is folded only for the runtime it belongs to (with its condition), so every other runtime's digest is the
   // one it had before the row existed: a snapshot an earlier build wrote of it still restores.
   for (const row of RUNTIME_SNAPSHOT_SCHEMA) {
-    if (!rowIsOn(row, worksOnly, abduct, officer)) continue;
+    if (!rowIsOn(row, worksOnly, abduct, officer, surrender)) continue;
     fold(`MissionRuntime.${row.name}|${row.cls}|${kindString(row.kind)}${row.when === undefined ? '' : `|when:${row.when}`}\n`);
   }
   for (const name of Object.keys(RUNTIME_ROW_SETS) as RowSetName[]) {
@@ -217,7 +227,7 @@ export function runtimeSchemaDigest(worksOnly = false, abduct = false, officer =
 
 /** The runtime schema digest `rt`'s snapshot carries, and a restore onto `rt` requires: the table's, for its kind of runtime. */
 export function runtimeSchemaDigestOf(rt: unknown): number {
-  return runtimeSchemaDigest(worksOnlyRuntime(rt), abductRuntime(rt), officerRuntime(rt));
+  return runtimeSchemaDigest(worksOnlyRuntime(rt), abductRuntime(rt), officerRuntime(rt), surrenderRuntime(rt));
 }
 
 // ---- the world a section is read against ------------------------------------------------------
@@ -392,6 +402,7 @@ const ENTITY_PATHS: ReadonlySet<string> = new Set([
   'MissionRuntime.enemyIds[]',
   'MissionRuntime.roeGainJudged{}',
   'MissionRuntime.aimedAtWounded{}',
+  'MissionRuntime.aimedAtPrisoner{}',
   'MissionRuntime.identified{}',
   'MissionRuntime.contributed{}',
   'MissionRuntime.paidIdentified{}',
@@ -452,6 +463,7 @@ const ENTITY_CAPPED: ReadonlySet<string> = new Set([
   'MissionRuntime.paidIdentified',
   'MissionRuntime.roeGainJudged',
   'MissionRuntime.aimedAtWounded',
+  'MissionRuntime.aimedAtPrisoner',
   'CivilianFlight.fledSet',
   'CivilianFlight.evacuatedSet',
 ]);

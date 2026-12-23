@@ -27,7 +27,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.hostages_recovered"
+      "civ.hostages_recovered",
+      "prisoners.taken"
     ]
   },
   "briefing": "Five routes run under the Fence Road toward the border, and the east one was dug wide enough for a truck. The engineers' survey found a concrete chamber at its head, on the surface, with one person inside, alone. Bring all five routes down: the engineers carry the charges, and everyone else keeps them alive until they are set. Walk that person out first if you choose to, because the mission ends the moment the last route falls. The houses above the routes are lived in, and more than ten Conduct lost ends it. Once a third of their cells are down, the block commander east of the ridge walks north and takes the rest with him.",

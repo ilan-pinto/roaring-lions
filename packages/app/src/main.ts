@@ -62,7 +62,6 @@ import {
   BattleAudio,
   RAGDOLL_SHOWCASE_CAP,
   TERRAIN_DECOR,
-  isHostileSide,
   isOwnSide,
   ownsRoute,
   type AudioManifest,
@@ -113,7 +112,7 @@ import { siteOfSelection, siteSelection, worksCardModel, worksEventNotice, works
 import { sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
 import { Hud, type HudCommanderInfo, type MissionView, type OrderHandlers, type Tone } from './ui/hud';
 import { hintFor, loadSeen, markSeen } from './ui/hint-model';
-import { createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
+import { anyEnemyPinned, createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
 import { portraitIds, unitIcon, unitPlate } from './ui/portrait';
 import { mountBelowGround, type BelowGroundStrip } from './ui/below-ground';
 import { trackCloseup } from './ui/garage-closeup';
@@ -158,7 +157,7 @@ import { withGroundPhoto } from './ui/ground-photo';
 import { answered as promptAnswered, asked as promptAsked, ignored as promptIgnored, readPromptState, shouldAsk, writePromptState } from './feedback/prompt-policy';
 import { ReplayRecorder, replayStartPicks } from './feedback/replay';
 import { afterAction, promotionsBetween } from './ui/after-action';
-import { livingHostiles } from './ui/withdrew';
+import { livingHostiles, prisonersTaken } from './ui/withdrew';
 import { outcomeMoment, outcomeMomentOptions } from './ui/outcome-moment';
 import { beatCamera, beatFocus, beatPose, beatThenReport, hideForBeat, type BeatCamera } from './ui/outcome-beat';
 import type { SettingsDeps } from './ui/settings-panel';
@@ -2854,6 +2853,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       works: wantWorks,
       layout: startLayout,
     });
+    // GH-18 B2 (the lead, 20 Dec, Q2): free play fights the computer, so the rule plays as it does in the campaign. It has
+    // no Conduct, so nothing is credited. Not the Sarim branch above: there the KDF is side 1, and the KDF never gives up
+    // (Q1). Never in a room (Q6): a room's world comes from `buildMatchWorld`, which never sets it.
+    if (!inRoom) sim.enableSurrender();
   }
 
   // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
@@ -3646,6 +3649,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       runtime = startMission(sim, resolvedMission, {
         // GH-1360 S3b: a shipped mission's starting force stands in the assembly layout (`start_layout`).
         startLayout: compileFormation(assemblyLayout as unknown as FormationJson),
+        // GH-18 B2 (the lead, 20 Dec, Q2): surrender is on in every campaign mission, the tutorial included.
+        surrender: true,
         typeIdOf: (id) => {
           const t = typeOf.get(id);
           if (t === undefined) throw new Error(`mission references unknown unit ${id}`);
@@ -4243,12 +4248,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           const type = sim.unitTypes[sim.state.typeIdx[i]];
           return isMountCarrier(type) && sim.passengerCount(i) < type.transportSlots;
         }),
-      enemyPinned: () => {
-        for (let i = 0; i < sim.entityCount; i++) {
-          if (isHostileSide(sim.state.side[i], me) && sim.state.alive[i] === 1 && sim.state.pinned[i] === 1) return true;
-        }
-        return false;
-      },
+      enemyPinned: () => anyEnemyPinned(sim.state, sim.entityCount, me),
     };
     const r = owedRule(firstUseHints, hintsSeen, ctx);
     return r ? { key: r.key, id: r.id, ...(r.keys ? { keys: r.keys } : {}) } : null;
@@ -7175,6 +7175,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               invoice: invoiceLines(deductions, placeNames),
               failure: missionFailure,
               withdrew,
+              prisoners: prisonersTaken(sim.state, sim.entityCount, me),
               // GH-1680 C5: no static credit row when the live line below carries the credits.
               credits: creditLineFeed === undefined ? creditsInfo : undefined,
               // A signed-in win's coins are the server's: its rows ride the live line below, not this table (no rows to correct).
