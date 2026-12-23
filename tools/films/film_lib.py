@@ -587,7 +587,7 @@ def sandbags(name, centre, along, length, height, fog=None, seed=0):
         nt.links.new(weave.outputs["Fac"], add2.inputs[0])
         nt.links.new(dirt.outputs["Fac"], add2.inputs[1])
         nt.links.new(add2.outputs[0], bump.inputs["Height"])
-        bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.25, 0.002
+        bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.10, 0.002
         nt.links.new(bump.outputs[0], b.inputs["Normal"])
         if fog is not None:
             fog_in(m, fog)

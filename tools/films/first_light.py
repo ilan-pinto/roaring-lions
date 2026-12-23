@@ -601,7 +601,9 @@ def shot_wall(sc, cam):
     out.hills()
     # The warm band that stands all round the horizon at first light, here behind the two of them.
     bg, _ = fl.sky((0.24, 0.25, 0.31), (0.06, 0.09, 0.16), (0.05, 0.045, 0.045), 0.9, band=(1.05, 0.44, 0.17), band_toward=(1, 0), band_height=0.115)
-    glow_sun = fl.sun("dawn", (-0.95, -0.30, 0.16), (1.0, 0.62, 0.36), 1.0, angle=6)
+    glow_sun = fl.sun("dawn", (-0.95, -0.30, 0.16), (1.0, 0.62, 0.36), 1.0, angle=16)
+    # The glow round the sun is wide: without it a wall that cannot see the band goes blue-green in the shade.
+    glow_round = fl.sun("glow", (-0.90, -0.10, 0.45), (1.0, 0.70, 0.50), 0.4, shadow=False)
     out.fog.set(0.0045, 5, (0.22, 0.20, 0.21))
     fl.sandbags("bags", at(16.6, 22.0), math.pi / 2, 6.4, 1.09, out.fog, 5)
     cube("step", (1.3, 6.0, 0.30), at(17.15, 22.0, 0.15), out.soil)
@@ -613,7 +615,8 @@ def shot_wall(sc, cam):
     def step(t):
         p = t / 7.83
         bg.inputs["Strength"].default_value = mix(0.75, 1.15, p)
-        glow_sun.data.energy = mix(0.7, 1.7, p)
+        glow_sun.data.energy = mix(0.55, 1.35, p)
+        glow_round.data.energy = mix(0.28, 0.62, p)
         idit.show(t, "idle", at(17.05, 22.28, 0.30), mix(west - 0.25, west + 0.55, smooth(4.6, 5.8, t)), 3.4)
         shai.show(t, "idle", at(17.05, 21.70, 0.30), mix(west + 0.12, west - 2.5, smooth(6.0, 7.3, t)), 3.8)
         for g, pos, turn in guards:

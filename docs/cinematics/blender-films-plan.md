@@ -243,6 +243,13 @@ the preview), not 1,252 frames. The join reads them from `art/film-renders/first
 blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --final --pack
 ```
 
+**From drawn frames to the finished film, in one command** (sound, both films, and the packed shots to keep). Every sound
+and texture it reads is in this repository; it needs only Blender and `ffmpeg`:
+
+```bash
+blender -b --factory-startup --python tools/films/first_light_sound.py && blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --final && blender -b --factory-startup --python tools/films/join_film.py -- --film=first_light --final --pack
+```
+
 **Before another machine, or another Blender, draws the film,** it draws the reference frame and compares it with ours
 (`first_light_reference_0275.png`, Blender 5.3.0, this laptop's graphics chip):
 
