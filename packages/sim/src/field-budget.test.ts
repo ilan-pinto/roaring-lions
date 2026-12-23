@@ -205,7 +205,7 @@ describe('what the budget defers, and what it never does', () => {
   });
 
   // On a map of more cells than the budget, no second field fits a tick, so the first build of a tick must always be affordable.
-  // Mutation: drop `this.fbUsed > 0 &&` from fieldBudgetSpent. Every slot is deferred and the drain never builds: the queue stays full.
+  // Mutation: drop `used > 0 &&` from fieldBudgetSpent. Every slot is deferred and the drain never builds: the queue stays full.
   it('on a map larger than the budget, a group order still gets one field a tick', () => {
     const side = 520; // 270,400 cells > 262,144
     expect(side * side).toBeGreaterThan(FIELD_BUILD_BUDGET_CELLS);

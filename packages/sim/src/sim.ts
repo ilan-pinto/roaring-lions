@@ -5866,8 +5866,9 @@ export class Sim {
    * GH-2779: builds the queued slot fields, each side's list oldest first against that side's half of the budget (side 0, side 1, then
    * the rest: the halves are independent, so the order of the sides decides nothing). An entry is honoured only if its unit is alive,
    * still `moving`, still follows the anchor it was queued with and still has the queued tile as its goal tile: anything else means a
-   * later order, an arrival, a call or a death already decided where it goes, and the entry is dropped. A field another order built
-   * meanwhile costs nothing. The first entry a side cannot afford stops that side's drain; it and those behind it wait for the next tick.
+   * later order, an arrival, a call or a death already decided where it goes, and the entry is dropped. One exception: a landed aircraft
+   * waiting to lift has `moving` 0 with its goal kept, so its entry is dropped too, and it flies the anchor's field to the click, then
+   * straight to its slot: a bent path, the right destination. A field another order built meanwhile costs nothing. The first entry a side cannot afford stops that side's drain; it and those behind it wait for the next tick.
    */
   private drainSlotFields(): void {
     const w = this.width;

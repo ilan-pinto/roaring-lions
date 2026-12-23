@@ -732,11 +732,11 @@ export function worldSpecs(): WorldSpec[] {
   });
   out.push({
     id: `field-build budget (${FIELD_BUDGET_WORLD_TICKS})`,
-    // Before the order (0, 10), mid-queue after it (11) and after the newer order (12), drained (13, 100), and the second big order's
+    // Before the order (0, 10), mid-queue after it (11) and after the newer order (12), nearly drained (13), empty (100), and the second big order's
     // queue (301). The horizon is 150 so the last cut ends inside the run.
     plan: { Ts: [0, 10, 11, 12, 13, 100, 301], horizon: 150, tailFrom: 200, end: FIELD_BUDGET_WORLD_TICKS },
     // No `exercised` check: the queue is empty again at the end by design, and the census's own moved-rows read is what proves the
-    // six queue rows move in this world and nowhere else.
+    // seven queue rows move in this world and nowhere else.
     build: fieldBudgetWorld,
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });

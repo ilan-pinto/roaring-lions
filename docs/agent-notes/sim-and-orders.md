@@ -220,6 +220,8 @@ budget. The manager then split the budget per side, after the sim-guard found th
     still has the queued tile as its goal tile.
   - **When it is dropped.** Anything else means something already decided where the unit goes: a death, `removeFromPlay`, an
     arrival, a halt, a newer order, a call, or any rule that rewrote `fieldRef`.
+    One exception: a landed aircraft waiting to lift (`stepAirCarriers`) has `moving` 0 with its goal kept, so its entry is
+    dropped and it never gets its own field. It flies the anchor's field to the click, then straight to its slot.
   - **When a side stops.** The first entry the side cannot afford stops that side's drain. A field another order built
     meanwhile costs nothing.
 - **`splitVehicleMask`** (the first boulder or wheeled barrier) re-keys every vehicle's field, including the anchor a queued
@@ -230,7 +232,7 @@ budget. The manager then split the budget per side, after the sim-guard found th
     27,648 in `pnpm balance` and 20,736 in `test:determinism`. Every golden pin, `pnpm balance` and `pnpm playtest` read byte
     for byte as before (compared; determinism three runs).
   - **A player's big group order DOES reach it.** On a 48x48 mission map that is more than about 56 uncached slot fields in
-    one tick (a box-select of most of the force). The rest of the members walk toward the click for a tick or two, so a played
+    one tick (a box-select of most of the force). The rest of the members walk toward the click for a few ticks, so a played
     mission can differ from the same commands on the build before (deterministically; the fingerprint moved).
   - **The versus rooms on the four big maps DO reach it** (`wadi_tarfan_l`, `milh_flats_l`, `long_crest` at 96x96, `rujm_sawda`
     at 80x80): their placed armies' group orders spread over a few ticks. `pnpm versus:probe` and `pnpm s4:gate -- --arm=build`
@@ -260,6 +262,9 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - **The same with the spreading off** (budget raised to 2^30 - 1): 28.06 ms and 211 builds, the GH-2766 figure. This is the
     red half.
   - **48x48:** 13.27 ms (112 builds) against 20.14 ms (235).
+  - **300 units on 96x96 in a versus room** (both sides ordered in one tick, about 290 uncached fields, 23 Dec 2026, a busy
+    machine, three seeds): 32 builds in the order tick instead of about 290, the rest over the next 10 ticks. The order tick on
+    `long_crest` fell from 138 to 30 ms, with 41 ms in the worst tick after it.
   - **The `scatter` scene** (a goal and a command for each unit) is unchanged at 64x64: 32.12 ms, 244 builds, as said above.
 
 ---
