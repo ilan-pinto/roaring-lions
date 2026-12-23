@@ -8,7 +8,8 @@
  * pass would also have rewritten his living clips; this one writes the four death clips and nothing else.
  *
  * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height, and the
- * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. It runs after the kit,
+ * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. And ONE thing of the mesh:
+ * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). It runs after the kit,
  * because the kit's parts are what touches the ground first (the groin plate, the goggles) and what lies on the rifle's side.
  *
  * WHAT IT REFUSES: a file already through it (`extras.rl_rest` on the scene), a team that wears a kit and has not got it,
@@ -22,20 +23,25 @@ import { fileURLToPath } from 'node:url';
 import { NodeIO, type Accessor, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { isMain } from '../../is-main.mjs';
+import { baseHash } from './infantry-kit-pass';
+import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
 
 export const REST_VERSION = 1;
 
-/** The rifles on the trigger hand: `hand_L` is the shooting hand of a figure whose root is turned to face the enemy
+/** `seamScraps`: the faces of sleeve a sculpted rifle takes with it when he drops it, all men together (`seam-scraps.ts`).
+ *  The rifles on the trigger hand: `hand_L` is the shooting hand of a figure whose root is turned to face the enemy
  *  (`rl_hands`' own `bone_side`), and a Sarim rifleman's hand is one piece with his forearm. */
-export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean }>> = {
+export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean; readonly seamScraps: number }>> = {
   inf_squad: {
     kit: true,
+    seamScraps: 168,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
   },
   sarim_rifles: {
     kit: false,
+    seamScraps: 0,
     figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
     clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
   },
@@ -57,10 +63,15 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   if (team.kit && !doc.getRoot().listNodes().some((n) => n.getName().startsWith('kit_') && n.getMesh())) {
     throw new Error(`death rest: ${id} has no kit on it; run kit:meshes -- --teams first`);
   }
+  // The kit in the file was fitted to the body as it was (`rl_kit_base`), so the pass writes down both bodies: the one it was
+  // given and the one it leaves. `infantry-kit-shipped.test.ts` holds the first to the kit's source and the second to the file.
+  const fittedTo = baseHash(doc);
+  if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
+  const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
   const rested = restDeaths(doc, team);
   scene.setExtras({
     ...extras,
-    rl_rest: { version: REST_VERSION, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
+    rl_rest: { version: REST_VERSION, ...seam, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
   });
   return rested;
 }
@@ -119,7 +130,14 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   const doc = await io.readBinary(original);
   const rested = restTeam(doc, id);
   const written = await io.writeBinary(doc);
-  const faults = restProof(await io.readBinary(original), await io.readBinary(written), restTracks(REST_TEAMS[id]));
+  const before = await io.readBinary(original);
+  const after = await io.readBinary(written);
+  // The one change to a mesh the pass makes is proved on its own, then made again on the original, so that every other byte is
+  // still compared.
+  const team = REST_TEAMS[id];
+  const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps) : [];
+  if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
+  faults.push(...restProof(before, after, restTracks(team)));
   if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   writeFileSync(file, written);
   return rested;

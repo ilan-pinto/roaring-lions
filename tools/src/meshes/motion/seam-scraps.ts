@@ -1,0 +1,125 @@
+/**
+ * The scraps of cloth a sculpted rifle carries off when it is dropped (GH-2961). A figure bought as ONE sculpt, rifle in
+ * hands, was cut in two along the seam between them, and the faces ON the seam went to both sides (`_split_roles`,
+ * `tools/units/import_meshy_skinned_team.py`). In his hands the rifle's copy lies on the man's and nothing shows; on the
+ * ground it is a shred of sleeve hanging off a rifle.
+ *
+ * This takes the rifle's copy away where the seam runs over CLOTH. Where it runs over a hand the copy stays: it closes the
+ * handguard under his fingers in every aimed clip. The man himself is not touched.
+ */
+import type { Document, Primitive } from '@gltf-transform/core';
+
+const near = (p: readonly number[]): string => p.map((x) => Math.round(x * 1e4)).join();
+
+/** The one primitive all the men's rifles are in. */
+function rifleOf(doc: Document): Primitive {
+  const prims = doc.getRoot().listNodes().filter((n) => n.getName() === 'weapon').flatMap((n) => n.getMesh()?.listPrimitives() ?? []);
+  if (prims.length !== 1) throw new Error(`seam scraps: ${prims.length} weapon primitives, not 1`);
+  return prims[0];
+}
+
+/** The rifle's faces with a corner on the man's own surface, by man: those over cloth, and those over a hand. */
+export function seamFaces(doc: Document, men: readonly string[]): Map<string, { readonly cloth: number[]; readonly hand: number[] }> {
+  const node = doc.getRoot().listNodes().filter((n) => n.getMesh() && n.getSkin() && !n.getName().startsWith('kit_'));
+  const joints = node[0].getSkin()!.listJoints();
+  const read = (p: Primitive) => {
+    const [pos, uv, jo, we] = ['POSITION', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0'].map((s) => p.getAttribute(s)!);
+    const index = p.getIndices()!.getArray()!;
+    const bone = (v: number): string => {
+      const j = jo.getElement(v, [0, 0, 0, 0]);
+      const w = we.getElement(v, [0, 0, 0, 0]);
+      return joints[j[w.indexOf(Math.max(...w))]].getName();
+    };
+    const man = (t: number): string => men.find((m) => bone(index[t]).startsWith(`${m}_`)) ?? '';
+    // The same face on both sides has the same three texels.
+    const texels = (t: number): string => `${man(t)} ${[0, 1, 2].map((k) => uv.getElement(index[t + k], [0, 0]).map((x) => Math.round(x * 32768)).join(':')).sort().join(' ')}`;
+    const at = (t: number, k: number): string => `${man(t)} ${near(pos.getElement(index[t + k], [0, 0, 0]))}`;
+    return { index, bone, man, texels, at };
+  };
+  const gun = read(rifleOf(doc));
+  const copies = new Set<string>();
+  for (let t = 0; t < gun.index.length; t += 3) copies.add(gun.texels(t));
+  // The man's surface away from the copies: a corner shared with it is a corner on the man.
+  const skin = new Map<string, Set<string>>();
+  for (const n of node) {
+    if (n.getName() === 'weapon') continue;
+    for (const p of n.getMesh()!.listPrimitives()) {
+      const body = read(p);
+      for (let t = 0; t < body.index.length; t += 3) {
+        if (copies.has(body.texels(t))) continue;
+        for (let k = 0; k < 3; k++) {
+          const key = body.at(t, k);
+          const on = skin.get(key) ?? new Set<string>();
+          on.add(body.bone(body.index[t + k]));
+          skin.set(key, on);
+        }
+      }
+    }
+  }
+  const out = new Map(men.map((m) => [m, { cloth: [] as number[], hand: [] as number[] }]));
+  for (let t = 0; t < gun.index.length; t += 3) {
+    const on = [0, 1, 2].flatMap((k) => [...(skin.get(gun.at(t, k)) ?? [])]);
+    if (on.length === 0) continue;
+    out.get(gun.man(t))![on.some((b) => /_hand_[LR]$/.test(b)) ? 'hand' : 'cloth'].push(t);
+  }
+  return out;
+}
+
+/** Takes the cloth faces off the rifles, with the corners only they used. Refuses any count but `expect`: the seam is a fact of
+ *  one sculpt, and another count means another sculpt. Returns how many went, by man. */
+export function cutSeamScraps(doc: Document, men: readonly string[], expect: number): Map<string, number> {
+  const seam = seamFaces(doc, men);
+  const cut = new Set([...seam.values()].flatMap((s) => s.cloth));
+  if (cut.size !== expect) throw new Error(`seam scraps: ${cut.size} faces of cloth on the rifles, not ${expect}`);
+  const prim = rifleOf(doc);
+  const indices = prim.getIndices()!;
+  const old = indices.getArray()!;
+  const kept: number[] = [];
+  const fresh = new Map<number, number>();
+  for (let t = 0; t < old.length; t += 3) {
+    if (cut.has(t)) continue;
+    for (let k = 0; k < 3; k++) {
+      const v = old[t + k];
+      if (!fresh.has(v)) fresh.set(v, fresh.size);
+      kept.push(fresh.get(v)!);
+    }
+  }
+  const Index = old.constructor as new (n: ArrayLike<number>) => typeof old;
+  prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(new Index(kept)).setBuffer(indices.getBuffer()));
+  for (const s of prim.listSemantics()) {
+    const a = prim.getAttribute(s)!;
+    const from = a.getArray()!;
+    const n = a.getElementSize();
+    const Data = from.constructor as new (n: number) => typeof from;
+    const to = new Data(fresh.size * n);
+    for (const [v, i] of fresh) to.set(from.subarray(v * n, v * n + n), i * n);
+    prim.setAttribute(s, doc.createAccessor(a.getName()).setType(a.getType()).setNormalized(a.getNormalized()).setArray(to).setBuffer(a.getBuffer()));
+    if (!a.listParents().some((p) => p !== doc.getRoot())) a.dispose();
+  }
+  if (!indices.listParents().some((p) => p !== doc.getRoot())) indices.dispose();
+  return new Map([...seam].map(([m, s]) => [m, s.cloth.length]));
+}
+
+/** The proof that a cut took faces away and did nothing else: the rifles' faces that are left are the original's, in order, every
+ *  corner's bytes the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
+export function cutFaults(original: Document, written: Document, gone: number): string[] {
+  const [a, b] = [rifleOf(original), rifleOf(written)];
+  const names = a.listSemantics();
+  if (names.join() !== b.listSemantics().join()) return [`attributes ${b.listSemantics().join()}, were ${names.join()}`];
+  const faces = (p: Primitive): string[] => {
+    const index = p.getIndices()!.getArray()!;
+    const data = names.map((s) => ({ s, raw: p.getAttribute(s)!.getArray()!, n: p.getAttribute(s)!.getElementSize() }));
+    const corner = (v: number): string => data.map((d) => `${d.s} ${d.raw.subarray(v * d.n, v * d.n + d.n).join()}`).join(' ');
+    return Array.from({ length: index.length / 3 }, (_, t) => [0, 1, 2].map((k) => corner(index[t * 3 + k])).join(' | '));
+  };
+  const [was, is] = [faces(a), faces(b)];
+  const out: string[] = [];
+  if (was.length - is.length !== gone) out.push(`${was.length - is.length} faces are gone, not ${gone}`);
+  let at = 0;
+  for (const [i, f] of is.entries()) {
+    while (at < was.length && was[at] !== f) at++;
+    if (at === was.length) return [...out, `face ${i} is not the original's, or not in its order`];
+    at++;
+  }
+  return out;
+}

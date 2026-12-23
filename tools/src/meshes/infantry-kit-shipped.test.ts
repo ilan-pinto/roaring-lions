@@ -206,7 +206,13 @@ describe(`${team}: the kit in art/meshes`, () => {
 
   it('is the body the Blender source was fitted to', async () => {
     const source = await plain.read(SOURCE);
-    expect(source.getRoot().listScenes()[0].getExtras().rl_kit_base).toBe(baseHash(await doc));
+    const fittedTo = source.getRoot().listScenes()[0].getExtras().rl_kit_base;
+    const here = baseHash(await doc);
+    // The rest pass takes the seam's scraps of sleeve off the Rifle Squad's rifles after the graft (GH-2961), and names both
+    // bodies: the one the kit was fitted to, and the one it left, which must be the one in the file.
+    const rest = (await doc).getRoot().listScenes()[0].getExtras().rl_rest as { body?: { before: string; after: string } } | undefined;
+    if (rest?.body) expect([rest.body.before, rest.body.after]).toEqual([fittedTo, here]);
+    else expect(here).toBe(fittedTo);
   });
 });
 

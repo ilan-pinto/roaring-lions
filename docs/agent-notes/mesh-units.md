@@ -1383,11 +1383,22 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
   lets go before the held rifle would be buried.
 - **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.52 / 1.60 s of 2.38, an end of the rifle at the ground), and
-  the rifle lies 0.16 to 0.45 m from there. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward 4.6 m/s
+  the rifle lies 0.26 to 0.42 m from there. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward 4.6 m/s
   cut to nothing, the rifle hung at head height and drifted 1.1 m, and it read as a throw. Between 0.94 and 1.35 s it falls
   through his own head and arms.
 - **What a dropped rifle crosses.** It is excused 0.1 s to leave the trunk and legs and 0.2 s to leave the hands and forearms it
   was drawn inside; after that it crosses no triangle of any man, at every key and midpoint.
+
+- **168 faces of sleeve come off the Rifle Squad's rifles** (`motion/seam-scraps.ts`, 15 / 80 / 73 a man, before the fall is
+  solved). The bought sculpt was cut in two along the seam between rifle and man, and the faces on the seam went to both sides
+  (`_split_roles`); in his hands the rifle's copy lies on the man's, on the ground it was a shred of cloth hanging off a rifle.
+  The copies over a hand stay, because they close the handguard while he fires. Measured on the final bytes, bare squad, 8
+  facings x 6 instants x 3 men, zoom 2.5 on a 2x screen (75.4 px a metre): holes of at most 1 px in `fire`, 2 in `idle`,
+  `moveFire` and `pinned`, 3 in `kneelOut`, 4 in `move`, `kneel` and `kneelIn`, 5 in `down` (means 0.03 to 0.58). The ragged butt
+  that is left is the sculpt's own open rim.
+  The kit was fitted to the body with the scraps on, so the pass writes both body hashes on the scene (`rl_rest.body`), and
+  `infantry-kit-shipped.test.ts` holds one to the kit's source and the other to the file. Fit a new kit to the file BEFORE this
+  pass (`rest:meshes` starts again from it), never to the finished one.
 
 `tools/src/mesh_death_rest.test.ts` asks the shipped files what the resting gate cannot: that he lets go, that the loose rifle
 crosses nobody, that in the air it answers to gravity alone, that it lies within 300 mm of his firing hand and nearer it than any
