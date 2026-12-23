@@ -689,6 +689,8 @@ describe("at_team's export: four role meshes, no stray object (GH-2955)", () => 
 //     the other: (b) reads the launcher against the hands and forearms that hold it, `launcher_clearance` against the
 //     men's heads, necks and torsos. Round 2's huddle left 666 of the carbine's vertices inside the CLU (`pinned`), seen
 //     on a still. In the carry the two only overlap on screen: 0 vertices, the nearest 17 mm apart.
+//     The deaths are read too: `down` is seen in play (the team carries wounds), and the fall keys the carbine as a
+//     rifleman drops it, onto the launcher.
 // ---------------------------------------------------------------------------------------------------------------------
 const LAUNCHER_PART = /^at_fire_(spike|leg_[abc]|grip_[lr])$/;
 function carbineInLauncher(file: string, clip: string): { carbineIn: number; launcherIn: number; carbine: number; launcher: number } {
@@ -714,7 +716,8 @@ function carbineInLauncher(file: string, clip: string): { carbineIn: number; lau
   return { carbineIn, launcherIn, carbine: gun.length, launcher: lau.length };
 }
 describe("at_team: the gunner's carbine and his launcher stay out of each other (GH-2955)", () => {
-  for (const clip of HELD) {
+  // every clip, the deaths included (round 4): read on the held clips alone, `down` hid 123 and `fall` 98 + 23
+  for (const clip of ALL) {
     it(`${clip}: no vertex of the carbine inside the launcher, nor of the launcher inside the carbine`, () => {
       const r = carbineInLauncher(FILE, clip);
       expect(r.carbineIn, `${r.carbineIn} of the carbine's ${r.carbine} vertices inside the launcher`).toBe(0);

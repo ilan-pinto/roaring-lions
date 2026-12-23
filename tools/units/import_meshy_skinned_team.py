@@ -313,6 +313,11 @@ SOURCES["at_team"] = dict(
     drop_islands=30,
     # ...and the sleeve cloth Meshy fused to the carbine: ribbons off it once it hangs
     strip_gun_cloth=True,
+    # ...and the needles of its fists, which the glasses' barrels do not hide
+    drop_hand_spikes=True,
+    # ...the cuffs on the observer alone: on the gunner the same cut takes a vertex of his right wrist's seam, which
+    # the refit gate (c) counts (39 groups against its floor of 40), and nothing of his cuffs was seen standing out
+    drop_hand_cuffs=("at_spot",),
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
@@ -1546,6 +1551,8 @@ ARMPIT_FREE_M = 0.065
 ELBOW_FREE_M = 0.045
 #: ...and each side's collar goes this deep into its own side before its lid.
 ARMPIT_INSET_M = 0.015
+#: ...a cap face keeps its neighbour's texel only within this of its cap's median L*.
+ARMPIT_CAP_TONE_L = 10.0
 #: ...the trunk's own, under the arm, this deep.
 ARMPIT_POCKET_M = 0.04
 #: ...and a vertex this much further out carries nothing of the other side.
@@ -1610,6 +1617,57 @@ def _strip_gun_cloth(ob, prefix, image):
         f"{n_before} -> {len(me.polygons)} faces")
 
 
+#: `_drop_hand_spikes`: a hand's face is a spike when its longest edge is over this, metres, its height under an eighth of
+#: that edge, and it reaches past nine tenths of the hand's own vertices from the hand's centre.
+HAND_SPIKE_EDGE_M, HAND_SPIKE_SLENDER, HAND_SPIKE_REACH = 0.025, 8.0, 0.9
+#: ...and any face of a hand that reaches further than this from the hand's centre on the WRIST's side: the glove's cuff.
+HAND_CUFF_REACH_M = 0.075
+
+
+def _drop_hand_spikes(ob, prefix, J, slot, cuffs=True):
+    """Delete the slivers that stand out of the saved man's fists (GH-2955, round 4).
+
+    Five faces of f1's hands are needles 26 to 78 mm long reaching 56 to 109 mm from the hand's centre (the same in
+    `inf_squad.glb`): Meshy's fingers run into the carbine there, and a rifleman's carbine hides them. On the observer's
+    glasses they stood out past the barrels' ends as spikes.
+
+    The spikes the review saw at the far end of the glasses were not those but the glove's cuff: about ten faces a hand
+    that reach more than HAND_CUFF_REACH_M back from the hand's centre toward the wrist, standing off the sleeve. They go
+    too (found by hiding parts in a still: with the far hand's wrist-side faces past 75 mm gone the spikes are gone, with
+    those past 90 mm one is left; the faces on the fingers' side were not the cause)."""
+    me = ob.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    dl = bm.verts.layers.deform.verify()
+    doomed, notes, cuff = [], [], 0
+    for side in ("L", "R"):
+        sd = RIG_SIDE[side]
+        wrist = Vector(J["wrist"][side]) + slot
+        g = ob.vertex_groups.get(f"{prefix}_hand_{sd}")
+        if g is None:
+            continue
+        own = {v for v in bm.verts if v[dl].get(g.index, 0.0) >= 0.5}
+        if len(own) < 50:
+            continue
+        c = sum((v.co for v in own), Vector()) / len(own)
+        ds = sorted((v.co - c).length for v in own)
+        reach = ds[int(len(ds) * HAND_SPIKE_REACH)]
+        mine = []
+        for f in bm.faces:
+            if not all(v in own for v in f.verts):
+                continue
+            L = max(e.calc_length() for e in f.edges)
+            if L > HAND_SPIKE_EDGE_M and 2.0 * f.calc_area() / L < L / HAND_SPIKE_SLENDER and max((v.co - c).length for v in f.verts) > reach:
+                mine.append(f); notes.append(f"{sd} {L * 1000:.0f} mm")
+            elif cuffs and any((v.co - c).length > HAND_CUFF_REACH_M and (v.co - c).dot(c - wrist) < 0 for v in f.verts):
+                mine.append(f); cuff += 1
+        doomed += mine
+    if doomed:
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")
+        bm.to_mesh(me); me.update()
+    bm.free()
+    log(f"{prefix}: {len(doomed)} spikes off the hands ({', '.join(notes)}; {cuff} of the cuffs)")
+
+
 def _drop_islands(ob, prefix, max_faces):
     """Delete the uniform shell's loose islands of at most `max_faces` faces (GH-2955, round 3).
 
@@ -1644,7 +1702,7 @@ def _drop_islands(ob, prefix, max_faces):
     log(f"{prefix}: {len(doomed)} loose islands dropped ({sorted(len(fs) for fs in doomed)} faces)")
 
 
-def _cut_armpits(ob, prefix, J, slot):
+def _cut_armpits(ob, prefix, J, slot, image=None):
     """Part each upper arm from the trunk it was sculpted against, and each forearm from its own upper arm, and close
     both sides of each cut (GH-2955).
 
@@ -1675,6 +1733,13 @@ def _cut_armpits(ob, prefix, J, slot):
     axis_xy = (Vector((*J["leg"]["R"], 0.0)) + Vector((*J["leg"]["L"], 0.0))) / 2 + slot
     report = []
     doomed = set()
+    px = None
+    if image is not None:
+        W_, H_ = image.size
+        px = np.empty(W_ * H_ * 4, np.float32); image.pixels.foreach_get(px); px = px.reshape(H_, W_, 4)
+
+    def tone(uv):
+        return _lab(px[min(H_ - 1, int(uv[1] % 1.0 * H_)), min(W_ - 1, int(uv[0] % 1.0 * W_)), :3].astype(np.float64))[0]
 
     def toward_segment(a, b):
         def f(c):
@@ -1762,6 +1827,7 @@ def _cut_armpits(ob, prefix, J, slot):
             for a, b, f in edges:
                 comps.setdefault(find(key(a)), []).append((a, b, f))
             made = 0
+            recolour = 0
             for comp in comps.values():
                 ks = {key(v) for a, b, _f in comp for v in (a, b)}
                 if len(ks) < 3:
@@ -1775,9 +1841,18 @@ def _cut_armpits(ob, prefix, J, slot):
                 for g_, w_ in tot.items():
                     if w_ > 1e-5:
                         c[dl][g_] = w_
-                for a, b, f in comp:
+                uvs = [sum((l[uvl].uv for l in f.loops), Vector((0.0, 0.0))) / len(f.loops) for _a, _b, f in comp]
+                if px is not None:
+                    # one tone a cap (round 4): a cap face coloured from a neighbour on the carrier's black strap drew
+                    # a black patch 2.5 x 5 cm in the crease of the observer's shoulder. A face whose texel is more
+                    # than ARMPIT_CAP_TONE_L from its cap's median L* takes the median face's uv
+                    Ls = [tone(uv) for uv in uvs]
+                    mid = sorted(range(len(Ls)), key=lambda i_: Ls[i_])[len(Ls) // 2]
+                    for i_ in range(len(uvs)):
+                        if abs(Ls[i_] - Ls[mid]) > ARMPIT_CAP_TONE_L:
+                            uvs[i_] = uvs[mid]; recolour += 1
+                for (a, b, f), uv in zip(comp, uvs):
                     ta, tb = twin[key(a)], twin[key(b)]
-                    uv = sum((l[uvl].uv for l in f.loops), Vector((0.0, 0.0))) / len(f.loops)
                     for tri in ((a, b, tb), (a, tb, ta), (ta, tb, c)):
                         try:
                             nf = bm.faces.new(tri, f)
@@ -1786,6 +1861,8 @@ def _cut_armpits(ob, prefix, J, slot):
                         for l in nf.loops:
                             l[uvl].uv = uv
                         made += 1
+            if recolour:
+                report.append(f"{tag}: {recolour} cap edges recoloured to their cap's median tone")
             return len(twin), made
         banded = 0
         if band_over is not None:
@@ -3071,7 +3148,9 @@ def _build_from_blend(team_id, path):
                 g_.name = p + g_.name[len(base):]
             shells[p][role] = ob
         if cfg.get("cut_armpits"):
-            _cut_armpits(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)))
+            _cut_armpits(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)), image)
+        if cfg.get("drop_hand_spikes"):
+            _drop_hand_spikes(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)), cuffs=p in cfg.get("drop_hand_cuffs", ()))
         if cfg.get("drop_islands"):
             _drop_islands(shells[p]["uniform"], p, cfg["drop_islands"])
         if cfg.get("strip_gun_cloth"):

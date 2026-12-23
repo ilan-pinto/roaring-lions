@@ -138,6 +138,8 @@ const SWING_MAX_DEG = 60;
 export const SWING_CLEAR_M = 0.012;
 export const SWING_TRUNK_SLACK_M = 0.005;
 export const CARBINE_HANG_M = 0.16;
+/** ...and where the wider search places it, its barrel within this of straight down, degrees. */
+export const CARBINE_STEEP_DEG = 55;
 
 interface AtExtras {
   readonly rest: { readonly spike: { t: V3; r: Q }; readonly binos: { t: V3; r: Q } };
@@ -646,13 +648,13 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const SWINGS: Swing[] = swingsTo(SWING_MAX_DEG, SWING_STEP_DEG, 30, 10, SWING_STANDOFF_MAX_M);
   /** ...and where none of those is clear, a hung carbine is tried further (round 3: in the huddle the gunner's had no
    *  clear swing beside the launcher, and stood 336 vertices deep in the CLU). */
-  const SWINGS_WIDE: Swing[] = swingsTo(90, 15, 60, 20, 0.12);
+  const SWINGS_WIDE: Swing[] = swingsTo(90, 15, 90, 15, 0.25);
   /** The carbine at its sculpted seat in the spine's frame under `pose`, and what a swing about its sling point does there:
    *  `total` is how far the swing is from clear (1 + metres while it is not SWING_CLEAR_M outside his legs, or deeper in
    *  his trunk's capsules than the sculpt holds it, or not hanging muzzle-down; else a thousandth for each sample of it
    *  inside his torso by winding number, the gate's own reading); `apply` puts it there. `held`: his two fists go with it
    *  (the observer, whose fists the sculpt closed on it). */
-  const swingAt = (pose: Pose, m: Man, held: boolean): { total: (sw: Swing) => number; apply: (sw: Swing) => void } => {
+  const swingAt = (pose: Pose, m: Man, held: boolean, steep = false): { total: (sw: Swing) => number; apply: (sw: Swing) => void } => {
     atRest(pose, m.weapon);
     const g = guns.get(m.p)!;
     const W0 = rig.worldOf(m.weapon, pose);
@@ -674,7 +676,10 @@ export function applyAtTeam(doc: Document, id: string): string[] {
         // a held carbine is read against the spine alone: his own arms hold it
         for (let k = 0; k < (held ? 1 : tsegs.length); k++) deeper = Math.max(deeper, tsegs[k].r - segDist(r, tsegs[k].a, tsegs[k].b) - Math.max(0, g.d0[k][i]));
       }
-      const hang = held ? 0 : Math.max(0, CARBINE_HANG_M - (add(pivot, qrot(q, sub(W0.t, pivot)))[1] - add(pivot, qrot(q, sub(muz, pivot)))[1]));
+      // (the wider search holds it steeper, within CARBINE_STEEP_DEG of straight down: round 3's took it near level
+      // in the huddle, its muzzle 0.185 m from the observer)
+      const need = steep ? Math.max(CARBINE_HANG_M, Math.cos(deg(CARBINE_STEEP_DEG)) * len(sub(W0.t, muz))) : CARBINE_HANG_M;
+      const hang = held ? 0 : Math.max(0, need - (add(pivot, qrot(q, sub(W0.t, pivot)))[1] - add(pivot, qrot(q, sub(muz, pivot)))[1]));
       return Math.max(0, SWING_CLEAR_M - worst) + Math.max(0, deeper - SWING_TRUNK_SLACK_M) + hang;
     };
     const at = (q: Q, off: V3): Xf => ({ t: add(add(pivot, qrot(q, sub(W0.t, pivot))), off), r: qnorm(qmul(q, W0.r)), s: W0.s });
@@ -722,16 +727,18 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       }
       if (best > 0 && !held) {
         const before = best;
+        best = Infinity;
+        const evalsWide = poses.filter((_, i) => i % step === 0).map((p) => swingAt(p, m, held, true));
         for (const c of SWINGS_WIDE) {
           let worst = 0;
-          for (const e of evals) {
+          for (const e of evalsWide) {
             worst = Math.max(worst, e.total(c));
             if (worst >= best) break;
           }
           if (worst < best) { best = worst; pick = c; }
           if (best === 0) break;
         }
-        if (best < before) armNotes.push(`${tag} ${m.p} carbine: none of the usual swings clear (${before >= 1 ? 'in his legs' : `${Math.round(before * 1e3)} samples in`}), the wider search took (${pick.join(', ')})`);
+        armNotes.push(`${tag} ${m.p} carbine: none of the usual swings clear (${before >= 1 ? 'in his legs' : `${Math.round(before * 1e3)} samples in`}), the wider search took (${pick.join(', ')})${best > 0 ? `, ${best >= 1 ? `${((best - 1) * 1000).toFixed(0)} mm short of clear` : `${Math.round(best * 1e3)} samples still in`}` : ''}`);
       }
       if (held && zeros.length > 1) {
         // a held carbine takes his fists with it: of the first clear swings, the one that leaves the fewest of his arm
@@ -1207,6 +1214,81 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       writeTrack(doc, a, b, 'rotation', [d0, d1], [...r.r, ...r.r]);
       writeTrack(doc, a, b, 'scale', [d0, d1], [1, 1, 1, 1, 1, 1]);
     }
+  }
+  // ...and the gunner's carbine, which the fall keys as a rifleman drops it, is shifted clear of the launcher that now lies
+  // where it fell (round 4: 98 of its vertices stood in the launcher in `fall`, 123 in `down`, and `down` is seen in
+  // play). One shift for the three clips, in his spine's frame, the least that leaves no sample of either inside the
+  // other at any key read, no more of the carbine in his own torso than the fall had, and none of it lower than it was.
+  {
+    const deaths = root.listAnimations().filter((a) => !built.has(a.getName()));
+    const gunTris = tris.filter((t) => t.every((i) => verts[i].joint === mG.weapon && verts[i].role === 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const isLauncher = new Set<Node>([spikeB, ...legB.values(), heldB.R, heldB.L]);
+    const lIdx = verts.map((v, i) => (isLauncher.has(v.joint) ? i : -1)).filter((i) => i >= 0);
+    const toRest = invert(rig.restWorld.get(mG.weapon)!);
+    interface Key { a: (typeof deaths)[number]; t: number; pose: Pose; W0: Xf; sR: Q }
+    const keys: Key[] = [];
+    for (const a of deaths) {
+      const tr = tracksOf(a);
+      const times = [...new Set([...(tr.get(`${mG.weapon.getName()}.translation`)?.times ?? []), ...(tr.get(`${mG.weapon.getName()}.rotation`)?.times ?? [])])].sort((x, y) => x - y);
+      for (const t of times) {
+        const pose = rig.sample(tr, t);
+        keys.push({ a, t, pose, W0: rig.worldOf(mG.weapon, pose), sR: rig.worldOf(mG.spine, pose).r });
+      }
+    }
+    const stepK = Math.max(1, Math.floor(keys.length / 14));
+    const read = keys.filter((k, i) => i % stepK === 0 || i === keys.length - 1 || keys[i + 1]?.a !== k.a);
+    const lowOf = (W: Xf): number => {
+      const to = compose(W, toRest);
+      let lo = Infinity;
+      for (const q of gunSamples.get(mG.p)!) lo = Math.min(lo, apply(to, q)[1]);
+      return lo;
+    };
+    const evals = read.map((k) => {
+      const lsoup = launcherSoup(k.pose), tsoup = torsoSoup(k.pose, mG);
+      const cache = new Map<Node, Xf>();
+      const lpts = lIdx.map((i) => carry(rig, (n: Node) => rig.worldOf(n, k.pose, cache), verts[i].joint, verts[i].p));
+      const torso0 = carbineInside(tsoup, mG, k.W0), low0 = lowOf(k.W0);
+      const at = (off: V3): Xf => ({ t: add(k.W0.t, qrot(k.sR, off)), r: k.W0.r, s: k.W0.s });
+      return {
+        k, at,
+        cost: (off: V3): number => {
+          const W = at(off);
+          if (lowOf(W) < Math.min(low0, 0) - 1e-3) return Infinity;
+          if (carbineInside(tsoup, mG, W) > torso0) return Infinity;
+          let n = carbineInside(lsoup, mG, W);
+          if (n === 0) {
+            const trial: Pose = new Map(k.pose);
+            trial.set(mG.weapon, rig.localFor(mG.weapon, W, trial));
+            const gs = soupOf(trial, gunTris).soup;
+            for (const q of lpts) if (windingInside(q[0], q[1], q[2], gs)) n++;
+          }
+          return n;
+        },
+      };
+    });
+    const offs: V3[] = [];
+    for (let x = -0.4; x <= 0.4 + 1e-9; x += 0.05) for (let y = -0.3; y <= 0.4 + 1e-9; y += 0.05) for (let z = -0.4; z <= 0.4 + 1e-9; z += 0.05) offs.push([x, y, z]);
+    offs.sort((p, q) => len(p) - len(q));
+    let best = Infinity, pick: V3 = [0, 0, 0];
+    const before = evals.reduce((n, e) => Math.max(n, e.cost([0, 0, 0])), 0);
+    for (const off of offs) {
+      let worst = 0;
+      for (const e of evals) {
+        worst = Math.max(worst, e.cost(off));
+        if (worst >= best) break;
+      }
+      if (worst < best) { best = worst; pick = off; }
+      if (best === 0) break;
+    }
+    if (!Number.isFinite(best)) throw new Error(`${id}: no shift of the gunner's carbine in the death clips is admissible`);
+    for (const a of deaths) {
+      const mine = keys.filter((k) => k.a === a);
+      const local = mine.map((k) => rig.localFor(mG.weapon, { t: add(k.W0.t, qrot(k.sR, pick)), r: k.W0.r, s: k.W0.s }, k.pose));
+      writeTrack(doc, a, mG.weapon, 'translation', mine.map((k) => k.t), local.flatMap((x) => [...x.t]));
+      writeTrack(doc, a, mG.weapon, 'rotation', mine.map((k) => k.t), local.flatMap((x) => [...x.r]));
+    }
+    lines.push(`at_team death clips (${deaths.map((a) => a.getName()).join(', ')}): the gunner's carbine shifted (${pick.map((x) => Math.round(x * 1000)).join(', ')}) mm in his spine's frame, ` +
+      `${keys.length} keys; samples of it and the launcher inside each other, worst key read: ${before} before, ${best} after`);
   }
   return lines;
 }

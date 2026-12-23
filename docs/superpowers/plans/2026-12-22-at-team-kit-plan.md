@@ -457,6 +457,14 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   the glasses 20 mm ahead of their middle. Gate (f) is new: no vertex of the gunner's carbine inside his launcher,
   nor the reverse, in any held clip (round 2's `pinned` had 666). Gate (e): the export carries four role meshes and
   no other mesh node.
+- **Round 4, as built (23 Dec).** Gate (f) reads every clip, the deaths included: `fall` had 98 of the carbine's
+  vertices in the launcher and `down` 123. The gunner's carbine is shifted (50, 100, 0) mm in his spine's frame in
+  `fall`, `down` and `wreck`, one shift for the three. In `pinned` the wider carbine search holds the barrel within
+  55 degrees of straight down. A cap face of the shoulder cut keeps its neighbour's texel only within 10 L* of its
+  cap's median (a black strap texel drew a patch on the observer's left shoulder). The needles of both men's fists
+  and the observer's glove cuffs (12 faces reaching 75 mm back from the hand's centre) are dropped: the cuffs were
+  the spikes at the far end of his glasses. The gunner keeps his cuffs: the same cut takes a vertex of his right
+  wrist's seam, which gate (c) counts.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
