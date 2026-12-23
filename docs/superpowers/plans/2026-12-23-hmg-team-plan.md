@@ -51,7 +51,7 @@ not mine. **Default if unanswered: the approved design's low tripod and kneeling
    `fall` (no B3 crew team has one) and no kneel set (§6).
 6. **Atlas:** 3072 x 1024, 16.00 MiB, under the 32 MiB / 3072 px ceiling (§4).
 7. **Triangles:** at most 12,500 in the file, under the heaviest shipped rigid crew team (`manpad_team`, 13,052 [M]).
-   The estimate leaves 0.9 % of headroom, so the cuts are named in advance (§4.2).
+   The estimate left 0.9 % of headroom, so the cuts were named in advance (§4.2). As built: 11,834, and none was used.
 8. **Meshy:** **0 planned, hard cap 0.**
 9. **Reviews:** at most 4 Opus high-effort rounds; one Metal check; the lead sees pictures before it merges.
 10. **Effort:** about 7 to 9 days [E] (the design's row said 7, ceiling 10 [S]).
@@ -191,7 +191,7 @@ world; the team reads on the ring and the icon.
 | Cap faces taking a strap's colour | no new cut through the body is planned; if the proof needs one, the at_team rule applies (a cap face keeps a neighbour's texel only within 10 L* of its cap's median) | G2 |
 | A stray glTF bone-shape Icosphere | the export must hold the role meshes and nothing else | G2; the at_team gate-import fix (`315c2963d`) must be on `dev` first |
 | Gloves under the glove band | the B3 file has no `glove` role mesh [M]; whether the gate reads its hands at all is checked at build. **No `GLOVE_BAKED_TONE` row is added** | `validate:meshes`; a red glove line goes to the lead, never a new row |
-| A dark blob at play zoom | the men are tan; the gun is held at a mid tone (§4.3) | gate G8 |
+| A dark blob at play zoom | the men are tan; the gun is near black with lighter fin crests (§4.3) | gate G8 |
 | Blender 5.3 writes an ICC profile into JPEGs (GH-3007) | the atlas is written by numpy and Pillow where possible; any Blender-written JPEG is scanned for an APP2 block and reported, not stripped by hand | a build log line; `encode:meshes` owns the fix |
 
 ---
@@ -223,16 +223,16 @@ default zoom [E]; they stay 45 mm, and the long barrel and the men's postures ca
 |---|---|---|
 | Men, living | 3,469 a B3 man [M] | 2 x 3,469 = 6,938 |
 | Corpse twins | 554 a man [M] | 1,108 |
-| Gun, deployed (on the tripod) | post 633, tube 511 [M] | 1,640 |
-| Gun, carried (the same part, on the gunner's shoulder, drawn in `move` and `moveFire` only) | none: the shipped teams hide the weapon on the march | 1,640 |
+| Gun, deployed (on the tripod) | post 633, tube 511 [M] | 1,360, and the 144-triangle belt |
+| Gun, carried (the same part, on the gunner's shoulder, drawn in `move` and `moveFire` only) | none: the shipped teams hide the weapon on the march | 1,164 (no cradle, no belt) |
 | Tripod, deployed and folded | - | 500 + 500 |
 | Spare box | - | 60 |
-| **File** | 7,709 to 13,052 [M] | **about 12,400; cap 12,500** |
+| **File** | 7,709 to 13,052 [M] | **11,834 as built; cap 12,500** |
 | Atlas | 2048 x 1024, 10.67 MiB, every B3 team [M] | **3072 x 1024, 16.00 MiB**: the B3 atlas unchanged in the first 2048 px, the gun's 1024 x 1024 tile in the last third. Under the 32 MiB / 3072 px ceiling; the ratchet does not move |
 | Material, draw calls | one baked material | one baked material. Bare gun steel is the `weapon` role; the tripod, the boxes and the grips are dielectric roles (§4.3). **+0 draws, provided the new roles sample the same bake** [M, code read]: the role merge is on (`units/mesh-unit.ts:74`, `ROLE_MERGE_ENABLED`; applied at `:299-306`); its `stateKey` (`units/role-merge.ts:111-135`) holds no role, roughness or metalness; `planRoleMerge` (`:151-170`) groups parts by that key, by whether they carry an environment, and by bake; and `wood`, `gear` and `gunmetal` all carry one (`environment-classes.ts:98-100`). The gun's tile is in the team's one atlas, so it is the same bake. The build still reads `renderer.info` beside `militia_cell` as the check. **`pnpm perf:census` does not gate this team**: its roster is a fixed list (`tools/src/perf/three-units.ts`) without `hmg_team` [M]. The reading that counts is one `pnpm perf:memory` run on Metal (own port, music off), reported against `memory-budgets.ts` |
 | Joints | 38 as shipped (militia) to 63 [M] | the two men's joints as the base has them + `prop` + 5 gear bones (§6.1) |
 
-**The cap will bind.** 12,400 of 12,500 is 0.9 % of headroom on an estimate. So the cuts are fixed now, in this
+**The cap was expected to bind** (an estimate of 12,400; 11,834 as built). So the cuts were fixed in advance, in this
 order, and each is reported if used: (1) the carried copy drops the ring sight (-84); (2)
 the barrel's fins go from 14 rings to 10 on both copies (about -300 [E]); (3) the spare box on the ground goes
 (-60). The cap is not raised to let the gun in; if all three are not enough, it goes back to the manager.
@@ -255,7 +255,7 @@ an olive tripod on the same role at about L* 26: the dark blob the at_team build
    so they take dielectric roles: `wood` for the grips, and a `gear`-class role for the tripod and boxes (`charge` or
    `webbing`; `webbing` makes a `BACK_GEAR` row mandatory, so the build picks by which rows each drags in and says
    which). Both classes are metalness 0 [M].
-2. **The steel's albedo is lifted** so that it lands at a mid tone AFTER the metal factor.
+2. **The steel draws near black** (the manager's ruling, 23 Dec), with lighter steel on the fin crests.
 
 Y and L* are computed from `data/palette.json` [M]. "Shaded" is Y x (1 - 0.7), the environment-on case:
 
@@ -470,14 +470,14 @@ Set `RL_BLEND_SOURCE_ROOT`. Check `uptime` before each heavy step; one Blender j
 
 | Number | Design of 19 Nov | Proposed | Why |
 |---|---|---|---|
-| Gun | a DShK as a Meshy part, 1.6 m, 400 to 1,500 triangles, 35 credits | code-built (decided), **1,625 mm**, 34 kg class, **1,640 triangles**, 0 credits; this team's alone | sourced size |
+| Gun | a DShK as a Meshy part, 1.6 m, 400 to 1,500 triangles, 35 credits | code-built (decided), **1,625 mm**, 34 kg class, **1,360 triangles** and a 144-triangle belt, 0 credits; this team's alone | sourced size |
 | Gunner | prone or kneeling, gun at 0.6 m | **standing** at a 1.40 m bore (default: kneeling at 0.60 m) | photos 1 to 5 and 10 |
 | Loader | kneeling | kneeling at the box, on the left | photo 5; left feed [S] |
 | Men | 2 on B3 | 2 on B3, 1.70 m, from the militia bytes at `13f667ff+militia-gear` (decided) | the Meshy source is not on this Mac |
 | Arms | not stated | both rifles on the back; no exemption | photo 1; "every figure armed" |
 | On the march | weapon hidden (the crew-team habit) | **gun on the gunner's shoulder, tripod and box on the loader**; drawn twice, the idle copy hidden (decided) | the signature weapon reads while moving |
 | Clips | all, with a kneel set | 7: `idle move fire moveFire pinned down wreck` | the crew-served set |
-| Triangles | not stated | about 12,400, cap 12,500 | under `manpad_team`'s 13,052 |
+| Triangles | not stated | 11,834 as built, cap 12,500 | under `manpad_team`'s 13,052 |
 | Atlas | 2K | 3072 x 1024, 16.00 MiB | under 32 MiB / 3072 px |
 | Gun tone | "gunmetal, faded green-grey" | **as drawn** at metal 0.7: steel mean shaded L* 33 to 41, at most 15 % under 25; tripod, boxes and grips on dielectric roles; brass belt | reads on sand and on green |
 | Meshy | 35 planned, 95 ceiling for this row | **0, hard cap 0** | |
