@@ -179,6 +179,9 @@ export interface RingStyle {
   /** Arc mode: the pulse's period in seconds and its alpha floor (0..1). */
   readonly pulsePeriodS?: number;
   readonly pulseMinAlpha?: number;
+  /** GH-2846: present ONLY on the no-sight ring's style (`NO_SIGHT_RING`), and never with an arc: four gaps this wide, tiles, cut
+   *  the core and the halo where the ring crosses its frame's two diagonals. Without it the shader is byte for byte as before. */
+  readonly gapTiles?: number;
 }
 
 const DEFAULT_RING_STYLE: RingStyle = SELECTION_RING;
@@ -211,7 +214,16 @@ export interface RingCoverage<T> {
 }
 
 /**
- * The whole fragment's coverage maths (both shaders above, the plain annulus and the arc mode), written once against `Ops<T>`.
+ * GH-2846: what the four gaps leave of a fragment, 0..1: nothing within half a gap of either diagonal of the ring's frame, all of
+ * it one feather further out. The diagonals of an unturned ring are the screen's vertical and horizontal.
+ */
+export function ringGapKeepOps<T>(o: Ops<T>, px: T, pz: T, gapTiles: number): T {
+  const d = o.mul(o.min(o.abs(o.sub(px, pz)), o.abs(o.add(px, pz))), o.lit(0.70710678));
+  return o.smoothstep(o.lit(gapTiles / 2), o.lit(gapTiles / 2 + SELECTION_RING.featherTiles), d);
+}
+
+/**
+ * The whole fragment's coverage maths (the shaders below: the plain annulus, the arc mode and the gaps), written once against `Ops<T>`.
  * `style` carries plain numbers, lifted through `o.lit`. The GLSL text above is unchanged and stays pinned; this is its second
  * transcription, for the node twin and for the vitest literals.
  */
@@ -229,6 +241,8 @@ export function ringFragmentOps<T>(o: Ops<T>, style: RingStyle, i: RingFragmentI
     const breathe = o.add(o.lit(0.5), o.mul(o.lit(0.5), o.sin(o.div(o.mul(i.arc.timeSec, o.lit(6.2831853)), o.lit(style.pulsePeriodS ?? 1.6)))));
     const floor = o.lit(style.pulseMinAlpha ?? 0.5);
     am = o.mix(o.lit(1), o.mix(floor, o.lit(1), breathe), o.mul(i.arc.pulse, i.arc.pulseOn));
+  } else if (style.gapTiles !== undefined) {
+    am = ringGapKeepOps(o, i.localX, i.localZ, style.gapTiles);
   }
   const core = ringCoreAlphaOps(o, s, wHere, f);
   const haloA = ringHaloAlphaOps(o, s, f, halo);
@@ -325,6 +339,14 @@ function ringFragmentShader(style: RingStyle): string {
   const PX = glslFloat(style.minThicknessPx);
   const CORE_A = glslFloat(style.coreAlpha);
   const HALO_A = glslFloat(style.haloAlpha);
+  const half = (style.gapTiles ?? 0) / 2;
+  const gapped = half > 0;
+  const gap = gapped
+    ? `float off = min(abs(vLocal.x - vLocal.y), abs(vLocal.x + vLocal.y)) * 0.70710678;
+    float keep = smoothstep(${glslFloat(half)}, ${glslFloat(half + SELECTION_RING.featherTiles)}, off);
+    `
+    : '';
+  const KEEP = gapped ? ' * keep' : '';
   return /* glsl */ `
   uniform float uPxPerTile;
   uniform vec3 uHaloColor;
@@ -342,8 +364,8 @@ function ringFragmentShader(style: RingStyle): string {
     float w = max(${T}, ${PX} / uPxPerTile);
     float core = smoothstep(-w - ${F}, -w, s) * (1.0 - smoothstep(0.0, ${F}, s));
     float halo = smoothstep(0.0, ${F}, s) * (1.0 - smoothstep(${HALO}, ${HALO_END}, s));
-    float ca = core * ${CORE_A};
-    float ha = halo * ${HALO_A};
+    ${gap}float ca = core * ${CORE_A}${KEEP};
+    float ha = halo * ${HALO_A}${KEEP};
     float a = ca + ha * (1.0 - ca);
     if (a <= 0.0) discard;
     gl_FragColor = vec4(vColor * ca + uHaloColor * ha * (1.0 - ca), a);
@@ -366,7 +388,7 @@ export function ringOutputOps<T>(
   return { rgb: [ch(color[0], halo[0]), ch(color[1], halo[1]), ch(color[2], halo[2])], a: cov.a };
 }
 
-/** GH-943 P2 (T1): the ring material's name, shared by all three batches (selection, team, wound): what the node census names it
+/** GH-943 P2 (T1): the ring material's name, shared by all four batches (selection, team, wound, no-sight): what the node census names it
  *  and what `legacyTwinSlot` keys the ring twin on. */
 export const SELECTION_RING_MATERIAL_NAME = 'rl-selection-ring';
 

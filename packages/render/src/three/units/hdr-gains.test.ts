@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { primaryRingHex } from './group-overlays';
 import { HDR_GAINS, DUSK_RING_COMPOSITE_CEILING, muzzleGain, burstGain, streakKindGain, teamRingGain } from './hdr-gains';
 import { TEAM_RING } from './readability';
 import { BLOOM_THRESHOLD } from '../bloom-spec';
@@ -74,5 +75,9 @@ describe('the dusk team ring (GH-1403, option B)', () => {
     // GH-2846: a lifted ring is the viewer's own colour at a selected ring's alpha with the same gain.
     const own = Math.max(...[team.colors, ...Object.values(team.variants)].map((set) => luminanceOf(set.kedem)));
     expect(0.95 * own * HDR_GAINS.duskTeamRing).toBeLessThan(DUSK_RING_COMPOSITE_CEILING);
+    // So is a selected one, and the group's first unit wears its colour 45% of the way to white. The brightest is 0.78.
+    const first = [team.colors, ...Object.values(team.variants)].flatMap((set) => [set.kedem, set.hostile]).map((h) => luminanceOf(primaryRingHex(h)));
+    expect(Math.max(...first)).toBeGreaterThan(own);
+    expect(0.95 * Math.max(...first) * HDR_GAINS.duskTeamRing).toBeLessThan(DUSK_RING_COMPOSITE_CEILING);
   });
 });

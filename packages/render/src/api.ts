@@ -1003,7 +1003,7 @@ export interface Renderer {
   rangeRingPreview?: number;
   /** GH-2846 (officers S10b): whose ground ring stands out, by entity id, while a field commander is selected or hovered or
    *  one of his orders is armed. `'lifted'`: under his command, the unit's own ring at a selected ring's weight and its own
-   *  size. `'noSight'`: a gun whose target its observer cannot see, the same ring in amber. The app decides who
+   *  size. `'noSight'`: a gun whose target its observer cannot see, the same ring in amber and in four pieces. The app decides who
    *  (`officer-facts.ts`'s `commandRings`) and writes it every frame; absent or `null` draws every ring as before. Only the
    *  viewer's own units on open ground are ever marked, and never one that is selected. */
   commandRings?: ReadonlyMap<number, CommandRing> | null;

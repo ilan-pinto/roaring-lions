@@ -386,6 +386,23 @@ describe('the dusk team ring gain reaches the ring colour at dusk only (GH-1403,
     ['night (is dusk, D10)', { timeOfDay: 'night' }, 1.8],
     ['dusk, opted out (&duskring=0)', { timeOfDay: 'dusk', duskTeamRing: false }, 1],
   ];
+  // GH-2846 (the lead, 23 Dec 2026): a selected ring takes the same gain by default.
+  it.each(ROWS)('a selected ring too: %s', (_name, extra, gain) => {
+    const { r } = setUp(extra);
+    const w = r as unknown as { selectionRing: { push: (...a: unknown[]) => boolean }; updateOverlays(a: number): void };
+    let got: readonly number[] | null = null;
+    vi.spyOn(w.selectionRing, 'push').mockImplementation(((p: { color: readonly number[] }) => {
+      got ??= [...p.color];
+      return true;
+    }) as never);
+    r.selection = [0];
+    r.snapshot();
+    r.snapshot();
+    w.updateOverlays(1);
+    expect(got, 'a selected ring was drawn').not.toBeNull();
+    for (let k = 0; k < 3; k++) expect((got as unknown as number[])[k]).toBeCloseTo(own[k] * gain, 6);
+    r.dispose();
+  });
   it.each(ROWS)('%s', (_name, extra, gain) => {
     const { r } = setUp(extra);
     expect(r.debugTeamRingGain()).toBe(gain);

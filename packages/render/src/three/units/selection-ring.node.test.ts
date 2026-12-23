@@ -12,10 +12,11 @@ import { DECAL_POLYGON_OFFSET_FACTOR, DECAL_POLYGON_OFFSET_UNITS } from '../deca
 import { MATERIAL_MATHS } from '../material-maths';
 import { adoptMaterials, createTwinCache, legacyTwinSlot, NULL_P3_SLOTS } from '../node-material-adoption';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
-import { SELECTION_RING, TEAM_RING, WOUND_RING } from './readability';
+import { NO_SIGHT_RING, SELECTION_RING, TEAM_RING, WOUND_RING } from './readability';
 import {
   RING_STYLE_KEY as LEGACY_STYLE_KEY,
   ringFragmentOps,
+  ringGapKeepOps,
   ringOutputOps,
   ringPxPerTile,
   SELECTION_RING_MATERIAL_NAME,
@@ -99,6 +100,44 @@ describe('the output composition on numbers (literals)', () => {
     expect(out(1, 0.5, [1, 0, 0], [0, 0, 1]).rgb).toEqual([1, 0, 0]);
     expect(out(0, 0.5, [1, 0, 0], [0, 0, 1]).rgb).toEqual([0, 0, 0.5]);
     expect(out(0, 0.5, [1, 0, 0], [0, 0, 1]).a).toBe(0.5);
+  });
+});
+
+describe('the no-sight ring\'s four pieces, on numbers (literals; GH-2846)', () => {
+  // Thin-axis screen pixels a tile: 22.627 at zoom 1. The mortar crew's own ring is 0.45 tiles.
+  const PX = 22.627416997969522;
+  const at = (deg: number, zoom: number, r = 0.45) => {
+    const t = (deg * Math.PI) / 180;
+    const w = Math.max(0.1, 2.5 / (PX * zoom));
+    const c = ringFragmentOps(NUMBER_OPS, NO_SIGHT_RING, { localX: (r - w / 2) * Math.cos(t), localZ: (r - w / 2) * Math.sin(t), axA: r, axB: r, pxPerTile: PX * zoom });
+    return c.ca;
+  };
+  it('is solid on the frame\'s axes and open on its diagonals, which are the screen\'s up, down, left and right', () => {
+    for (const deg of [0, 90, 180, 270]) expect(at(deg, 1), `${deg}`).toBeCloseTo(0.95, 9);
+    for (const deg of [45, 135, 225, 315]) expect(at(deg, 1), `${deg}`).toBe(0);
+  });
+  it('has exactly four pieces at every zoom from 0.35 to 2.5, near half the ring or more is left, and a gap is 3 px at 0.6', () => {
+    for (const zoom of [0.35, 0.6, 1, 2.5]) {
+      let edges = 0;
+      let lit = 0;
+      for (let d = 0; d < 720; d++) {
+        const on = at(d / 2, zoom) > 0.475;
+        if (on !== at((d + 1) / 2, zoom) > 0.475) edges++;
+        if (on) lit++;
+      }
+      expect(edges, `zoom ${zoom}`).toBe(8);
+      expect(lit / 720, `zoom ${zoom}`).toBeGreaterThan(0.45);
+      expect(lit / 720, `zoom ${zoom}`).toBeLessThan(0.75);
+    }
+    // Half the drawn gap, tiles, in the thin axis' own pixels at zoom 0.6: open at 1.48 px off the diagonal, so 2.97 px across.
+    expect(ringGapKeepOps(NUMBER_OPS, 0.3 + 0.109 * Math.SQRT1_2, 0.3 - 0.109 * Math.SQRT1_2, NO_SIGHT_RING.gapTiles)).toBe(0);
+    expect(2 * 0.109 * PX * 0.6).toBeGreaterThan(2.95);
+  });
+  it('the halo is cut with the core, so no dark line closes the gap', () => {
+    const s = 1.015 / Math.SQRT2;
+    const f = (x: number, z: number) => ringFragmentOps(NUMBER_OPS, NO_SIGHT_RING, { localX: x, localZ: z, axA: 1, axB: 1, pxPerTile: 100 }).ha;
+    expect(f(1.02, 0)).toBeCloseTo(0.5, 9);
+    expect(f(s, s)).toBe(0);
   });
 });
 
@@ -215,6 +254,16 @@ describe('the twin graph', () => {
     expect(w.glsl).toContain('sin(');
   });
 
+  it('the four gaps reach the node shader, and only the no-sight style\'s', async () => {
+    const glslOf = async (style?: RingStyle) => {
+      const b = ringBatch(style);
+      b.mesh.material = await twinOf(b);
+      return (await compile(b.mesh)).glsl;
+    };
+    expect(await glslOf(NO_SIGHT_RING)).toMatch(/0\.70710678/);
+    for (const style of [undefined, TEAM_RING, WOUND_RING]) expect(await glslOf(style)).not.toMatch(/0\.70710678/);
+  });
+
   it('the output composition reaches the shader: colour * ca + halo * ha * (1 - ca), alpha ca + ha (1 - ca) multiplied into the alpha', async () => {
     const b = ringBatch();
     b.mesh.material = await twinOf(b);
@@ -287,8 +336,8 @@ describe('the twin graph', () => {
 });
 
 describe('adoption and the census', () => {
-  it('the real ring material is keyed rl-selection-ring and is the ring slot\'s legacy material, in all three styles', () => {
-    for (const style of [undefined, TEAM_RING, WOUND_RING]) {
+  it('the real ring material is keyed rl-selection-ring and is the ring slot\'s legacy material, in all four styles', () => {
+    for (const style of [undefined, TEAM_RING, WOUND_RING, NO_SIGHT_RING]) {
       const b = ringBatch(style);
       expect(b.material.name).toBe(SELECTION_RING_MATERIAL_NAME);
       expect(PORTED_MATERIAL_KEYS.has(b.material.name)).toBe(true);

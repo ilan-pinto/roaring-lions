@@ -909,6 +909,7 @@ import {
   RING_CLASS_OVERRIDE,
   SELECTED_RING_SCALE,
   TEAM_RING,
+  NO_SIGHT_RING,
   WOUND_RING,
   WOUND_RING_SCALE,
   ringClassOf,
@@ -1784,8 +1785,8 @@ export class ThreeRenderer implements Renderer {
   /** GH-1403: the gain on the TEAM ring's colour (`hdr-gains.ts`'s `teamRingGain`); 1 leaves the colour untouched. Not
    *  readonly: `debugSetTeamRingGain` is the capture tool's A/B knob. */
   private teamRingGain: number;
-  /** GH-2846: the same on a SELECTED unit's ring. 1 as shipped; the capture knob below is how the lead sees the other. */
-  private selectedRingGain = 1;
+  /** GH-2846: the same on a SELECTED unit's ring, `teamRingGain` as shipped; `debugSetSelectedRingGain` is its A/B knob. */
+  private selectedRingGain: number;
   /** The team ring's gained colour, written in place (no allocation in the overlay loop). */
   private readonly teamRingColor: [number, number, number] = [0, 0, 0];
   /**
@@ -2280,6 +2281,8 @@ export class ThreeRenderer implements Renderer {
   /** GH-707: the pulsing amber/red ring under a DOWN wounded man, with the bleed arc
    *  (`readability.ts`'s `WOUND_RING`). It replaces his team ring; same group, so `overlays` hides it. */
   private readonly woundRing: SelectionRingBatch;
+  /** GH-2846: the amber ring in four pieces under a gun its observer cannot see for (`readability.ts`'s `NO_SIGHT_RING`). */
+  private readonly noSightRing: SelectionRingBatch;
   /** The `wounded-read` debug layer: true draws today's team ring under a wounded man and no lift. A
    *  flag the overlay pass consults (the per-frame rebuild re-asserts the mesh's `visible`). */
   private woundedReadHidden = false;
@@ -3535,6 +3538,8 @@ export class ThreeRenderer implements Renderer {
     // GH-1403 (the lead, 20 Nov: option B): the team ring's dusk gain, ON at dusk unless the app opted out
     // (`&duskring=0`); exactly 1 on every other light, so the ring's colour path is today's.
     this.teamRingGain = teamRingGain(resolveTimeOfDay(opts.timeOfDay), opts.duskTeamRing !== false);
+    // GH-2846 (the lead, 23 Dec 2026): a selected ring takes the same gain, or at dusk it would be the dimmest ring on the field.
+    this.selectedRingGain = this.teamRingGain;
     this.surfaceTable = surfaceTableFor(opts.weather, opts.environmentLight !== false, this.duskRead);
     // L2 (GH-943): `low` builds no grade until the GPU-timer read spec section 3 asks for (`RenderQuality.grade`).
     this.gradeAllowed = (opts.quality ?? QUALITY_PRESETS.high).grade;
@@ -3770,11 +3775,17 @@ export class ThreeRenderer implements Renderer {
       style: WOUND_RING,
       capacity: WOUND_RING.capacity,
     });
+    this.noSightRing = new SelectionRingBatch({
+      resolveShadow: () => cachedHexToLinear(this.overlayColor(WORLD_HALO_COLOR_KEY)),
+      style: NO_SIGHT_RING,
+      capacity: NO_SIGHT_RING.capacity,
+    });
     this.selectionRingGroup.name = 'selection-ring-layer';
     // Team ring first: at the same band (0.5) a selected unit's own ring is
     // drawn over any team ring a neighbour lays across it.
     this.selectionRingGroup.add(this.teamRing.mesh);
     this.selectionRingGroup.add(this.woundRing.mesh);
+    this.selectionRingGroup.add(this.noSightRing.mesh);
     this.selectionRingGroup.add(this.selectionRing.mesh);
     // The ground's macro field (spec 3.1, G4): built once, since it depends
     // on the map's size alone. Its hue pull resolves through `overlayColor`
@@ -4918,6 +4929,7 @@ export class ThreeRenderer implements Renderer {
     this.smokeOutlined.clear();
     this.teamRing.dispose();
     this.woundRing.dispose();
+    this.noSightRing.dispose();
     this.tracerBatch.dispose();
     this.shellBatch.dispose();
     this.boltBatch.dispose();
@@ -9094,6 +9106,7 @@ export class ThreeRenderer implements Renderer {
     // The selection ring's cached grids were conformed to the old ground.
     this.selectionRing.invalidate();
     this.woundRing.invalidate();
+    this.noSightRing.invalidate();
   }
   setDecor(decor: Uint8Array): void {
     this.retained.decor = decor;
@@ -15798,7 +15811,7 @@ export class ThreeRenderer implements Renderer {
     colorHex: string = this.opts.teamColors[colorSlot(side, this.viewer)],
     arcFraction = 0,
     pulse = false,
-    /** On the colour. The team ring's dusk gain is the faint ring's, and a lifted one's (GH-2846), or dusk would draw it no brighter. */
+    /** On the colour. The dusk gain is the faint ring's, a lifted one's and a selected one's (GH-2846); the ambers take none. */
     gain = batch === this.teamRing ? this.teamRingGain : 1
   ): boolean {
     const p = this.ringScratch;
@@ -16407,7 +16420,7 @@ export class ThreeRenderer implements Renderer {
     this.teamRingGain = gain;
   }
 
-  /** GH-2846: the selected ring's gain, the A/B for the lead's dusk ruling. The same terms as `debugSetTeamRingGain`. */
+  /** GH-2846: the selected ring's gain, the capture tool's A/B knob (1 is the ring before the lead's dusk ruling). The same terms as `debugSetTeamRingGain`. */
   debugSetSelectedRingGain(gain: number): void {
     if (!Number.isFinite(gain) || gain <= 0) throw new Error(`selected ring gain must be a finite number > 0, got ${String(gain)}`);
     this.selectedRingGain = gain;
@@ -16631,6 +16644,7 @@ export class ThreeRenderer implements Renderer {
     this.selectionRing.beginFrame();
     this.teamRing.beginFrame();
     this.woundRing.beginFrame();
+    this.noSightRing.beginFrame();
     const markScale = contactScale(this.camera.zoom);
 
     const st = this.sim.state;
@@ -16800,14 +16814,16 @@ export class ThreeRenderer implements Renderer {
         if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
       }
       // GH-2846: a unit under an officer's command wears the same ring at a SELECTED ring's weight (0.95, 2.5 px) and its own
-      // 1x size, so it is told from a selected one (x1.25). It goes in the selected rings' batch, so the most it can
-      // add is that batch's one draw call when nothing is selected. Amber is
+      // 1x size, so it is told from a selected one (x1.25). A lifted one goes in the selected rings' batch, an amber one is in
+      // four pieces and has its own, so each adds at most one draw call, and only while it shows. Amber is
       // `team.neutral`, the HUD's --warn in every colour-vision set (the lead, 4 Oct 2026); the third team slot is the civilians'.
       if (!selected && inside < 0 && !woundRung) {
         const cmd = isOwnSide(side, this.viewer) ? this.commandRings?.get(i) : undefined;
         const lifted =
           cmd !== undefined &&
-          this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, cmd === 'noSight' ? this.overlayColor('team.neutral') : this.opts.teamColors[colorSlot(side, this.viewer)], 0, false, cmd === 'lifted' ? this.teamRingGain : 1);
+          (cmd === 'noSight'
+            ? this.pushSelectionRing(i, type, ix, iy, side, this.noSightRing, 1, this.overlayColor('team.neutral'))
+            : this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, 1, this.opts.teamColors[colorSlot(side, this.viewer)], 0, false, this.teamRingGain));
         if (!lifted) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
       }
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
@@ -16863,6 +16879,7 @@ export class ThreeRenderer implements Renderer {
     this.selectionRing.endFrame(this.camera.zoom);
     this.teamRing.endFrame(this.camera.zoom);
     this.woundRing.endFrame(this.camera.zoom);
+    this.noSightRing.endFrame(this.camera.zoom);
     // The pulse reads the SIM clock (a paused game holds it), and reduced motion holds a steady ring.
     this.woundRing.setClock(presentationSimMs(this.sim.tickCount, alpha) / 1000, this.opts.reducedMotion?.() !== true);
 

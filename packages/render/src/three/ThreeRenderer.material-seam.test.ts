@@ -151,6 +151,7 @@ interface Private {
   selectionRing: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
   teamRing: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
   woundRing: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
+  noSightRing: { mesh: THREE.Mesh; material: THREE.ShaderMaterial };
   decorSet: { parts: Map<string, { role: string; geometry: THREE.BufferGeometry }[]> };
 }
 
@@ -203,7 +204,7 @@ function build(size: number, gpu: RendererOptions['gpu'], hutTiles?: number[]): 
   return { r, priv, sim };
 }
 
-const rings = (priv: Private): Array<{ mesh: THREE.Mesh; material: THREE.ShaderMaterial }> => [priv.selectionRing, priv.teamRing, priv.woundRing];
+const rings = (priv: Private): Array<{ mesh: THREE.Mesh; material: THREE.ShaderMaterial }> => [priv.selectionRing, priv.teamRing, priv.woundRing, priv.noSightRing];
 
 beforeEach(() => {
   seam.kit = null;
@@ -259,8 +260,8 @@ describe('a node boot adopts before the first census', { timeout: 15_000 }, () =
       expect((ring.mesh.material as THREE.Material).name).toBe('stub-twin-ring');
       expect(ring.mesh.visible).toBe(true);
     }
-    // One twin per legacy object: three batches, three ring materials.
-    expect(kit.calls.ring).toBe(3);
+    // One twin per legacy object: four batches, four ring materials.
+    expect(kit.calls.ring).toBe(4);
     r.dispose();
   });
 

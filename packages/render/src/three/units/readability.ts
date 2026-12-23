@@ -107,6 +107,23 @@ export const WOUND_RING = {
   capacity: 64,
 } as const;
 
+/**
+ * GH-2846 (the lead, 23 Dec 2026): the amber ring under a gun its observer cannot see for, broken into four pieces. The SHAPE is
+ * what tells it from a wounded man's amber ring for a colour-blind player (the two ambers are 5 to 8 apart, the project's bar is
+ * 25). A selected ring's weight, with four straight-sided gaps `gapTiles` wide: at the top, bottom, left and right of the screen
+ * under a gun crew, and off the hull's corners under a launcher, whose ring turns with it. The
+ * gap has no pixel floor on purpose: it is 3 px on the thin axis at zoom 0.6, and a floor there ate a crew's ring down to four
+ * specks at 0.35. Its own `SelectionRingBatch`: +1 draw call while such a ring shows.
+ */
+export const NO_SIGHT_RING = {
+  thicknessTiles: SELECTION_RING.thicknessTiles,
+  minThicknessPx: SELECTION_RING.minThicknessPx,
+  coreAlpha: SELECTION_RING.coreAlpha,
+  haloAlpha: SELECTION_RING.haloAlpha,
+  gapTiles: 0.22,
+  capacity: 64,
+} as const;
+
 /** The wounded ring's radius, times the type's own ring (`wounded_*` 0.45 tile). */
 export const WOUND_RING_SCALE = 1.15;
 

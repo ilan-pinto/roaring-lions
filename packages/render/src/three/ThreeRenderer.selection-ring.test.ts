@@ -90,6 +90,7 @@ interface Priv {
   overlayBatch: OverlayBatch;
   selectionRing: SelectionRingBatch;
   teamRing: SelectionRingBatch;
+  noSightRing: SelectionRingBatch;
   isVisible(x: number, y: number): boolean;
   selectionRingGroup: THREE.Group;
   updateOverlays(alpha: number): void;
@@ -316,7 +317,14 @@ describe('command rings (GH-2846)', () => {
       team.push({ key: key ?? -1 });
       return real(p, sampleY, key);
     });
-    return { ...w, teamKeys: () => team.map((t) => t.key), frame: () => { team.length = 0; w.draw(); } };
+    const amber: { key: number; p: RingPlacement }[] = [];
+    const na = w.priv.noSightRing;
+    const push = na.push.bind(na);
+    vi.spyOn(na, 'push').mockImplementation((p, sampleY, key) => {
+      amber.push({ key: key ?? -1, p: { ...p, color: [...p.color] } });
+      return push(p, sampleY, key);
+    });
+    return { ...w, amber, teamKeys: () => team.map((t) => t.key), frame: () => { team.length = 0; amber.length = 0; w.draw(); } };
   };
   it('a lifted unit draws at selected weight in team colour, at its own 1x size, in place of its faint ring', () => {
     const w = withTeam();
@@ -333,8 +341,34 @@ describe('command rings (GH-2846)', () => {
     const w = withTeam();
     w.renderer.commandRings = new Map([[w.b, 'noSight']]);
     w.frame();
-    expect(w.keys).toEqual([w.b]);
-    expect(w.pushed[0].color).toEqual(cachedHexToLinear(AMBER));
+    expect(w.amber.map((r) => r.key)).toEqual([w.b]);
+    expect(w.amber[0].p.color).toEqual(cachedHexToLinear(AMBER));
+    expect(w.amber[0].p.radiusTiles).toBe(SELECTION_RING.radiusTiles[ringClassOf(w.sim.unitTypes[w.rifles])]);
+    // In place of his faint ring, never as well as it, and never the whole ring too.
+    expect([w.keys, w.teamKeys()]).toEqual([[], [w.a, w.tank]]);
+  });
+  it('the amber ring is in four pieces, in a batch of its own that is drawn only while one shows', () => {
+    const w = withTeam();
+    const { mesh, material } = w.priv.noSightRing;
+    expect(mesh.parent).toBe(w.priv.selectionRingGroup);
+    expect(material.fragmentShader).toContain('* keep');
+    w.renderer.selection = [w.a];
+    w.renderer.commandRings = new Map([[w.tank, 'lifted']]);
+    w.frame();
+    expect([w.amber.length, mesh.visible, w.priv.selectionRing.mesh.visible]).toEqual([0, false, true]);
+    w.renderer.selection = [];
+    w.renderer.commandRings = new Map([[w.b, 'noSight']]);
+    w.frame();
+    expect([w.amber.length, mesh.visible, w.priv.selectionRing.mesh.visible]).toEqual([1, true, false]);
+    w.renderer.commandRings = null;
+    w.frame();
+    expect(mesh.visible).toBe(false);
+  });
+  it('the ground changing under it rebuilds the amber ring too', () => {
+    const w = withTeam();
+    const forget = vi.spyOn(w.priv.noSightRing, 'invalidate');
+    w.priv.refreshSurface();
+    expect(forget).toHaveBeenCalled();
   });
   it('at dusk a lifted ring takes the faint ring\'s own gain, so it still rises above it; the amber does not', () => {
     const w = withTeam();
@@ -342,21 +376,22 @@ describe('command rings (GH-2846)', () => {
     w.renderer.commandRings = new Map([[w.a, 'lifted'], [w.b, 'noSight']]);
     w.frame();
     expect([...w.pushed[0].color]).toEqual(cachedHexToLinear(TEAM[0]).map((v) => v * 1.8));
-    expect(w.pushed[1].color).toEqual(cachedHexToLinear(AMBER));
-    // A selected ring is as it was.
+    expect(w.amber[0].p.color).toEqual(cachedHexToLinear(AMBER));
+    // A selected ring has its own gain.
     w.renderer.commandRings = null;
     w.renderer.selection = [w.a];
     w.frame();
     expect(w.pushed[0].color).toEqual(cachedHexToLinear(TEAM[0]));
   });
-  it('the selected ring\'s dusk gain is a capture knob, 1 as shipped, and moves no other ring', () => {
+  it('the selected ring\'s gain is 1 by day, has a capture knob of its own, and moves no other ring', () => {
     const w = withTeam();
     expect(() => w.renderer.debugSetSelectedRingGain(0)).toThrow('finite number > 0');
     w.renderer.debugSetSelectedRingGain(1.8);
     w.renderer.selection = [w.a];
     w.renderer.commandRings = new Map([[w.b, 'noSight']]);
     w.frame();
-    expect(w.pushed.map((p) => [...p.color])).toEqual([cachedHexToLinear(TEAM[0]).map((v) => v * 1.8), [...cachedHexToLinear(AMBER)]]);
+    expect(w.pushed.map((p) => [...p.color])).toEqual([cachedHexToLinear(TEAM[0]).map((v) => v * 1.8)]);
+    expect(w.amber.map((r) => r.p.color)).toEqual([cachedHexToLinear(AMBER)]);
   });
   it('a selected unit keeps its selected ring, one in a building gets none, and nobody is lifted without an officer', () => {
     const w = withTeam();

@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { DECAL_POLYGON_OFFSET_FACTOR, DECAL_POLYGON_OFFSET_UNITS, glslFloat, writeDecalGrid, writeDecalOffsets } from '../decal-pool';
 import { MARK_EPSILON } from '../terrain/shared';
 import { TILE_H, TILE_W } from '../../project';
-import { SELECTION_RING, TEAM_RING } from './readability';
+import { SELECTION_RING, NO_SIGHT_RING, TEAM_RING, WOUND_RING } from './readability';
 import { SELECTION_RING_RENDER_ORDER } from './render-order';
 import { tileRadiusToEllipsePx } from './overlays';
 import {
@@ -510,6 +510,18 @@ describe('createSelectionRingMaterial', () => {
     // The team ring must stay quieter than a selection, or it reads as one.
     expect(TEAM_RING.coreAlpha).toBeLessThan(SELECTION_RING.coreAlpha);
     expect(TEAM_RING.minThicknessPx).toBeLessThan(SELECTION_RING.minThicknessPx);
+  });
+
+  it('the no-sight ring is the selected ring with four gaps cut in core and halo, and no other ring carries them (GH-2846)', () => {
+    const gapped = createSelectionRingMaterial(SHADOW, NO_SIGHT_RING).fragmentShader;
+    const cut =
+      'float off = min(abs(vLocal.x - vLocal.y), abs(vLocal.x + vLocal.y)) * 0.70710678;\n' +
+      '    float keep = smoothstep(0.110000, 0.125000, off);\n    ';
+    expect(gapped).toContain(cut);
+    expect(gapped).toContain('float ca = core * 0.950000 * keep;');
+    expect(gapped).toContain('float ha = halo * 0.500000 * keep;');
+    expect(gapped.replace(cut, '').replaceAll(' * keep', '')).toBe(createSelectionRingMaterial(SHADOW).fragmentShader);
+    for (const style of [undefined, TEAM_RING, WOUND_RING]) expect(createSelectionRingMaterial(SHADOW, style).fragmentShader).not.toMatch(/keep/);
   });
 });
 
