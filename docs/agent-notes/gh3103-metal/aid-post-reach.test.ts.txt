@@ -1,0 +1,27 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import type { Fx } from './fixed';
+import { Sim, type UnitTypeJson } from './sim';
+const S = JSON.parse(readFileSync(new URL('../../../data/structures.json', import.meta.url), 'utf8'));
+const all = S.structures ?? S.types ?? S;
+const U = (id: string): UnitTypeJson => JSON.parse(readFileSync(new URL('../../../' + {'inf_medic_squad': 'data/units/kdf/inf_medic_squad.json', 'wounded_kdf': 'data/units/kdf/wounded_kdf.json'}[id as 'wounded_kdf'], import.meta.url), 'utf8'));
+it('reach', () => {
+  const rows: string[] = [];
+  for (const [id, r] of [['kdf_aid_post', 0], ['kdf_aid_post', 1.5], ['kdf_aid_post', 2]] as const) {
+    let ok = 0, n = 0; const bad: string[] = [];
+    for (let a = 0; a < 32; a++) {
+      const sim = new Sim({ width: 40, height: 40, seed: 7, capacity: 48 });
+      const med = sim.addUnitType(U('inf_medic_squad')), w = sim.addUnitType(U('wounded_kdf'));
+      const t = structuredClone(all[id]); if (r) t.aid.admit_radius = r;
+      const tiles: number[] = []; for (let j = 0; j < 3; j++) for (let i = 0; i < 2; i++) tiles.push((19 + j) * 40 + 19 + i);
+      const s = sim.addStructure(sim.addStructureType(t), tiles, { owner: 0 });
+      const th = (a * Math.PI) / 16, x = 20 + 7 * Math.cos(th), y = 20.5 + 7 * Math.sin(th);
+      const m = sim.spawn(med, 0, (Math.round((x) * 65536) as Fx), (Math.round((y) * 65536) as Fx)), v = sim.spawn(w, 0, (Math.round((x + 0.6) * 65536) as Fx), (Math.round((y) * 65536) as Fx));
+      sim.queueCommand({ kind: 'rescue', ids: [m], target: v } as never);
+      let adm = -1; for (let k = 0; k < 2400 && adm < 0; k++) for (const e of sim.tick()) if (e.kind === 'woundAdmitted') adm = e.tick;
+      n++; if (adm >= 0) ok++; else bad.push(`${Math.round(a * 11.25)}deg stopped at ${(sim.state.posX[m] / 65536).toFixed(2)},${(sim.state.posY[m] / 65536).toFixed(2)} alive ${sim.state.alive[v]} med ${sim.state.medState[m]} s${s}`);
+    }
+    rows.push(`${id} radius ${r || 'as shipped'}: admitted ${ok}/${n}`, ...bad.map((b) => '   ' + b));
+  }
+  expect(rows.join('\n')).toBe('');
+});
