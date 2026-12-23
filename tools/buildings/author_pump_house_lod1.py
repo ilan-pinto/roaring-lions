@@ -68,8 +68,9 @@ def shape():
     s.paint[riser + 1] = (riser + 2, 1.0)
     s.box(-0.19, -0.05, -2.02, y0, 2.41, 2.55)
     s.box(x1, 1.97, -0.55, 0.63, 0.0, 0.22, skip=("z-", "x-"))
-    # the tank reaches the full mesh's -y bound
-    s.box(cx - 0.07, cx + 0.07, -2.80, cy - r, 0.9, 1.1, skip=())
+    # the tank reaches the full mesh's -y bound: one plate. `cy - r` is -2.80, so a box here has no depth and its
+    # other five faces are dropped by the build, which the face count refuses.
+    s.box(cx - 0.07, cx + 0.07, -2.80, cy - r, 0.9, 1.1, skip=("x-", "x+", "y+", "z-", "z+"))
     return s
 
 
