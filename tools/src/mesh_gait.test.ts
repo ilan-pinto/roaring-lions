@@ -3266,7 +3266,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *                   pouches f0 -101.6 (-93.1), f2 -69.2 (-48.4); carriers
  *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0): all gone, fall and wreck.
  *
- * Every one, 10 in all (GH-2883; counted from the table: yahalom 2, demo 2, sarim 6; inf_squad's 15 were deleted), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
+ * Every one, 4 in all (counted from the table: yahalom 2, demo 2; inf_squad's 15 went with GH-2883, sarim's 6 sling lines with GH-2961), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
  * at 1 mm: it fails if the piece sinks deeper than its line, if it rises more
  * than 1 mm (shrink the line to the new reading), and if it is out of the
  * ground ("delete its line"). Anything with no line must read at or above
@@ -3392,9 +3392,8 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
       'demo_b_root kit:carrier': -8.7,
     },
   },
-  // GH-2690, read on this commit's bytes: the only gear mesh is the SLING, which rides the rifle on the weapon bone and so takes the
-  // rifle's own dip (GH-2680's `WEAPON_UNDER` reads the rifle at -145.6 / -153.5 / -128.7 in `fall` and -310.5 / -312.2 / -312.1 in
-  // `fallAlt`). Debt, not design: the day the fall clip keeps the rifle off the ground, these lines go with GH-2680's.
+  // sarim_rifles had six lines here (GH-2690): its SLING rides the rifle on the weapon bone and took the rifle's own dip. The rifle
+  // now leaves his hands and lies on the ground (GH-2961, `pnpm rest:meshes`), so rifle and sling read at or above it.
   // GH-2883 (the lead, ruling A): inf_squad dies FORWARD only (the Sarim capture's `fallAlt` as `fall`, its last frame as `wreck`), so
   // its radio pack, panel, both whips, the pouches, the carriers, throat and yoke all read ABOVE the ground in `fall` and `wreck`:
   // the 15 lines that stood here (fall -408.0 whip_long ... wreck -48.4 f2 pouch) are deleted, none left. The rifle's burial is
@@ -3735,14 +3734,14 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
  *   inf_grenadier  rifle -186..-286 (fall and wreck), about half the rifle under
  *   mortar_team    the three riflemen -256..-286 (fall and wreck); the tube (`prop`) +1.0
- *   sarim_rifles   a mid-fall dip only: -129..-154 (fall), -311..-312 (fallAlt); the
- *                  corpses +47..+78
+ *   sarim_rifles   was a mid-fall dip, -129..-154 (fall), -311..-312 (fallAlt); none since
+ *                  GH-2961, when a dead man began to let go of it (inf_squad's 40 likewise)
  *   sniper_team    `snp_a_death_root`'s rifle 0.0: it rests ON the ground, no line. The
  *                  reading is exactly 0 on purpose (the death twin is authored lying on
  *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
  *   `down`         clear everywhere (a standing fallback in the fall files)
  *
- * Every one under, 92 in all (GH-2883; counted from the table: 91 before, inf_squad's 39 lines become 40), ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * Every one under, 46 in all (counted from the table; 92 until GH-2961 took inf_squad's 40 and sarim_rifles' 6), ships as debt in `WEAPON_UNDER`, a two-sided pin at
  * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
  * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
  * line"); a line nobody reads fails too. Anything with no line must read at or above
@@ -4089,8 +4088,8 @@ const WEAPON_TOP_ABOVE: RestDebt = {
     },
   },
 };
-const WEAPON_REST_FLOATING: RestDebt = {
-};
+/** Empty since GH-2961: sarim_rifles' twelve lines were the whole table. */
+const WEAPON_REST_FLOATING: RestDebt = {};
 const BODY_FLOATING: RestDebt = {
   'demo_squad.glb': {
     fall: {

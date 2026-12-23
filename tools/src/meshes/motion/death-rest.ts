@@ -4,9 +4,10 @@
  * 1. THE MAN is raised or lowered on his root so that his lowest piece just touches the ground (`solveLift`). While he
  *    stands on his own feet he is left alone; from the collapse on, the correction is the smoothest curve that never lets
  *    a piece under the ground, so he does not bounce.
- * 2. THE RIFLE leaves his hands when he collapses (`releaseTime`), falls under gravity from the speed it was carried at,
- *    and lies on its side beside him, on the facet its own weight settles it on (`settle`). Where it lies is the nearest
- *    place to his firing hand where it never crosses him, on the way down or at rest (`chooseLie`).
+ * 2. THE RIFLE leaves his hands as he collapses (`RELEASE_WINDOW`), falls under gravity from the speed it was carried at,
+ *    and lies on its side beside him, on the facet its own weight settles it on (`settle`). When he lets
+ *    go and where it lies are searched together for the cheapest pair (near his hand, a small push, a small turn) in which
+ *    it never crosses any man, on the way down or at rest (`restDeaths`).
  *
  * Nothing before `KEEP_S` moves: the ragdoll starts from this clip at 0.20 s (`HANDOFF_MS`, `ragdoll-rig.ts`), and it is
  * not this pass's to change.
