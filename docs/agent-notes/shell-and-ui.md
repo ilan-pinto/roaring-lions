@@ -953,3 +953,27 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
 **HELD OFF (the lead, 12 Dec 2026, "Hold the cut"): `WEB_DEMO_OPEN` in `shell/demo-cut.ts` is `false`, so the deployed browser game plays the whole game, as v0.136.0 did, and nothing below reaches players.** `main.ts` turns the cut on through that one constant (`setWebDemo(WEB_DEMO_OPEN && isWebDemoHost(...))`); flipping it to `true` brings the six-mission cut back, with a release-notes line for it (the old one was removed with the hold). `shell/web-demo.test.ts` pins the off state on the deployed host and the on state through `setWebDemo(true)`.
 
 The deployed web game plays the tutorial, First Light and Beit Sahwan I to IV (`WEB_DEMO_MISSIONS`, which `shell/web-demo.test.ts` pins to those six ids as literals, every one a mission on disk); `tools/desktop/demo.json`'s `missions` is null, pinned by the same test, so the desktop ships the whole game (GH-2079). The desktop build, `pnpm dev`, CI and every test play everything. The cut is switched at RUNTIME by `setWebDemo(isWebDemoHost(...))` in `main.ts`, before anything asks for the world, and `isWebDemoHost` is `feedbackSends`' rule (production build, not a local host) minus the desktop page. **CI never sees the cut**: `ui:routes` and the golden gate run on `localhost`, so the gate is proved by `shell/web-demo.test.ts` with an injected host, not by a browser walk. A route outside the cut mounts `ui/demo-gate.ts` (the "why" and the full-game row) in the browser demo; the desktop demo's baked cut keeps its silent leave (GH-1418). `FULL_GAME_URL` is null until a store page exists, and the screen draws no link while it is null. Known gaps: `/replay` of a mission file outside the cut is not gated (watch-only, and a file comes from the full game).
+
+## The `?fresh` landing asks on a player's host
+
+`shell/new-campaign.ts`'s `freshLanding` runs once at boot, before the router exists. Off a player's host (`playerHost`
+false: `pnpm dev`, tests, CI, every harness, `vite preview`) it is the silent form: the purge on any landing that is
+not a mission, and nothing on the way into one, where `fresh` stays on the address and means "run this one against an
+empty ledger".
+
+On a player's host (the deployed site or the desktop build) the flag changes nothing unasked:
+
+- With any of the three things a new campaign removes stored, it puts the menu's own "Start the campaign over?"
+  question (`askNewCampaign`) and purges only on a yes, on the way into a mission too. "Stored" is the ledger key or
+  the tutorial flag as stored, a per-campaign pay record in the account, or an account whose text is not JSON.
+- After a no, boot stops and the page loads again without the flag (`withoutFresh`), so accounts and the store are
+  chosen as they would have been with no flag.
+- With nothing stored it neither asks nor purges, so no stored byte changes (the silent purge writes a stored
+  account back as this build reads it).
+- The flag never stays on a player's address (`freshStays`), a mission's included: every mission there runs on the
+  store.
+- A boot that asked sends no `boot` telemetry time: the wait is the player's.
+
+The question is awaited before `new Router`, so no listener can navigate under it; do not move it below the router
+without closing it from there (`closeOpenDialog`). To see it locally the page must read as a player's host: a
+production build served under a host name that is not this machine's (tools and CI never do this).
