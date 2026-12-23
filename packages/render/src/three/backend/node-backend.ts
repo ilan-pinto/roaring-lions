@@ -365,6 +365,9 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
       runCensus(scene);
       await renderer.compileAsync(scene, camera);
     },
+    async compileObject(object, scene, camera) {
+      await renderer.compileAsync(object, camera, scene);
+    },
     render(scene, camera) {
       passes.beginFrame();
       reassertCensusHides(censusHides, scene);

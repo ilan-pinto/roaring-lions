@@ -11,11 +11,14 @@ import {
   bloodTones,
   bloodifyEntity,
   patchBloodFragment,
+  warmBloodBody,
   patchBloodVertex,
 } from './blood';
 
 import { BLOOD_SEGMENT, UNIT_HOOK_SEGMENTS, UNIT_SEGMENTS_WITHOUT_NODE_TERM } from '../material-names';
 import { PROGRAM_KEY } from './blood';
+import { ProgramWarmer } from './program-warm';
+import { BLOOD_RECORD_KEY } from './blood-maths';
 import { PORTED_MATERIAL_KEYS } from '../backend/unported';
 
 describe('the node census (GH-3103)', () => {
@@ -173,5 +176,68 @@ describe('the renderer wires the rescue signal to the sim event (GH-3103)', () =
     expect(src.match(/bloodTones\(\s*this\.bloodRampHex\(\)/g)).toHaveLength(2);
     expect(src).toContain("fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh')");
     expect(src).toContain("dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry')");
+  });
+});
+
+describe('the first pool compiles nothing (GH-3103): the blood programs are warmed when a type is first cloned', () => {
+  /** A renderer that records, per `compile`, the material program keys the compiled subtree carries at that moment. */
+  function recorder() {
+    const seen: { camera: string; keys: string[]; blood: number }[] = [];
+    let target: unknown = null;
+    const r = {
+      shadowMap: { type: THREE.PCFShadowMap },
+      info: { programs: [] as { id: number }[] },
+      compile(root: THREE.Object3D, camera: THREE.Camera): void {
+        const keys: string[] = [];
+        let blood = 0;
+        root.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+          if (m === undefined) return;
+          keys.push(m.customProgramCacheKey());
+          if ((m.userData as Record<string, unknown>)[BLOOD_RECORD_KEY] !== undefined) blood++;
+        });
+        seen.push({ camera: camera.type, keys, blood });
+      },
+      getRenderTarget: () => target,
+      setRenderTarget: (t: unknown) => {
+        target = t;
+      },
+    };
+    return { r: r as unknown as THREE.WebGLRenderer, seen };
+  }
+  const tones = bloodTones({ fresh: '#8E1210', mid: '#6A1511', dry: '#4A2012' });
+
+  it('compiles the figure CUT for blood (the program a dying man draws with), keeps the cut materials, and warms a key once', () => {
+    const { r, seen } = recorder();
+    const warmer = new ProgramWarmer(r);
+    const probe = figure();
+    addBloodParts(probe);
+    warmBloodBody(warmer, 'blood:test', probe, new THREE.PerspectiveCamera(), new THREE.Scene(), tones);
+    // The plain figure first, then the figure with blood clones: the SECOND compile is the one that holds the program.
+    expect(seen[0].blood).toBe(0);
+    expect(seen.some((c) => c.blood > 0 && c.keys.some((k) => k.endsWith(`|${PROGRAM_KEY}`)))).toBe(true);
+    const before = seen.length;
+    warmBloodBody(warmer, 'blood:test', probe, new THREE.PerspectiveCamera(), new THREE.Scene(), tones);
+    expect(seen.length, 'a second warm of the same key compiles nothing').toBe(before);
+    warmer.dispose();
+  });
+
+  it('a template with no bleeding part (no rig) warms nothing', () => {
+    const { r, seen } = recorder();
+    const probe = new THREE.Group();
+    probe.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    expect(warmBloodBody(new ProgramWarmer(r), 'blood:none', probe, new THREE.PerspectiveCamera(), new THREE.Scene(), tones)).toBe(0);
+    expect(seen).toHaveLength(0);
+  });
+
+  const src = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
+  it('the renderer warms at a type\'s first clone, only with Blood on and only for a type that may bleed, and the spatter with it', () => {
+    expect(src).toContain('if (this.bloodOn) this.warmBloodForType(type.id, st.side[i], variants);');
+    const at = src.indexOf('private warmBloodForType(');
+    const body = src.slice(at, at + 2600);
+    expect(body).toContain('!this.bloodFor(typeId, side)');
+    expect(body).toContain("this.programWarmer.warm('blood:spatter'");
+    expect(body).toContain('warmBloodBody(');
+    expect(body).toContain('compileObject?.(');
   });
 });

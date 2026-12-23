@@ -232,6 +232,8 @@ export interface RenderBackend {
   softDepthOn?(quality: PostQuality): boolean;
   /** Compiles every program the scene needs now (`compileAsync`), so the first photographed frame is not a cold one. */
   prepare(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
+  /** GH-3103: compiles the pipelines ONE object needs (`compileAsync(object, camera, scene)`), so a later first draw of it is not a cold one. Absent: nothing to warm with. */
+  compileObject?(object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
   /** Draws one frame. Synchronous, like `WebGLRenderer.render`; never installs an animation loop of its own. */
   render(scene: THREE.Scene, camera: THREE.Camera): void;
   /**

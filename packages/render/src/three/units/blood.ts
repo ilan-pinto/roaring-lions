@@ -19,6 +19,8 @@ import * as THREE from 'three';
 import { hexToLinear } from '../terrain/shared';
 import { FX_RENDER_ORDER } from './render-order';
 import { recordLegacyBase } from '../twin-identity';
+import { instantiateMeshUnit, type MeshUnitTemplate } from './mesh-unit';
+import type { ProgramWarmer } from './program-warm';
 import { BLOOD_MAX_FIGURES, BLOOD_PART_ATTRIBUTE, BLOOD_RECORD_KEY, BLOOD_STAIN_ROUGHNESS, bloodNow } from './blood-maths';
 
 export { BLOOD_MAX_FIGURES, BLOOD_PART_ATTRIBUTE, BLOOD_RECORD_KEY };
@@ -388,6 +390,41 @@ export function bloodifyEntity(root: THREE.Object3D, rig: BloodRig, seed: number
     any = true;
   });
   return any;
+}
+
+/** A throwaway figure of `template` (a clone, never in the scene, no entity id: a civilian, who has none to tint by, never bleeds) for `warmBloodBody` or the node warm. */
+export function bloodProbeFigure(template: MeshUnitTemplate, typeId: string): THREE.Object3D {
+  return instantiateMeshUnit(template, typeId).root;
+}
+
+/**
+ * GH-3103: the programs the FIRST bleeding body and the FIRST spatter of a mission would otherwise compile inside the frame that
+ * draws them (a ~13 ms hitch on Metal: the stained body's program, and the spatter's unlit one). Legacy path: a throwaway figure
+ * of the template (`probe`, never in the scene) is cut for blood the way a dying man is, and compiled through the warmer, which
+ * keeps the cut materials so their programs are not released. The program key is the source material's key plus `PROGRAM_KEY`,
+ * so ONE warm serves every man of that template. Returns the number of programs compiled (0 for a key already warmed).
+ */
+export function warmBloodBody(
+  warmer: ProgramWarmer,
+  key: string,
+  probe: THREE.Object3D,
+  camera: THREE.Camera,
+  scene: THREE.Scene,
+  tones: BloodTones
+): number {
+  const rig = bloodRigOfRoot(probe);
+  if (rig === null) return 0;
+  return warmer.warm(key, probe, camera, scene, [
+    (subtree) => {
+      bloodifyEntity(subtree, rig, 0, false, 0, tones);
+      subtree.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (m === undefined) return;
+        for (const one of Array.isArray(m) ? m : [m]) if ((one.userData as Record<string, unknown>)[BLOOD_RECORD_KEY] !== undefined) warmer.keep(one);
+      });
+      return () => undefined;
+    },
+  ]);
 }
 
 /** The world position (scene units) of each figure's torso bone under a (posed) entity root: where the body LIES. Null for a figure whose bone is gone. */
