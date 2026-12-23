@@ -4,17 +4,19 @@
  * 1. THE MAN is raised or lowered on his root so that his lowest piece just touches the ground (`solveLift`). While he
  *    stands on his own feet he is left alone; from the collapse on, the correction is the smoothest curve that never lets
  *    a piece under the ground, so he does not bounce.
- * 2. THE RIFLE leaves his hands as he collapses (`RELEASE_WINDOW`), falls under gravity from the speed it was carried at,
- *    and lies on its side beside him, on the facet its own weight settles it on (`settle`). When he lets
- *    go and where it lies are searched together for the cheapest pair (near his hand, a small push, a small turn) in which
- *    it never crosses any man, on the way down or at rest (`restDeaths`).
+ * 2. THE RIFLE leaves his hands as he collapses (`RELEASE_WINDOW`), falls freely (`drop`: gravity down, one steady speed
+ *    along the ground, then friction), and lies on its side beside him, on the facet its own weight settles it on
+ *    (`settle`). When he lets go and where it lies are searched together for the cheapest pair in which it never crosses any
+ *    man, on the way down or at rest (`restDeaths`). Dear are: a jolt at the moment he lets go (a hand going slack gives
+ *    none; one that is still swinging the rifle up makes it a throw), a long flight, a lie far from his own hand or near
+ *    another man's, a lie that shows the open side of a rifle cut from a sculpt, and a lie that copies the man before him.
  *
  * Nothing before `KEEP_S` moves: the ragdoll starts from this clip at 0.20 s (`HANDOFF_MS`, `ragdoll-rig.ts`), and it is
  * not this pass's to change.
  */
 import type { Animation, Document } from '@gltf-transform/core';
 import { crossings, lowest, PosedMesh, type Piece } from './posed-mesh';
-import { add, apply, cross, dot, invert, len, lerp3, norm, qaxis, qfromTo, qmul, qrot, qslerp, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
+import { add, apply, cross, dot, invert, len, norm, qaxis, qconj, qfromTo, qmul, qrot, qslerp, scale, sub, type Q, type V3, type Xf } from './math';
 import { clipRange, denseTimes, Rig, tracksOf, type Pose, type Track } from './rig';
 import { writeTrack } from './edit';
 
@@ -47,6 +49,14 @@ const GRAVITY = 9.81;
 const TOUCH_M = 0.0004;
 /** And this much more while it still turns: between two keys a turning corner cuts below the arc it is keyed on (m). */
 const TURNING_M = 0.0015;
+/** What the ground takes off a sliding rifle's speed, as a share of gravity: steel and wood on packed earth. */
+const FRICTION = 0.6;
+/** The vertical speed a rifle may leave his hands with (m/s): faster than this upward is a throw, and the jolt is charged. */
+const LEAVES_AT: readonly [number, number] = [-6, 0.8];
+/** The rifle's own body, against scraps of cloth that came with it from the sculpt: within this of its long line (m). */
+const BARREL_M = 0.06;
+/** Two rifles whose muzzles point within this of each other look like one rifle printed twice (degrees). */
+const ALIKE_DEG = 30;
 /** Room kept between the lying rifle's outline and anything of a man lower than it (m). */
 const LIE_ROOM_M = 0.02;
 
@@ -154,8 +164,13 @@ export interface RestedFigure {
   readonly handGapMm: number;
   readonly slideM: number;
   readonly tiltDeg: number;
-  /** The change of speed along the ground his hands and the ground give it, m/s. */
-  readonly pushMs: number;
+  /** The jolt at the moment he lets go: the rifle's speed just after against just before, m/s and degrees a second. */
+  readonly joltMs: number;
+  readonly joltDegS: number;
+  /** The nearest any OTHER man's hand lies to it, mm. */
+  readonly otherGapMm: number;
+  /** The share of the rifle, seen from above, that is the inside of an open sculpt. */
+  readonly openShare: number;
   readonly tried: number;
 }
 
@@ -165,6 +180,8 @@ interface Go {
   readonly w0: Xf;
   readonly c0: V3;
   readonly v0: V3;
+  /** Its turning there, a rotation vector in radians a second. */
+  readonly spin: V3;
 }
 interface Lie {
   readonly rot: Q;
@@ -172,7 +189,10 @@ interface Lie {
   readonly tilt: number;
   readonly cost: number;
   readonly go: Go;
-  readonly push: number;
+  readonly joltMs: number;
+  readonly joltDegS: number;
+  readonly openShare: number;
+  readonly muzzle: number;
 }
 
 const merged = (pieces: readonly Piece[], key: 'tris' | 'verts'): Uint32Array => {
@@ -262,6 +282,16 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const results: RestedFigure[] = [];
   const loose = new Map<string, { from: number; world: Xf[] }>();
   const taken: Set<number> = new Set();
+  const muzzles: number[] = [];
+  const endPos = posed[posed.length - 1];
+  const handsAtRest = new Map(
+    team.figures.map(({ prefix }) => {
+      const both = new Set(['hand_L', 'hand_R'].map((b) => `${prefix}_${b}`));
+      const all = mesh.pieces.filter((p) => p.man === prefix && !p.weapon).flatMap((p) => Array.from(p.verts).filter((v) => both.has(mesh.dominant[v].getName())));
+      const seen = all.length > 0 ? all : team.figures.filter((f) => f.prefix === prefix).flatMap((f) => handVerts(rig, mesh, prefix, f.fireBone));
+      return [prefix, thin(seen.map((v): V3 => [endPos[v * 3], endPos[v * 3 + 1], endPos[v * 3 + 2]]))] as const;
+    })
+  );
   for (const { prefix, fireBone } of team.figures) {
     const bone = rig.node(`${prefix}_weapon`);
     const pieces = mesh.pieces.filter((p) => p.man === prefix && p.weapon);
@@ -276,7 +306,10 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const mean = (pos: Float32Array): V3 => scale(hand.reduce((a, v) => add(a, [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]), [0, 0, 0] as V3), 1 / hand.length);
     const grip = apply(startInv, mean(start));
     const axes = rifleAxes(gun, grip);
-    const palm = mean(posed[posed.length - 1]);
+    const palm = mean(endPos);
+    const body = gun.filter((p) => { const q = sub(p, axes.com); return len(sub(q, scale(axes.long, dot(q, axes.long)))) < BARREL_M; });
+    const gunShape = pieces.filter((p) => p.mesh === 'weapon').flatMap((p) => Array.from(p.tris, (v) => apply(startInv, [start[v * 3], start[v * 3 + 1], start[v * 3 + 2]])));
+    const others = [...handsAtRest].filter(([m]) => m !== prefix).flatMap(([, h]) => h);
 
     // When he lets go: any key while his head comes down through `RELEASE_WINDOW`, whichever asks the least of the rifle.
     const headY = times.map((_, i) => rig.worldOf(rig.node(`${prefix}_head`), poses[2 * i]).t[1]);
@@ -288,8 +321,9 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       if (buried >= 0 && r >= buried) break;
       const w0 = rig.worldOf(bone, poses[r]);
       const c0 = apply(w0, axes.com);
-      const v0 = scale(sub(c0, apply(rig.worldOf(bone, poses[r - 4]), axes.com)), 1 / (fine[r] - fine[r - 4]));
-      goes.push({ r, w0, c0, v0 });
+      const was = rig.worldOf(bone, poses[r - 4]);
+      const v0 = scale(sub(c0, apply(was, axes.com)), 1 / (fine[r] - fine[r - 4]));
+      goes.push({ r, w0, c0, v0, spin: scale(turnOf(was.r, w0.r), 1 / (fine[r] - fine[r - 4])) });
     }
 
     if (goes.length === 0) throw new Error(`death rest: ${clip} ${prefix}: his rifle is in the ground before he lets go`);
@@ -301,12 +335,18 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       const outline = all.map((p) => qrot(flat, sub(p, axes.com)));
       const rise = -Math.min(...outline.map((p) => p[1])) + TOUCH_M;
       const top = Math.max(...outline.map((p) => p[1])) + rise;
+      const openShare = openFromAbove(gunShape.map((p) => qrot(flat, p)));
+      const line = body.map((p) => qrot(flat, sub(p, axes.com)));
       const lastOver = lastCovered(posed, bodies, goes[0].r, top + LIE_ROOM_M);
       for (let yaw = 0; yaw < 360; yaw += 10) {
         const turn = qaxis([0, 1, 0], (yaw * Math.PI) / 180);
         const foot = thin(outline.map((p) => qrot(turn, p)));
+        const steel = thin(line.map((p) => qrot(turn, p)));
         const rot = qmul(turn, flat);
         const toGrip = qrot(rot, sub(grip, axes.com));
+        const ahead = qrot(rot, axes.long);
+        const muzzle = (Math.atan2(ahead[2], ahead[0]) * 180) / Math.PI;
+        const alike = Math.max(0, ...muzzles.map((m) => 1 - Math.abs(((muzzle - m + 540) % 360) - 180) / ALIKE_DEG));
         for (let dx = -1.2; dx <= 1.2001; dx += 0.05) {
           for (let dz = -1.2; dz <= 1.2001; dz += 0.05) {
             const com: V3 = [palm[0] + dx, rise, palm[2] + dz];
@@ -319,18 +359,22 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
               if (taken.has(cell)) clearFrom = Infinity;
               clearFrom = Math.max(clearFrom, lastOver.get(cell) ?? -1);
               if (clearFrom >= fine.length - 1) break;
-              gap = Math.min(gap, Math.hypot(x - palm[0], z - palm[2]));
             }
-            if (clearFrom >= fine.length - 1 || gap > HAND_GAP_MAX_M) continue;
-            const near = 1.5 * gap + 0.6 * Math.hypot(com[0] + toGrip[0] - palm[0], com[2] + toGrip[2] - palm[2]);
+            if (clearFrom >= fine.length - 1) continue;
+            for (const p of steel) gap = Math.min(gap, Math.hypot(com[0] + p[0] - palm[0], com[2] + p[2] - palm[2]));
+            if (gap > HAND_GAP_MAX_M) continue;
+            let other = Infinity;
+            for (const h of others) for (const p of steel) other = Math.min(other, Math.hypot(com[0] + p[0] - h[0], com[2] + p[2] - h[2]));
+            // His, never his neighbour's.
+            if (other < gap + 0.05) continue;
+            const near = 2.5 * gap + 0.6 * Math.hypot(com[0] + toGrip[0] - palm[0], com[2] + toGrip[2] - palm[2]) + 2 * Math.max(0, 0.3 - other);
             for (const go of goes) {
-              const fallS = Math.sqrt((2 * Math.max(0.02, go.c0[1] - rise)) / GRAVITY) + 0.06;
-              if (go.r + fallS * FPS * 2 <= clearFrom) continue;
-              // The push the ground and his hands would have to give it, over and above the speed it was carried at.
-              const push = Math.hypot((com[0] - go.c0[0]) / fallS - go.v0[0], (com[2] - go.c0[2]) / fallS - go.v0[2]);
-              const away = 2 * Math.acos(Math.min(1, Math.abs(dot4(rot, go.w0.r))));
-              const cost = near + 0.6 * push + 0.12 * (away / fallS) * 0.5;
-              lies.push({ rot, com, tilt: s.tiltDeg, cost, go, push });
+              const f = flight(go.c0, go.v0[1], com);
+              if (go.r + (f.fallS + SLAP_S) * FPS * 2 <= clearFrom) continue;
+              const joltMs = len(sub(f.v, go.v0));
+              const joltRad = len(sub(scale(turnOf(go.w0.r, rot), 1 / (f.fallS + SLAP_S)), go.spin));
+              const cost = near + 0.6 * joltMs + 0.05 * joltRad + 1.2 * Math.hypot(com[0] - go.c0[0], com[2] - go.c0[2]) + 2 * openShare + 0.6 * alike;
+              lies.push({ rot, com, tilt: s.tiltDeg, cost, go, joltMs, joltDegS: (joltRad * 180) / Math.PI, openShare, muzzle });
             }
           }
         }
@@ -370,10 +414,11 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const last = best.path[best.path.length - 1];
     const lying = all.map((p) => apply(last, p));
     for (const p of thin(lying)) taken.add(cellOf(p[0], p[2]));
+    muzzles.push(best.lie.muzzle);
     const gunLying = gun.map((p) => apply(last, p));
-    const endPos = posed[posed.length - 1];
+    const steelLying = body.map((p) => apply(last, p));
     let gap = Infinity;
-    for (const v of hand) for (const g of gunLying) gap = Math.min(gap, Math.hypot(endPos[v * 3] - g[0], endPos[v * 3 + 1] - g[1], endPos[v * 3 + 2] - g[2]));
+    for (const v of hand) for (const g of steelLying) gap = Math.min(gap, Math.hypot(endPos[v * 3] - g[0], endPos[v * 3 + 1] - g[1], endPos[v * 3 + 2] - g[2]));
     results.push({
       clip,
       prefix,
@@ -386,7 +431,10 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       handGapMm: gap * 1000,
       slideM: Math.hypot(best.lie.com[0] - c0[0], best.lie.com[2] - c0[2]),
       tiltDeg: best.lie.tilt,
-      pushMs: best.lie.push,
+      joltMs: best.lie.joltMs,
+      joltDegS: best.lie.joltDegS,
+      otherGapMm: Math.min(...others.map((h) => Math.min(...steelLying.map((g) => len(sub(h, g)))))) * 1000,
+      openShare: best.lie.openShare,
       tried,
     });
   }
@@ -496,28 +544,73 @@ function placed(pos: Float32Array, verts: Uint32Array, local: readonly V3[], wor
   return out;
 }
 
+/** The turn from one orientation to another, the short way: a rotation vector in radians. */
+function turnOf(from: Q, to: Q): V3 {
+  const q = qmul(to, qconj(from));
+  const w = q[3] < 0 ? -1 : 1;
+  const v: V3 = [q[0] * w, q[1] * w, q[2] * w];
+  const l = len(v);
+  return l < 1e-9 ? [0, 0, 0] : scale(v, (2 * Math.atan2(l, q[3] * w)) / l);
+}
+
+/** Of a triangle soup seen from straight above, the share of what shows that is a face's back: the inside of an open shape. */
+export function openFromAbove(tris: readonly V3[]): number {
+  const top = new Map<number, { y: number; back: boolean }>();
+  const step = 0.004;
+  for (let t = 0; t + 2 < tris.length; t += 3) {
+    const [a, b, c] = [tris[t], tris[t + 1], tris[t + 2]];
+    const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+    if (Math.abs(ny) < 1e-12) continue;
+    for (let i = Math.ceil(Math.min(a[0], b[0], c[0]) / step); i * step <= Math.max(a[0], b[0], c[0]); i++) {
+      for (let j = Math.ceil(Math.min(a[2], b[2], c[2]) / step); j * step <= Math.max(a[2], b[2], c[2]); j++) {
+        const x = i * step;
+        const z = j * step;
+        const u = ((b[2] - z) * (c[0] - x) - (b[0] - x) * (c[2] - z)) / ny;
+        const v = ((c[2] - z) * (a[0] - x) - (c[0] - x) * (a[2] - z)) / ny;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const y = u * a[1] + v * b[1] + (1 - u - v) * c[1];
+        const key = (i + 4096) * 8192 + j + 4096;
+        const was = top.get(key);
+        if (!was || y > was.y) top.set(key, { y, back: ny < 0 });
+      }
+    }
+  }
+  let back = 0;
+  for (const c of top.values()) if (c.back) back++;
+  return top.size === 0 ? 0 : back / top.size;
+}
+
+/** After the centre of mass has fallen, the end still in the air has this long to slap down (s). */
+const SLAP_S = 0.06;
+
+/** The free fall from `c0` that ends lying at `com`: how long it falls, the speed it leaves with, how long it then slides.
+ *  The speed along the ground is the one from which friction stops it exactly there. */
+export function flight(c0: V3, vy0: number, com: V3): { readonly fallS: number; readonly v: V3; readonly slideS: number } {
+  const vy = Math.max(LEAVES_AT[0], Math.min(LEAVES_AT[1], vy0));
+  const fallS = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * Math.max(0.02, c0[1] - com[1]))) / GRAVITY;
+  const d = Math.hypot(com[0] - c0[0], com[2] - c0[2]);
+  const brake = FRICTION * GRAVITY;
+  const v = brake * (Math.sqrt(fallS * fallS + (2 * d) / brake) - fallS);
+  return { fallS, v: d < 1e-9 ? [0, vy, 0] : [(v * (com[0] - c0[0])) / d, vy, (v * (com[2] - c0[2])) / d], slideS: v / brake };
+}
+
 /**
- * The rifle from his hands to the ground: its centre of mass falls freely from the speed it was carried at, it turns at an
- * even rate towards how it will lie, and when an end touches first the rest of it slaps down. World transforms, one per `at`.
+ * The rifle from his hands to the ground: its centre of mass falls freely (`flight`), it turns at an even rate towards how it
+ * will lie, and when an end touches first the rest of it slaps down. World transforms, one per `at`.
  */
 export function drop(w0: Xf, com: V3, points: readonly V3[], v0: V3, lie: { readonly rot: Q; readonly com: V3 }, at: readonly number[]): { readonly world: Xf[]; readonly landS: number } {
   const c0 = apply(w0, com);
-  const vy = Math.max(-1.5, Math.min(0.3, v0[1]));
-  const fallS = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * Math.max(0.02, c0[1] - lie.com[1]))) / GRAVITY;
-  const turnS = fallS + 0.06;
-  const vx = Math.max(-1, Math.min(1, v0[0]));
-  const vz = Math.max(-1, Math.min(1, v0[2]));
+  const { fallS, v, slideS } = flight(c0, v0[1], lie.com);
+  const turnS = fallS + SLAP_S;
   const world = at.map((t): Xf => {
     const u = Math.min(1, t / turnS);
-    const r = qslerp(w0.r, lie.rot, u + (smoothstep(u) - u) * 0.3);
-    // Along the ground: from the carried speed to a stop as it lies still.
-    const h = u * u * (3 - 2 * u);
-    const m = u * (1 - u) * (1 - u) * turnS;
-    const flat = lerp3([c0[0], 0, c0[2]], [lie.com[0], 0, lie.com[2]], h);
-    const free = c0[1] + vy * t - (GRAVITY * t * t) / 2;
+    const r = qslerp(w0.r, lie.rot, u);
+    const slid = Math.min(slideS, Math.max(0, t - fallS));
+    const run = Math.min(t, fallS) + slid - (slid * slid) / (2 * Math.max(1e-9, slideS));
+    const free = c0[1] + v[1] * t - (GRAVITY * t * t) / 2;
     const support = u >= 1 ? lie.com[1] : -Math.min(...points.map((p) => qrot(r, sub(p, com))[1])) + TOUCH_M + TURNING_M * Math.min(1, (1 - u) * 8);
-    const c: V3 = [flat[0] + vx * m, Math.max(free, support), flat[2] + vz * m];
+    const c: V3 = [c0[0] + v[0] * run, Math.max(free, support), c0[2] + v[2] * run];
     return { r, s: 1, t: sub(c, qrot(r, com)) };
   });
-  return { world, landS: turnS };
+  return { world, landS: Math.max(turnS, fallS + slideS) };
 }

@@ -79,8 +79,9 @@ function contents(doc: Document, free: ReadonlySet<string>): Map<string, string>
     if (out.has(k)) throw new Error(`death rest: two of ${k}`);
     out.set(k, v);
   };
-  root.listNodes().forEach((n, i) => put(`node ${i} ${n.getName()}`, JSON.stringify([n.getTranslation(), n.getRotation(), n.getScale(), n.getParentNode()?.getName(), n.getMesh()?.getName(), n.getExtras()])));
+  root.listNodes().forEach((n, i) => put(`node ${i} ${n.getName()}`, JSON.stringify([n.getTranslation(), n.getRotation(), n.getScale(), n.getParentNode()?.getName(), n.getMesh()?.getName(), n.getSkin() ? root.listSkins().indexOf(n.getSkin()!) : -1, n.getExtras()])));
   root.listMeshes().forEach((m) => {
+    put(`mesh ${m.getName()} extras`, JSON.stringify(m.getExtras()));
     m.listPrimitives().forEach((p, i) => {
       put(`mesh ${m.getName()} ${i} indices`, raw(p.getIndices()));
       put(`mesh ${m.getName()} ${i} material`, String(p.getMaterial()?.getName()));
@@ -89,7 +90,7 @@ function contents(doc: Document, free: ReadonlySet<string>): Map<string, string>
   });
   root.listSkins().forEach((s, i) => put(`skin ${i}`, `${s.listJoints().map((j) => j.getName()).join()} ${raw(s.getInverseBindMatrices())}`));
   root.listTextures().forEach((t, i) => put(`image ${i}`, Buffer.from(t.getImage() ?? new Uint8Array()).toString('base64')));
-  root.listMaterials().forEach((m, i) => put(`material ${i}`, JSON.stringify([m.getName(), m.getBaseColorFactor(), m.getMetallicFactor(), m.getRoughnessFactor(), m.getAlphaMode(), m.getDoubleSided(), m.getExtras()])));
+  root.listMaterials().forEach((m, i) => put(`material ${i}`, JSON.stringify([m.getName(), m.getBaseColorFactor(), m.getMetallicFactor(), m.getRoughnessFactor(), m.getAlphaMode(), m.getDoubleSided(), root.listTextures().indexOf(m.getBaseColorTexture()!), m.getExtras()])));
   put('scene extras', JSON.stringify(Object.entries(root.listScenes()[0].getExtras()).filter(([k]) => k !== 'rl_rest')));
   for (const a of root.listAnimations()) {
     put(`clip ${a.getName()}`, String(a.listChannels().length));
@@ -135,7 +136,7 @@ async function main(): Promise<void> {
     for (const r of await restFile(path.join(repo, rel), id, old)) {
       console.log(
         `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
-          `${r.handGapMm.toFixed(0)} mm from his hand, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)`
+          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)`
       );
     }
   }

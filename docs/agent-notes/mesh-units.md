@@ -1376,14 +1376,19 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **The man** is raised or lowered so his lowest piece just touches (0.4 mm), on the smoothest curve that never lets a piece under
   (`solveLift`). At rest the Rifle Squad comes up 54 / 40 / 19 mm and Sarim's backward fall down 60 mm. The largest lift is
   150 mm, f0 at 1.6 s, where his groin plate was 150 mm under. Up to 57 mm of air (f2) is left mid-fall: the price of no bounce.
-- **The rifle** is held as before until he lets go, then falls under gravity from the speed it was carried at, plus a small push,
-  and stops on the facet its own weight settles it on. The release moment and the lie are searched together.
+- **The rifle** is held as before until he lets go, then is a falling body (`flight`, `drop`): gravity down, ONE speed along the
+  ground, friction once it is down, and it stops on the facet its own weight settles it on. The release moment and the lie are
+  searched together for the cheapest pair; the costs are the review's list (a jolt as he lets go, a long flight, a lie far from
+  his hand or near another man's, the open side of a cut sculpt showing, a lie that copies the man before).
 - **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
   lets go before the held rifle would be buried.
-- **The Rifle Squad lets go early** (0.85 / 0.94 / 1.02 s, from about 1.4 m) and the rifle lands about 1.1 m from there. Any later
-  and it falls through his own head and arms: on this capture the firing arm sweeps past the head on the way down.
+- **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.52 / 1.60 s of 2.38, an end of the rifle at the ground), and
+  the rifle lies 0.16 to 0.45 m from there. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward 4.6 m/s
+  cut to nothing, the rifle hung at head height and drifted 1.1 m, and it read as a throw. Between 0.94 and 1.35 s it falls
+  through his own head and arms.
 - **What a dropped rifle crosses.** It is excused 0.1 s to leave the trunk and legs and 0.2 s to leave the hands and forearms it
   was drawn inside; after that it crosses no triangle of any man, at every key and midpoint.
 
 `tools/src/mesh_death_rest.test.ts` asks the shipped files what the resting gate cannot: that he lets go, that the loose rifle
-crosses nobody, that it lies within 300 mm of his firing hand, and that the fall ends on the corpse to 0.1 mm.
+crosses nobody, that in the air it answers to gravity alone, that it lies within 300 mm of his firing hand and nearer it than any
+other man's, closed side up, and that the fall ends on the corpse to 0.1 mm.

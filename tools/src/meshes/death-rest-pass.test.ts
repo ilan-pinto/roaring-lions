@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Document } from '@gltf-transform/core';
 import { REST_IO, REST_TEAMS, restProof, restTeam, restTracks } from './death-rest-pass';
-import { settle, solveLift } from './motion/death-rest';
+import { drop, flight, openFromAbove, settle, solveLift } from './motion/death-rest';
 
 const SARIM = new Uint8Array(readFileSync(fileURLToPath(new URL('../../../art/meshes/sarim_rifles.glb', import.meta.url))));
 const read = (): Promise<Document> => REST_IO().readBinary(SARIM);
@@ -64,5 +64,34 @@ describe('settle', () => {
     // One foot 0.1 below the box at x = +1: it rests on that edge and on the edge at x = -1, tilted atan(0.1 / 2).
     const wedge = box.map(([x, y, z]) => [x, x > 0 && y < 0 ? y - 0.1 : y, z] as [number, number, number]);
     expect(settle(wedge, [0, 0, 0], [0, -1, 0]).tiltDeg).toBeCloseTo((Math.atan(0.05) * 180) / Math.PI, 1);
+  });
+});
+
+describe('flight and drop', () => {
+  it('falls 1 m in 0.45 s, leaves at the speed friction stops exactly there, and stands still on arrival', () => {
+    const f = flight([0, 1.1, 0], 0, [0.5, 0.1, 0]);
+    expect(f.fallS).toBeCloseTo(0.4515, 3);
+    // 0.5 m = v * 0.4515 + v^2 / (2 * 0.6 * 9.81), so v = 0.941 m/s and it slides for 0.160 s.
+    expect(f.v[0]).toBeCloseTo(0.9408, 3);
+    expect(f.slideS).toBeCloseTo(0.1598, 3);
+    const rot: [number, number, number, number] = [0, 0, 0, 1];
+    const d = drop({ t: [0, 1.1, 0], r: rot, s: 1 }, [0, 0, 0], [[-0.4, -0.1, 0], [0.4, -0.1, 0]], [0, 0, 0], { rot, com: [0.5, 0.1, 0] }, [0, 0.1, 0.2, 0.7, 0.9]);
+    expect(d.world[1].t[0]).toBeCloseTo(0.09408, 4);
+    expect(d.world[1].t[1]).toBeCloseTo(1.1 - 0.04905, 4);
+    expect(d.world[2].t[0]).toBeCloseTo(0.18817, 4);
+    for (const w of d.world.slice(3)) expect(w.t[0]).toBeCloseTo(0.5, 4);
+  });
+  it('does not let a rifle swung upward go on up', () => {
+    expect(flight([0, 1.4, 0], 4.6, [0.3, 0.1, 0]).v[1]).toBe(0.8);
+  });
+});
+
+describe('openFromAbove', () => {
+  const up: [number, number, number][] = [[0, 0, 0], [0, 0, 1], [1, 0, 0]];
+  it('reads a face from its front as closed, from its back as open, and only what is on top', () => {
+    expect(openFromAbove(up)).toBe(0);
+    expect(openFromAbove([up[0], up[2], up[1]])).toBe(1);
+    const lid = up.map(([x, , z]) => [x, 0.1, z] as [number, number, number]);
+    expect(openFromAbove([up[0], up[2], up[1], ...lid])).toBe(0);
   });
 });
