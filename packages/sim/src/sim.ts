@@ -2160,7 +2160,8 @@ const DET_SCAN = new WeakMap<object, DetectionScan>();
 const DEMO_MODE_NONE = 0;
 /** On a breach order (the `breach` mode of `demolish`). */
 const DEMO_MODE_BREACH = 1;
-/** A demolisher that has breached: no automatic demolition until the player's next order (design section 8, trap 2). */
+/** A demolisher that has breached, or whose breach ended: no automatic demolition until an order sends it somewhere. `halt` and a
+ *  held stance keep the hold (design section 8, trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
@@ -14149,8 +14150,8 @@ export class Sim {
           best = s;
         }
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
-        // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until the
-        // player's next order releases it (`breachOrderEnds`).
+        // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
+        // that sends it somewhere releases it (`breachOrderEnds`). `halt` and a held stance do not (`breachStops`).
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.

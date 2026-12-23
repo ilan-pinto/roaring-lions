@@ -307,7 +307,6 @@ describe('where the men come out: the far side (design section 4)', () => {
   });
 });
 
-/** The house walled in: one 12-tile structure on the whole ring, raised after the men went in. */
 describe('the exit tile touches the building itself (design section 4)', () => {
   // An L of nine tiles: the column x 14, y 9..13 and the row y 13, x 14..18. The team stands at its outer corner, (13.2, 13.8).
   // The tiles touching the L, by distance squared from the team to their centres: (19, 12) 6.3² + 1.3² = 41.38, (19, 14)
@@ -348,6 +347,7 @@ describe('the exit tile touches the building itself (design section 4)', () => {
   });
 });
 
+/** The house walled in: one 12-tile structure on the whole ring, raised after the men went in. */
 function sealed(o: FieldOpts = {}): Field & { ring: number } {
   const f = field(o);
   f.run(2);
@@ -1018,7 +1018,7 @@ describe('a wall, fence or barrier (design 3.2)', () => {
 describe('a demolisher after its breach (design section 8, trap 2)', () => {
   // The sappers carry no `garrison`, so they stand at the door. A second house stands 1 tile south of the first.
   // Mutation: the held-off state dropped (the sappers level a house 1 s after the breach).
-  it('left at the breached house, it levels neither that house nor its neighbour, until the player\'s next order', () => {
+  it('left at the breached house, it levels neither that house nor its neighbour, until an order sends it somewhere', () => {
     const f = field({ team: SAPPERS, teamAt: [8.6, 7.9] });
     const next = rect(f.sim, f.types.t_house, 10, 9);
     f.run(ORDER);
@@ -1102,9 +1102,9 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
   }
 
   // The eight places that take a unit off a demolition (they clear `demolishOrder`) each end a breach and release the hold on
-  // the next line. `move` and `attackMove` are driven above and in "what ends a breach early"; the builder, tunnel charge,
-  // defuse, attack, tunnel entry, rescue and going below ground need worlds of their own, so their call sites are held by the
-  // source instead: a structural check, not a behavioural one. The line is matched whatever the index is called. The three
+  // the next line. `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
+  // describe below; the builder, tunnel charge, defuse, tunnel entry, rescue and going below ground need worlds of their own,
+  // so their call sites are held by the source instead: a structural check, not a behavioural one. The line is matched whatever the index is called. The three
   // other clears are the breach's own (`endBreach`), the designation dropped on a dead building, and a placed charge being
   // set (a plain demolition's end): each is named here, so a ninth clear cannot arrive unseen.
   // Mutation: the call dropped after any one of the eight.
@@ -1258,6 +1258,127 @@ describe('the dead ground: the men inside cannot fire at the team while it works
     w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.house, mode: 'breach' });
     while (w.sim.tickCount < CLOCK_TO) for (const e of w.sim.tick()) if (e.kind === 'fire' && e.shooter === w.inside && e.target === squad) hits.push(e.tick);
     expect(hits.filter((t) => t >= CLOCK_FROM).length).toBeGreaterThan(50);
+  });
+});
+
+// --------------------------------------------------------------------------------------------------- a fire order (2.1)
+
+/** A breach team with a rifle, and a demolisher with one: `attack` is refused for an unarmed unit, so these carry a weapon. */
+const ARMED_TEAM: UnitTypeJson = { ...BODY, id: 't_armed_team', abilities: ['breach', 'garrison'], breach_time_s: 10, weapons: [GUN] };
+const ARMED_SAPPERS: UnitTypeJson = { ...BODY, id: 't_armed_sappers', role: 'engineer', abilities: ['demolish', 'breach'], demolition_time_s: 1, breach_time_s: 2, weapons: [GUN] };
+/** The same squad on a 10 s breach clock, so a fire order can reach it mid-clock after its side has identified a target. */
+const ARMED_SAPPERS_SLOW: UnitTypeJson = { ...ARMED_SAPPERS, id: 't_armed_sappers_slow', breach_time_s: 10 };
+
+describe('a fire order on a team that is breaching, or has breached (design 2.1, and section 8, trap 2)', () => {
+  /** The house with one unarmed man inside, the team at the wall, and one unarmed man of side 1 in the open 4 tiles south
+   *  of the team: in sight, so the team's side has him identified long before the order. `far` is a second man the team
+   *  never sees (the far corner, behind the house): an `attack` on him is refused. */
+  function fireWorld(teamType: UnitTypeJson): {
+    sim: Sim; house: number; team: number; seen: number; far: number; events: SimEvent[]; run: (until: number) => void;
+    priv: { demoMode: Uint8Array; demolishOrder: Int32Array; demoTicks: Int32Array; focusTarget: Int32Array };
+  } {
+    const sim = new Sim({ seed: 13, width: W, height: H, capacity: 16, breach: true });
+    const cell = sim.addUnitType(CELL);
+    const type = sim.addUnitType(teamType);
+    const house = rect(sim, sim.addStructureType(HOUSE), HX, HY);
+    const inside = sim.spawn(cell, 1, fx.from(12.5), fx.from(6.5));
+    sim.queueCommand({ kind: 'garrison', ids: [inside], structure: house });
+    const seen = sim.spawn(cell, 1, fx.from(8.6), fx.from(11));
+    const far = sim.spawn(cell, 1, fx.from(22.5), fx.from(1.5));
+    const team = sim.spawn(type, 0, fx.from(8.6), fx.from(7.9));
+    const events: SimEvent[] = [];
+    return {
+      sim, house, team, seen, far, events,
+      run: (until) => {
+        while (sim.tickCount < until) events.push(...sim.tick());
+      },
+      priv: internals(sim) as unknown as { demoMode: Uint8Array; demolishOrder: Int32Array; demoTicks: Int32Array; focusTarget: Int32Array },
+    };
+  }
+  const IDENTIFIED_BY = 80;
+
+  // Mutation: the clear of `demolishOrder` AND the `breachOrderEnds` call both dropped from the `attack` order (the team
+  // blows its charge 160 ticks later). Either line alone is covered by the other for a team that is no demolisher:
+  // `stepDemolition` ends a breach whose order was cleared. The demolisher's test below is the one-line witness.
+  it('attack, mid-clock: the breach is over, the team has its target, and no charge follows', () => {
+    const w = fireWorld(ARMED_TEAM);
+    w.run(IDENTIFIED_BY);
+    expect(w.sim.canFocus(w.team, w.seen)).toBe(true);
+    w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.house, mode: 'breach' });
+    w.run(IDENTIFIED_BY + 40);
+    expect(w.priv.demoMode[w.team]).toBe(1);
+    expect(w.priv.demoTicks[w.team]).toBeGreaterThan(20);
+    w.sim.queueCommand({ kind: 'attack', ids: [w.team], target: w.seen });
+    w.run(w.sim.tickCount + 1);
+    expect(w.priv.focusTarget[w.team]).toBe(w.seen);
+    expect(w.priv.demolishOrder[w.team]).toBe(-1);
+    expect(w.priv.demoMode[w.team]).toBe(0);
+    expect(w.sim.state.demoTarget[w.team]).toBe(-1);
+    w.run(w.sim.tickCount + 400);
+    expect(w.events.some((e) => e.kind === 'structureBreached')).toBe(false);
+    expect(w.sim.structures.alive[w.house]).toBe(1);
+  });
+
+  // A refused order changes nothing (the order's own first line): the team keeps its breach and blows it on time.
+  // Mutation: the clears moved above the `canFocus` test (a click on a man the side cannot see ends the breach).
+  it('a refused attack (a man the side has not identified) leaves the breach running', () => {
+    const w = fireWorld(ARMED_TEAM);
+    w.run(IDENTIFIED_BY);
+    expect(w.sim.canFocus(w.team, w.far)).toBe(false);
+    w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.house, mode: 'breach' });
+    w.run(IDENTIFIED_BY + 40);
+    w.sim.queueCommand({ kind: 'attack', ids: [w.team], target: w.far });
+    w.run(w.sim.tickCount + 1);
+    expect(w.priv.demoMode[w.team]).toBe(1);
+    expect(w.priv.demolishOrder[w.team]).toBe(w.house);
+    w.run(IDENTIFIED_BY + 260);
+    expect(w.events.filter((e) => e.kind === 'structureBreached').length).toBe(1);
+  });
+
+  // The case a player can reach with the shipped demo squad (sim-guard ran it on `demo_squad`): a fire order DURING the
+  // clock. `attack` ends the breach as an order that sends the squad somewhere, so the squad is released, not held; its
+  // target is in range, so it does not walk; and standing in reach of the house it levels it by today's rule, one
+  // demolition time later and at the full price. `halt` on the same squad leaves the house standing ("what ends a breach
+  // early"). This is the rule AS BUILT, written down so that changing it is a decision: whether a fire order should hold
+  // the squad as `halt` does is the lead's to rule.
+  // Mutation: `breachOrderEnds` dropped from the `attack` order (`stepDemolition`'s own end of the breach holds the squad:
+  // mode 2, and the house stands).
+  it('attack, mid-clock, on a demolisher: it is released, and in reach of the house it levels it (the rule as built)', () => {
+    const w = fireWorld(ARMED_SAPPERS_SLOW);
+    w.run(ORDER);
+    w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.house, mode: 'breach' });
+    w.run(IDENTIFIED_BY + 20);
+    expect(w.priv.demoMode[w.team]).toBe(1);
+    expect(w.sim.structures.alive[w.house]).toBe(1);
+    expect(w.sim.canFocus(w.team, w.seen)).toBe(true);
+    w.sim.queueCommand({ kind: 'attack', ids: [w.team], target: w.seen });
+    w.run(w.sim.tickCount + 1);
+    expect(w.priv.demoMode[w.team]).toBe(0);
+    w.run(w.sim.tickCount + 80);
+    expect(w.events.some((e) => e.kind === 'structureBreached')).toBe(false);
+    expect(w.sim.structures.alive[w.house]).toBe(0);
+  });
+
+  // `attack` is one of the orders that release a demolisher's hold, as a move does. The squad here does not have to walk
+  // (its target is in range), so it is back to today's rule where it stands, 0.9 tiles from the wall: it levels the house it
+  // breached, one demolition time later. That is the rule as built, written down so a change to it is a decision.
+  // Mutation: `breachOrderEnds` dropped from the `attack` order (the hold stays, and the house with it).
+  it('attack on a demolisher held after its breach releases the hold', () => {
+    const w = fireWorld(ARMED_SAPPERS);
+    // Ordered on tick 5: a demolisher left in reach any longer would level the house by today's rule before the order.
+    w.run(ORDER);
+    w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.house, mode: 'breach' });
+    w.run(FIRES + 1);
+    expect(w.events.filter((e) => e.kind === 'structureBreached').length).toBe(1);
+    expect(w.priv.demoMode[w.team]).toBe(2);
+    w.run(FIRES + 300);
+    expect(w.sim.structures.alive[w.house]).toBe(1);
+    expect(w.sim.canFocus(w.team, w.seen)).toBe(true);
+    w.sim.queueCommand({ kind: 'attack', ids: [w.team], target: w.seen });
+    w.run(w.sim.tickCount + 1);
+    expect(w.priv.demoMode[w.team]).toBe(0);
+    w.run(w.sim.tickCount + 80);
+    expect(w.sim.structures.alive[w.house]).toBe(0);
   });
 });
 
