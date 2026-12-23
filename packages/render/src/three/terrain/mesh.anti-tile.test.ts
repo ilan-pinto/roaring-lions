@@ -52,7 +52,8 @@ function digest(m: GroundMaterial): string {
 
 /** Frozen on origin/dev 92efd7e3e before the spike (see the header). */
 const DRY_BEFORE = 'eab97548e6a12a2a226fd241a74e750d5778d161ddff9f4d97e11436e97b7f01';
-const WET_BEFORE = '0b95851516615ce3e2a78cb7e09222d0401680bbdca4ad4b55cccba0634709d2';
+// GH-1361 slice 2 (the sun glitter on water). Was 0b9585151661.
+const WET_BEFORE = '400e759d2bdac9c08767122e93c3f04218619d0b98132758c21190820e443586';
 
 describe('flag off: the ground program is the pre-spike program, byte for byte', () => {
   it('new GroundMaterial() and { antiTile: false } both match the frozen dry digest', () => {

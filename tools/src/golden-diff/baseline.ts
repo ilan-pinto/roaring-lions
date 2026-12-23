@@ -2243,6 +2243,64 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       'REPORT-ONLY (GH-2656): wadi_halam_4 @ civ_refuge, zoom 1, tick 100, the valley backdrop beyond the west rim. Gated once the lead ' +
       'has looked at CI captures and the backdrop is no longer a prototype; the layer check shows the frame sees the backdrop.',
   },
+  wetland: {
+    // GH-1361 slice 2 (the lead's rulings D9 and D10, 16 Nov 2026), `WETLAND_SCENARIO`: the first gated rain map. No baseline exists for it in
+    // ANY environment: it ships in the change that adds it, and the first one comes from the bless from CI, in a PR of its own, after the
+    // lead has looked. Until then a missing entry is exit 1 in an environment that has a manifest, so CI's `visual` job is red -- the `fogged`,
+    // `kitted` and `fog-floor` precedent, and intended. What votes meanwhile is the repaint control and the five layer checks below.
+    //
+    // 40 px / 0.004 is `fogged`'s ceiling carried over (a frozen frame): NOT yet read against a stored baseline. Re-derive it from the first
+    // CI runs after the bless.
+    //
+    // The floors are a third of three fresh-page runs of `relief-read-signal.ts --scenario=wetland` (linux SwiftShader, own dev server, 23 Dec
+    // 2026), bit-identical, repaint control 0 px / 0.0000: glint 257 / 0.0201, wet 1053 / 0.6040, marsh 771 / 0.4165, ripples 1 / 0.0030, rain
+    // 12106 / 0.6884. WATCHED GOING RED: the glitter's light term times 0 leaves `glint` at 16 px / 0.0012 (the unit metal in the frame's corner).
+    region: null,
+    maxDiffPixels: 40,
+    maxMeanAbsChannelDelta: 0.004,
+    layerChecks: [
+      {
+        layer: 'glint',
+        minDiffPixels: 85,
+        minMeanAbsChannelDelta: 0.0067,
+        rationale:
+          'GH-1361 slice 2: the sun glitter on the marsh and the puddles in sight. The force stands at the frame\'s edge, so its own metal is ' +
+          'worth only 16 px / 0.0012 here: both floors fail if the water stops glittering and the guns do not.',
+      },
+      {
+        layer: 'wet',
+        minDiffPixels: 351,
+        minMeanAbsChannelDelta: 0.2013,
+        rationale:
+          'The puddle and marsh water (`uWetAmp`), and the ripples and glitter on it: hiding it bares the wet ground under the water.',
+      },
+      {
+        layer: 'marsh',
+        minDiffPixels: 257,
+        minMeanAbsChannelDelta: 0.1388,
+        rationale:
+          'The marsh water alone (`uMarshAmp`); the road puddles stay, which is why it reads less than `wet`.',
+      },
+      {
+        layer: 'ripples',
+        minDiffPixels: 0,
+        minMeanAbsChannelDelta: 0.001,
+        rationale:
+          'The rings on the water move 1 px over pixelmatch\'s threshold and 0.0030 in magnitude at this zoom, so the magnitude floor alone ' +
+          'carries this check; the repaint control reads 0.0000, so 0.0010 is signal.',
+      },
+      {
+        layer: 'rain',
+        minDiffPixels: 4035,
+        minMeanAbsChannelDelta: 0.2294,
+        rationale:
+          'The falling rain\'s one mesh, streaks and splashes, across the whole frame.',
+      },
+    ],
+    rationale:
+      'whole frame: ein_qasab at tick 100, zoom 1, the marsh edge beside the force. 40 px / 0.004, `fogged`\'s ceiling carried over until ' +
+      'CI has read the scene against its own baseline.',
+  },
   combat: {
     // NOT GATED, and this is a finding rather than a gap. Real deaths, wrecks,
     // collapse and VFX put 969-3847 differing pixels / 0.19-0.36

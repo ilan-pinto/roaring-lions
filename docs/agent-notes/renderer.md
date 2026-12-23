@@ -935,11 +935,36 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   doubling the key; the hook set is tracked by identity, not by the key. A wounded copy chains its source's hook itself.
 - **The flag.** `setSunGlintPass` is the `glint` layer; `stepSunGlint` runs every frame in `frame()` and writes the shared gain from that
   flag, so a hide holds across a repaint. It is independent of `unit-surface`.
-- **Not in slice 1.** Water glitter, the `ein_qasab` gated scenario (D3, D9), the WebGPU twin. The segment is in `UNIT_HOOK_SEGMENTS` with
+- **Not in slice 1.** The WebGPU twin. The segment is in `UNIT_HOOK_SEGMENTS` with
   no node term (`UNIT_SEGMENTS_WITHOUT_NODE_TERM`), so a node boot draws the clone without it and the census names `rl-unit: rl-sun-glint`.
-  Slice 2 reads `sunGlintGainNow()` for W's gain.
 - **Gate consequences.** The glint is an HDR point on a lined-up barrel, so `vehicle` and `kitted` hold pixels over 1.0 and left
   `BLOOM_ZERO_SCENARIOS` (hiding bloom there moves 485 / 55 px). `glint` is checked on those two frames.
+
+## Sun glitter on water (GH-1361 slice 2, technique W)
+
+- **What it is.** Sparse round points on the marsh and the road puddles that flash and die: a stylised term, since no flat water can mirror this
+  sun (section above). Rulings D3, D5, D9, D10 of 16 Nov 2026. `glitterAt` in `terrain/wet-shading.ts` is the maths and says what each
+  number is; `terrain/mesh.ts` builds the GLSL from it.
+- **Where it compiles.** `WetProgram.glitter`, true in `WET_PROGRAM_TIERS.full` only: `high`, on a ground built under `weather: 'rain'`. Medium, low
+  and every dry map keep their program AND their uniform list byte for byte (`height-blend-pins`, `theme-identity`). It is keyed on no map id.
+- **Light.** One line behind `<lights_fragment_begin>`: `directSpecular += directLight.color * rlWetGlit`. Three's directional loop is the last to
+  write `directLight` and the sun is the only directional light, so that colour is the sun's, shadow and rain dimming included.
+  `mesh.test.ts` pins the chunk's order: a second directional light, or a three upgrade that moves the loop, turns it red.
+- **Fog of war.** The fog pass dims explored ground by 0.4 only, and an HDR dot survives that and blooms. So the term is multiplied by
+  `glitterSight` of the fog pass's OWN shroud texture, before bloom: exactly 0 over every tile not in sight now. The threshold is 0.88,
+  not the 0.84 a first estimate gave: the corner of one unseen tile inside seen ground reads 0.876 (`wet-shading.test.ts` measures it).
+- **Size.** A glint is a point, so a dot keeps about one size on SCREEN (`GLITTER_DOT_PIXELS`), between a floor close up (a bigger one read
+  as a lamp at zoom 2.5) and a cap far out (its cell; a smaller one was gone at zoom 1). The bank test reads the water mask at the dot's
+  centre, so a dot is never cut in half. Panned at zoom 1 (SwiftShader, 14 dots): in whole pixels at DPR 2 the halo of one
+  dot moved by 3 of 255 and no other; in quarter pixels at DPR 1, the hardest case, a dot's peak moves by about 30 of 255 and none goes out.
+- **Switches.** The `glint` layer hides it with the metal's lobe, through `writeGlitterGain`, which runs every frame. Reduced motion turns it off.
+  The minimap's photograph is taken without it.
+- **Cost: not measured on a GPU yet.** The design's budget is 0.3 ms at DPR 2. On a Mac: `pnpm perf:fx -- --breakdown --maps=ein_qasab --presets=high
+  --dpr=2 --configs= --probes=no-glitter,full "--views=ein_qasab:17,39,1;ein_qasab:16,42,2.5" --rounds=8 --pairs=12x20 --port=5231 --label=glint`.
+  Read `paired` on `probe:no-glitter`: NEGATIVE is what the glitter costs. `baseline` and `probe:full` are the controls and should read about 0.
+- **WebGPU: not drawn, and named.** The node ground draws a wet map DRY (`GROUND_WET_TERM`), so the water itself has to be ported first (control C,
+  the coverage, the ripples' hash). After that the glitter needs `glitterAt` as nodes, the shroud as a texture node, and the sun's
+  shadowed colour, which TSL gives only inside a lighting model: a `PhysicalLightingModel` subclass with its own `direct()`.
 
 ## The vehicle death-program warm-up (GH-2217)
 

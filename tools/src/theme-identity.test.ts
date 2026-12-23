@@ -144,6 +144,10 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-1361 slice 2 (the sun glitter on water, `high` on a rain map): the wetland's `program` (a fifth THEME_WET block and the terms in
+ * the header and colour blocks) and its `scene` (the ground's two new uniform names), regenerated. Its `light` did not move.
+ *      wetland:                  program 670b523077f1. Was 0ce466f4749b.   scene a453e57fd0a4. Was 1d69126e30ac.
+ *      arid, green and highland: unchanged, all three lines.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -418,6 +422,8 @@ function stripWetBlocks(src: string): string {
 /** The uniforms only a wet ground declares (`GroundMaterial`'s `wetUniforms`), as literals. */
 const WET_UNIFORMS = [
   'uControlC',
+  'uGlitterGain',
+  'uGlitterShroud',
   'uMarshAmp',
   'uMarshReflect',
   'uPuddleReflect',
@@ -540,7 +546,7 @@ describe('the ground program and the boot light, per shipped theme (GH-871)', ()
       const p = wet.programParts;
       // Non-vacuous: the blocks are there to remove (four of them, one per
       // anchor), the define is set and the cache key is the wet program's.
-      expect(p.fragment.match(/#ifdef THEME_WET/g)?.length).toBe(4);
+      expect(p.fragment.match(/#ifdef THEME_WET/g)?.length).toBe(5);
       expect(p.vertex).not.toContain('THEME_WET');
       expect(p.defines).toEqual({ STANDARD: '', THEME_WET: '' });
       expect(p.cacheKey).toBe('rl-ground-wet');

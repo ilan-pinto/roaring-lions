@@ -41,6 +41,8 @@
  *    (by up to `RIPPLE_TILT_DEG` per ring) and swings the reflectance by
  *    `RIPPLE_REFLECT_SWING` (+-15%). The summed tilt is CAPPED at
  *    `RIPPLE_TILT_DEG` (8 degrees): two rings can land on one point.
+ *  - GLITTER (GH-1361 slice 2, technique W; the `full` tier only): sparse round points on water that catch the sun. See
+ *    `glitterAt`.
  *  - ROUGHNESS: open 0.62, road mud 0.45, basalt top 0.55, water 0.08, each
  *    blended by its own weight, written into three's `roughnessFactor`.
  *
@@ -240,4 +242,93 @@ export function rippleAt(px: number, pz: number, tSec: number): Ripple {
   const raw = rippleRaw(px, pz, tSec);
   const [ox, oz] = capOffset(raw.offsetX, raw.offsetZ);
   return { offsetX: ox, offsetZ: oz, swing: raw.swing };
+}
+
+/**
+ * WATER GLITTER (GH-1361 slice 2: technique W, the lead's rulings D3 and D5 of 16 Nov 2026).
+ *
+ * With this camera and this sun a flat water surface never mirrors the sun to the viewer (the half-vector is 38 degrees off
+ * vertical, a ripple tilts 8), so this is a stylised term: a raindrop's crown makes a steep facet that lives for an instant, and a
+ * few of them face the sun. The water plane is cut into cells that are SQUARE ON SCREEN; each cell draws once per epoch, on the SIM
+ * clock, whether its facet fires (`GLITTER_DENSITY`, 2%), and a firing cell shows ONE round dot that rises and dies inside the
+ * epoch. The shader adds `the sun's shadowed colour x uGlitterGain x glitterAt x glitterShore x coverage x glitterSight` to the direct specular.
+ *
+ * **Never through the fog of war.** The fog pass dims explored ground by 0.4 only, and an HDR dot survives that and blooms, so the
+ * term is multiplied by `glitterSight` of the SAME shroud texture, BEFORE bloom: exactly 0 over every tile that is not in sight now.
+ */
+/** The chance a cell's facet fires in one epoch (ruling D3: 2% density). */
+export const GLITTER_DENSITY = 0.02;
+/** A cell's side, in tiles across the screen. */
+export const GLITTER_CELL_TILES = 0.07;
+/** A dot's half-brightness radius, in the same unit; it falls from its very centre to nothing at twice this. A glint is a point, so it
+ *  keeps about one size on SCREEN: `GLITTER_DOT_PIXELS` pixels, never less than `GLITTER_DOT_TILES` (close up) and never more than
+ *  `GLITTER_DOT_MAX_TILES` (far out: twice it is half a cell). A bigger dot close up read as a lamp, a smaller one was gone at zoom 1. */
+export const GLITTER_DOT_TILES = 0.012;
+export const GLITTER_DOT_MAX_TILES = 0.0175;
+export const GLITTER_DOT_PIXELS = 1.6;
+/** One epoch, seconds of sim time. */
+export const GLITTER_LIFE_S = 0.5;
+/** The rise and the fall, as shares of an epoch: a flash that dies away, with no time held at full. */
+export const GLITTER_ATTACK = 0.15;
+export const GLITTER_DECAY = 0.85;
+/** The camera's right and forward axes on the ground, per component, and the ground's foreshortening along forward: the camera is
+ *  dimetric and never turns (`camera.ts`; `wet-shading.test.ts` pins both against `VIEW_DIRECTION`). */
+export const GLITTER_AXIS = Math.SQRT1_2;
+export const GLITTER_FORESHORTEN = 0.5;
+/**
+ * The shroud value (0..1) at which a dot starts to show, and where it is full. A tile that is NOT in sight reads at most 0.876 at any
+ * point of it, whatever its neighbours are (the corner of one explored tile in the middle of ground in sight, after the 3x3 blur and
+ * the bilinear sample), so below 0.88 there is no glitter at all. `wet-shading.test.ts` measures that.
+ */
+export const GLITTER_SIGHT_LO = 0.88;
+export const GLITTER_SIGHT_HI = 1;
+/** The soft water mask at which a dot starts to show and where it is full, read ONCE, at the dot's own centre: a dot by the bank is
+ *  dimmer as a whole, not cut in half. */
+export const GLITTER_SHORE_LO = 0.65;
+export const GLITTER_SHORE_HI = 0.8;
+/** Fresh `tileHash` streams, as the ripples' are; the epoch steps the first coordinate by a stride. */
+export const GLITTER_PHASE_STREAM: readonly [number, number] = [16033, 16141];
+export const GLITTER_FIRE_STREAM: readonly [number, number] = [16253, 16361];
+export const GLITTER_EPOCH_STRIDE = 797;
+
+/** How much of a dot the fog of war lets through, from the shroud texture's value (0 never seen, 0.502 explored, 1 in sight). */
+export function glitterSight(shroud: number): number {
+  return smoothstep(GLITTER_SIGHT_LO, GLITTER_SIGHT_HI, shroud);
+}
+
+/** The world `(x, z)` of the middle of the glitter cell that holds `(px, pz)`: where the dot is, and where its bank test is made. */
+export function glitterCentre(px: number, pz: number): [number, number] {
+  const cx = Math.floor(((px - pz) * GLITTER_AXIS) / GLITTER_CELL_TILES);
+  const cy = Math.floor(((px + pz) * GLITTER_AXIS * GLITTER_FORESHORTEN) / GLITTER_CELL_TILES);
+  const right = (cx + 0.5) * GLITTER_CELL_TILES;
+  const forward = ((cy + 0.5) * GLITTER_CELL_TILES) / GLITTER_FORESHORTEN;
+  return [(right + forward) * GLITTER_AXIS, (forward - right) * GLITTER_AXIS];
+}
+
+/** How much of a dot shows this close to the bank, from the soft water mask at the dot's centre. */
+export function glitterShore(m: number): number {
+  return smoothstep(GLITTER_SHORE_LO, GLITTER_SHORE_HI, m);
+}
+
+/** A dot's brightness over its epoch, `u` in 0..1: 0 at both ends. */
+export function glitterEnvelope(u: number): number {
+  return smoothstep(0, GLITTER_ATTACK, u) * (1 - smoothstep(1 - GLITTER_DECAY, 1, u));
+}
+
+/**
+ * The glitter at world `(px, pz)`, sim time `tSec`, 0..1. `pixelTiles` is one pixel's size on screen in tiles: it sets the dot's
+ * size, and a dot smaller than a pixel is dimmed by its area instead of flickering in and out between pixels.
+ */
+export function glitterAt(px: number, pz: number, tSec: number, pixelTiles = 0): number {
+  const qx = (px - pz) * GLITTER_AXIS;
+  const qy = (px + pz) * GLITTER_AXIS * GLITTER_FORESHORTEN;
+  const cx = Math.floor(qx / GLITTER_CELL_TILES);
+  const cy = Math.floor(qy / GLITTER_CELL_TILES);
+  const age = tSec / GLITTER_LIFE_S + tileHash(cx + GLITTER_PHASE_STREAM[0], cy + GLITTER_PHASE_STREAM[1]);
+  const epoch = Math.floor(age);
+  if (tileHash(cx + GLITTER_FIRE_STREAM[0] + epoch * GLITTER_EPOCH_STRIDE, cy + GLITTER_FIRE_STREAM[1]) >= GLITTER_DENSITY) return 0;
+  const d = Math.hypot(qx - (cx + 0.5) * GLITTER_CELL_TILES, qy - (cy + 0.5) * GLITTER_CELL_TILES);
+  const radius = Math.min(GLITTER_DOT_MAX_TILES, Math.max(GLITTER_DOT_TILES, GLITTER_DOT_PIXELS * pixelTiles));
+  const area = Math.min(1, (2 * radius) / Math.max(pixelTiles, 1e-5));
+  return (1 - smoothstep(0, 2 * radius, d)) * area * area * glitterEnvelope(age - epoch);
 }

@@ -58,21 +58,24 @@ export interface ProgramProbe {
   readonly rim: 'gradient' | 'mask' | 'off';
   readonly ripples: boolean;
   readonly roughness: 'full' | 'water';
+  readonly glitter: boolean;
 }
 export const PROGRAM_PROBES: Readonly<Record<string, ProgramProbe>> = {
-  full: { rim: 'gradient', ripples: true, roughness: 'full' },
-  'rim-mask': { rim: 'mask', ripples: true, roughness: 'full' },
-  'rim-off': { rim: 'off', ripples: true, roughness: 'full' },
-  'no-ripples': { rim: 'gradient', ripples: false, roughness: 'full' },
+  full: { rim: 'gradient', ripples: true, roughness: 'full', glitter: true },
+  // GH-1361 slice 2: `high`'s own program without the sun glitter. `probe:no-glitter` reads NEGATIVE when the glitter costs.
+  'no-glitter': { rim: 'gradient', ripples: true, roughness: 'full', glitter: false },
+  'rim-mask': { rim: 'mask', ripples: true, roughness: 'full', glitter: true },
+  'rim-off': { rim: 'off', ripples: true, roughness: 'full', glitter: true },
+  'no-ripples': { rim: 'gradient', ripples: false, roughness: 'full', glitter: true },
   // NOT the shipped `lite` tier (that is `mask-rw-rip`): no ripple code and the full roughness table.
-  'mask-norip': { rim: 'mask', ripples: false, roughness: 'full' },
+  'mask-norip': { rim: 'mask', ripples: false, roughness: 'full', glitter: false },
   // The cost-ladder candidates: each drops the ripple code (low draws none) and varies rim and roughness.
-  'mask-rw': { rim: 'mask', ripples: false, roughness: 'water' },
-  'off-rw': { rim: 'off', ripples: false, roughness: 'water' },
-  'off-rfull': { rim: 'off', ripples: false, roughness: 'full' },
-  'grad-rw': { rim: 'gradient', ripples: false, roughness: 'water' },
-  'mask-rw-rip': { rim: 'mask', ripples: true, roughness: 'water' },
-  'off-rw-rip': { rim: 'off', ripples: true, roughness: 'water' },
+  'mask-rw': { rim: 'mask', ripples: false, roughness: 'water', glitter: false },
+  'off-rw': { rim: 'off', ripples: false, roughness: 'water', glitter: false },
+  'off-rfull': { rim: 'off', ripples: false, roughness: 'full', glitter: false },
+  'grad-rw': { rim: 'gradient', ripples: false, roughness: 'water', glitter: false },
+  'mask-rw-rip': { rim: 'mask', ripples: true, roughness: 'water', glitter: false },
+  'off-rw-rip': { rim: 'off', ripples: true, roughness: 'water', glitter: false },
 };
 /** Rain probes: the instance count the batch is set to (still drawn). */
 export const RAIN_PROBES: Readonly<Record<string, number>> = { 'rain-n0': 0, 'rain-n1': 1, 'rain-n100': 100, 'rain-n300': 300, 'rain-n1000': 1000, 'rain-n2000': 2000 };

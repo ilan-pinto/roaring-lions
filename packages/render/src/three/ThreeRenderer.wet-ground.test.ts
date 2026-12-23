@@ -456,3 +456,64 @@ describe('debugSetWetTuning (R-12: the concrete class only)', () => {
     expect(typeof ThreeRenderer.prototype.debugSetWetTuning).toBe('function');
   });
 });
+
+describe('the sun glitter on water (GH-1361 slice 2)', () => {
+  const HIGH: Partial<RendererOptions> = { ...RAIN, quality: { colorVision: 'default', ...QUALITY_PRESETS.high } as unknown as RendererOptions['quality'] };
+  const gain = (r: ThreeRenderer): number | undefined => priv(r).groundMat.uniforms.uGlitterGain?.value as number | undefined;
+
+  it('high on a rain map draws it, at the glint\'s own gain (2, D5), under the fog pass\'s OWN shroud texture', () => {
+    const { r } = setUp(HIGH);
+    r.frame(1, 0);
+    expect(gain(r)).toBe(2);
+    const shroud = (r as unknown as { shroud: { texture: THREE.DataTexture } }).shroud.texture;
+    expect(priv(r).groundMat.uniforms.uGlitterShroud.value).toBe(shroud);
+    r.dispose();
+  });
+  it('medium and low have no glitter to draw (D3: high only), and neither has a map that does not rain', () => {
+    for (const preset of ['medium', 'low'] as const) {
+      const { r } = setUp({ ...RAIN, quality: { colorVision: 'default', ...QUALITY_PRESETS[preset] } as unknown as RendererOptions['quality'] });
+      r.frame(1, 0);
+      expect(gain(r), preset).toBeUndefined();
+      expect(r.setDebugLayerVisible('glint', false), preset).toBe(0);
+      r.setDebugLayerVisible('glint', true);
+      r.dispose();
+    }
+    const dry = setUp();
+    dry.r.frame(1, 0);
+    expect(gain(dry.r)).toBeUndefined();
+    dry.r.dispose();
+  });
+  it('the `glint` layer hides it, the hide holds across a repaint, and the layer counts the ground as one more thing it reached', () => {
+    const { r } = setUp(HIGH);
+    r.frame(1, 0);
+    expect(r.setDebugLayerVisible('glint', false)).toBe(1);
+    expect(gain(r)).toBe(0);
+    r.frame(1, 0);
+    expect(gain(r)).toBe(0);
+    r.setDebugLayerVisible('glint', true);
+    expect(gain(r)).toBe(2);
+    r.dispose();
+  });
+  it('reduced motion turns it off, live, and a show of the layer does not turn it back on', () => {
+    let reduced = false;
+    const { r } = setUp({ ...HIGH, reducedMotion: () => reduced });
+    r.frame(1, 0);
+    expect(gain(r)).toBe(2);
+    reduced = true;
+    r.frame(1, 0);
+    expect(gain(r)).toBe(0);
+    r.setDebugLayerVisible('glint', false);
+    r.setDebugLayerVisible('glint', true);
+    expect(gain(r)).toBe(0);
+    r.dispose();
+  });
+  it('the minimap\'s ground photograph is taken without it, and it comes back after', () => {
+    const { r } = setUp(HIGH);
+    r.frame(1, 0);
+    const restore = (r as unknown as { hideForGroundPhoto(): () => void }).hideForGroundPhoto();
+    expect(gain(r)).toBe(0);
+    restore();
+    expect(gain(r)).toBe(2);
+    r.dispose();
+  });
+});

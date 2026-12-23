@@ -10,7 +10,18 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tileHash } from '../../tile-hash';
+import { VIEW_DIRECTION } from '../camera';
+import { buildShroudData } from '../shroud-texture';
 import {
+  GLITTER_AXIS,
+  GLITTER_CELL_TILES,
+  GLITTER_DOT_MAX_TILES,
+  GLITTER_FORESHORTEN,
+  glitterAt,
+  glitterCentre,
+  glitterEnvelope,
+  glitterShore,
+  glitterSight,
   capOffset,
   edgeDistanceTiles,
   rimWeight,
@@ -251,5 +262,107 @@ describe('the ripples', () => {
     for (const pkg of ['render', 'app', 'sim', 'data']) walk(join(root, pkg, 'src'));
     // `mesh.ts` interpolates them from this file; none retypes one.
     expect(hits).toEqual([]);
+  });
+});
+
+describe('the sun glitter on water (GH-1361 slice 2)', () => {
+  /** The world point at the middle of a glitter cell: the foreshortening undone, by hand. */
+  const centre = (cx: number, cy: number): [number, number] => {
+    const right = (cx + 0.5) * 0.07;
+    const fwd = ((cy + 0.5) * 0.07) / 0.5;
+    return [(right + fwd) * Math.SQRT1_2, (fwd - right) * Math.SQRT1_2];
+  };
+  it('fires about 2% of the cells an epoch, and other cells in the next one (D3)', () => {
+    for (const t of [3, 40, 700]) {
+      let lit = 0;
+      let both = 0;
+      for (let cx = 0; cx < 200; cx++) {
+        for (let cy = 200; cy < 400; cy++) {
+          const [x, z] = centre(cx, cy);
+          const now = glitterAt(x, z, t) > 0;
+          if (now) lit++;
+          if (now && glitterAt(x, z, t + 0.5) > 0) both++;
+        }
+      }
+      expect(lit / 40000, `t ${t}`).toBeGreaterThan(0.017);
+      expect(lit / 40000, `t ${t}`).toBeLessThan(0.023);
+      expect(both, `t ${t}: a dot does not sit still`).toBeLessThan(lit * 0.06);
+    }
+  });
+  it('reads what an independent port reads, and is ROUND ON SCREEN: the same radius across and, foreshortened, along the view', () => {
+    // A Python port written from the doc comment; the point is the middle of cell (-40, 381) at t = 5 s.
+    const [x, z] = [35.8114229331927, 39.72172343315431];
+    const k = Math.SQRT1_2;
+    expect(glitterAt(x, z, 5)).toBeCloseTo(0.07494130864163573, 9);
+    // 0.012 tiles across the screen is half its brightness...
+    expect(glitterAt(x + 0.012 * k, z - 0.012 * k, 5)).toBeCloseTo(0.03747065432079701, 9);
+    // ...and so is 0.024 tiles along the view, which the camera draws half as long.
+    expect(glitterAt(x + 0.024 * k, z + 0.024 * k, 5)).toBeCloseTo(0.037470654320815734, 9);
+    expect(glitterAt(x + 0.012 * k, z + 0.012 * k, 5)).toBeCloseTo(0.06323172916636687, 9);
+    // At zoom 1 (a pixel is 0.011 tiles at DPR 2) the same dot is drawn wider on the ground, so it keeps its size on screen...
+    expect(glitterAt(x + 0.0175 * k, z - 0.0175 * k, 5, 0.011)).toBeCloseTo(0.0374706543208262, 9);
+    expect(glitterAt(x + 0.0175 * k, z - 0.0175 * k, 5)).toBeCloseTo(0.013513451035631525, 9);
+    // ...and far out (a pixel as big as the cell) it is dimmed by its area, not left to flicker.
+    expect(glitterAt(x, z, 5, 0.07)).toBeCloseTo(0.018735327160408932, 9);
+    // The two axes are the camera's.
+    expect(Math.abs(VIEW_DIRECTION.x)).toBeCloseTo(Math.abs(VIEW_DIRECTION.z), 12);
+    expect(VIEW_DIRECTION.y).toBeCloseTo(GLITTER_FORESHORTEN, 12);
+    expect(GLITTER_AXIS).toBeCloseTo(VIEW_DIRECTION.x / Math.hypot(VIEW_DIRECTION.x, VIEW_DIRECTION.z), 12);
+  });
+  it('a dot stays inside its cell, and is dark at both ends of its epoch', () => {
+    expect(2 * GLITTER_DOT_MAX_TILES).toBeLessThanOrEqual(GLITTER_CELL_TILES / 2);
+    expect(glitterEnvelope(0)).toBe(0);
+    expect(glitterEnvelope(1)).toBe(0);
+    expect(glitterEnvelope(0.15)).toBe(1);
+    expect(glitterEnvelope(0.575)).toBeCloseTo(0.5, 12);
+    // And it is gone before the water's own edge (the mask's 0.5), full a little way in.
+    expect(glitterShore(0.5)).toBe(0);
+    expect(glitterShore(0.65)).toBe(0);
+    // The bank test is made at the dot: every point of a cell answers with one centre, the middle worked out by hand above.
+    const [cx, cz] = centre(12, 340);
+    for (const [dr, df] of [[0, 0], [0.03, 0], [-0.03, 0.06], [0.02, -0.06]]) {
+      const got = glitterCentre(cx + (dr + df) * Math.SQRT1_2, cz + (df - dr) * Math.SQRT1_2);
+      expect(got[0]).toBeCloseTo(cx, 9);
+      expect(got[1]).toBeCloseTo(cz, 9);
+    }
+    expect(glitterShore(0.8)).toBe(1);
+  });
+  it('NEVER through the fog of war: over every tile not in sight, whatever its neighbours, the sight factor is exactly 0', () => {
+    const N = 12;
+    const at = (d: Uint8Array, u: number, v: number): number => {
+      // The GPU's bilinear, clamped fetch of the 2-texels-a-tile shroud at tile position (u, v), 0..1.
+      const [x, y] = [u * 2 - 0.5, v * 2 - 0.5];
+      const [x0, y0] = [Math.floor(x), Math.floor(y)];
+      const px = (i: number, j: number): number => d[Math.min(2 * N - 1, Math.max(0, j)) * 2 * N + Math.min(2 * N - 1, Math.max(0, i))] / 255;
+      const [fx, fy] = [x - x0, y - y0];
+      return (px(x0, y0) * (1 - fx) + px(x0 + 1, y0) * fx) * (1 - fy) + (px(x0, y0 + 1) * (1 - fx) + px(x0 + 1, y0 + 1) * fx) * fy;
+    };
+    let worst = 0;
+    let seen = 0;
+    // Eleven fogs: one lone explored tile in ground in sight (the worst case), then random fields of all three levels.
+    for (let f = 0; f < 11; f++) {
+      const fog = new Uint8Array(N * N).map((_, i) => (f === 0 ? (i === 6 * N + 6 ? 1 : 2) : tileHash(i, 900 + f) < 0.75 ? 2 : tileHash(i, 950 + f) < 0.7 ? 1 : 0));
+      const d = buildShroudData(fog, N, N);
+      for (let ty = 0; ty < N; ty++) {
+        for (let tx = 0; tx < N; tx++) {
+          for (let k = 0; k <= 8; k++) {
+            for (let l = 0; l <= 8; l++) {
+              const v = at(d, tx + k / 8, ty + l / 8);
+              if (fog[ty * N + tx] === 2) {
+                if (glitterSight(v) > 0) seen++;
+              } else {
+                worst = Math.max(worst, v);
+                expect(glitterSight(v), `fog ${f}, tile ${tx},${ty}`).toBe(0);
+              }
+            }
+          }
+        }
+      }
+    }
+    // Non-vacuous both ways: the worst dark tile comes close to the threshold, and ground in sight does glitter.
+    expect(worst).toBeCloseTo(0.8765, 3);
+    expect(seen).toBeGreaterThan(1000);
+    expect(glitterSight(1)).toBe(1);
+    expect(glitterSight(128 / 255)).toBe(0);
   });
 });

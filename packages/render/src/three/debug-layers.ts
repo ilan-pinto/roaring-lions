@@ -421,8 +421,8 @@
  *                 consults, the `units` rule: the frame re-derives the
  *                 amplitude every frame (the preset and reduced motion may
  *                 zero it), so a bare uniform write would hold only until the
- *                 gate's repaint. No `layerChecks` entry: no gated scenario
- *                 rains (`wet` is P5's).
+ *                 gate's repaint. The gated `wetland` scenario (GH-1361)
+ *                 votes on this one and on `wet`, `marsh` and `rain`.
  * - `rain`        the falling rain's one instanced mesh (`units/rain-batch.ts`,
  *                 GH-871 P4 T8). A FLAG (`ThreeRenderer.rainDebugHidden`) the
  *                 per-frame visibility write (`writeRainVisibility`) consults,
@@ -542,12 +542,12 @@ export const DEBUG_LAYERS = [
   'wounded-read',
   // GH-871 P4 T4: the wet ground. `wet` and `marsh` are stashes on the ground
   // material's wet uniforms; `ripples` is a flag the per-frame write consults.
-  // All three are 0 on a map that does not rain. P5's `wet` scenario votes them.
+  // All three are 0 on a map that does not rain. The gated `wetland` scenario votes them.
   'wet',
   'marsh',
   'ripples',
   // GH-871 P4 T8: the falling rain's mesh (`units/rain-batch.ts`), behind a flag the per-frame
-  // visibility write consults. 0 on a map that does not rain. P5's `wet` scenario votes it.
+  // visibility write consults. 0 on a map that does not rain. The gated `wetland` scenario votes it.
   'rain',
   // Look uplift L1 (GH-943): the sky environment on units, buildings and props. See the doc entry.
   'environment',
@@ -602,7 +602,8 @@ export const DEBUG_LAYERS = [
   'ragdolls',
   // GH-1361 slice 1: the sun-glint lobe on unit glass and gunmetal (`units/sun-glint.ts`). A FLAG `stepSunGlint` consults on EVERY frame
   // before it writes the shared gain uniform, so a hide holds across a repaint (the `unitsDebugHidden` standard). Witnessed by the
-  // gated `vehicle` scenario's layer check.
+  // gated `vehicle` scenario's layer check. Slice 2: the same flag hides the sun glitter on a rain map's water (`terrain/mesh.ts`),
+  // witnessed by the `wetland` scenario.
   'glint',
 ] as const;
 

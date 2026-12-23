@@ -45,8 +45,10 @@ export const LEGACY_GROUND: Record<string, { make: () => GroundMaterial; pin: Le
       cacheKey: 'rl-ground-wet',
       defines: { STANDARD: '', THEME_WET: '' },
       vertex: 'fae1eccb426cf980ede67ccb41e74ad2b7faacb7eaa8c8222933c902d1e62ec6:1603',
-      fragment: '3606083dbb76fdef2f33e4c3301bea85cb28d9ff18e55f120242ddb50dfccc29:14116',
-      uniforms: '8b73b9289b6b13d2ab74d6fc401e7e62e9e7d7fd2c43ba737545a20a9c6683be:530',
+      // GH-1361 slice 2 (the sun glitter on water, `high` only): the fragment and the uniform list. Was 3606083dbb76...:14116 and
+      // 8b73b9289b6b...:530. `lite` and `minimal` below did not move.
+      fragment: 'c7c39685d02238b4de87900954ccf6660b9c0782804e0197bcdbe2366bf19fce:15812',
+      uniforms: 'c561a87664ee39be8a5c10f084243994bab89a0313a164fc4821827796d9fd89:558',
     },
   },
   'wet lite': {
