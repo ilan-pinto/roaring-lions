@@ -50,7 +50,7 @@ const FPS = 48;
 const GRAVITY = 9.81;
 /** The lowest vertex is held this far above y = 0, so a reader's rounding cannot put it under (m). */
 const TOUCH_M = 0.0004;
-/** And this much more while it still turns: between two keys a turning corner cuts below the arc it is keyed on (m). */
+/** And at least this much more while it still turns: between two keys a turning corner cuts below the arc it is keyed on (m). */
 const TURNING_M = 0.0015;
 /** What the ground takes off a sliding rifle's speed, as a share of gravity: steel and wood on packed earth. */
 const FRICTION = 0.6;
@@ -638,13 +638,16 @@ export function drop(w0: Xf, com: V3, points: readonly V3[], v0: V3, lie: { read
   const c0 = apply(w0, com);
   const { fallS, v, slideS } = flight(c0, v0[1], lie.com);
   const turnS = fallS + SLAP_S;
+  // What the farthest corner cuts off its arc between two keys: reach x (angle between them) squared / 8.
+  const step = (len(turnOf(w0.r, lie.rot)) * (at.length > 1 ? at[1] - at[0] : 0)) / turnS;
+  const cut = Math.max(TURNING_M, (Math.max(...points.map((p) => len(sub(p, com)))) * step * step) / 8);
   const world = at.map((t): Xf => {
     const u = Math.min(1, t / turnS);
     const r = qslerp(w0.r, lie.rot, u);
     const slid = Math.min(slideS, Math.max(0, t - fallS));
     const run = Math.min(t, fallS) + slid - (slid * slid) / (2 * Math.max(1e-9, slideS));
     const free = c0[1] + v[1] * t - (GRAVITY * t * t) / 2;
-    const support = u >= 1 ? lie.com[1] : -Math.min(...points.map((p) => qrot(r, sub(p, com))[1])) + TOUCH_M + TURNING_M * Math.min(1, (1 - u) * 8);
+    const support = u >= 1 ? lie.com[1] : -Math.min(...points.map((p) => qrot(r, sub(p, com))[1])) + TOUCH_M + cut * Math.min(1, (1 - u) * 8);
     const c: V3 = [c0[0] + v[0] * run, Math.max(free, support), c0[2] + v[2] * run];
     return { r, s: 1, t: sub(c, qrot(r, com)) };
   });
