@@ -174,6 +174,13 @@
 // both old-mission saves' hashes read as before. It takes 11 because it lands after the promotion that ships 10 (one bump per promotion);
 // if it ever lands before that promotion, it belongs to 10 instead. (2325563367 before GH-2829's devices in Beit Sahwan IV; 2748736289 is dev's.)
 // Epoch 11, fingerprint 1803453477: REHEARSAL: GH-3016 (weapon magazines, 3708371372 on its own branch) merged onto GH-2946, GH-10, the officers and the devices; the pin list, the tuning exports and the snapshot rows are the union.
+// Epoch 11, fingerprint 2748736289 (unchanged): refuse entry to a held house (GH-3057, the lead's ruling of 22 Dec 2026, design GH-3032 rule A). A man at the
+// door of a house in which a living man of the other side is seated no longer walks in: `stepGarrison` drops his goal (or sends a spread order's man to the
+// nearest open house in reach). No golden pin, `tuning.ts` export, data file or snapshot row moved, so the fingerprint stays; but an old save with a man
+// walking to an enemy-held house would resume into different play, so the epoch moves, as at epoch 7. THE EPOCH 11 CHANGE IS ONE (one bump per
+// promotion): where this merges with PR 3042, PR 3030, GH-2978 or GH-2990, keep a single `epoch: 11`, keep the fingerprint of whichever merged tree this lands on,
+// and keep every history line above this one (epochs 1 to 10).
+// Epoch 11, fingerprint 1803453477: REHEARSAL: GH-3057 (refuse entry to a held house; no pin, tuning export or snapshot row, so its own record kept 2748736289) merged on the rest; the fingerprint is the union's.
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1803453477 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
