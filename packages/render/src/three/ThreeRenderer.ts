@@ -117,7 +117,7 @@ import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintClon
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
-import { firePointOnMap } from './units/fire-points';
+import { firePointOnMap, levelShare } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
@@ -1378,7 +1378,8 @@ const PREVIEW_ENVELOPE_STRENGTH = 0.6;
 const BACKBLAST_MAGNITUDE = 0.4;
 /** The Kornet's backblast off `atgm_cell`'s tube rear (unit polish, the
  *  approved proposal): the RPG's at 0.7 -- a tube-launched ATGM's launch
- *  charge is softer than a rocket leaving an open tube. */
+ *  charge is softer than a rocket leaving an open tube. GH-3095: every team
+ *  whose GLB measures its tube's rear, the soft-launched Spike and NLOS too. */
 const CREW_BACKBLAST_MAGNITUDE = BACKBLAST_MAGNITUDE * 0.7;
 const SQUAD_UP = new THREE.Vector3(0, 1, 0);
 const SQUAD_LATERAL = new THREE.Vector3();
@@ -7720,8 +7721,6 @@ export class ThreeRenderer implements Renderer {
     const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
     // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.
     let shooterFig: FigureRig | null = null;
-    /** GH-3095: this squad's shot comes from a man with a launcher on his shoulder, whose backblast is the full-strength one. */
-    let squadTube = false;
     if (squadRig) {
       const armed = squadRig.figures.filter((f) => f.shown && f.recoil !== null && f.spine !== null);
       // A launcher team's shot always comes from its launcher, and throws
@@ -7729,7 +7728,6 @@ export class ThreeRenderer implements Renderer {
       // dust and flame).
       const launchers = armed.filter((f) => f.recoil === 'launcher');
       const fromTube = launchers.length > 0 && shellKind === 'missile';
-      squadTube = fromTube;
       // A team whose GLB measures the tube's rear throws it from there instead (GH-3095, below, with the crew weapons).
       if (fromTube && muzzleShown && !firePts?.backblast) this.spawnBackblast(e.shooter, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
       // A lobbed grenade (GH-709 P2) also comes from a launcher, but a 40 mm
@@ -7829,8 +7827,11 @@ export class ThreeRenderer implements Renderer {
       const m = firePointOnMap(firePts.muzzle, this.curX[e.shooter], this.curY[e.shooter], facingRad);
       mzX = m.x;
       mzY = m.y;
-      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY) + m.up;
       tubeRaised = shellKind === 'missile';
+      // The mesh stands on the ground under the team's CENTRE, so on a slope that is what a tube's height is measured from.
+      const standX = tubeRaised ? this.curX[e.shooter] : mzX;
+      const standY = tubeRaised ? this.curY[e.shooter] : mzY;
+      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, standX, standY) + m.up;
     } else if (
       shooterFig !== null &&
       shooterFig.weapon !== null &&
@@ -7865,13 +7866,18 @@ export class ThreeRenderer implements Renderer {
     // squad path above cannot give a team on one shared `prop` bone -- the
     // Kornet's backblast out of its tube's rear, and the mortar's baseplate
     // slamming dust up. Presentation only.
+    // GH-3095: a missile tube's measured rear, for a squad rig too (the NLOS team, a seated Spike). Everything thrown backwards by
+    // the launch leaves from here: the backblast, and the launch emitter's own rearward smoke below. `level` is the share of the
+    // tube's axis that lies along the ground: a tube standing nearly upright blows down, not in a flat jet behind the team.
+    let tubeRear: { x: number; y: number; up: number; level: number } | null = null;
+    if (firePts?.backblast && shellKind === 'missile') {
+      const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
+      const standsOn = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, this.curX[e.shooter], this.curY[e.shooter]);
+      const under = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, b.x, b.y);
+      tubeRear = { x: b.x, y: b.y, up: Math.max(0, standsOn + b.up - under), level: firePts.muzzle ? levelShare(firePts.backblast, firePts.muzzle) : 1 };
+    }
     if (firePts && muzzleShown) {
-      // GH-3095: a squad rig's too (the NLOS team, a seated Spike), at the rear's own height.
-      if (firePts.backblast && shellKind === 'missile') {
-        const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
-        const magnitude = squadTube ? BACKBLAST_MAGNITUDE : CREW_BACKBLAST_MAGNITUDE;
-        this.spawnBackblast(e.shooter, facingRad, { x: b.x, y: b.y, magnitude, up: b.up });
-      }
+      if (tubeRear) this.spawnBackblast(e.shooter, facingRad, { ...tubeRear, magnitude: CREW_BACKBLAST_MAGNITUDE });
       if (!squadRig && firePts.base && cls === WEAPON_CLASS.mortar) {
         const b = firePointOnMap(firePts.base, this.curX[e.shooter], this.curY[e.shooter], facingRad);
         this.spawnNamedBurst('mortar_base_dust', b.x, b.y, facingRad);
@@ -8084,9 +8090,15 @@ export class ThreeRenderer implements Renderer {
         const fxLayer = fxLayerIndex(emitter.layer, layer.additive ?? false);
         // GH-1820 (lead, 29 Nov): drawn at the barrel tip's height for its whole life when the tip is measured, not on the
         // ground under it (which read as a bright ball low on the hull front).
-        // GH-3095: a missile's core and smoke stand at its tube's mouth; a layer thrown all round (`cone_deg` 360) is the dust the
-        // launch kicks up, and dust is on the ground whatever the tube's height.
-        const lift = tubeRaised && (layer.cone_deg ?? 0) < 360 ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
+        // GH-3095: what a missile throws backwards leaves its tube's rear, never the mouth: from there it would blow through the
+        // tube and the crew.
+        if (tubeRear !== null && layer.direction_offset_deg === 180) {
+          this.particleSystem.spawn(layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, tubeRear.level, tubeRear.up);
+          continue;
+        }
+        // Its core stands at the mouth. A layer thrown all round (`cone_deg` 360, the default) is the dust the launch kicks up,
+        // and dust is on the ground whatever the tube's height.
+        const lift = tubeRaised && (layer.cone_deg ?? 360) < 360 ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
         this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift);
       }
     } else if (muzzleShown && !airLaunch) {
@@ -11356,7 +11368,7 @@ export class ThreeRenderer implements Renderer {
     return missileDurationS(WEAPON_CLASS.heat, req.simDistTiles);
   }
 
-  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number; up: number }): void {
+  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number; up: number; level: number }): void {
     const em = this.emitterLibrary.byName('rpg_backblast');
     if (!em || !this.particleSystem) return;
     const x = at ? at.x : this.curX[shooter] - Math.cos(facingRad) * 0.25;
@@ -11366,7 +11378,7 @@ export class ThreeRenderer implements Renderer {
     const prio = em.budget_priority ?? 5;
     for (const layer of em.particles) {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
-      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, 1, at?.up ?? 0);
+      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, at?.level ?? 1, at?.up ?? 0);
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
