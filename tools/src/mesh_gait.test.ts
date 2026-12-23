@@ -2511,7 +2511,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // These men go on by exactly this much, on purpose (GH-2961 and GH-1572, 23 Dec 2026): they used to come to rest in the man beside
   // them (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
   // what the 0.05 is for, and it stands for every other man.
-  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329 };
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);
@@ -3740,7 +3740,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  buried part is hidden, by the ground (measured 22 Dec 2026; mesh-units.md, GH-2883)
  *   yahalom_squad  was rifle -74.4..-79.8, suppressor -163.1..-186.1, the rest -6.5..-94.3; none since GH-1572, when he began to let go of it
  *   demo_squad     was a mid-fall dip, rifle -148 / -160 and suppressor -215 / -249, and on the corpse demo_a's rifle -5.7; none since GH-1572
- *   inf_grenadier  rifle -186..-286 (fall and wreck), about half the rifle under
+ *   inf_grenadier  was launcher and rifle -185..-286 (fall and wreck), about half of it under; none since GH-1572
  *   mortar_team    the three riflemen -256..-286 (fall and wreck); the tube (`prop`) +1.0
  *   sarim_rifles   was a mid-fall dip, -129..-154 (fall), -311..-312 (fallAlt); none since
  *                  GH-2961, when a dead man began to let go of it (inf_squad's 40 likewise)
@@ -3749,7 +3749,7 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
  *   `down`         clear everywhere (a standing fallback in the fall files)
  *
- * Every one under, 12 in all (counted from the table; 92 until GH-2961 took inf_squad's 40 and sarim_rifles' 6, and GH-1572 yahalom_squad's 18 and demo_squad's 16), ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * Every one under, 6 in all (counted from the table; 92 until GH-2961 took inf_squad's 40 and sarim_rifles' 6, and GH-1572 yahalom_squad's 18 demo_squad's 16 and inf_grenadier's 6), ships as debt in `WEAPON_UNDER`, a two-sided pin at
  * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
  * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
  * line"); a line nobody reads fails too. Anything with no line must read at or above
@@ -3829,18 +3829,6 @@ const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
 /** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design: each
  *  line is to be deleted by the fix. */
 const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
-  'inf_grenadier.glb': {
-    fall: {
-      'gre0_root weapon': -285.8,
-      'gre1_root weapon': -185.7,
-      'gre2_root weapon': -276.8,
-    },
-    wreck: {
-      'gre0_root weapon': -273.8,
-      'gre1_root weapon': -185.1,
-      'gre2_root weapon': -274.1,
-    },
-  },
   'mortar_team.glb': {
     fall: {
       'mtr_crew0_root weapon': -257.4,
@@ -3994,18 +3982,6 @@ function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line:
 }
 
 const WEAPON_TOP_ABOVE: RestDebt = {
-  'inf_grenadier.glb': {
-    fall: {
-      'gre0_root weapon': 268.6,
-      'gre1_root weapon': 399.4,
-      'gre2_root weapon': 268.3,
-    },
-    wreck: {
-      'gre0_root weapon': 268.6,
-      'gre1_root weapon': 399.4,
-      'gre2_root weapon': 268.3,
-    },
-  },
   'mortar_team.glb': {
     fall: {
       'mtr_crew0_root weapon': 385.8,

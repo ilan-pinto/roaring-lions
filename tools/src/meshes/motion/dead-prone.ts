@@ -35,6 +35,8 @@ export interface ProneShape {
   /** His hips and his chest are each turned square to the ground, not onto the side he happens to end on, and he gives at the
    *  waist until both lie on it. On his side the kit's pouches held the unkitted man 50 to 110 mm up. */
   readonly onChest?: boolean;
+  /** On his back: his chest gives back at the waist by as little as brings his head down, and at most this much (degrees). */
+  readonly archDeg?: number;
   /** The head is turned about its own long axis until he faces this far below level (degrees): his cheek is down, not his nose. */
   readonly faceBelowDeg?: number;
 }
@@ -65,8 +67,22 @@ export const RIFLE_PRONE: ProneShape = { ankleDeg: 0, onChest: true, faceBelowDe
  *  the sleeve into the ground and his forearm stood up from it by up to 63 degrees. Their boots come to rest toe down, so the ankles give. */
 export const ENGINEER_PRONE: ProneShape = { ...RIFLE_PRONE, ankleDeg: 55, parts: RIFLE_PRONE.parts.map((p) => (p.turns === 'upperarm_R' ? { ...p, endOverM: 0.08 } : p)) };
 
+/** A man on his back (GH-1572): the same way outwards from the trunk. His legs were held out straight, so each comes down whole at
+ *  the hip. The plate on his back holds his shoulders up. His head already lay 23 degrees back against his chest; 35 more is as far
+ *  as a neck goes, and for the rest he gives back at the waist. Every degree there lifts his seat 4 mm and lowers his head 6: at 12 the
+ *  stoutest man has 4 to 5 cm under both. */
+export const SUPINE: ProneShape = { ankleDeg: 0, archDeg: 12, last: ['upperarm_R', 'forearm_R'], parts: [
+  { turns: 'neck', carries: ['head'], mostDeg: 35, mayFloat: true },
+  ...(['L', 'R'] as const).flatMap((x): Part[] => [
+    { turns: `thigh_${x}`, carries: [`thigh_${x}`, `shin_${x}`, `foot_${x}`], end: `foot_${x}`, mostDeg: 25 },
+    { turns: `shin_${x}`, carries: [`shin_${x}`, `foot_${x}`], end: `foot_${x}`, mostDeg: 25 },
+    { turns: `upperarm_${x}`, carries: [`upperarm_${x}`], end: `forearm_${x}`, mostDeg: 45, mayFloat: true, endOverM: 0.08 },
+    { turns: `forearm_${x}`, carries: [`forearm_${x}`], mostDeg: 50 },
+  ]),
+] };
+
 /** The bones `layFlat` turns, as they are called after the man's own prefix. */
-export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', ...(shape.onChest ? ['spine'] : []), ...shape.parts.map((p) => p.turns)];
+export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', ...(shape.onChest || shape.archDeg ? ['spine'] : []), ...shape.parts.map((p) => p.turns)];
 
 /** His hips tip back at most this much from his standing line, and his chest this much (degrees). The stoutest man's hips would
  *  need 36 to touch, and his shin and boot then stand off the ground instead; at 28 they are 11 mm over it. */
@@ -148,9 +164,31 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
     const { up, tiltDeg } = settle(body, mean(body), [0, -1, 0]);
     turnBy('pelvis', qfromTo(up, [0, 1, 0]));
     degs.push(`trunk ${tiltDeg.toFixed(0)}`);
+    const neck = shape.parts.find((p) => p.turns === 'neck');
+    if (shape.archDeg && neck) {
+      const head = vertsOf(neck.carries);
+      const [axis, level, had] = [down(at('spine'), at('neck')), pose, new Map(turns)];
+      const arch = (deg: number): number => {
+        pose = level;
+        turns.clear();
+        for (const [bone, q] of had) turns.set(bone, q);
+        turnBy('spine', qaxis(axis, (deg * Math.PI) / 180));
+        const bone = rig.node(`${prefix}_neck`);
+        const back = qaxis(down(at('neck'), mean(points(pose, head))), (neck.mostDeg * Math.PI) / 180);
+        return low(withTurn(pose, bone, local(bone, back)), head) - low(pose, trunk);
+      };
+      let [a, b] = [0, shape.archDeg];
+      if (arch(a) > 0 && arch(b) <= 0) for (let i = 0; i < 40; i++) {
+        const m = (a + b) / 2;
+        if (arch(m) > 0) a = m;
+        else b = m;
+      } else if (arch(a) <= 0) b = 0;
+      arch(b);
+      degs.push(`arch ${b.toFixed(0)}`);
+    }
     ground = low(pose, trunk);
   }
-  for (const x of ['L', 'R']) turnBy(`foot_${x}`, qaxis(down(at(`shin_${x}`), at(`foot_${x}`)), (-shape.ankleDeg * Math.PI) / 180));
+  for (const x of ['L', 'R']) if (shape.ankleDeg !== 0 || shape.parts.some((p) => p.turns === `foot_${x}`)) turnBy(`foot_${x}`, qaxis(down(at(`shin_${x}`), at(`foot_${x}`)), (-shape.ankleDeg * Math.PI) / 180));
   for (const part of shape.parts) {
     if (part.turns === 'neck' && shape.faceBelowDeg !== undefined) {
       const crown = now('head', [0, 1, 0]);

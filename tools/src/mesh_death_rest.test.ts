@@ -25,6 +25,7 @@ const DEAD = [
   { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [['frontscrap', 'spine'], ...KIT_FRONTS_ON], falls: [['fall', 'wreck', 2]] },
   { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'demo_squad.glb', men: ['demo_a', 'demo_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
+  { file: 'inf_grenadier.glb', men: ['gre0', 'gre1', 'gre2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
   { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], fronts: [], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
@@ -38,6 +39,10 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreck/yah_b': [[0.7022, 0.0371, 0.1785], [0.9073, 0.2536, 0.1459], [0.6168, 0.0752, -0.1066]],
   'wreck/demo_a': [[1.1877, 0.0371, 0.0607], [1.3242, 0.2535, -0.0959], [0.9391, 0.0756, -0.1027]],
   'wreck/demo_b': [[0.4327, 0.0406, -0.8197], [0.639, 0.2567, -0.8476], [0.3472, 0.0856, -1.1037]],
+  // The Grenadiers, the same: two launchers and the leader's carbine.
+  'wreck/gre0': [[-1.2958, 0.1298, 0.3865], [-1.4661, 0.0343, 0.6142], [-1.0511, 0.0276, 0.5266]],
+  'wreck/gre1': [[0.0346, 0.0141, -0.7708], [-0.1982, -0.053, -0.5939], [0.2154, 0.018, -0.5314]],
+  'wreck/gre2': [[-1.4172, 0.1297, -1.4153], [-1.7012, 0.0341, -1.3994], [-1.3673, 0.0274, -1.1377]],
   'wreck/sar0': [[-0.7303, 0.0528, 0.6419], [-0.4528, 0.1169, 0.5478], [-0.6398, 0.079, 0.9267]],
   'wreck/sar1': [[0.2184, 0.0528, -0.7691], [0.4915, 0.1169, -0.6628], [0.1046, 0.079, -0.4928]],
   'wreck/sar2': [[-0.9378, 0.0528, -1.6429], [-0.6448, 0.1169, -1.6364], [-0.9501, 0.079, -1.3443]],
@@ -71,22 +76,30 @@ const PRONE_OUTLINE: Readonly<Record<string, Readonly<Record<string, readonly [n
   'wreck/yah_b': { pelvis: [-0.3732, 0.2866, 0.4713], head: [0.0461, 0.3102, -0.0587], forearm_L: [0.2151, 0.244, 0.3746], hand_L: [0.3552, 0.1425, 0.1693], forearm_R: [-0.3881, 0.3862, -0.0441], hand_R: [-0.2824, 0.3109, -0.2946], shin_L: [-0.6122, 0.1918, 0.7821], foot_L: [-0.9439, 0.208, 1.0709], shin_R: [-0.822, 0.257, 0.2818], foot_R: [-1.128, 0.1334, 0.5702] },
   'wreck/demo_a': { pelvis: [0.3164, 0.2863, 0.1808], head: [0.7313, 0.3098, -0.3441], forearm_L: [0.9004, 0.2436, 0.0863], hand_L: [1.0404, 0.1421, -0.119], forearm_R: [0.3001, 0.3863, -0.3306], hand_R: [0.4058, 0.3111, -0.5811], shin_L: [0.0811, 0.192, 0.4888], foot_L: [-0.2463, 0.208, 0.7739], shin_R: [-0.1279, 0.2576, -0.0078], foot_R: [-0.4299, 0.1356, 0.2768] },
   'wreck/demo_b': { pelvis: [-0.392, 0.3113, -0.2645], head: [-0.0021, 0.3349, -0.7661], forearm_L: [0.1851, 0.2627, -0.3336], hand_L: [0.3393, 0.151, -0.5597], forearm_R: [-0.4347, 0.427, -0.7672], hand_R: [-0.3184, 0.3442, -1.0427], shin_L: [-0.6017, 0.2144, 0.0377], foot_L: [-0.9076, 0.2293, 0.304], shin_R: [-0.8206, 0.2926, -0.4571], foot_R: [-1.1028, 0.1786, -0.1912] },
+  // The Grenadiers, on their backs: legs 14 to 22 cm up, heads 10 to 12.
+  'wreck/gre0': { pelvis: [-0.5724, 0.2032, 1.0022], head: [-1.3128, 0.2927, 1.0364], forearm_L: [-0.8914, 0.1941, 1.436], forearm_R: [-1.0362, 0.1881, 0.6267], shin_L: [-0.2917, 0.2229, 1.0534], foot_L: [0.1071, 0.2472, 0.9331], shin_R: [-0.4177, 0.2238, 0.6328], foot_R: [-0.1596, 0.2537, 0.3062] },
+  'wreck/gre1': { pelvis: [0.5265, 0.1891, 0.0023], head: [-0.2491, 0.2828, 0.0373], forearm_L: [0.1827, 0.1868, 0.4195], forearm_R: [0.0381, 0.1803, -0.3573], shin_L: [0.8223, 0.2011, 0.0393], foot_L: [1.2456, 0.2269, -0.0883], shin_R: [0.6935, 0.2102, -0.3681], foot_R: [0.9675, 0.242, -0.7149] },
+  'wreck/gre2': { pelvis: [-0.5717, 0.2147, -0.9979], head: [-1.2912, 0.3019, -0.964], forearm_L: [-0.8661, 0.1983, -0.5288], forearm_R: [-1.0326, 0.1912, -1.4125], shin_L: [-0.3005, 0.2334, -0.9441], foot_L: [0.0837, 0.2567, -1.06], shin_R: [-0.4235, 0.2346, -1.36], foot_R: [-0.1749, 0.2635, -1.6746] },
   'wreckAlt/sar0': { pelvis: [-0.3116, 0.2859, 1.1874], head: [0.1312, 0.3217, 0.6137], forearm_L: [0.2038, 0.253, 1.0774], forearm_R: [-0.2615, 0.4071, 0.7671], shin_L: [-0.4557, 0.2629, 1.432], foot_L: [-0.7507, 0.2927, 1.6923], shin_R: [-0.6583, 0.3589, 0.9922], foot_R: [-0.9077, 0.2472, 1.2766] },
   'wreckAlt/sar1': { pelvis: [0.4884, 0.2859, 0.0874], head: [0.9312, 0.3217, -0.4863], forearm_L: [1.0038, 0.253, -0.0226], forearm_R: [0.5385, 0.4071, -0.3329], shin_L: [0.3443, 0.2629, 0.332], foot_L: [0.0493, 0.2927, 0.5923], shin_R: [0.1417, 0.3589, -0.1078], foot_R: [-0.1077, 0.2472, 0.1766] },
   'wreckAlt/sar2': { pelvis: [-0.6116, 0.286, -0.9126], head: [-0.1688, 0.3218, -1.4863], forearm_L: [-0.0962, 0.253, -1.0226], forearm_R: [-0.5615, 0.4071, -1.3329], shin_L: [-0.7557, 0.2629, -0.668], foot_L: [-1.0507, 0.2927, -0.4077], shin_R: [-0.9583, 0.359, -1.1078], foot_R: [-1.2077, 0.2473, -0.8234] },
 };
 /** Along the ground, m. The Sarim man: the most is an ankle, 40 mm. The Rifle Squad: 95 (an ankle), and the hand
- *  he flung out 177, since the arm that stood on it now lies along the ground. The engineers: 93 (an ankle, and a right hand). */
-const outlineMax = (man: string, joint: string): number => (man.startsWith('sar') ? 0.045 : joint === 'hand_R' ? 0.18 : 0.1);
+ *  he flung out 177, since the arm that stood on it now lies along the ground. The engineers: 93 (an ankle, and a right hand).
+ *  The Grenadiers: 68 (an elbow). */
+const outlineMax = (man: string, joint: string): number => (man.startsWith('sar') ? 0.045 : man.startsWith('gre') ? 0.075 : joint === 'hand_R' ? 0.18 : 0.1);
 /** What of him lies on the ground, WITHOUT the upgrade kit he may not wear: each of these within so much of it (m). The Sarim man
  *  read 0.142 (chest), 0.202 (hips), 0.174 and 0.238 (thighs), 0.188 (head), 0.069 and 0.234 (boots). The Rifle Squad's read 0.115
  *  to 0.142 (chest), 0.135 to 0.163 (hips), 0.068 to 0.186 (thighs) and 0.189 to 0.214 (right hand). His helmet lies on the kit's
  *  counterweight, so without it it is 24 mm up at most, and the stout man's hips are 17. The rest of him bridges between two that
  *  lie. The engineers read 0.148 to 0.156 (chest), 0.184 to 0.205 (hips), 0.089 to 0.222 (thighs) and 0.244 to 0.280 (right hand); their
- *  kit's goggles stand out further, so a bare helmet is 34 to 46 mm up. */
+ *  kit's goggles stand out further, so a bare helmet is 34 to 46 mm up. The Grenadiers, on their backs, read 0.101 to
+ *  0.118 (head), 0.139 to 0.218 (boots) and 0.085 to 0.116 (forearms). The plate on their backs is a hump: they lie on it, on head, arms
+ *  and heels, and what is between bridges, the seat 23 to 48 mm up and the stout man's head 38. */
 const LIES_ON: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   'sarim_rifles.glb': { spine: 0.01, pelvis: 0.01, head: 0.01, thigh_L: 0.01, thigh_R: 0.01, foot_L: 0.01, foot_R: 0.01, upperarm_L: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'inf_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.025, thigh_L: 0.01, thigh_R: 0.01, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
+  'inf_grenadier.glb': { spine: 0.01, pelvis: 0.05, head: 0.04, foot_L: 0.01, foot_R: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'demo_squad.glb': { spine: 0.012, pelvis: 0.02, head: 0.048, thigh_L: 0.01, thigh_R: 0.01, shin_L: 0.015, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'yahalom_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.045, thigh_L: 0.01, thigh_R: 0.015, shin_L: 0.015, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
 };
@@ -111,6 +124,8 @@ const ENGINEER_MOVED: Readonly<Record<string, readonly [number, number]>> = {
   'wreck/yah_a': [-0.1, -0.38],
   'wreck/yah_b': [0.28, 0.18],
   'wreck/demo_a': [0, 0.18],
+  // The first Grenadier's boot lay in the second's helmet.
+  'wreck/gre0': [0, 0.14],
 };
 /** On the way down the same two pairs still graze, for up to a third of a second with their legs in the air: the first man's triangles that
  *  touch the second, at the worst instant. It read 330 and 120. To clear that as well the Rifle Squad's man would have to go 0.40 m,
@@ -151,9 +166,9 @@ const HAND_GAP_MAX_M = 0.3;
 const GRAVITY = 9.81;
 const GRAVITY_OFF_MAX = 1.5;
 const DRIFT_MAX = 1.5;
-/** So low the rifle is on the ground (m). The engineers' come down some 45 mm from one reading to the next, and while one tips over on
- *  its muzzle the straight line between two keys lifts it 5 to 7 mm. */
-const touchM = (file: string): number => (ENGINEERS.includes(file) ? 0.008 : 0.004);
+/** So low the rifle is on the ground (m). The engineers' and the Grenadiers' come down 36 to 45 mm from one reading to the next, and
+ *  while one stands on its muzzle the straight line between two keys lifts it 4.5 to 7 mm. */
+const touchM = (file: string): number => ([...ENGINEERS, 'inf_grenadier.glb'].includes(file) ? 0.008 : 0.004);
 /** The least a rifle measures from end to end as it lies (m): the engineers' carbine reads 0.67 to 0.72, without its kit. */
 const rifleM = (file: string): number => (ENGINEERS.includes(file) ? 0.6 : 0.7);
 /** What a rifle with an end on the ground may gain downward beyond gravity (m/s^2): the reader's error and nothing for the

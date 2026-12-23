@@ -28,7 +28,7 @@ import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
-import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE } from './motion/dead-prone';
+import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE } from './motion/dead-prone';
 import { addFronts, frontBones, KIT_FRONTS } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
 import { PosedMesh } from './motion/posed-mesh';
@@ -81,6 +81,16 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     fronts: KIT_FRONTS,
     // demo_b's rifle stood through demo_a, and flat the two men would cross: 0.18 m to the side clears them, on the way down too.
     goesOn: { 'fall/demo_a': [0, 0.18] },
+  },
+  inf_grenadier: {
+    kit: false,
+    seamScraps: 0,
+    pictureRoomM: 0.08,
+    figures: ['gre0', 'gre1', 'gre2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: SUPINE },
+    // The boot of the first lay in the second's helmet.
+    goesOn: { 'fall/gre0': [0, 0.14] },
   },
   sarim_rifles: {
     kit: false,

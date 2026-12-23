@@ -1448,6 +1448,13 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **The Combat Engineers** (GH-1572): the same pose and the same numbers within 5 mm (a bare helmet 34 and 46 mm up). They let go at 1.50
   and 1.58 s and the rifles lie at 40 and 136 mm from their hands. `demo_b`'s rifle stood through `demo_a`
   (59 triangles), they fell through each other (190) and flat they would lie so too (90): `demo_a` goes 0.18 m aside, and all are none. One commit, not two: in the old pose no place for `demo_b`'s rifle was both quiet and clear of `demo_a`.
+- **The Grenadiers** (GH-1572) fall on their backs, legs and head held up (boots 139 to 218 mm, heads 101 to 118, weapons 185 to 286 under
+  the ground). They let go at 1.02, 1.10 and 1.19 s, and launchers and carbine lie 84 to 139 mm from their hands. `SUPINE`: each leg comes down whole
+  at the hip, both arms, and the head. The plate on the back is a hump and one waist joint cannot put seat and head down together: a degree back at
+  the waist lifts the seat 4 mm and lowers the head 6. His head was already 23 degrees back against his chest, so the neck gives 35 more and no
+  further, and the waist at most 12: the seat is 23 to 48 mm up (it was 4 to 13) and the stout man's head 38, the others' down. Settling the bent
+  trunk again put his feet in the air; tipping the hips moves the seat by nothing. `gre0`, whose boot lay in `gre1`'s helmet, goes 0.14 m aside
+  (at 0.10 they still touched on the way). Not touched: the vest is open at the sides, on the living man too.
 - **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
   men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.
