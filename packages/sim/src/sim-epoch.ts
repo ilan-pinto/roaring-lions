@@ -212,6 +212,41 @@
 // shares because the two promote together (the manager, 21 Dec); B1's never-shipped old-save pair is re-made at B2. The fingerprint
 // follows the new exports and the content (22373566 -> 543853538).
 // Epoch 11, fingerprint 2695363458: REHEARSAL: the surrender stack (GH-18 B1 to B3b, tip 2943: prisoner columns, surrenderLive, the runtime aimedAtPrisoner row with a fourth runtime-digest bit) merged on the sum.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2695363458 } as const;
+// Epoch 10, fingerprint 1932534815: runs and the anchor seal (GH-73 B1, sited fortification). It appended seven sim snapshot `state` rows (the run
+// columns `siteDir`, `siteLen`, `siteCursor`, the `runLive` flag, the seal anchors `sealAnchorTile` and their two counts) and three scratch rows, encoded by
+// every world, so the snapshot schema digest refuses every older save and the epoch moves with it, as at epochs 2 to 5; epoch 9 shipped in the last
+// promotion. Two `tuning.ts` exports were added (`MAX_RUN_TILES` 12, `MAX_SEAL_ANCHORS` 64), so the fingerprint follows (3782599610 -> 1932534815). No golden
+// pin moved: the run block folds behind `runLive`, which no shipped world sets (no mission lists a run type until B3).
+// Epoch 10, fingerprint 2449547802: the first barrier works (GH-73 B3). `data/structures.json` gives `sandbag_wall`, `hesco` and `t_wall` a
+// run `buildable` and a `barrier.resist` (sandbags small_arms 0; HESCO small_arms 0, hmg 0, he 0.5; T-wall small_arms 0, hmg 0) and
+// `sandbag_post` a single-work `buildable`, and eight missions offer them in `field_works`. The resist changes what fire does to every
+// authored H, T and g tile, so a save under epoch 9 would resume into a different game; epoch 10 (B1) has not shipped and already refuses
+// it, so the epoch stays 10 and only the fingerprint follows (1932534815 -> 2449547802). If a promotion ships epoch 10 before this merges,
+// this takes 11 instead. No golden pin moved (no pinned world fires on a barrier tile or lists a barrier work). The same slice refuses a new
+// work with a tile inside a zone the mission's ROE flags (`protected_zone`), footprint works included, in every mission that offers works,
+// and names the anchor kind a seal would cut; neither adds state. The eight opted-in missions register three more structure types, so a
+// save made in one of them on an earlier epoch-10 build is refused as `world_mismatch`.
+// Epoch 10, fingerprint 2352496159: GH-73 B4 merges B0 (GH-66 S2: four structure types appended to data/structures.json, the concertina wire,
+// the earth berm, the rubble barricade and the Jersey barrier, after every shipped type so no type index moves; on its own B0 kept
+// epoch 9 and moved only the fingerprint, 3782599610 -> 3741799877). Epoch 10 is unshipped, no mission registers the four yet,
+// and no golden pin moved, so the epoch stays 10 and the fingerprint follows (2449547802 -> 2352496159).
+// Epoch 10, fingerprint 4237957118: the later barrier works (GH-73 B4). `data/structures.json` gives `concertina_wire`, `earth_berm` and
+// `jersey_barrier` a run `buildable` (the berm `blade_only`: a blade unit alone takes the order or joins the site), and the eight B3 missions
+// offer wire and Jersey in `field_works`; the berm is offered nowhere. Epoch 10 is unshipped, no snapshot row or `tuning.ts` export moved
+// and no golden pin moved (no pinned world lists a run type), so the epoch stays 10 and the fingerprint follows (2352496159 -> 4237957118).
+// The eight missions register two more structure types, so a save made in one of them on an earlier epoch-10 build is refused as
+// `world_mismatch`, as at B3.
+// Epoch 10, fingerprint 2581363831: the foot cost (GH-73 B5, GH-66 S4). `data/structures.json` makes `concertina_wire` a wheeled barrier
+// with `foot_cost` 30 (it was `blocks: "all"`) and gives `earth_berm` `foot_cost` 10; the sim gains the per-tile column, the foot fields'
+// cost term and corner rule, and the matched slowdown, and appends two snapshot rows (`footCost`, `footCostLive`). Epoch 10 is unshipped
+// (dev and main are at 9), no `tuning.ts` export and no golden pin moved (no pinned world stakes a costed barrier, and the column folds
+// only behind `footCostLive`), so the epoch stays 10 and the fingerprint follows (4237957118 -> 2581363831). The new rows refuse a save
+// made on an earlier epoch-10 build as `older_version`; the old-mission-saves pair is re-made with identical hashes.
+// Epoch 10, fingerprint 725966775: the concertina wire rework (GH-2854, the lead's ruling of 22 Dec). `data/structures.json` gives
+// `concertina_wire` the presentation key `wall_tone` (`gunmetal.0`); the fingerprint folds the whole file, so it moves. No snapshot row,
+// `tuning.ts` export or golden pin moved and the sim reads nothing new, so the epoch stays 10 and the fingerprint follows
+// (2581363831 -> 725966775).
+// Epoch 11, fingerprint 3054642492: REHEARSAL: the fortification stack (GH-73 B1 to B5 and the barrier works: run columns, seal anchors, foot cost; tip 2988) merged on the sum.
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3054642492 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

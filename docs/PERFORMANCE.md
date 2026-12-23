@@ -3619,3 +3619,54 @@ resolve it more finely. No shader, gain or preset was changed.
 A first run the same day, timing frame by frame, is not a result: its differences were multiples of the 0.1 ms step.
 
 Not measured: `low`, any GPU but the M3 Pro, the WebGPU path (the node twin of the lobe is not built), and a force larger than the sandbox's.
+## Runs and the anchor seal (GH-73 B1, 20 Dec 2026)
+
+**Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 1.4 to 1.8.
+
+**A run's stake is a 1x1** (`pnpm perf:recompute -- --size=1`, new flag; the default is still the 2x2). Medians, add / remove,
+CPU time, 50 runs after 3 warm-ups:
+
+| Case | 1x1 | 2x2 (same run, same box) |
+|---|---|---|
+| `beit_sahwan_outskirts` 48x48, first spot, 128 followed | 0.071 / 0.088 ms | 0.157 / 0.262 ms |
+| `wadi_tarfan` stretched to 80x80, centre, 100 followed | 1.80 / 0.93 ms | 2.62 / 1.39 ms |
+
+**The anchor labelling** (a throwaway probe, not a tool): `placementReason` of an accepted 12-tile wire run (both masks, two
+labellings each) nearest the centre of `wadi_tarfan` stretched to 80x80, 550 calls after 3 warm-ups: median 0.174 ms, p95 0.207 ms
+with 10 anchors (the most any shipped mission registers); 0.172 / 0.201 ms with 64 (`MAX_SEAL_ANCHORS`). It runs at a request,
+once per accepted run at `applyConstruct`, and again at each stake: well under 1% of a 50 ms tick.
+
+**Own units shut in (GH-2957, 22 Dec 2026).** A throwaway probe on the same machine at load 30 to 50, so read the differences,
+not the levels: `placementReason` of a 12-tile wall on an open 96x96 map (400 calls, two runs), before and after. Median 0.53 to
+0.59 ms -> 0.84 to 0.86 ms with 10 anchors, about 0 -> 0.27 to 0.31 ms with none; the same for a line that closes nothing and one
+that closes a dead end, and the same at 40 and 300 units (the cost is one flood a mask, not the unit scan). A tick that stakes or
+advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to 1.09 -> 1.15 to 1.43 ms with none, under 3% of a
+50 ms tick, about twice in a tile's build time. A refused drag asks prefix by prefix (`planRun`), so its hover pays up to 12 of
+these.
+
+Where each builder goes next is asked per builder as a tile is finished: on an open 96x96 with 10 anchors at load 23, a 12-tile
+wall, two runs, median 0.38 to 0.48 -> 0.63 to 0.67 ms with one builder, 0.72 to 0.73 -> 1.78 to 1.79 ms with six (worst single
+tick 2.07 ms), once per tile laid. When a tile stakes the builders are asked once a tick, one flood for all on the same ground,
+so the ceiling (`MAX_SITES` 8 lines, all in step) does not grow with stakes times builders: stake and finish ticks, median 10.7
+-> 10.6 ms with 6 builders a line and 10.5 -> 9.9 ms with 12, worst 17.3 -> 14.2 and 16.0 -> 23.3 ms. An earlier cut asked at
+every stake and read 43 and 71 ms there at a lower load.
+
+## The foot cost's repair (GH-73 B5, 21 Dec 2026)
+
+**Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 3.0 to 3.3 (falling from
+a busy hour: 9.6 over five minutes).
+
+A costed barrier's stake and removal flip the foot COST of its tile, not the foot mask: foot fields take the cost repair
+(`FlowField.repair(..., costOnly)`), vehicle fields the ordinary closing and opening one (a costed barrier is wheeled).
+`pnpm perf:recompute -- --size=1 --type=<id>` (the new `--type` flag) stakes and removes one tile of that catalogue type with the
+pool full; the first column is the default type (`shanty`, the catalogue's first: it blocks like any wall), read in the same minute. Medians, add / remove, CPU time, 50 runs after 3
+warm-ups:
+
+| Case | `shanty` 1x1 (blocks) | `concertina_wire` 1x1 (30) | `earth_berm` 1x1 (10) |
+|---|---|---|---|
+| `beit_sahwan_outskirts` 48x48, first spot, 128 followed | 0.073 / 0.090 ms (`t_wall` 0.071 / 0.088) | 0.071 / 0.088 ms | (not read) |
+| `wadi_tarfan` stretched to 80x80, centre, 100 followed | 1.88 / 0.94 ms | 2.00 / 0.99 ms | 2.07 / 1.04 ms |
+
+The cost repair costs what a blocking stake's does, within 10%: no fallback to a full compute is needed, and a run of wire laid a tile at
+a time pays the per-tile figure above per stake, as B1's walls do. The movement term is one byte read and one `fx.mul` per
+foot unit per tick, and only once a costed barrier has stood (`footCostLive`); a world without one runs no new instruction.

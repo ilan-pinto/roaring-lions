@@ -74,7 +74,7 @@ import {
 import { formationCheckpointOf, formationMemberView, formationOfUnit, formationUnitFacts } from './formation-sim';
 import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
-import { auraChipKey, type WorksCardModel } from './works-model';
+import { auraChipKey, worksCardProgressText, type WorksCardModel } from './works-model';
 import { medicCardLine } from './medic-card';
 import { engineerChip, patientStepLine, repairerCardLine, repairResetCue } from './repair-card';
 import {
@@ -2485,7 +2485,7 @@ export class Hud {
           this.worksCardKey = key;
         } else {
           const pct = this.cluster.querySelector('.rl-card__hp');
-          if (pct) pct.textContent = t('hud.works.progress', { n: card.percent });
+          if (pct) pct.textContent = worksCardProgressText(card);
           const fill = this.cluster.querySelector<HTMLElement>('.rl-track > i');
           if (fill) fill.style.width = `${card.percent}%`;
           const btn = this.cluster.querySelector('[data-works-cancel]');
@@ -2879,7 +2879,7 @@ export class Hud {
     return (
       `<div class="rl-card rl-card--works"><div class="rl-card__body">` +
       `<div class="rl-card__top"><span class="rl-card__name">${escapeHtml(card.name)}</span>` +
-      `<span class="rl-card__hp rl-dim">${t('hud.works.progress', { n: card.percent })}</span></div>` +
+      `<span class="rl-card__hp rl-dim">${worksCardProgressText(card)}</span></div>` +
       `<div class="rl-track"><i class="rl-fill-good" style="width:${card.percent}%"></i></div>` +
       `<button type="button" class="rl-btn rl-btn--danger" data-works-cancel="${s}">${t('hud.works.cancel', { n: card.refund })}</button>` +
       `</div></div>`

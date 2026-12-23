@@ -119,6 +119,48 @@ describe('FlowField.compute equals the frozen heap implementation', { timeout: 1
     both(wide);
   });
 
+  it('a foot-cost column (GH-73 B5): runs of costed tiles, the whole range of the column, on shipped and random terrain', () => {
+    // Costed tiles in short straight runs (as wire is laid) plus scattered singles, up to 255 (the column's range, which
+    // the ring is sized for): the live field and the oracle must agree on every byte with the column handed to both.
+    const withCost = (t: Terrain, seed: number, top: number): number => {
+      let seen = 0;
+      const foot = new Uint8Array(t.w * t.h);
+      let a = seed >>> 0;
+      const next = (): number => {
+        a = (Math.imul(a, 1103515245) + 12345) >>> 0;
+        return a / 4294967296;
+      };
+      for (let k = 0; k < (t.w * t.h) / 40; k++) {
+        const x = Math.floor(next() * t.w);
+        const y = Math.floor(next() * t.h);
+        const across = next() < 0.5;
+        const len = 1 + Math.floor(next() * 7);
+        const c = 1 + Math.floor(next() * top);
+        for (let i = 0; i < len; i++) {
+          const tx = across ? x + i : x;
+          const ty = across ? y : y + i;
+          if (tx < t.w && ty < t.h && t.foot[ty * t.w + tx] === 0) foot[ty * t.w + tx] = c;
+        }
+      }
+      const oracle = new OracleFlowField(t.w, t.h);
+      const live = new FlowField(t.w, t.h);
+      for (const g of goalsOn(t.foot, 40)) {
+        oracle.compute(t.foot, t.elevation, g % t.w, Math.floor(g / t.w), foot);
+        live.compute(t.foot, t.elevation, g % t.w, Math.floor(g / t.w), foot);
+        const diff = firstDifference(oracle, live, t.w * t.h);
+        if (diff !== null) throw new Error(`${t.id} with costs: goal ${g}: ${diff}`);
+        seen++;
+      }
+      return seen;
+    };
+    let seen = 0;
+    for (const t of shipped.slice(0, 12)) seen += withCost(t, t.w * 31 + t.h, 60);
+    seen += withCost(stretched(shipped.find((s) => s.id === 'tel_marum') as Terrain, 80), 7, 60);
+    seen += withCost(randomTerrain('costbyte', 64, 64, 99, 8, 0, 255), 11, 255);
+    seen += withCost(randomTerrain('costopen', 48, 48, 1, 0, 0, 0), 13, 255);
+    expect(seen).toBe(15 * 40);
+  });
+
   it('degenerate goals: blocked, off the map, walled in, one tile, one corridor', () => {
     const t = randomTerrain('walls', 20, 20, 3, 30, 0, 5);
     const w = t.w;

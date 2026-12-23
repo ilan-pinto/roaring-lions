@@ -58,7 +58,7 @@ describe('instancingBlockers (the check itself)', () => {
 
 describe('every shipped per-tile GLB can be drawn instanced', () => {
   it('finds the per-tile types (the loop below is not vacuous)', () => {
-    expect(perTile.sort()).toEqual(['fence', 'hesco', 'sandbag_post', 'sandbag_wall', 't_wall', 'wall']);
+    expect(perTile.sort()).toEqual(['concertina_wire', 'earth_berm', 'fence', 'hesco', 'jersey_barrier', 'rubble_barricade', 'sandbag_post', 'sandbag_wall', 't_wall', 'wall']);
   });
 
   for (const id of perTile) {

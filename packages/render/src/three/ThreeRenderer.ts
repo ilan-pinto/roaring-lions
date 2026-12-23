@@ -710,7 +710,7 @@ import {
   type BuildingMeshTemplate,
 } from './units/mesh-building';
 import { wallSurfaceForBuilding } from './units/building-mesh-role';
-import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
+import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, buildHeightFactor, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
 import { INSTANCED_BUILDING_TYPES, isInstancedBuildingType } from './units/instanced-buildings';
 import {
   applyBuildingDamageBand,
@@ -12861,6 +12861,7 @@ export class ThreeRenderer implements Renderer {
       if (!idleTemplate) continue; // this structure type has no mesh loaded
 
       const alive = st.alive[s] === 1;
+      if (!alive && this.growingTiles.size > 0) this.growingTiles.delete(s);
       // Field works (#277 Task 13): an UNFINISHED structure of a type with a
       // construction mesh draws that mesh under a clip plane at
       // `progress x height`, and no standing clone; at ONE the site goes and
@@ -12884,14 +12885,30 @@ export class ThreeRenderer implements Renderer {
       // and no wreck of one: a cancelled stake leaves nothing (the sim pushes
       // no event), a destroyed one leaves its rubble decal and dust.
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
+      // GH-73 (B2): nor does a run tile that dies unfinished (a cancel, or one killed while it rose): it has no construction
+      // mesh, so its rising mesh is the standing one; take it down and stand nothing up in its place.
+      if (!alive && st.progress[s] < ONE && this.sim.structureTypes[st.typeIdx[s]].buildable?.run === true) {
+        this.dropUnfinishedRunTile(s);
+        continue;
+      }
       const instanced = this.standsInstanced(s, type);
       if (alive) {
         // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
         // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
-          if (!this.structureInstances.hasIdle(s)) this.standUpBuildingInstance(s, type, idleTemplate, elevation);
+          if (!this.structureInstances.hasIdle(s)) {
+            this.standUpBuildingInstance(s, type, idleTemplate, elevation);
+            // GH-73 (B2): a run is built a tile at a time, so its first tile stood up with no neighbour; turn the tiles
+            // either side to read along the run now that this one stands.
+            if (type.perTile) this.reyawRunNeighbours(s, elevation);
+          } else if (this.growingTiles.has(s)) {
+            this.stepGrowingTile(s, type, idleTemplate, elevation);
+          }
         } else if (!this.buildingMeshIdleEntities.has(s)) {
           this.standUpBuildingClone(s, type, idleTemplate, elevation);
+          if (type.perTile) this.reyawRunNeighbours(s, elevation);
+        } else if (this.growingTiles.has(s)) {
+          this.stepGrowingTile(s, type, idleTemplate, elevation);
         }
         // A structure that somehow re-gains `alive` after being wrecked is
         // not a real case today (structures never heal), but tearing down a
@@ -13012,8 +13029,101 @@ export class ThreeRenderer implements Renderer {
     elevation: ThreeRenderer['retained']['elevation']
   ): void {
     const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
-    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, 1, INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    const run = this.sim.structureTypes[this.sim.structures.typeIdx[s]].buildable?.run === true;
+    const progress = run ? this.sim.structures.progress[s] : ONE;
+    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, buildHeightFactor(progress), INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    // GH-73 (B2): an unfinished tile (a run's, which has no construction mesh) stands at its progress's height and grows.
+    if (progress < ONE) this.growingTiles.set(s, progress);
     this.refreshBuildingDamage(s);
+  }
+
+  /** GH-73 (B2): an unfinished instanced tile, by structure, and the progress its instance was last drawn at. A run type
+   *  has no construction mesh (design §6), so its cursor tile draws its finished mesh through the instanced path, its
+   *  instance matrix scaled in height by `stProgress` (a presentation read): no clone, no material, no draw call. */
+  private readonly growingTiles = new Map<number, number>();
+
+  /** Re-draws growing tile `s` when its progress has moved; at ONE it is full height and leaves `growingTiles`. */
+  private stepGrowingTile(
+    s: number,
+    type: { readonly id: string; readonly perTile: boolean },
+    idleTemplate: BuildingMeshTemplate,
+    elevation: ThreeRenderer['retained']['elevation']
+  ): void {
+    const progress = this.sim.structures.progress[s];
+    if (this.growingTiles.get(s) === progress) return;
+    const clone = this.buildingMeshIdleEntities.get(s);
+    if (clone !== undefined) {
+      // The clone path: the template's own scale times the fit, times the height factor, set (never multiplied) so it
+      // lands at exactly the finished height. A frozen clone recomposes its matrices by hand.
+      const sy = idleTemplate.root.scale.y * this.buildingFitFor(s).sy * buildHeightFactor(progress);
+      for (const root of [clone, this.buildingMeshLod1Entities.get(s)]) {
+        if (root === undefined) continue;
+        root.scale.y = sy;
+        root.updateMatrix();
+        root.updateMatrixWorld(true);
+      }
+    } else {
+      const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
+      this.structureInstances.setIdleRoot(s, instanceRootMatrix(spec, buildHeightFactor(progress), INSTANCE_SCRATCH), spec.yaw);
+    }
+    if (progress >= ONE) {
+      this.growingTiles.delete(s);
+      // Finished: its damage band, held back while it rose (`refreshBuildingDamage`), is drawn now.
+      this.refreshBuildingDamage(s);
+    } else {
+      this.growingTiles.set(s, progress);
+    }
+  }
+
+  /** GH-73 (B2): take down the standing mesh of run tile `s`, dead before it was finished: no wreck, no fire. Idempotent. */
+  private dropUnfinishedRunTile(s: number): void {
+    this.growingTiles.delete(s);
+    const clone = this.buildingMeshIdleEntities.get(s);
+    if (clone !== undefined) {
+      this.scene.remove(clone);
+      this.buildingMeshIdleEntities.delete(s);
+      this.dropBuildingHoles(s);
+      this.removeLod1Entity(s);
+      this.cloneForced.delete(s);
+    } else {
+      this.structureInstances.removeIdle(s);
+    }
+    this.buildingDamageBand.delete(s);
+    this.buildingBurning.delete(s);
+  }
+
+  /** GH-73 (B2): turn the living per-tile structures of `s`'s type on its four sides to read along their run, now that `s`
+   *  stands (`perTileYaw` reads the authored layout, which holds `s` from the frame it was added). A presentation read of
+   *  the sim's structure columns; an instanced tile is re-placed in its own slot, a clone turned and its matrix recomposed. */
+  private reyawRunNeighbours(s: number, elevation: ThreeRenderer['retained']['elevation']): void {
+    const st = this.sim.structures;
+    const w = this.sim.width;
+    const h = this.sim.height;
+    const layout = this.perTileLayout();
+    const typeIdx = st.typeIdx[s];
+    const type = this.sim.structureTypes[typeIdx];
+    const template = this.buildingMeshIdleTemplates.get(type.id);
+    if (!template) return;
+    for (let k = 0; k < 4; k++) {
+      const nx = st.minX[s] + (k === 0 ? 1 : k === 1 ? -1 : 0);
+      const ny = st.minY[s] + (k === 2 ? 1 : k === 3 ? -1 : 0);
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const n = layout[ny * w + nx];
+      if (n < 0 || n === s || st.alive[n] !== 1 || st.typeIdx[n] !== typeIdx) continue;
+      const yaw = this.perTileYaw(n);
+      if (this.structureInstances.hasIdle(n)) {
+        if (this.structureInstances.yawOf(n) === yaw) continue;
+        const spec = this.instanceRootSpec(n, template, elevation, type);
+        this.structureInstances.setIdleRoot(n, instanceRootMatrix(spec, buildHeightFactor(st.progress[n]), INSTANCE_SCRATCH), spec.yaw);
+        continue;
+      }
+      for (const root of [this.buildingMeshIdleEntities.get(n), this.buildingMeshLod1Entities.get(n)]) {
+        if (root === undefined || root.rotation.y === yaw) continue;
+        root.rotation.y = yaw;
+        root.updateMatrix();
+        root.updateMatrixWorld(true);
+      }
+    }
   }
 
   /** Stands structure `s` up as a clone of its type's template: the path every non-instanced building takes. */
@@ -13030,6 +13140,13 @@ export class ThreeRenderer implements Renderer {
     if (type.perTile) root.rotation.y = this.perTileYaw(s);
     const fitIdle = this.buildingFitFor(s);
     root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
+    // GH-73 (B2): an unfinished run tile stands at its progress's height on this path too (a template that cannot be
+    // instanced, or a tile promoted to a clone), and `stepGrowingTile` grows it.
+    const progress = this.sim.structures.progress[s];
+    if (progress < ONE && this.sim.structureTypes[this.sim.structures.typeIdx[s]].buildable?.run === true) {
+      root.scale.y *= buildHeightFactor(progress);
+      this.growingTiles.set(s, progress);
+    }
     this.buildingMeshIdleEntities.set(s, root);
     // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
     if (type.gate !== null) this.gateArt.bind(s, type.id, root);
@@ -13406,6 +13523,9 @@ export class ThreeRenderer implements Renderer {
     if (!root && !instanced) return;
     const st = this.sim.structures;
     if (st.alive[s] !== 1) return;
+    // GH-73 (B2): a run tile rising has the hp of a stake (a fraction of its max), which is not damage: no scar, no fire and
+    // no wreck cue while it rises. `stepGrowingTile` draws its band once it is finished.
+    if (this.growingTiles.has(s)) return;
     // GH-469: the first hit on a type is the wreck's cue to decode -- the
     // earliest moment a collapse becomes possible, and seconds of fire (or at
     // the least the 420 ms swap hold) before it can be needed.
@@ -17329,14 +17449,42 @@ export class ThreeRenderer implements Renderer {
     // the refuge and strike rings. Preview-only: nothing arms in a capture.
     const pad = this.placementPreview;
     if (pad) {
-      const padColor = pad.valid
-        ? this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR)
-        : this.overlayColor(PAD_INVALID_COLOR_KEY, PAD_INVALID_FALLBACK_COLOR);
-      const padAlpha = pad.valid ? PAD_ALPHA : PAD_INVALID_ALPHA;
-      for (const [a, b] of padGridLines(pad.x, pad.y, pad.w, pad.h)) {
-        const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
-        const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
-        this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, padColor, padAlpha);
+      // GH-73 (B2): a run is a 1 x N pad coloured tile by tile, its valid prefix first so an invalid tile's edges draw over
+      // the shared one; a footprint work is one pad in one colour.
+      const cells = pad.tiles ?? [{ x: pad.x, y: pad.y, valid: pad.valid }];
+      for (const pass of [true, false]) {
+        const padColor = pass
+          ? this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR)
+          : this.overlayColor(PAD_INVALID_COLOR_KEY, PAD_INVALID_FALLBACK_COLOR);
+        const padAlpha = pass ? PAD_ALPHA : PAD_INVALID_ALPHA;
+        for (const cell of cells) {
+          if (cell.valid !== pass) continue;
+          const w = pad.tiles === undefined ? pad.w : 1;
+          const h = pad.tiles === undefined ? pad.h : 1;
+          for (const [a, b] of padGridLines(cell.x, cell.y, w, h)) {
+            const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
+            const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
+            this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, padColor, padAlpha);
+          }
+        }
+      }
+    }
+    // GH-73 (B2): the viewer's own runs show their unstaked tiles as the pad (design §6): a run is staked a tile at a time,
+    // so the line it will become stays on the ground until each tile stands. A presentation read of the sim's site columns.
+    const sites = this.sim.works;
+    for (let k = 0; k < sites.alive.length; k++) {
+      if (sites.alive[k] === 0 || sites.side[k] !== this.viewer || sites.len[k] < 1) continue;
+      if (this.sim.structureTypes[sites.type[k]].buildable?.run !== true) continue;
+      const dir = sites.dir[k];
+      const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+      const dy = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+      const color = this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR);
+      for (let i = sites.cursor[k] + (sites.structure[k] >= 0 ? 1 : 0); i < sites.len[k]; i++) {
+        for (const [a, b] of padGridLines(sites.x[k] + dx * i, sites.y[k] + dy * i, 1, 1)) {
+          const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
+          const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
+          this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, color, PAD_ALPHA);
+        }
       }
     }
     if (this.auraRingPreview.length > 0) {
