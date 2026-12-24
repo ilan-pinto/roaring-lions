@@ -740,8 +740,7 @@ export function scatterTileEmitter(
           // dirt -- the same complaint the stone-grain disc drew, for the
           // same reason (a hard-edged flat quad on a now-textured ground).
           if (rnd > 0.84 && coverHere === 0) {
-            // Tussock: 3 fanning strokes, approximated as one mark
-            // spanning their bounding box (renderer.ts:1606-1616).
+            // Tussock (renderer.ts:1606-1616): a dry tuft.
             const a = tileHash(x * 31, y * 3);
             const bx = (a - 0.5) * 30;
             const by = (rnd - 0.9) * 18;
@@ -763,8 +762,8 @@ export function scatterTileEmitter(
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);
             const px = (a - 0.5) * (TILE_W - 12);
             const py = (b - 0.5) * (TILE_H - 6);
-            // GH-3109: 1 to 2.6 px, so a fleck is always smaller than a cover stone.
-            const r = 1 + a * 1.6;
+            // GH-3109: 0.8 to 1.7 px, so the widest fleck is narrower than the smallest cover stone.
+            const r = 0.8 + a * 0.9;
             // Limestone fleck: a rock-toned blob against the ground,
             // never `tones.rockLit` blended straight onto `baseHex`.
             // That direct port of Pixi's `ellipse.fill({ color:

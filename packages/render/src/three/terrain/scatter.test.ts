@@ -631,7 +631,17 @@ describe('cover rubble reads as stones, and its three levels apart (GH-3109)', (
     // Open stone ground draws flecks (3 corners) and tufts (10 corners).
     const flecks = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 3);
     expect(flecks.length).toBeGreaterThan(100);
-    expect(Math.max(...flecks.map((m) => width(m.pts)))).toBeLessThan(5.3);
+    // Against the smallest cover stone that is actually drawn, over enough tiles to meet the extremes of both.
+    const wide = (level: number): TerrainInput => {
+      const input = flat(48, 48);
+      input.cover = new Uint8Array(48 * 48).fill(level);
+      return input;
+    };
+    const open = marksOf(buildScatter(flat(48, 48), TONES, BACKGROUND)).filter((m) => m.pts.length === 3);
+    const flecksOnly = new Set(open.map((m) => m.color + m.pts.join(';')));
+    const stones = marksOf(buildScatter(wide(1), TONES, BACKGROUND)).filter((m) => !flecksOnly.has(m.color + m.pts.join(';')));
+    expect(stones.length).toBe(48 * 48 * 3);
+    expect(Math.max(...open.map((m) => width(m.pts)))).toBeLessThan(Math.min(...stones.map((m) => width(m.pts))));
   });
 
   it('the dry bush is one mark, a tuft of thin stems, smaller in ink than a cover-2 stone', () => {

@@ -169,6 +169,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   flecks halve to 2-4 a tile, rounded up so a tile never drops to one; ground discs retire
   outright. The `scatter` layer floor was re-derived by the one-third rule after the trim and is
   unchanged in shape, only in the reading it is a third of.
+- **No ground mark is a box or a regular diamond (GH-3109)** (`terrain/scatter.ts`). Cover rubble, flecks, knoll stones
+  and scree take irregular outlines built once (`OUTLINES`); the dry bush and the tussock are one ragged-tuft mark. A
+  fleck is narrower than the smallest cover stone (`scatter.test.ts`). **A mark is paid again on every chunk re-cut after
+  a collapse** (GH-3100): the first drawing added 3 ms a cut, so count marks and corners before adding any.
 - **Props are one vertex-coloured batch, seven kinds, placed near structures and roads, capped at
   150 a map** (WP-A2 plan 2, Tasks 3-5; `terrain/prop-role.ts`, `terrain/prop-place.ts`,
   `terrain/prop-mesh.ts`, spec Deviations R-5 to R-8). The seven — `jersey_barrier`, `water_tank`,
