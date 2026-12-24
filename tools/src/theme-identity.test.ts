@@ -144,6 +144,8 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-3111 (rain keeps a KDF uniform's hue): wetland `scene` only. The rim clone's program under rain (`rainProgram`) takes its
+ * exposure and contrast on lightness instead of per channel (`units/rain-rim.ts`); arid, green and highland did not move.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

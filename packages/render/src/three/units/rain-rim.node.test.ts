@@ -28,7 +28,7 @@ async function rimTwin(d: UnitDeps): Promise<{ twin: THREE.Material; mesh: THREE
 }
 
 describe('G1: the rim and the albedo treatment on numbers', () => {
-  const base = { rimColor: [0.5, 0.25, 1] as const, gain: 0.4, power: 3, exposure: 6, contrast: 1.5 };
+  const base = { rimColor: [0.5, 0.25, 1] as const, gain: 0.4, power: 3, exposure: 6, contrast: 1.5, flavour: 'dusk' as const };
 
   it('the exposure FIRST, then the contrast: 0.02 at exposure 6, contrast 1.5 is 0.12^1.5, and an albedo past the cap is 1', () => {
     const r = rimOps(NUMBER_OPS, { ...base, diffuse: [0.02, 0.3, 0.5], nDotV: 1 });
@@ -37,6 +37,12 @@ describe('G1: the rim and the albedo treatment on numbers', () => {
     expect(r.rgb[2]).toBe(1);
     expect(treatedAlbedo(0.02, 6, 1.5)).toBeCloseTo(0.0415692, 6);
     expect(exposureCurve(0.3, 6)).toBe(1);
+  });
+
+  it('GH-3111: the rain flavour takes the lightness treatment, the dusk flavour the channel one', () => {
+    const at = (flavour: 'rain' | 'dusk'): number[] => rimOps(NUMBER_OPS, { ...base, flavour, diffuse: [0.144128, 0.095307, 0.036889], nDotV: 1 }).rgb;
+    expect(at('rain')[0]).toBeCloseTo(0.591162, 4);
+    expect(at('dusk')[0]).toBeCloseTo(0.804177, 4);
   });
 
   it('the rim is rimColor x gain x (1 - saturate(n.v))^power: 0.5 gives an eighth of the gain, grazing the whole gain, facing nothing', () => {
@@ -59,7 +65,10 @@ describe('G2: each rim input is wired, on program text and by reference', () => 
       expect(built.usedFragment.has(uniformOf(twin, name)), `${name} is bound but the fragment never reads it`).toBe(true);
     }
     const frag = mainOf(built.fragment);
-    expect(frag).toContain('min( ( rlUnitColorMap.x * uRainExposure ), 1.0 )');
+    // GH-3111: under rain the exposure runs on the texel's luminance, not on each channel.
+    expect(frag).toMatch(/min\( \( nodeVar\d+ \* uRainExposure \), 1\.0 \)/);
+    expect(frag).not.toContain('rlUnitColorMap.x * uRainExposure');
+    expect(frag).toContain('0.2126');
     expect(frag).toContain('0.0001 ), uRainContrast )');
     expect(frag).toContain('uRimGain * pow( ( 1.0 - clamp( dot( normalize( normalView ),');
     expect(frag).toContain('uRimPower )');

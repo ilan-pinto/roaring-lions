@@ -11,19 +11,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { buildMeshUnitTemplate } from './mesh-unit';
 import { buildVehicleMeshTemplate } from './mesh-vehicle';
-import { SURFACE_PARAMS, WET_SURFACE_PARAMS, setUnitSurfacePass, surfaceTableFor } from './unit-surface';
+import { SURFACE_PARAMS, WET_SURFACE_PARAMS, figureRimFor, setUnitSurfacePass, surfaceTableFor } from './unit-surface';
 import { patchSunGlint } from './sun-glint';
 import { liftWoundedTemplate } from './wounded-read';
 import { RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_POWER } from '../weather';
-import { exposureCurve, patchRainRim, rainReadNow, rimFactor, rimUniforms, setRainRead, setRainRimGain, treatedAlbedo } from './rain-rim';
+import { exposureCurve, patchRainRim, rainAlbedo, rainReadNow, rimFactor, rimUniforms, setRainRead, setRainRimGain, treatedAlbedo } from './rain-rim';
 
 /** The rim line, as a literal (not read from the module). */
 const RIM_ONLY_LINE =
   'totalEmissiveRadiance += uRimColor * uRimGain * pow( 1.0 - saturate( dot( normalize( normal ), isOrthographic ? vec3( 0.0, 0.0, 1.0 ) : normalize( vViewPosition ) ) ), uRimPower );';
-/** The exposure and contrast lines that precede it (cheap-wet follow-up; the rim line alone was PR 914's). */
-const EXPOSURE_LINES =
-  'diffuseColor.rgb = min( diffuseColor.rgb * uRainExposure, vec3( 1.0 ) );\n' +
-  'diffuseColor.rgb = pow( max( diffuseColor.rgb, vec3( 0.0001 ) ), vec3( uRainContrast ) );\n';
+/** The treatment lines that precede it under rain (GH-3111: the curve on lightness), as a literal. */
+const EXPOSURE_LINES = [
+  'float rlY = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );',
+  'float rlY0 = max( rlY, 0.0001 );',
+  'float rlYt = pow( max( min( rlY * uRainExposure, 1.0 ), 0.0001 ), uRainContrast );',
+  'vec3 rlU = pow( max( vec3( dot( vec3( 0.4122214708, 0.5363325363, 0.0514459929 ), diffuseColor.rgb ), dot( vec3( 0.2119034982, 0.6806995451, 0.1073969566 ), diffuseColor.rgb ), dot( vec3( 0.0883024619, 0.2817188376, 0.6299787005 ), diffuseColor.rgb ) ), vec3( 0.0 ) ), vec3( 1.0 / 3.0 ) );',
+  'vec3 rlV = rlU + ( pow( rlYt, 1.0 / 3.0 ) - pow( rlY0, 1.0 / 3.0 ) );',
+  'vec3 rlD = rlV * rlV * rlV - rlU * rlU * rlU;',
+  'vec3 rlLit = max( diffuseColor.rgb + vec3( dot( vec3( 4.0767416621, -3.3077115913, 0.2309699292 ), rlD ), dot( vec3( -1.2684380046, 2.6097574011, -0.3413193965 ), rlD ), dot( vec3( -0.0041960863, -0.7034186147, 1.707614701 ), rlD ) ), vec3( 0.0 ) );',
+  'rlLit /= max( max( rlLit.r, max( rlLit.g, rlLit.b ) ), 1.0 );',
+  'diffuseColor.rgb = rlYt < rlY ? diffuseColor.rgb * ( rlYt / rlY0 ) : rlLit;',
+  '',
+].join('\n');
 const RIM_LINE = EXPOSURE_LINES + RIM_ONLY_LINE;
 const RIM_DECL = 'uniform vec3 uRimColor;\nuniform float uRimGain;\nuniform float uRimPower;\nuniform float uRainExposure;\nuniform float uRainContrast;';
 
@@ -401,3 +410,93 @@ describe('the edges of the treatment (the survivors of the first review)', () =>
     expect([u.gain.value, u.exposure.value, u.contrast.value]).toEqual([0, 6, 1.5]);
   });
 });
+
+describe('GH-3111: under rain the curve moves lightness, and the colour keeps its hue and strength', () => {
+  type V = [number, number, number];
+  const srgb = (c: number): number => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const lin = (r: number, g: number, b: number): V => [srgb(r), srgb(g), srgb(b)];
+  /** OKLab, this file's own copy. */
+  const lab = ([r, g, b]: V): V => {
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const hue = (c: V): number => (Math.atan2(lab(c)[2], lab(c)[1]) * 180) / Math.PI;
+  /** A Meshy uniform's dry mean (the Rifle Squad's bake), a green, a face, a weapon's ramp grey-blue, a pale cloth. */
+  const SAMPLES: V[] = [lin(106, 87, 54), lin(78, 84, 56), lin(150, 110, 85), lin(58, 62, 66), lin(170, 160, 130)];
+
+  it('the Rifle Squad uniform and a green, as literals computed outside the module', () => {
+    const uniform = rainAlbedo([0.144128, 0.095307, 0.036889], 6, 1.5);
+    [0.591162, 0.460638, 0.282558].forEach((v, i) => expect(uniform[i]).toBeCloseTo(v, 4));
+    const green = rainAlbedo([0.076185, 0.088656, 0.039546], 6, 1.5);
+    [0.330884, 0.365257, 0.230478].forEach((v, i) => expect(green[i]).toBeCloseTo(v, 4));
+  });
+
+  it('OKLab a and b stay as dry, on every sample that needs no fitting', () => {
+    for (const c of SAMPLES) {
+      const out = rainAlbedo(c, 6, 1.5);
+      if (Math.max(...out) > 0.999999) continue;
+      expect(lab(out)[1]).toBeCloseTo(lab(c)[1], 6);
+      expect(lab(out)[2]).toBeCloseTo(lab(c)[2], 6);
+      expect(lab(out)[0]).toBeGreaterThan(lab(c)[0]);
+    }
+  });
+
+  it('where the per-channel curve turned the uniform by more than 4 degrees of hue, this one does not turn it', () => {
+    const c = SAMPLES[0] as V;
+    const channel = c.map((v) => treatedAlbedo(v, 6, 1.5)) as V;
+    expect(Math.abs(hue(channel) - hue(c))).toBeGreaterThan(4);
+    expect(Math.abs(hue(rainAlbedo(c, 6, 1.5)) - hue(c))).toBeLessThan(0.01);
+  });
+
+  it('a grey comes out exactly as the per-channel curve made it, so the ruled brightness holds', () => {
+    for (const v of [0.02, 0.1, 0.5]) for (const out of rainAlbedo([v, v, v], 6, 1.5)) expect(out).toBeCloseTo(treatedAlbedo(v, 6, 1.5), 6);
+  });
+
+  it('nothing passes 1: a colour that would is scaled back with its hue', () => {
+    const red: V = [0.6, 0.12, 0.02];
+    const out = rainAlbedo(red, 6, 1.5);
+    expect(Math.max(...out)).toBeCloseTo(1, 12);
+    expect(Math.abs(hue(out) - hue(red))).toBeLessThan(0.5);
+  });
+
+  it('a texel the curve darkens keeps its channel ratios', () => {
+    const dark: V = [0.003, 0.002, 0.001];
+    const out = rainAlbedo(dark, 6, 1.5);
+    expect(out[0]).toBeLessThan(dark[0]);
+    expect(out[1] / out[0]).toBeCloseTo(2 / 3, 9);
+    expect(out[2] / out[0]).toBeCloseTo(1 / 3, 9);
+  });
+
+  it('neutral knobs are an exact identity, black included', () => {
+    for (const c of [...SAMPLES, [0, 0, 0] as V, [1, 1, 1] as V]) expect(rainAlbedo(c, 1, 1)).toEqual(c);
+  });
+});
+
+describe('GH-3111: the two flavours share a program key, so no renderer may build both', () => {
+  it('for every weather, environment and dusk-read choice, a table hands out at most one flavour', () => {
+    for (const weather of ['clear', 'rain', undefined] as const) {
+      for (const env of [false, true]) {
+        for (const dusk of [false, true]) {
+          const table = surfaceTableFor(weather, env, dusk);
+          const flavours = new Set(['kdf', 'enemy', 'civilian'].map((f) => figureRimFor(table, f)).filter(Boolean));
+          expect(flavours.size, `${String(weather)} env=${env} dusk=${dusk}`).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+    expect(figureRimFor(surfaceTableFor('rain', false, true), 'kdf')).toBe('rain');
+  });
+
+  it('dusk keeps the per-channel lines, rain takes the lightness ones', () => {
+    const src = '#include <common>\nvoid main() {\n#include <emissivemap_fragment>\n}';
+    const perChannel =
+      'diffuseColor.rgb = min( diffuseColor.rgb * uRainExposure, vec3( 1.0 ) );\n' +
+      'diffuseColor.rgb = pow( max( diffuseColor.rgb, vec3( 0.0001 ) ), vec3( uRainContrast ) );\n';
+    expect(patchRainRim(src, 'dusk')).toContain(perChannel + RIM_ONLY_LINE);
+    expect(patchRainRim(src, 'dusk')).not.toContain('rlY');
+    expect(patchRainRim(src)).toContain(RIM_LINE);
+    expect(patchRainRim(src)).not.toContain(perChannel);
+  });
+});
+

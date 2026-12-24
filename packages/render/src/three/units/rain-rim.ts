@@ -52,9 +52,17 @@
  * `userData`, so a wounded copy keeps the mark; its own `onBeforeCompile`
  * chains this one, see `wounded-read.ts`).
  *
+ * ## Rain lifts lightness, not channels (GH-3111)
+ *
+ * Multiplying each channel by 6 clipped red in the Meshy uniforms' bake and turned a khaki-green uniform tan. Under rain the
+ * same two knobs now drive LIGHTNESS only: the curve above is applied to the texel's luminance, and the colour moves there in
+ * OKLab with `a` and `b` kept, so hue and colour strength stay as dry (a grey comes out exactly as the per-channel curve made
+ * it). A texel the curve darkens is scaled instead (channel ratios kept). A colour that would pass 1 is scaled back under it.
+ * Dusk keeps the per-channel text.
+ *
  * ## Two flavours (GH-1403)
  *
- * The same program draws the DUSK figure read (`../dusk-read.ts`): one GLSL, one program key, one node term, but its OWN
+ * The DUSK figure read (`../dusk-read.ts`) shares the rim line, the node term and the knob names, but has its OWN
  * set of shared uniforms (`rimUniforms('dusk')`), so a dusk value never reaches a rain figure or the other way round. A
  * clone carries its flavour in `userData.rlRimFlavour` (`rimFlavourOf`; absent is `'rain'`, so every rain clone is
  * built exactly as before), and the node twin reads its uniforms through it. The `unit-surface` debug layer turns both
@@ -66,7 +74,9 @@ import { NUMBER_OPS, type Ops } from '../fog-ops';
 import { RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
 import { DUSK_READ_CONTRAST, DUSK_READ_EXPOSURE, DUSK_READ_RIM_GAIN, DUSK_READ_RIM_KEY, DUSK_READ_RIM_POWER } from '../dusk-read';
 
-/** The program cache key of a rim clone (a constant: every figure shares one program). */
+/** The program cache key of a rim clone (a constant: every figure shares one program). The two flavours share it although
+ *  their albedo lines differ (GH-3111): it is also the node unit twin's segment name, and one renderer only ever builds one
+ *  flavour (`surfaceTableFor`: rain wins over dusk), so no program cache holds both (`rain-rim.test.ts` pins that). */
 export const RAIN_RIM_PROGRAM_KEY = 'rl-unit-rain-rim';
 /** The `userData` mark of a rim material. */
 export const RAIN_RIM_USERDATA_KEY = 'rlRainRim';
@@ -83,6 +93,37 @@ export const RAIN_RIM_GLSL =
 /** The floor of the contrast's `max` (the shader's `vec3( 0.0001 )`). */
 export const RAIN_CONTRAST_FLOOR = 0.0001;
 
+/** GH-3111: Rec. 709 luminance of linear RGB. */
+const LUMINANCE = [0.2126, 0.7152, 0.0722] as const;
+/** GH-3111: OKLab's linear sRGB to LMS rows, and their inverse (Ottosson). `L`, `a`, `b` are sums of the cube roots. */
+const TO_LMS = [
+  [0.4122214708, 0.5363325363, 0.0514459929],
+  [0.2119034982, 0.6806995451, 0.1073969566],
+  [0.0883024619, 0.2817188376, 0.6299787005],
+] as const;
+const FROM_LMS = [
+  [4.0767416621, -3.3077115913, 0.2309699292],
+  [-1.2684380046, 2.6097574011, -0.3413193965],
+  [-0.0041960863, -0.7034186147, 1.707614701],
+] as const;
+
+const glslRows = (m: readonly (readonly number[])[], v: string): string =>
+  `vec3( ${m.map((r) => `dot( vec3( ${r.join(', ')} ), ${v} )`).join(', ')} )`;
+
+/** GH-3111: the rain flavour's lines, in `RAIN_RIM_GLSL`'s place: `lightnessOps` as text, then the same rim line. */
+export const RAIN_HUE_GLSL = [
+  `float rlY = dot( diffuseColor.rgb, vec3( ${LUMINANCE.join(', ')} ) );`,
+  'float rlY0 = max( rlY, 0.0001 );',
+  'float rlYt = pow( max( min( rlY * uRainExposure, 1.0 ), 0.0001 ), uRainContrast );',
+  `vec3 rlU = pow( max( ${glslRows(TO_LMS, 'diffuseColor.rgb')}, vec3( 0.0 ) ), vec3( 1.0 / 3.0 ) );`,
+  'vec3 rlV = rlU + ( pow( rlYt, 1.0 / 3.0 ) - pow( rlY0, 1.0 / 3.0 ) );',
+  'vec3 rlD = rlV * rlV * rlV - rlU * rlU * rlU;',
+  `vec3 rlLit = max( diffuseColor.rgb + ${glslRows(FROM_LMS, 'rlD')}, vec3( 0.0 ) );`,
+  'rlLit /= max( max( rlLit.r, max( rlLit.g, rlLit.b ) ), 1.0 );',
+  'diffuseColor.rgb = rlYt < rlY ? diffuseColor.rgb * ( rlYt / rlY0 ) : rlLit;',
+  RAIN_RIM_GLSL.slice(RAIN_RIM_GLSL.indexOf('totalEmissiveRadiance')),
+].join('\n');
+
 /**
  * GH-943 P3 (T4): the exposure, `min(a * k, 1)`, written once against `Ops<T>`. `NUMBER_OPS` runs it in the tests (and
  * `exposureCurve`); the node twin (`rain-rim.node.ts`) runs it on TSL nodes.
@@ -94,6 +135,33 @@ export function exposureOps<T>(o: Ops<T>, albedo: T, k: T): T {
 /** GH-943 P3 (T4): the whole albedo treatment of one channel: the exposure FIRST, then the contrast gamma (`max` floor as the shader's). */
 export function treatedOps<T>(o: Ops<T>, albedo: T, exposure: T, contrast: T): T {
   return o.pow(o.max(exposureOps(o, albedo, exposure), o.lit(RAIN_CONTRAST_FLOOR)), contrast);
+}
+
+/** GH-3111: the rain treatment of one linear colour (the header's "lifts lightness"), written once against `Ops<T>`. */
+export function lightnessOps<T>(o: Ops<T>, rgb: readonly [T, T, T], exposure: T, contrast: T): [T, T, T] {
+  const dot = (row: readonly number[], v: readonly [T, T, T]): T =>
+    o.add(o.add(o.mul(o.lit(row[0] as number), v[0]), o.mul(o.lit(row[1] as number), v[1])), o.mul(o.lit(row[2] as number), v[2]));
+  const floor = o.lit(RAIN_CONTRAST_FLOOR);
+  const third = o.lit(1 / 3);
+  const y = dot(LUMINANCE, rgb);
+  const y0 = o.max(y, floor);
+  const yt = treatedOps(o, y, exposure, contrast);
+  const shift = o.sub(o.pow(yt, third), o.pow(y0, third));
+  const u = TO_LMS.map((row) => o.pow(o.max(dot(row, rgb), o.lit(0)), third));
+  const d = u.map((c) => {
+    const v = o.add(c, shift);
+    return o.sub(o.mul(o.mul(v, v), v), o.mul(o.mul(c, c), c));
+  }) as [T, T, T];
+  const lit = FROM_LMS.map((row, i) => o.max(o.add(rgb[i] as T, dot(row, d)), o.lit(0))) as [T, T, T];
+  const fit = o.max(o.max(lit[0], o.max(lit[1], lit[2])), o.lit(1));
+  const dim = o.div(yt, y0);
+  const one = (i: 0 | 1 | 2): T => o.selectLt(yt, y, o.mul(rgb[i], dim), o.div(lit[i], fit));
+  return [one(0), one(1), one(2)];
+}
+
+/** GH-3111: the TS mirror of the rain treatment on a linear colour. */
+export function rainAlbedo(rgb: readonly [number, number, number], exposure: number, contrast: number): [number, number, number] {
+  return lightnessOps(NUMBER_OPS, rgb, exposure, contrast);
 }
 
 /** GH-943 P3 (T4): the rim factor `pow(1 - saturate(n.v), power)` from the dot product the caller took (a graph choice: the view vector). */
@@ -110,17 +178,19 @@ export interface RimInput<T> {
   readonly gain: T;
   readonly power: T;
   readonly nDotV: T;
+  /** Which albedo treatment (GH-3111): rain lifts lightness, dusk scales each channel. */
+  readonly flavour: RimFlavour;
 }
 
 /**
- * GH-943 P3 (T4): `RAIN_RIM_GLSL`, written once against `Ops<T>`: the treated albedo (exposure, then contrast, before lighting) and
+ * GH-943 P3 (T4): `RAIN_HUE_GLSL` / `RAIN_RIM_GLSL`, written once against `Ops<T>`: the treated albedo (before lighting) and
  * the rim emission `rimColor * gain * factor`.
  */
 export function rimOps<T>(o: Ops<T>, i: RimInput<T>): { rgb: [T, T, T]; emissive: [T, T, T] } {
   const t = (c: T): T => treatedOps(o, c, i.exposure, i.contrast);
   const f = o.mul(i.gain, rimFactorOps(o, i.nDotV, i.power));
   return {
-    rgb: [t(i.diffuse[0]), t(i.diffuse[1]), t(i.diffuse[2])],
+    rgb: i.flavour === 'rain' ? lightnessOps(o, i.diffuse, i.exposure, i.contrast) : [t(i.diffuse[0]), t(i.diffuse[1]), t(i.diffuse[2])],
     emissive: [o.mul(i.rimColor[0], f), o.mul(i.rimColor[1], f), o.mul(i.rimColor[2], f)],
   };
 }
@@ -161,9 +231,9 @@ function replaceOnce(src: string, find: string, by: string): string {
 }
 
 /** The rim patch of a meshphysical fragment shader. */
-export function patchRainRim(fragmentShader: string): string {
+export function patchRainRim(fragmentShader: string, flavour: RimFlavour = 'rain'): string {
   const declared = replaceOnce(fragmentShader, '#include <common>', `#include <common>\n${RAIN_RIM_DECLARE_GLSL}`);
-  return replaceOnce(declared, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${RAIN_RIM_GLSL}`);
+  return replaceOnce(declared, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${flavour === 'rain' ? RAIN_HUE_GLSL : RAIN_RIM_GLSL}`);
 }
 
 export interface RimUniforms {
@@ -311,7 +381,7 @@ export function applyRainRim(mat: THREE.MeshStandardMaterial, flavour: RimFlavou
     shader.uniforms.uRimPower = u.power;
     shader.uniforms.uRainExposure = u.exposure;
     shader.uniforms.uRainContrast = u.contrast;
-    shader.fragmentShader = patchRainRim(shader.fragmentShader);
+    shader.fragmentShader = patchRainRim(shader.fragmentShader, flavour);
   };
   mat.userData = {
     ...mat.userData,

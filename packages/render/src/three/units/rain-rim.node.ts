@@ -4,7 +4,8 @@
  * the earlier terms left, before lighting) and the EMISSIVE slot (the rim), as the legacy chunks do after `emissivemap_fragment`.
  *
  * What it mirrors:
- *  - the maths, `rimOps` (one body the number tests run), over the twin's colour taps;
+ *  - the maths, `rimOps` (one body the number tests run), over the twin's colour taps, with the legacy material's flavour
+ *    choosing the albedo treatment at BUILD time (GH-3111);
  *  - the view vector `v` of the rim, a GRAPH choice on the camera type: `(0, 0, 1)` under an orthographic camera (the game's, the
  *    legacy `isOrthographic` branch), the position's view direction under a perspective one;
  *  - the five shared uniforms, `rimUniforms(flavour)`'s own objects re-read every render (`uRimColor`, `uRimGain`, `uRimPower`,
@@ -35,7 +36,8 @@ export function rimTerms(maths: RimMaths): readonly UnitTerm[] {
         const { T, o } = ctx;
         // GH-1403: the legacy material's own flavour (rain, or the dusk figure read), read at BUILD time. A renderer is rain or
         // dusk, never both, so the twin adoption shares (one per base and segments) never mixes the two sets.
-        const u = maths.rimUniforms(maths.rimFlavourOf(ctx.legacy));
+        const flavour = maths.rimFlavourOf(ctx.legacy);
+        const u = maths.rimUniforms(flavour);
         const colour = ctx.renderUniform(() => u.colour.value, 'uRimColor');
         const gain = ctx.renderUniform(() => u.gain.value, 'uRimGain');
         const power = ctx.renderUniform(() => u.power.value, 'uRimPower');
@@ -53,6 +55,7 @@ export function rimTerms(maths: RimMaths): readonly UnitTerm[] {
           gain,
           power,
           nDotV,
+          flavour,
         });
         ctx.color = T.vec4(T.vec3(r.rgb[0], r.rgb[1], r.rgb[2]), d.w).toVar('rlUnitColorRain');
         const rim = T.vec3(r.emissive[0], r.emissive[1], r.emissive[2]);
