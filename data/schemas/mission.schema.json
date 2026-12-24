@@ -417,7 +417,7 @@
           },
           "hostages": {
             "type": "boolean",
-            "description": "This evacuate_before brings back people the enemy took. On completion its count is written to the ledger key civ.hostages_recovered for this mission, and the campaign board's account of the taken moves. Legal ONLY on evacuate_before, and enforced -- the runtime counts a completed hostages objective's `count` and nothing else, so the flag on any other type is a silent no-op that reads in the JSON as though the mission recovers people."
+            "description": "This evacuate_before brings back people the enemy took. Once it is complete, the people of its scope (its group, or every civilian when unscoped) who came in -- counted out, or standing alive in its zone -- are written to the ledger key civ.hostages_recovered for this mission, and the campaign board's account of the taken moves by that number, each person once however many hostages evacuations name him. `count` is what winning needs, not what is written (GH-3023: 'Count everyone'). Legal ONLY on evacuate_before, and enforced -- the runtime counts only a completed hostages objective, so the flag on any other type is a silent no-op that reads in the JSON as though the mission recovers people."
           },
           "group": {
             "oneOf": [
