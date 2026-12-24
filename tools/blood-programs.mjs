@@ -9,7 +9,7 @@
 //   - any console error or page error (a failed pipeline creation is one);
 //   - on a node boot (GPU=webgpu or webgl2): a man who bleeds (the dead squad, the wounded man) whose DRAWN material is not the unit twin
 //     carrying the blood term (`rl-node-material-unit:...blood`): a twin that merely exists is not enough, the mesh must draw it.
-// GPU=webgpu REPORTS the pipeline count and never fails on it: the WebGPU path has no blood warm-up yet (GH-3117, which holds Old Mac's readings:
+// GPU=webgpu REPORTS the pipeline count and never fails on it: the WebGPU path has no blood warm-up yet (GH-3117, which holds Old Mac's readings, and only a Metal reading counts: 3 pipelines there, 0 on SwiftShader:
 // the first fall still compiles a pipeline and costs about 21 ms there). Its drawn-material check does fail.
 // GPU=legacy (the default) counts three's programs (`info.programs`). GPU=webgpu counts the render pipelines the page asks the device for (the
 // page's `GPUDevice.createRenderPipeline[Async]` is wrapped before the game boots), and needs a WebGPU adapter: here SwiftShader's, through
@@ -55,7 +55,7 @@ const GPU = process.env.GPU || 'legacy';
     L.freezeLoop(true); L.step(5);
     const ty = (id) => L.sim.unitTypes.findIndex((u) => u.id === id);
     window.__men = L.sim.spawn(ty('inf_squad'), 0, Math.round(24.5 * F), Math.round(20.5 * F));
-    L.sim.spawn(ty('inf_squad'), 0, Math.round(19.5 * F), Math.round(21.5 * F));
+    L.sim.spawn(ty('inf_squad'), 0, Math.round(26.5 * F), Math.round(22.5 * F)); // the watcher: its sight reaches the body's tile (24.5,20.5); the guard below checks it
   });
   const frames = (n, dt) => page.evaluate(([n, dt]) => { const r = window.__lions.renderer; r.camera.x = 26.5; r.camera.y = 22.3; r.camera.zoom = 2.5; for (let i = 0; i < n; i++) r.frame(1, dt); }, [n, dt]);
   const programs = () => page.evaluate((gpu) => gpu === 'legacy'
@@ -68,12 +68,15 @@ const GPU = process.env.GPU || 'legacy';
   await page.evaluate(() => { window.__lions.sim.debugKill(window.__men); window.__lions.step(1); });
   await frames(8, 16); await frames(30, 130);
   await page.evaluate(() => window.__lions.step(20)); await frames(6, 16);
+  // The guard before the wait, AFTER the kill (a living man sees his own tile, so before it the answer is always yes): blood is drawn only on ground in sight, so a body whose tile the fog hides gets its pool by luck of timing, not by the warm.
+  const seen = await page.evaluate(() => window.__lions.renderer.isVisible(24.5, 20.5));
+  if (!seen) { console.error('FAIL: the fallen man\'s tile (24.5,20.5) is not in sight, so no pool can be stamped: move the watcher'); await b.close(); process.exit(1); }
   // The pool is stamped when the body lies AND its place is in sight: step and draw until a pool lands (up to 40 rounds of 30 frames), not for a fixed time.
   for (let k = 0; k < (process.env.BLOODOFF ? 0 : 40) && !(await page.evaluate(() => (window.__lions.renderer.bloodMarks?.pools ?? 0) > 0)); k++) { await page.evaluate(() => window.__lions.step(20)); await frames(30, 130); }
   if (GPU !== 'legacy') { await page.waitForTimeout(3000); await frames(4, 16); }
   const after = await programs();
-  const seen = new Set(before.map((p) => p.id));
-  const fresh = after.filter((p) => !seen.has(p.id));
+  const known = new Set(before.map((p) => p.id));
+  const fresh = after.filter((p) => !known.has(p.id));
   const pools = await page.evaluate(() => window.__lions.renderer.bloodMarks?.pools ?? null);
   const marks = await page.evaluate(() => { const R = window.__lions.renderer; const m = R.bloodMarks; return m ? { pools: m.pools, pending: m.pendingCount, lies: m.lieCount, smalls: m.smallCount, dying: R.meshDying.length, wrecks: R.meshWrecks.length, on: R.bloodOn } : null; });
   // The wounded man comes AFTER the measured fall (his own bleeding would otherwise be the first blood and hide what the fall compiles).
@@ -101,7 +104,7 @@ const GPU = process.env.GPU || 'legacy';
   if (!process.env.BLOODOFF) {
     if (!pools) problems.push(`no pool was stamped (${marks?.pending ?? '?'} pending)`);
     if (GPU === 'legacy' && fresh.length > 0) problems.push(`the first pool compiled ${fresh.length} program(s)`);
-    if (GPU === 'webgpu' && fresh.length > 0) console.log(`REPORT (GH-3117, not a failure): the first fall asked the device for ${fresh.length} render pipeline(s)`);
+    if (GPU === 'webgpu' && fresh.length > 0) console.log(`REPORT (GH-3117, not a failure): the first fall asked the device for ${fresh.length} render pipeline(s). Only a Metal reading counts (3 there, 0 on SwiftShader).`);
     if (GPU !== 'legacy') {
       for (const who of ['dead', 'wounded']) {
         const mine = drawn.filter((d) => d.who === who);

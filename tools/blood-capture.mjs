@@ -1,10 +1,12 @@
 /* global window */
 // GH-3103: photograph the blood in the sandbox (SwiftShader here; Metal is the real instrument). One browser, music off.
-//   GROUP=kdf|sar|civ node tools/blood-capture.mjs <day|dusk> <out-prefix> <zoom> [map]      PORT=<dev server port>
+//   GROUP=kdf|sar|civ tools/node_modules/.bin/tsx tools/blood-capture.mjs <day|dusk> <out-prefix> <zoom> [map]      PORT=<dev server port>
+// Run it through `tsx` (the music-off seed is `tools/src/ui-review/music-off.ts`, the one place that builds it).
 // Blood is the Settings > Video switch (on at first), so there is no flag: the picture with it off is a run with `lions.settings.video.blood`
 // false, which comes from the Settings screen, never a hand-written key (`parseSettings` drops anything it does not know).
 // TIMES=0.6,4,12,60 (seconds after the kill), NOSEE=1 (no watcher: the place is in the fog, so no pool must appear), BLOODOFF=1 (the control: the renderer's own switch off after boot), FALL_DT=130 (ms per frame while the fall plays), NOSHOT=1 (probe only), RAGDOLL=1 (adds &ragdoll).
 import { chromium } from 'playwright';
+import { musicOffInitScript } from './src/ui-review/music-off.ts';
 const [tod, out, zoomArg, mapArg] = process.argv.slice(2);
 const ZOOM = Number(zoomArg || 2.5);
 const MAP = mapArg || 'beit_sahwan_outskirts';
@@ -12,7 +14,7 @@ const TIMELINE = (process.env.TIMES || '0.3,3,12,60').split(',').map(Number);
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => { try { localStorage.setItem('lions.settings', JSON.stringify({ version: 1, musicVolume: 0, sfxVolume: 0 })); } catch { /* storage blocked: the default settings stand */ } });
+  await ctx.addInitScript(musicOffInitScript());
   const page = await ctx.newPage();
   const logs = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(m.type() + ': ' + m.text().slice(0, 300)); });
