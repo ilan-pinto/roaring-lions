@@ -224,3 +224,40 @@ describe('POST /api/events: every other refusal keeps the bare 204 (GH-3129)', (
     expect(await shape(res)).toEqual(BARE);
   });
 });
+
+describe('POST /api/events: telemetry held back at the database line keeps the bare 204 (GH-3004 with GH-3129)', () => {
+  // The line closes the day for everyone, but it is the database's, not a count a page could wait out: the day's one test
+  // flush must still come, so no page is told to rest. Each piece answered it this way on its own; this pins it once both are in.
+  const keepFull = (h: ReturnType<typeof setup>) =>
+    h.db.raw.prepare(`INSERT INTO flags (name, value, updated_at) VALUES ('telemetry', 'full', ?)`).run(T - 1000);
+
+  it("past the line, with today's row written: bare, and nothing written", async () => {
+    const h = setup();
+    keepFull(h);
+    h.spend('ingest-full', '', 400_000_000);
+    const before = h.written();
+    expect(await shape(await h.post(T))).toEqual(BARE);
+    expect(h.written()).toEqual(before);
+  });
+
+  it("past the line, when another flush takes the day's test between the look and the claim: bare too", async () => {
+    const h = setup();
+    keepFull(h);
+    const real = h.db;
+    const racing: D1Like = {
+      batch: (ss) => real.batch(ss),
+      prepare: (sql) => {
+        if (sql.includes('WHERE EXISTS (SELECT 1 FROM flags')) h.spend('ingest-full', '', 1);
+        return real.prepare(sql);
+      },
+    };
+    const env = { ...h.env, DB: racing };
+    const res = await handleIngest(
+      new Request(`${ORIGIN}/api/events`, { method: 'POST', body: JSON.stringify({ events: [hb(T)] }), headers: { origin: ORIGIN, 'cf-connecting-ip': '198.51.100.7' } }),
+      env,
+      T
+    );
+    expect(await shape(res)).toEqual(BARE);
+    expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(0);
+  });
+});
