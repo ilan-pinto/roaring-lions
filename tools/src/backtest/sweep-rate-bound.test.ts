@@ -7,16 +7,17 @@ import { SWEEP_PINNED_MISSES, sweepVerdict } from './sweep-rate-bound';
 /** The sweep's seeds: 424242 and 1 to 29, thirty deep. */
 const SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, i) => i + 1)];
 
-/** The pinned 30-seed sweep on the S5b head: label -> seeds not won. */
+/** The pinned 30-seed sweep on the S5b head: label -> seeds not won. GH-3113 (24 Dec 2026, the Aid Post's admit radius): jurf_nadi_3 now wins seed 8, {5, 8} -> {5},
+ *  read on the dev tip 90c57af4e. */
 const MEASURED: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [5, 8],
+  jurf_nadi_3_clearance: [5],
   mina_sahil_1_buildup: [9],
 };
 
 describe('the plan sweep pins the lost seeds of two plans, and holds every other plan to every seed', () => {
   it('the table is exactly the two missions, with the measured seeds as literals', () => {
     expect(Object.fromEntries(Object.entries(SWEEP_PINNED_MISSES).map(([k, v]) => [k, [...v]]))).toEqual({
-      jurf_nadi_3_clearance: [5, 8],
+      jurf_nadi_3_clearance: [5],
       mina_sahil_1_buildup: [9],
     });
   });
@@ -53,10 +54,11 @@ describe('the plan sweep pins the lost seeds of two plans, and holds every other
     expect(sweepVerdict(label, [], SEEDS.slice(0, 12))).toEqual({ ok: true }); // a shallower sweep is not judged stale
   });
 
-  it('jurf_nadi_3 losing only one of its two pinned seeds is stale for the other', () => {
-    const v = sweepVerdict('jurf_nadi_3_clearance', [5], SEEDS);
+  it('jurf_nadi_3 losing seed 8 again (pinned until GH-3113) is red, naming it', () => {
+    const v = sweepVerdict('jurf_nadi_3_clearance', [5, 8], SEEDS);
     expect(v.ok).toBe(false);
     expect(v.failure).toContain('{8}');
+    expect(v.failure).toContain('not in its pinned set');
   });
 
   it('a shallower sweep judges only the pinned seeds it played: seed 9 is not in an 8-seed sweep, so mina_sahil_1 losing nothing there passes', () => {
