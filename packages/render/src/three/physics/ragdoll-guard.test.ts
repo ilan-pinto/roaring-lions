@@ -91,6 +91,9 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
       expect.soft(spin, `${f.file} spin`).toBeLessThan(GUARD_SPIN_RAD_S / 3);
       expect.soft(speed, `${f.file} speed`).toBeLessThan(GUARD_SPEED_M_S / 3);
       expect.soft(gap, `${f.file} gap`).toBeLessThan(GUARD_GAP_M / 2);
+      // GH-3130: and no joint is seen to open. At 0.18 m a limb is 7 px off at zoom 2.5, for one step (17 ms). The Charge Squad's trunk came
+      // 0.20 m apart while the joints locked in the fall (GH-3150).
+      expect.soft(gap, `${f.file} joint seen open`).toBeLessThan(0.18);
       // From where its figure stood, which is within a tile of the patch's centre: a third of the patch to spare.
       expect.soft(reach, `${f.file} reach`).toBeLessThan(PATCH_HALF_M - 6);
       expect.soft(Math.min(...all.map((t) => t.lowM)), `${f.file} low`).toBeGreaterThan(-GUARD_DROP_M / 3);
