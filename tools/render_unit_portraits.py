@@ -106,7 +106,10 @@ FIGURES = {"inf_squad", "inf_grenadier", "at_team", "mortar_team", "sniper_team"
            "inf_medic_squad",
            # GH-709 Phase 8: the Chadaf recon robot is a rigged walker in
            # meshes/ itself, one figure on `dog_root`.
-           "ugv_recon_dog"}
+           "ugv_recon_dog",
+           # GH-2841: the three officer teams (held art; not in ROSTER until
+           # their unit types land, so name them with --only).
+           "officer_infantry", "officer_fires", "officer_engineer"}
 ENEMY_FIGURES = {"atgm_cell", "manpad_team", "recoilless_team", "sarim_rifles",
                  "militia_cell", "rpg_team", "mortar_crew", "charge_squad",
                  "moto_rpg", "digger_crew", "wounded_sarim"}

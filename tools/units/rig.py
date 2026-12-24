@@ -2677,7 +2677,9 @@ def build_idle_clip(arm_obj, figures):
             prefix = spec["prefix"]
             ph = base_ph + gait_phase(i)
             breathe = BREATH_AMP * math.sin(ph)
-            sway = SWAY_AMP * math.sin(ph + 1.1)
+            # A `planted` kneeler breathes from the spine alone: with no ankle to
+            # give, a pelvis sway rocks his front sole through the ground.
+            sway = 0.0 if spec.get("planted") else SWAY_AMP * math.sin(ph + 1.1)
             key(pbones[f"{prefix}_spine"], bones[f"{prefix}_spine"], AXIS_Y, breathe, f)
             key(pbones[f"{prefix}_pelvis"], bones[f"{prefix}_pelvis"], AXIS_X, sway, f)
 

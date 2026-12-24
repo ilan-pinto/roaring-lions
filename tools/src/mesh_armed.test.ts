@@ -47,7 +47,7 @@ const UNARMED_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>>
   // the gunner the carried tube, the other two a round each. The two unarmed crewmen are read off the frozen B7 file below.
   officer_engineer: { dalia: 'officer with a metal part only (no weapon, no charge)' },
   officer_fires: { sagi: 'the observer: nothing in hand, arm fused into the torso' },
-  officer_infantry: { maya: 'officer with no weapon part at all' },
+  // officer_infantry left 22 Dec 2026 (GH-2841, the lead's yes): Maya wears the KDF carbine across her chest.
   recoilless_team: { rcl_load: 'loader: no round, no weapon' },
   recon_zikit: { zk_radio: 'radio operator: a radio (metal), no rifle', zk_spot: 'spotter: nothing in hand' },
   // yahalom_squad left 17 Nov 2026 (GH-826 unit "Yahalom"): both Yahalom Engineers carry the Meshy body's carbine, and the

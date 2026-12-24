@@ -245,7 +245,8 @@ const HAND_VISIBILITY_EXEMPT: Readonly<Record<string, string>> = {
   // 4 or more and fire mtr_crew1 L 1 / R 3, mtr_no3 L 2. Re-read after round 3's R3-B1 (one swing a carbine held through
   // idle, a closed least-miss track through fire): every idle hand 4 or more again; fire mtr_crew1 L 1, mtr_no3 L 2 and R 2.
   mortar_team: 'fire at 0.8 s, the duck: mtr_crew1 L 1, mtr_no3 L 2 and R 2',
-  officer_engineer: 'sap L 0 of 8 (the Combat Engineer body: the firing claw is behind the rifle); dalia R 5',
+  // officer_engineer left 22 Dec 2026 (GH-2841 S8): sap holds his rifle in both hands, and every hand shows in 6 or more.
+  officer_infantry: 'sig, idle L 4 and R 2, fire L 5 and R 3: both fists on the rifle since GH-2841 S8, and it hides them; maya fine',
   officer_fires: 'sagi both hands 0 of 8: the arm is fused into the torso',
   recoilless_team: 'rcl_fire both hands 4; rcl_load L 4-5',
   recon_zikit: 'zk_spot L 3, zk_rifle L 3 in idle, zk_radio 3-5',
@@ -284,19 +285,19 @@ describe('G4: every hand is seen by the battle camera', () => {
 });
 
 describe('G4 can fail (constructed inputs)', () => {
-  it('officer_infantry passes at the zoom ceiling', async () => {
-    expect(await violations('officer_infantry')).toEqual([]);
+  it('officer_engineer passes at the zoom ceiling', async () => {
+    expect(await violations('officer_engineer')).toEqual([]);
   }, 120_000);
   it('...and fails at zoom 0.5, where a hand is under 3 px', async () => {
-    expect((await violations('officer_infantry', { zoom: 0.5 })).length).toBeGreaterThan(0);
+    expect((await violations('officer_engineer', { zoom: 0.5 })).length).toBeGreaterThan(0);
   }, 120_000);
   it('...and fails with one forearm scaled away (a hand that is not there)', async () => {
-    const v = await violations('officer_infantry', { hide: ['maya_forearm_L'] });
-    expect(v.join(' | ')).toMatch(/maya_L/);
+    const v = await violations('officer_engineer', { hide: ['dalia_forearm_L'] });
+    expect(v.join(' | ')).toMatch(/dalia_L/);
   }, 120_000);
   it('...and fails with a foreign cube in front of a hand: only the figure\'s OWN body is looked through', async () => {
-    const v = await violations('officer_infantry', { occluder: 'maya_L' });
-    expect(v.join(' | ')).toMatch(/maya_L/);
+    const v = await violations('officer_engineer', { occluder: 'dalia_L' });
+    expect(v.join(' | ')).toMatch(/dalia_L/);
   }, 120_000);
   it('the real-size bar of 4 still fails a hand that is not there: inf_squad with f0\'s firing forearm scaled away', async () => {
     expect(realSizeFists('inf_squad')).toBe(true);

@@ -28,7 +28,7 @@
  * (`--step=pinned` runs it alone on a file already through the pass).
  */
 import type { Document, Node } from '@gltf-transform/core';
-import { qaxis, qrot, deg, type V3 } from './math';
+import { apply, deg, invert, qaxis, qfromTo, qmul, qnorm, qrot, type Q, type V3, type Xf } from './math';
 import { rotateWorld } from './hold';
 import { KNEEL_FPS, KNEEL_GROUND_CLEAR, kneelBody, kneelerOf, liftArm, lowestY, writeClip, type Pt } from './kneel';
 import { clipRange, restVertices, Rig, tracksOf, type Pose } from './rig';
@@ -66,6 +66,57 @@ export function figurePrefixes(rig: Rig): string[] {
 export function needsPinned(doc: Document): boolean {
   const names = new Set(doc.getRoot().listAnimations().map((a) => a.getName()));
   return names.has('down') && names.has('wreck');
+}
+
+/** Metres a laid object's lowest vertex rests above the ground. */
+const LAID_CLEARANCE = 0.003;
+
+/**
+ * The world transform that lays a rigid object, now at `w` with rest points `pts`, on the ground: its long axis along
+ * +X, its nearest point at `x` and its middle at `z`. Of the rolls about that axis the one that lies flattest, each
+ * pitched until both halves of it touch (a tripod rests on two feet and its head, not on its feet alone).
+ */
+export function laidDown(w: Xf, pts: readonly V3[], x: number, z: number): Xf {
+  const q = pts.map((p) => apply(w, p));
+  const mean = (k: number): number => q.reduce((a, v) => a + v[k], 0) / q.length;
+  const c: V3 = [mean(0), mean(1), mean(2)];
+  const d = q.map((v): V3 => [v[0] - c[0], v[1] - c[1], v[2] - c[2]]);
+  // The long axis: the principal direction, by power iteration.
+  let axis: V3 = [0.3, 1, 0.2];
+  for (let i = 0; i < 64; i++) {
+    const m: V3 = [0, 0, 0];
+    for (const v of d) {
+      const along = v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
+      for (let k = 0; k < 3; k++) m[k] += v[k] * along;
+    }
+    const n = Math.hypot(...m);
+    axis = [m[0] / n, m[1] / n, m[2] / n];
+  }
+  if (axis[1] < 0) axis = [-axis[0], -axis[1], -axis[2]];
+  const flat = qfromTo(axis, [1, 0, 0]);
+  const lowest = (pts2: readonly V3[], keep: (v: V3) => boolean): number => pts2.reduce((a, v) => (keep(v) ? Math.min(a, v[1]) : a), Infinity);
+  let best: { r: Q; span: number } | null = null;
+  for (let roll = 0; roll < 360; roll += 5) {
+    const rolled = qmul(qaxis([1, 0, 0], deg(roll)), flat);
+    let lo = -0.6;
+    let hi = 0.6;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      const at = d.map((v) => qrot(qmul(qaxis([0, 0, 1], mid), rolled), v));
+      // A positive pitch lifts the +X end.
+      if (lowest(at, (v) => v[0] >= 0) > lowest(at, (v) => v[0] < 0)) hi = mid;
+      else lo = mid;
+    }
+    const r = qmul(qaxis([0, 0, 1], lo), rolled);
+    const at = d.map((v) => qrot(r, v));
+    const span = Math.max(...at.map((v) => v[1])) - lowest(at, () => true);
+    if (!best || span < best.span - 1e-6) best = { r, span };
+  }
+  const at = d.map((v) => qrot(best!.r, v));
+  const zs = at.map((v) => v[2]);
+  const t: V3 = [x - Math.min(...at.map((v) => v[0])), LAID_CLEARANCE - lowest(at, () => true), z - (Math.min(...zs) + Math.max(...zs)) / 2];
+  const from = qrot(best!.r, [w.t[0] - c[0], w.t[1] - c[1], w.t[2] - c[2]]);
+  return { t: [from[0] + t[0], from[1] + t[1], from[2] + t[2]], r: qnorm(qmul(best!.r, w.r)), s: w.s };
 }
 
 export function applyPinned(doc: Document, id: string): string[] {
@@ -115,6 +166,19 @@ export function applyPinned(doc: Document, id: string): string[] {
         const fore = rig.node(`${p}_forearm_${s}`);
         return { upper, pts: verts.filter((v) => v.joint === upper || v.joint === fore).map((v) => ({ joint: v.joint, p: v.p })) };
       });
+  // What the team lays on the ground to huddle (`MotionTeam.pinnedLays`), solved once on the first frame: one world
+  // transform for the whole loop. Its scale stays 1 -- a scale that differs between two clips is a hard cut in the
+  // renderer (`transitionIsCut`).
+  const lain = (MOTION_TEAMS[id]?.pinnedLays ?? []).map((lay) => {
+    if (!rig.has(lay.bone) || !keyed.has(rig.node(lay.bone))) throw new Error(`${id}: pinnedLays ${lay.bone} is not a keyed bone`);
+    const node = rig.node(lay.bone);
+    // `restVertices` are rest WORLD points; `laidDown` reads them in the bone's own frame.
+    const own = invert(rig.restWorld.get(node)!);
+    return { node, world: laidDown(rig.worldOf(node, first), verts.filter((v) => v.joint === node).map((v) => apply(own, v.p)), lay.x, lay.z) };
+  });
+  const laid = new Set(lain.map((l) => l.node));
+  // Who carries what: a laid object is on the ground, not part of the man whose bone it hangs from.
+  for (const [p, pts] of bodies) bodies.set(p, pts.filter((v) => !laid.has(v.joint)));
   // Who is standing in the base pose, decided once from its first frame so
   // the loop never flips a man between kneeling and not.
   const standing = new Set(
@@ -214,6 +278,8 @@ export function applyPinned(doc: Document, id: string): string[] {
       }
       lo = Math.min(lo, lowestY(rig, p, bodies.get(f)!));
     }
+    // Last: a child of a forearm is placed against where the huddle left it.
+    for (const l of lain) p.set(l.node, rig.localFor(l.node, l.world, p));
     return p;
   };
   const poses = times.map((t) => pose(t0 + t));

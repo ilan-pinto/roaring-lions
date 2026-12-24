@@ -1364,3 +1364,83 @@ Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 39 lines
 `KIT_SINK_UNDER` 37; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
 The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
 The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".
+
+## The officer teams (GH-298, reworked in GH-2841, 0 Meshy credits)
+
+Held art (`HELD_MESH_FILES`): `officer_infantry` (maya, sig), `officer_fires` (sagi, rto),
+`officer_engineer` (dalia, sap). Sources are tracked under `art/meshy/`, so they re-export:
+
+    tools/units/import_meshy_officers.py -- all
+      -> pnpm motion:meshes -- --id=officer_infantry,officer_fires,officer_engineer
+      -> pnpm gait:meshes -- --id=officer_infantry --id=officer_fires --id=officer_engineer
+      -> pnpm encode:meshes
+      -> tools/render_unit_portraits.py -- --only=officer_infantry,officer_fires,officer_engineer
+
+- **No hands pass, no elbow pass.** The export uses `rig.py`'s corrected elbow sign, so the
+  officers have no `ELBOW_FIGURES` rows (the pass would refuse the files).
+- **The riflemen hold and kneel as every KDF rifleman does (S8, `motion/teams.ts`).** `sig`, `rto`
+  and `sap` are `weapon: 'rifle'` figures: the hold moves the kit rifle off the forearm the
+  importer hung it on onto `{prefix}_weapon`, both hands on it by IK (low ready in `idle` and
+  `move`, shouldered in `fire` and `moveFire`), and the kneel builds `kneel`, `kneelIn`,
+  `kneelOut` at the roster's 0.2 s. `fireKneels` makes `fire` the finished kneel, as `at_team`'s
+  is; `moveFire` stays the standing aim. Recoil is the renderer's (`rl_figures[].recoil` is
+  `rifle` for the three). No wedge: the slots are the importer's.
+- **Two options the officers added to the shared pass, both absent by default.**
+  `FigureSpec.pocketShift` moves the hold's formula butt pockets: `sig` and `rto` are cut with
+  `measured_elbow`, whose shoulder joint is on the humeral head (1.428 m up), 0.19 m above the
+  armpit joint the pockets were measured from, and unshifted the butt sat at the top of the
+  helmet. They take 0.10 m down (the top of the shoulder cap; at 0.19 the head bowed until the
+  helmet hid the face from the game camera). It has two halves, `ready` and `aim`: `sap` carries
+  3 cm further out, so the rifle is no deeper in his chest rig than a shipped rifleman's, and
+  aims 8 cm higher, or his head bows 76 degrees and hides his face. `FigureSpec.kneelRests` names a held item on its own bone (Dalia's probe) that the
+  kneel turns about its grip until its tip rests on the ground, instead of driving it under.
+- **A rifle in both hands needs more room.** Both pairs stand further apart than the first table
+  (`maya` y -0.42, `sig` 0.49; `dalia` -0.34, `sap` (-0.60, 0.55)): his bore passes no part of his
+  officer within 0.4 m sideways, in any living clip. `mesh_officers.test.ts` holds that, and
+  refuses any triangle of one figure through his team mate.
+- **An empty hand at a run** (`FigureSpec.jog`, `carry.ts`): rig.py's walk throws a hanging arm
+  0.35 m fore and aft, which with open hands read as balancing. The elbow is bent 70 degrees, the
+  forearm turned in, and 0.6 of the swing kept. `_R` is the anatomical LEFT arm on these figures;
+  the turn reads the side off the rig.
+- **Dalia's probe** is in that left hand, so it points 10 degrees to her left; yawed the other way
+  it ran through her own thigh and shin. She holds it near its tail and `carry` keeps it steady
+  (`bone` names an item on a bone of its own). `pinnedLays` is in team coordinates: move her and it
+  moves too.
+- **Maya's rifle is slung, and rides her spine** (`_slung_rifle`, the lead's yes of 22 Dec): the `at_team` spotter's carbine,
+  butt at her right shoulder, muzzle 30 degrees below level. The pose was searched, not eyeballed: every other part of her in
+  all eight living clips was put in her spine's frame, so a rifle clear there needs no swing of its own (52 mm to her arms, 4 to a thigh when pinned;
+  at 60 degrees her forearms go through it in `move` and `pinned`). The strap ends on the vest beside her left arm, because
+  there is no room under it. A role is ONE material in the game, so `sig`'s bare kit rifle takes the carbine's median colour:
+  left bare, `weapon` had two primitives and `mesh-unit.ts` refused the team, which only the ragdoll settle test caught.
+- **Maya and Dalia kneel beside the firers** (`kneels: true`, no weapon in the hands): Maya's stay empty,
+  Dalia keeps the probe. An officer standing upright beside a kneeling rifleman read badly.
+- **Sagi is a D6 walker, and no figure of the motion pass.** He kneels behind the designator in
+  `idle`, `fire`, the kneel clips and `pinned`, and `sagiw` stands in `move` and `moveFire` with
+  the tripod packed away. His arms and rifle are one rigid torso part (Meshy sculpted both hands
+  on it), so `moveFire` cannot raise the weapon. **Standing up to walk is a hard cut**: two bodies
+  swap by scale and the tripod is scaled out, and the renderer cuts between clips whose scales
+  differ. Blending it needs ONE body: Sagi cut standing as a `kneels` figure whose `idle` is the
+  pass's kneel, and a tripod that is laid down or carried instead of scaled out.
+- **His kneel is solved, not posed** (`_seat_kneel`): his legs are thicker than the B0b men's, so
+  the down knee's joint height and the rear shin's tilt are solved until the front sole, the knee
+  and the rear toe are all on the ground. He breathes from the spine alone (`planted`): a pelvis
+  sway with no ankle to give rocks the sole through the ground.
+- **Things that would stop the huddle are laid down in `pinned`** (`MotionTeam.pinnedLays`):
+  Sagi's tripod is knocked over ahead of him and Dalia's probe lies beside her. Never hide them
+  with a zero scale: the renderer cuts, instead of blending, between clips whose scales differ.
+  With them down every figure takes the full default fold.
+- **The cut.** `sig` and `rto` use `at_team`'s measured two-segment arm (`measured_elbow`); it
+  cannot read an A-pose source, so `maya`, `dalia` and `sap` keep the plain cut and have their
+  stray torso vertices pulled in to 0.24 m (`_pull_in_torso`; a wider cut leaves a hole in the
+  shoulder), and torso faces more than 0.255 m ahead (sap's glove finger) are deleted. Islands of 8 triangles or fewer more than 50 mm out are dropped (`_drop_chips`).
+  `tools/src/mesh_officers.test.ts` gates chips, torso reach, Sagi's two boots and the head
+  heights in `pinned`; and, since S8, the rifle's own bone, each hand's distance to its station
+  on the rifle (pistol grip, handguard) at 41 instants of `idle`, `move`, `fire` and `moveFire`,
+  the bore forward and level when aimed, every hip down in `fire`, and the rifle and arms no
+  deeper in the body than `recon_zikit`'s rifleman. `mesh_hold.test.ts` reads the three through
+  `MOTION_TEAMS` like any held figure.
+- **Gates.** They are outside `RIGS`; `mesh_gait.test.ts` reads them by name (`HELD_OFFICERS`):
+  upright in motion, ground contact, `moveFire`, gait freshness and foot skate. When their types
+  land they move into `RIGGED_UNIT_MESHES` and leave `HELD_OFFICERS` and `HELD_GAIT_MESHES`.
+- **Portraits** are rendered; add the three to `ROSTER` in `render_unit_portraits.py` when the
+  types land.
