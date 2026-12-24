@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Fewer short freezes when a building is destroyed, and ruins use less graphics memory."
+  ]
+}

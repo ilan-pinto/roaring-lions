@@ -224,6 +224,11 @@ export function hasColdTextures(root: THREE.Object3D): boolean {
   return texturesUnder(root).some(isColdTexture);
 }
 
+/** The textures under `root` whose pixels are still encoded: what `warmColdTextures(root)` will decode (GH-3146). */
+export function coldTexturesUnder(root: THREE.Object3D): THREE.Texture[] {
+  return texturesUnder(root).filter(isColdTexture);
+}
+
 export type ImageDecoder = (blob: Blob) => Promise<ImageBitmap>;
 
 /** three's `ImageBitmapLoader` options, verbatim (`ImageBitmapLoader.js`). */

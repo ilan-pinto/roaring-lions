@@ -1191,6 +1191,171 @@ clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 fo
 `mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
 visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).
 
+## One texture for one picture: a ruin draws with its standing building's (GH-3146, 24 Dec 2026)
+
+A ruin's GLB is exported with its own copy of every picture. Read from the shipped files, 11 of the 16 textured ruins carry
+exactly their standing building's bytes in every slot, under the same sampler: `camp`, `concrete`, `fence`, `hesco`,
+`militia_field_clinic`, `militia_observation_post`, `militia_weapons_workshop`, `pump_house`, `relay`, `shanty`, `wall`. The
+other five (`apartment`, `clinic`, `hall`, `house`, `warehouse`) have a base colour of their own and no other map. Each copy
+was a texture of its own: 21.3 MiB at 2048 with mipmaps (64 MiB for a three-map ruin), decoded at the type's first hit and
+uploaded on the first frame that drew the ruin, which was a 28 to 39 ms stall in play.
+
+- **How.** `loadBuildingMeshTemplate` names every embedded picture by the SHA-256 of its encoded bytes
+  (`units/shared-textures.ts`, `keyGltfTextures`: the bytes are the parser's cached buffer view, and the digest runs off the
+  main thread). `ThreeRenderer` keeps one `SharedTextures` pool: a standing template and a ruin template are `adopt`ed when
+  they are filed, and a slot whose picture another model already holds is pointed at that model's texture OBJECT. The model's
+  own copy is closed, never decoded and never uploaded. A ruin with nothing of its own left is not cold
+  (`coldWreckTypes`), so its first hit decodes nothing and its first draw uploads nothing.
+- **Same means bytes AND sampling.** The same bytes as colour and as data are two textures.
+- **The dispose guard.** A shared texture is released by its LAST user (`SharedTextures.release`, reached through
+  `disposeBuildingMeshTemplate`, which asks `sharedTexturesOf`: no call site can forget). Its decoded copy is closed after its
+  upload, so one freed early would draw black on the model that still uses it. `disposeBuildingMeshTemplate` now frees every
+  picture slot of a model's own (it used to free `map` only, and leaked the normal map on a reload), and never `envMap`.
+- **A cold texture is never the shared copy.** A model that adopted it would draw its 1x1 stand-in. A ruin always arrives
+  after its standing building (`loadBuildingMesh` awaits the ruin last; GH-2190 loads it at the first hit), so the warm copy
+  is there first.
+- **The standing model is adopted in the task that files it,** after every `await` of `loadBuildingMesh` (the cap, the LOD1
+  twin). Two types that carry one picture (`clinic` and `militia_field_clinic` standing) load at once, and a cap must never
+  run on a texture two models hold; and a renderer disposed while a twin loads must hold no picture for a template it never
+  filed.
+- **No SubtleCrypto, no sharing.** A page that is not a secure context names nothing, and every model keeps its own textures.
+- **Which types it cures.** A ruin whose standing building is already on the graphics card needs no upload at all: that is
+  every one of the eleven once its standing building has been DRAWN (the wall's LOD1 twin draws with the standing wall's own
+  material; the shanty's full art is uploaded at load, `UPLOAD_FULL_ART_AT_LOAD`). A building destroyed before the camera
+  ever saw it uploads the shared texture at its first view, as its standing model would have. The five own-bake ruins still
+  upload one 2048 base colour in play.
+
+### The flat metal-roughness picture is two numbers
+
+The nine three-map buildings (`camp`, `concrete`, `hesco`, `militia_observation_post`, `militia_weapons_workshop`,
+`pump_house`, `relay`, `shanty`, `wall`) and their nine ruins all ship the SAME 2048x2048 metal-roughness picture (65 KiB as
+a JPEG, one SHA-256 in 18 files), and every texel of it is one value: green 203 and blue 1 by jpeg-js, and the same by the
+system decoder (red reads 0 and 1; nothing reads red). That is roughness 0.796 and metalness 0.004. As a texture it cost
+21.3 MiB on the graphics card for every model that carried it.
+
+| picture, wall and wall ruin | what it holds | verdict |
+|---|---|---|
+| metal-roughness | green 203, blue 1 on all 4,194,304 texels (standard deviation 0) | flat: dropped |
+| normal map | tilt from flat: mean 11.8 deg, median 5.8, 28.1% of texels over 15 deg | real: kept |
+
+The normal maps of the other eight types are real too (mean tilt 10.1 to 23.6 deg, 23.8% to 59.7% of texels over 15 deg).
+
+`loadBuildingMeshTemplate` calls `dropFlatMetalRoughness` after the build: a picture named on `FLAT_METAL_ROUGHNESS` (by its
+bytes) is replaced by `roughness *= green/255` and `metalness *= blue/255`, the two slots are emptied and the picture is
+closed, never decoded further and never uploaded. It runs for standing buildings and ruins alike, so the standing buildings'
+material loses its two map lookups (a different shader program, the same numbers). A SCAR keeps the same roughness too: with
+the picture the file's factor was 1, so `scarredMaterial`'s lerp of the factor toward 1 did nothing; the drop marks the
+material (`ROUGHNESS_WAS_PICTURE_KEY`) and the lerp skips it, or a damaged three-map building would draw rougher (0.842 at
+band 5, 0.903 at band 1) than it did. `tools/src/building_textures.test.ts`
+decodes every shipped metal-roughness picture and pins the list both ways. **The proper cure is to stop exporting the
+picture** (the vehicles' pipeline already drops theirs); that re-encodes 18 files and is an art-pipeline change, left as a
+follow-up. Until then the hot path still decodes the flat JPEG once at load before dropping it.
+
+### Measuring an upload in parts, before building it
+
+`tools/src/perf/tiled-upload-probe.ts` (with its page, `tiled-upload-probe.html`) measures what one 2048 base colour costs to
+put on the graphics card whole, as three does it, and in parts: 4, 16 or 64 tiles a frame apart, the mipmap pass on a frame
+of its own, the levels uploaded in place of `generateMipmap`, and a 1024 picture. Raw WebGL2 on a bare canvas, one step a
+frame, each frame ended by a 1-pixel `readPixels`; `--base=0,12` repeats it under a synthetic load. It refuses a run in which
+a scheme does not end with the whole upload's texture (`--break=skip` is that check's falsification). It is not the game, and
+a SwiftShader reading says nothing about a graphics card: it runs on Metal on RL Old Mac. Option 2 of GH-3146 is built only if
+its worst step, added to the game's frame, stays under 33 ms at p95. One thing the software run already shows: the scheme
+that uploads its own levels ends with lower levels up to 10 of 255 off the `generateMipmap` ones, so it would move stored
+pictures.
+
+**The reading (RL Old Mac, ANGLE Metal, Apple M3 Pro, 24 Dec 2026, at ed47914fb; no scheme refused).** Worst step at p95, in
+milliseconds on top of an idle frame, with no load and under the 12 ms load:
+
+| scheme | no load | 12 ms load |
+|---|---|---|
+| whole, as three does it | 25.7 | 27.4 |
+| whole at 1024 | 6.4 | 6.5 |
+| upload, mipmaps and first draw on three frames | 24.8 | 24.2 |
+| 4 tiles of 1024 | 7.5 | 7.5 |
+| **16 tiles of 512** | **3.2** | **2.7** |
+| 64 tiles of 256 | 2.4 | 1.4 |
+| 16 tiles from 16 bitmaps | 3.3 | 2.5 |
+| 16 tiles, levels uploaded | 3.7 | 2.6 |
+
+What it says: the cost is all in the upload (the mipmap pass and the first draw are about 0, so splitting those off buys
+nothing), and it is the sRGB conversion (the same picture as linear RGBA8 costs about 4 ms whole). The page reads a little
+cheaper than the game (24 to 27 ms against GH-3100's 28 to 30 for `house_wreck`), so leave margin. The 12 ms column from "16
+tiles of 512" on comes from short runs: the GPU lowered its clock in the long one (GH-3155). A tile stays under 33 ms while the
+game's own frame is under about 30.
+
+### The upload in parts, as built (option 2)
+
+`units/tiled-upload.ts` (`TiledUploads`) puts a decoded picture on the graphics card in 17 steps, one a frame: the allocation,
+then 16 tiles of 512 (`UPLOAD_TILE_SIZE`), with the mipmap pass and the loader's after-upload hook (which closes the bitmap) on
+the last tile. It does it through three's own calls, so three's state stays true:
+
+- **the allocation** is `renderer.initTexture(texture)` with `texture.source.dataReady = false`: three calls `texStorage2D`
+  for every level and skips the data. The texture's `onUpdate` hook is set aside first, or the bitmap would be closed here;
+- **a tile** is `renderer.copyTextureToTexture(src, texture, region, at)`, where `src` is a SECOND `THREE.Texture` over the
+  same bitmap that three has never uploaded. That choice is load-bearing: three copies from a texture it knows by a
+  framebuffer blit, and from one it does not by `texSubImage2D` with the unpack offsets, which is the call the probe timed;
+- three runs `generateMipmap` after EVERY copy into a texture that wants mipmaps, so `generateMipmaps` is false around every
+  tile but the last.
+
+The texture object never changes, so materials, the shared pool and clones keep what they hold. Refused, and left to three
+whole: a picture of one tile or less, flipped rows (`flipY`), data, compressed and render-target textures.
+
+**The renderer's side** (`ThreeRenderer.ts`): `warmWreck` queues a wreck type's pictures when their decode lands
+(`queueWreckUpload`) and lists the type in `uploadingWreckTypes`; `frame()` takes ONE step (`stepTiledUploads`) just before
+`updateBuildingMeshes`; a dead building of a listed type keeps its STANDING clone under the collapse cloud, exactly as for a
+type still cold, and the dead building with the least of its cloud left is served first. Nothing draws a queued texture: one
+drawn half-way shows its missing tiles black. The bounds:
+
+- a dead building waits no longer than its cloud lasts (`wreckHoldLeftMs`, 2,400 ms from the death). Past that the rest goes
+  up in that frame (`rushWreckUploads`): one stall in place of a building standing in clear air. Not when nothing of the
+  building is standing any more (its hold ran out while the ruin's FILE was still loading): then nothing is in clear air and
+  the upload keeps its one step a frame. At one step a frame a ruin needs 17 frames, about 0.3 s at 60 fps and 0.6 s at 30,
+  so this is for a queue several types deep (see below);
+- a lost graphics context gives every picture back to three (`dropTiledUploads`, from the step and from the restore): a
+  started one is marked for a whole upload, with its bitmap still open;
+- `wrecksReady()` (the capture precondition) empties the queue in the call: a started picture is finished, an unstarted one
+  is three's to upload whole. A capture never waits on frames, and the stored pictures are of the same texture either way;
+- a node boot (`glRenderer === null`) queues nothing and uploads as before. **That is a written limit, not a fix**: the
+  stall is still there under `&gpu=`.
+
+Only the five ruins with their own base colour (apartment, clinic, hall, house, warehouse) queue: the other eleven draw with
+their standing building's textures and have nothing cold. (That sharing needs the pictures' names, which need SubtleCrypto:
+on a page that is not a secure context nothing is shared and every textured ruin queues its own pictures. It works; it is
+only more to upload.) The decode starts at the type's first hit, so in play the 17 frames are over long before the building
+falls. `renderer.tiledUploadStats()` reads back what happened: queued now, pictures ever, frames that took a step, pictures
+made whole in tiles, and types whose queue was emptied in a hurry.
+
+**Several large buildings at once** (`ThreeRenderer.tiled-upload.test.ts`, the frame loop driven by hand): each stays standing
+in its dust until its turn, and the ruins appear 17 frames apart. Three killed in the same frame at 60 frames a second are
+ruins at frames 17, 34 and 51, all inside their clouds, with nothing hurried. The case that runs out is all five own-bake
+types killed outright in the same frame at 25 frames a second: 2,400 ms is 60 frames, three are whole by then, the fourth
+gets its last 8 tiles in frame 60 and the fifth, never started, is uploaded whole by three in the frame that draws it, as
+before this change. A building that was HIT before it fell has its picture up already and waits for nothing.
+
+**Graphics memory moves earlier.** A type's ruin picture now goes to the graphics card at the type's first hit, not at its
+first fall: 21.3 MiB each, 107 MiB if all five types are hit and none falls, in exchange for the decoded bitmap (16 MiB of
+page memory each), which is closed. Not read with `pnpm perf:memory`.
+
+`tools/src/perf/tiled-upload-probe.ts --three` (page `tiled-upload-three.html`) runs the SHIPPED module against the real three
+renderer: it compares a tiled texture with a whole one at levels 0, 1, 2, 4, 8 and 11, and refuses a run where they differ,
+where a level read nothing, or where the hook did not run exactly once. Run on SwiftShader here (24 Dec 2026, three r186,
+`house_wreck.glb`): every level matched with a difference of 0, and `--three --break=skip` (every tile cut from the picture's
+corner) was refused at level 0, off by 109 of 255. Its timings on SwiftShader say nothing; on a graphics card the run line is
+`cd tools && npx tsx src/perf/tiled-upload-probe.ts <out dir> --gpu=metal --port=5192 --reps=30 --three`. One thing only that
+run can settle: the allocation step also runs three's mipmap pass over the empty storage, which the raw page's schemes did
+not do in that step.
+
+**Not measured: the game.** No frame time of a falling house with the queue on has been read on a graphics card, and the
+acceptance run of GH-3146 (no frame over 33 ms from a ruin's texture, in GH-3100's conditions) is still owed. A run that
+awaits `wrecksReady()` before the building falls does not measure the queue: an unstarted picture is then three's, whole.
+Not tested through the instanced path either, which is how `house` draws in the game (the spec's rig stands clones up); by
+reading, the hold's `continue` comes before both the clone's and the instance's removal.
+
+Tests: `units/shared-textures.test.ts` (the pool and the guard), `ThreeRenderer.shared-textures.test.ts` (the two loaders),
+`tools/src/building_textures.test.ts` (the two lists, from the shipped files, by node's own hash) and
+`tools/src/building_textures_shared.test.ts` (the shipped loader and three's own parser on the real files, in node).
+**Not measured: a browser.** The memory and the stall figures above are from the files and from GH-3146's own reading.
+
 ## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
 
 The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the

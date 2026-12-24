@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A building destroyed on one of the largest maps holds the game up for less time."
+  ]
+}
