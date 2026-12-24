@@ -253,7 +253,7 @@ describe('a killed civilian is kept on the ground after her arrays are gone (GH-
     const error = console.error;
     console.error = (...args: unknown[]) => errors.push(args);
     try {
-      const fall = async (hold: boolean): Promise<{ poses: number[][]; kept: number }> => {
+      const fall = async (hold: boolean, clip: 'move' | 'down'): Promise<{ poses: number[][]; kept: number }> => {
         const t = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(f.file)), f.faction, `${f.id}.glb`, f.textured);
         if (hold) {
           holdMeshTemplateOnGpu(t);
@@ -267,7 +267,7 @@ describe('a killed civilian is kept on the ground after her arrays are gone (GH-
         const scene = new THREE.Scene();
         e.root.position.set(3, 0, 3);
         scene.add(e.root);
-        applyMeshClip(e, 'move', { cut: true });
+        applyMeshClip(e, clip, { cut: true });
         e.mixer.update(0.2);
         const d = beginMeshDeath(e, 5, { x: 5, y: 3 });
         expect(d.phase).toBe('toppling');
@@ -287,12 +287,16 @@ describe('a killed civilian is kept on the ground after her arrays are gone (GH-
         expect(d.phase).toBe('lying');
         return { poses, kept };
       };
-      const held = await fall(true);
-      const never = await fall(false);
-      // A hold that could read nothing keeps nothing, and she tips as a soldier does: unheld.
-      expect(held.kept).toBeGreaterThan(100);
-      expect(held.kept).toBe(never.kept);
-      expect(held.poses).toEqual(never.poses);
+      // Killed walking, and killed in the crawl (GH-3147): that fall reads her kept points at the kill too, for where she
+      // will rest and where her feet are, which is the kind of read that threw in the game with every test green.
+      for (const clip of ['move', 'down'] as const) {
+        const held = await fall(true, clip);
+        const never = await fall(false, clip);
+        // A hold that could read nothing keeps nothing, and she tips as a soldier does: unheld.
+        expect(held.kept, clip).toBeGreaterThan(100);
+        expect(held.kept, clip).toBe(never.kept);
+        expect(held.poses, clip).toEqual(never.poses);
+      }
     } finally {
       console.error = error;
     }

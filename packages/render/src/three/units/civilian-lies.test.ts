@@ -71,6 +71,32 @@ interface Body {
   /** The share of her vertices more than 5 cm under the ground. */
   readonly under: number;
   readonly count: number;
+  /** The mean height of her vertices: her centre, as near as a mesh says. */
+  readonly mean: number;
+  /** The lowest vertex of her head and neck, and of her hips and spine. */
+  readonly headLow: number;
+  readonly trunkLow: number;
+  /** Along the way she faces, in metres: her rearmost vertex, and the mean of them all. */
+  readonly rear: number;
+  readonly ahead: number;
+}
+
+/** Per geometry, each vertex's part by the bone that holds it most: 1 head and neck, 2 hips and spine, 0 a limb. */
+const PARTS = new WeakMap<THREE.BufferGeometry, Uint8Array>();
+function partsOf(mesh: THREE.SkinnedMesh): Uint8Array {
+  let parts = PARTS.get(mesh.geometry);
+  if (parts) return parts;
+  const index = mesh.geometry.attributes.skinIndex;
+  const weight = mesh.geometry.attributes.skinWeight;
+  parts = new Uint8Array(index.count);
+  for (let i = 0; i < index.count; i++) {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
+    const bone = mesh.skeleton.bones[index.getComponent(i, best)].name;
+    parts[i] = /head|neck/i.test(bone) ? 1 : /hips|spine/i.test(bone) ? 2 : 0;
+  }
+  PARTS.set(mesh.geometry, parts);
+  return parts;
 }
 
 /** Every skinned vertex of `e` as it is drawn now. */
@@ -81,18 +107,32 @@ function body(e: MeshUnitEntity): Body {
   let high = -Infinity;
   let under = 0;
   let count = 0;
+  let sum = 0;
+  let headLow = Infinity;
+  let trunkLow = Infinity;
+  let rear = Infinity;
+  let ahead = 0;
+  // The way she faces: the kit's figures face local +X, and a death tips the figure, never the root.
+  const facing = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), e.root.rotation.y);
   e.root.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh;
     if (!mesh.isSkinnedMesh || !mesh.visible) return;
+    const parts = partsOf(mesh);
     for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
       const y = mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).y * M;
+      const a = (v.x * facing.x + v.z * facing.z) * M;
+      rear = Math.min(rear, a);
+      ahead += a;
       low = Math.min(low, y);
       high = Math.max(high, y);
       if (y < -UNDER_M) under++;
       count++;
+      sum += y;
+      if (parts[i] === 1) headLow = Math.min(headLow, y);
+      else if (parts[i] === 2) trunkLow = Math.min(trunkLow, y);
     }
   });
-  return { low, high, under: under / count, count };
+  return { low, high, under: under / count, count, mean: sum / count, headLow, trunkLow, rear, ahead: ahead / count };
 }
 
 const pose = (e: MeshUnitEntity): number[] => {
@@ -328,58 +368,192 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
   );
 
   it.each(FILES)(
-    '%s killed while pinned is not tipped: she lies as she was held, and fades there',
+    '%s killed while pinned goes flat the way she was crawling, in 0.35 s, and nothing of her is left hanging',
     async (file) => {
+      // Left as she was held (GH-3140) she lay propped on hands and knees with her head up, for 2 s.
       const t = await templateOf(file);
-      for (const [who, killer] of KILLERS) {
-        const scene = new THREE.Scene();
-        const e = living(t, scene, 'down', 0.31);
-        const alive = body(e);
-        const held = pose(e);
-        const run = die(e, scene, killer);
-        const when = `${file} pinned, killed by ${who}`;
-        expect([...new Set(run.frames.map((f) => f.phase))], when).toEqual(['lying', 'fading']);
-        expect(Math.abs(run.frames.length / 60 - (LYING_SECONDS + MESH_DEATH_SECONDS)), `${when}: how long`).toBeLessThan(
-          1.5 / 60
-        );
-        for (const [k, f] of run.frames.entries()) {
-          expect(f.pose, `${when}: frame ${k + 1}`).toEqual(held);
-          expect(f.rootY, `${when}: frame ${k + 1}`).toBe(0);
-          // To the bit where she was alive: no lower, no higher.
-          expect(f.body.low, `${when}: frame ${k + 1}`).toBe(alive.low);
-          expect(f.body.high, `${when}: frame ${k + 1}`).toBe(alive.high);
+      // The manager's bound: nothing of her rests higher than the same file killed on her feet, standing or walking.
+      let bound = 0;
+      for (const clip of ['idle', 'move'] as const) {
+        for (const [, killer] of KILLERS) {
+          const scene = new THREE.Scene();
+          const rest = die(living(t, scene, clip, 0.31), scene, killer).frames.find((f) => f.phase === 'lying');
+          bound = Math.max(bound, rest?.body.high ?? Infinity);
         }
       }
+      expect(bound, file).toBeLessThan(0.8);
+      const rests: number[][] = [];
+      for (const fps of [20, 60, 144]) {
+        // Who shot her is not an input to this fall: all five at one frame rate, for the one rest below.
+        for (const [who, killer] of fps === 60 ? KILLERS : KILLERS.slice(0, 1)) {
+          const scene = new THREE.Scene();
+          const e = living(t, scene, 'down', 0.31);
+          const alive = body(e);
+          const run = die(e, scene, killer, fps);
+          const when = `${file} pinned, killed by ${who}, at ${fps} fps`;
+          expect([...new Set(run.frames.map((f) => f.phase))], when).toEqual(['toppling', 'lying', 'fading']);
+          const fall = run.frames.filter((f) => f.phase === 'toppling');
+          // 0.35 s to the frame she lands on, and then the 2 s lying and the 0.4 s fade (literals).
+          expect(Math.abs((fall.length + 1) / fps - 0.35), `${when}: how long she falls`).toBeLessThan(1.01 / fps);
+          expect(Math.abs(run.frames.length / fps - 2.75), `${when}: how long in all`).toBeLessThan(2.5 / fps);
+          // A body that is let go does not rise: her centre only comes down, and no point of her goes up past where
+          // it was. (To a centimetre: the crawl is authored 7 to 12 cm under the ground, and she is brought up onto
+          // it as she lands. Held on her lowest point alone she rose 9 cm on her straightening legs.) Her limbs reach
+          // under the ground as they go out (0.17 m at most, measured), never deeper.
+          let centre = alive.mean;
+          for (const [k, f] of fall.entries()) {
+            expect(f.body.mean, `${when}: centre, frame ${k + 1}`).toBeLessThan(centre + 0.012);
+            centre = Math.min(centre, f.body.mean);
+            expect(f.body.high, `${when}: top, frame ${k + 1}`).toBeLessThan(alive.high + 0.004);
+            expect(f.body.low, `${when}: frame ${k + 1}`).toBeGreaterThan(-0.2);
+          }
+          // Nothing throws her forward: her toes stay where they were and the rest of her goes out from them. Tipped
+          // about the ground under her hips, as a standing body is, her centre went 0.58 to 0.88 m forward in the
+          // third of a second and her feet 0.45 to 0.68 m after it. Now 0.25 m at most (measured), her hips less
+          // than a thigh's length.
+          for (const [k, f] of run.frames.entries()) {
+            expect(Math.abs(f.body.rear - alive.rear), `${when}: her rearmost point, frame ${k + 1}`).toBeLessThan(0.02);
+            expect(f.body.ahead - alive.ahead, `${when}: her centre, forward, frame ${k + 1}`).toBeLessThan(0.3);
+            expect(f.body.ahead - alive.ahead, `${when}: her centre, forward, frame ${k + 1}`).toBeGreaterThan(-0.05);
+          }
+          const lying = run.frames.filter((f) => f.phase !== 'toppling');
+          const rest = lying[0];
+          // Flat: on the ground, her centre well down from the crawl's, her head and her trunk on the ground.
+          expect(Math.abs(rest.body.low), `${when}: on the ground`).toBeLessThan(0.015);
+          expect(rest.body.mean, `${when}: centre at rest`).toBeLessThan(alive.mean - 0.08);
+          expect(rest.body.mean, `${when}: centre at rest`).toBeLessThan(0.25);
+          expect(rest.body.headLow, `${when}: head`).toBeLessThan(0.06);
+          expect(rest.body.trunkLow, `${when}: trunk`).toBeLessThan(0.09);
+          expect(rest.body.high, `${when}: highest point at rest`).toBeLessThanOrEqual(bound);
+          expect(rest.body.high, `${when}: highest point at rest`).toBeLessThan(0.5);
+          // And she lies there, still, to her last frame.
+          for (const [k, f] of lying.entries()) expect(f.pose, `${when}: lying frame ${k + 1}`).toEqual(rest.pose);
+          if (fps === 60) rests.push(rest.pose);
+        }
+      }
+      // Forward, whoever shot her: one rest for all five.
+      expect(rests.length, file).toBe(5);
+      for (const pose of rests) expect(pose, file).toEqual(rests[0]);
     },
     300_000
   );
 
   it.each(FILES)(
-    '%s killed part-way down to the crawl goes on down, and is never tipped',
+    '%s killed on her way into the crawl or out of it: more than half down she goes flat from where she is, less and she falls as on her feet',
     async (file) => {
+      // "In the crawl" is how far down she is, not which clip was last asked for. By the name alone, one killed 93% of
+      // the way down stood all the way up before she fell (top 0.77 m at the kill, 1.63 m during the fall, the woman).
       const t = await templateOf(file);
-      const scene = new THREE.Scene();
-      // The crawl she would have reached, for the pose to compare with.
-      const pinned = living(t, new THREE.Scene(), 'down', 0.31);
-      const crawl = body(pinned);
-      const e = living(t, scene, 'idle', 0.31);
-      const standing = body(e);
-      applyMeshClip(e, 'down');
-      e.mixer.update(0.05);
-      expect(e.fades.size, 'the blend is under way').toBeGreaterThan(0);
-      const run = die(e, scene, { x: 5, y: 3 });
-      expect([...new Set(run.frames.map((f) => f.phase))]).toEqual(['lying', 'fading']);
-      let last = Infinity;
-      for (const f of run.frames) {
-        // Her highest point only comes down.
-        expect(f.body.high).toBeLessThanOrEqual(last + 1e-9);
-        last = f.body.high;
+      let flat = 0;
+      let stood = 0;
+      for (const [from, to] of [
+        ['idle', 'down'],
+        ['down', 'idle'],
+      ] as const) {
+        for (const seconds of [0.03, 0.06, 0.09, 0.12, 0.14]) {
+          const scene = new THREE.Scene();
+          const e = living(t, scene, from, 0.31);
+          // Going down, her standing clip is late in its loop: where she lands is past its end, and round again.
+          const loop = e.actions.get('idle')?.getClip().duration ?? 0;
+          expect(loop, file).toBeGreaterThan(1);
+          if (from === 'idle') e.mixer.update(loop - 0.25 - 0.31);
+          applyMeshClip(e, to);
+          // The blend's own clock, and then the bones: a mixer update alone leaves her where she was.
+          advanceMeshClipFades(e, seconds);
+          e.mixer.update(seconds);
+          expect(e.fades.size, 'the blend is under way').toBeGreaterThan(0);
+          // How much of her is the crawl: the blend is a straight line over 0.15 s (literals).
+          const down = to === 'down' ? seconds / 0.15 : 1 - seconds / 0.15;
+          const alive = body(e);
+          const run = die(e, scene, { x: 5, y: 3 });
+          const when = `${file}, ${seconds} s into ${from} to ${to}`;
+          expect([...new Set(run.frames.map((f) => f.phase))], when).toEqual(['toppling', 'lying', 'fading']);
+          const fall = run.frames.filter((f) => f.phase === 'toppling');
+          const rest = run.frames[fall.length];
+          expect(Math.abs(rest.body.low), `${when}: on the ground`).toBeLessThan(0.015);
+          if (down < 0.5) {
+            // As on her feet: half a second, the standing fall's own.
+            expect(Math.abs((fall.length + 1) / 60 - 0.5), `${when}: how long she falls`).toBeLessThan(1.01 / 60);
+            stood++;
+            continue;
+          }
+          flat++;
+          expect(Math.abs((fall.length + 1) / 60 - 0.35), `${when}: how long she falls`).toBeLessThan(1.01 / 60);
+          let centre = alive.mean;
+          for (const [k, f] of fall.entries()) {
+            // She does not get up to fall: no point of her goes over where her top was, and her centre only comes down.
+            expect(f.body.high, `${when}: top, frame ${k + 1}`).toBeLessThan(alive.high + 0.02);
+            expect(f.body.mean, `${when}: centre, frame ${k + 1}`).toBeLessThan(centre + 0.012);
+            centre = Math.min(centre, f.body.mean);
+            expect(Math.abs(f.body.rear - alive.rear), `${when}: her rearmost point, frame ${k + 1}`).toBeLessThan(0.02);
+          }
+          expect(rest.body.high, `${when}: highest point at rest`).toBeLessThan(0.5);
+        }
       }
-      expect(run.frames[0].body.high).toBeLessThan(standing.high);
-      // By the time she fades she is in the crawl.
-      const fading = run.frames.filter((f) => f.phase === 'fading');
-      expect(fading[0].body.high).toBeCloseTo(crawl.high, 6);
-      expect(fading[0].body.low).toBeCloseTo(crawl.low, 6);
+      // Both ways were taken: 0.09, 0.12 and 0.14 s down and 0.03 and 0.06 s up go flat, the other five fall as standing.
+      expect([flat, stood], file).toEqual([5, 5]);
+    },
+    300_000
+  );
+
+  it.each(FILES)(
+    '%s killed going down with her standing clip at the end of its loop: where she will rest is read from the pose she lands in, round the loop',
+    async (file) => {
+      // Where she will rest is worked out at the kill, from her standing clip as it will be when she lands. One killed
+      // going down still has that clip running, anywhere in its loop: a millisecond from its end here, so she lands
+      // 0.349 s into the next round. One killed fully down has it started for her at the kill and lands 0.35 s in: the
+      // same pose to a millisecond, so the same rest. A time set past the clip's end reads its last frame instead.
+      const t = await templateOf(file);
+      const rest = (late: boolean): number[][] => {
+        const scene = new THREE.Scene();
+        const e = living(t, scene, late ? 'idle' : 'down', 0.31);
+        if (late) {
+          const loop = e.actions.get('idle')?.getClip().duration ?? 0;
+          expect(loop, file).toBeGreaterThan(1);
+          e.mixer.update(loop - 0.31 - 0.12 - 0.001);
+          applyMeshClip(e, 'down');
+          advanceMeshClipFades(e, 0.12);
+          e.mixer.update(0.12);
+          // A millisecond from the end, or just round it.
+          const at = e.actions.get('idle')?.time ?? -1;
+          expect(Math.min(at, loop - at), file).toBeLessThan(0.002);
+        }
+        const d = beginMeshDeath(e, 5, null);
+        expect(d.topple?.seconds, file).toBe(0.35);
+        return (d.topple?.figures ?? []).map((f) => [f.restAngle, f.restCentre]);
+      };
+      const late = rest(true);
+      const down = rest(false);
+      expect(late.length, file).toBe(1);
+      expect(down.length, file).toBe(1);
+      expect(late[0][0], `${file}: the turn she rests at`).toBeCloseTo(down[0][0], 9);
+      expect(Math.abs(late[0][1] - down[0][1]), `${file}: her centre's height at rest`).toBeLessThan(1e-4);
+    },
+    300_000
+  );
+
+  it.each(FILES)(
+    '%s killed in the crawl: her blend to the standing clip is over when she lands, whatever the frame rate',
+    async (file) => {
+      // The blend is led by the tip, a share of it a frame. The shares do not sum to the whole exactly, and at 49, 54
+      // and 96 fps (one rate in six) she landed with the crawl still scheduled at a weight of 2e-16.
+      const t = await templateOf(file);
+      for (const fps of [20, 49, 54, 60, 96, 144]) {
+        const scene = new THREE.Scene();
+        const e = living(t, scene, 'down', 0.31);
+        const d = beginMeshDeath(e, 5, null);
+        expect(e.fades.size, `${file} at ${fps} fps: the blend is under way at the kill`).toBeGreaterThan(0);
+        // The question asked of her standing clip at the kill (where will she rest) left her as she was: all crawl,
+        // until the tip leads her out of it.
+        expect(e.actions.get('down')?.getEffectiveWeight(), `${file}: the crawl's weight at the kill`).toBe(1);
+        expect(e.actions.get('idle')?.getEffectiveWeight(), `${file}: the standing clip's weight at the kill`).toBe(0);
+        const world = env(scene);
+        for (let k = 0; k < 2 * fps && d.phase === 'toppling'; k++) stepMeshDeath(d, 1 / fps, world);
+        expect(d.phase, `${file} at ${fps} fps`).toBe('lying');
+        expect(e.fades.size, `${file} at ${fps} fps`).toBe(0);
+        expect(e.actions.get('idle')?.getEffectiveWeight(), `${file} at ${fps} fps`).toBe(1);
+        expect(e.actions.get('down')?.isScheduled(), `${file} at ${fps} fps`).toBe(false);
+      }
     },
     300_000
   );
