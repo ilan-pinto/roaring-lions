@@ -3,6 +3,9 @@ REMESHED models, replacing the collapsed decimations of commit 93bafd30
 (Task 3c's own predecessor). Ground plan 2, Task 3c: "Use these" (lead,
 2026-09-27), superseding Task 3b's preview-mode sources.
 
+**Superseded as the source of the SHIPPED prop GLBs by `build_prop_sheet.py` (GH-2648, the lead, 23 Dec 2026).** Running
+this would overwrite them with the old shapes and UVs, off the sheet. Kept as the record of how the 27 Sep kit was made.
+
     /Applications/Blender.app/Contents/MacOS/Blender --background \
         --factory-startup --python tools/terrain/export_meshy_props.py
 
@@ -180,13 +183,13 @@ CREDIT = (
 # mirrored the same way every Python side of this contract mirrors its TS
 # counterpart by hand (props.py's own PROP_ROLES comment gives the reason).
 PROP_TRI_CAPS = {
-    "jersey_barrier": 120,
-    "water_tank": 220,
-    "satellite_dish": 180,
+    "jersey_barrier": 420,
+    "water_tank": 750,
+    "satellite_dish": 520,
     "laundry_line": 160,
-    "tyre_pile": 260,
+    "tyre_pile": 800,
     "rebar": 140,
-    "wrecked_car": 400,
+    "wrecked_car": 1150,
 }
 
 # kind -> (role, target size in metres, calibration axis). See module

@@ -18,9 +18,16 @@
  * })` -- so a role's colour is baked into the geometry's own `color`
  * attribute instead, once, at load (`bakePropColors`), the same
  * `liftTone(rampForPropRole(role))` tone `rampMaterial` would have set as a
- * flat `color` uniform. Every prop GLB ships zero materials (Task 3), so
- * nothing here discards a supplied one -- the vertex colour IS the only
- * colour this asset class ever has.
+ * flat `color` uniform. Every prop GLB ships zero materials (Task 3).
+ *
+ * THE PROP SHEET (GH-2648, the lead, 23 Dec 2026). The seven placed kinds are
+ * coloured by one 1024 px texture, `meshes/props/prop_sheet.jpg`
+ * (`tools/terrain/build_prop_sheet.py`, which moves each GLB's UVs into its own
+ * cell). The batch keeps its ONE material: the sheet is its `map`, a sheet
+ * prop's vertex colour is white, and every other prop (the wetland's two, the
+ * tunnel pieces) keeps its role colour and points every UV at a white cell, so
+ * it draws as before. If the sheet fails to load, every prop keeps its role
+ * colour and the material has no map.
  */
 import * as THREE from 'three';
 import { memoizeBatchCulling } from './batch-cull';
@@ -36,6 +43,63 @@ const TAU = Math.PI * 2;
  *  `${kind}_${variant}`: the kit has one shape per kind, no variants. */
 export interface PropGeometrySet {
   readonly parts: ReadonlyMap<PropKind, readonly { role: PropMeshRole; geometry: THREE.BufferGeometry }[]>;
+  /** The prop sheet, or null/absent when it did not load. */
+  readonly sheet?: THREE.Texture | null;
+}
+
+/** The kinds coloured by the sheet. */
+export const TEXTURED_PROP_KINDS: ReadonlySet<PropKind> = new Set<PropKind>([
+  'jersey_barrier',
+  'water_tank',
+  'satellite_dish',
+  'laundry_line',
+  'tyre_pile',
+  'rebar',
+  'wrecked_car',
+]);
+
+/** The middle of the sheet's white spare cell (column 2, row 2 of 3 x 3 cells of 341 px), glTF UV (top-left origin). */
+export const SHEET_WHITE_UV: readonly [number, number] = [852.5 / 1024, 852.5 / 1024];
+
+/** A glTF mesh's UVs count from the image's top edge, so the sheet is not flipped on upload; it is a colour map. */
+export function configurePropSheet<T extends THREE.Texture>(texture: T): T {
+  texture.flipY = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export async function loadPropSheet(url: string): Promise<THREE.Texture> {
+  return configurePropSheet(await new THREE.TextureLoader().loadAsync(url));
+}
+
+/**
+ * One prop part made ready for the batch, IN PLACE: position, normal, `uv` and `color` and nothing else, the same set on
+ * every part (a `BatchedMesh` needs it). `sheet` says whether the sheet loaded.
+ */
+export function preparePropGeometry(
+  geometry: THREE.BufferGeometry,
+  kind: PropKind,
+  role: PropMeshRole,
+  sheet: boolean
+): THREE.BufferGeometry {
+  for (const name of Object.keys(geometry.attributes)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv') geometry.deleteAttribute(name);
+  }
+  const count = geometry.getAttribute('position').count;
+  const onSheet = sheet && TEXTURED_PROP_KINDS.has(kind);
+  const own = geometry.getAttribute('uv');
+  if (onSheet && !own) throw new Error(`preparePropGeometry: "${kind}" has no UVs for the prop sheet`);
+  const uv = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) {
+    uv[i * 2] = onSheet ? own.getX(i) : SHEET_WHITE_UV[0];
+    uv[i * 2 + 1] = onSheet ? own.getY(i) : SHEET_WHITE_UV[1];
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (!onSheet) return bakePropColors(geometry, role);
+  geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+  return geometry;
 }
 
 /**
@@ -116,7 +180,7 @@ export function buildPropMesh(
     live.length * maxPartsPerKind,
     verts,
     indices,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: WORLD_ROUGHNESS, metalness: 0 })
+    new THREE.MeshStandardMaterial({ vertexColors: true, map: set.sheet ?? null, roughness: WORLD_ROUGHNESS, metalness: 0 })
   );
   // Both, for every prop: a jersey barrier casts onto the road it stands
   // beside, and a tyre pile in a yard takes a building's shadow across it

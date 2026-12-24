@@ -542,6 +542,9 @@ export const BACKDROP_MESHES: Readonly<Record<string, string>> = {
  * the set at all, and `meshPlanFor`/`meshManifestFor` carry it through the
  * same per-roster plumbing every other asset class uses.
  */
+/** GH-2648: the one texture the placed props are coloured by (`tools/terrain/build_prop_sheet.py`). */
+export const PROP_SHEET = 'props/prop_sheet.jpg';
+
 export const PROP_MESHES: Readonly<Record<PropKindName, string>> = {
   jersey_barrier: 'props/jersey_barrier.glb',
   water_tank: 'props/water_tank.glb',
@@ -686,6 +689,7 @@ export function claimedMeshFiles(): Set<string> {
   for (const f of Object.values(CAMPAIGN_MESHES)) out.add(f);
   for (const f of Object.values(BACKDROP_MESHES)) out.add(f);
   for (const f of Object.values(PROP_MESHES)) out.add(f);
+  out.add(PROP_SHEET);
   return out;
 }
 

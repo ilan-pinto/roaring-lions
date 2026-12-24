@@ -130,9 +130,13 @@ describe('a theme\'s own prop mix (GH-871 P3)', () => {
     expect(kinds.has('culvert_pipe')).toBe(false);
   });
 
-  it('keeps every position and yaw of a shared-mix map byte for byte (the mix only picks the kind)', () => {
+  it('keeps every position but a wrecked car\'s byte for byte (the mix only picks the kind)', () => {
     const a = propPlacements(m);
     const b = propPlacements({ ...m, propMix: { yard: [['water_tank', 1]], roadside: [['jersey_barrier', 1]] } });
-    expect(b.map((p) => [p.x, p.z])).toEqual(a.map((p) => [p.x, p.z]));
+    expect(b).toHaveLength(a.length);
+    // A wrecked car is longer than a tile, so it alone is nudged clear after the layout is chosen (GH-2648).
+    const still = a.map((p, i) => [p, b[i]]).filter(([p]) => p.kind !== 'wrecked_car');
+    expect(still.length).toBeGreaterThan(20);
+    expect(still.map(([, q]) => [q.x, q.z])).toEqual(still.map(([p]) => [p.x, p.z]));
   });
 });

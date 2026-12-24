@@ -2,7 +2,16 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { liftTone } from '../world-materials';
 import { rampForPropRole } from './prop-role';
-import { bakePropColors, buildPropMesh, disposePropMesh, type PropGeometrySet } from './prop-mesh';
+import {
+  bakePropColors,
+  buildPropMesh,
+  configurePropSheet,
+  disposePropMesh,
+  preparePropGeometry,
+  SHEET_WHITE_UV,
+  TEXTURED_PROP_KINDS,
+  type PropGeometrySet,
+} from './prop-mesh';
 import type { PropPlacement } from './prop-place';
 
 const box = (): THREE.BufferGeometry => new THREE.BoxGeometry(1, 1, 1).deleteAttribute('uv');
@@ -59,5 +68,80 @@ describe('buildPropMesh', () => {
   });
   it('is null when nothing is placed', () => {
     expect(buildPropMesh([], set)).toBeNull();
+  });
+});
+
+const uvBox = (): THREE.BufferGeometry => new THREE.BoxGeometry(1, 1, 1);
+const tone = (role: 'metal' | 'rubber' | 'cloth'): number[] => {
+  const t = new THREE.Color(liftTone(rampForPropRole(role)));
+  return [Math.fround(t.r), Math.fround(t.g), Math.fround(t.b)];
+};
+const first = (g: THREE.BufferGeometry, name: string): number[] => {
+  const a = g.getAttribute(name);
+  return Array.from({ length: a.itemSize }, (_, i) => a.getComponent(0, i));
+};
+
+describe('the prop sheet (GH-2648)', () => {
+  it('names the seven placed kinds and no other', () => {
+    expect([...TEXTURED_PROP_KINDS].sort()).toEqual(
+      ['jersey_barrier', 'laundry_line', 'rebar', 'satellite_dish', 'tyre_pile', 'water_tank', 'wrecked_car']
+    );
+  });
+  it('draws a sheet prop white, so only the sheet colours it, and keeps its own UVs', () => {
+    const src = uvBox();
+    const uvs = Array.from(src.getAttribute('uv').array);
+    const g = preparePropGeometry(src, 'water_tank', 'metal', true);
+    expect(first(g, 'color')).toEqual([1, 1, 1]);
+    expect(Array.from(g.getAttribute('uv').array)).toEqual(uvs);
+  });
+  it('points a prop that is not on the sheet at the white patch, in its role colour', () => {
+    const g = preparePropGeometry(uvBox(), 'round_bale', 'rubber', true);
+    expect(first(g, 'color')).toEqual(tone('rubber'));
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) expect([uv.getX(i), uv.getY(i)]).toEqual(SHEET_WHITE_UV.map(Math.fround));
+  });
+  it('gives a sheet prop its role colour when the sheet did not load', () => {
+    expect(first(preparePropGeometry(uvBox(), 'laundry_line', 'cloth', false), 'color')).toEqual(tone('cloth'));
+  });
+  it('refuses a sheet prop with no UVs, naming it', () => {
+    expect(() => preparePropGeometry(uvBox().deleteAttribute('uv'), 'rebar', 'rust', true)).toThrow(/rebar/);
+  });
+  it('leaves every part with the same four float attributes, as one batch needs', () => {
+    const parts = [
+      preparePropGeometry(uvBox(), 'water_tank', 'metal', true),
+      preparePropGeometry(uvBox().deleteAttribute('uv'), 'culvert_pipe', 'concrete', true),
+    ];
+    for (const g of parts) {
+      expect(Object.keys(g.attributes).sort()).toEqual(['color', 'normal', 'position', 'uv']);
+      expect(g.getAttribute('uv').array).toBeInstanceOf(Float32Array);
+    }
+  });
+  it('the white patch is inside a spare cell (column 2, row 2 of 3 x 3 cells of 341 px)', () => {
+    for (const c of SHEET_WHITE_UV) {
+      expect(c * 1024).toBeGreaterThan(682 + 8);
+      expect(c * 1024).toBeLessThan(1023 - 8);
+    }
+  });
+  it('reads the sheet as a glTF colour texture: top-left origin, sRGB', () => {
+    const t = configurePropSheet(new THREE.Texture());
+    expect(t.flipY).toBe(false);
+    expect(t.colorSpace).toBe(THREE.SRGBColorSpace);
+  });
+  it('draws the whole set in one batch with the one sheet', () => {
+    const sheet = configurePropSheet(new THREE.Texture());
+    const parts = new Map([
+      ['water_tank' as const, [{ role: 'metal' as const, geometry: preparePropGeometry(uvBox(), 'water_tank', 'metal', true) }]],
+      ['round_bale' as const, [{ role: 'rubber' as const, geometry: preparePropGeometry(uvBox(), 'round_bale', 'rubber', true) }]],
+    ]);
+    const mesh = buildPropMesh([at('water_tank', 0), at('round_bale', 3)], { parts, sheet });
+    if (!mesh) throw new Error('no mesh');
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    expect(mat.map).toBe(sheet);
+    expect(mat.vertexColors).toBe(true);
+    expect(mesh.instanceCount).toBe(2);
+    disposePropMesh(mesh);
+    const bare = buildPropMesh([at('tyre_pile', 0)], set);
+    expect((bare?.material as THREE.MeshStandardMaterial).map).toBeNull();
+    if (bare) disposePropMesh(bare);
   });
 });

@@ -994,13 +994,13 @@ PROP_ROLES = {"concrete", "metal", "rust", "rubber", "cloth"}
 # Per-kind triangle cap (R-5), mirroring `PROP_TRI_CAPS` in prop-role.ts and
 # pinned against it the same way, by regex, in prop-role.test.ts.
 PROP_TRI_CAPS = {
-    "jersey_barrier": 120,
-    "water_tank": 220,
-    "satellite_dish": 180,
+    "jersey_barrier": 420,
+    "water_tank": 750,
+    "satellite_dish": 520,
     "laundry_line": 160,
-    "tyre_pile": 260,
+    "tyre_pile": 800,
     "rebar": 140,
-    "wrecked_car": 400,
+    "wrecked_car": 1150,
     # The wetland's two Blender props (GH-871 P3).
     "round_bale": 160,
     "culvert_pipe": 140,
@@ -1011,6 +1011,9 @@ PROP_TRI_CAPS = {
     "tunnel_vent_collapsed": 220,
     "spoil_heap": 150,
 }
+
+#: GH-2648: the one texture the placed props are coloured by, beside the prop GLBs in both trees.
+PROP_SHEET = "prop_sheet.jpg"
 
 
 def _glb_triangle_count(glb_json):
@@ -1080,6 +1083,40 @@ def check_prop_meshes(props_root):
                 f"{name}: {tris:.0f} triangles exceeds its PROP_TRI_CAPS cap of {cap} (R-5)"
             )
     return failures
+
+
+def check_prop_sheet(props_root, shipped_root, budget=None):
+    """(failures, row). GH-2648: the one sheet the placed props are coloured by. It must exist, sit inside the `prop`
+    class's ceiling and edge limit, carry no colour profile (GH-3007), and ship byte for byte. No prop GLB may carry an
+    image of its own (`check_prop_meshes`), so this file is the whole of the class's texture memory. `row` is
+    `(width, height, MiB)`, or None when there is no readable sheet."""
+    max_mib, max_edge = (TEXTURE_BUDGET if budget is None else budget)["prop"]
+    path = os.path.join(props_root, PROP_SHEET)
+    if not os.path.isfile(path):
+        return [f"prop sheet: {path} is missing (tools/terrain/build_prop_sheet.py writes it)"], None
+    with open(path, "rb") as f:
+        data = f.read()
+    try:
+        w, h, size = _image_size(data)
+        profile = image_profile(data)
+    except ValueError as e:
+        return [f"prop sheet: {PROP_SHEET}: {e}"], None
+    failures = []
+    mib = size / MIB
+    if mib > max_mib + 1e-9:
+        failures.append(f"prop sheet: {w}x{h} holds {mib:.2f} MiB, over the prop ceiling of {max_mib:g} MiB")
+    if max(w, h) > max_edge:
+        failures.append(f"prop sheet: {max(w, h)} px, over the prop limit of {max_edge} px")
+    if profile:
+        failures.append(f"prop sheet: carries a colour profile ({profile}); some Chromium builds refuse to decode it")
+    twin = os.path.join(shipped_root, PROP_SHEET)
+    if not os.path.isfile(twin):
+        failures.append(f"prop sheet: {twin} is missing, so the game would load nothing")
+    else:
+        with open(twin, "rb") as f:
+            if f.read() != data:
+                failures.append(f"prop sheet: {twin} is not the file under art/meshes/props")
+    return failures, (w, h, mib)
 
 
 def check_campaign_meshes(campaign_root, world_path):
@@ -1323,6 +1360,8 @@ TEXTURE_BUDGET = {
     "vehicle": (80.0, 2560),
     "building": (64.0, 2048),
     "infantry": (32.0, 3072),
+    # GH-2648: the one sheet every placed prop is coloured by (`check_prop_sheet`, not a GLB image).
+    "prop": (6.0, 1024),
 }
 
 #: The roster census compares unit textures per mission with this ceiling. REPORT-ONLY:
@@ -3637,6 +3676,11 @@ def main():
         props_root = os.path.join(REPO, "art", "meshes", "props")
         prop_failures = check_prop_meshes(props_root)
         failures.extend(prop_failures)
+        sheet_failures, sheet_row = check_prop_sheet(props_root, os.path.join(REPO, "assets", "meshes", "props"))
+        failures.extend(sheet_failures)
+        if sheet_row:
+            print(f"  prop sheet (GH-2648): {sheet_row[0]}x{sheet_row[1]}, {sheet_row[2]:.2f} MiB "
+                  f"(ceiling {TEXTURE_BUDGET['prop'][0]:g})")
 
         campaign_root = os.path.join(REPO, "art", "meshes", "campaign")
         campaign_failures, textured_campaign = check_campaign_meshes(
