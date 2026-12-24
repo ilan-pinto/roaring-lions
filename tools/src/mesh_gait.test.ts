@@ -1510,8 +1510,9 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`; + 4, rpg_team's two. Was 296.
-    expect(rows).toHaveLength(306); // B7: 21 GLBs, every one with a face mesh now
+    // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`; + 4, rpg_team's two; + 4, militia_cell's
+    // two; + 4, mortar_crew's two seated men (its walkers are scaled out, listed below). Was 296.
+    expect(rows).toHaveLength(314); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1655,6 +1656,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'mortar_crew.glb moveFire',
       'mortar_crew.glb pinned',
       'mortar_crew.glb pinned',
+      'mortar_crew.glb surrender',
+      'mortar_crew.glb surrender',
+      'mortar_crew.glb surrenderIn',
+      'mortar_crew.glb surrenderIn',
       // (mortar_team left 20 Nov 2026, the Mortar + Spike uplift: no twins to hide, and its three skinned men fall on their
       // living bodies in `down`, as the Rifle Squad's do)
       'recoilless_team.glb down',
@@ -3009,7 +3014,11 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
     walking: ['sar0_root', 'sar1_root', 'sar2_root'],
     clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
   },
-  militia_cell: { standing: ['mil0_root', 'mil1_root'], walking: ['mil0_root', 'mil1_root'] },
+  militia_cell: {
+    standing: ['mil0_root', 'mil1_root'],
+    walking: ['mil0_root', 'mil1_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   yahalom_squad: { standing: ['yah_a_root', 'yah_b_root'], walking: ['yah_a_root', 'yah_b_root'] },
   rpg_team: {
     standing: ['rpg_fire_root', 'rpg_load_root'],
@@ -3051,7 +3060,7 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   mortar_crew: {
     standing: ['emtr_crew0_root', 'emtr_crew1_root', 'prop'],
     walking: ['emtr_crew0w_root', 'emtr_crew1w_root'],
-    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned', 'surrenderIn', 'surrender'],
   },
   digger_crew: { standing: ['dig_root', 'ground'], walking: ['digw_root', 'ground'], clips: ['idle', 'move', 'pinned'] },
   charge_squad: { standing: ['chg0_root', 'chg1_root'], walking: ['chg0_root', 'chg1_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
