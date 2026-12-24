@@ -126,6 +126,9 @@ of these meshes reaches the shadow or AO passes.
   geometry.
 - **The minimap line does not fade with the world's lapse.** It shows while the route
   is identified.
-- **No gated golden scenario contains a tunnel.** `relief` frames `tel_marum` without
-  `&tunnel`, so the visual gate should read no change. CI's `visual` job is the
-  confirmation; nothing is blessed here.
+- **Three gated golden scenarios contain a found tunnel:** `quiet`, `vehicle` and
+  `fogged`, all on `beit_sahwan_outskirts`, which finds two routes with no `&tunnel`.
+  A change to this look turns them red until a bless from CI. For the GH-3098 build,
+  hiding the new drawing leaves only the old blue corridors different from the
+  committed pictures in the world, so nothing else moved
+  (`docs/art/sheets/gh3098-tunnel/gate.jpg`: committed left, new right).
