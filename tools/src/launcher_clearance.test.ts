@@ -90,7 +90,7 @@ const MOUNTED: readonly (readonly [string, string, readonly string[], readonly s
   // `at_team_refit.test.ts` (b)'s, to zero): on the gunner's shoulder as he stands, walks and huddles, and on its tripod in
   // front of him as he kneels and fires.
   ...(['spike', 'leg_a', 'leg_b', 'leg_c'] as const).map((b) =>
-    ['at_team.glb', `the Spike's ${b} vs both men`, ['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire'], ['weapon'], `at_fire_${b}`, /^at_(fire|spot)_(head|neck|spine|pelvis)$/] as const),
+    ['at_team.glb', `the Spike's ${b} vs both men`, ['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire'], ['launcher'], `at_fire_${b}`, /^at_(fire|spot)_(head|neck|spine|pelvis)$/] as const),
   // (yahalom_squad's three rows left on 17 Nov 2026, GH-826 unit "Yahalom": the box packs and the kneeling twin are gone.
   // The assault packs that replaced them are held below, `YAHALOM_GEAR`, where the frozen rigid file's boxes are still read.)
   // The Mortar + Spike uplift (20 Nov 2026): the raised 60 mm mortar (`motion/mortar-crew.ts`). The gunner's fists close on

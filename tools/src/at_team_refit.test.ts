@@ -34,6 +34,10 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildTriChunks, computeSkinMats, type Mat4, nodeWorlds, readAccessor, readClip, readGlb, windingInside } from './mesh_gait';
 
 const FILE = fileURLToPath(new URL('../../art/meshes/at_team.glb', import.meta.url));
+/** What a man carries or serves that is no part of his body: the `weapon` mesh (the carbines, the glasses and their strap)
+ *  and the `launcher` mesh (the Spike with its sight, tripod and grips: its own role since 24 Dec 2026). Every reading
+ *  below pairs the role with a bone, so the split moved none of them. */
+const isGear = (role: string): boolean => role === 'weapon' || role === 'launcher';
 const scratch = mkdtempSync(path.join(tmpdir(), 'at-refit-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -182,7 +186,7 @@ function fistPoint(m: Model, p: string, which: 'fire' | 'support'): V3 {
   const axis = qrot(q, [1, 0, 0]), up = qrot(q, [0, 1, 0]);
   const butt = xf(invertRigid(ibmOf(m, `${p}_weapon`)), [0, 0, 0]);
   if (which === 'support') return add(butt, mul(axis, dot(sub(c, butt), axis)));
-  const grip = m.verts.filter((v) => v.dom === `${p}_weapon` && v.role === 'weapon' && len(sub(v.p, c)) < 0.07 && dot(sub(v.p, butt), up) < -0.02);
+  const grip = m.verts.filter((v) => v.dom === `${p}_weapon` && isGear(v.role) && len(sub(v.p, c)) < 0.07 && dot(sub(v.p, butt), up) < -0.02);
   if (grip.length < 20) throw new Error(`${p}: ${grip.length} carbine vertices inside the firing fist`);
   return mul(grip.reduce((a, v) => add(a, v.p), [0, 0, 0] as V3), 1 / grip.length);
 }
@@ -273,7 +277,7 @@ describe('at_team refit: the literals stand on the drawn launcher and glasses', 
   const local = (rest: { t: V3; r: Q }, p: V3): V3 => qrot([-rest.r[0], -rest.r[1], -rest.r[2], rest.r[3]], sub(p, rest.t));
   it('L: the canister runs from its origin 1.20 m along +X', () => {
     const m = model(FILE);
-    const can = m.verts.filter((v) => v.dom === 'at_fire_spike' && v.role === 'weapon').map((v) => local(L_REST, v.p)).filter((q) => Math.hypot(q[1], q[2]) <= CAP_RADIUS_M + 0.0005);
+    const can = m.verts.filter((v) => v.dom === 'at_fire_spike' && isGear(v.role)).map((v) => local(L_REST, v.p)).filter((q) => Math.hypot(q[1], q[2]) <= CAP_RADIUS_M + 0.0005);
     expect(can.length).toBeGreaterThan(200);
     const xs = can.map((q) => q[0]);
     expect(Math.min(...xs)).toBeGreaterThan(-0.001);
@@ -351,7 +355,7 @@ const SAMPLES = 13;
 function insideCount(file: string, clip: string, partJoints: readonly string[], bodyJoint: (name: string) => boolean, only?: 'first' | 'last'): { samples: number; instants: number; worst: number; where: string } {
   const m = model(file);
   const part = new Set(partJoints);
-  const isPart = (i: number): boolean => m.verts[i].role === 'weapon' && part.has(m.verts[i].dom);
+  const isPart = (i: number): boolean => isGear(m.verts[i].role) && part.has(m.verts[i].dom);
   const pv: number[] = [];
   m.verts.forEach((_, i) => { if (isPart(i)) pv.push(i); });
   const edges: [number, number][] = [];
@@ -363,7 +367,7 @@ function insideCount(file: string, clip: string, partJoints: readonly string[], 
         const key = a < b ? `${a}:${b}` : `${b}:${a}`;
         if (!seen.has(key)) { seen.add(key); edges.push([a, b]); }
       }
-    } else if (t.every((i) => m.verts[i].role !== 'weapon' && bodyJoint(m.verts[i].dom))) body.push(t);
+    } else if (t.every((i) => !isGear(m.verts[i].role) && bodyJoint(m.verts[i].dom))) body.push(t);
   }
   if (pv.length === 0) throw new Error(`${file}: no weapon vertex rides ${partJoints.join(', ')}`);
   if (body.length === 0) throw new Error(`${file}: no triangle rides the body joints`);
@@ -468,7 +472,7 @@ function seamApart(file: string, p: string, side: 'L' | 'R', clips: readonly str
   const wrist = xf(invertRigid(ibmOf(m, `${p}_hand_${side}`)), [0, 0, 0]);
   const by = new Map<string, number[]>();
   m.verts.forEach((v, i) => {
-    if (v.role === 'weapon' || !v.dom.startsWith(`${p}_`) || len(sub(v.p, wrist)) > WRIST_BAND_M) return;
+    if (isGear(v.role) || !v.dom.startsWith(`${p}_`) || len(sub(v.p, wrist)) > WRIST_BAND_M) return;
     const key = v.p.map((x) => Math.round(x * 1e5)).join(',');
     if (!by.has(key)) by.set(key, []);
     by.get(key)!.push(i);
@@ -496,7 +500,7 @@ function seamApart(file: string, p: string, side: 'L' | 'R', clips: readonly str
 function withTornSeam(file: string, p: string, side: 'L' | 'R'): string {
   const m = model(file);
   const wrist = xf(invertRigid(ibmOf(m, `${p}_hand_${side}`)), [0, 0, 0]);
-  const v = m.verts.find((x) => x.role !== 'weapon' && x.dom === `${p}_hand_${side}` && len(sub(x.p, wrist)) < WRIST_BAND_M)!;
+  const v = m.verts.find((x) => !isGear(x.role) && x.dom === `${p}_hand_${side}` && len(sub(x.p, wrist)) < WRIST_BAND_M)!;
   const raw = readFileSync(file);
   const glb = m.glb;
   const bin = Buffer.from(glb.bin);
@@ -568,7 +572,7 @@ const LEG_JOINT = /_(thigh|shin|foot)_[LR]$/;
 const GEAR_JOINT = /_(weapon|spike|leg_[abc]|grip_[rl]|binos|strap)$/;
 function stretchedSkin(file: string, clip: string, p: string, legs = false): { worst: number; longest: number; where: string; tris: number } {
   const m = model(file);
-  const mine = (i: number): boolean => m.verts[i].role !== 'weapon' && m.verts[i].dom.startsWith(`${p}_`) && !GEAR_JOINT.test(m.verts[i].dom);
+  const mine = (i: number): boolean => !isGear(m.verts[i].role) && m.verts[i].dom.startsWith(`${p}_`) && !GEAR_JOINT.test(m.verts[i].dom);
   const skin = m.tris.filter((t) => t.every(mine));
   const torso = skin.filter((t) => t.every((i) => torsoOf(p)(m.verts[i].dom)));
   if (skin.length < 5000 || torso.length < 1000) throw new Error(`${file}: ${p} has ${skin.length} skin triangles, ${torso.length} of his torso`);
@@ -619,7 +623,7 @@ function stretchedSkin(file: string, clip: string, p: string, legs = false): { w
 /** A copy of `file` with one upper-arm vertex bound whole to the spine: a sleeve vertex left behind when the arm moves. */
 function withLeftBehind(file: string, p: string): string {
   const m = model(file);
-  const v = m.verts.find((x) => x.role !== 'weapon' && x.dom === `${p}_forearm_L`)!;
+  const v = m.verts.find((x) => !isGear(x.role) && x.dom === `${p}_forearm_L`)!;
   const raw = readFileSync(file);
   const glb = m.glb;
   const bin = Buffer.from(glb.bin);
@@ -672,7 +676,7 @@ describe('at_team refit (d): no stretched skin outside the body', () => {
 //     asks for none). This row is the export's own half: a mesh node with no role, or a name outside the four, is refused
 //     here, whatever makes it.
 // ---------------------------------------------------------------------------------------------------------------------
-const ROLE_MESHES = ['boot', 'face', 'uniform', 'weapon'];
+const ROLE_MESHES = ['boot', 'face', 'launcher', 'uniform', 'weapon'];
 type NodeJson = { name?: string; mesh?: number; extras?: { rl_role?: string } };
 function strayMeshNodes(nodes: readonly NodeJson[]): string[] {
   return nodes.filter((n) => n.mesh !== undefined && !(ROLE_MESHES.includes(n.name ?? '') && n.extras?.rl_role === n.name)).map((n) => n.name ?? '(unnamed)');
@@ -701,10 +705,10 @@ describe("at_team's export: four role meshes, no stray object (GH-2955)", () => 
 const LAUNCHER_PART = /^at_fire_(spike|leg_[abc]|grip_[lr])$/;
 function carbineInLauncher(file: string, clip: string): { carbineIn: number; launcherIn: number; carbine: number; launcher: number } {
   const m = model(file);
-  const gun = m.verts.map((v, i) => (v.role === 'weapon' && v.dom === 'at_fire_weapon' ? i : -1)).filter((i) => i >= 0);
-  const lau = m.verts.map((v, i) => (v.role === 'weapon' && LAUNCHER_PART.test(v.dom) ? i : -1)).filter((i) => i >= 0);
-  const gunTris = m.tris.filter((t) => t.every((i) => m.verts[i].role === 'weapon' && m.verts[i].dom === 'at_fire_weapon'));
-  const lauTris = m.tris.filter((t) => t.every((i) => m.verts[i].role === 'weapon' && LAUNCHER_PART.test(m.verts[i].dom)));
+  const gun = m.verts.map((v, i) => (isGear(v.role) && v.dom === 'at_fire_weapon' ? i : -1)).filter((i) => i >= 0);
+  const lau = m.verts.map((v, i) => (isGear(v.role) && LAUNCHER_PART.test(v.dom) ? i : -1)).filter((i) => i >= 0);
+  const gunTris = m.tris.filter((t) => t.every((i) => isGear(m.verts[i].role) && m.verts[i].dom === 'at_fire_weapon'));
+  const lauTris = m.tris.filter((t) => t.every((i) => isGear(m.verts[i].role) && LAUNCHER_PART.test(m.verts[i].dom)));
   if (gun.length < 500 || lau.length < 500 || gunTris.length < 500 || lauTris.length < 500) throw new Error(`${file}: carbine ${gun.length} vertices / ${gunTris.length} triangles, launcher ${lau.length} / ${lauTris.length}`);
   const { tracks, start, end } = readClip(m.glb, clip);
   let carbineIn = 0, launcherIn = 0;
@@ -844,8 +848,8 @@ function seatRead(file: string, clip: string): { eye: number; hipsLow: [number, 
   const m = model(file);
   const { tracks, start, end } = readClip(m.glb, clip);
   const out = { eye: 0, hipsLow: [Infinity, -Infinity] as [number, number], feet: [Infinity, -Infinity] as [number, number], boots: [Infinity, -Infinity] as [number, number], instants: 0 };
-  const boots = ['L', 'R'].map((sd) => m.verts.filter((v) => v.role !== 'weapon' && v.dom === `at_fire_foot_${sd}`));
-  const seat = m.verts.filter((v) => v.role !== 'weapon' && /^at_fire_(pelvis|hip_[LR]|thigh_[LR])$/.test(v.dom));
+  const boots = ['L', 'R'].map((sd) => m.verts.filter((v) => !isGear(v.role) && v.dom === `at_fire_foot_${sd}`));
+  const seat = m.verts.filter((v) => !isGear(v.role) && /^at_fire_(pelvis|hip_[LR]|thigh_[LR])$/.test(v.dom));
   const legs = LEG_JOINTS.map((j) => m.verts.filter((v) => v.dom === j));
   for (let s = 0; s < SAMPLES; s++) {
     const t = start + ((end - start) * s) / (SAMPLES - 1);
@@ -924,8 +928,8 @@ function firePointRead(file: string, clip: string, shift: V3 = [0, 0, 0], standi
   const out = { declared, muzzleOff: 0, rearOff: 0, inside: 0, instants: 0, span: 0 };
   if (!declared?.muzzle || !declared.backblast) return out;
   const muzzle = add(declared.muzzle, shift), rear = declared.backblast;
-  const can = m.verts.filter((v) => v.dom === 'at_fire_spike' && v.role === 'weapon');
-  const men = m.tris.filter((t) => t.every((i) => m.verts[i].role !== 'weapon' && bodyOfBoth(m.verts[i].dom)));
+  const can = m.verts.filter((v) => v.dom === 'at_fire_spike' && isGear(v.role));
+  const men = m.tris.filter((t) => t.every((i) => !isGear(m.verts[i].role) && bodyOfBoth(m.verts[i].dom)));
   if (can.length < 100 || men.length < 5000) throw new Error(`${file}: ${can.length} canister vertices, ${men.length} body triangles`);
   const { tracks, start, end } = readClip(m.glb, clip);
   // the standing points are declared at the clip's FIRST frame, and read there
@@ -1019,7 +1023,7 @@ function launcherRead(file: string, clip: string): { driftM: number; driftDeg: n
   const probe: V3[] = [[0, 0, 0], [1.2, 0, 0], [0, 0.3, 0], [0, 0, 0.3]];
   const want = probe.map((q) => xf(R, inL(q)));
   const { tracks, start, end } = readClip(m.glb, clip);
-  const launcher = m.verts.filter((v) => v.role === 'weapon' && LAUNCHER_PART.test(v.dom));
+  const launcher = m.verts.filter((v) => isGear(v.role) && LAUNCHER_PART.test(v.dom));
   const legs = LEG_JOINTS.map((j) => m.verts.filter((v) => v.dom === j));
   if (launcher.length < 2000) throw new Error(`${file}: a launcher of ${launcher.length} vertices`);
   const times: number[] = [];
@@ -1170,7 +1174,7 @@ function gloveTris(file: string, bone: string): { tris: number; warm: number } {
   const out = { tris: 0, warm: 0 };
   for (const t of m.tris) {
     const vs = t.map((i) => m.verts[i]);
-    if (!vs.every((v) => v.role === 'weapon' && v.dom === bone)) continue;
+    if (!vs.every((v) => isGear(v.role) && v.dom === bone)) continue;
     out.tris++;
     let u = 0, w = 0;
     for (const v of vs) { u += uvs[v.prim].data[v.i * 2] / 3; w += uvs[v.prim].data[v.i * 2 + 1] / 3; }
@@ -1298,7 +1302,7 @@ function spineRead(file: string, p: string, clips: readonly string[] = ['fall', 
  *  his torso when moved CARBINE_TOUCH_M toward it (it lies against him). `shift`: the carbine moved by this from 0.3 s on. */
 function carbineRead(file: string, p: string, hand: string): { speed: number; atS: number; handM: number; inside: number; touching: number; low: number; dropM: number } {
   const m = model(file);
-  const gun = m.verts.filter((v) => v.dom === `${p}_weapon` && v.role === 'weapon');
+  const gun = m.verts.filter((v) => v.dom === `${p}_weapon` && isGear(v.role));
   if (gun.length < 2500) throw new Error(`${file}: a carbine of ${gun.length} vertices`);
   const sp = m.names.indexOf(`${p}_spine`), hd = m.names.indexOf(hand);
   if (hd < 0) throw new Error(`${file}: no bone ${hand}`);
@@ -1336,7 +1340,7 @@ function carbineRead(file: string, p: string, hand: string): { speed: number; at
   out.dropM = Math.hypot(cr[0] - first![0], cr[2] - first![2]);
   const soupOf = (keep: (dom: string) => boolean): ReturnType<typeof buildTriChunks> => {
     const flat: number[] = [];
-    for (const tr of m.tris) if (tr.every((i) => m.verts[i].role !== 'weapon' && keep(m.verts[i].dom))) for (const i of tr) flat.push(...skinned(m.verts[i], mats));
+    for (const tr of m.tris) if (tr.every((i) => !isGear(m.verts[i].role) && keep(m.verts[i].dom))) for (const i of tr) flat.push(...skinned(m.verts[i], mats));
     return buildTriChunks(Float64Array.from(flat));
   };
   const men = soupOf(bodyOfBoth);

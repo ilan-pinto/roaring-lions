@@ -2086,7 +2086,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
     // soup the arms are read against (the v7 review, 9 Nov: the kit swap alone moved f1 / f2 kneelIn from 639 / 736 to 457 / 514).
     if ((node.name ?? '').startsWith('kit_')) continue;
     const role = node.name ?? meshes[node.mesh]?.name ?? '';
-    const held = role === 'weapon' || role === 'metal';
+    const held = role === 'weapon' || role === 'metal' || role === 'launcher';
     for (const prim of meshes[node.mesh].primitives) {
       if (prim.indices === undefined) continue;
       const pos = readAccessor(glb, prim.attributes.POSITION);

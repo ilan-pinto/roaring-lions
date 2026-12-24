@@ -55,7 +55,7 @@ describe("at_team's two men, each the saved man scaled once (GH-2955)", () => {
         const j = nodes[skin.joints[jj.data[i * 4 + b]]].name ?? '';
         const p = GEAR.test(j) ? null : j.startsWith('at_fire_') ? 'at_fire' : j.startsWith('at_spot_') ? 'at_spot' : null;
         owner.push(p);
-        if (p && node.name !== 'weapon') top[p] = Math.max(top[p] ?? 0, pos.data[i * 3 + 1]);
+        if (p && node.name !== 'weapon' && node.name !== 'launcher') top[p] = Math.max(top[p] ?? 0, pos.data[i * 3 + 1]);
       }
       const ix = readAccessor(glb, pr.indices!).data;
       for (let k = 0; k < ix.length; k += 3) {

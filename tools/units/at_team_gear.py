@@ -218,6 +218,12 @@ def _bar(bm, pts, half, cls, tone):
         _hull(bm, hull, cls, tone)
 
 
+#: The role of the Spike, its sight, its tripod and its grips (GH-2955, 24 Dec 2026): a painted tube is not gunmetal, and
+#: in `weapon` it took the renderer's sun glint along its whole length. The carbines, the glasses and their strap stay
+#: `weapon`.
+LAUNCHER_ROLE = "launcher"
+
+
 def _finish(name, bm, cls, mat, role, atlas_kind, smooth_deg=None):
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
@@ -330,7 +336,7 @@ def build_spike(mat):
            [(0.0, HEAD_R_M + 0.008), (0.25, HEAD_R_M + 0.008), (0.3, HEAD_R_M), (1.0, HEAD_R_M)], 12, cls, [1, 1, 1], caps=(False, False))
     _lathe(bm, hub + Vector((0, 0, HUB_H_M / 2)), hub - Vector((0, 0, HUB_H_M / 2)),
            [(0.0, HEAD_R_M), (0.08, HUB_R_M), (0.92, HUB_R_M), (1.0, HUB_R_M - 0.01)], 12, cls, [1, 1, 1])
-    body = _finish("at_fire_spike_body", bm, cls, mat, "weapon", 1)
+    body = _finish("at_fire_spike_body", bm, cls, mat, LAUNCHER_ROLE, 1)
     legs = {}
     for key in LEG_AZIMUTH_DEG:
         a = leg_hinge(key); d = leg_folded_dir(key)
@@ -342,7 +348,7 @@ def build_spike(mat):
         _lathe(bm, a + d * lo, a + d * LEG_LEN_M, [(0.0, LEG_R_M[1]), (1.0 - FOOT_H_M / LEG_LOWER_M, LEG_R_M[1]),
                                                 (1.0 - FOOT_H_M / LEG_LOWER_M, FOOT_R_M), (1.0, FOOT_R_M - 0.004)], LEG_SIDES, cls, [0, 1, 1])
         # the two tubes of a leg are the light olive (round 5, G: the tripod read as a black bar); collars and foot dark
-        legs[key] = _finish(f"at_fire_leg_{key}", bm, cls, mat, "weapon", 1)
+        legs[key] = _finish(f"at_fire_leg_{key}", bm, cls, mat, LAUNCHER_ROLE, 1)
     held = {}
     for side in ("R", "L"):
         bm, cls = _new_bm()
@@ -354,7 +360,7 @@ def build_spike(mat):
         low = CLU_C[2] - CLU_SIZE[2] / 2 + 0.02
         for end, dz, fz in ((g0, -0.004, max(g0.z - 0.004, low)), (g1, 0.004, g1.z + 0.004)):
             _bar(bm, [(GRIP_X, end.y, end.z + dz), (GRIP_X, face_y, fz)], 0.010, cls, 1)
-        held[f"grip_{side.lower()}"] = (_finish(f"at_fire_grip_{side.lower()}", bm, cls, mat, "weapon", 1), (g0 + g1) / 2)
+        held[f"grip_{side.lower()}"] = (_finish(f"at_fire_grip_{side.lower()}", bm, cls, mat, LAUNCHER_ROLE, 1), (g0 + g1) / 2)
     return body, legs, held
 
 

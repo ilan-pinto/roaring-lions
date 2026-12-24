@@ -1881,7 +1881,8 @@ const WEAPON_RIGS: readonly {
   // and `fire`, the two clips it is aimed in. NOT `moveFire`: the team fires from its tripod only (the lead's ruling), and
   // on the walk the launcher is CARRIED on his shoulder, riding his shoulders' own turn (its bearing sweeps 28 deg a stride;
   // held on his heading instead it came into his head, and his fists left the grips between keys: `motion/at-team.ts`).
-  { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_spike$/, figures: 1, clips: ['fire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
+  // (24 Dec 2026: the launcher is its own mesh, role `launcher`)
+  { file: 'at_team.glb', role: 'launcher', joint: /^at_fire_spike$/, figures: 1, clips: ['fire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
@@ -3864,7 +3865,9 @@ const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
 /** Bones of a `weapon` mesh that are NOT a man's rifle, by file: the rifle rows (GH-2680's depth, GH-3014's top and
  *  float) leave their vertices out. at_team alone (GH-2955, the manager's ruling of 23 Dec 2026): the gunner's `weapon`
  *  mesh is his carbine AND the launcher, which stands on its tripod in `fall` and `wreck`, 1.1 m tall, by design; it is
- *  judged by its own rows (BONE_GEAR's, and `at_team_refit.test.ts` (j)). Falsified both ways below. */
+ *  judged by its own rows (BONE_GEAR's, and `at_team_refit.test.ts` (j)). Falsified both ways below.
+ *  24 Dec 2026: the launcher left the `weapon` mesh for its own, role `launcher`. Its bones stay listed: a row that reads
+ *  both meshes still leaves them out, and the rifle rows, which read `weapon` alone, read what they read before. */
 const WEAPON_MESH_NOT_RIFLE: Readonly<Record<string, readonly string[]>> = {
   // (round 11: and the observer's glasses and their strap, `weapon`-role gear on their own bones, judged by BONE_GEAR's
   // rows: on a man lying on his side they are the highest thing the row would read, 424 mm, and no rifle)
@@ -4469,13 +4472,15 @@ describe('how the dead rest -- the weapon\'s height and float, the body\'s float
     const path = `${MESHES}at_team.glb`;
     const except = [...WEAPON_MESH_NOT_RIFLE['at_team.glb']];
     for (const clip of ['fall', 'wreck']) {
-      // the launcher stands here: unexcluded, the gunner's row reads its top
-      const whole = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [] }).find((r) => r.root === 'at_fire_root');
+      // the launcher stands here: its row reads its top
+      // (24 Dec 2026: the launcher is its own mesh, role `launcher`, and a row of its own here)
+      const whole = measureLowestGear(path, clip, { meshes: ['launcher'], kitParts: [] }).find((r) => r.root === 'at_fire_root');
       const gunner = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except }).find((r) => r.root === 'at_fire_root');
       expect(whole && gunner, `${clip}: both read`).toBeTruthy();
       if (!whole || !gunner) continue;
-      expect(whole.restHighestM, `${clip}: unexcluded, the row reads the launcher's top`).toBeGreaterThan(1.0);
-      expect(whole.total - gunner.total, `${clip}: launcher vertices left out`).toBeGreaterThan(3000);
+      expect(whole.restHighestM, `${clip}: the launcher's row reads its top`).toBeGreaterThan(1.0);
+      expect(whole.total, `${clip}: the launcher's own vertices, none of them in the rifle row`).toBeGreaterThan(3000);
+      expect(measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [] }).find((r) => r.root === 'at_fire_root')?.total, `${clip}: the gunner's weapon mesh is his carbine alone`).toBe(gunner.total);
       // his carbine, read alone, lies on his chest (round 12): half the launcher's height, and its own debt line
       expect(gunner.restHighestM, `${clip}: his carbine lies on him, not at the launcher's height`).toBeLessThan(0.6);
       const observer = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except }).find((r) => r.root === 'at_spot_root');

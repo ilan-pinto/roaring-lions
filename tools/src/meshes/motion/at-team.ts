@@ -156,6 +156,11 @@ export const SWING_CLEAR_M = 0.012;
 export const SWING_TRUNK_SLACK_M = 0.005;
 export const CARBINE_HANG_M = 0.16;
 /** ...and where the wider search places it, its barrel within this of straight down, degrees. */
+/** What a man carries or serves that is no part of his body: the `weapon` mesh (the carbines, the glasses and their strap)
+ *  and the `launcher` mesh (the Spike, its sight, its tripod and its grips: its own role since 24 Dec 2026, a painted tube
+ *  being no gunmetal). Every reading below pairs the role with a bone, so the split moves none of them. */
+const isGear = (role: string): boolean => role === 'weapon' || role === 'launcher';
+
 export const CARBINE_STEEP_DEG = 55;
 
 interface AtExtras {
@@ -260,7 +265,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   const mG = men.get(G)!, mS = men.get(S)!;
   for (const m of men.values()) for (const [name, h] of [['firing', m.fire], ['support', m.support]] as const) {
     const ax1 = qrot(h.fc.r, [1, 0, 0]);
-    const vs = verts.filter((v) => v.joint === h.st.hand && v.role !== 'weapon').map((v) => sub(v.p, h.fc.t));
+    const vs = verts.filter((v) => v.joint === h.st.hand && !isGear(v.role)).map((v) => sub(v.p, h.fc.t));
     const al = vs.map((q) => dot(q, ax1));
     const rad = vs.map((q) => len(sub(q, scale(ax1, dot(q, ax1)))));
     lines.push(`at_team ${m.p} ${name} fist: ${vs.length} vertices, ${(Math.min(...al) * 1000).toFixed(0)}..${(Math.max(...al) * 1000).toFixed(0)} mm along its channel, to ${(Math.max(...rad) * 1000).toFixed(0)} mm from it`);
@@ -416,10 +421,10 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     }
     for (const m of men.values()) {
       const isTorso = new Set([m.spine, m.neck, m.head, rig.node(`${m.p}_pelvis`)]);
-      torsoTris.set(m.p, tris.filter((t) => t.every((i) => isTorso.has(verts[i].joint) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
-      gunSamples.set(m.p, samplesOf((i) => verts[i].joint === m.weapon && verts[i].role === 'weapon'));
+      torsoTris.set(m.p, tris.filter((t) => t.every((i) => isTorso.has(verts[i].joint) && !isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
+      gunSamples.set(m.p, samplesOf((i) => verts[i].joint === m.weapon && isGear(verts[i].role)));
       const arms = new Set([m.fire.upper, m.fire.fore, m.support.upper, m.support.fore]);
-      armPts.set(m.p, verts.map((_, i) => i).filter((i) => arms.has(verts[i].joint) && verts[i].role !== 'weapon').map(ptOf));
+      armPts.set(m.p, verts.map((_, i) => i).filter((i) => arms.has(verts[i].joint) && !isGear(verts[i].role)).map(ptOf));
       const isGate = new Set([m.spine, m.neck, m.head]);
       gateTorso.set(m.p, tris.filter((t) => t.every((i) => isGate.has(verts[i].joint))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
     }
@@ -473,7 +478,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   };
   // the launcher's samples by bone, and each arm's triangles (hand and forearm, the solid the gate reads)
   const launcherB = [spikeB, ...legB.values(), heldB.R, heldB.L];
-  const launcherSamples = new Map(launcherB.map((b) => [b, samplesOf((i) => verts[i].joint === b && verts[i].role === 'weapon')]));
+  const launcherSamples = new Map(launcherB.map((b) => [b, samplesOf((i) => verts[i].joint === b && isGear(verts[i].role))]));
   // ---- the deployed death: a seated slump (round 11, 23 Dec 2026) -----------------------------------------------------
   // `fall` and `wreck` are the team hit AT THE SIGHT, and they start where `fire` ends, on every bone: the renderer
   // crossfades into `fall` in 0.15 s, and the Rifle Squad's captured fall starts STANDING, so a seated gunner rose 0.73 m
@@ -624,7 +629,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       return pose;
     });
     // how much of the standing launcher is in either man, and of either man in it, over the slump (the gate reads it too)
-    const bodyTris = tris.filter((t) => t.every((i) => verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const bodyTris = tris.filter((t) => t.every((i) => !isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const lsoup = soupOf(K, launcherTris);
     // -- each carbine stays WITH its man (round 12; round 11 laid the gunner's 0.99 m off, across the gap, at 3.9 m/s).
     // The GUNNER's stays slung: it goes over with him, in his chest's own frame, and settles ON him, on its side and
@@ -849,7 +854,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   };
   const armTris = new Map<Hand, [Pt, Pt, Pt][]>();
   for (const m of men.values()) for (const h of [m.fire, m.support]) {
-    armTris.set(h, tris.filter((t) => t.every((i) => (verts[i].joint === h.fore || verts[i].joint === h.st.hand) && verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
+    armTris.set(h, tris.filter((t) => t.every((i) => (verts[i].joint === h.fore || verts[i].joint === h.st.hand) && !isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]));
   }
   const binoSamples = samplesOf((i) => verts[i].joint === binosB);
   /** How many samples of the glasses, their bone at world `W`, lie inside the observer's head, neck or torso. */
@@ -1530,7 +1535,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   );
   {
     // the tripod and the launcher against the gunner's whole body (legs and boots included), at the kneel's first key
-    const bodyG = tris.filter((t) => t.every((i) => verts[i].joint.getName().startsWith(`${G}_`) && verts[i].role !== 'weapon' && !props.includes(verts[i].joint))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const bodyG = tris.filter((t) => t.every((i) => verts[i].joint.getName().startsWith(`${G}_`) && !isGear(verts[i].role) && !props.includes(verts[i].joint))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const { soup } = soupOf(kneelPoses[0], bodyG);
     const hits: string[] = [];
     for (const b of launcherB) {
@@ -1579,7 +1584,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   // One pitch for the four carry clips: the least of STOW_PITCHES_DEG at which no sample of a leg is inside either man
   // (the whole body, both men) at any pose read. A leg's local depends on the pitch alone, so it is set after the fact.
   {
-    const bodyAll = tris.filter((t) => t.every((i) => verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const bodyAll = tris.filter((t) => t.every((i) => !isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const pick = (ps: Pose[]): Pose[] => [0, 0.25, 0.5, 0.75].map((f) => ps[Math.floor(f * (ps.length - 1))]);
     const readPoses = [...pick(idlePoses), ...pick(movePoses), ...pick(pinnedPoses)];
     const inAt = (pitch: number): number => {
@@ -1718,7 +1723,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     // (the bore lies along the gunner's heading; the launcher bone's own +X is not the bore: read along it, the two
     // ends came out swapped, 1,197 mm off, and gate (i) said so)
     const bore = qrot(own(kneelPoses[0], mG).r, [1, 0, 0]);
-    const pts = verts.filter((v) => v.joint === spikeB && v.role === 'weapon').map((v) => carry(rig, world, spikeB, v.p));
+    const pts = verts.filter((v) => v.joint === spikeB && isGear(v.role)).map((v) => carry(rig, world, spikeB, v.p));
     const along = pts.map((q) => dot(q, bore));
     const lo = Math.min(...along), hi = Math.max(...along);
     const ring = (e: number): V3 => {
@@ -1730,7 +1735,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     // `standing` (23 Dec 2026, GH-3095's reader): the same two caps where the CARRY holds the tube, for a team drawn
     // standing (a garrison). The same end rings' vertices, their centres at `idle`'s FIRST frame (agreed with the
     // renderer's builder; the tube rides his spine and breathes with him after it).
-    const can = verts.filter((v) => v.joint === spikeB && v.role === 'weapon');
+    const can = verts.filter((v) => v.joint === spikeB && isGear(v.role));
     const ends = [hi, lo].map((e) => can.filter((_, i) => Math.abs(along[i] - e) < 0.005));
     const standing = ends.map((set) => {
       let o: V3 = [0, 0, 0];
@@ -1771,9 +1776,9 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const K = kneelPoses[0];
     const W0 = rig.worldOf(spikeB, K);
     const rigid = [...legB.values(), heldB.R, heldB.L];
-    const bodyTris = tris.filter((t) => t.every((i) => verts[i].role !== 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
-    const bodyPts = verts.map((v, i) => (v.role !== 'weapon' ? ptOf(i) : null)).filter((x): x is Pt => x !== null);
-    const gunTrisG = tris.filter((t) => t.every((i) => verts[i].joint === mG.weapon && verts[i].role === 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const bodyTris = tris.filter((t) => t.every((i) => !isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const bodyPts = verts.map((v, i) => (!isGear(v.role) ? ptOf(i) : null)).filter((x): x is Pt => x !== null);
+    const gunTrisG = tris.filter((t) => t.every((i) => verts[i].joint === mG.weapon && isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const poseAt = (t: number, d: number): Pose => {
       const pose = rig.sample(tr, t);
       for (const n of rigid) pose.set(n, { ...(K.get(n) ?? rig.rest.get(n)!), s: 1 });
@@ -1853,7 +1858,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
     const fallA = anim('fall'), wreckA = anim('wreck');
     const fallAltA = copyClip(fallA, 'fallAlt'), wreckAltA = copyClip(wreckA, 'wreckAlt');
     const timesOf = (c: Animation): number[] => Array.from(new Set([...tracksOf(c).values()].flatMap((x) => Array.from(x.times)))).sort((x, y) => x - y);
-    const bodyTrisOf = (m: Man): [Pt, Pt, Pt][] => tris.filter((t) => t.every((i) => verts[i].role !== 'weapon' && verts[i].joint.getName().startsWith(`${m.p}_`))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const bodyTrisOf = (m: Man): [Pt, Pt, Pt][] => tris.filter((t) => t.every((i) => !isGear(verts[i].role) && verts[i].joint.getName().startsWith(`${m.p}_`))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const at = (world: (n: Node) => Xf, b: Pt): V3 => {
       if (!b.influences) return carry(rig, world, b.joint, b.p);
       let o: V3 = [0, 0, 0];
@@ -1869,7 +1874,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       const pts: V3[] = [];
       for (const bone of launcherB) for (const q of launcherSamples.get(bone)!) pts.push(carry(rig, world, bone, q));
       let low = Infinity, high = -Infinity;
-      for (const v of verts) if (v.role === 'weapon' && launcherB.includes(v.joint)) { const y = carry(rig, world, v.joint, v.p)[1]; low = Math.min(low, y); high = Math.max(high, y); }
+      for (const v of verts) if (isGear(v.role) && launcherB.includes(v.joint)) { const y = carry(rig, world, v.joint, v.p)[1]; low = Math.min(low, y); high = Math.max(high, y); }
       return { pts, soup: soupOf(pose, launcherTris), low, high };
     };
     const inSoup = (q: V3, sp: ReturnType<typeof soupOf>): boolean =>
@@ -1963,7 +1968,7 @@ export function applyAtTeam(doc: Document, id: string): string[] {
   // (`fall` and `wreck` are the seated slump: each carbine stays where `fire` has it on his spine)
   const deathOrder = root.listAnimations().filter((x) => !built2.has(x.getName()) && x.getName() !== 'fall' && x.getName() !== 'wreck').sort((x, y) => Number(!x.getName().startsWith('fall')) - Number(!y.getName().startsWith('fall')));
   for (const mD of [mG, mS]) for (const a of deathOrder) {
-    const gunTris = tris.filter((t) => t.every((i) => verts[i].joint === mD.weapon && verts[i].role === 'weapon')).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
+    const gunTris = tris.filter((t) => t.every((i) => verts[i].joint === mD.weapon && isGear(verts[i].role))).map((t) => t.map(ptOf) as [Pt, Pt, Pt]);
     const isLauncher = new Set<Node>([spikeB, ...legB.values(), heldB.R, heldB.L]);
     const lIdx = verts.map((v, i) => (isLauncher.has(v.joint) ? i : -1)).filter((i) => i >= 0);
     const toRest = invert(rig.restWorld.get(mD.weapon)!);
