@@ -64,9 +64,9 @@ const realSizeFists = (id: string): boolean => {
 const facingsNeeded = (id: string): number => (realSizeFists(id) ? FACINGS_NEEDED_REAL_SIZE : FACINGS_NEEDED);
 const CLAW_REACH_M = 0.12;
 const FULL_KIT = { armour: 3, sensors: 3, firepower: 3 } as const;
-const HELD_OR_WORN = new Set(['weapon', 'metal', 'charge', 'wood', 'webbing', 'face']);
+const HELD_OR_WORN = new Set(['weapon', 'launcher', 'metal', 'charge', 'wood', 'webbing', 'face']);
 /** A thing in the hand: never "the figure's own torso" for the self-occlusion exclusion. */
-const HELD = new Set(['weapon', 'metal', 'charge', 'wood']);
+const HELD = new Set(['weapon', 'launcher', 'metal', 'charge', 'wood']);
 /** The figure's own torso, by bone (after the `{p}_` prefix): what the self-occlusion exclusion looks through. */
 const TORSO_BONES = new Set(['spine', 'pelvis']);
 /** The constructed foreign occluder: a cube this wide (metres) at the hand's centroid. */

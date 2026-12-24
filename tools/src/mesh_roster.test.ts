@@ -312,4 +312,24 @@ describe('hull.figures and hull.wounds on the roster (GH-707 P3)', () => {
       .map((u) => `${u.id} -> ${u.hull.wounds?.type}`);
     expect(bad).toEqual([]);
   });
+
+  // GH-3124: the readers ask for a team's gun by name (`weapon`, or `launcher` for a painted tube) and pass over a
+  // node of any other name without a word, so a gun that goes missing under both names must fail here.
+  it('every armed team on disk carries a weapon or launcher mesh', () => {
+    const gunMeshes = ['weapon', 'launcher'];
+    // Armed with no gun: its one weapon is the vest, a `charge` mesh. An entry that grows a gun leaves this list.
+    const noGun = ['charge_squad'];
+    const teams = walkJson(path.join(REPO, 'data', 'units'))
+      .map((f) => JSON.parse(readFileSync(f, 'utf8')) as { id: string; weapons?: unknown[] })
+      .filter((u) => (u.weapons?.length ?? 0) > 0 && unitMeshFiles(u.id)?.kind === 'rigged');
+    expect(teams.length, 'reads real armed teams (vacuity guard)').toBeGreaterThan(15);
+    const gunless = teams
+      .filter((u) => !unitMeshFiles(u.id)!.files.some((f) => {
+        const glb = glbJson(f) as { nodes?: { mesh?: number; skin?: number }[]; meshes?: { name?: string }[] };
+        return (glb.nodes ?? []).some((n) => n.mesh !== undefined && n.skin !== undefined && gunMeshes.includes(glb.meshes?.[n.mesh]?.name ?? ''));
+      }))
+      .map((u) => u.id)
+      .sort();
+    expect(gunless).toEqual(noGun);
+  });
 });
