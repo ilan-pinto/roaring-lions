@@ -10,8 +10,8 @@
 // - with the gunner's grip not exempted, its `pinned`, `idle` and `fire` rows are red on his own hands and launcher;
 // - with `recon_zikit` dropped from `TEAMS`, the reads-every-team row is red;
 // - with `places` naming a figure the file has not got, the motion pass throws;
-// - the Sniper Team's rows (GH-3141): all nine red on the file it opened with; `down`, `wreck` and the one-spot row red
-//   with its places applied and no `corpseAtRest`;
+// - the Sniper Team's rows (GH-3141): all nine red on the file it opened with; `down`, `wreck` and the spot row red with
+//   its places applied and the corpse left where the rig drew it;
 // - the Breach Team's `move`, `moveFire`, `pinned` and one-spot rows are red on the file it opened with.
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -137,9 +137,10 @@ describe('atgm_cell: the second man keeps one place, clear of the gunner and the
  * The Sniper Team (GH-3141). Its prone men are not the living skeleton lying down: `idle`, `fire`, `pinned`, `down` and
  * `wreck` draw the one-bone corpse twin, and only the march draws the living one. They crossed at rest (73 mm), and the
  * old rig drew each corpse 0.12 m in towards the other, so killing them slid them 164 mm into each other. So the DRAWN
- * man is read, not a named root: one spot lying, in every clip that lays him down.
+ * man is read, not a named root: one spot alive, and dead the same 0.12 m shift, pointed apart. It cannot be nothing: a
+ * dead pair on the living spot is the living pose (`living_not_wreck.test.ts`).
  */
-describe('sniper_team: the two prone men lie clear, each on one spot, alive or dead (GH-3141)', () => {
+describe('sniper_team: the two prone men lie clear, alive and dead (GH-3141)', () => {
   const file = `${MESHES}sniper_team.glb`;
   const MEN = ['snp_a', 'snp_b'];
 
@@ -154,7 +155,7 @@ describe('sniper_team: the two prone men lie clear, each on one spot, alive or d
     600_000
   );
 
-  it('lays each man on the same spot at rest, firing, pinned and dead', () => {
+  it('lays each living man on one spot, and shifts the dead apart', () => {
     const glb = readGlb(file);
     const nodes = glb.json.nodes ?? [];
     const drawn: string[] = [];
@@ -174,10 +175,10 @@ describe('sniper_team: the two prone men lie clear, each on one spot, alive or d
     }
     // The rifleman forward and right, the spotter back and left, symmetric about the team's own point.
     expect(drawn).toEqual(
-      ['idle', 'fire', 'pinned', 'down', 'wreck'].flatMap((clip) => [
-        `${clip} snp_a_death_root 0.150 0.360`,
-        `${clip} snp_b_death_root -0.290 -0.360`,
-      ])
+      ['idle', 'fire', 'pinned', 'down', 'wreck'].flatMap((clip) => {
+        const apart = clip === 'down' || clip === 'wreck' ? 0.12 : 0;
+        return [`${clip} snp_a_death_root 0.150 ${(0.36 + apart).toFixed(3)}`, `${clip} snp_b_death_root -0.290 ${(-0.36 - apart).toFixed(3)}`];
+      })
     );
   });
 });

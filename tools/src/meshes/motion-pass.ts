@@ -107,7 +107,7 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   // moveFire and pinned.
   if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
   // Over every clip, so after all of them (`motion/places.ts`).
-  if (spec.places) lines.push(...applyPlaces(doc, id, spec.places, spec.corpseAtRest));
+  if (spec.places) lines.push(...applyPlaces(doc, id, spec.places, spec.corpseShift));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
   if ((scene.getExtras() as { rl_hands?: unknown }).rl_hands) lines.push(...collapseConstantTracks(doc));
   // Re-read: a step may have written its own extras (`crew-fire.ts`'s
@@ -156,7 +156,7 @@ async function main(): Promise<void> {
         console.log(`MOTION ${id}: no places, nothing to move`);
         continue;
       }
-      const lines = applyPlaces(doc, id, spec.places, spec.corpseAtRest);
+      const lines = applyPlaces(doc, id, spec.places, spec.corpseShift);
       writeFileSync(outFile ?? file, await io.writeBinary(doc));
       console.log(`MOTION ${id}`);
       for (const l of lines) console.log(`  ${l}`);
