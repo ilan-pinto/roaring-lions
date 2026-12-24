@@ -79,6 +79,9 @@ export const XRAY_BORE_DEPTH = 0.62;
 const RV = 0.28;
 /** Route sampling step, tiles. */
 export const XRAY_STEP = 0.25;
+/** Half window, in samples, over which a corner of the route is rounded for drawing (1.25 tiles): a strip as wide as this one
+ *  would lap over itself on the inside of a hard corner. */
+const ROUND = 5;
 /** How far the course runs on past the middle of each shaft, tiles, so its closed end stands round it. */
 const END_RUN = 0.3;
 /** Moving-average half window over the ground, in samples (1.5 tiles). */
@@ -139,7 +142,7 @@ export interface XrayTubeIn<T> {
   /** Arc length, and 1 on a shaft. */
   readonly s: T;
   readonly kind: T;
-  /** Across the strip: -1 to 1 edge to edge, and the same turned so that +1 is the UPPER edge on the screen. */
+  /** Across the strip: -1 to 1 edge to edge, and the same turned so that +1 is the edge the ceiling shades, the upper one on the screen. */
   readonly across: T;
   readonly upper: T;
   /** Distance to the strip's two closed ends as the camera sees it, world units (far away on a shaft). */
@@ -486,9 +489,20 @@ export class TunnelXray {
       const centres = new Float32Array(n * 3);
       const xy = new Float32Array(n * 2);
       const tangents = new Float32Array(n * 2);
-      const gy = route.points.map(([x, y]) => groundY(x, y));
+      // The window narrows to nothing at the ends, so the mouth and the vent stay exactly where they are.
+      const plan = route.points.map((_, i): [number, number] => {
+        const w = Math.min(ROUND, i, n - 1 - i);
+        let sx = 0;
+        let sy = 0;
+        for (let j = i - w; j <= i + w; j++) {
+          sx += route.points[j][0];
+          sy += route.points[j][1];
+        }
+        return [sx / (2 * w + 1), sy / (2 * w + 1)];
+      });
+      const gy = plan.map(([x, y]) => groundY(x, y));
       for (let i = 0; i < n; i++) {
-        const [x, y] = route.points[i];
+        const [x, y] = plan[i];
         let sum = 0;
         let cnt = 0;
         for (let j = Math.max(0, i - SMOOTH); j <= Math.min(n - 1, i + SMOOTH); j++) {
@@ -500,8 +514,8 @@ export class TunnelXray {
         centres[i * 3 + 2] = y;
         xy[i * 2] = x;
         xy[i * 2 + 1] = y;
-        const a = route.points[Math.max(0, i - 1)];
-        const b = route.points[Math.min(n - 1, i + 1)];
+        const a = plan[Math.max(0, i - 1)];
+        const b = plan[Math.min(n - 1, i + 1)];
         const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
         tangents[i * 2] = (b[0] - a[0]) / l;
         tangents[i * 2 + 1] = (b[1] - a[1]) / l;
@@ -673,8 +687,9 @@ export function xrayPixelWorld(zoom: number): number {
   return 1 / (SILHOUETTE_PX_PER_WORLD_UNIT * Math.max(zoom, 1e-3));
 }
 
-/** Toward the camera, and the direction that reads as straight up on the screen: both fixed for the whole game. */
+/** Toward the camera, fixed for the whole game. */
 const TO_CAM = VIEW_DIRECTION.clone().normalize();
+/** The direction that reads as straight up on the screen. */
 const SCREEN_UP = new THREE.Vector3(0, 1, 0).addScaledVector(TO_CAM, -TO_CAM.y).normalize();
 
 function withRouteAttrs(g: THREE.BufferGeometry, r: number, kind: number, sOf: (i: number) => number): THREE.BufferGeometry {
@@ -690,8 +705,9 @@ function withRouteAttrs(g: THREE.BufferGeometry, r: number, kind: number, sOf: (
 /**
  * A strip of vertex pairs along `pts`, both of a pair ON the centre line: the vertex stage pushes them apart along `aSide`, the
  * screen's own sideways there, by the width the zoom asks for. The side keeps ONE hand all along the strip -- turned to face up
- * per vertex it would swap over where a course runs straight up the screen, and the strip would cross itself like a bow tie -- so
- * which edge is the upper one is a second number (`aAcross.y`), which passes through the middle there instead.
+ * per vertex it would swap over where a course runs straight up the screen, and the strip would cross itself like a bow tie. The
+ * ceiling's shadow (`aAcross.y`) keeps one hand too, the side that is uppermost over most of the strip: judged leg by leg it
+ * would go flat, or jump over, wherever a leg nears the vertical, and there is no direction the maps' routes leave free.
  */
 function stripGeometry(pts: readonly THREE.Vector3[], ss: readonly number[], closed: boolean, r: number, kind: number): THREE.BufferGeometry {
   const n = pts.length;
@@ -703,16 +719,17 @@ function stripGeometry(pts: readonly THREE.Vector3[], ss: readonly number[], clo
   // Length as the camera sees it, so the closed end's line is as wide on the screen as the long edges'.
   const run = [0];
   for (let i = 1; i < n; i++) run.push(run[i - 1] + flat(pts[i].clone().sub(pts[i - 1])).length());
+  const sides = pts.map((_, i) => new THREE.Vector3().crossVectors(pts[Math.min(n - 1, i + 1)].clone().sub(pts[Math.max(0, i - 1)]), TO_CAM).normalize());
+  const hand = sides.reduce((sum, w) => sum + w.dot(SCREEN_UP), 0) < -1e-6 ? -1 : 1;
   const idx: number[] = [];
   for (let i = 0; i < n; i++) {
-    const w = new THREE.Vector3().crossVectors(pts[Math.min(n - 1, i + 1)].clone().sub(pts[Math.max(0, i - 1)]), TO_CAM).normalize();
-    const lean = closed ? Math.min(1, Math.max(-1, w.dot(SCREEN_UP) * 3)) : 1;
+    const w = sides[i];
     for (const [q, u] of [[0, -1], [1, 1]] as const) {
       const v = i * 2 + q;
       pts[i].toArray(pos, v * 3);
       w.toArray(side, v * 3);
       across[v * 2] = u;
-      across[v * 2 + 1] = u * lean;
+      across[v * 2 + 1] = u * hand;
       if (closed) {
         end[v * 2] = run[i];
         end[v * 2 + 1] = run[n - 1] - run[i];

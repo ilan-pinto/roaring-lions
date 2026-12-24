@@ -148,11 +148,42 @@ describe('TunnelXray', () => {
     }
     // Sideways ON THE SCREEN: no vertex moves toward or away from the camera.
     for (let i = 0; i < side.count; i++) expect(Math.abs(new THREE.Vector3().fromBufferAttribute(side, i).dot(cam))).toBeLessThan(1e-6);
-    // The upper edge is the one higher on the screen, wherever the course has one.
-    for (let i = 0; i < side.count; i++) {
-      const lift = side.getY(i) * across.getX(i);
-      if (Math.abs(lift) > 0.05) expect(Math.sign(across.getY(i)), `vertex ${i}`).toBe(Math.sign(lift));
+    // One hand for the ceiling's shadow, all along: never flat, never jumping over.
+    for (let i = 0; i < side.count; i++) expect(across.getY(i) / across.getX(i), `vertex ${i}`).toBe(across.getY(0) / across.getX(0));
+    x.dispose();
+  });
+
+  it('the ceiling\'s shadow lies on the edge that is higher on the screen, whichever way the route was dug', () => {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, -0.7], [-0.7, 0.7]] as const) {
+      const x = new TunnelXray(COLORS);
+      x.build([{ points: Array.from({ length: 21 }, (_, i): [number, number] => [20 + dx * i * 0.25, 20 + dz * i * 0.25]), length: 5 }], () => 0);
+      const g = meshNamed(x, 'rl-xray-tube').geometry;
+      // Vertex 20 is in the middle of the course (the shafts come after its 46).
+      const rise = g.getAttribute('aSide').getY(20) * g.getAttribute('aAcross').getX(20);
+      expect(Math.sign(g.getAttribute('aAcross').getY(20)), `${dx},${dz}`).toBe(Math.sign(rise));
+      x.dispose();
     }
+  });
+
+  it('a hard corner is rounded so the strip does not lap over itself; the two ends stay where they were dug', () => {
+    // Slantwise down the screen, then straight down it: 63 degrees as the camera sees it. (A right angle that doubles back down
+    // the screen, 127 degrees, still laps on its inside by a few pixels; culling hides the folded half.)
+    const points: [number, number][] = [];
+    for (let i = 0; i <= 20; i++) points.push([10 + i * 0.25, 10]);
+    for (let i = 1; i <= 20; i++) points.push([15 + i * 0.1768, 10 + i * 0.1768]);
+    const x = new TunnelXray(COLORS);
+    x.build([{ points, length: 10 }], () => 0);
+    const g = meshNamed(x, 'rl-xray-tube').geometry;
+    const [p, side, across] = ['position', 'aSide', 'aAcross'].map((k) => g.getAttribute(k));
+    const cam = VIEW_DIRECTION.clone().normalize();
+    // The course at zoom 1: 0.28 tile and its casing.
+    const at = (i: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(p, i).addScaledVector(new THREE.Vector3().fromBufferAttribute(side, i), across.getX(i) * 0.324);
+    const idx = g.getIndex() as THREE.BufferAttribute;
+    for (let t = 0; t < idx.count; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => at(idx.getX(t + k)));
+      expect(b.sub(a).cross(c.sub(a)).dot(cam), `triangle ${t / 3}`).toBeGreaterThan(0);
+    }
+    expect([0, 1].map((e) => x.endAt(0, e as 0 | 1)).map((v) => v && [v[0], v[2]])).toEqual([[10, 10], [18.536, 13.536]].map((v) => v.map(Math.fround)));
     x.dispose();
   });
 

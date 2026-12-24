@@ -159,7 +159,7 @@ describe('tunnel x-ray (GH-471)', () => {
   it('GH-3098: an end with a building between it and the camera draws as a ring; razed, it is a well again; the vent opens when the sim says so', () => {
     const { sim, route, priv, run } = world({ marker: true, fighters: 0 });
     // One tile nearer the camera than the mouth (2, 2), on both axes; nothing near the vent (8, 2).
-    const house = sim.addStructure(sim.addStructureType({ id: 'hut', hp_per_tile: 80, height_px: 14, color: 'dust.1' }), [3 * 16 + 3]);
+    const house = sim.addStructure(sim.addStructureType({ id: 'hut', hp_per_tile: 80, height_px: 60, color: 'dust.1' }), [3 * 16 + 3]);
     run(5);
     const flags = (): number[] => {
       const wells = priv.tunnelXray.group.children.find((m) => (m as { geometry?: { getAttribute(n: string): unknown } }).geometry?.getAttribute('aFlag') !== undefined);
@@ -175,6 +175,20 @@ describe('tunnel x-ray (GH-471)', () => {
     sim.structures.alive[house] = 0;
     run(1);
     expect(flags().slice(0, 2)).toEqual([0, 1]);
+  });
+
+  it('GH-3098: a garden wall in the same place hides nothing', () => {
+    const { sim, priv, run } = world({ marker: true, fighters: 0 });
+    const covered = vi.spyOn(priv.tunnelXray, 'setEnd');
+    // Two tiles nearer on both axes: the sight line is over a tile up when it gets there.
+    sim.addStructure(sim.addStructureType({ id: 'low', hp_per_tile: 80, height_px: 14, color: 'dust.1' }), [4 * 16 + 4]);
+    run(5);
+    expect(covered.mock.calls.filter(([, end]) => end === 0).map(([, , c]) => c)).not.toContain(true);
+    expect(covered).toHaveBeenCalled();
+    sim.addStructure(sim.addStructureType({ id: 'tall', hp_per_tile: 80, height_px: 90, color: 'dust.1' }), [5 * 16 + 5]);
+    covered.mockClear();
+    run(5);
+    expect(covered.mock.calls.filter(([, end]) => end === 0).map(([, , c]) => c)).toContain(true);
   });
 
   it('GH-3098: the camera\'s zoom sets the width of every line', () => {

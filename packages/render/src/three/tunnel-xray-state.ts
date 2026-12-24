@@ -51,6 +51,9 @@ export const XRAY_HELD_GRACE_S = 0.3;
 export const XRAY_EASE_PER_S = 4;
 /** Discovery sweep speed along the route, tiles per sim second. */
 export const XRAY_PULSE_TILES_PER_S = 12;
+/** The front of a sweep long over: past every route's end, and small enough that a 32-bit float still tells it from 0.4 more.
+ *  A route identified with no event seen starts at 1e9 s, and at that size the shader's fade had no width and drew no course. */
+export const XRAY_SWEPT = 1e4;
 /** How long the discovery flash takes to settle (e-folding), sim seconds. */
 export const XRAY_FLASH_S = 1.6;
 /** A route picked up again later re-runs the sweep at this much flash. */
@@ -82,7 +85,7 @@ export function xrayRemembered(sinceHeldS: number): number {
 export class XrayRouteClock {
   readonly strength = new Float32Array(XRAY_MAX_ROUTES);
   /** Pulse front distance from its origin, tiles (huge = fully swept). */
-  readonly front = new Float32Array(XRAY_MAX_ROUTES).fill(1e6);
+  readonly front = new Float32Array(XRAY_MAX_ROUTES).fill(XRAY_SWEPT);
   readonly flash = new Float32Array(XRAY_MAX_ROUTES);
   /** 0 seen now, 1 remembered (`xrayRemembered`): dashes, no fill, no fighters. */
   readonly remembered = new Float32Array(XRAY_MAX_ROUTES);
@@ -137,7 +140,7 @@ export class XrayRouteClock {
         this.strength[r] = target;
       }
       const age = nowS - this.pulseStartS[r];
-      this.front[r] = age < 0 ? 0 : age * XRAY_PULSE_TILES_PER_S;
+      this.front[r] = age < 0 ? 0 : Math.min(XRAY_SWEPT, age * XRAY_PULSE_TILES_PER_S);
       this.flash[r] = age >= 0 && age < XRAY_FLASH_S * 3 ? Math.exp(-age / XRAY_FLASH_S) * (this.repeat[r] ? XRAY_REPEAT_FLASH : 1) : 0;
     }
   }
@@ -169,8 +172,6 @@ export function figureAlongRoute(id: number, r: number, lengthTiles: number, now
   return { s, dir: Math.cos(phase) >= 0 ? 1 : -1, bob: Math.abs(Math.sin(nowS * 6 + h * 10)) * 0.02 };
 }
 
-/** One storey, tiles: a building no clone can be measured for stands this tall a floor. */
-export const XRAY_FLOOR_TILES = 1.5;
 /** Taller than any roof, tiles: a box out of reach at this height needs no measuring. */
 export const XRAY_TALLEST_ROOF = 12;
 

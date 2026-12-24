@@ -144,6 +144,16 @@ describe('XrayRouteClock', () => {
     expect(c.discover(4, 30, 0)).toBe(true);
   });
 
+  it('a route identified with no event seen is swept: its front is one the shader\'s 0.4-tile fade still has a width at', () => {
+    const c = new XrayRouteClock();
+    c.setRoute(0, 2, true, 1);
+    run(c, 1, 2);
+    expect(c.strength[0]).toBeGreaterThan(0.9);
+    // A 32-bit float, as the GPU holds it: at 1.2e10 both ends of the fade were the same number.
+    expect(c.front[0]).toBeGreaterThan(1000);
+    expect(Math.fround(c.front[0] - 0.4)).toBeLessThan(Math.fround(c.front[0] + 0.4));
+  });
+
   it('sweeps from the origin outward at a finite speed', () => {
     const c = new XrayRouteClock();
     c.discover(0, 0, 5);

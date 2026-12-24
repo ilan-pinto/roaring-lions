@@ -815,7 +815,7 @@ import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
 import { TunnelXray, XRAY_COLOR_KEYS, XRAY_FLOOR_LIGHT, XRAY_STEP, type XrayRoute } from './tunnel-xray';
-import { hiddenBehindBox, XRAY_FLOOR_TILES, XRAY_TALLEST_ROOF } from './tunnel-xray-state';
+import { hiddenBehindBox, XRAY_TALLEST_ROOF } from './tunnel-xray-state';
 import {
   trackKindFor,
   stepTrackAccum,
@@ -6647,7 +6647,7 @@ export class ThreeRenderer implements Renderer {
   }
 
   /** GH-3098: whether a standing building hides this end of the route from the camera, so its well draws as a ring and not as a
-   *  hole in a roof. A house drawn by the shared batch has no clone to measure, so it stands by its floors. */
+   *  hole in a roof. The height is the drawn mesh's: a garden wall beside a mouth hides nothing. */
   private xrayEndCovered(r: number, end: 0 | 1): boolean {
     const at = this.tunnelXray.endAt(r, end);
     if (at === null) return false;
@@ -6656,8 +6656,7 @@ export class ThreeRenderer implements Renderer {
       if (ss.alive[s] !== 1) continue;
       const box = { minX: ss.minX[s], minZ: ss.minY[s], maxX: ss.maxX[s] + 1, maxZ: ss.maxY[s] + 1 };
       if (!hiddenBehindBox(at[0], at[2], XRAY_TALLEST_ROOF, box, VIEW_DIRECTION)) continue;
-      const root = this.buildingMeshIdleEntities.get(s);
-      const roof = root !== undefined ? this.roofYOf(s, root) - at[1] : XRAY_FLOOR_TILES * Math.max(1, this.sim.structureTypes[ss.typeIdx[s]].floors);
+      const roof = this.drawnBuildingSize(s)?.y ?? this.sim.structureTypes[ss.typeIdx[s]].heightPx * WORLD_Y_PER_LIFT_PIXEL;
       if (hiddenBehindBox(at[0], at[2], roof, box, VIEW_DIRECTION)) return true;
     }
     return false;
