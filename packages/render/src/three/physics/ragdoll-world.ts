@@ -53,6 +53,17 @@ const REST_LATEST_STEP = 120;
 const REST_SPEED_M_S = 3;
 const REST_RAMP_STEPS = 60;
 const REST_DAMPING = 10;
+/**
+ * A knee's stop is a soft one, and Rapier's four solver passes do not always hold it under a man's own weight: of the re-exported
+ * Sarim Rifles' 576 deaths, 6 came to rest with a leg folded up to 169 degrees, against 138. A man whose knee stays this far past
+ * a stop for this many steps (0.1 s) is solved with more passes from then on; everyone else is solved as before, to the byte. A
+ * pure function of the bodies, so it replays. Read over every team, 24 bearings, on 24 Dec: no knee left past 150 (the suite's bound), 15 men in
+ * 100 given the passes (held 15 steps: 4 in 100, and one knee left at 150). Eight passes for everyone held the knees too, but turned
+ * 30 of 192 running Charge Squad men heels over head (the bound is 1 in 10) and cost half as much again a step.
+ */
+const KNEE_PAST_RAD = (7 * Math.PI) / 180;
+const KNEE_PAST_STEPS = 6;
+const KNEE_EXTRA_PASSES = 4;
 /** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee does). */
 export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
@@ -196,6 +207,8 @@ export class RagdollIncident {
   /** The guard's book, a body: its parent body's index (-1: a root, or a thing on a rope), and where the joint sits in the
    *  parent's frame. */
   private readonly jointParent: number[] = [];
+  /** Each knee with its stops, and the man it belongs to (body indices); `held` once he has been given the extra passes. */
+  private readonly knees: { thigh: number; shin: number; axis: V3; stops: readonly [number, number]; man: readonly [number, number]; past: number; held: boolean }[] = [];
   private readonly jointArm: number[] = [];
   /** The ground the incident was given, as a box: its edges in x and z, and the lowest a body may be. */
   private readonly over: { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly floor: number };
@@ -279,6 +292,7 @@ export class RagdollIncident {
         joint.setContactsEnabled(false);
         if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(...(b.bend ?? ([-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD] as const)));
         else for (const axis of this.ballAxes()) rawJoint(joint).rawSet.jointSetLimits(rawJoint(joint).handle, axis, -BALL_LIMIT_RAD, BALL_LIMIT_RAD);
+        if (b.hinge !== null && b.bend) this.knees.push({ thigh: first + b.parent, shin: first + i, axis: b.hinge, stops: b.bend, man: [first, first + fig.bodies.length], past: 0, held: false });
         this.tones.push({ joint, hinge: b.hinge !== null });
       });
     });
@@ -359,6 +373,7 @@ export class RagdollIncident {
       return;
     }
     this.applyTone();
+    this.holdKnees();
     let still = true;
     for (const b of this.bodies) {
       const v = b.linvel();
@@ -374,6 +389,31 @@ export class RagdollIncident {
       this.atLimit = this.quietSteps < FREEZE_QUIET_STEPS;
       this.prev = this.cur.slice();
       this.dispose();
+    }
+  }
+
+  /** Gives the extra passes to a man whose knee has gone `KNEE_PAST_RAD` past a stop. Bodies start unturned, so a joint's angle is
+   *  its shin's turn against its thigh's, about the hinge. */
+  private holdKnees(): void {
+    const p = this.cur;
+    for (const k of this.knees) {
+      if (k.held) continue;
+      const a = k.thigh * POSE_STRIDE + 3;
+      const b = k.shin * POSE_STRIDE + 3;
+      const [ax, ay, az, aw, bx, by, bz, bw] = [p[a], p[a + 1], p[a + 2], p[a + 3], p[b], p[b + 1], p[b + 2], p[b + 3]];
+      // conj(thigh) * shin
+      const x = aw * bx - ax * bw - ay * bz + az * by;
+      const y = aw * by + ax * bz - ay * bw - az * bx;
+      const z = aw * bz - ax * by + ay * bx - az * bw;
+      const w = aw * bw + ax * bx + ay * by + az * bz;
+      const turn = 2 * Math.atan2((w < 0 ? -1 : 1) * (x * k.axis[0] + y * k.axis[1] + z * k.axis[2]), Math.abs(w));
+      if (turn >= k.stops[0] - KNEE_PAST_RAD && turn <= k.stops[1] + KNEE_PAST_RAD) {
+        k.past = 0;
+        continue;
+      }
+      if (++k.past < KNEE_PAST_STEPS) continue;
+      for (const other of this.knees) if (other.man[0] === k.man[0]) other.held = true;
+      for (let i = k.man[0]; i < k.man[1]; i++) this.bodies[i].setAdditionalSolverIterations(KNEE_EXTRA_PASSES);
     }
   }
 

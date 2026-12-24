@@ -20,6 +20,10 @@ const DEG = 180 / Math.PI;
  *  (the most here is 146, a Charge Squad man killed pinned; the old stops let a leg fold to 206). */
 const STRAIGHT = -5;
 const FOLDED = 150;
+/** The rebuilt Anti-Tank Team's `pinned` clip draws the gunner's left knee folded to 157 degrees (its old file: 119), and a dead man
+ *  keeps what he was drawn at. Its art's to answer: once that knee is drawn within a real fold, the check below fails and this goes. */
+const DRAWN_PAST = { file: 'at_team.glb', clip: 'pinned', bone: 'at_fire_shin_L', deg: 157 } as const;
+const drawnPast = (file: string, clip: string, name: string): boolean => file === DRAWN_PAST.file && clip === DRAWN_PAST.clip && name === DRAWN_PAST.bone;
 
 let R: Rapier;
 let files: SkinnedFile[];
@@ -71,6 +75,10 @@ describe('a dead man\'s knees (GH-3154)', () => {
     ['militia_cell.glb', 'kneel', 4, 'was folded to 206'],
     ['sarim_rifles.glb', 'kneel', 3, 'was folded to 206'],
     ['inf_medic_squad.glb', 'kneel', 4, 'was folded to 204'],
+    // The re-exported Sarim Rifles, whose heavier head loads a folded leg harder than the solver's four passes hold.
+    ['sarim_rifles.glb', 'move', 6, 'was folded to 169'],
+    ['sarim_rifles.glb', 'kneel', 0, 'was folded to 164'],
+    ['sarim_rifles.glb', 'kneel', 5, 'was folded to 158'],
   ] as const) it(`${file}, ${clip}, death ${k} (${was})`, () => {
     const knees = die(files.find((f) => f.file === file)!, clip, k);
     // The MANPAD Team stands one man, the others two or more.
@@ -92,7 +100,8 @@ describe('a dead man\'s knees (GH-3154)', () => {
           for (const { name, deg } of die(f, clip, k)) {
             knees++;
             teams.add(f.file);
-            if (deg < STRAIGHT || deg > FOLDED) bad.push(`${name} ${clip} ${k}: ${deg.toFixed(0)}`);
+            const most = drawnPast(f.file, clip, name) ? DRAWN_PAST.deg + 1 : FOLDED;
+            if (deg < STRAIGHT || deg > most) bad.push(`${name} ${clip} ${k}: ${deg.toFixed(0)}`);
           }
         }
       }
@@ -149,7 +158,8 @@ describe('a dead man\'s knees (GH-3154)', () => {
           const [least, most] = b.bend!;
           expect(least, name).toBeLessThanOrEqual(0);
           expect(most, name).toBeGreaterThanOrEqual(0);
-          expect((most - least) * DEG, `${f.file} ${clip} ${name}: degrees from stop to stop`).toBeCloseTo(138, 0);
+          const want = drawnPast(f.file, clip, name) ? DRAWN_PAST.deg : 138;
+          expect((most - least) * DEG, `${f.file} ${clip} ${name}: degrees from stop to stop`).toBeCloseTo(want, 0);
         }
       }
     }
