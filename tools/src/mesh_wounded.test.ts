@@ -36,6 +36,7 @@ import { GAIT_CRAWL_ONLY } from './meshes/gait-pass';
 import { TEXTURED_INFANTRY_TYPES } from '../../packages/render/src/three/units/textured-infantry';
 import { albedoStats, rasterize } from './art-inspector/measure';
 import { decodeImage } from './art-inspector/pixels';
+import { armGaps, type ArmGaps } from './mesh_joints';
 import type { Surface } from './art-inspector/read-glb';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
@@ -123,6 +124,48 @@ describe('wounded_sarim: a named exception to the art audit\'s brightness band',
     // Demotion: when the living man comes inside the band, delete this exception.
     expect(living, 'the living man is over the band, which is the only reason for the exception').toBeGreaterThan(0.176);
   });
+});
+
+/**
+ * The most an arm piece, or a mitten from its sleeve, may sit off him, metres. Calibration: the sound living Rifle
+ * Squad man's pieces read 0; the kit-built flat wounded man GH-2998 replaced, long accepted, read 1.0 cm (pieces)
+ * and 0.5 cm (mittens).
+ */
+const PIECE_OFF = 0.015;
+const MITTEN_OFF = 0.008;
+/**
+ * Open today: the arms thinned from the living man's shell came apart (GH-2998), and new arm parts are being made.
+ * The day one listed here reads closed, its test fails: delete it from the list.
+ */
+const KNOWN_OPEN: Record<string, readonly ('piece' | 'hand')[]> = {
+  wounded_kdf: ['piece', 'hand'],
+  wounded_sarim: ['piece'],
+};
+
+describe('the wounded: no piece of an arm comes off, in any clip', () => {
+  it('reads a sound man as whole: the living Rifle Squad man, in his own clips', () => {
+    const path = `${MESHES}inf_squad.glb`;
+    const clips = (readGlb(path).json.animations ?? []).map((a) => a.name!);
+    expect(clips.length).toBeGreaterThan(5);
+    expect(armGaps(path, 'f1_', clips).piece).toBeLessThan(PIECE_OFF);
+  });
+
+  for (const u of WOUNDED) {
+    let measured: ArmGaps | undefined;
+    const gaps = (): ArmGaps => (measured ??= armGaps(`${MESHES}${u.id}.glb`, 'w0_', CLIPS));
+    const check = (name: 'piece' | 'hand', says: string, cap: number): void => {
+      const open = KNOWN_OPEN[u.id]?.includes(name) ?? false;
+      it(`${u.id}: ${says}${open ? ' (KNOWN OPEN)' : ''}`, () => {
+        const off = gaps()[name];
+        expect(off, 'no mitten found to measure').not.toBeNull();
+        const why = `${name} off by, metres (piece: ${gaps().what})`;
+        if (open) expect(off!, 'closed now: delete this from KNOWN_OPEN').toBeGreaterThan(cap);
+        else expect(off!, why).toBeLessThan(cap);
+      });
+    };
+    check('piece', 'no piece of an arm floats off the rest of him', PIECE_OFF);
+    check('hand', 'each mitten meets its own sleeve', MITTEN_OFF);
+  }
 });
 
 for (const u of WOUNDED) {
