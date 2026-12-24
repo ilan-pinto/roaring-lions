@@ -25,6 +25,7 @@ import { applyMeshClip } from './mesh-clip';
 import { MESH_SCALE } from './mesh-anim';
 import { TEAM_MASK_PROGRAM_KEY, TeamMaskSlots, VehicleTeamMaterials, teamHookOf } from './team-mask';
 import {
+  LYING_SECONDS,
   MESH_DEATH_SECONDS,
   meshDeathOpacity,
   meshDeathSinkPx,
@@ -38,6 +39,7 @@ import {
   toppleAngle,
   toppleDirection,
   liveFigureRoots,
+  yawCorpseRoots,
   TOPPLE_SECONDS,
   TOPPLE_STAGGER_SECONDS,
   type MeshWreck,
@@ -424,22 +426,27 @@ describe('the generic topple (D5)', () => {
     e.root.updateWorldMatrix(true, true);
     // Break (verified, reverted): pivot on the entity root instead -- this
     // point moves by 0.5 m, the figure's own offset from the origin.
-    expect(root.getWorldPosition(new THREE.Vector3()).distanceTo(feetBefore)).toBeLessThan(1e-6);
+    // GH-3147: on the ground plane. The tipping body is carried straight up or down to stay on the ground, so the
+    // point's height is no longer pinned.
+    const feetMid = root.getWorldPosition(new THREE.Vector3());
+    expect(Math.hypot(feetMid.x - feetBefore.x, feetMid.z - feetBefore.z)).toBeLessThan(1e-6);
     // No clip is applied while toppling, so the mixer never advances --
     // `move`'s own action sits exactly where `standing()`'s setup left it.
     expect(e.actions.get('move')?.time).toBeCloseTo(0.01, 6);
 
-    // This second step lands EXACTLY at TOPPLE_SECONDS (one figure, no
-    // stagger) -- the same instant the next test below proves completes the
-    // topple and cuts to the wreck in this SAME call, so `move`'s action is
-    // stopped (and its `.time` reset) as part of that cut, not asserted
-    // unchanged here.
-    stepMeshDeath(d, 0.25, env);
+    // This second step stops a hair SHORT of TOPPLE_SECONDS (one figure, no
+    // stagger): the last frame the topple itself draws. The call that reaches
+    // TOPPLE_SECONDS cuts to the wreck AND writes the wreck's pose (GH-3135),
+    // which scales this living root away, so the landed pose is read here.
+    stepMeshDeath(d, 0.25 - 1e-9, env);
+    expect(d.phase).toBe('toppling');
     expect(rotationDeg(root)).toBeCloseTo(90, 4);
     // The head (bone1, +1 up from the root) now lies +1 along the fall direction.
     e.root.updateWorldMatrix(true, true);
     const head = boneNamed(e, 'bone1').getWorldPosition(new THREE.Vector3());
-    expect(head.y).toBeCloseTo(feetBefore.y, 4);
+    const feet = root.getWorldPosition(new THREE.Vector3());
+    expect(head.y).toBeCloseTo(feet.y, 4);
+    expect(feet.z).toBeCloseTo(feetBefore.z, 6);
     expect(head.x - feetBefore.x).toBeCloseTo(MESH_SCALE, 4); // 1 m in the GLB, scaled to world
   });
 
@@ -480,7 +487,31 @@ describe('the generic topple (D5)', () => {
     expect(findMeshMaterial(e).opacity).toBe(1); // D4: never faded
   });
 
-  it('a no-wreck rig topples, then takes the Pixi fade and is removed', async () => {
+  it('GH-3135: a corpse root is turned once for each pose the mixer writes, never twice for the same one', async () => {
+    const e = await standing();
+    e.root.rotation.y = 0;
+    const scene = new THREE.Scene();
+    scene.add(e.root);
+    const d = beginMeshDeath(e, 4, { x: 10, y: 12 }); // falls toward -z: +90 deg from the facing
+    const env = makeEnv({ scene });
+    stepMeshDeath(d, 0.5, env);
+    const corpse = boneNamed(e, 'death_root');
+    const yawDeg = (): number => (2 * Math.atan2(corpse.quaternion.y, corpse.quaternion.w) * 180) / Math.PI;
+    // The call that cuts to the wreck has already written its pose and turned it: nothing is left for the next frame.
+    expect(yawDeg()).toBeCloseTo(90, 3);
+    if (d.topple === null) throw new Error('a topple');
+    // The mixer does not write a held pose again, so every further call must leave it alone...
+    for (let i = 0; i < 5; i++) yawCorpseRoots(e, d.topple);
+    expect(yawDeg()).toBeCloseTo(90, 3);
+    // ...and a pose the mixer DOES write (an animated collapse's next key: here 30 deg about up) is turned from there.
+    corpse.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 6);
+    yawCorpseRoots(e, d.topple);
+    expect(yawDeg()).toBeCloseTo(120, 3);
+    yawCorpseRoots(e, d.topple);
+    expect(yawDeg()).toBeCloseTo(120, 3);
+  });
+
+  it('a no-wreck rig topples, lies for LYING_SECONDS, then takes the fade and is removed (GH-3140)', async () => {
     const e = await buildEntity(['idle', 'down']); // civilians' shape: no wreck
     e.root.position.set(3, 0, 3);
     applyMeshClip(e, 'idle');
@@ -491,11 +522,56 @@ describe('the generic topple (D5)', () => {
     expect(d.phase).toBe('toppling');
     const env = makeEnv({ scene });
     stepMeshDeath(d, 0.5, env);
+    // It lies whole first: no fade clone is made until the fade starts.
+    expect(d.phase).toBe('lying');
+    expect(d.swaps.length).toBe(0);
+    expect(stepMeshDeath(d, LYING_SECONDS - 0.01, env)).toBe('fading');
+    expect(d.phase).toBe('lying');
+    expect(stepMeshDeath(d, 0.01, env)).toBe('fading');
     expect(d.phase).toBe('fading');
     expect(d.swaps.length).toBeGreaterThan(0);
     let result: ReturnType<typeof stepMeshDeath> = 'fading';
     for (let i = 0; i < 10 && result === 'fading'; i++) result = stepMeshDeath(d, 0.1, env);
     expect(result).toBe('removed');
+  });
+
+  it('GH-3140: a no-wreck rig runs its mixer through the topple only to straighten -- with no `idle` clip the pose freezes, as on every other topple', async () => {
+    const env = makeEnv();
+    // With a standing clip: the blend to it is asked for at the kill, and the mixer's clock moves with the fall.
+    const straightens = await buildEntity(['idle', 'move', 'down']);
+    applyMeshClip(straightens, 'move');
+    straightens.mixer.update(0.01);
+    const a = beginMeshDeath(straightens);
+    expect(a.topple?.ground?.straightens).toBe(true);
+    expect(straightens.currentClip).toBe('idle');
+    const t0 = straightens.mixer.time;
+    stepMeshDeath(a, 0.1, env);
+    expect(straightens.mixer.time).toBeCloseTo(t0 + 0.1, 10);
+
+    // Without one there is nothing to straighten to: no clip is asked for, and the walk does not go on through the fall.
+    const frozen = await buildEntity(['move', 'down']);
+    applyMeshClip(frozen, 'move');
+    frozen.mixer.update(0.01);
+    const b = beginMeshDeath(frozen);
+    expect(b.phase).toBe('toppling');
+    expect(b.topple?.ground?.straightens).toBe(false);
+    expect(frozen.currentClip).toBe('move');
+    const t1 = frozen.mixer.time;
+    stepMeshDeath(b, 0.1, env);
+    expect(frozen.mixer.time).toBe(t1);
+    // A rig that leaves a wreck: kept on the ground too (GH-3147), but frozen. It does not straighten, and its mixer is
+    // not run.
+    const soldier = await buildEntity(KIT_LIKE);
+    applyMeshClip(soldier, 'move');
+    soldier.mixer.update(0.01);
+    const c = beginMeshDeath(soldier);
+    expect(c.phase).toBe('toppling');
+    expect(c.topple?.ground?.straightens).toBe(false);
+    expect(c.topple?.ground?.rigid).not.toBeNull();
+    expect(soldier.currentClip).toBe('move');
+    const t2 = soldier.mixer.time;
+    stepMeshDeath(c, 0.1, env);
+    expect(soldier.mixer.time).toBe(t2);
   });
 
   it('C2: stagger -- the second live figure starts 0.1 s after the first (a real two-figure fixture)', async () => {
@@ -582,7 +658,7 @@ function makeEnv(overrides: Partial<MeshDeathEnv> = {}): MeshDeathEnv {
 }
 
 describe('stepMeshDeath', () => {
-  it('while still fading: advances t, writes this frame\'s opacity, and sinks position.y from baseWorldY -- returns "fading"', async () => {
+  it('while still fading: advances t and writes this frame\'s opacity; a body that toppled is NOT lowered (GH-3140), one that fell by a clip is -- returns "fading"', async () => {
     // No `wreck` clip: D4/D5 mean a wreck-carrying rig topples straight into
     // its wreck and never fades at all (see the topple describe block above)
     // -- this is the shape (a civilian's `down`-only GLB) that still reaches
@@ -591,7 +667,8 @@ describe('stepMeshDeath', () => {
     entity.root.position.set(2, 7, 3);
     const dying = beginMeshDeath(entity);
     const env = makeEnv();
-    stepMeshDeath(dying, TOPPLE_SECONDS, env); // completes the topple; fading starts at t=0
+    stepMeshDeath(dying, TOPPLE_SECONDS, env); // completes the topple; it lies
+    stepMeshDeath(dying, LYING_SECONDS, env); // ...and the fade starts at t=0
 
     const result = stepMeshDeath(dying, 0.1, env);
 
@@ -601,9 +678,28 @@ describe('stepMeshDeath', () => {
     // `setMeshDeathOpacity(d.swaps, meshDeathOpacity(d.t));` line in
     // `stepMeshDeath`. This assertion then reads 1.0 (the material's own
     // untouched default) instead of the faded value and goes red.
+    // GH-3140: a body that lay is seen whole until the fade, so its fade goes to nothing, not to half: 0.1 s of 0.4 s.
     const opacityNow = dying.swaps[0].fade.opacity;
-    expect(opacityNow).toBeCloseTo(meshDeathOpacity(0.1), 10);
-    expect(entity.root.position.y).toBeCloseTo(7 - meshDeathSinkPx(0.1) * WORLD_Y_PER_LIFT_PIXEL, 10);
+    expect(opacityNow).toBeCloseTo(0.75, 10);
+    stepMeshDeath(dying, 0.25, env);
+    expect(dying.swaps[0].fade.opacity).toBeCloseTo(0.125, 10);
+    // The sink was written for an upright figure; it took a lying body under the ground whole.
+    expect(entity.root.position.y).toBe(7);
+
+    // A body that fell by its own clip and has no wreck to leave (no shipped file) fades as it always did, sink and all.
+    const fell = await buildEntity({ clips: ['idle', 'fall'], clipSeconds: 0.04 });
+    fell.root.position.set(2, 7, 3);
+    const d2 = beginMeshDeath(fell);
+    expect(d2.phase).toBe('falling');
+    for (let k = 0; k < 20 && d2.phase === 'falling'; k++) stepMeshDeath(d2, 0.02, env);
+    expect(d2.phase).toBe('fading');
+    stepMeshDeath(d2, 0.1, env);
+    expect(fell.root.position.y).toBeCloseTo(7 - meshDeathSinkPx(d2.t) * WORLD_Y_PER_LIFT_PIXEL, 10);
+    expect(fell.root.position.y).toBeLessThan(7);
+    // ...and to half, as it always did: it was never seen lying. 0.1 s, then 0.35 s, of 0.4 s.
+    expect(d2.swaps[0].fade.opacity).toBeCloseTo(0.875, 10);
+    stepMeshDeath(d2, 0.25, env);
+    expect(d2.swaps[0].fade.opacity).toBeCloseTo(0.5625, 10);
   });
 
   it('at the topple boundary: starts the wreck one-shot but does not settle until its OWN clip duration has elapsed', async () => {
@@ -725,7 +821,8 @@ describe('stepMeshDeath', () => {
     // genuinely missing clip), `d.wreckAction` reads `null`, and the entity
     // is neither removed nor ever settles into a real `MeshWreck` -- stuck
     // fading forever instead of the intended no-wreck-clip removal.
-    stepMeshDeath(dying, TOPPLE_SECONDS, env); // topple closes, fade starts (no wreck)
+    stepMeshDeath(dying, TOPPLE_SECONDS, env); // topple closes; it lies (no wreck)
+    stepMeshDeath(dying, LYING_SECONDS, env); // the fade starts
     const result = stepMeshDeath(dying, MESH_DEATH_SECONDS, env);
 
     expect(result).toBe('removed');

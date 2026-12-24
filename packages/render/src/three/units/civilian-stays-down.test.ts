@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { parseGlbHeadless } from './headless-gltf';
 import { applyMeshClip } from './mesh-clip';
 import {
-  MESH_DEATH_SECONDS, TOPPLE_SECONDS, beginMeshDeath, stepMeshDeath, type DyingMeshUnit, type MeshDeathEnv,
+  LYING_SECONDS, MESH_DEATH_SECONDS, TOPPLE_SECONDS, beginMeshDeath, stepMeshDeath, type DyingMeshUnit, type MeshDeathEnv,
 } from './mesh-death';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from './mesh-unit';
 import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
@@ -103,16 +103,26 @@ function fall(e: MeshUnitEntity, scene: THREE.Scene, fps: number): Fall {
     const result = stepMeshDeath(d, dt, world);
     if (result === 'removed') return { standing, landed, fade, landedPose, fadePoses };
     expect(result).toBe('fading');
-    if (was === 'toppling' && d.phase === 'fading') {
+    // GH-3140: she lies whole for LYING_SECONDS before the fade; "the fade" below is all the time she is down.
+    if (was === 'toppling' && d.phase === 'lying') {
       landed = head(e);
       landedPose = pose(e);
-    } else if (was === 'fading') {
+    } else if (was === 'lying' || was === 'fading') {
       fade.push(head(e));
       fadePoses.push(pose(e));
     }
   }
   throw new Error('the death never ended');
 }
+
+/** How high the top of her head may rest, as a share of her standing height: measured 0.10 to 0.17 on the adults and
+ *  0.24 to 0.28 on the child (GH-3140), each bound a little over its file's worst. */
+const HEAD_REST: Record<string, number> = {
+  'civilian_child.glb': 0.3,
+  'civilian_woman.glb': 0.2,
+  'farm_worker.glb': 0.2,
+  'office_worker.glb': 0.2,
+};
 
 describe('a killed civilian stays down through the fade (the four shipped files)', () => {
   it('finds all four on disk', () => {
@@ -125,13 +135,15 @@ describe('a killed civilian stays down through the fade (the four shipped files)
         it(`${file}, killed in ${clip}, at ${fps} fps: the head never rises after the topple ends, and no bone moves`, async () => {
           const scene = new THREE.Scene();
           const f = fall(living(await templateOf(file), scene, clip), scene, fps);
-          // She stood, and she is down: the topple turns her about the ground under her hips, so her head ends at the
-          // ground, give or take the lean of the pose (read at four killer bearings and 32 times through each clip,
-          // on all four files: within 0.09 of her standing height).
+          // She stood, and she is down. Since GH-3140 she lies ON the ground and not half under it, so the top of her
+          // head is as far up as the body is thick where it rests: 0.10 to 0.17 of her standing height on the three
+          // adults and 0.24 to 0.28 on the child, whose head is a quarter of her height (read 32 times through each
+          // clip, on all four files).
           expect(f.standing).toBeGreaterThan(0.3);
-          expect(Math.abs(f.landed)).toBeLessThan(f.standing * 0.2);
-          // The fade is drawn: 0.4 s of it, less the step that entered it.
-          expect(f.fade.length).toBeGreaterThanOrEqual(Math.floor(MESH_DEATH_SECONDS * fps) - 2);
+          expect(f.landed).toBeGreaterThan(0);
+          expect(f.landed).toBeLessThan(f.standing * HEAD_REST[file]);
+          // She is drawn down for all of it: the time she lies and the 0.4 s fade, less the steps that entered them.
+          expect(f.fade.length).toBeGreaterThanOrEqual(Math.floor((LYING_SECONDS + MESH_DEATH_SECONDS) * fps) - 2);
           expect(f.fade.length).toBeGreaterThan(0);
           for (const [k, h] of f.fade.entries()) expect(h, `fade step ${k + 1}`).toBeLessThanOrEqual(f.landed + 1e-9);
           // And she does not walk, sway or breathe lying there: the pose the topple left is the pose that fades.
@@ -149,15 +161,16 @@ describe('a killed civilian stays down through the fade (the four shipped files)
         for (let k = 0; k < 32; k++) {
           const scene = new THREE.Scene();
           const f = fall(living(t, scene, clip, 3, (k * 2) / 32), scene, 30);
-          worst = Math.max(worst, Math.abs(f.landed) / f.standing);
-          expect(Math.abs(f.landed), `${file} ${clip} phase ${k}`).toBeLessThan(f.standing * 0.2);
+          worst = Math.max(worst, f.landed / f.standing);
+          expect(f.landed, `${file} ${clip} phase ${k}`).toBeGreaterThan(0);
+          expect(f.landed, `${file} ${clip} phase ${k}`).toBeLessThan(f.standing * HEAD_REST[file]);
           for (const p of f.fadePoses) expect(p, `${file} ${clip} phase ${k}`).toEqual(f.landedPose);
         }
       }
     }
-    // The bound is not slack by an order: the worst lean leaves the head a real fraction of her height off the ground.
-    expect(worst).toBeGreaterThan(0.02);
-  });
+    // The bounds are not slack by an order: the child's head rests a real fraction of her height off the ground.
+    expect(worst).toBeGreaterThan(0.2);
+  }, 300_000);
 
   it('killed part-way through a change of clip (0.05 s into the blend): she stays down in the blended pose', async () => {
     for (const file of FILES) {
@@ -172,10 +185,12 @@ describe('a killed civilian stays down through the fade (the four shipped files)
         const d = beginMeshDeath(e, 7, { x: 5, y: 4 });
         const world = env(scene);
         while (d.phase === 'toppling') stepMeshDeath(d, 1 / 60, world);
+        // GH-3140: one killed on her way down to the crawl is not tipped, and goes on down: read her once she is there.
+        if (to === 'down') for (let k = 0; k < 15; k++) stepMeshDeath(d, 1 / 60, world);
         const landed = pose(e);
         let result: ReturnType<typeof stepMeshDeath> = 'fading';
         let steps = 0;
-        for (; steps < 60 && result === 'fading'; steps++) {
+        for (; steps < 600 && result === 'fading'; steps++) {
           result = stepMeshDeath(d, 1 / 60, world);
           if (result === 'fading') expect(pose(e), `${file} ${from} to ${to}, fade step ${steps + 1}`).toEqual(landed);
         }
@@ -202,6 +217,10 @@ describe('a killed civilian stays down through the fade (the four shipped files)
     held();
     while (d.phase === 'toppling') stepMeshDeath(d, 1 / 60, world);
     const landed = pose(e);
+    for (let k = 0; k < 10; k++) stepMeshDeath(d, 1 / 60, world);
+    expect(d.phase).toBe('lying');
+    held();
+    while (d.phase === 'lying') stepMeshDeath(d, 1 / 60, world);
     for (let k = 0; k < 10; k++) stepMeshDeath(d, 1 / 60, world);
     expect(d.phase).toBe('fading');
     held();
@@ -233,8 +252,8 @@ describe('a killed civilian stays down through the fade (the four shipped files)
           gone.set(d, k);
           continue;
         }
-        if (was === 'toppling' && d.phase === 'fading') landed.set(d, head(e));
-        else if (was === 'fading') expect(head(e), `step ${k}`).toBeLessThanOrEqual((landed.get(d) ?? Number.NaN) + 1e-9);
+        if (was === 'toppling' && d.phase === 'lying') landed.set(d, head(e));
+        else if (was === 'lying' || was === 'fading') expect(head(e), `step ${k}`).toBeLessThanOrEqual((landed.get(d) ?? Number.NaN) + 1e-9);
       }
     }
     expect(landed.size).toBe(2);
@@ -244,7 +263,7 @@ describe('a killed civilian stays down through the fade (the four shipped files)
     expect(b.root.parent).toBeNull();
   });
 
-  it('the topple itself is as it was: half a second, then the fade', async () => {
+  it('the topple is as long as it was: half a second; then she lies, and the fade is made when it starts', async () => {
     const scene = new THREE.Scene();
     const e = living(await templateOf(FILES[0]), scene, 'idle');
     const d = beginMeshDeath(e, 7, null);
@@ -255,6 +274,10 @@ describe('a killed civilian stays down through the fade (the four shipped files)
       steps++;
     }
     expect(Math.abs(steps / 60 - TOPPLE_SECONDS)).toBeLessThan(2 / 60);
+    expect(d.phase).toBe('lying');
+    expect(d.swaps.length).toBe(0);
+    while (d.phase === 'lying') stepMeshDeath(d, 1 / 60, world);
+    expect(d.phase).toBe('fading');
     expect(d.swaps.length).toBeGreaterThan(0);
   });
 });

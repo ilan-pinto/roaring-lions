@@ -33,8 +33,9 @@
  * per-figure pitch this file's own "The generic topple" section below
  * describes -- which likewise never fades, only a body with NEITHER a fall
  * NOR a wreck clip ever reaches this file's fade curve at all (a civilian,
- * whose GLB carries `down` but no `wreck`). `DyingMeshUnit.phase` (`falling`
- * / `toppling` / `fading` / `settling`) is what replaced the old
+ * whose GLB carries `down` but no `wreck`; since GH-3140 she lies whole for
+ * `LYING_SECONDS` first). `DyingMeshUnit.phase` (`falling` / `toppling` /
+ * `lying` / `fading` / `settling`) is what replaced the old
  * `settling: boolean` to say which of these shapes a given corpse is
  * currently in -- see that type's own doc comment and `stepMeshDeath`'s.
  *
@@ -54,8 +55,8 @@
  * direction is away from the killer's last known position, or straight back
  * from the entity's own facing when there is none (`toppleDirection`). Once
  * every figure has finished (`ToppleState.totalSeconds`), the swap onto the
- * wreck clip -- or, for a GLB with none, this file's own Pixi fade -- is
- * forced to a one-frame CUT (`startWreck(d, true)`): a blend would have the
+ * wreck clip -- or, for a GLB with none, the time it lies and then this
+ * file's own Pixi fade (GH-3140) -- is forced to a one-frame CUT (`startWreck(d, true)`): a blend would have the
  * mixer lay the wreck's pose under a figure still frozen 90 degrees over,
  * which reads as the corpse un-toppling itself. `yawCorpseRoots` then turns
  * the swapped-in corpse geometry -- bones that were NOT live at death and
@@ -147,14 +148,17 @@
 import * as THREE from 'three';
 import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
+import { endShadow } from './far-shadow';
+import { recordGroundSupport, supportHeight, supportPoint, type GroundSupport } from './ground-support';
 import { advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
+import { isSilhouette } from './silhouette';
 import { reassertHiddenFigures, stopSquadPlayers } from './squad-rig';
 import { carryTeamMark } from './team-mask';
 import { carryRoleMerge } from './role-merge';
 import { carrySunGlint, stripSunGlint } from './sun-glint';
 import { carryCivilianHue } from './civilian-hue';
-import { pickDeathClips } from './mesh-anim';
+import { MESH_UNITS_PER_TILE, pickDeathClips } from './mesh-anim';
 import { legacyOf, recordLegacyBase } from '../twin-identity';
 
 /** GH-943 P3 (T1): queues a subtree for node adoption (`ThreeRenderer.queueNodeAdoption`, a no-op on legacy). */
@@ -185,6 +189,20 @@ function meshDeathProgress(t: number, deathSeconds: number): number {
 export function meshDeathOpacity(t: number, deathSeconds: number = MESH_DEATH_SECONDS): number {
   return 1 - meshDeathProgress(t, deathSeconds) * 0.5;
 }
+
+/**
+ * GH-3140: the fade of a body that LAY first goes to nothing. The half above is right for a body nobody is looking at
+ * (it becomes a wreck, or is removed 0.4 s after the hit that killed it); one that has lain whole and still for
+ * `LYING_SECONDS` and is then removed at half strength goes from a solid body to nothing between two frames. Only a
+ * body with no wreck to leave lies (`DyingMeshUnit.lies`): the four civilian files. `mesh-evac.ts` has the same line
+ * for the same reason.
+ */
+export function meshLyingFadeOpacity(t: number, deathSeconds: number = MESH_DEATH_SECONDS): number {
+  return 1 - meshDeathProgress(t, deathSeconds);
+}
+
+/** GH-3140: a fading body stops casting its shadow once it is this much there or less: half-way through a fade to nothing. */
+export const SHADOW_ENDS_AT_OPACITY = 0.5;
 
 /** Pixels of downward sink as the body settles -- `renderer.ts:1263`'s own
  *  `p * 3`. Returned in PIXELS, not world units, matching Pixi's own units
@@ -284,7 +302,7 @@ export function endMeshDeathFade(swaps: readonly MeshFadeSwap[], adopt?: AdoptQu
   }
 }
 
-export type MeshDeathPhase = 'falling' | 'toppling' | 'fading' | 'settling';
+export type MeshDeathPhase = 'falling' | 'toppling' | 'lying' | 'fading' | 'settling';
 
 /** Where the round that killed this entity came from, in tile coordinates
  *  -- `ThreeRenderer.killerX/killerY`, written from the `destroyed` event's
@@ -297,8 +315,14 @@ export interface KillerRef {
 /** One entity mid-death. `phase` replaces the old `settling` boolean:
  *   - `falling`  -- playing `fall`/`fallAlt` once (D3); no fade clone exists
  *   - `toppling` -- the generic per-figure topple (D5, Task 5)
- *   - `fading`   -- Pixi's 0.4 s fade-to-half + sink; reached only by a
- *                   body that has nothing persistent to become (D4)
+ *   - `lying`    -- GH-3140: a body with no wreck to leave, down (toppled, or
+ *                   killed in the crawl it was held in): drawn whole where
+ *                   it lies for `LYING_SECONDS`, then `fading`
+ *   - `fading`   -- Pixi's 0.4 s fade-to-half; reached only by a body that
+ *                   has nothing persistent to become (D4). One that came
+ *                   through `lying` fades to nothing and is not lowered; the
+ *                   half and the sink are left for a body that fell by a clip
+ *                   and has no wreck (no shipped file)
  *   - `settling` -- the wreck one-shot until it pauses, then `MeshWreck`
  *  `t` is seconds since the CURRENT phase began. `swaps` is empty until
  *  the fading phase starts. Unlike Pixi's `dying`/`DyingUnit`, this needs no
@@ -320,6 +344,10 @@ export interface DyingMeshUnit {
   readonly fallAction: THREE.AnimationAction | null;
   topple: ToppleState | null;
   readonly killer: KillerRef | null;
+  /** GH-3140: the body is lying when it fades (it came through `lying`), so the fade does not lower it: the sink was
+   *  written for an upright figure, whose shins it hides, and takes a lying body under the ground whole. And it fades
+   *  to nothing, not to half (`meshLyingFadeOpacity`). */
+  lies: boolean;
 }
 
 /** Design D5 -- one live figure root and the frame it topples in. */
@@ -342,10 +370,97 @@ export interface ToppleState {
   readonly liveRoots: ReadonlySet<THREE.Bone>;
   /** Signed angle from the entity's forward to `direction`, about up. */
   readonly corpseYaw: number;
+  /** GH-3135: each corpse root's rotation as `yawCorpseRoots` last left it, so a root is turned once per pose the
+   *  mixer writes and never twice for the same one. */
+  readonly yawed: Map<THREE.Bone, THREE.Quaternion>;
+  /** GH-3140, GH-3147: what keeps the tipping body ON the ground; null only for a caller that did not ask for it. */
+  readonly ground: ToppleGround | null;
+  /**
+   * GH-3147: each wreck body's move to where its man landed, in its root's parent space, worked out once at the cut
+   * (`placeWreckBodies`); `left` is the root's position as that function last left it, so a root is moved once per
+   * position the mixer writes, as `yawed` does for its turn.
+   */
+  readonly placed: {
+    worked: boolean;
+    readonly of: Map<THREE.Bone, { readonly shift: THREE.Vector3; readonly left: THREE.Vector3 }>;
+  };
+}
+
+/**
+ * GH-3140: what `holdOnGround` needs to keep each tipping figure's lowest skinned point on the ground. The topple turns
+ * a figure about the ground point under its root, so its near side goes under the ground and it lands with its centre
+ * line AT ground level; a body falls over its own edge. Nobody sees that on a body that is swapped for a wreck the
+ * moment it lands. One with no wreck lies there to be looked at.
+ */
+/** GH-3147: one figure of a frozen pose, as `ToppleGround.rigid` describes it. */
+export interface RigidFigure {
+  readonly a: Float32Array;
+  readonly h: Float32Array;
+  readonly meanA: number;
+  readonly meanH: number;
+  /** Its centre is already no higher than a lying body's (`LANDED_CENTRE`): it is down. A unit whose figures all are
+   *  is not tipped (`beginMeshDeath`). */
+  readonly lying: boolean;
+}
+
+export interface ToppleGround {
+  /**
+   * Every skinned mesh that is drawn, the vertices of it that are read each frame (indices into its `support`), and the
+   * figure each of those hangs from. Not every vertex of hers: a few hundred, copied out of the geometry when its template
+   * was loaded (`units/ground-support.ts` says which, how close that reads, and why nothing here may read the geometry).
+   */
+  readonly meshes: readonly {
+    readonly mesh: THREE.SkinnedMesh;
+    readonly support: GroundSupport;
+    readonly vertices: Uint32Array;
+    readonly owner: Int16Array;
+  }[];
+  /**
+   * Per figure, how far over the ground (under it, if negative) its lowest point was at the kill; `Infinity` for a
+   * figure with no skin of its own, which is not held. The point is held in the band between the ground and this
+   * height, whichever way round, and the band closes onto the ground as the figure tips (`holdOnGround`). So a sole
+   * a centimetre under the ground alive is not jerked out of it at the kill, a foot a centimetre up in mid-stride is
+   * not carried higher, and one killed while getting up from the crawl, whose pose is authored under the ground, is
+   * on the ground by the time she lands.
+   */
+  readonly stood: readonly number[];
+  /** Per figure: up, in its root's parent space, one world unit long. Right for a parent scaled evenly, which every
+   *  unit's is. */
+  readonly up: readonly THREE.Vector3[];
+  readonly groundY: number;
+  /** The body straightens to its standing clip as it tips: one with no wreck to leave, whose file has that clip. Every
+   *  other pose freezes through the tip, and the mixer is not run. */
+  readonly straightens: boolean;
+  /**
+   * GH-3147, per figure, for a pose that freezes (`straightens` false): its kept vertices at the kill as two numbers
+   * each, how far along the fall from the point it tips about (`a`) and how high over the ground (`h`), in world units.
+   * A frozen figure turns as one piece, so at tip angle `x` such a vertex is `h cos x - a sin x` over the ground: the
+   * lowest point of every frame is a few hundred multiplications, and no skin is read after the kill. Null for a body
+   * that straightens, which is read off its skin each frame.
+   */
+  readonly rigid: readonly (RigidFigure | null)[] | null;
+  /** GH-3147, per figure of a frozen pose: the mean of its kept vertices as it lies landed, in world space (height not
+   *  used); null for a figure with no skin of its own. Where its wreck body is put (`placeWreckBodies`). */
+  readonly landed: readonly (THREE.Vector3 | null)[] | null;
 }
 
 export const TOPPLE_SECONDS = 0.5;
 export const TOPPLE_STAGGER_SECONDS = 0.1;
+/**
+ * GH-3140: how long a body with no wreck to leave lies whole before its 0.4 s fade. It was 0: a killed civilian was
+ * gone 0.4 s after landing, thinning all the while, beside soldiers whose bodies stay for the mission.
+ */
+export const LYING_SECONDS = 2;
+/**
+ * GH-3147: the unit types whose wreck is a machine, not a man. A man's wreck body is turned so its head lies along his
+ * fall (`yawCorpseRoots`); a machine has no head to lay, and turned the same way it rested back to front whenever it fell
+ * straight back (no killer known, or one dead ahead). Its wreck stays at the heading the unit stood at. By type, because
+ * nothing in a file says what its wreck is a wreck of; `topple-rests.test.ts` holds both names against the shipped files.
+ */
+/** GH-3147: see `LANDED_CENTRE`. */
+export const LANDED_CENTRE_M = 0.3;
+
+export const WRECK_KEEPS_HEADING: ReadonlySet<string> = new Set(['moto_rpg', 'ugv_recon_dog']);
 const TOPPLE_ANGLE = Math.PI / 2;
 const UP = new THREE.Vector3(0, 1, 0);
 const LIVE_SCALE = 0.5;
@@ -407,7 +522,12 @@ export function liveFigureRoots(root: THREE.Object3D): THREE.Bone[] {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function beginTopple(entity: MeshUnitEntity, direction: THREE.Vector3): ToppleState {
+export function beginTopple(
+  entity: MeshUnitEntity,
+  direction: THREE.Vector3,
+  onGround = false,
+  straightens = false
+): ToppleState {
   entity.root.updateWorldMatrix(true, true);
   const groundY = entity.root.position.y;
   const axisWorld = UP.clone().cross(direction).normalize();
@@ -427,14 +547,127 @@ export function beginTopple(entity: MeshUnitEntity, direction: THREE.Vector3): T
     };
   });
   const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
-  const corpseYaw = Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
+  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId)
+    ? 0
+    : Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
   return {
     direction,
     figures,
     totalSeconds: TOPPLE_SECONDS + TOPPLE_STAGGER_SECONDS * Math.max(0, roots.length - 1),
     liveRoots: new Set(roots),
     corpseYaw,
+    yawed: new Map(),
+    ground: onGround ? toppleGround(entity, roots, groundY, direction, straightens && entity.actions.has('idle')) : null,
+    placed: { worked: false, of: new Map() },
   };
+}
+
+/** The lowest of the vertices `ground` reads, per figure, as they are posed now, in world units over the ground;
+ *  `Infinity` for a figure with none. Reads every bone's world matrix, so it updates them first. */
+function lowestPoints(entity: MeshUnitEntity, ground: Pick<ToppleGround, 'meshes' | 'groundY'>, figures: number): number[] {
+  // The whole call, not `updateWorldMatrix`: a skinned mesh keeps the inverse of its own world matrix for exactly this
+  // read, and only its own `updateMatrixWorld` refreshes it.
+  entity.root.updateMatrixWorld(true);
+  const lows = new Array<number>(figures).fill(Infinity);
+  for (const { mesh, support, vertices, owner } of ground.meshes) {
+    for (let k = 0; k < vertices.length; k++) {
+      const y = supportHeight(mesh, support, vertices[k]) - ground.groundY;
+      if (y < lows[owner[k]]) lows[owner[k]] = y;
+    }
+  }
+  return lows;
+}
+
+/** GH-3140: built once, at the kill. A vertex belongs to its heaviest bone, and to the figure that bone hangs from; one
+ *  that hangs from no live figure (a man already lost) is not read. */
+function toppleGround(
+  entity: MeshUnitEntity,
+  roots: readonly THREE.Bone[],
+  groundY: number,
+  direction: THREE.Vector3,
+  straightens: boolean
+): ToppleGround {
+  const figureOf = new Map<THREE.Object3D, number>();
+  roots.forEach((root, i) => root.traverse((o) => figureOf.set(o, i)));
+  const meshes: { mesh: THREE.SkinnedMesh; support: GroundSupport; vertices: Uint32Array; owner: Int16Array }[] = [];
+  entity.root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    // Her body only. An outline shell is a skinned mesh too, of a geometry of its own that nobody recorded; the renderer
+    // takes the outline off before a death (`ThreeRenderer.updateMeshUnits`), and this holds for a caller that has not.
+    if (!mesh.isSkinnedMesh || !mesh.visible || isSilhouette(mesh)) return;
+    // Recorded when the template was held, before its arrays went; for a template nobody holds (a test, the garage), now.
+    const support = recordGroundSupport(mesh);
+    if (support === null) return;
+    const vertices: number[] = [];
+    const owner: number[] = [];
+    for (let k = 0; k < support.count; k++) {
+      const figure = figureOf.get(mesh.skeleton.bones[support.heaviest[k]]);
+      if (figure === undefined) continue;
+      vertices.push(k);
+      owner.push(figure);
+    }
+    if (vertices.length > 0) meshes.push({ mesh, support, vertices: Uint32Array.from(vertices), owner: Int16Array.from(owner) });
+  });
+  const up = roots.map((bone) => {
+    const parent = bone.parent ?? entity.root;
+    const toParent = parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    return UP.clone().applyQuaternion(toParent).normalize().divideScalar(parent.getWorldScale(new THREE.Vector3()).y);
+  });
+  const stood = lowestPoints(entity, { meshes, groundY }, roots.length);
+  if (straightens) return { meshes, stood, up, groundY, straightens, rigid: null, landed: null };
+  // A frozen pose: read its skin this once (`lowestPoints` has just updated the matrices).
+  const along = roots.map(() => [] as number[]);
+  const high = roots.map(() => [] as number[]);
+  const sums = roots.map(() => new THREE.Vector3());
+  const p = new THREE.Vector3();
+  for (const { mesh, support, vertices, owner } of meshes) {
+    for (let k = 0; k < vertices.length; k++) {
+      supportPoint(mesh, support, vertices[k], p);
+      sums[owner[k]].add(p);
+      along[owner[k]].push(p.x);
+      along[owner[k]].push(p.z);
+      high[owner[k]].push(p.y - groundY);
+    }
+  }
+  const rigid: (RigidFigure | null)[] = [];
+  const landed: (THREE.Vector3 | null)[] = [];
+  roots.forEach((bone, i) => {
+    const count = high[i].length;
+    if (count === 0) {
+      rigid.push(null);
+      landed.push(null);
+      return;
+    }
+    // The point it tips about: on the ground under its root (`beginTopple`'s own pivot, in world space).
+    const pivot = bone.getWorldPosition(new THREE.Vector3());
+    const a = new Float32Array(count);
+    let meanA = 0;
+    let meanH = 0;
+    for (let k = 0; k < count; k++) {
+      a[k] = (along[i][2 * k] - pivot.x) * direction.x + (along[i][2 * k + 1] - pivot.z) * direction.z;
+      meanA += a[k] / count;
+      meanH += high[i][k] / count;
+    }
+    const lying = meanH <= LANDED_CENTRE;
+    rigid.push({ a, h: Float32Array.from(high[i]), meanA, meanH, lying });
+    // Landed, a quarter turn on: what was `h` high is `h` along the fall, and what was across it stays across it.
+    landed.push(sums[i].multiplyScalar(1 / count).addScaledVector(direction, meanH - meanA));
+  });
+  return { meshes, stood, up, groundY, straightens, rigid, landed };
+}
+
+/** GH-3147: per figure of a frozen pose, its lowest point over the ground at time `t` of the topple (`ToppleGround.rigid`). */
+function rigidLows(state: ToppleState, rigid: NonNullable<ToppleGround['rigid']>, t: number): number[] {
+  return state.figures.map((f, i) => {
+    const r = rigid[i];
+    if (!r) return Infinity;
+    const angle = toppleAngle(t - f.delaySeconds);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    let low = Infinity;
+    for (let k = 0; k < r.a.length; k++) low = Math.min(low, r.h[k] * cos - r.a[k] * sin);
+    return low;
+  });
 }
 
 /** Writes every figure's pitch for time `t` since the topple began. */
@@ -449,26 +682,163 @@ export function applyTopple(state: ToppleState, t: number): void {
   }
 }
 
+/**
+ * GH-3140: after `applyTopple(state, t)`, carries each figure straight up or down so that its lowest skinned point is in
+ * its band: between the ground and where that point was at the kill, the far end drawn in to the ground as the figure
+ * tips, so that it LANDS on the ground whatever it was killed in. Measured on the pose as it is drawn this frame,
+ * because the pose is still moving: the body straightens as it falls (`beginMeshDeath`). `applyTopple` writes the root
+ * afresh from its rest each frame, so this does not pile up.
+ */
+export function holdOnGround(entity: MeshUnitEntity, state: ToppleState, t: number): void {
+  const ground = state.ground;
+  if (!ground) return;
+  const lows = ground.rigid ? rigidLows(state, ground.rigid, t) : lowestPoints(entity, ground, state.figures.length);
+  for (let i = 0; i < state.figures.length; i++) {
+    const low = lows[i];
+    const stood = ground.stood[i];
+    if (low === Infinity || stood === Infinity) continue;
+    const f = state.figures[i];
+    const angle = toppleAngle(t - f.delaySeconds);
+    const left = stood * (1 - angle / TOPPLE_ANGLE);
+    let lift = Math.min(Math.max(low, Math.min(0, left)), Math.max(0, left)) - low;
+    const r = ground.rigid?.[i];
+    if (r && r.meanH > LANDED_CENTRE) {
+      // GH-3147: a frozen pose cannot fold. Tipped a quarter turn, a kneeling man's shins or a shouldered tube point
+      // at the ground, and held on his lowest point he rests on them with his trunk half a metre up, then drops onto
+      // his wreck at the cut. A body lies on its trunk: his centre is never higher than that of a plank as thick as a
+      // lying body tipping over its edge, and what of him points down past that goes under the ground, where it is
+      // not seen. A man killed standing straight is under that line all the way and is not touched.
+      const centre = r.meanH * Math.cos(angle) - r.meanA * Math.sin(angle);
+      const cap = r.meanH * Math.cos(angle) + LANDED_CENTRE * Math.sin(angle);
+      if (centre + lift > cap) lift = cap - centre;
+    }
+    if (lift !== 0) f.bone.position.addScaledVector(ground.up[i], lift);
+  }
+}
+
+/** How far the renderer has turned the squad figure whose group `parent` is, about the upright axis; 0 for any other node. */
+function squadGroupYaw(entity: MeshUnitEntity, parent: THREE.Object3D): number {
+  for (const f of entity.squad?.figures ?? []) if (f.group === parent) return parent.rotation.y;
+  return 0;
+}
+
 /** After the swap: every parentless bone that is visible now and was NOT a
  *  live root at death is corpse geometry that just appeared; yaw it about
  *  its own origin so its head lies along the fall direction (the kit prone
- *  build has its head at local +X). Applied after each `mixer.update` in
- *  the settle phase, since the wreck clip re-keys the bone every update;
- *  once the wreck stops being updated the last write persists. An authored
- *  wreck POSE (no swap: the live root stays the live root) is untouched. */
+ *  build has its head at local +X). Called after each `mixer.update` from
+ *  the swap on, and it turns a root ONCE per pose the mixer wrote.
+ *
+ *  GH-3135: the mixer does NOT re-key a bone every update. three's
+ *  `PropertyMixer.apply` writes a bone only when its blended value changed,
+ *  and the wreck of every shipped file that topples is a held pose (its keys
+ *  are equal to the bit), so after the first write the bone is left alone. Turning it on every update (as this did) piled the turn
+ *  up, once per frame of the settle: one turn at 20 fps, three at 60, seven
+ *  at 144 for a kit team, so the wreck spun and rested at a heading set by
+ *  the frame rate. A root that is still exactly as this function left it
+ *  has had its turn; one the mixer has written since (an animated collapse,
+ *  should one ship) is turned again from that new pose.
+ *
+ *  An authored wreck POSE (no swap: the live root stays the live root) is
+ *  untouched. */
 export function yawCorpseRoots(entity: MeshUnitEntity, state: ToppleState): void {
-  if (state.corpseYaw === 0) return;
   const q = new THREE.Quaternion();
   entity.root.traverse((o) => {
     const b = o as THREE.Bone;
     if (!b.isBone) return;
     if ((b.parent as THREE.Bone | null)?.isBone) return;
     if (state.liveRoots.has(b) || b.scale.x <= LIVE_SCALE) return;
+    const left = state.yawed.get(b);
+    if (left !== undefined && left.equals(b.quaternion)) return;
     const parent = b.parent ?? entity.root;
+    // GH-3147: `corpseYaw` is measured from the UNIT's facing. A squad man's roots hang from his own group, which the
+    // renderer turns to the way HE faces (`ThreeRenderer`, the squad placement), and his corpse root with it: his body
+    // lay off the fall by that turn, up to a half turn for a man looking back. Take the group's turn off.
+    const yaw = state.corpseYaw - squadGroupYaw(entity, parent);
+    if (yaw === 0) return;
     const upLocal = UP.clone().applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
-    q.setFromAxisAngle(upLocal, state.corpseYaw);
+    q.setFromAxisAngle(upLocal, yaw);
     b.quaternion.premultiply(q);
+    if (left !== undefined) left.copy(b.quaternion);
+    else state.yawed.set(b, b.quaternion.clone());
   });
+}
+
+/**
+ * GH-3147: the most a landed body's centre (the mean of its kept vertices) stands over the ground, in world units:
+ * LANDED_CENTRE_M metres. The wreck bodies of the shipped files have theirs 0.2 to 0.45 m up.
+ */
+const LANDED_CENTRE = LANDED_CENTRE_M / MESH_UNITS_PER_TILE;
+
+/**
+ * GH-3147: whose wreck body a parentless bone is, by the rigs' naming (tools/units/rig.py): `<man>_death_root` is the
+ * body of the man on `<man>_root`, and of his walker `<man>w_root` where a file gives him one for the move
+ * (`_walker_specs`). Not by where the two stand: most files put them on one spot, but the breach team and the charge
+ * squad author the body 0.2 to 0.3 m from the man, and the sniper's 0.36 m. A man with no body of his own, and a body of
+ * no man (the diggers' spoil heap), are left alone.
+ */
+const WRECK_BODY_SUFFIX = '_death_root';
+const LIVE_BODY_SUFFIXES = ['_root', 'w_root'] as const;
+
+/**
+ * GH-3147: after the swap, moves each wreck body along the fall to where its man landed. A man tips about the ground
+ * under his feet, so he lands with his length out along the fall; his wreck body is authored about the spot he stood
+ * on, 0.8 to 1 m back (measured, every shipped file), and the cut drew him jumping that far. The feet stay planted
+ * through the fall; it is the wreck that goes to him. Along the fall only. The centres are means of kept vertices
+ * (`units/ground-support.ts`): his from the kill (`ToppleGround.landed`), the wreck body's read once here.
+ *
+ * Called with `yawCorpseRoots`, after each `mixer.update` from the swap on; like it, it moves a root once per position
+ * the mixer wrote. A machine's wreck (`WRECK_KEEPS_HEADING`) is not a body of its rider and stays where it is authored.
+ */
+export function placeWreckBodies(entity: MeshUnitEntity, state: ToppleState): void {
+  const landed = state.ground?.landed;
+  if (!landed || WRECK_KEEPS_HEADING.has(entity.typeId)) return;
+  const placed = state.placed;
+  if (!placed.worked) {
+    placed.worked = true;
+    entity.root.updateMatrixWorld(true);
+    // Each wreck body: the kept vertices that hang from a parentless bone named as one (`WRECK_BODY_SUFFIX`).
+    const sums = new Map<THREE.Bone, { sum: THREE.Vector3; count: number }>();
+    const p = new THREE.Vector3();
+    entity.root.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh || !mesh.visible || isSilhouette(mesh)) return;
+      const support = recordGroundSupport(mesh);
+      if (support === null) return;
+      const topOf = mesh.skeleton.bones.map((bone) => {
+        let top = bone;
+        while ((top.parent as THREE.Bone | null)?.isBone) top = top.parent as THREE.Bone;
+        return top;
+      });
+      for (let k = 0; k < support.count; k++) {
+        const top = topOf[support.heaviest[k]];
+        if (!top.name.endsWith(WRECK_BODY_SUFFIX)) continue;
+        let s = sums.get(top);
+        if (!s) sums.set(top, (s = { sum: new THREE.Vector3(), count: 0 }));
+        s.sum.add(supportPoint(mesh, support, k, p));
+        s.count++;
+      }
+    });
+    for (const [top, { sum, count }] of sums) {
+      const prefix = top.name.slice(0, -WRECK_BODY_SUFFIX.length);
+      const man = state.figures.findIndex((f) => LIVE_BODY_SUFFIXES.some((live) => f.bone.name === prefix + live));
+      const lay = man < 0 ? null : landed[man];
+      if (!lay) continue;
+      const centre = sum.multiplyScalar(1 / count);
+      const along = (lay.x - centre.x) * state.direction.x + (lay.z - centre.z) * state.direction.z;
+      const parent = top.parent ?? entity.root;
+      const shift = state.direction
+        .clone()
+        .multiplyScalar(along)
+        .applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert())
+        .divideScalar(parent.getWorldScale(new THREE.Vector3()).x);
+      placed.of.set(top, { shift, left: new THREE.Vector3(NaN, NaN, NaN) });
+    }
+  }
+  for (const [top, { shift, left }] of placed.of) {
+    if (left.equals(top.position)) continue;
+    top.position.add(shift);
+    left.copy(top.position);
+  }
 }
 
 /** Switches the entity onto its picked wreck clip and enters `settling`.
@@ -479,6 +849,13 @@ function startWreck(d: DyingMeshUnit, cut: boolean): void {
   applyMeshClip(d.entity, pick.wreck, { once: true, cut });
   d.wreckAction = d.entity.actions.get(pick.wreck) ?? null;
   d.phase = 'settling';
+  d.t = 0;
+}
+
+/** GH-3140: the toppled body with no wreck to leave lies where it landed, whole, before it fades. */
+function beginLyingPhase(d: DyingMeshUnit): void {
+  d.phase = 'lying';
+  d.lies = true;
   d.t = 0;
 }
 
@@ -508,13 +885,19 @@ function beginFadePhase(d: DyingMeshUnit, adopt: AdoptQueue | undefined): void {
  *      overwatch, killed where it stood), so there is nothing to fall OR
  *      topple. Straight to `settling`.
  *   3. Neither: D5's generic topple. The pose freezes -- no clip is applied
- *      and the mixer is never advanced while toppling -- and each live
+ *      and the mixer is never advanced while toppling (but see 4) -- and each live
  *      figure root (`liveFigureRoots`) pitches 90 deg over `TOPPLE_SECONDS`,
  *      staggered `TOPPLE_STAGGER_SECONDS` apart, about the ground point
  *      beneath its own origin, away from `killer` (or straight back from
  *      the entity's own facing with none). Once every figure lands, the
- *      swap to the wreck (or, with none, the Pixi fade) is a one-frame
- *      CUT -- see `stepMeshDeath`'s `toppling` branch.
+ *      swap to the wreck is a one-frame CUT -- see `stepMeshDeath`'s
+ *      `toppling` branch.
+ *   4. GH-3140, a body with no `wreck` clip to leave (a civilian): it
+ *      topples as in 3, but it is the one topple that is looked at
+ *      afterwards, so it straightens to `idle` as it falls and is kept on
+ *      the ground (`ToppleGround`); then it lies whole for `LYING_SECONDS`
+ *      and fades. Killed in the crawl (`down`) it is not tipped at all:
+ *      `lying` from the kill.
  *
  *  `entityId` defaults to 0 so every existing call site (test fixtures with
  *  no sim entity id to give) keeps compiling with unchanged, deterministic
@@ -539,6 +922,7 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
     wreckAction: null as THREE.AnimationAction | null,
     topple: null as ToppleState | null,
     killer,
+    lies: false,
   };
 
   // D3: the supplied fall, entered through the ordinary crossfade.
@@ -567,10 +951,67 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
     return d;
   }
 
+  // GH-3140: nothing to leave, and already down in the crawl a pinned civilian is held in (`down`, on a file with no
+  // wreck: `meshClipOrFallback`). There is nothing to fall from. The topple tipped her a quarter turn out of the crawl,
+  // onto her head or her feet by where the shot came from. She lies as she is.
+  // The literal `wreck`, as the end of the topple asks it (`stepMeshDeath`): the two must agree, or a body would be
+  // tipped for a wreck and then left to lie.
+  const leavesNothing = !entity.actions.has('wreck');
+  if (leavesNothing && entity.currentClip === 'down') {
+    return { ...base, phase: 'lying', fallAction: null, lies: true };
+  }
+
   // D5: the generic topple. The pose freezes (no clip applied, mixer not
   // advanced); each live figure root pitches about its own feet.
-  const topple = beginTopple(entity, toppleDirection(entity, killer));
+  // GH-3140: a body with no wreck to leave is seen lying. It straightens as
+  // it falls, by the usual blend to the standing clip (tipped rigidly out of
+  // a stride it lands with a leg or an arm 0.4 to 0.6 m out of line, and
+  // lies propped on it), and it is kept ON the ground through the tip. One
+  // that leaves a wreck tips as it always has. The clip is asked for BEFORE
+  // the topple reads the roots: where the switch is a cut and not a blend,
+  // the stopped clip puts the bones back to rest at once, and that is the
+  // pose the mixer goes on from. A file with no standing clip is asked for
+  // nothing (`applyMeshClip` plays nothing) and freezes (`straightens`).
+  if (leavesNothing) applyMeshClip(entity, 'idle');
+  // GH-3147: every toppling body is kept on the ground; only one with no wreck to leave straightens as it goes.
+  const topple = beginTopple(entity, toppleDirection(entity, killer), true, leavesNothing);
+  // GH-3147: every figure already down, in a pose the "already down" test above does not know: nothing to tip, so
+  // straight to the wreck, as there. A quarter turn stands a lying body on its head or its feet, and its landing spot
+  // (where its wreck is put) would be a body's length from where it lies. Of the shipped files this is the wounded man
+  // placed dead at load, whose rest pose lies; killed in play he is in a clip that test knows.
+  const rigid = topple.ground?.rigid;
+  if (rigid && rigid.some((r) => r !== null) && rigid.every((r) => r === null || r.lying)) {
+    const d: DyingMeshUnit = { ...base, phase: 'settling', fallAction: null };
+    startWreck(d, false);
+    return d;
+  }
   return { ...base, phase: 'toppling', fallAction: null, topple };
+}
+
+/**
+ * GH-3108: a death the ragdolls took and then gave back (their bodies flew apart: the guard in `physics/ragdoll-world.ts`)
+ * carries on by its clip. The ragdoll's pose sample stopped every action, the takeover gave up the fade's material clones, and
+ * the ragdoll system has put the bones back as the screen had them. `heldSeconds` is how long the ragdolls had it: the fall or
+ * the topple is moved on by that much, so the screen makes ONE cut, to the body part-way down or lying, and never stands a
+ * man back up to fall a second time. By phase:
+ *
+ * - a topple writes from the rest it kept (`applyTopple`): only its clock moves;
+ * - a fall is a clip: it is started again at the time it would have reached;
+ * - a wreck already settling is a clip too: it is held on its last frame, where a settled wreck is;
+ * - a fade gets its clones back, and fades from where it was.
+ */
+export function resumeMeshDeath(d: DyingMeshUnit, adopt?: AdoptQueue, heldSeconds = 0): void {
+  if (d.phase === 'fading') {
+    if (d.swaps.length === 0) d.swaps = beginMeshDeathFade(d.entity.root, adopt);
+    return;
+  }
+  if (d.phase === 'falling' || d.phase === 'toppling') d.t += Math.max(0, heldSeconds);
+  const action = d.phase === 'falling' ? d.fallAction : d.phase === 'settling' ? d.wreckAction : null;
+  if (!action) return;
+  for (const other of d.entity.actions.values()) if (other !== action) other.stop();
+  d.entity.fades.clear();
+  action.reset().setEffectiveWeight(1).play();
+  action.time = d.phase === 'falling' ? Math.min(d.t, action.getClip().duration) : action.getClip().duration;
 }
 
 /** Persistent wreckage -- the mesh-path counterpart of `renderer.ts`'s
@@ -601,8 +1042,12 @@ export interface MeshDeathEnv {
 }
 
 /**
- * Advances one dying entity by `dtSeconds`. Four phases (`d.phase`,
- * `MeshDeathPhase`):
+ * Advances one dying entity by `dtSeconds`. Five phases (`d.phase`,
+ * `MeshDeathPhase`); the four below, and GH-3140's `lying` between the
+ * topple and the fade of a body with no wreck to leave: it is drawn whole
+ * and still for `LYING_SECONDS`, in the pose the topple left (or, killed in
+ * the crawl, with its mixer running: that clip is a held pose). During its
+ * topple, and only its, the mixer does run, for the blend to standing:
  *
  *  1. **Falling** (D3): the picked `fall`/`fallAlt` plays through the
  *     ordinary mixer, `advanceMeshClipFades` included -- no opacity write,
@@ -626,10 +1071,14 @@ export interface MeshDeathEnv {
  *     delay plus its own `TOPPLE_SECONDS` has elapsed
  *     (`d.t >= topple.totalSeconds`), the swap onward is a forced CUT
  *     (`startWreck(d, true)` for a GLB with a `wreck` clip, else
- *     `beginFadePhase`) -- never a blend, since blending would lay the new
- *     pose under a figure still frozen 90 degrees over.
+ *     `beginLyingPhase`) -- never a blend, since blending would lay the new
+ *     pose under a figure still frozen 90 degrees over. The wreck pose is
+ *     written in the same call as the cut (GH-3135): the frame that ends
+ *     the topple draws the wreck, never the bind pose the cut leaves.
  *  3. **Fading**: Pixi's curve, verbatim and unchanged from before this
- *     module grew a topple -- opacity and sink advance. After a topple the
+ *     module grew a topple -- opacity advances, and the sink too. A body
+ *     that lay first (`d.lies`) is not lowered, and its fade goes to
+ *     nothing where the curve stops at half. After a topple the
  *     mixer does NOT run, exactly as it does not during the topple: the
  *     living clip is still the current action, and one `mixer.update`
  *     writes its standing pose back over the pitch `applyTopple` left, so
@@ -641,7 +1090,7 @@ export interface MeshDeathEnv {
  *     before. In shipped files the fade is reached ONLY by a body with no
  *     fall, no already-down match
  *     and no `wreck` clip to topple into (a civilian's `down`-only GLB,
- *     via `beginFadePhase` at the end of the `toppling` branch) -- a body
+ *     via `beginFadePhase` at the end of the `lying` branch) -- a body
  *     that falls or topples into a real wreck never pays for a fade clone
  *     it will not use (D4). Once the window closes: the entity is removed
  *     and fully disposed here, returning `'removed'` -- unconditionally,
@@ -696,10 +1145,10 @@ export interface MeshDeathEnv {
  * gap (a runtime limitation, not an art decision), and named it as a
  * limitation worth removing once this task's own work made it reachable.
  * `THREE.LoopOnce`/`clampWhenFinished` is that removal: today's static
- * clips settle in one settle-phase frame regardless (a `duration`-0 or
- * already-constant clip clamps on its very first `mixer.update`), and a
- * future animated collapse plays out in full before the corpse freezes,
- * with no further change needed here.
+ * clips settle as soon as the settle's frames add up to the clip's own
+ * length (0.042 s on the teams: one frame at 20 fps, three at 60; GH-3135
+ * measured it), and a future animated collapse plays out in full before the
+ * corpse freezes, with no further change needed here.
  *
  * Either non-`'fading'` result is bookkeeping for the caller: drop this
  * `DyingMeshUnit` from whatever list it came from, and if a `MeshWreck`
@@ -711,7 +1160,10 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     advanceMeshClipFades(d.entity, dtSeconds);
     d.entity.mixer.update(dtSeconds);
     reassertHiddenFigures(d.entity.squad);
-    if (d.topple) yawCorpseRoots(d.entity, d.topple);
+    if (d.topple) {
+      yawCorpseRoots(d.entity, d.topple);
+      placeWreckBodies(d.entity, d.topple);
+    }
     // Ruling 10 (C1): `action.paused` alone flips true on the THIRD frame of
     // a blend-in, not at its end -- three.js's own `LoopOnce` +
     // `clampWhenFinished` clamps `.paused` off the wreck CLIP's own duration,
@@ -770,12 +1222,56 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     const topple = d.topple;
     if (!topple) throw new Error('mesh-death: toppling with no ToppleState');
     d.t += dtSeconds;
+    if (topple.ground?.straightens) {
+      // GH-3140: the one topple that runs its mixer, for the blend to standing. Each root is tipped from where the
+      // clips have it NOW, so a runner's forward lean goes with the stride; tipped from the lean it was killed in, the
+      // body lies on a slant. The mixer writes a bone only when its value changed, so the last rest is put back
+      // first: read straight off the bone, an unwritten root would be last frame's tipped one, tipped again.
+      for (const f of topple.figures) {
+        f.bone.quaternion.copy(f.restQuaternion);
+        f.bone.position.copy(f.restPosition);
+      }
+      advanceMeshClipFades(d.entity, dtSeconds);
+      d.entity.mixer.update(dtSeconds);
+      reassertHiddenFigures(d.entity.squad);
+      for (const f of topple.figures) {
+        f.restQuaternion.copy(f.bone.quaternion);
+        f.restPosition.copy(f.bone.position);
+      }
+    }
     applyTopple(topple, d.t);
+    holdOnGround(d.entity, topple, d.t);
     if (d.t < topple.totalSeconds) return 'fading';
     // The swap is always a cut: a blend would have the mixer lay the wreck
     // pose under a figure still pitched 90 deg (spec 3.3).
-    if (d.entity.actions.has('wreck')) startWreck(d, true);
-    else beginFadePhase(d, env.adopt);
+    if (d.entity.actions.has('wreck')) {
+      startWreck(d, true);
+      // GH-3135: and the wreck is evaluated in this same call. The cut stops the living clip, and three puts a
+      // stopped action's bones back in their BIND pose at once: every living root AND every corpse root at scale 1,
+      // upright, a man the team had lost included. Left to the next frame's `mixer.update`, that pose was drawn: for
+      // one frame the unit stood up again with its own wreck through it. That is every unit playing its file's own
+      // clips (13 of the 19 shipped files that topple, the Recon Robot and the Motorcycle among them, and a squad
+      // drawn as one). A squad whose figures play their own clips has no team clip to stop: it drew its toppled men
+      // one frame more and the wreck a frame late, and now cuts on the same frame as the rest. No time passes here;
+      // the settle's clock starts on the next call, as before.
+      d.entity.mixer.update(0);
+      reassertHiddenFigures(d.entity.squad);
+      yawCorpseRoots(d.entity, topple);
+      placeWreckBodies(d.entity, topple);
+    } else beginLyingPhase(d);
+    return 'fading';
+  }
+
+  if (d.phase === 'lying') {
+    d.t += dtSeconds;
+    // A toppled body lies in the pose the topple left (the mixer would write the living clip back over it). One killed
+    // in the crawl keeps its mixer: `down` is a held pose, and a body shot part-way down to it goes on down.
+    if (d.topple === null) {
+      advanceMeshClipFades(d.entity, dtSeconds);
+      d.entity.mixer.update(dtSeconds);
+    }
+    reassertHiddenFigures(d.entity.squad);
+    if (d.t >= LYING_SECONDS) beginFadePhase(d, env.adopt);
     return 'fading';
   }
 
@@ -783,8 +1279,16 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
   // reaches this phase at all (D4): a fall or a topple with a `wreck` clip
   // to become goes straight from its own phase to `settling` instead.
   d.t += dtSeconds;
-  setMeshDeathOpacity(d.swaps, meshDeathOpacity(d.t));
-  d.entity.root.position.y = d.baseWorldY - meshDeathSinkPx(d.t) * WORLD_Y_PER_LIFT_PIXEL;
+  // GH-3140: a body that lay fades to nothing; any other to half, as before.
+  const opacity = d.lies ? meshLyingFadeOpacity(d.t) : meshDeathOpacity(d.t);
+  setMeshDeathOpacity(d.swaps, opacity);
+  // GH-3140: her shadow goes when she is half gone. It cannot fade with her (`endShadow`), and left in to the end it
+  // was a full shadow under a body nearly gone. Only the fade to nothing is ever under half on a frame that is drawn:
+  // the fade to half reaches it on the call that removes the body. Asked again on each frame left (a dozen, a few
+  // meshes each): the first call does all of it, and no flag is kept to say so.
+  if (opacity <= SHADOW_ENDS_AT_OPACITY) endShadow(d.entity.root);
+  // GH-3140: a lying body is not lowered. The sink hides an upright figure's shins; it buried a lying one.
+  if (!d.lies) d.entity.root.position.y = d.baseWorldY - meshDeathSinkPx(d.t) * WORLD_Y_PER_LIFT_PIXEL;
   // A toppled body fades in the pose the topple left it in: the mixer would write the living clip back over it.
   if (d.topple === null) {
     advanceMeshClipFades(d.entity, dtSeconds);
@@ -831,7 +1335,7 @@ const SETTLE_STEP_LIMIT = 8;
 export function settleMeshDeath(entity: MeshUnitEntity, entityId: number, env: MeshDeathEnv): MeshWreck | null {
   const pick = pickDeathClips(entityId, new Set(entity.actions.keys()));
   if (!entity.actions.has(pick.wreck)) {
-    // No wreck to leave: the live death is a 0.4 s fade to nothing (a civilian's `down`-only GLB).
+    // No wreck to leave: the live death ends in a fade and a removal (a civilian's `down`-only GLB).
     disposeMeshUnitEntity(entity);
     return null;
   }
@@ -863,12 +1367,7 @@ export function settleMeshDeath(entity: MeshUnitEntity, entityId: number, env: M
  *  resources (`MeshUnitTemplate`'s doc comment), the identical reasoning
  *  `disposeMeshUnitEntity` already relies on for a living entity's own
  *  teardown. */
-export function pushMeshWreck(
-  wrecks: MeshWreck[],
-  wreck: MeshWreck,
-  scene: THREE.Scene,
-  max: number = MAX_MESH_WRECKS
-): void {
+export function pushMeshWreck(wrecks: MeshWreck[], wreck: MeshWreck, scene: THREE.Scene, max: number = MAX_MESH_WRECKS): void {
   // GH-1361: a settled corpse never glints (it can lie on explored-but-unseen ground, where the fog pass dims 0.4 before bloom).
   stripSunGlint(wreck.root);
   wrecks.push(wreck);

@@ -120,7 +120,7 @@ import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRain
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
-import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
+import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RagdollTally, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf, rockDetailQualityOf } from '../quality';
 import { PRESET_SWITCHES, liveRendererOptions } from './preset-live';
@@ -773,10 +773,11 @@ import { TEXTURED_VEHICLE_TYPES } from './units/textured-vehicle';
 import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
 // GH-1223: the one door into presentation-only physics (`tools/physics_fence.mjs`).
 import { RagdollSystem, type RagdollDeath } from './physics/ragdoll-system';
-import { PATCH_HALF_TILES } from './physics/ragdoll-rig';
+import { PATCH_HALF_TILES, holdPose, walkAtDeath, type HeldPose } from './physics/ragdoll-rig';
 import type { StaticBox } from './physics/ragdoll-world';
 import {
   beginMeshDeath,
+  resumeMeshDeath,
   settleMeshDeath,
   stepMeshDeath,
   pushMeshWreck,
@@ -2724,7 +2725,13 @@ export class ThreeRenderer implements Renderer {
   /** GH-1223: every root the ragdolls hold or froze (the `ragdolls` debug layer's reach), and that layer's flag. */
   private readonly ragdollRoots = new Set<THREE.Object3D>();
   private ragdollLayerHidden = false;
+  /** GH-3108: the death sequences the ragdolls took OUT of `meshDying`: only such a one goes back in when it is refused. */
+  private readonly ragdollHeld = new WeakSet<DyingMeshUnit>();
   private readonly entitySpeed: Float64Array;
+  /** GH-3153: each unit's own step on its last living tick, tiles: what a man killed on the move carries into his fall. Not the
+   *  tick he died on: the sim fights before it moves, so a man killed in combat takes no step on it and `entitySpeed` reads 0. */
+  private readonly lastStepX: Float64Array;
+  private readonly lastStepY: Float64Array;
   /**
    * Task B3.14: event-driven presentation timers, one-shot latches set from
    * `onEvents` and drained toward 0 by `drainTimers` at the top of every
@@ -3857,6 +3864,8 @@ export class ThreeRenderer implements Renderer {
     this.buriedLast = new Uint8Array(n);
     this.killerY = new Float64Array(n).fill(NaN);
     this.entitySpeed = new Float64Array(n);
+    this.lastStepX = new Float64Array(n);
+    this.lastStepY = new Float64Array(n);
     this.firingTimer = new Float64Array(n);
     this.recoilT = new Float64Array(n);
     this.recoilDir = new Float64Array(n);
@@ -7227,6 +7236,12 @@ export class ThreeRenderer implements Renderer {
       const dx = this.curX[i] - this.prevX[i];
       const dy = this.curY[i] - this.prevY[i];
       this.entitySpeed[i] = Math.hypot(dx, dy) * SIM_HZ;
+      if (st.alive[i] !== 0) {
+        // A rider's step is his carrier's: killed as it is lost, he was not walking.
+        const own = st.carriedBy[i] < 0;
+        this.lastStepX[i] = own ? dx : 0;
+        this.lastStepY[i] = own ? dy : 0;
+      }
 
       // GH-984 N2: a hull's tick ring (the wake's tail) and its churn/clod events -- written HERE, once per sim
       // TICK, and nowhere a frame can reach, so two frame cadences that arrive at one tick hold one ring.
@@ -9314,6 +9329,11 @@ export class ThreeRenderer implements Renderer {
       if (batches[k].memberWorldPosition(id, slot, out)) return true;
     }
     return false;
+  }
+
+  /** GH-3108: `Renderer.ragdollTally` - the ragdoll system's own counters, as a copy. */
+  ragdollTally(): RagdollTally {
+    return this.ragdolls.tally();
   }
 
   /** E6 chunk C: `Renderer.beamDrawn` - what the beam batch was handed last frame for this slot. */
@@ -12326,6 +12346,7 @@ export class ThreeRenderer implements Renderer {
       // A squad's figure players hand every bone back to the team's death
       // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
       // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
+      const held = holdPose(entity);
       if (entity.squad) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
@@ -12362,7 +12383,7 @@ export class ThreeRenderer implements Renderer {
         const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
         this.meshDying.push(dying);
         if (this.bloodOn && id < n) this.bleedDead(entity, id);
-        const offer = this.ragdollOffer(id, dying);
+        const offer = this.ragdollOffer(id, dying, held);
         if (offer !== null) ragdollOffers.push(offer);
       }
     }
@@ -14620,7 +14641,7 @@ export class ThreeRenderer implements Renderer {
    * rest, today's path), drawn for this viewer and inside the camera's view. The frame is the SIM's: the snapshot
    * position and facing, the ground under it, the killer's side -- never the interpolated, frame-clock pose on screen.
    */
-  private ragdollOffer(id: number, dying: DyingMeshUnit): RagdollDeath<DyingMeshUnit> | null {
+  private ragdollOffer(id: number, dying: DyingMeshUnit, held: HeldPose): RagdollDeath<DyingMeshUnit> | null {
     if (!this.ragdolls.ready || this.quiet) return null;
     if (id >= this.snapshottedCount || this.deathTick[id] < 0 || this.deathQuiet[id] === 1) return null;
     const entity = dying.entity;
@@ -14659,7 +14680,9 @@ export class ThreeRenderer implements Renderer {
       at: { x, y, z, yaw },
       away: [ax, az],
       push: ragdollPushForKill(this.killerWeapon[id]),
+      walk: walkAtDeath(this.lastStepX[id], this.lastStepY[id], fx.toNumber(this.sim.unitTypes[st.typeIdx[id]].stepPerTick)),
       handle: dying,
+      held,
     };
   }
 
@@ -14673,13 +14696,32 @@ export class ThreeRenderer implements Renderer {
     for (const root of this.ragdollRoots) if (root.parent === null) this.ragdollRoots.delete(root);
     if (this.ragdollShowcasePending) this.stampRagdollShowcase();
     if (this.ragdolls.incidents === 0) return;
-    const { taken, settled } = this.ragdolls.update(this.lastFrameSimMs ?? 0);
+    const { taken, settled, refused } = this.ragdolls.update(this.lastFrameSimMs ?? 0);
     for (const d of taken) {
       const k = this.meshDying.indexOf(d);
-      if (k >= 0) this.meshDying.splice(k, 1);
+      if (k >= 0) {
+        this.meshDying.splice(k, 1);
+        this.ragdollHeld.add(d);
+      }
       // The fade clones the death sequence may hold are nobody's now: restore the shared materials and dispose them.
       endMeshDeathFade(d.swaps, this.adoptQueue);
       d.swaps = [];
+    }
+    // GH-3108: an incident whose bodies flew apart (the guard in `physics/ragdoll-world.ts`) is drawn no further. Its entity is
+    // back as the screen had it at the handoff, and its death carries on by its clip, moved on by the time the ragdolls held it.
+    for (const r of refused) {
+      this.ragdollRoots.delete(r.entity.root);
+      if (r.handle === null) {
+        // The showcase's own: nothing else animates it.
+        this.scene.remove(r.entity.root);
+        disposeMeshUnitEntity(r.entity);
+        continue;
+      }
+      // A death that had already run to its end when the ragdolls took it (taken late, by a handoff that waits) is a wreck on the list, or gone: it is not a dying unit again.
+      if (!this.ragdollHeld.delete(r.handle)) continue;
+      if (this.ragdollLayerHidden) r.entity.root.visible = true;
+      resumeMeshDeath(r.handle, this.adoptQueue, r.heldMs / 1000);
+      this.meshDying.push(r.handle);
     }
     for (const c of settled) {
       const shown = this.opts.ragdollShowcase !== undefined || this.isExplored(c.x, c.z);

@@ -90,17 +90,17 @@ describe('beginMeshEvac', () => {
     // the other path. Before D5's generic topple landed, `beginMeshDeath`
     // applied `down` immediately and this asserted that difference in
     // `currentClip` directly. A no-fall, not-already-down body now topples
-    // first instead (`mesh-death.ts`'s own "the generic topple (D5)" tests)
-    // -- freezing the pose with NO clip applied, the same `move` evac also
-    // leaves untouched -- so the contrast that survives is structural
-    // rather than clip-level: death enters `toppling`, a phase heading
-    // toward a wreck or the death fade, evac a plain departure that only
+    // first instead (`mesh-death.ts`'s own "the generic topple (D5)" tests).
+    // Since GH-3140 a body with no wreck to leave, which this fixture is,
+    // also straightens to `idle` as it falls, where evac leaves `move`
+    // untouched; and death enters `toppling`, a phase heading toward the
+    // time it lies and the death fade, evac a plain departure that only
     // ever fades to nothing and never plays `down` at all. If a refactor
     // ever collapses evac onto the death path, this fails.
     const entity = await buildEntity(['idle', 'move', 'down']);
     applyMeshClip(entity, 'move');
     const dying = beginMeshDeath(entity);
-    expect(entity.currentClip).toBe('move'); // frozen, same as evac -- see comment above
+    expect(entity.currentClip).toBe('idle'); // straightening as it falls (GH-3140); evac keeps `move`
     expect(dying.phase).toBe('toppling');
   });
 

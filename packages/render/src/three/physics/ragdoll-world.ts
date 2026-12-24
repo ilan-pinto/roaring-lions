@@ -10,9 +10,13 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   decaying to nothing over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it.
+ *   fading over `TONE_STEPS`) holds the handoff pose a moment, and an elbow's limits are about it (a knee's are the leg's own: GH-3154). After it every joint is loose.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
- *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. The world is then freed and the last pose kept.
+ *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. Once he has slowed,
+ *   from `REST_STEP` on, he is damped, so that he gets there. The world is then freed and the last pose kept.
+ * - **The guard (GH-3108):** after every step each body is asked what a falling body always answers yes to: does it turn and
+ *   move like a body, is it still on its joint, is it still over the ground it was given. One no ENDS the incident (`broke`):
+ *   the world is freed, nothing more is stepped, and the caller lets the death carry on by its clip rather than draw it.
  */
 import type { ImpulseJoint, RevoluteImpulseJoint, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
 import { MS_PER_TICK } from '../decal-maths';
@@ -29,15 +33,67 @@ export const FREEZE_LIN_M_S = 0.05;
 export const FREEZE_ANG_RAD_S = 0.1;
 export const FREEZE_QUIET_STEPS = 30;
 export const MAX_STEPS = 240;
-/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, gone after 0.6 s. */
+/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, faded out over 0.6 s. */
 export const TONE_STIFFNESS = 40;
 export const TONE_DAMPING = 4;
 export const TONE_STEPS = 36;
-/** A hinge (elbow, knee) bends at most this far either way from the handoff pose. */
+/** What the tone's damping ends at, 1/s: nothing. Not 0: Rapier solves an acceleration motor of stiffness 0 and damping 0 as a
+ *  brake, and every joint locked 0.6 s into the fall (GH-3150: from 0.65 to 1 s the median joint turned 9 degrees; loose, 46). */
+const TONE_GONE_DAMPING = 1e-6;
+/**
+ * GH-3150: a fallen man comes to rest. A capsule has no flat side: his rifle, or an arm, rolled on level ground until the limit
+ * stopped it. So every body is damped, rising over a second to 10 a second (a tuning number: no measurement of a real body says it).
+ * It begins at the first step from 1.5 s after the death at which nothing in the incident moves faster than `REST_SPEED_M_S`: 19 men
+ * in 20 are down by then on flat ground, but one a howitzer threw down a steep slope is still in the air, and braked he floats. By
+ * 2 s it begins whatever he does: later, on a long 51% slope, he slid off the ground he was given and the guard ended him (of 300
+ * deaths 56 from 2.5 s, 3 from 2 s, 66 with no rest at all). Before it nothing slows him.
+ */
+export const REST_STEP = 90;
+const REST_LATEST_STEP = 120;
+const REST_SPEED_M_S = 3;
+const REST_RAMP_STEPS = 60;
+const REST_DAMPING = 10;
+/** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee does). */
 export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
 export const BALL_LIMIT_RAD = 1.0;
 export const FIGURE_MASS_KG = 80;
+/**
+ * GH-3108: the guard's bounds. They are limits on the SOLVE, set between what a sound rig does and what a broken one does;
+ * none is a claim about a human body (a thrown arm turns at about 130 rad/s). The guard is a net: it ends no ragdoll of a rig
+ * the ragdolls can carry (`ragdoll-tally.test.ts`, the census), and `RagdollSystem.tally` counts the day it does.
+ *
+ * The margin, read on 24 Dec with the joints loose (GH-3150), with the strongest munition push, on the 23 shipped rigs of men who stand, walk or run (GH-3153)
+ * (`ragdoll-guard.test.ts` holds a line for each row; `RAGDOLL_GUARD=<file>` writes the table). "Open" is flat open ground,
+ * 48 deaths a rig; "worst" adds a wall at 1.5 m, a 5 m yard, a 25% slope each way and a terrace, 24 deaths a rig each:
+ *
+ * | bound                 | limit       | open            | worst            | limit / worst |
+ * |---|---|---|---|---|
+ * | spin                  | 1,000 rad/s | 201 (the Yahalom Squad) | 229 (the yard) | 4.4 |
+ * | speed over a step     | 60 m/s      | 15.2            | 19.9 (the yard) | 3.0 |
+ * | off its joint         | 0.5 m       | 0.14 (the Grenadiers) | 0.22 (the slope) | 2.3 |
+ * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.5 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.7 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
+ *
+ * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
+ * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
+ *
+ * The joint bound is half a metre, a limb's length: at 1 m a rig with thin bodies was drawn with joints 0.25 to 1 m apart for
+ * most of its fall (the physics review's probe, a Rifle Squad forced to 12.5 mm bodies).
+ */
+export const GUARD_SPIN_RAD_S = 1000;
+export const GUARD_SPEED_M_S = 60;
+export const GUARD_GAP_M = 0.5;
+/**
+ * A body is over the ground it was given while it is inside the patch's own edges (the caller's `groundPatch`: 18 m each way
+ * from the unit's place) and no further than this under the patch's lowest point. Past an edge, or through the mesh, it falls
+ * for ever.
+ */
+export const GUARD_DROP_M = 3;
+/** Which of the guard's questions a body failed: where it is is not a number, it spins too fast (or its spin is not a
+ *  number: spin is asked first), it moves too fast, it left the ground it was given, or it left its joint. */
+export type GuardCause = 'place' | 'spin' | 'speed' | 'ground' | 'joint';
+export const GUARD_CAUSES: readonly GuardCause[] = ['place', 'spin', 'speed', 'ground', 'joint'];
 export const RAGDOLL_FRICTION = 0.9;
 export const RAGDOLL_RESTITUTION = 0.05;
 
@@ -64,6 +120,8 @@ export interface RagdollBodySpec {
   readonly extra?: readonly RagdollCapsule[];
   /** A hinge's axis (world), or null for a ball joint. Ignored on a root body. */
   readonly hinge: V3 | null;
+  /** How far a hinge may turn about its axis from the handoff pose, radians, least first (absent: `HINGE_LIMIT_RAD` either way). */
+  readonly bend?: readonly [number, number];
   /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
   readonly slung?: boolean;
   readonly linvel: V3;
@@ -117,6 +175,14 @@ export class RagdollIncident {
   /** Steps taken. */
   steps = 0;
   frozen = false;
+  /** Frozen because `MAX_STEPS` ran out, not because every body had been still for `FREEZE_QUIET_STEPS`: drawn as it was then. */
+  atLimit = false;
+  /** GH-3108: the guard ended this incident (it is `frozen` too): its pose is not a pose to draw. */
+  broke = false;
+  /** GH-3108: the question the guard's last no was to (`sound`); null while it has said none. */
+  brokeBy: GuardCause | null = null;
+  /** The fastest any body was turning after the latest step, rad/s: the guard's own reading, kept for the specs that hold its bound. */
+  spin = 0;
   readonly bodyCount: number;
   private world: World | null;
   private readonly bodies: RigidBody[] = [];
@@ -124,7 +190,15 @@ export class RagdollIncident {
   private prev: Float64Array;
   private cur: Float64Array;
   private quietSteps = 0;
+  /** The step his rest began at, -1 before. */
+  private restFrom = -1;
   private readonly R: Rapier;
+  /** The guard's book, a body: its parent body's index (-1: a root, or a thing on a rope), and where the joint sits in the
+   *  parent's frame. */
+  private readonly jointParent: number[] = [];
+  private readonly jointArm: number[] = [];
+  /** The ground the incident was given, as a box: its edges in x and z, and the lowest a body may be. */
+  private readonly over: { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly floor: number };
 
   constructor(R: Rapier, spec: IncidentSpec) {
     this.R = R;
@@ -132,6 +206,21 @@ export class RagdollIncident {
     const world = new R.World({ x: 0, y: GRAVITY_M_S2, z: 0 });
     world.timestep = PHYSICS_STEP_MS / 1000;
     this.world = world;
+    const v = spec.ground.vertices;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    let low = Infinity;
+    for (let i = 0; i + 2 < v.length; i += 3) {
+      x0 = Math.min(x0, v[i]);
+      x1 = Math.max(x1, v[i]);
+      low = Math.min(low, v[i + 1]);
+      z0 = Math.min(z0, v[i + 2]);
+      z1 = Math.max(z1, v[i + 2]);
+    }
+    // No ground at all is no edge to leave.
+    this.over = v.length < 3 ? { x0: -Infinity, x1: Infinity, z0: -Infinity, z1: Infinity, floor: -Infinity } : { x0, x1, z0, z1, floor: low - GUARD_DROP_M };
     world.createCollider(
       R.ColliderDesc.trimesh(spec.ground.vertices, spec.ground.indices).setCollisionGroups(STATIC_GROUPS).setFriction(RAGDOLL_FRICTION)
     );
@@ -147,7 +236,11 @@ export class RagdollIncident {
       const volume = fig.bodies.reduce((v, b) => v + capsulesOf(b).reduce((w, c) => w + capsuleVolume(c), 0), 0);
       const density = volume > 0 ? FIGURE_MASS_KG / volume : 1000;
       const own: RigidBody[] = [];
+      const first = this.bodies.length;
       for (const b of fig.bodies) {
+        const p = b.parent >= 0 && !b.slung ? fig.bodies[b.parent] : null;
+        this.jointParent.push(p ? first + b.parent : -1);
+        this.jointArm.push(p ? b.at[0] - p.at[0] : 0, p ? b.at[1] - p.at[1] : 0, p ? b.at[2] - p.at[2] : 0);
         const rb = world.createRigidBody(
           R.RigidBodyDesc.dynamic()
             .setTranslation(b.at[0], b.at[1], b.at[2])
@@ -184,7 +277,7 @@ export class RagdollIncident {
           : R.JointData.spherical(a1, a2);
         const joint = world.createImpulseJoint(data, own[b.parent], own[i], true);
         joint.setContactsEnabled(false);
-        if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD);
+        if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(...(b.bend ?? ([-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD] as const)));
         else for (const axis of this.ballAxes()) rawJoint(joint).rawSet.jointSetLimits(rawJoint(joint).handle, axis, -BALL_LIMIT_RAD, BALL_LIMIT_RAD);
         this.tones.push({ joint, hinge: b.hinge !== null });
       });
@@ -252,12 +345,19 @@ export class RagdollIncident {
   private step(): void {
     const world = this.world;
     if (world === null) return;
+    this.applyRest();
     world.step();
     this.steps++;
     const t = this.prev;
     this.prev = this.cur;
     this.cur = t;
     this.readPose(this.cur);
+    if (!this.sound()) {
+      this.broke = true;
+      this.frozen = true;
+      this.dispose();
+      return;
+    }
     this.applyTone();
     let still = true;
     for (const b of this.bodies) {
@@ -271,9 +371,66 @@ export class RagdollIncident {
     this.quietSteps = still ? this.quietSteps + 1 : 0;
     if (this.quietSteps >= FREEZE_QUIET_STEPS || this.steps >= MAX_STEPS) {
       this.frozen = true;
+      this.atLimit = this.quietSteps < FREEZE_QUIET_STEPS;
       this.prev = this.cur.slice();
       this.dispose();
     }
+  }
+
+  /**
+   * GH-3108: the guard. Every body is where a number can say, spins no faster than `GUARD_SPIN_RAD_S`, moved no faster than
+   * `GUARD_SPEED_M_S` over the last step, is over the ground the incident was given (`over`), and is within `GUARD_GAP_M` of
+   * the joint that holds it to its parent (the joint rides the parent: its arm, turned by the parent's rotation). A thing on a
+   * rope has no joint to leave.
+   */
+  private sound(): boolean {
+    const p = this.cur;
+    const was = this.prev;
+    const stride = (GUARD_SPEED_M_S * PHYSICS_STEP_MS) / 1000;
+    const g = this.over;
+    let fastest = 0;
+    for (const b of this.bodies) {
+      const w = b.angvel();
+      const turn = Math.hypot(w.x, w.y, w.z);
+      // A spin that is not a number is not under the bound either.
+      fastest = turn > fastest || turn !== turn ? turn : fastest;
+    }
+    this.spin = fastest;
+    if (!(fastest <= GUARD_SPIN_RAD_S)) return this.no('spin');
+    for (let k = 0; k < this.bodyCount; k++) {
+      const o = k * POSE_STRIDE;
+      const x = p[o];
+      const y = p[o + 1];
+      const z = p[o + 2];
+      if (!Number.isFinite(x + y + z + p[o + 3] + p[o + 4] + p[o + 5] + p[o + 6])) return this.no('place');
+      if (Math.hypot(x - was[o], y - was[o + 1], z - was[o + 2]) > stride) return this.no('speed');
+      const h = k * 3;
+      if (x < g.x0 || x > g.x1 || z < g.z0 || z > g.z1 || y < g.floor) return this.no('ground');
+      const j = this.jointParent[k];
+      if (j < 0) continue;
+      const q = j * POSE_STRIDE;
+      // The arm turned by the parent's rotation: v + 2w(u x v) + 2u x (u x v), u the quaternion's vector part.
+      const ux = p[q + 3];
+      const uy = p[q + 4];
+      const uz = p[q + 5];
+      const w = p[q + 6];
+      const vx = this.jointArm[h];
+      const vy = this.jointArm[h + 1];
+      const vz = this.jointArm[h + 2];
+      const cx = uy * vz - uz * vy;
+      const cy = uz * vx - ux * vz;
+      const cz = ux * vy - uy * vx;
+      const ax = vx + 2 * (w * cx + uy * cz - uz * cy);
+      const ay = vy + 2 * (w * cy + uz * cx - ux * cz);
+      const az = vz + 2 * (w * cz + ux * cy - uy * cx);
+      if (Math.hypot(x - p[q] - ax, y - p[q + 1] - ay, z - p[q + 2] - az) > GUARD_GAP_M) return this.no('joint');
+    }
+    return true;
+  }
+
+  private no(cause: GuardCause): false {
+    this.brokeBy = cause;
+    return false;
   }
 
   private readPose(out: Float64Array): void {
@@ -296,11 +453,31 @@ export class RagdollIncident {
     return [A.AngX, A.AngY, A.AngZ];
   }
 
-  /** The decaying tone, written on step 0 and every step until it reaches 0 (then once more, at 0). */
+  /** The damping that brings him to rest: when it begins, then written every step it rises. */
+  private applyRest(): void {
+    if (this.restFrom < 0 && this.steps >= REST_STEP && (this.steps >= REST_LATEST_STEP || this.slow())) this.restFrom = this.steps;
+    if (this.restFrom < 0) return;
+    const into = this.steps - this.restFrom;
+    if (into === 0 || into > REST_RAMP_STEPS) return;
+    const d = (REST_DAMPING * into) / REST_RAMP_STEPS;
+    for (const b of this.bodies) {
+      b.setLinearDamping(d);
+      b.setAngularDamping(d);
+    }
+  }
+
+  private slow(): boolean {
+    return this.bodies.every((b) => {
+      const v = b.linvel();
+      return Math.hypot(v.x, v.y, v.z) < REST_SPEED_M_S;
+    });
+  }
+
+  /** The decaying tone, written on step 0 and every step until it is gone (then once more, as nothing). */
   private applyTone(): void {
     if (this.steps > TONE_STEPS) return;
     const k = TONE_STIFFNESS * Math.max(0, 1 - this.steps / TONE_STEPS);
-    const d = k > 0 ? TONE_DAMPING : 0;
+    const d = k > 0 ? TONE_DAMPING : TONE_GONE_DAMPING;
     const R = this.R;
     for (const t of this.tones) {
       if (t.hinge) {

@@ -961,7 +961,7 @@ export const HERO_CLEAR_TILES = 20;
 export const C4_LADDER_MS: readonly number[] = [100, 260, 520, 1000, 3000, 8000];
 /** C3's rungs: +0, 0.5, 1.5, 4 and 10 s after the kill. */
 export const C3_LADDER_MS: readonly number[] = [0, 500, 1500, 4000, 10000];
-/** C1's rungs: impact, +250 ms, +1 s and "rest". Rest is 5 s: a ragdoll takes over `HANDOFF_MS` (200) after the
+/** C1's rungs: impact, +250 ms, +1 s and "rest". Rest is 5 s: a ragdoll takes over `HANDOFF_MS` (0) after the
  *  death and freezes after at most `MAX_STEPS` (240) physics steps at 3 a tick, 4 s (`three/physics/`), so by
  *  5 s every incident has frozen whatever it did. */
 export const C1_LADDER_MS: readonly number[] = [0, 250, 1000, 5000];

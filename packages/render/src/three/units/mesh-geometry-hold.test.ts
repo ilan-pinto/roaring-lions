@@ -3,18 +3,21 @@
 // ragdoll, and three's real WebGLRenderer on `fake-gl.ts`, so the callback that frees the arrays is three's own.
 // Each test names the line that turns it red.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { attributeBytes, isReleased } from '../array-release';
-import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from '../fake-gl';
+import { FakeWebGL2RenderingContext, makeFakeGl } from '../fake-gl';
 import { loadRapier, type Rapier } from '../physics/rapier';
-import { buildFigures } from '../physics/ragdoll-rig';
+import { buildFigures, captureScreenPose, sampleClipPose, type HeldPose } from '../physics/ragdoll-rig';
+import type { RagdollFigureSpec } from '../physics/ragdoll-world';
+import { applyMeshClip } from './mesh-clip';
+import { TOPPLE_SECONDS, beginMeshDeath, stepMeshDeath, type MeshDeathEnv } from './mesh-death';
+import { backingsOf as attributesOf, drawOnce, fakeRenderer as renderer, shippedFigures } from './held-figure.test-support';
 import { holdMeshTemplateOnGpu, isHeldGeometry, rebuildHeldOnContextRestore } from './mesh-geometry-hold';
 import { parseGlbHeadless } from './headless-gltf';
-import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from './mesh-unit';
-import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
+import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from './mesh-unit';
 import { attachMeshSilhouette, createMeshSilhouetteMaterial, isSilhouette } from './silhouette';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -22,33 +25,6 @@ const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 async function template(team: string): Promise<MeshUnitTemplate> {
   return buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${team}.glb`)), 'kdf', `${team}.glb`);
 }
-
-function renderer(): THREE.WebGLRenderer {
-  (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
-  const { gl } = makeFakeGl();
-  return new THREE.WebGLRenderer({ canvas: fakeCanvas(640, 480), context: gl });
-}
-
-/** Draws `root` once, which is the first upload of every attribute of every mesh under it. */
-function drawOnce(r: THREE.WebGLRenderer, root: THREE.Object3D): void {
-  const scene = new THREE.Scene();
-  scene.add(root);
-  const cam = new THREE.PerspectiveCamera(40, 4 / 3, 0.01, 100);
-  cam.position.set(0, 0.2, 3);
-  cam.lookAt(0, 0.1, 0);
-  r.render(scene, cam);
-  scene.remove(root);
-}
-
-/** What holds the arrays of `g`: each plain attribute, each interleaved buffer once, the index. */
-const attributesOf = (g: THREE.BufferGeometry): (THREE.BufferAttribute | THREE.InterleavedBuffer)[] => {
-  const out = new Set<THREE.BufferAttribute | THREE.InterleavedBuffer>();
-  for (const a of Object.values(g.attributes)) {
-    out.add((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute));
-  }
-  if (g.index) out.add(g.index);
-  return [...out];
-};
 
 const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
   const out: THREE.Mesh[] = [];
@@ -69,6 +45,19 @@ const SEED = { entityId: 7, deathTick: 40, away: [0.6, 0.8] as const };
 const GRID = 1e7;
 const steady = <T>(v: T): T =>
   JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? Math.round(x * GRID) / GRID : x))) as T;
+
+/** The figures less their speeds and their knees' stops: a fit is the shapes and where they are. GH-3132 moved every start speed and GH-3154 gave
+ *  a knee stops of its own (`ragdoll-knees.test.ts`), and neither moved a shape. */
+const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null, bend: undefined })));
+
+/** The pose the literals below were taken in (GH-2960's start: 0.2 s into the fall, else the clip he stands in), whatever a death starts in today. */
+function inTheOldPose(e: MeshUnitEntity, t: MeshUnitTemplate): HeldPose {
+  const action = e.actions.get('fall') ?? e.actions.get(e.typeId === 'sniper_team' ? 'move' : 'idle')!;
+  const clips = [{ action, atMs: 200 }];
+  // And drawn so: a man is never started higher than he was drawn.
+  sampleClipPose(e, t, clips, 0, AT);
+  return { clips, screen: captureScreenPose(e.root) };
+}
 
 let R: Rapier;
 beforeAll(async () => {
@@ -202,8 +191,8 @@ describe('a ragdoll still fits its capsules', () => {
       for (const m of meshesOf(held.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown).toBeNull();
       const e1 = instantiateMeshUnit(held, team);
       const e2 = instantiateMeshUnit(plain, team);
-      const f1 = buildFigures(e1, held, AT, SEED).figures;
-      const f2 = buildFigures(e2, plain, AT, SEED).figures;
+      const f1 = buildFigures(e1, held, AT, SEED, inTheOldPose(e1, held)).figures;
+      const f2 = buildFigures(e2, plain, AT, SEED, inTheOldPose(e2, plain)).figures;
       expect(f1.length).toBeGreaterThan(0);
       expect(JSON.stringify(f1)).toBe(JSON.stringify(f2));
       // And it is a real fit, not two copies of the default: the squad's bodies differ from one another.
@@ -231,20 +220,13 @@ describe('a ragdoll still fits its capsules', () => {
     const held = await template('inf_squad');
     holdMeshTemplateOnGpu(held);
     drawOnce(renderer(), instantiateMeshUnit(held, 'inf_squad').root);
-    const bodies = buildFigures(instantiateMeshUnit(held, 'inf_squad'), held, AT, SEED).figures[0].bodies;
+    const e = instantiateMeshUnit(held, 'inf_squad');
+    const bodies = buildFigures(e, held, AT, SEED, inTheOldPose(e, held)).figures[0].bodies;
     expect(steady(bodies.map((b) => [b.capsule.radius, b.capsule.halfHeight]))).toEqual(steady(radiusHalfHeight));
   }, 60_000);
 });
 
 /** Every shipped rigged figure file: the teams at the top of `art/meshes/` and the civilians' four, as the renderer loads them. */
-function shippedFigures(): { id: string; file: string; faction: 'kdf' | 'civilian'; textured: boolean }[] {
-  const glbs = (dir: string): string[] => readdirSync(`${REPO}art/meshes/${dir}`, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.glb')).map((e) => e.name.slice(0, -4)).sort();
-  return [
-    ...glbs('').map((id) => ({ id, file: `${REPO}art/meshes/${id}.glb`, faction: 'kdf' as const, textured: TEXTURED_INFANTRY_TYPES.has(id) })),
-    ...glbs('civilians').map((id) => ({ id: `civilians/${id}`, file: `${REPO}art/meshes/civilians/${id}.glb`, faction: 'civilian' as const, textured: TEXTURED_INFANTRY_TYPES.has('civilians') })),
-  ];
-}
-
 describe('a spawn after the first upload, on every shipped rigged figure file', () => {
   it('finds the figure files at all: a bad glob would make every case below vacuous', () => {
     const ids = shippedFigures().map((f) => f.id);
@@ -272,10 +254,74 @@ describe('a spawn after the first upload, on every shipped rigged figure file', 
   }, 60_000);
 });
 
+describe('a killed civilian is kept on the ground after her arrays are gone (GH-3140)', () => {
+  // The ground hold reads a few hundred of her skinned vertices on every frame of her fall. Its first build read them off
+  // the geometry's arrays at the kill, which a held template gave up long before: in the game every civilian's death
+  // threw. Every test of it built its figures with no hold, so none could see that; this one uploads her first.
+  const civilians = shippedFigures().filter((f) => f.faction === 'civilian');
+  const world = (scene: THREE.Scene): MeshDeathEnv => ({ scene, elevation: null, width: 10, height: 10, isExplored: () => true });
+
+  it('finds the four civilian files', () => {
+    expect(civilians.map((f) => f.id)).toEqual(['civilians/civilian_child', 'civilians/civilian_woman', 'civilians/farm_worker', 'civilians/office_worker']);
+  });
+
+  it.each(civilians.map((f) => [f.id, f] as const))('%s: held and uploaded, she falls bone for bone as one whose arrays were never let go', async (_id, f) => {
+    const errors: unknown[][] = [];
+    const error = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try {
+      const fall = async (hold: boolean): Promise<{ poses: number[][]; kept: number }> => {
+        const t = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(f.file)), f.faction, `${f.id}.glb`, f.textured);
+        if (hold) {
+          holdMeshTemplateOnGpu(t);
+          drawOnce(renderer(), instantiateMeshUnit(t, f.id).root);
+          for (const m of meshesOf(t.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown, `${f.id} ${m.name}`).toBeNull();
+        }
+        const e = instantiateMeshUnit(t, f.id);
+        // With her outline's shells still on, which are skinned meshes too and are not her body. The renderer takes them off
+        // before a death; the hold must not depend on it.
+        expect(attachMeshSilhouette(e.root, createMeshSilhouetteMaterial('#2F6FD9')).length).toBeGreaterThan(0);
+        const scene = new THREE.Scene();
+        e.root.position.set(3, 0, 3);
+        scene.add(e.root);
+        applyMeshClip(e, 'move', { cut: true });
+        e.mixer.update(0.2);
+        const d = beginMeshDeath(e, 5, { x: 5, y: 3 });
+        expect(d.phase).toBe('toppling');
+        const ground = d.topple?.ground ?? null;
+        if (ground === null) throw new Error('a civilian is kept on the ground');
+        const kept = ground.meshes.reduce((n, m) => n + m.vertices.length, 0);
+        for (const m of ground.meshes) expect(isSilhouette(m.mesh), `${f.id}: ${m.mesh.name} is an outline shell`).toBe(false);
+        const poses: number[][] = [];
+        for (let k = 0; k < Math.round(TOPPLE_SECONDS * 60) + 6; k++) {
+          stepMeshDeath(d, 1 / 60, world(scene));
+          const pose: number[] = [];
+          e.root.traverse((o) => {
+            if ((o as THREE.Bone).isBone) pose.push(...o.position.toArray(), ...o.quaternion.toArray());
+          });
+          poses.push(pose);
+        }
+        expect(d.phase).toBe('lying');
+        return { poses, kept };
+      };
+      const held = await fall(true);
+      const never = await fall(false);
+      // A hold that could read nothing keeps nothing, and she tips as a soldier does: unheld.
+      expect(held.kept).toBeGreaterThan(100);
+      expect(held.kept).toBe(never.kept);
+      expect(held.poses).toEqual(never.poses);
+    } finally {
+      console.error = error;
+    }
+    expect(errors).toEqual([]);
+  }, 60_000);
+});
+
 describe('every capsule of eight shipped teams is the one the point-list fit made', () => {
   // Literals, taken from `ragdoll-rig.ts` on a template NOBODY held (its arrays still there; re-taken at GH-2960, which starts a
-  // body in the clip's own pose and not the bind pose, and makes what the trunk carried (a rifle, a tube) a body of its own), on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
-  // `JSON.stringify(steady(figures))` (every body of every figure: radius, half height, centre, rotation, joint wiring, velocities, on
+  // body in the clip's own pose and not the bind pose, and makes what the trunk carried (a rifle, a tube) a body of its own; the digests without the
+  // start speeds at GH-3132, read on the code before it; the Sniper Team's without its two undrawn arms, GH-3150), on the shipped GLBs with the `AT` and `SEED` above: the figure count, the first figure's body count, a sha-256 prefix of
+  // `JSON.stringify(steady(shapes(figures)))` (every body of every figure: radius, half height, centre, rotation, joint wiring, on
   // `steady`'s grid) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
   // kid box taken in the child's frame, a centre or a rotation moved) changes the hash.
   // Two re-taken at GH-2961 (the dropped rifle). inf_squad: only the three rifle bodies moved, their scraps of sleeve gone;
@@ -287,18 +333,18 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
   // of cloth on them hidden in the death clips; same bodies, same wiring, nothing else by more than 2.8e-7.
   // `sniper_team` re-taken at GH-3141: its two men lie farther apart, so every centre moved by one constant per man and nothing else did.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 12, digest: '20b0c7477cb0c390', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
-    sniper_team: { figures: 2, bodies: 9, digest: '18a8a733843f854d', first: { centre: [31.8125981, 0.9473693, 37.7652545], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
+    inf_squad: { figures: 3, bodies: 12, digest: '4d5286fa5210bd88', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
+    sniper_team: { figures: 2, bodies: 7, digest: '1748a244763b7ff1', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
     // GH-2955 (24 Dec 2026): re-taken on the rebuilt Anti-Tank Team (the Rifle Squad's saved men, the Spike's own bones), the same
     // way: from a template nobody held. 13 bodies on the gunner (10 before).
     // Again at GH-3116 (24 Dec 2026), its deaths laid flat: the root and the carbine are keyed anew, and the spin a body of the observer's starts with moved
     // by at most 0.0022 rad/s; same bodies, same wiring, the first figure's first capsule the same.
-    at_team: { figures: 2, bodies: 13, digest: '9c5f4db4d88c08ca', first: { centre: [31.819228985444326, 0.10546382976713223, 37.60301138999124], rot: [0.7008810223534435, -0.48818071377119415, -0.40768791063745435, 0.3228559287464116], halfHeight: 0.03385456267660561, radius: 0.11888729208425546 } },
-    mortar_team: { figures: 3, bodies: 12, digest: 'e3bb620e50697ea8', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
-    rpg_team: { figures: 2, bodies: 10, digest: '4c524bdcb90156cd', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
-    sarim_rifles: { figures: 3, bodies: 10, digest: '14d6dce4518cc5fe', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
-    inf_medic_squad: { figures: 2, bodies: 10, digest: 'ddda2902f97d870a', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
-    recon_zikit: { figures: 3, bodies: 9, digest: 'a6b205cc740ddfb6', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
+    at_team: { figures: 2, bodies: 10, digest: '5670ebf85901c88a', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
+    mortar_team: { figures: 3, bodies: 12, digest: '1b1a22fbaaa23bb8', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
+    rpg_team: { figures: 2, bodies: 10, digest: 'c3eda65d94ec0081', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
+    sarim_rifles: { figures: 3, bodies: 10, digest: 'e39548c23892fff6', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
+    inf_medic_squad: { figures: 2, bodies: 10, digest: '9edd731f119bd176', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
+    recon_zikit: { figures: 3, bodies: 9, digest: 'fc35a221e6ef0f35', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
   };
 
   it.each(Object.keys(PINNED))('%s: held and uploaded, its figures hash to the pre-change digest', async (team) => {
@@ -307,12 +353,13 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
     holdMeshTemplateOnGpu(held);
     drawOnce(renderer(), instantiateMeshUnit(held, team).root);
     for (const m of meshesOf(held.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown).toBeNull();
-    const figures = buildFigures(instantiateMeshUnit(held, team), held, AT, SEED).figures;
+    const e = instantiateMeshUnit(held, team);
+    const figures = buildFigures(e, held, AT, SEED, inTheOldPose(e, held)).figures;
     const want = PINNED[team];
     expect(figures).toHaveLength(want.figures);
     expect(figures[0].bodies).toHaveLength(want.bodies);
     expect(steady(figures[0].bodies[0].capsule)).toEqual(steady(want.first));
-    expect(createHash('sha256').update(JSON.stringify(steady(figures))).digest('hex').slice(0, 16)).toBe(want.digest);
+    expect(createHash('sha256').update(JSON.stringify(steady(shapes(figures)))).digest('hex').slice(0, 16)).toBe(want.digest);
   }, 60_000);
 });
 

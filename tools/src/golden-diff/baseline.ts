@@ -2151,7 +2151,7 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     rationale:
       'whole frame, qarn_hadid ragdoll showcase @ (38.5,36.5), zoom 2.2, tick 300 -- two renderer-only inf_squad teams ' +
       'on the decal showcase flat site, clear of the sandbox force: one ragdoll frozen at rest (died at sim time 0), ' +
-      'one 0.2 s into its fall (died at tick 292). The mid-fall team is the determinism witness: frame-clock physics ' +
+      'one 0.4 s into its fall (died at tick 292). The mid-fall team is the determinism witness: frame-clock physics ' +
       'moves it per process. Ceilings carried from aftermath; NO baseline yet: the first comes from CI at the ' +
       'post-merge bless, after the lead has seen it (GH-1223).',
   },

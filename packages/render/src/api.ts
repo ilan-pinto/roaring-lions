@@ -676,6 +676,27 @@ export interface ObjectiveZoneView {
   state: 'held' | 'unheld' | 'contested' | 'target';
 }
 
+/**
+ * GH-3108: what became of the deaths the ragdolls took since this renderer was built (`Renderer.ragdollTally`). The guard
+ * that ends a ragdoll whose bodies fly apart is a net, never a way a shipped unit dies: `ended` above 0 is a defect to
+ * report. A death offered while the cap is full, or that draws no figure, is counted nowhere. The physics folder's own
+ * `RagdollTally` (`three/physics/ragdoll-system.ts`) is this shape; `ragdoll-tally.test.ts` holds the two equal, both ways.
+ */
+export interface RagdollTally {
+  /** Incidents handed to the physics, and how they ended; the rest are in flight. */
+  readonly handed: number;
+  /** Frozen and filed as a corpse; `settledAtLimit` of them froze because the 4 s ran out, not because every body was at rest. */
+  readonly settled: number;
+  readonly settledAtLimit: number;
+  /** Ended by the guard. */
+  readonly ended: number;
+  /** The guard's endings by unit type, and by the question the body failed. */
+  readonly endedByType: Readonly<Record<string, number>>;
+  readonly endedBy: Readonly<Record<'place' | 'spin' | 'speed' | 'ground' | 'joint', number>>;
+  /** Deaths never taken because the rig cannot carry a ragdoll, by unit type. Such a unit dies by its clip, as on `low`. */
+  readonly unfitByType: Readonly<Record<string, number>>;
+}
+
 /** One beam as the renderer drew it (`Renderer.beamDrawn`). Widths are screen pixels unless they say tiles. */
 export interface BeamReadback {
   /** World-space ends of the ribbon: x and z are tiles, y is the world height. */
@@ -862,6 +883,13 @@ export interface Renderer {
   beamDrawn(id: number, slot?: number): BeamReadback | null;
   /** E6 chunk C: how many heat-shimmer sites the fog pass was handed last frame (0 with no beam). */
   beamShimmerSites(): number;
+  /**
+   * GH-3108: the ragdolls' own count since this renderer was built: incidents handed to the physics, frozen, ended by the
+   * guard (by unit type and by cause), and deaths never taken because the rig cannot carry one. A read of the system's
+   * counters, never a recomputation. All zero where the preset has no ragdolls (`low`). From the console:
+   * `__lions.renderer.ragdollTally()`.
+   */
+  ragdollTally(): RagdollTally;
   isVisible(wx: number, wy: number): boolean;
   /**
    * GH-954 W1, a spectator's choice of eyes: `0` or `1` draws exactly what that side's seat draws (its fog, the

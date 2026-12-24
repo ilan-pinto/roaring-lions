@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On High and Medium graphics, a killed soldier no longer stiffens in mid-fall or slides along the ground afterwards."
+  ]
+}

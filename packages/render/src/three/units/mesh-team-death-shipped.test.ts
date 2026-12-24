@@ -208,6 +208,10 @@ describe('which death path each shipped rig takes', () => {
     // GH-2955 (22 Dec 2026): the Anti-Tank Team is the Rifle Squad's saved man on the same captures (`fall` ships since
     // that build; `fallAlt` since 23 Dec, the carried case). This line was missing, and the case red, until 23 Dec.
     at_team: 'falling',
+    // GH-3147: the wounded lie on the ground alive. A man already down is not tipped (a quarter turn stood him on his head
+    // or his feet for half a second), so with nobody to tip the unit goes straight to its wreck.
+    wounded_kdf: 'settling',
+    wounded_sarim: 'settling',
   };
 
   it.each(shippedTeams())('%s', async (team) => {

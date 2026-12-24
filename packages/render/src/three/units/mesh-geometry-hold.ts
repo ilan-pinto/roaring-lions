@@ -10,13 +10,15 @@
 // is re-cut on the same event). `rebuildHeldOnContextRestore` is the other half of the hold: on that event every mesh that
 // draws a held geometry is taken out of the draw, and the owner reloads the held teams from their GLBs.
 //
-// `holdMeshTemplateOnGpu` lets them go at the first upload (`array-release.ts`), after settling the five things that read
+// `holdMeshTemplateOnGpu` lets them go at the first upload (`array-release.ts`), after settling the six things that read
 // them later, each of which has a home that needs no array:
 //   * culling and bounds: every skinned body's bounding sphere and box (three computes them lazily from the position array,
 //     at the first cull, and at a `setFromObject` or a raycast), and the geometry's own sphere and box (`releaseAfterUpload`);
 //   * a clone's silhouette: the shells built and cached now (`prepareMeshSilhouettes`), and the skinned silhouette's sphere
 //     taken from its bodies', so a spawn after the upload reads nothing;
 //   * a ragdoll's capsules: the joint boxes (`units/joint-shapes.ts`);
+//   * the ground under a body that topples: the few hundred vertices a figure's fall is measured by
+//     (`units/ground-support.ts`, GH-3140; every figure file since GH-3147, which keeps soldiers on the ground too);
 //   * the infantry kit: merged into the template's geometry before this runs (`units/infantry-kit.ts`);
 //   * a clone: shares the geometry object, so it shares the release.
 //
@@ -24,6 +26,7 @@
 // and does not call it, which is why this is a separate step and not part of `buildMeshUnitTemplate`.
 import * as THREE from 'three';
 import { attributeBytes, backingsOfGeometry, releaseAfterUpload, type Backing } from '../array-release';
+import { recordGroundSupport } from './ground-support';
 import { recordJointShapes } from './joint-shapes';
 import { GUN_OUT_MESH_NAME } from './gun-out';
 import type { BuildingMeshTemplate } from './mesh-building';
@@ -47,6 +50,8 @@ export function holdMeshTemplateOnGpu(template: MeshUnitTemplate): readonly THRE
     const skinned = mesh as THREE.SkinnedMesh;
     if (skinned.isSkinnedMesh) {
       recordJointShapes(skinned);
+      // Every figure file: any of them may topple, and a toppling body is kept on the ground (GH-3140, GH-3147).
+      recordGroundSupport(skinned);
       skinned.computeBoundingSphere();
       // `Box3.setFromObject` and `SkinnedMesh.raycast` read the skinned mesh's box, lazily, off the same arrays.
       skinned.computeBoundingBox();

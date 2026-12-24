@@ -5,8 +5,15 @@
  * Over EVERY unit type in `data/units` whose faction is `civilian`, and every figure the app's catalogue ships for it:
  * the REAL renderer (WebGLRenderer stubbed, no GL) with the real Rapier and the ragdolls on, the type registered under the
  * faction the catalogue gives it, one of each figure killed in the player's view. None becomes a ragdoll; each goes through
- * the animated death and is gone. The control is the same four files under a soldier's faction: those ARE taken, so the
- * harness can offer and the faction alone decides.
+ * the animated death and is gone.
+ *
+ * Two locks hold her out, and each is shown alone:
+ * - the FACTION (GH-3106): a soldier's file registered as a civilian is not taken, and under a soldier's faction it is, so the
+ *   harness can offer and the faction decides;
+ * - the RIG (GH-3108): the civilians' own files under a soldier's faction are not taken either. Their bones are in
+ *   centimetres, and the ragdolls refuse a rig they cannot carry (`rigFault`).
+ * Whether civilians get ragdolls back is the lead's call, on a picture (GH-3108): making their rig sound opens the second lock
+ * only.
  *
  * What "taken" costs, read on dev 586b5549c with this file's own world: each of the four figures is taken and its corpse's
  * bones lie 9.6 to 15.8 tiles from where it fell (12.0 to 21.3 on the released v0.139.0 for three of them). A person is under 1.
@@ -174,10 +181,25 @@ describe('GH-3106: a civilian is never offered to the ragdolls', () => {
       expect(got.corpses).toBe(0);
     }, 120_000);
 
-    it(`${unit.id}: the same figures under a soldier's faction ARE taken (the harness offers; the faction decides)`, async () => {
+    it(`${unit.id}: the faction alone decides for a sound rig (a soldier's file is taken as a soldier, not as a civilian)`, async () => {
+      const soldier = await killOneOfEach(unit, ['sarim_rifles.glb'], 'enemy');
+      expect(soldier.ready).toBe(true);
+      expect(soldier.most).toBe(1);
+      expect(soldier.taken).toBe(1);
+      const dressed = await killOneOfEach(unit, ['sarim_rifles.glb'], 'civilian');
+      expect(dressed.ready).toBe(true);
+      expect(dressed.most).toBe(0);
+      expect(dressed.taken).toBe(0);
+    }, 120_000);
+
+    it(`${unit.id}: the same figures under a soldier's faction are not taken either (GH-3108: the rig is refused)`, async () => {
       const got = await killOneOfEach(unit, entry.files, 'enemy');
       expect(got.ready).toBe(true);
-      expect(got.taken).toBe(entry.files.length);
+      expect(got.most).toBe(0);
+      expect(got.taken).toBe(0);
+      expect(got.falling).toBe(entry.files.length);
+      expect(got.dying).toBe(0);
+      expect(got.corpses).toBe(0);
     }, 120_000);
   }
 });

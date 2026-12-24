@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A killed unit no longer stands upright for an instant as it comes to rest.",
+    "A fallen unit's body no longer spins as it comes to rest."
+  ]
+}

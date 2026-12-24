@@ -393,7 +393,9 @@ describe('G1: every unit swap site adopts, on the frame of the swap', () => {
 
     sim.debugKill(squad);
     let fading = false;
-    for (let i = 0; i < 40 && !fading; i++) {
+    // The squad's file leaves no wreck, so it topples, lies for LYING_SECONDS (GH-3140) and only then fades: 2.5 s and
+    // more, at 50 ms a frame.
+    for (let i = 0; i < 80 && !fading; i++) {
       frame(`squad death, frame ${i}`, 50);
       fading = priv.meshDying[0]?.phase === 'fading';
     }

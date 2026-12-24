@@ -667,8 +667,8 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   the last two steps interpolated by the sim time.
 - **One world per incident** (an entity's figures, killed on one tick): measured, a shared world's bits move when
   unrelated bodies are added. Bodies start at the identity rotation with their capsules rotated inside them, so a
-  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, hinge +-1.4 rad, a muscle tone toward it that
-  fades over 0.6 s).
+  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, an elbow's hinge +-1.4 rad, a knee's its own (GH-3154), a muscle tone toward it that
+  fades over 0.6 s to nothing; once he has slowed, from 1.5 s on, his bodies are damped, up to 10 a second: see GH-3150 below).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
   hip) ride their parent. Capsules from the body's own
@@ -682,7 +682,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   carries on is now a body of its own (`RagdollBodySpec.slung`), joined to its carrier by `JointData.rope` as long as it was held
   from it: no limits, no tone, it falls and lies by him (median 182, worst 350). One more body a carried thing (a rifleman 11 to
   12). It is not in his hand: nothing ties it to the forearm. A weapon that is no bone of its own but part of a forearm's mesh
-  (the three officer teams, the recoilless tube) stays in the hand and can still stand up (`WEAPON_ON_FOREARM` in the settle
+  (the officer teams, the recoilless tube) stays in the hand; the tube and the Engineer officer's can still stand up (`WEAPON_ON_FOREARM` in the settle
   test, held to its own reading); so does kit that is part of the trunk's mesh (packs, aerials, the medics' stretcher poles).
 - **A hidden part has no shape (GH-2960).** A clip hides a part by scaling its bone to 0 (the mortar's tube once the mortar
   stands). three's `decompose` answers scale 1 for a collapsed matrix, so it kept a full-size unseen capsule on the spine that
@@ -695,10 +695,61 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   ragdoll's blend, for the whole 617 ms topple with ragdolls off, and on dev with ragdolls on for ever beside the ragdoll. The
   death handoff calls `stopSquadPlayersForDeath`, which keeps each figure tree's scale across the stop.
 - **Handoff:** claimed at the death (seen, in the camera's view, not in a catch-up, under the cap, in (tick, id)
-  order); the death sequence plays as today until `deathTick x 50 + 200 ms`, when the start pose is SAMPLED from the
-  death clip (`fall`/`fallAlt`, else `idle`, or `move` when that draws the men on screen, with the topple's spin) at the sim's position and facing -- never read off
-  the frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
+  order) and taken over in the same frame (`HANDOFF_MS` 0, GH-3132). The start pose is SAMPLED from the clips he was drawn in, one a
+  man in a squad (`heldClips`, read before the death stops them), at the sim's position and facing -- never read off the
+  frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
   the entity is then a `MeshWreck` (fog-revealed as usual).
+- **A killed man goes down at once (GH-3132).** Three things held him up for 0.3 to 0.4 s, measured on 23 rigs: the death threw his
+  pose away, so a kneeling man stood up 0.35 m and a pinned one 0.56 m; the physics came 0.2 s late, from a standing pose; and a
+  bullet's push had 0.4 m/s of lift. **The muscle tone (`TONE_STEPS`) was NOT it**: with the motors
+  really absent he falls the same, to 3 cm. (Do not test that by writing stiffness 0 and damping 0: a Rapier acceleration motor so set
+  is a brake that locks the joint: GH-3150, below.)
+  - **Now:** no wait, his own pose, no lift, straight knees giving at 4 rad/s (`kneesGive`; a straight braced leg is a post: without it a
+    Grenadier was 1 cm down after 0.1 s; a bent knee and a man a blast lifts get none), and the whole man tipping away at 0.73 rad/s
+    about the point under his NECK (`tipOver`). About his feet, a head leaning at the killer went up; with no tip, 25 men of 1,584
+    stay sitting up, against 9 (read with the joints loose, GH-3150).
+  - **The pose:** a loop on the spot is read at its LOWEST moment, each man of a crew at his own (`lowestMs`: data, read on a whole team of
+    its own), a stride where it was. A man the screen had lower than that, or over 10 cm higher, starts as he was drawn (`startPose`):
+    the suppression's lean, a recoil and a fade are added after the clip. Without them a man under fire rose 4 cm, one just unpinned
+    35 cm, and one killed on the tick after he was pinned was pulled 0.5 m down in 0.1 s. That start is the frames', so those
+    corpses differ by frame rate; a man standing at ease does not.
+  - **The gate:** `ThreeRenderer.ragdoll-goes-down.test.ts`, every rig, eleven ways of dying, frame by frame, by a bullet.
+  - **What still stands up first:** `low`, and any death past the cap, on any team with a `fall` clip (its first frame is a standing man).
+- **His joints stay loose until he lies still (GH-3150).** The tone ended at stiffness 0 and damping 0, a brake in Rapier: every joint
+  locked 0.6 s after the death. It ends at 1e-6 now (`TONE_GONE_DAMPING`). From 0.65 to 1 s the median joint turns 47 degrees, where it
+  turned 9; the slowest men are down sooner (97th in 100: 1.5 s, was 1.8); two officer teams' weapons lie down. The locked joints also crept
+  the body over the ground, and a rifle, a capsule, rolls for ever: 9 deaths in 10 were stopped dead by the 4 s limit. From 1.5 s,
+  once nothing in the death moves faster than 3 m/s, and from 2 s whatever it does, every body is damped (`REST_STEP`), and in the last second the median death moves 1 mm, not 61; 41 in 100 bullet deaths still end at the limit (93 before).
+  By the clock alone, a man a howitzer threw down a steep hill was braked in the air and floated; later than 2 s, on a long 51% slope he
+  slid off his ground patch and the guard ended him, which puts him back where he was hit (of 300 deaths 56 from 2.5 s, 3 now, 66 before).
+  **The bones no mesh is bound to have no body** (`drawnLinks`): the Digger Crew's arms, the Sniper Team's, Sagi's and both Breach men's left arm are
+  part of the chest's mesh. Their arm bones were a ball at the shoulder that nobody sees, and it rocked under the trunk until the limit.
+  **Still shakes, rarely:** the drawn arm of the medics' `med_b`, killed pinned: 1.5 m of path in the last second, 1 death of 445 (38 of them went
+  over 1 m before).
+  **Cost** of 16 men killed on one tick (the shipped rigs, Node, one step a frame): median 0.7 ms a frame, p95 0.9 to 1.2, old and new alike.
+  **It does not cure sitting up**: 27 men of 3,168 with the trunk over 45 degrees, 26 before (over 35: 48, was 69), most of them the
+  Charge Squad. Wider hip limits make it worse. A stiffer waist and hips (0.5 and 0.7 rad) read 11, not taken: it changes how every
+  body lies. The limits are about the pose he died in, not about his body, and a man who died crouched can fold until he sits.
+- **A walking man carries on (GH-3153).** His ragdoll started from rest but for the push, so a man running at 2.7 m/s stopped in one frame,
+  and shot from ahead slid back the way he came at 1.5 m/s. Every body now starts with his walk too (`walkAtDeath`, `carriedOn`), and he tips the
+  way he is then going: shot from ahead he goes on at 2.9 m/s (his chest, 0.1 s) and falls on his face. A man who stood, had just stopped or was pinned starts as before, to the bit.
+  - **The speed is the step of his last LIVING tick** (`lastStepX/Y`, tiles, read from the sim's positions in `snapshot`). Not `entitySpeed`:
+    the sim fights before it moves, so a man killed in combat takes no step that tick and it reads 0. No more than his unit's own step, and a step over
+    twice it is a man set down out of a carrier or a house, who starts from rest. So does a rider killed as his carrier is lost: its step is not his.
+  - **4 m/s at most (`CARRIED_MAX_M_S`; the factory manager, 24 Dec).** Only the Charge Squad (5.7) is over it, and a test names it. A falling
+    runner catches the ground with his legs, which a ragdoll cannot: at 5.7, 344 of 768 Charge Squad men (45 in 100) went heels over head; at 4.0, 28 (4); pushed at 0.5 m/s, 388 and 14.
+  - **A bullet pushes at 0.5 m/s, not 1.0 (the factory manager, 24 Dec).** A real one gives a man 0.01 to 0.18, and nobody could tell 1.0, 0.5 and 0.2
+    apart at play zoom. Two copies, held equal by a test: `PUSH_M_S` and `RAGDOLL_PUSH_DEFAULT`. Over 8,496 men the trunk ends over 45 degrees 29 times (25 at
+    1.0). A Charge Squad man shot from ahead as he stops is the worst case: 54 of 768 (44).
+  - **The walk and the push together are no faster than the greater of the two.** Added at full run, a blast threw Charge Squad men 23 m:
+    off the ground patch on a slope (the guard ended them) and into houses. Capped, they go no farther than a blast alone throws a standing man.
+  - **Read** over 552 deaths, walking against standing: 0 men of 1,224 over 45 degrees (7), 162 at the 4 s limit (241), 25 heels over head (17), the
+    shaking alike. The median man lies 1.8 m on, the Charge Squad's 2.6 m, the farthest 3.4 m.
+  - **His head may beat a dropped stone** (by 0.148 m at 2.7 m/s, the Officer of Infantry, and only after 0.3 s): the ground stops his feet and he turns about them, as a tripped man does.
+    A stiff one at that test's 3.6 m/s is 0.50 m ahead (`ThreeRenderer.ragdoll-goes-down.test.ts`, which `file-readers.mjs` does not list: run all of `packages/render`).
+- **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
+  clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
+  root: a childless root bone clear of the ground falls, one that stands on it (a mortar's tube) stays.
 - **`stopAllAction()` RESTORES the bones (GH-2960).** three.js puts every bone back to what it held before the action played,
   so `sampleClipPose` reads the sampled pose first and puts it back after the stop. Until 22 Dec 2026 it did not: every ragdoll
   started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:
@@ -709,10 +760,14 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **A squad's lost men are not figures (GH-2960).** They are drawn at scale 0 by a node above their bones or by the bones
   themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
   again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
-- **The start spin (GH-2960).** A team with no `fall` clip starts at the drawn topple's 2.51 rad/s when shot, and at the 0.73 of a
-  man simply falling over when a munition throws him: his push is the munition's, and the faster spin added 2.4 m/s to it.
-- **Known limit: a knee can bend backwards.** `HINGE_LIMIT_RAD` is either side of the START pose, so a bent start leaves room past
-  straight. The six teams with a `fall` clip rarely show it now (22 of 768 rifle deaths, 464 before).
+- **A knee bends one way (GH-3154).** Its stops were `HINGE_LIMIT_RAD` either side of the pose he died in, so a straight leg could end 80
+  degrees forwards and a kneeling man's folded to 206. They are now the leg's own (`kneeRoom`): from straight to 138 degrees, measured from hip,
+  knee and foot at the handoff. Over 3,792 bullet deaths of 23 types (14,208 knees; the three officers have none), more than 15 degrees the wrong way at rest 1,096 -> 0, folded over
+  145 degrees 2,025 -> 5; by blast (7,104 knees) 1,131 -> 1 and 705 -> 2. The trunk over 45 degrees 29 -> 19 of 8,496 men, a death still shaking in its fourth
+  second 10 -> 14, a knee resting over 0.4 m up 30 -> 59, the cost the same.
+  - **A stop can give way:** pushed at 1.0 m/s, one man's own weight held a shin 28 degrees past a stop that had stopped it before.
+  - **Known limit: an elbow still has the old stops,** and an axis across the man rather than across the arm: about 6 in 100 rest more than 15
+    degrees the wrong way, 9 in 100 over 150 (3,456 elbows). A hip's stops are 57 degrees each way, on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never
