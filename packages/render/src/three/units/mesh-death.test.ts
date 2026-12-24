@@ -426,7 +426,10 @@ describe('the generic topple (D5)', () => {
     e.root.updateWorldMatrix(true, true);
     // Break (verified, reverted): pivot on the entity root instead -- this
     // point moves by 0.5 m, the figure's own offset from the origin.
-    expect(root.getWorldPosition(new THREE.Vector3()).distanceTo(feetBefore)).toBeLessThan(1e-6);
+    // GH-3147: on the ground plane. The tipping body is carried straight up or down to stay on the ground, so the
+    // point's height is no longer pinned.
+    const feetMid = root.getWorldPosition(new THREE.Vector3());
+    expect(Math.hypot(feetMid.x - feetBefore.x, feetMid.z - feetBefore.z)).toBeLessThan(1e-6);
     // No clip is applied while toppling, so the mixer never advances --
     // `move`'s own action sits exactly where `standing()`'s setup left it.
     expect(e.actions.get('move')?.time).toBeCloseTo(0.01, 6);
@@ -441,7 +444,9 @@ describe('the generic topple (D5)', () => {
     // The head (bone1, +1 up from the root) now lies +1 along the fall direction.
     e.root.updateWorldMatrix(true, true);
     const head = boneNamed(e, 'bone1').getWorldPosition(new THREE.Vector3());
-    expect(head.y).toBeCloseTo(feetBefore.y, 4);
+    const feet = root.getWorldPosition(new THREE.Vector3());
+    expect(head.y).toBeCloseTo(feet.y, 4);
+    expect(feet.z).toBeCloseTo(feetBefore.z, 6);
     expect(head.x - feetBefore.x).toBeCloseTo(MESH_SCALE, 4); // 1 m in the GLB, scaled to world
   });
 
@@ -554,13 +559,15 @@ describe('the generic topple (D5)', () => {
     const t1 = frozen.mixer.time;
     stepMeshDeath(b, 0.1, env);
     expect(frozen.mixer.time).toBe(t1);
-    // A rig that leaves a wreck: no ground hold at all, and its mixer is not run either.
+    // A rig that leaves a wreck: kept on the ground too (GH-3147), but frozen. It does not straighten, and its mixer is
+    // not run.
     const soldier = await buildEntity(KIT_LIKE);
     applyMeshClip(soldier, 'move');
     soldier.mixer.update(0.01);
     const c = beginMeshDeath(soldier);
     expect(c.phase).toBe('toppling');
-    expect(c.topple?.ground).toBeNull();
+    expect(c.topple?.ground?.straightens).toBe(false);
+    expect(c.topple?.ground?.rigid).not.toBeNull();
     expect(soldier.currentClip).toBe('move');
     const t2 = soldier.mixer.time;
     stepMeshDeath(c, 0.1, env);

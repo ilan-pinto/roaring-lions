@@ -205,6 +205,10 @@ describe('which death path each shipped rig takes', () => {
     // The Mortar + Spike uplift (20 Nov 2026): the 60 mm crew are the Rifle Squad's skinned body on the captures it played
     // then (the KDF soldier's deaths; inf_squad's own fall is sarim_rifles' `fallAlt` since GH-2883).
     mortar_team: 'falling',
+    // GH-3147: the wounded lie on the ground alive. A man already down is not tipped (a quarter turn stood him on his head
+    // or his feet for half a second), so with nobody to tip the unit goes straight to its wreck.
+    wounded_kdf: 'settling',
+    wounded_sarim: 'settling',
   };
 
   it.each(shippedTeams())('%s', async (team) => {
