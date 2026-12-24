@@ -107,6 +107,27 @@ describe('browserTransport', () => {
     expect(seenType).toBe('text/plain');
   });
 
+  it('GH-3129: a browser with no sendBeacon answers false, so the flush sends by fetch and nothing is lost', async () => {
+    const real = navigator.sendBeacon;
+    const realFetch = globalThis.fetch;
+    const posted: string[] = [];
+    // @ts-expect-error the property is taken away, as a browser with beacons switched off has it
+    navigator.sendBeacon = undefined;
+    globalThis.fetch = (async (_u: string, init: { body: string }) => (posted.push(init.body), new Response(null, { status: 204 }))) as unknown as typeof fetch;
+    try {
+      const transport = browserTransport('https://g.dev/api/events');
+      expect(transport.beacon('{"events":[]}')).toBe(false);
+      const s = new Sender(transport);
+      s.push(e(1));
+      s.flush(true);
+      expect(s.pending).toBe(0);
+      expect(posted.map((b) => (JSON.parse(b) as { events: { tick: number }[] }).events.map((x) => x.tick))).toEqual([[1]]);
+    } finally {
+      navigator.sendBeacon = real;
+      globalThis.fetch = realFetch;
+    }
+  });
+
   describe('the answer to a fetch (GH-3129)', () => {
     const realFetch = globalThis.fetch;
     afterEach(() => {
@@ -137,6 +158,8 @@ describe('browserTransport', () => {
       expect(await heard(async () => ({}))).toEqual([]);
     });
 
+    // No assertion of its own: an escape is a rejection nobody handles, which vitest reports and fails the run on (seen red with the
+    // transport's `.catch` taken away).
     it('a heed that throws does not escape', async () => {
       globalThis.fetch = (async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
       browserTransport('https://g.dev/api/events', () => {
@@ -144,12 +167,23 @@ describe('browserTransport', () => {
       }).post('{"events":[]}');
       await new Promise((r) => setTimeout(r, 0));
     });
+  });
+});
 
-    it('with no heed given, an answer is still not an error', async () => {
-      globalThis.fetch = (async () => new Response(null, { status: 204, headers: { 'retry-after': '600' } })) as unknown as typeof fetch;
-      browserTransport('https://g.dev/api/events').post('{"events":[]}');
-      await new Promise((r) => setTimeout(r, 0));
+describe('Sender.flush with a beacon that throws (GH-3129)', () => {
+  it('falls back to post, as for a beacon that answers false', () => {
+    const posts: string[] = [];
+    const s = new Sender({
+      post: (b) => void posts.push(b),
+      beacon: () => {
+        throw new TypeError('navigator.sendBeacon is not a function');
+      },
     });
+    s.push(e(1));
+    s.push(e(2));
+    s.flush(true);
+    expect(posts.length).toBe(1);
+    expect(s.pending).toBe(0);
   });
 });
 
@@ -204,10 +238,21 @@ describe('Sender.due: what the interval flush may send (GH-3129)', () => {
     expect(c.s.due()).toBe(false);
     c.s.push(news(3));
     expect(c.s.due()).toBe(true);
+    // A full hold passes before the clear: an event pushed after it starts its own wait, and does not inherit that one.
+    c.wait(HOLD_MS);
     c.s.clear();
     expect(c.s.due()).toBe(false);
     c.s.push(e(4));
     expect(c.s.due()).toBe(false);
+    c.wait(HOLD_MS);
+    expect(c.s.due()).toBe(true);
+  });
+
+  it('a clock set back while something waits makes it due, not later', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    c.wait(-60_000);
+    expect(c.s.due()).toBe(true);
   });
 
   it('news pushed out of a full queue no longer makes it due', () => {

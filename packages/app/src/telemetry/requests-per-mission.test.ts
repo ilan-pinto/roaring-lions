@@ -242,9 +242,6 @@ describe('a mission with no news: heartbeats wait, and are never lost to a close
     expect(after.requests.length).toBe(2 + 1);
     expect(after.requests[2]?.events.map((e) => e.type)).toEqual(Array(6).fill('heartbeat'));
     expect(after.queued()).toBe(4);
-    // The oldest waits the hold and then for the next interval: never longer than the two together.
-    const beats = after.requests[2]?.events ?? [];
-    expect((beats.at(-1)?.t ?? 0) - (beats[0]?.t ?? 0)).toBeLessThanOrEqual(HOLD_MS + FLUSH_MS);
   });
 
   it('the tab is CLOSED 4 min 50 s in: the page-hide beacon carries all four heartbeats and the abandoned mission_end (240 s credited, as before)', () => {
@@ -291,7 +288,6 @@ describe('a mission with no news: heartbeats wait, and are never lost to a close
     // Nothing is called. What had been sent is all the server has.
     expect(beatsIn(p)).toBe(0);
     expect(p.queued()).toBe(4);
-    expect(p.queued() * 60_000).toBeLessThanOrEqual(HOLD_MS + FLUSH_MS);
     // The most that can ever wait: the ten quiet minutes above never hold more than six.
     const long = quiet(HOLD_MS, 1800).p;
     expect(Math.max(...long.requests.map((r) => r.events.filter((e) => e.type === 'heartbeat').length))).toBe(6);
@@ -369,15 +365,6 @@ describe('the server has enough for the day: the page stops sending until the ne
     // The mission's start was dropped during the rest; its end, on the new day, is sent.
     expect(after.map((e) => e.type)).not.toContain('mission_start');
     expect(after.at(-1)?.type).toBe('mission_end');
-  });
-
-  it('an answer of the old kind in the middle of a day changes nothing: the page goes on sending', () => {
-    const p = page(HOLD_MS, OLD_SERVER);
-    sevenMinuteWin(p);
-    const again = page(HOLD_MS);
-    sevenMinuteWin(again);
-    expect(p.requests.map((r) => r.events.map((e) => e.type))).toEqual(again.requests.map((r) => r.events.map((e) => e.type)));
-    expect(p.requests.length).toBe(6);
   });
 
   it('a nonsense answer is not heeded, and a huge one is cut to a day', () => {

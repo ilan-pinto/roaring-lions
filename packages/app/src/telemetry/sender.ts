@@ -57,7 +57,9 @@ export class Sender {
   }
 
   push(e: TelemetryEvent): void {
-    if (this.queue.length === 0) this.oldestAt = this.now();
+    // Stamped when there is no stamp, not when the queue is empty: `flush` and `clear` take the stamp away, and a queue that somehow
+    // kept events without one would otherwise never be due again.
+    if (this.oldestAt === null) this.oldestAt = this.now();
     this.queue.push(e);
     if (!WAITING_TYPES.has(e.type)) this.news++;
     if (this.queue.length > this.maxQueue) {
@@ -72,7 +74,9 @@ export class Sender {
    */
   due(): boolean {
     if (this.queue.length === 0 || this.oldestAt === null) return false;
-    return this.news > 0 || this.now() - this.oldestAt >= this.holdMs;
+    const age = this.now() - this.oldestAt;
+    // A negative age is a clock that was set back: send, or what waits would sit for the set-back on top of the hold.
+    return this.news > 0 || age < 0 || age >= this.holdMs;
   }
 
   flush(useBeacon = false): void {
@@ -100,8 +104,17 @@ export class Sender {
       this.queue.splice(0, batch.length);
       const body = JSON.stringify({ events: batch });
       try {
-        if (useBeacon && this.transport.beacon(body)) continue;
-        this.transport.post(body);
+        // A beacon that THROWS (a browser with no `sendBeacon`) falls back to a fetch, as one that answers false does. The page now
+        // also beacons each time it is hidden (GH-3129), so without this such a browser would lose its queue at every tab switch.
+        let sent = false;
+        if (useBeacon) {
+          try {
+            sent = this.transport.beacon(body);
+          } catch {
+            sent = false;
+          }
+        }
+        if (!sent) this.transport.post(body);
       } catch {
         /* dropped: see the class comment */
       }
@@ -124,6 +137,7 @@ export function browserTransport(url: string, heed?: (retryAfter: string | null)
     // beacon triggers a CORS preflight, which sendBeacon cannot wait for and
     // the browser instead just drops. The Worker reads the body with
     // `req.text()` and parses it itself either way (ingest.ts).
-    beacon: (body) => navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' })),
+    // False where the browser has no `sendBeacon` (it can be switched off): `Sender.flush` then sends by fetch.
+    beacon: (body) => typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' })),
   };
 }

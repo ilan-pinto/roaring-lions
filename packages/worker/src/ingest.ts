@@ -20,10 +20,10 @@ const NO_CONTENT = (): Response => new Response(null, { status: 204 });
 const ENOUGH_FOR_TODAY = (now: number): Response =>
   new Response(null, { status: 204, headers: { 'retry-after': String(secondsToNextDay(now)), 'cache-control': 'no-store' } });
 /**
- * #559 M-3: requests a day that may write. The game flushes at most every
- * 30 s while something is queued and beats once a minute, so a player sends
- * ~1-2 a minute: 600 is five to ten hours of play from one browser or one
- * address. The global ceiling is for all addresses together. A refused
+ * #559 M-3: requests a day that may write. The game sends when it has news,
+ * and a heartbeat waits for that or for a few minutes (GH-3129), so a player
+ * in a mission sends under one a minute: 600 is more than ten hours of play
+ * from one browser or one address. The global ceiling is for all addresses together. A refused
  * request writes nothing (GH-3004, `public-rows-budget.test.ts`).
  */
 export const INGEST_DAY = { ip: 600, player: 600, global: 5000 } as const;

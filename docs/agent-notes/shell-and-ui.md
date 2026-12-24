@@ -19,13 +19,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   and `visibilitychange` to hidden (which does not: a phone that discards a background tab fires no `pagehide`). Play time is not
   touched: an event keeps its own `t`, and the Worker adds 60 s for every heartbeat in a request however many arrive together.
   `requests-per-mission.test.ts` pins the count for a scripted seven-minute win, 10 requests before and 5 after, on the same events.
-  A page that dies with no signal (a browser crash) loses what waits: at most six heartbeats, where it was one.
+  A page that dies with no signal (a browser crash) loses what waits: at most six heartbeats, where it was one. So does a request
+  that is lost or refused: it now carries up to six. A browser with no `sendBeacon` sends its hidden and closing flushes by fetch.
 - **When the server has enough for the day (GH-3129).** `POST /api/events` answers a request one of its day counts refused with the
   same 204 and no body, plus `retry-after`: the whole seconds to the next UTC day. Every other refusal (the per-minute limiter, a bad
   origin, a malformed body, a database error) keeps the bare 204. The page reads that one header from every `fetch` answer
   (`browserTransport`'s `heed`) into `telemetry/send-rest.ts`: while the rest lasts, the gate in `reportLine` drops an event at `push`
   and a flush of any kind empties the queue and sends nothing. Nothing is shown and nothing is stored: the rest lives in memory, so a
-  reload sends its first report and is told again. Any whole seconds are heeded, cut to a day; anything else is no rest. An older
+  reload sends its first report and is told again. One to nine digits of whole seconds are heeded, cut to a day; `0` and anything else is no rest. An older
   page never reads the answer and an older server never sends the header, so both pairings behave as before. `reportLine` is the one
   wiring of queue, gate and interval, shared by `initTelemetry` and the tests; `Telemetry.ids()` does not read the rest.
 - **Field signal (GH-1410): `client_error`, `perf_sample`, `boot`.** Three more event types on the SAME sender, schema

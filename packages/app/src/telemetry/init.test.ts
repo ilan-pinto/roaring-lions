@@ -340,6 +340,61 @@ describe('the profile screen is wired to it (GH-1431)', () => {
   });
 });
 
+/** Whether a beacon's body holds an event of THIS page's session. Every `initTelemetry` in this file listens on the same jsdom
+ *  window and document, so an event there also reaches the instances of earlier tests; their beacons are not this test's. */
+function mine(tel: { ids(): { session: string } | null }, blob: Blob): boolean {
+  const session = tel.ids()?.session;
+  return session !== undefined && sentBodies.get(blob)?.includes(session) === true;
+}
+/** jsdom's Blob has no synchronous read: the text is remembered when the transport makes it. */
+const sentBodies = new WeakMap<Blob, string>();
+const RealBlob = globalThis.Blob;
+beforeEach(() => {
+  globalThis.Blob = class extends RealBlob {
+    constructor(parts?: BlobPart[], opts?: BlobPropertyBag) {
+      super(parts, opts);
+      sentBodies.set(this, (parts ?? []).map(String).join(''));
+    }
+  } as typeof Blob;
+});
+afterEach(() => {
+  globalThis.Blob = RealBlob;
+});
+
+describe('initTelemetry sends what waits when the page is hidden (GH-3129)', () => {
+  const setState = (v: 'hidden' | 'visible') => Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+  afterEach(() => {
+    // Back to jsdom's own getter.
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+  });
+
+  it('visibilitychange to hidden beacons the queue once; to visible, and with nothing queued, it sends nothing', async () => {
+    installStorage();
+    window.history.pushState({}, '', 'http://localhost:3000/?telemetry');
+    const fetched = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetched);
+    const beacon = vi.fn<(url: string, data: Blob) => boolean>(() => true);
+    navigator.sendBeacon = beacon as unknown as typeof navigator.sendBeacon;
+    vi.resetModules();
+    const tel = (await import('./index')).initTelemetry({ dev: false });
+    const beacons = () => beacon.mock.calls.filter(([, blob]) => mine(tel, blob)).length;
+
+    // Something waits (a tutorial step is not sent at once), and the page comes back INTO sight: nothing is sent.
+    tel.tutorialStep(1, 5);
+    setState('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(beacons()).toBe(0);
+    // It goes out of sight: one beacon, carrying the step.
+    setState('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(beacons()).toBe(1);
+    // Hidden again with nothing queued: no second beacon.
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(beacons()).toBe(1);
+    expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
 describe('initTelemetry heeds the server\'s "enough for today" (GH-3129)', () => {
   /** Boots the page with reports on against a `fetch` answering `answer()`, and returns the bodies sent and the store. */
   async function boot(answer: () => Response) {
@@ -365,9 +420,12 @@ describe('initTelemetry heeds the server\'s "enough for today" (GH-3129)', () =>
     await p.crash('first');
     expect(p.bodies).toHaveLength(1);
     await p.crash('second');
-    p.tel.boot(100);
+    p.tel.tutorialStep(1, 5);
+    const beacon = vi.fn<(url: string, data: Blob) => boolean>(() => true);
+    navigator.sendBeacon = beacon as unknown as typeof navigator.sendBeacon;
     window.dispatchEvent(new Event('pagehide'));
     expect(p.bodies).toHaveLength(1);
+    expect(beacon.mock.calls.filter(([, blob]) => mine(p.tel, blob)).length).toBe(0);
     expect(p.keys()).toEqual(before);
     expect(before).toEqual([PLAYER_KEY]);
     // Resting is not an opt-out: a feedback note still carries its ids, and the Settings switch still reads ON.
