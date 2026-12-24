@@ -195,15 +195,31 @@ function leanOf(pose: Pose, man: string): number {
 }
 
 const onJoint = (re: RegExp): Tri[] => all.filter((t) => t.every((v) => re.test(v.joint.getName())));
+/** The part of a forearm triangle `from` metres or more along the forearm's own run (elbow to furthest point). */
+function clipPast(t: Tri, from: number): Tri[] {
+  const along = (v: Vert): number => v.local[0] * BORE[0] + v.local[1] * BORE[1] + v.local[2] * BORE[2];
+  const out: Vert[] = [];
+  for (let i = 0; i < 3; i++) {
+    const a = t[i], b = t[(i + 1) % 3];
+    const da = along(a) - from, db = along(b) - from;
+    if (da >= 0) out.push(a);
+    if ((da < 0) !== (db < 0)) out.push({ joint: a.joint, local: add(a.local, scale(sub(b.local, a.local), da / (da - db))) });
+  }
+  return out.slice(2).map((c, i) => [out[0], out[i + 1], c] as Tri);
+}
+let BORE: V3 = [1, 0, 0];
+
 /** A hand: the forearm's triangles more than 0.3 m from the elbow, or in its last 0.16 m on an arm
  *  whose part ends inside 0.4 m of it. */
 const handTris = (man: string, side: 'L' | 'R'): Tri[] => {
   const fore = onJoint(new RegExp(`^${man}_forearm_${side}$`));
-  const reach = Math.max(...fore.flat().map((v) => len(v.local)));
+  const far = fore.flat().reduce((best, v) => (len(v.local) > len(best.local) ? v : best));
+  const reach = len(far.local);
+  BORE = scale(far.local, 1 / reach);
   const from = reach < 0.4 ? reach - 0.16 : 0.3;
   const whole = fore.filter((t) => t.every((v) => len(v.local) > from));
-  // a kit-built crewman's hand is a few long faces: take every triangle that reaches into it
-  return whole.length > 10 ? whole : fore.filter((t) => t.some((v) => len(v.local) > from));
+  // a kit-built crewman's hand is a few long faces: take every triangle that reaches into it, cut off at the wrist
+  return whole.length > 10 ? whole : fore.flatMap((t) => clipPast(t, from));
 };
 
 describe('surrender: the two clips', () => {
@@ -214,7 +230,14 @@ describe('surrender: the two clips', () => {
       expect(hi).toBeCloseTo(s, 5);
       expect(keysOf(name).length).toBeGreaterThan(30);
     }
-    for (const man of MEN) for (const side of ['L', 'R'] as const) expect(handTris(man, side).length).toBeGreaterThan(10);
+    for (const man of MEN) {
+      for (const side of ['L', 'R'] as const) {
+        const hand = handTris(man, side);
+        expect(hand.length).toBeGreaterThan(10);
+        // a hand, not a forearm: no point of it nearer the elbow than 0.12 m (a literal, under every team's wrist)
+        expect(Math.min(...hand.flat().map((v) => len(v.local))), `${man} ${side}`).toBeGreaterThanOrEqual(0.12);
+      }
+    }
   });
 
   it('a re-run of the step writes the same bytes', async () => {
