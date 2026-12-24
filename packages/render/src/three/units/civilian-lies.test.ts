@@ -637,7 +637,8 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
     expect(leaveNothing).toEqual(FILES.map((f) => `civilians/${f}`));
   });
 
-  it.each(['rpg_team.glb', 'at_nlos_team.glb', 'mortar_crew.glb', 'ugv_recon_dog.glb', 'moto_rpg.glb'])(
+  // Men only: a machine has a fall of its own (GH-3175, `machine-fall.test.ts`).
+  it.each(['rpg_team.glb', 'at_nlos_team.glb', 'mortar_crew.glb'])(
     '%s leaves a wreck: kept on the ground since GH-3147, but frozen as before. No clip asked for, no straightening, no time lying',
     async (file) => {
       const gltf = await parseGlbHeadless(readFileSync(`${MESHES}${file}`));

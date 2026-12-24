@@ -150,6 +150,7 @@ import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
 import { endShadow } from './far-shadow';
 import { recordGroundSupport, supportHeight, supportPoint, type GroundSupport } from './ground-support';
+import { applyMachineFall, beginMachineFall, type MachineFallState } from './machine-fall';
 import { MESH_CLIP_FADE_SECONDS, advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
 import { isSilhouette } from './silhouette';
@@ -314,7 +315,8 @@ export interface KillerRef {
 
 /** One entity mid-death. `phase` replaces the old `settling` boolean:
  *   - `falling`  -- playing `fall`/`fallAlt` once (D3); no fade clone exists
- *   - `toppling` -- the generic per-figure topple (D5, Task 5)
+ *   - `toppling` -- the generic per-figure topple (D5, Task 5), or a machine's
+ *                   own fall (GH-3175, `machine`)
  *   - `lying`    -- GH-3140: a body with no wreck to leave, down (toppled):
  *                   drawn whole where it lies for `LYING_SECONDS`, then
  *                   `fading`
@@ -343,6 +345,8 @@ export interface DyingMeshUnit {
   wreckAction: THREE.AnimationAction | null;
   readonly fallAction: THREE.AnimationAction | null;
   topple: ToppleState | null;
+  /** GH-3175: how a machine goes down (`units/machine-fall.ts`), in place of the topple; null for a man. */
+  readonly machine: MachineFallState | null;
   readonly killer: KillerRef | null;
   /** GH-3140: the body is lying when it fades (it came through `lying`), so the fade does not lower it: the sink was
    *  written for an upright figure, whose shins it hides, and takes a lying body under the ground whole. And it fades
@@ -481,16 +485,8 @@ export const TOPPLE_STAGGER_SECONDS = 0.1;
  * gone 0.4 s after landing, thinning all the while, beside soldiers whose bodies stay for the mission.
  */
 export const LYING_SECONDS = 2;
-/**
- * GH-3147: the unit types whose wreck is a machine, not a man. A man's wreck body is turned so its head lies along his
- * fall (`yawCorpseRoots`); a machine has no head to lay, and turned the same way it rested back to front whenever it fell
- * straight back (no killer known, or one dead ahead). Its wreck stays at the heading the unit stood at. By type, because
- * nothing in a file says what its wreck is a wreck of; `topple-rests.test.ts` holds both names against the shipped files.
- */
 /** GH-3147: see `LANDED_CENTRE`. */
 export const LANDED_CENTRE_M = 0.3;
-
-export const WRECK_KEEPS_HEADING: ReadonlySet<string> = new Set(['moto_rpg', 'ugv_recon_dog']);
 const TOPPLE_ANGLE = Math.PI / 2;
 const UP = new THREE.Vector3(0, 1, 0);
 const LIVE_SCALE = 0.5;
@@ -689,9 +685,7 @@ export function beginTopple(
     };
   });
   const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
-  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId)
-    ? 0
-    : Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
+  const corpseYaw = Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
   return {
     direction,
     figures,
@@ -979,11 +973,11 @@ const LIVE_BODY_SUFFIXES = ['_root', 'w_root'] as const;
  * (`units/ground-support.ts`): his from the kill (`ToppleGround.landed`), the wreck body's read once here.
  *
  * Called with `yawCorpseRoots`, after each `mixer.update` from the swap on; like it, it moves a root once per position
- * the mixer wrote. A machine's wreck (`WRECK_KEEPS_HEADING`) is not a body of its rider and stays where it is authored.
+ * the mixer wrote. A machine is not here at all: it falls onto its wreck where that is authored (`units/machine-fall.ts`).
  */
 export function placeWreckBodies(entity: MeshUnitEntity, state: ToppleState): void {
   const landed = state.ground?.landed;
-  if (!landed || WRECK_KEEPS_HEADING.has(entity.typeId)) return;
+  if (!landed) return;
   const placed = state.placed;
   if (!placed.worked) {
     placed.worked = true;
@@ -1091,6 +1085,9 @@ function beginFadePhase(d: DyingMeshUnit, adopt: AdoptQueue | undefined): void {
  *      and fades. GH-3147: killed in the crawl (`down`), or more than half
  *      way into it, it goes flat forward in `PINNED_FALL_SECONDS`, by the
  *      same blend and the same hold.
+ *   5. GH-3175, a machine (`MACHINE_FALLS`), unless it is already down (2):
+ *      its living parts go onto its own wreck's pose, whoever shot it, and
+ *      the cut to the wreck moves nothing. In place of 3.
  *
  *  `entityId` defaults to 0 so every existing call site (test fixtures with
  *  no sim entity id to give) keeps compiling with unchanged, deterministic
@@ -1114,6 +1111,7 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
     swaps: [] as readonly MeshFadeSwap[],
     wreckAction: null as THREE.AnimationAction | null,
     topple: null as ToppleState | null,
+    machine: null as MachineFallState | null,
     killer,
     lies: false,
   };
@@ -1143,6 +1141,10 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
     startWreck(d, false);
     return d;
   }
+
+  // GH-3175: a machine falls as a machine, onto its own wreck, whoever shot it.
+  const machine = available.has('wreck') ? beginMachineFall(entity) : null;
+  if (machine) return { ...base, phase: 'toppling', fallAction: null, machine };
 
   // GH-3140: nothing to leave, and down in the crawl a pinned civilian is held in (`down`, on a file with no wreck:
   // `meshClipOrFallback`). The generic topple tipped her a quarter turn out of the crawl, onto her head or her feet by
@@ -1436,6 +1438,21 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     return 'fading';
   }
 
+  if (d.phase === 'toppling' && d.machine) {
+    // GH-3175: the fall ends in the wreck's own pose, and is drawn there once before the cut: cut on the same call, as the
+    // topple is, the last frame anyone saw would be a frame's fall short of it (a tenth of a metre at 20 fps).
+    if (!d.machine.landed) {
+      d.t += dtSeconds;
+      applyMachineFall(d.entity, d.machine, d.t);
+      d.machine.landed = d.t >= d.machine.seconds;
+      return 'fading';
+    }
+    // The cut is evaluated in this call, for the reason the topple's is (GH-3135, below).
+    startWreck(d, true);
+    d.entity.mixer.update(0);
+    return 'fading';
+  }
+
   if (d.phase === 'toppling') {
     const topple = d.topple;
     if (!topple) throw new Error('mesh-death: toppling with no ToppleState');
@@ -1479,7 +1496,7 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
       // stopped action's bones back in their BIND pose at once: every living root AND every corpse root at scale 1,
       // upright, a man the team had lost included. Left to the next frame's `mixer.update`, that pose was drawn: for
       // one frame the unit stood up again with its own wreck through it. That is every unit playing its file's own
-      // clips (13 of the 19 shipped files that topple, the Recon Robot and the Motorcycle among them, and a squad
+      // clips (13 of the 19 shipped files that toppled then, two of them machines, which now fall their own way, and a squad
       // drawn as one). A squad whose figures play their own clips has no team clip to stop: it drew its toppled men
       // one frame more and the wreck a frame late, and now cuts on the same frame as the rest. No time passes here;
       // the settle's clock starts on the next call, as before.
@@ -1537,7 +1554,7 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
 /** The step `settleMeshDeath` takes: far longer than any authored fall, topple or crossfade, so each
  *  phase of `stepMeshDeath` completes in the one call that enters it. */
 const SETTLE_STEP_SECONDS = 10;
-/** falling/toppling -> settling -> done is at most three calls; the rest is slack, never a loop bound
+/** falling/toppling -> settling -> done is at most four calls (a machine's fall is drawn at rest before its cut); the rest is slack, never a loop bound
  *  anything relies on. */
 const SETTLE_STEP_LIMIT = 8;
 

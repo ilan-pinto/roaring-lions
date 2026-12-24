@@ -1,0 +1,9 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A destroyed recon robot now drops onto its belly as its legs give way, instead of tipping over like a soldier with a third of it under the ground.",
+    "A destroyed armed motorcycle now goes over onto its side and its two riders come off it, instead of the whole machine tipping over like a soldier.",
+    "The wreck of a recon robot or an armed motorcycle now lies where it fell, instead of jumping up to a metre."
+  ]
+}

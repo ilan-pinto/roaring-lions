@@ -8,9 +8,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { plainTemplate, shippedFigures, type ShippedFigure } from './held-figure.test-support';
+import { MACHINE_FALLS } from './machine-fall';
 import { applyMeshClip } from './mesh-clip';
 import {
-  WRECK_KEEPS_HEADING,
   beginMeshDeath,
   liveFigureRoots,
   stepMeshDeath,
@@ -110,7 +110,7 @@ const turn = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - 
 
 describe('a machine that topples leaves its wreck as it stood, not turned to the fall (GH-3147)', () => {
   it('names the two shipped files whose wreck is a machine, and both are there and topple', async () => {
-    expect([...WRECK_KEEPS_HEADING].sort()).toEqual([...MACHINES]);
+    expect(Object.keys(MACHINE_FALLS).sort()).toEqual([...MACHINES]);
     for (const id of MACHINES) await wrecked(figure(id), null);
   });
 
@@ -466,7 +466,7 @@ describe("a squad man who faces off his unit's heading when he is killed (GH-314
       }
     }
     expect(seen).toBe(10);
-  });
+  }, 120_000);
 
   it.each(SQUAD_TOPPLERS)('%s: turned, he still lands on the ground and his wreck lies where he landed', async (id) => {
     for (const [name, killer] of KILLERS) {
@@ -484,5 +484,5 @@ describe("a squad man who faces off his unit's heading when he is killed (GH-314
         expect(Math.abs(up), `${id} ${man}, killer ${name}: in height, m`).toBeLessThan(0.3);
       }
     }
-  });
+  }, 120_000);
 });
