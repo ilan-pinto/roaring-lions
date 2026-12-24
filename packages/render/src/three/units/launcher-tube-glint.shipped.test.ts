@@ -29,6 +29,7 @@ const LIT = 1 / (HDR_GAINS.sunGlint * 2.6);
 /** Each team's launcher: the bones that carry its tube, sight and stand, and nothing else of the team. */
 const TUBES: readonly { id: string; bones: readonly string[]; vertices: number }[] = [
   { id: 'atgm_cell', bones: ['prop'], vertices: 500 },
+  { id: 'recoilless_team', bones: ['rcl_fire_weapon'], vertices: 100 },
 ];
 
 interface Reading {
@@ -112,7 +113,6 @@ async function readTube(id: string, bones: readonly string[]): Promise<Reading> 
     const si = g.getAttribute('skinIndex');
     const sw = g.getAttribute('skinWeight');
     const glint = g.getAttribute(ROLE_GLINT_ATTRIBUTE);
-    if (!glint) throw new Error(`${id} ${mesh.name}: no ${ROLE_GLINT_ATTRIBUTE} attribute (not a merged team)`);
     const bone = (i: number): string => {
       let b = 0;
       for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, b)) b = k;
@@ -120,6 +120,8 @@ async function readTube(id: string, bones: readonly string[]): Promise<Reading> 
     };
     const mine = Array.from({ length: at.count }, (_, i) => i).filter((i) => bones.includes(bone(i)));
     if (mine.length === 0) continue;
+    // Only a mesh that carries launcher vertices: GH-2817's textured surrender arms are not merged and have none.
+    if (!glint) throw new Error(`${id} ${mesh.name}: no ${ROLE_GLINT_ATTRIBUTE} attribute (not a merged team)`);
     reading.vertices += mine.length;
     const bind = mine.map((i) => new THREE.Vector3().fromBufferAttribute(at, i));
 
