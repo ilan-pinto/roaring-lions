@@ -83,6 +83,12 @@ describe('rl_death_by_posture, read off a file', () => {
     expect(String(warn.mock.calls[0][0])).toContain('hanging');
     parseDeathPostureExtras({ standing: ['at_fire_spike'] }, new Set<ClipName>(['fall', 'wreck']), rig(), 'never kneels.glb');
     expect(warn, 'a crew that never kneels is always set up').toHaveBeenCalledTimes(1);
+    parseDeathPostureExtras({ carried: ['fallAlt', 'wreckAlt'], standing: ['at_fire_spike'] }, ALL, rig(), 'x.glb');
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[1][0])).toContain('no "deployed" pair');
+    parseDeathPostureExtras({ ...FIELD, carried: ['fall', 'wreck'] }, ALL, rig(), 'x.glb');
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(String(warn.mock.calls[2][0])).toContain('the same pair');
   });
 
   it.each([

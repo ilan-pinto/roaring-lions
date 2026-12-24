@@ -41,7 +41,7 @@ const SET_TOP_MM = 600;
 async function madeLauncher(): Promise<MeshUnitTemplate> {
   return (await made()).t;
 }
-async function made(): Promise<{ t: MeshUnitTemplate; raw: THREE.Object3D }> {
+async function made(on = 'f1_spine', jointed = false): Promise<{ t: MeshUnitTemplate; raw: THREE.Object3D }> {
   const gltf = await parseGlbHeadless(readFileSync(`${MESHES}inf_squad.glb`));
   gltf.scene.updateMatrixWorld(true);
   const spine = gltf.scene.getObjectByName('f1_spine')!;
@@ -56,11 +56,14 @@ async function made(): Promise<{ t: MeshUnitTemplate; raw: THREE.Object3D }> {
   };
   const p = spine.getWorldPosition(new THREE.Vector3());
   const mid = [p.x + 0.15, p.y + 0.5, p.z + 0.2] as const;
-  const tube = bone('tube', spine, ...mid);
+  const tube = bone('tube', gltf.scene.getObjectByName(on)!, ...mid);
   const legs = [-0.06, 0, 0.06].map((z, i) => bone(`leg_${i}`, tube, mid[0] - 0.3, mid[1] - 0.12, mid[2] + z));
   const grip = bone('grip', tube, mid[0] - 0.4, mid[1] - 0.22, mid[2]);
   const folded = bone('folded', tube, ...mid);
-  const skeleton = new THREE.Skeleton([tube, ...legs, grip, folded]);
+  // A leg in two parts, on a joint that owns no vertices.
+  const hub = jointed ? [bone('hub', legs[0], mid[0] - 0.6, mid[1] - 0.12, mid[2])] : [];
+  const foot = hub.map((h) => bone('foot', h, mid[0] - 0.6, mid[1] - 0.12, mid[2]));
+  const skeleton = new THREE.Skeleton([tube, ...legs, grip, folded, ...hub, ...foot]);
   const part = (long: number, across: number, joint: number, at: readonly [number, number, number]): void => {
     const g = new THREE.BoxGeometry(long, across, across, 24, 2, 2).translate(...at);
     const n = g.getAttribute('position').count;
@@ -75,6 +78,7 @@ async function made(): Promise<{ t: MeshUnitTemplate; raw: THREE.Object3D }> {
   [-0.06, 0, 0.06].forEach((z, i) => part(0.6, 0.03, i + 1, [mid[0] - 0.3, mid[1] - 0.12, mid[2] + z]));
   part(0.14, 0.05, 4, [mid[0] - 0.4, mid[1] - 0.22, mid[2]]);
   part(0.5, 0.05, 5, mid);
+  if (jointed) part(0.3, 0.03, 7, [mid[0] - 0.75, mid[1] - 0.12, mid[2]]);
   folded.scale.setScalar(0);
   const t = buildMeshUnitTemplate(gltf, 'kdf', 'made.glb', false, undefined, undefined, undefined, false);
   return {
@@ -139,8 +143,35 @@ it('each part of a dropped launcher that is drawn has a shape: three legs and a 
   const { figures } = buildFigures(instantiateMeshUnit(t, 'carried'), t, AT, { entityId: 7, deathTick: 40, away: [1, 0], pick: t.deathByPosture!.carried });
   const dropped = figures.flatMap((f) => f.bodies.filter((b) => b.slung && b.extra));
   expect(dropped).toHaveLength(1);
-  expect(dropped[0].extra!.map((c) => c.radius > 0.02 && c.radius < 0.09)).toEqual([true, true, true, true]);
+  // A bone with no shape gets a ball 0.04 across the middle and 0.005 long: a leg 0.6 m long is no ball.
+  expect(dropped[0].extra!.map((c) => c.radius > 0.02 && c.radius < 0.09 && c.halfHeight > 0.2)).toEqual([true, true, true, false]);
 });
+
+it('a part of a part has a shape too, and a joint with no vertices has none', async () => {
+  const { t } = await made('f1_spine', true);
+  const { figures } = buildFigures(instantiateMeshUnit(t, 'carried'), t, AT, { entityId: 7, deathTick: 40, away: [1, 0], pick: t.deathByPosture!.carried });
+  const parts = figures.flatMap((f) => f.bodies.flatMap((b) => (b.slung && b.extra) || []));
+  expect(parts).toHaveLength(5);
+  expect(parts.filter((c) => c.halfHeight > 0.09)).toHaveLength(4);
+  const both = { ...t, deathByPosture: { ...t.deathByPosture!, standing: ['tube', 'leg_0'] } };
+  const two = buildFigures(instantiateMeshUnit(both, 'carried'), both, AT, { entityId: 7, deathTick: 40, away: [1, 0], pick: t.deathByPosture!.carried }).figures;
+  expect(two.flatMap((f) => f.bodies.flatMap((b) => (b.slung && b.extra ? [b.extra.length] : []))), 'a leg named itself is a body, not a rod on the tube too').toEqual([3, 1]);
+});
+
+it.each(['f1_spine', 'f1_hand_L', 'f1_weapon'])('held on %s, it is drawn where its body is', async (on) => {
+  const { t } = await made(on);
+  const e = instantiateMeshUnit(t, 'carried');
+  const { figures, driver } = buildFigures(e, t, AT, { entityId: 7, deathTick: 40, away: [1, 0], pick: t.deathByPosture!.carried });
+  const t0 = 40 * 50 + HANDOFF_MS;
+  const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
+  inc.advanceTo(t0 + 5_000);
+  const pose = inc.poseAt(t0 + 5_000, new Float64Array(inc.bodyCount * POSE_STRIDE));
+  writePose(driver, pose);
+  e.root.updateMatrixWorld(true);
+  const k = driver.bones.findIndex((b) => b.name === 'tube');
+  const p = driver.bones[k].getWorldPosition(new THREE.Vector3()).multiplyScalar(3);
+  expect(p.distanceTo(new THREE.Vector3(...pose.subarray(k * POSE_STRIDE, k * POSE_STRIDE + 3)))).toBeLessThan(1e-3);
+}, 60_000);
 
 let R: Rapier;
 beforeAll(async () => {
@@ -156,7 +187,10 @@ describe('the settle check of the shipped teams reads such a crew as the game ki
     const { raw } = await made();
     const die = (clip: 'idle' | 'kneel') => settle(R, t, 'made', raw, { entityId, clip, bearing: 0.7 });
     const top = (s: ReturnType<typeof settle>): number => Math.max(...s.figures.map((f) => f.weaponTopMm ?? 0));
-    expect(die('idle').standing).toEqual([]);
+    const moving = die('idle');
+    expect(moving.standing).toEqual([]);
+    // The tube is 160 mm across, so lying down it reaches that high: 163 and 199 read; for entity 7 his rifle alone reaches 113.
+    expect(moving.figures.find((f) => f.name === 'f1_root')!.weaponTopMm, 'the launcher is read, mm').toBeGreaterThan(140);
     const set = die('kneel');
     expect(set.standing).toEqual(['tube']);
     expect(top(set), 'the highest rifle, mm').toBeLessThan(SET_TOP_MM);
@@ -172,7 +206,7 @@ describe.each(LAUNCHERS)('%s, dropped by the man who carried it', (_what, lowest
     const highs = all.map((r) => r.high).sort((a, b) => a - b);
     expect(lows).toHaveLength(16);
     expect(lows[0], 'its lowest point in the worst of 16 deaths, metres above the ground').toBeGreaterThan(lowest);
-    expect(lows[0], 'it hangs in the air').toBeLessThan(0.02);
+    expect(lows[15], 'one of them hangs in the air').toBeLessThan(0.02);
     expect(highs[8], 'its highest point in the middle death: propped on the man').toBeLessThan(TOP_M);
   }, 60_000);
 });

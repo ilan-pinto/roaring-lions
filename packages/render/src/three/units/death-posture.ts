@@ -6,7 +6,8 @@
  * A crew killed down at its weapon plays `deployed`, one killed on its feet `carried`; `standing` names the bones that stay where they
  * stand while a ragdoll takes the men. Only for a file with a `kneel` clip: that is the clip the depth is drawn with. A crew without one
  * (the NLOS team) shows its weapon set up at depth 0, so depth would pick the wrong death for it, and the two pairs are refused. A file
- * that says nothing keeps the pick by entity id (`pickDeathClips`). Presentation only.
+ * that says nothing keeps the pick by entity id (`pickDeathClips`). A crew pinned on the move huddles with the weapon still in its
+ * hands, at depth 0: it dies `carried` too. Presentation only.
  */
 import type * as THREE from 'three';
 import { pickDeathClips, type DeathClipPick } from './mesh-anim';
@@ -57,6 +58,12 @@ export function parseDeathPostureExtras(
   if (standing.length > 0 && !carried && clips.has('kneel')) {
     console.warn(`mesh-unit: ${label} declares rl_death_by_posture.standing with no "carried" pair -- a crew killed on the move would leave ${standing.join(', ')} hanging`);
   }
+  if (standing.length > 0 && carried && !deployed) {
+    console.warn(`mesh-unit: ${label} declares rl_death_by_posture.standing with no "deployed" pair -- a crew killed at its weapon may still drop it`);
+  }
+  if (deployed && carried && deployed.fall === carried.fall) {
+    console.warn(`mesh-unit: ${label} declares the same pair as rl_death_by_posture."deployed" and "carried" -- a weapon that is set up would drop too`);
+  }
   if (!deployed && !carried && standing.length === 0) return undefined;
   return { ...(deployed && { deployed }), ...(carried && { carried }), standing };
 }
@@ -71,7 +78,8 @@ export function droppedBonesOf(says: DeathByPosture | undefined, pick: DeathClip
   return says?.carried?.fall === pick.fall ? says.standing : [];
 }
 
-/** The fall and the corpse of one death. `depth` is how far down the team was when it was killed, null when nobody saw it alive. */
+/** The fall and the corpse of one death. `depth` is how far down the team was when it was killed;
+ *  null, which the renderer never passes, is a caller that cannot know. */
 export function deathPickFor(
   entityId: number, available: ReadonlySet<ClipName>, says: DeathByPosture | undefined, depth: number | null
 ): DeathClipPick {
