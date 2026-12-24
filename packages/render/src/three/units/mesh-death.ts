@@ -716,6 +716,12 @@ export function holdOnGround(entity: MeshUnitEntity, state: ToppleState, t: numb
   }
 }
 
+/** How far the renderer has turned the squad figure whose group `parent` is, about the upright axis; 0 for any other node. */
+function squadGroupYaw(entity: MeshUnitEntity, parent: THREE.Object3D): number {
+  for (const f of entity.squad?.figures ?? []) if (f.group === parent) return parent.rotation.y;
+  return 0;
+}
+
 /** After the swap: every parentless bone that is visible now and was NOT a
  *  live root at death is corpse geometry that just appeared; yaw it about
  *  its own origin so its head lies along the fall direction (the kit prone
@@ -735,7 +741,6 @@ export function holdOnGround(entity: MeshUnitEntity, state: ToppleState, t: numb
  *  An authored wreck POSE (no swap: the live root stays the live root) is
  *  untouched. */
 export function yawCorpseRoots(entity: MeshUnitEntity, state: ToppleState): void {
-  if (state.corpseYaw === 0) return;
   const q = new THREE.Quaternion();
   entity.root.traverse((o) => {
     const b = o as THREE.Bone;
@@ -745,8 +750,13 @@ export function yawCorpseRoots(entity: MeshUnitEntity, state: ToppleState): void
     const left = state.yawed.get(b);
     if (left !== undefined && left.equals(b.quaternion)) return;
     const parent = b.parent ?? entity.root;
+    // GH-3147: `corpseYaw` is measured from the UNIT's facing. A squad man's roots hang from his own group, which the
+    // renderer turns to the way HE faces (`ThreeRenderer`, the squad placement), and his corpse root with it: his body
+    // lay off the fall by that turn, up to a half turn for a man looking back. Take the group's turn off.
+    const yaw = state.corpseYaw - squadGroupYaw(entity, parent);
+    if (yaw === 0) return;
     const upLocal = UP.clone().applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
-    q.setFromAxisAngle(upLocal, state.corpseYaw);
+    q.setFromAxisAngle(upLocal, yaw);
     b.quaternion.premultiply(q);
     if (left !== undefined) left.copy(b.quaternion);
     else state.yawed.set(b, b.quaternion.clone());

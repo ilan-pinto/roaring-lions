@@ -453,6 +453,21 @@ describe("a squad man who faces off his unit's heading when he is killed (GH-314
     expect(found.sort()).toEqual([...SQUAD_TOPPLERS]);
   });
 
+  it.each(SQUAD_TOPPLERS)('%s: his wreck lies along the fall, as it does when he faces with his unit', async (id) => {
+    let seen = 0;
+    for (const [name, killer] of KILLERS) {
+      const straight = headings((await wrecked(figure(id), killer)).e);
+      const turned = headings((await wrecked(figure(id), killer, 60, TURNS)).e);
+      expect([...turned.keys()], `${id}, killer ${name}`).toEqual([...straight.keys()]);
+      for (const [bone, h] of turned) {
+        if (!bone.endsWith('_death_root')) continue;
+        expect(turn(h, straight.get(bone) ?? NaN), `${id} ${bone}, killer ${name}: off the fall, rad`).toBeLessThan(1e-5);
+        seen++;
+      }
+    }
+    expect(seen).toBe(10);
+  });
+
   it.each(SQUAD_TOPPLERS)('%s: turned, he still lands on the ground and his wreck lies where he landed', async (id) => {
     for (const [name, killer] of KILLERS) {
       const { lows, cut, drift } = await fall(figure(id), killer, 60, TURNS);
