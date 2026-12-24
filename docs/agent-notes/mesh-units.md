@@ -1364,3 +1364,16 @@ Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 39 lines
 `KIT_SINK_UNDER` 37; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
 The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
 The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".
+
+## The medics' drag (GH-3158, 24 Dec 2026)
+
+- **The casualty is not on the stretcher's bone.** `tools/units/medic_casualty.py` gives him `med_a_casualty` (trunk) and three
+  children (legs, two forearms), all at scale 0 except in `carry` and `drag`. Blender writes the children of a scale-0 bone at
+  scale 0 themselves, so `motion/rescue.ts` puts them back to rest in every clip; skip that and `carry` loses his legs. The
+  importer calls the same step, but its Meshy source is in no checkout, so that path has never been run end to end.
+- **`drag` is authored at the unit's dragging speed**, like `carry` at the carrying speed: neither is a locomotion clip, so the
+  renderer does not rate-match them, and a change to `speed_tiles_s` or `drag_speed_mult` needs a re-run (`mesh_rescue.test.ts`).
+- **The pull (`units/haul.ts`) is keyed on his going ABOARD, never on `MED_DRAGGING`.** The sim takes him from up to 2 tiles and
+  the drag can be over a tick later. A man can also fall and be taken in one tick, before any snapshot has seen him: he then
+  starts from his squad's place (`woundParent`). The last man of a squad has no parent and gets no pull in that one case.
+- A hidden bone must be put back before the mixer runs (`CasualtyHide`), for `putBackClean`'s reason: the mixer writes only what changed.
