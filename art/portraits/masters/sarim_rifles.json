@@ -2,7 +2,7 @@
   "unit": "sarim_rifles",
   "variant": "team",
   "source": "assets/meshes/sarim_rifles.glb",
-  "source_sha256": "5aa3c8284e55ca299adf686b9de189819aede2cf949d23162cc5cd21e0e6bcd3",
+  "source_sha256": "b9e4e7766a3cc09cd9e3bbe4c7c3aa96db3262afe7034973b3488d007a9c594a",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

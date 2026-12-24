@@ -47,6 +47,10 @@ const CLIPS = ['surrenderIn', 'surrender'] as const;
 /** Accepted teams whose weapon goes further into its own man than the limit allows, mm: open, not allowed. */
 const INTO_HIMSELF_OPEN: Readonly<Record<string, number>> = { rpg_team: 65, militia_cell: 65 };
 
+/** Teams baked before the liner was set behind their shirt (GH-2817): how far it stands out there, mm. Open, not
+ *  allowed; a team's line goes when its file is re-baked. */
+const LINER_OPEN: Readonly<Record<string, number>> = { recoilless_team: 80, manpad_team: 57 };
+
 /** One vertex: its joint and its place in that joint's own frame. */
 interface Vert {
   readonly joint: Node;
@@ -854,6 +858,48 @@ if (worn) describe('surrender: the worn arms', () => {
           }
         }
       }
+    }
+  });
+
+  // The liner and the shirt are both bound to the spine, so one pose speaks for every key he wears it. A vertex is
+  // outside when the shirt's winding about it is under 0.3: at 0.3 to 0.5 it lies in the plane of the armhole, where
+  // the liner belongs. Watched red with `behindTheShirt` taken out of `splitOpenArms`: 44.6 mm on the Rifles.
+  it('the armhole liner stands nowhere outside his shirt: no disc on his chest', () => {
+    const uniform = new Set<Tri>();
+    let at = 0;
+    for (const node of rig.skinNode) {
+      const role = (node.getExtras() as { rl_role?: string }).rl_role ?? node.getName();
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const n = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION')!.getCount()) / 3;
+        if (role === 'uniform' && node.getName() === 'uniform') for (let i = 0; i < n; i++) uniform.add(all[at + i]);
+        at += n;
+      }
+    }
+    const pose = poseAt('surrender', 0);
+    let worst = { m: 0, at: '' };
+    for (const man of MEN) {
+      const shirt = posed(rig, pose, onJoint(new RegExp(`^${man}_spine$`)).filter((t) => uniform.has(t)));
+      const lens = points(posed(rig, pose, onJoint(new RegExp(`^${man}_openliner$`))));
+      expect(shirt.length, man).toBeGreaterThan(100);
+      expect(lens.length, man).toBeGreaterThan(20);
+      for (const p of lens) {
+        let winding = 0;
+        for (const u of shirt) {
+          const a = sub(u[0], p), b = sub(u[1], p), c = sub(u[2], p);
+          const la = len(a), lb = len(b), lc = len(c);
+          winding += 2 * Math.atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb);
+        }
+        if (Math.abs(winding / (4 * Math.PI)) >= 0.3) continue;
+        const m = Math.min(...shirt.map((u) => pointTri(p, u)).filter((d) => !Number.isNaN(d)));
+        if (m > worst.m) worst = { m, at: man };
+      }
+    }
+    console.log(`${id} surrender liner: furthest outside the shirt ${(worst.m * 1000).toFixed(1)} mm (${worst.at || 'none'})`);
+    const open = LINER_OPEN[id];
+    if (open === undefined) expect(worst.m, worst.at).toBeLessThanOrEqual(0.005);
+    else {
+      expect(worst.m, worst.at).toBeLessThanOrEqual(open / 1000);
+      expect(worst.m, `${id} is re-baked: take it out of LINER_OPEN`).toBeGreaterThan(0.005);
     }
   });
 

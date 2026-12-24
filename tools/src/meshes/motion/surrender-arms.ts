@@ -54,6 +54,15 @@ export const OPEN_ARM_TEAMS: Readonly<Record<string, readonly ManArms[]>> = {
 };
 /** The forearm's forward tip. */
 const FOREARM_FORWARD_DEG = 4;
+/** The armhole liner sits at least this far behind the shirt's own wall, m. */
+const LINER_BEHIND_M = 0.005;
+/** ...the wall read at the vertex's place and this far round it, so a vertex over the hole takes the rim's depth. */
+const LINER_ROUND_M = [0, 0.02, 0.04] as const;
+/** A column moves inward no nearer the man's midline than this; past it the lens's outline comes in toward its
+ *  middle instead (a chest that narrows to the front would otherwise drag a corner deep enough to come out the other
+ *  side). The midline, not the pivot, is the measure: a crew rig's pivot can stand 100 mm proud of its chest. */
+const LINER_FROM_MIDLINE_M = 0.06;
+const LINER_DRAW_IN = [1, 0.85, 0.7, 0.55, 0.4, 0.25] as const;
 
 const deg = (d: number): number => (d * Math.PI) / 180;
 
@@ -114,6 +123,65 @@ function shoulderBalls(U: PrimData, spineJoint: number, shoulders: readonly V3[]
   );
 }
 
+/**
+ * The liner as this figure's shirt allows it (GH-2817: the library's lens, 40 mm inside the pivot, stood up to 45 mm
+ * proud of a shirt that is 30 to 80 mm inside it at the armhole, a disc on his chest). Each column of the lens moves
+ * inward, along the man's side axis, until it is behind the wall there and round it; it keeps its outline and its
+ * thickness, and never moves out.
+ */
+function behindTheShirt(part: PartMesh, at: V3, side: 1 | -1, shirt: readonly (readonly V3[])[], midZ: number): PartMesh {
+  /** The pivot's own distance from the midline. */
+  const half = (at[2] - midZ) * side;
+  /** The shirt's outermost point on the line through (x, y), outward of the pivot; NaN over a hole. */
+  const wall = (x: number, y: number): number => {
+    let best = -Infinity;
+    for (const [a, b, c] of shirt) {
+      const det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+      if (Math.abs(det) < 1e-9) continue;
+      const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det;
+      const v = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      best = Math.max(best, ((1 - u - v) * a[2] + u * b[2] + v * c[2] - at[2]) * side);
+    }
+    // a "wall" across the midline is the far side of the chest, seen through the hole
+    return best > -half ? best : NaN;
+  };
+  /** The library lens's outermost depth: its centre plane and half its thickness. */
+  let outer = -Infinity;
+  for (let i = 0; i < part.pos.length / 3; i++) outer = Math.max(outer, part.pos[i * 3 + 2] * side);
+  const pos = Array.from(part.pos);
+  for (let i = 0; i < pos.length / 3; i++) {
+    /** The shallowest wall round the vertex drawn in to `f` of its place. */
+    const read = (f: number): number => {
+      let least = Infinity;
+      for (const r of LINER_ROUND_M) {
+        for (let k = 0; k < (r ? 8 : 1); k++) {
+          const w = wall(at[0] + f * part.pos[i * 3] + r * Math.cos((k * Math.PI) / 4), at[1] + f * part.pos[i * 3 + 1] + r * Math.sin((k * Math.PI) / 4));
+          if (w < least) least = w;
+        }
+      }
+      return least;
+    };
+    const move = (least: number): number => (least === Infinity ? 0 : Math.min(0, least - LINER_BEHIND_M - outer));
+    const deepest = Math.max(0, half + outer - LINER_FROM_MIDLINE_M);
+    const f = LINER_DRAW_IN.find((x) => move(read(x)) >= -deepest) ?? LINER_DRAW_IN[LINER_DRAW_IN.length - 1];
+    pos[i * 3] *= f;
+    pos[i * 3 + 1] *= f;
+    pos[i * 3 + 2] += side * Math.max(-deepest, move(read(f)));
+  }
+  // flat shaded, every corner its own vertex: each face's normal again
+  const nrm = Array.from(part.nrm);
+  for (let f = 0; f < part.idx.length; f += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => part.idx[f + k]);
+    const p = (i: number): V3 => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
+    const n = cross(sub(p(b), p(a)), sub(p(c), p(a)));
+    const l = len(n);
+    if (l < 1e-12) continue;
+    for (const i of [a, b, c]) for (let k = 0; k < 3; k++) nrm[i * 3 + k] = n[k] / l;
+  }
+  return { ...part, pos: new Float32Array(pos), nrm: new Float32Array(nrm) };
+}
+
 /** Put the arms on the figures, once: a file that has them is left alone. */
 export function splitOpenArms(doc: Document, id: string, figures: readonly string[]): void {
   if (!OPEN_ARM_TEAMS[id] || new Rig(doc).has(`${figures[0]}_shball_L`)) return;
@@ -154,6 +222,12 @@ export function splitOpenArms(doc: Document, id: string, figures: readonly strin
       const ball = bone(`shball_${s}`, spineRest.t, spineRest.r);
       for (const i of new Set(balls[k])) U.joints[i * 4] = ball;
     }
+    const shirt: V3[][] = [];
+    for (let f = 0; f < U.idx.length / 3; f++) {
+      const t = [U.idx[f * 3], U.idx[f * 3 + 1], U.idx[f * 3 + 2]];
+      // the balls are bound to their own bones by now: what is left on the spine is shirt and vest
+      if (t.every((i) => U.joints[i * 4] === spineJoint)) shirt.push(t.map((i) => vert(U, i)));
+    }
     const liner = bone('openliner', spineRest.t);
     for (const [k, s] of (['L', 'R'] as const).entries()) {
       const up = bone(`openup_${s}`, shoulders[k]);
@@ -162,7 +236,7 @@ export function splitOpenArms(doc: Document, id: string, figures: readonly strin
       const fore = bone(`openfore_${s}`, elbow);
       place(mesh(id, 'forearm', s), elbow, fore);
       place(mesh(id, 'hand', s), elbow, fore);
-      place(mesh(id, 'liner', s), shoulders[k], liner);
+      place(behindTheShirt(mesh(id, 'liner', s), shoulders[k], Math.sign(shoulders[k][2] - spineRest.t[2]) as 1 | -1, shirt, spineRest.t[2]), shoulders[k], liner);
     }
   }
   writePrim(prim, U);
