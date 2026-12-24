@@ -88,12 +88,18 @@ const CARBINE_IN_HAND: Readonly<Record<string, readonly string[]>> = {
   mtr_crew0: [],
   mtr_crew1: ['move', 'moveFire'],
   mtr_no3: ['move', 'moveFire'],
+  // GH-2955 (22 Dec 2026; `MotionTeam.atTeam`): the Spike gunner's fists are on the CLU's grips in every clip and his
+  // carbine hangs on its sling; the observer's is in both fists across his chest where he stands and walks (the sculpt's
+  // own hold, carried, not aimed) and hangs where he kneels with the glasses up. `at_team_refit.test.ts` holds each fist
+  // to its station; this file reads the observer's carried carbine like a crewman's.
+  at_fire: [],
+  at_spot: ['idle', 'move', 'moveFire', 'pinned'],
 };
 
 const HELD = Object.entries(MOTION_TEAMS).flatMap(([team, spec]) =>
   spec.figures
-    .filter((f) => f.weapon && !(spec.mortar && CARBINE_IN_HAND[f.prefix]?.length === 0))
-    .map((f) => ({ team, prefix: f.prefix, kind: f.weapon!, kneels: !!f.kneels, only: spec.mortar ? CARBINE_IN_HAND[f.prefix] : undefined }))
+    .filter((f) => f.weapon && !((spec.mortar || spec.atTeam) && CARBINE_IN_HAND[f.prefix]?.length === 0))
+    .map((f) => ({ team, prefix: f.prefix, kind: f.weapon!, kneels: !!f.kneels, only: spec.mortar || spec.atTeam ? CARBINE_IN_HAND[f.prefix] : undefined }))
 );
 
 describe('the hold can fail on a fused (Meshy) hand', () => {
@@ -125,6 +131,8 @@ describe('the hold: hands on the weapon, eye over the bore', () => {
     // GH-826 unit "Yahalom" (17 Nov 2026): + 1, yah_a, the detector bearer who used to hold a pole.
     // The Mortar + Spike uplift (20 Nov 2026): + 1, the assistant gunner, whose carbine is in his hands on the walk (the
     // bearer, the old No.3, was here already; the gunner carries the tube, CARBINE_IN_HAND).
+    // GH-2955 (22 Dec 2026): the Spike gunner leaves (his fists are on the CLU, his carbine slung) and the observer, who
+    // used to hold glasses and a slung carbine's grip, arrives with his carbine in both fists: 25 still.
     expect(HELD).toHaveLength(25);
   });
 

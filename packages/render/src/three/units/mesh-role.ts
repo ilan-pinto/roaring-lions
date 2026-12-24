@@ -77,6 +77,9 @@ export const MESH_ROLES = [
   'wood',
   'charge',
   'keffiyeh',
+  // GH-2955 (24 Dec 2026): a painted launch tube with its sight and stand (the Anti-Tank Team's Spike). Apart from
+  // `weapon`, which is gunmetal and takes the sun glint: 1.2 m of straight tube in it drew as a white rod.
+  'launcher',
 ] as const;
 
 export type MeshRole = (typeof MESH_ROLES)[number];
@@ -192,6 +195,9 @@ const SHARED_RAMP_FOR_ROLE: Record<
   wood: readRamp('dust').slice(3, 6),
   charge: readRamp('gunmetal').slice(1, 3),
   keffiyeh: readRamp('limestone').slice(0, 3),
+  // Painted olive, not gunmetal. Moot today: the one file that carries the role (at_team) is textured and draws its
+  // bake; the ramp is here because a role without one throws, and so an untextured carrier would read as paint.
+  launcher: readRamp('olive').slice(1, 4),
 };
 
 /** True for any role in the closed vocabulary above -- a type guard so

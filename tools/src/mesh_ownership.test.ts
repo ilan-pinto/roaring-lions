@@ -218,7 +218,9 @@ describe('an importer does not write a team the owner table gave to another scri
     new RegExp(`^\\s*"${team}":\\s*"([^"]+)"`, 'm').exec((block as RegExpExecArray)[1])?.[1];
 
   it.each([
-    ['tools/units/import_meshy_kdf_team.py', ['demo_squad']],
+    // (at_team: GH-2955, 22 Dec 2026 -- rebuilt from the Rifle Squad's saved man by the skinned importer; this row is
+    //  retired where it stands, its Meshy task ids and revision pins kept, and the guard refuses to build it)
+    ['tools/units/import_meshy_kdf_team.py', ['at_team', 'demo_squad']],
     // (moto_rpg: the riders' source row; the bike importer loads it itself, and `main` already refused the name)
     ['tools/units/import_meshy_crew_team.py', ['inf_squad', 'moto_rpg']],
   ] as const)('%s guards build_team, and still lists %j as a source it no longer owns', (script, moved) => {

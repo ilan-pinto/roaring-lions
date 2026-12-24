@@ -21,7 +21,9 @@ then `pnpm motion:meshes` (the hold, the kneel, the wedge, the stride) as for ev
 usage: Blender -b --factory-startup -P tools/units/import_meshy_skinned_team.py -- <team> [--out path.glb]
        teams: inf_squad (the pilot, GH-746), demo_squad (infantry upgrade unit 1, GH-826),
               yahalom_squad (infantry upgrade unit "Yahalom", GH-826: demo_squad's body, its own two scalings),
-              mortar_team (the Mortar + Spike uplift, 20 Nov 2026: the pilot's body, three scalings, the raised mortar)
+              mortar_team (the Mortar + Spike uplift, 20 Nov 2026: the pilot's body, three scalings, the raised mortar),
+              at_team (GH-2955, 22 Dec 2026: the pilot's body from the Rifle Squad's SAVED scene, two scalings, the
+                       code-built Spike, CLU and tripod)
 
 The three figures of the pilot are ONE Meshy body (f1, task 01a197a3): f0 and f2 are its measured scalings
 (stature 1.84 / 1.72, girth -2 % / +8 %), the design's 0-credit fallback, until their own bodies are bought.
@@ -280,6 +282,42 @@ SOURCES["mortar_team"] = dict(
     # (not `gun_skirt_vest_only`, the Combat Engineers' row: on this body the firing fist then keeps 22 exposed open edges
     # within 6 cm, against the 4 the importer allows -- the pilot's skirt closes its rim)
     mortar=dict(atlas_px=2048),
+)
+
+# The Spike Anti-Tank Team (GH-2955; the lead's rulings of 22 Dec 2026, docs/superpowers/plans/2026-12-22-at-team-kit-plan.md):
+# two men on the Rifle Squad's ONE bought body (f1, remesh 01a197a3) at 0 Meshy credits -- the gunner at_fire 1.80 m and 6 %
+# heavier, the observer and team leader at_spot 1.76 m and 2 % leaner. The Meshy `model.glb` of that body is on no machine
+# (the plan's 3.1), so this row has NO `glob`: its source is the man SAVED in the Rifle Squad's own scene,
+#   blend       `art/src/units/inf_squad.blend`, figure `f1` (the body at scale 1, already weighted, its fists shrunk, its
+#               seams cut, its roles split and its bake retinted by this importer when the Rifle Squad was built);
+# `_build_from_blend` cuts him out by his vertex groups and scales him with this importer's own `_figure_shell`,
+# `_scale_joints` and `_bone_table`. The lead accepted the measured rebuild (98.887 % of drawn vertices within 2 mm of the
+# Meshy path's surface, every joint within 0.05 mm: `from_blend_proof.py`); the 1.1 % it missed is held by three gates on
+# the shipped bytes instead (`tools/src/at_team_refit.test.ts`).
+#   head_keeps_width  a head does not widen with a man's girth (the lead, 13 Nov);
+#   cut_armpits  each upper arm is parted from the ribs it was sculpted against, and both sides closed (`_cut_armpits`):
+#               the saved man holds a carbine and his upper arms hardly leave his sides, so their weld to the ribs was left
+#               a blend (`_cut_seams`); this team's arms hold a launcher and raise binoculars, and that weld stretched
+#               into sheets (46-105 triangles a clip, edges to 0.5 m: round 1's review, 22 Dec);
+#   gear        the team's props and its one atlas (`at_team_gear.py`): the code-built Spike, CLU and tripod on the gunner's
+#               own bones, the observer's binoculars and strap; atlas 2048 x 2048, the body 2048 x 1536 in it.
+SOURCES["at_team"] = dict(
+    blend=os.path.join("art", "src", "units", "inf_squad.blend"), figure="f1",
+    task=SOURCES["inf_squad"]["task"],
+    stature=1.78,
+    bodies={"at_fire": (1.80 / 1.78, 1.06), "at_spot": (1.76 / 1.78, 0.98)},
+    head_keeps_width=True,
+    gear=dict(atlas_px=2048),
+    cut_armpits=True,
+    # the four scraps about the saved man's carbine (9, 14, 17 and 22 triangles): loose in the air once it hangs
+    drop_islands=30,
+    # ...and the sleeve cloth Meshy fused to the carbine: ribbons off it once it hangs
+    strip_gun_cloth=True,
+    # ...and the needles of its fists, which the glasses' barrels do not hide
+    drop_hand_spikes=True,
+    # ...the cuffs on the observer alone: on the gunner the same cut takes a vertex of his right wrist's seam, which
+    # the refit gate (c) counts (39 groups against its floor of 40), and nothing of his cuffs was seen standing out
+    drop_hand_cuffs=("at_spot",),
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
@@ -1507,6 +1545,402 @@ def _cut_seams(ob, prefix, J, roles, co, uv_src, cls):
     return cap_idx, np.array(new_class, np.int8)
 
 
+#: `_cut_armpits`: a face within this far of the joint is the joint's own blend and is never cut, metres: the shoulder,
+#: and the elbow.
+ARMPIT_FREE_M = 0.065
+ELBOW_FREE_M = 0.045
+#: ...and each side's collar goes this deep into its own side before its lid.
+ARMPIT_INSET_M = 0.015
+#: ...a cap face keeps its neighbour's texel only within this of its cap's median L*.
+ARMPIT_CAP_TONE_L = 10.0
+#: ...the trunk's own, under the arm, this deep.
+ARMPIT_POCKET_M = 0.04
+#: ...and a vertex this much further out carries nothing of the other side.
+ARMPIT_BLEND_M = 0.04
+_TRUNK = ("spine", "pelvis", "neck", "head", "thigh_L", "thigh_R")
+
+
+#: `_strip_gun_cloth`: a carbine face is cloth when its texels are this olive (CIE L*a*b*: L* at least, chroma over, hue in).
+GUN_CLOTH_L_MIN, GUN_CLOTH_C_MIN, GUN_CLOTH_HUE = 18.0, 8.0, (85.0, 150.0)
+#: ...and a scrap of at most this many faces that the cut leaves loose goes with it.
+GUN_SCRAP_FACES = 12
+_FACE_BARY = np.array([[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]])
+
+
+def _strip_gun_cloth(ob, prefix, image):
+    """Take the sleeve's cloth off the carbine (GH-2955, round 3).
+
+    Meshy fused the cloth that lay on the saved man's carbine to it: about a hundred faces of the `weapon` shell are the
+    uniform's olive (L* 34, hue 123 against the gun's L* 5). On a rifleman they lie along his sleeves and chest. Where
+    the carbine hangs on its sling they hang off it as ribbons, in front of both men's chests in the kneel and by the
+    gunner's hip in the carry. A face is cloth by its OWN texels (four samples inside it); a scrap the cut leaves loose
+    (GUN_SCRAP_FACES or fewer) goes too, and so does the 4-face sliver that already lay loose at its sling swivel. The gun's dark faces are not read by anything but colour:
+    a face of it lit to the same olive would go as well, and none is (the diagnostic that also cut every face of L* 18
+    or more holed the receiver; this one does not)."""
+    me = ob.data
+    W_, H_ = image.size
+    px = np.empty(W_ * H_ * 4, np.float32); image.pixels.foreach_get(px); px = px.reshape(H_, W_, 4)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    uvl = bm.loops.layers.uv.verify()
+    key = lambda v: tuple(round(c, 4) for c in v.co)                       # noqa: E731
+    cloth = []
+    for f in bm.faces:
+        uv = _FACE_BARY @ np.array([l[uvl].uv[:] for l in f.loops][:3])
+        ix = np.clip((uv[:, 0] % 1.0 * W_).astype(int), 0, W_ - 1); iy = np.clip((uv[:, 1] % 1.0 * H_).astype(int), 0, H_ - 1)
+        L, a_, b_ = _lab(px[iy, ix, :3].astype(np.float64).mean(0))
+        hue = math.degrees(math.atan2(b_, a_)) % 360.0
+        if L >= GUN_CLOTH_L_MIN and math.hypot(a_, b_) > GUN_CLOTH_C_MIN and GUN_CLOTH_HUE[0] < hue < GUN_CLOTH_HUE[1]:
+            cloth.append(f)
+    cloth_set = set(cloth)
+    ids = {}
+    wid = [ids.setdefault(key(v), len(ids)) for v in bm.verts]
+    parent = list(range(len(ids)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    kept = [f for f in bm.faces if f not in cloth_set]
+    for f in kept:
+        r = find(wid[f.verts[0].index])
+        for v in f.verts[1:]:
+            parent[find(wid[v.index])] = r
+    comps = {}
+    for f in kept:
+        comps.setdefault(find(wid[f.verts[0].index]), []).append(f)
+    scraps = [fs for fs in comps.values() if len(fs) <= GUN_SCRAP_FACES]
+    n_before = len(bm.faces)
+    bmesh.ops.delete(bm, geom=cloth + [f for fs in scraps for f in fs], context="FACES")
+    bm.to_mesh(me); bm.free(); me.update()
+    log(f"{prefix}: carbine -- {len(cloth)} cloth-coloured faces and {len(scraps)} loose scraps ({sum(len(fs) for fs in scraps)} faces) taken off; "
+        f"{n_before} -> {len(me.polygons)} faces")
+
+
+#: `_drop_hand_spikes`: a hand's face is a spike when its longest edge is over this, metres, its height under an eighth of
+#: that edge, and it reaches past nine tenths of the hand's own vertices from the hand's centre.
+HAND_SPIKE_EDGE_M, HAND_SPIKE_SLENDER, HAND_SPIKE_REACH = 0.025, 8.0, 0.9
+#: ...and any face of a hand that reaches further than this from the hand's centre on the WRIST's side: the glove's cuff.
+HAND_CUFF_REACH_M = 0.075
+#: ...and, with the cuffs, any that reaches further than this on the FINGERS' side: the last needle (round 5).
+HAND_TIP_REACH_M = 0.09
+#: a face of the observer's carbine is glove, not gun, when its texel is this much redder than blue (0..1, the bake's own
+#: values: the glove reads 72, 49, 33 of 255 and the carbine 17 grey)
+GLOVE_FRAGMENT_WARM = 25.0 / 255.0
+
+
+def _drop_hand_spikes(ob, prefix, J, slot, cuffs=True):
+    """Delete the slivers that stand out of the saved man's fists (GH-2955, round 4).
+
+    Five faces of f1's hands are needles 26 to 78 mm long reaching 56 to 109 mm from the hand's centre (the same in
+    `inf_squad.glb`): Meshy's fingers run into the carbine there, and a rifleman's carbine hides them. On the observer's
+    glasses they stood out past the barrels' ends as spikes.
+
+    The spikes the review saw at the far end of the glasses were not those but the glove's cuff: about ten faces a hand
+    that reach more than HAND_CUFF_REACH_M back from the hand's centre toward the wrist, standing off the sleeve. They go
+    too (found by hiding parts in a still: with the far hand's wrist-side faces past 75 mm gone the spikes are gone, with
+    those past 90 mm one is left; the faces on the fingers' side were not the cause)."""
+    me = ob.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    dl = bm.verts.layers.deform.verify()
+    doomed, notes, cuff, tips = [], [], 0, 0
+    for side in ("L", "R"):
+        sd = RIG_SIDE[side]
+        wrist = Vector(J["wrist"][side]) + slot
+        g = ob.vertex_groups.get(f"{prefix}_hand_{sd}")
+        if g is None:
+            continue
+        own = {v for v in bm.verts if v[dl].get(g.index, 0.0) >= 0.5}
+        if len(own) < 50:
+            continue
+        c = sum((v.co for v in own), Vector()) / len(own)
+        ds = sorted((v.co - c).length for v in own)
+        reach = ds[int(len(ds) * HAND_SPIKE_REACH)]
+        mine = []
+        for f in bm.faces:
+            if not all(v in own for v in f.verts):
+                continue
+            L = max(e.calc_length() for e in f.edges)
+            if L > HAND_SPIKE_EDGE_M and 2.0 * f.calc_area() / L < L / HAND_SPIKE_SLENDER and max((v.co - c).length for v in f.verts) > reach:
+                mine.append(f); notes.append(f"{sd} {L * 1000:.0f} mm")
+            elif cuffs and any((v.co - c).length > HAND_CUFF_REACH_M and (v.co - c).dot(c - wrist) < 0 for v in f.verts):
+                mine.append(f); cuff += 1
+            elif cuffs and any((v.co - c).length > HAND_TIP_REACH_M and (v.co - c).dot(c - wrist) > 0 for v in f.verts):
+                # (one needle stood out of the observer's near fist past the glasses, seen from 230 degrees alone: with
+                # the faces past 92 mm gone it is gone, with those past 98 mm it stays; the wrist is not touched)
+                mine.append(f); tips += 1
+        doomed += mine
+    if doomed:
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")
+        bm.to_mesh(me); me.update()
+    bm.free()
+    log(f"{prefix}: {len(doomed)} spikes off the hands ({', '.join(notes)}; {cuff} of the cuffs, {tips} of the fingers' tips)")
+
+
+def _drop_islands(ob, prefix, max_faces):
+    """Delete the uniform shell's loose islands of at most `max_faces` faces (GH-2955, round 3).
+
+    The saved man carries four scraps Meshy left about his carbine, 9 to 22 triangles and 4 to 8 cm each, three bound to
+    his spine and one to his left forearm (the Rifle Squad's own f1 has the same four). They touch the gun at rest, so
+    the first import's debris sweep (DEBRIS_GAP_M) kept them, and across the chest of a rifleman they are hidden behind
+    it. Where the carbine hangs on its sling they are left in the air in front of his chest. An island is found by
+    POSITION: the shell is split at its uv seams."""
+    me = ob.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    ids = {}
+    wid = [ids.setdefault(tuple(round(c, 4) for c in v.co), len(ids)) for v in bm.verts]
+    parent = list(range(len(ids)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]; x = parent[x]
+        return x
+    for f in bm.faces:
+        r = find(wid[f.verts[0].index])
+        for v in f.verts[1:]:
+            parent[find(wid[v.index])] = r
+    comps = {}
+    for f in bm.faces:
+        comps.setdefault(find(wid[f.verts[0].index]), []).append(f)
+    doomed = [fs for fs in comps.values() if len(fs) <= max_faces]
+    if doomed:
+        bmesh.ops.delete(bm, geom=[f for fs in doomed for f in fs], context="FACES")
+        bm.to_mesh(me); me.update()
+    bm.free()
+    log(f"{prefix}: {len(doomed)} loose islands dropped ({sorted(len(fs) for fs in doomed)} faces)")
+
+
+def _cut_armpits(ob, prefix, J, slot, image=None):
+    """Part each upper arm from the trunk it was sculpted against, and each forearm from its own upper arm, and close
+    both sides of each cut (GH-2955).
+
+    Meshy fuses whatever touches. The saved man's upper arms lie against his ribs and his forearms are folded up against
+    them: the faces that straddle such a line (a vertex one side carries, a vertex the other carries) stretch into a
+    sheet when the limb leaves it. `_cut_seams` left the upper arm's, as a blend, because a rifleman's upper arm hardly
+    moves. Here, for a pair of sides A and B about a joint:
+
+      * A is every vertex A's bones carry by half or more; B every other vertex B's bones carry by half or more;
+      * a face with a vertex on each side, some vertex of it further than the joint's FREE radius from the joint, is a
+        seam face: deleted (nearer the joint the faces are the joint itself, and stay);
+      * each side's open edges get an inward COLLAR (a twin of each vertex, ARMPIT_INSET_M into its own side, toward its
+        own bone or the trunk's axis) and a LID, a fan from the twins to their centroid. A twin keeps its vertex's
+        weights less whatever the OTHER side gave it; a lid's centre takes the mean of its chain's twins. Every new face
+        takes one uv, the centroid of the kept face across its edge: that face's own colour;
+      * past the free radius neither side carries the other: a vertex of A loses what B's bones gave it and the reverse,
+        in full ARMPIT_BLEND_M further out and by a smooth step between.
+
+    The pairs: the arm (upper arm, forearm, hand) against the trunk about the shoulder; the forearm and hand against the
+    upper arm about the elbow. At rest the collars and lids sit inside the fused volume, unseen; with the limb moved
+    each side is closed."""
+    me = ob.data
+    bm = bmesh.new(); bm.from_mesh(me)
+    bm.verts.ensure_lookup_table(); bm.faces.ensure_lookup_table()
+    dl = bm.verts.layers.deform.verify(); uvl = bm.loops.layers.uv.verify()
+    gi = {g.name[len(prefix) + 1:]: g.index for g in ob.vertex_groups if g.name.startswith(prefix + "_")}
+    key = lambda v: tuple(round(c, 5) for c in v.co)                       # noqa: E731
+    axis_xy = (Vector((*J["leg"]["R"], 0.0)) + Vector((*J["leg"]["L"], 0.0))) / 2 + slot
+    report = []
+    doomed = set()
+    px = None
+    if image is not None:
+        W_, H_ = image.size
+        px = np.empty(W_ * H_ * 4, np.float32); image.pixels.foreach_get(px); px = px.reshape(H_, W_, 4)
+
+    def tone(uv):
+        return _lab(px[min(H_ - 1, int(uv[1] % 1.0 * H_)), min(W_ - 1, int(uv[0] % 1.0 * W_)), :3].astype(np.float64))[0]
+
+    def toward_segment(a, b):
+        def f(c):
+            d = b - a; t = max(0.0, min(1.0, (c - a).dot(d) / d.dot(d)))
+            v = (a + d * t) - c
+            return v.normalized() if v.length > 1e-9 else Vector()
+        return f
+
+    def to_trunk(c):
+        v = Vector((axis_xy.x - c.x, axis_xy.y - c.y, 0.0))
+        return v.normalized() if v.length > 1e-9 else Vector()
+
+    def part(tag, a_names, b_names, joint, free, inward_a, inward_b, inset_b=ARMPIT_INSET_M, band_over=None):
+        a_gi = [gi[n] for n in a_names if n in gi]; b_gi = [gi[n] for n in b_names if n in gi]
+        wa = lambda v: sum(v[dl].get(g_, 0.0) for g_ in a_gi)              # noqa: E731
+        wb = lambda v: sum(v[dl].get(g_, 0.0) for g_ in b_gi)              # noqa: E731
+        A = {v for v in bm.verts if wa(v) >= 0.5}
+        B = {v for v in bm.verts if v not in A and wb(v) >= 0.5}
+        straddle = [f for f in bm.faces if f not in doomed and any(v in A for v in f.verts) and any(v in B for v in f.verts)
+                    and max((v.co - joint).length for v in f.verts) > free]
+        # all round the joint: a face left over it (round 3 tried leaving the shoulder's cap whole) has a vertex on the
+        # cut's rim, which rides its own side alone, and so steps from arm to trunk inside itself: 7 such faces a side
+        # drew out to 0.22 m when the gunner reached for his grip
+        seam = straddle
+        if not seam:
+            return
+        seam_set = set(seam)
+        # the kept face across each edge, by POSITION (the shell is split at uv seams)
+        kept = {}
+        for f in bm.faces:
+            if f in seam_set or f in doomed:
+                continue
+            for e in f.edges:
+                kept.setdefault(frozenset((key(e.verts[0]), key(e.verts[1]))), f)
+
+        tally = {}
+
+        def close(S, inward, lose, inset=ARMPIT_INSET_M, other=None, loose=False):
+            # an edge is this side's when both its ends are, or (round 3) when one is and the other is NEITHER side's
+            # (a vertex no side carries by half), or, for the arm (`loose`), when both are neither's: left out, those
+            # edges stayed open, and the arm let down showed the sky through the top of the observer's right shoulder
+            edges = []
+            for f in seam:
+                vs = list(f.verts)
+                for a, b in ((vs[0], vs[1]), (vs[1], vs[2]), (vs[2], vs[0])):
+                    mine = (a in S) + (b in S); theirs = (a in other) + (b in other)
+                    if frozenset((key(a), key(b))) in kept and key(a) != key(b) and S is A:
+                        kind = "".join(sorted(("A" if v in A else "B" if v in B else "N") for v in (a, b)))
+                        tally[kind] = tally.get(kind, 0) + 1
+                    if theirs == 0 and (mine == 2 or mine == 1 or (loose and mine == 0)) and key(a) != key(b):
+                        k = frozenset((key(a), key(b)))
+                        if k in kept:
+                            edges.append((a, b, kept[k]))
+            if not edges:
+                return 0, 0
+            parent = {}
+
+            def find(x):
+                while parent.setdefault(x, x) != x:
+                    parent[x] = parent[parent[x]]; x = parent[x]
+                return x
+            for a, b, _f in edges:
+                parent[find(key(a))] = find(key(b))
+
+            def own_only(v):
+                for g_ in lose:
+                    if g_ in v[dl]:
+                        del v[dl][g_]
+                tot = sum(v[dl].values())
+                for g_ in list(v[dl].keys()):
+                    v[dl][g_] = v[dl][g_] / tot
+            twin = {}
+            # the cut's own rim rides its own side alone, wherever it is (a rim vertex inside the joint's free radius
+            # kept 45 % of the other side, and its collar drew out 0.12 m)
+            rim = {key(v) for a, b, _f in edges for v in (a, b)}
+            for v in bm.verts:
+                if key(v) in rim and v in S:
+                    own_only(v)
+            for a, b, _f in edges:
+                for v in (a, b):
+                    if key(v) not in twin:
+                        twin[key(v)] = bm.verts.new(v.co + inward(v.co) * inset, v)
+                        own_only(twin[key(v)])
+            comps = {}
+            for a, b, f in edges:
+                comps.setdefault(find(key(a)), []).append((a, b, f))
+            made = 0
+            recolour = 0
+            for comp in comps.values():
+                ks = {key(v) for a, b, _f in comp for v in (a, b)}
+                if len(ks) < 3:
+                    continue
+                c = bm.verts.new(sum((twin[k].co for k in ks), Vector()) / len(ks), twin[next(iter(ks))])
+                tot = {}
+                for k in ks:
+                    for g_, w_ in twin[k][dl].items():
+                        tot[g_] = tot.get(g_, 0.0) + w_ / len(ks)
+                c[dl].clear()
+                for g_, w_ in tot.items():
+                    if w_ > 1e-5:
+                        c[dl][g_] = w_
+                uvs = [sum((l[uvl].uv for l in f.loops), Vector((0.0, 0.0))) / len(f.loops) for _a, _b, f in comp]
+                if px is not None:
+                    # one tone a cap (round 4): a cap face coloured from a neighbour on the carrier's black strap drew
+                    # a black patch 2.5 x 5 cm in the crease of the observer's shoulder. A face whose texel is more
+                    # than ARMPIT_CAP_TONE_L from its cap's median L* takes the median face's uv
+                    Ls = [tone(uv) for uv in uvs]
+                    mid = sorted(range(len(Ls)), key=lambda i_: Ls[i_])[len(Ls) // 2]
+                    for i_ in range(len(uvs)):
+                        if abs(Ls[i_] - Ls[mid]) > ARMPIT_CAP_TONE_L:
+                            uvs[i_] = uvs[mid]; recolour += 1
+                for (a, b, f), uv in zip(comp, uvs):
+                    ta, tb = twin[key(a)], twin[key(b)]
+                    for tri in ((a, b, tb), (a, tb, ta), (ta, tb, c)):
+                        try:
+                            nf = bm.faces.new(tri, f)
+                        except ValueError:
+                            continue
+                        for l in nf.loops:
+                            l[uvl].uv = uv
+                        made += 1
+            if recolour:
+                report.append(f"{tag}: {recolour} cap edges recoloured to their cap's median tone")
+            return len(twin), made
+        banded = 0
+        if band_over is not None:
+            # over the joint the cut faces STAY, as the trunk's: a copy of each with its arm-side vertices doubled and
+            # given the weights of that face's nearest trunk vertex. Without them the arm let down from the sculpt's
+            # raised hold opened a mouth between the collar and the shoulder that showed the sky (the "white patch" on
+            # the observer's right shoulder, rounds 2 and 3): a cut along a line of contact has two open ends, and no
+            # collar or lid closes those. The copies ride the trunk alone, so they do not stretch.
+            dup = {}
+            for f in seam:
+                if sum((v.co.z for v in f.verts), 0.0) / len(f.verts) < band_over:
+                    continue
+                own = [v for v in f.verts if v in B]
+                if not own:
+                    continue
+                vs = []
+                for v in f.verts:
+                    if v in B:
+                        vs.append(v)
+                    else:
+                        if key(v) not in dup:
+                            dup[key(v)] = bm.verts.new(v.co, min(own, key=lambda b_: (b_.co - v.co).length))
+                        vs.append(dup[key(v)])
+                try:
+                    nf = bm.faces.new(vs, f)
+                except ValueError:
+                    continue
+                for l_new, l_old in zip(nf.loops, f.loops):
+                    l_new[uvl].uv = l_old[uvl].uv
+                banded += 1
+            report.append(f"{tag}: {banded} cut faces over the joint kept as the trunk's")
+        ta_, fa_ = close(A, inward_a, b_gi, other=B, loose=True)
+        tb_, fb_ = close(B, inward_b, a_gi, inset_b, other=A)
+        report.append(f"{tag}: cut edges by their ends' sides {dict(sorted(tally.items()))}")
+        doomed.update(seam)
+        parted = 0
+        for v in bm.verts:
+            a_w, b_w = wa(v), wb(v)
+            if a_w <= 1e-5 or b_w <= 1e-5:
+                continue
+            x = min(1.0, max(0.0, ((v.co - joint).length - free) / ARMPIT_BLEND_M))
+            k = 1.0 - x * x * (3.0 - 2.0 * x)
+            if k >= 1.0:
+                continue
+            for g_ in (b_gi if a_w >= b_w else a_gi):
+                if g_ in v[dl]:
+                    v[dl][g_] = v[dl][g_] * k
+            tot = sum(v[dl].values())
+            for g_ in list(v[dl].keys()):
+                v[dl][g_] = v[dl][g_] / tot
+            parted += 1
+        report.append(f"{tag}: {len(seam)} seam faces, {ta_} + {tb_} twins, {fa_} + {fb_} faces, {parted} vertices parted")
+
+    for side in ("R", "L"):
+        r = RIG_SIDE[side]
+        sh = Vector(J["shoulder"][side]) + slot; el = Vector(J["elbow"][side]) + slot; wr = Vector(J["wrist"][side]) + slot
+        # the trunk's lid goes ARMPIT_POCKET_M in, a hollow the arm's own closed end turns in (at 15 mm that end stood
+        # inside the trunk)
+        part(f"armpit {side}", (f"upperarm_{r}", f"forearm_{r}", f"hand_{r}"), _TRUNK, sh, ARMPIT_FREE_M, toward_segment(sh, el), to_trunk,
+             inset_b=ARMPIT_POCKET_M, band_over=sh.z)
+        part(f"elbow {side}", (f"forearm_{r}", f"hand_{r}"), (f"upperarm_{r}",), el, ELBOW_FREE_M, toward_segment(el, wr), toward_segment(sh, el))
+    if doomed:
+        bmesh.ops.delete(bm, geom=list(doomed), context="FACES")
+    bm.normal_update()
+    bm.to_mesh(me); bm.free()
+    me.update()
+    log(f"{prefix}: armpits cut -- " + "; ".join(report))
+
+
 def _split_roles(ob, prefix, cls, roles, co, vest_skirt_only=False):
     """One object per role: `weapon` (the gun), `boot`, `face`, `uniform` (everything else, the hands included).
 
@@ -1981,6 +2415,9 @@ def _stamp_extras(path, team_id, figures, gun_tris, hand_tris):
         ex["rl_hands"]["support_inset"] = float(SOURCES[team_id]["support_inset"])
     if team_id in GEAR_FRAMES:
         ex["rl_gear"] = dict(version=1, figures=GEAR_FRAMES[team_id])
+    if team_id in AT_TEAM_POINTS:
+        # what the motion pass (motion/at-team.ts) reads of the launcher, the tripod and the glasses (at_team_gear.extras)
+        ex["rl_at_team"] = AT_TEAM_POINTS[team_id]
     if team_id in MORTAR_POINTS:
         # what the motion pass (motion/mortar-crew.ts) reads of the props: glTF metres, team frame for `set`, each
         # carried part's own frame otherwise (mortar_team_part.py's points.json), and the round's dimensions
@@ -2590,12 +3027,291 @@ def _team_extras(team_id, figures, Js, co0, src=None):
 # build
 # ---------------------------------------------------------------------------
 
+#: team -> the gear's points for the motion pass (`extras.rl_at_team`; at_team_gear.extras)
+AT_TEAM_POINTS = {}
+
+
+def _blend_path(rel):
+    """A team's saved scene. `art/src/units/*.blend` is TRACKED, so it is read from this tree, never from
+    RL_BLEND_SOURCE_ROOT (that root is for the git-ignored `art/blend/` sources; another checkout's copy of a tracked
+    scene may be another revision's)."""
+    path = os.path.join(REPO, rel)
+    if not os.path.isfile(path):
+        raise SystemExit(f"no saved scene at {path} (tracked: restore it with git)")
+    return path
+
+
+def _build_from_blend(team_id, path):
+    """A team built from a man SAVED in another team's scene (the row's `blend` and `figure`): GH-2955, at_team from the
+    Rifle Squad's f1. Nothing is re-weighted, re-cut or re-tinted: each role mesh of the saved man is cut out by his vertex
+    groups (a vertex weighted to two men, or a face that straddles two, is refused), moved back to the body's own frame,
+    scaled by `_figure_shell` (the same function and the same order as the Meshy path) and bound to a new armature whose
+    bones are `_bone_table`'s on joints read back off the saved man's own bones and scaled by `_scale_joints`. The joints'
+    read-back is checked: rebuilt at scale 1 they must give the saved bones back within 0.01 mm."""
+    cfg = SOURCES[team_id]
+    base = cfg["figure"]
+    bpy.ops.wm.open_mainfile(filepath=_blend_path(cfg["blend"]))
+    _team_constants(team_id)
+    sc = bpy.context.scene
+    if "rl_hands" not in sc.keys():
+        raise SystemExit(f"{team_id}: {cfg['blend']} carries no rl_hands on its scene")
+    hands0 = sc["rl_hands"].to_dict()
+    src_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    src_meshes = {o["rl_role"]: o for o in bpy.data.objects if o.type == "MESH"}
+    if sorted(src_meshes) != ["boot", "face", "uniform", "weapon"]:
+        raise SystemExit(f"{team_id}: the saved scene's role meshes are {sorted(src_meshes)}")
+    image = next(i for i in bpy.data.images if i.name == "base_color")
+    mat = src_meshes["uniform"].data.materials[0]
+    B = src_arm.data.bones
+    slot0 = Vector((B[f"{base}_root"].head_local.x, B[f"{base}_root"].head_local.y, 0.0))
+    o0 = np.array(slot0)
+    h = lambda n: np.array(B[f"{base}_{n}"].head_local[:]) - o0      # noqa: E731
+    t = lambda n: np.array(B[f"{base}_{n}"].tail_local[:]) - o0      # noqa: E731
+
+    # ---- the saved man's joints, in the body's own frame (as `from_blend_proof.py` reads them)
+    w0 = hands0["weapons"][base]
+    q = Quaternion((w0["q"][3], w0["q"][0], w0["q"][1], w0["q"][2]))
+    gl2bl = lambda v: np.array([v[0], -v[2], v[1]])                  # noqa: E731
+    g_axis = gl2bl(q @ Vector((1, 0, 0))); g_centre = gl2bl(w0["origin"]) - o0
+    g_len = -2.0 * float(hands0["part"]["butt_x"])
+    J0 = dict(S=float(t("head")[2]), crotch=float(h("thigh_L")[2]), belt=float(t("pelvis")[2]), knee=float(h("shin_L")[2]),
+              ankle=float(t("shin_L")[2]), chin=float(h("head")[2]), neck=float(h("neck")[2]), rim=float(h("head")[2]),
+              head_xy=h("head")[:2], leg={}, ankle_xy={}, fist={}, shoulder={}, elbow={}, wrist={},
+              gun=dict(butt=g_centre - g_axis * g_len / 2, muzzle=g_centre + g_axis * g_len / 2))
+    for side, r in RIG_SIDE.items():
+        J0["leg"][side] = h(f"thigh_{r}")[:2]
+        J0["ankle_xy"][side] = t(f"shin_{r}")[:2]
+        J0["shoulder"][side] = h(f"upperarm_{r}")
+        J0["elbow"][side] = h(f"forearm_{r}")
+        J0["wrist"][side] = h(f"hand_{r}")
+        J0["fist"][side] = t(f"hand_{r}")          # the hand bone's tail: on the wrist -> fist line, which is all that is read
+    if abs(J0["S"] - cfg["stature"]) > 1e-4:
+        raise SystemExit(f"{team_id}: the saved {base} stands {J0['S']:.4f} m, the row says {cfg['stature']}")
+    ctrl = _bone_table(base, _scale_joints(J0, 1.0, 1.0), slot0.x, slot0.y)
+    worst = max(max(float(np.linalg.norm(np.array(hd) - B[n].head_local)), float(np.linalg.norm(np.array(tl) - B[n].tail_local)))
+                for n, _p, hd, tl in ctrl)
+    log(f"{team_id}: {cfg['blend']} {base} -- joints read back; rebuilt at scale 1 its {len(ctrl)} bones stand within {worst * 1000:.4f} mm of the saved ones; "
+        f"carbine {g_len:.3f} m")
+    if worst > 1e-5:
+        raise SystemExit(f"{team_id}: the joints' read-back is {worst * 1000:.3f} mm off the saved bones")
+    # the saved hand bones' roll: +Z away from the bore, as the Meshy path aligns it; kept as the saved one's own direction
+    hand_z = {side: np.array(B[f"{base}_hand_{RIG_SIDE[side]}"].z_axis[:]) for side in ("R", "L")}
+
+    # ---- the saved man's meshes, cut out and moved to the body's own frame
+    def cut(ob):
+        names = [g_.name for g_ in ob.vertex_groups]
+        own = np.zeros(len(ob.data.vertices), bool); other = own.copy()
+        for v in ob.data.vertices:
+            for g_ in v.groups:
+                if g_.weight > 1e-4:
+                    if names[g_.group].startswith(base + "_"):
+                        own[v.index] = True
+                    else:
+                        other[v.index] = True
+        used = np.zeros(len(own), bool)
+        for p_ in ob.data.polygons:
+            used[list(p_.vertices)] = True
+        if (own & other & used).any():
+            raise SystemExit(f"{ob.name}: {int((own & other & used).sum())} drawn vertices are weighted to {base} and to another man")
+        straddle = sum(1 for p_ in ob.data.polygons if 0 < sum(own[i] for i in p_.vertices) < len(p_.vertices))
+        if straddle:
+            raise SystemExit(f"{ob.name}: {straddle} faces straddle {base} and another man")
+        new = ob.copy(); new.data = ob.data.copy(); new.name = f"{base}_{ob.name}_src"
+        bpy.context.collection.objects.link(new)
+        for m_ in list(new.modifiers):
+            new.modifiers.remove(m_)
+        new.parent = None
+        bm = bmesh.new(); bm.from_mesh(new.data)
+        bm.verts.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (own[v.index] and used[v.index])], context="VERTS")
+        bm.to_mesh(new.data); bm.free()
+        new.data.transform(Matrix.Translation(-slot0))
+        for g_ in list(new.vertex_groups):
+            if not g_.name.startswith(base + "_"):
+                new.vertex_groups.remove(g_)
+        return new
+    srcs = {role: cut(ob) for role, ob in src_meshes.items()}
+    n_tri = {role: len(o.data.polygons) for role, o in srcs.items()}
+    log(f"{team_id}: {base} cut out -- " + ", ".join(f"{r} {n} tris / {len(srcs[r].data.vertices)} verts" for r, n in sorted(n_tri.items()))
+        + f"; {sum(n_tri.values())} triangles a man")
+    for ob in list(src_meshes.values()) + [src_arm]:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    for a_ in list(bpy.data.actions):
+        bpy.data.actions.remove(a_)
+    for k_ in ("rl_hands", "rl_skinned"):
+        del sc[k_]
+
+    # ---- the team's men
+    figures = rig.TEAM_FIGURES[team_id]
+    bones, Js, shells = [], {}, {}
+    head = (tuple(J0["head_xy"]), J0["neck"] - 0.03, J0["chin"]) if cfg.get("head_keeps_width") else None
+    for spec in figures:
+        p = spec["prefix"]; sz, sxy = cfg["bodies"][p]
+        Js[p] = _scale_joints(J0, sz, sxy)
+        bones += _bone_table(p, Js[p], spec["x"], spec["y"])
+        shells[p] = {}
+        for role, src in srcs.items():
+            ob, _co = _figure_shell(src, f"{p}_{role}", sz, sxy, spec["x"], spec["y"], head)
+            ob.name = f"{p}_{role}"; ob["rl_role"] = role
+            for g_ in ob.vertex_groups:
+                g_.name = p + g_.name[len(base):]
+            shells[p][role] = ob
+        if cfg.get("cut_armpits"):
+            _cut_armpits(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)), image)
+        if cfg.get("drop_hand_spikes"):
+            _drop_hand_spikes(shells[p]["uniform"], p, Js[p], Vector((spec["x"], spec["y"], 0.0)), cuffs=p in cfg.get("drop_hand_cuffs", ()))
+        if cfg.get("drop_islands"):
+            _drop_islands(shells[p]["uniform"], p, cfg["drop_islands"])
+        if cfg.get("strip_gun_cloth"):
+            _strip_gun_cloth(shells[p]["weapon"], p, image)
+        zs = [v.co.z for o in shells[p].values() for v in o.data.vertices]
+        log(f"{p}: x{sz:.4f} tall, x{sxy} across -> stands {max(zs):.4f} m (feet at {min(zs) * 1000:+.1f} mm); "
+            f"{sum(len(o.data.polygons) for o in shells[p].values())} triangles, carbine {Js[p]['gun']['length']:.3f} m")
+        if not (GUN_LEN_BAND[0] <= Js[p]["gun"]["length"] <= GUN_LEN_BAND[1]):
+            raise SystemExit(f"{p}: the carbine is {Js[p]['gun']['length']:.3f} m, outside {GUN_LEN_BAND}")
+    for src in srcs.values():
+        bpy.data.objects.remove(src, do_unlink=True)
+    import at_team_gear as atg
+    extra_parts, extra_bones, extra_forced, AT_TEAM_POINTS[team_id] = atg.extras(figures, Js, shells, mat, cfg["gear"]["atlas_px"])
+    bones += extra_bones
+    arm_obj = rig.build_armature(bones)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    for spec in figures:
+        p = spec["prefix"]
+        for side in ("R", "L"):
+            eb = arm_obj.data.edit_bones[f"{p}_hand_{RIG_SIDE[side]}"]
+            # the saved bone's +Z, less what lies along THIS man's hand bone (a scaling turns the bone a little)
+            y_ = np.array(eb.y_axis[:]); z_ = hand_z[side] - y_ * (hand_z[side] @ y_)
+            eb.align_roll(Vector(z_.tolist()).normalized())
+    bpy.ops.object.mode_set(mode="OBJECT")
+    gear_bones = {eb[0] for eb in extra_bones}
+    for b in arm_obj.data.bones:
+        if b.name in gear_bones:
+            continue
+        if b.name.rsplit("_", 1)[-1] in ("root",) or b.name.endswith(("_death_root", "_hip_L", "_hip_R")):
+            b.use_deform = False
+    parts = []
+    for spec in figures:
+        for role, ob in shells[spec["prefix"]].items():
+            mod = ob.modifiers.new(name="Armature", type="ARMATURE")
+            mod.object = arm_obj; mod.use_vertex_groups = True
+            ob.parent = arm_obj; ob.matrix_parent_inverse = arm_obj.matrix_world.inverted()
+            names = {g_.name for g_ in ob.vertex_groups}
+            missing = names - {b.name for b in arm_obj.data.bones}
+            if missing:
+                raise SystemExit(f"{ob.name}: vertex groups with no bone: {sorted(missing)}")
+            parts.append(ob)
+    rig.rig_parts(extra_parts, arm_obj, extra_forced, {s_["prefix"] for s_ in figures})
+    # the gear's uv layer takes the NAME of the carbine's: a join keeps layers apart by name, and through round 4 the
+    # launcher's uv went out as TEXCOORD_1 beside a TEXCOORD_0 of (0, 0), so every face of the Spike, the CLU, the tripod
+    # and the glasses drew the atlas's bottom-left texel, sRGB (8, 5, 0): the "black bar" (round 5, G)
+    uv_name = shells[figures[0]["prefix"]]["weapon"].data.uv_layers.active.name
+    for ob in extra_parts:
+        if len(ob.data.uv_layers) != 1:
+            raise SystemExit(f"{ob.name}: {len(ob.data.uv_layers)} uv layers on a gear part, want 1")
+        ob.data.uv_layers[0].name = uv_name
+    parts += extra_parts
+    # the texel blocks' tones, read off the body bake BEFORE the atlas is composed: the helmet's darker olive (the 0.2
+    # luminance quantile of the head's own texels above the brow, GH-1706's rule) and the carbine's dark (its median)
+    W0, H0 = image.size
+    px = np.empty(W0 * H0 * 4, np.float32); image.pixels.foreach_get(px); px = px.reshape(H0, W0, 4)
+
+    def texels(ob, keep):
+        me = ob.data; uvl = me.uv_layers.active.data
+        out = []
+        for l in me.loops:
+            if keep(me.vertices[l.vertex_index].co):
+                u, v = uvl[l.index].uv
+                out.append(px[min(H0 - 1, int(v * H0)), min(W0 - 1, int(u * W0)), :3])
+        return np.array(out, np.float64)
+    spot = figures[-1]["prefix"] if "at_spot" not in shells else "at_spot"
+    crown = texels(shells[spot]["uniform"], lambda co: co.z > Js[spot]["S"] - 0.10)
+    lum = crown @ np.array([0.2126, 0.7152, 0.0722])
+    dark_olive = np.median(crown[np.argsort(lum)[int(0.15 * len(lum)): int(0.25 * len(lum)) + 1]], 0)
+    gun = texels(shells[spot]["weapon"], lambda co: True)
+    tones = {"binos": [float(x) for x in dark_olive], "strap": [float(x) for x in np.median(gun, 0)]}
+    log(f"{team_id}: texel blocks -- binoculars sRGB {np.round(np.array(tones['binos']) * 255).astype(int).tolist()} (the helmet crown's darker olive, {len(crown)} texels), "
+        f"strap {np.round(np.array(tones['strap']) * 255).astype(int).tolist()} (the carbine's median)")
+    # The saved man's carbine carries pieces of his Meshy gloves (the bake painted the fists onto the gun they held, and
+    # the cut left those faces with it). With the hands on the gun they sit under the fists; the observer takes his
+    # hands OFF it to raise the glasses, and they hang on the slung carbine as brown fragments. Dropped on his copy
+    # alone, by the texel at each face's centre: warm (red over blue by more than GLOVE_FRAGMENT_WARM, red over green),
+    # which no part of the carbine is. The gunner's carbine and the Rifle Squad's own file are not touched.
+    if "at_spot" in shells:
+        ob = shells["at_spot"]["weapon"]; me = ob.data; uvl = me.uv_layers.active.data
+        bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
+        doomed = []
+        for f, poly in zip(bm.faces, me.polygons):
+            u = sum(uvl[li].uv[0] for li in poly.loop_indices) / poly.loop_total
+            v = sum(uvl[li].uv[1] for li in poly.loop_indices) / poly.loop_total
+            r_, g_, b_ = px[min(H0 - 1, int(v * H0)), min(W0 - 1, int(u * W0)), :3]
+            if r_ - b_ > GLOVE_FRAGMENT_WARM and r_ > g_:
+                doomed.append(f)
+        n_all = len(bm.faces)
+        if not 100 <= len(doomed) <= 260:
+            raise SystemExit(f"{team_id}: {len(doomed)} glove-coloured faces on the observer's carbine, expected about 175 of {n_all}")
+        bmesh.ops.delete(bm, geom=doomed, context="FACES")
+        bm.to_mesh(me); bm.free(); me.update()
+        log(f"{team_id}: the observer's carbine: {len(doomed)} glove-coloured faces of {n_all} dropped (the gunner's keeps its {len(shells[figures[0]['prefix']]['weapon'].data.polygons)})")
+    gun_tris = len(shells[figures[0]["prefix"]]["weapon"].data.polygons)
+    merged = rig.join_by_role(parts)
+    for role, ob in merged.items():
+        mod = next((m for m in ob.modifiers if m.type == "ARMATURE"), None)
+        if mod is None or mod.object is not arm_obj:
+            raise SystemExit(f"{role}: lost its armature modifier in the join")
+        if len(ob.data.uv_layers) != 1:
+            raise SystemExit(f"{role}: {[l.name for l in ob.data.uv_layers]} uv layers after the join, want one (the material reads the first)")
+        # the mesh DATA is named for its role, as every other team's is: the saved blend's own `uniform`, `weapon` ...
+        # datablocks are still loaded here, so the joined ones came out `uniform.002`, and a reader that goes by the
+        # mesh's name (mesh_gait.test.ts's rest walk, GH-3014) did not find the team
+        stale = bpy.data.meshes.get(role)
+        if stale is not None and stale is not ob.data:
+            stale.name = f"{role}_saved"
+        ob.data.name = role
+        if ob.data.name != role:
+            raise SystemExit(f"{role}: its mesh data is named {ob.data.name!r}, want {role!r}")
+    rig.build_clips(arm_obj, team_id)
+    atg.compose_atlas(image, merged, cfg["gear"]["atlas_px"], tones)
+    gx, gy = hands0["glove"]
+    A_ = cfg["gear"]["atlas_px"]
+    GLOVE_TEXEL[team_id] = (int(round(gx * A_ / W0)), int(round(gy * A_ * atg.BODY_V / W0)))
+    log(f"{team_id}: glove texel ({gx}, {gy}) on the saved {W0} bake -> {GLOVE_TEXEL[team_id]} on the atlas")
+    rig.export_glb(arm_obj, path, materials=True, jpeg_quality=JPEG_QUALITY)
+    _stamp_extras(path, team_id, {s["prefix"]: dict(Js[s["prefix"]], gun=dict(Js[s["prefix"]]["gun"],
+                  centre=Js[s["prefix"]]["gun"]["centre"] + np.array([s["x"], s["y"], 0.0])), slot=(s["x"], s["y"], 0.0)) for s in figures},
+                  gun_tris, dict(hands0["triangles"]["living"]))
+    blend_out = os.environ.get("SKINNED_BLEND_OUT")
+    if blend_out:
+        js, _bin = _read_glb(path)
+        for k_, v_ in js["scenes"][0]["extras"].items():
+            sc[k_] = v_
+        for im in list(bpy.data.images):
+            if not im.size[0]:
+                continue
+            w_, h_ = im.size
+            px_ = np.empty(w_ * h_ * 4, np.float32); im.pixels.foreach_get(px_)
+            new = bpy.data.images.new(im.name + "_atlas", w_, h_, alpha=True)
+            new.pixels.foreach_set(px_)
+            new.pack()
+            im.user_remap(new)
+            name_ = im.name
+            bpy.data.images.remove(im)
+            new.name = name_
+        os.makedirs(os.path.dirname(blend_out), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=blend_out, copy=True)
+        log(f"{team_id}: scene saved to {blend_out}")
+    log(f"{team_id}: wrote {os.path.relpath(path, REPO)}")
+
+
 def build_team(team_id, out_path=None):
     cfg = SOURCES[team_id]
     owned = os.path.join(OUT_DIR, f"{team_id}.glb")
     path = out_path or owned
     if require_owner(rig.TEAM_MESH_OWNER, team_id, "TEAM_MESH_OWNER") != os.path.relpath(os.path.abspath(__file__), REPO):
         raise SystemExit(f"{team_id}: TEAM_MESH_OWNER names another script; this importer does not own its file")
+    if "blend" in cfg:
+        return _build_from_blend(team_id, path)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _team_constants(team_id)
     src, image, co0 = _load(team_id)

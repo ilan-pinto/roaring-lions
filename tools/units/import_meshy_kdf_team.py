@@ -52,6 +52,12 @@ measured elbow cut, the posed corpse and the per-side arms-on-torso rule the
 breach preview needed, and a KDF head is one `HEAD_ROLE` entry there. This
 file still owns `at_team` and `demo_squad`.
 
+RETIRED for both (demo_squad: GH-826, 12 Nov 2026; at_team: GH-2955, 22 Dec 2026, the lead's ruling -- the Spike team
+is rebuilt from the Rifle Squad's saved man by `import_meshy_skinned_team.py`, its Spike and tripod built in code by
+`at_team_gear.py`). `build_team` refuses both through `rig.TEAM_MESH_OWNER`; the SOURCES rows, the Meshy task ids and
+the recovery pins below stay as the record of how the rigid figure (frozen as
+`tools/src/fixtures/at_team_rigid_970bc8826.glb`) was built.
+
 ## What ships as texture
 
 The remesh arrives with a 2048 base colour, a 2048 normal and a 4096

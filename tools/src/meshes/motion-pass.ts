@@ -55,6 +55,7 @@ import { collapseConstantTracks, tidyArms } from './motion/tidy';
 import { HANDS_TEAMS } from './hands-pass';
 import { applyCrewFire, applyCrewPinned } from './motion/crew-fire';
 import { applyMortarCrew } from './motion/mortar-crew';
+import { applyAtTeam } from './motion/at-team';
 import { addFeet } from './motion/feet';
 import { MOTION_TEAMS, MOTION_VERSION, recoilOf, type MotionTeam } from './motion/teams';
 import { isMain } from '../../is-main.mjs';
@@ -102,6 +103,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   // The 60 mm crew's own clips, over everything above (`motion/mortar-crew.ts`): last, it replaces idle, fire, move,
   // moveFire and pinned.
   if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
+  // The Spike team's own clips, over everything above (`motion/at-team.ts`).
+  if (spec.atTeam) lines.push(...applyAtTeam(doc, id));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
   if ((scene.getExtras() as { rl_hands?: unknown }).rl_hands) lines.push(...collapseConstantTracks(doc));
   // Re-read: a step may have written its own extras (`crew-fire.ts`'s
