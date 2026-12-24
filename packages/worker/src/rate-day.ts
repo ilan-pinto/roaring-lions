@@ -113,14 +113,24 @@ export async function countsToday(db: D1Like, budgets: readonly DayBudget[], now
   return row ?? {};
 }
 
+/** Budget by budget, in the order given, in the counts `countsToday` read: true where that count has no room for what this
+ *  request counts (GH-3129 asks which). */
+export const spentFlags = (budgets: readonly DayBudget[], counts: Record<string, number | string | null>): boolean[] =>
+  budgets.map((b, i) => Number(counts[`c${i}`] ?? 0) + (b.amount ?? 1) > b.cap);
+
 /** True when any of `budgets` has no room for what this request counts, in the counts `countsToday` read. */
 export const spentIn = (budgets: readonly DayBudget[], counts: Record<string, number | string | null>): boolean =>
-  budgets.some((b, i) => Number(counts[`c${i}`] ?? 0) + (b.amount ?? 1) > b.cap);
+  spentFlags(budgets, counts).some(Boolean);
 
 /** True when any of `budgets` has no room today for what this request counts, read in ONE statement (a primary-key read each) without counting. A route asks this first, so
  *  a request any of them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
 export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
   return spentIn(budgets, await countsToday(db, budgets, now));
+}
+
+/** `anySpent`'s one statement, answered budget by budget, in the order given: true where that count has no room (GH-3129). */
+export async function spentEach(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean[]> {
+  return spentFlags(budgets, await countsToday(db, budgets, now));
 }
 
 /** Today's count of each of `budgets`, in order (0 with no row), in ONE statement (`countsToday`): the feedback intake's reader. */
@@ -131,11 +141,17 @@ export async function dayCounts(db: D1Like, budgets: readonly DayBudget[], now: 
 
 /** Counts the request against each of `budgets`, in order, stopping at the first that has no room: false then. */
 export async function bumpAll(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
-  for (const b of budgets) {
+  return (await firstFull(db, budgets, now)) === -1;
+}
+
+/** `bumpAll`, saying which: the index of the budget that had no room and stopped the counting, or -1 when every one was
+ *  counted (GH-3129). */
+export async function firstFull(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<number> {
+  for (const [i, b] of budgets.entries()) {
     const counted = b.amount === undefined ? bump(db, b.scope, b.key, now, b.cap) : bumpBy(db, b.scope, b.key, now, b.cap, b.amount);
-    if (!(await counted)) return false;
+    if (!(await counted)) return i;
   }
-  return true;
+  return -1;
 }
 
 /** The statement the daily cron runs, bound to `dayOf(now) - 1`: counters older than yesterday go. `sweepAccounts` batches it. */

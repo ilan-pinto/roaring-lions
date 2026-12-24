@@ -12,6 +12,24 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `?telemetry` -- never from `pnpm dev`, tests or CI, because `pnpm ui:routes` fails on any
   console error. `?tester=<name>` labels a tester, `?notrack` opts out (persisted). Results
   are read from the terminal with `packages/worker/QUERIES.sql` (`npx wrangler d1 execute roaring-lions-telemetry --remote --file ...`), still available as an alternative; `/stats` is behind a password set with `npx wrangler secret put STATS_PASSWORD` -- make it long and random (e.g. `openssl rand -base64 24`), not a memorised phrase, since a captured session cookie hands over the signing key too -- and answers 403 until that secret is set. Spec: `docs/superpowers/specs/2026-09-24-telemetry-design.md`.
+- **When a report is sent (GH-3129).** Events queue in `telemetry/sender.ts` and leave in requests of at most 50. The page's 30 s
+  interval sends only when something is DUE (`Sender.due`, through `flushWhenDue`): an event of any type but `heartbeat` and
+  `perf_sample` (`WAITING_TYPES`), or a waiting one that has sat `HOLD_MS` (five minutes). Those two types carry no news, so they ride
+  with the next send. Every other flush sends whatever is queued: a mission's end, a crash, `pagehide` (which also ends the mission),
+  and `visibilitychange` to hidden (which does not: a phone that discards a background tab fires no `pagehide`). Play time is not
+  touched: an event keeps its own `t`, and the Worker adds 60 s for every heartbeat in a request however many arrive together.
+  `requests-per-mission.test.ts` pins the count for a scripted seven-minute win, 10 requests before and 5 after, on the same events.
+  A page that dies with no signal (a browser crash) loses what waits: at most six heartbeats, where it was one. So does a request
+  that is lost or refused: it now carries up to six. A browser with no `sendBeacon` sends its hidden and closing flushes by fetch.
+- **When the server has enough for the day (GH-3129).** `POST /api/events` answers a request the address's day count or the count for
+  all refused with the same 204 and no body, plus `retry-after`: the whole seconds to the next UTC day. Every other refusal (the
+  player's own day count, the per-minute limiter, a bad origin, a malformed body, a database error) keeps the bare 204: the request
+  names its player, so the answer must not differ by that player's day. The page reads that one header from every `fetch` answer
+  (`browserTransport`'s `heed`) into `telemetry/send-rest.ts`: while the rest lasts, the gate in `reportLine` drops an event at `push`
+  and a flush of any kind empties the queue and sends nothing. Nothing is shown and nothing is stored: the rest lives in memory, so a
+  reload sends its first report and is told again. One to nine digits of whole seconds are heeded, cut to a day; `0` and anything else is no rest. An older
+  page never reads the answer and an older server never sends the header, so both pairings behave as before. `reportLine` is the one
+  wiring of queue, gate and interval, shared by `initTelemetry` and the tests; `Telemetry.ids()` does not read the rest.
 - **Field signal (GH-1410): `client_error`, `perf_sample`, `boot`.** Three more event types on the SAME sender, schema
   (`data/schemas/telemetry_event.schema.json` and its twin `packages/data/src/telemetry.ts`, pinned by `telemetry.test.ts`)
   and switch, so they leave only where the others do and stop wherever the others stop (dev, tests, CI, GPC, DNT,

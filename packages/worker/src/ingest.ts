@@ -2,7 +2,7 @@ import { isTelemetryEvent, type TelemetryEvent } from '@lions/data/telemetry';
 import { knownOnly } from './known-only';
 import type { D1Like, D1Stmt, Env } from './d1';
 import { dbSizeAfter } from './db-size';
-import { bumpAll, countsToday, dayOf, ipBudgetAddress, ipKey, ipSecret, spentIn, type DayBudget } from './rate-day';
+import { countsToday, dayOf, firstFull, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, spentFlags, type DayBudget } from './rate-day';
 import { readCapped } from './read-capped';
 import { errorSummary } from './match/error-summary';
 
@@ -11,13 +11,27 @@ const MAX_EVENTS = 50;
 const HEARTBEAT_SECONDS = 60;
 const NO_CONTENT = (): Response => new Response(null, { status: 204 });
 /**
+ * GH-3129: the answer to a request the ADDRESS's day count or the count FOR ALL refused. It is the same 204 with no body, so a page
+ * that reads no answer (every build before this one, and every beacon) is told nothing new; `retry-after` carries the whole seconds
+ * to the next UTC day, when the counts start again, and a page that reads it sends no more reports until then.
+ *
+ * A request only the PLAYER's count refused keeps the bare 204, like the per-minute limiter, a bad origin, a malformed body and a
+ * database error. The request names its player, so an answer that differed there would tell whoever sent it about that player's
+ * day; the address is the sender's own, and the count for all is nobody's. A page past its own count keeps sending and is not kept.
+ *
+ * It adds no statement: a request the look refuses has written nothing, and one refused by a `bump` that lost a race has written
+ * what it always did (the counts taken before the full one). `no-store` so that no cache ever hands one page's answer to another.
+ */
+const ENOUGH_FOR_TODAY = (now: number): Response =>
+  new Response(null, { status: 204, headers: { 'retry-after': String(secondsToNextDay(now)), 'cache-control': 'no-store' } });
+/**
  * #559 M-3: what may be written in a day, counted once for each started
  * `INGEST_UNIT_BYTES` a request stores (GH-3004), so once a request for all
- * but the largest. The game flushes at most every 30 s while something is
- * queued and beats once a minute, so a player sends ~1-2 a minute: 600 is
- * five to ten hours of play from one browser or one address. The global
- * ceiling is for all addresses together. A refused request writes nothing
- * (GH-3004, `public-rows-budget.test.ts`).
+ * but the largest. The game sends when it has news, and a heartbeat waits for
+ * that or for a few minutes (GH-3129), so a player in a mission sends under
+ * one a minute: 600 is more than ten hours of play from one browser or one
+ * address. The global ceiling is for all addresses together. A refused
+ * request writes nothing (GH-3004, `public-rows-budget.test.ts`).
  */
 export const INGEST_DAY = { ip: 600, player: 600, global: 5000 } as const;
 /** #559 M-3: how long raw events are kept (the feedback tables' own 180 days). */
@@ -66,8 +80,9 @@ function originAllowed(req: Request, env: Env): boolean {
   return origin === own || extra.includes(origin);
 }
 
-/** POST /api/events. Always 204: the game never waits on this and never retries. The work is handed to the request's context
- *  (GH-3004), so a sender that hangs up does not stop it between two of its writes; with no `ctx` (a test) it is only awaited. */
+/** POST /api/events. Always 204: the game never waits on this and never retries. A day's count that is spent adds `retry-after` (GH-3129).
+ *  The work is handed to the request's context (GH-3004), so a sender that hangs up does not stop it between two of its writes;
+ *  with no `ctx` (a test) it is only awaited. */
 export function handleIngest(req: Request, env: Env, now: number, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
   const work = ingest(req, env, now);
   ctx?.waitUntil(work);
@@ -102,7 +117,8 @@ async function ingest(req: Request, env: Env, now: number): Promise<Response> {
     if (player === undefined || events.length === 0) return NO_CONTENT();
     const stored = JSON.stringify(events);
     const admitted = await withinBudget(env, req, player, new TextEncoder().encode(stored).byteLength, now);
-    if (admitted === 'no') return NO_CONTENT();
+    if (admitted === 'enough') return ENOUGH_FOR_TODAY(now);
+    if (admitted === 'refused') return NO_CONTENT();
 
     // One row for the whole request: the events as a JSON array (`events_all` expands it).
     const stmts: D1Stmt[] = [
@@ -174,9 +190,11 @@ async function claimTest(env: Env, now: number): Promise<boolean> {
  *  the flush must first win the row, the day's test: the ones beside it lose
  *  it without a write. The bumps that follow hold the caps when requests
  *  race; the address first, so one address spending its own does not spend
- *  anyone else's. `no`: a budget has no room, or the database is past its
- *  line; `test`: this flush holds the day's test; `yes`: stored as usual. */
-async function withinBudget(env: Env, req: Request, player: string, bytes: number, now: number): Promise<'no' | 'yes' | 'test'> {
+ *  anyone else's. `yes`: stored as usual; `test`: this flush holds the day's
+ *  test; `enough`: the address's count or the count for all has no room
+ *  (GH-3129: the answer then says so); `refused`: only the player's count has
+ *  no room, or the database is past its line (the bare 204, as before). */
+async function withinBudget(env: Env, req: Request, player: string, bytes: number, now: number): Promise<'yes' | 'test' | 'enough' | 'refused'> {
   const ip = req.headers.get('cf-connecting-ip');
   const secret = ipSecret(env);
   const amount = Math.max(1, Math.ceil(bytes / INGEST_UNIT_BYTES));
@@ -185,18 +203,22 @@ async function withinBudget(env: Env, req: Request, player: string, bytes: numbe
     { scope: 'ingest-all', key: '', cap: INGEST_DAY.global, amount },
   ];
   if (ip && secret) budgets.unshift({ scope: 'ingest-ip', key: await ipKey(secret, ip, now), cap: INGEST_DAY.ip, amount });
+  const tells = (i: number): boolean => budgets[i]?.scope !== 'ingest-player';
   const read = await countsToday(env.DB, budgets, now, [
     `(SELECT n FROM rate_day WHERE scope = '${INGEST_FULL}' AND key = '' AND day = ?1) AS today`,
     `(SELECT value FROM flags WHERE name = '${FULL_FLAG}') AS kept`,
   ]);
+  const spent = spentFlags(budgets, read);
+  if (spent.some(Boolean)) return spent.some((s, i) => s && tells(i)) ? 'enough' : 'refused';
   // Today's row, whatever it holds, closes the day: a size past the line, or a test that is in flight.
-  if (spentIn(budgets, read) || (read.today ?? null) !== null) return 'no';
+  if ((read.today ?? null) !== null) return 'refused';
   const test = read.kept === 'full';
-  if (test && !(await claimTest(env, now))) return 'no';
-  if (await bumpAll(env.DB, budgets, now)) return test ? 'test' : 'yes';
+  if (test && !(await claimTest(env, now))) return 'refused';
+  const full = await firstFull(env.DB, budgets, now);
+  if (full === -1) return test ? 'test' : 'yes';
   // A flush beside this one took the last of a budget: the test goes back to the next flush.
   if (test) await env.DB.prepare(`DELETE FROM rate_day WHERE scope = ?1 AND key = '' AND day = ?2 AND n = 1`).bind(INGEST_FULL, dayOf(now)).run();
-  return 'no';
+  return tells(full) ? 'enough' : 'refused';
 }
 
 /**
