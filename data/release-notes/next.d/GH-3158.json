@@ -1,5 +1,5 @@
 {
   "units": [],
-  "rules": ["Medics now pull a fallen soldier out of the enemy's sight before treating them, when there is somewhere close to go."],
+  "rules": ["Medics now pull a fallen soldier out of the enemy's sight before treating them, when there is somewhere close to go.", "Medics now go by themselves to a fallen soldier much further away. A halt keeps them where you put them."],
   "fixes": []
 }
