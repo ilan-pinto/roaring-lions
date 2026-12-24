@@ -209,6 +209,37 @@ describe('surrender: a hand never cuts into anything', () => {
   }
 });
 
+/**
+ * "Beside the head" has a far side too. The photos' pose (the plan's reference notes): elbows about 90 degrees, the
+ * hands at crown height, clear of the head by less than a head's width. This figure's keffiyeh head is 0.30 m across,
+ * so a hand more than 0.25 m from it is no longer beside it: it is a man stretching his arms out. The accepted pose
+ * reads 0.150 m; the forearms tipped 20 degrees outward read past the bound.
+ */
+const HAND_FAR_M = 0.25;
+
+describe('surrender: the hands stay beside the head', () => {
+  it('every hand within 0.25 m of his own head at every settled key', () => {
+    let far = { m: 0, at: '' };
+    const settled = [
+      ...keysOf('surrenderIn').filter((t) => t >= 1.52 - 1e-6).map((t) => ['surrenderIn', t] as const),
+      ...keysOf('surrender').map((t) => ['surrender', t] as const),
+    ];
+    expect(settled.length).toBeGreaterThan(30);
+    for (const [name, t] of settled) {
+      const pose = poseAt(name, t);
+      for (const man of MEN) {
+        const head = posed(rig, pose, onJoint(new RegExp(`^${man}_(head|neck)$`)));
+        for (const side of ['L', 'R'] as const) {
+          const m = soupDistance(posed(rig, pose, handTris(man, side)), head, 1);
+          if (m > far.m) far = { m, at: `${man} ${side} in ${name} at ${t.toFixed(3)} s` };
+        }
+      }
+    }
+    console.log(`surrender hands beside the head: furthest ${(far.m * 1000).toFixed(1)} mm (${far.at})`);
+    expect(far.m, far.at).toBeLessThanOrEqual(HAND_FAR_M);
+  }, 600_000);
+});
+
 describe('surrender: the weapon is laid, not thrown', () => {
   const weapon = (man: string): Tri[] => onJoint(new RegExp(`^${man}_weapon$`));
   const points = (t: number, man: string): V3[] => posed(rig, poseAt('surrenderIn', t), weapon(man)).flat();
