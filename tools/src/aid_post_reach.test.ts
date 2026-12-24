@@ -8,13 +8,13 @@
 // carriers from `data/units`.
 //
 // Covered: every structure type with `aid` (its `buildable.footprint`, both ways round) or `versus_aid` (as a
-// versus economy room gives it: as its `aid`, `map-sim.ts`; at every camp size the versus rules and mode files
-// declare, both ways round); every ground carrier that seats a wounded man (`hull.can_carry`): a medic by his own
+// versus economy room gives it: as its `aid`, `map-sim.ts`, at every camp size the versus rules files declare, both
+// ways round; a win-mode room's camp (`data/versus/modes`) never takes it, `economyRoom` in @lions/net); every ground carrier that seats a wounded man (`hull.can_carry`): a medic by his own
 // rescue (`rescue` ability), anything else by a move order onto the post. Air carriers are listed and left out:
 // a landed carrier needs a clear 3x3 (`footprintClear`), at least 2 tiles from any building tile, so no radius
 // under that reaches one (reported on GH-3113, not decided here).
 //
-// Falsified: `admit_radius` back to 1 on the Aid Post turns the medic rows red (10 of 32); the control below
+// Falsified: `admit_radius` back to 1 on the Aid Post turns the medic rows red (10 of 32 admitted); the control below
 // proves the drive itself can fail.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,7 +34,7 @@ const fx = (v: number) => Math.round(v * 65536) as never;
 const catalogue = structures as unknown as Record<string, Json>;
 const roster = units as unknown as Record<string, Json>;
 
-/** Distinct camp sizes [w, h] the versus rules and mode files declare, both ways round. */
+/** Distinct camp sizes [w, h] the versus rules files declare (the economy rooms, where the camp takes `versus_aid`), both ways round. */
 function campSizes(): [number, number][] {
   const sizes = new Set<string>();
   const add = (camp: unknown) => {
@@ -44,15 +44,10 @@ function campSizes(): [number, number][] {
       sizes.add(`${size[1]}x${size[0]}`);
     }
   };
-  for (const dir of ['data/versus', 'data/versus/modes']) {
-    for (const f of readdirSync(join(ROOT, dir)).filter((n) => n.endsWith('.json'))) {
-      const j = JSON.parse(readFileSync(join(ROOT, dir, f), 'utf8')) as {
-        ends?: Record<string, { camp?: unknown }>;
-        camps?: Record<string, unknown>;
-      };
-      for (const end of Object.values(j.ends ?? {})) add(end.camp);
-      for (const camp of Object.values(j.camps ?? {})) add(camp);
-    }
+  const dir = 'data/versus';
+  for (const f of readdirSync(join(ROOT, dir)).filter((n) => n.endsWith('.json'))) {
+    const j = JSON.parse(readFileSync(join(ROOT, dir, f), 'utf8')) as { ends?: Record<string, { camp?: unknown }> };
+    for (const end of Object.values(j.ends ?? {})) add(end.camp);
   }
   return [...sizes].sort().map((s) => s.split('x').map(Number) as [number, number]);
 }
@@ -137,7 +132,7 @@ describe('GH-3113: a carried wounded man is admitted at every shipped aid struct
   it('finds the shipped posts and carriers it is about (not an empty sweep)', () => {
     expect(posts.map((p) => p.id).sort()).toEqual(['camp (versus)', 'kdf_aid_post']);
     expect(posts.find((p) => p.id === 'kdf_aid_post')?.footprints).toEqual([[2, 3], [3, 2]]);
-    expect(posts.find((p) => p.id === 'camp (versus)')?.footprints).toEqual([[2, 2], [3, 3]]);
+    expect(posts.find((p) => p.id === 'camp (versus)')?.footprints).toEqual([[2, 2]]);
     expect(carriers.ground).toEqual([
       { id: 'inf_medic_squad', drive: 'rescue' },
       { id: 'veh_ambulance', drive: 'move' },

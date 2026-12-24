@@ -26,7 +26,7 @@
 /** Seeds the sweep must have played before a pinned miss that was won is judged stale (the pinned set is 30 deep). */
 export const SWEEP_STALE_FROM_SEEDS = 30;
 
-/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
+/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026; jurf_nadi_3 re-read for GH-3113 on 24 Dec 2026. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
   // GH-3113 (2026-12-24, the Aid Post's admit radius 1 -> 1.5): seed 8 is now won (one more man from Jurf Nadi II); {5, 8} -> {5}, read on the dev tip 90c57af4e.
   jurf_nadi_3_clearance: [5],
