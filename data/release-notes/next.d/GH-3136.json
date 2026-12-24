@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "The minimap no longer keeps a picture of an explosion after a building is destroyed."
+  ]
+}

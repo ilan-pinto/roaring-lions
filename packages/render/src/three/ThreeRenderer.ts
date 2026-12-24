@@ -6635,7 +6635,38 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * Hides what a ground photograph must not show (units, overlays, the rain) and takes the map-wide shadow box, and returns the
+   * GH-3136: the scene's EFFECTS, the objects that live for seconds on a clock (a blast, its dust and smoke, a round in flight,
+   * an aircraft overhead, a smoke screen). ONE list, read by `hideForGroundPhoto`: the minimap's photograph is of the ground, and
+   * it is kept until something retakes it, so an effect photographed 5 ticks after a house fell stayed on the minimap for the
+   * rest of the fight. Resolved on every call: the burst and plume meshes exist only once their GLB has loaded. The marks a
+   * fight leaves (both decal pools), wrecks and rubble are NOT on it. A new effect added to the scene goes here too
+   * (`ThreeRenderer.photo-effects.test.ts` fails on any object the photograph draws that it cannot name).
+   */
+  private effectObjectsForGroundPhoto(): THREE.Object3D[] {
+    return [
+      this.particleInstancerBelow.mesh,
+      this.particleInstancerAbove.mesh,
+      this.particleInstancerBelowAdditive.mesh,
+      this.particleInstancerAboveAdditive.mesh,
+      this.tracerBatch.mesh,
+      this.shellBatch.mesh,
+      this.boltBatch.mesh,
+      this.beamBatch.mesh,
+      ...this.missileFx.meshes,
+      ...this.flipbook.meshes,
+      this.supportAircraft.group,
+      this.blastRings.group,
+      this.smokeMesh.mesh,
+      this.collapseShrouds.mesh,
+      ...this.muzzleFlashes.zoneMeshes,
+      ...this.explosionBursts.zoneMeshes,
+      ...this.collapseFlashBursts.zoneMeshes,
+      ...this.smokePlumes.zoneMeshes,
+    ];
+  }
+
+  /**
+   * Hides what a ground photograph must not show (units, overlays, the rain, every effect) and takes the map-wide shadow box, and returns the
    * function that puts every one back to what it WAS. Shared by `photographGround` (legacy, synchronous) and
    * `photographGroundNode` (async): one list of what is hidden, so the two cannot drift.
    *
@@ -6678,9 +6709,21 @@ export class ThreeRenderer implements Renderer {
     // different last-framed tick had the blades laid over around different units. The disturbance amplitude is the multiplier the
     // `disturb` debug layer already owns; it is 0 for the render, so the photograph is the foliage at rest.
     const disturbAmpWas = this.disturbU.amp.value;
+    // GH-3136: every effect, each put back to ITS OWN `visible` (a layer's debug flag, a pool's live window and a manager that has
+    // nothing to draw each leave theirs hidden for their own reasons). Nothing runs between the hide and the restore but the
+    // photograph's own render, so no manager's per-frame write lands in between.
+    const effects = this.effectObjectsForGroundPhoto();
+    const effectsWere = effects.map((o) => o.visible);
+    // The blast and muzzle lights light the ground they stand over, so a photograph taken inside a flash kept the flash. Their
+    // INTENSITY goes to 0, never their `visible`: the count of lights is part of every lit program's key, and a light switched
+    // off relinks them all (the cost GH-3100 took out of this photograph).
+    const flashLights = this.flashLights.lights;
+    const flashWere = flashLights.map((l) => l.intensity);
     const restore = (): void => {
       this.sway.time.value = swayWas;
       this.disturbU.amp.value = disturbAmpWas;
+      effects.forEach((o, k) => (o.visible = effectsWere[k] ?? o.visible));
+      flashLights.forEach((l, k) => (l.intensity = flashWere[k] ?? l.intensity));
       this.setDebugLayerVisible('overlays', overlaysWereVisible);
       overlayObjects.forEach((o, k) => (o.visible = overlayObjectsWere[k] ?? o.visible));
       this.setDebugLayerVisible('units', unitsWereVisible);
@@ -6698,6 +6741,8 @@ export class ThreeRenderer implements Renderer {
       if (this.debris !== null) this.debris.group.visible = false;
       this.garrisonFloorGroup.visible = false;
       this.tunnelXray.group.visible = false;
+      for (const o of effects) o.visible = false;
+      for (const l of flashLights) l.intensity = 0;
       this.sway.time.value = GROUND_PHOTO_SWAY_S;
       this.disturbU.amp.value = 0;
       this.fitShadowToMap();

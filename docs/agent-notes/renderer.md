@@ -974,3 +974,23 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
 - **Measured** (15 Dec 2026, M5 Pro, ANGLE Metal, 1280x720 DPR 1, `high`, 1-minute load 17-18): the 65 checkpoint's timed frames
   compiled 0 programs (before: `render#7 +2` debris, `render#151 +2` rings); the blast pools' warm is 4 programs (p60-p63 in the
   trace) and 1.6 ms of main thread at the first frame.
+
+## The minimap photograph draws no effect (GH-3136)
+
+The minimap's ground is a top-down photograph of the scene (`photographGround`, and `photographGroundNode` on a node boot), kept
+until something retakes it. A house that falls retakes it a few ticks later, with the blast still in the scene, so the flash and
+the dust stayed on the minimap (20 s and more, seen on Metal). `hideForGroundPhoto`, the one hide list both paths share, now also:
+
+- hides every EFFECT object, from one list, `effectObjectsForGroundPhoto()`: the four particle instancers, tracers, shells,
+  bolts, the beam, the missiles, both flipbook meshes, the support aircraft, the blast rings, the smoke screen, the collapse
+  shroud, and the muzzle-flash, explosion-burst, collapse-flash and smoke-plume zone meshes (resolved on each call: those exist
+  only once their GLB has loaded). Each goes back to its OWN `visible`;
+- sets every blast and muzzle light's INTENSITY to 0 and puts it back. Never `visible`: the light count is part of every lit
+  program's key, and a light switched off relinks them all (what GH-3100 took out of this photograph).
+
+Kept on purpose: both decal pools (craters, scorch, rubble, tracks), wrecks, the tunnel trail and props, the supply route and the
+garrison banners (standing state, as before). The smoke screen is out: the minimap never drew smoke of its own, and a photograph
+taken inside a screen froze it there. A new effect added to the scene goes on the list: `ThreeRenderer.photo-effects.test.ts`
+fails on any top-level object the photograph draws that it cannot name. Its limit: a unit-test scene (no units, buildings,
+backdrop or grass field), so an effect parented under one of those is not seen by it.
+
