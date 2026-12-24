@@ -369,13 +369,13 @@
     "rpg_team": {
       "file": "rpg_team.png",
       "extent": [
-        142,
+        96,
         174
       ],
       "lead": {
         "file": "lead/rpg_team.png",
         "extent": [
-          86,
+          74,
           174
         ]
       }
