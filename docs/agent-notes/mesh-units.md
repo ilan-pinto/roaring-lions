@@ -1240,6 +1240,18 @@ decodes every shipped metal-roughness picture and pins the list both ways. **The
 picture** (the vehicles' pipeline already drops theirs); that re-encodes 18 files and is an art-pipeline change, left as a
 follow-up. Until then the hot path still decodes the flat JPEG once at load before dropping it.
 
+### Measuring an upload in parts, before building it
+
+`tools/src/perf/tiled-upload-probe.ts` (with its page, `tiled-upload-probe.html`) measures what one 2048 base colour costs to
+put on the graphics card whole, as three does it, and in parts: 4, 16 or 64 tiles a frame apart, the mipmap pass on a frame
+of its own, the levels uploaded in place of `generateMipmap`, and a 1024 picture. Raw WebGL2 on a bare canvas, one step a
+frame, each frame ended by a 1-pixel `readPixels`; `--base=0,12` repeats it under a synthetic load. It refuses a run in which
+a scheme does not end with the whole upload's texture (`--break=skip` is that check's falsification). It is not the game, and
+a SwiftShader reading says nothing about a graphics card: it runs on Metal on RL Old Mac. Option 2 of GH-3146 is built only if
+its worst step, added to the game's frame, stays under 33 ms at p95. One thing the software run already shows: the scheme
+that uploads its own levels ends with lower levels up to 10 of 255 off the `generateMipmap` ones, so it would move stored
+pictures.
+
 Tests: `units/shared-textures.test.ts` (the pool and the guard), `ThreeRenderer.shared-textures.test.ts` (the two loaders),
 `tools/src/building_textures.test.ts` (the two lists, from the shipped files, by node's own hash) and
 `tools/src/building_textures_shared.test.ts` (the shipped loader and three's own parser on the real files, in node).
