@@ -124,6 +124,9 @@ export interface FigureRig {
   rise: { readonly x: number; readonly z: number; readonly yaw: number } | null;
   /** ... and where he stands, in the world, when the man is put down: his first frame back on his own feet starts there. */
   start: { readonly x: number; readonly z: number; readonly yaw: number } | null;
+  /** ... and how he stood there, bone by bone: he goes down to the man from that pose (`easeFrom`), not through the
+   *  walk, which has his rifle in his hands. */
+  ease: PoseEase | null;
   kicks: Kick[];
   /** GH-3158: a tree this figure's clips drive that does not move with him: the casualty a medic team drags. */
   readonly apart: readonly THREE.Object3D[];
@@ -135,6 +138,14 @@ export interface FigureRig {
   /** False while the figure is hidden (`concealFigures`). */
   shown: boolean;
 }
+
+/** A figure on his way from one pose to the clip that plays now. */
+export interface PoseEase {
+  t: number;
+  readonly bones: { readonly bone: THREE.Object3D; readonly fromQ: THREE.Quaternion; readonly fromP: THREE.Vector3; readonly q: THREE.Quaternion; readonly p: THREE.Vector3; put: boolean }[];
+}
+/** From his knee into the drag, and from the drag to his knee beside the man, seconds. */
+export const EASE_S = 0.35;
 
 export interface SquadRig {
   readonly squad: boolean;
@@ -239,6 +250,7 @@ export function buildSquadRig(
       goZ: 0,
       rise: null,
       start: null,
+      ease: null,
       kicks: [],
       apart,
       hideNodes,
@@ -278,9 +290,49 @@ export function keepClean(f: FigureRig): void {
  */
 export function putBackClean(rig: SquadRig): void {
   for (const f of rig.figures) {
+    if (f.ease) for (const b of f.ease.bones) {
+      if (!b.put) continue;
+      b.bone.quaternion.copy(b.q);
+      b.bone.position.copy(b.p);
+      b.put = false;
+    }
     if (!f.turned) continue;
     for (const c of f.clean) c.bone.quaternion.copy(c.q);
     f.turned = false;
+  }
+}
+
+/** Keep the pose this figure stands in. The clip he is in has him at `at` and the next one at `to`, metres in the team's
+ *  frame: his group makes up the difference, so the pose is kept as if he were at `to` already. */
+export function easeFrom(f: FigureRig, at: { readonly x: number; readonly z: number }, to: { readonly x: number; readonly z: number }): PoseEase | null {
+  if (!f.group) return null;
+  const bones: PoseEase['bones'] = [];
+  f.group.traverse((o) => {
+    if (!(o as THREE.Bone).isBone) return;
+    const fromP = o.position.clone();
+    if (o.parent === f.group) fromP.add(new THREE.Vector3(to.x - at.x, 0, to.z - at.z));
+    bones.push({ bone: o, fromQ: o.quaternion.clone(), fromP, q: new THREE.Quaternion(), p: new THREE.Vector3(), put: false });
+  });
+  return { t: 0, bones };
+}
+
+/** After the mixer, before his upper body is turned: the clip's pose, less what is left of the one he came from. */
+export function stepEase(f: FigureRig, dt: number): void {
+  const e = f.ease;
+  if (!e) return;
+  const u = Math.min(1, e.t / EASE_S);
+  e.t += dt;
+  if (u >= 1) {
+    f.ease = null;
+    return;
+  }
+  const w = u * u * (3 - 2 * u);
+  for (const b of e.bones) {
+    b.q.copy(b.bone.quaternion);
+    b.p.copy(b.bone.position);
+    b.bone.quaternion.slerpQuaternions(b.fromQ, b.q, w);
+    b.bone.position.lerpVectors(b.fromP, b.p, w);
+    b.put = true;
   }
 }
 
@@ -292,6 +344,7 @@ export function stopSquadPlayers(rig: SquadRig): void {
     f.player.fades.clear();
     f.player.currentClip = null;
     f.kicks = [];
+    f.ease = null;
   }
 }
 

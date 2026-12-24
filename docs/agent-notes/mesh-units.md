@@ -1382,6 +1382,11 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   2.4 s. The state is keyed on his going ABOARD, never on `MED_DRAGGING`: a short drag is over before they rise. Taken from more
   than half a tile off (fallen inside a building, or the sim's 5 s cap) he is in their hands at once; so he is when an order ends
   the kneel. A man who falls and is taken in one tick starts from his squad's place (`woundParent`).
+- **No medic goes from the drag to the man through the walk (`easeFrom`, `stepEase`, `units/squad-rig.ts`).** The walk has the
+  carbine in his hands: for half a second the two of them pointed theirs at each other over the casualty. The drag is the team's
+  clip and the treating each man's own, so nothing blends them; his bones are eased over 0.35 s, into the drag and out of it, and
+  the carbine stays on his back. Nor does his chest turn on its own while he goes to a casualty or drags or carries one: it
+  followed the team's aim, up to 60 degrees off the man, and snapped back.
 - **A team that drags comes round a corner at 2.6 rad/s**, not at a man's 400 degrees a second: that swung the outer medic at 6 m/s.
 - **He turns from his front to his back in one frame, when they rise.** `stepTakeHold`'s change from `reach` to `pull` is where a
   roll goes, once the figure for it is approved.

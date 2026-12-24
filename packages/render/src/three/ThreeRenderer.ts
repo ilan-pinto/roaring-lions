@@ -160,7 +160,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
+import { concealFigures, easeFrom, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
@@ -11212,8 +11212,8 @@ export class ThreeRenderer implements Renderer {
       f.heading = c.fromSim ? lagged.h : f.depth < f.lastDepth ? 'up' : f.depth > f.lastDepth ? 'down' : f.heading;
       // Steps: its own speed, or a turn in place.
       const stepM = Math.max(fs, yawRate * TURN_STEP_M_PER_RAD);
-      // One who has got to the man he takes hold of goes down to him at once, on the last of his way.
-      const there = f.taking && f.tendYaw !== null && place !== null && Math.hypot(place.x - f.follower.x, place.z - f.follower.z) <= REACHED_M;
+      // One who has got to the man he takes hold of, or has just dragged him, goes down to him at once, on the last of his way.
+      const there = f.ease !== null || f.tendYaw !== null && place !== null && Math.hypot(place.x - f.follower.x, place.z - f.follower.z) <= REACHED_M;
       const stepping = stepM > 0.15 && !there;
       let base: ClipName = c.desiredClip;
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
@@ -11239,6 +11239,7 @@ export class ThreeRenderer implements Renderer {
     }
     squad.started = true;
     entity.mixer.update(c.dt);
+    for (const f of squad.figures) stepEase(f, c.dt);
     this.applyFigureAdditives(entity, squad, c.aimYaw, c.nowS, true, i, c.dt);
   }
 
@@ -11295,7 +11296,8 @@ export class ThreeRenderer implements Renderer {
       f.lean = stepLean(f.lean, target, dt);
       f.kicks = f.kicks.filter((k) => nowS - k.at < recoilSeconds(k.kind, k.rounds));
       const figYaw = twist && f.group ? f.yaw : entity.root.rotation.y;
-      const turn = twist ? Math.max(-TWIST_MAX_RAD, Math.min(TWIST_MAX_RAD, wrapAngle((f.tendYaw ?? aimYaw) - figYaw))) : 0;
+      // A man who goes to a casualty turns to him with his whole body: his chest ahead of his legs was a snap of 60 degrees.
+      const turn = twist && f.ease === null && f.tendYaw === null && !f.taking ? Math.max(-TWIST_MAX_RAD, Math.min(TWIST_MAX_RAD, wrapAngle(aimYaw - figYaw))) : 0;
       let pitch = 0;
       let yaw = 0;
       for (const k of f.kicks) {
@@ -11621,11 +11623,14 @@ export class ThreeRenderer implements Renderer {
       const bearing = hold !== undefined ? type.rescue !== null && hold.phase === 'pull' : type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING || st.medState[i] === MED_DRAGGING);
       if (squad?.squad) {
         // Where each man knelt, before the rig takes them all: they rise from there.
-        if (hold !== undefined && bearing && !squad.asOne) for (const f of squad.figures) f.rise = this.riseFrom(f, hold);
+        const rises = hold !== undefined && bearing && !squad.asOne;
+        if (rises) for (const f of squad.figures) f.rise = this.riseFrom(f, hold);
         // Put down, they go on from where they dragged him to, not from their marching places.
         const from = squad.asOne && !bearing && entity.currentClip === RESCUE_CLIPS.medicDrag;
+        const poses = rises || from ? squad.figures.map((f) => (rises ? easeFrom(f, f.slot, DRAG_PLACES[f.index % 2]) : easeFrom(f, DRAG_PLACES[f.index % 2], f.slot))) : null;
         setDrawnAsOne(entity, squad, bearing);
         if (from) for (const f of squad.figures) f.start = this.dragPlace(f.index, wx, wy, this.meshBodyYaw[i]);
+        if (poses) for (const f of squad.figures) f.ease = poses[f.index];
       }
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
       if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i]) || (type.isWounded && hold !== undefined)) {
@@ -11677,7 +11682,9 @@ export class ThreeRenderer implements Renderer {
         if (kneelClip.scrub !== null) scrubAction(entity.actions.get(kneelClip.clip), kneelClip.scrub);
         advanceMeshClipFades(entity, dt);
         entity.mixer.update(dt);
-        if (squad) this.applyFigureAdditives(entity, squad, aimYaw, nowS, true, i, dt);
+        if (squad) for (const f of squad.figures) stepEase(f, dt);
+        // Two men with a third in their hands turn no chest off him.
+        if (squad) this.applyFigureAdditives(entity, squad, aimYaw, nowS, !squad.asOne, i, dt);
       }
       // GH-707 P2: a team that has shed men draws fewer figures (a type with figures 1 takes no
       // new path). After the mixer, so the collapsed bone trees are the last write.

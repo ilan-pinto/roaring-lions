@@ -131,7 +131,7 @@ interface Frame {
   readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number };
   /** Each medic's hips in the world, and against the casualty: along (towards his head), side (his right), how far off
    *  facing him he is drawn (radians), and his clip. */
-  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number }[];
+  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number; readonly head: readonly [number, number, number]; readonly rifle: readonly [number, number, number] }[];
 }
 
 interface Scene {
@@ -142,6 +142,8 @@ interface Scene {
   readonly facing?: number;
   readonly tweak?: (p: Privates) => void;
   readonly fallsLate?: boolean;
+  /** No enemy near: he is treated where he lies, and the scene plays from the tick that starts. */
+  readonly quiet?: boolean;
 }
 
 /** The strap at his neck and his hips in `wounded_kdf`'s own `idleWounded`, metres from its root (x forward). */
@@ -149,7 +151,7 @@ const OWN = { shoulders: 0.52, hips: -0.03 };
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
  *  3 frames a tick, and keeps the last second before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false }: Scene): Frame[] {
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false, quiet = false }: Scene): Frame[] {
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
   const types = new Map<string, number>();
   const put = (t: UnitTypeJson, side: number, x: number, y: number): number => {
@@ -158,7 +160,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
   };
   put(WOUNDED, 0, 0.5, 0.5);
   sim.debugKill(0);
-  const enemy = put(GUNNER, 1, 16.5, 5.5);
+  const enemy = put(quiet ? QUIET : GUNNER, 1, 16.5, 5.5);
   const squad = put(BLEEDER, 0, lies[0], lies[1]);
   const man = fallsLate ? sim.entityCount + 1 : sim.entityCount;
   const fall = (): void => {
@@ -232,13 +234,15 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
         const hip = bone(`${f.index === 0 ? 'med_a' : 'med_b'}_spine`).getWorldPosition(new THREE.Vector3());
         const at = f.group!.localToWorld(f.slot.clone());
         const ahead = f.group!.localToWorld(f.slot.clone().setX(f.slot.x + 1)).sub(at);
+        const head = bone(`${f.prefix}_head`).getWorldPosition(new THREE.Vector3());
+        const rifle = bone(`${f.prefix}_weapon`).getWorldPosition(new THREE.Vector3());
         const dx = at.x * 3 - m.root.position.x * 3;
         const dz = at.z * 3 - m.root.position.z * 3;
         const side = dx * s + dz * c;
         // Facing him is facing his long axis from the side he is on.
         const toX = -Math.sign(side) * s;
         const toZ = -Math.sign(side) * c;
-        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3 };
+        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3, head: [head.x * 3, head.y * 3, head.z * 3], rifle: [rifle.x * 3, rifle.y * 3, rifle.z * 3] };
       }),
     });
   };
@@ -252,10 +256,11 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
   if (fallsLate) fall(); // ... or falls now, and is taken in the same tick
   frame(1);
   let guard = 0;
-  while (sim.state.medState[medic] !== MED_DRAGGING) {
+  const from = quiet ? MED_TREATING : MED_DRAGGING;
+  while (sim.state.medState[medic] !== from) {
     if (guard++ > 400) throw new Error('no drag');
     tick();
-    if (sim.state.medState[medic] !== MED_DRAGGING) for (let k = 1; k <= FRAMES; k++) frame(k / FRAMES);
+    if (sim.state.medState[medic] !== from) for (let k = 1; k <= FRAMES; k++) frame(k / FRAMES);
   }
   const before = out.splice(0, out.length).slice(-20 * FRAMES);
   const t0 = n;
@@ -287,6 +292,15 @@ function faults(f: readonly Frame[]): string[] {
   // On the walk up nobody runs on ahead and waits there: the furthest off the team's own position is when it takes hold.
   const ahead = f.filter((x) => x.t < 0).map((x) => Math.max(...x.medics.map((m) => Math.hypot(m.x - x.at.x * 3, m.z - x.at.y * 3))));
   if (ahead.length > 0 && Math.max(...ahead) > ahead.at(-1)! + 0.15) out.add('ran on ahead of the team');
+  // Their bodies go from one pose to the next: no head and no rifle is somewhere else a frame later.
+  for (let k = 1; k < f.length; k++) f[k].medics.forEach((m, j) => {
+    const was = f[k - 1].medics[j];
+    const far = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    if (f[k].t < 0.02) return; // the walk up, and the tick he is taken in, are the squad's own business
+    if (far(m.head, was.head) > 0.12) out.add('a head jumps');
+    if (far(m.rifle, was.rifle) > 0.2) out.add('a rifle jumps');
+  });
+  if (taken.some((x) => x.medic.clip === 'drag' && x.medics.some((m) => m.twisted))) out.add('a chest is turned off the man they drag');
   if (reach.some((x) => x.t > 0.41)) out.add('still kneeling when the sim sets off');
   for (let k = 1; k < taken.length; k++) {
     // Not the frame the take-hold ends in: its last centimetres are walked at the clip's own pace.
@@ -359,7 +373,7 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     expect(Math.hypot(down[0].man.x - last.medic.x, down[0].man.y - last.medic.y)).toBeLessThan(0.1);
   });
 
-  it('put down, he is treated from both sides: each medic steps to his own, on his feet, and kneels facing him', () => {
+  it('put down, he is treated from both sides: each medic goes down on his own, facing him, and takes no rifle in hand', () => {
     // The offset a figure carries from an earlier casualty is dropped with the drag: seeded here, it must change nothing.
     const seeded = (p: Privates): void => {
       const draw = p.updateMeshUnits.bind(p);
@@ -389,9 +403,23 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
         const step = Math.hypot(f[k].medics[j].x - f[k - 1].medics[j].x, f[k].medics[j].z - f[k - 1].medics[j].z);
         expect(step).toBeLessThan(0.05); // 60 frames a second: 3 m/s at most, no jump
         expect(Math.abs(f[k].medics[j].off - f[k - 1].medics[j].off)).toBeLessThan(0.15); // and no swing
-        if (step > 0.015) expect(f[k].medics[j].clip).toBe('move');
+        expect(f[k].medics[j].clip).toBe('treat'); // never through the walk or the armed kneel: his rifle stays on his back
       }
     }
+  });
+
+  it('treated where he lies, they step to him on their feet and never go down with a rifle in hand', () => {
+    const f = play({ medic: [9.9, 5.5], ticks: 100, quiet: true }).filter((x) => x.state === MED_TREATING);
+    const clips = new Set(f.flatMap((x) => x.medics.map((m) => m.clip)));
+    expect(clips).toContain('move'); // they do have steps to take
+    expect([...clips].filter((c) => c?.startsWith('kneel'))).toEqual([]);
+    for (const m of f.at(-1)!.medics) expect(m.clip).toBe('treat');
+  });
+
+  it('with him on the stretcher no chest is turned off the way they walk', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 240 }).filter((x) => x.medic.clip === 'carry');
+    expect(f.length).toBeGreaterThan(20);
+    expect(f.some((x) => x.medics.some((m) => m.twisted))).toBe(false);
   });
 
   it('a team treating him from further off keeps its places', () => {
