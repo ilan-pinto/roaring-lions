@@ -1457,7 +1457,7 @@ compared byte for byte before it is written (`restProof`), and a file already th
   In the ragdoll a thing this long on the trunk is a body of its own on a rope (`LIMB_LEAF_M`), and so is the reel now. Stiff, it propped him up: over 48
   deaths his spine joint lay 0.46 m over the ground in 15; now 0.23 m, and the reel is 0.08 m into the ground at most, from 0.13.
 - **The Grenadiers** (GH-1572) fall on their backs, legs and head held up (boots 139 to 218 mm, heads 101 to 118, weapons 185 to 286 under
-  the ground). They let go at 1.02, 1.10 and 1.19 s, and launchers and carbine lie 84 to 139 mm from their hands. `SUPINE`: each leg comes down whole
+  the ground). They let go at 1.02, 1.17 and 1.37 s, and launchers and carbine lie 84 to 139 mm from their hands. `SUPINE`: each leg comes down whole
   at the hip, both arms, and the head. The plate on the back is a hump and one waist joint cannot put seat and head down together: a degree back at
   the waist lifts the seat 4 mm and lowers the head 6. His head was already 23 degrees back against his chest, so the neck gives 35 more and no
   further, and the waist at most 12: the seat is 23 to 48 mm up (it was 4 to 13) and the stout man's head 38, the others' down. Settling the bent
@@ -1469,21 +1469,33 @@ compared byte for byte before it is written (`restProof`), and a file already th
   goes through another (before that they stand that close, as shipped), nor through the mortar from 1 s. That takes 0.37, 0.67 and 0.61 m (`mtr_crew0`, `mtr_crew1`,
   `mtr_no3`), the most of any team; with 3 cm less each touches somebody or the mortar again. **How fast he goes there is asked too** (`goesOnS`, the way spread over 0.3 to
   1.3 s; under 1 m/s). The usual window is a share of the head's drop, and a man who falls on his back drops his head in 0.06 s: two of them were carried 0.6 m at 10 m/s,
-  and every check read only where they ended. Carbines still pass through another man on the way down, as shipped (233 triangles; now 49 at most, `mtr_crew0`'s through `mtr_no3`, 1.45 to 1.52 s).
+  and every check read only where they ended. Carbines still pass through another man on the way down, as shipped (233 triangles; now 31 at most, `mtr_crew0`'s through `mtr_no3`'s forearm, 1.51 to 1.56 s).
   What they lie over is a pack, thicker than the Grenadiers' plate, and it stays on (the lead, 23 Dec 2026). Stiff at the waist each was a bridge from pack to boots
   (seat 83 to 92 mm up, left thigh 120 to 138). So the waist bends back over the pack and the weight of the hips rocks him 4 degrees over it (`hangs`): seat 57 to 72
   (shipped 45 to 57), left thigh 61 to 79 (64 to 72), right 16 to 25 (91 to 101). Rolling him off it brings the seat down 15 mm at best and lifts an arm and a leg.
-  **When to let go** is the team's own (`letsGoS`, 1.44, 1.35 and 1.52 s). This arm swings the carbine at 6 to 9 m/s all through the usual window, and a hand that
+  **When to let go** is the team's own (`letsGoS`, 1.48, 1.40 and 1.71 s). This arm swings the carbine at 6 to 9 m/s all through the usual window, and a hand that
   opened there threw it (jolts of 3 to 5 m/s; now 0.4 to 0.6). Just after the hand has hit the ground the carbine is slow and a few centimetres up: he puts it down.
   Two things had to give for it. Nothing of him is laid flat before he lets go (the carbine hangs on his chest bone and went into the ground
   with it), and until then the carbine in his hand holds him up as his boots do. He bounces 149 to 172 mm off the ground (his own body), 254 to 273 as shipped.
   For one frame of the impact his fist, as shipped, is 50 to 60 mm off the grip: not touched, and the test asks for the LAST moment in hand.
-  **The bag comes off** (`motion/set-down.ts`): `mtr_no3`'s ammunition bag lay 256 mm under the ground (GH-2695). It slips off his back from 0.8 to 1.2 s and lies flat beside him.
+  **The bag comes off** (`motion/set-down.ts`): `mtr_no3`'s ammunition bag lay 256 mm under the ground (GH-2695). It slips off his back from 0.99 to 1.39 s and lies flat beside him.
   **The scraps** of cloth his sculpt left on the carbine (165 faces, 74 / 15 / 76) are not cut as the Rifle Squad's were, since only 20 have a copy on the man: they ride a bone
   of their own (`<man>_shreds`) with the weapon's keys, shrunk to nothing in `fall` and `wreck`. It hangs beside `<man>_weapon` and never under it: the ragdoll drops what
   the trunk carries only while that is a leaf, and with a bone below it the dead man's carbine was a stiff limb. No living clip moves, by position, at any vertex.
   A later kit must be fitted to the file from BEFORE this pass. In the shipped sculpt and not touched: the chest behind the carbine is open, a few faces of
   the carbine float over it on the body's own bones, and long threads run from the right upper arm to the chest, on the living man too.
+- **No legs in the air, and one man after another** (GH-3115; the Grenadiers and the Mortar Team, the two that fall on their backs). The bought fall
+  threw both legs up as the seat landed: boots 0.8 to 1.1 m high, over a knee of 0.5, and the men went down 0.08 s apart. Three rules, all in `fall` alone:
+  - `motion/boots-down.ts`: from the last moment a boot stands it slides along the ground to where it will lie (`bootsDownS`), and hip, knee and ankle are solved
+    between (two bones, no search). The trunk falls as bought. The knee keeps the side it stood on until the boot lies; the right leg lies a few degrees PAST straight,
+    and turned to that side on the way its knee swept 15 mm into the ground. A boot counts as standing under 15 mm; asked to be slow as well, the leg was
+    caught folded and its knee spun at up to 37 m/s.
+  - `motion/goes-later.ts` (`later`): the second and third man start 0.15 and 0.35 s after the first, by falling behind from 0.3 s and making it up while they settle.
+    The clip keeps its length. Nothing before 0.3 s moves (the ragdoll takes over at 0.2), nor the last two keys.
+  - How they lie is GH-1572's to the byte. The places of the rifles are therefore written down (`approved`), and only times were searched; `mesh_fall_boots.test.ts` holds
+    `wreck` and the first 0.3 s of `fall` to digests of that file.
+  Forward falls and the Sarim man's backward one are not touched: one boot of theirs kicks up to 0.59 to 0.72 m, over the knee, as the lead approved them. The test
+  holds each to that, by name, and asks every model with a fall for a row.
 - **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
   men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.

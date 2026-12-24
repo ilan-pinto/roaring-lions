@@ -8,7 +8,7 @@ import { flight, openFromAbove, settle, solveLift, tumble, underTurn } from './m
 
 const SARIM = new Uint8Array(readFileSync(fileURLToPath(new URL('../../../art/meshes/sarim_rifles.glb', import.meta.url))));
 const read = (): Promise<Document> => REST_IO().readBinary(SARIM);
-const free = restTracks(REST_TEAMS.sarim_rifles);
+const free = restTracks(REST_TEAMS.sarim_rifles, await read());
 const track = (doc: Document, clip: string, node: string, path: string) =>
   doc.getRoot().listAnimations().find((a) => a.getName() === clip)!.listChannels().find((c) => c.getTargetNode()?.getName() === node && c.getTargetPath() === path)!.getSampler()!;
 

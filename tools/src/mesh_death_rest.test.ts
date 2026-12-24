@@ -26,7 +26,7 @@ const DEAD = [
   { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'demo_squad.glb', men: ['demo_a', 'demo_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'inf_grenadier.glb', men: ['gre0', 'gre1', 'gre2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
-  { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 1]] },
+  { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
   { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], fronts: [], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
 ] as const;
 
@@ -636,8 +636,9 @@ for (const team of DEAD) {
   });
 }
 
-/** The bag slips off No.3's back while he is still falling: down beside him by this moment (s). It lay 256 mm under the ground (GH-2695). */
-const BAG_DOWN_S = 1.3;
+/** The bag slips off No.3's back while he is still falling: down beside him by this moment (s). It lay 256 mm under the ground (GH-2695).
+ *  0.19 s later than it was, as he is (GH-3115). */
+const BAG_DOWN_S = 1.49;
 /** Beside him: from the nearest of him, m. And flat: standing it is 0.45 m high. */
 const BAG_BESIDE_M = 0.6;
 const BAG_HIGH_M = 0.25;
