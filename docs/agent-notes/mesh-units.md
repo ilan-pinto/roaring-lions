@@ -538,7 +538,10 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   - **a tipped man goes slack on the way down and STAYS the body** (`units/go-slack.ts`), as he does where a ragdoll took him: the `wreck`
     clip is not played. Swapped for the wreck, a hand or a foot jumped 0.5 to 1.2 m in one frame (in the 17 files whose wreck is a body of
     its own, on dev too). He lands straight, on his face or his back, or, where straightening would lift him on his own legs, bent and on his
-    side: the ways are tried ahead of time at the kill, 0.1 to 0.8 ms. What is no man's (a launcher, a spoil heap) goes where the
+    side: the ways are tried ahead of time at the kill, 0.1 to 0.6 ms. His rifle hangs from his spine and not from his hands,
+    so it is let go too (`letGo`): it falls beside the nearer hand and lies flat. Everything is measured on his FLESH (`fleshOf`, from the kept
+    ground-support vertices) and not on his joints: the Charge Squad is built leaning 20 degrees on upright bones, and by its joints it lay
+    down with a head half a metre under the ground. A pack and the Digger's pick are part of a spine and go into the ground under him. What is no man's (a launcher, a spoil heap) goes where the
     `wreck` clip has it. A body dead before the first frame, and a body that is no man (dog, bike), still take the clip;
   - a topple goes away from the killer, turned towards the men's lean by as little as keeps their heads from rising
     (`withTheirLean`): straight back over his heels, a hunched man's head swung up a quarter of a metre.

@@ -54,7 +54,9 @@
  * (`beginTopple`'s own `delaySeconds`) rather than dropping in lockstep. The
  * direction is away from the killer's last known position, or straight back
  * from the entity's own facing when there is none (`toppleDirection`). Once
- * every figure has finished (`ToppleState.totalSeconds`), the swap onto the
+ * every figure has finished (`ToppleState.totalSeconds`), a man who went slack
+ * on the way down stays as he landed and is the body (GH-3170, `go-slack.ts`).
+ * For anything else -- a dog, a bike, a unit dead before its first frame -- the swap onto the
  * wreck clip -- or, for a GLB with none, the time it lies and then this
  * file's own Pixi fade (GH-3140) -- is forced to a one-frame CUT (`startWreck(d, true)`): a blend would have the
  * mixer lay the wreck's pose under a figure still frozen 90 degrees over,
@@ -150,7 +152,7 @@ import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
 import { blendFromDrawn, putDrawnPose, retakeDrawnPose, takeDrawnPose, type DrawnPose } from './drawn-pose';
 import { endShadow } from './far-shadow';
-import { foldsOf, folded, isLost, layRest, liftOut, writeFold, type Fold } from './go-slack';
+import { foldsOf, folded, isLost, layRest, letGo, liftOut, writeFold, type Fold, type Tip } from './go-slack';
 import { recordGroundSupport, supportHeight, supportPoint, type GroundSupport } from './ground-support';
 import { MESH_CLIP_FADE_SECONDS, advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
@@ -1068,6 +1070,8 @@ export function placeWreckBodies(entity: MeshUnitEntity, state: ToppleState): vo
  *  decides. */
 function startWreck(d: DyingMeshUnit, cut: boolean): void {
   const pick = pickDeathClips(d.entityId, new Set(d.entity.actions.keys()));
+  // On his way still (`goOver`): the mixer does not write a value again that has not changed, and his rifle would stay part-way over.
+  if (d.from) putDrawnPose(d.from.clip);
   applyMeshClip(d.entity, pick.wreck, { once: true, cut });
   d.wreckAction = d.entity.actions.get(pick.wreck) ?? null;
   d.from = null;
@@ -1102,12 +1106,15 @@ function beginLyingPhase(d: DyingMeshUnit): void {
 const FOLD_RISE_M = 0.06;
 const FOLD_LOOKS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8] as const;
 
+const _headAt = new THREE.Vector3();
+
 /** GH-3170: each man goes down the first way that does not lift his head, or the way that lifts it least: by the tip itself, run ahead of time. */
-function foldWithoutRising(entity: MeshUnitEntity, topple: ToppleState, ways: readonly (readonly Fold[])[]): void {
+function foldWithoutRising(entity: MeshUnitEntity, topple: ToppleState, ways: readonly (readonly Fold[])[], tip: Tip): void {
   // Everyone at once: a man who tips later goes the same way, later.
   const now: ToppleState = { ...topple, figures: topple.figures.map((f) => ({ ...f, delaySeconds: 0 })) };
   const heads = ways.map((w) => w[0]?.head ?? null);
-  const stood = heads.map((h) => h?.matrixWorld.elements[13] ?? 0);
+  const top = (h: Fold['head']): number => (h ? _headAt.copy(h.at[0]).applyMatrix4(h.bone.matrixWorld).y : 0);
+  const stood = heads.map(top);
   const best: (Fold | null)[] = ways.map((w) => w[0] ?? null);
   const least = heads.map((h) => (h ? Infinity : 0));
   for (let k = 0; least.some((l, i) => l > FOLD_RISE_M / MESH_UNITS_PER_TILE && k < ways[i].length); k++) {
@@ -1117,8 +1124,8 @@ function foldWithoutRising(entity: MeshUnitEntity, topple: ToppleState, ways: re
       applyTopple(now, share * now.seconds);
       holdOnGround(entity, now, share * now.seconds);
       heads.forEach((h, i) => {
-        h?.updateWorldMatrix(true, false);
-        if (h) rose[i] = Math.max(rose[i], h.matrixWorld.elements[13] - stood[i]);
+        h?.bone.updateWorldMatrix(true, false);
+        rose[i] = Math.max(rose[i], top(h) - stood[i]);
       });
     }
     rose.forEach((up, i) => {
@@ -1127,7 +1134,19 @@ function foldWithoutRising(entity: MeshUnitEntity, topple: ToppleState, ways: re
     // The next way starts from the pose he was killed in, limbs and all.
     applyTopple(now, 0);
   }
-  topple.folds = best;
+  // Then as they will lie: how high each of them comes to rest, which he is led to all the way down (found only as his head reached the
+  // ground, it put the whole of him up 0.15 m in his last frame), and where his hands let go of what they held.
+  now.folds = best;
+  applyTopple(now, now.seconds);
+  const landed = now.figures.map(({ bone }) => bone.getWorldPosition(_headAt).y);
+  holdOnGround(entity, now, now.seconds);
+  entity.root.updateMatrixWorld(true);
+  const lying = best.map((f, i) => {
+    const { bone } = now.figures[i];
+    return f && { ...f, rise: bone.getWorldPosition(_headAt).y - landed[i], held: letGo(entity.root, bone, tip) };
+  });
+  applyTopple(now, 0);
+  topple.folds = lying;
   applyTopple(topple, 0);
 }
 
@@ -1229,15 +1248,19 @@ function reach(man: Man, from: Pick<DrawnPose, 'p' | 'q'>, to: Pick<DrawnPose, '
   return { top, low };
 }
 
+/** How long what a man held takes to go where his fall clip has it, seconds: he has let go of it. */
+const LET_GO_SECONDS = 0.45;
+
 /** The step after the mixer's, for a body on its way to its clip (`OnTheWay`); before the mixer its clip's own pose is put back. */
 function goOver(d: DyingMeshUnit, dtSeconds: number): void {
   if (!d.from) return;
   d.from.t += dtSeconds;
   const w = fallWeight(d.from.t, d.from.seconds);
   retakeDrawnPose(d.from.clip);
-  const share = Math.min(1, d.from.t / d.from.seconds);
-  blendFromDrawn(d.from.drawn, w, share * share * (3 - 2 * share));
-  if (w >= 1) d.from = null;
+  const eased = (seconds: number): number => THREE.MathUtils.smoothstep((d.from as OnTheWay).t, 0, seconds);
+  const gun = eased(Math.max(LET_GO_SECONDS, d.from.seconds));
+  blendFromDrawn(d.from.drawn, w, eased(d.from.seconds), gun);
+  if (w >= 1 && gun >= 1) d.from = null;
 }
 
 /** How far over to the clip a fall is, `t` seconds after the kill: at a falling body's pace, from rest. */
@@ -1495,7 +1518,7 @@ export function beginMeshDeath(
   const wreck = drawn && !leavesNothing && !WRECK_KEEPS_HEADING.has(entity.typeId) ? entity.actions.get(pick.wreck) : undefined;
   if (wreck) {
     const tip = { direction: topple.direction, groundY: entity.root.position.y };
-    foldWithoutRising(entity, topple, topple.figures.map(({ bone }, i) => foldsOf(entity.root, bone, tip, entityId + i)));
+    foldWithoutRising(entity, topple, topple.figures.map(({ bone }, i) => foldsOf(entity.root, bone, tip, entityId + i)), tip);
   }
   // GH-3147: every figure already down, in a pose the "already down" test above does not know: nothing to tip, so
   // straight to the wreck, as there. A quarter turn stands a lying body on its head or its feet, and its landing spot
@@ -1588,10 +1611,11 @@ export interface MeshDeathEnv {
  *     fade (`beginFadePhase`) rather than assuming that can never happen.
  *  2. **Toppling** (D5): advances `d.t` and calls `applyTopple`, writing
  *     every live figure's pitch for this instant -- no clip is applied and
- *     the mixer is never advanced, so the pose the body died in freezes
- *     apart from the topple rotation itself. Once every figure's stagger
+ *     the mixer is never advanced. A man goes slack as he tips (GH-3170,
+ *     `writeFold`), and lies there after (`lieThere`); any other body
+ *     freezes in the pose it died in, apart from the topple rotation itself. Once every figure's stagger
  *     delay plus its own `TOPPLE_SECONDS` has elapsed
- *     (`d.t >= topple.totalSeconds`), the swap onward is a forced CUT
+ *     (`d.t >= topple.totalSeconds`), that other body's swap onward is a forced CUT
  *     (`startWreck(d, true)` for a GLB with a `wreck` clip, else
  *     `beginLyingPhase`) -- never a blend, since blending would lay the new
  *     pose under a figure still frozen 90 degrees over. The wreck pose is
