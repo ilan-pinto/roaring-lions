@@ -57,6 +57,8 @@ interface Priv {
   coldWreckTypes: Set<string>;
   uploadingWreckTypes: Map<string, THREE.Texture[]>;
   wreckHoldLeftMs: Map<number, number>;
+  /** GH-3136: what the minimap's photograph waits for. */
+  deadBuildingStanding: boolean;
   imageDecoder: ((b: Blob) => Promise<ImageBitmap>) | undefined;
   glRenderer: unknown;
   updateBuildingMeshes(): void;
@@ -448,6 +450,22 @@ describe('a ruin whose own picture is uploaded in tiles', () => {
     expect(tex.version).toBe(version + 1);
     p.stepTiledUploads();
     expect(calls.length).toBe(3);
+  });
+
+  it('GH-3136: the minimap photograph waits through the tiles, since the dead building still shows its standing model', async () => {
+    const { sim, p, built } = rig(['house']);
+    const { s } = built[0];
+    sim.structures.alive[s] = 0;
+    p.updateBuildingMeshes();
+    await flush();
+    for (let frame = 1; frame <= 16; frame++) {
+      p.stepTiledUploads();
+      p.updateBuildingMeshes();
+      expect([frame, p.deadBuildingStanding]).toEqual([frame, true]);
+    }
+    p.stepTiledUploads();
+    p.updateBuildingMeshes();
+    expect([ruined(p, s), p.deadBuildingStanding]).toEqual([true, false]);
   });
 
   it('reports what it did', async () => {

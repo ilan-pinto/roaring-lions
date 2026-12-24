@@ -1010,6 +1010,14 @@ tick, so it is still photographed. While chunks wait too, the limit is every 20 
 photograph, about tick 19, is the first thing to draw that ruin, so the ruin's texture upload lands in the photograph's frame for
 every off-screen fall, where before it waited for the camera. Read on Metal with the camera looking away before this ships.
 
+**With GH-3146's tiled upload under it (2f73b9c15), that upload is no longer in the photograph's frame** for the five ruins
+that have a picture of their own: the picture goes up in 17 steps, a frame apart, while the dead building still shows its
+standing model, and `ruinWaits()` is true all that time, so the photograph waits through the tiles as it waits through the
+cloud (`ThreeRenderer.tiled-upload.test.ts`, "the minimap photograph waits through the tiles"). The other eleven ruins draw
+with textures already on the graphics card. The Metal reading with the camera looking away is still owed. One gap, older than
+both: a building whose ruin FILE loads for longer than its cloud loses its standing model before any ruin exists, and a
+photograph taken in that gap shows bare ground until the next retake.
+
 Known limits, none of them new:
 - **A node boot (`&gpu=`, sandbox only) still photographs a blast light.** three's node lights copy `color x intensity` once a
   frame id, and the photograph is drawn in a frame whose lights were already read, so the intensity write does not reach it.
