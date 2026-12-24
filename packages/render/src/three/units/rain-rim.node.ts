@@ -8,8 +8,8 @@
  *    when the graph is built (GH-3111: rain has `uRainChroma` and lifts lightness, dusk scales each channel);
  *  - the view vector `v` of the rim, a GRAPH choice on the camera type: `(0, 0, 1)` under an orthographic camera (the game's, the
  *    legacy `isOrthographic` branch), the position's view direction under a perspective one;
- *  - the five shared uniforms, `rimUniforms(flavour)`'s own objects re-read every render (`uRimColor`, `uRimGain`, `uRimPower`,
- *    `uRainExposure`, `uRainContrast`), so the `unit-surface` debug layer and `debugSetRainRead` move every figure with one write.
+ *  - the six shared uniforms, `rimUniforms(flavour)`'s own objects re-read every render (`uRimColor`, `uRimGain`, `uRimPower`,
+ *    `uRainExposure`, `uRainContrast`, `uRainChroma`), so the `unit-surface` debug layer and `debugSetRainRead` move every figure with one write.
  *
  * Imports TYPES of the legacy file only: the maths arrives as values (`RimMaths`).
  *

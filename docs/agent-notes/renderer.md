@@ -477,8 +477,9 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   Oklab with a and b times `RAIN_KDF_CHROMA` 1.6 (`lightnessOps`, `RAIN_LIGHTNESS_GLSL` in `units/rain-rim.ts`). A colour that would pass 1
   is divided by its largest channel; a texel the curve would darken is scaled whole. `uRainChroma` is the sixth shared uniform and goes to 1
   with the others when the `unit-surface` layer is off. **Dusk keeps the per-channel lines to the byte**; both flavours share a program key,
-  safe because one renderer only builds one. Measured on the legacy renderer (`ein_qasab`, 12 textured teams, zoom 2.5): colour strength
-  on grass 1.01 of the dry green map's (was 1.22), figure pixels at dE >= 15.6 on road / water / grass 65 / 69 / 59% (were 61 / 65 / 53).
+  safe because one renderer only builds one.
+  Computed, not seen: a part with no texture (the flat gunmetal of some weapons and webbing) goes from `#BECFC7` to `#EEF9F3` in rain. Measured on the legacy renderer (`ein_qasab`, textured teams, zoom 2.5): colour strength
+  on grass 1.01 of the dry green map's (was 1.22; 10 teams), figure pixels at dE >= 15.6 on road / water / grass 65 / 69 / 59% (were 61 / 65 / 53).
   The node renderer was not photographed: `rain-rim.node.test.ts` runs BOTH program texts as numbers (`glsl-eval.test-support.ts`) and holds
   them together over 216 colours. `selectLt` once a channel made the node builder emit the treatment three times; the 0-or-1 blend does not.
 - **The KDF exposure and contrast (cheap-wet follow-up, readability; presentation only; its values and lines are the entry above's now).** `RAIN_KDF_EXPOSURE` 6 and

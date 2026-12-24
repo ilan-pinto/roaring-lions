@@ -111,8 +111,8 @@ export const RAIN_KDF_RIM_KEY = RAIN_SKY_KEY;
  *
  * **GH-3111, the lead's ruling of 24 Dec 2026, "A, light khaki": 8, 1.5 and a colour strength of 1.6.** The numbers above are of the
  * curve on each CHANNEL, which clipped red first and turned the olive uniform mustard. The curve now runs on lightness and the colour
- * is put back by `RAIN_KDF_CHROMA` (`rain-rim.ts`, `lightnessOps`). Measured on 12 textured teams, legacy, zoom 2.5: colour strength on
- * grass 1.01 of the dry green map's (it was 1.22), figure pixels at dE >= 15.6 on road / water / grass 65 / 69 / 59% (61 / 65 / 53).
+ * is put back by `RAIN_KDF_CHROMA` (`rain-rim.ts`, `lightnessOps`). Measured on the textured teams, legacy, zoom 2.5: colour strength on
+ * grass 1.01 of the dry green map's (it was 1.22; 10 teams), figure pixels at dE >= 15.6 on road / water / grass 65 / 69 / 59% (61 / 65 / 53).
  */
 export const RAIN_KDF_EXPOSURE = 8;
 export const RAIN_KDF_CONTRAST = 1.5;
