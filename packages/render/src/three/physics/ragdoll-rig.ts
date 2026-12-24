@@ -295,6 +295,58 @@ export function drawnFigureRoots(root: THREE.Object3D): THREE.Bone[] {
   return liveFigureRoots(root).filter((b) => Math.abs(b.matrixWorld.determinant()) > 1e-12);
 }
 
+/** A bone is in metres when everything above it, and its own scale, come to 1, to within this. Every link bone of the 25 sound
+ *  files reads 0.999988 to 1.000032 in every clip they ship (rotations through a float32); the civilians' read 0.01. */
+const UNIT_SLACK = 1e-3;
+
+/**
+ * GH-3108: everything that stops the rig above from carrying the figures `root` draws WHOLE, a line a fault; empty when it can.
+ * Three things every soldier's rig has, and the rig takes for granted:
+ *
+ * - **Bones in metres.** A capsule is fitted in its bone's own frame and its limits (`MIN_RADIUS_M`, `LIMB_LEAF_M`) are metres
+ *   THERE. Under a node scaled 0.01 a civilian's bones are in centimetres: her 17 bodies were 1.5 mm thick and the physics threw
+ *   them tens of metres (GH-3106). A scale on a bone itself, or on one above it, does the same.
+ * - **A body.** A figure root with no link bone under it gives none: the incident holds nothing and the figure never falls.
+ * - **One trunk.** The figure's root bone is never a body. When it IS the trunk (the bodies hang from it side by side), the
+ *   limbs fall as unjoined pieces and whatever is bound to the root stays in the air.
+ *
+ * Read off the nodes as they stand: no clip is sampled and nothing is moved. The unit is a bone's world scale over `root`'s
+ * own, the very number `inWorld` multiplies a capsule by, so the size the unit is drawn at does not enter it.
+ */
+export function rigFaults(root: THREE.Object3D): string[] {
+  root.updateMatrixWorld(true);
+  const mine = new THREE.Vector3();
+  const above = new THREE.Vector3();
+  root.matrixWorld.decompose(_p, _q, mine);
+  const out: string[] = [];
+  const unitOf = (o: THREE.Object3D): number => {
+    o.matrixWorld.decompose(_p, _q, above);
+    const unit = [above.x / mine.x, above.y / mine.y, above.z / mine.z];
+    return unit.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) || b !== b ? b : a));
+  };
+  const off = (unit: number): boolean => !(Math.abs(unit - 1) <= UNIT_SLACK);
+  for (const froot of drawnFigureRoots(root)) {
+    const links = figureLinks(froot);
+    const over = unitOf(froot.parent ?? root);
+    if (off(over)) {
+      out.push(`${froot.name}: bones in units of ${Number(over.toPrecision(3))} m, not metres (a scaled node above them)`);
+    } else {
+      // The first bone that is off says it: every bone under it is off with it.
+      const bad = links.find((l) => off(unitOf(l.bone)));
+      if (bad) out.push(`${froot.name}: bone ${bad.bone.name} in units of ${Number(unitOf(bad.bone).toPrecision(3))} m, not metres (it, or a bone above it, is scaled)`);
+    }
+    const trunks = links.filter((l) => l.parent < 0).length;
+    if (links.length === 0) out.push(`${froot.name}: no body (no bone under the figure's root has a bone of its own)`);
+    else if (trunks !== 1) out.push(`${froot.name}: ${trunks} unjoined bodies (the figure's root bone is its trunk, and a root is never a body)`);
+  }
+  return out;
+}
+
+/** The first of `rigFaults`, or null: can the rig carry what `root` draws. */
+export function rigFault(root: THREE.Object3D): string | null {
+  return rigFaults(root)[0] ?? null;
+}
+
 /** The names of the figures the entity draws now, as one string. */
 const figuresDrawn = (entity: MeshUnitEntity): string => drawnFigureRoots(entity.root).map((b) => b.name).join(' ');
 
@@ -496,6 +548,18 @@ export function captureScreenPose(root: THREE.Object3D): ScreenPose {
     rootP: root.position.clone(),
     rootYaw: root.rotation.y,
   };
+}
+
+/** GH-3108: puts every bone, and the root, back as `captureScreenPose` found them. */
+export function restoreScreenPose(screen: ScreenPose, root: THREE.Object3D): void {
+  screen.bones.forEach((b, i) => {
+    b.position.copy(screen.p[i]);
+    b.quaternion.copy(screen.q[i]);
+    b.scale.copy(screen.s[i]);
+  });
+  root.position.copy(screen.rootP);
+  root.rotation.y = screen.rootYaw;
+  root.updateMatrixWorld(true);
 }
 
 /** Blends every bone from the screen's pose (weight 0) to its current local transform (weight 1). Display only. */

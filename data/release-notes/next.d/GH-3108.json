@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A destroyed Chadaf Recon Robot or Armed Motorcycle now leaves its wreck on High and Medium graphics, instead of standing where it was."
+  ]
+}

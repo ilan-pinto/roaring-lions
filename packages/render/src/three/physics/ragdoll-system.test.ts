@@ -9,13 +9,18 @@ import { RagdollSystem, type RagdollDeath } from './ragdoll-system';
 
 const ENV = { groundAt: (): number => 0, boxesNear: () => [] };
 
-/** An entity with `n` live figure roots: a parentless bone with a bone of its own riding on it (`liveFigureRoots`). */
+/**
+ * An entity with `n` live figure roots: a parentless bone with a bone of its own riding on it (`liveFigureRoots`). Each is a
+ * figure the rig can carry (GH-3108, `rigFault`): one trunk under the root, with a bone of its own.
+ */
 function entityWith(n: number): MeshUnitEntity {
   const root = new THREE.Group();
   for (let k = 0; k < n; k++) {
     const b = new THREE.Bone();
     b.name = `fig${k}`;
-    b.add(new THREE.Bone());
+    const trunk = new THREE.Bone();
+    trunk.add(new THREE.Bone());
+    b.add(trunk);
     root.add(b);
   }
   return { root } as unknown as MeshUnitEntity;
