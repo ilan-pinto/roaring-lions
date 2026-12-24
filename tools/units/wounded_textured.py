@@ -40,11 +40,14 @@ OUT_DIR = os.path.join(REPO, "art", "meshes")
 
 #: team id -> the figure it is made from. `team`/`prefix`: a team GLB under art/meshes and a figure in it.
 #: `arm`     the row of `arm_parts.py`'s tables his arms are built from
+#: `dirs`    his arms' own (upper, fore) directions, where `UPPER_DIR, FORE_DIR` do not suit. The Sarim man's elbow
+#:           lies open (his upper arm straight out, the forearm forward): folded as tight as the KDF man's, the
+#:           sleeve with no kit beside it read as a bent rod.
 #: `drape`   the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
 #: `tex`     bake width to ship (default 1024): the Sarim atlas at 1024 reads 229 px/m, under the 305 floor
 SOURCES = {
     "wounded_kdf": {"team": "inf_squad", "prefix": "f1", "arm": "inf_squad"},
-    "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "arm": "sarim_rifles", "drape": "keffiyeh", "tex": 1536},
+    "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "arm": "sarim_rifles", "dirs": ((-0.20, 0.98), (0.99, 0.10)), "drape": "keffiyeh", "tex": 1536},
 }
 #: What is not the man: carried gear, and the arms his source figure only wears to surrender.
 DROPPED = ("weapon", "sling", "surrender_arms")
@@ -165,10 +168,11 @@ def _mend(joints, meshes, prefix, spec):
             _regroup(ob, [v for v in own if (ob.matrix_world @ v.co).z < line], f"{prefix}_spine")
 
 
-def _solve(joints, arm):
+def _solve(joints, arm, dirs):
     """Joint -> matrix taking the standing rest pose to the prone rest pose, and the posed joint positions.
     His own arms stay on the chest's matrix (they are cut off unbent); `arm` is the row their replacement is built
-    from, and its lengths set the elbow and the wrist."""
+    from, and its lengths set the elbow and the wrist. `dirs` is (upper, fore), each (forward, out)."""
+    upper_dir, fore_dir = dirs
     shoulder_z = 0.5 * (joints["upperarm_L"].z + joints["upperarm_R"].z)
     # standing (x forward, z up) -> prone (head toward +x, face down)
     lay = Matrix.Rotation(math.radians(90.0), 4, "Y")
@@ -188,11 +192,11 @@ def _solve(joints, arm):
         sh = joints[f"upperarm_{side}"]
         upper, fore_len = ARM.upper_m(arm), ARM.forearm_m(arm)
         psh = prone @ sh
-        dir1 = Vector((UPPER_DIR[0], sgn * UPPER_DIR[1], 0.0)).normalized()
+        dir1 = Vector((upper_dir[0], sgn * upper_dir[1], 0.0)).normalized()
         e = psh + dir1 * math.sqrt(max(upper * upper - (psh.z - ELBOW_Z) ** 2, 1e-4))
         e.z = ELBOW_Z
         e = psh + (e - psh).normalized() * upper
-        dir2 = Vector((FORE_DIR[0], sgn * FORE_DIR[1], 0.0)).normalized()
+        dir2 = Vector((fore_dir[0], sgn * fore_dir[1], 0.0)).normalized()
         w = e + dir2 * math.sqrt(max(fore_len * fore_len - (e.z - WRIST_Z) ** 2, 1e-4))
         w.z = WRIST_Z
         along = (w - e).normalized()
@@ -545,7 +549,7 @@ def build(team_id, out_path, tex, tris_target):
     prefix = spec["prefix"]
     arm, joints, meshes = _load_source(spec["team"], prefix)
     _mend(joints, meshes, prefix, spec)
-    M, posed = _solve(joints, spec["arm"])
+    M, posed = _solve(joints, spec["arm"], spec.get("dirs", (UPPER_DIR, FORE_DIR)))
     baked = []
     for role, ob in meshes:
         _squash(ob, prefix, joints["spine"].x)

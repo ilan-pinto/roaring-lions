@@ -2,7 +2,7 @@
   "unit": "wounded_sarim",
   "variant": "team",
   "source": "assets/meshes/wounded_sarim.glb",
-  "source_sha256": "216607dab1c00a1662227feef45b77e942ef0b102f9a581ac6dddcf35895efdd",
+  "source_sha256": "03f27d0f73b1b5bd10f4c260d98246fa274a86bd02e936a96d90f7173c584156",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -13,8 +13,8 @@
   "ndc_box": [
     0.06,
     0.94,
-    0.3772,
-    0.6228
+    0.4013,
+    0.5987
   ],
   "materials": {
     "baked": 5,
