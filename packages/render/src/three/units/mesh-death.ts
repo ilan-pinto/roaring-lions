@@ -343,8 +343,8 @@ export interface DyingMeshUnit {
   phase: MeshDeathPhase;
   wreckAction: THREE.AnimationAction | null;
   readonly fallAction: THREE.AnimationAction | null;
-  /** GH-3170: a fall that starts from the pose the man was drawn in; null once it has left it, and for one that does not. */
-  from: FallFrom | null;
+  /** GH-3170: into a fall from the pose the man was drawn in; else null. */
+  from: OnTheWay | null;
   topple: ToppleState | null;
   readonly killer: KillerRef | null;
   /** GH-3140: the body is lying when it fades (it came through `lying`), so the fade does not lower it: the sink was
@@ -353,14 +353,14 @@ export interface DyingMeshUnit {
   lies: boolean;
 }
 
-/** GH-3170: see `fallFromDrawn`. */
-export interface FallFrom {
+/** GH-3170: a body on its way from a pose it was drawn in to its clip. */
+export interface OnTheWay {
   readonly drawn: DrawnPose;
-  /** The bones as the mixer last left them: it writes a bone only when its value changed, so they are put back before it runs. */
+  /** The bones as the clip last had them: the mixer writes a bone only when its value changed, so they are put back before it runs. */
   readonly clip: DrawnPose;
-  /** The clip's time at the kill, and how long the pose takes to go over to it, seconds. */
-  readonly at: number;
+  /** How long it takes, and how long it has been going, seconds. */
   readonly seconds: number;
+  t: number;
 }
 
 /** Design D5 -- one live figure root and the frame it topples in. */
@@ -702,7 +702,9 @@ export function beginTopple(
     };
   });
   const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
-  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId)
+  // GH-3170: nor where man and corpse are one skeleton (a file that ships a fall): `layWhereHeFell` lays each man, and the one other thing
+  // there is the Mortar Team's tube, which stands where it stood.
+  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId) || entity.actions.has('fall')
     ? 0
     : Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
   return {
@@ -1001,8 +1003,9 @@ function layWhereHeFell(entity: MeshUnitEntity, fell: ReadonlyMap<THREE.Bone, Re
   entity.root.updateMatrixWorld(true);
   for (const [root, was] of fell) {
     const now = lie(root);
-    if (!was || !now || root.scale.x <= LIVE_SCALE) continue;
     const parent = root.parent ?? entity.root;
+    // A man the squad had lost hangs from a group of no size, and has no place.
+    if (!was || !now || root.scale.x <= LIVE_SCALE || parent.matrixWorld.determinant() === 0) continue;
     const up = UP.clone().applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
     const turn = new THREE.Quaternion().setFromAxisAngle(up, was.yaw - now.yaw);
     const hips = parent.worldToLocal(now.hips).applyQuaternion(turn);
@@ -1080,6 +1083,7 @@ function startWreck(d: DyingMeshUnit, cut: boolean): void {
   const pick = pickDeathClips(d.entityId, new Set(d.entity.actions.keys()));
   applyMeshClip(d.entity, pick.wreck, { once: true, cut });
   d.wreckAction = d.entity.actions.get(pick.wreck) ?? null;
+  d.from = null;
   d.phase = 'settling';
   d.t = 0;
 }
@@ -1110,22 +1114,25 @@ const FALL_SAMPLE_SECONDS = 0.1;
 /** Where along the way over to the clip a man is looked at, as shares of its time. */
 const FALL_LOOKS = [0.35, 0.6, 0.85] as const;
 
-type Poses = Pick<DrawnPose, 'p' | 'q'>;
+/** A pose of a fall clip, and how high each man's head and lowest bone are in it, by his root's place in the list; filled as asked. */
+interface ClipPose extends Pick<DrawnPose, 'p' | 'q'> {
+  readonly reach: Map<number, { readonly top: number; readonly low: number }>;
+}
 
 /** A fall clip's poses every `FALL_SAMPLE_SECONDS`, bone for bone as `takeDrawnPose` lists them. Read once a clip, at the first kill
  *  that plays it: a kill after that reads numbers and poses nothing. */
-const fallPoses = new WeakMap<THREE.AnimationClip, readonly Poses[]>();
+const fallPoses = new WeakMap<THREE.AnimationClip, readonly ClipPose[]>();
 
-function posesOf(entity: MeshUnitEntity, action: THREE.AnimationAction): readonly Poses[] {
+function posesOf(entity: MeshUnitEntity, action: THREE.AnimationAction): readonly ClipPose[] {
   const clip = action.getClip();
   const known = fallPoses.get(clip);
   if (known) return known;
-  const out: Poses[] = [];
+  const out: ClipPose[] = [];
   const last = Math.floor(clip.duration / FALL_SAMPLE_SECONDS);
   for (let k = 0; k <= last; k++) {
     action.time = k * FALL_SAMPLE_SECONDS;
     entity.mixer.update(0);
-    out.push(takeDrawnPose(entity.root));
+    out.push({ ...takeDrawnPose(entity.root), reach: new Map() });
   }
   fallPoses.set(clip, out);
   return out;
@@ -1166,7 +1173,7 @@ const _from = new THREE.Quaternion();
 const _places: { p: THREE.Vector3; q: THREE.Quaternion }[] = [];
 
 /** How high a man's head (his highest bone, where the rig has none) and his lowest bone are, `w` of the way from one pose to another, in his root's parent space. */
-function reach(man: Man, from: Poses, to: Poses, w: number): { top: number; low: number } {
+function reach(man: Man, from: Pick<DrawnPose, 'p' | 'q'>, to: Pick<DrawnPose, 'p' | 'q'>, w: number): { top: number; low: number } {
   let top = -Infinity;
   let low = Infinity;
   man.bones.forEach((i, k) => {
@@ -1186,6 +1193,16 @@ function reach(man: Man, from: Poses, to: Poses, w: number): { top: number; low:
   return { top, low };
 }
 
+/** The step after the mixer's, for a body on its way to its clip (`OnTheWay`); before the mixer its clip's own pose is put back. */
+function goOver(d: DyingMeshUnit, dtSeconds: number): void {
+  if (!d.from) return;
+  d.from.t += dtSeconds;
+  const w = fallWeight(d.from.t, d.from.seconds);
+  retakeDrawnPose(d.from.clip);
+  blendFromDrawn(d.from.drawn, w);
+  if (w >= 1) d.from = null;
+}
+
 /** How far over to the clip a fall is, `t` seconds after the kill: at a falling body's pace, from rest. */
 function fallWeight(t: number, seconds: number): number {
   return Math.min(1, (t / seconds) ** 2);
@@ -1200,27 +1217,35 @@ function fallWeight(t: number, seconds: number): number {
  * under the ground: halfway from a hunch to a man leaning back is a man upright, so a hunched one is taken to a moment when he is
  * already well down. Null where no moment does all that (`FALL_BY_M`): he is tipped over as he is, like the files that ship no fall.
  */
-function fallFromDrawn(entity: MeshUnitEntity, action: THREE.AnimationAction, drawn: DrawnPose): FallFrom | null {
+function fallFromDrawn(entity: MeshUnitEntity, action: THREE.AnimationAction, drawn: DrawnPose): { at: number; from: OnTheWay } | null {
   const poses = posesOf(entity, action);
   const men = menOf(drawn);
   const was = men.map((man) => reach(man, drawn, drawn, 0));
-  // A quick look first, by each pose alone, so that few ways over have to be worked out.
-  const inClip = poses.map((pose) => men.map((man) => reach(man, pose, pose, 0)));
+  const inClip = poses.map((pose) =>
+    men.map((man) => {
+      let at = pose.reach.get(man.bones[0]);
+      if (!at) pose.reach.set(man.bones[0], (at = reach(man, pose, pose, 0)));
+      return at;
+    })
+  );
   let first = poses.length - 1;
   while (first > 0 && was.every((w, m) => inClip[first - 1][m].top <= w.top + FALL_LEVEL_M)) first--;
   let at = first;
   let seconds = 0;
   let least = Infinity;
   for (let k = first; k < poses.length && least > FALL_LEVEL_M; k++) {
-    const drop = Math.max(0, ...was.map((w, m) => w.top - inClip[k][m].top));
-    const time = Math.max(MESH_CLIP_FADE_SECONDS, Math.sqrt((2 * drop) / GRAVITY_M_S2));
+    // As long as a dropped stone takes to where the clip has him by THEN: it goes on falling while the pose goes over to it.
+    const dropTo = (end: number): number => Math.sqrt((2 * Math.max(0, ...was.map((w, m) => w.top - inClip[end][m].top))) / GRAVITY_M_S2);
+    let end = k;
+    while (end < poses.length - 1 && (end - k) * FALL_SAMPLE_SECONDS < dropTo(end)) end++;
+    const time = Math.max(MESH_CLIP_FADE_SECONDS, dropTo(end));
     let worst = 0;
     for (const share of FALL_LOOKS) {
       const then = Math.min(poses.length - 1, k + Math.round((share * time) / FALL_SAMPLE_SECONDS));
-      men.forEach((man, m) => {
-        const { top, low } = reach(man, drawn, poses[then], fallWeight(share * time, time));
+      for (let m = 0; m < men.length && worst <= FALL_BY_M; m++) {
+        const { top, low } = reach(men[m], drawn, poses[then], fallWeight(share * time, time));
         worst = Math.max(worst, top - was[m].top, Math.min(was[m].low, inClip[then][m].low) - low);
-      });
+      }
     }
     if (worst < least) {
       at = k;
@@ -1231,7 +1256,7 @@ function fallFromDrawn(entity: MeshUnitEntity, action: THREE.AnimationAction, dr
   if (least > FALL_BY_M) return null;
   action.time = at * FALL_SAMPLE_SECONDS;
   entity.mixer.update(0);
-  return { drawn, clip: takeDrawnPose(entity.root), at: action.time, seconds };
+  return { at: action.time, from: { drawn, clip: takeDrawnPose(entity.root), seconds, t: 0 } };
 }
 
 /** A man's head by the rigs' naming (`tools/units/rig.py`), or his neck where the rig has no head bone. */
@@ -1339,7 +1364,7 @@ export function beginMeshDeath(
     baseWorldY: entity.root.position.y,
     swaps: [] as readonly MeshFadeSwap[],
     wreckAction: null as THREE.AnimationAction | null,
-    from: null as FallFrom | null,
+    from: null as OnTheWay | null,
     topple: null as ToppleState | null,
     killer,
     lies: false,
@@ -1349,9 +1374,9 @@ export function beginMeshDeath(
   if (available.has(pick.fall)) {
     applyMeshClip(entity, pick.fall, { once: true, cut: drawn !== null });
     const fallAction = entity.actions.get(pick.fall) ?? null;
-    const from = drawn && fallAction ? fallFromDrawn(entity, fallAction, drawn) : null;
-    if (from) blendFromDrawn(from.drawn, 0);
-    if (from || !drawn) return { ...base, phase: 'falling', t: from?.at ?? 0, fallAction, from };
+    const entered = drawn && fallAction ? fallFromDrawn(entity, fallAction, drawn) : null;
+    if (entered) blendFromDrawn(entered.from.drawn, 0);
+    if (entered || !drawn) return { ...base, phase: 'falling', t: entered?.at ?? 0, fallAction, from: entered?.from ?? null };
   }
   // GH-3170: every other death is a body as it was drawn: the men of a squad are in the file's own pose here, on their feet.
   if (drawn) putDrawnPose(drawn);
@@ -1428,7 +1453,7 @@ export function beginMeshDeath(
   if (leavesNothing) applyMeshClip(entity, 'idle');
   // GH-3147: every toppling body is kept on the ground; only one with no wreck to leave straightens as it goes.
   const away = toppleDirection(entity, killer);
-  const topple = beginTopple(entity, drawn && !leavesNothing ? withTheirLean(entity, away) : away, true, leavesNothing);
+  const topple = beginTopple(entity, drawn && !leavesNothing && !WRECK_KEEPS_HEADING.has(entity.typeId) ? withTheirLean(entity, away) : away, true, leavesNothing);
   // GH-3147: every figure already down, in a pose the "already down" test above does not know: nothing to tip, so
   // straight to the wreck, as there. A quarter turn stands a lying body on its head or its feet, and its landing spot
   // (where its wreck is put) would be a body's length from where it lies. Of the shipped files this is the wounded man
@@ -1666,12 +1691,7 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     d.entity.mixer.update(dtSeconds);
     reassertHiddenFigures(d.entity.squad);
     d.t += dtSeconds;
-    if (d.from) {
-      const w = fallWeight(d.t - d.from.at, d.from.seconds);
-      retakeDrawnPose(d.from.clip);
-      blendFromDrawn(d.from.drawn, w);
-      if (w >= 1) d.from = null;
-    }
+    goOver(d, dtSeconds);
     if (!d.fallAction || !d.fallAction.paused) return 'fading';
     // D4: the body is already lying in its final pose -- no fade, no sink.
     if (d.entity.actions.has('wreck')) startWreck(d, false);
@@ -1717,8 +1737,11 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     // The swap is always a cut: a blend would have the mixer lay the wreck
     // pose under a figure still pitched 90 deg (spec 3.3).
     if (d.entity.actions.has('wreck')) {
-      d.entity.root.updateMatrixWorld(true);
-      const fell = new Map(topple.figures.map((f) => [f.bone, lie(f.bone)]));
+      // GH-3170: a cut, as for every other file. Tried and dropped: a quarter of a second's roll into the corpse's pose. A man who came down
+      // on his face turns right over in it, and his head swung up a metre, or his legs went under the ground.
+      const oneSkeleton = d.entity.actions.has('fall');
+      if (oneSkeleton) d.entity.root.updateMatrixWorld(true);
+      const fell = oneSkeleton ? new Map(topple.figures.map((f) => [f.bone, lie(f.bone)])) : null;
       startWreck(d, true);
       // GH-3135: and the wreck is evaluated in this same call. The cut stops the living clip, and three puts a
       // stopped action's bones back in their BIND pose at once: every living root AND every corpse root at scale 1,
@@ -1732,7 +1755,7 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
       reassertHiddenFigures(d.entity.squad);
       yawCorpseRoots(d.entity, topple);
       placeWreckBodies(d.entity, topple);
-      layWhereHeFell(d.entity, fell);
+      if (fell) layWhereHeFell(d.entity, fell);
     } else beginLyingPhase(d);
     return 'fading';
   }

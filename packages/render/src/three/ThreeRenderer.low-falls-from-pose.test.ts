@@ -136,12 +136,32 @@ interface Fall {
   readonly ragdoll: boolean;
   /** How many wrecks the renderer kept. */
   readonly wrecks: number;
+  /** Bones of the kept body whose place is not a number. */
+  readonly nowhere: string[];
+  /** Which way the thing that is no man's (the Mortar Team's tube) points, at the kill and at the end; empty where there is none. */
+  readonly prop: number[][];
+}
+
+/** Two of a prop's axes in the world, and its place: nine numbers, which is all of it but its size. */
+function propOf(root: THREE.Object3D): number[] {
+  const e = root.getObjectByName('prop')?.matrixWorld.elements;
+  return e ? [0, 1, 2, 4, 5, 6, 12, 13, 14].map((i) => e[i]) : [];
+}
+
+interface Way {
+  readonly quality?: RenderQuality;
+  /** Men still up; every man of the file unless said. */
+  readonly up?: number;
+  /** Killed as an odd id, which takes the file's other fall, and turned to face another way. */
+  readonly odd?: boolean;
 }
 
 /** One death, drawn: each man's head in the frame before the kill, then in every frame until he lies there. */
-function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, quality: RenderQuality = QUALITY_PRESETS.low): Fall {
+function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, { quality = QUALITY_PRESETS.low, up, odd }: Way = {}): Fall {
   const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 4 });
-  const ti = sim.addUnitType(kind === 'carrying' ? { ...SQUAD, rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 } } : SQUAD);
+  const squad: UnitTypeJson = up === undefined ? SQUAD : { ...SQUAD, hull: { ...SQUAD.hull, figures: 3 } };
+  const ti = sim.addUnitType(kind === 'carrying' ? { ...SQUAD, rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 } } : squad);
+  if (odd) sim.spawn(ti, 0, fx.from(2.5), fx.from(2.5));
   const victim = sim.spawn(ti, 0, fx.from(10.5), fx.from(10.5));
   const killer = sim.spawn(ti, 1, fx.from(10.5 + 4 * Math.cos(bearing)), fx.from(10.5 + 4 * Math.sin(bearing)));
   const r = new ThreeRenderer(sim, makeOpts(quality));
@@ -156,6 +176,9 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, quality: RenderQ
   r.frame(1, 16);
   if (kind === 'walking') sim.queueCommand({ kind: 'move', ids: [victim], x: fx.from(16.5), y: fx.from(14.5) });
   const st = sim.state;
+  if (odd) st.facing[victim] = fx.from(0.3);
+  if (up !== undefined) st.figuresUp[victim] = up;
+  let prop: number[] = [];
   let root: THREE.Object3D | undefined;
   let before: number[] = [];
   const after: { ms: number; h: number[]; low: number; spots: number[][] }[] = [];
@@ -174,6 +197,7 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, quality: RenderQ
       root = p.meshUnitEntities.get(victim)!.root;
       root.updateMatrixWorld(true);
       before = heads(root);
+      prop = propOf(root);
       sim.debugKill(victim);
     }
     // The two never shoot: the killer is there for the side the push comes from.
@@ -193,8 +217,14 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, quality: RenderQ
   }
   const ragdoll = root !== undefined && p.ragdollRoots.has(root);
   const wrecks = p.meshWrecks.length;
+  const nowhere: string[] = [];
+  root?.updateMatrixWorld(true);
+  root?.traverse((o) => {
+    if ((o as THREE.Bone).isBone && !o.matrixWorld.elements.every(Number.isFinite)) nowhere.push(o.name);
+  });
+  const end = root && prop.length > 0 ? propOf(root) : [];
   r.dispose();
-  return { before, after, ragdoll, wrecks };
+  return { before, after, ragdoll, wrecks, nowhere, prop: [prop, end] };
 }
 
 /** His head, over where it was. A kneeling man who stood up was 0.45 m, a man at his missile 0.85. Worst read 0.11, a mortar man
@@ -210,6 +240,9 @@ const SHIFT_M = 0.3;
  *  whose clip has him stagger. */
 const STARTED_MS = 1100;
 const SITTING_M = 0.8;
+/** And no faster than a dropped stone, but for the end of a tip: the top of a toppling body lands faster. Worst read 0.24, the Charge Squad's man
+ *  behind his charge, as before. Timed to where a clip had him at the kill, and not to where it had got to, a Grenadier was 0.64 ahead of the stone. */
+const PAST_FREE_FALL_M = 0.27;
 
 const templateOf = async (team: string): Promise<MeshUnitTemplate> =>
   buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${team}.glb`)), 'kdf', `${team}.glb`);
@@ -221,7 +254,7 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
     for (const kind of KINDS) {
       if (kind === 'carrying' && team !== 'inf_medic_squad') continue;
       for (const bearing of KINDS.indexOf(kind) < 4 ? [0.3, 0.3 + Math.PI] : [0.3]) {
-        const { before, after, ragdoll, wrecks } = fall(t, kind, bearing);
+        const { before, after, ragdoll, wrecks } = fall(t, kind, bearing, { odd: bearing > 1 });
         const how = `${kind}, killed from ${bearing.toFixed(1)}`;
         expect(ragdoll, how).toBe(false);
         expect(wrecks, `${how}: his wreck`).toBe(1);
@@ -234,6 +267,7 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
           const who = `${how}, man ${i}: his head,`;
           expect.soft(Math.max(...after.map((f) => f.h[i])) - h0, `${who} m above where it was`).toBeLessThan(RISE_M);
           expect.soft(Math.abs(after[0].h[i] - h0), `${who} m from where it was, one frame on`).toBeLessThan(FIRST_FRAME_M);
+          expect.soft(Math.max(...after.map((f) => h0 - f.h[i] - 4.905 * (f.ms / 1000) ** 2)), `${who} m ahead of a dropped stone`).toBeLessThan(PAST_FREE_FALL_M);
           if (h0 > SITTING_M) expect.soft(after.find((f) => f.h[i] < h0 - 0.1)?.ms ?? Infinity, `${who} ms until it is 0.1 m down`).toBeLessThan(STARTED_MS);
           men++;
         });
@@ -250,9 +284,28 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
     expect(downBy('kneeling')).toBeLessThan(900);
   });
 
+  it('a squad down to one man falls as he was, and the men it had lost stay where a number can say', async () => {
+    // Every file with a fall of its own: the man and his corpse are one skeleton there, and the corpse is moved to where he landed.
+    for (const team of ['inf_squad', 'inf_grenadier', 'sarim_rifles', 'yahalom_squad', 'demo_squad']) {
+      const { before, after, wrecks, nowhere } = fall(await templateOf(team), 'kneeling', 0.3, { up: 1 });
+      expect(before.length, `${team}: men drawn`).toBe(1);
+      expect(wrecks, `${team}: his wreck`).toBe(1);
+      expect(Math.max(...after.map((f) => f.h[0])) - before[0], `${team}: his head, m above where it was`).toBeLessThan(RISE_M);
+      expect(nowhere, `${team}: bones that are nowhere`).toEqual([]);
+    }
+  }, 120_000);
+
+  it("the Mortar Team's tube stands where it stood while its men are tipped over", async () => {
+    for (const bearing of [0.3, 1.6]) {
+      const [was, is] = fall(await templateOf('mortar_team'), 'kneeling', bearing).prop;
+      expect(was.length).toBe(9);
+      is.forEach((x, i) => expect(x, `killed from ${bearing}, number ${i}`).toBeCloseTo(was[i], 2));
+    }
+  });
+
   it('the same on High where no ragdoll takes him', async () => {
     // Rapier is never loaded in this file, which is what `high` has past its limit of moving bodies: the clip death.
-    const { before, after, ragdoll } = fall(await templateOf('inf_medic_squad'), 'kneeling', 0.3, QUALITY_PRESETS.high);
+    const { before, after, ragdoll } = fall(await templateOf('inf_medic_squad'), 'kneeling', 0.3, { quality: QUALITY_PRESETS.high });
     expect(ragdoll).toBe(false);
     before.forEach((h0, i) => expect(Math.max(...after.map((f) => f.h[i])) - h0).toBeLessThan(RISE_M));
   });

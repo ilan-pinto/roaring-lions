@@ -531,9 +531,11 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   (`mesh-clip.ts`'s `scaleSignature`).
   **A body starts from the pose it was DRAWN in (GH-3170).** Stopping a squad's own clips puts its bones back on their feet, so
   `ThreeRenderer` takes the pose first (`units/drawn-pose.ts`) and hands it to `beginMeshDeath`. On `low`, and past the ragdoll limit:
-  - a `fall` clip is entered where it has nobody higher than he was, and the pose goes over to it at a falling body's pace;
+  - a `fall` clip is entered where it has nobody higher than he was, and the pose goes over to it at a falling body's pace, timed to where the clip has got to BY THEN
+    (timed to where it was at the kill, a Grenadier fell faster than a stone);
   - a man on one knee, pinned or bent low has no such moment (halfway from a hunch to a man leaning back is a man upright): he is
-    tipped over as he is, and his corpse, one skeleton with him in those files, is laid where and how he landed (`layWhereHeFell`);
+    tipped over as he is, and his corpse, one skeleton with him in those files, is laid with his hips where they landed and his head the same way
+    (`layWhereHeFell`). His arms and legs go to the corpse's own pose in one cut, as in every other file: a roll into it swung a head up a metre;
   - a topple goes away from the killer, turned towards the men's lean by as little as keeps their heads from rising
     (`withTheirLean`): straight back over his heels, a hunched man's head swung up a quarter of a metre.
   `ThreeRenderer.low-falls-from-pose.test.ts` reads every team in eleven states: head up 0.85 m at worst before, 0.11 now.
