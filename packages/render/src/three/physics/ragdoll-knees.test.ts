@@ -60,17 +60,18 @@ function die(f: SkinnedFile, clip: Death['clip'], k: number): { name: string; de
 }
 
 describe('a dead man\'s knees (GH-3154)', () => {
-  // The worst of 1,896 deaths, by what the worst knee read on 24 Dec: before, and now.
+  // The worst of 1,896 deaths pushed at 0.5 m/s, by what the worst knee read on 24 Dec with the old stops.
   for (const [file, clip, k, was] of [
-    ['charge_squad.glb', 'idle', 9, 'was 80 forwards'],
-    ['inf_medic_squad.glb', 'idle', 0, 'was 80 forwards'],
-    ['recon_zikit.glb', 'idle', 4, 'was 80 forwards'],
+    ['charge_squad.glb', 'idle', 6, 'was 80 forwards'],
+    ['manpad_team.glb', 'idle', 17, 'was 80 forwards'],
+    ['inf_medic_squad.glb', 'idle', 15, 'was 80 forwards'],
     ['militia_cell.glb', 'kneel', 4, 'was folded to 206'],
-    ['inf_medic_squad.glb', 'kneel', 7, 'was folded to 204'],
-    ['rpg_team.glb', 'kneel', 4, 'was folded to 201'],
+    ['sarim_rifles.glb', 'kneel', 3, 'was folded to 206'],
+    ['inf_medic_squad.glb', 'kneel', 4, 'was folded to 204'],
   ] as const) it(`${file}, ${clip}, death ${k} (${was})`, () => {
     const knees = die(files.find((f) => f.file === file)!, clip, k);
-    expect(knees.length).toBeGreaterThanOrEqual(4);
+    // The MANPAD Team stands one man, the others two or more.
+    expect(knees.length).toBeGreaterThanOrEqual(file === 'manpad_team.glb' ? 2 : 4);
     for (const { name, deg } of knees) {
       expect.soft(deg, `${name}, degrees`).toBeGreaterThan(STRAIGHT);
       expect.soft(deg, `${name}, degrees`).toBeLessThan(FOLDED);
