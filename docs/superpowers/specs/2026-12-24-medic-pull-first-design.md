@@ -142,6 +142,11 @@ No new mark, bar or bubble. The unit blurb changes to say he pulls men out first
 | D8 | A player's `rescue` order | drags too; no "treat in place" order | the same |
 | D9 | Do it at all, given that it saves no one extra | yes: the lead asked for the order of care, and the measured cost is small | yes, with D2 at 2 tiles |
 
+**Ruled 24 Dec 2026, after the drag film: "Yes, walk up" (GH-3158).** D2 is changed: a medic who means to drag takes
+hold only beside the man (`DRAG_HOLD_REACH_SQ`, 0.35 tile), after walking up for at most 5 s; a man on a tile he cannot
+stand on is taken from the 2-tile reach. There is no drag-line slide. Pickups with no drag keep their reach. The
+measurements of the built rule are on GH-3158; the table in section 7 is the prototype's, with the 8-tile search.
+
 ## 7. What was measured
 
 **Method.** A throwaway prototype of the rule in `sim.ts` (never committed), against `dev` `a7046a608`. Missions: every
