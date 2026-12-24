@@ -30,8 +30,8 @@ Cost of the worst step, ms on top of a frame without a step:
 - **sRGB is what makes it dear:** the same picture as linear RGBA8 costs about 4 ms whole (its 11 ms at p95 is single slow
   frames in runs of only three). Probably the browser converts sRGB on the CPU; not checked.
 - **One bitmap is enough.** Sixteen separate bitmaps are not faster, and uploading the mipmap levels by hand is not either.
-- **Against GH-3100's 28 to 39 ms:** the whole upload reads 24 to 28 here, so 10 to 30% lower. That note read the same upload inside the
-  running game, from a CPU profile, with other work beside it. The page stands for the game roughly, not exactly: allow a tile the same margin.
+- **Against GH-3100:** it read 28 to 30 ms for this same picture (`house_wreck.glb`; the 31 to 39 ms was `wall_wreck.glb`), and the whole
+  upload reads 24 to 28 here, a little lower. That note read it inside the running game, from a CPU profile, with other work beside it. The page stands for the game roughly, not exactly: allow a tile the same margin.
 - Under 33 ms holds for a tile as long as the game's own frame is under about 30 ms. It does not rescue a frame that is already too slow.
 
 Limits: one Mac, a bare page without the game, one texture. With no load the GPU idles at 338 MHz, yet the costs match the loaded ones.
