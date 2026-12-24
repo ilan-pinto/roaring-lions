@@ -1,7 +1,7 @@
 // How much memory does the game use, and does leaving a mission give it back?
 // (GH-469.)
 //
-//   pnpm build && pnpm perf:memory                     # report: menu, board, 3 missions, leaves, on the production bundle
+//   pnpm build && pnpm perf:memory                     # report: menu, board, 4 missions, leaves, on the production bundle
 //   pnpm build && pnpm perf:memory -- --gate           # and judge it against memory-budgets.ts (what CI's `memory` job runs)
 //   pnpm perf:memory -- --missions=a,b --play-s=60 --out=/tmp/mem.json
 //   pnpm perf:memory -- --sandbox=rujm_sawda,wadi_tarfan --play-s=30   # a map no mission plays on (GH-913 L7)
@@ -378,7 +378,7 @@ async function main(): Promise<number> {
         const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
         const problem = lateProblem(late);
         if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
-        console.log(`[${TAG}] ${id}, late: ${late.vehicles.length} vehicle type(s) in view, ${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`);
+        console.log(`[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`);
         readings.push(await read(`late ${id}`, page, cdp, browserCdp, t0));
       }
       // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the

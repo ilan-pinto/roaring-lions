@@ -1,9 +1,9 @@
 // GH-3173: the mission as it is LATE, for `pnpm perf:memory`.
 //
 // The walk plays two minutes with nobody giving orders, so no building falls and most vehicles never arrive. A player's mission
-// gets heavier than that: each vehicle type uploads its pictures when it is first drawn, each building type its full art when it
+// gets heavier than that: each vehicle and infantry type uploads its pictures when it is first drawn, each building type its full art when it
 // is first hit or looked at from close by, and its ruin's own pictures when the first one falls. This script makes all of it
-// happen, one of each, in the page: every vehicle type the mission loaded stands in view, then for every building type on the
+// happen, one of each, in the page: every unit type the mission loaded stands in view, then for every building type on the
 // map the camera goes to one of them, close, and it falls. What the card holds after that is the most the mission can ask for.
 //
 // It uses the sim's own dev hooks (`spawn`, `debugDestroyStructure`), so the mission is spent afterwards: read it last.
@@ -11,6 +11,9 @@
 export interface LateReport {
   /** Vehicle types put in view: every one the mission loaded that it can field. Empty for a mission on foot. */
   vehicles: string[];
+  /** Infantry types put in view, the same way. Left out, one that never walked into the camera was not counted: 16 MiB on
+   *  `mina_sahil_1_buildup`, there in one run and not in the next. */
+  infantry: string[];
   /** Building types of which one stood and then fell in view. */
   fell: string[];
   /** Ruins drawn, by type. */
@@ -36,14 +39,26 @@ export const LATE_SCRIPT = `(async () => {
   };
   const vehicles = [];
   const cx = r.camera.x, cy = r.camera.y;
+  const on = (v, n) => Math.round(Math.min(n - 1.5, Math.max(1.5, v)) * F);
+  const put = (k, x, y) => sim.spawn(k, 0, on(x, sim.width), on(y, sim.height));
   for (const id of r.vehicleMeshTemplates.keys()) {
     const k = sim.unitTypes.findIndex((u) => u.id === id);
     if (k < 0) continue;
     const i = vehicles.push(id) - 1;
-    sim.spawn(k, 0, Math.round((cx - 5 + 2 * (i % 6)) * F), Math.round((cy + 2 * Math.floor(i / 6)) * F));
+    put(k, cx - 5 + 2 * (i % 6), cy + 2 * Math.floor(i / 6));
+  }
+  // A type drawn as one of several figures (the civilians) picks by entity id, so that many in a row show each of them.
+  const infantry = [];
+  let men = 0;
+  for (const [id, variants] of r.meshUnitTemplates) {
+    const k = sim.unitTypes.findIndex((u) => u.id === id);
+    if (k < 0) continue;
+    infantry.push(id);
+    for (let v = 0; v < variants.length; v++, men++) put(k, cx - 5 + 2 * (men % 6), cy - 2 - 1.5 * Math.floor(men / 6));
   }
   for (let i = 0; i < 6; i++) { L.step(1, { paint: false }); await draw(1); }
   for (const id of vehicles) await onCard(id, r.vehicleMeshTemplates.get(id));
+  for (const id of infantry) for (const t of r.meshUnitTemplates.get(id)) await onCard(id, t);
   const wrecksReady = await L.wrecksReady();
   const st = sim.structures, one = new Map();
   for (let s = 0; s < sim.structureCount; s++) { const id = sim.structureTypes[st.typeIdx[s]].id; if (st.alive[s] === 1 && !one.has(id)) one.set(id, s); }
@@ -65,11 +80,12 @@ export const LATE_SCRIPT = `(async () => {
   }
   r.camera.zoom = zoom; r.camera.x = cx; r.camera.y = cy;
   await draw(1);
-  return { vehicles, fell, ruins, missing, wrecksReady };
+  return { vehicles, infantry, fell, ruins, missing, wrecksReady };
 })()`;
 
 /** Why a report is not the late mission, or null. A script that placed nothing would read exactly like a mission that needs nothing. */
 export function lateProblem(r: LateReport): string | null {
+  if (r.vehicles.length + r.infantry.length === 0) return 'no unit type was put in view';
   if (r.fell.length === 0) return 'no building fell';
   if (r.ruins.length === 0) return 'no ruin was drawn';
   if (!r.wrecksReady) return 'a ruin failed to load';
