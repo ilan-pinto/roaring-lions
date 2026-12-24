@@ -6,7 +6,7 @@
  * dashboard reads the telemetry one.
  *
  * Each read is seeded at its read cap, so its pin is its worst case: more rows than every LIMIT a route reads under (the
- * accounts and feedback lists' 500, field health's `HEALTH_ROW_CAP` of each type, the feedback timeline's 300, the admin
+ * accounts and feedback lists' 500, `READ_MAX` events of each type, the feedback timeline's 300, the admin
  * find's `FIND_MAX` and journal's `JOURNAL_PAGE`), with the admin's game session on its first request of the day. The two
  * admin writes retry on a lost CAS (`CAS_TRIES`), so they run with 0 to 3 of their batches lost: `race` runs on the raw
  * database before each batch while fewer than `fails` have been lost, and `calm` before every later one (both the
@@ -15,7 +15,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { sessionCookieHeader } from './auth';
 import { metered, newMeter, type Meter } from './test-d1-meter';
-import { HEALTH_ROW_CAP } from './field-health';
+import { READ_MAX } from './recent-events';
 import { handleStats } from './stats';
 import { accountHarness } from './account/test-kit';
 import { addMember, gameCookie, NOW, PASSWORD } from './admin/kit';
@@ -125,7 +125,7 @@ export async function statsWorld(o: { race: readonly string[]; calm?: readonly s
     const ev = tel.prepare("INSERT INTO events (type, player, session, tester, build, mission, t, received_at, dev, payload) VALUES (?, ?, ?, 'dana', '0.122.0', ?, ?, ?, 0, ?)");
     const at = NOW - DAY;
     for (const type of ['client_error', 'perf_sample', 'boot']) {
-      for (let i = 0; i < HEALTH_ROW_CAP + 1; i++) ev.run(type, PLAYER, SESSION, null, at, at, '{}');
+      for (let i = 0; i < READ_MAX + 1; i++) ev.run(type, PLAYER, SESSION, null, at, at, '{}');
     }
     // The session's own timeline (the feedback detail's), past its cap.
     for (let i = 0; i < TIMELINE_CAP + 10; i++) ev.run('heartbeat', PLAYER, SESSION, 'beit_sahwan_breach', at + i, at + i, JSON.stringify({ tick: i }));
