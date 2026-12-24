@@ -54,6 +54,9 @@ interface Timing {
   /** The weapon's CENTRE goes in a straight line from the hold to the rest, not its bone: a long tube turned about
    *  its bone's origin would swing its middle round a longer way. */
   readonly aboutCentre?: true;
+  /** The weapon's centre bows this far off its straight way down, metres in the man's frame, most at half way;
+   *  its turn then runs on `turn` (above 1: the turn comes later). */
+  readonly bow?: { readonly ahead: number; readonly up: number; readonly right: number; readonly turn?: number };
   /** The head's forward pitch while laying, degrees; `LAY_HEAD_DEG` when absent. */
   readonly layHead?: number;
   /** When a man with nothing to lay starts his arms, s; `FREE_ARMS_FROM_S` when absent. */
@@ -76,9 +79,11 @@ const TIMING: Readonly<Record<string, Timing>> = {
   // his arms down by his sides before they go up, or they sweep through the gunner's hips.
   manpad_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12, aboutCentre: true,
     rest: { ahead: 0.45, yaw: 25, right: 0.12 }, flare: { drop: 80, inDeg: -10, fwd: 170 } },
-  recoilless_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12, rest: { ahead: 0.36, yaw: 25, right: 0.04, pitch: 36 }, aboutCentre: true,
+  recoilless_team: { go: 0, down: 1.35, off: 1.37, up: 1.58, ramp: 0.12, rest: { ahead: 0.36, yaw: 25, right: 0.04, pitch: 36 }, aboutCentre: true,
     // the loader waits for the gun to be down before his arms go out, or a hand meets the gunner
-    freeArms: 0.9 },
+    freeArms: 0.9,
+    // straight down, the gun passes through his chest: it bows forward and out to his left, round him
+    bow: { ahead: 0.12, up: 0, right: -0.18 } },
   // A stand team carries nothing to lay: only `up` is read.
   mortar_crew: { go: 0, down: 1.0, off: 1.0, up: 1.3 },
 };
@@ -573,7 +578,7 @@ export function applySurrender(doc: Document, id: string): string[] {
   const weaponAt = (i: number, t: number): Xf => {
     const { w0, rest } = holds[i]!;
     const u = weaponShare(t);
-    const way = blend(w0, rest, u);
+    const way = blend(w0, rest, timing.bow?.turn === undefined ? u : u ** timing.bow.turn);
     if (!timing.aboutCentre) return way;
     // where the weapon's middle sits in its own bone's frame
     const pts = men[i].weaponPts.map((v) => v.p);
@@ -581,7 +586,11 @@ export function applySurrender(doc: Document, id: string): string[] {
     const own = apply(invert(rig.restWorld.get(men[i].weapon!)!), mid);
     const from = apply(w0, own);
     const to = apply(rest, own);
-    const at = add(from, scale(sub(to, from), u));
+    let at = add(from, scale(sub(to, from), u));
+    if (timing.bow) {
+      const frame = frameOf(rig, huddle, men[i].root);
+      at = add(at, scale(qrot(frame, [timing.bow.ahead, timing.bow.up, timing.bow.right]), Math.sin(Math.PI * u)));
+    }
     return { ...way, t: sub(at, qrot(way.r, scale(own, way.s))) };
   };
 

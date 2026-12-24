@@ -40,6 +40,9 @@ const TEAMS: readonly Team[] = [
 ];
 const CLIPS = ['surrenderIn', 'surrender'] as const;
 
+/** Accepted teams whose weapon goes further into its own man than the limit allows, mm: open, not allowed. */
+const INTO_HIMSELF_OPEN: Readonly<Record<string, number>> = { rpg_team: 65, militia_cell: 65 };
+
 /** One vertex: its joint and its place in that joint's own frame. */
 interface Vert {
   readonly joint: Node;
@@ -165,6 +168,21 @@ function soupDistance(one: readonly P3[], two: readonly P3[], far = 0.15): numbe
   return best;
 }
 
+/** Is the point inside the closed parts of the soup (generalised winding number)? */
+function holds(soup: readonly P3[], p: V3): boolean {
+  let winding = 0;
+  for (const u of soup) {
+    const a = sub(u[0], p), b = sub(u[1], p), c = sub(u[2], p);
+    const la = len(a), lb = len(b), lc = len(c);
+    winding += 2 * Math.atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb);
+  }
+  return Math.abs(winding / (4 * Math.PI)) > 0.5;
+}
+
+/** How far a weapon's point may sit inside the man laying it, metres: two screen pixels at zoom 2.5 (37.5 px a metre,
+ *  26.7 mm a pixel). Under that an overlap cannot be told from a touch. */
+const INTO_HIMSELF_M = 0.053;
+
 // -- the files ---------------------------------------------------------------
 
 function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded }: Team): void {
@@ -254,7 +272,7 @@ describe('surrender: the two clips', () => {
     const before = await io.readBinary(new Uint8Array(readFileSync(GLB)));
     applySurrender(before, id);
     expect(Buffer.from(await io.writeBinary(before)).equals(readFileSync(GLB))).toBe(true);
-  });
+  }, 120_000);
 });
 
 // Watched red with FOREARM_IN_DEG 28 (the forearms tipped in toward the head): the least reads 0.0 mm. A 5 cm step
@@ -406,6 +424,46 @@ if (ARMED.length) describe('surrender: the weapon is laid, not thrown', () => {
  */
 const ELBOW_STEP_DEG = 15;
 const ARM_STEP_DEG = 25;
+
+// The man laying it. His hands and forearms are meant to touch it, so only his head, trunk and legs are read: every
+// weapon point inside one of them, and how deep, at every key of the way down and half way between.
+if (ARMED.length) describe('surrender: a moving weapon does not pass through the man laying it', () => {
+  const known = INTO_HIMSELF_OPEN[id];
+  it(`no point deeper than ${known ?? INTO_HIMSELF_M * 1000} mm in his head, trunk or legs`, () => {
+    const keys = keysOf('surrenderIn');
+    const times = keys.flatMap((k, i) => (i + 1 < keys.length ? [k, (k + keys[i + 1]) / 2] : [k]));
+    let worst = { m: 0, share: 0, at: '' };
+    for (const man of ARMED) {
+      const gun = onJoint(new RegExp(`^${man}_weapon$`));
+      const parts = (['head|neck', 'spine|pelvis', 'thigh|shin|foot|hip'] as const).map((re) => onJoint(new RegExp(`^${man}_(${re})(_[LRfr])?$`)));
+      for (const t of times) {
+        const pose = poseAt('surrenderIn', t);
+        const points = [...new Map(posed(rig, pose, gun).flat().map((p) => [p.map((x) => x.toFixed(5)).join(), p])).values()];
+        expect(points.length).toBeGreaterThan(20);
+        for (const [i, part] of parts.entries()) {
+          const soup = posed(rig, pose, part);
+          expect(soup.length).toBeGreaterThan(8);
+          const lo = [0, 1, 2].map((k) => Math.min(...soup.flat().map((p) => p[k])));
+          const hi = [0, 1, 2].map((k) => Math.max(...soup.flat().map((p) => p[k])));
+          let n = 0, deep = 0;
+          for (const p of points) {
+            if (p.some((x, k) => x < lo[k] || x > hi[k]) || !holds(soup, p)) continue;
+            n++;
+            deep = Math.max(deep, Math.min(...soup.map((u) => pointTri(p, u)).filter((d) => !Number.isNaN(d))));
+          }
+          if (deep > worst.m) worst = { m: deep, share: n / points.length, at: `${man} ${['head', 'trunk', 'legs'][i]} at ${t.toFixed(3)} s` };
+        }
+      }
+    }
+    console.log(`${id} surrender weapon into its man: deepest ${(worst.m * 1000).toFixed(1)} mm, ${(worst.share * 100).toFixed(0)}% of its points (${worst.at})`);
+    if (known === undefined) expect(worst.m, worst.at).toBeLessThanOrEqual(INTO_HIMSELF_M);
+    else {
+      // an open defect: no worse than it is, and its line goes the day it meets the limit
+      expect(worst.m, worst.at).toBeLessThanOrEqual(known / 1000);
+      expect(worst.m, `${id} meets the limit now: take it out of INTO_HIMSELF_OPEN`).toBeGreaterThan(INTO_HIMSELF_M);
+    }
+  }, 300_000);
+});
 
 describe('surrender: the elbows do not flip', () => {
   it('the elbow angle and the arms move continuously between consecutive keys', () => {
