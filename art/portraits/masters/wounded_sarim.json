@@ -2,7 +2,7 @@
   "unit": "wounded_sarim",
   "variant": "team",
   "source": "assets/meshes/wounded_sarim.glb",
-  "source_sha256": "d1922b0331b5fea04a59c1e8a391ddf637fa546be0e57740c7013ffc452c04e0",
+  "source_sha256": "6323b91f82fbe3a98e5aa1fac541c7c89b4d619607c7fee00685ea1ae1692d44",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

@@ -34,6 +34,9 @@ import {
 } from './mesh_gait';
 import { GAIT_CRAWL_ONLY } from './meshes/gait-pass';
 import { TEXTURED_INFANTRY_TYPES } from '../../packages/render/src/three/units/textured-infantry';
+import { albedoStats, rasterize } from './art-inspector/measure';
+import { decodeImage } from './art-inspector/pixels';
+import type { Surface } from './art-inspector/read-glb';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const MESHES = `${REPO}art/meshes/`;
@@ -58,6 +61,46 @@ function woundedUnits(): UnitJson[] {
   return out;
 }
 
+/** A GLB's one base-colour picture, decoded. */
+function baseColour(glb: ReturnType<typeof readGlb>): ReturnType<typeof decodeImage> {
+  const picture = glb.json.images![0];
+  const view = glb.json.bufferViews![picture.bufferView!];
+  const from = view.byteOffset ?? 0;
+  return decodeImage(glb.bin.subarray(from, from + view.byteLength), picture.mimeType ?? 'image/jpeg');
+}
+
+/**
+ * The art audit's brightness number (mean linear luminance of the covered texels, its own two functions) for ONE
+ * man: the triangles whose heaviest joint starts with `prefix`, without the weapon, the sling or the upgrade kit.
+ */
+function manBrightness(file: string, prefix: string): number {
+  const glb = readGlb(`${MESHES}${file}`);
+  const names = (glb.json.nodes ?? []).map((n) => n.name ?? '');
+  const surfaces: Surface[] = [];
+  let image: ReturnType<typeof decodeImage> | undefined;
+  for (const node of glb.json.nodes ?? []) {
+    const role = (node.name ?? '').split('.')[0];
+    if (node.mesh === undefined || node.skin === undefined || role === 'weapon' || role === 'sling' || role.startsWith('kit_')) continue;
+    const skin = glb.json.skins![node.skin];
+    for (const prim of glb.json.meshes![node.mesh].primitives) {
+      const uv = readAccessor(glb, prim.attributes.TEXCOORD_0).data;
+      const joints = readAccessor(glb, prim.attributes.JOINTS_0).data;
+      const weights = readAccessor(glb, prim.attributes.WEIGHTS_0).data;
+      const index = readAccessor(glb, prim.indices!).data;
+      const lead = (v: number): string => {
+        let best = 0;
+        for (let k = 1; k < 4; k++) if (weights[v * 4 + k] > weights[v * 4 + best]) best = k;
+        return names[skin.joints[joints[v * 4 + best]]];
+      };
+      const mine: number[] = [];
+      for (let i = 0; i < index.length; i += 3) if (lead(index[i]).startsWith(prefix)) mine.push(index[i], index[i + 1], index[i + 2]);
+      surfaces.push({ uv: Float32Array.from(uv), idx: Uint32Array.from(mine), nrm: new Float32Array((uv.length / 2) * 3) } as unknown as Surface);
+      image ??= baseColour(glb);
+    }
+  }
+  return albedoStats(rasterize(image!, surfaces))!.meanLuma;
+}
+
 const WOUNDED = woundedUnits();
 const CLIPS = [RESCUE_CLIPS.woundedIdle, RESCUE_CLIPS.woundedIdleFallback, RESCUE_CLIPS.woundedMove, 'wreck'];
 
@@ -66,6 +109,19 @@ describe('the wounded pair: which types, and the exemption that names them', () 
     expect(WOUNDED.map((u) => u.id).sort()).toEqual(['wounded_kdf', 'wounded_sarim']);
     expect(Object.keys(GAIT_CRAWL_ONLY).sort()).toEqual(WOUNDED.map((u) => u.id).sort());
     for (const u of WOUNDED) expect(RIGGED_UNIT_MESHES[u.id]?.files, `${u.id}: catalogue`).toEqual([`${u.id}.glb`]);
+  });
+});
+
+describe('wounded_sarim: a named exception to the art audit\'s brightness band', () => {
+  // The band is 0.069 to 0.176 mean linear luminance. He reads 0.224 because he is the living `sar0` man without the
+  // dark rifle, and that man reads 0.224 by the same method (the living team reads 0.145 with its rifles). The
+  // factory manager's ruling, GH-2998: he matches the man beside him.
+  it('is exactly as bright as the living man he is made from', () => {
+    const wounded = manBrightness('wounded_sarim.glb', 'w0_');
+    const living = manBrightness('sarim_rifles.glb', 'sar0_');
+    expect(Math.abs(wounded - living), `wounded ${wounded.toFixed(3)}, living ${living.toFixed(3)}`).toBeLessThan(0.005);
+    // Demotion: when the living man comes inside the band, delete this exception.
+    expect(living, 'the living man is over the band, which is the only reason for the exception').toBeGreaterThan(0.176);
   });
 });
 
