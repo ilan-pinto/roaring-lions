@@ -44,7 +44,7 @@ describe('the soil over a tunnel (GH-3098)', () => {
 
   it('bakes no edge: every texel on the border of the strip is exactly the ground\'s own light, uncracked', () => {
     for (let r = 0; r < 6; r++) {
-      const { width: w, height: h, light, crack } = bakeSoil(r, L, along, 2.1, PER);
+      const { width: w, height: h, light, crack } = bakeSoil(r, L, along, 2.6, PER);
       for (let j = 0; j < h; j++) for (const i of [0, w - 1]) expect([light[j * w + i], crack[j * w + i]]).toEqual([1, 0]);
       for (let i = 0; i < w; i++) for (const j of [0, h - 1]) expect([light[j * w + i], crack[j * w + i]]).toEqual([1, 0]);
     }
@@ -69,11 +69,11 @@ describe('the soil over a tunnel (GH-3098)', () => {
   });
 
   it('more relief darkens it, two routes differ, and the light stays inside what the texture can hold', () => {
-    const dusk = bakeSoil(0, L, along, 2.1, PER);
+    const dusk = bakeSoil(0, L, along, 2.6, PER);
     const mean = (b: typeof day): number => b.light.reduce((a, v) => a + v, 0) / b.light.length;
     expect(mean(dusk)).toBeLessThan(mean(day));
     expect(Array.from(bakeSoil(1, L, along, 1.65, PER).light)).not.toEqual(Array.from(day.light));
-    for (const v of day.light) {
+    for (const v of [...day.light, ...dusk.light]) {
       expect(v).toBeGreaterThanOrEqual(0.2);
       expect(v).toBeLessThan(1.46);
     }

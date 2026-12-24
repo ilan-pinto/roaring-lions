@@ -329,7 +329,7 @@
  *                 the discovery beam. A flag, not a `visible` write alone,
  *                 because `update` rewrites the dots' and the beam's
  *                 visibility every frame. Returns 5, the meshes it governs.
- *                 No `layerChecks` entry: no gated scenario has a tunnel.
+ *                 No `layerChecks` entry. `quiet`, `vehicle` and `fogged` do draw found routes, so their baselines hold this look.
  *                 `tools/src/perf/tunnel-xray-captures.ts` exercises it.
  *
  * ONE MORE FOR THE HELD-BUILDING BANNER (lead ruling 2026-10-14), the
