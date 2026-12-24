@@ -667,8 +667,8 @@ export const DRAG_MAX_TICKS = 400;
 /** GH-3158 (the lead, 24 Dec 2026, "Yes, walk up"): a medic who means to drag takes hold only this close to the man,
  *  not at the 2-tile treat reach. Squared tiles, Q16.16: 0.35 tile, about 1 m. */
 export const DRAG_HOLD_REACH_SQ = 8028;
-/** ... and he walks up for no longer than this (5 s; the 2 tiles take about 2 s), then takes hold from where he is, so
- *  a man he cannot get beside is never left. */
+/** ... walking straight at him, over open ground only (`canWalkUp`), for no longer than this (5 s; the 2 tiles take
+ *  about 2 s). Otherwise he takes hold from where he is, so a man he cannot get beside is never left. */
 export const DRAG_WALK_UP_TICKS = 100;
 /** GH-3158: having taken hold, the medic kneels at the man's shoulders this long (0.4 s) before he rises and drags.
  *  The man is aboard from the first tick, so he does not bleed. */

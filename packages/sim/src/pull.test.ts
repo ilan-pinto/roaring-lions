@@ -169,6 +169,48 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect(h.walked).toBeLessThan(3);
   });
 
+  it('does not walk round a wall to get beside him: he takes hold from where he is, and the man never bleeds on the way', () => {
+    // A wall at x = 8 between them, open at its south end: the way to the man leads back out of the 2 tiles.
+    const s = scene({ medicAt: [7.5, 5.5], shape: (sim) => { for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true); } });
+    const h = takeHold(s);
+    expect(h.state).toBe(MED_DRAGGING);
+    expect(h.walked).toBeLessThan(3);
+  });
+
+  it('walks straight at him, not by the flow field, which would go round a ridge and out of reach', () => {
+    const s = scene({ medicAt: [7.5, 5.5], shape: (sim) => { for (let y = 0; y <= 8; y++) sim.setElevation(8, y, 9); } });
+    let widest = gap(s);
+    for (let k = 0; k < 300 && aboard(s.sim, s.man) < 0; k++) {
+      s.run(1);
+      if (aboard(s.sim, s.man) < 0) widest = Math.max(widest, gap(s));
+    }
+    expect(aboard(s.sim, s.man)).toBe(s.medic);
+    expect(widest).toBeLessThanOrEqual(2);
+  });
+
+  it('a sweeping medic drags to the tile he chose, not on to the sweep`s contact', () => {
+    const s = scene({ medicAt: [9.5, 5.8] });
+    const own = s.sim as unknown as Record<'attackMove' | 'sweepOrder' | 'moving', Uint8Array> &
+      Record<'goalX' | 'goalY' | 'lastSeenX' | 'lastSeenY', Int32Array> & { lastSeenValid: Uint8Array };
+    // A second enemy, out of everyone's sight, that side 0 remembers: what a sweep walks to.
+    const far = s.sim.spawn(s.sim.addUnitType({ ...QUIET, id: 'pl_far' }), 1, fx.from(18.5), fx.from(10.5));
+    const remember = (): void => {
+      own.lastSeenValid[far] = 1;
+      own.lastSeenX[far] = fx.from(18.5);
+      own.lastSeenY[far] = fx.from(10.5);
+    };
+    // An arrived sweep within arm's reach of him, with nothing to sweep on to until he has hold of the man.
+    own.attackMove[s.medic] = 1;
+    own.sweepOrder[s.medic] = 1;
+    for (let k = 0; k < 5 && aboard(s.sim, s.man) < 0; k++) s.run(1);
+    expect(aboard(s.sim, s.man)).toBe(s.medic);
+    const goal = [own.goalX[s.medic], own.goalY[s.medic]];
+    s.run(DRAG_KNEEL_TICKS, remember);
+    expect([own.goalX[s.medic], own.goalY[s.medic]]).toEqual(goal);
+    throughDrag(s, remember);
+    expect(s.sim.state.posX[s.medic]).toBeLessThan(fx.from(9.5));
+  });
+
   it('walks up for 5 s at most, then takes hold from where he is', () => {
     const slow: UnitTypeJson = { ...MEDIC, id: 'pl_slow', mobility: { speed_tiles_s: 0.2 } };
     const h = takeHold(scene({ medic: slow, medicAt: [7.6, 5.5] }));

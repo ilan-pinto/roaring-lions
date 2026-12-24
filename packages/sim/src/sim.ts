@@ -11701,7 +11701,7 @@ export class Sim {
       pull = this.dragTile(m, w);
       if (pull >= 0 && d > DRAG_HOLD_REACH_SQ && this.canWalkUp(m, w)) {
         this.medTimer[m]++;
-        this.medicGoTo(m, this.posX[w], this.posY[w]);
+        this.walkStraightTo(m, this.posX[w], this.posY[w]);
         return;
       }
     }
@@ -11736,11 +11736,34 @@ export class Sim {
     this.medicIdle(m); // treat-only (no seat), or his seats are full: done with him
   }
 
-  /** GH-3158: may medic `m` go nearer than the treat reach to wounded `w`? Not to a man on a tile he cannot stand on
-   *  (one who fell inside a building), and not for longer than DRAG_WALK_UP_TICKS. */
+  /** GH-3158: may medic `m` go nearer than the treat reach to wounded `w`? Only in a straight line, so only when every
+   *  tile of the rectangle the two stand in is open to him (at most 3x3, as he is within the reach), and not for longer
+   *  than DRAG_WALK_UP_TICKS. A route round a wall would take him back out of the reach, and the man would bleed. */
   private canWalkUp(m: number, w: number): boolean {
     if (this.medTimer[m] >= DRAG_WALK_UP_TICKS) return false;
-    return this.maskFor(this.domainOf(m))[(this.posY[w] >> 16) * this.width + (this.posX[w] >> 16)] === 0;
+    const mask = this.maskFor(this.domainOf(m));
+    const mx = this.posX[m] >> 16;
+    const my = this.posY[m] >> 16;
+    const wx = this.posX[w] >> 16;
+    const wy = this.posY[w] >> 16;
+    for (let y = my < wy ? my : wy; y <= (my > wy ? my : wy); y++) {
+      for (let x = mx < wx ? mx : wx; x <= (mx > wx ? mx : wx); x++) {
+        if (mask[y * this.width + x] !== 0) return false;
+      }
+    }
+    return true;
+  }
+
+  /** GH-3158: the walk up's step: straight at (x, y) with no flow field (`canWalkUp` has checked the ground). */
+  private walkStraightTo(m: number, x: Fx, y: Fx): void {
+    if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    this.goalX[m] = x;
+    this.goalY[m] = y;
+    this.fieldRef[m] = -1;
+    this.moving[m] = 1;
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
   }
 
   /** GH-3158: where medic `m` should pull wounded `w` before treating him: the tile index of the nearest open tile within
@@ -11797,8 +11820,8 @@ export class Sim {
     return false;
   }
 
-  /** GH-3158: medic `m` takes wounded `w` by the shoulders where he lies (up to the 2 tiles he works at) and sets off
-   *  for tile `t`. The man is aboard as a carried man is, so he does not bleed and cannot be picked up twice. */
+  /** GH-3158: medic `m` takes wounded `w` by the shoulders where he lies (up to the 2 tiles he works at), to set off
+   *  for tile `t` once he has knelt. The man is aboard as a carried man is, so he does not bleed and cannot be picked up twice. */
   private startDrag(m: number, w: number, t: number): void {
     this.medState[m] = MED_DRAGGING; // before `seat`, which reads it for his speed
     this.medTimer[m] = 0;
@@ -11809,6 +11832,10 @@ export class Sim {
     const x = t % this.width;
     const y = (t - x) / this.width;
     // Where he will drag to. He does not set off until he has knelt (`medicDrag`); `medicTend` has already stopped him.
+    // Whatever order brought him here is over, or `stepSweep` would take him, standing, for an arrived sweeper.
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
     this.goalX[m] = fx.add(fx.fromInt(x), HALF);
     this.goalY[m] = fx.add(fx.fromInt(y), HALF);
   }
