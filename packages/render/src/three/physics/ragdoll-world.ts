@@ -10,7 +10,7 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   decaying to nothing over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it.
+ *   fading over `TONE_STEPS`, and see there for how it ends) holds the handoff pose a moment, and a hinge's limits are about it.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
  *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. The world is then freed and the last pose kept.
  * - **The guard (GH-3108):** after every step each body is asked what a falling body always answers yes to: does it turn and
@@ -32,7 +32,8 @@ export const FREEZE_LIN_M_S = 0.05;
 export const FREEZE_ANG_RAD_S = 0.1;
 export const FREEZE_QUIET_STEPS = 30;
 export const MAX_STEPS = 240;
-/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, gone after 0.6 s. */
+/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, faded out over 0.6 s. At its end
+ *  both are written as 0, and a motor so set is a brake: the joints lock (measured for GH-3132; known, not fixed). */
 export const TONE_STIFFNESS = 40;
 export const TONE_DAMPING = 4;
 export const TONE_STEPS = 36;
@@ -46,17 +47,17 @@ export const FIGURE_MASS_KG = 80;
  * none is a claim about a human body (a thrown arm turns at about 130 rad/s). The guard is a net: it ends no ragdoll of a rig
  * the ragdolls can carry (`ragdoll-tally.test.ts`, the census), and `RagdollSystem.tally` counts the day it does.
  *
- * The margin, read on 24 Dec with the strongest munition push, on the 23 shipped rigs of men who stand or walk
+ * The margin, read on 24 Dec from the start GH-3132 gives a man, with the strongest munition push, on the 23 shipped rigs of men who stand or walk
  * (`ragdoll-guard.test.ts` holds a line for each row; `RAGDOLL_GUARD=<file>` writes the table). "Open" is flat open ground,
  * 48 deaths a rig; "worst" adds a wall at 1.5 m, a 5 m yard, a 25% slope and a terrace, 16 deaths a rig each:
  *
  * | bound                 | limit       | open            | worst            | limit / worst |
  * |---|---|---|---|---|
- * | spin                  | 1,000 rad/s | 234 (Digger Crew) | 505 (the wall) | 2.0 |
- * | speed over a step     | 60 m/s      | 14.4            | 14.9             | 4.0 |
- * | off its joint         | 0.5 m       | 0.22 (Charge Squad) | 0.26 (the slope) | 2.0 |
- * | to the patch's edge   | 18 m from its centre | 9.7 from where the figure stood | 13.7 (down the slope) | 1.3 (about 4 m spare; a figure stands within a tile of the centre) |
- * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.3 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
+ * | spin                  | 1,000 rad/s | 168 (Digger Crew) | 421 (the yard) | 2.4 |
+ * | speed over a step     | 60 m/s      | 13.5            | 16.4 (the wall)  | 3.7 |
+ * | off its joint         | 0.5 m       | 0.20 (Charge Squad) | 0.30 (the slope) | 1.7 |
+ * | to the patch's edge   | 18 m from its centre | 9.5 from where the figure stood | 15.1 (down the slope, one death of 368; the next 13.2) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.5 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
  *
  * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
  * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.

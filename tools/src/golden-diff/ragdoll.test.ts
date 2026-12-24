@@ -33,7 +33,7 @@ describe('the ragdoll scenario frames the showcase it exists for', () => {
     expect(RAGDOLL_SCENARIO.zoom).toBe(2.2);
   });
 
-  it('captures at tick 300: the second team died at 292, handed over at 296, so it is 0.2 s into its fall', () => {
+  it('captures at tick 300: the second team died at 292 and was handed over there (GH-3132), so it is 0.4 s into its fall', () => {
     expect(RAGDOLL_SCENARIO.targetTick).toBe(300);
   });
 

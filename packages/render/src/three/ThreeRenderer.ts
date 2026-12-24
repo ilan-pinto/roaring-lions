@@ -760,7 +760,7 @@ import { TEXTURED_VEHICLE_TYPES } from './units/textured-vehicle';
 import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
 // GH-1223: the one door into presentation-only physics (`tools/physics_fence.mjs`).
 import { RagdollSystem, type RagdollDeath } from './physics/ragdoll-system';
-import { PATCH_HALF_TILES } from './physics/ragdoll-rig';
+import { PATCH_HALF_TILES, holdPose, type HeldPose } from './physics/ragdoll-rig';
 import type { StaticBox } from './physics/ragdoll-world';
 import {
   beginMeshDeath,
@@ -11637,6 +11637,7 @@ export class ThreeRenderer implements Renderer {
       // A squad's figure players hand every bone back to the team's death
       // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
       // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
+      const held = holdPose(entity);
       if (entity.squad) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
@@ -11669,7 +11670,7 @@ export class ThreeRenderer implements Renderer {
         const kx = this.killerX[id];
         const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
         this.meshDying.push(dying);
-        const offer = this.ragdollOffer(id, dying);
+        const offer = this.ragdollOffer(id, dying, held);
         if (offer !== null) ragdollOffers.push(offer);
       }
     }
@@ -13908,7 +13909,7 @@ export class ThreeRenderer implements Renderer {
    * rest, today's path), drawn for this viewer and inside the camera's view. The frame is the SIM's: the snapshot
    * position and facing, the ground under it, the killer's side -- never the interpolated, frame-clock pose on screen.
    */
-  private ragdollOffer(id: number, dying: DyingMeshUnit): RagdollDeath<DyingMeshUnit> | null {
+  private ragdollOffer(id: number, dying: DyingMeshUnit, held: HeldPose): RagdollDeath<DyingMeshUnit> | null {
     if (!this.ragdolls.ready || this.quiet) return null;
     if (id >= this.snapshottedCount || this.deathTick[id] < 0 || this.deathQuiet[id] === 1) return null;
     const entity = dying.entity;
@@ -13948,6 +13949,7 @@ export class ThreeRenderer implements Renderer {
       away: [ax, az],
       push: ragdollPushForKill(this.killerWeapon[id]),
       handle: dying,
+      held,
     };
   }
 
@@ -13982,8 +13984,7 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(r.entity);
         continue;
       }
-      // A death that had already run to its end when the ragdolls took it (the sim paused inside the handoff's 0.2 s while
-      // the frames went on) is a wreck on the list, or gone: it is not a dying unit again.
+      // A death that had already run to its end when the ragdolls took it (taken late, by a handoff that waits) is a wreck on the list, or gone: it is not a dying unit again.
       if (!this.ragdollHeld.delete(r.handle)) continue;
       if (this.ragdollLayerHidden) r.entity.root.visible = true;
       resumeMeshDeath(r.handle, this.adoptQueue, r.heldMs / 1000);

@@ -263,12 +263,12 @@ describe('the table fails loud', () => {
 });
 
 describe('the ragdoll push per class (GH-1223)', () => {
-  it('the default is today\'s constant: 1.0 m/s away, 0.4 up', () => {
-    expect(RAGDOLL_PUSH_DEFAULT).toEqual({ horizontalMS: 1.0, upMS: 0.4 });
-    expect(ragdollPushFor(null)).toEqual({ horizontalMS: 1.0, upMS: 0.4 });
-    expect(ragdollPushForWeapon(undefined)).toEqual({ horizontalMS: 1.0, upMS: 0.4 });
-    expect(ragdollPushForWeapon('rifle_556')).toEqual({ horizontalMS: 1.0, upMS: 0.4 });
-    expect(ragdollPushForWeapon('')).toEqual({ horizontalMS: 1.0, upMS: 0.4 });
+  it('the default is a bullet\'s: 1.0 m/s away, and no lift (GH-3132)', () => {
+    expect(RAGDOLL_PUSH_DEFAULT).toEqual({ horizontalMS: 1.0, upMS: 0 });
+    expect(ragdollPushFor(null)).toEqual({ horizontalMS: 1.0, upMS: 0 });
+    expect(ragdollPushForWeapon(undefined)).toEqual({ horizontalMS: 1.0, upMS: 0 });
+    expect(ragdollPushForWeapon('rifle_556')).toEqual({ horizontalMS: 1.0, upMS: 0 });
+    expect(ragdollPushForWeapon('')).toEqual({ horizontalMS: 1.0, upMS: 0 });
   });
   it('a class value reaches the push, by class and by weapon (literals)', () => {
     expect(ragdollPushFor('mortar')).toEqual({ horizontalMS: 3.0, upMS: 1.6 });

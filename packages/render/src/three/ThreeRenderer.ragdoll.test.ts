@@ -1,12 +1,12 @@
 /**
  * GH-1223 slice 1: the ragdolls wired into the REAL renderer (WebGLRenderer stubbed, no GL), on the shipped
- * `inf_squad` GLB and the real Rapier: a killed squad is claimed, handed over at its death tick + 200 ms of SIM time,
+ * `inf_squad` GLB and the real Rapier: a killed squad is claimed, handed over at its death tick, on the SIM clock,
  * stepped on the sim clock, and filed as a corpse; the corpse's bones are bit-identical whatever the frame cadence;
  * and the sim's own hash, tick by tick, is the same with the ragdolls on and off (invariant 4).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import * as THREE from 'three';
 import { FS_AIR_STRIKE, FS_MORTAR_BARRAGE, Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
@@ -144,24 +144,22 @@ async function killAndSettle(quality: RenderQuality, frames: number) {
 }
 
 describe('a killed squad becomes a ragdoll, on the sim clock', () => {
-  it('claimed at the death, taken over at death tick + 200 ms, frozen into a corpse', async () => {
+  it('claimed and taken over at the death, frozen into a corpse', async () => {
     const { p, log, r } = await killAndSettle(ON, 1);
     // `debugKill` at tick 2: the `destroyed` event's tick, the clock the ragdoll starts from.
     const deathTick = 2;
-    // Claimed on the death frame, still the death sequence's until the handoff tick (death + 4 ticks = 200 ms).
+    // GH-3132: taken from the death sequence on the death's own frame, so nobody is drawn standing first.
     const at = (t: number) => log.find((l) => l.tick === t)!;
     expect(at(deathTick + 1).incidents).toBe(1);
-    expect(at(deathTick + 1).dying).toBe(1);
-    expect(at(deathTick + 3).dying).toBe(1);
-    expect(at(deathTick + 4).dying).toBe(0);
-    expect(at(deathTick + 4).incidents).toBe(1);
-    // Frozen within 240 steps (80 ticks) of the handoff: a corpse, the incident gone.
-    expect(at(deathTick + 4 + 81).incidents).toBe(0);
+    expect(at(deathTick + 1).dying).toBe(0);
+    // Frozen within 240 steps (80 ticks): a corpse, the incident gone.
+    expect(at(deathTick + 81).incidents).toBe(0);
     expect(p.meshWrecks).toHaveLength(1);
     r.dispose();
   });
 
   it('the corpse is bit-identical whatever the frame cadence (1 or 3 frames a tick)', async () => {
+    // A squad standing still. A walking one's men are placed on the frame clock before anyone dies (`squad-motion.ts`).
     const a = await killAndSettle(ON, 1);
     const b = await killAndSettle(ON, 3);
     expect(boneDigest(b.p.meshWrecks[0].root)).toBe(boneDigest(a.p.meshWrecks[0].root));
@@ -210,7 +208,7 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     } as SimEvent,
   ];
   const HOWITZER = { horizontalMS: 5.0, upMS: 2.8 };
-  const DEFAULT = { horizontalMS: 1.0, upMS: 0.4 };
+  const DEFAULT = { horizontalMS: 1.0, upMS: 0 };
 
   it('the push comes from the killing weapon\'s class: the killer\'s last shot, else the default (GH-1223)', async () => {
     expect(await pushAfter(fired('howitzer_155'))).toEqual(HOWITZER);
@@ -330,16 +328,21 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     const w = await world(ON);
     for (let i = 0; i < 2; i++) tick(w.sim, w.r, 1);
     w.sim.debugKill(w.victim);
-    for (let i = 0; i < 3; i++) tick(w.sim, w.r, 1);
-    // Death tick + 3: still the death sequence's. Give it fade clones, as a dying mesh in its fade window holds.
-    expect(w.p.meshDying).toHaveLength(1);
-    const d = w.p.meshDying[0];
-    d.swaps = beginMeshDeathFade(d.entity.root);
-    const swaps = d.swaps;
-    expect(swaps.length).toBeGreaterThan(0);
-    for (const s of swaps) expect(s.mesh.material).toBe(s.fade);
-    const disposed = swaps.map((s) => vi.spyOn(s.fade, 'dispose'));
+    // Fade clones, as a dying mesh in its fade window holds, put on between the claim and the handoff (one frame, GH-3132).
+    const ragdolls = (w.p as unknown as { ragdolls: { claim(d: { handle: DyingMeshUnit }): boolean } }).ragdolls;
+    const claim = ragdolls.claim.bind(ragdolls);
+    const seen: { d: DyingMeshUnit; swaps: DyingMeshUnit['swaps']; disposed: MockInstance[] }[] = [];
+    vi.spyOn(ragdolls, 'claim').mockImplementation((death) => {
+      const mine = death.handle;
+      mine.swaps = beginMeshDeathFade(mine.entity.root);
+      for (const s of mine.swaps) expect(s.mesh.material).toBe(s.fade);
+      seen.push({ d: mine, swaps: [...mine.swaps], disposed: mine.swaps.map((s) => vi.spyOn(s.fade, 'dispose')) });
+      return claim(death);
+    });
     tick(w.sim, w.r, 1);
+    expect(seen).toHaveLength(1);
+    const [{ d, swaps, disposed }] = seen;
+    expect(swaps.length).toBeGreaterThan(0);
     expect(w.p.meshDying).toHaveLength(0);
     for (const s of swaps) expect(s.mesh.material).toBe(s.original);
     for (const spy of disposed) expect(spy).toHaveBeenCalled();

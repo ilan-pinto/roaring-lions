@@ -164,7 +164,7 @@ describe('GH-3108: a death given back ends where an untouched one ends', () => {
   type End = { corpse: number[] | 'removed' | null; frames: number; phase: string };
 
   /**
-   * The same death twice: untouched, and taken at 0.2 s as the ragdolls take it, thrown about, put back and resumed. `held` is
+   * The same death twice: untouched, and taken 0.2 s in, thrown about, put back and resumed. `held` is
    * how long the ragdolls are said to have had it; those frames are not stepped, as they are not while a ragdoll runs.
    */
   async function both(file: string, clip: 'idle' | 'move', resume: boolean, held = 0, takenIn?: 'settling'): Promise<{ plain: End; back: End }> {

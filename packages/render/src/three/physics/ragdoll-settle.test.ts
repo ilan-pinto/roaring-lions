@@ -40,6 +40,12 @@ const SLIDE_M = 17;
  * the trunk the Rifle Squad's median was 738 and its worst 1310: a rifle standing on end.
  */
 const WEAPON_TOP_MEDIAN_MM = 450;
+/**
+ * The Sniper Team's two weapons lie in two bands, near 100 and near 470, and its median falls anywhere between them: 420 over 480
+ * weapons since GH-3132, 314 before it, with the quartiles (100, 463; 94, 476) and the highest (845; 841) as they were. Its bound
+ * stands over the upper band.
+ */
+const SNIPER_TOP_MEDIAN_MM = 500;
 const WEAPON_TOP_MM = 850;
 /**
  * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
@@ -59,7 +65,7 @@ const PUSHES = Object.values(munitions.classes).flatMap((c) => (c.ragdoll_push ?
 const STRONGEST = PUSHES.reduce((a, b) => (b.horizontal_m_s > a.horizontal_m_s ? b : a));
 const pushOf = (p: PushJson): Death['push'] => ({ horizontalMS: p.horizontal_m_s, upMS: p.up_m_s });
 
-function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
+function deaths(clips: readonly ('idle' | 'move')[], low: readonly ('kneel' | 'pinned')[]): Death[] {
   const pushes = OUT ? [undefined, { horizontalMS: 3.5, upMS: 1.8 }, pushOf(STRONGEST)] : [undefined, pushOf(STRONGEST)];
   const bearings = OUT ? [0, 1, 2, 3] : [0, 2];
   const out: Death[] = [];
@@ -67,6 +73,8 @@ function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push });
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push, left: 1 });
   }
+  // GH-3132: and from the knee or the huddle he was killed in. One bullet from each side.
+  for (const clip of low) for (const b of [0, 2]) out.push({ entityId: 7 + b, clip, bearing: 0.7 + (b * Math.PI) / 2 });
   return out;
 }
 
@@ -95,7 +103,8 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
     const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', team);
     const raw = (await parseGlbHeadless(bytes)).scene;
     const men: SettledFigure[] = [];
-    for (const d of deaths(clips)) {
+    const low = clips.length === 1 ? [] : (['kneel', 'pinned'] as const).filter((c) => template.clips.has(c));
+    for (const d of deaths(clips, low)) {
       const { figures } = settle(R, template, team, raw, d);
       expect(figures.length, `${team}: a death with no figure`).toBeGreaterThan(0);
       if (d.left !== undefined && template.figureClips) expect(figures.length, `${team}: men drawn, of a squad down to one`).toBe(d.left);
@@ -113,9 +122,12 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
     const tops = men.flatMap((m) => (m.weaponTopMm === null ? [] : [m.weaponTopMm])).sort((a, b) => a - b);
     if (tops.length > 0) {
       const median = tops[Math.floor(tops.length / 2)];
-      if (WEAPON_ON_FOREARM.has(team)) expect(median, `${team}: named as carrying its weapon on a forearm, and its weapon lies down`).toBeGreaterThan(WEAPON_TOP_MEDIAN_MM);
-      else {
-        expect(median, `${team}: the median weapon's highest point, mm`).toBeLessThan(WEAPON_TOP_MEDIAN_MM);
+      if (WEAPON_ON_FOREARM.has(team)) {
+        // By its upper quartile: an officer's weapon lies either low or high, and the median of these few men falls on either side
+        // (432 mm here for the infantry officer since GH-3132, 617 over 192 men).
+        expect(tops[Math.floor(tops.length * 0.75)], `${team}: named as carrying its weapon on a forearm, and its weapon lies down`).toBeGreaterThan(WEAPON_TOP_MEDIAN_MM);
+      } else {
+        expect(median, `${team}: the median weapon's highest point, mm`).toBeLessThan(team === 'sniper_team' ? SNIPER_TOP_MEDIAN_MM : WEAPON_TOP_MEDIAN_MM);
         expect(tops[tops.length - 1], `${team}: the highest weapon, mm`).toBeLessThan(WEAPON_TOP_MM);
       }
     }

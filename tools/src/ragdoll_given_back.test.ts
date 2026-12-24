@@ -144,7 +144,7 @@ const HELD_STEPS = 10;
 interface How {
   /** Hide the `ragdolls` debug layer while the incident runs. */
   hideLayer?: boolean;
-  /** After the death is noticed: this many frames of 50 ms with the sim stopped (a pause inside the handoff's 0.2 s). */
+  /** After the death is noticed: this many frames of 50 ms with the sim stopped (a pause at the death). */
   pausedFrames?: number;
 }
 /** The world every case here runs in: one man of `id`, the enemy's, in the player's view, two ticks in. */
@@ -284,13 +284,14 @@ describe('GH-3108: given back in the corners', () => {
     expect(back.corpses).toBe(1);
   }, 120_000);
 
-  it('a death that ran to its end before the ragdolls took it (the sim paused, the frames not) is not made to die again', async () => {
-    // 4 s of frames with the sim stopped, right after the death: the fall plays out and the corpse is filed while the
-    // handoff still waits on the sim clock. The ragdolls then take the corpse's root; given back, it stays the one corpse.
+  it('a game paused at the death: the ragdolls already have him (GH-3132), so the frames play out no death of their own under them', async () => {
+    // 4 s of frames with the sim stopped, right after the death. Until GH-3132 the ragdolls came 0.2 s later on the sim clock: the
+    // fall played out in the pause, a corpse was filed, and the ragdolls then took the corpse's root.
     const back = await killOne('sarim_rifles', ON, true, { pausedFrames: 80 });
     expect(back.held).toBe(1);
     expect(back.refused).toBe(1);
-    expect(back.dyingAfter).toBe(0);
+    // Given back, he dies by his clip and leaves one corpse, as with no pause.
+    expect(back.dyingAfter).toBe(1);
     expect(back.stillDying).toBe(0);
     expect(back.corpses).toBe(1);
     expect(back.corpseRoots).toBe(1);

@@ -6,7 +6,8 @@
  * stands, how far his trunk is from lying, and how deep his body, worn gear, weapon and aerial lie under the ground.
  */
 import * as THREE from 'three';
-import { instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
+import type { ClipName } from '../../sheet';
+import { instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from '../units/mesh-unit';
 import { applyMeshClip } from '../units/mesh-clip';
 import { concealFigures } from '../units/squad-rig';
 import { MS_PER_TICK } from '../decal-maths';
@@ -53,7 +54,7 @@ export interface Settled {
 
 export interface Death {
   readonly entityId: number;
-  readonly clip: 'idle' | 'move';
+  readonly clip: 'idle' | 'move' | 'kneel' | 'pinned';
   /** The killer's bearing, radians, and the push (absent: the default). */
   readonly bearing: number;
   /** How many men are left in the squad (absent: all of them). */
@@ -63,10 +64,16 @@ export interface Death {
 
 const DEATH_TICK = 40;
 
+/** `e` drawn `s` seconds into `clip`: a squad's men each by his own player, as the renderer plays them, any other team by its one. */
+export function play(e: MeshUnitEntity, clip: ClipName, s: number): void {
+  const own = e.squad?.squad && !e.squad.asOne ? e.squad.figures.flatMap((f) => (f.player ? [f.player] : [])) : [];
+  for (const p of own.length > 0 ? own : [e]) applyMeshClip(p, clip, { cut: true });
+  e.mixer.update(s);
+}
+
 export function settle(R: Rapier, t: MeshUnitTemplate, typeId: string, raw: THREE.Object3D, d: Death): Settled {
   const e = instantiateMeshUnit(t, typeId);
-  applyMeshClip(e, d.clip, { cut: true });
-  e.mixer.update(0.2);
+  play(e, d.clip, 0.2);
   if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   const at = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
   const { figures, driver } = buildFigures(e, t, at, {
