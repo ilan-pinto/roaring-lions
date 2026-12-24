@@ -226,7 +226,8 @@ describe('a ragdoll still fits its capsules', () => {
       // The second is his trunk, 26 mm a side shorter than it was (0.12738): what he wears in front has bones of its own and rides on
       // him instead of widening the fit (GH-2961). The twelfth is his rifle, a body of its own on its sling (re-taken at GH-2961: the scraps of sleeve that came off it had
       // widened the fit to 0.0485 on him, and to 0.0644 and 0.0625 on the other two).
-      [0.0473248, 0.2818621],
+      // GH-3112: wider and shorter for the magazine, which was on his spine.
+      [0.0580092, 0.2577792],
     ];
     const held = await template('inf_squad');
     holdMeshTemplateOnGpu(held);
@@ -285,8 +286,10 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
   // (radius 0.077 to 0.125 m), where the cloth had made the head a limb by itself.
   // One at GH-1572. mortar_team: only the three carbines' own bodies moved (up to 40 mm at the middle, 1 to 15 mm thinner), the scraps
   // of cloth on them hidden in the death clips; same bodies, same wiring, nothing else by more than 2.8e-7.
+  // One at GH-3112. inf_squad: each rifle has its magazine, so its body is 10 to 11 mm wider and 24 to 26 shorter; without the scraps the
+  // trunks of the first two stand 14 mm further on, the same size. The other 31 bodies are what they were.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 12, digest: '20b0c7477cb0c390', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
+    inf_squad: { figures: 3, bodies: 12, digest: '994223b51c538611', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
     sniper_team: { figures: 2, bodies: 9, digest: '58fc94c9c10c5964', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
     at_team: { figures: 2, bodies: 10, digest: 'e174d495475194ae', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
     mortar_team: { figures: 3, bodies: 12, digest: 'e3bb620e50697ea8', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },

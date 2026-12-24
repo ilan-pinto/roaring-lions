@@ -98,11 +98,12 @@ const HELD = Object.entries(MOTION_TEAMS).flatMap(([team, spec]) =>
 
 describe('the hold can fail on a fused (Meshy) hand', () => {
   // The fused-hand reading (the hand bone's own vertices, measureHold) must still see a hand off the gun: the shipped
-  // inf_squad with f1's weapon bone carried 0.25 m along x in fire reads past HAND_GAP_MAX_M. A constructed input.
-  it('f1 fire with the weapon bone moved 0.25 m reads the worse hand past the limit, and the shipped bytes do not', () => {
+  // inf_squad with f1's weapon bone carried 0.4 m along x in fire reads past HAND_GAP_MAX_M. A constructed input (0.25 m until GH-3112 put the magazine on the
+  // rifle: at that it stands 84 mm from the hand the rifle has left).
+  it('f1 fire with the weapon bone moved 0.4 m reads the worse hand past the limit, and the shipped bytes do not', () => {
     const file = `${MESHES}inf_squad.glb`;
     expect(measureHold(file, 'fire', 'f1').handGapM).toBeLessThan(HAND_GAP_MAX_M);
-    expect(measureHold(withWeaponMoved(file, 'fire', 'f1_weapon', 0.25), 'fire', 'f1').handGapM).toBeGreaterThan(HAND_GAP_MAX_M);
+    expect(measureHold(withWeaponMoved(file, 'fire', 'f1_weapon', 0.4), 'fire', 'f1').handGapM).toBeGreaterThan(HAND_GAP_MAX_M);
   }, 60_000);
   it('every open eye defect names a held figure and clip this file reads', () => {
     for (const k of Object.keys(EYE_OPEN_DEFECT)) {

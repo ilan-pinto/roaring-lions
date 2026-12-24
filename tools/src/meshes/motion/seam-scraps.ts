@@ -160,12 +160,12 @@ export function rideAlong(doc: Document, anim: Animation, bone: Node, gun: Node,
 
 /** The proof that a cut took faces away and did nothing else: the rifles' faces that are left are the original's, in order, every
  *  corner's bytes the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
-export function cutFaults(original: Document, written: Document, gone: number): string[] {
-  return dropFaults(rifleOf(original), rifleOf(written), gone);
+export function cutFaults(original: Document, written: Document, gone: number, added = 0): string[] {
+  return dropFaults(rifleOf(original), rifleOf(written), gone, added);
 }
 
-/** The same of any two primitives. */
-export function dropFaults(a: Primitive, b: Primitive, gone: number): string[] {
+/** The same of any two primitives; the last `added` faces of `b` are no business of this proof. */
+export function dropFaults(a: Primitive, b: Primitive, gone: number, added = 0): string[] {
   const names = a.listSemantics();
   if (names.join() !== b.listSemantics().join()) return [`attributes ${b.listSemantics().join()}, were ${names.join()}`];
   const faces = (p: Primitive): string[] => {
@@ -174,7 +174,7 @@ export function dropFaults(a: Primitive, b: Primitive, gone: number): string[] {
     const corner = (v: number): string => data.map((d) => `${d.s} ${d.raw.subarray(v * d.n, v * d.n + d.n).join()}`).join(' ');
     return Array.from({ length: index.length / 3 }, (_, t) => [0, 1, 2].map((k) => corner(index[t * 3 + k])).join(' | '));
   };
-  const [was, is] = [faces(a), faces(b)];
+  const [was, is] = [faces(a), faces(b).slice(0, b.getIndices()!.getCount() / 3 - added)];
   const out: string[] = [];
   if (was.length - is.length !== gone) out.push(`${was.length - is.length} faces are gone, not ${gone}`);
   let at = 0;

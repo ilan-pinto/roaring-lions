@@ -8,8 +8,9 @@ import { cutFaults, cutSeamScraps } from './seam-scraps';
 const MEN = ['f0', 'f1', 'f2'];
 const SQUAD = fileURLToPath(new URL('../../../../art/meshes/inf_squad.glb', import.meta.url));
 
-/** Read off the file before the cut (586b5549c) and after: 1233 / 1308 / 1285 faces, 15 / 80 / 73 of them sleeve. */
-const FACES_LEFT = { f0: 1218, f1: 1228, f2: 1212 };
+/** Read off the file before the cut (586b5549c) and after: 1233 / 1308 / 1285 faces, 15 / 80 / 73 of them sleeve. Then GH-3112 gave each
+ *  back his magazine and a side of the sight: 119 / 119 / 122. */
+const FACES_LEFT = { f0: 1337, f1: 1347, f2: 1334 };
 /** Faces with a corner exactly on a vertex his hand bones carry: they close the handguard under his fingers while he fires.
  *  323 / 326 / 333 before. The one that went, on each man, runs from his cuff to a point of the RIFLE where a finger's face
  *  also ends; none of its corners is on the hand's own surface. Every other face at a hand is still here. */
@@ -48,7 +49,7 @@ describe('the Rifle Squad\'s rifles, as they are in art/meshes', () => {
   beforeAll(async () => {
     doc = await REST_IO().read(SQUAD);
   });
-  it('have lost 168 faces of sleeve and none that lies on a hand', () => {
+  it('have lost 168 faces of sleeve and none that lies on a hand, and have their magazines', () => {
     expect(rifles(doc)).toEqual({ faces: FACES_LEFT, onHands: FACES_AT_HANDS, orphans: 0 });
   });
   it('the pass\'s proof of the cut sees a face too few, a texel moved and two faces swapped', async () => {

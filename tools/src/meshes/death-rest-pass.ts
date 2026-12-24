@@ -10,7 +10,8 @@
  * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height (and, for the man
  * who would fall across another, its place), and the
  * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. And ONE thing of the mesh:
- * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). Where the table asks, also the
+ * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`), and the magazines and scraps that hang on the men
+ * (`motion/torn-cloth.ts`). Where the table asks, also the
  * turn of thighs and neck (`motion/dead-limbs.ts`), and a bone of its own for the headcloth (`motion/headcloth.ts`). It runs after the kit,
  * because the kit's parts are what touches the ground first (the groin plate, the goggles) and what lies on the rifle's side.
  *
@@ -22,11 +23,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NodeIO, type Accessor, type Document } from '@gltf-transform/core';
+import { NodeIO, type Accessor, type Document, type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
-import { addShreds, cutFaults, cutSeamScraps } from './motion/seam-scraps';
+import { addShreds, cutFaults, cutSeamScraps, dropFaults } from './motion/seam-scraps';
+import { settleLooseBits, type LooseBits } from './motion/torn-cloth';
 import { limbBone } from './motion/dead-limbs';
 import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE, SUPINE_HANDS } from './motion/dead-prone';
 import { addWornBack } from './motion/worn-back';
@@ -42,16 +44,18 @@ export const REST_VERSION = 1;
 /** `seamScraps`: the faces of sleeve a sculpted rifle takes with it when he drops it, all men together (`seam-scraps.ts`).
  *  The rifles on the trigger hand: `hand_L` is the shooting hand of a figure whose root is turned to face the enemy
  *  (`rl_hands`' own `bone_side`), and a Sarim rifleman's hand is one piece with his forearm. */
-export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean; readonly seamScraps: number; readonly shreds?: number }>> = {
+export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean; readonly seamScraps: number; readonly looseBits?: LooseBits; readonly shreds?: number }>> = {
   inf_squad: {
     kit: true,
     seamScraps: 168,
+    // The rifles' magazines and a side of the sight, left at his belly when he raised the rifle; and four scraps (GH-3112).
+    looseBits: { toRifle: 360, off: 60 },
     // At 80 mm the left man's rifle still read as a bar held out to the next man, from the usual side.
     pictureRoomM: 0.15,
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
     prone: { fall: RIFLE_PRONE },
-    fronts: ['frontscrap', ...KIT_FRONTS],
+    fronts: KIT_FRONTS,
     // The least that clears the man behind him, kit and rifle and all, and 10 mm.
     goesOn: { 'fall/f1': [0.278, -0.034] },
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
@@ -184,12 +188,13 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   // given and the one it leaves. `infantry-kit-shipped.test.ts` holds the first to the kit's source and the second to the file.
   const fittedTo = baseHash(doc);
   if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
+  if (team.looseBits) settleLooseBits(doc, team.figures.map((f) => f.prefix), team.looseBits);
   const cloth = team.cloth ? { cloth: addCloth(doc, team.figures.map((f) => f.prefix)) } : {};
   const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat()) } : {};
   const wornBack = team.wornBack ? { wornBack: { [`${team.wornBack.prefix}_${team.wornBack.bone}`]: addWornBack(doc, team.wornBack, team.clips.flat()) } } : {};
   const shreds = team.shreds ? { shreds: addShreds(doc, team.figures.map((f) => f.prefix), team.shreds, team.clips.flat()) } : {};
   const left = baseHash(doc);
-  const seam = { ...(team.seamScraps > 0 && { seamScraps: team.seamScraps }), ...(team.kit && left !== fittedTo && { body: { before: fittedTo, after: left } }) };
+  const seam = { ...(team.seamScraps > 0 && { seamScraps: team.seamScraps }), ...(team.looseBits && { looseBits: team.looseBits }), ...(team.kit && left !== fittedTo && { body: { before: fittedTo, after: left } }) };
   const rested = restDeaths(doc, team);
   scene.setExtras({
     ...extras,
@@ -268,6 +273,39 @@ export function clothFaults(before: Document, after: Document, team: RestTeam): 
   return out;
 }
 
+/** The loose bits' own proof, written without `settleLooseBits`: every face the men lost is the last of the rifles' to its bytes, stiff on the
+ *  weapon bone of the man who lost it, or one of the `off`; and nothing else of the men went. */
+export function bitFaults(before: Document, after: Document, bits: LooseBits): string[] {
+  const prims = (doc: Document, gun: boolean): Primitive[] =>
+    doc.getRoot().listNodes().filter((n) => n.getMesh() && n.getSkin() && !n.getName().startsWith('kit_') && (n.getName() === 'weapon') === gun).flatMap((n) => n.getMesh()!.listPrimitives());
+  const joints = before.getRoot().listSkins()[0].listJoints().map((j) => j.getName());
+  const faces = (p: Primitive): { look: string; joint: string }[] => Array.from({ length: p.getIndices()!.getCount() / 3 }, (_, t) => {
+    const v = [0, 1, 2].map((k) => p.getIndices()!.getScalar(t * 3 + k));
+    const [jo, we] = ['JOINTS_0', 'WEIGHTS_0'].map((s) => p.getAttribute(s)!);
+    const rides = v.map((x) => we.getElement(x, []).map((w, k) => (w > 0 ? `${joints[jo.getElement(x, [])[k]]} ${w}` : '')).filter(Boolean).join('+'));
+    return { look: v.map((x) => ['POSITION', 'NORMAL', 'TEXCOORD_0'].map((s) => p.getAttribute(s)!.getElement(x, []).join()).join(' ')).join(' | '), joint: [...new Set(rides)].join(' / ') };
+  });
+  const out: string[] = [];
+  const lost = new Map<string, string[]>();
+  const now = prims(after, false);
+  let gone = 0;
+  for (const [i, p] of prims(before, false).entries()) {
+    const n = (p.getIndices()!.getCount() - now[i].getIndices()!.getCount()) / 3;
+    gone += n;
+    if (n === 0) continue;
+    out.push(...dropFaults(p, now[i], n));
+    const left = new Set(faces(now[i]).map((f) => f.look));
+    for (const f of faces(p)) if (!left.has(f.look)) lost.set(f.look, [...(lost.get(f.look) ?? []), f.joint.split('_')[0]]);
+  }
+  if (gone !== bits.toRifle + bits.off) out.push(`${gone} faces are gone from the men, not ${bits.toRifle + bits.off}`);
+  for (const f of faces(prims(after, true)[0]).slice(-bits.toRifle)) {
+    const man = lost.get(f.look)?.shift();
+    if (man === undefined) out.push('a face came to the rifles that no man lost');
+    else if (f.joint !== `${man}_weapon 1`) out.push(`a face of ${man}'s rifle rides ${f.joint}`);
+  }
+  return out;
+}
+
 /** Runs the pass on `original` (the file's own bytes, or an older revision's) and writes `file`. */
 export async function restFile(file: string, id: string, original: Uint8Array = new Uint8Array(readFileSync(file))): Promise<RestedFigure[]> {
   const io = REST_IO();
@@ -279,8 +317,12 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   // The changes to a mesh or a skeleton the pass makes are proved on their own, then made again on the original, so that every
   // other byte is still compared.
   const team = REST_TEAMS[id];
-  const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps) : [];
+  const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps, team.looseBits?.toRifle) : [];
   if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
+  if (team.looseBits) {
+    faults.push(...bitFaults(before, after, team.looseBits));
+    settleLooseBits(before, team.figures.map((f) => f.prefix), team.looseBits);
+  }
   if (team.cloth || team.fronts || team.wornBack || team.shreds) faults.push(...clothFaults(before, after, team));
   if (team.cloth) addCloth(before, team.figures.map((f) => f.prefix));
   if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat());

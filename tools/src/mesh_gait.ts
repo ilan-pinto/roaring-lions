@@ -3798,5 +3798,5 @@ export function findGearBones(path: string): GearBone[] {
  * it the Rifle Squad's belly had a hole, and 6 vertices of a still arm changed sides.
  */
 function isTrunk(joint: string, figure: string): boolean {
-  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|reel|frontscrap|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
+  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|reel|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
 }

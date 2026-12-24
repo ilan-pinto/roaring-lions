@@ -275,6 +275,8 @@ export interface Loose {
   readonly airM: number;
   readonly clip: string;
   readonly t: number;
+  /** It was sculpted on his rifle, and rides him. */
+  readonly ofRifle: boolean;
 }
 
 /** How far a point is from a triangle. */
@@ -298,10 +300,11 @@ function toTriangle(p: readonly number[], a: readonly number[], b: readonly numb
 
 /** Pieces that hang in the air: a part of at most 200 faces, on a bone of his body, with more than `airM` between it and everything bigger the man is
  *  or holds, in a clip named (four instants of a living one, the last frame of a death). A part shrunk to nothing is not there. It is a measure for a
- *  man bought as ONE sculpt: one built of parts has an arm of nothing but small ones. */
+ *  man bought as ONE sculpt: one built of parts has an arm of nothing but small ones. `ofRifle` says what is wrong with it: as he was sculpted it is
+ *  within 20 mm of his rifle, so it is a piece of that on the wrong bone (his magazine, GH-3112), to be moved and not cut off. */
 export function loosePieces(doc: Document, clips: readonly string[], airM: number): Loose[] {
   const SMALL = 200;
-  const BODY = /_(pelvis|spine|neck|head|frontscrap|shreds|(upperarm|forearm|hand|thigh|shin|foot)_[LR])$/;
+  const BODY = /_(pelvis|spine|neck|head|shreds|(upperarm|forearm|hand|thigh|shin|foot)_[LR])$/;
   const rig = new Rig(doc);
   const men = menOf(rig);
   const mesh = new PosedMesh(rig, men);
@@ -310,6 +313,10 @@ export function loosePieces(doc: Document, clips: readonly string[], airM: numbe
     const faces = Uint32Array.from(mesh.pieces.filter((p) => p.man === man && !p.mesh.startsWith('kit_')).flatMap((p) => [...p.tris]));
     return { man, faces, parts: partsOf(made, faces) };
   });
+  const ON_RIFLE_M = 0.02;
+  const guns = new Map(men.map((man) => [man, mesh.dominant.flatMap((b, v) => (b.getName() === `${man}_weapon` ? [v] : []))]));
+  const ofRifle = (man: string, vs: readonly number[]): boolean =>
+    vs.some((v) => guns.get(man)!.some((g) => Math.hypot(made[v * 3] - made[g * 3], made[v * 3 + 1] - made[g * 3 + 1], made[v * 3 + 2] - made[g * 3 + 2]) <= ON_RIFLE_M));
   const worst = new Map<string, Loose>();
   for (const anim of doc.getRoot().listAnimations()) {
     const clip = anim.getName();
@@ -339,7 +346,7 @@ export function loosePieces(doc: Document, clips: readonly string[], airM: numbe
           }
           if (air <= airM) continue;
           const was = worst.get(`${man} ${n}`);
-          if (!was || air > was.airM) worst.set(`${man} ${n}`, { man, bone: mesh.dominant[faces[part[0] * 3]].getName(), faces: part.length, airM: air, clip, t });
+          if (!was || air > was.airM) worst.set(`${man} ${n}`, { man, bone: mesh.dominant[faces[part[0] * 3]].getName(), faces: part.length, airM: air, clip, t, ofRifle: ofRifle(man, [...new Set(part.flatMap((f) => [faces[f * 3], faces[f * 3 + 1], faces[f * 3 + 2]]))]) });
         }
       }
     }

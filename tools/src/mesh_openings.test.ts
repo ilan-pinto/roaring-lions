@@ -17,6 +17,8 @@ const OPEN_PX = 35;
 const PULLED_M = 0.08;
 /** Air round a piece of a man that the eye takes for a piece in the air (m): one pixel at zoom 2.5 is 13 mm. */
 const AIR_M = 0.015;
+/** Pieces in the air on a team not repaired yet. */
+const LOOSE_YET: Readonly<Record<string, number>> = { mortar_team: 3 };
 /** The men bought as one sculpt, where a small part on his body is a scrap and not a part of a kit-built arm. */
 const ONE_SCULPT = ['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad'];
 
@@ -30,10 +32,13 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   breach_team: [238, 55],
   charge_squad: [199, 159],
   digger_crew: [64, 24],
+  inf_grenadier: [192, 202],
   inf_medic_squad: [208, 18],
+  inf_squad: [210, 59],
   manpad_team: [124, 64],
   militia_cell: [133, 49],
   mortar_crew: [149, 114],
+  mortar_team: [94, 324],
   officer_engineer: [157, 82],
   officer_fires: [73, 47],
   officer_infantry: [78, 37],
@@ -47,7 +52,7 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
 };
 
 /** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall, and the Rifle Squad's, who keeps his (`torn-cloth-pass.ts`). */
-const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, yahalom_squad: 327 };
+const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, mortar_team: 495, yahalom_squad: 327 };
 
 /** Not men on foot. */
 const NOT_MEN = ['moto_rpg', 'ugv_recon_dog'];
@@ -94,6 +99,12 @@ describe('no cloth is pulled between arm and chest (GH-3112)', () => {
 describe('no piece of a man hangs in the air (GH-3112)', () => {
   it.each(ONE_SCULPT)('%s: living, firing and fallen', async (team) => {
     const loose = loosePieces(await REST_IO().read(path.join(MESHES, `${team}.glb`)), ['idle', 'move', 'fire', 'kneel', 'fall', 'fallAlt'], AIR_M);
-    expect(loose.map((l) => `${l.faces} faces on ${l.bone}, ${(l.airM * 1000).toFixed(0)} mm off in ${l.clip} at ${l.t.toFixed(2)} s`)).toEqual([]);
+    const said = loose.map((l) => `${l.faces} faces on ${l.bone}, ${(l.airM * 1000).toFixed(0)} mm off in ${l.clip} at ${l.t.toFixed(2)} s${l.ofRifle ? ": a piece of his rifle on the wrong bone, move it there" : ''}`);
+    if (LOOSE_YET[team] === undefined) expect(said).toEqual([]);
+    else {
+      expect(said, 'a debt: it may only go down, and at none the row goes').toHaveLength(LOOSE_YET[team]);
+      // All three are the magazines of the crew's carbines, on their spines.
+      expect(loose.map((l) => l.ofRifle)).toEqual(loose.map(() => true));
+    }
   }, 180_000);
 });

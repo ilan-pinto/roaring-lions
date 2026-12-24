@@ -4,10 +4,11 @@
  * soon as the arm leaves the chest; and the bits of rifle and sleeve that hung on the chest by such faces stay behind in the air.
  *
  * This finds both, and takes them away. `pulledFaces` finds the first by posing every clip; `scrapFaces` the bits that ride his trunk and are
- * no part of it. What they leave open is for the caller to close: a pass that cuts and does not close leaves holes.
+ * no part of it, `settleLooseBits` gives the rifle its own back. What they leave open is for the caller to close: a pass that cuts and does not close leaves holes.
  */
-import type { Document, Primitive } from '@gltf-transform/core';
+import type { Accessor, Document, Primitive } from '@gltf-transform/core';
 import { PosedMesh } from './posed-mesh';
+import { dropFaces } from './seam-scraps';
 import { clipRange, Rig, tracksOf } from './rig';
 
 /** One primitive a man's body is drawn from, with the number its first vertex has in `PosedMesh.positions`. */
@@ -32,7 +33,7 @@ export interface Torn {
 
 const LEG = /_(thigh|shin|foot)_[LR]$/;
 const ARM = /_(upperarm|forearm|hand)_[LR]$/;
-const TRUNK = /_(spine|pelvis|frontscrap|shreds)$/;
+const TRUNK = /_(spine|pelvis|shreds)$/;
 
 /** Every body primitive in the file but the kit's and the rifles'. */
 export function bodyPrims(rig: Rig): BodyPrim[] {
@@ -141,6 +142,80 @@ export function scrapFaces(doc: Document, men: readonly string[], pulled: Iterab
   const mesh = new PosedMesh(rig, men);
   const gone = new Set([...pulled].map(name));
   return new Map(men.map((man) => [man, parts(rig, mesh, man, gone).filter((p) => p.length <= most && !keep.includes(p.length) && p.every((f) => corners(f).every((v) => TRUNK.test(mesh.dominant[v].getName()))))]));
+}
+
+/** Bits of at most this many faces are no part of him ... */
+export const BIT_FACES = 130;
+/** ... but the pouch on his back, which has this many. */
+export const WORN_FACES: readonly number[] = [96];
+/** A bit this near his rifle as he was sculpted is a part of it (m): the magazine stands 10.5 mm off its well at most, the side of the sight on
+ *  it, and the nearest scrap of him 81 mm away. */
+const ON_RIFLE_M = 0.02;
+
+export interface LooseBits {
+  /** Faces that were his rifle's own and go back to it, all men together ... */
+  readonly toRifle: number;
+  /** ... and faces that are nothing, and go. */
+  readonly off: number;
+}
+
+/**
+ * Puts the bits that hang on his trunk where they belong. The cut between man and rifle left the MAGAZINE and a side of the sight on the man's
+ * side, on his spine: in the hands they were sculpted in they sit in their places, and as soon as he raises the rifle they stay at his belly.
+ * They become the rifle's, last in its mesh and stiff on its bone. The rest are scraps, and go. Run it after `cutSeamScraps`: a shred of sleeve on
+ * the rifle comes near a scrap. Refuses any counts but `expect`: they are a fact of one sculpt.
+ */
+export function settleLooseBits(doc: Document, men: readonly string[], expect: LooseBits): void {
+  const rig = new Rig(doc);
+  const guns = rig.skinNode.filter((n) => n.getName() === 'weapon').flatMap((n) => n.getMesh()!.listPrimitives());
+  if (guns.length !== 1) throw new Error(`loose bits: ${guns.length} weapon primitives, not 1`);
+  const [gun] = guns;
+  const joints = rig.skin.listJoints().map((j) => j.getName());
+  const at = (p: Primitive, v: number): number[] => p.getAttribute('POSITION')!.getElement(v, []);
+  const cut = new Map<Primitive, Set<number>>();
+  const back: { face: Face; joint: number }[] = [];
+  let off = 0;
+  for (const [man, bits] of scrapFaces(doc, men, [], BIT_FACES, WORN_FACES)) {
+    const joint = joints.indexOf(`${man}_weapon`);
+    if (joint < 0) throw new Error(`loose bits: ${man} has no weapon bone`);
+    const [jo, we] = ['JOINTS_0', 'WEIGHTS_0'].map((s) => gun.getAttribute(s)!);
+    const his = Array.from({ length: jo.getCount() }, (_, v) => v).filter((v) => jo.getElement(v, []).some((j, k) => j === joint && we.getElement(v, [])[k] > 0.5)).map((v) => at(gun, v));
+    for (const bit of bits) {
+      const near = bit.some((f) => corners(f).some((v) => { const p = at(f.body.prim, v - f.body.base); return his.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= ON_RIFLE_M); }));
+      if (near) back.push(...bit.map((face) => ({ face, joint })));
+      else off += bit.length;
+      for (const f of bit) (cut.get(f.body.prim) ?? cut.set(f.body.prim, new Set()).get(f.body.prim)!).add(f.at);
+    }
+  }
+  if (back.length !== expect.toRifle || off !== expect.off) throw new Error(`loose bits: ${back.length} faces of the rifles and ${off} of nothing hang on their trunks, not ${expect.toRifle} and ${expect.off}`);
+  addFaces(doc, gun, back);
+  for (const [prim, faces] of cut) dropFaces(doc, prim, faces);
+}
+
+/** Adds copies of faces of other primitives at the end of `to`, each on one joint of the skin they share. */
+function addFaces(doc: Document, to: Primitive, faces: readonly { readonly face: Face; readonly joint: number }[]): void {
+  if (faces.length === 0) return;
+  const had = to.getAttribute('POSITION')!.getCount();
+  const src = faces.flatMap(({ face, joint }) => corners(face).map((v) => ({ prim: face.body.prim, v: v - face.body.base, joint })));
+  const longer = (a: Accessor, more: readonly number[]): Accessor => {
+    const old = a.getArray()!;
+    const out = new (old.constructor as new (n: number) => typeof old)(old.length + more.length);
+    out.set(old);
+    out.set(more, old.length);
+    return doc.createAccessor(a.getName()).setType(a.getType()).setNormalized(a.getNormalized()).setArray(out).setBuffer(a.getBuffer());
+  };
+  const was = [to.getIndices()!, ...to.listAttributes()];
+  for (const s of to.listSemantics()) {
+    to.setAttribute(s, longer(to.getAttribute(s)!, src.flatMap(({ prim, v, joint }) => {
+      if (s === 'JOINTS_0') return [joint, 0, 0, 0];
+      if (s === 'WEIGHTS_0') return [1, 0, 0, 0];
+      return prim.getAttribute(s)!.getElement(v, []);
+    })));
+  }
+  if (had + src.length > 65535) throw new Error('loose bits: too many corners for the rifles\' index');
+  to.setIndices(longer(to.getIndices()!, src.map((_, i) => had + i)));
+  // An accessor nothing uses is still written to the file.
+  for (const a of was) if (!a.listParents().some((p) => p !== doc.getRoot())) a.dispose();
 }
 
 /** Faces of the rifles' mesh that ride `<man>_shreds`: scraps of the sculpt on the rifle, hidden in the death clips by GH-1572. */

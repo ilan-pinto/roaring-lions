@@ -22,7 +22,7 @@ const KIT_FRONTS_ON = [['frontvest_L', 'spine'], ['frontvest_R', 'spine'], ['fro
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [['frontscrap', 'spine'], ...KIT_FRONTS_ON], falls: [['fall', 'wreck', 2]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'demo_squad.glb', men: ['demo_a', 'demo_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'inf_grenadier.glb', men: ['gre0', 'gre1', 'gre2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
@@ -32,9 +32,10 @@ const DEAD = [
 
 /** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
 const APPROVED: Readonly<Record<string, readonly (readonly [number, number, number])[]>> = {
-  'wreck/f0': [[0.4373, 0.0654, 0.8453], [0.5096, 0.3542, 0.8088], [0.1632, 0.1202, 0.7364]],
-  'wreck/f1': [[1.3057, 0.0666, -0.2846], [1.3883, 0.3549, -0.278], [1.1231, 0.1242, -0.5156]],
-  'wreck/f2': [[1.1507, 0.0602, -1.7034], [1.092, 0.3466, -1.6361], [1.4371, 0.1002, -1.6235]],
+  // Up to 9 mm from the sheet since GH-3112: his rifle has its magazine on, and lies on that too.
+  'wreck/f0': [[0.43, 0.0654, 0.8402], [0.5022, 0.3542, 0.8036], [0.1558, 0.1202, 0.7313]],
+  'wreck/f1': [[1.3024, 0.0666, -0.2923], [1.385, 0.3549, -0.2857], [1.1198, 0.1242, -0.5233]],
+  'wreck/f2': [[1.1577, 0.0602, -1.699], [1.0991, 0.3467, -1.6317], [1.4442, 0.1001, -1.6192]],
   // GH-1572, the engineers: as on the sheet made for the lead, who has said yes to the fix and not yet seen the places.
   'wreck/yah_a': [[1.0927, 0.0399, -0.9301], [1.2567, 0.2561, -1.0581], [0.8765, 0.0836, -1.1335]],
   'wreck/yah_b': [[0.7022, 0.0371, 0.1785], [0.9073, 0.2536, 0.1459], [0.6168, 0.0752, -0.1066]],
