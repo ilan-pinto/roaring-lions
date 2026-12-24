@@ -99,7 +99,7 @@ interface Walked { ms: number; at: THREE.Vector3[] }
  * `after` ticks more, a frame only every `perFrame` ticks when that is over 1. `halt`: he is told to stop that many ticks before.
  */
 async function walk(
-  t: MeshUnitTemplate, speed: number, bearing: number, o: { after?: number; perFrame?: number; to?: [number, number]; halt?: number; pinned?: boolean } = {}
+  t: MeshUnitTemplate, speed: number, bearing: number, o: { after?: number; perFrame?: number; to?: [number, number]; halt?: number; pinned?: boolean; setDown?: number } = {}
 ): Promise<{ frames: Walked[]; ragdoll: boolean; walk: RagdollDeath<unknown>['walk'] }> {
   const { after = 12, perFrame = 1, to = [20.5, 10.5] } = o;
   const sim = new Sim({ seed: 7, width: 24, height: 20, capacity: 4 });
@@ -132,6 +132,8 @@ async function walk(
       sim.state.pinned[victim] = 1;
       sim.state.suppression[victim] = fx.from(1);
     }
+    // Set down this many of his own steps further on, on his last living tick.
+    if (o.setDown !== undefined && k === KILL_TICK - 1) sim.state.posX[victim] += fx.from((o.setDown * speed) / 20);
     // A kill in combat comes before the tick's movement: he does not take that tick's step (`Sim.tick`).
     if (k === KILL_TICK) sim.debugKill(victim);
     const events = sim.tick().filter((e) => e.kind !== 'fire').map((e) => (e.kind === 'destroyed' ? { ...e, by: killer } : e)) as SimEvent[];
@@ -207,6 +209,7 @@ describe('the speed he carries (GH-3153)', () => {
       expect(w[0]).toBeCloseTo(2.7, 2);
       expect(w[1]).toBeCloseTo(0, 5);
     }
+    expect(await read({ setDown: 2 }), 'he was set down there').toBeUndefined();
     const back = (await read({ to: [2.5, 10.5] }))!;
     expect(back[0]).toBeCloseTo(-2.7, 2);
     const down = (await read({ to: [8.5, 18.5] }))!;
@@ -215,9 +218,56 @@ describe('the speed he carries (GH-3153)', () => {
     expect(await read({ to: [8.5, 10.5] }), 'he never moved').toBeUndefined();
     expect(await read({ halt: 2 }), 'he had stopped').toBeUndefined();
     expect(await read({ pinned: true }), 'he was pinned').toBeUndefined();
+    expect((await walk(t, SPEED.get('charge_squad')!, 1, { after: 4, pinned: true })).walk, 'the fastest team, pinned').toBeUndefined();
   }, 60_000);
 
-  it('is his unit\'s own at most: a shove adds nothing, and a man set down out of a carrier was not running', () => {
+  it('takes him the way he walked, whichever that is, and a rider killed with his carrier no way at all', async () => {
+    const t = await template('inf_squad');
+    for (const [name, to, sign] of [['south', [8.5, 18.5], 1], ['north', [8.5, 2.5], -1]] as const) {
+      const { frames } = await walk(t, 0.9, 0, { after: 4, to: [...to] });
+      const [a, b] = [50 / 3, 350 / 3].map((ms) => frames.find((f) => Math.abs(f.ms - ms) < 1)!.at);
+      a.forEach((p, i) => expect(((b[i].z - p.z) / 0.1) * sign, `${name}, man ${i}: m/s his way`).toBeGreaterThan(2));
+    }
+
+    const sim = new Sim({ seed: 7, width: 24, height: 20, capacity: 4 });
+    const jeep = sim.spawn(sim.addUnitType({ ...SQUAD, id: 'jeep', role: 'technical', hull: { ...SQUAD.hull, transport_slots: 2 }, mobility: { speed_tiles_s: 1.4 } }), 0, fx.from(8.5), fx.from(10.5));
+    const rider = sim.spawn(sim.addUnitType({ ...SQUAD, mobility: { speed_tiles_s: 0.9 } }), 0, fx.from(8), fx.from(10.5));
+    const r = new ThreeRenderer(sim, makeOpts(QUALITY_PRESETS.high));
+    const p = r as unknown as Priv;
+    p.meshUnitTemplates.set(SQUAD.id, [t]);
+    p.cssWidth = 1400;
+    p.cssHeight = 900;
+    r.camera.x = 10.5;
+    r.camera.y = 10.5;
+    await new Promise((res) => setTimeout(res, 0));
+    const tick = (n: number): void => {
+      for (let k = 0; k < n; k++) {
+        const events = sim.tick() as SimEvent[];
+        r.snapshot();
+        r.onEvents(events);
+        r.frame(1, 50);
+      }
+    };
+    sim.queueCommand({ kind: 'load', ids: [rider], carrier: jeep });
+    for (let k = 0; k < 200 && sim.state.carriedBy[rider] !== jeep; k++) tick(1);
+    expect(sim.state.carriedBy[rider], 'he is aboard').toBe(jeep);
+    sim.queueCommand({ kind: 'move', ids: [jeep], x: fx.from(20.5), y: fx.from(10.5) });
+    const x0 = sim.state.posX[rider];
+    tick(20);
+    expect(fx.toNumber(sim.state.posX[rider] - x0), 'and carried along, tiles').toBeGreaterThan(0.5);
+    let offered: RagdollDeath<unknown> | undefined;
+    p.ragdolls.claim = (d) => ((offered = d), false);
+    // The bail-out's hurt is the end of him.
+    sim.state.hp[rider] = 1;
+    sim.debugKill(jeep);
+    tick(1);
+    r.dispose();
+    expect(sim.state.alive[rider], 'he died with it').toBe(0);
+    expect(offered, 'his death was offered to the ragdolls').toBeDefined();
+    expect(offered!.walk).toBeUndefined();
+  }, 60_000);
+
+  it('is his unit\'s own at most: a longer step adds nothing, and a man set down out of a carrier was not running', () => {
     expect(walkAtDeath(0.03, 0.04, 0.05)).toEqual([expect.closeTo(1.8, 9), expect.closeTo(2.4, 9)]);
     expect(walkAtDeath(0.09, 0, 0.05)).toEqual([expect.closeTo(3, 9), 0]);
     expect(walkAtDeath(0.5, 0, 0.05)).toBeUndefined();

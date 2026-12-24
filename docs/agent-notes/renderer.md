@@ -718,14 +718,16 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   and shot from ahead slid back the way he came at 1.5 m/s. Every body now starts with his walk too (`walkAtDeath`, `carriedOn`), and he tips the
   way he is then going: shot from ahead he goes on at 2.6 m/s and falls on his face. A man who stood, had just stopped or was pinned starts as before, to the bit.
   - **The speed is the step of his last LIVING tick** (`lastStepX/Y`, tiles, read from the sim's positions in `snapshot`). Not `entitySpeed`:
-    the sim fights before it moves, so on the tick he dies he takes no step and that reads 0. No more than his unit's own step (a shove is not
-    a run), and a step over twice it is a man set down out of a carrier or a house, who starts from rest.
+    the sim fights before it moves, so a man killed in combat takes no step that tick and it reads 0. No more than his unit's own step, and a step over
+    twice it is a man set down out of a carrier or a house, who starts from rest. So does a rider killed as his carrier is lost: its step is not his.
   - **4 m/s at most (`CARRIED_MAX_M_S`; the factory manager, 24 Dec).** Only the Charge Squad (5.7) is over it, and a test names it. A falling
     runner catches the ground with his legs, which a ragdoll cannot: at 5.7, 344 of 768 Charge Squad men (45 in 100) went heels over head; at 4.0, 28 (4).
   - **The walk and the push together are no faster than the greater of the two.** Added at full run, a blast threw Charge Squad men 23 m:
     off the ground patch on a slope (the guard ended them) and into houses. Capped, they go no farther than a blast alone throws a standing man.
   - **Read** over 552 deaths, walking against standing: 0 men of 1,224 over 45 degrees (2), 167 at the 4 s limit (216), 26 heels over head (18), the
     shaking alike. The median man lies 1.7 m on, the Charge Squad's 2.5 m, the farthest 3.3 m.
+  - **His head may beat a dropped stone** (by 0.125 m, the Officer of Infantry): the ground stops his feet and he turns about them, as a tripped man does.
+    A stiff one at that test's 3.6 m/s is 0.50 m ahead (`ThreeRenderer.ragdoll-goes-down.test.ts`, which `file-readers.mjs` does not list: run all of `packages/render`).
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
   clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
   root: a childless root bone clear of the ground falls, one that stands on it (a mortar's tube) stays.

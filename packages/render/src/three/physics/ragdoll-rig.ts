@@ -77,7 +77,7 @@ const MAX_RADIUS_M = 0.15;
 const LIMB_LEAF_M = 0.35;
 /** A limb leaf's capsule is no fatter than this: a breach shield is a plate, and one as fat as it is wide outweighed half the man. */
 const MAX_LIMB_RADIUS_M = 0.08;
-/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 14.1 m, at 5 m/s. A body past the edge falls for ever. */
+/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.4 m, down a 25% slope. A body past the edge falls for ever. */
 export const PATCH_HALF_TILES = 6;
 
 interface BoneShapeSource {
@@ -581,14 +581,15 @@ export interface RagdollSeed {
   readonly walk?: readonly [number, number];
 }
 
-/** Slower than this is not walking, m/s: a man nudged by the next one, or one pinned and creeping (`squad-motion.ts`'s own line). */
-const WALKING_M_S = 0.05;
+/** Slower than this is not walking, m/s, but a pinned man's creep (a 64th of his speed: 0.09 for the Charge Squad). The slowest team walks at 1.35, the Sniper Team. */
+const WALKING_M_S = 0.25;
 /** The most a man carries into his fall, m/s (the factory manager's ruling, 24 Dec). A falling runner catches the ground with his legs,
  *  which a ragdoll cannot: at the Charge Squad's 5.7, the one team over this, 45 men in 100 went heels over head; at 4.0, 4 do. */
 export const CARRIED_MAX_M_S = 4;
 /**
  * GH-3153: the ground speed a man takes into his fall, m/s, from the step he took on his last living tick (tiles) and the longest his
  * unit takes, `CARRIED_MAX_M_S` at most. A step over twice that was not walked: he was set down (out of a carrier or a house), and starts from rest.
+ * The caller gives a rider no step of his own.
  */
 export function walkAtDeath(stepX: number, stepY: number, longest: number): readonly [number, number] | undefined {
   const step = Math.hypot(stepX, stepY);

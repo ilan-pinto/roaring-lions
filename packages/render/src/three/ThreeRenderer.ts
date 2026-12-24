@@ -2496,7 +2496,7 @@ export class ThreeRenderer implements Renderer {
   private readonly ragdollHeld = new WeakSet<DyingMeshUnit>();
   private readonly entitySpeed: Float64Array;
   /** GH-3153: each unit's own step on its last living tick, tiles: what a man killed on the move carries into his fall. Not the
-   *  tick he died on: the sim fights before it moves, so he takes no step on it and `entitySpeed` reads 0 there. */
+   *  tick he died on: the sim fights before it moves, so a man killed in combat takes no step on it and `entitySpeed` reads 0. */
   private readonly lastStepX: Float64Array;
   private readonly lastStepY: Float64Array;
   /**
@@ -6780,8 +6780,10 @@ export class ThreeRenderer implements Renderer {
       const dy = this.curY[i] - this.prevY[i];
       this.entitySpeed[i] = Math.hypot(dx, dy) * SIM_HZ;
       if (st.alive[i] !== 0) {
-        this.lastStepX[i] = dx;
-        this.lastStepY[i] = dy;
+        // A rider's step is his carrier's: killed as it is lost, he was not walking.
+        const own = st.carriedBy[i] < 0;
+        this.lastStepX[i] = own ? dx : 0;
+        this.lastStepY[i] = own ? dy : 0;
       }
 
       // GH-984 N2: a hull's tick ring (the wake's tail) and its churn/clod events -- written HERE, once per sim

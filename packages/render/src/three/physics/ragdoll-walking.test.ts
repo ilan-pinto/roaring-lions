@@ -58,6 +58,28 @@ describe('the start of a walking man\'s fall (GH-3153)', () => {
     }
   });
 
+  it('and the push with it, whichever way each points, no faster than the greater: he is blown off his way, and up', () => {
+    const f = files.find((x) => x.file === 'inf_squad.glb')!;
+    const e = instantiateMeshUnit(f.template, f.file);
+    play(e, 'move', 0.2);
+    // Walking 3 m/s and blown 5 across it: 5.83 together, held to 5, by the heading of the two. His feet: the tip adds next to nothing there.
+    for (const [away, walk, going] of [
+      [[1, 0], [0, 3], [4.29, 2.57]],
+      [[1, 0], [0, -3], [4.29, -2.57]],
+      [[0, -1], [3, 0], [2.57, -4.29]],
+      [[0, 1], [-3, 0], [-2.57, 4.29]],
+    ] as const) {
+      const { figures } = buildFigures(e, f.template, AT, { entityId: 9, deathTick: 40, away, push: BLAST, walk });
+      figures.forEach((g, i) => {
+        const v = g.bodies.filter((b) => !b.slung).reduce((a, b) => (b.capsule.centre[1] < a.capsule.centre[1] ? b : a)).linvel;
+        const who = `man ${i}, blown ${away.join()} walking ${walk.join()}: his feet, m/s`;
+        // The push is up to 30% off its size and a few degrees off its line, by the man.
+        expect(Math.hypot(v[0] - going[0], v[2] - going[1]), `${who} from ${going.join()}: ${v.join()}`).toBeLessThan(1.8);
+        expect(v[1], `${who} up`).toBeGreaterThan(1.5);
+      });
+    }
+  });
+
   it('a blast throws a running man no faster than it throws a standing one, or than he ran', () => {
     const f = files.find((x) => x.file === 'charge_squad.glb')!;
     // The lowest body: the tip turns him about his feet, and adds next to nothing there.
