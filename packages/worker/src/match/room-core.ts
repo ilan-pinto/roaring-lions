@@ -7,7 +7,7 @@
  * `readLog`.
  */
 import {
-  canonicalOrder, cleanChat, FORFEIT_MS, isSnapshotTick, LOG_PART_CHARS, MAX_CMDS_PER_SEAT_PER_FRAME, maxLogCmdChars, PAUSE_MS, PAUSES_PER_SEAT, OVER_CLOSE_MS, snapshotEvery,
+  canonicalOrder, cleanChat, FORFEIT_MS, isSnapshotTick, LOG_PART_CHARS, MAX_CMDS_PER_SEAT_PER_FRAME, matchCapTicksOf, maxLogCmdChars, PAUSE_MS, PAUSES_PER_SEAT, OVER_CLOSE_MS, snapshotEvery,
   type ClientMsg, type EndedReason, type Faction, type Frame, type MatchConfig, type OverResult, type RecordReason, type Seat, type ServerMsg, type Stamped, type SeatState,
 } from '@lions/net';
 
@@ -70,6 +70,12 @@ export interface RoomState {
   cmdTokensAtMs: [number, number];
   /** #559 H-1: characters of command JSON stamped into frames so far, against `logCmdCharsOf(room)`. */
   cmdChars: number;
+  /** GH-3004: each seat's budget of frames that carry its commands (`FRAME_BUDGET`). Memory only in effect: a woken room
+   *  starts each seat full (`revive`). */
+  frameTokens: [number, number];
+  /** GH-3004: each seat's sustained budget of frames that carry its commands (`FRAME_SUSTAIN`). Persisted with the state and
+   *  restored on a revive, so a woken room does not hand a seat a fresh burst. */
+  sustainTokens: [number, number];
   /** When the room ended, null while it lives: the room is wiped `PURGE_AFTER_MS` later (#559 H-1). */
   endedAtMs: number | null;
   /** Paced rounds (N4a task 6), all MEMORY ONLY: none is in `persistKey`, so the
@@ -127,16 +133,80 @@ export const CMD_BUDGET = { burst: 20, perSecond: 20 } as const;
  * Sawda's 35) stores proportionally more, `maxLogCmdChars`, so a heavy pair cannot void a long match.
  */
 export const MAX_LOG_CMD_CHARS = 2_000_000;
+/**
+ * GH-3004: the room paces the frames that carry a seat's commands, because each such frame is one storage row written
+ * (`match-room.ts`, R36). Two buckets a seat, this fast one and `FRAME_SUSTAIN`; each holds `burst` such frames and is refilled
+ * by one on every minted tick that is a multiple of its `everyTicks` (on the minted tick, so a pause or a stall refills
+ * nothing). While a seat holds a token of both, its waiting commands are stamped exactly as before; otherwise they stay in
+ * `pending`, in order, and are stamped once it does. Nothing is refused or dropped by the pacing itself (the per-seat pending
+ * cap, `MAX_PENDING_CMDS_PER_SEAT`, refuses past 12 waiting, as before), nothing ends a room, and every frame that carries
+ * commands is written through as before: only WHEN a paced seat's commands are stamped changes.
+ *  - Rate: while the sustained budget lasts, one frame every 4th tick (5 a second) carries `MAX_CMDS_PER_SEAT_PER_FRAME` (4)
+ *    commands, 20 a second, which is `CMD_BUDGET.perSecond`; past it, one frame a second.
+ *  - Delay: a paced seat's order waits for its next stamping tick: at most 3 ticks (150 ms) on the 4th-tick grid while 4 or
+ *    fewer are waiting, at most 19 (950 ms) once its sustained budget is spent.
+ *  - Two seats ordering on the same ticks share each frame; on different ticks each writes its own.
+ *  - Burst: well above the order-carrying frames honest play makes (the order desk every machine player goes through, at
+ *    its heaviest: 0.59 a second a seat on average, 19 in 30 s at most). A very fast human at 400 orders a minute keeps
+ *    this burst for a full minute; at 200 a minute it never runs out.
+ */
+export const FRAME_BUDGET = { burst: 100, everyTicks: 4 } as const;
+/**
+ * GH-3004: each seat's sustained pace for the frames that carry its commands, on top of `FRAME_BUDGET`: a bucket of `burst`
+ * such frames, refilled by one on every minted tick that is a multiple of `everyTicks` (one a second). A seat's commands are
+ * stamped only while it holds a token of both buckets; otherwise they wait in `pending`, in order. It is a seat's own, so one
+ * seat's orders never delay the other's. Nothing is refused or dropped by it beyond the existing per-seat pending cap, nothing
+ * ends a room, and every frame that carries commands is written through as before.
+ *  - Rate: past the burst, one command frame a second a seat, carrying everything the seat has waiting (up to
+ *    `MAX_PENDING_CMDS_PER_SEAT`), so the pace itself never costs an order.
+ *  - Burst: honest play makes at most about 0.6 such frames a second a seat, sustained over 30 s, below the refill, so it never
+ *    draws the burst down. A player at 120 orders a minute, each on its own tick, keeps it for about 10 minutes of nonstop
+ *    orders; at 400 a minute, about 2.
+ *  - The refill must not go up: the day's room count is sized on one a second with this burst.
+ */
+export const FRAME_SUSTAIN = { burst: 600, everyTicks: 20 } as const;
+
+/** GH-3004: each seat's `FRAME_SUSTAIN` tokens as they stood before minting tick `nextTick`, replayed from the stored log (every
+ *  frame that carried commands was written through, R36, so the log is the truth for them). A woken room takes this, not a
+ *  fresh bucket: the state's own copy dates from its last lifecycle write. */
+export function sustainOf(frames: readonly Frame[], nextTick: number): [number, number] {
+  const spent = new Map<number, [boolean, boolean]>();
+  for (const f of frames) {
+    if (f.cmds.length === 0) continue;
+    spent.set(f.tick, [f.cmds.some((c) => c.seat === 0), f.cmds.some((c) => c.seat === 1)]);
+  }
+  const tokens: [number, number] = [FRAME_SUSTAIN.burst, FRAME_SUSTAIN.burst];
+  for (let t = 0; t < nextTick; t++) {
+    if (t % FRAME_SUSTAIN.everyTicks === 0) for (const seat of [0, 1] as const) tokens[seat] = Math.min(FRAME_SUSTAIN.burst, tokens[seat] + 1);
+    const by = spent.get(t);
+    if (by) for (const seat of [0, 1] as const) if (by[seat]) tokens[seat] -= 1;
+  }
+  return tokens;
+}
 
 /** The command JSON characters this room may store: `MAX_LOG_CMD_CHARS` scaled by its map's match cap. */
 export function logCmdCharsOf(st: Pick<RoomState, 'map' | 'config'>): number {
   return maxLogCmdChars(st.config ?? st.map, MAX_LOG_CMD_CHARS);
 }
+/**
+ * GH-3004: the room ends this many MINTED ticks (60 s) after its match cap, unless its own close is already armed. The seats
+ * decide a match at the cap on a hash tick (`decideOnHashTick`: at most 20 ticks on), a seat at most `STALL_BEHIND_TICKS` (40)
+ * behind before the room stalls (and a stall mints nothing), so `over` reaches the room within about 60 ticks of the cap plus
+ * the network: the margin is twenty times that. A pause or a stall mints no tick, so neither shortens a match.
+ */
+export const CAP_MARGIN_TICKS = 1_200;
+
+/** The minted tick a room ends at: its config's match cap (`matchCapTicksOf`: the map's `cap_minutes`, 30 in a flag set-up
+ *  room, else 25 minutes; the config is the room's own, minted at the start, never a seat's message), plus `CAP_MARGIN_TICKS`. */
+export function roomEndTick(config: MatchConfig): number {
+  return matchCapTicksOf(config) + CAP_MARGIN_TICKS;
+}
+
 /** Hash ticks only one seat has reported, kept at most this many (forged ticks cannot grow the table). */
 const MAX_OPEN_HASHES = 16;
 
 export function createRoom(code: string, matchId: string, nowMs: number, map = '', factions: [Faction, Faction] = ['kdf', 'kdf']): RoomState {
-  return { code, matchId, createdMs: nowMs, status: 'lobby', config: null, seats: [null, null], tick: 0, pending: [], hashes: {}, lastHashTick: -1, stall: null, endedReason: null, pause: null, pausesLeft: [PAUSES_PER_SEAT, PAUSES_PER_SEAT], lastChatMs: [-1, -1], surrendered: null, map, factions, over: [-1, -1], overResults: [null, null], startedMs: null, recorded: false, closeAtMs: null, cmdTokens: [CMD_BUDGET.burst, CMD_BUDGET.burst], cmdTokensAtMs: [nowMs, nowMs], cmdChars: 0, endedAtMs: null, doneRound: [-1, -1], roundClosedAtMs: null, roundWait: null };
+  return { code, matchId, createdMs: nowMs, status: 'lobby', config: null, seats: [null, null], tick: 0, pending: [], hashes: {}, lastHashTick: -1, stall: null, endedReason: null, pause: null, pausesLeft: [PAUSES_PER_SEAT, PAUSES_PER_SEAT], lastChatMs: [-1, -1], surrendered: null, map, factions, over: [-1, -1], overResults: [null, null], startedMs: null, recorded: false, closeAtMs: null, cmdTokens: [CMD_BUDGET.burst, CMD_BUDGET.burst], cmdTokensAtMs: [nowMs, nowMs], cmdChars: 0, frameTokens: [FRAME_BUDGET.burst, FRAME_BUDGET.burst], sustainTokens: [FRAME_SUSTAIN.burst, FRAME_SUSTAIN.burst], endedAtMs: null, doneRound: [-1, -1], roundClosedAtMs: null, roundWait: null };
 }
 
 /** Every way a room ends goes through here, so the end is dated (#559 H-1). */
@@ -406,7 +476,10 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       return [];
     }
     case 'ack': {
-      if (msg.tick > s.lastAck) s.lastAck = msg.tick;
+      // GH-2595: never past the last minted tick, as hash, over and done are bounded by `st.tick`. Clamped, not refused: after
+      // a revive an honest client may have run past the restored tick. Unclamped, an ack far ahead hid the seat from the behind stall.
+      const acked = Math.min(msg.tick, st.tick - 1);
+      if (acked > s.lastAck) s.lastAck = acked;
       // An ack can only END a stall. Starting one is the clock's decision (and
       // seatGone's), so a healthy seat's ack never races ahead of the metronome.
       return recheckStall(st, nowMs, false);
@@ -627,6 +700,8 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
   st.cmdTokens = stored.cmdTokens ?? [CMD_BUDGET.burst, CMD_BUDGET.burst];
   st.cmdTokensAtMs = [nowMs, nowMs];
   st.cmdChars = stored.cmdChars ?? 0;
+  st.frameTokens = [FRAME_BUDGET.burst, FRAME_BUDGET.burst];
+  st.sustainTokens = stored.sustainTokens ?? [FRAME_SUSTAIN.burst, FRAME_SUSTAIN.burst];
   // An ended room persisted before the date was kept is wiped from this wake.
   st.endedAtMs = stored.endedAtMs ?? (st.status === 'ended' ? nowMs : null);
   if (tick > st.tick) {
@@ -642,7 +717,9 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
   st.roundClosedAtMs = null;
   for (const s of st.seats) {
     if (!s) continue;
-    s.lastAck = Math.max(s.lastAck, st.tick - 1);
+    // GH-2595: caught up, exactly. A stored lastAck is never honestly past st.tick - 1, so `max` only ever kept a value
+    // forged before the ack clamp (the whole state is persisted, and a deploy revives every live room).
+    s.lastAck = st.tick - 1;
     s.lastSeenMs = nowMs;
     // The drop's date is persisted with `connected`; a seat persisted gone
     // before the forfeit existed starts its clock at this wake.
@@ -690,12 +767,28 @@ export function clockTick(st: RoomState, nowMs: number): Effect[] {
     for (const seatState of st.seats) if (seatState) seatState.lastSeenMs = nowMs;
     out.push({ kind: 'send', to: 'all', msg: { t: 'resume' } });
   }
+  // GH-3004: the match is past its cap and nobody has settled it: the room ends as the TTL ends it. An armed close (a settled
+  // result) is left to `closeIfDue`, above.
+  if (st.config !== null && st.closeAtMs === null && st.tick >= roomEndTick(st.config)) {
+    endRoom(st, 'expired', nowMs);
+    st.stall = null;
+    st.pending = [];
+    return [...out, { kind: 'send', to: 'all', msg: { t: 'ended', reason: 'expired' } }];
+  }
+  // GH-3004: the pacing grid refills each seat's frame budget; a seat with no token leaves its commands waiting.
+  if (st.tick % FRAME_BUDGET.everyTicks === 0) for (const seat of [0, 1] as const) st.frameTokens[seat] = Math.min(FRAME_BUDGET.burst, st.frameTokens[seat] + 1);
+  if (st.tick % FRAME_SUSTAIN.everyTicks === 0) for (const seat of [0, 1] as const) st.sustainTokens[seat] = Math.min(FRAME_SUSTAIN.burst, st.sustainTokens[seat] + 1);
+  const may = [st.frameTokens[0] >= 1 && st.sustainTokens[0] >= 1, st.frameTokens[1] >= 1 && st.sustainTokens[1] >= 1];
   // At most MAX_CMDS_PER_SEAT_PER_FRAME of each seat's commands (#559 F2); the
-  // rest wait, in arrival order, for the next frames.
+  // rest wait, in arrival order, for the next frames. GH-3004: a frame a seat
+  // stamps on its LAST sustained token (it is paced to one a second) carries
+  // everything it has waiting, up to MAX_PENDING_CMDS_PER_SEAT, so the pacing
+  // never leaves orders to the pending cap that the grid would have served.
+  const per = [0, 1].map((seat) => (st.sustainTokens[seat] < 2 ? MAX_PENDING_CMDS_PER_SEAT : MAX_CMDS_PER_SEAT_PER_FRAME));
   const take: Stamped[] = [];
   const wait: Stamped[] = [];
   const taken = [0, 0];
-  for (const p of st.pending) (taken[p.seat]++ < MAX_CMDS_PER_SEAT_PER_FRAME ? take : wait).push(p);
+  for (const p of st.pending) (may[p.seat] && taken[p.seat]++ < per[p.seat] ? take : wait).push(p);
   const chars = take.reduce((n, p) => n + JSON.stringify(p.cmd).length, 0);
   if (st.cmdChars + chars > logCmdCharsOf(st)) {
     // #559 H-1: the room stores no more; the match is void.
@@ -705,6 +798,7 @@ export function clockTick(st: RoomState, nowMs: number): Effect[] {
     return [...out, { kind: 'send', to: 'all', msg: { t: 'ended', reason: 'void' } }];
   }
   st.cmdChars += chars;
+  for (const seat of [0, 1] as const) if (taken[seat] > 0) { st.frameTokens[seat] -= 1; st.sustainTokens[seat] -= 1; }
   const frame: Frame = { tick: st.tick, cmds: canonicalOrder(take) };
   st.pending = wait;
   st.tick++;

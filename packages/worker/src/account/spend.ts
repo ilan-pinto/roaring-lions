@@ -156,17 +156,22 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
   return sessionJson(out.status, out.body, setCookie);
 }
 
-/** What the member's claim and backfill journal rows already credited for coupon `id` (`detail.coupons[].credited`). */
-async function claimedFor(db: D1Like, memberId: string, id: string): Promise<number> {
+/** What the member's claim and backfill journal rows already credited, by coupon id (`detail.coupons[].credited`). ONE query
+ *  for every coupon, not one a coupon (GH-2289): several entries may share one code, and the route runs this on every attempt
+ *  of its CAS loop, so a per-entry read made its D1 cost grow with the entries (8 under one code passed the 50). */
+async function claimedByCoupon(db: D1Like, memberId: string): Promise<Map<string, number>> {
   const r = await db
     .prepare(
-      `SELECT COALESCE(SUM(json_extract(c.value, '$.credited')), 0) AS n
+      `SELECT json_extract(c.value, '$.id') AS id, COALESCE(SUM(json_extract(c.value, '$.credited')), 0) AS n
        FROM coin_journal j, json_each(j.detail, '$.coupons') c
-       WHERE j.member_id = ?1 AND j.kind IN ('claim', 'backfill') AND json_extract(c.value, '$.id') = ?2`,
+       WHERE j.member_id = ?1 AND j.kind IN ('claim', 'backfill')
+       GROUP BY json_extract(c.value, '$.id')`,
     )
-    .bind(memberId, id)
-    .first<{ n: number }>();
-  return r?.n ?? 0;
+    .bind(memberId)
+    .all<{ id: unknown; n: number }>();
+  const out = new Map<string, number>();
+  for (const row of r.results) if (typeof row.id === 'string') out.set(row.id, row.n);
+  return out;
 }
 
 export async function coupon(ctx: AccountCtx): Promise<Response> {
@@ -211,10 +216,11 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       };
     }
     let coins = 0;
+    const claimed = await claimedByCoupon(db, memberId);
     for (const id of red.ids) {
       const entry = table.find((c) => c.id === id);
       const grant = entry === undefined ? 0 : couponGrant(entry);
-      coins += Math.max(0, grant - (await claimedFor(db, memberId, id)));
+      coins += Math.max(0, grant - (claimed.get(id) ?? 0));
     }
     const statements: D1Stmt[] = [];
     const paid = grantCouponCoins(roar, coins, red.ids, ctx.now);
@@ -281,8 +287,10 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     const roar = asRoar(wallet, receipts);
     const after = resetFree(roar);
     // `earn` is emptied and `earn_lifetime` is not: the claim record outlives the reset (R15).
-    const entry: JournalEntry = { kind: 'reset', delta: after.coins.free - wallet.free, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now };
-    const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry])];
+    // The coin journal records coins that move: a reset of a wallet already at 0 empties the record and the free items with no row.
+    const delta = after.coins.free - wallet.free;
+    const entries: JournalEntry[] = delta === 0 ? [] : [{ kind: 'reset', delta, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now }];
+    const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, entries)];
     // GH-1680 C5: while the server holds the credits, the reset empties the row too, as one `reset` row that takes the
     // balance to 0 (so balance = SUM(delta) still holds), written even at a zero balance: the journal says it happened.
     // GH-1680 C6: a member with no row is seeded first, in this batch, so the reset row follows a `migrate` row.

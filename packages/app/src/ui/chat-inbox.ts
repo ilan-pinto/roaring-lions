@@ -29,14 +29,38 @@
  * `HELD_MAX`, the oldest dropped first) and delivered through the filter once it is in, with chat-off and mutes read again then; if
  * the load fails, the held lines are dropped. A line is never shown unfiltered.
  *
+ *  4. **A blocked member** (GH-1417 S3, the lead's D5; GH-2249): a member the player blocked on this device (`chat/block-list.ts`, by
+ *     public id) is hidden in this room and every later one. A guest has no id to block, so a guest is only ever muted.
+ *
+ * The inbox also keeps the reporter's own copy of the room's last `REPORT_LINES_MAX` lines (D6 v1), which is all a report carries as
+ * evidence. It keeps them while the chat is shown at all (not closed by the room, not off), muted and blocked seats included: muting
+ * someone and then reporting them is the ordinary order.
+ *
  * Presentation only: nothing here touches a command, a frame or the sim (invariant 4), and the room still relays and rate-limits every
- * line. The persistent block and reporting are later slices.
+ * line.
  */
 import type { Seat } from '@lions/net';
+import type { BlockList } from '../chat/block-list';
+import { REPORT_LINES_MAX, type RecordedLine } from '../feedback/report';
 import type { ChatFilterView } from './chat-filter';
 import { chatFilterNow, loadChatFilter } from './chat-filter-gate';
 
-export type ChatVerdict = 'show' | 'closed' | 'off' | 'muted';
+export type ChatVerdict = 'show' | 'closed' | 'off' | 'blocked' | 'muted';
+
+/** Who a seat is, for the persistent block (GH-1417 S3): the list to consult and each seat's member public id (null for a guest or a bot,
+ *  or when no id is known yet). */
+export interface InboxWho {
+  blocks: BlockList;
+  publicIdOf(seat: Seat): string | null;
+}
+
+/** The lines a report dialog is opened on, taken ONCE: the dialog shows them, and every send and retry sends exactly them. */
+export interface ReportSnapshot {
+  /** The raw lines, oldest first: the evidence. */
+  lines: RecordedLine[];
+  /** How each may be shown to the reporter, same length; null where the player's own filter hid it (the raw line is still sent). */
+  shown: (string | null)[];
+}
 
 /** How many received lines an inbox holds while the filter loads; past it the oldest is dropped (hidden, never shown raw). */
 export const HELD_MAX = 50;
@@ -55,6 +79,12 @@ export class ChatInbox {
   private waiting = false;
   /** GH-2719: the room said chat is closed (the lobby's `chat: false`). */
   private closedByRoom = false;
+  /** The reporter's own copy of the room's recent lines, oldest first (D6 v1). */
+  private readonly ring: RecordedLine[] = [];
+  /** The seats that have said anything in this room, kept after their lines leave the ring: the chat's Report stays offered. */
+  private readonly heard = new Set<Seat>();
+  private who: InboxWho | null = null;
+  private unwatchBlocks: (() => void) | null = null;
 
   /** `enabled` and `mask` are read at every line, so a setting changed over a running match applies to the next line. `filter` is the
    *  shipped lists for the active UI language, null until they have loaded (`chat-filter-gate.ts`), and `load` asks for them; a test
@@ -75,8 +105,50 @@ export class ChatInbox {
     this.own = own;
   }
 
+  /** The block list and the seats' public ids, replaced by whichever screen asks last (the lobby, then the battlefield). */
+  useWho(who: InboxWho): void {
+    if (this.who?.blocks !== who.blocks) {
+      this.unwatchBlocks?.();
+      this.unwatchBlocks = who.blocks.onChange(() => this.notify());
+    }
+    this.who = who;
+  }
+
   isEnabled(): boolean {
     return this.enabled();
+  }
+
+  /** The member public id of this seat, or null (a guest, a bot, or no identity known yet). */
+  publicIdOf(seat: Seat): string | null {
+    return this.who?.publicIdOf(seat) ?? null;
+  }
+
+  /** True when the player has blocked the member in this seat. Never true for a guest: there is nothing to recognise. */
+  isBlocked(seat: Seat): boolean {
+    // This player's own seat is never blocked: a browser that once blocked a member who later signs in here must still show that member
+    // their own lines (review, GH-2249).
+    if (seat === this.own) return false;
+    const id = this.publicIdOf(seat);
+    return id !== null && this.who !== null && this.who.blocks.has(id);
+  }
+
+  /** Whether this seat can be blocked at all: only a member has a public id (D5). */
+  canBlock(seat: Seat): boolean {
+    return this.publicIdOf(seat) !== null;
+  }
+
+  /** Blocks (or unblocks) the member in `seat` on this device. False when the seat is not a member. */
+  setBlocked(seat: Seat, on: boolean): boolean {
+    const id = this.publicIdOf(seat);
+    if (id === null || this.who === null) return false;
+    if (on) return this.who.blocks.add(id);
+    this.who.blocks.remove(id);
+    return true;
+  }
+
+  toggleBlocked(seat: Seat): boolean {
+    this.setBlocked(seat, !this.isBlocked(seat));
+    return this.isBlocked(seat);
   }
 
   /** GH-2719: whether the room said chat is closed. */
@@ -88,18 +160,28 @@ export class ChatInbox {
   setRoomClosed(closed: boolean): void {
     if (closed === this.closedByRoom) return;
     this.closedByRoom = closed;
-    for (const fn of [...this.listeners]) fn();
+    this.notify();
   }
 
   verdict(seat: Seat): ChatVerdict {
     if (this.closedByRoom) return 'closed';
     if (!this.enabled()) return 'off';
+    if (this.isBlocked(seat)) return 'blocked';
     return this.muted.has(seat) ? 'muted' : 'show';
   }
 
   /** Hands `text` to `show` if, and only if, this seat's line may be drawn, with its masked words replaced unless it is this player's
    *  own line echoed back (a `hide` word hides it all the same). The only way a sink learns a received line. */
   deliver(seat: Seat, text: string, show: (text: string) => void): void {
+    // The reporter's copy: kept while the chat is shown at all, a muted or blocked seat's lines included. With the chat closed by the
+    // room or turned off nothing is kept, because nothing was shown.
+    if (!this.closedByRoom && this.enabled()) this.record(seat, text);
+    this.present(seat, text, show);
+  }
+
+  /** The verdict, then the filter (or the wait for it). Held lines come back here, not to `deliver`, so the reporter's copy, taken on
+   *  arrival, never takes a line twice. */
+  private present(seat: Seat, text: string, show: (text: string) => void): void {
     if (this.verdict(seat) !== 'show') return;
     const f = this.filter();
     if (f === null) {
@@ -115,7 +197,7 @@ export class ChatInbox {
     return this.held.length;
   }
 
-  /** Keeps a line until the filter loads, then hands each held line back through `deliver` (so chat-off and mutes are read again). A
+  /** Keeps a line until the filter loads, then hands each held line back through `present` (so chat-off, blocks and mutes are read again). A
    *  failed load drops them: hidden, never shown raw. The next line that arrives asks again. */
   private hold(line: HeldLine): void {
     if (this.held.length >= HELD_MAX) this.held.shift();
@@ -127,7 +209,7 @@ export class ChatInbox {
       const lines = this.held.splice(0);
       // Still no filter (a failed load, or a loader that resolved without one): the lines are dropped, never shown.
       if (!ok || this.filter() === null) return;
-      for (const l of lines) this.deliver(l.seat, l.text, l.show);
+      for (const l of lines) this.present(l.seat, l.text, l.show);
     });
   }
 
@@ -143,6 +225,40 @@ export class ChatInbox {
     return f.line(text, { mask: true }).kind === 'hide';
   }
 
+  private record(seat: Seat, text: string): void {
+    const first = !this.heard.has(seat);
+    this.heard.add(seat);
+    this.ring.push({ seat, text });
+    while (this.ring.length > REPORT_LINES_MAX) this.ring.shift();
+    // A chat's Report shows once the other seat has said something: tell the chats when that first happens.
+    if (first) this.notify();
+  }
+
+  /** Whether `seat` has said anything in this room while the chat was shown: a chat's Report needs something to point at. It holds after
+   *  that seat's lines have left the reporter's copy (ten of this player's own would push them out), so the button never vanishes. */
+  hasHeard(seat: Seat): boolean {
+    return this.heard.has(seat);
+  }
+
+  /** The last lines received, oldest first, with how each may be shown to the reporter, taken at one instant. A report dialog takes this
+   *  once and never asks again. Shown is what the chat itself would draw (masked unless it is this seat's own echo) and null where the
+   *  filter hides the line or has not loaded: a line is never shown unfiltered. Blocks and mutes are not read here: the report is about
+   *  exactly those lines. */
+  snapshot(): ReportSnapshot {
+    const lines = this.ring.map((l) => ({ ...l }));
+    const f = this.filter();
+    const shown = lines.map((l) => {
+      if (f === null) return null;
+      const v = f.line(l.text, { mask: l.seat !== this.own && this.mask() });
+      return v.kind === 'show' ? v.text : null;
+    });
+    return { lines, shown };
+  }
+
+  private notify(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+
   isMuted(seat: Seat): boolean {
     return this.muted.has(seat);
   }
@@ -151,7 +267,7 @@ export class ChatInbox {
     if (on === this.muted.has(seat)) return;
     if (on) this.muted.add(seat);
     else this.muted.delete(seat);
-    for (const fn of [...this.listeners]) fn();
+    this.notify();
   }
 
   toggleMuted(seat: Seat): boolean {
@@ -159,7 +275,7 @@ export class ChatInbox {
     return this.muted.has(seat);
   }
 
-  /** Calls `fn` when a mute or the room's closed state changes; returns the unsubscribe. */
+  /** Calls `fn` when a mute, a block, the room's closed state or whether a seat has spoken changes; returns the unsubscribe. */
   onChange(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -173,11 +289,18 @@ const INBOXES = new WeakMap<object, ChatInbox>();
  * (`handOver`), so both get the same inbox and a mute carries from one to the other. A transport that is gone takes its inbox with it.
  * `own` is the seat this player holds in the room, whose echoed lines the mask leaves alone.
  */
-export function inboxOf(transport: object, enabled: () => boolean, mask: () => boolean = () => true, own: Seat | null = null): ChatInbox {
+export function inboxOf(
+  transport: object,
+  enabled: () => boolean,
+  mask: () => boolean = () => true,
+  own: Seat | null = null,
+  who: InboxWho | null = null,
+): ChatInbox {
   let inbox = INBOXES.get(transport);
   if (inbox === undefined) {
     inbox = new ChatInbox(enabled, mask, undefined, undefined, own);
     INBOXES.set(transport, inbox);
   } else inbox.useEnabled(enabled, mask, own);
+  if (who !== null) inbox.useWho(who);
   return inbox;
 }

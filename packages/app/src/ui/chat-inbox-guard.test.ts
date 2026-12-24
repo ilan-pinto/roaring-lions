@@ -64,6 +64,13 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     expect(main).toMatch(/inboxOf\(room,/);
   });
 
+  // GH-2948: the battlefield builds its chat without a text input in a public room, on the room's own fact, not on a report target
+  // (which is null against a guest). `main.ts` cannot be mounted here, so the source is read.
+  it('the battlefield chat is quick-only in a public room', () => {
+    const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
+    expect(main).toContain('...(match.publicRoom === true ? { quickOnly: true } : {}),');
+  });
+
   it('nothing but the settings module reads or writes `lions.settings`, and the chat setting is read through the settings object', () => {
     const hits = scan(/lions\.settings/).map((h) => h.file);
     expect(new Set(hits)).toEqual(new Set(['settings.ts']));
@@ -72,16 +79,49 @@ describe('the chat inbox is the only door (GH-1417 S1)', () => {
     expect(main).toContain('req.settings.get().chat.enabled');
   });
 
+  // GH-2249 (GH-1417 S3): the block list has one door, a report's lines have one source, and both screens share one list.
+  it('nothing but chat/block-list.ts names `lions.chat.blocked`', () => {
+    expect(new Set(scan(/lions\.chat\.blocked/).map((h) => h.file))).toEqual(new Set(['chat/block-list.ts']));
+  });
+
+  it('a chat report takes ONE snapshot of the inbox as its dialog opens, and the send carries those fitted lines, never a second read', () => {
+    const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
+    expect(main.match(/chatInbox\.snapshot\(\)/g)?.length).toBe(1);
+    expect(main).toContain('const fit = snap === null ? null : fitReportLines(snap.lines, peer, snap.shown);');
+    expect(main).toContain('lines: lines.lines.map((z) => z.line)');
+    // A stored report mutes the reported seat for the rest of the room, from every entry (the chat, the pause menu, the end panel).
+    expect(main).toContain('onSent: () => chatInbox?.setMuted(peer, true),');
+    // One report per match (GH-2920 part 2): nothing opens while a report is on its way or once one was stored; the send itself waits
+    // (begin, then settle on ANY answer, stored or not, in a finally); and every entry reads the same state.
+    expect(main).toContain('if (reportSent.busy()) return;');
+    expect(main).toContain("if (!reportSent.begin()) return { kind: 'aborted' };");
+    expect(main).toMatch(/stored = r\.kind === 'sent';\n\s+return r;\n\s+\} finally \{\n\s+reportSent\.settle\(stored\);/);
+    expect(main.match(/reportState: reportSent/g)?.length, 'the chat, the pause menu and the end panel').toBe(3);
+    // One report path and one dialog (GH-2911's): nothing else builds or opens one.
+    expect(new Set(scan(/\breportDialog\(/).filter((h) => !/export function/.test(h.text)).map((h) => h.file))).toEqual(new Set(['main.ts']));
+  });
+
+  it('both screens hand the inbox the browser\'s one block list, so a block made in the lobby holds in the match', () => {
+    const versus = readFileSync(join(SRC, 'ui/versus.ts'), 'utf8');
+    const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
+    expect(versus).toContain('blocks: deps.blocks ?? browserBlockList(),');
+    expect(main).toContain('blocks: rk().browserBlockList(),');
+    // The match's ids: the hand-over's labels, else the public match's report target (GH-2919's reload path keeps it); no store of its own.
+    expect(main).toContain('match.labels?.[seat]?.publicId ?? (reportOffer !== null && seat === reportOffer.peer ? reportOffer.target : null);');
+    expect(main).toContain('publicIdOf: seatPublicId,');
+  });
+
   it('GH-1417 S2: both sinks hand the inbox the mask setting, read through the settings object, and this player\'s seat (CR4: its own echo is not masked); nothing names a hide setting', () => {
     const versus = readFileSync(join(SRC, 'ui/versus.ts'), 'utf8');
     const main = readFileSync(join(SRC, 'main.ts'), 'utf8');
-    expect(main).toContain('inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat)');
+    expect(main).toContain('inboxOf(room, () => req.settings.get().chat.enabled, () => req.settings.get().chat.mask, netSeat, {');
     expect(main).toContain('chatMask: () => settingsDeps.get().chat.mask');
     // The lobby's typed lines and its preset phrases (S1b's onQuick), and its NetChat.
     // GH-2719 adds one of each to the lobby: the room's first lobby (`o.transport`) and every later one tell the inbox of chat: false.
-    expect(versus.match(/inboxOf\(room\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, room\.seat\)/g)?.length).toBe(3);
-    expect(versus.match(/inboxOf\(r\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, r\.seat\)/g)?.length).toBe(1);
-    expect(versus.match(/inboxOf\(o\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, o\.seat\)/g)?.length).toBe(1);
+    // GH-2249: every one hands the inbox who sits where too, so a block made in the lobby holds in it whichever line arrives first.
+    expect(versus.match(/inboxOf\(room\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, room\.seat, whoOf\(\(\) => room\.labels, deps\)\)/g)?.length).toBe(3);
+    expect(versus.match(/inboxOf\(r\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, r\.seat, whoOf\(\(\) => r\.labels, deps\)\)/g)?.length).toBe(1);
+    expect(versus.match(/inboxOf\(o\.transport, deps\.chatEnabled \?\? \(\(\) => true\), deps\.chatMask, o\.seat, whoOf\(\(\) => room\.labels, deps\)\)/g)?.length).toBe(1);
     // every call names a seat: one left without it would mask this player's own lines on whichever screen asked last
     expect(versus.match(/inboxOf\(/g)?.length).toBe(5);
     expect(main.match(/inboxOf\(/g)?.length).toBe(1);

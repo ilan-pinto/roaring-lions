@@ -34,6 +34,7 @@ const ONE = (status: number, calls: number, st: number): Pin => ({ status: [stat
 
 /** Each read is run once on the world at its read caps; each write on a fresh world. */
 const PINS: Record<string, Pin> = {
+  'GET reach': ONE(200, 1, 1),
   'GET summary': ONE(200, 2, 2),
   'GET per-day': ONE(200, 1, 1),
   'GET funnel': ONE(200, 2, 2),
@@ -42,7 +43,7 @@ const PINS: Record<string, Pin> = {
   'GET accounts': ONE(200, 1, 1),
   'GET loadouts': ONE(200, 1, 1),
   'GET health': ONE(200, 4, 4),
-  'GET crashes': ONE(200, 2, 2),
+  'GET crashes': ONE(200, 3, 3), // the two reads, and where the newest reports end
   'GET timeline': ONE(200, 1, 1),
   'POST members/blank': ONE(200, 1, 1),
   'POST bots/blank': ONE(404, 1, 1), // the same one UPDATE ... RETURNING whether or not a seat matches
@@ -58,11 +59,14 @@ const PINS: Record<string, Pin> = {
   'POST feedback/:id delete': ONE(200, 2, 4),
   'GET feedback/:id/shot': ONE(200, 1, 1),
   'GET feedback/:id/replay': ONE(200, 1, 1),
-  'GET members/whoami': ONE(200, 5, 6),
+  'GET members/whoami': ONE(200, 6, 7), // GH-2877: +1, the casual flag
   'GET members/find': ONE(200, 3, 3),
-  'GET members/:id': ONE(200, 13, 14),
+  'GET members/:id': ONE(200, 14, 15), // GH-2877: +1, the last lock's journal row
   'GET members/:id/journal': ONE(200, 7, 8),
   'POST members/switch': ONE(200, 4, 6),
+  'POST members/:id/lock': ONE(200, 8, 11), // GH-2877: gate reads, the member and identity reads, one batch (3 statements for two identities)
+  'POST members/:id/tester': ONE(200, 7, 9), // GH-2892: gate reads (session, admin, flags.admin, the day count), the member and tester read, one batch of 2
+  'POST members/casual': ONE(200, 6, 8), // GH-2877: the gate, then the flag and the journal row in one batch
   'POST members/:id/coins': { status: [200, 200, 200, 409], calls: [10, 16, 22, 23], st: 42 },
   'POST members/:id/credits': { status: [200, 200, 200, 409], calls: [11, 17, 23, 24], st: 43 },
 };
@@ -154,7 +158,7 @@ const POSTS = (get: string, post: string): Partial<Record<Method, string>> => ({
  * goes red as surely as a new path does.
  */
 const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
-  ...Object.fromEntries(['summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
+  ...Object.fromEntries(['reach', 'summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
   'members/blank': { POST: 'POST members/blank' },
   'bots/blank': { POST: 'POST bots/blank' },
   members: {},
@@ -173,6 +177,9 @@ const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
   'members/switch': { POST: 'POST members/switch' },
   'members/:id/coins': { POST: 'POST members/:id/coins' },
   'members/:id/credits': { POST: 'POST members/:id/credits' },
+  'members/:id/lock': { POST: 'POST members/:id/lock' },
+  'members/:id/tester': { POST: 'POST members/:id/tester' },
+  'members/casual': { POST: 'POST members/casual' },
 };
 
 /**

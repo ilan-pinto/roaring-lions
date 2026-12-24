@@ -13,6 +13,8 @@ export interface SeatWorld {
   /** Structure and tunnel ids are `0..count-1` in the sim; anything else names nothing. */
   structureExists(id: number): boolean;
   tunnelExists(id: number): boolean;
+  /** GH-7 S3: device `id` is in the sim's device table (placed at load, so both machines agree; spent or not is the sim's). */
+  deviceExists(id: number): boolean;
   /** GH-681: the faction a seat plays, from the shared match config (single-
    *  player: KDF). Only the Sarim seat sends tunnel orders (T-R4). */
   factionOfSeat(seat: Seat): Faction;
@@ -86,6 +88,10 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.structureExists(cmd.structure);
     case 'chargeTunnel':
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.tunnelExists(cmd.tunnel);
+    case 'defuse':
+      // GH-7 S3: devices are mission data and a versus room has no mission (the design's §2.6), so the order drops there on
+      // both machines, as intel does. Elsewhere: own units, and a device that was placed.
+      return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.deviceExists(cmd.device);
     case 'load':
       // GH-972: every carrier a group load names is the seat's own, or the sim would send riders to a rival's hull.
       return cmd.ids.length > 0 && cmd.ids.every(own) && own(cmd.carrier) && (cmd.carriers === undefined || cmd.carriers.every(own));
@@ -122,6 +128,12 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
     case 'callStrike':
       return !world.versus && own(cmd.caller) && onMap(cmd.x, cmd.y);
+    case 'rally': case 'digIn':
+      // GH-298 (officers S5): officers stay out of versus (the build plan, section 5), so every room drops their orders
+      // on both machines; outside a room the officer must be the seat's own.
+      return !world.versus && own(cmd.officer);
+    case 'assaultOrder':
+      return !world.versus && own(cmd.officer) && cmd.squads.length > 0 && cmd.squads.every(own);
     case 'reveal':
       return !world.versus && cmd.side === side && onMap(cmd.x, cmd.y);
     case 'build': case 'cancelBuild': case 'clearRally':
@@ -131,7 +143,7 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       return (!world.versus || world.economy) && cmd.side === side;
     case 'setRally':
       return (!world.versus || world.economy) && cmd.side === side && onMap(cmd.x, cmd.y);
-    case 'support':
+    case 'support': case 'priorityCall': // GH-298 (officers S6): officers stay out of versus, as fire support does
       return !world.versus && cmd.side === side && onMap(cmd.x, cmd.y);
     case 'construct': case 'cancelConstruct':
       // The sim's own field-works orders never come from a client (`cleanCommand`

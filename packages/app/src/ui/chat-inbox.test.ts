@@ -1,6 +1,7 @@
 // GH-1417 S1: the one door a received chat line goes through.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { ChatInbox, HELD_MAX, inboxOf } from './chat-inbox';
+import { createBlockList } from '../chat/block-list';
+import { ChatInbox, HELD_MAX, inboxOf, type InboxWho } from './chat-inbox';
 import { compileFilter, viewOf, type ChatFilterView } from './chat-filter';
 import { loadChatFilter } from './chat-filter-gate';
 
@@ -83,6 +84,201 @@ describe('inboxOf', () => {
     expect(inbox.isEnabled()).toBe(true);
     inboxOf(transport, () => false);
     expect(inbox.isEnabled()).toBe(false);
+  });
+});
+
+// GH-2249 (GH-1417 S3): the persistent block (members, by public id), the per-room mute for guests, and the reporter's copy.
+const MEMBER = 'ABCDEFG1';
+const store = () => {
+  const d: Record<string, string> = {};
+  return { getItem: (k: string) => d[k] ?? null, setItem: (k: string, v: string) => void (d[k] = v), removeItem: (k: string) => void delete d[k] };
+};
+const whoWith = (ids: [string | null, string | null], blocks = createBlockList(store())): InboxWho => ({ blocks, publicIdOf: (seat) => ids[seat] });
+const texts = (inbox: ChatInbox): string[] => inbox.snapshot().lines.map((l) => `${l.seat}:${l.text}`);
+
+describe('ChatInbox block (D5, GH-2249)', () => {
+  it('hides a blocked member and only that member, and shows them again after an unblock', () => {
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho(whoWith([null, MEMBER]));
+    expect(inbox.setBlocked(1, true)).toBe(true);
+    expect(inbox.verdict(1)).toBe('blocked');
+    expect(lines(inbox, [[0, 'mine'], [1, 'theirs']])).toEqual(['0:mine']);
+    inbox.setBlocked(1, false);
+    expect(lines(inbox, [[1, 'back']])).toEqual(['1:back']);
+  });
+
+  it('a guest cannot be blocked: no id, nothing stored, and the guest is muted instead', () => {
+    const blocks = createBlockList(store());
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho(whoWith([null, null], blocks));
+    expect(inbox.canBlock(1)).toBe(false);
+    expect(inbox.setBlocked(1, true)).toBe(false);
+    expect(blocks.all()).toEqual([]);
+    expect(lines(inbox, [[1, 'hi']])).toEqual(['1:hi']);
+    inbox.setMuted(1, true);
+    expect(lines(inbox, [[1, 'hi']])).toEqual([]);
+  });
+
+  it('a block outlives the room, and is the person, not the seat', () => {
+    const blocks = createBlockList(store());
+    const first = new ChatInbox(() => true);
+    first.useWho(whoWith([null, MEMBER], blocks));
+    first.setBlocked(1, true);
+    const later = new ChatInbox(() => true);
+    later.useWho(whoWith([null, MEMBER], blocks));
+    expect(later.verdict(1)).toBe('blocked');
+    const swapped = new ChatInbox(() => true);
+    swapped.useWho(whoWith([MEMBER, null], blocks));
+    expect(swapped.verdict(0)).toBe('blocked');
+    expect(swapped.verdict(1)).toBe('show');
+  });
+
+  it('a room\'s close and the setting win over blocked, and blocked wins over muted', () => {
+    let on = false;
+    const inbox = new ChatInbox(() => on);
+    inbox.useWho(whoWith([null, MEMBER]));
+    inbox.setBlocked(1, true);
+    inbox.setMuted(1, true);
+    expect(inbox.verdict(1)).toBe('off');
+    on = true;
+    expect(inbox.verdict(1)).toBe('blocked');
+    inbox.setRoomClosed(true);
+    expect(inbox.verdict(1)).toBe('closed');
+  });
+
+  it('a change to the block list made elsewhere (another tab) reaches this inbox\'s listeners', () => {
+    const blocks = createBlockList(store());
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho(whoWith([null, MEMBER], blocks));
+    const fn = vi.fn();
+    inbox.onChange(fn);
+    blocks.add(MEMBER);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(inbox.isBlocked(1)).toBe(true);
+  });
+
+  it('replacing the list does not leave a listener on the old one, and the same list again adds none', () => {
+    const a = createBlockList(store());
+    const b = createBlockList(store());
+    const inbox = new ChatInbox(() => true);
+    inbox.useWho(whoWith([null, MEMBER], a));
+    inbox.useWho(whoWith([null, MEMBER], b));
+    inbox.useWho(whoWith([null, MEMBER], b));
+    const fn = vi.fn();
+    inbox.onChange(fn);
+    a.add(MEMBER);
+    expect(fn).not.toHaveBeenCalled();
+    b.add(MEMBER);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('this player\'s own seat is never blocked, even when this browser once blocked the member now signed in here', () => {
+    const blocks = createBlockList(store());
+    blocks.add(MEMBER);
+    const inbox = new ChatInbox(() => true, undefined, undefined, undefined, 0);
+    inbox.useWho(whoWith([MEMBER, null], blocks));
+    expect(inbox.isBlocked(0)).toBe(false);
+    expect(inbox.verdict(0)).toBe('show');
+    expect(lines(inbox, [[0, 'my own']])).toEqual(['0:my own']);
+  });
+
+  it('inboxOf wires the list once and keeps it across the lobby-to-match handover', () => {
+    const transport = {};
+    const lobby = inboxOf(transport, () => true, undefined, null, whoWith([null, MEMBER]));
+    lobby.setBlocked(1, true);
+    const match = inboxOf(transport, () => true);
+    expect(match).toBe(lobby);
+    expect(match.isBlocked(1)).toBe(true);
+  });
+});
+
+describe('ChatInbox reporter\'s copy (D6, GH-2249)', () => {
+  it('keeps the last ten lines received, oldest first, both seats', () => {
+    const inbox = new ChatInbox(() => true);
+    for (let i = 0; i < 14; i++) inbox.deliver((i % 2) as 0 | 1, `n${i}`, () => undefined);
+    const r = inbox.snapshot().lines;
+    expect(r).toHaveLength(10);
+    expect(r[0]).toEqual({ seat: 0, text: 'n4' });
+    expect(r[9]).toEqual({ seat: 1, text: 'n13' });
+  });
+
+  it('keeps a muted or blocked seat\'s line (mute, then report, is the ordinary order), but nothing while chat is off or closed', () => {
+    let on = true;
+    const inbox = new ChatInbox(() => on);
+    inbox.useWho(whoWith([null, MEMBER]));
+    inbox.setMuted(1, true);
+    inbox.deliver(1, 'muted line', () => undefined);
+    inbox.setBlocked(1, true);
+    inbox.deliver(1, 'blocked line', () => undefined);
+    on = false;
+    inbox.deliver(1, 'chat off line', () => undefined);
+    on = true;
+    inbox.setRoomClosed(true);
+    inbox.deliver(1, 'closed line', () => undefined);
+    expect(texts(inbox)).toEqual(['1:muted line', '1:blocked line']);
+  });
+
+  it('a snapshot is a copy taken at one instant: later lines and edits to it do not reach the inbox', () => {
+    const inbox = new ChatInbox(() => true);
+    inbox.deliver(1, 'first', () => undefined);
+    const snap = inbox.snapshot();
+    inbox.deliver(1, 'second', () => undefined);
+    const l0 = snap.lines[0];
+    if (l0 !== undefined) l0.text = 'forged';
+    expect(snap.lines.map((l) => l.text)).toEqual(['forged']);
+    expect(texts(inbox)).toEqual(['1:first', '1:second']);
+  });
+
+  it('tells a listener when a seat first speaks (the Report button appears), not on every line, and keeps it after the ring moves on', () => {
+    const inbox = new ChatInbox(() => true);
+    const fn = vi.fn();
+    inbox.onChange(fn);
+    expect(inbox.hasHeard(1)).toBe(false);
+    inbox.deliver(1, 'a', () => undefined);
+    inbox.deliver(1, 'b', () => undefined);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(inbox.hasHeard(1)).toBe(true);
+    expect(inbox.hasHeard(0)).toBe(false);
+    // Ten of this player's own push the other seat's lines out of the copy; the Report stays offered.
+    for (let i = 0; i < 10; i++) inbox.deliver(0, `mine ${i}`, () => undefined);
+    expect(inbox.snapshot().lines.every((l) => l.seat === 0)).toBe(true);
+    expect(inbox.hasHeard(1)).toBe(true);
+  });
+
+  it('a line held for the filter is recorded once, on arrival, not again on release', async () => {
+    let filter: ChatFilterView | null = null;
+    let settle: () => void = () => undefined;
+    const fixture = viewOf(compileFilter([{ lang: 'en', hide: ['zorgon'], mask: ['blarg'], allow: [] }], () => true));
+    const load = () => new Promise<boolean>((resolve) => { settle = () => { filter = fixture; resolve(true); }; });
+    const inbox = new ChatInbox(() => true, () => true, () => filter, load);
+    inbox.deliver(1, 'hello', () => undefined);
+    expect(inbox.snapshot().shown).toEqual([null]);
+    settle();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(texts(inbox)).toEqual(['1:hello']);
+    expect(inbox.snapshot().shown).toEqual(['hello']);
+  });
+});
+
+describe('ChatInbox.snapshot and the word filter (GH-2249)', () => {
+  // Invented words, so the oracle is the literal fixture and not the shipped list.
+  const fixture = viewOf(compileFilter([{ lang: 'en', hide: ['zorgon'], mask: ['blarg'], allow: [] }], () => true));
+
+  it('keeps the raw line as evidence; shows a hide-word line as null, a mask word masked, and this seat\'s own echo as typed', () => {
+    const inbox = new ChatInbox(() => true, () => true, () => fixture, undefined, 0);
+    inbox.deliver(1, 'you zorgon', () => undefined);
+    inbox.deliver(1, 'you blarg', () => undefined);
+    inbox.deliver(0, 'oh blarg', () => undefined);
+    const snap = inbox.snapshot();
+    expect(snap.lines.map((l) => l.text)).toEqual(['you zorgon', 'you blarg', 'oh blarg']);
+    expect(snap.shown).toEqual([null, 'you ***', 'oh blarg']);
+  });
+
+  it('mask off shows the mask word as typed and still never the hide word', () => {
+    const inbox = new ChatInbox(() => true, () => false, () => fixture);
+    inbox.deliver(1, 'you zorgon', () => undefined);
+    inbox.deliver(1, 'you blarg', () => undefined);
+    expect(inbox.snapshot().shown).toEqual([null, 'you blarg']);
   });
 });
 

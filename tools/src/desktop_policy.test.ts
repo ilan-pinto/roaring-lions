@@ -256,6 +256,7 @@ describe('the binary', () => {
       'electron-v45.2.1-linux-x64.zip': '616efc1ae4784af1a4f3f0e8774e73e7030e7bd1708da9d09bcf543dfa499beb',
       'electron-v45.2.1-linux-arm64.zip': 'e04e635e7312f4b361664e18319aefddbcaaebfdee9c8d9a521e520aa8d385bb',
       'electron-v45.2.1-darwin-arm64.zip': 'a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922',
+      'electron-v45.2.1-win32-x64.zip': '7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727',
     });
   });
   it('builds only on linux-x64, linux-arm64 and (local, unsigned) darwin-arm64', () => {
@@ -263,7 +264,8 @@ describe('the binary', () => {
     expect(hostSupported('linux', 'arm64')).toBe(true);
     expect(hostSupported('darwin', 'arm64')).toBe(true);
     expect(hostSupported('darwin', 'x64')).toBe(false);
-    expect(hostSupported('win32', 'x64')).toBe(false);
+    expect(hostSupported('win32', 'x64')).toBe(false); // the Windows package is cross-built (desktop_win32.test.ts)
+    expect(hostSupported('win32', 'arm64')).toBe(false);
     expect(hostSupported('linux', 'ia32')).toBe(false);
   });
   it('never signs, notarises or publishes: darwin gets the ad-hoc re-sign and nothing else', () => {
@@ -301,7 +303,7 @@ const SIGNING_TOKENS: readonly (readonly [string, RegExp])[] = [
   ['xcrun', /xcrun/i],
   ['a Developer ID identity', /developer[\s_-]*id/i],
   ['--timestamp', /--timestamp/i],
-  ['an identity, keychain or installer-signing tool', /keychain|find-identity|signtool|productsign|productbuild|pkgbuild/i],
+  ['an identity, keychain or installer-signing tool', /keychain|find-identity|signtool|osslsigncode|productsign|productbuild|pkgbuild/i],
 ];
 /** The short, explicit allow-list: file, exact trimmed line, and the tokens that line may hit. */
 const ALLOWED: readonly { file: string; line: string; tokens: readonly string[] }[] = [
@@ -353,7 +355,7 @@ describe('no desktop code signs for distribution (only the ad-hoc fuse re-sign)'
 
   it('scans the real files (not an empty list)', () => {
     const names = desktopFiles.map((f) => f.file);
-    for (const f of ['build-local.mjs', 'main.mjs', 'policy.mjs', 'resolve.mjs', 'crash.mjs']) expect(names).toContain(f);
+    for (const f of ['build-local.mjs', 'main.mjs', 'policy.mjs', 'resolve.mjs', 'crash.mjs', 'asar-integrity.mjs']) expect(names).toContain(f);
     expect(codeLines(read('tools/desktop/build-local.mjs')).length).toBeGreaterThan(200);
     expect(desktopScripts.map((s) => s.file)).toContain('package.json scripts.desktop:package');
   });
@@ -370,6 +372,9 @@ describe('no desktop code signs for distribution (only the ad-hoc fuse re-sign)'
     "import { signAsync } from '@electron/osx-sign';",
     "const { notarize } = await import('@electron/notarize');",
     'osxSign: {},',
+    'windowsSign: true,',
+    "import { sign } from '@electron/windows-sign';",
+    "run('osslsigncode', ['-certs', pem, exe]);",
     "run('/usr/bin/security', ['find-identity', '-v']);",
     "const flags = ['--timestamp', '--options', 'runtime'];",
     "const who = 'Developer ID Application: Someone (ABCDE12345)';",

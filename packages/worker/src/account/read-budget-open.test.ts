@@ -27,18 +27,18 @@ const FULL_ROWS = (db: import('node:sqlite').DatabaseSync): void => {
 const PINS: Readonly<Record<string, Pin>> = {
   'GET open': ONCE(200, 2, 2),
   'GET me': ONCE(200, 4, 5),
-  'GET state': ONCE(200, 8, 9),
-  'GET matches': ONCE(200, 4, 5),
-  'GET coins': ONCE(200, 3, 4),
+  'GET state': ONCE(200, 9, 10),
+  'GET matches': ONCE(200, 5, 6),
+  'GET coins': ONCE(200, 4, 5),
   'GET slots/:id': ONCE(200, 3, 4),
-  'GET export': ONCE(200, 17, 18),
+  'GET export': ONCE(200, 18, 19),
   'POST logout': ONCE(200, 3, 4),
   'POST logout-all': ONCE(200, 3, 4),
   'POST gone': ONCE(404, 0, 0),
   // One batch: a sign-in racing it once is all a race can do (the guard holds the batch back, 503 retry).
-  'POST delete': { status: [200, 503], calls: [5, 7], statements: 32 },
+  'POST delete': { status: [200, 503], calls: [6, 8], statements: 33 },
 };
-const WORST = 17;
+const WORST = 18;
 
 describe('the GET routes and delete, gone, logout and logout-all with the branch switch open, pinned exactly (GH-2271)', () => {
   it('the flip reached the Worker', () => {

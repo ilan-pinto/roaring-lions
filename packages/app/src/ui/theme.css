@@ -383,6 +383,9 @@
   --chip-w: 11.5rem;
   --card-w: 28.75rem;
   --minimap: 13.125rem;
+  /* The steel bezel round the minimap (GH-2992): its band (--s1) and the 1 px line outside it. Paint only (a
+     box-shadow), so it takes no room of its own: the group bar and the centred rows read this to clear it. */
+  --minimap-frame: calc(var(--s1) + 1px);
   /* The feed, the controls hint and the order row all share one x: centred on
      the map, pushed clear of the reinforcements dock on the left. The offset
      is its own token because anything centred on --hud-centre and bounded by
@@ -1943,6 +1946,51 @@ body[data-outcome-beat] .rl-aar {
   color: var(--ink-mute);
   font: var(--t-s) / 1.5 var(--font-body);
 }
+/* GH-2911: the Report dialog's body is a column spaced as the feedback form's (`.rl-feedback__form`), so the note's
+   label (`.rl-feedback__label`, whose negative bottom margin assumes that gap) sits above its box, not under it, and the
+   reasons stand clear of the lead line. Scoped to the dialog: the feedback form is untouched. */
+.rl-report-dialog__panel > .rl-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.rl-report-dialog__panel > .rl-panel__body > p:not(.rl-feedback__label) {
+  margin: 0;
+}
+/* GH-2911: the Report dialog's reasons (`ui/report-dialog.ts`): a fieldset with no browser frame, as the other
+   fieldsets here, its legend the feedback form's label and its three radios a column. */
+fieldset.rl-report-dialog__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.rl-report-dialog__reasons > legend {
+  padding: 0;
+  margin-bottom: var(--s2);
+}
+.rl-report-dialog__reasons input[type='radio'] {
+  accent-color: var(--good);
+}
+/* GH-2249: what a report from the chat sends, folded under its summary; the lines scroll in a short box. */
+.rl-report-dialog__sends {
+  color: var(--ink-mute);
+  font: var(--t-s) / 1.5 var(--font-body);
+}
+.rl-report-dialog__sends summary {
+  cursor: pointer;
+  color: var(--ink-dim);
+}
+.rl-report-dialog__lines {
+  margin: var(--s1) 0 0;
+  padding-inline-start: var(--s4);
+  max-height: 8rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
 .rl-feedback__who b {
   color: var(--ink);
   font-weight: 600;
@@ -2899,7 +2947,7 @@ body[data-outcome-beat] .rl-aar {
      minimap. Without it a nowrap line ran 100 to 200 px under the minimap at a 1.4 UI scale on 1280x720
      (GH-920), and the line only exists to be read, so past the bound it ends in an ellipsis. */
   box-sizing: border-box; /* the bound is the plate's outer edge, padding and border included */
-  max-width: calc(100vw - 2 * var(--minimap) - 4 * var(--s2) - 2 * var(--hud-centre-offset));
+  max-width: calc(100vw - 2 * var(--minimap) - 2 * var(--minimap-frame) - 4 * var(--s2) - 2 * var(--hud-centre-offset));
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -2934,21 +2982,40 @@ body[data-outcome-beat] .rl-aar {
    hardware (ANGLE/Metal, M3 Pro) does not reproduce it, so nothing a player
    sees was ever wrong — but the visual gate captures on SwiftShader, and a
    gate that cannot see the frame is worse than no gate. */
-/* The frame is the 1px hairline below: under validate:ui's px threshold, so
-   it carries no px-ok tag. Since Task 10 the box is a CONTROL -- click to
+/* Since Task 10 the box is a CONTROL -- click to
    jump, drag to pan, right-click to order, alt-click to ping -- which is what
    the two properties beside it are for. The crosshair is the affordance that
    says so, and touch-action none is what keeps a drag alive: without it a
    pointer drag on a touch or pen device is taken over by the browser's own
    scroll gesture, which fires pointercancel and stops delivering the
-   pointermove events the pan is made of. */
+   pointermove events the pan is made of.
+
+   The frame is a steel bezel (GH-2992, the lead's pick of 22 Dec), and it is PAINT: a box-shadow outside the
+   box, which takes no room and no pointer. `Minimap.pointAt` reads a pointer against this element's border box
+   and scales by its content width, so a thicker border, padding, a margin, box-sizing, a transform or a wrapper
+   would move every click, drag, order and ping. `minimap-frame.test.ts` pins the box and allows nothing else.
+   From the map outward: the 1 px border, now the dark plate colour, so bright ground on the map never touches
+   the steel; a gunmetal band --s1 wide, its outer pixel lit on the top and left and shaded on the bottom and
+   right (the two layers offset by 1 px; the full-width band under them fills the two corners they leave); a
+   1 px dark line; a soft cast shadow. The hard edge ends at --minimap-frame.
+
+   The fog hole described above was checked for this frame in the gate's own relief capture (darwin-arm64
+   SwiftShader, 1400x900, tick 500): an opaque background on purpose changed 43,663 px in the mirror, the
+   bezel changed none there and 9,656 at the map. CI's visual gate is still the judge on Linux. */
 .rl-minimap {
   position: absolute;
   right: var(--s2);
   bottom: var(--s2);
   width: var(--minimap);
   height: var(--minimap);
-  border: 1px solid var(--panel-frame);
+  border: 1px solid var(--panel-bg-solid);
+  box-shadow:
+    0 0 0 calc(var(--s1) - 1px) var(--frame-steel-mid),
+    -1px -1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid)),
+    1px 1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid)),
+    0 0 0 var(--s1) var(--frame-steel-mid),
+    0 0 0 var(--minimap-frame) var(--panel-bg-solid),
+    0 0.125rem 0.5rem var(--minimap-frame) color-mix(in srgb, var(--panel-bg-solid) 55%, transparent);
   cursor: crosshair;
   touch-action: none;
   z-index: 5;
@@ -2966,7 +3033,8 @@ body[data-outcome-beat] .rl-aar {
 /* Stacked directly above the minimap and sharing its right edge and width, so
    a slot chip is never more than a glance from the panel it recalls into and
    the bar never competes with the centred selection cluster or the
-   bottom-left reinforcements dock for room. Capped at --minimap wide rather
+   bottom-left reinforcements dock for room. It stands one gap above the minimap's
+   bezel (--minimap-frame, GH-2992), not above the bare box. Capped at --minimap wide rather
    than left free to grow: that is the exact band the cluster's own max-width
    calc already treats as spoken for on this side, so a full row of nine
    wraps onto more rows (growing upward, since the box is anchored by
@@ -2976,7 +3044,7 @@ body[data-outcome-beat] .rl-aar {
 .rl-group-bar {
   position: absolute;
   right: var(--s2);
-  bottom: calc(var(--minimap) + var(--s2) * 2);
+  bottom: calc(var(--minimap) + var(--minimap-frame) + var(--s2) * 2);
   width: var(--minimap);
   display: flex;
   flex-wrap: wrap;
@@ -3055,11 +3123,13 @@ body[data-outcome-beat] .rl-aar {
    --hud-centre, so the widest it can be while its right edge clears a
    --minimap inset by --s2 is 100vw - 2*minimap - 4*s2 - 2*offset. At 1440 that
    is 53rem (five chips a row); measured without it, ten unit types drew a
-   80.25rem row whose last chip sat under the minimap. */
+   80.25rem row whose last chip sat under the minimap. Since GH-2992 the
+   minimap wears a bezel --minimap-frame wide outside its box, so the bound
+   gives up that much on each side too and the gap is kept to the steel. */
 .rl-orders,
 .rl-cluster {
   max-width: calc(
-    100vw - 2 * var(--minimap) - 4 * var(--s2) - 2 * var(--hud-centre-offset)
+    100vw - 2 * var(--minimap) - 2 * var(--minimap-frame) - 4 * var(--s2) - 2 * var(--hud-centre-offset)
   );
 }
 .rl-orders {
@@ -5302,9 +5372,14 @@ fieldset.rl-sandbox__sides {
 /* The briefing's and the menu's one-line notes that the account could not be reached. */
 .rl-loading__offline-coins,
 .rl-menu__unreachable {
-  margin: var(--s3) 0 0;
+  margin: var(--s3) 0;
   font: var(--t-m) / 1.4 var(--font-body);
   text-align: center;
+}
+/* A campaign entry while the campaign cannot be read: it stays in the list and is not a link. */
+.rl-menu__item[aria-disabled='true'] {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
 }
 .rl-aar__rung--met .rl-aar__rung-stars { color: var(--commend); }
 .rl-aar__word {
@@ -8224,11 +8299,13 @@ fieldset.rl-sandbox__sides {
   flex-direction: column;
   gap: var(--s2);
 }
-.rl-profile__coin-status {
+.rl-profile__coin-status,
+.rl-profile__history-limit {
   margin: 0;
   color: var(--ink-dim);
 }
-.rl-profile__coin-status:empty {
+.rl-profile__coin-status:empty,
+.rl-profile__history-limit:empty {
   display: none;
 }
 .rl-profile__coin-table {
@@ -9547,8 +9624,10 @@ fieldset.rl-versus__maps {
 .rl-chat__line {
   overflow-wrap: anywhere;
 }
+/* GH-2968: the row wraps. A long member name is in Mute, Block and Report, which used to squeeze the typing box and leave the chat. */
 .rl-chat__entry {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s2);
   align-items: center;
 }
@@ -9566,9 +9645,15 @@ fieldset.rl-versus__maps {
   font-size: var(--t-s);
   color: var(--ink-mute);
 }
-/* The mute toggle beside the input; aria-pressed carries the state, the label names the action. */
-.rl-chat__mute {
-  flex: none;
+/* The mute toggle beside the input; aria-pressed carries the state, the label names the action. GH-2249: Block (a member
+   only) and Report (once the other seat has spoken, where a report is offered) sit beside it, alike. */
+.rl-chat__mute,
+.rl-chat__block,
+.rl-chat__report {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--panel-bg-solid);
   color: var(--ink);
   border: 1px solid var(--panel-frame); /* px-ok */
@@ -9587,15 +9672,19 @@ fieldset.rl-versus__maps {
   font-size: var(--t-s);
   padding: var(--s1) var(--s2);
 }
-.rl-chat__mute[aria-pressed='true'] {
+.rl-chat__block[hidden],
+.rl-chat__report[hidden] {
+  display: none;
+}
+.rl-chat__mute[aria-pressed='true'],
+.rl-chat__block[aria-pressed='true'] {
   color: var(--ink);
   background: var(--selected-fill);
   border-color: var(--selected);
 }
 .rl-chat__input {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
+  flex: 1 1 14rem;
+  min-width: min(12.5rem, 100%);
   box-sizing: border-box;
   background: var(--panel-bg-solid);
   color: var(--ink);
@@ -11636,8 +11725,13 @@ fieldset.rl-versus__maps {
 
 /* GH-2058, GH-2749: the Skirmish screen (`skirmish.ts`), the lead's pick of 18 Dec: the maps as a grid of picture cards on the
    left, and one setup panel on the right (the chosen ground, the face-off, the side, the level, Start). Semantic tokens only. */
-.rl-menu.rl-menu--skirmish { width: min(78rem, 96vw); text-align: start; }
+.rl-menu.rl-menu--skirmish { width: min(78rem, 96vw); text-align: start; scroll-padding-bottom: 8rem; }
+/* GH-2969: the screen is the only scroller. A panel body is one by default, and the Start block below would then hold to a box
+   that never scrolls. With it goes the gutter that box kept for a scrollbar it never showed here, so the panel is that
+   much (about 11 px) wider inside at every text size. */
+.rl-menu--skirmish .rl-panel__body { overflow: visible; }
 .rl-skirmish__lead { margin: 0 0 var(--s2); text-align: start; }
+.rl-skirmish__specials { margin: 0 0 var(--s2); text-align: start; }
 .rl-skirmish__grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
 .rl-skirmish__step { margin: 0; padding: 0; border: 0; min-width: 0; }
 .rl-skirmish__legend {
@@ -11720,6 +11814,7 @@ fieldset.rl-versus__maps {
   padding: var(--s3);
   background: var(--well);
   border: 1px solid var(--panel-frame);
+  container: skirmish-rail / inline-size;
 }
 .rl-skirmish__hero { display: flex; gap: var(--s3); }
 .rl-skirmish__heroimg { width: 5.5rem; height: 5.5rem; }
@@ -11758,7 +11853,18 @@ fieldset.rl-versus__maps {
 .rl-skirmish__level { flex: 1; padding: var(--s2) var(--s3); text-align: center; font-size: var(--t-m); }
 .rl-skirmish__level + .rl-skirmish__level { margin-inline-start: -1px; }
 .rl-skirmish__level-blurb { margin: var(--s1) 0 0; min-height: 2.6em; font-size: var(--t-body); color: var(--ink-mute); }
-.rl-skirmish__go { display: flex; flex-direction: column; gap: var(--s2); }
+/* GH-2969: where the screen scrolls (large text on a short window) Start stays at its foot. The shadows carry the fill over the
+   gap above and the panel's own padding below: empty well at rest, so the block looks as before where the screen fits. */
+.rl-skirmish__go {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  background: var(--well);
+  box-shadow: 0 calc(-1 * var(--s2)) 0 0 var(--well), 0 var(--s3) 0 0 var(--well);
+}
 .rl-skirmish__summary { margin: 0; font-size: var(--t-body); color: var(--ink-mute); }
 .rl-skirmish__start.rl-menu__item {
   width: 100%;
@@ -11776,6 +11882,11 @@ fieldset.rl-versus__maps {
 .rl-skirmish__start.rl-menu__item[disabled] { opacity: var(--disabled-opacity); cursor: not-allowed; }
 .rl-skirmish__msg { margin: 0; color: var(--bad-text); }
 .rl-skirmish__msg:empty { display: none; }
+/* GH-2969: in a narrow setup panel (large text) the two seats stand their figures over their words, so the row fits. */
+@container skirmish-rail (max-width: 24rem) {
+  .rl-skirmish__seat,
+  .rl-skirmish__seat:last-child { flex-direction: column; text-align: center; }
+}
 /* Narrow screens: the panel goes under the grid, and the grid narrows. */
 @media (max-width: 60rem) {
   .rl-skirmish__grid { grid-template-columns: minmax(0, 1fr); }

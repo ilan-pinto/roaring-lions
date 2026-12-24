@@ -162,6 +162,10 @@ export const PEN_HP_REF_DAMAGE = 5570560; // 85.0
 // --- suppression (5.5) -----------------------------------------------------
 /** Per-tick decay: e^(-lambda * dt), lambda = 0.15/s. */
 export const SUPP_DECAY = 65046; // 0.99253
+/** GH-298 (officers S3): lambda * dt per tick, Q16.16: 0.15/s x 0.05 s = 0.0075, 0.0075 x 65536 = 491.52, rounded
+ *  to 492. A `supp_recovery_mult` aura decays at fx.expNeg(this x mult), computed once at load (1.5 -> 64802);
+ *  fx.expNeg(492) is SUPP_DECAY within one ulp, and a mult of exactly 1 keeps SUPP_DECAY itself. */
+export const SUPP_DECAY_LAMBDA_TICK = 492;
 export const PIN_AT = 45875; // 0.70 — go to ground
 export const UNPIN_AT = 29491; // 0.45 (hysteresis)
 export const SUPP_CAP = 131072; // 2.0
@@ -393,6 +397,9 @@ export interface FireSupportProfile {
 export const FS_AIR_STRIKE = 0;
 export const FS_MORTAR_BARRAGE = 1;
 export const FS_SMOKE_SCREEN = 2;
+/** GH-298 (officers S6): the fires officer's priority call. Not on the player's fire-support menu
+ *  (`FIRE_SUPPORT_KINDS`): `MissionRuntime.requestPriorityCall` is the one thing that names it. */
+export const FS_PRIORITY_CALL = 3;
 /** Indexed by `callStrike.profile` (absent = FS_AIR_STRIKE). Rows 1 and 2 are
  *  `docs/campaign/economy/fire-support-numbers.md` §Profiles, PROVISIONAL until
  *  the lead confirms the G-NUM table. */
@@ -437,7 +444,27 @@ export const FIRE_SUPPORT: readonly FireSupportProfile[] = [
     wideScatter: true,
     coverProtects: true, // moot: a smoke round suppresses nothing
   },
+  {
+    // priority_call (GH-298, officers S6; D9): the air strike, called by a man who can see the point. Only the scatter
+    // differs: half of STRIKE_SCATTER, 0.15 tiles. Appended, so no earlier index moves.
+    rounds: 1,
+    spacingTicks: 0,
+    delayTicks: STRIKE_DELAY_TICKS,
+    scatter: 9830, // 0.15 tiles (19661 / 2, truncated)
+    damage: STRIKE_DAMAGE,
+    splash: STRIKE_SPLASH,
+    suppression: STRIKE_SUPPRESSION,
+    payload: 'he',
+    wideScatter: false,
+    coverProtects: false,
+  },
 ];
+
+/** GH-298 (officers S6): ticks between two priority calls, 60 s. Its own export because a `FireSupportProfile` has no
+ *  cooldown: nothing else on the table has one. The runtime keeps the ready tick. */
+export const PRIORITY_CALL_COOLDOWN_TICKS = 1200;
+/** GH-298 (officers S6): the priority calls a mission gives before one costs what an air strike costs. */
+export const PRIORITY_FREE_CALLS = 1;
 
 /** The fire-support menu (F1, GH-183): four calls, one entry point. Here rather
  *  than in `mission.ts` (N2, R-4) so `sim.ts` can name the kinds on its
@@ -668,3 +695,27 @@ export const SETUP_BELL_DELAY_TICKS = 100;
  *  the kit (12 + 4 + 2 = 18). `unfortify` refunds the allowance but not the placement, because structure ids are never
  *  reused (`MAX_STRUCTURES` 256) and unlimited churn would exhaust the table (R0.10). A plain count, not Q16.16. */
 export const SETUP_PLACEMENTS_PER_SIDE = 36;
+
+// --- GH-7 S2: the device contact ladder (the EOD and IED design, §4) ------------------------------
+/** Rate constant of the eyes' accrual on a device: c += (1 - c)(1 - exp(-K_DEVICE * strength * dt)), where strength sums
+ *  optics x signature x falloff over the side's eyes in range. Fixed by the timings `devices-spotting.test.ts` pins as
+ *  literals (an optics-1 squad at 2 tiles from a signature-0.15 device: suspected in 40-80 ticks, identified in 160-260),
+ *  never read back from a formula. */
+export const K_DEVICE = 147456; // 2.25
+/** How far eyes reach for a device, in tiles (Q16.16): the falloff is ONE - dist / DEVICE_EYE_RANGE, zero at the edge. */
+export const DEVICE_EYE_RANGE = 196608; // 3.0
+/** DEVICE_EYE_RANGE squared, in tile² (Q16.16): the eyes' cut-off. */
+export const DEVICE_EYE_RANGE_SQ = 589824; // 9.0
+/** A `defuse` carrier with a clear line identifies a device at once inside this, in tile² (Q16.16): 4 tiles. */
+export const DEVICE_SEARCH_RANGE_SQ = 1048576; // 16.0
+/** Stop on find (decision D14): the tick a side identifies a device, its moving surface units inside this halt, in tile²
+ *  (Q16.16): 5 tiles, wider than the search on purpose, so the finder itself is inside it. */
+export const DEVICE_HALT_RANGE_SQ = 1638400; // 25.0
+
+// --- GH-7 S3: the defuse order (the EOD and IED design, §6) -------------------------------------------------------------------
+/** Seconds of held work to clear a device when a `defuse` unit's type authors no `defuse_time_s` (the lead's D3: 15, against a
+ *  demolition's 5 and a tunnel charge's 8). A plain number of seconds, as CHARGE_SECONDS: converted to ticks at load. */
+export const DEFUSE_SECONDS = 15;
+/** A `defuse` team works a device from within this, in tile² (Q16.16): 1 tile. Wider than the 0.75-tile trigger radius of the
+ *  first device type, so a team stopped on the first tick it is within reach is never on top of it. */
+export const DEFUSE_RANGE_SQ = 65536; // 1.0

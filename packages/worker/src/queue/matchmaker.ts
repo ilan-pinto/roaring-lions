@@ -27,7 +27,7 @@ import { roomsOf } from '../match/routes';
 import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
 import { isWaitingToken, memberHash, randomHex, signRequeue, signWaiting, verifyRequeue, verifyWaiting } from './keys';
-import { readCasualMode } from './casual-mode';
+import { readCasualMode, type CasualMode } from './casual-mode';
 import { cryptoRandom, mintCode } from '../match/code';
 import { mintRoom, MINT_CALLS } from './mint';
 import { IO_TIMEOUT_MS, withTimeout } from './timeout';
@@ -35,6 +35,7 @@ import { nextClockChange, pickPair, type Cand } from './pairing';
 import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
 import { QueueStore, type OfferRow } from './store';
 import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
+import { refundPublicPlace } from './public-place';
 import type { CasualMap } from './contract';
 import { errorSummary } from '../match/error-summary';
 
@@ -87,7 +88,16 @@ export interface MatchmakerOptions {
 
 interface Entry { ws: HibernatingSocket; att: Att }
 /** One wake's allowance: when it must be over and how many outside calls it has made. */
-interface Wake { end: number; calls: number }
+/** One wake's bounds, and the switch's reading this wake (GH-2877: `open` and `testers` re-check a mint differently). */
+interface Wake { end: number; calls: number; mode: CasualMode }
+
+/** The mint's re-check (GH-2877), ONE statement for both members: ?1 and ?2 the member ids, ?3 1 under `open`, ?4 the clock, ?5 and ?6 each
+ *  member's lock keys as a JSON array. A missing row is a deleted member. */
+export const MINT_RECHECK_SQL = `SELECT m.id AS id,
+  (?3 = 1 OR EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)) AS allowed,
+  (EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?4 AND l.lock_key IN (SELECT value FROM json_each(CASE WHEN m.id = ?1 THEN ?5 ELSE ?6 END)))
+   OR EXISTS (SELECT 1 FROM admin_action a WHERE (a.member_id = m.id AND a.action = 'lock' AND a.mode = 'lock' AND a.after > ?4 AND a.id = (SELECT MAX(b.id) FROM admin_action b WHERE b.member_id = m.id AND b.action = 'lock')))) AS locked
+FROM member m WHERE m.id IN (?1, ?2)`;
 
 const send = (ws: WebSocket, msg: ServerMsg): void => { try { ws.send(JSON.stringify(msg)); } catch { /* already gone */ } };
 function attachmentOf(ws: WebSocket): Att | null {
@@ -115,6 +125,9 @@ export class Matchmaker {
   private chain: Promise<void> = Promise.resolve();
   /** Members (by `memberHash`) whose room is being made right now: `busy` in memory, since no row exists until `matched` is sent (GH-2234 N1). */
   private readonly minting = new Set<string>();
+  /** GH-2892: the UTC days of public rooms the check found ended WITHOUT starting, whose place is yet to be given back. A room is claimed once
+   *  (`finishOffer`), so a place is queued once; `refundOwed` pays them out where the caller can await a D1 statement. */
+  private readonly owed: number[] = [];
 
   constructor(private readonly ctx: DurableStateLike, private readonly env: Env, options: MatchmakerOptions = {}) {
     this.store = new QueueStore(ctx.storage);
@@ -300,6 +313,8 @@ export class Matchmaker {
     // during the awaits above. A cooldown written meanwhile refuses this join (GH-2703).
     const fresh = this.store.standing(e.att.h);
     if (fresh.cooldownUntil > now) { this.closeWith(e, 'cooldown', fresh.cooldownUntil); return; }
+    // GH-2892: 6 public matches a member a day (the object's own rows: no D1). A room that never started was given back.
+    if (this.overDaily(e.att, now)) { this.closeWith(e, 'daily', nextMidnight(now)); return; }
     if (matchedOk && !this.store.spendNonce(tok.nonce, tok.exp)) { at = now; waitToken = undefined; }   // a racing join spent it first: the token signed for the restored wait goes too
     // GH-2668 (Opus read): a row written during the awaits (a dodge by another socket, `dodge`) voids a wait either token restored
     // before it: start at now, no token. (`>`, not `!==`: a sweep that deleted the row meanwhile reads 0 and is no write.)
@@ -358,7 +373,7 @@ export class Matchmaker {
 
   private async settle(fromAlarm: boolean): Promise<void> {
     const now = this.nowFn();
-    const wake: Wake = { end: this.wall() + WAKE_MS, calls: 0 };
+    const wake: Wake = { end: this.wall() + WAKE_MS, calls: 0, mode: 'closed' };
     let all = this.entries();
     // 1. Offers that lapsed (the unanswered entry is a decline, with the cooldown; one that accepted is requeued, its wait kept).
     //    Searches past the ceiling end `idle`.
@@ -411,7 +426,7 @@ export class Matchmaker {
       let why: 'switch' | 'unavailable' = 'unavailable';
       try {
         wake.calls++;
-        if (db !== undefined) { open = (await withTimeout(readCasualMode(db, this.env, now, true))) !== 'closed'; why = 'switch'; }
+        if (db !== undefined) { wake.mode = await withTimeout(readCasualMode(db, this.env, now, true)); open = wake.mode !== 'closed'; why = 'switch'; }
       } catch (e) { console.error('matchmaker: the switch could not be read, entries refused', errorSummary(e)); }
       if (!open) {
         for (const e of this.entries()) if (e.att.q !== undefined) this.closeWith(e, why);
@@ -444,22 +459,35 @@ export class Matchmaker {
     const secret = this.env.TICKET_SECRET;
     const db = this.env.ACCOUNTS;
     const ids = [pair[0].att.head.memberId, pair[1].att.head.memberId];
-    let live: Set<string>;
+    // GH-2877: per member, still there, still allowed by the switch (the allow-list only while it reads `testers`; under `open` it gates no one),
+    // and not under an unexpired identity lock on any key the entry carries. ONE statement: the lock keys travel as a JSON array each.
+    let rows: { id: string; allowed: number; locked: number }[];
     try {
       if (db === undefined || !secret) throw new Error('unbound');
       wake.calls++;
-      // Both still exist and, while the switch reads `testers`, are both still on the allow-list (slice 4 adds the lock here).
-      const rows = (await withTimeout(db.prepare('SELECT m.id AS id FROM member m WHERE m.id IN (?1, ?2) AND EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = m.id)').bind(ids[0], ids[1]).all<{ id: string }>())).results;
-      live = new Set(rows.map((r) => r.id));
+      rows = (await withTimeout(db.prepare(MINT_RECHECK_SQL).bind(
+        ids[0], ids[1], wake.mode === 'open' ? 1 : 0, now, JSON.stringify(pair[0].att.head.lockKeys ?? []), JSON.stringify(pair[1].att.head.lockKeys ?? []),
+      ).all<{ id: string; allowed: number; locked: number }>())).results;
     } catch (e) {
       console.error('matchmaker: the mint re-check failed, both refused', errorSummary(e));
       for (const p of pair) this.closeWith(p, 'unavailable');
       return;
     }
-    const gone = pair.filter((p) => !live.has(p.att.head.memberId));
+    const seen = new Map(rows.map((r) => [r.id, r]));
+    const lockedOf = (p: Entry): boolean => seen.get(p.att.head.memberId)?.locked === 1;
+    // A locked member is told `locked`; one deleted, or off the list while it is the list that admits, is told `switch` (as before).
+    const gone = pair.filter((p) => lockedOf(p) || seen.get(p.att.head.memberId)?.allowed !== 1);
     if (gone.length > 0) {
-      for (const p of gone) this.closeWith(p, 'switch');
-      for (const p of pair) if (!gone.includes(p)) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); }
+      for (const p of gone) this.closeWith(p, lockedOf(p) ? 'locked' : 'switch');
+      this.requeueRest(pair, gone);
+      return;
+    }
+    // GH-2892: the day's limit again, at the mint: the member's count can have grown since this entry joined (a room recorded for the
+    // member meanwhile, from another socket). The object's own rows, read synchronously: no statement. It holds because every mint runs inside the serialised settle chain (`this.chain`): another mint cannot write its row between this read and `putOffer`'s write, though this mint itself awaits the create between them.
+    const spent = pair.filter((p) => this.overDaily(p.att, now));
+    if (spent.length > 0) {
+      for (const p of spent) this.closeWith(p, 'daily', nextMidnight(now));
+      this.requeueRest(pair, spent);
       return;
     }
     // The seats, the map and the matchup were drawn when the pair was (pairing.ts); the mint draws nothing.
@@ -477,12 +505,23 @@ export class Matchmaker {
     }
   }
 
+  /** The members of `pair` that are not in `closed` keep their entry and their wait: the offer is dropped and they are told `requeued`. */
+  private requeueRest(pair: [Entry, Entry], closed: Entry[]): void {
+    for (const p of pair) if (!closed.includes(p)) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); }
+  }
+
+  /** Whether this entry's member already has its public matches for today (`QUEUE_LIMITS.publicPerDay`). The member only: no address key is
+   *  read or stored for it (the lead's ruling of 21 Dec; the per-address limit is a later slice). */
+  private overDaily(a: Att, now: number): boolean {
+    return this.store.publicToday(a.h, dayOf(now)) >= QUEUE_LIMITS.publicPerDay;
+  }
+
   private async makeAndTell(seats: [Entry, Entry], now: number, wake: Wake): Promise<void> {
     const secret = this.env.TICKET_SECRET;
     const drawn = seats[0].att.offer as Offered;
     const qa = seats[0].att.q as Queued;
     const offerId = randomHex(16);
-    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], onCall: () => { wake.calls++; } });
+    const res = await mintRoom(this.env, now, { offerId, code: mintCode(), map: drawn.map, matchup: drawn.matchup, build: qa.build, seats: [seats[0].att.head.member, seats[1].att.head.member], nets: [seats[0].att.head.netKey, seats[1].att.head.netKey], netsPrev: [seats[0].att.head.netPrev ?? seats[0].att.head.netKey, seats[1].att.head.netPrev ?? seats[1].att.head.netKey], onCall: () => { wake.calls++; } });
     // BOTH tokens are signed before either seat is told (S3): a signing failure then leaves nobody told, and the check below, which
     // reads the sockets again, is followed by synchronous sends only. The tickets were both signed with the room.
     let requeues: string[] = [];
@@ -491,6 +530,7 @@ export class Matchmaker {
         requeues = await Promise.all(seats.map((p) => this.sign(secret ?? '', p.att.head.memberId, (p.att.q as Queued).at, now, QUEUE_LIMITS.tokenMs, offerId)));
       } catch (e) {
         console.error('matchmaker: a requeue token could not be signed, both refused', errorSummary(e));
+        await this.giveBackAbandoned(now, wake);   // the room was made and charged, and nobody holds its ticket: it can never start
         for (const p of this.entries().filter((x) => seats.some((s) => s.ws === x.ws) && x.att.offer?.id === drawn.id)) this.closeWith(p, 'unavailable');
         return;
       }
@@ -500,7 +540,16 @@ export class Matchmaker {
     const mine = seats.map((p) => this.entries().find((e) => e.ws === p.ws));
     const holds = (e: Entry | undefined): e is Entry => e !== undefined && e.att.offer?.id === drawn.id && e.att.offer.accepted;
     if (!res.ok || !mine.every(holds)) {
-      if (!res.ok) for (const p of mine) if (p !== undefined && holds(p)) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
+      if (!res.ok) {
+        // GH-2892: a count that could not be taken (D1 threw or timed out) FAILS CLOSED: no room, no place held, and both players are
+        // requeued with their wait kept, as a mint that did not happen. A cap closes both with the day's reset; any other failure `unavailable`.
+        // GH-2910: a seat whose ADDRESS has had its public matches today is `daily` until the reset; the other is requeued, its wait kept.
+        const requeue = (p: Entry): void => { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); };
+        if (res.why === 'daily') { for (const [i, p] of mine.entries()) if (p !== undefined && holds(p)) { if (res.over[i] === true) this.closeWith(p, 'daily', nextMidnight(now)); else requeue(p); } } else
+        if (res.why === 'count') { for (const p of mine) if (p !== undefined && holds(p)) requeue(p); } else {
+          for (const p of mine) if (p !== undefined && holds(p)) this.closeWith(p, res.why === 'cap' ? 'cap' : 'unavailable', res.why === 'cap' ? nextMidnight(now) : undefined);
+        }
+      } else await this.giveBackAbandoned(now, wake);   // made and charged, but not both seats still hold it: nobody is told, so it never starts
       return;
     }
     // The row (which IS `busy`, and the check's moment) and the two `matched` are ONE synchronous step: no await between them, so
@@ -508,15 +557,35 @@ export class Matchmaker {
     // must not have its check come due before its players can have arrived.
     const told = this.nowFn();
     try {
-      this.store.putOffer({ id: offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: told + QUEUE_LIMITS.busyMs, keepUntil: told + QUEUE_LIMITS.busyMs, pollAt: told + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0 });
+      this.store.putOffer({ id: offerId, code: res.code, s0: seats[0].att.h, s1: seats[1].att.h, busyUntil: told + QUEUE_LIMITS.busyMs, keepUntil: told + QUEUE_LIMITS.busyMs, pollAt: told + POLL_AFTER_MS, tries: 0, outcome: 0, absent: 0,
+        day: dayOf(now) });
     } catch (e) {
       console.error('matchmaker: the room could not be recorded, both refused', errorSummary(e));
+      await this.giveBackAbandoned(now, wake);
       for (const p of mine) this.closeWith(p, 'unavailable');
       return;
     }
     for (const [i, p] of seats.entries()) {
       send(p.ws, { t: 'matched', code: res.code, seat: i === 0 ? 0 : 1, ticket: res.tickets[i] as string, requeue: requeues[i] as string });
       shut(p.ws, 1000, 'matched');
+    }
+  }
+
+  /** GH-2892: a room made and charged whose offer was never announced (a seat left during the awaits, a token that would not sign, a row that would
+   *  not write) can never start: its place goes back to the day it was charged to. One statement, inside the mint's own worst case (`MINT_CALLS`
+   *  has the give-back's slot), bounded, and best effort (a lost give-back is an over-count, the safe direction). */
+  private async giveBackAbandoned(now: number, wake: Wake): Promise<void> {
+    this.owed.push(dayOf(now));
+    await this.refundOwed(wake);
+  }
+
+  /** Gives back the places queued in `owed`, one statement each, bounded (a hung database holds no wake), best effort. */
+  private async refundOwed(wake?: Wake): Promise<void> {
+    const db = this.env.ACCOUNTS;
+    for (const day of this.owed.splice(0)) {
+      if (db === undefined || day <= 0) continue;   // day 0 is a row from before the count: it holds no charge to return
+      if (wake !== undefined) wake.calls++;
+      try { await withTimeout(refundPublicPlace(db, day)); } catch (e) { console.error('matchmaker: a public place could not be given back', errorSummary(e)); }
     }
   }
 
@@ -551,6 +620,9 @@ export class Matchmaker {
     const poll = this.store.nextPollAt();
     if (poll !== null && (want === null || poll < want)) want = poll;
     if (this.store.dirty) { const t = now + SWEEP_EVERY_MS; if (want === null || t < want) want = t; }
+    // GH-2892: the day's public count is rows (the members' keyed hashes, already on the room's row), kept for the UTC day and no longer: a sweep is wanted just
+    // after midnight. Lazy, as the rest: a pending alarm no later than this is left alone, so a busy day writes it once.
+    if (this.store.hasDay(dayOf(now))) { const t = nextMidnight(now); if (want === null || t < want) want = t; }
     if (want === null) return;
     const wanted = want;
     const cur = await this.ctx.storage.getAlarm();
@@ -600,6 +672,8 @@ export class Matchmaker {
         // never said hello. The one who stayed takes none, and both are free (busy is cleared by the claim).
         const guilty = p.left.length > 0 ? p.left : p.missing;
         for (const seat of new Set(guilty)) this.store.setCooldown(seat === 0 ? o.s0 : o.s1, now);
+        // GH-2892: a room that ended before tick 0 gives its place back (and, by its `outcome`, its two daily matches). Claimed once, so once.
+        this.owed.push(o.day);
       }
     }
     if (final && o.pollAt > 0 && !done) this.retryOnce(o, now);
@@ -613,7 +687,11 @@ export class Matchmaker {
 
   /** A `busy` member joins: ask the room. Over or gone admits (and clears busy); not over, or unreachable, REFUSES. */
   private async roomIsOver(o: OfferRow, now: number): Promise<boolean> {
-    try { return this.applyState(o, await this.fetchState(o), now, false); } catch { return false; }
+    try {
+      const over = this.applyState(o, await this.fetchState(o), now, false);
+      await this.refundOwed();
+      return over;
+    } catch { return false; }
   }
 
   /** The post-mint check, at most `pollsPerWake` rooms a wake; returns whether more are due. */
@@ -621,9 +699,11 @@ export class Matchmaker {
     const { due, more } = this.store.dueOffers(now, QUEUE_LIMITS.pollsPerWake);
     for (const [i, o] of due.entries()) {
       // Out of calls or of time: the rest stay due, and the next wake (set at once) asks about them (GH-2234 N3).
-      if (wake.calls >= WAKE_CALLS || this.wall() + IO_TIMEOUT_MS > wake.end) return i < due.length || more;
+      // A poll can owe a refund, one more call (GH-2892): a poll is started only when both fit.
+      if (wake.calls + 2 > WAKE_CALLS || this.wall() + 2 * IO_TIMEOUT_MS > wake.end) return i < due.length || more;
       wake.calls++;
       try { this.applyState(o, await this.fetchState(o), now, true); } catch { this.retryOnce(o, now); }
+      await this.refundOwed(wake);
     }
     return more;
   }

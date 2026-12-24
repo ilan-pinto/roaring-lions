@@ -125,7 +125,7 @@ describe('the mint', () => {
     const A2 = await q.join(1);
     expect(lastOf(A2.ws, 'closed')?.reason).toBe('busy');
     // ONE place was spent.
-    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(1);
+    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n).toBe(1);
   });
 
   it("a ticket's player is never the member id (decode it): a fresh random value, the same one the room was told", async () => {
@@ -151,7 +151,7 @@ describe('the mint', () => {
     expect(rooms.requests[1]?.body.code).toBe(rooms.requests[0]?.body.code);
     expect(rooms.requests[1]?.body.offerId).toBe(rooms.requests[0]?.body.offerId);
     expect(rooms.made.size).toBe(1);
-    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(1);
+    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n).toBe(1);
   });
 
   it('a code another room holds is a NEW code with the same offer, inst and players; a 400 is never retried and gives the place back', async () => {
@@ -170,7 +170,7 @@ describe('the mint', () => {
     const { A: A2 } = await matchPair(q2, 1, 2);
     expect(bad.requests).toHaveLength(1);
     expect(lastOf(A2.ws, 'closed')?.reason).toBe('unavailable');
-    expect((await q2.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(0);
+    expect((await q2.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n).toBe(0);
   });
 
   it('five failed attempts give up, refund the place and close both', async () => {
@@ -180,12 +180,13 @@ describe('the mint', () => {
     expect(rooms.requests).toHaveLength(5);
     expect(new Set(rooms.requests.map((r) => r.body.code)).size).toBe(1);
     expect(lastOf(A.ws, 'closed')?.reason).toBe('unavailable');
-    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(0);
+    expect((await q.db.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n).toBe(0);
   });
 
   it('the day\'s public cap closes both with the time it resets', async () => {
     const q = await makeQueue();
-    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'all', ?1, 30)").bind(Math.floor(T0 / 86_400_000)).run();
+    // GH-2879: the queue's own 22 places (public rooms' row) are spent.
+    await q.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'public', ?1, 22)").bind(Math.floor(T0 / 86_400_000)).run();
     const { A } = await matchPair(q, 1, 2);
     expect(lastOf(A.ws, 'closed')).toEqual({ t: 'closed', reason: 'cap', until: (Math.floor(T0 / 86_400_000) + 1) * 86_400_000 });
     expect(q.rooms.requests).toHaveLength(0);
@@ -270,13 +271,13 @@ describe('a wake with 20 feasible pairs', () => {
     await q.mm.alarm();
     expect(q.rooms.requests).toHaveLength(20);
     expect(new Set(q.rooms.requests.map((r) => r.body.code)).size).toBe(20);
-    expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n).toBe(20);
+    expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n).toBe(20);
   });
 });
 
 describe('a wake in which EVERY create-public fails', () => {
   // What it measures: the worst case for the 34-statement bound when nothing succeeds. Each mint is still the re-check (1), the
-  // rooms/all bump (1) and now the GIVE-BACK of that place (1): 3 a mint, so 1 flag + 8 x 3 = 25, under 34 and under 50.
+  // rooms/public guarded bump (1, GH-2879) and now the GIVE-BACK of that place (1): 3 a mint, so 1 flag + 8 x 3 = 25, under 34 and under 50.
   it.each([['a 400', { badRequest: true }, 25], ['a 503 on every attempt', { serverError: 1_000_000 }, 16]] as const)('%s: at most 34 D1 statements, the measured figure, and every place is given back', async (_name, fail, measured) => {
     const { openTestD1 } = await import('../test-d1');
     const { ACCOUNTS_MIGRATIONS } = await import('../account/test-kit');
@@ -297,7 +298,7 @@ describe('a wake in which EVERY create-public fails', () => {
     await q.mm.alarm();
     expect(meter.n).toBe(measured);   // 25 for a 400 (one create a mint, all 8 mints); 16 for a 503 (five creates a mint: the wake's call cap stops at 5 mints, GH-2234 N3)
     expect(meter.n).toBeLessThanOrEqual(34);
-    expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'all'").first<{ n: number }>())?.n ?? 0).toBe(0);
+    expect((await raw.prepare("SELECT n FROM rate_day WHERE scope = 'rooms' AND key = 'public'").first<{ n: number }>())?.n ?? 0).toBe(0);
   });
 });
 

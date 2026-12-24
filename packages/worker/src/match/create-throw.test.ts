@@ -10,7 +10,7 @@ import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS } from '../account/test-kit';
 import { handleMatch } from './routes';
 import { ipKey } from '../rate-day';
-import { ROOM_BUDGET_KEY, ROOM_BUDGET_SCOPE, ROOM_IP_SCOPE } from './room-budget';
+import { ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY, ROOM_IP_SCOPE } from './room-budget';
 
 const NOW = 1_790_000_000_000;
 const ORIGIN = 'https://roaring-lions.pint12.workers.dev';
@@ -59,13 +59,13 @@ describe('a create whose Durable Object fetch throws (GH-2514)', () => {
     const first = await handleMatch(post(versus), w.env, NOW);
     expect(first.status).toBe(502);
     expect(await first.text()).toBe('room');
-    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(0); // the total place came back
+    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY)).toBe(0); // the total place came back
     // The address's row is keyed by its HMAC (`ipKey`), never the raw address: read it under that key, and see it was there.
     expect(w.count(ROOM_IP_SCOPE, await ipKey('secret', IP, NOW))).toBe(0); // and the address's
     expect(w.ipBumps()).toBe(1);
     a = 'ok';
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
-    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(1);
+    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY)).toBe(1);
     expect(errors.mock.calls.some((c) => c[0] === 'match create: the room did not answer')).toBe(true);
     errors.mockRestore();
   });
@@ -75,7 +75,7 @@ describe('a create whose Durable Object fetch throws (GH-2514)', () => {
     let a: Answer = 'sync-throw';
     const w = world(() => a);
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(502);
-    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(0);
+    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY)).toBe(0);
     expect(w.count(ROOM_IP_SCOPE, await ipKey('secret', IP, NOW))).toBe(0);
     a = 'ok';
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
@@ -86,7 +86,7 @@ describe('a create whose Durable Object fetch throws (GH-2514)', () => {
     let a: Answer = 'error';
     const w = world(() => a);
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(502);
-    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_BUDGET_KEY)).toBe(0);
+    expect(w.count(ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY)).toBe(0);
     a = 'ok';
     expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
   });
@@ -98,7 +98,7 @@ describe('a create whose Durable Object fetch throws (GH-2514)', () => {
     const failed = world(() => 'error');
     await handleMatch(post(versus), failed.env, NOW);
     expect(thrown.statements()).toBe(failed.statements());
-    expect(thrown.statements()).toBe(4); // admission: address bump, total bump; refund: total, address
+    expect(thrown.statements()).toBe(6); // the room switch's read and the day's pre-read (GH-3004); admission: address bump, the guest row's guarded bump (GH-2879); refund: that row, address
     vi.restoreAllMocks();
   });
 });

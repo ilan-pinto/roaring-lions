@@ -556,5 +556,10 @@ describe('what a claim journals (GH-1385)', () => {
       tier: 1,
       receipt: expect.objectContaining({ kind: 'tier', unitId: 'dozer_d9', track: 'armour', tier: 1, coins: { free: 25, paid: 0 } }),
     });
+    // The coin history marks what a claim carried by its time (coin-history.ts), so the claim's one time is on every row
+    // and on its device row, and the history says so.
+    expect(await count(s, 'coin_journal WHERE at = (SELECT at FROM device_claim)')).toBe(3);
+    const seen = (await (await s.h.call('GET', '/api/account/coins', { cookie })).json()) as { rows: { what: { kind: string; moved?: boolean } }[] };
+    expect(seen.rows.map((x) => [x.what.kind, x.what.moved])).toEqual([['tier', true], ['unit', true], ['move', undefined]]);
   });
 });

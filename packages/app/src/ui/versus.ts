@@ -43,6 +43,7 @@ import { flagBlockOf, versusModes } from '@lions/data';
 import { labelsOf, nameFrom, seatLabel, type SeatLabel } from '../net/seat-label';
 import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, type AdvisorScope, type ComputerLevel, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
 import { t } from '../i18n/t';
+import { clockTime } from './clock-time';
 import { pointsExplainer } from './points-explainer';
 import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
 import { handOver } from '../net/handoff';
@@ -55,7 +56,8 @@ import { markConfirm } from './confirm-cue';
 import { footBack, screenFoot } from './foot';
 import { stagger } from './motion';
 import { NetChat } from './net-chat';
-import { inboxOf } from './chat-inbox';
+import { inboxOf, type InboxWho } from './chat-inbox';
+import { browserBlockList, type BlockList } from '../chat/block-list';
 import { chatFilterNow, loadChatFilter } from './chat-filter-gate';
 import { quickChatText } from './quick-chat';
 import { symbolLabel } from './symbol';
@@ -119,6 +121,8 @@ export interface VersusDeps {
   /** Whether the word filter masks swear words (Settings, Chat; GH-1417 S2), read at every line. Absent is on. The hide tier has no
    *  switch. */
   chatMask?: () => boolean;
+  /** GH-2249 (GH-1417 S3): the local block list (members, by public id); absent is the browser's own. */
+  blocks?: BlockList;
   /** GH-2250: whether the casual queue is offered (the account server's `GET open` answer, its `queue` (`AccountClient.queue()`); accounts on only). Absent, false or a
    *  rejection: the "Find an opponent" choice is not drawn. */
   queueOpen?: () => Promise<boolean>;
@@ -126,6 +130,9 @@ export interface VersusDeps {
    *  lobby reached with nothing parked (a reload in the face-off) rejoins that seat at once and draws the public face-off: there is
    *  no callsign to ask for and no Join to confirm. Absent: never. */
   publicSeat?: (code: string) => boolean;
+  /** GH-3004: whether this client can sign in (`accountsEnabled`): a guest refused by the guests' share is told to sign in only
+   *  then. Absent: false. */
+  canSignIn?: boolean;
 }
 
 /** Where the lobby tells a player to save the copied advisor ticket: a private
@@ -196,13 +203,21 @@ function takePending(code: string): Room | null {
   return entry.room;
 }
 
-const ERROR_KEY: Record<RoomRefused['reason'], string> = {
+const ERROR_KEY: Record<Exclude<RoomRefused['reason'], 'rooms_mine' | 'rooms_full' | 'rooms_guests'>, string> = {
   not_found: 'versus.error.notFound',
   full: 'versus.error.full',
   build: 'versus.error.build',
   failed: 'versus.error.failed',
 };
-const errorLine = (err: unknown): string => t(err instanceof RoomRefused ? ERROR_KEY[err.reason] : 'versus.error.failed');
+const errorLine = (err: unknown, canSignIn = false): string => {
+  if (!(err instanceof RoomRefused)) return t('versus.error.failed');
+  // The guests' share: the sign-in line only where this client can sign in; otherwise the general line, which is true too.
+  if (err.reason === 'rooms_guests') return err.until === undefined ? t('versus.error.failed') : t(canSignIn ? 'versus.error.roomsGuests' : 'versus.error.roomsFull', { time: clockTime(err.until) });
+  // GH-3004: the day's limits, with the server's limit and the time it ends in the player's own clock.
+  if (err.reason === 'rooms_mine') return err.until !== undefined && err.limit !== undefined ? t('versus.error.roomsMine', { n: err.limit, time: clockTime(err.until) }) : t('versus.error.failed');
+  if (err.reason === 'rooms_full') return err.until !== undefined ? t('versus.error.roomsFull', { time: clockTime(err.until) }) : t('versus.error.failed');
+  return t(ERROR_KEY[err.reason]);
+};
 
 /** A join into a room that has already started goes to the match on its map,
  *  replacing this screen: the battlefield rejoins with the stored ticket. */
@@ -211,6 +226,13 @@ function startedElsewhere(err: unknown, deps: VersusDeps): boolean {
   deps.navigate(`${routes.sandbox(err.map)}?net=${encodeURIComponent(err.code)}`, { replace: true });
   return true;
 }
+
+/** GH-2249: who sits in a seat, for the inbox's block: a member's public id from the lobby's labels, read when asked (they change as
+ *  seats fill), else null. */
+const whoOf = (labels: () => readonly (SeatLabel | null)[], deps: VersusDeps): InboxWho => ({
+  blocks: deps.blocks ?? browserBlockList(),
+  publicIdOf: (seat) => labels()[seat]?.publicId ?? null,
+});
 
 /** Takes an opened room into the screens: its hooks from here are the lobby's. */
 function adopt(o: OpenedRoom, deps: VersusDeps): Room {
@@ -223,7 +245,7 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
   };
   // GH-2719 (GH-1417 S4): the operator's chat kill switch, as the room's first lobby said it. It lives on the room's inbox, so the
   // lobby's chat and the match's both read it, and a line that still arrives is hidden there.
-  inboxOf(o.transport, deps.chatEnabled ?? (() => true), deps.chatMask, o.seat).setRoomClosed(o.lobby.chat === false);
+  inboxOf(o.transport, deps.chatEnabled ?? (() => true), deps.chatMask, o.seat, whoOf(() => room.labels, deps)).setRoomClosed(o.lobby.chat === false);
   o.transport.setHooks({
     onLobby: (seats, _you, map, factions, _kit, winMode, fieldWorks) => {
       room.seats = seats;
@@ -238,13 +260,13 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
     },
     // GH-2719, GH-2736: chat open or closed, from every lobby (silence is open) and every `chatState` the room sends, so a switch
     // flipped while the room waits is heard here.
-    onChatState: (open) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).setRoomClosed(!open),
+    onChatState: (open) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat, whoOf(() => room.labels, deps)).setRoomClosed(!open),
     onStart: (config) => {
       if (room.phase !== 'lobby') return;
       room.phase = 'started';
       // The battlefield's `connectMatch` takes this for the URL's code: no
       // second socket, and the room's `start` is not missed.
-      handOver(room.code, { transport: room.transport, seat: room.seat, config, labels: room.labels });
+      handOver(room.code, { transport: room.transport, seat: room.seat, config, labels: room.labels, ...(room.public ? { publicRoom: true as const } : {}) });
       deps.navigate(`${routes.sandbox(config.map)}?net=${room.code}`, { replace: true });
     },
     onEnded: (reason) => {
@@ -264,9 +286,9 @@ function adopt(o: OpenedRoom, deps: VersusDeps): Room {
     },
     // The room echoes every line to both seats, this one's own included. A line reaches the log only through the room's inbox
     // (`chat-inbox.ts`): what is off or muted is never drawn, here or in the match's feed.
-    onChat: (seat, text) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).deliver(seat, text, (shown) => room.chat?.receive(seat, shown)),
+    onChat: (seat, text) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat, whoOf(() => room.labels, deps)).deliver(seat, text, (shown) => room.chat?.receive(seat, shown)),
     // A preset phrase arrives as an id and is drawn in THIS client's language, through the same inbox.
-    onQuick: (seat, id) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat).deliver(seat, quickChatText(id), (shown) => room.chat?.receive(seat, shown)),
+    onQuick: (seat, id) => inboxOf(room.transport, deps.chatEnabled ?? (() => true), deps.chatMask, room.seat, whoOf(() => room.labels, deps)).deliver(seat, quickChatText(id), (shown) => room.chat?.receive(seat, shown)),
     // The badges: the transport clears them on a reconnect, before the room's next say.
     onAdvisors: (present) => {
       room.advisors = present;
@@ -995,7 +1017,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
         if (fromJoin) sayError(errorLine(err));
         else {
           openMsg.dataset.tone = 'bad';
-          openMsg.textContent = errorLine(err);
+          openMsg.textContent = errorLine(err, deps.canSignIn === true);
         }
       },
     );
@@ -1206,7 +1228,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       send: (text) => r.transport.chat(text),
       nameOf: (seat) => nameFrom(r.labels, seat, r.seats.find((x) => x.seat === seat)?.callsign ?? ''),
       sendQuick: (id) => r.transport.quick(id),
-      inbox: inboxOf(r.transport, deps.chatEnabled ?? (() => true), deps.chatMask, r.seat),
+      inbox: inboxOf(r.transport, deps.chatEnabled ?? (() => true), deps.chatMask, r.seat, whoOf(() => r.labels, deps)),
       peer: r.seat === 0 ? 1 : 0,
     }, { docked: true });
 

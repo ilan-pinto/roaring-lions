@@ -14,6 +14,7 @@ import { missingKeys, setCatalogue } from '../i18n/t';
 import en from '../i18n/en.json';
 import { pseudo } from '../i18n/pseudo';
 import { loadChatFilter, resetChatFilterGateForTests } from './chat-filter-gate';
+import { createBlockList } from '../chat/block-list';
 import { nameFrom } from '../net/seat-label';
 
 /** The methods the screens call on a transport, recorded. */
@@ -459,6 +460,52 @@ describe('showVersus (/versus)', () => {
       expect(d.navigated).toEqual([]);
     });
   }
+
+  // GH-3004: the lead's two lines, the limit from the server's answer and the time in the player's own clock; anything else today's.
+  const TIME = /^\d{1,2}:\d{2}(\s?[AP]M)?$/;
+  for (const [label, err, head, tail] of [
+    ['a member at their own limit', new RoomRefused('rooms_mine', 'x', false, { limit: 5, until: Date.now() + 3_600_000 }), 'You have opened your 5 rooms for today. You can still join a friend\'s room, or open more at ', '.'],
+    ['the day\'s rooms used', new RoomRefused('rooms_full', 'x', false, { until: Date.now() + 3_600_000 }), 'Rooms are full for today. Back at ', '.'],
+  ] as const) {
+    it(`hosting refused for ${label} says so with the time`, async () => {
+      const d = deps({ open: vi.fn().mockRejectedValue(err) });
+      const stage = mountPick(d);
+      stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+      await flush();
+      const text = stage.querySelector('.rl-versus__open-msg')?.textContent ?? '';
+      expect(text.startsWith(head)).toBe(true);
+      expect(text.endsWith(tail)).toBe(true);
+      expect(text.slice(head.length, text.length - tail.length)).toMatch(TIME);
+    });
+  }
+  for (const [label, canSignIn, head] of [
+    ['a guest who can sign in', true, 'Rooms for guests are full for today. Sign in to open one, or come back at '],
+    ['a guest who cannot sign in (accounts off)', false, 'Rooms are full for today. Back at '],
+    ['a guest with no sign-in wired', undefined, 'Rooms are full for today. Back at '],
+  ] as const) {
+    it(`hosting refused by the guests' share, for ${label}, says so with the time`, async () => {
+      const d = deps({ open: vi.fn().mockRejectedValue(new RoomRefused('rooms_guests', 'x', false, { until: Date.now() + 3_600_000 })), ...(canSignIn === undefined ? {} : { canSignIn }) });
+      const stage = mountPick(d);
+      stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+      await flush();
+      const text = stage.querySelector('.rl-versus__open-msg')?.textContent ?? '';
+      expect(text.startsWith(head)).toBe(true);
+      expect(text.endsWith('.')).toBe(true);
+      expect(text.slice(head.length, -1)).toMatch(TIME);
+    });
+  }
+  it('the boot wires the lobby\'s sign-in to the account switch (source guard): `canSignIn: accountsOn` in the versus deps', () => {
+    const main = readFileSync(`${process.cwd()}/packages/app/src/main.ts`, 'utf8');
+    expect(main.match(/^\s*canSignIn: accountsOn,$/gm)).toHaveLength(1);
+  });
+
+  it('hosting refused for any other reason keeps today\'s line', async () => {
+    const d = deps({ open: vi.fn().mockRejectedValue(new RoomRefused('failed', 'x')) });
+    const stage = mountPick(d);
+    stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+    await flush();
+    expect(stage.querySelector('.rl-versus__open-msg')?.textContent).toBe('Could not reach the room: try again');
+  });
 
   it('the join bar\'s error line is reserved: there, empty and live before any error, the same node after, and the stylesheet holds its height', async () => {
     const d = deps({ open: vi.fn().mockRejectedValue(new RoomRefused('not_found', 'x')) });
@@ -1483,9 +1530,9 @@ describe('members, guests and bots (GH-1075 A3, Task 3.7)', () => {
     { seat: 0, callsign: 'Ari', connected: true, ready: false },
     { seat: 1, callsign: 'ignored', connected: true, ready: false, member: { name: 'Ilan', publicId: 'K7Q2M4XA', record: { won: 3, lost: 1, drawn: 0 } } },
   ];
-  async function hosted(seats: SeatState[]) {
+  async function hosted(seats: SeatState[], over: Partial<VersusDeps> = {}) {
     const { fake, transport } = fakeTransport();
-    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { lobby: lobbyOf(seats) })) });
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { lobby: lobbyOf(seats) })), ...over });
     const entry = document.createElement('div');
     const leave = showVersus(entry, d);
     entry.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
@@ -1496,6 +1543,30 @@ describe('members, guests and bots (GH-1075 A3, Task 3.7)', () => {
     room(stage, 'ABCDEF', d);
     return { fake, transport, stage };
   }
+
+  // GH-2249: the lobby's chat blocks a member by the public id its labels name; a guest has none and is muted instead.
+  it('the lobby chat offers Block for a member seat, blocks that public id, and hides the member\'s later lines', async () => {
+    const blocks = createBlockList(null);
+    const { fake, stage } = await hosted(MEMBER_SEATS, { blocks });
+    const slot = stage.querySelector<HTMLElement>('.rl-versus__chat')!;
+    const block = slot.querySelector<HTMLButtonElement>('.rl-chat__block')!;
+    expect(block.hidden).toBe(false);
+    expect(block.textContent).toBe('Block Ilan · K7Q2M4XA');
+    // The lobby has no Report: a friend room offers none (GH-2911's gate), and a public room has no lobby chat.
+    expect(slot.querySelector('.rl-chat__report')).toBeNull();
+    fake.hooks.onChat?.(1, 'before');
+    block.click();
+    expect(blocks.has('K7Q2M4XA')).toBe(true);
+    expect(block.textContent).toBe('Unblock Ilan · K7Q2M4XA');
+    fake.hooks.onChat?.(1, 'after');
+    expect([...slot.querySelectorAll('.rl-chat__line')].map((l) => l.textContent)).toEqual(['Ilan · K7Q2M4XA: before']);
+    expect(missingKeys()).toEqual([]);
+  });
+
+  it('the lobby chat hides Block for a guest seat (nothing to recognise next room)', async () => {
+    const { stage } = await hosted([MEMBER_SEATS[0]!, { seat: 1, callsign: 'Bo', connected: true, ready: false }], { blocks: createBlockList(null) });
+    expect(stage.querySelector<HTMLButtonElement>('.rl-versus__chat .rl-chat__block')!.hidden).toBe(true);
+  });
 
   it('the lobby shows members, guests and bots', async () => {
     setCatalogue('en', en);
@@ -1845,6 +1916,18 @@ describe('GH-2250: Find an opponent on /versus, and the public face-off', () => 
     expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Public match');
     expect(stage.querySelector('.rl-versus__seat[data-who="friend"] .rl-versus__fcard-who')?.textContent).toBe('Your opponent');
     expect(stage.querySelector('.rl-versus__status')?.textContent).toBe('The match starts a few seconds after both players are in.');
+  });
+  // GH-2948: the battlefield's chat offers no text input in a public room, so the hand-over says which kind of room it was.
+  it('the hand-over to the battlefield says the room is public, and a friend room\'s says nothing', async () => {
+    const config = { code: 'ABCDEF', map: 'wadi_tarfan', mode: 'versus', seats: [{ callsign: 'Ari' }, { callsign: 'Bo' }] } as unknown as MatchConfig;
+    const { fake } = await publicRoom();
+    fake.hooks.onStart?.(config);
+    expect(takeHanded('ABCDEF')?.publicRoom).toBe(true);
+    const friend = await hostedRoom();
+    friend.fake.hooks.onStart?.(config);
+    const handed = takeHanded('ABCDEF');
+    expect(handed?.config).toBe(config);
+    expect(handed?.publicRoom).toBeUndefined();
   });
   it('a face-off that ends expired says the opponent did not arrive, and offers the search again', async () => {
     const { fake, stage } = await publicRoom();

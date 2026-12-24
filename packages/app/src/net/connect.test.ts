@@ -886,6 +886,32 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     });
   }
 
+  // GH-3004: a create the day refuses says which limit, and when it ends (`Retry-After`); any other refusal stays `failed`.
+  for (const [body, reason, limit] of [[{ refused: 'mine', limit: 5 }, 'rooms_mine', 5], [{ refused: 'day' }, 'rooms_full', undefined], [{ refused: 'guests' }, 'rooms_guests', undefined]] as const) {
+    it(`a create answered 503 ${JSON.stringify(body)} rejects as ${reason}, with the limit and its end`, async () => {
+      const f = (async () => Response.json(body, { status: 503, headers: { 'retry-after': '3600' } })) as unknown as typeof fetch;
+      const before = Date.now();
+      const err = await openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RoomRefused);
+      const r = err as RoomRefused;
+      expect([r.reason, r.limit]).toEqual([reason, limit]);
+      expect(r.until).toBeGreaterThanOrEqual(before + 3_600_000);
+      expect(r.until).toBeLessThanOrEqual(Date.now() + 3_600_000);
+    });
+  }
+  for (const [label, res] of [
+    ['a text body', () => new Response('rooms are full for today', { status: 503, headers: { 'retry-after': '3600' } })],
+    ['no Retry-After', () => Response.json({ refused: 'mine', limit: 5 }, { status: 503 })],
+    ['another refusal word', () => Response.json({ refused: 'other' }, { status: 503, headers: { 'retry-after': '3600' } })],
+    ['a 500', () => Response.json({ refused: 'day' }, { status: 500, headers: { 'retry-after': '3600' } })],
+  ] as const) {
+    it(`a create answered with ${label} stays failed`, async () => {
+      const f = (async () => res()) as unknown as typeof fetch;
+      const err = await openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })).catch((e: unknown) => e);
+      expect((err as RoomRefused).reason).toBe('failed');
+    });
+  }
+
   it('a fetch that throws (offline) rejects as failed', async () => {
     const f = (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch;
     const err = await openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })).catch((e: unknown) => e);
@@ -1213,5 +1239,42 @@ describe('inviteAdvisor: the lobby asks with the ticket this tab stored for the 
     await expect(inviteAdvisor('ABCDEF', 'advise', { fetch: f as never, origin: 'http://x', session: memory() })).rejects.toBeInstanceOf(AdvisorRefused);
     await expect(inviteAdvisor('ABCDEF', 'advise', { fetch: f as never, origin: 'http://x', session: null })).rejects.toBeInstanceOf(AdvisorRefused);
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+// GH-2948: the battlefield's chat offers no text input in a public room, so the fact that the room is public has to reach it on every
+// path into a match: the lobby's hand-over, and a reload or rejoin from the stored seat.
+describe('connectMatch: a public room stays public (GH-2948)', () => {
+  afterEach(() => dropHanded('ABCDEF'));
+
+  const reload = async (stored: Parameters<typeof saveSeat>[2]) => {
+    const session = memory();
+    saveSeat(session, 'ABCDEF', stored);
+    const sock = fakeSocket();
+    const p = connectMatch(new URLSearchParams('net=ABCDEF&seat=0'), 'tel_marum', 'b', { fetch: recordingFetch(0).f, origin: 'http://x', openSocket: () => sock, replaceUrl: () => {}, note: () => {}, store: null, session });
+    await vi.waitFor(() => expect(sock.onopen).not.toBeNull());
+    sock.onopen?.({});
+    sock.onmessage?.({ data: JSON.stringify({ t: 'start', config: CONFIG(4) }) });
+    return p;
+  };
+
+  it('a handed-over public room is public with no stored seat (blocked storage)', async () => {
+    const transport = new WsTransport(() => fakeSocket(), 'tk-lobby', 'b', { onStart: () => {} });
+    handOver('ABCDEF', { transport, seat: 1, config: CONFIG(9) as unknown as MatchConfig, publicRoom: true });
+    const r = await connectMatch(new URLSearchParams('net=ABCDEF'), 'tel_marum', 'b', { fetch: recordingFetch(0).f, origin: 'http://x', openSocket: noSocket, replaceUrl: () => {}, note: () => {}, store: null, session: null });
+    expect(r.publicRoom).toBe(true);
+  });
+
+  it('a reload of a public seat is public, with a guest opposite (no report target) and with a member', async () => {
+    const guest = await reload({ ticket: 'tk', seat: 0, public: true });
+    expect(guest.publicRoom).toBe(true);
+    expect(guest.reportTarget).toBeUndefined();
+    const member = await reload({ ticket: 'tk', seat: 0, public: true, peer: 'K7Q2M4XA' });
+    expect(member.publicRoom).toBe(true);
+    expect(member.reportTarget).toBe('K7Q2M4XA');
+  });
+
+  it('a reload of a friend seat is not public', async () => {
+    expect((await reload({ ticket: 'tk', seat: 0 })).publicRoom).toBeUndefined();
   });
 });

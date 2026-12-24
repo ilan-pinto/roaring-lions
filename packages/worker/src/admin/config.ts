@@ -25,3 +25,6 @@ export const CREDITS_BALANCE_MAX = 10_000_000;
 /** D7.1: the reason is 8 to 200 characters after cleaning. */
 export const REASON_MIN = 8;
 export const REASON_MAX = 200;
+/** GH-2877: an identity lock's term in days, the default for a first lock (design Q9: 30) and the longest an admin may set. */
+export const LOCK_DAYS_DEFAULT = 30;
+export const LOCK_DAYS_MAX = 365;

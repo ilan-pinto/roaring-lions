@@ -9,7 +9,7 @@ import worker from './index';
 import { accountHarness, seedWalletMember } from './account/test-kit';
 import { seatMemberOf } from './account/seat-member';
 import { SESSION_COOKIE } from './account/config';
-import { admitRoom, refundRoom, ROOM_BUDGET_SCOPE } from './match/room-budget';
+import { admitRoom, refundRoom, ROOM_BUDGET_SCOPE, ROOM_GUEST_KEY } from './match/room-budget';
 import { openTestD1 } from './test-d1';
 import { ACCOUNTS_MIGRATIONS } from './account/test-kit';
 import { purgeEvents } from './ingest';
@@ -52,27 +52,28 @@ describe('the fixture', () => {
 
 describe('match/room-budget.ts', () => {
   const ENV = { TICKET_SECRET: 'a-secret-long-enough-for-the-test-0123456789' };
-  const isTotal = (_sql: string, a: unknown[]): boolean => a[0] === ROOM_BUDGET_SCOPE;
+  // The guarded bump of the day's row (ADMIT_SQL), after the address is counted; not the read of the day's sums before it (GH-3004).
+  const isTotal = (sql: string, a: unknown[]): boolean => a[0] === ROOM_BUDGET_SCOPE && sql.startsWith('INSERT INTO rate_day');
   const isGiveBack = (sql: string): boolean => sql.startsWith('UPDATE rate_day SET n = n - 1');
 
-  it('the total count fails, and the address give-back fails after it', async () => {
+  it('the day count fails, and the address give-back fails after it', async () => {
     const err = logs();
-    const r = await admitRoom({ ...ENV, ACCOUNTS: flaky((s, a) => isTotal(s, a) || isGiveBack(s), parseFailure()) }, 'friend', NOW, '203.0.113.9');
-    expect(r).toEqual({ ok: true, ticket: { ip: null, total: false } });
+    const r = await admitRoom({ ...ENV, ACCOUNTS: flaky((s, a) => isTotal(s, a) || isGiveBack(s), parseFailure()) }, 'guest', NOW, '203.0.113.9');
+    expect(r).toEqual({ ok: true, ticket: { ip: null, key: null } });
     expect(linesOf(err, 'room budget: total count failed, room admitted')).toEqual([['room budget: total count failed, room admitted', SUMMARY]]);
     expect(linesOf(err, 'room budget: address give-back failed')).toEqual([['room budget: address give-back failed', SUMMARY]]);
   });
 
   it('the address count fails (the whole count rejects)', async () => {
     const err = logs();
-    const r = await admitRoom({ ...ENV, ACCOUNTS: flaky(() => true, parseFailure()) }, 'friend', NOW, '203.0.113.9');
+    const r = await admitRoom({ ...ENV, ACCOUNTS: flaky(() => true, parseFailure()) }, 'guest', NOW, '203.0.113.9');
     expect(r.ok).toBe(true);
     expect(linesOf(err, 'room budget: count failed, room admitted')).toEqual([['room budget: count failed, room admitted', SUMMARY]]);
   });
 
   it('a refund fails', async () => {
     const err = logs();
-    await refundRoom({ ACCOUNTS: flaky((s) => isGiveBack(s), parseFailure()) }, { ip: null, total: true }, NOW);
+    await refundRoom({ ACCOUNTS: flaky((s) => isGiveBack(s), parseFailure()) }, { ip: null, key: ROOM_GUEST_KEY }, NOW);
     expect(err.mock.calls).toEqual([['room budget: refund failed', SUMMARY]]);
   });
 });

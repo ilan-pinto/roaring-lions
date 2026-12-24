@@ -41,6 +41,9 @@ export type CursorName =
   | 'garrison'
   | 'demolish'
   | 'charge'
+  /** GH-7 S5: a `defuse` team will work THIS found device until it is safe. Drawn by the `charge` art (`CURSOR_ALIAS`): the
+   *  satchel under the ground line is the thing being worked, and the lead's rule is reuse, not draw. */
+  | 'defuse'
   /** GH-681: foot units will go down the seat's own route. Drawn by the
    *  `garrison` art (`CURSOR_ALIAS`): going inside, as into a building. */
   | 'tunnel-enter'
@@ -285,6 +288,8 @@ export const ANIMATED_CURSORS: Readonly<Partial<Record<CursorName, CursorAnimati
   formationAmbush: anim('move'),
   smoke: anim('smoke'),
   charge: { frames: 4, intervalMs: 200 },
+  // GH-7 S5: the `charge` art's own cycle (`CURSOR_ALIAS`), so every frame the plugin draws for it is reached.
+  defuse: { frames: 4, intervalMs: 200 },
   demolish: { frames: 4, intervalMs: 300 },
 };
 
@@ -296,13 +301,15 @@ export const ANIMATED_CURSORS: Readonly<Partial<Record<CursorName, CursorAnimati
  *  (`attack-soft` is `advance-soft`'s image), and reads its own key so a
  *  targeted order is told from an attack-move to the tile. The plugin answers
  *  both keys with one rule (`vite-plugin-cursors.ts`). */
-export const CURSOR_ALIAS: Readonly<{ moveOnly: 'move'; attack: 'advance'; 'tunnel-enter': 'garrison' }> = {
+export const CURSOR_ALIAS: Readonly<{ moveOnly: 'move'; attack: 'advance'; 'tunnel-enter': 'garrison'; defuse: 'charge' }> = {
   moveOnly: 'move',
   attack: 'advance',
   // GH-681: no new art -- going below reads as going inside (the lead's
   // reuse-not-draw rule, as for `attack`). Its own key, so `cursorKey()` and
   // a test tell "enter the tunnel" from "garrison the building".
   'tunnel-enter': 'garrison',
+  // GH-7 S5: the same rule for the defuse order -- working a device reads as the charge's satchel under the ground line.
+  defuse: 'charge',
 };
 
 export { SIGHT_OF };
@@ -325,6 +332,7 @@ export function winningVerb(res: Resolution, hints: CursorHints): CursorName | n
   const has = (kind: string): boolean => res.intents.some((i) => i.kind === kind);
   if (has('demolish')) return 'demolish';
   if (has('chargeTunnel')) return 'charge';
+  if (has('defuse')) return 'defuse';
   if (has('enterTunnel')) return 'tunnel-enter';
   if (has('rescue') || has('tend')) return 'rescue'; // GH-1946: a tend draws the rescue's sight (no new art)
   // GH-420: a targeted order names the cursor over an attack-move to the tile.
@@ -458,6 +466,7 @@ export function idsOf(intent: PlayerIntent): number[] {
     case 'garrison':
     case 'demolish':
     case 'chargeTunnel':
+    case 'defuse':
     case 'enterTunnel':
     case 'vent':
     case 'smoke':
@@ -489,6 +498,8 @@ function intentVerb(intent: PlayerIntent, hints: CursorHints): CursorName | null
       return 'demolish';
     case 'chargeTunnel':
       return 'charge';
+    case 'defuse':
+      return 'defuse';
     case 'enterTunnel':
       return 'tunnel-enter';
     case 'order':

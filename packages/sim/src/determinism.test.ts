@@ -56,6 +56,9 @@ import { CIV_FIRE_FLAG_TICK, CIV_FIRE_WORLD_TICKS, civFireWorld } from './civ-fi
 import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorld } from './air-only-world.test-helper';
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
+import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
+import { officerWorldRun } from './officer-world.test-helper';
+import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -2049,5 +2052,152 @@ describe('determinism of a turret world (400-tick replay, GH-1889 T2)', () => {
 
   it('the pinned hash', () => {
     expect(turretWorldRun().hash).toBe(TURRET_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// DEVICE_WORLD_PIN (GH-7 S1): a NEW pin, not a moved one. No other replay in this file places an explosive device, so the deferred device
+// block of hash() (the table, the count and the device streams) is outside all of them; this is the replay that sees it. The world is
+// `device-world.test-helper.ts`'s, 400 ticks: side 0's tank sets off device 1 at tick 80 (a penetration: two draws on device 1's own stream)
+// and its squad device 0 at tick 97 (soft: no draw), and device 2 stays armed. The test asserts WHO and WHEN from the events, so a change that
+// quietly moves a detonation fails here and not only on the number. Slice S3 (the defuse) extends this world with the third device's defuse.
+
+function deviceWorldRun(): {
+  hash: number;
+  fired: [number, number, number][];
+  found: [number, number, number, string, number][];
+  cleared: [number, number, number][];
+} {
+  const w = deviceWorld();
+  const fired: [number, number, number][] = [];
+  const found: [number, number, number, string, number][] = [];
+  const cleared: [number, number, number][] = [];
+  for (let t = 0; t < DEVICE_WORLD_TICKS; t++) {
+    w.drive(t);
+    for (const e of w.sim.tick()) {
+      if (e.kind === 'deviceDetonated') fired.push([e.tick, e.device, e.trigger]);
+      if (e.kind === 'deviceContact') found.push([e.tick, e.side, e.device, e.level, e.observer]);
+      if (e.kind === 'deviceDefused') cleared.push([e.tick, e.device, e.by]);
+    }
+  }
+  return { hash: w.sim.hash(), fired, found, cleared };
+}
+
+// DEVICE_WORLD_PIN: born 2026-12-20 (GH-7 S1), read from the first run. It moves when a device's trigger, blast, roll or fold changes; say
+// why in the commit that moves it. With the lowest arc read as the side (the falsification) it reads otherwise.
+// Was 2802384682. GH-7 S2 (the device contact ladder) folds the two contact columns into the device block and adds side 0's searcher
+// (unit 4), which finds device 2 at tick 44 and halts; the detonations keep their ticks, asserted above. Read off a fresh run.
+// Was 1562119965. GH-7 S3 (the defuse order) folds the two defuse columns into the device block, and the searcher, ordered onto device 2
+// at tick 120 with a 2 s clock, clears it at 209 (asserted above); the find and the detonations keep their ticks. Read off a fresh run.
+const DEVICE_WORLD_PIN = 2111229312;
+
+describe('determinism of a device world (400-tick replay, GH-7 S1)', () => {
+  it('two runs agree, and the devices go off as the world says: the tank sets off device 1 at 80, the squad device 0 at 97', () => {
+    const a = deviceWorldRun();
+    const b = deviceWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.fired).toEqual([[80, 1, 1], [97, 0, 0]]);
+    // GH-7 S2: the searcher's find, and nothing else on the ladder (the walkers' eyes never reach suspected).
+    expect(a.found).toEqual([[44, 0, 2, 'identified', 4]]);
+    // GH-7 S3: ordered onto it at tick 120, the searcher stops within a tile at 169 and its 2 s (40 ticks) of work clear device 2 at 209.
+    expect(a.cleared).toEqual([[209, 2, 4]]);
+    const w = deviceWorld();
+    runDeviceWorld(w, DEVICE_WORLD_TICKS);
+    expect(w.sim.deviceAlive(2)).toBe(false);
+  });
+
+  it('the pinned hash', () => {
+    expect(deviceWorldRun().hash).toBe(DEVICE_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// OFFICER_WORLD_PIN (GH-298, officers build plan GH-2796 S3): a NEW pin, not a moved one. No other replay in this file
+// fields an officer, so `officerLive` is off in all of them and none folds the officer block of hash() or takes an
+// officer read; this is the replay that sees both. The world is `officer-world.test-helper.ts`'s, 600 ticks: Maya's
+// Presence over two rifle squads in a firefight, Ronen's crew drill and fire distribution over a tank, and Dalia's work
+// site over a sapper levelling a shack, with an enemy cell in ambush inside her prove-the-route. The test asserts that
+// each officer read is on the path, from the state, so a world edit that quietly drops one fails here and not only on
+// the number: tick 0's aura pass gives the covered squad decay 64802 and rout 300 (x1.5 each), the tank distribution,
+// the ambusher signature x2 (131072), the shack falls on the 70th tick (100 x 65536 / 93622 = 70.0003 -> 70; 100 alone),
+// and the squads' suppression climbs past PIN_AT 0.70 (45875), so the covered decay works on real fire.
+//
+// OFFICER_WORLD_PIN: born 2026-12-20 (GH-298 S3), read from the first run. S4 to S6 move it on purpose (fire
+// distribution, the orders, observed fire); say why in the commit that moves it.
+// S4 (GH-2836, 2026-12-21): Ronen's fire distribution. The world gains two gun tanks under him and two enemy hulks,
+// appended after every S3 spawn (no S3 id moved, every S3 path assertion above holds unchanged), and the higher-id tank
+// now leaves the nearer hulk to the lower id. Was 634873218. With the distribution key switched off in selectTarget
+// (the same S4 world) the replay reads 2153234167 and both tanks shoot the nearer hulk, so the move is the
+// distribution and not only the new units.
+// S5 (GH-2837, 2026-12-21): Maya's and Dalia's orders. Maya's and Dalia's types gain their staged orders (so each spawns
+// with full charges, folded under `officerLive`), and the run gives all three: Dalia digs in before tick 0 (she and the
+// sapper are dug in from tick 399), Maya rallies at tick 110 (squad 0, pinned since tick 40, unpins on that tick) and
+// orders the assault on both squads at tick 150 (squad 1, which pinned at 172 with no order, holds to 212 under the
+// 0.85 line). No spawn moved, and every S3 and S4 assertion above holds unchanged. Was 1539966452. With the same types
+// and no order given, the replay reads 3634034963 (squad 1 pins at 172, nobody digs in), so the move is the orders
+// and not only the charges.
+// S6 (GH-2840, 2026-12-22): Sagi's observed fire and one priority call. The world gains Sagi, a mortar crew beside him and
+// an unarmed hulk it shells, in the north-east corner, appended after every S4 spawn (no id moved, every S3 to S5 assertion
+// above holds unchanged), and the run gives one call with his profile. Was 1406790861. With the observed branch switched
+// off (the same S6 world) the replay reads 2134831805 and the same 11 misses land 35012 to 96664 off, each twice as far,
+// so the move is the observed fire and not only the new units.
+const OFFICER_WORLD_PIN = 1920941908;
+
+describe('determinism of an officer world (600-tick replay, GH-298 S3)', () => {
+  it('two runs agree, and every officer read is on the path', () => {
+    const a = officerWorldRun();
+    const b = officerWorldRun();
+    expect(b.hash).toBe(a.hash);
+    expect(a.squadDecay0).toBe(64802);
+    expect(a.squadRout0).toBe(300);
+    expect(a.tankDistribute0).toBe(1);
+    expect(a.ambusherSig0).toBe(131072);
+    expect(a.shackFellAt).toBe(69); // the loop's tick index: the 70th tick
+    expect(a.squadPeakSupp).toBeGreaterThan(45875);
+    // S4: Ronen's fire distribution split the two gun tanks over the two hulks (the lower id on the nearer).
+    expect(a.gunTargets).toEqual([0, 1]);
+    // S5: the rally unpinned squad 0 on its tick, the assault held squad 1 forty ticks past its old pin (172), and
+    // Dalia's settle ran its 400 ticks from the order before tick 0.
+    expect(a.rallyUnpinned).toBe(1);
+    expect(a.squadPinnedAt).toEqual([40, 212]);
+    expect(a.daliaDugAt).toBe(399);
+    // S6: every miss Sagi watched landed inside half of 0.5 to 1.5 tiles (16384 to 49152), and one inside the closest an
+    // unwatched miss can land (32768). The call's round fell 60 ticks after tick 200, within 0.15 tiles (9830).
+    expect(a.mortarMisses).toBe(11);
+    expect(a.missNear).toBeGreaterThanOrEqual(16383);
+    expect(a.missNear).toBeLessThan(32768);
+    expect(a.missFar).toBeLessThanOrEqual(49153);
+    expect(a.priorityLandedAt).toBe(260);
+    expect(a.priorityOff).toBeLessThanOrEqual(9831);
+  });
+
+  it('the pinned hash', () => {
+    expect(officerWorldRun().hash).toBe(OFFICER_WORLD_PIN);
+  });
+});
+
+// OFFICER_RUNTIME_DIGEST_PIN (GH-298, officers S7): a NEW pin, not a moved one. `MissionRuntime.digest()` folds the officer's id
+// only with an officer in the slot, so every other runtime pin of this file stands where it stood; this is the replay that sees
+// the fold. The world is `officer-runtime-world.test-helper.ts`'s: Maya beside a rifle squad that is in a firefight from the
+// start, 300 ticks. Move it deliberately, in the commit that moves runtime state, and say why.
+const OFFICER_RUNTIME_DIGEST_PIN = 2680887149;
+
+describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
+  const run = (): { rt: ReturnType<typeof officerRuntimeWorld>['rt']; hash: number; squadHp: number } => {
+    const w = officerRuntimeWorld(MAYA);
+    w.step(300);
+    return { rt: w.rt, hash: w.sim.hash(), squadHp: w.sim.state.hp[OR_SQUAD_ID] };
+  };
+
+  it('two runs agree, he is in the field and there was a fight', () => {
+    const [a, b] = [run(), run()];
+    expect(b.rt.digest()).toBe(a.rt.digest());
+    expect(b.hash).toBe(a.hash);
+    expect(a.rt.officerOutcome().fielded).toBe(true);
+    expect(a.squadHp).toBeLessThan(400 * 65536);
+  });
+
+  it('pins its runtime digest', () => {
+    expect(run().rt.digest()).toBe(OFFICER_RUNTIME_DIGEST_PIN);
   });
 });

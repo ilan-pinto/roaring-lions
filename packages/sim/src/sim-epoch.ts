@@ -92,6 +92,58 @@
 // and only the fingerprint follows the pin list (1549154604 -> 2328121301, 16 Dec).
 // Epoch 9, fingerprint 3782599610: this PR merged dev's narrower content pin (GH-2236, the display-only mission lines) into its record. Neither moved a world, so the epoch stays 9
 // and only the fingerprint follows (2328121301 -> 3782599610, 16 Dec).
-export const SIM_EPOCH_RECORD = { epoch: 9, fingerprint: 3782599610 } as const;
+// Epoch 10, fingerprint 2695671726: mission-declared explosive devices (GH-7 S1) ADDED `DEVICE_WORLD_PIN` and appended nine sim snapshot rows (`deviceTypes`, config;
+// `dvAlive`, `dvX`, `dvY`, `dvType`, `dvOwner`, `dvCount`, `dvRng` and `devLive`, state), so, as at epochs 2 to 5, the snapshot schema digest already refuses every
+// older save and the epoch moves with it. No existing pin moved (the device block of hash() folds only once a device is placed, and the component roll's new
+// draw-source parameter is byte-identical for its three callers: the golden pins are the proof), and no `tuning.ts` export or data file changed. Epoch 9 is the
+// one v0.139.0 shipped, so this takes 10.
+// Epoch 10, fingerprint 3246690068: the device contact ladder (GH-7 S2) added five `tuning.ts` exports (`K_DEVICE`, `DEVICE_EYE_RANGE`, `DEVICE_EYE_RANGE_SQ`,
+// `DEVICE_SEARCH_RANGE_SQ`, `DEVICE_HALT_RANGE_SQ`), appended two sim snapshot rows (`dvContact`, `dvContactState`) and moved `DEVICE_WORLD_PIN` (the contact
+// columns folded, and the world's searcher) and the snapshot witness's tick-500 read (the rows). No golden pin moved. It lands in the same promotion as S1, which
+// already took epoch 10, so the epoch stays 10 and only the fingerprint follows (one bump per promotion).
+// Epoch 10, fingerprint 3429183290: the defuse order (GH-7 S3) added two `tuning.ts` exports (`DEFUSE_SECONDS`, `DEFUSE_RANGE_SQ`), a `Command` kind, appended
+// two sim snapshot rows (`defuseOrder`, `defuseTicks`) and moved `DEVICE_WORLD_PIN` (the defuse columns folded, and the world's third device defused) and the
+// snapshot witness's tick-500 read (the rows). No golden pin moved. Same promotion as S1 and S2, so the epoch stays 10 and only the fingerprint follows.
+// Epoch 10, fingerprint 4031895790: device data (GH-7 S4) added `data/devices.json` (one type, `roadside_charge`) to the content the fingerprint folds
+// (`SIM_CONTENT_DIRS`), so a device-tuning edit cannot pass this gate silently, and gave `yahalom_squad` the `defuse` ability (the lead's D1). That
+// edit changes play only where a device is placed (`canDefuse` is read by the device search and the defuse order alone, both behind `devLive`), and
+// no shipped mission places one yet; no pin, `tuning.ts` export or snapshot row moved. The epoch still moves for it, as the design asks, but epoch 10
+// is S1's and has not shipped (main is on 9), so this lands inside that bump: one bump per promotion. If a promotion ships 10 before this merges,
+// this takes 11 instead, with a line here.
+// Epoch 10, fingerprint 760696021 on its own branch, before the device rows above were merged in: the officer columns (GH-298, officers build plan GH-2796 S3; the lead's D1: one bump, here, for every
+// sim row of the officer work). Sixteen sim snapshot rows are appended at once (fourteen per-unit state columns, the `officerLive` latch and
+// S4's `firstEngager` scratch), so the snapshot schema digest refuses every older save, as at epochs 2 to 5, and the epoch moves with it
+// (main shipped 9 in v0.139.0). It ADDED `OFFICER_WORLD_PIN` and one `tuning.ts` export (`SUPP_DECAY_LAMBDA_TICK`, 492), and moved no
+// existing pin: every officer read and the hash fold are behind `officerLive`, which no shipped world sets, so every golden pin and every
+// mission replay reads as on dev. The two old-mission-save fixtures were re-made at this build. S4 to S7 add no sim row and take no epoch of
+// their own; if another sim change lands on 10 first, whichever lands second recomputes the fingerprint under 10 with a line here.
+// Epoch 10, fingerprint 3010710323: Ronen's fire distribution (GH-298 S4, GH-2836). `OFFICER_WORLD_PIN` moved (634873218 -> 1539966452):
+// its world gains two gun tanks under Ronen and two enemy hulks, and the higher-id tank now leaves the nearer hulk to the lower id. No
+// snapshot row (S3 declared `firstEngager`), `tuning.ts` export or data file moved, and every new read is behind `officerLive`, which no
+// shipped world sets, so every golden pin and every mission save resumes as before: the epoch stays 10 and only the fingerprint follows the pin.
+// Epoch 10, fingerprint 3579877553: Maya's and Dalia's orders (GH-298 S5, GH-2837). `OFFICER_WORLD_PIN` moved (1539966452 -> 1406790861):
+// its Maya and Dalia carry their staged orders and the run gives a rally, an assault and a dig-in. Three new command kinds, each refused in
+// every versus room, and an `orderRefused` event; no snapshot row (S3 declared every column the orders write), no `tuning.ts` export and
+// no data file moved, the snapshot format pin held, and every new read is behind `officerLive`: the epoch stays 10, the fingerprint follows.
+// Epoch 10, fingerprint 2873372013: the officers (GH-298 S3 to S5) merged onto the explosive devices (GH-7 S1 to S4). The fingerprint folds both
+// new pins, every `tuning.ts` export and `data/devices.json`; neither side's number holds alone. The officer rows follow the device rows, so the
+// snapshot witness's tick-500 read moved and the two old-mission saves were re-made. No pin moved: `OFFICER_WORLD_PIN` and `DEVICE_WORLD_PIN` read
+// as on their own branches, so neither block reaches the other's world. Same promotion, so the epoch stays 10.
+// Epoch 10, fingerprint 2737678948: the officer runtime world (GH-298, officers S7) ADDED `OFFICER_RUNTIME_DIGEST_PIN` and moved none, and no sim snapshot
+// row, `tuning.ts` export or data changed: every world plays byte for byte as before, so, as with `TURRET_WORLD_PIN` at epoch 8, the epoch stays 10
+// and only the fingerprint follows the pin list (2873372013 -> 2737678948; 2104126534 on its own branch, before S4, S5 and the devices). The runtime's new row, `officerIds`, belongs to a runtime with an officer in its slot, which no saved mission has.
+// Epoch 10, fingerprint 1608482226: observed indirect fire and the priority call (GH-298 S6, GH-2840). `OFFICER_WORLD_PIN` moved (1406790861 ->
+// 1920941908): its world gains the fires officer, a mortar and its target, and one call lands. `tuning.ts` gains `FS_PRIORITY_CALL`, its row in
+// `FIRE_SUPPORT` and the call's cooldown and free count; no existing value moved. No sim snapshot row: the two runtime rows belong to a runtime
+// with an officer in its slot, which no saved mission has. The observer read is behind `officerLive`: the epoch stays 10.
+// Epoch 10, fingerprint 1014928180: S6 on S7 as S7 landed, with the explosive devices in the tree (GH-7 S1 to S4). `OFFICER_WORLD_PIN` as S6 left it and
+// `DEVICE_WORLD_PIN` as GH-7 left it: nothing moved, and the number is only the larger pin list.
+// Epoch 10, fingerprint 2748736289: the pilot (GH-7 S6, GH-2829), on the officers and devices above. `beit_sahwan_4_subterranean` places three
+// `roadside_charge` devices on the east haul road (two tagged with tags Beit Sahwan I marks, so a thorough recon pre-reveals them; one untagged at
+// the pit gate), so the mission plays differently and a save made before it would resume into other play: the epoch moves for it, as the design asks
+// (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
+// before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
+// work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

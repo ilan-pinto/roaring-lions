@@ -655,19 +655,59 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   fades over 0.6 s).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
-  hip, weapon) ride their parent, so the rifle stays on the spine it is bound to. Capsules from the body's own
+  hip) ride their parent. Capsules from the body's own
   vertices (plus its leaves' when it ends a chain); a hinge where a body ends a two-link chain (elbow, knee).
+  A leaf as long as a limb (0.35 GLB m) on a body that ENDS a chain is the rest of that limb (a forearm with no hand bone, a
+  shin): its own capsule on the body it rides, along the axis its vertices lie on (`JointShape.moments`): its box is useless, a
+  rifle lies diagonally in its bone's frame. A radio's whip has none and may lie up to 1.02 m under the ground.
+- **What the trunk carried is roped to it (GH-2960; design L7, changed).** In every kit rig the `weapon` bone is a child of the
+  SPINE (so are a tube, a breach shield, a bag), so a rifle that rode its parent was stiff to the trunk and stood on end when the
+  man landed on his back (Rifle Squad: weapon's highest point median 738 mm, worst 1310). A limb-length leaf of a body that
+  carries on is now a body of its own (`RagdollBodySpec.slung`), joined to its carrier by `JointData.rope` as long as it was held
+  from it: no limits, no tone, it falls and lies by him (median 182, worst 350). One more body a carried thing (a rifleman 11 to
+  12). It is not in his hand: nothing ties it to the forearm. A weapon that is no bone of its own but part of a forearm's mesh
+  (the three officer teams, the recoilless tube) stays in the hand and can still stand up (`WEAPON_ON_FOREARM` in the settle
+  test, held to its own reading); so does kit that is part of the trunk's mesh (packs, aerials, the medics' stretcher poles).
+- **A hidden part has no shape (GH-2960).** A clip hides a part by scaling its bone to 0 (the mortar's tube once the mortar
+  stands). three's `decompose` answers scale 1 for a collapsed matrix, so it kept a full-size unseen capsule on the spine that
+  propped the man up (Mortar Team trunk worst 45 degrees, 21 without it). `limbLeaves` and the settle table both test the
+  world matrix's determinant, never the decomposed scale.
+- **A dying man is drawn once (GH-2960).** A kit figure ships two bone trees, the living man and his lying twin
+  (`<prefix>_death_root`; a medic's litter too), and the living clips hold the twin at scale 0. `stopSquadPlayers` at the death
+  puts every bone back to REST, where both are at scale 1; a death clip rewrites them on its first frame, but a team with no
+  `fall` clip plays nothing, so each of its men was drawn twice, standing and lying at his own feet: for the 300 ms to the
+  ragdoll's blend, for the whole 617 ms topple with ragdolls off, and on dev with ragdolls on for ever beside the ragdoll. The
+  death handoff calls `stopSquadPlayersForDeath`, which keeps each figure tree's scale across the stop.
 - **Handoff:** claimed at the death (seen, in the camera's view, not in a catch-up, under the cap, in (tick, id)
   order); the death sequence plays as today until `deathTick x 50 + 200 ms`, when the start pose is SAMPLED from the
-  death clip (`fall`/`fallAlt`, else `idle` with the topple's spin) at the sim's position and facing -- never read off
+  death clip (`fall`/`fallAlt`, else `idle`, or `move` when that draws the men on screen, with the topple's spin) at the sim's position and facing -- never read off
   the frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
   the entity is then a `MeshWreck` (fog-revealed as usual).
+- **`stopAllAction()` RESTORES the bones (GH-2960).** three.js puts every bone back to what it held before the action played,
+  so `sampleClipPose` reads the sampled pose first and puts it back after the stop. Until 22 Dec 2026 it did not: every ragdoll
+  started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:
+  a prone sniper, a wounded man) starts no ragdoll.
+- **The ground patch and the walls reach 6 tiles (`PATCH_HALF_TILES`).** At 2, a man thrown by a shell ran off the edge and fell for
+  ever. `physics/ragdoll-settle.test.ts` settles every team on its shipped GLB, at full strength and down to one man, and gates
+  lost, buried, hovering and upright bodies, and a weapon standing over the man; `RAGDOLL_SETTLE=<file>` writes the whole table. Flat ground only.
+- **A squad's lost men are not figures (GH-2960).** They are drawn at scale 0 by a node above their bones or by the bones
+  themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
+  again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
+- **The start spin (GH-2960).** A team with no `fall` clip starts at the drawn topple's 2.51 rad/s when shot, and at the 0.73 of a
+  man simply falling over when a munition throws him: his push is the munition's, and the faster spin added 2.4 m/s to it.
+- **Known limit: a knee can bend backwards.** `HINGE_LIMIT_RAD` is either side of the START pose, so a bent start leaves room past
+  straight. The six teams with a `fall` clip rarely show it now (22 of 768 rifle deaths, 464 before).
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never
   reads as an air strike. Known limit: a strike or charge names every kill its caller makes in the same event batch (one
   tick). A `strike` event is raised on the tick the call RESOLVES, after its delay, not when it was called, so a round the
   caller fires in that same tick takes the strike's push. Rare, accepted.
+- **The frame-cost burst needs WHOLE teams (`pnpm perf:fx -- --ragdoll-ab`, GH-2960).** A team down a man draws one figure and takes
+  one place under the cap. The sandbox's opposition stands five tiles from the burst's view and killed eight of the nine victim teams
+  inside 90 ticks (headless, this map and seed), so a read peaked at 12 figures of 16. The harness takes side 1 out of play before the
+  victims arrive (`removeFromPlay`: no death drawn, no ragdoll offered) and refuses a read where a victim was not whole at the kill
+  (`depletedVictims`).
 - **The `ragdolls` debug layer** hides every root the ragdolls hold or froze (a flag re-applied after the wreck reveal).
 - Tests: `physics/ragdoll-world.test.ts` (a committed digest, so CI's Linux and a developer's macOS must agree),
   `physics/ragdoll-rig.test.ts` (the shipped GLBs), `ThreeRenderer.ragdoll*.test.ts` (wiring, the sim hash with physics

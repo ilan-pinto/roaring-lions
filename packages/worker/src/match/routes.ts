@@ -8,16 +8,19 @@
  *  second would trip a six-a-minute limit on the upgrade (R20). The upgrade
  *  has its own, WS_LIMIT, at 60 a minute (#559 M-1). The snapshot has its own too, SNAP_LIMIT,
  *  at 12 a minute (snapshot S3, Ruling 12). */
-import { admitRoom, refundRoom, secondsToReset } from './room-budget';
+import { admitRoom, refundRoom, ROOM_DAY_MEMBER_CAP, secondsToReset } from './room-budget';
 import type { DurableObjectNamespaceLike, Env, RateLimiter } from '../d1';
 import { originAllowed } from '../origin';
 import { readCapped } from '../read-capped';
 import { isInst, mintInst, signTicket, verifyTicket } from './ticket';
 import { mintCode, isCode } from './code';
 import { botModelField, ADVISOR_SCOPES, SNAPSHOT_MAX_COMPRESSED_BYTES, fieldWorksRequest, matchupAllowed, matchupField, versusMapAllowed, winModeRequest, type AdvisorScope } from '@lions/net';
+import { accountsOpen } from '../account/member';
 import { seatMemberOf } from '../account/seat-member';
 import { callsignField, kitClaimRefusal, mapField, paceField, seatKindField, textField } from './room-fields';
 import { errorSummary } from './error-summary';
+import { ipBudgetAddress } from '../rate-day';
+import { roomCreationOpen, ROOMS_CLOSED_TEXT } from './room-switch';
 
 /** A size bound on the request bodies of create, join and the advisor ticket (hardening). */
 // largest legitimate body measured 661 bytes (GH-2045: no kit claim travels any more, so it is the free-text fields at their widest; it was 2724 with a full brigade claim); cap ≈ 2.3× (lowered from 4096)
@@ -51,7 +54,7 @@ const playerOf = (b: CreateBody): string => textField(b.player, '');
 async function limited(req: Request, limiter: RateLimiter | undefined): Promise<boolean> {
   if (!limiter) return false;
   const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-  const { success } = await limiter.limit({ key: ip });
+  const { success } = await limiter.limit({ key: ipBudgetAddress(ip) }); // the /64 of an IPv6 address (GH-2906)
   return !success;
 }
 
@@ -146,13 +149,29 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
     // GH-1075 A3: the declared bot model is refused before any room is reached; the seat's member comes from the cookie only.
     const declared = botModelField(body.botModel);
     if (!declared.ok) return new Response('botModel', { status: 400 });
+    // GH-3004: the room-creation switch, after every check that needs no database and before the session read and the room count:
+    // `ROOMS_CLOSED` costs no statement, the `flags` row one. Rooms already made, their joins and sockets, are untouched by it.
+    if (!(await roomCreationOpen(env))) return new Response(ROOMS_CLOSED_TEXT, { status: 503, headers: NO_STORE });
     const seated = await seatMemberOf(req, env, now);
     const member = seated?.member ?? null;
     const botModel = kind === 'bot' && member === null && declared.model !== null ? declared.model : null;
-    // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's versus rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached. A sandbox
-    // room is no contest and, as the limit above, is not counted. Every room a person makes is a friend room until a matchmaker mints public ones.
-    const counted = mode === 'versus' ? await admitRoom(env, 'friend', now, req.headers.get('cf-connecting-ip') ?? undefined) : null;
-    if (counted !== null && !counted.ok) return new Response('rooms are full for today', { status: 503, headers: { 'retry-after': String(secondsToReset(now)) } });
+    // GH-687 P0: after every check that can refuse the request, so a refused one counts nothing: a day's rooms are counted and the cap is a 503, before a code is minted or a Durable Object reached.
+    // A sandbox room costs the day's storage as a versus room does, so it is counted the same way, in the same kinds and under the same caps
+    // (GH-3004). Every room a person makes is a friend room; the queue mints the public ones.
+    // GH-2879: a member's friend room is refused by the day's total alone, never by the places guests and the queue share; the
+    // member is the cookie's (`seated`, above), never a field of this body.
+    const counted = await admitRoom(env, member === null ? 'guest' : 'member', now, req.headers.get('cf-connecting-ip') ?? undefined, member === null ? {} : { member: member.memberId });
+    if (!counted.ok) {
+      // GH-3004: which limit refused it, for the player's message (the member's own carries the limit, from the one constant);
+      // any other refusal keeps today's answer.
+      const retry = { 'retry-after': String(secondsToReset(now)) };
+      if (counted.refused === 'mine') return Response.json({ refused: 'mine', limit: ROOM_DAY_MEMBER_CAP }, { status: 503, headers: retry });
+      // A guest refused by the guests' share while the day has room is told so only when signing in is possible (the accounts
+      // switch, one read on this path alone); otherwise, and for the whole day full, the general answer.
+      if (counted.refused === 'share' && member === null && env.ACCOUNTS !== undefined && (await accountsOpen(env.ACCOUNTS).catch(() => false))) return Response.json({ refused: 'guests' }, { status: 503, headers: retry });
+      if (counted.refused === 'day' || counted.refused === 'share') return Response.json({ refused: 'day' }, { status: 503, headers: retry });
+      return new Response('rooms are full for today', { status: 503, headers: retry });
+    }
     for (let attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
       const c = mintCode();
       // GH-1797: the room's instance id, independent of the code; the room keeps it and every ticket for it carries it.
@@ -168,13 +187,13 @@ export async function handleMatch(req: Request, env: Env, now: number): Promise<
       });
       if (res !== null && res.status === 409) continue;   // that code is taken
       if (res === null || !res.ok) {
-        if (counted !== null) await refundRoom(env, counted.ticket, now);   // GH-687 P0: a room that was never made gives its place back
+        await refundRoom(env, counted.ticket, now);   // GH-687 P0: a room that was never made gives its place back
         return new Response('room', { status: 502 });
       }
       const ticket = await signTicket(secret, { matchId: c, inst, seat: 0, player, exp: now + TICKET_MS });
       return Response.json({ code: c, seat: 0, ticket }, { status: 201, headers: ticketHeaders(seated?.setCookie) });
     }
-    if (counted !== null) await refundRoom(env, counted.ticket, now);
+    await refundRoom(env, counted.ticket, now);
     return new Response('no free code', { status: 503 });
   }
 

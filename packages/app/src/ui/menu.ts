@@ -107,8 +107,9 @@ export interface MenuOptions {
    *  resolved avatar), or null for a guest; until it does the chip reads as a guest's. */
   account?: { enabled: boolean; /** The device has an account binding: the chip says Sign in; without one, Sign up. */ hasAccount?: boolean; who?: Promise<MenuWho | null>; /** `GET open`: a closed switch removes the chip and the privacy link, unless `name` says someone is signed in (they still need export and delete). */ open?: Promise<boolean> };
   /** A claimed device with no cache whose `GET state` timed out (GH-1075 A2, §0.11): the campaign cannot be read, so its
-   *  entries (Continue, the tutorial, Campaign, Brigade) are off, and the column says `account.unreachable`. */
-  unreachable?: boolean;
+   *  entries (Continue, the tutorial, Campaign, Brigade) are off, and the column says `account.unreachable`. `'limit'`: the
+   *  server refused it for the rest of the day (GH-3004), and the column says `account.limit.boot`. */
+  unreachable?: boolean | 'limit';
   /** GH-1622: the "What's new" panel's version, notes loader, store and auto-open gate. Absent, the browser's own
    *  (`browserWhatsNewDeps`: this build's `__APP_BUILD__`); null, no button and no panel. */
   whatsNew?: WhatsNewDeps | null;
@@ -171,14 +172,15 @@ export function showMenu(stage: HTMLElement, opts: MenuOptions): Disposer {
 
   const nav = document.createElement('nav');
   nav.className = 'rl-menu__nav';
+  const paused = opts.unreachable === 'limit' ? t('account.limit.boot') : opts.unreachable === true ? t('account.unreachable') : null;
   const add = (label: string, href: string, kind = '', campaign = true): void => {
     const a = document.createElement('a');
     a.textContent = label;
     a.className = 'rl-btn rl-menu__item';
-    if (opts.unreachable === true && campaign) {
+    if (paused !== null && campaign) {
       // No campaign to read: the entry stays visible, but is not a link (§0.11).
       a.setAttribute('aria-disabled', 'true');
-      a.title = t('account.unreachable');
+      a.title = paused;
       if (kind) a.dataset.kind = kind;
       nav.appendChild(a);
       return;
@@ -216,11 +218,11 @@ export function showMenu(stage: HTMLElement, opts: MenuOptions): Disposer {
   add(t('menu.nav.versus'), routes.versus(), 'secondary', false);
   // GH-2058: the same grounds against the computer commander, on this device.
   add(t('menu.nav.skirmish'), routes.skirmish(), 'secondary', false);
-  if (opts.unreachable === true) {
+  if (paused !== null) {
     const note = document.createElement('p');
     note.className = 'rl-menu__unreachable rl-dim';
     note.setAttribute('role', 'status');
-    note.textContent = t('account.unreachable');
+    note.textContent = paused;
     wrap.appendChild(note);
   }
   wrap.appendChild(nav);

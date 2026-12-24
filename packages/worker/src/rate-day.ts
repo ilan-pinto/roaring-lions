@@ -8,12 +8,16 @@
  * itself HMAC-SHA256(secret, "rl-ip-salt:<day>") -- a key derived each UTC
  * day from an existing Worker secret -- truncated to 128 bits. Without the
  * secret a row cannot be linked to an address, and a day's keys cannot be
- * linked to the next day's.
+ * linked to the next day's. The `ip` it hashes is `ipBudgetAddress(ip)`: an IPv4 address as is, an IPv6 one
+ * reduced to its /64 (GH-2901), so a client that rotates addresses inside the /64 its provider gave it is one
+ * address to every per-address day count (rooms, reports, accounts), not a new one per address.
  */
 import type { D1Like, Env } from './d1';
 
 export const DAY_MS = 86_400_000;
 export const dayOf = (now: number): number => Math.floor(now / DAY_MS);
+/** The wait a refusal by one of these counters answers: whole seconds to the next UTC midnight, at least 1. */
+export const secondsToNextDay = (now: number): number => Math.max(1, Math.ceil((DAY_MS - (now % DAY_MS)) / 1000));
 
 /** The secret the IP salt is derived from: the ticket secret, else the stats
  *  password. Null when neither is set; callers then skip their per-IP count
@@ -28,9 +32,26 @@ async function hmac(key: string | Uint8Array<ArrayBuffer>, msg: string): Promise
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)));
 }
 
+/** The address a per-address count counts: an IPv4 address as is, an IPv6 one reduced to its /64 (one subscriber holds a whole
+ *  /64, so per-address counting would be no limit). Anything unparseable is returned unchanged, and so is an address already
+ *  reduced (its `/64` is not a group), so applying it twice is applying it once. `ipKey` applies it (GH-2901), and so does
+ *  every per-minute rate-limit binding's key (GH-2906: the /stats login, feedback, crash, ingest, match, account, the queue). */
+export function ipBudgetAddress(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const zone = ip.split('%')[0] ?? ip;
+  const halves = zone.split('::');
+  if (halves.length > 2) return ip;
+  const head = halves[0] === '' ? [] : (halves[0] ?? '').split(':');
+  const tail = halves.length === 2 && halves[1] !== '' ? (halves[1] ?? '').split(':') : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  const groups = [...head, ...Array<string>(Math.max(fill, 0)).fill('0'), ...tail];
+  if (groups.length < 4 || groups.some((g) => !/^[0-9a-fA-F]{1,4}$/.test(g))) return ip;
+  return groups.slice(0, 4).map((g) => g.toLowerCase().padStart(4, '0')).join(':') + '::/64';
+}
+
 export async function ipKey(secret: string, ip: string, now: number): Promise<string> {
   const salt = await hmac(secret, `rl-ip-salt:${dayOf(now)}`);
-  const mac = await hmac(salt, ip);
+  const mac = await hmac(salt, ipBudgetAddress(ip));
   let bin = '';
   for (const b of mac.subarray(0, 16)) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -55,6 +76,30 @@ export async function bump(db: D1Like, scope: string, key: string, now: number, 
 export async function countToday(db: D1Like, scope: string, key: string, now: number): Promise<number> {
   const row = await db.prepare('SELECT n FROM rate_day WHERE scope = ? AND key = ? AND day = ?').bind(scope, key, dayOf(now)).first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+/** One of today's counters and the count at which it refuses. */
+export interface DayBudget {
+  scope: string;
+  key: string;
+  cap: number;
+}
+
+/** True when any of `budgets` is spent today, read in ONE statement (a primary-key read each) without counting. A route asks this first, so
+ *  a request any of them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
+export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+  const cols = budgets.map((_, i) => `(SELECT n FROM rate_day WHERE scope = ?${2 * i + 2} AND key = ?${2 * i + 3} AND day = ?1) AS c${i}`);
+  const row = await db
+    .prepare(`SELECT ${cols.join(', ')}`)
+    .bind(dayOf(now), ...budgets.flatMap((b) => [b.scope, b.key]))
+    .first<Record<string, number | null>>();
+  return budgets.some((b, i) => (row?.[`c${i}`] ?? 0) >= b.cap);
+}
+
+/** Counts one against each of `budgets`, in order, stopping at the first that is full: false then. */
+export async function bumpAll(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+  for (const b of budgets) if (!(await bump(db, b.scope, b.key, now, b.cap))) return false;
+  return true;
 }
 
 /** The statement the daily cron runs, bound to `dayOf(now) - 1`: counters older than yesterday go. `sweepAccounts` batches it. */
