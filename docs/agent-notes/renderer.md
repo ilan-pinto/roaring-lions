@@ -471,11 +471,21 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   copy under rain keeps the rim and the floor and carries both program keys. The silhouette outline is a separate `MeshBasicMaterial` and
   does not interact. Vehicles, enemy and civilian figures are not rimmed (`ugv_recon_dog` is catalogued `kdf` and is). The model
   is `tools/src/wet-unit-rim.test.ts`; the flat lift's calibration test was removed with it.
-- **The KDF exposure and contrast (cheap-wet follow-up, readability; presentation only).** `RAIN_KDF_EXPOSURE` 6 and
+- **The rain uniform is light khaki (GH-3111; the lead, 24 Dec 2026: "A, light khaki", brightness 8, colour x1.6).** It replaces the
+  values and the per-channel lines of the next entry, whose reasoning still holds. Six times each channel clipped red first and drew the
+  olive cloth mustard, so `RAIN_KDF_EXPOSURE` 8 and `RAIN_KDF_CONTRAST` 1.5 now run on the texel's LUMINANCE, and the colour follows it in
+  Oklab with a and b times `RAIN_KDF_CHROMA` 1.6 (`lightnessOps`, `RAIN_LIGHTNESS_GLSL` in `units/rain-rim.ts`). A colour that would pass 1
+  is divided by its largest channel; a texel the curve would darken is scaled whole. `uRainChroma` is the sixth shared uniform and goes to 1
+  with the others when the `unit-surface` layer is off. **Dusk keeps the per-channel lines to the byte**; both flavours share a program key,
+  safe because one renderer only builds one. Measured on the legacy renderer (`ein_qasab`, 12 textured teams, zoom 2.5): colour strength
+  on grass 1.01 of the dry green map's (was 1.22), figure pixels at dE >= 15.6 on road / water / grass 65 / 69 / 59% (were 61 / 65 / 53).
+  The node renderer was not photographed: `rain-rim.node.test.ts` runs BOTH program texts as numbers (`glsl-eval.test-support.ts`) and holds
+  them together over 216 colours. `selectLt` once a channel made the node builder emit the treatment three times; the 0-or-1 blend does not.
+- **The KDF exposure and contrast (cheap-wet follow-up, readability; presentation only; its values and lines are the entry above's now).** `RAIN_KDF_EXPOSURE` 6 and
   `RAIN_KDF_CONTRAST` 1.5 with the rim OFF (`RAIN_KDF_RIM_GAIN` 0; the lead's ruling of 1 Nov 2026, the subtler of 6 and 8) are two more
   lines in the same rim material, BEFORE lighting (`diffuseColor.rgb = min(diffuseColor.rgb * uRainExposure, 1)`, then
   `pow(., uRainContrast)`), on the same shared uniform set (the `unit-surface` layer sets them to 1 and back,
-  `ThreeRenderer.debugSetRainRead({rimGain, rimPower, exposure, contrast})` / `debugRainRead()` are the capture door). Why: the KDF
+  `ThreeRenderer.debugSetRainRead({rimGain, rimPower, exposure, contrast, chroma})` / `debugRainRead()` are the capture door). Why: the KDF
   camouflage texture is a tan-and-green pattern the rain's light and the wet table crush to near black, and **the CIEDE2000 floor 15.6
   cannot be reached on the mean or the darkest 15% against the wet road (L* 19) or the marsh (L* 10) by anything short of a pale
   ghost**: pure black is at most about 13.7 from that road, the darkest 15% is at 11.7 (road) and 7.0 (water) already, and a lift only

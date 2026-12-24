@@ -144,6 +144,9 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-3111 (the rain uniforms' light khaki): the wetland `scene` only, regenerated the same way: the KDF rain clone's compiled program
+ * lifts lightness instead of channels. `program`, `light` and the three dry themes did not move.
+ *      wetland:                  8a636c3308c4. Was 1d69126e30ac.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

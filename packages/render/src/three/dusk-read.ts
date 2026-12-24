@@ -7,7 +7,7 @@
  * where a figure and the grass behind it are a few levels apart, so the posture a pinned squad huddles in (GDD 5.5: the
  * suppression read IS the posture) and the uniform a side wears stop reading at gameplay zoom.
  *
- * The read is the rain treatment's mechanism, with dusk's own numbers: every infantry FIGURE's albedo is multiplied by
+ * The read is the rain treatment's mechanism (its per-channel form: rain lifts lightness since GH-3111), with dusk's own numbers: every infantry FIGURE's albedo is multiplied by
  * `DUSK_READ_EXPOSURE` (capped at 1) and raised to `DUSK_READ_CONTRAST` BEFORE lighting, so the figure is lit as it was,
  * from a brighter body, and keeps its own shading, camouflage and colour (a flat emissive lift drew the rain's "pale
  * ghosts" and was rejected; this is not one). The view-angle rim (`DUSK_READ_RIM_GAIN`) stays in the shader as a knob.
