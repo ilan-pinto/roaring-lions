@@ -242,6 +242,8 @@ import {
   DRAG_KNEEL_TICKS,
   DRAG_MAX_TICKS,
   DRAG_WALK_UP_TICKS,
+  MEDIC_FAR_PICK_EVERY,
+  MEDIC_FAR_SQ,
   MEDIC_TAKEOVER_TILES,
   TEND_QUIET_TICKS,
   TEND_PICK_EVERY,
@@ -11550,10 +11552,7 @@ export class Sim {
             this.medTimer[m] = 0;
             st = MED_TENDING;
           } else {
-            this.releaseClaim(w, m);
-            this.medTarget[m] = w;
-            this.medTimer[m] = 0;
-            this.medOrdered[m] = 0;
+            this.takeWounded(m, w);
             st = MED_TO_WOUNDED;
           }
         }
@@ -11668,7 +11667,11 @@ export class Sim {
       const d = distSqFx(fx.sub(this.posX[w], mx), fx.sub(this.posY[w], my));
       if (d > radiusSq && (post < 0 || this.structDistSq(post, this.posX[w], this.posY[w]) > postRSq)) continue;
       if (best >= 0 && (p > bestP || (p === bestP && d >= bestD))) continue;
+      // GH-3158: a far man is looked at once a second, not every tick, and fetched only where no identified enemy can
+      // see him (`tileWatched`, the test a drag's safe tile passes), so a medic does not walk a long way into fire.
+      if (d > MEDIC_FAR_SQ && (this.tickCount + m) % MEDIC_FAR_PICK_EVERY !== 0) continue;
       if (!this.medicKnows(m, w) || this.claimedByOther(w, m)) continue;
+      if (d > MEDIC_FAR_SQ && this.tileWatched(side, this.posX[w] >> 16, this.posY[w] >> 16)) continue;
       best = w;
       bestP = p;
       bestD = d;
@@ -11691,6 +11694,15 @@ export class Sim {
       if (mine >= this.tilesBetween(o, w)) return true;
     }
     return false;
+  }
+
+  /** GH-3158: wounded `w` becomes medic `m`'s own pick, taken from whoever was still walking to him. The caller sets
+   *  `medState`. */
+  private takeWounded(m: number, w: number): void {
+    this.releaseClaim(w, m);
+    this.medTarget[m] = w;
+    this.medTimer[m] = 0;
+    this.medOrdered[m] = 0;
   }
 
   /** The straight-line distance from `a` to `b`, in tiles (Q16.16). Only for two units a medic's reach apart. */
@@ -11978,9 +11990,17 @@ export class Sim {
       this.medicIdle(m);
       return;
     }
-    if (!ordered && this.pickWounded(m, radiusSq) >= 0) {
-      this.medicIdle(m);
-      return;
+    if (!ordered) {
+      const w = this.pickWounded(m, radiusSq);
+      if (w >= 0) {
+        this.medicIdle(m);
+        // GH-3158: a far man is looked at once a second, so the next tick's idle pick would miss him: take him now.
+        if (distSqFx(fx.sub(this.posX[w], this.posX[m]), fx.sub(this.posY[w], this.posY[m])) > MEDIC_FAR_SQ) {
+          this.takeWounded(m, w);
+          this.medState[m] = MED_TO_WOUNDED;
+        }
+        return;
+      }
     }
     const d = distSqFx(fx.sub(this.posX[p], this.posX[m]), fx.sub(this.posY[p], this.posY[m]));
     if (d > TEND_STAND_SQ) {
