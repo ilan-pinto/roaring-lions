@@ -78,6 +78,7 @@ import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
+import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
 import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
@@ -248,7 +249,7 @@ async function waitForBoard(page: Page): Promise<void> {
   );
 }
 
-async function playMission(page: Page, id: string, playS: number, sliceS: number): Promise<void> {
+async function startMission(page: Page, id: string): Promise<void> {
   // A free-play sandbox has no deploy gate (GH-913 L7): waiting for one would only time out.
   if (!id.startsWith('sandbox:')) {
     await dismissDeployGate(page, `${TAG} ${id}`, { selectorTimeoutMs: STEP_TIMEOUT_MS, timeoutMs: STEP_TIMEOUT_MS });
@@ -256,6 +257,9 @@ async function playMission(page: Page, id: string, playS: number, sliceS: number
   await page.waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
     timeout: STEP_TIMEOUT_MS,
   });
+}
+
+async function playMission(page: Page, playS: number, sliceS: number): Promise<void> {
   // `playS` of sim time at 20 Hz, in `sliceS` slices with a real pause
   // between them, so the frame loop draws (spawned units get their meshes,
   // the dead their wrecks, the pools fill) as the battle advances rather than
@@ -361,8 +365,22 @@ async function main(): Promise<number> {
     ];
     for (const { id, href, label } of walks) {
       await softNav(page, href);
-      await playMission(page, id, args.playS, args.sliceS);
+      await startMission(page, id);
+      // GH-3173: at the start and late too, for the graphics card alone (`judge`). Not on the desktop walk, whose per-tab
+      // budget was measured without them.
+      if (!args.desktop) {
+        await page.waitForTimeout(4000);
+        readings.push(await read(`start ${id}`, page, cdp, browserCdp, t0));
+      }
+      await playMission(page, args.playS, args.sliceS);
       readings.push(await read(label, page, cdp, browserCdp, t0));
+      if (!args.desktop) {
+        const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
+        const problem = lateProblem(late);
+        if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
+        console.log(`[${TAG}] ${id}, late: ${late.vehicles.length} vehicle type(s) in view, ${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`);
+        readings.push(await read(`late ${id}`, page, cdp, browserCdp, t0));
+      }
       // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
       // soft link home is the same router unmount (GH-913 L7).
       const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);

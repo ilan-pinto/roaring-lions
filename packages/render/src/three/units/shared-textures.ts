@@ -183,6 +183,7 @@ function samplingOf(t: THREE.Texture): string {
   return [
     t.wrapS, t.wrapT, t.magFilter, t.minFilter, t.anisotropy, t.format, t.type, t.colorSpace, t.flipY, t.generateMipmaps,
     t.premultiplyAlpha, t.unpackAlignment, t.channel, t.offset.x, t.offset.y, t.repeat.x, t.repeat.y, t.rotation, t.center.x, t.center.y,
+    t.mapping, t.internalFormat,
   ].join(',');
 }
 
