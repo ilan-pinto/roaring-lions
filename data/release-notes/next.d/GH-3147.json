@@ -3,9 +3,9 @@
   "rules": [],
   "fixes": [
     "A destroyed recon robot or motorcycle no longer comes to rest facing backwards.",
-    "A soldier who is shot down no longer sinks half into the ground as he falls.",
-    "A fallen soldier's body now stays where he fell, instead of jumping back a step.",
-    "A fallen soldier's body no longer ends up turned away from the direction he fell.",
+    "On the Low quality setting, or in a large fight on any setting, a soldier who is shot down no longer sinks half into the ground as he falls.",
+    "On the Low quality setting, or in a large fight on any setting, a fallen soldier's body stays where he fell instead of jumping back a step.",
+    "On the Low quality setting, or in a large fight on any setting, a fallen soldier's body no longer ends up turned away from the way he fell.",
     "A civilian killed while crawling now falls flat, instead of staying propped on her hands and knees.",
     "A rescued civilian's shadow now goes as she fades from view, instead of staying at full strength to the end."
   ]
