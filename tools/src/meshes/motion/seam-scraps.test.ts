@@ -52,7 +52,7 @@ describe('the Rifle Squad\'s rifles, as they are in art/meshes', () => {
   it('have lost 168 faces of sleeve and none that lies on a hand, and have their magazines', () => {
     expect(rifles(doc)).toEqual({ faces: FACES_LEFT, onHands: FACES_AT_HANDS, orphans: 0 });
   });
-  it('the pass\'s proof of the cut sees a face too few, a texel moved and two faces swapped', async () => {
+  it('the pass\'s proof of the cut sees a face too few, a texel moved, two faces swapped and two corners renumbered', async () => {
     const other = async (spoil: (p: ReturnType<typeof rifle>) => void): Promise<string[]> => {
       const copy = await REST_IO().read(SQUAD);
       spoil(rifle(copy));
@@ -63,6 +63,17 @@ describe('the Rifle Squad\'s rifles, as they are in art/meshes', () => {
     expect(await other((p) => { const i = p.getIndices()!; i.setArray(i.getArray()!.slice(0, -3)); })).toEqual(['1 faces are gone, not 0']);
     expect(await other((p) => { const uv = p.getAttribute('TEXCOORD_0')!.getArray()!; uv[p.getIndices()!.getArray()![300] * 2] += 1; })).toEqual([expect.stringMatching(/^face \d+ is not the original's/)]);
     expect(await other((p) => { const a = p.getIndices()!.getArray()!; const one = a.slice(0, 3); a.set(a.slice(3, 6), 0); a.set(one, 3); })).toEqual([expect.stringMatching(/^face \d+ is not the original's/)]);
+    // Every face is still what it was; only the numbers of two of its corners are changed over.
+    expect(await other((p) => {
+      const index = p.getIndices()!.getArray()!;
+      const [x, y] = [index[0], index[300]];
+      index.forEach((v, i) => { if (v === x || v === y) index[i] = v === x ? y : x; });
+      for (const s of p.listSemantics()) {
+        const a = p.getAttribute(s)!;
+        const [ex, ey] = [a.getElement(x, []), a.getElement(y, [])];
+        a.setElement(x, ey).setElement(y, ex);
+      }
+    })).toEqual([expect.stringMatching(/^corner \d+ is not in the original's order$/)]);
   });
   it('refuse a second cut: the count is no longer 168', () => {
     expect(() => cutSeamScraps(doc, MEN, 168)).toThrow(/faces of cloth on the rifles, not 168$/);
