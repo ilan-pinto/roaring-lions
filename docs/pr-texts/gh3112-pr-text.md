@@ -34,11 +34,11 @@ This must land after GH-2961, GH-1572 and GH-3115.
 ### Please expect
 
 - **The dropped rifles leave the places the lead saw on GH-2961's sheet,** by up to 9 mm at rest, because each now lies on its magazine as well; the first two are tilted about 6 degrees instead of 3. The third man's rifle is up to 57 mm elsewhere for a moment as it falls. The test's places are re-taken.
-- **`mesh_weapon_texels.test.ts` leaves the moved faces out.** It keeps cloth colours off the rifles, and these magazines are tan. Its limits for the rest of the rifle do not change. Looked at close, the moved pieces are magazine and sight, not vest.
+- **`mesh_weapon_texels.test.ts` leaves the moved faces out, 360 and 385.** It keeps cloth colours off the rifles, and these magazines are tan. Its limits for the rest of the rifle do not change. Looked at close, the moved pieces are magazine and sight, not vest.
 - In no clip do the moved pieces cut into the man by more than 17 triangles (walking), and never into the upgrade kit on the rifle. At rest they overlap the upgraded vest, exactly as before.
 - **Known faults are written down as limits that may only go down:** openings on 23 teams and pulled cloth on 4.
-- **Four limits of the Mortar Team go up all the same, none for a new hole.** Without the magazine as part of him, two of the three dead men lie 3 degrees further over. The same open chest then shows 343 pixels instead of 324, 502 faces are pulled instead of 495, and one thigh is 29 mm off the ground (limit 28, now 30). The dropped carbines lie up to 23 mm from their places on GH-1572's sheet.
-- The Mortar Team's plate is kept and pinned: from its side at most 20 pixels differ.
+- **Four limits of the Mortar Team go up all the same, none for a new hole.** The pass balances a dead man over the middle of his trunk's points, and the magazine at his belly was counted among them. Without it the balance point moves 13 to 15 mm and two of the three men settle 2 to 3 degrees differently (picture: `docs/notes/gh3112/mortar-dead-before-and-now.jpg`). The same open chest then shows 343 pixels instead of 324, 502 faces are pulled instead of 495, and one thigh is 29 mm off the ground (limit 28, now 30). The dropped carbines lie up to 23 mm from their places on GH-1572's sheet; on the way down a carbine is up to 47 mm and a man up to 28 mm elsewhere. Two men let go of the carbine in the air instead of three: the third's magazine is at the ground by then.
+- The Mortar Team's plate is kept and pinned: in a Blender view from its side at most 20 pixels differ. It was not taken again in the game.
 - **One reading went up although nothing moved.** The third man's arm count in `kneelOut` reads 406 against a limit of 400, because his magazine used to be counted as his body. The limit stays; he is back in the list of named exceptions with the other two.
 - The Rifle Squad's and the Mortar Team's digests in `mesh-geometry-hold.test.ts` are re-taken. GH-3116 re-takes the Anti-Tank Team's in the same file and also changes `manifest.json` and `art-freshness-adopted.json`, so whichever lands second has small conflicts there.
 - The stored ragdoll picture may move and need its bless from CI: each rifle's body is about 11 mm wider, and two men's trunk bodies sit 14 mm further on.
@@ -47,7 +47,7 @@ This must land after GH-2961, GH-1572 and GH-3115.
 ## Gates run locally
 
 - [ ] `pnpm factory:verify`, with `validate:meshes`: not run yet
-- [x] the 181 test files that read a model or a changed file, on 4204e261f (the Rifle Squad's commit): 6,973 passed, 0 failed, 47 skipped. On the Mortar Team's commit the 15 nearest files passed; the full list is not run yet
+- [x] the 181 test files that read a model or a changed file, on 4204e261f (the Rifle Squad's commit): 6,973 passed, 0 failed, 47 skipped. On the Mortar Team's commit the 22 nearest files passed; the full list is not run yet
 
 ## Domain skills consulted
 
