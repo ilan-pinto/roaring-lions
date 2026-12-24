@@ -12413,8 +12413,11 @@ export class ThreeRenderer implements Renderer {
         if (offer !== null) ragdollOffers.push(offer);
       }
     }
-    // GH-1223: claims in (death tick, entity id) order, whatever order the map iterated in.
-    ragdollOffers.sort((a, b) => a.deathTick - b.deathTick || a.entityId - b.entityId);
+    // GH-1223: claims in death-tick order, whatever order the map iterated in, so it is the newest death that finds the cap full.
+    // Within one tick (a blast) the nearest to the middle of the view come first: the ones over the cap, who take the recorded
+    // fall, are the far ones. A man already falling is never given up for another.
+    const off = (id: number): number => (this.curX[id] - this.camera.x) ** 2 + (this.curY[id] - this.camera.y) ** 2;
+    ragdollOffers.sort((a, b) => a.deathTick - b.deathTick || off(a.entityId) - off(b.entityId) || a.entityId - b.entityId);
     for (const o of ragdollOffers) if (this.ragdolls.claim(o)) this.ragdollRoots.add(o.entity.root);
     this.stepRagdolls();
     this.stepMeshDeaths(dtSeconds);

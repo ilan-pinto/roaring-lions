@@ -373,6 +373,51 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
   });
 });
 
+describe('when more die than the cap holds', () => {
+  /** Two squads of three under a cap of four: only one of them can be ragdolls. The far one has the lower id. */
+  async function two() {
+    const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 4 });
+    const t = sim.addUnitType(SQUAD);
+    const far = sim.spawn(t, 0, fx.from(13.5), fx.from(13.5));
+    const near = sim.spawn(t, 0, fx.from(10.5), fx.from(10.5));
+    const r = new ThreeRenderer(sim, makeOpts({ ...QUALITY_PRESETS.high, physics: { ragdolls: 4 } }));
+    const p = r as unknown as Priv;
+    p.meshUnitTemplates.set(SQUAD.id, [template]);
+    p.cssWidth = 1400;
+    p.cssHeight = 900;
+    r.camera.x = 10.5;
+    r.camera.y = 10.5;
+    await new Promise((res) => setTimeout(res, 0));
+    r.snapshot();
+    r.snapshot();
+    r.frame(1, 16);
+    for (let i = 0; i < 2; i++) tick(sim, r, 1);
+    const roots = [far, near].map((id) => p.meshUnitEntities.get(id)!.root);
+    const fall = (): boolean[] => roots.map((root) => p.ragdollRoots.has(root));
+    return { sim, r, p, far, near, fall };
+  }
+
+  it('in one tick the nearest to the view are the ragdolls, whatever their ids', async () => {
+    const w = await two();
+    w.sim.debugKill(w.far);
+    w.sim.debugKill(w.near);
+    tick(w.sim, w.r, 1);
+    expect(w.fall()).toEqual([false, true]);
+    w.r.dispose();
+  });
+
+  it('a man already falling keeps his place: the newer death takes the recorded fall, near as it is', async () => {
+    const w = await two();
+    w.sim.debugKill(w.far);
+    tick(w.sim, w.r, 1);
+    w.sim.debugKill(w.near);
+    tick(w.sim, w.r, 1);
+    expect(w.fall()).toEqual([true, false]);
+    expect(w.p.ragdolls.incidents).toBe(1);
+    w.r.dispose();
+  });
+});
+
 describe('a dying man is drawn once (GH-2960)', () => {
   // A kit figure ships two bone trees: the living man, and his lying twin (`<prefix>_death_root`) that a `wreck` clip swaps in.
   // The living clips hold the twin at scale 0, and a stopped player puts every bone back to rest, where both are at scale 1.
