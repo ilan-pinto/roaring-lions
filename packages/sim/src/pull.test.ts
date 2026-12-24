@@ -281,19 +281,23 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
 
   it('goes behind a wall: the only tiles this enemy cannot see are past it', () => {
     const wall = (sim: Sim): void => {
-      for (let y = 3; y <= 7; y++) sim.setBlocked(7, y, true);
+      for (let y = 3; y <= 7; y++) sim.setBlocked(8, y, true);
     };
     const s = scene({ gun: gunner(30), shape: wall, medicAt: [9.5, 8.5] });
     expect(throughDrag(s)).toBeGreaterThan(10);
-    expect(tile(s.sim, s.medic)).toEqual([6, 5]);
+    expect(tile(s.sim, s.medic)).toEqual([7, 5]);
   });
 
   it('with nowhere out of sight, goes to the nearest cover 2; with none of that either, treats where he lies', () => {
-    const covered = scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 2) });
+    const covered = scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 7, 2) });
     expect(throughDrag(covered)).toBeGreaterThan(10);
-    expect(tile(covered.sim, covered.medic)).toEqual([9, 8]);
-    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 1) }))).toBe(false);
+    expect(tile(covered.sim, covered.medic)).toEqual([9, 7]);
+    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 7, 1) }))).toBe(false);
     expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 5, 2) }))).toBe(false); // already in cover
+  });
+
+  it('pulls no further than 2 tiles: cover 3 tiles off is not gone to', () => {
+    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 2) }))).toBe(false);
   });
 
   it('does not drag while pinned, and lets go when pinned on the way', () => {
