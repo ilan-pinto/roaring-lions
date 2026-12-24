@@ -120,23 +120,30 @@ function closeUnuploaded(texture: THREE.Texture): void {
  * A metal-roughness picture that is ONE value over its whole area, by the SHA-256 of its bytes: its green (roughness) and its
  * blue (metalness), 0 to 255.
  *
- * The nine three-map buildings and their nine ruins all ship the same 2048x2048 metal-roughness picture, and every texel of
- * it reads green 203 and blue 1 (roughness 0.796, metalness 0.004), by two decoders. As a texture it cost 21.3 MiB on the
+ * The nine three-map buildings and their nine ruins all ship the same 2048x2048 metal-roughness picture, as do seven vehicles and
+ * the strike jet (GH-3173), and every texel of it reads green 203 and blue 1 (roughness 0.796, metalness 0.004), by two decoders. As a texture it cost 21.3 MiB on the
  * graphics card for each model that carried it and said what two numbers say. `tools/src/building_textures.test.ts` decodes
  * the shipped files and pins this table both ways: an entry that is not flat, or not these values, is red, and so is a flat
- * metal-roughness picture that is not listed. The proper cure is to stop exporting the picture (the vehicles' pipeline already
- * does); until then it is dropped here.
+ * metal-roughness picture that is not listed. The proper cure is to stop exporting the picture; until then it is dropped here.
  */
 export const FLAT_METAL_ROUGHNESS: Readonly<Record<string, { readonly green: number; readonly blue: number }>> = {
   cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0: { green: 203, blue: 1 },
 };
 
 /**
- * The `userData` mark of a material whose roughness was a flat picture. A scar reads it (`building-damage.ts`): with the
- * picture the file's factor was 1, so the scar's lerp of the FACTOR toward 1 did nothing and the building was as rough damaged
+ * The `userData` mark of a material whose roughness was a flat picture: the number the picture held (0.796), so whatever sets
+ * `roughness` later can multiply it back in (`flatRoughnessOf`). It rides `clone()`. A scar reads it (`building-damage.ts`): with
+ * the picture the file's factor was 1, so the scar's lerp of the FACTOR toward 1 did nothing and the building was as rough damaged
  * as whole. The number the picture became must not be lerped either, or every damaged three-map building draws rougher.
  */
 export const ROUGHNESS_WAS_PICTURE_KEY = 'rlRoughnessWasPicture';
+
+/** GH-3173: what `material`'s roughness picture held if it was a flat one that became a number, else null. The picture used to
+ *  multiply every roughness set after load: a vehicle's surface class, its scar and its burnt wreck. */
+export function flatRoughnessOf(material: THREE.Material): number | null {
+  const k: unknown = (material.userData as Record<string, unknown>)[ROUGHNESS_WAS_PICTURE_KEY];
+  return typeof k === 'number' ? k : null;
+}
 
 /**
  * Replace a flat metal-roughness picture by the two numbers it holds: `roughness` is multiplied by its green and `metalness`
@@ -156,7 +163,7 @@ export function dropFlatMetalRoughness(materials: readonly THREE.Material[]): nu
       if (!t || flat === undefined) continue;
       std[factor] *= flat[channel] / 255;
       std[slot] = null;
-      if (slot === 'roughnessMap') std.userData[ROUGHNESS_WAS_PICTURE_KEY] = true;
+      if (slot === 'roughnessMap') std.userData[ROUGHNESS_WAS_PICTURE_KEY] = flat[channel] / 255;
       std.needsUpdate = true;
       dropped.add(t);
     }

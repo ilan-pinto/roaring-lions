@@ -57,6 +57,7 @@ import { coldGltfLoader, gltfLoader } from './gltf-loader';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { ClipName } from '../../sheet';
 import { charredTexturedMaterial, rampMaterial, texturedMaterial } from '../world-materials';
+import { dropFlatMetalRoughness, keyGltfTextures } from './shared-textures';
 import { SURFACE_PARAMS, surfaceMaterialFor, type SurfaceTable } from './unit-surface';
 import { parseRunningGear, type RunningGearSpec } from './running-gear';
 import { releaseRunningGear } from './running-gear-binding';
@@ -324,6 +325,16 @@ export function buildVehicleMeshTemplate(
     charredByOriginal.set(loaded, charred);
     return charred;
   };
+  // GH-3173: a metal-roughness picture that is one value all over is two numbers, not a 21.3 MiB texture. Before any role's surface
+  // clone or the wreck's is cut from the bake, and for the whole file at once: its materials may share the picture.
+  if (allowTextured) {
+    const bakes = new Set<THREE.Material>();
+    root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined;
+      if ((o as THREE.Mesh).isMesh && m && !Array.isArray(m) && m.map) bakes.add(texturedMaterial(m));
+    });
+    dropFlatMetalRoughness([...bakes]);
+  }
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();
   let pivotNode: THREE.Object3D | null = null;
@@ -545,6 +556,8 @@ export async function loadVehicleMeshTemplate(
   surfaces: SurfaceTable = SURFACE_PARAMS
 ): Promise<VehicleMeshTemplate> {
   const gltf = await (cold ? coldGltfLoader() : gltfLoader()).loadAsync(glbUrl);
+  // GH-3173: names each picture by its bytes, so the build can tell the flat metal-roughness one.
+  await keyGltfTextures(gltf);
   return buildVehicleMeshTemplate(gltf, vehicleId, allowTextured, tiers, surfaces);
 }
 

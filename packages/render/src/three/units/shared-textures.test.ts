@@ -233,8 +233,8 @@ describe('dropFlatMetalRoughness', () => {
     expect(freed.n).toBe(1);
     expect(close).toHaveBeenCalledTimes(1);
     // The mark a scar reads (`building-damage.ts`): this roughness was a picture, and a clone carries the mark.
-    expect(m.userData.rlRoughnessWasPicture).toBe(true);
-    expect(m.clone().userData.rlRoughnessWasPicture).toBe(true);
+    expect(m.userData.rlRoughnessWasPicture).toBe(203 / 255);
+    expect(m.clone().userData.rlRoughnessWasPicture).toBe(203 / 255);
   });
 
   it('multiplies the factors the file gave, never replaces them', () => {

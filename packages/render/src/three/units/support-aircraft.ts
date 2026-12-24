@@ -48,6 +48,7 @@ import {
   type VehicleMeshEntity,
   type VehicleMeshTemplate,
 } from './mesh-vehicle';
+import { dropFlatMetalRoughness, keyGltfTextures } from './shared-textures';
 import { SUPPORT_SURFACES } from './unit-surface';
 import { rotorSpinPhase } from './rotor-spin';
 import { texturedMaterial } from '../world-materials';
@@ -133,7 +134,11 @@ export class SupportAircraftManager {
     const [heli, jet] = await Promise.allSettled([
       // GH-1361 (ruling D7): the helicopter takes the table whose clones carry no sun glint.
       loadVehicleMeshTemplate(heliUrl, SUPPORT_HELI_TYPE, true, undefined, true, SUPPORT_SURFACES),
-      coldGltfLoader().loadAsync(jetUrl),
+      // GH-3173: its pictures named, so `adoptJet` can drop the flat metal-roughness one.
+      coldGltfLoader().loadAsync(jetUrl).then(async (gltf) => {
+        await keyGltfTextures(gltf);
+        return gltf;
+      }),
     ]);
     if (this.disposed) {
       if (heli.status === 'fulfilled') disposeVehicleMeshTemplate(heli.value);
@@ -191,6 +196,7 @@ export class SupportAircraftManager {
       const before = mesh.material as THREE.Material;
       const mat = texturedMaterial(before);
       if (mat !== before) before.dispose();
+      dropFlatMetalRoughness([mat]);
       mesh.material = mat;
       mesh.castShadow = true;
       mesh.receiveShadow = false;
