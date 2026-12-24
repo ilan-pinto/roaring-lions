@@ -1,0 +1,316 @@
+/**
+ * The surrender's own arms (GH-2817): a sleeved upper arm, a sleeved forearm with an open hand and a liner in the
+ * armhole (`art/parts/hands/open_arm_lib.glb`), shown ONLY in `surrenderIn` and `surrender`, from the key where his
+ * hands leave the rifle. The figure's own arms are too short above the elbow to put a hand beside the ear with the
+ * elbow down.
+ *
+ * Five bones a man, every one a LEAF under the spine, so none becomes a ragdoll body:
+ *   openup_L/R, openfore_L/R  the new arm; scaled 0 in every other clip
+ *   openliner                 the armhole liners; scaled 0 in every other clip
+ *   shball                    the figure's flat shoulder balls, off the spine: it leaves with the old arm
+ * The swap is a STEP scale key, so nothing is ever drawn half size.
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Document, Node } from '@gltf-transform/core';
+import { addVertex, dominant, readPrim, vert, writePrim, type PartMesh, type PrimData } from '../hands-geometry';
+import { addBone, writeTrack } from './edit';
+import { add, cross, dot, len, norm, qbasis, qconj, qmul, qnorm, qrot, scale, sub, type Q, type V3, type Xf } from './math';
+import { Rig, tracksOf, type Pose, type RestVertex } from './rig';
+
+const LIB = path.join(fileURLToPath(new URL('../../../..', import.meta.url)), 'art', 'parts', 'hands', 'open_arm_lib.glb');
+/** The figure's flat shoulder ball: spine-bound, no texture area, this close to the shoulder, this many a side. */
+const BALL_M = 0.08;
+const BALL_TRIANGLES = 72;
+
+/** One man's own surrender, clip data only. */
+export interface ManArms {
+  /** The middle of his palms over ear height, metres. */
+  readonly rise: number;
+  /** The head's bow, degrees. */
+  readonly head: number;
+  /** Each forearm's lean in toward the head, degrees: anatomical right, left. */
+  readonly lean: readonly [number, number];
+  /** Each upper arm's angle forward of straight out, degrees: anatomical right, left. The head sits to one side of
+   *  the shoulders, so the two arms differ to hold the hands evenly beside it. */
+  readonly forward: readonly [number, number];
+}
+export const OPEN_ARM_TEAMS: Readonly<Record<string, readonly ManArms[]>> = {
+  sarim_rifles: [
+    { rise: -0.01, head: 10, lean: [20, 14], forward: [32, 18] },
+    { rise: 0.02, head: 18, lean: [20, 13], forward: [32, 18] },
+    { rise: -0.045, head: 6, lean: [22, 17], forward: [32, 20] },
+  ],
+};
+/** The forearm's forward tip. */
+const FOREARM_FORWARD_DEG = 4;
+
+const deg = (d: number): number => (d * Math.PI) / 180;
+
+/** The libraries' parts are read once, synchronously: the motion step is synchronous. */
+let library: { parts: Map<string, PartMesh>; upperM: number; forearmM: number } | null = null;
+export async function loadOpenArms(): Promise<void> {
+  if (library) return;
+  const { readParts } = await import('../hands-geometry');
+  const { parts, sceneExtras } = await readParts(LIB);
+  const lib = JSON.parse(sceneExtras.rl_open_arm_lib as string) as { figures: Record<string, { upper_m: number; forearm_m: number }> };
+  library = { parts, upperM: lib.figures.sarim_rifles.upper_m, forearmM: lib.figures.sarim_rifles.forearm_m };
+}
+await loadOpenArms();
+
+export const ARMS_NODE = 'surrender_arms';
+const PARTS = ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner'] as const;
+
+/** Bone `_L` is the anatomical right (+Z) arm, and takes the library's `_R` part. */
+const libSide = (bone: 'L' | 'R'): 'R' | 'L' => (bone === 'L' ? 'R' : 'L');
+
+function mesh(id: string, kind: string, side: 'L' | 'R'): PartMesh {
+  const m = library!.parts.get(`inf_${kind}_${id}_${libSide(side)}`);
+  if (!m) throw new Error(`${id}: the open-arm library has no inf_${kind}_${id}_${libSide(side)}`);
+  return m;
+}
+
+/** Put the arms on the figures, once: a file that has them is left alone. */
+export function splitOpenArms(doc: Document, id: string, figures: readonly string[]): void {
+  if (!OPEN_ARM_TEAMS[id] || new Rig(doc).has(`${figures[0]}_shball`)) return;
+  const node = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform' && n.getMesh())!;
+  const prim = node.getMesh()!.listPrimitives()[0];
+  const U = readPrim(prim);
+  // the new parts, apart: their own skinned node, so the renderer can leave them undrawn
+  const A: PrimData = { pos: [], nrm: [], uv: [], joints: [], weights: [], idx: [] };
+  const spineAt = new Map<string, Xf>();
+  for (const p of figures) {
+    let rig = new Rig(doc);
+    const spine = rig.node(`${p}_spine`);
+    const spineRest = rig.restWorld.get(spine)!;
+    spineAt.set(p, spineRest);
+    const bone = (name: string, at: V3, r: Q = [0, 0, 0, 1]): number => {
+      rig = new Rig(doc);
+      const b = addBone(doc, rig, `${p}_${name}`, spine, { t: at, r, s: 1 });
+      return rig.skin.listJoints().indexOf(b);
+    };
+    const place = (part: PartMesh, at: V3, joint: number): void => {
+      const base = A.pos.length / 3;
+      for (let i = 0; i < part.pos.length / 3; i++) {
+        addVertex(A, add(at, [part.pos[i * 3], part.pos[i * 3 + 1], part.pos[i * 3 + 2]]), [part.nrm[i * 3], part.nrm[i * 3 + 1], part.nrm[i * 3 + 2]], [part.uv[i * 2], part.uv[i * 2 + 1]], joint);
+      }
+      for (const i of part.idx) A.idx.push(base + i);
+    };
+    const shoulders = (['L', 'R'] as const).map((s) => rig.restWorld.get(rig.node(`${p}_upperarm_${s}`))!.t);
+    // the balls, before anything is added: whole triangles of the spine's own, with no area in the atlas
+    const spineJoint = rig.skin.listJoints().indexOf(spine);
+    const balls: number[][] = [[], []];
+    for (let f = 0; f < U.idx.length / 3; f++) {
+      const t = [U.idx[f * 3], U.idx[f * 3 + 1], U.idx[f * 3 + 2]];
+      if (t.some((i) => dominant(U, i) !== spineJoint)) continue;
+      const [a, b, c] = t;
+      const area = Math.abs((U.uv[b * 2] - U.uv[a * 2]) * (U.uv[c * 2 + 1] - U.uv[a * 2 + 1]) - (U.uv[c * 2] - U.uv[a * 2]) * (U.uv[b * 2 + 1] - U.uv[a * 2 + 1])) / 2;
+      if (area > 1e-7) continue;
+      const mid = scale(add(add(vert(U, a), vert(U, b)), vert(U, c)), 1 / 3);
+      shoulders.forEach((s, k) => {
+        if (len(sub(mid, s)) <= BALL_M) balls[k].push(...t);
+      });
+    }
+    for (const [k, b] of balls.entries()) {
+      if (b.length !== BALL_TRIANGLES * 3) throw new Error(`${id} ${p}: ${b.length / 3} shoulder-ball triangles at shoulder ${k}, expected ${BALL_TRIANGLES}`);
+    }
+    const ball = bone('shball', spineRest.t, spineRest.r);
+    for (const i of new Set(balls.flat())) U.joints[i * 4] = ball;
+    const liner = bone('openliner', spineRest.t);
+    for (const [k, s] of (['L', 'R'] as const).entries()) {
+      const up = bone(`openup_${s}`, shoulders[k]);
+      place(mesh(id, 'upperarm', s), shoulders[k], up);
+      const elbow = add(shoulders[k], [0, library!.upperM, 0]);
+      const fore = bone(`openfore_${s}`, elbow);
+      place(mesh(id, 'forearm', s), elbow, fore);
+      place(mesh(id, 'hand', s), elbow, fore);
+      place(mesh(id, 'liner', s), shoulders[k], liner);
+    }
+  }
+  writePrim(prim, U);
+  addArmsNode(doc, node, A);
+  // hidden in every clip the file already has; the two surrender clips key them themselves
+  const rig = new Rig(doc);
+  for (const anim of doc.getRoot().listAnimations()) {
+    const times = [...tracksOf(anim).values()].flatMap((t) => Array.from(t.times));
+    const ends = [Math.min(...times), Math.max(...times)];
+    for (const p of figures) {
+      for (const name of PARTS) writeTrack(doc, anim, rig.node(`${p}_${name}`), 'scale', ends, [0, 0, 0, 0, 0, 0]);
+    }
+  }
+}
+
+/** `surrender_arms`: one skinned mesh on the same skin, the same material and the same attribute layout as `uniform`
+ *  (so the renderer may merge it with the body, or keep it apart), holding the new parts and nothing else. */
+function addArmsNode(doc: Document, uniform: Node, d: PrimData): void {
+  const buffer = doc.getRoot().listBuffers()[0];
+  const acc = (type: 'SCALAR' | 'VEC2' | 'VEC3' | 'VEC4', array: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const prim = doc
+    .createPrimitive()
+    .setMaterial(uniform.getMesh()!.listPrimitives()[0].getMaterial())
+    .setAttribute('POSITION', acc('VEC3', new Float32Array(d.pos)))
+    .setAttribute('NORMAL', acc('VEC3', new Float32Array(d.nrm)))
+    .setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(d.uv)))
+    .setAttribute('JOINTS_0', acc('VEC4', new Uint8Array(d.joints)))
+    .setAttribute('WEIGHTS_0', acc('VEC4', new Float32Array(d.weights)))
+    .setIndices(acc('SCALAR', new Uint16Array(d.idx)));
+  const node = doc.createNode(ARMS_NODE).setMesh(doc.createMesh(ARMS_NODE).addPrimitive(prim)).setSkin(uniform.getSkin()).setExtras({ rl_role: 'uniform' });
+  const parent = uniform.getParentNode();
+  if (parent) parent.addChild(node);
+  else doc.getRoot().listScenes()[0].addChild(node);
+}
+
+/** The hand past the sleeve's hem, metres along the forearm from the elbow. */
+const HAND_FROM_M = 0.262;
+/** The vertex mean of a hand part, in the forearm's frame: the middle of the palm. */
+function palmLocal(id: string, side: 'L' | 'R'): V3 {
+  const m = mesh(id, 'hand', side);
+  const past = new Map<string, V3>();
+  for (let i = 0; i < m.pos.length / 3; i++) {
+    const p: V3 = [m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]];
+    if (p[1] > HAND_FROM_M) past.set(p.join(), p);
+  }
+  return scale([...past.values()].reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / past.size);
+}
+
+/** A frame whose +Y runs along `y` and whose -Z is `towards` squared off `y`. */
+function frameY(y: V3, towards: V3): Q {
+  const z = norm(scale(sub(towards, scale(y, dot(towards, y))), -1));
+  return qbasis(cross(y, z), y);
+}
+
+export interface ArmInput {
+  readonly upper: Node;
+  readonly fore: Node;
+  readonly side: 1 | -1;
+  /** The old hand's middle, rest mesh, and its palm's normal at rest. */
+  readonly palm: V3;
+  readonly normal: V3;
+}
+export interface ManInput {
+  readonly prefix: string;
+  readonly root: Node;
+  readonly spine: Node;
+  readonly arms: readonly ArmInput[];
+}
+
+/** What one arm is at one pose, world. */
+interface Solved {
+  readonly up: Xf;
+  readonly fore: Xf;
+}
+
+export interface OpenArms {
+  /**
+   * Key the new arms into `pose` (the old arms' own motion already in it). `v` is how far up he is, 0 at the swap and
+   * before; `shown` is whether the swap has happened.
+   */
+  apply(pose: Pose, v: number, shown: boolean): void;
+  /** The bones whose scale steps. */
+  readonly stepped: readonly Node[];
+  readonly nodes: readonly Node[];
+  /** The bones that may hold one pose while hidden. */
+  readonly hiddenHold: readonly Node[];
+  readonly lines: readonly string[];
+}
+
+export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: readonly RestVertex[], up: Pose): OpenArms {
+  const table = OPEN_ARM_TEAMS[id];
+  const Lu = library!.upperM;
+  const carry = (pose: Pose, joint: Node, p: V3): V3 => {
+    const w = rig.worldOf(joint, pose);
+    return add(w.t, qrot(qmul(w.r, qconj(rig.restWorld.get(joint)!.r)), sub(p, rig.restWorld.get(joint)!.t)));
+  };
+  const manFrame = (pose: Pose, root: Node): Q => qnorm(qmul(rig.worldOf(root, pose).r, qconj(rig.restWorld.get(root)!.r)));
+  const lines: string[] = [];
+
+  const arms = men.flatMap((m, i) => {
+    const own = table[i % table.length];
+    const head = verts.filter((v) => v.role === 'face' && v.joint.getName() === `${m.prefix}_head`).map((v) => carry(up, v.joint, v.p)[1]);
+    const ear = (Math.min(...head) + Math.max(...head)) / 2;
+    return m.arms.map((a) => {
+      const s = a.upper.getName().endsWith('_L') ? 'L' : 'R';
+      const local = palmLocal(id, s);
+      const reach = len(local);
+      const frame = manFrame(up, m.root);
+      const forward = qrot(frame, [1, 0, 0]);
+      const S = rig.worldOf(a.upper, up).t;
+      const lean = own.lean[a.side > 0 ? 0 : 1];
+      const ahead = own.forward[a.side > 0 ? 0 : 1];
+      const at = (drop: number): { u: V3; f: V3; palm: V3; foreQ: Q; E: V3 } => {
+        const d = deg(drop), fw = deg(ahead), i2 = deg(lean), g = deg(FOREARM_FORWARD_DEG);
+        const u = qrot(frame, [Math.cos(d) * Math.sin(fw), -Math.sin(d), a.side * Math.cos(d) * Math.cos(fw)]);
+        const f = qrot(frame, norm([Math.sin(g), Math.cos(g) * Math.cos(i2), -a.side * Math.cos(g) * Math.sin(i2)]));
+        // palm forward, the wrist straight: the forearm's own -Z looks the way he does
+        const foreQ = frameY(f, forward);
+        const E = add(S, scale(u, Lu));
+        return { u, f, E, foreQ, palm: add(E, qrot(foreQ, local)) };
+      };
+      // the elbow's drop is what gives: find it from the hand's height
+      const want = ear + own.rise;
+      let lo = -40, hi = 40;
+      for (let k = 0; k < 50; k++) {
+        const mid = (lo + hi) / 2;
+        if (at(mid).palm[1] > want) lo = mid;
+        else hi = mid;
+      }
+      const final = at(lo);
+      if (Math.abs(final.palm[1] - want) > 0.002) throw new Error(`${id} ${m.prefix}: no elbow angle puts the palm at ${want.toFixed(3)} m`);
+      lines.push(`${m.prefix} ${a.side > 0 ? 'right' : 'left'} arm: elbow ${lo.toFixed(1)} deg below level, palm ${(want - ear).toFixed(3)} m over the ear`);
+      const oldFinal = carry(up, a.fore, a.palm);
+      const elbowDir = sub(final.E, S);
+      const chord = norm(sub(final.palm, S));
+      return { m, a, s, local, reach, delta: sub(final.palm, oldFinal), pole: norm(sub(elbowDir, scale(chord, dot(elbowDir, chord)))) };
+    });
+  });
+
+  const solve = (arm: (typeof arms)[number], pose: Pose, v: number): Solved => {
+    const { a, m, local, reach } = arm;
+    const frame = manFrame(pose, m.root);
+    const S = rig.worldOf(a.upper, pose).t;
+    const P = add(carry(pose, a.fore, a.palm), scale(arm.delta, v));
+    const span = len(sub(P, S));
+    if (span > Lu + reach - 1e-4) throw new Error(`${id} ${m.prefix}: the new arm cannot reach ${span.toFixed(3)} m`);
+    const dir = norm(sub(P, S));
+    // the elbow: where the old one points while the hands are on the rifle, the surrender's own place at the end
+    const old = sub(rig.worldOf(a.fore, pose).t, S);
+    const oldPole = norm(sub(old, scale(dir, dot(old, dir))));
+    const wish = add(scale(oldPole, 1 - v), scale(arm.pole, v));
+    const pole = norm(sub(wish, scale(dir, dot(wish, dir))));
+    const cosA = Math.max(-1, Math.min(1, (Lu * Lu + span * span - reach * reach) / (2 * Lu * span)));
+    const E = add(S, add(scale(dir, Lu * cosA), scale(pole, Lu * Math.sqrt(1 - cosA * cosA))));
+    const along = norm(sub(P, E));
+    // the palm: as the old hand holds, turning to face the way he does
+    const held = qrot(qmul(rig.worldOf(a.fore, pose).r, qconj(rig.restWorld.get(a.fore)!.r)), a.normal);
+    const face = norm(add(scale(held, 1 - v), scale(qrot(frame, [1, 0, 0]), v)));
+    const l1 = norm(local);
+    const l2 = norm(sub([0, 0, -1], scale(l1, -l1[2])));
+    const t2 = norm(sub(face, scale(along, dot(face, along))));
+    const foreQ = qnorm(qmul(qbasis(along, t2), qconj(qbasis(l1, l2))));
+    const u = norm(sub(E, S));
+    return { up: { t: S, r: frameY(u, along), s: 1 }, fore: { t: E, r: foreQ, s: 1 } };
+  };
+
+  const bone = (p: string, name: string): Node => rig.node(`${p}_${name}`);
+  const stepped = men.flatMap((m) => [...PARTS.map((n) => bone(m.prefix, n)), bone(m.prefix, 'shball'), ...m.arms.map((a) => a.upper)]);
+  return {
+    stepped,
+    nodes: [...new Set(stepped)],
+    hiddenHold: men.flatMap((m) => PARTS.filter((n) => n !== 'openliner').map((n) => bone(m.prefix, n))),
+    lines,
+    apply(pose, v, shown) {
+      for (const arm of arms) {
+        const x = solve(arm, pose, v);
+        for (const [name, w] of [[`openup_${arm.s}`, x.up], [`openfore_${arm.s}`, x.fore]] as const) {
+          const n = bone(arm.m.prefix, name);
+          pose.set(n, { ...rig.localFor(n, w, pose), s: shown ? 1 : 0 });
+        }
+      }
+      for (const m of men) {
+        pose.set(bone(m.prefix, 'openliner'), { ...rig.rest.get(bone(m.prefix, 'openliner'))!, s: shown ? 1 : 0 });
+        pose.set(bone(m.prefix, 'shball'), { ...rig.rest.get(bone(m.prefix, 'shball'))!, s: shown ? 0 : 1 });
+        for (const a of m.arms) pose.set(a.upper, { ...pose.get(a.upper)!, s: shown ? 0 : 1 });
+      }
+    },
+  };
+}

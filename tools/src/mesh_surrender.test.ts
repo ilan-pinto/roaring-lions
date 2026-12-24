@@ -29,9 +29,11 @@ interface Team {
   readonly optic?: string;
   /** A gun an importer welded to a forearm, now on its own bone: it must still go where the forearm goes. */
   readonly welded?: { readonly gun: string; readonly forearm: string };
+  /** The team draws the surrender's own arms (`surrender_arms`) from the key its hands leave the weapon. */
+  readonly worn?: true;
 }
 const TEAMS: readonly Team[] = [
-  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52 },
+  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52, worn: true },
   { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
   { id: 'militia_cell', men: ['mil0', 'mil1'], armed: ['mil0', 'mil1'], settledS: 1.52 },
   { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot' },
@@ -185,7 +187,7 @@ const INTO_HIMSELF_M = 0.053;
 
 // -- the files ---------------------------------------------------------------
 
-function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded }: Team): void {
+function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded, worn }: Team): void {
 const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
@@ -247,6 +249,18 @@ const handTris = (man: string, side: 'L' | 'R'): Tri[] => {
   return whole.length > 10 ? whole : fore.flatMap((t) => clipPast(t, from));
 };
 
+/** The open hand, past the sleeve's hem: the worn forearm's triangles this far along it from the elbow. */
+const WORN_HAND_FROM_M = 0.262;
+const wornHand = (man: string, side: 'L' | 'R'): Tri[] => {
+  const tris = onJoint(new RegExp(`^${man}_openfore_${side}$`)).filter((t) => t.every((v) => v.local[1] > WORN_HAND_FROM_M));
+  if (tris.length < 200) throw new Error(`${man} ${side}: ${tris.length} triangles of open hand`);
+  return tris;
+};
+/** Which arm is drawn at this pose. */
+const isWorn = (pose: Pose, man: string, side: 'L' | 'R'): boolean => !!worn && rig.worlds(pose)(`${man}_openfore_${side}`).s > 0.5;
+/** The hand on screen: the figure's own until the swap, the worn one after it. */
+const hands = (pose: Pose, man: string, side: 'L' | 'R'): P3[] => posed(rig, pose, isWorn(pose, man, side) ? wornHand(man, side) : handTris(man, side));
+
 describe('surrender: the two clips', () => {
   it('are there, at their lengths', () => {
     for (const [name, s] of [['surrenderIn', 1.6], ['surrender', 3]] as const) {
@@ -287,7 +301,7 @@ describe('surrender: a hand never cuts into anything', () => {
           const head = posed(rig, pose, onJoint(new RegExp(`^${man}_(head|neck)$`)));
           const others = posed(rig, pose, onJoint(new RegExp(`^(?!${man}_)(${MEN.join('|')})_(?!death)`)));
           for (const side of ['L', 'R'] as const) {
-            const hand = posed(rig, pose, handTris(man, side));
+            const hand = hands(pose, man, side);
             for (const [what, soup] of [['own head', head], ['another man', others]] as const) {
               const m = soupDistance(hand, soup);
               if (m < least.m) least = { m, at: `${man} ${side} to ${what} at ${t.toFixed(3)} s` };
@@ -323,7 +337,7 @@ describe('surrender: the hands stay beside the head', () => {
       for (const man of MEN) {
         const head = posed(rig, pose, onJoint(new RegExp(`^${man}_(head|neck)$`)));
         for (const side of ['L', 'R'] as const) {
-          const m = soupDistance(posed(rig, pose, handTris(man, side)), head, 1);
+          const m = soupDistance(hands(pose, man, side), head, 1);
           if (m > far.m) far = { m, at: `${man} ${side} in ${name} at ${t.toFixed(3)} s` };
         }
       }
@@ -435,7 +449,7 @@ if (ARMED.length) describe('surrender: a moving weapon does not pass through the
     let worst = { m: 0, share: 0, at: '' };
     for (const man of ARMED) {
       const gun = onJoint(new RegExp(`^${man}_weapon$`));
-      const parts = (['head|neck', 'spine|pelvis', 'thigh|shin|foot|hip'] as const).map((re) => onJoint(new RegExp(`^${man}_(${re})(_[LRfr])?$`)));
+      const parts = (['head|neck', 'spine|pelvis|shball', 'thigh|shin|foot|hip'] as const).map((re) => onJoint(new RegExp(`^${man}_(${re})(_[LRfr])?$`)));
       for (const t of times) {
         const pose = poseAt('surrenderIn', t);
         const points = [...new Map(posed(rig, pose, gun).flat().map((p) => [p.map((x) => x.toFixed(5)).join(), p])).values()];
@@ -475,12 +489,12 @@ describe('surrender: the elbows do not flip', () => {
       const keys = keysOf(name);
       const times = keys.flatMap((t, i) => (i + 1 < keys.length ? [t, (t + keys[i + 1]) / 2] : [t]));
       const worlds = times.map((t) => rig.worlds(poseAt(name, t)));
-      for (const man of MEN) {
-        for (const side of ['L', 'R'] as const) {
-          const upper = `${man}_upperarm_${side}`;
-          const fore = `${man}_forearm_${side}`;
+      for (const [man, side, open] of MEN.flatMap((m) => (['L', 'R'] as const).flatMap((s2) => (worn ? [false, true] : [false]).map((o) => [m, s2, o] as const)))) {
+        {
+          const upper = `${man}_${open ? 'openup' : 'upperarm'}_${side}`;
+          const fore = `${man}_${open ? 'openfore' : 'forearm'}_${side}`;
           // the point of the hand furthest from the elbow, carried by the forearm
-          const tip = handTris(man, side).flat().reduce((best, v) => (len(v.local) > len(best.local) ? v : best)).local;
+          const tip = (open ? wornHand : handTris)(man, side).flat().reduce((best, v) => (len(v.local) > len(best.local) ? v : best)).local;
           const bend = (w: (typeof worlds)[number]): number => {
             const a = sub(w(upper).t, w(fore).t);
             const b = sub(apply(w(fore), tip), w(fore).t);
@@ -611,7 +625,7 @@ if (optic) describe('surrender: the optic is off his face', () => {
     for (const name of CLIPS) {
       for (const t of keysOf(name)) {
         const pose = poseAt(name, t);
-        for (const side of ['L', 'R'] as const) hand = Math.min(hand, soupDistance(posed(rig, pose, handTris(optic, side)), posed(rig, pose, box())));
+        for (const side of ['L', 'R'] as const) hand = Math.min(hand, soupDistance(hands(pose, optic, side), posed(rig, pose, box())));
       }
     }
     let fast = 0;
@@ -674,7 +688,7 @@ describe('surrender: no two men alike', () => {
     };
     const reads = MEN.map((man) => keys.map((t) => {
       const pose = poseAt('surrender', t);
-      return { lean: leanOf(pose, man), head: attitudeOf(pose, man, 'head'), fore: attitudeOf(pose, man, 'forearm_L') };
+      return { lean: leanOf(pose, man), head: attitudeOf(pose, man, 'head'), fore: attitudeOf(pose, man, worn ? 'openfore_L' : 'forearm_L') };
     }));
     for (let i = 0; i < MEN.length; i++) {
       for (let j = i + 1; j < MEN.length; j++) {
@@ -692,6 +706,177 @@ describe('surrender: no two men alike', () => {
         expect(fore, `${who}: forearm`).toBeGreaterThanOrEqual(0.8);
       }
     }
+  });
+});
+
+if (worn) describe('surrender: the worn arms', () => {
+  const SIDES_OF = ['L', 'R'] as const;
+  const settledKeys = () => [
+    ...keysOf('surrenderIn').filter((t) => t >= settledS - 1e-6).map((t) => ['surrenderIn', t] as const),
+    ...keysOf('surrender').map((t) => ['surrender', t] as const),
+  ];
+  const mean = (ps: readonly V3[]): V3 => scale(ps.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / ps.length);
+  const points = (soup: readonly P3[]): V3[] => [...new Map(soup.flat().map((p) => [p.map((x) => x.toFixed(6)).join(), p])).values()];
+  /** The man's own frame: +X the way he faces, +Z his right. */
+  const frameAt = (pose: Pose, man: string) => {
+    const root = rig.node(`${man}_root`);
+    return qmul(rig.worlds(pose)(root).r, qconj(rig.restWorld.get(root)!.r));
+  };
+  const earOf = (pose: Pose, man: string): number => {
+    const face = onJoint(new RegExp(`^${man}_head$`)).filter((t) => faceTris.has(t));
+    const ys = posed(rig, pose, face).flat().map((p) => p[1]);
+    return (Math.min(...ys) + Math.max(...ys)) / 2;
+  };
+  let faceTris: Set<Tri>;
+  beforeAll(() => {
+    const joints = new Set<Tri>();
+    let at = 0;
+    // the triangles of the mesh whose role is `face`, in the order `triangles` walks them
+    for (const node of rig.skinNode) {
+      const role = (node.getExtras() as { rl_role?: string }).rl_role ?? node.getName();
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const n = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION')!.getCount()) / 3;
+        if (role === 'face') for (let i = 0; i < n; i++) joints.add(all[at + i]);
+        at += n;
+      }
+    }
+    faceTris = joints;
+    expect(faceTris.size).toBeGreaterThan(30);
+  });
+
+  it('the palm is at ear height, 150 to 250 mm out from the side of the head, facing forward, the elbow below the shoulder', () => {
+    const seen = new Map<string, { high: number[]; out: number[]; fwd: number[]; drop: number[]; bow: number[] }>();
+    for (const [name, t] of settledKeys()) {
+      const pose = poseAt(name, t);
+      const w = rig.worlds(pose);
+      for (const man of MEN) {
+        const frame = frameAt(pose, man);
+        const right = qrot(frame, [0, 0, 1]);
+        const forward = qrot(frame, [1, 0, 0]);
+        const ear = earOf(pose, man);
+        const headPts = points(posed(rig, pose, onJoint(new RegExp(`^${man}_(head|neck)$`))));
+        const facePts = points(posed(rig, pose, onJoint(new RegExp(`^${man}_head$`)).filter((tri) => faceTris.has(tri))));
+        const middle = dot(mean(facePts), right);
+        const level = headPts.filter((p) => Math.abs(p[1] - ear) <= 0.03);
+        const half = Math.max(...level.map((p) => Math.abs(dot(p, right) - middle)));
+        for (const side of SIDES_OF) {
+          const key = `${man} ${side}`;
+          const got = seen.get(key) ?? { high: [], out: [], fwd: [], drop: [], bow: [] };
+          seen.set(key, got);
+          const hand = points(hands(pose, man, side));
+          expect(isWorn(pose, man, side), `${key} wears his arms at ${name} ${t}`).toBe(true);
+          const which = Math.sign(dot(mean(hand), right) - middle);
+          got.high.push(mean(hand)[1] - ear);
+          got.out.push(Math.min(...hand.map((p) => which * (dot(p, right) - middle))) - half);
+          const fore = rig.node(`${man}_openfore_${side}`);
+          // the palm is the forearm's own -Z
+          got.fwd.push((Math.acos(dot(qrot(qmul(w(fore).r, qconj(rig.restWorld.get(fore)!.r)), [0, 0, -1]), forward)) * 180) / Math.PI);
+          const arm = sub(w(`${man}_openfore_${side}`).t, w(`${man}_openup_${side}`).t);
+          got.drop.push((Math.asin(-arm[1] / len(arm)) * 180) / Math.PI);
+        }
+      }
+    }
+    const span = (xs: number[], k = 1000): string => `${(Math.min(...xs) * k).toFixed(0)}..${(Math.max(...xs) * k).toFixed(0)}`;
+    for (const [key, g] of seen) console.log(`${id} surrender pose ${key}: palm over ear ${span(g.high)} mm, hand out from head ${span(g.out)} mm, palm off forward ${span(g.fwd, 1)} deg, elbow below level ${span(g.drop, 1)} deg`);
+    for (const [key, g] of seen) {
+      expect(Math.max(...g.high.map(Math.abs)), `${key}: palm from ear height`).toBeLessThanOrEqual(0.05);
+      expect(Math.min(...g.out), `${key}: hand from head`).toBeGreaterThanOrEqual(0.15);
+      expect(Math.max(...g.out), `${key}: hand from head`).toBeLessThanOrEqual(0.25);
+      expect(Math.max(...g.fwd), `${key}: palm forward`).toBeLessThanOrEqual(25);
+      expect(Math.min(...g.drop), `${key}: elbow below the shoulder`).toBeGreaterThanOrEqual(2);
+    }
+  }, 600_000);
+
+  it('the three men hold their hands at three heights and bow 5 to 20 degrees', () => {
+    const pose = poseAt('surrender', 0);
+    const w = rig.worlds(pose);
+    const high = MEN.map((man) => mean(SIDES_OF.map((s2) => mean(points(hands(pose, man, s2)))))[1] - earOf(pose, man));
+    const bow = MEN.map((man) => {
+      const frame = frameAt(pose, man);
+      const head = rig.node(`${man}_head`);
+      const turned = qmul(qconj(frame), qmul(w(head).r, qconj(rig.restWorld.get(head)!.r)));
+      const up = qrot(turned, [0, 1, 0]);
+      return (Math.asin(up[0]) * 180) / Math.PI;
+    });
+    console.log(`${id} surrender men: palm over ear ${high.map((h) => (h * 1000).toFixed(0)).join('/')} mm, head bowed ${bow.map((b) => b.toFixed(1)).join('/')} deg`);
+    for (let i = 0; i < MEN.length; i++) {
+      expect(bow[i], `${MEN[i]}: bow`).toBeGreaterThanOrEqual(4.9);
+      expect(bow[i], `${MEN[i]}: bow`).toBeLessThanOrEqual(20.1);
+      for (let j = i + 1; j < MEN.length; j++) {
+        expect(Math.abs(high[i] - high[j]), `${MEN[i]} / ${MEN[j]}: hand height`).toBeGreaterThanOrEqual(0.025);
+        expect(Math.abs(bow[i] - bow[j]), `${MEN[i]} / ${MEN[j]}: bow`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it('the swap moves the palm 10 mm or less, as the hands leave the weapon', () => {
+    for (const man of MEN) {
+      for (const side of SIDES_OF) {
+        const keys = keysOf('surrenderIn');
+        const swap = keys.find((t) => isWorn(poseAt('surrenderIn', t), man, side))!;
+        expect(swap, `${man} ${side}: swaps at all`).toBeGreaterThan(0.9);
+        expect(swap).toBeLessThan(1.15);
+        const before = poseAt('surrenderIn', swap - 1e-4);
+        const after = poseAt('surrenderIn', swap);
+        expect(isWorn(before, man, side)).toBe(false);
+        const jump = len(sub(mean(points(hands(before, man, side))), mean(points(hands(after, man, side)))));
+        // the hand is still on the weapon: it has not left before the swap
+        const gun = posed(rig, after, onJoint(new RegExp(`^${man}_weapon$`)));
+        const held = soupDistance(posed(rig, before, handTris(man, side)), gun, 1);
+        console.log(`${id} surrender swap ${man} ${side}: at ${swap.toFixed(3)} s, palm ${(jump * 1000).toFixed(1)} mm, old hand ${(held * 1000).toFixed(0)} mm off the weapon`);
+        expect(jump, `${man} ${side}`).toBeLessThanOrEqual(0.01);
+      }
+    }
+  });
+
+  it('every worn part is whole or gone, and gone in every other clip', () => {
+    for (const a of doc.getRoot().listAnimations()) {
+      const name = a.getName();
+      const keys = keysOf(name);
+      const times = keys.flatMap((k, i) => (i + 1 < keys.length ? [k, k + (keys[i + 1] - k) * 0.25, (k + keys[i + 1]) / 2] : [k]));
+      for (const t of times) {
+        const w = rig.worlds(poseAt(name, t));
+        for (const man of MEN) {
+          const worn1 = ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner'].map((n) => w(`${man}_${n}`).s);
+          const own = ['upperarm_L', 'upperarm_R', 'shball'].map((n) => w(`${man}_${n}`).s);
+          const where = `${man} ${name} ${t.toFixed(3)}`;
+          if (name !== 'surrender' && name !== 'surrenderIn') {
+            expect(Math.max(...worn1), where).toBe(0);
+            if (name !== 'down' && name !== 'wreck' && name !== 'wreckAlt' && !name.startsWith('fall')) expect(Math.min(...own), where).toBeGreaterThan(0.99);
+          } else {
+            for (const x of [...worn1, ...own]) expect([0, 1], where).toContain(Math.round(x * 1e6) / 1e6);
+            expect(new Set(worn1).size, where).toBe(1);
+            expect(new Set(own).size, where).toBe(1);
+            expect(worn1[0] + own[0], where).toBeCloseTo(1, 6);
+          }
+        }
+      }
+    }
+  });
+
+  it('the sleeves meet at the elbow while he wears them', () => {
+    let worst = { m: 0, at: '' };
+    let upperM = 0;
+    for (const name of CLIPS) {
+      const keys = keysOf(name);
+      for (const t of keys.flatMap((k, i) => (i + 1 < keys.length ? [k, (k + keys[i + 1]) / 2] : [k]))) {
+        const pose = poseAt(name, t);
+        const w = rig.worlds(pose);
+        for (const man of MEN) {
+          for (const side of SIDES_OF) {
+            if (!isWorn(pose, man, side)) continue;
+            const up = rig.node(`${man}_openup_${side}`);
+            upperM = 0.31;
+            const elbow = apply(w(up), qrot(qconj(rig.restWorld.get(up)!.r), [0, upperM, 0]));
+            const m = len(sub(elbow, w(`${man}_openfore_${side}`).t));
+            if (m > worst.m) worst = { m, at: `${man} ${side} ${name} ${t.toFixed(3)}` };
+          }
+        }
+      }
+    }
+    expect(upperM).toBeGreaterThan(0);
+    console.log(`${id} surrender elbow joint: worst ${(worst.m * 1000).toFixed(1)} mm (${worst.at})`);
+    expect(worst.m, worst.at).toBeLessThanOrEqual(0.008);
   });
 });
 

@@ -25,6 +25,7 @@ import { KNEEL_GROUND_CLEAR, lowestY, type Pt } from './kneel';
 import { carry, restVertices, Rig, tracksOf, type Pose, type RestVertex } from './rig';
 import { figurePrefixes } from './pinned';
 import { addBone, rebind, writeTrack } from './edit';
+import { OPEN_ARM_TEAMS, openArms, splitOpenArms } from './surrender-arms';
 import { MOTION_TEAMS } from './teams';
 
 export const SURRENDER_VERSION = 1;
@@ -313,6 +314,17 @@ function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: bo
   };
 }
 
+/** The middle of an old hand, rest mesh: the mean of the forearm's vertices past the wrist. */
+function handMiddle(rig: Rig, verts: readonly RestVertex[], fore: Node): V3 {
+  const E = rig.restWorld.get(fore)!.t;
+  const along = verts.filter((v) => v.joint === fore).map((v) => v.p);
+  const reach = Math.max(...along.map((p) => len(sub(p, E))));
+  const from = reach < SHORT_ARM_M ? reach - HAND_LENGTH_M : HAND_FROM_ELBOW_M;
+  // each place once: a corner shared by many faces is stored many times
+  const hand = [...new Map(along.filter((p) => len(sub(p, E)) > from).map((p) => [p.join(), p])).values()];
+  return scale(hand.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / hand.length);
+}
+
 /** A man's own frame, as a rotation of the armature's (+X forward, +Z his right): what
  *  his root has turned from its rest. The root's rotation alone is not it -- these
  *  rigs rest their bones turned (the root half a turn about Y). */
@@ -434,13 +446,13 @@ const forwardOf = (rig: Rig, m: Man, local: V3): number =>
 const breathLean = (phase: number): number => UPRIGHT_LEAN_DEG + (BREATH_DEG / 2) * (1 - Math.cos(2 * Math.PI * phase));
 
 /** The upright body, each man his own: spine where his breath starts, neck with it, head bowed, arms raised. */
-function surrendered(rig: Rig, base: Pose, men: readonly Man[]): Pose {
+function surrendered(rig: Rig, base: Pose, men: readonly Man[], bows?: readonly number[]): Pose {
   const pose: Pose = new Map(base);
   men.forEach((m, i) => {
     const own = OWN[i % OWN.length];
     squareSpine(rig, pose, m, breathLean(own.phase));
     pose.set(m.neck, { ...pose.get(m.neck)!, r: rig.rest.get(m.neck)!.r });
-    attitude(rig, pose, m.root, m.head, pitch(HEAD_BOW_DEG + own.head));
+    attitude(rig, pose, m.root, m.head, pitch(bows ? bows[i % bows.length] : HEAD_BOW_DEG + own.head));
     for (const a of m.arms) {
       // the shoulder back where it sits: the huddle's reach for the weapon is over
       pose.set(a.upper, { ...pose.get(a.upper)!, t: rig.rest.get(a.upper)!.t });
@@ -458,7 +470,9 @@ const blend = (a: Xf, b: Xf, u: number): Xf => ({
 
 /** Every node `pinned` keys, one time grid, constant channels cut to two keys and
  *  identical key data shared: a clip costs what moves in it. */
-function writeClipShared(doc: Document, name: string, nodes: readonly Node[], times: readonly number[], poses: readonly Pose[]): Animation {
+function writeClipShared(
+  doc: Document, name: string, nodes: readonly Node[], times: readonly number[], poses: readonly Pose[], stepped: readonly Node[] = [],
+): Animation {
   const anim = doc.createAnimation(name);
   const buffer = doc.getRoot().listBuffers()[0];
   const cache = new Map<string, Accessor>();
@@ -479,9 +493,12 @@ function writeClipShared(doc: Document, name: string, nodes: readonly Node[], ti
         return path === 'translation' ? [...x.t] : path === 'rotation' ? [...x.r] : [x.s, x.s, x.s];
       });
       const still = rows.every((r) => r.every((v, i) => Math.abs(v - rows[0][i]) <= 1e-6));
-      const input = shared('SCALAR', still ? [times[0], times[times.length - 1]] : times);
-      const output = shared(path === 'rotation' ? 'VEC4' : 'VEC3', (still ? [rows[0], rows[0]] : rows).flat());
-      const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+      // the worn arms also drop every key inside a held run, which draws the same
+      const same = (i: number, j: number): boolean => rows[i].every((v, k) => Math.abs(v - rows[j][k]) <= 1e-6);
+      const keep = stepped.includes(node) ? rows.map((_, i) => i).filter((i) => i === 0 || i === rows.length - 1 || !(same(i, i - 1) && same(i, i + 1))) : rows.map((_, i) => i);
+      const input = shared('SCALAR', still ? [times[0], times[times.length - 1]] : keep.map((i) => times[i]));
+      const output = shared(path === 'rotation' ? 'VEC4' : 'VEC3', (still ? [rows[0], rows[0]] : keep.map((i) => rows[i])).flat());
+      const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation(path === 'scale' && stepped.includes(node) ? 'STEP' : 'LINEAR');
       anim.addSampler(sampler);
       anim.addChannel(doc.createAnimationChannel().setTargetNode(node).setTargetPath(path).setSampler(sampler));
     }
@@ -505,6 +522,7 @@ export function dropSurrender(doc: Document): void {
 export function applySurrender(doc: Document, id: string): string[] {
   dropSurrender(doc);
   splitWelded(doc, id);
+  if (OPEN_ARM_TEAMS[id]) splitOpenArms(doc, id, figurePrefixes(new Rig(doc)));
   const root = doc.getRoot();
   const rig = new Rig(doc);
   const timing = TIMING[id];
@@ -531,7 +549,8 @@ export function applySurrender(doc: Document, id: string): string[] {
     const hang: V3 = [Math.max(...chest.map((v) => v.p[0])) + (Math.max(...depth) - Math.min(...depth)) / 2 + OPTIC_PROUD_M, y, z];
     return [{ man: m, bone, hang }];
   });
-  const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!), optics.map((o) => o.bone)))];
+  const worn = OPEN_ARM_TEAMS[id] ? men.flatMap((m) => ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner', 'shball'].map((n) => rig.node(`${m.prefix}_${n}`)).concat(m.arms.map((a) => a.upper))) : [];
+  const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!), optics.map((o) => o.bone), worn))];
 
   const carried = (pose: Pose, joint: Node, p: V3): V3 => carry(rig, (n) => rig.worldOf(n, pose), joint, p);
   // The huddle's own hold, per man: where each hand sits on the weapon and which way its elbow points.
@@ -596,6 +615,10 @@ export function applySurrender(doc: Document, id: string): string[] {
     return { ...way, t: sub(at, qrot(way.r, scale(own, way.s))) };
   };
 
+  const grid = (dur: number, fps: number): number[] => {
+    const n = Math.round(dur * fps);
+    return Array.from({ length: n + 1 }, (_, i) => (i / n) * dur);
+  };
   const gaps: number[] = [0];
   /** The pose at `t` of the laying phase: the huddle, folding, the weapon going
    *  down, both hands on it. */
@@ -640,11 +663,22 @@ export function applySurrender(doc: Document, id: string): string[] {
   };
 
   const released = armed.length ? laying(timing.off) : new Map(huddle);
-  const up = surrendered(rig, released, men);
+  const up = surrendered(rig, released, men, OPEN_ARM_TEAMS[id]?.map((a) => a.head));
   const flared: Pose = new Map(up);
   for (const m of men) for (const a of m.arms) raiseArm(rig, flared, m, a, timing.flare?.fwd ?? 0, timing.flare?.drop ?? FLARE_DROP_DEG, timing.flare?.inDeg ?? FLARE_IN_DEG);
+  const arms = OPEN_ARM_TEAMS[id]
+    ? openArms(rig, id, men.map((m) => ({ ...m, arms: m.arms.map((a) => ({ upper: a.upper, fore: a.fore, side: a.side, palm: handMiddle(rig, verts, a.fore), normal: a.palm })) })), verts, up)
+    : null;
+  /** The arms are swapped on the first key at which his hands are off the weapon. */
+  const swapS = grid(SURRENDER_IN_S, SURRENDER_IN_FPS).find((t) => t >= timing.off - 1e-9)!;
+  const rise = (t: number): number => smoothstep((t - swapS) / (timing.up - swapS));
   /** The pose at `t`: an armed man lays his weapon and then rises; a man with nothing rises at once. */
   const poseAt = (t: number): Pose => {
+    const p = bodyAt(t);
+    arms?.apply(p, rise(t), t >= swapS - 1e-9);
+    return p;
+  };
+  const bodyAt = (t: number): Pose => {
     if (t <= 0) return new Map(huddle);
     const p: Pose = armed.length && t < timing.off ? laying(t) : new Map(released);
     men.forEach((m, i) => {
@@ -676,13 +710,16 @@ export function applySurrender(doc: Document, id: string): string[] {
     return p;
   };
 
-  const grid = (dur: number, fps: number): number[] => {
-    const n = Math.round(dur * fps);
-    return Array.from({ length: n + 1 }, (_, i) => (i / n) * dur);
-  };
   const inTimes = grid(SURRENDER_IN_S, SURRENDER_IN_FPS);
   const inPoses = inTimes.map(poseAt);
-  writeClipShared(doc, 'surrenderIn', nodes, inTimes, inPoses);
+  // hidden, the worn arms hold the pose they appear in: nothing to key until then
+  if (arms) {
+    const shown = inPoses[inTimes.findIndex((t) => t >= swapS - 1e-9)];
+    for (const [i, t] of inTimes.entries()) {
+      if (t < swapS - 1e-9) for (const n of arms.hiddenHold) inPoses[i].set(n, { ...shown.get(n)!, s: inPoses[i].get(n)!.s });
+    }
+  }
+  writeClipShared(doc, 'surrenderIn', nodes, inTimes, inPoses, arms?.stepped);
 
   const loopTimes = grid(SURRENDER_LOOP_S, SURRENDER_LOOP_FPS);
   const loopPoses = loopTimes.map((t, i) => {
@@ -698,7 +735,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     for (const j of armed) p.set(men[j].weapon!, rig.localFor(men[j].weapon!, holds[j]!.rest, p));
     return p;
   });
-  writeClipShared(doc, 'surrender', nodes, loopTimes, loopPoses);
+  writeClipShared(doc, 'surrender', nodes, loopTimes, loopPoses, arms?.stepped);
 
   const scene = root.listScenes()[0];
   scene.setExtras({ ...((scene.getExtras() ?? {}) as Record<string, unknown>), rl_surrender: { version: SURRENDER_VERSION } });
@@ -706,6 +743,7 @@ export function applySurrender(doc: Document, id: string): string[] {
   return [
     `surrender: ${men.map((m) => m.prefix).join(', ')}; lean ${men.map((m) => spineLeanDeg(rig, huddle, m.prefix).toFixed(1)).join('/')} -> ${LAY_LEAN_DEG} -> ${men.map((m) => spineLeanDeg(rig, end, m.prefix).toFixed(1)).join('/')} deg`,
     `surrender: worst hand-to-grip gap while laying ${Math.max(...gaps).toFixed(3)} m; weapon rest lowest ${Math.min(Infinity, ...armed.map((i) => lowestY(rig, end, men[i].weaponPts))).toFixed(4)} m`,
+    ...(arms?.lines ?? []),
   ];
 }
 

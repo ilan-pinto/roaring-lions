@@ -2,7 +2,7 @@
   "unit": "sarim_rifles",
   "variant": "lead",
   "source": "assets/meshes/sarim_rifles.glb",
-  "source_sha256": "e432d04d537f85cfc388135faa8f173fb459640c3bb40585f1942b265d985aa7",
+  "source_sha256": "15d83a7130f44c70082002bbbc94341c7c9c14722ee6f04e9b551ae7d09283a2",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.94
   ],
   "materials": {
-    "baked": 6,
+    "baked": 7,
     "flat": 0
   },
   "lead_figure": "sar1"
