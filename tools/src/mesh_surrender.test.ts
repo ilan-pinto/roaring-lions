@@ -195,6 +195,8 @@ describe('surrender: the two clips', () => {
   });
 });
 
+// Watched red with FOREARM_IN_DEG 28 (the forearms tipped in toward the head): the least reads 0.0 mm. A 5 cm step
+// (FOREARM_IN_DEG 7) stays green at 109 mm, because the hands rest 150 mm out.
 describe('surrender: a hand never cuts into anything', () => {
   for (const name of CLIPS) {
     it(`${name}: every hand 10 mm or more off his own head and every other man and weapon, at every key`, () => {
