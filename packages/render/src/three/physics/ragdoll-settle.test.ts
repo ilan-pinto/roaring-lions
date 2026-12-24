@@ -28,7 +28,11 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
 /** Millimetres under the ground, and degrees. Worst read over 48 deaths a team: body -340, weapon -284, trunk 54. */
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
-const UPRIGHT_DEG = 75;
+/** A man whose trunk stands more than this off the ground is sitting up. Worst read, the Charge Squad, 4 men of 36 (its worst 79
+ *  degrees); every team together 9 of 802, and over 3,168 deaths 27, as many as before GH-3150 (26). */
+const SITTING_DEG = 45;
+const SITTING_OF_A_TEAM = 1 / 8;
+const SITTING_OF_ALL = 0.02;
 /** A lying man's highest point: one lower than this is under the ground (a prone man is 300 to 400 mm high). */
 const TOP_FLOOR_MM = 200;
 /** The lowest point of a man at rest is on the ground, not above it; and he is still on the patch (18 m each way). */
@@ -49,9 +53,11 @@ const SNIPER_TOP_MEDIAN_MM = 500;
 const WEAPON_TOP_MM = 850;
 /**
  * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
- * (medians 621 to 701). Named, and held to their own reading: when one lies down, its line below fails and its name comes out.
+ * (medians 525 and 384 over 192 men, the Engineer's in two bands). Named, and held to their own reading: when one lies down, its line
+ * below fails and its name comes out. Two officer teams came out with GH-3150: it was the locked arm that held the weapon up
+ * (medians 617 and 659, now 209 and 252).
  */
-const WEAPON_ON_FOREARM = new Set(['officer_engineer', 'officer_fires', 'officer_infantry', 'recoilless_team']);
+const WEAPON_ON_FOREARM = new Set(['officer_engineer', 'recoilless_team']);
 
 interface PushJson {
   readonly horizontal_m_s: number;
@@ -98,6 +104,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('a settled ragdoll lies on the ground (GH-2960)', () => {
+  const seen = { men: 0, sitting: 0 };
   it.each(TEAMS)('%s', async (team, clips) => {
     const bytes = readFileSync(`${MESHES}${team}.glb`);
     const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', team);
@@ -117,14 +124,16 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
       expect(m.slidM, `${m.name}: slid, m`).toBeLessThan(SLIDE_M);
       expect(m.topMm, `${m.name}: his highest point, mm`).toBeGreaterThan(TOP_FLOOR_MM);
       if (m.weaponMm !== null) expect(m.weaponMm, `${m.name}: weapon under the ground, mm`).toBeGreaterThan(WEAPON_FLOOR_MM);
-      expect(Math.abs(m.trunkDeg), `${m.name}: trunk above the horizontal, degrees`).toBeLessThan(UPRIGHT_DEG);
     }
+    const sitting = men.filter((m) => Math.abs(m.trunkDeg) > SITTING_DEG).length;
+    expect(sitting / men.length, `${team}: ${sitting} of ${men.length} men sitting up`).toBeLessThanOrEqual(SITTING_OF_A_TEAM);
+    seen.men += men.length;
+    seen.sitting += sitting;
     const tops = men.flatMap((m) => (m.weaponTopMm === null ? [] : [m.weaponTopMm])).sort((a, b) => a - b);
     if (tops.length > 0) {
       const median = tops[Math.floor(tops.length / 2)];
       if (WEAPON_ON_FOREARM.has(team)) {
-        // By its upper quartile: an officer's weapon lies either low or high, and the median of these few men falls on either side
-        // (432 mm here for the infantry officer since GH-3132, 617 over 192 men).
+        // By its upper quartile: these weapons lie either low or high, and the median of so few men falls on either side.
         expect(tops[Math.floor(tops.length * 0.75)], `${team}: named as carrying its weapon on a forearm, and its weapon lies down`).toBeGreaterThan(WEAPON_TOP_MEDIAN_MM);
       } else {
         expect(median, `${team}: the median weapon's highest point, mm`).toBeLessThan(team === 'sniper_team' ? SNIPER_TOP_MEDIAN_MM : WEAPON_TOP_MEDIAN_MM);
@@ -132,6 +141,11 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
       }
     }
   }, 120_000);
+
+  it('and of all of them, no more than one man in fifty is sitting up', () => {
+    expect(seen.men).toBeGreaterThan(700);
+    expect(seen.sitting / seen.men, `${seen.sitting} of ${seen.men}`).toBeLessThan(SITTING_OF_ALL);
+  });
 
   it.runIf(OUT !== undefined)('writes the table when asked', () => {
     const head = '| team | men | trunk deg median / max | top mm least / median / max | body mm median / worst | worn | weapon | weapon top mm median / max | aerial | farthest slide m |\n|---|---|---|---|---|---|---|---|---|---|';

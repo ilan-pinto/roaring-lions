@@ -10,9 +10,9 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   fading over `TONE_STEPS`, and see there for how it ends) holds the handoff pose a moment, and a hinge's limits are about it.
+ *   fading over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it. After it every joint is loose.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
- *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. The world is then freed and the last pose kept.
+ *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. From `REST_STEP` on he is damped, so that he gets there. The world is then freed and the last pose kept.
  * - **The guard (GH-3108):** after every step each body is asked what a falling body always answers yes to: does it turn and
  *   move like a body, is it still on its joint, is it still over the ground it was given. One no ENDS the incident (`broke`):
  *   the world is freed, nothing more is stepped, and the caller lets the death carry on by its clip rather than draw it.
@@ -32,11 +32,21 @@ export const FREEZE_LIN_M_S = 0.05;
 export const FREEZE_ANG_RAD_S = 0.1;
 export const FREEZE_QUIET_STEPS = 30;
 export const MAX_STEPS = 240;
-/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, faded out over 0.6 s. At its end
- *  both are written as 0, and a motor so set is a brake: the joints lock (measured for GH-3132; known, not fixed). */
+/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, faded out over 0.6 s. */
 export const TONE_STIFFNESS = 40;
 export const TONE_DAMPING = 4;
 export const TONE_STEPS = 36;
+/** What the tone's damping ends at, 1/s: nothing. Not 0: Rapier solves an acceleration motor of stiffness 0 and damping 0 as a
+ *  brake, and every joint locked 0.6 s into the fall (GH-3150: from 0.65 to 1 s the median joint turned 9 degrees; loose, 46). */
+const TONE_GONE_DAMPING = 1e-6;
+/**
+ * GH-3150: a fallen man comes to rest. A capsule has no flat side: his rifle, or an arm, rolled on level ground until the limit
+ * stopped it. So from 1.5 s after the death (19 men in 20 are down, and a thrown one has landed) every body is damped, rising over
+ * a second to 10 a second. Before it nothing slows him.
+ */
+export const REST_STEP = 90;
+const REST_RAMP_STEPS = 60;
+const REST_DAMPING = 10;
 /** A hinge (elbow, knee) bends at most this far either way from the handoff pose. */
 export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
@@ -47,17 +57,17 @@ export const FIGURE_MASS_KG = 80;
  * none is a claim about a human body (a thrown arm turns at about 130 rad/s). The guard is a net: it ends no ragdoll of a rig
  * the ragdolls can carry (`ragdoll-tally.test.ts`, the census), and `RagdollSystem.tally` counts the day it does.
  *
- * The margin, read on 24 Dec from the start GH-3132 gives a man, with the strongest munition push, on the 23 shipped rigs of men who stand or walk
+ * The margin, read on 24 Dec with the joints loose (GH-3150), with the strongest munition push, on the 23 shipped rigs of men who stand or walk
  * (`ragdoll-guard.test.ts` holds a line for each row; `RAGDOLL_GUARD=<file>` writes the table). "Open" is flat open ground,
  * 48 deaths a rig; "worst" adds a wall at 1.5 m, a 5 m yard, a 25% slope and a terrace, 16 deaths a rig each:
  *
  * | bound                 | limit       | open            | worst            | limit / worst |
  * |---|---|---|---|---|
- * | spin                  | 1,000 rad/s | 168 (Digger Crew) | 421 (the yard) | 2.4 |
- * | speed over a step     | 60 m/s      | 13.5            | 16.4 (the wall)  | 3.7 |
- * | off its joint         | 0.5 m       | 0.20 (Charge Squad) | 0.30 (the slope) | 1.7 |
- * | to the patch's edge   | 18 m from its centre | 9.5 from where the figure stood | 15.1 (down the slope, one death of 368; the next 13.2) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
- * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.5 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
+ * | spin                  | 1,000 rad/s | 203 (Sagi's team) | 296 (the slope) | 3.4 |
+ * | speed over a step     | 60 m/s      | 14.6            | 18.0 (the terrace) | 3.3 |
+ * | off its joint         | 0.5 m       | 0.14 (the Grenadiers) | 0.22 (the slope) | 2.3 |
+ * | to the patch's edge   | 18 m from its centre | 9.7 from where the figure stood | 12.9 (down the slope) | 1.4 (about 5 m spare; a figure stands within a tile of the centre) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.1 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
  *
  * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
  * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
@@ -325,6 +335,7 @@ export class RagdollIncident {
   private step(): void {
     const world = this.world;
     if (world === null) return;
+    this.applyRest();
     world.step();
     this.steps++;
     const t = this.prev;
@@ -432,11 +443,22 @@ export class RagdollIncident {
     return [A.AngX, A.AngY, A.AngZ];
   }
 
-  /** The decaying tone, written on step 0 and every step until it reaches 0 (then once more, at 0). */
+  /** The damping that brings him to rest, written every step it rises. */
+  private applyRest(): void {
+    const into = this.steps - REST_STEP;
+    if (into <= 0 || into > REST_RAMP_STEPS) return;
+    const d = (REST_DAMPING * into) / REST_RAMP_STEPS;
+    for (const b of this.bodies) {
+      b.setLinearDamping(d);
+      b.setAngularDamping(d);
+    }
+  }
+
+  /** The decaying tone, written on step 0 and every step until it is gone (then once more, as nothing). */
   private applyTone(): void {
     if (this.steps > TONE_STEPS) return;
     const k = TONE_STIFFNESS * Math.max(0, 1 - this.steps / TONE_STEPS);
-    const d = k > 0 ? TONE_DAMPING : 0;
+    const d = k > 0 ? TONE_DAMPING : TONE_GONE_DAMPING;
     const R = this.R;
     for (const t of this.tones) {
       if (t.hinge) {

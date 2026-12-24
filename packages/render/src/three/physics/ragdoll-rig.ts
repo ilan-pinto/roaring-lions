@@ -61,7 +61,7 @@ const KNEE_FOLDED_RAD = (45 * Math.PI) / 180;
 /**
  * GH-3132: and he tips over, away from the killer, at the rate a man falling freely from his feet has 0.2 s into the drawn topple,
  * 0.73 rad/s. Dropped with no turn at all he sat down on his folded legs and stayed propped there (an officer's men above all: their
- * legs have no knees), 43 men of 1,584 with the trunk over 45 degrees; so turned, 9. About the point under his neck, so his head
+ * legs have no knees), 26 men of 1,584 with the trunk over 45 degrees; so turned, 11 (GH-3150). About the point under his neck, so his head
  * starts neither up nor down.
  */
 export const TIP_RAD_S = Math.sqrt(((3 * 9.81) / 1.75) * (1 - Math.cos((Math.PI / 2) * (0.2 / 0.5) ** 2)));

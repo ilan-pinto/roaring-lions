@@ -189,10 +189,10 @@ describe('GH-3108: the fault as it stands (delete when the rig reads metres)', (
         // 0.15 (the fattest a capsule may be) of a centimetre.
         expect(got.fatMm).toBeLessThan(1.51);
       }
-      // A body more than a metre off the joint that holds it. Read 24 Dec over these 16 deaths a file, from the start GH-3132 gave
-      // them: every one, and up to 68 m, but one of the child's (0.31 m; her next is 1.3 m).
+      // A body more than a metre off the joint that holds it. Read 24 Dec over these 16 deaths a file: every adult's but one (0.65 m), up to 34 m;
+      // the child's 7, for her joints no longer lock (GH-3150), and it was the locking that threw her.
       expect(all.length).toBe(16);
-      expect(all.filter((g) => g.gapM > 1).length).toBeGreaterThanOrEqual(15);
+      expect(all.filter((g) => g.gapM > 1).length).toBeGreaterThanOrEqual(file.includes('child') ? 5 : 15);
       // The worst death of each file moves a body at 402 to 404 m/s. In metres: 25.
       expect(Math.max(...all.map((g) => g.speedMS))).toBeGreaterThan(300);
     }, 120_000);

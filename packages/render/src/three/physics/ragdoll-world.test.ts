@@ -84,7 +84,7 @@ function runTo(simEndMs: number, cadenceMs: readonly number[], t0Ms = 200): stri
 
 /** The committed bits of the steady-cadence run. `pnpm test` runs this on macOS for developers and on Linux in CI, so
  *  a platform where the deterministic build differs fails here, by name. */
-const PINNED_DIGEST = '30bba41d';
+const PINNED_DIGEST = 'd9157067';
 
 describe('the step count is the sim clock in integers', () => {
   it('three steps a tick, exactly on the tick (no float landing a hair short)', () => {
@@ -158,7 +158,7 @@ describe('settle and freeze (design section 2, rule 6)', () => {
 
 describe('a carried thing is roped to the man, not held by him (GH-2960)', () => {
   /** A man with a 0.76 m rod held level in front of his chest, pointing ahead (+x), thrown onto his back (the spin about +z). */
-  function carrying(slung: boolean): { rodUpDeg: number; fromTrunk: number; rope: number } {
+  function carrying(): { rodUpDeg: number; fromTrunk: number; rope: number } {
     const man = figure(0, 0, [-1, 0.4, 0]);
     const trunk = man.bodies[1];
     const at: V3 = [0.15, 1.35, 0];
@@ -167,7 +167,7 @@ describe('a carried thing is roped to the man, not held by him (GH-2960)', () =>
       parent: 1, at,
       capsule: { centre: [0.5, 1.35, 0], rot: [0, 0, -s, s], halfHeight: 0.35, radius: 0.03 },
       hinge: null, linvel: [-1, 0.4, 0], angvel: [0, 0, 0.3],
-      ...(slung && { slung: true }),
+      slung: true,
     };
     const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [...man.bodies, rod] }], ground: ground(0, 0), boxes: [] });
     inc.advanceTo(10_000);
@@ -182,13 +182,8 @@ describe('a carried thing is roped to the man, not held by him (GH-2960)', () =>
   }
 
   it('it falls and lies flat, no farther from the trunk than it was held', () => {
-    const rest = carrying(true);
+    const rest = carrying();
     expect(rest.rodUpDeg).toBeLessThan(3);
     expect(rest.fromTrunk).toBeLessThan(rest.rope + 0.02);
-  });
-
-  it('held on a joint, as a limb is, the same rod does not come down: the joint\'s limit keeps it off the ground', () => {
-    // Read 22 Dec: roped 0.0 degrees and 0.24 m from the trunk (rope 0.29); held 18.0 degrees, its far end 0.25 m in the air.
-    expect(carrying(false).rodUpDeg).toBeGreaterThan(12);
   });
 });
