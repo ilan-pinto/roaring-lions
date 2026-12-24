@@ -44,11 +44,18 @@ SPINE_PRONE_Z = 0.11      # height of the spine joint off the ground before seat
 HEAD_TURN = math.radians(70.0)   # face to the side: a cheek on the ground, not a nose in it
 FOOT_POINT = math.radians(75.0)  # toes pointed back along the ground
 HAND_TAIL = 0.05          # the forearm bone ends this far past the wrist, mid-fist
+#: The glove turns with the forearm, so its fastest vertex outruns the planted point; pull a little less.
+PULL_SHARE = 0.97
+#: Inside the roster's triangle register (248 to 1550 per m2 of surface, about 4,300 for this man).
+TRI_TARGET = 4000
 #: His weight flattens the chest rig: depth in front of the spine past `SQUASH_FROM` m is kept at this share.
 SQUASH_FROM, SQUASH_KEEP = 0.09, 0.2
 #: A face with an edge this many times its rest length (and longer than `STRETCH_MIN` m) tore across the armpit.
 STRETCH_RATIO, STRETCH_MIN = 2.2, 0.06
-LEG_Z = 0.09              # knee and ankle joints off the ground before seating
+KNEE_Z, ANKLE_Z = 0.085, 0.055   # knee and ankle joints off the ground before seating
+#: Arms and head sit this high so his chest and thighs carry him, not his chin or an elbow.
+ELBOW_Z, WRIST_Z = 0.115, 0.10
+NECK_LIFT, HEAD_LIFT = 0.05, 0.095
 
 
 def _rot_about(pivot, quat):
@@ -86,8 +93,9 @@ def _solve(joints):
 
     M = {k: Matrix.Identity(4) for k in ("root", "death_root", "pelvis", "spine", "hip_L", "hip_R")}
     turn = _rot_about(joints["neck"], Matrix.Rotation(-HEAD_TURN, 4, "Z").to_quaternion())
-    M["neck"] = _rot_about(joints["neck"], Matrix.Rotation(-HEAD_TURN * 0.4, 4, "Z").to_quaternion())
-    M["head"] = turn
+    # standing -x is prone up
+    M["neck"] = Matrix.Translation((-NECK_LIFT, 0.0, 0.0)) @ _rot_about(joints["neck"], Matrix.Rotation(-HEAD_TURN * 0.4, 4, "Z").to_quaternion())
+    M["head"] = Matrix.Translation((-HEAD_LIFT, 0.0, 0.0)) @ turn
 
     posed = {}
     for side, sgn in (("L", -1.0), ("R", 1.0)):
@@ -97,12 +105,12 @@ def _solve(joints):
         psh = prone @ sh
         # elbow out and back, hand forward beside the head
         dir1 = Vector((-0.22, sgn * 0.13, 0.0)).normalized()
-        e = psh + dir1 * math.sqrt(max(l1 * l1 - (psh.z - 0.06) ** 2, 1e-4))
-        e.z = 0.06
+        e = psh + dir1 * math.sqrt(max(l1 * l1 - (psh.z - ELBOW_Z) ** 2, 1e-4))
+        e.z = ELBOW_Z
         e = psh + (e - psh).normalized() * l1
         dir2 = Vector((0.38, -sgn * 0.056, 0.0)).normalized()
-        t = e + dir2 * math.sqrt(max(l2 * l2 - (e.z - 0.045) ** 2, 1e-4))
-        t.z = 0.045
+        t = e + dir2 * math.sqrt(max(l2 * l2 - (e.z - WRIST_Z) ** 2, 1e-4))
+        t.z = WRIST_Z
         t = e + (t - e).normalized() * l2
         up = _aim(sh, el, back @ e)
         now_el = up @ el
@@ -114,11 +122,11 @@ def _solve(joints):
 
         hip, knee, ankle = (joints[f"{n}_{side}"] for n in ("thigh", "shin", "foot"))
         ky, ay = (0.115, 0.165) if side == "R" else (0.100, 0.115)
-        low = (back @ Vector((0.0, 0.0, LEG_Z))).x     # standing x that lands at height LEG_Z once prone
-        want_knee = Vector((low, hip.y - sgn * (ky - 0.10), knee.z))
+        low = lambda z: (back @ Vector((0.0, 0.0, z))).x     # the standing x that lands at height z once prone
+        want_knee = Vector((low(KNEE_Z), hip.y - sgn * (ky - 0.10), knee.z))
         thigh = _aim(hip, knee, want_knee)
         now_knee = thigh @ knee
-        want_ankle = Vector((low, hip.y - sgn * (ay - 0.10), ankle.z))
+        want_ankle = Vector((low(ANKLE_Z), hip.y - sgn * (ay - 0.10), ankle.z))
         shin = _aim(now_knee, thigh @ ankle, want_ankle) @ thigh
         now_ankle = shin @ ankle
         foot = _rot_about(now_ankle, Matrix.Rotation(FOOT_POINT, 4, "Y").to_quaternion()) @ shin
@@ -229,7 +237,7 @@ def _glove(wrist, along, uv, material, uv_name):
     up = side.cross(axis).normalized()
     basis = Matrix((axis, side, up)).transposed()
     bm = bmesh.new()
-    for centre, size in (((0.035, 0.0, 0.0), (0.062, 0.044, 0.027)), ((0.02, 0.038, -0.004), (0.032, 0.017, 0.016))):
+    for centre, size in (((HAND_TAIL, 0.0, 0.0), (0.050, 0.044, 0.027)), ((0.038, 0.036, -0.004), (0.028, 0.017, 0.016))):
         made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
         for v in made:
             v.co = wrist + basis @ Vector([centre[i] + v.co[i] * size[i] for i in range(3)])
@@ -269,6 +277,34 @@ def _bind(ob, arm_obj, weights):
     ob.parent = arm_obj
 
 
+def _thin(meshes, target):
+    """Collapse the body to about `target` triangles in all, the gloves left alone. The source is unwelded flat
+    triangles, so it is welded first (UVs are per corner and survive) or the collapse would tear it apart."""
+    import bmesh
+    body = [ob for role, ob, _w in meshes if role != "skin_shadow"]
+    keep = sum(len(ob.data.polygons) for role, ob, _w in meshes if role == "skin_shadow")
+    for ob in body:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+        bm.to_mesh(ob.data)
+        bm.free()
+    ratio = (target - keep) / sum(len(ob.data.polygons) for ob in body)
+    for ob in body:
+        bpy.ops.object.select_all(action="DESELECT")
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        mod = ob.modifiers.new("thin", "DECIMATE")
+        mod.ratio = min(1.0, ratio)
+        mod.use_collapse_triangulate = True
+        bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        custom = ob.data.attributes.get("custom_normal")
+        if custom:
+            ob.data.attributes.remove(custom)
+        ob.data.shade_flat()
+
+
 def _bone_table(posed, crown_x):
     p = wounded.PREFIX
     v = lambda k: tuple(posed[k])
@@ -289,7 +325,7 @@ def _bone_table(posed, crown_x):
     return t
 
 
-def build(team_id, out_path, tex):
+def build(team_id, out_path, tex, tris_target):
     source, prefix = SOURCES[team_id]
     arm, joints, meshes = _load_source(source, prefix)
     M, posed = _solve(joints)
@@ -301,14 +337,16 @@ def build(team_id, out_path, tex):
     for action in list(bpy.data.actions):
         bpy.data.actions.remove(action)
 
-    # The arm constants `wounded.py`'s IK reads: the posed figure's own, not the kit's.
-    mean = lambda a, b: 0.5 * (a + b)
-    wounded.SHOULDER_X = mean(posed["shoulder_L"].x, posed["shoulder_R"].x)
-    wounded.SHOULDER_Y = mean(-posed["shoulder_L"].y, posed["shoulder_R"].y)
-    wounded.ELBOW_X = mean(posed["elbow_L"].x, posed["elbow_R"].x)
-    wounded.ELBOW_Y = mean(-posed["elbow_L"].y, posed["elbow_R"].y)
-    wounded.WRIST_X = mean(posed["tail_L"].x, posed["tail_R"].x) - 0.05
-    wounded.WRIST_Y = mean(-posed["tail_L"].y, posed["tail_R"].y)
+    # `wounded.py`'s two-link IK assumes the kit man's mirrored arms; give it this figure's own, side by side.
+    def arm_geometry(sgn):
+        side = "L" if sgn < 0 else "R"
+        sh, el, wr = (posed[f"{n}_{side}"] for n in ("shoulder", "elbow", "tail"))
+        return ((sh.x, sh.y), math.hypot(el.x - sh.x, el.y - sh.y), math.hypot(wr.x - el.x, wr.y - el.y),
+                math.atan2(el.y - sh.y, el.x - sh.x), math.atan2(wr.y - el.y, wr.x - el.x))
+
+    wounded._arm_geometry = arm_geometry
+    wounded.CRAWL_PULL_M *= PULL_SHARE
+    wounded.WRIST_Y = 0.5 * (posed["tail_R"].y - posed["tail_L"].y)   # the crawl's hand line
 
     crown_x = max(v.co.x for _r, ob, _b in baked for v in ob.data.vertices)
     arm_obj = rig.build_armature(_bone_table(posed, crown_x))
@@ -342,6 +380,9 @@ def build(team_id, out_path, tex):
         ob["rl_role"] = role
         _bind(ob, arm_obj, weights)
 
+    if tris_target:
+        _thin(final, tris_target)
+
     for img in bpy.data.images:
         if img.size[0] > tex:
             h = max(1, round(img.size[1] * tex / img.size[0]))
@@ -351,6 +392,10 @@ def build(team_id, out_path, tex):
             print(f"[{team_id}] image {img.name}: {img.size[0]}x{img.size[1]}, "
                   f"{img.size[0] * img.size[1] * 4 * 4 / 3 / 1048576:.2f} MiB logical")
 
+    # The source team's own extras (gait, hold, hands, pins) describe a standing squad, not this man.
+    for holder in [bpy.context.scene, arm_obj, arm_obj.data] + [ob for _r, ob, _w in final] + [ob.data for _r, ob, _w in final]:
+        for key in [k for k in holder.keys() if k.startswith("rl_") and k != "rl_role"]:
+            del holder[key]
     wounded.build_clips(arm_obj, team_id)
     wounded.crawl_probe(arm_obj, team_id)
     wounded.set_extras(team_id)
@@ -366,7 +411,8 @@ def main():
     team_id = argv[0]
     out = argv[argv.index("--out") + 1]   # no default: this never writes art/meshes unasked
     tex = int(argv[argv.index("--tex") + 1]) if "--tex" in argv else 1024
-    build(team_id, out, tex)
+    tris = int(argv[argv.index("--tris") + 1]) if "--tris" in argv else TRI_TARGET   # 0 keeps every triangle
+    build(team_id, out, tex, tris)
 
 
 if __name__ == "__main__":
