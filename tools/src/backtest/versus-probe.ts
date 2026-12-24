@@ -178,6 +178,7 @@
 // This file is a tool, not a test: nothing here runs under `pnpm test` but the
 // self-check's controls (versus-probe.test.ts), and nothing reads its output.
 
+import { routExitFromEnv } from './rout-exit-env';
 import { writeFileSync } from 'node:fs';
 import { Sim, WOUND_DOWN, WOUND_STABILISED, MED_IDLE, fx, type SimEvent } from '@lions/sim';
 import { applyTerrain, doctrines, formations, parseMap, units, versusCapacityOf, versusRules, type DoctrineJson, type MapId, type VersusRulesJson } from '@lions/data';
@@ -348,6 +349,7 @@ export function world(mapId: MapId, seed: number, humanHeld?: readonly [boolean,
   // GH-913 L3: the map's room capacity (256 unless its rules file says more), as `buildMatchWorld` builds it.
   const capacity = versusCapacityOf(versusRules[mapId]);
   const sim = new Sim({ seed, width: map.width, height: map.height, capacity, ...(humanHeld ? { humanHeld } : {}) });
+  routExitFromEnv(sim); // GH-3058: the rout-exit measurement switch, off unless RL_ROUT_EXIT is set
   applyTerrain(map, sim);
   standMapStructures(sim, map);
   const typeOf = new Map<string, number>();
