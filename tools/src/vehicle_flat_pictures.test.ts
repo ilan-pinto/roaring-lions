@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import jpeg from 'jpeg-js';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { coldGltfLoader, gltfLoader } from '../../packages/render/src/three/units/gltf-loader';
 import { disposeVehicleMeshTemplate, loadVehicleMeshTemplate, type VehicleMeshTemplate } from '../../packages/render/src/three/units/mesh-vehicle';
@@ -16,6 +17,7 @@ import { FLAT_METAL_ROUGHNESS } from '../../packages/render/src/three/units/shar
 import { SupportAircraftManager } from '../../packages/render/src/three/units/support-aircraft';
 import { setUnitSurfacePass } from '../../packages/render/src/three/units/unit-surface';
 import { VehicleScarMaterials } from '../../packages/render/src/three/units/vehicle-damage';
+import { decodeImage } from './meshes/bake-luma';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FLAT = ['aa_remetz', 'air_medevac_heli', 'attack_drone', 'demo_tzav', 'gun_truck', 'heli_yanshuf', 'recon_drone'];
@@ -144,21 +146,25 @@ describe('GH-3173: a vehicle\'s flat metal-roughness picture', () => {
         const json = JSON.parse(glb.toString('utf8', 20, 20 + n)) as {
           materials?: { pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } } }[];
           textures?: { source: number }[];
-          images?: { bufferView: number }[];
+          images?: { bufferView: number; mimeType: string }[];
           bufferViews: { byteOffset?: number; byteLength: number }[];
         };
         for (const m of json.materials ?? []) {
           const ref = m.pbrMetallicRoughness?.metallicRoughnessTexture;
           if (ref === undefined) continue;
-          const view = json.bufferViews[json.images?.[json.textures?.[ref.index].source ?? -1].bufferView ?? -1];
+          const image = json.images?.[json.textures?.[ref.index].source ?? -1];
+          if (image === undefined) throw new Error(`${file}: a picture with no image`);
+          const view = json.bufferViews[image.bufferView];
           const at = 20 + n + 8 + (view.byteOffset ?? 0);
           const bytes = glb.subarray(at, at + view.byteLength);
           const sha = createHash('sha256').update(bytes).digest('hex');
           if (!flat.has(sha)) {
-            const { data } = jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 1024 });
-            let same = true;
-            for (let i = 4; i < data.length && same; i += 4) same = data[i + 1] === data[1] && data[i + 2] === data[2];
-            flat.set(sha, same);
+            const { data, width, height } = decodeImage(bytes, image.mimeType);
+            let other = 0;
+            for (let i = 4; i < data.length; i += 4) if (Math.abs(data[i + 1] - data[1]) > 5 || Math.abs(data[i + 2] - data[2]) > 5) other++;
+            flat.set(sha, other === 0);
+            // One value and a patch of a second is 21 MiB on the card at full size: `patch_metal_glb.py --shrink-metallic <file>`.
+            if (other < width * height * 0.001) expect([file, other === 0 || width < 2048]).toEqual([file, true]);
           }
           expect([file, sha in FLAT_METAL_ROUGHNESS]).toEqual([file, flat.get(sha)]);
           if (flat.get(sha)) holders.push(file.replace('.glb', ''));
@@ -166,5 +172,41 @@ describe('GH-3173: a vehicle\'s flat metal-roughness picture', () => {
       }
     }
     expect(holders).toEqual([...FLAT, 'strike_jet']);
+  });
+
+  // The kit's steel is one spot of this picture, and each of its triangles is pinned to it. How many read it, by part, was counted
+  // on the 2048 files before they were shrunk; so were the two values (green 204 and blue 1, and 153 and 0).
+  it.each([
+    ['dozer_d9', 512, { kit_sensors_1_hull_hull: 292, kit_sensors_2_hull_hull: 210, kit_sensors_3_hull_hull: 396 }],
+    ['scout_shachaf', 640, { kit_firepower_1_turret_metal: 102, kit_firepower_2_turret_metal: 168, kit_firepower_3_turret_metal: 164, kit_sensors_1_hull_hull: 66, kit_sensors_2_hull_hull: 82, kit_sensors_3_hull_hull: 252 }],
+    ['veh_ambulance', 640, {}],
+    ['spg_cluster', 512, { hull_hull: 540 }],
+    ['spg_long_range', 512, { hull_hull: 288 }],
+  ] as const)('%s: the picture of two values is %s wide, and the steel still reads the second', async (id, wide, steel) => {
+    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(path.join(REPO, 'art', 'meshes', 'vehicles', `${id}.glb`));
+    const texture = doc.getRoot().listMaterials()[0].getMetallicRoughnessTexture();
+    const { width, height, data } = decodeImage(texture?.getImage() ?? new Uint8Array(), texture?.getMimeType() ?? '');
+    expect([width, height]).toEqual([wide, 512]);
+    const at = (x: number, y: number): string => `${data[4 * (y * width + x) + 1]},${data[4 * (y * width + x) + 2]}`;
+    const values = new Map<string, number>();
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) values.set(at(x, y), (values.get(at(x, y)) ?? 0) + 1);
+    expect([...values]).toEqual([['204,1', width * height - 64], ['153,0', 64]]);
+    const read: Record<string, number> = {};
+    for (const mesh of doc.getRoot().listMeshes()) {
+      for (const p of mesh.listPrimitives()) {
+        const uv = p.getAttribute('TEXCOORD_0');
+        const index = p.getIndices();
+        if (!uv || !index || mesh.getName().startsWith('WRECK_')) continue;
+        const metal = (i: number): boolean => {
+          const [u, v] = uv.getElement(index.getScalar(i), [0, 0]);
+          // Every texel a linear sample there touches.
+          const x = Math.floor(u * width - 0.5);
+          const y = Math.floor(v * height - 0.5);
+          return [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)].every((c) => c === '153,0');
+        };
+        for (let i = 0; i < index.getCount(); i += 3) if (metal(i) && metal(i + 1) && metal(i + 2)) read[mesh.getName()] = (read[mesh.getName()] ?? 0) + 1;
+      }
+    }
+    expect(read).toEqual(steel);
   });
 });
