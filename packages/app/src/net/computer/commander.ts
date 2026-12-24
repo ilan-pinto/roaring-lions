@@ -77,7 +77,11 @@ export type ZoneHolderNow = 'mine' | 'theirs' | 'contested' | 'none';
 /** One income zone as the HUD shows it to a human: public by design (the holder, never the units in it). */
 export interface ZoneFact { zone: string; at: readonly [number, number, number, number]; holder: ZoneHolderNow; perMin: number }
 
-export interface CommanderContext { zones: readonly ZoneFact[] }
+export interface CommanderContext {
+  zones: readonly ZoneFact[];
+  /** GH-3156: units with an order the seat has given and the desk has not taken yet. */
+  unsent?: ReadonlySet<number>;
+}
 
 export interface PolicyResult {
   commands: Command[];
@@ -153,6 +157,9 @@ export function marchPointOf(view: SideView, contacts: SideView['contacts']): [n
   for (const c of contacts) { sx += c.tile[0]; sy += c.tile[1]; }
   return [Math.floor(sx / contacts.length), Math.floor(sy / contacts.length)];
 }
+
+/** GH-3156: two paced units' legs this close (Chebyshev tiles) are one order, to the first one's point. */
+const LEG_SHARE_TILES = 3;
 
 function march(ids: readonly number[], to: readonly [number, number], sweep: boolean): Command[] {
   const out: Command[] = [];
@@ -484,6 +491,8 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       }
       const elapsed = groupStart === null ? 0 : (view.tick - groupStart) / TICKS_PER_SECOND;
       const byId = new Map(view.units.map((u) => [u.id, u]));
+      // GH-3156: paced units whose legs end close together share one order. One command a unit was more than the order desk takes in a decision.
+      const legs: { to: [number, number]; ids: number[] }[] = [];
       for (const [id, st] of pacers) {
         const u = byId.get(id);
         if (u === undefined || !able(u.flags)) { pacers.delete(id); continue; }
@@ -492,16 +501,20 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
         const allowed = pace * slack * (elapsed + DECISION_SECONDS);
         // Idle on the very tile a leg was ordered from, at two decisions running: the leg cannot be walked (the desk may still hold the first order, hence two). A tile is a tile: a unit that
         // has not moved a whole tile in ten seconds is stuck.
-        st.still = st.last !== null && u.flags.includes('idle') && st.last[0] === u.tile[0] && st.last[1] === u.tile[1] ? st.still + 1 : 0;
+        // GH-3156: a unit whose order is still waiting at the desk has not been told to move, so it is not stuck.
+        st.still = ctx.unsent?.has(id) !== true && st.last !== null && u.flags.includes('idle') && st.last[0] === u.tile[0] && st.last[1] === u.tile[1] ? st.still + 1 : 0;
         // At the target's door, or stuck: it is let go to the march and the sweep.
         if (allowed >= left || st.still >= 2) { pacers.delete(id); continue; }
         keep.add(id);
         if (!u.flags.includes('idle')) continue; // under way or fighting: never re-ordered
         const f = allowed / left;
         const leg: [number, number] = [Math.round(st.from[0] + (to[0] - st.from[0]) * f), Math.round(st.from[1] + (to[1] - st.from[1]) * f)];
-        commands.push(...march([id], leg, false));
+        const shared = legs.find((l) => Math.max(Math.abs(l.to[0] - leg[0]), Math.abs(l.to[1] - leg[1])) <= LEG_SHARE_TILES);
+        if (shared === undefined) legs.push({ to: leg, ids: [id] });
+        else shared.ids.push(id);
         st.last = [u.tile[0], u.tile[1]];
       }
+      for (const l of legs) commands.push(...march(l.ids, l.to, false));
     }
     const free = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id));
     commands.push(...(rush({ ...view, units: free, contacts: aimOf(view, targetMode) }) as Command[]));

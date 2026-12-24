@@ -74,6 +74,21 @@ describe('the group march (GH-1626 option B)', () => {
     expect(c(view({ tick: 300, units: still }), ctx).keep.has(TRUCK)).toBe(false); // two decisions in a row with no tile gained
   });
 
+  it('a truck whose order is still waiting at the desk is not stuck, however long it stands (GH-3156)', () => {
+    const c = createCommander({ ...plain, group: true });
+    c(view({ units: force }), ctx);
+    const still = [unit(TRUCK, 'gun_truck')];
+    const waiting: CommanderContext = { zones: [], unsent: new Set([TRUCK]) };
+    for (const tick of [200, 300, 400]) expect(c(view({ tick, units: still }), waiting).keep.has(TRUCK), String(tick)).toBe(true);
+  });
+
+  it('paced units whose legs end close together share one order (GH-3156)', () => {
+    const trucks = [unit(TRUCK, 'gun_truck', [10, 10]), unit(3, 'gun_truck', [12, 10]), unit(4, 'gun_truck', [30, 10])];
+    const out = createCommander({ ...plain, group: true })(view({ units: [...trucks, unit(KORNET, 'atgm_cell')] }), ctx);
+    expect(legOf(out.commands, TRUCK)).toBe(legOf(out.commands, 3));
+    expect(legOf(out.commands, TRUCK)).not.toBe(legOf(out.commands, 4));
+  });
+
   it('at the target\'s door the truck is let go: 40 tiles at 0.7 tiles/s is 57 s, so at tick 1300', () => {
     const c = createCommander({ ...plain, group: true });
     c(view({ units: force }), ctx);

@@ -177,9 +177,9 @@ export function ladderCells(opts: { maps?: string; cells?: string; economy?: boo
 
 /** One match: the player on `plan` against the computer at `level` (null: no level, today's computer), on `map`, in the cell
  *  `mode` (default: the mirror in annihilation, as the ladder always ran). */
-export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void): MatchRun {
+export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void, seat: Parameters<typeof offlineMatch>[1] = {}): MatchRun {
   const req = ladderRequest(map, level, seed, mode);
-  const { transport, config, computer } = offlineMatch(req);
+  const { transport, config, computer } = offlineMatch(req, seat);
 
   const world = buildMatchWorld(config);
   const economy = isEconomyCell(mode) ? economyLive(world, map, mode) : undefined;

@@ -75,12 +75,16 @@ export function sweepStragglers(view: SideView, ordered: readonly Command[], kee
   return out;
 }
 
+const isMove = (c: Command): c is Extract<Command, { kind: 'move' | 'attackMove' }> => c.kind === 'move' || c.kind === 'attackMove';
+
 export class ComputerSeat {
   private world: MatchWorld | null = null;
   private fog: FogTracker | null = null;
   /** Ticks whose fog step has been taken: the tracker is stepped once per tick, as the renderer steps its own. */
   private fogged = 0;
   private seq = 0;
+  /** GH-3156: orders decided and not yet taken by the desk, oldest first. The desk holds `DESK_MAX_QUEUE`; what it refuses waits here. */
+  private backlog: Command[] = [];
   private readonly out: Command[] = [];
   private readonly desk = new OrderDesk((cmd) => { this.out.push(cmd); });
   private readonly policy: SyncPolicy;
@@ -112,6 +116,19 @@ export class ComputerSeat {
     return tick > 0 && tick % this.every === 0;
   }
 
+  /** Queues an order for the desk. A move order replaces the same units' older move order that is still waiting: the newer one is what the seat means. */
+  private give(cmd: Command): void {
+    if (isMove(cmd)) {
+      const ids = new Set(cmd.ids);
+      this.backlog = this.backlog.flatMap((old): Command[] => {
+        if (!isMove(old)) return [old];
+        const left = old.ids.filter((id) => !ids.has(id));
+        return left.length === 0 ? [] : [{ ...old, ids: left }];
+      });
+    }
+    this.backlog.push(cmd);
+  }
+
   /**
    * The commands this seat puts in the frame of `tick`. Called once per frame, in order, with the sim standing at the start of `tick`.
    * Returns them stamped with the seat, in the order the desk released them.
@@ -129,10 +146,15 @@ export class ComputerSeat {
       const view = sideView(world, this.o.side, fog, null);
       const decided = this.o.commander === undefined
         ? { commands: this.policy(view), keep: new Set<number>() as ReadonlySet<number> }
-        : this.o.commander(view, { zones: zoneFacts(world, this.o.side) });
-      for (const cmd of decided.commands) this.desk.submit(cmd, tick);
+        : this.o.commander(view, { zones: zoneFacts(world, this.o.side), unsent: new Set(this.backlog.flatMap((c) => ('ids' in c ? [...c.ids] : []))) });
+      for (const cmd of decided.commands) this.give(cmd);
       const aimed = 'target' in decided && decided.target !== undefined ? { ...view, contacts: aimOf(view, decided.target) } : view;
-      for (const cmd of sweepStragglers(aimed, decided.commands, decided.keep)) this.desk.submit(cmd, tick);
+      for (const cmd of sweepStragglers(aimed, decided.commands, decided.keep)) this.give(cmd);
+    }
+    while (this.backlog.length > 0) {
+      const taken = this.desk.submit(this.backlog[0], tick);
+      if ('error' in taken && taken.error === 'queue_full') break;
+      this.backlog.shift();
     }
     this.desk.onTick(tick);
     return this.out.splice(0).map((cmd) => ({ seat: this.o.seat, seq: this.seq++, cmd }));
