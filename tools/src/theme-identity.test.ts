@@ -144,6 +144,11 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-3103 (the blood on the ground): `scene` only, regenerated (`UPDATE_THEME_IDENTITY=1`): the decal program gained the `blood` branch and
+ * `decalColours` three entries, fresh, drying and dry (12, was 9; the first nine did not move). Every other field of the four scenes was
+ * read with and without the blood and is equal; `program` and `light` did not move.
+ *      arid, green and highland: 181cec3cf0f5. Was 786ef6eb9c8c.
+ *      wetland:                  a59621553f52. Was 1d69126e30ac.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -492,7 +497,7 @@ describe('the ground program and the boot light, per shipped theme (GH-871)', ()
         const f = got.sceneFields;
         // Each family of the digest saw something: a vacuous read (a missing
         // pass, an empty pool, a bare scene) would hash the same everywhere.
-        expect((f.decalColours as number[][]).length).toBe(9);
+        expect((f.decalColours as number[][]).length).toBe(12);
         expect(Object.keys(f.surfaces as object).length).toBe(10);
         expect(f.shadowIntensity).toBeGreaterThan(0);
         expect((f.groundUniformNames as string[]).length).toBeGreaterThan(10);
