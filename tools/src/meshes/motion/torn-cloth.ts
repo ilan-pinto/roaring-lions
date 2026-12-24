@@ -155,14 +155,16 @@ const ON_RIFLE_M = 0.02;
 export interface LooseBits {
   /** Faces that were his rifle's own and go back to it, all men together ... */
   readonly toRifle: number;
-  /** ... and faces that are nothing, and go. */
-  readonly off: number;
+  /** ... faces that are nothing, and go ... */
+  readonly off?: number;
+  /** ... or that are nothing, and stay until a pass closes what taking them off opens. */
+  readonly left?: number;
 }
 
 /**
  * Puts the bits that hang on his trunk where they belong. The cut between man and rifle left the MAGAZINE and a side of the sight on the man's
  * side, on his spine: in the hands they were sculpted in they sit in their places, and as soon as he raises the rifle they stay at his belly.
- * They become the rifle's, last in its mesh and stiff on its bone. The rest are scraps, and go. Run it after `cutSeamScraps`: a shred of sleeve on
+ * They become the rifle's, last in its mesh and stiff on its bone. The rest are scraps, and go, unless `expect` leaves them. Run it after `cutSeamScraps`: a shred of sleeve on
  * the rifle comes near a scrap. Refuses any counts but `expect`: they are a fact of one sculpt.
  */
 export function settleLooseBits(doc: Document, men: readonly string[], expect: LooseBits): void {
@@ -183,11 +185,15 @@ export function settleLooseBits(doc: Document, men: readonly string[], expect: L
     for (const bit of bits) {
       const near = bit.some((f) => corners(f).some((v) => { const p = at(f.body.prim, v - f.body.base); return his.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= ON_RIFLE_M); }));
       if (near) back.push(...bit.map((face) => ({ face, joint })));
-      else off += bit.length;
+      else {
+        off += bit.length;
+        if (expect.left !== undefined) continue;
+      }
       for (const f of bit) (cut.get(f.body.prim) ?? cut.set(f.body.prim, new Set()).get(f.body.prim)!).add(f.at);
     }
   }
-  if (back.length !== expect.toRifle || off !== expect.off) throw new Error(`loose bits: ${back.length} faces of the rifles and ${off} of nothing hang on their trunks, not ${expect.toRifle} and ${expect.off}`);
+  const scraps = expect.left ?? expect.off ?? 0;
+  if (back.length !== expect.toRifle || off !== scraps) throw new Error(`loose bits: ${back.length} faces of the rifles and ${off} of nothing hang on their trunks, not ${expect.toRifle} and ${scraps}`);
   addFaces(doc, gun, back);
   for (const [prim, faces] of cut) dropFaces(doc, prim, faces);
 }

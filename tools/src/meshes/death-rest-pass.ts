@@ -114,7 +114,10 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
   mortar_team: {
     kit: false,
     seamScraps: 0,
-    shreds: 165,
+    // 165 before the magazines went to the carbines: two faces a man join carbine and magazine, and are no cloth.
+    shreds: 159,
+    // The carbines' magazines and a side of each sight (GH-3112). mtr_crew1's two scraps stay until the pass that closes the men.
+    looseBits: { toRifle: 385, left: 29 },
     pictureRoomM: 0.08,
     figures: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
@@ -295,9 +298,10 @@ export function bitFaults(before: Document, after: Document, bits: LooseBits): s
     if (n === 0) continue;
     out.push(...dropFaults(p, now[i], n));
     const left = new Set(faces(now[i]).map((f) => f.look));
-    for (const f of faces(p)) if (!left.has(f.look)) lost.set(f.look, [...(lost.get(f.look) ?? []), f.joint.split('_')[0]]);
+    for (const f of faces(p)) if (!left.has(f.look)) lost.set(f.look, [...(lost.get(f.look) ?? []), f.joint.replace(/_(spine|pelvis) .*$/, '')]);
   }
-  if (gone !== bits.toRifle + bits.off) out.push(`${gone} faces are gone from the men, not ${bits.toRifle + bits.off}`);
+  const go = bits.toRifle + (bits.off ?? 0);
+  if (gone !== go) out.push(`${gone} faces are gone from the men, not ${go}`);
   for (const f of faces(prims(after, true)[0]).slice(-bits.toRifle)) {
     const man = lost.get(f.look)?.shift();
     if (man === undefined) out.push('a face came to the rifles that no man lost');

@@ -17,8 +17,6 @@ const OPEN_PX = 35;
 const PULLED_M = 0.08;
 /** Air round a piece of a man that the eye takes for a piece in the air (m): one pixel at zoom 2.5 is 13 mm. */
 const AIR_M = 0.015;
-/** Pieces in the air on a team not repaired yet. */
-const LOOSE_YET: Readonly<Record<string, number>> = { mortar_team: 3 };
 /** The men bought as one sculpt, where a small part on his body is a scrap and not a part of a kit-built arm. */
 const ONE_SCULPT = ['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad'];
 
@@ -38,7 +36,8 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   manpad_team: [124, 64],
   militia_cell: [133, 49],
   mortar_crew: [149, 114],
-  mortar_team: [94, 324],
+  // Dead 324 before his magazine went to his carbine: he lies 3 degrees further over without it, and the same hole faces the camera more.
+  mortar_team: [94, 343],
   officer_engineer: [157, 82],
   officer_fires: [73, 47],
   officer_infantry: [78, 37],
@@ -51,8 +50,9 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   wounded_sarim: [0, 70],
 };
 
-/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall, and the Rifle Squad's, who keeps his (`torn-cloth-pass.ts`). */
-const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, mortar_team: 495, yahalom_squad: 327 };
+/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall, and the Rifle Squad's, who keeps his (`torn-cloth-pass.ts`).
+ *  The Mortar Team's were 495 as they lay before their magazines went to the carbines. */
+const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, mortar_team: 502, yahalom_squad: 327 };
 
 /** Not men on foot. */
 const NOT_MEN = ['moto_rpg', 'ugv_recon_dog'];
@@ -100,11 +100,20 @@ describe('no piece of a man hangs in the air (GH-3112)', () => {
   it.each(ONE_SCULPT)('%s: living, firing and fallen', async (team) => {
     const loose = loosePieces(await REST_IO().read(path.join(MESHES, `${team}.glb`)), ['idle', 'move', 'fire', 'kneel', 'fall', 'fallAlt'], AIR_M);
     const said = loose.map((l) => `${l.faces} faces on ${l.bone}, ${(l.airM * 1000).toFixed(0)} mm off in ${l.clip} at ${l.t.toFixed(2)} s${l.ofRifle ? ": a piece of his rifle on the wrong bone, move it there" : ''}`);
-    if (LOOSE_YET[team] === undefined) expect(said).toEqual([]);
-    else {
-      expect(said, 'a debt: it may only go down, and at none the row goes').toHaveLength(LOOSE_YET[team]);
-      // All three are the magazines of the crew's carbines, on their spines.
-      expect(loose.map((l) => l.ofRifle)).toEqual(loose.map(() => true));
+    expect(said).toEqual([]);
+  }, 180_000);
+
+  it('sees the fault it was written for: the Mortar Team\'s magazines, put back on their spines, are pieces of the rifle on the wrong bone', async () => {
+    const doc = await REST_IO().read(path.join(MESHES, 'mortar_team.glb'));
+    const gun = doc.getRoot().listNodes().find((n) => n.getName() === 'weapon')!.getMesh()!.listPrimitives()[0];
+    const joints = doc.getRoot().listSkins()[0].listJoints().map((j) => j.getName());
+    const [index, jo] = [gun.getIndices()!, gun.getAttribute('JOINTS_0')!];
+    // What `settleLooseBits` gave the carbines is last in their mesh: 385 faces.
+    for (let i = index.getCount() - 385 * 3; i < index.getCount(); i++) {
+      const v = index.getScalar(i);
+      jo.setElement(v, [joints.indexOf(joints[jo.getElement(v, [])[0]].replace(/_weapon$/, '_spine')), 0, 0, 0]);
     }
+    const loose = loosePieces(doc, ['idle', 'move', 'fire', 'kneel', 'fall'], AIR_M);
+    expect(loose.map((l) => [l.bone, l.ofRifle]).sort()).toEqual([['mtr_crew0_spine', true], ['mtr_crew1_spine', true], ['mtr_no3_spine', true]]);
   }, 180_000);
 });

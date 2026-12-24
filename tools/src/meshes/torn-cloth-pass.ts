@@ -38,8 +38,8 @@ export interface TornTeam {
 }
 
 export const TORN_TEAMS: Readonly<Record<string, TornTeam>> = {
-  // Of these bits 385 are the carbines' magazines and sights (GH-3112, as on the Rifle Squad): `settleLooseBits` must take them before this ships.
-  mortar_team: { expect: { pulled: 495, bits: 455, shreds: 165 } },
+  // The carbines' magazines and sights are not among these bits: `rest:meshes` gave them to the carbines first (GH-3112).
+  mortar_team: { expect: { pulled: 502, bits: 70, shreds: 159 } },
 };
 
 /** The faces to take, by primitive (its place among the file's body meshes and the rifles'). */

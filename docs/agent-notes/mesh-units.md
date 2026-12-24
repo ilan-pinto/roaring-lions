@@ -1503,13 +1503,14 @@ compared byte for byte before it is written (`restProof`), and a file already th
   and keep 80.
 - **What a posed sculpt tears** (GH-3112, `pnpm torn:meshes`, `motion/torn-cloth.ts`; after `rest:meshes`, before `encode:meshes`; NOT yet run on a shipped file).
   A figure bought as one sculpt has arm, rifle and chest in one skin wherever they touched, and skinned to bones that skin is a web up to 0.56 m long. The pass takes
-  the Mortar Team's 495 faces some clip pulls over 80 mm, the bits those held (455) and the scraps on the carbines (165). The pulled faces leave holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted
+  the Mortar Team's 502 faces some clip pulls over 80 mm, the bits those held (70) and the scraps on the carbines (159). The pulled faces leave holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted
   behind the web. So they go only with a closed trunk (GH-3105); the Rifle Squad keeps his 608, which read as his side when he fires.
 - **A loose piece may be a piece of the rifle on the wrong bone** (GH-3112, `settleLooseBits` in `motion/torn-cloth.ts`, run by `rest:meshes` before the fall is solved). The cut
   between man and rifle left the Rifle Squad's MAGAZINES (102 / 102 / 101 faces) and a side of each sight (17 / 17 / 21) on the men's spines. As sculpted they sit in their places,
   so standing still looks right and firing leaves the magazine at his belly. They go to the rifle's mesh and bone, and four scraps (60 faces) go away. The first plan was to cut them
   all off, which looked fine at zoom 2.5 and left three rifles without a magazine: only the portrait showed it. Measure a piece against his rifle in the pose he was sculpted in
-  BEFORE taking it off. `loosePieces` says it (`ofRifle`). The Mortar Team's 385 faces of the same are not moved yet: do that before `torn:meshes` ships there.
+  BEFORE taking it off. `loosePieces` says it (`ofRifle`). The Mortar Team's 385 faces of the same moved too (125 / 119 / 141 a man); `mtr_crew1` keeps two real scraps (29 faces, `left`) until the
+  trunk is closed. A magazine that is no longer his body changes how he lies: two of the three rest 3 degrees further over, and the same open trunk shows 343 px instead of 324.
 - **How open a man is** is measured by `tools/src/mesh_openings.ts` and held by `mesh_openings.test.ts`: the largest patch at zoom 2.5 that shows the inside of his cloth, or the
   ground through him. It does NOT see a bite out of his side that is open to the edge: judge a cut by his outline. The material is double-sided, so a hole is the inside of a surface, never a missing one. A part built inside out (a headcloth, a shield) is turned round
   first. `OPEN_YET` is a debt per team and may only go down.

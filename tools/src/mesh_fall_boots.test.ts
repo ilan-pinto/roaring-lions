@@ -46,9 +46,10 @@ const FALLS: Readonly<Record<string, { readonly men: readonly string[]; readonly
   'yahalom_squad.glb': { men: ['yah_a', 'yah_b'], falls: [{ clip: 'fall', both: 0, one: 0.195 }] },
   'demo_squad.glb': { men: ['demo_a', 'demo_b'], falls: [{ clip: 'fall', both: 0, one: 0.21 }] },
 };
-/** GH-1572's own bytes (ca9e9c1b6), which this slice may not change: how the men lie, and the fall's first 0.3 s, where the ragdoll takes over. */
+/** GH-1572's own bytes (ca9e9c1b6), which this slice may not change: how the men lie, and the fall's first 0.3 s, where the ragdoll takes over.
+ *  The Mortar Team's `wreck` is of GH-3112, which took the magazines off the men: two of them lie 3 degrees further over. The start is as it was. */
 const AS_IT_WAS: Readonly<Record<string, { readonly wreck: string; readonly start: string }>> = {
-  'mortar_team.glb': { wreck: '5d260fd4d88f314a', start: 'e11344bdbc13183b' },
+  'mortar_team.glb': { wreck: '827f3a4658452d54', start: 'e11344bdbc13183b' },
   'inf_grenadier.glb': { wreck: '45509be39cf03bf8', start: 'f8053e4470baa627' },
 };
 const KEPT_S = 0.3;
