@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseGlbHeadless } from './headless-gltf';
-import { buildMeshUnitTemplate, instantiateMeshUnit } from './mesh-unit';
+import { buildMeshUnitTemplate, disposeMeshUnitTemplate, instantiateMeshUnit } from './mesh-unit';
 import { attachMeshSilhouette } from './silhouette';
 import { holdMeshTemplateOnGpu } from './mesh-geometry-hold';
 import { applyMeshClip } from './mesh-clip';
@@ -183,6 +183,30 @@ describe('the worn arms\' mesh', () => {
     const body = skinned(t.root).find((m) => m !== arms)!;
     expect([arms.castShadow, arms.receiveShadow, arms.renderOrder]).toEqual([true, true, body.renderOrder]);
     expect((arms.userData as { rl_role?: string }).rl_role).toBe('uniform');
+  });
+
+  // Only `template.materials` get the sky light (`adoptEnvironment`) and are freed with the mission. The merge threw the uniform's
+  // away with the part, and the arms went on drawing with it: near black in the shade beside a body that was not.
+  it('its material is the template\'s: listed for the sky light, alive after the merge, freed once with the template', async () => {
+    const freed = new Map<THREE.Material, number>();
+    const dispose = THREE.Material.prototype.dispose;
+    THREE.Material.prototype.dispose = function (this: THREE.Material) { freed.set(this, (freed.get(this) ?? 0) + 1); dispose.call(this); };
+    try {
+      // The headless parse decodes no bake, and unbaked each part has a ramp material of its own. The browser's parts share one baked one.
+      const gltf = await parseGlbHeadless(readFileSync(GLB));
+      const baked = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1) });
+      for (const m of skinned(gltf.scene)) m.material = baked;
+      const t = buildMeshUnitTemplate(gltf, 'enemy', 'sarim_rifles', true);
+      let arms: THREE.SkinnedMesh | null = null;
+      t.root.traverse((o) => { if (o.name === SURRENDER_ARMS_NAME) arms = o as THREE.SkinnedMesh; });
+      const material = (arms as unknown as THREE.SkinnedMesh).material as THREE.Material;
+      expect(t.materials.filter((m) => m === material)).toHaveLength(1);
+      expect(freed.get(material) ?? 0).toBe(0);
+      disposeMeshUnitTemplate(t);
+      expect(freed.get(material)).toBe(1);
+    } finally {
+      THREE.Material.prototype.dispose = dispose;
+    }
   });
 
   it('on a build that merges nothing it still keeps an outline of its own', async () => {

@@ -286,8 +286,10 @@ export function buildMeshUnitTemplate(
 
   // GH-2817: the surrender's arms stay out of the merge below, and undrawn until a clip shows them.
   const armsAt = roleParts.findIndex((p) => p.mesh.name === SURRENDER_ARMS_NAME);
+  let armsMaterial: THREE.Material | null = null;
   if (armsAt >= 0) {
-    const [{ mesh }] = roleParts.splice(armsAt, 1);
+    const [{ mesh, material }] = roleParts.splice(armsAt, 1);
+    armsMaterial = material;
     asSurrenderArms(mesh, roleParts.map((p) => p.mesh));
   }
 
@@ -314,7 +316,8 @@ export function buildMeshUnitTemplate(
       const merged = mergeRoleMeshes(group, base ?? null);
       for (const part of group) {
         const at = materials.indexOf(part.material);
-        if (at >= 0 && !texturedBases.has(part.material)) {
+        // The arms draw with the uniform's own material: it stays the template's, or it gets no sky light and is never freed.
+        if (at >= 0 && !texturedBases.has(part.material) && part.material !== armsMaterial) {
           materials.splice(at, 1);
           part.material.dispose();
         }
