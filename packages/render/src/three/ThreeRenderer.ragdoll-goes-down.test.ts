@@ -80,10 +80,11 @@ const TEAMS = [
   'recoilless_team', 'recon_zikit', 'rpg_team', 'sarim_rifles', 'sniper_team', 'yahalom_squad',
 ];
 /**
- * The last five are what the screen adds after a clip (`applyFigureAdditives`, a fade): leaning under fire just short of the pin,
- * firing, killed the tick after the pin lifts, and the medics with a man on their litter.
+ * The last seven are what the screen adds after a clip (`applyFigureAdditives`, a fade): leaning under fire just short of the pin,
+ * firing, killed the tick after the pin lifts, the tick after it falls and the tick after his first shot, and the medics with a man on
+ * their litter. A man on his way DOWN into a huddle falls no faster than one at rest.
  */
-const KINDS = ['standing', 'walking', 'kneeling', 'pinned', 'under fire', 'kneeling under fire', 'firing', 'unpinned', 'carrying'] as const;
+const KINDS = ['standing', 'walking', 'kneeling', 'pinned', 'under fire', 'kneeling under fire', 'firing', 'unpinned', 'just pinned', 'first shot', 'carrying'] as const;
 type Kind = (typeof KINDS)[number];
 const KILL_TICK = 24;
 const FRAMES = 3;
@@ -134,8 +135,8 @@ async function fall(t: MeshUnitTemplate, kind: Kind, bearing: number): Promise<{
     if (k <= KILL_TICK) {
       if (kind === 'kneeling' || kind === 'kneeling under fire') st.brace[victim] = BRACE_KNEELING;
       if (kind === 'under fire' || kind === 'kneeling under fire') st.suppression[victim] = fx.from(0.68);
-      if (kind === 'pinned' || kind === 'unpinned') {
-        const pinned = kind === 'pinned' || k < KILL_TICK - 1;
+      if (kind === 'pinned' || kind === 'unpinned' || kind === 'just pinned') {
+        const pinned = kind === 'pinned' || (kind === 'unpinned' ? k < KILL_TICK - 1 : k >= KILL_TICK - 1);
         st.pinned[victim] = pinned ? 1 : 0;
         st.suppression[victim] = fx.from(pinned ? 1 : 0);
       }
@@ -149,7 +150,7 @@ async function fall(t: MeshUnitTemplate, kind: Kind, bearing: number): Promise<{
     }
     // The two never shoot: the killer is there for the side the push comes from.
     const events: SimEvent[] = sim.tick().filter((e) => e.kind !== 'fire').map((e) => (e.kind === 'destroyed' ? { ...e, by: killer } : e));
-    if (kind === 'firing' && k >= KILL_TICK - 12 && k < KILL_TICK) {
+    if ((kind === 'firing' && k >= KILL_TICK - 12 && k < KILL_TICK) || (kind === 'first shot' && k === KILL_TICK - 1)) {
       events.push({ kind: 'fire', tick: sim.tickCount, shooter: victim, target: killer, weaponId: 'rifles', pHit: 0, roll: 0, willHit: false, breakdown: { accuracy: 0, rangeFalloff: 0, coverMod: 0, motionMod: 0, stanceMod: 0, suppressionMod: 0 } });
     }
     r.snapshot();
@@ -178,6 +179,9 @@ const DOWN_100_M = 0.018;
 const DOWN_300_M = 0.1;
 /** How far under a dropped stone's height a head may be: the trunk swings it down as he folds. Worst read 60 mm. */
 const PAST_FREE_FALL_M = 0.1;
+/** But a man already leaning into his huddle topples head first, and the top of a toppling body falls at up to 1.5 g: a Grenadier's
+ *  head is 1.05 m down at 0.4 s, 26 cm under the stone, and 1.5 g gives 1.18. What a stale clip did was 0.5 m in the first 0.1 s. */
+const TOPPLE = 1.5;
 
 describe('a killed man goes down at once (GH-3132)', () => {
   it.each(TEAMS)('%s', async (team) => {
@@ -197,7 +201,7 @@ describe('a killed man goes down at once (GH-3132)', () => {
           expect.soft(Math.max(...after.map((f) => f.h[i])) - h0, `${who} m above where it was`).toBeLessThan(RISE_M);
           expect.soft(h0 - at(100)[i], `${who} m down after 0.1 s`).toBeGreaterThan(DOWN_100_M);
           expect.soft(h0 - at(300)[i], `${who} m down after 0.3 s`).toBeGreaterThan(DOWN_300_M);
-          const ahead = Math.max(...after.map((f) => h0 - f.h[i] - 4.905 * (f.ms / 1000) ** 2));
+          const ahead = Math.max(...after.map((f) => h0 - f.h[i] - (kind === 'just pinned' ? TOPPLE : 1) * 4.905 * (f.ms / 1000) ** 2));
           expect.soft(ahead, `${who} m ahead of a dropped stone`).toBeLessThan(PAST_FREE_FALL_M);
           men++;
         });

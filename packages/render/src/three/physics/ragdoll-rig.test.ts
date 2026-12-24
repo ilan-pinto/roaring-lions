@@ -13,7 +13,8 @@ import { applyMeshClip } from '../units/mesh-clip';
 import { liveFigureRoots } from '../units/mesh-death';
 import { loadRapier, type Rapier } from './rapier';
 import { play } from './ragdoll-settle-lib';
-import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
+import { skinnedFiles } from './ragdoll-throw-lib';
+import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, rigFault, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
 import { POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -326,6 +327,37 @@ describe('how a man starts to fall (GH-3132)', () => {
       return JSON.stringify(buildFigures(e, t, AT, SEED).figures);
     };
     expect(await built(true)).toBe(await built(false));
+  });
+
+  it('every crew at ease the same way wherever the frames had its breath: the start is data', async () => {
+    const { files } = await skinnedFiles();
+    let teams = 0;
+    for (const { file, template: t } of files) {
+      const starts = new Set<string>();
+      for (let k = 0; k < 12; k++) {
+        const e = instantiateMeshUnit(t, file);
+        play(e, 'idle', k * 0.27);
+        if (rigFault(e.root) !== null) break;
+        starts.add(JSON.stringify(buildFigures(e, t, AT, SEED).figures));
+      }
+      if (starts.size === 0) continue;
+      teams++;
+      expect.soft(starts.size, file).toBe(1);
+    }
+    expect(teams).toBeGreaterThanOrEqual(23);
+  }, 60_000);
+
+  it('from where he was drawn when he is still on his way into a huddle, not pulled down into it', () => {
+    const e = instantiateMeshUnit(squad, 'inf_squad');
+    play(e, 'idle', 0.3);
+    const men = e.squad!.figures.flatMap((f) => (f.player ? [f.player] : []));
+    for (const p of men) applyMeshClip(p, 'pinned', {});
+    e.mixer.update(0.017);
+    const heads = (): number[] => liveFigureRoots(e.root).map((r) => figureLinks(r)[2].bone.getWorldPosition(new THREE.Vector3()).y * 3);
+    e.root.updateMatrixWorld(true);
+    const drawn = heads();
+    buildFigures(e, squad, AT, SEED);
+    heads().forEach((h, i) => expect(Math.abs(h - drawn[i]), `man ${i}`).toBeLessThan(0.06));
   });
 
   it('what two men carry between them falls too, and what stands on the ground stays', async () => {

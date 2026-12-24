@@ -10,7 +10,7 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   decaying to nothing over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it.
+ *   fading over `TONE_STEPS`, and see there for how it ends) holds the handoff pose a moment, and a hinge's limits are about it.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
  *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. The world is then freed and the last pose kept.
  * - **The guard (GH-3108):** after every step each body is asked what a falling body always answers yes to: does it turn and
@@ -32,7 +32,8 @@ export const FREEZE_LIN_M_S = 0.05;
 export const FREEZE_ANG_RAD_S = 0.1;
 export const FREEZE_QUIET_STEPS = 30;
 export const MAX_STEPS = 240;
-/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, gone after 0.6 s. */
+/** The muscle tone toward the handoff pose: acceleration-based stiffness and damping, faded out over 0.6 s. At its end
+ *  both are written as 0, and a motor so set is a brake: the joints lock (measured for GH-3132; known, not fixed). */
 export const TONE_STIFFNESS = 40;
 export const TONE_DAMPING = 4;
 export const TONE_STEPS = 36;

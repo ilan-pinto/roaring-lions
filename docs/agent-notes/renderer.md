@@ -692,11 +692,12 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
     Grenadier was 1 cm down after 0.1 s; a bent knee and a man a blast lifts get none), and the whole man tipping away at 0.73 rad/s
     about the point under his NECK (`tipOver`). About his feet, a head leaning at the killer went up; with no tip, 43 men of 1,584
     stayed sitting up, against 9 (and 9 before GH-3132). The locked joints are most of why: once they are loose, ask again whether the tip is needed.
-  - **The pose:** a loop on the spot is read at its LOWEST moment (`lowestMs`: data, read on a whole team of its own), a stride where it
-    was. A man the screen had LOWER than that starts as he was drawn (`startPose`): the suppression's lean, a recoil and a fade are
-    added after the clip, and without them a man under fire rose 4 cm and one just unpinned 35 cm. That start is the frames', so those
+  - **The pose:** a loop on the spot is read at its LOWEST moment, each man of a crew at his own (`lowestMs`: data, read on a whole team of
+    its own), a stride where it was. A man the screen had lower than that, or over 10 cm higher, starts as he was drawn (`startPose`):
+    the suppression's lean, a recoil and a fade are added after the clip. Without them a man under fire rose 4 cm, one just unpinned
+    35 cm, and one killed on the tick after he was pinned was pulled 0.5 m down in 0.1 s. That start is the frames', so those
     corpses differ by frame rate; a man standing at ease does not.
-  - **The gate:** `ThreeRenderer.ragdoll-goes-down.test.ts`, every rig, nine ways of dying, frame by frame, by a bullet.
+  - **The gate:** `ThreeRenderer.ragdoll-goes-down.test.ts`, every rig, eleven ways of dying, frame by frame, by a bullet.
   - **What still stands up first:** `low`, and any death past the cap, on any team with a `fall` clip (its first frame is a standing man).
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
   clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
