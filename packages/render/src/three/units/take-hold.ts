@@ -12,9 +12,8 @@ import { approachAngle, wrapAngle } from './squad-motion';
 /** Taken from further off than this (the sim allows it for a man fallen inside a building, or after 5 s of trying to reach
  *  him), he is in their hands at once: figures drawn that far from the unit could be neither read nor picked. */
 export const TAKE_HOLD_MAX_TILES = 0.5;
-/** They kneel at his shoulders this long, and pull after the second at the latest, if a man cannot get to his place. */
-export const HOLD_S = 0.4;
-export const REACH_MAX_S = 1;
+/** The sim stands still this long once they have hold of him (`DRAG_KNEEL_TICKS`, pinned by test): they kneel at his shoulders. */
+export const KNEEL_S = 0.4;
 /** This near his place a medic has reached it, metres. */
 export const REACHED_M = 0.2;
 /** From kneeling beside him to the pull, seconds. */
@@ -23,8 +22,10 @@ export const RISE_S = 0.3;
 export const DRAG_TILES_S = 0.475;
 /** How fast they swing his shoulders round to the way they go. */
 export const PIVOT_RAD_S = 2.6;
-/** The faster drag that makes up the distance: this much at least, more the further behind, and at most. */
-const CATCH_UP = { least: 1.15, perTile: 1.5, most: 1.5 } as const;
+/** They drag him this much faster than the sim until they are where it has them. */
+const CATCH_UP = 1.5;
+/** ... and while they swing him round, at this part of it at least: his hips slide after his shoulders. */
+const SWING_LEAD = 0.4;
 /** How far from his hips the medics walk, metres: what a swing costs their feet. */
 const PIVOT_ARM_M = 0.65;
 const DRAG_M_S = DRAG_TILES_S * 3;
@@ -36,9 +37,11 @@ export interface TakeHold {
   readonly medic: number;
   readonly man: number;
   phase: 'reach' | 'pull';
-  /** Seconds into the phase, and since both medics were at his shoulders. */
+  /** Seconds into the phase. */
   t: number;
-  held: number;
+  /** Where the sim had the team when they took hold, tiles. */
+  readonly fromX: number;
+  readonly fromY: number;
   /** Where the team and the man are drawn: tiles, and the way his head points (three.js yaw). */
   x: number;
   y: number;
@@ -47,13 +50,12 @@ export interface TakeHold {
   rate: number;
 }
 
-/** One frame. `at` is where the sim has the team and the way it faces; `reached` that both medics are at his shoulders.
- *  False when it is over: the team is where the sim has it. */
-export function stepTakeHold(h: TakeHold, at: { x: number; y: number; yaw: number }, reached: boolean, dt: number): boolean {
+/** One frame. `at` is where the sim has the team and the way it faces. False when it is over: the team is where the sim has it. */
+export function stepTakeHold(h: TakeHold, at: { x: number; y: number; yaw: number }, dt: number): boolean {
   h.t += dt;
   if (h.phase === 'reach') {
-    if (reached || h.held > 0) h.held += dt;
-    if (h.held < HOLD_S && h.t < REACH_MAX_S) return true;
+    // They rise as the sim sets off, whatever the speed of the clock; one who is to drag him nowhere never does.
+    if (h.t < KNEEL_S + 0.05 && Math.hypot(at.x - h.fromX, at.y - h.fromY) < 0.002) return true;
     h.phase = 'pull';
     h.t = 0;
     return true;
@@ -64,9 +66,8 @@ export function stepTakeHold(h: TakeHold, at: { x: number; y: number; yaw: numbe
   const want = lag > 0.15 ? -Math.atan2(dy, dx) : at.yaw;
   const was = h.yaw;
   h.yaw = approachAngle(h.yaw, want, PIVOT_RAD_S * dt);
-  // He is pulled by the shoulders, so they go nowhere until his head points roughly that way.
-  const lead = Math.max(0, Math.cos(wrapAngle(want - h.yaw)));
-  const step = Math.min(lag, DRAG_TILES_S * Math.min(CATCH_UP.most, CATCH_UP.least + CATCH_UP.perTile * lag) * lead * dt);
+  const lead = Math.max(SWING_LEAD, Math.cos(wrapAngle(want - h.yaw)));
+  const step = Math.min(lag, DRAG_TILES_S * CATCH_UP * lead * dt);
   if (lag > 0) {
     h.x += (dx / lag) * step;
     h.y += (dy / lag) * step;

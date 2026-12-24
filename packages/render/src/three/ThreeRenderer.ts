@@ -11172,8 +11172,9 @@ export class ThreeRenderer implements Renderer {
         f.follower.vz = start === null ? vz : 0;
         f.yaw = start === null ? travelYaw : start.yaw;
       } else {
-        const go = f.taking ? 0 : 1;
-        stepFollower(f.follower, tx, tz, vx * go, vz * go, c.dt);
+        // The ground he makes for is his own when he takes hold of a man, and moves at his own pace, not the team's.
+        const own = f.taking && c.dt > 0 ? share / c.dt : 0;
+        stepFollower(f.follower, tx, tz, f.taking ? ex * own : vx, f.taking ? ez * own : vz, c.dt);
       }
       const fs = Math.hypot(f.follower.vx, f.follower.vz);
       const wantYaw = f.tendYaw ?? (fs > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : c.aimYaw);
@@ -11769,7 +11770,7 @@ export class ThreeRenderer implements Renderer {
     const squad = this.meshUnitEntities.get(medic)?.squad;
     if (!squad?.squad || this.meshUnitEntities.get(medic)?.actions.has(RESCUE_CLIPS.medicDrag) !== true) return;
     if (Math.hypot(this.prevX[medic] - x, this.prevY[medic] - y) > TAKE_HOLD_MAX_TILES) return;
-    this.takeHolds.set(medic, { medic, man, phase: 'reach', t: 0, held: 0, x, y, yaw, rate: 0 });
+    this.takeHolds.set(medic, { medic, man, phase: 'reach', t: 0, fromX: this.curX[medic], fromY: this.curY[medic], x, y, yaw, rate: 0 });
   }
 
   private takeHoldOf(man: number): TakeHold | undefined {
@@ -11787,11 +11788,6 @@ export class ThreeRenderer implements Renderer {
       const ours = st.alive[m] === 1 && st.alive[h.man] === 1 && st.medTarget[m] === h.man && (dragging || treating);
       let over = !ours || !squad;
       if (!over) {
-        const man = tendManAt(h.x, h.y, h.yaw);
-        const reached = squad!.figures.every((f) => {
-          const p = tendPlace(man, f.index % 2 === 0 ? 1 : -1);
-          return Math.hypot(p.x - f.follower.x, p.z - f.follower.z) <= REACHED_M;
-        });
         over = !stepTakeHold(
           h,
           {
@@ -11799,7 +11795,6 @@ export class ThreeRenderer implements Renderer {
             y: this.prevY[m] + (this.curY[m] - this.prevY[m]) * alpha,
             yaw: meshYawFromFacing(lerpFacingTurns(this.prevFacing[m], this.curFacing[m], alpha)),
           },
-          reached,
           dt
         );
       }

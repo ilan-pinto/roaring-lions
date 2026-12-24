@@ -18,7 +18,7 @@ export const TEND_NEAR_TILES = 0.5;
 export const WALK_UP_TILES = 2;
 /** How fast a man steps to his side, m/s: one who treats, and one who takes hold while the sim walks on. */
 export const TEND_STEP_M_S = 1.2;
-export const TAKE_STEP_M_S = 3.5;
+export const TAKE_STEP_M_S = 4.2;
 /** On his way to take hold a man faces where he goes, and turns to the casualty this near his place, metres. */
 export const TEND_TURN_M = 0.5;
 
