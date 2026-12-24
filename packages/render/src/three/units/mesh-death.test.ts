@@ -820,6 +820,20 @@ describe('stepMeshDeath', () => {
     expect(result).toBe('removed');
     expect(scene.children).not.toContain(entity.root);
   });
+
+  it('and that fade, with no topple before it, runs the mixer as it always did (a toppled body\'s does not: civilian-stays-down.test.ts)', async () => {
+    const entity = await buildEntity(['idle', 'fall']);
+    const scene = new THREE.Scene();
+    scene.add(entity.root);
+    const dying = beginMeshDeath(entity);
+    const env = makeEnv({ scene });
+    stepMeshDeath(dying, 1.1, env);
+    expect(dying.phase).toBe('fading');
+    expect(dying.topple).toBeNull();
+    const before = entity.mixer.time;
+    expect(stepMeshDeath(dying, 0.1, env)).toBe('fading');
+    expect(entity.mixer.time).toBeCloseTo(before + 0.1, 9);
+  });
 });
 
 // --- pushMeshWreck / updateMeshWrecks ---------------------------------------
