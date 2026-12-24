@@ -40,6 +40,10 @@ same way. Loading takes 0.35 to 0.55 s longer on that renderer. The legacy rende
 One fix with it: on the node renderer a wounded man had lost his brightness floor (blood was cut from the converted material, not the
 original), so he drew darker than on legacy. `bloodifyEntity` now cuts from the original.
 
+**Whichever of this stack and GH-3136 lands second** adds one line to `effectObjectsForGroundPhoto()` in `ThreeRenderer.ts`:
+`...(this.bloodSpatter === null ? [] : [this.bloodSpatter.mesh]),`. GH-3136's minimap photograph hides a hand-kept list of effects, and
+the blood drops in flight (`rl-blood-spatter`) are not on it. The pools are ground marks and stay in the photograph.
+
 Closes GH-3117
 
 **Risk class:** R2 render
