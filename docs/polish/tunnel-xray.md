@@ -1,6 +1,7 @@
 # Tunnels: the x-ray reveal (GH-471), built
 
-> **GH-3098 (the lead, 24 Dec 2026) replaced the look; the rules on this page stand.** The blue tube is gone. A found tunnel now
+> **GH-3098 (the lead, 24 Dec 2026) replaced the look; the rules on this page stand, except where they
+> describe the bore, its rim and the crouched figures (rules 1 and 3, "What changed", "Cost").** The blue tube is gone. A found tunnel now
 > shows ON the ground, "moving ground with red dots" (`docs/art/sheets/gh3098-tunnel/`; rounds 1 to 3 and the first build, a
 > corridor with pale edges, are the record of what was turned down).
 >
@@ -32,9 +33,9 @@ built.** The mock and its decision record are on draft #473, which this PR super
 
 ## The approved rules
 
-1. **The fighters inside.** One hostile silhouette per occupant (`state.tunnelIn`), so
+1. **The fighters inside.** One hostile mark per occupant (a red dot since GH-3098) (`state.tunnelIn`), so
    the count shown is the real one. The walk is invented: the sim keeps no position for
-   a buried unit, so each figure has a home on the route chosen by id and paces either
+   a buried unit, so each mark has a home on the route chosen by id and paces either
    side of it on the sim clock.
 2. **The whole route lights** while any `mark_tunnel` carrier of side 0 sees any tile of
    it (`markerSeesTile`, read at the trail's 5 Hz refresh).

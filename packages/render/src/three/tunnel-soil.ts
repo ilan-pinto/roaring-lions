@@ -16,6 +16,8 @@ import { hash01 } from './tunnel-xray-state';
 export const SOIL_HALF = 1.1;
 /** How far the dip runs on past the middle of each shaft, tiles. */
 export const SOIL_RUN = 0.75;
+/** The darkest the dip itself gets: the sky still lights a hollow (sun to sky is about 4 to 1), and shadows and fog come on top. */
+export const SOIL_DARKEST = 0.2;
 /** Toward the light the dip is shaded by: the side light's own quarter (`SUN_DIRECTION`), a little lower so a shallow dip reads. */
 const SUN = { x: -0.532, y: 0.66, z: 0.532 } as const;
 
@@ -167,7 +169,7 @@ export function bakeSoil(r: number, length: number, tangent: (s: number) => read
       const v = (0.3 * open + 0.7 * lit * sun) * (0.65 + 0.35 * open);
       // Nothing at the strip's own border, so it has no edge of its own.
       const edge = (1 - ramp(0.92, 1.05, Math.abs(uAt(j)))) * ramp(-0.7, -0.58, Math.min(sAt(i), length - sAt(i)));
-      light[at] = 1 + (Math.min(1.45, Math.max(0.06, v)) - 1) * edge;
+      light[at] = 1 + (Math.min(1.45, Math.max(SOIL_DARKEST, v)) - 1) * edge;
       crack[at] = edge > 0 ? crackIn(columns[i], uAt(j)) * edge : 0;
     }
   }

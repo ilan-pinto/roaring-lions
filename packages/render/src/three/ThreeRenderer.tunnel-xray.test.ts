@@ -175,7 +175,7 @@ describe('tunnel x-ray (GH-471)', () => {
     const sim = new Sim({ seed: 7, width: 16, height: 16, capacity: 8 });
     const settingOf = (o: Partial<RendererOptions>): unknown => (new ThreeRenderer(sim, { ...makeOpts(), ...o }) as unknown as { tunnelXray: { setting: unknown } }).tunnelXray.setting;
     expect(settingOf({})).toEqual({ light: 1, relief: 1.65, wet: false });
-    expect(settingOf({ timeOfDay: 'dusk', weather: 'rain' })).toEqual({ light: 0.4, relief: 2.1, wet: true });
+    expect(settingOf({ timeOfDay: 'dusk', weather: 'rain' })).toEqual({ light: 0.4, relief: 2.6, wet: true });
   });
 
   it('GH-3098: the camera\'s zoom sets how wide a pixel is on the ground', () => {

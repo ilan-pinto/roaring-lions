@@ -73,7 +73,7 @@ describe('G1: the reveal, the soil, the marks and the life, on numbers at litera
   });
 
   it('soil: a memory keeps 0.55 of the dip and half of each crack; the fade alone does not lift it, the sim dropping it does', () => {
-    expect(xraySoilOps(N, 64 / 255, 0, 1, 1, 1).rgb).toBeCloseTo(1 - 0.5 * 0.55, 12);
+    expect(xraySoilOps(N, 64 / 255, 0, 1, 1, 1).rgb).toBeCloseTo(1 - 0.5 * 0.7, 12);
     expect(xraySoilOps(N, 128 / 255, 1, 1, 1, 1).rgb).toBeCloseTo(1 - 0.78 * 0.5, 12);
     expect(xraySoilOps(N, 64 / 255, 0, 0.45, 0, 1).rgb).toBeCloseTo(0.5, 12);
     expect(xraySoilOps(N, 64 / 255, 0, 0.15, 0, 1).rgb).toBeCloseTo(0.75, 12);
@@ -189,7 +189,7 @@ describe('G1: the reveal, the soil, the marks and the life, on numbers at litera
     const text = (k: XrayStyle): string => meshes[k].legacy.fragmentShader;
     const pins: Record<XrayStyle, string[]> = {
       soil: [
-        'clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(vS - o))', 'shown < 0.003', '1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.45)',
+        'clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(vS - o))', 'shown < 0.003', '1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.3)',
         'dip * (1.0 - baked.g * 0.78 * (1.0 - mem * 0.5))', 'mix(1.0, clamp(cracked, 0.06, 1.45), shown)',
       ],
       marks: [

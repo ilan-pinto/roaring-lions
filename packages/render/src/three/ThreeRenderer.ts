@@ -6592,9 +6592,10 @@ export class ThreeRenderer implements Renderer {
     };
   }
 
-  /** GH-471: the route's geometry and soil, built when the route set or the elevation
-   *  grid it stands on changes -- both are load-time facts in practice, so
-   *  this runs once a mission. */
+  /** GH-471: the route's geometry and soil, built when the route set or the drawn
+   *  ground changes. The ground does in play: a fallen building or a swung gate makes a new elevation object
+   *  (`refreshSurface`), so this may run mid-battle, and `TunnelXray.build` then lays its meshes anew over the soil it
+   *  already baked. */
   private xrayEnsureBuilt(): void {
     const sim = this.sim;
     const elevation = this.retained.elevation;

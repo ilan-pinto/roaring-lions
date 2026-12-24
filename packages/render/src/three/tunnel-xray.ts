@@ -84,7 +84,7 @@ export type XrayColors = Record<keyof typeof XRAY_COLOR_KEYS, string>;
 /** How bright the unlit parts (shafts, spoil, pebbles) stand, by time of day. */
 export const XRAY_LIGHT = { dawn: 0.55, day: 1, dusk: 0.4 } as const;
 /** How much relief the dip is baked with: low light flattens it, so dusk asks for more. */
-export const XRAY_RELIEF = { dawn: 1.9, day: 1.65, dusk: 2.1 } as const;
+export const XRAY_RELIEF = { dawn: 1.9, day: 1.65, dusk: 2.6 } as const;
 
 /**
  * GH-943 P3 (T9): the per-fragment maths, written ONCE against `Ops<T>` for the node twin (`tunnel-xray.node.ts`), which gets it as a
@@ -120,7 +120,7 @@ export function xrayShownOps<T>(o: Ops<T>, st: T, revealed: T): T {
 /** The soil: what the ground is MULTIPLIED by. `light` is the baked light as the texture holds it (128 of 255 is no change), `crack` 0 to 1. */
 export function xraySoilOps<T>(o: Ops<T>, light: T, crack: T, st: T, mem: T, revealed: T): XrayOut<T> {
   const one = o.lit(1);
-  const dip = o.add(one, o.mul(o.sub(o.mul(light, o.lit(1.9921875)), one), o.sub(one, o.mul(mem, o.lit(0.45)))));
+  const dip = o.add(one, o.mul(o.sub(o.mul(light, o.lit(1.9921875)), one), o.sub(one, o.mul(mem, o.lit(0.3)))));
   const cracked = o.mul(dip, o.sub(one, o.mul(o.mul(crack, o.lit(0.78)), o.sub(one, o.mul(mem, o.lit(0.5))))));
   const shown = xrayShownOps(o, st, revealed);
   return { rgb: o.mix(one, o.clamp(cracked, 0.06, 1.45), shown), a: one, keep: o.step(o.lit(0.003), shown) };
@@ -296,6 +296,9 @@ export class TunnelXray {
   private routes: RouteGeom[] = [];
   /** Per route end: the marks' vertices that are its shaft and spoil. */
   private endVerts: (readonly [number, number])[] = [];
+  /** The routes the soil's texture was baked for, and where each lies in it. */
+  private bakedFor = '';
+  private soilRows: SoilRow[] = [];
   private groundY: (x: number, y: number) => number = () => 0;
   private readonly beamFrom = new THREE.Vector3();
   private readonly beamTo = new THREE.Vector3();
@@ -379,7 +382,7 @@ export class TunnelXray {
           vec2 baked = texture2D(uMap, vMap).rg;
           float shown = clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(vS - o));
           if (shown < 0.003) discard;
-          float dip = 1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.45);
+          float dip = 1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.3);
           float cracked = dip * (1.0 - baked.g * 0.78 * (1.0 - mem * 0.5));
           gl_FragColor = vec4(vec3(mix(1.0, clamp(cracked, 0.06, 1.45), shown)), 1.0);
         }`,
@@ -536,7 +539,10 @@ export class TunnelXray {
     return this.routes.length;
   }
 
-  /** Route geometry and soil are load-time data: made once per route set. */
+  /**
+   * The route set over the ground as it now lies. The caller asks again whenever the drawn surface changes -- a building falls, a
+   * gate opens -- so the soil's texture, which reads only the routes, is baked once for them and only the meshes are laid anew.
+   */
   build(routes: readonly XrayRoute[], groundY: (x: number, y: number) => number): void {
     this.disposeRouteMeshes();
     this.groundY = groundY;
@@ -567,7 +573,12 @@ export class TunnelXray {
       }
       this.routes.push({ xy, tangents, length: route.length });
     }
-    const rows = this.bakeTexture();
+    const key = JSON.stringify(used);
+    if (key !== this.bakedFor) {
+      this.soilRows = this.bakeTexture();
+      this.bakedFor = key;
+    }
+    const rows = this.soilRows;
     const soils = this.routes.map((rt, r) => stripGeometry(rt, r, groundY, rows[r]));
     const marks: THREE.BufferGeometry[] = this.routes.map((rt, r) => sweepGeometry(rt, r, groundY));
     let at = marks.reduce((sum, g) => sum + g.getAttribute('position').count, 0);
@@ -897,6 +908,9 @@ function sweepGeometry(rt: RouteGeom, r: number, groundY: (x: number, y: number)
   return markAttrs(g, 0, p, 1, 0);
 }
 
+/** One clod of spoil, a unit across: every clod in every heap is this, turned and sized. */
+const CLOD = new THREE.DodecahedronGeometry(1, 0).getAttribute('position');
+
 /**
  * One end of a route: the shaft's square on the ground, and beside it a heap of the earth that came out of it. The clods are drawn
  * without writing depth, so they are laid down farthest first -- once, because the camera only ever looks from one side.
@@ -935,13 +949,15 @@ function endGeometry(rt: RouteGeom, r: number, end: 0 | 1, groundY: (x: number, 
   }).sort((a, b) => a.x * TO_CAM.x + a.y * TO_CAM.y + a.z * TO_CAM.z - (b.x * TO_CAM.x + b.y * TO_CAM.y + b.z * TO_CAM.z));
   const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const nor = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const turned = new THREE.Matrix4();
+  const tilt = new THREE.Euler();
   for (const c of clods) {
-    const g = new THREE.DodecahedronGeometry(c.size, 0);
-    g.rotateX(c.i).rotateY(c.i * 2.1).rotateZ(c.i * 0.7);
-    const q = g.getAttribute('position');
-    for (let t = 0; t < q.count; t += 3) {
-      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(q, t + k);
-      nor.crossVectors(v[1].clone().sub(v[0]), v[2].clone().sub(v[0])).normalize();
+    turned.makeRotationFromEuler(tilt.set(c.i, c.i * 2.1, c.i * 0.7)).scale(nor.setScalar(c.size));
+    for (let t = 0; t < CLOD.count; t += 3) {
+      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(CLOD, t + k).applyMatrix4(turned);
+      nor.crossVectors(ab.subVectors(v[1], v[0]), ac.subVectors(v[2], v[0])).normalize();
       if (nor.dot(TO_CAM) <= 0) continue;
       // The side light (`SUN_DIRECTION`) and the sky.
       const light = 0.3 + 0.75 * Math.max(0, nor.x * -0.406 + nor.y * 0.819 + nor.z * 0.406);
@@ -951,7 +967,6 @@ function endGeometry(rt: RouteGeom, r: number, end: 0 | 1, groundY: (x: number, 
         kind.push(2);
       }
     }
-    g.dispose();
   }
   const n = pos.length / 3;
   const g = new THREE.BufferGeometry();

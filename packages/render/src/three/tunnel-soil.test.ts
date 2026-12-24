@@ -74,7 +74,7 @@ describe('the soil over a tunnel (GH-3098)', () => {
     expect(mean(dusk)).toBeLessThan(mean(day));
     expect(Array.from(bakeSoil(1, L, along, 1.65, PER).light)).not.toEqual(Array.from(day.light));
     for (const v of day.light) {
-      expect(v).toBeGreaterThanOrEqual(0.05);
+      expect(v).toBeGreaterThanOrEqual(0.2);
       expect(v).toBeLessThan(1.46);
     }
   });

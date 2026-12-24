@@ -263,6 +263,22 @@ describe('TunnelXray', () => {
     x.dispose();
   });
 
+  it('the ground changing under the same routes lays the meshes anew and does not bake again', () => {
+    const x = new TunnelXray(COLORS);
+    const tex = (): THREE.DataTexture => (meshNamed(x, 'rl-xray-soil').material as THREE.ShaderMaterial).uniforms.uMap.value;
+    x.build([straight(0, 0, 10)], () => 0);
+    const { version } = tex();
+    const map = Array.from(meshNamed(x, 'rl-xray-soil').geometry.getAttribute('aMap').array);
+    x.build([straight(0, 0, 10)], () => 2);
+    expect(tex().version).toBe(version);
+    expect(meshNamed(x, 'rl-xray-soil').geometry.getAttribute('position').getY(0)).toBeCloseTo(2.03, 5);
+    expect(Array.from(meshNamed(x, 'rl-xray-soil').geometry.getAttribute('aMap').array)).toEqual(map);
+    // Other routes, even as many and as long, are other soil.
+    x.build([straight(0, 3, 10)], () => 2);
+    expect(tex().version).toBeGreaterThan(version);
+    x.dispose();
+  });
+
   it('the debug layer hides all of it, and it stays hidden across a frame', () => {
     const x = new TunnelXray(COLORS);
     x.build([straight(0, 0, 10)], () => 0);
