@@ -3,20 +3,20 @@
 // ragdoll, and three's real WebGLRenderer on `fake-gl.ts`, so the callback that frees the arrays is three's own.
 // Each test names the line that turns it red.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { attributeBytes, isReleased } from '../array-release';
-import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from '../fake-gl';
+import { FakeWebGL2RenderingContext, makeFakeGl } from '../fake-gl';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import { buildFigures } from '../physics/ragdoll-rig';
 import { applyMeshClip } from './mesh-clip';
 import { TOPPLE_SECONDS, beginMeshDeath, stepMeshDeath, type MeshDeathEnv } from './mesh-death';
+import { backingsOf as attributesOf, drawOnce, fakeRenderer as renderer, shippedFigures } from './held-figure.test-support';
 import { holdMeshTemplateOnGpu, isHeldGeometry, rebuildHeldOnContextRestore } from './mesh-geometry-hold';
 import { parseGlbHeadless } from './headless-gltf';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from './mesh-unit';
-import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { attachMeshSilhouette, createMeshSilhouetteMaterial, isSilhouette } from './silhouette';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -24,33 +24,6 @@ const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 async function template(team: string): Promise<MeshUnitTemplate> {
   return buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${team}.glb`)), 'kdf', `${team}.glb`);
 }
-
-function renderer(): THREE.WebGLRenderer {
-  (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
-  const { gl } = makeFakeGl();
-  return new THREE.WebGLRenderer({ canvas: fakeCanvas(640, 480), context: gl });
-}
-
-/** Draws `root` once, which is the first upload of every attribute of every mesh under it. */
-function drawOnce(r: THREE.WebGLRenderer, root: THREE.Object3D): void {
-  const scene = new THREE.Scene();
-  scene.add(root);
-  const cam = new THREE.PerspectiveCamera(40, 4 / 3, 0.01, 100);
-  cam.position.set(0, 0.2, 3);
-  cam.lookAt(0, 0.1, 0);
-  r.render(scene, cam);
-  scene.remove(root);
-}
-
-/** What holds the arrays of `g`: each plain attribute, each interleaved buffer once, the index. */
-const attributesOf = (g: THREE.BufferGeometry): (THREE.BufferAttribute | THREE.InterleavedBuffer)[] => {
-  const out = new Set<THREE.BufferAttribute | THREE.InterleavedBuffer>();
-  for (const a of Object.values(g.attributes)) {
-    out.add((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute));
-  }
-  if (g.index) out.add(g.index);
-  return [...out];
-};
 
 const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
   const out: THREE.Mesh[] = [];
@@ -237,14 +210,6 @@ describe('a ragdoll still fits its capsules', () => {
 });
 
 /** Every shipped rigged figure file: the teams at the top of `art/meshes/` and the civilians' four, as the renderer loads them. */
-function shippedFigures(): { id: string; file: string; faction: 'kdf' | 'civilian'; textured: boolean }[] {
-  const glbs = (dir: string): string[] => readdirSync(`${REPO}art/meshes/${dir}`, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.glb')).map((e) => e.name.slice(0, -4)).sort();
-  return [
-    ...glbs('').map((id) => ({ id, file: `${REPO}art/meshes/${id}.glb`, faction: 'kdf' as const, textured: TEXTURED_INFANTRY_TYPES.has(id) })),
-    ...glbs('civilians').map((id) => ({ id: `civilians/${id}`, file: `${REPO}art/meshes/civilians/${id}.glb`, faction: 'civilian' as const, textured: TEXTURED_INFANTRY_TYPES.has('civilians') })),
-  ];
-}
-
 describe('a spawn after the first upload, on every shipped rigged figure file', () => {
   it('finds the figure files at all: a bad glob would make every case below vacuous', () => {
     const ids = shippedFigures().map((f) => f.id);
