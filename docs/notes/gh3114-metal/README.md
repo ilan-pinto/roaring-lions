@@ -47,29 +47,35 @@ The last row shows that the check can fail. `walls.jpg`, `cliff.jpg`.
 
 ## 4. Cost: new renderer, dev against this branch
 
-Milliseconds a frame, median / 95th percentile. The GPU is kept fully loaded (5120x3200, six frames submitted, then wait for the GPU), so
-these are for comparing, not the game's frame time.
+**Corrected 24 Dec, afternoon.** The first version of this table was wrong: it drew six frames in one go and divided by six, but the new
+renderer draws the scene only once per animation frame (counted: 21 render passes for the first of the six, 1 for each of the others). Its
+"milliseconds a frame" were not that. Everything below was measured again with one real frame per animation frame, and the script stops if
+any frame makes a different number of passes.
+
+Milliseconds between two frames finishing on the GPU, mean / 95th percentile. The canvas is 6400x4000, so that the GPU and not the screen
+refresh is the limit: these are for comparing, not the game's frame time.
 
 | View | Quality | dev | this branch | Change |
 |---|---|---|---|---|
-| **Mixed ground, `deir_amun_2` (decides)** | high | 6.57 / 6.87 | **5.98 / 6.30** | **-0.58 (-9%)** |
-| | medium | 4.83 / 5.00 | **4.27 / 4.47** | **-0.57 (-12%)** |
-| Sand, `beit_sahwan_outskirts` | high | 6.28 / 6.48 | 5.72 / 5.83 | -0.57 (-9%) |
-| | medium | 4.33 / 4.65 | 3.82 / 4.17 | -0.52 (-12%) |
-| Green, `wadi_halam_basin` | high | 7.88 / 8.12 | 7.45 / 7.70 | -0.43 (-5%) |
-| | medium | 5.27 / 5.57 | 4.85 / 5.07 | -0.42 (-8%) |
-| Green, at a soil patch | high | 7.82 / 8.17 | 7.13 / 7.52 | -0.68 (-9%) |
-| | medium | 5.50 / 5.83 | 4.80 / 5.08 | -0.70 (-13%) |
+| **Mixed ground, `deir_amun_2` (decides)** | high | 42.7 / 43.8 | **38.0 / 39.2** | **-4.6 (-11%)** |
+| | medium | 27.3 / 28.9 | **23.2 / 37.5** | **-4.1 (-15%)** |
+| Sand, `beit_sahwan_outskirts` | high | 38.3 / 39.2 | 34.3 / 35.3 | -4.0 (-10%) |
+| | medium | 26.6 / 43.2 | 22.9 / 42.1 | -3.6 (-14%) |
+| Green, `wadi_halam_basin` | high | 41.0 / 42.3 | 37.6 / 39.1 | -3.4 (-8%) |
+| | medium | 26.6 / 40.4 | 24.8 / 28.3 | -1.7 (-7%) |
+| Green, at a soil patch | high | 49.5 / 53.9 | 43.8 / 48.0 | -5.7 (-12%) |
+| | medium | 35.1 / 36.8 | 29.6 / 45.7 | -5.4 (-15%) |
 
-- 200 readings per arm and row, both page orders, blocks interleaved A B B A. All 20 page pairs point the same way.
-- Control: this branch against itself on the deciding view, 5.53 against 5.53 and 5.47 against 5.47 ms.
-- CPU time per frame did not change (about 1 ms in both).
+- 200 frames per arm and row in blocks of 25, order A B B A twice, both page orders. All 16 page pairs point the same way.
+- Control, this branch against itself on the deciding view: 38.8 against 38.8 (high), 24.2 against 24.2 (medium).
+- The GPU clock was read beside the frames and stayed at about 1380 MHz in every block of the table. A page pair takes 6 to 12 s. The first
+  medium run of the deciding view had blocks where the clock fell to 1196 MHz; it was dropped and repeated (it read 32.2 against 26.8).
+- At medium the 95th percentile says little: frames land on screen refreshes, so single ones wait for the next.
 - `cost-views.jpg` shows the views. The sand view is mostly, not only, open sand: two buildings and a soil patch are in it.
 
-At normal size (2880x1800, one frame per screen refresh, frame start to GPU idle) the deciding view at high gave 12.6 to 13.2 ms on dev and
-11.3 to 12.5 here, better in all four page pairs. **At medium this way of measuring does not work:** the GPU lowers its clock under light load
-and whole pages jump between about 9 and 13 ms in either arm (one pair read 9.3 on dev and 13.2 here, the other three were within 0.7). The loaded
-reading above is the one to trust for medium.
+At normal size (2880x1800, one frame per screen refresh, frame start to GPU idle) the deciding view at high gave 13.0 to 13.3 ms on dev and
+11.6 to 12.7 here (block medians, two page pairs), better in every block. **At medium this way of measuring does not work:** the GPU changes
+its clock and whole blocks jump between about 8 and 14 ms.
 
 **Texture memory** (every live GPU texture counted): arid +10.7 MiB (two more 1024 images, soil and mottle), green +5.3 MiB (soil).
 Nothing else changed. dev already downloaded both images without drawing them, so there is no extra download.
@@ -84,7 +90,7 @@ Nothing else changed. dev already downloaded both images without drawing them, s
 - **The WebGL2 fallback is about 5% darker at zoom 1** (mean brightness 104.4 against 110.2 for the old renderer, the same place; dev 105.3).
   At zoom 5 it agrees. The cause was not looked for.
 - On the green map at high, frames became almost three times slower late in one kind of timing run, in both arms alike (about 17 to 46 ms).
-  No heat or power warning was recorded and the loaded runs did not show it. Not explained.
+  It is the GPU lowering its clock in a timing loop that waits after every frame. See GH-3155.
 
 ## Conditions and limits
 
@@ -92,7 +98,6 @@ MacBook M3 Pro on mains power, headless Chromium through Playwright, WebGPU on M
 Pictures: 1280x720 at DPR 1, high, day, tick 210, sim frozen from boot, HUD, fog and overlays hidden, music off. Cost: DPR 2, tick 210, one
 browser with both pages open. Dev server builds, not a release build.
 
-- Load on the machine: 4 to 8 in the runs quoted for `deir_amun_2` (up to 9 in the control). The first round was taken at 4 to 19 while other work ran; the sand and
-  green rows come from it. Its `deir_amun_2` rows (-8% and -11%) agree with the quiet repeat.
+- Load on the machine during the corrected cost runs: 4 to 9 (other work ran beside them, no other browser and no Blender).
 - One Mac only. No other GPU was read.
-- `zz-ground.ts.txt` and `zz-cost.ts.txt` are the scripts, scratch quality; they run from `tools/src/perf/`.
+- `zz-ground.ts.txt` and `zz-cost.ts.txt` (the corrected one) are the scripts, scratch quality; they run from `tools/src/perf/`.
