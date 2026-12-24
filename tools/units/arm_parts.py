@@ -31,30 +31,30 @@ TEXELS_PER_M = 450.0         # the figure's sleeve islands run 375 to 540
 
 #: Per figure: stature and elbow radius (m), and the two sleeves' rings. A ring is
 #: (y mm, half-width x, half-depth z, z offset, crease at the inner elbow, crease under the arm, slant mm);
-#: `y` of None is counted back from the elbow (see `_at`). Girths: the present sleeve's, measured.
+#: `y` of None is counted back from the elbow (see `_at`). Girths: a clothed man's (upper arm 335 mm, forearm 280 at the elbow to 200 at the cuff).
 SHAPES = {
     "sarim_rifles": {
         "stature": 1.690,
-        "elbow_r": 0.042,
+        "elbow_r": 0.047,
         "upper": [
             (-95, 29, 28, -45, 0.0, 0.0, 0),        # buried under the strap
             (-55, 47, 45, -28, 0.0, 0.0, 0),
             (0, 58, 57, -8, 0.0, 0.0, 0),           # the shoulder
-            (55, 55, 54, -3, 0.0, -0.16, 6),        # under the arm: a pinch,
-            (88, 54, 55, 0, 0.0, 0.15, -5),         # and the fold that hangs below it
-            (155, 51, 50, 0, 0.0, 0.0, 3),          # mid upper arm
-            ("e-52", 45, 45, 0, -0.24, 0.0, 9),     # the inner elbow's crease,
-            ("e-28", 47, 47, 0, 0.22, 0.04, -8),    # the bunched cloth,
-            ("e", 42, 42, 0, 0.0, 0.0, 0),          # round at the pivot
+            (55, 56, 55, -3, 0.0, -0.14, 6),        # under the arm: a pinch,
+            (88, 56, 57, 0, 0.0, 0.13, -5),         # and the fold that hangs below it
+            (155, 54.5, 54.5, 0, 0.0, 0.0, 3),      # mid upper arm, 335 round
+            ("e-52", 50, 50, 0, -0.11, 0.0, 9),     # the inner elbow's crease,
+            ("e-28", 49, 49, 0, 0.09, 0.02, -8),    # the bunched cloth,
+            ("e", 47, 47, 0, 0.0, 0.0, 0),          # round at the pivot
         ],
         "forearm": [
-            ("e", 41, 41, 0, 0.0, 0.0, 0),
-            (27, 40.5, 40.5, 0, 0.17, 0.0, 8),
-            (52, 36.5, 36.5, 0, -0.18, 0.0, -6),
-            (135, 33, 31.5, 0, 0.0, 0.0, 3),        # mid forearm
-            (205, 29.5, 25, 0, 0.0, 0.0, -2),
-            (238, 30.5, 22.5, 0, 0.0, 0.0, 0),      # the wrist
-            (261, 33, 24, 0, 0.0, 0.0, 0),          # the hem, over the glove
+            ("e", 46, 46, 0, 0.0, 0.0, 0),
+            (27, 46, 45.5, 0, 0.07, 0.0, 8),        # thickest, just below the elbow: 280 round
+            (52, 44, 43, 0, -0.09, 0.0, -6),
+            (135, 39, 36.5, 0, 0.0, 0.0, 3),        # mid forearm
+            (215, 35, 31, 0, 0.0, 0.0, 0),          # the cuff's fade starts here
+            (238, 34, 30, 0, 0.0, 0.0, 0),          # the wrist
+            (261, 35, 29, 0, 0.0, 0.0, 0),          # the hem, over the glove, 200 round
         ],
     },
 }
@@ -217,7 +217,7 @@ def forearm(figure, overlap=None):
     specs = [(0 if s[0] == "e" else s[0], *s[1:]) for s in d["forearm"]]
     rings = [_ring(s, L) for s in specs]
     creases = [s[4] + s[5] for s in specs]
-    y0, y1 = 0.205, _at(specs[-1][0], L)          # the fade runs from here to the hem
+    y0, y1 = 0.215, _at(specs[-1][0], L)          # the fade runs from here to the hem
     # the hem's end is turned in: the pole sits inside the mouth, behind the glove
     return _sleeve(figure, [cap] + rings, [0.0] + creases, ((0.0, -r * o, 0.0), (0.0, L - 0.008, 0.0)), "forearm", cuff_from=(y0, y1))
 
