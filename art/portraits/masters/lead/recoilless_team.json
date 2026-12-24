@@ -2,7 +2,7 @@
   "unit": "recoilless_team",
   "variant": "lead",
   "source": "assets/meshes/recoilless_team.glb",
-  "source_sha256": "ef76f59ad4ff995f67ff0f54d609973c8b304f3dd23189974d32fc67e0668c8b",
+  "source_sha256": "3912ffb248fe9c20a20f09096e5fb05d9e761ce220c563a5ce624cc58d7a24f8",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,13 +11,13 @@
     0.88
   ],
   "ndc_box": [
-    0.2054,
-    0.7946,
+    0.2055,
+    0.7945,
     0.06,
     0.94
   ],
   "materials": {
-    "baked": 6,
+    "baked": 7,
     "flat": 0
   },
   "lead_figure": "rcl_fire"
