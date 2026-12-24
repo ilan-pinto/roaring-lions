@@ -259,6 +259,8 @@ describe('surrender: the weapon is laid, not thrown', () => {
 
   // Two speeds: the weapon's CENTRE (thrown, or laid) and its FASTEST POINT (a rifle swung round as
   // it goes down moves its muzzle faster than its middle, and a swung muzzle reads as flung too).
+  // Watched red on the fastest point alone: a spin about the weapon's own centre while it goes down
+  // (`weaponAt`, 1.1 rad sin(pi u) about the vertical) leaves the centre at 0.99 and reads 2.24.
   it('its centre never faster than 1.0 m/s, and its fastest point never faster than 2.0 m/s', () => {
     let worst = 0;
     let tip = 0;
