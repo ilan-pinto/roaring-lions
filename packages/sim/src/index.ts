@@ -54,7 +54,9 @@ export {
   MED_DRAGGING,
   DRAG_RADIUS_TILES,
   DRAG_COVER_MIN,
+  DRAG_HOLD_REACH_SQ,
   DRAG_MAX_TICKS,
+  DRAG_WALK_UP_TICKS,
 } from './tuning';
 export type { StructureType, StructureGate } from './structures';
 // GH-707: the one reading of a down wounded's bleed clock (ring arc and card countdown both call it).

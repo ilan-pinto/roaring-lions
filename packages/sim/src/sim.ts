@@ -238,7 +238,9 @@ import {
   MED_DRAGGING,
   DRAG_RADIUS_TILES,
   DRAG_COVER_MIN,
+  DRAG_HOLD_REACH_SQ,
   DRAG_MAX_TICKS,
+  DRAG_WALK_UP_TICKS,
   TEND_QUIET_TICKS,
   TEND_PICK_EVERY,
   TEND_STAND_SQ,
@@ -11495,7 +11497,7 @@ export class Sim {
    * MED_CARRYING / MED_DELIVERING (`medicDeliver`): to the nearest place that takes a wounded
    * (`deliveryTarget`); none, he holds where he is, still carrying.
    *
-   * GH-3158: a DOWN man he has just reached and who lies in view of the enemy is first taken aboard and pulled
+   * GH-3158: a DOWN man he has just reached and who lies in view of the enemy he first walks right up to, takes aboard and pulls
    * (MED_DRAGGING, `medicDrag`) to `dragTile`, at the team's drag speed, then put down and treated. A man aboard does
    * not bleed. A pinned medic does not drag, and lets go of a drag.
    *
@@ -11691,19 +11693,25 @@ export class Sim {
       this.medicGoTo(m, this.posX[w], this.posY[w]);
       return;
     }
+    // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED), so a drag that has ended, which leaves
+    // him MED_TREATING, does not ask again. A medic who means to drag walks right up before he takes hold.
+    let pull = -1;
+    if (this.woundState[w] === WOUND_DOWN && this.medState[m] === MED_TO_WOUNDED && this.pinned[m] === 0 && this.canSeat(m, w)) {
+      pull = this.dragTile(m, w);
+      if (pull >= 0 && d > DRAG_HOLD_REACH_SQ && this.canWalkUp(m, w)) {
+        this.medTimer[m]++;
+        this.medicGoTo(m, this.posX[w], this.posY[w]);
+        return;
+      }
+    }
     // In reach: he stops where he is and works.
     this.moving[m] = 0;
     this.fieldRef[m] = -1;
     if (!this.fmOnCall(m)) this.wpCount[m] = 0;
     if (this.woundState[w] === WOUND_DOWN) {
-      // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED), so a drag that has ended, which
-      // leaves him MED_TREATING, does not ask again.
-      if (this.medState[m] === MED_TO_WOUNDED && this.pinned[m] === 0 && this.canSeat(m, w)) {
-        const t = this.dragTile(m, w);
-        if (t >= 0) {
-          this.startDrag(m, w, t);
-          return;
-        }
+      if (pull >= 0) {
+        this.startDrag(m, w, pull);
+        return;
       }
       if (this.medState[m] !== MED_TREATING) {
         this.medState[m] = MED_TREATING;
@@ -11727,10 +11735,17 @@ export class Sim {
     this.medicIdle(m); // treat-only (no seat), or his seats are full: done with him
   }
 
+  /** GH-3158: may medic `m` go nearer than the treat reach to wounded `w`? Not to a man on a tile he cannot stand on
+   *  (one who fell inside a building), and not for longer than DRAG_WALK_UP_TICKS. */
+  private canWalkUp(m: number, w: number): boolean {
+    if (this.medTimer[m] >= DRAG_WALK_UP_TICKS) return false;
+    return this.maskFor(this.domainOf(m))[(this.posY[w] >> 16) * this.width + (this.posX[w] >> 16)] === 0;
+  }
+
   /** GH-3158: where medic `m` should pull wounded `w` before treating him: the tile index of the nearest open tile within
    *  DRAG_RADIUS_TILES that no identified enemy can see, else of the nearest with DRAG_COVER_MIN cover; -1 to treat him
    *  where he lies (his own tile already passes, or nothing does). Nearest first by squared tile distance, ties in scan
-   *  order. Run once a casualty, never per tick. */
+   *  order. Asked each tick of the walk up (at most DRAG_WALK_UP_TICKS of them). */
   private dragTile(m: number, w: number): number {
     const side = this.side[m];
     const mask = this.maskFor(this.domainOf(m));

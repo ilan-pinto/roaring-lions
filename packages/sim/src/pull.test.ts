@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { DRAG_MAX_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
+import { DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
 
 // GH-3158: a medic pulls a fallen man out of the fire before treating him. Every type is test-only.
 // Nobody on side 0 has any sight, so what side 0 has identified is exactly what `known` writes.
@@ -63,6 +63,7 @@ interface Setup {
   gun?: UnitTypeJson;
   known?: boolean;
   medicAt?: readonly [number, number];
+  medic?: UnitTypeJson;
   shape?: (sim: Sim) => void;
 }
 
@@ -86,7 +87,7 @@ function scene(o: Setup = {}): Scene {
   const man = sim.entityCount;
   (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), enemy);
   const [mx, my] = o.medicAt ?? [5.5, 5.5];
-  const medic = put(MEDIC, 0, mx, my);
+  const medic = put(o.medic ?? MEDIC, 0, mx, my);
   const contact = (sim as unknown as { contact: Int32Array }).contact;
   const run = (n: number, before?: () => void): number[] => {
     const states: number[] = [];
@@ -113,6 +114,22 @@ function throughDrag(s: Scene, before?: () => void): number {
   }
   return n;
 }
+/** How far the man is from the medic, in tiles. */
+const gap = (s: Scene): number =>
+  Math.hypot((s.sim.state.posX[s.man] - s.sim.state.posX[s.medic]) / 65536, (s.sim.state.posY[s.man] - s.sim.state.posY[s.medic]) / 65536);
+/** Runs until he takes hold (or treats): the gap on the tick before, and the ticks spent inside the 2-tile reach first. */
+function takeHold(s: Scene): { gap: number; walked: number; state: number } {
+  let before = gap(s);
+  let walked = 0;
+  for (let k = 0; k < 900; k++) {
+    const [st] = s.run(1);
+    if (st === MED_DRAGGING || st === MED_TREATING) return { gap: before, walked, state: st };
+    before = gap(s);
+    if (before <= 2) walked++;
+  }
+  throw new Error('he never took hold');
+}
+
 /** Runs until the man is stabilised; true if the medic was ever dragging. */
 function dragged(s: Scene, ticks = 900): boolean {
   let saw = false;
@@ -124,11 +141,11 @@ function dragged(s: Scene, ticks = 900): boolean {
 describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
   it('drags him to the nearest tile out of the enemy`s reach, at the drag speed, without him bleeding, then treats him there', () => {
     const s = scene();
-    let k = 0;
-    while (s.run(1)[0] !== MED_DRAGGING && k++ < 200);
-    // He takes hold from up to the 2 tiles he works at, not beside the man.
-    const [mx] = [s.sim.state.posX[s.medic] / 65536];
-    expect(9.5 - mx).toBeGreaterThan(1.5);
+    // He walks right up first (the lead: "Yes, walk up"): beside the man, not from the 2 tiles he treats at.
+    const h = takeHold(s);
+    expect(h.state).toBe(MED_DRAGGING);
+    expect(h.gap).toBeLessThan(0.4); // the 0.35 reach, and a step of his own
+    expect(h.walked).toBeGreaterThan(20);
     expect(aboard(s.sim, s.man)).toBe(s.medic);
     const bleed = s.sim.state.bleedTicks[s.man];
     expect(s.sim.state.speedMul[s.medic]).toBe(32768); // 0.5, though two men CARRY at 0.75
@@ -142,6 +159,29 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect([s.sim.state.posX[s.man], s.sim.state.posY[s.man]]).toEqual([s.sim.state.posX[s.medic], s.sim.state.posY[s.medic]]);
     expect(dragged(s)).toBe(false); // one drag, then 6 s of treatment
     expect(s.sim.state.speedMul[s.medic]).toBe(49152); // picked up on the stretcher: the carry speed again
+  });
+
+  it('a man he cannot stand beside (on a blocked tile) is taken from the treat reach, at once', () => {
+    const s = scene({ gun: gunner(30), shape: (sim) => sim.setBlocked(9, 5, true) });
+    const h = takeHold(s);
+    expect(h.state).toBe(MED_DRAGGING);
+    expect(h.gap).toBeGreaterThan(1);
+    expect(h.walked).toBeLessThan(3);
+  });
+
+  it('walks up for 5 s at most, then takes hold from where he is', () => {
+    const slow: UnitTypeJson = { ...MEDIC, id: 'pl_slow', mobility: { speed_tiles_s: 0.2 } };
+    const h = takeHold(scene({ medic: slow, medicAt: [7.6, 5.5] }));
+    expect(h.state).toBe(MED_DRAGGING);
+    expect(h.walked).toBeGreaterThanOrEqual(DRAG_WALK_UP_TICKS);
+    expect(h.walked).toBeLessThanOrEqual(DRAG_WALK_UP_TICKS + 2);
+    expect(h.gap).toBeGreaterThan(0.5);
+  });
+
+  it('a man he does not mean to drag he still treats from the 2 tiles', () => {
+    const h = takeHold(scene({ known: false }));
+    expect(h.state).toBe(MED_TREATING);
+    expect(h.gap).toBeGreaterThan(1.5);
   });
 
   it('ends at the tile`s centre, out of reach, even when he comes from the enemy`s side', () => {

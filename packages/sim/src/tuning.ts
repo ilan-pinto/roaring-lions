@@ -664,6 +664,12 @@ export const DRAG_COVER_MIN = 2;
 /** A drag that has not arrived after this many ticks (20 s) ends where it is. The radius is 8.4 s at 0.475 tiles/s; this
  *  allows a long way round, and an unreachable tile cannot hold the medic for ever. */
 export const DRAG_MAX_TICKS = 400;
+/** GH-3158 (the lead, 24 Dec 2026, "Yes, walk up"): a medic who means to drag takes hold only this close to the man,
+ *  not at the 2-tile treat reach. Squared tiles, Q16.16: 0.35 tile, about 1 m. */
+export const DRAG_HOLD_REACH_SQ = 8028;
+/** ... and he walks up for no longer than this (5 s; the 2 tiles take about 2 s), then takes hold from where he is, so
+ *  a man he cannot get beside is never left. */
+export const DRAG_WALK_UP_TICKS = 100;
 /** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
 export const TEND_QUIET_TICKS = 60;
 /** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */
