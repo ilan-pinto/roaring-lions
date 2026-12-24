@@ -754,7 +754,9 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   about the man's right hand (`hipJoint`, `RagdollBodySpec.ball`). It was 57 each way about the world's axes, and 19 thighs in 100 lay over 20 degrees behind him; now 3.
   - **Count a wide stop from the MIDDLE of its range.** Rapier reads a ball joint's angle about an axis off the turn's quaternion, which mixes the axes once one is
     large: counted from the handoff pose the stop leaked and the leg shook.
-  - **Out, in and twist stay at 57.** The study's 38, 30 and 33 left no fewer thighs behind him and more men shaking.
+  - **Known limit: out, in and twist stay at 57.** The study's 38, 30 and 33 cut the thighs crossed over 35 degrees inwards from 4,280 to 1,294 in 3,792 deaths,
+    but more men shook (7 -> 13), more legs stayed propped up (71 -> 125) and more were moving at the 4 s limit (808 -> 985). About 45 inwards is untried.
+  - Known limit: a man can fold far over a straight leg, mostly by blast; hamstrings stop a real one at 40 to 85 degrees, and a hip's and a knee's stops do not know of each other.
   - **At rest a turn is damped six times as much as a slide** (`REST_TURN_DAMPING`): a leg against its hip's stop trembles by turning.
   - Over 11,376 bullet deaths (50,976 thighs): over 20 degrees behind 9,421 -> 1,684, sitting up 70 -> 57 men, still shaking 36 -> 26 deaths, at the 4 s limit 2,908 -> 2,482.
   - Known limit: a leg out to one side can still lie further behind him, for the stop is on one axis.

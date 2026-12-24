@@ -84,7 +84,8 @@ const KNEE_FOLDS_RAD = (138 * Math.PI) / 180;
 const ELBOW_FOLDS_RAD = (145 * Math.PI) / 180;
 /**
  * A hip: 9.5 degrees back from a leg hanging straight down, and 120 forward. The means of 105 men of 30 to 40 (Roaas and Andersson 1982; GH-3169).
- * Out, in and about itself it keeps every ball joint's 57 degrees: the real 38, 30 and 33 made no fewer thighs lie behind a man, and left more shaking.
+ * Out, in and about itself it keeps every ball joint's 57 degrees, which is too much: the real 38, 30 and 33 cross far fewer legs, but left more men shaking and more legs
+ * propped up (`docs/agent-notes/renderer.md`).
  */
 const HIP_BACK_RAD = (9.5 * Math.PI) / 180;
 const HIP_FORWARD_RAD = (120 * Math.PI) / 180;
