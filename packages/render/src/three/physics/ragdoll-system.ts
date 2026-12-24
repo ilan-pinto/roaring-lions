@@ -5,7 +5,8 @@
  * - **Cap:** `RenderQuality.physics.ragdolls` active FIGURES. Shipped: `high` 16, `medium` 8, `low` 0 (`preset-live.ts`, ON
  *   since 18 Nov 2026). At 0 Rapier is never requested, so `low` never loads the WASM.
  * - **Claim:** a death the caller deems eligible (seen, in view, not in a catch-up) while figures are free under the
- *   cap. Claims are served in (death tick, entity id) order.
+ *   cap. Claims are served in (death tick, entity id) order. A figure the rig cannot carry whole (`rigFault`, GH-3108: bones
+ *   not in metres, no body, or more than one trunk) is never taken: its death stays the animated one.
  * - **Handoff:** at `deathTick x 50 + HANDOFF_MS` on the sim clock, the caller's death sequence is taken over: the start
  *   pose is sampled from the death clip (never read off the screen), one world is built for the incident, and the
  *   screen blends into it over `BLEND_MS`.
@@ -30,6 +31,7 @@ import {
   drawnFigureRoots,
   groundPatch,
   restoreScreenPose,
+  rigFault,
   writePose,
   type RagdollDriver,
   type ScreenPose,
@@ -94,7 +96,13 @@ export class RagdollSystem<H> {
   private readonly pending: Pending<H>[] = [];
   private readonly active: Active<H>[] = [];
 
-  constructor(cap: number, private readonly env: RagdollEnv, load: () => Promise<Rapier> = loadRapier) {
+  /** `fit` says why the rig cannot carry what a root draws, or null: `rigFault`, but for a spec that needs a broken rig let in. */
+  constructor(
+    cap: number,
+    private readonly env: RagdollEnv,
+    load: () => Promise<Rapier> = loadRapier,
+    private readonly fit: (root: THREE.Object3D) => string | null = rigFault
+  ) {
     this.cap = Math.max(0, cap);
     if (this.cap === 0) return;
     load().then(
@@ -126,11 +134,13 @@ export class RagdollSystem<H> {
     return this.pending.length + this.active.length;
   }
 
-  /** Offers a death; true when the system takes it (ready, and its figures fit under the cap). */
+  /** Offers a death; true when the system takes it (ready, a rig it can carry, and its figures fit under the cap). */
   claim(death: RagdollDeath<H>): boolean {
     if (!this.ready) return false;
     const figures = drawnFigureRoots(death.entity.root).length;
     if (figures === 0 || this.figuresInUse + figures > this.cap) return false;
+    // GH-3108: a figure in centimetres, in unjoined pieces or with no body is not a ragdoll. It dies by its clip, as on `low`.
+    if (this.fit(death.entity.root) !== null) return false;
     this.pending.push({ death, tHandoffMs: death.deathTick * MS_PER_TICK + HANDOFF_MS, figures });
     this.pending.sort((a, b) => a.death.deathTick - b.death.deathTick || a.death.entityId - b.death.entityId);
     return true;

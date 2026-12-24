@@ -6,6 +6,9 @@
  *
  * The ragdoll that goes wrong is a soldier's, whose rig is sound: its incident's guard is told to say no once the incident is
  * running. (The physics folder is fenced off from `tools/`, so the incident is reached through the renderer, by name.)
+ *
+ * And the two shipped units whose rig the ragdolls cannot carry at all (`rigFault`): the Recon Dog and the RPG Bike are never
+ * taken, and die with the ragdolls on exactly as they do with them off.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -215,4 +218,24 @@ describe('GH-3108: a soldier whose ragdoll goes wrong falls by his clip', () => 
     expect(kept.stillDying).toBe(0);
     expect(worstGap(kept.corpse, off.corpse)).toBeGreaterThan(0.01);
   }, 120_000);
+});
+
+describe('GH-3108: a unit whose rig the ragdolls cannot carry dies as it does with them off', () => {
+  // Read on dev 90c57af4e, before this: with the ragdolls on, each was taken and its "corpse" was the living model where it
+  // stood (the dog's body 0.61 m up on fallen legs; the bike upright with its riders seated), its wreck model never shown.
+  for (const id of ['ugv_recon_dog', 'moto_rpg']) {
+    it(`${id}: never taken, and the same wreck, bone for bone`, async () => {
+      const off = await killOne(id, QUALITY_PRESETS.low, false);
+      const on = await killOne(id, ON, false);
+      expect(off.corpses).toBe(1);
+      expect(off.stillDying).toBe(0);
+      expect(on.held).toBe(0);
+      expect(on.corpses).toBe(1);
+      expect(on.stillDying).toBe(0);
+      expect(on.corpse).toHaveLength(off.corpse.length);
+      expect(off.corpse.length).toBeGreaterThan(50);
+      expect(worstGap(on.corpse, off.corpse)).toBeLessThan(1e-6);
+      expect(worstGap(on.root, off.root)).toBeLessThan(1e-6);
+    }, 120_000);
+  }
 });

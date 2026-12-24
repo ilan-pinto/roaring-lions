@@ -4,7 +4,8 @@
  * death sequence, and that sequence carries on by its clip to the end an untouched death reaches. On the shipped GLBs and the
  * real Rapier, in Node.
  *
- * The rig that flies apart is a civilian's as shipped (1.5 mm bodies, GH-3106).
+ * The rig that flies apart is a civilian's as shipped (1.5 mm bodies, GH-3106), let past the claim's own fit test. With that
+ * test in place (the last block), she is never taken at all.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -96,7 +97,8 @@ describe('GH-3108: the system gives back a death whose bodies fly apart', () => 
     e.root.rotation.y = AT.yaw + 0.1;
     e.root.updateMatrixWorld(true);
     const d = beginMeshDeath(e, 7, null);
-    const sys = new RagdollSystem<DyingMeshUnit>(4, ENV, () => Promise.resolve(R));
+    // The rig that flies apart is let in (the claim refuses it, below): the guard is what this spec is about.
+    const sys = new RagdollSystem<DyingMeshUnit>(4, ENV, () => Promise.resolve(R), () => null);
     await Promise.resolve();
     await Promise.resolve();
     expect(sys.claim({ entityId: 7, deathTick: DEATH_TICK, entity: e, template: woman, at: AT, away: [0.6, 0.8], handle: d })).toBe(true);
@@ -228,5 +230,41 @@ describe('GH-3108: a death given back ends where an untouched one ends', () => {
     expect(clone.opacity).toBeLessThan(1);
     expect(clone.opacity).toBeGreaterThan(0);
     expect(finish(d, env).end).toBe('removed');
+  });
+});
+
+describe('GH-3108: a rig the ragdolls cannot carry is never taken', () => {
+  const offer = async (sys: RagdollSystem<DyingMeshUnit>, t: MeshUnitTemplate, file: string): Promise<boolean> => {
+    await Promise.resolve();
+    await Promise.resolve();
+    const env = deathEnv();
+    const e = living(t, file, 'idle', env);
+    return sys.claim({ entityId: 7, deathTick: DEATH_TICK, entity: e, template: t, at: AT, away: [0.6, 0.8], handle: beginMeshDeath(e, 7, null) });
+  };
+
+  it('a civilian as shipped is refused at the claim, and takes no place under the cap; a soldier is taken', async () => {
+    const sys = new RagdollSystem<DyingMeshUnit>(4, ENV, () => Promise.resolve(R));
+    expect(await offer(sys, woman, 'civilians')).toBe(false);
+    expect(sys.incidents).toBe(0);
+    expect(sys.figuresInUse).toBe(0);
+    expect(await offer(sys, await template('sarim_rifles.glb'), 'sarim_rifles')).toBe(true);
+    expect(sys.incidents).toBe(1);
+    sys.dispose();
+  });
+
+  it('the Recon Dog (four unjoined legs) and the RPG Bike (no body) are refused too', async () => {
+    const sys = new RagdollSystem<DyingMeshUnit>(16, ENV, () => Promise.resolve(R));
+    expect(await offer(sys, await template('ugv_recon_dog.glb'), 'ugv_recon_dog')).toBe(false);
+    expect(await offer(sys, await template('moto_rpg.glb'), 'moto_rpg')).toBe(false);
+    expect(sys.incidents).toBe(0);
+    sys.dispose();
+  });
+
+  it('the control: with the fit test told to pass, each of the three is taken', async () => {
+    const sys = new RagdollSystem<DyingMeshUnit>(16, ENV, () => Promise.resolve(R), () => null);
+    expect(await offer(sys, woman, 'civilians')).toBe(true);
+    expect(await offer(sys, await template('ugv_recon_dog.glb'), 'ugv_recon_dog')).toBe(true);
+    expect(await offer(sys, await template('moto_rpg.glb'), 'moto_rpg')).toBe(true);
+    sys.dispose();
   });
 });

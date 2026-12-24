@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A destroyed Recon Dog or RPG Bike now leaves its wreck on High and Medium graphics, instead of standing where it was."
+  ]
+}
