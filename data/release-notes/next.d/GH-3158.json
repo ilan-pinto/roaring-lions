@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": ["Medics now pull a fallen soldier out of the enemy's sight before treating them, when there is somewhere close to go."],
+  "fixes": []
+}

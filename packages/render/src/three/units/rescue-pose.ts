@@ -9,7 +9,7 @@
  * the one drawn before this file existed.
  *
  */
-import { MED_CARRYING, MED_DELIVERING, MED_TREATING } from '@lions/sim';
+import { MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_TREATING } from '@lions/sim';
 import type { ClipName } from '../../sheet';
 
 /**
@@ -68,7 +68,8 @@ export function rescueClipFor(input: RescuePoseInput, available: { has(name: Cli
       if (available.has(RESCUE_CLIPS.medicTreat)) return RESCUE_CLIPS.medicTreat;
       return available.has(RESCUE_CLIPS.medicTreatFallback) ? RESCUE_CLIPS.medicTreatFallback : null;
     }
-    if (input.medState === MED_CARRYING || input.medState === MED_DELIVERING) {
+    // GH-3158: a drag draws the stretcher carry until its own clip lands, so the man aboard is never drawn nowhere.
+    if (input.medState === MED_CARRYING || input.medState === MED_DELIVERING || input.medState === MED_DRAGGING) {
       return available.has(RESCUE_CLIPS.medicCarry) ? RESCUE_CLIPS.medicCarry : null;
     }
   }
