@@ -1,6 +1,7 @@
 /**
- * GH-3129: what POST /api/events answers a request one of the day's counts refused. It is the answer it always gave, a 204 with no
- * body, plus `retry-after` with the whole seconds to the next UTC day. A page that reads it sends no more reports until then
+ * GH-3129: what POST /api/events answers a request the address's day count or the count for all refused. It is the answer it always
+ * gave, a 204 with no body, plus `retry-after` with the whole seconds to the next UTC day. A request only the player's own count
+ * refused keeps the bare 204: the request names its player, and the answer must not tell its sender about that player's day. A page that reads it sends no more reports until then
  * (`packages/app/src/telemetry/send-rest.ts`); a page that does not, and every beacon, sees what it always saw.
  *
  * Times and expected seconds are literals worked out by hand, never `secondsToNextDay`: importing it would move the test with the
@@ -45,6 +46,27 @@ function setup(over: Partial<Env> = {}) {
   return { db, env, post, n, written, spend };
 }
 
+/** A database on which the look at the counts sees room and, before the take (`bump`), one count is filled: what a racing request does. */
+function fillsAfterTheLook(h: ReturnType<typeof setup>, scope: string, key: string, cap: number): D1Like {
+  const real = h.db;
+  return {
+    batch: (ss) => real.batch(ss),
+    prepare: (sql) => {
+      const wrap = (st: D1Stmt): D1Stmt => ({
+        bind: (...v) => wrap(st.bind(...v)),
+        run: () => st.run(),
+        all: () => st.all(),
+        first: async <T>() => {
+          const row = await st.first<T>();
+          if (sql.startsWith('SELECT (SELECT n FROM rate_day')) h.spend(scope, key, cap);
+          return row;
+        },
+      });
+      return wrap(real.prepare(sql));
+    },
+  };
+}
+
 /** The whole answer: status, body, and every header it carries. */
 async function shape(res: Response): Promise<{ status: number; body: string; headers: Record<string, string> }> {
   return { status: res.status, body: await res.text(), headers: Object.fromEntries(res.headers.entries()) };
@@ -63,15 +85,37 @@ describe('POST /api/events: a day that is full answers retry-after (GH-3129)', (
     expect(INGEST_DAY).toEqual({ ip: 600, player: 600, global: 5000 });
   });
 
-  it("the player's count spent: the same 204 with no body, plus the 600 s to the next UTC day, and nothing written", async () => {
+  it("only the player's count spent: the bare 204, from any address, and nothing written", async () => {
     const h = setup();
     h.spend('ingest-player', P, 600);
     const before = h.written();
-    expect(await shape(await h.post(T))).toEqual(ENOUGH('600'));
+    expect(await shape(await h.post(T))).toEqual(BARE);
+    expect(await shape(await h.post(T, { ip: '203.0.113.9' }))).toEqual(BARE);
     expect(h.written()).toEqual(before);
+    // Another player from the same address is stored as ever: the answers for the two differ in nothing.
+    expect(await shape(await h.post(T, { player: '00000000-0000-4000-8000-000000000002' }))).toEqual(BARE);
+    expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
   });
 
-  it("the count for all spent: the same answer, and nothing written", async () => {
+  it("the player's count spent AND the count for all: told, because of the count for all", async () => {
+    const h = setup();
+    h.spend('ingest-player', P, 600);
+    h.spend('ingest-all', '', 5000);
+    expect(await shape(await h.post(T))).toEqual(ENOUGH('600'));
+  });
+
+  it("the player's count fills between the look and the take: bare, like the look", async () => {
+    const h = setup();
+    const res = await handleIngest(
+      new Request(`${ORIGIN}/api/events`, { method: 'POST', body: JSON.stringify({ events: [hb(T)] }), headers: { origin: ORIGIN, 'cf-connecting-ip': '198.51.100.7' } }),
+      { ...h.env, DB: fillsAfterTheLook(h, 'ingest-player', P, 600) },
+      T
+    );
+    expect(await shape(res)).toEqual(BARE);
+    expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(0);
+  });
+
+  it("the count for all spent: the same 204 with no body, plus the 600 s to the next UTC day, and nothing written", async () => {
     const h = setup();
     h.spend('ingest-all', '', 5000);
     const before = h.written();
@@ -91,7 +135,7 @@ describe('POST /api/events: a day that is full answers retry-after (GH-3129)', (
 
   it('the request that takes the last place is answered as ever; the next one is told', async () => {
     const h = setup();
-    h.spend('ingest-player', P, 599);
+    h.spend('ingest-all', '', 4999);
     expect(await shape(await h.post(T))).toEqual(BARE);
     expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
     expect(await shape(await h.post(T))).toEqual(ENOUGH('600'));
@@ -115,7 +159,7 @@ describe('POST /api/events: a day that is full answers retry-after (GH-3129)', (
 
   it('the next UTC day has room again: the same player, a second past midnight, is answered as ever and stored', async () => {
     const h = setup();
-    h.spend('ingest-player', P, 600);
+    h.spend('ingest-all', '', 5000);
     expect((await h.post(T)).headers.get('retry-after')).toBe('600');
     expect(await shape(await h.post(T + 601_000))).toEqual(BARE);
     expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
@@ -123,27 +167,9 @@ describe('POST /api/events: a day that is full answers retry-after (GH-3129)', (
 
   it('a count that fills between the look and the take (two requests at once) is told too', async () => {
     const h = setup();
-    // The look (`anySpent`) sees room; before the take (`bump`) the count for all is filled, as a racing request would.
-    const real = h.db;
-    const racing: D1Like = {
-      batch: (ss) => real.batch(ss),
-      prepare: (sql) => {
-        const wrap = (st: D1Stmt): D1Stmt => ({
-          bind: (...v) => wrap(st.bind(...v)),
-          run: () => st.run(),
-          all: () => st.all(),
-          first: async <T>() => {
-            const row = await st.first<T>();
-            if (sql.startsWith('SELECT (SELECT n FROM rate_day')) h.spend('ingest-all', '', 5000);
-            return row;
-          },
-        });
-        return wrap(real.prepare(sql));
-      },
-    };
     const res = await handleIngest(
       new Request(`${ORIGIN}/api/events`, { method: 'POST', body: JSON.stringify({ events: [hb(T)] }), headers: { origin: ORIGIN, 'cf-connecting-ip': '198.51.100.7' } }),
-      { ...h.env, DB: racing },
+      { ...h.env, DB: fillsAfterTheLook(h, 'ingest-all', '', 5000) },
       T
     );
     expect(await shape(res)).toEqual(ENOUGH('600'));

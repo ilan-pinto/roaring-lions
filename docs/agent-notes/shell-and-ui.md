@@ -21,9 +21,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `requests-per-mission.test.ts` pins the count for a scripted seven-minute win, 10 requests before and 5 after, on the same events.
   A page that dies with no signal (a browser crash) loses what waits: at most six heartbeats, where it was one. So does a request
   that is lost or refused: it now carries up to six. A browser with no `sendBeacon` sends its hidden and closing flushes by fetch.
-- **When the server has enough for the day (GH-3129).** `POST /api/events` answers a request one of its day counts refused with the
-  same 204 and no body, plus `retry-after`: the whole seconds to the next UTC day. Every other refusal (the per-minute limiter, a bad
-  origin, a malformed body, a database error) keeps the bare 204. The page reads that one header from every `fetch` answer
+- **When the server has enough for the day (GH-3129).** `POST /api/events` answers a request the address's day count or the count for
+  all refused with the same 204 and no body, plus `retry-after`: the whole seconds to the next UTC day. Every other refusal (the
+  player's own day count, the per-minute limiter, a bad origin, a malformed body, a database error) keeps the bare 204: the request
+  names its player, so the answer must not differ by that player's day. The page reads that one header from every `fetch` answer
   (`browserTransport`'s `heed`) into `telemetry/send-rest.ts`: while the rest lasts, the gate in `reportLine` drops an event at `push`
   and a flush of any kind empties the queue and sends nothing. Nothing is shown and nothing is stored: the rest lives in memory, so a
   reload sends its first report and is told again. One to nine digits of whole seconds are heeded, cut to a day; `0` and anything else is no rest. An older
