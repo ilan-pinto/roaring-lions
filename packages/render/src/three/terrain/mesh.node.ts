@@ -17,8 +17,9 @@
  * Steps 2-6 after the taps are ONE function, `ground-maths.ts`'s `groundBlend`, written against `Ops<T>`: this file samples and
  * wires, and `ground-maths.test.ts` evaluates the composition on numbers (`mesh.node.test.ts` pins the wiring).
  *
- * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov). A wet owner gets the DRY graph, byte for byte: the graph
- * never reads `owner.wet` or its define; only the list of unported terms does.
+ * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov) and, on `high`, the glint
+ * on that water's ripple rings (GH-1361 slice 2). A wet owner gets the DRY graph, byte for byte: the graph
+ * never reads `owner.wet`, its define or its wet program; only the list of unported terms does.
  *
  * **The uniforms stay a record.** The twin reads the legacy object's `uniforms` table every render (`onRenderUpdate`): numbers and
  * vectors are re-bound from `rec.value` (a slot's mean is REPLACED when its image lands, not mutated), and the eight textures are
@@ -58,6 +59,9 @@ import { tslIntOps, tslOps, type N, type Tsl } from '../fog-pass.node';
 export const NODE_GROUND_MATERIAL_NAME = 'rl-node-material-ground';
 /** What the twin does not draw, as the census names it (`UNPORTED_TERMS_KEY`). The relief read landed in T4: only the wet terms remain. */
 export const GROUND_WET_TERM = 'rl-ground: wet terms';
+/** GH-1361 slice 2: the glint on the ripple rings, which only `high`'s wet program has. Its own entry, because it is the one wet term that needs
+ *  more than the water: the fog's shroud texture and the way to the bright sky (`docs/agent-notes/renderer.md`, "Glint on ripple rings"). */
+export const GROUND_GLITTER_TERM = 'rl-ground: wet terms, ring glint';
 /** SPIKE (`&terrain2`): what the twin of a terrain2 owner does not draw. */
 export const GROUND_TERRAIN2_TERM = 'rl-ground: terrain2 height blend, soil and open-ground mottle (spike)';
 
@@ -381,7 +385,7 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   mat.normalNode = lightNormal as never;
   // SPIKE (`&terrain2`): the twin draws a terrain2 owner hex-tiled (the slots' new images ride the same uniforms), but not the
   // height-aware blend, the soil slot or its tone; it says so, the census's `partial` kind.
-  const unported = [...(owner.wet ? [GROUND_WET_TERM] : []), ...(owner.terrain2 ? [GROUND_TERRAIN2_TERM] : [])];
+  const unported = [...(owner.wet ? [GROUND_WET_TERM] : []), ...(owner.wet && owner.wetProgramNow.glitter ? [GROUND_GLITTER_TERM] : []), ...(owner.terrain2 ? [GROUND_TERRAIN2_TERM] : [])];
   if (unported.length > 0) mat.userData.rlUnportedTerms = unported;
   return { material: mat as unknown as THREE.Material, numbers, textures };
 }

@@ -42,8 +42,8 @@
  * `glint` debug layer; `stepSunGlint` is the per-frame write (ThreeRenderer, every frame) and CONSULTS the flag, so a hide holds
  * across a repaint however many writers there are.
  *
- * **Slice 2 seam.** Water glitter (W) on the THEME_WET ground reads this same flag and gain through `sunGlintGainNow()`; it is a
- * separate hook in `terrain/mesh.ts` and is not built here. The WebGPU twin of G is not built either: the segment is declared in
+ * **Slice 2.** The glint on a rain map's ripple rings reads this same flag (`sunGlintPassOn`, in `ThreeRenderer.writeGlitterGain`); it is
+ * the sky's light, not the sun's, a separate term in `terrain/mesh.ts` with its mirror in `terrain/wet-shading.ts`. The WebGPU twin of G is not built either: the segment is declared in
  * `UNIT_HOOK_SEGMENTS` with no node term, so the node census names it (`rl-unit: rl-sun-glint`) rather than hiding it.
  *
  * **The barrel tier (GH-2158, decided 8 Dec 2026: option B with D, on vehicle `gunmetal` only).** A straight tube lined up with the
@@ -173,7 +173,7 @@ export function sunGlintUniforms(tier: SunGlintTier = 'point'): SunGlintUniforms
   return shared[tier];
 }
 
-/** What a `tier` shader reads now: the gain is 0 while the `glint` layer is hidden. (The seam water glitter reads `point` in slice 2.) */
+/** What a `tier` shader reads now: the gain is 0 while the `glint` layer is hidden. */
 export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
   return passOn ? TIER_NUMBERS[tier].gain() : 0;
 }
