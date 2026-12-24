@@ -10,8 +10,15 @@ import { add, apply, cross, dot, len, qangle, qconj, qmul, qrot, scale, sub, typ
 import { clipRange, Rig, tracksOf, type Pose } from './meshes/motion/rig';
 import { applySurrender, dropSurrender } from './meshes/motion/surrender';
 
-const GLB = fileURLToPath(new URL('../../art/meshes/sarim_rifles.glb', import.meta.url));
-const MEN = ['sar0', 'sar1', 'sar2'] as const;
+/** How high a weapon may stand lying at rest, metres: a rifle's 0.12, unless a man's is named. The RPG launcher is
+ *  named: its least thickness over every orientation is 0.172 m (bell, sight and grips), so no lie is under it. */
+const FLAT_M = 0.12;
+
+/** The teams that surrender, and their men: literals, so a team that fell out of the step is still asked for. */
+const TEAMS = [
+  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], settledS: 1.52, highM: {} },
+  { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
+] as const;
 const CLIPS = ['surrenderIn', 'surrender'] as const;
 
 /** One vertex: its joint and its place in that joint's own frame. */
@@ -139,7 +146,10 @@ function soupDistance(one: readonly P3[], two: readonly P3[], far = 0.15): numbe
   return best;
 }
 
-// -- the file ----------------------------------------------------------------
+// -- the files ---------------------------------------------------------------
+
+function surrenderGates(id: string, MEN: readonly string[], settledS: number, highM: Readonly<Record<string, number>>): void {
+const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
 let rig: Rig;
@@ -173,9 +183,14 @@ function leanOf(pose: Pose, man: string): number {
 }
 
 const onJoint = (re: RegExp): Tri[] => all.filter((t) => t.every((v) => re.test(v.joint.getName())));
-/** A hand: the forearm's triangles more than 0.3 m from the elbow, which is the mitten. */
-const handTris = (man: string, side: 'L' | 'R'): Tri[] =>
-  onJoint(new RegExp(`^${man}_forearm_${side}$`)).filter((t) => t.every((v) => len(v.local) > 0.3));
+/** A hand: the forearm's triangles more than 0.3 m from the elbow, or in its last 0.16 m on an arm
+ *  whose part ends inside 0.4 m of it. */
+const handTris = (man: string, side: 'L' | 'R'): Tri[] => {
+  const fore = onJoint(new RegExp(`^${man}_forearm_${side}$`));
+  const reach = Math.max(...fore.flat().map((v) => len(v.local)));
+  const from = reach < 0.4 ? reach - 0.16 : 0.3;
+  return fore.filter((t) => t.every((v) => len(v.local) > from));
+};
 
 describe('surrender: the two clips', () => {
   it('are there, at their lengths', () => {
@@ -190,7 +205,7 @@ describe('surrender: the two clips', () => {
 
   it('a re-run of the step writes the same bytes', async () => {
     const before = await io.readBinary(new Uint8Array(readFileSync(GLB)));
-    applySurrender(before, 'sarim_rifles');
+    applySurrender(before, id);
     expect(Buffer.from(await io.writeBinary(before)).equals(readFileSync(GLB))).toBe(true);
   });
 });
@@ -205,7 +220,7 @@ describe('surrender: a hand never cuts into anything', () => {
         const pose = poseAt(name, t);
         for (const man of MEN) {
           const head = posed(rig, pose, onJoint(new RegExp(`^${man}_(head|neck)$`)));
-          const others = posed(rig, pose, onJoint(new RegExp(`^(?!${man}_)sar\\d_(?!death)`)));
+          const others = posed(rig, pose, onJoint(new RegExp(`^(?!${man}_)(${MEN.join('|')})_(?!death)`)));
           for (const side of ['L', 'R'] as const) {
             const hand = posed(rig, pose, handTris(man, side));
             for (const [what, soup] of [['own head', head], ['another man', others]] as const) {
@@ -215,7 +230,7 @@ describe('surrender: a hand never cuts into anything', () => {
           }
         }
       }
-      console.log(`surrender hands, ${name}: least ${(least.m * 1000).toFixed(1)} mm (${least.at})`);
+      console.log(`${id} surrender hands, ${name}: least ${(least.m * 1000).toFixed(1)} mm (${least.at})`);
       expect(least.m, least.at).toBeGreaterThanOrEqual(0.01);
     }, 600_000);
   }
@@ -233,10 +248,11 @@ describe('surrender: the hands stay beside the head', () => {
   it('every hand within 0.25 m of his own head at every settled key', () => {
     let far = { m: 0, at: '' };
     const settled = [
-      ...keysOf('surrenderIn').filter((t) => t >= 1.52 - 1e-6).map((t) => ['surrenderIn', t] as const),
+      ...keysOf('surrenderIn').filter((t) => t >= settledS - 1e-6).map((t) => ['surrenderIn', t] as const),
       ...keysOf('surrender').map((t) => ['surrender', t] as const),
     ];
     expect(settled.length).toBeGreaterThan(30);
+    expect(settled.some(([name]) => name === 'surrenderIn')).toBe(true);
     for (const [name, t] of settled) {
       const pose = poseAt(name, t);
       for (const man of MEN) {
@@ -247,7 +263,7 @@ describe('surrender: the hands stay beside the head', () => {
         }
       }
     }
-    console.log(`surrender hands beside the head: furthest ${(far.m * 1000).toFixed(1)} mm (${far.at})`);
+    console.log(`${id} surrender hands beside the head: furthest ${(far.m * 1000).toFixed(1)} mm (${far.at})`);
     expect(far.m, far.at).toBeLessThanOrEqual(HAND_FAR_M);
   }, 600_000);
 });
@@ -275,7 +291,7 @@ describe('surrender: the weapon is laid, not thrown', () => {
         was = now;
       }
     }
-    console.log(`surrender weapon: centre peak ${worst.toFixed(3)} m/s, fastest point ${tip.toFixed(3)} m/s`);
+    console.log(`${id} surrender weapon: centre peak ${worst.toFixed(3)} m/s, fastest point ${tip.toFixed(3)} m/s`);
     expect(worst).toBeGreaterThan(0.2);
     expect(worst, 'centre').toBeLessThanOrEqual(1.0);
     expect(tip, 'fastest point').toBeLessThanOrEqual(2.0);
@@ -294,11 +310,11 @@ describe('surrender: the weapon is laid, not thrown', () => {
       // the planted foot is the one flat on the ground with its knee up: the higher knee
       const planted = (['L', 'R'] as const).reduce((a, s) => (w(`${man}_shin_${s}`).t[1] > w(`${man}_shin_${a}`).t[1] ? s : a), 'L' as 'L' | 'R');
       const ahead = dot(sub(mid, w(`${man}_foot_${planted}`).t), forward);
-      const bodies = posed(rig, pose, onJoint(/^sar\d_(?!weapon|death)/));
+      const bodies = posed(rig, pose, onJoint(new RegExp(`^(${MEN.join('|')})_(?!weapon|death)`)));
       const clear = soupDistance(posed(rig, pose, weapon(man)), bodies);
-      console.log(`surrender rest ${man}: y ${Math.min(...ys).toFixed(4)}..${Math.max(...ys).toFixed(3)} m, ${ahead.toFixed(3)} m ahead of foot_${planted}, ${(clear * 1000).toFixed(0)} mm clear`);
+      console.log(`${id} surrender rest ${man}: y ${Math.min(...ys).toFixed(4)}..${Math.max(...ys).toFixed(3)} m, ${ahead.toFixed(3)} m ahead of foot_${planted}, ${(clear * 1000).toFixed(0)} mm clear`);
       expect(Math.min(...ys), man).toBeGreaterThanOrEqual(0);
-      expect(Math.max(...ys), man).toBeLessThanOrEqual(0.12);
+      expect(Math.max(...ys), man).toBeLessThanOrEqual(highM[man] ?? FLAT_M);
       expect(ahead, man).toBeGreaterThanOrEqual(0.3);
       expect(ahead, man).toBeLessThanOrEqual(0.6);
       expect(clear, man).toBeGreaterThanOrEqual(0.01);
@@ -319,9 +335,55 @@ describe('surrender: the weapon is laid, not thrown', () => {
         if (m > worst.m) worst = { m, at: `${man} at ${t.toFixed(3)} s, ${toGo.toFixed(3)} m still to go` };
       }
     }
-    console.log(`surrender hand on the weapon while it moves: worst ${(worst.m * 1000).toFixed(1)} mm (${worst.at})`);
+    console.log(`${id} surrender hand on the weapon while it moves: worst ${(worst.m * 1000).toFixed(1)} mm (${worst.at})`);
     expect(worst.m, worst.at).toBeLessThanOrEqual(0.03);
   }, 120_000);
+});
+
+/**
+ * No elbow flips. An arm that turns the long way, or bends to the other side between two keys, moves far in one step
+ * while everything else moves a little: the elbow's own angle, and the upper arm's and forearm's attitudes, are read
+ * at every key and half way between, and each step is held to a bound. A forearm mirrored about its upper arm keeps the
+ * same elbow ANGLE, which is why the attitudes are read too.
+ */
+const ELBOW_STEP_DEG = 15;
+const ARM_STEP_DEG = 25;
+
+describe('surrender: the elbows do not flip', () => {
+  it('the elbow angle and the arms move continuously between consecutive keys', () => {
+    let elbow = { d: 0, at: '' };
+    let arm = { d: 0, at: '' };
+    const turned = (a: readonly number[], b: readonly number[]): number =>
+      (qangle(qmul(qconj([a[0], a[1], a[2], a[3]]), [b[0], b[1], b[2], b[3]])) * 180) / Math.PI;
+    for (const name of CLIPS) {
+      const keys = keysOf(name);
+      const times = keys.flatMap((t, i) => (i + 1 < keys.length ? [t, (t + keys[i + 1]) / 2] : [t]));
+      const worlds = times.map((t) => rig.worlds(poseAt(name, t)));
+      for (const man of MEN) {
+        for (const side of ['L', 'R'] as const) {
+          const upper = `${man}_upperarm_${side}`;
+          const fore = `${man}_forearm_${side}`;
+          // the point of the hand furthest from the elbow, carried by the forearm
+          const tip = handTris(man, side).flat().reduce((best, v) => (len(v.local) > len(best.local) ? v : best)).local;
+          const bend = (w: (typeof worlds)[number]): number => {
+            const a = sub(w(upper).t, w(fore).t);
+            const b = sub(apply(w(fore), tip), w(fore).t);
+            return (Math.acos(dot(a, b) / (len(a) * len(b))) * 180) / Math.PI;
+          };
+          for (let i = 1; i < times.length; i++) {
+            const where = `${man} ${side} in ${name} at ${times[i].toFixed(3)} s`;
+            const de = Math.abs(bend(worlds[i]) - bend(worlds[i - 1]));
+            if (de > elbow.d) elbow = { d: de, at: where };
+            const da = Math.max(turned(worlds[i - 1](upper).r, worlds[i](upper).r), turned(worlds[i - 1](fore).r, worlds[i](fore).r));
+            if (da > arm.d) arm = { d: da, at: where };
+          }
+        }
+      }
+    }
+    console.log(`${id} surrender elbows: worst step ${elbow.d.toFixed(1)} deg (${elbow.at}); arm ${arm.d.toFixed(1)} deg (${arm.at})`);
+    expect(elbow.d, elbow.at).toBeLessThanOrEqual(ELBOW_STEP_DEG);
+    expect(arm.d, arm.at).toBeLessThanOrEqual(ARM_STEP_DEG);
+  });
 });
 
 describe('surrender: no pop and no slide', () => {
@@ -333,7 +395,7 @@ describe('surrender: no pop and no slide', () => {
     const huddle = rig.worlds(poseAt('pinned', 0));
     const first = rig.worlds(poseAt('surrenderIn', 0));
     const nodes = [...new Set([...clip('pinned').values()].map((t) => t.node))];
-    expect(nodes.length).toBeGreaterThan(50);
+    expect(nodes.length).toBeGreaterThan(30);
     let m = 0;
     let d = 0;
     for (const n of nodes) {
@@ -341,7 +403,7 @@ describe('surrender: no pop and no slide', () => {
       m = Math.max(m, len(sub(first(n).t, huddle(n).t)));
       d = Math.max(d, degBetween(first(n).r, huddle(n).r));
     }
-    console.log(`surrender join: ${(m * 1000).toFixed(3)} mm, ${d.toFixed(3)} deg`);
+    console.log(`${id} surrender join: ${(m * 1000).toFixed(3)} mm, ${d.toFixed(3)} deg`);
     expect(m).toBeLessThanOrEqual(0.005);
     expect(d).toBeLessThanOrEqual(1);
   });
@@ -360,7 +422,7 @@ describe('surrender: no pop and no slide', () => {
         }
       }
     }
-    console.log(`surrender legs: worst ${(worst.m * 1000).toFixed(3)} mm (${worst.at})`);
+    console.log(`${id} surrender legs: worst ${(worst.m * 1000).toFixed(3)} mm (${worst.at})`);
     expect(worst.m, worst.at).toBeLessThanOrEqual(0.002);
   });
 
@@ -380,7 +442,7 @@ describe('surrender: no pop and no slide', () => {
     for (const man of MEN) {
       const leans = keysOf('surrender').map((t) => leanOf(poseAt('surrender', t), man));
       const lo = Math.min(...leans), hi = Math.max(...leans);
-      console.log(`surrender breath ${man}: ${lo.toFixed(2)}..${hi.toFixed(2)} deg`);
+      console.log(`${id} surrender breath ${man}: ${lo.toFixed(2)}..${hi.toFixed(2)} deg`);
       expect(hi - lo, man).toBeGreaterThanOrEqual(1);
       expect(hi - lo, man).toBeLessThanOrEqual(1.5);
       expect(lo, man).toBeGreaterThanOrEqual(5);
@@ -394,9 +456,12 @@ describe('surrender: size', () => {
     const without = await io.readBinary(new Uint8Array(readFileSync(GLB)));
     dropSurrender(without);
     const added = readFileSync(GLB).length - (await io.writeBinary(without)).length;
-    console.log(`surrender size: ${(added / 1024).toFixed(1)} KiB`);
+    console.log(`${id} surrender size: ${(added / 1024).toFixed(1)} KiB`);
     expect(added).toBeGreaterThan(10 * 1024);
     expect(added).toBeLessThanOrEqual(110 * 1024);
   });
 });
 
+}
+
+for (const team of TEAMS) describe(team.id, () => surrenderGates(team.id, team.men, team.settledS, team.highM));

@@ -27,8 +27,8 @@ import { figurePrefixes } from './pinned';
 import { MOTION_TEAMS } from './teams';
 
 export const SURRENDER_VERSION = 1;
-/** The pilot: the Sarim Rifles only. Another team is its own look (GH-2817). */
-export const SURRENDER_TEAMS: ReadonlySet<string> = new Set(['sarim_rifles']);
+/** The teams that have been looked at: each is its own look (GH-2817). */
+export const SURRENDER_TEAMS: ReadonlySet<string> = new Set(['sarim_rifles', 'rpg_team']);
 export const SURRENDER_CLIPS = ['surrenderIn', 'surrender'] as const;
 
 export const SURRENDER_IN_S = 1.6;
@@ -36,15 +36,32 @@ export const SURRENDER_IN_FPS = 30;
 export const SURRENDER_LOOP_S = 3.0;
 export const SURRENDER_LOOP_FPS = 12;
 
-/** The weapon leaves the huddle's hold and is on the ground between these, s. */
-const WEAPON_GO_S = 0.05;
-const WEAPON_DOWN_S = 1.0;
-/** The hands let go of it, s: after it is down. */
-export const HANDS_OFF_S = 1.05;
-/** The arms are at the surrender pose from here; the rest of the clip settles. */
-const ARMS_UP_S = 1.52;
-/** The spine comes upright from HANDS_OFF_S to here, s. */
-const UPRIGHT_S = 1.52;
+/** When each thing happens in `surrenderIn`, seconds, per team. */
+interface Timing {
+  /** The weapon leaves the huddle's hold and is on the ground between these. */
+  readonly go: number;
+  readonly down: number;
+  /** The hands let go of it: after it is down. */
+  readonly off: number;
+  /** The arms and the spine are at the surrender pose from here; the rest of the clip settles. */
+  readonly up: number;
+  /** The share of the descent spent speeding up (and again slowing down): a flatter peak than a smooth step's.
+   *  Absent: a smooth step. */
+  readonly ramp?: number;
+}
+const TIMING: Readonly<Record<string, Timing>> = {
+  sarim_rifles: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
+  // The RPG leaves the gunner's shoulder 0.9 m up: at 1.0 m/s it needs longer, and no surge in the middle.
+  rpg_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12 },
+};
+/** 0 to 1 over `u`: speed up over `r` of it, hold, slow down over `r`. */
+const trapezoid = (u: number, r: number): number => {
+  const c = Math.min(1, Math.max(0, u));
+  const v = 1 / (1 - r);
+  if (c < r) return (v * c * c) / (2 * r);
+  if (c > 1 - r) return 1 - (v * (1 - c) * (1 - c)) / (2 * r);
+  return v * (c - r / 2);
+};
 
 /** The spine's forward lean laying the weapon down, degrees from vertical. */
 const LAY_LEAN_DEG = 78;
@@ -74,8 +91,13 @@ const REST_RIGHT_M = 0.04;
 const REST_CLEAR_M = KNEEL_GROUND_CLEAR;
 /** Laying it down, each hand comes this far to its own side of the weapon's middle. */
 const LAY_GRIP_APART_M = 0.15;
+/** A weapon that stands no higher than this lying down is flat, metres. */
+const FLAT_ENOUGH_M = 0.11;
 /** A vertex this far along the forearm from the elbow is the hand, metres. */
 export const HAND_FROM_ELBOW_M = 0.3;
+const HAND_LENGTH_M = 0.16;
+/** A forearm part that ends nearer the elbow than this has its hand in its last `HAND_LENGTH_M`. */
+const SHORT_ARM_M = 0.4;
 
 /** Symmetric 3x3 eigenvectors by Jacobi sweeps, ascending eigenvalue. */
 function principalAxes(points: readonly V3[]): { c: V3; axes: [V3, V3, V3] } {
@@ -149,7 +171,10 @@ function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: bo
     const foreDir = norm(sub(hand, E));
     // The mitten is flat: its thinnest axis is the palm's normal, and at rest (the
     // forearm forward) the palm is the face that looks down.
-    const mitten = all.filter((v) => v.joint === fore && len(sub(v.p, E)) > HAND_FROM_ELBOW_M).map((v) => v.p);
+    const along = all.filter((v) => v.joint === fore).map((v) => v.p);
+    const reach = Math.max(...along.map((p) => len(sub(p, E))));
+    const from = reach < SHORT_ARM_M ? reach - HAND_LENGTH_M : HAND_FROM_ELBOW_M;
+    const mitten = along.filter((p) => len(sub(p, E)) > from);
     let palm = principalAxes(mitten).axes[0];
     if (palm[1] > 0) palm = scale(palm, -1);
     return { upper, fore, side: S[2] > rig.restWorld.get(n('spine'))!.t[2] ? 1 : -1, hand, upperDir: norm(sub(E, S)), foreDir, palm };
@@ -206,17 +231,14 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
   // The two sides he could lay it on: take the one that lies lower.
   let best: Xf | null = null;
   let bestTop = Infinity;
-  for (const flip of [1, -1]) {
-    const up = scale(thin, flip);
+  /** The weapon laid with the rest-mesh direction `up` to the sky, and how high it then stands. */
+  const lieAt = (up: V3): { top: number; xf: Xf } => {
     // rest-mesh frame (bore, side) -> world (across, up).
     const r = qnorm(qmul(qbasis(across, [0, 1, 0]), qconj(qbasis(bore, up))));
     const restW = rig.restWorld.get(m.weapon)!;
-    const xfRot = qnorm(qmul(r, restW.r));
     const offs = pts.map((p) => qrot(r, sub(p, c)));
     const lo = Math.min(...offs.map((o) => o[1]));
     const hi = Math.max(...offs.map((o) => o[1]));
-    if (hi - lo >= bestTop) continue;
-    bestTop = hi - lo;
     const foot = rig.worldOf(m.frontFoot, pinned).t;
     const fwd = qrot(rootR, [1, 0, 0]);
     const right = qrot(rootR, [0, 0, 1]);
@@ -225,7 +247,26 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
     centre[1] = REST_CLEAR_M - lo;
     // the bone's origin, from where the weapon's centre has to be
     const origin = add(centre, qrot(r, sub(restW.t, c)));
-    best = { t: origin, r: xfRot, s: now.s };
+    return { top: hi - lo, xf: { t: origin, r: qnorm(qmul(r, restW.r)), s: now.s } };
+  };
+  for (const flip of [1, -1]) {
+    const lie = lieAt(scale(thin, flip));
+    if (lie.top >= bestTop) continue;
+    bestTop = lie.top;
+    best = lie.xf;
+  }
+  // A tube with grips and a sight does not lie flat on the side its thinnest axis says: where that lie stands
+  // higher than a rifle's, take the lie of all of them (rolled about the bore, tipped a little) that stands lowest.
+  if (bestTop > FLAT_ENOUGH_M) {
+    for (let roll = 0; roll < 360; roll += 3) {
+      for (let tip = -12; tip <= 12; tip += 1.5) {
+        const lie = lieAt(qrot(qaxis(bore, deg(roll)), qrot(qaxis(norm(cross(thin, bore)), deg(tip)), thin)));
+        if (lie.top < bestTop) {
+          bestTop = lie.top;
+          best = lie.xf;
+        }
+      }
+    }
   }
   return best!;
 }
@@ -329,6 +370,8 @@ export function applySurrender(doc: Document, id: string): string[] {
   dropSurrender(doc);
   const root = doc.getRoot();
   const rig = new Rig(doc);
+  const timing = TIMING[id];
+  if (!timing) throw new Error(`${id}: no surrender timing`);
   const huddleClip = root.listAnimations().find((a) => a.getName() === 'pinned');
   if (!huddleClip) throw new Error(`${id}: no pinned clip to surrender from`);
   const tracks = tracksOf(huddleClip);
@@ -376,7 +419,10 @@ export function applySurrender(doc: Document, id: string): string[] {
   });
 
   /** Where the weapon is at `t`, world: its own path, whatever the hands do. */
-  const weaponShare = (t: number): number => smoothstep((t - WEAPON_GO_S) / (WEAPON_DOWN_S - WEAPON_GO_S));
+  const weaponShare = (t: number): number => {
+    const u = (t - timing.go) / (timing.down - timing.go);
+    return timing.ramp === undefined ? smoothstep(u) : trapezoid(u, timing.ramp);
+  };
   const weaponAt = (i: number, t: number): Xf => blend(holds[i].w0, holds[i].rest, weaponShare(t));
 
   const gaps: number[] = [0];
@@ -386,7 +432,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     const p: Pose = new Map(huddle);
     men.forEach((m, i) => {
       const h = holds[i];
-      const fold = smoothstep(t / (WEAPON_DOWN_S - 0.1));
+      const fold = smoothstep(t / (timing.down - 0.1));
       const bent: Pose = new Map(huddle);
       squareSpine(rig, bent, m, LAY_LEAN_DEG);
       // he looks at what he is setting down, the head up off his chest
@@ -421,12 +467,12 @@ export function applySurrender(doc: Document, id: string): string[] {
     return p;
   };
 
-  const released = laying(HANDS_OFF_S);
+  const released = laying(timing.off);
   const up = surrendered(rig, released, men, UPRIGHT_LEAN_DEG);
   const after = (t: number): Pose => {
     const p: Pose = new Map(released);
-    const body = smoothstep((t - HANDS_OFF_S) / (UPRIGHT_S - HANDS_OFF_S));
-    const arms = smoothstep((t - HANDS_OFF_S) / (ARMS_UP_S - HANDS_OFF_S));
+    const body = smoothstep((t - timing.off) / (timing.up - timing.off));
+    const arms = smoothstep((t - timing.off) / (timing.up - timing.off));
     men.forEach((m, i) => {
       for (const n of [m.spine, m.neck, m.head]) p.set(n, blend(released.get(n)!, up.get(n)!, body));
       for (const a of m.arms) for (const n of [a.upper, a.fore]) p.set(n, blend(released.get(n)!, up.get(n)!, arms));
@@ -440,7 +486,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     return Array.from({ length: n + 1 }, (_, i) => (i / n) * dur);
   };
   const inTimes = grid(SURRENDER_IN_S, SURRENDER_IN_FPS);
-  const inPoses = inTimes.map((t) => (t <= 0 ? new Map(huddle) : t < HANDS_OFF_S ? laying(t) : after(t)));
+  const inPoses = inTimes.map((t) => (t <= 0 ? new Map(huddle) : t < timing.off ? laying(t) : after(t)));
   writeClipShared(doc, 'surrenderIn', nodes, inTimes, inPoses);
 
   const loopTimes = grid(SURRENDER_LOOP_S, SURRENDER_LOOP_FPS);
