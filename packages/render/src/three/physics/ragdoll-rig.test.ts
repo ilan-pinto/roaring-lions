@@ -11,10 +11,11 @@ import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } fro
 import { concealFigures } from '../units/squad-rig';
 import { applyMeshClip } from '../units/mesh-clip';
 import { liveFigureRoots } from '../units/mesh-death';
+import { RAGDOLL_PUSH_DEFAULT } from '../munitions';
 import { loadRapier, type Rapier } from './rapier';
 import { play } from './ragdoll-settle-lib';
 import { skinnedFiles } from './ragdoll-throw-lib';
-import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, rigFault, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
+import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, rigFault, sampleClipPose, writePose, HANDOFF_MS, PUSH_M_S, PUSH_UP_M_S } from './ragdoll-rig';
 import { POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -456,8 +457,9 @@ describe('the push (GH-1223: per munition class)', () => {
   };
   const sub = (a: readonly number[], b: readonly number[]): number[] => a.map((x, i) => x - b[i]);
 
-  it('no push in the seed is exactly the default (1.0 / 0)', () => {
-    expect(pelvisV({ push: { horizontalMS: 1.0, upMS: 0 } })).toEqual(pelvisV({}));
+  it('no push in the seed is exactly the default (0.5 / 0), the munitions table\'s own', () => {
+    expect(pelvisV({ push: { horizontalMS: 0.5, upMS: 0 } })).toEqual(pelvisV({}));
+    expect(RAGDOLL_PUSH_DEFAULT).toEqual({ horizontalMS: PUSH_M_S, upMS: PUSH_UP_M_S });
   });
 
   it('a class value scales the push: horizontal and up each by their own ratio, jitter kept', () => {

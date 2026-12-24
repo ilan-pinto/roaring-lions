@@ -46,7 +46,7 @@ export const HANDOFF_MS = 0;
 export const BLEND_MS = 100;
 /** The push away from the killer: horizontal and upward m/s, and the hashed spread about them. A bullet lifts nobody: 0.4 m/s up
  *  held a man where he stood for gravity's first 0.1 s (GH-3132). */
-export const PUSH_M_S = 1.0;
+export const PUSH_M_S = 0.5;
 export const PUSH_UP_M_S = 0;
 export const PUSH_JITTER = 0.3;
 /**
