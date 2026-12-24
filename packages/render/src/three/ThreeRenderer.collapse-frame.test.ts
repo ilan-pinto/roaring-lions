@@ -1,7 +1,7 @@
 /**
  * GH-3100: what the frame a house falls pays for, and when the minimap's ground photograph is taken.
  *
- * Three rules, each pinned through the renderer's own `frame()` and `captureGroundAlbedo()`:
+ * Four rules, each pinned through the renderer's own `frame()` and `captureGroundAlbedo()`:
  *
  *  1. The frame a house falls cuts NO terrain chunk. Every chunk keeps the mesh it had, in the scene, so that frame draws the old
  *     ground (never a hole); the footprint's chunk is cut by the next frame, and the rest one a frame, oldest first. The frames
@@ -10,15 +10,18 @@
  *     already held (the same object, so the minimap redraws nothing) and draws nothing. The first ask with nothing due and
  *     nothing waiting takes one new photograph. After `GROUND_PHOTO_HOLD_TICKS` (one second) of waiting chunks it is taken
  *     anyway and takes that frame's chunk slot; never on a frame whose rebuild is still due.
- *  3. The output pass and the two targets a photograph draws through are made once and kept, so no photograph after the first
- *     compiles a program; `dispose()` releases them.
+ *  3. The output pass and the two targets a photograph draws through are made once and kept (another size resizes the
+ *     targets), so no photograph after the first compiles a program; `dispose()` releases them.
+ *  4. A held photograph's retake is drawn in its ask and its pixels are read back later, where the renderer can; the photograph
+ *     it replaces answers until they land. One read at a time; pixels are thrown away if the memo changed under them.
  *
- * What stays at once, held or not: the first photograph, a map change (`setDecor`, `setElevation`), a late ground texture and
- * the visual gate's `retakeGroundPhoto`.
+ * What stays at once, held or not: the first photograph, a map change (`setDecor`, `setElevation`), a late ground texture, the
+ * visual gate's `retakeGroundPhoto`, the `crown` layer's toggle, and any rebuild no collapse or gate announced.
  *
  * Harness: `ThreeRenderer.material-seam.test.ts`'s faked `WebGLRenderer`, real `Sim` and stubbed post chain, with the render
  * target calls `ThreeRenderer.ground-albedo.test.ts`'s fake has, so a legacy `init`, `frame` and photograph all run headless.
- * Each test has a one-line mutation that turns it red (listed in the commit message).
+ * The fake's asynchronous read is answered by the spec (`gl.flights`), so a test decides when, and whether, the pixels land.
+ * Each test has a one-line mutation that turns it red (listed in the commit messages).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
@@ -31,7 +34,20 @@ import { NULL_P3_SLOTS } from './node-material-adoption';
 import { ChunkedMeshLayer } from './terrain/chunk-layer';
 
 /** What the fake renderer was asked for since the spec last cleared it. */
-const gl = vi.hoisted(() => ({ readbacks: 0, sceneRendersIntoTarget: 0, targetsMade: 0, nodePhotographs: 0 }));
+const gl = vi.hoisted(() => ({
+  readbacks: 0,
+  sceneRendersIntoTarget: 0,
+  targetsMade: 0,
+  nodePhotographs: 0,
+  /** Whether the next renderer built has three's asynchronous read (`readRenderTargetPixelsAsync`). */
+  asyncRead: false,
+  /** What `isContextLost()` answers. */
+  lost: false,
+  /** One per asynchronous read started and not yet answered by the spec: `land(v)` fills its buffer with `v` and resolves it. */
+  flights: [] as { land(fill: number): void; fail(): void; empty(): void }[],
+  /** The next scene render into a target throws (a photograph that cannot be drawn). */
+  renderThrows: false,
+}));
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -43,6 +59,22 @@ vi.mock('three', async (importOriginal) => {
     shadowMap = { enabled: false, autoUpdate: true, type: actual.PCFShadowMap };
     info = { reset(): void {}, render: { calls: 0, triangles: 0 }, autoReset: true, programs: [] as unknown[] };
     private target: unknown = null;
+    readRenderTargetPixelsAsync?: (t: unknown, x: number, y: number, w: number, h: number, buffer: Uint8Array) => Promise<Uint8Array>;
+    constructor() {
+      if (!gl.asyncRead) return;
+      this.readRenderTargetPixelsAsync = (_t, _x, _y, w, h, buffer) =>
+        new Promise((resolve, reject) => {
+          gl.flights.push({
+            land: (fill) => {
+              buffer.fill(fill, 0, w * h * 4);
+              resolve(buffer);
+            },
+            fail: () => reject(new Error('the fence failed')),
+            // what three does for a target with no framebuffer: resolves with nothing, the buffer untouched
+            empty: () => resolve(undefined as unknown as Uint8Array),
+          });
+        });
+    }
     setClearColor(): void {}
     setPixelRatio(): void {}
     getPixelRatio(): number {
@@ -57,14 +89,16 @@ vi.mock('three', async (importOriginal) => {
     }
     clear(): void {}
     render(subject: THREE.Object3D): void {
-      if ((subject as THREE.Scene).isScene === true && this.target !== null) gl.sceneRendersIntoTarget++;
+      if ((subject as THREE.Scene).isScene !== true || this.target === null) return;
+      if (gl.renderThrows) throw new Error('the photograph cannot be drawn');
+      gl.sceneRendersIntoTarget++;
     }
     readRenderTargetPixels(_t: unknown, _x: number, _y: number, w: number, h: number, buffer: Uint8Array): void {
       gl.readbacks++;
       buffer.fill(7, 0, w * h * 4);
     }
     getContext(): { isContextLost(): boolean } {
-      return { isContextLost: () => false };
+      return { isContextLost: () => gl.lost };
     }
     forceContextLoss(): void {}
     dispose(): void {}
@@ -188,7 +222,9 @@ interface Private {
   scatterLayer: Layer;
   terrainDirty: boolean;
   hitStop: { remainingMs: number };
+  groundPhoto: ImageData | null;
   groundPhotoRig: { linear: THREE.WebGLRenderTarget; encoded: THREE.WebGLRenderTarget; output: { dispose(): void }; size: number } | null;
+  setDebugLayerVisible(layer: string, visible: boolean): number;
 }
 
 const HOST = { clientWidth: 320, clientHeight: 240, appendChild(): void {} } as unknown as HTMLElement;
@@ -252,6 +288,10 @@ beforeEach(() => {
   gl.sceneRendersIntoTarget = 0;
   gl.targetsMade = 0;
   gl.nodePhotographs = 0;
+  gl.asyncRead = false;
+  gl.lost = false;
+  gl.flights = [];
+  gl.renderThrows = false;
   vi.stubGlobal('ResizeObserver', class {
     observe(): void {}
     disconnect(): void {}
@@ -347,6 +387,8 @@ describe('the minimap photograph is held off the collapse frame and the chunk fr
   });
 
   it('the first ask with nothing due and nothing waiting takes ONE new photograph, and the next ask gets the same one', async () => {
+    // this renderer has no asynchronous read: the retake is read at once, and nothing is tried and caught on the way
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { r, priv, sim } = await boot();
     const held = r.captureGroundAlbedo(PX);
     fall(r, sim, 0);
@@ -358,7 +400,8 @@ describe('the minimap photograph is held off the collapse frame and the chunk fr
     expect(gl.readbacks).toBe(2);
     expect(r.captureGroundAlbedo(PX), 'the memo answers the next ask').toBe(fresh);
     expect(gl.readbacks).toBe(2);
-    expect(r.groundPhotoStats()).toMatchObject({ taken: 2, held: 0, forced: 0 });
+    expect(r.groundPhotoStats()).toMatchObject({ taken: 2, held: 0, forced: 0, readLater: 0 });
+    expect(warn).not.toHaveBeenCalled();
     r.dispose();
   });
 
@@ -528,16 +571,300 @@ describe('the photograph\'s output pass and targets are made once (GH-3100)', { 
     expect(priv.groundPhotoRig).toBeNull();
   });
 
-  it('another size makes a new pair and releases the old one', async () => {
+  it('another size resizes the same pair and keeps the pass, so its program is not linked again', async () => {
     const { r, priv } = await boot();
     r.captureGroundAlbedo(PX);
-    const old = priv.groundPhotoRig as NonNullable<Private['groundPhotoRig']>;
-    const released = [vi.spyOn(old.linear, 'dispose'), vi.spyOn(old.encoded, 'dispose'), vi.spyOn(old.output, 'dispose')];
+    const rig = priv.groundPhotoRig as NonNullable<Private['groundPhotoRig']>;
+    const released = vi.spyOn(rig.output, 'dispose');
     const made = gl.targetsMade;
-    r.captureGroundAlbedo(PX * 2);
-    expect(gl.targetsMade - made).toBe(2);
-    expect(released.map((d) => d.mock.calls.length), 'the old pair and its pass').toEqual([1, 1, 1]);
-    expect(priv.groundPhotoRig?.size).toBe(PX * 2);
+    const big = r.captureGroundAlbedo(PX * 2);
+    expect(big?.width).toBe(PX * 2);
+    expect(priv.groundPhotoRig, 'the same pass and targets').toBe(rig);
+    expect(gl.targetsMade - made, 'no new target').toBe(0);
+    expect([rig.size, rig.linear.width, rig.linear.height, rig.encoded.width, rig.encoded.height]).toEqual([PX * 2, PX * 2, PX * 2, PX * 2, PX * 2]);
+    expect(released).not.toHaveBeenCalled();
     r.dispose();
+  });
+});
+
+/**
+ * GH-3100, second cut: a HELD photograph's retake reads its pixels back later (`readRenderTargetPixelsAsync`: a pixel buffer and
+ * a fence), so the frame that draws it does not wait for the GPU. The photograph it replaces answers until the pixels land. The
+ * first photograph and everything answered at once (a map change, a late texture, the gate's retake) are read at once, as before.
+ */
+describe('a held photograph\'s retake reads its pixels back later (GH-3100)', { timeout: 60_000 }, () => {
+  /** A booted renderer with the asynchronous read, a first photograph, and a house fallen and all its chunks cut. */
+  async function heldAndQuiet(): Promise<{ r: ThreeRenderer; priv: Private; sim: Sim; held: ImageData }> {
+    gl.asyncRead = true;
+    const { r, priv, sim } = await boot();
+    const held = r.captureGroundAlbedo(PX);
+    expect(held, 'the first photograph is read at once').not.toBeNull();
+    expect(gl.flights).toHaveLength(0);
+    expect(gl.readbacks).toBe(1);
+    fall(r, sim, 0);
+    r.frame(1, 16);
+    drain(r, priv);
+    return { r, priv, sim, held: held as ImageData };
+  }
+
+  it('the ask that retakes gets the photograph already held; the new one is there once its pixels land, opaque', async () => {
+    const { r, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX), 'the retake\'s own ask').toBe(held);
+    expect(gl.flights, 'one read started').toHaveLength(1);
+    expect(gl.readbacks, 'and none that waits for the GPU').toBe(1);
+    expect(gl.sceneRendersIntoTarget, 'the scene was drawn for it in that ask').toBe(2);
+    expect(r.groundPhotoStats()).toMatchObject({ taken: 2, readLater: 1, flying: true, holding: false });
+    // asks while it flies start nothing and draw nothing
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    expect(gl.flights).toHaveLength(1);
+    expect(gl.sceneRendersIntoTarget).toBe(2);
+    gl.flights[0].land(5);
+    await r.groundPhotoSettled();
+    const fresh = r.captureGroundAlbedo(PX) as ImageData;
+    expect(fresh).not.toBe(held);
+    expect([fresh.data[0], fresh.data[1], fresh.data[2], fresh.data[3]], 'the landed pixels, alpha made opaque').toEqual([5, 5, 5, 255]);
+    expect(r.captureGroundAlbedo(PX)).toBe(fresh);
+    expect(r.groundPhotoStats()).toMatchObject({ taken: 2, flying: false });
+    expect(gl.readbacks).toBe(1);
+    r.dispose();
+  });
+
+  it('the retake forced at the limit takes its frame\'s chunk slot, read later or not', async () => {
+    gl.asyncRead = true;
+    const { r, priv, sim } = await boot();
+    const held = r.captureGroundAlbedo(PX);
+    fall(r, sim, 0);
+    r.frame(1, 16);
+    ticks(sim, GROUND_PHOTO_HOLD_TICKS);
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    expect(gl.flights).toHaveLength(1);
+    expect(r.groundPhotoStats()).toMatchObject({ taken: 2, forced: 1 });
+    expect(counting(priv, () => r.frame(1, 16)), 'the photograph took this frame\'s chunk slot').toEqual({ ground: 0, scatter: 0 });
+    r.dispose();
+  });
+
+  it('a retake the gate asks for while one flies is read at once, and the flight\'s pixels are thrown away', async () => {
+    const { r, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    expect(gl.flights).toHaveLength(1);
+    r.retakeGroundPhoto();
+    const now = r.captureGroundAlbedo(PX) as ImageData;
+    expect(now).not.toBeNull();
+    expect(now).not.toBe(held);
+    expect(gl.readbacks, 'read at once').toBe(2);
+    expect(now.data[0]).toBe(7);
+    gl.flights[0].land(5);
+    await r.groundPhotoSettled();
+    expect(r.captureGroundAlbedo(PX), 'the flight did not overwrite it').toBe(now);
+    expect(gl.flights).toHaveLength(1);
+    r.dispose();
+  });
+
+  it('another size asked for while one flies gets its own photograph, and the flight does not overwrite it', async () => {
+    const { r, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    const big = r.captureGroundAlbedo(PX * 2) as ImageData;
+    expect(big.width).toBe(PX * 2);
+    gl.flights[0].land(5);
+    await r.groundPhotoSettled();
+    expect(r.captureGroundAlbedo(PX * 2)).toBe(big);
+    r.dispose();
+  });
+
+  it('a house that falls while a retake flies: the flight lands, and one more retake follows its chunks', async () => {
+    const { r, priv, sim, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    fall(r, sim, 1);
+    gl.flights[0].land(5);
+    await r.groundPhotoSettled();
+    const landed = r.captureGroundAlbedo(PX) as ImageData;
+    expect(landed.data[0], 'the flight landed: it is newer than the one it replaced').toBe(5);
+    expect(priv.terrainDirty, 'and the ask on the second house\'s tick drew nothing').toBe(true);
+    expect(gl.flights).toHaveLength(1);
+    r.frame(1, 16);
+    drain(r, priv);
+    expect(r.captureGroundAlbedo(PX)).toBe(landed);
+    expect(gl.flights, 'the second house\'s retake').toHaveLength(2);
+    gl.flights[1].land(6);
+    await r.groundPhotoSettled();
+    expect((r.captureGroundAlbedo(PX) as ImageData).data[0]).toBe(6);
+    expect(gl.readbacks).toBe(1);
+    r.dispose();
+  });
+
+  it('a house whose chunks are all cut while a retake still flies waits for it: one read at a time, and its own retake after', async () => {
+    const { r, priv, sim, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    fall(r, sim, 1);
+    r.frame(1, 16);
+    drain(r, priv);
+    // nothing is due and nothing waits, and the second house's retake is owed; but the first one's pixels are still on their way
+    expect(r.groundPhotoStats()).toMatchObject({ holding: true, flying: true, chunksWaiting: 0 });
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    expect(gl.flights, 'no second read beside the first').toHaveLength(1);
+    expect(gl.sceneRendersIntoTarget).toBe(2);
+    gl.flights[0].land(5);
+    await r.groundPhotoSettled();
+    const landed = r.captureGroundAlbedo(PX) as ImageData;
+    expect(landed.data[0]).toBe(5);
+    expect(gl.flights, 'the second house\'s retake starts now').toHaveLength(2);
+    gl.flights[1].land(6);
+    await r.groundPhotoSettled();
+    expect((r.captureGroundAlbedo(PX) as ImageData).data[0], 'and the minimap ends on the ground as it is').toBe(6);
+    r.dispose();
+  });
+
+  it('a rebuild no collapse or gate announced is photographed at once, not later: the gate\'s layer checks redraw in the same task', async () => {
+    gl.asyncRead = true;
+    const { r, priv } = await boot();
+    const first = r.captureGroundAlbedo(PX);
+    priv.terrainDirty = true; // a building's model landing late, a debug layer that rebuilds
+    r.frame(1, 0);
+    const fresh = r.captureGroundAlbedo(PX);
+    expect(fresh).not.toBeNull();
+    expect(fresh, 'the new ground, in this very ask').not.toBe(first);
+    expect(gl.flights, 'nothing read later').toHaveLength(0);
+    expect(gl.readbacks).toBe(2);
+    r.dispose();
+  });
+
+  it('the crown layer\'s toggle is photographed at once even while a house\'s chunks wait', async () => {
+    gl.asyncRead = true;
+    const { r, priv, sim } = await boot();
+    const held = r.captureGroundAlbedo(PX);
+    fall(r, sim, 0);
+    r.frame(1, 16);
+    expect(priv.groundLayer.pendingCount).toBe(4);
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    // the visual gate's own sequence (`layerToggleScript`): toggle, a zero-time repaint, the minimap's redraw, one task
+    r.setDebugLayerVisible('crown', false);
+    r.frame(1, 0);
+    const toggled = r.captureGroundAlbedo(PX);
+    expect(toggled).not.toBeNull();
+    expect(toggled).not.toBe(held);
+    expect(gl.flights).toHaveLength(0);
+    expect(gl.readbacks).toBe(2);
+    r.dispose();
+  });
+
+  it('a read that fails because the context was lost does not turn the later read off', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { r, priv, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    gl.lost = true;
+    gl.flights[0].fail();
+    await r.groundPhotoSettled();
+    expect(priv.groundPhoto).toBe(held);
+    expect(warn).not.toHaveBeenCalled();
+    gl.lost = false;
+    expect(r.captureGroundAlbedo(PX), 'the context is back: the retake it owes is read later again').toBe(held);
+    expect(gl.flights).toHaveLength(2);
+    expect(gl.readbacks).toBe(1);
+    r.dispose();
+  });
+
+  it(`pixels that have not landed after ${GROUND_PHOTO_HOLD_TICKS} ticks are given up: the photograph is read at once, and the later read is off`, async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { r, priv, sim, held } = await heldAndQuiet();
+    // the retake starts on a tick that is not 0, so the limit is counted from the retake and not from the mission's start
+    ticks(sim, 7);
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    expect(gl.flights).toHaveLength(1);
+    ticks(sim, GROUND_PHOTO_HOLD_TICKS - 1);
+    expect(r.captureGroundAlbedo(PX), 'one tick short').toBe(held);
+    expect(gl.readbacks).toBe(1);
+    ticks(sim, 1);
+    const now = r.captureGroundAlbedo(PX) as ImageData;
+    expect(now).not.toBe(held);
+    expect(now.data[0], 'read at once').toBe(7);
+    expect(r.groundPhotoStats()).toMatchObject({ flying: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+    await r.groundPhotoSettled(); // resolves: nothing is waited for any more
+    // the pixels it gave up on land after all, and change nothing
+    gl.flights[0].land(5);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(priv.groundPhoto).toBe(now);
+    // and the next house's retake is read at once
+    fall(r, sim, 1);
+    r.frame(1, 16);
+    drain(r, priv);
+    expect(r.captureGroundAlbedo(PX)).not.toBe(now);
+    expect(gl.flights).toHaveLength(1);
+    r.dispose();
+  });
+
+  it('a read that fails keeps the photograph it had, says so once, and the retakes after it are read at once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { r, priv, sim, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    gl.flights[0].fail();
+    await r.groundPhotoSettled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(priv.groundPhoto, 'nothing was written').toBe(held);
+    const again = r.captureGroundAlbedo(PX) as ImageData;
+    expect(again, 'the retake it still owes, read at once').not.toBe(held);
+    expect(again.data[0]).toBe(7);
+    expect(gl.readbacks).toBe(2);
+    // and the next house's retake does not try the asynchronous read again
+    fall(r, sim, 1);
+    r.frame(1, 16);
+    drain(r, priv);
+    expect(r.captureGroundAlbedo(PX)).not.toBe(again);
+    expect(gl.flights).toHaveLength(1);
+    expect(gl.readbacks).toBe(3);
+    r.dispose();
+  });
+
+  it('pixels that land on a lost context are not a photograph: the old one stays and the retake is still owed', async () => {
+    const { r, priv, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    gl.lost = true;
+    gl.flights[0].land(0);
+    await r.groundPhotoSettled();
+    expect(priv.groundPhoto).toBe(held);
+    expect(r.groundPhotoStats()).toMatchObject({ holding: true, flying: false });
+    gl.lost = false;
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    expect(gl.flights).toHaveLength(2);
+    gl.flights[1].land(4);
+    await r.groundPhotoSettled();
+    expect((r.captureGroundAlbedo(PX) as ImageData).data[0]).toBe(4);
+    r.dispose();
+  });
+
+  it('a read that answers with no pixels is a failed read, not a blank photograph', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { r, priv, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    gl.flights[0].empty();
+    await r.groundPhotoSettled();
+    expect(priv.groundPhoto).toBe(held);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect((r.captureGroundAlbedo(PX) as ImageData).data[0], 'read at once').toBe(7);
+    r.dispose();
+  });
+
+  it('a retake that cannot be drawn answers as a failed photograph always has: null, and nothing flies', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { r } = await heldAndQuiet();
+    gl.renderThrows = true;
+    expect(r.captureGroundAlbedo(PX)).toBeNull();
+    expect(gl.flights).toHaveLength(0);
+    expect(r.groundPhotoStats()).toMatchObject({ taken: 1, readLater: 0, flying: false });
+    expect(warn).toHaveBeenCalled();
+    gl.renderThrows = false;
+    expect(r.captureGroundAlbedo(PX), 'and the next ask photographs').not.toBeNull();
+    r.dispose();
+  });
+
+  it('pixels that land after dispose are dropped', async () => {
+    const { r, priv, held } = await heldAndQuiet();
+    expect(r.captureGroundAlbedo(PX)).toBe(held);
+    r.dispose();
+    gl.flights[0].land(5);
+    await r.groundPhotoSettled();
+    expect(priv.groundPhoto?.data[0] ?? 0).not.toBe(5);
   });
 });

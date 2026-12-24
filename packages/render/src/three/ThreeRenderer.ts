@@ -1860,22 +1860,28 @@ export class ThreeRenderer implements Renderer {
   private readonly nodePhoto = new AsyncPhotoMemo<ImageData>();
   /**
    * GH-3100: the sim tick since which the photograph in the memo is known to be out of date and is being HELD, or null when it is
-   * current (or there is none). A house falling, a gate moving, the frame that rebuilds the terrain and every chunk cut after it
-   * set it (`holdGroundPhoto`); a new photograph and every `invalidateGroundPhoto` clear it. While it is set and the terrain is
-   * busy, `captureGroundAlbedo` answers with the photograph it has (`heldGroundPhoto`).
+   * current (or there is none). A house falling, a gate moving and every chunk cut after them set it (`holdGroundPhoto`); a new
+   * photograph and every `invalidateGroundPhoto` clear it. While it is set and the terrain is busy, `captureGroundAlbedo`
+   * answers with the photograph it has (`heldGroundPhoto`).
    */
   private groundPhotoStaleTick: number | null = null;
   /** GH-3100: the pass and the two targets `photographGround` draws through, made at the first photograph and kept. */
-  private groundPhotoRig: { readonly linear: THREE.WebGLRenderTarget; readonly encoded: THREE.WebGLRenderTarget; readonly output: OutputPass; readonly size: number } | null = null;
+  private groundPhotoRig: { readonly linear: THREE.WebGLRenderTarget; readonly encoded: THREE.WebGLRenderTarget; readonly output: OutputPass; size: number } | null = null;
   /** GH-3100: what the ground photograph has cost since boot (`groundPhotoStats`). */
-  private readonly groundPhotoCount = { taken: 0, held: 0, forced: 0, programsAdded: 0 };
+  private readonly groundPhotoCount = { taken: 0, held: 0, forced: 0, programsAdded: 0, readLater: 0 };
+  /** GH-3100: a held photograph's retake whose pixels are still on their way back (`retakeGroundPhotoLater`), legacy path. */
+  private groundPhotoFlight: Promise<void> | null = null;
+  /** The sim tick `groundPhotoFlight` started on (`giveUpGroundPhotoFlight`). */
+  private groundPhotoFlightTick = 0;
+  /** GH-3100: the asynchronous read failed once; every retake after it is read at once. */
+  private groundPhotoReadLaterOff = false;
 
   /**
-   * GH-3100: the ground changed in a way the photograph may WAIT for: a house fell, a gate moved, a frame rebuilt the terrain,
-   * or a waiting chunk was cut. The memo is kept, so the minimap keeps the picture it has (the same object: it redraws nothing) and
+   * GH-3100: the ground changed in a way the photograph may WAIT for: a house fell, a gate moved, or a waiting chunk was cut.
+   * The memo is kept, so the minimap keeps the picture it has (the same object: it redraws nothing) and
    * no photograph is taken in a frame that is already paying for the rebuild or a chunk. `heldGroundPhoto` says when it is
-   * retaken. Not for a change the picture must show at once (a new map, a late texture, the gate's retake): those are
-   * `invalidateGroundPhoto`.
+   * retaken. Not for a change the picture must show at once (a new map, a late texture, the gate's retake, a rebuild no
+   * collapse or gate announced): those are `invalidateGroundPhoto`.
    */
   private holdGroundPhoto(): void {
     if (this.groundPhotoStaleTick === null) this.groundPhotoStaleTick = this.sim.tickCount;
@@ -1910,15 +1916,94 @@ export class ThreeRenderer implements Renderer {
       }
       this.groundPhotoCount.forced++;
     }
+    // The retake. Where its pixels can come back later, this photograph answers until they land.
+    if (this.retakeGroundPhotoLater(size, have)) return have;
     this.dropGroundPhotoMemo();
     return null;
   }
 
+  /**
+   * GH-3100, second cut: draw the retake of a HELD photograph now and read its pixels back LATER
+   * (`WebGLRenderer.readRenderTargetPixelsAsync`: a pixel buffer and a fence), so the frame that draws it does not stop to wait
+   * for the GPU, which is what a `readPixels` does. Returns true when `replaced` is to keep answering: a retake is flying.
+   *
+   * Only this door. The first photograph and everything answered at once (a map change, a late texture, the gate's retake) have
+   * no photograph to answer with meanwhile, and are read at once as before; so is every retake on a renderer without the call,
+   * and every retake after one read failed.
+   *
+   * The pixels are accepted only if the memo is still the photograph they were to replace: anything that dropped or replaced it
+   * since (`invalidateGroundPhoto`, a photograph at another size) wins, and they are thrown away. A house that falls while they
+   * fly does not stop them: they are newer than what they replace, and that house's own hold retakes after them.
+   */
+  private retakeGroundPhotoLater(size: number, replaced: ImageData): boolean {
+    if (this.groundPhotoFlight !== null) return true;
+    const gl = this.glRenderer;
+    // `gl` is null on a node boot, whose photograph has been read back later since GH-943 (`nodePhoto`).
+    if (gl === null || this.groundPhotoReadLaterOff) return false;
+    const readLater = (gl as { readRenderTargetPixelsAsync?: THREE.WebGLRenderer['readRenderTargetPixelsAsync'] }).readRenderTargetPixelsAsync;
+    if (typeof readLater !== 'function') return false;
+    const pixels = new Uint8Array(size * size * 4);
+    const read = this.drawGroundPhoto(size, (encoded) => readLater.call(gl, encoded, 0, 0, size, size, pixels));
+    if (read === null) return false;
+    this.notePhotographTaken();
+    this.groundPhotoCount.readLater++;
+    const flight: Promise<void> = read
+      .then((out) => {
+        // three answers with nothing, and reads nothing, when the target has no framebuffer.
+        if (out !== pixels) throw new Error('no pixels came back');
+      })
+      .then(
+        () => {
+          if (this.disposed || this.groundPhoto !== replaced) return;
+          // A context lost while they flew hands back an empty buffer, not a picture: keep the old one, and still owe the retake.
+          if (gl.getContext().isContextLost()) {
+            this.holdGroundPhoto();
+            return;
+          }
+          this.groundPhoto = groundPhotoImage(pixels, size);
+          this.groundPhotoPx = size;
+        },
+        (err: unknown) => {
+          if (this.disposed) return;
+          if (this.groundPhoto === replaced) this.holdGroundPhoto();
+          // A lost context fails the fence, and says nothing about the read: it is tried again when the context is back.
+          if (gl.getContext().isContextLost()) return;
+          this.groundPhotoReadLaterOff = true;
+          console.warn('[lions] ground albedo read-back failed; the minimap keeps the picture it has and the next one is read at once:', err);
+        }
+      )
+      .finally(() => {
+        if (this.groundPhotoFlight === flight) this.groundPhotoFlight = null;
+      });
+    this.groundPhotoFlight = flight;
+    this.groundPhotoFlightTick = this.sim.tickCount;
+    return true;
+  }
+
+  /**
+   * GH-3100: pixels that have not landed `GROUND_PHOTO_HOLD_TICKS` after their retake was drawn are given up, so a read that
+   * never ends (a fence that never signals) cannot leave the minimap on an old photograph for good: the memo is dropped, this
+   * ask photographs and reads at once, and so does every retake after it. The late pixels, if they ever land, find the memo
+   * changed and are thrown away.
+   */
+  private giveUpGroundPhotoFlight(): void {
+    if (this.groundPhotoFlight === null || this.sim.tickCount - this.groundPhotoFlightTick < GROUND_PHOTO_HOLD_TICKS) return;
+    this.groundPhotoFlight = null;
+    this.groundPhotoReadLaterOff = true;
+    this.invalidateGroundPhoto();
+    console.warn(`[lions] ground albedo read-back did not land in ${GROUND_PHOTO_HOLD_TICKS} ticks; the minimap's photograph is read at once from here on`);
+  }
+
   /** `Renderer`-side readout for a measuring harness (`__lions.renderer.groundPhotoStats()`), GH-3100: photographs taken, asks
-   *  answered with a held one, photographs forced by the limit, and the programs three linked for all of them together (the kept
-   *  pass makes that the first photograph's alone). Presentation only. */
-  groundPhotoStats(): { taken: number; held: number; forced: number; programsAdded: number; holding: boolean; chunksWaiting: number } {
-    return { ...this.groundPhotoCount, holding: this.groundPhotoStaleTick !== null, chunksWaiting: this.waitingTerrainChunks() };
+   *  answered with a held one, photographs forced by the limit, the programs three linked for all of them together (the kept
+   *  pass makes that the first photograph's alone), and how many of them were read back later. Presentation only. */
+  groundPhotoStats(): { taken: number; held: number; forced: number; programsAdded: number; readLater: number; holding: boolean; flying: boolean; chunksWaiting: number } {
+    return {
+      ...this.groundPhotoCount,
+      holding: this.groundPhotoStaleTick !== null,
+      flying: this.groundPhotoFlight !== null,
+      chunksWaiting: this.waitingTerrainChunks(),
+    };
   }
 
   private dropGroundPhotoMemo(): void {
@@ -5207,10 +5292,11 @@ export class ThreeRenderer implements Renderer {
     if (this.terrainDirty) {
       this.rebuildTerrain();
       this.terrainDirty = false;
-      // The minimap's photograph is of the ground that just went away. Held, not dropped (GH-3100): it answers until the
-      // chunks this rebuild touched are cut, so this frame and theirs pay for no photograph. With nothing left waiting (a
-      // full build, a map left whole) the next ask takes the new one.
-      this.holdGroundPhoto();
+      // The minimap's photograph is of the ground that just went away. A house that fell or a gate that moved is already
+      // holding it (`holdGroundPhoto`, GH-3100), and it stays held until the chunks this rebuild touched are cut. Any other
+      // rebuild (a building's model landing late, a debug layer) drops it, so the next ask photographs at once: the visual
+      // gate's layer checks toggle, repaint and redraw the minimap in one task, with the frame loop frozen.
+      if (this.groundPhotoStaleTick === null) this.invalidateGroundPhoto();
     } else if (!this.terrainChunkSpent) {
       // At most one chunk a frame, never in the frame of a rebuild (which cuts none itself), and not in a frame that follows a
       // photograph taken since the last one.
@@ -5612,6 +5698,8 @@ export class ThreeRenderer implements Renderer {
         this.applyCrowns();
         this.refreshSurface();
         this.terrainDirty = true;
+        // At once, whatever is held (GH-3100): the gate reads this layer off the minimap's photograph, in the toggle's own task.
+        this.invalidateGroundPhoto();
         let tiles = 0;
         if (this.crown) for (const c of this.crown) tiles += c;
         return tiles;
@@ -6089,6 +6177,7 @@ export class ThreeRenderer implements Renderer {
     const size = Math.floor(sizePx);
     // GH-3100: a photograph a collapse made stale is kept while the terrain is busy with it. Above the settle, so the ask on
     // the tick a house falls does not do the rebuild either: `frame()` does, a moment later.
+    this.giveUpGroundPhotoFlight();
     const held = this.heldGroundPhoto(size);
     if (held !== null) return held;
     this.settleTerrainForPhoto();
@@ -6174,8 +6263,10 @@ export class ThreeRenderer implements Renderer {
   }
 
   /** `Renderer.groundPhotoSettled` (`api.ts`): resolves when no ground photograph is in flight. The capture protocol awaits it before the minimap's fresh redraw. */
-  groundPhotoSettled(): Promise<void> {
-    return this.nodePhoto.settled();
+  async groundPhotoSettled(): Promise<void> {
+    await this.nodePhoto.settled();
+    // GH-3100: a legacy retake whose pixels are still on their way. One started while waiting is waited for too.
+    while (this.groundPhotoFlight !== null) await this.groundPhotoFlight;
   }
 
   /**
@@ -6377,6 +6468,20 @@ export class ThreeRenderer implements Renderer {
    * GTAO, no vignette, no SMAA.
    */
   private photographGround(size: number): ImageData | null {
+    const pixels = this.drawGroundPhoto(size, (encoded) => {
+      const out = new Uint8Array(size * size * 4);
+      this.renderer.readRenderTargetPixels(encoded, 0, 0, size, size, out);
+      return out;
+    });
+    return pixels === null ? null : groundPhotoImage(pixels, size);
+  }
+
+  /**
+   * The drawing half of a ground photograph: the scene, from above, into the kept targets, then `read` on the encoded one.
+   * `read` is the readback: at once (`photographGround`), or started now and landing later (`retakeGroundPhotoLater`). Null on
+   * anything it cannot do.
+   */
+  private drawGroundPhoto<T>(size: number, read: (encoded: THREE.WebGLRenderTarget) => T): T | null {
     // GH-943 P0: the ground photograph is a WebGLRenderer render target. A node boot keeps the minimap's painted terrain until
     // P1 ports it ASYNC on the SAME renderer (never a second renderer over this scene graph).
     if (this.glRenderer === null) return null;
@@ -6442,15 +6547,7 @@ export class ThreeRenderer implements Renderer {
         restoreLayers();
       }
 
-      const pixels = new Uint8Array(size * size * 4);
-      this.renderer.readRenderTargetPixels(encoded, 0, 0, size, size, pixels);
-      // GH-1705 A1: the FX write their transmittance into the scene alpha and this `OutputPass` passes it through; the minimap
-      // draws the photo with its alpha, so a smoke puff would land as a see-through hole. The ground is opaque.
-      opaqueAlpha(pixels);
-      // The rows are bottom-up here (GL's origin) and the app flips them --
-      // `minimap.ts`'s `flipRows`, which is pure and has the two tests this
-      // method cannot have.
-      return new ImageData(new Uint8ClampedArray(pixels.buffer), size, size);
+      return read(encoded);
     } catch (err) {
       console.warn('[lions] ground albedo capture failed; the minimap keeps its painted terrain:', err);
       return null;
@@ -6461,8 +6558,9 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3100: the output pass and the two targets a ground photograph draws through, at `size`; made once and kept until another
-   * size is asked for or the renderer is disposed.
+   * GH-3100: the output pass and the two targets a ground photograph draws through, at `size`; made once and kept until the
+   * renderer is disposed. Another size (the briefing asks at its own) resizes the two targets and keeps the pass, whose program
+   * is the cost worth keeping.
    *
    * HalfFloat for the scene pass, exactly as `post-chain.ts`'s own target is and for the same reason: the scene renders linear
    * and unclamped, so an 8-bit intermediate would crush the highlights before tone mapping ever saw them. The second target is
@@ -6470,8 +6568,15 @@ export class ThreeRenderer implements Renderer {
    * buffer each): 1.2 MiB at 256.
    */
   private groundPhotoRigFor(size: number): NonNullable<ThreeRenderer['groundPhotoRig']> {
-    if (this.groundPhotoRig !== null && this.groundPhotoRig.size === size) return this.groundPhotoRig;
-    this.disposeGroundPhotoRig();
+    const rig = this.groundPhotoRig;
+    if (rig !== null) {
+      if (rig.size !== size) {
+        rig.linear.setSize(size, size);
+        rig.encoded.setSize(size, size);
+        rig.size = size;
+      }
+      return rig;
+    }
     this.groundPhotoRig = {
       linear: new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType }),
       encoded: new THREE.WebGLRenderTarget(size, size),
@@ -18381,6 +18486,20 @@ const ROOT_SCALE = new THREE.Vector3();
 const ROOT_AXIS_Y = new THREE.Vector3(0, 1, 0);
 const INSTANCE_SCRATCH = new THREE.Matrix4();
 const STANDING_AT = new THREE.Vector3();
+
+
+/**
+ * A ground photograph's pixels as the `ImageData` the minimap is handed, for both readbacks (at once, and later).
+ *
+ * GH-1705 A1: the FX write their transmittance into the scene alpha and the photograph's `OutputPass` passes it through; the
+ * minimap draws the photo with its alpha, so a smoke puff would land as a see-through hole. The ground is opaque. The rows are
+ * bottom-up here (GL's origin) and the app flips them -- `minimap.ts`'s `flipRows`, which is pure and has the two tests this
+ * cannot have.
+ */
+function groundPhotoImage(pixels: Uint8Array<ArrayBuffer>, size: number): ImageData {
+  opaqueAlpha(pixels);
+  return new ImageData(new Uint8ClampedArray(pixels.buffer), size, size);
+}
 
 /** The matrix a clone's root would have for `spec`, with `heightFactor` on Y. */
 function instanceRootMatrix(spec: InstanceRootSpec, heightFactor: number, out: THREE.Matrix4): THREE.Matrix4 {

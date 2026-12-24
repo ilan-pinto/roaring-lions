@@ -1462,7 +1462,8 @@ export class Minimap {
    *
    * Called once per redraw. The comparison is IDENTITY and the renderer
    * promises it (`Renderer.captureGroundAlbedo`): the same `ImageData` comes
-   * back until the terrain is rebuilt or a ground texture lands, so the
+   * back until a new photograph is taken (the ground changed and has been
+   * redrawn, or a ground texture landed), so the
    * steady-state cost of asking four times a second is a reference compare.
    * `null === null` short-circuits the same way, so a renderer that keeps
    * answering null never re-enters `groundFor` at all.
