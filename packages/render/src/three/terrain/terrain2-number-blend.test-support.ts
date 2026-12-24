@@ -24,7 +24,7 @@ const lift =
 export const VEC = Object.fromEntries(Object.entries(n).map(([k, fn]) => [k, lift(fn as (...xs: number[]) => number)])) as unknown as Ops<V>;
 export const BV: BlendVec<V> = { luma: (c) => [0.2126 * at(c, 0) + 0.7152 * at(c, 1) + 0.0722 * at(c, 2)], one3: [1, 1, 1] };
 
-/** What the node twin feeds a slot it does not tap: (1, 1, 1) and height 0, as legacy. */
+/** What a slot that is not tapped is fed: `skipped slots as the twin feeds them` gives it the slot's own mean (a ratio of exactly 1, as legacy's (1, 1, 1) after its division) and height 0. */
 export type Feed = 'every texel' | 'skipped slots as the twin feeds them' | 'raw weights built by the blend';
 
 export function shared(s: Sample, u: Knobs, feed: Feed, handed?: readonly V[], stage?: GroundStage<V>): V {
@@ -37,7 +37,7 @@ export function shared(s: Sample, u: Knobs, feed: Feed, handed?: readonly V[], s
   s.hex.forEach((hex, j) => {
     const slot = j + 1;
     const skip = feed === 'skipped slots as the twin feeds them' && !(at(raw[slot] as V, 0) > 0);
-    let texel: V = [1, 1, 1];
+    let texel: V = [...(u.mean[slot] as Rgb)];
     let height: V = [0];
     if (!skip) {
       const h = hex.texels.map((t) => heightOfAlpha(VEC, [t[3]])) as [V, V, V];

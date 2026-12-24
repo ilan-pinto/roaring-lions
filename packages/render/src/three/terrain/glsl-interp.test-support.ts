@@ -9,9 +9,10 @@
  * Two properties the specs lean on:
  *  - a variable READ before any statement assigned it throws (GLSL would read garbage). So a value computed only inside a skipped
  *    `if` and read outside it is an error, not a silent wrong number;
- *  - `texture` and `textureGrad` are a callback, which sees the sampler's uniform value and the uv: the spec decides what an image
- *    holds and learns where it was sampled. `dFdx`, `dFdy` and `fwidth` return zero of their argument's shape (one fragment has no
- *    neighbours; the gradients only choose a mip, which the callback ignores).
+ *  - `texture` and `textureGrad` are a callback, which sees the sampler's uniform value, the uv and (for `textureGrad`) the two
+ *    gradients: the spec decides what an image holds and learns where, and at what footprint, it was sampled;
+ *  - one fragment has no neighbours, so `dFdx`, `dFdy` and `fwidth` are a callback too: the spec says what the screen-space rate
+ *    of the argument is, knowing it by its value. With no callback they return zero of the argument's shape.
  *
  * Test support only: no production module imports this file. three-free.
  */
@@ -26,8 +27,14 @@ export type Sampler = object;
 export interface RunOptions {
   /** A uniform, varying or other input by its GLSL name. `undefined` for an unknown name throws at the read. */
   readonly input: (name: string) => Value | Sampler | undefined;
-  /** One texture sample: the sampler's input value and the uv. */
-  readonly sample: (sampler: Sampler, uv: readonly [number, number]) => readonly [number, number, number, number];
+  /** One texture sample: the sampler's input value, the uv, and for `textureGrad` its two gradient arguments. */
+  readonly sample: (
+    sampler: Sampler,
+    uv: readonly [number, number],
+    grad?: readonly [readonly [number, number], readonly [number, number]]
+  ) => readonly [number, number, number, number];
+  /** `dFdx`, `dFdy` or `fwidth` of an expression whose value at this fragment is `value`. Absent: zero of the value's shape. */
+  readonly derivative?: (kind: 'dFdx' | 'dFdy' | 'fwidth', value: Value) => Value;
   /** Stop after the first statement that assigns this variable whole (default: run to the end). */
   readonly until?: string;
 }
@@ -119,12 +126,19 @@ export function runGlslMain(source: string, opts: RunOptions): Map<string, Value
       case 'textureGrad': {
         const uv = v(1);
         if (!isVec(uv) || uv.length !== 2) throw new Error(`glsl-interp: ${name} needs a vec2 uv (${where})`);
-        return opts.sample(args[0] as Sampler, [uv[0] as number, uv[1] as number]);
+        if (name === 'texture') return opts.sample(args[0] as Sampler, [uv[0] as number, uv[1] as number]);
+        const gx = v(2);
+        const gy = v(3);
+        if (!isVec(gx) || gx.length !== 2 || !isVec(gy) || gy.length !== 2) throw new Error(`glsl-interp: textureGrad needs two vec2 gradients (${where})`);
+        return opts.sample(args[0] as Sampler, [uv[0] as number, uv[1] as number], [
+          [gx[0] as number, gx[1] as number],
+          [gy[0] as number, gy[1] as number],
+        ]);
       }
       case 'dFdx':
       case 'dFdy':
       case 'fwidth':
-        return map1(v(0), () => 0, where);
+        return opts.derivative === undefined ? map1(v(0), () => 0, where) : opts.derivative(name, v(0));
       case 'floor':
         return map1(v(0), Math.floor, where);
       case 'abs':

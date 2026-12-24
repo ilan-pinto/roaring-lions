@@ -706,7 +706,11 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
 - **The twin is checked by RUNNING its program** (`mesh.node.terrain2-eval.test.ts`): three's `GLSLNodeBuilder` output is
   interpreted one fragment at a time (`glsl-interp.test-support.ts`: a variable read before it is set throws) and compared with
   `terrain2-legacy-oracle.test-support.ts`, a literal transcription of the legacy text that imports nothing. A spec that re-states
-  the wiring by hand cannot see a wrong wiring: twelve of them passed the first set of specs.
+  the wiring by hand cannot see a wrong wiring: twelve of them passed the first set of specs. Under the stage, which legacy has no
+  text for, the oracle adds the stage from the GH-1226 design's own formulas and taps every slot, and the shared maths is held to
+  the same oracle (two readers of one function agree with each other whatever it does). The spec also supplies the screen-space
+  rates and checks both gradients of every explicit-gradient tap: they choose the mip, so a wrong one moves no colour here.
+  Its limits: double precision, the WebGL2 program only (the WGSL is read by structure), no joints with terrain2.
 - **Cost** (M3 Pro, Metal, DPR 2, high, boot view): +0.35 to +0.7 ms a frame; ground textures +11.2 MB GPU on arid (soil and
   mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws. That
   is the LEGACY path's reading; the node path's is not measured.

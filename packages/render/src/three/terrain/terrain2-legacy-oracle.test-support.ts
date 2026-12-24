@@ -7,6 +7,12 @@
  * It imports NOTHING: an oracle that took its constants from the code under test would agree with any change to them.
  * `mesh.terrain2.test.ts` and `mesh.anti-tile.test.ts` pin the legacy text to those same constants.
  *
+ * The height-blend STAGE (GH-1226) is node-only, so legacy has no text for it. `legacy(s, u, stage)` adds it from the DESIGN's own
+ * formulas (`docs/superpowers/specs/2026-11-12-gh1226-height-blend-design.md`, section 3.2), again in scalar arithmetic with
+ * literals, at the place the design names: after the weights, before the road. Two rules for terrain2 come from GH-3114: soil is
+ * open ground (it counts toward the soil weight and gives rock the same fraction; its texture is not softened), and under a stage
+ * NO slot is skipped here (a skip must be invisible, so the oracle taps everything).
+ *
  * Test support only: no production module imports this file.
  */
 
@@ -102,8 +108,27 @@ function legacyHex(hex: Hex, mean: Rgb): Rgba {
   return [c[0], c[1], c[2], (w[0] as number) * (h[0] as number) + (w[1] as number) * (h[1] as number) + (w[2] as number) * (h[2] as number)];
 }
 
-/** `terrain2BlendGlsl()` from its prelude to `diffuseColor.rgb *= rlAlbedo * macro`, for one fragment. */
-export function legacy(s: Sample, u: Knobs): Rgb {
+/** The height-blend stage at one fragment: the field's texel (slope byte, tpi byte, patch byte, each / 255) and the theme's numbers. */
+export interface Stage {
+  readonly field: Rgb;
+  /** LINEAR rgb. */
+  readonly rockTone: Rgb;
+  readonly hollowTone: Rgb;
+  /** `aR`, `aH`, `kH`, `amp`. */
+  readonly rockAmp: number;
+  readonly hollowAmp: number;
+  readonly soften: number;
+  readonly amp: number;
+  /** The slope exposure ramp's edges, degrees. */
+  readonly slopeLo: number;
+  readonly slopeHi: number;
+}
+
+/**
+ * `terrain2BlendGlsl()` from its prelude to `diffuseColor.rgb *= rlAlbedo * macro`, for one fragment. With `stage`, the node
+ * path's height blend between the weights and the road (texture edge on, no joints: arid).
+ */
+export function legacy(s: Sample, u: Knobs, stage?: Stage): Rgb {
   // TERRAIN2_PRELUDE.
   const atTop = step(s.wall, -0.5);
   const atSoil = smoothstep(0.15, 0.45, (s.macro * 255.0 - 128.0) / 127.0 + u.soilBias) * atTop;
@@ -125,12 +150,14 @@ export function legacy(s: Sample, u: Knobs): Rgb {
   // The five hex-tiled slots, each skipped on a 0 raw weight.
   const skipped: Rgba = [1, 1, 1, 0];
   const slotH: Rgba[] = [sandH];
-  for (let i = 1; i <= 5; i++) slotH.push((atW[i] as number) > 0.0 ? legacyHex(s.hex[i - 1] as Hex, u.mean[i] as Rgb) : skipped);
+  for (let i = 1; i <= 5; i++) {
+    slotH.push(stage !== undefined || (atW[i] as number) > 0.0 ? legacyHex(s.hex[i - 1] as Hex, u.mean[i] as Rgb) : skipped);
+  }
   // GROUND_BLEND_GLSL's weights and factors.
   const top = step(s.wall, -0.5);
   let w0 = top * s.a[0];
   const w = [0, top * s.a[1] + (1.0 - top) * Math.max(s.wall, 0.0), top * s.a[2], top * s.a[3], top * s.b[0], 0];
-  const f = slotH.map((t, i) => rgb((k) => mix(1.0, t[k], u.strength[i] as number)));
+  let f = slotH.map((t, i) => rgb((k) => mix(1.0, t[k], u.strength[i] as number)));
   // TERRAIN2_WEIGHTS.
   const soilM = smoothstep(0.15, 0.45, (s.macro * 255.0 - 128.0) / 127.0 + u.soilBias) * top;
   w[5] = w0 * soilM;
@@ -155,6 +182,36 @@ export function legacy(s: Sample, u: Knobs): Rgb {
   if (bSum > 0.0) {
     const k = t2S / bSum;
     for (let i = 0; i < 6; i++) w[i] = (bb[i] as number) * k;
+  }
+  // The height blend (design 3.2), on the weights and factors above and the vertex tone.
+  let vertexTone: Rgb = s.vertexTone;
+  if (stage !== undefined) {
+    const clamp01 = (x: number): number => Math.min(Math.max(x, 0.0), 1.0);
+    const deg = stage.field[0] * 64.0;
+    const t = (stage.field[1] * 255.0 - 128.0) / 127.0;
+    const n = stage.field[2];
+    const eRaw = clamp01(smoothstep(stage.slopeLo, stage.slopeHi, deg) + 0.6 * smoothstep(0.15, 0.45, t));
+    const eP = clamp01(eRaw * (1.0 + 0.5 * (2.0 * n - 1.0)));
+    const fRock = f[1] as Rgb;
+    const lr = fRock[0] * 0.2126 + fRock[1] * 0.7152 + fRock[2] * 0.0722;
+    const e = clamp01(eP + 0.6 * (lr - 1.0) * 4.0 * eP * (1.0 - eP));
+    const h = smoothstep(0.12, 0.4, -t) * (1.0 - smoothstep(8.0, 16.0, deg)) * (1.0 - e);
+    // Soil is open ground: it is in the soil weight, and it gives rock the same fraction the open weight does.
+    const open = (w[0] as number) + (w[5] as number);
+    const soil = open + (w[4] as number) + 0.5 * (w[2] as number);
+    const mE = stage.amp * e * soil;
+    const mH = stage.amp * h * soil;
+    const give = stage.amp * e;
+    w[1] = (w[1] as number) + give * (open + (w[4] as number) + 0.5 * (w[2] as number));
+    w[0] = (w[0] as number) * (1.0 - give);
+    w[5] = (w[5] as number) * (1.0 - give);
+    w[4] = (w[4] as number) * (1.0 - give);
+    w[2] = (w[2] as number) * (1.0 - 0.5 * give);
+    // The hollow softens the OPEN slot's texture only.
+    const open0 = f[0] as Rgb;
+    f = [rgb((k) => mix(1.0, open0[k], 1.0 - stage.soften * mH)), ...f.slice(1)];
+    const hollowed = rgb((k) => mix(s.vertexTone[k], stage.hollowTone[k], stage.hollowAmp * mH));
+    vertexTone = rgb((k) => mix(hollowed[k], stage.rockTone[k], stage.rockAmp * mE));
   }
   // The road.
   let roadSurf = 0.0;
@@ -181,7 +238,7 @@ export function legacy(s: Sample, u: Knobs): Rgb {
     grainTerm = rgb((k) => roadSurf * (mix(1.0, grain[k], u.grainGain) - 1.0));
   }
   for (let i = 0; i < 6; i++) w[i] = (w[i] as number) * (1.0 - roadSurf);
-  let diffuse: Rgb = s.vertexTone;
+  let diffuse: Rgb = vertexTone;
   diffuse = rgb((k) => mix(diffuse[k], u.soilTone[k], 0.55 * (w[5] as number)));
   diffuse = rgb((k) => mix(diffuse[k], u.roadTone[k], roadSurf));
   diffuse = rgb((k) => mix(diffuse[k], u.shoulderTone[k], shoulder));

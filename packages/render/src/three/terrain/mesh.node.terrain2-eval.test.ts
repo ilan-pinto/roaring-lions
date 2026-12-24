@@ -14,9 +14,14 @@
  * in the colour. The oracle evaluates the same functions at positions it works out itself (`legacyHexTaps`, from the legacy text).
  * Everything the oracle is given is a literal written here and then written into the owner's uniform record.
  *
- * With the height-blend STAGE (node only; legacy has none) the reference is the shared maths on numbers with the real
- * `heightBlendStage`, fed EVERY texel: the twin's skips must change no pixel there either. That is the case the first port got
- * wrong (rock skipped where the stage moves weight into it).
+ * With the height-blend STAGE (node only; legacy has no text for it) the oracle adds the stage from its DESIGN's formulas, with
+ * literals, and taps every slot: the twin's skips must change no pixel there either. That is the case the first port got wrong
+ * (rock skipped where the stage moves weight into it). The shared maths on numbers, with the real `heightBlendStage`, is held to
+ * the same oracle, so the twin and the maths cannot be wrong together.
+ *
+ * The screen-space rates are the spec's too: it tells the program what `dFdx` and `dFdy` of the ground uv and of the world position
+ * are, and reads back the two gradients of every explicit-gradient tap (they choose the mip: a wrong one draws shimmer or smear,
+ * with every colour here unchanged).
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -26,7 +31,7 @@ import { buildNodeGround } from './mesh.node';
 import { heightBlendStage } from './height-blend';
 import { installHeightBlend, type HeightBlendRecord } from './height-blend-record';
 import { runGlslMain, type Sampler, type Value } from './glsl-interp.test-support';
-import { legacy, legacyHexTaps, type Hex, type Knobs, type Rgb, type Rgba, type Sample } from './terrain2-legacy-oracle.test-support';
+import { legacy, legacyHexTaps, type Hex, type Knobs, type Rgb, type Rgba, type Sample, type Stage } from './terrain2-legacy-oracle.test-support';
 import { BV, VEC, shared, type V } from './terrain2-number-blend.test-support';
 
 // jsdom has no ImageBitmap; three's texture-node update tests `image instanceof ImageBitmap`.
@@ -84,6 +89,9 @@ const IMAGES: Readonly<Record<string, (u: number, v: number) => Rgba>> = {
 interface Fragment {
   readonly world: readonly [number, number, number];
   readonly groundUv: readonly [number, number];
+  /** The screen-space rates of the ground uv and of world xz, each as [d/dx, d/dy]. On a wall the two differ. */
+  readonly dUv: readonly [readonly [number, number], readonly [number, number]];
+  readonly dWorld: readonly [readonly [number, number], readonly [number, number]];
   readonly wall: number;
   readonly vertexTone: Rgb;
   readonly a: Rgba;
@@ -119,6 +127,8 @@ function fragments(seed: number, count: number): Array<{ kind: Kind; f: Fragment
     const f: Fragment = {
       world: [r() * MAP[0], r() * 3, r() * MAP[1]],
       groundUv: [r() * 48, r() * 48],
+      dUv: [[0.011 + 0.01 * r(), -0.004 * r()], [0.003 * r(), 0.019 + 0.01 * r()]],
+      dWorld: [[0.031 + 0.01 * r(), 0.007 * r()], [-0.006 * r(), 0.043 + 0.01 * r()]],
       wall: kind === 'wall' ? r() : -1,
       vertexTone: [0.3 + 0.4 * r(), 0.3 + 0.3 * r(), 0.2 + 0.3 * r()],
       a: a as unknown as Rgba,
@@ -157,11 +167,29 @@ function sampleOf(f: Fragment): Sample {
 
 // -- The twin, compiled and run ------------------------------------------------------------------------------------------------------
 
-const RECORD = { aR: 0.75, aH: 0.45, kH: 0.4, amp: 1, rockTone: [0.36, 0.31, 0.26], hollowTone: [0.22, 0.19, 0.15] } as const;
+/** The stage's numbers: arid's own slope band (8 to 26 degrees), the texture edge, no joints. */
+const RECORD = { aR: 0.75, aH: 0.45, kH: 0.4, amp: 1, rockTone: [0.36, 0.31, 0.26], hollowTone: [0.22, 0.19, 0.15], slope: { loDeg: 8, hiDeg: 26 } } as const;
+const stageOf = (f: Fragment): Stage => ({
+  field: f.field,
+  rockTone: RECORD.rockTone,
+  hollowTone: RECORD.hollowTone,
+  rockAmp: 0.75,
+  hollowAmp: 0.45,
+  soften: 0.4,
+  amp: 1,
+  slopeLo: 8,
+  slopeHi: 26,
+});
 
 interface Twin {
   /** Runs one fragment: the colour the program leaves in `DiffuseColor`, and every texture sample it took. */
-  readonly run: (f: Fragment) => { readonly colour: Rgb; readonly taps: ReadonlyArray<{ readonly image: string; readonly uv: readonly [number, number] }> };
+  readonly run: (f: Fragment) => { readonly colour: Rgb; readonly taps: readonly Tap[] };
+}
+interface Tap {
+  readonly image: string;
+  readonly uv: readonly [number, number];
+  /** An explicit-gradient tap's two gradients. */
+  readonly grad?: readonly [readonly [number, number], readonly [number, number]];
 }
 
 async function twinOf(knobs: Knobs, opts: { stage?: boolean; maths?: typeof MATERIAL_MATHS.ground } = {}): Promise<Twin> {
@@ -219,8 +247,8 @@ async function twinOf(knobs: Knobs, opts: { stage?: boolean; maths?: typeof MATE
       aH: RECORD.aH,
       kH: RECORD.kH,
       amp: RECORD.amp,
-      // Arid: the texture edge, no joints.
-      options: { textureEdge: true, joints: false },
+      // Arid: the texture edge, no joints, its own slope band.
+      options: { textureEdge: true, joints: false, slope: RECORD.slope },
     };
     installHeightBlend(owner, record);
   }
@@ -276,7 +304,8 @@ async function twinOf(knobs: Knobs, opts: { stage?: boolean; maths?: typeof MATE
 
   return {
     run: (f) => {
-      const taps: Array<{ image: string; uv: readonly [number, number] }> = [];
+      const taps: Tap[] = [];
+      const same = (a: Value, b: readonly number[]): boolean => Array.isArray(a) && a.length === b.length && a.every((x, k) => Math.abs((x as number) - (b[k] as number)) <= 1e-12);
       const env = runGlslMain(frag, {
         until: 'DiffuseColor',
         input: (name) => {
@@ -286,10 +315,20 @@ async function twinOf(knobs: Knobs, opts: { stage?: boolean; maths?: typeof MATE
           if (name === colourName) return [...f.vertexTone, 1];
           return uniform(name);
         },
-        sample: (sampler, uv) => {
+        // The rate of a value this fragment knows: the ground uv, or world xz over the grain's repeat. A scalar is the relief
+        // contour's (its amplitude is 0 here). Anything else is a derivative this spec has not thought about.
+        derivative: (kind, value) => {
+          if (typeof value === 'number') return 0;
+          if (kind === 'fwidth') throw new Error('fwidth of a vector');
+          const k = kind === 'dFdx' ? 0 : 1;
+          if (same(value, f.groundUv)) return [...f.dUv[k]];
+          if (same(value, [f.world[0] / GRAIN_TILES, f.world[2] / GRAIN_TILES])) return f.dWorld[k].map((d) => d / GRAIN_TILES);
+          throw new Error(`${kind} of a value this spec cannot place: ${JSON.stringify(value)}`);
+        },
+        sample: (sampler, uv, grad) => {
           const name = names.get(sampler);
           if (name === undefined) throw new Error('a sample of a texture this spec did not make');
-          taps.push({ image: name, uv });
+          taps.push(grad === undefined ? { image: name, uv } : { image: name, uv, grad });
           if (name === 'uControlA') return f.a;
           if (name === 'uControlB') return f.b;
           if (name === 'uMacro') return [f.macro, 0, 0, 1];
@@ -366,20 +405,56 @@ describe.each([
       expect(where('uMottle')[1]).toBeCloseTo(f.groundUv[1] / 5, 12);
     }
   });
+
+  it('gives every explicit-gradient tap the footprint of its own image: the ground uv rate over its tiles, the grain the world rate', async () => {
+    const twin = await twinOf(knobs);
+    const tilesOf: Readonly<Record<string, number>> = { uSand: 4, uRock: 3, uScrub: 2.5, uGrove: 6, uKnoll: 3.5, uSoil: 5, uMottle: 5 };
+    let slotTaps = 0;
+    let grainTaps = 0;
+    for (const p of fragments(seed + 3, 120)) {
+      const f = p.f;
+      for (const t of twin.run(f).taps) {
+        if (t.image === 'uControlA' || t.image === 'uControlB' || t.image === 'uMacro') {
+          expect(t.grad).toBeUndefined();
+          continue;
+        }
+        const grad = t.grad as NonNullable<Tap['grad']>;
+        expect(grad, `${t.image} is an explicit-gradient tap`).toBeDefined();
+        // The road's grain is the knoll image at world xz over the grain's repeat; every other tap is on the ground uv.
+        const isGrain = t.image === 'uKnoll' && Math.abs(t.uv[0] - f.world[0] / 1.75) < 1e-9 && Math.abs(t.uv[1] - f.world[2] / 1.75) < 1e-9;
+        const [rate, tiles] = isGrain ? [f.dWorld, 1.75] : [f.dUv, tilesOf[t.image] as number];
+        for (const k of [0, 1] as const) {
+          expect(grad[k][0]).toBeCloseTo(rate[k][0] / tiles, 12);
+          expect(grad[k][1]).toBeCloseTo(rate[k][1] / tiles, 12);
+        }
+        if (isGrain) grainTaps++;
+        else slotTaps++;
+      }
+    }
+    expect(grainTaps).toBe(120);
+    expect(slotTaps).toBeGreaterThan(600);
+  });
 });
 
 describe('the instrument itself', () => {
-  it('the oracle moves when one image, one control channel or one height switch does (a comparison blind to them would pass anything)', async () => {
+  it('the oracle moves when a control channel or a height switch does (a comparison blind to them would pass anything)', async () => {
     const twin = await twinOf(ARID);
-    const p = (fragments(77, 60).find((x) => x.kind === 'band' && x.f.a[0] > 0.15 && x.f.a[1] > 0.15 && x.f.a[2] > 0.05) as { f: Fragment }).f;
-    const base = twin.run(p).colour;
-    agree(base, legacy(sampleOf(p), ARID), 'the base fragment');
-    const moved = (other: Rgb): boolean => other.some((x, k) => Math.abs(x - (base[k] as number)) > 1e-4);
-    // Scrub and grove trading places in control A is a different picture, and the twin follows the oracle there too.
-    const swapped: Fragment = { ...p, a: [p.a[0], p.a[1], p.a[3], p.a[2]] };
-    expect(moved(legacy(sampleOf(swapped), ARID))).toBe(true);
-    agree(twin.run(swapped).colour, legacy(sampleOf(swapped), ARID), 'scrub and grove swapped');
-    expect(moved(legacy(sampleOf(p), { ...ARID, hasHeight: [1, 0, 1, 0, 1, 1] }))).toBe(true);
+    const bands = fragments(77, 200).filter((x) => x.kind === 'band').map((x) => x.f);
+    expect(bands).toHaveLength(40);
+    const differs = (a: Rgb, b: Rgb): boolean => a.some((x, k) => Math.abs(x - (b[k] as number)) > 1e-4);
+    let swapMoves = 0;
+    let heightMoves = 0;
+    for (const p of bands) {
+      const base = legacy(sampleOf(p), ARID);
+      // Scrub and grove trading places in control A is a different picture, and the twin follows the oracle there too.
+      const swapped: Fragment = { ...p, a: [p.a[0], p.a[1], p.a[3], p.a[2]] };
+      const want = legacy(sampleOf(swapped), ARID);
+      agree(twin.run(swapped).colour, want, 'scrub and grove swapped');
+      if (differs(want, base)) swapMoves++;
+      if (differs(legacy(sampleOf(p), { ...ARID, hasHeight: [1, 0, 1, 0, 1, 1] }), base)) heightMoves++;
+    }
+    expect(swapMoves).toBeGreaterThan(15);
+    expect(heightMoves).toBeGreaterThan(5);
   });
   it('a variable read before it is set is an ERROR, not a number', () => {
     const program = ['void main() {', '\tif ( ( a > 0.0 ) ) {', '\t\tb = 2.0;', '\t}', '\tc = ( b * 3.0 );', '}'].join('\n');
@@ -401,8 +476,8 @@ describe('the instrument itself', () => {
 });
 
 describe('the terrain2 program under the height-blend stage (arid node boots; legacy has no stage)', () => {
-  /** The reference: the shared maths on numbers with the REAL stage, fed every texel (no skip anywhere). */
-  const reference = (f: Fragment): V => {
+  /** The shared maths on numbers with the REAL stage, fed every texel (no skip anywhere). */
+  const maths = (f: Fragment): V => {
     const stage = heightBlendStage<V>(
       VEC,
       BV,
@@ -417,19 +492,22 @@ describe('the terrain2 program under the height-blend stage (arid node boots; le
         soften: [RECORD.kH],
         amp: [RECORD.amp],
       },
-      { textureEdge: true, joints: false }
+      { textureEdge: true, joints: false, slope: RECORD.slope }
     );
     return shared(sampleOf(f), ARID, 'every texel', undefined, stage);
   };
 
-  it('300 fragments agree with the unskipped maths to 1e-9, where the stage moves weight into a rock slot whose own weight is 0', async () => {
+  it('300 fragments agree with the design-formula oracle to 1e-9, where the stage moves weight into a rock slot whose own weight is 0', async () => {
     const twin = await twinOf(ARID, { stage: true });
     const plain = await twinOf(ARID);
     const points = fragments(1226, 300);
     let movedIntoBareRock = 0;
     for (const [i, p] of points.entries()) {
       const got = twin.run(p.f);
-      agree(got.colour, reference(p.f), `fragment ${i} (${p.kind})`);
+      const want = legacy(sampleOf(p.f), ARID, stageOf(p.f));
+      agree(got.colour, want, `fragment ${i} (${p.kind})`);
+      // The shared maths with the real stage is held to the same oracle: the twin and the maths cannot be wrong together.
+      agree(maths(p.f), want, `the shared maths at fragment ${i} (${p.kind})`);
       // Rock is tapped whether or not its raw weight is 0, and the field is tapped once.
       expect(count(got.taps, 'uRock')).toBe(3);
       expect(count(got.taps, 'uHeightBlendField')).toBe(1);
@@ -438,6 +516,26 @@ describe('the terrain2 program under the height-blend stage (arid node boots; le
     }
     // The case the first port got wrong is well represented, not a corner.
     expect(movedIntoBareRock).toBeGreaterThan(40);
+  });
+
+  it('the stage oracle is not a bystander: the rock tone, the hollow tone, the soil and the softening each move it', () => {
+    const points = fragments(1226, 300).map((p) => p.f);
+    const moves = (other: (f: Fragment) => Stage, among: (f: Fragment) => boolean): number =>
+      points.filter(among).filter((f) => {
+        const a = legacy(sampleOf(f), ARID, stageOf(f));
+        const b = legacy(sampleOf(f), ARID, other(f));
+        return a.some((x, k) => Math.abs(x - (b[k] as number)) > 1e-4);
+      }).length;
+    const top = (f: Fragment): boolean => f.wall < 0;
+    expect(moves((f) => ({ ...stageOf(f), rockTone: [0.9, 0.1, 0.1] }), top)).toBeGreaterThan(100);
+    expect(moves((f) => ({ ...stageOf(f), hollowTone: [0.9, 0.1, 0.1] }), top)).toBeGreaterThan(10);
+    expect(moves((f) => ({ ...stageOf(f), soften: 1 }), top)).toBeGreaterThan(10);
+    expect(moves((f) => ({ ...stageOf(f), amp: 0 }), top)).toBeGreaterThan(150);
+    // With amp 0 the stage is the plain terrain2 ground exactly (and the skips are back, invisibly).
+    for (const f of points) agree(legacy(sampleOf(f), ARID, { ...stageOf(f), amp: 0 }), legacy(sampleOf(f), ARID), 'amp 0');
+    // Soil shows under the stage on a good share of fragments, with a share that is not a half.
+    const soilShare = (f: Fragment): number => Math.min(Math.max(((f.macro * 255 - 128) / 127 - 0.15) / 0.3, 0), 1);
+    expect(points.filter((f) => top(f) && f.a[0] > 0 && soilShare(f) > 0.05 && soilShare(f) < 0.95 && Math.abs(soilShare(f) - 0.5) > 0.1).length).toBeGreaterThan(8);
   });
 
   it('the other four hex-tiled slots are still skipped under the stage', async () => {
