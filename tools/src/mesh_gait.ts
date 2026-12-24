@@ -2086,7 +2086,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
     // soup the arms are read against (the v7 review, 9 Nov: the kit swap alone moved f1 / f2 kneelIn from 639 / 736 to 457 / 514).
     if ((node.name ?? '').startsWith('kit_')) continue;
     const role = node.name ?? meshes[node.mesh]?.name ?? '';
-    const held = role === 'weapon' || role === 'metal';
+    const held = role === 'weapon' || role === 'metal' || role === 'launcher';
     for (const prim of meshes[node.mesh].primitives) {
       if (prim.indices === undefined) continue;
       const pos = readAccessor(glb, prim.attributes.POSITION);
@@ -3466,8 +3466,8 @@ export function measureCrewOnGun(
   path: string,
   clip: string,
   prefix: string,
-  /** The roles on `prop` the gunner works: the gun itself (`weapon`), or a fire-control case beside it (`metal`). */
-  gunRoles: readonly string[] = ['weapon']
+  /** The roles on `prop` the gunner works: the gun itself (`weapon`, or `launcher` for a painted tube), or a fire-control case beside it (`metal`). */
+  gunRoles: readonly string[] = ['weapon', 'launcher']
 ): CrewOnGunReading {
   const glb = readGlb(path);
   const nodes = glb.json.nodes ?? [];
@@ -3497,7 +3497,7 @@ export function measureCrewOnGun(
         let key: string | null = null;
         if (gunRoles.includes(role) && jn === 'prop') key = 'weapon';
         else if (role === 'face' && jn === `${prefix}_head`) key = 'face';
-        else if (role !== 'weapon' && role !== 'metal' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
+        else if (role !== 'weapon' && role !== 'launcher' && role !== 'metal' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
         if (!key) continue;
         if (!pick.idx.has(key)) pick.idx.set(key, []);
         pick.idx.get(key)!.push(i);
