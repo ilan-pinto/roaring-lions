@@ -244,6 +244,8 @@ export interface ReadTreatment {
   readonly contrast: number;
   /** GH-3111: the colour strength. */
   readonly chroma: number;
+  /** GH-3111: the exposure of a part with no texture. */
+  readonly plainExposure: number;
 }
 
 /** What an omitted trailing field of a `--read` treatment means: the rim's shipped power, exposure, contrast and colour strength neutral. */
@@ -254,20 +256,20 @@ const READ_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 export const READ_MAX = 24;
 
 /**
- * `--read=<name>:<rimGain>/<rimPower>/<exposure>/<contrast>/<chroma>,...` (comma between treatments, slash between fields;
- * trailing fields default to `READ_DEFAULTS`). `none:0` is the control (no rim, exposure, contrast and chroma 1). What ships is `0/3/8/1.5/1.6`.
+ * `--read=<name>:<rimGain>/<rimPower>/<exposure>/<contrast>/<chroma>/<plain>,...` (comma between treatments, slash between fields;
+ * trailing fields default to `READ_DEFAULTS`, the untextured parts' exposure to the treatment's own). `none:0` is the control (no rim, exposure, contrast and chroma 1). What ships is `0/3/8/1.5/1.6/6`.
  * Names are unique and file-safe; values are checked here AND by `setRainRead` in the page.
  */
 export function parseRead(raw: string): ReadTreatment[] {
   const out: ReadTreatment[] = [];
   for (const item of items(raw)) {
     const colon = item.indexOf(':');
-    if (colon <= 0) throw new Error(`--read wants <name>:<rim>/<power>/<exposure>/<contrast>/<chroma>, got "${item}"`);
+    if (colon <= 0) throw new Error(`--read wants <name>:<rim>/<power>/<exposure>/<contrast>/<chroma>/<plain>, got "${item}"`);
     const name = item.slice(0, colon);
     if (!READ_NAME.test(name)) throw new Error(`--read: treatment name "${name}" must be letters, digits and _, starting with a letter`);
     if (out.some((t) => t.name === name)) throw new Error(`--read names "${name}" twice: the frames would share a file name`);
     const f = item.slice(colon + 1).split('/').map((v) => v.trim());
-    if (f.length < 1 || f.length > 5 || f.some((v) => v === '')) throw new Error(`--read "${item}": 1 to 5 slash-separated numbers expected`);
+    if (f.length < 1 || f.length > 6 || f.some((v) => v === '')) throw new Error(`--read "${item}": 1 to 6 slash-separated numbers expected`);
     const num = (i: number, dflt: number): number => {
       const v = f[i] === undefined ? dflt : Number(f[i]);
       if (!Number.isFinite(v)) throw new Error(`--read "${item}": field ${i + 1} is not a number`);
@@ -280,12 +282,14 @@ export function parseRead(raw: string): ReadTreatment[] {
       exposure: num(2, READ_DEFAULTS.exposure),
       contrast: num(3, READ_DEFAULTS.contrast),
       chroma: num(4, READ_DEFAULTS.chroma),
+      plainExposure: num(5, num(2, READ_DEFAULTS.exposure)),
     };
     if (t.rimGain < 0 || t.rimGain > RIM_GAIN_MAX) throw new Error(`--read "${item}": rim gain must be 0..${RIM_GAIN_MAX}`);
     if (t.rimPower <= 0) throw new Error(`--read "${item}": rim power must be > 0`);
     if (t.exposure < 0.25 || t.exposure > 16) throw new Error(`--read "${item}": exposure must be in [0.25, 16]`);
     if (t.contrast <= 0 || t.contrast > 3) throw new Error(`--read "${item}": contrast must be in (0, 3]`);
     if (t.chroma < 0 || t.chroma > 3) throw new Error(`--read "${item}": chroma must be in [0, 3]`);
+    if (t.plainExposure < 0.25 || t.plainExposure > 16) throw new Error(`--read "${item}": plain exposure must be in [0.25, 16]`);
     out.push(t);
   }
   if (out.length === 0) throw new Error('--read wants at least one treatment, e.g. --read=none:0,rim06:0.6/3');
@@ -317,6 +321,8 @@ export interface RainReadNow {
   readonly exposure: number;
   readonly contrast: number;
   readonly chroma: number;
+  /** GH-3111: the exposure of a part with no texture. */
+  readonly plainExposure: number;
   readonly built: boolean;
 }
 
@@ -329,7 +335,7 @@ export const READ_RAIN_READ_SCRIPT = `(() => {
 /** A drawn treatment frame must have read back the knobs it asked for. Throws naming the frame. */
 export function assertReadApplied(frame: string, t: ReadTreatment, now: RainReadNow): void {
   if (!now.built) throw new Error(`ground-capture: ${frame} asked for treatment ${t.name} but the renderer has no rim material (is the map wet, and a KDF figure drawn?)`);
-  const same = now.rimGain === t.rimGain && now.rimPower === t.rimPower && now.exposure === t.exposure && now.contrast === t.contrast && now.chroma === t.chroma;
+  const same = now.rimGain === t.rimGain && now.rimPower === t.rimPower && now.exposure === t.exposure && now.contrast === t.contrast && now.chroma === t.chroma && now.plainExposure === t.plainExposure;
   if (!same) throw new Error(`ground-capture: ${frame} asked for treatment ${JSON.stringify(t)} but the uniforms read ${JSON.stringify(now)}`);
 }
 

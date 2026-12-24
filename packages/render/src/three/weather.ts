@@ -118,6 +118,12 @@ export const RAIN_KDF_EXPOSURE = 8;
 export const RAIN_KDF_CONTRAST = 1.5;
 /** How much of its colour a rain uniform keeps as it is brightened: Oklab a and b times this. 1 is the texture's own. */
 export const RAIN_KDF_CHROMA = 1.6;
+/**
+ * The brightness of a KDF part with NO texture (some rifles, pouches, radios and tools: one flat palette colour). At 8 the flat gunmetal
+ * `#5C625F` comes out near-white (`#EEF9F3`); at 6 it is the pale grey it was before the khaki (`#C3CEC9`, was `#BECFC7`). The textured
+ * parts, dark rifles included, take `RAIN_KDF_EXPOSURE`.
+ */
+export const RAIN_KDF_PLAIN_EXPOSURE = 6;
 
 /** What `rainLight` reads of a resolved light (`lighting.ts`'s `ResolvedLights`
  *  satisfies it; its `direction` is a `Vector3`, which has x, y and z). */

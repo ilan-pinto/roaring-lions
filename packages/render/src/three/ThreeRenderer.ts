@@ -16386,7 +16386,7 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * The readability sweep's door (GH-871 cheap-wet follow-up): writes every knob of the KDF rain
-   * treatment (rim gain and power, the albedo exposure, the contrast gamma and the colour strength) into
+   * treatment (rim gain and power, the albedo exposure, the contrast gamma, the colour strength and the untextured parts' exposure) into
    * the ONE shared uniform set, so a single call moves every figure on screen. Concrete class only,
    * like `debugSetRainRim`; `ground:capture --read=` calls it.
    */

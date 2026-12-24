@@ -57,7 +57,9 @@
  * Multiplying each channel clipped red first in the uniforms' bake and drew the olive cloth mustard. Under rain the exposure and the
  * contrast now run on the texel's LUMINANCE, and the colour follows it there in Oklab, its a and b times `RAIN_KDF_CHROMA`. A colour
  * that would pass 1 has all three channels divided by the largest, so its ratios hold; a texel the curve would darken is scaled
- * whole. `lightnessOps` is the body, `RAIN_LIGHTNESS_GLSL` its text. Dusk keeps the per-channel lines, to the byte.
+ * whole. `lightnessOps` is the body, `RAIN_LIGHTNESS_GLSL` its text. A part with no texture is one flat colour the lift would turn
+ * near-white, so it takes `RAIN_KDF_PLAIN_EXPOSURE` instead: by `USE_MAP`, or a vertex at a time on a merged team (`vRlLook.w`, the
+ * number that already says whether the part samples the bake), or when the node graph is built. Dusk keeps the per-channel lines, to the byte.
  *
  * ## Two flavours (GH-1403)
  *
@@ -70,7 +72,7 @@
 import * as THREE from 'three';
 import { paletteHex } from '../palette-hex';
 import { NUMBER_OPS, type Ops } from '../fog-ops';
-import { RAIN_KDF_CHROMA, RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
+import { RAIN_KDF_CHROMA, RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_PLAIN_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
 import { DUSK_READ_CONTRAST, DUSK_READ_EXPOSURE, DUSK_READ_RIM_GAIN, DUSK_READ_RIM_KEY, DUSK_READ_RIM_POWER } from '../dusk-read';
 
 /** The program cache key of a rim clone (a constant: every figure shares one program). The flavours share it though their albedo lines
@@ -109,12 +111,20 @@ const OKLAB_L = [0.2104542553, 0.793617785, -0.0040720468] as const;
 const glslVec = (r: readonly number[]): string => `vec3( ${r.join(', ')} )`;
 const glslRows = (m: readonly (readonly number[])[], v: string): string => `vec3( ${m.map((r) => `dot( ${glslVec(r)}, ${v} )`).join(', ')} )`;
 
-/** GH-3111: the rain flavour's extra uniform and its lines, in place of `RAIN_RIM_GLSL`'s two per-channel ones. The rim line is the same. */
-export const RAIN_CHROMA_DECLARE_GLSL = 'uniform float uRainChroma;';
+/** GH-3111: the rain flavour's extra uniforms and its lines, in place of `RAIN_RIM_GLSL`'s two per-channel ones. The rim line is the same. */
+export const RAIN_CHROMA_DECLARE_GLSL = 'uniform float uRainChroma;\nuniform float uRainPlainExposure;';
+/** The brightness of a textured part, and what a merged team's patch makes of it (`role-merge.ts`: 1 samples the bake, 0 is flat). */
+const TEXTURED_LIFT = 'float rlLift = uRainExposure;';
+const MERGED_LIFT = 'float rlLift = mix( uRainPlainExposure, uRainExposure, vRlLook.w );';
 export const RAIN_LIGHTNESS_GLSL = [
+  '#ifdef USE_MAP',
+  TEXTURED_LIFT,
+  '#else',
+  'float rlLift = uRainPlainExposure;',
+  '#endif',
   `float rlY = dot( diffuseColor.rgb, ${glslVec(LUMINANCE)} );`,
   'float rlY0 = max( rlY, 0.0001 );',
-  'float rlYt = pow( max( min( rlY * uRainExposure, 1.0 ), 0.0001 ), uRainContrast );',
+  'float rlYt = pow( max( min( rlY * rlLift, 1.0 ), 0.0001 ), uRainContrast );',
   `vec3 rlU = pow( max( ${glslRows(TO_LMS, 'diffuseColor.rgb')}, vec3( 0.0 ) ), vec3( 1.0 / 3.0 ) );`,
   `float rlL0 = dot( ${glslVec(OKLAB_L)}, rlU );`,
   'vec3 rlV = rlU + ( uRainChroma - 1.0 ) * ( rlU - rlL0 ) + ( pow( rlYt, 1.0 / 3.0 ) - pow( rlY0, 1.0 / 3.0 ) );',
@@ -242,7 +252,8 @@ export function patchRainRim(fragmentShader: string, flavour: RimFlavour = 'rain
   const rain = flavour === 'rain';
   const declare = rain ? `${RAIN_RIM_DECLARE_GLSL}\n${RAIN_CHROMA_DECLARE_GLSL}` : RAIN_RIM_DECLARE_GLSL;
   const declared = replaceOnce(fragmentShader, '#include <common>', `#include <common>\n${declare}`);
-  return replaceOnce(declared, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${rain ? RAIN_LIGHTNESS_GLSL : RAIN_RIM_GLSL}`);
+  const lit = fragmentShader.includes('vRlLook') ? replaceOnce(RAIN_LIGHTNESS_GLSL, TEXTURED_LIFT, MERGED_LIFT) : RAIN_LIGHTNESS_GLSL;
+  return replaceOnce(declared, '#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${rain ? lit : RAIN_RIM_GLSL}`);
 }
 
 export interface RimUniforms {
@@ -251,8 +262,9 @@ export interface RimUniforms {
   readonly power: { value: number };
   readonly exposure: { value: number };
   readonly contrast: { value: number };
-  /** GH-3111: rain only; the dusk set's stays 1 and no dusk program reads it. */
+  /** GH-3111: rain only; the dusk set's two stay 1 and no dusk program reads them. */
   readonly chroma: { value: number };
+  readonly plainExposure: { value: number };
 }
 
 /** What `ThreeRenderer.debugSetDuskRead` writes: every knob of the dusk figure read. */
@@ -267,6 +279,8 @@ export interface DuskRead {
 export interface RainRead extends DuskRead {
   /** GH-3111: the colour strength (`RAIN_KDF_CHROMA`); 1 is the texture's own. */
   chroma: number;
+  /** GH-3111: the exposure of a part with no texture (`RAIN_KDF_PLAIN_EXPOSURE`). */
+  plainExposure: number;
 }
 
 /** Which shared uniform set a rim material reads: the KDF rain read, or the dusk figure read (GH-1403). */
@@ -280,13 +294,14 @@ interface Wanted {
   exposure: number;
   contrast: number;
   chroma: number;
+  plainExposure: number;
 }
 
 /** The gains each flavour's knob wants (the shipped defaults until `setRainRead` / `setDuskRead` / `setRainRimGain`), and
  *  whether the `unit-surface` debug layer has the pass on. The uniforms read `passOn ? wanted : neutral`. */
 const wanted: Record<RimFlavour, Wanted> = {
-  rain: { gain: RAIN_KDF_RIM_GAIN, power: RAIN_KDF_RIM_POWER, exposure: RAIN_KDF_EXPOSURE, contrast: RAIN_KDF_CONTRAST, chroma: RAIN_KDF_CHROMA },
-  dusk: { gain: DUSK_READ_RIM_GAIN, power: DUSK_READ_RIM_POWER, exposure: DUSK_READ_EXPOSURE, contrast: DUSK_READ_CONTRAST, chroma: 1 },
+  rain: { gain: RAIN_KDF_RIM_GAIN, power: RAIN_KDF_RIM_POWER, exposure: RAIN_KDF_EXPOSURE, contrast: RAIN_KDF_CONTRAST, chroma: RAIN_KDF_CHROMA, plainExposure: RAIN_KDF_PLAIN_EXPOSURE },
+  dusk: { gain: DUSK_READ_RIM_GAIN, power: DUSK_READ_RIM_POWER, exposure: DUSK_READ_EXPOSURE, contrast: DUSK_READ_CONTRAST, chroma: 1, plainExposure: 1 },
 };
 const RIM_KEY: Readonly<Record<RimFlavour, string>> = { rain: RAIN_KDF_RIM_KEY, dusk: DUSK_READ_RIM_KEY };
 let passOn = true;
@@ -304,6 +319,7 @@ export function rimUniforms(flavour: RimFlavour = 'rain'): RimUniforms {
       exposure: { value: passOn ? w.exposure : 1 },
       contrast: { value: passOn ? w.contrast : 1 },
       chroma: { value: passOn ? w.chroma : 1 },
+      plainExposure: { value: passOn ? w.plainExposure : 1 },
     };
     shared[flavour] = u;
   }
@@ -320,6 +336,7 @@ function sync(): void {
     u.exposure.value = passOn ? w.exposure : 1;
     u.contrast.value = passOn ? w.contrast : 1;
     u.chroma.value = passOn ? w.chroma : 1;
+    u.plainExposure.value = passOn ? w.plainExposure : 1;
   }
 }
 
@@ -332,8 +349,9 @@ function setRead(flavour: RimFlavour, p: RainRead): void {
   bad('exposure', p.exposure, p.exposure >= 0.25 && p.exposure <= 16);
   bad('contrast', p.contrast, p.contrast > 0 && p.contrast <= 3);
   bad('chroma', p.chroma, p.chroma >= 0 && p.chroma <= 3);
+  bad('plainExposure', p.plainExposure, p.plainExposure >= 0.25 && p.plainExposure <= 16);
   rimUniforms(flavour);
-  wanted[flavour] = { gain: p.rimGain, power: p.rimPower, exposure: p.exposure, contrast: p.contrast, chroma: p.chroma };
+  wanted[flavour] = { gain: p.rimGain, power: p.rimPower, exposure: p.exposure, contrast: p.contrast, chroma: p.chroma, plainExposure: p.plainExposure };
   sync();
 }
 
@@ -349,7 +367,7 @@ export function setRainRead(p: RainRead): void {
 
 /** GH-1403: writes every knob of the DUSK figure read (`debugSetDuskRead`, the capture tool's sweep). Same ranges. */
 export function setDuskRead(p: DuskRead): void {
-  setRead('dusk', { ...p, chroma: 1 });
+  setRead('dusk', { ...p, chroma: 1, plainExposure: 1 });
 }
 
 /** The `unit-surface` debug layer: the rim off (gain 0) or on (the stashed gain). Idempotent both ways. */
@@ -368,9 +386,10 @@ export function setRainRimGain(gain: number): void {
   sync();
 }
 
-/** Every treatment knob as the shaders read it now (effective: the `unit-surface` layer off reads gain 0, exposure, contrast and chroma 1). */
+/** Every treatment knob as the shaders read it now (effective: the `unit-surface` layer off reads gain 0, everything else but the power 1). */
 export function rainReadNow(): RainRead {
-  return { ...readNow('rain'), chroma: rimUniforms('rain').chroma.value };
+  const u = rimUniforms('rain');
+  return { ...readNow('rain'), chroma: u.chroma.value, plainExposure: u.plainExposure.value };
 }
 
 /** GH-1403: the DUSK read's knobs as the shaders read them now (effective, like `rainReadNow`). */
@@ -402,7 +421,10 @@ export function applyRainRim(mat: THREE.MeshStandardMaterial, flavour: RimFlavou
     shader.uniforms.uRimPower = u.power;
     shader.uniforms.uRainExposure = u.exposure;
     shader.uniforms.uRainContrast = u.contrast;
-    if (flavour === 'rain') shader.uniforms.uRainChroma = u.chroma;
+    if (flavour === 'rain') {
+      shader.uniforms.uRainChroma = u.chroma;
+      shader.uniforms.uRainPlainExposure = u.plainExposure;
+    }
     shader.fragmentShader = patchRainRim(shader.fragmentShader, flavour);
   };
   mat.userData = {

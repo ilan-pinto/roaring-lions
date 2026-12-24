@@ -18,7 +18,7 @@ import { legacyOf } from '../twin-identity';
 import { nodeUnitBindings } from './unit-material.node';
 import { adoptUnits, compile, laviMaterial, mainOf, taggedGeometry, unitDeps, unitFactory } from './unit-twin.test-support';
 
-afterEach(() => setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6 }));
+afterEach(() => setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 }));
 
 /** A KDF-figure-shaped material: the rim (exposure, contrast, rim) then lifted by the wounded floor. */
 function rimThenFloor(): THREE.MeshStandardMaterial {

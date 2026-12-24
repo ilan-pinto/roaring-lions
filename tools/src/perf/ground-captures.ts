@@ -995,6 +995,7 @@ async function readSweep(
         exposure: b.exposure,
         contrast: b.contrast,
         chroma: b.chroma,
+        plainExposure: b.plainExposure,
       }),
     before
   );

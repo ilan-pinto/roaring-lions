@@ -11,13 +11,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { NUMBER_OPS } from '../fog-ops';
-import { runGlsl } from './glsl-eval.test-support';
+import { glslBranch, runGlsl } from './glsl-eval.test-support';
 import { RAIN_LIGHTNESS_GLSL, RAIN_RIM_GLSL, applyRainRim, exposureCurve, rimOps, rimUniforms, setDuskRead, setRainRead, setRainRimPass, treatedAlbedo } from './rain-rim';
 import { compile, laviMaterial, mainOf, runUpdate, taggedGeometry, uniformOf, unitDeps, unitFactory, type UnitDeps } from './unit-twin.test-support';
 
 afterEach(() => {
   setRainRimPass(true);
-  setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6 });
+  setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 });
   setDuskRead({ rimGain: 0, rimPower: 3, exposure: 2, contrast: 1 });
 });
 
@@ -81,7 +81,7 @@ describe('G2: each rim input is wired, on program text and by reference', () => 
     const d = await unitDeps();
     const { twin } = await rimTwin(d);
     const u = rimUniforms();
-    setRainRead({ rimGain: 0.7, rimPower: 2, exposure: 4, contrast: 1.25, chroma: 1.3 });
+    setRainRead({ rimGain: 0.7, rimPower: 2, exposure: 4, contrast: 1.25, chroma: 1.3, plainExposure: 5 });
     for (const [name, want] of [['uRimGain', 0.7], ['uRimPower', 2], ['uRainExposure', 4], ['uRainContrast', 1.25], ['uRainChroma', 1.3]] as const) {
       const n = uniformOf(twin, name);
       runUpdate(n);
@@ -116,7 +116,7 @@ describe('GH-3111: the two renderers draw one khaki, read off both program texts
   type V = [number, number, number];
   /** The legacy albedo lines (the rim line left out), run on one colour. */
   const legacy = (glsl: string, c: V, k: Record<string, number>): number[] =>
-    runGlsl(glsl.slice(0, glsl.indexOf('totalEmissiveRadiance')), { ...k, diffuseColor: c }).diffuseColor as number[];
+    runGlsl(glslBranch(glsl.slice(0, glsl.indexOf('totalEmissiveRadiance')), ['USE_MAP']), { ...k, diffuseColor: c }).diffuseColor as number[];
   /** The node program's lines from the colour the twin sampled to the treated one, run on the same colour. */
   const node = (main: string, c: V, k: Record<string, number>): number[] => {
     const end = main.indexOf(';', main.indexOf('rlUnitColorRain = ')) + 1;
@@ -163,6 +163,32 @@ describe('GH-3111: the two renderers draw one khaki, read off both program texts
     }
   });
 
+  it('a part with no texture reads its own brightness on both, and never the texture one', async () => {
+    const d = await unitDeps();
+    const fig = laviMaterial();
+    fig.map = null;
+    applyRainRim(fig);
+    const twin = unitFactory(d)(fig);
+    const main = mainOf(compile(d, new THREE.Mesh(taggedGeometry(0), twin), twin).fragment);
+    expect(main).not.toContain('uRainExposure');
+    const k = { uRainPlainExposure: 6, uRainContrast: 1.5, uRainChroma: 1.6 };
+    const start = main.indexOf(';', main.indexOf('rlUnitColorMap = ')) + 1;
+    const lines = main.slice(start, main.indexOf(';', main.indexOf('rlUnitColorRain = ')) + 1);
+    const plain = glslBranch(RAIN_LIGHTNESS_GLSL.slice(0, RAIN_LIGHTNESS_GLSL.indexOf('totalEmissiveRadiance')), []);
+    for (const c of [[0.107023, 0.122139, 0.114435], ...COLOURS] as V[]) {
+      const a = runGlsl(plain, { ...k, diffuseColor: c }).diffuseColor as number[];
+      const b = runGlsl(lines, { ...k, rlUnitColorMap: [...c, 1] }).rlUnitColorRain as number[];
+      for (const i of [0, 1, 2]) expect(Math.abs((a[i] as number) - (b[i] as number))).toBeLessThan(5e-5);
+    }
+    setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 4 });
+    const n = uniformOf(twin, 'uRainPlainExposure');
+    runUpdate(n);
+    expect(n.value).toBe(4);
+    setRainRimPass(false);
+    runUpdate(n);
+    expect(n.value).toBe(1);
+  });
+
   it('dusk: the per-channel lines on both, with no colour strength in either program', async () => {
     const d = await unitDeps();
     const fig = laviMaterial();
@@ -193,7 +219,7 @@ describe('GH-1403: a dusk figure read material\'s twin reads the DUSK set, never
     applyRainRim(fig, 'dusk');
     const twin = unitFactory(d)(fig);
     setDuskRead({ rimGain: 0.3, rimPower: 2.5, exposure: 2.25, contrast: 1.1 });
-    setRainRead({ rimGain: 0.9, rimPower: 4, exposure: 7, contrast: 2, chroma: 1.2 });
+    setRainRead({ rimGain: 0.9, rimPower: 4, exposure: 7, contrast: 2, chroma: 1.2, plainExposure: 5 });
     for (const [name, want] of [['uRimGain', 0.3], ['uRimPower', 2.5], ['uRainExposure', 2.25], ['uRainContrast', 1.1]] as const) {
       const n = uniformOf(twin, name);
       runUpdate(n);

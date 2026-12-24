@@ -23,7 +23,7 @@ import {
 afterEach(() => {
   setUnitSurfacePass(true);
   setDuskRead({ rimGain: 0, rimPower: 3, exposure: 2, contrast: 1 });
-  setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6 });
+  setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 });
 });
 
 const hasHook = (m: THREE.Material): boolean => Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
@@ -122,8 +122,8 @@ describe('the dusk knobs', () => {
   it('setDuskRead moves the dusk set and never the rain set, and refuses out-of-range values', () => {
     setDuskRead({ rimGain: 0.4, rimPower: 2, exposure: 2.5, contrast: 1.2 });
     expect(duskReadNow()).toEqual({ rimGain: 0.4, rimPower: 2, exposure: 2.5, contrast: 1.2 });
-    expect(rainReadNow()).toEqual({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6 });
-    setRainRead({ rimGain: 0.6, rimPower: 3, exposure: 7, contrast: 1.3, chroma: 1.2 });
+    expect(rainReadNow()).toEqual({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 });
+    setRainRead({ rimGain: 0.6, rimPower: 3, exposure: 7, contrast: 1.3, chroma: 1.2, plainExposure: 5 });
     expect(duskReadNow()).toEqual({ rimGain: 0.4, rimPower: 2, exposure: 2.5, contrast: 1.2 });
     expect(() => setDuskRead({ rimGain: 0, rimPower: 3, exposure: 16.5, contrast: 1 })).toThrow(/dusk read: exposure/);
     expect(duskReadNow().exposure).toBe(2.5);

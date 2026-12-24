@@ -23,10 +23,16 @@ const CALLS: Record<string, (...a: GlslValue[]) => GlslValue> = {
   max: (a, b) => zip(a as GlslValue, b as GlslValue, Math.max),
   pow: (a, b) => zip(a as GlslValue, b as GlslValue, Math.pow),
   step: (e, x) => zip(e as GlslValue, x as GlslValue, (p, q) => (q < p ? 0 : 1)),
+  mix: (a, b, t) => zip(zip(a as GlslValue, zip(1, t as GlslValue, (p, q) => p - q), (p, q) => p * q), zip(b as GlslValue, t as GlslValue, (p, q) => p * q), (p, q) => p + q),
   dot: (a, b) => (zip(a as GlslValue, b as GlslValue, (p, q) => p * q) as number[]).reduce((p, q) => f(p + q)),
   vec3: (...a) => (a.length === 1 && typeof a[0] === 'number' ? [a[0], a[0], a[0]] : a.flat()),
   vec4: (...a) => a.flat(),
 };
+
+/** `source` with each `#ifdef NAME` / `#else` / `#endif` (no nesting) settled by the names defined. */
+export function glslBranch(source: string, defined: readonly string[]): string {
+  return source.replace(/#ifdef (\w+)\n([\s\S]*?)(?:#else\n([\s\S]*?))?#endif/g, (_, name: string, yes: string, no?: string) => (defined.includes(name) ? yes : (no ?? '')));
+}
 
 /** Runs `source` over `env` (names to values) and returns the names it left. */
 export function runGlsl(source: string, env: Readonly<Record<string, GlslValue>>): Record<string, GlslValue> {
