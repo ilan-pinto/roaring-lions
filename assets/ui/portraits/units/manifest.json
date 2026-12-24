@@ -243,13 +243,13 @@
     "manpad_team": {
       "file": "manpad_team.png",
       "extent": [
-        94,
+        100,
         174
       ],
       "lead": {
         "file": "lead/manpad_team.png",
         "extent": [
-          57,
+          62,
           174
         ]
       }
@@ -328,12 +328,12 @@
       "file": "recoilless_team.png",
       "extent": [
         174,
-        164
+        160
       ],
       "lead": {
         "file": "lead/recoilless_team.png",
         "extent": [
-          114,
+          118,
           174
         ]
       }
