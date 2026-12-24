@@ -19,7 +19,7 @@ import { buildMeshUnitTemplate } from './mesh-unit';
 import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { ROLE_GLINT_ATTRIBUTE, ROLE_LOOK_ATTRIBUTE, mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { surfaceTableFor, type SurfaceTable } from './unit-surface';
-import { isSunGlintMaterial, patchSunGlint, GLINT_LOBE_TERM_MASKED } from './sun-glint';
+import { isSunGlintMaterial, patchSunGlint, sunGlintTierOf, GLINT_LOBE_TERM_MASKED } from './sun-glint';
 import { ENV_USERDATA_KEY } from '../environment-classes';
 import { attachMeshSilhouette, isSilhouette, SILHOUETTE_EXPAND_ATTRIBUTE } from './silhouette';
 
@@ -66,6 +66,8 @@ interface Expected {
   envMult: number;
   mapped: boolean;
   glint: boolean;
+  /** GH-3125: the share of the glint gain the part's vertices carry: 1, or 0.225 for a part cut on the `tube` tier, 0 with no glint. */
+  glintShare: number;
 }
 
 const ENV_INTENSITY: Readonly<Record<string, number>> = { unitMetal: 0.6, unitDielectric: 0.3 };
@@ -82,6 +84,7 @@ function expectedOf(mesh: THREE.SkinnedMesh): Expected {
     envMult: typeof tag === 'string' ? ENV_INTENSITY[tag] / ENV_INTENSITY.unitDielectric : 0,
     mapped: !!mat.map && !!mesh.geometry.getAttribute('uv'),
     glint: isSunGlintMaterial(mat),
+    glintShare: !isSunGlintMaterial(mat) ? 0 : sunGlintTierOf(mat) === 'tube' ? 0.225 : 1,
   };
 }
 
@@ -104,7 +107,7 @@ function checkRange(geometry: THREE.BufferGeometry, range: { start: number; coun
       ['metalness', look.getY(i), want.metalness],
       ['environment', look.getZ(i), want.envMult],
       ['map mix', look.getW(i), want.mapped ? 1 : 0],
-      ['glint', glint.getX(i), want.glint ? 1 : 0],
+      ['glint', glint.getX(i), want.glintShare],
     ];
     for (const [what, have, need] of got) {
       if (!near(have, need)) {
@@ -223,7 +226,7 @@ describe('sarim_rifles, pinned to literals (measured from the shipped bytes, 8 D
       checkRange(
         mesh.geometry,
         ranges[k],
-        { name, count, color: new THREE.Color().setHex(hex), roughness, metalness, envMult, mapped: false, glint },
+        { name, count, color: new THREE.Color().setHex(hex), roughness, metalness, envMult, mapped: false, glint, glintShare: glint ? 1 : 0 },
         `sarim_rifles/${name}`
       );
     });

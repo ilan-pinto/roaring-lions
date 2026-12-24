@@ -135,7 +135,7 @@ export const FIGURE_REGIONS: Readonly<Record<string, RoleRule>> = {
     bones: HEAD_BONE,
     anchor: { role: 'face', reach: HEAD_REACH },
   },
-  firepower: { roles: ['weapon', 'metal', 'launcher'], band: null },
+  firepower: { roles: ['weapon', 'metal', 'launcher', 'tube'], band: null },
 };
 
 export const VEHICLE_REGIONS: Readonly<Record<string, RoleRule>> = {

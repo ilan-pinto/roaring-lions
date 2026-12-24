@@ -56,6 +56,18 @@
  * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
  * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
  *
+ * **The tube tier (GH-3125: the infantry `tube` role).** The same white rod on bare steel a man carries: the RPG Team's tube, the
+ * Machine-Gun Team's barrel. A team is ONE merged material (`role-merge.ts`), so it has one cone; what a part carries per vertex is
+ * `rlGlint`, a factor on the gain. The `tube` ROLE (`mesh-role.ts`) is cut as the `tube` tier: the point tier's 10-degree cone at
+ * `HDR_GAINS.sunGlintTube` 0.45. Unmerged it binds its own pair of shared uniforms; merged, its vertices carry
+ * `sunGlintMergeShare`, 0.45 / 2 = 0.225, against the weapon's 1. No new GLSL, program key or program on either path.
+ * WHAT IT BUYS, and what it does not (the survey's reading on an ideal straight tube, glint alone = gain x the sun's 2.6 x the lobe;
+ * `sun-glint-tube.test.ts`): the glint's peak falls from 5.20 to 1.17, the vehicles' own, so the bloom that fattened the line into a
+ * rod goes. The steel's own shading adds to it (about 0.6 on the Lavi's barrel), so the line's core is still near white. And the cone
+ * is unchanged, so the line is nearly as WIDE and as OFTEN there: the strip over 1.0 is 13% of the tube's diameter at its widest
+ * (16% as `weapon`; 8% on a 6-degree cone), at 13.8% of facings (16.9%; 8.3%). The vehicles' 6 degrees needs a second value per
+ * vertex, which changes every merged team's program text; not built. Computed, never photographed: no file carries the role yet.
+ *
  * Presentation only. Nothing here is read by the sim.
  */
 import type * as THREE from 'three';
@@ -76,8 +88,13 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
   return SUN_GLINT_CLASSES.has(cls);
 }
 
-/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158). */
-export type SunGlintTier = 'point' | 'barrel';
+/**
+ * The glint tiers: `point` (glass and infantry weapons, D5), `barrel` (a vehicle's gunmetal, GH-2158) and `tube` (a figure's
+ * `tube` role, GH-3125: the point tier's cone at a lower gain).
+ */
+export type SunGlintTier = 'point' | 'barrel' | 'tube';
+/** Every tier, in the order the per-frame write walks them. */
+export const SUN_GLINT_TIERS: readonly SunGlintTier[] = ['point', 'barrel', 'tube'];
 /** The `userData` key naming a glint material's tier; absent means `point`. */
 export const SUN_GLINT_TIER_KEY = 'rlSunGlintTier';
 
@@ -162,10 +179,12 @@ let passOn = true;
 const TIER_NUMBERS: Readonly<Record<SunGlintTier, { gain: () => number; cos: number }>> = {
   point: { gain: () => HDR_GAINS.sunGlint, cos: SUN_GLINT_COS },
   barrel: { gain: () => HDR_GAINS.sunGlintBarrel, cos: SUN_GLINT_BARREL_COS },
+  tube: { gain: () => HDR_GAINS.sunGlintTube, cos: SUN_GLINT_COS },
 };
 const shared: Readonly<Record<SunGlintTier, SunGlintUniforms>> = {
   point: { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } },
   barrel: { gain: { value: HDR_GAINS.sunGlintBarrel }, cos: { value: SUN_GLINT_BARREL_COS } },
+  tube: { gain: { value: HDR_GAINS.sunGlintTube }, cos: { value: SUN_GLINT_COS } },
 };
 
 /** The one set of uniform objects every glint program of `tier` is handed. */
@@ -178,9 +197,9 @@ export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
   return passOn ? TIER_NUMBERS[tier].gain() : 0;
 }
 
-/** The per-frame write, both tiers. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
+/** The per-frame write, every tier. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
 export function stepSunGlint(): void {
-  for (const tier of ['point', 'barrel'] as const) {
+  for (const tier of SUN_GLINT_TIERS) {
     shared[tier].gain.value = sunGlintGainNow(tier);
     shared[tier].cos.value = TIER_NUMBERS[tier].cos;
   }
@@ -188,7 +207,24 @@ export function stepSunGlint(): void {
 
 /** The tier a glint material was made as (read from `userData`, which a clone copies). */
 export function sunGlintTierOf(mat: THREE.Material): SunGlintTier {
-  return (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY] === 'barrel' ? 'barrel' : 'point';
+  const tier = (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY];
+  return tier === 'barrel' || tier === 'tube' ? tier : 'point';
+}
+
+/**
+ * GH-3125: what one part of a MERGED team writes into `rlGlint`, the per-vertex factor on the merged material's gain (which is the
+ * point tier's): 0 for a part that does not glint, 1 for a point-tier part, and the tube tier's share of the point gain
+ * (`sunGlintTube / sunGlint`). The merged material has ONE cone, so a part whose tier has another (a vehicle's `barrel`, which
+ * never reaches a merge) THROWS: a silent 1 there would draw it at the point gain.
+ */
+export function sunGlintMergeShare(mat: THREE.Material): number {
+  if (!isSunGlintMaterial(mat)) return 0;
+  const tier = sunGlintTierOf(mat);
+  if (tier === 'point') return 1;
+  if (TIER_NUMBERS[tier].cos !== TIER_NUMBERS.point.cos) {
+    throw new Error(`sun-glint: a part of the ${tier} tier cannot ride a merged material (its cone is not the point tier's)`);
+  }
+  return TIER_NUMBERS[tier].gain() / TIER_NUMBERS.point.gain();
 }
 
 /** The `glint` debug layer: the lobe on (true) or off (false). Idempotent both ways. */
@@ -231,7 +267,7 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
  */
 export function applySunGlint(mat: THREE.MeshStandardMaterial, tier: SunGlintTier = 'point'): void {
   if (hooked.has(mat)) return;
-  if (tier === 'barrel') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: 'barrel' };
+  if (tier !== 'point') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: tier };
   install(mat, !mat.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
 }
 
