@@ -777,7 +777,6 @@ import {
 import {
   BLOOD_WET_BODY_SCALE,
   BloodSpatter,
-  smallMarkShape,
   addBloodParts,
   bloodLieSpots,
   bloodNow,
@@ -15973,11 +15972,7 @@ export class ThreeRenderer implements Renderer {
       const sink: BloodSink = {
         visible: (x, z) => this.isVisible(x, z),
         groundY: (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        stamp: (x, z, half, simMs, fade, shape) => {
-          const st = this.persistentStamp('blood', x, z, half);
-          // A small mark: its own quad (long axis along the drop's flight) and a seed of `1 + seed`, which the shader reads as "not a pool".
-          return this.stampGroundDecalAt(shape === undefined ? { ...st, simMs, fade } : { ...st, ...shape, seed: 1 + st.seed, simMs, fade });
-        },
+        stamp: (x, z, half, simMs, fade) => this.stampGroundDecalAt({ ...this.persistentStamp('blood', x, z, half), simMs, fade }),
         setFade: (serial, word) => this.decalsPersistent.setBloodFade(serial, word),
         birthSec: (serial) => this.decalsPersistent.stampBirthSec(serial),
       };
@@ -15993,13 +15988,10 @@ export class ThreeRenderer implements Renderer {
         256,
         t,
         (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        (x, z, big, vx, vz) => {
+        (x, z, big) => {
           // Fewer than the trial drew: one landing in four leaves a mark (one in two for a big drop), and the marks are capped.
           this.bloodLandings += 1;
-          if (this.bloodLandings % (big ? 2 : 4) === 0) {
-            const half = big ? 0.16 : 0.09;
-            this.ensureBloodMarks().small(x, z, half, this.bloodSimMs(), this.bloodSimMs() / 1000, smallMarkShape(half, x, z, vx, vz));
-          }
+          if (this.bloodLandings % (big ? 2 : 4) === 0) this.ensureBloodMarks().small(x, z, big ? 0.16 : 0.09, this.bloodSimMs(), this.bloodSimMs() / 1000);
         }
       );
       this.scene.add(this.bloodSpatter.mesh);

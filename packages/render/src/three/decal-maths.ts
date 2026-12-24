@@ -779,23 +779,26 @@ export const COLOUR_BLOOD_DRY = 11;
  */
 export const BLOOD_ALPHA = 0.94;
 export const BLOOD_SPREAD_SEC = 6;
+/**
+ * GH-3103, the pool's four satellite drops (the manager's brief after Old Mac's pictures): they were clean discs of 0.055 to 0.115 of the
+ * quad, all four always there. Now: the radius runs 0.04 to 0.13 (`MIN` + `SPAN`), one of the four is left out on two seeds in three (the
+ * `OMIT` slot is a hash in 0..5 and a drop whose index it equals is skipped), and the rim is uneven: the radius is scaled by
+ * `1 + RIM * sin(lobes * angle + phase)` about the drop's own centre, three to five lobes, so the edge moves by at most 15% of a radius and
+ * can never spike. The centre is held at `1 - 1.16 * rad` at most so the widest rim stays inside the quad. The pool's body is untouched.
+ */
+export const BLOOD_DROP_RAD_MIN = 0.04;
+export const BLOOD_DROP_RAD_SPAN = 0.09;
+export const BLOOD_DROP_RIM = 0.15;
+export const BLOOD_DROP_OMIT_SLOTS = 6;
+export const BLOOD_DROP_OMIT_SALT = 59;
+export const BLOOD_DROP_LOBE_SALT = 63;
+export const BLOOD_DROP_PHASE_SALT = 71;
 export const BLOOD_FRESH_SEC = 8;
 export const BLOOD_MID_SEC = 30;
 export const BLOOD_DRY_SEC = 120;
 export const BLOOD_FADE_SEC = 20;
 export const BLOOD_RESCUE_FADE_SEC = 60;
 export const BLOOD_RESCUE_DRY_EXTRA = 2;
-/**
- * GH-3103: a SMALL mark (a landed drop) is a `blood` stamp whose seed is `1 + seed`, so the shader tells it from a pool by `seed >= 1`
- * (a pool's seed is a tile hash in [0, 1), and its code path is untouched). It does not spread, throws no satellites, and its rim is the
- * pool's own noise (`wobbledRadius`'s sine lobes and the nine-lobe ripple) at larger amplitudes, with a teardrop skew that puts a tail on
- * the trailing side (-s: the stamp's long axis points where the drop was going). Three shapes by seed: a round blob, a mild tail, a strong
- * tail (`BLOOD_SMALL_TEAR`); 3 to 5 lobes. The quad's aspect and heading are the stamp's own (`smallMarkShape`, blood.ts).
- */
-export const BLOOD_SMALL_SCALE = 0.5;
-export const BLOOD_SMALL_AMP = 0.2;
-export const BLOOD_SMALL_RIPPLE = 0.09;
-export const BLOOD_SMALL_TEAR = [0, 0.18, 0.3] as const;
 /** World units a pool is lifted over the ground (the scatter chips' marks sit at `MARK_EPSILON` and showed through a pool as holes). */
 export const BLOOD_EXTRA_LIFT = 0.012;
 
@@ -1296,13 +1299,25 @@ export function decalAlphaOps<T>(
   const mainB = inv(o.smoothstep(L(0.62), one, rwB));
   const seedInt = o.floor(o.mul(seed, L(100000)));
   let dropsB = L(0);
+  // The satellites: sizes from `BLOOD_DROP_RAD_MIN` by `BLOOD_DROP_RAD_SPAN`, one of the four left out on two seeds in three, and an uneven
+  // rim (`BLOOD_DROP_RIM` of the radius, three to five lobes) measured on the drop's own centre, so it is the same in every direction of the quad.
+  const omitK = o.floor(o.mul(L(BLOOD_DROP_OMIT_SLOTS), hash(seedInt, L(BLOOD_DROP_OMIT_SALT))));
   for (let k = 0; k < 4; k++) {
     const ang = o.mul(L(2 * Math.PI), hash(seedInt, L(3 + k)));
-    const dst = o.add(L(0.66), o.mul(L(0.26), hash(seedInt, L(23 + k))));
-    const rad = o.add(L(0.055), o.mul(L(0.06), hash(seedInt, L(43 + k))));
-    const born = o.smoothstep(L(0.15 + 0.15 * k), L(0.55 + 0.15 * k), growB);
-    const d = o.length2(o.sub(s, o.mul(dst, o.cos(ang))), o.sub(t, o.mul(dst, o.sin(ang))));
-    dropsB = o.max(dropsB, o.mul(born, inv(o.smoothstep(o.mul(rad, L(0.55)), rad, d))));
+    const rad = o.add(L(BLOOD_DROP_RAD_MIN), o.mul(L(BLOOD_DROP_RAD_SPAN), hash(seedInt, L(43 + k))));
+    const dst0 = o.add(L(0.66), o.mul(L(0.26), hash(seedInt, L(23 + k))));
+    const room = o.sub(one, o.mul(L(1 + BLOOD_DROP_RIM + 0.01), rad));
+    const dst = o.selectLt(dst0, room, dst0, room);
+    const kept = o.selectLt(o.abs(o.sub(omitK, L(k))), L(0.5), L(0), one);
+    const born = o.mul(kept, o.smoothstep(L(0.15 + 0.15 * k), L(0.55 + 0.15 * k), growB));
+    const dx = o.sub(s, o.mul(dst, o.cos(ang)));
+    const dy = o.sub(t, o.mul(dst, o.sin(ang)));
+    const d = o.length2(dx, dy);
+    const thD = o.selectLt(L(0), d, o.atan2(dy, dx), L(0));
+    const lobesD = o.add(L(3), o.floor(o.mul(L(3), hash(seedInt, L(BLOOD_DROP_LOBE_SALT + k)))));
+    const phaseD = o.mul(L(2 * Math.PI), hash(seedInt, L(BLOOD_DROP_PHASE_SALT + k)));
+    const rim = o.add(one, o.mul(L(BLOOD_DROP_RIM), o.sin(o.add(o.mul(lobesD, thD), phaseD))));
+    dropsB = o.max(dropsB, o.mul(born, inv(o.smoothstep(o.mul(rad, L(0.55)), rad, o.div(d, rim)))));
   }
   const fadeEnd = o.abs(halfLength);
   const fading = o.selectLt(L(0), fadeEnd, L(1), L(0));
@@ -1310,23 +1325,7 @@ export function decalAlphaOps<T>(
   const fadeA = pick(o, fading, inv(o.smoothstep(o.sub(fadeEnd, L(BLOOD_FADE_SEC)), fadeEnd, age)), one);
   const lateAge = o.max(o.sub(age, o.sub(fadeEnd, L(BLOOD_RESCUE_FADE_SEC))), L(0));
   const dryAge = pick(o, rescued, o.add(age, o.mul(L(BLOOD_RESCUE_DRY_EXTRA), lateAge)), age);
-  // A small mark (seed >= 1, see `BLOOD_SMALL_SCALE`): its own shape, no growth and no satellites; the colour and fade are the pool's.
-  const isSmall = o.selectLt(seed, one, L(0), one);
-  const sd = o.sub(seed, isSmall);
-  const sdInt = o.floor(o.mul(sd, L(100000)));
-  const shapeU = hash(sdInt, L(61));
-  const lobesS = o.add(L(3), o.floor(o.mul(L(3), hash(sdInt, L(67)))));
-  const tearS = o.selectLt(shapeU, L(0.34), L(BLOOD_SMALL_TEAR[0]), o.selectLt(shapeU, L(0.67), L(BLOOD_SMALL_TEAR[1]), L(BLOOD_SMALL_TEAR[2])));
-  const su = o.div(s, L(BLOOD_SMALL_SCALE));
-  const sv = o.div(t, L(BLOOD_SMALL_SCALE));
-  const rS = o.length2(su, sv);
-  const thetaS = o.selectLt(L(0), rS, o.atan2(sv, su), L(0));
-  const wobS = o.mul(rS, o.add(one, o.mul(L(BLOOD_SMALL_AMP), o.sin(o.add(o.mul(lobesS, thetaS), o.mul(L(2 * Math.PI), sd))))));
-  const rippleS = o.add(one, o.mul(L(BLOOD_SMALL_RIPPLE), o.sin(o.add(o.mul(L(9), thetaS), o.mul(L(40), sd)))));
-  const cosS = o.selectLt(L(0), rS, o.div(su, rS), L(1));
-  const rwS = o.mul(o.mul(wobS, rippleS), o.add(one, o.mul(tearS, cosS)));
-  const smallA = o.mul(o.mul(L(BLOOD_ALPHA), inv(o.smoothstep(L(0.62), one, rwS))), fadeA);
-  const bloodA = pick(o, isSmall, smallA, o.mul(o.mul(L(BLOOD_ALPHA), o.max(mainB, dropsB)), fadeA));
+  const bloodA = o.mul(o.mul(L(BLOOD_ALPHA), o.max(mainB, dropsB)), fadeA);
   const toMid = o.smoothstep(L(BLOOD_FRESH_SEC), L(BLOOD_MID_SEC), dryAge);
   const toDry = o.smoothstep(L(BLOOD_MID_SEC), L(BLOOD_DRY_SEC), dryAge);
   const dryPhase = o.selectLt(L(0), toDry, L(1), L(0));

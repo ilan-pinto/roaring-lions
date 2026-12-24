@@ -16,7 +16,7 @@ import {
 } from './blood';
 
 import { BLOOD_SEGMENT, UNIT_HOOK_SEGMENTS, UNIT_SEGMENTS_WITHOUT_NODE_TERM } from '../material-names';
-import { PROGRAM_KEY, smallMarkShape } from './blood';
+import { PROGRAM_KEY } from './blood';
 import { ProgramWarmer } from './program-warm';
 import { BLOOD_RECORD_KEY } from './blood-maths';
 import { PORTED_MATERIAL_KEYS } from '../backend/unported';
@@ -261,42 +261,24 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
   });
 });
 
-describe('a landed drop\'s mark is no dot (GH-3103, Old Mac\'s dusk pictures)', () => {
+describe('the marks thrown by gunfire are 38e532300\'s, byte for byte (GH-3103: the stretch and the new rim were taken back)', () => {
   const src = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
-  const marks = (half: number): ReturnType<typeof smallMarkShape>[] => {
-    const out: ReturnType<typeof smallMarkShape>[] = [];
-    for (let i = 0; i < 300; i++) out.push(smallMarkShape(half, 10 + i * 0.37, 20 + (i % 17) * 0.91, 1, 0.4));
-    return out;
-  };
-  it('the sizes spread over 0.65x to 1.65x of the class (the old marks were one size per class)', () => {
-    const ms = marks(0.09);
-    const sizes = ms.map((m) => Math.sqrt(m.halfLength * m.halfWidth));
-    expect(Math.min(...sizes)).toBeLessThan(0.09 * 0.75);
-    expect(Math.max(...sizes)).toBeGreaterThan(0.09 * 1.5);
-  });
-  it('a third of them are round, a third short ovals and a third long streaks, all of the same area as the round mark of their size', () => {
-    const ms = marks(0.09);
-    const ratios = ms.map((m) => m.halfLength / m.halfWidth);
-    const round = ratios.filter((r) => Math.abs(r - 1) < 1e-9).length;
-    const oval = ratios.filter((r) => Math.abs(r - 1.6) < 1e-9).length;
-    const streak = ratios.filter((r) => Math.abs(r - 2.5) < 1e-9).length;
-    expect(round + oval + streak).toBe(300);
-    for (const n of [round, oval, streak]) expect(n).toBeGreaterThan(60);
-  });
-  it('the long axis points along the drop\'s flight, whatever it is, and the same landing gives the same mark', () => {
-    for (const [vx, vz] of [[1, 0], [0, 1], [-1, 0], [0.6, -0.8]] as const) {
-      expect(smallMarkShape(0.09, 5, 5, vx, vz).facingRad).toBeCloseTo(Math.atan2(vz, vx), 12);
+  const blood = readFileSync(new URL('./blood.ts', import.meta.url), 'utf8');
+  const marks = readFileSync(new URL('./blood-marks.ts', import.meta.url), 'utf8');
+  const shader = readFileSync(new URL('../decal-pool.ts', import.meta.url), 'utf8');
+  it('a landing leaves a round mark of the two fixed sizes, stamped with the pool\'s own seed, and no shape travels with it', () => {
+    expect(src).toContain("stamp: (x, z, half, simMs, fade) => this.stampGroundDecalAt({ ...this.persistentStamp('blood', x, z, half), simMs, fade }),");
+    expect(src).toContain('(x, z, big) => {');
+    expect(src).toContain('big ? 0.16 : 0.09, this.bloodSimMs(), this.bloodSimMs() / 1000);');
+    for (const word of ['smallMarkShape', 'SmallMarkShape', 'landHash', 'facingRad']) {
+      expect(src.includes(word) && word !== 'facingRad' ? word : '', `ThreeRenderer: ${word}`).toBe('');
+      expect(blood.includes(word) ? word : '', `blood.ts: ${word}`).toBe('');
+      expect(marks.includes(word) ? word : '', `blood-marks.ts: ${word}`).toBe('');
     }
-    expect(smallMarkShape(0.09, 5.2, 6.7, 1, 1)).toEqual(smallMarkShape(0.09, 5.2, 6.7, 1, 1));
+    expect(marks).toContain('this.sink.stamp(x, z, half, simMs, -SMALL_LIFE_SEC)');
   });
-  it('the renderer stamps a small mark with its shape and a seed of 1 + seed (the shader\'s "not a pool"), and the ground\'s drops pass their flight', () => {
-    expect(src).toContain('seed: 1 + st.seed');
-    expect(src).toContain('smallMarkShape(half, x, z, vx, vz)');
-    expect(src).toContain('(x, z, big, vx, vz) => {');
-  });
-  it('the body\'s ramp rides BLOOD_BODY_DUSK_LIFT and the ground\'s keeps the shared one', () => {
-    expect(src).toContain('this.bloodRampHex(BLOOD_BODY_DUSK_LIFT)');
-    expect(src).toContain('this.bloodToneSet = bloodTones(this.bloodRampHex());');
+  it('the shader has no second shape for a small mark: no seed test, no small-mark constants', () => {
+    expect(shader).not.toContain('seed >= 1.0');
+    expect(shader).not.toContain('BLOOD_SMALL');
   });
 });
-

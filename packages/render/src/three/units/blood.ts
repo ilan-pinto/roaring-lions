@@ -448,34 +448,6 @@ export function bloodLieSpots(root: THREE.Object3D, rig: BloodRig): [number, num
 const GRAVITY = 9.8;
 const DROP_LIFE_MAX = 0.9;
 
-/** The quad a landed drop's mark is stamped on: its two half-extents (world tiles) and the heading of its long axis. */
-export interface SmallMarkShape {
-  readonly halfLength: number;
-  readonly halfWidth: number;
-  readonly facingRad: number;
-}
-
-/** A tiny integer hash of a landing place and a salt, in [0, 1): a mark's variety must not come out of the spatter's own stream (that would move every later drop). */
-function landHash(x: number, z: number, salt: number): number {
-  let h = (Math.imul(Math.floor(x * 64) | 0, 0x27d4eb2d) ^ Math.imul(Math.floor(z * 64) | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b1)) >>> 0;
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-}
-
-/**
- * GH-3103 (Old Mac's dusk pictures): a landed drop was one of two round sizes, so at zoom 2.5 the marks read as dots. Now the size varies
- * from 0.65x to 1.65x of its class, and the mark is round (a third), a short oval (a third) or a long streak (a third) whose long axis
- * points along the drop's flight (vx, vz); the area stays that of the round mark (`half * half`), so the marks cover no more ground than
- * before. The variety comes from the landing place, not from the spatter's random stream.
- */
-export function smallMarkShape(half: number, x: number, z: number, vx: number, vz: number): SmallMarkShape {
-  const size = half * (0.65 + landHash(x, z, 1));
-  const e = landHash(x, z, 2);
-  const stretch = e < 0.34 ? 1 : e < 0.67 ? 1.6 : 2.5;
-  return { halfLength: size * Math.sqrt(stretch), halfWidth: size / Math.sqrt(stretch), facingRad: vx === 0 && vz === 0 ? 0 : Math.atan2(vz, vx) };
-}
-
 export class BloodSpatter {
   readonly mesh: THREE.InstancedMesh;
   private readonly cap: number;
@@ -499,7 +471,7 @@ export class BloodSpatter {
     capacity: number,
     tone: readonly [number, number, number],
     private readonly groundY: (x: number, z: number) => number,
-    private readonly onLand: (x: number, z: number, big: boolean, vx: number, vz: number) => void
+    private readonly onLand: (x: number, z: number, big: boolean) => void
   ) {
     this.cap = capacity;
     const n = capacity;
@@ -567,7 +539,7 @@ export class BloodSpatter {
       this.pz[i] += this.vz[i] * dt;
       const gy = this.groundY(this.px[i], this.pz[i]);
       if (this.py[i] <= gy || this.life[i] <= 0) {
-        if (this.life[i] > 0 || this.py[i] <= gy) this.onLand(this.px[i], this.pz[i], this.size[i] > 0.09 * tileUnits * 0.33, this.vx[i], this.vz[i]);
+        if (this.life[i] > 0 || this.py[i] <= gy) this.onLand(this.px[i], this.pz[i], this.size[i] > 0.09 * tileUnits * 0.33);
         this.life[i] = 0;
         continue;
       }

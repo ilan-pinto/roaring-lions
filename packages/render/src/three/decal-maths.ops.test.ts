@@ -131,12 +131,21 @@ function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, a
       const main = 1 - ss(0.62, 1, rw);
       let drops = 0;
       const si = Math.floor(seed * 100000);
+      // The satellites (the manager's round after Old Mac's pictures), literals: radius 0.04 + 0.09 h, one of four left out when the hash in
+      // 0..5 names it, a rim of 0.15 over three to five lobes about the drop's own centre, the centre held to 1 - 1.16 rad.
+      const omit = Math.floor(6 * hash32(si, 59));
       for (let k = 0; k < 4; k++) {
         const ang = 2 * Math.PI * hash32(si, 3 + k);
-        const dst = 0.66 + 0.26 * hash32(si, 23 + k);
-        const rad = 0.055 + 0.06 * hash32(si, 43 + k);
-        const born = ss(0.15 + 0.15 * k, 0.55 + 0.15 * k, grow);
-        drops = Math.max(drops, born * (1 - ss(rad * 0.55, rad, Math.hypot(s - dst * Math.cos(ang), t - dst * Math.sin(ang)))));
+        const rad = 0.04 + 0.09 * hash32(si, 43 + k);
+        const dst = Math.min(0.66 + 0.26 * hash32(si, 23 + k), 1 - 1.16 * rad);
+        const born = (k === omit ? 0 : 1) * ss(0.15 + 0.15 * k, 0.55 + 0.15 * k, grow);
+        const dx = s - dst * Math.cos(ang);
+        const dy = t - dst * Math.sin(ang);
+        const d = Math.hypot(dx, dy);
+        const th = d > 0 ? Math.atan2(dy, dx) : 0;
+        const lobes = 3 + Math.floor(3 * hash32(si, 63 + k));
+        const rim = 1 + 0.15 * Math.sin(lobes * th + 2 * Math.PI * hash32(si, 71 + k));
+        drops = Math.max(drops, born * (1 - ss(rad * 0.55, rad, d / rim)));
       }
       const E = Math.abs(hl);
       const fade = E > 0 ? 1 - ss(E - 20, E, A) : 1;
@@ -208,68 +217,76 @@ describe('G1: the maths on numbers', () => {
     expect([...seenColours].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
-  it('GH-3103: a SMALL blood mark (seed >= 1) draws the frozen small shape, and a pool (seed < 1) is unchanged', () => {
-    /** The small mark, literals: the quad is /0.5, three to five lobes (amp 0.2), a nine-lobe ripple (0.09), a tail by shape (0, 0.18, 0.3), no growth, no satellites. */
-    const frozenSmall = (s: number, t: number, seed: number, hl: number, age: number): number => {
-      const sd = seed - 1;
-      const si = Math.floor(sd * 100000);
-      const u = hash32(si, 61);
-      const lobes = 3 + Math.floor(3 * hash32(si, 67));
-      const tear = u < 0.34 ? 0 : u < 0.67 ? 0.18 : 0.3;
-      const su = s / 0.5;
-      const sv = t / 0.5;
-      const r = Math.hypot(su, sv);
-      const th = r > 0 ? Math.atan2(sv, su) : 0;
-      const rw = r * (1 + 0.2 * Math.sin(lobes * th + 2 * Math.PI * sd)) * (1 + 0.09 * Math.sin(9 * th + 40 * sd)) * (1 + tear * (r > 0 ? su / r : 1));
-      const E = Math.abs(hl);
-      const fade = E > 0 ? 1 - ss(E - 20, E, Math.max(age, 0)) : 1;
-      return 0.94 * (1 - ss(0.62, 1, rw)) * fade;
-    };
-    const rnd = lcg(3103);
-    let drawn = 0;
-    const tails = new Set<number>();
-    for (let i = 0; i < 400; i++) {
-      const s = rnd() * 2.2 - 1.1;
-      const t = rnd() * 2.2 - 1.1;
-      const seed = 1 + rnd();
-      const age = rnd() * 80;
-      const hl = -75;
-      const got = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, age, hl);
-      const want = frozenSmall(s, t, seed, hl, age);
-      expect(got.alpha, `small at (${s}, ${t}) seed ${seed}`).toBeCloseTo(want, 5);
-      expect(got.colour).toBe(age < 0 ? 9 : got.colour);
-      if (want > 0) drawn++;
-      const u = hash32(Math.floor((seed - 1) * 100000), 61);
-      tails.add(u < 0.34 ? 0 : u < 0.67 ? 1 : 2);
+  it('GH-3103: the pool\'s satellites, as drawn: sizes spread, one of four is left out on about two seeds in three, the rim is uneven, and the quad border stays empty', () => {
+    const SAT = (si: number): { omit: number; rad: number[] } => ({ omit: Math.floor(6 * hash32(si, 59)), rad: [0, 1, 2, 3].map((k) => 0.04 + 0.09 * hash32(si, 43 + k)) });
+    let omitted = 0;
+    let lo = 1;
+    let hi = 0;
+    const N = 600;
+    for (let i = 0; i < N; i++) {
+      const si = Math.floor(((i + 0.5) / N) * 100000);
+      const { omit, rad } = SAT(si);
+      if (omit < 4) omitted++;
+      for (const r of rad) { lo = Math.min(lo, r); hi = Math.max(hi, r); }
     }
-    expect(drawn, 'anti-vacuity: most points land on the mark').toBeGreaterThan(40);
-    expect([...tails].sort(), 'all three shapes are reached').toEqual([0, 1, 2]);
-    // A pool (seed < 1) is the frozen pool: the same call, the same number (the 500-point test above holds the rest).
-    const pool = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, 0.1, 0.1, 0.4, 20, 0);
-    expect(pool.alpha).toBeCloseTo(frozenDecalAlpha('blood', 0.1, 0.1, 0.4, 20, 0).alpha, 5);
-  });
-
-  it('GH-3103: a small mark stays inside its quad: the border of [-1, 1]^2 draws next to nothing, on 400 seeds', () => {
-    const rnd = lcg(31031);
-    let worst = 0;
-    for (let i = 0; i < 400; i++) {
-      const seed = 1 + rnd();
+    expect(omitted / N, 'two seeds in three leave one out').toBeGreaterThan(0.6);
+    expect(omitted / N).toBeLessThan(0.73);
+    expect(hi - lo, 'sizes differ more than the old 0.055..0.115 (a span of 0.06)').toBeGreaterThan(0.08);
+    // The drawn pool: fully grown (age 20), over many seeds, the quad border takes next to nothing, and the satellites are no discs: along a ring through
+    // a drop's centre the edge crosses at different radii.
+    let border = 0;
+    let uneven = 0;
+    let tested = 0;
+    for (let i = 0; i < 120; i++) {
+      const seed = (i + 0.5) / 120;
       for (let k = 0; k <= 20; k++) {
         const e = -1 + k / 10;
-        for (const [s, t] of [[e, 1], [e, -1], [1, e], [-1, e]] as const) worst = Math.max(worst, decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, 10, -75).alpha);
+        for (const [s, t] of [[e, 1], [e, -1], [1, e], [-1, e]] as const) border = Math.max(border, decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, 20, 0).alpha);
+      }
+      const si = Math.floor(seed * 100000);
+      const { omit, rad } = SAT(si);
+      const k = omit === 0 ? 1 : 0;
+      const ang = 2 * Math.PI * hash32(si, 3 + k);
+      const r0 = rad[k] as number;
+      const dst = Math.min(0.66 + 0.26 * hash32(si, 23 + k), 1 - 1.16 * r0);
+      tested++;
+      const reach: number[] = [];
+      for (let a = 0; a < 12; a++) {
+        const th = (a / 12) * 2 * Math.PI;
+        let r = 0;
+        for (let q = 0; q <= 120; q++) {
+          const rr = (q / 120) * 0.2;
+          const s = dst * Math.cos(ang) + rr * Math.cos(th);
+          const t = dst * Math.sin(ang) + rr * Math.sin(th);
+          // far from the main body so only the satellite draws (a satellite whose edge meets the body is skipped)
+          if (Math.hypot(s, t) > 0.7 && decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, 20, 0).alpha > 0.3) r = rr;
+        }
+        reach.push(r);
+      }
+      if (Math.max(...reach) - Math.min(...reach) > 0.1 * r0) uneven++;
+    }
+    // The omission as DRAWN (the impl, not the oracle's hash): at a left-out drop's centre the pool is empty, at a kept one it is solid.
+    let emptyAtOmitted = 0;
+    let solidAtKept = 0;
+    let omittedN = 0;
+    let keptN = 0;
+    for (let i = 0; i < 200; i++) {
+      const seed = (i + 0.5) / 200;
+      const si = Math.floor(seed * 100000);
+      const { omit, rad } = SAT(si);
+      for (let k = 0; k < 4; k++) {
+        const ang = 2 * Math.PI * hash32(si, 3 + k);
+        const dst = Math.min(0.66 + 0.26 * hash32(si, 23 + k), 1 - 1.16 * (rad[k] as number));
+        const a = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, dst * Math.cos(ang), dst * Math.sin(ang), seed, 20, 0).alpha;
+        if (k === omit) { omittedN++; if (a < 0.05) emptyAtOmitted++; } else { keptN++; if (a > 0.5) solidAtKept++; }
       }
     }
-    expect(worst).toBeLessThan(0.06);
-  });
-
-  it('a mark is no oval: across the three shapes the small mark\'s outline is NOT the pool\'s symmetric disc (its +s and -s reach differ for a tailed seed)', () => {
-    let tailed = 0;
-    for (let i = 0; i < 60; i++) {
-      const seed = 1 + (i + 0.5) / 60;
-      const reach = (dir: number): number => { let r = 0; for (let k = 0; k <= 200; k++) if (decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, dir * k / 200, 0, seed, 10, -75).alpha > 0.1) r = k / 200; return r; };
-      if (reach(-1) - reach(1) > 0.05) tailed++;
-    }
-    expect(tailed, 'a share of the seeds trail a tail on -s').toBeGreaterThan(8);
+    expect(omittedN).toBeGreaterThan(100);
+    expect(emptyAtOmitted / omittedN, 'a left-out drop draws nothing').toBeGreaterThan(0.8);
+    expect(solidAtKept / keptN, 'a kept drop draws solid').toBeGreaterThan(0.85);
+    expect(tested).toBe(120);
+    expect(border, 'the widest rim stays inside the quad').toBeLessThan(0.05);
+    expect(uneven, 'a satellite is no disc on most seeds').toBeGreaterThan(60);
   });
 
   it('an index outside the kind table reads opacity 0 (the legacy a = 0.0 and its discard); the kind decodes as int(x + 0.5)', () => {

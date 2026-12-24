@@ -152,11 +152,14 @@ import {
   COLOUR_BLOOD_MID,
   COLOUR_BLOOD_DRY,
   BLOOD_ALPHA,
+  BLOOD_DROP_LOBE_SALT,
+  BLOOD_DROP_OMIT_SALT,
+  BLOOD_DROP_OMIT_SLOTS,
+  BLOOD_DROP_PHASE_SALT,
+  BLOOD_DROP_RAD_MIN,
+  BLOOD_DROP_RAD_SPAN,
+  BLOOD_DROP_RIM,
   BLOOD_SPREAD_SEC,
-  BLOOD_SMALL_SCALE,
-  BLOOD_SMALL_AMP,
-  BLOOD_SMALL_RIPPLE,
-  BLOOD_SMALL_TEAR,
   BLOOD_FRESH_SEC,
   BLOOD_MID_SEC,
   BLOOD_DRY_SEC,
@@ -727,34 +730,28 @@ ${CRATER_OUTLINE_LOBES.map((n, k) => `    w += ${f(CRATER_OUTLINE_AMPS[k])} * si
       float mainB = 1.0 - smoothstep(0.62, 1.0, rw);
       int si = int(floor(seed * 100000.0));
       float drops = 0.0;
+      float omitK = floor(${f(BLOOD_DROP_OMIT_SLOTS)} * rlHash(si, ${BLOOD_DROP_OMIT_SALT}));
       for (int k = 0; k < 4; k++) {
         float ang = ${f(2 * Math.PI)} * rlHash(si, 3 + k);
-        float dst = 0.66 + 0.26 * rlHash(si, 23 + k);
-        float rad = 0.055 + 0.06 * rlHash(si, 43 + k);
-        float born = smoothstep(0.15 + 0.15 * float(k), 0.55 + 0.15 * float(k), grow);
-        drops = max(drops, born * (1.0 - smoothstep(rad * 0.55, rad, length(vOffset - dst * vec2(cos(ang), sin(ang))))));
+        float rad = ${f(BLOOD_DROP_RAD_MIN)} + ${f(BLOOD_DROP_RAD_SPAN)} * rlHash(si, 43 + k);
+        float dst0 = 0.66 + 0.26 * rlHash(si, 23 + k);
+        float room = 1.0 - ${f(1 + BLOOD_DROP_RIM + 0.01)} * rad;
+        float dst = dst0 < room ? dst0 : room;
+        float kept = abs(omitK - float(k)) < 0.5 ? 0.0 : 1.0;
+        float born = kept * smoothstep(0.15 + 0.15 * float(k), 0.55 + 0.15 * float(k), grow);
+        vec2 dv = vOffset - dst * vec2(cos(ang), sin(ang));
+        float dd = length(dv);
+        float thD = dd > 0.0 ? atan(dv.y, dv.x) : 0.0;
+        float lobesD = 3.0 + floor(3.0 * rlHash(si, ${BLOOD_DROP_LOBE_SALT} + k));
+        float phaseD = ${f(2 * Math.PI)} * rlHash(si, ${BLOOD_DROP_PHASE_SALT} + k);
+        float rimD = 1.0 + ${f(BLOOD_DROP_RIM)} * sin(lobesD * thD + phaseD);
+        drops = max(drops, born * (1.0 - smoothstep(rad * 0.55, rad, dd / rimD)));
       }
       float fadeEnd = abs(halfLength);
       float fadeA = fadeEnd > 0.0 ? 1.0 - smoothstep(fadeEnd - ${f(BLOOD_FADE_SEC)}, fadeEnd, max(ageSec, 0.0)) : 1.0;
       float lateAge = max(max(ageSec, 0.0) - (fadeEnd - ${f(BLOOD_RESCUE_FADE_SEC)}), 0.0);
       float dryT = halfLength > 0.0 ? max(ageSec, 0.0) + ${f(BLOOD_RESCUE_DRY_EXTRA)} * lateAge : max(ageSec, 0.0);
       a = ${f(BLOOD_ALPHA)} * max(mainB, drops) * fadeA;
-      if (seed >= 1.0) {
-        // A small mark (decalAlpha's isSmall, BLOOD_SMALL_SCALE): the pool's own rim noise at larger amplitudes with a teardrop tail, no growth, no satellites.
-        float sd = seed - 1.0;
-        int sdi = int(floor(sd * 100000.0));
-        float shapeU = rlHash(sdi, 61);
-        float lobesS = 3.0 + floor(3.0 * rlHash(sdi, 67));
-        float tearS = shapeU < 0.34 ? ${f(BLOOD_SMALL_TEAR[0])} : (shapeU < 0.67 ? ${f(BLOOD_SMALL_TEAR[1])} : ${f(BLOOD_SMALL_TEAR[2])});
-        vec2 sq = vOffset / ${f(BLOOD_SMALL_SCALE)};
-        float rS = length(sq);
-        float thetaS = rS > 0.0 ? atan(sq.y, sq.x) : 0.0;
-        float wobS = rS * (1.0 + ${f(BLOOD_SMALL_AMP)} * sin(lobesS * thetaS + ${f(2 * Math.PI)} * sd));
-        float rippleS = 1.0 + ${f(BLOOD_SMALL_RIPPLE)} * sin(9.0 * thetaS + 40.0 * sd);
-        float cosS = rS > 0.0 ? sq.x / rS : 1.0;
-        float rwS = wobS * rippleS * (1.0 + tearS * cosS);
-        a = ${f(BLOOD_ALPHA)} * (1.0 - smoothstep(0.62, 1.0, rwS)) * fadeA;
-      }
       float toMid = smoothstep(${f(BLOOD_FRESH_SEC)}, ${f(BLOOD_MID_SEC)}, dryT);
       float toDry = smoothstep(${f(BLOOD_MID_SEC)}, ${f(BLOOD_DRY_SEC)}, dryT);
       ci = toDry > 0.0 ? ${COLOUR_BLOOD_MID} : ${COLOUR_BLOOD};
