@@ -10,7 +10,7 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   fading over `TONE_STEPS`) holds the handoff pose a moment, and an elbow's limits are about it (a knee's are the leg's own: GH-3154). After it every joint is loose.
+ *   fading over `TONE_STEPS`) holds the handoff pose a moment, and a ball joint's limits are about it (a knee's and an elbow's are the limb's own: GH-3154, GH-3171). After it every joint is loose.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
  *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. Once he has slowed,
  *   from `REST_STEP` on, he is damped, so that he gets there. The world is then freed and the last pose kept.
@@ -53,7 +53,12 @@ const REST_LATEST_STEP = 120;
 const REST_SPEED_M_S = 3;
 const REST_RAMP_STEPS = 60;
 const REST_DAMPING = 10;
-/** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee does). */
+/**
+ * The solver's rounds a step from `REST_STEP` on; until then Rapier's own 4. A lying man's limbs rest against their stops, and at 4 rounds his weight and
+ * the stop push each other about: more of the deaths of a man with elbows were still moving at the limit once those had stops (GH-3171).
+ */
+const REST_SOLVER_ITERATIONS = 6;
+/** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee and an elbow do). */
 export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
 export const BALL_LIMIT_RAD = 1.0;
@@ -455,6 +460,7 @@ export class RagdollIncident {
 
   /** The damping that brings him to rest: when it begins, then written every step it rises. */
   private applyRest(): void {
+    if (this.steps === REST_STEP) this.world!.integrationParameters.numSolverIterations = REST_SOLVER_ITERATIONS;
     if (this.restFrom < 0 && this.steps >= REST_STEP && (this.steps >= REST_LATEST_STEP || this.slow())) this.restFrom = this.steps;
     if (this.restFrom < 0) return;
     const into = this.steps - this.restFrom;

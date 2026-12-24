@@ -190,7 +190,7 @@ describe('GH-3108: the fault as it stands (delete when the rig reads metres)', (
         expect(got.fatMm).toBeLessThan(1.51);
       }
       // A body more than a metre off the joint that holds it. Read 24 Dec over these 16 deaths a file: every one of the men's, up to 61 m, 13 of the
-      // woman's and 9 of the child's, for their joints no longer lock (GH-3150) and their elbows turn about their own axis (GH-3171).
+      // woman's and 11 of the child's, for their joints no longer lock (GH-3150) and their elbows, among others, turn about their own axis (GH-3171).
       expect(all.length).toBe(16);
       expect(all.filter((g) => g.gapM > 1).length).toBeGreaterThanOrEqual(file.includes('child') ? 5 : file.includes('woman') ? 10 : 15);
       // The worst death of each file moves a body at 402 to 404 m/s. In metres: 25.

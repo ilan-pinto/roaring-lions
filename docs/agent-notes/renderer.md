@@ -751,12 +751,16 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   second 10 -> 14, a knee resting over 0.4 m up 30 -> 59, the cost the same.
   - **A stop can give way:** pushed at 1.0 m/s, one man's own weight held a shin 28 degrees past a stop that had stopped it before.
   - **Known limit: a hip's stops are 57 degrees each way,** on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
-- **An elbow bends one way (GH-3171).** It turned about an axis across the MAN, up to 70 degrees off the plane his arm was bent in, with the old stops.
-  Its axis is now square to that plane (`elbowAxis`), for no man is drawn with an elbow bent backwards; an arm bent under 15 degrees shows no plane and takes his right hand's.
-  Its stops are the arm's own, straight to 145 degrees (`foldRoom`, the knee's too). Only four teams have elbows: `demo_squad`, `inf_squad`, `mortar_team`, `yahalom_squad` (and the civilians, who are never ragdolled: GH-3108).
-  Over 5,040 of their bullet deaths (23,856 elbows), more than 15 degrees the wrong way at rest 1,461 -> 14, folded over 150 degrees 2,180 -> 4; by blast (6,816) 232 -> 11 and
-  1,166 -> 2. The trunk over 45 degrees 15 -> 18 of 12,432 men and a death still shaking 46 -> 52, both within chance; the cost the same. The axis or the stops alone did not do it.
-  - **What is left is the solver giving way** under a man lying on his arm. More solver rounds (4 -> 8 for the forearm) end it for a third more time a death: not taken.
+- **An elbow bends one way (GH-3171).** It turned about an axis across the MAN, up to 76 degrees off the plane his arm was bent in, with the old stops.
+  Its axis is now square to that plane (`elbowAxis`): a man is drawn with it bent the right way, but for one mortarman in half a second of `fire`. An arm bent under 15 degrees
+  shows no plane and takes his right hand's. Its stops are the arm's own, straight to 145 degrees (`foldRoom`, the knee's too). Only four teams have elbows: `demo_squad`,
+  `inf_squad`, `mortar_team`, `yahalom_squad` (and the civilians, who are never ragdolled: GH-3108).
+  - **From `REST_STEP` on the solver takes 6 rounds a step, not 4** (`REST_SOLVER_ITERATIONS`, every team). With the stops alone more deaths were still moving at the 4 s
+    limit (2,627 -> 2,757 of 5,040); with the rounds 1,517. A frame with 16 men dying costs about a tenth more (Node, median 1.0 -> 1.1 ms).
+  - Over 5,040 bullet deaths of the four teams (23,856 elbows): more than 15 degrees the wrong way at rest 1,461 -> 3, folded over 150 degrees 2,180 -> 2, still shaking 46 -> 33,
+    the trunk over 45 degrees 15 -> 20 of 12,432 men (chance). By blast (6,816 elbows) 232 -> 5 and 1,166 -> 0. Left out of these: an arm drawn all but straight, one mortarman's (1 in 25).
+    All 23 teams, 3,792 deaths: trunk 19 -> 18 of 8,496, shaking 14 -> 10. The axis or the stops alone did not do it.
+  - **What is left is the solver giving way** under a man lying on his arm, and then by a lot: -58 degrees at the worst by bullet, -52 by blast.
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never

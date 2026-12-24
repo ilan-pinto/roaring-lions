@@ -92,6 +92,7 @@ describe('every rig, falling (GH-3150)', () => {
   // The median, so a rare bad death passes: the medics' `med_b` pinned, 1 death of 445 in the renderer, shakes an arm to the limit.
   it('no team trembles in its usual death: in the last second the median one\'s farthest-travelling part goes under 15 cm, there and back', () => {
     const read: string[] = [];
+    const limit = { deaths: 0, moving: 0 };
     for (const { file, template, clips } of files) {
       if (rigFault(instantiateMeshUnit(template, file).root) !== null || clips.length === 0) continue;
       const paths: number[] = [];
@@ -101,7 +102,9 @@ describe('every rig, falling (GH-3150)', () => {
         const bearing = 0.3 + (k * Math.PI) / 8;
         const { figures } = buildFigures(e, template, { x: 0, y: 0, z: 0, yaw: 0.7 }, { entityId: 9 + k, deathTick: 40, away: [Math.cos(bearing), Math.sin(bearing)] });
         if (figures.length === 0) continue;
-        const { poses } = run(figures, groundPatch(0, 0, () => 0));
+        const { poses, inc } = run(figures, groundPatch(0, 0, () => 0));
+        limit.deaths++;
+        if (inc.atLimit) limit.moving++;
         const bodies = figures.flatMap((f) => f.bodies);
         paths.push(1000 * Math.max(...bodies.map((b, i) => {
           let went = 0;
@@ -113,6 +116,8 @@ describe('every rig, falling (GH-3150)', () => {
       expect.soft(median(paths), `${file}, mm`).toBeLessThan(150);
     }
     expect(read.length).toBeGreaterThanOrEqual(23);
+    // GH-3171: and few are still moving when the limit stops them. Read 24 Dec: 96 of 360; 165 with the solver's rounds left at 4.
+    expect(limit.moving / limit.deaths, `${limit.moving} of ${limit.deaths} at the limit`).toBeLessThan(0.36);
   }, 120_000);
 
   it('his joints still give between 0.65 and 1 s, and in the last second he lies still', () => {

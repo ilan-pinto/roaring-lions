@@ -652,8 +652,9 @@ export function foldRoom(upper: THREE.Bone, lower: Pick<RagdollLink, 'bone' | 's
 }
 
 /**
- * GH-3171: the axis an elbow folds about: square to the plane his arm is bent in, for no man is drawn with an elbow bent the wrong way.
- * Across the MAN it was up to 70 degrees off, his arms being held in to his weapon. A straight arm shows no plane: his right hand's side, square
+ * GH-3171: the axis an elbow folds about: square to the plane his arm is bent in, for a man is drawn with it bent the right way (but one: a mortarman's, for half
+ * a second of `fire`).
+ * Across the MAN it was up to 76 degrees off, his arms being held in to his weapon. A straight arm shows no plane: his right hand's side, square
  * to the upper arm; null if that is where the arm points.
  */
 export function elbowAxis(upper: THREE.Bone, fore: Pick<RagdollLink, 'bone' | 'shapeBones'>, right: THREE.Vector3): THREE.Vector3 | null {

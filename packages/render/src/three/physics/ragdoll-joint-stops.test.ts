@@ -133,7 +133,7 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
   }, 120_000);
 
   it('a man turned about in his squad bends them his own way, not his team\'s', () => {
-    for (const file of ['inf_squad.glb', 'charge_squad.glb', 'militia_cell.glb']) {
+    for (const file of ['inf_squad.glb', 'mortar_team.glb', 'charge_squad.glb', 'militia_cell.glb']) {
       const f = files.find((x) => x.file === file)!;
       for (const k of [0, 6, 12, 18]) {
         for (const { name, deg } of die(f, 'idle', k, 2.6)) {
