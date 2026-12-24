@@ -23,6 +23,7 @@ import { parseFixture } from './mesh-fixture';
 import { applyMeshClip } from './mesh-clip';
 import { beginMeshDeath, MESH_DEATH_SECONDS } from './mesh-death';
 import { MESH_EVAC_SECONDS, meshEvacOpacity, beginMeshEvac, stepMeshEvac } from './mesh-evac';
+import { followFarShadow, setFarShadow } from './far-shadow';
 
 async function buildEntity(clips: string | string[]): Promise<MeshUnitEntity> {
   const gltf = await parseFixture({ roleName: 'uniform', clipName: clips });
@@ -238,5 +239,71 @@ describe('stepMeshEvac', () => {
     expect(seen.every((r) => r === 'fading' || r === 'removed')).toBe(true);
     expect(seen).toContain('removed');
     expect(entity.currentClip).not.toBe('wreck');
+  });
+});
+
+// --- her shadow (GH-3147) ---------------------------------------------------
+
+/** How many of her meshes are in the sun's shadow pass. */
+function casting(entity: MeshUnitEntity): number {
+  let n = 0;
+  entity.root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o.castShadow) n++;
+  });
+  return n;
+}
+
+describe("an evacuated unit's shadow goes when she is half gone", () => {
+  // The sun's shadow is a depth map: a mesh is in it or it is not, and its opacity is not read. Left alone her shadow
+  // stayed at full strength under a body fading to nothing, to her last frame (the fault GH-3140 took off the dead).
+  it('casts while more than half of her is there, and not from the first frame she is half gone or less', async () => {
+    for (const fps of [20, 30, 60, 144]) {
+      const entity = await buildEntity(['idle', 'move']);
+      const scene = new THREE.Scene();
+      scene.add(entity.root);
+      const alive = casting(entity);
+      expect(alive).toBeGreaterThan(0);
+      const departing = beginMeshEvac(entity);
+      expect(casting(entity)).toBe(alive);
+      let cast = 0;
+      let gone = 0;
+      for (let k = 0; k < 2000 && stepMeshEvac(departing, 1 / fps, scene) === 'fading'; k++) {
+        const opacity = opacityOf(departing.swaps);
+        // 0.5, a literal: half.
+        expect(casting(entity), `at ${fps} fps, frame ${k + 1}, ${opacity.toFixed(3)} of her`).toBe(opacity > 0.5 ? alive : 0);
+        if (opacity > 0.5) cast++;
+        else gone++;
+      }
+      // Both halves were seen: 0.4 s of each, less the frame that crosses.
+      expect(cast, `at ${fps} fps`).toBeGreaterThanOrEqual(Math.floor(0.4 * fps) - 1);
+      expect(gone, `at ${fps} fps`).toBeGreaterThanOrEqual(Math.floor(0.4 * fps) - 1);
+    }
+  });
+
+  it('does not come back when the camera comes in on her last frames', async () => {
+    // Far out, no foot figure casts (GH-2067), and coming back in puts back what the far state took. Not hers, once gone.
+    for (const comesIn of [0.9, 0.4]) {
+      const entity = await buildEntity(['idle', 'move']);
+      const scene = new THREE.Scene();
+      scene.add(entity.root);
+      const alive = casting(entity);
+      setFarShadow(entity.root, true);
+      expect(casting(entity)).toBe(0);
+      const departing = beginMeshEvac(entity);
+      const seen: number[] = [];
+      let near = false;
+      for (let k = 0; k < 2000 && stepMeshEvac(departing, 1 / 60, scene) === 'fading'; k++) {
+        const opacity = opacityOf(departing.swaps);
+        if (opacity < comesIn) near = true;
+        // The renderer's order: the departures step, then the departing follow the far state.
+        followFarShadow(entity.root, !near);
+        if (!near) continue;
+        seen.push(opacity);
+        expect(casting(entity), `the camera in at ${comesIn}, ${opacity.toFixed(3)} of her`).toBe(opacity > 0.5 ? alive : 0);
+      }
+      expect(seen.length).toBeGreaterThan(5);
+      // Coming in while more than half of her is there does give the shadow back, until she is half gone.
+      expect(seen.some((opacity) => opacity > 0.5)).toBe(comesIn > 0.5);
+    }
   });
 });

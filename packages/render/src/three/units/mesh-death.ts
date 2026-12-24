@@ -150,7 +150,7 @@ import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
 import { endShadow } from './far-shadow';
 import { recordGroundSupport, supportHeight, supportPoint, type GroundSupport } from './ground-support';
-import { advanceMeshClipFades, applyMeshClip } from './mesh-clip';
+import { MESH_CLIP_FADE_SECONDS, advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
 import { isSilhouette } from './silhouette';
 import { reassertHiddenFigures, stopSquadPlayers } from './squad-rig';
@@ -315,9 +315,9 @@ export interface KillerRef {
 /** One entity mid-death. `phase` replaces the old `settling` boolean:
  *   - `falling`  -- playing `fall`/`fallAlt` once (D3); no fade clone exists
  *   - `toppling` -- the generic per-figure topple (D5, Task 5)
- *   - `lying`    -- GH-3140: a body with no wreck to leave, down (toppled, or
- *                   killed in the crawl it was held in): drawn whole where
- *                   it lies for `LYING_SECONDS`, then `fading`
+ *   - `lying`    -- GH-3140: a body with no wreck to leave, down (toppled):
+ *                   drawn whole where it lies for `LYING_SECONDS`, then
+ *                   `fading`
  *   - `fading`   -- Pixi's 0.4 s fade-to-half; reached only by a body that
  *                   has nothing persistent to become (D4). One that came
  *                   through `lying` fades to nothing and is not lowered; the
@@ -360,12 +360,31 @@ export interface ToppleFigure {
   /** `up x direction`, in the bone's parent space. */
   readonly axis: THREE.Vector3;
   readonly delaySeconds: number;
+  /** How far it tips in all: a quarter turn, or for one killed in the crawl, the turn it rests at
+   *  (`findRestAngles`), which is within `REST_ROCK` of one. */
+  restAngle: number;
+  /** How high its centre is over its lowest point at rest, in world units (`findRestAngles`); 0 until that is asked. */
+  restCentre: number;
+  /** GH-3147, one killed in the crawl: how high her centre was over the ground at the kill, in world units. From there
+   *  it only goes down, to `restCentre` (`holdOnGround`). Null for every other body, whose centre is not led. */
+  fromCentre: number | null;
+  /** GH-3147, one killed in the crawl: where her rearmost point (her toes) was along the fall at the kill, in world
+   *  units. It stays there while the rest of her goes out forward (`holdOnGround`). Null for every other body, which
+   *  tips about the ground under its root and is not moved along the ground. */
+  fromRear: number | null;
 }
 
 export interface ToppleState {
   readonly direction: THREE.Vector3;
   readonly figures: readonly ToppleFigure[];
+  /** How long one figure takes to tip: `TOPPLE_SECONDS`, or `PINNED_FALL_SECONDS` for one killed in the crawl. */
+  readonly seconds: number;
   readonly totalSeconds: number;
+  /**
+   * GH-3147: how much of the blend to the standing clip has been asked for, 0 to 1, where that blend is led by the tip
+   * and not by the clock (`PINNED_FALL_SECONDS`); null where the clock leads it, as for every body killed on its feet.
+   */
+  blended: number | null;
   /** The roots that were live at death -- NOT yawed at the swap. */
   readonly liveRoots: ReadonlySet<THREE.Bone>;
   /** Signed angle from the entity's forward to `direction`, about up. */
@@ -445,6 +464,17 @@ export interface ToppleGround {
 }
 
 export const TOPPLE_SECONDS = 0.5;
+/**
+ * GH-3147: how long a civilian killed in the crawl takes to go flat. OUR OWN CHOICE, with no source behind it: she is
+ * on hands and knees, her centre 0.26 to 0.40 m over the ground (the four shipped files); let go from there a body is
+ * down in 0.23 to 0.29 s (the square root of 2h/g), and limbs that fold under her slow that a little. She is already
+ * turned most of a quarter turn (her hips 77 to 80 degrees from standing), so there are 10 to 13 degrees left to tip,
+ * and what is seen is her arms and legs going out from under her: the blend from the crawl to the standing clip, which
+ * IS a body lying flat once it is tipped the quarter turn. That blend is led by the tip (`ToppleState.blended`): on
+ * the clock it is over in 0.15 s, before the tip has gone a fifth of its way, and she would stand most of the way up
+ * before falling.
+ */
+export const PINNED_FALL_SECONDS = 0.35;
 export const TOPPLE_STAGGER_SECONDS = 0.1;
 /**
  * GH-3140: how long a body with no wreck to leave lies whole before its 0.4 s fade. It was 0: a killed civilian was
@@ -465,10 +495,117 @@ const TOPPLE_ANGLE = Math.PI / 2;
 const UP = new THREE.Vector3(0, 1, 0);
 const LIVE_SCALE = 0.5;
 
-/** `90 deg * p^2`, `p = t / TOPPLE_SECONDS`, clamped -- a body accelerates. */
-export function toppleAngle(t: number): number {
-  const p = Math.min(1, Math.max(0, t / TOPPLE_SECONDS));
+/** `90 deg * p^2`, `p = t / seconds`, clamped -- a body accelerates. */
+export function toppleAngle(t: number, seconds: number = TOPPLE_SECONDS): number {
+  const p = Math.min(1, Math.max(0, t / seconds));
   return TOPPLE_ANGLE * p * p;
+}
+
+/** How far `f` has tipped at `t`: its own share of `toppleAngle`, a quarter turn for every figure but one that rests
+ *  off it (`ToppleFigure.restAngle`). Times exactly 1 for the rest, so their numbers are the same to the bit. */
+function figureAngle(state: ToppleState, f: ToppleFigure, t: number): number {
+  return toppleAngle(t - f.delaySeconds, state.seconds) * (f.restAngle / TOPPLE_ANGLE);
+}
+
+/**
+ * GH-3147: how far either side of a quarter turn one killed in the crawl may come to rest. (Not one killed on her
+ * feet, who also lies as she lands: measured, the search gains little on a stiff standing pose, and she keeps the
+ * quarter turn to the bit.) Tipped exactly a
+ * quarter turn, a standing pose lies on whatever sticks out furthest: face down on its toes with the trunk and the
+ * head in the air, on its back on its heels and its shoulders with the head up. A body let go rocks about that point
+ * until something else touches. So does this one: of the turns within 12 degrees of a quarter, it rests at the one
+ * that puts its centre lowest once it is on the ground, and tips there in one motion. 12 degrees is OUR OWN CHOICE, with
+ * no source behind it: a foot 0.25 m long on a body 1.2 m from heel to shoulder is that much.
+ */
+export const REST_ROCK = (12 * Math.PI) / 180;
+const REST_ROCK_STEPS = 24;
+/** A turn further from the quarter is taken only for a centre this much lower, in world units (about a millimetre). */
+const REST_ROCK_GAIN = 0.0003;
+
+/**
+ * GH-3147: sets each figure's `restAngle` (and `restCentre`) from the pose its bones are in NOW, untipped. Only for a
+ * body that straightens as it falls, and asked only for one killed in the crawl (`findLandingRest`); a frozen body is
+ * on its way to a wreck. The centre is the mean of the vertices the ground hold reads, which stands in for the body's weight.
+ */
+function findRestAngles(entity: MeshUnitEntity, state: ToppleState): void {
+  const ground = state.ground;
+  if (!ground || !ground.straightens) return;
+  entity.root.updateMatrixWorld(true);
+  const along = state.figures.map(() => [] as number[]);
+  const high = state.figures.map(() => [] as number[]);
+  const p = new THREE.Vector3();
+  for (const { mesh, support, vertices, owner } of ground.meshes) {
+    for (let k = 0; k < vertices.length; k++) {
+      supportPoint(mesh, support, vertices[k], p);
+      along[owner[k]].push(p.x * state.direction.x + p.z * state.direction.z);
+      high[owner[k]].push(p.y);
+    }
+  }
+  state.figures.forEach((f, i) => {
+    const count = high[i].length;
+    if (count === 0) return;
+    // How high the centre and the highest point are over the lowest point at this much of a turn. Where the turn's
+    // axis runs does not matter: moving it adds the same to every height.
+    const lies = (angle: number): { centre: number; top: number } => {
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      let low = Infinity;
+      let top = -Infinity;
+      let sum = 0;
+      for (let k = 0; k < count; k++) {
+        const y = high[i][k] * cos - along[i][k] * sin;
+        sum += y;
+        if (y < low) low = y;
+        if (y > top) top = y;
+      }
+      return { centre: sum / count - low, top: top - low };
+    };
+    // Outward from the quarter turn, so of two turns as good as each other the nearer one is kept. And never a turn
+    // that leaves anything higher than the quarter turn does: the centre of a body lying on its side is lowest with
+    // its head down and its feet 0.6 m in the air, which is a stiff body's rest and not a person's.
+    const quarter = lies(TOPPLE_ANGLE);
+    let best = TOPPLE_ANGLE;
+    let lowest = quarter.centre;
+    for (let step = 1; step <= REST_ROCK_STEPS; step++) {
+      for (const side of [1, -1]) {
+        const angle = TOPPLE_ANGLE + (side * step * REST_ROCK) / REST_ROCK_STEPS;
+        const at = lies(angle);
+        if (at.top <= quarter.top && at.centre < lowest - REST_ROCK_GAIN) {
+          lowest = at.centre;
+          best = angle;
+        }
+      }
+    }
+    f.restAngle = best;
+    f.restCentre = lowest;
+  });
+}
+
+/**
+ * GH-3147: asks `findRestAngles` of the pose the body will LAND in, at the kill. That pose is its standing clip as it
+ * will be when the fall is over, and at the kill the body is only starting to blend to it. So for the length of this
+ * call the standing clip is given all the weight and moved on by the length of the fall, the bones are read, and every
+ * weight and the clip's time are put back: the blend goes on from where it was, and nothing is drawn in between. Asked
+ * each frame of the fall instead, of the pose as it then was, the answer moved while the body did: a body killed in the
+ * crawl stopped part-way down for a frame and then dropped 0.14 m on its last one.
+ *
+ * `cut`: the switch to the standing clip was a cut (no shipped file's is). The bones are then in their bind pose until
+ * the mixer next runs, the topple has read its rest from them, and nothing here may write them: they are read as they are.
+ */
+function findLandingRest(entity: MeshUnitEntity, state: ToppleState, cut: boolean): void {
+  const idle = entity.actions.get('idle');
+  if (!idle || cut) return findRestAngles(entity, state);
+  const weights = [...entity.actions.values()].map((action) => [action, action.getEffectiveWeight()] as const);
+  const time = idle.time;
+  for (const [action] of weights) action.setEffectiveWeight(action === idle ? 1 : 0);
+  // Wrapped by hand: one killed going down to the crawl still has her standing clip running, anywhere in its loop,
+  // and a time set past the end is not wrapped for us (it reads the last frame).
+  idle.time = (time + state.totalSeconds) % idle.getClip().duration;
+  entity.mixer.update(0);
+  findRestAngles(entity, state);
+  for (const [action, weight] of weights) action.setEffectiveWeight(weight);
+  idle.time = time;
+  entity.mixer.update(0);
 }
 
 /** World-space unit direction the body falls in: away from the killer,
@@ -526,7 +663,8 @@ export function beginTopple(
   entity: MeshUnitEntity,
   direction: THREE.Vector3,
   onGround = false,
-  straightens = false
+  straightens = false,
+  seconds: number = TOPPLE_SECONDS
 ): ToppleState {
   entity.root.updateWorldMatrix(true, true);
   const groundY = entity.root.position.y;
@@ -544,6 +682,10 @@ export function beginTopple(
       pivot,
       axis: axisWorld.clone().applyQuaternion(parentInverse).normalize(),
       delaySeconds: i * TOPPLE_STAGGER_SECONDS,
+      restAngle: TOPPLE_ANGLE,
+      restCentre: 0,
+      fromCentre: null,
+      fromRear: null,
     };
   });
   const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
@@ -553,7 +695,9 @@ export function beginTopple(
   return {
     direction,
     figures,
-    totalSeconds: TOPPLE_SECONDS + TOPPLE_STAGGER_SECONDS * Math.max(0, roots.length - 1),
+    seconds,
+    totalSeconds: seconds + TOPPLE_STAGGER_SECONDS * Math.max(0, roots.length - 1),
+    blended: null,
     liveRoots: new Set(roots),
     corpseYaw,
     yawed: new Map(),
@@ -562,20 +706,43 @@ export function beginTopple(
   };
 }
 
+const _point = new THREE.Vector3();
+const _along = new THREE.Vector3();
+
 /** The lowest of the vertices `ground` reads, per figure, as they are posed now, in world units over the ground;
  *  `Infinity` for a figure with none. Reads every bone's world matrix, so it updates them first. */
-function lowestPoints(entity: MeshUnitEntity, ground: Pick<ToppleGround, 'meshes' | 'groundY'>, figures: number): number[] {
+function lowestPoints(
+  entity: MeshUnitEntity,
+  ground: Pick<ToppleGround, 'meshes' | 'groundY'>,
+  figures: number,
+  along: THREE.Vector3 | null = null
+): { lows: number[]; centres: number[]; rears: number[] } {
   // The whole call, not `updateWorldMatrix`: a skinned mesh keeps the inverse of its own world matrix for exactly this
   // read, and only its own `updateMatrixWorld` refreshes it.
   entity.root.updateMatrixWorld(true);
   const lows = new Array<number>(figures).fill(Infinity);
+  const sums = new Array<number>(figures).fill(0);
+  const counts = new Array<number>(figures).fill(0);
+  // GH-3147: with `along`, the rearmost of them along that line too (world units; `Infinity` for a figure with none).
+  // Only one killed in the crawl asks, and the whole point is then read in the one pass.
+  const rears = new Array<number>(figures).fill(Infinity);
   for (const { mesh, support, vertices, owner } of ground.meshes) {
     for (let k = 0; k < vertices.length; k++) {
-      const y = supportHeight(mesh, support, vertices[k]) - ground.groundY;
+      let y: number;
+      if (along === null) y = supportHeight(mesh, support, vertices[k]) - ground.groundY;
+      else {
+        supportPoint(mesh, support, vertices[k], _point);
+        y = _point.y - ground.groundY;
+        const a = _point.x * along.x + _point.z * along.z;
+        if (a < rears[owner[k]]) rears[owner[k]] = a;
+      }
       if (y < lows[owner[k]]) lows[owner[k]] = y;
+      sums[owner[k]] += y;
+      counts[owner[k]]++;
     }
   }
-  return lows;
+  // The mean height of what was read, per figure: its centre, as near as the hold knows it. `Infinity` with nothing read.
+  return { lows, centres: sums.map((sum, i) => (counts[i] === 0 ? Infinity : sum / counts[i])), rears };
 }
 
 /** GH-3140: built once, at the kill. A vertex belongs to its heaviest bone, and to the figure that bone hangs from; one
@@ -613,7 +780,7 @@ function toppleGround(
     const toParent = parent.getWorldQuaternion(new THREE.Quaternion()).invert();
     return UP.clone().applyQuaternion(toParent).normalize().divideScalar(parent.getWorldScale(new THREE.Vector3()).y);
   });
-  const stood = lowestPoints(entity, { meshes, groundY }, roots.length);
+  const stood = lowestPoints(entity, { meshes, groundY }, roots.length).lows;
   if (straightens) return { meshes, stood, up, groundY, straightens, rigid: null, landed: null };
   // A frozen pose: read its skin this once (`lowestPoints` has just updated the matrices).
   const along = roots.map(() => [] as number[]);
@@ -661,7 +828,7 @@ function rigidLows(state: ToppleState, rigid: NonNullable<ToppleGround['rigid']>
   return state.figures.map((f, i) => {
     const r = rigid[i];
     if (!r) return Infinity;
-    const angle = toppleAngle(t - f.delaySeconds);
+    const angle = figureAngle(state, f, t);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     let low = Infinity;
@@ -675,7 +842,7 @@ export function applyTopple(state: ToppleState, t: number): void {
   const q = new THREE.Quaternion();
   const v = new THREE.Vector3();
   for (const f of state.figures) {
-    q.setFromAxisAngle(f.axis, toppleAngle(t - f.delaySeconds));
+    q.setFromAxisAngle(f.axis, figureAngle(state, f, t));
     f.bone.quaternion.copy(q).multiply(f.restQuaternion);
     v.copy(f.restPosition).sub(f.pivot).applyQuaternion(q).add(f.pivot);
     f.bone.position.copy(v);
@@ -686,20 +853,24 @@ export function applyTopple(state: ToppleState, t: number): void {
  * GH-3140: after `applyTopple(state, t)`, carries each figure straight up or down so that its lowest skinned point is in
  * its band: between the ground and where that point was at the kill, the far end drawn in to the ground as the figure
  * tips, so that it LANDS on the ground whatever it was killed in. Measured on the pose as it is drawn this frame,
- * because the pose is still moving: the body straightens as it falls (`beginMeshDeath`). `applyTopple` writes the root
+ * because the pose is still moving: the body straightens as it falls (`beginMeshDeath`). One killed in the crawl
+ * (GH-3147) is the exception to the band: her centre is led down and her feet are held, below, and on the way a limb of
+ * hers is 0.12 to 0.17 m under the ground for a few frames. `applyTopple` writes the root
  * afresh from its rest each frame, so this does not pile up.
  */
 export function holdOnGround(entity: MeshUnitEntity, state: ToppleState, t: number): void {
   const ground = state.ground;
   if (!ground) return;
-  const lows = ground.rigid ? rigidLows(state, ground.rigid, t) : lowestPoints(entity, ground, state.figures.length);
+  const led = state.figures.some((f) => f.fromRear !== null);
+  const read = ground.rigid ? null : lowestPoints(entity, ground, state.figures.length, led ? state.direction : null);
+  const lows = ground.rigid ? rigidLows(state, ground.rigid, t) : (read?.lows ?? []);
   for (let i = 0; i < state.figures.length; i++) {
     const low = lows[i];
     const stood = ground.stood[i];
     if (low === Infinity || stood === Infinity) continue;
     const f = state.figures[i];
-    const angle = toppleAngle(t - f.delaySeconds);
-    const left = stood * (1 - angle / TOPPLE_ANGLE);
+    const angle = figureAngle(state, f, t);
+    const left = stood * (1 - toppleAngle(t - f.delaySeconds, state.seconds) / TOPPLE_ANGLE);
     let lift = Math.min(Math.max(low, Math.min(0, left)), Math.max(0, left)) - low;
     const r = ground.rigid?.[i];
     if (r && r.meanH > LANDED_CENTRE) {
@@ -712,7 +883,28 @@ export function holdOnGround(entity: MeshUnitEntity, state: ToppleState, t: numb
       const cap = r.meanH * Math.cos(angle) + LANDED_CENTRE * Math.sin(angle);
       if (centre + lift > cap) lift = cap - centre;
     }
+    const centre = read?.centres[i];
+    if (f.fromCentre !== null && centre !== undefined && centre !== Infinity) {
+      // GH-3147: one killed in the crawl. Her legs straighten faster than she tips, and held on her lowest point she
+      // was pushed 0.09 m UP on them before she dropped. A body that is let go does not rise: her centre is led from
+      // where it was to where it rests, on the tip's own curve, and a limb that reaches under the ground on the way
+      // is not seen there.
+      const gone = toppleAngle(t - f.delaySeconds, state.seconds) / TOPPLE_ANGLE;
+      const to = f.fromCentre + (f.restCentre - f.fromCentre) * gone;
+      // Not on the frame she lands: there she is on the ground as she is, and where the standing clip has moved on
+      // since the landing pose was asked for, a rest worked out then is a centimetre or two off.
+      if (gone < 1 && centre + lift > to) lift = to - centre;
+    }
     if (lift !== 0) f.bone.position.addScaledVector(ground.up[i], lift);
+    const rear = read?.rears[i];
+    if (f.fromRear !== null && rear !== undefined && rear !== Infinity) {
+      // GH-3147: and her feet stay where they are. The tip turns her about the ground under her hips, and the standing
+      // pose has its feet there: left to that, her feet were dragged 0.45 to 0.68 m forward and her centre thrown 0.58
+      // to 0.88 m, in a third of a second, with nothing to throw her. A body that goes limp on hands and knees keeps
+      // its knees and toes where they were and goes out forward from them. `axis x up` is the fall's own direction
+      // in the root's parent space, to `up`'s scale.
+      f.bone.position.addScaledVector(_along.copy(f.axis).cross(ground.up[i]), f.fromRear - rear);
+    }
   }
 }
 
@@ -896,8 +1088,9 @@ function beginFadePhase(d: DyingMeshUnit, adopt: AdoptQueue | undefined): void {
  *      topples as in 3, but it is the one topple that is looked at
  *      afterwards, so it straightens to `idle` as it falls and is kept on
  *      the ground (`ToppleGround`); then it lies whole for `LYING_SECONDS`
- *      and fades. Killed in the crawl (`down`) it is not tipped at all:
- *      `lying` from the kill.
+ *      and fades. GH-3147: killed in the crawl (`down`), or more than half
+ *      way into it, it goes flat forward in `PINNED_FALL_SECONDS`, by the
+ *      same blend and the same hold.
  *
  *  `entityId` defaults to 0 so every existing call site (test fixtures with
  *  no sim entity id to give) keeps compiling with unchanged, deterministic
@@ -951,14 +1144,40 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
     return d;
   }
 
-  // GH-3140: nothing to leave, and already down in the crawl a pinned civilian is held in (`down`, on a file with no
-  // wreck: `meshClipOrFallback`). There is nothing to fall from. The topple tipped her a quarter turn out of the crawl,
-  // onto her head or her feet by where the shot came from. She lies as she is.
+  // GH-3140: nothing to leave, and down in the crawl a pinned civilian is held in (`down`, on a file with no wreck:
+  // `meshClipOrFallback`). The generic topple tipped her a quarter turn out of the crawl, onto her head or her feet by
+  // where the shot came from.
   // The literal `wreck`, as the end of the topple asks it (`stepMeshDeath`): the two must agree, or a body would be
   // tipped for a wreck and then left to lie.
   const leavesNothing = !entity.actions.has('wreck');
-  if (leavesNothing && entity.currentClip === 'down') {
-    return { ...base, phase: 'lying', fallAction: null, lies: true };
+  // GH-3147: "in the crawl" is how far down she IS, not which clip was last asked for. On her way down to it or up
+  // from it she is in a blend of the two: more than half the crawl, she goes flat from where she is; less, she falls
+  // like one killed on her feet. By the clip's name alone, one killed a frame before she was fully down stood all the
+  // way up first (the standing fall's blend runs on the clock) and one killed a frame into getting up did the same.
+  const crawl = entity.actions.get('down');
+  const inCrawl = crawl !== undefined && crawl.isScheduled() && crawl.getEffectiveWeight() > 0.5;
+  if (leavesNothing && inCrawl) {
+    // No standing clip to go flat by (no shipped file): she lies as she is held.
+    if (!entity.actions.has('idle')) return { ...base, phase: 'lying', fallAction: null, lies: true };
+    // GH-3147: left as she was held she lay propped on hands and knees with her head up, for 2 s. Her arms and legs
+    // go out from under her and she ends flat, face down, the way she was crawling: forward, whoever shot her, since
+    // any other way is a turn about her own spine as she drops (`PINNED_FALL_SECONDS`).
+    applyMeshClip(entity, 'idle');
+    const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
+    const topple = beginTopple(entity, forward, true, true, PINNED_FALL_SECONDS);
+    topple.blended = 0;
+    if (topple.ground) {
+      // Her centre as she is, before anything moves: read first, the landing pose is asked for after. (Where the
+      // switch to the standing clip is a cut, which no shipped file's is, she is already upright here.)
+      const at = lowestPoints(entity, topple.ground, topple.figures.length, topple.direction);
+      topple.figures.forEach((f, i) => {
+        if (at.centres[i] === Infinity) return;
+        f.fromCentre = at.centres[i];
+        f.fromRear = at.rears[i];
+      });
+      findLandingRest(entity, topple, entity.fades.size === 0);
+    }
+    return { ...base, phase: 'toppling', fallAction: null, topple };
   }
 
   // D5: the generic topple. The pose freezes (no clip applied, mixer not
@@ -1045,8 +1264,7 @@ export interface MeshDeathEnv {
  * Advances one dying entity by `dtSeconds`. Five phases (`d.phase`,
  * `MeshDeathPhase`); the four below, and GH-3140's `lying` between the
  * topple and the fade of a body with no wreck to leave: it is drawn whole
- * and still for `LYING_SECONDS`, in the pose the topple left (or, killed in
- * the crawl, with its mixer running: that clip is a held pose). During its
+ * and still for `LYING_SECONDS`, in the pose the topple left. During its
  * topple, and only its, the mixer does run, for the blend to standing:
  *
  *  1. **Falling** (D3): the picked `fall`/`fallAlt` plays through the
@@ -1231,7 +1449,18 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
         f.bone.quaternion.copy(f.restQuaternion);
         f.bone.position.copy(f.restPosition);
       }
-      advanceMeshClipFades(d.entity, dtSeconds);
+      // GH-3147: one killed in the crawl has her blend led by the tip, each as far along as the other.
+      let blendSeconds = dtSeconds;
+      if (topple.blended !== null) {
+        // One clock for the whole body: with more than one figure the later ones would be ahead of their own tip
+        // (no shipped file with no wreck has two).
+        const now = toppleAngle(d.t, topple.seconds) / TOPPLE_ANGLE;
+        // The whole of it on the frame the tip ends: the shares do not sum to it exactly, and the blend was left a
+        // hair short of done on one frame rate in six.
+        blendSeconds = now >= 1 ? MESH_CLIP_FADE_SECONDS : (now - topple.blended) * MESH_CLIP_FADE_SECONDS;
+        topple.blended = now;
+      }
+      advanceMeshClipFades(d.entity, blendSeconds);
       d.entity.mixer.update(dtSeconds);
       reassertHiddenFigures(d.entity.squad);
       for (const f of topple.figures) {
@@ -1264,8 +1493,8 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
 
   if (d.phase === 'lying') {
     d.t += dtSeconds;
-    // A toppled body lies in the pose the topple left (the mixer would write the living clip back over it). One killed
-    // in the crawl keeps its mixer: `down` is a held pose, and a body shot part-way down to it goes on down.
+    // A toppled body lies in the pose the topple left (the mixer would write the living clip back over it). One that
+    // was never tipped keeps its mixer: a file with a crawl and no standing clip to go flat by, which no shipped file is.
     if (d.topple === null) {
       advanceMeshClipFades(d.entity, dtSeconds);
       d.entity.mixer.update(dtSeconds);
