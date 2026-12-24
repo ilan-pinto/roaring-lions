@@ -278,7 +278,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   debug layer is checked in the crown's MINIMAP box, LAST in each scenario's list, through
   `__lions.redrawMinimap` (`Minimap.redrawGround`: a fresh ground photograph with every dot,
   marker and flash replayed from the last draw -- a plain redraw also walks the units to the
-  capture tick, and the ground photograph itself carries transient glows a stale one does not).
+  capture tick, and until GH-3136 the ground photograph itself carried transient glows a stale one did not; it draws no
+  effect and no blast light now, see `renderer.md`).
 - **`day` is the light preset, not a table lookup, and it is byte-identical to what shipped before
   this plan** (spec §3.6, R-12; `time-of-day.ts`). `LightPreset` (`dawn`/`day`/`dusk`, each with
   its own sun direction, intensities, `hazeFar` and an optional sky-tint `hazeKey`) reproduces
