@@ -2,7 +2,7 @@
   "unit": "mortar_crew",
   "variant": "lead",
   "source": "assets/meshes/mortar_crew.glb",
-  "source_sha256": "3ef1c0950c1fa0d8b7617ca6dce7facb1c028a35399d2e6f0934f1363786af91",
+  "source_sha256": "8de57a2463adf5e1b88ecc268f63273ff4174d8aacaaece8a7a87c4ee3d36f72",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.94
   ],
   "materials": {
-    "baked": 5,
+    "baked": 6,
     "flat": 0
   },
   "lead_figure": "emtr_crew0"

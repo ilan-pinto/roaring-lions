@@ -116,6 +116,8 @@ LINERS = {
 
 for _team in SHARED_SHAPE_TEAMS:
     LINERS[_team] = LINERS["sarim_rifles"]
+# The mortar men's chest is shallower at the armhole: the Rifles' 100 mm front stood 6.7 mm proud of their shirts.
+LINERS["mortar_crew"] = {s: dict(r, front=0.088) for s, r in LINERS["sarim_rifles"].items()}
 
 
 def scale_of(figure):

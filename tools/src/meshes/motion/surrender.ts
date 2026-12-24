@@ -90,7 +90,7 @@ const TIMING: Readonly<Record<string, Timing>> = {
     // straight down, the gun passes through his chest: it bows forward and out to his left, round him
     bow: { ahead: 0.12, up: 0, right: -0.18 } },
   // A stand team carries nothing to lay: only `up` is read.
-  mortar_crew: { go: 0, down: 1.0, off: 1.0, up: 1.3 },
+  mortar_crew: { go: 0, down: 1.0, off: 0.4, up: 1.3 },
 };
 /** A man with nothing to lay starts straight up out of the huddle here, s. */
 const FREE_FROM_S = 0.15;
@@ -354,6 +354,46 @@ function handFaces(rig: Rig, verts: readonly RestVertex[], fore: Node): V3 {
   }
   if (hand.size === 0) throw new Error(`no hand on ${fore.getName()}`);
   return scale([...hand.values()].reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / hand.size);
+}
+
+/** The old hand's middle, as the surrender gate reads it. A kit-built crewman's hand can be three long faces on one
+ *  side of it, and `handFaces` then lands 83 mm off (the mortar crew's right hands). With ten or fewer faces past the
+ *  wrist: every triangle reaching past it, cut off there. */
+function wornPalm(rig: Rig, verts: readonly RestVertex[], fore: Node): V3 {
+  const E = rig.restWorld.get(fore)!.t;
+  const own = verts.filter((v) => v.joint === fore).map((v) => sub(v.p, E));
+  const tip = own.reduce((best, p) => (len(p) > len(best) ? p : best));
+  const reach = len(tip);
+  if (reach >= SHORT_ARM_M) return handMiddle(rig, verts, fore);
+  const from = reach - HAND_LENGTH_M;
+  const bore = scale(tip, 1 / reach);
+  const joint = rig.skin.listJoints().indexOf(fore);
+  const cut = new Map<string, V3>();
+  let whole = 0;
+  for (const node of rig.skinNode) {
+    for (const prim of node.getMesh()!.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION')!.getArray()!;
+      const j = prim.getAttribute('JOINTS_0')!.getArray()!;
+      const index = prim.getIndices()!.getArray()!;
+      for (let i = 0; i < index.length; i += 3) {
+        const t = [index[i], index[i + 1], index[i + 2]];
+        if (!t.every((k) => j[k * 4] === joint)) continue;
+        const ps = t.map((k): V3 => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]);
+        if (ps.every((p) => len(sub(p, E)) > from)) whole++;
+        for (let a = 0; a < 3; a++) {
+          const P = ps[a], Q = ps[(a + 1) % 3];
+          const dp = dot(sub(P, E), bore) - from, dq = dot(sub(Q, E), bore) - from;
+          if (dp >= 0) cut.set(P.map((x) => x.toFixed(6)).join(), P);
+          if (dp < 0 !== dq < 0) {
+            const c = add(P, scale(sub(Q, P), dp / (dp - dq)));
+            cut.set(c.map((x) => x.toFixed(6)).join(), c);
+          }
+        }
+      }
+    }
+  }
+  if (whole > 10) return handMiddle(rig, verts, fore);
+  return scale([...cut.values()].reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / cut.size);
 }
 
 /** A man's own frame, as a rotation of the armature's (+X forward, +Z his right): what
@@ -750,7 +790,7 @@ export function applySurrender(doc: Document, id: string): string[] {
   };
 
   if (OPEN_ARM_TEAMS[id]) {
-    const worn = men.map((m) => ({ ...m, arms: m.arms.map((a) => ({ upper: a.upper, fore: a.fore, side: a.side, palm: handMiddle(rig, verts, a.fore), normal: a.palm })) }));
+    const worn = men.map((m) => ({ ...m, arms: m.arms.map((a) => ({ upper: a.upper, fore: a.fore, side: a.side, palm: wornPalm(rig, verts, a.fore), normal: a.palm })) }));
     arms = openArms(rig, id, worn, verts, up, timing.wornRamp === undefined ? undefined : bodyAt(swapS));
   }
 
