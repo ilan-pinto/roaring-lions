@@ -1027,10 +1027,12 @@ Known limits, none of them new:
 | build | photograph retaken | 3 s after | 20 s after | what the minimap shows |
 |---|---|---|---|---|
 | before (6a5277665) | 3 ticks after the fall | 225 | 225 | the dust and the flash over the house, for good |
-| this change alone | 6 ticks after | 2 | 2 | no effect; the house still drawn STANDING |
-| with the wait for the ruin | 25 ticks after | 48 | 48 | the ruin |
+| the first part alone (3c6909f0a) | 6 ticks after | 2 | 2 | no effect; the house still drawn STANDING |
+| both parts (8511d009b, without GH-3146) | 25 ticks after | 48 | 48 | the ruin |
 
-**This change alone leaves the fallen house standing on the minimap.** The retake comes while the standing model is still
-under the collapse cloud, as it always did; the cloud used to cover it. The wait for the ruin is the second part of GH-3136
-and lands after GH-3146, because it makes the photograph the first thing to draw an off-screen ruin.
+**The first part alone leaves the fallen house standing on the minimap**: the retake comes while the standing model is still
+under the collapse cloud, as it always did; the cloud used to cover it. The wait for the ruin is this second part. It lands
+after GH-3146, because it makes the photograph the first thing to draw an off-screen ruin, and it wants a Metal reading of a
+fall the camera is not looking at before it ships. **GH-3100's frame numbers describe 6a5277665 only**: they were read before
+either part of this, and before GH-3146, so none of them describes this tree.
 
