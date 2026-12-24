@@ -1,7 +1,8 @@
 /**
  * GH-3108: which figures the ragdoll rig can carry, checked over every file a rigged unit can load, at build time.
  *
- * `rigFaults` (`ragdoll-rig.ts`) is the rule: a figure's bones are in metres, it has a body, and it has ONE trunk. A file that
+ * `rigFaults` (`ragdoll-rig.ts`) is the rule: a figure's bones are in metres (no scale on a node above them, on a bone or on
+ * a bone above it), it has a body, and it has ONE trunk. A file that
  * breaks it gave the game its worst picture (GH-3106: a civilian's bones are in centimetres under a node scaled 0.01, so her
  * bodies were 1.5 mm thick and the physics threw them tens of metres). This spec walks every GLB under `art/meshes` that draws
  * a figure on bones, found on the disk, so a NEW file with such a node is red here before anyone sees it.
@@ -108,6 +109,25 @@ describe('GH-3108: the rule, on figures built by hand', () => {
     expect(rigFaults(root)).toEqual([]);
     holder.scale.set(1, 1, 0.5);
     expect(rigFaults(root)).toHaveLength(1);
+  });
+
+  it('a scale on a bone, with no node scaled above the figure: named by the first bone it reaches', () => {
+    const { root, froot, pelvis } = figure();
+    pelvis.scale.setScalar(0.01);
+    expect(rigFaults(root)).toEqual(['f_root: bone pelvis in units of 0.01 m, not metres (it, or a bone above it, is scaled)']);
+    pelvis.scale.setScalar(1);
+    // The root bone itself, at 0.6: live (`liveFigureRoots`), never a body, and every body under it is 0.6 of its size.
+    froot.scale.setScalar(0.6);
+    expect(rigFaults(root)).toEqual(['f_root: bone pelvis in units of 0.6 m, not metres (it, or a bone above it, is scaled)']);
+    froot.scale.setScalar(1);
+    // A limb alone: the trunk is sound and the thigh is not.
+    const thigh = pelvis.children.find((c) => c.name === 'thigh')!;
+    thigh.scale.set(1, 3, 1);
+    expect(rigFaults(root)).toEqual(['f_root: bone thigh in units of 3 m, not metres (it, or a bone above it, is scaled)']);
+    // A bone with no bone of its own is no body, and its scale is nobody's unit.
+    thigh.scale.setScalar(1);
+    thigh.children[0].scale.setScalar(0.01);
+    expect(rigFaults(root)).toEqual([]);
   });
 
   it('limbs hung on the root itself: unjoined bodies', () => {

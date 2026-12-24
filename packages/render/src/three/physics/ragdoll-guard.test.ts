@@ -4,9 +4,9 @@
  *
  * - no death of a rig the ragdolls can carry ever trips it, with room to spare: every skinned file under `art/meshes` that
  *   `rigFault` passes, 48 deaths each (8 bearings, standing and walking, the default push and the strongest one `munitions.json`
- *   ships, then 16 of a squad down to its last man);
+ *   ships, then 16 of a squad down to its last man), and again against a wall, in a yard, on a slope and at a terrace;
  * - every death of a rig that flies apart does: the four civilian files as shipped, their bodies 1.5 mm thick (GH-3106), all
- *   192 deaths; and each of the four bounds on a body made to break that one alone.
+ *   192 deaths; and each of the bounds on a body made to break that one alone.
  *
  *   RAGDOLL_GUARD=<file> pnpm exec vitest run packages/render/src/three/physics/ragdoll-guard.test.ts
  *
@@ -18,11 +18,14 @@ import { instantiateMeshUnit } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { loadRapier, type Rapier } from './rapier';
 import { PATCH_HALF_TILES, groundPatch, rigFault } from './ragdoll-rig';
+
+/** The patch an incident is given reaches this far each way from the unit's place, metres. */
+const PATCH_HALF_M = PATCH_HALF_TILES * METRES_PER_TILE;
 import {
-  GUARD_GAP_M, GUARD_REACH_M, GUARD_SPEED_M_S, GUARD_SPIN_RAD_S, PHYSICS_STEP_MS, RagdollIncident,
-  type RagdollBodySpec, type RagdollFigureSpec, type V3,
+  GUARD_DROP_M, GUARD_GAP_M, GUARD_SPEED_M_S, GUARD_SPIN_RAD_S, PHYSICS_STEP_MS, RagdollIncident,
+  type RagdollBodySpec, type RagdollFigureSpec, type StaticBox, type V3,
 } from './ragdoll-world';
-import { figuresOf, skinnedFiles, thrown, type SkinnedFile, type Thrown } from './ragdoll-throw-lib';
+import { THROWN_AT, figuresOf, skinnedFiles, thrown, type SkinnedFile, type ThrowScene, type Thrown } from './ragdoll-throw-lib';
 import type { Death } from './ragdoll-settle-lib';
 
 const OUT = process.env.RAGDOLL_GUARD;
@@ -60,11 +63,7 @@ const fit = (f: SkinnedFile): boolean => rigFault(instantiateMeshUnit(f.template
 const worst = (all: readonly Thrown[], key: 'gapM' | 'speedMS' | 'reachM' | 'spinRadS'): number => Math.max(...all.map((t) => t[key]));
 
 describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
-  it('the reach bound is the edge of the ground an incident is given', () => {
-    expect(GUARD_REACH_M).toBe(PATCH_HALF_TILES * METRES_PER_TILE);
-  });
-
-  it('every fit file, 48 deaths: none ended; spin, speed and joints under a third of their bounds, and on the patch', () => {
+  it('every fit file, 48 deaths: none ended; spin and speed under a third of their bounds, joints under half, and on the patch', () => {
     const table: string[] = [];
     let read = 0;
     let deaths = 0;
@@ -83,10 +82,13 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
       if (OUT) writeFileSync(OUT, `${table.join('\n')}\n`);
       expect.soft(all.filter((t) => t.broke).length, f.file).toBe(0);
       // Read 24 Dec, the worst of 23 files: 234 rad/s (the Digger Crew), 14.4 m/s, 0.22 m (the Charge Squad) and 9.65 m.
+      // The joint bound is 2.3 times that worst, so its line here is a half, not a third.
       expect.soft(spin, `${f.file} spin`).toBeLessThan(GUARD_SPIN_RAD_S / 3);
       expect.soft(speed, `${f.file} speed`).toBeLessThan(GUARD_SPEED_M_S / 3);
-      expect.soft(gap, `${f.file} gap`).toBeLessThan(GUARD_GAP_M / 3);
-      expect.soft(reach, `${f.file} reach`).toBeLessThan(GUARD_REACH_M - 1);
+      expect.soft(gap, `${f.file} gap`).toBeLessThan(GUARD_GAP_M / 2);
+      // From where its figure stood, which is within a tile of the patch's centre: a third of the patch to spare.
+      expect.soft(reach, `${f.file} reach`).toBeLessThan(PATCH_HALF_M - 6);
+      expect.soft(Math.min(...all.map((t) => t.lowM)), `${f.file} low`).toBeGreaterThan(-GUARD_DROP_M / 3);
       read++;
       deaths += all.length;
     }
@@ -94,6 +96,40 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
     expect(read).toBeGreaterThanOrEqual(23);
     expect(deaths).toBeGreaterThanOrEqual(23 * 48);
   }, 900_000);
+});
+
+describe('GH-3108: nor where the ground is not flat and open', () => {
+  const cx = THROWN_AT.x * METRES_PER_TILE;
+  const cz = THROWN_AT.z * METRES_PER_TILE;
+  /** A wall 3 m high, its centre `dx`, `dz` metres from where the figures stand. */
+  const wall = (dx: number, dz: number, hx: number, hz: number): StaticBox => ({ centre: [cx + dx, 1.5, cz + dz], half: [hx, 1.5, hz] });
+  const SCENES: readonly (readonly [string, ThrowScene])[] = [
+    ['a wall 1.5 m to one side', { boxes: [wall(1.8, 0, 0.3, 6)] }],
+    ['a yard 5 m across', { boxes: [wall(2.8, 0, 0.3, 3), wall(-2.8, 0, 0.3, 3), wall(0, 2.8, 3, 0.3), wall(0, -2.8, 3, 0.3)] }],
+    // One elevation level a tile, the steepest ground a map draws as a slope.
+    ['a 25% slope', { groundAt: (x) => 0.255 * (x - THROWN_AT.x) }],
+    ['a terrace one level up, a tile away', { groundAt: (x) => (x > THROWN_AT.x + 1 ? 0.255 : 0) }],
+  ];
+
+  for (const [name, scene] of SCENES) {
+    it(`${name}: every fit file thrown 16 ways by the strongest push, none ended`, () => {
+      const push = { horizontalMS: STRONGEST.horizontal_m_s, upMS: STRONGEST.up_m_s };
+      const all: Thrown[] = [];
+      for (const f of files.filter(fit)) {
+        let id = 3;
+        for (let b = 0; b < 8; b++) for (const clip of f.clips) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip, bearing: (b * Math.PI) / 4 + 0.2, push }), false, scene));
+      }
+      expect(all.length).toBeGreaterThanOrEqual(23 * 16);
+      expect(all.filter((t) => t.broke).length).toBe(0);
+      // Read 24 Dec, the worst of the four: 505 rad/s (the wall), 16 m/s, 0.26 m and 13.7 m (both the slope).
+      expect(worst(all, 'spinRadS')).toBeLessThan(GUARD_SPIN_RAD_S * 0.6);
+      expect(worst(all, 'speedMS')).toBeLessThan(GUARD_SPEED_M_S / 3);
+      expect(worst(all, 'gapM')).toBeLessThan(GUARD_GAP_M * 0.6);
+      expect(worst(all, 'reachM')).toBeLessThan(PATCH_HALF_M - 3);
+      // Under the ground it STARTED on (the slope falls 4.6 m to the patch's edge, and a body may follow it down).
+      expect(Math.min(...all.map((t) => t.lowM))).toBeGreaterThan(-4);
+    }, 300_000);
+  }
 });
 
 describe('GH-3108: a rig that flies apart always does', () => {
@@ -159,30 +195,79 @@ describe('GH-3108: a rig that flies apart always does', () => {
     expect(inc.steps).toBe(1);
   });
 
-  it('reach alone: a body lobbed at 45 m/s, under the speed bound, is ended as it passes 18 m', () => {
+  it('the ground alone: a body lobbed at 45 m/s, under the speed bound, is ended as it passes the patch\'s edge, 18 m out', () => {
     const inc = run([{ bodies: [body([45, 12, 0])] }]);
     expect(inc.broke).toBe(true);
-    // 18 m at 45 m/s is 0.4 s: 24 steps. Not the first step, so not the speed bound.
-    expect(inc.steps).toBeGreaterThan(20);
-    expect(inc.steps).toBeLessThan(30);
+    // 18 m at 45 m/s is 0.4 s, 24 steps: it is ON the edge then and past it a step later. Not the first step, so not the
+    // speed bound.
+    const edge = (steps: number): boolean => steps === 24 || steps === 25;
+    expect(edge(inc.steps)).toBe(true);
     expect(Math.hypot(45, 12)).toBeLessThan(GUARD_SPEED_M_S);
+    // And the other three edges.
+    for (const v of [[-45, 12, 0], [0, 12, 45], [0, 12, -45]] as const) {
+      const other = run([{ bodies: [body(v)] }]);
+      expect(other.broke).toBe(true);
+      expect(edge(other.steps)).toBe(true);
+    }
   });
 
-  it('a joint alone: a body whose joint sits 3 m from where it is, is ended at once; the same body on a rope is not', () => {
-    // The parent stands still; the child is 3 m from the joint it is said to hang on, by a spec that says where each one is.
-    const parent = body([0, 0, 0]);
-    const child = body([0, 0, 0], { parent: 0, at: [33, 1, 30], capsule: { centre: [33, 1, 30], rot: [0, 0, 0, 1], halfHeight: 0.2, radius: 0.1 } });
-    // A joint built 3 m long holds: nothing is apart. So the incident is told the joint is at the parent, and stepped once.
-    const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [parent, child] }], ground: groundPatch(10, 10, () => 0), boxes: [] });
-    (inc as unknown as { jointArm: number[] }).jointArm.fill(0);
+  it('the ground alone, a body at a time: of two figures, the second one\'s second body leaving ends the incident; standing 15 m apart does not', () => {
+    const still = (x: number): RagdollBodySpec => body([0, 0, 0], { at: [x, 1, 30], capsule: { centre: [x, 1, 30], rot: [0, 0, 0, 1], halfHeight: 0.2, radius: 0.1 } });
+    // Two men 15 m apart, both on the patch: where a figure stands against another is nothing the guard asks about.
+    const apart = run([{ bodies: [still(22), still(23)] }, { bodies: [still(37), still(38)] }]);
+    expect(apart.broke).toBe(false);
+    // The last body of the last figure is thrown off the patch; every other body stands.
+    const leaver: RagdollBodySpec = { ...still(38), linvel: [45, 12, 0] };
+    const left = run([{ bodies: [still(22), still(23)] }, { bodies: [still(37), leaver] }]);
+    expect(left.broke).toBe(true);
+    expect(left.steps).toBeGreaterThan(5);
+    expect(left.steps).toBeLessThan(30);
+  });
+
+  it('the ground alone: a body that falls through it is ended 3 m under its lowest point', () => {
+    // A patch with a hole where the body stands: no triangles at all, only the far corner's.
+    const far = groundPatch(10, 10, () => 0);
+    const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [body([0, 0, 0])] }], ground: { vertices: far.vertices, indices: far.indices.slice(0, 6) }, boxes: [] });
+    inc.advanceTo(5_000);
+    expect(inc.broke).toBe(true);
+    // 1 m up, 3 m under: 4 m of free fall is 0.9 s, 54 steps.
+    expect(inc.steps).toBeGreaterThan(50);
+    expect(inc.steps).toBeLessThan(60);
+    expect(GUARD_DROP_M).toBe(3);
+  });
+
+  it('a place that is not a number: a body whose position reads NaN, its spin sound, is ended on that step', () => {
+    const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [body([0, 0, 0])] }], ground: groundPatch(10, 10, () => 0), boxes: [] });
+    const b = (inc as unknown as { bodies: { translation: () => { x: number; y: number; z: number } }[] }).bodies[0];
+    b.translation = () => ({ x: Number.NaN, y: 1, z: 30 });
     inc.advanceTo(PHYSICS_STEP_MS + 0.001);
     expect(inc.broke).toBe(true);
     expect(inc.steps).toBe(1);
-    const roped = new RagdollIncident(R, {
-      t0Ms: 0, figures: [{ bodies: [parent, { ...child, slung: true }] }], ground: groundPatch(10, 10, () => 0), boxes: [],
-    });
-    (roped as unknown as { jointArm: number[] }).jointArm.fill(0);
-    roped.advanceTo(PHYSICS_STEP_MS + 0.001);
+    expect(inc.spin).toBeLessThan(1);
+  });
+
+  it('a joint alone: a body 0.7 m from the joint that holds it is ended at once, at 0.4 m it is not; nor is one on a rope 3 m off', () => {
+    // The parent stands still and the child is `dx` metres from it. A joint built that long holds, and nothing is apart: so
+    // the incident is told the joint sits AT the parent, and stepped once.
+    const apart = (dx: number, slung = false): RagdollIncident => {
+      const parent = body([0, 0, 0]);
+      const at: V3 = [30 + dx, 1, 30];
+      const child = body([0, 0, 0], { parent: 0, at, capsule: { centre: at, rot: [0, 0, 0, 1], halfHeight: 0.2, radius: 0.1 }, slung });
+      const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [parent, child] }], ground: groundPatch(10, 10, () => 0), boxes: [] });
+      (inc as unknown as { jointArm: number[] }).jointArm.fill(0);
+      inc.advanceTo(PHYSICS_STEP_MS + 0.001);
+      return inc;
+    };
+    expect(apart(3).broke).toBe(true);
+    expect(apart(3).steps).toBe(1);
+    const torn = apart(0.7);
+    expect(torn.broke).toBe(true);
+    const held = apart(0.4);
+    expect(held.broke).toBe(false);
+    held.dispose();
+    expect(0.4).toBeLessThan(GUARD_GAP_M);
+    expect(0.7).toBeGreaterThan(GUARD_GAP_M);
+    const roped = apart(3, true);
     expect(roped.broke).toBe(false);
     roped.dispose();
   });

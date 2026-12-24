@@ -127,6 +127,9 @@ describe('GH-3108: the system gives back a death whose bodies fly apart', () => 
         expect(u.refused).toHaveLength(1);
         expect(u.refused[0].entity).toBe(e);
         expect(u.refused[0].handle).toBe(d);
+        // How long the ragdolls had her, on the sim clock, from the handoff to this frame.
+        expect(u.refused[0].heldMs).toBeCloseTo(ms - (t0 + HANDOFF_MS), 6);
+        expect(u.refused[0].heldMs).toBeGreaterThan(100);
         refused++;
         // Back as the screen had it, to the bit, and the system holds nothing more of it.
         expect(locals(e.root)).toEqual(screen);
@@ -160,8 +163,11 @@ describe('GH-3108: the system gives back a death whose bodies fly apart', () => 
 describe('GH-3108: a death given back ends where an untouched one ends', () => {
   type End = { corpse: number[] | 'removed' | null; frames: number; phase: string };
 
-  /** The same death twice: untouched, and taken at 0.2 s as the ragdolls take it, thrown about, put back and resumed. */
-  async function both(file: string, clip: 'idle' | 'move', resume: boolean): Promise<{ plain: End; back: End }> {
+  /**
+   * The same death twice: untouched, and taken at 0.2 s as the ragdolls take it, thrown about, put back and resumed. `held` is
+   * how long the ragdolls are said to have had it; those frames are not stepped, as they are not while a ragdoll runs.
+   */
+  async function both(file: string, clip: 'idle' | 'move', resume: boolean, held = 0, takenIn?: 'settling'): Promise<{ plain: End; back: End }> {
     const t = await template(file);
     const run = (interrupt: boolean): End => {
       const env = deathEnv();
@@ -169,6 +175,9 @@ describe('GH-3108: a death given back ends where an untouched one ends', () => {
       const d = beginMeshDeath(e, 7, { x: AT.x - 3, y: AT.z - 4 });
       const phase = d.phase;
       for (let i = 0; i < 12; i++) stepMeshDeath(d, DT, env);
+      // Or taken later, once the fall is over and the wreck clip is blending in.
+      for (let i = 0; takenIn !== undefined && d.phase !== takenIn && i < 600; i++) stepMeshDeath(d, DT, env);
+      if (takenIn !== undefined && d.phase !== takenIn) throw new Error(`${file}: never reached ${takenIn}`);
       if (interrupt) {
         const screen = captureScreenPose(e.root);
         // The takeover: the real pose sample (it stops every action), then bones thrown far, as an incident gone wrong leaves them.
@@ -177,7 +186,7 @@ describe('GH-3108: a death given back ends where an untouched one ends', () => {
           if ((o as THREE.Bone).isBone) o.position.x += 40;
         });
         restoreScreenPose(screen, e.root);
-        if (resume) resumeMeshDeath(d);
+        if (resume) resumeMeshDeath(d, undefined, held);
       }
       const r = finish(d, env);
       return { corpse: r.end === null || r.end === 'removed' ? r.end : locals(r.end.root), frames: r.frames, phase };
@@ -205,7 +214,30 @@ describe('GH-3108: a death given back ends where an untouched one ends', () => {
       // A fall started again from its first frame would end late by the 0.2 s it had already played.
       expect(Math.abs(back.frames - plain.frames)).toBeLessThanOrEqual(1);
     }, 60_000);
+
+    it(`${file} (${phase}): held 0.4 s by the ragdolls, it is moved on by 0.4 s: the same corpse, 24 frames sooner`, async () => {
+      const { plain, back } = await both(file, clip, true, 0.4);
+      const a = plain.corpse as number[];
+      const b = back.corpse as number[];
+      expect(Array.isArray(a) && Array.isArray(b)).toBe(true);
+      let worst = 0;
+      for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+      expect(worst).toBeLessThan(1e-6);
+      // On the wall clock the corpse comes when it would have: the frames the ragdolls held it are not played again.
+      expect(Math.abs(plain.frames - back.frames - 24)).toBeLessThanOrEqual(1);
+    }, 60_000);
   }
+
+  it('taken while its wreck clip is settling (a fall shorter than the handoff would do it): the same corpse', async () => {
+    const { plain, back } = await both('sarim_rifles.glb', 'idle', true, 0.4, 'settling');
+    const a = plain.corpse as number[];
+    const b = back.corpse as number[];
+    expect(Array.isArray(a) && Array.isArray(b)).toBe(true);
+    expect(a.length).toBeGreaterThan(100);
+    let worst = 0;
+    for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+    expect(worst).toBeLessThan(1e-6);
+  }, 60_000);
 
   it('a fall that is put back but not resumed never ends: its clip was stopped under it', async () => {
     const { plain, back } = await both('inf_squad.glb', 'move', false);

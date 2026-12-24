@@ -12,9 +12,9 @@
  *   screen blends into it over `BLEND_MS`.
  * - **Freeze:** when the incident freezes, its last pose stays on the bones and the entity is handed back as a corpse
  *   (`MeshWreck`, through the caller).
- * - **Refusal (GH-3108):** when an incident's guard ends it (`RagdollIncident.broke`: its bodies flew apart), none of it is drawn.
- *   The entity is put back as the screen had it at the handoff and handed back with its death sequence, which carries on by its
- *   clip.
+ * - **Refusal (GH-3108):** when an incident's guard ends it (`RagdollIncident.broke`: its bodies flew apart), it is drawn no
+ *   further: not the step that broke, nor any after. The entity is put back as the screen had it at the handoff and handed back
+ *   with its death sequence and the time the ragdolls held it, and the death carries on by its clip, moved on by that time.
  *
  * Presentation only. Nothing here is read by the sim, sent anywhere, or changes an outcome (invariant 4).
  */
@@ -84,9 +84,9 @@ export interface RagdollUpdate<H> {
   readonly taken: H[];
   /** Incidents that froze this frame: their entities, now corpses at rest. */
   readonly settled: { readonly entity: MeshUnitEntity; readonly x: number; readonly z: number }[];
-  /** GH-3108: incidents the guard ended this frame. The entity is as the screen had it at the handoff; the caller lets its death
-   *  sequence (`handle`; null for a death nothing else animates) carry on. */
-  readonly refused: { readonly entity: MeshUnitEntity; readonly handle: H | null }[];
+  /** GH-3108: incidents the guard ended this frame. The entity is as the screen had it at the handoff, `heldMs` of sim time ago;
+   *  the caller lets its death sequence (`handle`; null for a death nothing else animates) carry on. */
+  readonly refused: { readonly entity: MeshUnitEntity; readonly handle: H | null; readonly heldMs: number }[];
 }
 
 export class RagdollSystem<H> {
@@ -151,7 +151,7 @@ export class RagdollSystem<H> {
   update(simMs: number): RagdollUpdate<H> {
     const taken: H[] = [];
     const settled: { entity: MeshUnitEntity; x: number; z: number }[] = [];
-    const refused: { entity: MeshUnitEntity; handle: H | null }[] = [];
+    const refused: { entity: MeshUnitEntity; handle: H | null; heldMs: number }[] = [];
     const R = this.R;
     if (R === null) return { taken, settled, refused };
     while (this.pending.length > 0 && this.pending[0].tHandoffMs <= simMs) {
@@ -165,7 +165,7 @@ export class RagdollSystem<H> {
       if (a.inc.broke) {
         this.active.splice(k, 1);
         restoreScreenPose(a.screen, a.entity.root);
-        refused.push({ entity: a.entity, handle: a.handle });
+        refused.push({ entity: a.entity, handle: a.handle, heldMs: Math.max(0, simMs - a.tHandoffMs) });
         continue;
       }
       this.draw(a, simMs);

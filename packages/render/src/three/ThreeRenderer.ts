@@ -2492,6 +2492,8 @@ export class ThreeRenderer implements Renderer {
   /** GH-1223: every root the ragdolls hold or froze (the `ragdolls` debug layer's reach), and that layer's flag. */
   private readonly ragdollRoots = new Set<THREE.Object3D>();
   private ragdollLayerHidden = false;
+  /** GH-3108: the death sequences the ragdolls took OUT of `meshDying`: only such a one goes back in when it is refused. */
+  private readonly ragdollHeld = new WeakSet<DyingMeshUnit>();
   private readonly entitySpeed: Float64Array;
   /**
    * Task B3.14: event-driven presentation timers, one-shot latches set from
@@ -13957,13 +13959,16 @@ export class ThreeRenderer implements Renderer {
     const { taken, settled, refused } = this.ragdolls.update(this.lastFrameSimMs ?? 0);
     for (const d of taken) {
       const k = this.meshDying.indexOf(d);
-      if (k >= 0) this.meshDying.splice(k, 1);
+      if (k >= 0) {
+        this.meshDying.splice(k, 1);
+        this.ragdollHeld.add(d);
+      }
       // The fade clones the death sequence may hold are nobody's now: restore the shared materials and dispose them.
       endMeshDeathFade(d.swaps, this.adoptQueue);
       d.swaps = [];
     }
-    // GH-3108: an incident whose bodies flew apart (the guard in `physics/ragdoll-world.ts`) is not drawn. Its entity is back
-    // as the screen had it at the handoff, and its death carries on by its clip from there, as on `low`.
+    // GH-3108: an incident whose bodies flew apart (the guard in `physics/ragdoll-world.ts`) is drawn no further. Its entity is
+    // back as the screen had it at the handoff, and its death carries on by its clip, moved on by the time the ragdolls held it.
     for (const r of refused) {
       this.ragdollRoots.delete(r.entity.root);
       if (r.handle === null) {
@@ -13972,8 +13977,11 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(r.entity);
         continue;
       }
+      // A death that had already run to its end when the ragdolls took it (the sim paused inside the handoff's 0.2 s while
+      // the frames went on) is a wreck on the list, or gone: it is not a dying unit again.
+      if (!this.ragdollHeld.delete(r.handle)) continue;
       if (this.ragdollLayerHidden) r.entity.root.visible = true;
-      resumeMeshDeath(r.handle, this.adoptQueue);
+      resumeMeshDeath(r.handle, this.adoptQueue, r.heldMs / 1000);
       this.meshDying.push(r.handle);
     }
     for (const c of settled) {

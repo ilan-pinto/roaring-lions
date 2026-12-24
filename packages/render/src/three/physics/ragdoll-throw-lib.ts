@@ -19,7 +19,7 @@ import { concealFigures } from '../units/squad-rig';
 import { MS_PER_TICK } from '../decal-maths';
 import type { Rapier } from './rapier';
 import { HANDOFF_MS, buildFigures, groundPatch } from './ragdoll-rig';
-import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, type RagdollFigureSpec } from './ragdoll-world';
+import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, type RagdollFigureSpec, type StaticBox } from './ragdoll-world';
 import type { Death } from './ragdoll-settle-lib';
 
 export interface Thrown {
@@ -105,12 +105,20 @@ export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death): Ragdol
   }).figures;
 }
 
+/** Where a death is thrown: the ground's height (tiles, at a place in tiles; flat at 0 by default) and what stands on it (metres). */
+export interface ThrowScene {
+  readonly groundAt?: (x: number, z: number) => number;
+  readonly boxes?: readonly StaticBox[];
+}
+/** Where `figuresOf` stands its figures, tiles. */
+export const THROWN_AT: { readonly x: number; readonly z: number } = AT;
+
 /**
  * Runs `figures` to the freeze, or to where the incident's guard ends it, and reads the throw. `unguarded` runs the physics
  * as it was before the guard (GH-3108), to read what a broken rig does when nothing stops it: the guard still reads, and is
  * not obeyed.
  */
-export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguarded = false): Thrown {
+export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguarded = false, scene: ThrowScene = {}): Thrown {
   const first: number[] = [];
   const flat: { fig: number; parent: number; slung: boolean; arm: THREE.Vector3 }[] = [];
   let thinMm = Infinity;
@@ -130,7 +138,7 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
     }
   });
   const t0 = DEATH_TICK * MS_PER_TICK + HANDOFF_MS;
-  const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
+  const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(AT.x, AT.z, scene.groundAt ?? (() => 0)), boxes: scene.boxes ?? [] });
   if (unguarded) {
     const guard = inc as unknown as { sound: () => boolean };
     const reads = guard.sound.bind(inc);

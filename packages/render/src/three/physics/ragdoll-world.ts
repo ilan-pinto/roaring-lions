@@ -42,17 +42,28 @@ export const HINGE_LIMIT_RAD = 1.4;
 export const BALL_LIMIT_RAD = 1.0;
 export const FIGURE_MASS_KG = 80;
 /**
- * GH-3108: the guard's bounds. Read on 24 Dec over the 23 shipped rigs the ragdolls can carry, 48 deaths each, the strongest
- * munition push included (`ragdoll-guard.test.ts` holds the reading): no body spun faster than 234 rad/s or moved faster than
- * 14.4 m/s, no joint came more than 0.22 m apart, and none got further than 9.7 m from where its figure started. A civilian's
- * bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to 430,000; they
- * moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
+ * GH-3108: the guard's bounds. They are limits on the SOLVE, set between what a sound rig does and what a broken one does;
+ * none is a claim about a human body (a thrown arm turns at about 130 rad/s). Read on 24 Dec (`ragdoll-guard.test.ts` holds it):
+ *
+ * - the 23 shipped rigs the ragdolls can carry, with the strongest munition push, on flat ground, against a wall, in a 5 m
+ *   yard, on a 25% slope and at a terrace: no body spun faster than 505 rad/s (against a wall; 234 on open ground) or moved
+ *   faster than 16 m/s, no joint came more than 0.26 m apart (the slope; 0.22 on the flat), none got further than 13.7 m
+ *   from where its figure started (down the slope; 9.7 on the flat) and none went more than 0.3 m under the ground;
+ * - a civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
+ *   430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
+ *
+ * The joint bound is half a metre, a limb's length: at 1 m a rig with thin bodies was drawn with joints 0.25 to 1 m apart for
+ * most of its fall (the physics review's probe, a Rifle Squad forced to 12.5 mm bodies).
  */
 export const GUARD_SPIN_RAD_S = 1000;
 export const GUARD_SPEED_M_S = 60;
-export const GUARD_GAP_M = 1;
-/** The patch of ground under an incident reaches this far each way (`PATCH_HALF_TILES` x 3 m); past its edge a body falls for ever. */
-export const GUARD_REACH_M = 18;
+export const GUARD_GAP_M = 0.5;
+/**
+ * A body is over the ground it was given while it is inside the patch's own edges (the caller's `groundPatch`: 18 m each way
+ * from the unit's place) and no further than this under the patch's lowest point. Past an edge, or through the mesh, it falls
+ * for ever.
+ */
+export const GUARD_DROP_M = 3;
 export const RAGDOLL_FRICTION = 0.9;
 export const RAGDOLL_RESTITUTION = 0.05;
 
@@ -144,11 +155,12 @@ export class RagdollIncident {
   private cur: Float64Array;
   private quietSteps = 0;
   private readonly R: Rapier;
-  /** The guard's book, a body: its parent body's index (-1: a root, or a thing on a rope), where the joint sits in the parent's
-   *  frame, and where its figure's first body started. */
+  /** The guard's book, a body: its parent body's index (-1: a root, or a thing on a rope), and where the joint sits in the
+   *  parent's frame. */
   private readonly jointParent: number[] = [];
   private readonly jointArm: number[] = [];
-  private readonly home: number[] = [];
+  /** The ground the incident was given, as a box: its edges in x and z, and the lowest a body may be. */
+  private readonly over: { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly floor: number };
 
   constructor(R: Rapier, spec: IncidentSpec) {
     this.R = R;
@@ -156,6 +168,21 @@ export class RagdollIncident {
     const world = new R.World({ x: 0, y: GRAVITY_M_S2, z: 0 });
     world.timestep = PHYSICS_STEP_MS / 1000;
     this.world = world;
+    const v = spec.ground.vertices;
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    let low = Infinity;
+    for (let i = 0; i + 2 < v.length; i += 3) {
+      x0 = Math.min(x0, v[i]);
+      x1 = Math.max(x1, v[i]);
+      low = Math.min(low, v[i + 1]);
+      z0 = Math.min(z0, v[i + 2]);
+      z1 = Math.max(z1, v[i + 2]);
+    }
+    // No ground at all is no edge to leave.
+    this.over = v.length < 3 ? { x0: -Infinity, x1: Infinity, z0: -Infinity, z1: Infinity, floor: -Infinity } : { x0, x1, z0, z1, floor: low - GUARD_DROP_M };
     world.createCollider(
       R.ColliderDesc.trimesh(spec.ground.vertices, spec.ground.indices).setCollisionGroups(STATIC_GROUPS).setFriction(RAGDOLL_FRICTION)
     );
@@ -176,7 +203,6 @@ export class RagdollIncident {
         const p = b.parent >= 0 && !b.slung ? fig.bodies[b.parent] : null;
         this.jointParent.push(p ? first + b.parent : -1);
         this.jointArm.push(p ? b.at[0] - p.at[0] : 0, p ? b.at[1] - p.at[1] : 0, p ? b.at[2] - p.at[2] : 0);
-        this.home.push(fig.bodies[0].at[0], fig.bodies[0].at[1], fig.bodies[0].at[2]);
         const rb = world.createRigidBody(
           R.RigidBodyDesc.dynamic()
             .setTranslation(b.at[0], b.at[1], b.at[2])
@@ -313,7 +339,7 @@ export class RagdollIncident {
 
   /**
    * GH-3108: the guard. Every body is where a number can say, spins no faster than `GUARD_SPIN_RAD_S`, moved no faster than
-   * `GUARD_SPEED_M_S` over the last step, is within `GUARD_REACH_M` of where its figure started, and is within `GUARD_GAP_M` of
+   * `GUARD_SPEED_M_S` over the last step, is over the ground the incident was given (`over`), and is within `GUARD_GAP_M` of
    * the joint that holds it to its parent (the joint rides the parent: its arm, turned by the parent's rotation). A thing on a
    * rope has no joint to leave.
    */
@@ -321,6 +347,7 @@ export class RagdollIncident {
     const p = this.cur;
     const was = this.prev;
     const stride = (GUARD_SPEED_M_S * PHYSICS_STEP_MS) / 1000;
+    const g = this.over;
     let fastest = 0;
     for (const b of this.bodies) {
       const w = b.angvel();
@@ -338,7 +365,7 @@ export class RagdollIncident {
       if (!Number.isFinite(x + y + z + p[o + 3] + p[o + 4] + p[o + 5] + p[o + 6])) return false;
       if (Math.hypot(x - was[o], y - was[o + 1], z - was[o + 2]) > stride) return false;
       const h = k * 3;
-      if (Math.hypot(x - this.home[h], y - this.home[h + 1], z - this.home[h + 2]) > GUARD_REACH_M) return false;
+      if (x < g.x0 || x > g.x1 || z < g.z0 || z > g.z1 || y < g.floor) return false;
       const j = this.jointParent[k];
       if (j < 0) continue;
       const q = j * POSE_STRIDE;

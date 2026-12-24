@@ -295,8 +295,8 @@ export function drawnFigureRoots(root: THREE.Object3D): THREE.Bone[] {
   return liveFigureRoots(root).filter((b) => Math.abs(b.matrixWorld.determinant()) > 1e-12);
 }
 
-/** A figure's bones are in metres when the nodes above them scale them by 1, to within this. The 26 soldiers' files read
- *  0.999988 to 1.000032 (rotations through a float32); the civilians' read 0.01. */
+/** A bone is in metres when everything above it, and its own scale, come to 1, to within this. Every link bone of the 25 sound
+ *  files reads 0.999988 to 1.000032 in every clip they ship (rotations through a float32); the civilians' read 0.01. */
 const UNIT_SLACK = 1e-3;
 
 /**
@@ -305,13 +305,13 @@ const UNIT_SLACK = 1e-3;
  *
  * - **Bones in metres.** A capsule is fitted in its bone's own frame and its limits (`MIN_RADIUS_M`, `LIMB_LEAF_M`) are metres
  *   THERE. Under a node scaled 0.01 a civilian's bones are in centimetres: her 17 bodies were 1.5 mm thick and the physics threw
- *   them tens of metres (GH-3106).
+ *   them tens of metres (GH-3106). A scale on a bone itself, or on one above it, does the same.
  * - **A body.** A figure root with no link bone under it gives none: the incident holds nothing and the figure never falls.
  * - **One trunk.** The figure's root bone is never a body. When it IS the trunk (the bodies hang from it side by side), the
  *   limbs fall as unjoined pieces and whatever is bound to the root stays in the air.
  *
- * Structural, and read off the nodes as they stand: no clip is sampled and nothing is moved. The unit is the scale of the nodes
- * BETWEEN `root` and a figure's bones, so neither the size the unit is drawn at nor a clip that scales a bone enters it.
+ * Read off the nodes as they stand: no clip is sampled and nothing is moved. The unit is a bone's world scale over `root`'s
+ * own, the very number `inWorld` multiplies a capsule by, so the size the unit is drawn at does not enter it.
  */
 export function rigFaults(root: THREE.Object3D): string[] {
   root.updateMatrixWorld(true);
@@ -319,14 +319,22 @@ export function rigFaults(root: THREE.Object3D): string[] {
   const above = new THREE.Vector3();
   root.matrixWorld.decompose(_p, _q, mine);
   const out: string[] = [];
-  for (const froot of drawnFigureRoots(root)) {
-    (froot.parent ?? root).matrixWorld.decompose(_p, _q, above);
+  const unitOf = (o: THREE.Object3D): number => {
+    o.matrixWorld.decompose(_p, _q, above);
     const unit = [above.x / mine.x, above.y / mine.y, above.z / mine.z];
-    if (unit.some((u) => !(Math.abs(u - 1) <= UNIT_SLACK))) {
-      const worst = unit.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a));
-      out.push(`${froot.name}: bones in units of ${Number(worst.toPrecision(3))} m, not metres (a scaled node above them)`);
-    }
+    return unit.reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) || b !== b ? b : a));
+  };
+  const off = (unit: number): boolean => !(Math.abs(unit - 1) <= UNIT_SLACK);
+  for (const froot of drawnFigureRoots(root)) {
     const links = figureLinks(froot);
+    const over = unitOf(froot.parent ?? root);
+    if (off(over)) {
+      out.push(`${froot.name}: bones in units of ${Number(over.toPrecision(3))} m, not metres (a scaled node above them)`);
+    } else {
+      // The first bone that is off says it: every bone under it is off with it.
+      const bad = links.find((l) => off(unitOf(l.bone)));
+      if (bad) out.push(`${froot.name}: bone ${bad.bone.name} in units of ${Number(unitOf(bad.bone).toPrecision(3))} m, not metres (it, or a bone above it, is scaled)`);
+    }
     const trunks = links.filter((l) => l.parent < 0).length;
     if (links.length === 0) out.push(`${froot.name}: no body (no bone under the figure's root has a bone of its own)`);
     else if (trunks !== 1) out.push(`${froot.name}: ${trunks} unjoined bodies (the figure's root bone is its trunk, and a root is never a body)`);

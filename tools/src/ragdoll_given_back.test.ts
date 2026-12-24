@@ -20,7 +20,7 @@ import type { RendererOptions, TerrainTones } from '../../packages/render/src/ap
 import { QUALITY_PRESETS, type RenderQuality } from '../../packages/render/src/quality';
 import { ThreeRenderer } from '../../packages/render/src/three/ThreeRenderer';
 import { parseGlbHeadless } from '../../packages/render/src/three/units/headless-gltf';
-import { buildMeshUnitTemplate, type MeshUnitTemplate } from '../../packages/render/src/three/units/mesh-unit';
+import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from '../../packages/render/src/three/units/mesh-unit';
 import { RIGGED_UNIT_MESHES, type MeshFactionName } from '../../packages/app/src/mesh-catalogue';
 
 vi.mock('../../packages/render/node_modules/three/build/three.module.js', async (importOriginal) => {
@@ -97,8 +97,9 @@ interface Priv {
   meshWrecks: { root: ThreeTypes.Object3D }[];
   cssWidth: number;
   cssHeight: number;
-  ragdolls: { incidents: number; ready: boolean; active: { inc: Incident }[] };
+  ragdolls: { incidents: number; ready: boolean; active: { inc: Incident }[]; claim(death: unknown): boolean };
   ragdollRoots: Set<unknown>;
+  scene: ThreeTypes.Scene;
 }
 
 /** Every bone's local transform under `root`, as numbers. */
@@ -119,16 +120,29 @@ interface Killed {
   rootsAfter: number;
   corpses: number;
   stillDying: number;
-  /** The corpse: its root, and every bone. */
+  /** The corpse: its root, and every bone, and the step after the kill on which it was first there (-1: never). */
   corpse: number[];
   root: number[];
+  corpseAt: number;
+  /** On the frame that gave him back: is his root drawn. */
+  visibleAfter: boolean | null;
+  /** How many different roots the corpses are (a root filed twice is one). */
+  corpseRoots: number;
 }
 
 /**
  * One man of `id`, the enemy's, killed in the player's view, and the 7 s after it. With `breakIt`, the first incident the
- * ragdolls run has its guard say no from then on.
+ * ragdolls run has its guard say no once it has run for `HELD_STEPS` steps of 50 ms.
  */
-async function killOne(id: string, quality: RenderQuality, breakIt: boolean): Promise<Killed> {
+const HELD_STEPS = 10;
+interface How {
+  /** Hide the `ragdolls` debug layer while the incident runs. */
+  hideLayer?: boolean;
+  /** After the death is noticed: this many frames of 50 ms with the sim stopped (a pause inside the handoff's 0.2 s). */
+  pausedFrames?: number;
+}
+/** The world every case here runs in: one man of `id`, the enemy's, in the player's view, two ticks in. */
+async function world(id: string, quality: RenderQuality) {
   const entry = RIGGED_UNIT_MESHES[id];
   const templates = await Promise.all(
     entry.files.map(async (file) => buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(join(ROOT, 'art', 'meshes', file))), entry.faction, file, true))
@@ -157,11 +171,22 @@ async function killOne(id: string, quality: RenderQuality, breakIt: boolean): Pr
   };
   step();
   step();
+  return { sim, r, p, on, step, victim, templates };
+}
+
+async function killOne(id: string, quality: RenderQuality, breakIt: boolean, how: How = {}): Promise<Killed> {
+  const { sim, r, p, on, step, victim } = await world(id, quality);
   sim.debugKill(victim);
-  const out: Killed = { held: 0, refused: 0, dyingAfter: -1, rootsAfter: -1, corpses: 0, stillDying: 0, corpse: [], root: [] };
+  const out: Killed = {
+    held: 0, refused: 0, dyingAfter: -1, rootsAfter: -1, corpses: 0, stillDying: 0, corpse: [], root: [], corpseAt: -1, visibleAfter: null, corpseRoots: 0,
+  };
   let broken: Incident | null = null;
+  let running = 0;
   for (let i = 0; i < 140; i++) {
     step();
+    // The frames go on and the sim does not: the death plays on the wall clock, the handoff waits on the sim's.
+    if (i === 0) for (let f = 0; f < (how.pausedFrames ?? 0); f++) r.frame(1, 50);
+    if (out.corpseAt < 0 && p.meshWrecks.length > 0) out.corpseAt = i;
     if (!on) continue;
     out.held = Math.max(out.held, p.ragdolls.incidents);
     if (broken !== null && out.dyingAfter < 0 && p.ragdolls.incidents === 0) {
@@ -169,13 +194,16 @@ async function killOne(id: string, quality: RenderQuality, breakIt: boolean): Pr
       out.refused = broken.broke ? 1 : 0;
       out.dyingAfter = p.meshDying.length;
       out.rootsAfter = p.ragdollRoots.size;
+      out.visibleAfter = p.meshDying.length === 1 ? p.meshDying[0].entity.root.visible : null;
     }
-    if (breakIt && broken === null && p.ragdolls.active.length > 0) {
+    if (breakIt && broken === null && p.ragdolls.active.length > 0 && ++running >= HELD_STEPS) {
       broken = p.ragdolls.active[0].inc;
       broken.sound = () => false;
+      if (how.hideLayer) r.setDebugLayerVisible('ragdolls', false);
     }
   }
   out.corpses = p.meshWrecks.length;
+  out.corpseRoots = new Set(p.meshWrecks.map((w) => w.root)).size;
   out.stillDying = p.meshDying.length;
   if (p.meshWrecks.length === 1) {
     const root = p.meshWrecks[0].root;
@@ -207,6 +235,10 @@ describe('GH-3108: a soldier whose ragdoll goes wrong falls by his clip', () => 
     expect(off.corpse.length).toBeGreaterThan(100);
     expect(worstGap(back.corpse, off.corpse)).toBeLessThan(1e-6);
     expect(worstGap(back.root, off.root)).toBeLessThan(1e-6);
+    // The ragdolls had him for half a second, and his fall is moved on by it: the corpse is there when it is with them off
+    // (to 3 steps of 50 ms), not half a second late after standing him up to fall again.
+    expect(off.corpseAt).toBeGreaterThan(0);
+    expect(Math.abs(back.corpseAt - off.corpseAt)).toBeLessThanOrEqual(3);
   }, 120_000);
 
   it('left alone, the same death is a ragdoll to the end: a corpse the wreck clip never made', async () => {
@@ -217,6 +249,59 @@ describe('GH-3108: a soldier whose ragdoll goes wrong falls by his clip', () => 
     expect(kept.corpses).toBe(1);
     expect(kept.stillDying).toBe(0);
     expect(worstGap(kept.corpse, off.corpse)).toBeGreaterThan(0.01);
+  }, 120_000);
+});
+
+describe('GH-3108: given back in the corners', () => {
+  it('with the ragdolls debug layer hidden, a man given back is drawn again: he is no ragdoll now', async () => {
+    const back = await killOne('sarim_rifles', ON, true, { hideLayer: true });
+    expect(back.refused).toBe(1);
+    expect(back.dyingAfter).toBe(1);
+    expect(back.visibleAfter).toBe(true);
+    expect(back.corpses).toBe(1);
+  }, 120_000);
+
+  it('a death that ran to its end before the ragdolls took it (the sim paused, the frames not) is not made to die again', async () => {
+    // 4 s of frames with the sim stopped, right after the death: the fall plays out and the corpse is filed while the
+    // handoff still waits on the sim clock. The ragdolls then take the corpse's root; given back, it stays the one corpse.
+    const back = await killOne('sarim_rifles', ON, true, { pausedFrames: 80 });
+    expect(back.held).toBe(1);
+    expect(back.refused).toBe(1);
+    expect(back.dyingAfter).toBe(0);
+    expect(back.stillDying).toBe(0);
+    expect(back.corpses).toBe(1);
+    expect(back.corpseRoots).toBe(1);
+  }, 120_000);
+});
+
+describe('GH-3108: a body nothing else animates (the showcase\'s) is taken off the map when its ragdoll goes wrong', () => {
+  it('claimed with no death sequence, then given back: off the scene, and no ragdoll\'s, no dying unit, no corpse', async () => {
+    const { sim, r, p, step, templates } = await world('sarim_rifles', ON);
+    // As `stampRagdollShowcase` places one: an entity of its own on the scene, claimed with a null handle.
+    const entity = instantiateMeshUnit(templates[0], 'sarim_rifles');
+    entity.root.position.set(12.5, 0, 10.5);
+    p.scene.add(entity.root);
+    p.ragdollRoots.add(entity.root);
+    const claimed = p.ragdolls.claim({
+      entityId: 900, deathTick: sim.tickCount, entity, template: templates[0], at: { x: 12.5, y: 0, z: 10.5, yaw: 0 }, away: [1, 0], handle: null,
+    });
+    expect(claimed).toBe(true);
+    let broken: Incident | null = null;
+    for (let i = 0; i < 40; i++) {
+      step();
+      if (broken === null && p.ragdolls.active.length > 0) {
+        expect(entity.root.parent).toBe(p.scene);
+        broken = p.ragdolls.active[0].inc;
+        broken.sound = () => false;
+      }
+    }
+    expect(broken?.broke).toBe(true);
+    expect(p.ragdolls.incidents).toBe(0);
+    expect(entity.root.parent).toBeNull();
+    expect(p.ragdollRoots.size).toBe(0);
+    expect(p.meshDying.length).toBe(0);
+    expect(p.meshWrecks.length).toBe(0);
+    r.dispose();
   }, 120_000);
 });
 

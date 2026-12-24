@@ -209,19 +209,20 @@ describe('GH-3108: the cause is the unit, not the figure', () => {
     });
 
     it(`${file} with the 0.01 baked into her bones: bodies of 25 to 150 mm, and no death throws her`, () => {
-      for (const got of readings(baked.get(file)!, file, 'baked')) {
+      // Unguarded, like the block above: this reads the physics, not the guard.
+      for (const got of readings(baked.get(file)!, file, 'baked', true)) {
         expect(got.bodies).toBeGreaterThan(0);
         expect(got.thinMm).toBeGreaterThanOrEqual(25 - 1e-3);
         expect(got.fatMm).toBeLessThanOrEqual(150 + 1e-3);
         // Read 24 Dec: 25.2 m/s and 0.49 m at the worst (the woman, one death of 16); the others stay under 9.1 and 0.29.
+        // That one death sits at the incident's joint bound (0.5 m): GH-3108's point 4 has to look at it before civilians
+        // are offered again.
         expect(got.speedMS).toBeLessThan(40);
         expect(got.gapM).toBeLessThan(1);
         // She stays within 9 m of where she stood, strongest push included, and on the ground.
         expect(got.reachM).toBeLessThan(9);
         expect(got.lowM).toBeGreaterThan(-0.3);
         expect(got.highM).toBeLessThan(2.5);
-        // And the incident's guard, obeyed here, never ends her: in metres she is a figure the ragdolls can run.
-        expect(got.broke).toBe(false);
       }
     }, 120_000);
   }

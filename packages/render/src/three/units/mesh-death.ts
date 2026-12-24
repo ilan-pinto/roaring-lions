@@ -575,19 +575,22 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
 
 /**
  * GH-3108: a death the ragdolls took and then gave back (their bodies flew apart: the guard in `physics/ragdoll-world.ts`)
- * carries on by its clip from where it was taken. The ragdoll's pose sample stopped every action, the takeover gave up the
- * fade's material clones, and the ragdoll system has put the bones back as the screen had them. So, by phase:
+ * carries on by its clip. The ragdoll's pose sample stopped every action, the takeover gave up the fade's material clones, and
+ * the ragdoll system has put the bones back as the screen had them. `heldSeconds` is how long the ragdolls had it: the fall or
+ * the topple is moved on by that much, so the screen makes ONE cut, to the body part-way down or lying, and never stands a
+ * man back up to fall a second time. By phase:
  *
- * - a topple writes from the rest it kept (`applyTopple`) and needs nothing;
- * - a fall is a clip: it is started again at the time it had reached;
+ * - a topple writes from the rest it kept (`applyTopple`): only its clock moves;
+ * - a fall is a clip: it is started again at the time it would have reached;
  * - a wreck already settling is a clip too: it is held on its last frame, where a settled wreck is;
- * - a fade gets its clones back.
+ * - a fade gets its clones back, and fades from where it was.
  */
-export function resumeMeshDeath(d: DyingMeshUnit, adopt?: AdoptQueue): void {
+export function resumeMeshDeath(d: DyingMeshUnit, adopt?: AdoptQueue, heldSeconds = 0): void {
   if (d.phase === 'fading') {
     if (d.swaps.length === 0) d.swaps = beginMeshDeathFade(d.entity.root, adopt);
     return;
   }
+  if (d.phase === 'falling' || d.phase === 'toppling') d.t += Math.max(0, heldSeconds);
   const action = d.phase === 'falling' ? d.fallAction : d.phase === 'settling' ? d.wreckAction : null;
   if (!action) return;
   for (const other of d.entity.actions.values()) if (other !== action) other.stop();
