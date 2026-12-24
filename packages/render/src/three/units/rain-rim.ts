@@ -71,7 +71,7 @@
 import * as THREE from 'three';
 import { paletteHex } from '../palette-hex';
 import { NUMBER_OPS, type Ops } from '../fog-ops';
-import { RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
+import { RAIN_KDF_CHROMA, RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
 import { DUSK_READ_CONTRAST, DUSK_READ_EXPOSURE, DUSK_READ_RIM_GAIN, DUSK_READ_RIM_KEY, DUSK_READ_RIM_POWER } from '../dusk-read';
 
 /** The program cache key of a rim clone (a constant: every figure shares one program). The two flavours share it although
@@ -116,7 +116,8 @@ export const RAIN_HUE_GLSL = [
   'float rlY0 = max( rlY, 0.0001 );',
   'float rlYt = pow( max( min( rlY * uRainExposure, 1.0 ), 0.0001 ), uRainContrast );',
   `vec3 rlU = pow( max( ${glslRows(TO_LMS, 'diffuseColor.rgb')}, vec3( 0.0 ) ), vec3( 1.0 / 3.0 ) );`,
-  'vec3 rlV = rlU + ( pow( rlYt, 1.0 / 3.0 ) - pow( rlY0, 1.0 / 3.0 ) );',
+  'float rlL0 = dot( vec3( 0.2104542553, 0.7936177850, -0.0040720468 ), rlU );',
+  `vec3 rlV = rlU + ( ${RAIN_KDF_CHROMA} - 1.0 ) * ( rlU - rlL0 ) + ( pow( rlYt, 1.0 / 3.0 ) - pow( rlY0, 1.0 / 3.0 ) );`,
   'vec3 rlD = rlV * rlV * rlV - rlU * rlU * rlU;',
   `vec3 rlLit = max( diffuseColor.rgb + ${glslRows(FROM_LMS, 'rlD')}, vec3( 0.0 ) );`,
   'rlLit /= max( max( rlLit.r, max( rlLit.g, rlLit.b ) ), 1.0 );',
@@ -149,7 +150,8 @@ export function lightnessOps<T>(o: Ops<T>, rgb: readonly [T, T, T], exposure: T,
   const shift = o.sub(o.pow(yt, third), o.pow(y0, third));
   const u = TO_LMS.map((row) => o.pow(o.max(dot(row, rgb), o.lit(0)), third));
   const d = u.map((c) => {
-    const v = o.add(c, shift);
+    const l0 = dot([0.2104542553, 0.793617785, -0.0040720468], u as unknown as [T, T, T]);
+    const v = o.add(o.add(c, o.mul(o.lit(RAIN_KDF_CHROMA - 1), o.sub(c, l0))), shift);
     return o.sub(o.mul(o.mul(v, v), v), o.mul(o.mul(c, c), c));
   }) as [T, T, T];
   const lit = FROM_LMS.map((row, i) => o.max(o.add(rgb[i] as T, dot(row, d)), o.lit(0))) as [T, T, T];

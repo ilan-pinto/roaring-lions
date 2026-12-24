@@ -109,7 +109,9 @@ export const RAIN_KDF_RIM_KEY = RAIN_SKY_KEY;
  *    a pale ghost can: the darkest 15% of a figure on that road is at most about 13.7 from it even when it is pure black.
  * Exposure 8 reads 50 / 54 / 61% (no rim) and washes more of the pattern, 6 with gamma 1.3 reads 43 / 49 / 58%.
  */
-export const RAIN_KDF_EXPOSURE = 6;
+export const RAIN_KDF_EXPOSURE = 8;
+/** GH-3111, PROPOSED, not ruled on: the colour strength the rain flavour puts back into the brightened uniform. */
+export const RAIN_KDF_CHROMA = 1.6;
 export const RAIN_KDF_CONTRAST = 1.5;
 
 /** What `rainLight` reads of a resolved light (`lighting.ts`'s `ResolvedLights`
