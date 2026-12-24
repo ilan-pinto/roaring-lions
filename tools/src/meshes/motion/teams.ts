@@ -94,6 +94,8 @@ export interface MotionTeam {
    *  were laid out inside each other. It moves him in every clip, his walker and his corpse with him
    *  (`motion/places.ts`), so no transition slides him. */
   readonly places?: Readonly<Record<string, readonly [number, number]>>;
+  /** Each corpse of a `places` figure lies on his own living spot, not on the one the rig drew it at (`motion/places.ts`). */
+  readonly corpseAtRest?: boolean;
 }
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
@@ -249,7 +251,14 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // The sniper's walk is rig.py's pendulum, kept as it is -- it gains ankles
   // (`feet.ts`, for every grounded team) so a toe that digs in can be
   // planted; the bike's wheels are held out of the ground under its bob.
-  sniper_team: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 0.45 },
+  // GH-3141: the two prone men's bodies crossed. Their idle, fire and pinned men are the corpse twins, which rig.py also
+  // drew 0.12 m in towards each other for `down`/`wreck` (`SNIPER_CLOSE_DOWN`), so the dead lay 164 mm inside each other.
+  // Each man moves 0.13 m out, the spotter a little back, and dies where he lies. The smallest zero the sweep found was
+  // 0.22 m of extra width with the spotter 0.1 m back.
+  sniper_team: {
+    figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 0.45,
+    places: { snp_a: [0.05, 0.12], snp_b: [-0.05, -0.12] }, corpseAtRest: true,
+  },
   moto_rpg: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 3.4 },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot
   // paths (rig.py's dog topology). Ground only, like the bike: no figure, no

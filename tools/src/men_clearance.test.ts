@@ -9,7 +9,9 @@
 // - on the file GH-3133 opened with, the ATGM Cell's `pinned` row, its six clip rows and its one-place row are all red;
 // - with the gunner's grip not exempted, its `pinned`, `idle` and `fire` rows are red on his own hands and launcher;
 // - with `recon_zikit` dropped from `TEAMS`, the reads-every-team row is red;
-// - with `places` naming a figure the file has not got, the motion pass throws.
+// - with `places` naming a figure the file has not got, the motion pass throws;
+// - the Sniper Team's rows (GH-3141): all nine red on the file it opened with; `down`, `wreck` and the one-spot row red
+//   with its places applied and no `corpseAtRest`.
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -56,8 +58,6 @@ const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [numb
     'zk_spot in prop': [12, 6],
     'zk_spot in zk_radio': [5, 10],
   },
-  // The two prone men's bodies cross. Their `pinned` is their own lying pose, so they do it standing idle too.
-  sniper_team: { 'snp_a in snp_b': [125, 73], 'snp_b in snp_a': [162, 62] },
 };
 
 describe('pinned: no man inside another, or inside the launcher (GH-3133)', () => {
@@ -131,5 +131,54 @@ describe('atgm_cell: the second man keeps one place, clear of the gunner and the
     }
     expect(read).toBeGreaterThan(100);
     expect(off).toEqual([]);
+  });
+});
+
+/**
+ * The Sniper Team (GH-3141). Its prone men are not the living skeleton lying down: `idle`, `fire`, `pinned`, `down` and
+ * `wreck` draw the one-bone corpse twin, and only the march draws the living one. They crossed at rest (73 mm), and the
+ * old rig drew each corpse 0.12 m in towards the other, so killing them slid them 164 mm into each other. So the DRAWN
+ * man is read, not a named root: one spot lying, in every clip that lays him down.
+ */
+describe('sniper_team: the two prone men lie clear, each on one spot, alive or dead (GH-3141)', () => {
+  const file = `${MESHES}sniper_team.glb`;
+  const MEN = ['snp_a', 'snp_b'];
+
+  it.each(['idle', 'fire', 'pinned', 'move', 'moveFire', 'down', 'wreck'])(
+    '%s: neither man is inside the other',
+    (clip) => {
+      const r = measureMenClash(file, clip);
+      expect(r.men).toEqual(MEN);
+      expect(r.samples).toBeGreaterThan(200);
+      expect(r.clashes.map((c) => `${c.part} in ${c.inside} ${c.count}, ${Math.round(c.depthM * 1000)} mm`)).toEqual([]);
+    },
+    600_000
+  );
+
+  it('lays each man on the same spot at rest, firing, pinned and dead', () => {
+    const glb = readGlb(file);
+    const nodes = glb.json.nodes ?? [];
+    const drawn: string[] = [];
+    for (const clip of ['idle', 'fire', 'pinned', 'down', 'wreck']) {
+      const { tracks } = readClip(glb, clip);
+      for (const man of MEN) {
+        for (const root of [`${man}_root`, `${man}_death_root`]) {
+          const i = nodes.findIndex((n) => n.name === root);
+          if ((tracks.get(`${i}:scale`)?.values[0] ?? 1) < 0.5) continue;
+          const at = tracks.get(`${i}:translation`)?.values ?? nodes[i]?.translation ?? [0, 0, 0];
+          for (let k = 0; k < at.length; k += 3) {
+            const spot = `${clip} ${root} ${(at[k] ?? 0).toFixed(3)} ${(at[k + 2] ?? 0).toFixed(3)}`;
+            if (!drawn.includes(spot)) drawn.push(spot);
+          }
+        }
+      }
+    }
+    // The rifleman forward and right, the spotter back and left, symmetric about the team's own point.
+    expect(drawn).toEqual(
+      ['idle', 'fire', 'pinned', 'down', 'wreck'].flatMap((clip) => [
+        `${clip} snp_a_death_root 0.150 0.360`,
+        `${clip} snp_b_death_root -0.290 -0.360`,
+      ])
+    );
   });
 });
