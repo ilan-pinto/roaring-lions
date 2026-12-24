@@ -2,7 +2,7 @@
 
 ![before and now](gh2803-observer-fallen.jpg)
 
-Blender stills, not the game. The team is not registered. Code: branch `claude/gh2803-observer-falls`.
+Blender stills, not the game. The team is not registered. Code is on a local branch, not pushed (the team is not registered yet).
 
 - **Before:** two ready-made bodies, both in the militia's pose, a boot and an arm 0.27 to 0.29 m up.
 - **Now:** the living men fall (the Sarim Rifles' two falls, copied) and are what lies: the observer on his back,
