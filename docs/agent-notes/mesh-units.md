@@ -1505,6 +1505,9 @@ compared byte for byte before it is written (`restProof`), and a file already th
   A figure bought as one sculpt has arm, rifle and chest in one skin wherever they touched, and skinned to bones that skin is a web up to 0.56 m long. The pass takes
   the Mortar Team's 495 faces some clip pulls over 80 mm, the bits those held (455) and the scraps on the carbines (165). The pulled faces leave holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted
   behind the web. So they go only with a closed trunk (GH-3105); the Rifle Squad keeps his 608, which read as his side when he fires.
+- **A pass that drops faces keeps the corners in their order** (`dropFaces`, GH-3112). `tools/inf_kit_pierce.py` files a limb edge under the bone
+  of its first corner, so an edge from hand to forearm changes rows when the corners are numbered afresh: 24 rows read 1 to 5 over their
+  ceilings with no man changed. `dropFaults` refuses a shuffled file. The check itself still depends on the order.
 - **A loose piece may be a piece of the rifle on the wrong bone** (GH-3112, `settleLooseBits` in `motion/torn-cloth.ts`, run by `rest:meshes` before the fall is solved). The cut
   between man and rifle left the Rifle Squad's MAGAZINES (102 / 102 / 101 faces) and a side of each sight (17 / 17 / 21) on the men's spines. As sculpted they sit in their places,
   so standing still looks right and firing leaves the magazine at his belly. They go to the rifle's mesh and bone, and four scraps (60 faces) go away. The first plan was to cut them
