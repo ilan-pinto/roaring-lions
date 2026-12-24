@@ -502,7 +502,7 @@ describe('the ground program and the boot light, per shipped theme (GH-871)', ()
         const f = got.sceneFields;
         // Each family of the digest saw something: a vacuous read (a missing
         // pass, an empty pool, a bare scene) would hash the same everywhere.
-        expect((f.decalColours as number[][]).length).toBe(9);
+        expect((f.decalColours as number[][]).length).toBe(10);
         expect(Object.keys(f.surfaces as object).length).toBe(10);
         expect(f.shadowIntensity).toBeGreaterThan(0);
         expect((f.groundUniformNames as string[]).length).toBeGreaterThan(10);
