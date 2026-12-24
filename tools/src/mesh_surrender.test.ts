@@ -1,0 +1,355 @@
+// GH-2817, the surrender pilot (`motion/surrender.ts`): the gates on the SHIPPED
+// source bytes of the Sarim Rifles. Nothing under the ground is `mesh_gait.test.ts`'s
+// own census, and facing is its facing sweep; both read these two clips too.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { NodeIO, type Document, type Node } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { add, apply, cross, dot, len, qangle, qconj, qmul, qrot, scale, sub, type V3 } from './meshes/motion/math';
+import { clipRange, Rig, tracksOf, type Pose } from './meshes/motion/rig';
+import { applySurrender, dropSurrender, HAND_FROM_ELBOW_M, spineLeanDeg } from './meshes/motion/surrender';
+
+const GLB = fileURLToPath(new URL('../../art/meshes/sarim_rifles.glb', import.meta.url));
+const MEN = ['sar0', 'sar1', 'sar2'] as const;
+const CLIPS = ['surrenderIn', 'surrender'] as const;
+
+/** One vertex: its joint and its place in that joint's own frame. */
+interface Vert {
+  readonly joint: Node;
+  readonly local: V3;
+}
+type Tri = readonly [Vert, Vert, Vert];
+type P3 = readonly [V3, V3, V3];
+
+/** Every skinned triangle of the file (rigid binding: one joint a vertex). */
+function triangles(rig: Rig): Tri[] {
+  const joints = rig.skin.listJoints();
+  const ibm = rig.skin.getInverseBindMatrices()!.getArray()!;
+  const out: Tri[] = [];
+  for (const node of rig.skinNode) {
+    for (const prim of node.getMesh()!.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION')!.getArray()!;
+      const j = prim.getAttribute('JOINTS_0')!.getArray()!;
+      const w = prim.getAttribute('WEIGHTS_0')!.getArray()!;
+      const index = prim.getIndices()?.getArray() ?? Array.from({ length: pos.length / 3 }, (_, i) => i);
+      const vert = (i: number): Vert => {
+        let best = 0;
+        for (let k = 1; k < 4; k++) if (w[i * 4 + k] > w[i * 4 + best]) best = k;
+        const ji = j[i * 4 + best];
+        const m = ibm.subarray(ji * 16, ji * 16 + 16);
+        const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+        return {
+          joint: joints[ji],
+          local: [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]],
+        };
+      };
+      for (let i = 0; i < index.length; i += 3) out.push([vert(index[i]), vert(index[i + 1]), vert(index[i + 2])]);
+    }
+  }
+  return out;
+}
+
+function posed(rig: Rig, pose: Pose, tris: readonly Tri[]): P3[] {
+  const world = rig.worlds(pose);
+  const at = (v: Vert): V3 => apply(world(v.joint), v.local);
+  return tris.map((t) => [at(t[0]), at(t[1]), at(t[2])] as const);
+}
+
+// -- distances between triangle soups ---------------------------------------
+
+function pointTri(p: V3, [a, b, c]: P3): number {
+  const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+  const d1 = dot(ab, ap), d2 = dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) return len(ap);
+  const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return len(bp);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return len(sub(ap, scale(ab, d1 / (d1 - d3))));
+  const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return len(cp);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return len(sub(ap, scale(ac, d2 / (d2 - d6))));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return len(sub(bp, scale(sub(c, b), (d4 - d3) / (d4 - d3 + d5 - d6))));
+  const k = 1 / (va + vb + vc);
+  return len(sub(ap, add(scale(ab, vb * k), scale(ac, vc * k))));
+}
+
+function segSeg(p: V3, q: V3, r: V3, s: V3): number {
+  const d1 = sub(q, p), d2 = sub(s, r), w = sub(p, r);
+  const a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, w), c = dot(d1, w), b = dot(d1, d2);
+  const clamp = (x: number): number => Math.max(0, Math.min(1, x));
+  if (a < 1e-12 && e < 1e-12) return len(w);
+  let u = 0, v: number;
+  const den = a * e - b * b;
+  if (a >= 1e-12) u = den > 1e-12 ? clamp((b * f - c * e) / den) : 0;
+  v = e < 1e-12 ? 0 : (b * u + f) / e;
+  if (v < 0) { v = 0; u = a < 1e-12 ? 0 : clamp(-c / a); }
+  else if (v > 1) { v = 1; u = a < 1e-12 ? 0 : clamp((b - c) / a); }
+  return len(sub(add(p, scale(d1, u)), add(r, scale(d2, v))));
+}
+
+/** Does the segment pass through the triangle? */
+function pierces(p: V3, q: V3, [a, b, c]: P3): boolean {
+  const n = cross(sub(b, a), sub(c, a));
+  const dp = dot(n, sub(p, a)), dq = dot(n, sub(q, a));
+  if (dp * dq >= 0) return false;
+  const x = add(p, scale(sub(q, p), dp / (dp - dq)));
+  return [[a, b], [b, c], [c, a]].every(([s, e]) => dot(n, cross(sub(e, s), sub(x, s))) >= 0);
+}
+
+/** The nearer of two readings. A sliver with no area reads NaN (0/0) on `pointTri`; its edges are read by `segSeg`. */
+const nearer = (best: number, m: number): number => (m < best ? m : best);
+
+const bounds = (t: P3): [V3, V3] => [
+  [0, 1, 2].map((k) => Math.min(t[0][k], t[1][k], t[2][k])) as V3,
+  [0, 1, 2].map((k) => Math.max(t[0][k], t[1][k], t[2][k])) as V3,
+];
+
+/** The least distance between two soups, metres: 0 where they cross or one holds the
+ *  other's point inside it. Reads no further than `far`. */
+function soupDistance(one: readonly P3[], two: readonly P3[], far = 0.15): number {
+  if (one.length === 0 || two.length === 0) throw new Error('surrender gate: an empty soup proves nothing');
+  const boxes = two.map(bounds);
+  let best = far;
+  for (const t of one) {
+    const [lo, hi] = bounds(t);
+    for (let i = 0; i < two.length; i++) {
+      const [blo, bhi] = boxes[i];
+      const gap = Math.hypot(...[0, 1, 2].map((k) => Math.max(0, lo[k] - bhi[k], blo[k] - hi[k])));
+      if (gap >= best) continue;
+      const u = two[i];
+      for (let e = 0; e < 3; e++) {
+        if (pierces(t[e], t[(e + 1) % 3], u) || pierces(u[e], u[(e + 1) % 3], t)) return 0;
+        best = nearer(best, pointTri(t[e], u));
+        best = nearer(best, pointTri(u[e], t));
+        for (let f = 0; f < 3; f++) best = nearer(best, segSeg(t[e], t[(e + 1) % 3], u[f], u[(f + 1) % 3]));
+      }
+    }
+    // wholly inside a closed part: the generalised winding number of the soup about one point of it
+    let winding = 0;
+    for (const u of two) {
+      const a = sub(u[0], t[0]), b = sub(u[1], t[0]), c = sub(u[2], t[0]);
+      const la = len(a), lb = len(b), lc = len(c);
+      winding += 2 * Math.atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb);
+    }
+    if (Math.abs(winding / (4 * Math.PI)) > 0.75) return 0;
+  }
+  return best;
+}
+
+// -- the file ----------------------------------------------------------------
+
+let doc: Document;
+let rig: Rig;
+let all: Tri[];
+let io: NodeIO;
+
+beforeAll(async () => {
+  io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+  doc = await io.readBinary(new Uint8Array(readFileSync(GLB)));
+  rig = new Rig(doc);
+  all = triangles(rig);
+});
+
+const clip = (name: string) => {
+  const a = doc.getRoot().listAnimations().find((x) => x.getName() === name);
+  if (!a) throw new Error(`surrender gate: no clip ${name}`);
+  return tracksOf(a);
+};
+const keysOf = (name: string): number[] =>
+  [...new Set([...clip(name).values()].flatMap((t) => Array.from(t.times)))].sort((a, b) => a - b);
+const poseAt = (name: string, t: number): Pose => rig.sample(clip(name), t);
+
+const onJoint = (re: RegExp): Tri[] => all.filter((t) => t.every((v) => re.test(v.joint.getName())));
+/** A hand: the forearm's triangles far enough from the elbow to be the mitten. */
+const handTris = (man: string, side: 'L' | 'R'): Tri[] =>
+  onJoint(new RegExp(`^${man}_forearm_${side}$`)).filter((t) => t.every((v) => len(v.local) > HAND_FROM_ELBOW_M));
+
+describe('surrender: the two clips', () => {
+  it('are there, at their lengths', () => {
+    for (const [name, s] of [['surrenderIn', 1.6], ['surrender', 3]] as const) {
+      const [lo, hi] = clipRange(clip(name));
+      expect(lo).toBe(0);
+      expect(hi).toBeCloseTo(s, 5);
+      expect(keysOf(name).length).toBeGreaterThan(30);
+    }
+    for (const man of MEN) for (const side of ['L', 'R'] as const) expect(handTris(man, side).length).toBeGreaterThan(10);
+  });
+
+  it('a re-run of the step writes the same bytes', async () => {
+    const before = await io.readBinary(new Uint8Array(readFileSync(GLB)));
+    applySurrender(before, 'sarim_rifles');
+    expect(Buffer.from(await io.writeBinary(before)).equals(readFileSync(GLB))).toBe(true);
+  });
+});
+
+describe('surrender: a hand never cuts into anything', () => {
+  for (const name of CLIPS) {
+    it(`${name}: every hand 10 mm or more off his own head and every other man and weapon, at every key`, () => {
+      let least = { m: Infinity, at: '' };
+      for (const t of keysOf(name)) {
+        const pose = poseAt(name, t);
+        for (const man of MEN) {
+          const head = posed(rig, pose, onJoint(new RegExp(`^${man}_(head|neck)$`)));
+          const others = posed(rig, pose, onJoint(new RegExp(`^(?!${man}_)sar\\d_(?!death)`)));
+          for (const side of ['L', 'R'] as const) {
+            const hand = posed(rig, pose, handTris(man, side));
+            for (const [what, soup] of [['own head', head], ['another man', others]] as const) {
+              const m = soupDistance(hand, soup);
+              if (m < least.m) least = { m, at: `${man} ${side} to ${what} at ${t.toFixed(3)} s` };
+            }
+          }
+        }
+      }
+      console.log(`surrender hands, ${name}: least ${(least.m * 1000).toFixed(1)} mm (${least.at})`);
+      expect(least.m, least.at).toBeGreaterThanOrEqual(0.01);
+    }, 600_000);
+  }
+});
+
+describe('surrender: the weapon is laid, not thrown', () => {
+  const weapon = (man: string): Tri[] => onJoint(new RegExp(`^${man}_weapon$`));
+  const points = (t: number, man: string): V3[] => posed(rig, poseAt('surrenderIn', t), weapon(man)).flat();
+  const rest = (man: string): V3[] => points(1.6, man);
+
+  // The weapon's speed is its centre's: a rifle turned as it goes down moves its muzzle faster.
+  it('its centre never faster than 1.0 m/s', () => {
+    let worst = 0;
+    let tip = 0;
+    const dt = 1 / 120;
+    const centre = (p: V3[]): V3 => scale(p.reduce((a, q) => add(a, q), [0, 0, 0] as V3), 1 / p.length);
+    for (const man of MEN) {
+      let was = points(0, man);
+      for (let t = dt; t <= 1.6 + 1e-9; t += dt) {
+        const now = points(t, man);
+        worst = Math.max(worst, len(sub(centre(now), centre(was))) / dt);
+        for (let i = 0; i < now.length; i++) tip = Math.max(tip, len(sub(now[i], was[i])) / dt);
+        was = now;
+      }
+    }
+    console.log(`surrender weapon: centre peak ${worst.toFixed(3)} m/s, fastest point ${tip.toFixed(3)} m/s`);
+    expect(worst).toBeGreaterThan(0.2);
+    expect(worst).toBeLessThanOrEqual(1.0);
+  });
+
+  it('comes to rest flat on the ground, 0.3-0.6 m ahead of the planted foot, clear of every man', () => {
+    for (const man of MEN) {
+      const pts = rest(man);
+      const ys = pts.map((p) => p[1]);
+      const pose = poseAt('surrenderIn', 1.6);
+      const w = rig.worlds(pose);
+      const root = rig.node(`${man}_root`);
+      const frame = qmul(w(root).r, qconj(rig.restWorld.get(root)!.r));
+      const forward = qrot(frame, [1, 0, 0]);
+      const mid = scale(pts.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / pts.length);
+      // the planted foot is the one flat on the ground with its knee up: the higher knee
+      const planted = (['L', 'R'] as const).reduce((a, s) => (w(`${man}_shin_${s}`).t[1] > w(`${man}_shin_${a}`).t[1] ? s : a), 'L' as 'L' | 'R');
+      const ahead = dot(sub(mid, w(`${man}_foot_${planted}`).t), forward);
+      const bodies = posed(rig, pose, onJoint(/^sar\d_(?!weapon|death)/));
+      const clear = soupDistance(posed(rig, pose, weapon(man)), bodies);
+      console.log(`surrender rest ${man}: y ${Math.min(...ys).toFixed(4)}..${Math.max(...ys).toFixed(3)} m, ${ahead.toFixed(3)} m ahead of foot_${planted}, ${(clear * 1000).toFixed(0)} mm clear`);
+      expect(Math.min(...ys), man).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...ys), man).toBeLessThanOrEqual(0.12);
+      expect(ahead, man).toBeGreaterThanOrEqual(0.3);
+      expect(ahead, man).toBeLessThanOrEqual(0.6);
+      expect(clear, man).toBeGreaterThanOrEqual(0.01);
+    }
+  }, 120_000);
+
+  it('is down before the hands leave it: while it still moves, a hand is on it', () => {
+    let worst = { m: 0, at: '' };
+    for (const man of MEN) {
+      const final = rest(man);
+      for (const t of keysOf('surrenderIn')) {
+        const now = points(t, man);
+        const toGo = Math.max(...now.map((p, i) => len(sub(p, final[i]))));
+        if (toGo <= 0.01) continue;
+        const pose = poseAt('surrenderIn', t);
+        const gun = posed(rig, pose, weapon(man));
+        const m = Math.min(...(['L', 'R'] as const).map((s) => soupDistance(posed(rig, pose, handTris(man, s)), gun, 1)));
+        if (m > worst.m) worst = { m, at: `${man} at ${t.toFixed(3)} s, ${toGo.toFixed(3)} m still to go` };
+      }
+    }
+    console.log(`surrender hand on the weapon while it moves: worst ${(worst.m * 1000).toFixed(1)} mm (${worst.at})`);
+    expect(worst.m, worst.at).toBeLessThanOrEqual(0.03);
+  }, 120_000);
+});
+
+describe('surrender: no pop and no slide', () => {
+  const LEGS = MEN.flatMap((m) => ['root', 'pelvis', 'hip_L', 'hip_R', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'foot_L', 'foot_R'].map((p) => `${m}_${p}`));
+  const degBetween = (a: readonly number[], b: readonly number[]): number =>
+    (qangle(qmul(qconj([a[0], a[1], a[2], a[3]]), [b[0], b[1], b[2], b[3]])) * 180) / Math.PI;
+
+  it('surrenderIn starts on the huddle\'s first frame, every node within 5 mm and 1 degree', () => {
+    const huddle = rig.worlds(poseAt('pinned', 0));
+    const first = rig.worlds(poseAt('surrenderIn', 0));
+    const nodes = [...new Set([...clip('pinned').values()].map((t) => t.node))];
+    expect(nodes.length).toBeGreaterThan(50);
+    let m = 0;
+    let d = 0;
+    for (const n of nodes) {
+      if (huddle(n).s < 1e-6) continue;
+      m = Math.max(m, len(sub(first(n).t, huddle(n).t)));
+      d = Math.max(d, degBetween(first(n).r, huddle(n).r));
+    }
+    console.log(`surrender join: ${(m * 1000).toFixed(3)} mm, ${d.toFixed(3)} deg`);
+    expect(m).toBeLessThanOrEqual(0.005);
+    expect(d).toBeLessThanOrEqual(1);
+  });
+
+  it('the root, hips, knees and feet stay within 2 mm of the huddle\'s at every key', () => {
+    const huddle = rig.worlds(poseAt('pinned', 0));
+    let worst = { m: 0, at: '' };
+    for (const name of CLIPS) {
+      for (const t of keysOf(name)) {
+        const w = rig.worlds(poseAt(name, t));
+        for (const n of LEGS) {
+          // the node and a point 0.2 m off it, so a turn in place counts too
+          const off: V3 = [0.2, 0, 0];
+          const m = Math.max(len(sub(w(n).t, huddle(n).t)), len(sub(apply(w(n), off), apply(huddle(n), off))));
+          if (m > worst.m) worst = { m, at: `${name} ${n} at ${t.toFixed(3)} s` };
+        }
+      }
+    }
+    console.log(`surrender legs: worst ${(worst.m * 1000).toFixed(3)} mm (${worst.at})`);
+    expect(worst.m, worst.at).toBeLessThanOrEqual(0.002);
+  });
+
+  it('surrender begins where surrenderIn ends, and its loop closes on its first key', () => {
+    let seam = 0;
+    for (const [key, tr] of clip('surrender')) {
+      const k = tr.path === 'rotation' ? 4 : 3;
+      const n = tr.values.length;
+      for (let i = 0; i < k; i++) seam = Math.max(seam, Math.abs(tr.values[n - k + i] - tr.values[i]));
+      const end = clip('surrenderIn').get(key)!.values;
+      for (let i = 0; i < k; i++) expect(Math.abs(end[end.length - k + i] - tr.values[i]), key).toBeLessThan(1e-4);
+    }
+    expect(seam).toBeLessThan(1e-6);
+  });
+
+  it('the breath at the spine is 1-1.5 degrees, and he stands 5-10 degrees forward', () => {
+    for (const man of MEN) {
+      const leans = keysOf('surrender').map((t) => spineLeanDeg(rig, poseAt('surrender', t), man));
+      const lo = Math.min(...leans), hi = Math.max(...leans);
+      console.log(`surrender breath ${man}: ${lo.toFixed(2)}..${hi.toFixed(2)} deg`);
+      expect(hi - lo, man).toBeGreaterThanOrEqual(1);
+      expect(hi - lo, man).toBeLessThanOrEqual(1.5);
+      expect(lo, man).toBeGreaterThanOrEqual(5);
+      expect(hi, man).toBeLessThanOrEqual(10);
+    }
+  });
+});
+
+describe('surrender: size', () => {
+  it('the two clips add 110 KiB or less to the team', async () => {
+    const without = await io.readBinary(new Uint8Array(readFileSync(GLB)));
+    dropSurrender(without);
+    const added = readFileSync(GLB).length - (await io.writeBinary(without)).length;
+    console.log(`surrender size: ${(added / 1024).toFixed(1)} KiB`);
+    expect(added).toBeGreaterThan(10 * 1024);
+    expect(added).toBeLessThanOrEqual(110 * 1024);
+  });
+});
+

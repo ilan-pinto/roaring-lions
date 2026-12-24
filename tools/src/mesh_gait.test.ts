@@ -1506,7 +1506,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    expect(rows).toHaveLength(296); // B7: 21 GLBs, every one with a face mesh now
+    // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`. Was 296.
+    expect(rows).toHaveLength(302); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -2984,6 +2985,8 @@ const STANDING_HOVER_MAX_M = 0.01;
 // + `pinned` (pass C2/C4): the huddle is a living pose, and it is held to
 // the same ground as every other one.
 const LIVING_CLIPS = ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'];
+// GH-2817: the surrender pilot's two clips, held to the same ground; only the pilot team has them.
+const SURRENDER_LIVING = [...LIVING_CLIPS, 'surrenderIn', 'surrender'];
 const STANDING_CLIPS = new Set(['idle', 'fire']);
 const WALKING_CLIPS = new Set(['move', 'moveFire']);
 
@@ -2997,7 +3000,11 @@ const WALKING_CLIPS = new Set(['move', 'moveFire']);
 const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; walking: readonly string[]; clips?: readonly string[] }>> = {
   inf_squad: { standing: ['f0_root', 'f1_root', 'f2_root'], walking: ['f0_root', 'f1_root', 'f2_root'] },
   inf_grenadier: { standing: ['gre0_root', 'gre1_root', 'gre2_root'], walking: ['gre0_root', 'gre1_root', 'gre2_root'] },
-  sarim_rifles: { standing: ['sar0_root', 'sar1_root', 'sar2_root'], walking: ['sar0_root', 'sar1_root', 'sar2_root'] },
+  sarim_rifles: {
+    standing: ['sar0_root', 'sar1_root', 'sar2_root'],
+    walking: ['sar0_root', 'sar1_root', 'sar2_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   militia_cell: { standing: ['mil0_root', 'mil1_root'], walking: ['mil0_root', 'mil1_root'] },
   yahalom_squad: { standing: ['yah_a_root', 'yah_b_root'], walking: ['yah_a_root', 'yah_b_root'] },
   rpg_team: { standing: ['rpg_fire_root', 'rpg_load_root'], walking: ['rpg_fire_root', 'rpg_load_root'] },
@@ -3104,7 +3111,7 @@ describe('on the ground in the living clips -- every figure and held item', () =
     const design = BELOW_GROUND_BY_DESIGN[file];
     it(`${team}: has exactly the living clips it is judged in`, () => {
       expect(r, `${team}: not a rigged file`).toBeDefined();
-      expect(r!.clips.filter((c) => LIVING_CLIPS.includes(c)).sort()).toEqual([...clips].sort());
+      expect(r!.clips.filter((c) => SURRENDER_LIVING.includes(c)).sort()).toEqual([...clips].sort());
     });
     for (const clip of clips) {
       it(`${team} ${clip}: every figure and held item at or above the ground`, () => {
@@ -3173,7 +3180,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
       let where = '';
       let read = 0;
       let designRead = 0;
-      for (const clip of LIVING_CLIPS) {
+      for (const clip of SURRENDER_LIVING) {
         if (!r.clips.includes(clip)) continue;
         for (const f of lowestOf(r.path, clip)) {
           read++;
