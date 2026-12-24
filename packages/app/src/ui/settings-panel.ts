@@ -298,6 +298,16 @@ export function settingsPanel(host: HTMLElement, deps: SettingsDeps): { el: HTML
     ),
     t('settings.quality.hint')
   );
+  row(
+    table,
+    t('settings.blood'),
+    checkbox('blood', s.video.blood, (v) =>
+      update((n) => {
+        n.video.blood = v;
+      })
+    ),
+    t('settings.blood.hint')
+  );
   if (deps.intro) {
     const intro = deps.intro;
     const btn = document.createElement('button');

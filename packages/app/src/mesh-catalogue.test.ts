@@ -60,6 +60,7 @@ import {
   decorFamiliesFor,
   propKindsFor,
   missionUnitTypes,
+  vehicleArrivalOrder,
   withWoundedTypes,
   deferredBuildables,
   hasUnitMesh,
@@ -803,6 +804,32 @@ describe('mesh catalogue: props (ground plan 2, Task 4)', () => {
     expect(manifest.props.size).toBe(plan.props.size);
     for (const [kind, url] of manifest.props) {
       expect(url).toBe(meshUrl(PROP_MESHES[kind]));
+    }
+  });
+});
+
+describe('vehicleArrivalOrder (GH-3167)', () => {
+  const ids = new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  const unit = (id: string) => ({ unit: id, count: 1 });
+  it('gives the start, then waves and timed calls by their second, then what a zone or an event calls, then the rest', () => {
+    const mission = {
+      civilians: { groups: [unit('h')] },
+      triggers: [
+        { on: { kind: 'zone_entered', zone: 'z' }, do: { kind: 'reinforce', units: [unit('g')] } },
+        { on: { kind: 'timer_s', value: 60 }, do: { kind: 'reinforce', units: [unit('e')] } },
+      ],
+      enemy: { waves: [{ at_seconds: 90, units: [unit('f'), unit('a')] }, { trigger: 'x', units: [unit('b')] }, { at_seconds: 30, units: [unit('d')] }], garrison: [unit('c')] },
+      starting_force: [unit('a')],
+    };
+    expect(vehicleArrivalOrder(mission, ids)).toEqual(['a', 'c', 'd', 'e', 'f', 'b', 'g', 'h']);
+  });
+  it('names every type of every shipped mission once, whatever place the mission names it in', () => {
+    const all = Object.values(missions);
+    expect(all.length).toBeGreaterThan(40);
+    for (const m of all) {
+      const order = vehicleArrivalOrder(m, UNIT_IDS);
+      expect(new Set(order)).toEqual(missionUnitTypes(m, UNIT_IDS));
+      expect(new Set(order).size).toBe(order.length);
     }
   });
 });

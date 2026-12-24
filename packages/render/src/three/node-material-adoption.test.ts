@@ -45,7 +45,7 @@ const DECAL_PALETTE = {
   oil: '#14150F',
   rubbleA: '#A28C6E',
   rubbleB: '#75624A',
-  wear: '#B8A182',
+  wear: '#B8A182', blood: '#8E1210', bloodMid: '#5C0F0E', bloodDry: '#30160F',
   tread: '#806032',
   tyre: '#8C7659',
 };
@@ -107,10 +107,10 @@ function hooked(segments: readonly string[], ctor: new () => THREE.Material = TH
 }
 
 describe('the unit, outline, banner and backdrop recognisers', () => {
-  it('UNIT_HOOK_SEGMENTS is exactly the five ported legacy hook constants plus the sun glint (GH-1361), the civilian hue (GH-1438) and the instanced running gear (GH-2099)', () => {
+  it('UNIT_HOOK_SEGMENTS is exactly the five ported legacy hook constants plus the sun glint (GH-1361), the civilian hue (GH-1438), the instanced running gear (GH-2099) and the blood stain (GH-3103)', () => {
     expect([...UNIT_HOOK_SEGMENTS].sort()).toEqual(
       // The instanced gear key is a LITERAL, not imported: the oracle takes the string the program cache sees.
-      [TEAM_MASK_PROGRAM_KEY, RG_PROGRAM_KEY, 'rl-running-gear-i1', RAIN_RIM_PROGRAM_KEY, WOUNDED_FLOOR_PROGRAM_KEY, SOOT_PROGRAM_KEY, SUN_GLINT_PROGRAM_KEY, CIVILIAN_HUE_PROGRAM_KEY].sort()
+      [TEAM_MASK_PROGRAM_KEY, RG_PROGRAM_KEY, 'rl-running-gear-i1', RAIN_RIM_PROGRAM_KEY, WOUNDED_FLOOR_PROGRAM_KEY, SOOT_PROGRAM_KEY, SUN_GLINT_PROGRAM_KEY, CIVILIAN_HUE_PROGRAM_KEY, 'rl-blood'].sort()
     );
   });
   it('a hook chain of unit segments is unit; a mixed chain, or no segment, is nothing', () => {
@@ -118,6 +118,7 @@ describe('the unit, outline, banner and backdrop recognisers', () => {
     expect(legacyTwinSlot(hooked(['rl-unit-mark-3', 'rl-running-gear-1']))).toBe('unit');
     expect(legacyTwinSlot(hooked(['rl-unit-rain-rim', 'rl-wounded-floor']))).toBe('unit');
     expect(legacyTwinSlot(hooked(['rl-soot']))).toBe('unit');
+    expect(legacyTwinSlot(hooked(['rl-wounded-floor', 'rl-blood']))).toBe('unit'); // GH-3103: a bleeding wounded man is still a unit twin, not hidden
     expect(legacyTwinSlot(hooked(['rl-unit-mark-3', 'rl-garrison-banner']))).toBeNull();
     expect(legacyTwinSlot(hooked([]))).toBeNull();
   });

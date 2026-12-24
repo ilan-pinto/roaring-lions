@@ -48,6 +48,10 @@ export type P3ShaderSlot = (typeof P3_MATERIAL_NAMES)[P3MaterialName];
  *  clone without it and the census names it (`rl-unit: rl-sun-glint`). Slice 4 of the design ports it. Literal here because this
  *  module is import-free; `sun-glint.test.ts` pins it against `SUN_GLINT_PROGRAM_KEY`. */
 export const SUN_GLINT_SEGMENT = 'rl-sun-glint';
+/** GH-3103: the blood stain on a fallen or wounded soldier's body (`units/blood.ts`, program-key segment `rl-blood`). A unit hook WITH a node
+ *  term (`units/blood.node.ts`), so the two backends bleed alike. Literal here (import-free module); `blood.test.ts` pins it against the
+ *  legacy key. */
+export const BLOOD_SEGMENT = 'rl-blood';
 /** The unit segments that have no node term yet (declared, so a census reads them as unported and a pin does not want them ported). */
 export const UNIT_SEGMENTS_WITHOUT_NODE_TERM: ReadonlySet<string> = new Set([SUN_GLINT_SEGMENT]);
 
@@ -65,6 +69,7 @@ export const UNIT_HOOK_SEGMENTS: ReadonlySet<string> = new Set([
   'rl-soot',
   CIVILIAN_HUE_SEGMENT,
   SUN_GLINT_SEGMENT,
+  BLOOD_SEGMENT,
 ]);
 
 /** GH-1225 slice 3 (L7): the program-key segments of a clone-drawn building's holed (`rl-holes`, GH-1197 P4) and cut (`rl-cut`)
