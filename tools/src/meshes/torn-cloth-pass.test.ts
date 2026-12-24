@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { loosePieces, pulledCloth } from '../mesh_openings';
+import { loosePieces, openings, pulledCloth } from '../mesh_openings';
 import { REST_IO, restProof } from './death-rest-pass';
 import { TORN_TEAMS, tornBytes, tornTeam } from './torn-cloth-pass';
 
@@ -20,8 +20,13 @@ describe('the torn cloth pass (GH-3112)', () => {
     const { bytes, counts } = await tornBytes(id, bytesOf(id));
     expect(counts).toEqual(TORN_TEAMS[id].expect);
     const [before, after] = [await REST_IO().readBinary(bytesOf(id)), await REST_IO().readBinary(bytes)];
-    expect(pulledCloth(before, 0.08, 30).faces).toBe(counts.pulled);
-    expect(pulledCloth(after, 0.08, 30).faces).toBe(0);
+    const [was, is] = [pulledCloth(before, 0.08, 30).faces, pulledCloth(after, 0.08, 30).faces];
+    expect([was, is], 'pulled faces, before and after').toEqual(TORN_TEAMS[id].threads ? [counts.pulled, 0] : [was, was]);
+    if (!TORN_TEAMS[id].threads) {
+      const clips = ['idle', 'move', 'fire', 'kneel', 'fall'];
+      const [a, b] = [openings(before, clips), openings(after, clips)];
+      expect(Math.max(...b.map((o, i) => o.px - a[i].px)), 'the most any opening grows, pixels').toBeLessThanOrEqual(5);
+    }
     expect(loosePieces(after, ['idle', 'move', 'fire', 'kneel', 'fall'], 0.015)).toEqual([]);
     const changed = restProof(before, after, new Set()).filter((x) => !/^mesh (?!kit_)\w+ 0 (indices|POSITION|NORMAL|TANGENT|TEXCOORD_\d|JOINTS_0|WEIGHTS_0|COLOR_0): changed$/.test(x));
     expect(changed, 'besides the meshes and the marker').toEqual(['scene extras: changed']);

@@ -1504,10 +1504,11 @@ compared byte for byte before it is written (`restProof`), and a file already th
   and keep 80.
 - **What a posed sculpt tears** (GH-3112, `pnpm torn:meshes`, `motion/torn-cloth.ts`; after `rest:meshes`, before `encode:meshes`; NOT yet run on a shipped file).
   A figure bought as one sculpt has arm, rifle and chest in one skin wherever they touched, and skinned to bones that skin is a web up to 0.56 m long. The pass takes
-  the faces some clip pulls over 80 mm (608 on the Rifle Squad, 495 on the Mortar Team), the bits of rifle on his trunk (436, 455) and the scraps on the mortar men's
-  carbines (165). It leaves holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted behind the web. So it must not ship before the trunk is closed (GH-3105).
+  the loose bits of rifle on his trunk (420 faces on the Rifle Squad), and on the Mortar Team also the 495 faces some clip pulls over 80 mm with the bits those held
+  (455) and the scraps on the carbines (165). The bits alone open nothing. The pulled faces leave holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted
+  behind the web. So they go only with a closed trunk (GH-3105); the Rifle Squad keeps his 608, which read as his side when he fires.
 - **How open a man is** is measured by `tools/src/mesh_openings.ts` and held by `mesh_openings.test.ts`: the largest patch at zoom 2.5 that shows the inside of his cloth, or the
-  ground through him. The material is double-sided, so a hole is the inside of a surface, never a missing one. A part built inside out (a headcloth, a shield) is turned round
+  ground through him. It does NOT see a bite out of his side that is open to the edge: judge a cut by his outline. The material is double-sided, so a hole is the inside of a surface, never a missing one. A part built inside out (a headcloth, a shield) is turned round
   first. `OPEN_YET` is a debt per team and may only go down.
 - **168 faces of sleeve come off the Rifle Squad's rifles** (`motion/seam-scraps.ts`, 15 / 80 / 73 a man, before the fall is
   solved). The bought sculpt was cut in two along the seam between rifle and man, and the faces on the seam went to both sides

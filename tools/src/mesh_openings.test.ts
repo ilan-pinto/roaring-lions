@@ -7,7 +7,9 @@ import { REST_IO } from './meshes/death-rest-pass';
 
 const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes');
 
-/** No opening larger than this, in pixels at zoom 2.5 on a screen of two pixels a point (75.4 a metre), where a man is about 3,500. The two
+/** WHAT THIS CANNOT SEE: a bite out of his side, that no cloth closes in all round. The Rifle Squad with his pulled cloth off has sand showing past his
+ *  ribs and reads LOWER here (209 to 38). A cut is judged by his outline before and after, not by this.
+ *  No opening larger than this, in pixels at zoom 2.5 on a screen of two pixels a point (75.4 a metre), where a man is about 3,500. The two
  *  engineer squads, whose vests are closed, show 15 to 32: a fold, a cuff. PROVISIONAL (24 Dec 2026): settled on the first repaired team. */
 const OPEN_PX = 35;
 /** Cloth between arm and chest is not pulled longer than this (m) AND to over three times its made length, GH-3112. Cloth all on the arms and cloth
@@ -44,8 +46,8 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   wounded_sarim: [0, 70],
 };
 
-/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall. */
-const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, yahalom_squad: 327 };
+/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall, and the Rifle Squad's, who keeps his (`torn-cloth-pass.ts`). */
+const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, yahalom_squad: 327 };
 
 /** Not men on foot. */
 const NOT_MEN = ['moto_rpg', 'ugv_recon_dog'];

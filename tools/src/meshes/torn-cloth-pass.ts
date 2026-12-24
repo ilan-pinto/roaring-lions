@@ -11,8 +11,9 @@
  * WHAT IT REFUSES: a file already through it (`extras.rl_torn` on the scene), one that has not been through `rest:meshes`, and any count but the
  * table's: the faces are a fact of one sculpt in one set of clips.
  *
- * IT LEAVES HOLES. Where the arm lay on the chest nothing was ever sculpted, and the faces it takes were all that covered that. Do not ship its
- * output before the trunk has been closed (GH-3105).
+ * THE PULLED FACES LEAVE HOLES, the loose bits do not. Where the arm lay on the chest nothing was ever sculpted, and the pulled faces are all that covers
+ * that. So a team gives them up (`threads`) only together with a closed trunk (GH-3105): do not ship the Mortar Team's output before that. The Rifle Squad
+ * keeps his: firing, they read as his side and sleeve, and without them the sand shows through him. His loose bits alone open nothing (4 pixels at most).
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -32,6 +33,8 @@ export const TORN: Torn = { overM: 0.08, times: 3 };
 export const LOOKS_PER_S = 24;
 
 export interface TornTeam {
+  /** Whether the pulled faces go too. They leave the trunk open. */
+  readonly threads: boolean;
   /** Bits of at most this many faces are no part of him ... */
   readonly bitsOf: number;
   /** ... but the pouch on his back, which has this many. */
@@ -41,8 +44,8 @@ export interface TornTeam {
 }
 
 export const TORN_TEAMS: Readonly<Record<string, TornTeam>> = {
-  inf_squad: { bitsOf: 130, keep: [96], expect: { pulled: 608, bits: 436, shreds: 0 } },
-  mortar_team: { bitsOf: 130, keep: [96], expect: { pulled: 495, bits: 455, shreds: 165 } },
+  inf_squad: { threads: false, bitsOf: 130, keep: [96], expect: { pulled: 0, bits: 420, shreds: 0 } },
+  mortar_team: { threads: true, bitsOf: 130, keep: [96], expect: { pulled: 495, bits: 455, shreds: 165 } },
 };
 
 /** The faces to take, by primitive (its place among the file's body meshes and the rifles'). */
@@ -50,7 +53,7 @@ export function tornFaces(doc: Document, id: string): { readonly counts: TornTea
   const team = TORN_TEAMS[id];
   if (!team) throw new Error(`torn cloth: ${id} is not one of ${Object.keys(TORN_TEAMS).join(', ')}`);
   const men = REST_TEAMS[id].figures.map((f) => f.prefix);
-  const pulled = [...pulledFaces(doc, men, TORN, LOOKS_PER_S).keys()];
+  const pulled = team.threads ? [...pulledFaces(doc, men, TORN, LOOKS_PER_S).keys()] : [];
   const bits = [...scrapFaces(doc, men, pulled, team.bitsOf, team.keep).values()].flat(2);
   const shreds = [...shredFaces(doc, men).values()].flat();
   const cut = new Map<Primitive, Set<number>>();
