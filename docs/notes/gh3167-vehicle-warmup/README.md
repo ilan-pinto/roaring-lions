@@ -77,9 +77,50 @@ On WebGPU it is the shader programs, 166 more pipelines (399 to 565), not the pi
 
 ## Not covered
 
-- A type that loads only when it is ordered (the build menu), case 2 of GH-3167: 47 to 72 ms on legacy, unchanged. It needs GH-3146's tile queue.
+- A type that loads only when it is ordered (the build menu), case 2 of GH-3167: 47 to 72 ms on legacy with this alone. The next section is its cure.
 - A vehicle's first hit (its damage picture) and its first shot: not measured.
 - On WebGPU a type with a team mark (the Lavi) is warmed for one side only.
+
+## Case 2: a vehicle ordered from the build menu
+
+It is decoded when it is ordered (GH-469) and was sent to the graphics card whole by the first frame that drew it. Now:
+
+- `ThreeRenderer.setBuildOrders` gets the production list every tick, an empty one too. Every entry is decoded, as before.
+- The pictures of what is being built NOW go into GH-3146's tile queue, one step a frame (`stepOrderedUnits`), one type at a time, the
+  one that is ready first at the front. An item still waiting behind another on its line is only decoded.
+- Then its first draw is made ready off the map, a frame each (`stepOrderFigures`): its programs compiled, one figure parked, the same
+  figure moving. That is case 1's figure, split up because this happens in play.
+
+**Is there time?** Yes, on `high` and `medium` alike: they send the same pictures (no unit's texture has a size cap). Frames are counted at
+speed 2x and 30 frames a second, the least the game can have; at 1x and 60 there are four times as many.
+
+| | build | frames | pieces | pieces + figure, with the longest picture in the game ahead of it from a second camp |
+|---|---|---|---|---|
+| Recon Dog robot (shortest build) | 10 s | 150 | 17 | 88 |
+| `jeep_shoded` | 12 s | 180 | 17 | 88 |
+| `recon_drone` (tightest) | 12 s | 180 | 51 | 122 |
+| `scout_shachaf` (longest picture) | 24 s | 360 | 63 | 134 |
+| `apc_eitan` | 28 s | 420 | 42 | 113 |
+
+`tools/src/ordered_pictures.test.ts` holds this for all of them, from the shipped files. A ruin or a hit house in the same seconds takes
+17 frames each out of the same queue: `recon_drone` still has room for three with everything else against it.
+
+- **Ready first:** it draws in the frame it appears. A picture under way gets its last pieces in that frame, one not started goes up whole,
+  as today; `tiledUploadStats().rushed` counts it. Drawing nothing stays limited to what it was, the decode not having landed.
+- **Cancelled:** pictures not started come back out of the queue and stay off the card. The one under way is finished (up to 21.3 MiB, kept
+  for the mission: half a picture is no use, and a new order sends only the rest). Nothing is decoded twice.
+- **Mission left half way:** the queue is emptied, and a decode that lands afterwards queues nothing. A lost graphics context starts the
+  pictures again from the beginning.
+- **Never at load:** a type nobody orders is neither decoded nor sent.
+- **Squads** go the same way (5 to 17 pieces). Their first draw's programs are not made ready: no figure for them.
+- **Not covered:** a drone swarm (its batch has no first clone; no build-menu type is one today) and the WebGPU renderer (the queue is
+  legacy only). A captured frame is unchanged: a paint outside the running loop starts nothing.
+
+**Not measured: the game.** What to read is in the PR's test plan.
+
+`ThreeRenderer.ordered-warm.test.ts` runs whole frames against a model of the card that follows three's own upload rule. It goes red on 41
+one-line breaks of the renderer, `ordered_pictures.test.ts` on 3 of its numbers, and the wiring check in `live-frame-wiring.test.ts` on 2 of
+`main.ts`; the same copies unbroken stay green.
 
 ## PR text
 

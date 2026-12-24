@@ -34,3 +34,16 @@ describe('who tells the renderer a frame is live', () => {
     expect(consoleStepSrc).not.toMatch(/deps\.frame\([^)]*,[^)]*,[^)]*\)/);
   });
 });
+
+/**
+ * GH-3167: the renderer learns every tick what the camps are building. An empty list is news too: a cancelled order is one that is
+ * gone from it, so the call must not sit behind a "something is on order" test. What it does with the list is
+ * `ThreeRenderer.ordered-warm.test.ts`.
+ */
+describe('who tells the renderer what is being built', () => {
+  it('main.ts hands over the whole production list, once, in the tick, guarded only by there being a mission', () => {
+    expect(main.match(/setBuildOrders\(/g)).toHaveLength(1);
+    expect(main).toMatch(/\n {4}if \(runtime\) three\.setBuildOrders\(runtime\.production\);\n {4}if \(sim\.tickCount % TICKS_PER_SECOND === 0\) \{/);
+    expect(main).not.toMatch(/three\.warmUnitMesh\(/);
+  });
+});
