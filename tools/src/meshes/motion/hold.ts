@@ -895,7 +895,10 @@ const clampVars = (v: HandVars): HandVars => {
  */
 export function placeHand(
   rig: Rig, pose: Pose, st: HandStation, delta: Xf, pole: V3, trigger = 0,
-  roll?: { readonly axis: V3; readonly pivot: V3; readonly angle: number; readonly inset?: number }
+  roll?: { readonly axis: V3; readonly pivot: V3; readonly angle: number; readonly inset?: number },
+  /** A further charge on a candidate, read off the pose it leaves (at_team: an elbow over its shoulder, GH-2955). Absent,
+   *  nothing changes. */
+  extra?: (pose: Pose) => number
 ): { gap: number; wrist: WristReading; offsetDeg: number; cost: number } {
   const hw = compose(delta, st.rest);
   const refStation = add(hw.t, qrot(hw.r, st.ref));
@@ -906,7 +909,7 @@ export function placeHand(
   const savedHand = pose.get(st.hand)!;
   const S0 = rig.worldOf(st.upper, pose).t;
   const prev = HAND_MEMORY.get(st);
-  type Eval = { cost: number; intrinsic: number; upper: Xf; fore: Xf; hand: Xf; gap: number; wrist: WristReading; off: number; v: HandVars };
+  type Eval = { cost: number; intrinsic: number; base: number; upper: Xf; fore: Xf; hand: Xf; gap: number; wrist: WristReading; off: number; v: HandVars };
   // the pace the solution may change at; widened only where the wrist would otherwise go past its anatomy
   let pace = 1;
   const windowed = (v: HandVars): HandVars => {
@@ -964,13 +967,14 @@ export function placeHand(
     // the last frame's answer is charged too, so the clip stays on one solution
     const contact = st.contact.at(v[1], v[2], v[3], trigger);
     const depth = st.contact.depth(v[1], v[2], v[3], trigger);
-    const intrinsic = GAP_WEIGHT * gap + 0.004 * wrist.overDeg + 0.001 * wrist.softDeg + CONTACT_WEIGHT * Math.max(0, CONTACT_GOAL - contact) + DEPTH_WEIGHT * Math.max(0, depth - DEPTH_GOAL) + SWING_WEIGHT * Math.abs((v[0] * 180) / Math.PI) + 0.0003 * off + 0.00005 * (Math.abs((v[1] * 180) / Math.PI));
+    const base = GAP_WEIGHT * gap + 0.004 * wrist.overDeg + 0.001 * wrist.softDeg + CONTACT_WEIGHT * Math.max(0, CONTACT_GOAL - contact) + DEPTH_WEIGHT * Math.max(0, depth - DEPTH_GOAL) + SWING_WEIGHT * Math.abs((v[0] * 180) / Math.PI) + 0.0003 * off + 0.00005 * (Math.abs((v[1] * 180) / Math.PI));
+    const intrinsic = base + (extra ? extra(pose) : 0);
     let cost = intrinsic;
     if (prev) {
       const d = Math.hypot(v[1] - prev[1], v[2] - prev[2], v[3] - prev[3]);
       cost += 0.00005 * ((d * 180) / Math.PI) + 0.0001 * Math.abs(((v[0] - prev[0]) * 180) / Math.PI);
     }
-    return { cost, intrinsic, upper: pose.get(st.upper)!, fore: pose.get(st.fore)!, hand: pose.get(st.hand)!, gap, wrist, off, v };
+    return { cost, intrinsic, base, upper: pose.get(st.upper)!, fore: pose.get(st.fore)!, hand: pose.get(st.hand)!, gap, wrist, off, v };
   };
   const compass = (start: HandVars): Eval => {
     let cur = evalAt(start);
@@ -990,15 +994,18 @@ export function placeHand(
     }
     return cur;
   };
-  const settled = (e: Eval): boolean => e.gap < 0.004 && e.wrist.overDeg < 1e-9 && e.intrinsic < 0.004;
+  // (on the hand's own terms: an `extra` charge is not a reason to start again from a spread of swings at every key)
+  const settled = (e: Eval): boolean => e.gap < 0.004 && e.wrist.overDeg < 1e-9 && e.base < 0.004;
   const solve = (): Eval => {
     let b: Eval = compass(prev ?? [0, 0, 0, 0]);
-    if (!settled(b)) {
+    // ...but where a clip starts, a charged hand is tried from every swing: the charge picks the bend
+    const spread = !!extra && !prev;
+    if (!settled(b) || spread) {
       for (const sw of [0, 30, -30, 60, -60, 90, -90]) {
         const e = compass([deg(sw), 0, 0, 0]);
         // a clip changes to another solution only for a real gain: an arm that flips between two nearly equal ones is a pop
         if (prev ? e.intrinsic < b.intrinsic - SWITCH_MARGIN : e.cost < b.cost - 1e-9) b = e;
-        if (settled(b) && !prev) break;
+        if (settled(b) && !prev && !spread) break;
       }
     }
     return b;

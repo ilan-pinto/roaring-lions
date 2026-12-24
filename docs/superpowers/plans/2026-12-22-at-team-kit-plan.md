@@ -308,6 +308,26 @@ degrees** in `move`, authored in code and never hand-posed [E], and the gait pas
 | Spotter's binoculars | 68 + 24 triangles on their own bones (GH-1706) | kept at their real size, re-seated on the new chest | [S] GH-1706 |
 | Carbines | the spotter's, slung | **both men**: the pilot body's carbine (0.818 m on f1 [M]; scaled by girth, about 0.80 to 0.87 m, inside the 0.72 to 0.98 m band) is cut free and **hangs in front**, as on `mortar_team`. It must stay: removing it opens a 0.35 x 0.43 m hole in the chest shell | [M], [S] `mesh-units.md` |
 
+**As built (22 Dec, build round 2), every size below an ESTIMATE [E] unless marked:**
+
+- **CLU: 0.30 m long, 0.20 m across, 0.22 m tall**, not the row's 0.30 x 0.25 x 0.20. No published dimension exists (the
+  gaps in section 1); the numbers come from the proportions in photos 4 and 6 and from two fits on this body: it is 5 cm
+  narrower so that the kneeling gunner's helmet (0.11 m to the side of his eye) clears the canister's end cap with the
+  eyepiece 0.215 m from the bore, and 2 cm taller so that the lens and the eyepiece stand one above the other. Source:
+  `tools/units/at_team_gear.py`, `CLU_SIZE`.
+- **Side grips** hang at the CLU's lower edge, 0.12 m under the eyepiece's axis and 0.26 m ahead of the eye point (photo 4:
+  her hands low on the grips, under the sight line, elbows under her shoulders; photos 6 and 7).
+- **Tripod: three fixed 0.75 m legs** (this row), one piece each. Round 1 drew a lower tube out of each leg to reach the
+  ground under an upright kneel; that was unsourced and is removed. The gunner sits back on his rear heel instead (photos
+  1 and 2: the gunner low behind the sight) and the legs are spread until their feet are on the ground: 19.6 to 19.7
+  degrees each as built, the gunner's eye 1.01 m up (photos 2 and 4 show a wider spread, about 35 degrees).
+- **Pan head column: 0.17 m** from the CLU's lower face to the hub [E]: photo 4 shows the eyepiece about 0.3 m over the
+  tripod's head. With it the hub is 0.30 m under the eye point.
+- **Carry (section 6.2):** photo 3 shows the bare canister on the shoulder, held by its lower end, with no CLU or tripod
+  on it. This plan carries the whole system assembled, and the CLU (left of the bore and under it, where his face is when
+  he sights) then has to stay ahead of his chest: the canister cannot slide back past about 1.07 m of its 1.20 m ahead
+  of his shoulder joint. Carrying the canister alone would need the lead's ruling.
+
 The whole Spike system is at most **2,000 triangles** [E], on the `weapon` role. Its colours come from the recovered
 Spike bake (the middle third of today's atlas, mean sRGB 58.3, 50.2, 27.1) [S].
 
@@ -380,6 +400,16 @@ Readability floors at zoom 1 are printed, never grown (28 Oct).
   weapon"), in one pass for every team, after the ragdoll fix. `at_team` joins that pass with the Spike and both
   carbines. Do not assume the weapon hides under the body: on the Rifle Squad the rifle ended standing muzzle-down,
   about 400 mm proud (GH-2883) [S].
+- **As built (22 Dec, build round 2), the launcher's debt by name.** The launcher rides gear bones of its own, so its lines
+  are in `BONE_GEAR_UNDER['at_team.glb']` (`tools/src/mesh_gait.test.ts`), not in `WEAPON_UNDER` (which holds the two
+  carbines'). In `fall` and in `wreck`, millimetres under the ground, lowest vertex: `at_fire_spike` 773.9 (fall and wreck), `at_fire_leg_a` 837.4, `at_fire_leg_b` 778.8, `at_fire_leg_c` 814.0,
+  `at_fire_grip_l` 110.9, `at_fire_grip_r` 271.6 (fall) and 240.6 (wreck); each key is `at_fire_root joint:<bone>`. It is
+  not posed: the props ride the falling body where he carried them, and the canister ends muzzle-down beside him. The
+  rows that hold it are `at_team.glb fall: gear on its own bone at or above the ground, or at its recorded depth` and
+  the same for `wreck`: each line is a two-sided pin, so a row fails with "out of the ground now; delete its line" the
+  day GH-2961's rest pass lays the launcher down, and fails the other way if it sinks deeper.
+- **Open, not this leg's (GH-3007).** Blender 5.3.0 embeds an APP2 ICC profile in the JPEG it exports, and `at_team.glb`'s
+  base colour carries one (scanned on the round-2 bytes). It is left for `encode:meshes`' fix; nothing strips it by hand.
 - **Ragdolls:** `ragdoll-rig.ts` builds its shapes from rigid, one-part-per-bone figures. Whether a skinned team is
   ragdolled is not established here.
 
@@ -387,6 +417,13 @@ Readability floors at zoom 1 are printed, never grown (28 Oct).
 
 The lead's bar (`infantry-movement`): right-shoulder grip with recoil, halt and kneel to fire, every figure armed,
 varied bodies. "RPG on the shoulder with backblast" is the RPG's rule, not the Spike's.
+
+**The tripod in the carry (as built, round 8).** It is carried in one piece: each leg's root stays on its socket on
+the hub in every clip, and in `idle`, `move`, `moveFire` and `pinned` the three legs are closed together (3.7 degrees
+between any two, feet 52 mm apart across) and swung on their hinges to point forward under the canister, 2.4
+degrees off the bore, at the hub's depth. **[E]** The forward stop is an estimate: no source gives the Spike
+head's leg stops. The fallback, legs hanging straight down from the CLU, was not needed (no sample of a leg in
+either man at 0 degrees of pitch).
 
 | Phase | Real | Today | Proposed | Verdict |
 |---|---|---|---|---|
@@ -408,6 +445,154 @@ Readability: the tripod is a new tell against `rpg_team` and `inf_squad`, and th
 **Reviews.** At most **4** Opus high-effort rounds: the figure and the Spike hold; the clips, the tripod and the
 death; the kit fit; the kit in the game. Every approval render has the garage close-up at four turntable angles
 (15 Nov). `tech-artist` reviews realism, readability and cost; the builder does not judge its own work.
+
+**The stretch gate** (`at_team_refit.test.ts` (d), build round 2) counts skin triangles with an edge over 0.10 m and
+over 3 times its rest length whose centre is outside the man's own head, neck and torso, for both men in all 11
+clips. Its bound on the arms and trunk is 0. Two things about it must not be assumed:
+
+- **Its blind spot.** The 0.10 m floor means a vertex bound to the wrong bone near its joint (a shoulder vertex left on
+  the spine) never moves far enough to be read. The gate finds sheets and wedges; it does not check the binding.
+- **Round 3, as built (23 Dec).** The men stand at 11,215 and 11,201 triangles. Four changes to the body's cut, all in
+  `tools/units/import_meshy_skinned_team.py`: (1) the four loose islands of the saved man's uniform (9, 14, 17 and 22
+  faces; f1 has them in `inf_squad.glb` too) are dropped; (2) the 82 cloth-coloured faces Meshy fused to the carbine,
+  and the 3 scraps the cut leaves, come off it: they were the ribbons at both men's chests and the gunner's hip,
+  unseen on a rifleman because his carbine lies on his chest; (3) the cut faces over each shoulder stay as the
+  trunk's own copy, which closes the mouth that showed through on top of the observer's right shoulder (a hole, not
+  a texture gap); (4) the trunk's lid under the arm is 40 mm deep. Leaving the shoulder's top uncut was tried and
+  failed the stretch gate (7 faces a side, to 0.22 m). In the motion pass each fist hold picks its elbow stand-off
+  (0, 30 or 60 mm) and the observer's held carbine its swing by the gate's own arm count; the observer's fists hold
+  the glasses 20 mm ahead of their middle. Gate (f) is new: no vertex of the gunner's carbine inside his launcher,
+  nor the reverse, in any held clip (round 2's `pinned` had 666). Gate (e): the export carries four role meshes and
+  no other mesh node.
+- **Round 4, as built (23 Dec).** Gate (f) reads every clip, the deaths included: `fall` had 98 of the carbine's
+  vertices in the launcher and `down` 123. The gunner's carbine is shifted (50, 100, 0) mm in his spine's frame in
+  `fall`, `down` and `wreck`, one shift for the three. In `pinned` the wider carbine search holds the barrel within
+  55 degrees of straight down. A cap face of the shoulder cut keeps its neighbour's texel only within 10 L* of its
+  cap's median (a black strap texel drew a patch on the observer's left shoulder). The needles of both men's fists
+  and the observer's glove cuffs (12 faces reaching 75 mm back from the hand's centre) are dropped: the cuffs were
+  the spikes at the far end of his glasses. The gunner keeps his cuffs: the same cut takes a vertex of his right
+  wrist's seam, which gate (c) counts.
+- **Round 5, as built (23 Dec).** Gate (b) reads each carbine against its own man's torso in every clip, 13
+  samples a clip: on round 4's bytes `down` had 51 samples of the observer's carbine in his own torso, and the
+  gunner's passed through his chest mid-way through `kneelIn` and `kneelOut` (7 each). Each man's carbine now
+  takes one shift for the three death clips (gunner (50, 100, 0) mm, observer (50, 50, -50) mm, in the spine's
+  frame), and the gunner's stands 10 mm off along his forward mid-transition. The last needle at the glasses was on
+  the fingers' side of the observer's near fist: its faces reaching past 90 mm from the hand's centre are dropped
+  (8), with the wrist untouched.
+- **Round 5, the launcher's colour (23 Dec).** Through round 4 the launcher drew black: the gear's uv left the
+  join as a second uv set (`TEXCOORD_1`) and its `TEXCOORD_0` was one corner of the atlas, texel sRGB (8, 5, 0). The
+  gear's uv layer now takes the carbine's layer name, the importer refuses two layers after the join, and
+  `mesh_spike_atlas.test.ts` reads what the launcher's faces draw. The tripod's tubes take the Spike bake's light
+  olive panels (collars and feet stay dark). Drawn, linear luminance by area: whole launcher 0.087 (L* 35.4), tube
+  and CLU 0.091, tripod 0.084, against the old Meshy launcher's 0.074 (L* 32.8) and the band for olive drab paint,
+  0.11 +- 0.03 (`rts-art-direction`, `references/materials-and-lighting.md` section 2). The glasses' texel block
+  reads 0.008 (L* 6.8) now that it is drawn: not changed here.
+- **Round 6, `down` and the swatches (23 Dec).** `down` is the Rifle Squad's kneel with the hands to the head. The
+  launcher no longer rides the gunner's spine there: it stands on its tripod as the kneel has it, 550 mm forward of
+  the kneel's place, the least that keeps it out of both men and off the gunner's carbine. Each carbine takes its
+  shift per clip, not one for the three death clips: in `down` the gunner's is 7 mm from the Rifle Squad's
+  placement and the observer's 14 mm (the least that leaves none of it in his own head or torso). The glasses, the
+  strap and the CLU grips are texel blocks lifted to linear luminance 0.03 (they read 0.006 to 0.009; the floor is
+  0.02, charcoal, `rts-art-direction`), and `mesh_spike_atlas.test.ts` holds the floor.
+- **Rounds 7 and 8, the tripod in the carry (23 Dec).** Hinged on the hub the legs stood 27.8 degrees off the tube
+  in the carry clips. Round 7 (80753ab4e) laid them along the canister off the hub, which made a tripod that comes
+  apart; round 8 undoes that. The legs stay on their sockets, closed, pointing forward under the canister (section
+  6.2, [E]). Gate (g) in `at_team_refit.test.ts` reads the socket distance in every clip (10 mm) and, in the carry,
+  the angle between legs (5 degrees), the angle to the bore (10 degrees), the feet across the closed tripod (0.06 m)
+  and a winding check of the legs against both men's whole bodies.
+- **Round 9, the gunner sits to fire (23 Dec, the lead's ruling on GH-2955).** Wherever this plan says the gunner
+  kneels behind the CLU to fire, read "sits": buttocks on the ground, knees up, feet flat ahead, as in photo 2. The
+  observer still kneels beside him with the glasses up. `kneel` and `fire` hold the sit; `kneelIn` and `kneelOut`
+  are re-keyed in code for him to sit and rise, in the same 0.2 s (the sim's `KNEEL_DROP_TICKS`, 4 ticks): no new
+  clip and no new slot. `moveFire` is `move` key for key and is unchanged. As built **[E]**: torso 10 degrees
+  forward, each ankle 0.70 m ahead of its hip, the left foot 0.22 m outboard (outside the tripod's left leg) and the
+  right straight ahead (inside its right leg); the tripod's head 0.571 m up, its fixed 0.75 m legs spread 42.2
+  degrees to the ground, the bore 1.031 m up, his eye 0.871 m up and on the eyepiece. The knees are as high as two
+  readings allow: gate (d)'s hip-crease ratchet (12; the sit reads 4, where 0.62 m ahead read 13 and 0.52 m read 31)
+  and the tripod's right leg over his right shin. Both legs are solved from the standing rest, because a leg solved
+  from the kneel's grounded knee kept a roll that stretched the hip skin (11 triangles against 2). Gate (h) in
+  `at_team_refit.test.ts` reads the hips (0 to 10 mm up), the boots (0 to 10 mm), the tripod's feet (0 to 2 mm), the
+  eye to the eyepiece (20 mm) and a winding check of the tripod's legs against both men. The file carries no
+  `rl_fire`, so the round still starts at the renderer's generic point, not at the tube's mouth (1.17 m ahead of the
+  team's origin, 0.50 m to its left, 1.03 m up in `fire`); that is unchanged by the sit and is open.
+- **Leg 2, the pipeline (23 Dec).** `rl_fire` is on the file (muzzle 1.171, 1.032, 0.499; backblast -0.024, 1.026,
+  0.497; gate (i)), and the renderer already reads `rl_fire.muzzle` for any type that declares it. The gait pass
+  declares `move` and `moveFire` (stride 1.5547 m, cycle 0.625 s); `encode:meshes` (GH-3007, merged from dev) takes
+  the colour profile out. The importer now names each joined mesh's data for its role: they came out `uniform.002`,
+  `weapon.002`, which hid the file from every reader that goes by the mesh's name. Named properly, the death-clip
+  weapon gates read it for the first time, and four rows are **red and open**: in `fall` and `wreck` the gunner's
+  launcher rides his spine as he falls and its tripod leg ends 837 mm under the ground; each carbine is 365 mm under
+  at its lowest and stands 416 mm up at rest (the Rifle Squad's own recorded faults are -402 and 388 to 427). No
+  debt line was written for them: that is the lead's, with GH-2961.
+- **Round 10, the launcher in the death clips (23 Dec, the manager's ruling (c)).** This supersedes the "red and open"
+  death rows of leg 2. `fall` and `wreck` are the team hit at the sight: the launcher stands exactly where `fire`
+  has it (the bone keyed 343 times against the gunner's fall, so it is still in the world; drift under 2 mm and
+  0.2 degrees at every 1/60 s and at 0.20 s), and the gunner falls 316 mm aside of the Rifle Squad's place ((-100,
+  0, -300) mm, the least on a 0.1 m grid that leaves none of the launcher in him). `fallAlt` and `wreckAlt` are new,
+  the team hit carrying it: the same fall, the tube dropped off his shoulder to lie level on its end rings a metre to
+  his right, rolled 78 degrees until its sight and closed tripod touch the ground (its line 82 mm up; the whole
+  launcher stands 378 mm at its highest, the sight, so "nothing over one tube diameter" holds for the tube's line and
+  not for the sight on it). Scene extras: `rl_death_by_posture = { deployed: [fall, wreck], carried: [fallAlt,
+  wreckAlt], standing: [at_fire_spike] }` (every launcher bone is at_fire_spike or its child), read by GH-3095; until
+  then the renderer picks the pair by the entity's hash. `rl_fire.standing` (muzzle 1.204, 1.544, 0.469; backblast
+  0.010, 1.509, 0.540) is the carried tube's caps at `idle`'s first frame, for a team drawn standing. The rifle rows
+  (GH-2680, GH-3014) read each carbine apart from the launcher (`WEAPON_MESH_NOT_RIFLE`); both carbines carry debt
+  lines (GH-2961). The observer's carbine loses the 163 faces painted with the saved man's gloves (his copy only).
+  The lead's ruling of 23 Dec (as relayed): the gunner's arm (57 in idle and fire) and the dark gloves (L* 21.99 to
+  22.47) are accepted, pinned at the readings.
+- **Round 11, the deployed death is a seated slump (23 Dec, the round-10 review).** The renderer crossfades into
+  `fall` in 0.15 s, and the Rifle Squad's captured fall starts standing: the seated gunner rose 0.73 m and slid
+  0.27 m in that crossfade before he fell. `fall` and `wreck` are now authored in code from `fire`'s last key (91
+  keys, 1.5 s): the gunner goes over backwards, away from the tripod, by a 105-degree turn at his spine with his
+  pelvis where it sat and his feet planted (his pelvis 20 mm over its `fire` height at most; turned at the pelvis
+  the seat of the mesh lifted him 30 to 60 mm); the observer keels over sideways from his kneel, away from the
+  gunner, 85 degrees about the ground under his hips, the leg he falls over folding (held stiff it propped him up
+  79 mm). Arms drop along the body and stay out of the ground; the glasses fall back on their strap; each carbine
+  leaves his spine and lies on its side on the ground beside him (117 and 103 mm at its highest), so the slump
+  pair carries NO carbine debt line; the launcher stays world-still. The round-10 offset (-100, 0, -300) is gone.
+  Gate (l): `fall`'s first key within 5 mm and 1 degree of `fire`'s last on every bone, neither pelvis more than 30
+  mm over its `fire` height. The carried pair is unchanged.
+- **Round 12 (24 Dec 2026): the slump's spine and the gunner's carbine.** Round 11 put all 105 degrees at one spine
+  joint (95 against the pelvis from rest) and threw the gunner's carbine 0.99 m across the gap (3.9 m/s). Now the
+  gunner's pelvis takes 65% of a 100-degree turn (`SLUMP_PELVIS_SHARE`), leaving 35 at the spine (25 from rest:
+  `fire` leans him 10 forward). Rolled back onto his seat and the pouches behind his hips, the hip joint rises
+  151.5 mm, not the 30 to 60 measured at a 0.3 share, so gate (l)'s rise limit is 170 mm (still red on round 10's
+  419 and 752). His legs ease to their solve in 0.15 s (slower, a thigh grazed a tripod leg at 0.125 s). His carbine
+  stays slung: it goes over with him in his chest's own frame and settles ON him, on its side along his body (1.2
+  s, 1.24 m/s at most against his chest; 420 to 534 mm up, he on his back), so the GH-3014 rifle rows carry a top
+  and a float line for it in `fall` and `wreck`, flagged for the manager's ruling. Every place on the ground against
+  his side was reached through his torso or too fast. The observer's still lies where it hung (0.7 s, 1.34 m/s).
+  New rows in gate (l): spine against pelvis from rest, 40 degrees for the gunner and 49 for the observer (his 48.8
+  is `fire`'s own hunch, which the slump keeps); each carbine 1.5 m/s at most against his chest or firing hand, in
+  neither man, over the ground, the gunner's within 0.3 m of his hand or against his torso, the observer's within
+  0.3 m of the point under where it hung. `RL_AT_TEAM_SLUMP_ONLY` is removed: a full run of the pass is the only path.
+- **Fix B (24 Dec 2026): the launcher is its own role.** The garage plate shot on 62557a483 drew the Spike's tube as a
+  white rod. The bake was not the cause (the canister's texels read L* 18 at the median): the tube was part of the
+  `weapon` node, which the renderer shades as gunmetal and gives the sun-glint lobe (gain 2 on the sun, 4 to 5
+  scene-linear), and 1.2 m of straight tube held it along its whole length. The canister, sight, tripod and grips are
+  now one node of role `launcher` (surface class `gear`, 0.8 / 0, no glint); every vertex is on the bone it was on and
+  the carbines, the glasses and their strap stay `weapon`. The motion pass reads what it read (its log is the round-12
+  log line for line), the team is still one draw (`team_merged`, 1 before and 1 after), and three gates hold it:
+  `mesh_launcher_role.test.ts` (only at_team carries the role; every infantry file's role set is a literal),
+  `at-team-launcher-glint.shipped.test.ts` (`rlGlint` 0 on every launcher vertex, 1 on the carbines) and
+  `at_team_plate_glint.test.ts` (no pixel of the plate with every channel at 225 or over: red on the 62557a483 plate,
+  220 pixels, until the plate is shot again). The runtime ramp for the role is olive (steps 1 to 3); it is moot while
+  the one carrier is textured and draws its bake.
+- **The gunner's carbine stays against him (24 Dec 2026, a separate commit so it can be dropped).** builder-j's death
+  sheet showed it in the air above him at 0.4 s of the deployed `fall`: round 12 swung it 200 mm out from his chest to
+  clear his torso (180 mm from him at 0.6 s, by the gate's reading). The lie at rest is unchanged; the way is now the
+  straight one in his chest's frame, moved at each key by the least that leaves none of it in his torso or the launcher
+  and smoothed over 2 keys each side: 50 mm from his torso at most (0.85 s), 10 mm at 0.4 s, there in 1.4 s at
+  1.48 m/s against his chest. Two costs, both stated: the pace is 0.02 under the gate's 1.5 m/s (at 1.35 no way stayed
+  within 50 mm; the next slower, 1.31 m/s, is 60 mm off him), and at most 246 of its 3,642 samples pass through a
+  falling arm at 0.2 s (62 before). Gate: `at_team_refit.test.ts`, 50 mm at every 0.05 s of `fall`.
+- **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
+  against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
+  its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
+  (fire) against 40; his `move` and `moveFire` read 39 and every row of the observer is under its limit.
+- **The hip-crease ratchet of 12** (triangles a thigh, shin or foot carries 10 % or more of) is only half inherited. f1
+  reads 6 in `kneel` on the Rifle Squad's own file; the gunner reads 12 because round 2 sat him back on his rear heel,
+  which folds the hip further. The number stays for the lead to rule on together with the seat.
 
 **Metal checks** (own port, never 5177, music off, one browser; a second run is asked of the manager first; long
 headless runs go to RL Old Mac):

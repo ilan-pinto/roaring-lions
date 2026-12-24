@@ -205,6 +205,9 @@ describe('which death path each shipped rig takes', () => {
     // The Mortar + Spike uplift (20 Nov 2026): the 60 mm crew are the Rifle Squad's skinned body on the captures it played
     // then (the KDF soldier's deaths; inf_squad's own fall is sarim_rifles' `fallAlt` since GH-2883).
     mortar_team: 'falling',
+    // GH-2955 (22 Dec 2026): the Anti-Tank Team is the Rifle Squad's saved man on the same captures (`fall` ships since
+    // that build; `fallAlt` since 23 Dec, the carried case). This line was missing, and the case red, until 23 Dec.
+    at_team: 'falling',
   };
 
   it.each(shippedTeams())('%s', async (team) => {

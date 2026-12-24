@@ -233,7 +233,11 @@ TEAM_MESH_OWNER = {
     # still owns at_team.
     "demo_squad": "tools/units/import_meshy_skinned_team.py",
     "charge_squad": "tools/units/import_meshy_crew_team.py",   # B4 (GH-179, 2026-10-01)
-    "at_team": "tools/units/import_meshy_kdf_team.py",
+    # GH-2955 (the lead's rulings of 22 Dec 2026): the Spike team are two measured scalings of the Rifle Squad's skinned
+    # body, cut out of that team's saved scene by the skinned importer (0 Meshy credits), with a code-built Spike, CLU
+    # and tripod. Was tools/units/import_meshy_kdf_team.py's rigid A-pose cut (B0b, GH-286; GH-1847), whose row there
+    # is retired with its revision pins kept in history.
+    "at_team": "tools/units/import_meshy_skinned_team.py",
     "rpg_team": "tools/units/import_meshy_crew_team.py",
     # The Mortar + Spike uplift (the lead's approval of 20 Nov 2026, stage 0): the 60 mm crew are three measured
     # scalings of the Rifle Squad's posed Meshy body (f1, remesh 01a197a3), skinned by the skinned importer, with the
@@ -1248,14 +1252,17 @@ TEAM_FIGURES = {
         # every clip, against 2.03-2.25 for every walker). The kneel is now
         # the motion pass's `kneel`/`kneelIn`/`kneelOut`, played on the sim's
         # brace alone (`units/stance.ts`), with the Spike aimed in it.
-        _f("at_fire", 0.24, -0.30, weapon="launcher"),
+        # GH-2955 (22 Dec 2026): both men are the Rifle Squad's skinned body with its own carbine, so both are riflemen
+        # to this table (`weapon="rifle"`, as mortar_team's crew); the Spike, its sight and its tripod ride the gunner's
+        # own gear bones (`at_team_gear.py`) and the motion pass (`motion/at-team.ts`) owns every clip they are in.
+        _f("at_fire", 0.24, -0.30, weapon="rifle"),
         # `at_spot` carries binoculars and deliberately gets NO `fire` pose.
         # He is not shooting anything: the Spike is `at_fire`'s, and a spotter
         # with glasses at his eyes who jerks every time his gunner launches is
         # motion invented for a man who is not firing. `weapon=None` is the
         # declaration of that, and it is the same answer `demo_a`'s charge and
         # `yah_a`'s mast already get.
-        _f("at_spot", -0.32, 0.34, leader=True),
+        _f("at_spot", -0.32, 0.34, leader=True, weapon="rifle"),
     ],
     # The Mortar + Spike uplift (the lead's approval of 20 Nov 2026; plan section 5): three men on the Rifle Squad's
     # skinned body, every one armed with that body's carbine; the gunner kneels at the sight on the tube's left, the

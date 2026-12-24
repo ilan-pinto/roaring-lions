@@ -1156,7 +1156,11 @@ def render_one(glb_path, out_root):
               f"skins={skinned!r} (from its content) -- these normally agree")
 
     wipe_scene()
-    bpy.ops.import_scene.gltf(filepath=glb_path, import_scene_extras=True)
+    # Blender's glTF importer gives every bone a display shape, a mesh object named 'Icosphere'. It is not in the file
+    # (no GLB here has such a node), has no `rl_role`, and was culled below with a warning on all 31 rigged files, which
+    # hid what that warning is for: a real stray mesh in an export. The importer is told not to make it (GH-2955 round 3).
+    gltf_opts = {"disable_bone_shape": True} if "disable_bone_shape" in bpy.ops.import_scene.gltf.get_rna_type().properties.keys() else {}
+    bpy.ops.import_scene.gltf(filepath=glb_path, import_scene_extras=True, **gltf_opts)
 
     # A team's kit (GH-826) is stashed BEFORE the cull below, which would
     # delete it as import noise (a kit node has no `rl_role`), and the shipped

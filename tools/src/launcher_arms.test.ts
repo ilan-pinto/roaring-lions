@@ -38,7 +38,12 @@ const GUNNERS: readonly (readonly [string, string, Readonly<Record<string, numbe
   // elbow forward under the CLU's handle (hold.ts `SPIKE_SUPPORT_POLE`) read idle / fire / move / moveFire 39 / 39 /
   // 34 / 39 (seat B's file: 138 / 121 / 131 / 121); the ceilings come DOWN to 40, a ratchet. The forward seat and the
   // kneeling `fire` (30 Nov), the pole re-swept: 29 / 27 / 28 / 31, under the same 40.
-  ['at_team.glb', 'at_fire', { idle: 40, fire: 40, move: 40, moveFire: 40 }],
+  // GH-2955 (22 Dec 2026): the new figure (the Rifle Squad's saved man) keeps the rigid figure's ceiling, 40. A limit is not
+  // raised to let a figure through: a row over it stays RED and goes to the lead as a named exception.
+  // lead, 23 Dec 2026, GH-2955: the gunner's upper arm against his chest, 57 vertices in `idle` and in `fire`, is ACCEPTED
+  // from the close-up at 1c7610726 (all 57 on at_fire_upperarm_R, at the armpit). at_team's own ceilings for those two
+  // clips, AT the reading; `move` and `moveFire` keep 40. Falsified, run: at 56 both rows are red.
+  ['at_team.glb', 'at_fire', { idle: 57, fire: 57, move: 40, moveFire: 40 }],
   ['rpg_team.glb', 'rpg_fire', { idle: 223, fire: 223, move: 281, moveFire: 281 }],
   ['manpad_team.glb', 'mpd_fire', { idle: 196, fire: 196, move: 207, moveFire: 207 }],
   // The kneeling gunner and his tube are scaled out of `move` (D6 walker).

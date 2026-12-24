@@ -52,8 +52,10 @@ from dimetric import UNITS_PER_TILE  # noqa: E402
 #: the uniform's ramp entirely -- boots are black on a real soldier and a face is
 #: the one warm note on the figure, and neither reads if it is another step of the
 #: same green.
+#: `launcher` (GH-2955, 24 Dec 2026): a painted launch tube with its sight and stand, apart from `weapon` because the
+#: renderer shades `weapon` as gunmetal and adds the sun glint to it, and a painted tube 1.2 m long drew as a white rod.
 ROLES = ("uniform", "webbing", "boot", "face", "skin_shadow", "keffiyeh",
-         "weapon", "metal", "wood", "charge")
+         "weapon", "metal", "wood", "charge", "launcher")
 
 #: A standing figure, head to boot. Everything else is proportioned from it.
 FIGURE_H = 1.8
