@@ -161,6 +161,7 @@ import {
 } from './units/squad-motion';
 import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
+import { CasualtyHide, HAUL_LINE_KEY, HaulLines, Hauls } from './units/haul';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -2771,6 +2772,13 @@ export class ThreeRenderer implements Renderer {
   /** Built on the first failure, never before: a boot where every GLB lands
    *  adds nothing to the scene. */
   private proxyBoxes: ProxyBoxBatch | null = null;
+  /** GH-3158: the men being pulled to a medic team's hands (`units/haul.ts`), the lines to them (made on the first haul), who
+   *  carried each entity at the last snapshot, and each hauling team's own drawn casualty. */
+  private readonly hauls = new Hauls();
+  private haulLines: HaulLines | null = null;
+  private readonly carrierLast: Int32Array;
+  private readonly casualtyHides = new WeakMap<THREE.Object3D, CasualtyHide>();
+  private readonly haulPairs: [medic: number, man: number][] = [];
   /**
    * E6 (GH-274) chunk B: one instanced draw per swarm TYPE (`drone_swarm` is the only one), built
    * when that type's template lands (`loadVehicleMesh`). A swarm entity never gets a per-entity
@@ -3561,6 +3569,7 @@ export class ThreeRenderer implements Renderer {
     this.unitDepth = new Float64Array(n);
     this.unitRising = new Uint8Array(n);
     this.meshBodyYaw = new Float64Array(n);
+    this.carrierLast = new Int32Array(n).fill(-1);
     this.meshBodyYawSet = new Uint8Array(n);
     this.missileTrack = { x: this.curX, y: this.curY, alive: sim.state.alive };
     this.killerX = new Float64Array(n).fill(NaN);
@@ -4681,6 +4690,8 @@ export class ThreeRenderer implements Renderer {
     this.structureBoxes.clear();
     this.proxyBoxes?.dispose();
     this.proxyBoxes = null;
+    this.haulLines?.dispose();
+    this.haulLines = null;
     this.gateProxies?.dispose();
     this.gateProxies = null;
     // Task 6: the batch itself (per-rebuild geometry/material, disposed by
@@ -6767,6 +6778,14 @@ export class ThreeRenderer implements Renderer {
         this.prevY[i] = this.curY[i];
         this.prevFacing[i] = this.curFacing[i];
       }
+      // GH-3158: taken aboard to be dragged, he starts the pull from where he lay a tick ago. A man who fell and was taken
+      // in one tick (a medic stood beside him) was never seen lying: he starts where his squad stood, which is where he fell.
+      const carrier = st.carriedBy[i];
+      if (carrier >= 0 && this.carrierLast[i] < 0 && st.medState[carrier] === MED_DRAGGING) {
+        const at = i < seen ? i : st.woundParent[i];
+        if (at >= 0) this.hauls.begin(i, carrier, this.prevX[at], this.prevY[at], meshYawFromFacing(this.prevFacing[at]), presentationSimMs(this.sim.tickCount, 0));
+      }
+      this.carrierLast[i] = carrier;
       const dx = this.curX[i] - this.prevX[i];
       const dy = this.curY[i] - this.prevY[i];
       this.entitySpeed[i] = Math.hypot(dx, dy) * SIM_HZ;
@@ -11494,6 +11513,10 @@ export class ThreeRenderer implements Renderer {
       entity.root.visible =
         !this.unitsDebugHidden && unitIsDrawn(st.tunnelIn[i], st.side[i], this.fogViewer, simX, simY, this.fogVisibleAt);
 
+      // GH-3158: a man being pulled in is drawn on his way from where he lay, not at his carrier's feet.
+      const nowMs = presentationSimMs(this.sim.tickCount, alpha);
+      const haul = type.isWounded ? this.hauls.pose(i, nowMs, simX, simY, aimYaw) : null;
+
       const anim: UnitAnimInput = {
         alive: st.alive[i],
         routed: st.routed[i],
@@ -11546,7 +11569,7 @@ export class ThreeRenderer implements Renderer {
       const rescueClip =
         type.isWounded || type.rescue !== null
           ? rescueClipFor(
-              { isWounded: type.isWounded, isMedic: type.rescue !== null, medState: st.medState[i], moving: anim.speed > 0 },
+              { isWounded: type.isWounded, isMedic: type.rescue !== null, medState: st.medState[i], moving: anim.speed > 0 && haul === null },
               entity.actions
             )
           : null;
@@ -11563,7 +11586,13 @@ export class ThreeRenderer implements Renderer {
       const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING || st.medState[i] === MED_DRAGGING);
       if (squad?.squad) setDrawnAsOne(entity, squad, bearing);
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
-      if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) entity.root.visible = false;
+      if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) {
+        if (haul === null) entity.root.visible = false;
+        this.meshBodyYawSet[i] = 0; // put down, he lies the way he was put, and does not turn to it on the ground
+      }
+      // GH-3158: her own rig holds no casualty while he is still being pulled in.
+      const pulling = type.rescue !== null && this.hauls.pulledBy(i, nowMs);
+      this.casualtyHides.get(entity.root)?.restore();
       if (squad?.squad && !carried && !bearing) {
         this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip, depthTarget, heading, fromSim: reading.fromSim, dt, nowS });
       } else {
@@ -11595,6 +11624,16 @@ export class ThreeRenderer implements Renderer {
         entity.mixer.update(dt);
         if (squad) this.applyFigureAdditives(entity, squad, aimYaw, nowS, true, i, dt);
       }
+      if (pulling) {
+        let hide = this.casualtyHides.get(entity.root);
+        if (hide === undefined) this.casualtyHides.set(entity.root, (hide = new CasualtyHide(entity.root)));
+        hide.hide();
+      }
+      if (haul !== null) {
+        entity.root.position.set(haul.x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, haul.x, haul.y), haul.y);
+        entity.root.rotation.y = haul.yaw;
+        this.haulPairs.push([haul.medic, i]);
+      }
       // GH-707 P2: a team that has shed men draws fewer figures (a type with figures 1 takes no
       // new path). After the mixer, so the collapsed bone trees are the last write.
       if (squad && shownFigures !== null) concealFigures(squad, shownFigures);
@@ -11615,10 +11654,13 @@ export class ThreeRenderer implements Renderer {
     // `beginMeshDeath`'s own doc comment spells out why that makes this
     // safe with no captured x/y/facing/typeId at all, unlike Pixi's
     // `DyingUnit`.
+    this.drawHaulLines();
+
     const ragdollOffers: RagdollDeath<DyingMeshUnit>[] = [];
     for (const [id, entity] of this.meshUnitEntities) {
       if (id < n && st.alive[id] !== 0) continue;
       this.meshUnitEntities.delete(id);
+      this.hauls.drop(id);
       // Detach BEFORE the death sequence takes the entity. `mesh-death.ts`
       // clones every mesh's material to fade it and then writes
       // `uniforms.uOpacity` on the clone -- which a silhouette's
@@ -11672,6 +11714,20 @@ export class ThreeRenderer implements Renderer {
     this.stepMeshDeaths(dtSeconds);
     this.stepMeshEvacs(dtSeconds);
     this.followFarShadowDead();
+  }
+
+  /** GH-3158: the lines from the medics' hands to the men being pulled in, once every unit is where this frame draws it. */
+  private drawHaulLines(): void {
+    if (this.haulPairs.length === 0 && this.haulLines === null) return;
+    if (this.haulLines === null) this.haulLines = new HaulLines(this.scene, paletteHex(HAUL_LINE_KEY));
+    this.haulLines.begin();
+    for (const [medic, man] of this.haulPairs) {
+      const m = this.meshUnitEntities.get(medic)?.root;
+      const w = this.meshUnitEntities.get(man)?.root;
+      if (m?.visible === true && w?.visible === true) this.haulLines.add(m, w, this.camera.zoom);
+    }
+    this.haulLines.finish();
+    this.haulPairs.length = 0;
   }
 
   /**

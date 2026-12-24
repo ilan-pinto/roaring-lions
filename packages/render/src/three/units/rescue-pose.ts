@@ -29,6 +29,8 @@ export const RESCUE_CLIPS = {
   medicTreatFallback: 'kneel',
   /** A medic with a casualty on its stretcher. No fallback. */
   medicCarry: 'carry',
+  /** GH-3158: a medic team pulling a fallen man to cover. Without the clip, `carry`, so the man aboard is never drawn nowhere. */
+  medicDrag: 'drag',
 } as const satisfies Record<string, ClipName>;
 
 /** Every clip name the table can ask a GLB for (what a medic or wounded rig may author). */
@@ -39,6 +41,7 @@ export const RESCUE_CLIP_NAMES: readonly ClipName[] = [
   RESCUE_CLIPS.medicTreat,
   RESCUE_CLIPS.medicTreatFallback,
   RESCUE_CLIPS.medicCarry,
+  RESCUE_CLIPS.medicDrag,
 ];
 
 export interface RescuePoseInput {
@@ -68,7 +71,7 @@ export function rescueClipFor(input: RescuePoseInput, available: { has(name: Cli
       if (available.has(RESCUE_CLIPS.medicTreat)) return RESCUE_CLIPS.medicTreat;
       return available.has(RESCUE_CLIPS.medicTreatFallback) ? RESCUE_CLIPS.medicTreatFallback : null;
     }
-    // GH-3158: a drag draws the stretcher carry until its own clip lands, so the man aboard is never drawn nowhere.
+    if (input.medState === MED_DRAGGING && available.has(RESCUE_CLIPS.medicDrag)) return RESCUE_CLIPS.medicDrag;
     if (input.medState === MED_CARRYING || input.medState === MED_DELIVERING || input.medState === MED_DRAGGING) {
       return available.has(RESCUE_CLIPS.medicCarry) ? RESCUE_CLIPS.medicCarry : null;
     }
@@ -81,7 +84,8 @@ export function rescueClipFor(input: RescuePoseInput, available: { has(name: Cli
  * has him on its stretcher (the art spec's choice: one rig, no cross-entity
  * alignment). The same applies to a wounded man riding in a vehicle, which
  * draws nothing for a passenger it hides. Only a `wounded`-role unit is ever
- * hidden here, so no ordinary passenger's frame changes.
+ * hidden here, so no ordinary passenger's frame changes. One exception, the caller's: a man being pulled to the
+ * medics' hands (`haul.ts`, GH-3158).
  */
 export function woundedHiddenByCarry(isWounded: boolean, carriedBy: number): boolean {
   return isWounded && carriedBy >= 0;

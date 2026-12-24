@@ -32,14 +32,16 @@ describe('rescueClipFor', () => {
   it('a carrying or delivering medic plays carry, an idle or walking one nothing', () => {
     expect(rescueClipFor(medic(MED_CARRYING, true), has('carry'))).toBe('carry');
     expect(rescueClipFor(medic(MED_DELIVERING), has('carry'))).toBe('carry');
-    expect(rescueClipFor(medic(MED_DRAGGING), has('carry'))).toBe('carry'); // GH-3158: until the drag clip lands
+    expect(rescueClipFor(medic(MED_DRAGGING), has('carry'))).toBe('carry'); // no `drag` in the GLB
+    expect(rescueClipFor(medic(MED_DRAGGING), has('carry', 'drag'))).toBe('drag'); // GH-3158
+    expect(rescueClipFor(medic(MED_CARRYING), has('carry', 'drag'))).toBe('carry');
     expect(rescueClipFor(medic(MED_CARRYING), has('treat'))).toBeNull();
     expect(rescueClipFor(medic(MED_IDLE), has('carry', 'treat'))).toBeNull();
     expect(rescueClipFor(medic(MED_TO_WOUNDED, true), has('carry', 'treat'))).toBeNull();
   });
   it('every clip it can ask for is a canonical mesh clip name', () => {
     for (const n of RESCUE_CLIP_NAMES) expect(isMeshClipName(n)).toBe(true);
-    expect([...RESCUE_CLIP_NAMES].sort()).toEqual(['carry', 'crawl', 'down', 'idleWounded', 'kneel', 'treat']);
+    expect([...RESCUE_CLIP_NAMES].sort()).toEqual(['carry', 'crawl', 'down', 'drag', 'idleWounded', 'kneel', 'treat']);
   });
 });
 

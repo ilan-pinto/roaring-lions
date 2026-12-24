@@ -26,6 +26,7 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { describe, expect, it, vi } from 'vitest';
 import { RESCUE_CLIPS } from '../../packages/render/src/three/units/rescue-pose';
+import { HAUL_HANDS, HAUL_SHOULDERS } from '../../packages/render/src/three/units/haul';
 import { measureFootSkate, measureJointPoses, measureLowestVertex, WINDING_TEST_HOOK } from './mesh_gait';
 import { writeTrack } from './meshes/motion/edit';
 import { handPoint } from './meshes/motion/hold';
@@ -454,6 +455,20 @@ describe('inf_medic_squad: drag', () => {
     for (const f of measureFootSkate(FILE, DRAG, dragSpeedMs, 1)) {
       expect(f.samples, `${f.figure}: contact samples`).toBeGreaterThan(10);
       expect(f.skate, `${f.figure}: skate at ${dragSpeedMs.toFixed(3)} m/s`).toBeLessThan(0.1);
+    }
+  });
+
+  it('the renderer\'s pull lines end in the medics\' near hands and at the shoulders of a man lying in `idleWounded`', async () => {
+    const miss = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((c, k) => c - b[k]));
+    const PULLED = { med_a: HAUL_HANDS[0], med_b: HAUL_HANDS[1] } as const;
+    for (const f of frames(doc, 8)) for (const [p, side] of PULLS) expect(miss(PULLED[p], f.hand(p, side)), `${p}: hand`).toBeLessThan(0.06);
+    for (const id of ['wounded_kdf', 'wounded_sarim']) {
+      const d = await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/${id}.glb`)));
+      const rig = new Rig(d);
+      const w = rig.worlds(rig.sample(tracksOf(d.getRoot().listAnimations().find((x) => x.getName() === RESCUE_CLIPS.woundedIdle)!), 0));
+      expect(miss(HAUL_SHOULDERS[0], w(rig.node('w0_upperarm_L')).t), `${id}: left shoulder`).toBeLessThan(0.1);
+      expect(miss(HAUL_SHOULDERS[1], w(rig.node('w0_upperarm_R')).t), `${id}: right shoulder`).toBeLessThan(0.1);
+      expect(miss(HAUL_SHOULDERS[0], w(rig.node('w0_upperarm_R')).t), 'control: the other shoulder').toBeGreaterThan(0.1);
     }
   });
 
