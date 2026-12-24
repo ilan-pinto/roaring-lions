@@ -7,8 +7,10 @@ import { DESKTOP_TAB_BUDGETS, judge, judgeTab, memoryBudgetFor, type Reading, ty
  *  2026-10-08 (see docs/PERFORMANCE.md, "Memory"): every map is 48x48, so the
  *  separator is the mesh payload a mission's roster, structures and decor
  *  plan (`meshPlanFor`) -- 26.0 / 24.5 / 24.4 MiB of GLB on disk, the top
- *  three of 27 -- and among those, the most units and unit types. */
-export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_clearance', 'khan_rafid_3_clearance'];
+ *  three of 27 -- and among those, the most units and unit types. The fourth is the most any mission puts on the graphics card
+ *  once every unit type and every ruin has been seen, of all 49 read (GH-3173, 24 Dec 2026, docs/notes/gh3173-graphics-memory).
+ *  It is last, so the readings before it stay comparable with older walks. */
+export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_clearance', 'khan_rafid_3_clearance', 'beit_sahwan_3_clearance'];
 
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}

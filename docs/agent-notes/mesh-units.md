@@ -416,7 +416,10 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   METAL_METALLIC` 0, `patch_metal_glb.py --metallic-only`): painted metallic
   1.0, they drew near-black, because a vehicle material has no environment
   (`envMapIntensity = 0`) and a metal keeps no diffuse term. The exporter finds
-  the patch by its colour off every island now. **Resolved by PR #661 (15 Oct):** the Peten's kit
+  the patch by its colour off every island now. **Since GH-3173 the last touch before `encode:meshes` is `patch_metal_glb.py
+  --shrink-metallic <file>`** for a vehicle whose `metallic_roughness` is one value plus that patch (the D9, the Shachaf, the
+  ambulance, the two `spg_*`): a quarter of its size each way, the same two values, 20-25 MiB less on the graphics card. A re-export
+  brings the full size back, and `vehicle_flat_pictures.test.ts` says so. **Resolved by PR #661 (15 Oct):** the Peten's kit
   read weakly at zoom 1 (kit-toggle 255 -> 307 px of a ~800 px airframe after
   its camera-facing parts grew ~40% and its metal took a gunmetal texel, the
   "fourth rule"); options A+B (larger camera-facing parts inside the airframe's 0.28 scale,
