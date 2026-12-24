@@ -17,8 +17,8 @@ import { t } from '../i18n/t';
 
 const GROUNDS = ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats', 'rujm_sawda', 'wadi_tarfan_l', 'milh_flats_l', 'long_crest'];
 const FACTION_GROUNDS = ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'];
-// The one ground the commander probe has not read (GH-2003): shown, closed.
-const UNREAD = ['long_crest'];
+// The grounds the commander probe has not read: shown, closed. Empty since GH-2356 read The Long Crest (closed from GH-2003 until then).
+const UNREAD: string[] = [];
 
 const world = { name: 'The Sahar Basin' } as unknown as ParsedWorld;
 const tutorial = { id: 'beit_sahwan_0_tutorial', name: 'Tutorial', done: true };
