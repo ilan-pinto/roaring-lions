@@ -36,10 +36,34 @@ edge and a few points are pale, as before.
 - The breach team's shield is lighter.
 - GH-3119: the discs are gone, and the stones, tufts, soil patches and buildings are where they were. The open sand reads calmer and emptier.
 
+## Third version: light khaki, plain parts kept (`a710533ca`)
+
+Parts without a texture (the medics' rifles, packs and stretchers, the breach shield, the wounded man's vest) keep the old brightness; everything
+else is the light khaki of the second version. Sheets, three columns each: `GH-3111-three-z1.png`, `-z25.png`, `-close-z1.png`, `-close-z25.png`.
+
+| | Before | Light khaki | Plain parts kept |
+|---|---|---|---|
+| Medics' packs, mean colour, zoom 1 | 118, 126, 114 | 150, 152, 143 | 123, 127, 117 |
+| Medics' packs, mean colour, zoom 2.5 | 118, 126, 116 | 150, 153, 145 | 122, 126, 118 |
+| Glow of the shining rifle, 3 to 4 pixels away | 92 | 121 | 98 |
+| 5 to 7 pixels away | 87 | 113 | 93 |
+| 8 to 10 pixels away | 85 | 106 | 90 |
+| 11 to 14 pixels away | 83 | 100 | 89 |
+
+- **Packs:** back to today's grey, within 5 of 255.
+- **Glow:** about 80% of the extra light close to the rifle is gone, 65% at its outer edge. By eye it is as narrow as before. The rifle itself is
+  pure white in all three.
+- **Nothing else moved.** At zoom 2.5 only the rifles, packs, stretchers and the shield differ from the second version, plus the ground in the
+  glow. Cloth, boots and the Rifle Squad with its rifles are the same (one pixel in the whole squad differs by more than 6).
+- The rolled stretcher stays orange; it was yellow before. The shield is as dark as before but a little redder. The wounded man's vest is mid grey again.
+
+The pack rows are the mean of the light, colourless pixels that differ between versions two and three (36 at zoom 1, 218 at zoom 2.5; medics facing
+49152). The glow rows are the median brightness of the ground left of the rifle, on the strip between the two men (medics facing 16384, zoom 2.5).
+
 ## How they were taken
 
 Apple M3 Pro (`ANGLE Metal Renderer`), headless Chromium, old renderer, high quality, 1440x900 at pixel ratio 1, tick 200, music off. HUD, fog of war,
-selection and hover are off. Before and now have the same map, places, facing, camera and tick.
+selection and hover are off. All versions have the same map, places, facing, camera and tick.
 
 | | Before | Now | Map |
 |---|---|---|---|
