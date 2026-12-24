@@ -52,7 +52,16 @@ async function rigOf(id: string): Promise<Rig> {
   return new Rig(await io.read(`${MESHES}${id}.glb`));
 }
 
-/** The teams whose every clip keeps the carbine in the firing fist (the Mortar Team's crew clips hold the mortar). */
+/**
+ * When a man lets go of his rifle as he dies, by `clip/figure`, as the rest pass writes it on the scene (GH-2961). That the
+ * bytes do let go then, and not before, is `mesh_death_rest.test.ts`'s to hold; here the fist answers up to that moment.
+ */
+function letsGoAt(rig: Rig): Readonly<Record<string, number>> {
+  const rest = rig.doc.getRoot().listScenes()[0].getExtras().rl_rest as { letGoS?: Record<string, number> } | undefined;
+  return rest?.letGoS ?? {};
+}
+
+/** The teams whose every living clip keeps the carbine in the firing fist (the Mortar Team's crew clips hold the mortar). */
 const CARBINE_TEAMS = ['demo_squad', 'inf_squad', 'yahalom_squad'];
 
 /**
@@ -130,6 +139,7 @@ describe('GH-1573: a hold station per man', () => {
     for (const id of CARBINE_TEAMS) {
       const rig = await rigOf(id);
       const anims = rig.doc.getRoot().listAnimations();
+      const letGoS = letsGoAt(rig);
       expect(anims.length, id).toBeGreaterThan(8);
       for (const p of Object.keys(rlHands(rig)!.weapons)) {
         const W = rig.node(`${p}_weapon`), H = rig.node(`${p}_hand_L`);
@@ -137,7 +147,12 @@ describe('GH-1573: a hold station per man', () => {
         let worst = 0, keys = 0;
         for (const anim of anims) {
           const tr = tracksOf(anim);
+          const name = anim.getName();
+          // A corpse is the last frame of its fall: once he has let go in `fall`, the rifle in `wreck` lies on the ground.
+          const letGo = letGoS[`${name.replace(/^wreck/, 'fall')}/${p}`];
+          if (letGo !== undefined && name.startsWith('wreck')) continue;
           for (const t of keyTimes(tr, `${p}_hand_L`)) {
+            if (letGo !== undefined && t > letGo) continue;
             const w = rig.worlds(rig.sample(tr, t));
             worst = Math.max(worst, mm(compose(invert(compose(w(W), sculpted)), w(H))));
             keys++;

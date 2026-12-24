@@ -29,8 +29,9 @@ export interface Reading {
  *  on Metal, which is exactly the decoded encode's live index count; after the real-size fists the art file is 33,394
  *  and its decoded encode 33,021 (same count, read off assets/meshes with the draco decoder); round 3 (9 Nov): 33,110 and
  *  32,976; round 4: 33,085 and 32,962; round 5 (the weld-cleaned fists): 32,955 in the art file AND 32,955 live, read in
- *  the real Metal capture (`pnpm inf-kit:capture -- --gpu=metal`, ANGLE Metal, Apple M3 Pro, 9 Nov) -- Draco drops none now. */
-export const ENCODED_BASE_TRIS = 32955;
+ *  the real Metal capture (`pnpm inf-kit:capture -- --gpu=metal`, ANGLE Metal, Apple M3 Pro, 9 Nov) -- Draco drops none now.
+ *  GH-2961 (23 Dec): 32,787 in the art file and in its decoded encode, 168 faces of sleeve off the rifles; no new live capture. */
+export const ENCODED_BASE_TRIS = 32787;
 
 // 9 Nov 2026 (GH-746): the v7 kit, re-counted from the art file's bytes (20,405 triangles over three figures (no EUD since 10 Nov) at full kit; was 3,014).
 export const STATES: readonly State[] = [
