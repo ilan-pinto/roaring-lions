@@ -239,6 +239,7 @@ import {
   DRAG_RADIUS_TILES,
   DRAG_COVER_MIN,
   DRAG_HOLD_REACH_SQ,
+  DRAG_KNEEL_TICKS,
   DRAG_MAX_TICKS,
   DRAG_WALK_UP_TICKS,
   TEND_QUIET_TICKS,
@@ -11807,10 +11808,12 @@ export class Sim {
     this.facing[w] = this.facing[m];
     const x = t % this.width;
     const y = (t - x) / this.width;
-    this.medicGoTo(m, fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF));
+    // Where he will drag to. He does not set off until he has knelt (`medicDrag`); `medicTend` has already stopped him.
+    this.goalX[m] = fx.add(fx.fromInt(x), HALF);
+    this.goalY[m] = fx.add(fx.fromInt(y), HALF);
   }
 
-  /** GH-3158: one tick of a drag. It ends on arrival, on a pin (he lets go and treats there) or after DRAG_MAX_TICKS:
+  /** GH-3158: one tick of a drag. He first stands DRAG_KNEEL_TICKS where he took hold. It ends on arrival, on a pin (he lets go and treats there) or after DRAG_MAX_TICKS:
    *  the man is put down at the medic's feet and treated. A man no longer aboard (delivered on the way past an aid post
    *  or an evacuation point) ends the job. */
   private medicDrag(m: number, treatTicks: number): void {
@@ -11821,6 +11824,7 @@ export class Sim {
     }
     const t = this.medTimer[m] + 1;
     this.medTimer[m] = t;
+    if (t < DRAG_KNEEL_TICKS && this.pinned[m] === 0) return;
     // At the tile's centre, the point `tileWatched` judged: its near edge can still be in a weapon's reach. `stepMovement`
     // puts him exactly on the goal when he arrives.
     const arrived = this.posX[m] === this.goalX[m] && this.posY[m] === this.goalY[m];

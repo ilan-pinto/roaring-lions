@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
+import { DRAG_KNEEL_TICKS, DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
 
 // GH-3158: a medic pulls a fallen man out of the fire before treating him. Every type is test-only.
 // Nobody on side 0 has any sight, so what side 0 has identified is exactly what `known` writes.
@@ -184,6 +184,39 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect(h.gap).toBeGreaterThan(1.5);
   });
 
+  it('kneels 8 ticks at the man`s shoulders before he drags, and the man does not bleed', () => {
+    const s = scene();
+    takeHold(s);
+    const at = [s.sim.state.posX[s.medic], s.sim.state.posY[s.medic]];
+    const bleed = s.sim.state.bleedTicks[s.man];
+    expect(aboard(s.sim, s.man)).toBe(s.medic);
+    for (let k = 1; k < DRAG_KNEEL_TICKS; k++) {
+      expect(s.run(1)[0]).toBe(MED_DRAGGING);
+      expect([s.sim.state.posX[s.medic], s.sim.state.posY[s.medic]]).toEqual(at);
+    }
+    s.run(1);
+    expect([s.sim.state.posX[s.medic], s.sim.state.posY[s.medic]]).not.toEqual(at);
+    expect(s.sim.state.bleedTicks[s.man]).toBe(bleed);
+    expect(DRAG_KNEEL_TICKS).toBe(8);
+  });
+
+  it('a pin or an order ends the kneel at once', () => {
+    const p = scene();
+    takeHold(p);
+    p.sim.state.suppression[p.medic] = fx.fromInt(100);
+    p.run(2); // the pin flag is written at the end of a tick
+    expect([p.sim.state.medState[p.medic], aboard(p.sim, p.man)]).toEqual([MED_TREATING, -1]);
+
+    const o = scene();
+    takeHold(o);
+    o.sim.queueCommand({ kind: 'move', ids: [o.medic], x: fx.from(2.5), y: fx.from(5.5) });
+    const x = o.sim.state.posX[o.medic];
+    o.run(1);
+    expect(o.sim.state.medState[o.medic]).not.toBe(MED_DRAGGING);
+    expect(o.sim.state.posX[o.medic]).toBeLessThan(x);
+    expect(aboard(o.sim, o.man)).toBe(o.medic);
+  });
+
   it('ends at the tile`s centre, out of reach, even when he comes from the enemy`s side', () => {
     // From (10.5, 5.5) he crosses into (8, 4) 7.5 tiles from the gun; the centre he was sent to is 8.06.
     const s = scene({ medicAt: [10.5, 5.5] });
@@ -234,6 +267,8 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     const t = scene();
     let k = 0;
     while (t.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    t.run(DRAG_KNEEL_TICKS + 2); // up and walking
+    expect(t.sim.state.moving[t.medic]).toBe(1);
     t.sim.state.suppression[t.medic] = fx.fromInt(100);
     const after = t.run(3);
     expect(after[after.length - 1]).toBe(MED_TREATING);
