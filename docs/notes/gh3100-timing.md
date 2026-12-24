@@ -18,6 +18,7 @@ Measured 24 Dec 2026, 10:04 to 10:19, for the change that keeps the terrain chun
 - MacBook Pro, M3 Pro, macOS 27.3; headless Chromium with ANGLE on Metal; 1280 x 720, device scale 1, `high` preset, the WebGL renderer, music off.
 - The live loop, not a frozen one. Each number is the main thread's busy time in one frame, read from a CPU profile sampled every 0.25 ms. It is not GPU time.
 - Three runs per cell, the versions in turns, load average 2 to 5. One run of A overlapped another session's browser; it was repeated and the first one dropped.
+- The first round and one dev run of the second (10:05 to 10:11) shared the CPU with another session's art audits and short Blender runs. The third round had the Mac to itself and gives the same picture: with one house, the first collapse of the run is 88 / 79 / 86 ms on dev, 53 / 47 / 48 on A and 49 / 53 / 52 on B in rounds 1 / 2 / 3.
 - The first four houses fall by script (`debugDestroyStructure`). After them three wall sections fall in the fight itself, at ticks 132, 160 and 197.
 
 ## The collapse frame and the three after it
