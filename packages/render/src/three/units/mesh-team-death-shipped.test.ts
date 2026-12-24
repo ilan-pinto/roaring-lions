@@ -208,6 +208,8 @@ describe('which death path each shipped rig takes', () => {
     // GH-2955 (22 Dec 2026): the Anti-Tank Team is the Rifle Squad's saved man on the same captures (`fall` ships since
     // that build; `fallAlt` since 23 Dec, the carried case). This line was missing, and the case red, until 23 Dec.
     at_team: 'falling',
+    // GH-2803: the Observer Team performs sarim_rifles' falls (`motion/borrowed-falls.ts`).
+    observer_team: 'falling',
   };
 
   it.each(shippedTeams())('%s', async (team) => {
