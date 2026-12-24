@@ -1,0 +1,373 @@
+"""The wounded, textured (GH-2998): a Rifle Squad man, lying on his front, on the wounded's own rig.
+
+Geometry and bake come from one figure of a shipped textured team; the armature names, the four clips and the
+ground seating stay `wounded.py`'s. The figure is posed here by plain linear-blend skinning from its own weights
+(so no Blender bone orientation is trusted), baked, and re-bound to 13 bones: hand folds into forearm, foot into
+shin, hip into pelvis. The weapon and the upgrade kit are left behind. 0 credits, no Meshy.
+
+usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- wounded_kdf --out <path.glb> [--tex 1024]
+No mathutils.noise anywhere (Blender 5.2 reseeds it per process).
+"""
+import math
+import os
+import sys
+
+import bpy
+from mathutils import Matrix, Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+
+import rig  # noqa: E402
+import wounded  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+#: team id -> (source team GLB under art/meshes, figure prefix in it)
+SOURCES = {"wounded_kdf": ("inf_squad", "f1")}
+
+#: Source joint -> wounded bone. `weapon` has no entry: nothing weighted to it is taken.
+FOLD = {
+    "root": "pelvis", "death_root": "pelvis", "pelvis": "pelvis", "hip_L": "pelvis", "hip_R": "pelvis",
+    "spine": "spine", "neck": "neck", "head": "head",
+    **{f"upperarm_{s}": f"upperarm_{s}" for s in "LR"},
+    **{f"forearm_{s}": f"forearm_{s}" for s in "LR"},
+    **{f"hand_{s}": f"forearm_{s}" for s in "LR"},
+    **{f"thigh_{s}": f"thigh_{s}" for s in "LR"},
+    **{f"shin_{s}": f"shin_{s}" for s in "LR"},
+    **{f"foot_{s}": f"shin_{s}" for s in "LR"},
+}
+
+SHOULDER_PRONE_X = 0.52   # where the casualty rig has its shoulders (wounded.SHOULDER_X)
+SPINE_PRONE_Z = 0.11      # height of the spine joint off the ground before seating
+HEAD_TURN = math.radians(70.0)   # face to the side: a cheek on the ground, not a nose in it
+FOOT_POINT = math.radians(75.0)  # toes pointed back along the ground
+HAND_TAIL = 0.05          # the forearm bone ends this far past the wrist, mid-fist
+#: His weight flattens the chest rig: depth in front of the spine past `SQUASH_FROM` m is kept at this share.
+SQUASH_FROM, SQUASH_KEEP = 0.09, 0.2
+#: A face with an edge this many times its rest length (and longer than `STRETCH_MIN` m) tore across the armpit.
+STRETCH_RATIO, STRETCH_MIN = 2.2, 0.06
+LEG_Z = 0.09              # knee and ankle joints off the ground before seating
+
+
+def _rot_about(pivot, quat):
+    return Matrix.Translation(pivot) @ quat.to_matrix().to_4x4() @ Matrix.Translation(-pivot)
+
+
+def _aim(pivot, now, want):
+    return _rot_about(pivot, (now - pivot).rotation_difference(want - pivot))
+
+
+def _load_source(team, prefix):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(REPO, "art", "meshes", f"{team}.glb"))
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    joints = {b.name[len(prefix) + 1:]: arm.matrix_world @ b.head_local
+              for b in arm.data.bones if b.name.startswith(prefix + "_")}
+    meshes = []
+    for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
+        name = ob.name.split(".")[0]
+        if name.startswith("kit_") or name == "weapon" or not ob.vertex_groups:
+            continue
+        meshes.append((name, ob))
+    return arm, joints, meshes
+
+
+def _solve(joints):
+    """Joint -> matrix taking the standing rest pose to the prone rest pose, and the posed joint positions."""
+    shoulder_z = 0.5 * (joints["upperarm_L"].z + joints["upperarm_R"].z)
+    # standing (x forward, z up) -> prone (head toward +x, face down)
+    lay = Matrix.Rotation(math.radians(90.0), 4, "Y")
+    at = lay @ joints["spine"]
+    move = Matrix.Translation((SHOULDER_PRONE_X - (lay @ Vector((0, 0, shoulder_z))).x, -at.y, SPINE_PRONE_Z - at.z))
+    prone = move @ lay
+    back = prone.inverted()
+
+    M = {k: Matrix.Identity(4) for k in ("root", "death_root", "pelvis", "spine", "hip_L", "hip_R")}
+    turn = _rot_about(joints["neck"], Matrix.Rotation(-HEAD_TURN, 4, "Z").to_quaternion())
+    M["neck"] = _rot_about(joints["neck"], Matrix.Rotation(-HEAD_TURN * 0.4, 4, "Z").to_quaternion())
+    M["head"] = turn
+
+    posed = {}
+    for side, sgn in (("L", -1.0), ("R", 1.0)):
+        sh, el, wr = (joints[f"{n}_{side}"] for n in ("upperarm", "forearm", "hand"))
+        l1 = (el - sh).length
+        l2 = (wr - el).length + HAND_TAIL
+        psh = prone @ sh
+        # elbow out and back, hand forward beside the head
+        dir1 = Vector((-0.22, sgn * 0.13, 0.0)).normalized()
+        e = psh + dir1 * math.sqrt(max(l1 * l1 - (psh.z - 0.06) ** 2, 1e-4))
+        e.z = 0.06
+        e = psh + (e - psh).normalized() * l1
+        dir2 = Vector((0.38, -sgn * 0.056, 0.0)).normalized()
+        t = e + dir2 * math.sqrt(max(l2 * l2 - (e.z - 0.045) ** 2, 1e-4))
+        t.z = 0.045
+        t = e + (t - e).normalized() * l2
+        up = _aim(sh, el, back @ e)
+        now_el = up @ el
+        now_tail = up @ (wr + (wr - el).normalized() * HAND_TAIL)
+        fore = _aim(now_el, now_tail, back @ t) @ up
+        M[f"upperarm_{side}"] = up
+        M[f"forearm_{side}"] = M[f"hand_{side}"] = fore
+        posed[f"elbow_{side}"], posed[f"tail_{side}"] = prone @ now_el, t
+
+        hip, knee, ankle = (joints[f"{n}_{side}"] for n in ("thigh", "shin", "foot"))
+        ky, ay = (0.115, 0.165) if side == "R" else (0.100, 0.115)
+        low = (back @ Vector((0.0, 0.0, LEG_Z))).x     # standing x that lands at height LEG_Z once prone
+        want_knee = Vector((low, hip.y - sgn * (ky - 0.10), knee.z))
+        thigh = _aim(hip, knee, want_knee)
+        now_knee = thigh @ knee
+        want_ankle = Vector((low, hip.y - sgn * (ay - 0.10), ankle.z))
+        shin = _aim(now_knee, thigh @ ankle, want_ankle) @ thigh
+        now_ankle = shin @ ankle
+        foot = _rot_about(now_ankle, Matrix.Rotation(FOOT_POINT, 4, "Y").to_quaternion()) @ shin
+        M[f"thigh_{side}"], M[f"shin_{side}"], M[f"foot_{side}"] = thigh, shin, foot
+        posed[f"knee_{side}"], posed[f"ankle_{side}"] = prone @ now_knee, prone @ now_ankle
+
+    M = {k: prone @ m for k, m in M.items()}
+    for k in ("pelvis", "spine", "neck", "head"):
+        posed[k] = M[k] @ joints[k]
+    for side in "LR":
+        posed[f"shoulder_{side}"] = M[f"upperarm_{side}"] @ joints[f"upperarm_{side}"]
+        posed[f"hip_{side}"] = M[f"thigh_{side}"] @ joints[f"thigh_{side}"]
+    return M, posed
+
+
+def _squash(ob, prefix, spine_x):
+    """Flatten what stands proud of his chest, in the standing rest pose (x forward), before he is laid on it."""
+    names = [g.name for g in ob.vertex_groups]
+    world, back = ob.matrix_world, ob.matrix_world.inverted()
+    torso = {f"{prefix}_{b}" for b in ("pelvis", "spine", "neck", "hip_L", "hip_R")}
+    for v in ob.data.vertices:
+        if sum(g.weight for g in v.groups if names[g.group] in torso) < 0.5:
+            continue
+        p = world @ v.co
+        d = p.x - spine_x
+        if d > SQUASH_FROM:
+            p.x = spine_x + SQUASH_FROM + (d - SQUASH_FROM) * SQUASH_KEEP
+            v.co = back @ p
+
+
+def _bake(ob, prefix, M):
+    """Pose `ob`'s vertices and normals; return each vertex's {wounded bone: weight} and its hand weight."""
+    me = ob.data
+    world = ob.matrix_world.copy()
+    names = [g.name for g in ob.vertex_groups]
+    normals = [Vector(c.vector) for c in me.corner_normals]
+    keep, rots, weights, hand = [], [], [], []
+    rest = [world @ v.co for v in me.vertices]
+    for v in me.vertices:
+        blend = Matrix(((0,) * 4,) * 4)
+        total, mine, w_hand = 0.0, {}, 0.0
+        for g in v.groups:
+            joint = names[g.group]
+            if not joint.startswith(prefix + "_") or g.weight <= 0.0:
+                continue
+            joint = joint[len(prefix) + 1:]
+            if joint not in FOLD:
+                continue
+            blend += M[joint] * g.weight
+            total += g.weight
+            mine[FOLD[joint]] = mine.get(FOLD[joint], 0.0) + g.weight
+            if joint.startswith("hand_"):
+                w_hand += g.weight
+        keep.append(total > 0.0)
+        if total > 0.0:
+            blend = blend * (1.0 / total)
+            v.co = blend @ (world @ v.co)
+            mine = {k: w / total for k, w in mine.items()}
+            rots.append(blend.to_3x3())
+        else:
+            rots.append(Matrix.Identity(3))
+        weights.append(mine)
+        hand.append(w_hand)
+    posed_normals = [(rots[me.loops[i].vertex_index] @ (world.to_3x3() @ n)).normalized() for i, n in enumerate(normals)]
+    ob.parent = None
+    ob.matrix_world = Matrix.Identity(4)
+    ob.modifiers.clear()
+    ob.vertex_groups.clear()
+    me.normals_split_custom_set(posed_normals)
+    torn = []
+    for poly in me.polygons:
+        vs = list(poly.vertices)
+        for a, b in zip(vs, vs[1:] + vs[:1]):
+            now = (me.vertices[a].co - me.vertices[b].co).length
+            if now > STRETCH_MIN and now > STRETCH_RATIO * (rest[a] - rest[b]).length:
+                torn.append(poly.index)
+                break
+    for i in torn:
+        for v in me.polygons[i].vertices:
+            keep[v] = False
+    print(f"[wounded] {ob.name}: {len(torn)} faces torn by the pose, cut")
+    return keep, weights, hand
+
+
+def _glove_uv(ob, hand):
+    """The UV whose texel is nearest the median colour of the source hands: one flat glove colour from the bake."""
+    me = ob.data
+    img = next(n.image for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE")
+    w, h = img.size
+    px = img.pixels[:]
+    uvs = me.uv_layers.active.data
+    samples = []
+    for poly in me.polygons:
+        if not all(hand[v] > 0.5 for v in poly.vertices):
+            continue
+        u = sum((uvs[i].uv for i in poly.loop_indices), Vector((0.0, 0.0))) / poly.loop_total
+        k = 4 * (min(h - 1, int((u.y % 1.0) * h)) * w + min(w - 1, int((u.x % 1.0) * w)))
+        samples.append((tuple(px[k:k + 3]), u.copy()))
+    mid = [sorted(c[i] for c, _u in samples)[len(samples) // 2] for i in range(3)]
+    return min(samples, key=lambda s: sum((s[0][i] - mid[i]) ** 2 for i in range(3)))[1]
+
+
+def _glove(wrist, along, uv, material, uv_name):
+    """A closed glove, mitten and thumb, past the wrist along the forearm: low-poly, flat, on the bake."""
+    import bmesh
+    axis = along.normalized()
+    side = axis.cross(Vector((0.0, 0.0, 1.0))).normalized()
+    up = side.cross(axis).normalized()
+    basis = Matrix((axis, side, up)).transposed()
+    bm = bmesh.new()
+    for centre, size in (((0.035, 0.0, 0.0), (0.062, 0.044, 0.027)), ((0.02, 0.038, -0.004), (0.032, 0.017, 0.016))):
+        made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
+        for v in made:
+            v.co = wrist + basis @ Vector([centre[i] + v.co[i] * size[i] for i in range(3)])
+    layer = bm.loops.layers.uv.new(uv_name)
+    for f in bm.faces:
+        f.smooth = False
+        for loop in f.loops:
+            loop[layer].uv = uv
+    me = bpy.data.meshes.new("glove")
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(material)
+    ob = bpy.data.objects.new("glove", me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def _cut(ob, keep_vertex):
+    """Delete every vertex `keep_vertex` says no to (custom normals and UVs go with the rest)."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for i, v in enumerate(bm.verts) if not keep_vertex[i]], context="VERTS")
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def _bind(ob, arm_obj, weights):
+    for bone in sorted({k for w in weights for k in w}):
+        group = ob.vertex_groups.new(name=f"{wounded.PREFIX}_{bone}")
+        for i, w in enumerate(weights):
+            if bone in w:
+                group.add([i], w[bone], "REPLACE")
+    mod = ob.modifiers.new("Armature", "ARMATURE")
+    mod.object = arm_obj
+    ob.parent = arm_obj
+
+
+def _bone_table(posed, crown_x):
+    p = wounded.PREFIX
+    v = lambda k: tuple(posed[k])
+    t = [
+        (f"{p}_root", None, (0.0, 0.0, 0.0), (0.0, 0.0, 0.15)),
+        (f"{p}_pelvis", f"{p}_root", v("pelvis"), v("spine")),
+        (f"{p}_spine", f"{p}_pelvis", v("spine"), v("neck")),
+        (f"{p}_neck", f"{p}_spine", v("neck"), v("head")),
+        (f"{p}_head", f"{p}_neck", v("head"), (crown_x, posed["head"].y, posed["head"].z)),
+    ]
+    for s in "LR":
+        t += [
+            (f"{p}_upperarm_{s}", f"{p}_spine", v(f"shoulder_{s}"), v(f"elbow_{s}")),
+            (f"{p}_forearm_{s}", f"{p}_upperarm_{s}", v(f"elbow_{s}"), v(f"tail_{s}")),
+            (f"{p}_thigh_{s}", f"{p}_pelvis", v(f"hip_{s}"), v(f"knee_{s}")),
+            (f"{p}_shin_{s}", f"{p}_thigh_{s}", v(f"knee_{s}"), v(f"ankle_{s}")),
+        ]
+    return t
+
+
+def build(team_id, out_path, tex):
+    source, prefix = SOURCES[team_id]
+    arm, joints, meshes = _load_source(source, prefix)
+    M, posed = _solve(joints)
+    baked = []
+    for role, ob in meshes:
+        _squash(ob, prefix, joints["spine"].x)
+        baked.append((role, ob, _bake(ob, prefix, M)))
+    bpy.data.objects.remove(arm, do_unlink=True)
+    for action in list(bpy.data.actions):
+        bpy.data.actions.remove(action)
+
+    # The arm constants `wounded.py`'s IK reads: the posed figure's own, not the kit's.
+    mean = lambda a, b: 0.5 * (a + b)
+    wounded.SHOULDER_X = mean(posed["shoulder_L"].x, posed["shoulder_R"].x)
+    wounded.SHOULDER_Y = mean(-posed["shoulder_L"].y, posed["shoulder_R"].y)
+    wounded.ELBOW_X = mean(posed["elbow_L"].x, posed["elbow_R"].x)
+    wounded.ELBOW_Y = mean(-posed["elbow_L"].y, posed["elbow_R"].y)
+    wounded.WRIST_X = mean(posed["tail_L"].x, posed["tail_R"].x) - 0.05
+    wounded.WRIST_Y = mean(-posed["tail_L"].y, posed["tail_R"].y)
+
+    crown_x = max(v.co.x for _r, ob, _b in baked for v in ob.data.vertices)
+    arm_obj = rig.build_armature(_bone_table(posed, crown_x))
+
+    # One mesh per role, this figure's vertices only. The source fists are torn where the carbine was fused into
+    # them, so they are dropped and two clean gloves take their place, as `skin_shadow`, the role the crawl is
+    # measured on (`tools/src/mesh_wounded.test.ts`).
+    final, gloves = [], None
+    for role, ob, (keep, weights, hand) in baked:
+        if sum(h > 0.5 for h in hand) > 100:
+            uv, material, uv_name = _glove_uv(ob, hand), ob.data.materials[0], ob.data.uv_layers.active.name
+            gloves = []
+            for side in "LR":
+                wrist = posed[f"tail_{side}"] - (posed[f"tail_{side}"] - posed[f"elbow_{side}"]).normalized() * HAND_TAIL
+                glove = _glove(wrist, posed[f"tail_{side}"] - posed[f"elbow_{side}"], uv, material, uv_name)
+                gloves.append((glove, [{f"forearm_{side}": 1.0}] * len(glove.data.vertices)))
+        mask = [k and h <= 0.5 for k, h in zip(keep, hand)]
+        _cut(ob, mask)
+        final.append((role, ob, [w for w, m in zip(weights, mask) if m]))
+    assert gloves, "no source hands found to take the glove colour from"
+    bpy.ops.object.select_all(action="DESELECT")
+    for glove, _w in gloves:
+        glove.select_set(True)
+    bpy.context.view_layer.objects.active = gloves[0][0]
+    bpy.ops.object.join()
+    final.append(("skin_shadow", gloves[0][0], gloves[0][1] + gloves[1][1]))
+    for o in [o for o in bpy.data.objects if o.type != "ARMATURE" and o not in [f[1] for f in final]]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    for role, ob, weights in final:
+        ob.name = ob.data.name = role
+        ob["rl_role"] = role
+        _bind(ob, arm_obj, weights)
+
+    for img in bpy.data.images:
+        if img.size[0] > tex:
+            h = max(1, round(img.size[1] * tex / img.size[0]))
+            img.scale(tex, h)
+            img.pack()
+        if img.size[0]:
+            print(f"[{team_id}] image {img.name}: {img.size[0]}x{img.size[1]}, "
+                  f"{img.size[0] * img.size[1] * 4 * 4 / 3 / 1048576:.2f} MiB logical")
+
+    wounded.build_clips(arm_obj, team_id)
+    wounded.crawl_probe(arm_obj, team_id)
+    wounded.set_extras(team_id)
+    rig.export_glb(arm_obj, out_path, materials=True, jpeg_quality=85)
+    tris = {role: sum(len(p.vertices) - 2 for p in ob.data.polygons) for role, ob, _w in final}
+    print(f"[{team_id}] triangles {tris} total {sum(tris.values())}; bones {len(arm_obj.data.bones)}")
+    print(f"[{team_id}] wrote {out_path} ({os.path.getsize(out_path)} bytes)")
+    print(f"[{team_id}] posed joints " + ", ".join(f"{k} ({v.x:+.2f},{v.y:+.2f},{v.z:+.2f})" for k, v in posed.items()))
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:]
+    team_id = argv[0]
+    out = argv[argv.index("--out") + 1]   # no default: this never writes art/meshes unasked
+    tex = int(argv[argv.index("--tex") + 1]) if "--tex" in argv else 1024
+    build(team_id, out, tex)
+
+
+if __name__ == "__main__":
+    main()
