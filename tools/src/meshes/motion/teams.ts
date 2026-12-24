@@ -214,9 +214,12 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   charge_squad: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 1.9 },
   // brc_point's ballistic shield is worn on his spine and hangs to 30 mm off
   // the ground; the run drove it 148 mm in, so he lifts it to run (ground-debt).
+  // GH-3141: boots crossed on the march (29 mm) and a helmet and forearm touched pinned (11 mm). Each man gives 42 mm,
+  // in every clip; zero from 28 mm.
   breach_team: {
     figures: [{ prefix: 'brc_point', recoil: 'rifle', lift: { role: 'metal', bone: 'shield' } }, { prefix: 'brc_cover', recoil: 'rifle' }],
     hold: false, kneel: false, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.95,
+    places: { brc_point: [0.03, 0.03], brc_cover: [-0.03, -0.03] },
   },
   recoilless_team: { figures: [{ prefix: 'rcl_fire', recoil: 'launcher' }], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.85 },
   // spike-walk (6 Oct): the spotter stands and walks, and the team kneels on

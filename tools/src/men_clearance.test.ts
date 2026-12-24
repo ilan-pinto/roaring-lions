@@ -11,7 +11,8 @@
 // - with `recon_zikit` dropped from `TEAMS`, the reads-every-team row is red;
 // - with `places` naming a figure the file has not got, the motion pass throws;
 // - the Sniper Team's rows (GH-3141): all nine red on the file it opened with; `down`, `wreck` and the one-spot row red
-//   with its places applied and no `corpseAtRest`.
+//   with its places applied and no `corpseAtRest`;
+// - the Breach Team's `move`, `moveFire`, `pinned` and one-spot rows are red on the file it opened with.
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -36,8 +37,6 @@ const NOT_A_TEAM = new Set(['ugv_recon_dog']);
  * accepted as right; each waits for its own fix.
  */
 const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [number, number]>>> = {
-  // Contact: helmets and a forearm, at most 11 mm.
-  breach_team: { 'brc_cover in brc_point': [2, 5], 'brc_point in brc_cover': [2, 11] },
   // Men through each other, a carbine through a man, and men and carbines in the tube. The gunner's hands on his collar
   // and crank are counted here too: this team names no gunner in `CREW_FIRE`, so nothing is taken as a grip.
   mortar_team: {
@@ -180,5 +179,40 @@ describe('sniper_team: the two prone men lie clear, each on one spot, alive or d
         `${clip} snp_b_death_root -0.290 -0.360`,
       ])
     );
+  });
+});
+
+/** The Breach Team (GH-3141): their boots crossed on the march (29 mm) and a helmet and forearm touched pinned (11 mm). */
+describe('breach_team: the two stand clear in every clip, and nobody slides to get there (GH-3141)', () => {
+  const file = `${MESHES}breach_team.glb`;
+  const MEN = ['brc_cover', 'brc_point'];
+
+  it.each(['idle', 'fire', 'pinned', 'move', 'moveFire', 'down', 'wreck'])(
+    '%s: neither man is inside the other',
+    (clip) => {
+      const r = measureMenClash(file, clip);
+      expect(r.men).toEqual(MEN);
+      expect(r.samples).toBeGreaterThan(200);
+      expect(r.clashes.map((c) => `${c.part} in ${c.inside} ${c.count}, ${Math.round(c.depthM * 1000)} mm`)).toEqual([]);
+    },
+    600_000
+  );
+
+  it('puts each living man on the same spot at rest, firing and pinned', () => {
+    const glb = readGlb(file);
+    const nodes = glb.json.nodes ?? [];
+    const spots: string[] = [];
+    for (const clip of ['idle', 'fire', 'pinned']) {
+      const { tracks } = readClip(glb, clip);
+      for (const man of MEN) {
+        const i = nodes.findIndex((n) => n.name === `${man}_root`);
+        const at = tracks.get(`${i}:translation`)?.values ?? nodes[i]?.translation ?? [0, 0, 0];
+        for (let k = 0; k < at.length; k += 3) {
+          const spot = `${clip} ${man} ${(at[k] ?? 0).toFixed(3)} ${(at[k + 2] ?? 0).toFixed(3)}`;
+          if (!spots.includes(spot)) spots.push(spot);
+        }
+      }
+    }
+    expect(spots).toEqual(['idle', 'fire', 'pinned'].flatMap((clip) => [`${clip} brc_cover -0.330 -0.270`, `${clip} brc_point 0.350 0.210`]));
   });
 });
