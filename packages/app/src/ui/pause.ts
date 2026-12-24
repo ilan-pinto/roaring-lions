@@ -71,6 +71,7 @@ import { feedbackForm, type FeedbackForm, type FeedbackFormDeps } from './feedba
 import { focusTrap } from './focus-trap';
 import { objectivesPanel, type ObjectiveRow } from './objectives';
 import { panel } from './panel';
+import { communityLink } from './community-link';
 import { importWithRetry } from '../shell/chunk';
 import type { SettingsDeps } from './settings-panel';
 
@@ -142,6 +143,8 @@ export interface PauseDeps {
    *  Report, whose text is already in the draft). Ignored when there is no
    *  Feedback tab. Absent, the menu opens exactly as it always has. */
   openOn?: 'feedback';
+  /** The community invite, for a test (GH-2720). Absent, the shipped `COMMUNITY_URL`; empty, no link. */
+  communityUrl?: string;
 }
 
 type Tab = 'objectives' | 'settings' | 'feedback';
@@ -317,6 +320,10 @@ export function pauseMenu(host: HTMLElement, deps: PauseDeps): { close: Disposer
   saveMsg.setAttribute('role', 'status');
   saveMsg.setAttribute('aria-live', 'polite');
   if (saveBtn) p.body.appendChild(saveMsg);
+
+  // The community invite (GH-2720): drawn only once the lead has supplied one, so with none there is no link and no gap.
+  const community = communityLink(deps.communityUrl);
+  if (community !== null) p.body.appendChild(community);
 
   const foot = document.createElement('p');
   foot.className = 'rl-settings__hint';

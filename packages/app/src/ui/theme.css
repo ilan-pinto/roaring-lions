@@ -2067,6 +2067,14 @@ fieldset.rl-report-dialog__reasons {
   max-height: 88vh;
   overflow: auto;
 }
+/* The community invite (GH-2720, ui/community-link.ts) under the feedback dialog's form and the pause menu's actions. Not
+   drawn at all while the invite is empty, so it reserves no space. */
+.rl-community-link {
+  display: inline-block;
+  margin-top: var(--s3);
+  color: var(--ink);
+  font-size: var(--t-s);
+}
 
 /* The menu's "What's new" panel (GH-1622, ui/whats-new.ts): a .rl-confirm-family modal. The notes scroll inside the
    panel; the Close row stays under them. Headings wear the label register, the lines the body's. */
