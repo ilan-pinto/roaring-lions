@@ -3365,7 +3365,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     : undefined;
   // GH-1075 A2 (§0.10, Task 2.12): a campaign mission asks the server for its start nonce while the briefing is read, and keeps
   // the answer for this mission's lifetime; the victory sends it back (`VictoryRecord.start`). Not awaited: a slow or lost
-  // answer is asked for again (GH-3131), and only a start that will not be sent again makes the briefing say that no coins come.
+  // answer is asked for again (GH-3131), and the briefing says that no coins come only for one refused for good, or for a signed-out player.
   const noteOfflineCoins = (): void => {
     if (stage.querySelector('.rl-loading__offline-coins') !== null) return;
     const box = stage.querySelector('.rl-loading__box');
@@ -3393,6 +3393,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     },
     now: () => performance.now(),
     ready: () => !isAccountStore(ledgerStore) || !ledgerStore.sync.ops().some(carriesCampaign),
+    signedOut: () => ['signedOut', 'foreign'].includes(syncHandle?.status() ?? ''),
     floorMs: floorMsOf(mission?.id),
   });
   onDispose(() => startHandle.dispose());
@@ -3464,7 +3465,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
   // GH-1393: a resumed mission was briefed and deployed before it was saved: the screen stays up as the loading screen and answers itself.
   if (resumed !== null) loading.deployNow();
-  if (startHandle.failed) noteOfflineCoins(); // an answer that failed before the briefing was up
+  if (startHandle.failed) noteOfflineCoins(); // known before the briefing was up
   // The one teardown that cannot wait for this function to return.
   //
   // `loading.done()` parks on the player's click for as long as they care to

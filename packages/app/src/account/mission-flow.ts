@@ -23,7 +23,7 @@ export interface StartSettle {
   holdMs: number;
 }
 
-/** What the victory handler reads: `start` is the answered start's id; `failed` is the briefing's offline note. */
+/** What the victory handler reads: `start` is the answered start's id; `failed` is whether the briefing's offline note is due. */
 export interface MissionStartHandle {
   readonly start: string | null;
   readonly failed: boolean;
@@ -42,12 +42,13 @@ export interface MissionStartOptions {
   signedIn?: boolean;
   /** Null for a guest (no account session), or a signed-in device whose client failed to load: nothing is asked. */
   client: Pick<AccountClient, 'missionStart'> | null;
-  /** The start will not be answered and is not sent again (a refusal that is no "try later"): the briefing says coins are not promised. */
+  /** The briefing says coins are not promised: the start is refused for good, or the device turns out to be signed out (a 401). */
   onFailed: () => void;
   /**
    * GH-3131: the start's id, made here so the same start can be sent again. With it, a start that could not be taken just
-   * then (no connection, the per-minute limit, 502/503/504, a refusal for the day) is no failure: it is asked again during
-   * the mission, and what is still unanswered at the win is queued ahead of it. Without it the start is asked once, as before.
+   * then (no connection, a 401, a 429, any 5xx) is no failure: what is still unanswered at the win is queued ahead of it, and
+   * until then it is asked again during the mission, unless it was refused for the day, the device is signed out, or the
+   * server has answered 500 five times. Without it the start is asked once, as before.
    */
   newId?: () => string;
   /** Run `fn` after `ms`; the returned function cancels it. Without it nothing is asked again during the mission. */
@@ -59,6 +60,8 @@ export interface MissionStartOptions {
    * and the server decides what a start pays by when it takes it. The start then waits its turn, as after a "try later".
    */
   ready?: () => boolean;
+  /** The queue already knows it cannot send for this player (signed out, or another member is signed in). Read while the start waits its turn. */
+  signedOut?: () => boolean;
   /** The mission's least time, in ms (`minWinSeconds`); undefined for a mission with none, whose win is never held. */
   floorMs?: number;
 }
@@ -74,8 +77,10 @@ export const START_AGAIN_FIRST_MS = 2000;
 export const START_AGAIN_MAX_MS = 60_000;
 /** Answers that leave the start open: no connection, a lapsed session (the queue asks who is signed in), 429, and any fault of the server's own. */
 const isOpen = (status: number): boolean => status === 0 || status === 401 || status === 429 || status >= 500;
-/** Not worth asking again during the mission: refused for the day (`isDayLimit`, whose module loads later than this one), and a 401 or 500, which asking again does not mend. */
-const restsNow = (r: { status: number; retryAfter?: number }): boolean => r.status === 401 || r.status === 500 || (r.status === 429 && r.retryAfter !== undefined);
+/** Not worth asking again during the mission: a signed-out device, and a refusal for the day (`isDayLimit`, whose module loads later than this one). */
+const restsNow = (r: { status: number; retryAfter?: number }): boolean => r.status === 401 || (r.status === 429 && r.retryAfter !== undefined);
+/** After a 500 the start is asked at most this many times in all, as in the queue: most pass in seconds, but one that stays costs a write each time. */
+export const START_FAULTS_MAX = 5;
 const NO_START: StartSettle = { start: null, pending: false, holdMs: 0 };
 
 /** Calls `mission/start` for a signed-in campaign mission only. Not awaited by the caller: the handle fills in when it lands. */
@@ -127,7 +132,14 @@ export function requestMissionStart(o: MissionStartOptions): MissionStartHandle 
     return h;
   }
   const client = o.client;
-  /** Not answered, and worth another try: wait, then ask again under the same id. A refusal for the day is not asked again here. */
+  let faults = 0;
+  /** Signed out: the win is kept and pays once the same member signs in, but the briefing promises nothing until then. */
+  const promiseNothing = (): void => {
+    if (failed || id === undefined) return;
+    failed = true;
+    o.onFailed();
+  };
+  /** Not answered: it stays open for the win, and is asked again under the same id after a wait when `again`. */
   const later = (again: boolean): void => {
     if (id === undefined) return fail();
     pending = true;
@@ -142,7 +154,10 @@ export function requestMissionStart(o: MissionStartOptions): MissionStartHandle 
   function ask(): void {
     if (over) return;
     pending = id !== undefined;
-    if (id !== undefined && o.ready?.() === false) return later(true);
+    if (id !== undefined && o.ready?.() === false) {
+      if (o.signedOut?.() === true) promiseNothing();
+      return later(true);
+    }
     client.missionStart(missionId, id).then(
       (r) => {
         if (over) return;
@@ -153,8 +168,11 @@ export function requestMissionStart(o: MissionStartOptions): MissionStartHandle 
           answeredAt = now();
           pending = false;
           start = got;
-        } else if (isOpen(r.status)) later(!restsNow(r));
-        else fail();
+        } else if (isOpen(r.status)) {
+          if (r.status === 500) faults++;
+          later(!restsNow(r) && faults < START_FAULTS_MAX);
+          if (r.status === 401) promiseNothing();
+        } else fail();
       },
       () => {
         if (!over) later(true);

@@ -155,7 +155,7 @@ describe('a mission start that is asked again (GH-3131)', () => {
     expect(s.h.settle()).toEqual({ start: 'ID-1', pending: false, holdMs: 0 });
   });
 
-  it.each([0, 429, 502, 503, 504])('a %i is "try later": no note, and the SAME id is asked again after 2, 4, 8, 16, 32 and then 60 s', async (status) => {
+  it.each([0, 429, 501, 502, 503, 504, 520])('a %i is "try later": no note, and the SAME id is asked again after 2, 4, 8, 16, 32 and then 60 s', async (status) => {
     const s = stage([no(status), no(status), no(status), no(status), no(status), no(status), no(status), OK]);
     await s.pass(190_000);
     expect(s.asked.map((a) => a.at)).toEqual([0, 2000, 6000, 14_000, 30_000, 62_000, 122_000, 182_000]);
@@ -183,10 +183,24 @@ describe('a mission start that is asked again (GH-3131)', () => {
     expect(s.h.settle()).toEqual({ start: null, pending: false, holdMs: 0 });
   });
 
-  it.each([401, 500])('a %i is not asked again during the mission, but the win takes the start with it: the queue decides', async (status) => {
-    const s = stage([no(status)]);
+  it('a 401 says at the briefing that no coins are promised, is not asked again, and still goes with the win: the queue asks who is signed in', async () => {
+    const s = stage([no(401)]);
     await s.pass(400_000);
-    expect([s.asked.length, s.pending(), s.h.failed, s.notes()]).toEqual([1, 0, false, 0]);
+    expect([s.asked.length, s.pending(), s.h.failed, s.notes()]).toEqual([1, 0, true, 1]);
+    expect(s.h.settle()).toEqual({ start: 'ID-1', pending: true, holdMs: FLOOR });
+  });
+
+  it('one 500 is asked again after 2 s, so a passing fault costs no hold', async () => {
+    const s = stage([no(500), OK]);
+    await s.pass(60_000);
+    expect([s.asked.map((a) => a.at), s.notes()]).toEqual([[0, 2000], 0]);
+    expect(s.h.settle()).toEqual({ start: 'ID-1', pending: false, holdMs: 0 });
+  });
+
+  it('a 500 that stays is asked five times in all, other faults between them not counted, and still goes with the win', async () => {
+    const s = stage([no(500), no(503), no(500), no(500), no(500), no(500), OK]);
+    await s.pass(400_000);
+    expect([s.asked.length, s.pending(), s.h.failed, s.notes()]).toEqual([6, 0, false, 0]);
     expect(s.h.settle()).toEqual({ start: 'ID-1', pending: true, holdMs: FLOOR });
   });
 
@@ -230,6 +244,26 @@ describe('a mission start that is asked again (GH-3131)', () => {
     expect([asked, h.start]).toEqual([['ID-1'], 'ID-1']);
     const never = requestMissionStart({ campaign: true, missionId: 'm1', client, onFailed: () => {}, newId: () => 'ID-2', now: () => 0, ready: () => false });
     expect(never.settle()).toEqual({ start: 'ID-2', pending: true, holdMs: 0 });
+  });
+
+  it('waiting its turn in a queue that is signed out: the briefing says once that no coins are promised, and the start still goes with the win', async () => {
+    let signedOut = false;
+    let notes = 0;
+    const timers: (() => void)[] = [];
+    const client: Pick<AccountClient, 'missionStart'> = { missionStart: () => Promise.reject(new Error('not asked')) };
+    const h = requestMissionStart({ campaign: true, missionId: 'm1', client, onFailed: () => notes++, newId: () => 'ID-1', now: () => 0, ready: () => false, signedOut: () => signedOut, schedule: (_ms, fn) => (timers.push(fn), () => {}) });
+    expect([h.failed, notes]).toEqual([false, 0]); // not known yet: nothing is said
+    signedOut = true;
+    timers[0]?.();
+    timers[1]?.();
+    expect([h.failed, notes, timers.length]).toEqual([true, 1, 3]);
+    expect(h.settle()).toEqual({ start: 'ID-1', pending: true, holdMs: 0 });
+  });
+
+  it('known to be signed out before the briefing is up: `failed` says the note is due', () => {
+    const client: Pick<AccountClient, 'missionStart'> = { missionStart: () => Promise.reject(new Error('not asked')) };
+    const h = requestMissionStart({ campaign: true, missionId: 'm1', client, onFailed: () => {}, newId: () => 'ID-1', now: () => 0, ready: () => false, signedOut: () => true });
+    expect(h.failed).toBe(true);
   });
 
   it('never answered by the win: the start goes with the win as pending, held for the whole least time', async () => {
@@ -358,7 +392,9 @@ describe('main.ts hands the start to the win (GH-3131)', () => {
     expect(ask).toMatch(/schedule: \(ms, fn\) =>/);
     expect(ask).toMatch(/now: \(\) => performance\.now\(\)/);
     expect(ask).toMatch(/ready: \(\) => !isAccountStore\(ledgerStore\) \|\| !ledgerStore\.sync\.ops\(\)\.some\(carriesCampaign\)/);
+    expect(ask).toMatch(/signedOut: \(\) => \['signedOut', 'foreign'\]\.includes\(syncHandle\?\.status\(\) \?\? ''\)/);
     expect(ask).toMatch(/floorMs: floorMsOf\(mission\?\.id\)/);
+    expect(main).toMatch(/if \(startHandle\.failed\) noteOfflineCoins\(\);/);
     expect(main).toMatch(/onDispose\(\(\) => startHandle\.dispose\(\)\);/);
   });
   it('the win settles the start once, before the write, and passes on its id, whether it is pending, and its hold', () => {

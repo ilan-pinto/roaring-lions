@@ -514,9 +514,9 @@ binding.
   second. The rest is in memory only, so a reload asks once and is told again. It is no strike: the write is never filed
   as refused. A barrier op (a Buy, a coupon) is not part of it; it answers `syncing` while the queue holds work, as before.
 - **A mission start is sent again, and the win waits behind it (GH-3131).** The app makes the start's id
-  (`requestMissionStart`'s `newId`) and keeps it. A start that could not be taken just then (no connection, 429, 502/503/504, a
-  200 that does not name the start) is asked again during the mission on the queue's backoff; one refused for the day, or
-  answered 401 or 500, is not, but still goes with the win.
+  (`requestMissionStart`'s `newId`) and keeps it. A start that could not be taken just then (no connection, 429, any 5xx, a
+  200 that does not name the start) is asked again during the mission on the queue's backoff, after a 500 five times in all.
+  One refused for the day, or answered 401, is not asked again, but still goes with the win.
   While the queue still holds a campaign the start is not asked at all (`ready`): an earlier win there may be what opens this
   mission, and the server decides the start's `scope` from the campaign it holds when it takes the start.
   - **The queue's order is load-bearing.** At the win the handle's `settle()` says what the win takes. A win that must wait is
@@ -541,9 +541,10 @@ binding.
     waits the hold out before it clears the server's credit record.
   - **What the player sees** is only what was there: the debrief line opens on "Counting", says "Saved on this device, will
     sync" while the win is queued or held, and is corrected to the server's figure. The briefing's "Offline: this mission will
-    not pay Roar coins." is now raised only for a start that will not be sent again (a 4xx other than 401 and 429, or a signed-in
-    device with no client).
-  - **Limits.** A start dropped as bad (400) or wedged (five counted answers) lets its win go, unpaid, as a win with no
+    not pay Roar coins." is now raised only for a start refused for good (a 4xx other than 429), a signed-in device with no client, or
+    a player who is not signed in (a 401, or a queue that knows it): that win stays queued and pays once the same member signs
+    in, though the debrief says only that it will sync.
+  - **Limits.** A start dropped as bad (400) or wedged (five counted answers, which 501 and 52x are) lets its win go, unpaid, as a win with no
     start always did. A tab running an OLDER build that adopts such a queue drops the start entry it does not know and
     sends the win early. A tab closed during the hold leaves the win to the next tab that adopts its queue, which happens on
     that tab's next write once the queue's heartbeat is 60 s old. A write queued behind a held win waits with it.

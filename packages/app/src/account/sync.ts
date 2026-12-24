@@ -895,7 +895,9 @@ export function startSync(o: SyncOptions): SyncHandle {
   async function creditNewCampaign(): Promise<BarrierOutcome<CreditSpendAnswer>> {
     let out: BarrierOutcome<CreditSpendAnswer> = { kind: 'syncing' };
     for (let lap = 0; lap < NEW_CAMPAIGN_LAPS && !stopped; lap++) {
-      await flush().catch(() => undefined);
+      await flush().catch(() => {
+        holding = false; // the drain never ran, so what it last said does not count
+      });
       out = await viaBarrier(() => client.creditNewCampaign());
       if (out.kind !== 'syncing') break;
       // GH-3131: a held win keeps the queue for a known, short time: wait it out, or the record would never be cleared.

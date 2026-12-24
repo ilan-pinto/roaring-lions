@@ -426,6 +426,37 @@ describe('who is signed in is read again before a late start or a held win goes'
     expect(all(r)).toEqual(['start', 'campaign']);
     expect(r.store.sync.ops().map((x) => x.kind)).toEqual(['victory']);
   });
+  it('signed out when the win is queued: nothing goes and nothing is dropped; the same member signs in, the page boots, and the win is paid', async () => {
+    const r = rig();
+    r.server.signedIn = false;
+    r.client.me = () => Promise.resolve({ kind: 'signedOut' });
+    record(r, { holdMs: FLOOR });
+    await r.sync.flush();
+    await go(r, 300_000);
+    expect(paid(r)).toBe(0);
+    expect(r.server.starts.size).toBe(0);
+    expect(readOutbox(r.storage, 'T1').map((x) => x.kind)).toEqual(['mission.start', 'campaign', 'victory']);
+    r.sync.stop();
+    r.server.signedIn = true;
+    const again = rig({ server: r.server, storage: r.storage, sched: r.sched });
+    await again.sync.flush();
+    await go(again, FLOOR + HOLD_MARGIN_MS);
+    expect(paid(again)).toBe(10);
+    expect(again.store.outboxSize()).toBe(0);
+  });
+  it('"New campaign" does not go on waiting when the browser refuses the queue\'s lock', async () => {
+    let refuse = false;
+    const locks = { request: (_n: string, cb: () => Promise<unknown>) => (refuse ? Promise.reject(new Error('no lock')) : cb()) } as unknown as LockManager;
+    const r = rig({ locks });
+    record(r, { holdMs: FLOOR });
+    await r.sync.flush();
+    refuse = true;
+    let over = false;
+    void r.sync.creditNewCampaign().then(() => (over = true), () => (over = true));
+    await r.sched.advance(1000);
+    for (let i = 0; i < 20; i++) await tick();
+    expect(over).toBe(true);
+  });
   it('no answer to that question is no refusal: it is asked again, and the win is then paid', async () => {
     const r = rig();
     record(r, { holdMs: FLOOR });
