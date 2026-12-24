@@ -6,7 +6,10 @@ ground seating stay `wounded.py`'s. The figure is posed here by plain linear-ble
 (so no Blender bone orientation is trusted), baked, and re-bound to 13 bones: hand folds into forearm, foot into
 shin, hip into pelvis. The weapon and the upgrade kit are left behind. 0 credits, no Meshy.
 
-usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- <wounded_kdf|wounded_sarim> --out <path.glb> [--tex <px>]
+usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- <wounded_kdf|wounded_sarim> [--out <path.glb>]
+                [--tex <px>] [--tris <n>]
+Without `--out` it writes the shipped source, `art/meshes/<id>.glb`, and `art/src/units/<id>.blend`; then run
+`pnpm encode:meshes`.
 No mathutils.noise anywhere (Blender 5.2 reseeds it per process).
 """
 import math
@@ -25,6 +28,7 @@ import rig  # noqa: E402
 import wounded  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
+OUT_DIR = os.path.join(REPO, "art", "meshes")
 
 #: team id -> the figure it is made from. `team`/`prefix`: a team GLB under art/meshes and a figure in it.
 #: The rest mends what that figure's rig lacks:
@@ -139,7 +143,9 @@ def _mend(joints, meshes, prefix, spec):
     for role, ob in meshes:
         if role == spec.get("drape"):
             line = joints["neck"].z + 0.05
-            _regroup(ob, [v for v in ob.data.vertices if (ob.matrix_world @ v.co).z < line], f"{prefix}_spine")
+            # this man's own cloth only: the mesh holds every figure of the team
+            own = _weighted_to(ob, f"{prefix}_head") + _weighted_to(ob, f"{prefix}_neck")
+            _regroup(ob, [v for v in own if (ob.matrix_world @ v.co).z < line], f"{prefix}_spine")
 
 
 def _solve(joints):
@@ -497,10 +503,13 @@ def build(team_id, out_path, tex, tris_target):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     team_id = argv[0]
-    out = argv[argv.index("--out") + 1]   # no default: this never writes art/meshes unasked
+    shipped = "--out" not in argv
+    out = os.path.join(OUT_DIR, f"{team_id}.glb") if shipped else argv[argv.index("--out") + 1]
     tex = int(argv[argv.index("--tex") + 1]) if "--tex" in argv else SOURCES[team_id].get("tex", 1024)
     tris = int(argv[argv.index("--tris") + 1]) if "--tris" in argv else TRI_TARGET   # 0 keeps every triangle
     build(team_id, out, tex, tris)
+    if shipped:
+        wounded.save_source(team_id)
 
 
 if __name__ == "__main__":

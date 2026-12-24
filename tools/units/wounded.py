@@ -1,6 +1,8 @@
 """The wounded (GH-707 P2): `wounded_kdf` and `wounded_sarim`, one man each.
 
-A casualty lies on his front, head toward +x, and has no weapon. The geometry is
+A casualty lies on his front, head toward +x, and has no weapon. Since GH-2998 the
+shipped figures are `wounded_textured.py`'s (a living man of each side re-posed), on
+this module's bone names and clips. The kit build's geometry is
 `kit.casualty` (the same proportions, headgear and loadout vocabulary as every
 other kit figure, with a joint where a limb bends); this module is the armature
 and the four clips, authored as tables in code like every other team in

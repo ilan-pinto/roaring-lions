@@ -21,6 +21,7 @@ import { RIGGED_UNIT_MESHES } from '../../packages/app/src/mesh-catalogue';
 import { RESCUE_CLIP_NAMES, RESCUE_CLIPS } from '../../packages/render/src/three/units/rescue-pose';
 import { measureLowestVertex, measureNodePoses, measureRoleFootprint, readGlb, rotationDeltaDeg, SAMPLES } from './mesh_gait';
 import { GAIT_CRAWL_ONLY } from './meshes/gait-pass';
+import { TEXTURED_INFANTRY_TYPES } from '../../packages/render/src/three/units/textured-infantry';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const MESHES = `${REPO}art/meshes/`;
@@ -67,12 +68,27 @@ for (const u of WOUNDED) {
       expect([...clipNames].sort()).toEqual([...CLIPS].sort());
       for (const c of clipNames) expect([...RESCUE_CLIP_NAMES, 'wreck'] as string[]).toContain(c);
     });
-    it('is one figure, with no gait declared, no material and no weapon', () => {
+    it('is one figure with his own bake, no gait declared and no weapon', () => {
       expect(scene?.extras?.rl_figures).toEqual([{ prefix: 'w0', squad: false }]);
       expect(scene?.extras?.rl_gait, 'a crawl is not rate-matched: nothing to declare').toBeUndefined();
-      expect(glb.json.materials ?? [], 'zero materials').toHaveLength(0);
+      // GH-2998: textured like the living men beside him. One material, its base colour, and the type named as
+      // textured, or the renderer throws on the file.
+      expect(glb.json.materials ?? [], 'one material, the bake').toHaveLength(1);
+      const material = glb.json.materials?.[0] as { pbrMetallicRoughness?: { baseColorTexture?: unknown } } | undefined;
+      expect(material?.pbrMetallicRoughness?.baseColorTexture, 'the bake').toBeDefined();
+      expect(TEXTURED_INFANTRY_TYPES.has(u.id), `${u.id} is named textured`).toBe(true);
       const roles = (glb.json.meshes ?? []).map((m) => m.name);
       expect(roles).not.toContain('weapon');
+    });
+    it('is one man and nothing else: no vertex lies away from him', () => {
+      // glTF axes: x along the body, z across it. A team file holds several figures, and a stray piece of
+      // another one shrinks the portrait and lies on the ground beside him.
+      const spans = (glb.json.meshes ?? []).flatMap((m) =>
+        m.primitives.map((p) => glb.json.accessors?.[p.attributes.POSITION] as unknown as { min: number[]; max: number[] })
+      );
+      const span = (axis: number) => Math.max(...spans.map((a) => a.max[axis])) - Math.min(...spans.map((a) => a.min[axis]));
+      expect(span(0), 'along the body, m').toBeLessThan(2.3);
+      expect(span(2), 'across the body, m').toBeLessThan(1.2);
     });
   });
 
