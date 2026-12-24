@@ -15,7 +15,7 @@ import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { ThreeRenderer } from './ThreeRenderer';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
-import { PUSH_JITTER, PUSH_M_S, drawnFigureRoots, figureLinks, walkAtDeath } from './physics/ragdoll-rig';
+import { CARRIED_MAX_M_S, PUSH_JITTER, PUSH_M_S, drawnFigureRoots, figureLinks, walkAtDeath } from './physics/ragdoll-rig';
 import type { RagdollDeath } from './physics/ragdoll-system';
 import { RAGDOLL_FRICTION } from './physics/ragdoll-world';
 import { loadRapier } from './physics/rapier';
@@ -179,7 +179,7 @@ const LENGTH_M = 1.75;
 describe('a man killed while he walks carries on (GH-3153)', () => {
   it.each(TEAMS)('%s', async (team) => {
     const t = await template(team);
-    const v = speedOf(team) * 3;
+    const v = Math.min(speedOf(team) * 3, CARRIED_MAX_M_S);
     for (const [how, bearing] of [['at him', 0], ['from him', Math.PI], ['across', Math.PI / 2]] as const) {
       const { frames, ragdoll } = await walk(t, speedOf(team), bearing, { after: 80 });
       expect(ragdoll, `${how}: a ragdoll took him`).toBe(true);
@@ -191,7 +191,7 @@ describe('a man killed while he walks carries on (GH-3153)', () => {
       const far = start * FALL_S + start ** 2 / (2 * RAGDOLL_FRICTION * 9.81) + LENGTH_M;
       a.forEach((p, i) => {
         const who = `${team}, ${how}, man ${i}:`;
-        expect((b[i].x - p.x) / 0.1 / v, `${who} the part of his ${v.toFixed(2)} m/s he keeps`).toBeGreaterThan(KEEPS[how]);
+        expect((b[i].x - p.x) / 0.1 / v, `${who} the part of ${v.toFixed(2)} m/s he keeps`).toBeGreaterThan(KEEPS[how]);
         expect(Math.hypot(end[i].x - p.x, end[i].z - p.z), `${who} m from where he was shot to where he lies`).toBeLessThan(far);
       });
     }
@@ -221,6 +221,8 @@ describe('the speed he carries (GH-3153)', () => {
     expect(walkAtDeath(0.03, 0.04, 0.05)).toEqual([expect.closeTo(1.8, 9), expect.closeTo(2.4, 9)]);
     expect(walkAtDeath(0.09, 0, 0.05)).toEqual([expect.closeTo(3, 9), 0]);
     expect(walkAtDeath(0.5, 0, 0.05)).toBeUndefined();
+    // The Charge Squad's 5.7 m/s, by its heading: 4 (`CARRIED_MAX_M_S`).
+    expect(walkAtDeath(0.057, 0.076, 0.095)).toEqual([expect.closeTo(2.4, 9), expect.closeTo(3.2, 9)]);
     expect(walkAtDeath(0.0005, 0, 0.05)).toBeUndefined();
     expect(walkAtDeath(0, 0, 0.05)).toBeUndefined();
   });

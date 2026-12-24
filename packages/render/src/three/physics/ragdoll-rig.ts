@@ -583,15 +583,18 @@ export interface RagdollSeed {
 
 /** Slower than this is not walking, m/s: a man nudged by the next one, or one pinned and creeping (`squad-motion.ts`'s own line). */
 const WALKING_M_S = 0.05;
+/** The most a man carries into his fall, m/s (the factory manager's ruling, 24 Dec). A falling runner catches the ground with his legs,
+ *  which a ragdoll cannot: at the Charge Squad's 5.7, the one team over this, 45 men in 100 went heels over head; at 4.0, 4 do. */
+export const CARRIED_MAX_M_S = 4;
 /**
  * GH-3153: the ground speed a man takes into his fall, m/s, from the step he took on his last living tick (tiles) and the longest his
- * unit takes. A step over twice that was not walked: he was set down (out of a carrier or a house), and starts from rest.
+ * unit takes, `CARRIED_MAX_M_S` at most. A step over twice that was not walked: he was set down (out of a carrier or a house), and starts from rest.
  */
 export function walkAtDeath(stepX: number, stepY: number, longest: number): readonly [number, number] | undefined {
   const step = Math.hypot(stepX, stepY);
   const mS = METRES_PER_TILE * SIM_HZ;
   if (step * mS < WALKING_M_S || step > 2 * longest) return undefined;
-  const k = Math.min(1, longest / step) * mS;
+  const k = Math.min(mS, (longest / step) * mS, CARRIED_MAX_M_S / step);
   return [stepX * k, stepY * k];
 }
 

@@ -17,7 +17,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { instantiateMeshUnit } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { loadRapier, type Rapier } from './rapier';
-import { PATCH_HALF_TILES, groundPatch, rigFault } from './ragdoll-rig';
+import { CARRIED_MAX_M_S, PATCH_HALF_TILES, groundPatch, rigFault } from './ragdoll-rig';
 
 /** The patch an incident is given reaches this far each way from the unit's place, metres. */
 const PATCH_HALF_M = PATCH_HALF_TILES * METRES_PER_TILE;
@@ -125,13 +125,13 @@ describe('GH-3108: nor where the ground is not flat and open', () => {
       for (const f of files.filter(fit)) {
         let id = 3;
         for (let b = 0; b < 8; b++) for (const clip of f.clips) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip, bearing: (b * Math.PI) / 4 + 0.2, push }), false, scene));
-        // GH-3153: and caught by it at the fastest unit's run (the Charge Squad's, 5.7 m/s).
-        for (let b = 0; b < 8; b++) if (f.clips.includes('move')) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip: 'move', bearing: (b * Math.PI) / 4 - 0.7, push, walkMS: 5.7 }), false, scene));
+        // GH-3153: and caught by it on the run, at the most a man carries.
+        for (let b = 0; b < 8; b++) if (f.clips.includes('move')) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip: 'move', bearing: (b * Math.PI) / 4 - 0.7, push, walkMS: CARRIED_MAX_M_S }), false, scene));
       }
       if (OUT) writeFileSync(`${OUT}.${name.replace(/[^a-z0-9]+/gi, '-')}`, `${margin(name, all)}\n`);
       expect(all.length).toBeGreaterThanOrEqual(23 * 24);
       expect(all.filter((t) => t.broke).length).toBe(0);
-      // Read 24 Dec, the worst of the five: 229 rad/s (the yard), 0.22 m (the slope), 15.4 m (down the way they run) and 20.3 m/s (a
+      // Read 24 Dec, the worst of the five: 229 rad/s (the yard), 0.22 m (the slope), 15.4 m (down the way they run) and 19.9 m/s (a
       // running man in the yard).
       expect(worst(all, 'spinRadS')).toBeLessThan(GUARD_SPIN_RAD_S * 0.6);
       expect(worst(all, 'speedMS')).toBeLessThan(GUARD_SPEED_M_S * 0.4);

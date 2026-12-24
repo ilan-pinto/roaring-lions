@@ -720,10 +720,12 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   - **The speed is the step of his last LIVING tick** (`lastStepX/Y`, tiles, read from the sim's positions in `snapshot`). Not `entitySpeed`:
     the sim fights before it moves, so on the tick he dies he takes no step and that reads 0. No more than his unit's own step (a shove is not
     a run), and a step over twice it is a man set down out of a carrier or a house, who starts from rest.
-  - **The walk and the push together are no faster than the greater of the two.** Added, a blast's 5 m/s on the Charge Squad's 5.7 threw men 23 m:
+  - **4 m/s at most (`CARRIED_MAX_M_S`; the factory manager, 24 Dec).** Only the Charge Squad (5.7) is over it, and a test names it. A falling
+    runner catches the ground with his legs, which a ragdoll cannot: at 5.7, 344 of 768 Charge Squad men (45 in 100) went heels over head; at 4.0, 28 (4).
+  - **The walk and the push together are no faster than the greater of the two.** Added at full run, a blast threw Charge Squad men 23 m:
     off the ground patch on a slope (the guard ended them) and into houses. Capped, they go no farther than a blast alone throws a standing man.
-  - **Read** over 552 deaths, walking against standing: 0 men of 1,224 over 45 degrees (2), 167 at the 4 s limit (216), the shaking alike. A
-    man lies 1.9 to 2.7 m on at 2.7 m/s, the Charge Squad up to 4.7 m. Half the Charge Squad go heels over head; of the others 1 in 49 (1 in 74 standing).
+  - **Read** over 552 deaths, walking against standing: 0 men of 1,224 over 45 degrees (2), 167 at the 4 s limit (216), 26 heels over head (18), the
+    shaking alike. The median man lies 1.7 m on, the Charge Squad's 2.5 m, the farthest 3.3 m.
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
   clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
   root: a childless root bone clear of the ground falls, one that stands on it (a mortar's tube) stays.
