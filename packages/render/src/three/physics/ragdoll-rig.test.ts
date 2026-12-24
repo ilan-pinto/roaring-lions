@@ -16,7 +16,7 @@ import { loadRapier, type Rapier } from './rapier';
 import { play } from './ragdoll-settle-lib';
 import { skinnedFiles } from './ragdoll-throw-lib';
 import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, rigFault, sampleClipPose, writePose, HANDOFF_MS, PUSH_M_S, PUSH_UP_M_S } from './ragdoll-rig';
-import { POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
+import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 
@@ -208,6 +208,48 @@ describe('a rifle is a body of its own, on its sling (GH-2960)', () => {
     expect(new THREE.Vector3(...cap.centre).distanceTo(world(a).add(world(b)).multiplyScalar(0.5))).toBeLessThan(0.2);
     expect((2 * (cap.halfHeight + cap.radius)) / along.length()).toBeGreaterThan(0.6);
     expect(cap.radius).toBeLessThan(0.1);
+  });
+});
+
+describe('the Spike stands on its tripod when its gunner is killed at the sight (GH-2955)', () => {
+  /** The launcher's body over one death: how far it moved (metres) and turned (degrees) by the time the incident is over. */
+  async function launcher(clip: 'idle' | 'kneel' | 'fire', k: number, upMS?: number): Promise<{ moved: number; turned: number }> {
+    const t = await template('at_team');
+    const e = instantiateMeshUnit(t, 'at_team');
+    applyMeshClip(e, clip, { cut: true });
+    e.mixer.update(0.2);
+    const bearing = 0.3 + (k * Math.PI) / 4;
+    const { figures, driver } = buildFigures(e, t, AT, {
+      entityId: 100 + k * 7, deathTick: 40, away: [Math.cos(bearing), Math.sin(bearing)], ...(upMS !== undefined && { push: { horizontalMS: 1, upMS } }),
+    });
+    const at = driver.bones.findIndex((b) => /_spike$/.test(b.name));
+    expect(at).toBeGreaterThanOrEqual(0);
+    const inc = new RagdollIncident(R, { t0Ms: 0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
+    const read = (ms: number): { p: THREE.Vector3; q: THREE.Quaternion } => {
+      inc.advanceTo(ms);
+      const pose = inc.poseAt(ms, new Float64Array(inc.bodyCount * POSE_STRIDE));
+      const i = at * POSE_STRIDE;
+      return { p: new THREE.Vector3(pose[i], pose[i + 1], pose[i + 2]), q: new THREE.Quaternion(pose[i + 3], pose[i + 4], pose[i + 5], pose[i + 6]) };
+    };
+    const from = read(0);
+    const to = read(MAX_STEPS * PHYSICS_STEP_MS + 1);
+    inc.dispose();
+    return { moved: from.p.distanceTo(to.p), turned: (from.q.angleTo(to.q) * 180) / Math.PI };
+  }
+
+  it('kneeling at the sight and firing: it does not move or lean, whichever way he is shot', async () => {
+    for (const clip of ['kneel', 'fire'] as const) {
+      for (let k = 0; k < 8; k++) {
+        const { moved, turned } = await launcher(clip, k);
+        expect.soft(moved, `${clip} ${k}: metres`).toBeLessThan(0.02);
+        expect.soft(turned, `${clip} ${k}: degrees`).toBeLessThan(2);
+      }
+    }
+  });
+
+  it('carried, it falls with him; and a blast throws it even off its tripod', async () => {
+    expect((await launcher('idle', 0)).turned).toBeGreaterThan(30);
+    expect((await launcher('kneel', 0, 2)).moved).toBeGreaterThan(0.1);
   });
 });
 

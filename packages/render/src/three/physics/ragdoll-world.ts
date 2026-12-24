@@ -62,9 +62,10 @@ const REST_SOLVER_ITERATIONS = 6;
  * A knee's stop is a soft one, and Rapier's four solver passes do not always hold it under a man's own weight: of the re-exported
  * Sarim Rifles' 576 deaths, 6 came to rest with a leg folded up to 169 degrees, against 138 (it goes past from about 0.3 s, long before the
  * settling rounds). A man whose knee stays this far past
- * a stop for this many steps (0.1 s) is solved with more passes from then on; everyone else is solved as before, to the byte. A
- * pure function of the bodies, so it replays. Read over every team, 24 bearings, on 24 Dec: no knee left past 150 (the suite's bound), 15 men in
- * 100 given the passes (held 15 steps: 4 in 100, and one knee left at 150). Eight passes for everyone held the knees too, but turned
+ * a stop for this many steps (0.1 s) is solved with more passes from then on. Rapier gives extra passes to everything
+ * its bodies touch or join, so the men of the same incident are solved with him; other incidents are untouched. A pure function of the
+ * bodies, so it replays. Read over every team, 24 bearings, on 24 Dec: no knee left past 150 (the suite's bound), 15 falling men in
+ * 100 trip it (held 15 steps: 4 in 100, and one knee left at 150). Eight passes for everyone held the knees too, but turned
  * 30 of 192 running Charge Squad men heels over head (the bound is 1 in 10) and cost half as much again a step.
  */
 const KNEE_PAST_RAD = (7 * Math.PI) / 180;
@@ -141,6 +142,8 @@ export interface RagdollBodySpec {
   readonly bend?: readonly [number, number];
   /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
   readonly slung?: boolean;
+  /** A `slung` thing that was standing on its own legs (the Spike at the sight, GH-2955): fixed where it is, no rope, and nothing moves it. */
+  readonly stands?: boolean;
   readonly linvel: V3;
   readonly angvel: V3;
 }
@@ -261,7 +264,7 @@ export class RagdollIncident {
         this.jointParent.push(p ? first + b.parent : -1);
         this.jointArm.push(p ? b.at[0] - p.at[0] : 0, p ? b.at[1] - p.at[1] : 0, p ? b.at[2] - p.at[2] : 0);
         const rb = world.createRigidBody(
-          R.RigidBodyDesc.dynamic()
+          (b.stands ? R.RigidBodyDesc.fixed() : R.RigidBodyDesc.dynamic())
             .setTranslation(b.at[0], b.at[1], b.at[2])
             .setLinvel(b.linvel[0], b.linvel[1], b.linvel[2])
             .setAngvel({ x: b.angvel[0], y: b.angvel[1], z: b.angvel[2] })
@@ -286,6 +289,7 @@ export class RagdollIncident {
         const p = fig.bodies[b.parent];
         const a1 = { x: b.at[0] - p.at[0], y: b.at[1] - p.at[1], z: b.at[2] - p.at[2] };
         const a2 = { x: 0, y: 0, z: 0 };
+        if (b.stands) return;
         if (b.slung) {
           // No limits and no tone: nothing holds it. The rope only keeps it by the man.
           world.createImpulseJoint(R.JointData.rope(Math.hypot(a1.x, a1.y, a1.z), a2, a2), own[b.parent], own[i], true).setContactsEnabled(false);

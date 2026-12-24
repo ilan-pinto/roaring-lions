@@ -171,6 +171,13 @@ const CARRIED_WITH_BONES = /_spike$/;
  */
 const GONE_AT_DEATH = /_shreds$/;
 
+/**
+ * A carried thing with legs that start within this of the ground is standing on them, metres: a kneeling or firing gunner's Spike is
+ * on its tripod (1 mm up) and stays there as he falls (GH-2955, the manager's ruling (c): the drawn death does the same). Carried or
+ * pinned it starts 0.36 m up or more. A blast, whose push goes upward, still throws it.
+ */
+const STANDS_WITHIN_M = 0.05;
+
 /** The bodies of the figure under `figureRoot`, parents before children (`traverse` order). */
 export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
   const links: THREE.Bone[] = [];
@@ -850,8 +857,11 @@ export function buildFigures(
       scale0.push(w1.s.clone());
       // Its legs' capsules end in a round cap below the drawn foot: each starts on the ground, not in it, or the solver flings the
       // launcher up and the rope takes the man with it (his head rose 10 cm, killed firing).
-      const extra = (c.limbs ?? []).map((l) => ontoGround({ capsule: inWorld(l.capsule, l.bone, worldOf(l.bone)) }, at.y * M, 0).capsule);
-      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), ...(extra.length > 0 && { extra }), hinge: null, slung: true, ...start });
+      const legs = (c.limbs ?? []).map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone)));
+      const stands = legs.length > 0 && push.y <= 0 && lowestOfBody({ capsule: legs[0], extra: legs }) < at.y * M + STANDS_WITHIN_M;
+      const extra = stands ? legs : legs.map((capsule) => ontoGround({ capsule }, at.y * M, 0).capsule);
+      const thing = { parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), ...(extra.length > 0 && { extra }), hinge: null, slung: true };
+      bodies.push({ ...thing, ...(stands && { stands: true }), ...start });
     }
     // Body 0 is the pelvis: the root link, which every other hangs from.
     bodies[0] = ontoGround(bodies[0], at.y * M);

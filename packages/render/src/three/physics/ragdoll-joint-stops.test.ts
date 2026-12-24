@@ -94,7 +94,8 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
     ['militia_cell.glb', 'kneel', 4, 'was folded to 206'],
     ['sarim_rifles.glb', 'kneel', 3, 'was folded to 206'],
     ['inf_medic_squad.glb', 'kneel', 4, 'was folded to 204'],
-    // The re-exported Sarim Rifles, whose heavier head loads a folded leg harder than the solver's four passes hold.
+    // The re-exported Sarim Rifles, whose heavier head loads a folded leg harder than the solver's four passes hold. `move` 6
+    // goes red without `holdKnees`; the two `kneel` rows since GH-3171 only without its later rounds too.
     ['sarim_rifles.glb', 'move', 6, 'was folded to 169'],
     ['sarim_rifles.glb', 'kneel', 0, 'was folded to 164'],
     ['sarim_rifles.glb', 'kneel', 5, 'was folded to 158'],
@@ -140,6 +141,20 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
     expect(elbows).toBe(360);
     expect(bad).toEqual([]);
   }, 120_000);
+
+  it('only a knee can ask for the extra solver rounds: an elbow past its stop is left to the ordinary ones', () => {
+    const f = files.find((x) => x.file === 'inf_squad.glb')!;
+    const e = instantiateMeshUnit(f.template, f.file);
+    play(e, 'idle', 0.2);
+    const { figures, driver } = buildFigures(e, f.template, AT, { entityId: 9, deathTick: 40, away: [1, 0] });
+    const inc = new RagdollIncident(R, { t0Ms: 0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
+    const watched = (inc as unknown as { knees: { shin: number }[] }).knees.map((k) => driver.bones[k.shin].name);
+    const shins = driver.bones.map((b) => b.name).filter((n) => n.includes('_shin_'));
+    expect(shins.length).toBeGreaterThanOrEqual(4);
+    expect(driver.bones.filter((b) => b.name.includes('_forearm_')).length).toBeGreaterThanOrEqual(4);
+    expect(watched.sort()).toEqual(shins.sort());
+    inc.dispose();
+  });
 
   it('a man turned about in his squad bends them his own way, not his team\'s', () => {
     for (const file of ['inf_squad.glb', 'mortar_team.glb', 'charge_squad.glb', 'militia_cell.glb']) {
