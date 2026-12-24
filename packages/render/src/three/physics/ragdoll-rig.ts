@@ -155,7 +155,7 @@ export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
 
 /**
  * `links` without the bones that draw nothing, on them or below them, each parent's index moved up with them (GH-3150). The Digger Crew's
- * arms, the Sniper Team's and the Breach Team's shield arm are part of the chest's mesh, and their arm bones carry none: each was a ball at
+ * arms, the Sniper Team's, Sagi's and the left arm of both Breach men are part of the chest's mesh, and their arm bones carry none: each was a ball at
  * a shoulder that no one sees, which rocked between the ground and his trunk until the limit. Without a body it rides his chest.
  */
 function drawnLinks(links: readonly RagdollLink[], sources: Map<THREE.Bone, BoneShapeSource[]>): RagdollLink[] {

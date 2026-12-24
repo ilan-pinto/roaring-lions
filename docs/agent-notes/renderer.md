@@ -706,8 +706,10 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   once nothing in the death moves faster than 3 m/s, and from 2 s whatever it does, every body is damped (`REST_STEP`), and in the last second the median death moves 1 mm, not 61; 41 in 100 bullet deaths still end at the limit (93 before).
   By the clock alone, a man a howitzer threw down a steep hill was braked in the air and floated; later than 2 s, on a long 51% slope he
   slid off his ground patch and the guard ended him, which puts him back where he was hit (of 300 deaths 56 from 2.5 s, 3 now, 66 before).
-  **The bones no mesh is bound to have no body** (`drawnLinks`): the Digger Crew's arms, the Sniper Team's and a Breach man's shield arm are
+  **The bones no mesh is bound to have no body** (`drawnLinks`): the Digger Crew's arms, the Sniper Team's, Sagi's and both Breach men's left arm are
   part of the chest's mesh. Their arm bones were a ball at the shoulder that nobody sees, and it rocked under the trunk until the limit.
+  **Still shakes, rarely:** the drawn arm of the medics' `med_b`, killed pinned: 1.5 m of path in the last second, 1 death of 445 (38 of them went
+  over 1 m before).
   **Cost** of 16 men killed on one tick (the shipped rigs, Node, one step a frame): median 0.7 ms a frame, p95 0.9 to 1.2, old and new alike.
   **It does not cure sitting up**: 27 men of 3,168 with the trunk over 45 degrees, 26 before (over 35: 48, was 69), most of them the
   Charge Squad. Wider hip limits make it worse. A stiffer waist and hips (0.5 and 0.7 rad) read 11, not taken: it changes how every

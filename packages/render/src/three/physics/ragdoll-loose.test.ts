@@ -89,7 +89,8 @@ function farEnd(b: RagdollBodySpec, pose: Float64Array, o: number): THREE.Vector
 }
 
 describe('every rig, falling (GH-3150)', () => {
-  it('no team trembles: in the last second the farthest-travelling part of the median death goes under 15 cm, there and back', () => {
+  // The median, so a rare bad death passes: the medics' `med_b` pinned, 1 death of 445 in the renderer, shakes an arm to the limit.
+  it('no team trembles in its usual death: in the last second the median one\'s farthest-travelling part goes under 15 cm, there and back', () => {
     const read: string[] = [];
     for (const { file, template, clips } of files) {
       if (rigFault(instantiateMeshUnit(template, file).root) !== null || clips.length === 0) continue;
