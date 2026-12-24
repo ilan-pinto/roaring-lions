@@ -4,7 +4,7 @@ Title: art(GH-3112): the Rifle Squad's magazines are on the rifles
 
 When a Rifle Squad soldier raised his rifle, its magazine stayed behind and hung in the air at his belly. The model was bought as one sculpt and cut in two between man and rifle, and the cut left the magazine and one side of the sight on the man. They are now part of the rifle, on all three men. Four small scraps that belonged to nothing are gone. 0 credits.
 
-| | Before | Now |
+| | On dev | Now |
 |---|---|---|
 | Pieces in the air when the squad fires | 3, the magazines, up to 32 mm from anything | none |
 | Magazine on a raised rifle | no | yes |
@@ -31,14 +31,18 @@ This must land after GH-2961, GH-1572 and GH-3115.
 
 ### Please expect
 
+- **The dropped rifles leave the places the lead saw on GH-2961's sheet,** by up to 9 mm at rest, because each now lies on its magazine as well; the first two are tilted about 6 degrees instead of 3. The third man's rifle is up to 57 mm elsewhere for a moment as it falls. The test's places are re-taken.
+- **`mesh_weapon_texels.test.ts` leaves the moved faces out.** It keeps cloth colours off the rifles, and these magazines are tan. Its limits for the rest of the rifle do not change. Looked at close, the moved pieces are magazine and sight, not vest.
+- In no clip do the moved pieces cut into the man by more than 17 triangles (walking), and never into the upgrade kit on the rifle. At rest they overlap the upgraded vest, exactly as before.
 - **Known faults are written down as limits that may only go down:** openings on 23 teams, pulled cloth on 4, and the Mortar Team's 3 magazines, which have the same fault.
 - **One reading went up although nothing moved.** The third man's arm count in `kneelOut` reads 406 against a limit of 400, because his magazine used to be counted as his body. The limit stays; he is back in the list of named exceptions with the other two.
+- The Rifle Squad's digest in `mesh-geometry-hold.test.ts` is re-taken. GH-3116 re-takes the Anti-Tank Team's in the same file and also changes `manifest.json` and `art-freshness-adopted.json`, so whichever lands second has small conflicts there.
 - The stored ragdoll picture may move and need its bless from CI: each rifle's body is about 11 mm wider, and two men's trunk bodies sit 14 mm further on.
 - Two older test inputs were made stronger, because they no longer went red with the magazine on the rifle: `mesh_hold.test.ts` (0.4 m instead of 0.25 m) and `mesh_hand_census.test.ts` (600 corners instead of 400).
 
 ## Gates run locally
 
-- [ ] `pnpm factory:verify`
+- [ ] `pnpm factory:verify`, with `validate:meshes`: not run yet
 - [x] the 181 test files that read a model or a changed file, on 4204e261f: 6,973 passed, 0 failed, 47 skipped
 
 ## Domain skills consulted
