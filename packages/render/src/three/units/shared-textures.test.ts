@@ -262,22 +262,22 @@ describe('dropFlatMetalRoughness', () => {
     expect(dropFlatMetalRoughness([m])).toBe(1);
     expect(m.roughnessMap).toBeNull();
     expect(m.metalnessMap).toBeNull();
-    // Literals: green 203 and blue 1 of 255.
-    expect(m.roughness).toBeCloseTo(0.7960784, 6);
+    // Literals: green 204 and blue 1 of 255.
+    expect(m.roughness).toBeCloseTo(0.8, 6);
     expect(m.metalness).toBeCloseTo(0.0039216, 6);
     expect(m.normalMap).toBe(normal);
     expect(freed.n).toBe(1);
     expect(close).toHaveBeenCalledTimes(1);
     // The mark a scar reads (`building-damage.ts`): this roughness was a picture, and a clone carries the mark.
-    expect(m.userData.rlRoughnessWasPicture).toBe(203 / 255);
-    expect(m.clone().userData.rlRoughnessWasPicture).toBe(203 / 255);
+    expect(m.userData.rlRoughnessWasPicture).toBe(204 / 255);
+    expect(m.clone().userData.rlRoughnessWasPicture).toBe(204 / 255);
   });
 
   it('multiplies the factors the file gave, never replaces them', () => {
     const orm = named(FLAT);
     const m = new THREE.MeshStandardMaterial({ roughnessMap: orm, metalnessMap: orm, roughness: 0.5, metalness: 0.5 });
     dropFlatMetalRoughness([m]);
-    expect(m.roughness).toBeCloseTo(0.3980392, 6);
+    expect(m.roughness).toBeCloseTo(0.4, 6);
     expect(m.metalness).toBeCloseTo(0.0019608, 6);
   });
 

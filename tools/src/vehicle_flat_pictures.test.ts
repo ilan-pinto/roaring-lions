@@ -19,8 +19,8 @@ import { VehicleScarMaterials } from '../../packages/render/src/three/units/vehi
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FLAT = ['aa_remetz', 'air_medevac_heli', 'attack_drone', 'demo_tzav', 'gun_truck', 'heli_yanshuf', 'recon_drone'];
-/** What every texel of the picture holds, green then blue, over 255. Literals: the table under test is not asked. */
-const GREEN = 203 / 255;
+/** What every texel of the picture holds as Chromium decodes it, green then blue, over 255. Literals: the table under test is not asked. */
+const GREEN = 204 / 255;
 const BLUE = 1 / 255;
 
 const STAND_IN = { width: 1, height: 1, close: (): void => {} } as unknown as ImageBitmap;
