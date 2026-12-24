@@ -31,13 +31,15 @@ interface Team {
   readonly welded?: { readonly gun: string; readonly forearm: string };
   /** The team draws the surrender's own arms (`surrender_arms`) from the key its hands leave the weapon. */
   readonly worn?: true;
+  /** When the hands leave the weapon, s: the arms are swapped on the next key. */
+  readonly offS?: number;
 }
 const TEAMS: readonly Team[] = [
-  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52, worn: true },
+  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52, worn: true, offS: 1.05 },
   { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
   { id: 'militia_cell', men: ['mil0', 'mil1'], armed: ['mil0', 'mil1'], settledS: 1.52 },
   { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot' },
-  { id: 'recoilless_team', men: ['rcl_fire', 'rcl_load'], armed: ['rcl_fire'], settledS: 1.58, highM: { rcl_fire: 0.28 }, welded: { gun: 'rcl_fire_weapon', forearm: 'rcl_fire_forearm_R' } },
+  { id: 'recoilless_team', men: ['rcl_fire', 'rcl_load'], armed: ['rcl_fire'], settledS: 1.58, highM: { rcl_fire: 0.28 }, welded: { gun: 'rcl_fire_weapon', forearm: 'rcl_fire_forearm_R' }, worn: true, offS: 1.37 },
   { id: 'mortar_crew', men: ['emtr_crew0', 'emtr_crew1'], armed: [], settledS: 1.3, stand: true },
 ];
 const CLIPS = ['surrenderIn', 'surrender'] as const;
@@ -187,7 +189,7 @@ const INTO_HIMSELF_M = 0.053;
 
 // -- the files ---------------------------------------------------------------
 
-function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded, worn }: Team): void {
+function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded, worn, offS = 0 }: Team): void {
 const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
@@ -787,7 +789,7 @@ if (worn) describe('surrender: the worn arms', () => {
     }
   }, 600_000);
 
-  it('the three men hold their hands at three heights and bow 5 to 20 degrees', () => {
+  it('the men hold their hands at different heights and bow 5 to 20 degrees', () => {
     const pose = poseAt('surrender', 0);
     const w = rig.worlds(pose);
     const high = MEN.map((man) => mean(SIDES_OF.map((s2) => mean(points(hands(pose, man, s2)))))[1] - earOf(pose, man));
@@ -814,16 +816,15 @@ if (worn) describe('surrender: the worn arms', () => {
       for (const side of SIDES_OF) {
         const keys = keysOf('surrenderIn');
         const swap = keys.find((t) => isWorn(poseAt('surrenderIn', t), man, side))!;
-        expect(swap, `${man} ${side}: swaps at all`).toBeGreaterThan(0.9);
-        expect(swap).toBeLessThan(1.15);
+        expect(swap, `${man} ${side}: swaps at all`).toBeGreaterThanOrEqual(offS - 1e-6);
+        expect(swap).toBeLessThan(offS + 1 / 30 + 1e-6);
         const before = poseAt('surrenderIn', swap - 1e-4);
         const after = poseAt('surrenderIn', swap);
         expect(isWorn(before, man, side)).toBe(false);
         const jump = len(sub(mean(points(hands(before, man, side))), mean(points(hands(after, man, side)))));
         // the hand is still on the weapon: it has not left before the swap
-        const gun = posed(rig, after, onJoint(new RegExp(`^${man}_weapon$`)));
-        const held = soupDistance(posed(rig, before, handTris(man, side)), gun, 1);
-        console.log(`${id} surrender swap ${man} ${side}: at ${swap.toFixed(3)} s, palm ${(jump * 1000).toFixed(1)} mm, old hand ${(held * 1000).toFixed(0)} mm off the weapon`);
+        const held = ARMED.includes(man) ? `${(soupDistance(posed(rig, before, handTris(man, side)), posed(rig, after, onJoint(new RegExp(`^${man}_weapon$`))), 1) * 1000).toFixed(0)} mm off the weapon` : 'nothing to hold';
+        console.log(`${id} surrender swap ${man} ${side}: at ${swap.toFixed(3)} s, palm ${(jump * 1000).toFixed(1)} mm, old hand ${held}`);
         expect(jump, `${man} ${side}`).toBeLessThanOrEqual(0.01);
       }
     }
@@ -842,6 +843,8 @@ if (worn) describe('surrender: the worn arms', () => {
           const where = `${man} ${name} ${t.toFixed(3)}`;
           if (name !== 'surrender' && name !== 'surrenderIn') {
             expect(Math.max(...worn1), where).toBe(0);
+            // a kneeling figure the clip scales away (a crew's, while its walker walks) is drawn by neither
+            if (w(`${man}_root`).s < 0.5) continue;
             if (name !== 'down' && name !== 'wreck' && name !== 'wreckAlt' && !name.startsWith('fall')) expect(Math.min(...own), where).toBeGreaterThan(0.99);
           } else {
             for (const x of [...worn1, ...own]) expect([0, 1], where).toContain(Math.round(x * 1e6) / 1e6);

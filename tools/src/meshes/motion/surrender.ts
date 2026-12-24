@@ -70,6 +70,9 @@ interface Timing {
   /** The share of the descent spent speeding up (and again slowing down): a flatter peak than a smooth step's.
    *  Absent: a smooth step. */
   readonly ramp?: number;
+  /** The same for the worn arms' way up, where the hands let go so late that a smooth step snaps them: they then
+   *  also turn from hold to surrender at one rate each (`openArms`' `from`). */
+  readonly wornRamp?: number;
 }
 const TIMING: Readonly<Record<string, Timing>> = {
   sarim_rifles: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
@@ -83,6 +86,7 @@ const TIMING: Readonly<Record<string, Timing>> = {
   recoilless_team: { go: 0, down: 1.35, off: 1.37, up: 1.58, ramp: 0.12, rest: { ahead: 0.36, yaw: 25, right: 0.04, pitch: 36 }, aboutCentre: true,
     // the loader waits for the gun to be down before his arms go out, or a hand meets the gunner
     freeArms: 0.9,
+    wornRamp: 0.15,
     // straight down, the gun passes through his chest: it bows forward and out to his left, round him
     bow: { ahead: 0.12, up: 0, right: -0.18 } },
   // A stand team carries nothing to lay: only `up` is read.
@@ -314,7 +318,8 @@ function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: bo
   };
 }
 
-/** The middle of an old hand, rest mesh: the mean of the forearm's vertices past the wrist. */
+/** The middle of an old hand, rest mesh: the mean of the forearm's vertices past the wrist, or of the hand's own
+ *  faces where the two are more than 5 mm apart (a few corners of long faces skew a low-polygon hand's mean). */
 function handMiddle(rig: Rig, verts: readonly RestVertex[], fore: Node): V3 {
   const E = rig.restWorld.get(fore)!.t;
   const along = verts.filter((v) => v.joint === fore).map((v) => v.p);
@@ -322,7 +327,33 @@ function handMiddle(rig: Rig, verts: readonly RestVertex[], fore: Node): V3 {
   const from = reach < SHORT_ARM_M ? reach - HAND_LENGTH_M : HAND_FROM_ELBOW_M;
   // each place once: a corner shared by many faces is stored many times
   const hand = [...new Map(along.filter((p) => len(sub(p, E)) > from).map((p) => [p.join(), p])).values()];
-  return scale(hand.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / hand.length);
+  const all = scale(hand.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / hand.length);
+  const faces = handFaces(rig, verts, fore);
+  return len(sub(faces, all)) > 0.005 ? faces : all;
+}
+
+/** ...of the triangles lying wholly past the wrist: the hand's own faces, not the long ones that run back into the
+ *  forearm. */
+function handFaces(rig: Rig, verts: readonly RestVertex[], fore: Node): V3 {
+  const E = rig.restWorld.get(fore)!.t;
+  const reach = Math.max(...verts.filter((v) => v.joint === fore).map((v) => len(sub(v.p, E))));
+  const from = reach < SHORT_ARM_M ? reach - HAND_LENGTH_M : HAND_FROM_ELBOW_M;
+  const joint = rig.skin.listJoints().indexOf(fore);
+  const hand = new Map<string, V3>();
+  for (const node of rig.skinNode) {
+    for (const prim of node.getMesh()!.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION')!.getArray()!;
+      const j = prim.getAttribute('JOINTS_0')!.getArray()!;
+      const index = prim.getIndices()!.getArray()!;
+      for (let i = 0; i < index.length; i += 3) {
+        const t = [index[i], index[i + 1], index[i + 2]];
+        const ps = t.map((k): V3 => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]]);
+        if (t.every((k, m) => j[k * 4] === joint && len(sub(ps[m], E)) > from)) for (const p of ps) hand.set(p.join(), p);
+      }
+    }
+  }
+  if (hand.size === 0) throw new Error(`no hand on ${fore.getName()}`);
+  return scale([...hand.values()].reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / hand.size);
 }
 
 /** A man's own frame, as a rotation of the armature's (+X forward, +Z his right): what
@@ -673,12 +704,13 @@ export function applySurrender(doc: Document, id: string): string[] {
   const up = surrendered(rig, released, men, OPEN_ARM_TEAMS[id]?.map((a) => a.head));
   const flared: Pose = new Map(up);
   for (const m of men) for (const a of m.arms) raiseArm(rig, flared, m, a, timing.flare?.fwd ?? 0, timing.flare?.drop ?? FLARE_DROP_DEG, timing.flare?.inDeg ?? FLARE_IN_DEG);
-  const arms = OPEN_ARM_TEAMS[id]
-    ? openArms(rig, id, men.map((m) => ({ ...m, arms: m.arms.map((a) => ({ upper: a.upper, fore: a.fore, side: a.side, palm: handMiddle(rig, verts, a.fore), normal: a.palm })) })), verts, up)
-    : null;
   /** The arms are swapped on the first key at which his hands are off the weapon. */
   const swapS = grid(SURRENDER_IN_S, SURRENDER_IN_FPS).find((t) => t >= timing.off - 1e-9)!;
-  const rise = (t: number): number => smoothstep((t - swapS) / (timing.up - swapS));
+  let arms: ReturnType<typeof openArms> | null = null;
+  const rise = (t: number): number => {
+    const u = (t - swapS) / (timing.up - swapS);
+    return timing.wornRamp === undefined ? smoothstep(u) : trapezoid(u, timing.wornRamp);
+  };
   /** The pose at `t`: an armed man lays his weapon and then rises; a man with nothing rises at once. */
   const poseAt = (t: number): Pose => {
     const p = bodyAt(t);
@@ -716,6 +748,11 @@ export function applySurrender(doc: Document, id: string): string[] {
     }
     return p;
   };
+
+  if (OPEN_ARM_TEAMS[id]) {
+    const worn = men.map((m) => ({ ...m, arms: m.arms.map((a) => ({ upper: a.upper, fore: a.fore, side: a.side, palm: handMiddle(rig, verts, a.fore), normal: a.palm })) }));
+    arms = openArms(rig, id, worn, verts, up, timing.wornRamp === undefined ? undefined : bodyAt(swapS));
+  }
 
   const inTimes = grid(SURRENDER_IN_S, SURRENDER_IN_FPS);
   const inPoses = inTimes.map(poseAt);

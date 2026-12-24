@@ -2,7 +2,7 @@
   "unit": "recoilless_team",
   "variant": "team",
   "source": "assets/meshes/recoilless_team.glb",
-  "source_sha256": "1dbd7c8f99c8d8666636499f1e1c27c86d34dc5844f9e15791ed0de3d361a4f6",
+  "source_sha256": "9a71e4f8c6e18da9552dc65a2b339c74802eb38491be9b731070c55e52076242",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.9029
   ],
   "materials": {
-    "baked": 5,
+    "baked": 6,
     "flat": 0
   }
 }

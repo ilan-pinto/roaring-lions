@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import type { Document, Node } from '@gltf-transform/core';
 import { addVertex, dominant, readPrim, vert, writePrim, type PartMesh, type PrimData } from '../hands-geometry';
 import { addBone, writeTrack } from './edit';
-import { add, cross, dot, len, norm, qbasis, qconj, qmul, qnorm, qrot, scale, sub, type Q, type V3, type Xf } from './math';
+import { add, cross, dot, len, norm, qbasis, qconj, qmul, qnorm, qrot, qslerp, scale, sub, type Q, type V3, type Xf } from './math';
 import { Rig, tracksOf, type Pose, type RestVertex } from './rig';
 
 const LIB = path.join(fileURLToPath(new URL('../../../..', import.meta.url)), 'art', 'parts', 'hands', 'open_arm_lib.glb');
@@ -42,6 +42,10 @@ export const OPEN_ARM_TEAMS: Readonly<Record<string, readonly ManArms[]>> = {
     { rise: -0.01, head: 10, lean: [20, 14], forward: [32, 18] },
     { rise: 0.02, head: 18, lean: [20, 13], forward: [32, 18] },
     { rise: -0.045, head: 6, lean: [22, 17], forward: [32, 20] },
+  ],
+  recoilless_team: [
+    { rise: -0.045, head: 10, lean: [20, 14], forward: [32, 18] },
+    { rise: -0.015, head: 18, lean: [20, 13], forward: [32, 18] },
   ],
 };
 /** The forearm's forward tip. */
@@ -244,7 +248,12 @@ export interface OpenArms {
   readonly lines: readonly string[];
 }
 
-export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: readonly RestVertex[], up: Pose): OpenArms {
+/**
+ * `from`, when given, is the body's pose at the swap: the arms then TURN from where the old hands held to where they
+ * end, at one rate each, carried by the chest, instead of being solved for the hand's path at every key. For a man
+ * who lets go so late that the solved path would whip his forearms round in a few keys.
+ */
+export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: readonly RestVertex[], up: Pose, from?: Pose): OpenArms {
   const table = OPEN_ARM_TEAMS[id];
   const Lu = library!.figures[id].upper_m;
   const carry = (pose: Pose, joint: Node, p: V3): V3 => {
@@ -321,6 +330,23 @@ export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: 
     return { up: { t: S, r: frameY(u, along), s: 1 }, fore: { t: E, r: foreQ, s: 1 } };
   };
 
+  /** The two arms' attitudes against the chest at the swap and at the end, by arm. */
+  const ends = from && new Map(arms.map((arm) => {
+    const rel = (pose: Pose, v: number): [Q, Q] => {
+      const chest = qconj(rig.worldOf(arm.m.spine, pose).r);
+      const x = solve(arm, pose, v);
+      return [qnorm(qmul(chest, x.up.r)), qnorm(qmul(chest, x.fore.r))];
+    };
+    return [arm, [rel(from, 0), rel(up, 1)] as const];
+  }));
+  const turned = (arm: (typeof arms)[number], pose: Pose, v: number): Solved => {
+    const [a, b] = ends!.get(arm)!;
+    const chest = rig.worldOf(arm.m.spine, pose).r;
+    const S = rig.worldOf(arm.a.upper, pose).t;
+    const u = qnorm(qmul(chest, qslerp(a[0], b[0], v)));
+    return { up: { t: S, r: u, s: 1 }, fore: { t: add(S, qrot(u, [0, Lu, 0])), r: qnorm(qmul(chest, qslerp(a[1], b[1], v))), s: 1 } };
+  };
+
   const bone = (p: string, name: string): Node => rig.node(`${p}_${name}`);
   const stepped = men.flatMap((m) => [...PARTS.map((n) => bone(m.prefix, n)), bone(m.prefix, 'shball_L'), bone(m.prefix, 'shball_R'), ...m.arms.map((a) => a.upper)]);
   return {
@@ -330,7 +356,7 @@ export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: 
     lines,
     apply(pose, v, shown) {
       for (const arm of arms) {
-        const x = solve(arm, pose, v);
+        const x = ends && shown ? turned(arm, pose, v) : solve(arm, pose, v);
         for (const [name, w] of [[`openup_${arm.s}`, x.up], [`openfore_${arm.s}`, x.fore]] as const) {
           const n = bone(arm.m.prefix, name);
           pose.set(n, { ...rig.localFor(n, w, pose), s: shown ? 1 : 0 });
