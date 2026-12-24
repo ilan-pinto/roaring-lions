@@ -1506,7 +1506,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    expect(rows).toHaveLength(296); // B7: 21 GLBs, every one with a face mesh now
+    // GH-3158 (24 Dec 2026): + 2, the medic team's two men over their new `drag`.
+    expect(rows).toHaveLength(298); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is

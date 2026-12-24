@@ -206,8 +206,8 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
       drag: {
         mult: 0.5, stride: 0.7,
         men: [
-          { prefix: 'med_a', x: 0.44, z: 0.48, hand: 'R', look: 0, drop: 0.17 },
-          { prefix: 'med_b', x: 0.48, z: -0.48, hand: 'L', look: 28, drop: 0.08 },
+          { prefix: 'med_a', x: 0.44, z: 0.48, hand: 'R', look: -20, drop: 0.17 },
+          { prefix: 'med_b', x: 0.48, z: -0.48, hand: 'L', look: -5, drop: 0.08 },
         ],
         bob: 0.35, lean: 44, turn: 18, tip: 16,
         hipX: -0.1, trunk: 50, grip: [0.61, 1.09, 0.12],

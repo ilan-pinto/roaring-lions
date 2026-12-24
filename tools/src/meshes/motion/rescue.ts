@@ -68,8 +68,8 @@ export interface DragSpec {
   readonly mult: number;
   /** The step's length against `move`'s: men pulling a weight take short steps. The clip is re-timed so a planted foot still moves at the drag's speed. */
   readonly stride: number;
-  /** Each man: where he walks (team frame), the hand on the strap, how far he looks round at the casualty (degrees), and how
-   *  far he sinks at the knees (metres: the taller man goes lower, his arms being the shorter). */
+  /** Each man: where he walks (team frame), the hand on the strap, how far his head turns toward the casualty on top of his
+   *  shoulders' turn (degrees; negative, back to the way he goes), and how far he sinks at the knees (metres: the taller man goes lower, his arms being the shorter). */
   readonly men: readonly { readonly prefix: string; readonly x: number; readonly z: number; readonly hand: 'L' | 'R'; readonly look: number; readonly drop: number }[];
   /** How much of `move`'s rise and fall is left in the hips: a man bent under a pull keeps them level. */
   readonly bob: number;
