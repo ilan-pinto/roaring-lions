@@ -1515,9 +1515,12 @@ compared byte for byte before it is written (`restProof`), and a file already th
   BEFORE taking it off. `loosePieces` says it (`ofRifle`). The Mortar Team's 385 faces of the same moved too (125 / 119 / 141 a man); `mtr_crew1` keeps two real scraps (29 faces, `left`) until the
   trunk is closed. A magazine that is no longer his body changes how he lies: two of the three rest 3 degrees further over, and the same open trunk shows 343 px instead of 324.
   A magazine given back is part of everything that reads the rifle's mesh, and its colour is not the metal's: the glove check read 14.4 to 14.6 where its floor
-  is 15, with no glove changed. A check set on the metal leaves the magazine out by its PART (`magazine_vertices` in `validate_mesh_assets.py`: the one loose
+  is 15, with no glove changed. A check set on the metal leaves the magazine out by its PART (`magazine_vertices` in `tools/magazine_part.py`: the one loose
   piece of 15 cm or more), and refuses a file that says it has one (`rl_rest.looseBits`) and does not. The Mortar Team's clearance rows do the same, and count the magazine by itself
   (`magazinePiece` in `mesh_gait.ts`, the same rule; `MORTAR_MAGAZINE_DEBT`).
+  The Rifle Squad's kit belt and apron were FITTED around that magazine and stand off the first two men's bellies without it: 46 and
+  122 mm on the first (median, 90th percentile) where the limits are 40 and 80. `test_inf_kit_standoff.py` reads body and magazine, as its
+  limits were set, and holds the body alone in `ALONE_DEBT`. A refit of the belt deletes those rows.
 - **How open a man is** is measured by `tools/src/mesh_openings.ts` and held by `mesh_openings.test.ts`: the largest patch at zoom 2.5 that shows the inside of his cloth, or the
   ground through him. It does NOT see a bite out of his side that is open to the edge: judge a cut by his outline. The material is double-sided, so a hole is the inside of a surface, never a missing one. A part built inside out (a headcloth, a shield) is turned round
   first. `OPEN_YET` is a debt per team and may only go down.
