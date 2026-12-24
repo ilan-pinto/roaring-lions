@@ -28,10 +28,17 @@ def to_object(hand, name, material=None, uv=None, collection=None):
         except ValueError:
             continue
     uvl = bm.loops.layers.uv.new("UVMap")
+    per_vert = None
+    if "uvs" in hand:                      # per-vertex glTF UVs (v down); the glTF exporter flips v back
+        bm.verts.index_update()
+        per_vert = np.asarray(hand["uvs"])[used]
     for f in bm.faces:
         f.smooth = True
         for lp in f.loops:
-            lp[uvl].uv = uv if uv else (0.5, 0.5)
+            if per_vert is not None:
+                lp[uvl].uv = (float(per_vert[lp.vert.index][0]), 1.0 - float(per_vert[lp.vert.index][1]))
+            else:
+                lp[uvl].uv = uv if uv else (0.5, 0.5)
     bm.to_mesh(me)
     bm.free()
     if "normals" in hand:
