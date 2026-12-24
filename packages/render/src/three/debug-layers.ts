@@ -325,11 +325,11 @@
  *
  * ONE MORE FOR GH-471, the `missiles` rule again:
  * - `tunnel-xray` the x-ray of an identified tunnel (`../tunnel-xray.ts`):
- *                 bore and shafts, surface collars, the figures inside and
+ *                 the sunken soil, the shafts and spoil, the fighters' dots and
  *                 the discovery beam. A flag, not a `visible` write alone,
- *                 because `update` rewrites the figures' and the beam's
- *                 visibility every frame. Returns 4, the meshes it governs.
- *                 No `layerChecks` entry: no gated scenario has a tunnel.
+ *                 because `update` rewrites the dots' and the beam's
+ *                 visibility every frame. Returns 5, the meshes it governs.
+ *                 No `layerChecks` entry. `quiet`, `vehicle` and `fogged` do draw found routes, so their baselines hold this look.
  *                 `tools/src/perf/tunnel-xray-captures.ts` exercises it.
  *
  * ONE MORE FOR THE HELD-BUILDING BANNER (lead ruling 2026-10-14), the

@@ -1,5 +1,21 @@
 # Tunnels: the x-ray reveal (GH-471), built
 
+> **GH-3098 (the lead, 24 Dec 2026) replaced the look; the rules on this page stand, except where they
+> describe the bore, its rim and the crouched figures (rules 1 and 3, "What changed", "Cost").** The blue tube is gone. A found tunnel now
+> shows ON the ground, "moving ground with red dots" (`docs/art/sheets/gh3098-tunnel/`; rounds 1 to 3 and the first build, a
+> corridor with pale edges, are the record of what was turned down).
+>
+> - **The soil** over the route has sagged and cracked. It is baked once at load as LIGHT (`three/tunnel-soil.ts`) and
+>   multiplies the ground, so it has no colour and no edge of its own.
+> - **A red dot** follows each fighter inside, fainter behind a roof or a rock, and never over a unit. Every 2.4 s the soil lifts
+>   there, pebbles jump and, on dry ground, a little dust stands up.
+> - **A dug shaft with spoil** at the mouth, and at the vent once it is open.
+> - **Lapse:** once nobody holds the route it still goes out with the sim after ~16 s, but within 2 s the dots and the movement
+>   stop and the dip softens. That is also the versus rule: a route nobody watches never gives a live head count.
+> - **The finder's beam** is white-hot to pale stone, no longer blue. The sweep along the route is as it was.
+> - **Four draws at most, as before.** During the beam's 1.2 s the dots behind roofs wait.
+> - Finding a tunnel is untouched, and so are the minimap and the feed.
+
 Status: **approved by the lead on 2026-10-08 as mocked, with all three defaults, and
 built.** The mock and its decision record are on draft #473, which this PR supersedes.
 
@@ -17,9 +33,9 @@ built.** The mock and its decision record are on draft #473, which this PR super
 
 ## The approved rules
 
-1. **The fighters inside.** One hostile silhouette per occupant (`state.tunnelIn`), so
+1. **The fighters inside.** One hostile mark per occupant (a red dot since GH-3098) (`state.tunnelIn`), so
    the count shown is the real one. The walk is invented: the sim keeps no position for
-   a buried unit, so each figure has a home on the route chosen by id and paces either
+   a buried unit, so each mark has a home on the route chosen by id and paces either
    side of it on the sim clock.
 2. **The whole route lights** while any `mark_tunnel` carrier of side 0 sees any tile of
    it (`markerSeesTile`, read at the trail's 5 Hz refresh).
@@ -75,7 +91,15 @@ writes to the sim. There is no change under `packages/sim`.
 - **Bore rebuilds.** The bore is rebuilt when the route set or the elevation grid
   changes.
 
-## Cost (measured on the built code, Metal M3 Pro, zoom 2.2)
+## Cost since GH-3098
+
+Four draws at most: the soil, the marks (shafts, spoil, the discovery sweep), the life over the fighters, and either the dots seen
+behind a roof or the beam. Two with nobody inside, none while nothing is identified; a test pins it at 16 routes and 200 occupants.
+The soil is baked once a mission (up to about 190 ms in a cloud container, Node); a fallen building or a swung gate lays the meshes
+anew over it (6 to 12 ms). 64 fighters are 1,280 instances. No GPU frame time has been measured for this look: the table below is
+the blue bore's.
+
+## Cost of the first look (measured on the built code, Metal M3 Pro, zoom 2.2)
 
 Draw calls and triangles were counted with `info.autoReset` off over one repaint, with
 the group toggled. Frame time is 3 rounds x 60 repaints, with `gl.finish` inside the
@@ -102,6 +126,9 @@ of these meshes reaches the shadow or AO passes.
   geometry.
 - **The minimap line does not fade with the world's lapse.** It shows while the route
   is identified.
-- **No gated golden scenario contains a tunnel.** `relief` frames `tel_marum` without
-  `&tunnel`, so the visual gate should read no change. CI's `visual` job is the
-  confirmation; nothing is blessed here.
+- **Three gated golden scenarios contain a found tunnel:** `quiet`, `vehicle` and
+  `fogged`, all on `beit_sahwan_outskirts`, which finds two routes with no `&tunnel`.
+  A change to this look turns them red until a bless from CI. For the GH-3098 build,
+  hiding the new drawing leaves only the old blue corridors different from the
+  committed pictures in the world, so nothing else moved
+  (`docs/art/sheets/gh3098-tunnel/gate.jpg`: committed left, new right).

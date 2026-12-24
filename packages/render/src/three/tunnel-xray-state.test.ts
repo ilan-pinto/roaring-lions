@@ -9,7 +9,10 @@ import {
   XRAY_FADE_FLOOR,
   XRAY_FORGET_S,
   XrayRouteClock,
+  XRAY_REMEMBER_S,
   figureAlongRoute,
+  figureStir,
+  xrayRemembered,
   xrayTarget,
 } from './tunnel-xray-state';
 
@@ -99,6 +102,29 @@ describe('XrayRouteClock', () => {
     expect(c.strength[0]).toBe(lapsed);
   });
 
+  it('lapsed: turns into a memory within 2.3 s and stays one; seen again, it comes back at once', () => {
+    expect(XRAY_REMEMBER_S).toBe(2);
+    expect([0, 0.3, 1.3, 2.3, 9].map(xrayRemembered).map((v) => Number(v.toFixed(9)))).toEqual([0, 0, 0.5, 1, 1]);
+    const c = new XrayRouteClock();
+    c.discover(0, 0, 0);
+    c.setRoute(0, 2, true, 0);
+    run(c, 0, 0.25);
+    expect(c.remembered[0]).toBe(0);
+    run(c, 0.3, 2.4);
+    expect(c.remembered[0]).toBe(1);
+    // The route is still strong when the turn is done: what fades is the next 14 s.
+    expect(c.strength[0]).toBeGreaterThan(0.85);
+    c.step(2.4, 1);
+    expect(c.remembered[0]).toBe(1);
+    for (let t = 2.45; t <= 2.8; t += 0.05) {
+      c.setRoute(0, 2, true, t);
+      c.step(t, 1);
+      // Eased, never a snap: a fifth of the way back each tick.
+      if (t < 2.46) expect(c.remembered[0]).toBeCloseTo(0.8, 6);
+    }
+    expect(c.remembered[0]).toBe(0);
+  });
+
   it('lost: goes out', () => {
     const c = new XrayRouteClock();
     c.discover(0, 0, 0);
@@ -116,6 +142,16 @@ describe('XrayRouteClock', () => {
     expect(c.discover(3, 20, 0)).toBe(false);
     expect(c.beamAlpha(20.1)).toBe(0);
     expect(c.discover(4, 30, 0)).toBe(true);
+  });
+
+  it('a route identified with no event seen is swept: its front is one the shader\'s 0.4-tile fade still has a width at', () => {
+    const c = new XrayRouteClock();
+    c.setRoute(0, 2, true, 1);
+    run(c, 1, 2);
+    expect(c.strength[0]).toBeGreaterThan(0.9);
+    // A 32-bit float, as the GPU holds it: at 1.2e10 both ends of the fade were the same number.
+    expect(c.front[0]).toBeGreaterThan(1000);
+    expect(Math.fround(c.front[0] - 0.4)).toBeLessThan(Math.fround(c.front[0] + 0.4));
   });
 
   it('sweeps from the origin outward at a finite speed', () => {
@@ -139,5 +175,34 @@ describe('figureAlongRoute', () => {
       }
     }
     expect(figureAlongRoute(1, 0, 10, 0).s).not.toBe(figureAlongRoute(2, 0, 10, 0).s);
+  });
+});
+
+describe('figureStir', () => {
+  it('lifts and settles once a beat of 2.4 s, in its first 0.55, then lies still', () => {
+    const ups = Array.from({ length: 480 }, (_, i) => figureStir(5, 100 + i * 0.01));
+    expect(Math.max(...ups.map((u) => u.up))).toBeGreaterThan(0.99);
+    const moving = ups.filter((u) => u.up > 0).length / ups.length;
+    expect(moving).toBeGreaterThan(0.5);
+    expect(moving).toBeLessThan(0.6);
+    for (const u of ups) if (u.age === 1) expect(u.up).toBe(0);
+  });
+
+  it('names the moment it began: the same one all through a beat, 2.4 s after the last, never in the future', () => {
+    const starts = [...new Set(Array.from({ length: 480 }, (_, i) => figureStir(5, 100 + i * 0.01).sinceS.toFixed(6)))].map(Number);
+    expect(starts.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeCloseTo(2.4, 5);
+    for (const id of [1, 5, 9]) {
+      for (const t of [0, 3.3, 71]) {
+        const { sinceS } = figureStir(id, t);
+        expect(sinceS).toBeLessThanOrEqual(t);
+        // It IS the moment: a hair later the stir has only just begun.
+        expect(figureStir(id, sinceS + 0.01).age).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('two fighters keep two beats', () => {
+    expect(figureStir(1, 50).age).not.toBe(figureStir(2, 50).age);
   });
 });
