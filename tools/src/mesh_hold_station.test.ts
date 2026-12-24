@@ -103,8 +103,10 @@ describe('GH-1573: a hold station per man', () => {
       const rig = await rigOf(id);
       const rh = rlHands(rig)!;
       const first = Object.keys(rh.weapons)[0];
-      expect(stationsFor(rig, rh, first, weaponFrameOf(rig, first)!, 'L'), `${id} ${first}`).toBe(rh.stations);
-      for (const p of Object.keys(rh.weapons).slice(1)) expect(stationsFor(rig, rh, p, weaponFrameOf(rig, p)!, 'L'), `${id} ${p}`).not.toBe(rh.stations);
+      // By value: a file built since GH-1573 stores a row per man too (`figure_stations`, GH-3164's Recon Team is the first),
+      // and the first man reads his own, which is the same numbers.
+      expect(stationsFor(rig, rh, first, weaponFrameOf(rig, first)!, 'L'), `${id} ${first}`).toEqual(rh.stations);
+      for (const p of Object.keys(rh.weapons).slice(1)) expect(stationsFor(rig, rh, p, weaponFrameOf(rig, p)!, 'L'), `${id} ${p}`).not.toEqual(rh.stations);
     }
   }, 120_000);
 

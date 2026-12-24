@@ -248,7 +248,7 @@ const HAND_VISIBILITY_EXEMPT: Readonly<Record<string, string>> = {
   officer_engineer: 'sap L 0 of 8 (the Combat Engineer body: the firing claw is behind the rifle); dalia R 5',
   officer_fires: 'sagi both hands 0 of 8: the arm is fused into the torso',
   recoilless_team: 'rcl_fire both hands 4; rcl_load L 4-5',
-  recon_zikit: 'zk_spot L 3, zk_rifle L 3 in idle, zk_radio 3-5',
+  // recon_zikit left 24 Dec 2026 (GH-3164, the Rifle Squad body): every hand shows in 6 of 8 facings or more.
   rpg_team: 'rpg_load L shows in 3 of 8 facings in idle',
   sarim_rifles: 'every hand 5 of 8 in idle',
   sniper_team: 'both men, both hands 0 of 8: the arms are welded to the torso',

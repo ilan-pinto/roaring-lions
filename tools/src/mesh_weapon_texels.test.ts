@@ -51,6 +51,9 @@ const CEILING: Readonly<Record<string, Readonly<Record<string, { faces: number; 
   // The bearer's re-read on L1 (the lead, 21 Nov 2026: his trunk 7 % broader): the same 298 faces, 445.0 cm2, the skirt
   // widened with the trunk under it
   mortar_team: { mtr_crew0: { faces: 310, cm2: 480 }, mtr_crew1: { faces: 252, cm2: 360 }, mtr_no3: { faces: 298, cm2: 446 } },
+  // GH-3164: the same body, man for man the Rifle Squad's counts (read 24 Dec 2026: 241 / 250 / 251 faces, 354.0 / 362.3 /
+  // 386.1 cm2), so its ceilings.
+  recon_zikit: { zk_spot: { faces: 241, cm2: 355 }, zk_rifle: { faces: 250, cm2: 363 }, zk_radio: { faces: 251, cm2: 387 } },
 };
 
 function warmFaces(glb: GlbFile, fig: string): { all: number; faces: number; cm2: number } {
@@ -84,7 +87,8 @@ describe('the weapon mesh of a skinned Meshy team carries no cloth', { timeout: 
   it('reads the population it says it reads, and every man has a ceiling', () => {
     expect(rows.map(([t, f]) => `${t}/${f}`).sort()).toEqual([
       'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',
-      'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
+      'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3',
+      'recon_zikit/zk_radio', 'recon_zikit/zk_rifle', 'recon_zikit/zk_spot', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
     ]);
     for (const [team, fig, glb] of rows) {
       expect(CEILING[team]?.[fig], `${team}/${fig}: no ceiling`).toBeDefined();

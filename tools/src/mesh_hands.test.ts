@@ -188,6 +188,15 @@ const FUSED_HAND_OPEN: Readonly<Record<string, readonly string[]>> = {
   // firing forearm reads 0.288 m elbow to wrist (the band 0.255-0.285; 4 % read inside it)
   'mortar_team mtr_no3_L': ['palm breadth', 'visible forearm', 'hung elbow height over stature'],
   'mortar_team mtr_no3_R': ['hung elbow height over stature'],
+  // The Recon Team (GH-3164, 24 Dec 2026): the Rifle Squad's body in three scalings of its own, and each man reads as the
+  // squad's man of his size: firing palms 0.070-0.071 across, hung elbows 0.641-0.653, and the radio man (x1.08 across)
+  // the f2's firing fist 0.168 long with its forearm 0.300.
+  'recon_zikit zk_spot_L': ['palm breadth', 'hung elbow height over stature'],
+  'recon_zikit zk_spot_R': ['hung elbow height over stature'],
+  'recon_zikit zk_rifle_L': ['palm breadth', 'hung elbow height over stature'],
+  'recon_zikit zk_rifle_R': ['hung elbow height over stature'],
+  'recon_zikit zk_radio_L': ['hand length', 'palm breadth', 'visible forearm', 'hung elbow height over stature'],
+  'recon_zikit zk_radio_R': ['hung elbow height over stature'],
 };
 
 /** The figures of each fused team (literals: a team that ships fused without a row here fails the population check). */
@@ -195,13 +204,14 @@ const FUSED_FIGURES: Readonly<Record<string, readonly string[]>> = {
   demo_squad: ['demo_a', 'demo_b'],
   inf_squad: ['f0', 'f1', 'f2'],
   mortar_team: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], // the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's body
+  recon_zikit: ['zk_radio', 'zk_rifle', 'zk_spot'], // GH-3164 (24 Dec 2026): the same body
   yahalom_squad: ['yah_a', 'yah_b'],
 };
 
 describe('a fused (Meshy) figure\'s hands, against the same bands: every violation named', () => {
   const fused = readdirSync(MESHES).filter((n) => n.endsWith('.glb')).map((n) => n.slice(0, -4)).filter((t) => isFusedHands(`${MESHES}${t}.glb`));
   it('reads the fused population: the Rifle Squad and the Combat Engineers, and every exemption names one of their hands', () => {
-    expect(fused).toEqual(['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad']);
+    expect(fused).toEqual(['demo_squad', 'inf_squad', 'mortar_team', 'recon_zikit', 'yahalom_squad']);
     expect(Object.keys(FUSED_FIGURES).sort()).toEqual(fused);
     for (const k of Object.keys(FUSED_HAND_OPEN)) {
       const [team, hand] = k.split(' ');

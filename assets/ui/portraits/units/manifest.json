@@ -348,13 +348,13 @@
     "recon_zikit": {
       "file": "recon_zikit.png",
       "extent": [
-        128,
+        168,
         174
       ],
       "lead": {
         "file": "lead/recon_zikit.png",
         "extent": [
-          66,
+          84,
           174
         ]
       }

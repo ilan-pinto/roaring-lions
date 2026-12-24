@@ -2352,7 +2352,9 @@ GLOVE_SLEEVE_REACH_M = 0.06
 GLOVE_BAKED_TONE = {"inf_squad": {"L_floor": 20.0, "hue": (40.0, 75.0)}, "demo_squad": {"L_floor": 20.0, "hue": (40.0, 75.0)},
                     "yahalom_squad": {"L_floor": 20.0, "hue": (40.0, 75.0)},
                     # the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's body and glove, so its ruling
-                    "mortar_team": {"L_floor": 20.0, "hue": (40.0, 75.0)}}
+                    "mortar_team": {"L_floor": 20.0, "hue": (40.0, 75.0)},
+                    # GH-3164: the Recon Team on the same body and bake (read L* 22.0-22.5, 16.2 dE), so the same row
+                    "recon_zikit": {"L_floor": 20.0, "hue": (40.0, 75.0)}}
 #: B3 (the review of 9 Nov): no glove-coloured sample where the hand weight, interpolated across the face, is under
 #: GLOVE_SPILL_HW and which lies more than GLOVE_SPILL_M proximal of the wrist (up the sleeve). Round 4 painted whole cuff triangles by their hand vertices and ran glove-coloured wedges 8-10 cm up the
 #: support sleeve; the gate, sampling vertex UVs only, could not see a triangle's inside. Read inside every face with any

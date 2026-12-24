@@ -50,12 +50,6 @@ const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [numb
   },
   // Something of the prop, lying on the ground, through the loader.
   recoilless_team: { 'prop in rcl_load': [26, 44], 'rcl_load in prop': [7, 4] },
-  recon_zikit: {
-    'prop in zk_spot': [5, 15],
-    'zk_radio in zk_spot': [1, 0],
-    'zk_spot in prop': [12, 6],
-    'zk_spot in zk_radio': [5, 10],
-  },
   // The two prone men's bodies cross. Their `pinned` is their own lying pose, so they do it standing idle too.
   sniper_team: { 'snp_a in snp_b': [125, 73], 'snp_b in snp_a': [162, 62] },
 };

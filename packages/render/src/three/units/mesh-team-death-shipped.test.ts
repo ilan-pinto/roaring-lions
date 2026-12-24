@@ -195,6 +195,7 @@ describe('which death path each shipped rig takes', () => {
     // 2026-10-05: the captured falls are back on the three teams that
     // replaced the supplied bipeds (tools/units/mocap.py) -- D3's `falling`.
     inf_squad: 'falling',
+    recon_zikit: 'falling', // GH-3164: the Rifle Squad's body, with its captured falls
     sarim_rifles: 'falling',
     yahalom_squad: 'falling',
     // GH-709 phase 3 (22 Oct): the grenadier squad plays the captures inf_squad played then (the KDF soldier's deaths;

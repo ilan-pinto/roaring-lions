@@ -93,7 +93,7 @@ const CARBINE_IN_HAND: Readonly<Record<string, readonly string[]>> = {
 const HELD = Object.entries(MOTION_TEAMS).flatMap(([team, spec]) =>
   spec.figures
     .filter((f) => f.weapon && !(spec.mortar && CARBINE_IN_HAND[f.prefix]?.length === 0))
-    .map((f) => ({ team, prefix: f.prefix, kind: f.weapon!, kneels: !!f.kneels, only: spec.mortar ? CARBINE_IN_HAND[f.prefix] : undefined }))
+    .map((f) => ({ team, prefix: f.prefix, kind: f.weapon!, kneels: !!f.kneels, observes: !!f.observes, only: spec.mortar ? CARBINE_IN_HAND[f.prefix] : undefined }))
 );
 
 describe('the hold can fail on a fused (Meshy) hand', () => {
@@ -126,15 +126,18 @@ describe('the hold: hands on the weapon, eye over the bore', () => {
     // GH-826 unit "Yahalom" (17 Nov 2026): + 1, yah_a, the detector bearer who used to hold a pole.
     // The Mortar + Spike uplift (20 Nov 2026): + 1, the assistant gunner, whose carbine is in his hands on the walk (the
     // bearer, the old No.3, was here already; the gunner carries the tube, CARBINE_IN_HAND).
-    expect(HELD).toHaveLength(25);
+    // GH-3164 (24 Dec 2026): + 2, the Recon spotter and radio man, who used to hold nothing.
+    expect(HELD).toHaveLength(27);
   });
 
   for (const h of HELD) {
     // A tube keeps the importer's own carry in idle/move (apply-hold.ts), so
     // only its aimed clips are the hold's.
-    const aimed = h.only ? [] : ['fire', 'moveFire', ...(h.kneels ? ['kneel'] : [])];
+    // ...and a man at an optic (`FigureSpec.observes`, the Recon spotter) aims on the move only: kneeling, and in `fire`,
+    // which is that kneel, he looks through his scope with the carbine at the low ready.
+    const aimed = h.only ? [] : h.observes ? ['moveFire'] : ['fire', 'moveFire', ...(h.kneels ? ['kneel'] : [])];
     // ...except the Spike, whose carry is the hold's too (apply-hold.ts). A mortar crewman: his carbine at low ready on the walk.
-    const ready = h.only ?? (h.kind === 'rifle' || h.kind === 'spike' ? ['idle', 'move'] : []);
+    const ready = h.only ?? (h.kind === 'rifle' || h.kind === 'spike' ? ['idle', 'move', ...(h.observes ? ['fire', 'kneel'] : [])] : []);
     const eyeClips = h.kind === 'manpad' ? [] : aimed; // a MANPAD aims 35 deg up: no cheek weld
     for (const clip of [...ready, ...aimed]) {
       // One measurement per clip, both gates read from it.

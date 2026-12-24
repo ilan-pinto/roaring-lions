@@ -68,6 +68,8 @@ interface SkinnedVerts {
   /** Bind-pose positions and the dominant joint NAME per vertex. */
   readonly pos: V3[];
   readonly joint: string[];
+  /** The mesh node each vertex is in: its role. */
+  readonly role: string[];
   /** Joint heads in the bind pose, by joint name. */
   readonly heads: Map<string, V3>;
   /** Each joint's inverse-bind matrix (column-major): world bind position -> the joint's own frame. */
@@ -81,6 +83,7 @@ export function readSkinned(glb: GlbFile): SkinnedVerts {
   const nodes = glb.json.nodes ?? [];
   const pos: V3[] = [];
   const joint: string[] = [];
+  const role: string[] = [];
   const heads = new Map<string, V3>();
   const ibms = new Map<string, number[]>();
   let triangles = 0;
@@ -112,10 +115,11 @@ export function readSkinned(glb: GlbFile): SkinnedVerts {
         }
         pos.push([p.data[v * 3], p.data[v * 3 + 1], p.data[v * 3 + 2]]);
         joint.push(best < 0 ? '' : (nodes[skin.joints[best]]?.name ?? ''));
+        role.push(node.name ?? '');
       }
     }
   }
-  return { pos, joint, heads, ibms, triangles };
+  return { pos, joint, role, heads, ibms, triangles };
 }
 
 /** The bind-pose position of a joint: the translation of the inverse of its (rigid) inverse-bind matrix. */
@@ -268,11 +272,7 @@ export function measureFallbackHand(path: string, prefix: string, side: 'L' | 'R
   const unit: V3 = [axis[0] / an, axis[1] / an, axis[2] / an];
   const wrist: V3 = [elbow[0] + unit[0] * wristT, elbow[1] + unit[1] * wristT, elbow[2] + unit[2] * wristT];
   const hand = own.filter((p) => dot(sub(p, elbow), unit) >= wristT);
-  // stature: the top of every vertex this figure's bones own
-  const prefixRe = new RegExp(`^${prefix}_`);
-  let top = -Infinity;
-  sk.pos.forEach((p, i) => { if (prefixRe.test(sk.joint[i]) && !/_death_root$/.test(sk.joint[i])) top = Math.max(top, p[1]); });
-  return readingFrom(`${fb}@${wristT}`, hand, hand, wrist, elbow, top);
+  return readingFrom(`${fb}@${wristT}`, hand, hand, wrist, elbow, topOf(sk, prefix));
 }
 
 /** The spec's bands, as a list of what is wrong. Empty is a pass. */
@@ -291,13 +291,18 @@ export function handViolations(r: HandReading, b: typeof HAND_BANDS = HAND_BANDS
   return out;
 }
 
-/** The top of every vertex this figure's bones own (the stature the hung elbow is read against); death roots excluded. */
-export function statureOf(path: string, prefix: string): number {
-  const sk = readSkinned(readGlb(path));
+/** The top of the man: every vertex this figure's bones own, death roots excluded. `metal` is what code built and strapped
+ *  on, never the man: with it the Recon radio man stood as tall as his whip (GH-3164). */
+function topOf(sk: SkinnedVerts, prefix: string): number {
   const prefixRe = new RegExp(`^${prefix}_`);
   let top = -Infinity;
-  sk.pos.forEach((p, i) => { if (prefixRe.test(sk.joint[i]) && !/_death_root$/.test(sk.joint[i])) top = Math.max(top, p[1]); });
+  sk.pos.forEach((p, i) => { if (prefixRe.test(sk.joint[i]) && !/_death_root$/.test(sk.joint[i]) && sk.role[i] !== 'metal') top = Math.max(top, p[1]); });
   return top;
+}
+
+/** The stature the hung elbow is read against. */
+export function statureOf(path: string, prefix: string): number {
+  return topOf(readSkinned(readGlb(path)), prefix);
 }
 
 /**

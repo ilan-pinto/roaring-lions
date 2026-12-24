@@ -2,7 +2,7 @@
   "unit": "recon_zikit",
   "variant": "lead",
   "source": "assets/meshes/recon_zikit.glb",
-  "source_sha256": "f6040abe919bf79b7527b6689eb97b0143040442e2128fcfce7ab4384cbe5a05",
+  "source_sha256": "f5d1a9af606375efc294950ea797d96901749de49ecd71b42c906aad5805b016",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -11,14 +11,14 @@
     0.88
   ],
   "ndc_box": [
-    0.3421,
-    0.6579,
+    0.2957,
+    0.7043,
     0.06,
     0.94
   ],
   "materials": {
-    "baked": 3,
-    "flat": 2
+    "baked": 4,
+    "flat": 1
   },
-  "lead_figure": "zk_spot"
+  "lead_figure": "zk_rifle"
 }

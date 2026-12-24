@@ -49,7 +49,7 @@ const UNARMED_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>>
   officer_fires: { sagi: 'the observer: nothing in hand, arm fused into the torso' },
   officer_infantry: { maya: 'officer with no weapon part at all' },
   recoilless_team: { rcl_load: 'loader: no round, no weapon' },
-  recon_zikit: { zk_radio: 'radio operator: a radio (metal), no rifle', zk_spot: 'spotter: nothing in hand' },
+  // recon_zikit left 24 Dec 2026 (GH-3164, the Rifle Squad body): all three men carry its carbine.
   // yahalom_squad left 17 Nov 2026 (GH-826 unit "Yahalom"): both Yahalom Engineers carry the Meshy body's carbine, and the
   // kneeling twin `yah_ak` is gone. The unarmed detector bearer and his twin are read off the frozen rigid file below.
   manpad_team: { mpd_spot: 'spotter: a scope (metal), no weapon' },

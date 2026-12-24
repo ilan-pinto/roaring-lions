@@ -196,7 +196,9 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // E5 (GH-181, 2026-10-01): the bought-only Shmamit team and Peten Gunship, from a fresh
   // `tools/src/perf/unit-footprints.ts` run (footprint 0.476 and 0.778 tile). recon_zikit
   // 0.55 -> 0.53 at spike-walk (6 Oct): the spotter stands beside his tripod (0.454 tile).
-  recon_zikit: 0.53, heli_peten_gunship: 0.9,
+  // recon_zikit 0.53 -> 0.66 (GH-3164, 24 Dec 2026, a fresh `unit-footprints.ts` run, footprint 0.566 tile): the Rifle
+  // Squad's body in its wedge, the radio man 7 cm wider, and the tripod at the spotter's eye.
+  recon_zikit: 0.66, heli_peten_gunship: 0.9,
   // GH-698 (2026-10-21): the UH-60 Yanshuf, from a fresh `unit-footprints.ts` run
   // (footprint 0.928 tile, rotor excluded like the Petens'): 1.15 x that, rounded up.
   heli_yanshuf: 1.07,

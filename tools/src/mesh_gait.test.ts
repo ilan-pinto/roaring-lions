@@ -886,7 +886,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   // B5 (2026-10-01): the Meshy breach figure, boot = below 0.09 H, two men.
   'breach_team.glb move': 518, // A3.1: see militia_cell's note
   // E5 (2026-10-01): the Meshy recon figure, boot = below 0.09 H, three men.
-  'recon_zikit.glb move': 498, // spike-walk (6 Oct): the spotter walks too -- three men, 166 each
+  'recon_zikit.glb move': 11376, // GH-3164: the Rifle Squad's skinned body, three men, its count; was 498
   // GH-707 P2 (22 Oct): the Meshy medic figure, boot = below 0.09 H, two bodies (278 each).
   'inf_medic_squad.glb move': 556,
   // GH-709 Phase 7 (2026-10-22): mortar_team's Meshy crewman three times --
@@ -919,7 +919,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   'manpad_team.glb moveFire': 711,
   'recoilless_team.glb moveFire': 518,
   'breach_team.glb moveFire': 518,
-  'recon_zikit.glb moveFire': 498,
+  'recon_zikit.glb moveFire': 11376, // as move; was 498
   'at_nlos_team.glb moveFire': 590, // 588 -> 590, see `move`
   'atgm_cell.glb moveFire': 328,
   'mortar_crew.glb moveFire': 300,
@@ -1506,7 +1506,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    expect(rows).toHaveLength(296); // B7: 21 GLBs, every one with a face mesh now
+    // GH-3164 (24 Dec 2026): + 1. The Recon Team on the Rifle Squad's body: its three move heads fall under the lever floor
+    // (listed below, - 3), zk_rifle's pinned head reads again (+ 1), and all three crouch alive on `down` instead of being
+    // scaled out (+ 3).
+    expect(rows).toHaveLength(297); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1666,9 +1669,7 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'recoilless_team.glb moveFire',
       'recoilless_team.glb pinned',
       'recoilless_team.glb pinned',
-      'recon_zikit.glb down',
-      'recon_zikit.glb down',
-      'recon_zikit.glb down',
+      // (recon_zikit left, GH-3164: its men crouch alive on `down`, as the Rifle Squad's)
       'rpg_team.glb down',
       'rpg_team.glb down',
       'sniper_team.glb down',
@@ -1728,7 +1729,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'inf_grenadier.glb pinned gre0_head 0.0231',
       'inf_grenadier.glb pinned gre1_head 0.0206',
       'inf_grenadier.glb pinned gre2_head 0.0278',
-      'recon_zikit.glb pinned zk_rifle_head 0.0149',
+      // GH-3164: the run's lean puts these heads' joint over the face, as the Rifle Squad's.
+      'recon_zikit.glb move zk_radio_head 0.0286',
+      'recon_zikit.glb move zk_rifle_head 0.0272',
+      'recon_zikit.glb move zk_spot_head 0.0263',
       'civilians/civilian_woman.glb idle Head 0.0089',
       'civilians/civilian_woman.glb move Head 0.0073',
       // GH-707 P2 (22 Oct): the medics' pinned heads fold over like the other rifle-holders'.
@@ -1836,6 +1840,9 @@ const WEAPON_RIGS: readonly {
    *  deg down, which an aim is supposed to leave. Absent on the rig.py
    *  launchers the pass leaves on the forearm, which keep the drift rule. */
   readonly aimDeg?: number | Readonly<Record<string, number>>;
+  /** A weapon that is CARRIED in these clips, not aimed (the Recon spotter's at his optic, GH-3164): its elevation is
+   *  held to its own idle, and it has no bearing to hold. It must read OFF the bearing, or the flag is stale. */
+  readonly carried?: boolean;
 }[] = [
   // The motion pass's held weapons (`tools/src/meshes/motion/hold.ts`): every
   // aimed clip -- `fire`, `moveFire` where the file has one, and `kneel`.
@@ -1876,8 +1883,11 @@ const WEAPON_RIGS: readonly {
   // tube rides the kneeling body that walker stands in for -- scaled out of
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
   { file: 'recoilless_team.glb', role: 'weapon', joint: /_forearm_R$/, figures: 1, clips: ['fire'] },
-  // spike-walk (6 Oct): the Zikit's rifle is the hold's now, aimed in the kneel too.
-  { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_rifle_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
+  // GH-3164: the Rifle Squad's body, so its aims (zk_rifle is f1's size, zk_radio f2's). The spotter aims on the move only:
+  // at rest and at his optic his carbine stays at the low ready, held to his own idle.
+  { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_(rifle|radio)_weapon$/, figures: 2, clips: ['fire', 'moveFire', 'kneel'], aimDeg: { zk_rifle_weapon: 0.81, zk_radio_weapon: 1.29 } },
+  { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_spot_weapon$/, figures: 1, clips: ['moveFire'], aimDeg: 0.55 },
+  { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_spot_weapon$/, figures: 1, clips: ['fire', 'kneel'], carried: true },
 ];
 
 /** An aimed clip's weapon may sit this far off its aim elevation (`aimDeg`).
@@ -2097,9 +2107,10 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.
   'recoilless_team.glb rcl_fire_forearm_R': -5.2, // [-7.24, -3.15]
-  // spike-walk (6 Oct): the Zikit's rifle at the hold's low ready, as every
-  // held rifle; before, 2.47 -- a level carry on the forearm.
-  'recon_zikit.glb zk_rifle_weapon': -30,
+  // GH-3164: the Rifle Squad body's sculpted carry, one per size, as f0 / f1 / f2 read it.
+  'recon_zikit.glb zk_spot_weapon': -46.63,
+  'recon_zikit.glb zk_rifle_weapon': -44.86,
+  'recon_zikit.glb zk_radio_weapon': -41.13,
 };
 
 /**
@@ -2148,9 +2159,15 @@ describe('mesh unit weapons -- the axis measured from the weapon, not from a bon
         expect(a.extentM, `${file} ${clip} ${a.joint}: cloud length`).toBeGreaterThan(
           WEAPON_MIN_EXTENT_M
         );
-        expect(Math.abs(a.meanDeg), `${file} ${clip} ${a.joint}: mean`).toBeLessThan(
-          WEAPON_MEAN_DEG
-        );
+        if (spec.carried) {
+          expect(Math.abs(a.meanDeg), `${file} ${clip} ${a.joint}: it points where he faces, so it is aimed`).toBeGreaterThan(
+            WEAPON_MEAN_DEG
+          );
+        } else {
+          expect(Math.abs(a.meanDeg), `${file} ${clip} ${a.joint}: mean`).toBeLessThan(
+            WEAPON_MEAN_DEG
+          );
+        }
         expect(a.maxDeg - a.minDeg, `${file} ${clip} ${a.joint}: spread`).toBeLessThan(
           WEAPON_SPREAD_DEG
         );
@@ -2200,6 +2217,8 @@ describe('mesh unit weapons -- the axis measured from the weapon, not from a bon
       'manpad_team.glb',
       'militia_cell.glb',
       'recoilless_team.glb',
+      'recon_zikit.glb',
+      'recon_zikit.glb',
       'recon_zikit.glb',
       'rpg_team.glb',
       'rpg_team.glb',
@@ -2466,7 +2485,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // `wreckAlt` is the fall's own last frame, on the living body.
   // GH-826 unit 1 (13 Nov 2026): + demo_squad, a skinned Meshy body on the soldier's captures (`fall` ships, mocap.py).
   // mortar_team since the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, on its captures (mocap.py)
-  const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
+  const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'recon_zikit.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
   // GH-2800: yahalom_squad falls forward only, so it carries no `fallAlt` (the pick has no bit to draw).
   const FALL_ALT_FILES: string[] = ['sarim_rifles.glb'];
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
@@ -2511,7 +2530,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // These men go on by exactly this much, on purpose (GH-2961 and GH-1572, 23 Dec 2026): they used to come to rest in the man beside
   // them (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
   // what the 0.05 is for, and it stands for every other man.
-  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.3672, 'mortar_team.glb fall mtr_crew1_root': 0.6731, 'mortar_team.glb fall mtr_no3_root': 0.612 };
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'recon_zikit.glb fall zk_rifle_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.3672, 'mortar_team.glb fall mtr_crew1_root': 0.6731, 'mortar_team.glb fall mtr_no3_root': 0.612 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);
@@ -2698,6 +2717,7 @@ const CAPTURED_MOTION_FILES: Readonly<Record<string, string>> = {
   inf_grenadier: 'inf_grenadier.glb',
   inf_squad: 'inf_squad.glb',
   mortar_team: 'mortar_team.glb', // the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's body, on its captures
+  recon_zikit: 'recon_zikit.glb', // GH-3164 (24 Dec 2026): the same body, on the same captures
   sarim_rifles: 'sarim_rifles.glb',
   yahalom_squad: 'yahalom_squad.glb',
 };
@@ -3774,6 +3794,7 @@ const WEAPON_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'inf_grenadier.glb': ['gre0_root', 'gre1_root', 'gre2_root'],
   'inf_squad.glb': ['f0_root', 'f1_root', 'f2_root'],
   'mortar_team.glb': ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root', 'prop'],
+  'recon_zikit.glb': ['zk_radio_root', 'zk_rifle_root', 'zk_spot_root'],
   'sarim_rifles.glb': ['sar0_root', 'sar1_root', 'sar2_root'],
   'sniper_team.glb': ['snp_a_death_root'],
   'yahalom_squad.glb': ['yah_a_root', 'yah_b_root'],

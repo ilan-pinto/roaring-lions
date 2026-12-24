@@ -283,6 +283,13 @@ SOURCES["mortar_team"] = dict(
 )
 
 #: A constant a team's row moved, as it was (the pilot's), while that team builds: `_team_constants` puts it back.
+# GH-3164 (the plan of 22 Dec 2026, route B): the Recon Team is the pilot's body in the pilot's own three scalings, the
+# men keyed by role. The 0.98-wide man is `rig.TEAM_FIGURES`'s first (the glove's texels are read off him).
+SOURCES["recon_zikit"] = dict(
+    SOURCES["inf_squad"],
+    bodies={"zk_spot": (1.84 / 1.78, 0.98), "zk_rifle": (1.0, 1.0), "zk_radio": (1.72 / 1.78, 1.08)},
+)
+
 _MOVED_CONSTANTS = {}
 
 
@@ -2556,12 +2563,63 @@ def _yahalom_extras(figures, Js, co0, src):
     return parts, [(YAH_CHARGE_BONE, None, (at[0], at[1], 0.10), (at[0], at[1], 0.40))], forced
 
 
+#: recon_zikit's own gear (GH-3164; the plan of 22 Dec 2026, section 2: what survives the body change as code is the radio
+#: man's whip and the spotter's tripod scope). The whip is 0.90 m at 80 degrees, leaning back, from the rear-most surface of
+#: zk_radio's own back at shoulder height (the body carries no radio pack; the plan's sensors tier 3 kit adds one). The
+#: tripod stands RECON_TRIPOD_FROM_SLOT ahead of zk_spot on the team's `prop` bone, its scope at his KNEELING eye.
+WHIP_LEN, WHIP_R, WHIP_PITCH_DEG = 0.90, 0.012, 100.0
+RECON_TRIPOD_FROM_SLOT = (0.38, 0.0)
+SCOPE_SIZE = (0.32, 0.09, 0.09)
+LEG_R, LEG_SPLAY = 0.012, 0.22
+#: his eyes over his chin (the figure's own `chin` landmark), and the kneeling eye is the standing eye less this share of
+#: the crotch height (the motion pass's kneel drops the hips so)
+RECON_EYE_ABOVE_CHIN = 0.11
+RECON_KNEEL_DROP_F = 0.5
+
+
+def _recon_extras(figures, Js, co0):
+    by = {s["prefix"]: s for s in figures}
+    radio, spot = by["zk_radio"], by["zk_spot"]
+    J = Js["zk_radio"]
+    body = co0 * np.array([J["sxy"], J["sxy"], J["sz"]])
+    zc = float(max(J["shoulder"][s_][2] for s_ in ("R", "L"))) - 0.05
+    cy = float((J["leg"]["R"][1] + J["leg"]["L"][1]) / 2) + 0.06
+    band = (np.abs(body[:, 2] - zc) < 0.05) & (np.abs(body[:, 1] - cy) < 0.06)
+    if band.sum() < 8:
+        raise SystemExit(f"recon_zikit: {int(band.sum())} vertices of zk_radio's back at z {zc:.3f}: not measured")
+    base = (radio["x"] + float(body[band, 0].min()) - WHIP_R, radio["y"] + cy, zc)
+    pitch = math.radians(WHIP_PITCH_DEG)
+    centre = (base[0] + math.cos(pitch) * WHIP_LEN / 2.0, base[1], base[2] + math.sin(pitch) * WHIP_LEN / 2.0)
+    whip = kit.tube("zk_whip", WHIP_LEN, WHIP_R, centre, pitch=pitch, sides=6, role="metal")
+    forced = {whip: "zk_radio_spine"}
+    Jp = Js["zk_spot"]
+    eye = float(Jp["chin"]) + RECON_EYE_ABOVE_CHIN - RECON_KNEEL_DROP_F * float(Jp["crotch"])
+    z_top = eye - SCOPE_SIZE[2] / 2.0
+    x0, y0 = spot["x"] + RECON_TRIPOD_FROM_SLOT[0], spot["y"] + RECON_TRIPOD_FROM_SLOT[1]
+    tripod = [kit.box("zk_scope", SCOPE_SIZE, (x0, y0, z_top + SCOPE_SIZE[2] / 2.0), "metal")]
+    for k in range(3):
+        a = 2.0 * math.pi * k / 3.0 + math.pi / 3.0  # one leg straight back between his knees, two ahead of the scope
+        foot = Vector((x0 + LEG_SPLAY * math.cos(a), y0 + LEG_SPLAY * math.sin(a), 0.0))
+        head = Vector((x0, y0, z_top))
+        leg_c = (foot + head) / 2.0
+        # kit.tube runs along +x, pitched about y and yawed about z: from `foot` up to `head` is yaw toward the head, pitch up
+        tripod.append(kit.tube(f"zk_leg{k}", (head - foot).length, LEG_R, tuple(leg_c),
+                               yaw=math.atan2(head.y - foot.y, head.x - foot.x), pitch=math.atan2(z_top, LEG_SPLAY),
+                               sides=6, role="metal"))
+    forced.update({ob: "prop" for ob in tripod})
+    log(f"recon_zikit: extras -- the whip from {tuple(round(c, 3) for c in base)} on zk_radio_spine; the tripod at "
+        f"({x0:.2f}, {y0:.2f}) on `prop`, scope z {z_top + SCOPE_SIZE[2] / 2.0:.3f} (chin {float(Jp['chin']):.3f}, crotch {float(Jp['crotch']):.3f})")
+    return [whip] + tripod, [rig._prop_bone((x0, y0, 0.10))], forced
+
+
 def _team_extras(team_id, figures, Js, co0, src=None):
     """(parts, bones, forced bone per part) of a team's props: kit parts, rigidly bound (`rig.rig_parts`), no material
     (the runtime colours a bare role mesh from its role ramp, as it does for the same props on today's file) -- or, for
     yahalom_squad's pack and detector, the body's own material with pinned texels of its atlas."""
     if team_id == "yahalom_squad":
         return _yahalom_extras(figures, Js, co0, src)
+    if team_id == "recon_zikit":
+        return _recon_extras(figures, Js, co0)
     if team_id != "demo_squad":
         return [], [], {}
     spec = next(s for s in figures if s["leader"])
