@@ -13,7 +13,7 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import * as THREE from 'three';
 import { instantiateMeshUnit } from '../units/mesh-unit';
-import { rigFault, rigFaults } from './ragdoll-rig';
+import { buildFigures, drawnFigureRoots, figureLinks, rigFault, rigFaults } from './ragdoll-rig';
 import { skinnedFiles, type SkinnedFile } from './ragdoll-throw-lib';
 
 const CENTIMETRES = 'bones in units of 0.01 m, not metres (a scaled node above them)';
@@ -37,6 +37,17 @@ beforeAll(async () => {
   ({ files, refused } = await skinnedFiles());
 }, 120_000);
 
+/**
+ * GH-3130: the bones that have bones of their own and draw nothing, on them or below them: an arm that is part of the chest's mesh. As
+ * bodies they were balls of 0.18 kg that turned at up to 252 rad/s (GH-3150 took the bodies away). By name, so that a new one is looked at.
+ */
+const DRAWS_NOTHING: Readonly<Record<string, readonly string[]>> = {
+  'breach_team.glb': ['brc_cover_upperarm_L', 'brc_point_upperarm_L'],
+  'digger_crew.glb': ['dig_upperarm_L', 'dig_upperarm_R', 'digw_upperarm_L', 'digw_upperarm_R'],
+  'officer_fires.glb': ['sagi_upperarm_L', 'sagi_upperarm_R'],
+  'sniper_team.glb': ['snp_a_upperarm_L', 'snp_a_upperarm_R', 'snp_b_upperarm_L', 'snp_b_upperarm_R'],
+};
+
 const faultsOf = (f: SkinnedFile): string[] => rigFaults(instantiateMeshUnit(f.template, f.file).root);
 
 describe('GH-3108: every file a rigged unit can load is one the ragdoll rig can carry, or is named', () => {
@@ -51,6 +62,31 @@ describe('GH-3108: every file a rigged unit can load is one the ragdoll rig can 
     expect(bad).toEqual([]);
     // And the rule read something: 25 files pass it today.
     expect(files.filter((f) => !(f.file in UNFIT)).length).toBeGreaterThanOrEqual(25);
+  });
+
+  it('every body is one that is drawn, and the arms that are not are these (GH-3130)', () => {
+    const left: Record<string, string[]> = {};
+    let bodies = 0;
+    for (const f of files.filter((x) => !(x.file in UNFIT))) {
+      const e = instantiateMeshUnit(f.template, f.file);
+      // Read off the vertices themselves: a bone some vertex leans on, or one with such a bone below it.
+      const seen = new Set<THREE.Object3D>();
+      e.root.traverse((o) => {
+        const mesh = o as THREE.SkinnedMesh;
+        if (!mesh.isSkinnedMesh) return;
+        const { skinIndex: J, skinWeight: W } = mesh.geometry.attributes;
+        for (let i = 0; i < J.count; i++) for (let k = 0; k < 4; k++) if (W.getComponent(i, k) > 0) seen.add(mesh.skeleton.bones[J.getComponent(i, k)]);
+      });
+      const drawn = (b: THREE.Object3D): boolean => seen.has(b) || b.children.some(drawn);
+      const links = drawnFigureRoots(e.root).flatMap((r) => figureLinks(r).map((l) => l.bone));
+      const { driver } = buildFigures(e, f.template, { x: 0, y: 0, z: 0, yaw: 0 }, { entityId: 3, deathTick: 40, away: [1, 0] });
+      expect(driver.bones.filter((b) => !drawn(b)).map((b) => b.name), `${f.file}: bodies that draw nothing`).toEqual([]);
+      const out = links.filter((b) => !driver.bones.includes(b)).map((b) => b.name);
+      if (out.length > 0) left[f.file] = out;
+      bodies += driver.bones.length;
+    }
+    expect(left).toEqual(DRAWS_NOTHING);
+    expect(bodies).toBeGreaterThan(400);
   });
 
   for (const [file, faults] of Object.entries(UNFIT)) {

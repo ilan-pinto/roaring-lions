@@ -158,6 +158,28 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     r.dispose();
   });
 
+  it('a pause on the frame he dies files him once: held as he is while the sim stands, then one corpse (GH-3130)', async () => {
+    const w = await world(ON);
+    for (let i = 0; i < 2; i++) tick(w.sim, w.r, 1);
+    const root = w.p.meshUnitEntities.get(w.victim)!.root;
+    w.sim.debugKill(w.victim);
+    const events = w.sim.tick();
+    w.r.snapshot();
+    w.r.onEvents(events);
+    // Paused a hair into the tick, for 5 s of the player's time: a death still waiting to be handed over runs its clip to the end here,
+    // is filed as a corpse, and is filed again when the ragdolls let go of it.
+    w.r.frame(0.02, 1);
+    const fell = boneDigest(root);
+    for (let i = 0; i < 300; i++) w.r.frame(0.02, 1000 / 60);
+    expect.soft(w.p.meshDying, 'no death runs on the frame clock').toHaveLength(0);
+    expect.soft(w.p.meshWrecks, 'nor ends while the game is paused').toHaveLength(0);
+    expect.soft(boneDigest(root), 'he hangs where he was').toBe(fell);
+    for (let i = 0; i < 100; i++) tick(w.sim, w.r, 1);
+    expect(w.p.ragdolls.incidents).toBe(0);
+    expect(w.p.meshWrecks.map((x) => x.root === root)).toEqual([true]);
+    w.r.dispose();
+  });
+
   it('the corpse is bit-identical whatever the frame cadence (1 or 3 frames a tick)', async () => {
     // A squad standing still. A walking one's men are placed on the frame clock before anyone dies (`squad-motion.ts`).
     const a = await killAndSettle(ON, 1);
