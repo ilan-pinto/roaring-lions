@@ -1910,11 +1910,12 @@ check failed), **2 the instrument failed** (bad argument, a boot that never
 finished, a readback that came back empty), **3** `--gate` with no budget for
 this capture environment.
 
-**Which missions.** (Since GH-3173, 24 Dec 2026, a fourth is walked last: `beit_sahwan_3_clearance`, the most any of the 49 missions
-puts on the graphics card. And the card is read three times a mission: `start`, as it opens; `mission`, after the two minutes; and
-`late`, once every unit type the mission loads, on foot too, has been in view and one building of every type has been seen close up and has
-fallen (`memory-late.ts`). All three are held to the mission's GPU ceiling; the other ceilings judge `mission` alone. The table of all
-49 is in `docs/notes/gh3173-graphics-memory/`.) All 27 missions are played on 48x48 maps, so map size separates nothing. The
+**Which missions.** (Since GH-3173, 24 Dec 2026, the walk is followed by a page of its own for `beit_sahwan_3_clearance`, the most any of the 49
+missions puts on the graphics card. It is read twice, for the card alone: `start`, as it opens, and `late`, once every unit type the
+mission loads and both fire-support aircraft have been in view and one building of every type has been seen close up and has fallen
+(`memory-late.ts`). Both are held to the mission's GPU ceiling. A page of its own because the browser's total grows by about 100 MiB a
+mission played in one tab, whichever it is, and the ceilings were measured over three. `--late` reads any missions so; the table of
+all 49 is in `docs/notes/gh3173-graphics-memory/`.) All 27 missions are played on 48x48 maps, so map size separates nothing. The
 default three are the top three of 27 by the GLB payload their roster,
 structures and decor plan (`meshPlanFor`): `qarn_hadid_3_clearance` 26.0 MiB on
 disk / 58 GLBs / 33 placed units, `umm_zeitoun_4_clearance` 24.5 / 59 / 39,

@@ -75,9 +75,10 @@ describe('judge', () => {
     expect(failures(walk({ late: { gpu: 301, js: 200, proc: 5000 } }))).toEqual(['late a: GPU ledger 301.0 MiB <= 300 (mission)']);
   });
 
-  it('a walk that did not read a mission at the start, or late, fails', () => {
-    expect(failures(walk().filter((r) => r.label !== 'start a'))).toEqual(['0 "start" reading(s) for 1 mission(s) (GH-3173)']);
-    expect(failures(walk().filter((r) => r.label !== 'late a'))).toEqual(['0 "late" reading(s) for 1 mission(s) (GH-3173)']);
+  it('a walk that did not read the heaviest mission at the start, or late, fails', () => {
+    for (const kind of ['start', 'late']) {
+      expect(failures(walk().filter((r) => r.label !== `${kind} a`))).toEqual([`no "${kind}" reading: the heaviest mission was not read (GH-3173)`]);
+    }
   });
 
   it('refuses to pass a walk with no baseline or no mission', () => {

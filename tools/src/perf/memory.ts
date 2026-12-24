@@ -1,9 +1,10 @@
 // How much memory does the game use, and does leaving a mission give it back?
 // (GH-469.)
 //
-//   pnpm build && pnpm perf:memory                     # report: menu, board, 4 missions, leaves, on the production bundle
+//   pnpm build && pnpm perf:memory                     # report: menu, board, 3 missions, leaves, on the production bundle
 //   pnpm build && pnpm perf:memory -- --gate           # and judge it against memory-budgets.ts (what CI's `memory` job runs)
 //   pnpm perf:memory -- --missions=a,b --play-s=60 --out=/tmp/mem.json
+//   pnpm perf:memory -- --late --missions=a,b --play-s=5   # each one's graphics memory at the start and with everything seen (GH-3173)
 //   pnpm perf:memory -- --sandbox=rujm_sawda,wadi_tarfan --play-s=30   # a map no mission plays on (GH-913 L7)
 //   pnpm perf:memory -- --gpu=swiftshader              # CI's rasteriser, on a Mac
 //   pnpm perf:memory -- --viewport=1440x900 --dpr=2    # a retina laptop's drawing buffer
@@ -17,7 +18,8 @@
 // in the shell does), played for `--play-s` seconds of sim time through
 // `__lions.step`, left through the HUD's own leave button, and followed back
 // to the menu softly. A hard `page.goto` between missions would hand every
-// reading a fresh heap and make the leak check unable to fail.
+// reading a fresh heap and make the leak check unable to fail. After it, a second page reads the graphics card alone for
+// `HEAVIEST_MISSION`, at the start and with everything it loads seen (`memory-late.ts`, GH-3173).
 //
 // Five readings at every checkpoint, each after two forced garbage
 // collections (CDP `HeapProfiler.collectGarbage`), so what is left is what is
@@ -303,6 +305,24 @@ async function leaveMission(page: Page): Promise<string> {
   return 'soft link to /campaign (the HUD leave was not visible)';
 }
 
+/** GH-3173: the mission as it opens, for the graphics card. */
+async function readStart(id: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number): Promise<Reading> {
+  await page.waitForTimeout(4000);
+  return read(`start ${id}`, page, cdp, browserCdp, t0);
+}
+
+/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. */
+async function readLate(id: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number): Promise<Reading> {
+  const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
+  const problem = lateProblem(late);
+  if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
+  console.log(
+    `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
+      `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
+  );
+  return read(`late ${id}`, page, cdp, browserCdp, t0);
+}
+
 async function main(): Promise<number> {
   let args: Args;
   try {
@@ -333,10 +353,13 @@ async function main(): Promise<number> {
     if (strip) await routeStripInlineMaps(context, strip, routeFailures);
     const page = await context.newPage();
     const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-    });
+    const watch = (p: Page): void => {
+      p.on('pageerror', (e) => errors.push(e.message));
+      p.on('console', (m) => {
+        if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+      });
+    };
+    watch(page);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
     const browserCdp = await browser.newBrowserCDPSession();
@@ -366,21 +389,10 @@ async function main(): Promise<number> {
     for (const { id, href, label } of walks) {
       await softNav(page, href);
       await startMission(page, id);
-      // GH-3173: at the start and late too, for the graphics card alone (`judge`). Not on the desktop walk, whose per-tab
-      // budget was measured without them.
-      if (!args.desktop) {
-        await page.waitForTimeout(4000);
-        readings.push(await read(`start ${id}`, page, cdp, browserCdp, t0));
-      }
+      if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
       await playMission(page, args.playS, args.sliceS);
       readings.push(await read(label, page, cdp, browserCdp, t0));
-      if (!args.desktop) {
-        const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
-        const problem = lateProblem(late);
-        if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
-        console.log(`[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`);
-        readings.push(await read(`late ${id}`, page, cdp, browserCdp, t0));
-      }
+      if (args.late) readings.push(await readLate(id, page, cdp, browserCdp, t0));
       // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
       // soft link home is the same router unmount (GH-913 L7).
       const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
@@ -392,6 +404,22 @@ async function main(): Promise<number> {
       if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
+    if (args.apart.length > 0) await page.close();
+    for (const id of args.apart) {
+      const own = await context.newPage();
+      watch(own);
+      const ownCdp = await context.newCDPSession(own);
+      await ownCdp.send('Performance.enable');
+      await own.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(own);
+      await softNav(own, `/mission/${id}`);
+      await startMission(own, id);
+      readings.push(await readStart(id, own, ownCdp, browserCdp, t0));
+      // Long enough for the models that load after the first frame.
+      await playMission(own, 5, args.sliceS);
+      readings.push(await readLate(id, own, ownCdp, browserCdp, t0));
+      await own.close();
+    }
     if (errors.length > 0) {
       console.warn(`[${TAG}] ${errors.length} page error(s):`);
       for (const e of [...new Set(errors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);

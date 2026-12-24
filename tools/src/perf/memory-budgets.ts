@@ -181,8 +181,7 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
     return [{ ok: false, detail: `${missions.length} mission reading(s) and ${afters.length} after-leave reading(s): nothing to judge` }];
   }
   for (const kind of ['start', 'late']) {
-    const n = readings.filter((r) => r.label.startsWith(`${kind} `)).length;
-    if (n !== missions.length) out.push({ ok: false, detail: `${n} "${kind}" reading(s) for ${missions.length} mission(s) (GH-3173)` });
+    if (!readings.some((r) => r.label.startsWith(`${kind} `))) out.push({ ok: false, detail: `no "${kind}" reading: the heaviest mission was not read (GH-3173)` });
   }
   for (const r of readings) {
     // GH-3173: the graphics card only. The JS, process and bitmap ceilings were measured on the played reading, and `late` is a
