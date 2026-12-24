@@ -2,7 +2,7 @@
   "unit": "manpad_team",
   "variant": "team",
   "source": "assets/meshes/manpad_team.glb",
-  "source_sha256": "b3b57d65b9b4b96f08e1196274749366d237059e8049b4636afdb8a7fa4bcbf9",
+  "source_sha256": "e58bcb0d7da12c8afb23c916327a5cd61cf5fae2cc249c4eff4a96c5ad55111c",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.94
   ],
   "materials": {
-    "baked": 5,
+    "baked": 6,
     "flat": 1
   }
 }

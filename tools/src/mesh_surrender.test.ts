@@ -38,7 +38,7 @@ const TEAMS: readonly Team[] = [
   { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52, worn: true, offS: 1.05 },
   { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
   { id: 'militia_cell', men: ['mil0', 'mil1'], armed: ['mil0', 'mil1'], settledS: 1.52 },
-  { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot' },
+  { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot', worn: true, offS: 1.2 },
   { id: 'recoilless_team', men: ['rcl_fire', 'rcl_load'], armed: ['rcl_fire'], settledS: 1.58, highM: { rcl_fire: 0.28 }, welded: { gun: 'rcl_fire_weapon', forearm: 'rcl_fire_forearm_R' }, worn: true, offS: 1.37 },
   { id: 'mortar_crew', men: ['emtr_crew0', 'emtr_crew1'], armed: [], settledS: 1.3, stand: true },
 ];

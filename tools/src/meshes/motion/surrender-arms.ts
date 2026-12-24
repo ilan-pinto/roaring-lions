@@ -43,6 +43,10 @@ export const OPEN_ARM_TEAMS: Readonly<Record<string, readonly ManArms[]>> = {
     { rise: 0.02, head: 18, lean: [20, 13], forward: [32, 18] },
     { rise: -0.045, head: 6, lean: [22, 17], forward: [32, 20] },
   ],
+  manpad_team: [
+    { rise: -0.04, head: 10, lean: [20, 14], forward: [32, 18] },
+    { rise: -0.01, head: 18, lean: [20, 13], forward: [32, 18] },
+  ],
   recoilless_team: [
     { rise: -0.045, head: 10, lean: [20, 14], forward: [32, 18] },
     { rise: -0.015, head: 18, lean: [20, 13], forward: [32, 18] },
