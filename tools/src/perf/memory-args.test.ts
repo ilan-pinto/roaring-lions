@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gateFor, parseArgs } from './memory-args';
-import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
+import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_INSPECTOR_ON_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
 const LINUX = 'linux-x64-swiftshader';
@@ -41,18 +41,36 @@ describe('perf:memory picks its budget by --serve (GH-2905)', () => {
   it('the default is the production bundle, judged by the production budget', () => {
     expect(parseArgs(['--gate'], '/repo').serve).toBe('preview');
     expect(gateFor(LINUX, parseArgs(['--gate'], '/repo'))?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
-    expect(procFails([])).toEqual([]);
+    expect(gateFor(LINUX, parseArgs(['--gate', '--inspector=on'], '/repo'))?.conditions).toBe(PREVIEW_INSPECTOR_ON_BUDGETS[LINUX].conditions);
+    expect(procFails(['--inspector=on'])).toEqual([]);
   });
   it('--serve=dev is judged by the dev-server budget, never the production one', () => {
-    expect(gateFor(LINUX, parseArgs(['--gate', '--serve=dev'], '/repo'))?.conditions).toBe(MEMORY_BUDGETS[LINUX].conditions);
-    expect(procFails(['--serve=dev'])).toEqual(['menu after a: all Chromium processes 1566.5 MiB <= 1406 (menu after a mission)']);
+    expect(gateFor(LINUX, parseArgs(['--gate', '--serve=dev', '--inspector=on'], '/repo'))?.conditions).toBe(MEMORY_BUDGETS[LINUX].conditions);
+    expect(procFails(['--serve=dev', '--inspector=on'])).toEqual(['menu after a: all Chromium processes 1566.5 MiB <= 1406 (menu after a mission)']);
   });
   it('--desktop is judged by the desktop tab budget', () => {
     expect(gateFor(LINUX, parseArgs(['--gate', '--desktop'], '/repo'))?.conditions).toBe(DESKTOP_TAB_BUDGETS[LINUX].conditions);
   });
   it('no budget for an unmeasured environment, so the gate exits 3 rather than passing', () => {
-    expect(gateFor('linux-x64-gpu', parseArgs(['--gate'], '/repo'))).toBeUndefined();
-    expect(gateFor('linux-x64-gpu', parseArgs(['--gate', '--serve=dev'], '/repo'))).toBeUndefined();
+    expect(gateFor('linux-x64-gpu', parseArgs(['--gate', '--inspector=on'], '/repo'))).toBeUndefined();
+    expect(gateFor('linux-x64-gpu', parseArgs(['--gate', '--serve=dev', '--inspector=on'], '/repo'))).toBeUndefined();
+  });
+  // GH-3071: the browser's network inspector keeps a copy of every download (about 200 MiB of the process total after a mission), so a
+  // ceiling read with it on judges the measuring tool as well as the game. A budget only ever judges a walk made the way it was measured.
+  it('--inspector defaults to off, and a walk is judged only by a budget measured with the inspector the same way', () => {
+    expect(parseArgs(['--gate'], '/repo').inspector).toBe('off');
+    expect(parseArgs(['--gate', '--inspector=on'], '/repo').inspector).toBe('on');
+    expect(() => parseArgs(['--inspector=maybe'], '/repo')).toThrow(/--inspector must be on or off/);
+    const g = (extra: string[], env = LINUX) => gateFor(env, parseArgs(['--gate', ...extra], '/repo'));
+    // The Linux production walk has a budget of each kind, and they are not the same budget.
+    expect(g(['--inspector=off'])?.conditions).toBe(PREVIEW_MEMORY_BUDGETS[LINUX].conditions);
+    expect(g(['--inspector=on'])?.conditions).toBe(PREVIEW_INSPECTOR_ON_BUDGETS[LINUX].conditions);
+    expect(g(['--inspector=off'])?.conditions).not.toBe(g(['--inspector=on'])?.conditions);
+    // Everything else was measured with the inspector on, so an off walk of it has no budget (exit 3), never a pass.
+    expect(g(['--serve=dev', '--inspector=on'])?.conditions).toBe(MEMORY_BUDGETS[LINUX].conditions);
+    expect(g(['--serve=dev', '--inspector=off'])).toBeUndefined();
+    expect(g(['--inspector=off'], 'darwin-arm64-metal')).toBeUndefined();
+    expect(g(['--inspector=on'], 'darwin-arm64-metal')?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'].conditions);
   });
   it('memory.ts takes its gate from gateFor and nothing else', () => {
     const src = readFileSync(join(import.meta.dirname, 'memory.ts'), 'utf8');

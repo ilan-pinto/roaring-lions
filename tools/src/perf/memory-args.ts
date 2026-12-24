@@ -44,6 +44,15 @@ export interface Args {
    *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of `PREVIEW_MEMORY_BUDGETS`. It is a walk of the PRODUCTION bundle, the code
    *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
   desktop: boolean;
+  /** `--inspector=off` (default) or `on` (GH-3071). Playwright turns on the browser's network inspector in every page and service worker it drives,
+   *  and the inspector keeps a copy of every download: about 200 MiB in the renderer after a mission, +64 MiB in the service worker (GH-2933). `off`
+   *  drives the browser over the DevTools protocol itself and never enables the Network domain (`raw-cdp.ts`), so the process total is the
+   *  game's. `on` is the Playwright walk every figure in docs/PERFORMANCE.md before GH-3071 was read with. */
+  inspector: 'on' | 'off';
+  /** `--inject-leak-mib=N` (GH-3071): after the first mission is left, the page holds N MiB of canvas pixels it never lets go of, in native memory --
+   *  the process total grows, the JS heap and the GL ledger do not. The falsification input for the process ceilings: the leak a ceiling that
+   *  carries 200 MiB of the browser's own inspector copies cannot see. 0 (default) injects nothing. */
+  injectLeakMiB: number;
 }
 
 /** The walk's arguments. `repoRoot` resolves `--out` and `--heap-snapshots` (the npm script's cwd is tools/). */
@@ -58,7 +67,11 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   const [w, h] = (get('viewport') ?? '1400x900').split('x').map(Number);
   const dpr = Number(get('dpr') ?? 1);
   if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
+  const injectLeakMiB = Number(get('inject-leak-mib') ?? 0);
+  if (!Number.isFinite(injectLeakMiB) || injectLeakMiB < 0) throw new InstrumentError(`--inject-leak-mib must be a number of MiB, got ${get('inject-leak-mib')}`);
   const desktop = argv.includes('--desktop');
+  const inspector = get('inspector') ?? 'off';
+  if (inspector !== 'on' && inspector !== 'off') throw new InstrumentError(`--inspector must be on or off, got ${inspector}`);
   // GH-2905: the production bundle by default, for every walk; `--desktop` refuses anything else (the desktop ships it).
   const serve = get('serve') ?? 'preview';
   if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
@@ -81,17 +94,19 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
     dpr,
     heapSnapshots: get('heap-snapshots') ? path.resolve(repoRoot, get('heap-snapshots') as string) : null,
     desktop,
+    inspector,
+    injectLeakMiB,
   };
 }
 
 /** What `--gate` judges a walk by: the desktop per-tab budget under `--desktop`, else the memory budget measured on the walk's own
  *  `--serve` basis (`memoryBudgetFor`, never the other basis's). Undefined: no budget for this environment and basis, which the
  *  gate reports as exit 3 ("nothing was judged"), never a pass. */
-export function gateFor(env: string, args: Pick<Args, 'desktop' | 'serve'>): { conditions: string; judge: (rs: readonly Reading[]) => Verdict[] } | undefined {
+export function gateFor(env: string, args: Pick<Args, 'desktop' | 'serve' | 'inspector'>): { conditions: string; judge: (rs: readonly Reading[]) => Verdict[] } | undefined {
   if (args.desktop) {
     const tab = DESKTOP_TAB_BUDGETS[env];
     return tab && { conditions: tab.conditions, judge: (rs) => judgeTab(rs, tab) };
   }
-  const b = memoryBudgetFor(env, args.serve);
+  const b = memoryBudgetFor(env, args.serve, args.inspector);
   return b && { conditions: b.conditions, judge: (rs) => judge(rs, b) };
 }

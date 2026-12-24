@@ -2043,6 +2043,121 @@ Candidates 1 and 2 are invisible on screen and together are about **a third
 of the process total**. 3 is the largest single lever and the only one that
 needs an art decision.
 
+### The browser's network inspector is in every figure before GH-3071 (GH-3071, 23 Dec 2026)
+
+Playwright turns the browser's network inspector on in every page and in every service worker it drives, and the inspector keeps a
+copy of every download (the GLBs, the textures, the scripts) for as long as the page lives. `pnpm perf:memory` drove the game through
+Playwright, so its **process** total (every Chromium process, PSS on Linux, `phys_footprint` on a Mac) counted the measuring tool's
+copies as well as the game. GH-2933 found it on a Mac: about 200 MiB in the renderer after a mission, and +63.6 MiB in the service
+worker's own process (+75 MiB after a mission with the inspector on, +8 without). **On CI's production-bundle walk the effect is larger:
+370 to 770 MiB** (the on-minus-off per mission read 372 to 412 after the first, 546 to 586 after the second, 737 to 768 after the third;
+the table below), and it lives in the browser process as well as the renderer (the browser process alone grows about 115 MiB a mission with
+the inspector on and sits flat at 46 to 48 MiB with it off).
+
+**Every process figure in this document written before GH-3071 was read with the inspector on**: the GH-469 readings and its three
+savings, the CI gate's ceilings (GH-469, GH-1818, GH-2177's ratchet, GH-2905's production-bundle ceilings and the service worker's
+cost, GH-2929's 94 MiB, GH-2933), the "Memory" subsection of Defilade T4, and the numbers other sections quote from `perf:memory`.
+Read each as "the game, plus the browser's own copies": about 200 MiB on a Mac's first mission (GH-2933), and 370 to 770 MiB on the
+Linux runner's production walk, growing with every mission left. Only the process total moves: the JS heap
+and its ArrayBuffers, the GL ledger, the decoded bitmaps and the DOM counts are logical readings the inspector does not add to, so
+those figures and the desktop tab budget stand.
+
+`perf:memory --inspector=off` (the default since GH-3071) launches Chromium itself and drives it over the DevTools protocol with
+`tools/src/perf/raw-cdp.ts`, which refuses to send any `Network.*` command (`raw-cdp.test.ts` drives that refusal and watches it go
+red without it). With no network agent there are no copies, in the page or in the worker. `--inspector=on` is the Playwright walk the
+old figures were read with, kept for the A/B. A budget carries the inspector it was measured with, and `--gate` judges a walk only by a
+budget measured the same way (`memoryBudgetFor`; a mismatch is exit 3, never a pass). `--inject-leak-mib=N` holds N MiB of canvas pixels
+after the first mission is left: the process total grows and the JS heap and the GL ledger do not, which is the falsification input for
+a process ceiling.
+
+First reading, one walk each on this session's container (Linux, SwiftShader, 1400x900 @1x, `--serve=dev`, one mission,
+`qarn_hadid_3_clearance`, 10 s of play; n=1, not CI, and on the dev server, so it is the size of the effect and not a number to gate by).
+Process total, MiB:
+
+| checkpoint | inspector on | inspector off | the inspector's copies |
+|---|---|---|---|
+| menu | 821.9 | 762.9 | 59.0 |
+| board | 651.1 | 581.1 | 70.0 |
+| menu again, after the board | 883.8 | 762.7 | 121.1 |
+| mission, after 10 s | 1871.2 | 1652.8 | 218.4 |
+
+The JS and the GL ledger read the same on both to within a MiB (menu 50.3 and 242.4 MiB with it off, 51.1 and 242.4 on). That rules out a
+different game state; it cannot say what the difference IS, because no ledger sees the browser, renderer and network processes where it
+sits. `--inject-leak-mib=200` read 1001.6 MiB at the menu after the mission against 798.0 without it: +203.6 MiB of process, JS 58.2 against 58.3,
+GL 242.4 against 242.4.
+
+**Is it the inspector, or the launcher?** The off walk differs from the Playwright walk in more than the inspector: Playwright's own launch flags,
+its off-the-record browser context (in-memory cache and Cache Storage), its injected script world (JS reads +0.4 to +2.6 MiB higher and 13 more
+listeners per page with it on, in every one of CI's 27 paired readings). So the A/B alone does not name the cause, and three more walks were taken
+to (this container, `--serve=dev`, two missions, 10 s of play, n=1 each; `RL_RAW_DIAG` below). Process total, MiB:
+
+| checkpoint | Playwright, inspector on | raw launcher + `Network.enable` | raw launcher, off-the-record context, no Network | raw launcher (the new walk) |
+|---|---|---|---|---|
+| menu | 826.2 | 824.0 | 828.4 | 762.6 |
+| board | 659.3 | 656.8 | 638.2 | 584.3 |
+| menu again | 885.9 | 885.1 | 821.6 | 765.9 |
+| mission 1 | 1878.4 | 1841.3 | 1701.3 | 1653.3 |
+| menu after leave 1 | 1101.3 | 1059.6 | 849.0 | 799.7 |
+| mission 2 | 2068.5 | 2029.5 | 1782.4 | 1736.8 |
+| menu after leave 2 | 1176.3 | 1132.1 | 881.8 | 824.3 |
+
+Turning the inspector on in the raw launcher gives back Playwright's totals to within 4%, and by process type it reproduces the browser process
+(89 and 125 MiB at the two missions against Playwright's 91 and 127; 48 off) and the renderer (596 and 713 against 570 and 687; 450 and 495 off).
+The off-the-record context alone adds a roughly constant 46 MiB, all in the network service (77 against 31), and none of the browser or renderer
+growth. So of the 352 MiB between the Playwright walk and the new walk at the second leave, 308 are the inspector and about 44 are the
+context and launch flags. The new walk is on a disk profile in the default context, which is what a player's browser is; the Playwright walk was never that.
+
+**CI's own readings, inspector on and off (PR 3079, run 51234202386, three attempts of the `memory` job, three missions each; process total, MiB).**
+Both walks ran in each attempt, on the same runner and the same bundle. Largest, smallest and mean of each kind over the three attempts
+(menu n=6: the first menu and the one after the board, for each attempt; board n=3; mission n=9; menu after a leave n=9; sd is the sample sd, n-1):
+
+| kind | on: min..max (mean) | off: min..max (mean, sd) | the inspector's copies, mean |
+|---|---|---|---|
+| menu | 904..1057 (965) | 765.5..838.4 (795, 26) | 170 |
+| board | 677..696 (684) | 537..561 (546, 13) | 138 |
+| mission | 2130..2532 (2357) | 1724..1873 (1788, 47) | 569 |
+| menu after a leave | 1356..1683 (1517) | 867..916 (893, 19) | 624 |
+
+The copies are not a constant: with the inspector on, the menu after the first, second and third leave read 1368, 1509, 1659 (attempt 1) while
+with it off the same three read 872, 901, 906. The game's own process total after a leave grows too, by 34 to 47 MiB from the first leave to
+the third (872 to 906, 867 to 913, 871 to 907 over the three attempts), far less than the old gate's 150 MiB a leave. Its menu-after ceiling (1959)
+therefore had about 1,000 MiB of room over what the game itself holds. JS and the GL ledger read the
+same both ways (JS within 1 to 3 MiB, GPU to the byte), so none of their ceilings moved.
+
+The new process ceilings are each kind's largest off reading x `MARGIN.processOff` 1.07, rounded up: menu 898 (was 1299), menu after a leave 981
+(was 1959), board 601 (was 810), mission 2004 (was 3037). Only down. **Why 1.07:** leaving one attempt out and ceiling-ing from the other two's
+largest reading, the unseen attempt's largest read at most 1.038 over it (menu 1.037, board 1.038, mission 1.020, menu after 1.010), so 1.07 is
+1.9 times the worst run-to-run excess seen, and each ceiling sits 7% above the largest reading of its kind. **The odds, honestly:** the three
+attempts share one commit, one runner image and one afternoon, so twelve leave-one-out trials say less than they seem to (none exceeded 1.07;
+the rule of three puts the true chance of one at up to 25% a trial at 95% confidence, from this sample alone). Each ceiling is 4.0 to 4.6
+sample standard deviations over its kind's mean, but with n=3 to 9 the plug-in normal tail is not a forecast; a Student-t on the same numbers
+gives per-reading chances from about 1 in 30 (the board, n=3, two degrees of freedom) to about 1 in 750 (mission and menu after, n=9). Plan on
+a red by chance in the low hundreds of runs, not millions: the answer to one is a re-run of the job, not a wider ceiling, and the figures are
+provisional until about ten off-walk runs have been read (the first run of this gate is its first out-of-sample test: the ceilings come from
+the same readings the stage-1 report-only walk took). A tighter
+margin (1.05) would catch a 100 MiB leak on every baseline but leaves 1.4 times the worst excess for the menu and board; 1.10 is safer against
+chance and misses a 100 MiB leak on 7 baselines in 9 (per reading; see below for per walk). The forced garbage collection before every reading is already in the walk (the JS ledger
+is collected twice); the run-to-run spread is in native memory, which a collection does not move.
+
+**What the new gate catches that the old one does not.** A leak that survives a mission's leave adds its size to the menu-after reading:
+- today's gate (inspector on, ceiling 1959) misses a leak of up to 276 MiB on the tightest third-leave reading (attempt 2: 1959 - 1682.9; 299 on attempt 1's), and up to about 600 on the first leave;
+- the new gate (ceiling 981), per reading: red on every baseline from +115 MiB, on six of the nine baseline readings at +100 MiB (the other three read 867 to 872) and on the highest from +66 MiB. A
+  leak that persists shows in all three post-leave readings of a walk and the gate is red if any one is, so per WALK it is red at +100 MiB on all three attempts, and +76 MiB is the smallest leak red on every attempt.
+
+`memory-budgets.test.ts` holds both as literals (attempt 1's readings, plus an injected 125 MiB: the old budget passes it, the new one reports
+`menu after a: all Chromium processes 1031.0 MiB <= 981`), and a one-line mutation of either ceiling turns it red. A leak that exists only
+inside a mission (gone at the leave) is judged by the mission ceiling, 2004, which a 100 MiB leak does not cross: the leave is what this gate
+sees. A cheap reading for it, named and not built (the lead's rule: a follow-up): the second mission's reading against the first's, since the
+game's own total grows by 34 to 47 MiB from the first leave to the third, and a leak inside one mission would show as growth beyond that.
+
+**Diagnosis switch, `RL_RAW_DIAG=network,otr`** (environment variable, refused by `--gate`, never set in CI): `network` sends `Network.enable` on the raw
+launcher's page (the one place the `Network.*` refusal is lifted, `Connection.allowNetwork`), `otr` opens the page in an off-the-record context. They
+exist to keep the table above reproducible and the attribution honest; the refusal itself is covered by `raw-cdp.test.ts`.
+
+**What this walk still does not show:** whether the production bundle's service worker registers and fills its cache on the raw launcher
+(the walk now prints `service worker: {...}` for each arm; the first CI run will say), and an independent oracle for the process total
+(cgroup `memory.current`, or `Private_Dirty` from `smaps_rollup`). The inspector-off walk always ran second in the job.
+
 ### The CI gate
 
 **Since GH-2905 (21 Dec 2026) the gate walks the production bundle.** The job

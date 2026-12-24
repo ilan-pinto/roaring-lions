@@ -1720,9 +1720,14 @@ jobs:
       - name: memory -- build the production bundle
         if: env.RUN_SLOW == 'true'
         run: pnpm build
+      # GH-3071: the gate walks with the browser's network inspector OFF (`--inspector=off`, the default). Playwright keeps that inspector on in every
+      # page and service worker, and it holds a copy of every download (about 200 MiB of the process total after the first mission, about 750 after the
+      # third leave), so the process ceilings used to carry the measuring tool's own memory. Driven over the DevTools protocol with no Network domain
+      # (`tools/src/perf/raw-cdp.ts`), the reading is the game's. The process ceilings are CI's own: the largest of 3 jobs x 3 missions, x 1.07
+      # (`PREVIEW_MEMORY_BUDGETS`, `docs/PERFORMANCE.md`). The inspector-on walk, and its old ceilings, are `--inspector=on`, kept for the A/B.
       - name: memory -- the walk, and the leave
         if: env.RUN_SLOW == 'true'
-        run: pnpm perf:memory -- --gate --serve=preview --port=5179 --out=memory-output/memory.json
+        run: pnpm perf:memory -- --gate --serve=preview --inspector=off --port=5179 --out=memory-output/memory.json
       - name: Upload the readings
         if: ${{ always() && env.RUN_SLOW == 'true' }}
         continue-on-error: true
