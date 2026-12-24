@@ -684,20 +684,32 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
   the skips: the open image and the mottle once each, unconditional; rock, scrub, grove, knoll and soil three explicit-gradient
   taps each, inside a TSL `If` on the slot's own raw weight. The maths is `ground-maths.ts`'s `groundBlend` with a
   `GroundTerrain2` (the soil split, `heightLerpWeights`, the soil tone before the road tone), and `terrain2.ts`'s `heightOfAlpha`,
-  `mottledOpen`, `hexHeightBlend` and `terrain2RawWeights`. Three rules a change will get wrong:
+  `mottledOpen`, `hexHeightBlend` and `terrain2RawWeights`. Four rules a change will get wrong:
   - **The six raw weights are assigned to variables before the first `If`.** The controls and the macro field are
     implicit-gradient taps, and WGSL refuses one inside a conditional. An expression is emitted where it is first READ, so a weight
     first read by the fifth `If` would otherwise put its macro tap there.
   - **A hex tap is built once, outside its `If`, and read only inside it.** three runs an `If` body more than once while it
     builds; nothing computed inside a skip may be read outside it (`mesh.node.terrain2.test.ts` checks the generated program).
-  - **The legacy GLSL keeps its own transcription.** `ground-maths.terrain2.test.ts` holds a third, standalone one with literal
-    constants and compares the shared maths with it at 400 sample points a theme, to 1e-12; change all three together.
+  - **The legacy GLSL keeps its own transcription.** `terrain2-legacy-oracle.test-support.ts` holds a third, standalone one with
+    literal constants; `ground-maths.terrain2.test.ts` compares the shared maths with it at 400 sample points a theme, to 1e-12.
+    Change all three together.
+  - **Under the height-blend stage, rock is never skipped.** The stage (node only, installed on every node boot of a theme with
+    `heightBlend` tones: arid, not green) moves open, knoll and half the scrub weight INTO rock on slopes and crests, exactly where
+    the raw rock weight is 0, and reads the rock factor's luminance. The first port skipped it there and drew slopes at about
+    twice to three times their albedo (found in review, never shipped). A skip is only sound for a slot nothing later can give
+    weight to; a new stage that feeds another slot must unskip that slot too.
   A plain owner builds none of it (the frozen digests), and `rl-ground-t2` is on `PORTED_MATERIAL_KEYS`. Samples a ground pixel on
-  the node path: 19 before; now 6 on open sand with no soil (two controls, the macro field, the open image, the mottle, the
-  road's grain, which the branch-free road always taps), 9 where soil shows, 21 only where every slot has weight. Not yet
-  measured on a GPU: frame time against the old twin, and the picture.
+  the node path, with no stage (green): 19 before; now 6 on open sand with no soil (two controls, the macro field, the open
+  image, the mottle, the road's grain, which the branch-free road always taps), 9 where soil shows, 21 only where every slot has
+  weight. With the stage (arid), which adds its field tap and keeps rock's three: 20 before; now 10, 13 and 22. Not yet measured
+  on a GPU: frame time against the old twin, and the picture.
+- **The twin is checked by RUNNING its program** (`mesh.node.terrain2-eval.test.ts`): three's `GLSLNodeBuilder` output is
+  interpreted one fragment at a time (`glsl-interp.test-support.ts`: a variable read before it is set throws) and compared with
+  `terrain2-legacy-oracle.test-support.ts`, a literal transcription of the legacy text that imports nothing. A spec that re-states
+  the wiring by hand cannot see a wrong wiring: twelve of them passed the first set of specs.
 - **Cost** (M3 Pro, Metal, DPR 2, high, boot view): +0.35 to +0.7 ms a frame; ground textures +11.2 MB GPU on arid (soil and
-  mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws.
+  mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws. That
+  is the LEGACY path's reading; the node path's is not measured.
 
 ## Ground normals come from a pre-smoothed level field (GH-2007, 2 Dec 2026)
 

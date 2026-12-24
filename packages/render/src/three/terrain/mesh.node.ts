@@ -25,7 +25,10 @@
  * scrub, grove, knoll and a sixth slot, dry soil, hex-tiled with their height in alpha, each tapped only where its raw weight is
  * above 0; the height-aware weights in place of the luminance bias; the soil's tone. The taps and the skips are here; the maths is
  * `ground-maths.ts`'s `groundBlend` with a `GroundTerrain2`, checked on numbers against the legacy result
- * (`ground-maths.terrain2.test.ts`). A plain owner builds none of it.
+ * (`ground-maths.terrain2.test.ts`); `mesh.node.terrain2-eval.test.ts` runs the program three generates from this graph on numbers
+ * against the same legacy transcription. A plain owner builds none of it. Steps 2 and 4 above (five unconditional taps, the height
+ * bias) and "the eight textures" below describe the PLAIN owner: a terrain2 owner has ten images (the mottle and the soil), its taps
+ * and weights are as said here, and with the height-blend stage installed (arid node boots) its rock slot is never skipped.
  *
  * **The uniforms stay a record.** The twin reads the legacy object's `uniforms` table every render (`onRenderUpdate`): numbers and
  * vectors are re-bound from `rec.value` (a slot's mean is REPLACED when its image lands, not mutated), and the eight textures are
@@ -359,8 +362,8 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     const vec = { luma: (rgb: N): N => TSL.dot(rgb, luma), one3: ones };
     // GH-3114: the terrain2 taps. The six raw weights FIRST, as statements (the controls and the macro are implicit-gradient taps,
     // so they must be emitted before any `If`); then the open image and its mottle, unconditional; then each hex-tiled slot inside
-    // an `If` on its own raw weight. A slot that is not tapped reads (1, 1, 1) and height 0, as the legacy skip does, and its weight
-    // is 0, so the skip changes no pixel (`ground-maths.terrain2.test.ts`).
+    // an `If` on its own raw weight. A slot that is not tapped reads a ratio of 1 and height 0, as the legacy skip does, and its
+    // weight is 0 and stays 0, so the skip changes no pixel (`mesh.node.terrain2-eval.test.ts` runs the generated program).
     let t2: GroundTerrain2<N> | undefined;
     let t2Texels: N[] | undefined;
     let t2Macro: GN | undefined;
@@ -383,14 +386,20 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
       const decoded: N[] = [m2.heightOfAlpha(o, mottle.a)];
       [...tiled, t2u.soil].forEach((s, j) => {
         const i = j + 1;
-        // Not tapped: (1, 1, 1) and height 0, as legacy. Its weight is 0, so neither is ever seen.
-        const texel = TSL.vec4(1, 1, 1, 0).toVar() as GN;
+        // Not tapped: the slot's own mean (a ratio of exactly 1, legacy's (1, 1, 1) after its division) and height 0.
+        const texel = TSL.vec4(s.mean, 0).toVar() as GN;
         // Built here, once (three runs an `If` body more than once while it builds), and READ only inside the `If`, which is where
         // its taps are emitted.
         const tiledTexel = heightTileTexel(s.map, s.carrier, groundUv, s.tiles, i, anti.dx, anti.dy);
-        TSL.If((raw[i] as N).greaterThan(0), () => {
-          texel.assign(tiledTexel);
-        });
+        // The height-blend stage (node only; legacy has none) MOVES weight into rock on slopes and crests, exactly where the raw rock
+        // weight is 0, and reads the rock factor's luminance for its texture edge. So under a stage rock is always tapped. No other
+        // slot can gain weight in a stage: open, scrub and knoll only give, grove is untouched, soil rides with open.
+        if (i === 1 && record !== undefined) texel.assign(tiledTexel);
+        else {
+          TSL.If((raw[i] as N).greaterThan(0), () => {
+            texel.assign(tiledTexel);
+          });
+        }
         texels.push(texel.rgb);
         decoded.push(texel.a);
       });

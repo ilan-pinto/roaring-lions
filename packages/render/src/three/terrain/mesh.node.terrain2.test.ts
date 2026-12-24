@@ -258,24 +258,30 @@ describe('the skips, in the programs three builds (GLSL for WebGL2, WGSL for Web
     for (const i of implicit) expect(i).toBeLessThan(first);
     expect(() => assertNoImplicitSampleInConditional(frag)).not.toThrow();
   });
-  it('GLSL: nothing computed only inside a skip is read outside it (a skipped slot must not leak an unset value)', async () => {
+  it('GLSL: nothing computed only inside a skip is read outside it, or inside another skip', async () => {
+    // The spec that RUNS the program (`mesh.node.terrain2-eval.test.ts`) throws on any such read along the paths it takes; this one
+    // reads the text, so it holds for every path at once.
     const { frag } = await compile(new GroundMaterial({ terrain2: true }));
     const lines = mainLines(frag, 'void main()');
     const blocks = skipBlocks(lines);
-    const inBlock = (i: number): boolean => blocks.some((b) => i >= b.from && i <= b.to);
+    const blockOf = (i: number): number => blocks.findIndex((b) => i >= b.from && i <= b.to);
     const assigned = (l: string): string | undefined => /^\s*(nodeVar\d+)\s*=/.exec(l)?.[1];
-    const inside = new Set<string>();
-    const outside = new Set<string>();
+    /** Each variable's home: the one skip that assigns it, or -1 when anything outside a skip does. */
+    const home = new Map<string, number>();
     lines.forEach((l, i) => {
       const v = assigned(l);
-      if (v !== undefined) (inBlock(i) ? inside : outside).add(v);
+      if (v === undefined) return;
+      const b = blockOf(i);
+      const seen = home.get(v);
+      home.set(v, seen === undefined || seen === b ? b : -1);
     });
-    const onlyInside = [...inside].filter((v) => !outside.has(v));
+    const onlyInside = [...home].filter(([, b]) => b >= 0);
     // Each block is real work (the lattice, two hashes a patch, three taps, the height weights) ...
     expect(onlyInside.length).toBeGreaterThan(200);
-    // ... and exactly one variable a block crosses its edge: the slot's texel, which is set to (1, 1, 1, 0) before the `if`.
-    expect([...inside].filter((v) => outside.has(v))).toHaveLength(5);
-    const leaks = lines.flatMap((l, i) => (inBlock(i) ? [] : (l.match(/nodeVar\d+/g) ?? []).filter((v) => onlyInside.includes(v))));
+    // ... and exactly one variable a block crosses its edge: the slot's texel, which is set to (mean, 0) before the `if`.
+    const crossing = new Set(lines.flatMap((l, i) => (blockOf(i) >= 0 && assigned(l) !== undefined && home.get(assigned(l) as string) === -1 ? [assigned(l) as string] : [])));
+    expect(crossing.size).toBe(5);
+    const leaks = lines.flatMap((l, i) => (l.match(/nodeVar\d+/g) ?? []).filter((v) => (home.get(v) ?? -1) >= 0 && home.get(v) !== blockOf(i)));
     expect(leaks).toEqual([]);
   });
   it('WGSL: the same 18 explicit-gradient taps, 15 inside the five skips, and no implicit-gradient sample in a conditional', async () => {
@@ -426,7 +432,7 @@ describe('the record drives the terrain2 twin', () => {
 });
 
 describe('a terrain2 ground with the height-blend stage (GH-1226, node only)', () => {
-  it('compiles on both builders, the stage is handed to the blend, and its field tap is outside every skip', async () => {
+  it('compiles on both builders with rock unskipped, the stage is handed to the blend, and its field tap is outside every skip', async () => {
     const owner = new GroundMaterial({ terrain2: true });
     installHeightBlend(owner, {
       field: heightBlendPlaceholder(),
@@ -455,7 +461,11 @@ describe('a terrain2 ground with the height-blend stage (GH-1226, node only)', (
     expect(taps(ground, 'uHeightBlendField')).toBe(1);
     const lines = mainLines(frag, 'void main()');
     const blocks = skipBlocks(lines);
-    expect(blocks).toHaveLength(5);
+    // FOUR skips: the stage moves weight into rock where rock's own weight is 0, so rock is always tapped under it.
+    expect(blocks).toHaveLength(4);
+    const grads = lines.flatMap((l, i) => (/\btextureGrad\(/.test(l) ? [i] : []));
+    expect(grads).toHaveLength(18);
+    expect(grads.filter((i) => blocks.some((b) => i >= b.from && i <= b.to))).toHaveLength(12);
     // The controls, the macro field and the stage's field: four implicit-gradient taps, none inside a skip.
     const implicit = lines.flatMap((l, i) => (/= texture\(/.test(l) ? [i] : []));
     expect(implicit).toHaveLength(4);
@@ -463,7 +473,7 @@ describe('a terrain2 ground with the height-blend stage (GH-1226, node only)', (
     expect(() => assertNoImplicitSampleInConditional(frag)).not.toThrow();
     const wgsl = await compileWgsl(owner);
     expect(() => assertNoImplicitSampleInConditional(wgsl)).not.toThrow();
-    expect(skipBlocks(mainLines(wgsl, 'fn main('))).toHaveLength(5);
+    expect(skipBlocks(mainLines(wgsl, 'fn main('))).toHaveLength(4);
   });
 });
 
