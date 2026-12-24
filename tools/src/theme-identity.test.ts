@@ -151,6 +151,12 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * GH-3111 (the rain uniforms' light khaki): the wetland `scene` only, regenerated the same way: the KDF rain clone's compiled program
  * lifts lightness instead of channels. `program`, `light` and the three dry themes did not move.
  *      wetland:                  03008bd092e1. Was 1d69126e30ac.
+ * GH-3103 (the blood on the ground): `scene` only, regenerated (`UPDATE_THEME_IDENTITY=1`): the decal program gained the `blood` branch and
+ * `decalColours` three entries, fresh, drying and dry (12, was 9; the first nine did not move). Every other field of the four scenes was
+ * read with and without the blood and is equal; `program` and `light` did not move.
+ *      arid, green and highland: 181cec3cf0f5. Was 786ef6eb9c8c.
+ *      wetland:                  a59621553f52. Was 1d69126e30ac.
+ * In the joined branch the scenes carry all three (GH-1361, GH-3111, GH-3103) and are regenerated together; the lines above are each branch's own.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

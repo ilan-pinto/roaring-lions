@@ -4,8 +4,8 @@
 // (through `tsx`, because the music-off seed is `tools/src/ui-review/music-off.ts`, the one place that builds it.)
 // One browser, music off. Boots the sandbox, spawns two Rifle Squads, lets the scene draw, notes the programs, kills a squad, draws the fall and
 // the first pool, and prints every program that appeared in between; then a wounded man joins (after the measure: his own bleeding is blood too). Exit 1 on any of:
-//   - a program compiled by the first pool (GPU=legacy) or a render pipeline built by the first pool or by the first wounded man, his ring apart (GPU=webgpu):
-//     the warm is `warmBloodForType` (GH-3103), on a node boot `warmBloodOnNode` (GH-3117);
+//   - a program compiled by the first pool (GPU=legacy) or a render pipeline built by the first pool or by the first wounded man, his ring included (GPU=webgpu):
+//     the warm is `warmBloodForType` (GH-3103), on a node boot `warmSoldiersOnNode` (GH-3117);
 //   - GPU=webgpu and not one pipeline counted before the fall: the counter is not wired, so a 0 after it would mean nothing;
 //   - no pool at all, after waiting for the stamp (a pool waits until its place is in sight, so the run steps and draws until one lands, up to a bound);
 //   - any console error or page error (a failed pipeline creation is one);
@@ -97,10 +97,8 @@ const METAL = process.env.METAL === '1';
   const afterWounded = await programs();
   const knownAfter = new Set(after.map((p) => p.id));
   const newForWounded = GPU === 'webgpu' ? afterWounded.filter((p) => !knownAfter.has(p.id)) : [];
-  // The ring under a wounded man is not blood (it is drawn with Blood off too) and nothing warms it: its bleed-clock arc is a pipeline of its own,
-  // so selecting a unit first does not build it either (Metal: 2 for the selection, 2 more for him). Reported, not failed.
-  const freshRing = newForWounded.filter((p) => /selection-ring/.test(p.key));
-  const freshWounded = newForWounded.filter((p) => !/selection-ring/.test(p.key));
+  // The ring under him counts too: its bleed-clock arc is a pipeline of its own (selecting a unit does not build it), and the warm shows it empty.
+  const freshWounded = newForWounded;
   // What the bleeding men DRAW: the material on every mesh that carries the blood record, for the fallen squad and the wounded man.
   const drawn = await page.evaluate(() => {
     const R = window.__lions.renderer; const out = [];
@@ -111,13 +109,13 @@ const METAL = process.env.METAL === '1';
     });
     return out;
   });
-  console.log(JSON.stringify({ gpu: GPU, pools, marks, programsBefore: before.length, newPrograms: fresh.length, fresh: fresh.map((p) => p.key), freshWounded: freshWounded.map((p) => p.key), ringForWounded: freshRing.length, ...(process.env.DUMP ? { all: after.map((p) => p.key) } : {}), drawn: [...new Set(drawn.map((d) => `${d.who}: ${d.name} node=${d.node}`))], logs: logs.slice(0, 6) }, null, 1));
+  console.log(JSON.stringify({ gpu: GPU, pools, marks, programsBefore: before.length, newPrograms: fresh.length, fresh: fresh.map((p) => p.key), freshWounded: freshWounded.map((p) => p.key), ...(process.env.DUMP ? { all: after.map((p) => p.key) } : {}), drawn: [...new Set(drawn.map((d) => `${d.who}: ${d.name} node=${d.node}`))], logs: logs.slice(0, 6) }, null, 1));
   await b.close();
   const problems = [];
   if (!process.env.BLOODOFF) {
     if (!pools) problems.push(`no pool was stamped (${marks?.pending ?? '?'} pending)`);
     if (GPU === 'legacy' && fresh.length > 0) problems.push(`the first pool compiled ${fresh.length} program(s)`);
-if (GPU === 'webgpu' && before.length === 0) problems.push('no render pipeline was counted before the fall: the counter is not wired');
+    if (GPU === 'webgpu' && before.length === 0) problems.push('no render pipeline was counted before the fall: the counter is not wired');
     if (GPU === 'webgpu' && fresh.length > 0) problems.push(`the first fall built ${fresh.length} render pipeline(s): ${fresh.map((p) => p.key).join(' / ')}`);
     if (freshWounded.length > 0) problems.push(`the first wounded man built ${freshWounded.length} render pipeline(s): ${freshWounded.map((p) => p.key).join(' / ')}`);
     if (GPU !== 'legacy') {
