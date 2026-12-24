@@ -88,6 +88,9 @@ export function splitOpenArms(doc: Document, id: string, figures: readonly strin
     const bone = (name: string, at: V3, r: Q = [0, 0, 0, 1]): number => {
       rig = new Rig(doc);
       const b = addBone(doc, rig, `${p}_${name}`, spine, { t: at, r, s: 1 });
+      // The worn arms rest at no size (their inverse bind matrix is still taken at full size), so a file with no
+      // animation running draws his own arms alone.
+      if ((PARTS as readonly string[]).includes(name)) b.setScale([0, 0, 0]);
       return rig.skin.listJoints().indexOf(b);
     };
     const place = (part: PartMesh, at: V3, joint: number): void => {

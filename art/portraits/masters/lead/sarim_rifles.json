@@ -2,7 +2,7 @@
   "unit": "sarim_rifles",
   "variant": "lead",
   "source": "assets/meshes/sarim_rifles.glb",
-  "source_sha256": "94cb4087f7f05c4f508ef4858dc194f486198bf54f4240420e93c91c1c7da3d1",
+  "source_sha256": "fee12b0a5b4dd4794ae329475f77ab740e70b1bb6b5fe8f99f93666c206549a5",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
