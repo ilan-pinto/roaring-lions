@@ -2,8 +2,9 @@
 //
 // A build-menu unit's pictures go to the graphics card one step a frame while it is being built (`stepOrderedUnits` in
 // `packages/render/src/three/ThreeRenderer.ts`): an allocation, then one step for each 512-texel tile. This spec counts the steps from
-// the GLBs on disk and the frames from `build_time_s`, at the worst pace the game allows for: speed 2x, 30 frames a second. The tile
-// size and the pace are literals here on purpose. A red here in play is a vehicle that drives out in a frame of 47 to 72 ms.
+// the GLBs on disk and the frames from `build_time_s`, at speed 2x and 30 frames a second. That is a chosen floor, not the least there can
+// be: below about 21 frames a second at 2x the tightest unit is ready before its pictures and stalls as it did before. The tile size and
+// the pace are literals here on purpose. A red here in play is a vehicle that drives out in a frame of 47 to 72 ms.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

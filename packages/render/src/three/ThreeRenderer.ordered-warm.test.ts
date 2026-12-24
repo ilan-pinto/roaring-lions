@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
-import { markColdTexture } from './units/gltf-loader';
+import { markColdTexture, warmColdTextures } from './units/gltf-loader';
 import { parseFixture } from './units/mesh-fixture';
 import { buildMeshUnitTemplate, type MeshUnitTemplate } from './units/mesh-unit';
 import { buildVehicleMeshTemplate, type VehicleMeshEntity, type VehicleMeshTemplate } from './units/mesh-vehicle';
@@ -35,10 +35,20 @@ const seam = vi.hoisted(() => ({ card: null as unknown }));
 const card = (): Card => seam.card as Card;
 
 /** What `loadVehicleMesh` finds at any address: set by the tests that load a type a second time. */
-const loaded = vi.hoisted(() => ({ template: null as unknown }));
+const loaded = vi.hoisted(() => ({ template: null as unknown, colds: [] as boolean[], warm: null as unknown }));
 vi.mock('./units/mesh-vehicle', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./units/mesh-vehicle')>();
-  return { ...actual, loadVehicleMeshTemplate: async () => loaded.template };
+  return {
+    ...actual,
+    // As the shipped loader: the fifth argument keeps the pictures encoded; without it they come decoded.
+    loadVehicleMeshTemplate: async (...args: unknown[]) => {
+      const cold = args[4] === true;
+      const made = await (loaded.template as () => Promise<VehicleMeshTemplate>)();
+      loaded.colds.push(cold);
+      if (!cold) await (loaded.warm as (root: THREE.Object3D) => Promise<unknown>)(made.root);
+      return made;
+    },
+  };
 });
 
 vi.mock('three', async (importOriginal) => {
@@ -136,6 +146,9 @@ interface Priv {
   vehicleMeshEntities: Map<number, VehicleMeshEntity>;
   meshUnitEntities: Map<number, unknown>;
   coldUnitTypes: Set<string>;
+  vehicleLoads: Map<string, unknown>;
+  meshUnitLoads: Map<string, unknown>;
+  reloadHeldMeshUnits(): void;
   swarmBatches: Map<string, unknown>;
   programWarmer: { warmed: Set<string> } | null;
   glRenderer: unknown;
@@ -210,6 +223,8 @@ async function setUp() {
     return image as unknown as ImageBitmap;
   });
   priv.imageDecoder = decode;
+  loaded.colds = [];
+  loaded.warm = (root: THREE.Object3D) => warmColdTextures(root, decode);
   for (const id of [JEEP, EITAN]) {
     priv.vehicleMeshTemplates.set(id, await vehicleTemplate(id));
     priv.coldUnitTypes.add(id);
@@ -450,7 +465,7 @@ describe('GH-3167: a type whose file is loaded again', () => {
     g.renderer.setBuildOrders([order(JEEP)]);
     await flush();
     g.frames(3);
-    loaded.template = await vehicleTemplate(JEEP, 'again');
+    loaded.template = () => vehicleTemplate(JEEP, 'again');
     await g.renderer.loadVehicleMesh(JEEP, 'jeep.glb', { cold: true });
     expect(names(g.frames(6))).toEqual([]);
     expect(g.figures(6).flat()).toEqual([]);
@@ -461,14 +476,123 @@ describe('GH-3167: a type whose file is loaded again', () => {
     expect(g.frame()).toEqual([]);
   });
 
+  it('when its figure is due: no figure stands on the new one, which is still encoded', async () => {
+    const g = await setUp();
+    g.renderer.setBuildOrders([order(JEEP)]);
+    await flush();
+    g.frames(STEPS + 1);
+    loaded.template = () => vehicleTemplate(JEEP, 'again');
+    await g.renderer.loadVehicleMesh(JEEP, 'jeep.glb', { cold: true });
+    g.frames(5);
+    expect(g.figures(5).flat()).toEqual([]);
+  });
+
   it('while it waits for its turn: the old pictures are never sent', async () => {
     const g = await setUp();
     g.renderer.setBuildOrders([order(JEEP, 240, 240)]);
     await flush();
-    loaded.template = await vehicleTemplate(JEEP, 'again');
+    loaded.template = () => vehicleTemplate(JEEP, 'again');
     await g.renderer.loadVehicleMesh(JEEP, 'jeep.glb', { cold: true });
     g.renderer.setBuildOrders([order(JEEP)]);
     expect(names(g.frames(1))).toEqual([]);
+    await flush();
+    expect(new Set(names(g.frames(STEPS + 5)))).toEqual(new Set(['again:hull', 'again:gun']));
+  });
+});
+
+describe('GH-3167: a graphics context that is lost and comes back', () => {
+  /** What the renderer's own `webglcontextrestored` handler runs, on an empty card. */
+  const restore = (g: Awaited<ReturnType<typeof setUp>>): void => {
+    g.priv.vehicleLoads.clear();
+    g.priv.vehicleLoads.set(JEEP, { glbUrl: 'jeep.glb' });
+    loaded.template = () => vehicleTemplate(JEEP, 'again');
+    card().held.clear();
+    g.priv.reloadHeldMeshUnits();
+  };
+
+  it.each([
+    ['in the middle of the upload', 3],
+    ['with everything on the card already', STEPS + 1],
+  ])('%s: the type is loaded cold again, the old pictures are not sent, the new ones go up in pieces', async (_when, frames) => {
+    const g = await setUp();
+    g.renderer.setBuildOrders([order(JEEP)]);
+    await flush();
+    g.frames(frames);
+    restore(g);
+    expect(names(g.frames(2))).toEqual([]);
+    await flush();
+    expect(loaded.colds).toEqual([true]);
+    expect(names(g.frames(4))).toEqual([]);
+    expect(g.figures(4).flat()).toEqual([]); // no figure on a template that is still encoded
+    g.renderer.setBuildOrders([order(JEEP)]); // the next tick
+    await flush();
+    const again = g.frames(STEPS + 6);
+    expect(whole(again)).toEqual([]);
+    expect(new Set(names(again))).toEqual(new Set(['again:hull', 'again:gun']));
+    g.spawn(JEEP);
+    expect(g.frame()).toEqual([]);
+    expect(g.firstDrawn()).toEqual([]);
+  });
+
+  it('while it waits behind another: loaded cold too', async () => {
+    const g = await setUp();
+    g.renderer.setBuildOrders([order(JEEP, 240, 240)]);
+    await flush();
+    restore(g);
+    await flush();
+    expect(loaded.colds).toEqual([true]);
+  });
+
+  it('with one on the field, or none on order: loaded decoded, so nothing on the field waits for an order', async () => {
+    const g = await setUp();
+    g.renderer.setBuildOrders([order(JEEP)]);
+    await flush();
+    g.frames(STEPS);
+    const id = g.spawn(JEEP);
+    g.frame();
+    restore(g); // a second one is being built
+    await flush();
+    g.frame();
+    expect(g.priv.vehicleMeshEntities.has(id)).toBe(true);
+    g.renderer.setBuildOrders([]);
+    g.sim.state.alive[id] = 0;
+    g.priv.vehicleMeshEntities.delete(id);
+    restore(g);
+    await flush();
+    expect(loaded.colds).toEqual([false, false]);
+  });
+
+  it('a squad on order is loaded cold again when none is on the field, and decoded when one is', async () => {
+    const g = await setUp();
+    const args = { glbUrl: 'squad.glb', faction: 'kdf', opts: {} };
+    const template = g.priv.meshUnitTemplates.get(SQUAD) as readonly MeshUnitTemplate[];
+    const load = vi.spyOn(g.renderer, 'loadMeshUnit').mockResolvedValue(undefined);
+    g.priv.meshUnitLoads.set(SQUAD, args);
+    g.renderer.setBuildOrders([order(SQUAD)]);
+    await flush();
+    g.priv.reloadHeldMeshUnits();
+    g.priv.meshUnitTemplates.set(SQUAD, template);
+    const id = g.spawn(SQUAD);
+    g.frame();
+    expect(g.priv.meshUnitEntities.has(id)).toBe(true);
+    g.priv.reloadHeldMeshUnits();
+    expect(load.mock.calls.map((c) => c[3])).toEqual([{ cold: true }, { cold: false }]);
+  });
+
+  it('while its pictures are being decoded: the old ones are never queued, and the new file is still known to be cold', async () => {
+    const g = await setUp();
+    let land = (): void => undefined;
+    const wait = new Promise<void>((r) => (land = r));
+    const decode = g.priv.imageDecoder;
+    g.priv.imageDecoder = async (b) => wait.then(() => decode(b));
+    g.renderer.setBuildOrders([order(JEEP)]);
+    restore(g);
+    await flush();
+    land();
+    await flush();
+    expect(names(g.frames(3))).toEqual([]);
+    expect(g.priv.coldUnitTypes.has(JEEP)).toBe(true);
+    g.renderer.setBuildOrders([order(JEEP)]);
     await flush();
     expect(new Set(names(g.frames(STEPS + 5)))).toEqual(new Set(['again:hull', 'again:gun']));
   });

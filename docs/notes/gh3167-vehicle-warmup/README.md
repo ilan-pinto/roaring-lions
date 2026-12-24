@@ -92,7 +92,9 @@ It is decoded when it is ordered (GH-469) and was sent to the graphics card whol
   figure moving. That is case 1's figure, split up because this happens in play.
 
 **Is there time?** Yes, on `high` and `medium` alike: they send the same pictures (no unit's texture has a size cap). Frames are counted at
-speed 2x and 30 frames a second, the least the game can have; at 1x and 60 there are four times as many.
+speed 2x and 30 frames a second; at 1x and 60 there are four times as many. The game keeps full build speed down to about 10 frames a second
+at 2x (`shell/clock.ts`), so a slower machine has fewer frames: at 2x the last column needs 21 a second for `recon_drone`, and 10 with nothing
+ahead of it. Below that a unit is ready first, and stalls as it did before.
 
 | | build | frames | pieces | pieces + figure, with the longest picture in the game ahead of it from a second camp |
 |---|---|---|---|---|
@@ -107,10 +109,10 @@ speed 2x and 30 frames a second, the least the game can have; at 1x and 60 there
 
 - **Ready first:** it draws in the frame it appears. A picture under way gets its last pieces in that frame, one not started goes up whole,
   as today; `tiledUploadStats().rushed` counts it. Drawing nothing stays limited to what it was, the decode not having landed.
-- **Cancelled:** pictures not started come back out of the queue and stay off the card. The one under way is finished (up to 21.3 MiB, kept
+- **Cancelled:** pictures not started come back out of the queue and stay off the card. The one under way is finished (up to 26.7 MiB, kept
   for the mission: half a picture is no use, and a new order sends only the rest). Nothing is decoded twice.
-- **Mission left half way:** the queue is emptied, and a decode that lands afterwards queues nothing. A lost graphics context starts the
-  pictures again from the beginning.
+- **Mission left half way:** the queue is emptied, and a decode that lands afterwards queues nothing. After a lost graphics context
+  every file is loaded again; a type on order with none on the field is loaded still encoded, so its pictures go up in pieces from the start.
 - **Never at load:** a type nobody orders is neither decoded nor sent.
 - **Squads** go the same way (5 to 17 pieces). Their first draw's programs are not made ready: no figure for them.
 - **Not covered:** a drone swarm (its batch has no first clone; no build-menu type is one today) and the WebGPU renderer (the queue is
@@ -118,7 +120,7 @@ speed 2x and 30 frames a second, the least the game can have; at 1x and 60 there
 
 **Not measured: the game.** What to read is in the PR's test plan.
 
-`ThreeRenderer.ordered-warm.test.ts` runs whole frames against a model of the card that follows three's own upload rule. It goes red on 41
+`ThreeRenderer.ordered-warm.test.ts` runs whole frames against a model of the card that follows three's own upload rule. It goes red on 50
 one-line breaks of the renderer, `ordered_pictures.test.ts` on 3 of its numbers, and the wiring check in `live-frame-wiring.test.ts` on 2 of
 `main.ts`; the same copies unbroken stay green.
 

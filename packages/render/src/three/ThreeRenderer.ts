@@ -9715,11 +9715,16 @@ export class ThreeRenderer implements Renderer {
    *
    * A type first loaded cold reloads cold only while it is still cold (`coldUnitTypes`): `meshUnitLoads` holds the options as
    * first passed, and a warmed type has decoded its textures and must not decode them again on the next `warmUnitMesh`.
+   * The exception is GH-3167's: a type on order with none of it on the field (`orderedUnseen`) goes back to cold, whatever it had
+   * reached, so its new pictures go up in pieces again and not whole when it drives out.
    */
   private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
     if (this.disposed) return;
     // GH-3146: what a tiled upload had allocated went with the old context.
     this.dropTiledUploads();
+    const unseen = this.orderedUnseen();
+    for (const typeId of [...this.orderedPictures.keys()]) this.forgetOrdered(typeId);
+    const cold = (typeId: string): boolean => this.coldUnitTypes.has(typeId) || unseen.has(typeId);
     this.restoreBuildingGeometry(dropped);
     for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
       const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
@@ -9733,13 +9738,13 @@ export class ThreeRenderer implements Renderer {
         for (const template of this.meshUnitTemplates.get(key) ?? []) disposeMeshUnitTemplate(template);
         this.meshUnitTemplates.delete(key);
       }
-      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, { ...args.opts, cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, { ...args.opts, cold: cold(unitTypeId) }).catch((err: unknown) => {
         console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
       });
     }
     for (const [unitTypeId, args] of [...this.vehicleLoads]) {
       this.unloadVehicleType(unitTypeId);
-      this.loadVehicleMesh(unitTypeId, args.glbUrl, { cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+      this.loadVehicleMesh(unitTypeId, args.glbUrl, { cold: cold(unitTypeId) }).catch((err: unknown) => {
         console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
       });
     }
@@ -10074,7 +10079,7 @@ export class ThreeRenderer implements Renderer {
     if (reason === 'spawned') {
       console.warn(`[render] ${unitTypeId} reached the field before its textures were warmed; it draws once they decode`);
     }
-    const roots = [
+    const rootsNow = (): THREE.Object3D[] => [
       ...(this.meshUnitTemplates.get(unitTypeId) ?? []).map((t) => t.root),
       ...(this.meshUnitTemplates.get(`${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`) ?? []).map((t) => t.root),
       ...[
@@ -10082,10 +10087,15 @@ export class ThreeRenderer implements Renderer {
         this.vehicleMeshTemplates.get(`${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`)?.root,
       ].filter((r): r is THREE.Object3D => r !== undefined),
     ];
+    const roots = rootsNow();
     const decoding = [...new Set(roots.flatMap((r) => coldTexturesUnder(r)))];
     void Promise.all(roots.map((r) => warmColdTextures(r, this.imageDecoder))).then(
       () => {
         this.warmingTemplates.delete(key);
+        // GH-3167: the type was loaded again while this file's pictures decoded. The new file's are still encoded, so the type stays cold
+        // and the next tick's order (or the unit on the field) decodes those.
+        const now = rootsNow();
+        if (now.length !== roots.length || now.some((r, i) => r !== roots[i])) return;
         if (!this.disposed) {
           this.coldUnitTypes.delete(unitTypeId);
           // GH-3167: decoded is not yet on the graphics card (`stepOrderedUnits`, which does nothing on a node boot). Never a swarm: its
@@ -10182,8 +10192,7 @@ export class ThreeRenderer implements Renderer {
    */
   private orderArrived(typeId: string): void {
     this.orderedPictures.delete(typeId);
-    const due = this.orderFigures.findIndex((f) => f.typeId === typeId);
-    if (due >= 0) this.orderFigures.splice(due, 1);
+    this.dropOrderFigure(typeId);
     const up = this.orderUpload;
     if (up === null || up.typeId !== typeId) return;
     this.orderUpload = null;
@@ -10194,12 +10203,26 @@ export class ThreeRenderer implements Renderer {
     this.tiledUploadCount.rushed++;
   }
 
+  /** GH-3167: the types on order, or ordered once and cancelled half way, that have nothing on the field. */
+  private orderedUnseen(): Set<string> {
+    const out = new Set([...this.orderedPictures.keys(), ...this.buildingUnits]);
+    for (const e of this.vehicleMeshEntities.values()) out.delete(e.typeId);
+    for (const e of this.meshUnitEntities.values()) out.delete(e.typeId);
+    return out;
+  }
+
   /** GH-3167: a type's templates are replaced: the old ones' pictures leave the queue, and what was recorded of them goes too. */
   private forgetOrdered(typeId: string): void {
     this.orderedPictures.delete(typeId);
+    this.dropOrderFigure(typeId);
     if (this.orderUpload?.typeId !== typeId) return;
     for (const t of this.orderUpload.pictures) this.tiledUploads.drop(t);
     this.orderUpload = null;
+  }
+
+  private dropOrderFigure(typeId: string): void {
+    const due = this.orderFigures.findIndex((f) => f.typeId === typeId);
+    if (due >= 0) this.orderFigures.splice(due, 1);
   }
 
   /** GH-3167: a vehicle type's pictures are on the card; what is left of its first draw is made ready next (`stepOrderFigures`). */
@@ -10386,7 +10409,7 @@ export class ThreeRenderer implements Renderer {
   private dropTiledUploads(): void {
     this.tiledUploads.dropAll();
     this.uploadingWreckTypes.clear();
-    // GH-3167: an ordered type's pictures are queued again, from the start, once the context is back.
+    // GH-3167: an ordered type's pictures are still owed. The reload that follows a restore sends the new file's (`orderedUnseen`).
     if (this.orderUpload !== null) {
       this.orderedPictures.set(this.orderUpload.typeId, this.orderUpload.pictures);
       this.orderUpload = null;
