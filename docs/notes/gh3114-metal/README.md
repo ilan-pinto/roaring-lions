@@ -68,7 +68,7 @@ these are for comparing, not the game's frame time.
 
 At normal size (2880x1800, one frame per screen refresh, frame start to GPU idle) the deciding view at high gave 12.6 to 13.2 ms on dev and
 11.3 to 12.5 here, better in all four page pairs. **At medium this way of measuring does not work:** the GPU lowers its clock under light load
-and whole pages jump between about 9 and 13 ms in either arm (one pair read 9.3 on dev and 13.2 here, two others were level). The loaded
+and whole pages jump between about 9 and 13 ms in either arm (one pair read 9.3 on dev and 13.2 here, the other three were within 0.7). The loaded
 reading above is the one to trust for medium.
 
 **Texture memory** (every live GPU texture counted): arid +10.7 MiB (two more 1024 images, soil and mottle), green +5.3 MiB (soil).
@@ -92,7 +92,7 @@ MacBook M3 Pro on mains power, headless Chromium through Playwright, WebGPU on M
 Pictures: 1280x720 at DPR 1, high, day, tick 210, sim frozen from boot, HUD, fog and overlays hidden, music off. Cost: DPR 2, tick 210, one
 browser with both pages open. Dev server builds, not a release build.
 
-- Load on the machine: 4 to 7 in the runs quoted for `deir_amun_2`. The first round was taken at 4 to 19 while other work ran; the sand and
+- Load on the machine: 4 to 8 in the runs quoted for `deir_amun_2` (up to 9 in the control). The first round was taken at 4 to 19 while other work ran; the sand and
   green rows come from it. Its `deir_amun_2` rows (-8% and -11%) agree with the quiet repeat.
 - One Mac only. No other GPU was read.
 - `zz-ground.ts.txt` and `zz-cost.ts.txt` are the scripts, scratch quality; they run from `tools/src/perf/`.
