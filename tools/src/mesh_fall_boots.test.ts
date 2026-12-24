@@ -41,9 +41,9 @@ const FALLS: Readonly<Record<string, { readonly men: readonly string[]; readonly
     falls: [{ clip: 'fall', both: 0, one: 0, bootsDownM: 0.06 }],
     apart: [['gre0', 0], ['gre1', 0.15], ['gre2', 0.35]],
   },
-  'sarim_rifles.glb': { men: ['sar0', 'sar1', 'sar2'], falls: [{ clip: 'fall', both: 0.05, one: 0.13 }, { clip: 'fallAlt', both: 0, one: 0.12 }] },
-  'inf_squad.glb': { men: ['f0', 'f1', 'f2'], falls: [{ clip: 'fall', both: 0, one: 0.17 }] },
-  'yahalom_squad.glb': { men: ['yah_a', 'yah_b'], falls: [{ clip: 'fall', both: 0, one: 0.2 }] },
+  'sarim_rifles.glb': { men: ['sar0', 'sar1', 'sar2'], falls: [{ clip: 'fall', both: 0.045, one: 0.12 }, { clip: 'fallAlt', both: 0, one: 0.11 }] },
+  'inf_squad.glb': { men: ['f0', 'f1', 'f2'], falls: [{ clip: 'fall', both: 0, one: 0.165 }] },
+  'yahalom_squad.glb': { men: ['yah_a', 'yah_b'], falls: [{ clip: 'fall', both: 0, one: 0.195 }] },
   'demo_squad.glb': { men: ['demo_a', 'demo_b'], falls: [{ clip: 'fall', both: 0, one: 0.21 }] },
 };
 /** GH-1572's own bytes (ca9e9c1b6), which this slice may not change: how the men lie, and the fall's first 0.3 s, where the ragdoll takes over. */
@@ -66,6 +66,11 @@ function digest(rig: Rig, clip: string, until: number): string {
 }
 /** How near the men's starts come to the seconds in `apart`. */
 const APART_WITHIN_S = 0.03;
+
+/** Lying, he is still: from this long after he goes down (s), his knee's step from one instant to the next (1/96 s) changes by no more than this (m).
+ *  A knee that snapped from one side of the leg to the other read 31 mm (it reads 1.6); at 96 instants a second no other check here saw it. */
+const LIES_AFTER_S = 0.7;
+const KNEE_JUMP_M = 0.004;
 
 /** The names of a GLB's clips, from its JSON chunk alone. */
 function clipsOf(bytes: Buffer): string[] {
@@ -128,6 +133,21 @@ describe('how high a dying man\'s boots go (GH-3115)', () => {
               expect(boot.length, `${man}: vertices of his ${side} boot`).toBeGreaterThan(50);
               const low = times.slice(downAt.get(man)!).map((_, k) => { const pos = mesh.positions(poses[downAt.get(man)! + k]); return Math.min(...boot.map((v) => pos[v * 3 + 1])); });
               expect.soft(Math.max(...low), `${man}: the most his ${side} boot leaves the ground, m`).toBeLessThan(bootsDownM!);
+            }
+          }
+        });
+
+        it.runIf(bootsDownM !== undefined)(`${clip}: no knee of his jumps once he lies`, () => {
+          const { times, poses, downAt } = read();
+          for (const man of team.men) {
+            for (const side of ['L', 'R']) {
+              const from = downAt.get(man)! + Math.round(LIES_AFTER_S * 96);
+              const knee = poses.slice(from).map((p) => rig.worldOf(rig.node(`${man}_shin_${side}`), p).t);
+              expect(knee.length, `${man}: instants read`).toBeGreaterThan(60);
+              const steps = knee.slice(1).map((k, i) => Math.hypot(k[0] - knee[i][0], k[1] - knee[i][1], k[2] - knee[i][2]));
+              const jumps = steps.slice(1).map((s, i) => Math.abs(s - steps[i]));
+              const worst = Math.max(...jumps);
+              expect.soft(worst, `${man}: his ${side} knee jumps at ${times[from + jumps.indexOf(worst) + 2].toFixed(2)} s, m`).toBeLessThan(KNEE_JUMP_M);
             }
           }
         });

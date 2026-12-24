@@ -1474,9 +1474,9 @@ compared byte for byte before it is written (`restProof`), and a file already th
   (seat 83 to 92 mm up, left thigh 120 to 138). So the waist bends back over the pack and the weight of the hips rocks him 4 degrees over it (`hangs`): seat 57 to 72
   (shipped 45 to 57), left thigh 61 to 79 (64 to 72), right 16 to 25 (91 to 101). Rolling him off it brings the seat down 15 mm at best and lifts an arm and a leg.
   **When to let go** is the team's own (`letsGoS`, 1.48, 1.40 and 1.71 s). This arm swings the carbine at 6 to 9 m/s all through the usual window, and a hand that
-  opened there threw it (jolts of 3 to 5 m/s; now 0.4 to 0.6). Just after the hand has hit the ground the carbine is slow and a few centimetres up: he puts it down.
+  opened there threw it (jolts of 3 to 5 m/s; now 0.4 to 0.6). Just after the hand has hit the ground the carbine is slow and a few centimetres up (25 to 70 mm; 22 to 33 before GH-3115): he puts it down.
   Two things had to give for it. Nothing of him is laid flat before he lets go (the carbine hangs on his chest bone and went into the ground
-  with it), and until then the carbine in his hand holds him up as his boots do. He bounces 149 to 172 mm off the ground (his own body), 254 to 273 as shipped.
+  with it), and until then the carbine in his hand holds him up as his boots do. He bounced 149 to 172 mm off the ground (his own body), 254 to 273 as shipped; with his boots down (GH-3115) his lowest point stays within 15 mm of it.
   For one frame of the impact his fist, as shipped, is 50 to 60 mm off the grip: not touched, and the test asks for the LAST moment in hand.
   **The bag comes off** (`motion/set-down.ts`): `mtr_no3`'s ammunition bag lay 256 mm under the ground (GH-2695). It slips off his back from 0.99 to 1.39 s and lies flat beside him.
   **The scraps** of cloth his sculpt left on the carbine (165 faces, 74 / 15 / 76) are not cut as the Rifle Squad's were, since only 20 have a copy on the man: they ride a bone
@@ -1489,7 +1489,8 @@ compared byte for byte before it is written (`restProof`), and a file already th
   - `motion/boots-down.ts`: from the last moment a boot stands it slides along the ground to where it will lie (`bootsDownS`), and hip, knee and ankle are solved
     between (two bones, no search). The trunk falls as bought. The knee keeps the side it stood on until the boot lies; the right leg lies a few degrees PAST straight,
     and turned to that side on the way its knee swept 15 mm into the ground. A boot counts as standing under 15 mm; asked to be slow as well, the leg was
-    caught folded and its knee spun at up to 37 m/s.
+    caught folded and its knee spun at up to 37 m/s. Lying, he goes slack through straight, and where his calf would touch the ground the boot rides up
+    (16 mm at most). Limiting the slack instead, instant by instant, made a still man's knee jump 31 mm; `KNEE_JUMP_M` holds it.
   - `motion/goes-later.ts` (`later`): the second and third man start 0.15 and 0.35 s after the first, by falling behind from 0.3 s and making it up while they settle.
     The clip keeps its length. Nothing before 0.3 s moves (the ragdoll takes over at 0.2), nor the last two keys.
   - How they lie is GH-1572's to the byte. The places of the rifles are therefore written down (`approved`), and only times were searched; `mesh_fall_boots.test.ts` holds

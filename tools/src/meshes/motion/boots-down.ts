@@ -122,12 +122,7 @@ export function bootDown(rig: Rig, mesh: PosedMesh, prefix: string, leg: Leg, fi
       const [p, q] = [solve(ankle, bent), solve(ankle, lies)];
       if (i === leg.to) slackDeg = (qangle(qmul(qconj(p.t), q.t)) * 180) / Math.PI;
       const leaf = (by: number): { t: Q; s: Q } => ({ t: qslerp(p.t, q.t, by), s: qslerp(p.s, q.s, by) });
-      // No slacker than the ground under his calf lets him be.
-      const clear = (x: { t: Q; s: Q }): boolean => under(x) >= ground;
-      if (slack === 0 || clear(leaf(slack)) || !clear(leaf(0))) return leaf(slack);
-      let [a, b] = [0, slack];
-      for (let j = 0; j < 20; j++) if (clear(leaf((a + b) / 2))) a = (a + b) / 2; else b = (a + b) / 2;
-      return leaf(a);
+      return leaf(slack);
     };
     // His sole stays on the ground while he can, and goes with his shin as the leg lies down.
     let ankle: V3 = [a[0], a[1], a[2]];
