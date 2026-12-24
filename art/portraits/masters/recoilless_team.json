@@ -2,7 +2,7 @@
   "unit": "recoilless_team",
   "variant": "team",
   "source": "assets/meshes/recoilless_team.glb",
-  "source_sha256": "dff15461bdd247d05511b88c5f0a42c073a7c0b0d9f8a38f1ae082dc0bc5e965",
+  "source_sha256": "1dbd7c8f99c8d8666636499f1e1c27c86d34dc5844f9e15791ed0de3d361a4f6",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
