@@ -455,7 +455,8 @@ describe('the scraps of cloth on a Mortar Team man\'s carbine (GH-1572)', () => 
   // drawn would leave the scraps in the air at his chest while the carbine lies on the ground.
   it('the carbine falls as a body of its own, and once it lies there the scraps are not drawn', async () => {
     const { e, figures } = settle(await template('mortar_team'), 'mortar_team', 50);
-    expect(figures.map((f) => f.bodies.filter((b) => b.slung).length)).toEqual([1, 1, 2]); // the third man's other one is his bag
+    // Each man's carbine; the second and third also have the mortar bomb in hand (GH-3132), and the third his bag.
+    expect(figures.map((f) => f.bodies.filter((b) => b.slung).length)).toEqual([1, 2, 3]);
     e.root.updateMatrixWorld(true);
     const read = ['mtr_crew0', 'mtr_crew1', 'mtr_no3'].map((man) => {
       const [scraps, carbine] = ['shreds', 'weapon'].map((b) => e.root.getObjectByName(`${man}_${b}`)!.matrixWorld);

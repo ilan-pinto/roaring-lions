@@ -159,6 +159,13 @@ export interface RagdollLink {
  */
 const CARRIED_WITH_BONES = /_spike$/;
 
+/**
+ * The scraps of cloth on a Mortar Team man's carbine (GH-1572): their own bone, so not the carbine's body. His `fall` clip hides
+ * them from its first frame; a death starts in the pose he was drawn in (GH-3132), so they are hidden here, or they stay at his
+ * chest while the carbine lies on the ground. Every clip keys their size, so the next one played shows them again.
+ */
+const GONE_AT_DEATH = /_shreds$/;
+
 /** The bodies of the figure under `figureRoot`, parents before children (`traverse` order). */
 export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
   const links: THREE.Bone[] = [];
@@ -728,6 +735,10 @@ export function buildFigures(
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
   const sources = shapeSources(entity.root);
   startPose(entity, template, held, at);
+  entity.root.traverse((o) => {
+    if (GONE_AT_DEATH.test(o.name)) o.scale.setScalar(0);
+  });
+  entity.root.updateMatrixWorld(true);
   const M = METRES_PER_TILE;
   const roots = drawnFigureRoots(entity.root);
   // Each thing held up between them falls beside the man it is nearest to.
