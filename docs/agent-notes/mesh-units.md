@@ -529,6 +529,14 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   wreck (civilians). Clip changes crossfade over 150 ms unless the two clips
   key different bone scales, which is decided from the bytes at load
   (`mesh-clip.ts`'s `scaleSignature`).
+  **A body starts from the pose it was DRAWN in (GH-3170).** Stopping a squad's own clips puts its bones back on their feet, so
+  `ThreeRenderer` takes the pose first (`units/drawn-pose.ts`) and hands it to `beginMeshDeath`. On `low`, and past the ragdoll limit:
+  - a `fall` clip is entered where it has nobody higher than he was, and the pose goes over to it at a falling body's pace;
+  - a man on one knee, pinned or bent low has no such moment (halfway from a hunch to a man leaning back is a man upright): he is
+    tipped over as he is, and his corpse, one skeleton with him in those files, is laid where and how he landed (`layWhereHeFell`);
+  - a topple goes away from the killer, turned towards the men's lean by as little as keeps their heads from rising
+    (`withTheirLean`): straight back over his heels, a hunched man's head swung up a quarter of a metre.
+  `ThreeRenderer.low-falls-from-pose.test.ts` reads every team in eleven states: head up 0.85 m at worst before, 0.11 now.
   Verified 2026-09-01 both from the shipped bytes and on screen — a killed
   `inf_squad` on `?sandbox=beit_sahwan_outskirts` leaves three prone figures beside
   a standing squad.

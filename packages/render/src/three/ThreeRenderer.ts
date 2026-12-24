@@ -159,6 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
+import { takeDrawnPose } from './units/drawn-pose';
 import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
@@ -11637,6 +11638,8 @@ export class ThreeRenderer implements Renderer {
       // A squad's figure players hand every bone back to the team's death
       // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
       // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
+      // GH-3170: and the pose he was drawn in is kept first: a stopped clip puts his bones back in the file's own, on his feet.
+      const drawn = takeDrawnPose(entity.root);
       if (entity.squad) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
@@ -11667,7 +11670,7 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(entity);
       } else {
         const kx = this.killerX[id];
-        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
+        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] }, drawn);
         this.meshDying.push(dying);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
