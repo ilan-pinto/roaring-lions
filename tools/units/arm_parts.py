@@ -64,6 +64,9 @@ SHAPES = {
 SHARED_SHAPE_TEAMS = ("manpad_team", "militia_cell", "mortar_crew", "recoilless_team", "rpg_team")
 for _team in SHARED_SHAPE_TEAMS:
     SHAPES[_team] = SHAPES["sarim_rifles"]
+# ...but the RPG men stand 1.76 m, their necks higher over the shoulder: at the Rifles' length their hands reach ear
+# height only with the elbows above the shoulder. Same rings, the bones 24 and 20 mm longer.
+SHAPES["rpg_team"] = dict(SHAPES["sarim_rifles"], stature=1.832)
 
 #: Rectangles (x, y, width, height) of each figure's own atlas. `glove` is one rectangle for both hands, or a dict
 #: by ANATOMICAL side ("R", "L") for a man whose two hands differ.
@@ -98,9 +101,10 @@ SKINS["recoilless_team"] = _cloth((2048, 1024), (311, 275, 37, 36), (356, 373, 2
                                   (201, 685, 26, 37), (528, 897, 16, 28), (424, 393, 19, 28), (860, 545, 16, 16))
 SKINS["mortar_crew"] = _cloth((2048, 1024), (560, 340, 37, 36), (233, 584, 24, 48), (858, 92, 20, 39), (175, 242, 42, 30),
                               (124, 659, 26, 37), (758, 544, 16, 28), (581, 296, 16, 22), (353, 797, 16, 16))
-# The RPG men wear one glove, on the right hand; the left is bare skin.
+# The RPG men wear one glove, on the right hand; the left is bare skin, taken from the face's own cheek: rendered in
+# one light the hand reads (108, 50, 38) against the face's (105, 53, 40). The old hand's own patch read as a second glove.
 SKINS["rpg_team"] = _cloth((3072, 1024), (226, 193, 37, 36), (306, 18, 24, 48), (405, 122, 20, 39), (799, 371, 42, 30),
-                           (330, 18, 26, 37), (940, 420, 16, 28), {"R": (989, 31, 12, 14), "L": (71, 763, 19, 28)}, (315, 534, 16, 16))
+                           (330, 18, 26, 37), (940, 420, 16, 28), {"R": (989, 31, 12, 14), "L": (246, 418, 12, 12)}, (315, 534, 16, 16))
 
 LINERS = {
     "sarim_rifles": {

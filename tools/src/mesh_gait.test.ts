@@ -3645,6 +3645,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   // GH-2817: the surrender's worn arms, and the flat shoulder balls that go with the figure's own arms
   'recoilless_team.glb': armBones('rcl_fire', 'rcl_load'),
+  'rpg_team.glb': armBones('rpg_fire', 'rpg_load'),
   'sarim_rifles.glb': armBones('sar0', 'sar1', 'sar2'),
   'yahalom_squad.glb': ['yah_b_charge'],
 };

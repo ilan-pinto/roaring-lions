@@ -77,7 +77,7 @@ interface Timing {
 const TIMING: Readonly<Record<string, Timing>> = {
   sarim_rifles: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
   // The RPG leaves the gunner's shoulder 0.9 m up: at 1.0 m/s it needs longer, and no surge in the middle.
-  rpg_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12 },
+  rpg_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12, wornRamp: 0.15 },
   militia_cell: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
   // The thick tube rests further out and to his right than a rifle, clear of him; the spotter, just behind, takes
   // his arms down by his sides before they go up, or they sweep through the gunner's hips.

@@ -31,12 +31,14 @@ interface Team {
   readonly welded?: { readonly gun: string; readonly forearm: string };
   /** The team draws the surrender's own arms (`surrender_arms`) from the key its hands leave the weapon. */
   readonly worn?: true;
+  /** The worn upper arm, pivot to elbow, m: 0.31 on every team's figure but the taller RPG men. */
+  readonly upperArmM?: number;
   /** When the hands leave the weapon, s: the arms are swapped on the next key. */
   readonly offS?: number;
 }
 const TEAMS: readonly Team[] = [
   { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52, worn: true, offS: 1.05 },
-  { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
+  { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 }, worn: true, offS: 1.2, upperArmM: 0.336 },
   { id: 'militia_cell', men: ['mil0', 'mil1'], armed: ['mil0', 'mil1'], settledS: 1.52, worn: true, offS: 1.05 },
   { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot', worn: true, offS: 1.2 },
   { id: 'recoilless_team', men: ['rcl_fire', 'rcl_load'], armed: ['rcl_fire'], settledS: 1.58, highM: { rcl_fire: 0.28 }, welded: { gun: 'rcl_fire_weapon', forearm: 'rcl_fire_forearm_R' }, worn: true, offS: 1.37 },
@@ -189,7 +191,7 @@ const INTO_HIMSELF_M = 0.053;
 
 // -- the files ---------------------------------------------------------------
 
-function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded, worn, offS = 0 }: Team): void {
+function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded, worn, offS = 0, upperArmM = 0.31 }: Team): void {
 const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
@@ -906,7 +908,7 @@ if (worn) describe('surrender: the worn arms', () => {
           for (const side of SIDES_OF) {
             if (!isWorn(pose, man, side)) continue;
             const up = rig.node(`${man}_openup_${side}`);
-            upperM = 0.31;
+            upperM = upperArmM;
             const elbow = apply(w(up), qrot(qconj(rig.restWorld.get(up)!.r), [0, upperM, 0]));
             const m = len(sub(elbow, w(`${man}_openfore_${side}`).t));
             if (m > worst.m) worst = { m, at: `${man} ${side} ${name} ${t.toFixed(3)}` };

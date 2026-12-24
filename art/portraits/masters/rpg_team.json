@@ -2,7 +2,7 @@
   "unit": "rpg_team",
   "variant": "team",
   "source": "assets/meshes/rpg_team.glb",
-  "source_sha256": "388bae982540508850f00b220fc2b207f6099f8da6283948e783c6aacde74d0e",
+  "source_sha256": "e055aa7c7077d5055e9045df7369954911a08cd9d062daa1b244d6dd265213a9",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.94
   ],
   "materials": {
-    "baked": 5,
+    "baked": 6,
     "flat": 0
   }
 }
