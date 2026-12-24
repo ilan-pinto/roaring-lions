@@ -180,6 +180,14 @@ describe('GH-3173: a vehicle\'s flat metal-roughness picture', () => {
     expect(holders).toEqual([...FLAT, 'strike_jet']);
   });
 
+  // The jet crosses the map in seconds, high up: at the closest zoom its half-size pictures draw the same jet, and a full-size pair
+  // costs 24 MiB more in every mission whose player calls an air strike.
+  it('the strike jet ships its colour and its normal map at 1024', async () => {
+    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(path.join(REPO, 'art', 'meshes', 'vfx', 'strike_jet.glb'));
+    const m = doc.getRoot().listMaterials()[0];
+    expect([m.getBaseColorTexture()?.getSize(), m.getNormalTexture()?.getSize()]).toEqual([[1024, 1024], [1024, 1024]]);
+  });
+
   // The kit's steel is one spot of this picture, and each of its triangles is pinned to it. How many read it, by part, was counted
   // on the 2048 files before they were shrunk; so were the two values (green 204 and blue 1, and 153 and 0).
   it.each([

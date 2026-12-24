@@ -39,6 +39,11 @@ are PINNED inside the patch, so counting them would move the block).
     python3 tools/vehicles/patch_metal_glb.py --shrink-metallic art/meshes/vehicles/<id>.glb ...
 
 (GH-3173, 2026-12-24) the last step: the `metallic_roughness` that says two values, a quarter of its size each way.
+
+    python3 tools/vehicles/patch_metal_glb.py --half art/meshes/vfx/strike_jet.glb
+
+(GH-3173) the base colour and the normal map at half size each way, for a mesh never seen close enough to read the full one:
+the strike jet, whose source `.blend` keeps the 2048 bake.
 """
 import io
 import json
@@ -251,8 +256,39 @@ def shrink_metallic(path):
     print(f"[{os.path.basename(path)}] metallic_roughness {w}x{h} -> {w // SHRINK}x{h // SHRINK}: {ground.tolist()} and, at ({x}, {y}), {metal.tolist()}; wrote {total} bytes")
 
 
+#: Finer than the 85 of a full-size bake: every texel is worth four of them.
+HALF_QUALITY = 95
+
+
+def half_pictures(path):
+    """GH-3173: `base_color` and `normal` at half size each way, as the graphics card's own next smaller copy would be: the mean
+    of four texels, a colour's taken in linear light. `metallic_roughness` keeps its bytes (the loader knows them by hash)."""
+    j, b = _read(path)
+    encoded = {}
+    for idx, img in enumerate(j["images"]):
+        name = _image_name(j, idx)
+        if name == "metallic_roughness":
+            continue
+        a = np.array(Image.open(io.BytesIO(_view_bytes(j, b, img["bufferView"]))).convert("RGB")).astype(float) / 255
+        if min(a.shape[:2]) < 2048:
+            raise SystemExit(f"{path}: {name} is {a.shape[1]}x{a.shape[0]}, already half")
+        if name == "base_color":
+            a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+        a = (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) / 4
+        if name == "base_color":
+            a = np.where(a <= 0.0031308, a * 12.92, 1.055 * a ** (1 / 2.4) - 0.055)
+        buf = io.BytesIO()
+        Image.fromarray(np.round(a * 255).clip(0, 255).astype(np.uint8)).save(buf, format="JPEG", quality=HALF_QUALITY, subsampling=0, optimize=True)
+        encoded[idx] = (buf.getvalue(), "image/jpeg")
+        print(f"[{os.path.basename(path)}] {name} -> {a.shape[1]}x{a.shape[0]}")
+    print(f"[{os.path.basename(path)}] wrote {_write(path, j, b, encoded)} bytes")
+
+
 if __name__ == "__main__":
     argv = sys.argv[1:]
+    if argv[:1] == ["--half"] and len(argv) == 2:
+        half_pictures(argv[1])
+        raise SystemExit(0)
     if argv[:1] == ["--shrink-metallic"] and len(argv) > 1:
         for f in argv[1:]:
             shrink_metallic(f)
@@ -261,7 +297,7 @@ if __name__ == "__main__":
     hexv = next((a[6:] for a in argv if a.startswith("--hex=")), None)
     files = [a for a in argv if a != "--metallic-only" and not a.startswith("--hex=")]
     if len(files) != 1 or any(a.startswith("--") for a in files):
-        raise SystemExit("usage: patch_metal_glb.py [--metallic-only | --hex=#RRGGBB] <vehicle.glb>, or --shrink-metallic <vehicle.glb> ...")
+        raise SystemExit("usage: patch_metal_glb.py [--metallic-only | --hex=#RRGGBB] <vehicle.glb>, or --shrink-metallic <vehicle.glb> ..., or --half <mesh.glb>")
     if hexv is not None and (only or len(hexv) != 7 or not hexv.startswith("#")):
         raise SystemExit("patch_metal_glb.py: --hex=#RRGGBB paints a new patch (not with --metallic-only)")
     patch(files[0], metallic_only=only, hexv=hexv)
