@@ -228,12 +228,13 @@ describe('the renderer asks for chunk sources on a chunked map and whole builds 
   it('rebuildTerrain passes `chunks` exactly when chunkGridFor says the ground is chunked', () => {
     const src = readFileSync(new URL('./ThreeRenderer.ts', import.meta.url), 'utf8');
     expect(src).toContain("chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'");
-    expect(src).toContain('const paced = { priority: build.changedTiles, perFrame: this.terrainChunkSpent ? 0 : 1 };');
+    // GH-3100: a rebuild cuts no chunk itself; the frames after it do, one each
+    expect(src).toContain('const paced = { priority: build.changedTiles, perFrame: 0 };');
     expect(src).toContain('this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced)');
     expect(src).toContain('this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced)');
     // a frame that did not rebuild cuts one waiting chunk (exactly one: the literal `advance(1)`), the node boot adopts it, and a
     // photograph does NOT drain the queue (it shows what the scene draws; a cut invalidates it)
-    expect(src).toMatch(/\} else if \(!this\.terrainChunkSpent\) \{\s*\/\/ At most one chunk a frame[^\n]*\n\s*this\.advanceTerrainChunks\(\);/);
+    expect(src).toMatch(/\} else if \(!this\.terrainChunkSpent\) \{\s*\/\/ At most one chunk a frame[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*this\.advanceTerrainChunks\(\);/);
     const advance = src.slice(src.indexOf('private advanceTerrainChunks(): void {'), src.indexOf('Renderer.captureGroundAlbedoAsync'));
     expect(advance).toContain('(this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0)');
     expect(advance).toContain('this.queueNodeAdoption(this.terrainMesh)');
@@ -583,4 +584,142 @@ describe('a chunk cut on a built map asks the tone module almost nothing (GH-310
     cutAll();
     expect(toneWork()).toEqual(first);
   });
+});
+
+/**
+ * GH-3100: the update a collapse makes cuts NO chunk (`perFrame: 0`), so the frame a house falls pays for none; the footprint's
+ * chunk comes with the next call. What that frame draws is the old ground: every waiting chunk keeps the mesh it had, in the
+ * scene, and that mesh has triangles over every tile of the footprint (a building stands on a drawn pad, never on a hole).
+ */
+describe('a collapse whose own update cuts nothing (GH-3100): the old ground stays drawn, then one chunk a call, oldest first', () => {
+  /** Whether `mesh` has a triangle whose centre lies over tile (x, y). Positions are world space: tile (x, y) -> (x, height, y). */
+  function coversTile(mesh: THREE.Mesh | null, x: number, y: number): boolean {
+    if (mesh === null) return false;
+    const pos = (mesh.geometry.getAttribute('position') as THREE.BufferAttribute).array;
+    const idx = (mesh.geometry.index as THREE.BufferAttribute).array;
+    for (let i = 0; i + 2 < idx.length; i += 3) {
+      const cx = (pos[idx[i] * 3] + pos[idx[i + 1] * 3] + pos[idx[i + 2] * 3]) / 3;
+      const cz = (pos[idx[i] * 3 + 2] + pos[idx[i + 1] * 3 + 2] + pos[idx[i + 2] * 3 + 2]) / 3;
+      if (cx >= x && cx < x + 1 && cz >= y && cz < y + 1) return true;
+    }
+    return false;
+  }
+  const chunkOfTile = (grid: ChunkGrid, w: number, h: number, x: number, y: number): number => chunksTouching(grid, singleTile(w, h, x, y))[0];
+  const tilesOf = (mask: Uint8Array, w: number): { x: number; y: number }[] => {
+    const out: { x: number; y: number }[] = [];
+    for (let t = 0; t < mask.length; t++) if (mask[t] !== 0) out.push({ x: t % w, y: Math.floor(t / w) });
+    return out;
+  };
+  /** The chunks a collapse of `s` alone touches, on a fresh rig. */
+  const touchedAlone = (grid: ChunkGrid, s: number): number[] => {
+    const probe = rig('milh_flats_l');
+    const b = probe.build(null, 'chunks');
+    probe.sim.debugDestroyStructure(s);
+    return chunksTouching(grid, probe.build(b.state, 'chunks').dirtyTiles as Uint8Array);
+  };
+  /** A structure whose collapse touches none of the chunks in `taken`. */
+  const disjointFrom = (r: Rig, grid: ChunkGrid, not: number, taken: ReadonlySet<number>): number => {
+    for (let s = 0; s < r.structureCount; s++) if (s !== not && touchedAlone(grid, s).every((c) => !taken.has(c))) return s;
+    throw new Error('no structure whose collapse touches none of the first one\'s chunks');
+  };
+
+  it('the frame a house falls: nothing is cut, every touched chunk is the SAME mesh, still in the scene, and the footprint is still covered', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    const scene = new THREE.Scene();
+    const ground = new ChunkedMeshLayer(scene, 'ground', new THREE.MeshBasicMaterial(), true, (d, o) => toGeometry(d, o), (w, h) => chunkGridFor(w, h, 'ground', edge, 0));
+    const first = r.build(null, 'chunks');
+    ground.update(first.state.groundSource, null);
+    r.sim.debugDestroyStructure(structure);
+    const next = r.build(first.state, 'chunks');
+    const touched = chunksTouching(grid, next.dirtyTiles as Uint8Array);
+    const footprint = tilesOf(next.changedTiles as Uint8Array, r.width);
+    expect(footprint.length, 'the collapse changed tiles of its own').toBeGreaterThan(0);
+    // the premise: BEFORE the collapse the ground is drawn under the building (a pad, not a hole)
+    for (const t of footprint) expect(coversTile(ground.meshAt(chunkOfTile(grid, r.width, r.height, t.x, t.y)), t.x, t.y), `tile ${t.x},${t.y} is drawn under the standing building`).toBe(true);
+    const before = touched.map((c) => ground.meshAt(c));
+    const cutNow = ground.update(next.state.groundSource, next.dirtyTiles, { priority: next.changedTiles, perFrame: 0 });
+    expect(cutNow, 'the collapse\'s own update cuts no chunk').toBe(0);
+    expect(ground.pendingCount).toBe(touched.length);
+    touched.forEach((c, i) => {
+      const mesh = ground.meshAt(c);
+      expect(mesh, `chunk ${c} is still the mesh it was`).toBe(before[i]);
+      // in the scene: the chunk group is the scene's child and the mesh is the group's
+      expect(mesh?.parent?.parent, `chunk ${c} is still drawn`).toBe(scene);
+      expect(mesh?.visible).toBe(true);
+    });
+    for (const t of footprint) expect(coversTile(ground.meshAt(chunkOfTile(grid, r.width, r.height, t.x, t.y)), t.x, t.y), `tile ${t.x},${t.y}: the old ground, not a hole`).toBe(true);
+    // the first call after it cuts a chunk that holds the footprint, and every chunk ends equal to a full build
+    const footprintChunks = new Set(footprint.map((t) => chunkOfTile(grid, r.width, r.height, t.x, t.y)));
+    expect(ground.advance(1)).toBe(1);
+    const replaced = touched.filter((c, i) => ground.meshAt(c) !== before[i]);
+    expect(replaced).toHaveLength(1);
+    expect(footprintChunks.has(replaced[0]), 'the first chunk cut holds the footprint').toBe(true);
+    let calls = 1;
+    while (ground.pendingCount > 0) {
+      expect(ground.advance(1), 'one chunk a call').toBe(1);
+      calls++;
+    }
+    expect(calls, 'every touched chunk was cut, each once').toBe(touched.length);
+    expect(layerDiff(ground, wholeBuilds(r.build(null, 'whole').state).ground, grid)).toBeNull();
+  }, 300_000);
+
+  it('several houses on the same tick are one update: nothing cut then, one chunk a call after, both footprints before the rest, none forgotten', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    const ground = layerOf(edge);
+    const first = r.build(null, 'chunks');
+    ground.update(first.state.groundSource, null);
+    const firstChunks = new Set(touchedAlone(grid, structure));
+    const other = disjointFrom(r, grid, structure, firstChunks);
+    r.sim.debugDestroyStructure(structure);
+    r.sim.debugDestroyStructure(other);
+    const next = r.build(first.state, 'chunks');
+    const touched = chunksTouching(grid, next.dirtyTiles as Uint8Array);
+    const footprintChunks = new Set(tilesOf(next.changedTiles as Uint8Array, r.width).map((t) => chunkOfTile(grid, r.width, r.height, t.x, t.y)));
+    expect(footprintChunks.size, 'two houses in chunks of their own').toBeGreaterThanOrEqual(2);
+    expect(touched.length).toBeGreaterThan(footprintChunks.size);
+    const before = new Map(touched.map((c) => [c, ground.meshAt(c)] as const));
+    expect(ground.update(next.state.groundSource, next.dirtyTiles, { priority: next.changedTiles, perFrame: 0 })).toBe(0);
+    const order: number[] = [];
+    while (ground.pendingCount > 0) {
+      expect(ground.advance(1)).toBe(1);
+      const cut = touched.filter((c) => ground.meshAt(c) !== before.get(c) && !order.includes(c));
+      expect(cut, 'exactly one chunk changed in this call').toHaveLength(1);
+      order.push(cut[0]);
+    }
+    expect([...order].sort((a, b) => a - b), 'none forgotten, none twice').toEqual([...touched].sort((a, b) => a - b));
+    expect(order.slice(0, footprintChunks.size).every((c) => footprintChunks.has(c)), `both footprints come first: ${order.join(',')}`).toBe(true);
+    expect(layerDiff(ground, wholeBuilds(r.build(null, 'whole').state).ground, grid)).toBeNull();
+  }, 300_000);
+
+  it('a second collapse while the first one\'s chunks wait goes BEHIND them: oldest first', () => {
+    const { r, structure, edge } = straddling();
+    const grid = chunkGridFor(r.width, r.height, 'ground', edge, 0) as ChunkGrid;
+    const ground = layerOf(edge);
+    let current = r.build(null, 'chunks');
+    ground.update(current.state.groundSource, null);
+    const firstChunks = touchedAlone(grid, structure);
+    const other = disjointFrom(r, grid, structure, new Set(firstChunks));
+    r.sim.debugDestroyStructure(structure);
+    current = r.build(current.state, 'chunks');
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 0 });
+    expect(ground.pendingCount).toBe(firstChunks.length);
+    r.sim.debugDestroyStructure(other);
+    current = r.build(current.state, 'chunks');
+    const secondChunks = chunksTouching(grid, current.dirtyTiles as Uint8Array);
+    expect(secondChunks.every((c) => !firstChunks.includes(c)), 'the second collapse touches chunks of its own').toBe(true);
+    const all = [...firstChunks, ...secondChunks];
+    const before = new Map(all.map((c) => [c, ground.meshAt(c)] as const));
+    ground.update(current.state.groundSource, current.dirtyTiles, { priority: current.changedTiles, perFrame: 0 });
+    expect(ground.pendingCount).toBe(all.length);
+    const order: number[] = [];
+    while (ground.pendingCount > 0) {
+      ground.advance(1);
+      order.push(...all.filter((c) => ground.meshAt(c) !== before.get(c) && !order.includes(c)));
+    }
+    expect(order).toHaveLength(all.length);
+    expect(order.slice(0, firstChunks.length).every((c) => firstChunks.includes(c)), `the first collapse's chunks are cut before the second's: ${order.join(',')}`).toBe(true);
+    expect(layerDiff(ground, wholeBuilds(r.build(null, 'whole').state).ground, grid)).toBeNull();
+  }, 300_000);
 });

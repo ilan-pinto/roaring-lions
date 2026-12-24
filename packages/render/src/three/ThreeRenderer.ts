@@ -1364,6 +1364,12 @@ export const HP_BAR_FALLBACK = paletteHex('scrub.0');
 export const BUILDING_BAR_FALLBACK = paletteHex(MOBILITY_KILL_COLOR_KEY);
 /** The flat muzzle-smoke puff's palette key (polish VR-09). */
 export const MUZZLE_SMOKE_KEY = 'limestone.7';
+/**
+ * GH-3100: how long the minimap's ground photograph may be held while terrain chunks wait, in sim ticks: one second at 20 Hz.
+ * A house falling holds it for the frames that rebuild the ground and cut its chunks (five frames at a straddled corner); the
+ * limit is for a chain of collapses that keeps chunks waiting longer than a player should look at ground that is gone.
+ */
+export const GROUND_PHOTO_HOLD_TICKS = 20;
 
 /** How strong a HOVER preview's envelope is, as a fraction of the same
  *  unit's envelope when it is selected. One multiplier over all three bands
@@ -1639,8 +1645,8 @@ export class ThreeRenderer implements Renderer {
   private readonly buildingEmpty = new THREE.BufferGeometry();
   /** GH-2181: the restore that is current; an older one that lands late is ignored. */
   private buildingRestoreEpoch = 0;
-  /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
-   *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
+  /** A ground photograph was taken since the last frame's terrain step: the next frame cuts no chunk, so no interval pays for a
+   *  photograph and a chunk both (GH-1819, cut C; GH-3100). A rebuild no longer cuts one itself (`rebuildTerrain`). */
   private terrainChunkSpent = false;
   private groundLayer: ChunkedMeshLayer | null = null;
   private scatterLayer: ChunkedMeshLayer | null = null;
@@ -1852,6 +1858,74 @@ export class ThreeRenderer implements Renderer {
   /** GH-943 P1 (T8): the node path's memo. The photograph is ASYNC there, so it lives in a generation-guarded memo
    *  (`readback.ts`): one that lands after an `invalidateGroundPhoto` describes superseded ground and is discarded. */
   private readonly nodePhoto = new AsyncPhotoMemo<ImageData>();
+  /**
+   * GH-3100: the sim tick since which the photograph in the memo is known to be out of date and is being HELD, or null when it is
+   * current (or there is none). A house falling, a gate moving, the frame that rebuilds the terrain and every chunk cut after it
+   * set it (`holdGroundPhoto`); a new photograph and every `invalidateGroundPhoto` clear it. While it is set and the terrain is
+   * busy, `captureGroundAlbedo` answers with the photograph it has (`heldGroundPhoto`).
+   */
+  private groundPhotoStaleTick: number | null = null;
+  /** GH-3100: the pass and the two targets `photographGround` draws through, made at the first photograph and kept. */
+  private groundPhotoRig: { readonly linear: THREE.WebGLRenderTarget; readonly encoded: THREE.WebGLRenderTarget; readonly output: OutputPass; readonly size: number } | null = null;
+  /** GH-3100: what the ground photograph has cost since boot (`groundPhotoStats`). */
+  private readonly groundPhotoCount = { taken: 0, held: 0, forced: 0, programsAdded: 0 };
+
+  /**
+   * GH-3100: the ground changed in a way the photograph may WAIT for: a house fell, a gate moved, a frame rebuilt the terrain,
+   * or a waiting chunk was cut. The memo is kept, so the minimap keeps the picture it has (the same object: it redraws nothing) and
+   * no photograph is taken in a frame that is already paying for the rebuild or a chunk. `heldGroundPhoto` says when it is
+   * retaken. Not for a change the picture must show at once (a new map, a late texture, the gate's retake): those are
+   * `invalidateGroundPhoto`.
+   */
+  private holdGroundPhoto(): void {
+    if (this.groundPhotoStaleTick === null) this.groundPhotoStaleTick = this.sim.tickCount;
+  }
+
+  /** How many terrain chunks (ground and scatter) still wait to be cut. */
+  private waitingTerrainChunks(): number {
+    return (this.groundLayer?.pendingCount ?? 0) + (this.scatterLayer?.pendingCount ?? 0);
+  }
+
+  /**
+   * GH-3100: the photograph to keep answering with, or null when one is to be taken now (the memo is then dropped).
+   *
+   * A held photograph is kept while the terrain is BUSY: a rebuild is due, or a chunk waits. The first ask with neither takes
+   * the new one. Two limits on that:
+   *  - after `GROUND_PHOTO_HOLD_TICKS` of waiting chunks (a chain of collapses) the photograph is taken anyway, and takes that
+   *    frame's chunk slot (`terrainChunkSpent`), so the frame pays for one of the two;
+   *  - but never on a tick whose rebuild is still due: that is the collapse frame, and the next redraw asks again.
+   * The count is the sim's ticks, like everything else that ages on screen: the minimap asks on a tick, and a paused game
+   * neither asks nor counts.
+   */
+  private heldGroundPhoto(size: number): ImageData | null {
+    if (this.groundPhotoStaleTick === null) return null;
+    const have = this.nodeBackend !== null ? this.nodePhoto.get(size) : this.groundPhoto !== null && this.groundPhotoPx === size ? this.groundPhoto : null;
+    if (have === null) return null;
+    const chunksWait = this.waitingTerrainChunks() > 0;
+    if (this.terrainDirty || chunksWait) {
+      const overdue = this.sim.tickCount - this.groundPhotoStaleTick >= GROUND_PHOTO_HOLD_TICKS;
+      if (this.terrainDirty || !overdue) {
+        this.groundPhotoCount.held++;
+        return have;
+      }
+      this.groundPhotoCount.forced++;
+    }
+    this.dropGroundPhotoMemo();
+    return null;
+  }
+
+  /** `Renderer`-side readout for a measuring harness (`__lions.renderer.groundPhotoStats()`), GH-3100: photographs taken, asks
+   *  answered with a held one, photographs forced by the limit, and the programs three linked for all of them together (the kept
+   *  pass makes that the first photograph's alone). Presentation only. */
+  groundPhotoStats(): { taken: number; held: number; forced: number; programsAdded: number; holding: boolean; chunksWaiting: number } {
+    return { ...this.groundPhotoCount, holding: this.groundPhotoStaleTick !== null, chunksWaiting: this.waitingTerrainChunks() };
+  }
+
+  private dropGroundPhotoMemo(): void {
+    this.groundPhoto = null;
+    this.groundPhotoPx = 0;
+    this.nodePhoto.invalidate();
+  }
 
   /**
    * Throw the memo away, so the NEXT `captureGroundAlbedo` photographs again.
@@ -1870,9 +1944,9 @@ export class ThreeRenderer implements Renderer {
    * HUD would be the dependency direction inverted for a decoration.
    */
   private invalidateGroundPhoto(): void {
-    this.groundPhoto = null;
-    this.groundPhotoPx = 0;
-    this.nodePhoto.invalidate();
+    this.dropGroundPhotoMemo();
+    // Nothing is held any more: the next ask photographs, whatever the terrain is doing (GH-3100).
+    this.groundPhotoStaleTick = null;
   }
 
   /** `Renderer.retakeGroundPhoto` (GH-1780): the public door to `invalidateGroundPhoto`, for the visual gate's HUD settle. */
@@ -4674,6 +4748,8 @@ export class ThreeRenderer implements Renderer {
     this.programWarmer = null;
     // Anything a rebuild retired and no frame has drawn past yet.
     this.disposeRetired();
+    // GH-3100: the ground photograph's kept pass and targets.
+    this.disposeGroundPhotoRig();
     this.groundLayer?.dispose();
     this.scatterLayer?.dispose();
     this.residualMesh?.geometry.dispose();
@@ -5131,13 +5207,13 @@ export class ThreeRenderer implements Renderer {
     if (this.terrainDirty) {
       this.rebuildTerrain();
       this.terrainDirty = false;
-      // The minimap's photograph is of the ground that just went away, so it
-      // is dropped here rather than patched. A rebuild is a destroyed
-      // building or a first build, both of which change the picture; a
-      // photograph nobody invalidated would outlive its own subject.
-      this.invalidateGroundPhoto();
+      // The minimap's photograph is of the ground that just went away. Held, not dropped (GH-3100): it answers until the
+      // chunks this rebuild touched are cut, so this frame and theirs pay for no photograph. With nothing left waiting (a
+      // full build, a map left whole) the next ask takes the new one.
+      this.holdGroundPhoto();
     } else if (!this.terrainChunkSpent) {
-      // At most one chunk a frame, and not in a frame that already cut one (a rebuild, or a photograph's, since the last frame).
+      // At most one chunk a frame, never in the frame of a rebuild (which cuts none itself), and not in a frame that follows a
+      // photograph taken since the last one.
       this.advanceTerrainChunks();
     }
     this.terrainChunkSpent = false;
@@ -6011,6 +6087,10 @@ export class ThreeRenderer implements Renderer {
     if (this.disposed) return null;
     if (!Number.isFinite(sizePx) || sizePx < 1) return null;
     const size = Math.floor(sizePx);
+    // GH-3100: a photograph a collapse made stale is kept while the terrain is busy with it. Above the settle, so the ask on
+    // the tick a house falls does not do the rebuild either: `frame()` does, a moment later.
+    const held = this.heldGroundPhoto(size);
+    if (held !== null) return held;
     this.settleTerrainForPhoto();
     if (this.nodeBackend !== null) {
       // GH-943 P1 (T8): the node photograph is ASYNC. The memo answers once it has landed; until then this starts it (once per
@@ -6018,14 +6098,28 @@ export class ThreeRenderer implements Renderer {
       // redraw -- by IDENTITY, exactly as the legacy path's invalidation reaches it.
       const have = this.nodePhoto.get(size);
       if (have !== null) return have;
-      if (this.terrainMesh !== null) void this.nodePhoto.request(size, () => this.photographGroundNode(size));
+      if (this.terrainMesh !== null) void this.requestNodePhoto(size);
       return null;
     }
     if (this.groundPhoto !== null && this.groundPhotoPx === size) return this.groundPhoto;
     if (this.terrainMesh === null) return null;
     this.groundPhoto = this.photographGround(size);
     this.groundPhotoPx = this.groundPhoto === null ? 0 : size;
+    // Only one that came back: a photograph that failed is asked for again on the next redraw, and must not take a chunk's
+    // frame every time it fails.
+    if (this.groundPhoto !== null) this.notePhotographTaken();
     return this.groundPhoto;
+  }
+
+  /**
+   * GH-3100: a photograph is being taken NOW, of the scene as it is drawn. The frame it lands in cuts no chunk
+   * (`terrainChunkSpent`), and nothing is held any more. If chunks still wait, the picture shows their old ground, and the
+   * first of them to be cut holds it again (`advanceTerrainChunks`), so it is retaken once none waits.
+   */
+  private notePhotographTaken(): void {
+    this.groundPhotoCount.taken++;
+    this.terrainChunkSpent = true;
+    this.groundPhotoStaleTick = null;
   }
 
   /**
@@ -6040,8 +6134,6 @@ export class ThreeRenderer implements Renderer {
       this.rebuildTerrain();
       this.terrainDirty = false;
       this.invalidateGroundPhoto();
-      // The rebuild may have cut a chunk between two frames: the next frame's budget is spent (`terrainChunkSpent`).
-      this.terrainChunkSpent = true;
     }
   }
 
@@ -6050,12 +6142,13 @@ export class ThreeRenderer implements Renderer {
    * here is a new mesh carrying the LEGACY ground material, exactly as one cut in `rebuildTerrain` is, so on a node boot it is queued
    * for adoption (`flushNodeAdoption`, at the top of this frame's render): without it chunks 2 to N of a straddled collapse would
    * draw the stock material until the next rebuild. A no-op on a legacy boot (`queueNodeAdoption` says so itself). The minimap's
-   * photograph does NOT drain the queue: it shows what the scene draws, and a cut invalidates it, so the next capture shows the cut.
+   * photograph does NOT drain the queue: it shows what the scene draws, and it is held until the queue is empty (`heldGroundPhoto`).
    */
   private advanceTerrainChunks(): void {
     const cut = (this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0);
     if (cut === 0) return;
-    this.invalidateGroundPhoto();
+    // The photograph now shows ground this cut replaced. Held, not dropped (GH-3100): it is retaken once nothing waits.
+    this.holdGroundPhoto();
     if (this.terrainMesh !== null) this.queueNodeAdoption(this.terrainMesh);
   }
 
@@ -6071,6 +6164,12 @@ export class ThreeRenderer implements Renderer {
     const size = Math.floor(sizePx);
     this.settleTerrainForPhoto();
     if (this.terrainMesh === null) return null;
+    return this.requestNodePhoto(size);
+  }
+
+  /** The node path's photograph at `size`: the one in the memo, the one already flying, or a new one (counted once, when it starts). */
+  private requestNodePhoto(size: number): Promise<ImageData | null> {
+    if (this.nodePhoto.get(size) === null && !this.nodePhoto.pending(size)) this.notePhotographTaken();
     return this.nodePhoto.request(size, () => this.photographGroundNode(size));
   }
 
@@ -6287,14 +6386,11 @@ export class ThreeRenderer implements Renderer {
 
     const camera = this.groundPhotoCamera(w, h);
 
-    // HalfFloat for the scene pass, exactly as `post-chain.ts`'s own target
-    // is and for the same reason: the scene renders linear and unclamped, so
-    // an 8-bit intermediate would crush the highlights before tone mapping
-    // ever saw them. The second target is bytes, because that is what comes
-    // back.
-    const linear = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType });
-    const encoded = new THREE.WebGLRenderTarget(size, size);
-    const output = new OutputPass();
+    // The pass and its two targets are KEPT (GH-3100): made per photograph, `OutputPass`'s program was linked again every time
+    // (its shader is held by no other material: the live chain's is rewritten by the vignette and the grade), 5 to 6 ms of a
+    // frame on Metal for a picture that changes a few times a mission.
+    const { linear, encoded, output } = this.groundPhotoRigFor(size);
+    const programsBefore = this.linkedPrograms();
     const wasTarget = this.renderer.getRenderTarget();
     let restoreLayers: () => void = () => undefined;
     try {
@@ -6360,10 +6456,44 @@ export class ThreeRenderer implements Renderer {
       return null;
     } finally {
       this.renderer.setRenderTarget(wasTarget);
-      output.dispose();
-      encoded.dispose();
-      linear.dispose();
+      this.groundPhotoCount.programsAdded += Math.max(0, this.linkedPrograms() - programsBefore);
     }
+  }
+
+  /**
+   * GH-3100: the output pass and the two targets a ground photograph draws through, at `size`; made once and kept until another
+   * size is asked for or the renderer is disposed.
+   *
+   * HalfFloat for the scene pass, exactly as `post-chain.ts`'s own target is and for the same reason: the scene renders linear
+   * and unclamped, so an 8-bit intermediate would crush the highlights before tone mapping ever saw them. The second target is
+   * bytes, because that is what comes back. Kept costs `size * size * 20` bytes of GPU memory (8 + 4 a texel, and a depth
+   * buffer each): 1.2 MiB at 256.
+   */
+  private groundPhotoRigFor(size: number): NonNullable<ThreeRenderer['groundPhotoRig']> {
+    if (this.groundPhotoRig !== null && this.groundPhotoRig.size === size) return this.groundPhotoRig;
+    this.disposeGroundPhotoRig();
+    this.groundPhotoRig = {
+      linear: new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType }),
+      encoded: new THREE.WebGLRenderTarget(size, size),
+      output: new OutputPass(),
+      size,
+    };
+    return this.groundPhotoRig;
+  }
+
+  /** The programs three holds linked, for `groundPhotoStats`; 0 where the renderer keeps no such list (a node boot, a test double). */
+  private linkedPrograms(): number {
+    const info = this.glRenderer?.info as { programs?: readonly unknown[] | null } | undefined;
+    return info?.programs?.length ?? 0;
+  }
+
+  private disposeGroundPhotoRig(): void {
+    const rig = this.groundPhotoRig;
+    if (rig === null) return;
+    this.groundPhotoRig = null;
+    rig.output.dispose();
+    rig.encoded.dispose();
+    rig.linear.dispose();
   }
 
   /** The top-down orthographic camera a ground photograph (either backend) is taken from -- see `photographGround`'s notes. */
@@ -7460,6 +7590,7 @@ export class ThreeRenderer implements Renderer {
         // leaves themselves read the sim's state every frame and need nothing from this event.
         this.refreshSurface();
         this.terrainDirty = true;
+        this.holdGroundPhoto();
       } else if (e.kind === 'structureDestroyed') {
         // Task B3.10: one-shot per structure's whole life, so the full
         // `rebuildTerrain()` this schedules (see `applyStructureDestroyed`'s
@@ -9026,6 +9157,8 @@ export class ThreeRenderer implements Renderer {
     this.applyCrowns();
     this.refreshSurface();
     this.terrainDirty = true;
+    // A new map: the photograph of the old one is dropped now, never held (GH-3100).
+    this.invalidateGroundPhoto();
   }
 
   /**
@@ -9098,6 +9231,8 @@ export class ThreeRenderer implements Renderer {
       this.refreshSurface();
     }
     this.terrainDirty = true;
+    // A new map: the photograph of the old one is dropped now, never held (GH-3100).
+    this.invalidateGroundPhoto();
   }
   /**
    * Wires weapon-fire emitters into a real `EmitterLibrary` (indexed by
@@ -17891,10 +18026,13 @@ export class ThreeRenderer implements Renderer {
       this.groundLayer = new ChunkedMeshLayer(this.scene, 'ground', this.groundMat, true, (data, opts) => toGeometry(data, opts));
       this.scatterLayer = new ChunkedMeshLayer(this.scene, 'scatter', this.terrainMat, true, (data, opts) => toGeometry(data, opts));
     }
-    // A collapse on a chunked map cuts ONE touched chunk now (the one holding the collapsed footprint) and the rest one a frame
-    // (`advanceTerrainChunks`), so no frame pays for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about
-    // 15 to 20 ms a chunk). The ground and the scatter take the same chunk in the same frame: their queues are identical.
-    const paced = { priority: build.changedTiles, perFrame: this.terrainChunkSpent ? 0 : 1 };
+    // A collapse on a chunked map cuts NO chunk here: the rebuild is this frame's whole terrain cost (GH-3100), and the touched
+    // chunks are cut one a frame after it (`advanceTerrainChunks`), the ones holding the collapsed footprint first, so no frame
+    // pays for the rebuild and a chunk, nor for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about 15
+    // to 20 ms a chunk, 9 after GH-3100's first cut). Until its turn a chunk keeps the mesh it had, so the frame a house falls
+    // draws the old ground under it, never a hole. The ground and the scatter take the same chunk in the same frame: their
+    // queues are identical. A full build ignores the pacing and cuts everything at once (`ChunkedMeshLayer.update`).
+    const paced = { priority: build.changedTiles, perFrame: 0 };
     this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced);
     this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced);
     this.terrainMesh = this.groundLayer.root;
@@ -18090,6 +18228,9 @@ export class ThreeRenderer implements Renderer {
     }
     const tiles = this.structureFootprintTiles.get(structure);
     this.structureFootprintTiles.delete(structure);
+    // GH-3100: from this tick the minimap's photograph is out of date and held: the ask that comes before this frame's rebuild
+    // gets the one it has (`heldGroundPhoto`), so the collapse frame takes no photograph.
+    this.holdGroundPhoto();
     if (tiles) {
       const dirty = dirtyForStructureDestroyed(tiles);
       if (dirty.kind === 'unblocked') this.terrainDirty = true;
