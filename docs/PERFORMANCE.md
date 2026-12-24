@@ -374,6 +374,12 @@ npx tsx tools/src/perf/three-units.ts
 - **40 timed ticks, 180 timed render frames per checkpoint**, after 5 tick /
   10 frame warmup respectively — unchanged from the harness's existing
   constants, not tuned for this doc.
+- **Time in short blocks, with the GPU clock beside the frames (GH-3155).** On an M3 Pro a headless loop that waits for the GPU after
+  every frame loses three quarters of its clock after about 20 s, and gets it back slowly. Keep a run under 15 s, alternate the arms, and
+  drop any block whose clock moved. The reader and the runs: `docs/notes/gh3155-gpu-clock/`.
+- **One `frame()` per animation frame on the node renderer.** On WebGPU and on its WebGL2 fallback, a second `frame()` in the same
+  animation frame does not draw the scene (21 render passes, then 1). Count the passes, and stop the run if a frame has fewer. The old
+  renderer draws every call.
 
 ---
 
