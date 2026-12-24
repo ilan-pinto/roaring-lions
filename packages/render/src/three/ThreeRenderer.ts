@@ -764,6 +764,7 @@ import { PATCH_HALF_TILES } from './physics/ragdoll-rig';
 import type { StaticBox } from './physics/ragdoll-world';
 import {
   beginMeshDeath,
+  resumeMeshDeath,
   settleMeshDeath,
   stepMeshDeath,
   pushMeshWreck,
@@ -13953,13 +13954,27 @@ export class ThreeRenderer implements Renderer {
     for (const root of this.ragdollRoots) if (root.parent === null) this.ragdollRoots.delete(root);
     if (this.ragdollShowcasePending) this.stampRagdollShowcase();
     if (this.ragdolls.incidents === 0) return;
-    const { taken, settled } = this.ragdolls.update(this.lastFrameSimMs ?? 0);
+    const { taken, settled, refused } = this.ragdolls.update(this.lastFrameSimMs ?? 0);
     for (const d of taken) {
       const k = this.meshDying.indexOf(d);
       if (k >= 0) this.meshDying.splice(k, 1);
       // The fade clones the death sequence may hold are nobody's now: restore the shared materials and dispose them.
       endMeshDeathFade(d.swaps, this.adoptQueue);
       d.swaps = [];
+    }
+    // GH-3108: an incident whose bodies flew apart (the guard in `physics/ragdoll-world.ts`) is not drawn. Its entity is back
+    // as the screen had it at the handoff, and its death carries on by its clip from there, as on `low`.
+    for (const r of refused) {
+      this.ragdollRoots.delete(r.entity.root);
+      if (r.handle === null) {
+        // The showcase's own: nothing else animates it.
+        this.scene.remove(r.entity.root);
+        disposeMeshUnitEntity(r.entity);
+        continue;
+      }
+      if (this.ragdollLayerHidden) r.entity.root.visible = true;
+      resumeMeshDeath(r.handle, this.adoptQueue);
+      this.meshDying.push(r.handle);
     }
     for (const c of settled) {
       const shown = this.opts.ragdollShowcase !== undefined || this.isExplored(c.x, c.z);

@@ -11,6 +11,9 @@
  *   screen blends into it over `BLEND_MS`.
  * - **Freeze:** when the incident freezes, its last pose stays on the bones and the entity is handed back as a corpse
  *   (`MeshWreck`, through the caller).
+ * - **Refusal (GH-3108):** when an incident's guard ends it (`RagdollIncident.broke`: its bodies flew apart), none of it is drawn.
+ *   The entity is put back as the screen had it at the handoff and handed back with its death sequence, which carries on by its
+ *   clip.
  *
  * Presentation only. Nothing here is read by the sim, sent anywhere, or changes an outcome (invariant 4).
  */
@@ -26,6 +29,7 @@ import {
   captureScreenPose,
   drawnFigureRoots,
   groundPatch,
+  restoreScreenPose,
   writePose,
   type RagdollDriver,
   type ScreenPose,
@@ -61,8 +65,9 @@ interface Pending<H> {
   readonly figures: number;
 }
 
-interface Active {
+interface Active<H> {
   readonly entity: MeshUnitEntity;
+  readonly handle: H | null;
   readonly inc: RagdollIncident;
   readonly driver: RagdollDriver;
   readonly screen: ScreenPose;
@@ -77,6 +82,9 @@ export interface RagdollUpdate<H> {
   readonly taken: H[];
   /** Incidents that froze this frame: their entities, now corpses at rest. */
   readonly settled: { readonly entity: MeshUnitEntity; readonly x: number; readonly z: number }[];
+  /** GH-3108: incidents the guard ended this frame. The entity is as the screen had it at the handoff; the caller lets its death
+   *  sequence (`handle`; null for a death nothing else animates) carry on. */
+  readonly refused: { readonly entity: MeshUnitEntity; readonly handle: H | null }[];
 }
 
 export class RagdollSystem<H> {
@@ -84,7 +92,7 @@ export class RagdollSystem<H> {
   private R: Rapier | null = null;
   private failed = false;
   private readonly pending: Pending<H>[] = [];
-  private readonly active: Active[] = [];
+  private readonly active: Active<H>[] = [];
 
   constructor(cap: number, private readonly env: RagdollEnv, load: () => Promise<Rapier> = loadRapier) {
     this.cap = Math.max(0, cap);
@@ -133,8 +141,9 @@ export class RagdollSystem<H> {
   update(simMs: number): RagdollUpdate<H> {
     const taken: H[] = [];
     const settled: { entity: MeshUnitEntity; x: number; z: number }[] = [];
+    const refused: { entity: MeshUnitEntity; handle: H | null }[] = [];
     const R = this.R;
-    if (R === null) return { taken, settled };
+    if (R === null) return { taken, settled, refused };
     while (this.pending.length > 0 && this.pending[0].tHandoffMs <= simMs) {
       const p = this.pending.shift()!;
       this.active.push(this.handOff(R, p));
@@ -143,12 +152,18 @@ export class RagdollSystem<H> {
     for (let k = this.active.length - 1; k >= 0; k--) {
       const a = this.active[k];
       a.inc.advanceTo(simMs);
+      if (a.inc.broke) {
+        this.active.splice(k, 1);
+        restoreScreenPose(a.screen, a.entity.root);
+        refused.push({ entity: a.entity, handle: a.handle });
+        continue;
+      }
       this.draw(a, simMs);
       if (!a.inc.frozen) continue;
       this.active.splice(k, 1);
       settled.push({ entity: a.entity, x: a.entity.root.position.x, z: a.entity.root.position.z });
     }
-    return { taken, settled };
+    return { taken, settled, refused };
   }
 
   /** Frees every world. Returns the entities only this system holds (in flight, or a showcase death still waiting);
@@ -161,7 +176,7 @@ export class RagdollSystem<H> {
     return held;
   }
 
-  private handOff(R: Rapier, p: Pending<H>): Active {
+  private handOff(R: Rapier, p: Pending<H>): Active<H> {
     const d = p.death;
     const screen = captureScreenPose(d.entity.root);
     const { figures, driver } = buildFigures(d.entity, d.template, d.at, {
@@ -179,6 +194,7 @@ export class RagdollSystem<H> {
     });
     return {
       entity: d.entity,
+      handle: d.handle,
       inc,
       driver,
       screen,
@@ -190,7 +206,7 @@ export class RagdollSystem<H> {
   }
 
   /** The sampled pose (every bone), the bodies on it, then the blend from the screen while it lasts. */
-  private draw(a: Active, simMs: number): void {
+  private draw(a: Active<H>, simMs: number): void {
     const t = a.target;
     t.bones.forEach((b: THREE.Bone, i: number) => {
       b.position.copy(t.p[i]);

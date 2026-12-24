@@ -13,6 +13,9 @@
  *   decaying to nothing over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
  *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. The world is then freed and the last pose kept.
+ * - **The guard (GH-3108):** after every step each body is asked what a falling body always answers yes to: does it turn and
+ *   move like a body, is it still on its joint, is it still over the ground it was given. One no ENDS the incident (`broke`):
+ *   the world is freed, nothing more is stepped, and the caller lets the death carry on by its clip rather than draw it.
  */
 import type { ImpulseJoint, RevoluteImpulseJoint, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
 import { MS_PER_TICK } from '../decal-maths';
@@ -38,6 +41,18 @@ export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
 export const BALL_LIMIT_RAD = 1.0;
 export const FIGURE_MASS_KG = 80;
+/**
+ * GH-3108: the guard's bounds. Read on 24 Dec over the 23 shipped rigs the ragdolls can carry, 48 deaths each, the strongest
+ * munition push included (`ragdoll-guard.test.ts` holds the reading): no body spun faster than 234 rad/s or moved faster than
+ * 14.4 m/s, no joint came more than 0.22 m apart, and none got further than 9.7 m from where its figure started. A civilian's
+ * bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to 430,000; they
+ * moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
+ */
+export const GUARD_SPIN_RAD_S = 1000;
+export const GUARD_SPEED_M_S = 60;
+export const GUARD_GAP_M = 1;
+/** The patch of ground under an incident reaches this far each way (`PATCH_HALF_TILES` x 3 m); past its edge a body falls for ever. */
+export const GUARD_REACH_M = 18;
 export const RAGDOLL_FRICTION = 0.9;
 export const RAGDOLL_RESTITUTION = 0.05;
 
@@ -117,6 +132,10 @@ export class RagdollIncident {
   /** Steps taken. */
   steps = 0;
   frozen = false;
+  /** GH-3108: the guard ended this incident (it is `frozen` too): its pose is not a pose to draw. */
+  broke = false;
+  /** The fastest any body was turning after the latest step, rad/s: the guard's own reading, kept for the specs that hold its bound. */
+  spin = 0;
   readonly bodyCount: number;
   private world: World | null;
   private readonly bodies: RigidBody[] = [];
@@ -125,6 +144,11 @@ export class RagdollIncident {
   private cur: Float64Array;
   private quietSteps = 0;
   private readonly R: Rapier;
+  /** The guard's book, a body: its parent body's index (-1: a root, or a thing on a rope), where the joint sits in the parent's
+   *  frame, and where its figure's first body started. */
+  private readonly jointParent: number[] = [];
+  private readonly jointArm: number[] = [];
+  private readonly home: number[] = [];
 
   constructor(R: Rapier, spec: IncidentSpec) {
     this.R = R;
@@ -147,7 +171,12 @@ export class RagdollIncident {
       const volume = fig.bodies.reduce((v, b) => v + capsulesOf(b).reduce((w, c) => w + capsuleVolume(c), 0), 0);
       const density = volume > 0 ? FIGURE_MASS_KG / volume : 1000;
       const own: RigidBody[] = [];
+      const first = this.bodies.length;
       for (const b of fig.bodies) {
+        const p = b.parent >= 0 && !b.slung ? fig.bodies[b.parent] : null;
+        this.jointParent.push(p ? first + b.parent : -1);
+        this.jointArm.push(p ? b.at[0] - p.at[0] : 0, p ? b.at[1] - p.at[1] : 0, p ? b.at[2] - p.at[2] : 0);
+        this.home.push(fig.bodies[0].at[0], fig.bodies[0].at[1], fig.bodies[0].at[2]);
         const rb = world.createRigidBody(
           R.RigidBodyDesc.dynamic()
             .setTranslation(b.at[0], b.at[1], b.at[2])
@@ -258,6 +287,12 @@ export class RagdollIncident {
     this.prev = this.cur;
     this.cur = t;
     this.readPose(this.cur);
+    if (!this.sound()) {
+      this.broke = true;
+      this.frozen = true;
+      this.dispose();
+      return;
+    }
     this.applyTone();
     let still = true;
     for (const b of this.bodies) {
@@ -274,6 +309,56 @@ export class RagdollIncident {
       this.prev = this.cur.slice();
       this.dispose();
     }
+  }
+
+  /**
+   * GH-3108: the guard. Every body is where a number can say, spins no faster than `GUARD_SPIN_RAD_S`, moved no faster than
+   * `GUARD_SPEED_M_S` over the last step, is within `GUARD_REACH_M` of where its figure started, and is within `GUARD_GAP_M` of
+   * the joint that holds it to its parent (the joint rides the parent: its arm, turned by the parent's rotation). A thing on a
+   * rope has no joint to leave.
+   */
+  private sound(): boolean {
+    const p = this.cur;
+    const was = this.prev;
+    const stride = (GUARD_SPEED_M_S * PHYSICS_STEP_MS) / 1000;
+    let fastest = 0;
+    for (const b of this.bodies) {
+      const w = b.angvel();
+      const turn = Math.hypot(w.x, w.y, w.z);
+      // A spin that is not a number is not under the bound either.
+      fastest = turn > fastest || turn !== turn ? turn : fastest;
+    }
+    this.spin = fastest;
+    if (!(fastest <= GUARD_SPIN_RAD_S)) return false;
+    for (let k = 0; k < this.bodyCount; k++) {
+      const o = k * POSE_STRIDE;
+      const x = p[o];
+      const y = p[o + 1];
+      const z = p[o + 2];
+      if (!Number.isFinite(x + y + z + p[o + 3] + p[o + 4] + p[o + 5] + p[o + 6])) return false;
+      if (Math.hypot(x - was[o], y - was[o + 1], z - was[o + 2]) > stride) return false;
+      const h = k * 3;
+      if (Math.hypot(x - this.home[h], y - this.home[h + 1], z - this.home[h + 2]) > GUARD_REACH_M) return false;
+      const j = this.jointParent[k];
+      if (j < 0) continue;
+      const q = j * POSE_STRIDE;
+      // The arm turned by the parent's rotation: v + 2w(u x v) + 2u x (u x v), u the quaternion's vector part.
+      const ux = p[q + 3];
+      const uy = p[q + 4];
+      const uz = p[q + 5];
+      const w = p[q + 6];
+      const vx = this.jointArm[h];
+      const vy = this.jointArm[h + 1];
+      const vz = this.jointArm[h + 2];
+      const cx = uy * vz - uz * vy;
+      const cy = uz * vx - ux * vz;
+      const cz = ux * vy - uy * vx;
+      const ax = vx + 2 * (w * cx + uy * cz - uz * cy);
+      const ay = vy + 2 * (w * cy + uz * cx - ux * cz);
+      const az = vz + 2 * (w * cz + ux * cy - uy * cx);
+      if (Math.hypot(x - p[q] - ax, y - p[q + 1] - ay, z - p[q + 2] - az) > GUARD_GAP_M) return false;
+    }
+    return true;
   }
 
   private readPose(out: Float64Array): void {

@@ -154,9 +154,10 @@ beforeAll(async () => {
   }
 }, 120_000);
 
-function readings(t: MeshUnitTemplate, file: string, label: string): Thrown[] {
+/** `unguarded`: the physics with the incident's guard not obeyed, which is what the game ran when these were read. */
+function readings(t: MeshUnitTemplate, file: string, label: string, unguarded = false): Thrown[] {
   return DEATHS.map((d) => {
-    const got = thrown(R, figuresOf(t, file, d));
+    const got = thrown(R, figuresOf(t, file, d), unguarded);
     table.push(
       `${label} ${file} ${d.clip} id ${d.entityId} push ${d.push ? 'strong' : 'default'}: bodies ${got.bodies} radius ${got.thinMm.toFixed(2)}..${got.fatMm.toFixed(2)} mm ` +
         `reach ${got.reachM.toFixed(2)} rest ${got.restM.toFixed(2)} speed ${got.speedMS.toFixed(1)} gap ${got.gapM.toFixed(3)} y ${got.lowM.toFixed(2)}..${got.highM.toFixed(2)} steps ${got.steps}`
@@ -182,7 +183,7 @@ describe('GH-3108: the fault as it stands (delete when the rig reads metres)', (
     });
 
     it(`${file}: every body is a needle, at most 1.5 mm thick, and every death throws them`, () => {
-      const all = readings(shipped.get(file)!, file, 'shipped');
+      const all = readings(shipped.get(file)!, file, 'shipped', true);
       for (const got of all) {
         expect(got.bodies).toBeGreaterThan(0);
         // 0.15 (the fattest a capsule may be) of a centimetre.
@@ -219,6 +220,8 @@ describe('GH-3108: the cause is the unit, not the figure', () => {
         expect(got.reachM).toBeLessThan(9);
         expect(got.lowM).toBeGreaterThan(-0.3);
         expect(got.highM).toBeLessThan(2.5);
+        // And the incident's guard, obeyed here, never ends her: in metres she is a figure the ragdolls can run.
+        expect(got.broke).toBe(false);
       }
     }, 120_000);
   }

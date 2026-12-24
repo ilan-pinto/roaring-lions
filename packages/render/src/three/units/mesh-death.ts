@@ -573,6 +573,29 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
   return { ...base, phase: 'toppling', fallAction: null, topple };
 }
 
+/**
+ * GH-3108: a death the ragdolls took and then gave back (their bodies flew apart: the guard in `physics/ragdoll-world.ts`)
+ * carries on by its clip from where it was taken. The ragdoll's pose sample stopped every action, the takeover gave up the
+ * fade's material clones, and the ragdoll system has put the bones back as the screen had them. So, by phase:
+ *
+ * - a topple writes from the rest it kept (`applyTopple`) and needs nothing;
+ * - a fall is a clip: it is started again at the time it had reached;
+ * - a wreck already settling is a clip too: it is held on its last frame, where a settled wreck is;
+ * - a fade gets its clones back.
+ */
+export function resumeMeshDeath(d: DyingMeshUnit, adopt?: AdoptQueue): void {
+  if (d.phase === 'fading') {
+    if (d.swaps.length === 0) d.swaps = beginMeshDeathFade(d.entity.root, adopt);
+    return;
+  }
+  const action = d.phase === 'falling' ? d.fallAction : d.phase === 'settling' ? d.wreckAction : null;
+  if (!action) return;
+  for (const other of d.entity.actions.values()) if (other !== action) other.stop();
+  d.entity.fades.clear();
+  action.reset().setEffectiveWeight(1).play();
+  action.time = d.phase === 'falling' ? Math.min(d.t, action.getClip().duration) : action.getClip().duration;
+}
+
 /** Persistent wreckage -- the mesh-path counterpart of `renderer.ts`'s
  *  `wrecks`/`wreckLayer`. `shown` starts at whatever `isExplored` says at
  *  the moment of creation and only ever flips false -> true afterwards

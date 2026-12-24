@@ -6,7 +6,8 @@
  * the REAL renderer (WebGLRenderer stubbed, no GL) with the real Rapier and the ragdolls on, the type registered under the
  * faction the catalogue gives it, one of each figure killed in the player's view. None becomes a ragdoll; each goes through
  * the animated death and is gone. The control is the same four files under a soldier's faction: those ARE taken, so the
- * harness can offer and the faction alone decides.
+ * harness can offer and the faction alone decides. (Since GH-3108 a taken one is given back within 2 s, when its bodies fly
+ * apart, and falls by its clip after all: the control counts the ragdolls held at once, and that nothing of them is left.)
  *
  * What "taken" costs, read on dev 586b5549c with this file's own world: each of the four figures is taken and its corpse's
  * bones lie 9.6 to 15.8 tiles from where it fell (12.0 to 21.3 on the released v0.139.0 for three of them). A person is under 1.
@@ -177,7 +178,12 @@ describe('GH-3106: a civilian is never offered to the ragdolls', () => {
     it(`${unit.id}: the same figures under a soldier's faction ARE taken (the harness offers; the faction decides)`, async () => {
       const got = await killOneOfEach(unit, entry.files, 'enemy');
       expect(got.ready).toBe(true);
-      expect(got.taken).toBe(entry.files.length);
+      expect(got.most).toBe(entry.files.length);
+      // GH-3108: each of those ragdolls flies apart, is ended by the incident's guard and given back to the animated death.
+      // None is kept as a ragdoll, and nothing is left on the map.
+      expect(got.taken).toBe(0);
+      expect(got.dying).toBe(0);
+      expect(got.corpses).toBe(0);
     }, 120_000);
   }
 });

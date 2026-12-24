@@ -3,10 +3,17 @@
  * flies apart (it lives here because of the physics fence, as `ragdoll-settle-lib.ts` does; nothing in the renderer imports it).
  *
  * One death is run on a flat patch, a physics step at a time, and read off the bodies themselves: how thin they are, how fast and
- * how far they went, and how far any of them came off the joint that holds it.
+ * how far they went, and how far any of them came off the joint that holds it: the three readings the incident's own guard takes
+ * (`ragdoll-world.ts`), taken here from outside it, so its bounds can be held against what a sound rig really does.
+ *
+ * Also the list every such spec walks: `skinnedFiles`, each GLB under `art/meshes` that draws a figure on bones.
  */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
+import { parseGlbHeadless } from '../units/headless-gltf';
+import { liveFigureRoots } from '../units/mesh-death';
+import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
 import { applyMeshClip } from '../units/mesh-clip';
 import { concealFigures } from '../units/squad-rig';
 import { MS_PER_TICK } from '../decal-maths';
@@ -24,14 +31,64 @@ export interface Thrown {
   /** The farthest any body got from where its figure's first body started, metres, and where the farthest was at the end. */
   readonly reachM: number;
   readonly restM: number;
-  /** The fastest any body moved over one step, m/s. */
+  /** The fastest any body moved over one step, m/s, and the fastest any body was turning after a step, rad/s. */
   readonly speedMS: number;
+  readonly spinRadS: number;
   /** The farthest any jointed body got from the joint that holds it to its parent, metres. */
   readonly gapM: number;
   /** The lowest and the highest any body's origin went, metres over the ground. */
   readonly lowM: number;
   readonly highM: number;
   readonly steps: number;
+  /** The incident's own guard ended it (`RagdollIncident.broke`). */
+  readonly broke: boolean;
+}
+
+const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
+
+function glbsUnder(dir: string): string[] {
+  return readdirSync(`${MESHES}${dir}`).flatMap((name) => {
+    const rel = `${dir}${name}`;
+    return statSync(`${MESHES}${rel}`).isDirectory() ? glbsUnder(`${rel}/`) : name.endsWith('.glb') ? [rel] : [];
+  });
+}
+
+export interface SkinnedFile {
+  /** Its path under `art/meshes`, with forward slashes. */
+  readonly file: string;
+  readonly template: MeshUnitTemplate;
+  /** The clips a figure of it can die standing in. */
+  readonly clips: readonly ('idle' | 'move')[];
+}
+
+/**
+ * Every GLB under `art/meshes`, subfolders included, that draws a figure on bones (a skinned mesh, and a live figure root in its
+ * rest pose): the files a rigged unit type can load, found on the disk so that a new one is read without anyone naming it.
+ * `faction` only picks a tint. A file the template builder refuses is returned by name in `refused`.
+ */
+export async function skinnedFiles(): Promise<{ files: SkinnedFile[]; refused: string[] }> {
+  const files: SkinnedFile[] = [];
+  const refused: string[] = [];
+  for (const file of glbsUnder('').sort()) {
+    const gltf = await parseGlbHeadless(readFileSync(`${MESHES}${file}`));
+    let skinned = false;
+    gltf.scene.traverse((o) => {
+      skinned ||= (o as THREE.SkinnedMesh).isSkinnedMesh === true;
+    });
+    if (!skinned) continue;
+    let template: MeshUnitTemplate;
+    try {
+      template = buildMeshUnitTemplate(gltf, 'kdf', file, true);
+    } catch {
+      refused.push(file);
+      continue;
+    }
+    const e = instantiateMeshUnit(template, file);
+    e.root.updateMatrixWorld(true);
+    if (liveFigureRoots(e.root).length === 0) continue;
+    files.push({ file, template, clips: (['idle', 'move'] as const).filter((c) => e.actions.has(c)) });
+  }
+  return { files, refused };
 }
 
 const DEATH_TICK = 40;
@@ -48,8 +105,12 @@ export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death): Ragdol
   }).figures;
 }
 
-/** Runs `figures` to the freeze and reads the throw. */
-export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[]): Thrown {
+/**
+ * Runs `figures` to the freeze, or to where the incident's guard ends it, and reads the throw. `unguarded` runs the physics
+ * as it was before the guard (GH-3108), to read what a broken rig does when nothing stops it: the guard still reads, and is
+ * not obeyed.
+ */
+export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguarded = false): Thrown {
   const first: number[] = [];
   const flat: { fig: number; parent: number; slung: boolean; arm: THREE.Vector3 }[] = [];
   let thinMm = Infinity;
@@ -70,11 +131,20 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[]): Thrown
   });
   const t0 = DEATH_TICK * MS_PER_TICK + HANDOFF_MS;
   const inc = new RagdollIncident(R, { t0Ms: t0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
+  if (unguarded) {
+    const guard = inc as unknown as { sound: () => boolean };
+    const reads = guard.sound.bind(inc);
+    guard.sound = () => {
+      reads();
+      return true;
+    };
+  }
   const start = inc.snapshot();
   let prev = start;
   let reachM = 0;
   let restM = 0;
   let speedMS = 0;
+  let spinRadS = 0;
   let gapM = 0;
   let lowM = Infinity;
   let highM = -Infinity;
@@ -84,6 +154,7 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[]): Thrown
     // One step a call: the sim time of step k, a hair in (the count is whole steps owed, `stepsOwed`).
     inc.advanceTo(t0 + k * PHYSICS_STEP_MS + 0.001);
     const p = inc.snapshot();
+    spinRadS = Math.max(spinRadS, inc.spin);
     restM = 0;
     flat.forEach((b, i) => {
       const o = i * POSE_STRIDE;
@@ -101,7 +172,7 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[]): Thrown
     });
     prev = p;
   }
-  const steps = inc.steps;
+  const { steps, broke } = inc;
   inc.dispose();
-  return { figures: figures.length, bodies: flat.length, thinMm, fatMm, reachM, restM, speedMS, gapM, lowM, highM, steps };
+  return { figures: figures.length, bodies: flat.length, thinMm, fatMm, reachM, restM, speedMS, spinRadS, gapM, lowM, highM, steps, broke };
 }
