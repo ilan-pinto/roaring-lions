@@ -234,8 +234,11 @@ describe('surrender: the two clips', () => {
       for (const side of ['L', 'R'] as const) {
         const hand = handTris(man, side);
         expect(hand.length).toBeGreaterThan(10);
-        // a hand, not a forearm: no point of it nearer the elbow than 0.12 m (a literal, under every team's wrist)
-        expect(Math.min(...hand.flat().map((v) => len(v.local))), `${man} ${side}`).toBeGreaterThanOrEqual(0.12);
+        // a hand, not a forearm: no point of it more than 0.17 m back from the furthest, or nearer the elbow than
+        // 0.29 m on a long arm
+        const reach = Math.max(...onJoint(new RegExp(`^${man}_forearm_${side}$`)).flat().map((v) => len(v.local)));
+        const nearest = Math.min(...hand.flat().map((v) => len(v.local)));
+        expect(nearest, `${man} ${side}`).toBeGreaterThanOrEqual(Math.min(0.29, reach - 0.17));
       }
     }
   });
