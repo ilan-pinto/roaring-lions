@@ -5,11 +5,14 @@
 //   - the folded-stretcher bundle stands `BUNDLE_ABOVE_HELMET` over the helmet, the lever against
 //     at_team / demo_squad / breach_team / inf_squad;
 //   - every figure carries a weapon on its own bone, SLUNG (behind the back, muzzle up, rigid to the
-//     spine) in `carry` and `treat`, low-ready in `idle` (the census gates that one);
-//   - the litter and the casualty on it are scale 0 in every clip but `carry`;
+//     spine) in `carry`, `drag` and `treat`, low-ready in `idle` (the census gates that one);
+//   - the litter is scale 0 in every clip but `carry`, and the casualty in every clip but `carry` and `drag`;
 //   - `carry`: each bearer's both hands CLOSE ON the litter's own grip geometry, the men stand inside
 //     the lead's +-1.35 m, nothing is under the ground, and a planted foot moves at the unit's own
 //     CARRYING speed (`carry` is not a locomotion clip, so the renderer will not rate-match it);
+//   - `drag`: a planted foot moves at the unit's DRAGGING speed, each man's near hand is on the casualty's shoulder strap,
+//     the casualty comes behind on his back, head first, heels on the ground, no leg passes through him, and the
+//     picture stays inside the lead's +-1.35 m;
 //   - `treat`: nothing under the ground, both men kneeling.
 //
 // Every check below that measures a quantity also runs against an input built to fail (a control),
@@ -23,9 +26,10 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { describe, expect, it, vi } from 'vitest';
 import { RESCUE_CLIPS } from '../../packages/render/src/three/units/rescue-pose';
-import { measureFootSkate, measureJointPoses, measureLowestVertex } from './mesh_gait';
+import { measureFootSkate, measureJointPoses, measureLowestVertex, WINDING_TEST_HOOK } from './mesh_gait';
 import { writeTrack } from './meshes/motion/edit';
 import { handPoint } from './meshes/motion/hold';
+import { apply, invert } from './meshes/motion/math';
 import { MOTION_TEAMS } from './meshes/motion/teams';
 import { carry as carryPoint, restVertices, Rig, tracksOf } from './meshes/motion/rig';
 
@@ -33,12 +37,15 @@ const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const FILE = `${REPO}art/meshes/inf_medic_squad.glb`;
 const UNIT = JSON.parse(readFileSync(`${REPO}data/units/kdf/inf_medic_squad.json`, 'utf8')) as {
   mobility: { speed_tiles_s: number };
-  rescue: { carry_speed_mult: number };
+  rescue: { carry_speed_mult: number; drag_speed_mult: number };
   hull: { figures: number };
 };
 const TILE_M = 3;
 const BODY = ['med_a', 'med_b'] as const;
 const LITTER = 'med_a_litter';
+const CASUALTY = 'med_a_casualty';
+const CASUALTY_LOWER = [`${CASUALTY}_legs`, `${CASUALTY}_fore_L`, `${CASUALTY}_fore_R`] as const;
+const DRAG = 'drag';
 // Each measurement skins the whole file at every key and midpoint (a second or two); on a busy machine
 // that is minutes of CPU, and the default 5 s is a flake, not a gate.
 vi.setConfig({ testTimeout: 120_000 });
@@ -59,12 +66,11 @@ const scaleOf = (path: string, clip: string, at: 'start' | 'end', joint: string)
   measureJointPoses(path, clip, at).find((j) => j.name === joint)!.scale;
 
 describe('inf_medic_squad: the file', () => {
-  it('ships the clips the renderer asks for, and no drag', () => {
+  it('ships the clips the renderer asks for', () => {
     const names = doc.getRoot().listAnimations().map((a) => a.getName()).sort();
-    for (const c of ['idle', 'move', 'moveFire', 'fire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'down', 'wreck', RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry]) {
+    for (const c of ['idle', 'move', 'moveFire', 'fire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'down', 'wreck', RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry, DRAG]) {
       expect(names, c).toContain(c);
     }
-    expect(names).not.toContain('drag');
   });
 
   it('is two figures, as the unit declares, and both are drawn as separate men', () => {
@@ -78,6 +84,7 @@ describe('inf_medic_squad: the file', () => {
     const team = MOTION_TEAMS.inf_medic_squad;
     expect(team.speedTiles).toBe(UNIT.mobility.speed_tiles_s);
     expect(team.rescue?.carryMult).toBe(UNIT.rescue.carry_speed_mult);
+    expect(team.rescue?.drag.mult).toBe(UNIT.rescue.drag_speed_mult);
   });
 });
 
@@ -211,6 +218,33 @@ describe('inf_medic_squad: the litter is scale 0 everywhere but `carry`', () => 
       writeTrack(d, idle, rig.node(LITTER), 'scale', [0, 1], [1, 1, 1, 1, 1, 1]);
     });
     expect(scaleOf(path, 'idle', 'start', LITTER)).toBeCloseTo(1, 6);
+  });
+});
+
+describe('inf_medic_squad: the casualty is scale 0 everywhere but `carry` and `drag`', () => {
+  const clips = doc.getRoot().listAnimations().map((a) => a.getName());
+  for (const clip of clips) {
+    const want = clip === RESCUE_CLIPS.medicCarry || clip === DRAG ? 1 : 0;
+    it(`${clip}: casualty scale ${want}, whole`, () => {
+      for (const at of ['start', 'end'] as const) {
+        // `measureJointPoses` reads world scale: his legs and forearms go with his trunk
+        for (const joint of [CASUALTY, ...CASUALTY_LOWER]) expect(Math.abs(scaleOf(FILE, clip, at, joint)), `${clip} ${at} ${joint}`).toBeCloseTo(want, 6);
+      }
+    });
+  }
+
+  it('control: his legs left at the 0 the exporter writes under a hidden parent are read as missing', async () => {
+    const path = await mutated('no-legs.glb', (d) => {
+      const drag = d.getRoot().listAnimations().find((a) => a.getName() === DRAG)!;
+      writeTrack(d, drag, new Rig(d).node(CASUALTY_LOWER[0]), 'scale', [0, 0.5], [0, 0, 0, 0, 0, 0]);
+    });
+    expect(scaleOf(path, DRAG, 'start', CASUALTY)).toBeCloseTo(1, 6);
+    expect(scaleOf(path, DRAG, 'start', CASUALTY_LOWER[0])).toBeCloseTo(0, 6);
+  });
+
+  it('nothing but the litter rides the litter: its bone holds metal and wood, and none of his uniform, kit, face or boots', () => {
+    const roles = new Set(restVertices(new Rig(doc)).filter((v) => v.joint.getName() === LITTER).map((v) => v.role));
+    expect([...roles].sort()).toEqual(['metal', 'wood']);
   });
 });
 
@@ -360,7 +394,184 @@ describe('inf_medic_squad: carry', () => {
   });
 });
 
-describe('inf_medic_squad: the carbine is slung in carry and treat, ready in idle', () => {
+describe('inf_medic_squad: drag', () => {
+  const dragSpeedMs = UNIT.mobility.speed_tiles_s * UNIT.rescue.drag_speed_mult * TILE_M;
+  /** Which hand each man has on the casualty: the one nearer him (rig.py calls a man's anatomical right, +z, `_L`). */
+  const PULLS = [['med_a', 'R'], ['med_b', 'L']] as const;
+
+  interface Frame { readonly joint: (name: string) => number[]; readonly at: (joint: string, role?: string) => number[][]; readonly hand: (p: string, side: 'L' | 'R') => number[]; readonly tris: (joint: RegExp) => Float64Array }
+  /** `n` moments of the clip: the drawn vertices and triangles by joint, and a man's hand. */
+  function frames(d: Document, n: number): Frame[] {
+    const rig = new Rig(d);
+    const verts = restVertices(rig);
+    const tracks = tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === DRAG)!);
+    const end = [...tracks.values()][0].times.at(-1)!;
+    const soup: { joint: string; v: (typeof verts)[number][] }[] = [];
+    let base = 0;
+    for (const node of rig.skinNode) {
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const ix = prim.getIndices()!.getArray()!;
+        for (let i = 0; i < ix.length; i += 3) {
+          const v = [0, 1, 2].map((c) => verts[base + ix[i + c]]);
+          if (v.every((x) => x.joint === v[0].joint)) soup.push({ joint: v[0].joint.getName(), v });
+        }
+        base += prim.getAttribute('POSITION')!.getCount();
+      }
+    }
+    expect(base, 'restVertices walks the meshes in this order').toBe(verts.length);
+    return Array.from({ length: n }, (_, i) => {
+      const w = rig.worlds(rig.sample(tracks, (i / n) * end));
+      return {
+        joint: (name) => [...w(rig.node(name)).t],
+        at: (joint, role) => verts.filter((v) => v.joint.getName() === joint && (role === undefined || v.role === role)).map((v) => carryPoint(rig, w, v.joint, v.p)),
+        hand: (p, side) => carryPoint(rig, w, rig.node(`${p}_forearm_${side}`), handPoint(rig, verts, rig.node(`${p}_forearm_${side}`))),
+        tris: (joint) => Float64Array.from(soup.filter((t) => joint.test(t.joint)).flatMap((t) => t.v.flatMap((v) => carryPoint(rig, w, v.joint, v.p)))),
+      };
+    });
+  }
+  const mean = (ps: number[][]) => [0, 1, 2].map((k) => ps.reduce((a, q) => a + q[k], 0) / ps.length);
+  const range = (ps: number[][], k: number) => [Math.min(...ps.map((p) => p[k])), Math.max(...ps.map((p) => p[k]))];
+
+  /** A copy with one node's `drag` translation moved by `by`. */
+  const shifted = async (nodes: readonly string[], by: readonly [number, number, number]): Promise<Document> => {
+    const d = await io.readBinary(new Uint8Array(readFileSync(FILE)));
+    const rig = new Rig(d);
+    const anim = d.getRoot().listAnimations().find((a) => a.getName() === DRAG)!;
+    for (const n of nodes) {
+      const tr = tracksOf(anim).get(`${n}.translation`)!;
+      writeTrack(d, anim, rig.node(n), 'translation', Array.from(tr.times), Array.from(tr.values).map((v, i) => v + by[i % 3]));
+    }
+    return d;
+  };
+  const saved = async (d: Document, name: string): Promise<string> => {
+    const out = join(scratch, name);
+    await io.write(out, d);
+    return out;
+  };
+
+  it('a planted foot moves at the unit\'s dragging speed (1.425 m/s)', () => {
+    expect(dragSpeedMs).toBeCloseTo(1.425, 6);
+    for (const f of measureFootSkate(FILE, DRAG, dragSpeedMs, 1)) {
+      expect(f.samples, `${f.figure}: contact samples`).toBeGreaterThan(10);
+      expect(f.skate, `${f.figure}: skate at ${dragSpeedMs.toFixed(3)} m/s`).toBeLessThan(0.1);
+    }
+  });
+
+  it('control: the same clip judged at the carrying speed, or walked the other way, reads as skating', () => {
+    for (const f of measureFootSkate(FILE, DRAG, UNIT.mobility.speed_tiles_s * UNIT.rescue.carry_speed_mult * TILE_M, 1)) expect(f.skate, f.figure).toBeGreaterThan(0.25);
+    for (const f of measureFootSkate(FILE, DRAG, -dragSpeedMs, 1)) expect(Math.abs(f.skate), `${f.figure} backwards`).toBeGreaterThan(0.25);
+  });
+
+  /** The worst distance, over the clip, from a man's near hand to the casualty's shoulder: the top of his trunk on that man's
+   *  side. Read off the drawn vertices alone (the clip's own strap point is not asked). */
+  function worstHold(d: Document): number {
+    let worst = 0;
+    for (const f of frames(d, 16)) {
+      const trunk = f.at(CASUALTY, 'uniform');
+      for (const [p, side] of PULLS) {
+        const h = f.hand(p, side);
+        worst = Math.max(worst, Math.min(...trunk.map((q) => Math.hypot(q[0] - h[0], q[1] - h[1], q[2] - h[2]))));
+      }
+    }
+    return worst;
+  }
+
+  it('each man\'s near hand is on the casualty (within 8 cm of a vertex of his shoulder) in every frame', () => {
+    const gap = worstHold(doc);
+    console.log(`drag: worst hand-to-shoulder-vertex distance ${gap.toFixed(3)} m`);
+    expect(gap).toBeLessThan(0.08);
+  });
+
+  it('control: a casualty left 0.2 m behind is read as let go', async () => {
+    expect(worstHold(await shifted([CASUALTY], [-0.2, 0, 0]))).toBeGreaterThan(0.12);
+  });
+
+  /** How he comes along, as the conditions broken: head first (toward +x), on his back (his carrier, worn on his back, is under
+   *  the line from his hips to his face), his shoulders up, his heels trailing on the ground. */
+  function lieBreaks(d: Document): string[] {
+    const out = new Set<string>();
+    for (const f of frames(d, 8)) {
+      const face = mean(f.at(CASUALTY, 'face'));
+      const boots = f.at(CASUALTY_LOWER[0], 'boot');
+      if (!(face[0] > range(boots, 0)[1] + 1)) out.add('not head first');
+      const hip = f.joint(CASUALTY_LOWER[0]);
+      const carrier = mean(f.at(CASUALTY, 'webbing'));
+      const line = hip[1] + ((face[1] - hip[1]) * (carrier[0] - hip[0])) / (face[0] - hip[0]);
+      if (!(carrier[1] < line - 0.03)) out.add('not on his back');
+      if (!(face[1] > 0.45)) out.add('head on the ground');
+      if (!(range(boots, 1)[0] < 0.01)) out.add('heels off the ground');
+      if (!(range(boots, 1)[0] >= 0)) out.add('heels under the ground');
+    }
+    return [...out];
+  }
+
+  it('he comes behind them on his back, head first, shoulders up and heels on the ground', () => {
+    expect(lieBreaks(doc)).toEqual([]);
+  });
+
+  it('control: the way he lies on the stretcher is none of those', async () => {
+    const d = await io.readBinary(new Uint8Array(readFileSync(FILE)));
+    const rig = new Rig(d);
+    const anim = d.getRoot().listAnimations().find((a) => a.getName() === DRAG)!;
+    for (const n of [CASUALTY, ...CASUALTY_LOWER]) {
+      const at = rig.rest.get(rig.node(n))!;
+      writeTrack(d, anim, rig.node(n), 'translation', [0, 0.5], [...at.t, ...at.t]);
+      writeTrack(d, anim, rig.node(n), 'rotation', [0, 0.5], [...at.r, ...at.r]);
+    }
+    expect(lieBreaks(d).sort()).toEqual(['heels off the ground', 'not on his back']);
+  });
+
+  /** The most vertices, in any of 12 moments, that a man's legs have inside the casualty or he inside them. (A hand has to be.) */
+  function legsInCasualty(d: Document): number {
+    let worst = 0;
+    const inside = (points: number[][], tris: Float64Array) => {
+      const soup = WINDING_TEST_HOOK.buildTriChunks(tris);
+      return points.filter((p) => WINDING_TEST_HOOK.windingInside(p[0], p[1], p[2], soup)).length;
+    };
+    for (const f of frames(d, 12)) {
+      let n = 0;
+      const his = [CASUALTY, ...CASUALTY_LOWER];
+      for (const p of BODY) {
+        for (const leg of ['thigh_L', 'shin_L', 'foot_L', 'thigh_R', 'shin_R', 'foot_R']) {
+          for (const c of his) n += inside(f.at(`${p}_${leg}`), f.tris(new RegExp(`^${c}$`))) + inside(f.at(c), f.tris(new RegExp(`^${p}_${leg}$`)));
+        }
+      }
+      worst = Math.max(worst, n);
+    }
+    return worst;
+  }
+
+  it('no leg passes through him', () => {
+    expect(legsInCasualty(doc)).toBe(0);
+  });
+
+  it('control: the men 0.2 m closer in walk through him', async () => {
+    const d = await shifted(['med_a_root'], [0, 0, -0.2]);
+    expect(legsInCasualty(d)).toBeGreaterThan(5);
+  });
+
+  it('nothing is under the ground, no man floats more than in `move`, and all of it is inside +-1.35 m', async () => {
+    const moveFloat = new Map(measureLowestVertex(FILE, 'move').map((f) => [f.root, f.floatM] as const));
+    const read = measureLowestVertex(FILE, DRAG);
+    expect(read.map((f) => f.root).sort()).toEqual([CASUALTY, 'med_a_root', 'med_b_root']);
+    for (const f of read) {
+      expect(f.lowestM, `${f.root}: lowest`).toBeGreaterThanOrEqual(0);
+      expect(f.floatM, `${f.root}: float`).toBeLessThan(f.root === CASUALTY ? 0.005 : moveFloat.get(f.root)! + 0.005);
+    }
+    const reach = (d: Document) => {
+      const all = frames(d, 8).flatMap((f) => [...BODY.flatMap((p) => ['spine', 'head', 'weapon', 'foot_L', 'foot_R', 'forearm_L', 'forearm_R'].flatMap((j) => f.at(`${p}_${j}`))), ...[CASUALTY, ...CASUALTY_LOWER].flatMap((c) => f.at(c))]);
+      return Math.max(...range(all, 0).map(Math.abs));
+    };
+    console.log(`drag: reaches ${reach(doc).toFixed(3)} m from the team's middle`);
+    expect(reach(doc)).toBeLessThan(1.35);
+    // controls: the casualty 5 cm down, and the whole picture 0.4 m forward
+    const sunk = measureLowestVertex(await saved(await shifted([CASUALTY], [0, -0.05, 0]), 'drag-sunk.glb'), DRAG);
+    expect(sunk.find((f) => f.root === CASUALTY)!.lowestM).toBeLessThan(-0.02);
+    expect(reach(await shifted(['med_a_root', 'med_b_root', CASUALTY], [0.4, 0, 0]))).toBeGreaterThan(1.35);
+  });
+});
+
+describe('inf_medic_squad: the carbine is slung in carry, drag and treat, ready in idle', () => {
   const rig = new Rig(doc);
   const verts = restVertices(rig);
 
@@ -400,6 +611,21 @@ describe('inf_medic_squad: the carbine is slung in carry and treat, ready in idl
       });
     }
   }
+
+  /** The carbine's middle in the frame of his own spine: the same place on his back however he bends. */
+  const onBack = (clip: string, p: string, frac: number): number[] => {
+    const tracks = tracksOf(doc.getRoot().listAnimations().find((a) => a.getName() === clip)!);
+    const w = rig.worlds(rig.sample(tracks, frac * [...tracks.values()][0].times.at(-1)!));
+    const pts = verts.filter((x) => x.joint.getName() === `${p}_weapon` && x.role === 'weapon').map((x) => carryPoint(rig, w, x.joint, x.p));
+    return apply(invert(w(rig.node(`${p}_spine`))), [0, 1, 2].map((k) => pts.reduce((a, q) => a + q[k], 0) / pts.length) as [number, number, number]);
+  };
+  it('drag: slung at the very place on his back it has in `carry` (a man bent 44 degrees has no "behind him" to read)', () => {
+    const off = (clip: string, p: string, frac: number) => Math.hypot(...onBack(clip, p, frac).map((c, k) => c - onBack(RESCUE_CLIPS.medicCarry, p, 0)[k]));
+    for (const p of BODY) {
+      for (const frac of [0, 0.25, 0.5, 0.75]) expect(off(DRAG, p, frac), `${p} at ${frac}`).toBeLessThan(0.001);
+      expect(off('idle', p, 0), `control: ${p}, the low ready`).toBeGreaterThan(0.25);
+    }
+  });
 
   it('control: the same reading on `idle` (the hold\'s low ready) is not a sling', () => {
     for (const p of BODY) {

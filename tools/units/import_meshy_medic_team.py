@@ -55,9 +55,10 @@ imports):
     boots and the head held at their own width, so the bake is untouched;
   * the litter (poles with grips, canvas bed, two spreaders, four stirrups) and
     the casualty on it (`kit.casualty`, scaled to the litter) are rigid parts of
-    a parentless bone `med_a_litter` at scale 0 in every clip but `carry`/
-    `treat`'s, owned by the first man so a per-figure split of the clips leaves
-    no track unowned (`units/squad-rig.ts`).
+    a parentless bone `med_a_litter` at scale 0 in every clip but `carry`, owned
+    by the first man so a per-figure split of the clips leaves no track unowned
+    (`units/squad-rig.ts`). `medic_casualty.py` then moves the casualty onto
+    bones of his own (GH-3158), so `drag` can show him without the litter.
 
 Every figure carries a prone corpse for `down`/`wreck`, decimated, on
 `{prefix}_death_root` (the sibling importers' convention).
@@ -81,6 +82,7 @@ sys.path.insert(0, HERE)
 import kit  # noqa: E402
 import rig  # noqa: E402
 import import_meshy_kdf_team as base  # noqa: E402
+import medic_casualty  # noqa: E402
 
 REPO = os.path.dirname(TOOLS)
 OUT_DIR = os.path.join(REPO, "art", "meshes")
@@ -122,7 +124,8 @@ PACK_SIZE = (0.20, 0.34, 0.27)
 LITTER_Z = 0.98
 LITTER_LEN = 2.20
 LITTER_W = 0.55
-CASUALTY_FIT = 0.90          # the casualty is scaled to the litter bed
+CASUALTY_FIT = 0.90          # the casualty is scaled to the litter bed, about his own `at`
+CASUALTY_AT = (0.06, 0.0, LITTER_Z - 0.003)
 DEATH_DECIMATE = 0.25
 CASUALTY_RATIO = 0.60        # the casualty's collapse ratio, per role; kit.casualty is 1,646 tris
 
@@ -551,8 +554,7 @@ def casualty_on_litter(prefix, mat, refs):
     """A KDF-kit casualty (`kit.casualty`: prone, head to +x, no weapon) on the
     bed, scaled to the litter; uniform, face and boot parts take a texel of the
     bake so they join the textured roles."""
-    zb = LITTER_Z - 0.003
-    cx = 0.06
+    cx, _, zb = CASUALTY_AT
     parts = kit.casualty(f"{prefix}_cas", at=(cx, 0.0, zb), headgear="helmet", loadout="regular")
     s = CASUALTY_FIT
     m = Matrix.Translation((cx, 0.0, zb)) @ Matrix.Scale(s, 4) @ Matrix.Translation((-cx, 0.0, -zb))
@@ -726,12 +728,13 @@ def main():
             raise SystemExit(f"{TEAM_ID}: role {role} joined with {len(mats)} materials -- a part missed its texel")
     rig.build_clips(arm_obj, TEAM_ID)
     # The litter is scale 0 in every clip this file authors; `motion/rescue.ts`
-    # keys it 1 in `carry`. (rig.py's own visibility keys know no such bone.)
+    # keys it 1 in `carry` (and the casualty, on his own bones, in `drag` too). (rig.py's own visibility keys know no such bone.)
     pb = arm_obj.pose.bones[lit]
     arm_obj.animation_data_create()
     for action in bpy.data.actions:
         arm_obj.animation_data.action = action
         rig._key_scale(pb, 0.0, rig._VIS_FRAMES)
+    medic_casualty.split_casualty(arm_obj, list(merged.values()), CASUALTY_AT, CASUALTY_FIT)
     stray = [o.name for o in bpy.data.objects if o is not arm_obj and o not in merged.values()]
     if stray:
         raise SystemExit(f"{TEAM_ID}: objects in the scene that are neither the rig nor a role mesh: {stray}")

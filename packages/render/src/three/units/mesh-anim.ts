@@ -43,6 +43,7 @@ const CLIP_NAME_SET: { readonly [K in ClipName]: true } = {
   idleWounded: true,
   treat: true,
   carry: true,
+  drag: true,
 };
 
 /** Every `ClipName`, for iteration and validation. */
