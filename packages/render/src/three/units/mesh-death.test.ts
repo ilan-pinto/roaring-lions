@@ -38,6 +38,7 @@ import {
   toppleAngle,
   toppleDirection,
   liveFigureRoots,
+  yawCorpseRoots,
   TOPPLE_SECONDS,
   TOPPLE_STAGGER_SECONDS,
   type MeshWreck,
@@ -429,12 +430,12 @@ describe('the generic topple (D5)', () => {
     // `move`'s own action sits exactly where `standing()`'s setup left it.
     expect(e.actions.get('move')?.time).toBeCloseTo(0.01, 6);
 
-    // This second step lands EXACTLY at TOPPLE_SECONDS (one figure, no
-    // stagger) -- the same instant the next test below proves completes the
-    // topple and cuts to the wreck in this SAME call, so `move`'s action is
-    // stopped (and its `.time` reset) as part of that cut, not asserted
-    // unchanged here.
-    stepMeshDeath(d, 0.25, env);
+    // This second step stops a hair SHORT of TOPPLE_SECONDS (one figure, no
+    // stagger): the last frame the topple itself draws. The call that reaches
+    // TOPPLE_SECONDS cuts to the wreck AND writes the wreck's pose (GH-3135),
+    // which scales this living root away, so the landed pose is read here.
+    stepMeshDeath(d, 0.25 - 1e-9, env);
+    expect(d.phase).toBe('toppling');
     expect(rotationDeg(root)).toBeCloseTo(90, 4);
     // The head (bone1, +1 up from the root) now lies +1 along the fall direction.
     e.root.updateWorldMatrix(true, true);
@@ -478,6 +479,30 @@ describe('the generic topple (D5)', () => {
     expect(result).not.toBe('fading');
     expect(result).not.toBe('removed');
     expect(findMeshMaterial(e).opacity).toBe(1); // D4: never faded
+  });
+
+  it('GH-3135: a corpse root is turned once for each pose the mixer writes, never twice for the same one', async () => {
+    const e = await standing();
+    e.root.rotation.y = 0;
+    const scene = new THREE.Scene();
+    scene.add(e.root);
+    const d = beginMeshDeath(e, 4, { x: 10, y: 12 }); // falls toward -z: +90 deg from the facing
+    const env = makeEnv({ scene });
+    stepMeshDeath(d, 0.5, env);
+    const corpse = boneNamed(e, 'death_root');
+    const yawDeg = (): number => (2 * Math.atan2(corpse.quaternion.y, corpse.quaternion.w) * 180) / Math.PI;
+    // The call that cuts to the wreck has already written its pose and turned it: nothing is left for the next frame.
+    expect(yawDeg()).toBeCloseTo(90, 3);
+    if (d.topple === null) throw new Error('a topple');
+    // The mixer does not write a held pose again, so every further call must leave it alone...
+    for (let i = 0; i < 5; i++) yawCorpseRoots(e, d.topple);
+    expect(yawDeg()).toBeCloseTo(90, 3);
+    // ...and a pose the mixer DOES write (an animated collapse's next key: here 30 deg about up) is turned from there.
+    corpse.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 6);
+    yawCorpseRoots(e, d.topple);
+    expect(yawDeg()).toBeCloseTo(120, 3);
+    yawCorpseRoots(e, d.topple);
+    expect(yawDeg()).toBeCloseTo(120, 3);
   });
 
   it('a no-wreck rig topples, then takes the Pixi fade and is removed', async () => {

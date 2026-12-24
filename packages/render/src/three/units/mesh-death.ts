@@ -342,6 +342,9 @@ export interface ToppleState {
   readonly liveRoots: ReadonlySet<THREE.Bone>;
   /** Signed angle from the entity's forward to `direction`, about up. */
   readonly corpseYaw: number;
+  /** GH-3135: each corpse root's rotation as `yawCorpseRoots` last left it, so a root is turned once per pose the
+   *  mixer writes and never twice for the same one. */
+  readonly yawed: Map<THREE.Bone, THREE.Quaternion>;
 }
 
 export const TOPPLE_SECONDS = 0.5;
@@ -434,6 +437,7 @@ export function beginTopple(entity: MeshUnitEntity, direction: THREE.Vector3): T
     totalSeconds: TOPPLE_SECONDS + TOPPLE_STAGGER_SECONDS * Math.max(0, roots.length - 1),
     liveRoots: new Set(roots),
     corpseYaw,
+    yawed: new Map(),
   };
 }
 
@@ -452,10 +456,21 @@ export function applyTopple(state: ToppleState, t: number): void {
 /** After the swap: every parentless bone that is visible now and was NOT a
  *  live root at death is corpse geometry that just appeared; yaw it about
  *  its own origin so its head lies along the fall direction (the kit prone
- *  build has its head at local +X). Applied after each `mixer.update` in
- *  the settle phase, since the wreck clip re-keys the bone every update;
- *  once the wreck stops being updated the last write persists. An authored
- *  wreck POSE (no swap: the live root stays the live root) is untouched. */
+ *  build has its head at local +X). Called after each `mixer.update` from
+ *  the swap on, and it turns a root ONCE per pose the mixer wrote.
+ *
+ *  GH-3135: the mixer does NOT re-key a bone every update. three's
+ *  `PropertyMixer.apply` writes a bone only when its blended value changed,
+ *  and the wreck of every shipped file that topples is a held pose (its keys
+ *  are equal to the bit), so after the first write the bone is left alone. Turning it on every update (as this did) piled the turn
+ *  up, once per frame of the settle: one turn at 20 fps, three at 60, seven
+ *  at 144 for a kit team, so the wreck spun and rested at a heading set by
+ *  the frame rate. A root that is still exactly as this function left it
+ *  has had its turn; one the mixer has written since (an animated collapse,
+ *  should one ship) is turned again from that new pose.
+ *
+ *  An authored wreck POSE (no swap: the live root stays the live root) is
+ *  untouched. */
 export function yawCorpseRoots(entity: MeshUnitEntity, state: ToppleState): void {
   if (state.corpseYaw === 0) return;
   const q = new THREE.Quaternion();
@@ -464,10 +479,14 @@ export function yawCorpseRoots(entity: MeshUnitEntity, state: ToppleState): void
     if (!b.isBone) return;
     if ((b.parent as THREE.Bone | null)?.isBone) return;
     if (state.liveRoots.has(b) || b.scale.x <= LIVE_SCALE) return;
+    const left = state.yawed.get(b);
+    if (left !== undefined && left.equals(b.quaternion)) return;
     const parent = b.parent ?? entity.root;
     const upLocal = UP.clone().applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
     q.setFromAxisAngle(upLocal, state.corpseYaw);
     b.quaternion.premultiply(q);
+    if (left !== undefined) left.copy(b.quaternion);
+    else state.yawed.set(b, b.quaternion.clone());
   });
 }
 
@@ -653,7 +672,9 @@ export interface MeshDeathEnv {
  *     (`d.t >= topple.totalSeconds`), the swap onward is a forced CUT
  *     (`startWreck(d, true)` for a GLB with a `wreck` clip, else
  *     `beginFadePhase`) -- never a blend, since blending would lay the new
- *     pose under a figure still frozen 90 degrees over.
+ *     pose under a figure still frozen 90 degrees over. The wreck pose is
+ *     written in the same call as the cut (GH-3135): the frame that ends
+ *     the topple draws the wreck, never the bind pose the cut leaves.
  *  3. **Fading**: Pixi's curve, verbatim and unchanged from before this
  *     module grew a topple -- opacity and sink advance. After a topple the
  *     mixer does NOT run, exactly as it does not during the topple: the
@@ -722,10 +743,10 @@ export interface MeshDeathEnv {
  * gap (a runtime limitation, not an art decision), and named it as a
  * limitation worth removing once this task's own work made it reachable.
  * `THREE.LoopOnce`/`clampWhenFinished` is that removal: today's static
- * clips settle in one settle-phase frame regardless (a `duration`-0 or
- * already-constant clip clamps on its very first `mixer.update`), and a
- * future animated collapse plays out in full before the corpse freezes,
- * with no further change needed here.
+ * clips settle as soon as the settle's frames add up to the clip's own
+ * length (0.042 s on the teams: one frame at 20 fps, three at 60; GH-3135
+ * measured it), and a future animated collapse plays out in full before the
+ * corpse freezes, with no further change needed here.
  *
  * Either non-`'fading'` result is bookkeeping for the caller: drop this
  * `DyingMeshUnit` from whatever list it came from, and if a `MeshWreck`
@@ -800,8 +821,20 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     if (d.t < topple.totalSeconds) return 'fading';
     // The swap is always a cut: a blend would have the mixer lay the wreck
     // pose under a figure still pitched 90 deg (spec 3.3).
-    if (d.entity.actions.has('wreck')) startWreck(d, true);
-    else beginFadePhase(d, env.adopt);
+    if (d.entity.actions.has('wreck')) {
+      startWreck(d, true);
+      // GH-3135: and the wreck is evaluated in this same call. The cut stops the living clip, and three puts a
+      // stopped action's bones back in their BIND pose at once: every living root AND every corpse root at scale 1,
+      // upright, a man the team had lost included. Left to the next frame's `mixer.update`, that pose was drawn: for
+      // one frame the unit stood up again with its own wreck through it. That is every unit playing its file's own
+      // clips (13 of the 19 shipped files that topple, the Recon Robot and the Motorcycle among them, and a squad
+      // drawn as one). A squad whose figures play their own clips has no team clip to stop: it drew its toppled men
+      // one frame more and the wreck a frame late, and now cuts on the same frame as the rest. No time passes here;
+      // the settle's clock starts on the next call, as before.
+      d.entity.mixer.update(0);
+      reassertHiddenFigures(d.entity.squad);
+      yawCorpseRoots(d.entity, topple);
+    } else beginFadePhase(d, env.adopt);
     return 'fading';
   }
 
