@@ -332,17 +332,20 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
   // One at GH-1572. mortar_team: only the three carbines' own bodies moved (up to 40 mm at the middle, 1 to 15 mm thinner), the scraps
   // of cloth on them hidden in the death clips; same bodies, same wiring, nothing else by more than 2.8e-7.
   // `sniper_team` re-taken at GH-3141: its two men lie farther apart, so every centre moved by one constant per man and nothing else did.
+  // Five re-taken on 24 Dec 2026, where the new art (GH-2955, GH-2961, GH-1572, GH-3141) and the deaths work (GH-3132, GH-3150) met:
+  // each side had recorded its own, on the other's absence. The Anti-Tank gunner's first capsule is also 24 mm higher than the art's
+  // reading, his pelvis raised onto the ground it started inside (GH-3132), and his launcher a body on a rope, not a jointed limb.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 12, digest: '4d5286fa5210bd88', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
-    sniper_team: { figures: 2, bodies: 7, digest: '1748a244763b7ff1', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
+    inf_squad: { figures: 3, bodies: 12, digest: '0ce354a36cd429ce', first: { centre: [31.7837331, 0.827866, 38.6627296], rot: [-0.8252304, 0.385876, 0.3824448, -0.1543713], halfHeight: 0.019764, radius: 0.1214502 } },
+    sniper_team: { figures: 2, bodies: 7, digest: '3a4f8a557be45100', first: { centre: [31.8125981, 0.9473693, 37.7652545], rot: [-0.2666218, 0.6549143, -0.6549143, -0.2666218], halfHeight: 0.0978939, radius: 0.1104667 } },
     // GH-2955 (24 Dec 2026): re-taken on the rebuilt Anti-Tank Team (the Rifle Squad's saved men, the Spike's own bones), the same
     // way: from a template nobody held. 13 bodies on the gunner (10 before).
     // Again at GH-3116 (24 Dec 2026), its deaths laid flat: the root and the carbine are keyed anew, and the spin a body of the observer's starts with moved
     // by at most 0.0022 rad/s; same bodies, same wiring, the first figure's first capsule the same.
-    at_team: { figures: 2, bodies: 10, digest: '5670ebf85901c88a', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
-    mortar_team: { figures: 3, bodies: 12, digest: '1b1a22fbaaa23bb8', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
+    at_team: { figures: 2, bodies: 13, digest: 'fd36507c2362ba65', first: { centre: [31.819229, 0.1295477, 37.6030114], rot: [0.700881, -0.4881807, -0.4076879, 0.3228559], halfHeight: 0.0338546, radius: 0.1188873 } },
+    mortar_team: { figures: 3, bodies: 12, digest: '3f91889fa04ec3c6', first: { centre: [31.2697582, 0.8042177, 37.1255735], rot: [-0.6569695, 0.6624914, 0.2411528, -0.2670986], halfHeight: 0.0407357, radius: 0.1148881 } },
     rpg_team: { figures: 2, bodies: 10, digest: 'c3eda65d94ec0081', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
-    sarim_rifles: { figures: 3, bodies: 10, digest: 'e39548c23892fff6', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
+    sarim_rifles: { figures: 3, bodies: 10, digest: 'a40388c9694e65ff', first: { centre: [31.9826212, 0.87618, 38.554775], rot: [-0.1432649, 0.7117794, -0.6798319, -0.1033142], halfHeight: 0.0609583, radius: 0.0970258 } },
     inf_medic_squad: { figures: 2, bodies: 10, digest: '9edd731f119bd176', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
     recon_zikit: { figures: 3, bodies: 9, digest: 'fc35a221e6ef0f35', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
   };
