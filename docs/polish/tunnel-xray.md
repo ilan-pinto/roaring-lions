@@ -91,7 +91,15 @@ writes to the sim. There is no change under `packages/sim`.
 - **Bore rebuilds.** The bore is rebuilt when the route set or the elevation grid
   changes.
 
-## Cost (measured on the built code, Metal M3 Pro, zoom 2.2)
+## Cost since GH-3098
+
+Four draws at most: the soil, the marks (shafts, spoil, the discovery sweep), the life over the fighters, and either the dots seen
+behind a roof or the beam. Two with nobody inside, none while nothing is identified; a test pins it at 16 routes and 200 occupants.
+The soil is baked once a mission (up to about 190 ms in a cloud container, Node); a fallen building or a swung gate lays the meshes
+anew over it (6 to 12 ms). 64 fighters are 1,280 instances. No GPU frame time has been measured for this look: the table below is
+the blue bore's.
+
+## Cost of the first look (measured on the built code, Metal M3 Pro, zoom 2.2)
 
 Draw calls and triangles were counted with `info.autoReset` off over one repaint, with
 the group toggled. Frame time is 3 rounds x 60 repaints, with `gl.finish` inside the
