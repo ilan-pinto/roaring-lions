@@ -71,8 +71,9 @@ const GRID = 1e7;
 const steady = <T>(v: T): T =>
   JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? Math.round(x * GRID) / GRID : x))) as T;
 
-/** The figures less their speeds and their knees' stops: a fit is the shapes and where they are. GH-3132 moved every start speed and GH-3154 gave
- *  a knee stops of its own (`ragdoll-knees.test.ts`), and neither moved a shape. */
+/** The figures less their speeds and their joints' stops: a fit is the shapes and where they are. GH-3132 moved every start speed and GH-3154 and
+ *  GH-3171 gave a knee and an elbow stops of their own (`ragdoll-joint-stops.test.ts`), and none moved a shape. GH-3171 also turned an elbow's
+ *  AXIS, which is in here: the two digests of the teams with elbows were taken again, and with every axis blanked all eight teams read as before. */
 const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null, bend: undefined })));
 
 /** The pose the literals below were taken in (GH-2960's start: 0.2 s into the fall, else the clip he stands in), whatever a death starts in today. */
@@ -293,10 +294,10 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
   // `steady`'s grid) and the first body's capsule in full. A fit that drifts anywhere (a rounded point, a box in the wrong frame, a
   // kid box taken in the child's frame, a centre or a rotation moved) changes the hash.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
-    inf_squad: { figures: 3, bodies: 12, digest: '4d5286fa5210bd88', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
+    inf_squad: { figures: 3, bodies: 12, digest: 'a80ba88d8aa2b63f', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
     sniper_team: { figures: 2, bodies: 7, digest: '1748a244763b7ff1', first: { centre: [31.697049910203376, 0.9473692661496885, 37.705684346548516], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
     at_team: { figures: 2, bodies: 10, digest: '5670ebf85901c88a', first: { centre: [31.87326374356779, 0.8508925597649208, 37.619118024106506], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09730828710146719, radius: 0.10163909046879949 } },
-    mortar_team: { figures: 3, bodies: 12, digest: '1b1a22fbaaa23bb8', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
+    mortar_team: { figures: 3, bodies: 12, digest: '04713e781968a396', first: { centre: [31.269758236859364, 0.8042176683667279, 37.12557352066904], rot: [-0.6569694651497651, 0.662491351896546, 0.24115283880458843, -0.2670985564536182], halfHeight: 0.04073565370940592, radius: 0.11488812684979396 } },
     rpg_team: { figures: 2, bodies: 10, digest: 'c3eda65d94ec0081', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
     sarim_rifles: { figures: 3, bodies: 10, digest: 'e39548c23892fff6', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
     inf_medic_squad: { figures: 2, bodies: 10, digest: '9edd731f119bd176', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },

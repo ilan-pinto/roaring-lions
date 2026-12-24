@@ -651,7 +651,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   the last two steps interpolated by the sim time.
 - **One world per incident** (an entity's figures, killed on one tick): measured, a shared world's bits move when
   unrelated bodies are added. Bodies start at the identity rotation with their capsules rotated inside them, so a
-  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, an elbow's hinge +-1.4 rad, a knee's its own (GH-3154), a muscle tone toward it that
+  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, a knee's and an elbow's hinge its own (GH-3154, GH-3171), a muscle tone toward it that
   fades over 0.6 s to nothing; once he has slowed, from 1.5 s on, his bodies are damped, up to 10 a second: see GH-3150 below).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
@@ -716,12 +716,12 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   body lies. The limits are about the pose he died in, not about his body, and a man who died crouched can fold until he sits.
 - **A walking man carries on (GH-3153).** His ragdoll started from rest but for the push, so a man running at 2.7 m/s stopped in one frame,
   and shot from ahead slid back the way he came at 1.5 m/s. Every body now starts with his walk too (`walkAtDeath`, `carriedOn`), and he tips the
-  way he is then going: shot from ahead he goes on at 2.9 m/s (his chest, 0.1 s) and falls on his face. A man who stood, had just stopped or was pinned starts as before, to the bit.
+  way he is then going: shot from ahead he goes on at 2.9 m/s (his chest, 0.1 s) and falls on his face. A man who stood, had just stopped or was pinned gets no walk.
   - **The speed is the step of his last LIVING tick** (`lastStepX/Y`, tiles, read from the sim's positions in `snapshot`). Not `entitySpeed`:
     the sim fights before it moves, so a man killed in combat takes no step that tick and it reads 0. No more than his unit's own step, and a step over
     twice it is a man set down out of a carrier or a house, who starts from rest. So does a rider killed as his carrier is lost: its step is not his.
   - **4 m/s at most (`CARRIED_MAX_M_S`; the factory manager, 24 Dec).** Only the Charge Squad (5.7) is over it, and a test names it. A falling
-    runner catches the ground with his legs, which a ragdoll cannot: at 5.7, 344 of 768 Charge Squad men (45 in 100) went heels over head; at 4.0, 28 (4); pushed at 0.5 m/s, 388 and 14.
+    runner catches the ground with his legs, which a ragdoll cannot: at 5.7, 344 of 768 Charge Squad men (45 in 100) went heels over head; at 4.0, 28 (4); pushed at 0.5 m/s, 388 and 14 (another 768 deaths, the code review's: 357 and 31).
   - **A bullet pushes at 0.5 m/s, not 1.0 (the factory manager, 24 Dec).** A real one gives a man 0.01 to 0.18, and nobody could tell 1.0, 0.5 and 0.2
     apart at play zoom. Two copies, held equal by a test: `PUSH_M_S` and `RAGDOLL_PUSH_DEFAULT`. Over 8,496 men the trunk ends over 45 degrees 29 times (25 at
     1.0). A Charge Squad man shot from ahead as he stops is the worst case: 54 of 768 (44).
@@ -745,13 +745,18 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
   again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
 - **A knee bends one way (GH-3154).** Its stops were `HINGE_LIMIT_RAD` either side of the pose he died in, so a straight leg could end 80
-  degrees forwards and a kneeling man's folded to 206. They are now the leg's own (`kneeRoom`): from straight to 138 degrees, measured from hip,
+  degrees forwards and a kneeling man's folded to 206. They are now the leg's own (`foldRoom`): from straight to 138 degrees, measured from hip,
   knee and foot at the handoff. Over 3,792 bullet deaths of 23 types (14,208 knees; the three officers have none), more than 15 degrees the wrong way at rest 1,096 -> 0, folded over
   145 degrees 2,025 -> 5; by blast (7,104 knees) 1,131 -> 1 and 705 -> 2. The trunk over 45 degrees 29 -> 19 of 8,496 men, a death still shaking in its fourth
   second 10 -> 14, a knee resting over 0.4 m up 30 -> 59, the cost the same.
   - **A stop can give way:** pushed at 1.0 m/s, one man's own weight held a shin 28 degrees past a stop that had stopped it before.
-  - **Known limit: an elbow still has the old stops,** and an axis across the man rather than across the arm: about 6 in 100 rest more than 15
-    degrees the wrong way, 9 in 100 over 150 (3,456 elbows). A hip's stops are 57 degrees each way, on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
+  - **Known limit: a hip's stops are 57 degrees each way,** on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
+- **An elbow bends one way (GH-3171).** It turned about an axis across the MAN, up to 70 degrees off the plane his arm was bent in, with the old stops.
+  Its axis is now square to that plane (`elbowAxis`), for no man is drawn with an elbow bent backwards; an arm bent under 15 degrees shows no plane and takes his right hand's.
+  Its stops are the arm's own, straight to 145 degrees (`foldRoom`, the knee's too). Only four teams have elbows: `demo_squad`, `inf_squad`, `mortar_team`, `yahalom_squad` (and the civilians, who are never ragdolled: GH-3108).
+  Over 5,040 of their bullet deaths (23,856 elbows), more than 15 degrees the wrong way at rest 1,461 -> 14, folded over 150 degrees 2,180 -> 4; by blast (6,816) 232 -> 11 and
+  1,166 -> 2. The trunk over 45 degrees 15 -> 18 of 12,432 men and a death still shaking 46 -> 52, both within chance; the cost the same. The axis or the stops alone did not do it.
+  - **What is left is the solver giving way** under a man lying on his arm. More solver rounds (4 -> 8 for the forearm) end it for a third more time a death: not taken.
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never
