@@ -1264,7 +1264,10 @@ function woundedWorld(seed: number, squad: UnitTypeJson = WW_SQUAD): { hash: num
 // DRAG_HOLD_REACH_SQ back at the treat reach the world reads 3694508216.
 // GH-3158: he kneels DRAG_KNEEL_TICKS (8) before he drags. Was 2241652173 (5 bled out, 1 treated). The first drag
 // ends 8 ticks later, and later in this fight the medic is no longer caught and pinned where he was: he treats four.
-const WOUNDED_WORLD_PIN = 102094713;
+// GH-3158: the walk up goes straight at the man, not down the flow field (which can lead round a wall and out of the
+// treat reach). Was 102094713 (2 bled out, 4 treated): one walk differs by a few ticks and the medic is caught again.
+// That is this seed, not the rule: over 400 seeds the two walks bleed out 1307 and 1306.
+const WOUNDED_WORLD_PIN = 3295791090;
 
 describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
   it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and discharges', () => {
@@ -1272,8 +1275,8 @@ describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
     const b = woundedWorld(WW_SEED);
     expect(b.hash).toBe(a.hash);
     expect(b.seen).toEqual(a.seen);
-    // Read off the first run: 6 falls, 2 bled out, 4 treated, 4 carried in and admitted, 4 discharged as evacuated.
-    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 2, woundStabilised: 4, woundAdmitted: 4, woundEvacuated: 4 });
+    // Read off the first run: 6 falls, 5 bled out, 1 treated, carried in, admitted and discharged as evacuated.
+    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 5, woundStabilised: 1, woundAdmitted: 1, woundEvacuated: 1 });
   });
 
   it('the pinned hash', () => {
