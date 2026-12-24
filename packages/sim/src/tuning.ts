@@ -670,6 +670,9 @@ export const DRAG_HOLD_REACH_SQ = 8028;
 /** ... walking straight at him, over open ground only (`canWalkUp`), for no longer than this (5 s; the 2 tiles take
  *  about 2 s). Otherwise he takes hold from where he is, so a man he cannot get beside is never left. */
 export const DRAG_WALK_UP_TICKS = 100;
+/** GH-3158: a free medic takes over a fallen man from one still walking to him when he is nearer by this many tiles
+ *  (Q16.16; 3 tiles, about 3 s of walking), so two medics at about the same distance never trade him back and forth. */
+export const MEDIC_TAKEOVER_TILES = 196608;
 /** GH-3158: having taken hold, the medic kneels at the man's shoulders this long (0.4 s) before he rises and drags.
  *  The man is aboard from the first tick, so he does not bleed. */
 export const DRAG_KNEEL_TICKS = 8;

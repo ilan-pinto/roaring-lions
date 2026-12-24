@@ -146,6 +146,7 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'medState', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'medTarget', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'medTimer', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'medOrdered', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'speedMul', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'admittedAt', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'woundedAlive', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
