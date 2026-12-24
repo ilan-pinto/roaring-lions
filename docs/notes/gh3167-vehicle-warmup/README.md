@@ -18,9 +18,9 @@ What is left in the last row is the smoke and fire picture's own first draw (2 p
 
 The work falls in the first drawn frame, which comes right after the Deploy click and was already the longest one. Milliseconds of that frame:
 
-| | types | before | after |
+| | types warmed | before | after |
 |---|---|---|---|
-| `beit_sahwan_3_clearance`, legacy (the most types of any mission) | 8 | 650, 700 | 883, 900 |
+| `beit_sahwan_3_clearance`, legacy (the most of any mission, with `khan_rafid_3`) | 7 | 650, 700 | 883, 900 |
 | `wadi_halam_5_depot`, legacy | 6 | 567, 567 | 733, 733 |
 | `umm_zeitoun_3_clearance`, legacy | 6 | 650, 667 | 717, 733 |
 | sandbox `beit_sahwan_outskirts`, legacy | 11 | 967, 967, 1000 | 1250, 1267, 1267 |
@@ -28,21 +28,35 @@ The work falls in the first drawn frame, which comes right after the Deploy clic
 
 ## Graphics memory
 
-A picture that used to go up when its vehicle was first seen goes up in the first frame, and nothing is ever taken down before the mission
-ends. So the figure is reached earlier and is not higher: "all met" is the ledger after one of every loaded type has stood in view.
+A vehicle's picture used to go up when it was first seen; it goes up in the first frame now, and nothing is taken down before the mission
+ends. **A player who never meets a wave holds up to 110 MiB more.** Against `perf:memory`'s mission limit of 1015 MiB (the same on CI and here):
 
-| MiB, legacy | at the start, before | at the start, after | all met, before | all met, after |
+- `wadi_halam_5_depot` after 120 s of play goes from 919.3 to **1029.6**, over it. `perf:memory` does not walk that mission by default.
+- `jurf_nadi_4_subterranean` crosses at the start, 974.2 to **1019.9**.
+- `umm_zeitoun_4_clearance`, which is walked: 971.3 to 996.7, 18 MiB under.
+- `mina_sahil_1_buildup` (1057.2) and `mina_sahil_3_clearance` (1085.0) are over it at the start with or without this.
+
+Is the most a mission can reach higher? No: the ledger after one of every type the mission has a template for has stood in view is the same.
+That includes the build-menu types (`jeep_shoded` 24.3 MiB, `apc_eitan` 54.2 MiB where no force fields them), which are not warmed.
+
+| MiB, legacy | start, before | start, after | every type met and ordered, before | the same, after |
 |---|---|---|---|---|
 | `wadi_halam_5_depot` | 884.9 | 995.2 | 995.2 | 995.2 |
-| `beit_sahwan_3_clearance` | 833.0 | 943.3 | 967.6 | 967.6 |
+| `beit_sahwan_3_clearance` | 833.0 | 943.3 | 967.6 | 967.6, 985.4 |
 | `umm_zeitoun_4_clearance` | 971.3 | 996.7 | 1021.0 | 1021.0 |
 | `jurf_nadi_4_subterranean` | 974.2 | 1019.9 | 1098.4 | 1098.4 |
 | `mina_sahil_1_buildup` | 1057.2 | 1057.2 | 1135.7 | 1135.7 |
 | `mina_sahil_3_clearance` | 1085.0 | 1085.0 | 1169.5 | 1169.5 |
 
-Sandbox, 11 types: legacy 732.4 to 953.2; WebGPU 729.9 to 954.8 (textures and buffers counted where the page creates them).
-`perf:memory`, 120 s of play, against its limit of 1015: `qarn_hadid_3` 907.5 and 907.5, `umm_zeitoun_4` 971.3 and 996.7, `khan_rafid_3`
-885.1 and 930.9. Not in its default walk: `wadi_halam_5_depot` 919.3 and **1029.6**, `beit_sahwan_3` 833.0 and 943.3.
+Not explained yet: on eight missions 5.7 to 24.4 MiB more goes up than those two types account for (18.1 of it is why `beit_sahwan_3_clearance` has
+two figures). No vehicle type fits those sizes on the 20 missions that show none; the likely source is a soldier the added vehicles bring into sight.
+
+Over all 49 missions the start is at most 958.3 but for those five. Warming the build-menu types at load too
+(case 2 done that way) would put the last column at the start.
+
+Sandbox, 11 types: legacy 732.4 to 953.2; WebGPU 729.9 to 954.8 (textures and buffers counted where the page creates them). The WebGPU
+renderer runs in the sandbox only, so there is no mission reading of it. `perf:memory`, 120 s of play, the other walked missions:
+`qarn_hadid_3` 907.5 and 907.5, `khan_rafid_3` 885.1 and 930.9.
 
 ## Not covered
 
@@ -58,8 +72,12 @@ The first time a vehicle type came into view its picture was uploaded and its sh
 (48 to 129 on the sandbox-only WebGPU renderer). The first frame of a mission now draws one of every loaded vehicle type far off the map,
 standing and driving, and on WebGPU dying too. A wave's vehicle now arrives, drives and dies in frames of 7 to 16 ms.
 
-It costs 0.07 to 0.25 s in the frame after the Deploy click, and graphics memory that used to be taken as vehicles came into view is taken at the
-start. The most a mission can reach is unchanged. Types that load only when ordered are not covered, so GH-3167 stays open.
+**Graphics memory:** what used to be taken as vehicles came into view is taken at the start, up to 110 MiB. `wadi_halam_5_depot` reaches 1029.6
+MiB after two minutes of play (919.3 before) and `jurf_nadi_4_subterranean` starts at 1019.9 (974.2), both over `perf:memory`'s 1015 limit; its
+default walk has neither. A player who meets every vehicle reached the same figures before.
+
+**Loading:** 0.07 to 0.25 s more on the missions measured, 0.3 s in the sandbox with 11 types, and 1.6 to 1.7 s there on WebGPU. All of it is
+in the first frame after the Deploy click. Types that load only when ordered are not covered, so GH-3167 stays open.
 
 Closes: none (case 1 of 2). Part of GH-3167
 

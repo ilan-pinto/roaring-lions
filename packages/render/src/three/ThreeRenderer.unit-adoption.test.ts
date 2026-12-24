@@ -904,10 +904,17 @@ describe('GH-2182: a moving hull with instancing ON (the default)', () => {
     seam.kit = stubKit();
     const { r, priv, a } = await boot('webgl2', undefined, true);
     expect(priv.vehicleInstances.isEnabled).toBe(true);
-    // The first frames also draw a moving hull of each type off the map (GH-3167): without it, this parked one has no gear instance.
-    vi.stubGlobal('__rlProgramWarm', false);
+    // The first two DRAWN frames also draw a moving hull of each type off the map (GH-3167); this backend draws nothing, so say it did.
+    // After them this parked hull has no gear instance, and the sets the warm-up made are among those checked below.
+    const warm = r as unknown as { vehicleWarmDrawn: boolean };
+    for (let i = 0; i < 2; i++) {
+      r.frame(1, 16);
+      expect(priv.vehicleInstances.gearInstances).toBeGreaterThan(0);
+      warm.vehicleWarmDrawn = true;
+    }
     r.frame(1, 16);
-    vi.unstubAllGlobals();
+    warm.vehicleWarmDrawn = true;
+    r.frame(1, 16);
     expect(priv.vehicleInstances.gearInstances).toBe(0);
     priv.runningGear.moved[a] = 1;
     r.frame(1, 16);
