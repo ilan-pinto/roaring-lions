@@ -97,8 +97,8 @@ const METAL = process.env.METAL === '1';
   const afterWounded = await programs();
   const knownAfter = new Set(after.map((p) => p.id));
   const newForWounded = GPU === 'webgpu' ? afterWounded.filter((p) => !knownAfter.has(p.id)) : [];
-  // The ring under a wounded man is the selection ring's material, not blood: whatever is selected first builds it, and nothing is selected in this
-  // script before him. Reported, not failed.
+  // The ring under a wounded man is not blood (it is drawn with Blood off too) and nothing warms it: its bleed-clock arc is a pipeline of its own,
+  // so selecting a unit first does not build it either (Metal: 2 for the selection, 2 more for him). Reported, not failed.
   const freshRing = newForWounded.filter((p) => /selection-ring/.test(p.key));
   const freshWounded = newForWounded.filter((p) => !/selection-ring/.test(p.key));
   // What the bleeding men DRAW: the material on every mesh that carries the blood record, for the fallen squad and the wounded man.

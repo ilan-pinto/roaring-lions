@@ -213,7 +213,7 @@ afterEach(() => {
 
 /**
  * The keys drawn from frame `from` on that no earlier frame drew: what the GPU would be asked to build then. The ring under a wounded man
- * is left out: it is the selection ring's material, not blood, and whatever is selected first builds it (`tools/blood-programs.mjs` says so too).
+ * is left out: it is not blood (it is drawn with Blood off too), and nothing warms it (`tools/blood-programs.mjs` reports it apart too).
  */
 function freshKeys(from: number): string[] {
   const drawn = (list: Draw[][]): Set<string> => new Set(list.flat().filter((d) => !d.culled).map((d) => d.key));
