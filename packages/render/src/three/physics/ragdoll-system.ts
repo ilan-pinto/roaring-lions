@@ -2,7 +2,7 @@
  * GH-1223 slice 1: the renderer's ragdolls -- claims, handoffs, stepping, freezing -- behind ONE door
  * (`ThreeRenderer.ts` is the only file outside this folder that may import it; `tools/physics_fence.mjs`).
  *
- * - **Cap:** `RenderQuality.physics.ragdolls` active FIGURES. Shipped: `high` 16, `medium` 8, `low` 0 (`preset-live.ts`, ON
+ * - **Cap:** `RenderQuality.physics.ragdolls` active FIGURES. Shipped: `high` 12, `medium` 6, `low` 0 (`preset-live.ts`, ON
  *   since 18 Nov 2026). At 0 Rapier is never requested, so `low` never loads the WASM.
  * - **Claim:** a death the caller deems eligible (seen, in view, not in a catch-up) while figures are free under the
  *   cap. Claims are served in (death tick, entity id) order. A figure the rig cannot carry whole (`rigFault`, GH-3108: bones

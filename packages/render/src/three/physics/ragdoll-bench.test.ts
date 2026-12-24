@@ -200,16 +200,16 @@ describe.skipIf(!ON)('the ragdoll CPU bench (GH-1400 Q1)', () => {
     log(`PER-STEP and BUILD, one world, ${REPEATS} repeats after ${WARMUP} warm-ups\n${HEAD}\n${table.join('\n')}`);
   }, 600_000);
 
-  it.runIf(want('burst'))('a scripted burst: 16 figures (a mortar barrage) over four ticks, at the preset caps, 60 fps frames', async () => {
+  it.runIf(want('burst'))('a scripted burst: 12 figures (a mortar barrage) over four ticks, at the preset caps, 60 fps frames', async () => {
     captureWasmMemory();
     const R = await loadRapier();
     const rows: string[] = [];
     const res: Record<string, unknown> = {};
     const cases: { label: string; figures: number; speed: number; stallAt?: number }[] = [
-      { label: 'cap 8, 1x', figures: 8, speed: 1 },
-      { label: 'cap 16, 1x', figures: 16, speed: 1 },
-      { label: 'cap 16, 2x speed', figures: 16, speed: 2 },
-      { label: 'cap 16, 1x, one 7-frame stall at frame 40', figures: 16, speed: 1, stallAt: 40 },
+      { label: 'cap 6, 1x', figures: 6, speed: 1 },
+      { label: 'cap 12, 1x', figures: 12, speed: 1 },
+      { label: 'cap 12, 2x speed', figures: 12, speed: 2 },
+      { label: 'cap 12, 1x, one 7-frame stall at frame 40', figures: 12, speed: 1, stallAt: 40 },
       { label: 'cap 32, 1x (above any preset)', figures: 32, speed: 1 },
     ];
     for (const c of cases) {

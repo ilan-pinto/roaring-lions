@@ -56,18 +56,18 @@ describe('GH-1400: what ships (ragdolls ON since the lead ruling of 18 Nov, soft
     expect(PRESET_SWITCHES).toEqual({ ragdolls: true, softParticles: true });
   });
 
-  it('as shipped, high gains 16 ragdolls and soft particles, medium gains 8 ragdolls, and low is the very object main shipped', () => {
+  it('as shipped, high gains 12 ragdolls and soft particles, medium gains 6 ragdolls, and low is the very object main shipped', () => {
     // Falsify: `ragdolls: false` in place of `ragdolls: RAGDOLL_PRESETS_LIVE` in PRESET_SWITCHES (high and medium fall back to main).
-    expect(liveQuality(QUALITY_PRESETS.high, PRESET_SWITCHES)).toEqual({ ...MAIN.high, physics: { ragdolls: 16 }, softParticles: true });
-    expect(liveQuality(QUALITY_PRESETS.medium, PRESET_SWITCHES)).toEqual({ ...MAIN.medium, physics: { ragdolls: 8 } });
+    expect(liveQuality(QUALITY_PRESETS.high, PRESET_SWITCHES)).toEqual({ ...MAIN.high, physics: { ragdolls: 12 }, softParticles: true });
+    expect(liveQuality(QUALITY_PRESETS.medium, PRESET_SWITCHES)).toEqual({ ...MAIN.medium, physics: { ragdolls: 6 } });
     const low = liveQuality(QUALITY_PRESETS.low, PRESET_SWITCHES);
     expect(low).toBe(QUALITY_PRESETS.low);
     expect(low).toEqual(MAIN.low);
     // Falsify: liveRendererOptions always copying (`return { ...opts, quality }`) or ignoring the switch.
     const lowOpts = { quality: QUALITY_PRESETS.low };
     expect(liveRendererOptions(lowOpts, PRESET_SWITCHES)).toBe(lowOpts);
-    expect(liveRendererOptions({ quality: QUALITY_PRESETS.high }, PRESET_SWITCHES).quality).toEqual({ ...MAIN.high, physics: { ragdolls: 16 }, softParticles: true });
-    expect(liveRendererOptions({ quality: QUALITY_PRESETS.medium }, PRESET_SWITCHES).quality?.physics).toEqual({ ragdolls: 8 });
+    expect(liveRendererOptions({ quality: QUALITY_PRESETS.high }, PRESET_SWITCHES).quality).toEqual({ ...MAIN.high, physics: { ragdolls: 12 }, softParticles: true });
+    expect(liveRendererOptions({ quality: QUALITY_PRESETS.medium }, PRESET_SWITCHES).quality?.physics).toEqual({ ragdolls: 6 });
     // The menu pins physics to an explicit 0 whatever the preset (a never-ticked sim: nothing to fetch), and liveQuality keeps it.
     expect(menuRendererOptions({ quality: QUALITY_PRESETS.low }, PRESET_SWITCHES).quality?.physics).toEqual({ ragdolls: 0 });
     expect(menuRendererOptions({ quality: QUALITY_PRESETS.medium }, PRESET_SWITCHES).quality?.physics).toEqual({ ragdolls: 0 });
@@ -82,20 +82,20 @@ describe('GH-1400: what ships (ragdolls ON since the lead ruling of 18 Nov, soft
   });
 
   it('as shipped, a sandbox showcase copy and no quality at all are untouched', () => {
-    const showcase = { ...QUALITY_PRESETS.low, physics: { ragdolls: 16 as const } };
+    const showcase = { ...QUALITY_PRESETS.low, physics: { ragdolls: 12 as const } };
     expect(liveQuality(showcase, PRESET_SWITCHES)).toBe(showcase);
     expect(liveQuality(undefined, PRESET_SWITCHES)).toBeUndefined();
   });
 });
 
 describe('GH-1400: the lead caps, with the switches ON', () => {
-  it('ragdolls: high 16, medium 8, low 0 (and low is the very object: nothing for the renderer to fetch)', () => {
-    // Falsify: `medium: 8` -> `medium: 4` in RAGDOLL_PRESET_CAPS; or `RAGDOLL_PRESET_CAPS[tier]` -> `RAGDOLL_PRESET_CAPS.high` in liveQuality.
-    expect(liveQuality(QUALITY_PRESETS.high, RAGDOLLS_ONLY)?.physics).toEqual({ ragdolls: 16 });
-    expect(liveQuality(QUALITY_PRESETS.medium, RAGDOLLS_ONLY)?.physics).toEqual({ ragdolls: 8 });
+  it('ragdolls: high 12, medium 6, low 0 (and low is the very object: nothing for the renderer to fetch)', () => {
+    // Falsify: `medium: 6` -> `medium: 4` in RAGDOLL_PRESET_CAPS; or `RAGDOLL_PRESET_CAPS[tier]` -> `RAGDOLL_PRESET_CAPS.high` in liveQuality.
+    expect(liveQuality(QUALITY_PRESETS.high, RAGDOLLS_ONLY)?.physics).toEqual({ ragdolls: 12 });
+    expect(liveQuality(QUALITY_PRESETS.medium, RAGDOLLS_ONLY)?.physics).toEqual({ ragdolls: 6 });
     expect(liveQuality(QUALITY_PRESETS.low, RAGDOLLS_ONLY)).toBe(QUALITY_PRESETS.low);
     expect(liveQuality(QUALITY_PRESETS.low, ON)?.physics).toEqual({ ragdolls: 0 });
-    expect(RAGDOLL_PRESET_CAPS).toEqual({ low: 0, medium: 8, high: 16 });
+    expect(RAGDOLL_PRESET_CAPS).toEqual({ low: 0, medium: 6, high: 12 });
   });
 
   it('soft particles: high only', () => {
@@ -109,9 +109,9 @@ describe('GH-1400: the lead caps, with the switches ON', () => {
 
   it('each switch moves only its own field: everything else is still what main shipped', () => {
     // Falsify: `RAGDOLL_PRESET_CAPS[tier]` -> `RAGDOLL_PRESET_CAPS.high`, or `medium: true` in SOFT_PARTICLES_PRESETS.
-    expect(liveQuality(QUALITY_PRESETS.high, ON)).toEqual({ ...MAIN.high, physics: { ragdolls: 16 }, softParticles: true });
-    expect(liveQuality(QUALITY_PRESETS.medium, ON)).toEqual({ ...MAIN.medium, physics: { ragdolls: 8 } });
-    expect(liveQuality(QUALITY_PRESETS.high, RAGDOLLS_ONLY)).toEqual({ ...MAIN.high, physics: { ragdolls: 16 } });
+    expect(liveQuality(QUALITY_PRESETS.high, ON)).toEqual({ ...MAIN.high, physics: { ragdolls: 12 }, softParticles: true });
+    expect(liveQuality(QUALITY_PRESETS.medium, ON)).toEqual({ ...MAIN.medium, physics: { ragdolls: 6 } });
+    expect(liveQuality(QUALITY_PRESETS.high, RAGDOLLS_ONLY)).toEqual({ ...MAIN.high, physics: { ragdolls: 12 } });
     expect(liveQuality(QUALITY_PRESETS.high, SOFT_ONLY)).toEqual({ ...MAIN.high, softParticles: true });
     // The table itself is never written.
     for (const t of TIERS) expect(QUALITY_PRESETS[t], t).toEqual(MAIN[t]);
@@ -119,14 +119,14 @@ describe('GH-1400: the lead caps, with the switches ON', () => {
 
   it('an explicit opinion wins: the `&ragdoll` showcase, the `&soft` look and the menu keep what they say', () => {
     // Falsify: drop `&& q.physics === preset.physics` (the menu's explicit 0 on medium is raised to 8).
-    const showcaseLow = { ...QUALITY_PRESETS.low, physics: { ragdolls: 16 as const } };
-    expect(liveQuality(showcaseLow, ON)?.physics).toEqual({ ragdolls: 16 });
+    const showcaseLow = { ...QUALITY_PRESETS.low, physics: { ragdolls: 12 as const } };
+    expect(liveQuality(showcaseLow, ON)?.physics).toEqual({ ragdolls: 12 });
     const menu = menuRendererOptions({ quality: QUALITY_PRESETS.medium }, ON);
     expect(menu.quality?.physics).toEqual({ ragdolls: 0 });
     expect(liveRendererOptions(menu, ON).quality?.physics).toEqual({ ragdolls: 0 });
     // `&soft` on medium stays on (it is the sandbox's A/B), and a high copy with `&soft` still gets high's ragdolls.
     expect(liveQuality({ ...QUALITY_PRESETS.medium, softParticles: true }, ON)?.softParticles).toBe(true);
-    expect(liveQuality({ ...QUALITY_PRESETS.high, softParticles: true }, ON)?.physics).toEqual({ ragdolls: 16 });
+    expect(liveQuality({ ...QUALITY_PRESETS.high, softParticles: true }, ON)?.physics).toEqual({ ragdolls: 12 });
     // An explicit `false` is an opinion too. Falsify: drop `&& q.softParticles === undefined`.
     expect(liveQuality({ ...QUALITY_PRESETS.high, softParticles: false }, SOFT_ONLY)?.softParticles).toBe(false);
   });

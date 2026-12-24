@@ -2719,7 +2719,7 @@ export class ThreeRenderer implements Renderer {
   private readonly deathQuiet: Uint8Array;
   /**
    * GH-1223 slice 1: presentation-only ragdolls (`physics/ragdoll-system.ts`). The cap is the preset's
-   * `physics.ragdolls` as `preset-live.ts` resolves it (`high` 16, `medium` 8, `low` 0), and at 0 the WASM is never
+   * `physics.ragdolls` as `preset-live.ts` resolves it (`high` 12, `medium` 6, `low` 0), and at 0 the WASM is never
    * fetched. Nothing it computes is read by the sim (invariant 4): it moves bones of entities the sim has already killed.
    */
   private readonly ragdolls: RagdollSystem<DyingMeshUnit>;
@@ -3796,8 +3796,8 @@ export class ThreeRenderer implements Renderer {
     // A field initialiser would run BEFORE the `sim` parameter property is assigned (it read `undefined`).
     this.gateArt = new GateArtLayer(sim);
     // GH-1400 (G2): the preset's switched-on features (`preset-live.ts`: ragdolls, soft particles), resolved ONCE, before
-    // anything reads `opts.quality`. Both are on: `high` gets a copy with 16 ragdolls and `softParticles`, `medium` one
-    // with 8 ragdolls.
+    // anything reads `opts.quality`. Both are on: `high` gets a copy with 12 ragdolls and `softParticles`, `medium` one
+    // with 6 ragdolls.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
     this.bloodOn = opts.blood === true;
     // FIRST, before any loader can be built: every shipped GLB carries

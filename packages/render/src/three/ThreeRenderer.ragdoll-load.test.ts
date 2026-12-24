@@ -72,7 +72,7 @@ describe('the WASM loads only when a preset asks for ragdolls', () => {
   });
 
   it('low and no preset at all never request it; medium and high request it once each, as shipped', () => {
-    // GH-1400: RAGDOLL_PRESETS_LIVE is on (`high` 16, `medium` 8, `low` 0). Falsify: the switch back to false (medium and
+    // GH-1400: RAGDOLL_PRESETS_LIVE is on (`high` 12, `medium` 6, `low` 0). Falsify: the switch back to false (medium and
     // high then request nothing), or `RAGDOLL_PRESET_CAPS.low` above 0.
     loads.n = 0;
     boot(QUALITY_PRESETS.low);

@@ -115,10 +115,10 @@ export interface RenderQuality {
   /**
    * GH-1223: presentation-only physics (Rapier; `three/physics/`). `ragdolls` is how many dying infantry FIGURES may be
    * ragdolls at once; past it a death keeps the animated fall. **0 on every preset IN THIS TABLE** (design L4), which is
-   * not what ships: GH-1400's caps (`high` 16, `medium` 8, `low` 0; the lead, 16 Nov 2026) are laid over it by
+   * not what ships: GH-1400's caps (`high` 12, `medium` 6, `low` 0) are laid over it by
    * `three/preset-live.ts`, ON since 18 Nov 2026 (`RAGDOLL_PRESETS_LIVE`). They are not written here because this table is
    * on the entry's static closure, at its byte ceiling; the renderer's lazy chunk resolves them. The sandbox flag
-   * `&ragdoll` raises the cap to 16. At 0 the WASM is never even fetched, so `low` pays nothing, ever. Absent reads 0.
+   * `&ragdoll` raises the cap to 12. At 0 the WASM is never even fetched, so `low` pays nothing, ever. Absent reads 0.
    */
   physics?: PhysicsQuality;
   /**
@@ -164,13 +164,13 @@ export interface DebrisQuality {
   readonly shadows: boolean;
 }
 
-/** `RenderQuality.physics`: see there. `ragdolls` is a rung of the 16/8/4/0 cost ladder. */
+/** `RenderQuality.physics`: see there. `ragdolls` is a rung of the 16/12/8/6/4/0 cost ladder. */
 export interface PhysicsQuality {
-  ragdolls: 0 | 4 | 8 | 16;
+  ragdolls: 0 | 4 | 6 | 8 | 12 | 16;
 }
 
 /** The ragdoll cap the sandbox's `&ragdoll` flag forces (the design's `high` figure). */
-export const RAGDOLL_SHOWCASE_CAP = 16;
+export const RAGDOLL_SHOWCASE_CAP = 12;
 
 /** `RenderQuality.nature`: see there. `slots` is a rung of `DISTURB_LADDER`. */
 export interface NatureQuality {

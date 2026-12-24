@@ -86,7 +86,7 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
   {
     // GH-1223 slice 1: the gated `ragdoll` scenario's witness. Sandbox only (`main.ts`): a flag must never change a mission.
     name: 'ragdoll',
-    blurb: 'two squads falling as ragdolls beside the decal showcase, clear of the force (raises the ragdoll cap to 16)',
+    blurb: 'two squads falling as ragdolls beside the decal showcase, clear of the force (raises the ragdoll cap to 12)',
     labelKey: 'freePlay.option.ragdoll',
   },
   {

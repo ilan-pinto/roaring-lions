@@ -25,22 +25,22 @@ const sum = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0);
 
 describe('ragdollBurstPlan', () => {
   it('fills the high cap exactly with two-figure teams, plus one refused victim killed last', () => {
-    const p = ragdollBurstPlan(16);
-    expect(p.victims).toBe(9);
-    expect(sum(p.perTick)).toBe(9);
-    expect(p.perTick).toEqual([2, 2, 2, 3]);
-    expect(p.offeredFigures).toBe(18);
-    expect(p.expectedPeakFigures).toBe(16);
+    const p = ragdollBurstPlan(12);
+    expect(p.victims).toBe(7);
+    expect(sum(p.perTick)).toBe(7);
+    expect(p.perTick).toEqual([1, 2, 2, 2]);
+    expect(p.offeredFigures).toBe(14);
+    expect(p.expectedPeakFigures).toBe(12);
   });
   it('fills the medium cap exactly', () => {
-    const p = ragdollBurstPlan(8);
-    expect(p.perTick).toEqual([1, 1, 1, 2]);
-    expect(p.expectedPeakFigures).toBe(8);
-    expect(p.offeredFigures).toBe(10);
+    const p = ragdollBurstPlan(6);
+    expect(p.perTick).toEqual([1, 1, 1, 1]);
+    expect(p.expectedPeakFigures).toBe(6);
+    expect(p.offeredFigures).toBe(8);
   });
   it('bursts a zero cap like high, expecting nothing held', () => {
     const p = ragdollBurstPlan(0);
-    expect(p.perTick).toEqual([2, 2, 2, 3]);
+    expect(p.perTick).toEqual([1, 2, 2, 2]);
     expect(p.expectedPeakFigures).toBe(0);
   });
   it('the cap ladder step 4 still fits', () => {
@@ -51,7 +51,7 @@ describe('ragdollBurstPlan', () => {
     expect(() => ragdollBurstPlan(-2)).toThrow(/non-negative/);
   });
   it('the oracle caps are the ruling, as literals', () => {
-    expect(EXPECTED_LIVE_CAP).toEqual({ high: 16, medium: 8, low: 0 });
+    expect(EXPECTED_LIVE_CAP).toEqual({ high: 12, medium: 6, low: 0 });
     expect(RAGDOLL_GATE_MS).toEqual({ median: 1.0, p95: 2.0 });
   });
 });
@@ -69,12 +69,12 @@ describe('depletedVictims (GH-2960)', () => {
 
 describe('armPlan', () => {
   it('kills the same burst in both arms of a preset, holding the cap ON and nothing OFF', () => {
-    for (const cap of [16, 8, 0]) {
+    for (const cap of [12, 6, 0]) {
       expect(armPlan(cap, 'off').burst).toEqual(armPlan(cap, 'on').burst);
       expect(armPlan(cap, 'off').expectedPeakFigures).toBe(0);
       expect(armPlan(cap, 'on').expectedPeakFigures).toBe(cap);
     }
-    expect(armPlan(8, 'off').burst.perTick).toEqual([1, 1, 1, 2]);
+    expect(armPlan(6, 'off').burst.perTick).toEqual([1, 1, 1, 1]);
   });
 });
 

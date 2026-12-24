@@ -2,8 +2,8 @@
  * The pure half of `perf:fx`'s infantry-kill row (GH-1400, the ragdoll read the lead ruled on 16 Nov 2026).
  * Three-free and browser-free, so a test holds all of it; `fx-cost.ts` runs it in the page.
  *
- * What the row is for. `RAGDOLL_PRESETS_LIVE` (`packages/render/src/three/preset-live.ts`) gives `high` a cap of 16
- * ragdoll FIGURES and `medium` 8. The flip waits on one Metal browser read of what that costs a frame: switch on minus
+ * What the row is for. `RAGDOLL_PRESETS_LIVE` (`packages/render/src/three/preset-live.ts`) gives `high` a cap of 12
+ * ragdoll FIGURES and `medium` 6. The flip waits on one Metal browser read of what that costs a frame: switch on minus
  * switch off, Δmedian <= 1.0 ms and Δp95 <= 2.0 ms (design section 3). The existing `kill` row kills Lavis, which are
  * vehicles and never ragdoll, so it cannot see the cost at all.
  *
@@ -42,7 +42,7 @@ export const CONTROL_BOUND_MS = 0.3;
 
 /** The cap each preset's ON arm must read back (`RAGDOLL_PRESET_CAPS` with the switch on). Literals on purpose: an
  *  oracle never imports what it checks. The OFF arm reads 0 on every preset (the shipped default). */
-export const EXPECTED_LIVE_CAP: Readonly<Record<Preset, number>> = { high: 16, medium: 8, low: 0 };
+export const EXPECTED_LIVE_CAP: Readonly<Record<Preset, number>> = { high: 12, medium: 6, low: 0 };
 
 /** Two-figure KDF teams, in order of preference; the harness takes the first the sandbox has a mesh for. */
 export const TWO_FIGURE_TEAMS = ['at_team', 'sniper_team', 'breach_team', 'demo_squad', 'inf_medic_squad', 'yahalom_squad'] as const;
@@ -63,7 +63,7 @@ export function depletedVictims(menUp: readonly number[]): string | null {
 /** The burst's length in sim ticks: the headless bench's mortar burst (GH-1400, 15 Nov). */
 export const BURST_TICKS = 4;
 /** A cap a preset with no ragdolls is burst at: the same deaths as `high`, so `low`'s delta is a like-for-like 0. */
-export const ZERO_CAP_BURST_AT = 16;
+export const ZERO_CAP_BURST_AT = 12;
 
 export interface BurstPlan {
   /** Victims killed on each of the `BURST_TICKS` ticks; the refused one is the last of the last tick. */

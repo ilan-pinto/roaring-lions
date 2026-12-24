@@ -2,6 +2,8 @@
  * GH-1400 (G2): two features the preset table leaves off, each behind one switch here (both ON). The lead's rulings (16 Nov 2026):
  *
  * - **Ragdolls** (GH-1223): `high` 16 figures, `medium` 8, `low` 0, after ONE Metal browser read confirms the headless bench.
+ *   Since GH-3132 the caps are 12 and 6: the fall's own cost a man rose with the knee and elbow stops (GH-3171), and at 12
+ *   figures a frame's p95 is back within 10% of what 16 cost before them (headless, one Mac, 24 Dec 2026).
  * - **Soft particles** (GH-1227): `high` only, after ONE Metal G-cost read of 2 ms or less with smoke on screen.
  *
  * Each feature is behind ONE switch, below. Soft particles are `true` since their Metal read (17 Nov 2026) and ragdolls
@@ -39,8 +41,8 @@ export type PresetTier = 'low' | 'medium' | 'high';
 /** The ragdoll cap per preset while `RAGDOLL_PRESETS_LIVE` is on (design L4). `low` is 0 BY TYPE: at 0 the WASM is never fetched. */
 export const RAGDOLL_PRESET_CAPS: { readonly low: 0; readonly medium: PhysicsQuality['ragdolls']; readonly high: PhysicsQuality['ragdolls'] } = {
   low: 0,
-  medium: 8,
-  high: 16,
+  medium: 6,
+  high: 12,
 };
 
 /** Which preset draws soft particles while `SOFT_PARTICLES_PRESET_LIVE` is on (design D2). `low` never, by type. */
@@ -87,7 +89,7 @@ export function presetTierOf(q: RenderQuality): PresetTier | null {
 /**
  * `q` with the switched-on features of its preset. With both switches off, or for no preset, it is `q` ITSELF (the same
  * object, so nothing downstream can tell). An explicit opinion wins: a `physics` that is not the preset's own object (the
- * `&ragdoll` showcase's 16, the menu's 0) and a `softParticles` that is set at all (`&soft`) are kept as they are.
+ * `&ragdoll` showcase's own cap, the menu's 0) and a `softParticles` that is set at all (`&soft`) are kept as they are.
  * Absent `q` stays absent: "no opinion" is a test fake's, and the renderer reads its own defaults for it as before.
  */
 export function liveQuality(q: RenderQuality | undefined, switches: PresetSwitches): RenderQuality | undefined {
