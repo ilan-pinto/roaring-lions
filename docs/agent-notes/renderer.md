@@ -994,3 +994,16 @@ taken inside a screen froze it there. A new effect added to the scene goes on th
 fails on any top-level object the photograph draws that it cannot name. Its limit: a unit-test scene (no units, buildings,
 backdrop or grass field), so an effect parented under one of those is not seen by it.
 
+**Seen on Metal** (`tools/src/perf/minimap-photo-captures.ts`, long_crest, one house felled, 1280x720 DPR 1, headless, 24 Dec
+2026; pixels of the minimap that differ from the picture before the fall by more than 24 of 765):
+
+| build | photograph retaken | 3 s after | 20 s after | what the minimap shows |
+|---|---|---|---|---|
+| before (6a5277665) | 3 ticks after the fall | 225 | 225 | the dust and the flash over the house, for good |
+| this change alone | 6 ticks after | 2 | 2 | no effect; the house still drawn STANDING |
+| with the wait for the ruin | 25 ticks after | 48 | 48 | the ruin |
+
+**This change alone leaves the fallen house standing on the minimap.** The retake comes while the standing model is still
+under the collapse cloud, as it always did; the cloud used to cover it. The wait for the ruin is the second part of GH-3136
+and lands after GH-3146, because it makes the photograph the first thing to draw an off-screen ruin.
+
