@@ -1,5 +1,5 @@
 // GH-2817, the surrender pilot (`motion/surrender.ts`): the gates on the SHIPPED
-// source bytes of the Sarim Rifles. Nothing under the ground is `mesh_gait.test.ts`'s
+// source bytes of every team that surrenders. Nothing under the ground is `mesh_gait.test.ts`'s
 // own census, and facing is its facing sweep; both read these two clips too.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +14,23 @@ import { applySurrender, dropSurrender } from './meshes/motion/surrender';
  *  named: its least thickness over every orientation is 0.172 m (bell, sight and grips), so no lie is under it. */
 const FLAT_M = 0.12;
 
-/** The teams that surrender, and their men: literals, so a team that fell out of the step is still asked for. */
-const TEAMS = [
-  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], settledS: 1.52, highM: {} },
-  { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
-] as const;
+/** The teams that surrender: their men, which of them lay a weapon down, and whether a weapon on a stand stays up.
+ *  Literals, so a team or a man that fell out of the step is still asked for. */
+interface Team {
+  readonly id: string;
+  readonly men: readonly string[];
+  readonly armed: readonly string[];
+  /** `surrenderIn` is settled from here, s. */
+  readonly settledS: number;
+  readonly highM?: Readonly<Record<string, number>>;
+  readonly stand?: true;
+}
+const TEAMS: readonly Team[] = [
+  { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52 },
+  { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
+  { id: 'militia_cell', men: ['mil0', 'mil1'], armed: ['mil0', 'mil1'], settledS: 1.52 },
+  { id: 'mortar_crew', men: ['emtr_crew0', 'emtr_crew1'], armed: [], settledS: 1.3, stand: true },
+];
 const CLIPS = ['surrenderIn', 'surrender'] as const;
 
 /** One vertex: its joint and its place in that joint's own frame. */
@@ -148,7 +160,7 @@ function soupDistance(one: readonly P3[], two: readonly P3[], far = 0.15): numbe
 
 // -- the files ---------------------------------------------------------------
 
-function surrenderGates(id: string, MEN: readonly string[], settledS: number, highM: Readonly<Record<string, number>>): void {
+function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand }: Team): void {
 const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
@@ -189,7 +201,9 @@ const handTris = (man: string, side: 'L' | 'R'): Tri[] => {
   const fore = onJoint(new RegExp(`^${man}_forearm_${side}$`));
   const reach = Math.max(...fore.flat().map((v) => len(v.local)));
   const from = reach < 0.4 ? reach - 0.16 : 0.3;
-  return fore.filter((t) => t.every((v) => len(v.local) > from));
+  const whole = fore.filter((t) => t.every((v) => len(v.local) > from));
+  // a kit-built crewman's hand is a few long faces: take every triangle that reaches into it
+  return whole.length > 10 ? whole : fore.filter((t) => t.some((v) => len(v.local) > from));
 };
 
 describe('surrender: the two clips', () => {
@@ -268,7 +282,7 @@ describe('surrender: the hands stay beside the head', () => {
   }, 600_000);
 });
 
-describe('surrender: the weapon is laid, not thrown', () => {
+if (ARMED.length) describe('surrender: the weapon is laid, not thrown', () => {
   const weapon = (man: string): Tri[] => onJoint(new RegExp(`^${man}_weapon$`));
   const points = (t: number, man: string): V3[] => posed(rig, poseAt('surrenderIn', t), weapon(man)).flat();
   const rest = (man: string): V3[] => points(1.6, man);
@@ -282,7 +296,7 @@ describe('surrender: the weapon is laid, not thrown', () => {
     let tip = 0;
     const dt = 1 / 120;
     const centre = (p: V3[]): V3 => scale(p.reduce((a, q) => add(a, q), [0, 0, 0] as V3), 1 / p.length);
-    for (const man of MEN) {
+    for (const man of ARMED) {
       let was = points(0, man);
       for (let t = dt; t <= 1.6 + 1e-9; t += dt) {
         const now = points(t, man);
@@ -298,7 +312,7 @@ describe('surrender: the weapon is laid, not thrown', () => {
   });
 
   it('comes to rest flat on the ground, 0.3-0.6 m ahead of the planted foot, clear of every man', () => {
-    for (const man of MEN) {
+    for (const man of ARMED) {
       const pts = rest(man);
       const ys = pts.map((p) => p[1]);
       const pose = poseAt('surrenderIn', 1.6);
@@ -309,7 +323,8 @@ describe('surrender: the weapon is laid, not thrown', () => {
       const mid = scale(pts.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / pts.length);
       // the planted foot is the one flat on the ground with its knee up: the higher knee
       const planted = (['L', 'R'] as const).reduce((a, s) => (w(`${man}_shin_${s}`).t[1] > w(`${man}_shin_${a}`).t[1] ? s : a), 'L' as 'L' | 'R');
-      const ahead = dot(sub(mid, w(`${man}_foot_${planted}`).t), forward);
+      const foot = w(`${man}_foot_${planted}`).t;
+      const ahead = dot(sub(mid, foot), forward);
       const bodies = posed(rig, pose, onJoint(new RegExp(`^(${MEN.join('|')})_(?!weapon|death)`)));
       const clear = soupDistance(posed(rig, pose, weapon(man)), bodies);
       console.log(`${id} surrender rest ${man}: y ${Math.min(...ys).toFixed(4)}..${Math.max(...ys).toFixed(3)} m, ${ahead.toFixed(3)} m ahead of foot_${planted}, ${(clear * 1000).toFixed(0)} mm clear`);
@@ -323,7 +338,7 @@ describe('surrender: the weapon is laid, not thrown', () => {
 
   it('is down before the hands leave it: while it still moves, a hand is on it', () => {
     let worst = { m: 0, at: '' };
-    for (const man of MEN) {
+    for (const man of ARMED) {
       const final = rest(man);
       for (const t of keysOf('surrenderIn')) {
         const now = points(t, man);
@@ -387,7 +402,8 @@ describe('surrender: the elbows do not flip', () => {
 });
 
 describe('surrender: no pop and no slide', () => {
-  const LEGS = MEN.flatMap((m) => ['root', 'pelvis', 'hip_L', 'hip_R', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'foot_L', 'foot_R'].map((p) => `${m}_${p}`));
+  const legs = () => MEN.flatMap((m) => ['root', 'pelvis', 'hip_L', 'hip_R', 'thigh_L', 'thigh_R', 'shin_L', 'shin_R', 'foot_L', 'foot_R', 'thigh_f', 'thigh_r', 'shin_f', 'shin_r']
+    .map((p) => `${m}_${p}`).filter((n) => rig.has(n)));
   const degBetween = (a: readonly number[], b: readonly number[]): number =>
     (qangle(qmul(qconj([a[0], a[1], a[2], a[3]]), [b[0], b[1], b[2], b[3]])) * 180) / Math.PI;
 
@@ -414,7 +430,7 @@ describe('surrender: no pop and no slide', () => {
     for (const name of CLIPS) {
       for (const t of keysOf(name)) {
         const w = rig.worlds(poseAt(name, t));
-        for (const n of LEGS) {
+        for (const n of legs()) {
           // the node and a point 0.2 m off it, so a turn in place counts too
           const off: V3 = [0.2, 0, 0];
           const m = Math.max(len(sub(w(n).t, huddle(n).t)), len(sub(apply(w(n), off), apply(huddle(n), off))));
@@ -451,6 +467,61 @@ describe('surrender: no pop and no slide', () => {
   });
 });
 
+// The weapon stays on its stand and the men kneel by it. Watched red with FLARE_DROP_DEG 45 -> 20 (the arms then pass
+// through the mortar on the way up: 0.0 mm).
+if (stand) describe('surrender: nothing ends inside the stand', () => {
+  it('no man\'s knee, hand or body within 10 mm of the weapon or its stand, at any key of both clips', () => {
+    let least = { m: Infinity, at: '' };
+    const gun = onJoint(/^prop$/);
+    for (const name of CLIPS) {
+      for (const t of keysOf(name)) {
+        const pose = poseAt(name, t);
+        const standing = posed(rig, pose, gun);
+        for (const man of MEN) {
+          const m = soupDistance(posed(rig, pose, onJoint(new RegExp(`^${man}_(?!death)`))), standing, 0.05);
+          if (m < least.m) least = { m, at: `${man} in ${name} at ${t.toFixed(3)} s` };
+        }
+      }
+    }
+    console.log(`${id} surrender clear of the stand: least ${(least.m * 1000).toFixed(1)} mm (${least.at})`);
+    expect(least.m, least.at).toBeGreaterThanOrEqual(0.01);
+  }, 600_000);
+});
+
+/** A man's own look: the same moment, never the same numbers. */
+describe('surrender: no two men alike', () => {
+  it('every pair differs in the breath, the head and a forearm over the surrender keys', () => {
+    const keys = keysOf('surrender');
+    const attitudeOf = (pose: Pose, man: string, part: string) => {
+      const w = rig.worlds(pose);
+      const root = rig.node(`${man}_root`);
+      const frame = qmul(w(root).r, qconj(rig.restWorld.get(root)!.r));
+      const node = rig.node(`${man}_${part}`);
+      return qmul(qconj(frame), qmul(w(node).r, qconj(rig.restWorld.get(node)!.r)));
+    };
+    const reads = MEN.map((man) => keys.map((t) => {
+      const pose = poseAt('surrender', t);
+      return { lean: leanOf(pose, man), head: attitudeOf(pose, man, 'head'), fore: attitudeOf(pose, man, 'forearm_L') };
+    }));
+    for (let i = 0; i < MEN.length; i++) {
+      for (let j = i + 1; j < MEN.length; j++) {
+        let lean = 0, head = 0, fore = 0;
+        for (let k = 0; k < keys.length; k++) {
+          const a = reads[i][k], b = reads[j][k];
+          lean = Math.max(lean, Math.abs(a.lean - b.lean));
+          head = Math.max(head, (qangle(qmul(qconj(a.head), b.head)) * 180) / Math.PI);
+          fore = Math.max(fore, (qangle(qmul(qconj(a.fore), b.fore)) * 180) / Math.PI);
+        }
+        const who = `${MEN[i]} / ${MEN[j]}`;
+        console.log(`${id} surrender ${who}: breath ${lean.toFixed(2)}, head ${head.toFixed(2)}, forearm ${fore.toFixed(2)} deg apart`);
+        expect(lean, `${who}: breath`).toBeGreaterThanOrEqual(0.3);
+        expect(head, `${who}: head`).toBeGreaterThanOrEqual(0.8);
+        expect(fore, `${who}: forearm`).toBeGreaterThanOrEqual(0.8);
+      }
+    }
+  });
+});
+
 describe('surrender: size', () => {
   it('the two clips add 110 KiB or less to the team', async () => {
     const without = await io.readBinary(new Uint8Array(readFileSync(GLB)));
@@ -464,4 +535,4 @@ describe('surrender: size', () => {
 
 }
 
-for (const team of TEAMS) describe(team.id, () => surrenderGates(team.id, team.men, team.settledS, team.highM));
+for (const team of TEAMS) describe(team.id, () => surrenderGates(team));

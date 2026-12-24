@@ -28,7 +28,7 @@ import { MOTION_TEAMS } from './teams';
 
 export const SURRENDER_VERSION = 1;
 /** The teams that have been looked at: each is its own look (GH-2817). */
-export const SURRENDER_TEAMS: ReadonlySet<string> = new Set(['sarim_rifles', 'rpg_team']);
+export const SURRENDER_TEAMS: ReadonlySet<string> = new Set(['sarim_rifles', 'rpg_team', 'militia_cell', 'mortar_crew']);
 export const SURRENDER_CLIPS = ['surrenderIn', 'surrender'] as const;
 
 export const SURRENDER_IN_S = 1.6;
@@ -53,7 +53,24 @@ const TIMING: Readonly<Record<string, Timing>> = {
   sarim_rifles: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
   // The RPG leaves the gunner's shoulder 0.9 m up: at 1.0 m/s it needs longer, and no surge in the middle.
   rpg_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12 },
+  militia_cell: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
+  // A stand team carries nothing to lay: only `up` is read.
+  mortar_crew: { go: 0, down: 1.0, off: 1.0, up: 1.3 },
 };
+/** A man with nothing to lay starts straight up out of the huddle here, s. */
+const FREE_FROM_S = 0.15;
+/** ...his arms only from here, the chest already on its way up and away from whatever he knelt at. */
+const FREE_ARMS_FROM_S = 0.15;
+/** Half way up, his arms: the upper arm this far below level, the forearm tipped this far in (negative: out). */
+const FLARE_DROP_DEG = 45;
+const FLARE_IN_DEG = -20;
+/** Each man's own small difference, by his place in the team: where in the breath he is, and degrees added to the
+ *  head's bow and the forearms' forward tip. Fixed, not random. */
+const OWN: readonly { readonly phase: number; readonly head: number; readonly fore: number }[] = [
+  { phase: 0, head: 0, fore: 0 },
+  { phase: 1 / 3, head: 2, fore: -2 },
+  { phase: 2 / 3, head: -1.5, fore: 2 },
+];
 /** 0 to 1 over `u`: speed up over `r` of it, hold, slow down over `r`. */
 const trapezoid = (u: number, r: number): number => {
   const c = Math.min(1, Math.max(0, u));
@@ -152,15 +169,17 @@ interface Man {
   readonly spine: Node;
   readonly neck: Node;
   readonly head: Node;
-  readonly weapon: Node;
+  /** Null: nothing in his hands (a spotter, a crewman at a stand). */
+  readonly weapon: Node | null;
   readonly arms: readonly Arm[];
   readonly weaponPts: readonly Pt[];
-  readonly frontFoot: Node;
+  /** The planted (front) foot: the joint it rides and a rest point on it. */
+  readonly frontFoot: Pt | null;
 }
 
 function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: boolean): Man {
   const n = (s: string): Node => rig.node(`${prefix}_${s}`);
-  const weapon = n('weapon');
+  const weapon = rig.has(`${prefix}_weapon`) ? n('weapon') : null;
   const all = verts as RestVertex[];
   const arms = (['L', 'R'] as const).map((s): Arm => {
     const upper = n(`upperarm_${s}`);
@@ -179,8 +198,14 @@ function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: bo
     if (palm[1] > 0) palm = scale(palm, -1);
     return { upper, fore, side: S[2] > rig.restWorld.get(n('spine'))!.t[2] ? 1 : -1, hand, upperDir: norm(sub(E, S)), foreDir, palm };
   });
-  const zL = rig.restWorld.get(n('thigh_L'))!.t[2];
-  const zR = rig.restWorld.get(n('thigh_R'))!.t[2];
+  // The kneel puts the anatomical right (+Z) knee down: the other foot is planted flat.
+  let frontFoot: Pt | null = null;
+  if (weapon) {
+    const zL = rig.restWorld.get(n('thigh_L'))!.t[2];
+    const zR = rig.restWorld.get(n('thigh_R'))!.t[2];
+    const foot = n(zL > zR ? 'foot_R' : 'foot_L');
+    frontFoot = { joint: foot, p: rig.restWorld.get(foot)!.t };
+  }
   return {
     prefix,
     root: n('root'),
@@ -189,9 +214,8 @@ function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: bo
     head: n('head'),
     weapon,
     arms,
-    weaponPts: verts.filter((v) => v.joint === weapon).map((v) => ({ joint: v.joint, p: v.p })),
-    // The kneel puts the anatomical right (+Z) knee down: the other foot is planted flat.
-    frontFoot: n(zL > zR ? 'foot_R' : 'foot_L'),
+    weaponPts: weapon ? verts.filter((v) => v.joint === weapon).map((v) => ({ joint: v.joint, p: v.p })) : [],
+    frontFoot,
   };
 }
 
@@ -223,7 +247,8 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
   const pts = m.weaponPts.map((p) => p.p);
   const { c, axes } = principalAxes(pts);
   const [thin, , long] = axes;
-  const now = rig.worldOf(m.weapon, pinned);
+  const weapon = m.weapon!;
+  const now = rig.worldOf(weapon, pinned);
   // muzzle forward and to his left, the way a right-handed man lays a rifle down
   const bore = long[0] < 0 ? scale(long, -1) : long;
   const y = deg(REST_YAW_DEG);
@@ -235,11 +260,11 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
   const lieAt = (up: V3): { top: number; xf: Xf } => {
     // rest-mesh frame (bore, side) -> world (across, up).
     const r = qnorm(qmul(qbasis(across, [0, 1, 0]), qconj(qbasis(bore, up))));
-    const restW = rig.restWorld.get(m.weapon)!;
+    const restW = rig.restWorld.get(weapon)!;
     const offs = pts.map((p) => qrot(r, sub(p, c)));
     const lo = Math.min(...offs.map((o) => o[1]));
     const hi = Math.max(...offs.map((o) => o[1]));
-    const foot = rig.worldOf(m.frontFoot, pinned).t;
+    const foot = carry(rig, (n) => rig.worldOf(n, pinned), m.frontFoot!.joint, m.frontFoot!.p);
     const fwd = qrot(rootR, [1, 0, 0]);
     const right = qrot(rootR, [0, 0, 1]);
     const ahead = dot(sub(foot, rootT), fwd) + REST_AHEAD_M;
@@ -272,14 +297,14 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
 }
 
 /** The final arm: out, a little forward and below level; the forearm up, palm forward. */
-function raiseArm(rig: Rig, pose: Pose, m: Man, a: Arm): void {
+function raiseArm(rig: Rig, pose: Pose, m: Man, a: Arm, foreDeg: number, drop = UPPER_DROP_DEG, inDeg = FOREARM_IN_DEG): void {
   const c = Math.cos;
   const s = Math.sin;
-  const d = deg(UPPER_DROP_DEG);
+  const d = deg(drop);
   const f = deg(UPPER_FORWARD_DEG);
   const upper: V3 = [c(d) * s(f), -s(d), a.side * c(d) * c(f)];
-  const i = deg(FOREARM_IN_DEG);
-  const g = deg(FOREARM_FORWARD_DEG);
+  const i = deg(inDeg);
+  const g = deg(FOREARM_FORWARD_DEG + foreDeg);
   const fore = norm([s(g), c(g) * c(i), -a.side * c(g) * s(i)]);
   // the upper arm: its rest direction onto the target, by the shortest turn from the rest
   const k = cross(a.upperDir, upper);
@@ -298,19 +323,23 @@ function squareSpine(rig: Rig, pose: Pose, m: Man, lean: number): void {
 const forwardOf = (rig: Rig, m: Man, local: V3): number =>
   qrot(rig.restWorld.get(m.spine)!.r, local)[0];
 
-/** The upright body: spine at `lean`, neck with it, head bowed, arms raised. */
-function surrendered(rig: Rig, base: Pose, men: readonly Man[], lean: number): Pose {
+/** The breath's lean at `phase` of the loop, degrees. */
+const breathLean = (phase: number): number => UPRIGHT_LEAN_DEG + (BREATH_DEG / 2) * (1 - Math.cos(2 * Math.PI * phase));
+
+/** The upright body, each man his own: spine where his breath starts, neck with it, head bowed, arms raised. */
+function surrendered(rig: Rig, base: Pose, men: readonly Man[]): Pose {
   const pose: Pose = new Map(base);
-  for (const m of men) {
-    squareSpine(rig, pose, m, lean);
+  men.forEach((m, i) => {
+    const own = OWN[i % OWN.length];
+    squareSpine(rig, pose, m, breathLean(own.phase));
     pose.set(m.neck, { ...pose.get(m.neck)!, r: rig.rest.get(m.neck)!.r });
-    attitude(rig, pose, m.root, m.head, pitch(HEAD_BOW_DEG));
+    attitude(rig, pose, m.root, m.head, pitch(HEAD_BOW_DEG + own.head));
     for (const a of m.arms) {
       // the shoulder back where it sits: the huddle's reach for the weapon is over
       pose.set(a.upper, { ...pose.get(a.upper)!, t: rig.rest.get(a.upper)!.t });
-      raiseArm(rig, pose, m, a);
+      raiseArm(rig, pose, m, a, own.fore);
     }
-  }
+  });
   return pose;
 }
 
@@ -375,14 +404,19 @@ export function applySurrender(doc: Document, id: string): string[] {
   const huddleClip = root.listAnimations().find((a) => a.getName() === 'pinned');
   if (!huddleClip) throw new Error(`${id}: no pinned clip to surrender from`);
   const tracks = tracksOf(huddleClip);
-  const nodes = [...new Set([...tracks.values()].map((t) => t.node))];
   const huddle = rig.sample(tracks, 0);
   const verts = restVertices(rig);
-  const men = figurePrefixes(rig).map((p) => manOf(rig, verts, p, MOTION_TEAMS[id]?.sling ?? false));
+  // The walkers are scaled away in the huddle: they are no part of this.
+  const men = figurePrefixes(rig)
+    .filter((p) => rig.worldOf(rig.node(`${p}_root`), huddle).s > 0.5)
+    .map((p) => manOf(rig, verts, p, MOTION_TEAMS[id]?.sling ?? false));
+  const armed = men.flatMap((m, i) => (m.weapon ? [i] : []));
+  const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!)))];
 
   const carried = (pose: Pose, joint: Node, p: V3): V3 => carry(rig, (n) => rig.worldOf(n, pose), joint, p);
   // The huddle's own hold, per man: where each hand sits on the weapon and which way its elbow points.
   const holds = men.map((m) => {
+    if (!m.weapon) return null;
     const w0 = rig.worldOf(m.weapon, huddle);
     const rest = restOf(rig, huddle, m);
     // where each hand ends on the weapon as it lies: to its own side of the middle, on the edge nearest him
@@ -423,7 +457,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     const u = (t - timing.go) / (timing.down - timing.go);
     return timing.ramp === undefined ? smoothstep(u) : trapezoid(u, timing.ramp);
   };
-  const weaponAt = (i: number, t: number): Xf => blend(holds[i].w0, holds[i].rest, weaponShare(t));
+  const weaponAt = (i: number, t: number): Xf => blend(holds[i]!.w0, holds[i]!.rest, weaponShare(t));
 
   const gaps: number[] = [0];
   /** The pose at `t` of the laying phase: the huddle, folding, the weapon going
@@ -432,6 +466,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     const p: Pose = new Map(huddle);
     men.forEach((m, i) => {
       const h = holds[i];
+      if (!h || !m.weapon) return;
       const fold = smoothstep(t / (timing.down - 0.1));
       const bent: Pose = new Map(huddle);
       squareSpine(rig, bent, m, LAY_LEAN_DEG);
@@ -448,7 +483,6 @@ export function applySurrender(doc: Document, id: string): string[] {
       }
       const u = weaponShare(t);
       const w = weaponAt(i, t);
-      p.set(m.weapon, rig.localFor(m.weapon, w, p));
       m.arms.forEach((a, j) => {
         const grip = apply(w, add(h.arms[j].grip, scale(sub(h.arms[j].lay, h.arms[j].grip), u)));
         // the fingers reach past the grip point: where they would go into the ground, the wrist comes up by as much
@@ -463,20 +497,36 @@ export function applySurrender(doc: Document, id: string): string[] {
         }
         gaps.push(gap);
       });
+      p.set(m.weapon, rig.localFor(m.weapon, w, p));
     });
     return p;
   };
 
-  const released = laying(timing.off);
-  const up = surrendered(rig, released, men, UPRIGHT_LEAN_DEG);
-  const after = (t: number): Pose => {
-    const p: Pose = new Map(released);
-    const body = smoothstep((t - timing.off) / (timing.up - timing.off));
-    const arms = smoothstep((t - timing.off) / (timing.up - timing.off));
+  const released = armed.length ? laying(timing.off) : new Map(huddle);
+  const up = surrendered(rig, released, men);
+  const flared: Pose = new Map(up);
+  for (const m of men) for (const a of m.arms) raiseArm(rig, flared, m, a, 0, FLARE_DROP_DEG, FLARE_IN_DEG);
+  /** The pose at `t`: an armed man lays his weapon and then rises; a man with nothing rises at once. */
+  const poseAt = (t: number): Pose => {
+    if (t <= 0) return new Map(huddle);
+    const p: Pose = armed.length && t < timing.off ? laying(t) : new Map(released);
     men.forEach((m, i) => {
-      for (const n of [m.spine, m.neck, m.head]) p.set(n, blend(released.get(n)!, up.get(n)!, body));
-      for (const a of m.arms) for (const n of [a.upper, a.fore]) p.set(n, blend(released.get(n)!, up.get(n)!, arms));
-      p.set(m.weapon, rig.localFor(m.weapon, weaponAt(i, t), p));
+      const from = m.weapon ? timing.off : FREE_FROM_S;
+      const u = smoothstep((t - from) / (timing.up - from));
+      if (u > 0) for (const n of [m.spine, m.neck, m.head]) p.set(n, blend(released.get(n)!, up.get(n)!, u));
+      const fromArms = m.weapon ? timing.off : FREE_ARMS_FROM_S;
+      const v = smoothstep((t - fromArms) / (timing.up - fromArms));
+      if (v > 0) {
+        for (const a of m.arms) {
+          for (const n of [a.upper, a.fore]) {
+            if (m.weapon) p.set(n, blend(released.get(n)!, up.get(n)!, v));
+            // out by his own sides on the way up, round the stand rather than through it
+            else if (v < 0.5) p.set(n, blend(released.get(n)!, flared.get(n)!, 2 * v));
+            else p.set(n, blend(flared.get(n)!, up.get(n)!, 2 * v - 1));
+          }
+        }
+      }
+      if (m.weapon && t >= timing.off) p.set(m.weapon, rig.localFor(m.weapon, weaponAt(i, t), p));
     });
     return p;
   };
@@ -486,21 +536,21 @@ export function applySurrender(doc: Document, id: string): string[] {
     return Array.from({ length: n + 1 }, (_, i) => (i / n) * dur);
   };
   const inTimes = grid(SURRENDER_IN_S, SURRENDER_IN_FPS);
-  const inPoses = inTimes.map((t) => (t <= 0 ? new Map(huddle) : t < timing.off ? laying(t) : after(t)));
+  const inPoses = inTimes.map(poseAt);
   writeClipShared(doc, 'surrenderIn', nodes, inTimes, inPoses);
 
   const loopTimes = grid(SURRENDER_LOOP_S, SURRENDER_LOOP_FPS);
   const loopPoses = loopTimes.map((t, i) => {
     // the last key IS the first: a loop with no seam
     const phase = i === loopTimes.length - 1 ? 0 : t / SURRENDER_LOOP_S;
-    const lean = UPRIGHT_LEAN_DEG + (BREATH_DEG / 2) * (1 - Math.cos(2 * Math.PI * phase));
     // the arms ride the chest, so the hands keep their place beside the head
     const p: Pose = new Map(inPoses[inPoses.length - 1]);
-    for (const m of men) {
+    men.forEach((m, j) => {
+      const own = OWN[j % OWN.length];
       const lateral = qrot(frameOf(rig, p, m.root), [0, 0, 1]);
-      rotateWorld(rig, p, m.spine, qaxis(lateral, -deg(lean - UPRIGHT_LEAN_DEG)));
-    }
-    men.forEach((m, j) => p.set(m.weapon, rig.localFor(m.weapon, holds[j].rest, p)));
+      rotateWorld(rig, p, m.spine, qaxis(lateral, -deg(breathLean(phase + own.phase) - breathLean(own.phase))));
+    });
+    for (const j of armed) p.set(men[j].weapon!, rig.localFor(men[j].weapon!, holds[j]!.rest, p));
     return p;
   });
   writeClipShared(doc, 'surrender', nodes, loopTimes, loopPoses);
@@ -510,7 +560,7 @@ export function applySurrender(doc: Document, id: string): string[] {
   const end = inPoses[inPoses.length - 1];
   return [
     `surrender: ${men.map((m) => m.prefix).join(', ')}; lean ${men.map((m) => spineLeanDeg(rig, huddle, m.prefix).toFixed(1)).join('/')} -> ${LAY_LEAN_DEG} -> ${men.map((m) => spineLeanDeg(rig, end, m.prefix).toFixed(1)).join('/')} deg`,
-    `surrender: worst hand-to-grip gap while laying ${Math.max(...gaps).toFixed(3)} m; weapon rest lowest ${Math.min(...men.map((m) => lowestY(rig, end, m.weaponPts))).toFixed(4)} m`,
+    `surrender: worst hand-to-grip gap while laying ${Math.max(...gaps).toFixed(3)} m; weapon rest lowest ${Math.min(Infinity, ...armed.map((i) => lowestY(rig, end, men[i].weaponPts))).toFixed(4)} m`,
   ];
 }
 
