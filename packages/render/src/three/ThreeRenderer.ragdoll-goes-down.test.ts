@@ -5,7 +5,7 @@
  *
  * What held him up before (24 Dec, 23 rigs): his pose was thrown away at the kill, so a kneeling man stood up 0.35 m and a pinned
  * one 0.56 m; the physics took over 0.2 s late, from a standing pose; and a bullet's push had a lift that ate gravity's first 0.1 s.
- * The muscle tone was not it: without it he fell slower.
+ * The muscle tone was not it.
  *
  * The bounds are a body's own: dropped, a head is 4.9 cm down after 0.1 s and 44 cm after 0.3 s. No fall is faster than that.
  */
@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { BRACE_KNEELING, Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
+import { BRACE_KNEELING, MED_CARRYING, Sim, fx, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { ThreeRenderer } from './ThreeRenderer';
@@ -79,7 +79,11 @@ const TEAMS = [
   'inf_squad', 'manpad_team', 'militia_cell', 'mortar_crew', 'mortar_team', 'officer_engineer', 'officer_fires', 'officer_infantry',
   'recoilless_team', 'recon_zikit', 'rpg_team', 'sarim_rifles', 'sniper_team', 'yahalom_squad',
 ];
-const KINDS = ['standing', 'walking', 'kneeling', 'pinned'] as const;
+/**
+ * The last five are what the screen adds after a clip (`applyFigureAdditives`, a fade): leaning under fire just short of the pin,
+ * firing, killed the tick after the pin lifts, and the medics with a man on their litter.
+ */
+const KINDS = ['standing', 'walking', 'kneeling', 'pinned', 'under fire', 'kneeling under fire', 'firing', 'unpinned', 'carrying'] as const;
 type Kind = (typeof KINDS)[number];
 const KILL_TICK = 24;
 const FRAMES = 3;
@@ -106,7 +110,7 @@ function heads(root: THREE.Object3D): number[] {
 /** One death, drawn: each man's head in the frame before the kill, then in every frame of the 0.6 s after it. */
 async function fall(t: MeshUnitTemplate, kind: Kind, bearing: number): Promise<{ before: number[]; after: { ms: number; h: number[] }[]; ragdoll: boolean }> {
   const sim = new Sim({ seed: 7, width: 20, height: 20, capacity: 4 });
-  const ti = sim.addUnitType(SQUAD);
+  const ti = sim.addUnitType(kind === 'carrying' ? { ...SQUAD, rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 } } : SQUAD);
   const victim = sim.spawn(ti, 0, fx.from(10.5), fx.from(10.5));
   const killer = sim.spawn(ti, 1, fx.from(10.5 + 4 * Math.cos(bearing)), fx.from(10.5 + 4 * Math.sin(bearing)));
   const r = new ThreeRenderer(sim, makeOpts(QUALITY_PRESETS.high));
@@ -127,10 +131,15 @@ async function fall(t: MeshUnitTemplate, kind: Kind, bearing: number): Promise<{
   let before: number[] = [];
   const after: { ms: number; h: number[] }[] = [];
   for (let k = 0; k < KILL_TICK + 12; k++) {
-    if (k <= KILL_TICK && kind === 'kneeling') st.brace[victim] = BRACE_KNEELING;
-    if (k <= KILL_TICK && kind === 'pinned') {
-      st.pinned[victim] = 1;
-      st.suppression[victim] = fx.from(1);
+    if (k <= KILL_TICK) {
+      if (kind === 'kneeling' || kind === 'kneeling under fire') st.brace[victim] = BRACE_KNEELING;
+      if (kind === 'under fire' || kind === 'kneeling under fire') st.suppression[victim] = fx.from(0.68);
+      if (kind === 'pinned' || kind === 'unpinned') {
+        const pinned = kind === 'pinned' || k < KILL_TICK - 1;
+        st.pinned[victim] = pinned ? 1 : 0;
+        st.suppression[victim] = fx.from(pinned ? 1 : 0);
+      }
+      if (kind === 'carrying') st.medState[victim] = MED_CARRYING;
     }
     if (k === KILL_TICK) {
       root = p.meshUnitEntities.get(victim)!.root;
@@ -139,7 +148,10 @@ async function fall(t: MeshUnitTemplate, kind: Kind, bearing: number): Promise<{
       sim.debugKill(victim);
     }
     // The two never shoot: the killer is there for the side the push comes from.
-    const events = sim.tick().filter((e) => e.kind !== 'fire').map((e) => (e.kind === 'destroyed' ? { ...e, by: killer } : e));
+    const events: SimEvent[] = sim.tick().filter((e) => e.kind !== 'fire').map((e) => (e.kind === 'destroyed' ? { ...e, by: killer } : e));
+    if (kind === 'firing' && k >= KILL_TICK - 12 && k < KILL_TICK) {
+      events.push({ kind: 'fire', tick: sim.tickCount, shooter: victim, target: killer, weaponId: 'rifles', pHit: 0, roll: 0, willHit: false, breakdown: { accuracy: 0, rangeFalloff: 0, coverMod: 0, motionMod: 0, stanceMod: 0, suppressionMod: 0 } });
+    }
     r.snapshot();
     r.onEvents(events as SimEvent[]);
     for (let j = 1; j <= FRAMES; j++) {
@@ -158,8 +170,9 @@ beforeAll(async () => {
   await loadRapier();
 }, 60_000);
 
-/** A frame's rounding, not a rise: the worst read over 792 men is 3 mm (24 Dec); a stood-up kneeling man was 350. */
-const RISE_M = 0.01;
+/** Not a rise anyone sees: the worst read is 10 mm for two frames, a medic killed in the middle of his recoil (24 Dec), and 3 mm for
+ *  a man who was not firing. A kneeling man who stood up was 350, a man leaning under fire 46. A blast's push does lift; none is here. */
+const RISE_M = 0.015;
 /** Lower than he was killed, by at least this: 0.1 s and 0.3 s after the kill. Worst read: 24 mm and 130 mm (a crew already low). */
 const DOWN_100_M = 0.018;
 const DOWN_300_M = 0.1;
@@ -173,7 +186,8 @@ describe('a killed man goes down at once (GH-3132)', () => {
     for (const kind of KINDS) {
       // A Sniper Team lies down in everything but its walk, and a man already down is no ragdoll.
       if (team === 'sniper_team' && kind !== 'walking') continue;
-      for (const bearing of [0.3, 0.3 + Math.PI]) {
+      if (kind === 'carrying' && team !== 'inf_medic_squad') continue;
+      for (const bearing of KINDS.indexOf(kind) < 4 ? [0.3, 0.3 + Math.PI] : [0.3]) {
         const { before, after, ragdoll } = await fall(t, kind, bearing);
         expect(ragdoll, `${kind}: a ragdoll took him`).toBe(true);
         expect(before.length, `${kind}: men drawn`).toBeGreaterThan(0);

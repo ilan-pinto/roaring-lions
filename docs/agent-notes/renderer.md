@@ -652,7 +652,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **One world per incident** (an entity's figures, killed on one tick): measured, a shared world's bits move when
   unrelated bodies are added. Bodies start at the identity rotation with their capsules rotated inside them, so a
   joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, hinge +-1.4 rad, a muscle tone toward it that
-  fades over 0.6 s).
+  fades over 0.6 s, and then locks the joints: see GH-3132 below).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
   hip) ride their parent. Capsules from the body's own
@@ -685,16 +685,22 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   the entity is then a `MeshWreck` (fog-revealed as usual).
 - **A killed man goes down at once (GH-3132).** Three things held him up for 0.3 to 0.4 s, measured on 23 rigs: the death threw his
   pose away, so a kneeling man stood up 0.35 m and a pinned one 0.56 m; the physics came 0.2 s late, from a standing pose; and a
-  bullet's push had 0.4 m/s of lift. **The muscle tone (`TONE_STEPS`) was NOT it**: with none he falls slower, because it is what
-  folds him. Now: no wait, his own pose, no lift, his knees giving at 4 rad/s (`kneesGive`), and the whole man tipping away at 0.73 rad/s about the
-  point under his HEAD (`tipOver`: about his feet, a head leaning at the killer went up; with no tip at all he sat down and stayed
-  propped, 1 death in 90). A straight
-  braced leg is a post: without the knees a Grenadier was 1 cm down after 0.1 s. A loop on the spot is read at its LOWEST moment
-  (`lowestMs`: data, and never above what was drawn), a stride where it was. `ThreeRenderer.ragdoll-goes-down.test.ts` holds every
-  rig to it, frame by frame. **What still stands up first:** `low`, and any death past the cap, on any team with a `fall` clip (its
-  first frame is a standing man).
+  bullet's push had 0.4 m/s of lift. **The muscle tone (`TONE_STEPS`) was NOT it**: with the motors
+  really absent he falls the same, to 3 cm. (Do not test that by writing stiffness 0 and damping 0: a Rapier acceleration motor so set
+  is a brake that locks the joint. `applyTone` writes exactly that at step 36, so a man stiffens 0.6 s into his fall. Known, not fixed.)
+  - **Now:** no wait, his own pose, no lift, straight knees giving at 4 rad/s (`kneesGive`; a straight braced leg is a post: without it a
+    Grenadier was 1 cm down after 0.1 s; a bent knee and a man a blast lifts get none), and the whole man tipping away at 0.73 rad/s
+    about the point under his NECK (`tipOver`). About his feet, a head leaning at the killer went up; with no tip, 43 men of 1,584
+    stayed sitting up, against 9 (and 9 before GH-3132). The locked joints are most of why: once they are loose, ask again whether the tip is needed.
+  - **The pose:** a loop on the spot is read at its LOWEST moment (`lowestMs`: data, read on a whole team of its own), a stride where it
+    was. A man the screen had LOWER than that starts as he was drawn (`startPose`): the suppression's lean, a recoil and a fade are
+    added after the clip, and without them a man under fire rose 4 cm and one just unpinned 35 cm. That start is the frames', so those
+    corpses differ by frame rate; a man standing at ease does not.
+  - **The gate:** `ThreeRenderer.ragdoll-goes-down.test.ts`, every rig, nine ways of dying, frame by frame, by a bullet.
+  - **What still stands up first:** `low`, and any death past the cap, on any team with a `fall` clip (its first frame is a standing man).
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
-  clip only places in the hands. Without one they stayed in the air where the men had stood.
+  clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
+  root: a childless root bone clear of the ground falls, one that stands on it (a mortar's tube) stays.
 - **`stopAllAction()` RESTORES the bones (GH-2960).** three.js puts every bone back to what it held before the action played,
   so `sampleClipPose` reads the sampled pose first and puts it back after the stop. Until 22 Dec 2026 it did not: every ragdoll
   started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:

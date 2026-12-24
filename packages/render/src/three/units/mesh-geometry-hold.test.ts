@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { attributeBytes, isReleased } from '../array-release';
 import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from '../fake-gl';
 import { loadRapier, type Rapier } from '../physics/rapier';
-import { buildFigures, type HeldClip } from '../physics/ragdoll-rig';
+import { buildFigures, captureScreenPose, sampleClipPose, type HeldPose } from '../physics/ragdoll-rig';
 import type { RagdollFigureSpec } from '../physics/ragdoll-world';
 import { holdMeshTemplateOnGpu, isHeldGeometry, rebuildHeldOnContextRestore } from './mesh-geometry-hold';
 import { parseGlbHeadless } from './headless-gltf';
@@ -75,9 +75,12 @@ const steady = <T>(v: T): T =>
 const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null })));
 
 /** The pose the literals below were taken in (GH-2960's start: 0.2 s into the fall, else the clip he stands in), whatever a death starts in today. */
-function inTheOldPose(e: MeshUnitEntity): HeldClip[] {
+function inTheOldPose(e: MeshUnitEntity, t: MeshUnitTemplate): HeldPose {
   const action = e.actions.get('fall') ?? e.actions.get(e.typeId === 'sniper_team' ? 'move' : 'idle')!;
-  return [{ action, atMs: 200 }];
+  const clips = [{ action, atMs: 200 }];
+  // And drawn so: a man is never started higher than he was drawn.
+  sampleClipPose(e, t, clips, 0, AT);
+  return { clips, screen: captureScreenPose(e.root) };
 }
 
 let R: Rapier;
@@ -212,8 +215,8 @@ describe('a ragdoll still fits its capsules', () => {
       for (const m of meshesOf(held.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown).toBeNull();
       const e1 = instantiateMeshUnit(held, team);
       const e2 = instantiateMeshUnit(plain, team);
-      const f1 = buildFigures(e1, held, AT, SEED, inTheOldPose(e1)).figures;
-      const f2 = buildFigures(e2, plain, AT, SEED, inTheOldPose(e2)).figures;
+      const f1 = buildFigures(e1, held, AT, SEED, inTheOldPose(e1, held)).figures;
+      const f2 = buildFigures(e2, plain, AT, SEED, inTheOldPose(e2, plain)).figures;
       expect(f1.length).toBeGreaterThan(0);
       expect(JSON.stringify(f1)).toBe(JSON.stringify(f2));
       // And it is a real fit, not two copies of the default: the squad's bodies differ from one another.
@@ -240,7 +243,7 @@ describe('a ragdoll still fits its capsules', () => {
     holdMeshTemplateOnGpu(held);
     drawOnce(renderer(), instantiateMeshUnit(held, 'inf_squad').root);
     const e = instantiateMeshUnit(held, 'inf_squad');
-    const bodies = buildFigures(e, held, AT, SEED, inTheOldPose(e)).figures[0].bodies;
+    const bodies = buildFigures(e, held, AT, SEED, inTheOldPose(e, held)).figures[0].bodies;
     expect(steady(bodies.map((b) => [b.capsule.radius, b.capsule.halfHeight]))).toEqual(steady(radiusHalfHeight));
   }, 60_000);
 });
@@ -306,7 +309,7 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
     drawOnce(renderer(), instantiateMeshUnit(held, team).root);
     for (const m of meshesOf(held.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown).toBeNull();
     const e = instantiateMeshUnit(held, team);
-    const figures = buildFigures(e, held, AT, SEED, inTheOldPose(e)).figures;
+    const figures = buildFigures(e, held, AT, SEED, inTheOldPose(e, held)).figures;
     const want = PINNED[team];
     expect(figures).toHaveLength(want.figures);
     expect(figures[0].bodies).toHaveLength(want.bodies);

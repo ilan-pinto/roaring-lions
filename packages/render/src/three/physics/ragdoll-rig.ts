@@ -22,7 +22,8 @@
  *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball.
  *
  * The starting pose is DATA, not the screen (design section 2, rule 3): the clips he was drawn in at the kill (`heldClips`) sampled
- * on a reset skeleton at the sim's own position and facing. He starts with the push, tipping over (`tipOver`) and with his knees
+ * on a reset skeleton at the sim's own position and facing. One exception, a man the screen drew LOWER than his clip has him (leaning
+ * under fire, firing, half up from the huddle): he starts as he was drawn, or he would stand up to fall. He starts with the push, tipping over (`tipOver`) and with his knees
  * giving (`kneesGive`, GH-3132). The screen crossfades into it over `BLEND_MS` (display only; physics never reads it).
  */
 import * as THREE from 'three';
@@ -31,7 +32,7 @@ import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { liveFigureRoots } from '../units/mesh-death';
 import { reassertHiddenFigures } from '../units/squad-rig';
 import { isLocomotionClip } from '../units/mesh-anim';
-import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
+import { instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { tileHash } from '../../tile-hash';
 import { POSE_STRIDE, type RagdollBodySpec, type RagdollCapsule, type RagdollFigureSpec, type V3 } from './ragdoll-world';
@@ -48,13 +49,18 @@ export const PUSH_UP_M_S = 0;
 export const PUSH_JITTER = 0.3;
 /**
  * GH-3132: his knees give. The start spin of a thigh about the hip, its knee going forward, and of the shin back under it, rad/s
- * (230 degrees a second; a walking man's knee does about 260). Dropped straight on his feet a man is a post: the braced leg held him 1 cm down after 0.1 s.
+ * (the knee itself bends at twice this). It is what a leg of two halves of length L folds at when it stops carrying him, falling
+ * free: sqrt(g / 2L), 3.9 for a 0.33 m thigh. A straight leg is a post: the braced one held him 1 cm down after 0.1 s.
  */
 export const KNEE_GIVE_RAD_S = 4;
+/** A knee bent less than the first (radians) gives in full, one bent more than the second not at all: it holds nobody up, and a
+ *  kneeling man's foot was thrown off the ground by it. Between them, in proportion. */
+const KNEE_STRAIGHT_RAD = (20 * Math.PI) / 180;
+const KNEE_FOLDED_RAD = (45 * Math.PI) / 180;
 /**
  * GH-3132: and he tips over, away from the killer, at the rate a man falling freely from his feet has 0.2 s into the drawn topple,
  * 0.73 rad/s. Dropped with no turn at all he sat down on his folded legs and stayed propped there (an officer's men above all: their
- * legs have no knees), 1 death in 90; so turned, 1 in 420. About the point under his HEAD, so it starts neither up nor down.
+ * legs have no knees): 43 men of 1,584 at rest with the trunk over 45 degrees up; so turned, 9. About the point under his neck, so his head starts neither up nor down.
  */
 export const TIP_RAD_S = Math.sqrt(((3 * 9.81) / 1.75) * (1 - Math.cos((Math.PI / 2) * (0.2 / 0.5) ** 2)));
 const CAPSULE_FILL = 0.85;
@@ -222,6 +228,26 @@ function looseLeaves(figureRoot: THREE.Bone, sources: Map<THREE.Bone, BoneShapeS
   });
 }
 
+/** A thing no man is on (a childless bone at the unit's root) hangs in the air when all of it is this far over the ground, metres. */
+const AIRBORNE_M = 0.3;
+
+/**
+ * What the team holds up between them: the medics' litter, which hangs from the unit's root and from no man's (GH-3132). A mortar's
+ * tube and a spoil heap are the same kind of bone, and stand on the ground: they stay.
+ */
+function heldBetween(sources: Map<THREE.Bone, BoneShapeSource[]>, floor: number): { bone: THREE.Bone; capsule: LocalCapsule }[] {
+  const out: { bone: THREE.Bone; capsule: LocalCapsule }[] = [];
+  for (const [bone, shapes] of sources) {
+    if ((bone.parent as THREE.Bone | null)?.isBone || boneChildren(bone).length > 0 || !drawn(bone)) continue;
+    const box = new THREE.Box3();
+    for (const s of shapes) if (s.own) box.union(s.own);
+    if (box.isEmpty() || (box.applyMatrix4(bone.matrixWorld).min.y - floor) * METRES_PER_TILE < AIRBORNE_M) continue;
+    const capsule = rodCapsule(bone, sources, 0);
+    if (capsule) out.push({ bone, capsule });
+  }
+  return out;
+}
+
 /** The capsule fitted to `link`'s shape vertices but `limbs`', in its bone's bind-local frame (GLB metres). */
 function localCapsule(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>, limbs: readonly THREE.Bone[]): LocalCapsule {
   const mine = sources.get(link.bone) ?? [];
@@ -335,33 +361,105 @@ export function heldClips(entity: MeshUnitEntity): HeldClip[] {
 
 const LOOP_SAMPLES = 32;
 const lowestOf = new WeakMap<THREE.AnimationClip, number>();
+const probes = new WeakMap<MeshUnitTemplate, MeshUnitEntity>();
 
 /**
- * The moment of a loop its men are lowest in, ms (the bottom of a breath): from there nobody is ever put higher than he was drawn,
- * wherever in the loop he was. Read once a clip. Leaves the entity posed.
+ * The moment of a loop its men are lowest in, ms (the bottom of a breath): from there a man starts no higher than he was drawn,
+ * wherever in the loop he was. Read once a clip, on a whole team of its own and never on the men who are dying: with some of them
+ * gone the answer would be another, and every later death would start by which squad died first.
  */
-function lowestMs(entity: MeshUnitEntity, template: MeshUnitTemplate, action: THREE.AnimationAction, at: { x: number; y: number; z: number; yaw: number }): number {
-  const clip = action.getClip();
+function lowestMs(template: MeshUnitTemplate, typeId: string, clip: THREE.AnimationClip): number {
   let best = lowestOf.get(clip);
   if (best !== undefined) return best;
-  let low = Infinity;
+  let team = probes.get(template);
+  if (!team) probes.set(template, (team = instantiateMeshUnit(template, typeId)));
+  const players = [team, ...(team.squad?.figures ?? []).map((f) => f.player)];
+  const action = players.flatMap((p) => (p ? [...p.actions.values()] : [])).find((a) => a.getClip() === clip);
   best = 0;
-  for (let k = 0; k < LOOP_SAMPLES; k++) {
-    const atMs = (clip.duration * 1000 * k) / LOOP_SAMPLES;
-    sampleClipPose(entity, template, [{ action, atMs }], 0, at);
-    let stands = 0;
-    for (const root of drawnFigureRoots(entity.root)) {
-      let top = -Infinity;
-      root.traverse((b) => (top = Math.max(top, b.matrixWorld.elements[13])));
-      stands += top;
+  if (action) {
+    // The rest pose, then the one clip run through it: nothing is read but the heads (a whole pose a sample was 10 ms and more).
+    sampleClipPose(team, template, [], 0, { x: 0, y: 0, z: 0, yaw: 0 });
+    const heads = drawnFigureRoots(team.root).flatMap((r) => figureLinks(r)[necks(template).get(r.name) ?? 0]?.bone ?? []);
+    action.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();
+    let low = Infinity;
+    for (let k = 0; k < LOOP_SAMPLES; k++) {
+      action.time = (clip.duration * k) / LOOP_SAMPLES;
+      team.mixer.update(0);
+      let stands = 0;
+      for (const neck of heads) {
+        neck.updateWorldMatrix(true, true);
+        stands += top(neck);
+      }
+      if (stands < low - 1e-9) {
+        low = stands;
+        best = action.time * 1000;
+      }
     }
-    if (stands < low - 1e-9) {
-      low = stands;
-      best = atMs;
-    }
+    team.mixer.stopAllAction();
   }
   lowestOf.set(clip, best);
   return best;
+}
+
+const necksOf = new WeakMap<MeshUnitTemplate, ReadonlyMap<string, number>>();
+/**
+ * Which of `figureLinks` is each figure's neck, by its root's name: of the bodies his chest carries, the one on his midline (the
+ * arms hang to the sides, and some rigs' shoulders are the higher joints). Read on the man at rest.
+ */
+function necks(template: MeshUnitTemplate): ReadonlyMap<string, number> {
+  let out = necksOf.get(template);
+  if (!out) {
+    template.root.updateMatrixWorld(true);
+    out = new Map(liveFigureRoots(template.root).map((root) => {
+      const links = figureLinks(root);
+      const off = links.map((l) => {
+        const chest = links[l.parent];
+        if (l.hinge || chest === undefined || chest.parent !== 0) return Infinity;
+        const [a, b] = [l.bone.matrixWorld.elements, chest.bone.matrixWorld.elements];
+        return Math.hypot(a[12] - b[12], a[14] - b[14]);
+      });
+      return [root.name, Math.max(0, off.indexOf(Math.min(...off)))];
+    }));
+    necksOf.set(template, out);
+  }
+  return out;
+}
+
+/** The highest of `bone` and what rides it, world units. */
+function top(bone: THREE.Object3D): number {
+  let high = -Infinity;
+  bone.traverse((o) => (high = Math.max(high, o.matrixWorld.elements[13])));
+  return high;
+}
+
+/** A start pose this much higher than the drawn one (world units, 2 mm) is a man standing up. */
+const HIGHER = 0.002 / METRES_PER_TILE;
+
+/**
+ * Poses `entity` as its men start to fall: `held.clips`, and as drawn (`held.screen`) for each man his clip alone would raise. The
+ * suppression's lean, a shot's recoil and a fade between two clips are the frames', added after the clip (up to 40 degrees of lean).
+ */
+function startPose(entity: MeshUnitEntity, template: MeshUnitTemplate, held: HeldPose, at: { x: number; y: number; z: number; yaw: number }): void {
+  const { screen } = held;
+  screen.bones.forEach((b, i) => putBone(b, screen, i));
+  entity.root.position.set(at.x, at.y, at.z);
+  entity.root.rotation.y = at.yaw;
+  // How high a figure holds his head: his neck, and what rides it.
+  const head = (r: THREE.Bone): number => {
+    const neck = figureLinks(r)[necks(template).get(r.name) ?? 0];
+    return neck ? top(neck.bone) : -Infinity;
+  };
+  const drawnAt = new Map(drawnFigureRoots(entity.root).map((r) => [r, head(r)]));
+  sampleClipPose(entity, template, held.clips.map(({ action, atMs }) => ({ action, atMs: atMs ?? lowestMs(template, entity.typeId, action.getClip()) })), 0, at);
+  const index = new Map(screen.bones.map((b, i) => [b, i]));
+  for (const root of drawnFigureRoots(entity.root)) {
+    if (!(head(root) > (drawnAt.get(root) ?? Infinity) + HIGHER)) continue;
+    root.traverse((o) => {
+      const i = index.get(o as THREE.Bone);
+      if (i !== undefined) putBone(o as THREE.Bone, screen, i);
+    });
+  }
+  entity.root.updateMatrixWorld(true);
 }
 
 /**
@@ -452,32 +550,49 @@ function worldOf(b: THREE.Object3D): { p: THREE.Vector3; q: THREE.Quaternion; s:
 
 const v3 = (v: THREE.Vector3, k = 1): V3 => [v.x * k, v.y * k, v.z * k];
 
+/** A body's centre of mass, metres: its capsules' (Rapier weighs each by its volume), whose speed a body's `linvel` is. */
+function massCentre(b: RagdollBodySpec): THREE.Vector3 {
+  const c = new THREE.Vector3();
+  let all = 0;
+  for (const k of [b.capsule, ...(b.extra ?? [])]) {
+    const volume = Math.PI * k.radius ** 2 * (2 * k.halfHeight + (4 / 3) * k.radius);
+    c.addScaledVector(new THREE.Vector3(...k.centre), volume);
+    all += volume;
+  }
+  return c.divideScalar(all);
+}
+
 /**
- * Starts each leg folding (`KNEE_GIVE_RAD_S`) about `right`, his right-hand side: the hip and the foot keep the speed they had,
- * so nothing starts down faster than gravity takes it. A leg drawn as one body has no knee to give (the officers').
+ * Starts each straight leg folding (`KNEE_GIVE_RAD_S`) about `right`, his right-hand side: the hip keeps the speed it had, and so
+ * nearly does the foot. A leg drawn as one body has no knee to give (the officers').
  */
 function kneesGive(links: readonly RagdollLink[], bodies: RagdollBodySpec[], right: THREE.Vector3): void {
-  links.forEach((shin, s) => {
-    const t = shin.parent;
-    if (!shin.hinge || links[t].parent !== 0) return;
-    const spin = right.clone().multiplyScalar(KNEE_GIVE_RAD_S);
+  links.forEach((link, s) => {
+    const t = link.parent;
+    if (!link.hinge || links[t].parent !== 0) return;
+    const [thigh, shin] = [bodies[t], bodies[s]];
+    const hip = new THREE.Vector3(...thigh.at);
+    const knee = new THREE.Vector3(...shin.at);
+    const [mid, low] = [massCentre(thigh), massCentre(shin)];
+    const bend = knee.clone().sub(hip).angleTo(low.clone().sub(knee));
+    const rate = KNEE_GIVE_RAD_S * Math.min(1, Math.max(0, (KNEE_FOLDED_RAD - bend) / (KNEE_FOLDED_RAD - KNEE_STRAIGHT_RAD)));
+    if (rate === 0) return;
+    const spin = right.clone().multiplyScalar(rate);
     const back = spin.clone().negate();
-    // A body's speed is its centre's. The hip keeps the push; the knee has what the thigh's turn gives it, the shin hangs from it.
-    const about = (w: THREE.Vector3, from: V3, to: V3): THREE.Vector3 => w.clone().cross(new THREE.Vector3(...to).sub(new THREE.Vector3(...from)));
-    const hip = new THREE.Vector3(...bodies[t].linvel);
-    const knee = about(spin, bodies[t].at, bodies[s].at).add(hip);
-    bodies[t] = { ...bodies[t], angvel: v3(spin), linvel: v3(about(spin, bodies[t].at, bodies[t].capsule.centre).add(hip)) };
-    bodies[s] = { ...bodies[s], angvel: v3(back), linvel: v3(about(back, bodies[s].at, bodies[s].capsule.centre).add(knee)) };
+    const base = new THREE.Vector3(...thigh.linvel);
+    // The knee has what the thigh's turn gives it, and the shin hangs from it.
+    const kneeSpeed = spin.clone().cross(knee.clone().sub(hip)).add(base);
+    bodies[t] = { ...thigh, angvel: v3(spin), linvel: v3(spin.clone().cross(mid.sub(hip)).add(base)) };
+    bodies[s] = { ...shin, angvel: v3(back), linvel: v3(back.clone().cross(low.sub(knee)).add(kneeSpeed)) };
   });
 }
 
-/** The whole man turning away from the killer (`TIP_RAD_S`) about the point of the ground, `floor` metres, under his neck. */
-function tipOver(links: readonly RagdollLink[], bodies: RagdollBodySpec[], push: THREE.Vector3, floor: number): void {
-  const neck = bodies[links.findIndex((l) => l.bone.name.endsWith('_neck'))] ?? bodies[0];
+/** The whole man turning away from the killer (`TIP_RAD_S`) about the point of the ground, `floor` metres, under his `neck`. */
+function tipOver(bodies: RagdollBodySpec[], neck: RagdollBodySpec, push: THREE.Vector3, floor: number): void {
   const under = new THREE.Vector3(neck.at[0], floor, neck.at[2]);
   const spin = new THREE.Vector3(push.z, 0, -push.x).normalize().multiplyScalar(TIP_RAD_S);
   bodies.forEach((b, i) => {
-    const turn = spin.clone().cross(new THREE.Vector3(...b.capsule.centre).sub(under));
+    const turn = spin.clone().cross(massCentre(b).sub(under));
     bodies[i] = { ...b, angvel: v3(spin.clone().add(new THREE.Vector3(...b.angvel))), linvel: v3(turn.add(new THREE.Vector3(...b.linvel))) };
   });
 }
@@ -489,18 +604,23 @@ function tipOver(links: readonly RagdollLink[], bodies: RagdollBodySpec[], push:
  */
 export function buildFigures(
   entity: MeshUnitEntity, template: MeshUnitTemplate,
-  at: { x: number; y: number; z: number; yaw: number }, seed: RagdollSeed, held: readonly HeldClip[] = heldClips(entity)
+  at: { x: number; y: number; z: number; yaw: number }, seed: RagdollSeed, held: HeldPose = holdPose(entity)
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
   const sources = shapeSources(entity.root);
-  sampleClipPose(entity, template, held.map((h) => ({ action: h.action, atMs: h.atMs ?? lowestMs(entity, template, h.action, at) })), 0, at);
+  startPose(entity, template, held, at);
   const M = METRES_PER_TILE;
-  // The way his right hand is: a rig's root bone may face either way, and a knee bends one way only.
-  const right = new THREE.Vector3(0, 0, 1).applyQuaternion(entity.root.getWorldQuaternion(new THREE.Quaternion()));
+  const roots = drawnFigureRoots(entity.root);
+  // Each thing held up between them falls beside the man it is nearest to.
+  const between = heldBetween(sources, at.y).map((thing) => {
+    const from = worldOf(thing.bone).p;
+    const away = roots.map((r) => (figureLinks(r)[0] ? worldOf(figureLinks(r)[0].bone).p.distanceTo(from) : Infinity));
+    return { ...thing, man: away.indexOf(Math.min(...away)) };
+  });
   const figures: RagdollFigureSpec[] = [];
   const bones: THREE.Bone[] = [];
   const rot0: THREE.Quaternion[] = [];
   const scale0: THREE.Vector3[] = [];
-  drawnFigureRoots(entity.root).forEach((froot, f) => {
+  roots.forEach((froot, f) => {
     const links = figureLinks(froot);
     if (links.length === 0) return;
     const fw = worldOf(froot);
@@ -520,7 +640,7 @@ export function buildFigures(
         rot: [r.x, r.y, r.z, r.w], halfHeight: c.halfHeight * scale, radius: c.radius * scale,
       };
     };
-    // GH-3132: the whole of how he starts. No spin: he falls as fast as his own weight takes him, and no faster.
+    // The push, and below it the knees and the tipping over: the whole of how he starts (GH-3132).
     const start = { linvel: v3(push), angvel: v3(new THREE.Vector3()) };
     const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
@@ -549,7 +669,7 @@ export function buildFigures(
         ...start,
       };
     });
-    for (const l of looseLeaves(froot, sources)) carried.push({ ...l, parent: 0 });
+    for (const l of [...looseLeaves(froot, sources), ...between.filter((b) => b.man === f)]) carried.push({ bone: l.bone, capsule: l.capsule, parent: 0 });
     // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
     for (const c of carried) {
       const w1 = worldOf(c.bone);
@@ -559,8 +679,12 @@ export function buildFigures(
       scale0.push(w1.s.clone());
       bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...start });
     }
-    kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
-    tipOver(links, bodies, push, at.y * M);
+    // The way his right hand is: a rig's root bone may face either way, a squad's man is turned in the group above it, and a knee
+    // bends one way only.
+    const right = new THREE.Vector3(0, 0, 1).applyQuaternion((froot.parent ?? entity.root).getWorldQuaternion(new THREE.Quaternion()));
+    // A man a blast lifts has no weight on his legs, and nothing to fold them.
+    if (push.y <= 0) kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
+    tipOver(bodies, bodies[necks(template).get(froot.name) ?? 0], push, at.y * M);
     figures.push({ bodies });
   });
   return { figures, driver: { bones, rot0, scale0 } };
@@ -603,7 +727,8 @@ export interface ScreenPose {
   readonly rootYaw: number;
 }
 
-/** How a man was drawn when he died: the clips, which the body starts in, and the bones, which the screen blends from. */
+/** How a man was drawn when he died: the clips, which the body starts in, and the bones, which the screen blends from (and the body
+ *  starts in, where they had him lower). */
 export interface HeldPose {
   readonly clips: readonly HeldClip[];
   readonly screen: ScreenPose;
@@ -626,13 +751,15 @@ export function captureScreenPose(root: THREE.Object3D): ScreenPose {
   };
 }
 
+function putBone(b: THREE.Bone, screen: ScreenPose, i: number): void {
+  b.position.copy(screen.p[i]);
+  b.quaternion.copy(screen.q[i]);
+  b.scale.copy(screen.s[i]);
+}
+
 /** GH-3108: puts every bone, and the root, back as `captureScreenPose` found them. */
 export function restoreScreenPose(screen: ScreenPose, root: THREE.Object3D): void {
-  screen.bones.forEach((b, i) => {
-    b.position.copy(screen.p[i]);
-    b.quaternion.copy(screen.q[i]);
-    b.scale.copy(screen.s[i]);
-  });
+  screen.bones.forEach((b, i) => putBone(b, screen, i));
   root.position.copy(screen.rootP);
   root.rotation.y = screen.rootYaw;
   root.updateMatrixWorld(true);

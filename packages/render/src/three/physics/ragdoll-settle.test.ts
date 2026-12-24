@@ -36,12 +36,15 @@ const HOVER_MM = 30;
 const SLIDE_M = 17;
 /**
  * A weapon at rest lies by the man, not in the air over him. Its highest point, a team: the median man's, and the worst man's.
- * Read over 96 to 288 deaths a team: the worst median 326 (the Sniper Team's long rifle), the worst man 745. The Sniper
- * Team's two weapons lie in two bands, near 100 and near 470, and its median falls between them: 420 over 480 weapons since GH-3132,
- * 314 before it, the quartiles (100, 463; 94, 476) and the highest (845; 841) as they were. The bound stands over the upper band. While the rifle rode
- * the trunk the Rifle Squad's median was 738 and its worst 1310: a rifle standing on end.
+ * Read over 96 to 288 deaths a team: the worst median 326 (the Sniper Team's long rifle), the worst man 745.
  */
-const WEAPON_TOP_MEDIAN_MM = 500;
+const WEAPON_TOP_MEDIAN_MM = 450;
+/**
+ * The Sniper Team's two weapons lie in two bands, near 100 and near 470, and its median falls anywhere between them: 420 over 480
+ * weapons since GH-3132, 314 before it, with the quartiles (100, 463; 94, 476) and the highest (845; 841) as they were. Its bound
+ * stands over the upper band.
+ */
+const SNIPER_TOP_MEDIAN_MM = 500;
 const WEAPON_TOP_MM = 850;
 /**
  * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
@@ -120,7 +123,7 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
       const median = tops[Math.floor(tops.length / 2)];
       if (WEAPON_ON_FOREARM.has(team)) expect(median, `${team}: named as carrying its weapon on a forearm, and its weapon lies down`).toBeGreaterThan(WEAPON_TOP_MEDIAN_MM);
       else {
-        expect(median, `${team}: the median weapon's highest point, mm`).toBeLessThan(WEAPON_TOP_MEDIAN_MM);
+        expect(median, `${team}: the median weapon's highest point, mm`).toBeLessThan(team === 'sniper_team' ? SNIPER_TOP_MEDIAN_MM : WEAPON_TOP_MEDIAN_MM);
         expect(tops[tops.length - 1], `${team}: the highest weapon, mm`).toBeLessThan(WEAPON_TOP_MM);
       }
     }

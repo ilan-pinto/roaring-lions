@@ -13984,8 +13984,7 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(r.entity);
         continue;
       }
-      // A death that had already run to its end when the ragdolls took it (the sim paused inside the handoff's 0.2 s while
-      // the frames went on) is a wreck on the list, or gone: it is not a dying unit again.
+      // A death that had already run to its end when the ragdolls took it (taken late, by a handoff that waits) is a wreck on the list, or gone: it is not a dying unit again.
       if (!this.ragdollHeld.delete(r.handle)) continue;
       if (this.ragdollLayerHidden) r.entity.root.visible = true;
       resumeMeshDeath(r.handle, this.adoptQueue, r.heldMs / 1000);

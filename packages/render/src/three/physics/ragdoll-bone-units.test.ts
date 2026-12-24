@@ -26,7 +26,6 @@ import { loadRapier, type Rapier } from './rapier';
 import { drawnFigureRoots, figureLinks } from './ragdoll-rig';
 import { figuresOf, thrown, type Thrown } from './ragdoll-throw-lib';
 import type { Death } from './ragdoll-settle-lib';
-import { GUARD_GAP_M } from './ragdoll-world';
 
 const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
 const OUT = process.env.RAGDOLL_UNITS;
@@ -183,16 +182,17 @@ describe('GH-3108: the fault as it stands (delete when the rig reads metres)', (
       expect(hi).toBeCloseTo(0.01, 6);
     });
 
-    it(`${file}: every body is a needle, at most 1.5 mm thick, and every death throws them`, () => {
+    it(`${file}: every body is a needle, at most 1.5 mm thick, and the deaths throw them`, () => {
       const all = readings(shipped.get(file)!, file, 'shipped', true);
       for (const got of all) {
         expect(got.bodies).toBeGreaterThan(0);
         // 0.15 (the fattest a capsule may be) of a centimetre.
         expect(got.fatMm).toBeLessThan(1.51);
-        // A body off the joint that holds it by more than the guard allows (0.5 m). Read 24 Dec over these 16 deaths a file, from the
-        // start GH-3132 gave them: never under 0.59 m (the child).
-        expect(got.gapM).toBeGreaterThan(GUARD_GAP_M);
       }
+      // A body more than a metre off the joint that holds it. Read 24 Dec over these 16 deaths a file, from the start GH-3132 gave
+      // them: every one, and up to 68 m, but one of the child's (0.31 m; her next is 1.3 m).
+      expect(all.length).toBe(16);
+      expect(all.filter((g) => g.gapM > 1).length).toBeGreaterThanOrEqual(15);
       // The worst death of each file moves a body at 402 to 404 m/s. In metres: 25.
       expect(Math.max(...all.map((g) => g.speedMS))).toBeGreaterThan(300);
     }, 120_000);

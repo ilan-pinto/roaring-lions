@@ -75,7 +75,7 @@ export const BODIES_PER_FIGURE = STANDING.length;
 /** Hinge joints per figure (elbows and knees). */
 export const HINGES_PER_FIGURE = STANDING.filter((s) => s.hinge).length;
 
-/** One standing figure at (x, z) metres, handed off with the push `ragdoll-rig.ts` gives (about 1 m/s away, 0.4 up) and a topple spin. */
+/** One standing figure at (x, z) metres, handed off with the push `ragdoll-rig.ts` gives (about 1 m/s away) and a topple spin. */
 export function syntheticFigure(x: number, z: number): RagdollFigureSpec {
   const bodies: RagdollBodySpec[] = STANDING.map((s) => {
     const dx = s.to[0] - s.from[0];

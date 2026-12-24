@@ -8,7 +8,7 @@
  *   cap. Claims are served in (death tick, entity id) order. A figure the rig cannot carry whole (`rigFault`, GH-3108: bones
  *   not in metres, no body, or more than one trunk) is never taken: its death stays the animated one.
  * - **Handoff:** at `deathTick x 50 + HANDOFF_MS` on the sim clock, the caller's death sequence is taken over: the start
- *   pose is sampled from the clips he was drawn in (never read off the screen), one world is built for the incident, and the
+ *   pose is sampled from the clips he was drawn in (off the screen only where that had him lower), one world is built for the incident, and the
  *   screen blends into it over `BLEND_MS`.
  * - **Freeze:** when the incident freezes, its last pose stays on the bones and the entity is handed back as a corpse
  *   (`MeshWreck`, through the caller).
@@ -267,7 +267,7 @@ export class RagdollSystem<H> {
       deathTick: d.deathTick,
       away: d.away,
       push: d.push,
-    }, d.held?.clips);
+    }, d.held);
     const target = captureScreenPose(d.entity.root);
     const inc = new RagdollIncident(R, {
       t0Ms: p.tHandoffMs,
