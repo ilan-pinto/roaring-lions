@@ -224,7 +224,6 @@ async function violations(id: string, opts: Parameters<typeof readHands>[2] = {}
 const HAND_VISIBILITY_EXEMPT: Readonly<Record<string, string>> = {
   at_nlos_team: 'nl_gun R 4; nl_load R 4: hands hang behind the body or the launcher',
   at_team: 'at_fire: 2 and 0 of 8 in idle (the launcher hides both hands); at_spot fine',
-  atgm_cell: 'atgm_crew1 L 0 (the missing left hand); atgm_crew0 R 4',
   breach_team: 'left hand 0 of 8 on both men (fused firing arm, support hand behind the shield); brc_point R 3',
   charge_squad: 'every hand 5 of 8 in idle, fire',
   // demo_squad left 9 Nov: with its own torso looked through (the lead's ruling) every hand reads 6-7 of 8; counted, demo_b L

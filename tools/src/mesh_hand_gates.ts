@@ -69,7 +69,7 @@ export function lowestContact(glb: GlbFile, clip: string, fig: string): { fire: 
 
 // ---- G8: armed --------------------------------------------------------------------------------------------------------
 
-const ARMED_ROLES: ReadonlySet<string> = new Set(['weapon', 'charge']);
+const ARMED_ROLES: ReadonlySet<string> = new Set(['weapon', 'launcher', 'charge']);
 
 /** The builds of a file that carry no weapon or charge part of their own (walker twins read through their base). */
 export function unarmedBuilds(glb: GlbFile): string[] {

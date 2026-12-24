@@ -109,6 +109,7 @@
     "closeups:garage": "tsx src/perf/garage-closeups.ts",
     "gait:meshes": "tsx src/meshes/gait-pass.ts",
     "elbow:meshes": "tsx src/meshes/elbow-pass.ts",
+    "launcher:meshes": "tsx src/meshes/launcher-pass.ts",
     "hands:meshes": "tsx src/meshes/hands-pass.ts",
     "motion:meshes": "tsx src/meshes/motion-pass.ts",
     "meshy": "tsx src/meshy/cli.ts",

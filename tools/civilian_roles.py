@@ -67,7 +67,7 @@ FORBIDDEN_ROLES = ("webbing", "weapon", "charge")
 #: TypeScript counterpart.
 MESH_ROLES = (
     "uniform", "webbing", "boot", "face", "skin_shadow",
-    "metal", "weapon", "wood", "charge", "keffiyeh",
+    "metal", "weapon", "wood", "charge", "keffiyeh", "launcher",
 )
 
 #: The one island role resolved by a second pass rather than assigned

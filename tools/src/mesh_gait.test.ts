@@ -3809,6 +3809,7 @@ const WEAPON_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 
 /** Every upgrade-kit part bound to the weapon bone, by part name (`inf_kit_parts.py`): it rides the rifle.
  *  Asserted below against every packed table's own `bone`, both ways. */
+const WEAPON_MESH_NAMES: readonly string[] = ['weapon', 'launcher'];
 const WEAPON_KIT_PARTS: readonly string[] = ['foregrip', 'red_dot', 'laser_box', 'lpvo', 'weapon_light', 'suppressor'];
 
 /** Who draws a weapon in the death clips, by file: the men's roots (`prop` is mortar_team's tube). Every
@@ -3830,7 +3831,8 @@ interface WeaponFile {
   readonly clips: readonly string[];
   /** Every clip name in the file. */
   readonly allClips: readonly string[];
-  readonly weaponMesh: boolean;
+  /** Its skinned weapon meshes: `weapon`, and `launcher` for a painted tube (GH-3124). */
+  readonly weaponMeshes: readonly string[];
   /** Every kit part the file's packed tables bind to the weapon bone (judged against `WEAPON_KIT_PARTS`). */
   readonly weaponBoneParts: readonly string[];
   /** Every kit part name with the bone each table gives it. */
@@ -3859,12 +3861,12 @@ function weaponFiles(): { files: WeaponFile[]; unread: string[] } {
       const tag = (n.extras?.rl_kit ?? (n.mesh === undefined ? undefined : json.meshes![n.mesh].extras?.rl_kit)) as { parts?: { part?: string; bone?: string }[] } | undefined;
       for (const p of tag?.parts ?? []) kitBones.push({ part: p.part ?? '', bone: p.bone ?? '' });
     }
-    const weaponMesh = skinned.includes('weapon');
+    const weaponMeshes = WEAPON_MESH_NAMES.filter((n) => skinned.includes(n));
     const weaponBoneParts = [...new Set(kitBones.filter((p) => p.bone === 'weapon').map((p) => p.part))].sort();
-    if (!weaponMesh && weaponBoneParts.length === 0) continue;
+    if (weaponMeshes.length === 0 && weaponBoneParts.length === 0) continue;
     const allClips = (json.animations ?? []).map((a) => a.name ?? '');
     const clips = allClips.filter((c) => WEAPON_DEATH_CLIPS.includes(c));
-    out.push({ file: rel, path, clips, allClips, weaponMesh, weaponBoneParts, kitBones });
+    out.push({ file: rel, path, clips, allClips, weaponMeshes, weaponBoneParts, kitBones });
   }
   return { files: out, unread };
 }
@@ -4014,7 +4016,7 @@ const WEAPON_PIN_MM = 1;
 
 /** The pieces a walked file is judged on, as `measureLowestGear` names them. */
 function weaponPieces(w: WeaponFile): string[] {
-  return [...(w.weaponMesh ? ['weapon'] : []), ...w.weaponBoneParts.filter((p) => WEAPON_KIT_PARTS.includes(p)).map((p) => `kit:${p}`)];
+  return [...w.weaponMeshes, ...w.weaponBoneParts.filter((p) => WEAPON_KIT_PARTS.includes(p)).map((p) => `kit:${p}`)];
 }
 
 describe('the weapon in the death clips -- at or above the ground, or held to its recorded depth (GH-2680)', () => {
@@ -4034,11 +4036,11 @@ describe('the weapon in the death clips -- at or above the ground, or held to it
   it('walks every weapon-carrying file on disk, and every table names one it walked', () => {
     const walked = WEAPON_FILES.map((w) => w.file);
     expect(walked.length, 'the walk over art/meshes found no file with a weapon').toBeGreaterThan(0);
-    // The catalogue and the disk agree: every rigged file with a skinned `weapon` mesh was walked.
+    // The catalogue and the disk agree: every rigged file with a skinned `weapon` or `launcher` mesh was walked.
     for (const r of RIGS) {
       const json = readGlb(r.path).json;
       const skinned = (json.nodes ?? []).filter((n) => n.mesh !== undefined && n.skin !== undefined).map((n) => json.meshes![n.mesh!].name);
-      if (skinned.includes('weapon')) expect(walked, `${r.file}: carries a weapon, not walked`).toContain(r.file);
+      if (WEAPON_MESH_NAMES.some((n) => skinned.includes(n))) expect(walked, `${r.file}: carries a weapon, not walked`).toContain(r.file);
     }
     for (const w of WEAPON_FILES) expect(w.clips.length, `${w.file}: a weapon and no death clip to judge it in`).toBeGreaterThan(0);
     for (const file of Object.keys(WEAPON_DRAWN_IN_DEATH)) expect(walked, `${file}: drawn, not walked`).toContain(file);
@@ -4072,7 +4074,7 @@ describe('the weapon in the death clips -- at or above the ground, or held to it
     for (const clip of w.clips) {
       it(`${w.file} ${clip}: the weapon at or above the ground, or at its recorded depth`, () => {
         const pieces = weaponPieces(w);
-        const read = measureLowestGear(w.path, clip, { meshes: w.weaponMesh ? ['weapon'] : [], kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)) });
+        const read = measureLowestGear(w.path, clip, { meshes: [...w.weaponMeshes], kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)) });
         const drawn = (WEAPON_DRAWN_IN_DEATH[w.file] ?? []).flatMap((root) => pieces.map((piece) => `${root} ${piece}`));
         expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${w.file} ${clip}: who draws what (a weapon drawn here and not in WEAPON_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual(drawn.sort());
         const debt = WEAPON_UNDER[w.file]?.[clip] ?? {};

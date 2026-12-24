@@ -1609,7 +1609,7 @@ export function measureHeldWeaponInBody(path: string, clip: string, figure: stri
   const names = (readGlb(path).json.nodes ?? []).map((n) => n.name);
   const joint = names.includes(`${figure}_weapon`) ? `${figure}_weapon` : `${figure}_forearm_R`;
   return measureMountedPartInBody(path, clip, {
-    roles: ['weapon', 'metal'],
+    roles: ['weapon', 'launcher', 'metal'],
     joint,
     bodyJoint: (name) => name === `${figure}_head` || name === `${figure}_neck` || name === `${figure}_spine`,
   });
@@ -2086,7 +2086,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
     // soup the arms are read against (the v7 review, 9 Nov: the kit swap alone moved f1 / f2 kneelIn from 639 / 736 to 457 / 514).
     if ((node.name ?? '').startsWith('kit_')) continue;
     const role = node.name ?? meshes[node.mesh]?.name ?? '';
-    const held = role === 'weapon' || role === 'metal';
+    const held = role === 'weapon' || role === 'metal' || role === 'launcher';
     for (const prim of meshes[node.mesh].primitives) {
       if (prim.indices === undefined) continue;
       const pos = readAccessor(glb, prim.attributes.POSITION);
@@ -2143,6 +2143,213 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
     worst = Math.max(worst, inside);
   }
   return { samples: armCount, instants, worstInside: worst };
+}
+
+/** A triangle with a side over this gets its centre tested too, metres. */
+const CENTRE_EDGE_M = 0.05;
+/** One point is tested per bone per cube of this side: a dense hand is thousands of vertices in a few centimetres. */
+const POINT_CELL_M = 0.015;
+
+/** The distance from `p` to the nearest of a flat triangle list (nine numbers a triangle). */
+function distanceToSoup(p: readonly number[], tri: readonly number[]): number {
+  let best = Infinity;
+  const d2 = (x: number, y: number, z: number): number => (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2;
+  for (let i = 0; i < tri.length; i += 9) {
+    const ax = tri[i], ay = tri[i + 1], az = tri[i + 2];
+    const ux = tri[i + 3] - ax, uy = tri[i + 4] - ay, uz = tri[i + 5] - az;
+    const vx = tri[i + 6] - ax, vy = tri[i + 7] - ay, vz = tri[i + 8] - az;
+    const wx = p[0] - ax, wy = p[1] - ay, wz = p[2] - az;
+    const uu = ux * ux + uy * uy + uz * uz, uv = ux * vx + uy * vy + uz * vz, vv = vx * vx + vy * vy + vz * vz;
+    const wu = wx * ux + wy * uy + wz * uz, wv = wx * vx + wy * vy + wz * vz;
+    const den = uu * vv - uv * uv;
+    // The foot of the perpendicular, when it falls inside the triangle; else the nearest of the three sides.
+    const s = den > 1e-18 ? (vv * wu - uv * wv) / den : -1, t = den > 1e-18 ? (uu * wv - uv * wu) / den : -1;
+    if (s >= 0 && t >= 0 && s + t <= 1) {
+      best = Math.min(best, d2(ax + s * ux + t * vx, ay + s * uy + t * vy, az + s * uz + t * vz));
+      continue;
+    }
+    for (let e = 0; e < 3; e++) {
+      const j = i + e * 3, k = i + ((e + 1) % 3) * 3;
+      const ex = tri[k] - tri[j], ey = tri[k + 1] - tri[j + 1], ez = tri[k + 2] - tri[j + 2];
+      const len = ex * ex + ey * ey + ez * ez;
+      const f = len > 0 ? Math.min(1, Math.max(0, ((p[0] - tri[j]) * ex + (p[1] - tri[j + 1]) * ey + (p[2] - tri[j + 2]) * ez) / len)) : 0;
+      best = Math.min(best, d2(tri[j] + f * ex, tri[j + 1] + f * ey, tri[j + 2] + f * ez));
+    }
+  }
+  return Math.sqrt(best);
+}
+
+/** The index of the triangle of a flat triangle list nearest `p`. */
+function nearestTriangle(p: readonly number[], tri: readonly number[]): number {
+  let best = Infinity, at = -1;
+  for (let i = 0; i * 9 < tri.length; i++) {
+    const d = distanceToSoup(p, tri.slice(i * 9, i * 9 + 9));
+    if (d < best) [best, at] = [d, i];
+  }
+  return at;
+}
+
+export interface MenClash {
+  /** The one that is inside: a figure prefix, or `prop` (the launcher). */
+  readonly part: string;
+  /** What it is inside. */
+  readonly inside: string;
+  /** The worst instant's count of `part`'s vertices and triangle centres inside `inside`. */
+  readonly count: number;
+  readonly atS: number;
+  /** That instant's count by the bone each point rides. */
+  readonly bones: Readonly<Record<string, number>>;
+  /** At that instant, how far the deepest of those points is from `inside`'s surface, metres. */
+  readonly depthM: number;
+}
+
+export interface MenClashes {
+  /** Figures drawn at one instant or more. */
+  readonly men: readonly string[];
+  /** Instants read: every key of the clip. */
+  readonly instants: number;
+  /** Points tested at the first instant, all men and the launcher together. */
+  readonly samples: number;
+  /** Every pair with a count above 0, worst first. */
+  readonly clashes: readonly MenClash[];
+}
+
+/**
+ * Is one man of a team inside another, or inside the launcher? (GH-3133: the ATGM Cell's pinned huddle put the second
+ * man's thigh and shin through the gunner's.) `measureArmInBody` reads one man against himself; this reads each man
+ * against every other and against the `prop` joint's mesh, by generalised winding number (> 0.5), on every key of the
+ * clip, one point per bone per `POINT_CELL_M` cube. A man is every vertex one of his `<prefix>_` joints dominantly owns, gear included, the `kit_` upgrade
+ * skins excluded; the points are his vertices, and the centres of his triangles with a side over `CENTRE_EDGE_M` (a
+ * low-poly limb can pierce between its vertices). `gripOf` is the gunner whose grip is not a finding: his forearms and
+ * hands may be inside the launcher, and the launcher inside them.
+ */
+export function measureMenClash(path: string, clip: string, gripOf?: string): MenClashes {
+  const glb = readGlb(path);
+  const nodes = glb.json.nodes ?? [];
+  const meshes = glb.json.meshes ?? [];
+  const { tracks } = readClip(glb, clip);
+  const jointNames = new Set((glb.json.skins ?? []).flatMap((s) => s.joints.map((j) => nodes[j]?.name ?? '')));
+  const figures = [...jointNames]
+    .map((n) => /^(.*)_root$/.exec(n)?.[1])
+    .filter((p): p is string => p !== undefined && !p.endsWith('_death') && jointNames.has(`${p}_spine`));
+  if (figures.length === 0) throw new Error(`${path}: no figure (a <prefix>_root with a spine) to read`);
+  const ownerOf = (joint: string): string | undefined => (joint === 'prop' ? 'prop' : figures.find((f) => joint.startsWith(`${f}_`)));
+
+  interface Part {
+    pos: Accessor; joints: Accessor; weights: Accessor; skin: { joints: number[] }; ibm: Accessor | null;
+    dom: string[]; tris: [number, number, number][];
+  }
+  const parts: Part[] = [];
+  for (const node of nodes) {
+    if (node.mesh === undefined || node.skin === undefined || (node.name ?? '').startsWith('kit_')) continue;
+    const skin = glb.json.skins?.[node.skin];
+    if (!skin) continue;
+    for (const prim of meshes[node.mesh].primitives) {
+      if (prim.indices === undefined) continue;
+      const pos = readAccessor(glb, prim.attributes.POSITION);
+      const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+      const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+      const ibm = skin.inverseBindMatrices === undefined ? null : readAccessor(glb, skin.inverseBindMatrices);
+      const dom: string[] = [];
+      for (let v = 0; v < pos.count; v++) {
+        let best = -1, bw = 0;
+        for (let k = 0; k < 4; k++) {
+          const w = weights.data[v * 4 + k];
+          if (w > bw) { bw = w; best = joints.data[v * 4 + k]; }
+        }
+        dom.push(best < 0 ? '' : (nodes[skin.joints[best]]?.name ?? ''));
+      }
+      const idx = readAccessor(glb, prim.indices).data;
+      const tris: [number, number, number][] = [];
+      for (let i = 0; i + 2 < idx.length; i += 3) tris.push([idx[i], idx[i + 1], idx[i + 2]]);
+      parts.push({ pos, joints, weights, skin, ibm, dom, tris });
+    }
+  }
+
+  const keys = [...new Set([...tracks.values()].flatMap((t) => Array.from(t.times)))].sort((a, b) => a - b);
+  const times = keys;
+  if (times.length === 0) throw new Error(`${path}: ${clip} has no key`);
+  const men = new Set<string>();
+  const worst = new Map<string, Omit<MenClash, 'depthM'> & { at: [number, number, number][]; tri: number[] }>();
+  const HANDS = /_(forearm|hand)_[LR]$/;
+  let samples = 0;
+  const longest = (a: number[], b: number[], c: number[]): number =>
+    Math.max(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]));
+  for (const [s, t] of times.entries()) {
+    const worlds = nodeWorlds(glb, tracks, t);
+    interface Body { pts: { q: [number, number, number]; bone: string }[]; tri: number[]; triBone: string[]; lo: number[]; hi: number[] }
+    const bodies = new Map<string, Body>();
+    const bodyOf = (o: string): Body => {
+      let b = bodies.get(o);
+      if (!b) bodies.set(o, (b = { pts: [], tri: [], triBone: [], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
+      return b;
+    };
+    for (const p of parts) {
+      const mats = computeSkinMats(p.skin, worlds, p.ibm);
+      const at = p.dom.map((_, v) => skinPoint(p.pos, p.joints, p.weights, v, mats));
+      for (const [v, joint] of p.dom.entries()) {
+        const o = ownerOf(joint);
+        if (!o) continue;
+        const b = bodyOf(o);
+        b.pts.push({ q: at[v], bone: joint });
+        for (let k = 0; k < 3; k++) { b.lo[k] = Math.min(b.lo[k], at[v][k]); b.hi[k] = Math.max(b.hi[k], at[v][k]); }
+      }
+      for (const [a, b, c] of p.tris) {
+        const o = ownerOf(p.dom[a]);
+        if (!o || ownerOf(p.dom[b]) !== o || ownerOf(p.dom[c]) !== o) continue;
+        const body = bodyOf(o);
+        body.tri.push(...at[a], ...at[b], ...at[c]);
+        body.triBone.push(p.dom[a]);
+        if (longest(at[a], at[b], at[c]) > CENTRE_EDGE_M) body.pts.push({
+          q: [(at[a][0] + at[b][0] + at[c][0]) / 3, (at[a][1] + at[b][1] + at[c][1]) / 3, (at[a][2] + at[b][2] + at[c][2]) / 3],
+          bone: p.dom[a],
+        });
+      }
+    }
+    // A man or a launcher scaled out of this clip is a point: nothing of his is drawn.
+    for (const [o, b] of bodies) if (Math.max(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]) < 0.05) bodies.delete(o);
+    for (const b of bodies.values()) {
+      const cells = new Set<string>();
+      b.pts = b.pts.filter(({ q, bone }) => {
+        const cell = `${bone} ${Math.floor(q[0] / POINT_CELL_M)} ${Math.floor(q[1] / POINT_CELL_M)} ${Math.floor(q[2] / POINT_CELL_M)}`;
+        if (cells.has(cell)) return false;
+        cells.add(cell);
+        return true;
+      });
+    }
+    for (const [o, b] of bodies) {
+      if (o !== 'prop') men.add(o);
+      if (s === 0) samples += b.pts.length;
+    }
+    for (const [inside, target] of bodies) {
+      if (target.tri.length === 0) continue;
+      let soup: TriChunks | undefined;
+      for (const [part, body] of bodies) {
+        if (part === inside) continue;
+        let count = 0;
+        const hit: [number, number, number][] = [];
+        const bones: Record<string, number> = {};
+        for (const { q, bone } of body.pts) {
+          if (q[0] < target.lo[0] || q[1] < target.lo[1] || q[2] < target.lo[2]) continue;
+          if (q[0] > target.hi[0] || q[1] > target.hi[1] || q[2] > target.hi[2]) continue;
+          if (inside === 'prop' && part === gripOf && HANDS.test(bone)) continue;
+          soup ??= buildTriChunks(Float64Array.from(target.tri));
+          if (!windingInside(q[0], q[1], q[2], soup)) continue;
+          // The grip read from the other side: the launcher in the gunner's own forearm or hand.
+          if (part === 'prop' && inside === gripOf && HANDS.test(target.triBone[nearestTriangle(q, target.tri)])) continue;
+          count++;
+          hit.push(q);
+          bones[bone] = (bones[bone] ?? 0) + 1;
+        }
+        const key = `${part} in ${inside}`;
+        if (count > (worst.get(key)?.count ?? 0)) worst.set(key, { part, inside, count, atS: t, bones, at: hit, tri: target.tri });
+      }
+    }
+  }
+  const clashes = [...worst.values()]
+    .map(({ at, tri, ...c }) => ({ ...c, depthM: at.reduce((m, q) => Math.max(m, distanceToSoup(q, tri)), 0) }))
+    .sort((a, b) => b.count - a.count);
+  return { men: [...men].sort(), instants: times.length, samples, clashes };
 }
 
 /**
@@ -2440,7 +2647,7 @@ export function measureHold(path: string, clip: string, prefix: string): HoldRea
       // One joint can carry both a hand and the weapon (an untouched rig's
       // `_forearm_R`), so the role decides, then the joint.
       let key: string | null = null;
-      if (role === 'weapon') key = jn === wName ? 'weapon' : null;
+      if (role === 'weapon' || role === 'launcher') key = jn === wName ? 'weapon' : null;
       else if (role === 'face') key = jn === `${prefix}_head` ? 'face' : null;
       else if (role !== 'metal' && !fused && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
       else if (role !== 'metal' && fused && (jn === `${prefix}_hand_L` || jn === `${prefix}_hand_R`)) key = jn;
@@ -2545,7 +2752,7 @@ export function measureFistsOnPart(
         const jn = names[skin.joints[pick.joints.data[i * 4 + b]]];
         let key: string | null = null;
         if (roleSet.has(role) && jn === joint) key = 'part';
-        else if (role !== 'metal' && role !== 'weapon' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
+        else if (role !== 'metal' && role !== 'weapon' && role !== 'launcher' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
         if (!key) continue;
         if (!pick.idx.has(key)) pick.idx.set(key, []);
         pick.idx.get(key)!.push(i);
@@ -2863,7 +3070,7 @@ export function measureGrip(path: string, clip: string, prefix: string, opts: Gr
       for (let k = 1; k < 4; k++) if (pick.weights.data[i * 4 + k] > pick.weights.data[i * 4 + b]) b = k;
       const jn = names[skin.joints[pick.joints.data[i * 4 + b]]];
       let key: string | null = null;
-      if (role === 'weapon') key = jn === wJointName ? 'weapon' : null;
+      if (role === 'weapon' || role === 'launcher') key = jn === wJointName ? 'weapon' : null;
       else if (role === 'face') key = jn === `${prefix}_head` ? 'face' : null;
       else if (role === 'metal') key = null;
       else if (jn === handNames[0]) key = 'hand0';
@@ -3259,8 +3466,8 @@ export function measureCrewOnGun(
   path: string,
   clip: string,
   prefix: string,
-  /** The roles on `prop` the gunner works: the gun itself (`weapon`), or a fire-control case beside it (`metal`). */
-  gunRoles: readonly string[] = ['weapon']
+  /** The roles on `prop` the gunner works: the gun itself (`weapon`, or `launcher` for a painted tube), or a fire-control case beside it (`metal`). */
+  gunRoles: readonly string[] = ['weapon', 'launcher']
 ): CrewOnGunReading {
   const glb = readGlb(path);
   const nodes = glb.json.nodes ?? [];
@@ -3290,7 +3497,7 @@ export function measureCrewOnGun(
         let key: string | null = null;
         if (gunRoles.includes(role) && jn === 'prop') key = 'weapon';
         else if (role === 'face' && jn === `${prefix}_head`) key = 'face';
-        else if (role !== 'weapon' && role !== 'metal' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
+        else if (role !== 'weapon' && role !== 'launcher' && role !== 'metal' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
         if (!key) continue;
         if (!pick.idx.has(key)) pick.idx.set(key, []);
         pick.idx.get(key)!.push(i);

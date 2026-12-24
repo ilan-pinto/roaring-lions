@@ -24,12 +24,15 @@
  *             kneel. Only a team with a `rescue` entry.
  *   pinned    the pinned huddle, `pinned`, for every team that carries
  *             the corpse pair `down`/`wreck` (`motion/pinned.ts`), built
- *             last, from `kneel` or `idle`. The one step that is
+ *             last, from `kneel` or `idle`. It is
  *             idempotent: `--step=pinned` runs it ALONE on a file already
  *             through the pass, and replaces its own clip.
  *   surrender `surrenderIn` and `surrender` for the pilot team, built from
  *             `pinned` (`motion/surrender.ts`, GH-2817); idempotent,
  *             `--step=surrender`.
+ *   places    a figure's place moved in every clip, for a team that declares
+ *             `places` (`motion/places.ts`), over everything above;
+ *             idempotent, `--step=places`.
  *
  * Order in the mesh pipeline: export (Blender) -> THIS -> `pnpm gait:meshes`
  * -> `pnpm encode:meshes`. A file that has been through it carries
@@ -49,6 +52,7 @@ import { applySpotter } from './motion/spotter';
 import { applyFireKneels } from './motion/fire-kneels';
 import { applyPinned, needsPinned } from './motion/pinned';
 import { applySurrender, SURRENDER_TEAMS } from './motion/surrender';
+import { applyPlaces } from './motion/places';
 import { applyWork } from './motion/work';
 import { applyRescue } from './motion/rescue';
 import { applyCarry } from './motion/carry';
@@ -108,6 +112,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
   // After every writer of `pinned`: the surrender starts from its first frame.
   if (SURRENDER_TEAMS.has(id)) lines.push(...applySurrender(doc, id));
+  // Over every clip, so after all of them (`motion/places.ts`).
+  if (spec.places) lines.push(...applyPlaces(doc, id, spec.places));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
   if ((scene.getExtras() as { rl_hands?: unknown }).rl_hands) lines.push(...collapseConstantTracks(doc));
   // Re-read: a step may have written its own extras (`crew-fire.ts`'s
@@ -133,10 +139,10 @@ async function main(): Promise<void> {
   // --base=<label>: what `rl_motion.base` records for a working-tree input
   // that is not plain git (mortar_crew: `13f667ff+mortar-graft`).
   const baseLabel = args.find((a) => a.startsWith('--base='))?.slice(7);
-  // --step=pinned: only the pinned huddle, on files already through the pass.
+  // --step=pinned: only the pinned huddle, on files already through the pass. --step=places: only `MotionTeam.places`.
   const step = args.find((a) => a.startsWith('--step='))?.slice(7);
-  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'surrender') {
-    throw new Error(`motion: unknown --step=${step} (only "pinned", "work" or "surrender")`);
+  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'surrender' && step !== 'places') {
+    throw new Error(`motion: unknown --step=${step} (only "pinned", "work", "surrender" or "places")`);
   }
   const ids = only ? only.split(',') : Object.keys(MOTION_TEAMS);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -151,6 +157,17 @@ async function main(): Promise<void> {
         ? execFileSync('/usr/bin/git', ['-C', REPO, 'show', `${from}:${rel}`], { maxBuffer: 1 << 28 })
         : readFileSync(file);
     const doc = await io.readBinary(new Uint8Array(bytes));
+    if (step === 'places') {
+      if (!spec.places) {
+        console.log(`MOTION ${id}: no places, nothing to move`);
+        continue;
+      }
+      const lines = applyPlaces(doc, id, spec.places);
+      writeFileSync(outFile ?? file, await io.writeBinary(doc));
+      console.log(`MOTION ${id}`);
+      for (const l of lines) console.log(`  ${l}`);
+      continue;
+    }
     if (step === 'work') {
       if (!spec.work) {
         console.log(`MOTION ${id}: no work figures, no work clip`);
