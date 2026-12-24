@@ -53,7 +53,8 @@ export interface RestTeam {
   readonly approved?: Readonly<Record<string, Lay>>;
   /** By fall, the limbs laid down on the ground at its end (`dead-limbs.ts`). */
   readonly laid?: Readonly<Record<string, readonly Limb[]>>;
-  /** The falls he ends face down and off the ground, and how he is laid down whole (`dead-prone.ts`). */
+  /** The falls he ends face down and off the ground, and how he is laid down whole (`dead-prone.ts`). A `<fall>/<man>`
+   *  key is for that man alone: two men of one fall who end different ways up are laid down differently (`ofMan`). */
   readonly prone?: Readonly<Record<string, ProneShape>>;
   /** By `<fall>/<man>`: he comes to rest this much farther on (m, along the ground), his rifle with him, clear of the man he fell
    *  across. The falls were baked with the hips held over one spot, so a man who pitches forward drags his planted boot back
@@ -265,6 +266,11 @@ export function restDeaths(doc: Document, team: RestTeam): RestedFigure[] {
   return out;
 }
 
+/** A table's entry for one man of one fall: his own `<fall>/<man>` key, else the fall's. */
+export function ofMan<T>(table: Readonly<Record<string, T>> | undefined, clip: string, prefix: string): T | undefined {
+  return table?.[`${clip}/${prefix}`] ?? table?.[clip];
+}
+
 function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, corpseAnim: Animation, team: RestTeam): RestedFigure[] {
   const clip = fallAnim.getName();
   const tracks = tracksOf(fallAnim);
@@ -280,9 +286,9 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const turned: { node: Node; from: number; liesAsItLay?: boolean }[] = [];
   const limbDegs = new Map<string, string>();
   // 0. A man who ends face down: every part of him to the ground, before it is asked how high he must be.
-  const prone = team.prone?.[clip];
-  if (prone) {
-    for (const { prefix } of team.figures) {
+  for (const { prefix } of team.figures) {
+    const prone = ofMan(team.prone, clip, prefix);
+    if (prone) {
       const flat = layFlat(rig, mesh, prefix, poses[poses.length - 1], prone);
       const head = rig.node(`${prefix}_head`);
       const headY = poses.map((p) => rig.worldOf(head, p).t[1]);

@@ -28,14 +28,14 @@ import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { addShreds, cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
-import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE, SUPINE_HANDS } from './motion/dead-prone';
+import { CHEST_RIG_PRONE, ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE, SUPINE_HANDS } from './motion/dead-prone';
 import { addWornBack } from './motion/worn-back';
 import { addFronts, frontBones, KIT_FRONTS } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
 import { movingTracks } from './motion/goes-later';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
-import { restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
+import { ofMan, restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
 
 export const REST_VERSION = 1;
 
@@ -129,6 +129,21 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     },
     setDown: { prefix: 'mtr_no3', bone: 'bag', by: [0.5, 0.4], yawDeg: 30, fromS: 0.99, toS: 1.39 },
   },
+  // GH-2803: two militia men on the Sarim Rifles' falls (`motion/borrowed-falls.ts`), in one clip: the observer on his
+  // back, the binoculars on him, and the radio man on his face, the set on him. Each is laid down as his own way up asks.
+  observer_team: {
+    kit: false,
+    seamScraps: 0,
+    pictureRoomM: 0.08,
+    figures: ['obs_spot', 'obs_radio'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
+    clips: [['fall', 'wreck']],
+    prone: { 'fall/obs_spot': SUPINE, 'fall/obs_radio': CHEST_RIG_PRONE },
+    // Left to itself the radio man throws one boot 25 cm over his knee as he pitches down (the donor's own motion).
+    bootsDownS: { 'fall/obs_radio': 1.55 },
+    // The cheapest lie the search finds points his muzzle at the observer's arm; this is the first that points at nobody.
+    approved: { 'fall/obs_radio': { side: -1, yaw: 180, dx: -0.75, dz: -0.05 } },
+    // No `cloth`: it would hang their headcloths from two new joints and so change the living men the lead has approved.
+  },
   sarim_rifles: {
     kit: false,
     seamScraps: 0,
@@ -157,7 +172,7 @@ export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSI
 export function restTracks(team: RestTeam & { readonly shreds?: number }, doc: Document): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
-    ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
+    ...((shape) => (shape ? proneBones(shape).map((b) => `${b}.rotation`) : []))(ofMan(team.prone, pair[0], prefix)),
     ...(team.fronts ? frontBones('', team.fronts).map((b) => `${b.slice(1)}.translation`) : []),
     ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
     ...(team.wornBack?.prefix === prefix ? [`${team.wornBack.bone}.translation`, `${team.wornBack.bone}.rotation`] : []),

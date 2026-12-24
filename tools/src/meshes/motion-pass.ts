@@ -57,6 +57,7 @@ import { applyCrewFire, applyCrewPinned } from './motion/crew-fire';
 import { applyMortarCrew } from './motion/mortar-crew';
 import { applyHmgTeam } from './motion/hmg-team';
 import { applyObserver } from './motion/observer';
+import { applyBorrowedFalls } from './motion/borrowed-falls';
 import { addFeet } from './motion/feet';
 import { MOTION_TEAMS, MOTION_VERSION, recoilOf, type MotionTeam } from './motion/teams';
 import { isMain } from '../../is-main.mjs';
@@ -110,6 +111,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   // The 60 mm crew's own clips, over everything above (`motion/mortar-crew.ts`): last, it replaces idle, fire, move,
   // moveFire and pinned.
   if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
+  // After every step that reads `wreck` or `pinned`: it replaces the corpse clips with the borrowed fall's end.
+  if (spec.borrowedFalls) lines.push(...applyBorrowedFalls(doc, id, spec.borrowedFalls, spec.fallDroops));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
   if ((scene.getExtras() as { rl_hands?: unknown }).rl_hands) lines.push(...collapseConstantTracks(doc));
   // Re-read: a step may have written its own extras (`crew-fire.ts`'s

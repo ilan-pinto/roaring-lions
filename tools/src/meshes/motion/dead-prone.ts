@@ -53,6 +53,10 @@ export const SARIM_PRONE: ProneShape = { ankleDeg: 55, last: ['upperarm_R', 'for
     { turns: `forearm_${x}`, carries: [`forearm_${x}`], mostDeg: 40 },
   ]),
 ] };
+/** A militia man on his face on his chest rig (GH-2803, the Observer Team's radio man): trunk turned square to the ground,
+ *  because left on his side one thigh stays up. The rig holds his shoulders 24 cm up, so an upper arm alone cannot reach:
+ *  it goes as far down as it may and the forearm lands. */
+export const CHEST_RIG_PRONE: ProneShape = { ...SARIM_PRONE, onChest: true, faceBelowDeg: 25, parts: SARIM_PRONE.parts.map((p) => (p.turns.startsWith('upperarm') ? { ...p, mostDeg: 60, mayFloat: true } : p)) };
 /** The Rifle Squad's man: he comes down on his chest with both arms flung out, and his hands have bones of their own. */
 export const RIFLE_PRONE: ProneShape = { ankleDeg: 0, onChest: true, faceBelowDeg: 25, last: ['upperarm_L', 'forearm_L', 'hand_L'], parts: [
   { turns: 'neck', carries: ['head'], mostDeg: 45 },

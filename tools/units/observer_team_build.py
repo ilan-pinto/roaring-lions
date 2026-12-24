@@ -4,7 +4,12 @@ the code-built binoculars, neck strap, radio set and whip, on one 2560 x 1024 at
     python3 tools/units/observer_team_build.py     # writes art/meshes/observer_team.glb (pre-motion, clips of the base)
     pnpm motion:meshes -- --id=observer_team --base=13f667ff+militia-gear+observer
     pnpm gait:meshes -- --id=observer_team
+    pnpm rest:meshes -- --id=observer_team
     pnpm encode:meshes
+
+The motion pass also gives the team its `fall` (the Sarim Rifles' two, `art/parts/observer_team/falls.json`), and the
+rest pass lays the dead down. The corpse bodies this file is built with are scaled away in every clip after that.
+Until the unit is registered, `gait:meshes` needs its `RIGGED_UNIT_MESHES` line added for the run.
 
 The men are `13f667ff+militia-gear`, the base the Heavy MG Team's step 1 proved (`hmg_team_build.base_bytes` refuses any
 other bytes). No vertex, joint or clip of theirs is changed here; only their UVs move, into the first 2048 px. `mil0` is

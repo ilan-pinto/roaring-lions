@@ -3614,6 +3614,8 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'inf_medic_squad.glb': ['med_a_litter'],
   'inf_squad.glb': ['f0_frontbelt_L', 'f0_frontbelt_R', 'f0_frontscrap', 'f0_frontvest_L', 'f0_frontvest_R', 'f1_frontbelt_L', 'f1_frontbelt_R', 'f1_frontscrap', 'f1_frontvest_L', 'f1_frontvest_R', 'f2_frontbelt_L', 'f2_frontbelt_R', 'f2_frontscrap', 'f2_frontvest_L', 'f2_frontvest_R'],
   'mortar_team.glb': ['mtr_crew0_shreds', 'mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_crew1_shreds', 'mtr_no3_bag', 'mtr_no3_round', 'mtr_no3_shreds'],
+  // GH-2803: the observer's glasses on their own joint, and the radio man's aerial.
+  'observer_team.glb': ['obs_radio_ant', 'obs_spot_binos'],
   'sarim_rifles.glb': ['sar0_cloth', 'sar1_cloth', 'sar2_cloth'],
   'yahalom_squad.glb': ['yah_a_frontbelt_L', 'yah_a_frontbelt_R', 'yah_a_frontvest_L', 'yah_a_frontvest_R', 'yah_b_charge', 'yah_b_frontbelt_L', 'yah_b_frontbelt_R', 'yah_b_frontvest_L', 'yah_b_frontvest_R'],
 };
@@ -3624,6 +3626,7 @@ const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'demo_squad.glb': ['demo_a_root joint:demo_a_frontbelt_L', 'demo_a_root joint:demo_a_frontbelt_R', 'demo_a_root joint:demo_a_frontvest_L', 'demo_a_root joint:demo_a_frontvest_R', 'demo_a_root joint:demo_a_reel', 'demo_b_root joint:demo_b_frontbelt_L', 'demo_b_root joint:demo_b_frontbelt_R', 'demo_b_root joint:demo_b_frontvest_L', 'demo_b_root joint:demo_b_frontvest_R'],
   'inf_squad.glb': ['f0_root joint:f0_frontbelt_L', 'f0_root joint:f0_frontbelt_R', 'f0_root joint:f0_frontscrap', 'f0_root joint:f0_frontvest_L', 'f0_root joint:f0_frontvest_R', 'f1_root joint:f1_frontbelt_L', 'f1_root joint:f1_frontbelt_R', 'f1_root joint:f1_frontscrap', 'f1_root joint:f1_frontvest_L', 'f1_root joint:f1_frontvest_R', 'f2_root joint:f2_frontbelt_L', 'f2_root joint:f2_frontbelt_R', 'f2_root joint:f2_frontscrap', 'f2_root joint:f2_frontvest_L', 'f2_root joint:f2_frontvest_R'],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
+  'observer_team.glb': ['obs_radio_root joint:obs_radio_ant', 'obs_spot_root joint:obs_spot_binos'],
   'sarim_rifles.glb': ['sar0_root joint:sar0_cloth', 'sar1_root joint:sar1_cloth', 'sar2_root joint:sar2_cloth'],
   'yahalom_squad.glb': ['yah_a_root joint:yah_a_frontbelt_L', 'yah_a_root joint:yah_a_frontbelt_R', 'yah_a_root joint:yah_a_frontvest_L', 'yah_a_root joint:yah_a_frontvest_R', 'yah_b_root joint:yah_b_frontbelt_L', 'yah_b_root joint:yah_b_frontbelt_R', 'yah_b_root joint:yah_b_frontvest_L', 'yah_b_root joint:yah_b_frontvest_R'],
 };
@@ -3791,6 +3794,7 @@ const WEAPON_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'inf_grenadier.glb': ['gre0_root', 'gre1_root', 'gre2_root'],
   'inf_squad.glb': ['f0_root', 'f1_root', 'f2_root'],
   'mortar_team.glb': ['mtr_crew0_root', 'mtr_crew1_root', 'mtr_no3_root', 'prop'],
+  'observer_team.glb': ['obs_radio_root', 'obs_spot_root'],
   'sarim_rifles.glb': ['sar0_root', 'sar1_root', 'sar2_root'],
   'sniper_team.glb': ['snp_a_death_root'],
   'yahalom_squad.glb': ['yah_a_root', 'yah_b_root'],
@@ -4028,6 +4032,7 @@ const BODY_MEN: Readonly<Record<string, number>> = {
   'recoilless_team.glb': 2,
   'recon_zikit.glb': 3,
   'rpg_team.glb': 2,
+  'observer_team.glb': 2,
   'sarim_rifles.glb': 3,
   'sniper_team.glb': 2,
   'ugv_recon_dog.glb': 1,

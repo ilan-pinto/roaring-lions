@@ -41,6 +41,13 @@ const FALLS: Readonly<Record<string, { readonly men: readonly string[]; readonly
     falls: [{ clip: 'fall', both: 0, one: 0, bootsDownM: 0.06 }],
     apart: [['gre0', 0], ['gre1', 0.15], ['gre2', 0.35]],
   },
+  // GH-2803: the Sarim Rifles' two falls in one clip. The observer reads 90 mm on the higher ankle; the radio man's boots are
+  // held down (`bootsDownS`) and stay 0.3 m under his knee. He goes first.
+  'observer_team.glb': {
+    men: ['obs_spot', 'obs_radio'],
+    falls: [{ clip: 'fall', both: 0, one: 0.095 }],
+    apart: [['obs_radio', 0], ['obs_spot', 1.37]],
+  },
   'sarim_rifles.glb': { men: ['sar0', 'sar1', 'sar2'], falls: [{ clip: 'fall', both: 0.045, one: 0.12 }, { clip: 'fallAlt', both: 0, one: 0.11 }] },
   'inf_squad.glb': { men: ['f0', 'f1', 'f2'], falls: [{ clip: 'fall', both: 0, one: 0.165 }] },
   'yahalom_squad.glb': { men: ['yah_a', 'yah_b'], falls: [{ clip: 'fall', both: 0, one: 0.195 }] },

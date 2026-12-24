@@ -255,29 +255,31 @@ describe('G4: the signature items read, as they are drawn', () => {
 
 const LIVING = ['fire', 'idle', 'kneel', 'kneelIn', 'kneelOut', 'move', 'moveFire', 'pinned'];
 const DEAD = ['down', 'wreck'];
+/** Since GH-2803's fallen pose the living men are what falls and lies; the corpse bodies the file was built with are drawn in no clip. */
+const ALL_CLIPS = [...LIVING, 'fall', ...DEAD];
 /** Everything the kit is bound to: its own two joints, and the spines the set, harness and strap ride. */
 const CARRIERS = [BINOS, WHIP, 'obs_radio_spine', 'obs_spot_spine'];
 
 describe('G10: the kit goes with the man', () => {
-  it('has the ten clips', () => {
-    expect(readGlb(TEAM).json.animations!.map((a) => a.name!).sort()).toEqual([...LIVING, ...DEAD].sort());
+  it('has the eleven clips', () => {
+    expect(readGlb(TEAM).json.animations!.map((a) => a.name!).sort()).toEqual([...ALL_CLIPS].sort());
   });
 
-  it('is drawn at full size in every living clip, and not at all over a corpse', () => {
+  it('is drawn at full size in every clip, and the built corpse in none', () => {
     const glb = readGlb(TEAM);
     const nodes = glb.json.nodes!;
-    for (const clip of [...LIVING, ...DEAD]) {
+    for (const clip of ALL_CLIPS) {
       const { tracks, start, end } = readClip(glb, clip);
       const times = new Set<number>([start, end]);
       for (const tr of tracks.values()) for (const t of tr.times) times.add(t);
       for (const t of times) {
         const world = nodeWorlds(glb, tracks, t);
-        for (const bone of CARRIERS) {
+        const scale = (bone: string): number => {
           const m = world[nodes.findIndex((n) => n.name === bone)];
-          const scale = Math.hypot(m[0], m[1], m[2]);
-          if (DEAD.includes(clip)) expect(scale, `${clip} @${t} ${bone}`).toBeLessThan(1e-6);
-          else expect(scale, `${clip} @${t} ${bone}`).toBeGreaterThan(0.999);
-        }
+          return Math.hypot(m[0], m[1], m[2]);
+        };
+        for (const bone of CARRIERS) expect(scale(bone), `${clip} @${t} ${bone}`).toBeGreaterThan(0.999);
+        for (const bone of ['obs_spot_death_root', 'obs_radio_death_root']) expect(scale(bone), `${clip} @${t} ${bone}`).toBeLessThan(1e-6);
       }
     }
   });
@@ -369,7 +371,7 @@ const JOINTS = ['foot_L', 'foot_R', 'forearm_L', 'forearm_R', 'head', 'hip_L', '
  *  `meshes/joint-gap.ts`). */
 describe('G5: the team tears no joint', () => {
   it('reads all fifteen joints of both men in all eight living clips, each within the militia\'s bound', () => {
-    const readings = measureJointGaps(readGlb(TEAM));
+    const readings = measureJointGaps(readGlb(TEAM), LIVING_CLIPS);
     for (const man of MEN) expect(readings.filter((r) => r.man === man).map((r) => r.joint).sort()).toEqual(JOINTS);
     for (const r of readings) {
       expect(Object.keys(r.byClip).sort(), `${r.man} ${r.joint} clips`).toEqual(LIVING_CLIPS);
@@ -392,6 +394,26 @@ const RIFLE_IN_OWN_TRUNK: Readonly<Record<string, Readonly<Record<string, number
   obs_spot: { fire: 0, idle: 0, kneel: 0, kneelIn: 113, kneelOut: 113, move: 148, moveFire: 148, pinned: 0 },
   obs_radio: { fire: 36, idle: 113, kneel: 36, kneelIn: 171, kneelOut: 176, move: 151, moveFire: 28, pinned: 44 },
 };
+/**
+ * The set's case alone, by its vertices at rest (the part file's `set__charge`, stood at his root): its harness and
+ * handset ride the same bone and lie ON him, under his headwrap and his rifle's butt: that is the strap contact.
+ */
+function setCase(glb: GlbFile): (mesh: string, v: number) => boolean {
+  const part = readGlb(RADIO_PART);
+  const node = part.json.nodes!.find((n) => n.name === 'set__charge')!;
+  const own = readAccessor(part, part.json.meshes![node.mesh!].primitives[0].attributes.POSITION).data;
+  const root = restAt(glb, 'obs_radio_root');
+  const seen = new Set<string>();
+  const key = (x: number, y: number, z: number): string => [x, y, z].map((c) => Math.round(c * 1e4)).join(',');
+  for (let v = 0; v < own.length / 3; v++) seen.add(key(own[v * 3] + root[0], own[v * 3 + 1], own[v * 3 + 2] + root[2]));
+  const prim = glb.json.meshes![glb.json.nodes!.find((n) => n.name === 'charge')!.mesh!].primitives[0];
+  const pos = readAccessor(glb, prim.attributes.POSITION).data;
+  const is = Array.from({ length: pos.length / 3 }, (_, v) => seen.has(key(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2])));
+  expect(is.filter(Boolean).length, 'vertices of the set found in the team file').toBeGreaterThan(100);
+  return (mesh, v) => mesh === 'charge' && is[v];
+}
+
+const DOWN_UNRESTED: Readonly<Record<string, number>> = { 'obs_radio_weapon obs_spot': 111 };
 describe('G7: weapon and kit stay out of the men', () => {
   const trunk = (man: string, bones = ['head', 'neck', 'spine', 'pelvis', 'thigh_L', 'thigh_R']) => (name: string): boolean =>
     bones.some((b) => name === `${man}_${b}`);
@@ -408,43 +430,25 @@ describe('G7: weapon and kit stay out of the men', () => {
     [WHIP, ['charge', 'metal'], ['obs_spot'], 40],
   ];
   it.each(ROWS.map((r) => [`${r[0]} out of ${r[2][0]}`, ...r] as const))(
-    '%s, in all ten clips',
+    '%s, in all eleven clips',
     (_, joint, roles, [man, bones], atLeast, allowed) => {
-      for (const clip of [...LIVING_CLIPS, 'down', 'wreck']) {
-        const dead = clip === 'down' || clip === 'wreck';
-        // a part of the living men is not drawn over their corpses: no instant to read, said, never passed as clear
+      for (const clip of [...LIVING_CLIPS, 'fall', 'down', 'wreck']) {
+        const dead = clip === 'fall' || clip === 'down' || clip === 'wreck';
         const r = measureMountedPartInBody(TEAM, clip, { roles, joint, bodyJoint: trunk(man, bones), bodyRole: BARE });
-        if (dead) {
-          expect(r.instants, `${clip}: ${joint} is not drawn`).toBe(0);
-          continue;
-        }
         expect(r.instants, `${clip}: instants drawn`).toBeGreaterThan(0);
         expect(r.samples, `${clip}: samples of ${joint}`).toBeGreaterThan(atLeast);
+        // Falling and lying, nothing passes through anybody. `down` is the fall's end before the rest pass lays it, as on the
+        // Sarim Rifles, and no dying team draws it while it has a `fall`: there the radio man's rifle stands in the observer.
+        if (dead) {
+          expect.soft(r.worstInside, `${clip}: samples of ${joint} inside`).toBeLessThanOrEqual(clip === 'down' ? (DOWN_UNRESTED[`${joint} ${man}`] ?? 0) : 0);
+          continue;
+        }
         expect(allowed?.[clip] ?? 0, `${clip}: the ceiling against the militia's`).toBeLessThanOrEqual(MILITIA_RIFLE[clip]);
         expect.soft(r.worstInside, `${clip}: samples of ${joint} inside`).toBeLessThanOrEqual(allowed?.[clip] ?? 0);
       }
     },
     180_000
   );
-
-  /**
-   * The set's case alone, by its vertices at rest (the part file's `set__charge`, stood at his root): its harness and
-   * handset ride the same bone and lie ON him, under his headwrap and his rifle's butt: that is the strap contact.
-   */
-  function setCase(glb: GlbFile): (mesh: string, v: number) => boolean {
-    const part = readGlb(RADIO_PART);
-    const node = part.json.nodes!.find((n) => n.name === 'set__charge')!;
-    const own = readAccessor(part, part.json.meshes![node.mesh!].primitives[0].attributes.POSITION).data;
-    const root = restAt(glb, 'obs_radio_root');
-    const seen = new Set<string>();
-    const key = (x: number, y: number, z: number): string => [x, y, z].map((c) => Math.round(c * 1e4)).join(',');
-    for (let v = 0; v < own.length / 3; v++) seen.add(key(own[v * 3] + root[0], own[v * 3 + 1], own[v * 3 + 2] + root[2]));
-    const prim = glb.json.meshes![glb.json.nodes!.find((n) => n.name === 'charge')!.mesh!].primitives[0];
-    const pos = readAccessor(glb, prim.attributes.POSITION).data;
-    const is = Array.from({ length: pos.length / 3 }, (_, v) => seen.has(key(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2])));
-    expect(is.filter(Boolean).length, 'vertices of the set found in the team file').toBeGreaterThan(100);
-    return (mesh, v) => mesh === 'charge' && is[v];
-  }
 
   /** Every drawn triangle of the meshes and bones asked for, posed. */
   function posed(glb: GlbFile, clip: string, t: number, want: (role: string, bone: string, v: number) => boolean): [P3, P3, P3][] {
@@ -556,82 +560,62 @@ describe('G6: no arm inside the body', () => {
   );
 });
 
-/** The set, its fittings and its whip, laid on the dead radio man: 192 + 40 + 66 triangles. */
-const WHIP_TRIANGLES = 66;
-const DEAD_SET_TRIANGLES = 298;
-
+/** The radio man's set is on the living radio man, who is also the one that lies. */
 describe('G17: the dead radio man still has his set', () => {
-  it('draws the set, the fittings and the whip on his corpse, and nothing on the observer', () => {
-    const meshes = meshesOf(readGlb(TEAM));
-    const on = (bone: string): number =>
-      meshes.filter((m) => m.role === 'charge' || m.role === 'metal').reduce((sum, m) => sum + trisWhere(m, (b) => b === bone).length, 0);
-    expect(on('obs_radio_death_root')).toBe(DEAD_SET_TRIANGLES);
-    expect(on('obs_spot_death_root')).toBe(0);
-  });
-
-  it.each(DEAD)('%s: the laid whip goes through no man', (clip) => {
-    const glb = readGlb(TEAM);
-    const skin = glb.json.skins![0];
-    const { tracks, end } = readClip(glb, clip);
-    const mats = computeSkinMats(skin, nodeWorlds(glb, tracks, end), readAccessor(glb, skin.inverseBindMatrices!));
-    const posed = (role: string, bone: string): P3[] => {
-      const m = meshesOf(glb).find((x) => x.role === role)!;
-      const attrs = glb.json.meshes![glb.json.nodes!.find((n) => n.name === role)!.mesh!].primitives[0].attributes;
-      const [pos, jt, wt] = [attrs.POSITION, attrs.JOINTS_0, attrs.WEIGHTS_0].map((x) => readAccessor(glb, x));
-      return trisWhere(m, (b) => b === bone).flatMap((t) => [0, 1, 2].map((k) => skinPoint(pos, jt, wt, m.idx[t * 3 + k], mats)));
-    };
-    const apart = (a: P3, b: P3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-    // the build lays the whip after the set, so it is the last of that joint's charge triangles
-    const whip = posed('charge', 'obs_radio_death_root').slice(-WHIP_TRIANGLES * 3);
-    const tip = whip.reduce((a, p) => (p[1] < a[1] ? p : a));
-    const foot = whip.reduce((a, p) => (apart(p, tip) > apart(a, tip) ? p : a));
-    expect(apart(foot, tip), 'the whip, foot to tip').toBeGreaterThan(1.1);
-    for (const man of ['obs_radio', 'obs_spot']) {
-      const body = posed('uniform', `${man}_death_root`);
-      const tris = Array.from({ length: body.length / 3 }, (_, i): [number, number, number] => [i * 3, i * 3 + 1, i * 3 + 2]);
-      expect(tris.length, `${man}: corpse triangles`).toBeGreaterThan(500);
-      const inside = Array.from({ length: 201 }, (_, i) => i / 200).filter((u) => {
-        const p: P3 = [foot[0] + (tip[0] - foot[0]) * u, foot[1] + (tip[1] - foot[1]) * u, foot[2] + (tip[2] - foot[2]) * u];
-        return Math.abs(windingNumber(p, body, tris)) > 0.5;
-      });
-      expect(inside.length, `${man}: samples of 201 along the whip that lie inside him`).toBe(0);
-    }
-  });
-
-  it.each(DEAD)('%s: it lies on his back and the whip reaches the ground', (clip) => {
+  const posedMan = (clip: string) => {
     const glb = readGlb(TEAM);
     const nodes = glb.json.nodes!;
     const skin = glb.json.skins![0];
     const { tracks, end } = readClip(glb, clip);
-    const mats = computeSkinMats(skin, nodeWorlds(glb, tracks, end), readAccessor(glb, skin.inverseBindMatrices!));
-    const drawn = (roles: readonly string[]): P3[] =>
+    const worlds = nodeWorlds(glb, tracks, end);
+    const mats = computeSkinMats(skin, worlds, readAccessor(glb, skin.inverseBindMatrices!));
+    const drawn = (roles: readonly string[], joints: readonly string[], only: (mesh: string, v: number) => boolean = () => true): P3[] =>
       nodes
         .filter((n) => n.mesh !== undefined && roles.includes(n.name!))
         .flatMap((n) => {
           const a = glb.json.meshes![n.mesh!].primitives[0].attributes;
           const [pos, jt, wt] = [a.POSITION, a.JOINTS_0, a.WEIGHTS_0].map((x) => readAccessor(glb, x));
           const out: P3[] = [];
-          for (let v = 0; v < jt.count; v++)
-            if (nodes[skin.joints[jt.data[v * 4]]].name === 'obs_radio_death_root') out.push(skinPoint(pos, jt, wt, v, mats));
+          for (let v = 0; v < jt.count; v++) if (joints.includes(nodes[skin.joints[jt.data[v * 4]]].name!) && only(n.name!, v)) out.push(skinPoint(pos, jt, wt, v, mats));
           return out;
         });
-    const body = drawn(['uniform']);
-    const kit = drawn(['charge', 'metal']);
-    expect(body.length, 'corpse vertices').toBeGreaterThan(400);
-    expect(kit.length, 'kit vertices').toBeGreaterThan(100);
-    const low = Math.min(...kit.map((p) => p[1]));
-    expect(low, 'under the ground').toBeGreaterThanOrEqual(0);
-    expect(low, "the whip's tip on the ground").toBeLessThanOrEqual(0.05);
-    // the case: what stands within 0.1 m of the fittings' underside rests on the back below it
-    const fittings = drawn(['metal']);
-    const mid = [0, 2].map((k) => fittings.reduce((s, p) => s + p[k], 0) / fittings.length);
-    const xs = body.map((p) => p[0]);
-    expect(mid[0], 'on the head side of his middle').toBeGreaterThan((Math.min(...xs) + Math.max(...xs)) / 2 + 0.1);
+    return { drawn, isCase: setCase(glb) };
+  };
+  const lying = posedMan('wreck');
+
+  it('his aerial lies out to the ground, none of it under, at its full length', () => {
+    const whip = lying.drawn(['charge', 'metal'], ['obs_radio_ant']);
+    expect(whip.length, 'aerial vertices').toBeGreaterThan(50);
+    const low = Math.min(...whip.map((p) => p[1]));
+    expect(low, 'under the ground').toBeGreaterThanOrEqual(-0.001);
+    expect(low, "the whip's tip on the ground").toBeLessThanOrEqual(0.01);
+    const apart = (a: P3, b: P3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const tip = whip.reduce((a, p) => (p[1] < a[1] ? p : a));
+    expect(Math.max(...whip.map((p) => apart(p, tip))), 'the whip, foot to tip').toBeGreaterThan(1.1);
+  });
+
+  it('he lies on his face with the set on his back', () => {
+    const body = lying.drawn(['uniform'], ['obs_radio_spine', 'obs_radio_pelvis']);
+    // the case alone: its harness and handset ride the same joint and lie round and under his chest
+    const set = lying.drawn(['charge'], ['obs_radio_spine'], lying.isCase);
+    expect(body.length, 'trunk vertices').toBeGreaterThan(400);
+    expect(set.length, 'set vertices').toBeGreaterThan(100);
+    const mid = [0, 2].map((k) => set.reduce((s, p) => s + p[k], 0) / set.length);
     const near = (p: P3, r: number): boolean => Math.abs(p[0] - mid[0]) <= r && Math.abs(p[2] - mid[1]) <= r;
     const back = Math.max(...body.filter((p) => near(p, 0.2)).map((p) => p[1]));
-    const under = Math.min(...drawn(['charge']).filter((p) => near(p, 0.12)).map((p) => p[1]));
+    const under = Math.min(...set.filter((p) => near(p, 0.12)).map((p) => p[1]));
     expect(Number.isFinite(back), 'the set is over his body').toBe(true);
     expect(under - back, `the set's underside ${under.toFixed(3)} on his back ${back.toFixed(3)}`).toBeGreaterThanOrEqual(-0.08);
-    expect(under - back, `the set's underside ${under.toFixed(3)} on his back ${back.toFixed(3)}`).toBeLessThanOrEqual(0.04);
+    // Nor off him. The case rides about 4 cm proud of his back on its harness, standing as lying (both are rigid on his
+    // spine, and the standing carry is what was approved): its nearest point to his uniform is held to the standing one.
+    const off = (posed: ReturnType<typeof posedMan>): number => {
+      const uni = posed.drawn(['uniform'], ['obs_radio_spine', 'obs_radio_pelvis']);
+      const box = posed.drawn(['charge'], ['obs_radio_spine'], posed.isCase);
+      return Math.min(...box.map((a) => Math.min(...uni.map((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])))));
+    };
+    // 55.6 mm is the standing carry on the mesh the lead approved (47a3b105d), a literal and not this file's own idle: a
+    // build that floated the set off him in every pose would agree with itself.
+    for (const [pose, posed] of [['lying', lying], ['standing', posedMan('idle')]] as const)
+      expect(Math.abs(off(posed) - 0.0556), `${pose}: the case off his uniform, against the approved 55.6 mm`).toBeLessThan(0.005);
   });
 });

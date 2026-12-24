@@ -28,10 +28,15 @@ const DEAD = [
   { file: 'inf_grenadier.glb', men: ['gre0', 'gre1', 'gre2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
   { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
   { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], fronts: [], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
+  // GH-2803: one man on his back and one on his face in the same fall, so both are laid down whole (`prone`, by man).
+  { file: 'observer_team.glb', men: ['obs_spot', 'obs_radio'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 2]] },
 ] as const;
 
-/** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
+/** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m.
+ *  The Observer Team's are where its GH-2803 sheet shows them (24 Dec 2026), not yet the lead's. */
 const APPROVED: Readonly<Record<string, readonly (readonly [number, number, number])[]>> = {
+  'wreck/obs_spot': [[0.2918, 0.0528, -1.5746], [0.4752, 0.1169, -1.346], [0.0552, 0.079, -1.3922]],
+  'wreck/obs_radio': [[-0.3032, 0.0195, -0.114], [-0.5839, -0.0563, -0.188], [-0.379, 0.0166, 0.1763]],
   'wreck/f0': [[0.4373, 0.0654, 0.8453], [0.5096, 0.3542, 0.8088], [0.1632, 0.1202, 0.7364]],
   'wreck/f1': [[1.3057, 0.0666, -0.2846], [1.3883, 0.3549, -0.278], [1.1231, 0.1242, -0.5156]],
   'wreck/f2': [[1.1507, 0.0602, -1.7034], [1.092, 0.3466, -1.6361], [1.4371, 0.1002, -1.6235]],
@@ -73,6 +78,8 @@ const LAID: Readonly<Record<string, Readonly<Record<string, readonly [number, nu
  *  man lay on his helmet and one hand, chest and hips 12 to 16 cm up. Along the ground no joint of him leaves this place by more
  *  than `OUTLINE_MAX_M`. */
 const PRONE_OUTLINE: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
+  'wreck/obs_spot': { pelvis: [0.3861, 0.2019, -0.5392], head: [-0.3168, 0.153, -0.7204], forearm_L: [-0.0194, 0.1298, -0.3706], forearm_R: [0.0905, 0.0804, -0.8475], shin_L: [0.6322, 0.1228, -0.4487], foot_L: [1.0239, 0.0756, -0.45], shin_R: [0.697, 0.1438, -0.6849], foot_R: [1.0824, 0.1028, -0.6118] },
+  'wreck/obs_radio': { pelvis: [-0.4616, 0.0871, 0.6374], head: [-0.004, 0.181, 0.1155], forearm_L: [0.0216, 0.1468, 0.5276], forearm_R: [-0.2834, 0.0717, 0.1662], shin_L: [-0.6304, 0.0891, 0.8908], foot_L: [-0.9402, 0.1009, 1.1348], shin_R: [-0.8201, 0.0746, 0.4037], foot_R: [-1.0897, -0.0026, 0.681] },
   'wreck/f0': { pelvis: [-0.4963, 0.3123, 1.0718], head: [-0.1198, 0.2681, 0.5648], forearm_L: [0.1266, 0.2867, 1.045], hand_L: [0.2621, 0.1452, 0.8553], forearm_R: [-0.5212, 0.3809, 0.5791], hand_R: [-0.4715, 0.2629, 0.338], shin_L: [-0.6825, 0.2139, 1.3549], foot_L: [-1.0073, 0.2467, 1.6415], shin_R: [-0.8996, 0.2871, 0.8524], foot_R: [-1.1729, 0.1647, 1.1641] },
   'wreck/f1': { pelvis: [0.4034, 0.2893, 0.02], head: [0.7668, 0.2438, -0.4729], forearm_L: [1.0167, 0.2624, 0.0021], hand_L: [1.1549, 0.118, -0.1914], forearm_R: [0.3705, 0.3611, -0.4627], hand_R: [0.4201, 0.2434, -0.7032], shin_L: [0.2289, 0.1922, 0.2981], foot_L: [-0.0831, 0.2238, 0.5735], shin_R: [0.0104, 0.2672, -0.1985], foot_R: [-0.2522, 0.1497, 0.1009] },
   'wreck/f2': { pelvis: [-0.4989, 0.3126, -1.0331], head: [-0.151, 0.2625, -1.5134], forearm_L: [0.1157, 0.2816, -1.0313], hand_L: [0.2648, 0.1259, -1.2401], forearm_R: [-0.5519, 0.3936, -1.5115], hand_R: [-0.5006, 0.2718, -1.7604], shin_L: [-0.6568, 0.2144, -0.7538], foot_L: [-0.956, 0.2447, -0.4898], shin_R: [-0.8867, 0.296, -1.2567], foot_R: [-1.1385, 0.1832, -0.9696] },
@@ -108,6 +115,8 @@ const outlineMax = (man: string, joint: string): number => (man.startsWith('sar'
  *  to 0.217 (head), 0.203 to 0.216 (boots) and 0.052 to 0.154 (hands). What they lie over is a pack, thicker than the plate: the seat stays 57 to 72 mm
  *  up (it read 45 to 57), the left thigh 61 to 79 (64 to 72) and the right 16 to 25 (91 to 101). */
 const LIES_ON: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  // The radio man's hips read 46 mm over his chest rig, the observer's thighs 36 and 68. Neither man's upper arms are named.
+  'observer_team.glb': { spine: 0.01, pelvis: 0.05, head: 0.01, thigh_L: 0.04, thigh_R: 0.075, shin_L: 0.01, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'sarim_rifles.glb': { spine: 0.01, pelvis: 0.01, head: 0.01, thigh_L: 0.01, thigh_R: 0.01, foot_L: 0.01, foot_R: 0.01, upperarm_L: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'inf_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.025, thigh_L: 0.01, thigh_R: 0.01, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'inf_grenadier.glb': { spine: 0.01, pelvis: 0.05, head: 0.04, foot_L: 0.01, foot_R: 0.01, forearm_L: 0.01, forearm_R: 0.01 },

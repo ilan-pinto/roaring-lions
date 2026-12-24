@@ -8,6 +8,7 @@
  * (+0.35, -0.30) and (-0.35, +0.45). sarim_rifles takes a looser, uneven
  * wedge so it does not silhouette as inf_squad's (validate:meshes' IoU).
  */
+import type { Droop } from './borrowed-falls';
 import type { WeaponKind } from './hold';
 import type { ObserverSpec } from './observer';
 import type { RescueSpec } from './rescue';
@@ -91,6 +92,11 @@ export interface MotionTeam {
   /** The Observer Team's own clips (`motion/observer.ts`): observer_team. Its observer is held for the walk and kneels
    *  without the aim. */
   readonly observer?: ObserverSpec;
+  /** Falls taken from another team for a team with none of its own, by figure: which of `art/parts/<id>/falls.json`'s
+   *  motions he gets (`motion/borrowed-falls.ts`). */
+  readonly borrowedFalls?: Readonly<Record<string, string>>;
+  /** With `borrowedFalls`: kit bones that bend over as he comes down, by bone name. */
+  readonly fallDroops?: Readonly<Record<string, Droop>>;
   /** The Heavy MG Team's own clips (`motion/hmg-team.ts`): hmg_team. */
   readonly hmg?: boolean;
   /** The 60 mm crew's own clips (`motion/mortar-crew.ts`): mortar_team. */
@@ -262,6 +268,12 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     hold: true, kneel: true, formation: true, stride: true, ground: true, speedTiles: 0.8, sling: true, cadence: 3.0, swingLift: 0.14,
     fireKneels: true,
     observer: { spot: 'obs_spot', radio: 'obs_radio', right: 'L', eyeY: 1.59 },
+    // GH-2803, the lead on the fallen pose: two different falls, the Sarim Rifles' own. The observer goes over backward,
+    // binoculars on his chest; the radio man pitches onto his face, so the set stays on his back.
+    borrowedFalls: { obs_spot: 'fall', obs_radio: 'fallAlt' },
+    // Solved from the settled pose (GH-2803): bent at the socket until the tip is on the ground, and swung away from the
+    // observer. `observer_team_refit.test.ts` holds it there.
+    fallDroops: { obs_radio_ant: { r: [-0.31598, 0.88474, -0.33118, -0.08786], fromS: 1.1, toS: 1.7 } },
   },
   digger_crew: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.5 },
   // Ground only (ground-debt, 6 Oct): neither was through this pass before.
