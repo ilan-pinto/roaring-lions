@@ -2,7 +2,7 @@
   "unit": "breach_team",
   "variant": "team",
   "source": "assets/meshes/breach_team.glb",
-  "source_sha256": "6530cffa56b13f9457a887720dd3f8027ea264ba06bd8d6119065f880433a902",
+  "source_sha256": "530996b6723eb4924c490b21bf562c1a13f2c3351f463d97f20da619c189c32b",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

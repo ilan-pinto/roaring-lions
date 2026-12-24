@@ -33,8 +33,9 @@ export interface FigureSpec {
   readonly carry?: { readonly forearm: 'L' | 'R'; readonly pitchDeg: number };
   /** An item worn on the torso that hangs near the ground (breach_team's
    *  shield, `role` on the spine): moved onto a bone `${prefix}_${bone}` of
-   *  its own and, in `move` and `moveFire`, lifted up the torso until it is
-   *  never lower than it stands (`motion/carry.ts`). */
+   *  its own and, in `move` and `moveFire`, tilted about the hand until the
+   *  legs are behind it and lifted until it is never lower than it stands
+   *  (`motion/carry.ts`). */
   readonly lift?: { readonly role: string; readonly bone: string };
 }
 

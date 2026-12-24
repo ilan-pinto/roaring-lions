@@ -51,7 +51,7 @@ import { applyPinned, needsPinned } from './motion/pinned';
 import { applyPlaces } from './motion/places';
 import { applyWork } from './motion/work';
 import { applyRescue } from './motion/rescue';
-import { applyCarry } from './motion/carry';
+import { applyCarry, poseLift } from './motion/carry';
 import { applyGround } from './motion/ground';
 import { applyFormation } from './motion/formation';
 import { applyStride } from './motion/stride';
@@ -134,9 +134,10 @@ async function main(): Promise<void> {
   // that is not plain git (mortar_crew: `13f667ff+mortar-graft`).
   const baseLabel = args.find((a) => a.startsWith('--base='))?.slice(7);
   // --step=pinned: only the pinned huddle, on files already through the pass. --step=places: only `MotionTeam.places`.
+  // --step=lift: only the carried item's `move` and `moveFire` pose (`motion/carry.ts`).
   const step = args.find((a) => a.startsWith('--step='))?.slice(7);
-  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'places') {
-    throw new Error(`motion: unknown --step=${step} (only "pinned", "work" or "places")`);
+  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'places' && step !== 'lift') {
+    throw new Error(`motion: unknown --step=${step} (only "pinned", "work", "places" or "lift")`);
   }
   const ids = only ? only.split(',') : Object.keys(MOTION_TEAMS);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -157,6 +158,17 @@ async function main(): Promise<void> {
         continue;
       }
       const lines = applyPlaces(doc, id, spec.places, spec.corpseShift);
+      writeFileSync(outFile ?? file, await io.writeBinary(doc));
+      console.log(`MOTION ${id}`);
+      for (const l of lines) console.log(`  ${l}`);
+      continue;
+    }
+    if (step === 'lift') {
+      const lines = spec.figures.flatMap((f) => (f.lift ? poseLift(doc, id, f.prefix, f.lift) : []));
+      if (lines.length === 0) {
+        console.log(`MOTION ${id}: no lifted item, nothing to pose`);
+        continue;
+      }
       writeFileSync(outFile ?? file, await io.writeBinary(doc));
       console.log(`MOTION ${id}`);
       for (const l of lines) console.log(`  ${l}`);
