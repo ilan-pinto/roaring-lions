@@ -1,0 +1,51 @@
+// SCRATCH, GH-3114: the ground, same place and tick, per arm. npx tsx src/perf/zz-ground.ts <port> <outdir> <arm-label> <gpu> <jobs> [quality] [late]
+import fs from 'node:fs'; import path from 'node:path';
+import { chromium } from 'playwright';
+import { ensureDevServer, stopDevServer } from '../golden-diff/browser';
+import { hideHudExceptCanvas } from '../golden-diff/capture-protocol';
+import { gpuLaunchArgs } from '../ui-review/gpu';
+import { musicOffInitScript } from '../ui-review/music-off';
+const [PORT, OUT, LABEL, GPU, JOBS, Q = 'high', LATE = ''] = process.argv.slice(2) as string[];
+type V = [string, number, number, number];
+const J: Record<string, { map: string; views: V[]; hide?: string[]; pan?: [number, number, number] }> = {
+  arid: { map: 'beit_sahwan_outskirts', views: [['z1', 40.5, 39.5, 1], ['z2.5', 40.5, 39.5, 2.5], ['z5', 40.5, 39.5, 5]] },
+  road: { map: 'khan_rafid', views: [['z1', 24.5, 25.5, 1], ['z2.5', 9.5, 27, 2.5], ['z5', 11.5, 26, 5]] },
+  green: { map: 'wadi_halam_basin', views: [['z1', 24.5, 38.5, 1], ['z2.5', 24.5, 38.5, 2.5], ['z5', 24.5, 38.5, 5]] },
+  slope: { map: 'deir_amun_2', views: [['z1', 27.5, 38, 1], ['z2.5', 27, 38, 2.5], ['z2.5w', 10.5, 5.5, 2.5]] },
+  rep: { map: 'beit_sahwan_outskirts', views: [['a', 40.5, 39.5, 1], ['b', 40.5, 39.5, 5], ['c', 40.5, 39.5, 1]] },
+  bare: { map: 'wadi_halam_basin', views: [['z1', 24.5, 38.5, 1], ['z2.5', 24.5, 38.5, 2.5], ['z5', 24.5, 38.5, 5], ['soil', 15, 40, 5]], hide: ['grass-field', 'scatter', 'decor', 'props'] },
+  walls: { map: 'deir_amun_2', views: [['z5', 10, 5, 5], ['z5b', 13, 6, 5]], pan: [10, 5, 5] },
+  cliff: { pan: [31.7, 17.2, 5], map: 'wadi_tarfan', views: [['z1', 31.5, 17, 1], ['z5', 31.7, 17.2, 5], ['z5b', 15.7, 31.2, 5]] },
+};
+fs.mkdirSync(OUT!, { recursive: true });
+const root = process.cwd().replace(/\/tools$/, '');
+const dev = await ensureDevServer(Number(PORT), root, 'zz-ground'); if (dev === null) throw new Error('port held');
+const b = await chromium.launch({ headless: true, args: [...gpuLaunchArgs('metal'), '--enable-unsafe-webgpu'] }); let bad = 0;
+try { for (const j of JOBS!.split(',')) { const job = J[j]!; const T0 = Date.now();
+  const cx = await b.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  await cx.addInitScript(musicOffInitScript({}, { quality: Q as 'high' })); await cx.addInitScript('window.__name = (f) => f; window.__lionsFreezeLoop = true;');
+  const p = await cx.newPage(); p.setDefaultTimeout(120_000); const errs: string[] = [], tex: string[] = [];
+  p.on('pageerror', (e) => errs.push(String(e).slice(0, 200))); p.on('console', (m) => { if (m.type() === 'error' || /texture FAILED|unported/i.test(m.text())) errs.push(m.text().slice(0, 200)); });
+  p.on('request', (r) => { const m = /textures\/(.*?)(\?|$)/.exec(r.url()); if (m && /tile|t2\//.test(m[1]!)) tex.push(m[1]!); });
+  let open!: () => void; const gate = new Promise<void>((r) => { open = r; });
+  if (LATE) await p.route(new RegExp(LATE), async (r) => { await gate; await r.continue(); });
+  await p.goto(`http://localhost:${PORT}/?sandbox=${job.map}&tod=day&gpu=${GPU}`, { waitUntil: LATE ? 'domcontentloaded' : 'load' });
+  await p.waitForFunction('window.__lions !== undefined');
+  if (!LATE) await p.evaluate('window.__lions.renderer.groundTexturesSettled()');
+  await p.waitForTimeout(3500); await p.evaluate(hideHudExceptCanvas);
+  const grab = (x: number, y: number, z: number): Promise<string> => p.evaluate(`(async () => { const R = window.__lions.renderer; R.camera.x = ${x}; R.camera.y = ${y}; R.camera.zoom = ${z};
+    for (let k = 0; k < 3; k++) { await new Promise((r) => requestAnimationFrame(() => r())); R.frame(1, 0); await R.whenGpuIdle?.(); }
+    await new Promise((r) => requestAnimationFrame(() => r())); R.frame(1, 0);
+    const c = document.createElement('canvas'); c.width = R.canvas.width; c.height = R.canvas.height; c.getContext('2d').drawImage(R.canvas, 0, 0); return c.toDataURL('image/png').split(',')[1]; })()`) as Promise<string>;
+  await p.evaluate(`(async () => { const L = window.__lions, R = L.renderer; L.sel([]); R.setDebugLayerVisible('overlays', false); R.setDebugLayerVisible('fog', false); for (const h of ${JSON.stringify(job.hide ?? [])}) R.setDebugLayerVisible(h, false); R.camera.x = ${job.views[0]![1]}; R.camera.y = ${job.views[0]![2]}; R.camera.zoom = 1;
+    let n = 0; while (L.sim.tickCount < 210) { L.step(1, { paint: false }); R.frame(1, 50); if (++n % 20 === 0) { await new Promise((r) => requestAnimationFrame(() => r())); await R.whenGpuIdle?.(); } } })()`);
+  await p.waitForTimeout(1500);
+  if (process.env.NOMIP) console.log('NOMIP textures', await p.evaluate(`(() => { const u = window.__lions.renderer.groundMat.uniforms; let n = 0; for (const k of ['uSand','uRock','uScrub','uGrove','uKnoll','uSoil','uMottle']) { const t = u[k] && u[k].value; if (t && t.image && t.image.width > 1) { t.generateMipmaps = false; t.minFilter = 1003; t.magFilter = 1003; t.anisotropy = 1; t.dispose(); t.needsUpdate = true; n++; } } return n; })()`));
+  const save = async (tag: string): Promise<void> => { for (const [n, x, y, z] of job.views) fs.writeFileSync(path.join(OUT!, `${j}-${Q}-${LABEL}${tag}-${n}.png`), Buffer.from(await grab(x, y, z), 'base64')); };
+  if (LATE) { await save('-before'); open(); await p.evaluate('window.__lions.renderer.groundTexturesSettled()'); await p.waitForTimeout(1500); await save('-after'); } else await save('');
+  if (job.pan && Q === 'high') { const [px, py, pz] = job.pan; const step = await p.evaluate(`(() => { const R = window.__lions.renderer; const a = R.worldToScreen(31, 17), q = R.worldToScreen(32, 16); return Math.abs(q.x - a.x); })()`) as number;
+    for (let k = 0; k < 9; k++) { const d = k / 8 / step; fs.writeFileSync(path.join(OUT!, `pan-${j}-${LABEL}-${k}.png`), Buffer.from(await grab(px + d, py - d, pz), 'base64')); } }
+  const info = await p.evaluate(`(() => { const L = window.__lions, R = L.renderer, g = R.groundMat; return JSON.stringify({ tick: L.sim.tickCount, backend: R.backendInfo?.(), canvas: [R.canvas.width, R.canvas.height], ground: [g.type, g.name, g.terrain2], unported: R.nodeBackend?.stats?.().unported ?? null, blend: !!(R.groundBlendState?.data?.width > 1), theme: L.sim.terrain }); })()`);
+  console.log(j, Q, LABEL, `${((Date.now() - T0) / 1000).toFixed(0)}s`, info, 'images', [...new Set(tex)].join(' '), 'errs', errs.length, JSON.stringify([...new Set(errs)].slice(0, 4))); if (errs.length) bad++;
+  await cx.close(); } } finally { await b.close(); stopDevServer(dev, 'zz-ground'); }
+process.exit(0);
