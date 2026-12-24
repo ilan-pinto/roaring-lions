@@ -58,6 +58,8 @@ export {
   DRAG_KNEEL_TICKS,
   DRAG_MAX_TICKS,
   DRAG_WALK_UP_TICKS,
+  MEDIC_FAR_PICK_EVERY,
+  MEDIC_FAR_SQ,
   MEDIC_TAKEOVER_TILES,
 } from './tuning';
 export type { StructureType, StructureGate } from './structures';

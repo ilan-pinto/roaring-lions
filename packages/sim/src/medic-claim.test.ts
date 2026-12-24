@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { MED_IDLE, MED_TO_WOUNDED, MED_TREATING, MEDIC_TAKEOVER_TILES } from './tuning';
+import { MED_IDLE, MED_TENDING, MED_TO_WOUNDED, MED_TREATING, MEDIC_FAR_PICK_EVERY, MEDIC_FAR_SQ, MEDIC_TAKEOVER_TILES } from './tuning';
 
 // GH-3158: a fallen man goes to the medic who is clearly nearer, not to whoever claimed him first. Every type is test-only.
 const WOUNDED: UnitTypeJson = {
@@ -44,7 +44,7 @@ function scene(far: number, near: number) {
 
 describe('the nearer free medic gets the man (GH-3158)', () => {
   it('a medic clearly nearer takes him over, and the first one stops', () => {
-    const s = scene(12, 4);
+    const s = scene(7.5, 3);
     expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
     s.tick(1);
     expect(s.job(s.second)).toEqual([MED_TO_WOUNDED, s.man]);
@@ -56,7 +56,7 @@ describe('the nearer free medic gets the man (GH-3158)', () => {
   });
 
   it('nearer by less than the margin does not take him', () => {
-    const s = scene(12, 10);
+    const s = scene(7.5, 6);
     s.tick(40);
     expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
     expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
@@ -64,7 +64,7 @@ describe('the nearer free medic gets the man (GH-3158)', () => {
   });
 
   it('a job the player ordered is never taken over', () => {
-    const s = scene(12, 4);
+    const s = scene(7.5, 3);
     s.sim.queueCommand({ kind: 'rescue', ids: [s.first], target: s.man });
     s.tick(40);
     expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
@@ -79,9 +79,77 @@ describe('the nearer free medic gets the man (GH-3158)', () => {
   });
 
   it('who ordered the job is part of the state hash', () => {
-    const s = scene(12, 10);
+    const s = scene(7.5, 6);
     const before = s.sim.hash();
     (s.sim as unknown as { medOrdered: Uint8Array }).medOrdered[s.first] = 1;
     expect(s.sim.hash()).not.toBe(before);
+  });
+});
+
+const GUN: UnitTypeJson = {
+  id: 'mc_gun', role: 'infantry',
+  hull: { hp: 4000, armor: { front: 10, side: 10, rear: 10 }, figures: 4 },
+  mobility: { speed_tiles_s: 1 }, sensors: { optics: 1, sight_tiles: 0, signature: 1 },
+  weapons: [{ id: 'g', type: 'small_arms', range_tiles: 30, effective_range_tiles: 30, accuracy: 0.01, penetration: 0, damage: 0, suppression: 0, rof_per_min: 6 }],
+};
+const TENDER: UnitTypeJson = {
+  ...MEDIC, id: 'mc_tender',
+  rescue: { radius_tiles: 24, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75, tend_radius_tiles: 6 },
+  aura: { area: [{ radius: 2.5, affects: 'foot', heal_per_s: 0.02, heal_cap: 1.0, stationary: true }] },
+};
+
+/** A fallen man at (2.5, 5.5) in the sight of an identified gun at (28.5, 5.5) until `quiet`, and a medic `off` tiles from him. */
+function underFire(off: number, tender = false) {
+  const sim = new Sim({ seed: 0x3158_0003, width: 32, height: 16, capacity: 32 });
+  const w = sim.addUnitType(WOUNDED);
+  const b = sim.addUnitType(BLEEDER);
+  const m = sim.addUnitType(tender ? TENDER : MEDIC);
+  const g = sim.addUnitType(GUN);
+  sim.spawn(w, 0, fx.from(0.5), fx.from(15.5));
+  sim.debugKill(0);
+  const gun = sim.spawn(g, 1, fx.from(28.5), fx.from(5.5));
+  const squad = sim.spawn(b, 0, fx.from(2.5), fx.from(5.5));
+  const man = sim.entityCount;
+  const hit = sim as unknown as { applyDamage(t: number, d: Fx, by: number): void };
+  hit.applyDamage(squad, fx.fromInt(100), gun);
+  const medic = sim.spawn(m, 0, fx.from(2.5), fx.from(5.5 + off));
+  if (tender) {
+    const hurt = sim.spawn(b, 0, fx.from(3.5), fx.from(5.5 + off));
+    sim.state.hp[hurt] = fx.fromInt(200); // damaged, and no man falls from it
+  }
+  const state = { quiet: false };
+  const contact = (sim as unknown as { contact: Int32Array }).contact;
+  const run = (n: number): number[] => {
+    const states: number[] = [];
+    for (let k = 0; k < n; k++) {
+      contact[gun] = state.quiet ? 0 : 65536;
+      sim.tick();
+      states.push(sim.state.medState[medic] as number);
+    }
+    return states;
+  };
+  return { sim, medic, man, state, run };
+}
+
+describe('a far man is fetched only when his tile is not under fire (GH-3158)', () => {
+  it('under fire, 9 tiles off: the medic stays; once nothing identified can see the man, he goes within a second', () => {
+    const s = underFire(9);
+    expect(s.run(100).every((x) => x === MED_IDLE)).toBe(true);
+    s.state.quiet = true;
+    expect(s.run(MEDIC_FAR_PICK_EVERY)).toContain(MED_TO_WOUNDED);
+    expect(MEDIC_FAR_SQ / 65536).toBe(64);
+  });
+
+  it('under fire, 7 tiles off: he goes at once', () => {
+    const s = underFire(7);
+    expect(s.run(1)).toEqual([MED_TO_WOUNDED]);
+  });
+
+  it('a medic busy tending a squad still gets to the far man', () => {
+    const s = underFire(9, true);
+    expect(s.run(100)).toContain(MED_TENDING);
+    s.state.quiet = true;
+    expect(s.run(3 * MEDIC_FAR_PICK_EVERY)).toContain(MED_TO_WOUNDED);
+    expect(s.sim.state.medTarget[s.medic]).toBe(s.man);
   });
 });
