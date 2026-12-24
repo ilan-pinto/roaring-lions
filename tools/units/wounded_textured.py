@@ -36,11 +36,12 @@ OUT_DIR = os.path.join(REPO, "art", "meshes")
 #: `drape`      the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
 #: `hand_line_m` the crawl's hands, this far from the midline: a short upper arm cannot fold onto a closer line
 #: `tex`        bake width to ship (default 1024): the Sarim atlas at 1024 reads 229 px/m, under the 305 floor
+#: `gain`       bake brightness: with no dark rifle on him his tan cloth averages 0.224 albedo, over the 0.176 ceiling
 #: `glove_from` the role whose median texel colours the two clean hands (default: the torn source hands')
 SOURCES = {
     "wounded_kdf": {"team": "inf_squad", "prefix": "f1"},
     "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "wrist_m": 0.26,
-                      "drape": "keffiyeh", "glove_from": "boot", "hand_line_m": 0.35, "tex": 2048},
+                      "drape": "keffiyeh", "glove_from": "boot", "hand_line_m": 0.35, "tex": 1536, "gain": 0.88},
 }
 #: A folded hand is no wider than this round the forearm, so the mitten covers it.
 CUFF_M = 0.028
@@ -298,6 +299,15 @@ def _no_red(img):
     return int(red.sum())
 
 
+def _dim(img, gain):
+    """Scale the bake's brightness."""
+    px = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px.reshape(-1, 4)[:, :3] *= gain
+    img.pixels.foreach_set(px)
+    img.update()
+
+
 def _glove_uv(ob, hand):
     """The UV whose texel is nearest the median colour of the source hands: one flat glove colour from the bake."""
     me = ob.data
@@ -482,6 +492,7 @@ def build(team_id, out_path, tex, tris_target):
             img.scale(tex, h)
         if img.size[0]:
             print(f"[{team_id}] {img.name}: {_no_red(img)} red-hued texels turned to skin")
+            _dim(img, spec.get("gain", 1.0))
             img.pack()
             print(f"[{team_id}] image {img.name}: {img.size[0]}x{img.size[1]}, "
                   f"{img.size[0] * img.size[1] * 4 * 4 / 3 / 1048576:.2f} MiB logical")
