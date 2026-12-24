@@ -104,16 +104,18 @@ function die(f: SkinnedFile, clip: Death['clip'], k: number, turned = 0): { limb
 
 describe('a dead man\'s hips (GH-3169)', () => {
   // Of 1,896 deaths pushed at 0.5 m/s, the worst four files' worst, by how far behind him a thigh lay on 24 Dec with the old stops. (A Mortar Team's worst was 89 and is 45
-  // yet: one of those counted below.)
-  for (const [file, clip, k, was] of [
-    ['manpad_team.glb', 'idle', 7, 99],
-    ['mortar_crew.glb', 'idle', 5, 96],
-    ['atgm_cell.glb', 'idle', 15, 88],
-    ['at_nlos_team.glb', 'move', 22, 86],
+  // yet: one of those counted below.) `back`: how far behind him the thigh may lie now. 25 for all but one named exception (the
+  // factory manager, 24 Dec): on GH-3133's ATGM Cell this death starts from another pose, and the soft stop lets a thigh 29 back.
+  for (const [file, clip, k, was, back] of [
+    ['manpad_team.glb', 'idle', 7, 99, 25],
+    ['mortar_crew.glb', 'idle', 5, 96, 25],
+    ['atgm_cell.glb', 'idle', 15, 88, 30],
+    ['at_nlos_team.glb', 'move', 22, 86, 25],
   ] as const) it(`${file}, ${clip}, death ${k} (a thigh was ${was} degrees behind him)`, () => {
     const { hips } = die(files.find((f) => f.file === file)!, clip, k);
     expect(hips.length).toBeGreaterThanOrEqual(2);
-    expect(Math.min(...hips), 'degrees, less than 0 behind him').toBeGreaterThan(-25);
+    expect(Math.min(...hips), 'degrees, less than 0 behind him').toBeGreaterThan(-back);
+    if (back > 25) expect(Math.min(...hips), 'the exception is spent: delete it').toBeLessThanOrEqual(-25);
   });
 
   it('of every team, killed standing, in mid-stride, on one knee and pinned, few thighs lie behind him', () => {

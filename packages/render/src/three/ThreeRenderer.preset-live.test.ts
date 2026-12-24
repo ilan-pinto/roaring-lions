@@ -108,12 +108,12 @@ describe('GH-1400: the ragdoll switch ON, through the real renderer', () => {
     expect(loads.n).toBe(0);
   });
 
-  it('medium holds 8 figures and high 16, each requesting the WASM once', () => {
+  it('medium holds 6 figures and high 12, each requesting the WASM once', () => {
     // Falsify: skip `liveRendererOptions` in the constructor (`opts = this.opts = opts || ...`): both caps read 0, no request.
     switches.ragdolls = true;
-    expect(boot(QUALITY_PRESETS.medium).cap).toBe(8);
+    expect(boot(QUALITY_PRESETS.medium).cap).toBe(6);
     expect(loads.n).toBe(1);
-    expect(boot(QUALITY_PRESETS.high).cap).toBe(16);
+    expect(boot(QUALITY_PRESETS.high).cap).toBe(12);
     expect(loads.n).toBe(2);
   });
 

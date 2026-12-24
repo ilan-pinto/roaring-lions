@@ -33,6 +33,9 @@ export interface Thrown {
   /** The fastest any body moved over one step, m/s, and the fastest any body was turning after a step, rad/s. */
   readonly speedMS: number;
   readonly spinRadS: number;
+  /** `speedMS` in two: a thing on a rope with no legs of its own (a carbine), and every other body. */
+  readonly ropeMS: number;
+  readonly firmMS: number;
   /** The farthest any jointed body got from the joint that holds it to its parent, metres. */
   readonly gapM: number;
   /** The lowest and the highest any body's origin went, metres over the ground. */
@@ -118,7 +121,7 @@ export const THROWN_AT: { readonly x: number; readonly z: number } = AT;
  */
 export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguarded = false, scene: ThrowScene = {}): Thrown {
   const first: number[] = [];
-  const flat: { fig: number; parent: number; slung: boolean; arm: THREE.Vector3 }[] = [];
+  const flat: { fig: number; parent: number; slung: boolean; onRope: boolean; arm: THREE.Vector3 }[] = [];
   let thinMm = Infinity;
   let fatMm = 0;
   figures.forEach((fig, f) => {
@@ -126,7 +129,7 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
     for (const b of fig.bodies) {
       const p = b.parent >= 0 ? fig.bodies[b.parent] : null;
       flat.push({
-        fig: f, parent: b.parent, slung: b.slung === true,
+        fig: f, parent: b.parent, slung: b.slung === true, onRope: b.slung === true && !b.extra,
         arm: p ? new THREE.Vector3(b.at[0] - p.at[0], b.at[1] - p.at[1], b.at[2] - p.at[2]) : new THREE.Vector3(),
       });
       for (const c of [b.capsule, ...(b.extra ?? [])]) {
@@ -149,7 +152,8 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
   let prev = start;
   let reachM = 0;
   let restM = 0;
-  let speedMS = 0;
+  let ropeMS = 0;
+  let firmMS = 0;
   let spinRadS = 0;
   let gapM = 0;
   let lowM = Infinity;
@@ -168,7 +172,9 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
       const far = Math.hypot(p[o] - start[h], p[o + 1] - start[h + 1], p[o + 2] - start[h + 2]);
       reachM = Math.max(reachM, far);
       restM = Math.max(restM, far);
-      speedMS = Math.max(speedMS, Math.hypot(p[o] - prev[o], p[o + 1] - prev[o + 1], p[o + 2] - prev[o + 2]) / (PHYSICS_STEP_MS / 1000));
+      const v = Math.hypot(p[o] - prev[o], p[o + 1] - prev[o + 1], p[o + 2] - prev[o + 2]) / (PHYSICS_STEP_MS / 1000);
+      if (b.onRope) ropeMS = Math.max(ropeMS, v);
+      else firmMS = Math.max(firmMS, v);
       lowM = Math.min(lowM, p[o + 1]);
       highM = Math.max(highM, p[o + 1]);
       if (b.parent < 0 || b.slung) return;
@@ -180,5 +186,5 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
   }
   const { steps, broke } = inc;
   inc.dispose();
-  return { figures: figures.length, bodies: flat.length, thinMm, fatMm, reachM, restM, speedMS, spinRadS, gapM, lowM, highM, steps, broke };
+  return { figures: figures.length, bodies: flat.length, thinMm, fatMm, reachM, restM, speedMS: Math.max(ropeMS, firmMS), ropeMS, firmMS, spinRadS, gapM, lowM, highM, steps, broke };
 }
