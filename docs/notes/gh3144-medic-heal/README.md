@@ -2,7 +2,7 @@
 
 Pictures only, 24 Dec 2026. Nothing here is in the game. 0 Meshy credits.
 
-- `sheet.png`: today, A and B in the game at zoom 1 and 2.5, the loops close up, and each pose from four sides.
+- `sheet.jpg`: today, A and B in the game at zoom 1 and 2.5, the loops close up, and each pose from four sides.
 - `loops-close.gif`, `loops-zoom1.gif`: the loops side by side, close and at real play size.
 - `close-a.png`, `close-home.png`, `close-b.png`: Blender close-ups. In A the kneeling man is a stand-in from `inf_squad`.
 
