@@ -146,7 +146,7 @@ No new mark, bar or bubble. The unit blurb changes to say he pulls men out first
 hold only beside the man (`DRAG_HOLD_REACH_SQ`, 0.35 tile), after walking up for at most 5 s; a man on a tile he cannot
 stand on is taken from the 2-tile reach. Having taken hold he kneels 8 ticks (0.4 s) before he drags, so the picture does
 not lag behind (`DRAG_KNEEL_TICKS`). There is no drag-line slide. Pickups with no drag keep their reach. The
-measurements of the built rule are on GH-3158; the table in section 7 is the prototype's, with the 8-tile search.
+measurements of the built rule are on GH-3158; the table in section 7 is the prototype's, with the 8-tile search. As built after review: the walk up is a straight line over open ground only (never the flow field, which can lead back out of the treat reach round a wall or a ridge).
 
 ## 7. What was measured
 
