@@ -208,6 +208,70 @@ describe('G1: the maths on numbers', () => {
     expect([...seenColours].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   });
 
+  it('GH-3103: a SMALL blood mark (seed >= 1) draws the frozen small shape, and a pool (seed < 1) is unchanged', () => {
+    /** The small mark, literals: the quad is /0.5, three to five lobes (amp 0.2), a nine-lobe ripple (0.09), a tail by shape (0, 0.18, 0.3), no growth, no satellites. */
+    const frozenSmall = (s: number, t: number, seed: number, hl: number, age: number): number => {
+      const sd = seed - 1;
+      const si = Math.floor(sd * 100000);
+      const u = hash32(si, 61);
+      const lobes = 3 + Math.floor(3 * hash32(si, 67));
+      const tear = u < 0.34 ? 0 : u < 0.67 ? 0.18 : 0.3;
+      const su = s / 0.5;
+      const sv = t / 0.5;
+      const r = Math.hypot(su, sv);
+      const th = r > 0 ? Math.atan2(sv, su) : 0;
+      const rw = r * (1 + 0.2 * Math.sin(lobes * th + 2 * Math.PI * sd)) * (1 + 0.09 * Math.sin(9 * th + 40 * sd)) * (1 + tear * (r > 0 ? su / r : 1));
+      const E = Math.abs(hl);
+      const fade = E > 0 ? 1 - ss(E - 20, E, Math.max(age, 0)) : 1;
+      return 0.94 * (1 - ss(0.62, 1, rw)) * fade;
+    };
+    const rnd = lcg(3103);
+    let drawn = 0;
+    const tails = new Set<number>();
+    for (let i = 0; i < 400; i++) {
+      const s = rnd() * 2.2 - 1.1;
+      const t = rnd() * 2.2 - 1.1;
+      const seed = 1 + rnd();
+      const age = rnd() * 80;
+      const hl = -75;
+      const got = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, age, hl);
+      const want = frozenSmall(s, t, seed, hl, age);
+      expect(got.alpha, `small at (${s}, ${t}) seed ${seed}`).toBeCloseTo(want, 5);
+      expect(got.colour).toBe(age < 0 ? 9 : got.colour);
+      if (want > 0) drawn++;
+      const u = hash32(Math.floor((seed - 1) * 100000), 61);
+      tails.add(u < 0.34 ? 0 : u < 0.67 ? 1 : 2);
+    }
+    expect(drawn, 'anti-vacuity: most points land on the mark').toBeGreaterThan(40);
+    expect([...tails].sort(), 'all three shapes are reached').toEqual([0, 1, 2]);
+    // A pool (seed < 1) is the frozen pool: the same call, the same number (the 500-point test above holds the rest).
+    const pool = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, 0.1, 0.1, 0.4, 20, 0);
+    expect(pool.alpha).toBeCloseTo(frozenDecalAlpha('blood', 0.1, 0.1, 0.4, 20, 0).alpha, 5);
+  });
+
+  it('GH-3103: a small mark stays inside its quad: the border of [-1, 1]^2 draws next to nothing, on 400 seeds', () => {
+    const rnd = lcg(31031);
+    let worst = 0;
+    for (let i = 0; i < 400; i++) {
+      const seed = 1 + rnd();
+      for (let k = 0; k <= 20; k++) {
+        const e = -1 + k / 10;
+        for (const [s, t] of [[e, 1], [e, -1], [1, e], [-1, e]] as const) worst = Math.max(worst, decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, 10, -75).alpha);
+      }
+    }
+    expect(worst).toBeLessThan(0.06);
+  });
+
+  it('a mark is no oval: across the three shapes the small mark\'s outline is NOT the pool\'s symmetric disc (its +s and -s reach differ for a tailed seed)', () => {
+    let tailed = 0;
+    for (let i = 0; i < 60; i++) {
+      const seed = 1 + (i + 0.5) / 60;
+      const reach = (dir: number): number => { let r = 0; for (let k = 0; k <= 200; k++) if (decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, dir * k / 200, 0, seed, 10, -75).alpha > 0.1) r = k / 200; return r; };
+      if (reach(-1) - reach(1) > 0.05) tailed++;
+    }
+    expect(tailed, 'a share of the seeds trail a tail on -s').toBeGreaterThan(8);
+  });
+
   it('an index outside the kind table reads opacity 0 (the legacy a = 0.0 and its discard); the kind decodes as int(x + 0.5)', () => {
     expect(decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, 15, 0, 0, 0.3, 0, 1).alpha).toBe(0);
     expect(decalKindOps(NUMBER_OPS, 2.9999)).toBe(3);

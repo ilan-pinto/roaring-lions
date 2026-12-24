@@ -2,7 +2,7 @@
 // oracle: it takes only its literals, never the function under test.
 import { describe, expect, it } from 'vitest';
 import { NUMBER_OPS } from '../fog-ops';
-import { BLOOD_DUSK_LIFT, BLOOD_STAIN_ROUGHNESS, bloodToneHexFor, bloodStainOps } from './blood-maths';
+import { BLOOD_BODY_DUSK_LIFT, BLOOD_DUSK_LIFT, BLOOD_STAIN_ROUGHNESS, bloodToneHexFor, bloodStainOps } from './blood-maths';
 
 const ss = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -123,5 +123,33 @@ describe('the blood ramp under dusk light (GH-3103, Old Mac\'s dusk pictures)', 
       expect(g).toBeGreaterThanOrEqual(b);
       expect(r).toBeLessThan(255);
     }
+  });
+});
+
+describe('the blood on a uniform under dusk light (GH-3103, the second round of Old Mac\'s dusk pictures)', () => {
+  const channels = (hex: string): readonly [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as readonly [number, number, number];
+  const RAMP = { fresh: '#8E1210', mid: '#6A1511', dry: '#4A2012' } as const;
+  const TONES = ['fresh', 'mid', 'dry'] as const;
+  const body = (lift: Readonly<Record<'fresh' | 'mid' | 'dry', number>>): (readonly [number, number, number])[] => TONES.map((t) => channels(bloodToneHexFor(RAMP[t], 'dusk', t, lift)));
+  /** The rule: the stain is never brighter in red than fresh blood by DAY on the same cloth, and the dry tone reads brown, not orange. */
+  const dayFreshRed = channels(RAMP.fresh)[0];
+  it('the body\'s own factors start at 1.0: the cloth is lit by the same dusk sun', () => {
+    expect(BLOOD_BODY_DUSK_LIFT).toEqual({ fresh: 1, mid: 1, dry: 1 });
+  });
+  it('no body tone is brighter in red than fresh blood by day, and the dry tone is brown (red at most 100), at the body\'s factors', () => {
+    const tones = body(BLOOD_BODY_DUSK_LIFT);
+    for (const [r] of tones) expect(r).toBeLessThanOrEqual(dayFreshRed);
+    const [r, g, b] = tones[2] as readonly [number, number, number];
+    expect(r).toBeLessThanOrEqual(100);
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
+  });
+  it('the ground\'s shared factors FAIL that rule (today\'s: the dry tone is orange, red 170 against fresh-by-day 142)', () => {
+    const tones = body(BLOOD_DUSK_LIFT);
+    expect(tones[2]?.[0]).toBeGreaterThan(dayFreshRed);
+    expect(tones[2]?.[0]).toBeGreaterThan(100);
+  });
+  it('the ground\'s own lift is untouched: the pool and the drops keep fresh 1.4, drying 1.7, dry 2.3', () => {
+    expect(BLOOD_DUSK_LIFT).toEqual({ fresh: 1.4, mid: 1.7, dry: 2.3 });
   });
 });

@@ -16,7 +16,7 @@ import {
 } from './blood';
 
 import { BLOOD_SEGMENT, UNIT_HOOK_SEGMENTS, UNIT_SEGMENTS_WITHOUT_NODE_TERM } from '../material-names';
-import { PROGRAM_KEY } from './blood';
+import { PROGRAM_KEY, smallMarkShape } from './blood';
 import { ProgramWarmer } from './program-warm';
 import { BLOOD_RECORD_KEY } from './blood-maths';
 import { PORTED_MATERIAL_KEYS } from '../backend/unported';
@@ -169,13 +169,13 @@ describe('the renderer wires the rescue signal to the sim event (GH-3103)', () =
     expect(src).not.toMatch(/st\.removed\[id\] === 1\)\s*this\.bloodRescued/);
     expect(src).not.toMatch(/removed\[[a-z]+\] === 1[^\n]*\n?[^\n]*bloodRescued/);
   });
-  it('the dusk-lifted ramp reaches the decal palette (all three tones) and both tone sets (one source)', () => {
+  it('the dusk-lifted ramp reaches the decal palette (all three tones) and both tone sets (one source, the body\'s on its own factors)', () => {
     for (const [k, t] of [['blood', 'fresh'], ['bloodMid', 'mid'], ['bloodDry', 'dry']] as const) {
       expect(src).toContain(`${k}: bloodToneHexFor(this.overlayColor(decalKeys.${k}), resolveTimeOfDay(opts.timeOfDay), '${t}')`);
     }
-    expect(src.match(/bloodTones\(\s*this\.bloodRampHex\(\)/g)).toHaveLength(2);
-    expect(src).toContain("fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh')");
-    expect(src).toContain("dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry')");
+    expect(src.match(/bloodTones\(\s*this\.bloodRampHex\((BLOOD_BODY_DUSK_LIFT)?\)/g)).toHaveLength(2);
+    expect(src).toContain("fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh', lift)");
+    expect(src).toContain("dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry', lift)");
   });
 });
 
@@ -260,3 +260,43 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     }
   });
 });
+
+describe('a landed drop\'s mark is no dot (GH-3103, Old Mac\'s dusk pictures)', () => {
+  const src = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
+  const marks = (half: number): ReturnType<typeof smallMarkShape>[] => {
+    const out: ReturnType<typeof smallMarkShape>[] = [];
+    for (let i = 0; i < 300; i++) out.push(smallMarkShape(half, 10 + i * 0.37, 20 + (i % 17) * 0.91, 1, 0.4));
+    return out;
+  };
+  it('the sizes spread over 0.65x to 1.65x of the class (the old marks were one size per class)', () => {
+    const ms = marks(0.09);
+    const sizes = ms.map((m) => Math.sqrt(m.halfLength * m.halfWidth));
+    expect(Math.min(...sizes)).toBeLessThan(0.09 * 0.75);
+    expect(Math.max(...sizes)).toBeGreaterThan(0.09 * 1.5);
+  });
+  it('a third of them are round, a third short ovals and a third long streaks, all of the same area as the round mark of their size', () => {
+    const ms = marks(0.09);
+    const ratios = ms.map((m) => m.halfLength / m.halfWidth);
+    const round = ratios.filter((r) => Math.abs(r - 1) < 1e-9).length;
+    const oval = ratios.filter((r) => Math.abs(r - 1.6) < 1e-9).length;
+    const streak = ratios.filter((r) => Math.abs(r - 2.5) < 1e-9).length;
+    expect(round + oval + streak).toBe(300);
+    for (const n of [round, oval, streak]) expect(n).toBeGreaterThan(60);
+  });
+  it('the long axis points along the drop\'s flight, whatever it is, and the same landing gives the same mark', () => {
+    for (const [vx, vz] of [[1, 0], [0, 1], [-1, 0], [0.6, -0.8]] as const) {
+      expect(smallMarkShape(0.09, 5, 5, vx, vz).facingRad).toBeCloseTo(Math.atan2(vz, vx), 12);
+    }
+    expect(smallMarkShape(0.09, 5.2, 6.7, 1, 1)).toEqual(smallMarkShape(0.09, 5.2, 6.7, 1, 1));
+  });
+  it('the renderer stamps a small mark with its shape and a seed of 1 + seed (the shader\'s "not a pool"), and the ground\'s drops pass their flight', () => {
+    expect(src).toContain('seed: 1 + st.seed');
+    expect(src).toContain('smallMarkShape(half, x, z, vx, vz)');
+    expect(src).toContain('(x, z, big, vx, vz) => {');
+  });
+  it('the body\'s ramp rides BLOOD_BODY_DUSK_LIFT and the ground\'s keeps the shared one', () => {
+    expect(src).toContain('this.bloodRampHex(BLOOD_BODY_DUSK_LIFT)');
+    expect(src).toContain('this.bloodToneSet = bloodTones(this.bloodRampHex());');
+  });
+});
+

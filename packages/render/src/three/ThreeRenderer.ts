@@ -777,6 +777,7 @@ import {
 import {
   BLOOD_WET_BODY_SCALE,
   BloodSpatter,
+  smallMarkShape,
   addBloodParts,
   bloodLieSpots,
   bloodNow,
@@ -787,7 +788,7 @@ import {
   warmBloodBody,
   type BloodTones,
 } from './units/blood';
-import { bloodToneHexFor } from './units/blood-maths';
+import { BLOOD_BODY_DUSK_LIFT, bloodToneHexFor } from './units/blood-maths';
 import { bloodAllowed } from './units/blood-gate';
 import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
@@ -15926,12 +15927,15 @@ export class ThreeRenderer implements Renderer {
   // (the dead awaiting their settle, the pools waiting for the fog, the small marks) are `units/blood-marks.ts`.
   // ------------------------------------------------------------------
 
-  /** The ramp's three hexes through the palette (a team-colour variant or a resolver sees the same keys), lifted at dusk (`BLOOD_DUSK_LIFT`). */
-  private bloodRampHex(): { fresh: string; mid: string; dry: string } {
+  /**
+   * The ramp's three hexes through the palette (a team-colour variant or a resolver sees the same keys). The ground's (the spatter's
+   * fresh tone) is lifted at dusk by `BLOOD_DUSK_LIFT`; the BODY's, a stain on cloth the same dusk sun lights, by `BLOOD_BODY_DUSK_LIFT`.
+   */
+  private bloodRampHex(lift?: Readonly<Record<'fresh' | 'mid' | 'dry', number>>): { fresh: string; mid: string; dry: string } {
     return {
-      fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh'),
-      mid: bloodToneHexFor(this.overlayColor('blood.1'), this.timeOfDay, 'mid'),
-      dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry'),
+      fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh', lift),
+      mid: bloodToneHexFor(this.overlayColor('blood.1'), this.timeOfDay, 'mid', lift),
+      dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry', lift),
     };
   }
 
@@ -15947,7 +15951,7 @@ export class ThreeRenderer implements Renderer {
   private bloodBodyTonesNow(): BloodTones {
     if (this.bloodBodyToneSet === null) {
       this.bloodBodyToneSet = bloodTones(
-        this.bloodRampHex(),
+        this.bloodRampHex(BLOOD_BODY_DUSK_LIFT),
         this.opts.weather === 'rain' ? BLOOD_WET_BODY_SCALE : 1
       );
     }
@@ -15969,7 +15973,11 @@ export class ThreeRenderer implements Renderer {
       const sink: BloodSink = {
         visible: (x, z) => this.isVisible(x, z),
         groundY: (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        stamp: (x, z, half, simMs, fade) => this.stampGroundDecalAt({ ...this.persistentStamp('blood', x, z, half), simMs, fade }),
+        stamp: (x, z, half, simMs, fade, shape) => {
+          const st = this.persistentStamp('blood', x, z, half);
+          // A small mark: its own quad (long axis along the drop's flight) and a seed of `1 + seed`, which the shader reads as "not a pool".
+          return this.stampGroundDecalAt(shape === undefined ? { ...st, simMs, fade } : { ...st, ...shape, seed: 1 + st.seed, simMs, fade });
+        },
         setFade: (serial, word) => this.decalsPersistent.setBloodFade(serial, word),
         birthSec: (serial) => this.decalsPersistent.stampBirthSec(serial),
       };
@@ -15985,10 +15993,13 @@ export class ThreeRenderer implements Renderer {
         256,
         t,
         (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
-        (x, z, big) => {
+        (x, z, big, vx, vz) => {
           // Fewer than the trial drew: one landing in four leaves a mark (one in two for a big drop), and the marks are capped.
           this.bloodLandings += 1;
-          if (this.bloodLandings % (big ? 2 : 4) === 0) this.ensureBloodMarks().small(x, z, big ? 0.16 : 0.09, this.bloodSimMs(), this.bloodSimMs() / 1000);
+          if (this.bloodLandings % (big ? 2 : 4) === 0) {
+            const half = big ? 0.16 : 0.09;
+            this.ensureBloodMarks().small(x, z, half, this.bloodSimMs(), this.bloodSimMs() / 1000, smallMarkShape(half, x, z, vx, vz));
+          }
         }
       );
       this.scene.add(this.bloodSpatter.mesh);

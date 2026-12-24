@@ -79,15 +79,15 @@ const DECAL_PINS: Record<'dry' | 'wet', { defines: unknown; vertex: string; frag
   dry: {
     defines: {},
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch); GH-3103: the blood kind (one more branch and the three blood colours, +1818 chars, the vertex program and the uniform names untouched).
-    fragment: 'fa50fe618c3f5040a8e0352fa907d98b6ec8d6af713ebe68b556555232894504:12993',
+    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch); GH-3103: the blood kind (one more branch and the three blood colours, +1818 chars, the vertex program and the uniform names untouched); GH-3103, the small mark: one branch inside the blood kind for a stamp whose seed is 1 + seed (+914 chars; the pool's own lines, the vertex program and the uniform names untouched).
+    fragment: '37a2d6fa281b3938b3d5a8db492d12be89c1dd87f5bfc88ee3ec59348d405e03:13907',
     uniforms: '81bca1376fb849126953aa7cbda35fbb75d32748844a716d5b7f15d8498e9815:434',
   },
   wet: {
     defines: { DECAL_WET: '' },
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    // GH-1892, as dry; GH-3103, as dry.
-    fragment: '325124662c9cb714cc64219cd1bfc18416f9a752c34aa4b73b31b1a11fa9ed67:13499',
+    // GH-1892, as dry; GH-3103, as dry (both rounds).
+    fragment: '79890cc3241a1939a49251ef1b2db6f1dd374f1d31f05b2e59445e6f3b16a7a9:14413',
     uniforms: 'f0f060f71c4635e07dc369ce3e9088bfc0183b0756bdb88524629bf8a5136f24:457',
   },
 };

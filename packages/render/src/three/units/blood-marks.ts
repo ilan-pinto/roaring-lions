@@ -15,6 +15,7 @@
  *     than `SMALL_CAP_MAX`; each fades out `SMALL_LIFE_SEC` after it fell, and at the cap the OLDEST is hurried out first.
  */
 import { BLOOD_RESCUE_FADE_SEC } from '../decal-maths';
+import type { SmallMarkShape } from './blood';
 
 export const LIE_TIMEOUT_SEC = 10;
 export const PENDING_CAP = 128;
@@ -32,7 +33,7 @@ export interface BloodSink {
   visible(x: number, z: number): boolean;
   groundY(x: number, z: number): number;
   /** Stamps one `blood` decal; returns its serial, or -1 when the ground refuses it (a terrace). `fade` is the decal's fade word. */
-  stamp(x: number, z: number, half: number, simMs: number, fade: number): number;
+  stamp(x: number, z: number, half: number, simMs: number, fade: number, shape?: SmallMarkShape): number;
   setFade(serial: number, word: number): boolean;
   birthSec(serial: number): number | null;
 }
@@ -153,7 +154,7 @@ export class BloodMarks {
   }
 
   /** A small mark where a drop fell (only if the tile is in sight), under the cap, oldest-first fading. */
-  small(x: number, z: number, half: number, simMs: number, nowSec: number): void {
+  small(x: number, z: number, half: number, simMs: number, nowSec: number, shape?: SmallMarkShape): void {
     if (!this.sink.visible(x, z)) return;
     this.smalls = this.smalls.filter((m) => m.endSec > nowSec);
     const cap = Math.min(SMALL_CAP_MAX, SMALL_CAP_BASE + SMALL_CAP_PER_POOL * this.pools);
@@ -167,7 +168,7 @@ export class BloodMarks {
       }
       return;
     }
-    const serial = this.sink.stamp(x, z, half, simMs, -SMALL_LIFE_SEC);
+    const serial = this.sink.stamp(x, z, half, simMs, -SMALL_LIFE_SEC, shape);
     if (serial >= 0) this.smalls.push({ serial, endSec: nowSec + SMALL_LIFE_SEC, hurried: false });
   }
 

@@ -87,6 +87,15 @@ export function bloodStainOps<T>(o: Ops<T>, i: BloodStainInput<T>): { rgb: [T, T
  */
 export const BLOOD_DUSK_LIFT = { fresh: 1.4, mid: 1.7, dry: 2.3 } as const;
 
+/**
+ * The BODY's dusk factors (Old Mac's dusk pictures, the second round). The lift above was read off the GROUND, where the dusk grade sinks a
+ * pool into near-black; a stain on a uniform is lit by the same dusk sun and needs no help, and with the ground's factors it glowed (on the
+ * KDF dead the brightest thing in the frame; Sarim's light cloth turned the dry tone orange at x2.3). Start at x1.0: the stain keeps its
+ * palette tone at dusk. The rule (`blood-maths.test.ts`): no tone is brighter in red than FRESH blood by day, and the dry tone reads brown,
+ * not orange. A reading from the pictures may raise a factor, and no further than the rule allows.
+ */
+export const BLOOD_BODY_DUSK_LIFT = { fresh: 1, mid: 1, dry: 1 } as const;
+
 /** The ramp tone `hex` ('#RRGGBB') of kind `tone` under `light`: lifted at dusk by `BLOOD_DUSK_LIFT[tone]`, as given otherwise. */
 export function bloodToneHexFor(hex: string, light: 'dawn' | 'day' | 'dusk', tone: 'fresh' | 'mid' | 'dry', lift: Readonly<Record<'fresh' | 'mid' | 'dry', number>> = BLOOD_DUSK_LIFT): string {
   if (light !== 'dusk') return hex;

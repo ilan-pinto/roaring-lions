@@ -25,6 +25,10 @@ import {
   COLOUR_TREAD,
   COLOUR_WEAR,
   BLOOD_ALPHA,
+  BLOOD_SMALL_AMP,
+  BLOOD_SMALL_RIPPLE,
+  BLOOD_SMALL_SCALE,
+  BLOOD_SMALL_TEAR,
   BLOOD_EXTRA_LIFT,
   BLOOD_FADE_SEC,
   BLOOD_RESCUE_DRY_EXTRA,
@@ -581,6 +585,19 @@ describe('blood (GH-3103): the pool, its fade word and its lift', () => {
     expect(DECAL_FRAGMENT_SHADER).toContain(`${BLOOD_ALPHA.toFixed(6)} * max(mainB, drops) * fadeA`);
     expect(DECAL_FRAGMENT_SHADER).toContain(`smoothstep(fadeEnd - ${BLOOD_FADE_SEC.toFixed(6)}, fadeEnd`);
     expect(DECAL_FRAGMENT_SHADER).toContain(`${BLOOD_RESCUE_DRY_EXTRA.toFixed(6)} * lateAge`);
+  });
+  it('carries the small mark (seed >= 1) as the same arithmetic as decalAlphaOps: its constants, its two hashes, the tail, the quad scale', () => {
+    const g = DECAL_FRAGMENT_SHADER;
+    expect(g).toContain('if (seed >= 1.0) {');
+    expect(g).toContain('float shapeU = rlHash(sdi, 61);');
+    expect(g).toContain('3.0 + floor(3.0 * rlHash(sdi, 67))');
+    expect(g).toContain(`vec2 sq = vOffset / ${BLOOD_SMALL_SCALE.toFixed(6)};`);
+    expect(g).toContain(`float wobS = rS * (1.0 + ${BLOOD_SMALL_AMP.toFixed(6)} * sin(lobesS * thetaS`);
+    expect(g).toContain(`float rippleS = 1.0 + ${BLOOD_SMALL_RIPPLE.toFixed(6)} * sin(9.0 * thetaS + 40.0 * sd);`);
+    expect(g).toContain(`shapeU < 0.34 ? ${BLOOD_SMALL_TEAR[0].toFixed(6)} : (shapeU < 0.67 ? ${BLOOD_SMALL_TEAR[1].toFixed(6)} : ${BLOOD_SMALL_TEAR[2].toFixed(6)})`);
+    expect(g).toContain('wobS * rippleS * (1.0 + tearS * cosS)');
+    // The pool's own line is still the one before it, unchanged.
+    expect(g).toContain(`a = ${BLOOD_ALPHA.toFixed(6)} * max(mainB, drops) * fadeA;\n      if (seed >= 1.0) {`);
   });
 });
 
