@@ -90,7 +90,7 @@ function extent(vals: number[]): number {
 
 /** glTF: +Y up, +X forward, Blender's +Y left is -Z. */
 function build(prefix: string, body: Body): Record<string, number> {
-  const flesh = body.verts.filter((v) => v.role !== 'weapon' && v.role !== 'metal');
+  const flesh = body.verts.filter((v) => v.role !== 'weapon' && v.role !== 'launcher' && v.role !== 'metal');
   const ys = flesh.map((v) => v.p[1]);
   const lo = Math.min(...ys);
   const h = Math.max(...ys) - lo;
@@ -136,7 +136,7 @@ describe('a crew cut from one body: different builds, every man armed (the 22 Oc
 
     it(`${file}: every living body carries a weapon on its own bones`, () => {
       const { living, byBody } = bodies(path);
-      const bare = living.filter((p) => byBody.get(p)!.verts.filter((v) => v.role === 'weapon').length < MIN_WEAPON_VERTS);
+      const bare = living.filter((p) => byBody.get(p)!.verts.filter((v) => v.role === 'weapon' || v.role === 'launcher').length < MIN_WEAPON_VERTS);
       expect(living.length, `${file}: living bodies`).toBeGreaterThanOrEqual(2);
       expect(bare, `${file}: bodies with fewer than ${MIN_WEAPON_VERTS} weapon vertices on their own bones`).toEqual([]);
     });
