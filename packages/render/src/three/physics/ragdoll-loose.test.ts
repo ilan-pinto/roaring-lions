@@ -68,10 +68,11 @@ describe('the joints (GH-3150)', () => {
     expect(inc.atLimit).toBe(false);
   });
 
-  it('nothing holds a man back while he falls: a dropped rod keeps to free fall for the first 1.5 s', () => {
-    const { poses } = run([{ bodies: [rod(-1, [0, 0, 0], 0, null, [0, 0, 1])] }], flat(-30));
-    expect(poses[90][1]).toBeCloseTo(-0.5 * 9.81 * 1.5 * 1.5, 0);
-    expect(Math.abs(poses[90][1] + 0.5 * 9.81 * 1.5 * 1.5)).toBeLessThan(0.15);
+  it('nothing holds a man back while he falls: a dropped rod is in free fall at 1.5 s, and at 2 s if it is still falling; then it is braked', () => {
+    const { poses } = run([{ bodies: [rod(-1, [0, 0, 0], 0, null, [0, 0, 1])] }], flat(-60));
+    for (const s of [1.5, 2]) expect(Math.abs(poses[s * 60][1] + 0.5 * 9.81 * s * s), `${s} s`).toBeLessThan(0.25);
+    // Metres a second at 3.25 s: 32 if nothing braked it.
+    expect((poses[192][1] - poses[198][1]) * 10).toBeLessThan(2);
   });
 });
 

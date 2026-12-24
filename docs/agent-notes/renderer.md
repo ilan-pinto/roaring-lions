@@ -652,7 +652,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **One world per incident** (an entity's figures, killed on one tick): measured, a shared world's bits move when
   unrelated bodies are added. Bodies start at the identity rotation with their capsules rotated inside them, so a
   joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, hinge +-1.4 rad, a muscle tone toward it that
-  fades over 0.6 s to nothing; from 1.5 s on his bodies are damped, up to 10 a second: see GH-3150 below).
+  fades over 0.6 s to nothing; once he has slowed, from 1.5 s on, his bodies are damped, up to 10 a second: see GH-3150 below).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
   hip) ride their parent. Capsules from the body's own
@@ -702,8 +702,10 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **His joints stay loose until he lies still (GH-3150).** The tone ended at stiffness 0 and damping 0, a brake in Rapier: every joint
   locked 0.6 s after the death. It ends at 1e-6 now (`TONE_GONE_DAMPING`). From 0.65 to 1 s the median joint turns 46 degrees, where it
   turned 9; the slowest men are down sooner (97th in 100: 1.5 s, was 1.8); two officer teams' weapons lie down. The locked joints also crept
-  the body over the ground, and a rifle, a capsule, rolls for ever: 9 deaths in 10 were stopped dead by the 4 s limit. From 1.5 s
-  every body is damped (`REST_STEP`), and in the last second the median death moves 2 mm, not 61; 45 in 100 still end at the limit.
+  the body over the ground, and a rifle, a capsule, rolls for ever: 9 deaths in 10 were stopped dead by the 4 s limit. From 1.5 s,
+  once nothing in the death moves faster than 3 m/s, and from 2 s whatever it does, every body is damped (`REST_STEP`), and in the last second the median death moves 2 mm, not 61; 45 in 100 still end at the limit.
+  By the clock alone, a man a howitzer threw down a steep hill was braked in the air and floated; later than 2 s, on a long 51% slope he
+  slid off his ground patch and the guard ended him, which puts him back where he was hit (of 300 deaths 56 from 2.5 s, 3 now, 66 before).
   **It does not cure sitting up**: 27 men of 3,168 with the trunk over 45 degrees, 26 before (over 35: 47, was 69), most of them the
   Charge Squad. Wider hip limits make it worse. A stiffer waist and hips (0.5 and 0.7 rad) read 11, not taken: it changes how every
   body lies. The limits are about the pose he died in, not about his body, and a man who died crouched can fold until he sits.

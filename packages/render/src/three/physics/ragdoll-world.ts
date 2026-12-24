@@ -12,7 +12,8 @@
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
  *   fading over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it. After it every joint is loose.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
- *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. From `REST_STEP` on he is damped, so that he gets there. The world is then freed and the last pose kept.
+ *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. Once he has slowed,
+ *   from `REST_STEP` on, he is damped, so that he gets there. The world is then freed and the last pose kept.
  * - **The guard (GH-3108):** after every step each body is asked what a falling body always answers yes to: does it turn and
  *   move like a body, is it still on its joint, is it still over the ground it was given. One no ENDS the incident (`broke`):
  *   the world is freed, nothing more is stepped, and the caller lets the death carry on by its clip rather than draw it.
@@ -41,10 +42,15 @@ export const TONE_STEPS = 36;
 const TONE_GONE_DAMPING = 1e-6;
 /**
  * GH-3150: a fallen man comes to rest. A capsule has no flat side: his rifle, or an arm, rolled on level ground until the limit
- * stopped it. So from 1.5 s after the death (19 men in 20 are down, and a thrown one has landed) every body is damped, rising over
- * a second to 10 a second. Before it nothing slows him.
+ * stopped it. So every body is damped, rising over a second to 10 a second (a tuning number: no measurement of a real body says it).
+ * It begins at the first step from 1.5 s after the death at which nothing in the incident moves faster than `REST_SPEED_M_S`: 19 men
+ * in 20 are down by then on flat ground, but one a howitzer threw down a steep slope is still in the air, and braked he floats. By
+ * 2 s it begins whatever he does: later, on a long 51% slope, he slid off the ground he was given and the guard ended him (of 300
+ * deaths 56 from 2.5 s, 3 from 2 s, 66 with no rest at all). Before it nothing slows him.
  */
 export const REST_STEP = 90;
+const REST_LATEST_STEP = 120;
+const REST_SPEED_M_S = 3;
 const REST_RAMP_STEPS = 60;
 const REST_DAMPING = 10;
 /** A hinge (elbow, knee) bends at most this far either way from the handoff pose. */
@@ -66,8 +72,8 @@ export const FIGURE_MASS_KG = 80;
  * | spin                  | 1,000 rad/s | 203 (Sagi's team) | 296 (the slope) | 3.4 |
  * | speed over a step     | 60 m/s      | 14.6            | 18.0 (the terrace) | 3.3 |
  * | off its joint         | 0.5 m       | 0.14 (the Grenadiers) | 0.22 (the slope) | 2.3 |
- * | to the patch's edge   | 18 m from its centre | 9.7 from where the figure stood | 12.9 (down the slope) | 1.4 (about 5 m spare; a figure stands within a tile of the centre) |
- * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.1 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
+ * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.2 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.4 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
  *
  * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
  * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
@@ -182,6 +188,8 @@ export class RagdollIncident {
   private prev: Float64Array;
   private cur: Float64Array;
   private quietSteps = 0;
+  /** The step his rest began at, -1 before. */
+  private restFrom = -1;
   private readonly R: Rapier;
   /** The guard's book, a body: its parent body's index (-1: a root, or a thing on a rope), and where the joint sits in the
    *  parent's frame. */
@@ -443,15 +451,24 @@ export class RagdollIncident {
     return [A.AngX, A.AngY, A.AngZ];
   }
 
-  /** The damping that brings him to rest, written every step it rises. */
+  /** The damping that brings him to rest: when it begins, then written every step it rises. */
   private applyRest(): void {
-    const into = this.steps - REST_STEP;
-    if (into <= 0 || into > REST_RAMP_STEPS) return;
+    if (this.restFrom < 0 && this.steps >= REST_STEP && (this.steps >= REST_LATEST_STEP || this.slow())) this.restFrom = this.steps;
+    if (this.restFrom < 0) return;
+    const into = this.steps - this.restFrom;
+    if (into === 0 || into > REST_RAMP_STEPS) return;
     const d = (REST_DAMPING * into) / REST_RAMP_STEPS;
     for (const b of this.bodies) {
       b.setLinearDamping(d);
       b.setAngularDamping(d);
     }
+  }
+
+  private slow(): boolean {
+    return this.bodies.every((b) => {
+      const v = b.linvel();
+      return Math.hypot(v.x, v.y, v.z) < REST_SPEED_M_S;
+    });
   }
 
   /** The decaying tone, written on step 0 and every step until it is gone (then once more, as nothing). */
