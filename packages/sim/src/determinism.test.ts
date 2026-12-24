@@ -1260,7 +1260,9 @@ function woundedWorld(seed: number, squad: UnitTypeJson = WW_SQUAD): { hash: num
 // and in one the man goes down where the medic is later pinned and killed: one man fewer treated and admitted, one more
 // bled out, and nobody rejoins a squad (the admitted-and-rejoined path is evac-rejoin.test.ts's and aid's own specs').
 // With the drag switched off this world reads 3748305113 and the old counts exactly.
-const WOUNDED_WORLD_PIN = 3694508216;
+// GH-3158 (the lead, "Yes, walk up"): he walks right up before he takes hold. The counts do not move; with
+// DRAG_HOLD_REACH_SQ back at the treat reach the world reads 3694508216.
+const WOUNDED_WORLD_PIN = 2241652173;
 
 describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
   it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and discharges', () => {
