@@ -567,7 +567,7 @@ Written 2026-11-01 for Rujm Sawda (80x80), the first map above 48x48. Gates: `pa
 **What was actually expensive.** The L7 report read Rujm's +0.7 to +1.2 ms at the seat view as "the ground is one unculled whole-map
 mesh and the decor batches cull per instance". The draw census (`render/src/three/chunk-census.ts`: three's REAL render lists on a fake
 GL, over the real map, GLBs, camera and shadow fit) reproduces the browser's triangle count (Rujm 22.9M vs Wadi 19.7M a frame; `perf:fx`
-read 23.2M vs 20.9M) and splits it: the ground is 0.39M and the scatter 0.10M, the four decor batches 0.1-0.4M (they DO cull per
+read 23.2M vs 20.9M) and splits it: the ground is 0.39M and the scatter 0.10M, the four decor batches (three since GH-3119) 0.1-0.4M (they DO cull per
 instance: 764 of 4,387 instances drawn at the centre, zoom 1), and the **ditch is 22.0M**, 96%. The ditch family is one `InstancedMesh`
 of every segment on the map; three culls an `InstancedMesh` as ONE object by the sphere around all its instances; and `ditch_0.glb` is
 ~38k triangles a segment. So every segment draws in the shadow, AO and main passes whatever the camera sees. That is what `-decor` removed

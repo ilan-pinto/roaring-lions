@@ -1014,8 +1014,7 @@ function keepSand(keep: number, px: number, pz: number): boolean {
  * Never within a tile of a road or a building: a cedar in a doorway or on a
  * verge reads as authored content nobody authored. Every stream offset here
  * is unused by the passes above, so turning this on moves none of their
- * placements -- what a highland map loses relative to arid is only what
- * `sandKeep` drops.
+ * placements.
  *
  * Decor never reaches the sim (`applyTerrain` passes blocked/cover/elevation/
  * boulder only): a cedar here is no cover, blocks no sight line and stops

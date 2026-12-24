@@ -123,12 +123,17 @@ describe.each(MAP_IDS)('scatter density on %s', (id) => {
 });
 
 describe('GH-3119: no shipped map draws the sand tufts, which read as round lids on the ground', () => {
-  it.each(MAP_IDS)('%s: none placed and none fetched, and the grass is where it was', (id) => {
+  it.each(MAP_IDS)('%s: none placed and none fetched (and, on a map with no open scatter of its own, everything else where it was)', (id) => {
     const input = loadInput(id);
     const pm = parseMap(maps[id]);
     const drawn = decorPlacements({ ...input, openScatter: terrainTonesFor(pm).openScatter, groveFamily: terrainTonesFor(pm).groveFamily });
     expect(drawn.filter((p) => p.family === 'sand')).toEqual([]);
     expect(decorFamiliesFor(pm).has('sand')).toBe(false);
+    // The band above reads the rolls with the tufts kept, so it cannot see grass alone thin out. This floor can: what a player
+    // sees on plain open ground, an open tile.
+    const open = openTileCount(input);
+    const grass = drawn.filter((p) => isGrassOrSand(input, p.family)).length;
+    if (open >= 500) expect(grass / open, 'grass tufts an open tile').toBeGreaterThan(0.25); // 0.294 at the least (beit_sahwan_3)
     if (terrainTonesFor(pm).openScatter !== undefined) return; // a theme with its own open scatter adds to the grass
     const kept = decorPlacements({ ...input, groveFamily: terrainTonesFor(pm).groveFamily });
     expect(drawn).toEqual(kept.filter((p) => p.family !== 'sand'));

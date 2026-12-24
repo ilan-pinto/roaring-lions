@@ -127,7 +127,7 @@ export interface TerrainTones {
   /**
    * Extra decor scattered over plain open ground: trees, outcrop boulders,
    * bushes and stone chips, denser near relief. Absent: open ground carries
-   * only the clustered grass and sand tufts.
+   * only the clustered grass tufts (GH-3119: the sand tufts are gone).
    */
   openScatter?: OpenScatter;
   /**
@@ -213,7 +213,7 @@ export interface GrassFieldTones {
 }
 
 /**
- * Open-ground decor beyond the grass and sand tufts (GH-322). Each tile of
+ * Open-ground decor beyond the grass tufts (GH-322). Each tile of
  * plain open ground rolls once on its own hash stream; the first band the
  * roll falls in places that family -- tree, then boulder, then bush, then
  * chip -- so the probabilities add rather than compete. "Foothill" is a tile

@@ -117,7 +117,7 @@ describe('an 80x80 map with a large ditch submits a fraction of what the whole-m
   it('seat view (the force, a corner of the map): the ditch is culled away', () => {
     const [seat] = chunked;
     expect(seat.total.triangles / MTRI, 'triangles a frame, three passes').toBeLessThan(3);
-    expect(seat.total.calls, 'draws a frame, three passes (19 whole, 28 chunked)').toBeLessThan(45);
+    expect(seat.total.calls, 'draws a frame, three passes (16 whole, 25 chunked)').toBeLessThan(45);
     expect(seat.layers.ditch?.main.calls ?? 0, 'no ditch chunk reaches the screen from the seat').toBe(0);
   });
 
@@ -125,12 +125,12 @@ describe('an 80x80 map with a large ditch submits a fraction of what the whole-m
     const centre = chunked[1];
     expect(centre.total.triangles / MTRI, '8.6M measured').toBeLessThan(11);
     expect(centre.total.triangles).toBeLessThan(whole[1].total.triangles * 0.66);
-    expect(centre.total.calls, 'draws (19 whole, 54 chunked)').toBeLessThan(90);
+    expect(centre.total.calls, 'draws (16 whole, 55 chunked)').toBeLessThan(90);
   });
 
   it('zoomed in on a mesa: a quarter of the whole-map triangles', () => {
     expect(chunked[2].total.triangles).toBeLessThan(whole[2].total.triangles * 0.25);
-    expect(chunked[2].total.calls, 'draws (19 whole, 24 chunked)').toBeLessThan(40);
+    expect(chunked[2].total.calls, 'draws (16 whole, 21 chunked)').toBeLessThan(40);
   });
 
   it('the decor batches are left whole and still walk every instance, for both cameras (chunking them was measured and refused)', () => {
