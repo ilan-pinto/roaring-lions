@@ -3637,8 +3637,8 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'inf_medic_squad.glb': ['med_a_litter'],
   'manpad_team.glb': ['mpd_spot_optic'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
-  // GH-2817: the surrender's worn arms, and the flat shoulder ball that goes with the figure's own arm
-  'sarim_rifles.glb': ['sar0_openfore_L', 'sar0_openfore_R', 'sar0_openliner', 'sar0_openup_L', 'sar0_openup_R', 'sar0_shball', 'sar1_openfore_L', 'sar1_openfore_R', 'sar1_openliner', 'sar1_openup_L', 'sar1_openup_R', 'sar1_shball', 'sar2_openfore_L', 'sar2_openfore_R', 'sar2_openliner', 'sar2_openup_L', 'sar2_openup_R', 'sar2_shball'],
+  // GH-2817: the surrender's worn arms, and the flat shoulder balls that go with the figure's own arms
+  'sarim_rifles.glb': ['sar0_openfore_L', 'sar0_openfore_R', 'sar0_openliner', 'sar0_openup_L', 'sar0_openup_R', 'sar0_shball_L', 'sar0_shball_R', 'sar1_openfore_L', 'sar1_openfore_R', 'sar1_openliner', 'sar1_openup_L', 'sar1_openup_R', 'sar1_shball_L', 'sar1_shball_R', 'sar2_openfore_L', 'sar2_openfore_R', 'sar2_openliner', 'sar2_openup_L', 'sar2_openup_R', 'sar2_shball_L', 'sar2_shball_R'],
   'yahalom_squad.glb': ['yah_b_charge'],
 };
 
@@ -3646,8 +3646,8 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
-  // the shoulder ball stays on the dead man with his own arm; the worn arms must read nothing
-  'sarim_rifles.glb': ['sar0_root joint:sar0_shball', 'sar1_root joint:sar1_shball', 'sar2_root joint:sar2_shball'],
+  // the shoulder balls stay on the dead man with his own arms; the worn arms must read nothing
+  'sarim_rifles.glb': ['sar0_root joint:sar0_shball_L', 'sar0_root joint:sar0_shball_R', 'sar1_root joint:sar1_shball_L', 'sar1_root joint:sar1_shball_R', 'sar2_root joint:sar2_shball_L', 'sar2_root joint:sar2_shball_R'],
 };
 
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */

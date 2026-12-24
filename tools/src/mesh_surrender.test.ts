@@ -838,7 +838,7 @@ if (worn) describe('surrender: the worn arms', () => {
         const w = rig.worlds(poseAt(name, t));
         for (const man of MEN) {
           const worn1 = ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner'].map((n) => w(`${man}_${n}`).s);
-          const own = ['upperarm_L', 'upperarm_R', 'shball'].map((n) => w(`${man}_${n}`).s);
+          const own = ['upperarm_L', 'upperarm_R', 'shball_L', 'shball_R'].map((n) => w(`${man}_${n}`).s);
           const where = `${man} ${name} ${t.toFixed(3)}`;
           if (name !== 'surrender' && name !== 'surrenderIn') {
             expect(Math.max(...worn1), where).toBe(0);

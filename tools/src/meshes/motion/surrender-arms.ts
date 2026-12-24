@@ -4,10 +4,11 @@
  * hands leave the rifle. The figure's own arms are too short above the elbow to put a hand beside the ear with the
  * elbow down.
  *
- * Five bones a man, every one a LEAF under the spine, so none becomes a ragdoll body:
+ * Six bones a man, every one a LEAF under the spine, so none becomes a ragdoll body:
  *   openup_L/R, openfore_L/R  the new arm; scaled 0 in every other clip
  *   openliner                 the armhole liners; scaled 0 in every other clip
- *   shball                    the figure's flat shoulder balls, off the spine: it leaves with the old arm
+ *   shball_L/R                the figure's flat shoulder balls, off the spine: they leave with the old arms. One bone
+ *                             each: both on one would be as wide as the shoulders, a limb to the ragdoll's ropes
  * The swap is a STEP scale key, so nothing is ever drawn half size.
  */
 import path from 'node:path';
@@ -72,7 +73,7 @@ function mesh(id: string, kind: string, side: 'L' | 'R'): PartMesh {
 
 /** Put the arms on the figures, once: a file that has them is left alone. */
 export function splitOpenArms(doc: Document, id: string, figures: readonly string[]): void {
-  if (!OPEN_ARM_TEAMS[id] || new Rig(doc).has(`${figures[0]}_shball`)) return;
+  if (!OPEN_ARM_TEAMS[id] || new Rig(doc).has(`${figures[0]}_shball_L`)) return;
   const node = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform' && n.getMesh())!;
   const prim = node.getMesh()!.listPrimitives()[0];
   const U = readPrim(prim);
@@ -114,8 +115,10 @@ export function splitOpenArms(doc: Document, id: string, figures: readonly strin
     for (const [k, b] of balls.entries()) {
       if (b.length !== BALL_TRIANGLES * 3) throw new Error(`${id} ${p}: ${b.length / 3} shoulder-ball triangles at shoulder ${k}, expected ${BALL_TRIANGLES}`);
     }
-    const ball = bone('shball', spineRest.t, spineRest.r);
-    for (const i of new Set(balls.flat())) U.joints[i * 4] = ball;
+    for (const [k, s] of (['L', 'R'] as const).entries()) {
+      const ball = bone(`shball_${s}`, spineRest.t, spineRest.r);
+      for (const i of new Set(balls[k])) U.joints[i * 4] = ball;
+    }
     const liner = bone('openliner', spineRest.t);
     for (const [k, s] of (['L', 'R'] as const).entries()) {
       const up = bone(`openup_${s}`, shoulders[k]);
@@ -292,7 +295,7 @@ export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: 
   };
 
   const bone = (p: string, name: string): Node => rig.node(`${p}_${name}`);
-  const stepped = men.flatMap((m) => [...PARTS.map((n) => bone(m.prefix, n)), bone(m.prefix, 'shball'), ...m.arms.map((a) => a.upper)]);
+  const stepped = men.flatMap((m) => [...PARTS.map((n) => bone(m.prefix, n)), bone(m.prefix, 'shball_L'), bone(m.prefix, 'shball_R'), ...m.arms.map((a) => a.upper)]);
   return {
     stepped,
     nodes: [...new Set(stepped)],
@@ -308,7 +311,7 @@ export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: 
       }
       for (const m of men) {
         pose.set(bone(m.prefix, 'openliner'), { ...rig.rest.get(bone(m.prefix, 'openliner'))!, s: shown ? 1 : 0 });
-        pose.set(bone(m.prefix, 'shball'), { ...rig.rest.get(bone(m.prefix, 'shball'))!, s: shown ? 0 : 1 });
+        for (const s of ['L', 'R'] as const) pose.set(bone(m.prefix, `shball_${s}`), { ...rig.rest.get(bone(m.prefix, `shball_${s}`))!, s: shown ? 0 : 1 });
         for (const a of m.arms) pose.set(a.upper, { ...pose.get(a.upper)!, s: shown ? 0 : 1 });
       }
     },

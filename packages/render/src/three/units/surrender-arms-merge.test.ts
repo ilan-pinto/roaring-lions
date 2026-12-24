@@ -42,8 +42,8 @@ describe('the worn arms\' bones, to the readers of the skeleton', () => {
     const t = await load();
     const entity = instantiateMeshUnit(t, 'sarim_rifles', 3);
     const bones: THREE.Object3D[] = [];
-    entity.root.traverse((o) => { if ((o as THREE.Bone).isBone && (WORN.test(o.name) || /_(shball|upperarm_[LR])$/.test(o.name))) bones.push(o); });
-    expect(bones.length).toBe(3 * 8);
+    entity.root.traverse((o) => { if ((o as THREE.Bone).isBone && (WORN.test(o.name) || /_(shball|upperarm)_[LR]$/.test(o.name))) bones.push(o); });
+    expect(bones.length).toBe(3 * 9);
     const clip = entity.actions.get('surrenderIn' as never)!.getClip();
     const mixer = new THREE.AnimationMixer(entity.root);
     mixer.clipAction(clip).play();
@@ -61,7 +61,7 @@ describe('the worn arms\' bones, to the readers of the skeleton', () => {
     for (const f of figures) {
       const names = figureLinks(f).map((l) => l.bone.name);
       expect(names.length).toBeGreaterThan(8);
-      expect(names.filter((n) => WORN.test(n) || n.endsWith('_shball'))).toEqual([]);
+      expect(names.filter((n) => WORN.test(n) || n.includes('_shball'))).toEqual([]);
     }
   });
 });

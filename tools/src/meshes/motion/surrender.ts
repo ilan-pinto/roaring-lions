@@ -487,7 +487,9 @@ function writeClipShared(
     return acc;
   };
   for (const node of nodes) {
-    for (const path of ['translation', 'rotation', 'scale'] as const) {
+    // a bone that only ever changes size keeps its rest place without a key
+    const paths = /_(openliner|shball_[LR])$/.test(node.getName()) ? (['scale'] as const) : (['translation', 'rotation', 'scale'] as const);
+    for (const path of paths) {
       const rows = poses.map((p) => {
         const x = p.get(node)!;
         return path === 'translation' ? [...x.t] : path === 'rotation' ? [...x.r] : [x.s, x.s, x.s];
@@ -549,7 +551,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     const hang: V3 = [Math.max(...chest.map((v) => v.p[0])) + (Math.max(...depth) - Math.min(...depth)) / 2 + OPTIC_PROUD_M, y, z];
     return [{ man: m, bone, hang }];
   });
-  const worn = OPEN_ARM_TEAMS[id] ? men.flatMap((m) => ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner', 'shball'].map((n) => rig.node(`${m.prefix}_${n}`)).concat(m.arms.map((a) => a.upper))) : [];
+  const worn = OPEN_ARM_TEAMS[id] ? men.flatMap((m) => ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner', 'shball_L', 'shball_R'].map((n) => rig.node(`${m.prefix}_${n}`)).concat(m.arms.map((a) => a.upper))) : [];
   const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!), optics.map((o) => o.bone), worn))];
 
   const carried = (pose: Pose, joint: Node, p: V3): V3 => carry(rig, (n) => rig.worldOf(n, pose), joint, p);
