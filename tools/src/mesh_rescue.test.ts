@@ -13,7 +13,8 @@
 //   - `drag`: a planted foot moves at the unit's DRAGGING speed, each man's near hand is on the casualty's shoulder strap,
 //     the casualty comes behind on his back, head first, heels on the ground, no leg passes through him, and the
 //     picture stays inside the lead's +-1.35 m;
-//   - `treat`: nothing under the ground, both men kneeling.
+//   - `treat`: nothing under the ground, both men kneeling; and from the places the renderer gives them beside a man on the
+//     ground (`tend.ts`), no foot or knee is in him and the hands are over him.
 //
 // Every check below that measures a quantity also runs against an input built to fail (a control),
 // inside the spec: a litter moved 0.3 m, a clip with the litter left switched on, a foot speed the
@@ -27,6 +28,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { describe, expect, it, vi } from 'vitest';
 import { RESCUE_CLIPS } from '../../packages/render/src/three/units/rescue-pose';
 import { HAUL_HANDS, HAUL_SHOULDERS } from '../../packages/render/src/three/units/haul';
+import { TEND_ALONG_M, TEND_SIDE_M, tendPlace } from '../../packages/render/src/three/units/tend';
 import { measureFootSkate, measureJointPoses, measureLowestVertex, WINDING_TEST_HOOK } from './mesh_gait';
 import { writeTrack } from './meshes/motion/edit';
 import { handPoint } from './meshes/motion/hold';
@@ -720,5 +722,98 @@ describe('militia_cell: the rifle sling is not the hand (GH-2799, `MotionTeam.sl
   });
   it('control: without the exclusion the sling on the forearm moves the hand', () => {
     expect(dist(handPoint(rig, onForearm, fore, false), handPoint(rig, verts, fore, false))).toBeGreaterThan(0.005);
+  });
+});
+
+describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
+  const CELL = 0.04;
+  const treat = tracksOf(doc.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.medicTreat)!);
+  const rig = new Rig(doc);
+  const end = Math.max(...[...treat.values()].map((t) => t.times[t.times.length - 1]));
+  const posed = new Map(
+    BODY.map((man) => [
+      man,
+      Array.from({ length: 3 }, (_, k) => skin(rig, rig.worlds(rig.sample(treat, (end * k) / 3)), (j) => j.startsWith(`${man}_`))).flat(),
+    ])
+  );
+
+  /** Points no more than 2 cm apart over every triangle of a posed file (a limb's flat face has no vertex inside it), with
+   *  the joint each belongs to. `keep` picks the joints. */
+  function skin(r: Rig, w: ReturnType<Rig['worlds']>, keep: (joint: string) => boolean): { p: readonly number[]; j: string }[] {
+    const vs = restVertices(r);
+    const out: { p: readonly number[]; j: string }[] = [];
+    let base = 0;
+    for (const node of r.skinNode) {
+      for (const prim of node.getMesh()?.listPrimitives() ?? []) {
+        const ix = prim.getIndices()!.getArray()!;
+        for (let t = 0; t < ix.length; t += 3) {
+          const c = [0, 1, 2].map((k) => vs[base + ix[t + k]]);
+          const j = c[0].joint.getName();
+          if (!keep(j)) continue;
+          const [a, b, d] = c.map((v) => carryPoint(r, w, v.joint, v.p));
+          const n = Math.ceil(Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]), 0.02) / 0.02);
+          for (let u = 0; u <= n; u++) {
+            for (let v = 0; v <= n - u; v++) {
+              out.push({ p: [0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * u + (d[k] - a[k]) * v) / n), j });
+            }
+          }
+        }
+        base += prim.getAttribute('POSITION')!.getCount();
+      }
+    }
+    return out;
+  }
+
+  /** The top of the lying man, by 4 cm cell of ground, in his own frame. */
+  async function lying(id: string): Promise<Map<string, number>> {
+    const d = await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/${id}.glb`)));
+    const r = new Rig(d);
+    const w = r.worlds(r.sample(tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.woundedIdle)!), 0));
+    const top = new Map<string, number>();
+    for (const { p } of skin(r, w, () => true)) {
+      const k = `${Math.round(p[0] / CELL)},${Math.round(p[2] / CELL)}`;
+      top.set(k, Math.max(top.get(k) ?? 0, p[1]));
+    }
+    return top;
+  }
+
+  /** How many points of `man` are inside the lying man, and how near his hands come to the line down the middle of him, metres. */
+  function beside(top: ReadonlyMap<string, number>, man: (typeof BODY)[number], at: { x: number; z: number; yaw: number }): { inside: number; hands: number } {
+    const root = rig.restWorld.get(rig.node(`${man}_root`))!.t;
+    const cos = Math.cos(at.yaw);
+    const sin = Math.sin(at.yaw);
+    let inside = 0;
+    let hands = Infinity;
+    for (const { p, j } of posed.get(man)!) {
+      const [px, pz] = [p[0] - root[0], p[2] - root[2]];
+      const x = at.x + px * cos + pz * sin;
+      const z = at.z - px * sin + pz * cos;
+      const h = top.get(`${Math.round(x / CELL)},${Math.round(z / CELL)}`);
+      if (h !== undefined && p[1] < h - 0.01) inside++;
+      if (j.includes('_forearm_')) hands = Math.min(hands, Math.abs(z));
+    }
+    return { inside, hands };
+  }
+
+  const MAN = { x: 0, z: 0, yaw: 0 };
+
+  it.each(['wounded_kdf', 'wounded_sarim'])('%s: neither medic is in him from either side, and their hands are over him', async (id) => {
+    const top = await lying(id);
+    expect(top.size).toBeGreaterThan(300);
+    for (const man of BODY) {
+      for (const side of [1, -1] as const) {
+        const r = beside(top, man, tendPlace(MAN, side));
+        expect(r.inside, `${man} on ${side}`).toBe(0);
+        expect(r.hands, `${man} on ${side}`).toBeLessThan(0.3);
+      }
+    }
+  });
+
+  it('control: 15 cm nearer a foot is in him, half a metre out the hands are not over him, and facing away neither are they', async () => {
+    const top = await lying('wounded_kdf');
+    expect([TEND_ALONG_M, TEND_SIDE_M]).toEqual([0.5, 0.75]);
+    expect(beside(top, 'med_a', { x: 0.5, z: 0.6, yaw: Math.PI / 2 }).inside).toBeGreaterThan(20);
+    expect(beside(top, 'med_a', { x: 0.5, z: 1.25, yaw: Math.PI / 2 }).hands).toBeGreaterThan(0.6);
+    expect(beside(top, 'med_a', { x: 0.5, z: 0.75, yaw: -Math.PI / 2 }).hands).toBeGreaterThan(0.6);
   });
 });

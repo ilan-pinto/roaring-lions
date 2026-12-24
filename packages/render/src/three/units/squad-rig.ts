@@ -111,6 +111,11 @@ export interface FigureRig {
   /** Which way this man is going between standing and kneeling. */
   heading: KneelHeading;
   started: boolean;
+  /** GH-3158: how far he has stepped from his marching place towards the man he treats, metres in the world, and the yaw
+   *  that faces that man (null: he treats nobody). `tend.ts`. */
+  tendX: number;
+  tendZ: number;
+  tendYaw: number | null;
   kicks: Kick[];
   /** What collapses this figure when a lost man is hidden (GH-707 P2): the squad
    *  group, or in a team drawn as one every bone tree the figure owns. */
@@ -208,6 +213,9 @@ export function buildSquadRig(
       lastDepth: 0,
       heading: 'down',
       started: false,
+      tendX: 0,
+      tendZ: 0,
+      tendYaw: null,
       kicks: [],
       hideNodes,
       restScales: hideNodes.map((n) => n.scale.clone()),
@@ -340,6 +348,7 @@ export function setDrawnAsOne(
       f.group?.position.set(0, 0, 0);
       f.group?.rotation.set(0, 0, 0);
       f.started = false;
+      f.tendYaw = null; // the drag and the stretcher turn nobody's upper body to him
     }
     rig.started = false;
   } else {

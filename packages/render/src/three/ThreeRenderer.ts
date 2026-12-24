@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_TREATING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -162,6 +162,7 @@ import {
 import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { CasualtyHide, HAUL_LINE_KEY, HaulLines, Hauls } from './units/haul';
+import { sideOf, TEND_STEP_M_S, tendable, tendManAt, tendPlace, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -11098,6 +11099,8 @@ export class ThreeRenderer implements Renderer {
       fromSim: boolean;
       dt: number;
       nowS: number;
+      /** GH-3158: the man at a medic team's feet, while they treat him. */
+      tend: TendMan | null;
     }
   ): void {
     const M = METRES_PER_TILE;
@@ -11131,6 +11134,7 @@ export class ThreeRenderer implements Renderer {
     this.unitDepth[i] = c.fromSim ? unitTarget : stepDepth(unitDepthNow, unitTarget, c.dt);
     const spread = 1 + KNEEL_SPREAD * this.unitDepth[i];
     const driftGain = Math.min(1, speedM / 1.5);
+    let tendSide: 1 | -1 = 1;
     for (const f of squad.figures) {
       if (!f.player || !f.group) continue;
       // The slot, in metres in the world.
@@ -11138,8 +11142,19 @@ export class ThreeRenderer implements Renderer {
       const lx = f.slot.x * spread + da * driftGain;
       const lz = f.slot.z * spread + dc * driftGain;
       // Root-local (x, z) -> world: three's rotation about +Y.
-      const tx = cx + lx * cos + lz * sin;
-      const tz = cz - lx * sin + lz * cos;
+      let tx = cx + lx * cos + lz * sin;
+      let tz = cz - lx * sin + lz * cos;
+      if (!squad.started || !f.started) f.tendX = f.tendZ = 0;
+      // GH-3158: the step from his marching place to his side of the man they treat, and back when that is over.
+      if (f.index === 0 && c.tend !== null) tendSide = sideOf(c.tend, tx, tz);
+      const place = c.tend === null ? null : tendPlace(c.tend, f.index % 2 === 0 ? tendSide : tendSide === 1 ? -1 : 1);
+      const ex = (place === null ? 0 : place.x - tx) - f.tendX;
+      const ez = (place === null ? 0 : place.z - tz) - f.tendZ;
+      const toGo = Math.hypot(ex, ez);
+      const share = toGo > 0 ? Math.min(1, (TEND_STEP_M_S * c.dt) / toGo) : 1;
+      tx += f.tendX += ex * share;
+      tz += f.tendZ += ez * share;
+      f.tendYaw = place === null ? null : place.yaw;
       if (!squad.started || !f.started) {
         f.follower.x = tx;
         f.follower.z = tz;
@@ -11150,9 +11165,9 @@ export class ThreeRenderer implements Renderer {
         stepFollower(f.follower, tx, tz, vx, vz, c.dt);
       }
       const fs = Math.hypot(f.follower.vx, f.follower.vz);
-      const wantYaw = fs > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : c.aimYaw;
+      const wantYaw = f.tendYaw ?? (fs > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : c.aimYaw);
       const prevYaw = f.yaw;
-      f.yaw = f.started ? approachAngle(f.yaw, wantYaw, BODY_TURN_RAD_S * c.dt) : wantYaw;
+      f.yaw = f.started || f.tendYaw !== null ? approachAngle(f.yaw, wantYaw, BODY_TURN_RAD_S * c.dt) : wantYaw;
       const yawRate = c.dt > 0 ? Math.abs(wrapAngle(f.yaw - prevYaw)) / c.dt : 0;
       // Group transform: the figure at its follower, turned to its own yaw,
       // about its own rest slot (root-local metres; the armature node is the
@@ -11184,6 +11199,7 @@ export class ThreeRenderer implements Renderer {
       let base: ClipName = c.desiredClip;
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
       else if (base === 'move' || base === 'moveFire') base = stepping ? base : c.anim.firing ? 'fire' : 'idle';
+      else if (f.tendYaw !== null && stepping) base = 'move'; // on his feet until he is at the man's side
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       applyMeshClip(f.player, k.clip, k.scrub === null ? undefined : { once: true });
@@ -11260,7 +11276,7 @@ export class ThreeRenderer implements Renderer {
       f.lean = stepLean(f.lean, target, dt);
       f.kicks = f.kicks.filter((k) => nowS - k.at < recoilSeconds(k.kind, k.rounds));
       const figYaw = twist && f.group ? f.yaw : entity.root.rotation.y;
-      const turn = twist ? Math.max(-TWIST_MAX_RAD, Math.min(TWIST_MAX_RAD, wrapAngle(aimYaw - figYaw))) : 0;
+      const turn = twist ? Math.max(-TWIST_MAX_RAD, Math.min(TWIST_MAX_RAD, wrapAngle((f.tendYaw ?? aimYaw) - figYaw))) : 0;
       let pitch = 0;
       let yaw = 0;
       for (const k of f.kicks) {
@@ -11594,7 +11610,8 @@ export class ThreeRenderer implements Renderer {
       const pulling = type.rescue !== null && this.hauls.pulledBy(i, nowMs);
       this.casualtyHides.get(entity.root)?.restore();
       if (squad?.squad && !carried && !bearing) {
-        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip, depthTarget, heading, fromSim: reading.fromSim, dt, nowS });
+        const tend = type.rescue !== null && st.medState[i] === MED_TREATING ? this.tendedMan(st.medTarget[i], simX, simY, alpha) : null;
+        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip, depthTarget, heading, fromSim: reading.fromSim, dt, nowS, tend });
       } else {
         // A team drawn as one. Its legs still face where it is going (the
         // moonwalk, finding #5: the sim moves a unit at full speed while its
@@ -11714,6 +11731,21 @@ export class ThreeRenderer implements Renderer {
     this.stepMeshDeaths(dtSeconds);
     this.stepMeshEvacs(dtSeconds);
     this.followFarShadowDead();
+  }
+
+  /** GH-3158: the wounded man `w` as he lies at the feet of the team at (x, y), or null: no body on the ground there. */
+  private tendedMan(w: number, x: number, y: number, alpha: number): TendMan | null {
+    const st = this.sim.state;
+    if (w < 0 || w >= this.snapshottedCount || st.alive[w] !== 1 || st.carriedBy[w] >= 0) return null;
+    if (!this.sim.unitTypes[st.typeIdx[w]].isWounded) return null;
+    const mx = this.prevX[w] + (this.curX[w] - this.prevX[w]) * alpha;
+    const my = this.prevY[w] + (this.curY[w] - this.prevY[w]) * alpha;
+    if (!tendable(x, y, mx, my)) return null;
+    const yaw =
+      this.meshBodyYawSet[w] === 1
+        ? this.meshBodyYaw[w]
+        : meshYawFromFacing(lerpFacingTurns(this.prevFacing[w], this.curFacing[w], alpha));
+    return tendManAt(mx, my, yaw);
   }
 
   /** GH-3158: the lines from the medics' hands to the men being pulled in, once every unit is where this frame draws it. */
@@ -16848,7 +16880,9 @@ export class ThreeRenderer implements Renderer {
         const read = bleedFractionOf(this.sim, i);
         if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
       }
-      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
+      // GH-3158: nor the faint ring while his carrier's rig draws him: it stood double under the carrier, and shot across the
+      // ground on the tick he went aboard.
+      if (!selected && inside < 0 && !woundRung && !woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a

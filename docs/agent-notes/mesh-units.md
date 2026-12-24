@@ -1376,4 +1376,8 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 - **The pull (`units/haul.ts`) is keyed on his going ABOARD, never on `MED_DRAGGING`.** The sim takes him from up to 2 tiles and
   the drag can be over a tick later. A man can also fall and be taken in one tick, before any snapshot has seen him: he then
   starts from his squad's place (`woundParent`). The last man of a squad has no parent and gets no pull in that one case.
+- **Two medics treat him from both sides (`units/tend.ts`).** The sim leaves him on the team's own position, so in their marching
+  places they knelt on him. Each steps to his own side and turns to him, only when he lies within half a tile of the team (always
+  so after a drag); a team treating from further off keeps its places. The 0.5 m / 0.75 m are measured over whole triangles, not
+  vertices: at 0.4 m a vertex-only check read clean while a toe was in the Sarim man. A carried man wears no team ring of his own.
 - A hidden bone must be put back before the mixer runs (`CasualtyHide`), for `putBackClean`'s reason: the mixer writes only what changed.
