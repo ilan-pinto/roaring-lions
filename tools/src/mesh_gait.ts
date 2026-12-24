@@ -1609,7 +1609,7 @@ export function measureHeldWeaponInBody(path: string, clip: string, figure: stri
   const names = (readGlb(path).json.nodes ?? []).map((n) => n.name);
   const joint = names.includes(`${figure}_weapon`) ? `${figure}_weapon` : `${figure}_forearm_R`;
   return measureMountedPartInBody(path, clip, {
-    roles: ['weapon', 'metal'],
+    roles: ['weapon', 'launcher', 'metal'],
     joint,
     bodyJoint: (name) => name === `${figure}_head` || name === `${figure}_neck` || name === `${figure}_spine`,
   });
@@ -2647,7 +2647,7 @@ export function measureHold(path: string, clip: string, prefix: string): HoldRea
       // One joint can carry both a hand and the weapon (an untouched rig's
       // `_forearm_R`), so the role decides, then the joint.
       let key: string | null = null;
-      if (role === 'weapon') key = jn === wName ? 'weapon' : null;
+      if (role === 'weapon' || role === 'launcher') key = jn === wName ? 'weapon' : null;
       else if (role === 'face') key = jn === `${prefix}_head` ? 'face' : null;
       else if (role !== 'metal' && !fused && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
       else if (role !== 'metal' && fused && (jn === `${prefix}_hand_L` || jn === `${prefix}_hand_R`)) key = jn;
@@ -2752,7 +2752,7 @@ export function measureFistsOnPart(
         const jn = names[skin.joints[pick.joints.data[i * 4 + b]]];
         let key: string | null = null;
         if (roleSet.has(role) && jn === joint) key = 'part';
-        else if (role !== 'metal' && role !== 'weapon' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
+        else if (role !== 'metal' && role !== 'weapon' && role !== 'launcher' && (jn === `${prefix}_forearm_L` || jn === `${prefix}_forearm_R`)) key = jn;
         if (!key) continue;
         if (!pick.idx.has(key)) pick.idx.set(key, []);
         pick.idx.get(key)!.push(i);
@@ -3070,7 +3070,7 @@ export function measureGrip(path: string, clip: string, prefix: string, opts: Gr
       for (let k = 1; k < 4; k++) if (pick.weights.data[i * 4 + k] > pick.weights.data[i * 4 + b]) b = k;
       const jn = names[skin.joints[pick.joints.data[i * 4 + b]]];
       let key: string | null = null;
-      if (role === 'weapon') key = jn === wJointName ? 'weapon' : null;
+      if (role === 'weapon' || role === 'launcher') key = jn === wJointName ? 'weapon' : null;
       else if (role === 'face') key = jn === `${prefix}_head` ? 'face' : null;
       else if (role === 'metal') key = null;
       else if (jn === handNames[0]) key = 'hand0';
