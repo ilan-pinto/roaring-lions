@@ -21,6 +21,7 @@ export const LAUNCHER_BONES: Readonly<Record<string, readonly string[]>> = {
   atgm_cell: ['prop'],
   // its `prop` bone is what lies on the ground behind the team, not the tube
   recoilless_team: ['rcl_fire_weapon'],
+  manpad_team: ['mpd_fire_weapon'],
 };
 
 /** Per triangle of a skinned primitive: is its first corner's heaviest joint one of `bones`? */

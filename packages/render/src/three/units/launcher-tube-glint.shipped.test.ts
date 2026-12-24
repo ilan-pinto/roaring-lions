@@ -30,6 +30,7 @@ const LIT = 1 / (HDR_GAINS.sunGlint * 2.6);
 const TUBES: readonly { id: string; bones: readonly string[]; vertices: number }[] = [
   { id: 'atgm_cell', bones: ['prop'], vertices: 500 },
   { id: 'recoilless_team', bones: ['rcl_fire_weapon'], vertices: 100 },
+  { id: 'manpad_team', bones: ['mpd_fire_weapon'], vertices: 100 },
 ];
 
 interface Reading {
