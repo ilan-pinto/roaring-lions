@@ -1,0 +1,102 @@
+--- a/tools/src/perf/memory.ts
++++ b/tools/src/perf/memory.ts
+@@ -67,17 +67,18 @@
+ // a readback that came back empty), 3 `--gate` with no budget for this capture
+ // environment -- the same "compared nothing" code the visual gate uses.
+ import { spawn, type ChildProcess } from 'node:child_process';
+-import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
++import { mkdtempSync, readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
+ import path from 'node:path';
+ import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
+ import { ensureDevServer, isServerUp, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
+ import { dismissDeployGate } from '../golden-diff/capture-guard';
+-import { musicOffInitScript } from '../ui-review/music-off';
++import { musicOffInitScript, SILENT_AUDIO } from '../ui-review/music-off';
+ import { claimPort } from '../ui-review/port';
+ import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
+ import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
+ import { envKeyFor, type Reading } from './memory-budgets';
++import { rawBrowser } from './zz-raw';
+ import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+ import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
+ 
+@@ -184,7 +185,7 @@
+     } else uasm = 'unavailable: page is not cross-origin isolated';
+     return { inventory, sim, uasm };
+   })()`)) as Pick<Reading, 'inventory' | 'sim' | 'uasm'>;
+-  const proc = await processMemory(browserCdp);
++  const proc = await processMemory(browserCdp); console.log(`[${TAG}] ${label.padEnd(34)} BYTYPE ${Object.entries(proc.byType).map(([k, v]) => `${k} ${mib(v)}`).join('  ')}`);
+   const r: Reading = {
+     label,
+     atS: (Date.now() - t0) / 1000,
+@@ -310,7 +311,7 @@
+   const backend = claimGpuBackend(TAG);
+   const port = await claimPort(TAG, 'PERF_MEMORY_PORT', 5178);
+   let server: ChildProcess | null = null;
+-  let browser: Browser | null = null;
++  let browser: Browser | null = null; let persistent: BrowserContext | null = null; let rawOpen: Awaited<ReturnType<typeof rawBrowser>> | null = null;
+   const routeFailures: string[] = [];
+   const t0 = Date.now();
+   try {
+@@ -322,20 +323,33 @@
+       `[${TAG}] renderer: ${renderer}  env: ${env}  platform ${process.platform}/${process.arch}  ` +
+         `viewport ${args.width}x${args.height} @${args.dpr}x  serve=${args.serve}${args.stripMaps ? ' (inline maps stripped)' : ''}  play ${args.playS} s sim time per mission`
+     );
+-    const context = await browser.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
+-    await context.addInitScript(musicOffInitScript());
++    const ctxOpts = { viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr, ...(process.env.NOSW ? { serviceWorkers: 'block' as const } : {}) };
++    let disk: { send(m: string): Promise<unknown> } | null = null; let context: BrowserContext = null as never; let raw: Awaited<ReturnType<typeof rawBrowser>> | null = null;
++    if (process.env.RAW) {
++      await browser.close(); browser = null; raw = await rawBrowser(mkdtempSync(path.join(process.env.DISK as string, 'profile-')), gpuLaunchArgs(backend), args.width, args.height, args.dpr, process.env.NETON === '1'); rawOpen = raw;
++      context = { addInitScript: (x: string) => (raw as NonNullable<typeof raw>).addInit(x), newPage: async () => (raw as NonNullable<typeof raw>).page, newCDPSession: async () => (raw as NonNullable<typeof raw>).cdp } as never; disk = raw.browserCdp as never;
++    } else     if (process.env.DISK) {
++      await browser.close(); browser = null; const dir = mkdtempSync(path.join(process.env.DISK, 'profile-'));
++      context = await chromium.launchPersistentContext(dir, { headless: true, args: [...gpuLaunchArgs(backend), '--remote-debugging-port=5268'], ...ctxOpts }); persistent = context;
++      const ver = (await (await fetch('http://127.0.0.1:5268/json/version')).json()) as { webSocketDebuggerUrl: string };
++      const ws = new WebSocket(ver.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); let n = 0; const wait = new Map<number, (v: unknown) => void>();
++      ws.onmessage = (m) => { const d = JSON.parse(String(m.data)); wait.get(d.id)?.(d.result); };
++      disk = { send: (method) => new Promise((ok) => { const id = ++n; wait.set(id, ok); ws.send(JSON.stringify({ id, method })); }) }; console.log(`[${TAG}] DISK profile ${dir}`);
++    } else context = await browser.newContext(ctxOpts);
++    await context.addInitScript(process.env.SILENT ? musicOffInitScript(SILENT_AUDIO) : musicOffInitScript());
+     await context.addInitScript(GL_LEDGER_INIT_SCRIPT);
+     const strip = args.stripMaps ? emptyTally() : null;
+     if (strip) await routeStripInlineMaps(context, strip, routeFailures);
+-    const page = await context.newPage();
++    const page = await context.newPage(); let req = 0, bytes = 0, cached = 0; const urls = new Set<string>(); const net: unknown[] = [];
+     const errors: string[] = [];
+     page.on('pageerror', (e) => errors.push(e.message));
+     page.on('console', (m) => {
+       if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+     });
+     const cdp = await context.newCDPSession(page);
+-    await cdp.send('Performance.enable');
+-    const browserCdp = await browser.newBrowserCDPSession();
++    if (!raw) await cdp.send('Performance.enable');
++    page.on('response', (x) => { req++; urls.add(x.url().replace(/^blob:.*/, 'blob:')); bytes += Number(x.headers()['content-length'] ?? 0); if (x.fromServiceWorker()) cached++; });
++    const browserCdp = (disk ?? (await (browser as Browser).newBrowserCDPSession())) as CDPSession;
+     const readings: Reading[] = [];
+     const base = `http://localhost:${port}`;
+ 
+@@ -370,9 +384,11 @@
+       await softNav(page, '/');
+       await waitForMenu(page);
+       await page.waitForTimeout(3000);
+-      readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
++      readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0)); net.push({ after: id, req, bytes, cached, urls: urls.size }); console.log(`[${TAG}] NET requests ${req} received ${mib(bytes)} MiB from cache ${cached} distinct ${urls.size}`);
+       if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
+     }
++    await page.waitForTimeout(Number(process.env.IDLE_MS ?? 60_000)); readings.push(await read('menu after 60 s idle', page, cdp, browserCdp, t0));
++    if (raw) console.log(`[${TAG}] RAW ${await raw.report()}`);
+     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
+     if (errors.length > 0) {
+       console.warn(`[${TAG}] ${errors.length} page error(s):`);
+@@ -428,7 +444,7 @@
+     for (const f of routeFailures.slice(0, 5)) console.error(`[${TAG}]   a script the strip route could not fetch: ${f}`);
+     return EXIT_INSTRUMENT;
+   } finally {
+-    if (browser) await browser.close().catch(() => undefined);
++    if (rawOpen) await (rawOpen as Awaited<ReturnType<typeof rawBrowser>>).close(); if (browser) await browser.close().catch(() => undefined); if (persistent) await (persistent as BrowserContext).close().catch(() => undefined);
+     stopDevServer(server, TAG);
+   }
+ }
