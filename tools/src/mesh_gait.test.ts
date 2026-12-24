@@ -1511,8 +1511,9 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
     // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`; + 4, rpg_team's two; + 4, militia_cell's
-    // two; + 4, mortar_crew's two seated men (its walkers are scaled out, listed below). Was 296.
-    expect(rows).toHaveLength(314); // B7: 21 GLBs, every one with a face mesh now
+    // two; + 4, mortar_crew's two seated men (its walkers are scaled out, listed below); + 8, manpad_team's and
+    // recoilless_team's two each. Was 296.
+    expect(rows).toHaveLength(322); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1642,6 +1643,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'manpad_team.glb move',
       'manpad_team.glb moveFire',
       'manpad_team.glb pinned',
+      'manpad_team.glb surrender',
+      'manpad_team.glb surrenderIn',
       'militia_cell.glb down',
       'militia_cell.glb down',
       'mortar_crew.glb down',
@@ -1676,6 +1679,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'recoilless_team.glb moveFire',
       'recoilless_team.glb pinned',
       'recoilless_team.glb pinned',
+      'recoilless_team.glb surrender',
+      'recoilless_team.glb surrender',
+      'recoilless_team.glb surrenderIn',
+      'recoilless_team.glb surrenderIn',
       'recon_zikit.glb down',
       'recon_zikit.glb down',
       'recon_zikit.glb down',
@@ -1885,7 +1892,8 @@ const WEAPON_RIGS: readonly {
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
-  { file: 'recoilless_team.glb', role: 'weapon', joint: /_forearm_R$/, figures: 1, clips: ['fire'] },
+  // GH-2817: the gun left the forearm for its own bone (the surrender step), which rides the forearm in every other clip.
+  { file: 'recoilless_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire'] },
   // spike-walk (6 Oct): the Zikit's rifle is the hold's now, aimed in the kneel too.
   { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_rifle_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
 ];
@@ -2103,7 +2111,7 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.
-  'recoilless_team.glb rcl_fire_forearm_R': -5.2, // [-7.24, -3.15]
+  'recoilless_team.glb rcl_fire_weapon': -5.2, // [-7.24, -3.15]
   // spike-walk (6 Oct): the Zikit's rifle at the hold's low ready, as every
   // held rifle; before, 2.47 -- a level carry on the forearm.
   'recon_zikit.glb zk_rifle_weapon': -30,
@@ -3026,7 +3034,11 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
     clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
   },
   demo_squad: { standing: ['demo_a_root', 'demo_b_root', 'prop'], walking: ['demo_a_root', 'demo_b_root'] },
-  manpad_team: { standing: ['mpd_fire_root', 'mpd_spot_root'], walking: ['mpd_fire_root', 'mpd_spotw_root'] },
+  manpad_team: {
+    standing: ['mpd_fire_root', 'mpd_spot_root'],
+    walking: ['mpd_fire_root', 'mpd_spotw_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   at_team: { standing: ['at_fire_root', 'at_spot_root'], walking: ['at_fire_root', 'at_spot_root'] },
   inf_medic_squad: { standing: ['med_a_root', 'med_b_root'], walking: ['med_a_root', 'med_b_root'] },
   recon_zikit: {
@@ -3055,7 +3067,7 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   recoilless_team: {
     standing: ['prop', 'rcl_fire_root', 'rcl_load_root'],
     walking: ['rcl_firew_root', 'rcl_loadw_root'],
-    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned', 'surrenderIn', 'surrender'],
   },
   mortar_crew: {
     standing: ['emtr_crew0_root', 'emtr_crew1_root', 'prop'],
@@ -3623,6 +3635,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
+  'manpad_team.glb': ['mpd_spot_optic'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   'yahalom_squad.glb': ['yah_b_charge'],
 };
