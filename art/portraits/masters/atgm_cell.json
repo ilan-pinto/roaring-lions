@@ -2,7 +2,7 @@
   "unit": "atgm_cell",
   "variant": "team",
   "source": "assets/meshes/atgm_cell.glb",
-  "source_sha256": "dbaf33b1e0f13ad1b0d4500aa942f82367caa6cf471d323389c0ad6ea7f3dd19",
+  "source_sha256": "7e5bb6e0896440e7a54183de47e6f7d72a211d5cb93dd3a96974bb1b6b0eb684",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
