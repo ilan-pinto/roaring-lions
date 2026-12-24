@@ -3,19 +3,21 @@
 // ragdoll, and three's real WebGLRenderer on `fake-gl.ts`, so the callback that frees the arrays is three's own.
 // Each test names the line that turns it red.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { attributeBytes, isReleased } from '../array-release';
-import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from '../fake-gl';
+import { FakeWebGL2RenderingContext, makeFakeGl } from '../fake-gl';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import { buildFigures, captureScreenPose, sampleClipPose, type HeldPose } from '../physics/ragdoll-rig';
 import type { RagdollFigureSpec } from '../physics/ragdoll-world';
+import { applyMeshClip } from './mesh-clip';
+import { TOPPLE_SECONDS, beginMeshDeath, stepMeshDeath, type MeshDeathEnv } from './mesh-death';
+import { backingsOf as attributesOf, drawOnce, fakeRenderer as renderer, shippedFigures } from './held-figure.test-support';
 import { holdMeshTemplateOnGpu, isHeldGeometry, rebuildHeldOnContextRestore } from './mesh-geometry-hold';
 import { parseGlbHeadless } from './headless-gltf';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from './mesh-unit';
-import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { attachMeshSilhouette, createMeshSilhouetteMaterial, isSilhouette } from './silhouette';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -23,33 +25,6 @@ const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 async function template(team: string): Promise<MeshUnitTemplate> {
   return buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${team}.glb`)), 'kdf', `${team}.glb`);
 }
-
-function renderer(): THREE.WebGLRenderer {
-  (globalThis as unknown as Record<string, unknown>).WebGL2RenderingContext = FakeWebGL2RenderingContext;
-  const { gl } = makeFakeGl();
-  return new THREE.WebGLRenderer({ canvas: fakeCanvas(640, 480), context: gl });
-}
-
-/** Draws `root` once, which is the first upload of every attribute of every mesh under it. */
-function drawOnce(r: THREE.WebGLRenderer, root: THREE.Object3D): void {
-  const scene = new THREE.Scene();
-  scene.add(root);
-  const cam = new THREE.PerspectiveCamera(40, 4 / 3, 0.01, 100);
-  cam.position.set(0, 0.2, 3);
-  cam.lookAt(0, 0.1, 0);
-  r.render(scene, cam);
-  scene.remove(root);
-}
-
-/** What holds the arrays of `g`: each plain attribute, each interleaved buffer once, the index. */
-const attributesOf = (g: THREE.BufferGeometry): (THREE.BufferAttribute | THREE.InterleavedBuffer)[] => {
-  const out = new Set<THREE.BufferAttribute | THREE.InterleavedBuffer>();
-  for (const a of Object.values(g.attributes)) {
-    out.add((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (a as THREE.InterleavedBufferAttribute).data : (a as THREE.BufferAttribute));
-  }
-  if (g.index) out.add(g.index);
-  return [...out];
-};
 
 const meshesOf = (root: THREE.Object3D): THREE.Mesh[] => {
   const out: THREE.Mesh[] = [];
@@ -250,14 +225,6 @@ describe('a ragdoll still fits its capsules', () => {
 });
 
 /** Every shipped rigged figure file: the teams at the top of `art/meshes/` and the civilians' four, as the renderer loads them. */
-function shippedFigures(): { id: string; file: string; faction: 'kdf' | 'civilian'; textured: boolean }[] {
-  const glbs = (dir: string): string[] => readdirSync(`${REPO}art/meshes/${dir}`, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.glb')).map((e) => e.name.slice(0, -4)).sort();
-  return [
-    ...glbs('').map((id) => ({ id, file: `${REPO}art/meshes/${id}.glb`, faction: 'kdf' as const, textured: TEXTURED_INFANTRY_TYPES.has(id) })),
-    ...glbs('civilians').map((id) => ({ id: `civilians/${id}`, file: `${REPO}art/meshes/civilians/${id}.glb`, faction: 'civilian' as const, textured: TEXTURED_INFANTRY_TYPES.has('civilians') })),
-  ];
-}
-
 describe('a spawn after the first upload, on every shipped rigged figure file', () => {
   it('finds the figure files at all: a bad glob would make every case below vacuous', () => {
     const ids = shippedFigures().map((f) => f.id);
@@ -282,6 +249,69 @@ describe('a spawn after the first upload, on every shipped rigged figure file', 
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().makePerspective(-1, 1, 1, -1, 0.01, 1000));
     for (const m of meshesOf(late.root)) expect(() => frustum.intersectsObject(m)).not.toThrow();
     expect(() => drawOnce(r, late.root)).not.toThrow();
+  }, 60_000);
+});
+
+describe('a killed civilian is kept on the ground after her arrays are gone (GH-3140)', () => {
+  // The ground hold reads a few hundred of her skinned vertices on every frame of her fall. Its first build read them off
+  // the geometry's arrays at the kill, which a held template gave up long before: in the game every civilian's death
+  // threw. Every test of it built its figures with no hold, so none could see that; this one uploads her first.
+  const civilians = shippedFigures().filter((f) => f.faction === 'civilian');
+  const world = (scene: THREE.Scene): MeshDeathEnv => ({ scene, elevation: null, width: 10, height: 10, isExplored: () => true });
+
+  it('finds the four civilian files', () => {
+    expect(civilians.map((f) => f.id)).toEqual(['civilians/civilian_child', 'civilians/civilian_woman', 'civilians/farm_worker', 'civilians/office_worker']);
+  });
+
+  it.each(civilians.map((f) => [f.id, f] as const))('%s: held and uploaded, she falls bone for bone as one whose arrays were never let go', async (_id, f) => {
+    const errors: unknown[][] = [];
+    const error = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try {
+      const fall = async (hold: boolean): Promise<{ poses: number[][]; kept: number }> => {
+        const t = buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(f.file)), f.faction, `${f.id}.glb`, f.textured);
+        if (hold) {
+          holdMeshTemplateOnGpu(t);
+          drawOnce(renderer(), instantiateMeshUnit(t, f.id).root);
+          for (const m of meshesOf(t.root)) for (const a of attributesOf(m.geometry)) expect(a.array as unknown, `${f.id} ${m.name}`).toBeNull();
+        }
+        const e = instantiateMeshUnit(t, f.id);
+        // With her outline's shells still on, which are skinned meshes too and are not her body. The renderer takes them off
+        // before a death; the hold must not depend on it.
+        expect(attachMeshSilhouette(e.root, createMeshSilhouetteMaterial('#2F6FD9')).length).toBeGreaterThan(0);
+        const scene = new THREE.Scene();
+        e.root.position.set(3, 0, 3);
+        scene.add(e.root);
+        applyMeshClip(e, 'move', { cut: true });
+        e.mixer.update(0.2);
+        const d = beginMeshDeath(e, 5, { x: 5, y: 3 });
+        expect(d.phase).toBe('toppling');
+        const ground = d.topple?.ground ?? null;
+        if (ground === null) throw new Error('a civilian is kept on the ground');
+        const kept = ground.meshes.reduce((n, m) => n + m.vertices.length, 0);
+        for (const m of ground.meshes) expect(isSilhouette(m.mesh), `${f.id}: ${m.mesh.name} is an outline shell`).toBe(false);
+        const poses: number[][] = [];
+        for (let k = 0; k < Math.round(TOPPLE_SECONDS * 60) + 6; k++) {
+          stepMeshDeath(d, 1 / 60, world(scene));
+          const pose: number[] = [];
+          e.root.traverse((o) => {
+            if ((o as THREE.Bone).isBone) pose.push(...o.position.toArray(), ...o.quaternion.toArray());
+          });
+          poses.push(pose);
+        }
+        expect(d.phase).toBe('lying');
+        return { poses, kept };
+      };
+      const held = await fall(true);
+      const never = await fall(false);
+      // A hold that could read nothing keeps nothing, and she tips as a soldier does: unheld.
+      expect(held.kept).toBeGreaterThan(100);
+      expect(held.kept).toBe(never.kept);
+      expect(held.poses).toEqual(never.poses);
+    } finally {
+      console.error = error;
+    }
+    expect(errors).toEqual([]);
   }, 60_000);
 });
 

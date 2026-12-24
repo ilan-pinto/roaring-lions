@@ -209,11 +209,13 @@ describe('ThreeRenderer mesh-death wiring', () => {
 
     sim.state.alive[id] = 0;
     priv.updateMeshUnits(1, 16);
-    // D5: this body has no wreck, so it topples (0.5s) THEN fades (0.4s)
-    // before it is torn down -- 10 iterations at the 100ms-per-call cap is
-    // ~1s, comfortably past the combined ~0.9s with margin (the old 5
-    // iterations, ~0.5s, predates the topple and stopped mid-topple).
-    for (let i = 0; i < 10; i++) priv.updateMeshUnits(1, 200);
+    // D5 and GH-3140: this body has no wreck, so it topples (0.5 s), lies
+    // (LYING_SECONDS, 2 s), THEN fades (0.4 s) before it is torn down. At the
+    // 100 ms-per-call cap that is 29 calls. One short of it the body is
+    // still there; 40 is past it with margin.
+    for (let i = 0; i < 28; i++) priv.updateMeshUnits(1, 200);
+    expect(priv.meshDying).toHaveLength(1);
+    for (let i = 0; i < 12; i++) priv.updateMeshUnits(1, 200);
 
     expect(priv.meshDying).toHaveLength(0);
     expect(priv.meshWrecks).toHaveLength(0);

@@ -72,6 +72,25 @@ export function setFarShadow(root: THREE.Object3D, far: boolean): number {
 }
 
 /**
+ * GH-3140: take the figure under `root` out of the shadow pass for good: a body that is fading to nothing. A shadow map
+ * has no half strength (a caster is drawn into it or it is not), so the shadow of a fading body goes at one frame, the
+ * one `mesh-death.ts` picks. What the far state had turned off is forgotten too, so a camera that comes back in while
+ * the body is still fading does not put its shadow back. Returns how many meshes stopped casting.
+ */
+export function endShadow(root: THREE.Object3D): number {
+  let changed = 0;
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    (mesh.userData as Record<string, unknown>)[OFF_KEY] = false;
+    if (!mesh.castShadow) return;
+    mesh.castShadow = false;
+    changed++;
+  });
+  return changed;
+}
+
+/**
  * `setFarShadow` for a root that has already been through it, and only such a root: a foot figure, alive or dead (every
  * living figure takes the state on its first drawn frame, and a body settled from a load takes it when it is built).
  * A vehicle's wreck, never put through `setFarShadow`, is left as it is: one property read. Returns how many meshes changed.
