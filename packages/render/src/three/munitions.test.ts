@@ -14,6 +14,8 @@ import {
   MUNITIONS,
   classBlastRecipe,
   drawsClassBlast,
+  fireballScaleFor,
+  wallBurstRecipe,
   flipbookFireRadius,
   flipbookSmokeRadius,
   munitionCraterTiles,
@@ -472,7 +474,33 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
     expect(tank.crater_spread).toBe(0.2);
     expect(munitionScorchTiles(tank, m!.splash)).toBeCloseTo(0.87, 9);
     expect(tank.hole).toEqual({ axis: 'wall', shape: 'coursed', half_width_tiles: 0.13, half_height_tiles: 0.21, soot_tiles: 0.62, cracks: { count: 4, reach: 0.8 } });
-    expect(tank.breach).toEqual({ back: 4, away: 6 });
+    expect(tank.breach).toEqual({ back: 22, away: 0 });
+  });
+
+  it('a shell that bursts on a wall (GH-3088): a 3.7 m ball for 300 ms and a 50 ms core, centred 0.08 tile outside the face', () => {
+    expect(tank.wall_burst).toEqual({ life_ms: 300, core_ms: 50, offset_tiles: 0.08, dust_mul: 1.5, dust_drift: 0.5 });
+    const recipe = wallBurstRecipe(tank, m!.splash);
+    expect(recipe).toHaveLength(2);
+    const [ball, core] = recipe;
+    expect([ball.type, ball.count, ball.duration_ms]).toEqual(['fire', 1, [300, 300]]);
+    expect([core.type, core.count, core.duration_ms]).toEqual(['fire', 1, [50, 50]]);
+    expect(ball.offset).toEqual({ along_bore: 0.08 });
+    expect(core.offset).toEqual({ along_bore: 0.08 });
+    // The ball is the class's own 0.62 tile radius: 2 x 0.62 x 3 m = 3.72 m, inside the 3.5 to 4 m of ~1.5 kg of TNT (skill, table).
+    expect(2 * 0.62 * 3).toBeGreaterThanOrEqual(3.5);
+    expect(2 * 0.62 * 3).toBeLessThanOrEqual(4);
+    expect(ball.scale.base).toBeCloseTo(fireballScaleFor(0.62, 300), 9);
+    // The core is under a fifth of a second, 2 to 3 frames at 60 fps (50 ms = 3), and a smaller ball inside the fireball.
+    expect(core.duration_ms[1] / (1000 / 60)).toBeGreaterThanOrEqual(2);
+    expect(core.duration_ms[1] / (1000 / 60)).toBeLessThanOrEqual(3);
+    expect(core.scale_from).toBe('fireball');
+    expect(core.scale.base).toBeLessThan(0.5);
+  });
+
+  it('only the tank gun and the missile warhead have a wall burst (the round that explodes ON a wall); every other class has none and draws no layer', () => {
+    const withBurst = Object.entries(MUNITIONS.classes).filter(([, row]) => (row as { wall_burst?: unknown }).wall_burst !== undefined).map(([id]) => id);
+    expect(withBurst.sort()).toEqual(['missile_he', 'tank_gun']);
+    expect(wallBurstRecipe(munitionRow('direct_he'), 1)).toEqual([]);
   });
 
   it('its fireball is measured at 200 ms on its own short life (build note B1)', () => {
@@ -571,7 +599,7 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
     expect(MUNITIONS.weapons.gl_40).toBe('grenade');
   });
   it('the new classes keep their parent\'s blast in EVERY channel, so the blast looks as it did: only the hole differs', () => {
-    const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined });
+    const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined, wall_burst: undefined });
     expect(blast('missile_he')).toEqual(blast('direct_he'));
     expect(blast('vest')).toEqual(blast('demolition'));
     expect(munitionRow('missile_he').hole).not.toEqual(munitionRow('direct_he').hole);

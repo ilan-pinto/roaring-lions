@@ -87,6 +87,7 @@
     "support:capture": "tsx src/perf/support-captures.ts",
     "dust:coverage": "tsx src/perf/dust-coverage.ts",
     "atgm:capture": "tsx src/perf/atgm-captures.ts",
+    "hit-sheet:capture": "tsx src/perf/hit-sheet-captures.ts",
     "e6:capture": "tsx src/perf/e6-captures.ts",
     "grenade:capture": "tsx src/perf/grenade-captures.ts",
     "tunnel:capture": "tsx src/perf/tunnel-xray-captures.ts",

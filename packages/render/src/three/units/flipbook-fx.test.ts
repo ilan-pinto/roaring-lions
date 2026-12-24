@@ -22,6 +22,7 @@ import { HDR_GAINS } from './hdr-gains';
 import type { FlipbookLayerSpec } from '../../vfx/emitters';
 import shellImpact from '../../../../../data/vfx/shell_impact.json';
 import missileImpact from '../../../../../data/vfx/missile_impact.json';
+import buildingHitDust from '../../../../../data/vfx/building_hit_dust.json';
 import catastrophicKill from '../../../../../data/vfx/catastrophic_kill.json';
 import fireApfsds from '../../../../../data/vfx/fire_apfsds.json';
 import fireHeat from '../../../../../data/vfx/fire_heat.json';
@@ -753,5 +754,26 @@ describe('a layer alpha multiplier (GH-1197: the dust ceilings)', () => {
     expect(frag).toMatch(/smoothstep\(0\.7, 1\.0, vT\)\) \* vAlpha\)/);
     expect(fx.fireMesh.material.fragmentShader).toBe(frag);
     fx.dispose();
+  });
+});
+
+describe('spawnRecipe sizeMul (GH-3088): a smaller burst is a lighter, smaller cloud, and 1 changes nothing', () => {
+  const spawn = (mul?: number): number[][] => {
+    const fx = ready();
+    pinRand(fx, 0.5);
+    const recipe = buildingHitDust.flipbook as FlipbookLayerSpec[];
+    if (mul === undefined) fx.spawnRecipe(recipe, 1, 2, 3, 0);
+    else fx.spawnRecipe(recipe, 1, 2, 3, 0, 0, 2, mul);
+    return instances(fx);
+  };
+  it('a sizeMul of 1 is the call without one, instance for instance', () => {
+    expectSameInstances(spawn(1), spawn());
+    expect(spawn().length).toBe(6); // the recipe's own 6 billows
+  });
+  it('0.2847 (a 30 mm round against a warhead): one billow, at 0.2847 of the size', () => {
+    const full = spawn();
+    const small = spawn(0.2847);
+    expect(small).toHaveLength(1); // round(6 * 0.2847^2) = round(0.49) = 0, held at 1
+    expect(small[0][8]).toBeCloseTo(full[0][8] * 0.2847, 4);
   });
 });
