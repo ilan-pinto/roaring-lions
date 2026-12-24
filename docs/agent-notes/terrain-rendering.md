@@ -303,7 +303,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 ## The wetland theme (GH-871 P2)
 
 P2 wired a fourth theme, `wetland`, with stand-in art (spec: `docs/superpowers/specs/2026-10-28-rain-terrain-design.md`,
-section 12 is "P2 as built"; plan: `docs/superpowers/plans/2026-10-29-wetland-p2.md`). Its one map is `ein_qasab`, held out of
+section 12 is "P2 as built"; plan: `docs/superpowers/plans/2026-10-29-wetland-p2.md`). Its one map then was `ein_qasab`; three carry `~` today (`ein_qasab`, `ein_qasab_3`, `jebel_matar`), and all three are held out of
 the Free Play list. No shipped map changed theme, so the 35 terrain pins, the three shipped `theme-identity` entries, the
 determinism hashes and the visual baselines did not move. Each bullet below is a rule a change will get wrong.
 
@@ -413,11 +413,12 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   oak/shrub foliage, so they were not taken. Side effects to watch in a capture: `fen.1` vs `scrub.1` (`cover[0]` vs
   `cover[1]`) is 4.85 (was 7.49), and the marsh floor vs the road `mud.1` is 7.74 (was 14.30); neither is pinned. The
   boulder tint `basalt.0` is 12.5 from `overcast.3` and 11.9 from `overcast.4`, each pinned above 10.
-- **Ein Qasab is held out of the Free Play list by `UNLISTED_MAP_IDS`** (`packages/app/src/ui/menu.ts`, a
-  `ReadonlySet` of `['ein_qasab']`; the picker's card loop skips it, so 35 of 36 maps are listed). It stays in
-  `SHIPPED_MAP_IDS` (the worker pin test forbids removal) and `/free-play/ein_qasab` and `?sandbox=ein_qasab` still
-  boot it (dev paths, by the lead's allowance); it is NOT a versus map. **Delete the entry when P3's art lands.**
-  A test pins the set to exactly `['ein_qasab']` and every entry to a shipped map. The `freePlay.map.ein_qasab` copy
+- **Three maps are held out of the Free Play list by `UNLISTED_MAP_IDS`**: Ein Qasab and the two maps of its town's other
+  missions, `ein_qasab_3` and `jebel_matar` (`packages/app/src/ui/menu.ts`, a `ReadonlySet` of
+  `['ein_qasab', 'ein_qasab_3', 'jebel_matar']`; the picker's card loop skips them, so 56 of 59 maps are listed). They stay in
+  `SHIPPED_MAP_IDS` (the worker pin test forbids removal) and `/free-play/<id>` and `?sandbox=<id>` still boot each
+  (dev paths, by the lead's allowance); none is a versus map. **Delete the entries when P3's art lands.**
+  A test pins the set to exactly those three ids and every entry to a shipped map. The `freePlay.map.ein_qasab` copy
   was kept so P3 lists the card again with no copy to rewrite.
 
 ## The valley backdrop (Wadi Halam IV, GH-161)
