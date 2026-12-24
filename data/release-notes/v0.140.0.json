@@ -23,7 +23,7 @@
     "Militia cells now wear a faded brown chest carrier and carry their rifles on a sling.",
     "A falling soldier's rifle no longer flashes bright white in the sun.",
     "A versus match keeps running when a player switches to another tab.",
-    "Soldiers killed in battle now fall at once instead of standing for a moment first, and their rifles drop to the ground.",
+    "On High and Medium graphics, a killed soldier's weapon now drops to the ground beside them.",
     "In a room with a friend, the chat buttons no longer squeeze the typing box, and the quick chat menu sends a phrase only when you pick one.",
     "On the Skirmish screen, Start now stays in view when the text size is large.",
     "The minimap now sits in a steel frame, so its edge stays clear against bright ground.",
