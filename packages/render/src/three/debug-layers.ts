@@ -470,6 +470,11 @@ export const DEBUG_LAYERS = [
   'decor',
   'props',
   'wind',
+  // GH-2647: the decor rock batch's M2 detail layer (`terrain/rock-detail.ts`): grain, speckle, cracks, the foot, tint jitter.
+  // Writes the renderer's one strength record 1 -> 0 (`mix(tone, detailed, strength)`), shared by reference with every rebuild's
+  // rock material and its node twin: a uniform write nothing per frame re-asserts, the `wind` shape. Hidden is the plain ramp tone
+  // the rock batch drew before GH-2647. Witnessed (report-only, GH-2170's provisional shape) by the `relief` scenario's layer check.
+  'rock-detail',
   'ground-albedo',
   'macro',
   'roads',

@@ -950,6 +950,8 @@ describe('BASELINES layerChecks', () => {
         haze: { px: 4, mean: 0.3875 },
         scatter: { px: 4344, mean: 0.4536 },
         decor: { px: 52587, mean: 4.7771 },
+        // GH-2647: RL Old Mac's one Metal reading of the gate's own capture (report-only until three CI readings replace it).
+        'rock-detail': { px: 319, mean: 0.2737 },
         'ground-albedo': { px: 8, mean: 1.9043 },
         vignette: { px: 59402, mean: 3.4137 },
         // G5 (`skirtRing`, 2026-09-25): region-scoped to `{x:0,y:0,w:260,
@@ -1548,7 +1550,7 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
 // GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
 // readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
 describe('report-only layer checks (GH-2170)', () => {
-  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop']);
+  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop', 'relief/rock-detail']);
   const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
   it('only the checks listed here are report-only, and each says what ends it', () => {
     const found: string[] = [];
@@ -1565,6 +1567,12 @@ describe('report-only layer checks (GH-2170)', () => {
     expect(c).toBeDefined();
     expect(c?.holdHidden).toBeUndefined();
     expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([42, 0.0089]);
+  });
+  it('`relief` asks whether the rock detail layer draws, at a provisional floor a third of RL Old Mac\'s 319 px / 0.2737 (GH-2647)', () => {
+    const c = (BASELINES.relief.layerChecks ?? []).find((x) => x.layer === 'rock-detail');
+    expect(c).toBeDefined();
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([106, 0.0912]);
+    expect(c?.reportOnly).toMatch(/GH-2647/);
   });
   it('a report-only verdict carries its failures but none of them vote; a gated one votes them all', () => {
     const c = positiveKittedBloom();

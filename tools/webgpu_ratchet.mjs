@@ -102,6 +102,8 @@ export const TWINS = Object.freeze({
   [`${THREE}terrain/wind.ts`]: `${THREE}terrain/decor-mesh.node.ts`,
   // GH-943 P2 (T7): the disturbers (N2 vehicles, N3 rotor wash) are the same twin's second term; disturb.ts feeds the legacy chunk too.
   [`${THREE}terrain/disturb.ts`]: `${THREE}terrain/decor-mesh.node.ts`,
+  // GH-2647: the rock detail layer's body and generated GLSL; its twin is the rock half of the decor twin.
+  [`${THREE}terrain/rock-detail.ts`]: `${THREE}terrain/decor-mesh.node.ts`,
   // GH-943 P2 (T5)
   [`${THREE}units/selection-ring.ts`]: `${THREE}units/selection-ring.node.ts`,
   // GH-943 P3 (T6)
