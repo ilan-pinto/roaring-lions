@@ -22,6 +22,9 @@ export interface FigureSpec {
   readonly weapon?: WeaponKind;
   /** This figure drops to a knee in `kneel`/`kneelIn`/`kneelOut`. */
   readonly kneels?: boolean;
+  /** ...and sits back on his rear heel there, lower than the kneel's own hip (`kneel.ts`'s `KneelSeat`): at_team's gunner,
+   *  behind a tripod whose legs are 0.75 m (GH-2955). */
+  readonly kneelSeat?: { readonly hipFrac: number; readonly backAnkleX: number; readonly frontAnkleX: number };
   /** Target rest slot [x, z], metres. */
   readonly slot?: readonly [number, number];
   /** Extra root-level nodes that move with this figure (its kneeler body). */
@@ -101,6 +104,8 @@ export interface MotionTeam {
   readonly hmg?: boolean;
   /** The 60 mm crew's own clips (`motion/mortar-crew.ts`): mortar_team. */
   readonly mortar?: boolean;
+  /** The Spike team's own clips (`motion/at-team.ts`), over everything the generic steps made; run last. */
+  readonly atTeam?: boolean;
   /** The unit's `mobility.speed_tiles_s` (pinned against the JSON by test). */
   readonly speedTiles: number;
   /** A medic team's `carry` and `treat` (`motion/rescue.ts`), built after the kneel. */
@@ -187,24 +192,23 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     figures: [{ prefix: 'mpd_fire', weapon: 'manpad', kneels: true }, { prefix: 'mpd_spot' }],
     hold: true, kneel: true, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.75,
   },
-  // spike-walk (6 Oct): the gunner walks upright with the Spike carried and
-  // kneels to fire on the sim's brace, as rpg_team does; the spotter kneels
-  // beside him. Until then he was a kneeler with no walker, on his knee in
-  // every clip, `move` included.
+  // GH-2955 (the lead's rulings of 22 Dec 2026): the Spike team on the Rifle Squad's skinned body. Both men are riflemen
+  // to the generic steps (each has the body's own carbine: the hold, the kneel set, the huddle, the replanted walk); the
+  // team's own clips are `motion/at-team.ts`'s (`atTeam`), built last: the shouldered carry with the tripod folded, the
+  // tripod deploy in `kneelIn`, the gunner at the CLU's grips in `kneel` and `fire`, the observer's glasses, the carbines
+  // hanging in front. The gunner's shot kicks like a launcher's. History: spike-walk (6 Oct), GH-1847 (`fireKneels`, the
+  // `spotter` step and `pinnedFold` on the rigid figure, frozen as tools/src/fixtures/at_team_rigid_970bc8826.glb).
   at_team: {
     figures: [
-      { prefix: 'at_fire', weapon: 'spike', kneels: true },
-      { prefix: 'at_spot', kneels: true },
+      // he sits back on his rear heel behind the tripod (photos 1 and 2 of the plan: the gunner low behind the sight): hip
+      // joint 0.29 m up, the back ankle 0.111 m behind it, the knee on the ground ahead; his front foot 0.22 m ahead of his hip, the shin upright, behind the tripod's rear feet
+      // (at the kneel's own 0.36 the tripod's left leg stood in his shin and boot, 91 samples)
+      { prefix: 'at_fire', weapon: 'rifle', recoil: 'launcher', kneels: true, kneelSeat: { hipFrac: 0.33, backAnkleX: -0.111, frontAnkleX: 0.22 } },
+      { prefix: 'at_spot', weapon: 'rifle', kneels: true },
     ],
     hold: true, kneel: true, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.7,
-    // GH-1847: the Spike lies on the gunner's shoulder, its CLU 4 cm ahead of his face, so the huddle's extra 10 degrees
-    // of neck put his face into the CLU (9 tube samples inside him in `pinned`); with the neck held to the spine, as the
-    // Rifle Squad's is, none.
     pinnedFold: { neck: 0 },
-    // GH-1847 (the lead, 30 Nov: "the soldier should kneel when shooting"): `fire` is the finished kneel, both men down.
-    fireKneels: true,
-    // GH-1847 (the lead, 29 Nov): the spotter's slung carbine and his binoculars (`motion/spotter.ts`).
-    spotter: { prefix: 'at_spot', raised: ['fire', 'moveFire', 'kneel'], grip: ['idle', 'move', 'pinned'], right: 'L', eyeY: 1.664 },
+    atTeam: true,
   },
   // GH-707 P2: the Nemala Medic Team. Two bodies of one figure, each with a kit
   // carbine (low ready, aimed, and SLUNG in `carry`/`treat`: `rescue.ts`); drawn

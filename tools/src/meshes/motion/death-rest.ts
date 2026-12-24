@@ -33,6 +33,7 @@ import { frontBones, inwards, pressed, pressFor, type Front } from './worn-front
 import { settle } from './settle';
 import { goLater } from './goes-later';
 import { bootDown, legsOf, type Leg } from './boots-down';
+import { fallsLike, type FallsLike } from './falls-like';
 
 export { settle };
 
@@ -53,8 +54,8 @@ export interface RestTeam {
   readonly approved?: Readonly<Record<string, Lay>>;
   /** By fall, the limbs laid down on the ground at its end (`dead-limbs.ts`). */
   readonly laid?: Readonly<Record<string, readonly Limb[]>>;
-  /** The falls he ends face down and off the ground, and how he is laid down whole (`dead-prone.ts`). A `<fall>/<man>`
-   *  key is for that man alone: two men of one fall who end different ways up are laid down differently (`ofMan`). */
+  /** The falls he ends face down and off the ground, and how he is laid down whole (`dead-prone.ts`). By fall, or by `<fall>/<man>` where
+   *  the men of one team do not fall alike. */
   readonly prone?: Readonly<Record<string, ProneShape>>;
   /** By `<fall>/<man>`: he comes to rest this much farther on (m, along the ground), his rifle with him, clear of the man he fell
    *  across. The falls were baked with the hips held over one spot, so a man who pitches forward drags his planted boot back
@@ -71,6 +72,18 @@ export interface RestTeam {
   readonly later?: Readonly<Record<string, number>>;
   /** By `<fall>/<man>`: his boots stay on the ground, and lie where they come to rest from this moment on (s into the fall, `boots-down.ts`). */
   readonly bootsDownS?: Readonly<Record<string, number>>;
+  /** By `<fall>/<man>`: he falls as a man of another team does (`falls-like.ts`). Before all else in this table. */
+  readonly like?: Readonly<Record<string, FallsLike>>;
+  /** By `<fall>/<man>`: all the way over the ground only from here (s). As the fall starts, which is not to be changed, a knee of his is under it, and lifted
+   *  out at the first moment that is free he would jump: as deep as it is then, it comes out by now. */
+  readonly heldFromS?: Readonly<Record<string, number>>;
+  /** By fall, the men who lie well already: nothing of theirs is written. */
+  readonly asIs?: Readonly<Record<string, readonly string[]>>;
+  /** By fall, the rate its keys are on (Hz), where it is not `FPS`: a fall authored here and not bought. Nothing may be let go in it. */
+  readonly keyedAt?: Readonly<Record<string, number>>;
+  /** By fall, bones that hang on a man and are not moved with him: what they carry comes to rest exactly where the clip has it. A rifle
+   *  among them is not let go: it lies already. */
+  readonly stays?: Readonly<Record<string, readonly string[]>>;
   /** What he wears in front has bones of its own and gives way under him (`worn-front.ts`). */
   readonly fronts?: readonly Front[];
   /** What one of them carries on his back has a bone of its own and settles onto him (`worn-back.ts`). */
@@ -247,11 +260,22 @@ export function releaseIndex(headY: readonly number[], share: number): number {
   return i + 1;
 }
 
-export function restDeaths(doc: Document, team: RestTeam): RestedFigure[] {
+/** How this man is laid down whole in this fall, if he is. */
+export const proneOf = (team: RestTeam, fall: string, prefix: string): ProneShape | undefined => team.prone?.[`${fall}/${prefix}`] ?? team.prone?.[fall];
+
+export function restDeaths(doc: Document, team: RestTeam, lenders: ReadonlyMap<string, Document> = new Map()): RestedFigure[] {
   const men = team.figures.map((f) => f.prefix);
   const out: RestedFigure[] = [];
   for (const [fall, corpse] of team.clips) {
-    for (const { prefix } of team.figures) {
+    for (const { prefix, fireBone } of team.figures) {
+      const like = team.like?.[`${fall}/${prefix}`];
+      if (like) {
+        const [a, b] = [fall, corpse].map((clip) => doc.getRoot().listAnimations().find((x) => x.getName() === clip)!);
+        const lender = lenders.get(`${like.team}@${like.rev}`);
+        if (!lender) throw new Error(`death rest: ${fall}/${prefix} falls like ${like.team}, whose file was not given`);
+        if (like.fromS < KEEP_S) throw new Error(`death rest: ${fall}/${prefix} falls like another from ${like.fromS} s, before ${KEEP_S}`);
+        fallsLike(doc, a, b, prefix, fireBone, lender, like, FPS, team.stays?.[fall]);
+      }
       const by = team.later?.[`${fall}/${prefix}`];
       if (by) goLater(doc, doc.getRoot().listAnimations().find((a) => a.getName() === fall)!, prefix, by, KEEP_S, FPS);
     }
@@ -266,19 +290,17 @@ export function restDeaths(doc: Document, team: RestTeam): RestedFigure[] {
   return out;
 }
 
-/** A table's entry for one man of one fall: his own `<fall>/<man>` key, else the fall's. */
-export function ofMan<T>(table: Readonly<Record<string, T>> | undefined, clip: string, prefix: string): T | undefined {
-  return table?.[`${clip}/${prefix}`] ?? table?.[clip];
-}
-
 function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, corpseAnim: Animation, team: RestTeam): RestedFigure[] {
   const clip = fallAnim.getName();
+  const figures = team.figures.filter(({ prefix }) => !team.asIs?.[clip]?.includes(prefix));
   const tracks = tracksOf(fallAnim);
   const [t0, t1] = clipRange(tracks);
-  const times = denseTimes(tracks, FPS);
+  const fps = team.keyedAt?.[clip] ?? FPS;
+  const times = denseTimes(tracks, fps);
   const n = times.length;
   const dt = (t1 - t0) / (n - 1);
-  if (times.some((t, i) => Math.abs(t - (t0 + i * dt)) > 1e-4)) throw new Error(`death rest: ${clip}'s keys are not on a ${FPS} Hz grid`);
+  if (times.some((t, i) => Math.abs(t - (t0 + i * dt)) > 1e-4)) throw new Error(`death rest: ${clip}'s keys are not on a ${fps} Hz grid`);
+  if (fps !== FPS && figures.some(({ prefix }) => !team.stays?.[clip]?.includes(`${prefix}_weapon`))) throw new Error(`death rest: ${clip} is keyed at ${fps} Hz, and a rifle falls at ${FPS}`);
   const keep = Math.ceil((KEEP_S - t0) / dt);
   // Every key and every midpoint, the instants the gates read: index 2i is key i.
   const fine = Array.from({ length: 2 * n - 1 }, (_, i) => (i % 2 === 0 ? times[i / 2] : (times[(i - 1) / 2] + times[(i + 1) / 2]) / 2));
@@ -286,9 +308,13 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const turned: { node: Node; from: number; liesAsItLay?: boolean }[] = [];
   const limbDegs = new Map<string, string>();
   // 0. A man who ends face down: every part of him to the ground, before it is asked how high he must be.
-  for (const { prefix } of team.figures) {
-    const prone = ofMan(team.prone, clip, prefix);
-    if (prone) {
+  // What stays where the clip has it, whatever is done to the man it hangs on.
+  const stays = (team.stays?.[clip] ?? []).map((name) => rig.node(name)).map((bone) => ({ bone, world: poses.map((p) => rig.worldOf(bone, p)) }));
+  const putBack = (): void => { for (const { bone, world } of stays) for (let i = 2 * keep; i < fine.length; i++) poses[i].set(bone, rig.localFor(bone, world[i], poses[i])); };
+  {
+    for (const { prefix } of figures) {
+      const prone = proneOf(team, clip, prefix);
+      if (!prone) continue;
       const flat = layFlat(rig, mesh, prefix, poses[poses.length - 1], prone);
       const head = rig.node(`${prefix}_head`);
       const headY = poses.map((p) => rig.worldOf(head, p).t[1]);
@@ -301,7 +327,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     }
   }
   // 0a. A man who would fall across another goes on past him.
-  for (const { prefix } of team.figures) {
+  for (const { prefix } of figures) {
     const by = team.goesOn?.[`${clip}/${prefix}`];
     if (!by) continue;
     const root = rig.node(`${prefix}_root`);
@@ -315,10 +341,11 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       if (share > 0) poses[i].set(root, { ...was, t: [was.t[0] + by[0] * share, was.t[1], was.t[2] + by[1] * share] });
     });
   }
+  putBack();
   const posed = poses.map((p) => mesh.positions(p));
   // 0b. Whose boots stay on the ground, and from when: from there on his legs follow his hips, and do not hold him up.
   const legs = new Map<string, Leg[]>();
-  for (const { prefix } of team.figures) {
+  for (const { prefix } of figures) {
     const restS = team.bootsDownS?.[`${clip}/${prefix}`];
     if (restS !== undefined) legs.set(prefix, legsOf(rig, mesh, prefix, fine, poses, restS));
   }
@@ -329,11 +356,13 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   const lifts = new Map<string, number[]>();
   const floats = new Map<string, number>();
   const release = new Map<string, number>();
-  for (const { prefix } of team.figures) {
+  for (const { prefix } of figures) {
     // What he wears in front gives way to the ground (1a); it does not hold him up.
     const gives = new Set(team.fronts ? frontBones(prefix, team.fronts).map((b) => rig.node(b)) : []);
     // Nor does what he has let slip from his back.
     if (team.setDown?.prefix === prefix) gives.add(rig.node(`${prefix}_${team.setDown.bone}`));
+    // Nor does what stays where it is while he moves.
+    for (const { bone } of stays) for (const n of rig.nodes) for (let x: Node | null | undefined = n; x; x = rig.parent.get(x)) if (x === bone) gives.add(n);
     const all = merged(mesh.pieces.filter((p) => p.man === prefix && !p.weapon), 'verts').filter((v) => !gives.has(mesh.dominant[v]) && !hidden.has(mesh.dominant[v]));
     // Until his hand opens the rifle in it is a part of him, and it too stops at the ground.
     const holdsTo = team.letsGoS?.[`${clip}/${prefix}`]?.[1] ?? -1;
@@ -351,6 +380,11 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const lands = release.get(prefix)!;
     const pull = need.map((_, i) => (i < lands ? 40 : 1));
     // While he stands on his feet the need is a sole's own rounding, not a correction.
+    const heldFrom = team.heldFromS?.[`${clip}/${prefix}`];
+    if (heldFrom !== undefined) {
+      const deep = Math.max(0, need[keep - 1]);
+      for (let i = keep; times[i] < heldFrom; i++) need[i] -= deep * (1 - (times[i] - times[keep - 1]) / (heldFrom - times[keep - 1]));
+    }
     const lift = solveLift(need.map((x, i) => (i < lands && x < 0.003 ? Math.min(0, x) : x)), keep, pull);
     lifts.set(prefix, lift);
     floats.set(prefix, Math.max(...low.map((y, i) => (i < 2 * lands ? 0 : y + (lift[Math.floor(i / 2)] + lift[Math.ceil(i / 2)]) / 2))));
@@ -361,7 +395,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   };
   // The posed bodies as they will be: each man's vertices moved up by his own lift.
   for (let i = 0; i < fine.length; i++) {
-    for (const { prefix } of team.figures) {
+    for (const { prefix } of figures) {
       const d = liftAt(prefix, i);
       const root = rig.node(`${prefix}_root`);
       const x = poses[i].get(root)!;
@@ -383,12 +417,13 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       limbDegs.set(prefix, `${limbDegs.get(prefix) ?? ''}; ${leg.side} boot slides from ${fine[leg.from].toFixed(2)} to ${fine[leg.to].toFixed(2)} s, ${fastestMs.toFixed(1)} m/s at most, dragged ${(pulledM * 100).toFixed(0)} cm, his leg ${(lowestM * 1000).toFixed(0)} mm at the lowest, then ${slackDeg.toFixed(0)} deg to go`);
     }
   }
-  if (legs.size > 0) for (let i = 0; i < fine.length; i++) posed[i] = mesh.positions(poses[i]);
+  putBack();
+  if (legs.size > 0 || stays.length > 0) for (let i = 0; i < fine.length; i++) posed[i] = mesh.positions(poses[i]);
 
   // 1a. What he wears in front: pressed in as far as the ground asks at each instant, along the smoothest curve that does it.
   const presses = new Map<Node, number[]>();
   if (team.fronts) {
-    for (const bone of team.figures.flatMap(({ prefix }) => frontBones(prefix, team.fronts!).map((b) => rig.node(b)))) {
+    for (const bone of figures.flatMap(({ prefix }) => frontBones(prefix, team.fronts!).map((b) => rig.node(b)))) {
       const into = inwards(rig, bone);
       const need = poses.map((p, i) => (i < 2 * keep ? 0 : pressFor(rig, mesh, bone, p, into, TOUCH_M)));
       const press = solveLift(need, 2 * keep, need.map(() => 1));
@@ -401,7 +436,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   // 1b. His legs and his head, down to the ground with the rest of him.
   const laid = team.laid?.[clip] ?? [];
   if (laid.length > 0) {
-    for (const { prefix } of team.figures) {
+    for (const { prefix } of figures) {
       const from = 2 * release.get(prefix)!;
       const degs: string[] = [];
       for (const limb of laid) {
@@ -442,8 +477,10 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
       return [prefix, thin(seen.map((v): V3 => [endPos[v * 3], endPos[v * 3 + 1], endPos[v * 3 + 2]]))] as const;
     })
   );
-  for (const { prefix, fireBone } of team.figures) {
+  for (const { prefix, fireBone } of figures) {
     const bone = rig.node(`${prefix}_weapon`);
+    // It lies already, and stays.
+    if (stays.some((x) => x.bone === bone)) continue;
     const pieces = mesh.pieces.filter((p) => p.man === prefix && p.weapon);
     const start = posed[0];
     const startInv = invert(rig.worldOf(bone, poses[0]));
@@ -623,12 +660,16 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   }
 
   // 3. Written back: the root's height, and the rifle's own two tracks in its parent's frame.
-  for (const { prefix } of team.figures) {
+  for (const { prefix } of figures) {
     const root = rig.node(`${prefix}_root`);
     const rows = times.map((_, i) => poses[2 * i].get(root)!.t);
     writeTrack(doc, fallAnim, root, 'translation', times, rows.flat());
     const bone = rig.node(`${prefix}_weapon`);
-    const { from, world } = loose.get(prefix)!;
+    const [c0, c1] = clipRange(tracksOf(corpseAnim));
+    const lieThere = (): void => writeTrack(doc, corpseAnim, root, 'translation', [c0, c1], [...rows[n - 1], ...rows[n - 1]]);
+    const dropped = loose.get(prefix);
+    if (!dropped) { lieThere(); continue; }
+    const { from, world } = dropped;
     const kept = (['translation', 'rotation'] as const).map((path) => {
       const tr = tracks.get(`${prefix}_weapon.${path}`);
       if (!tr) throw new Error(`death rest: ${clip} has no ${prefix}_weapon.${path} track`);
@@ -638,9 +679,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     keyed(doc, fallAnim, kept[0], fine, from, locals.map((x) => x.t));
     keyed(doc, fallAnim, kept[1], fine, from, locals.map((x) => x.r));
     const end = locals[locals.length - 1];
-    const [c0, c1] = clipRange(tracksOf(corpseAnim));
-    const rootEnd = rows[n - 1];
-    writeTrack(doc, corpseAnim, root, 'translation', [c0, c1], [...rootEnd, ...rootEnd]);
+    lieThere();
     writeTrack(doc, corpseAnim, bone, 'translation', [c0, c1], [...end.t, ...end.t]);
     writeTrack(doc, corpseAnim, bone, 'rotation', [c0, c1], [...end.r, ...end.r]);
     // The shreds on it, hidden, stay with it.
@@ -661,6 +700,17 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
     const end = rows[rows.length - 1];
     writeTrack(doc, fallAnim, bone, 'translation', fine, rows.flat());
     writeTrack(doc, corpseAnim, bone, 'translation', [c0, c1], [...end, ...end]);
+  }
+
+  // What stayed where it was, keyed against the man it hangs on.
+  for (const { bone } of stays) for (const path of ['translation', 'rotation'] as const) {
+    const track = tracks.get(`${bone.getName()}.${path}`);
+    if (!track) throw new Error(`death rest: ${clip} has no ${bone.getName()}.${path} track`);
+    const rows = poses.slice(2 * keep).map((p) => { const x = p.get(bone)!; return path === 'rotation' ? x.r : x.t; });
+    keyed(doc, fallAnim, track, fine, 2 * keep, rows);
+    const now = tracksOf(fallAnim).get(`${bone.getName()}.${path}`)!.values;
+    const end = Array.from(now.slice(-(path === 'rotation' ? 4 : 3)));
+    writeTrack(doc, corpseAnim, bone, path, [c0, c1], [...end, ...end]);
   }
 
   // 4. What hangs off his back settles onto him; the rifle came to rest clear of it where he wore it, and he lies as he lay.
@@ -690,7 +740,7 @@ function restOne(doc: Document, rig: Rig, mesh: PosedMesh, fallAnim: Animation, 
   if (team.cloth) {
     // Over the rifles as they lie: it falls on them, not through them.
     const floor = drapedOver(lyingRifles);
-    for (const { prefix } of team.figures) {
+    for (const { prefix } of figures) {
       const cloth = rig.node(`${prefix}_cloth`);
       const at = poses.map((p) => rig.worlds(p));
       const locals = hangingCloth(rig, prefix, fine, (i, node) => at[i](node), floor).map((w, i) => rig.localFor(cloth, w, poses[i]));

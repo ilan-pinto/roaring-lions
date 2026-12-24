@@ -31,6 +31,8 @@ import { handsSource } from './mesh_hand_gates';
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 /** The B7 mortar crew's pink claws, frozen (fixtures/README.txt): the shipped team has sculpted fists since the uplift. */
 const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
+/** The rigid Spike team's tan claws (GH-1847), frozen when GH-2955 rebuilt it on the Rifle Squad's skinned body (fixtures/README.txt). */
+const CLAW_AT = fileURLToPath(new URL('./fixtures/at_team_rigid_970bc8826.glb', import.meta.url));
 
 /** Teams carrying claw polygons off the hand. Measured on the rigid Combat Engineers' bytes: demo_a and demo_b 358 cm2 each in 3 pieces on the thighs and pelvis. */
 const STRAY_CLAW_EXEMPT: Readonly<Record<string, string>> = {
@@ -127,8 +129,8 @@ describe('G2 can fail (constructed inputs)', () => {
     expect(v[0].how).toBe('glove');
     expect(v[0].bones).toEqual(['f1_spine']);
   });
-  it('a chromatic (tan) claw that is not one of the three literals is read by its own tone: at_team\'s claw bound to the thigh', () => {
-    const at = teams.find(([t]) => t === 'at_team')![1];
+  it('a chromatic (tan) claw that is not one of the three literals is read by its own tone: the frozen rigid at_team\'s claw bound to the thigh', () => {
+    const at = readGlb(CLAW_AT);
     expect(strayClawPieces(at)).toEqual([]);
     const v = strayClawPieces(rebindVertices(at, 'at_fire_forearm_L', 'at_fire_thigh_L', 60));
     expect(v.length).toBeGreaterThan(0);

@@ -855,7 +855,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   // (import_meshy_kdf_team.py), boot = below 0.09 H; the 576 both used to
   // read was kit.py's own boot mesh.
   'demo_squad.glb move': 11034, // GH-826 unit 1 (13 Nov 2026): the skinned Meshy body's own boots, two men; was 428 (spike-walk, 6 Oct: 214 each)
-  'at_team.glb move': 514, // spike-walk (6 Oct): the gunner walks too -- two men's boots, 257 each
+  'at_team.glb move': 7584, // GH-2955 (23 Dec 2026): the Rifle Squad's saved man's own boots, two men, 3,792 each; was 514 (spike-walk, 6 Oct: 257 each)
   'sniper_team.glb move': 332, // B7: Meshy boots on the standing walker
   // B3 (2026-09-30): Meshy figures -- one 2,000-tri remesh cut into rig.py
   // parts, so the boot mesh is the figure's own boots, not kit's.
@@ -905,7 +905,7 @@ const ACTIVE_BOOT_VERTICES: Readonly<Record<string, number>> = {
   // same legs as its `move` (rig.py's `build_move_fire_clip`, or the
   // captured run under the three captured teams' aim), so the same count.
   'demo_squad.glb moveFire': 11034, // as move (GH-826 unit 1); was 428
-  'at_team.glb moveFire': 514,
+  'at_team.glb moveFire': 7584, // as move (GH-2955); was 514
   'sniper_team.glb moveFire': 332,
   'militia_cell.glb moveFire': 704,
   'hmg_team.glb move': 704,
@@ -1602,8 +1602,7 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'at_nlos_team.glb moveFire',
       'at_nlos_team.glb pinned',
       'at_nlos_team.glb pinned',
-      'at_team.glb down',
-      'at_team.glb down',
+      // (at_team left on 22 Dec 2026, GH-2955: the saved man's skinned body dies on its own bones, as the captured teams do)
       'atgm_cell.glb down',
       'atgm_cell.glb down',
       'atgm_cell.glb down',
@@ -1712,6 +1711,9 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'demo_squad.glb moveFire demo_b_head 0.0202',
       'demo_squad.glb kneel demo_b_head 0.0228',
       'demo_squad.glb work demo_b_head 0.0228',
+      // (at_team's observer is that f1, 1.76 m tall, since GH-2955: the same gap, his head only; the gunner's reads)
+      'at_team.glb move at_spot_head 0.0272',
+      'at_team.glb moveFire at_spot_head 0.0272',
       'rpg_team.glb pinned rpg_load_head 0.0227',
       // GH-746 Meshy pilot (9 Nov): the skinned Rifle Squad's head joint was measured on the sculpt (the chin, 1.448 m on
       // f1) and the run leans the head forward over it, so the face's centroid sits 1-3 cm from the joint in the ground
@@ -1812,7 +1814,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
  * the bore 7 cm higher) brings the cloud's centre forward past the grip and handle, whose drop under the bore now tilts
  * its axis further nose-down: aimed -6.59, carried 1.41; re-pinned. The bore itself is level as before.
  */
-const AIM_SPIKE_DEG = -6.59;
+// GH-2955 (22 Dec 2026): the code-built Spike on `at_fire_spike` (the canister and the CLU alone; the grips and the tripod
+// ride their own bones). Level on its tripod the cloud reads -0.56 (the CLU hangs under the front half); on the shoulder,
+// its bore 1.41 up, 0.84-0.85. The Meshy Spike's pins were -6.59 and 1.41.
+const AIM_SPIKE_DEG = -0.56;
 const SPIKE_CARRY_DEG = 1.41;
 
 /**
@@ -1877,7 +1882,13 @@ const WEAPON_RIGS: readonly {
   // own weapon bone, carried low in idle/move and aimed level -- the
   // importer's seat -- in fire, moveFire and the kneel); `at_spot`'s carbine
   // (GH-1847) rides `at_spot_sling`, slung, never aimed: `mesh_spotter.test.ts`.
-  { file: 'at_team.glb', role: 'weapon', joint: /^at_fire_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
+  // GH-2955 (22 Dec 2026): the code-built Spike rides `at_fire_spike` (the canister and the CLU; `at_fire_weapon` is now
+  // the gunner's own carbine, hanging on its sling, never aimed: `at_team_refit.test.ts`). Level on its tripod in `kneel`
+  // and `fire`, the two clips it is aimed in. NOT `moveFire`: the team fires from its tripod only (the lead's ruling), and
+  // on the walk the launcher is CARRIED on his shoulder, riding his shoulders' own turn (its bearing sweeps 28 deg a stride;
+  // held on his heading instead it came into his head, and his fists left the grips between keys: `motion/at-team.ts`).
+  // (24 Dec 2026: the launcher is its own mesh, role `launcher`)
+  { file: 'at_team.glb', role: 'launcher', joint: /^at_fire_spike$/, figures: 1, clips: ['fire', 'kneel'], aimDeg: AIM_SPIKE_DEG },
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
@@ -2102,7 +2113,7 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // spike-walk (6 Oct): the Spike's `idle` was the hold's chest carry, 15 deg
   // muzzle-down; since GH-1847 it is shouldered, 8 deg up (SPIKE_CARRY_DEG above).
   // Before spike-walk, -0.8 on the forearm: the gunner knelt with it shouldered in every clip.
-  'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
+  'at_team.glb at_fire_spike': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.
   'recoilless_team.glb rcl_fire_forearm_R': -5.2, // [-7.24, -3.15]
@@ -2476,9 +2487,16 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // `wreckAlt` is the fall's own last frame, on the living body.
   // GH-826 unit 1 (13 Nov 2026): + demo_squad, a skinned Meshy body on the soldier's captures (`fall` ships, mocap.py).
   // mortar_team since the Mortar + Spike uplift (20 Nov 2026): the Rifle Squad's skinned body, on its captures (mocap.py)
-  const FALL_FILES: string[] = ['demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
+  // at_team since GH-2955 (22 Dec 2026): the Rifle Squad's saved man, falling forward only
+  const FALL_FILES: string[] = ['at_team.glb', 'demo_squad.glb', 'inf_grenadier.glb', 'inf_squad.glb', 'mortar_team.glb', 'sarim_rifles.glb', 'yahalom_squad.glb'];
   // GH-2800: yahalom_squad falls forward only, so it carries no `fallAlt` (the pick has no bit to draw).
-  const FALL_ALT_FILES: string[] = ['sarim_rifles.glb'];
+  // at_team's `fallAlt` (23 Dec 2026, the manager's ruling) is the same forward fall with the launcher dropped from the
+  // carry, where `fall` leaves it standing on its tripod: the pair is picked by posture (`rl_death_by_posture`, GH-3095)
+  const FALL_ALT_FILES: string[] = ['at_team.glb', 'sarim_rifles.glb'];
+  // GH-2955 round 11 (23 Dec 2026): at_team's `fall` is the team hit at the sight, a slump from the seat `fire` leaves it
+  // in (the renderer crossfades into `fall`; a standing start lifted the seated gunner 0.73 m first). Its `fallAlt`, the
+  // carried case, starts standing like every other fall.
+  const FALL_STARTS_SEATED: Readonly<Record<string, string>> = { 'at_team.glb': 'fall' };
   const withFall = RIGS.filter((r) => r.clips.includes('fall'));
   const withFallAlt = RIGS.filter((r) => r.clips.includes('fallAlt'));
 
@@ -2521,7 +2539,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // These men go on by exactly this much, on purpose (GH-2961 and GH-1572, 23 Dec 2026): they used to come to rest in the man beside
   // them (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
   // what the 0.05 is for, and it stands for every other man.
-  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.3672, 'mortar_team.glb fall mtr_crew1_root': 0.6731, 'mortar_team.glb fall mtr_no3_root': 0.612 };
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29, 'demo_squad.glb fall demo_a_root': 0.18, 'inf_grenadier.glb fall gre0_root': 0.14, 'yahalom_squad.glb fall yah_a_root': 0.3929, 'yahalom_squad.glb fall yah_b_root': 0.3329, 'mortar_team.glb fall mtr_crew0_root': 0.3672, 'mortar_team.glb fall mtr_crew1_root': 0.6731, 'mortar_team.glb fall mtr_no3_root': 0.612, 'at_team.glb fallAlt at_spot_root': 0.5517, 'at_team.glb fall at_spot_root': 0.5775 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);
@@ -2535,6 +2553,7 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
       expect(rest, `${r.file} ${clip}: ${f.root} has no idle counterpart`).toBeDefined();
       // Falsified by pointing this at 'move': the run reads metres, not centimetres.
       const goesOn = GOES_ON_M[`${r.file} ${clip} ${f.root}`];
+      // (at_team's observer keels over from his knees in `fall`, his hips landing 0.39 m to his side, and goes on 0.30 m more: GH-3116)
       if (goesOn === undefined) expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(0.05);
       else expect(Math.abs(f.horizontalM - goesOn), `${r.file} ${clip} ${f.root}: goes on ${f.horizontalM.toFixed(4)} m, by the table ${goesOn}`).toBeLessThan(0.002);
       // Opens standing: at least three-quarters of the file's own idle hip
@@ -2542,7 +2561,14 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
       // than its low-ready idle (0.96 m vs 0.81 m), and a fall may start
       // from any upright pose; what it may not do is start from a crouch or
       // the ground (prone hips sit at 0.17-0.35 m, a third of idle's).
-      expect(f.startY, `${r.file} ${clip} ${f.root}: starts standing`).toBeGreaterThanOrEqual(0.75 * (rest as RootTravel).startY);
+      if (FALL_STARTS_SEATED[r.file] === clip) {
+        // the deployed death starts where `fire` ends, seated or kneeling, not standing: its hips open within 1 cm of
+        // `fire`'s own (`at_team_refit.test.ts` (l) holds every bone)
+        const seated = measureRootTravel(r.path, 'fire').find((i) => i.root === f.root);
+        expect(seated, `${r.file} ${clip}: ${f.root} has no fire counterpart`).toBeDefined();
+        expect(Math.abs(f.startY - (seated as RootTravel).startY), `${r.file} ${clip} ${f.root}: starts where fire has him`).toBeLessThan(0.01);
+        expect(f.startY, `${r.file} ${clip} ${f.root}: and that is not standing`).toBeLessThan(0.75 * (rest as RootTravel).startY);
+      } else expect(f.startY, `${r.file} ${clip} ${f.root}: starts standing`).toBeGreaterThanOrEqual(0.75 * (rest as RootTravel).startY);
       expect(f.endY, `${r.file} ${clip} ${f.root}: ends prone`).toBeLessThanOrEqual(0.35);
     }
   });
@@ -2705,6 +2731,7 @@ describe('mesh unit walk-and-fire -- a moving shot plays a locomotion clip', () 
 const UPPER_BODY_LEAN_RANGE_FLOOR_DEG = 2.0;
 const UPPER_BODY_HEAD_SWAY_FLOOR_M = 0.04;
 const CAPTURED_MOTION_FILES: Readonly<Record<string, string>> = {
+  at_team: 'at_team.glb', // GH-2955 (22 Dec 2026): the Rifle Squad's saved man, on its captures
   demo_squad: 'demo_squad.glb', // GH-826 unit 1 (13 Nov 2026)
   inf_grenadier: 'inf_grenadier.glb',
   inf_squad: 'inf_squad.glb',
@@ -3606,7 +3633,9 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 
 /** Every gear bone on disk, by file. Pinned against `findGearBones` and against the judged set. */
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
-  'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
+  // GH-2955 (22 Dec 2026): the code-built Spike (canister and CLU), its two side grips, its tripod's three fixed
+  // legs, and the observer's glasses and strap; `at_spot_sling` left with the rigid figure
+  'at_team.glb': ['at_fire_grip_l', 'at_fire_grip_r', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_spike', 'at_spot_binos', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   // GH-2802: what the two men carry on the march. The gun that stands is on `prop`, which is no man's.
   'hmg_team.glb': ['hmg_carry_box', 'hmg_carry_gun', 'hmg_carry_tripod'],
@@ -3623,6 +3652,12 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
 /** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  // GH-2955: the launcher stands (`fall`, `wreck`) or lies beside him (`fallAlt`, `wreckAlt`); the observer falls with
+  // his glasses on their strap
+  'at_team.glb': [
+    ...['grip_l', 'grip_r', 'leg_a', 'leg_b', 'leg_c', 'spike'].map((b) => `at_fire_root joint:at_fire_${b}`),
+    'at_spot_root joint:at_spot_binos', 'at_spot_root joint:at_spot_strap',
+  ],
   'demo_squad.glb': ['demo_a_root joint:demo_a_frontbelt_L', 'demo_a_root joint:demo_a_frontbelt_R', 'demo_a_root joint:demo_a_frontvest_L', 'demo_a_root joint:demo_a_frontvest_R', 'demo_a_root joint:demo_a_reel', 'demo_b_root joint:demo_b_frontbelt_L', 'demo_b_root joint:demo_b_frontbelt_R', 'demo_b_root joint:demo_b_frontvest_L', 'demo_b_root joint:demo_b_frontvest_R'],
   'inf_squad.glb': ['f0_root joint:f0_frontbelt_L', 'f0_root joint:f0_frontbelt_R', 'f0_root joint:f0_frontscrap', 'f0_root joint:f0_frontvest_L', 'f0_root joint:f0_frontvest_R', 'f1_root joint:f1_frontbelt_L', 'f1_root joint:f1_frontbelt_R', 'f1_root joint:f1_frontscrap', 'f1_root joint:f1_frontvest_L', 'f1_root joint:f1_frontvest_R', 'f2_root joint:f2_frontbelt_L', 'f2_root joint:f2_frontbelt_R', 'f2_root joint:f2_frontscrap', 'f2_root joint:f2_frontvest_L', 'f2_root joint:f2_frontvest_R'],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
@@ -3789,6 +3824,7 @@ const WEAPON_KIT_PARTS: readonly string[] = ['foregrip', 'red_dot', 'laser_box',
 /** Who draws a weapon in the death clips, by file: the men's roots (`prop` is mortar_team's tube). Every
  *  other walked file draws none there. */
 const WEAPON_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'at_team.glb': ['at_fire_root', 'at_spot_root'], // GH-2955: each man's carbine (the launcher is read apart: WEAPON_MESH_NOT_RIFLE)
   'demo_squad.glb': ['demo_a_root', 'demo_b_root'],
   'hmg_team.glb': ['prop'], // the gun stays standing on its tripod beside its dead
   'inf_grenadier.glb': ['gre0_root', 'gre1_root', 'gre2_root'],
@@ -3847,10 +3883,22 @@ function weaponFiles(): { files: WeaponFile[]; unread: string[] } {
 }
 
 const { files: WEAPON_FILES, unread: WEAPON_UNREAD } = weaponFiles();
+/** Bones of a `weapon` mesh that are NOT a man's rifle, by file: the rifle rows (GH-2680's depth, GH-3014's top and
+ *  float) leave their vertices out. at_team alone (GH-2955, the manager's ruling of 23 Dec 2026): the gunner's `weapon`
+ *  mesh is his carbine AND the launcher, which stands on its tripod in `fall` and `wreck`, 1.1 m tall, by design; it is
+ *  judged by its own rows (BONE_GEAR's, and `at_team_refit.test.ts` (j)). Falsified both ways below.
+ *  24 Dec 2026: the launcher left the `weapon` mesh for its own, role `launcher`. Its bones stay listed: a row that reads
+ *  both meshes still leaves them out, and the rifle rows, which read `weapon` alone, read what they read before. */
+const WEAPON_MESH_NOT_RIFLE: Readonly<Record<string, readonly string[]>> = {
+  // (round 11: and the observer's glasses and their strap, `weapon`-role gear on their own bones, judged by BONE_GEAR's
+  // rows: on a man lying on his side they are the highest thing the row would read, 424 mm, and no rifle)
+  'at_team.glb': ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_grip_r', 'at_fire_grip_l', 'at_spot_binos', 'at_spot_strap'],
+};
 
 /** Under the ground, by file, clip and `<root> <piece>`: mm, recorded on 48349b685. Debt, not design. Empty
- *  since GH-1572: every man who had a line here now lets go of his weapon. */
-const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {};
+ *  since GH-1572: every man who had a line here now lets go of his weapon; at_team's, who fell as the Rifle Squad did, since GH-3116. */
+const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
+};
 const WEAPON_PIN_MM = 1;
 
 /** The pieces a walked file is judged on, as `measureLowestGear` names them. */
@@ -3913,7 +3961,7 @@ describe('the weapon in the death clips -- at or above the ground, or held to it
     for (const clip of w.clips) {
       it(`${w.file} ${clip}: the weapon at or above the ground, or at its recorded depth`, () => {
         const pieces = weaponPieces(w);
-        const read = measureLowestGear(w.path, clip, { meshes: w.weaponMesh ? ['weapon'] : [], kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)) });
+        const read = measureLowestGear(w.path, clip, { meshes: w.weaponMesh ? ['weapon'] : [], kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)), exceptJoints: WEAPON_MESH_NOT_RIFLE[w.file] ?? [] });
         const drawn = (WEAPON_DRAWN_IN_DEATH[w.file] ?? []).flatMap((root) => pieces.map((piece) => `${root} ${piece}`));
         expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${w.file} ${clip}: who draws what (a weapon drawn here and not in WEAPON_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual(drawn.sort());
         const debt = WEAPON_UNDER[w.file]?.[clip] ?? {};
@@ -3990,6 +4038,13 @@ function judgeRest(at: string, mm: number, limitMm: number, over: boolean, line:
 }
 
 const WEAPON_TOP_ABOVE: RestDebt = {
+  // The Anti-Tank Team's gunner, killed at the launcher, lies on his back with his carbine on his chest. The manager's ruling of 24 Dec 2026
+  // (GH-3116): his hands were on the launcher, so it hangs on its sling, and the lead has seen it there. It is his chest that holds
+  // it 420 to 534 mm up. Every other carbine of the team lies on the ground.
+  'at_team.glb': {
+    fall: { 'at_fire_root weapon': 533.9 },
+    wreck: { 'at_fire_root weapon': 533.9 },
+  },
   'sniper_team.glb': {
     wreck: {
       'snp_a_death_root weapon': 514,
@@ -3997,7 +4052,13 @@ const WEAPON_TOP_ABOVE: RestDebt = {
   },
 };
 /** Empty since GH-2961: sarim_rifles' twelve lines were the whole table. */
-const WEAPON_REST_FLOATING: RestDebt = {};
+const WEAPON_REST_FLOATING: RestDebt = {
+  // The same carbine on his chest, by the same ruling (WEAPON_TOP_ABOVE's note): its lowest point is on him.
+  'at_team.glb': {
+    fall: { 'at_fire_root weapon': 420.0 },
+    wreck: { 'at_fire_root weapon': 420.0 },
+  },
+};
 const BODY_FLOATING: RestDebt = {
   'ugv_recon_dog.glb': {
     wreck: {
@@ -4067,8 +4128,8 @@ function restFiles(needMesh: string): { file: string; path: string; clips: strin
 const REST_BODY_FILES = restFiles('uniform');
 const REST_WEAPON_FILES = restFiles('weapon');
 const REST_READS = new Map<string, ReturnType<typeof measureLowestGear>>();
-function restRead(path: string, clip: string, spec: { meshes: string[]; kitParts: string[]; joints?: string[] }): ReturnType<typeof measureLowestGear> {
-  const key = `${path}|${clip}|${spec.meshes.join()}|${spec.kitParts.join()}|${(spec.joints ?? []).join()}`;
+function restRead(path: string, clip: string, spec: { meshes: string[]; kitParts: string[]; joints?: string[]; exceptJoints?: string[] }): ReturnType<typeof measureLowestGear> {
+  const key = `${path}|${clip}|${spec.meshes.join()}|${spec.kitParts.join()}|${(spec.joints ?? []).join()}|${(spec.exceptJoints ?? []).join()}`;
   if (!REST_READS.has(key)) REST_READS.set(key, measureLowestGear(path, clip, spec));
   return REST_READS.get(key)!;
 }
@@ -4089,10 +4150,51 @@ describe('how the dead rest -- the weapon\'s height and float, the body\'s float
     }
   });
 
+  // GH-2955: the exclusion can fail, both ways. Without it the gunner's row reads the standing launcher (over a metre
+  // tall, and red against any rifle limit or line); with it the row still reads his carbine, vertex for vertex the
+  // observer's count, so the carbine's own fault is not hidden with the launcher.
+  it('at_team: the rifle rows read the gunner\'s carbine apart from the launcher', () => {
+    const path = `${MESHES}at_team.glb`;
+    const except = [...WEAPON_MESH_NOT_RIFLE['at_team.glb']];
+    for (const clip of ['fall', 'wreck']) {
+      // the launcher stands here: its row reads its top
+      // (24 Dec 2026: the launcher is its own mesh, role `launcher`, and a row of its own here)
+      const whole = measureLowestGear(path, clip, { meshes: ['launcher'], kitParts: [] }).find((r) => r.root === 'at_fire_root');
+      const gunner = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except }).find((r) => r.root === 'at_fire_root');
+      expect(whole && gunner, `${clip}: both read`).toBeTruthy();
+      if (!whole || !gunner) continue;
+      expect(whole.restHighestM, `${clip}: the launcher's row reads its top`).toBeGreaterThan(1.0);
+      expect(whole.total, `${clip}: the launcher's own vertices, none of them in the rifle row`).toBeGreaterThan(3000);
+      expect(measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [] }).find((r) => r.root === 'at_fire_root')?.total, `${clip}: the gunner's weapon mesh is his carbine alone`).toBe(gunner.total);
+      // his carbine, read alone, lies on his chest (round 12): half the launcher's height, and its own debt line
+      expect(gunner.restHighestM, `${clip}: his carbine lies on him, not at the launcher's height`).toBeLessThan(0.6);
+      const observer = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except }).find((r) => r.root === 'at_spot_root');
+      expect(observer?.restHighestM, `${clip}: the observer's carbine lies low`).toBeLessThan(WEAPON_REST_TOP_MAX_M);
+    }
+    for (const clip of ['fallAlt', 'wreckAlt']) {
+      // both carbines lie flat on the ground (GH-3116); they stood on end, 435 and 417 mm tall and 377 and 365 under it
+      const apart = measureLowestGear(path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: except });
+      const gunner = apart.find((r) => r.root === 'at_fire_root'), observer = apart.find((r) => r.root === 'at_spot_root');
+      expect(gunner && observer, `${clip}: both read`).toBeTruthy();
+      if (!gunner || !observer) continue;
+      for (const [man, his] of [['gunner', gunner], ['observer', observer]] as const) {
+        expect(his.restHighestM, `${clip}: the ${man}'s carbine lies low`).toBeLessThan(WEAPON_REST_TOP_MAX_M);
+        expect(his.lowestM, `${clip}: the ${man}'s carbine over the ground`).toBeGreaterThanOrEqual(0);
+      }
+      // his carbine is the observer's, less the glove faces dropped from the observer's copy
+      expect(gunner.total).toBeGreaterThanOrEqual(observer.total);
+      // (315 vertices of dropped glove faces, and the glasses and strap, 174, read apart)
+      expect(gunner.total - observer.total).toBeLessThan(500);
+    }
+    // a file with no entry reads byte for byte what it read without the field
+    const sq = `${MESHES}inf_squad.glb`;
+    expect(measureLowestGear(sq, 'wreck', { meshes: ['weapon'], kitParts: [], exceptJoints: [] })).toEqual(measureLowestGear(sq, 'wreck', { meshes: ['weapon'], kitParts: [] }));
+  }, 120_000);
+
   for (const w of REST_WEAPON_FILES) {
     for (const clip of w.clips) {
       it(`${w.file} ${clip}: the rifle lies low and rests on the ground`, () => {
-        const read = restRead(w.path, clip, { meshes: ['weapon'], kitParts: [] }).filter((r) => r.root !== 'prop');
+        const read = restRead(w.path, clip, { meshes: ['weapon'], kitParts: [], exceptJoints: [...(WEAPON_MESH_NOT_RIFLE[w.file] ?? [])] }).filter((r) => r.root !== 'prop');
         const drawn = (WEAPON_DRAWN_IN_DEATH[w.file] ?? []).filter((r) => r !== 'prop');
         expect(read.map((r) => r.root).sort(), `${w.file} ${clip}: who draws a rifle`).toEqual([...drawn].sort());
         for (const r of read) {

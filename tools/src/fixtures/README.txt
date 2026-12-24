@@ -58,3 +58,16 @@ constructed failing input of the gates whose red case was this team's own figure
 hold 0 hands), `mesh_hand_holds.test.ts` (no closed hands), `mesh_fragments.test.ts` (the pink claw bound to the
 pelvis) and `mesh_armed.test.ts` (the two unarmed crewmen). A byte copy, not new art: its .blend source is the one in
 history at that commit.
+
+at_team_rigid_970bc8826.glb -- a byte copy of art/meshes/at_team.glb at commit
+970bc8826 ("art: the Spike AT Team's elbows bend in their own plane (GH-1847) (PR 1876)"), the last commit to change
+that file before GH-2955 (the lead's ruling of 22 Dec 2026) rebuilt the team on the Rifle Squad's skinned Meshy body
+with a tripod-fired Spike. Check it with
+`git show 970bc8826:art/meshes/at_team.glb | cmp - tools/src/fixtures/at_team_rigid_970bc8826.glb`.
+
+It is the RIGID Spike team: two cut bodies of one remesh (`01a0f2fd`) with open tan claws at half size, the Meshy
+Spike recovered from bytes on the gunner's shoulder, the spotter's carbine slung on `at_spot_sling`, and the measured
+elbow hinge table (`rl_elbow_hinge`). It is the CONSTRUCTED input of three gates: `mesh_armed.test.ts` (rebinding the
+sling disarms the spotter), `mesh_fragments.test.ts` (the tan claw bound to the thigh is read by its tone) and
+`mesh_hinge.test.ts` (the rigid arms, the gate's own subject). A byte copy, not new art: its .blend source is the one
+in history at that commit. Mandatory by the approved plan (docs/superpowers/plans/2026-12-22-at-team-kit-plan.md, 7).

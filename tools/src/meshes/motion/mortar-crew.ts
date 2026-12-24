@@ -270,18 +270,18 @@ const UP: V3 = [0, 1, 0];
 const restXf = (x: { t: V3; r: Q }): Xf => ({ t: x.t, r: x.r, s: 1 });
 
 /** An object's frame: x along `axis`, y as near `ref` as the axis allows, at `point`. */
-function frame(point: V3, axis: V3, ref: V3): Xf {
+export function frame(point: V3, axis: V3, ref: V3): Xf {
   return { t: point, r: qbasis(axis, ref), s: 1 };
 }
 
 /** `ref` turned about `axis` by `theta`. */
-function rollAbout(axis: V3, ref: V3, theta: number): V3 {
+export function rollAbout(axis: V3, ref: V3, theta: number): V3 {
   const a = norm(axis);
   const r0 = norm(sub(ref, scale(a, dot(ref, a))));
   return qrot(qaxis(a, theta), r0);
 }
 
-function lerpXf(a: Xf, b: Xf, u: number): Xf {
+export function lerpXf(a: Xf, b: Xf, u: number): Xf {
   return { t: lerp3(a.t, b.t, u), r: qslerp(a.r, b.r, u), s: a.s + (b.s - a.s) * u };
 }
 
@@ -366,7 +366,7 @@ function majorAxis(pts: readonly V3[]): { c: V3; axis: V3 } {
  * long axis, read off the weapon's vertices inside the fist below the bore (PCA), pointing down the grip. `ref` points from
  * the channel to the fist's mass: the back of the hand.
  */
-function channelFrames(verts: readonly { joint: Node; p: V3; role: string }[], weapon: Node, hands: { fire: HandStation; support: HandStation }, wf: { butt: V3; axis: V3; up: V3 }): { fire: Xf; support: Xf; gripPts: number } {
+export function channelFrames(verts: readonly { joint: Node; p: V3; role: string }[], weapon: Node, hands: { fire: HandStation; support: HandStation }, wf: { butt: V3; axis: V3; up: V3 }): { fire: Xf; support: Xf; gripPts: number } {
   const cS = fistCentroid(verts, hands.support.hand);
   const onBore = add(wf.butt, scale(wf.axis, dot(sub(cS, wf.butt), wf.axis)));
   const support = frame(onBore, wf.axis, sub(cS, onBore));
@@ -1338,7 +1338,7 @@ export function applyMortarCrew(doc: Document, id: string): string[] {
   return lines;
 }
 
-function qfromToSafe(a: V3, b: V3): Q {
+export function qfromToSafe(a: V3, b: V3): Q {
   const an = norm(a);
   const bn = norm(b);
   const c = cross(an, bn);

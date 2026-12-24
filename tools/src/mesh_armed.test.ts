@@ -33,6 +33,8 @@ const MESHES = `${REPO}art/meshes/`;
 const RIGID_DEMO = fileURLToPath(new URL('./fixtures/demo_squad_rigid_422df13dd.glb', import.meta.url));
 const RIGID_YAHALOM = fileURLToPath(new URL('./fixtures/yahalom_squad_rigid_7dae29e2f.glb', import.meta.url));
 const CLAW_MORTAR = fileURLToPath(new URL('./fixtures/mortar_team_crew_7dae29e2f.glb', import.meta.url));
+/** The rigid Spike team (GH-1847), frozen when GH-2955 rebuilt it on the Rifle Squad's skinned body (fixtures/README.txt). */
+const RIGID_AT = fileURLToPath(new URL('./fixtures/at_team_rigid_970bc8826.glb', import.meta.url));
 
 const UNARMED_EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // at_team left 29 Nov 2026 (GH-1847, the lead: "the second soldier should hold a gun or a rifle"): the spotter carries
@@ -123,8 +125,8 @@ describe('G8 can fail (constructed inputs)', () => {
     expect(unarmedBuilds(yah)).toEqual([]);
     expect(unarmedBuilds(rebindVertices(yah, 'yah_a_weapon', 'yah_b_spine'))).toEqual(['yah_a']);
   });
-  it('the Spike team\'s spotter is armed by his slung carbine, and reads unarmed when it is moved onto the gunner\'s spine (GH-1847)', () => {
-    const at = readGlb(`${MESHES}at_team.glb`);
+  it('the frozen rigid Spike team\'s spotter is armed by his slung carbine, and reads unarmed when it is moved onto the gunner\'s spine (GH-1847)', () => {
+    const at = readGlb(RIGID_AT);
     expect(unarmedBuilds(at)).toEqual([]);
     expect(unarmedBuilds(rebindVertices(at, 'at_spot_sling', 'at_fire_spine'))).toEqual(['at_spot']);
   });
