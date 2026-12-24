@@ -1,0 +1,138 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GH-3146 tiled upload through three</title>
+<!--
+  GH-3146: the shipped queue (packages/render/src/three/units/tiled-upload.ts, served transpiled) against the real three
+  WebGLRenderer. Two things only: does a texture uploaded in tiles hold what one uploaded whole holds, level by level, and
+  what does each step cost through three's own calls. Served and driven by tiled-upload-probe.ts --three.
+-->
+<canvas id="c" width="1280" height="720"></canvas>
+<pre id="log"></pre>
+<script type="importmap">{ "imports": { "three": "/three/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { TiledUploads } from '/tiled-upload.js';
+
+const q = new URLSearchParams(location.search);
+const REPS = Number(q.get('reps') ?? 10);
+// Falsification switch for the tool's own check: every tile is cut from the picture's top-left corner.
+const BREAK = q.get('break');
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false, alpha: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+const gl = renderer.getContext();
+if (BREAK === 'skip') {
+  const copy = renderer.copyTextureToTexture.bind(renderer);
+  renderer.copyTextureToTexture = (src, dst, region, at) => copy(src, dst, region.clone().translate(region.min.clone().negate()), at);
+}
+
+// The picture: the base colour of the GLB the tool serves, decoded as three's ImageBitmapLoader decodes it.
+const DECODE = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+const glb = new Uint8Array(await (await fetch('/glb')).arrayBuffer());
+const jsonLength = new DataView(glb.buffer).getUint32(12, true);
+const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength)));
+const bin = glb.subarray(20 + jsonLength + 8);
+const base = json.textures[json.materials[0].pbrMetallicRoughness.baseColorTexture.index].source;
+const bv = json.bufferViews[json.images[base].bufferView];
+const blob = new Blob([bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength)], { type: json.images[base].mimeType });
+
+/** A texture as GLTFLoader leaves a base colour, with the loader's after-upload hook: the bitmap is closed. */
+async function picture() {
+  const bitmap = await createImageBitmap(blob, DECODE);
+  const t = new THREE.Texture(bitmap);
+  t.flipY = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinear;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  const state = { closed: 0 };
+  t.onUpdate = () => { state.closed++; bitmap.close(); };
+  return { texture: t, bitmap, state };
+}
+
+// One level of a texture, read exactly: a 64 x 64 grid of textureLod samples into a target, raw (no colour management).
+const SAMPLES = 64;
+const target = new THREE.WebGLRenderTarget(SAMPLES, SAMPLES, { depthBuffer: false });
+const material = new THREE.RawShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: { map: { value: null }, level: { value: 0 } },
+  vertexShader: 'in vec3 position; out vec2 uv; void main() { uv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: 'precision highp float; uniform sampler2D map; uniform float level; in vec2 uv; out vec4 o; void main() { o = vec4(textureLod(map, uv, level).rgb, 1.0); }',
+});
+const scene = new THREE.Scene();
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+const camera = new THREE.Camera();
+function read(texture, level) {
+  material.uniforms.map.value = texture;
+  material.uniforms.level.value = level;
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  const px = new Uint8Array(SAMPLES * SAMPLES * 4);
+  renderer.readRenderTargetPixels(target, 0, 0, SAMPLES, SAMPLES, px);
+  renderer.setRenderTarget(null);
+  return px;
+}
+const one = new Uint8Array(4);
+const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+const frame = () => new Promise((r) => requestAnimationFrame(r));
+async function timed(step) {
+  await frame();
+  const t0 = performance.now();
+  step?.();
+  sync();
+  return performance.now() - t0;
+}
+
+const result = {
+  renderer: (() => { const i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : 'unknown'; })(),
+  three: THREE.REVISION,
+  reps: REPS,
+  idleMs: [],
+  wholeMs: [],
+  stepMs: [],
+  firstDrawMs: { whole: [], tiled: [] },
+  levels: [],
+  hook: [],
+};
+for (let i = 0; i < 30; i++) result.idleMs.push(await timed(null));
+for (let rep = 0; rep < REPS; rep++) {
+  const whole = await picture();
+  const tiled = await picture();
+  // Whole, as three does it at a first draw.
+  result.wholeMs.push(await timed(() => renderer.initTexture(whole.texture)));
+  // In tiles, through the shipped queue, one step a frame.
+  const queue = new TiledUploads();
+  if (!queue.add(tiled.texture)) throw new Error('the queue refused the picture');
+  const steps = [];
+  let done = [];
+  while (done.length === 0) {
+    const closedBefore = tiled.state.closed;
+    steps.push(await timed(() => { done = queue.step(renderer); }));
+    if (done.length === 0 && tiled.state.closed !== closedBefore) throw new Error('the bitmap was closed before the last tile');
+  }
+  result.stepMs.push(steps);
+  result.hook.push([whole.state.closed, tiled.state.closed]);
+  // The first draw of each, then the levels compared.
+  result.firstDrawMs.whole.push(await timed(() => read(whole.texture, 0)));
+  result.firstDrawMs.tiled.push(await timed(() => read(tiled.texture, 0)));
+  if (rep === 0) {
+    for (const level of [0, 1, 2, 4, 8, 11]) {
+      const a = read(whole.texture, level);
+      const b = read(tiled.texture, level);
+      let maxDelta = 0;
+      let lit = 0;
+      for (let i = 0; i < a.length; i++) {
+        maxDelta = Math.max(maxDelta, Math.abs(a[i] - b[i]));
+        if (i % 4 !== 3 && a[i] > 0) lit++;
+      }
+      result.levels.push({ level, maxDelta, lit });
+    }
+  }
+  whole.texture.dispose();
+  tiled.texture.dispose();
+  log(`rep ${rep}`);
+}
+window.__result = result;
+log('done');
+</script>

@@ -679,6 +679,7 @@ import {
   disposeGltfLoader,
   hasColdTextures,
   warmColdTextures,
+  coldTexturesUnder,
   type ImageDecoder,
 } from './units/gltf-loader';
 import { stepTurretFacing } from './units/frame-state';
@@ -918,6 +919,7 @@ import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { SharedTextures } from './units/shared-textures';
+import { TiledUploads } from './units/tiled-upload';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -3155,6 +3157,13 @@ export class ThreeRenderer implements Renderer {
   /** GH-3146: the building pictures more than one model carries, each once (`units/shared-textures.ts`). A ruin with its standing
    *  building's bytes draws with the standing building's texture: nothing of its own is decoded or uploaded. */
   private readonly buildingTextures = new SharedTextures();
+  /** GH-3146: a ruin's own decoded pictures on their way to the graphics card in tiles, one step a frame (`units/tiled-upload.ts`). */
+  private readonly tiledUploads = new TiledUploads();
+  /** GH-3146: wreck types whose pictures are in `tiledUploads`, each with those pictures. A dead building of such a type keeps
+   *  its standing clone under the collapse cloud, as for a cold wreck: a ruin drawn before its texture is whole shows black tiles. */
+  private readonly uploadingWreckTypes = new Map<string, THREE.Texture[]>();
+  /** GH-3146: what the tiled uploads have done since boot (`tiledUploadStats`). */
+  private readonly tiledUploadCount = { pictures: 0, steps: 0, finished: 0, rushed: 0 };
   /** GH-2190 (the lead's ruling, 20 Dec: option B with C as the fallback): building types whose wreck template loads at the FIRST
    *  HIT on the type, not at level load (`deferBuildingWreckMeshes`). A type is here until its load starts, then in
    *  `wreckLoadsInFlight` until it lands or fails. While a type is in either, a dead building of it keeps its standing clone under
@@ -5052,6 +5061,8 @@ export class ThreeRenderer implements Renderer {
     this.insigniaShared.dispose();
     this.buildingDamageBand.clear();
     this.wreckHoldLeftMs.clear();
+    this.tiledUploads.clear();
+    this.uploadingWreckTypes.clear();
     this.buildingBurning.clear();
     this.wreckSmoulder.clear();
     this.gunOutFx.clear();
@@ -5354,6 +5365,8 @@ export class ThreeRenderer implements Renderer {
     // by that method, so draining afterwards would spend every hold one
     // frame late and hand the last frame of it to a swap that already ran.
     this.stepCollapseShrouds(dtMs);
+    // GH-3146: before the buildings are read, so a ruin whose last tile lands this frame stands up this frame.
+    this.stepTiledUploads();
     this.updateBuildingMeshes();
     this.updateGateProxies(alpha);
     this.gateArt.update(presentationSimMs(this.sim.tickCount, alpha), alpha, this.buildingMeshIdleEntities);
@@ -9596,6 +9609,8 @@ export class ThreeRenderer implements Renderer {
    */
   private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
     if (this.disposed) return;
+    // GH-3146: what a tiled upload had allocated went with the old context.
+    this.dropTiledUploads();
     this.restoreBuildingGeometry(dropped);
     for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
       const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
@@ -10049,6 +10064,8 @@ export class ThreeRenderer implements Renderer {
     for (const id of owed) this.warmWreck(id);
     await Promise.all([...this.wreckWarms.values()]);
     if (this.disposed) return false;
+    // GH-3146: a capture never waits on frames. What has started goes up now; what has not is three's, whole, at its first draw.
+    this.rushWreckUploads();
     // A decode that failed drops its template (`warmWreck`), so a template still here is a warm one.
     return [...owed].every((id) => this.buildingMeshWreckTemplates.has(id));
   }
@@ -10061,11 +10078,16 @@ export class ThreeRenderer implements Renderer {
     const template = this.buildingMeshWreckTemplates.get(structureId);
     if (!template) return;
     this.warmingTemplates.add(key);
+    const decoding = coldTexturesUnder(template.root);
     const warm = warmColdTextures(template.root, this.imageDecoder).then(
       () => {
         this.warmingTemplates.delete(key);
         this.wreckWarms.delete(structureId);
-        if (!this.disposed) this.coldWreckTypes.delete(structureId);
+        if (this.disposed) return;
+        this.coldWreckTypes.delete(structureId);
+        // GH-3146: decoded is not yet on the graphics card. Its pictures go up in tiles from the next frame on, and the type
+        // stays held until they are whole. Not for a template replaced while it decoded (its textures are disposed).
+        if (this.buildingMeshWreckTemplates.get(structureId) === template) this.queueWreckUpload(structureId, decoding);
       },
       (err: unknown) => {
         this.warmingTemplates.delete(key);
@@ -10080,6 +10102,84 @@ export class ThreeRenderer implements Renderer {
       }
     );
     this.wreckWarms.set(structureId, warm);
+  }
+
+  /**
+   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload. Legacy renderer only (a node boot has no
+   * `glRenderer` and uploads as it did); a picture of one tile or less is left to three. While a type is listed in
+   * `uploadingWreckTypes` its dead buildings keep their standing clone (`updateBuildingMeshes`).
+   */
+  private queueWreckUpload(structureId: string, pictures: readonly THREE.Texture[]): void {
+    if (this.glRenderer === null) return;
+    const queued = pictures.filter((t) => this.tiledUploads.add(t));
+    if (queued.length === 0) return;
+    this.tiledUploadCount.pictures += queued.length;
+    this.uploadingWreckTypes.set(structureId, queued);
+  }
+
+  /** GH-3146: one frame's share of the tiled uploads: ONE step (an allocation or a tile), then the types that are whole go free. */
+  private stepTiledUploads(): void {
+    if (this.uploadingWreckTypes.size === 0) return;
+    const gl = this.glRenderer;
+    // A lost context took what was allocated with it. Every picture goes back to three, which uploads a started one whole
+    // (its bitmap is still open) when the context is back and something draws it.
+    if (gl === null || gl.getContext().isContextLost()) {
+      this.dropTiledUploads();
+      return;
+    }
+    if (this.tiledUploads.size > 0) {
+      // The dead building with the least of its cloud left is served first, whichever type was hit or queued first.
+      let urgent: THREE.Texture[] | undefined;
+      let least = Infinity;
+      // (`wreckHoldLeftMs` holds dead buildings only: `updateBuildingMeshes` deletes a living one's entry.)
+      for (const [s, left] of this.wreckHoldLeftMs) {
+        if (left >= least) continue;
+        const pictures = this.uploadingWreckTypes.get(this.sim.structureTypes[this.sim.structures.typeIdx[s]].id);
+        if (pictures === undefined) continue;
+        urgent = pictures;
+        least = left;
+      }
+      if (urgent !== undefined) this.tiledUploads.first(urgent);
+      this.tiledUploadCount.steps++;
+      this.tiledUploadCount.finished += this.tiledUploads.step(gl).length;
+    }
+    // Every frame, not only when a picture finished: a picture disposed under the queue (its template replaced) leaves it too.
+    for (const [id, pictures] of this.uploadingWreckTypes) {
+      if (!pictures.some((t) => this.tiledUploads.has(t))) this.uploadingWreckTypes.delete(id);
+    }
+  }
+
+  /** GH-3146: every queued picture back to three, and no type held for one (a lost or restored graphics context). */
+  private dropTiledUploads(): void {
+    this.tiledUploads.dropAll();
+    this.uploadingWreckTypes.clear();
+  }
+
+  /**
+   * GH-3146: finish a type's tiled upload in this call (every type when none is named): a dead building has waited as long
+   * as its cloud lasts, or a capture is about to settle. A started picture gets its remaining tiles now, one frame's stall
+   * in place of a building standing in clear air; one that has not started is three's to upload whole at its first draw.
+   */
+  private rushWreckUploads(structureId?: string): void {
+    const gl = this.glRenderer;
+    for (const [id, pictures] of [...this.uploadingWreckTypes]) {
+      if (structureId !== undefined && id !== structureId) continue;
+      if (gl !== null) {
+        const left = pictures.filter((t) => this.tiledUploads.has(t));
+        // Only a started picture is finished here; the others go back to three and are not counted as made whole.
+        this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
+        this.tiledUploads.finish(gl, left);
+        if (left.length > 0) this.tiledUploadCount.rushed++;
+      }
+      this.uploadingWreckTypes.delete(id);
+    }
+  }
+
+  /** `Renderer`-side readout for a measuring harness (`__lions.renderer.tiledUploadStats()`), GH-3146: pictures waiting now,
+   *  pictures ever queued, frames that took a step (one each), pictures made whole in tiles (one handed back to three is not
+   *  counted), and types whose queue was emptied in a hurry. Presentation only. */
+  tiledUploadStats(): { queued: number; pictures: number; steps: number; finished: number; rushed: number } {
+    return { queued: this.tiledUploads.size, ...this.tiledUploadCount };
   }
 
   /**
@@ -13252,7 +13352,8 @@ export class ThreeRenderer implements Renderer {
         const left = this.wreckHoldLeftMs.get(s);
         if (left === undefined) this.wreckHoldLeftMs.set(s, COLLAPSE_SHROUD_DURATION_MS);
         if (left === undefined || left > 0) continue;
-      } else {
+      } else if (!this.uploadingWreckTypes.has(type.id) && !this.coldWreckTypes.has(type.id)) {
+        // GH-3146: kept while the type decodes and uploads, so the upload's hold below is counted from the death too.
         this.wreckHoldLeftMs.delete(s);
       }
       // GH-469: the wreck's textures are still encoded. Keep the STANDING
@@ -13263,6 +13364,18 @@ export class ThreeRenderer implements Renderer {
       if (this.coldWreckTypes.has(type.id) && this.buildingMeshWreckTemplates.has(type.id)) {
         this.warmWreck(type.id);
         continue;
+      }
+      // GH-3146: decoded, and going up in tiles (`stepTiledUploads`, which serves the dead building with the least time left
+      // first). The standing clone stays as above. No longer than the cloud lasts, counted from the death as for a wreck still loading: past it the
+      // rest goes up in this frame, one stall in place of a dead building standing in clear air.
+      if (this.uploadingWreckTypes.has(type.id)) {
+        const left = this.wreckHoldLeftMs.get(s);
+        if (left === undefined) this.wreckHoldLeftMs.set(s, COLLAPSE_SHROUD_DURATION_MS);
+        // Out of time with nothing standing (the clone went while the ruin's FILE was still loading): there is no building
+        // in clear air to take down, so the upload keeps its one step a frame and the ruin appears when it is whole.
+        if (left === undefined || left > 0 || !this.hasIdleMesh(s)) continue;
+        this.rushWreckUploads(type.id);
+        this.wreckHoldLeftMs.delete(s);
       }
 
       // Dead: drop the idle clone, and stand up the wreck one if this type
