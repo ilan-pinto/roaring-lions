@@ -787,7 +787,7 @@ import {
   warmBloodBody,
   type BloodTones,
 } from './units/blood';
-import { BLOOD_RECORD_KEY, bloodToneHexFor } from './units/blood-maths';
+import { bloodToneHexFor } from './units/blood-maths';
 import { bloodAllowed } from './units/blood-gate';
 import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
@@ -1487,10 +1487,9 @@ export class ThreeRenderer implements Renderer {
   /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`), and the first blast's
    *  at the first frame (`warmBlastPrograms`); legacy path only. */
   private programWarmer: ProgramWarmer | null = null;
-  /** GH-3103: the node path's blood warm (`warmBloodPrograms`): the variants lists done, and the throwaway figures kept so their twins stay alive. */
+  /** GH-3103: the legacy blood warm (`warmBloodForType`): the variants lists done, and a counter for the warm keys. */
   private bloodWarmSeq = 0;
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
-  private readonly bloodWarmProbes: THREE.Object3D[] = [];
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -4705,15 +4704,6 @@ export class ThreeRenderer implements Renderer {
     // GH-2217: the warm-up's kept fade clones and depth stand-ins, while the context lives.
     this.programWarmer?.dispose();
     this.programWarmer = null;
-    // GH-3103: the node path's throwaway blood figures keep their cut materials (and so the shared twin) alive until now.
-    for (const probe of this.bloodWarmProbes) {
-      probe.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-        if (m === undefined) return;
-        for (const one of Array.isArray(m) ? m : [m]) if ((one.userData as Record<string, unknown>)[BLOOD_RECORD_KEY] !== undefined) one.dispose();
-      });
-    }
-    this.bloodWarmProbes.length = 0;
     // Anything a rebuild retired and no frame has drawn past yet.
     this.disposeRetired();
     this.groundLayer?.dispose();
@@ -9324,32 +9314,22 @@ export class ThreeRenderer implements Renderer {
    * GH-3103: the first pool of a mission compiled two programs inside the frame that drew it (~13 ms on Metal): the stained body's
    * (its source program plus the blood patch) and the spatter's unlit one. Both are compiled when a type's first figure is cloned
    * (the sky light and the decoded textures are on the template's materials by then, and a program key reads both), only when
-   * Blood is on and the type may bleed, the way GH-2217 warms a vehicle's death. Once per variants list. Legacy: through the
-   * program warmer (`warmBloodBody`; the spatter once). Node: the same throwaway figure is adopted (its twin is the one every man
-   * of the template shares) and `compileAsync`ed; a backend with no `compileObject` skips it.
+   * Blood is on and the type may bleed, the way GH-2217 warms a vehicle's death. Once per variants list, through the
+   * program warmer (`warmBloodBody`; the spatter once). LEGACY ONLY: the node path has no warm here (GH-3117; it needs pipelines for
+   * the scene pass's own target, which a first try got wrong, so nothing is better than that).
    */
   private warmBloodForType(typeId: string, side: number, variants: readonly MeshUnitTemplate[]): void {
-    if (this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
+    if (this.nodeDrawn() || this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
     this.bloodWarmedLists.add(variants);
     const seq = this.bloodWarmSeq++;
     variants.forEach((template, k) => {
       const probe = bloodProbeFigure(template, typeId);
-      if (this.nodeDrawn()) {
-        const rig = bloodRigOfRoot(probe);
-        if (rig === null || this.nodeBackend === null) return;
-        bloodifyEntity(probe, rig, 0, false, 0, this.bloodBodyTonesNow());
-        this.adoptNodeMaterials(probe);
-        void this.nodeBackend.compileObject?.(probe, this.scene, this.viewCamera).catch(() => undefined);
-        this.bloodWarmProbes.push(probe);
-        return;
-      }
       if (this.glRenderer === null || !programWarmOn()) return;
       this.programWarmer ??= new ProgramWarmer(this.glRenderer);
       warmBloodBody(this.programWarmer, `blood:${typeId}:${seq}:${k}`, probe, this.viewCamera, this.scene, this.bloodBodyTonesNow());
     });
     if (this.opts.quality?.fxDetail === 0) return;
-    if (this.nodeDrawn()) void this.nodeBackend?.compileObject?.(this.ensureSpatter().mesh, this.scene, this.viewCamera).catch(() => undefined);
-    else if (this.glRenderer !== null && programWarmOn()) {
+    if (this.glRenderer !== null && programWarmOn()) {
       this.programWarmer ??= new ProgramWarmer(this.glRenderer);
       this.programWarmer.warm('blood:spatter', this.ensureSpatter().mesh, this.viewCamera, this.scene);
     }

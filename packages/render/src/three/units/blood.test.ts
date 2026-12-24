@@ -238,7 +238,7 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     expect(body).toContain('!this.bloodFor(typeId, side)');
     expect(body).toContain("this.programWarmer.warm('blood:spatter'");
     expect(body).toContain('warmBloodBody(');
-    expect(body).toContain('compileObject?.(');
+    expect(body).toContain('this.nodeDrawn() ||');
   });
 
   it('NODE: a bleeding man draws his twin only once adopted, so bleedDead and bleedWounded queue the adoption right after the cut', () => {
@@ -251,30 +251,12 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     }
   });
 
-  it('NODE: the spatter is warmed too (its scene-pass and AO pre-pass pipelines), and a rejected warm is swallowed', () => {
+  it('NODE: there is no blood warm on the node path (GH-3117): the warm returns before it, and no backend carries a compileObject', () => {
     const at = src.indexOf('private warmBloodForType(');
-    const body = src.slice(at, at + 3200);
-    expect(body).toContain('this.nodeBackend?.compileObject?.(this.ensureSpatter().mesh, this.scene, this.viewCamera).catch(');
-    expect(body).toContain('compileObject?.(probe, this.scene, this.viewCamera).catch(');
-  });
-
-  it('NODE: compileObject compiles for the target the frame draws into (scene pass, then the AO pre-pass with its override) and puts the renderer back before it awaits', () => {
-    const nb = readFileSync(new URL('../backend/node-backend.ts', import.meta.url), 'utf8');
-    const at = nb.indexOf('async compileObject(');
-    const body = nb.slice(at, at + 2600);
-    expect(body).toContain('chain?.scenePass.renderTarget');
-    expect(body).toContain('ao.renderTarget');
-    expect(body).toContain('ao.overrideMaterial');
-    expect(body).toContain('opts.aoMaths.isOccluder(o)');
-    // The set-and-restore brackets the CALL, not the await: `compileAsync` reads both in its synchronous part.
-    const set = body.indexOf('renderer.setRenderTarget(target)');
-    const call = body.indexOf('pending = renderer.compileAsync(object, camera, scene)');
-    const restore = body.indexOf('renderer.setRenderTarget(prevTarget)');
-    const wait = body.indexOf('await pending');
-    expect(set).toBeGreaterThan(0);
-    expect(call).toBeGreaterThan(set);
-    expect(restore).toBeGreaterThan(call);
-    expect(wait).toBeGreaterThan(restore);
-    expect(body).toContain('scene.overrideMaterial = prevOverride');
+    const body = src.slice(at, at + 1200);
+    expect(body).toContain('if (this.nodeDrawn() || this.bloodWarmedLists.has(variants)');
+    for (const file of ['../ThreeRenderer.ts', '../backend/backend.ts', '../backend/node-backend.ts']) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).not.toContain('compileObject');
+    }
   });
 });
