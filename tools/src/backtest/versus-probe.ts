@@ -314,6 +314,10 @@ export interface PlayOptions {
   airOnlyEnd?: 0 | 1 | 'both';
   /** CONTROL ONLY (GH-2298): false sends no orders, so the two forces stand on their spawns and nothing closes the distance. Default true. */
   orders?: boolean;
+  /** A read of each finished tick, for a probe that counts something in play (GH-2962). Called once per finished tick in EVERY game
+   *  `play` can play: a placed-force game, a camp game (`economy`) and a tunnel cell (GH-2996; it was silently skipped there, so a
+   *  census read zero ticks and printed zeros). It must not touch the sim. */
+  onTick?: (sim: Sim) => void;
 }
 
 /** See `PlayOptions.rescueBuy`. */
@@ -482,6 +486,7 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   for (let t = 0; t < capTicks; t++) {
     if (t % ORDER_EVERY_TICKS === 0 && opts.orders !== false) order(sim, (side) => force.bySide[side], sideOfEnd, opts.formation);
     sim.tick();
+    opts.onTick?.(sim);
     if (sim.tickCount % DECIDE_EVERY_TICKS === 0) {
       const o = outcomeOf(sim, sim.tickCount, unitCost, undefined, roomCap);
       if (o.kind !== 'ongoing') return finish(o, sim.tickCount, sideOfEnd, bothAirLost(sim));
@@ -834,6 +839,7 @@ export function playEconomy(mapId: MapId, arrangement: Arrangement, seed: number
     if (tp !== null && t % DECIDE_EVERY_TICKS === 0) tp.second(t);
     tp?.beforeTick();
     const ev = matchTick(w);
+    opts.onTick?.(w.sim); // GH-2996: once per finished tick, as `play` does
     tp?.after(ev.sim);
     for (const e of ev.mission) if (e.kind === 'built') { builtBySide[e.side]++; if (isRescueId(e.unit)) rescue[0]++; }
     for (const e of ev.sim) {
