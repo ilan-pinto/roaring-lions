@@ -4414,7 +4414,13 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // now waits for the Eitan (or its gun being out) before the shaft head and goes round the belt, and it wins in 2.8 min with ROE
 // 100, not 5.4 min with ROE 94 (230 is what it paid before GH-1360 S5b). Stars (113) did not move. Was 11171. `CAMPAIGN_CREDITS`
 // moves with it, 11171 -> 11227. No `min_win_seconds` floor moved.
-const LADDER_CREDITS = 11227;
+// GH-3113 (2026-12-24, the Aid Post's admit_radius 1 -> 1.5: a medic on foot hands his man over from any side): +60, 11227 -> 11287, read off the printed per-mission credits of a full playtest on the branch against the dev tip 90c57af4e
+// (seed 424242; dev printed 11227 on the same run). Three missions move, one cause: Jurf Nadi II's medic now admits his carried man at the Aid Post, so one
+// more man comes home (roster out 8 -> 9, credits 175 -> 185) and earns in III (180 -> 200, roster 13 -> 14) and IV (195 -> 225, roster 20 -> 22). Every other
+// mission's line is dev's to the byte. Stars did not move. Was 11227. `CAMPAIGN_CREDITS` moves with it, 11227 -> 11287. One `min_win_seconds` floor is lowered
+// to a quarter of the fastest win (jurf_nadi_4 48 -> 47, fastest 191 s). These are dev-tip numbers: a branch that lands beside another ladder move (save epoch 11)
+// is re-measured on the merged tree, never summed by hand.
+const LADDER_CREDITS = 11287;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);

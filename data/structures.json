@@ -374,7 +374,7 @@
         ]
       },
       "aid": {
-        "admit_radius": 1,
+        "admit_radius": 1.5,
         "treat_s": 20,
         "dispatch_radius": 12
       }

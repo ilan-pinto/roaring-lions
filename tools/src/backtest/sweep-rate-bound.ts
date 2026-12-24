@@ -28,7 +28,8 @@ export const SWEEP_STALE_FROM_SEEDS = 30;
 
 /** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [5, 8],
+  // GH-3113 (2026-12-24, the Aid Post's admit radius 1 -> 1.5): seed 8 is now won (one more man from Jurf Nadi II); {5, 8} -> {5}, read on the dev tip 90c57af4e.
+  jurf_nadi_3_clearance: [5],
   mina_sahil_1_buildup: [9],
 };
 
