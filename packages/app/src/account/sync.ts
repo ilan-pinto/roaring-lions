@@ -52,6 +52,15 @@ export const FLUSH_DEBOUNCE_MS = 2000;
 export const BACKOFF_START_MS = 2000;
 export const BACKOFF_MAX_MS = 60_000;
 export const HEARTBEAT_MS = 10_000;
+/**
+ * A write the server refused for the day (a 429 that says when to come back, which only a day's count does): the queue sends
+ * nothing until then, where it used to ask again every minute. The longest rest is a day, whatever the answer says.
+ */
+export const REST_MAX_MS = 86_400_000;
+/** While it rests the queue looks at the clock at least this often and sends nothing: one timer set for hours fires late on a machine that slept. */
+export const REST_LOOK_MS = 300_000;
+/** Each loop adds its own part of this to a rest, so that the tabs told "tomorrow" do not all come back in the same second. */
+export const REST_SPREAD_MS = 300_000;
 /** Consecutive counted answers (R16: 500, 403, `busy`, an unknown 409, other 4xx, a malformed 200) to one op before it is filed as `refused` and dropped. */
 export const WEDGE_AFTER = 5;
 export const SIGN_OUT_LIMIT_MS = 5000;
@@ -89,6 +98,8 @@ export interface SyncOptions {
   /** Connection state; defaults to `navigator.onLine`. */
   online?: () => boolean;
   newId?: () => string;
+  /** This loop's place in `REST_SPREAD_MS`, 0 to 1, read once; defaults to a random one. */
+  spread?: () => number;
 }
 
 /** What `release` did: `ok: false` when the refresh did not complete (offline, a server error, a 401, a stale answer, stopped; `limited` when the member is at the day limit, GH-3004), else the queued ids (empty = no system slot was free). */
@@ -183,6 +194,18 @@ export function startSync(o: SyncOptions): SyncHandle {
   let cancelDebounce: (() => void) | null = null;
   let cancelBeat: (() => void) | null = null;
   const failures = new Map<string, number>();
+  /** When the day's rest ends, on this device's clock (0: none). In memory only: a reload asks once and is told again. */
+  let restUntil = 0;
+  const restSpread = Math.floor(Math.min(1, Math.max(0, o.spread?.() ?? Math.random())) * REST_SPREAD_MS);
+  /** What is left of the rest. A clock set back cannot stretch it: an end further off than any rest could be is no rest. */
+  const restLeft = (): number => {
+    const left = restUntil - o.now();
+    return left > 0 && left <= REST_MAX_MS + REST_SPREAD_MS ? left : 0;
+  };
+  /** Only a queued write's answer starts a rest, and none is sent during one: a rest is never started inside another. */
+  const rest = (seconds: number): void => {
+    restUntil = o.now() + Math.min(seconds * 1000, REST_MAX_MS) + restSpread;
+  };
   /** GH-1680 C10: this loop has queued (or found queued) its one `credits.settle`. */
   let settleQueued = false;
 
@@ -584,6 +607,11 @@ export function startSync(o: SyncOptions): SyncHandle {
       await doRefresh();
       return 'next';
     }
+    if (isDayLimit(r) && r.retryAfter !== undefined) {
+      // Refused for the day: no strike, and no asking again until the server says the count starts over.
+      rest(r.retryAfter);
+      return 'wait';
+    }
     return failOp(op, !TRANSIENT.has(r.status)); // only a network failure, 429 and 502/503/504 back off without counting (R16)
   }
 
@@ -661,8 +689,10 @@ export function startSync(o: SyncOptions): SyncHandle {
   // ---- the loop --------------------------------------------------------------------------------------------------
   function scheduleRetry(): void {
     if (cancelRetry !== null || stopped) return;
-    const ms = backoff;
-    backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
+    // A rest is waited out in looks of at most `REST_LOOK_MS`, and the backoff is left where it was for afterwards.
+    const left = restLeft();
+    const ms = left > 0 ? Math.min(left, REST_LOOK_MS) : backoff;
+    if (left <= 0) backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
     cancelRetry = o.schedule(ms, () => {
       cancelRetry = null;
       void flush();
@@ -688,6 +718,10 @@ export function startSync(o: SyncOptions): SyncHandle {
     }
     cancelRetry?.();
     cancelRetry = null;
+    if (restLeft() > 0) {
+      scheduleRetry(); // refused for the day: nothing is sent, whoever asked for this flush
+      return;
+    }
     await adoptOrphans();
     while (!stopped && mode === 'active') {
       const op = api.ops()[0]; // read again before every send

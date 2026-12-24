@@ -83,6 +83,8 @@ export class FakeServer {
   failWith = new Map<string, number>();
   /** The body a `failWith` answer carries for the opId; default `{ error: 'busy' }` for a 409, else `{ error: 'boom' }`. */
   failBody = new Map<string, unknown>();
+  /** The member's day is spent: every write the server has not answered before answers 429 with this `retry-after`, in seconds. */
+  dayFull: number | null = null;
   corruptDigest = false;
   spendHold: Promise<void> | null = null;
   /** GH-1680 C10: the member's server-held credits as `GET state` answers them (absent: the flag closed; null: no row yet). */
@@ -147,6 +149,8 @@ export class FakeServer {
         if (forced !== undefined) return fail(forced, this.failBody.get(opId) ?? { error: forced === 409 ? 'busy' : 'boom' });
         const stored = this.answers.get(opId);
         if (stored !== undefined) return this.reduce(stored as CallResult<T>);
+        // After the stored answers, as the Worker does: a write it already answered costs nothing and is never refused.
+        if (this.dayFull !== null) return { ok: false, status: 429, body: { error: 'limit' }, retryAfter: this.dayFull };
       }
       const r = await apply();
       if (opId !== undefined) this.answers.set(opId, clone(r));

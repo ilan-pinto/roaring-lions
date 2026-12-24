@@ -505,6 +505,14 @@ binding.
   `pseudo`): on a dev server a reload without `?accounts` lands the device on the guest store. `main.ts` hands the profile these
   dependencies only when the sync handle and the account store exist; on an unclaimed binding the profile logs out and
   clears the device id itself.
+- **A write refused for the day says when, and the queue rests (GH-3131).** Every route that goes through `budgetedOp`
+  answers through `opJson` (`worker/account/budget.ts`): a refusal by a day's count is a 429 `limit` with `retry-after`,
+  the whole seconds to the next UTC day, as a read's day limit answers. The per-minute limiter's 429 carries no such
+  header, which is how the app tells the two apart (`isDayLimit`). The loop then sends nothing from its queue until that
+  time is up (`rest` in `sync.ts`): it looks at the clock every `REST_LOOK_MS` (5 minutes), rests a day at most
+  (`REST_MAX_MS`), and adds its own part of `REST_SPREAD_MS` so tabs told in the same second do not come back in the same
+  second. The rest is in memory only, so a reload asks once and is told again. It is no strike: the write is never filed
+  as refused. A barrier op (a Buy, a coupon) is not part of it; it answers `syncing` while the queue holds work, as before.
 - **The sync loop starts unverified** (I1): one `GET me` must name the cache's member before the first refresh or send.
   Another member signed in (a Steam redirect) means no state applied, no op sent, `onForeignMember` called. A store adopts
   its tab's outbox key only when it is that member's (or the old unowned shape).

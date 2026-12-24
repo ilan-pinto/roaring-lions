@@ -3,7 +3,8 @@
  *   1. a malformed op id is a 400;
  *   2. a stored answer comes back as stored, before any budget (a retry spends nothing: §0.3);
  *   3. the optional `before` read (GH-2515; the revisions are read just ahead of it), whose `OpReject` answers with nothing charged;
- *      then the optional extra check, then the member's day budget, then the extra bump: any refusal is a 429 `limit` (the bump is a guarded UPSERT, so two racing claims cannot both take the last unit);
+ *      then the optional extra check, then the member's day budget, then the extra bump: any refusal is a 429 `limit` that says when
+ *      the count starts again (`retryAfter`, the seconds to the next UTC day, as a read's day limit answers; `opJson` sends it) (the bump is a guarded UPSERT, so two racing claims cannot both take the last unit);
  *   4. `withOp`, up to `CAS_TRIES` times while its batch fails a CHECK (or the credit journal's nonce UNIQUE) and a
  *      re-read shows a wallet, campaign or brigade revision moved (§0.32, §0.35; GH-1680 C3 added the brigade). Each
  *      attempt re-runs `build`, which re-reads. The budget is charged ONCE. A failure the route names in `lostRace` (the
@@ -17,8 +18,10 @@ import { isCapFailure, isCasFailure, isDeviceCapFailure } from './coin';
 import { isNonceReplay, migratedBefore, readBrigade } from './credit';
 import { CAS_TRIES } from './config';
 import { opBudget } from './limits';
+import { secondsToNextDay } from '../rate-day';
 import { OpReject, storedAnswer, validOpId, withOp, type OpAnswer } from './op';
 import type { AccountCtx } from './routes';
+import { sessionJson } from './session';
 import { errorSummary } from '../match/error-summary';
 
 export interface OpSpec {
@@ -66,6 +69,14 @@ async function revisions(db: D1Like, memberId: string): Promise<string> {
   return JSON.stringify(r);
 }
 
+/** A write's answer as a response: `sessionJson`, plus `retry-after` when a day's count refused it. Every route that calls
+ *  `budgetedOp` answers through this, so none can drop the header (`op-retry-after.test.ts` reads the sources). */
+export function opJson(out: OpAnswer, setCookie: string | null): Response {
+  const res = sessionJson(out.status, out.body, setCookie);
+  if (out.retryAfter !== undefined) res.headers.set('retry-after', String(out.retryAfter));
+  return res;
+}
+
 export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promise<BuiltOp>): Promise<OpAnswer> {
   const db = ctx.env.ACCOUNTS;
   if (db === undefined) return { status: 503, body: { error: 'accounts are not configured' } };
@@ -84,9 +95,12 @@ export async function budgetedOp(ctx: AccountCtx, s: OpSpec, build: () => Promis
       throw err;
     }
   }
-  if (s.extra !== undefined && !(await s.extra.check(db))) return { status: 429, body: { error: 'limit' } };
-  if (!(await opBudget(db, s.memberId, ctx.now))) return { status: 429, body: { error: 'limit' } };
-  if (s.extra !== undefined && !(await s.extra.bump(db))) return { status: 429, body: { error: 'limit' } };
+  // Every count below is a day's count, so each refusal says when it starts again. The per-minute limiter's 429 (routes.ts) says
+  // nothing of the kind, which is how the app tells "tomorrow" from "in a minute".
+  const full: OpAnswer = { status: 429, body: { error: 'limit' }, retryAfter: secondsToNextDay(ctx.now) };
+  if (s.extra !== undefined && !(await s.extra.check(db))) return full;
+  if (!(await opBudget(db, s.memberId, ctx.now))) return full;
+  if (s.extra !== undefined && !(await s.extra.bump(db))) return full;
   // The claim's query budget (`claim-budget.test.ts`): the revisions read after a lost race is the next try's `seen`, never
   // read twice back to back (only `withOp`'s stored-answer read runs between them, and it moves no revision). A tripped
   // slot guard re-reads, as the re-run does.
