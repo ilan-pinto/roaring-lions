@@ -238,7 +238,7 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     expect(body).toContain('!this.bloodFor(typeId, side)');
     expect(body).toContain("this.programWarmer.warm('blood:spatter'");
     expect(body).toContain('warmBloodBody(');
-    expect(body).toContain('this.warmBloodOnNode(typeId, side, variants);');
+    expect(body).toContain('if (this.nodeDrawn() ||'); // a node boot warms by drawing (`warmSoldiersOnNode`, ThreeRenderer.blood-warm.test.ts)
   });
 
   it('NODE: a bleeding man draws his twin only once adopted, so bleedDead and bleedWounded queue the adoption right after the cut', () => {
