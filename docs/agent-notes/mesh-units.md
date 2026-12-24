@@ -1210,6 +1210,29 @@ uploaded on the first frame that drew the ruin, which was a 28 to 39 ms stall in
   every one of the eleven at play zoom (the wall's LOD1 twin draws with the standing wall's own material; the shanty's full
   art is uploaded at load, `UPLOAD_FULL_ART_AT_LOAD`). The five own-bake ruins still upload one 2048 base colour in play.
 
+### The flat metal-roughness picture is two numbers
+
+The nine three-map buildings (`camp`, `concrete`, `hesco`, `militia_observation_post`, `militia_weapons_workshop`,
+`pump_house`, `relay`, `shanty`, `wall`) and their nine ruins all ship the SAME 2048x2048 metal-roughness picture (65 KiB as
+a JPEG, one SHA-256 in 18 files), and every texel of it is one value: green 203 and blue 1 by jpeg-js, and the same by the
+system decoder (red reads 0 and 1; nothing reads red). That is roughness 0.796 and metalness 0.004. As a texture it cost
+21.3 MiB on the graphics card for every model that carried it.
+
+| picture, wall and wall ruin | what it holds | verdict |
+|---|---|---|
+| metal-roughness | green 203, blue 1 on all 4,194,304 texels (standard deviation 0) | flat: dropped |
+| normal map | tilt from flat: mean 11.8 deg, median 5.8, 28.1% of texels over 15 deg | real: kept |
+
+The normal maps of the other eight types are real too (mean tilt 10.1 to 23.6 deg, 23.8% to 59.7% of texels over 15 deg).
+
+`loadBuildingMeshTemplate` calls `dropFlatMetalRoughness` after the build: a picture named on `FLAT_METAL_ROUGHNESS` (by its
+bytes) is replaced by `roughness *= green/255` and `metalness *= blue/255`, the two slots are emptied and the picture is
+closed, never decoded further and never uploaded. It runs for standing buildings and ruins alike, so the standing buildings'
+material loses its two map lookups (a different shader program, the same numbers). `tools/src/building_textures.test.ts`
+decodes every shipped metal-roughness picture and pins the list both ways. **The proper cure is to stop exporting the
+picture** (the vehicles' pipeline already drops theirs); that re-encodes 18 files and is an art-pipeline change, left as a
+follow-up. Until then the hot path still decodes the flat JPEG once at load before dropping it.
+
 Tests: `units/shared-textures.test.ts` (the pool and the guard), `ThreeRenderer.shared-textures.test.ts` (the two loaders),
 `tools/src/building_textures.test.ts` (the two lists, from the shipped files, by node's own hash) and
 `tools/src/building_textures_shared.test.ts` (the shipped loader and three's own parser on the real files, in node).

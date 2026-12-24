@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { coldGltfLoader, gltfLoader, hasColdTextures, warmColdTextures } from '../../packages/render/src/three/units/gltf-loader';
 import { loadBuildingMeshTemplate, type BuildingMeshTemplate } from '../../packages/render/src/three/units/mesh-building';
-import { imageKeyOf, SharedTextures } from '../../packages/render/src/three/units/shared-textures';
+import { FLAT_METAL_ROUGHNESS, imageKeyOf, SharedTextures } from '../../packages/render/src/three/units/shared-textures';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SOURCES = path.join(REPO, 'art', 'meshes', 'buildings');
@@ -43,7 +43,7 @@ afterAll(() => {
 
 /** A texture, as the code under test types it (`tools/` does not resolve `three` itself). */
 type Texture = Parameters<typeof imageKeyOf>[0];
-type Slots = { map: Texture | null; normalMap: Texture | null; roughnessMap: Texture | null; metalnessMap: Texture | null };
+type Slots = { map: Texture | null; normalMap: Texture | null; roughnessMap: Texture | null; metalnessMap: Texture | null; roughness: number; metalness: number };
 /** The one textured material of a building: its other meshes (a synthesised roof cap, a sandbag) take a palette ramp and no picture. */
 function slotsOf(t: BuildingMeshTemplate): Slots {
   const textured = [...new Set(t.materials)].filter((m) => (m as unknown as Slots).map);
@@ -73,9 +73,24 @@ describe('the shipped loader on the real building files', () => {
       expect(s.map).not.toBeNull();
       expect(r.map).toBe(s.map);
       expect(r.normalMap).toBe(s.normalMap);
-      expect(r.roughnessMap).toBe(s.roughnessMap);
-      expect(r.metalnessMap).toBe(s.metalnessMap);
+      // The metal-roughness picture is flat in every file that ships one, and is dropped at load (below).
+      expect([s.roughnessMap, s.metalnessMap, r.roughnessMap, r.metalnessMap]).toEqual([null, null, null, null]);
       expect(hasColdTextures(ruin.root)).toBe(false);
+    }
+  );
+
+  it.each(['camp', 'concrete', 'hesco', 'militia_observation_post', 'militia_weapons_workshop', 'pump_house', 'relay', 'shanty', 'wall'])(
+    '%s: the flat metal-roughness picture is two numbers, standing and fallen, and the normal map stays',
+    async (type) => {
+      // Red before the drop: both models carried the 2048 picture in two slots, 21.3 MiB on the graphics card each.
+      const { standing, ruin } = await standingAndRuin(new SharedTextures(), type);
+      for (const m of [slotsOf(standing), slotsOf(ruin)]) {
+        expect([m.roughnessMap, m.metalnessMap]).toEqual([null, null]);
+        // Literals: green 203 and blue 1 of 255, times the files' factors of 1.
+        expect(m.roughness).toBeCloseTo(0.7960784, 6);
+        expect(m.metalness).toBeCloseTo(0.0039216, 6);
+        expect(m.normalMap).not.toBeNull();
+      }
     }
   );
 
@@ -85,7 +100,7 @@ describe('the shipped loader on the real building files', () => {
     expect(hasColdTextures(ruin.root)).toBe(true);
   });
 
-  it('names each picture by its own bytes in the file: the wall\'s three maps, three names', async () => {
+  it('names each picture by its own bytes in the file: the wall\'s base colour and normal map, and the flat one it drops', async () => {
     const { standing } = await standingAndRuin(new SharedTextures(), 'wall');
     const slots = slotsOf(standing);
     // The oracle: node's own SHA-256 over each image the file's one material names, slot by slot.
@@ -105,9 +120,11 @@ describe('the shipped loader on the real building files', () => {
     const m = json.materials[0];
     const want = [sha(m.pbrMetallicRoughness.baseColorTexture.index), sha(m.normalTexture.index), sha(m.pbrMetallicRoughness.metallicRoughnessTexture.index)];
     expect(new Set(want).size).toBe(3);
-    expect([slots.map, slots.normalMap, slots.roughnessMap].map((t) => t && imageKeyOf(t))).toEqual(want);
-    // And the standing building still draws three different textures: no slot was pointed at another slot's picture.
-    expect(new Set([slots.map, slots.normalMap, slots.roughnessMap]).size).toBe(3);
+    expect([slots.map, slots.normalMap].map((t) => t && imageKeyOf(t))).toEqual(want.slice(0, 2));
+    // No slot was pointed at another slot's picture, and the third picture is the one on the flat list, by the file's own bytes.
+    expect(slots.map).not.toBe(slots.normalMap);
+    expect(Object.keys(FLAT_METAL_ROUGHNESS)).toEqual([want[2]]);
+    expect(slots.roughnessMap).toBeNull();
   });
 
   it('the sources read here and the files that ship carry the same pictures', () => {

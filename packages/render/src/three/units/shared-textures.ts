@@ -116,6 +116,53 @@ function closeUnuploaded(texture: THREE.Texture): void {
   if (image && typeof image.close === 'function') image.close();
 }
 
+/**
+ * A metal-roughness picture that is ONE value over its whole area, by the SHA-256 of its bytes: its green (roughness) and its
+ * blue (metalness), 0 to 255.
+ *
+ * The nine three-map buildings and their nine ruins all ship the same 2048x2048 metal-roughness picture, and every texel of
+ * it reads green 203 and blue 1 (roughness 0.796, metalness 0.004), by two decoders. As a texture it cost 21.3 MiB on the
+ * graphics card for each model that carried it and said what two numbers say. `tools/src/building_textures.test.ts` decodes
+ * the shipped files and pins this table both ways: an entry that is not flat, or not these values, is red, and so is a flat
+ * metal-roughness picture that is not listed. The proper cure is to stop exporting the picture (the vehicles' pipeline already
+ * does); until then it is dropped here.
+ */
+export const FLAT_METAL_ROUGHNESS: Readonly<Record<string, { readonly green: number; readonly blue: number }>> = {
+  cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0: { green: 203, blue: 1 },
+};
+
+/**
+ * Replace a flat metal-roughness picture by the two numbers it holds: `roughness` is multiplied by its green and `metalness`
+ * by its blue (glTF's channels, and three's), and the two slots are emptied. Every texel was that value, so the shading is the
+ * same to within the decoder's rounding. Call it AFTER `texturedMaterial`, which reads the slots to decide whether a bake
+ * ships its own factors. The picture is closed here: never decoded further, never uploaded. Returns how many were dropped.
+ */
+export function dropFlatMetalRoughness(materials: readonly THREE.Material[]): number {
+  const dropped = new Set<THREE.Texture>();
+  for (const m of materials) {
+    const std = m as THREE.MeshStandardMaterial;
+    if (!std.isMeshStandardMaterial) continue;
+    for (const [slot, channel, factor] of [['roughnessMap', 'green', 'roughness'], ['metalnessMap', 'blue', 'metalness']] as const) {
+      const t = std[slot];
+      const key = t ? imageKeyOf(t) : null;
+      const flat = key === null ? undefined : FLAT_METAL_ROUGHNESS[key];
+      if (!t || flat === undefined) continue;
+      std[factor] *= flat[channel] / 255;
+      std[slot] = null;
+      std.needsUpdate = true;
+      dropped.add(t);
+    }
+  }
+  const still = new Set(picturesOf(materials));
+  let n = 0;
+  for (const t of dropped) {
+    if (still.has(t)) continue;
+    closeUnuploaded(t);
+    n++;
+  }
+  return n;
+}
+
 /** What makes two textures over the same picture the same texture on the graphics card. */
 function samplingOf(t: THREE.Texture): string {
   return [

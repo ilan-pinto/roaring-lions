@@ -12,7 +12,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { imageDigest } from '../../packages/render/src/three/units/shared-textures';
+import jpeg from 'jpeg-js';
+import { FLAT_METAL_ROUGHNESS, imageDigest } from '../../packages/render/src/three/units/shared-textures';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILDINGS = path.resolve(HERE, '..', '..', 'assets', 'meshes', 'buildings');
@@ -117,5 +118,47 @@ describe('the shipped ruins and their standing buildings', () => {
     const wall = picturesIn('wall.glb')[0].base;
     expect(wall).toBeDefined();
     if (wall) expect(await imageDigest(new Uint8Array(wall.bytes))).toBe(wall.sha);
+  });
+
+  it('every metal-roughness picture that ships is one value all over, and the runtime\'s flat list is exactly those', () => {
+    // Decoded here with jpeg-js, a decoder the runtime does not use: green is roughness and blue is metalness, the channels glTF
+    // and three read. Red if a listed picture is not flat or not the listed values (a drop would change the shading), and red if
+    // a flat one is not listed (21.3 MiB on the graphics card for two numbers). One decode a distinct picture: 18 files, one picture.
+    const seen = new Map<string, { files: string[]; bytes: Buffer }>();
+    for (const file of readdirSync(BUILDINGS).filter((f) => f.endsWith('.glb')).sort()) {
+      for (const material of picturesIn(file)) {
+        const p = material.metalRoughness;
+        if (p === undefined) continue;
+        const entry = seen.get(p.sha) ?? { files: [], bytes: p.bytes };
+        entry.files.push(file);
+        seen.set(p.sha, entry);
+      }
+    }
+    expect([...seen.values()].flatMap((e) => e.files).length).toBe(18);
+    const flat: Record<string, { green: number; blue: number }> = {};
+    for (const [sha, { bytes }] of seen) {
+      const image = jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 1024 });
+      const range = { green: [255, 0], blue: [255, 0] };
+      for (let i = 0; i < image.data.length; i += 4) {
+        const g = image.data[i + 1];
+        const b = image.data[i + 2];
+        if (g < range.green[0]) range.green[0] = g;
+        if (g > range.green[1]) range.green[1] = g;
+        if (b < range.blue[0]) range.blue[0] = b;
+        if (b > range.blue[1]) range.blue[1] = b;
+      }
+      expect([image.width, image.height]).toEqual([2048, 2048]);
+      if (range.green[0] === range.green[1] && range.blue[0] === range.blue[1]) flat[sha] = { green: range.green[0], blue: range.blue[0] };
+    }
+    expect(flat).toEqual({ cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0: { green: 203, blue: 1 } });
+    expect(FLAT_METAL_ROUGHNESS).toEqual(flat);
+  });
+
+  it('no base colour and no normal map carries the flat picture\'s bytes', () => {
+    for (const file of readdirSync(BUILDINGS).filter((f) => f.endsWith('.glb'))) {
+      for (const material of picturesIn(file)) {
+        for (const slot of ['base', 'normal'] as const) expect([file, slot, material[slot]?.sha !== undefined && material[slot].sha in FLAT_METAL_ROUGHNESS]).toEqual([file, slot, false]);
+      }
+    }
   });
 });

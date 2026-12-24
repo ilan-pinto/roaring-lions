@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { markColdTexture } from './gltf-loader';
 import { disposeBuildingMeshTemplate, type BuildingMeshTemplate } from './mesh-building';
-import { imageDigest, imageKeyOf, keyGltfTextures, picturesOf, setImageKey, SharedTextures, sharedTexturesOf } from './shared-textures';
+import { dropFlatMetalRoughness, imageDigest, imageKeyOf, keyGltfTextures, picturesOf, setImageKey, SharedTextures, sharedTexturesOf } from './shared-textures';
 
 function named(key: string | null, init: (t: THREE.Texture) => void = () => {}): THREE.Texture {
   const t = new THREE.Texture();
@@ -210,5 +210,56 @@ describe('the dispose guard', () => {
     disposeBuildingMeshTemplate(template(model({ map: fresh })));
     expect(freshFreed.n).toBe(1);
     expect(sharedFreed.n).toBe(0);
+  });
+});
+
+describe('dropFlatMetalRoughness', () => {
+  /** The one flat metal-roughness picture the buildings ship, by its name (`FLAT_METAL_ROUGHNESS`). */
+  const FLAT = 'cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0';
+
+  it('turns the flat picture into its two numbers, empties both slots and closes the picture', () => {
+    const close = vi.fn();
+    const orm = named(FLAT, (t) => (t.image = { width: 2048, height: 2048, close }));
+    const freed = disposals(orm);
+    const normal = named('normal');
+    const m = new THREE.MeshStandardMaterial({ roughnessMap: orm, metalnessMap: orm, normalMap: normal, roughness: 1, metalness: 1 });
+    expect(dropFlatMetalRoughness([m])).toBe(1);
+    expect(m.roughnessMap).toBeNull();
+    expect(m.metalnessMap).toBeNull();
+    // Literals: green 203 and blue 1 of 255.
+    expect(m.roughness).toBeCloseTo(0.7960784, 6);
+    expect(m.metalness).toBeCloseTo(0.0039216, 6);
+    expect(m.normalMap).toBe(normal);
+    expect(freed.n).toBe(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('multiplies the factors the file gave, never replaces them', () => {
+    const orm = named(FLAT);
+    const m = new THREE.MeshStandardMaterial({ roughnessMap: orm, metalnessMap: orm, roughness: 0.5, metalness: 0.5 });
+    dropFlatMetalRoughness([m]);
+    expect(m.roughness).toBeCloseTo(0.3980392, 6);
+    expect(m.metalness).toBeCloseTo(0.0019608, 6);
+  });
+
+  it('leaves a picture that is not on the list, one with no name, and a base colour that carries the listed bytes', () => {
+    const real = named('a real metal-roughness map');
+    const bare = named(null);
+    const base = named(FLAT);
+    const a = new THREE.MeshStandardMaterial({ roughnessMap: real, metalnessMap: real, map: base });
+    const b = new THREE.MeshStandardMaterial({ roughnessMap: bare, metalnessMap: bare });
+    expect(dropFlatMetalRoughness([a, b])).toBe(0);
+    expect([a.roughnessMap, a.metalnessMap, a.map, b.roughnessMap]).toEqual([real, real, base, bare]);
+    expect([a.roughness, a.metalness]).toEqual([1, 0]);
+  });
+
+  it('keeps a picture another slot still draws with, and drops only the flat slots', () => {
+    const orm = named(FLAT);
+    const freed = disposals(orm);
+    const m = new THREE.MeshStandardMaterial({ roughnessMap: orm, metalnessMap: orm, aoMap: orm });
+    expect(dropFlatMetalRoughness([m])).toBe(0);
+    expect(m.roughnessMap).toBeNull();
+    expect(m.aoMap).toBe(orm);
+    expect(freed.n).toBe(0);
   });
 });
