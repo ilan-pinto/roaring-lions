@@ -1,0 +1,409 @@
+/**
+ * GH-3158: two medics take hold of a fallen man where he lies and drag him from there, with no jump and no slide.
+ *
+ * Read on the shipped GLBs through the real snapshot and draw loop, with the real sim deciding the drag. The man is followed
+ * by his own hips and shoulders whichever model draws him: his own figure until they pull, the casualty in the medics' rig
+ * after. The change from one to the other is where a jump would hide.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
+import type { RendererOptions, TerrainTones } from '../api';
+import { ThreeRenderer } from './ThreeRenderer';
+import type { TakeHold } from './units/take-hold';
+import { parseGlbHeadless } from './units/headless-gltf';
+import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
+import type { SelectionRingBatch } from './units/selection-ring';
+import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
+
+vi.mock('three', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('three')>();
+  class FakeWebGLRenderer {
+    outputColorSpace = actual.SRGBColorSpace;
+    domElement: unknown = {};
+    setClearColor(): void {}
+    dispose(): void {}
+  }
+  return { ...actual, WebGLRenderer: FakeWebGLRenderer };
+});
+
+const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
+
+const TONES: TerrainTones = {
+  open: '#C8B494', cover: ['#8F9464', '#6E7449', '#4E5433'],
+  blocked: '#3A3C33', underBuilding: '#23241F', road: '#E6D8BE', rut: '#4E5433',
+  rock: '#8E9491', rockLit: '#F2E8D5', earth: '#6E7449', low: '#8F9464',
+  trunk: '#4E5433', trunkLit: '#8F9464', leafDark: '#333821', leafMid: '#4E5433',
+  leafLit: '#6E7449', bladeLit: '#8F9464', bladeShade: '#4E5433', spoil: '#6E7449',
+  crownRatio: 0.52, scatter: 'stone', groveFamily: 'desert_tree',
+  haze: '#E0B87A',
+};
+
+function makeOpts(): RendererOptions {
+  return {
+    background: '#14150F',
+    teamColors: ['#C8B494', '#6E7449', '#8E9491'],
+    hullColors: ['#8F9464', '#6E7449', '#4E5433'],
+    infantryColors: ['#8F9464', '#6E7449', '#4E5433'],
+    groupColors: ['#C8B494', '#6E7449', '#8E9491', '#3A3C33', '#E6D8BE', '#4E5433', '#8E9491', '#F2E8D5', '#6E7449'],
+    terrainTones: TONES,
+    tracerColors: ['#F2E8D5', '#E6D8BE'],
+    shellColors: ['#FFB43C', '#E8541E'],
+    flashColor: '#F2E8D5',
+    nearMissColor: '#6E7449',
+    interceptColor: '#8E9491',
+  };
+}
+
+interface Privates {
+  meshUnitTemplates: Map<string, readonly MeshUnitTemplate[]>;
+  meshUnitEntities: Map<number, MeshUnitEntity>;
+  takeHolds: Map<number, TakeHold>;
+  beginTakeHold(medic: number, man: number, x: number, y: number, yaw: number): void;
+  riseFrom(...a: unknown[]): unknown;
+  updateMeshUnits(alpha: number, dtMs: number): void;
+  teamRing: SelectionRingBatch;
+  updateOverlays(alpha: number): void;
+  tendedMan(w: number, x: number, y: number, alpha: number, within: number): unknown;
+}
+
+const QUIET: UnitTypeJson = {
+  id: 'hl_inf',
+  role: 'infantry',
+  hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.9 },
+  sensors: { optics: 1, sight_tiles: 0, signature: 0.6 },
+  weapons: [],
+};
+/** Sheds one man DOWN for a 100-hp hit. */
+const BLEEDER: UnitTypeJson = {
+  ...QUIET, id: 'hl_bleeder',
+  hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 }, figures: 4, wounds: { wound_chance: 1, bleed_s: 60, type: 'wounded_kdf' } },
+};
+const WOUNDED: UnitTypeJson = {
+  id: 'wounded_kdf', role: 'wounded',
+  hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true },
+  mobility: { speed_tiles_s: 0.12 },
+  sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
+};
+const MEDIC: UnitTypeJson = {
+  ...QUIET, id: 'inf_medic_squad', abilities: ['rescue'],
+  hull: { hp: 2000, armor: { front: 10, side: 10, rear: 10 }, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
+  mobility: { speed_tiles_s: 0.95 },
+  rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 },
+};
+/** Reaches 8 tiles and does nothing when it hits, so the nearest safe tile is just past 8 tiles from him. */
+const GUNNER: UnitTypeJson = {
+  ...QUIET, id: 'hl_gun',
+  weapons: [{ id: 'g', type: 'small_arms', range_tiles: 8, effective_range_tiles: 8, accuracy: 0.01, penetration: 0, damage: 0, suppression: 0, rof_per_min: 6 }],
+};
+
+const templates = new Map<string, readonly MeshUnitTemplate[]>();
+beforeAll(async () => {
+  for (const id of ['inf_medic_squad', 'wounded_kdf']) {
+    const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${id}.glb`));
+    templates.set(id, [buildMeshUnitTemplate(gltf, 'kdf', `${id}.glb`, TEXTURED_INFANTRY_TYPES.has(id))]);
+  }
+});
+
+const FRAMES = 3;
+
+interface P { readonly x: number; readonly z: number }
+interface Frame {
+  readonly t: number;
+  readonly state: number;
+  readonly phase: string;
+  /** His own figure: drawn or not, its clip, the way his head points. */
+  readonly man: { readonly shown: boolean; readonly clip: string | null; readonly x: number; readonly y: number; readonly yaw: number };
+  /** Whether the medics' rig draws him. */
+  readonly inHands: boolean;
+  /** The man as drawn, whoever draws him, metres in the world. */
+  readonly hips: P;
+  readonly shoulders: P;
+  readonly ringed: boolean;
+  readonly aboard: boolean;
+  /** Where the sim has the team, tiles, and how far off (metres) it is drawn. */
+  readonly behind: number;
+  readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number };
+  /** Each medic's hips in the world, and against the casualty: along (towards his head), side (his right), how far off
+   *  facing him he is drawn (radians), and his clip. */
+  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number }[];
+}
+
+interface Scene {
+  readonly man?: readonly [number, number];
+  readonly medic: readonly [number, number];
+  readonly ticks?: number;
+  /** The way his head points, turns / 65536. */
+  readonly facing?: number;
+  readonly tweak?: (p: Privates) => void;
+  readonly fallsLate?: boolean;
+}
+
+/** The strap at his neck and his hips in `wounded_kdf`'s own `idleWounded`, metres from its root (x forward). */
+const OWN = { shoulders: 0.52, hips: -0.03 };
+
+/** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
+ *  3 frames a tick, and keeps the last second before it. */
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false }: Scene): Frame[] {
+  const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
+  const types = new Map<string, number>();
+  const put = (t: UnitTypeJson, side: number, x: number, y: number): number => {
+    if (!types.has(t.id)) types.set(t.id, sim.addUnitType(t));
+    return sim.spawn(types.get(t.id)!, side, fx.from(x), fx.from(y));
+  };
+  put(WOUNDED, 0, 0.5, 0.5);
+  sim.debugKill(0);
+  const enemy = put(GUNNER, 1, 16.5, 5.5);
+  const squad = put(BLEEDER, 0, lies[0], lies[1]);
+  const man = fallsLate ? sim.entityCount + 1 : sim.entityCount;
+  const fall = (): void => {
+    (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), enemy);
+    sim.state.facing[man] = facing;
+  };
+  if (!fallsLate) fall();
+  const medic = put(MEDIC, 0, medicAt[0], medicAt[1]);
+  const contact = (sim as unknown as { contact: Int32Array }).contact;
+  const renderer = new ThreeRenderer(sim, makeOpts());
+  const priv = renderer as unknown as Privates;
+  for (const [id, t] of templates) priv.meshUnitTemplates.set(id, t);
+  tweak(priv);
+  const ringed: number[] = [];
+  const push = priv.teamRing.push.bind(priv.teamRing);
+  priv.teamRing.push = (at, sampleY, key) => {
+    ringed.push(key ?? -1);
+    return push(at, sampleY, key);
+  };
+  const out: Frame[] = [];
+  let n = 0;
+  const frame = (alpha: number): void => {
+    priv.updateMeshUnits(alpha, 50 / FRAMES);
+    ringed.length = 0;
+    priv.updateOverlays(alpha);
+    const m = priv.meshUnitEntities.get(man);
+    const t = priv.meshUnitEntities.get(medic)!;
+    if (!m) return;
+    t.root.updateMatrixWorld(true);
+    const bone = (name: string): THREE.Object3D => {
+      let hit: THREE.Object3D | null = null;
+      t.root.traverse((o) => { if (o.name === name) hit = o; });
+      if (!hit) throw new Error(`no ${name}`);
+      return hit;
+    };
+    const trunk = bone('med_a_casualty');
+    const inHands = trunk.scale.x > 0.5;
+    const own = (d: number): P => ({ x: m.root.position.x * 3 + d * Math.cos(m.root.rotation.y), z: m.root.position.z * 3 - d * Math.sin(m.root.rotation.y) });
+    // The strap, a point of the trunk at rest (`teams.ts`: grip 0.61, 1.09 on the litter), carried by the bone.
+    const neck = (): P => {
+      let inv: THREE.Matrix4 | null = null;
+      t.root.traverse((o) => {
+        const sk = (o as THREE.SkinnedMesh).skeleton;
+        if (inv === null && sk) { const k = sk.bones.indexOf(trunk as THREE.Bone); if (k >= 0) inv = sk.boneInverses[k]; }
+      });
+      const at = new THREE.Vector3(0.61, 1.09, 0).applyMatrix4(inv!).applyMatrix4(trunk.matrixWorld);
+      return { x: at.x * 3, z: at.z * 3 };
+    };
+    const legs = new THREE.Vector3().setFromMatrixPosition(bone('med_a_casualty_legs').matrixWorld);
+    const hips = inHands ? { x: legs.x * 3, z: legs.z * 3 } : own(OWN.hips);
+    const yaw = inHands ? t.root.rotation.y : m.root.rotation.y;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const st = sim.state;
+    const px = fx.toNumber(st.posX[medic]);
+    const py = fx.toNumber(st.posY[medic]);
+    out.push({
+      t: (n + alpha) * 0.05,
+      state: st.medState[medic],
+      phase: priv.takeHolds.get(medic)?.phase ?? 'none',
+      man: { shown: m.root.visible, clip: m.currentClip, x: m.root.position.x, y: m.root.position.z, yaw: m.root.rotation.y },
+      inHands,
+      hips,
+      shoulders: inHands ? neck() : own(OWN.shoulders),
+      ringed: ringed.includes(man),
+      aboard: st.carriedBy[man] >= 0,
+      behind: Math.hypot(t.root.position.x - px, t.root.position.z - py) * 3,
+      medic: { x: t.root.position.x, y: t.root.position.z, yaw: t.root.rotation.y, clip: t.currentClip, rate: t.actions.get('drag')!.timeScale },
+      medics: t.squad!.figures.map((f) => {
+        const hip = bone(`${f.index === 0 ? 'med_a' : 'med_b'}_spine`).getWorldPosition(new THREE.Vector3());
+        const at = f.group!.localToWorld(f.slot.clone());
+        const ahead = f.group!.localToWorld(f.slot.clone().setX(f.slot.x + 1)).sub(at);
+        const dx = at.x * 3 - m.root.position.x * 3;
+        const dz = at.z * 3 - m.root.position.z * 3;
+        const side = dx * s + dz * c;
+        // Facing him is facing his long axis from the side he is on.
+        const toX = -Math.sign(side) * s;
+        const toZ = -Math.sign(side) * c;
+        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3 };
+      }),
+    });
+  };
+  const tick = (): void => {
+    contact[enemy] = 65536; // side 0 knows him
+    sim.tick();
+    renderer.snapshot();
+    n++;
+  };
+  renderer.snapshot(); // he has lain there since before the medic reaches him
+  if (fallsLate) fall(); // ... or falls now, and is taken in the same tick
+  frame(1);
+  let guard = 0;
+  while (sim.state.medState[medic] !== MED_DRAGGING) {
+    if (guard++ > 400) throw new Error('no drag');
+    tick();
+    if (sim.state.medState[medic] !== MED_DRAGGING) for (let k = 1; k <= FRAMES; k++) frame(k / FRAMES);
+  }
+  const before = out.splice(0, out.length).slice(-20 * FRAMES);
+  const t0 = n;
+  for (let j = 0; j < ticks; j++) {
+    if (j > 0) tick();
+    for (let k = j === 0 ? 0 : 1; k <= FRAMES; k++) frame(k / FRAMES);
+  }
+  return [...before, ...out].map((f) => ({ ...f, t: f.t - t0 * 0.05 }));
+}
+
+const angle = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+const gap = (a: P, b: P): number => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** What is wrong with a take-hold, by name. */
+function faults(f: readonly Frame[]): string[] {
+  const out = new Set<string>();
+  const taken = f.filter((x) => x.t >= 0);
+  const reach = taken.filter((x) => x.phase === 'reach');
+  const lay = f.filter((x) => x.t < 0 && x.man.shown).at(-1) ?? taken[0];
+  if (reach.length < 9) out.add('no take-hold');
+  if (reach.some((x) => !x.man.shown || x.man.clip !== 'idleWounded')) out.add('not lying while they take hold');
+  if (reach.some((x) => gap(x.hips, lay.hips) > 0.01 || angle(x.man.yaw, lay.man.yaw) > 0.01)) out.add('moved before they pull');
+  if (f.some((x) => x.aboard && x.ringed)) out.add('his own ring while aboard');
+  if (f.some((x) => x.man.shown && x.inHands)) out.add('drawn twice');
+  if (f.some((x) => !x.man.shown && !x.inHands)) out.add('drawn nowhere');
+  const hold = reach.at(-1);
+  if (hold?.medics.some((m) => Math.abs(Math.abs(m.side) - 0.75) > 0.15 || Math.abs(m.along - 0.5) > 0.15 || m.clip !== 'treat')) out.add('not at his shoulders when they pull');
+  for (let k = 1; k < f.length; k++) {
+    const dt = Math.max(f[k].t - f[k - 1].t, 1 / 60); // the tick he is taken in is drawn from its very start
+    const swap = f[k].inHands !== f[k - 1].inHands;
+    // The drag at its fastest is 2.1 m/s, and a swing adds to it. The change of model may shift him a hand's width.
+    if (gap(f[k].hips, f[k - 1].hips) > (swap ? 0.12 : 0) + 3 * dt) out.add(swap ? 'his hips jump at the change' : 'his hips jump');
+    if (gap(f[k].shoulders, f[k - 1].shoulders) > (swap ? 0.25 : 0) + 3.5 * dt) out.add(swap ? 'his shoulders jump at the change' : 'his shoulders jump');
+    if (taken.includes(f[k]) && f[k].medics.some((m, j) => gap(m, f[k - 1].medics[j]) > (swap ? 0.12 : 6 * dt))) out.add(swap ? 'a medic jumps at the change' : 'a medic jumps');
+  }
+  // The worst here are 2.2 m and 3.9 s (4.8 s with no faster drag to catch up).
+  if (taken.some((x) => x.behind > 2.5)) out.add('drawn too far behind');
+  if (taken.some((x) => x.t > 4 && x.phase !== 'none')) out.add('too long behind');
+  if (taken.at(-1)!.phase !== 'none' || taken.at(-1)!.behind > 0.1) out.add('never caught up');
+  return [...out].sort();
+}
+
+describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
+  for (const [name, facing] of [['towards the enemy', 0], ['across', 0x4000], ['away', 0x8000], ['a little past away', 0x8800]] as const) {
+    it(`he lies with his head ${name}: he keeps still until they pull, and nobody jumps`, () => {
+      const f = play({ medic: [5.5, 5.5], ticks: 110, facing });
+      expect(faults(f)).toEqual([]);
+      expect(f.some((x) => x.phase === 'pull' && x.medic.clip === 'drag')).toBe(true);
+    });
+  }
+
+  it('from the side, and from beyond him', () => {
+    expect(faults(play({ medic: [9.5, 8.5], ticks: 110 }))).toEqual([]);
+    expect(faults(play({ medic: [11.5, 5.5], ticks: 110 }))).toEqual([]);
+  });
+
+  it('a drag of a few steps is drawn whole all the same: the take-hold outlasts it', () => {
+    const f = play({ man: [8.5, 5.05], medic: [8.5, 4.75], ticks: 60 });
+    expect(f.filter((x) => x.state === MED_DRAGGING).at(-1)!.t).toBeLessThan(0.6);
+    expect(f.some((x) => x.phase === 'pull' && x.state === MED_TREATING)).toBe(true);
+    expect(faults(f)).toEqual([]);
+    expect(f.at(-1)!.man.shown).toBe(true);
+  });
+
+  it('a man who falls beside the medic and is taken in the same tick lies where he fell', () => {
+    expect(faults(play({ medic: [9.3, 5.5], ticks: 110, fallsLate: true }))).toEqual([]);
+  });
+
+  it('the team faces the way it goes during the drag, and he does not swing round once put down', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 110 });
+    const drag = f.filter((x) => x.medic.clip === 'drag');
+    const at = (t: number): Frame => drag.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+    const last = drag.at(-1)!;
+    const mid = at(last.t - 0.5);
+    const travel = -Math.atan2(last.medic.y - mid.medic.y, last.medic.x - mid.medic.x);
+    const off = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    expect(off(last.medic.yaw, travel)).toBeLessThan(0.1);
+    const down = f.filter((x) => x.state === MED_TREATING && x.phase === 'none');
+    expect(down.length).toBeGreaterThan(10);
+    expect(down.every((x) => x.man.shown && !x.inHands)).toBe(true);
+    for (const x of down) expect(off(x.man.yaw, down[0].man.yaw)).toBeLessThan(0.02);
+    expect(off(down[0].man.yaw, last.medic.yaw)).toBeLessThan(0.1);
+    expect(Math.hypot(down[0].man.x - last.medic.x, down[0].man.y - last.medic.y)).toBeLessThan(0.1);
+  });
+
+  it('put down, he is treated from both sides: each medic steps to his own, on his feet, and kneels facing him', () => {
+    // The offset a figure carries from an earlier casualty is dropped with the drag: seeded here, it must change nothing.
+    const seeded = (p: Privates): void => {
+      const draw = p.updateMeshUnits.bind(p);
+      p.updateMeshUnits = (alpha, dtMs) => {
+        for (const e of p.meshUnitEntities.values()) if (e.squad?.asOne) for (const g of e.squad.figures) g.tendX = 2;
+        draw(alpha, dtMs);
+      };
+    };
+    const f = play({ medic: [5.5, 5.5], ticks: 130, tweak: seeded }).filter((x) => x.state === MED_TREATING && x.phase === 'none');
+    expect(f.length).toBeGreaterThan(90);
+    for (const x of f.filter((y) => y.t > f[0].t + 1.25)) {
+      expect(Math.sign(x.medics[0].side)).toBe(-Math.sign(x.medics[1].side));
+      for (const m of x.medics) {
+        expect(Math.abs(Math.abs(m.side) - 0.75)).toBeLessThan(0.05);
+        expect(Math.abs(m.along - 0.5)).toBeLessThan(0.05);
+        expect(m.off).toBeLessThan(0.05);
+        expect(m.clip).toBe('treat');
+        expect(m.twisted).toBe(false); // his body faces the casualty, and his chest with it
+      }
+    }
+    for (const m of f[0].medics) {
+      expect(m.off).toBeGreaterThan(1); // from the way they dragged him ...
+      expect(Math.abs(Math.abs(m.side) - 0.48)).toBeLessThan(0.05); // ... and from where they walked beside him
+    }
+    for (let k = 1; k < f.length; k++) {
+      for (const j of [0, 1]) {
+        const step = Math.hypot(f[k].medics[j].x - f[k - 1].medics[j].x, f[k].medics[j].z - f[k - 1].medics[j].z);
+        expect(step).toBeLessThan(0.05); // 60 frames a second: 3 m/s at most, no jump
+        expect(Math.abs(f[k].medics[j].off - f[k - 1].medics[j].off)).toBeLessThan(0.15); // and no swing
+        if (step > 0.015) expect(f[k].medics[j].clip).toBe('move');
+      }
+    }
+  });
+
+  it('a team treating him from further off keeps its places', () => {
+    let p: Privates | null = null;
+    const f = play({ medic: [5.5, 5.5], ticks: 130, tweak: (q) => { p = q; } }).at(-1)!;
+    const man = 3; // the placeholder, the enemy, the squad, then him
+    expect((p as unknown as Privates).tendedMan(man, f.man.x + 0.4, f.man.y, 1, 0.5)).not.toBeNull();
+    expect((p as unknown as Privates).tendedMan(man, f.man.x + 0.6, f.man.y, 1, 0.5)).toBeNull();
+  });
+
+  it('control: without the kneeling places both kneel on him, facing the same way', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 130, tweak: (p) => { p.tendedMan = () => null; } }).filter((x) => x.state === MED_TREATING);
+    const last = f.at(-1)!.medics;
+    expect(Math.min(...last.map((m) => Math.abs(m.side)))).toBeLessThan(0.6);
+    expect(Math.max(...last.map((m) => m.off))).toBeGreaterThan(1);
+  });
+
+  it('taken from further off than they can be drawn, he is in their hands at once', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 5, tweak: (p) => {
+      const begin = p.beginTakeHold.bind(p);
+      p.beginTakeHold = (medic, man, x, y, yaw) => begin(medic, man, x + 0.8, y, yaw);
+    } }).filter((x) => x.state === MED_DRAGGING);
+    expect(f.length).toBeGreaterThan(10);
+    expect(f.every((x) => x.phase === 'none' && !x.man.shown && x.inHands)).toBe(true);
+  });
+
+  it('control: the checks see a man taken at once, one hidden too soon, and medics who do not rise from where they knelt', () => {
+    expect(faults(play({ medic: [5.5, 5.5], ticks: 110, tweak: (p) => { p.beginTakeHold = () => {}; } }))).toEqual(
+      expect.arrayContaining(['his hips jump at the change', 'his shoulders jump at the change', 'no take-hold']));
+    expect(faults(play({ medic: [5.5, 5.5], ticks: 110, tweak: (p) => {
+      const draw = p.updateMeshUnits.bind(p);
+      p.updateMeshUnits = (alpha, dtMs) => { draw(alpha, dtMs); for (const h of p.takeHolds.values()) if (h.phase === 'reach') h.x -= 0.02; };
+    } }))).toContain('moved before they pull');
+    expect(faults(play({ medic: [5.5, 5.5], ticks: 110, tweak: (p) => { p.riseFrom = () => null; } }))).toContain('a medic jumps at the change');
+  });
+});

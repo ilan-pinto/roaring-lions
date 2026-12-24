@@ -116,7 +116,17 @@ export interface FigureRig {
   tendX: number;
   tendZ: number;
   tendYaw: number | null;
+  /** ... and, for one he takes hold of, the point on the ground he is bound for, metres in the world. */
+  taking: boolean;
+  goX: number;
+  goZ: number;
+  /** GH-3158: from where he knelt to his place in the pull (`take-hold.ts`), while he rises. */
+  rise: { readonly x: number; readonly z: number; readonly yaw: number } | null;
+  /** ... and where he stands, in the world, when the man is put down: his first frame back on his own feet starts there. */
+  start: { readonly x: number; readonly z: number; readonly yaw: number } | null;
   kicks: Kick[];
+  /** GH-3158: a tree this figure's clips drive that does not move with him: the casualty a medic team drags. */
+  readonly apart: readonly THREE.Object3D[];
   /** What collapses this figure when a lost man is hidden (GH-707 P2): the squad
    *  group, or in a team drawn as one every bone tree the figure owns. */
   readonly hideNodes: readonly THREE.Object3D[];
@@ -138,6 +148,9 @@ export interface SquadRig {
   /** True while a squad-mode team is drawn as ONE rig (a two-man team carrying a casualty). */
   asOne: boolean;
 }
+
+/** The bone that carries the casualty in a medic team's own GLB: the prefix of the figure whose clips drive it, then this. */
+export const CASUALTY_BONE_SUFFIX = '_casualty';
 
 function findBone(root: THREE.Object3D, name: string): THREE.Bone | null {
   let hit: THREE.Bone | null = null;
@@ -169,6 +182,7 @@ export function buildSquadRig(
     const slot = new THREE.Vector3();
     let player: ClipPlayer | null = null;
     let hideNodes: THREE.Object3D[] = [];
+    const apart: THREE.Object3D[] = [];
     if (!squad && rootBone && rootBone.parent) {
       hideNodes = [...rootBone.parent.children].filter(
         (c) =>
@@ -186,6 +200,10 @@ export function buildSquadRig(
       const movers: THREE.Object3D[] = [];
       for (const c of [...parent.children]) {
         if (c === group || !(c as THREE.Bone).isBone) continue;
+        if (c.name === `${s.prefix}${CASUALTY_BONE_SUFFIX}`) {
+          apart.push(c);
+          continue;
+        }
         if (c.name.startsWith(`${s.prefix}_`) || c.name.startsWith(`${s.prefix}k_`) || c.name.startsWith(`${s.prefix}w_`)) movers.push(c);
       }
       for (const m of movers) group.add(m);
@@ -216,7 +234,13 @@ export function buildSquadRig(
       tendX: 0,
       tendZ: 0,
       tendYaw: null,
+      taking: false,
+      goX: 0,
+      goZ: 0,
+      rise: null,
+      start: null,
       kicks: [],
+      apart,
       hideNodes,
       restScales: hideNodes.map((n) => n.scale.clone()),
       shown: true,
@@ -280,7 +304,7 @@ export function stopSquadPlayers(rig: SquadRig): void {
  */
 export function stopSquadPlayersForDeath(rig: SquadRig): void {
   const drawn: [THREE.Object3D, THREE.Vector3][] = [];
-  for (const f of rig.figures) for (const tree of f.group?.children ?? []) drawn.push([tree, tree.scale.clone()]);
+  for (const f of rig.figures) for (const tree of [...(f.group?.children ?? []), ...f.apart]) drawn.push([tree, tree.scale.clone()]);
   stopSquadPlayers(rig);
   for (const [tree, scale] of drawn) tree.scale.copy(scale);
 }

@@ -84,8 +84,8 @@ export function rescueClipFor(input: RescuePoseInput, available: { has(name: Cli
  * has him on its stretcher (the art spec's choice: one rig, no cross-entity
  * alignment). The same applies to a wounded man riding in a vehicle, which
  * draws nothing for a passenger it hides. Only a `wounded`-role unit is ever
- * hidden here, so no ordinary passenger's frame changes. One exception, the caller's: a man being pulled to the
- * medics' hands (`haul.ts`, GH-3158).
+ * hidden here, so no ordinary passenger's frame changes. One exception, the caller's: a man the
+ * medics are taking hold of (`take-hold.ts`, GH-3158).
  */
 export function woundedHiddenByCarry(isWounded: boolean, carriedBy: number): boolean {
   return isWounded && carriedBy >= 0;

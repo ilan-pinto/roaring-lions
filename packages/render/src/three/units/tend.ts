@@ -14,18 +14,19 @@ export const TEND_ALONG_M = 0.5;
 export const TEND_SIDE_M = 0.75;
 /** He lies at their feet. */
 export const TEND_NEAR_TILES = 0.5;
-/** How fast a man steps to his side, m/s. */
+/** A team walking up to a man this near means to take hold of him, and each goes to his own shoulder on the way. */
+export const WALK_UP_TILES = 2;
+/** How fast a man steps to his side, m/s: one who treats, and one who takes hold while the sim walks on. */
 export const TEND_STEP_M_S = 1.2;
+export const TAKE_STEP_M_S = 3.5;
+/** On his way to take hold a man faces where he goes, and turns to the casualty this near his place, metres. */
+export const TEND_TURN_M = 0.5;
 
 /** A casualty on the ground, metres, and the way his head points (three.js yaw). */
 export interface TendMan {
   readonly x: number;
   readonly z: number;
   readonly yaw: number;
-}
-
-export function tendable(teamX: number, teamY: number, manX: number, manY: number): boolean {
-  return Math.hypot(manX - teamX, manY - teamY) <= TEND_NEAR_TILES;
 }
 
 /** Which side of him (x, z) is on: 1 his right, -1 his left. */

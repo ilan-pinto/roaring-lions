@@ -1373,11 +1373,19 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   importer calls the same step, but its Meshy source is in no checkout, so that path has never been run end to end.
 - **`drag` is authored at the unit's dragging speed**, like `carry` at the carrying speed: neither is a locomotion clip, so the
   renderer does not rate-match them, and a change to `speed_tiles_s` or `drag_speed_mult` needs a re-run (`mesh_rescue.test.ts`).
-- **The pull (`units/haul.ts`) is keyed on his going ABOARD, never on `MED_DRAGGING`.** The sim takes him from up to 2 tiles and
-  the drag can be over a tick later. A man can also fall and be taken in one tick, before any snapshot has seen him: he then
-  starts from his squad's place (`woundParent`). The last man of a squad has no parent and gets no pull in that one case.
+- **The take-hold (`units/take-hold.ts`): the medics are drawn at HIS place, he is not brought to theirs.** The sim takes him
+  aboard from up to 0.35 tile, puts him on the team's position and walks off in the same tick. Drawn like that he jumps a metre.
+  So each medic goes to his own shoulder on the walk up (the sim walks nearer than 2 tiles to nobody else), they kneel there
+  0.4 s while he lies still, and the team is then drawn dragging from where he lay, at up to 1.5 times the drag's pace (the clip
+  plays as fast as the ground goes), until it is where the sim has it: 2 to 4 s, up to 2.2 m behind at worst (his head
+  towards the enemy, so they swing him right round first). The state is keyed on his going ABOARD, never on `MED_DRAGGING`: a
+  short drag is over before they rise. Taken from more than half a tile off (fallen inside a building, or the sim's 5 s cap) he
+  is in their hands at once. A man who falls and is taken in one tick starts from his squad's place (`woundParent`).
+- **He turns from his front to his back in one frame, when they rise.** `stepTakeHold`'s change from `reach` to `pull` is where a
+  roll goes, once the figure for it is approved.
+- **The dragged casualty is not under `med_a`'s figure group** (`FigureRig.apart`): the group carries the medic from his knees
+  to his place in the clip, and took the man with him, 1.3 m sideways.
 - **Two medics treat him from both sides (`units/tend.ts`).** The sim leaves him on the team's own position, so in their marching
   places they knelt on him. Each steps to his own side and turns to him, only when he lies within half a tile of the team (always
   so after a drag); a team treating from further off keeps its places. The 0.5 m / 0.75 m are measured over whole triangles, not
   vertices: at 0.4 m a vertex-only check read clean while a toe was in the Sarim man. A carried man wears no team ring of his own.
-- A hidden bone must be put back before the mixer runs (`CasualtyHide`), for `putBackClean`'s reason: the mixer writes only what changed.
