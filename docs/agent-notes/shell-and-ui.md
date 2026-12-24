@@ -513,6 +513,45 @@ binding.
   (`REST_MAX_MS`), and adds its own part of `REST_SPREAD_MS` so tabs told in the same second do not come back in the same
   second. The rest is in memory only, so a reload asks once and is told again. It is no strike: the write is never filed
   as refused. A barrier op (a Buy, a coupon) is not part of it; it answers `syncing` while the queue holds work, as before.
+- **A mission start is sent again, and the win waits behind it (GH-3131).** The app makes the start's id
+  (`requestMissionStart`'s `newId`) and keeps it. A start that could not be taken just then (no connection, 429, 502/503/504, a
+  200 that does not name the start) is asked again during the mission on the queue's backoff; one refused for the day, or
+  answered 401 or 500, is not, but still goes with the win.
+  While the queue still holds a campaign the start is not asked at all (`ready`): an earlier win there may be what opens this
+  mission, and the server decides the start's `scope` from the campaign it holds when it takes the start.
+  - **The queue's order is load-bearing.** At the win the handle's `settle()` says what the win takes. A win that must wait is
+    queued as three entries in one write: `mission.start` (only when unanswered), the win's `campaign`, then a `victory` with
+    `campaign: null`. So what the player won reaches the server at once and only the pay waits. Never put the start at the head
+    of the queue. A win that reaches the server before its start, or sooner than the mission's least time after it, is settled
+    unpaid for good (the same win sent again gets the stored answer). A win with an answered start and no hold is one entry
+    that carries its campaign, as before.
+  - **The start time is the server's own clock at acceptance, always.** No request carries a time, a duration or a
+    "refused at". A start taken late can only be later than the truth, which makes the least-time check harder, never easier.
+  - **The hold.** `holdMs` on a win is a LENGTH of time, never sent to the server: the mission's least time (`floorMsOf`, from
+    `data/accounts/min_win_seconds.json`) when the start was unanswered at the win, or what was left of it when the start was
+    answered late. The loop sends the win no sooner than `holdMs + HOLD_MARGIN_MS` after it first met the win at the head of
+    the queue, which is never before the start's answer. It is measured on `performance.now()` and kept in memory only, so
+    setting the device's clock changes nothing and a reload or an adopted queue begins it again: it can run long and never
+    short. A mission that ran less than its least time is not held; its win is unpaid either way, as before.
+  - **Who is signed in is read again** (`GET me`) before a late start and before a held win: both go long after the last look,
+    and a request names no member.
+  - **Boot sends what this tab's queue holds** (`bootAccount` kicks the loop after its refresh). Only a write did before, so a
+    queue left by a reload waited for the next one.
+  - **Signing out waits for no hold** (`letGo`): the win goes unpaid, and what is queued behind it is sent. "New campaign"
+    waits the hold out before it clears the server's credit record.
+  - **What the player sees** is only what was there: the debrief line opens on "Counting", says "Saved on this device, will
+    sync" while the win is queued or held, and is corrected to the server's figure. The briefing's "Offline: this mission will
+    not pay Roar coins." is now raised only for a start that will not be sent again (a 4xx other than 401 and 429, or a signed-in
+    device with no client).
+  - **Limits.** A start dropped as bad (400) or wedged (five counted answers) lets its win go, unpaid, as a win with no
+    start always did. A tab running an OLDER build that adopts such a queue drops the start entry it does not know and
+    sends the win early. A tab closed during the hold leaves the win to the next tab that adopts its queue, which happens on
+    that tab's next write once the queue's heartbeat is 60 s old. A write queued behind a held win waits with it.
+    A start is good for 7 days from its answer (`START_MAX_AGE_MS`), so a held win sent later than that is unpaid. The
+    campaign-complete bonus of a held win is read from the campaign the server holds, so it waits for a later win when that
+    campaign was refused. The session is not read again for a win that needed no hold.
+    A sign-out that the server then refuses has already let the held win go, unpaid. "New campaign" waits for a hold only: with
+    the queue in backoff or resting, or after a reload, the server's credit record is not cleared (as before GH-3131).
 - **The sync loop starts unverified** (I1): one `GET me` must name the cache's member before the first refresh or send.
   Another member signed in (a Steam redirect) means no state applied, no op sent, `onForeignMember` called. A store adopts
   its tab's outbox key only when it is that member's (or the old unowned shape).

@@ -1,3 +1,4 @@
+import { emptyAccount } from '@lions/economy';
 import { describe, expect, it } from 'vitest';
 import { bootAccount, bootAccountLazy, FIRST_STATE_MS } from './boot';
 import { readBinding, writeBinding } from './binding';
@@ -45,6 +46,23 @@ describe('bootAccount (§0.11, Task 2.12)', () => {
     await booted.sync?.idle();
     expect(server.count('PUT campaign')).toHaveLength(1);
     booted.sync?.stop();
+  });
+
+  it('what an earlier page left in this tab\'s queue is sent by the boot itself, with no new write (GH-3131)', async () => {
+    const s = claimedNoCache();
+    const server = new FakeServer();
+    const sched = makeScheduler();
+    const campaign = { ledger: { 'campaign.slots_issued': 3 }, brigade: emptyAccount(), tutorialDone: false };
+    const boot = () => bootAccount({ selected: select(s, 'accounts'), reselect: () => select(s, 'accounts'), client: clientFor(server), storage: s, now: sched.now, schedule: sched.schedule });
+    const first = await boot();
+    if (!isAccountStore(first.selected.store)) throw new Error('premise');
+    first.sync?.stop();
+    first.selected.store.sync.setOps([{ kind: 'victory', opId: 'W', missionId: 'beit_sahwan_1_outskirts', stars: 2, start: 'n', campaign }]);
+    const again = await boot(); // the same tab, reloaded
+    for (let i = 0; i < 10; i++) await tick();
+    await again.sync?.idle();
+    expect(server.count('POST victory')).toHaveLength(1);
+    again.sync?.stop();
   });
 
   it('a state that does not arrive in 5 s is unreachable: no store, no loop', async () => {

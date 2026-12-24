@@ -1,7 +1,7 @@
 /** Test-only kit for the sync loop's specs: a manual scheduler, a shared fake lock, and a fake Worker with its client. */
 import { canonicalSlot, emptyAccount, SAVE_VERSION } from '@lions/economy';
 import type { CampaignBody, CampaignView, CreditsView, ServerState, SaveSlot, SlotMetaView, WalletView } from '@lions/economy';
-import type { AccountClient, CallResult, CampaignOp, CreditSettleOp, MeResult, SlotDeleteOp, SlotPutOp, VictoryOp } from './client';
+import type { AccountClient, CallResult, CampaignOp, CreditSettleOp, MeResult, MissionStartOp, SlotDeleteOp, SlotPutOp, VictoryOp } from './client';
 import { confirmedState } from './fixtures';
 import { sha256Hex } from './signed-in';
 
@@ -9,16 +9,19 @@ export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 export function makeScheduler(start = 1_000_000) {
   let clock = start;
+  /** Only runs forward, as `performance.now()` and the browser's timers do: `setNow` (a device clock set by hand) does not move it. */
+  let ran = 0;
   const timers: { at: number; fn: () => void; live: boolean }[] = [];
   const delays: number[] = [];
   return {
     now: () => clock,
+    mono: () => ran,
     setNow(n: number): void {
       clock = n;
     },
     schedule(ms: number, fn: () => void): () => void {
       delays.push(ms);
-      const t = { at: clock + ms, fn, live: true };
+      const t = { at: ran + ms, fn, live: true };
       timers.push(t);
       return () => {
         t.live = false;
@@ -29,8 +32,9 @@ export function makeScheduler(start = 1_000_000) {
     pending: () => timers.filter((t) => t.live).length,
     async advance(ms: number): Promise<void> {
       clock += ms;
+      ran += ms;
       for (;;) {
-        const due = timers.filter((t) => t.live && t.at <= clock).sort((a, b) => a.at - b.at)[0];
+        const due = timers.filter((t) => t.live && t.at <= ran).sort((a, b) => a.at - b.at)[0];
         if (due === undefined) break;
         due.live = false;
         due.fn();
@@ -83,6 +87,15 @@ export class FakeServer {
   failWith = new Map<string, number>();
   /** The body a `failWith` answer carries for the opId; default `{ error: 'busy' }` for a 409, else `{ error: 'boom' }`. */
   failBody = new Map<string, unknown>();
+  /**
+   * GH-3131: the Worker's two rules for a win's pay, switched on by giving the server a clock (`now`). A start is stored once,
+   * with the server's clock at that moment; a win is paid (10 coins) only when its start is stored, was not used, and the clock
+   * has moved `floorMs` since. Any other win is answered and settled with nothing, for good. With no clock every win pays, as
+   * the older specs expect.
+   */
+  now: (() => number) | null = null;
+  floorMs = 0;
+  starts = new Map<string, { missionId: string; at: number; used: boolean }>();
   /** The member's day is spent: every write the server has not answered before answers 429 with this `retry-after`, in seconds. */
   dayFull: number | null = null;
   corruptDigest = false;
@@ -169,16 +182,27 @@ export class FakeServer {
       return ok({ campaign: this.view() as CampaignView });
     });
   }
+  async missionStart(op: MissionStartOp) {
+    return this.run({ name: 'POST mission/start', opId: op.opId, campaign: null }, () => {
+      const at = this.now?.() ?? ++this.clock;
+      this.starts.set(op.opId, { missionId: op.missionId, at, used: false });
+      return ok({ start: op.opId, missionId: op.missionId, at });
+    });
+  }
   async victory(op: VictoryOp, base: number) {
     return this.run({ name: 'POST victory', opId: op.opId, base, campaign: op.campaign }, () => {
-      this.wallet = { ...this.wallet, free: this.wallet.free + 10, revision: this.wallet.revision + 1 };
+      const started = op.start === null ? undefined : this.starts.get(op.start);
+      const paid = this.now === null || (started !== undefined && !started.used && started.missionId === op.missionId && this.now() - started.at >= this.floorMs);
+      if (paid && started !== undefined) started.used = true;
+      const coins = paid ? 10 : 0;
+      this.wallet = { ...this.wallet, free: this.wallet.free + coins, revision: this.wallet.revision + 1 };
       let conflict: { slot: SlotMetaView } | { held: true } | undefined;
       if (op.campaign !== null) {
         const rev = this.campaign?.revision ?? 0;
         if (base !== rev) conflict = this.conflictFor(op.campaign);
         else this.campaign = { ...clone(op.campaign), revision: rev + 1, digest: `d${rev + 1}` };
       }
-      return ok({ coins: 10, awards: [], wallet: clone(this.wallet), campaign: this.view(), ...(conflict ? { conflict } : {}) });
+      return ok({ coins, awards: [], wallet: clone(this.wallet), campaign: this.view(), ...(conflict ? { conflict } : {}) });
     });
   }
   async putSlot(op: SlotPutOp) {
@@ -241,7 +265,7 @@ export function clientFor(server: FakeServer, o: { me?: () => MeResult; gone?: '
     gone: () => Promise.resolve(o.gone ?? 'unknown'),
     state: () => server.state(),
     slot: (id) => server.slot(id),
-    missionStart: never,
+    missionStart: (missionId, opId) => server.missionStart({ kind: 'mission.start', opId: opId ?? `start-${server.starts.size + 1}`, missionId }),
     victory: (op, base) => server.victory(op, base),
     putCampaign: (op, base) => server.putCampaign(op, base),
     spend: async (ask) => {

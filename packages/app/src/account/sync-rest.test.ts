@@ -141,6 +141,14 @@ describe('the queue rests after a write is refused for the day', () => {
     expect(r.store.outboxSize()).toBe(0);
   });
 
+  it('a loop that was never refused is not resting, whatever its clock reads: before 1970 included', async () => {
+    const r = rig({ sched: makeScheduler(-5_000_000) });
+    r.store.sync.setOps([camp('X', 1)]);
+    await r.sync.flush();
+    expect(writes(r)).toBe(1);
+    expect(r.store.outboxSize()).toBe(0);
+  });
+
   it('a clock set forward ends the rest at the next look', async () => {
     const r = rig();
     r.server.dayFull = 6 * 3600;

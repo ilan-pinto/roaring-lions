@@ -300,3 +300,17 @@ describe('a refused write says when to come back, when the server did', () => {
     for (const junk of ['', 'soon', '-5', '1.5', '1e3', 'Wed, 21 Oct 2026 07:28:00 GMT', '1234567890']) expect([junk, await read(junk)]).toEqual([junk, [false, 429, undefined]]);
   });
 });
+
+describe('mission/start under an id the caller keeps (GH-3131)', () => {
+  it('sends the id it is given, the same one each time, and makes one only when given none', async () => {
+    const { spy, client } = make('?accounts');
+    await client.missionStart('m1', 'kept');
+    await client.missionStart('m1', 'kept');
+    await client.missionStart('m1');
+    expect(spy.mock.calls.map((c) => JSON.parse(String(c[1]?.body)) as unknown)).toEqual([
+      { op_id: 'kept', missionId: 'm1' },
+      { op_id: 'kept', missionId: 'm1' },
+      { op_id: 'op1', missionId: 'm1' },
+    ]);
+  });
+});

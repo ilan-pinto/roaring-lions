@@ -44,7 +44,7 @@ import { clearBinding, clearDeviceId, readBinding, writeBinding } from './bindin
 import { ACCOUNT_CACHE_KEY, writeCache } from './cache';
 import { isDayLimit, type AccountClient, type AccountError, type CallResult, type CampaignOp, type CouponAnswer, type CreditSettleOp, type ResetFreeAnswer, type SlotPutOp, type VictoryAnswer, type VictoryOp } from './client';
 import { addHeld, dropHeld, readHeld, removeHeld, type HeldItem } from './local-held';
-import { carriesCampaign, clearTab, heartbeatKey, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
+import { carriesCampaign, clearTab, heartbeatKey, holdOf, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
 import { resolveSignedIn, sha256Hex } from './signed-in';
 
 /** Campaign and slot ops wait this long to coalesce; a victory goes at once. */
@@ -61,6 +61,15 @@ export const REST_MAX_MS = 86_400_000;
 export const REST_LOOK_MS = 300_000;
 /** Each loop adds its own part of this to a rest, so that the tabs told "tomorrow" do not all come back in the same second. */
 export const REST_SPREAD_MS = 300_000;
+/**
+ * GH-3131, the hold. A win whose start the server took late carries `holdMs`, and is sent no sooner than that long, plus
+ * this margin, after its start was answered. The server pays a win only when its own clock has moved a mission's least time
+ * since it took the start, and a win that arrives sooner is settled unpaid for good: the same win sent again gets the stored
+ * answer. So the hold may run long and never short. Its beginning is kept in memory only: a reload begins it again.
+ */
+export const HOLD_MARGIN_MS = 2000;
+/** The longest hold. Every mission's least time fits under it (`sync-start.test.ts` reads the table). */
+export const HOLD_MAX_MS = 300_000;
 /** Consecutive counted answers (R16: 500, 403, `busy`, an unknown 409, other 4xx, a malformed 200) to one op before it is filed as `refused` and dropped. */
 export const WEDGE_AFTER = 5;
 export const SIGN_OUT_LIMIT_MS = 5000;
@@ -87,6 +96,8 @@ export interface SyncOptions {
   storage: StorageLike | null;
   locks?: LockManager;
   now: () => number;
+  /** GH-3131: a clock that only runs forward, in ms, for the hold: setting the device's clock cannot shorten it. Defaults to `performance.now()`. */
+  mono?: () => number;
   /** Run `fn` after `ms`; the returned function cancels it. */
   schedule: (ms: number, fn: () => void) => () => void;
   /** A signed-in member other than the cache's: keep-or-remove is offered, no op is sent (A1-21). */
@@ -135,6 +146,8 @@ export interface SyncHandle {
   stop(): void;
   /** Undo a `stop()` that was followed by a failed sign-out: the loop verifies again and goes on with what is still queued. Not after a deleted account. */
   resume(): void;
+  /** GH-3131: from now on no win is held. Signing out calls it: the queue is about to go, and what is behind a held win must not go with it. */
+  letGo(): void;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -171,6 +184,7 @@ export function heldFromOp(op: OutboxOp, publicId: string, at: number): HeldItem
       return { id: op.opId, kind: 'slot', reason: 'refused', text: JSON.stringify(op), at, publicId };
     case 'slot.delete':
     case 'credits.settle':
+    case 'mission.start':
       return null;
   }
 }
@@ -194,11 +208,20 @@ export function startSync(o: SyncOptions): SyncHandle {
   let cancelDebounce: (() => void) | null = null;
   let cancelBeat: (() => void) | null = null;
   const failures = new Map<string, number>();
-  /** When the day's rest ends, on this device's clock (0: none). In memory only: a reload asks once and is told again. */
-  let restUntil = 0;
+  /** GH-3131: when each held win's hold began, by the win's id: the first time this loop met it at the head of the queue. */
+  const holdFrom = new Map<string, number>();
+  let holdFor = 0;
+  /** The last drain stopped at a held win (`holdFor` is what was left). */
+  let holding = false;
+  /** Cleared by `letGo`: a signing-out device waits for no hold. */
+  let holds = true;
+  const mono = o.mono ?? ((): number => performance.now());
+  /** When the day's rest ends, on this device's clock (null: none). In memory only: a reload asks once and is told again. */
+  let restUntil: number | null = null;
   const restSpread = Math.floor(Math.min(1, Math.max(0, o.spread?.() ?? Math.random())) * REST_SPREAD_MS);
-  /** What is left of the rest. A clock set back cannot stretch it: an end further off than any rest could be is no rest. */
+  /** What is left of the rest. A clock set far back ends it: an end further off than any rest could be is no rest. */
   const restLeft = (): number => {
+    if (restUntil === null) return 0;
     const left = restUntil - o.now();
     return left > 0 && left <= REST_MAX_MS + REST_SPREAD_MS ? left : 0;
   };
@@ -240,6 +263,8 @@ export function startSync(o: SyncOptions): SyncHandle {
   };
   const sendBase = (): number => api.base() ?? currentRevision();
   const removeOp = (opId: string): void => {
+    const gone = api.ops().find((x) => x.opId === opId);
+    if (gone?.kind === 'victory') holdFrom.delete(gone.opId);
     api.setOps(api.ops().filter((x) => x.opId !== opId));
     settleBase();
   };
@@ -412,7 +437,7 @@ export function startSync(o: SyncOptions): SyncHandle {
   }
 
   // ---- one op ----------------------------------------------------------------------------------------------------
-  type Next = 'next' | 'wait' | 'halt';
+  type Next = 'next' | 'wait' | 'halt' | 'hold';
 
   /**
    * The 409 stale, or a victory's `conflict`: keep the device's campaign FIRST, then take the server's. The queue is
@@ -482,6 +507,8 @@ export function startSync(o: SyncOptions): SyncHandle {
         return false;
       case 'credits.settle':
         return !isRecord(body) || !('credits' in body);
+      case 'mission.start':
+        return !isRecord(body) || body.start !== op.opId;
     }
   };
 
@@ -554,7 +581,28 @@ export function startSync(o: SyncOptions): SyncHandle {
         else changed();
         return 'next';
       }
+      case 'mission.start':
+        // The server has the start, as of its own clock at some moment up to now. The win behind it is at the head next,
+        // and its hold begins there (`holdLeft`).
+        removeOp(op.opId);
+        return 'next';
     }
+  }
+
+  /**
+   * GH-3131: how long the win `op`, at the head of the queue, must still wait, in ms. The hold runs from the first time this
+   * loop met the win there. The queue is sent head first and the win's start is queued ahead of it, so that moment is never
+   * before the start's answer; after a reload, in an adopted queue, or behind a start answered during the mission, it is
+   * later than the answer, which only lengthens the wait. It is measured on `mono`, never on the device's clock, which can
+   * be set forward.
+   */
+  function holdLeft(op: OutboxOp): number {
+    const hold = holdOf(op, HOLD_MAX_MS);
+    if (hold === 0 || !holds) return 0;
+    const now = mono();
+    const from = holdFrom.get(op.opId) ?? now;
+    holdFrom.set(op.opId, from);
+    return Math.max(0, from + hold + HOLD_MARGIN_MS - now);
   }
 
   function failOp(op: OutboxOp, counted: boolean): Next {
@@ -616,6 +664,14 @@ export function startSync(o: SyncOptions): SyncHandle {
   }
 
   async function sendOne(op: OutboxOp): Promise<Next> {
+    holdFor = holdLeft(op);
+    if (holdFor > 0) return 'hold'; // not marked sent: nothing has gone
+    // A late start and a win that waited go out long after the last look at who is signed in, and a request names no member:
+    // sent under another member's session they would be that member's. So the session is read again first.
+    if (op.kind === 'mission.start' || holdOf(op, HOLD_MAX_MS) > 0) {
+      mode = 'unverified'; // no answer leaves it so, and the retry timer asks again
+      if (!(await recheck())) return (mode as SyncMode) === 'unverified' ? 'wait' : 'halt';
+    }
     api.markSent(op.opId);
     settleBase();
     const base = sendBase(); // at SEND time, from this queue's own acks (R12)
@@ -635,6 +691,9 @@ export function startSync(o: SyncOptions): SyncHandle {
         break;
       case 'credits.settle':
         r = await client.creditSettle(op as CreditSettleOp);
+        break;
+      case 'mission.start':
+        r = await client.missionStart(op.missionId, op.opId);
         break;
     }
     if (stopped) return 'halt'; // a result that lands after sign-out or stop touches nothing
@@ -705,6 +764,7 @@ export function startSync(o: SyncOptions): SyncHandle {
   }
 
   async function drain(): Promise<void> {
+    holding = false; // before any return: whoever waits a hold out must not wait on one that is over
     if (stopped || mode === 'deleted') return;
     if (mode !== 'active' && !(await recheck())) {
       retryIfUnverified();
@@ -735,6 +795,14 @@ export function startSync(o: SyncOptions): SyncHandle {
       }
       if (out === 'next') continue;
       if (out === 'wait') scheduleRetry();
+      // A held win: one timer for what is left of the hold, and `kick` stays out while it is set, as in a backoff.
+      if (out === 'hold' && cancelRetry === null && !stopped) {
+        holding = true;
+        cancelRetry = o.schedule(holdFor, () => {
+          cancelRetry = null;
+          void flush();
+        });
+      }
       break;
     }
   }
@@ -830,6 +898,11 @@ export function startSync(o: SyncOptions): SyncHandle {
       await flush().catch(() => undefined);
       out = await viaBarrier(() => client.creditNewCampaign());
       if (out.kind !== 'syncing') break;
+      // GH-3131: a held win keeps the queue for a known, short time: wait it out, or the record would never be cleared.
+      if (holding) {
+        await new Promise<void>((done) => void o.schedule(holdFor, done));
+        lap--;
+      }
     }
     if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
     return out;
@@ -869,7 +942,11 @@ export function startSync(o: SyncOptions): SyncHandle {
       for (const c of [cancelRetry, cancelDebounce, cancelBeat]) c?.();
       cancelRetry = cancelDebounce = cancelBeat = null;
     },
+    letGo() {
+      holds = false;
+    },
     resume() {
+      holds = true;
       if (!stopped || mode === 'deleted') return;
       stopped = false;
       mode = 'unverified';
@@ -903,7 +980,7 @@ export function wipeMember(o: { store: AccountLedgerStore; storage: StorageLike 
 }
 
 export interface SignOutOptions {
-  sync: Pick<SyncHandle, 'flush' | 'stop'> & Partial<Pick<SyncHandle, 'resume'>>;
+  sync: Pick<SyncHandle, 'flush' | 'stop'> & Partial<Pick<SyncHandle, 'resume' | 'letGo'>>;
   store: AccountLedgerStore;
   client: AccountClient;
   /** The logout to send: "Sign out everywhere" passes `client.logoutAll`; the default is `client.logout`. A failure rejects, and nothing is cleared. */
@@ -924,6 +1001,7 @@ export async function signOut(o: SignOutOptions): Promise<void> {
   const limit = new Promise<void>((resolve) => {
     cancel = o.schedule(o.limitMs ?? SIGN_OUT_LIMIT_MS, resolve);
   });
+  o.sync.letGo?.();
   await Promise.race([o.sync.flush().catch(() => undefined), limit]);
   (cancel as (() => void) | null)?.();
   o.sync.stop();

@@ -70,7 +70,7 @@ async function revisions(db: D1Like, memberId: string): Promise<string> {
 }
 
 /** A write's answer as a response: `sessionJson`, plus `retry-after` when a day's count refused it. Every route that calls
- *  `budgetedOp` answers through this, so none can drop the header (`op-retry-after.test.ts` reads the sources). */
+ *  `budgetedOp` answers through this, so none can drop the header (`budget.test.ts` calls every write route over budget). */
 export function opJson(out: OpAnswer, setCookie: string | null): Response {
   const res = sessionJson(out.status, out.body, setCookie);
   if (out.retryAfter !== undefined) res.headers.set('retry-after', String(out.retryAfter));
