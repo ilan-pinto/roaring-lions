@@ -242,6 +242,7 @@ import {
   DRAG_KNEEL_TICKS,
   DRAG_MAX_TICKS,
   DRAG_WALK_UP_TICKS,
+  MEDIC_TAKEOVER_TILES,
   TEND_QUIET_TICKS,
   TEND_PICK_EVERY,
   TEND_STAND_SQ,
@@ -2302,6 +2303,8 @@ export class Sim {
   private readonly medTarget: Int32Array;
   /** Ticks of treatment a medic has left on `medTarget`. */
   private readonly medTimer: Int32Array;
+  /** GH-3158: 1 while `medTarget` is a job the player ordered (`rescue`): a nearer medic never takes it over. */
+  private readonly medOrdered: Uint8Array;
   /** Movement multiplier, Q16.16, ONE unless the unit drags or carries a wounded. */
   private readonly speedMul: Int32Array;
   /** The aid structure treating an ADMITTED man, -1 otherwise. */
@@ -3127,6 +3130,7 @@ export class Sim {
     this.medState = new Uint8Array(n);
     this.medTarget = new Int32Array(n).fill(-1);
     this.medTimer = new Int32Array(n);
+    this.medOrdered = new Uint8Array(n);
     this.speedMul = new Int32Array(n).fill(ONE);
     this.admittedAt = new Int32Array(n).fill(-1);
     this.curStructure = new Int32Array(n).fill(-1);
@@ -5282,6 +5286,7 @@ export class Sim {
     this.medState[id] = MED_IDLE;
     this.medTarget[id] = -1;
     this.medTimer[id] = 0;
+    this.medOrdered[id] = 0;
     this.speedMul[id] = ONE;
     this.admittedAt[id] = -1;
     // GH-707 Task 5 (c): a `wounded`-role body is DOWN from the moment it exists, whoever
@@ -11545,8 +11550,10 @@ export class Sim {
             this.medTimer[m] = 0;
             st = MED_TENDING;
           } else {
+            this.releaseClaim(w, m);
             this.medTarget[m] = w;
             this.medTimer[m] = 0;
+            this.medOrdered[m] = 0;
             st = MED_TO_WOUNDED;
           }
         }
@@ -11598,6 +11605,8 @@ export class Sim {
     this.medState[id] = MED_TO_WOUNDED;
     this.medTarget[id] = w;
     this.medTimer[id] = 0;
+    // `keepQueue` is a formation's casualty call: the sim's own choice, so it may be taken over like any pick.
+    this.medOrdered[id] = keepQueue ? 0 : 1;
   }
 
   /** GH-707 Task 5: may `w` be treated or picked up now -- alive, DOWN or STABILISED, not
@@ -11667,14 +11676,33 @@ export class Sim {
     return best;
   }
 
-  /** GH-707 Task 5: is wounded `w` some living medic's job other than `m`'s? */
+  /** GH-707 Task 5: is wounded `w` some living medic's job that `m` may not have? GH-3158: `m` may have it when every
+   *  holder is still on his way there of his own accord and `m` is nearer than he is by MEDIC_TAKEOVER_TILES. A medic who
+   *  is treating him, and one the player sent, keep him. */
   private claimedByOther(w: number, m: number): boolean {
+    let mine = -1;
     for (let o = 0; o < this.count; o++) {
       if (o === m || this.alive[o] === 0 || this.medTarget[o] !== w) continue;
       const st = this.medState[o];
-      if (st === MED_TO_WOUNDED || st === MED_TREATING) return true;
+      if (st === MED_TREATING) return true;
+      if (st !== MED_TO_WOUNDED) continue;
+      if (this.medOrdered[o] === 1) return true;
+      if (mine < 0) mine = fx.add(this.tilesBetween(m, w), MEDIC_TAKEOVER_TILES);
+      if (mine >= this.tilesBetween(o, w)) return true;
     }
     return false;
+  }
+
+  /** The straight-line distance from `a` to `b`, in tiles (Q16.16). Only for two units a medic's reach apart. */
+  private tilesBetween(a: number, b: number): Fx {
+    return fx.sqrt(distSqFx(fx.sub(this.posX[b], this.posX[a]), fx.sub(this.posY[b], this.posY[a])));
+  }
+
+  /** GH-3158: `m` has taken wounded `w` (`claimedByOther` let him): whoever was still walking to him stops. */
+  private releaseClaim(w: number, m: number): void {
+    for (let o = 0; o < this.count; o++) {
+      if (o !== m && this.alive[o] === 1 && this.medTarget[o] === w && this.medState[o] === MED_TO_WOUNDED) this.medicIdle(o);
+    }
   }
 
   /** GH-707 Task 5: one tick of medic `m` going to, then treating, his `medTarget`. */
@@ -16310,6 +16338,8 @@ export class Sim {
       h = hashArray(h, this.medState);
       h = hashArray(h, this.medTarget);
       h = hashArray(h, this.medTimer);
+      // GH-3158: folded only where set, so a world with no `rescue` order reads as before.
+      for (let i = 0; i < this.count; i++) if (this.medOrdered[i] !== 0) h = hashWord(h, i);
       h = hashArray(h, this.speedMul);
       h = hashArray(h, this.admittedAt);
       h = hashArray(h, this.woundedAlive);
