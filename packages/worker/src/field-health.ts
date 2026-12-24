@@ -6,11 +6,12 @@
  *  - frame-time percentiles by GPU family: the median of the samples' own p50 / p95 / p99, grouped by the family the client sent;
  *  - the median time to first frame.
  *
- * Reads `events_all` through the same filter every other panel uses (`StatsFilter`: the window, the tester, dev traffic out). It stores
+ * Reads the newest stored events (`recent-events.ts`) through the same filter every other panel uses (`StatsFilter`: the window, the tester, dev traffic out). It stores
  * nothing and joins nothing: an event carries no IP, email or user agent to begin with.
  */
 import type { D1Like } from './d1';
 import type { StatsFilter } from './stats';
+import { recentEvents } from './recent-events';
 
 const median = (xs: number[]): number | null => {
   if (xs.length === 0) return null;
@@ -38,7 +39,7 @@ export const HEALTH_ROW_CAP = 20_000;
 /** Newest first: by the event's own `t`, the time the window filters on, so an old event that arrives late (an offline
  *  client) stays old; but never later than its receipt, because ingest stores the client's `t` as sent, and a clock set
  *  years ahead must not fill the cap for every window. Rows tied on that key at the cap's edge are kept in an order
- *  SQLite chooses: the view has no unique column to break the tie. That order is unspecified behaviour, observed on
+ *  SQLite chooses. That order is unspecified behaviour, observed on
  *  SQLite 3.54.x (node:sqlite and the sqlite3 CLI), not checked on D1's own version. */
 const NEWEST_FIRST = 'ORDER BY MIN(t, received_at) DESC';
 
@@ -62,7 +63,7 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
     .prepare(
       `SELECT COUNT(DISTINCT session) AS sessions,
               COUNT(DISTINCT CASE WHEN type = 'client_error' THEN session END) AS crashed
-       FROM events_all WHERE ${w.sql}`
+       FROM ${recentEvents()} WHERE ${w.sql}`
     )
     .bind(...w.args)
     .first<{ sessions: number; crashed: number }>();
@@ -71,14 +72,13 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
 
   // `o` numbers the rows in the order the scan meets them, the order this fold met them in before the read took the newest
   // first: a crash shows the name and message of the first of its rows met, as it did (the hash is of the stack alone, so
-  // one hash can carry several messages). Neither order is specified by SQLite: that ROW_NUMBER() OVER () follows the
-  // plain read's scan order (the legacy table first, then the batches by id) is unspecified behaviour, observed on SQLite
-  // 3.54.x, not checked on D1's own version; field-health-newest.test.ts pins it here.
+  // one hash can carry several messages). That order is storage order, named here (`src`, `seq`, `pos`: the legacy table
+  // first, then the batches by id); field-health-newest.test.ts pins it.
   const errRows = await db
     .prepare(
       `SELECT session, payload, o FROM (
-         SELECT session, payload, t, received_at, ROW_NUMBER() OVER () AS o
-         FROM events_all WHERE ${w.sql} AND type = 'client_error'
+         SELECT session, payload, t, received_at, ROW_NUMBER() OVER (ORDER BY src, seq, pos) AS o
+         FROM ${recentEvents()} WHERE ${w.sql} AND type = 'client_error'
        ) ${NEWEST_FIRST} LIMIT ?`
     )
     .bind(...w.args, cap)
@@ -101,7 +101,7 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
     .map((a) => ({ hash: a.hash, name: a.name, message: a.message, count: a.count, sessions: a.sessions.size }));
 
   const perfRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'perf_sample' ${NEWEST_FIRST} LIMIT ?`)
+    .prepare(`SELECT session, payload FROM ${recentEvents()} WHERE ${w.sql} AND type = 'perf_sample' ${NEWEST_FIRST} LIMIT ?`)
     .bind(...w.args, cap)
     .all<PayloadRow>();
   const fam = new Map<string, { p50: number[]; p95: number[]; p99: number[]; units: number[]; sessions: Set<string> }>();
@@ -134,7 +134,7 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
     .sort((a, b) => b.samples - a.samples || a.family.localeCompare(b.family));
 
   const bootRows = await db
-    .prepare(`SELECT session, payload FROM events_all WHERE ${w.sql} AND type = 'boot' ${NEWEST_FIRST} LIMIT ?`)
+    .prepare(`SELECT session, payload FROM ${recentEvents()} WHERE ${w.sql} AND type = 'boot' ${NEWEST_FIRST} LIMIT ?`)
     .bind(...w.args, cap)
     .all<PayloadRow>();
   const ttff: number[] = [];
