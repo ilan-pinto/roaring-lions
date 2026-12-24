@@ -30,27 +30,25 @@ export const SLAB_BUCKET_TILES = 0.04;
  * `index` the triangle list (null: sequential triples), `baseY` the ground the building stands on (heights returned above it).
  */
 export function lowestSlabBottom(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number): number {
-  const { heights } = slabHeights(positions, index, baseY);
+  const heights = slabHeights(positions, index, baseY);
   return heights.length > 0 ? heights[0] : Infinity;
 }
 
-/** Every slab height (bucketed, ascending, tiles above `baseY`) in a mesh set, and the highest vertex. */
-function slabHeights(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number): { heights: number[]; top: number } {
+/** Every slab height (bucketed, ascending, tiles above `baseY`) in a mesh set. */
+function slabHeights(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number): number[] {
   const n = index === null ? Math.floor(positions.length / 9) : Math.floor(index.length / 3);
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
-  let top = -Infinity;
   for (let i = 0; i < positions.length; i += 3) {
     minX = Math.min(minX, positions[i]);
     maxX = Math.max(maxX, positions[i]);
     minZ = Math.min(minZ, positions[i + 2]);
     maxZ = Math.max(maxZ, positions[i + 2]);
-    top = Math.max(top, positions[i + 1] - baseY);
   }
   const footprint = (maxX - minX) * (maxZ - minZ);
-  if (!(footprint > 0)) return { heights: [], top };
+  if (!(footprint > 0)) return [];
   const area = new Map<number, number>();
   for (let t = 0; t < n; t++) {
     const a = (index === null ? 3 * t : index[3 * t]) * 3;
@@ -75,7 +73,7 @@ function slabHeights(positions: ArrayLike<number>, index: ArrayLike<number> | nu
   const heights: number[] = [];
   for (const [key, a] of area) if (a >= SLAB_MIN_AREA_SHARE * footprint) heights.push(key * SLAB_BUCKET_TILES);
   heights.sort((x, y) => x - y);
-  return { heights, top };
+  return heights;
 }
 
 /** The garrison floor cap (`ThreeRenderer.syncGarrisonFloors`): inset from the drawn footprint per side, and its thickness, tiles.
@@ -96,22 +94,25 @@ export const SLAB_CLUSTER_GAP_TILES = 0.2;
  * height (tiles over `baseY`) of the upper face of the (floors-1)th interior slab when the mesh models that many; a mesh that
  * models fewer (the apartment ships only its roof deck) falls back to `(floors-1)/floors` of the lowest roof-ish surface.
  * `modelled` is false on that fallback: the mesh has no slab at `floor`, so the renderer draws a floor cap there.
+ * `open` (GH-1868) is a mesh with no slab at all on a type of two storeys or more (the field camp: walls, a tent and a mast round a yard):
+ * it has no upper floor to stand on, so its floor is the ground, it needs no cap, and there is no roof for a cut to take off.
  * `ceiling` is the next slab's underside above that floor (`Infinity`: none), so the rim can stay under it. One floor: `{0, lowest slab}`.
  *
  * `floorShare` (GH-1704, the structure's `garrison_floor_share`, presentation only) replaces `(floors-1)/floors` on the fallback ONLY: the top floor
- * stands that share of the way up the roof deck (or the highest vertex). It exists for the mesh whose deck is too low for an even split to leave a
+ * stands that share of the way up the roof deck. It exists for the mesh whose deck is too low for an even split to leave a
  * figure's head under it (the hall). A mesh that models the floor ignores it: the drawn slab is the truth. It is a share, not a height, so a plot's
  * vertical fit moves floor and deck together.
  */
-export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number, floorShare?: number): { floor: number; ceiling: number; modelled: boolean } {
-  const { heights, top } = slabHeights(positions, index, baseY);
+export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<number> | null, baseY: number, floors: number, floorShare?: number): { floor: number; ceiling: number; modelled: boolean; open: boolean } {
+  const heights = slabHeights(positions, index, baseY);
   const slabs: { bottom: number; top: number }[] = [];
   for (const h of heights) {
     const last = slabs[slabs.length - 1];
     if (last !== undefined && h - last.top <= SLAB_CLUSTER_GAP_TILES) last.top = h;
     else slabs.push({ bottom: h, top: h });
   }
-  if (floors <= 1) return { floor: 0, ceiling: slabs.length > 0 ? slabs[0].bottom : Infinity, modelled: true };
+  if (floors <= 1) return { floor: 0, ceiling: slabs.length > 0 ? slabs[0].bottom : Infinity, modelled: true, open: false };
+  if (slabs.length === 0) return { floor: 0, ceiling: Infinity, modelled: true, open: true };
   // The highest slab is the roof deck, never an interior floor (an apartment's lone deck is its roof).
   const interior = slabs.slice(0, -1);
   let floor: number;
@@ -119,12 +120,11 @@ export function topFloorLevel(positions: ArrayLike<number>, index: ArrayLike<num
   if (modelled) {
     floor = interior[floors - 2].top;
   } else {
-    const roof = slabs.length > 0 ? slabs[slabs.length - 1].bottom : top;
     const share = floorShare !== undefined && floorShare > 0 && floorShare < 1 ? floorShare : (floors - 1) / floors;
-    floor = share * (Number.isFinite(roof) && roof > 0 ? roof : top);
+    floor = share * slabs[slabs.length - 1].bottom;
   }
   const above = slabs.find((s) => s.bottom > floor + SLAB_CLUSTER_GAP_TILES);
-  return { floor, ceiling: above !== undefined ? above.bottom : Infinity, modelled };
+  return { floor, ceiling: above !== undefined ? above.bottom : Infinity, modelled, open: false };
 }
 
 /** The wall a cut keeps for a type whose lowest slab is `slabBottom` (`Infinity`: none): never over

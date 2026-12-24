@@ -1,0 +1,1 @@
+{ "units": [], "rules": [], "fixes": ["Selecting a squad inside the Field Camp no longer lifts it onto a platform or hides the tent. The squad stays in the yard."] }

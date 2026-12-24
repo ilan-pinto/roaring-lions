@@ -3071,7 +3071,7 @@ export class ThreeRenderer implements Renderer {
   /** GH-1225 rim: the wall a cut keeps, per STRUCTURE (its plot's fit scales the clone and its slab), measured once (`keptWallOf`). */
   private readonly keptWallByStructure = new Map<number, { root: THREE.Object3D; kept: number }>();
   /** The top occupied floor of a multi-floor garrisoned building: its floor height and the wall a cut keeps above it (`topFloorOf`). */
-  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number; modelled: boolean }>();
+  private readonly topFloorByStructure = new Map<number, { root: THREE.Object3D; floor: number; kept: number; modelled: boolean; open: boolean }>();
   /** Garrison floor caps: a slab under the troops of a cut building whose mesh models no floor at the top-floor height. Scene children, never clone children (the cut skin would re-skin them). */
   private readonly garrisonFloors = new Map<number, THREE.Mesh>();
   private readonly garrisonFloorGroup = new THREE.Group();
@@ -13479,7 +13479,8 @@ export class ThreeRenderer implements Renderer {
       if (st.alive[s] === 1) {
         for (const v of vols) {
           if (footprintDistance(st.minX[s], st.minY[s], st.maxX[s], st.maxY[s], v.cx, v.cz) < v.r + v.w) {
-            reached = true;
+            // GH-1868: an open building (the camp) has no roof to take off, so its tent and mast stand whatever is selected.
+            reached = !this.topFloorOf(s, root).open;
             this.cutNeedsFrame.add(s);
             break;
           }
@@ -13575,6 +13576,7 @@ export class ThreeRenderer implements Renderer {
       const cx = (ss.minX[b.s] + ss.maxX[b.s] + 1) / 2;
       const cz = (ss.minY[b.s] + ss.maxY[b.s] + 1) / 2;
       const top = this.topFloorOf(b.s, root);
+      if (top.open) continue;
       const yCut = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, cx, cz) + top.floor + top.kept;
       const yTop = this.roofYOf(b.s, root);
       if (yTop <= yCut) continue;
@@ -13738,19 +13740,25 @@ export class ThreeRenderer implements Renderer {
    * `eyeLift`): `floor` is its height over the clone's ground and `kept` the wall a cut keeps above it. One floor: floor 0 and
    * the unchanged `keptWallOf`. Memoised per clone, like the rim.
    */
-  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean } {
+  private topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean; open: boolean } {
     const type = this.sim.structureTypes[this.sim.structures.typeIdx[s]];
     const floors = type.floors;
-    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root), modelled: true };
+    if (floors <= 1) return { floor: 0, kept: this.keptWallOf(s, root), modelled: true, open: false };
     const known = this.topFloorByStructure.get(s);
     if (known !== undefined && known.root === root) return known;
     const { chunks, tri } = this.worldGeometryOf(root);
     const shares = this.opts.garrisonFloorShares;
     const share = shares !== undefined && Object.hasOwn(shares, type.id) ? shares[type.id] : undefined;
     const lv = topFloorLevel(chunks, tri, root.position.y, floors, share);
-    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled };
+    const e = { root, floor: lv.floor, kept: keptWallAbove(lv.floor, lv.ceiling), modelled: lv.modelled, open: lv.open };
     this.topFloorByStructure.set(s, e);
     return e;
+  }
+
+  /** GH-1868: whether building `s` stands as a mesh with no deck over its yard (`topFloorLevel`'s `open`): the field camp. */
+  private isOpenBuilding(s: number): boolean {
+    const root = this.buildingMeshIdleEntities.get(s);
+    return root !== undefined && this.topFloorOf(s, root).open;
   }
 
   /** Building `s`'s drawn roof, world Y: its clone's bounds, read once (a standing building never moves). */
@@ -16667,7 +16675,8 @@ export class ThreeRenderer implements Renderer {
       // this method's own top comment, never gets one built at all.
       let groundY = groundWorldY(elevation, width, height, ix, iy);
       const inside = st.garrisonedIn[i];
-      if (inside >= 0) {
+      // GH-1868: in an open building (the camp) the men stand in the yard, so their marks stand over the ground.
+      if (inside >= 0 && !this.isOpenBuilding(inside)) {
         const sType = this.sim.structureTypes[this.sim.structures.typeIdx[inside]];
         // The type's own roof height: the per-sheet `roofTopPx` that could
         // override it went with the structure sprites (WP-A3.3), and was
@@ -16799,7 +16808,8 @@ export class ThreeRenderer implements Renderer {
       // unit standing on it. The old flat billboard ellipse -- renderer.ts:
       // `g.ellipse(sx, sy + 2, r + 7, (r + 7) / 2).stroke({ width: 2, ... })`
       // -- stays for exactly two cases: a garrisoned unit, whose ring belongs
-      // on the ROOF it stands on (Q7), and a ring the batch refused (full, or
+      // on the ROOF it stands on (Q7; at its feet in an open building, whose
+      // walls would hide a ground ring), and a ring the batch refused (full, or
       // an unusable axis). It wears the SAME colour the ground ring does
       // (VR-34): it used to take the control group's colour, or tracer lime
       // with no group, so a unit's "selected" changed colour the moment it

@@ -63,6 +63,9 @@ interface Private {
   garrisonStationAt: Map<number, [number, number]>;
   cutVolumes: { yCut: number; yTop: number }[];
   garrisonFloors: Map<number, THREE.Mesh>;
+  buildingCuts: Map<number, unknown>;
+  overlayBatch: { ellipseRing(center: readonly [number, number, number], ...rest: unknown[]): void };
+  updateOverlays(alpha: number): void;
   garrisonStationLift: Map<number, number>;
   buildingMeshIdleEntities: Map<number, THREE.Object3D>;
   topFloorOf(s: number, root: THREE.Object3D): { floor: number; kept: number; modelled: boolean };
@@ -78,7 +81,7 @@ interface Private {
 const W = 16;
 const TEAM = 'demo_squad';
 
-async function setUp(side: number, floors = 1, typeId = 'house', interiorSlab = false) {
+async function setUp(side: number, floors = 1, typeId = 'house', interiorSlab = false, open = false) {
   const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
   const type: UnitTypeJson = {
     id: TEAM,
@@ -99,7 +102,10 @@ async function setUp(side: number, floors = 1, typeId = 'house', interiorSlab = 
   const root = new THREE.Group();
   root.scale.setScalar(MESH_SCALE);
   const base = new THREE.MeshStandardMaterial();
-  root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6).translate(0, 3, 0), base));
+  // GH-1868: `open` is the camp: four walls and not one horizontal face.
+  if (open) {
+    for (const [ry, x, z] of [[0, 0, -3], [0, 0, 3], [Math.PI / 2, -3, 0], [Math.PI / 2, 3, 0]]) root.add(new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateY(ry).translate(x, 3, z), base));
+  } else root.add(new THREE.Mesh(new THREE.BoxGeometry(6, 6, 6).translate(0, 3, 0), base));
   // GH-1869: a mesh that MODELS its upper floor (the house and the relay do): a horizontal interior slab across the whole
   // footprint, half-way up, under the roof deck. `topFloorLevel` reads it as the top floor of a two-storey building.
   if (interiorSlab) root.add(new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2).translate(0, 3, 0), base));
@@ -259,6 +265,35 @@ describe('roof cutaway slice 2: where a garrisoned figure is drawn', () => {
     expect(own.priv.garrisonFloors.size).toBe(0);
     expect(own.priv.garrisonFloorGroup.children.length).toBe(0);
     expect(freed.sort()).toEqual(['geometry', 'material']);
+  }, 120_000);
+
+  // GH-1868: the field camp has no roof. Falsify: make `topFloorLevel` answer `open: false`, or drop the `open` test from `updateCutaway`,
+  // `collectGarrisonCutTriggers` or `updateOverlays`, and it goes red.
+  it('a two-storey mesh with no deck: its men stay on the ground at the sim position, held or selected, with no plate and no cut', async () => {
+    const { renderer, priv, id, frames } = await setUp(0, 2, 'house', false, true);
+    const held = frames(30).clone();
+    expect(held.toArray()).toEqual([6, 0, 6]);
+    expect(renderer.cutawayCount(), 'held: nothing to look under').toBe(0);
+    expect(priv.cutVolumes.length, 'and no volume that could reach a neighbour').toBe(0);
+    renderer.selection = [id];
+    expect(frames(30).toArray(), 'selecting them moves nobody').toEqual(held.toArray());
+    expect(priv.buildingCuts.size, 'the walls, tent and mast stay whole').toBe(0);
+    expect(priv.garrisonFloors.size).toBe(0);
+    // The garrison's ring lies at their feet, not at a roof's height.
+    const ringY = (p: Private): number => {
+      const ring = vi.spyOn(p.overlayBatch, 'ellipseRing');
+      p.updateOverlays(1);
+      expect(ring).toHaveBeenCalledTimes(1);
+      return ring.mock.calls[0][0][1];
+    };
+    const feet = ringY(priv);
+    expect(Math.abs(feet)).toBeLessThan(0.1);
+    // Non-vacuous: the same men selected in the same house WITH a roof are lifted, on a plate, in a cut building.
+    const roofed = await setUp(0, 2);
+    roofed.renderer.selection = [roofed.id];
+    expect(roofed.frames(30).y).toBeGreaterThan(0.5);
+    expect([roofed.priv.buildingCuts.size, roofed.priv.garrisonFloors.size]).toEqual([1, 1]);
+    expect(ringY(roofed.priv), 'on the roof').toBeGreaterThan(feet + 0.3);
   }, 120_000);
 
   // GH-1869 (PR 1703's review): the three renderer follow-ups.
