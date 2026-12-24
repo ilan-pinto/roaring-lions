@@ -15,6 +15,7 @@ import { readCapped } from './read-capped';
 import type { TelemetryOrderVerb } from '@lions/data/telemetry';
 import { errorSummary } from './match/error-summary';
 import { ipBudgetAddress } from './rate-day';
+import { READ_MAX, recentEvents } from './recent-events';
 
 export interface StatsFilter {
   since: number;
@@ -63,7 +64,7 @@ export async function summary(db: D1Like, f: StatsFilter) {
     .prepare(
       `SELECT COUNT(DISTINCT player) AS players, COUNT(DISTINCT session) AS sessions,
               SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats
-       FROM events_all WHERE ${w.sql}`
+       FROM ${recentEvents()} WHERE ${w.sql}`
     )
     .bind(...w.args)
     .first<{ players: number; sessions: number; beats: number | null }>();
@@ -77,7 +78,7 @@ export async function summary(db: D1Like, f: StatsFilter) {
        FROM (SELECT beats, days, ROW_NUMBER() OVER (ORDER BY beats) AS rn, COUNT(*) OVER () AS n
              FROM (SELECT SUM(CASE WHEN type = 'heartbeat' THEN 1 ELSE 0 END) AS beats,
                           COUNT(DISTINCT date(t / 1000, 'unixepoch')) AS days
-                   FROM events_all WHERE ${w.sql} GROUP BY player))`
+                   FROM ${recentEvents()} WHERE ${w.sql} GROUP BY player))`
     )
     .bind(...w.args)
     .first<{ returned: number; median: number | null }>();
@@ -99,7 +100,7 @@ export async function perDay(db: D1Like, f: StatsFilter) {
     .prepare(
       `SELECT date(e.t / 1000, 'unixepoch') AS day, COUNT(DISTINCT e.player) AS players,
               COUNT(DISTINCT CASE WHEN date(p.first_seen / 1000, 'unixepoch') = date(e.t / 1000, 'unixepoch') THEN e.player END) AS new
-       FROM events_all e JOIN players p ON p.player = e.player
+       FROM ${recentEvents()} e CROSS JOIN players p ON p.player = e.player
        WHERE ${w.sql}
        GROUP BY day ORDER BY day`
     )
@@ -115,7 +116,7 @@ export async function funnel(db: D1Like, f: StatsFilter) {
       `SELECT mission,
               COUNT(DISTINCT CASE WHEN type = 'mission_start' THEN player END) AS started,
               COUNT(DISTINCT CASE WHEN type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' THEN player END) AS won
-       FROM events_all WHERE ${w.sql} AND ${IN_CAMPAIGN} GROUP BY mission`
+       FROM ${recentEvents()} WHERE ${w.sql} AND ${IN_CAMPAIGN} GROUP BY mission`
     )
     .bind(...w.args, CAMPAIGN_JSON)
     .all<{ mission: string; started: number; won: number }>();
@@ -129,7 +130,7 @@ export async function tutorialFunnel(db: D1Like, f: StatsFilter) {
     .prepare(
       `SELECT json_extract(payload, '$.id') AS beat, json_extract(payload, '$.step') AS step,
               json_extract(payload, '$.steps') AS steps, COUNT(DISTINCT player) AS players
-       FROM events_all WHERE ${w.sql} AND type = 'tutorial_step' GROUP BY beat, step, steps`
+       FROM ${recentEvents()} WHERE ${w.sql} AND type = 'tutorial_step' GROUP BY beat, step, steps`
     )
     .bind(...w.args)
     .all<{ beat: string | null; step: number; steps: number; players: number }>();
@@ -150,7 +151,7 @@ export async function missions(db: D1Like, f: StatsFilter) {
                 CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.result') END AS result,
                 CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.cause') END AS cause,
                 CASE WHEN type = 'mission_end' THEN json_extract(payload, '$.roe') END AS roe
-         FROM events_all WHERE ${w.sql} AND type IN ('mission_start', 'mission_end') AND ${IN_CAMPAIGN}
+         FROM ${recentEvents()} WHERE ${w.sql} AND type IN ('mission_start', 'mission_end') AND ${IN_CAMPAIGN}
        ),
        causes AS (
          SELECT mission, cause, ROW_NUMBER() OVER (PARTITION BY mission ORDER BY COUNT(*) DESC, MIN(t), cause) AS rank
@@ -171,7 +172,7 @@ export async function missions(db: D1Like, f: StatsFilter) {
          SELECT mission, json_extract(payload, '$.tick') AS tick,
                 ROW_NUMBER() OVER (PARTITION BY mission ORDER BY json_extract(payload, '$.tick')) AS rn,
                 COUNT(*) OVER (PARTITION BY mission) AS n
-         FROM events_all
+         FROM ${recentEvents()}
          WHERE ${w.sql} AND type = 'mission_end' AND json_extract(payload, '$.result') = 'victory' AND ${IN_CAMPAIGN}
        ) WHERE rn IN ((n + 1) / 2, (n + 2) / 2)`
     )
@@ -180,7 +181,7 @@ export async function missions(db: D1Like, f: StatsFilter) {
   const failedObj = await db
     .prepare(
       `SELECT mission, json_extract(payload, '$.objective') AS objective, COUNT(*) AS n
-       FROM events_all WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed' AND ${IN_CAMPAIGN}
+       FROM ${recentEvents()} WHERE ${w.sql} AND type = 'objective' AND json_extract(payload, '$.status') = 'failed' AND ${IN_CAMPAIGN}
        GROUP BY mission, objective ORDER BY n DESC`
     )
     .bind(...w.args, CAMPAIGN_JSON)
@@ -207,13 +208,14 @@ export async function missions(db: D1Like, f: StatsFilter) {
 
 /** Testers are explicitly labelled people, not sandbox/dev traffic to be
  *  filtered out (F4) -- `players.dev` latches via MAX, so a tester who once
- *  opened free-play would otherwise vanish from this list entirely. */
+ *  opened free-play would otherwise vanish from this list entirely. The newest `READ_MAX` players by first visit are read
+ *  (a `players` row keeps its rowid when it is updated). */
 export async function testers(db: D1Like, f: StatsFilter) {
   const rows = await db
     .prepare(
       `SELECT tester, MAX(missions_won) AS missionsWon,
               SUM(seconds_played) / 3600.0 AS hours, MAX(last_seen) AS lastSeen
-       FROM players WHERE tester IS NOT NULL AND last_seen >= ?
+       FROM (SELECT * FROM players ORDER BY rowid DESC LIMIT ${READ_MAX}) WHERE tester IS NOT NULL AND last_seen >= ?
        GROUP BY tester ORDER BY lastSeen DESC`
     )
     .bind(f.since)
@@ -224,7 +226,7 @@ export async function testers(db: D1Like, f: StatsFilter) {
   // to a later win followed by an earlier replay).
   // GH-2478: one row per (tester, campaign mission), not one per progress event ever sent.
   const progress = await db
-    .prepare(`SELECT tester, mission FROM events_all WHERE type = 'campaign_progress' AND tester IS NOT NULL AND ${IN_CAMPAIGN} GROUP BY tester, mission`)
+    .prepare(`SELECT tester, mission FROM ${recentEvents()} WHERE type = 'campaign_progress' AND tester IS NOT NULL AND ${IN_CAMPAIGN} GROUP BY tester, mission`)
     .bind(CAMPAIGN_JSON)
     .all<{ tester: string; mission: string }>();
   const order = new Map(CAMPAIGN_ORDER.map((m, i) => [m, i]));
@@ -241,11 +243,12 @@ export async function testers(db: D1Like, f: StatsFilter) {
 
 /** The latest `accounts` snapshot per real player (D3/D4 -- rebuildable from
  *  events, truncated ids). `accounts.t/dev/tester` match `where()`'s columns
- *  directly, so no prefix or join is needed. */
+ *  directly, so no prefix or join is needed. The newest `READ_MAX` snapshots are read, whatever the filter. */
 export async function accounts(db: D1Like, f: StatsFilter) {
   const w = where(f);
   const rows = await db
-    .prepare(`SELECT player, t, credits, earned, unlocks, tiers, tester FROM accounts WHERE ${w.sql} ORDER BY t DESC LIMIT 500`)
+    .prepare(`SELECT player, t, credits, earned, unlocks, tiers, tester
+              FROM (SELECT * FROM accounts ORDER BY t DESC LIMIT ${READ_MAX}) WHERE ${w.sql} ORDER BY t DESC LIMIT 500`)
     .bind(...w.args)
     .all<{ player: string; t: number; credits: number; earned: number; unlocks: string; tiers: string; tester: string | null }>();
   const parseArray = (s: string): string[] => {
@@ -294,7 +297,7 @@ export async function loadouts(db: D1Like, f: StatsFilter, cap = LOADOUT_ROW_CAP
   const w = where(f);
   const rows = await db
     .prepare(
-      `SELECT mission, type, payload FROM events_all WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND ${IN_CAMPAIGN}
+      `SELECT mission, type, payload FROM ${recentEvents()} WHERE ${w.sql} AND type IN ('mission_start','mission_end') AND ${IN_CAMPAIGN}
        ORDER BY t DESC LIMIT ?`
     )
     .bind(...w.args, CAMPAIGN_JSON, cap)
@@ -369,12 +372,40 @@ export async function timeline(db: D1Like, tester: string) {
   const rows = await db
     .prepare(
       `SELECT t, type, mission, json_extract(payload, '$.result') AS result, json_extract(payload, '$.tick') AS tick
-       FROM events_all WHERE tester = ? AND type IN ('mission_start', 'mission_end', 'campaign_progress')
+       FROM ${recentEvents()} WHERE tester = ? AND type IN ('mission_start', 'mission_end', 'campaign_progress')
        ORDER BY t DESC LIMIT 200`
     )
     .bind(tester)
     .all<{ t: number; type: string; mission: string | null; result: string | null; tick: number | null }>();
   return rows.results;
+}
+
+/** GH-3004: what the reads above left out, so the page can say so beside the figures. `events.before` is when the newest event that
+ *  was NOT read was received (null when every stored event was read): what was received after it is all counted.
+ *  `events.inRange`: the chosen range reaches back past it. `players.before` and `accounts.before` are the first visit and
+ *  the snapshot time of the newest row left out. One row more than the bound is read, to learn there is one. */
+export async function reach(db: D1Like, f: StatsFilter) {
+  const leftOut = (column: string, table: string, order: string): string => `(SELECT ${column} FROM ${table} ORDER BY ${order} DESC LIMIT 1 OFFSET ${READ_MAX})`;
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS events, MIN(received_at) AS before, ${leftOut('first_seen', 'players', 'rowid')} AS players, ${leftOut('t', 'accounts', 't')} AS accounts
+       FROM ${recentEvents(READ_MAX + 1)}`
+    )
+    .first<{ events: number; before: number | null; players: number | null; accounts: number | null }>();
+  const before = row !== null && row.events > READ_MAX ? row.before : null;
+  return {
+    events: { before, inRange: before !== null && before >= f.since },
+    players: { before: row?.players ?? null },
+    accounts: { before: row?.accounts ?? null },
+  };
+}
+
+/** The crash panel over the newest `READ_MAX` reports: `crashSummary` reads from a receipt time on, so the time of the
+ *  first report past the bound (a walk of the `received_at` index) moves its start. `before` as in `reach`. */
+async function crashes(env: Env, since: number) {
+  const past = await env.DB.prepare(`SELECT received_at AS at FROM crash_report ORDER BY received_at DESC LIMIT 1 OFFSET ${READ_MAX}`).first<{ at: number }>();
+  const before = past !== null && past.at >= since ? past.at : null;
+  return { ...(await crashSummary(env, before === null ? since : before + 1)), before };
 }
 
 const NO_STORE = { 'cache-control': 'no-store' } as const;
@@ -501,6 +532,8 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
     // stays in handleStats: the route table test (GH-2273) reads its paths from this function's body.
     try {
       switch (path) {
+        case '/stats/api/reach':
+          return json(await reach(env.DB, f));
         case '/stats/api/summary':
           return json(await summary(env.DB, f));
         case '/stats/api/per-day':
@@ -522,7 +555,7 @@ export async function handleStats(req: Request, env: Env, now: number): Promise<
         case '/stats/api/crashes':
           // GH-1414. Before migration 0008 is applied there is no table: say so, and the page leaves the panel empty.
           try {
-            return json(await crashSummary(env, f.since));
+            return json(await crashes(env, f.since));
           } catch {
             return json({ error: 'unavailable' }, 503);
           }

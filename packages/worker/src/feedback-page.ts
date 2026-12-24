@@ -1,5 +1,6 @@
 import { STATS_STYLE_HEAD } from './stats-page';
 import { ANONYMOUS, NO_MISSION } from './feedback-triage';
+import { READ_MAX } from './recent-events';
 
 /** Response headers for the triage page. It renders text the PUBLIC sent, so
  *  it carries a CSP on top of escaping every value: no third-party anything,
@@ -128,7 +129,7 @@ function detailHtml(d){
       +'<pre class="issue">'+esc(d.issue.title)+'\\n\\n'+esc(d.issue.body)+'</pre>':'<p class="muted">A private note: a privacy request, or a report of a member (the reported Player ID is in the table; look it up on Members to lock the identity). It is never turned into a GitHub issue link; answer it yourself.</p>')+'</div>'
     +'<div><table class="kv">'+contextRows(d)+'</table>'
     +'<h3 id="fb-timeline">Session timeline</h3>'
-    +(d.timeline.length?'<div class="wrap"><table><tr><th>When (UTC)</th><th>Event</th><th>Mission</th><th>Result</th></tr>'+d.timeline.map(timelineRow).join('')+'</table></div>':'<p class="muted">No session id was sent with this note, so there is nothing to join.</p>')
+    +(d.timeline.length?'<div class="wrap"><table><tr><th>When (UTC)</th><th>Event</th><th>Mission</th><th>Result</th></tr>'+d.timeline.map(timelineRow).join('')+'</table></div><p class="muted">Only the newest ${READ_MAX.toLocaleString('en-US')} stored events are searched, so an older session can be missing here.</p>':'<p class="muted">No session id was sent with this note, so there is nothing to join.</p>')
     +'</div>';
 }
 function paintSwitch(open){

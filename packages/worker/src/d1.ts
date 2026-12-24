@@ -52,6 +52,10 @@ export interface Env {
    *  the relay, so set it there (`npx wrangler secret put CHAT_CLOSED --config wrangler.relay.jsonc`). The other half is the
    *  D1 `flags` row `chat` (`chat-switch.ts`), flipped from /stats/feedback. */
   CHAT_CLOSED?: string;
+  /** GH-3004: the room-creation switch, the deploy-free half: any non-empty value other than "0"/"false" makes `POST /api/match`
+   *  (versus and sandbox) answer 503 `rooms are closed`, read before any database statement; running rooms are untouched. Set on
+   *  the GAME Worker (`npx wrangler secret put ROOMS_CLOSED`). The other half is the ACCOUNTS `flags` row `rooms` (`match/room-switch.ts`). */
+  ROOMS_CLOSED?: string;
   /** N0: the MatchRoom Durable Object namespace (wrangler.jsonc `durable_objects`). GH-1397: from the lead's cut on,
    *  the relay Worker's (`script_name: roaring-lions-relay`); before it, the game Worker's own. Read only through
    *  `match/routes.ts`'s `roomsOf`. */

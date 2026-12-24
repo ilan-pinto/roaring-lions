@@ -69,6 +69,7 @@ async function play(seed: number, n: number, check: { journal: boolean; bound: b
   const landed: Landed[] = [];
   let lifetime: Record_ = { missions: {}, welcomed: false, campaignDone: false };
   let maxCredited = 0;
+  let lastReset = 0;
 
   const revisionOf = async (): Promise<number> => (await q.prepare('SELECT revision FROM campaign_state').first<{ revision: number }>())?.revision ?? 0;
 
@@ -111,6 +112,8 @@ async function play(seed: number, n: number, check: { journal: boolean; bound: b
     if (kind === 'reset') {
       log.push('reset');
       const r = await post('reset-free', { op_id: opId(seq++) });
+      // Where the journal stood at the reset, from the op itself: a reset of a wallet at 0 writes no row to find it by.
+      if (r.status === 200) lastReset = (await q.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM coin_journal').first<{ id: number }>())?.id ?? 0;
       return { kind, status: r.status, paid: 0 };
     }
     if (kind === 'claim') {
@@ -159,8 +162,8 @@ async function play(seed: number, n: number, check: { journal: boolean; bound: b
       const credited = (await q.prepare(
         `SELECT COALESCE(SUM(free_delta - COALESCE(json_extract(detail, '$.couponCoins'), 0)), 0) AS s
          FROM coin_journal WHERE member_id = 'm1' AND kind IN ('earn', 'backfill', 'claim')
-           AND id > COALESCE((SELECT MAX(id) FROM coin_journal WHERE member_id = 'm1' AND kind = 'reset'), 0)`,
-      ).first<{ s: number }>())?.s ?? -1;
+           AND id > ?1`,
+      ).bind(lastReset).first<{ s: number }>())?.s ?? -1;
       maxCredited = Math.max(maxCredited, credited);
       expect(credited, `free coins credited since the last reset stay within the ${CEILING} ceiling`).toBeLessThanOrEqual(CEILING);
     }

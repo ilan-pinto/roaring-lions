@@ -21,6 +21,7 @@ import { feedbackRef, FEEDBACK_CATEGORIES, TEXT_MAX } from './feedback-meta';
 import { buildIssueLink, type IssueLink } from './feedback-issue';
 import { feedbackOpen } from './feedback-ingest';
 import { chatOpen, setChatOpen } from './chat-switch';
+import { recentEvents } from './recent-events';
 import { RETENTION_MS } from './retention';
 
 export const FEEDBACK_STATUSES = ['new', 'triaged', 'filed', 'dismissed'] as const;
@@ -160,8 +161,12 @@ export async function listFeedback(db: D1Like, f: FeedbackFilter) {
   };
 }
 
+/** The badge counts new notes up to here (GH-3004). One more row is read, so the answer can say "more than that":
+ *  `newCount` returns at most `NEW_COUNT_MAX + 1`, and the page shows that as `NEW_COUNT_MAX` with a plus. */
+export const NEW_COUNT_MAX = 100;
+
 export async function newCount(db: D1Like): Promise<number> {
-  const row = await db.prepare(`SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'`).first<{ n: number }>();
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM feedback WHERE status = 'new' LIMIT ${NEW_COUNT_MAX + 1})`).first<{ n: number }>();
   return row?.n ?? 0;
 }
 
@@ -195,12 +200,13 @@ async function replaySummary(db: D1Like, r: Row) {
 }
 
 /** The `events` rows of this row's session, oldest first, with every feedback
- *  row from the same session interleaved (the join the spec's §5.3 asks for). */
+ *  row from the same session interleaved (the join the spec's §5.3 asks for). The events are looked for among the
+ *  newest stored ones, as every /stats panel does (`recent-events.ts`). */
 export async function sessionTimeline(db: D1Like, session: string | null) {
   if (session === null) return [];
   const events = await db
     .prepare(
-      `SELECT t, type, mission, json_extract(payload, '$.result') AS result FROM events_all
+      `SELECT t, type, mission, json_extract(payload, '$.result') AS result FROM ${recentEvents()}
        WHERE session = ? ORDER BY t ASC LIMIT ${TIMELINE_MAX}`
     )
     .bind(session)

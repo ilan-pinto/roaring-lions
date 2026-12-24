@@ -47,7 +47,7 @@ describe('POST delete', () => {
     expect(await n(h.db, "SELECT 1 FROM rate_day WHERE key = 'm1'")).toBe(0);
     expect(await n(h.db, "SELECT 1 FROM rate_day WHERE scope = 'acct-claim' AND key = 'm1'")).toBe(0);
     expect(await n(h.db, "SELECT 1 FROM rate_day WHERE scope = 'acct-credits' AND key = 'm1'")).toBe(0); // GH-1680 C3
-    expect(await n(h.db, "SELECT 1 FROM rate_day WHERE key = 'n1'")).toBe(2);
+    expect(await n(h.db, "SELECT 1 FROM rate_day WHERE key = 'n1'")).toBe(6);
     expect(await n(h.db, "SELECT 1 FROM member WHERE id = 'n1'")).toBe(1);
     expect(await n(h.db, "SELECT 1 FROM profile WHERE member_id = 'n1'")).toBe(1);
     const keys = (await h.kv.list({ prefix: '' })).keys.map((k) => k.name);
@@ -211,6 +211,38 @@ describe('a failed telemetry step is retryable (A1-22b)', () => {
     expect(retry.status).toBe(200);
     expect(await rowsFor(h.env.DB, P)).toBe(0);
     expect(await n(h.db, "SELECT 1 FROM member WHERE id = 'm1'")).toBe(0);
+  });
+});
+
+describe('the day limit on deleting (GH-3004, server limits)', () => {
+  const DAY_NO = Math.floor(NOW / 86_400_000);
+  const count = async (db: D1Like) => (await db.prepare("SELECT n FROM rate_day WHERE scope = 'acct-delete' AND key = 'm1' AND day = ?1").bind(DAY_NO).first<{ n: number }>())?.n ?? 0;
+
+  it('three attempts a day run; the next is 429 until midnight UTC and touches nothing', async () => {
+    // Every attempt fails at the tombstone, after the telemetry step, so the account is still there for the next one.
+    const h = accountHarness({ now: NOW, failPut: true });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    const ask = () => h.call('POST', '/api/account/delete', { cookie, body: { telemetryPlayer: P } });
+    for (let i = 1; i <= 3; i++) {
+      await seedTelemetry(h.env.DB, P);
+      expect([i, (await ask()).status, await rowsFor(h.env.DB, P), await count(h.db)]).toEqual([i, 503, 0, i]);
+    }
+    await seedTelemetry(h.env.DB, P);
+    const res = await ask();
+    expect([res.status, await res.json(), res.headers.get('retry-after')]).toEqual([429, { error: 'limit' }, '82800']);
+    expect([await rowsFor(h.env.DB, P), await count(h.db)]).toEqual([5, 3]);
+    expect((await h.kv.list({ prefix: '' })).keys).toEqual([]);
+    for (const t of memberTablesInMigration()) expect(await n(h.db, `SELECT 1 FROM ${t} WHERE ${t === 'member' ? 'id' : 'member_id'} = 'm1'`), t).toBeGreaterThan(0);
+  });
+
+  it('a request that asks for nothing valid takes no attempt, and a finished delete leaves no counter', async () => {
+    const h = accountHarness({ now: NOW });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    expect((await h.call('POST', '/api/account/delete', { cookie, body: { telemetryPlayer: 'not-an-id' } })).status).toBe(400);
+    expect((await h.call('POST', '/api/account/delete', { cookie, rawBody: '{' })).status).toBe(400);
+    expect(await count(h.db)).toBe(0);
+    expect((await h.call('POST', '/api/account/delete', { cookie, body: {} })).status).toBe(200);
+    expect(await n(h.db, "SELECT 1 FROM rate_day WHERE key = 'm1'")).toBe(0);
   });
 });
 
