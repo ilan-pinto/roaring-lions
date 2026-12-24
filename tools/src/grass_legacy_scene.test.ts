@@ -50,7 +50,9 @@ const MAIN_FOLIAGE_INSTANCES = 1532;
  * Re-read for GH-3109, a deliberate change of the ground marks' SHAPES: with the old shapes put back in the new `scatter.ts`
  * this reads 85180 / 127770 again. The sward strokes are the same.
  */
+// Moved on purpose by GH-3109.
 const MAIN_SCATTER_VERTICES = 87661;
+// Moved on purpose by GH-3109.
 const MAIN_SCATTER_INDICES = 135213;
 
 interface Private {

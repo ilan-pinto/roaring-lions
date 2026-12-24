@@ -78,11 +78,17 @@ function scatterHash(input: TerrainInput, tones: ReturnType<typeof terrainTonesF
  * read main's values again. The sward blades and the placements did not move.
  */
 const PINNED: Record<string, { placements: { n: number; grass: number; hash: string }; scatter: { verts: number; hash: string } }> = {
+  // scatter: moved on purpose by GH-3109.
   wadi_halam_basin: { placements: { n: 1532, grass: 650, hash: '84849492' }, scatter: { verts: 87661, hash: '6709a540' } },
+  // scatter: moved on purpose by GH-3109.
   wadi_halam_2: { placements: { n: 1484, grass: 660, hash: '9c2a8212' }, scatter: { verts: 101142, hash: 'e17f2235' } },
+  // scatter: moved on purpose by GH-3109.
   wadi_halam_3: { placements: { n: 1617, grass: 692, hash: '4f020200' }, scatter: { verts: 93797, hash: '1508c285' } },
+  // scatter: moved on purpose by GH-3109.
   wadi_halam_4: { placements: { n: 1449, grass: 633, hash: '62687d9b' }, scatter: { verts: 93111, hash: '7429fd11' } },
+  // scatter: moved on purpose by GH-3109.
   wadi_halam_5: { placements: { n: 1352, grass: 605, hash: '457b3517' }, scatter: { verts: 82060, hash: '49a932c2' } },
+  // scatter: moved on purpose by GH-3109.
   tile_green: { placements: { n: 1575, grass: 690, hash: '146f3cf4' }, scatter: { verts: 102702, hash: '935e4958' } },
 };
 
