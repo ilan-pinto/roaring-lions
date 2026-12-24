@@ -577,6 +577,7 @@ import {
   type VehicleWeightParams,
 } from './units/vehicle-weight';
 import {
+  type RunningGearSpec,
   makeRunningGearState,
   resetRunningGear,
   stepRunningGear,
@@ -1498,7 +1499,10 @@ export class ThreeRenderer implements Renderer {
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
   /** GH-3167: whether the first frame's look at the vehicle templates has run (`warmVehicleTypes`), and its figures, for that frame alone. */
   private vehicleTypesWarmed = false;
-  private vehicleWarmFigures: VehicleMeshEntity[] = [];
+  private vehicleWarmFigures: { entity: VehicleMeshEntity; gear: RunningGearSpec | null }[] = [];
+  /** Drawn frames the figures still have to stand (0: none stand), and whether the render under way has drawn them. */
+  private vehicleWarmFrames = 0;
+  private vehicleWarmDrawn = false;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -5348,7 +5352,7 @@ export class ThreeRenderer implements Renderer {
       this.applyZoomFade();
       this.post.render();
     } else this.renderer.render(this.scene, camera);
-    if (this.vehicleWarmFigures.length > 0) this.endVehicleWarm();
+    this.endVehicleWarm();
     this.disposeRetired();
   }
 
@@ -12028,6 +12032,7 @@ export class ThreeRenderer implements Renderer {
     this.consumeSettledVehicles();
     this.vehicleInstances.begin();
     if (firstLook) this.warmVehicleTypes();
+    this.pushVehicleWarm();
     for (let i = 0; i < n; i++) {
       if (st.alive[i] === 0) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -12497,42 +12502,77 @@ export class ThreeRenderer implements Renderer {
    * compiled beside it (`warmVehiclePrograms`), so a type's first clone has nothing left to compile either.
    *
    * ONE look, at the first frame. A build-menu type is cold then (its pictures stay encoded until it is ordered, GH-469) and is left
-   * alone, and a type that lands later still pays at its first draw: warming it in play would only move the freeze. Legacy path only.
-   * `window.__rlProgramWarm = false` turns it off.
+   * alone, and a type that lands later still pays at its first draw: warming it in play would only move the freeze.
+   *
+   * On a node boot (nothing can be compiled ahead there, `units/node-draw-warm.ts`) the figure stands for TWO drawn frames: a set is
+   * keyed by the part's material, and the team variant a new hull is given is swapped for its node twin after its first frame. Its death
+   * is drawn too, by two more figures: every part on its own clone and fading, then the wreck. `window.__rlProgramWarm = false` turns
+   * it all off.
    */
   private warmVehicleTypes(): void {
-    if (this.nodeDrawn() || !programWarmOn()) return;
+    if (!programWarmOn()) return;
+    const node = this.nodeDrawn();
     for (const [key, template] of this.vehicleMeshTemplates) {
       const second = key.endsWith(SIDE_1_TEMPLATE_SUFFIX);
       const typeId = second ? key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length) : key;
       // A swarm is its own batch's draw (`swarm-batch.ts`), never a clone.
       if (this.coldUnitTypes.has(typeId) || this.swarmBatches.has(typeId)) continue;
       const side = second ? 1 : 0;
-      const figure = instantiateVehicleMesh(template, typeId, key);
-      collectVehicleParts(figure);
-      this.vehicleTeamFor(key, typeId).applyTo(figure, colorSlot(side, this.viewer));
+      const figure = this.vehicleWarmClone(template, typeId, key, side);
       this.warmVehiclePrograms(key, figure.root);
       if (figure.deathRoot) figure.root.remove(figure.deathRoot);
       attachMeshSilhouette(figure.root, this.silhouetteMaterialFor(side));
       figure.root.traverse((o) => {
         o.frustumCulled = false;
+        o.onAfterRender = () => {
+          this.vehicleWarmDrawn = true;
+        };
       });
       figure.root.position.set(-WARM_DISTANCE, 0, -WARM_DISTANCE);
       this.scene.add(figure.root);
-      syncVehicleParts(figure, this.vehicleInstances);
+      this.vehicleWarmFigures.push({ entity: figure, gear: template.runningGear ?? null });
+      if (!node || !template.hasWreck) continue;
+      const fading = this.vehicleWarmClone(template, typeId, key, side);
+      beginMeshDeathFade(fading.root, this.adoptQueue);
+      this.nodeDrawWarm.add(this.scene, fading.root);
+      const wreck = this.vehicleWarmClone(template, typeId, key, side);
+      if (wreck.deathRoot) wreck.deathRoot.visible = true;
+      this.nodeDrawWarm.add(this.scene, wreck.root);
+    }
+    if (this.vehicleWarmFigures.length > 0) this.vehicleWarmFrames = node ? 2 : 1;
+  }
+
+  /** A clone of `template` as `updateVehicleMeshes` first stands one up, its parts recorded and its team's materials on. */
+  private vehicleWarmClone(template: VehicleMeshTemplate, typeId: string, key: string, side: number): VehicleMeshEntity {
+    const entity = instantiateVehicleMesh(template, typeId, key);
+    collectVehicleParts(entity);
+    this.vehicleTeamFor(key, typeId).applyTo(entity, colorSlot(side, this.viewer));
+    this.queueNodeAdoption(entity.root);
+    return entity;
+  }
+
+  /** Every frame `warmVehicleTypes`' figures stand: their parts into the sets, parked and moving. */
+  private pushVehicleWarm(): void {
+    for (const { entity, gear } of this.vehicleWarmFigures) {
+      syncVehicleParts(entity, this.vehicleInstances);
       // Entity 0's row of the gear table: any row draws the same program, and this one is off the map.
-      if (template.runningGear) {
-        syncVehicleParts(figure, this.vehicleInstances, { state: this.runningGear, entityId: 0, spec: template.runningGear, hidden: false });
-      }
-      this.vehicleWarmFigures.push(figure);
+      if (gear !== null) syncVehicleParts(entity, this.vehicleInstances, { state: this.runningGear, entityId: 0, spec: gear, hidden: false });
     }
   }
 
-  /** After the frame that drew them: `warmVehicleTypes`' figures go. Their sets stay, empty, and so does all they put on the card. */
+  /**
+   * After every render: once the figures have been drawn often enough they go. Their sets stay, empty, and so does all they put on the
+   * card. On a node boot a second `frame()` inside one animation frame draws no scene (`NodeDrawWarm.afterRender`), so a render counts
+   * there only if it drew them.
+   */
   private endVehicleWarm(): void {
-    for (const figure of this.vehicleWarmFigures) {
-      this.scene.remove(figure.root);
-      disposeVehicleMeshEntity(figure);
+    if (this.vehicleWarmFrames === 0) return;
+    if (this.nodeBackend === null || this.vehicleWarmDrawn) this.vehicleWarmFrames--;
+    this.vehicleWarmDrawn = false;
+    if (this.vehicleWarmFrames > 0) return;
+    for (const { entity } of this.vehicleWarmFigures) {
+      this.scene.remove(entity.root);
+      disposeVehicleMeshEntity(entity);
     }
     this.vehicleWarmFigures.length = 0;
   }

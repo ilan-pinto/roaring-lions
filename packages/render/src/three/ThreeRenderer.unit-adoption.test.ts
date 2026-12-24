@@ -904,7 +904,10 @@ describe('GH-2182: a moving hull with instancing ON (the default)', () => {
     seam.kit = stubKit();
     const { r, priv, a } = await boot('webgl2', undefined, true);
     expect(priv.vehicleInstances.isEnabled).toBe(true);
+    // The first frames also draw a moving hull of each type off the map (GH-3167): without it, this parked one has no gear instance.
+    vi.stubGlobal('__rlProgramWarm', false);
     r.frame(1, 16);
+    vi.unstubAllGlobals();
     expect(priv.vehicleInstances.gearInstances).toBe(0);
     priv.runningGear.moved[a] = 1;
     r.frame(1, 16);
