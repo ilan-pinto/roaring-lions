@@ -169,6 +169,22 @@ describe('the flipbook maths on numbers (literal readings of the legacy GLSL)', 
     }
   });
 
+  it('GH-2887: `white` on a DIRT instance greys it toward dark gunmetal (smoke x 0.6), and 0 is the dust ramp exactly', () => {
+    // The dirt case at t 0.25 (row 9's inputs, uv -0.2 0.15, seed 0.05, age 0.25), tint 0, white 0 and 1. Literals: smoothstep(0, 0.6, 0.25) = 0.376157407...,
+    // the base is dirtDark + that * (dirt - dirtDark) = [0.362754, 0.295231, 0.212662]; the grey target is smoke * 0.6 = [0.18, 0.174, 0.162].
+    // Both are times the same light and shade, so the channel ratio white 1 / white 0 is target / base: [0.49620, 0.58939, 0.76176].
+    // mutation: `vWhite` ignored in the dirt colour (GLSL and ops alike) makes every ratio 1
+    const a = frag([-0.2, 0.15, 0.25, 2.0, 0.05, 0.25, 0.0, 0.0, null]) as number[];
+    const g = frag([-0.2, 0.15, 0.25, 2.0, 0.05, 0.25, 0.0, 1.0, null]) as number[];
+    expect(a.slice(0, 3)).toEqual([0.158206964606, 0.128758319608, 0.092747583679].map((v) => expect.closeTo(v, 9)));
+    const want = [0.18 / 0.362754, 0.174 / 0.295231, 0.162 / 0.212662];
+    for (let ch = 0; ch < 3; ch++) expect((g[ch] as number) / (a[ch] as number), `channel ${ch}`).toBeCloseTo(want[ch] as number, 4);
+    expect(g[3], 'alpha is untouched').toBeCloseTo(a[3] as number, 12);
+    // Halfway is halfway (mix is linear in white).
+    const h = frag([-0.2, 0.15, 0.25, 2.0, 0.05, 0.25, 0.0, 0.5, null]) as number[];
+    for (let ch = 0; ch < 3; ch++) expect(h[ch] as number).toBeCloseTo(((a[ch] as number) + (g[ch] as number)) / 2, 9);
+  });
+
   it('a fire instance flagged soot-less (tint 1, `soot_tail: false`) fades as it cools instead of turning black (GH-1705 D1)', () => {
     // Literal inputs: a dense fire sample (uv -0.6, -0.5; seed 0.77; the stand-in atlases), late in life at t 0.57 -- past the cooling
     // ramp (cool = smoothstep(0.10, 0.42, t - 0.1 core) = 1), before the alpha fade starts (0.55..1 barely begun). There

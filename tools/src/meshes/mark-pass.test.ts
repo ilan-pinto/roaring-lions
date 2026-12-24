@@ -74,9 +74,12 @@ describe('mark pass refusals', () => {
     expect(() => applyMark(docOf(good, ['kit_armour_1_turret_hull']), 'mbt_lavi', measure())).toThrow(/BEFORE kit and wreck/);
     expect(() => applyMark(docOf(good, ['death_root']), 'mbt_lavi', measure())).toThrow(/BEFORE kit and wreck/);
   });
-  it('refuses a mark outside the approved 1.5-2.5% band, or one over a black bake', () => {
-    expect(() => applyMark(docOf(good), 'mbt_lavi', measure({ team_fraction: 0.05 }))).toThrow(/outside 1\.5-2\.5%/);
+  it('refuses a mark outside the 1-2.5% band (floor lowered from 1.5% by the lead, 8 Dec, GH-2113), or one over a black bake', () => {
+    expect(() => applyMark(docOf(good), 'mbt_lavi', measure({ team_fraction: 0.05 }))).toThrow(/outside 1-2\.5%/);
     expect(() => applyMark(docOf(good), 'mbt_lavi', measure({ team_fraction: 0.001 }))).toThrow(/outside/);
+    // the floor: 0.5% is refused, 1.05% (inside the lowered floor, outside the old one) is not
+    expect(() => applyMark(docOf(good), 'mbt_lavi', measure({ team_fraction: 0.005 }))).toThrow(/outside 1-2\.5%/);
+    expect(() => applyMark(docOf(good), 'mbt_lavi', measure({ team_fraction: 0.0105 }))).not.toThrow();
     expect(() => applyMark(docOf(good), 'mbt_lavi', measure({ luma: 0 }))).toThrow(/luma/);
   });
   it('writes the mark, marks the scene and DROPS the flat textures, keeping the base colour', () => {
@@ -294,6 +297,21 @@ describe('each variant\'s box is placed for ITS hull', () => {
 });
 
 describe('the roster pin: validate:meshes requires a mark on exactly the recipe ids', () => {
+  it('MARK_FRACTION_BAND (python) equals TEAM_FRACTION_BAND, and lavi_mark.py draws the same inset panel (GH-2113)', () => {
+    const code =
+      'import sys, json\n' +
+      `sys.path.insert(0, ${JSON.stringify(path.join(REPO, 'tools'))})\n` +
+      `sys.path.insert(0, ${JSON.stringify(path.join(REPO, 'tools', 'vehicles'))})\n` +
+      'sys.argv = ["x"]\n' +
+      'import validate_mesh_assets as v\n' +
+      'import lavi_mark as L\n' +
+      'print(json.dumps([list(v.MARK_FRACTION_BAND), L.CLOTH_INSET_END, L.CLOTH_HALF_SCALE]))\n';
+    const r = spawnSync('python3', ['-c', code], { cwd: REPO, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`python failed: ${r.stderr}`);
+    const [band, inset, half] = JSON.parse(r.stdout.trim().split('\n').pop()!) as [number[], number, number];
+    expect(band).toEqual([...TEAM_FRACTION_BAND]);
+    expect([inset, half]).toEqual([0.02, 0.96]);
+  }, 60_000);
   it('MARK_REQUIRED (python) equals MARK_RECIPES (TypeScript)', () => {
     const code =
       'import sys, json\n' +
@@ -419,6 +437,81 @@ function bounds(doc: Document, name: string): { min: V3; max: V3 } {
   }
   return { min, max };
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// GH-2113 (the lead's ruling of 8 Dec, Option B): what the shader DRAWS is the cloth panel, the roof box inset 2% of its
+// length at each x end and to 0.96 of its half-width, with NO flank band. The GLB still declares its two boxes
+// (`team_fraction`, about 2%, checked above); this gates the drawn panel against TEAM_FRACTION_BAND (1.0-2.5% since the same
+// ruling). Independent of the shader and of the python: the inset is two LITERALS here, and `team-mask.node.test.ts` pins
+// the shader's own constants to the same two literals. The Lavi line by triangle centroids on the two hull-role meshes (its
+// triangles are small); the carriers by SUBDIVIDED sub-triangles on `hull_hull` (their roofs are a few huge triangles).
+// ---------------------------------------------------------------------------------------------------------------------
+const DRAWN_INSET_END = 0.02;
+const DRAWN_HALF_SCALE = 0.96;
+
+function inDrawnPanel(c: readonly number[], ny: number, roof: TeamMark['roof']): boolean {
+  const d = (roof.x[1] - roof.x[0]) * DRAWN_INSET_END;
+  return (
+    c[0]! >= roof.x[0] + d && c[0]! <= roof.x[1] - d && Math.abs(c[2]!) <= roof.z_half * DRAWN_HALF_SCALE &&
+    c[1]! >= roof.y[0] && c[1]! <= roof.y[1] && ny >= roof.min_ny
+  );
+}
+
+/** The drawn panel's area on one mesh node: `subdiv` 1 tests each triangle's centroid, more tests a regular grid of sub-triangles. */
+function drawnArea(doc: Document, nodeName: string, roof: TeamMark['roof'], subdiv: number): number {
+  const prim = doc.getRoot().listNodes().find((n) => n.getName() === nodeName)!.getMesh()!.listPrimitives()[0]!;
+  const pos = prim.getAttribute('POSITION')!;
+  const nrm = prim.getAttribute('NORMAL')!;
+  const idx = prim.getIndices()!.getArray()!;
+  let covered = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const P = [0, 1, 2].map((k) => pos.getElement(idx[t + k]!, [0, 0, 0]) as V3);
+    const N = [0, 1, 2].map((k) => nrm.getElement(idx[t + k]!, [0, 0, 0]) as V3);
+    const e1 = [0, 1, 2].map((a) => P[1]![a]! - P[0]![a]!);
+    const e2 = [0, 1, 2].map((a) => P[2]![a]! - P[0]![a]!);
+    const area = 0.5 * Math.hypot(e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!);
+    const share = area / (subdiv * subdiv);
+    for (let i = 0; i < subdiv; i++) {
+      for (let j = 0; j < subdiv - i; j++) {
+        for (const up of [true, false]) {
+          if (!up && j >= subdiv - i - 1) continue;
+          const bu = up ? (i + 1 / 3) / subdiv : (i + 2 / 3) / subdiv;
+          const bv = up ? (j + 1 / 3) / subdiv : (j + 2 / 3) / subdiv;
+          const bw = 1 - bu - bv;
+          const c = [0, 1, 2].map((a) => bw * P[0]![a]! + bu * P[1]![a]! + bv * P[2]![a]!);
+          const n = [0, 1, 2].map((a) => bw * N[0]![a]! + bu * N[1]![a]! + bv * N[2]![a]!);
+          if (inDrawnPanel(c, n[1]! / Math.hypot(n[0]!, n[1]!, n[2]!), roof)) covered += share;
+        }
+      }
+    }
+  }
+  return covered;
+}
+
+/** The drawn panel's share of the live surface: the hull-role meshes over every live mesh. */
+async function drawnFraction(id: (typeof ALL_MARKED)[number]): Promise<number> {
+  const doc = await load(id);
+  const m = markOf(doc);
+  const carrier = (CARRIERS as readonly string[]).includes(id);
+  const carriers = carrier ? ['hull_hull'] : ['hull_hull', 'turret_hull'];
+  const live = carrier ? ['hull_hull', 'hull_rubber', 'turret_metal', 'turret_plate'] : LIVE;
+  const covered = carriers.reduce((s, n) => s + drawnArea(doc, n, m.roof, carrier ? SUBDIV : 1), 0);
+  return covered / live.reduce((s, n) => s + coverage(doc, n, m).total, 0);
+}
+
+describe('GH-2113: the cloth panel the shader DRAWS sits inside TEAM_FRACTION_BAND on every marked vehicle', () => {
+  it('the band is 1.0-2.5% (the lead lowered the floor from 1.5%, 8 Dec)', () => {
+    expect(TEAM_FRACTION_BAND).toEqual([0.01, 0.025]);
+  });
+
+  it.each(ALL_MARKED)('%s', async (id) => {
+    const f = await drawnFraction(id);
+    expect(f, `${id}: the drawn panel covers ${(f * 100).toFixed(3)}%`).toBeGreaterThanOrEqual(TEAM_FRACTION_BAND[0]);
+    expect(f, `${id}: the drawn panel covers ${(f * 100).toFixed(3)}%`).toBeLessThanOrEqual(TEAM_FRACTION_BAND[1]);
+    // and it is SMALLER than the two boxes the GLB declares: the band is gone, the roof box is inset
+    expect(f).toBeLessThan(markOf(await load(id)).team_fraction);
+  }, 60_000);
+});
 
 describe.each(CARRIERS)('the shipped carrier %s', (id) => {
   it('carries its mark on the HULL alone, ships its normal map and base colour only, and keeps its wreck and bake luma', async () => {
@@ -604,11 +697,21 @@ describe('check_team_marks (validate:meshes)', () => {
     });
     expect(f.join('\n')).toMatch(/a kit part is pinned at uv .* no exclusion pin covers/);
   }, 60_000);
-  it.each(ALL_MARKED)('%s: a mark outside the 1.5-2.5% band fails', async (id) => {
+  it.each(ALL_MARKED)('%s: a mark outside the 1-2.5% band fails', async (id) => {
     const f = await check((m) => {
       m.team_fraction = 0.06;
     }, { id });
-    expect(f.join('\n')).toMatch(/outside 1\.5-2\.5%/);
+    expect(f.join('\n')).toMatch(/outside 1-2\.5%/);
+  }, 60_000);
+  it('the floor is 1.0% (GH-2113): 0.5% fails, 1.05% (under the old 1.5% floor) passes', async () => {
+    const low = await check((m) => {
+      m.team_fraction = 0.005;
+    });
+    expect(low.join('\n')).toMatch(/covers 0\.50% of the surface, outside 1-2\.5%/);
+    const ok = await check((m) => {
+      m.team_fraction = 0.0105;
+    });
+    expect(ok.join('\n')).not.toMatch(/outside/);
   }, 60_000);
   it('an inside-out box and a missing luma fail', async () => {
     const f = await check((m) => {

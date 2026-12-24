@@ -3,7 +3,8 @@
  *
  * What the side knows decides what is drawn, never where the device is (`Sim.deviceContactLevel`):
  *  - not suspected (level 0): nothing at all -- a mark would be the device's position, x-ray;
- *  - suspected (1): the HUD's own suspicion mark, the hollow diamond every suspected contact wears (`contact-marks.ts`);
+ *  - suspected (1): the hollow diamond of a suspected contact (`contact-marks.ts`), laid flat on the road. A suspected unit's
+ *    stands over a body, and over a roof when the unit is inside a building, so the shape alone tells the two apart;
  *  - identified (2): a filled diamond, and the ring the trigger reaches, at the trigger radius `data/devices.json` gives the
  *    sim (`trigger_radius_tiles`), so the drawn ring and the sim's trigger are one number.
  *
@@ -14,7 +15,7 @@
 import catalogue from '../../../../../data/devices.json';
 import type { Munition, MunitionClassId } from '../munitions';
 import { MUNITIONS } from '../munitions';
-import type { ContactTri } from './contact-marks';
+import { contactHaloTriangles, contactTriangles, type ContactTri } from './contact-marks';
 
 interface DeviceRow {
   readonly trigger_radius_tiles: number;
@@ -60,4 +61,21 @@ export function identifiedDeviceTriangles(h: number): ContactTri[] {
     [n, e, s],
     [n, s, w],
   ];
+}
+
+/** A mark laid on the ground plane: twice as wide as it is tall, as the 64 by 32 px tile is. It keeps its height, so it is no
+ *  fainter than the upright mark. */
+function laidFlat(tris: readonly ContactTri[]): ContactTri[] {
+  const flat = ([x, y]: Pt): Pt => [x * 2, y];
+  return tris.map(([a, b, c]) => [flat(a), flat(b), flat(c)]);
+}
+
+/** The suspected mark: the suspicion diamond of half-height `h` overlay px, laid flat. */
+export function suspectedDeviceTriangles(h: number): ContactTri[] {
+  return laidFlat(contactTriangles('unknown', h));
+}
+
+/** The dark halo under the suspected mark, `halo` px past both edges of its ring at the top and the bottom. */
+export function suspectedDeviceHalo(h: number, halo: number): ContactTri[] {
+  return laidFlat(contactHaloTriangles('unknown', h, halo));
 }

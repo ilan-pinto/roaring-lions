@@ -860,7 +860,10 @@ describe('BASELINES layerChecks', () => {
     // lit unit bodies at a readable size.
     expect(byLayer.get('unit-surface')?.sort()).toEqual(['kitted', 'vehicle']);
     // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it.
-    expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle']);
+    // Slice 2: the same layer hides the glint on the water's ripple rings, which only the one rain map shows.
+    expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle', 'wetland']);
+    // Ruling D9: the four rain layers had no gated frame before `wetland`.
+    for (const layer of ['wet', 'marsh', 'ripples', 'rain']) expect(byLayer.get(layer), layer).toEqual(['wetland']);
   });
 
   it('sets every floor strictly below the signal it was measured from, on both metrics', () => {
@@ -889,6 +892,14 @@ describe('BASELINES layerChecks', () => {
         // GH-2667: linux-x64-swiftshader, visual-scenes (2), bit-identical: ci.yml run 50131380431 job 154579389631 (dev 5433a1c12),
         // run 50158524347 job 154675015032 (dev a69318f8f) and run 50126730619 job 154563036730 (a PR merge ref); four more PR runs read the same.
         backdrop: { px: 230860, mean: 8.1488 },
+      },
+      wetland: {
+        // GH-1361 slice 2, 23 Dec 2026: relief-read-signal.ts --scenario=wetland, 3 fresh-page runs on linux SwiftShader, bit-identical.
+        glint: { px: 391, mean: 0.0317 },
+        wet: { px: 1309, mean: 0.6091 },
+        marsh: { px: 887, mean: 0.4191 },
+        ripples: { px: 373, mean: 0.0324 },
+        rain: { px: 12103, mean: 0.6885 },
       },
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
@@ -950,6 +961,8 @@ describe('BASELINES layerChecks', () => {
         haze: { px: 4, mean: 0.3875 },
         scatter: { px: 4344, mean: 0.4536 },
         decor: { px: 52587, mean: 4.7771 },
+        // GH-2647: RL Old Mac's one Metal reading of the gate's own capture (report-only until three CI readings replace it).
+        'rock-detail': { px: 319, mean: 0.2737 },
         'ground-albedo': { px: 8, mean: 1.9043 },
         vignette: { px: 59402, mean: 3.4137 },
         // G5 (`skirtRing`, 2026-09-25): region-scoped to `{x:0,y:0,w:260,
@@ -1548,7 +1561,7 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
 // GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
 // readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
 describe('report-only layer checks (GH-2170)', () => {
-  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop']);
+  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop', 'relief/rock-detail']);
   const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
   it('only the checks listed here are report-only, and each says what ends it', () => {
     const found: string[] = [];
@@ -1565,6 +1578,12 @@ describe('report-only layer checks (GH-2170)', () => {
     expect(c).toBeDefined();
     expect(c?.holdHidden).toBeUndefined();
     expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([42, 0.0089]);
+  });
+  it('`relief` asks whether the rock detail layer draws, at a provisional floor a third of RL Old Mac\'s 319 px / 0.2737 (GH-2647)', () => {
+    const c = (BASELINES.relief.layerChecks ?? []).find((x) => x.layer === 'rock-detail');
+    expect(c).toBeDefined();
+    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([106, 0.0912]);
+    expect(c?.reportOnly).toMatch(/GH-2647/);
   });
   it('a report-only verdict carries its failures but none of them vote; a gated one votes them all', () => {
     const c = positiveKittedBloom();

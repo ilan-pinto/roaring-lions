@@ -675,6 +675,16 @@ const JEEP: UnitTypeJson = {
   sensors: { optics: 2, sight_tiles: 10, signature: 1 },
 };
 
+/** GH-3089: a wheeled vehicle with its OWN measured row in `VEHICLE_TRACK_FOOTPRINT` (the jeep has none). Registered
+ *  last, so no other type's index moves. */
+const KIPOD: UnitTypeJson = {
+  id: 'apc_kipod',
+  role: 'apc',
+  hull: { hp: 400, armor: { front: 8, side: 8, rear: 8 } },
+  mobility: { speed_tiles_s: 6, wheeled: true },
+  sensors: { optics: 2, sight_tiles: 10, signature: 1 },
+};
+
 const MAP = 24;
 
 interface Harness {
@@ -698,6 +708,7 @@ function harness(
   sim.addUnitType(HARD);
   sim.addUnitType(SOFT);
   sim.addUnitType(JEEP);
+  sim.addUnitType(KIPOD);
   const r = new ThreeRenderer(sim, {
     ...makeOpts(),
     ...(opts.decalShowcase ? { decalShowcase: opts.decalShowcase } : {}),
@@ -909,6 +920,46 @@ describe('the ground remembers (spec §3.3)', () => {
     expect([...wheeled]).toEqual(['tyre']);
     expect(priv.decalsFading.liveCount).toBeGreaterThan(0);
     expect(priv.decalsPersistent.liveCount).toBe(0);
+    r.dispose();
+  });
+  // GH-3089. The table's own rows reach the ground: literals, not the table read back.
+  it("lays a measured vehicle's prints at its own spacing and width, and the rest at their kind's (GH-3089)", () => {
+    const { r, priv } = harness();
+    const spy = vi.spyOn(priv, 'stampGroundDecal');
+    driveOneTile(r, 'apc_kipod');
+    const kipod = spy.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tyre');
+    spy.mockClear();
+    driveOneTile(r, 'jeep_shoded');
+    const jeep = spy.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tyre');
+    expect(kipod.length).toBeGreaterThanOrEqual(2);
+    expect(jeep.length).toBeGreaterThanOrEqual(2);
+    // A pair straddles the path: twice the half spacing apart, whichever way the vehicle heads (the jeep steers
+    // round the parked Kipod, so its pair is not square to the map).
+    const apart = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
+    expect(apart(kipod[0], kipod[1])).toBeCloseTo(2 * 0.502, 6);
+    expect(kipod.every((s) => s.halfWidth === 0.091)).toBe(true);
+    expect(apart(jeep[0], jeep[1])).toBeCloseTo(2 * 0.16, 6);
+    expect(jeep.every((s) => s.halfWidth === 0.035)).toBe(true);
+    r.dispose();
+  });
+  it("lays a measured vehicle's launch churn behind its own wheels (GH-3089)", () => {
+    const { r, priv, sim } = harness();
+    const e = sim.spawn(typeIndex(sim, 'apc_kipod'), 0, fx.from(3.5), fx.from(12.5));
+    r.snapshot();
+    // Stand long enough to count as halted, then drive off: the first moving tick is the launch.
+    for (let t = 0; t < 60; t++) {
+      sim.tick();
+      r.snapshot();
+    }
+    const spy = vi.spyOn(priv, 'stampGroundDecal');
+    sim.queueCommand({ kind: 'move', ids: [e], x: fx.from(8.5), y: fx.from(12.5) });
+    for (let t = 0; t < 20; t++) {
+      sim.tick();
+      r.snapshot();
+    }
+    const churn = spy.mock.calls.map(([s]) => s).filter((s) => s.kind === 'churn');
+    expect(churn).toHaveLength(2);
+    expect(Math.hypot(churn[0].x - churn[1].x, churn[0].z - churn[1].z)).toBeCloseTo(2 * 0.502, 6);
     r.dispose();
   });
   // F-11. R-15's seam guarantee (feather overlap = exactly one feather) holds

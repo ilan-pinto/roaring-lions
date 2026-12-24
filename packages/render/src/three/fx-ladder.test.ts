@@ -96,7 +96,8 @@ function blastLevel(em: EmitterSpec, power: number): Level {
 const SHELL_RUNG: readonly MunitionClassId[] = ['grenade', 'mortar', 'direct_he', 'missile_he', 'heavy_artillery', 'blade', 'tank_gun'];
 const SUPPORT_RUNG: readonly MunitionClassId[] = ['air_strike'];
 // GH-1947: the vest is `demolition`'s blast under another hole: the demolition rung.
-const DEMOLITION_RUNG: readonly MunitionClassId[] = ['demolition', 'vest'];
+// GH-2887: a buried or ground charge (the roadside device) is a placed charge on open ground: the demolition rung, its own look.
+const DEMOLITION_RUNG: readonly MunitionClassId[] = ['demolition', 'vest', 'buried_charge'];
 
 /** A munition class's level, through the renderer's own functions. The light is read at the class's largest
  *  mapped splash (its radius grows with S; its intensity does not). */

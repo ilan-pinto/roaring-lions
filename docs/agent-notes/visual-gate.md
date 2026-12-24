@@ -490,3 +490,11 @@ its own instrument (`tools/src/perf/value-census.ts`), wired into no workflow, a
   the list's mapping is read by a person. Today's
   `notShot` routes: `briefing` (a redirect onto `mission`), `profile` and `versus-public` (accounts are off in CI), `skirmish` and `replay` (not walked yet), and
   the four DEV-only arena tool screens.
+
+## The `wetland` scenario (GH-1361 slice 2, ruling D9)
+
+`ein_qasab` at tile (17,39), zoom 1, tick 100: rain on the marsh edge beside the sandbox force, with the same water under the fog of war beyond.
+It is the first gated rain map, and gives `wet`, `marsh`, `ripples`, `rain` and the water's share of `glint` their first layer checks. Rain, ripples and
+their glint all run on the sim clock, so the frozen frame repaints at 0 px. **It has no baseline until the bless from CI** (D10: a PR of its own, after
+the lead has looked), so CI's `visual` job is red on the missing entry until then. Hiding `ripples` takes the
+glint on their rings away too, so the two checks read nearly the same number here.

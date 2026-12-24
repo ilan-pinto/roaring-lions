@@ -18,7 +18,7 @@
  *
  * Reduced motion drops the clods (a frame-time read in the renderer) and keeps the decal, which does not move.
  */
-import { TRACK_FOOTPRINT, trackStampCenters, type VehicleTrackKind } from '../vehicle-tracks';
+import { TRACK_FOOTPRINT, trackStampCenters, type TrackFootprint, type VehicleTrackKind } from '../vehicle-tracks';
 
 export const CHURN_EVENT_NONE = 0;
 export const CHURN_EVENT_PIVOT = 1;
@@ -128,11 +128,20 @@ export interface ChurnStamp {
   readonly facingNorm: number;
 }
 
-/** The decals one event lays: under each track on a pivot, behind each driven wheel or track on a launch. */
-export function churnStamps(event: ChurnEvent, cx: number, cy: number, facingNorm: number, kind: VehicleTrackKind): ChurnStamp[] {
+/** The decals one event lays: under each track on a pivot, behind each driven wheel or track on a launch.
+ *  `footprint` is the vehicle's own (GH-3089, `trackFootprintFor`), so the churn marks lie on its ruts; left out, the
+ *  kind's. The clod PARTICLES (`CLOD_SPAWN_OFFSET_TILES`) do not read it: they are thrown from a fixed 0.6 tile out. */
+export function churnStamps(
+  event: ChurnEvent,
+  cx: number,
+  cy: number,
+  facingNorm: number,
+  kind: VehicleTrackKind,
+  footprint: TrackFootprint = TRACK_FOOTPRINT[kind]
+): ChurnStamp[] {
   if (event === CHURN_EVENT_NONE) return [];
   if (event === CHURN_EVENT_PIVOT) {
-    return trackStampCenters(cx, cy, facingNorm, kind).map((c) => ({
+    return trackStampCenters(cx, cy, facingNorm, kind, footprint).map((c) => ({
       x: c.x,
       y: c.y,
       halfLength: CHURN_PIVOT_RADIUS_TILES,
@@ -145,7 +154,8 @@ export function churnStamps(event: ChurnEvent, cx: number, cy: number, facingNor
     cx - Math.cos(rad) * CHURN_LAUNCH_BACK_TILES,
     cy - Math.sin(rad) * CHURN_LAUNCH_BACK_TILES,
     facingNorm,
-    kind
+    kind,
+    footprint
   ).map((c) => ({
     x: c.x,
     y: c.y,

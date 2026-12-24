@@ -392,7 +392,8 @@ const FRAG = /* glsl */ `
       alpha = density * mix(uSmokeAlpha, 0.97, oil) * smoothstep(0.0, 0.06, vT) * (1.0 - smoothstep(late, 1.0, vT));
     } else {
       // GH-1918: a DIRT billow reads its tint as how long it stays dark (a jet's soil); 0, every other dirt, is the shipped ramp.
-      col = mix(uDirtDark, uDirt, smoothstep(0.0, 0.6, vT) * (1.0 - vTint)) * uLight * shade;
+      // GH-2887: vWhite on a DIRT billow greys it toward dark gunmetal (a grey-brown soil); 0, every shipped dirt, is the ramp exactly.
+      col = mix(mix(uDirtDark, uDirt, smoothstep(0.0, 0.6, vT) * (1.0 - vTint)), uSmoke * 0.6, vWhite) * uLight * shade;
       alpha = density * 0.95 * (1.0 - smoothstep(0.45, 1.0, vT));
     }
     gl_FragColor = vec4(col, alpha * vAlpha);
@@ -750,7 +751,10 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   const smokeAlpha = o.mul(o.mul(o.mul(density, o.mix(i.smokeAlpha, L(0.97), oil)), ss(0, 0.06, t)), o.sub(L(1), o.smoothstep(late, L(1), t)));
 
   // DIRT: the ground's dust tones, lit.
-  const dirtCol = o.mul(o.mul(o.mix(c.dirtDark, c.dirt, o.mul(ss(0, 0.6, t), o.sub(L(1), i.tint))), i.light), shade);
+  // GH-2887: `white` on a DIRT billow is how far it greys, toward a dark gunmetal (a grey-brown soil, not the dust ramp's mustard);
+  // 0 (every shipped dirt) is the ground's dust tones exactly, `mix(x, y, 0) == x`.
+  const dirtBase = o.mix(c.dirtDark, c.dirt, o.mul(ss(0, 0.6, t), o.sub(L(1), i.tint)));
+  const dirtCol = o.mul(o.mul(o.mix(dirtBase, o.mul(c.smoke, L(0.6)), i.whiteAmount), i.light), shade);
   const dirtAlpha = o.mul(o.mul(density, L(0.95)), o.sub(L(1), ss(0.45, 1, t)));
 
   const byType = (f: T, sm: T, d: T): T => o.selectLt(i.type, L(0.5), f, o.selectLt(i.type, L(1.5), sm, d));
@@ -801,7 +805,7 @@ export interface FlipbookSpawn {
   type: typeof FLIP_FIRE | typeof FLIP_SMOKE | typeof FLIP_DIRT | typeof FLIP_SPARK;
   /** SMOKE only: 0 soot, 1 dust; NEGATIVE is oil (-1..0, `-oil`), which overrides dust. */
   tint?: number;
-  /** SMOKE only, 0..1: how far the puff turns white (HE smoke), beside `tint`. */
+  /** SMOKE: 0..1, how far the puff turns white (HE smoke), beside `tint`. DIRT (GH-2887): how far it greys toward dark gunmetal. */
   white?: number;
   /** 0..1, a multiplier on the drawn alpha (GH-1197). Absent is 1. */
   alpha?: number;
@@ -1193,13 +1197,15 @@ export class FlipbookFx {
    * Spawns a recipe authored as an emitter's `flipbook` array
    * (`vfx_emitter.schema.json`'s `flipbook_layer`), at origin (x, h, z) in
    * world units, at `power`, with the bore along `dirRad` (x = cos, z = sin)
-   * and the ground at `groundH` for an `at_ground` layer. The numbers live in
+   * and the ground at `groundH` for an `at_ground` layer. `sizeMul` (GH-3088, default 1, which
+   * changes nothing) scales every billow's size and, by its square, the count of each layer (at least one). The numbers live in
    * `data/vfx/*.json`; this is the one interpreter. Returns the instance count.
    */
   spawnRecipe(
     layers: readonly FlipbookLayerSpec[],
     x: number, h: number, z: number, power: number,
-    dirRad = 0, groundH = h
+    dirRad = 0, groundH = h,
+    sizeMul = 1
   ): number {
     const dx = Math.cos(dirRad);
     const dz = Math.sin(dirRad);
@@ -1213,7 +1219,9 @@ export class FlipbookFx {
       // The lowest effects tier: sparks go, and a layer that declares
       // `low_fraction` spawns only that share of its count (rounded up).
       if (this.fxDetail === 0 && type === FLIP_SPARK) continue;
-      const count = this.fxDetail === 0 && L.low_fraction !== undefined ? Math.ceil(L.count * L.low_fraction - 1e-9) : L.count;
+      const count0 = this.fxDetail === 0 && L.low_fraction !== undefined ? Math.ceil(L.count * L.low_fraction - 1e-9) : L.count;
+      // GH-3088: a smaller burst is a lighter cloud, by the square of its size (an area), never none: 1 changes nothing.
+      const count = sizeMul === 1 ? count0 : Math.max(1, Math.round(count0 * sizeMul * sizeMul));
       const off = L.offset ?? {};
       const v = L.velocity;
       const y0 = (L.at_ground ? groundH : h) + (off.up ?? 0);
@@ -1234,6 +1242,7 @@ export class FlipbookFx {
         const s = L.scale;
         let scale = s.base + (s.per_power ?? 0) * power + (s.per_index_power ?? 0) * k * power + (s.rand ? s.rand * this.rand() : 0);
         if (L.scale_from === 'fireball') scale *= fireball;
+        scale *= sizeMul;
         this.push(
           px, y0, pz,
           Math.cos(a) * radial + dx * along, up, Math.sin(a) * radial + dz * along,

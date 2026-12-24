@@ -421,8 +421,8 @@
  *                 consults, the `units` rule: the frame re-derives the
  *                 amplitude every frame (the preset and reduced motion may
  *                 zero it), so a bare uniform write would hold only until the
- *                 gate's repaint. No `layerChecks` entry: no gated scenario
- *                 rains (`wet` is P5's).
+ *                 gate's repaint. The gated `wetland` scenario (GH-1361)
+ *                 votes on this one and on `wet`, `marsh` and `rain`.
  * - `rain`        the falling rain's one instanced mesh (`units/rain-batch.ts`,
  *                 GH-871 P4 T8). A FLAG (`ThreeRenderer.rainDebugHidden`) the
  *                 per-frame visibility write (`writeRainVisibility`) consults,
@@ -470,6 +470,11 @@ export const DEBUG_LAYERS = [
   'decor',
   'props',
   'wind',
+  // GH-2647: the decor rock batch's M2 detail layer (`terrain/rock-detail.ts`): grain, speckle, cracks, the foot, tint jitter.
+  // Writes the renderer's one strength record 1 -> 0 (`mix(tone, detailed, strength)`), shared by reference with every rebuild's
+  // rock material and its node twin: a uniform write nothing per frame re-asserts, the `wind` shape. Hidden is the plain ramp tone
+  // the rock batch drew before GH-2647. Witnessed (report-only, GH-2170's provisional shape) by the `relief` scenario's layer check.
+  'rock-detail',
   'ground-albedo',
   'macro',
   'roads',
@@ -542,12 +547,12 @@ export const DEBUG_LAYERS = [
   'wounded-read',
   // GH-871 P4 T4: the wet ground. `wet` and `marsh` are stashes on the ground
   // material's wet uniforms; `ripples` is a flag the per-frame write consults.
-  // All three are 0 on a map that does not rain. P5's `wet` scenario votes them.
+  // All three are 0 on a map that does not rain. The gated `wetland` scenario votes them.
   'wet',
   'marsh',
   'ripples',
   // GH-871 P4 T8: the falling rain's mesh (`units/rain-batch.ts`), behind a flag the per-frame
-  // visibility write consults. 0 on a map that does not rain. P5's `wet` scenario votes it.
+  // visibility write consults. 0 on a map that does not rain. The gated `wetland` scenario votes it.
   'rain',
   // Look uplift L1 (GH-943): the sky environment on units, buildings and props. See the doc entry.
   'environment',
@@ -602,7 +607,8 @@ export const DEBUG_LAYERS = [
   'ragdolls',
   // GH-1361 slice 1: the sun-glint lobe on unit glass and gunmetal (`units/sun-glint.ts`). A FLAG `stepSunGlint` consults on EVERY frame
   // before it writes the shared gain uniform, so a hide holds across a repaint (the `unitsDebugHidden` standard). Witnessed by the
-  // gated `vehicle` scenario's layer check.
+  // gated `vehicle` scenario's layer check. Slice 2: the same flag hides the glint on a rain map's ripple rings (`terrain/mesh.ts`),
+  // witnessed by the `wetland` scenario.
   'glint',
 ] as const;
 

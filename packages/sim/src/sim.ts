@@ -10224,6 +10224,25 @@ export class Sim {
     return this.losRay(ex >> 16, ey >> 16, gx, gy, this.eyeLift(id), 0) >= 0;
   }
 
+  /**
+   * GH-3064: how unit `id` looks out of the building it garrisons, for the fog of war: the building, the levels its floor lifts the
+   * eye above the window's ground (`eyeLift`) and its sight radius from inside, a field work's bonus included (`sightOf`). Null in
+   * the open and for an id that is no unit. The numbers are the ones `canObserve` uses. READ-ONLY: no random draw, no state written.
+   */
+  lookoutOf(id: number): { structure: number; lift: number; sight: Fx } | null {
+    if (!(id >= 0 && id < this.count)) return null;
+    const structure = this.garrisonedIn[id];
+    return structure < 0 ? null : { structure, lift: this.eyeLift(id), sight: this.sightOf(id) };
+  }
+
+  /** GH-3064: the tile unit `id` looks from toward the point (x, y): its own, or the window its building offers that way
+   *  (`eyePoint`). `id` must be a unit. No random draw and no hashed state written; it leaves the `eyeX`/`eyeY` scratch changed, which
+   *  every reader in the sim writes again first (the argument at `focusHurts`). */
+  lookoutTile(id: number, x: Fx, y: Fx): number {
+    this.eyePoint(id, x, y);
+    return (this.eyeY >> 16) * this.width + (this.eyeX >> 16);
+  }
+
   private fireAt(shooter: number, slot: number, w: WeaponStats, target: number): void {
     const tx = this.posX[target];
     const ty = this.posY[target];

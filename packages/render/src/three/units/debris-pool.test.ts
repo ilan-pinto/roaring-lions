@@ -133,6 +133,31 @@ describe('the pool', () => {
     pool.dispose();
   });
 
+  it('a collapse (evictOldest) on a full pool replaces the OLDEST pieces, one of its own never, and a hit still drops (GH-3088)', () => {
+    const pool = new DebrisPool({ pool: 9, shadows: false });
+    const spawned = (): number[] => {
+      const out: number[] = [];
+      for (let sh = 0; sh < 3; sh++) for (let i = 0; i < 3; i++) out.push(pool.slot(sh, i).p0[3]);
+      return out.sort((a, b) => a - b);
+    };
+    pool.step(16, 0);
+    expect(pool.spawn(plans(5), grey(5))).toBe(5);
+    pool.step(16, 5_000);
+    expect(pool.spawn(plans(4), grey(4))).toBe(4);
+    pool.step(16, 6_000);
+    // A hit's three pieces: no slot, dropped (the old rule).
+    expect(pool.spawn(plans(3), grey(3))).toBe(0);
+    // A collapse's three: all placed, over three of the five pieces dated 0, none over the four dated 5,000.
+    expect(pool.spawn(plans(3), grey(3), undefined, 'masonry', true)).toBe(3);
+    expect(spawned()).toEqual([0, 0, 5_000, 5_000, 5_000, 5_000, 6_000, 6_000, 6_000]);
+    expect(pool.liveCount).toBe(9);
+    // A collapse bigger than the pool never eats itself: nine fresh pieces take the nine slots, a tenth has none.
+    pool.step(16, 7_000);
+    expect(pool.spawn(plans(10), grey(10), undefined, 'masonry', true)).toBe(9);
+    expect(spawned()).toEqual(Array(9).fill(7_000));
+    pool.dispose();
+  });
+
   it('never steals a live piece: a full pool places nothing until a fade frees a slot', () => {
     const pool = new DebrisPool({ pool: 9, shadows: false });
     expect(pool.spawn(plans(9), grey(9))).toBe(9);

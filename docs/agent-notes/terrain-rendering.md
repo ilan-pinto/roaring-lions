@@ -218,6 +218,19 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `decor-place.ts`'s `tree` family alone; its twin-tree tests are now the rule's only pin. Gate: `wind` is its own `DEBUG_LAYERS` entry and its own floor (406 px / 0.0284 on
   `quiet`, one-third-of-smallest-of-three; hiding it drives `uSwayAmp` to 0 and every foliage
   vertex snaps to rest at the frozen tick).
+- **The fog of war follows the ground (GH-3054; the lead, 22 Dec 2026: "Yes, on every map").** `hasSight` (`three/fog.ts`) makes the
+  same comparison as `Sim.losRay`, on the sim's integer grid, for the player and for the versus computer (`fog-tracker.ts`).
+  `fogReliefOf` is the one place that hands over the ground and the sim's two heights; never copy the numbers.
+  `tools/src/fog_height.test.ts` asks `Sim.canObserve`, tile by tile, on every shipped map. Not covered: smoke. **A gated scene on a hilly map needs a unit that can see its subject, or no fog**: the four `qarn_hadid` scenes
+  take the spectator's view (`QARN_CLEAR`, `qarn-scenes-lit.test.ts`), which draws the enemy too, so check who stands in the frame.
+- **A man in a building lifts the fog from his window (GH-3064).** Which tile he looks from, how many levels his floor lifts him and how
+  far he sees, a field work's bonus included, are `Sim.lookoutTile` and `Sim.lookoutOf`, handed over by `fogWindowOf`; never work them
+  out again. `Sim.canObserve` itself won't do: it says a pinned man sees nothing and it stops at smoke, and the fog does neither.
+  `tools/src/fog_window.test.ts` puts a man in every building of every shipped map and compares the whole map with `canObserve`. Before,
+  the fog looked from the middle of the house and about half of what the men saw was dark. Cost of one refresh (every 4th snapshot) with
+  300 units, in Node on an M3 Pro, 23 Dec 2026: `khan_rafid_2` with 124 of them inside 0.31 -> 0.61 ms, `long_crest` with 20 inside
+  0.40 -> 0.53 ms. One man in each of the 82 houses of `khan_rafid_2` and nobody else, sight 10: 0.46 ms, against 0.18 ms for the same
+  82 men beside their houses (medians of 200 after 60 to warm up; a single cold call reads about 3 ms).
 - **Dust haze lives inside the fog-of-war pass, spliced BEFORE the shroud mix, and only where
   depth < 1** (R-13, R-14; `three/haze.ts`, `three/fog-pass.ts`, `three/time-of-day.ts`). It
   mixes toward a SCENE-REFERRED tint — the fog pass runs on the composer's HalfFloat, pre-tone-map
@@ -679,7 +692,21 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
   `uT2HasHeight`, or it wins every band it touches.
 - **Dry soil** (`dry_ground_01`) takes open ground where the macro field is high (`soilMask`, `T2_GREEN_SOIL_BIAS` on green), toned
   by the theme's `earth` palette tone.
-- **The node twin** draws a terrain2 owner hex-tiled and names the height blend, soil and mottle as unported (`GROUND_TERRAIN2_TERM`).
+- **The node twin draws the same terrain2 ground (GH-3085)**: the open slot plain with the mottle under it, the other slots hex-tiled
+  with patches weighed by height, dry soil as the sixth weight, the height-aware blend, and the soil tone laid before the road. The maths
+  is `ground-maths.ts` (`splitDrySoil`, `groundBlend`'s `t2`) on `terrain2.ts`'s own functions and constants. The legacy side spells the
+  same sums as GLSL text, so change one, change both. Two tests hold them together: `terrain2-parity.test.ts` runs that text beside the
+  shared maths, and `mesh.node.anti-tile.test.ts` runs the two whole fragment shaders, three's generated one included, on the same made-up
+  images (`glsl-run.support.ts`), which is what catches a wrong sampler, height, gradient or skip in `mesh.node.ts`.
+- **Where a dry-soil patch meets the GH-1226 height blend (node path only), the blend lies ON TOP, at the amplitudes the lead approved on
+  4 Dec 2026.** A patch is open ground and is treated as open ground: on slopes and crests it gives rock the same share as sand does, and in
+  hollows it is softened like the sand and its tone goes UNDER the hollow fill (`GroundStageInput.underTone`), which was tuned to keep red
+  soil weak there. Counted on the 44 desert and green maps in the tree, test tiles included (23 Dec 2026, a throwaway script, not in the
+  tree): soil is 9-12% of arid ground and 19-22% of green; the two meet on ten maps, where rock takes 1% (`khan_rafid_2`) to 23%
+  (`beit_sahwan_4`) of the patch area. Flat maps, `rujm_sawda` and the green maps never meet.
+- **A node skip (`TSL.If`) may only ASSIGN.** three runs an `If` body more than once while it builds, so taps built inside are built
+  twice; build the texel outside, assign it inside. The rock is always tapped where a height-blend record exists, because the blend
+  raises rock where the map's own weight is 0.
 - **Cost** (M3 Pro, Metal, DPR 2, high, boot view): +0.35 to +0.7 ms a frame; ground textures +11.2 MB GPU on arid (soil and
   mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws.
 

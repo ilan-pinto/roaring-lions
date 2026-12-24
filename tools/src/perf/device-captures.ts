@@ -4,7 +4,7 @@
  * team-colour sets, `reserved.team.variants`), a team defusing one, and a detonation in the pilot's own dusk light -- all on the REAL mission,
  * `beit_sahwan_4_subterranean`, whose `devices` block places the belt this photographs.
  *
- *   cd tools && npx tsx src/perf/device-captures.ts <out dir> [--only=marks,defuse,blast] [--cvd=default] [--gpu=metal|swiftshader] [--port=5251] [--attach]
+ *   cd tools && npx tsx src/perf/device-captures.ts <out dir> [--only=marks,house,defuse,blast] [--cvd=default] [--gpu=metal|swiftshader] [--port=5251] [--attach]
  *
  * It serves its own tree on `--port=<n>` (else DEVICE_CAPTURE_PORT, else 5251; never 5177, the lead's) or drives one you
  * started (`--attach`). Music is off before boot (`musicOffInitScript`), one browser, headless, Metal by default on macOS.
@@ -15,7 +15,9 @@
  * FINDS it with its search, and a rifle squad 2 tiles from device 1 SUSPECTS it with its eyes. The pit-gate device (2)
  * stays unknown and draws nothing. The defuse is that Yahalom team under a real `defuse` order, half way through its clock. The blast is device 1 going off under a carrier driven onto it, photographed on a
  * frame ladder with the sim stepped in lockstep (one tick every third 60 fps frame), its fireball frame at play zoom and close up too.
- * One more marks picture puts a suspected UNIT beside the suspected device, since both wear the hollow diamond.
+ * Two more pictures put a suspected UNIT beside the suspected device, since both wear a hollow diamond: one in the open (`marks`),
+ * and one inside the building beside the road (`house`), where a unit has neither body nor ring. Its diamond stands over the roof, but
+ * only while the building's middle tile is in sight, so a recon drone hangs over it; from the road there is only the wall banner.
  *
  * Every subject sits in the middle of the ground the store panel and the minimap leave free (`SUBJECT`), and every picture is saved twice:
  * the whole frame, and a crop round the subject (`<name>-crop.png`), which is what the sheet shows, a play-zoom crop at twice its size.
@@ -49,14 +51,16 @@ const CELL = { w: 480, h: 300 } as const;
 interface LionsWindow {
   __lions: {
     step(n: number): number;
-    renderer: { camera: { x: number; y: number; zoom: number }; frame(a: number, dt: number): void; worldToScreen(wx: number, wy: number): { x: number; y: number } };
+    renderer: { camera: { x: number; y: number; zoom: number }; frame(a: number, dt: number): void; isVisible(x: number, y: number): boolean; worldToScreen(wx: number, wy: number): { x: number; y: number } };
     sim: {
       entityCount: number;
       unitTypes: { id: string; hp: number; defuseTicks: number }[];
       defuseTicks: Int32Array;
       defuseTarget(id: number): number;
-      queueCommand(c: { kind: 'defuse'; ids: number[]; device: number }): void;
-      state: { alive: Uint8Array; hp: Int32Array; side: Uint8Array; typeIdx: Uint16Array; posX: Int32Array; posY: Int32Array };
+      queueCommand(c: { kind: 'defuse'; ids: number[]; device: number } | { kind: 'garrison'; ids: number[]; structure: number }): void;
+      structureCount: number;
+      structures: { cx: Int32Array; cy: Int32Array };
+      state: { garrisonedIn: Int32Array; alive: Uint8Array; hp: Int32Array; side: Uint8Array; typeIdx: Uint16Array; posX: Int32Array; posY: Int32Array };
       spawn(typeIdx: number, side: number, x: number, y: number): number;
       debugKill(id: number): void;
       deviceAlive(d: number): boolean;
@@ -72,7 +76,7 @@ const argv = process.argv.slice(2);
 refuseRetiredBaseUrl(TAG, argv);
 const [outArg] = argv.filter((a) => !a.startsWith('--'));
 if (!outArg) {
-  console.error('usage: device-captures.ts <out dir> [--only=marks,defuse,blast] [--cvd=default] [--gpu=metal|swiftshader] [--port=<n>] [--attach]');
+  console.error('usage: device-captures.ts <out dir> [--only=marks,house,defuse,blast] [--cvd=default] [--gpu=metal|swiftshader] [--port=<n>] [--attach]');
   process.exit(2);
 }
 const out = path.resolve(outArg);
@@ -244,6 +248,66 @@ async function besideAUnit(page: Page): Promise<void> {
     }
   }
   throw new Error('the enemy team was never suspected in 200 ticks');
+}
+
+/** The building beside device 1, by its centre: `s` tiles 35 to 37 by 18 to 20 of `beit_sahwan_4`. */
+const HOUSE = { x: 36.5, y: 19.5 } as const;
+
+/** A suspected enemy team INSIDE the building beside the suspected device. Our squad suspects the device from its far side and is taken
+ *  away; only then does the team come, behind the building, and go in, and a recon drone over the roof. Photographed on the first tick
+ *  the team is suspected with the building's middle in sight (a second later it is identified). */
+async function insideTheHouse(page: Page): Promise<void> {
+  await clearEnemies(page);
+  const scout = await spawn(page, 'inf_squad', BELT[1].x + 2, BELT[1].y);
+  let device = 0;
+  for (let n = 0; n < 40 && device === 0; n++) {
+    await skip(page, 5);
+    device = await page.evaluate(() => (window as unknown as W).__lions.sim.deviceContactLevel(0, 1));
+  }
+  if (device !== 1) throw new Error(`the device is at level ${device}, wanted suspected (1)`);
+  await page.evaluate((id) => (window as unknown as W).__lions.sim.debugKill(id), scout);
+  const unit = await spawn(page, 'rpg_team', HOUSE.x - 2.5, HOUSE.y, 1);
+  await page.evaluate(
+    ([id, x, y]) => {
+      const { sim } = (window as unknown as W).__lions;
+      let house = -1;
+      for (let s = 0; s < sim.structureCount; s++) if (Math.hypot(sim.structures.cx[s] / 65536 - x, sim.structures.cy[s] / 65536 - y) < 1.1) house = s;
+      if (house < 0) throw new Error(`no building at (${x}, ${y})`);
+      sim.queueCommand({ kind: 'garrison', ids: [id], structure: house });
+    },
+    [unit, HOUSE.x, HOUSE.y] as const
+  );
+  let drone = false;
+  for (let n = 0; n < 400; n++) {
+    const at = await page.evaluate(([id, hx, hy]) => {
+      const L = (window as unknown as W).__lions;
+      const st = L.sim.state;
+      for (let i = 0; i < L.sim.entityCount; i++) if (i !== id && st.alive[i] === 1 && st.side[i] === 1) L.sim.debugKill(i);
+      L.step(1);
+      L.renderer.frame(1, 1000 / 60);
+      return { inside: L.sim.state.garrisonedIn[id] >= 0, unit: L.sim.contactLevel(0, id), device: L.sim.deviceContactLevel(0, 1), seen: L.renderer.isVisible(hx, hy) };
+    }, [unit, HOUSE.x, HOUSE.y] as const);
+    if (at.unit === 2) throw new Error(`the enemy team was identified after ${n + 1} ticks, inside: ${at.inside}`);
+    if (at.inside && !drone) {
+      await spawn(page, 'recon_drone', HOUSE.x - 1, HOUSE.y - 1);
+      drone = true;
+    }
+    if (!at.inside || at.unit !== 1 || !at.seen) continue;
+    if (at.device !== 1) throw new Error(`the device is at level ${at.device}, wanted suspected (1)`);
+    console.log(`  device suspected, and the enemy team suspected inside the building ${n + 1} ticks after it came`);
+    for (const z of [1.0, 2.5]) {
+      await cam(page, HOUSE.x - 0.1, HOUSE.y - 1.4, z);
+      await shot(page, `house-z${z}`, z, 'suspected unit in the building, suspected device beside it', `z${z}`);
+    }
+    return;
+  }
+  throw new Error('the enemy team was never suspected inside the building in 400 ticks');
+}
+
+if (wants('house')) {
+  const page = await boot('default');
+  await insideTheHouse(page);
+  await page.close();
 }
 
 if (wants('marks')) {

@@ -137,7 +137,8 @@ describe('the variants', () => {
     const { vertexShader, fragmentShader } = compile(new VehicleTeamMaterials(slotsOf()).materialFor(lavi(), 0));
     expect(vertexShader).toContain('vMarkPos = position;');
     expect(vertexShader).toContain('vMarkNrm = normal;');
-    const hook = fragmentShader.slice(fragmentShader.indexOf('float rlTeamMask') - 900, fragmentShader.indexOf('diffuseColor.rgb = mix( diffuseColor.rgb, rlPanel'));
+    const hook = fragmentShader.slice(fragmentShader.indexOf('vec3 rlP = vMarkPos'), fragmentShader.indexOf('diffuseColor.rgb = mix( diffuseColor.rgb, rlPanel'));
+    expect(hook.length).toBeGreaterThan(500);
     expect(hook).toContain('vMarkPos');
     expect(hook).not.toMatch(/modelMatrix|worldPosition|vWorldPosition|viewMatrix/);
   });
@@ -148,11 +149,13 @@ describe('the variants', () => {
     const b = compile(team.materialFor(lavi(), 0));
     const c = compile(team.materialFor(lavi(), 1));
     expect((a.uniforms.uMarkA as { value: THREE.Vector4 }).value.toArray()).toEqual([-1.7, -0.4, 0.7, 0.6]);
-    expect((a.uniforms.uMarkC as { value: THREE.Vector4 }).value.toArray()).toEqual([-1.7, -0.4, 2.12, 2.3]);
+    // GH-2113: the cloth panel reads the roof box alone; the band box and the bake luma are bound to nothing
+    expect(a.uniforms.uMarkC).toBeUndefined();
+    expect(a.uniforms.uTeamLuma).toBeUndefined();
+    expect((a.uniforms.uMarkB as { value: THREE.Vector4 }).value.toArray()).toEqual([2.28, 2.56, 0.6, 0.0002]);
     expect((a.uniforms.uMarkKit as { value: THREE.Vector2[] }).value).toHaveLength(3);
     expect(a.uniforms.uTeamColor).toBe(b.uniforms.uTeamColor);
     expect(a.uniforms.uTeamColor).not.toBe(c.uniforms.uTeamColor);
-    expect((a.uniforms.uTeamLuma as { value: number }).value).toBe(0.17655);
   });
 
   it('the `team-mask` layer zeroes the shared strength and puts it back', () => {

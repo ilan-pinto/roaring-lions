@@ -5,7 +5,7 @@
   "phase": "recon",
   "target_minutes": 6,
   "time_limit_s": 720,
-  "start_layout": "assembly",
+  "start_layout": "authored",
   "start_front": "N",
   "briefing": "Umm Zeitoun is an open basin with no gate to force, and four hills over its floor each watch a different piece of it. Three people are at the wells on the west flank, nine tiles from the wadi, and they will not be left there long. Identify all four posts before the brigade puts anything on this ground, and walk two of the people at the wells down into the wadi. Push the drone up the middle and take the cheap looks first. Missile teams cover the northern half out to thirteen tiles, air only, and the crest cannot be identified from outside that envelope: the drone buys the near hills for nothing and that one for its life.",
   "briefing_sections": [
@@ -41,12 +41,14 @@
     ]
   },
   "starting_force": [
-    { "unit": "recon_drone", "count": 1, "at": [24, 43] },
-    { "unit": "jeep_shoded", "count": 1, "at": [22, 44] },
-    { "unit": "inf_squad", "count": 3, "at": [24, 45], "from_ledger": true },
-    { "unit": "at_team", "count": 1, "at": [27, 45], "from_ledger": true },
-    { "unit": "apc_eitan", "count": 1, "at": [22, 45] },
-    { "unit": "inf_medic_squad", "count": 1, "at": [23, 44] }
+    { "unit": "recon_drone", "count": 1, "at": [14.5, 41.5], "facing_deg": 270 },
+    { "unit": "jeep_shoded", "count": 1, "at": [24.5, 42.5], "facing_deg": 270 },
+    { "unit": "inf_squad", "count": 1, "at": [24.5, 44.5], "facing_deg": 270, "from_ledger": true },
+    { "unit": "inf_squad", "count": 1, "at": [26.5, 44.5], "facing_deg": 270, "from_ledger": true },
+    { "unit": "inf_squad", "count": 1, "at": [22.5, 44.5], "facing_deg": 270, "from_ledger": true },
+    { "unit": "at_team", "count": 1, "at": [28.5, 44.5], "facing_deg": 270, "from_ledger": true },
+    { "unit": "apc_eitan", "count": 1, "at": [27.5, 42.5], "facing_deg": 270 },
+    { "unit": "inf_medic_squad", "count": 1, "at": [26, 42], "facing_deg": 270 }
   ],
   "objectives": [
     {

@@ -635,6 +635,24 @@ export const RELIEF_SCENARIO: Scenario = {
   },
 };
 
+/**
+ * GH-3054: the four `qarn_hadid` scenes (`aftermath`, `rubble`, `ragdoll`, `soft-smoke`) are drawn with no fog of war. The fog follows
+ * the ground now, and from where the sandbox force stands half of each frame went dark, the rocks the `environment` check reads
+ * among it. These scenes are about marks, debris, bodies and smoke, never about sight, so they take the spectator's view
+ * (`ThreeRenderer.setViewer`) and the whole frame is lit. The fog keeps its own scenes (`fogged`, `fog-floor`, `relief`). A drone
+ * flown to a lookout was tried first and left a dark strip behind a rise.
+ *
+ * That view also draws the enemy, and one truck (id 22) stands at (34, 23), inside three of the frames, where the fog hid it. So it
+ * drives off, to (30, 14): parked by tick 243, and no other unit's place, health, facing or target differs for it.
+ */
+export const QARN_CLEAR = {
+  atTick: 20,
+  commands: [
+    "window.__lions.renderer.setViewer('all');",
+    "window.__lions.sim.queueCommand({ kind: 'move', ids: [22], x: Math.round(30.5 * 65536), y: Math.round(14.5 * 65536) });",
+  ],
+};
+
 /** The decal showcase (D4, ground plan Task 15/16/17): `qarn_hadid` under
  *  `&decals`, framed on the showcase's own three sites -- road, relief and
  *  flat -- so the gate has a witness that the ground can remember a battle.
@@ -680,17 +698,16 @@ export const RELIEF_SCENARIO: Scenario = {
  *  this scenario's 40 px / 0.004 budget. Now every site stands at least
  *  `SHOWCASE_CLEAR_TILES` (10) from the force.
  *
- *  WHY `zoom: 2.2` AND NO `orders`. At zoom 1 the frame spans about 31 x 31
+ *  WHY `zoom: 2.2`. At zoom 1 the frame spans about 31 x 31
  *  tiles, which on a 48-tile map takes in both forces wherever the camera
  *  sits; at 2.0 the column's west edge (the `inf_squad` at (26.5,34.5)) still
  *  reaches the frame's left edge (390-500 px of noise over three runs); at
  *  2.2 no unit of either side is in frame and three fresh-process captures
  *  were bit-identical, raw. 2.2 is inside the wheel clamp `[0.35, 2.5]` and
  *  still frames all three sites and the diagonal road the `road` site sits
- *  on. The recon drone is NOT flown here any more: from its spawn in the
- *  force it already lifts the fog over the sites (`sight_tiles: 16`, the
- *  farthest site 13.2 tiles away), and flying it over the marks would put an
- *  animating unit back in the frame this move exists to empty.
+ *  on. The recon drone is NOT flown here any more: flying it over the marks
+ *  would put an animating unit back in the frame this move exists to empty.
+ *  The orders lift the fog instead (`QARN_CLEAR`).
  *
  *  `targetTick: 300` -- 15 sim-seconds. Every stamp in the showcase is dated
  *  `simMs: 0` (R-14, D4), so its fade depends only on the tick a capture
@@ -707,6 +724,7 @@ export const AFTERMATH_SCENARIO: Scenario = {
   ticks: 20, // unused when targetTick is set; kept as documentation of the original relative advance
   targetTick: 300,
   zoom: 2.2,
+  orders: QARN_CLEAR,
 };
 
 /** GH-1197 P5: the settled-rubble showcase -- the `aftermath` pattern for collapse debris. `qarn_hadid` under
@@ -733,6 +751,7 @@ export const RUBBLE_SCENARIO: Scenario = {
   ticks: 20, // unused when targetTick is set
   targetTick: 300,
   zoom: 2.2,
+  orders: QARN_CLEAR,
 };
 
 /** GH-1223 slice 1: the ragdoll showcase -- the `aftermath` pattern for presentation-only physics. `qarn_hadid` under
@@ -758,6 +777,7 @@ export const RAGDOLL_SCENARIO: Scenario = {
   ticks: 20, // unused when targetTick is set
   targetTick: 300,
   zoom: 2.2,
+  orders: QARN_CLEAR,
 };
 
 /** GH-1400: the soft-particle G-visual witness, the frame where a billow meets the ground (the soft-particles design, gate
@@ -789,8 +809,11 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
   targetTick: 300,
   zoom: 2.2,
   orders: {
-    atTick: 300,
+    atTick: QARN_CLEAR.atTick,
     commands: [
+      ...QARN_CLEAR.commands,
+      // The landings belong to the capture tick.
+      'window.__lions.step(300 - window.__lions.sim.tickCount);',
       '{ const r = window.__lions.renderer; ' +
         // GH-1873: six landings, not PR 1566's twelve. Twelve smoke fields cost CI's SwiftShader about 150 s of GPU time a capture.
         // GH-1918 follow-up: `grenade` landings, not `rocket`. A rocket lands as `heavy_artillery`, which now throws ejecta jets
@@ -858,6 +881,24 @@ export const HALAM_BACKDROP_SCENARIO: Scenario = {
   zoom: 1,
 };
 
+/** GH-1361 slice 2 (the lead's ruling D9, 16 Nov 2026): the first gated look at a rain map. `ein_qasab` is a wetland, so it rains and its
+ *  ground is the `THEME_WET` program. The camera stands on the marsh's west edge beside the sandbox force's own anchor (`kdf_start`,
+ *  4,44), so the frame holds marsh water, reeds and road puddles IN SIGHT -- where the glint on the ripple rings may show -- and, to the north and
+ *  east, the same water under the fog of war, where it may not. Zoom 1, the play zoom. Tick 100, absolute: the rain, the ripples and
+ *  their glint all run on the sim clock, so the frame holds still. It gives the `wet`, `marsh`, `ripples`, `rain` and (on water)
+ *  `glint` layers their first checks. */
+export const WETLAND_SCENARIO: Scenario = {
+  id: 'wetland',
+  description:
+    'ein_qasab @ (17,39), zoom 1, tick 100 -- rain on the marsh edge and the road puddles beside the force: the wet ground, the ' +
+    'ripples, the falling rain and the glint on the rings, in sight and under the fog of war (GH-1361).',
+  sandboxMap: 'ein_qasab',
+  cameraTile: [17, 39],
+  ticks: 100, // unused when targetTick is set
+  targetTick: 100,
+  zoom: 1,
+};
+
 /** Every scenario this harness knows about. `three-baseline-gate.ts` runs
  *  all of them, each against its own budget. Add a new one here rather than
  *  building another ad-hoc scenario by hand.
@@ -881,6 +922,7 @@ export const SCENARIOS: readonly Scenario[] = [
   SOFT_SMOKE_SCENARIO,
   DUSK_SCENARIO,
   HALAM_BACKDROP_SCENARIO,
+  WETLAND_SCENARIO,
   COMBAT_SCENARIO,
 ];
 
