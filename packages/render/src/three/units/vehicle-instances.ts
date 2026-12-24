@@ -289,9 +289,10 @@ class PartSet {
     if (this.gearUniforms !== null) this.gearUniforms.uRgRowBase.value = base;
   }
 
-  /** Publishes this frame's `n`: the draw count, the upload, the culling sphere, the visibility. */
-  flush(hidden: boolean): void {
+  /** Publishes this frame's `n`: the draw count, the upload, the culling sphere, the visibility. `uncull` (GH-3167): draw it wherever it stands. */
+  flush(hidden: boolean, uncull = false): void {
     this.mesh.count = this.n;
+    this.mesh.frustumCulled = !uncull;
     if (this.n > 0) {
       this.mesh.instanceMatrix.needsUpdate = true;
       // Rebuilt lazily from this frame's matrices, once the renderer asks for it.
@@ -394,7 +395,8 @@ export class VehicleInstances {
     return set;
   }
 
-  end(): void {
+  /** `uncull` (GH-3167, the warm-up's one frame): every set is drawn wherever its instances stand; the next `end` culls again. */
+  end(uncull = false): void {
     // The table: every gear set's instance 0 gets the next free row, so the sets' rows are one contiguous run of the texture.
     let rows = 0;
     for (const byMaterial of this.gearSets.values()) for (const set of byMaterial.values()) rows += set.n;
@@ -408,7 +410,7 @@ export class VehicleInstances {
       }
     }
     this.table.publish();
-    this.forEachSet((set) => set.flush(this.hidden));
+    this.forEachSet((set) => set.flush(this.hidden, uncull));
   }
 
   /** Drops every set over `geometries` (a reloaded template: its geometry is about to be disposed). */

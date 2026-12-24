@@ -792,7 +792,7 @@ import { bloodAllowed } from './units/blood-gate';
 import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
-import { hideUncut, NodeDrawWarm } from './units/node-draw-warm';
+import { hideUncut, NodeDrawWarm, WARM_DISTANCE } from './units/node-draw-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
 import type { MeshFaction } from './units/mesh-role';
 /** Re-exported so `app` can name the side a mesh unit fights for without
@@ -1496,6 +1496,9 @@ export class ThreeRenderer implements Renderer {
   private nodeWarmDue = true;
   private nodeWarmedOnce = false;
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
+  /** GH-3167: whether the first frame's look at the vehicle templates has run (`warmVehicleTypes`), and its figures, for that frame alone. */
+  private vehicleTypesWarmed = false;
+  private vehicleWarmFigures: VehicleMeshEntity[] = [];
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -5345,6 +5348,7 @@ export class ThreeRenderer implements Renderer {
       this.applyZoomFade();
       this.post.render();
     } else this.renderer.render(this.scene, camera);
+    if (this.vehicleWarmFigures.length > 0) this.endVehicleWarm();
     this.disposeRetired();
   }
 
@@ -12013,6 +12017,8 @@ export class ThreeRenderer implements Renderer {
    * makes, for the same reason: an abduction must never draw as a death.
    */
   private updateVehicleMeshes(alpha: number, dtMs: number): void {
+    const firstLook = !this.vehicleTypesWarmed;
+    this.vehicleTypesWarmed = true;
     if (this.vehicleMeshTemplates.size === 0) return;
 
     const dtSeconds = this.frameDtSeconds(dtMs);
@@ -12021,6 +12027,7 @@ export class ThreeRenderer implements Renderer {
 
     this.consumeSettledVehicles();
     this.vehicleInstances.begin();
+    if (firstLook) this.warmVehicleTypes();
     for (let i = 0; i < n; i++) {
       if (st.alive[i] === 0) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -12476,7 +12483,58 @@ export class ThreeRenderer implements Renderer {
       }
     }
     this.stepVehicleDeaths(dtSeconds);
-    this.vehicleInstances.end();
+    this.vehicleInstances.end(this.vehicleWarmFigures.length > 0);
+  }
+
+  /**
+   * GH-3167: the first vehicle of a type to come into view froze the game for 36 to 104 ms on an M3 Pro (27 to 61 of it its picture going
+   * to the graphics card, the rest its programs), and its first metre another 1 or 2 programs: three uploads and compiles at the first
+   * DRAW, and a wave's vehicle, a reinforcement, or an enemy still in the fog is not drawn at the start. So the first frame, behind the
+   * loading screen, draws one of every type the mission has loaded, `WARM_DISTANCE` tiles off the map, where nothing of it reaches a pixel.
+   *
+   * It is drawn as a real one is: its parts through the REAL instanced sets (`vehicle-instances.ts`), which stay for the life of the
+   * mission, once as a parked hull and once as a moving one (the gear sets), and its outline on the clone. What its death draws is
+   * compiled beside it (`warmVehiclePrograms`), so a type's first clone has nothing left to compile either.
+   *
+   * ONE look, at the first frame. A build-menu type is cold then (its pictures stay encoded until it is ordered, GH-469) and is left
+   * alone, and a type that lands later still pays at its first draw: warming it in play would only move the freeze. Legacy path only.
+   * `window.__rlProgramWarm = false` turns it off.
+   */
+  private warmVehicleTypes(): void {
+    if (this.nodeDrawn() || !programWarmOn()) return;
+    for (const [key, template] of this.vehicleMeshTemplates) {
+      const second = key.endsWith(SIDE_1_TEMPLATE_SUFFIX);
+      const typeId = second ? key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length) : key;
+      // A swarm is its own batch's draw (`swarm-batch.ts`), never a clone.
+      if (this.coldUnitTypes.has(typeId) || this.swarmBatches.has(typeId)) continue;
+      const side = second ? 1 : 0;
+      const figure = instantiateVehicleMesh(template, typeId, key);
+      collectVehicleParts(figure);
+      this.vehicleTeamFor(key, typeId).applyTo(figure, colorSlot(side, this.viewer));
+      this.warmVehiclePrograms(key, figure.root);
+      if (figure.deathRoot) figure.root.remove(figure.deathRoot);
+      attachMeshSilhouette(figure.root, this.silhouetteMaterialFor(side));
+      figure.root.traverse((o) => {
+        o.frustumCulled = false;
+      });
+      figure.root.position.set(-WARM_DISTANCE, 0, -WARM_DISTANCE);
+      this.scene.add(figure.root);
+      syncVehicleParts(figure, this.vehicleInstances);
+      // Entity 0's row of the gear table: any row draws the same program, and this one is off the map.
+      if (template.runningGear) {
+        syncVehicleParts(figure, this.vehicleInstances, { state: this.runningGear, entityId: 0, spec: template.runningGear, hidden: false });
+      }
+      this.vehicleWarmFigures.push(figure);
+    }
+  }
+
+  /** After the frame that drew them: `warmVehicleTypes`' figures go. Their sets stay, empty, and so does all they put on the card. */
+  private endVehicleWarm(): void {
+    for (const figure of this.vehicleWarmFigures) {
+      this.scene.remove(figure.root);
+      disposeVehicleMeshEntity(figure);
+    }
+    this.vehicleWarmFigures.length = 0;
   }
 
   /**
