@@ -13,6 +13,7 @@ import os
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +49,8 @@ HAND_TAIL = 0.05          # the forearm bone ends this far past the wrist, mid-f
 PULL_SHARE = 0.97
 #: Inside the roster's triangle register (248 to 1550 per m2 of surface, about 4,300 for this man).
 TRI_TARGET = 4000
+#: A red-hued texel (hue in turns, saturation above `RED_SAT`) is moved to `SKIN_HUE`.
+RED_HUE_LO, RED_HUE_HI, RED_SAT, SKIN_HUE = -0.08, 0.045, 0.35, 0.07
 #: His weight flattens the chest rig: depth in front of the spine past `SQUASH_FROM` m is kept at this share.
 SQUASH_FROM, SQUASH_KEEP = 0.09, 0.2
 #: A face with an edge this many times its rest length (and longer than `STRETCH_MIN` m) tore across the armpit.
@@ -209,6 +212,26 @@ def _bake(ob, prefix, M):
             keep[v] = False
     print(f"[wounded] {ob.name}: {len(torn)} faces torn by the pose, cut")
     return keep, weights, hand
+
+
+def _no_red(img):
+    """Turn red-hued texels to a skin-brown hue, brightness kept. Ruddy cheeks and lips read as blood on a man
+    lying still, and the Blood setting (GH-3103) must be able to take all of it away."""
+    px = np.empty(len(img.pixels), dtype=np.float32)
+    img.pixels.foreach_get(px)
+    rgb = px.reshape(-1, 4)[:, :3]
+    hi, lo = rgb.max(axis=1), rgb.min(axis=1)
+    span = hi - lo
+    r, g, b = rgb[:, 0], rgb[:, 1], rgb[:, 2]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        # hue in turns, for texels whose largest channel is red (the only ones that can be red-hued)
+        hue = np.where(span > 0, (g - b) / span / 6.0, 0.0)
+        red = (r >= hi) & (span > RED_SAT * hi) & (hue < RED_HUE_HI) & (hue > RED_HUE_LO)
+    rgb[red, 1] = lo[red] + span[red] * (SKIN_HUE * 6.0)
+    rgb[red, 2] = lo[red]
+    img.pixels.foreach_set(px)
+    img.update()
+    return int(red.sum())
 
 
 def _glove_uv(ob, hand):
@@ -387,8 +410,9 @@ def build(team_id, out_path, tex, tris_target):
         if img.size[0] > tex:
             h = max(1, round(img.size[1] * tex / img.size[0]))
             img.scale(tex, h)
-            img.pack()
         if img.size[0]:
+            print(f"[{team_id}] {img.name}: {_no_red(img)} red-hued texels turned to skin")
+            img.pack()
             print(f"[{team_id}] image {img.name}: {img.size[0]}x{img.size[1]}, "
                   f"{img.size[0] * img.size[1] * 4 * 4 / 3 / 1048576:.2f} MiB logical")
 
