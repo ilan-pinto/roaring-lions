@@ -73,6 +73,7 @@ for (const u of WOUNDED) {
       expect(glb.json.materials ?? [], 'zero materials').toHaveLength(0);
       const roles = (glb.json.meshes ?? []).map((m) => m.name);
       expect(roles).not.toContain('weapon');
+      expect(roles).not.toContain('launcher');
     });
   });
 

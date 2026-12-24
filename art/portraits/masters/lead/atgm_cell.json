@@ -2,7 +2,7 @@
   "unit": "atgm_cell",
   "variant": "lead",
   "source": "assets/meshes/atgm_cell.glb",
-  "source_sha256": "db6d276af487bb326e7177aef0f661b883c45a779e57d09af60863b0254c71e7",
+  "source_sha256": "7e5bb6e0896440e7a54183de47e6f7d72a211d5cb93dd3a96974bb1b6b0eb684",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

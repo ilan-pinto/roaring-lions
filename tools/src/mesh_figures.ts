@@ -235,7 +235,7 @@ export function triLab(tex: Texture, tri: Tri): V3 | null {
 // ---- the hand, either generation ------------------------------------------------------------------------------------
 
 /** The roles that are held or worn kit, never skin: a claw-tone patch on one of these is a pouch or a stock, not a hand. */
-const NOT_SKIN_ROLES: ReadonlySet<string> = new Set(['weapon', 'metal', 'charge', 'wood', 'webbing', 'face']);
+const NOT_SKIN_ROLES: ReadonlySet<string> = new Set(['weapon', 'launcher', 'metal', 'charge', 'wood', 'webbing', 'face']);
 /** A bone on which hand geometry belongs (the forearm carries a Meshy claw; the fist is the corpse's). */
 export const HAND_OK_BONE = /_(hand|fist|finger|forearm)_[LR]$/;
 /** How far past the elbow-to-tip axis a Meshy claw is taken to reach: the distal 0.12 m of the forearm bone's surface. */

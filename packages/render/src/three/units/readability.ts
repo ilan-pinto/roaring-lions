@@ -162,7 +162,9 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // Unit polish (14 Oct): atgm_cell 0.5 -> 0.52, its gunner seated behind the post;
   // mortar_crew 0.45 -> 0.64, the raised B8 mortar (its bipod 1.3 m forward of
   // the plate) and its gunner kneeling at the handwheel beside it.
-  rpg_team: 0.45, atgm_cell: 0.52, mortar_crew: 0.64, charge_squad: 0.45, digger_crew: 0.45,
+  // GH-3133 (24 Dec 2026): atgm_cell 0.52 -> 0.56, from a fresh `tools/src/perf/unit-footprints.ts` run (footprint
+  // 0.479 tile, x1.15 = 0.551): the second man kneels 0.34 m farther from the gunner, so the two no longer overlap.
+  rpg_team: 0.45, atgm_cell: 0.56, mortar_crew: 0.64, charge_squad: 0.45, digger_crew: 0.45,
   // `recoilless_team` read 0.48 when its Meshy mesh landed (B2, 2026-09-30): a real
   // kneel with the rear shin laid back is a wider footprint than the kit pair. 0.46
   // since its tube moved from the hip onto the shoulder (2026-10-01), shorter in front.

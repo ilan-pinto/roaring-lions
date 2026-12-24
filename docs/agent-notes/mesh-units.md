@@ -49,6 +49,12 @@ into `art/meshes/`, the encoder mirrors it into `assets/meshes/`, and any other
 order ships a stale stride. Same shape, and the same rule, as `pnpm wreck:meshes`
 for vehicles.
 
+**A painted launch tube is its own node (GH-3124).** As part of `weapon` it is gunmetal, takes the sun glint and draws
+as a white rod. `pnpm launcher:meshes -- <team>` moves the triangles of the team's launcher bones (the table in
+`tools/src/meshes/launcher-pass.ts`) into a node of role `launcher`. It runs on the finished team, after the motion,
+gait and elbow passes and before `encode:meshes`, and again after any re-export: `launcher-tube-glint.shipped.test.ts`
+goes red without it.
+
 **No embedded image carries a colour profile (GH-3007).** Three squads re-exported on 21-22 Dec 2026 shipped a 480-byte
 sRGB ICC profile in their JPEG: Blender 5.3.0's glTF exporter writes one, 5.2.0's does not (same test file). Chrome for Testing 159.0.8154.6, started plainly, refuses to decode it and the unit draws
 untextured, while Playwright's headless Chromium, which CI uses, decodes it, so no capture saw it. `encode:meshes` takes a
