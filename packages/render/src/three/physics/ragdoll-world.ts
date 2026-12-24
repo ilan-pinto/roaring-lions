@@ -53,7 +53,7 @@ const REST_LATEST_STEP = 120;
 const REST_SPEED_M_S = 3;
 const REST_RAMP_STEPS = 60;
 const REST_DAMPING = 10;
-/** A hinge (elbow, knee) bends at most this far either way from the handoff pose. */
+/** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee does). */
 export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
 export const BALL_LIMIT_RAD = 1.0;
@@ -70,9 +70,9 @@ export const FIGURE_MASS_KG = 80;
  * | bound                 | limit       | open            | worst            | limit / worst |
  * |---|---|---|---|---|
  * | spin                  | 1,000 rad/s | 201 (the Yahalom Squad) | 229 (the yard) | 4.4 |
- * | speed over a step     | 60 m/s      | 14.6            | 19.9 (the yard) | 3.0 |
+ * | speed over a step     | 60 m/s      | 15.2            | 19.9 (the yard) | 3.0 |
  * | off its joint         | 0.5 m       | 0.14 (the Grenadiers) | 0.22 (the slope) | 2.3 |
- * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.4 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
+ * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.5 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
  * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.7 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
  *
  * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
@@ -120,6 +120,8 @@ export interface RagdollBodySpec {
   readonly extra?: readonly RagdollCapsule[];
   /** A hinge's axis (world), or null for a ball joint. Ignored on a root body. */
   readonly hinge: V3 | null;
+  /** How far a hinge may turn about its axis from the handoff pose, radians, least first (absent: `HINGE_LIMIT_RAD` either way). */
+  readonly bend?: readonly [number, number];
   /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
   readonly slung?: boolean;
   readonly linvel: V3;
@@ -275,7 +277,7 @@ export class RagdollIncident {
           : R.JointData.spherical(a1, a2);
         const joint = world.createImpulseJoint(data, own[b.parent], own[i], true);
         joint.setContactsEnabled(false);
-        if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD);
+        if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(...(b.bend ?? ([-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD] as const)));
         else for (const axis of this.ballAxes()) rawJoint(joint).rawSet.jointSetLimits(rawJoint(joint).handle, axis, -BALL_LIMIT_RAD, BALL_LIMIT_RAD);
         this.tones.push({ joint, hinge: b.hinge !== null });
       });
