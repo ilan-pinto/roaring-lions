@@ -1227,6 +1227,8 @@ const CARBINE_REL_MAX_MS = 1.5;
 const CARBINE_HAND_MAX_M = 0.3;
 const CARBINE_DROP_MAX_M = 0.3;
 const CARBINE_TOUCH_M = 0.06;
+/** How far the gunner's carbine may be from his torso at any moment of the fall (the brief: touching, or within about 5 cm). */
+const CARBINE_NEAR_MAX_M = 0.05;
 
 function slumpRead(file: string): { bones: number; worstM: number; worstDeg: number; where: string; rise: Record<string, number> } {
   const m = model(file);
@@ -1353,6 +1355,39 @@ function carbineRead(file: string, p: string, hand: string): { speed: number; at
   return out;
 }
 
+/** How far the gunner's carbine is from his torso over `fall`, every 0.05 s: the least move toward his trunk's axis (the line
+ *  from his pelvis to his neck), in 10 mm steps, that puts some vertex of it inside his torso. 0 is "in him already". */
+function carbineGap(file: string, p: string): { atS: number; gapM: number }[] {
+  const m = model(file);
+  const gun = m.verts.filter((v) => v.dom === `${p}_weapon` && isGear(v.role));
+  if (gun.length < 2500) throw new Error(`${file}: a carbine of ${gun.length} vertices`);
+  const pv = m.names.indexOf(`${p}_pelvis`), nk = m.names.indexOf(`${p}_neck`);
+  if (pv < 0 || nk < 0) throw new Error(`${file}: no pelvis or neck bone for ${p}`);
+  const isTorso = new RegExp(`^${p}_(spine|pelvis|neck|head)$`);
+  const fall = readClip(m.glb, 'fall');
+  const out: { atS: number; gapM: number }[] = [];
+  for (let t = fall.start; t <= fall.end + 1e-9; t += 0.05) {
+    const W = nodeWorlds(m.glb, fall.tracks, t);
+    const mats = computeSkinMats(m.skin, W, m.ibm);
+    const flat: number[] = [];
+    for (const tr of m.tris) if (tr.every((i) => !isGear(m.verts[i].role) && isTorso.test(m.verts[i].dom))) for (const i of tr) flat.push(...skinned(m.verts[i], mats));
+    const torso = buildTriChunks(Float64Array.from(flat));
+    const pts = gun.map((v) => skinned(v, mats));
+    let c: V3 = [0, 0, 0];
+    for (const q of pts) c = add(c, q);
+    c = mul(c, 1 / pts.length);
+    const a = xf(W[pv], [0, 0, 0]), b = xf(W[nk], [0, 0, 0]);
+    const ax = mul(sub(b, a), 1 / len(sub(b, a)));
+    const d0 = sub(c, mul(add(a, b), 0.5));
+    const d1 = sub(d0, mul(ax, dot(d0, ax)));
+    const d = mul(d1, 1 / len(d1));
+    let gapM = Infinity;
+    for (let g = 0; g <= 0.6 + 1e-9; g += 0.01) if (pts.some((q) => windingInside(q[0] - d[0] * g, q[1] - d[1] * g, q[2] - d[2] * g, torso))) { gapM = g; break; }
+    out.push({ atS: t - fall.start, gapM });
+  }
+  return out;
+}
+
 /** A copy of `file` with `bone`'s translation moved `d` (its own units) on each axis: in `fall` from the key at `from` of the way on, in `wreck` throughout. */
 function withThrown(file: string, bone: string, d: number, from: number): string {
   const m = model(file);
@@ -1405,6 +1440,22 @@ describe('at_team refit (l): the deployed death starts where fire ends', () => {
       expect(r.low, `lowest ${(r.low * 1000).toFixed(1)} mm`).toBeGreaterThanOrEqual(0);
     });
   }
+  // 24 Dec 2026 (builder-j's death sheet): the gunner's carbine hung in the air above him at 0.4 s, swung out to clear
+  // his torso on its way to his chest. It stays against him now, from 0 s.
+  it(`at_fire: his carbine stays against him all the way down: ${CARBINE_NEAR_MAX_M * 1000} mm from his torso at most, every 0.05 s of fall`, () => {
+    const way = carbineGap(FILE, 'at_fire');
+    expect(way.length).toBeGreaterThanOrEqual(30);
+    const worst = way.reduce((o, r) => (r.gapM > o.gapM ? r : o));
+    expect(worst.gapM, `${(worst.gapM * 1000).toFixed(0)} mm at ${worst.atS.toFixed(2)} s`).toBeLessThanOrEqual(CARBINE_NEAR_MAX_M + 1e-9);
+  }, 120_000);
+
+  it('the reading can fail: a carbine thrown clear of him from halfway reads far from his torso', () => {
+    const way = carbineGap(withThrown(FILE, 'at_fire_weapon', 0.6, 0.5), 'at_fire');
+    expect(Math.max(...way.filter((r) => r.atS < 0.5).map((r) => r.gapM))).toBeLessThanOrEqual(CARBINE_NEAR_MAX_M + 1e-9);
+    expect(Math.max(...way.map((r) => r.gapM))).toBeGreaterThan(0.2);
+  }, 120_000);
+
+
   it('a carbine moved 0.6 m an axis in one key reads thrown, away from him and off where it hung (both men)', () => {
     const g = carbineRead(withThrown(FILE, 'at_fire_weapon', 0.6, 0.5), 'at_fire', FIRING_HAND.at_fire);
     expect(g.speed).toBeGreaterThan(CARBINE_REL_MAX_MS);

@@ -721,12 +721,100 @@ export function applyAtTeam(doc: Document, id: string): string[] {
       };
       const f = seek();
       if (!f) throw new Error(`${id}: none of ${lies.length} lies on the gunner's chest is reached clear of his torso and the launcher at ${CARBINE_REL_MAX_MS} m/s or less`);
-      const ws = poses.map((_, i) => (i === 0 ? null : onWay(i, f.W1, f.T, f.sw)));
+      // -- and it stays AGAINST him on the way (24 Dec 2026; builder-j's death sheet showed it hanging in the air above him
+      // at 0.4 s: the way above swings it out from his chest to clear his torso). The same lie at rest, but the way is
+      // the straight one in his chest's frame, moved at each key along the line from his trunk's axis through the
+      // carbine by the least that leaves none of it in his torso or the launcher (10 mm steps): out where the straight
+      // way cuts him, in where it leaves him. The move in is eased in over CARBINE_HUG_IN_S (key 0 is the kneel's own
+      // pose and is not ours to change) and out again as it comes to rest (the lie is the lie). Kept only if it holds
+      // the pace; otherwise the swung way stands and the line below says so.
+      const CARBINE_HUG_IN_S = 0.15;
+      const CARBINE_HUG_STEP_M = 0.01;
+      const CARBINE_NEAR_M = 0.05;
+      // the gate's own limit less a margin (`at_team_refit.test.ts`, 1.5 m/s): at CARBINE_REL_MAX_MS no way stayed within
+      // CARBINE_NEAR_M of him (1.4 s smoothed over 4 keys: 1.23 m/s, 70 mm off him at 0.87 s)
+      const CARBINE_HUG_MAX_MS = 1.49;
+      const insideAt = (i: number, W: Xf): number => carbineInside(torsoOn(i), m, W) + carbineInside(lsoup.soup, m, W);
+      const dirAt = (i: number, W: Xf): V3 => {
+        const a = rig.worldOf(pelvisOf(m), poses[i]).t, b = rig.worldOf(m.neck, poses[i]).t;
+        const ax = norm(sub(b, a));
+        const d0 = sub(mid(ptsAt(W)), scale(add(a, b), 0.5));
+        const d = sub(d0, scale(ax, dot(d0, ax)));
+        return len(d) > 1e-3 ? norm(d) : norm(qrot(rig.worldOf(m.spine, poses[i]).r, outL));
+      };
+      const moved = (W: Xf, d: V3, by: number): Xf => ({ ...W, t: add(W.t, scale(d, by)) });
+      /** How far it is from his torso at key `i`: the least move toward his trunk's axis (10 mm steps) that puts some of it in him. */
+      const gapAt = (i: number, W: Xf): number => {
+        const d = dirAt(i, W);
+        for (let g = 0; g <= 0.4 + 1e-9; g += CARBINE_HUG_STEP_M) if (carbineInside(torsoOn(i), m, moved(W, d, -g)) > 0) return g;
+        return Infinity;
+      };
+      type Hug = { base: Xf[]; dirs: V3[]; raw: number[]; still: number };
+      const hugRaw = (W1: Xf, T: number): Hug | null => {
+        const base = poses.map((_, i) => (i === 0 ? WK : onWay(i, W1, T, 0)));
+        const dirs = base.map((W, i) => dirAt(i, W));
+        const still = Math.min(n, Math.ceil((Math.max(T, SLUMP_TURN_S[m.p]) + 2 / SLUMP_FPS) * SLUMP_FPS));
+        const raw: number[] = [0];
+        for (let i = 1; i <= still; i++) {
+          let q = 0;
+          if (insideAt(i, base[i]) > 0) {
+            do q += CARBINE_HUG_STEP_M; while (q <= 0.4 && insideAt(i, moved(base[i], dirs[i], q)) > 0);
+            if (q > 0.4) return null;
+          } else {
+            const u = smoothstep(Math.min(1, times[i] / T));
+            let in_ = 0;
+            while (in_ < 0.3 && insideAt(i, moved(base[i], dirs[i], -(in_ + CARBINE_HUG_STEP_M))) === 0) in_ += CARBINE_HUG_STEP_M;
+            if (in_ < 0.3 - 1e-9) q = -in_ * Math.min(1, times[i] / CARBINE_HUG_IN_S) * (1 - u);
+          }
+          raw.push(q);
+        }
+        for (let i = still + 1; i <= n; i++) raw.push(raw[still]);
+        return { base, dirs, raw, still };
+      };
+      /** `h` smoothed over `R` keys each side, never under what a key needs: the most of each key's neighbours, then their mean. */
+      const hugWay = ({ base, dirs, raw, still }: Hug, R: number): { ws: (Xf | null)[]; v: number; worst: number; worstAt: number } | null => {
+        const most = raw.map((_, i) => Math.max(...raw.slice(Math.max(0, i - R), i + R + 1)));
+        const smooth = most.map((_, i) => { const w = most.slice(Math.max(0, i - R), i + R + 1); return w.reduce((o, x) => o + x, 0) / w.length; });
+        const ws: (Xf | null)[] = [null];
+        for (let i = 1; i <= n; i++) {
+          let W = moved(base[i], dirs[i], smooth[i]);
+          if (i <= still && insideAt(i, W) > 0) W = moved(base[i], dirs[i], raw[i]);
+          if (i <= still && insideAt(i, W) > 0) return null;
+          const low = Math.min(...ptsAt(W).map((x) => x[1]));
+          if (low < KNEEL_GROUND_CLEAR) W = { ...W, t: add(W.t, [0, KNEEL_GROUND_CLEAR - low, 0]) };
+          ws.push(W);
+        }
+        let v = 0, prev: V3 | null = null, worst = 0, worstAt = 0;
+        for (let i = 0; i <= n; i++) {
+          const W = ws[i] ?? WK;
+          const now = scale(apply(chestAt[i], mid(ptsAt(W))), spineK.s);
+          if (prev) v = Math.max(v, len(sub(now, prev)) * SLUMP_FPS);
+          prev = now;
+          if (i > 0 && i <= still && i % 2 === 0) { const g = gapAt(i, W); if (g > worst) { worst = g; worstAt = times[i]; } }
+        }
+        return { ws, v, worst, worstAt };
+      };
+      let hugged: (NonNullable<ReturnType<typeof hugWay>> & { T: number; R: number }) | null = null;
+      const hugTried: string[] = [];
+      for (const T of [1.2, 1.3, 1.4]) {
+        const raw = hugRaw(f.W1, T);
+        if (!raw) { hugTried.push(`${T} s no way clear`); continue; }
+        for (const R of [2, 3, 4]) {
+          const h = hugWay(raw, R);
+          hugTried.push(`${T} s over ${R} keys ${h ? `${h.v.toFixed(2)} m/s, ${(h.worst * 1000).toFixed(0)} mm off him at most (at ${h.worstAt.toFixed(2)} s)` : 'not clear'}`);
+          if (!h || h.v > CARBINE_HUG_MAX_MS) continue;
+          // the nearest way; of two as near (or both within CARBINE_NEAR_M), the slower
+          const near = (w: number): number => Math.max(w, CARBINE_NEAR_M + 1e-9);
+          if (!hugged || near(h.worst) < near(hugged.worst) - 1e-9 || (Math.abs(near(h.worst) - near(hugged.worst)) <= 1e-9 && h.v < hugged.v)) hugged = { ...h, T, R };
+        }
+      }
+      const gap0 = gapAt(0, WK);
+      const ws = hugged ? hugged.ws : poses.map((_, i) => (i === 0 ? null : onWay(i, f.W1, f.T, f.sw)));
       poses.forEach((pose, i) => { const W = ws[i]; if (W) pose.set(m.weapon, { ...rig.localFor(m.weapon, W, pose), s: 1 }); });
       const restYs = ptsAt(f.W1).map((x) => x[1]);
       let passing = 0, passingAt = 0;
       for (let i = 6; i < n; i += 6) { const c = carbineInside(soupOf(poses[i], bodyTris).soup, m, ws[i]!); if (c > passing) { passing = c; passingAt = times[i]; } }
-      laid.push(`${m.p}'s carbine stays slung and settles on him, ${f.what}, there in ${f.T} s swung ${(f.sw * 1000).toFixed(0)} mm out, ${f.v.toFixed(2)} m/s at most against his chest, ${(Math.min(...restYs) * 1000).toFixed(0)} to ${(Math.max(...restYs) * 1000).toFixed(0)} mm up at rest; at most ${passing} of its ${m.gun.length} samples in a passing limb${passing ? ` (at ${passingAt.toFixed(2)} s)` : ''}`);
+      laid.push(`${m.p}'s carbine stays slung and settles on him, ${f.what}, ${hugged ? `there in ${hugged.T} s against him all the way (smoothed over ${hugged.R} keys each side; tried: ${hugTried.join('; ')}; ${(gap0 * 1000).toFixed(0)} mm off him in the kneel, ${(hugged.worst * 1000).toFixed(0)} mm at most after, at ${hugged.worstAt.toFixed(2)} s), ${hugged.v.toFixed(2)} m/s at most against his chest` : `there in ${f.T} s swung ${(f.sw * 1000).toFixed(0)} mm out (no way against him held the pace: ${hugTried.join('; ')}), ${f.v.toFixed(2)} m/s at most against his chest`}, ${(Math.min(...restYs) * 1000).toFixed(0)} to ${(Math.max(...restYs) * 1000).toFixed(0)} mm up at rest; at most ${passing} of its ${m.gun.length} samples in a passing limb${passing ? ` (at ${passingAt.toFixed(2)} s)` : ''}`);
     }
     {
       const m = mS;

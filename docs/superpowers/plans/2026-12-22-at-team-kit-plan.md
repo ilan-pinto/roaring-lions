@@ -578,6 +578,14 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   `at_team_plate_glint.test.ts` (no pixel of the plate with every channel at 225 or over: red on the 62557a483 plate,
   220 pixels, until the plate is shot again). The runtime ramp for the role is olive (steps 1 to 3); it is moot while
   the one carrier is textured and draws its bake.
+- **The gunner's carbine stays against him (24 Dec 2026, a separate commit so it can be dropped).** builder-j's death
+  sheet showed it in the air above him at 0.4 s of the deployed `fall`: round 12 swung it 200 mm out from his chest to
+  clear his torso (180 mm from him at 0.6 s, by the gate's reading). The lie at rest is unchanged; the way is now the
+  straight one in his chest's frame, moved at each key by the least that leaves none of it in his torso or the launcher
+  and smoothed over 2 keys each side: 50 mm from his torso at most (0.85 s), 10 mm at 0.4 s, there in 1.4 s at
+  1.48 m/s against his chest. Two costs, both stated: the pace is 0.02 under the gate's 1.5 m/s (at 1.35 no way stayed
+  within 50 mm; the next slower, 1.31 m/s, is 60 mm off him), and at most 246 of its 3,642 samples pass through a
+  falling arm at 0.2 s (62 before). Gate: `at_team_refit.test.ts`, 50 mm at every 0.05 s of `fall`.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
