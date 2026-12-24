@@ -1506,7 +1506,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    expect(rows).toHaveLength(296); // B7: 21 GLBs, every one with a face mesh now
+    // GH-3158 (24 Dec 2026): + 2, the medic team's two men over their new `drag`.
+    expect(rows).toHaveLength(298); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -3580,8 +3581,9 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
  *                  launcher (817, `weapon`): drawn in neither `down` nor `wreck`
  *   breach_team    brc_point shield (48, `metal`): drawn in neither
- *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
- *                  in seven meshes): drawn in neither (it is the `carry` clip's)
+ *   inf_medic      med_a_litter (under `rig`), and the casualty's own four bones since
+ *                  GH-3158 (3,319 in seven meshes between them): drawn in neither
+ *                  (they are the `carry` and `drag` clips')
  *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip
  * Under the ground, two lines in `BONE_GEAR_UNDER`, pinned like GH-2658's at
  * `BACK_GEAR_PIN_MM`. Debt, not design: GH-2695's option A (re-key the bag off his
@@ -3598,7 +3600,7 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
-  'inf_medic_squad.glb': ['med_a_litter'],
+  'inf_medic_squad.glb': ['med_a_casualty', 'med_a_casualty_fore_L', 'med_a_casualty_fore_R', 'med_a_casualty_legs', 'med_a_litter'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   'yahalom_squad.glb': ['yah_b_charge'],
 };

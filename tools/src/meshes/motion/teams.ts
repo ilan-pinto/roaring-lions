@@ -198,10 +198,20 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     // lead's +-1.35 m allowance, which `mesh_rescue.test.ts` gates).
     rescue: {
       litter: 'med_a_litter',
+      casualty: 'med_a_casualty',
       bearers: [{ prefix: 'med_a', x: -1.30, z: 0 }, { prefix: 'med_b', x: 1.30, z: 0 }],
       grips: { x: 0.98, z: 0.275, y: 0.98 },
       carryMult: 0.75,
       treatHands: { forward: 0.36, across: 0.14, y: 0.35 },
+      drag: {
+        mult: 0.5, stride: 0.7,
+        men: [
+          { prefix: 'med_a', x: 0.44, z: 0.48, hand: 'R', look: -20, drop: 0.17 },
+          { prefix: 'med_b', x: 0.48, z: -0.48, hand: 'L', look: -5, drop: 0.08 },
+        ],
+        bob: 0.35, lean: 44, turn: 18, tip: 16,
+        hipX: -0.1, trunk: 50, grip: [0.61, 1.09, 0.12],
+      },
     },
   },
   // Stride only: the gait gate is tree-wide, so every walker is re-timed.
