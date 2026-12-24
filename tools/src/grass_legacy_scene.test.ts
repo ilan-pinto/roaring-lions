@@ -47,9 +47,11 @@ const MAIN_FOLIAGE_INSTANCES = 1532;
  * `wadi_halam_basin`'s legacy scatter mesh (the sward strokes, grain and flecks) at the `high` preset: vertices and indices of
  * `terrainState.scatter.mesh`, read on origin/main 8b099f766 on 11 Nov 2026 by a probe run in a scratch worktree of that commit,
  * never recomputed here. A legacy boot draws the sward strokes, and this is the renderer-level pin of that wiring (GH-1167 S5 review).
+ * Re-read for GH-3109, a deliberate change of the ground marks' SHAPES: with the old shapes put back in the new `scatter.ts`
+ * this reads 85180 / 127770 again. The sward strokes are the same.
  */
-const MAIN_SCATTER_VERTICES = 85180;
-const MAIN_SCATTER_INDICES = 127770;
+const MAIN_SCATTER_VERTICES = 87661;
+const MAIN_SCATTER_INDICES = 135213;
 
 interface Private {
   scene: ThreeTypes.Scene;
