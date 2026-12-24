@@ -3,6 +3,8 @@
  * a lined-up barrel is a thin line under the bloom threshold; glass and infantry weapons keep the D5 point (10 degrees, gain 2).
  * Oracles are LITERALS from the decision, never imports of what is under test.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { HDR_GAINS } from './hdr-gains';
@@ -21,6 +23,9 @@ import {
   sunGlintUniforms,
 } from './sun-glint';
 import { surfaceMaterialFor } from './unit-surface';
+import { parseGlbHeadless } from './headless-gltf';
+import { buildMeshUnitTemplate } from './mesh-unit';
+import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { buildVehicleMeshTemplate } from './mesh-vehicle';
 import { VehicleScarMaterials } from './vehicle-damage';
 import { runningGearMaterial } from './running-gear-material';
@@ -68,6 +73,37 @@ describe('the numbers (GH-2158: B with D)', () => {
     expect(sunGlintLobe(cos7, 0.5, 0.9945218954)).toBe(0);
     expect(sunGlintAdd(1, 0.5, 0.45, 0.9945218954)).toBe(0.45);
   });
+});
+
+/**
+ * GH-3158: a medic carries folded stretcher poles and a slung carbine on his back, long tubes as a tank's barrel is, and at the point
+ * tier they drew a white rod whose bloom hid him. Read on the shipped files, merged as the game draws them and role by role.
+ */
+describe('the stretcher team, on the shipped files', () => {
+  const DIR = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
+  const tiers = async (team: string, merge: boolean): Promise<string[]> => {
+    const gltf = await parseGlbHeadless(readFileSync(`${DIR}${team}.glb`));
+    const t = buildMeshUnitTemplate(gltf, team.startsWith('sarim') ? 'enemy' : 'kdf', team, TEXTURED_INFANTRY_TYPES.has(team), undefined, undefined, undefined, merge);
+    const out: string[] = [];
+    t.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && !Array.isArray(mesh.material) && isSunGlintMaterial(mesh.material)) out.push(sunGlintTierOf(mesh.material));
+    });
+    return out;
+  };
+
+  it('every glinting part of the medics is the barrel tier, merged or not', async () => {
+    expect(await tiers('inf_medic_squad', false)).toEqual(['barrel', 'barrel']);
+    const merged = await tiers('inf_medic_squad', true);
+    expect(merged.length).toBeGreaterThan(0);
+    expect(new Set(merged)).toEqual(new Set(['barrel']));
+  });
+
+  it('no other team is: a rifle in the hands keeps its point (D2, D5)', async () => {
+    const teams = readdirSync(DIR).filter((n) => /^(inf_|sarim_|mortar_team|at_|breach|recon|sniper|yahalom|demo|rpg|manpad|militia).*\.glb$/.test(n)).map((n) => n.replace(/\.glb$/, '')).filter((n) => n !== 'inf_medic_squad');
+    expect(teams.length).toBeGreaterThan(10);
+    for (const team of teams) for (const merge of [true, false]) for (const tier of await tiers(team, merge)) expect(tier, team).toBe('point');
+  }, 60_000);
 });
 
 describe('who takes which tier', () => {

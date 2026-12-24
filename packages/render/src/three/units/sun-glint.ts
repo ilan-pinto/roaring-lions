@@ -55,6 +55,8 @@
  * infantry weapon stay the `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
  * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
  * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
+ * GH-3158: the medics' `weapon` and `metal` are the `barrel` tier too (`surfaceMaterialFor(..., { stretchers: true })`, asked for by the
+ * file's own `rl_rescue`): the folded stretcher poles on a medic's back drew the same white rod, and its bloom hid his back.
  *
  * Presentation only. Nothing here is read by the sim.
  */
@@ -76,7 +78,7 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
   return SUN_GLINT_CLASSES.has(cls);
 }
 
-/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158). */
+/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158, and a stretcher team's, GH-3158). */
 export type SunGlintTier = 'point' | 'barrel';
 /** The `userData` key naming a glint material's tier; absent means `point`. */
 export const SUN_GLINT_TIER_KEY = 'rlSunGlintTier';

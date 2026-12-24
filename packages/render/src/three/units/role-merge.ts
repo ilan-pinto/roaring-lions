@@ -38,7 +38,7 @@
  * Presentation only. Nothing here is read by the sim.
  */
 import * as THREE from 'three';
-import { applySunGlint, isSunGlintMaterial } from './sun-glint';
+import { applySunGlint, isSunGlintMaterial, sunGlintTierOf } from './sun-glint';
 import { applyRainRim, isRainRimMaterial, rimFlavourOf } from './rain-rim';
 import { ENV_USERDATA_KEY, envSpecFor } from '../environment-classes';
 import { mergedSurfaceOn, surfaceLookOf } from './unit-surface';
@@ -233,6 +233,7 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   const ranges: Array<{ name: string; start: number; count: number }> = [];
   let anyMap = false;
   let anyGlint = false;
+  let anyPoint = false;
   let anyEnv = false;
   let anyRim: ReturnType<typeof rimFlavourOf> | null = null;
   for (const { mesh, material } of parts) {
@@ -251,6 +252,7 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
     const glints = isSunGlintMaterial(material);
     if (mapped) anyMap = true;
     if (glints) anyGlint = true;
+    if (glints && sunGlintTierOf(material) === 'point') anyPoint = true;
     if (s.envClass !== null) anyEnv = true;
     if (isRainRimMaterial(material)) anyRim = rimFlavourOf(material);
     for (let i = 0; i < n; i++) {
@@ -318,7 +320,8 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   if (anyEnv) material.userData = { ...material.userData, [ENV_USERDATA_KEY]: MERGED_ENV_CLASS };
   installRoleMerge(material);
   if (anyRim) applyRainRim(material, anyRim);
-  if (anyGlint) applySunGlint(material);
+  // One material, one tier: the parts' own where they agree (a stretcher team's metal, GH-3158), else the figures' `point`.
+  if (anyGlint) applySunGlint(material, anyPoint ? 'point' : 'barrel');
 
   const merged = new THREE.SkinnedMesh(geometry, material);
   merged.name = 'team_merged';

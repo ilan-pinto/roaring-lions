@@ -199,6 +199,9 @@ export function buildMeshUnitTemplate(
   const kit = applyInfantryKit(root, kitEnabled ? kitTiers : undefined);
   for (const unused of kit.unused) unused.dispose();
 
+  // GH-3158: a team that carries stretchers says so in its file (`rl_rescue`): 1.1 m of folded poles and a slung carbine on each back.
+  const surfaceOpts = { stretchers: root.userData.rl_rescue !== undefined };
+
   const materials: THREE.Material[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   // GH-2066: the skinned role meshes with the material each would draw with, and the textured bases they were cut from, for the merge below.
@@ -220,7 +223,7 @@ export function buildMeshUnitTemplate(
         // Tinted BEFORE the surface pass, so the look keeps its class, rim and registry like any other base. The hue goes on the
         // surface clone this look owns (one program for every hued material: `civilian-hue.ts`).
         const tb = tintedBase(base, role, k);
-        const look = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction));
+        const look = surfaceMaterialFor(tb, role, undefined, surfaces, figureRimFor(surfaces, faction), surfaceOpts);
         huedLook(look as THREE.MeshStandardMaterial, role, h);
         // The tinted base is only the surface clone's SOURCE (nothing draws it, and nothing holds it once the clone is cut): it is
         // not owned, so it is collected rather than kept, half the materials a look used to cost. A role with no surface class
@@ -255,7 +258,7 @@ export function buildMeshUnitTemplate(
       texturedBases.add(base);
       if (!materials.includes(base)) materials.push(base);
       // GH-705 Task 6: the role's own surface clone (unit-surface.ts).
-      const textured = surfaceMaterialFor(base, role, undefined, surfaces, figureRimFor(surfaces, faction));
+      const textured = surfaceMaterialFor(base, role, undefined, surfaces, figureRimFor(surfaces, faction), surfaceOpts);
       mesh.material = textured;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -271,7 +274,7 @@ export function buildMeshUnitTemplate(
       return;
     }
     const ramped = rampMaterial(rampForRole(role, faction));
-    const mat = surfaceMaterialFor(ramped, role, undefined, surfaces, figureRimFor(surfaces, faction));
+    const mat = surfaceMaterialFor(ramped, role, undefined, surfaces, figureRimFor(surfaces, faction), surfaceOpts);
     mesh.material = mat;
     mesh.castShadow = true;
     mesh.receiveShadow = true;

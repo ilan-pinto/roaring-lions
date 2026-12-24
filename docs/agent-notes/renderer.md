@@ -927,6 +927,9 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   0.990), and at 0.20 the line nearly disappears. The done-when was amended to a Lavi peak <= 1.5. Of the Lavi's 409 pre-bloom pixels
   over 1.0, 352 are the line itself (one pixel high, 176 px along each tube top, 1.01-1.32) and 57 are the bore evacuator and mantlet;
   bloom's high-pass is fully open by 1.01, so the line feeds a faint bloom.
+- **The medics are the barrel tier too (GH-3158).** Each carries 1.1 m of folded stretcher poles and a slung carbine on his back: the same
+  long tubes, and at the point tier a white rod whose bloom hid him. The file says so itself (`rl_rescue` in the scene's extras), so
+  `mesh-unit.ts` names no unit; `role-merge.ts` keeps the tier when every glinting part of a merged team has it.
 - **Geometry.** The camera is orthographic, so the half-vector H is the same everywhere: a glint depends on the surface NORMAL, never on
   screen position, and it moves as a unit turns. No flat surface can mirror this sun (water, roofs, windows), which is why only
   tilted and curved parts glint, and why water (W) is a separate stylised term in slice 2.
