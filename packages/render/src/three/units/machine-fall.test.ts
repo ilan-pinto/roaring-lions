@@ -141,7 +141,8 @@ function solve(a: number[][], b: number[]): number[] {
  * the turn and shift that bring its faces onto the part's faces best. Their centres will not do: the two are one shape, the
  * wreck cut coarser, and that alone puts the centres 3 to 4 cm apart in the same pose. Nor will the nearest points: sliding a
  * flank along itself leaves none of them far from the other, and the first build of this read 0.7 cm for a bike 12 cm off
- * (the test below holds what this one reads for a known error).
+ * (the test below holds what this one reads for a known error). It lays the part on as one stiff thing and sees a shift from
+ * about 3 cm; one leg or wheel gone wrong in it is lost among what the coarser cut lost, and `offWreck` looks for that.
  */
 function apart(part: readonly THREE.Triangle[], wreck: Reading): number {
   const dots = wreck.faces.map((f) => f.getMidpoint(new THREE.Vector3()));
@@ -191,6 +192,23 @@ function apart(part: readonly THREE.Triangle[], wreck: Reading): number {
   return Math.max(...dots.map((dot) => dot.distanceTo(dot.clone().applyMatrix4(moved))));
 }
 
+/** How far the faces of one bone lie from the nearest of the wreck's, in metres: four in five of them are nearer than this. */
+function offWreck(faces: readonly THREE.Triangle[], wreck: Reading): number {
+  const every = Math.max(1, Math.floor(faces.length / 60));
+  const at = new THREE.Vector3();
+  const near = new THREE.Vector3();
+  const gaps = faces
+    .filter((_, i) => i % every === 0)
+    .map((f) => {
+      f.getMidpoint(at);
+      let gap = Infinity;
+      for (const w of wreck.faces) gap = Math.min(gap, w.closestPointToPoint(at, near).distanceTo(at));
+      return gap;
+    })
+    .sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length * 0.8)];
+}
+
 const isRider = (body: string): boolean => body === 'mw_a_death_root' || body === 'mw_b_death_root';
 const bodiesOf = (id: string): [string, readonly string[]][] => Object.entries(BECOMES[id]);
 /** Every living bone of `id` that carries skin, the launcher included. */
@@ -204,6 +222,8 @@ interface Run {
   readonly parts: Map<string, Reading[]>;
   /** The lowest point of the whole living model, the same. */
   readonly low: number[];
+  /** Per joint of a machine (a leg's, a wheel, the head): its faces on the last frame of the fall. */
+  readonly joints: Map<string, readonly THREE.Triangle[]>;
   /** Per wreck body: itself on the frame of the cut. */
   readonly wreck: Map<string, Reading>;
   /** Seconds from the kill to the cut. */
@@ -236,6 +256,7 @@ async function kill(
   e.mixer.update(at);
   const parts = new Map(bodiesOf(id).map(([body]) => [body, [] as Reading[]]));
   const low: number[] = [];
+  const joints = new Map<string, readonly THREE.Triangle[]>();
   const covered = new Set(bodiesOf(id).flatMap(([, live]) => live));
   const others = allOf(id).filter((name) => !covered.has(name));
   const look = (last = false): void => {
@@ -246,6 +267,10 @@ async function kill(
       return now.box.min.y;
     });
     low.push(Math.min(...lowest, ...(others.length > 0 ? [read(e, others, false).box.min.y] : [])));
+  };
+  const lookAtJoints = (): void => {
+    for (const { joints: named } of MACHINE_FALLS[id].bodies)
+      for (const bone of Object.keys(named ?? {})) joints.set(bone, read(e, [bone]).faces);
   };
   if (!atRest) look();
   const d = beginMeshDeath(e, 5, killer);
@@ -262,6 +287,7 @@ async function kill(
     stepMeshDeath(d, 1 / fps, env(scene));
     if (d.phase !== 'toppling') break;
     if (!atRest || d.machine?.landed) look(d.machine?.landed);
+    if (!atRest && d.machine?.landed) lookAtJoints();
   }
   expect(d.phase, `${id} from ${clip} at ${fps} fps: cut to its wreck`).toBe('settling');
   e.root.updateMatrixWorld(true);
@@ -269,7 +295,7 @@ async function kill(
   for (const [body, live] of bodiesOf(id))
     expect(() => read(e, live, false), `${id} ${body}: still drawn at the cut`).toThrow('nothing hangs');
   const wreck = new Map(bodiesOf(id).map(([body]) => [body, read(e, body.split('+'))]));
-  return { parts, low, wreck, seconds: frames / fps };
+  return { parts, low, joints, wreck, seconds: frames / fps };
 }
 
 /** Standing, and at five moments of the move: a trot's flight and stance, a wheel anywhere in its turn, and 0.37 s, where the
@@ -321,11 +347,29 @@ describe('a killed machine falls as a machine and lies where it fell (GH-3175)',
           }
         }
       }
+      // And joint by joint: every leg's three and both wheels lie on the wreck. The robot's head is cut coarser there than the
+      // rest of it. A joint 5 cm off reads 1.6 cm or more, the head 2.7.
+      const wreckOf = (bone: string): Reading => {
+        const now = first.wreck.get(bodiesOf(id).find(([, live]) => live.includes(bone))?.[0] ?? '');
+        if (!now) throw new Error(bone);
+        return now;
+      };
+      expect(first.joints.size).toBe(id === 'moto_rpg' ? 2 : 13);
+      for (const [bone, faces] of first.joints)
+        expect(offWreck(faces, wreckOf(bone)), `${id} ${bone}: off its wreck, m`).toBeLessThan(
+          bone === 'dog_head' ? 0.025 : 0.012
+        );
       // It ends in that one pose, point for point, whatever it was killed in and at whatever frame rate.
       let compared = 0;
       for (const [clip, at] of FROM) {
         for (const fps of [20, 60, 144]) {
-          for (const [body, frames] of (await kill(id, clip, at, fps, null, true)).parts) {
+          const run = await kill(id, clip, at, fps, null, true);
+          for (const [body, now] of run.wreck)
+            expect(
+              now.centre.distanceTo(first.wreck.get(body)?.centre ?? new THREE.Vector3(NaN)),
+              `${id} ${body}: one wreck`
+            ).toBeLessThan(1e-6);
+          for (const [body, frames] of run.parts) {
             const last = frames[frames.length - 1].faces;
             const rest = rests.get(body)?.faces ?? [];
             expect(last.length).toBe(rest.length);
@@ -347,8 +391,8 @@ describe('a killed machine falls as a machine and lies where it fell (GH-3175)',
         const when = `${id} from ${clip}@${at}`;
         expect(run.low.length, when).toBeGreaterThan(20);
         expect(run.low[run.low.length - 1], `${when}: lowest point at rest, m`).toBeGreaterThan(-0.05);
-        // On the way down, the thrown leg of a robot caught at full stride: its foot goes 9 cm under for a tenth of a second.
-        const limb = id === 'ugv_recon_dog' && clip === 'move' ? -0.1 : -0.05;
+        // On the way down, the thrown leg of a robot caught at full stride: its foot goes 10 cm under for a tenth of a second.
+        const limb = id === 'ugv_recon_dog' && at === 0.37 ? -0.1 : -0.05;
         expect(Math.min(...run.low), `${when}: lowest point through the fall, m`).toBeGreaterThan(limb);
         for (const [body, frames] of run.parts)
           // The thrown leg lies against the robot's shoulder, clear of the ground, in the authored wreck too.

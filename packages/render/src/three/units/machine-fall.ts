@@ -8,7 +8,8 @@
 // So the fall is worked back from the wreck. The tools that made these files posed each wreck from the SAME parts as the
 // living model: `import_meshy_dog.py` folds the legs and rolls the body, `import_meshy_moto_rpg.py` tips the bike and lays
 // two bodies beside it. The table below states those poses again as motions of the living bones, and the fall moves the
-// living model there. It ends in the wreck's own pose, so nothing is seen to move at the cut (under 2 cm, every part).
+// living model there. It ends in the wreck's own pose, so the cut moves no part of the machine by 2 cm, nor a rider's
+// middle (his limbs do change pose there, and the launcher, which the wreck has not, goes).
 // `machine-fall.test.ts` holds the table against the shipped files: a wreck authored anew, with the table left alone, is red.
 //
 // Presentation only: it is stepped by `stepMeshDeath` on the clock every other death runs on, it reads nothing the sim will
@@ -364,7 +365,7 @@ function pose(entity: MeshUnitEntity, body: FallingBody, t: number, lift: number
  * the ground and not through it. And its middle, which outranks that, rises no more than a centimetre (`RISE`) and never dips under
  * where it will rest: by the first rule alone a robot shot in mid-trot stood up 2.5 cm on its folding legs first, and the bike sank onto
  * its flank and was then levered 9 cm up on its bars. The price: where a robot is caught at full stride, the foot of the leg it
- * throws forward goes up to 9 cm under the ground for a tenth of a second on its way.
+ * throws forward goes up to 10 cm under the ground for a tenth of a second on its way.
  */
 export function applyMachineFall(entity: MeshUnitEntity, state: MachineFallState, t: number): void {
   for (const body of state.bodies) pose(entity, body, t, 0);
