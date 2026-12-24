@@ -670,6 +670,9 @@ export const DRAG_HOLD_REACH_SQ = 8028;
 /** ... and he walks up for no longer than this (5 s; the 2 tiles take about 2 s), then takes hold from where he is, so
  *  a man he cannot get beside is never left. */
 export const DRAG_WALK_UP_TICKS = 100;
+/** GH-3158: having taken hold, the medic kneels at the man's shoulders this long (0.4 s) before he rises and drags.
+ *  The man is aboard from the first tick, so he does not bleed. */
+export const DRAG_KNEEL_TICKS = 8;
 /** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
 export const TEND_QUIET_TICKS = 60;
 /** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */
