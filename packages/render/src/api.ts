@@ -578,6 +578,13 @@ export interface RendererOptions {
    */
   duskRead?: boolean;
   /**
+   * GH-3103: blood on fallen and wounded soldiers of both sides, never civilians (`three/units/blood.ts`, the one gate `blood-gate.ts`): a
+   * stain by body part around a wound, a pool under the man where he lies, a short spatter on a hit. The app sets it from the "Blood"
+   * setting (`settings.video.blood`, on by default) at a mission's boot. Absent or false draws and installs nothing. Presentation only:
+   * nothing here is read by the sim.
+   */
+  blood?: boolean;
+  /**
    * GH-1403 (the lead's ruling of 20 Nov 2026, option B): the faint TEAM ring under every unselected unit is brighter at
    * dusk, its team colour x `HDR_GAINS.duskTeamRing` (`three/units/hdr-gains.ts`); size, width, alpha and zoom scaling are
    * untouched. **ON by default at dusk**; only an explicit `false` draws today's ring (the app's `&duskring=0`, an A/B

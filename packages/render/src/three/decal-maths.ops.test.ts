@@ -48,7 +48,7 @@ const hash32 = (x: number, y: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9 };
+const KIND_INDEX: Record<DecalKind, number> = { crater: 0, scorch: 1, oil: 2, rubble: 3, tread: 4, tyre: 5, churn: 6, scuff: 7, ejecta: 8, wear: 9, blood: 10 };
 /** GH-1892: the crater's four-harmonic outline, literals (lobes 2 3 5 7, amplitudes 0.06 0.045 0.02 0.01, phase keys 1 7.31 13.17 29.73). */
 const craterRw = (s: number, t: number, seed: number): number => {
   const r = Math.hypot(s, t);
@@ -58,7 +58,7 @@ const craterRw = (s: number, t: number, seed: number): number => {
     + 0.02 * Math.sin(5 * th + 2 * Math.PI * f(13.17 * seed)) + 0.01 * Math.sin(7 * th + 2 * Math.PI * f(29.73 * seed)));
 };
 
-function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, age: number, hl: number): { alpha: number; colour: number } {
+function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, age: number, hl: number): { alpha: number; colour: number; colourB?: number; blend?: number } {
   switch (kind) {
     case 'crater': {
       // GH-1892: the irregular outline (the bowl keeps its 0.4)
@@ -120,6 +120,40 @@ function frozenDecalAlpha(kind: DecalKind, s: number, t: number, seed: number, a
     case 'wear':
       // GH-2056, literals: 0.09 of the wear tone, a soft wobbled ellipse (wobble 0.14, 3 lobes, inner edge 0.25), no fade.
       return { alpha: 0.09 * (1 - ss(0.25, 1, wob(s, t, seed, 0.14, 3))), colour: 8 };
+    case 'blood': {
+      // GH-3103, literals: a pool that spreads over 6 s (0.3 -> 1 of its size), four satellite drops born as it does, fresh -> mid by 8..30 s,
+      // mid -> dry by 30..120 s; `hl` is the fade word (0 never; +E a rescued man's: dries 3x as fast in its last 60 s and is gone at E,
+      // fading over 20 s; -E a small mark: gone at E).
+      const A = Math.max(age, 0);
+      const grow = ss(0, 6, A);
+      const scl = 0.3 + 0.7 * grow;
+      const rw = wob(s / (0.62 * scl), t / (0.62 * scl), seed, 0.13, 3) * (1 + 0.07 * Math.sin(9 * (Math.hypot(s, t) > 0 ? Math.atan2(t, s) : 0) + 40 * seed));
+      const main = 1 - ss(0.62, 1, rw);
+      let drops = 0;
+      const si = Math.floor(seed * 100000);
+      // The satellites (the manager's round after Old Mac's pictures), literals: radius 0.04 + 0.09 h, one of four left out when the hash in
+      // 0..5 names it, a rim of 0.15 over three to five lobes about the drop's own centre, the centre held to 1 - 1.16 rad.
+      const omit = Math.floor(6 * hash32(si, 59));
+      for (let k = 0; k < 4; k++) {
+        const ang = 2 * Math.PI * hash32(si, 3 + k);
+        const rad = 0.04 + 0.09 * hash32(si, 43 + k);
+        const dst = Math.min(0.66 + 0.26 * hash32(si, 23 + k), 1 - 1.16 * rad);
+        const born = (k === omit ? 0 : 1) * ss(0.15 + 0.15 * k, 0.55 + 0.15 * k, grow);
+        const dx = s - dst * Math.cos(ang);
+        const dy = t - dst * Math.sin(ang);
+        const d = Math.hypot(dx, dy);
+        const th = d > 0 ? Math.atan2(dy, dx) : 0;
+        const lobes = 3 + Math.floor(3 * hash32(si, 63 + k));
+        const rim = 1 + 0.15 * Math.sin(lobes * th + 2 * Math.PI * hash32(si, 71 + k));
+        drops = Math.max(drops, born * (1 - ss(rad * 0.55, rad, d / rim)));
+      }
+      const E = Math.abs(hl);
+      const fade = E > 0 ? 1 - ss(E - 20, E, A) : 1;
+      const dry = hl > 0 ? A + 2 * Math.max(A - (E - 60), 0) : A;
+      const toMid = ss(8, 30, dry);
+      const toDry = ss(30, 120, dry);
+      return { alpha: 0.94 * Math.max(main, drops) * fade, colour: toDry > 0 ? 10 : 9, colourB: toDry > 0 ? 11 : 10, blend: toDry > 0 ? toDry : toMid };
+    }
     case 'ejecta': {
       // GH-1892, literals: the blanket; `hl` carries the fan on this kind.
       const r = Math.hypot(s, t);
@@ -148,7 +182,7 @@ function lcg(seed: number): () => number {
   };
 }
 
-const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta', 'wear'];
+const KINDS: readonly DecalKind[] = ['crater', 'scorch', 'oil', 'rubble', 'tread', 'tyre', 'churn', 'scuff', 'ejecta', 'wear', 'blood'];
 
 describe('G1: the maths on numbers', () => {
   it('decalAlphaOps(NUMBER_OPS) equals the frozen pre-port decalAlpha on 500 seeded (kind, seed, age, offset) points', () => {
@@ -161,7 +195,8 @@ describe('G1: the maths on numbers', () => {
       const t = rnd() * 2.4 - 1.2;
       const seed = rnd();
       const age = rnd() * 260 - 20;
-      const hl = kind === 'rubble' ? 0.4 + rnd() * 1.6 : kind === 'tread' || kind === 'tyre' ? 0.29 : kind === 'ejecta' ? rnd() : 0.3 + rnd();
+      const hl =
+        kind === 'rubble' ? 0.4 + rnd() * 1.6 : kind === 'tread' || kind === 'tyre' ? 0.29 : kind === 'ejecta' ? rnd() : kind === 'blood' ? [0, 90 + rnd() * 100, -(40 + rnd() * 60)][i % 3] : 0.3 + rnd();
       const want = frozenDecalAlpha(kind, s, t, seed, age, hl);
       const got = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX[kind], s, t, seed, age, hl);
       // The hash is read as its top 24 bits (the legacy material's rlHash), the frozen oracle as all 32: at most 2^-24 apart, so a
@@ -169,13 +204,89 @@ describe('G1: the maths on numbers', () => {
       expect(got.alpha, `${kind} at (${s}, ${t}) seed ${seed} age ${age}`).toBeCloseTo(want.alpha, 5);
       expect(got.colour, `${kind} at (${s}, ${t})`).toBe(want.colour);
       // The plain export is the same body on numbers, with its signature kept.
-      expect(decalAlpha(kind, s, t, seed, age, hl)).toEqual({ alpha: got.alpha, colour: got.colour });
+      expect(decalAlpha(kind, s, t, seed, age, hl)).toEqual(kind === 'blood' ? { alpha: got.alpha, colour: got.colour, colourB: got.colourB, blend: got.blend } : { alpha: got.alpha, colour: got.colour });
+      if (kind === 'blood') {
+        expect(got.colourB, `blood B at (${s}, ${t})`).toBe(want.colourB);
+        expect(got.blend, `blood blend at (${s}, ${t})`).toBeCloseTo(want.blend ?? 0, 5);
+      }
       if (want.alpha > 0) nonZero++;
       seenColours.add(want.colour);
     }
     // Anti-vacuity: most points draw something, and every palette entry is reached.
     expect(nonZero).toBeGreaterThan(150);
-    expect([...seenColours].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect([...seenColours].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it('GH-3103: the pool\'s satellites, as drawn: sizes spread, one of four is left out on about two seeds in three, the rim is uneven, and the quad border stays empty', () => {
+    const SAT = (si: number): { omit: number; rad: number[] } => ({ omit: Math.floor(6 * hash32(si, 59)), rad: [0, 1, 2, 3].map((k) => 0.04 + 0.09 * hash32(si, 43 + k)) });
+    let omitted = 0;
+    let lo = 1;
+    let hi = 0;
+    const N = 600;
+    for (let i = 0; i < N; i++) {
+      const si = Math.floor(((i + 0.5) / N) * 100000);
+      const { omit, rad } = SAT(si);
+      if (omit < 4) omitted++;
+      for (const r of rad) { lo = Math.min(lo, r); hi = Math.max(hi, r); }
+    }
+    expect(omitted / N, 'two seeds in three leave one out').toBeGreaterThan(0.6);
+    expect(omitted / N).toBeLessThan(0.73);
+    expect(hi - lo, 'sizes differ more than the old 0.055..0.115 (a span of 0.06)').toBeGreaterThan(0.08);
+    // The drawn pool: fully grown (age 20), over many seeds, the quad border takes next to nothing, and the satellites are no discs: along a ring through
+    // a drop's centre the edge crosses at different radii.
+    let border = 0;
+    let uneven = 0;
+    let tested = 0;
+    for (let i = 0; i < 120; i++) {
+      const seed = (i + 0.5) / 120;
+      for (let k = 0; k <= 20; k++) {
+        const e = -1 + k / 10;
+        for (const [s, t] of [[e, 1], [e, -1], [1, e], [-1, e]] as const) border = Math.max(border, decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, 20, 0).alpha);
+      }
+      const si = Math.floor(seed * 100000);
+      const { omit, rad } = SAT(si);
+      const k = omit === 0 ? 1 : 0;
+      const ang = 2 * Math.PI * hash32(si, 3 + k);
+      const r0 = rad[k] as number;
+      const dst = Math.min(0.66 + 0.26 * hash32(si, 23 + k), 1 - 1.16 * r0);
+      tested++;
+      const reach: number[] = [];
+      for (let a = 0; a < 12; a++) {
+        const th = (a / 12) * 2 * Math.PI;
+        let r = 0;
+        for (let q = 0; q <= 120; q++) {
+          const rr = (q / 120) * 0.2;
+          const s = dst * Math.cos(ang) + rr * Math.cos(th);
+          const t = dst * Math.sin(ang) + rr * Math.sin(th);
+          // far from the main body so only the satellite draws (a satellite whose edge meets the body is skipped)
+          if (Math.hypot(s, t) > 0.7 && decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, s, t, seed, 20, 0).alpha > 0.3) r = rr;
+        }
+        reach.push(r);
+      }
+      if (Math.max(...reach) - Math.min(...reach) > 0.1 * r0) uneven++;
+    }
+    // The omission as DRAWN (the impl, not the oracle's hash): at a left-out drop's centre the pool is empty, at a kept one it is solid.
+    let emptyAtOmitted = 0;
+    let solidAtKept = 0;
+    let omittedN = 0;
+    let keptN = 0;
+    for (let i = 0; i < 200; i++) {
+      const seed = (i + 0.5) / 200;
+      const si = Math.floor(seed * 100000);
+      const { omit, rad } = SAT(si);
+      for (let k = 0; k < 4; k++) {
+        const ang = 2 * Math.PI * hash32(si, 3 + k);
+        const dst = Math.min(0.66 + 0.26 * hash32(si, 23 + k), 1 - 1.16 * (rad[k] as number));
+        const a = decalAlphaOps(NUMBER_OPS, NUMBER_INT_OPS, KIND_INDEX.blood, dst * Math.cos(ang), dst * Math.sin(ang), seed, 20, 0).alpha;
+        if (k === omit) { omittedN++; if (a < 0.05) emptyAtOmitted++; } else { keptN++; if (a > 0.5) solidAtKept++; }
+      }
+    }
+    expect(omittedN).toBeGreaterThan(100);
+    expect(emptyAtOmitted / omittedN, 'a left-out drop draws nothing').toBeGreaterThan(0.8);
+    expect(solidAtKept / keptN, 'a kept drop draws solid').toBeGreaterThan(0.85);
+    expect(tested).toBe(120);
+    expect(border, 'the widest rim stays inside the quad').toBeLessThan(0.05);
+    expect(uneven, 'a satellite is no disc on most seeds').toBeGreaterThan(60);
   });
 
   it('an index outside the kind table reads opacity 0 (the legacy a = 0.0 and its discard); the kind decodes as int(x + 0.5)', () => {

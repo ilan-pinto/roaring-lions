@@ -2924,7 +2924,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   if (fit.warning) console.warn(`[lions] ${fit.warning}`);
   // GH-1227 slice 2: `&soft`, sandbox only, quality.softParticles for this boot.
   const softChoice = withSoftParticles(
-    rendererOptionsFor(map, { colorVision: cvdVariant, quality: req.settings.get().video.quality }, BASE),
+    rendererOptionsFor(map, { colorVision: cvdVariant, quality: req.settings.get().video.quality, blood: req.settings.get().video.blood }, BASE),
     params,
     mission === undefined
   );

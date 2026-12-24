@@ -26,7 +26,16 @@ export type CameraSpeed = 0.5 | 1 | 1.5 | 2;
 
 export interface Settings {
   version: 1;
-  video: { fullscreen: boolean; uiScale: UiScaleSetting; textSize: TextSize; quality: Quality };
+  video: {
+    fullscreen: boolean;
+    uiScale: UiScaleSetting;
+    textSize: TextSize;
+    quality: Quality;
+    /** Blood on fallen and wounded soldiers and on the ground where they fall (GH-3103, the lead's ruling of 23 Dec 2026). On by default,
+     *  for a new player AND for a save from before this field (parsing is field by field, so no `version` bump). Never on civilians:
+     *  that is the renderer's gate, not this switch's. Read once, at a mission's boot, like `quality`. */
+    blood: boolean;
+  };
   audio: {
     master: number;
     music: number;
@@ -86,7 +95,7 @@ export const CAMERA_SPEEDS: readonly CameraSpeed[] = [0.5, 1, 1.5, 2];
 // otherwise corrupt every caller's "defaults" for the rest of the session.
 export const DEFAULT_SETTINGS: Settings = Object.freeze<Settings>({
   version: 1,
-  video: { fullscreen: false, uiScale: 'auto', textSize: 1, quality: 'high' },
+  video: { fullscreen: false, uiScale: 'auto', textSize: 1, quality: 'high', blood: true },
   audio: { master: 1, music: 1, sfx: 1, voice: 1, radio: true },
   controls: { cameraSpeed: 1, bindings: {}, edgePan: false, zoomToCursor: true },
   accessibility: { motion: 'system', colorVision: 'default', captions: true },
@@ -132,6 +141,7 @@ export function parseSettings(raw: string | null): Settings {
       uiScale: oneOf(UI_SCALES, video.uiScale, d.video.uiScale),
       textSize: oneOf(TEXT_SIZES, video.textSize, d.video.textSize),
       quality: oneOf(QUALITIES, video.quality, d.video.quality),
+      blood: bool(video.blood, d.video.blood),
     },
     audio: {
       master: unit(audio.master, d.audio.master),
