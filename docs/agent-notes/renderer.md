@@ -760,6 +760,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   - **At rest a turn is damped six times as much as a slide** (`REST_TURN_DAMPING`): a leg against its hip's stop trembles by turning.
   - Over 11,376 bullet deaths (50,976 thighs): over 20 degrees behind 9,421 -> 1,684, sitting up 70 -> 57 men, still shaking 36 -> 26 deaths, at the 4 s limit 2,908 -> 2,482.
   - Known limit: a leg out to one side can still lie further behind him, for the stop is on one axis.
+  - Known limit: by blast more thighs end 130 to 150 degrees forward (341 -> 642 of 6,048; past 150, 218 -> 30), most of them out to one side too.
 - **An elbow bends one way (GH-3171).** It turned about an axis across the MAN, up to 76 degrees off the plane his arm was bent in, with the old stops.
   Its axis is now square to that plane (`elbowAxis`): a man is drawn with it bent the right way, but for one mortarman in half a second of `fire`. An arm bent under 15 degrees
   shows no plane and takes his right hand's. Its stops are the arm's own, straight to 145 degrees (`foldRoom`, the knee's too). Only four teams have elbows: `demo_squad`,

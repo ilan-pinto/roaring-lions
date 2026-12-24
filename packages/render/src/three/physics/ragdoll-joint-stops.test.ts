@@ -131,6 +131,16 @@ describe('a dead man\'s hips (GH-3169)', () => {
     expect(behind).toBeLessThan(70);
   }, 120_000);
 
+  it('a man turned about in his squad bends his hips his own way, not his team\'s', () => {
+    // About his team's right hand instead of his own: 8, 2 and 5 thighs behind him.
+    for (const file of ['inf_squad.glb', 'charge_squad.glb', 'militia_cell.glb']) {
+      const f = files.find((x) => x.file === file)!;
+      const hips = [0, 6, 12, 18].flatMap((k) => die(f, 'idle', k, -1.6).hips);
+      expect(hips.length, file).toBeGreaterThanOrEqual(16);
+      expect(hips.filter((deg) => deg < -20).map(Math.round), `${file}: degrees, less than 0 behind him`).toEqual([]);
+    }
+  });
+
   it('the hip of one leg by hand: 9.5 degrees back and 120 forward of a leg hanging down, whichever leg, and what he was drawn at is his to keep', () => {
     const right = new THREE.Vector3(0, 0, 1);
     // He faces +x: hip at the side `z`, knee `deg` forward of straight down and `out` to the side.
