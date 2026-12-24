@@ -72,7 +72,7 @@ describe('G1: the reveal, the soil, the marks and the life, on numbers at litera
     expect(xraySoilOps(N, 1, 0, 1, 0, 1).rgb).toBeCloseTo(1.45, 12);
   });
 
-  it('soil: a memory keeps 0.55 of the dip and half of each crack; the fade alone does not lift it, the sim dropping it does', () => {
+  it('soil: a memory keeps 0.7 of the dip and half of each crack; the fade alone does not lift it, the sim dropping it does', () => {
     expect(xraySoilOps(N, 64 / 255, 0, 1, 1, 1).rgb).toBeCloseTo(1 - 0.5 * 0.7, 12);
     expect(xraySoilOps(N, 128 / 255, 1, 1, 1, 1).rgb).toBeCloseTo(1 - 0.78 * 0.5, 12);
     expect(xraySoilOps(N, 64 / 255, 0, 0.45, 0, 1).rgb).toBeCloseTo(0.5, 12);
