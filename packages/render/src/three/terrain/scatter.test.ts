@@ -624,23 +624,32 @@ describe('cover rubble reads as stones, and its three levels apart (GH-3109)', (
     expect(marks.length).toBeGreaterThan(400);
     expect(marks.filter((m) => boxRectangle(m.pts) && width(m.pts) > 1.5)).toEqual([]);
     // The dry tussock is there as stems, not gone.
-    expect(marks.filter((m) => m.pts.length === 3).length).toBeGreaterThan(0);
+    expect(marks.filter((m) => m.pts.length === 10).length).toBeGreaterThan(0);
   });
 
   it('a stone fleck on open ground is smaller than any cover stone', () => {
-    // Open stone ground draws flecks (5 corners) and tufts (3 corners).
-    const flecks = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 5);
+    // Open stone ground draws flecks (3 corners) and tufts (10 corners).
+    const flecks = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 3);
     expect(flecks.length).toBeGreaterThan(100);
     expect(Math.max(...flecks.map((m) => width(m.pts)))).toBeLessThan(5.3);
   });
 
-  it('the dry bush is a tuft of thin stems, smaller in ink than a cover-2 stone', () => {
-    // Only a stem has three corners: the stone flecks beside it have five.
-    const stems = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 3);
-    expect(stems.length).toBeGreaterThan(0);
-    expect(stems.length % 5).toBe(0);
-    const tuftInk = (stems.reduce((s, m) => s + areaOf(m.pts), 0) / stems.length) * 5;
-    const stoneInk = piecesOf(2).reduce((s, m) => s + areaOf(m.pts), 0) / piecesOf(2).length;
+  it('the dry bush is one mark, a tuft of thin stems, smaller in ink than a cover-2 stone', () => {
+    // A tuft has ten corners: its foot, five tips and the four webs between them. Flecks beside it have three.
+    const tufts = marksOf(buildScatter(flat(8, 8), TONES, BACKGROUND)).filter((m) => m.pts.length === 10);
+    expect(tufts.length).toBeGreaterThan(0);
+    for (const { pts } of tufts) {
+      const [fx, fy] = pts[0];
+      // Every web stays close to the foot, so what reads is the five stems; and the tips stay in order round it.
+      const reach = pts.slice(1).map(([x, y]) => Math.hypot(x - fx, y - fy));
+      const tips = reach.filter((_, i) => i % 2 === 0);
+      const webs = reach.filter((_, i) => i % 2 === 1);
+      expect(Math.max(...webs)).toBeLessThan(Math.min(...tips) * 0.45);
+      const bearings = pts.slice(1).map(([x, y]) => Math.atan2(x - fx, fy - y));
+      expect(bearings).toEqual([...bearings].sort((p, q) => p - q));
+    }
+    const tuftInk = tufts.reduce((sum, m) => sum + areaOf(m.pts), 0) / tufts.length;
+    const stoneInk = piecesOf(2).reduce((sum, m) => sum + areaOf(m.pts), 0) / piecesOf(2).length;
     expect(tuftInk).toBeLessThan(stoneInk * 0.6);
   });
 });

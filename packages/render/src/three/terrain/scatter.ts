@@ -184,10 +184,24 @@ const COVER_PIECE: readonly (readonly [number, number])[] = [
 const COVER_SLABS = 2;
 
 /**
- * GH-3109: a stone's outline: 5 to 7 corners round an ellipse, each pulled in and turned by its own hash, clockwise on
- * screen like every mark. The pull is at most a fifth of the radius and two neighbouring angles cannot both be at their
- * closest, which keeps the outline convex (the fan `pushPolygon` cuts it into cannot fold over).
+ * GH-3109: stone outlines of radius 1, built once: 64 of each corner count, each corner pulled in and turned by its own
+ * hash, clockwise on screen like every mark. The pull is at most a fifth of the radius and two neighbouring angles cannot
+ * both be at their closest, which keeps every outline convex (the fan `pushPolygon` cuts it into cannot fold over). A
+ * mark then costs two multiplications a corner, so a chunk re-cut after a collapse stays quick (GH-3100).
  */
+const OUTLINE_VARIANTS = 64;
+const OUTLINES: readonly (readonly (readonly (readonly [number, number])[])[])[] = [3, 4, 5, 6, 7].map((n) =>
+  Array.from({ length: OUTLINE_VARIANTS }, (_, v) =>
+    Array.from({ length: n }, (__, i) => {
+      const turn = tileHash(v * 7 + i * 17 + 1, n * 13 + i * 5 + 3) - 0.5;
+      const pull = 0.8 + 0.2 * tileHash(v * 3 + i * 11 + 7, n * 31 + i * 23 + 1);
+      const at = -Math.PI / 2 + ((i + turn * 0.4) * 2 * Math.PI) / n;
+      return [Math.cos(at) * pull, Math.sin(at) * pull] as const;
+    })
+  )
+);
+
+/** GH-3109: one of the built outlines, stretched to `rx` by `ry` screen pixels; `corners` 3 to 7, else 5 to 7 by hash. */
 function stoneCorners(
   rx: number,
   ry: number,
@@ -195,13 +209,10 @@ function stoneCorners(
   hy: number,
   corners?: number
 ): readonly (readonly [number, number])[] {
-  const n = corners ?? 5 + Math.floor(tileHash(hx, hy) * 3);
-  return Array.from({ length: n }, (_, i) => {
-    const turn = tileHash(hx + i * 17 + 1, hy + i * 5 + 3) - 0.5;
-    const pull = 0.8 + 0.2 * tileHash(hx + i * 11 + 7, hy + i * 23 + 1);
-    const at = -Math.PI / 2 + ((i + turn * 0.4) * 2 * Math.PI) / n;
-    return [Math.cos(at) * rx * pull, Math.sin(at) * ry * pull] as const;
-  });
+  const h = tileHash(hx, hy);
+  const n = corners ?? 5 + Math.floor(h * 3);
+  const unit = OUTLINES[n - 3][Math.floor(h * OUTLINE_VARIANTS * 3) % OUTLINE_VARIANTS];
+  return unit.map(([x, y]) => [x * rx, y * ry] as const);
 }
 
 /** GH-3109: a broken slab: a long, thin, four-cornered piece lying at its own angle, corners uneven. */
@@ -222,17 +233,26 @@ function slabCorners(rx: number, hx: number, hy: number): readonly (readonly [nu
   });
 }
 
-/** GH-3109: a dry tuft: five thin stems fanning up from one spot, each its own height, `tall` times the usual. */
-function tuftStems(x: number, y: number, tall = 1): (readonly (readonly [number, number])[])[] {
-  return [-3, -1.5, 0, 1.6, 3.1].map((lean, i) => {
-    const h = (2.2 + 2 * tileHash(x * 31 + i, y * 3 + i * 7)) * tall;
-    const foot = lean * 0.25;
-    return [
-      [foot - 0.35, 1],
-      [lean + (tileHash(x + i * 9, y + i) - 0.5), 1 - h],
-      [foot + 0.35, 1],
-    ] as const;
+/**
+ * GH-3109: a dry tuft: five thin stems fanning up from one foot, each its own height, `tall` times the usual. ONE mark,
+ * not five (a chunk re-cut pays per mark): the foot first, then tip, notch, tip and so on, clockwise on screen, so the
+ * fan from the foot fills each stem and the little web between two of them. The tips keep their order round the foot.
+ */
+function tuftOutline(x: number, y: number, tall = 1): readonly (readonly [number, number])[] {
+  const tips = [-0.9, -0.45, 0, 0.45, 0.9].map((fan, i) => {
+    const at = fan + (tileHash(x + i * 9, y + i) - 0.5) * 0.24;
+    const h = (2.4 + 2 * tileHash(x * 31 + i, y * 3 + i * 7)) * tall;
+    return [Math.sin(at) * h, 1 - Math.cos(at) * h] as const;
   });
+  const outline: (readonly [number, number])[] = [[0, 1]];
+  tips.forEach((tip, i) => {
+    if (i > 0) {
+      const [px, py] = tips[i - 1];
+      outline.push([(px + tip[0]) * 0.11, 1 + ((py + tip[1]) / 2 - 1) * 0.22]);
+    }
+    outline.push(tip);
+  });
+  return outline;
 }
 
 /** A rectangle's four corners in the same top/right/bottom/left-derived
@@ -404,7 +424,7 @@ export function scatterTileEmitter(
     const color = hexToUnit(colorHex);
     const center = screenOffsetToWorld(offsetPxX, offsetPxY);
     const cornerDeltas = corners.map(([cdx, cdy]) => screenOffsetToWorld(cdx, cdy));
-    const drapeDeltas = drapeAs.map(([cdx, cdy]) => screenOffsetToWorld(cdx, cdy));
+    const drapeDeltas = drapeAs === corners ? cornerDeltas : drapeAs.map(([cdx, cdy]) => screenOffsetToWorld(cdx, cdy));
 
     let centerX = center.dx;
     let centerZ = center.dy;
@@ -440,14 +460,19 @@ export function scatterTileEmitter(
       const wx = originX + centerX + d.dx * scale;
       const wz = originZ + centerZ + d.dy * scale;
       const planeY = plane.centerY + plane.gx * (d.dx * scale) + plane.gz * (d.dy * scale);
-      return { wx, wz, planeY };
+      // The rise is read here when the mark drapes as itself, which is every mark but a stone's top.
+      const rise = drapeDeltas === cornerDeltas ? surfaceWorldY(surface, wx, wz) - planeY : 0;
+      return { wx, wz, planeY, rise };
     });
     let lift = 0;
-    for (const d of drapeDeltas) {
-      const wx = originX + centerX + d.dx * scale;
-      const wz = originZ + centerZ + d.dy * scale;
-      const rise = surfaceWorldY(surface, wx, wz) - (plane.centerY + plane.gx * (d.dx * scale) + plane.gz * (d.dy * scale));
-      if (rise > lift) lift = rise;
+    for (const c of draped) if (c.rise > lift) lift = c.rise;
+    if (drapeDeltas !== cornerDeltas) {
+      for (const d of drapeDeltas) {
+        const wx = originX + centerX + d.dx * scale;
+        const wz = originZ + centerZ + d.dy * scale;
+        const rise = surfaceWorldY(surface, wx, wz) - (plane.centerY + plane.gx * (d.dx * scale) + plane.gz * (d.dy * scale));
+        if (rise > lift) lift = rise;
+      }
     }
     const world = draped.map(
       (c) => [c.wx, c.planeY + lift + epsilon, c.wz] as [number, number, number]
@@ -723,9 +748,7 @@ export function scatterTileEmitter(
             const tussockHex = quantise(composite(baseHex, tones.low, 0.8), quantisePalette(tones));
             // GH-3109: a ragged tuft of thin stems. It used to be the filled box round three strokes, which read as a
             // flat grey square on the grass. A little taller than the stone maps' dry bush, as the strokes were.
-            for (const stem of tuftStems(x, y, 1.35)) {
-              pushMark(cx, cz, MARK_EPSILON, bx, by, stem, tussockHex, needsContainment);
-            }
+            pushMark(cx, cz, MARK_EPSILON, bx, by, tuftOutline(x, y, 1.35), tussockHex, needsContainment);
           }
         } else {
           // Stone grain: limestone flecks (renderer.ts:1616-1641). D9 (G8):
@@ -774,7 +797,7 @@ export function scatterTileEmitter(
             // which reads correctly as "impassable rock" rather than
             // "ordinary open ground with grain".
             const blobHex = quantise(composite(baseHex, tones.rock, 0.15 + b * 0.25), quantisePalette(tones));
-            const fleck = stoneCorners(r, r * 0.62, x * 19 + k * 7, y * 23 + k * 5, 5);
+            const fleck = stoneCorners(r, r * 0.62, x * 19 + k * 7, y * 23 + k * 5, 3);
             pushMark(cx, cz, MARK_EPSILON, px, py, fleck, blobHex, needsContainment);
             if (a > 0.72) {
               const hlHex = quantise(composite(blobHex, tones.rockLit, 0.5), quantisePalette(tones));
@@ -792,9 +815,7 @@ export function scatterTileEmitter(
             const a = tileHash(x * 31, y * 3);
             const bushHex = quantise(composite(baseHex, tones.low, 0.55), quantisePalette(tones));
             // GH-3109: a ragged tuft of thin dry stems, not a flat diamond. Quieter than any cover piece.
-            for (const stem of tuftStems(x, y)) {
-              pushMark(cx, cz, MARK_EPSILON, (a - 0.5) * 30, (rnd - 0.9) * 18, stem, bushHex, needsContainment);
-            }
+            pushMark(cx, cz, MARK_EPSILON, (a - 0.5) * 30, (rnd - 0.9) * 18, tuftOutline(x, y), bushHex, needsContainment);
           }
         }
 
