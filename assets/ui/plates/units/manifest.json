@@ -3,7 +3,7 @@
   "camera": {
     "zoom": 3.2,
     "dpr": 2,
-    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+    "gpu": "mixed: see each plate"
   },
   "plates": {
     "apc_eitan": {
@@ -205,10 +205,11 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        260,
-        247
+        317,
+        246
       ],
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+      "glb_sha256": "f5d1a9af606375efc294950ea797d96901749de49ecd71b42c906aad5805b016",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "heli_yanshuf": {
       "file": "heli_yanshuf.jpg",
