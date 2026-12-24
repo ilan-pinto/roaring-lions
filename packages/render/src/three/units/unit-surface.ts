@@ -221,6 +221,8 @@ const TEAM_ROLE_CLASS: Readonly<Record<string, SurfaceClass>> = {
   wood: 'wood',
   metal: 'gunmetal',
   weapon: 'gunmetal',
+  // GH-2955: a painted launch tube is `gear` (0.8 / 0), which is not a sun-glint class
+  launcher: 'gear',
 };
 
 const VEHICLE_SUFFIX_CLASS: Readonly<Record<string, SurfaceClass>> = {
