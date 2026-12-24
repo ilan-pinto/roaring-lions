@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
+import { COST_ORTH } from './flowfield';
 import { Sim, type UnitTypeJson } from './sim';
-import { MED_IDLE, MED_TENDING, MED_TO_WOUNDED, MED_TREATING, MEDIC_FAR_PICK_EVERY, MEDIC_FAR_SQ, MEDIC_TAKEOVER_TILES } from './tuning';
+import { MED_IDLE, MED_TENDING, MED_TO_WOUNDED, MED_TREATING, MEDIC_FAR_PICK_EVERY, MEDIC_FAR_SQ, MEDIC_TAKEOVER_COST } from './tuning';
 
 // GH-3158: a fallen man goes to the medic who is clearly nearer, not to whoever claimed him first. Every type is test-only.
 const WOUNDED: UnitTypeJson = {
@@ -60,7 +61,7 @@ describe('the nearer free medic gets the man (GH-3158)', () => {
     s.tick(40);
     expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
     expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
-    expect(MEDIC_TAKEOVER_TILES / 65536).toBe(3);
+    expect(MEDIC_TAKEOVER_COST / COST_ORTH).toBe(3);
   });
 
   it('a job the player ordered is never taken over', () => {
@@ -183,5 +184,123 @@ describe('a medic who treats on the spot drops the order that brought him (GH-31
     }
     expect(own.carriedBy[man]).toBe(medic);
     expect([sim.state.posX[medic], sim.state.posY[medic]]).toEqual([fx.from(9.5), fx.from(5.8)]);
+  });
+});
+
+/** `scene`'s cast on open ground, to be walled, pinned or given a second side by the caller. The first medic is `far`
+ *  tiles east of the man and sets off; `walls` are tiles blocked before anyone moves. */
+function claim(o: { far: number; near: [number, number]; walls?: [number, number][]; manSide?: number; nearSide?: number; pinned?: boolean }) {
+  const sim = new Sim({ seed: 0x3158_0005, width: 32, height: 16, capacity: 32 });
+  const w = sim.addUnitType(WOUNDED);
+  const b = sim.addUnitType(BLEEDER);
+  const m = sim.addUnitType(MEDIC);
+  for (const [x, y] of o.walls ?? []) sim.setBlocked(x, y, true);
+  sim.spawn(w, 0, fx.from(0.5), fx.from(15.5));
+  sim.debugKill(0);
+  const manSide = o.manSide ?? 0;
+  const squad = sim.spawn(b, manSide, fx.from(8.5), fx.from(12.5));
+  const man = sim.entityCount;
+  (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), squad);
+  const inside = sim as unknown as { contact: Int32Array; pinned: Uint8Array; capacity: number };
+  const tick = (): void => {
+    if (manSide === 2) for (const side of [0, 1]) inside.contact[side * inside.capacity + man] = 65536;
+    if (o.pinned === true && second >= 0) inside.pinned[second] = 1;
+    sim.tick();
+  };
+  let second = -1;
+  const first = sim.spawn(m, 0, fx.from(8.5 + o.far), fx.from(12.5));
+  // Past 8 tiles he looks once a second: wait until he has set off.
+  for (let k = 0; k < MEDIC_FAR_PICK_EVERY && (sim.state.medTarget[first] as number) !== man; k++) tick();
+  second = sim.spawn(m, o.nearSide ?? 0, fx.from(o.near[0]), fx.from(o.near[1]));
+  tick();
+  return { sim, man, first, second, job: (id: number): [number, number] => [sim.state.medState[id] as number, sim.state.medTarget[id] as number] };
+}
+
+describe('"nearer" is the walk, and only a medic who can walk it takes over (GH-3158)', () => {
+  /** A wall down x = 5, `gap` rows short of the top. */
+  const wall = (gap: number): [number, number][] => Array.from({ length: 16 - gap }, (_, k) => [5, k + gap]);
+
+  it('5 tiles off behind a wall is not nearer than 10 tiles in the open', () => {
+    for (const walls of [wall(0), wall(2)]) {
+      const s = claim({ far: 10, near: [3.5, 12.5], walls });
+      expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
+      expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
+    }
+  });
+
+  it('a pinned medic takes nobody over', () => {
+    const s = claim({ far: 10, near: [3.5, 12.5], pinned: true });
+    expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
+    expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
+    const free = claim({ far: 10, near: [3.5, 12.5] });
+    expect(free.job(free.second)).toEqual([MED_TO_WOUNDED, free.man]); // unpinned, he does
+  });
+
+  it('a medic of another side takes nobody over', () => {
+    const s = claim({ far: 7.5, near: [8.5, 9.5], manSide: 2, nearSide: 1 });
+    expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
+    expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
+  });
+});
+
+describe('the once-a-second look never hands a far soldier`s medic to a near civilian (GH-3158)', () => {
+  /** His own man 9.5 tiles off and an identified civilian 5 tiles off fall together; then the medic arrives. `swap`
+   *  gives the near place to his own man and the far one to the civilian. */
+  function both(watched: boolean, wait: number, swap = false) {
+    const sim = new Sim({ seed: 0x3158_0006, width: 32, height: 16, capacity: 32 });
+    const w = sim.addUnitType(WOUNDED);
+    const b = sim.addUnitType(BLEEDER);
+    const m = sim.addUnitType(MEDIC);
+    const g = sim.addUnitType(GUN);
+    sim.spawn(w, 0, fx.from(0.5), fx.from(15.5));
+    sim.debugKill(0);
+    const gun = sim.spawn(g, 1, fx.from(30.5), fx.from(1.5));
+    const hit = sim as unknown as { applyDamage(t: number, d: Fx, by: number): void; contact: Int32Array; capacity: number };
+    const fall = (side: number, x: number, y: number): number => {
+      const squad = sim.spawn(b, side, fx.from(x), fx.from(y));
+      const man = sim.entityCount;
+      hit.applyDamage(squad, fx.fromInt(100), gun);
+      return man;
+    };
+    // The far man takes the lower id in the swapped cast, so the loop meets him before the near one.
+    const civ = swap ? fall(2, 12.0, 1.5) : -1;
+    const soldier = swap ? fall(0, 2.5, 6.5) : fall(0, 12.0, 1.5);
+    const civilian = swap ? civ : fall(2, 2.5, 6.5);
+    const see = (): void => {
+      hit.contact[civilian] = 65536;
+      hit.contact[gun] = watched ? 65536 : 0;
+    };
+    for (let k = 0; k < wait; k++) {
+      see();
+      sim.tick();
+    }
+    const medic = sim.spawn(m, 0, fx.from(2.5), fx.from(1.5));
+    const targets: number[] = [];
+    for (let k = 0; k < MEDIC_FAR_PICK_EVERY; k++) {
+      see();
+      sim.tick();
+      targets.push(sim.state.medTarget[medic] as number);
+    }
+    return { targets, soldier, civ: civilian };
+  }
+
+  it('unwatched: the soldier, whichever tick the medic is free on, and never the civilian first', () => {
+    for (let wait = 1; wait <= MEDIC_FAR_PICK_EVERY; wait++) {
+      const r = both(false, wait);
+      expect(r.targets.filter((t) => t === r.civ)).toEqual([]);
+      expect(r.targets.at(-1)).toBe(r.soldier);
+    }
+  });
+
+  it('a far man who comes after the near one delays nothing: his own near man is taken at once', () => {
+    for (let wait = 1; wait <= MEDIC_FAR_PICK_EVERY; wait++) {
+      const r = both(false, wait, true);
+      expect(r.targets[0]).toBe(r.soldier);
+    }
+  });
+
+  it('watched: the civilian, within the second', () => {
+    const r = both(true, 1);
+    expect(r.targets.at(-1)).toBe(r.civ);
   });
 });
