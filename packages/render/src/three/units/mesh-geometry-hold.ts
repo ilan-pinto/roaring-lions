@@ -17,8 +17,8 @@
 //   * a clone's silhouette: the shells built and cached now (`prepareMeshSilhouettes`), and the skinned silhouette's sphere
 //     taken from its bodies', so a spawn after the upload reads nothing;
 //   * a ragdoll's capsules: the joint boxes (`units/joint-shapes.ts`);
-//   * the ground under a killed civilian: the few hundred vertices her fall is measured by (`units/ground-support.ts`,
-//     GH-3140), for a file with no `wreck` clip, the only kind kept on the ground (`mesh-death.ts`);
+//   * the ground under a body that topples: the few hundred vertices a figure's fall is measured by
+//     (`units/ground-support.ts`, GH-3140; every figure file since GH-3147, which keeps soldiers on the ground too);
 //   * the infantry kit: merged into the template's geometry before this runs (`units/infantry-kit.ts`);
 //   * a clone: shares the geometry object, so it shares the release.
 //
@@ -50,8 +50,8 @@ export function holdMeshTemplateOnGpu(template: MeshUnitTemplate): readonly THRE
     const skinned = mesh as THREE.SkinnedMesh;
     if (skinned.isSkinnedMesh) {
       recordJointShapes(skinned);
-      // The same test as the kill's (`beginMeshDeath`): a body with no wreck to leave is the one kept on the ground.
-      if (!template.clips.has('wreck')) recordGroundSupport(skinned);
+      // Every figure file: any of them may topple, and a toppling body is kept on the ground (GH-3140, GH-3147).
+      recordGroundSupport(skinned);
       skinned.computeBoundingSphere();
       // `Box3.setFromObject` and `SkinnedMesh.raycast` read the skinned mesh's box, lazily, off the same arrays.
       skinned.computeBoundingBox();

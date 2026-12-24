@@ -124,3 +124,17 @@ export function supportHeight(mesh: THREE.SkinnedMesh, support: GroundSupport, k
   const world = mesh.matrixWorld.elements;
   return world[1] * _sum.x + world[5] * _sum.y + world[9] * _sum.z + world[13];
 }
+
+/** GH-3147: the whole world position of kept vertex `k`, by the same arithmetic as `supportHeight`; written to `out`. */
+export function supportPoint(mesh: THREE.SkinnedMesh, support: GroundSupport, k: number, out: THREE.Vector3): THREE.Vector3 {
+  const skeleton = mesh.skeleton;
+  out.set(0, 0, 0);
+  for (let c = 0; c < 4; c++) {
+    const w = support.weights[k * 4 + c];
+    if (w === 0) continue;
+    const b = support.bones[k * 4 + c];
+    _bone.multiplyMatrices(skeleton.bones[b].matrixWorld, skeleton.boneInverses[b]);
+    out.addScaledVector(_one.fromArray(support.position, k * 3).applyMatrix4(_bone), w);
+  }
+  return out.applyMatrix4(mesh.bindMatrixInverse).applyMatrix4(mesh.matrixWorld);
+}

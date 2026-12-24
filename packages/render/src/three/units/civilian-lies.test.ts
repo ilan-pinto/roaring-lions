@@ -464,7 +464,7 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
   });
 
   it.each(['rpg_team.glb', 'at_nlos_team.glb', 'mortar_crew.glb', 'ugv_recon_dog.glb', 'moto_rpg.glb'])(
-    '%s leaves a wreck, so it is tipped as before: no ground hold, no clip asked for, no time lying',
+    '%s leaves a wreck: kept on the ground since GH-3147, but frozen as before. No clip asked for, no straightening, no time lying',
     async (file) => {
       const gltf = await parseGlbHeadless(readFileSync(`${MESHES}${file}`));
       const soldiers = instantiateMeshUnit(buildMeshUnitTemplate(gltf, 'kdf', file, true), file);
@@ -477,7 +477,8 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
       const d = beginMeshDeath(soldiers, 5, { x: 5, y: 3 });
       expect(d.phase).toBe('toppling');
       expect(d.topple?.figures.length).toBeGreaterThan(0);
-      expect(d.topple?.ground).toBeNull();
+      expect(d.topple?.ground?.straightens).toBe(false);
+      expect(d.topple?.ground?.rigid).not.toBeNull();
       expect(soldiers.currentClip).toBe('move');
       expect(soldiers.fades.size).toBe(0);
       const world = env(scene);
