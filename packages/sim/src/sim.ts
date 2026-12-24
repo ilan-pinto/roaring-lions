@@ -12006,11 +12006,10 @@ export class Sim {
       const w = this.pickWounded(m, radiusSq);
       if (w >= 0) {
         this.medicIdle(m);
-        // GH-3158: a far man is looked at once a second, so the next tick's idle pick would miss him: take him now.
-        if (distSqFx(fx.sub(this.posX[w], this.posX[m]), fx.sub(this.posY[w], this.posY[m])) > MEDIC_FAR_SQ) {
-          this.takeWounded(m, w);
-          this.medState[m] = MED_TO_WOUNDED;
-        }
+        // GH-3158: take him now. A far man is looked at once a second, so the next tick's idle pick would miss him, or
+        // defer a near one to him, and he would tend again for as long as the squad mends.
+        this.takeWounded(m, w);
+        this.medState[m] = MED_TO_WOUNDED;
         return;
       }
     }

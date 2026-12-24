@@ -304,3 +304,36 @@ describe('the once-a-second look never hands a far soldier`s medic to a near civ
     expect(r.targets.at(-1)).toBe(r.civ);
   });
 });
+
+describe('a tending medic is not held off a near civilian for ever by a watched far soldier (GH-3158)', () => {
+  it('leaves the squad for the civilian within a second', () => {
+    const sim = new Sim({ seed: 0x3158_0007, width: 32, height: 16, capacity: 32 });
+    const w = sim.addUnitType(WOUNDED);
+    const b = sim.addUnitType(BLEEDER);
+    const m = sim.addUnitType(TENDER);
+    const g = sim.addUnitType(GUN);
+    sim.spawn(w, 0, fx.from(0.5), fx.from(15.5));
+    sim.debugKill(0);
+    const gun = sim.spawn(g, 1, fx.from(30.5), fx.from(1.5));
+    const inside = sim as unknown as { applyDamage(t: number, d: Fx, by: number): void; contact: Int32Array; capacity: number };
+    const fall = (side: number, x: number, y: number): number => {
+      const squad = sim.spawn(b, side, fx.from(x), fx.from(y));
+      const man = sim.entityCount;
+      inside.applyDamage(squad, fx.fromInt(100), gun);
+      return man;
+    };
+    fall(0, 14.5, 1.5); // his own, 12 tiles off and in the gun's sight
+    const civ = fall(2, 2.5, 6.5);
+    const medic = sim.spawn(m, 0, fx.from(2.5), fx.from(1.5));
+    const hurt = sim.spawn(b, 0, fx.from(3.5), fx.from(1.5));
+    sim.state.hp[hurt] = fx.fromInt(20); // a long mend
+    let picked = -1;
+    for (let k = 0; k < 2 * MEDIC_FAR_PICK_EVERY && picked !== civ; k++) {
+      inside.contact[civ] = 65536;
+      inside.contact[gun] = 65536;
+      sim.tick();
+      picked = sim.state.medTarget[medic] as number;
+    }
+    expect(picked).toBe(civ);
+  });
+});
