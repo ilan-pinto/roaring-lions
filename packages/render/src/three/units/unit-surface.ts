@@ -223,7 +223,12 @@ const TEAM_ROLE_CLASS: Readonly<Record<string, SurfaceClass>> = {
   weapon: 'gunmetal',
   // GH-2955: a painted launch tube is `gear` (0.8 / 0), which is not a sun-glint class
   launcher: 'gear',
+  // GH-3125: bare steel a man carries (an RPG's tube, a machine gun's barrel). `weapon`'s surface, on the glint's `tube` tier.
+  barrel: 'gunmetal',
 };
+
+/** GH-3125: the team role whose clone is cut on the glint's `tube` tier. */
+const TUBE_ROLE = 'barrel';
 
 const VEHICLE_SUFFIX_CLASS: Readonly<Record<string, SurfaceClass>> = {
   hull: 'armour',
@@ -313,10 +318,11 @@ const clones = new WeakMap<THREE.Material, Map<string, THREE.MeshStandardMateria
  *  tables share most classes' numbers, so the flavour must be in the key); an
  *  unrimmed one keeps today's key. A glint-class clone from a no-glint table
  *  appends `/noglint` (GH-1361) before the rim segment, and a barrel-tier one
- *  (a vehicle's gunmetal, GH-2158) appends `/barrel`. */
-function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true, barrel = false): string {
+ *  (a vehicle's gunmetal, GH-2158) appends `/barrel`, a tube-tier one (an
+ *  infantry `barrel`, GH-3125) `/tube`. */
+function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true, tier: SunGlintTier = 'point'): string {
   const plain = glint ? `${cls}/${p.roughness}/${p.metalness}` : `${cls}/${p.roughness}/${p.metalness}/noglint`;
-  const base = barrel ? `${plain}/barrel` : plain;
+  const base = tier === 'point' ? plain : `${plain}/${tier}`;
   const keyed = rim === 'rain' ? `${base}/rim` : rim === 'dusk' ? `${base}/rim-dusk` : base;
   // An environment clone carries a class tag a plain one does not, so the two never share a memo slot.
   return env ? `${keyed}/env` : keyed;
@@ -334,7 +340,9 @@ function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, 
  * `'dusk'` is the dusk figure read's flavour (GH-1403). `opts.vehicle` (GH-2158)
  * is set by the vehicle loader alone: its `gunmetal` clones take the glint's
  * `barrel` tier (a vehicle and a figure both name the role `metal`, so only the
- * caller can tell them apart). Absent, every clone is exactly today's.
+ * caller can tell them apart). Absent, every clone is exactly today's. A
+ * figure's `barrel` role (GH-3125) takes the `tube` tier: `weapon`'s surface,
+ * the point tier's cone, the barrel's gain.
  */
 export function surfaceMaterialFor(
   base: THREE.Material,
@@ -355,8 +363,9 @@ export function surfaceMaterialFor(
   }
   const p = table[cls];
   const glints = surfaceGlints(cls) && !noGlintTables.has(table);
-  const tier: SunGlintTier = opts.vehicle === true && cls === 'gunmetal' ? 'barrel' : 'point';
-  const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls), glints && tier === 'barrel');
+  // GH-3125: a figure's `barrel` role is the `tube` tier. A vehicle's hull never names that role, and its gunmetal is `barrel` first.
+  const tier: SunGlintTier = opts.vehicle === true && cls === 'gunmetal' ? 'barrel' : role === TUBE_ROLE ? 'tube' : 'point';
+  const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls), glints ? tier : 'point');
   const hit = perClass.get(key);
   if (hit) {
     // A second template built from the same loaded original (whose first
@@ -389,6 +398,7 @@ export function surfaceMaterialFor(
   if (rim) applyRainRim(mat, rim);
   // GH-1361: the glass and gunmetal classes take the sun-glint lobe (`sun-glint.ts`); every other class is untouched.
   // GH-2158: a vehicle's gunmetal is the `barrel` tier (6 degrees, gain 0.45); glass and figures stay `point`.
+  // GH-3125: except a figure's `barrel` role, the `tube` tier (10 degrees, gain 0.45).
   if (glints) applySunGlint(mat, tier);
   entryOf.set(mat, entry);
   track(entry);

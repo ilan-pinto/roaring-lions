@@ -927,6 +927,15 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   0.990), and at 0.20 the line nearly disappears. The done-when was amended to a Lavi peak <= 1.5. Of the Lavi's 409 pre-bloom pixels
   over 1.0, 352 are the line itself (one pixel high, 176 px along each tube top, 1.01-1.32) and 57 are the bore evacuator and mantlet;
   bloom's high-pass is fully open by 1.01, so the line feeds a faint bloom.
+- **The tube tier (GH-3125, 24 Dec 2026): an infantry `barrel`.** The same rod on bare steel a man carries (the RPG Team's tube, the
+  Machine-Gun Team's barrel). A team is ONE merged material, so it has one cone; what a part carries per vertex is `rlGlint`, which is
+  a SHARE of the gain, not a 0/1 mask: 1 on `weapon` and `metal`, 0 on cloth and on the painted `launcher`, and 0.225 on the `barrel`
+  role (`sunGlintMergeShare`: `HDR_GAINS.sunGlintTube` 0.45 over the point's 2). Unmerged (a merge refusal, and every node-path build)
+  the role's clone is the `tube` tier with its own shared uniforms, the point's 10 degrees at 0.45. No GLSL, key or program is added on
+  either path. Read on an ideal tube (gain x the sun's 2.6 x the lobe; RPG firing, 39 mm, raised 9 degrees): peak 5.20 -> 1.17, the
+  vehicles' own; the over-1.0 strip 12.4 -> 10.0 mm at its widest and 16.9% -> 13.8% of facings. A 6-degree cone would read 6.0 mm and
+  8.3%, but a cone per part is a second value per vertex and changes every merged team's program text: not built. Computed, never
+  photographed: no model file carries the role yet. The node path draws no unit glint at all until the lobe is ported.
 - **Geometry.** The camera is orthographic, so the half-vector H is the same everywhere: a glint depends on the surface NORMAL, never on
   screen position, and it moves as a unit turns. No flat surface can mirror this sun (water, roofs, windows), which is why only
   tilted and curved parts glint, and why water (W) is a separate stylised term in slice 2.
