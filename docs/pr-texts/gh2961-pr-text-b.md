@@ -51,6 +51,7 @@ The game files grow: Rifle Squad 2.06 to 2.22 MB, Sarim Rifles 2.20 to 2.46 MB. 
 - **On the way down two men still graze each other**, for up to a third of a second with their legs in the air: 24 triangles in the Rifle Squad and 27 in the Sarim fall at the worst instant (330 and 120 before). At rest there is none. Clearing that too would take 0.40 m in the Rifle Squad, and no way up to 0.40 m clears the Sarim pair.
 - From ground level one can see through two small gaps at the front of the Rifle Squad's vest, and through the Sarim man's seams at neck and armhole.
 - The Rifle Squad's outline from above moved: heads 8 cm, ankles up to 9.5, the right hand 15 to 18.
+- The front of the Sarim headcloth stretches in the fall on the back: its longest edge goes from 221 to 323 mm. It is one broad face from chin to chest and reads as cloth from all four sides (`docs/notes/gh2961/headcloth.jpg` on the pictures branch), so it stays (the factory manager's ruling, 24 Dec 2026).
 - The end of the Rifle Squad's stock is ragged. That is the model's own open edge.
 
 ### Taking a part back
