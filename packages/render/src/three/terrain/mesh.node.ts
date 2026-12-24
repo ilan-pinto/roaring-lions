@@ -20,6 +20,13 @@
  * **Not drawn here, and said so** (`userData.rlUnportedTerms`, the census's `partial` kind): on a wet owner, the wet terms (P4, ruled 7 Nov). A wet owner gets the DRY graph, byte for byte: the graph
  * never reads `owner.wet` or its define; only the list of unported terms does.
  *
+ * **A terrain2 owner** (GH-3114; the default ground on arid and green at `high` and `medium`) is drawn whole, as `mesh.ts`'s
+ * `terrain2BlendGlsl` draws it: the open image tapped ONCE (the lead, round 3: keep the ripples) with the mottle under it; rock,
+ * scrub, grove, knoll and a sixth slot, dry soil, hex-tiled with their height in alpha, each tapped only where its raw weight is
+ * above 0; the height-aware weights in place of the luminance bias; the soil's tone. The taps and the skips are here; the maths is
+ * `ground-maths.ts`'s `groundBlend` with a `GroundTerrain2`, checked on numbers against the legacy result
+ * (`ground-maths.terrain2.test.ts`). A plain owner builds none of it.
+ *
  * **The uniforms stay a record.** The twin reads the legacy object's `uniforms` table every render (`onRenderUpdate`): numbers and
  * vectors are re-bound from `rec.value` (a slot's mean is REPLACED when its image lands, not mutated), and the eight textures are
  * re-bound too, because `ThreeRenderer` replaces `uniforms[slot].value` when an image lands and the control textures on every
@@ -38,7 +45,8 @@
 import * as THREE from 'three';
 import type { GroundMaterial, GroundSlot, slotUniforms } from './mesh';
 import type { ROAD_DISTANCE_RANGE_TILES } from './control-map';
-import type { GroundStage, groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, roadBands } from './ground-maths';
+import type { GroundStage, GroundTerrain2, controlWeights, groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, roadBands } from './ground-maths';
+import type { heightOfAlpha, hexHeightBlend, mottledOpen, slotHeight, terrain2RawWeights } from './terrain2';
 import type { heightBlendStage } from './height-blend';
 import type { antiTileLattice, antiTileOffset, antiTileWeights } from './anti-tile';
 import type { HeightBlendRecord } from './height-blend-record';
@@ -58,8 +66,6 @@ import { tslIntOps, tslOps, type N, type Tsl } from '../fog-pass.node';
 export const NODE_GROUND_MATERIAL_NAME = 'rl-node-material-ground';
 /** What the twin does not draw, as the census names it (`UNPORTED_TERMS_KEY`). The relief read landed in T4: only the wet terms remain. */
 export const GROUND_WET_TERM = 'rl-ground: wet terms';
-/** SPIKE (`&terrain2`): what the twin of a terrain2 owner does not draw. */
-export const GROUND_TERRAIN2_TERM = 'rl-ground: terrain2 height blend, soil and open-ground mottle (spike)';
 
 /**
  * The ground maths the twin is handed as VALUES (`material-maths.ts`'s `MATERIAL_MATHS.ground`). `mesh.ts`, `control-map.ts` and
@@ -97,11 +103,20 @@ export interface GroundMaths {
     readonly recordKey: string;
     readonly builtKey: string;
   };
-  /** SPIKE (`&antitile`): the hex-tiled slot taps (`anti-tile.ts`), as VALUES. Read only when the owner is `antiTile`. */
+  /** SPIKE (`&antitile`): the hex-tiled slot taps (`anti-tile.ts`), as VALUES. Read only when the owner is `antiTile` or `terrain2`. */
   readonly antiTile: {
     readonly lattice: typeof antiTileLattice;
     readonly offset: typeof antiTileOffset;
     readonly weights: typeof antiTileWeights;
+  };
+  /** GH-3114: the terrain2 ground's parts (`terrain2.ts`, and the control weights of `ground-maths.ts`), as VALUES. Read only when the owner is `terrain2`. */
+  readonly terrain2: {
+    readonly controlWeights: typeof controlWeights;
+    readonly rawWeights: typeof terrain2RawWeights;
+    readonly heightOfAlpha: typeof heightOfAlpha;
+    readonly mottledOpen: typeof mottledOpen;
+    readonly hexHeightBlend: typeof hexHeightBlend;
+    readonly slotHeight: typeof slotHeight;
   };
 }
 
@@ -133,6 +148,7 @@ interface GroundTsl extends Omit<Tsl, 'texture'> {
   readonly normalWorldGeometry: GN;
   readonly faceDirection: GN;
   readonly cameraViewMatrix: GN;
+  If(cond: N, body: () => void): void;
 }
 
 /** The legacy uniform record, as the twin reads it. */
@@ -266,6 +282,49 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     return (texels[0] as GN).mul(w[0]).add((texels[1] as GN).mul(w[1])).add((texels[2] as GN).mul(w[2]));
   };
 
+  // GH-3114: a terrain2 owner's own uniforms, bound up front like the rest. A plain owner has none of them and makes none.
+  const t2u = owner.terrain2
+    ? {
+        soil: { map: 'uSoil', carrier: 'uSoilStrength', strength: uni('uSoilStrength'), mean: uni('uSoilMean'), tiles: uni('uSoilTiles') },
+        soilTone: uni('uSoilTone'),
+        soilBias: uni('uSoilBias'),
+        mottle: { map: 'uMottle', carrier: 'uMottleStrength', strength: uni('uMottleStrength'), mean: uni('uMottleMean'), tiles: uni('uMottleTiles') },
+        // Which slots' images carry a height, in `GROUND_SLOTS` order then soil. The loader writes the ARRAY's elements in place, so
+        // each is its own number, re-read from the array every render.
+        hasHeight: [0, 1, 2, 3, 4, 5].map((i) => {
+          const r = read('uT2HasHeight');
+          const at = (): number => (r.value as number[])[i] ?? 0;
+          const n = TSL.uniform(at());
+          numbers[`uT2HasHeight[${i}]`] = n;
+          n.onRenderUpdate(() => {
+            n.value = at();
+          });
+          return n;
+        }),
+      }
+    : null;
+
+  /**
+   * GH-3114: one terrain2 slot's hex-tiled texel with its height: `mesh.ts`'s `rlAntiTile4`, RAW rgb (the blend divides by the mean)
+   * and the blended height in alpha. Three explicit-gradient taps; the patch weights are biased by height (`hexHeightBlend`).
+   */
+  const heightTileTexel = (map: string, carrier: string, groundUv: N, tiles: N, slot: number, dx: N, dy: N): GN => {
+    const at = maths.antiTile;
+    const t2 = maths.terrain2;
+    const uv = groundUv.div(tiles) as GN;
+    const gx = dx.div(tiles);
+    const gy = dy.div(tiles);
+    const verts = at.lattice(o, uv.x, uv.y);
+    const texels = verts.map((v) => {
+      const off = at.offset(o, io, v.ix, v.iy, slot);
+      return tap(map, carrier, uv.add(TSL.vec2(off.u, off.v))).grad(gx, gy);
+    }) as [GN, GN, GN];
+    const h = texels.map((t) => t2.heightOfAlpha(o, t.a)) as [N, N, N];
+    const blend = t2.hexHeightBlend(o, at.weights, [verts[0].w, verts[1].w, verts[2].w], h);
+    const rgb = texels[0].rgb.mul(blend.w[0]).add(texels[1].rgb.mul(blend.w[1])).add(texels[2].rgb.mul(blend.w[2]));
+    return TSL.vec4(rgb, blend.height) as GN;
+  };
+
   const colour = TSL.Fn(() => {
     // 1. Attributes and the world position. The road grain's derivatives FIRST, as statements (an `assign` is emitted where it is
     //    called; a bare expression is emitted where it is first read), so they run in uniform control flow before any tap or select.
@@ -298,6 +357,54 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
     const ctlA = tap('uControlA', 'uMapSize', ctlUv);
     const ctlB = tap('uControlB', 'uMapSize', ctlUv);
     const vec = { luma: (rgb: N): N => TSL.dot(rgb, luma), one3: ones };
+    // GH-3114: the terrain2 taps. The six raw weights FIRST, as statements (the controls and the macro are implicit-gradient taps,
+    // so they must be emitted before any `If`); then the open image and its mottle, unconditional; then each hex-tiled slot inside
+    // an `If` on its own raw weight. A slot that is not tapped reads (1, 1, 1) and height 0, as the legacy skip does, and its weight
+    // is 0, so the skip changes no pixel (`ground-maths.terrain2.test.ts`).
+    let t2: GroundTerrain2<N> | undefined;
+    let t2Texels: N[] | undefined;
+    let t2Macro: GN | undefined;
+    if (t2u !== null && anti !== null) {
+      const m2 = maths.terrain2;
+      t2Macro = tap('uMacro', 'uMapSize', ctlUv).r;
+      const top = o.step(wall, o.lit(-0.5));
+      const five = m2.controlWeights(o, top, wall, [ctlA.r, ctlA.g, ctlA.b, ctlA.a], ctlB.r);
+      const raw = m2.rawWeights(o, five, top, maths.macroDecode(o, t2Macro), t2u.soilBias).map((w) => {
+        const v = TSL.float(0).toVar();
+        v.assign(w);
+        return v;
+      });
+      const [sand, ...tiled] = slots as [(typeof slots)[number], ...Array<(typeof slots)[number]>];
+      // The image whole, at its own repeat: one explicit-gradient tap (no hex tiling: the lead, round 3, keep the ripples).
+      const whole = (s: { map: string; carrier: string; tiles: N }): GN =>
+        tap(s.map, s.carrier, groundUv.div(s.tiles)).grad(anti.dx.div(s.tiles), anti.dy.div(s.tiles));
+      const mottle = whole(t2u.mottle);
+      const texels: N[] = [m2.mottledOpen(o, ones, whole(sand).rgb, mottle.rgb, t2u.mottle.mean, t2u.mottle.strength)];
+      const decoded: N[] = [m2.heightOfAlpha(o, mottle.a)];
+      [...tiled, t2u.soil].forEach((s, j) => {
+        const i = j + 1;
+        // Not tapped: (1, 1, 1) and height 0, as legacy. Its weight is 0, so neither is ever seen.
+        const texel = TSL.vec4(1, 1, 1, 0).toVar() as GN;
+        // Built here, once (three runs an `If` body more than once while it builds), and READ only inside the `If`, which is where
+        // its taps are emitted.
+        const tiledTexel = heightTileTexel(s.map, s.carrier, groundUv, s.tiles, i, anti.dx, anti.dy);
+        TSL.If((raw[i] as N).greaterThan(0), () => {
+          texel.assign(tiledTexel);
+        });
+        texels.push(texel.rgb);
+        decoded.push(texel.a);
+      });
+      t2Texels = texels.slice(0, 5);
+      t2 = {
+        soilTexel: texels[5] as N,
+        soilMean: t2u.soil.mean,
+        soilStrength: t2u.soil.strength,
+        soilTone: t2u.soilTone,
+        soilBias: t2u.soilBias,
+        heights: decoded.map((d, i) => m2.slotHeight(o, t2u.hasHeight[i] as N, d)),
+        raw,
+      };
+    }
     let stage: GroundStage<N> | undefined;
     if (record !== undefined) {
       const opts = record.options;
@@ -327,13 +434,15 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
       {
         vertexTone,
         wall,
-        slotTexels: slots.map((s, i) =>
-          anti === null ? tap(s.map, s.carrier, groundUv.div(s.tiles)).rgb : antiTileTexel(s.map, s.carrier, groundUv, s.tiles, s.mean, i, anti.dx, anti.dy)
-        ),
+        slotTexels:
+          t2Texels ??
+          slots.map((s, i) =>
+            anti === null ? tap(s.map, s.carrier, groundUv.div(s.tiles)).rgb : antiTileTexel(s.map, s.carrier, groundUv, s.tiles, s.mean, i, anti.dx, anti.dy)
+          ),
         controlA: [ctlA.r, ctlA.g, ctlA.b, ctlA.a],
         controlB: [ctlB.r, ctlB.g, ctlB.b, ctlB.a],
         grainTexel: tap(knoll.map, knoll.carrier, grainUv).grad(grainDx, grainDy).rgb,
-        macroTexel: tap('uMacro', 'uMapSize', ctlUv).r,
+        macroTexel: t2Macro ?? tap('uMacro', 'uMapSize', ctlUv).r,
       },
       {
         strengths: slots.map((s) => s.strength),
@@ -348,7 +457,8 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
         macroBright,
         macroDark,
       },
-      stage
+      stage,
+      t2
     );
 
     // 7. The relief read, on tops only (`blend.top`): a contour line at every half level, and a tint by height against the map's median.
@@ -379,9 +489,8 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   mat.name = NODE_GROUND_MATERIAL_NAME;
   mat.colorNode = colour as never;
   mat.normalNode = lightNormal as never;
-  // SPIKE (`&terrain2`): the twin draws a terrain2 owner hex-tiled (the slots' new images ride the same uniforms), but not the
-  // height-aware blend, the soil slot or its tone; it says so, the census's `partial` kind.
-  const unported = [...(owner.wet ? [GROUND_WET_TERM] : []), ...(owner.terrain2 ? [GROUND_TERRAIN2_TERM] : [])];
+  // A terrain2 owner is drawn whole (GH-3114), so only the wet terms are named.
+  const unported = owner.wet ? [GROUND_WET_TERM] : [];
   if (unported.length > 0) mat.userData.rlUnportedTerms = unported;
   return { material: mat as unknown as THREE.Material, numbers, textures };
 }

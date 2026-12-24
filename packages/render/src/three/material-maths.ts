@@ -25,7 +25,8 @@ import {
 import { groundSoil, heightBlendStage, heightBlendTone } from './terrain/height-blend';
 import { HEIGHT_BLEND_BUILT_KEY, HEIGHT_BLEND_KEY } from './terrain/height-blend-record';
 import { antiTileLattice, antiTileOffset, antiTileWeights } from './terrain/anti-tile';
-import { groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, roadBands } from './terrain/ground-maths';
+import { controlWeights, groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, roadBands } from './terrain/ground-maths';
+import { heightOfAlpha, hexHeightBlend, mottledOpen, slotHeight, terrain2RawWeights } from './terrain/terrain2';
 import { NATURE_ATTRIBUTE } from './terrain/decor-mesh';
 import { disturbBendOps, disturbSlotPushOps, DISTURB_MAX } from './terrain/disturb';
 import { foliageLeanOps } from './terrain/wind';
@@ -83,6 +84,8 @@ export const MATERIAL_MATHS: MaterialMaths = {
     heightBlend: { stage: heightBlendStage, recordKey: HEIGHT_BLEND_KEY, builtKey: HEIGHT_BLEND_BUILT_KEY },
     // SPIKE (`&antitile`): the hex-tiled slot taps' lattice, offsets and weights (`terrain/anti-tile.ts`).
     antiTile: { lattice: antiTileLattice, offset: antiTileOffset, weights: antiTileWeights },
+    // GH-3114: the terrain2 ground's parts (`terrain/terrain2.ts`) and the control weights it reads before its taps.
+    terrain2: { controlWeights, rawWeights: terrain2RawWeights, heightOfAlpha, mottledOpen, hexHeightBlend, slotHeight },
     // T4: the relief read.
     relief: {
       tilt: reliefTiltOps,

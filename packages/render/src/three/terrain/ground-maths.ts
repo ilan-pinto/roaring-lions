@@ -9,9 +9,11 @@
  * `control-map.ts` re-export them under their old names: this file is a leaf (it imports only a type), so neither of those two
  * modules is pulled into an import cycle by calling the maths it shares.
  *
- * three-free and import-free (one type). Presentation only. Nothing here is read by the sim.
+ * three-free; its one value import is `terrain2.ts` (GH-3114), itself a leaf over the same type. Presentation only. Nothing here is
+ * read by the sim.
  */
 import type { Ops } from '../fog-ops';
+import { T2_SOIL_TONE, heightLerpWeights, terrain2RawWeights } from './terrain2';
 
 // -- The road's cross-section (spec §5; `road-graph.ts` re-exports these) ----------------------------------------------------
 
@@ -193,12 +195,55 @@ export interface GroundStageInput<T> {
 export type GroundStage<T> = (inp: GroundStageInput<T>) => GroundStageInput<T>;
 
 /**
+ * GH-3114: what a TERRAIN2 ground adds to the composition (`mesh.ts`'s `terrain2BlendGlsl`). With one passed, `groundBlend` splits
+ * the open weight into open and soil by the macro field, replaces the luminance bias and its rescale with the height-aware weights
+ * (`terrain2.ts`'s `heightLerpWeights`), mixes the soil tone into the vertex tone before the road tone, and adds the soil's texture
+ * term to the albedo. With none, nothing below is built and the blend is the one above, node for node.
+ */
+export interface GroundTerrain2<T> {
+  /** The soil slot's texel (rgb, raw: the blend divides by the mean), its mean and its strength. */
+  readonly soilTexel: T;
+  readonly soilMean: T;
+  readonly soilStrength: T;
+  /** The theme's `earth` tone (linear rgb), mixed in at `T2_SOIL_TONE x the soil weight`. */
+  readonly soilTone: T;
+  /** The map's soil bias on the macro field (0 on arid). */
+  readonly soilBias: T;
+  /** Each slot's blend height 0..1, in `GROUND_SLOTS` order then soil (`slotHeight` already applied). */
+  readonly heights: readonly T[];
+  /**
+   * The six raw weights (`terrain2RawWeights`), when the caller has already built them: the node twin reads them BEFORE the taps, to
+   * skip a slot whose weight is 0. Absent, they are built here from the same function.
+   */
+  readonly raw?: readonly T[];
+}
+
+/**
+ * The five control weights, in `GROUND_SLOTS` order: open, rock, scrub, grove, knoll. `top = step(wall, -0.5)`; a wall ignores the map
+ * and takes its rock weight.
+ */
+export function controlWeights<T>(o: Ops<T>, top: T, wall: T, controlA: readonly [T, T, T, T], knoll: T): T[] {
+  const [aR, aG, aB, aA] = controlA;
+  return [
+    o.mul(top, aR),
+    o.add(o.mul(top, aG), o.mul(o.sub(o.lit(1), top), o.max(wall, o.lit(0)))),
+    o.mul(top, aB),
+    o.mul(top, aA),
+    o.mul(top, knoll),
+  ];
+}
+
+/**
  * The dry ground blend after the taps, in the legacy `GROUND_BLEND_GLSL` order: slot ratios mixed from 1 by strength; the five
  * weights from controls A/B (`top = step(wall, -0.5)`; a wall ignores the map and takes its rock weight); height bias and rescale;
  * the road bands from control B's distance (G), junction distance (B) and bend (A), gated by the road switch AND the top mask; the
  * surface takes the weights beneath it down and adds its grain term; the tones mixed into the vertex colour; then albedo x macro.
  * Returns the colour (rgb) and `top` (the relief read applies on tops only). `roadRangeTiles` is `ROAD_DISTANCE_RANGE_TILES`.
  * Written once: the node ground runs it on TSL nodes, the tests on number vectors.
+ *
+ * `t2` (GH-3114) makes it the terrain2 blend (`GroundTerrain2`). A `stage` on a terrain2 ground (legacy has none) sees FIVE slots,
+ * as it always has: soil is open ground, so it is given the open and soil weights as one and its open weight is split back in the
+ * proportion it arrived in; the soil's factor is not softened.
  */
 export function groundBlend<T>(
   o: Ops<T>,
@@ -206,7 +251,8 @@ export function groundBlend<T>(
   roadRangeTiles: number,
   taps: GroundTaps<T>,
   k: GroundKnobs<T>,
-  stage?: GroundStage<T>
+  stage?: GroundStage<T>,
+  t2?: GroundTerrain2<T>
 ): { readonly colour: T; readonly top: T } {
   const one = v.one3;
   const lit = o.lit;
@@ -216,29 +262,43 @@ export function groundBlend<T>(
   // Slot factors: the texel as a ratio to its mean, mixed from 1 by the strength.
   const factors = taps.slotTexels.map((t, i) => o.mix(one, o.div(t, k.means[i] as T), k.strengths[i] as T));
   // The five weights. A wall ignores the map.
-  const [aR, aG, aB, aA] = taps.controlA;
   const [bR, bG, bB, bA] = taps.controlB;
   const top = o.step(taps.wall, lit(-0.5));
-  const w = [
-    o.mul(top, aR),
-    o.add(o.mul(top, aG), o.mul(o.sub(lit(1), top), o.max(taps.wall, lit(0)))),
-    o.mul(top, aB),
-    o.mul(top, aA),
-    o.mul(top, bR),
-  ];
-  // Height bias by each weight's own strength-scaled texel luminance deviation, then the rescale.
-  const biased = w.map((wi, i) => heightBiased(o, wi, o.sub(v.luma(factors[i] as T), lit(1))));
-  let weights = rescaleWeights(o, w, biased);
+  const w = controlWeights(o, top, taps.wall, taps.controlA, bR);
+  let weights: T[];
+  if (t2 === undefined) {
+    // Height bias by each weight's own strength-scaled texel luminance deviation, then the rescale.
+    const biased = w.map((wi, i) => heightBiased(o, wi, o.sub(v.luma(factors[i] as T), lit(1))));
+    weights = rescaleWeights(o, w, biased);
+  } else {
+    // terrain2: dry soil takes open ground where the macro field is high, then the height-aware weights replace the bias.
+    if (t2.heights.length !== 6) throw new Error(`groundBlend: six terrain2 heights expected, got ${t2.heights.length}`);
+    const raw = t2.raw ?? terrain2RawWeights(o, w, top, macroDecode(o, taps.macroTexel), t2.soilBias);
+    if (raw.length !== 6) throw new Error(`groundBlend: six raw terrain2 weights expected, got ${raw.length}`);
+    weights = heightLerpWeights(o, raw, t2.heights);
+    factors.push(o.mix(one, o.div(t2.soilTexel, t2.soilMean), t2.soilStrength));
+  }
   // GH-1226: the optional stage (height and slope). Absent, nothing below changes.
   let slotFactors: readonly T[] = factors;
   let baseTone = taps.vertexTone;
   if (stage) {
-    const staged = stage({ weights, factors, vertexTone: taps.vertexTone });
-    if (staged.weights.length !== weights.length || staged.factors.length !== factors.length) {
+    // A stage is five slots. On terrain2 the soil rides with the open weight through it and is split back out after.
+    const soilW = t2 === undefined ? undefined : (weights[5] as T);
+    const openW = soilW === undefined ? (weights[0] as T) : o.add(weights[0] as T, soilW);
+    const share = soilW === undefined ? undefined : o.div(soilW, o.max(openW, lit(1e-9)));
+    const five = soilW === undefined ? weights : [openW, ...weights.slice(1, 5)];
+    const staged = stage({ weights: five, factors: factors.slice(0, 5), vertexTone: taps.vertexTone });
+    if (staged.weights.length !== 5 || staged.factors.length !== 5) {
       throw new Error('groundBlend: the stage must return as many weights and factors as it was given');
     }
-    weights = [...staged.weights];
-    slotFactors = staged.factors;
+    if (share === undefined) {
+      weights = [...staged.weights];
+      slotFactors = staged.factors;
+    } else {
+      const open = staged.weights[0] as T;
+      weights = [o.mul(open, o.sub(lit(1), share)), ...staged.weights.slice(1), o.mul(open, share)];
+      slotFactors = [...staged.factors, factors[5] as T];
+    }
     baseTone = staged.vertexTone;
   }
   // The road.
@@ -251,7 +311,8 @@ export function groundBlend<T>(
   const rut = o.mul(o.mul(bands.rut, gate), o.smoothstep(lit(0.85), lit(1.05), v.luma(grain)));
   const grainTerm = o.mul(surf, o.sub(o.mix(one, grain, k.grainGain), one));
   const offRoad = o.sub(lit(1), surf);
-  // The tones into the vertex colour, then albedo x macro.
+  // The tones into the vertex colour, then albedo x macro. terrain2: the soil's tone first, by the soil weight the road left.
+  if (t2 !== undefined) baseTone = o.mix(baseTone, t2.soilTone, o.mul(lit(T2_SOIL_TONE), o.mul(weights[5] as T, offRoad)));
   let tone = o.mix(baseTone, k.roadTone, surf);
   tone = o.mix(tone, k.shoulderTone, shoulder);
   tone = o.mix(tone, k.rutTone, rut);

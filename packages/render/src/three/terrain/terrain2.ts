@@ -95,3 +95,46 @@ export function slotHeight<T>(o: Ops<T>, hasHeight: T, decoded: T): T {
 export function soilMask<T>(o: Ops<T>, m: T, bias: T): T {
   return o.smoothstep(o.lit(T2_SOIL_LO), o.lit(T2_SOIL_HI), o.add(m, bias));
 }
+
+// -- The node twin's share (GH-3114): the parts of `mesh.ts`'s terrain2 GLSL that had no `Ops<T>` body ---------------------------------
+
+/** A height texel's sampled alpha (0..1) as a height: the GLSL's `(a * 255 - FLOOR) / (255 - FLOOR)`, `decodeHeight` on a sampled value. */
+export function heightOfAlpha<T>(o: Ops<T>, a: T): T {
+  return o.div(o.sub(o.mul(a, o.lit(255)), o.lit(T2_HEIGHT_FLOOR)), o.lit(255 - T2_HEIGHT_FLOOR));
+}
+
+/**
+ * The open slot's texel (round 3): the open image, whole, times the mottle's ratio to its own mean mixed from 1 by the mottle's
+ * strength. `one3` is the rgb constant 1. A strength of 0 (a green map, or an image not landed) returns the open texel exactly.
+ */
+export function mottledOpen<T>(o: Ops<T>, one3: T, open: T, mottle: T, mottleMean: T, strength: T): T {
+  return o.mul(open, o.mix(one3, o.div(mottle, mottleMean), strength));
+}
+
+/**
+ * `rlAntiTile4`'s blend of three hex patches: their weights and the blended height. `weights` is `anti-tile.ts`'s `antiTileWeights`
+ * (handed in: this file imports nothing but a type), run on `0.5 + h` where the plain hex tap runs it on the luminance ratio, so a
+ * high patch wins its edge. The caller sums the texels by `w`; the height is `sum w_i h_i`.
+ */
+export function hexHeightBlend<T>(
+  o: Ops<T>,
+  weights: (o: Ops<T>, w: readonly [T, T, T], bias: readonly [T, T, T]) => readonly [T, T, T],
+  bary: readonly [T, T, T],
+  h: readonly [T, T, T]
+): { readonly w: readonly [T, T, T]; readonly height: T } {
+  const half = o.lit(0.5);
+  const w = weights(o, bary, [o.add(half, h[0]), o.add(half, h[1]), o.add(half, h[2])]);
+  return { w, height: o.add(o.add(o.mul(w[0], h[0]), o.mul(w[1], h[1])), o.mul(w[2], h[2])) };
+}
+
+/**
+ * The six RAW terrain2 weights (the GLSL's `rlAtW`, which is also what its blend feeds the height-aware weights): the five control
+ * weights `w` in `GROUND_SLOTS` order, with the open one split by the soil mask at decoded macro value `m` on a top (`top` 1), and
+ * the soil share last. A slot whose raw weight is exactly 0 is never tapped (the skip), and adds nothing to the blend.
+ */
+export function terrain2RawWeights<T>(o: Ops<T>, w: readonly T[], top: T, m: T, bias: T): T[] {
+  if (w.length !== 5) throw new Error(`terrain2RawWeights: five control weights expected, got ${w.length}`);
+  const soil = o.mul(soilMask(o, m, bias), top);
+  const open = w[0] as T;
+  return [o.mul(open, o.sub(o.lit(1), soil)), w[1] as T, w[2] as T, w[3] as T, w[4] as T, o.mul(open, soil)];
+}

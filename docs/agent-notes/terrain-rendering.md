@@ -679,7 +679,23 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
   `uT2HasHeight`, or it wins every band it touches.
 - **Dry soil** (`dry_ground_01`) takes open ground where the macro field is high (`soilMask`, `T2_GREEN_SOIL_BIAS` on green), toned
   by the theme's `earth` palette tone.
-- **The node twin** draws a terrain2 owner hex-tiled and names the height blend, soil and mottle as unported (`GROUND_TERRAIN2_TERM`).
+- **The node twin draws terrain2 whole** (GH-3114, 24 Dec 2026; before it, the twin hex-tiled all five slots, the open one
+  included, and tapped neither mottle nor soil, which read as flatter, smoother sand). `terrain/mesh.node.ts` holds the taps and
+  the skips: the open image and the mottle once each, unconditional; rock, scrub, grove, knoll and soil three explicit-gradient
+  taps each, inside a TSL `If` on the slot's own raw weight. The maths is `ground-maths.ts`'s `groundBlend` with a
+  `GroundTerrain2` (the soil split, `heightLerpWeights`, the soil tone before the road tone), and `terrain2.ts`'s `heightOfAlpha`,
+  `mottledOpen`, `hexHeightBlend` and `terrain2RawWeights`. Three rules a change will get wrong:
+  - **The six raw weights are assigned to variables before the first `If`.** The controls and the macro field are
+    implicit-gradient taps, and WGSL refuses one inside a conditional. An expression is emitted where it is first READ, so a weight
+    first read by the fifth `If` would otherwise put its macro tap there.
+  - **A hex tap is built once, outside its `If`, and read only inside it.** three runs an `If` body more than once while it
+    builds; nothing computed inside a skip may be read outside it (`mesh.node.terrain2.test.ts` checks the generated program).
+  - **The legacy GLSL keeps its own transcription.** `ground-maths.terrain2.test.ts` holds a third, standalone one with literal
+    constants and compares the shared maths with it at 400 sample points a theme, to 1e-12; change all three together.
+  A plain owner builds none of it (the frozen digests), and `rl-ground-t2` is on `PORTED_MATERIAL_KEYS`. Samples a ground pixel on
+  the node path: 19 before; now 6 on open sand with no soil (two controls, the macro field, the open image, the mottle, the
+  road's grain, which the branch-free road always taps), 9 where soil shows, 21 only where every slot has weight. Not yet
+  measured on a GPU: frame time against the old twin, and the picture.
 - **Cost** (M3 Pro, Metal, DPR 2, high, boot view): +0.35 to +0.7 ms a frame; ground textures +11.2 MB GPU on arid (soil and
   mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws.
 
