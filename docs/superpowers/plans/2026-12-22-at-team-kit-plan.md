@@ -566,6 +566,18 @@ clips. Its bound on the arms and trunk is 0. Two things about it must not be ass
   is `fire`'s own hunch, which the slump keeps); each carbine 1.5 m/s at most against his chest or firing hand, in
   neither man, over the ground, the gunner's within 0.3 m of his hand or against his torso, the observer's within
   0.3 m of the point under where it hung. `RL_AT_TEAM_SLUMP_ONLY` is removed: a full run of the pass is the only path.
+- **Fix B (24 Dec 2026): the launcher is its own role.** The garage plate shot on 62557a483 drew the Spike's tube as a
+  white rod. The bake was not the cause (the canister's texels read L* 18 at the median): the tube was part of the
+  `weapon` node, which the renderer shades as gunmetal and gives the sun-glint lobe (gain 2 on the sun, 4 to 5
+  scene-linear), and 1.2 m of straight tube held it along its whole length. The canister, sight, tripod and grips are
+  now one node of role `launcher` (surface class `gear`, 0.8 / 0, no glint); every vertex is on the bone it was on and
+  the carbines, the glasses and their strap stay `weapon`. The motion pass reads what it read (its log is the round-12
+  log line for line), the team is still one draw (`team_merged`, 1 before and 1 after), and three gates hold it:
+  `mesh_launcher_role.test.ts` (only at_team carries the role; every infantry file's role set is a literal),
+  `at-team-launcher-glint.shipped.test.ts` (`rlGlint` 0 on every launcher vertex, 1 on the carbines) and
+  `at_team_plate_glint.test.ts` (no pixel of the plate with every channel at 225 or over: red on the 62557a483 plate,
+  220 pixels, until the plate is shot again). The runtime ramp for the role is olive (steps 1 to 3); it is moot while
+  the one carrier is textured and draws its bake.
 - **Open at the end of round 3, for the lead.** `validate:meshes` is red on the four gloves alone (L* 22.0 to 22.5
   against 30 to 48): they are the Rifle Squad's gloves from the Rifle Squad's retint, and that team passes through
   its named `GLOVE_BAKED_TONE` row, which `at_team` does not have. The gunner's arm rows read 57 (idle) and 53
