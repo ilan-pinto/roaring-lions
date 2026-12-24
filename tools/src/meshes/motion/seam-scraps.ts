@@ -74,17 +74,12 @@ export function dropFaces(doc: Document, prim: Primitive, cut: ReadonlySet<numbe
   const indices = prim.getIndices()!;
   const old = indices.getArray()!;
   const kept: number[] = [];
-  const fresh = new Map<number, number>();
-  for (let t = 0; t < old.length; t += 3) {
-    if (cut.has(t)) continue;
-    for (let k = 0; k < 3; k++) {
-      const v = old[t + k];
-      if (!fresh.has(v)) fresh.set(v, fresh.size);
-      kept.push(fresh.get(v)!);
-    }
-  }
+  for (let t = 0; t < old.length; t += 3) if (!cut.has(t)) kept.push(old[t], old[t + 1], old[t + 2]);
+  // The corners keep their order. `tools/inf_kit_pierce.py` files an edge between two bones under its first corner's: numbered afresh, sleeve
+  // edges moved from the hand's row to the forearm's, over a ceiling, though nothing had moved.
+  const fresh = new Map([...new Set(kept)].sort((x, y) => x - y).map((v, i) => [v, i]));
   const Index = old.constructor as new (n: ArrayLike<number>) => typeof old;
-  prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(new Index(kept)).setBuffer(indices.getBuffer()));
+  prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(new Index(kept.map((v) => fresh.get(v)!))).setBuffer(indices.getBuffer()));
   for (const s of prim.listSemantics()) {
     const a = prim.getAttribute(s)!;
     const from = a.getArray()!;
@@ -159,7 +154,7 @@ export function rideAlong(doc: Document, anim: Animation, bone: Node, gun: Node,
 }
 
 /** The proof that a cut took faces away and did nothing else: the rifles' faces that are left are the original's, in order, every
- *  corner's bytes the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
+ *  corner's bytes and place in the order the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
 export function cutFaults(original: Document, written: Document, gone: number, added = 0): string[] {
   return dropFaults(rifleOf(original), rifleOf(written), gone, added);
 }
@@ -177,11 +172,17 @@ export function dropFaults(a: Primitive, b: Primitive, gone: number, added = 0):
   const [was, is] = [faces(a), faces(b).slice(0, b.getIndices()!.getCount() / 3 - added)];
   const out: string[] = [];
   if (was.length - is.length !== gone) out.push(`${was.length - is.length} faces are gone, not ${gone}`);
+  const [ia, ib] = [a, b].map((p) => p.getIndices()!.getArray()!);
+  const came = new Map<number, number>();
   let at = 0;
   for (const [i, f] of is.entries()) {
     while (at < was.length && was[at] !== f) at++;
     if (at === was.length) return [...out, `face ${i} is not the original's, or not in its order`];
+    for (let k = 0; k < 3; k++) came.set(ib[i * 3 + k], ia[at * 3 + k]);
     at++;
   }
+  const order = [...came].sort((x, y) => x[0] - y[0]);
+  const shuffled = order.findIndex(([, v], i) => i > 0 && v <= order[i - 1][1]);
+  if (shuffled > 0) out.push(`corner ${order[shuffled][0]} is not in the original's order`);
   return out;
 }
