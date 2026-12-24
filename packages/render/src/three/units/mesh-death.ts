@@ -152,7 +152,7 @@ import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
 import { blendFromDrawn, putDrawnPose, retakeDrawnPose, takeDrawnPose, type DrawnPose } from './drawn-pose';
 import { endShadow } from './far-shadow';
-import { foldsOf, folded, isLost, layRest, letGo, liftOut, writeFold, type Fold, type Tip } from './go-slack';
+import { folded, foldsOf, isLost, layRest, letGo, liftOut, writeFold, type Fold, type Tip } from './go-slack';
 import { recordGroundSupport, supportHeight, supportPoint, type GroundSupport } from './ground-support';
 import { MESH_CLIP_FADE_SECONDS, advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';

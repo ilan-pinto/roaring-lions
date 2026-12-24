@@ -188,6 +188,60 @@ function lying(root: THREE.Object3D): Map<string, { low: number; high: number }>
   return out;
 }
 
+/** How far each limb's flesh is from the flesh of the part it hangs from, metres: its fourth nearest vertex. */
+function gaps(root: THREE.Object3D): Map<string, number> {
+  const parts = new Map<string, THREE.Vector3[]>();
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh || isSilhouette(mesh)) return;
+    for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) {
+      const { name } = mesh.skeleton.bones[heaviest(mesh, i)];
+      if (!/_(pelvis|spine|(thigh|shin|upperarm|forearm)_.)$/.test(name)) continue;
+      parts.set(name, [...(parts.get(name) ?? []), mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).clone().multiplyScalar(3)]);
+    }
+  });
+  const out = new Map<string, number>();
+  for (const [name, limb] of parts) {
+    const on = parts.get(name.replace(/thigh_.$/, 'pelvis').replace('shin_', 'thigh_').replace(/upperarm_.$/, 'spine').replace('forearm_', 'upperarm_'));
+    if (!on || /_(pelvis|spine)$/.test(name)) continue;
+    const near = limb.map((p) => Math.min(...on.map((q) => q.distanceTo(p)))).sort((a, b) => a - b);
+    out.set(name, near[Math.min(3, near.length - 1)]);
+  }
+  return out;
+}
+
+/**
+ * How long each man lies, metres: along the line of his trunk, from the top of his head to the middle between his two feet; or how tall he
+ * is, standing as the file has him built. Not from his head to his further foot, whichever way that is: a man curled up in a ball reads 0.75
+ * of his height by that, for his feet are out in front of him.
+ */
+function lengths(root: THREE.Object3D, upright = false): Map<string, number> {
+  const men = drawnFigureRoots(root).map((f) => {
+    const of = new Map<THREE.Object3D, THREE.Vector3[]>();
+    const spots = [new THREE.Vector3(), new THREE.Vector3()];
+    f.traverse((o) => {
+      if (/_(head|shin|foot)(_[LRfr])?$/.test(o.name) && !o.children.some((c) => /_foot(_[LR])?$/.test(c.name))) of.set(o, []);
+      if (/_(pelvis|head)$/.test(o.name)) spots[/_head$/.test(o.name) ? 1 : 0] = placeOf(o);
+    });
+    return { who: f.name, of, along: upright ? new THREE.Vector3(0, 1, 0) : spots[1].sub(spots[0]).setY(0).normalize() };
+  });
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh || isSilhouette(mesh)) return;
+    for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) {
+      const bone = mesh.skeleton.bones[heaviest(mesh, i)];
+      const at = men.map((m) => m.of.get(bone)).find((of) => of !== undefined);
+      if (at) at.push(mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld).multiplyScalar(3));
+    }
+  });
+  return new Map(men.map(({ who, of, along }) => {
+    const [head, feet] = [[] as number[], [] as number[]];
+    for (const [bone, at] of of) if (at.length > 0) (/_head$/.test(bone.name) ? head : feet).push((/_head$/.test(bone.name) ? Math.max : Math.min)(...at.map((p) => p.dot(along))));
+    return [who, head[0] - feet.reduce((a, b) => a + b, 0) / feet.length] as const;
+  }));
+}
+
 /** For each hand, foot and head, or for each weapon: how far it goes in each frame, metres. */
 const movesOf = (after: Fall['after'], guns = false): number[][] =>
   [...after[0].ends.keys()].filter((end) => /_weapon$/.test(end) === guns).map((end) => after.slice(1).map((f, k) => (f.ends.get(end) as THREE.Vector3).distanceTo(after[k].ends.get(end) as THREE.Vector3)));
@@ -215,6 +269,8 @@ interface Fall {
   /** Tipped over, and not given a fall clip of his own. */
   readonly tipped: boolean;
   readonly lies: Map<string, { low: number; high: number }>;
+  /** How long each man lies there, metres (`lengths`). */
+  readonly long: Map<string, number>;
   /** Bones of the kept body whose place is not a number. */
   readonly nowhere: string[];
   /** Which way the thing that is no man's (the Mortar Team's tube) points, at the kill and at the end; empty where there is none. */
@@ -304,9 +360,10 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, { quality = QUAL
     if ((o as THREE.Bone).isBone && !o.matrixWorld.elements.every(Number.isFinite)) nowhere.push(o.name);
   });
   const lies = root ? lying(root) : new Map<string, { low: number; high: number }>();
+  const long = root ? lengths(root) : new Map<string, number>();
   const end = root && prop.length > 0 ? propOf(root) : [];
   r.dispose();
-  return { before, after, ragdoll, wrecks, tipped, lies, nowhere, prop: [prop, end] };
+  return { before, after, ragdoll, wrecks, tipped, lies, long, nowhere, prop: [prop, end] };
 }
 
 /** His head, over where it was. A kneeling man who stood up was 0.45 m, a man at his missile 0.85. Worst read 0.11, a mortar man
@@ -328,7 +385,7 @@ const PAST_FREE_FALL_M = 0.45;
 /** His hands, his feet and his head: how much further any of them goes in a frame than in the frame before, metres. In the frame his wreck
  *  took over, a hand or a foot went 0.5 to 1.2 m, and lifted only as his head reached the ground, all of him hopped 0.15. Worst read 0.07. */
 const JUMP_M = 0.1;
-/** And how far in any frame, at 60 a second. A foot at the end of a plain tip goes 0.17. Worst read 0.22, a hand thrown over. */
+/** And how far in any frame, at 60 a second. A foot at the end of a plain tip goes 0.17. Worst read 0.24, a Charge Squad man uncurling. */
 const MOVE_M = 0.25;
 /** And the end of a rifle. It turned right round in 0.15 s, 0.63 m in a frame. Worst read 0.35, in a fall clip that swings it there itself. */
 const GUN_M = 0.4;
@@ -337,15 +394,22 @@ const FLAT_M = 0.6;
 /**
  * And every vertex of him and of what he held, at rest: how far under the ground, and how high his head and his weapon are, metres. A rifle
  * left where he aimed it stood 1.09 m up or 0.80 m under, and a Charge Squad man's head was 0.83 up or 0.58 under. Worst read 0.17, and 0.50
- * and 0.49. His trunk has his pack on it, and he lies on that: a Medic's is 0.35 m deep, and the Digger's pick is a part of his back.
+ * and 0.49. His trunk has his pack on it, and he lies on that: a Medic's is 0.38 m deep, and the Digger's pick is a part of his back.
  */
 const SUNK_M = 0.2;
-const PACK_M = 0.38;
+const PACK_M = 0.42;
 const PICK_M = 0.55;
 const HEAD_UP_M = 0.55;
 const WEAPON_UP_M = 0.55;
 /** How far from level he lies, his head over his hips, metres. Worst read 0.12; a mortar man on his side with his trunk left bent, 0.20. */
 const SLOPE_M = 0.15;
+/** How long he lies, as a share of his standing height (`lengths`): a man curled up as he was killed looks alive. Worst read 0.87; it was 0.61. */
+const LONG = 0.8;
+/** And the lowest point of a foot or a shin: the leg on top falls to the ground too. Worst read 0.34; a Medic's stayed up at 0.43. */
+const FOOT_UP_M = 0.38;
+/** How far a limb's flesh is from the part it hangs from. Alive a Charge Squad man's knee reads 0.11. Worst read 0.16; turned at the bone and not at the
+ *  joint, his forearm lay 0.37 from his arm. */
+const APART_M = 0.22;
 /** And how far a sniper's hood is under the ground. */
 const HOOD_M = 0.15;
 
@@ -358,12 +422,15 @@ const templateOf = async (team: string): Promise<MeshUnitTemplate> => {
 describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3170)', () => {
   it.each(TEAMS)('%s', async (team) => {
     const t = await templateOf(team);
+    const built = instantiateMeshUnit(t, team).root;
+    built.updateMatrixWorld(true);
+    const tall = lengths(built, true);
     let men = 0;
     let laid = 0;
     for (const kind of KINDS) {
       if (kind === 'carrying' && team !== 'inf_medic_squad') continue;
       for (const bearing of KINDS.indexOf(kind) < 4 ? [0.3, 0.3 + Math.PI] : [0.3]) {
-        const { before, after, ragdoll, wrecks, tipped, lies } = fall(t, kind, bearing, { odd: bearing > 1 });
+        const { before, after, ragdoll, wrecks, tipped, lies, long } = fall(t, kind, bearing, { odd: bearing > 1 });
         const how = `${kind}, killed from ${bearing.toFixed(1)}`;
         expect(ragdoll, how).toBe(false);
         expect(wrecks, `${how}: his wreck`).toBe(1);
@@ -383,15 +450,21 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
         for (const [part, { low, high }] of tipped ? lies : []) {
           const deep = !/_spine$/.test(part) ? SUNK_M : team === 'digger_crew' ? PICK_M : PACK_M;
           expect.soft(low, `${how}: the lowest of ${part}, m`).toBeGreaterThan(-deep);
+          if (/_(foot|shin)_/.test(part)) expect.soft(low, `${how}: the lowest of ${part}, m`).toBeLessThan(FOOT_UP_M);
           if (/_head$/.test(part)) expect.soft(high, `${how}: the top of ${part}, m`).toBeLessThan(HEAD_UP_M);
-          if (/_(weapon|shield|round)$/.test(part)) expect.soft(high, `${how}: the top of ${part}, m`).toBeLessThan(WEAPON_UP_M);
+          // A round he has not picked up yet is drawn at no size.
+          if (/_(weapon|shield|round)$/.test(part) && high - low > 0.01) expect.soft(high, `${how}: the top of ${part}, m`).toBeLessThan(WEAPON_UP_M);
         }
         // And level: the middle of his head no higher or lower than his hips by much.
         for (const [part, hips] of tipped ? lies : []) {
           const head = part.endsWith('_pelvis') ? lies.get(part.replace('_pelvis', '_head')) : undefined;
           if (head) expect.soft(Math.abs(head.low + head.high - hips.low - hips.high) / 2, `${how}: his head over ${part}, m`).toBeLessThan(SLOPE_M);
         }
-        if (tipped) laid++;
+        if (tipped) {
+          expect(long.size, `${how}: men lying`).toBe(before.length);
+          for (const [who, m] of long) expect.soft(m / (tall.get(who) ?? NaN), `${how}: how long ${who} lies, of his height`).toBeGreaterThan(LONG);
+          laid++;
+        }
         before.forEach((h0, i) => {
           const who = `${how}, man ${i}: his head,`;
           expect.soft(Math.max(...after.map((f) => f.h[i])) - h0, `${who} m above where it was`).toBeLessThan(RISE_M);
@@ -418,7 +491,7 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
     }
   });
 
-  it('nobody comes to rest in the air', async () => {
+  it('nobody comes to rest in the air, or comes apart at a joint', async () => {
     // At some moments of his clip a Charge Squad man, whose hips are well off their joint, was led 0.14 m too high, and nothing lets a man down.
     const t = await templateOf('charge_squad');
     const env = { scene: new THREE.Scene(), elevation: null, width: 20, height: 20, isExplored: () => true };
@@ -436,6 +509,9 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
         const low = Math.min(...lies.filter(([part]) => part.startsWith(man)).map(([, at]) => at.low));
         expect(low, `${man} at ${(0.1 * k).toFixed(1)} s: his lowest, m`).toBeLessThan(0.05);
       }
+      const apart = gaps(entity.root);
+      expect(apart.size, 'limbs').toBe(16);
+      for (const [limb, m] of apart) expect.soft(m, `${limb} at ${(0.1 * k).toFixed(1)} s: off the part it hangs from, m`).toBeLessThan(APART_M);
     }
   });
 

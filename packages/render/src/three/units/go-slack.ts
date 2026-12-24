@@ -5,8 +5,8 @@
  *
  * On the way down and not after it: rolled over on the ground, a man who came down on his face turns right over, and his head swings up
  * a metre or his legs go under the ground. Tipping, he turns about his own length while he is still upright, which lifts nothing. A man
- * on his feet straightens as he goes. A man on his knee or huddled is stood up by his own legs if they straighten, so he stays bent and
- * is turned to land on his side, where bent legs lie flat.
+ * on his feet straightens as he goes. A man on his knee or huddled is stood up by his own legs if they straighten early, so he turns to
+ * land on his side and uncurls late, with his hips and knees left loosely bent.
  *
  * Everything is worked out once, at the kill, in the frame of the man before he tips; `applyTopple` then tips the whole of it.
  */
@@ -27,6 +27,16 @@ const ARM_DOWN_OUT = 0.45;
 /** On his face, his head turns aside; on his side, the leg on top falls forward to the ground. Radians. */
 const FACE_ASIDE = 0.9;
 const TOP_LEG_DOWN = 0.45;
+/**
+ * On his side he uncurls: how far his hip and his knee stay bent, of the leg under him and of the one on top, and how much further at most,
+ * by the man; and his back, bowed a little. Radians. Left as he was killed, a pinned man lay in a ball and looked alive.
+ */
+const HIP_BENT = [0.15, 0.4] as const;
+const KNEE_BENT = [0.25, 0.55] as const;
+const BENT_MORE = 0.45;
+const BOWED = 0.15;
+/** His head hangs forward, and down to the ground. */
+const HEAD_HANGS = 0.35;
 /** What he was holding lies this far outside his hand, metres. */
 const DROPPED_BESIDE = 0.12;
 /** Anything of a forearm this far out from it is a thing he holds, metres. */
@@ -40,6 +50,11 @@ const HOOD_UNDER = 0.1;
 
 /** When a man who straightens starts to, as shares of the time he takes to tip: the first that does not lift him (`beginMeshDeath`). */
 const SLACK_FROM = [0.2, 0.3, 0.45] as const;
+/**
+ * When a man who comes down on his side starts to uncurl, tried in this order as `SLACK_FROM` is: over his last 0.2 to 0.3 s, for his legs
+ * would stand him up while he is upright. Any later and a foot goes further than 0.25 m in a frame.
+ */
+const UNCURL_FROM = [0.4, 0.5, 0.6, 0.64] as const;
 /** And when he has turned to come down on his face or his back. */
 const TURN_TO = 0.75;
 
@@ -54,8 +69,9 @@ interface Limb {
 }
 
 export interface Fold {
-  /** When he starts to straighten, as a share of his tip. */
+  /** When he starts to straighten, as a share of his tip; and when his arms drop, which is no sooner than his back opens where that is bent. */
   readonly from: number;
+  readonly armsFrom: number;
   /** His head, and the middle of it in its bone's space. */
   readonly head: { readonly bone: THREE.Bone; readonly at: readonly THREE.Vector3[] } | null;
   readonly hips: THREE.Bone;
@@ -88,8 +104,9 @@ const ease = (x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+const after = (from: number, share: number): number => ease((share - from) / (1 - from));
 /** How far he has folded, 0 to 1, `share` of the way through his tip. */
-export const folded = (fold: Fold, share: number): number => ease((share - fold.from) / (1 - fold.from));
+export const folded = (fold: Fold, share: number): number => after(fold.from, share);
 
 const _q = new THREE.Quaternion();
 const _still = new THREE.Quaternion();
@@ -98,7 +115,7 @@ const _e = new THREE.Vector3();
 /** Poses everything but the root, which the tip itself writes. */
 export function writeFold(fold: Fold, share: number): void {
   const w = folded(fold, share);
-  const arms = ease((share - SLACK_FROM[0]) / (1 - SLACK_FROM[0]));
+  const arms = after(fold.armsFrom, share);
   const { hips, limbs } = fold;
   hips.quaternion.copy(fold.toRoot).multiply(_q.slerpQuaternions(_still, fold.bend, w));
   hips.quaternion.multiply(_q.setFromAxisAngle(UP, fold.turn * ease(share / TURN_TO))).multiply(fold.hipsFrom);
@@ -236,7 +253,7 @@ export function letGo(unit: THREE.Object3D, root: THREE.Bone, tip: Tip): Fold['h
   });
 }
 
-function foldOf(root: THREE.Bone, hips: THREE.Bone, tip: Tip, hipsLanded: THREE.Quaternion, up: number, limbs: Fold['limbs'], from: number, flesh: ReadonlyMap<string, Flesh>): Fold {
+function foldOf(root: THREE.Bone, hips: THREE.Bone, tip: Tip, hipsLanded: THREE.Quaternion, up: number, limbs: Fold['limbs'], from: number, armsFrom: number, flesh: ReadonlyMap<string, Flesh>): Fold {
   // Before the tip: the landed turn, a quarter turn back.
   const axis = UP.clone().cross(tip.direction).normalize();
   const upright = new THREE.Quaternion().setFromAxisAngle(axis, -Math.PI / 2).multiply(hipsLanded);
@@ -250,6 +267,7 @@ function foldOf(root: THREE.Bone, hips: THREE.Bone, tip: Tip, hipsLanded: THREE.
   const middle = flesh.get(hips.name)?.middle.clone().multiplyScalar(hips.getWorldScale(new THREE.Vector3()).x).applyQuaternion(hipsLanded).y ?? 0;
   return {
     from,
+    armsFrom,
     head: ends.find((e) => /_head$/.test(e.bone.name)) ?? null,
     hips,
     ends,
@@ -366,8 +384,8 @@ function builtTurns(unit: THREE.Object3D): Map<THREE.Bone, THREE.Quaternion> {
 }
 
 /**
- * The ways he can go down, the best first: straight, along the way he falls, on his face or on his back, whichever he is nearer; or bent
- * as he is, on his side. Straight, his legs are a little apart, one more than the other, and each arm is up past his head or down by his
+ * The ways he can go down, the best first: straight, along the way he falls, on his face or on his back, whichever he is nearer; or on
+ * his side, uncurled late. Straight, his legs are a little apart, one more than the other, and each arm is up past his head or down by his
  * side, whichever it is nearer, so that no hand crosses the whole of him in a third of a second. `slack` picks the leg. None for a body
  * that is no man (a dog, a bike).
  */
@@ -462,74 +480,57 @@ export function foldsOf(unit: THREE.Object3D, root: THREE.Bone, tip: Tip, slack:
   const upright = turns.get(hips);
   if (!upright) return [];
   const quarter = new THREE.Quaternion().setFromAxisAngle(UP.clone().cross(tip.direction).normalize(), Math.PI / 2);
-  // On his side: his own pose, turned so that he faces across the fall, the shorter way round.
+  // On his side: facing across the fall, the shorter way round.
   const across = side.clone().multiplyScalar(side.dot(faces) >= 0 ? 1 : -1);
-  const about = new THREE.Quaternion().setFromUnitVectors(faces.setY(0).normalize(), across);
-  const round = about.clone().multiply(hips.getWorldQuaternion(new THREE.Quaternion()));
-  const arms: Limb[] = [];
-  const down = tip.direction;
-  // Where each bone is turned to, on his side and before the tip; and the way from one joint to another.
-  const now = new Map<THREE.Object3D, THREE.Quaternion>();
-  const turnTo = (bone: THREE.Bone, q: THREE.Quaternion): void => {
-    now.set(bone, q);
-    const up = now.get(bone.parent as THREE.Object3D) ?? about.clone().multiply((bone.parent as THREE.Object3D).getWorldQuaternion(new THREE.Quaternion()));
-    arms.push(limb(bone, up.clone().invert().multiply(q), true));
-  };
-  const turned = (bone: THREE.Bone): THREE.Quaternion => about.clone().multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
-  const wayOf = (from: THREE.Object3D, to: THREE.Object3D): THREE.Vector3 =>
-    to.getWorldPosition(new THREE.Vector3()).sub(from.getWorldPosition(new THREE.Vector3())).applyQuaternion(about).normalize();
-  // The turn that takes `way` to `by` radians below level.
-  const lay = (way: THREE.Vector3, by: number): THREE.Quaternion => {
-    const axis = way.clone().cross(down);
-    return axis.lengthSq() < 1e-4 ? new THREE.Quaternion() : new THREE.Quaternion().setFromAxisAngle(axis.normalize(), by - Math.asin(Math.min(1, Math.max(-1, way.dot(down)))));
-  };
-  // His trunk lies along the ground, from his hips to his neck...
-  const top = parts.get('neck') ?? parts.get('head');
-  turnTo(spine, (top ? lay(wayOf(spine, top), 0) : new THREE.Quaternion()).multiply(turned(spine)));
-  // ...and his head with it, on a slack neck...
-  const head = parts.get('head');
-  const face = head && flesh.get(head.name)?.middle.clone().applyMatrix4(head.matrixWorld);
-  if (top && face) turnTo(top, lay(face.sub(top.getWorldPosition(new THREE.Vector3())).applyQuaternion(about).normalize(), 0).multiply(turned(top)));
-  // ...his arms dropped in front of him: the one on top hangs down to the ground, the one under him lies along it...
   const onSide = new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(-across.z, across.x));
   const left = new THREE.Vector3(0, 0, 1).applyQuaternion(onSide);
+  const down = tip.direction;
   const isUnder = (bone: THREE.Bone): boolean => sideOf(unit, bone) * left.dot(down) > 0;
+  const bent: Limb[] = [];
+  // Where each bone is turned to, before the tip. `ahead` is out from his length to his front, `lower` to the ground he will lie on, radians.
+  const now = new Map<THREE.Object3D, THREE.Quaternion>();
+  const turnTo = (name: string, along: 1 | -1, ahead: number, lower: number): void => {
+    const bone = parts.get(name);
+    const b = bone && built.get(bone);
+    const up = bone && now.get(bone.parent as THREE.Object3D);
+    if (!bone || !b || (bone !== hips && !up)) return;
+    const way = UP.clone().multiplyScalar(along * Math.cos(ahead)).addScaledVector(across, Math.sin(ahead)).multiplyScalar(Math.cos(lower)).addScaledVector(down, Math.sin(lower));
+    // A leg by its flesh, from hip to knee and from knee to foot: a Medic is built astride on bones that hang straight, and one leg stayed up.
+    const [near, far] = (/^(thigh|shin)_/.test(name) && flesh.get(bone.name)?.ends) || [];
+    const turned = onSide.clone().multiply(b);
+    const q = level(bone, near && far ? new THREE.Quaternion().setFromUnitVectors(far.clone().sub(near).normalize().applyQuaternion(turned), way).multiply(turned) : pointed(b, onSide, way), way);
+    now.set(bone, q);
+    if (up) bent.push(limb(bone, up.clone().invert().multiply(q), ARM.test(name)));
+  };
+  // 0 to 1, by the man and by the joint.
+  const some = (joint: number): number => ((slack * 7 + joint * 4) % 11) / 10;
+  turnTo('pelvis', 1, 0, 0);
+  turnTo('spine', 1, BOWED * (1 + some(0)), 0);
+  turnTo('neck', 1, BOWED + HEAD_HANGS, HEAD_HANGS / 2);
+  turnTo('head', 1, BOWED + HEAD_HANGS, HEAD_HANGS / 2);
+  // His arms dropped in front of him: the one on top hangs down to the ground, the one under him lies along it.
   for (const s of ['L', 'R']) {
     const upper = parts.get(`upperarm_${s}`);
     if (!upper) continue;
-    for (const name of [`upperarm_${s}`, `forearm_${s}`]) {
-      const bone = parts.get(name);
-      const b = bone && built.get(bone);
-      if (!bone || !b) break;
-      const way = across.clone().addScaledVector(UP, name.startsWith('upper') ? -0.4 : 0.2).addScaledVector(down, isUnder(upper) ? 0 : 0.6).normalize();
-      turnTo(bone, level(bone, pointed(b, onSide, way), way));
-    }
+    const lower = isUnder(upper) ? 0 : 0.51;
+    turnTo(`upperarm_${s}`, -1, 1.19, lower);
+    turnTo(`forearm_${s}`, 1, 1.37, lower);
   }
-  // ...and his legs bent as they were, the one under him flat on the ground and the one on top fallen forward to it.
+  // His legs a little bent, the one under him flat on the ground and the one on top fallen forward to it.
   for (const s of ['L', 'R', 'f', 'r']) {
     const thigh = parts.get(`thigh_${s}`);
-    const shin = parts.get(`shin_${s}`);
-    if (!thigh || !shin) continue;
-    // By the flesh of his thigh, not from joint to joint.
-    const [hip, knee] = flesh.get(thigh.name)?.ends ?? [new THREE.Vector3(), new THREE.Vector3(0, 1, 0)];
-    const long = knee.clone().sub(hip).applyQuaternion(turned(thigh)).normalize();
-    const turn = lay(long, isUnder(thigh) ? 0 : TOP_LEG_DOWN);
-    const foot = flesh.get(shin.name)?.ends[1].clone().sub(flesh.get(shin.name)?.ends[0] ?? _e.set(0, 0, 0)).applyQuaternion(shin.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(about).applyQuaternion(turn);
-    if (foot && isUnder(thigh)) {
-      // His hip turns to lay the shin flat too.
-      const along = long.clone().applyQuaternion(turn);
-      const off = foot.addScaledVector(along, -foot.dot(along));
-      const flat = along.clone().cross(down);
-      if (off.lengthSq() > 1e-8 && flat.lengthSq() > 1e-4) {
-        if (flat.dot(off) < 0) flat.negate();
-        turn.premultiply(new THREE.Quaternion().setFromUnitVectors(off.normalize(), flat.normalize()));
-      }
-    }
-    turnTo(thigh, turn.multiply(turned(thigh)));
+    if (!thigh) continue;
+    const top = isUnder(thigh) ? 0 : 1;
+    const hip = HIP_BENT[top] + BENT_MORE * some(1 + top);
+    turnTo(`thigh_${s}`, -1, hip, top * TOP_LEG_DOWN);
+    turnTo(`shin_${s}`, -1, hip - KNEE_BENT[top] - BENT_MORE * some(3 + top), (top * TOP_LEG_DOWN) / 3);
   }
+  const round = now.get(hips);
+  if (!round) return [];
   const slackHips = quarter.clone().multiply(upright);
+  const onSideHips = quarter.multiply(round);
   return [
-    ...SLACK_FROM.map((from) => foldOf(root, hips, tip, slackHips, HIPS_UP / MESH_UNITS_PER_TILE, limbs, from, flesh)),
-    foldOf(root, hips, tip, quarter.multiply(round), HIPS_UP_ON_SIDE / MESH_UNITS_PER_TILE, arms, SLACK_FROM[0], flesh),
+    ...SLACK_FROM.map((from) => foldOf(root, hips, tip, slackHips, HIPS_UP / MESH_UNITS_PER_TILE, limbs, from, SLACK_FROM[0], flesh)),
+    ...UNCURL_FROM.map((from) => foldOf(root, hips, tip, onSideHips, HIPS_UP_ON_SIDE / MESH_UNITS_PER_TILE, bent, from, from, flesh)),
   ];
 }
