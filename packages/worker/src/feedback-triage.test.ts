@@ -15,6 +15,7 @@ import { FEEDBACK_HTML } from './feedback-page';
 import { STATS_HTML } from './stats-page';
 import { openTestD1 } from './test-d1';
 import { chatOpen } from './chat-switch';
+import { READ_MAX } from './recent-events';
 import { signSession, SESSION_COOKIE } from './auth';
 import type { Env } from './d1';
 
@@ -469,6 +470,18 @@ describe('the pages', () => {
     });
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;');
+  });
+
+  it('under a note\'s timeline, the page says how far back it looks (GH-3004)', () => {
+    const { detailHtml } = renderers();
+    const d = {
+      id: 1, ref: 'FB-0001', receivedAt: NOW, who: 'dana', tester: 'dana', player: null, session: S, contact: null, build: '0.1.0', commit: null,
+      source: 'pause', category: 'bug', rating: null, text: 'x', mission: null, tick: null, status: 'new', transitions: ['triaged'], issueNumber: null,
+      note: null, context: {}, shot: false, replay: null, issue: null, lines: [], timeline: [{ t: NOW, type: 'feedback', mission: null, result: 'FB-0001' }],
+    };
+    const line = `</table></div><p class="muted">Only the newest ${READ_MAX.toLocaleString('en-US')} stored events are searched, so an older session can be missing here.</p>`;
+    expect(detailHtml(d)).toContain(line);
+    expect(detailHtml({ ...d, session: null, timeline: [] })).not.toContain('Only the newest');
   });
 
   it('a report\'s chat lines are escaped, isolated one by one, labelled by side, and said to be unverified (GH-2249)', () => {

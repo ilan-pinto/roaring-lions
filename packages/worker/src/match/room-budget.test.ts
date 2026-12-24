@@ -240,14 +240,32 @@ describe('POST /api/match with the breaker', () => {
     expect(countOf(d)).toBe(0);
   });
 
-  it('counts a versus room only once it is going to be made: a refused request and a sandbox room count nothing', async () => {
-    const w = world('2');
+  it('counts a room only once it is going to be made: a refused request counts nothing, a sandbox room counts as a versus room does', async () => {
+    const w = world('10');
     expect((await handleMatch(post({ ...versus, map: 'no_such_map' }), w.env, NOW)).status).toBe(400);
     expect((await handleMatch(post({ ...versus, build: '' }), w.env, NOW)).status).toBe(400);
-    expect((await handleMatch(post({ ...versus, mode: 'sandbox' }), w.env, NOW)).status).toBe(201);
     expect(countOf(w.d)).toBe(0);
-    expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
+    expect((await handleMatch(post({ ...versus, mode: 'sandbox' }), w.env, NOW)).status).toBe(201);
     expect(countOf(w.d)).toBe(1);
+    expect((await handleMatch(post(versus), w.env, NOW)).status).toBe(201);
+    expect(countOf(w.d)).toBe(2);
+  });
+
+  it('a guest\'s sandbox rooms take the guest places and the address\'s 3 a day, and past them the same 503 a versus room gets', async () => {
+    const w = world('37');
+    const sandbox = { ...versus, mode: 'sandbox', map: 'qarn_hadid' };
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i++) statuses.push((await handleMatch(post(sandbox), w.env, NOW)).status);
+    const fourth = await handleMatch(post(sandbox), w.env, NOW);
+    const versusAfter = await handleMatch(post(versus), w.env, NOW);
+    expect([...statuses, fourth.status, versusAfter.status]).toEqual([201, 201, 201, 503, 503]);
+    expect(await fourth.text()).toBe('rooms are full for today');
+    expect(Number(fourth.headers.get('retry-after'))).toBe(secondsToReset(NOW));
+    expect(w.created).toHaveLength(3);
+    expect(countOf(w.d)).toBe(3);
+    // Another address still makes a sandbox room: the guest places (8) are not spent.
+    expect((await handleMatch(post(sandbox, '198.51.100.7'), w.env, NOW)).status).toBe(201);
+    expect(countOf(w.d)).toBe(4);
   });
 });
 

@@ -1,0 +1,33 @@
+{
+  "version": "0.140.0",
+  "units": [],
+  "rules": [
+    "A mission you saved or paused before this update starts over instead of resuming.",
+    "You can block a signed-in player from the chat. The block is kept in this browser and holds in every later room.",
+    "Special forces you own from the Stores now join your camp menu in skirmish when you play as KDF against Sarim, to annihilation.",
+    "Rooms with a friend still field the standard kit.",
+    "Beit Sahwan IV — Subterranean: explosive devices now guard the east haul road, and recon in Beit Sahwan I marks two of them before you go in.",
+    "Yahalom Engineers search for explosive devices as they move: right-click a found device to defuse it. Any of your units that moves onto one sets it off.",
+    "Signed-in players can still start a versus match with a friend when guests have used up their rooms for the day. Guests now share fewer rooms a day.",
+    "Players who are not signed in can start up to three versus matches with a friend a day from one internet connection.",
+    "The daily limits on feedback notes now reset at midnight UTC.",
+    "When you're signed in, the Receipts list shows receipts from your last 250 coin entries.",
+    "If you reach a daily account limit, the game now tells you and says when to try again.",
+    "Signed-in players can now open up to 5 rooms a day."
+  ],
+  "fixes": [
+    "Online matches now reject more false data from modified copies of the game.",
+    "Sarim riflemen now wear an olive chest rig and carry their rifles on a sling.",
+    "Combat Engineers carry a firing-cable reel, a shaped apron and a plate bag with webbing.",
+    "Anti-tank teams no longer ignore a stunned D9 Dov or ambulance when an enemy building is in reach.",
+    "Militia cells now wear a faded brown chest carrier and carry their rifles on a sling.",
+    "A falling soldier's rifle no longer flashes bright white in the sun.",
+    "A versus match keeps running when a player switches to another tab.",
+    "Soldiers killed in battle now fall at once instead of standing for a moment first, and their rifles drop to the ground.",
+    "In a room with a friend, the chat buttons no longer squeeze the typing box, and the quick chat menu sends a phrase only when you pick one.",
+    "On the Skirmish screen, Start now stays in view when the text size is large.",
+    "The minimap now sits in a steel frame, so its edge stays clear against bright ground.",
+    "Soldiers no longer twist at the waist while the game is paused, and soldiers under fire keep their heads down instead of spinning them.",
+    "A civilian who is killed no longer stretches into giant strips across the map."
+  ]
+}

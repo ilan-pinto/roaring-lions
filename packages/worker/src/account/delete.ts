@@ -3,7 +3,7 @@ import { ID_PATTERN } from '@lions/data/telemetry';
 import type { D1Like, D1Stmt } from '../d1';
 import { ACCOUNT_BODY_MAX_BYTES, TOMB_TTL_S } from './config';
 import { accountJson, readAccountBody } from './http';
-import { perMinute } from './limits';
+import { overDayLimit, perMinute } from './limits';
 import { readCapped } from '../read-capped';
 import type { KVLike } from './kv';
 import type { AccountCtx } from './routes';
@@ -103,7 +103,7 @@ async function rewriteTomb(kv: KVLike, key: string, value: string, sleep: (ms: n
   }
 }
 
-/** POST delete: a fresh session. Telemetry (if asked), then the tombstone, then the guarded batch, then the tombstone again (GH-1534). */
+/** POST delete: a fresh session and one of the member's `ACCOUNT_DELETES_PER_DAY`, taken once the request is known to be whole. Telemetry (if asked), then the tombstone, then the guarded batch, then the tombstone again (GH-1534). */
 export async function deleteAccount(ctx: AccountCtx): Promise<Response> {
   const got = await requireSession(ctx, { fresh: true });
   if (got instanceof Response) return got;
@@ -132,6 +132,8 @@ export async function deleteAccount(ctx: AccountCtx): Promise<Response> {
   const key = 'tomb:' + row.id_hash;
   const tomb = JSON.stringify({ deletedAt: ctx.now, lastSeenDay: row.last_seen_day });
   try {
+    const over = await overDayLimit(db, 'acct-delete', session.memberId, ctx.now, setCookie);
+    if (over !== null) return over;
     if (typeof player === 'string') await deleteTelemetryFor(ctx.env.DB, player);
     await kv.put(key, tomb, { expirationTtl: TOMB_TTL_S });
     // false: a sign-in raised last_seen_day past `seen` meanwhile, so the guard held the batch back. Retry reads the new day.

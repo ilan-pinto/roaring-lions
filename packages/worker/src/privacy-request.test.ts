@@ -101,28 +101,30 @@ describe('the privacy category on POST /api/feedback', () => {
 describe('privacy requests have their own daily bucket (L3)', () => {
   it('30 a day, then 429; feedback is unaffected, and privacy rows do not spend the anonymous or global buckets', async () => {
     const h = setup();
-    const ins = h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.0.0', 'privacy', 'privacy', 'Request: access', '{}', ?)`);
-    for (let i = 0; i < 30; i++) ins.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    const count = (db: typeof h.db, scope: string, n: number) =>
+      db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES (?, '', ?, ?)").run(scope, Math.floor(NOW / 86_400_000), n);
+    // three addresses' worth: one address may send ten of any sort a day
+    const thirty = async (s: typeof h) => {
+      for (let i = 0; i < 30; i++) expect((await s.post(META, `198.51.100.${Math.floor(i / 10)}`)).status).toBe(201);
+    };
+    await thirty(h);
     const res = await h.post();
     expect(res.status).toBe(429);
     // an ordinary anonymous note still lands: the 30 privacy rows are not in its bucket
     expect((await h.post({ ...META, source: 'menu', category: 'idea', text: 'more tanks', contact: undefined })).status).toBe(201);
     // 90 anonymous ordinary notes + 30 privacy rows would be 120 > 100 if privacy rows spent the anonymous bucket
     const an = setup();
-    const insA = an.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, player, updated_at) VALUES (?, ?, '0.0.0', ?, ?, 'x', '{}', ?, ?)`);
-    for (let i = 0; i < 90; i++) insA.run(NOW - 1000, NOW - 1000, 'menu', 'idea', null, NOW - 1000);
-    for (let i = 0; i < 30; i++) insA.run(NOW - 1000, NOW - 1000, 'privacy', 'privacy', null, NOW - 1000);
+    count(an.db, 'feedback-anon', 90);
+    await thirty(an);
     expect((await an.post({ ...META, source: 'menu', category: 'idea', text: 'more', contact: undefined }, '203.0.113.20')).status).toBe(201);
     // 480 named ordinary notes + 30 privacy rows would be 510 > 500 if privacy rows spent the global bucket
     const gl = setup();
-    const insG = gl.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, player, updated_at) VALUES (?, ?, '0.0.0', ?, ?, 'x', '{}', ?, ?)`);
-    for (let i = 0; i < 480; i++) insG.run(NOW - 1000, NOW - 1000, 'menu', 'idea', `0f8fad5b-d9cb-469f-a165-70867728${String(i).padStart(4, '0')}`, NOW - 1000);
-    for (let i = 0; i < 30; i++) insG.run(NOW - 1000, NOW - 1000, 'privacy', 'privacy', null, NOW - 1000);
+    count(gl.db, 'feedback-all', 480);
+    await thirty(gl);
     expect((await gl.post({ ...META, source: 'menu', category: 'idea', text: 'more', contact: undefined }, '203.0.113.21')).status).toBe(201);
     // and 500 ordinary notes do not block a privacy request
     const g = setup();
-    const ins2 = g.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.0.0', 'menu', 'idea', 'x', '{}', ?)`);
-    for (let i = 0; i < 500; i++) ins2.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    count(g.db, 'feedback-all', 500);
     expect((await g.post()).status).toBe(201);
   });
 });

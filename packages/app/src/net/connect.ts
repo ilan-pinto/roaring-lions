@@ -333,15 +333,35 @@ export const LOBBY_DEADLINE_MS = 15_000;
 
 /** Why a room could not be opened, as the lobby words it: no such room, a
  *  full one, a different build, or anything else (offline, a 5xx, a room
- *  that ended before it answered). */
-export type RefusedReason = 'not_found' | 'full' | 'build' | 'failed';
+ *  that ended before it answered). GH-3004: a create the day refuses is
+ *  `rooms_mine` (a member's own rooms for the day, with the server's `limit`)
+ *  `rooms_full` (the day's rooms) or `rooms_guests` (the guests' share, where
+ *  signing in would open one), each with `until`, when it ends. */
+export type RefusedReason = 'not_found' | 'full' | 'build' | 'failed' | 'rooms_mine' | 'rooms_full' | 'rooms_guests';
+
+/** GH-3004: a create's 503 that names the day's limit (`{ refused: 'mine', limit }`, `{ refused: 'day' }` or `{ refused: 'guests' }`, with
+ *  `Retry-After`), or null for any other answer, which stays `failed`. */
+async function dayRefusal(res: Response): Promise<{ reason: 'rooms_mine' | 'rooms_full' | 'rooms_guests'; until: number; limit?: number } | null> {
+  const secs = Number(res.headers.get('retry-after'));
+  if (!Number.isFinite(secs) || secs <= 0) return null;
+  const body = (await res.json().catch(() => null)) as { refused?: unknown; limit?: unknown } | null;
+  const until = Date.now() + secs * 1000;
+  if (body?.refused === 'day') return { reason: 'rooms_full', until };
+  if (body?.refused === 'guests') return { reason: 'rooms_guests', until };
+  if (body?.refused === 'mine' && typeof body.limit === 'number' && Number.isInteger(body.limit) && body.limit > 0) return { reason: 'rooms_mine', until, limit: body.limit };
+  return null;
+}
 
 export class RoomRefused extends Error {
   /** `stale`: the room refused THIS TICKET (`bad_ticket`) or has ended -- the
    *  only refusals after which a fresh join is worth trying. */
-  constructor(readonly reason: RefusedReason, detail: string, readonly stale = false) {
+  readonly limit: number | undefined;
+  readonly until: number | undefined;
+  constructor(readonly reason: RefusedReason, detail: string, readonly stale = false, more: { limit?: number; until?: number } = {}) {
     super(detail);
     this.name = 'RoomRefused';
+    this.limit = more.limit;
+    this.until = more.until;
   }
 }
 
@@ -428,6 +448,10 @@ export async function openRoom(req: RoomRequest, build: string, deps: OpenDeps):
       throw new RoomRefused('failed', `match ${req.kind} failed: ${String(err)}`);
     }
     if (res.status !== 201 && res.status !== 200) {
+      if (creating && res.status === 503) {
+        const day = await Promise.race([dayRefusal(res), deadline]);
+        if (day !== null) throw new RoomRefused(day.reason, `match create refused: ${day.reason}`, false, day);
+      }
       // A malformed code is answered 400 by the route: to a player that is no such room.
       const reason: RefusedReason = creating ? 'failed' : res.status === 404 || res.status === 400 ? 'not_found' : res.status === 409 ? 'full' : 'failed';
       throw new RoomRefused(reason, `match ${req.kind} failed: HTTP ${res.status}`);
