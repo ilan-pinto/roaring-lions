@@ -47,7 +47,7 @@ This must land after GH-2961, GH-1572 and GH-3115.
 ## Gates run locally
 
 - [ ] `pnpm factory:verify`, with `validate:meshes`: not run yet
-- [x] the 181 test files that read a model or a changed file, on 4204e261f (the Rifle Squad's commit): 6,973 passed, 0 failed, 47 skipped. On the Mortar Team's commit the 14 nearest files passed; the full list is not run yet
+- [x] the 181 test files that read a model or a changed file, on 4204e261f (the Rifle Squad's commit): 6,973 passed, 0 failed, 47 skipped. On the Mortar Team's commit the 15 nearest files passed; the full list is not run yet
 
 ## Domain skills consulted
 
