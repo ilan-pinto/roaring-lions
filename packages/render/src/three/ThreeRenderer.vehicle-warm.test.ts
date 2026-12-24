@@ -270,7 +270,7 @@ describe('GH-3167: the first frame draws every loaded vehicle type', () => {
 });
 
 /**
- * The memory rule on made-up missions. Pictures are plain sizes: nothing here uploads one. The limit is 959 MiB of what the renderer counts, of which
+ * The memory rule on made-up missions. Pictures are plain sizes: nothing here uploads one. The limit is 865 MiB of what the renderer counts, of which
  * the shadow map is 64 (the default 4096 square) and a 2048 x 2048 picture with its mips 21.33.
  */
 describe('GH-3167: the first frame stops before the mission would pass its graphics memory limit', () => {
@@ -283,9 +283,9 @@ describe('GH-3167: the first frame stops before the mission would pass its graph
       if ((o as THREE.Mesh).isMesh) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).map = map;
     });
   };
-  /** Three wave types of 50, 60 and 1 MiB, brought in that order; `ballast` MiB of everything else, held by `where`. */
+  /** Three wave types of 50, 60 and 1 MiB, brought in that order (the player's own is not named, and still comes first); `ballast` MiB of everything else, held by `where`. */
   async function mission(ballast: number, where: 'scene' | 'soldiers' | 'buildings' | 'ruins' | 'own vehicle') {
-    const g = await setUp([SMALL, 'technical', FIELDED, 'gun_truck'], { vehicleOrder: [FIELDED, 'technical', 'gun_truck', SMALL] });
+    const g = await setUp([SMALL, 'technical', FIELDED, 'gun_truck'], { vehicleOrder: ['technical', 'gun_truck', SMALL] });
     const p = g.priv as unknown as Record<string, Map<string, unknown>>;
     const t = (id: string): THREE.Object3D => (g.priv.vehicleMeshTemplates.get(id) as VehicleMeshTemplate).root;
     for (const [id, mib] of [[FIELDED, 1], ['technical', 50], ['gun_truck', 60], [SMALL, 1]] as const) paint(t(id), mib);
@@ -306,17 +306,15 @@ describe('GH-3167: the first frame stops before the mission would pass its graph
   }
 
   it('one with room draws every type', async () => {
-    expect((await mission(750, 'scene')).names).toEqual(['technical', 'gun_truck', SMALL]);
+    expect(await mission(656, 'scene')).toEqual({ names: ['technical', 'gun_truck', SMALL], own: true });
   });
   it.each(['scene', 'soldiers', 'buildings', 'ruins', 'own vehicle'] as const)(
     'one that would pass it draws the types that come first, and leaves the rest as they were: counted in the %s',
     async (where) => {
-      expect((await mission(800, where)).names).toEqual(['technical']);
+      expect(await mission(706, where)).toEqual({ names: ['technical'], own: true });
     }
   );
-  it('one already over it draws no type it is still waiting for; what the player has on the field is there anyway', async () => {
-    const g = await mission(900, 'scene');
-    expect(g.names).toEqual([]);
-    expect(g.own).toBe(true);
+  it('one already over it draws nothing extra, not even what the player has on the field', async () => {
+    expect(await mission(806, 'scene')).toEqual({ names: [], own: false });
   });
 });

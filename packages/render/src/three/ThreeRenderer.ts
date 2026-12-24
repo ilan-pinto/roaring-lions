@@ -1500,8 +1500,8 @@ export class ThreeRenderer implements Renderer {
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
   /** GH-3167: whether the first frame's look at the vehicle templates has run (`warmVehicleTypes`), and its figures, for that frame alone. */
   private vehicleTypesWarmed = false;
-  /** What `vehicleTypesToWarm` decided, for the measuring tools and the tests: nothing in a frame reads it. */
-  private vehicleWarmReport: { heldMiB: number; warmed: string[]; cold: string[] } | null = null;
+  /** What `vehicleTypesToWarm` decided, for the measuring tools: nothing in a frame reads it. */
+  vehicleWarmReport: { heldMiB: number; warmed: string[]; cold: string[] } | null = null;
   private vehicleWarmFigures: { entity: VehicleMeshEntity; gear: RunningGearSpec | null }[] = [];
   /** Drawn frames the figures still have to stand (0: none stand), and whether the render under way has drawn them. */
   private vehicleWarmFrames = 0;
@@ -12545,8 +12545,8 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * The template keys `warmVehicleTypes` draws. A type the viewer has on the field is drawn by this very frame or the first pan, so it is
-   * counted as held and always warmed. The rest follow in the order the mission brings them (`RendererOptions.vehicleOrder`) while the
-   * mission stays under its graphics memory limit (`units/warm-budget.ts`). Called before any vehicle stands in the scene, once.
+   * counted as held and comes first. The rest follow in the order the mission brings them (`RendererOptions.vehicleOrder`) while the
+   * mission stays under its graphics memory limit; one that is over already warms nothing (`units/warm-budget.ts`). Called before any vehicle stands in the scene, once.
    */
   private vehicleTypesToWarm(): string[] {
     const st = this.sim.state;
@@ -12585,9 +12585,9 @@ export class ThreeRenderer implements Renderer {
     // The shadow map is made by the first render, which is still to come.
     const shadow = this.sceneLights.sun.shadow.mapSize;
     const held = (bytes.get(HELD) ?? 0) + shadow.x * shadow.y * 4;
-    const warmed = warmWithin(held, later.map((key) => ({ key, bytes: bytes.get(key) ?? 0 })));
-    this.vehicleWarmReport = { heldMiB: held / 1048576, warmed: [...own, ...warmed], cold: later.slice(warmed.length) };
-    return this.vehicleWarmReport.warmed;
+    const warmed = warmWithin(held, own, later.map((key) => ({ key, bytes: bytes.get(key) ?? 0 })));
+    this.vehicleWarmReport = { heldMiB: held / 1048576, warmed, cold: [...own, ...later].slice(warmed.length) };
+    return warmed;
   }
 
   /** A clone of `template` as `updateVehicleMeshes` first stands one up, its parts recorded and its team's materials on. */
