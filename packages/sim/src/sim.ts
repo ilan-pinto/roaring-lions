@@ -11749,6 +11749,11 @@ export class Sim {
     this.moving[m] = 0;
     this.fieldRef[m] = -1;
     if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    // Whatever order brought him here is over, or `stepSweep` would take him, standing, for an arrived sweeper and walk
+    // him at the enemy, dragging or carrying the man.
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
     if (this.woundState[w] === WOUND_DOWN) {
       if (pull >= 0) {
         this.startDrag(m, w, pull);
@@ -11872,10 +11877,6 @@ export class Sim {
     const x = t % this.width;
     const y = (t - x) / this.width;
     // Where he will drag to. He does not set off until he has knelt (`medicDrag`); `medicTend` has already stopped him.
-    // Whatever order brought him here is over, or `stepSweep` would take him, standing, for an arrived sweeper.
-    this.attackMove[m] = 0;
-    this.sweepOrder[m] = 0;
-    this.engaging[m] = 0;
     this.goalX[m] = fx.add(fx.fromInt(x), HALF);
     this.goalY[m] = fx.add(fx.fromInt(y), HALF);
   }
