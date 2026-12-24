@@ -1313,6 +1313,10 @@ const FACING_OPEN_DEFECT: Readonly<Record<string, string>> = {
   // off the line of fire (the bar is 25; the pilot's rows read 30-34 before their fix). Named, with its reading (re-read
   // on the round-2 bytes, the pocket at 0.06: 27.1 still).
   'demo_squad.glb fire demo_a_head': 'the cheek weld on the grafted stock turns demo_a\'s face 27.1 deg off his line of fire in `fire`',
+  // GH-2817: not a turn the eye sees. `surrenderIn` has to start on `pinned`'s first frame, where the loader's face is
+  // tucked down: 23 mm of lever (under FACE_LEVER_FLOOR_M, so noise) reading -45. It is forward (-3 or less) from 0.8 s,
+  // and the spread (44.2) is that first sample against the rest. His `surrender` row is gated as every other.
+  'rpg_team.glb surrenderIn rpg_load_head': 'the clip starts on the huddle, whose tucked face has no bearing to read: spread 44.2',
 };
 
 /**
@@ -1506,8 +1510,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
-    // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`. Was 296.
-    expect(rows).toHaveLength(302); // B7: 21 GLBs, every one with a face mesh now
+    // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`; + 4, rpg_team's two. Was 296.
+    expect(rows).toHaveLength(306); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -3007,7 +3011,11 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   },
   militia_cell: { standing: ['mil0_root', 'mil1_root'], walking: ['mil0_root', 'mil1_root'] },
   yahalom_squad: { standing: ['yah_a_root', 'yah_b_root'], walking: ['yah_a_root', 'yah_b_root'] },
-  rpg_team: { standing: ['rpg_fire_root', 'rpg_load_root'], walking: ['rpg_fire_root', 'rpg_load_root'] },
+  rpg_team: {
+    standing: ['rpg_fire_root', 'rpg_load_root'],
+    walking: ['rpg_fire_root', 'rpg_load_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   demo_squad: { standing: ['demo_a_root', 'demo_b_root', 'prop'], walking: ['demo_a_root', 'demo_b_root'] },
   manpad_team: { standing: ['mpd_fire_root', 'mpd_spot_root'], walking: ['mpd_fire_root', 'mpd_spotw_root'] },
   at_team: { standing: ['at_fire_root', 'at_spot_root'], walking: ['at_fire_root', 'at_spot_root'] },
