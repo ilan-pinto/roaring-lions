@@ -726,7 +726,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
     off the ground patch on a slope (the guard ended them) and into houses. Capped, they go no farther than a blast alone throws a standing man.
   - **Read** over 552 deaths, walking against standing: 0 men of 1,224 over 45 degrees (2), 167 at the 4 s limit (216), 26 heels over head (18), the
     shaking alike. The median man lies 1.7 m on, the Charge Squad's 2.5 m, the farthest 3.3 m.
-  - **His head may beat a dropped stone** (by 0.125 m, the Officer of Infantry): the ground stops his feet and he turns about them, as a tripped man does.
+  - **His head may beat a dropped stone** (by 0.148 m at 2.7 m/s, the Officer of Infantry, and only after 0.3 s): the ground stops his feet and he turns about them, as a tripped man does.
     A stiff one at that test's 3.6 m/s is 0.50 m ahead (`ThreeRenderer.ragdoll-goes-down.test.ts`, which `file-readers.mjs` does not list: run all of `packages/render`).
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
   clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
