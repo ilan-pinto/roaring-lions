@@ -557,6 +557,7 @@ describe('G6: no arm inside the body', () => {
 });
 
 /** The set, its fittings and its whip, laid on the dead radio man: 192 + 40 + 66 triangles. */
+const WHIP_TRIANGLES = 66;
 const DEAD_SET_TRIANGLES = 298;
 
 describe('G17: the dead radio man still has his set', () => {
@@ -566,6 +567,35 @@ describe('G17: the dead radio man still has his set', () => {
       meshes.filter((m) => m.role === 'charge' || m.role === 'metal').reduce((sum, m) => sum + trisWhere(m, (b) => b === bone).length, 0);
     expect(on('obs_radio_death_root')).toBe(DEAD_SET_TRIANGLES);
     expect(on('obs_spot_death_root')).toBe(0);
+  });
+
+  it.each(DEAD)('%s: the laid whip goes through no man', (clip) => {
+    const glb = readGlb(TEAM);
+    const skin = glb.json.skins![0];
+    const { tracks, end } = readClip(glb, clip);
+    const mats = computeSkinMats(skin, nodeWorlds(glb, tracks, end), readAccessor(glb, skin.inverseBindMatrices!));
+    const posed = (role: string, bone: string): P3[] => {
+      const m = meshesOf(glb).find((x) => x.role === role)!;
+      const attrs = glb.json.meshes![glb.json.nodes!.find((n) => n.name === role)!.mesh!].primitives[0].attributes;
+      const [pos, jt, wt] = [attrs.POSITION, attrs.JOINTS_0, attrs.WEIGHTS_0].map((x) => readAccessor(glb, x));
+      return trisWhere(m, (b) => b === bone).flatMap((t) => [0, 1, 2].map((k) => skinPoint(pos, jt, wt, m.idx[t * 3 + k], mats)));
+    };
+    const apart = (a: P3, b: P3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // the build lays the whip after the set, so it is the last of that joint's charge triangles
+    const whip = posed('charge', 'obs_radio_death_root').slice(-WHIP_TRIANGLES * 3);
+    const tip = whip.reduce((a, p) => (p[1] < a[1] ? p : a));
+    const foot = whip.reduce((a, p) => (apart(p, tip) > apart(a, tip) ? p : a));
+    expect(apart(foot, tip), 'the whip, foot to tip').toBeGreaterThan(1.1);
+    for (const man of ['obs_radio', 'obs_spot']) {
+      const body = posed('uniform', `${man}_death_root`);
+      const tris = Array.from({ length: body.length / 3 }, (_, i): [number, number, number] => [i * 3, i * 3 + 1, i * 3 + 2]);
+      expect(tris.length, `${man}: corpse triangles`).toBeGreaterThan(500);
+      const inside = Array.from({ length: 201 }, (_, i) => i / 200).filter((u) => {
+        const p: P3 = [foot[0] + (tip[0] - foot[0]) * u, foot[1] + (tip[1] - foot[1]) * u, foot[2] + (tip[2] - foot[2]) * u];
+        return Math.abs(windingNumber(p, body, tris)) > 0.5;
+      });
+      expect(inside.length, `${man}: samples of 201 along the whip that lie inside him`).toBe(0);
+    }
   });
 
   it.each(DEAD)('%s: it lies on his back and the whip reaches the ground', (clip) => {
