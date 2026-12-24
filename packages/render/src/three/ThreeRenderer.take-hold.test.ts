@@ -6,6 +6,7 @@
  * after. The change from one to the other is where a jump would hide.
  */
 import { readFileSync } from 'node:fs';
+import { keepOffGround, putBackClean } from './units/squad-rig';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -131,7 +132,21 @@ interface Frame {
   readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number };
   /** Each medic's hips in the world, and against the casualty: along (towards his head), side (his right), how far off
    *  facing him he is drawn (radians), and his clip. */
-  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number; readonly head: readonly [number, number, number]; readonly rifle: readonly [number, number, number] }[];
+  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number; readonly head: readonly [number, number, number]; readonly rifle: readonly [number, number, number]; readonly boots: number }[];
+}
+
+/** The lowest drawn point of a medic's boots and shins, world units: every vertex, skinned as the shader does. */
+function lowest(root: THREE.Object3D, prefix: string): number {
+  let low = Infinity;
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const sk = o as THREE.SkinnedMesh;
+    if (!sk.isSkinnedMesh) return;
+    const bones = sk.geometry.getAttribute('skinIndex');
+    const own = new Set(['foot_L', 'foot_R', 'shin_L', 'shin_R'].map((n) => sk.skeleton.bones.findIndex((b) => b.name === `${prefix}_${n}`)));
+    for (let k = 0; k < bones.count; k++) if (own.has(bones.getX(k))) low = Math.min(low, sk.getVertexPosition(k, v).applyMatrix4(sk.matrixWorld).y);
+  });
+  return low;
 }
 
 interface Scene {
@@ -242,7 +257,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
         // Facing him is facing his long axis from the side he is on.
         const toX = -Math.sign(side) * s;
         const toZ = -Math.sign(side) * c;
-        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3, head: [head.x * 3, head.y * 3, head.z * 3], rifle: [rifle.x * 3, rifle.y * 3, rifle.z * 3] };
+        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3, head: [head.x * 3, head.y * 3, head.z * 3], rifle: [rifle.x * 3, rifle.y * 3, rifle.z * 3], boots: (lowest(t.root, f.prefix) - t.root.position.y) * 3 };
       }),
     });
   };
@@ -300,6 +315,7 @@ function faults(f: readonly Frame[]): string[] {
     if (far(m.head, was.head) > 0.12) out.add('a head jumps');
     if (far(m.rifle, was.rifle) > 0.2) out.add('a rifle jumps');
   });
+  if (f.some((x) => x.t >= 0 && x.medics.some((m) => m.boots < -0.015))) out.add('a boot is under the ground');
   if (taken.some((x) => x.medic.clip === 'drag' && x.medics.some((m) => m.twisted))) out.add('a chest is turned off the man they drag');
   if (reach.some((x) => x.t > 0.41)) out.add('still kneeling when the sim sets off');
   for (let k = 1; k < taken.length; k++) {
@@ -384,6 +400,7 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     };
     const f = play({ medic: [5.5, 5.5], ticks: 130, tweak: seeded }).filter((x) => x.state === MED_TREATING && x.phase === 'none');
     expect(f.length).toBeGreaterThan(90);
+    expect(Math.min(...f.flatMap((x) => x.medics.map((m) => m.boots)))).toBeGreaterThan(-0.015);
     for (const x of f.filter((y) => y.t > f[0].t + 1.25)) {
       expect(Math.sign(x.medics[0].side)).toBe(-Math.sign(x.medics[1].side));
       for (const m of x.medics) {
@@ -420,6 +437,24 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     const f = play({ medic: [5.5, 5.5], ticks: 240 }).filter((x) => x.medic.clip === 'carry');
     expect(f.length).toBeGreaterThan(20);
     expect(f.some((x) => x.medics.some((m) => m.twisted))).toBe(false);
+  });
+
+  it('a medic who would sink is lifted by just that much, and put back to the height his clip gave him', () => {
+    let p: Privates | null = null;
+    play({ medic: [5.5, 5.5], ticks: 130, tweak: (q) => { p = q; } });
+    const e = [...(p as unknown as Privates).meshUnitEntities.values()].find((x) => x.squad?.squad)!;
+    const f = e.squad!.figures[0];
+    const legs = f.legs!.root;
+    const y = legs.position.y;
+    legs.position.y = y - 0.1;
+    keepOffGround(e.root, f);
+    e.root.updateMatrixWorld(true);
+    expect((lowest(e.root, f.prefix) - e.root.position.y) * 3).toBeCloseTo(0, 2);
+    putBackClean(e.squad!);
+    expect(legs.position.y).toBe(y - 0.1);
+    legs.position.y = y + 0.1; // off the ground: left alone
+    keepOffGround(e.root, f);
+    expect(legs.position.y).toBe(y + 0.1);
   });
 
   it('a team treating him from further off keeps its places', () => {

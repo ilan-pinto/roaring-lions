@@ -89,6 +89,8 @@ export interface FigureRig {
   readonly prefix: string;
   readonly recoil: RecoilKind | null;
   readonly spine: THREE.Bone | null;
+  /** His root bone, and his boots and shins. */
+  readonly legs: { readonly root: THREE.Bone; readonly low: readonly THREE.Bone[] } | null;
   /** The suppression lean's other two joints (pass C2/C4). */
   readonly neck: THREE.Bone | null;
   readonly head: THREE.Bone | null;
@@ -127,6 +129,8 @@ export interface FigureRig {
   /** ... and how he stood there, bone by bone: he goes down to the man from that pose (`easeFrom`), not through the
    *  walk, which has his rifle in his hands. */
   ease: PoseEase | null;
+  /** The height his clip gives his root, while he is drawn higher (`keepOffGround`). */
+  rootY: number | null;
   kicks: Kick[];
   /** GH-3158: a tree this figure's clips drive that does not move with him: the casualty a medic team drags. */
   readonly apart: readonly THREE.Object3D[];
@@ -228,6 +232,7 @@ export function buildSquadRig(
       prefix: s.prefix,
       recoil: s.recoil,
       spine,
+      legs: rootBone ? { root: rootBone, low: ['foot_L', 'foot_R', 'shin_L', 'shin_R'].map((n) => findBone(root, `${s.prefix}_${n}`)).filter((b) => b !== null) } : null,
       neck,
       head,
       lean: { spine: 0, neck: 0, head: 0 },
@@ -251,6 +256,7 @@ export function buildSquadRig(
       rise: null,
       start: null,
       ease: null,
+      rootY: null,
       kicks: [],
       apart,
       hideNodes,
@@ -290,6 +296,8 @@ export function keepClean(f: FigureRig): void {
  */
 export function putBackClean(rig: SquadRig): void {
   for (const f of rig.figures) {
+    if (f.rootY !== null && f.legs) f.legs.root.position.y = f.rootY;
+    f.rootY = null;
     if (f.ease) for (const b of f.ease.bones) {
       if (!b.put) continue;
       b.bone.quaternion.copy(b.q);
@@ -334,6 +342,54 @@ export function stepEase(f: FigureRig, dt: number): void {
     b.bone.position.lerpVectors(b.fromP, b.p, w);
     b.put = true;
   }
+}
+
+const undersides = new WeakMap<THREE.BufferGeometry, Map<string, THREE.Vector3[]>>();
+
+/** The outermost points of what each of these bones moves, in the bone's own frame: found once per model. */
+function undersideOf(sk: THREE.SkinnedMesh, bones: readonly THREE.Bone[]): Map<string, THREE.Vector3[]> {
+  let known = undersides.get(sk.geometry);
+  if (!known) undersides.set(sk.geometry, (known = new Map()));
+  for (const b of bones) {
+    if (known.has(b.name)) continue;
+    const index = sk.skeleton.bones.indexOf(b);
+    const skin = sk.geometry.getAttribute('skinIndex');
+    const at = sk.geometry.getAttribute('position');
+    const all: THREE.Vector3[] = [];
+    if (index >= 0) for (let k = 0; k < skin.count; k++) if (skin.getX(k) === index)
+      all.push(new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(sk.bindMatrix).applyMatrix4(sk.skeleton.boneInverses[index]));
+    const out = new Set<THREE.Vector3>();
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+      let best = -Infinity;
+      let far: THREE.Vector3 | null = null;
+      for (const p of all) {
+        const d = p.x * x + p.y * y + p.z * z;
+        if (d > best) { best = d; far = p; }
+      }
+      if (far && (x !== 0 || y !== 0 || z !== 0)) out.add(far);
+    }
+    known.set(b.name, [...out]);
+  }
+  return known;
+}
+
+const _low = new THREE.Vector3();
+
+/** Between two poses the joints turn, and nothing holds the boots up: they went 17 cm into the ground. He is drawn as much
+ *  higher as his lowest boot or shin would sink. After the mixer and `stepEase`; `putBackClean` takes it off. */
+export function keepOffGround(root: THREE.Object3D, f: FigureRig): void {
+  if (!f.legs) return;
+  root.updateMatrixWorld(true);
+  let low = 0;
+  root.traverse((o) => {
+    const sk = o as THREE.SkinnedMesh;
+    if (!sk.isSkinnedMesh || !f.legs) return;
+    const points = undersideOf(sk, f.legs.low);
+    for (const b of f.legs.low) for (const p of points.get(b.name) ?? []) low = Math.min(low, root.worldToLocal(_low.copy(p).applyMatrix4(b.matrixWorld)).y);
+  });
+  if (low >= 0) return;
+  f.rootY = f.legs.root.position.y;
+  f.legs.root.position.y -= low;
 }
 
 /** The players a dying entity must stop, so the team's death clip owns every bone. */

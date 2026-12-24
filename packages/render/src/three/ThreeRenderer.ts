@@ -160,7 +160,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, easeFrom, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
+import { concealFigures, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
@@ -11239,7 +11239,11 @@ export class ThreeRenderer implements Renderer {
     }
     squad.started = true;
     entity.mixer.update(c.dt);
-    for (const f of squad.figures) stepEase(f, c.dt);
+    for (const f of squad.figures) {
+      stepEase(f, c.dt);
+      const between = f.player !== null && f.player.fades.size > 0 && (f.taking || f.tendYaw !== null || f.player.fades.has(RESCUE_CLIPS.medicTreat));
+      if (f.ease || between) keepOffGround(entity.root, f);
+    }
     this.applyFigureAdditives(entity, squad, c.aimYaw, c.nowS, true, i, c.dt);
   }
 
@@ -11682,7 +11686,10 @@ export class ThreeRenderer implements Renderer {
         if (kneelClip.scrub !== null) scrubAction(entity.actions.get(kneelClip.clip), kneelClip.scrub);
         advanceMeshClipFades(entity, dt);
         entity.mixer.update(dt);
-        if (squad) for (const f of squad.figures) stepEase(f, dt);
+        if (squad) for (const f of squad.figures) {
+          stepEase(f, dt);
+          if (f.ease) keepOffGround(entity.root, f);
+        }
         // Two men with a third in their hands turn no chest off him.
         if (squad) this.applyFigureAdditives(entity, squad, aimYaw, nowS, !squad.asOne, i, dt);
       }
