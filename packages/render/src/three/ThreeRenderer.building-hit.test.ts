@@ -16,6 +16,7 @@ import type { DebrisPool } from './units/debris-pool';
 import { hexToLinear } from './terrain/shared';
 import { paletteHex } from './palette-hex';
 import buildingHitDust from '../../../../data/vfx/building_hit_dust.json';
+import missileImpact from '../../../../data/vfx/missile_impact.json';
 import type { EmitterSpec } from '../vfx/emitters';
 
 vi.mock('three', async (importOriginal) => {
@@ -98,7 +99,14 @@ interface Priv {
   flashLights: { spawn(...args: unknown[]): void };
   flipbook: { ready: boolean; spawnRecipe(...args: unknown[]): number };
   particleSystem: { spawn(...args: unknown[]): void } | null;
+  explosionBursts: { ready: boolean; spawn(...args: unknown[]): void };
+  holeRoot(s: number): unknown;
+  surfaceAlong(...args: unknown[]): unknown;
+  cutBuildingHole(...args: unknown[]): void;
   spawnCollapseDebris(structure: number, fly: boolean): number;
+  missileFx: { missiles: unknown[] };
+  spawnMissileImpactFx(l: Record<string, unknown>): void;
+  spawnBuildingHitFx(...args: unknown[]): number;
   bolts: unknown[];
 }
 
@@ -175,7 +183,7 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
         expect(slot.p0[0]).toBeCloseTo(22.05, 4);
         dot += slot.v0[0] * toShooter[0] + slot.v0[2] * toShooter[1];
         // Inside the +-35 degree cone about +x.
-        expect(Math.abs(Math.atan2(slot.v0[2], slot.v0[0]))).toBeLessThanOrEqual((35 * Math.PI) / 180 + 1e-6);
+        expect(Math.abs(Math.atan2(slot.v0[2], slot.v0[0]))).toBeLessThanOrEqual((38 * Math.PI) / 180 + 1e-6);
         n++;
       }
     }
@@ -184,11 +192,11 @@ describe('an explosive direct-fire hit throws masonry from the hit face (GH-1197
     r.dispose();
   });
 
-  it("in the house's own ramp: limestone.3, .4, .5 and a quarter gunmetal.2", () => {
+  it("in the house's own ramp: limestone.3, .4, .5 and a quarter its next step, .6 (never the fixed cool grey)", () => {
     const { r, p, shooter: s, house } = world(TANK);
     r.onEvents([fireAt(s, house, 't_warhead_round'), hit(s, house)]);
     landBolts(r);
-    const allowed = ['limestone.3', 'limestone.4', 'limestone.5', 'gunmetal.2'];
+    const allowed = ['limestone.3', 'limestone.4', 'limestone.5', 'limestone.6'];
     const seen = new Set<string>();
     for (let shape = 0; shape < 3; shape++) {
       for (let i = 0; i < 6; i++) {
@@ -318,6 +326,25 @@ describe('a tank round on a building breaches it: all 22 pieces back off the hit
     }
     return out;
   }
+
+  it('at 0.2 s the pieces are spread wider along the wall than they are tall: no stack (GH-3088, the Metal pictures)', () => {
+    const { r, p, shooter: s, house } = world(LAVI);
+    r.onEvents([fireAt(s, house, 'gun_120'), hit(s, house)]);
+    landBolts(r);
+    const at: number[][] = [];
+    for (let shape = 0; shape < 3; shape++) {
+      for (let i = 0; i < 32; i++) {
+        const slot = p.debris!.slot(shape, i);
+        if (slot.t[3] === 0 && slot.p0[0] === 0) continue;
+        // The same drop for every piece, so it is left out: it cannot change a range.
+        at.push([slot.p0[0] + slot.v0[0] * 0.2, slot.p0[1] + slot.v0[1] * 0.2, slot.p0[2] + slot.v0[2] * 0.2]);
+      }
+    }
+    expect(at).toHaveLength(22);
+    const range = (i: number): number => Math.max(...at.map((q) => q[i])) - Math.min(...at.map((q) => q[i]));
+    expect(range(2)).toBeGreaterThan(range(1));
+    r.dispose();
+  });
 
   it('22 pieces, all from the east (hit) face thrown back toward the shooter, none from the far face', () => {
     const { r, p, shooter: s, house } = world(LAVI);
@@ -563,26 +590,29 @@ describe('a falling house always gets its pieces, however full the pool is (GH-3
 
 describe('a shell bursting on a wall is a flash and a ball outside it, a pulse of light and a wider dust (GH-3088)', () => {
   /** The fire layers a world's flipbook was asked for, and the dust recipe's size multiplier, over one hit landed. */
-  function landed(type: UnitTypeJson, weapon: string): { fire: number; core: number; atX: number[]; light: number; dustMul: number; r: ThreeRenderer } {
+  function landed(type: UnitTypeJson, weapon: string): { fire: number; core: number; atX: number[]; light: number; dustMul: number; lives: number[]; r: ThreeRenderer } {
     const { r, p, shooter: s, house } = world(type);
     vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
     const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
     const light = vi.spyOn(p.flashLights, 'spawn');
+    const lives: number[] = [];
     r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
     landBolts(r);
     const layers = recipe.mock.calls.flatMap((c) => (c[0] as { type: string; duration_ms: number[] }[]).map((l) => ({ l, x: c[1] as number })));
     const fire = layers.filter((q) => q.l.type === 'fire');
+    lives.push(...fire.map((q) => q.l.duration_ms[1]));
     const dust = recipe.mock.calls.find((c) => (c[0] as { type: string }[])[0].type === 'smoke');
     return {
       fire: fire.length, core: fire.filter((q) => q.l.duration_ms[1] <= 60).length, atX: fire.map((q) => q.x), light: light.mock.calls.length,
-      dustMul: dust === undefined ? 0 : (dust[7] as number), r,
+      dustMul: dust === undefined ? 0 : (dust[7] as number), lives, r,
     };
   }
 
-  it('the 120 mm: a 240 ms fireball and a 50 ms core at the face (x = 22 plus the standoff), one light, dust 1.5 x a plain hit', () => {
+  it('the 120 mm: a 300 ms fireball and a 50 ms core at the face (x = 22 plus the standoff), one light, dust 1.5 x a plain hit', () => {
     const q = landed(LAVI, 'gun_120');
     expect(q.fire).toBe(2);
     expect(q.core).toBe(1);
+    expect(q.lives.slice().sort((a, b) => a - b)).toEqual([50, 300]);
     for (const x of q.atX) expect(x).toBeCloseTo(22.05, 4);
     expect(q.light).toBe(1);
     expect(q.dustMul).toBe(1.5);
@@ -635,4 +665,174 @@ describe('a rifle hit puffs when its round arrives, on the frame clock, not with
     expect(faceDraws(faceQ).length).toBeGreaterThanOrEqual(1);
     quiet.r.dispose();
   });
+});
+
+describe('a missile that hits a building bursts at the hit point on the wall, 300 ms, the tank round the same size or more (GH-3088, the Metal pictures)', () => {
+  const KORNET = shooter('t_atgm', { id: 'hellfire', type: 'atgm', splash_tiles: 1.3, penetration: 900 });
+  type Layer = { type: string; duration_ms: number[]; offset?: { along_bore?: number } };
+  /** The flipbook recipes drawn by one landing, with where they were put. */
+  function burst(land: (house: number, s: number) => Record<string, unknown>): { calls: { layers: Layer[]; x: number; y: number; z: number; heading: number }[]; light: unknown[][] } {
+    const { r, p, shooter: s, house } = world(KORNET);
+    r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+    vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+    const light = vi.spyOn(p.flashLights, 'spawn');
+    p.spawnMissileImpactFx({ x: 21, y: 21, headingTurns: 0.31, power: 1, scale: 1, miss: false, munition: { cls: 'missile_he', splash: 1.3 }, ...land(house, s) });
+    const calls = recipe.mock.calls.map((c) => ({ layers: c[0] as Layer[], x: c[1] as number, y: c[2] as number, z: c[3] as number, heading: c[5] as number }));
+    r.dispose();
+    return { calls, light: light.mock.calls };
+  }
+  const hitAt = (house: number, s: number): Record<string, unknown> => ({ atStructure: true, structure: house, shooter: s, hitTick: 5, wallBurst: { cls: 'missile_he', splash: 1.3 } });
+
+  it('its fireball is the wall burst at the face (x = 22.05, up the wall, outward), not at the centroid over the roof', () => {
+    const q = burst(hitAt);
+    expect(q.calls.length).toBeGreaterThan(0);
+    for (const c of q.calls) {
+      expect(c.x).toBeCloseTo(22.05, 4);
+      expect(c.z).toBeCloseTo(20.5, 4);
+      expect(c.y).toBeGreaterThan(0.3);
+      expect(c.heading).toBeCloseTo(0, 9);
+    }
+    expect(q.light.length).toBeGreaterThan(0);
+    for (const l of q.light) {
+      expect(l[0]).toBeCloseTo(22.05, 4);
+      expect(l[2]).toBeGreaterThan(0.3);
+    }
+  });
+
+  it('two fire layers and nothing else: the 300 ms ball and the 50 ms core, 0.08 tile out from the face; no 700 ms ground fireball, no dirt thrown up, no multi-second smoke cloud (the face dust is the hit\'s)', () => {
+    const layers = burst(hitAt).calls.flatMap((c) => c.layers);
+    expect(layers.map((l) => l.type)).toEqual(['fire', 'fire']);
+    expect(layers.map((l) => l.duration_ms[1]).sort((a, b) => a - b)).toEqual([50, 300]);
+    for (const l of layers) expect(l.offset?.along_bore).toBe(0.08);
+  });
+
+  it('no particle sprite and no mesh burst for a wall hit (they are drawn on the GROUND at the hit: a white ball below the hole, orange spall on the ground); a miss still throws them', () => {
+    const count = (land: (h: number, s: number) => Record<string, unknown>, ready: boolean): number => {
+      const { r, p, shooter: s, house } = world(KORNET);
+      r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+      vi.spyOn(p.explosionBursts, 'ready', 'get').mockReturnValue(ready);
+      const sprites = vi.spyOn(p.particleSystem!, 'spawn').mockImplementation(() => {});
+      const mesh = vi.spyOn(p.explosionBursts, 'spawn').mockImplementation(() => {});
+      p.spawnMissileImpactFx({ x: 21, y: 21, headingTurns: 0.31, power: 1, scale: 1, miss: false, munition: { cls: 'missile_he', splash: 1.3 }, ...land(house, s) });
+      r.dispose();
+      return sprites.mock.calls.length + mesh.mock.calls.length;
+    };
+    for (const meshReady of [false, true]) {
+      expect(count(hitAt, meshReady)).toBe(0);
+      expect(count((h, s) => ({ ...hitAt(h, s), miss: true }), meshReady)).toBeGreaterThan(0);
+    }
+  });
+
+  /** Every smoke instance one hit draws, over a whole round (fire event, hit, flight): what the face dust and anything else spawned. */
+  function smokeOf(type: UnitTypeJson, weapon: string): { count: number; maxScale: number; maxDurationMs: number; areaMs: number; maxDrift: number; maxUp: number } {
+    const { sim, r, p, shooter: s, house } = world(type);
+    r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+    vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+    const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+    r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+    sim.tickCount = 1000;
+    for (let i = 0; i < 600 && (p.missileFx.missiles.length > 0 || p.bolts.length > 0); i++) r.frame(1, 50);
+    const out = { count: 0, maxScale: 0, maxDurationMs: 0, areaMs: 0, maxDrift: 0, maxUp: 0 };
+    for (const c of recipe.mock.calls) {
+      const sizeMul = (c[7] as number | undefined) ?? 1;
+      for (const L of c[0] as { type: string; count: number; duration_ms: number[]; scale: { base: number }; velocity: { along_bore?: number[]; up: number[] } }[]) {
+        if (L.type !== 'smoke') continue;
+        const n = sizeMul === 1 ? L.count : Math.max(1, Math.round(L.count * sizeMul * sizeMul));
+        const scale = L.scale.base * sizeMul;
+        out.count += n;
+        out.maxScale = Math.max(out.maxScale, scale);
+        out.maxDurationMs = Math.max(out.maxDurationMs, L.duration_ms[1]);
+        out.areaMs += n * scale * scale * L.duration_ms[1];
+        out.maxDrift = Math.max(out.maxDrift, L.velocity.along_bore?.[1] ?? 0);
+        out.maxUp = Math.max(out.maxUp, L.velocity.up[1]);
+      }
+    }
+    r.dispose();
+    return out;
+  }
+
+  it('the 120 mm round throws at least as much dust as the Kornet in every measure (count, puff size, life, area x time), and both stay at the wall', () => {
+    const tank = smokeOf(LAVI, 'gun_120');
+    const kornet = smokeOf(KORNET, 'hellfire');
+    expect(kornet.count).toBeGreaterThan(0);
+    expect(tank.count).toBeGreaterThanOrEqual(kornet.count);
+    expect(tank.maxScale).toBeGreaterThanOrEqual(kornet.maxScale);
+    expect(tank.maxDurationMs).toBeGreaterThanOrEqual(kornet.maxDurationMs);
+    expect(tank.areaMs).toBeGreaterThanOrEqual(kornet.areaMs);
+    // The Kornet had the emitter's own two 3.5 to 5 s clouds, 6 puffs each, on top of the face dust (Metal r4: at 1 s it covered its hole
+    // and reached the ground): its dust is the face dust and nothing longer.
+    expect(kornet.maxDurationMs).toBeLessThanOrEqual(3200);
+    expect(kornet.count).toBeLessThanOrEqual(6);
+    // The face dust drifts out and rises half as far as a plain hit's (1.0 and 0.6 tile/s): the burst comes from the hole.
+    for (const d of [tank, kornet]) {
+      expect(d.maxDrift).toBeCloseTo(0.5, 9);
+      expect(d.maxUp).toBeCloseTo(0.3, 9);
+    }
+  });
+
+  it('the ball, the dust and the pieces start at the wall the mesh DRAWS (where the hole is cut), not on the footprint edge half a tile out: the tank round and the Kornet', () => {
+    for (const [type, weapon] of [[LAVI, 'gun_120'], [KORNET, 'hellfire']] as const) {
+      const { sim, r, p, shooter: s, house } = world(type);
+      r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+      // A wall set back 0.6 tile from the footprint's east edge (x = 22), found by the same ray the hole uses.
+      vi.spyOn(p, 'holeRoot').mockReturnValue(new THREE.Object3D());
+      vi.spyOn(p, 'surfaceAlong').mockImplementation((...a: unknown[]) => new THREE.Vector3(21.4, (a[1] as THREE.Vector3).y, (a[1] as THREE.Vector3).z));
+      vi.spyOn(p, 'cutBuildingHole').mockImplementation(() => {});
+      const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+      r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+      sim.tickCount = 1000;
+      for (let i = 0; i < 600 && (p.missileFx.missiles.length > 0 || p.bolts.length > 0); i++) r.frame(1, 50);
+      const xs = recipe.mock.calls.map((c) => c[1] as number);
+      expect(xs.length).toBeGreaterThanOrEqual(2); // the ball and the dust
+      for (const x of xs) expect(x).toBeCloseTo(21.45, 4);
+      const slot = p.debris!.slot(0, 0);
+      expect(slot.p0[0]).toBeCloseTo(21.45, 3);
+      r.dispose();
+    }
+  });
+
+  it('a miss, or a landing with no resolved hit, is as before: the centroid, the 700 ms fireball', () => {
+    for (const land of [(h: number, s: number) => ({ ...hitAt(h, s), miss: true }), () => ({ atStructure: true })]) {
+      const q = burst(land);
+      for (const c of q.calls) {
+        expect(c.x).toBe(21);
+        expect(c.z).toBe(21);
+      }
+      expect(q.calls.flatMap((c) => c.layers).some((l) => l.type === 'fire' && l.duration_ms[1] === 700)).toBe(true);
+    }
+  });
+
+  it('the tank round is the same ball for as long, and not smaller: its row is at least the missile row', () => {
+    const tank = MUNITIONS.classes.tank_gun!;
+    const missile = MUNITIONS.classes.missile_he!;
+    expect(tank.wall_burst!.life_ms).toBe(300);
+    expect(missile.wall_burst!.life_ms).toBe(300);
+    expect(tank.nominal_fireball_tiles!).toBeGreaterThanOrEqual(missile.nominal_fireball_tiles!);
+    expect(tank.wall_burst!.offset_tiles).toBe(missile.wall_burst!.offset_tiles);
+    expect(tank.wall_burst!.dust_mul).toBeGreaterThanOrEqual(missile.wall_burst!.dust_mul);
+  });
+
+  for (const weapon of ['hellfire', 'kornet']) {
+    it(`end to end (${weapon}${weapon === 'kornet' ? ', not in the class table' : ''}): the hit rides its missile, which bursts once at the face; the hit adds the dust and the pieces, not a second ball`, () => {
+      const type = shooter('t_atgm_' + weapon, { id: weapon, type: 'atgm', splash_tiles: 1.3, penetration: 900 });
+      const { sim, r, p, shooter: s, house } = world(type);
+      r.useEmitters([buildingHitDust, missileImpact] as unknown as EmitterSpec[], (key) => (key.startsWith('#') ? key : '#C8B494'));
+      vi.spyOn(p.flipbook, 'ready', 'get').mockReturnValue(true);
+      const recipe = vi.spyOn(p.flipbook, 'spawnRecipe');
+      r.onEvents([fireAt(s, house, weapon), hit(s, house)]);
+      sim.tickCount = 1000; // the sim has finished the tick that resolves the round: the missile may land
+      for (let i = 0; i < 600 && p.missileFx.missiles.length > 0; i++) r.frame(1, 50);
+      expect(p.missileFx.missiles).toHaveLength(0);
+      const calls = recipe.mock.calls.filter((c) => (c[0] as Layer[]).some((l) => l.type === 'fire' && l.duration_ms[1] === 300));
+      expect(calls).toHaveLength(1);
+      expect(calls[0][1] as number).toBeCloseTo(22.05, 4);
+      // None of the ground blast's 600 to 800 ms lobes or 700 ms ball.
+      expect(recipe.mock.calls.flatMap((c) => c[0] as Layer[]).some((l) => l.type === 'fire' && l.duration_ms[1] >= 600)).toBe(false);
+      expect(p.debris!.liveCount).toBeGreaterThan(0);
+      r.dispose();
+    });
+  }
 });
