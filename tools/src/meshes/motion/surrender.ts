@@ -524,8 +524,15 @@ export function dropSurrender(doc: Document): void {
 export function applySurrender(doc: Document, id: string): string[] {
   dropSurrender(doc);
   splitWelded(doc, id);
-  if (OPEN_ARM_TEAMS[id]) splitOpenArms(doc, id, figurePrefixes(new Rig(doc)));
   const root = doc.getRoot();
+  // The walkers are scaled away in the huddle: they are no part of this.
+  const kneeling = (r: Rig): string[] => {
+    const clip = root.listAnimations().find((a) => a.getName() === 'pinned');
+    if (!clip) throw new Error(`${id}: no pinned clip to surrender from`);
+    const at = r.sample(tracksOf(clip), 0);
+    return figurePrefixes(r).filter((p) => r.worldOf(r.node(`${p}_root`), at).s > 0.5);
+  };
+  if (OPEN_ARM_TEAMS[id]) splitOpenArms(doc, id, kneeling(new Rig(doc)));
   const rig = new Rig(doc);
   const timing = TIMING[id];
   if (!timing) throw new Error(`${id}: no surrender timing`);
@@ -534,9 +541,7 @@ export function applySurrender(doc: Document, id: string): string[] {
   const tracks = tracksOf(huddleClip);
   const huddle = rig.sample(tracks, 0);
   const verts = restVertices(rig);
-  // The walkers are scaled away in the huddle: they are no part of this.
-  const men = figurePrefixes(rig)
-    .filter((p) => rig.worldOf(rig.node(`${p}_root`), huddle).s > 0.5)
+  const men = kneeling(rig)
     .map((p) => manOf(rig, verts, p, MOTION_TEAMS[id]?.sling ?? false));
   const armed = men.flatMap((m, i) => (m.weapon ? [i] : []));
   // What a man wears at his eyes and lets drop: the bone, and the rest point on his chest it comes to hang at.

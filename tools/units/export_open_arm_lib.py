@@ -45,7 +45,8 @@ def hand_part(side, figure):
     if side == "L":
         u = 1.0 - u
     skin = A.SKINS[figure]
-    (x, y, w, ht), (aw, ah) = skin["glove"], skin["atlas"]
+    glove = skin["glove"][side] if isinstance(skin["glove"], dict) else skin["glove"]
+    (x, y, w, ht), (aw, ah) = glove, skin["atlas"]
     uv = np.stack(((x + 0.5 + u * (w - 1)) / aw, (y + 0.5 + (V[:, 1] - lo[1]) / (hi[1] - lo[1]) * (ht - 1)) / ah), axis=1)
     return dict(h, verts=V * A.scale_of(figure) + (0.0, A.forearm_m(figure), 0.0), uvs=uv)
 

@@ -59,7 +59,14 @@ SHAPES = {
     },
 }
 
-#: Rectangles (x, y, width, height) of each figure's own atlas.
+#: The other Sarim teams (the lead's approval of the Rifles' arms, GH-2817) share the Rifles' geometry exactly: their
+#: figures stand 1.68 to 1.76 m against 1.70, and their sleeves measure the same. Only the cloth differs (`SKINS`).
+SHARED_SHAPE_TEAMS = ("manpad_team", "militia_cell", "mortar_crew", "recoilless_team", "rpg_team")
+for _team in SHARED_SHAPE_TEAMS:
+    SHAPES[_team] = SHAPES["sarim_rifles"]
+
+#: Rectangles (x, y, width, height) of each figure's own atlas. `glove` is one rectangle for both hands, or a dict
+#: by ANATOMICAL side ("R", "L") for a man whose two hands differ.
 SKINS = {
     "sarim_rifles": {
         "atlas": (2048, 1024),
@@ -75,12 +82,36 @@ SKINS = {
     },
 }
 
+def _cloth(atlas, base, ustain, fstain, crease, shadow, cuff, glove, liner):
+    """A `SKINS` row from one team's own bake: rectangles picked wholly inside that team's sleeve and trouser islands,
+    each near its man's own sleeve median (the shadows and the cuff 6 to 18 % darker), the liner inside his vest."""
+    stains = SKINS["sarim_rifles"]
+    return {"atlas": atlas, "upperarm": {"base": base, "stain": ustain, "stain_at": stains["upperarm"]["stain_at"]},
+            "forearm": {"base": base, "stain": fstain, "stain_at": stains["forearm"]["stain_at"]},
+            "crease": crease, "shadow": shadow, "cuff": cuff, "glove": glove, "liner": liner}
+
+
+# The militia and the MANPAD men are the Rifles' own body and atlas layout: only the vest differs.
+SKINS["militia_cell"] = dict(SKINS["sarim_rifles"])                                    # its dust-brown vest, same place
+SKINS["manpad_team"] = dict(SKINS["sarim_rifles"], liner=(219, 251, 16, 16))           # its tan vest
+SKINS["recoilless_team"] = _cloth((2048, 1024), (311, 275, 37, 36), (356, 373, 24, 48), (481, 308, 20, 39), (358, 894, 42, 30),
+                                  (201, 685, 26, 37), (528, 897, 16, 28), (424, 393, 19, 28), (860, 545, 16, 16))
+SKINS["mortar_crew"] = _cloth((2048, 1024), (560, 340, 37, 36), (233, 584, 24, 48), (858, 92, 20, 39), (175, 242, 42, 30),
+                              (124, 659, 26, 37), (758, 544, 16, 28), (581, 296, 16, 22), (353, 797, 16, 16))
+# The RPG men wear one glove, on the right hand; the left is bare skin.
+SKINS["rpg_team"] = _cloth((3072, 1024), (226, 193, 37, 36), (306, 18, 24, 48), (405, 122, 20, 39), (799, 371, 42, 30),
+                           (330, 18, 26, 37), (940, 420, 16, 28), {"R": (989, 31, 12, 14), "L": (71, 763, 19, 28)}, (315, 534, 16, 16))
+
 LINERS = {
     "sarim_rifles": {
         "R": dict(front=0.100, back=0.100, up=0.122, down=0.150, z=-0.040),
         "L": dict(front=0.100, back=0.100, up=0.122, down=0.150, z=-0.040),
     },
 }
+
+
+for _team in SHARED_SHAPE_TEAMS:
+    LINERS[_team] = LINERS["sarim_rifles"]
 
 
 def scale_of(figure):

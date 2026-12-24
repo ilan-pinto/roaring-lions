@@ -20,9 +20,10 @@ import { add, cross, dot, len, norm, qbasis, qconj, qmul, qnorm, qrot, scale, su
 import { Rig, tracksOf, type Pose, type RestVertex } from './rig';
 
 const LIB = path.join(fileURLToPath(new URL('../../../..', import.meta.url)), 'art', 'parts', 'hands', 'open_arm_lib.glb');
-/** The figure's flat shoulder ball: spine-bound, no texture area, this close to the shoulder, this many a side. */
-const BALL_M = 0.08;
-const BALL_TRIANGLES = 72;
+/** The figure's flat shoulder ball: a closed shell of the spine's own with no texture area, centred on the shoulder
+ *  pivot (to the pose the rig was cut in: up to 31 mm off). 72 triangles on some bodies, 42 on others. */
+const BALL_CENTRE_M = 0.05;
+const BALL_MIN_TRIANGLES = 40;
 
 /** One man's own surrender, clip data only. */
 export interface ManArms {
@@ -49,13 +50,13 @@ const FOREARM_FORWARD_DEG = 4;
 const deg = (d: number): number => (d * Math.PI) / 180;
 
 /** The libraries' parts are read once, synchronously: the motion step is synchronous. */
-let library: { parts: Map<string, PartMesh>; upperM: number; forearmM: number } | null = null;
+let library: { parts: Map<string, PartMesh>; figures: Record<string, { upper_m: number }> } | null = null;
 export async function loadOpenArms(): Promise<void> {
   if (library) return;
   const { readParts } = await import('../hands-geometry');
   const { parts, sceneExtras } = await readParts(LIB);
-  const lib = JSON.parse(sceneExtras.rl_open_arm_lib as string) as { figures: Record<string, { upper_m: number; forearm_m: number }> };
-  library = { parts, upperM: lib.figures.sarim_rifles.upper_m, forearmM: lib.figures.sarim_rifles.forearm_m };
+  const lib = JSON.parse(sceneExtras.rl_open_arm_lib as string) as { figures: Record<string, { upper_m: number }> };
+  library = { parts, figures: lib.figures };
 }
 await loadOpenArms();
 
@@ -69,6 +70,40 @@ function mesh(id: string, kind: string, side: 'L' | 'R'): PartMesh {
   const m = library!.parts.get(`inf_${kind}_${id}_${libSide(side)}`);
   if (!m) throw new Error(`${id}: the open-arm library has no inf_${kind}_${id}_${libSide(side)}`);
   return m;
+}
+
+/** The vertices of the flat shell centred on each shoulder pivot: corners of one place are one vertex. */
+function shoulderBalls(U: PrimData, spineJoint: number, shoulders: readonly V3[]): number[][] {
+  const flat: number[][] = [];
+  for (let f = 0; f < U.idx.length / 3; f++) {
+    const t = [U.idx[f * 3], U.idx[f * 3 + 1], U.idx[f * 3 + 2]];
+    if (t.some((i) => dominant(U, i) !== spineJoint)) continue;
+    const [a, b, c] = t;
+    const area = Math.abs((U.uv[b * 2] - U.uv[a * 2]) * (U.uv[c * 2 + 1] - U.uv[a * 2 + 1]) - (U.uv[c * 2] - U.uv[a * 2]) * (U.uv[b * 2 + 1] - U.uv[a * 2 + 1])) / 2;
+    if (area <= 1e-7) flat.push(t);
+  }
+  const place = (i: number): string => vert(U, i).map((x) => Math.round(x * 1e5)).join();
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    const up = parent.get(k) ?? k;
+    if (up === k) return k;
+    const top = find(up);
+    parent.set(k, top);
+    return top;
+  };
+  for (const [a, b, c] of flat) for (const i of [b, c]) parent.set(find(place(i)), find(place(a)));
+  const shells = new Map<string, number[][]>();
+  for (const t of flat) shells.set(find(place(t[0])), [...(shells.get(find(place(t[0]))) ?? []), t]);
+  return shoulders.map((s) =>
+    [...shells.values()]
+      .filter((shell) => {
+        if (shell.length < BALL_MIN_TRIANGLES) return false;
+        const pts = shell.flat().map((i) => vert(U, i));
+        const mid = [0, 1, 2].map((k) => (Math.min(...pts.map((p) => p[k])) + Math.max(...pts.map((p) => p[k]))) / 2) as unknown as V3;
+        return len(sub(mid, s)) <= BALL_CENTRE_M;
+      })
+      .flat(2),
+  );
 }
 
 /** Put the arms on the figures, once: a file that has them is left alone. */
@@ -101,22 +136,11 @@ export function splitOpenArms(doc: Document, id: string, figures: readonly strin
       for (const i of part.idx) A.idx.push(base + i);
     };
     const shoulders = (['L', 'R'] as const).map((s) => rig.restWorld.get(rig.node(`${p}_upperarm_${s}`))!.t);
-    // the balls, before anything is added: whole triangles of the spine's own, with no area in the atlas
+    // the balls, before anything is added
     const spineJoint = rig.skin.listJoints().indexOf(spine);
-    const balls: number[][] = [[], []];
-    for (let f = 0; f < U.idx.length / 3; f++) {
-      const t = [U.idx[f * 3], U.idx[f * 3 + 1], U.idx[f * 3 + 2]];
-      if (t.some((i) => dominant(U, i) !== spineJoint)) continue;
-      const [a, b, c] = t;
-      const area = Math.abs((U.uv[b * 2] - U.uv[a * 2]) * (U.uv[c * 2 + 1] - U.uv[a * 2 + 1]) - (U.uv[c * 2] - U.uv[a * 2]) * (U.uv[b * 2 + 1] - U.uv[a * 2 + 1])) / 2;
-      if (area > 1e-7) continue;
-      const mid = scale(add(add(vert(U, a), vert(U, b)), vert(U, c)), 1 / 3);
-      shoulders.forEach((s, k) => {
-        if (len(sub(mid, s)) <= BALL_M) balls[k].push(...t);
-      });
-    }
+    const balls = shoulderBalls(U, spineJoint, shoulders);
     for (const [k, b] of balls.entries()) {
-      if (b.length !== BALL_TRIANGLES * 3) throw new Error(`${id} ${p}: ${b.length / 3} shoulder-ball triangles at shoulder ${k}, expected ${BALL_TRIANGLES}`);
+      if (b.length === 0) throw new Error(`${id} ${p}: no shoulder ball at shoulder ${k}`);
     }
     for (const [k, s] of (['L', 'R'] as const).entries()) {
       const ball = bone(`shball_${s}`, spineRest.t, spineRest.r);
@@ -126,7 +150,7 @@ export function splitOpenArms(doc: Document, id: string, figures: readonly strin
     for (const [k, s] of (['L', 'R'] as const).entries()) {
       const up = bone(`openup_${s}`, shoulders[k]);
       place(mesh(id, 'upperarm', s), shoulders[k], up);
-      const elbow = add(shoulders[k], [0, library!.upperM, 0]);
+      const elbow = add(shoulders[k], [0, library!.figures[id].upper_m, 0]);
       const fore = bone(`openfore_${s}`, elbow);
       place(mesh(id, 'forearm', s), elbow, fore);
       place(mesh(id, 'hand', s), elbow, fore);
@@ -222,7 +246,7 @@ export interface OpenArms {
 
 export function openArms(rig: Rig, id: string, men: readonly ManInput[], verts: readonly RestVertex[], up: Pose): OpenArms {
   const table = OPEN_ARM_TEAMS[id];
-  const Lu = library!.upperM;
+  const Lu = library!.figures[id].upper_m;
   const carry = (pose: Pose, joint: Node, p: V3): V3 => {
     const w = rig.worldOf(joint, pose);
     return add(w.t, qrot(qmul(w.r, qconj(rig.restWorld.get(joint)!.r)), sub(p, rig.restWorld.get(joint)!.t)));
