@@ -473,7 +473,8 @@ describe('III: the massif', () => {
   });
   it('the column stages in the second leg behind the rib: nothing on the plateau sees it, and with the rock levelled everything does', () => {
     const stage: Pt = [28, 19];
-    const posts = ['tm_pocket_west', 'tm_pocket_east', 'tm_spotter_west', 'tm_picket_wide', 'tm_bay_lip'].map((t) => post(MID, t));
+    // GH-1387: `tm_picket_wide` and `tm_bay_lip` are not in the purse trial's garrison (their weight went into the counterattack).
+    const posts = ['tm_pocket_west', 'tm_pocket_east', 'tm_spotter_west'].map((t) => post(MID, t));
     for (const p of posts) expect(sees(m, 16, p, stage), `${p}`).toBe(false);
     const open = { ...levelled(m, [0, 0, 47, 47], 2), rows: m.rows.map((r) => r.replace(/\^/g, '.')) } as MapJson;
     expect(posts.some((p) => sees(open, 16, p, stage))).toBe(true);

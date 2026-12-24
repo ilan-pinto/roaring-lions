@@ -78,7 +78,9 @@ export function coinPrice(credits: number): number {
 // Was 11168: GH-2206 (2026-12-14, a fleeing civilian never takes a medic team's stretcher seat): +6 (Jurf Nadi II 174 -> 180 on seed 424242), 11174 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
 // Was 11174: GH-1360 S5b (2026-12-15, VEHICLE_TO_INFANTRY_GAP 1 -> 2): -3, 11171 over 48 missions, the printed ladder of a full playtest on the branch (13 missions' credits moved, net -3); reasons beside `LADDER_CREDITS`. `tools/src/credit_bounds.test.ts` ties this constant to the playtest's `LADDER_CREDITS`.
 // Was 11171: GH-2829 (2026-12-21, GH-7 S6: Beit Sahwan IV places three explosive devices on its east haul road): +56 (Beit Sahwan IV 174 -> 230), 11227 over 48 missions, the printed ladder of a full playtest on the branch; reasons beside `LADDER_CREDITS`.
-export const CAMPAIGN_CREDITS = 11227;
+// Was 11227: GH-1387 (Tel Marum III's purse trial: loan 12 -> 7, the winning plan buys the rest and no longer cuts the relay), merged over
+// GH-2829: 10914 over 48 missions, dev's 11227 less the trial's 313 (`pnpm playtest` holds `LADDER_CREDITS` to its printed seed-424242 ladder).
+export const CAMPAIGN_CREDITS = 10914;
 /** The same ladder's mission count, for a mean pay a fresh account can quote
  *  before it has been paid for anything. */
 // Was 26: GH-912 (2026-10-31), the ladder is over 29 missions now (`pnpm playtest` prints "credit ladder: 7007 over 29
