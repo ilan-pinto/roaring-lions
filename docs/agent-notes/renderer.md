@@ -1044,7 +1044,7 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   compiled 0 programs (before: `render#7 +2` debris, `render#151 +2` rings); the blast pools' warm is 4 programs (p60-p63 in the
   trace) and 1.6 ms of main thread at the first frame.
 
-## The minimap photograph draws no effect (GH-3136)
+## The minimap photograph draws no effect, and waits for the ruin (GH-3136)
 
 The minimap's ground is a top-down photograph of the scene (`photographGround`, and `photographGroundNode` on a node boot), kept
 until something retakes it. A house that falls retakes it a few ticks later, with the blast still in the scene, so the flash and
@@ -1057,11 +1057,46 @@ the dust stayed on the minimap (20 s and more, seen on Metal). `hideForGroundPho
 - sets every blast and muzzle light's INTENSITY to 0 and puts it back. Never `visible`: the light count is part of every lit
   program's key, and a light switched off relinks them all (what GH-3100 took out of this photograph).
 
-Kept on purpose: both decal pools (craters, scorch, rubble, tracks), wrecks, the tunnel trail and props, the supply route and the
-garrison banners (standing state, as before). The smoke screen is out: the minimap never drew smoke of its own, and a photograph
-taken inside a screen froze it there. A new effect added to the scene goes on the list: `ThreeRenderer.photo-effects.test.ts`
-fails on any top-level object the photograph draws that it cannot name. Its limit: a unit-test scene (no units, buildings,
-backdrop or grass field), so an effect parented under one of those is not seen by it.
+The same list hides two things that are not effects and last no longer: the supply route (drawn only while the player looks at
+logistics; the minimap draws routes itself) and a body fading out as it is evacuated.
+
+Kept on purpose: both decal pools (craters, scorch, rubble, tracks), wrecks, the tunnel trail and props, and the garrison
+banners. The smoke screen is out: the minimap never drew smoke of its own, and a photograph taken inside a screen froze it there.
+A new effect added to the scene goes on the list: `ThreeRenderer.photo-effects.test.ts` fails on any top-level object the
+photograph draws that it cannot name.
+
+**The photograph waits for the ruin.** A house does not turn into its ruin at once: its standing model stays under the collapse
+cloud for 420 ms, then the ruin grows in over 350 ms (longer when the ruin's file or textures are still coming, GH-2190). The
+one retake came before that (the minimap asks every 5 ticks), so the minimap kept a house that was gone. `ruinWaits()` (a dead
+building still draws its standing model, or a ruin is still growing) now counts as busy in `heldGroundPhoto`, like a waiting
+chunk, and a photograph taken while it is true (`GROUND_PHOTO_HOLD_TICKS`' limit, or a retake asked for at once) is held again
+from that tick (`notePhotographTaken`). At game speed that is still ONE photograph a fall, about 19 ticks after it, not 4.
+The limit photographs a waited ruin ONCE (`ruinPhotoForced`): a ruin whose textures never decode would otherwise cost a
+photograph every 20 ticks for the rest of the mission. The next fall clears the mark and counts its own limit from its own
+tick, so it is still photographed. While chunks wait too, the limit is every 20 ticks, as GH-3100 left it.
+
+**What this moves for GH-3146.** A fall off screen used to be photographed standing (already on the graphics card). Now the
+photograph, about tick 19, is the first thing to draw that ruin, so the ruin's texture upload lands in the photograph's frame for
+every off-screen fall, where before it waited for the camera. Read on Metal with the camera looking away before this ships.
+
+**With GH-3146's tiled upload under it (2f73b9c15), that upload is no longer in the photograph's frame** for the five ruins
+that have a picture of their own: the picture goes up in 17 steps, a frame apart, while the dead building still shows its
+standing model, and `ruinWaits()` is true all that time, so the photograph waits through the tiles as it waits through the
+cloud (`ThreeRenderer.tiled-upload.test.ts`, "the minimap photograph waits through the tiles"). The other eleven ruins draw
+with textures already on the graphics card. The Metal reading with the camera looking away is still owed. One gap, older than
+both: a building whose ruin FILE loads for longer than its cloud loses its standing model before any ruin exists, and a
+photograph taken in that gap shows bare ground until the next retake.
+
+Known limits, none of them new:
+- **A node boot (`&gpu=`, sandbox only) still photographs a blast light.** three's node lights copy `color x intensity` once a
+  frame id, and the photograph is drawn in a frame whose lights were already read, so the intensity write does not reach it.
+  The effect OBJECTS are hidden there as on legacy. To close before the node path ships missions (GH-943).
+- **A node boot marks its photograph before the buildings are updated** (`requestNodePhoto` calls `notePhotographTaken` first),
+  so a photograph asked for between a fall's event and the next frame can keep the standing house. Same deadline.
+- A man in the middle of falling, a ragdoll in flight and a vehicle in its death fade are drawn (1 to 4 px on the minimap).
+- A garrison banner photographed stays after the garrison leaves, until the next retake.
+- The spec's scene has no units, bodies, wrecks, swarms, rain, backdrop or grass field, and it passes any light: an effect
+  parented under one of those, or a new effect light outside `FlashLightManager`, is not seen by it.
 
 **Seen on Metal** (`tools/src/perf/minimap-photo-captures.ts`, long_crest, one house felled, 1280x720 DPR 1, headless, 24 Dec
 2026; pixels of the minimap that differ from the picture before the fall by more than 24 of 765):
@@ -1069,10 +1104,12 @@ backdrop or grass field), so an effect parented under one of those is not seen b
 | build | photograph retaken | 3 s after | 20 s after | what the minimap shows |
 |---|---|---|---|---|
 | before (6a5277665) | 3 ticks after the fall | 225 | 225 | the dust and the flash over the house, for good |
-| this change alone | 6 ticks after | 2 | 2 | no effect; the house still drawn STANDING |
-| with the wait for the ruin | 25 ticks after | 48 | 48 | the ruin |
+| the first part alone (3c6909f0a) | 6 ticks after | 2 | 2 | no effect; the house still drawn STANDING |
+| both parts (8511d009b, without GH-3146) | 25 ticks after | 48 | 48 | the ruin |
 
-**This change alone leaves the fallen house standing on the minimap.** The retake comes while the standing model is still
-under the collapse cloud, as it always did; the cloud used to cover it. The wait for the ruin is the second part of GH-3136
-and lands after GH-3146, because it makes the photograph the first thing to draw an off-screen ruin.
+**The first part alone leaves the fallen house standing on the minimap**: the retake comes while the standing model is still
+under the collapse cloud, as it always did; the cloud used to cover it. The wait for the ruin is this second part. It lands
+after GH-3146, because it makes the photograph the first thing to draw an off-screen ruin, and it wants a Metal reading of a
+fall the camera is not looking at before it ships. **GH-3100's frame numbers describe 6a5277665 only**: they were read before
+either part of this, and before GH-3146, so none of them describes this tree.
 
