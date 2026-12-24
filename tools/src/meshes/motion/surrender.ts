@@ -19,16 +19,19 @@
  * (`--step=surrender` runs it alone on a file already through the pass).
  */
 import type { Accessor, Animation, Document, Node } from '@gltf-transform/core';
-import { add, apply, cross, deg, dot, invert, len, norm, qaxis, qbasis, qconj, qmul, qnorm, qrot, qslerp, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
+import { add, apply, compose, cross, deg, dot, invert, len, norm, qaxis, qbasis, qconj, qmul, qnorm, qrot, qslerp, scale, smoothstep, sub, type Q, type V3, type Xf } from './math';
 import { rotateWorld, twoBoneIK, handPoint } from './hold';
 import { KNEEL_GROUND_CLEAR, lowestY, type Pt } from './kneel';
 import { carry, restVertices, Rig, tracksOf, type Pose, type RestVertex } from './rig';
 import { figurePrefixes } from './pinned';
+import { addBone, rebind, writeTrack } from './edit';
 import { MOTION_TEAMS } from './teams';
 
 export const SURRENDER_VERSION = 1;
 /** The teams that have been looked at: each is its own look (GH-2817). */
-export const SURRENDER_TEAMS: ReadonlySet<string> = new Set(['sarim_rifles', 'rpg_team', 'militia_cell', 'mortar_crew']);
+export const SURRENDER_TEAMS: ReadonlySet<string> = new Set([
+  'sarim_rifles', 'rpg_team', 'militia_cell', 'manpad_team', 'mortar_crew', 'recoilless_team',
+]);
 export const SURRENDER_CLIPS = ['surrenderIn', 'surrender'] as const;
 
 export const SURRENDER_IN_S = 1.6;
@@ -45,6 +48,21 @@ interface Timing {
   readonly off: number;
   /** The arms and the spine are at the surrender pose from here; the rest of the clip settles. */
   readonly up: number;
+  /** Where the weapon comes to rest, when not the rifle's place: metres ahead of the planted foot, degrees its
+   *  muzzle is turned toward his left, metres to his right. */
+  readonly rest?: { readonly ahead: number; readonly yaw: number; readonly right: number; readonly pitch?: number };
+  /** The weapon's CENTRE goes in a straight line from the hold to the rest, not its bone: a long tube turned about
+   *  its bone's origin would swing its middle round a longer way. */
+  readonly aboutCentre?: true;
+  /** The head's forward pitch while laying, degrees; `LAY_HEAD_DEG` when absent. */
+  readonly layHead?: number;
+  /** When a man with nothing to lay starts his arms, s; `FREE_ARMS_FROM_S` when absent. */
+  readonly freeArms?: number;
+  /** ...and has them up by, s; `up` when absent. */
+  readonly freeUp?: number;
+  /** The way his arms go up: through a pose with the upper arm `drop` below level and the forearm tipped `inDeg`
+   *  in. A stand team has one by itself. */
+  readonly flare?: { readonly drop: number; readonly inDeg: number; readonly fwd?: number };
   /** The share of the descent spent speeding up (and again slowing down): a flatter peak than a smooth step's.
    *  Absent: a smooth step. */
   readonly ramp?: number;
@@ -54,6 +72,13 @@ const TIMING: Readonly<Record<string, Timing>> = {
   // The RPG leaves the gunner's shoulder 0.9 m up: at 1.0 m/s it needs longer, and no surge in the middle.
   rpg_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12 },
   militia_cell: { go: 0.05, down: 1.0, off: 1.05, up: 1.52 },
+  // The thick tube rests further out and to his right than a rifle, clear of him; the spotter, just behind, takes
+  // his arms down by his sides before they go up, or they sweep through the gunner's hips.
+  manpad_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12, aboutCentre: true,
+    rest: { ahead: 0.45, yaw: 25, right: 0.12 }, flare: { drop: 80, inDeg: -10, fwd: 170 } },
+  recoilless_team: { go: 0, down: 1.17, off: 1.2, up: 1.58, ramp: 0.12, rest: { ahead: 0.36, yaw: 25, right: 0.04, pitch: 36 }, aboutCentre: true,
+    // the loader waits for the gun to be down before his arms go out, or a hand meets the gunner
+    freeArms: 0.9 },
   // A stand team carries nothing to lay: only `up` is read.
   mortar_crew: { go: 0, down: 1.0, off: 1.0, up: 1.3 },
 };
@@ -71,6 +96,10 @@ const OWN: readonly { readonly phase: number; readonly head: number; readonly fo
   { phase: 1 / 3, head: 2, fore: -2 },
   { phase: 2 / 3, head: -1.5, fore: 2 },
 ];
+/** The spotter's optic is off his face and on his chest between these, s; it hangs this far below his neck joint. */
+const OPTIC_DROP_FROM_S = 0.15;
+const OPTIC_DROP_TO_S = 0.8;
+const OPTIC_BELOW_NECK_M = 0.32;
 /** 0 to 1 over `u`: speed up over `r` of it, hold, slow down over `r`. */
 const trapezoid = (u: number, r: number): number => {
   const c = Math.min(1, Math.max(0, u));
@@ -115,6 +144,56 @@ export const HAND_FROM_ELBOW_M = 0.3;
 const HAND_LENGTH_M = 0.16;
 /** A forearm part that ends nearer the elbow than this has its hand in its last `HAND_LENGTH_M`. */
 const SHORT_ARM_M = 0.4;
+
+/** A part an importer welded to a bone it must leave: it gets its own bone, a child of that one, so every other
+ *  clip plays as before, and the two surrender clips can move it. `_weapon` is laid down by his hands; the spotter's
+ *  optic has no hand on it: it drops from his face to hang on his chest. */
+const SPLITS: Readonly<Record<string, readonly Split[]>> = {
+  manpad_team: [{ bone: 'mpd_spot_optic', from: 'mpd_spot_head', role: 'metal' }],
+  // The gun hangs from the SPINE and is keyed to ride the forearm: hung from the forearm itself it would wobble off a
+  // straight path between keys, a metre-long lever on a turning joint.
+  recoilless_team: [{ bone: 'rcl_fire_weapon', from: 'rcl_fire_forearm_R', role: 'weapon', under: 'rcl_fire_spine' }],
+};
+interface Split {
+  readonly bone: string;
+  readonly from: string;
+  readonly role: string;
+  /** The bone's parent when not `from`: it is then keyed in every clip to go where `from` goes. */
+  readonly under?: string;
+}
+
+/** Key `bone` (a child of another joint) in every clip so it moves as if it were `from`'s child. */
+function follow(doc: Document, rig: Rig, bone: Node, from: Node): void {
+  const held = compose(invert(rig.restWorld.get(from)!), rig.restWorld.get(bone)!);
+  for (const anim of doc.getRoot().listAnimations()) {
+    if ((SURRENDER_CLIPS as readonly string[]).includes(anim.getName())) continue;
+    const tracks = tracksOf(anim);
+    const times = [...new Set([...tracks.values()].flatMap((t) => Array.from(t.times)))].sort((a, b) => a - b);
+    const keys = times.map((t) => {
+      const pose = rig.sample(tracks, t);
+      const under = rig.worldOf(rig.parent.get(bone)!, pose);
+      // a figure scaled out of the clip takes the gun with it
+      return under.s < 1e-6 ? rig.rest.get(bone)! : compose(invert(under), compose(rig.worldOf(from, pose), held));
+    });
+    writeTrack(doc, anim, bone, 'translation', times, keys.flatMap((k) => [...k.t]));
+    writeTrack(doc, anim, bone, 'rotation', times, keys.flatMap((k) => [...k.r]));
+    writeTrack(doc, anim, bone, 'scale', times, keys.flatMap((k) => [k.s, k.s, k.s]));
+  }
+}
+
+function splitWelded(doc: Document, id: string): void {
+  for (const split of SPLITS[id] ?? []) {
+    const rig = new Rig(doc);
+    if (rig.has(split.bone)) continue;
+    const from = rig.node(split.from);
+    const part = restVertices(rig).filter((v) => v.joint === from && v.role === split.role);
+    if (part.length < 20) throw new Error(`${id}: ${part.length} ${split.role} vertices on ${split.from}`);
+    const at = scale(part.reduce((a, v) => add(a, v.p), [0, 0, 0] as V3), 1 / part.length);
+    const bone = addBone(doc, rig, split.bone, split.under ? rig.node(split.under) : from, { t: at, r: [0, 0, 0, 1], s: 1 });
+    rebind(new Rig(doc), split.role, from, bone);
+    if (split.under) follow(doc, new Rig(doc), bone, from);
+  }
+}
 
 /** Symmetric 3x3 eigenvectors by Jacobi sweeps, ascending eigenvalue. */
 function principalAxes(points: readonly V3[]): { c: V3; axes: [V3, V3, V3] } {
@@ -201,10 +280,18 @@ function manOf(rig: Rig, verts: readonly RestVertex[], prefix: string, sling: bo
   // The kneel puts the anatomical right (+Z) knee down: the other foot is planted flat.
   let frontFoot: Pt | null = null;
   if (weapon) {
-    const zL = rig.restWorld.get(n('thigh_L'))!.t[2];
-    const zR = rig.restWorld.get(n('thigh_R'))!.t[2];
-    const foot = n(zL > zR ? 'foot_R' : 'foot_L');
-    frontFoot = { joint: foot, p: rig.restWorld.get(foot)!.t };
+    if (rig.has(`${prefix}_shin_f`)) {
+      // a crew rig has no foot bone: the sole of its front shin
+      const sole = all.filter((v) => v.joint === n('shin_f')).map((v) => v.p);
+      const floor = Math.min(...sole.map((p) => p[1]));
+      const low = sole.filter((p) => p[1] < floor + 0.1);
+      frontFoot = { joint: n('shin_f'), p: scale(low.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / low.length) };
+    } else {
+      const zL = rig.restWorld.get(n('thigh_L'))!.t[2];
+      const zR = rig.restWorld.get(n('thigh_R'))!.t[2];
+      const foot = n(zL > zR ? 'foot_R' : 'foot_L');
+      frontFoot = { joint: foot, p: rig.restWorld.get(foot)!.t };
+    }
   }
   return {
     prefix,
@@ -241,7 +328,7 @@ export function spineLeanDeg(rig: Rig, pose: Pose, prefix: string): number {
 const pitch = (degrees: number): Q => qaxis([0, 0, 1], -deg(degrees));
 
 /** Where one man's weapon comes to rest, world: lying on its side, in front of him. */
-function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
+function restOf(rig: Rig, pinned: Pose, m: Man, place: NonNullable<Timing['rest']> = { ahead: REST_AHEAD_M, yaw: REST_YAW_DEG, right: REST_RIGHT_M }): Xf {
   const rootR = frameOf(rig, pinned, m.root);
   const rootT = rig.worldOf(m.root, pinned).t;
   const pts = m.weaponPts.map((p) => p.p);
@@ -251,15 +338,15 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
   const now = rig.worldOf(weapon, pinned);
   // muzzle forward and to his left, the way a right-handed man lays a rifle down
   const bore = long[0] < 0 ? scale(long, -1) : long;
-  const y = deg(REST_YAW_DEG);
+  const y = deg(place.yaw);
   const across: V3 = qrot(rootR, [Math.cos(y), 0, -Math.sin(y)]);
   // The two sides he could lay it on: take the one that lies lower.
   let best: Xf | null = null;
   let bestTop = Infinity;
   /** The weapon laid with the rest-mesh direction `up` to the sky, and how high it then stands. */
-  const lieAt = (up: V3): { top: number; xf: Xf } => {
+  const lieAt = (up: V3, along: V3 = across): { top: number; xf: Xf } => {
     // rest-mesh frame (bore, side) -> world (across, up).
-    const r = qnorm(qmul(qbasis(across, [0, 1, 0]), qconj(qbasis(bore, up))));
+    const r = qnorm(qmul(qbasis(along, [0, 1, 0]), qconj(qbasis(bore, up))));
     const restW = rig.restWorld.get(weapon)!;
     const offs = pts.map((p) => qrot(r, sub(p, c)));
     const lo = Math.min(...offs.map((o) => o[1]));
@@ -267,8 +354,8 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
     const foot = carry(rig, (n) => rig.worldOf(n, pinned), m.frontFoot!.joint, m.frontFoot!.p);
     const fwd = qrot(rootR, [1, 0, 0]);
     const right = qrot(rootR, [0, 0, 1]);
-    const ahead = dot(sub(foot, rootT), fwd) + REST_AHEAD_M;
-    const centre = add(add(rootT, scale(fwd, ahead)), scale(right, REST_RIGHT_M));
+    const ahead = dot(sub(foot, rootT), fwd) + place.ahead;
+    const centre = add(add(rootT, scale(fwd, ahead)), scale(right, place.right));
     centre[1] = REST_CLEAR_M - lo;
     // the bone's origin, from where the weapon's centre has to be
     const origin = add(centre, qrot(r, sub(restW.t, c)));
@@ -281,11 +368,24 @@ function restOf(rig: Rig, pinned: Pose, m: Man): Xf {
     best = lie.xf;
   }
   // A tube with grips and a sight does not lie flat on the side its thinnest axis says: where that lie stands
-  // higher than a rifle's, take the lie of all of them (rolled about the bore, tipped a little) that stands lowest.
+  // higher than a rifle's, take the lie of all of them (rolled about the bore) that stands lowest.
   if (bestTop > FLAT_ENOUGH_M) {
     for (let roll = 0; roll < 360; roll += 3) {
       for (let tip = -12; tip <= 12; tip += 1.5) {
         const lie = lieAt(qrot(qaxis(bore, deg(roll)), qrot(qaxis(norm(cross(thin, bore)), deg(tip)), thin)));
+        if (lie.top < bestTop) {
+          bestTop = lie.top;
+          best = lie.xf;
+        }
+      }
+    }
+  }
+  // A thick gun whose bore need not be level: it may rest on its two ends, one a little high.
+  if (place.pitch !== undefined) {
+    for (let p = -place.pitch; p <= place.pitch; p += 1.5) {
+      const along: V3 = [across[0] * Math.cos(deg(p)), Math.sin(deg(p)), across[2] * Math.cos(deg(p))];
+      for (let roll = 0; roll < 360; roll += 3) {
+        const lie = lieAt(qrot(qaxis(bore, deg(roll)), thin), along);
         if (lie.top < bestTop) {
           bestTop = lie.top;
           best = lie.xf;
@@ -397,6 +497,7 @@ export function dropSurrender(doc: Document): void {
 
 export function applySurrender(doc: Document, id: string): string[] {
   dropSurrender(doc);
+  splitWelded(doc, id);
   const root = doc.getRoot();
   const rig = new Rig(doc);
   const timing = TIMING[id];
@@ -411,14 +512,26 @@ export function applySurrender(doc: Document, id: string): string[] {
     .filter((p) => rig.worldOf(rig.node(`${p}_root`), huddle).s > 0.5)
     .map((p) => manOf(rig, verts, p, MOTION_TEAMS[id]?.sling ?? false));
   const armed = men.flatMap((m, i) => (m.weapon ? [i] : []));
-  const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!)))];
+  // What a man wears at his eyes and lets drop: the bone, and the rest point on his chest it comes to hang at.
+  const optics = men.flatMap((m) => {
+    if (!rig.has(`${m.prefix}_optic`)) return [];
+    const bone = rig.node(`${m.prefix}_optic`);
+    const neck = rig.restWorld.get(m.neck)!.t;
+    const z = rig.restWorld.get(m.spine)!.t[2];
+    const y = neck[1] - OPTIC_BELOW_NECK_M;
+    const chest = verts.filter((v) => v.joint === m.spine && Math.abs(v.p[1] - y) < 0.1 && Math.abs(v.p[2] - z) < 0.1);
+    const depth = verts.filter((v) => v.joint === bone).map((v) => v.p[0]);
+    const hang: V3 = [Math.max(...chest.map((v) => v.p[0])) + (Math.max(...depth) - Math.min(...depth)) / 2, y, z];
+    return [{ man: m, bone, hang }];
+  });
+  const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!), optics.map((o) => o.bone)))];
 
   const carried = (pose: Pose, joint: Node, p: V3): V3 => carry(rig, (n) => rig.worldOf(n, pose), joint, p);
   // The huddle's own hold, per man: where each hand sits on the weapon and which way its elbow points.
   const holds = men.map((m) => {
     if (!m.weapon) return null;
     const w0 = rig.worldOf(m.weapon, huddle);
-    const rest = restOf(rig, huddle, m);
+    const rest = restOf(rig, huddle, m, timing.rest);
     // where each hand ends on the weapon as it lies: to its own side of the middle, on the edge nearest him
     const lie: Pose = new Map(huddle);
     lie.set(m.weapon, rig.localFor(m.weapon, rest, lie));
@@ -457,7 +570,20 @@ export function applySurrender(doc: Document, id: string): string[] {
     const u = (t - timing.go) / (timing.down - timing.go);
     return timing.ramp === undefined ? smoothstep(u) : trapezoid(u, timing.ramp);
   };
-  const weaponAt = (i: number, t: number): Xf => blend(holds[i]!.w0, holds[i]!.rest, weaponShare(t));
+  const weaponAt = (i: number, t: number): Xf => {
+    const { w0, rest } = holds[i]!;
+    const u = weaponShare(t);
+    const way = blend(w0, rest, u);
+    if (!timing.aboutCentre) return way;
+    // where the weapon's middle sits in its own bone's frame
+    const pts = men[i].weaponPts.map((v) => v.p);
+    const mid = scale(pts.reduce((a, q) => add(a, q), [0, 0, 0] as V3), 1 / pts.length);
+    const own = apply(invert(rig.restWorld.get(men[i].weapon!)!), mid);
+    const from = apply(w0, own);
+    const to = apply(rest, own);
+    const at = add(from, scale(sub(to, from), u));
+    return { ...way, t: sub(at, qrot(way.r, scale(own, way.s))) };
+  };
 
   const gaps: number[] = [0];
   /** The pose at `t` of the laying phase: the huddle, folding, the weapon going
@@ -471,7 +597,7 @@ export function applySurrender(doc: Document, id: string): string[] {
       const bent: Pose = new Map(huddle);
       squareSpine(rig, bent, m, LAY_LEAN_DEG);
       // he looks at what he is setting down, the head up off his chest
-      attitude(rig, bent, m.root, m.head, pitch(LAY_HEAD_DEG));
+      attitude(rig, bent, m.root, m.head, pitch(timing.layHead ?? LAY_HEAD_DEG));
       for (const n of [m.spine, m.head]) p.set(n, blend(huddle.get(n)!, bent.get(n)!, fold));
       // both shoulders reach down and forward, as far as the further-reaching one already is in the huddle
       const reach = m.arms.map((a) => huddle.get(a.upper)!.t).reduce((x, y) => (forwardOf(rig, m, x) > forwardOf(rig, m, y) ? x : y));
@@ -505,7 +631,7 @@ export function applySurrender(doc: Document, id: string): string[] {
   const released = armed.length ? laying(timing.off) : new Map(huddle);
   const up = surrendered(rig, released, men);
   const flared: Pose = new Map(up);
-  for (const m of men) for (const a of m.arms) raiseArm(rig, flared, m, a, 0, FLARE_DROP_DEG, FLARE_IN_DEG);
+  for (const m of men) for (const a of m.arms) raiseArm(rig, flared, m, a, timing.flare?.fwd ?? 0, timing.flare?.drop ?? FLARE_DROP_DEG, timing.flare?.inDeg ?? FLARE_IN_DEG);
   /** The pose at `t`: an armed man lays his weapon and then rises; a man with nothing rises at once. */
   const poseAt = (t: number): Pose => {
     if (t <= 0) return new Map(huddle);
@@ -514,12 +640,12 @@ export function applySurrender(doc: Document, id: string): string[] {
       const from = m.weapon ? timing.off : FREE_FROM_S;
       const u = smoothstep((t - from) / (timing.up - from));
       if (u > 0) for (const n of [m.spine, m.neck, m.head]) p.set(n, blend(released.get(n)!, up.get(n)!, u));
-      const fromArms = m.weapon ? timing.off : FREE_ARMS_FROM_S;
-      const v = smoothstep((t - fromArms) / (timing.up - fromArms));
+      const fromArms = m.weapon ? timing.off : (timing.freeArms ?? FREE_ARMS_FROM_S);
+      const v = smoothstep((t - fromArms) / ((m.weapon ? timing.up : (timing.freeUp ?? timing.up)) - fromArms));
       if (v > 0) {
         for (const a of m.arms) {
           for (const n of [a.upper, a.fore]) {
-            if (m.weapon) p.set(n, blend(released.get(n)!, up.get(n)!, v));
+            if (m.weapon || (armed.length && !timing.flare)) p.set(n, blend(released.get(n)!, up.get(n)!, v));
             // out by his own sides on the way up, round the stand rather than through it
             else if (v < 0.5) p.set(n, blend(released.get(n)!, flared.get(n)!, 2 * v));
             else p.set(n, blend(flared.get(n)!, up.get(n)!, 2 * v - 1));
@@ -528,6 +654,14 @@ export function applySurrender(doc: Document, id: string): string[] {
       }
       if (m.weapon && t >= timing.off) p.set(m.weapon, rig.localFor(m.weapon, weaponAt(i, t), p));
     });
+    for (const o of optics) {
+      // from wherever his head holds it to wherever his chest does, both as they are now
+      const onFace = rig.worldOf(o.bone, p);
+      const turn = qmul(rig.worldOf(o.man.spine, p).r, qconj(rig.restWorld.get(o.man.spine)!.r));
+      const onChest: Xf = { t: carry(rig, (n) => rig.worldOf(n, p), o.man.spine, o.hang), r: qnorm(qmul(turn, rig.restWorld.get(o.bone)!.r)), s: onFace.s };
+      const u = smoothstep((t - OPTIC_DROP_FROM_S) / (OPTIC_DROP_TO_S - OPTIC_DROP_FROM_S));
+      p.set(o.bone, rig.localFor(o.bone, blend(onFace, onChest, u), p));
+    }
     return p;
   };
 

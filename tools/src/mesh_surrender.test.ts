@@ -10,8 +10,9 @@ import { add, apply, cross, dot, len, qangle, qconj, qmul, qrot, scale, sub, typ
 import { clipRange, Rig, tracksOf, type Pose } from './meshes/motion/rig';
 import { applySurrender, dropSurrender } from './meshes/motion/surrender';
 
-/** How high a weapon may stand lying at rest, metres: a rifle's 0.12, unless a man's is named. The RPG launcher is
- *  named: its least thickness over every orientation is 0.172 m (bell, sight and grips), so no lie is under it. */
+/** How high a weapon may stand lying at rest, metres: a rifle's 0.12, unless a man's is named. Three tubes are
+ *  named, each because no lie is under its least thickness over every orientation: the RPG launcher 0.172 m (bell,
+ *  sight and grips), the MANPAD tube 0.231 m, the recoilless gun 0.271 m. */
 const FLAT_M = 0.12;
 
 /** The teams that surrender: their men, which of them lay a weapon down, and whether a weapon on a stand stays up.
@@ -24,11 +25,17 @@ interface Team {
   readonly settledS: number;
   readonly highM?: Readonly<Record<string, number>>;
   readonly stand?: true;
+  /** A man who drops an optic from his face to hang on his chest. */
+  readonly optic?: string;
+  /** A gun an importer welded to a forearm, now on its own bone: it must still go where the forearm goes. */
+  readonly welded?: { readonly gun: string; readonly forearm: string };
 }
 const TEAMS: readonly Team[] = [
   { id: 'sarim_rifles', men: ['sar0', 'sar1', 'sar2'], armed: ['sar0', 'sar1', 'sar2'], settledS: 1.52 },
   { id: 'rpg_team', men: ['rpg_fire', 'rpg_load'], armed: ['rpg_fire', 'rpg_load'], settledS: 1.58, highM: { rpg_fire: 0.19 } },
   { id: 'militia_cell', men: ['mil0', 'mil1'], armed: ['mil0', 'mil1'], settledS: 1.52 },
+  { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot' },
+  { id: 'recoilless_team', men: ['rcl_fire', 'rcl_load'], armed: ['rcl_fire'], settledS: 1.58, highM: { rcl_fire: 0.28 }, welded: { gun: 'rcl_fire_weapon', forearm: 'rcl_fire_forearm_R' } },
   { id: 'mortar_crew', men: ['emtr_crew0', 'emtr_crew1'], armed: [], settledS: 1.3, stand: true },
 ];
 const CLIPS = ['surrenderIn', 'surrender'] as const;
@@ -160,7 +167,7 @@ function soupDistance(one: readonly P3[], two: readonly P3[], far = 0.15): numbe
 
 // -- the files ---------------------------------------------------------------
 
-function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand }: Team): void {
+function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded }: Team): void {
 const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
@@ -347,9 +354,19 @@ if (ARMED.length) describe('surrender: the weapon is laid, not thrown', () => {
       const frame = qmul(w(root).r, qconj(rig.restWorld.get(root)!.r));
       const forward = qrot(frame, [1, 0, 0]);
       const mid = scale(pts.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / pts.length);
-      // the planted foot is the one flat on the ground with its knee up: the higher knee
-      const planted = (['L', 'R'] as const).reduce((a, s) => (w(`${man}_shin_${s}`).t[1] > w(`${man}_shin_${a}`).t[1] ? s : a), 'L' as 'L' | 'R');
-      const foot = w(`${man}_foot_${planted}`).t;
+      // the planted foot is the one flat on the ground with its knee up: a squad rig's is under the higher knee, a
+      // crew rig's (no foot bone) is the sole of its front shin, its lowest 0.1 m
+      let foot: V3;
+      let planted = 'f';
+      if (rig.has(`${man}_shin_f`)) {
+        const sole = posed(rig, pose, onJoint(new RegExp(`^${man}_shin_f$`))).flat();
+        const floor = Math.min(...sole.map((p) => p[1]));
+        const low = sole.filter((p) => p[1] < floor + 0.1);
+        foot = scale(low.reduce((a, p) => add(a, p), [0, 0, 0] as V3), 1 / low.length);
+      } else {
+        planted = (['L', 'R'] as const).reduce((a, s) => (w(`${man}_shin_${s}`).t[1] > w(`${man}_shin_${a}`).t[1] ? s : a), 'L' as 'L' | 'R');
+        foot = w(`${man}_foot_${planted}`).t;
+      }
       const ahead = dot(sub(mid, foot), forward);
       const bodies = posed(rig, pose, onJoint(new RegExp(`^(${MEN.join('|')})_(?!weapon|death)`)));
       const clear = soupDistance(posed(rig, pose, weapon(man)), bodies);
@@ -512,6 +529,72 @@ if (stand) describe('surrender: nothing ends inside the stand', () => {
     console.log(`${id} surrender clear of the stand: least ${(least.m * 1000).toFixed(1)} mm (${least.at})`);
     expect(least.m, least.at).toBeGreaterThanOrEqual(0.01);
   }, 600_000);
+});
+
+// The spotter cannot surrender with his optic at his eyes: it drops to his chest before his hands arrive.
+if (optic) describe('surrender: the optic is off his face', () => {
+  it('hangs on his chest at every settled key, clear of his face and his hands, and never flies there', () => {
+    const box = () => onJoint(new RegExp(`^${optic}_optic$`));
+    const settled = [...keysOf('surrenderIn').filter((t) => t >= settledS - 1e-6).map((t) => ['surrenderIn', t] as const), ...keysOf('surrender').map((t) => ['surrender', t] as const)];
+    let face = Infinity, below = Infinity, chest = 0, hand = Infinity;
+    for (const [name, t] of settled) {
+      const pose = poseAt(name, t);
+      const at = posed(rig, pose, box());
+      face = Math.min(face, soupDistance(at, posed(rig, pose, onJoint(new RegExp(`^${optic}_(head|neck)$`))), 0.5));
+      const ys = at.flat().map((p) => p[1]);
+      below = Math.min(below, rig.worlds(pose)(`${optic}_head`).t[1] - (Math.min(...ys) + Math.max(...ys)) / 2);
+      chest = Math.max(chest, soupDistance(at, posed(rig, pose, onJoint(new RegExp(`^${optic}_spine$`))), 0.5));
+    }
+    for (const name of CLIPS) {
+      for (const t of keysOf(name)) {
+        const pose = poseAt(name, t);
+        for (const side of ['L', 'R'] as const) hand = Math.min(hand, soupDistance(posed(rig, pose, handTris(optic, side)), posed(rig, pose, box())));
+      }
+    }
+    let fast = 0;
+    const dt = 1 / 120;
+    let was = posed(rig, poseAt('surrenderIn', 0), box()).flat();
+    for (let t = dt; t <= 1.6 + 1e-9; t += dt) {
+      const now = posed(rig, poseAt('surrenderIn', t), box()).flat();
+      for (let i = 0; i < now.length; i++) fast = Math.max(fast, len(sub(now[i], was[i])) / dt);
+      was = now;
+    }
+    console.log(`${id} surrender optic: ${(face * 1000).toFixed(0)} mm off the head and scarf, ${(below * 1000).toFixed(0)} mm under the head joint, ${(chest * 1000).toFixed(0)} mm off the chest, hands ${(hand * 1000).toFixed(0)} mm, fastest ${fast.toFixed(2)} m/s`);
+    // the scarf hangs down over the chest, so the box may lie close against it; it is its HEIGHT that takes it off his face
+    expect(face, 'clear of the head and scarf').toBeGreaterThanOrEqual(0.03);
+    expect(below, 'off the face').toBeGreaterThanOrEqual(0.25);
+    expect(chest, 'on the chest').toBeLessThanOrEqual(0.03);
+    expect(hand, 'clear of the hands').toBeGreaterThanOrEqual(0.01);
+    expect(fast, 'fastest point').toBeLessThanOrEqual(2.0);
+  }, 120_000);
+});
+
+// Splitting the gun off the forearm must not move it in any clip the team already had.
+if (welded) describe('surrender: the gun still rides the forearm in every other clip', () => {
+  it('within 5 mm of where the forearm would carry it, at every key and half way between', () => {
+    const gun = rig.node(welded.gun);
+    const fore = rig.node(welded.forearm);
+    const pts = onJoint(new RegExp(`^${welded.gun}$`)).flat().map((v) => v.local);
+    expect(pts.length).toBeGreaterThan(100);
+    const others = doc.getRoot().listAnimations().map((a) => a.getName()).filter((n) => n !== 'surrenderIn' && n !== 'surrender');
+    expect(others.length).toBeGreaterThan(5);
+    let worst = { m: 0, at: '' };
+    for (const name of others) {
+      const keys = keysOf(name);
+      for (const t of keys.flatMap((k, i) => (i + 1 < keys.length ? [k, (k + keys[i + 1]) / 2] : [k]))) {
+        const w = rig.worlds(poseAt(name, t));
+        if (w(fore).s < 1e-6) continue;
+        for (const p of pts) {
+          // the point as it sat on the forearm at rest, carried by the forearm
+          const onFore = apply(w(fore), qrot(qconj(rig.restWorld.get(fore)!.r), sub(apply(rig.restWorld.get(gun)!, p), rig.restWorld.get(fore)!.t)));
+          const m = len(sub(apply(w(gun), p), onFore));
+          if (m > worst.m) worst = { m, at: `${name} at ${t.toFixed(3)} s` };
+        }
+      }
+    }
+    console.log(`${id} surrender welded gun: worst ${(worst.m * 1000).toFixed(2)} mm off the forearm (${worst.at})`);
+    expect(worst.m, worst.at).toBeLessThanOrEqual(0.005);
+  }, 120_000);
 });
 
 /** A man's own look: the same moment, never the same numbers. */
