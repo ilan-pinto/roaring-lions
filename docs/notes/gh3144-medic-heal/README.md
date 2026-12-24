@@ -12,6 +12,8 @@ Pictures only, 24 Dec 2026. Nothing here is in the game. 0 Meshy credits.
 
 The rule: he goes over only when the squad is close (1.5 tiles or less) and nothing is in the way. Otherwise he works at the open bag at his own place while the other man still guards ("A at his own place" on the sheet). The heal reaches 2.5 tiles (7.5 m); a man drawn that far from his team would cross walls, stand far from where he can be selected and hit, and need a walk there and back.
 
+**What A asks of the lead.** Even at 1.5 tiles the man is drawn about 3 m, one tile, from his team's real place. The infantry-movement skill says a figure must never leave its tile's footprint, or selecting, picking and the burial checks break. So the part where he goes over needs a yes to an exception, and step 2 has to test clicks and hits on him. Without that yes, build only "A at his own place": it keeps the guard and the bag, stays inside the ring, and loses the sign of who is treated. The third way is to turn on the job that walks the whole team over; that is a balance decision, not part of this mock.
+
 **B** is the simpler one to build and works at any distance. It does not show who is healed, leaves nobody on guard, and the two men bunch into one shape from two of the four sides. Its bag is the clearest medical object in either version, which is why A borrows it.
 
 | | Today | A | B |
@@ -57,4 +59,4 @@ All are training or exercises, links only.
 
 ## How it was made
 
-The poses are code on the shipped men, no hand-posing. The bag (2,908 triangles) is modelled in Blender by script, with no cross or symbol. The medic figures are Meshy-generated art that already ships (GH-707); the mock was made with AI help. The pictures are from the running game (Metal, 1280 x 720, sandbox `beit_sahwan_outskirts`) with the mock file swapped in by the test browser; the medics' state and facing were set by the script, and the health bar was held at 45%. The sheet was reviewed once and changed after it: more room between the men, the pose at his own place, the four sides, and the films.
+The poses are code on the shipped men, no hand-posing. The bag (2,908 triangles) is modelled in Blender by script, with no cross or symbol. The medic figures are Meshy-generated art that already ships (GH-707); the mock was made with AI help. The pictures are from the running game (Metal, 1280 x 720, sandbox `beit_sahwan_outskirts`) with the mock file swapped in by the test browser; the medics' state and facing were set by the script, and the health bar was held at 45%. The sheet was reviewed once and changed after it: more room between the men, the pose at his own place, the four sides, and the films. It was not reviewed a second time. Not shown: two hurt squads in reach at once, and the far case at zoom 1.
