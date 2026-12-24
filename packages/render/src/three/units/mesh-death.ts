@@ -655,8 +655,17 @@ export interface MeshDeathEnv {
  *     `beginFadePhase`) -- never a blend, since blending would lay the new
  *     pose under a figure still frozen 90 degrees over.
  *  3. **Fading**: Pixi's curve, verbatim and unchanged from before this
- *     module grew a topple -- opacity and sink advance, the mixer keeps
- *     running. Reached ONLY by a body with no fall, no already-down match
+ *     module grew a topple -- opacity and sink advance. After a topple the
+ *     mixer does NOT run, exactly as it does not during the topple: the
+ *     living clip is still the current action, and one `mixer.update`
+ *     writes its standing pose back over the pitch `applyTopple` left, so
+ *     the body stood up again and faded on its feet (seen in play on
+ *     0.140.0; `civilian-stays-down.test.ts`). "After a topple" means the
+ *     body came through the `toppling` phase (`d.topple` is set there and
+ *     nowhere else, and never cleared). The one other way in, a fall with
+ *     no wreck, is impossible by contract and keeps its mixer running, as
+ *     before. In shipped files the fade is reached ONLY by a body with no
+ *     fall, no already-down match
  *     and no `wreck` clip to topple into (a civilian's `down`-only GLB,
  *     via `beginFadePhase` at the end of the `toppling` branch) -- a body
  *     that falls or topples into a real wreck never pays for a fade clone
@@ -802,8 +811,11 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
   d.t += dtSeconds;
   setMeshDeathOpacity(d.swaps, meshDeathOpacity(d.t));
   d.entity.root.position.y = d.baseWorldY - meshDeathSinkPx(d.t) * WORLD_Y_PER_LIFT_PIXEL;
-  advanceMeshClipFades(d.entity, dtSeconds);
-  d.entity.mixer.update(dtSeconds);
+  // A toppled body fades in the pose the topple left it in: the mixer would write the living clip back over it.
+  if (d.topple === null) {
+    advanceMeshClipFades(d.entity, dtSeconds);
+    d.entity.mixer.update(dtSeconds);
+  }
   reassertHiddenFigures(d.entity.squad);
   if (d.t < MESH_DEATH_SECONDS) return 'fading';
 
