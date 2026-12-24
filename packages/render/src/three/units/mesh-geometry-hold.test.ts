@@ -71,8 +71,9 @@ const GRID = 1e7;
 const steady = <T>(v: T): T =>
   JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? Math.round(x * GRID) / GRID : x))) as T;
 
-/** The figures less their speeds: a fit is the shapes and where they are, and GH-3132 moved every start speed and no shape. */
-const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null })));
+/** The figures less their speeds and their knees' stops: a fit is the shapes and where they are. GH-3132 moved every start speed and GH-3154 gave
+ *  a knee stops of its own (`ragdoll-knees.test.ts`), and neither moved a shape. */
+const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null, bend: undefined })));
 
 /** The pose the literals below were taken in (GH-2960's start: 0.2 s into the fall, else the clip he stands in), whatever a death starts in today. */
 function inTheOldPose(e: MeshUnitEntity, t: MeshUnitTemplate): HeldPose {

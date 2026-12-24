@@ -651,7 +651,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   the last two steps interpolated by the sim time.
 - **One world per incident** (an entity's figures, killed on one tick): measured, a shared world's bits move when
   unrelated bodies are added. Bodies start at the identity rotation with their capsules rotated inside them, so a
-  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, hinge +-1.4 rad, a muscle tone toward it that
+  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, an elbow's hinge +-1.4 rad, a knee's its own (GH-3154), a muscle tone toward it that
   fades over 0.6 s to nothing; once he has slowed, from 1.5 s on, his bodies are damped, up to 10 a second: see GH-3150 below).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
@@ -744,8 +744,14 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **A squad's lost men are not figures (GH-2960).** They are drawn at scale 0 by a node above their bones or by the bones
   themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
   again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
-- **Known limit: a knee can bend backwards.** `HINGE_LIMIT_RAD` is either side of the START pose, so a bent start leaves room past
-  straight. The six teams with a `fall` clip rarely show it now (22 of 768 rifle deaths, 464 before).
+- **A knee bends one way (GH-3154).** Its stops were `HINGE_LIMIT_RAD` either side of the pose he died in, so a straight leg could end 80
+  degrees forwards and a kneeling man's folded to 206. They are now the leg's own (`kneeRoom`): from straight to 138 degrees, measured from hip,
+  knee and foot at the handoff. Over 3,792 bullet deaths of 23 types (14,208 knees; the three officers have none), more than 15 degrees the wrong way at rest 1,096 -> 0, folded over
+  145 degrees 2,025 -> 5; by blast (7,104 knees) 1,131 -> 1 and 705 -> 2. The trunk over 45 degrees 29 -> 19 of 8,496 men, a death still shaking in its fourth
+  second 10 -> 14, a knee resting over 0.4 m up 30 -> 59, the cost the same.
+  - **A stop can give way:** pushed at 1.0 m/s, one man's own weight held a shin 28 degrees past a stop that had stopped it before.
+  - **Known limit: an elbow still has the old stops,** and an axis across the man rather than across the arm: about 6 in 100 rest more than 15
+    degrees the wrong way, 9 in 100 over 150 (3,456 elbows). A hip's stops are 57 degrees each way, on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never

@@ -19,7 +19,7 @@
  *   over 0.5 m on 78 of 128 Rifle Squad deaths, 22 Dec). A dead man holds nothing: each is a body of its own, tied to the body
  *   that carried it by a rope as long as it was held from it (its sling), and falls (design L7: it stays with him, not in hand).
  * - **Joints** are at each body's bone origin. A body that ends a two-link chain (its parent body has no other link
- *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball.
+ *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball. A knee's stops are the leg's own (`kneeRoom`).
  *
  * The starting pose is DATA, not the screen (design section 2, rule 3): the clips he was drawn in at the kill (`heldClips`) sampled
  * on a reset skeleton at the sim's own position and facing. One exception (`startPose`), a man the screen did not have in his clip:
@@ -77,7 +77,9 @@ const MAX_RADIUS_M = 0.15;
 const LIMB_LEAF_M = 0.35;
 /** A limb leaf's capsule is no fatter than this: a breach shield is a plate, and one as fat as it is wide outweighed half the man. */
 const MAX_LIMB_RADIUS_M = 0.08;
-/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.4 m, down a 25% slope. A body past the edge falls for ever. */
+/** A knee: straight, and as far as it folds (a real one, 138 degrees; GH-3154). */
+const KNEE_FOLDS_RAD = (138 * Math.PI) / 180;
+/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.5 m, down a 25% slope. A body past the edge falls for ever. */
 export const PATCH_HALF_TILES = 6;
 
 interface BoneShapeSource {
@@ -621,6 +623,25 @@ function massCentre(b: RagdollBodySpec): THREE.Vector3 {
   return c.divideScalar(all);
 }
 
+/** A hinge two bodies from the pelvis: an arm's is three (or more) from it, by the chest. */
+const isKnee = (links: readonly RagdollLink[], link: RagdollLink): boolean => link.hinge && links[link.parent].parent === 0;
+
+/**
+ * GH-3154: how far a knee may turn about `axis` from the pose he died in, radians: from straight to `KNEE_FOLDS_RAD`, measured from the leg
+ * itself. The same either way from that pose let a straight leg bend 80 degrees forwards.
+ */
+export function kneeRoom(thigh: THREE.Bone, shin: Pick<RagdollLink, 'bone' | 'shapeBones'>, axis: THREE.Vector3, right: THREE.Vector3): readonly [number, number] {
+  const foot = shin.shapeBones[1];
+  const [hip, knee, ankle] = [thigh, shin.bone, foot].map((b) => worldOf(b).p);
+  const upper = knee.clone().sub(hip).projectOnPlane(axis);
+  const lower = ankle.sub(knee).projectOnPlane(axis);
+  // From the thigh's line to the shin's, about the axis; a knee folds by turning the shin back, which is against his right hand.
+  const now = Math.atan2(upper.clone().cross(lower).dot(axis), upper.dot(lower));
+  const [least, most] = axis.dot(right) > 0 ? [-KNEE_FOLDS_RAD - now, -now] : [-now, KNEE_FOLDS_RAD - now];
+  // Whatever he was drawn at he may keep.
+  return [Math.min(0, least), Math.max(0, most)];
+}
+
 /**
  * Starts each straight leg folding (`KNEE_GIVE_RAD_S`) about `right`, his right-hand side: the hip keeps the speed it had, and so
  * nearly does the foot. A leg drawn as one body has no knee to give (the officers').
@@ -628,7 +649,7 @@ function massCentre(b: RagdollBodySpec): THREE.Vector3 {
 function kneesGive(links: readonly RagdollLink[], bodies: RagdollBodySpec[], right: THREE.Vector3): void {
   links.forEach((link, s) => {
     const t = link.parent;
-    if (!link.hinge || links[t].parent !== 0) return;
+    if (!isKnee(links, link)) return;
     const [thigh, shin] = [bodies[t], bodies[s]];
     const hip = new THREE.Vector3(...thigh.at);
     const knee = new THREE.Vector3(...shin.at);
@@ -715,6 +736,9 @@ export function buildFigures(
     // on his face, for a bullet does not turn him round.
     const going = seed.walk ? carriedOn(push, seed.walk) : push;
     const start = { linvel: v3(going), angvel: v3(new THREE.Vector3()) };
+    // The way his right hand is: a rig's root bone may face either way, a squad's man is turned in the group above it, and a knee
+    // bends one way only.
+    const right = new THREE.Vector3(0, 0, 1).applyQuaternion((froot.parent ?? entity.root).getWorldQuaternion(new THREE.Quaternion()));
     const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
@@ -739,6 +763,7 @@ export function buildFigures(
         capsule: inWorld(cap, link.bone, w1),
         ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }),
         hinge,
+        ...(hinge !== null && isKnee(links, link) && { bend: kneeRoom(links[link.parent].bone, link, new THREE.Vector3(...hinge), right) }),
         ...start,
       };
     });
@@ -752,9 +777,6 @@ export function buildFigures(
       scale0.push(w1.s.clone());
       bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...start });
     }
-    // The way his right hand is: a rig's root bone may face either way, a squad's man is turned in the group above it, and a knee
-    // bends one way only.
-    const right = new THREE.Vector3(0, 0, 1).applyQuaternion((froot.parent ?? entity.root).getWorldQuaternion(new THREE.Quaternion()));
     // A man a blast lifts has no weight on his legs, and nothing to fold them.
     if (push.y <= 0) kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
     const neck = all[necks(template).get(froot.name) ?? 0];

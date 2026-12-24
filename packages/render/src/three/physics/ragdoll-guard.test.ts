@@ -86,7 +86,7 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
       table.push(margin(f.file, all));
       if (OUT) writeFileSync(OUT, `${table.join('\n')}\n`);
       expect.soft(all.filter((t) => t.broke).length, f.file).toBe(0);
-      // Read 24 Dec, the worst of 23 files: 201 rad/s (the Yahalom Squad), 14.6 m/s, 0.14 m (the Grenadiers) and 10.13 m.
+      // Read 24 Dec, the worst of 23 files: 201 rad/s (the Yahalom Squad), 15.2 m/s, 0.14 m (the Grenadiers) and 10.13 m.
       // The joint bound is 3.5 times that worst, so its line here is a half, not a third.
       expect.soft(spin, `${f.file} spin`).toBeLessThan(GUARD_SPIN_RAD_S / 3);
       expect.soft(speed, `${f.file} speed`).toBeLessThan(GUARD_SPEED_M_S / 3);
@@ -134,7 +134,7 @@ describe('GH-3108: nor where the ground is not flat and open', () => {
       if (OUT) writeFileSync(`${OUT}.${name.replace(/[^a-z0-9]+/gi, '-')}`, `${margin(name, all)}\n`);
       expect(all.length).toBeGreaterThanOrEqual(23 * 24);
       expect(all.filter((t) => t.broke).length).toBe(0);
-      // Read 24 Dec, the worst of the five: 229 rad/s (the yard), 0.22 m (the slope), 15.4 m (down the way they run) and 19.9 m/s (a
+      // Read 24 Dec, the worst of the five: 229 rad/s (the yard), 0.22 m (the slope), 15.5 m (down the way they run) and 19.9 m/s (a
       // running man in the yard).
       expect(worst(all, 'spinRadS')).toBeLessThan(GUARD_SPIN_RAD_S * 0.6);
       expect(worst(all, 'speedMS')).toBeLessThan(GUARD_SPEED_M_S * 0.4);
