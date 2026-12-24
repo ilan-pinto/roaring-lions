@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import worker from './index';
 import { handleFeedback } from './feedback-ingest';
@@ -303,6 +304,25 @@ describe('the pages and routes', () => {
     expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
     expect(res.headers.get('x-frame-options')).toBe('DENY');
     expect((await fetchPath('/privacy/request', { method: 'POST' })).status).toBe(405);
+  });
+
+  // Runs the page's own script, so a quote that breaks it is red too. The refusal text: approved by the lead, 23 Dec, word for word.
+  it('the form says what happened to a request: sent, closed, or refused by a limit', async () => {
+    const script = PRIVACY_REQUEST_HTML.split('<script>')[1]?.split('</script>')[0] ?? '';
+    const says = async (status: number): Promise<string> => {
+      const msg = { textContent: '' }, fs = { disabled: false };
+      let submit: (ev: { preventDefault(): void }) => void = () => { throw new Error('no submit handler'); };
+      const els: Record<string, object> = { f: { addEventListener: (_n: string, h: typeof submit) => { submit = h; }, reset: () => undefined }, msg, fs };
+      const document = { getElementById: (id: string) => els[id] ?? { value: 'x' } };
+      const fetch = async () => ({ status, json: async () => ({ ref: 'R1' }) });
+      runInNewContext(script, { document, fetch, FormData: class { set(): void { /* not read here */ } } });
+      submit({ preventDefault: () => undefined });
+      await expect.poll(() => fs.disabled).toBe(false);
+      return msg.textContent;
+    };
+    expect(await says(429)).toBe("We can't take more requests right now. Please try again later.");
+    expect(await says(410)).toBe('This form is closed for now. Please try again later.');
+    expect(await says(201)).toBe('Sent. Your reference is R1.');
   });
 
   it('GET /.well-known/security.txt serves RFC 9116 fields: the private advisory link and a future Expires', async () => {
