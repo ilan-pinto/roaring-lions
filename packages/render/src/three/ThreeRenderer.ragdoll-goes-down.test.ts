@@ -177,12 +177,13 @@ const RISE_M = 0.015;
 /** Lower than he was killed, by at least this: 0.1 s and 0.3 s after the kill. Worst read: 24 mm and 130 mm (a crew already low). */
 const DOWN_100_M = 0.018;
 const DOWN_300_M = 0.1;
-/** How far under a dropped stone's height a head may be: the trunk swings it down as he folds. Worst read 60 mm. */
-const PAST_FREE_FALL_M = 0.1;
+/** How far under a dropped stone's height a head may be: the trunk swings it down as he folds. Worst read 131 mm, a pinned man of the ATGM Cell, who folds
+ *  over his thighs now that a hip bends as far as one does (GH-3169; 60 before). */
+const PAST_FREE_FALL_M = 0.15;
 /** GH-3153: and a walking man trips over the feet the ground stops: he turns about them, and his head goes down faster than it would drop,
  *  late in the fall: a stiff man tripped at this test's 3.6 m/s is 0.50 m ahead of the stone after 0.4 s. So for him the bound above holds for the
- *  first 0.3 s and this one after it: the worst read, 0.125 m here and 0.148 at 2.7 m/s from eight sides (the Officer of Infantry), and a margin. */
-const PAST_TRIPPED_M = 0.2;
+ *  first 0.3 s and this one after it: the worst read, 0.215 m (the Officer of Infantry, GH-3169; 0.125 before), and a margin. */
+const PAST_TRIPPED_M = 0.25;
 /** But a man already leaning into his huddle topples head first, and the top of a toppling body falls at up to 1.5 g: a Grenadier's
  *  head is 1.05 m down at 0.4 s, 26 cm under the stone, and 1.5 g gives 1.18. What a stale clip did was 0.5 m in the first 0.1 s. */
 const TOPPLE = 1.5;

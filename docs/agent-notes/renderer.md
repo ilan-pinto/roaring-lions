@@ -667,7 +667,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   the last two steps interpolated by the sim time.
 - **One world per incident** (an entity's figures, killed on one tick): measured, a shared world's bits move when
   unrelated bodies are added. Bodies start at the identity rotation with their capsules rotated inside them, so a
-  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, a knee's and an elbow's hinge its own (GH-3154, GH-3171), a muscle tone toward it that
+  joint's angle 0 is the handoff pose (ball limits +-1.0 rad per axis, a knee's and an elbow's hinge and a hip its own (GH-3154, GH-3171, GH-3169), a muscle tone toward it that
   fades over 0.6 s to nothing; once he has slowed, from 1.5 s on, his bodies are damped, up to 10 a second: see GH-3150 below).
 - **Bones to bodies, structurally** (`physics/ragdoll-rig.ts`; the contract forbids bone names): bodies are the LINK
   bones under each `liveFigureRoots` root (a bone with a bone child: 11 on a rig.py figure); leaves (head, hand, foot,
@@ -766,7 +766,17 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   145 degrees 2,025 -> 5; by blast (7,104 knees) 1,131 -> 1 and 705 -> 2. The trunk over 45 degrees 29 -> 19 of 8,496 men, a death still shaking in its fourth
   second 10 -> 14, a knee resting over 0.4 m up 30 -> 59, the cost the same.
   - **A stop can give way:** pushed at 1.0 m/s, one man's own weight held a shin 28 degrees past a stop that had stopped it before.
-  - **Known limit: a hip's stops are 57 degrees each way,** on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
+- **A hip bends forward and back as far as a real one (GH-3169):** 9.5 degrees back and 120 forward of a leg hanging down (Roaas and Andersson 1982),
+  about the man's right hand (`hipJoint`, `RagdollBodySpec.ball`). It was 57 each way about the world's axes, and 19 thighs in 100 lay over 20 degrees behind him; now 3.
+  - **Count a wide stop from the MIDDLE of its range.** Rapier reads a ball joint's angle about an axis off the turn's quaternion, which mixes the axes once one is
+    large: counted from the handoff pose the stop leaked and the leg shook.
+  - **Known limit: out, in and twist stay at 57.** The study's 38, 30 and 33 cut the thighs crossed over 35 degrees inwards from 4,280 to 1,294 in 3,792 deaths,
+    but more men shook (7 -> 13), more legs stayed propped up (71 -> 125) and more were moving at the 4 s limit (808 -> 985). About 45 inwards is untried.
+  - Known limit: a man can fold far over a straight leg, mostly by blast; hamstrings stop a real one at 40 to 85 degrees, and a hip's and a knee's stops do not know of each other.
+  - **At rest a turn is damped six times as much as a slide** (`REST_TURN_DAMPING`): a leg against its hip's stop trembles by turning.
+  - Over 11,376 bullet deaths (50,976 thighs): over 20 degrees behind 9,421 -> 1,684, sitting up 70 -> 57 men, still shaking 36 -> 26 deaths, at the 4 s limit 2,908 -> 2,482.
+  - Known limit: a leg out to one side can still lie further behind him, for the stop is on one axis.
+  - Known limit: by blast more thighs end 130 to 150 degrees forward (341 -> 642 of 6,048; past 150, 218 -> 30), most of them out to one side too.
 - **An elbow bends one way (GH-3171).** It turned about an axis across the MAN, up to 76 degrees off the plane his arm was bent in, with the old stops.
   Its axis is now square to that plane (`elbowAxis`): a man is drawn with it bent the right way, but for one mortarman in half a second of `fire`. An arm bent under 15 degrees
   shows no plane and takes his right hand's. Its stops are the arm's own, straight to 145 degrees (`foldRoom`, the knee's too). Only four teams have elbows: `demo_squad`,

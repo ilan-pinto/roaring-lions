@@ -5,12 +5,14 @@
  * Their stops were 80 degrees either side of the pose he died in: a man who died on straight legs could lie with a knee 80 degrees
  * forwards, a kneeling one with a leg folded to 206. An elbow turned about an axis across the man too, not across his arm, and rested 64 degrees
  * the wrong way or folded to 215.
+ *
+ * GH-3169: and his thigh lies no further behind him than a hip goes. Its stops were 57 degrees either way about the world's own axes.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { instantiateMeshUnit } from '../units/mesh-unit';
 import { loadRapier, type Rapier } from './rapier';
-import { buildFigures, drawnFigureRoots, figureLinks, foldRoom, elbowAxis, groundPatch, rigFault, writePose } from './ragdoll-rig';
+import { buildFigures, drawnFigureRoots, figureLinks, foldRoom, elbowAxis, groundPatch, hipJoint, rigFault, writePose } from './ragdoll-rig';
 import { play, type Death } from './ragdoll-settle-lib';
 import { skinnedFiles, type SkinnedFile } from './ragdoll-throw-lib';
 import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident } from './ragdoll-world';
@@ -62,7 +64,7 @@ function limbsOf(root: THREE.Bone, unit: THREE.Object3D): Limb[] {
 }
 
 /** One death, by its number: who he is and where the shot comes from. */
-function die(f: SkinnedFile, clip: Death['clip'], k: number, turned = 0): { name: string; arm: boolean; deg: number }[] {
+function die(f: SkinnedFile, clip: Death['clip'], k: number, turned = 0): { limbs: { name: string; arm: boolean; deg: number }[]; hips: number[] } {
   const e = instantiateMeshUnit(f.template, f.file);
   play(e, clip, 0.2);
   // The group a squad's man stands in is what turns him about.
@@ -70,12 +72,26 @@ function die(f: SkinnedFile, clip: Death['clip'], k: number, turned = 0): { name
   const bearing = 0.3 + (k * Math.PI) / 12;
   const { figures, driver } = buildFigures(e, f.template, AT, { entityId: 100 + k * 7, deathTick: 40, away: [Math.cos(bearing), Math.sin(bearing)] });
   const limbs = drawnFigureRoots(e.root).flatMap((root) => limbsOf(root, e.root));
+  // Each thigh against the trunk it hangs from: forward and down as the pelvis carried them when he stood.
+  const thighs = drawnFigureRoots(e.root).flatMap((root) => {
+    const links = figureLinks(root);
+    const facing = turn(root.parent ?? e.root);
+    const pelvis = links[0].bone;
+    const [ahead, down] = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0)].map((v) => v.applyQuaternion(facing).applyQuaternion(turn(pelvis).invert()));
+    return links.filter((l) => !l.hinge && l.parent === 0 && l.bone.name.includes('_thigh')).map((l) => ({ pelvis, thigh: l.bone, knee: links.find((m) => m.hinge && links[m.parent] === l)?.bone ?? l.shapeBones[1], ahead, down }));
+  });
   const inc = new RagdollIncident(R, { t0Ms: 0, figures, ground: groundPatch(AT.x, AT.z, () => 0), boxes: [] });
   const end = MAX_STEPS * PHYSICS_STEP_MS + 1;
   inc.advanceTo(end);
   writePose(driver, inc.poseAt(end, new Float64Array(inc.bodyCount * POSE_STRIDE)));
   e.root.updateMatrixWorld(true);
-  return limbs.map((l) => {
+  const hips = thighs.map(({ pelvis, thigh, knee, ahead, down }) => {
+    const leg = at(knee).sub(at(thigh)).applyQuaternion(turn(pelvis).invert());
+    const deg = Math.atan2(leg.dot(ahead), leg.dot(down)) * DEG;
+    // Folded up past his own chest, not 180 behind him.
+    return deg < -135 ? deg + 360 : deg;
+  });
+  const bends = limbs.map((l) => {
     const axis = l.folds.clone().applyQuaternion(turn(l.upper));
     const a = at(l.lower).sub(at(l.upper)).projectOnPlane(axis);
     const b = at(l.end).sub(at(l.lower)).projectOnPlane(axis);
@@ -83,7 +99,68 @@ function die(f: SkinnedFile, clip: Death['clip'], k: number, turned = 0): { name
     // Past 180 folded reads as past 180 the other way: no limb here ever went 100 degrees the wrong way.
     return { name: l.lower.name, arm: l.arm, deg: deg < -100 ? deg + 360 : deg };
   });
+  return { limbs: bends, hips };
 }
+
+describe('a dead man\'s hips (GH-3169)', () => {
+  // Of 1,896 deaths pushed at 0.5 m/s, the worst four files' worst, by how far behind him a thigh lay on 24 Dec with the old stops. (A Mortar Team's worst was 89 and is 45
+  // yet: one of those counted below.)
+  for (const [file, clip, k, was] of [
+    ['manpad_team.glb', 'idle', 7, 99],
+    ['mortar_crew.glb', 'idle', 5, 96],
+    ['atgm_cell.glb', 'idle', 15, 88],
+    ['at_nlos_team.glb', 'move', 22, 86],
+  ] as const) it(`${file}, ${clip}, death ${k} (a thigh was ${was} degrees behind him)`, () => {
+    const { hips } = die(files.find((f) => f.file === file)!, clip, k);
+    expect(hips.length).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...hips), 'degrees, less than 0 behind him').toBeGreaterThan(-25);
+  });
+
+  it('of every team, killed standing, in mid-stride, on one knee and pinned, few thighs lie behind him', () => {
+    let all = 0;
+    let behind = 0;
+    for (const f of files) {
+      for (const clip of ['idle', 'move', 'kneel', 'pinned'] as const) {
+        if (!f.template.clips.has(clip)) continue;
+        for (const k of [0, 6, 12, 18]) {
+          for (const deg of die(f, clip, k).hips) {
+            all++;
+            if (deg < -20) behind++;
+          }
+        }
+      }
+    }
+    expect(all).toBe(1352);
+    // It was 254 of them, and is 51. What is left is the solver's: a man's own weight on a leg bent back under him, and a leg turned out to the side.
+    expect(behind).toBeLessThan(70);
+  }, 120_000);
+
+  it('a man turned about in his squad bends his hips his own way, not his team\'s', () => {
+    // About his team's right hand instead of his own: 8, 2 and 5 thighs behind him.
+    for (const file of ['inf_squad.glb', 'charge_squad.glb', 'militia_cell.glb']) {
+      const f = files.find((x) => x.file === file)!;
+      const hips = [0, 6, 12, 18].flatMap((k) => die(f, 'idle', k, -1.6).hips);
+      expect(hips.length, file).toBeGreaterThanOrEqual(16);
+      expect(hips.filter((deg) => deg < -20).map(Math.round), `${file}: degrees, less than 0 behind him`).toEqual([]);
+    }
+  });
+
+  it('the hip of one leg by hand: 9.5 degrees back and 120 forward of a leg hanging down, whichever leg, and what he was drawn at is his to keep', () => {
+    const right = new THREE.Vector3(0, 0, 1);
+    // He faces +x: hip at the side `z`, knee `deg` forward of straight down and `out` to the side.
+    const joint = (deg: number, z: number, out = 0): { from: number; to: number; now: number } => {
+      const { turned, bend } = hipJoint(bone(0, 1, z), bone(0.4 * Math.sin(deg / DEG), 1 - 0.4 * Math.cos(deg / DEG), z + out), right);
+      const [from, to] = bend.map((x) => Math.round((deg + (x - turned) * DEG) * 1000) / 1000);
+      return { from, to, now: Math.round(turned * DEG * 1000) / 1000 };
+    };
+    // The middle of the range is 55.25 forward.
+    expect(joint(0, 0.1)).toEqual({ from: -9.5, to: 120, now: -55.25 });
+    expect(joint(90, -0.1)).toEqual({ from: -9.5, to: 120, now: 34.75 });
+    expect(joint(30, 0.1, 0.3)).toEqual({ from: -9.5, to: 120, now: -25.25 });
+    expect(joint(-25, 0.1)).toEqual({ from: -25, to: 120, now: -80.25 });
+    expect(joint(130, 0.1)).toEqual({ from: -9.5, to: 130, now: 74.75 });
+  });
+});
 
 describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
   // The worst of 1,896 deaths pushed at 0.5 m/s, by what the worst knee read on 24 Dec with the old stops.
@@ -106,7 +183,7 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
     ['inf_squad.glb', 'kneel', 13, 'an elbow was folded to 202'],
     ['demo_squad.glb', 'idle', 5, 'an elbow was folded to 185'],
   ] as const) it(`${file}, ${clip}, death ${k} (${was})`, () => {
-    const limbs = die(files.find((f) => f.file === file)!, clip, k);
+    const { limbs } = die(files.find((f) => f.file === file)!, clip, k);
     // The MANPAD Team stands one man, the others two or more.
     expect(limbs.length).toBeGreaterThanOrEqual(file === 'manpad_team.glb' ? 2 : 4);
     for (const { name, deg } of limbs) {
@@ -124,7 +201,7 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
       for (const clip of ['idle', 'move', 'kneel', 'pinned'] as const) {
         if (!f.template.clips.has(clip)) continue;
         for (const k of [0, 6, 12, 18]) {
-          for (const { name, arm, deg } of die(f, clip, k)) {
+          for (const { name, arm, deg } of die(f, clip, k).limbs) {
             if (arm) elbows++;
             else knees++;
             if (!arm) teams.add(f.file);
@@ -160,7 +237,7 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
     for (const file of ['inf_squad.glb', 'mortar_team.glb', 'charge_squad.glb', 'militia_cell.glb']) {
       const f = files.find((x) => x.file === file)!;
       for (const k of [0, 6, 12, 18]) {
-        for (const { name, deg } of die(f, 'idle', k, 1.6)) {
+        for (const { name, deg } of die(f, 'idle', k, 1.6).limbs) {
           expect.soft(deg, `${name}, death ${k}, degrees`).toBeGreaterThan(STRAIGHT);
           expect.soft(deg, `${name}, death ${k}, degrees`).toBeLessThan(FOLDED);
         }
@@ -192,6 +269,7 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
   it('a knee and an elbow have the whole of their bend and no more, wherever in it he died; nothing else has stops of its own', () => {
     let knees = 0;
     let elbows = 0;
+    let hips = 0;
     for (const f of files) {
       for (const clip of ['idle', 'move', 'kneel', 'pinned'] as const) {
         if (!f.template.clips.has(clip)) continue;
@@ -204,6 +282,8 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
           const arm = name.includes('_forearm_') && b.hinge !== null;
           if (!name.includes('_shin_') && !arm) {
             expect(b.bend, name).toBeUndefined();
+            expect(b.ball !== undefined, `${f.file} ${name}: a hip's stops`).toBe(name.includes('_thigh'));
+            if (b.ball) hips++;
             continue;
           }
           if (arm) elbows++;
@@ -219,5 +299,7 @@ describe('a dead man\'s knees and elbows (GH-3154, GH-3171)', () => {
     }
     expect(knees).toBe(272);
     expect(elbows).toBe(90);
+    // And the three officers' legs of one bone.
+    expect(hips).toBe(338);
   });
 });
