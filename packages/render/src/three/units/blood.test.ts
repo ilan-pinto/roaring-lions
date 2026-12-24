@@ -238,7 +238,7 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     expect(body).toContain('!this.bloodFor(typeId, side)');
     expect(body).toContain("this.programWarmer.warm('blood:spatter'");
     expect(body).toContain('warmBloodBody(');
-    expect(body).toContain('this.nodeDrawn() ||');
+    expect(body).toContain('this.warmBloodOnNode(typeId, side, variants);');
   });
 
   it('NODE: a bleeding man draws his twin only once adopted, so bleedDead and bleedWounded queue the adoption right after the cut', () => {
@@ -251,10 +251,7 @@ describe('the first pool compiles nothing (GH-3103): the blood programs are warm
     }
   });
 
-  it('NODE: there is no blood warm on the node path (GH-3117): the warm returns before it, and no backend carries a compileObject', () => {
-    const at = src.indexOf('private warmBloodForType(');
-    const body = src.slice(at, at + 1200);
-    expect(body).toContain('if (this.nodeDrawn() || this.bloodWarmedLists.has(variants)');
+  it('NODE: the warm is a drawn figure (GH-3117, `ThreeRenderer.blood-warm.test.ts`), never a compile call: `compileAsync` builds pipelines no pass uses', () => {
     for (const file of ['../ThreeRenderer.ts', '../backend/backend.ts', '../backend/node-backend.ts']) {
       expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).not.toContain('compileObject');
     }

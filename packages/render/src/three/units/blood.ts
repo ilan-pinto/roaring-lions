@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { hexToLinear } from '../terrain/shared';
 import { FX_RENDER_ORDER } from './render-order';
-import { recordLegacyBase } from '../twin-identity';
+import { legacyOf, recordLegacyBase } from '../twin-identity';
 import { instantiateMeshUnit, type MeshUnitTemplate } from './mesh-unit';
 import type { ProgramWarmer } from './program-warm';
 import { BLOOD_MAX_FIGURES, BLOOD_PART_ATTRIBUTE, BLOOD_RECORD_KEY, BLOOD_STAIN_ROUGHNESS, bloodNow } from './blood-maths';
@@ -376,7 +376,10 @@ export function bloodifyEntity(root: THREE.Object3D, rig: BloodRig, seed: number
     if (!mesh.isMesh) return;
     if (mesh.userData[BLOOD_USERDATA_KEY] === true) return;
     if (mesh.geometry.getAttribute(BLOOD_PART_ATTRIBUTE) === undefined) return;
-    const swap = (m: THREE.Material): THREE.Material => {
+    const swap = (drawn: THREE.Material): THREE.Material => {
+      // A clone site clones the LEGACY material (`twin-identity.ts`): a cut from the node twin has none of its hooks, so a wounded man
+      // lost his albedo floor on the node path (GH-3117). On a legacy boot this is `drawn`.
+      const m = legacyOf(drawn, mesh);
       if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
       let c = cut.get(m);
       if (c === undefined) {

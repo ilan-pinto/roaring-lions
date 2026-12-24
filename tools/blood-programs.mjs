@@ -4,29 +4,34 @@
 // (through `tsx`, because the music-off seed is `tools/src/ui-review/music-off.ts`, the one place that builds it.)
 // One browser, music off. Boots the sandbox, spawns two Rifle Squads, lets the scene draw, notes the programs, kills a squad, draws the fall and
 // the first pool, and prints every program that appeared in between; then a wounded man joins (after the measure: his own bleeding is blood too). Exit 1 on any of:
-//   - a program compiled by the first pool, LEGACY only (GH-3103: the first pool compiles nothing; the warm is `warmBloodForType`);
+//   - a program compiled by the first pool (GPU=legacy) or a render pipeline built by the first pool or by the first wounded man, his ring apart (GPU=webgpu):
+//     the warm is `warmBloodForType` (GH-3103), on a node boot `warmBloodOnNode` (GH-3117);
+//   - GPU=webgpu and not one pipeline counted before the fall: the counter is not wired, so a 0 after it would mean nothing;
 //   - no pool at all, after waiting for the stamp (a pool waits until its place is in sight, so the run steps and draws until one lands, up to a bound);
 //   - any console error or page error (a failed pipeline creation is one);
 //   - on a node boot (GPU=webgpu or webgl2): a man who bleeds (the dead squad, the wounded man) whose DRAWN material is not the unit twin
 //     carrying the blood term (`rl-node-material-unit:...blood`): a twin that merely exists is not enough, the mesh must draw it.
-// GPU=webgpu REPORTS the pipeline count and never fails on it: the WebGPU path has no blood warm-up yet (GH-3117, which holds Old Mac's readings, and only a Metal reading counts: 3 pipelines there, 0 on SwiftShader:
-// the first fall still compiles a pipeline and costs about 21 ms there). Its drawn-material check does fail.
+// Only a METAL reading of GPU=webgpu proves the warm-up: `METAL=1` on a Mac. SwiftShader has read 0 new pipelines with no warm at all (GH-3117), so
+// a pass there says nothing about pipelines (its drawn-material and console checks still count).
 // GPU=legacy (the default) counts three's programs (`info.programs`). GPU=webgpu counts the render pipelines the page asks the device for (the
 // page's `GPUDevice.createRenderPipeline[Async]` is wrapped before the game boots), and needs a WebGPU adapter: here SwiftShader's, through
 // `--use-webgpu-adapter=swiftshader`; a pipeline is named by its label and its colour/depth formats, so a target mismatch reads as a new line.
 // GPU=webgl2 is the node renderer on WebGL2: no program list, so only the drawn-material check runs.
 // `IGNORE=<regex>` drops a named error from the error gate (and says so).
-// `WARM=0` sets `window.__rlProgramWarm = false` (legacy only): the falsification arm, which exits 1 with 2 programs (the stained body, the spatter).
+// `WARM=0` sets `window.__rlProgramWarm = false`: the falsification arm, which exits 1 with 2 programs on legacy (the stained body, the spatter) and
+// 3 pipelines on GPU=webgpu METAL=1 (those two in the scene pass, and the AO pre-pass's for the instanced spatter).
 // `BLOODOFF=1` turns the renderer's Blood switch off after boot: no pool, no gate.
 import { chromium } from 'playwright';
+import { gpuLaunchArgs } from './src/ui-review/gpu.ts';
 import { musicOffInitScript } from './src/ui-review/music-off.ts';
 const MAP = process.argv[2] || 'beit_sahwan_outskirts';
 const GPU = process.env.GPU || 'legacy';
+const METAL = process.env.METAL === '1';
 (async () => {
-  const args = ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+  const args = METAL ? [...gpuLaunchArgs('metal'), '--enable-unsafe-webgpu'] : ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
   // The arm's own arguments (`tools/src/golden-diff/backend.ts`, `chromiumArgsFor`): without `--use-vulkan=swiftshader` the Dawn instance is dropped and nothing draws.
-  if (GPU === 'webgpu') args.push('--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-webgpu-adapter=swiftshader');
-  const b = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium', args });
+  if (GPU === 'webgpu' && !METAL) args.push('--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-webgpu-adapter=swiftshader');
+  const b = await chromium.launch({ executablePath: process.env.CHROMIUM || (METAL ? undefined : '/opt/pw-browsers/chromium'), args });
   const ctx = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   await ctx.addInitScript(musicOffInitScript());
   await ctx.addInitScript((warm) => {
@@ -57,7 +62,8 @@ const GPU = process.env.GPU || 'legacy';
     window.__men = L.sim.spawn(ty('inf_squad'), 0, Math.round(24.5 * F), Math.round(20.5 * F));
     L.sim.spawn(ty('inf_squad'), 0, Math.round(26.5 * F), Math.round(22.5 * F)); // the watcher: its sight reaches the body's tile (24.5,20.5); the guard below checks it
   });
-  const frames = (n, dt) => page.evaluate(([n, dt]) => { const r = window.__lions.renderer; r.camera.x = 26.5; r.camera.y = 22.3; r.camera.zoom = 2.5; for (let i = 0; i < n; i++) r.frame(1, dt); }, [n, dt]);
+  // One `frame()` per animation frame on a node boot: a second one in the same animation frame runs the post chain and does not draw the scene.
+  const frames = (n, dt) => page.evaluate(async ([n, dt, paced]) => { const r = window.__lions.renderer; r.camera.x = 26.5; r.camera.y = 22.3; r.camera.zoom = 2.5; for (let i = 0; i < n; i++) { if (paced) await new Promise((q) => window.requestAnimationFrame(q)); r.frame(1, dt); } }, [n, dt, GPU !== 'legacy']);
   const programs = () => page.evaluate((gpu) => gpu === 'legacy'
     ? (window.__lions.renderer.glRenderer.info.programs ?? []).map((p) => ({ id: p.id, name: p.name, key: String(p.cacheKey).slice(0, 400) }))
     : window.__pipes.map((key, id) => ({ id, name: key, key })), GPU);
@@ -88,6 +94,13 @@ const GPU = process.env.GPU || 'legacy';
   });
   await frames(8, 16);
   if (GPU !== 'legacy') { await page.waitForTimeout(2000); await frames(4, 16); }
+  const afterWounded = await programs();
+  const knownAfter = new Set(after.map((p) => p.id));
+  const newForWounded = GPU === 'webgpu' ? afterWounded.filter((p) => !knownAfter.has(p.id)) : [];
+  // The ring under a wounded man is the selection ring's material, not blood: whatever is selected first builds it, and nothing is selected in this
+  // script before him. Reported, not failed.
+  const freshRing = newForWounded.filter((p) => /selection-ring/.test(p.key));
+  const freshWounded = newForWounded.filter((p) => !/selection-ring/.test(p.key));
   // What the bleeding men DRAW: the material on every mesh that carries the blood record, for the fallen squad and the wounded man.
   const drawn = await page.evaluate(() => {
     const R = window.__lions.renderer; const out = [];
@@ -98,13 +111,15 @@ const GPU = process.env.GPU || 'legacy';
     });
     return out;
   });
-  console.log(JSON.stringify({ gpu: GPU, pools, marks, programsBefore: before.length, newPrograms: fresh.length, fresh: fresh.map((p) => p.key), ...(process.env.DUMP ? { all: after.map((p) => p.key) } : {}), drawn: [...new Set(drawn.map((d) => `${d.who}: ${d.name} node=${d.node}`))], logs: logs.slice(0, 6) }, null, 1));
+  console.log(JSON.stringify({ gpu: GPU, pools, marks, programsBefore: before.length, newPrograms: fresh.length, fresh: fresh.map((p) => p.key), freshWounded: freshWounded.map((p) => p.key), ringForWounded: freshRing.length, ...(process.env.DUMP ? { all: after.map((p) => p.key) } : {}), drawn: [...new Set(drawn.map((d) => `${d.who}: ${d.name} node=${d.node}`))], logs: logs.slice(0, 6) }, null, 1));
   await b.close();
   const problems = [];
   if (!process.env.BLOODOFF) {
     if (!pools) problems.push(`no pool was stamped (${marks?.pending ?? '?'} pending)`);
     if (GPU === 'legacy' && fresh.length > 0) problems.push(`the first pool compiled ${fresh.length} program(s)`);
-    if (GPU === 'webgpu' && fresh.length > 0) console.log(`REPORT (GH-3117, not a failure): the first fall asked the device for ${fresh.length} render pipeline(s). Only a Metal reading counts (3 there, 0 on SwiftShader).`);
+if (GPU === 'webgpu' && before.length === 0) problems.push('no render pipeline was counted before the fall: the counter is not wired');
+    if (GPU === 'webgpu' && fresh.length > 0) problems.push(`the first fall built ${fresh.length} render pipeline(s): ${fresh.map((p) => p.key).join(' / ')}`);
+    if (freshWounded.length > 0) problems.push(`the first wounded man built ${freshWounded.length} render pipeline(s): ${freshWounded.map((p) => p.key).join(' / ')}`);
     if (GPU !== 'legacy') {
       for (const who of ['dead', 'wounded']) {
         const mine = drawn.filter((d) => d.who === who);

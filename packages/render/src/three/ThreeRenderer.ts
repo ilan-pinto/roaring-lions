@@ -792,6 +792,7 @@ import { bloodAllowed } from './units/blood-gate';
 import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
+import { hideUncut, NodeDrawWarm } from './units/node-draw-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
 import type { MeshFaction } from './units/mesh-role';
 /** Re-exported so `app` can name the side a mesh unit fights for without
@@ -1489,6 +1490,8 @@ export class ThreeRenderer implements Renderer {
   private programWarmer: ProgramWarmer | null = null;
   /** GH-3103: the legacy blood warm (`warmBloodForType`): the variants lists done, and a counter for the warm keys. */
   private bloodWarmSeq = 0;
+  /** GH-3117: the node path's warm-up, the figures waiting for one drawn frame. Empty on a legacy boot. */
+  private readonly nodeDrawWarm = new NodeDrawWarm();
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
@@ -4704,6 +4707,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2217: the warm-up's kept fade clones and depth stand-ins, while the context lives.
     this.programWarmer?.dispose();
     this.programWarmer = null;
+    this.nodeDrawWarm.dispose();
     // Anything a rebuild retired and no frame has drawn past yet.
     this.disposeRetired();
     this.groundLayer?.dispose();
@@ -5331,6 +5335,7 @@ export class ThreeRenderer implements Renderer {
       this.applyZoomFade();
       this.flushNodeAdoption();
       this.nodeBackend.render(this.scene, camera);
+      this.nodeDrawWarm.afterRender();
     } else if (this.post) {
       this.applyZoomFade();
       this.post.render();
@@ -9315,12 +9320,15 @@ export class ThreeRenderer implements Renderer {
    * (its source program plus the blood patch) and the spatter's unlit one. Both are compiled when a type's first figure is cloned
    * (the sky light and the decoded textures are on the template's materials by then, and a program key reads both), only when
    * Blood is on and the type may bleed, the way GH-2217 warms a vehicle's death. Once per variants list, through the
-   * program warmer (`warmBloodBody`; the spatter once). LEGACY ONLY: the node path has no warm here (GH-3117; it needs pipelines for
-   * the scene pass's own target, which a first try got wrong, so nothing is better than that).
+   * program warmer (`warmBloodBody`; the spatter once). A node boot warms by drawing instead (`warmBloodOnNode`, GH-3117).
    */
   private warmBloodForType(typeId: string, side: number, variants: readonly MeshUnitTemplate[]): void {
-    if (this.nodeDrawn() || this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
+    if (this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
     this.bloodWarmedLists.add(variants);
+    if (this.nodeDrawn()) {
+      this.warmBloodOnNode(typeId, side, variants);
+      return;
+    }
     const seq = this.bloodWarmSeq++;
     variants.forEach((template, k) => {
       const probe = bloodProbeFigure(template, typeId);
@@ -9333,6 +9341,36 @@ export class ThreeRenderer implements Renderer {
       this.programWarmer ??= new ProgramWarmer(this.glRenderer);
       this.programWarmer.warm('blood:spatter', this.ensureSpatter().mesh, this.viewCamera, this.scene);
     }
+  }
+
+  /**
+   * GH-3117: the same on a node boot, where a pipeline can only be got right by the pass that draws with it (`units/node-draw-warm.ts`):
+   * one figure of each variant, cut for blood and adopted, is drawn far out of view by the frame that draws the type's first living man.
+   * The spatter's mesh only has to exist (it stays in the scene, no drops, and an empty instanced mesh still asks for its pipelines in the
+   * scene pass and the AO pre-pass). The type a man of this one falls WOUNDED as is warmed with him: his own first clone already bleeds,
+   * so warming at that clone would be the hitch itself. If its template is not in yet, it warms at its own first clone.
+   */
+  private warmBloodOnNode(typeId: string, side: number, variants: readonly MeshUnitTemplate[]): void {
+    if (!programWarmOn()) return;
+    const type = this.sim.unitTypes.find((t) => t.id === typeId);
+    const woundedType = type?.isWounded === true;
+    for (const template of variants) {
+      const probe = bloodProbeFigure(template, typeId);
+      const rig = bloodRigOfRoot(probe);
+      if (rig === null) continue;
+      // As a living man gets it, and BEFORE the cut: it turns the stencil write on for the materials the outline tests, and a pipeline is
+      // keyed by its stencil state (without this the warm built the right shader in the wrong pipeline, and the fall built its own).
+      attachMeshSilhouette(probe, this.silhouetteMaterialFor(side));
+      bloodifyEntity(probe, rig, 0, false, 0, this.bloodBodyTonesNow());
+      // A standing man has already drawn everything on him but the parts the cut touched, and every extra mesh costs a node build.
+      if (!woundedType) hideUncut(probe);
+      this.queueNodeAdoption(probe);
+      this.nodeDrawWarm.add(this.scene, probe);
+    }
+    if (this.opts.quality?.fxDetail !== 0) this.ensureSpatter();
+    const fallsAs = type?.wounds?.typeId;
+    const wounded = fallsAs === undefined || this.coldUnitTypes.has(fallsAs) ? undefined : this.infantryTemplates(fallsAs, side);
+    if (fallsAs !== undefined && wounded !== undefined) this.warmBloodForType(fallsAs, side, wounded);
   }
 
   /**
