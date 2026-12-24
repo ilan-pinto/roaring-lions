@@ -12,6 +12,8 @@
  *  - every blast light is at intensity 0 for it (a light that is switched off would change the light count and relink every lit
  *    program, so the intensity is what moves), and put back;
  *  - the marks the fight left stay: both decal pools are drawn;
+ *  - the supply route (shown only while the player looks at logistics) and a body fading out of the world are hidden too;
+ *  - after a house falls the photograph waits for its ruin: one photograph, of the ruin at rest, never of the house;
  *  - every top-level object the photograph draws is one this spec can NAME. A new effect added to the scene and not to the
  *    photograph's hide list fails here until someone decides what it is.
  *
@@ -21,8 +23,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
-import { ThreeRenderer } from './ThreeRenderer';
+import { GROUND_PHOTO_HOLD_TICKS, ThreeRenderer } from './ThreeRenderer';
 import { DECOR_ROAD } from './terrain/shared';
+import { MESH_SCALE } from './units/mesh-anim';
 
 let onRender: (() => void) | null = null;
 
@@ -127,6 +130,21 @@ interface Private {
   flashLights: { lights: readonly THREE.PointLight[] };
   decalsPersistent: { mesh: Obj };
   decalsFading: { mesh: Obj };
+  supplyRoute: { group: Obj };
+  meshDeparting: Array<{ entity: { root: Obj } }>;
+  buildingMeshIdleTemplates: Map<string, unknown>;
+  buildingMeshWreckTemplates: Map<string, unknown>;
+  buildingMeshBounds: Map<string, THREE.Vector3>;
+  buildingMeshIdleEntities: Map<number, Obj>;
+  buildingMeshWreckEntities: Map<number, Obj>;
+  buildingMeshSettling: Map<number, unknown>;
+  instancedSettling: Map<number, unknown>;
+  structureInstances: {
+    setIdleTemplate(typeId: string, template: unknown): void;
+    setWreckTemplate(typeId: string, template: unknown): void;
+    hasIdle(s: number): boolean;
+    hasWreck(s: number): boolean;
+  };
 }
 const priv = (r: ThreeRenderer): Private => r as unknown as Private;
 
@@ -254,6 +272,137 @@ describe('the minimap photograph draws no effect (GH-3136)', () => {
   });
 });
 
+describe('the minimap photograph draws no passing display and no leaving body (GH-3136)', () => {
+  it('the supply route, drawn only while the player looks at logistics, is hidden for the photograph and showing after', () => {
+    const { r, p } = setUp();
+    p.supplyRoute.group.visible = true;
+    const seen: boolean[] = [];
+    onRender = () => seen.push(p.supplyRoute.group.visible);
+    expect(r.captureGroundAlbedo(32)).not.toBeNull();
+    expect(seen.length).toBeGreaterThanOrEqual(1);
+    expect(seen.some(Boolean), 'the route line was drawn into the photograph').toBe(false);
+    expect(p.supplyRoute.group.visible).toBe(true);
+    r.dispose();
+  });
+
+  it('a body fading out as it is evacuated is hidden for the photograph and showing after', () => {
+    const { r, p } = setUp();
+    const leaving = new THREE.Group();
+    p.scene.add(leaving);
+    p.meshDeparting.push({ entity: { root: leaving } });
+    const seen: boolean[] = [];
+    onRender = () => seen.push(leaving.visible);
+    expect(r.captureGroundAlbedo(32)).not.toBeNull();
+    expect(seen.length).toBeGreaterThanOrEqual(1);
+    expect(seen.some(Boolean), 'a body that is leaving was drawn into the photograph').toBe(false);
+    expect(leaving.visible).toBe(true);
+    p.meshDeparting.length = 0;
+    p.scene.remove(leaving);
+    r.dispose();
+  });
+});
+
+/**
+ * The photograph is retaken after a house falls, and the house does not turn into its ruin at once: the standing model is kept
+ * under the collapse cloud for 420 ms, then the ruin grows in over 350 ms. A photograph taken before that shows a house that is
+ * no longer there, and nothing retook it. Each test plays the fall on the frame and sim clocks and records, at every render of
+ * a photograph, which of the two models the scene holds.
+ */
+describe('the photograph after a house falls shows its ruin, not the house (GH-3136)', () => {
+  const HOUSE = [10 * MAP + 10, 10 * MAP + 11];
+  function model(name: string): { root: Obj; materials: THREE.Material[]; geometries: THREE.BufferGeometry[] } {
+    const root = new THREE.Group();
+    root.name = name;
+    root.scale.setScalar(MESH_SCALE);
+    const material = new THREE.MeshStandardMaterial();
+    const geometry = new THREE.BoxGeometry(2, 2, 2);
+    root.add(new THREE.Mesh(geometry, material));
+    return { root, materials: [material], geometries: [geometry] };
+  }
+  interface Shot {
+    /** Ticks since the fall. */
+    tick: number;
+    standing: boolean;
+    ruin: boolean;
+    settling: boolean;
+  }
+  /** One house, felled at tick 0 with the player watching; the minimap asks every 5 ticks, as `minimap.ts` does. */
+  function fall(opts: { ruinModel: boolean; instanced?: boolean; framesPerTick: number; frameMs: number; ticks: number }): { shots: Shot[]; standingAtEnd: boolean; ruinAtEnd: boolean } {
+    const sim = new Sim({ seed: 1, width: MAP, height: MAP, capacity: 4 });
+    const type = sim.addStructureType({ id: 'house', hp_per_tile: 80, height_px: 20, color: 'dust.1' });
+    const house = sim.addStructure(type, HOUSE);
+    const r = new ThreeRenderer(sim, makeOpts());
+    const p = priv(r);
+    const standingModel = model('standing');
+    const ruinModel = model('ruin');
+    p.buildingMeshIdleTemplates.set('house', standingModel);
+    if (opts.ruinModel) p.buildingMeshWreckTemplates.set('house', ruinModel);
+    // A type drawn instanced (a wall, a house of the instanced list) keeps its models in `structureInstances`, not as clones.
+    if (opts.instanced) {
+      p.structureInstances.setIdleTemplate('house', standingModel);
+      p.structureInstances.setWreckTemplate('house', ruinModel);
+    }
+    const standing = (): boolean => p.buildingMeshIdleEntities.has(house) || p.structureInstances.hasIdle(house);
+    const ruin = (): boolean => p.buildingMeshWreckEntities.has(house) || p.structureInstances.hasWreck(house);
+    const settling = (): boolean => p.buildingMeshSettling.has(house) || p.instancedSettling.has(house);
+    p.buildingMeshBounds.set('house', new THREE.Vector3(2, 2, 1));
+    r.setDecor(new Uint8Array(MAP * MAP));
+    r.frame(1, 0);
+    expect(r.captureGroundAlbedo(32), 'the first photograph').not.toBeNull();
+    expect(standing(), 'the house stands before it falls').toBe(true);
+    expect(p.structureInstances.hasIdle(house), 'drawn instanced, or as a clone, as asked').toBe(opts.instanced === true);
+    sim.debugDestroyStructure(house);
+    r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: house, by: -1 }]);
+    const shots: Shot[] = [];
+    for (let tick = 0; tick < opts.ticks; tick++) {
+      if (tick % 5 === 4) {
+        // Only a render of the photograph is recorded: an ordinary frame renders the scene too.
+        let drew = false;
+        onRender = () => (drew = true);
+        r.captureGroundAlbedo(32);
+        onRender = null;
+        if (drew) shots.push({ tick, standing: standing(), ruin: ruin(), settling: settling() });
+      }
+      for (let k = 0; k < opts.framesPerTick; k++) r.frame((k + 1) / opts.framesPerTick, opts.frameMs);
+      sim.tick();
+    }
+    const out = { shots, standingAtEnd: standing(), ruinAtEnd: ruin() };
+    r.dispose();
+    return out;
+  }
+
+  it('at game speed ONE photograph follows the fall, and it shows the ruin at rest: not the house, and not a ruin still growing', () => {
+    // 3 frames of 16.7 ms a tick: the model is swapped 420 ms after the fall (tick 8) and at rest 350 ms later (tick 15).
+    const { shots, standingAtEnd, ruinAtEnd } = fall({ ruinModel: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 60 });
+    expect([standingAtEnd, ruinAtEnd], 'the scene ends with the ruin').toEqual([false, true]);
+    expect(shots).toEqual([{ tick: 19, standing: false, ruin: true, settling: false }]);
+  });
+
+  it(`a wait longer than ${GROUND_PHOTO_HOLD_TICKS} ticks is photographed at the limit, house and all, and ONCE when the ruin is at rest`, () => {
+    // One 5 ms frame a tick (a game run fast): the swap comes 84 ticks after the fall and the ruin rests 70 ticks later.
+    const { shots } = fall({ ruinModel: true, framesPerTick: 1, frameMs: 5, ticks: 220 });
+    expect(shots.length, 'photographs after the fall').toBeGreaterThanOrEqual(2);
+    expect(shots[0]).toEqual({ tick: 24, standing: true, ruin: false, settling: false });
+    expect(shots[shots.length - 1]).toMatchObject({ standing: false, ruin: true, settling: false });
+    // Only the limit photographs the house that is gone or the ruin still growing: every `GROUND_PHOTO_HOLD_TICKS`, no more often.
+    const early = shots.filter((s) => s.standing || s.settling).map((s) => s.tick);
+    expect(early.length).toBe(shots.length - 1);
+    for (let i = 1; i < early.length; i++) expect(early[i]! - early[i - 1]!).toBeGreaterThanOrEqual(GROUND_PHOTO_HOLD_TICKS);
+  });
+
+  it('a building drawn instanced is held the same way: ONE photograph, of its ruin at rest', () => {
+    const { shots, standingAtEnd, ruinAtEnd } = fall({ ruinModel: true, instanced: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 60 });
+    expect([standingAtEnd, ruinAtEnd]).toEqual([false, true]);
+    expect(shots).toEqual([{ tick: 19, standing: false, ruin: true, settling: false }]);
+  });
+
+  it('a type with no ruin model is photographed ONCE, when its standing model has gone', () => {
+    const { shots, standingAtEnd, ruinAtEnd } = fall({ ruinModel: false, framesPerTick: 3, frameMs: 50 / 3, ticks: 60 });
+    expect([standingAtEnd, ruinAtEnd]).toEqual([false, false]);
+    expect(shots).toEqual([{ tick: 9, standing: false, ruin: false, settling: false }]);
+  });
+});
+
 describe('the minimap photograph keeps what the fight left on the ground (GH-3136)', () => {
   it('both decal pools (craters, scorch, rubble, tracks) are drawn', () => {
     const { r, p } = setUp();
@@ -282,7 +431,6 @@ describe('everything the photograph draws has a name (GH-3136)', () => {
     propMesh: Obj | null;
     trailMesh: { mesh: Obj };
     tunnelProps: { group: Obj };
-    supplyRoute: { group: Obj };
     garrisonBanners: { mesh: Obj };
   }
   function named(r: ThreeRenderer): Map<Obj, string> {
@@ -305,8 +453,7 @@ describe('everything the photograph draws has a name (GH-3136)', () => {
     name(p.decalsFading.mesh, 'fading decals');
     name(k.trailMesh.mesh, 'the tunnel trail');
     name(k.tunnelProps.group, 'tunnel props');
-    // Standing state the photograph has always held (not effects; left as they were).
-    name(k.supplyRoute.group, 'the supply route');
+    // State the photograph has always held. It ends (a garrison leaves), and the photograph does not follow it: a known limit.
     name(k.garrisonBanners.mesh, 'garrison banners');
     return out;
   }
