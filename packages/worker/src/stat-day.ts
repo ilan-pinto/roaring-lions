@@ -208,8 +208,9 @@ const crashesOf = (events: string): string => {
 function crashSql(table: 'events' | 'event_batch'): string {
   const of = table === 'events' ? `CASE WHEN type = 'client_error' AND dev = 0 AND json_valid(payload) THEN COALESCE(' ' || ${crashHash("(payload ->> '$.hash')")}, '') ELSE '' END` : crashesOf('events');
   const each = Array.from({ length: CRASHES_A_REQUEST }, (_, i) => i + 1);
+  const slice = `SELECT ${of} AS rest0 FROM ${table} WHERE id > ?1 AND id <= ?2 AND received_at <= ?4`;
   // One crash is taken off the front, with every repeat of it, for each a request may add.
-  const taken = each.reduce((from, i) => `SELECT *, substr(rest${i - 1}, 2, 8) AS h${i}, replace(rest${i - 1}, substr(rest${i - 1}, 1, 9), '') AS rest${i} FROM (${from})`, `SELECT ${of} AS rest0 FROM ${table} WHERE id > ?1 AND id <= ?2 AND received_at <= ?4`);
+  const taken = each.reduce((from, i) => `SELECT *, substr(rest${i - 1}, 2, 8) AS h${i}, replace(rest${i - 1}, substr(rest${i - 1}, 1, 9), '') AS rest${i} FROM (${from})`, slice);
   return `INSERT INTO stat_day (kind, name, day, totals)
           WITH met AS MATERIALIZED (SELECT ${each.map((i) => `h${i}`).join(', ')} FROM (${taken}) WHERE rest0 <> ''),
           named AS (
