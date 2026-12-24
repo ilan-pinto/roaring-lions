@@ -102,7 +102,7 @@ describe('tunnel x-ray (GH-471)', () => {
     run(60);
     expect(sim.tunnelContactLevel(0, route)).toBe(2);
     expect(priv.tunnelXray.clock.strength[route]).toBeGreaterThan(0.9);
-    expect(priv.tunnelXray.figures.count).toBe(2);
+    expect(priv.tunnelXray.dots.count).toBe(2);
     expect(priv.tunnelXray.drawCalls).toBeGreaterThanOrEqual(3);
   });
 
@@ -110,7 +110,7 @@ describe('tunnel x-ray (GH-471)', () => {
     const { sim, route, priv, run } = world({ marker: false, fighters: 2 });
     run(60);
     expect(sim.tunnelContactLevel(0, route)).toBe(0);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
     expect(priv.tunnelXray.drawCalls).toBe(0);
   });
 
@@ -127,7 +127,7 @@ describe('tunnel x-ray (GH-471)', () => {
     run(260); // past the ~16 s the sim takes to forget
     expect(sim.tunnelContactLevel(0, route)).toBe(0);
     expect(priv.tunnelXray.clock.strength[route]).toBe(0);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
   });
 
   it('GH-681: a buried unit shows only to the side that identified its route -- never to the other seat', () => {
@@ -139,7 +139,7 @@ describe('tunnel x-ray (GH-471)', () => {
     run(60);
     expect(sim.tunnelContactLevel(0, route)).toBe(2);
     expect(sim.tunnelContactLevel(1, route)).toBe(0);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
     expect(priv.tunnelXray.drawCalls).toBe(0);
   });
 
@@ -156,44 +156,31 @@ describe('tunnel x-ray (GH-471)', () => {
     expect(priv.buildTrailInput().routeLevel(route)).toBe(1);
   });
 
-  it('GH-3098: an end with a building between it and the camera draws as a ring; razed, it is a well again; the vent opens when the sim says so', () => {
+  it('GH-3098: the vent is a shaft exactly when the sim\'s is, and only on a route the seat has identified', () => {
     const { sim, route, priv, run } = world({ marker: true, fighters: 0 });
-    // One tile nearer the camera than the mouth (2, 2), on both axes; nothing near the vent (8, 2).
-    const house = sim.addStructure(sim.addStructureType({ id: 'hut', hp_per_tile: 80, height_px: 60, color: 'dust.1' }), [3 * 16 + 3]);
+    const vent = vi.spyOn(priv.tunnelXray, 'setVentOpen');
     run(5);
-    const flags = (): number[] => {
-      const wells = priv.tunnelXray.group.children.find((m) => (m as { geometry?: { getAttribute(n: string): unknown } }).geometry?.getAttribute('aFlag') !== undefined);
-      const f = (wells as unknown as { geometry: { getAttribute(n: string): { array: Float32Array } } }).geometry.getAttribute('aFlag').array;
-      return [f[0], f[1], f[8], f[9]];
-    };
-    // Mouth covered and open; vent uncovered, and a hole exactly when the sim's is.
     expect(sim.tnVentOpen[route]).toBe(1);
-    expect(flags()).toEqual([1, 1, 0, 1]);
+    expect(vent).toHaveBeenLastCalledWith(route, true);
     sim.tnVentOpen[route] = 0;
     run(1);
-    expect(flags()).toEqual([1, 1, 0, 0]);
-    sim.structures.alive[house] = 0;
-    run(1);
-    expect(flags().slice(0, 2)).toEqual([0, 1]);
+    expect(vent).toHaveBeenLastCalledWith(route, false);
+    const blind = world({ marker: false, fighters: 0 });
+    const never = vi.spyOn(blind.priv.tunnelXray, 'setVentOpen');
+    blind.run(5);
+    expect(never).not.toHaveBeenCalled();
   });
 
-  it('GH-3098: a garden wall in the same place hides nothing', () => {
-    const { sim, priv, run } = world({ marker: true, fighters: 0 });
-    const covered = vi.spyOn(priv.tunnelXray, 'setEnd');
-    // Two tiles nearer on both axes: the sight line is over a tile up when it gets there.
-    sim.addStructure(sim.addStructureType({ id: 'low', hp_per_tile: 80, height_px: 14, color: 'dust.1' }), [4 * 16 + 4]);
-    run(5);
-    expect(covered.mock.calls.filter(([, end]) => end === 0).map(([, , c]) => c)).not.toContain(true);
-    expect(covered).toHaveBeenCalled();
-    sim.addStructure(sim.addStructureType({ id: 'tall', hp_per_tile: 80, height_px: 90, color: 'dust.1' }), [5 * 16 + 5]);
-    covered.mockClear();
-    run(5);
-    expect(covered.mock.calls.filter(([, end]) => end === 0).map(([, , c]) => c)).toContain(true);
+  it('GH-3098: the mission\'s time of day and weather reach the soil and what jumps on it', () => {
+    const sim = new Sim({ seed: 7, width: 16, height: 16, capacity: 8 });
+    const settingOf = (o: Partial<RendererOptions>): unknown => (new ThreeRenderer(sim, { ...makeOpts(), ...o }) as unknown as { tunnelXray: { setting: unknown } }).tunnelXray.setting;
+    expect(settingOf({})).toEqual({ light: 1, relief: 1.65, wet: false });
+    expect(settingOf({ timeOfDay: 'dusk', weather: 'rain' })).toEqual({ light: 0.4, relief: 2.1, wet: true });
   });
 
-  it('GH-3098: the camera\'s zoom sets the width of every line', () => {
+  it('GH-3098: the camera\'s zoom sets how wide a pixel is on the ground', () => {
     const { renderer, priv, run } = world({ marker: true, fighters: 0 });
-    const px = (): number => (priv.tunnelXray.figures.material as unknown as { uniforms: { uPx: { value: number } } }).uniforms.uPx.value;
+    const px = (): number => (priv.tunnelXray as unknown as { marksMat: { uniforms: { uPx: { value: number } } } }).marksMat.uniforms.uPx.value;
     renderer.camera.zoom = 1;
     run(1);
     const one = px();

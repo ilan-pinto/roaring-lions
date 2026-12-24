@@ -1,15 +1,19 @@
 # Tunnels: the x-ray reveal (GH-471), built
 
-> **GH-3098 (the lead, 24 Dec 2026) changed the look and the lapse; the rest of this page stands.** The pale blue tube is
-> now a dug corridor seen from above ("mock C", `docs/art/sheets/gh3098-tunnel/`): a pale edge all round, a shadowed ceiling
-> side over a dim stone floor, a well at each end (a ring alone where a building hides it), and solid, outlined fighters.
+> **GH-3098 (the lead, 24 Dec 2026) replaced the look; the rules on this page stand.** The blue tube is gone. A found tunnel now
+> shows ON the ground, "moving ground with red dots" (`docs/art/sheets/gh3098-tunnel/`; rounds 1 to 3 and the first build, a
+> corridor with pale edges, are the record of what was turned down).
 >
-> - **Lapse:** once nobody holds the route it still goes out with the sim, after ~16 s, but within 2 s it turns into a
->   remembered one: dashed edges, no fill, no fighters. The floor of the fade is 0.45, up from 0.3. The fighters leaving is
->   also the versus rule: a route nobody watches never gives a live head count.
-> - **No scan band any more.** The moving light along the bore is gone; the vent's ring still breathes.
-> - **Four draws, as before:** the course and its shafts, the wells, the fighters with their outline, the beam.
-> - Finding a tunnel is untouched, and so are the discovery beat, the minimap and the feed.
+> - **The soil** over the route has sagged and cracked. It is baked once at load as LIGHT (`three/tunnel-soil.ts`) and
+>   multiplies the ground, so it has no colour and no edge of its own.
+> - **A red dot** follows each fighter inside, fainter behind a roof or a rock, and never over a unit. Every 2.4 s the soil lifts
+>   there, pebbles jump and, on dry ground, a little dust stands up.
+> - **A dug shaft with spoil** at the mouth, and at the vent once it is open.
+> - **Lapse:** once nobody holds the route it still goes out with the sim after ~16 s, but within 2 s the dots and the movement
+>   stop and the dip softens. That is also the versus rule: a route nobody watches never gives a live head count.
+> - **The finder's beam** is white-hot to pale stone, no longer blue. The sweep along the route is as it was.
+> - **Four draws at most, as before.** During the beam's 1.2 s the dots behind roofs wait.
+> - Finding a tunnel is untouched, and so are the minimap and the feed.
 
 Status: **approved by the lead on 2026-10-08 as mocked, with all three defaults, and
 built.** The mock and its decision record are on draft #473, which this PR supersedes.

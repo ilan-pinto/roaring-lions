@@ -16,9 +16,9 @@
  *    as text (`tunnel-xray-state.test.ts`) -- `@lions/sim` does not export
  *    them, and this package does not change the sim for a presentation fact.
  *  - A lapsed route reads as REMEMBERED, not as seen now (GH-3098, the lead,
- *    24 Dec 2026): over `XRAY_REMEMBER_S` its outline turns to dashes, its
- *    fill goes and so do the fighters, so a route nobody watches never gives
- *    a live head count.
+ *    24 Dec 2026): over `XRAY_REMEMBER_S` the dip softens and the fighters'
+ *    dots and all movement go, so a route nobody watches never gives a live
+ *    head count.
  *  - Every time on this clock is SIM time (`presentationSimMs`): a pause
  *    holds the fade and the pulse, and a capture at a pinned tick repeats.
  *
@@ -87,7 +87,7 @@ export class XrayRouteClock {
   /** Pulse front distance from its origin, tiles (huge = fully swept). */
   readonly front = new Float32Array(XRAY_MAX_ROUTES).fill(XRAY_SWEPT);
   readonly flash = new Float32Array(XRAY_MAX_ROUTES);
-  /** 0 seen now, 1 remembered (`xrayRemembered`): dashes, no fill, no fighters. */
+  /** 0 seen now, 1 remembered (`xrayRemembered`): a softer dip, no fighters. */
   readonly remembered = new Float32Array(XRAY_MAX_ROUTES);
   /** Arc length (tiles) the sweep starts from. */
   readonly origin = new Float32Array(XRAY_MAX_ROUTES);
@@ -172,39 +172,20 @@ export function figureAlongRoute(id: number, r: number, lengthTiles: number, now
   return { s, dir: Math.cos(phase) >= 0 ? 1 : -1, bob: Math.abs(Math.sin(nowS * 6 + h * 10)) * 0.02 };
 }
 
-/** Taller than any roof, tiles: a box out of reach at this height needs no measuring. */
-export const XRAY_TALLEST_ROOF = 12;
+/** How often the ground stirs over one fighter, sim seconds, and how much of that the stir lasts. */
+export const XRAY_STIR_S = 2.4;
+export const XRAY_STIR_LASTS = 0.55;
 
 /**
- * GH-3098: is the ground point (x, z) hidden from the camera by a box standing `roof` over it? The sight line climbs from the
- * point toward the camera at one fixed slope and passes over the box once it is higher than the roof, so only the stretch below
- * that height is tested against the footprint.
+ * GH-3098: the ground over fighter `id` at sim time `nowS`. `up` is how far it has lifted (0 at rest, 1 at the top), `age` how far
+ * through the stir it is, and `sinceS` when this one began: what jumped stays where he was then. Each man keeps his own beat.
  */
-export function hiddenBehindBox(
-  x: number,
-  z: number,
-  roof: number,
-  box: { minX: number; minZ: number; maxX: number; maxZ: number },
-  toCam: { x: number; y: number; z: number }
-): boolean {
-  if (roof <= 0) return false;
-  const reach = roof / toCam.y;
-  let from = 0;
-  let to = reach;
-  for (const [p, d, lo, hi] of [
-    [x, toCam.x, box.minX, box.maxX],
-    [z, toCam.z, box.minZ, box.maxZ],
-  ] as const) {
-    if (Math.abs(d) < 1e-9) {
-      if (p < lo || p > hi) return false;
-      continue;
-    }
-    const a = (lo - p) / d;
-    const b = (hi - p) / d;
-    from = Math.max(from, Math.min(a, b));
-    to = Math.min(to, Math.max(a, b));
-  }
-  return from <= to;
+export function figureStir(id: number, nowS: number): { up: number; age: number; sinceS: number } {
+  const own = hash01(id * 271 + 11);
+  const beat = nowS / XRAY_STIR_S + own;
+  const n = Math.floor(beat);
+  const age = Math.min(1, (beat - n) / XRAY_STIR_LASTS);
+  return { up: age < 1 ? Math.sin(Math.PI * age) : 0, age, sinceS: (n - own) * XRAY_STIR_S };
 }
 
 /** Index of the polyline sample nearest (x, y); samples are xy pairs. */

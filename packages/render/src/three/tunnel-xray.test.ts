@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { VIEW_DIRECTION } from './camera';
-import { TunnelXray, XRAY_STEP, type XrayRoute } from './tunnel-xray';
-import { XRAY_MAX_ROUTES } from './tunnel-xray-state';
+import { TunnelXray, XRAY_DUST, XRAY_LIGHT, XRAY_PEBBLES, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
+import { figureAlongRoute, figureStir, XRAY_MAX_ROUTES } from './tunnel-xray-state';
 
-const COLORS = { rim: '#6FE0FF', core: '#14150F', floor: '#A28C6E', hot: '#FFF6D0', figure: '#D93A2B' };
+const COLORS = { rim: '#F2E8D5', core: '#14150F', soil: '#584535', deep: '#2D241B', spoil: '#725944', dust: '#C29455', hot: '#FFF6D0', figure: '#D93A2B' };
+const EACH = 1 + XRAY_PEBBLES + XRAY_DUST;
 
 function straight(x0: number, y: number, len: number): XrayRoute {
   const points: [number, number][] = [];
@@ -27,6 +28,18 @@ function meshNamed(x: TunnelXray, name: string): THREE.Mesh {
   return m;
 }
 
+const cam = VIEW_DIRECTION.clone().normalize();
+/** Every triangle's normal, unnormalised. */
+function normals(g: THREE.BufferGeometry, m = new THREE.Matrix4()): THREE.Vector3[] {
+  const p = g.getAttribute('position');
+  const idx = g.getIndex() as THREE.BufferAttribute;
+  const at = (i: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(p, idx.getX(i)).applyMatrix4(m);
+  return Array.from({ length: idx.count / 3 }, (_, t) => {
+    const a = at(t * 3);
+    return at(t * 3 + 1).sub(a).cross(at(t * 3 + 2).sub(a));
+  });
+}
+
 describe('TunnelXray', () => {
   it('a map with no tunnel draws nothing', () => {
     const x = new TunnelXray(COLORS);
@@ -36,7 +49,7 @@ describe('TunnelXray', () => {
     x.dispose();
   });
 
-  it('draws one figure per fighter inside an identified route, and none for an unidentified one', () => {
+  it('draws one dot per fighter inside an identified route, with his pebbles and dust, and none for an unidentified one', () => {
     const x = new TunnelXray(COLORS);
     x.build([straight(0, 0, 10), straight(0, 4, 10)], () => 0);
     const occ: [number, number][] = [
@@ -53,8 +66,9 @@ describe('TunnelXray', () => {
       x.clock.setRoute(1, 1, false, t);
       x.update(t, occ);
     }
-    expect(x.figures.count).toBe(3);
-    expect(x.figures.visible).toBe(true);
+    expect(x.dots.count).toBe(3);
+    expect(x.life.count).toBe(3 * EACH);
+    expect(x.life.visible).toBe(true);
     x.dispose();
   });
 
@@ -65,27 +79,35 @@ describe('TunnelXray', () => {
       x.clock.setRoute(0, 1, false, t);
       x.update(t, [[0, 7]]);
     }
-    expect(x.figures.count).toBe(0);
+    expect(x.dots.count).toBe(0);
     expect(x.drawCalls).toBe(0);
     x.dispose();
   });
 
-  it('never submits more than four draws, whatever the routes and fighters', () => {
+  it('never submits more than four draws, whatever the routes and fighters: the dots behind a roof wait out the beam', () => {
     const x = new TunnelXray(COLORS);
     const routes = Array.from({ length: XRAY_MAX_ROUTES }, (_, r) => straight(0, r * 2, 12));
     x.build(routes, () => 0);
     const occ: [number, number][] = [];
     for (let i = 0; i < 200; i++) occ.push([i % XRAY_MAX_ROUTES, i]);
     const all = routes.map((_, r) => r);
-    // Mid-beat: the beam is showing.
     for (const r of all) x.discover(r, 0, null);
-    x.discover(0, 0, { x: 3, y: -2, liftY: 2 });
+    x.clock.beamStartS = 0;
+    const seen: number[] = [];
+    let beams = 0;
     for (let t = 0; t <= 2; t += 0.05) {
       for (const r of all) x.clock.setRoute(r, 2, true, t);
       x.update(t, occ);
+      seen.push(x.drawCalls);
+      if (x.beam.visible && x.life.visible) {
+        beams++;
+        expect(x.dots.visible).toBe(false);
+      }
     }
-    expect(x.figures.count).toBeGreaterThan(0);
-    expect(x.drawCalls).toBeLessThanOrEqual(4);
+    // The beam and the fighters were up together, or this proves nothing.
+    expect(beams).toBeGreaterThan(5);
+    expect(Math.max(...seen)).toBe(4);
+    expect(x.dots.visible).toBe(true);
     x.dispose();
   });
 
@@ -93,112 +115,151 @@ describe('TunnelXray', () => {
     const x = new TunnelXray(COLORS);
     x.build([straight(0, 0, 10)], () => 0);
     hold(x, [0], [[0, 5], [0, 6]]);
-    expect(x.figures.count).toBe(2);
+    expect(x.dots.count).toBe(2);
     for (let t = 3.05; t <= 5.5; t += 0.05) {
       x.clock.setRoute(0, 2, false, t);
       x.update(t, [[0, 5], [0, 6]]);
     }
-    expect(x.figures.count).toBe(0);
-    // The course and its wells, still there.
+    expect([x.dots.count, x.life.count]).toEqual([0, 0]);
+    // The soil and the marks, still there.
     expect(x.drawCalls).toBe(2);
     x.dispose();
   });
 
-  it('the wells keep what the caller says of them, each its own four corners, and a rebuild asks again', () => {
-    const x = new TunnelXray(COLORS);
-    x.build([straight(0, 0, 10), straight(0, 4, 10)], (px) => px * 0.1);
-    const flags = (): number[] => {
-      const f = meshNamed(x, 'rl-xray-collar').geometry.getAttribute('aFlag');
-      return [0, 1, 2, 3].map((e) => [0, 1, 2, 3].map((i) => f.getX(e * 4 + i) * 2 + f.getY(e * 4 + i))).map((v) => (new Set(v).size === 1 ? v[0] : NaN));
+  it('a dot follows its fighter; what jumped stays where he was when the ground stirred; in rain there is no dust', () => {
+    const at = (x: TunnelXray, i: number): THREE.Vector3 => {
+      const m = new THREE.Matrix4();
+      x.life.getMatrixAt(i, m);
+      return new THREE.Vector3().setFromMatrixPosition(m);
     };
-    // covered * 2 + open: a mouth starts as an open hole, a vent as a ring alone.
-    expect(flags()).toEqual([1, 0, 1, 0]);
-    x.setEnd(1, 1, false, true);
-    x.setEnd(0, 0, true, true);
-    expect(flags()).toEqual([3, 0, 1, 1]);
-    x.setEnd(7, 0, true, true);
-    expect(flags()).toEqual([3, 0, 1, 1]);
-    const [ax, ay, az] = x.endAt(1, 1) as readonly [number, number, number];
-    expect([ax, az]).toEqual([10.5, 4.5]);
-    expect(ay).toBeCloseTo(1.05, 9);
-    expect(x.endAt(2, 0)).toBeNull();
-    x.dispose();
-  });
-
-  it('the course faces the camera in every triangle and never crosses itself, even where it turns straight down the screen', () => {
-    // Along +x, then the diagonal that runs straight down the screen, then +z.
-    const points: [number, number][] = [];
-    for (let i = 0; i <= 16; i++) points.push([10 + i * 0.25, 10]);
-    for (let i = 1; i <= 16; i++) points.push([14 + i * 0.18, 10 + i * 0.18]);
-    for (let i = 1; i <= 16; i++) points.push([16.88, 12.88 + i * 0.25]);
     const x = new TunnelXray(COLORS);
-    x.build([{ points, length: (points.length - 1) * 0.25 }], () => 0);
-    const g = meshNamed(x, 'rl-xray-tube').geometry;
-    const p = g.getAttribute('position');
-    const side = g.getAttribute('aSide');
-    const across = g.getAttribute('aAcross');
-    const cam = VIEW_DIRECTION.clone().normalize();
-    // As the vertex stage pushes them, at a width of 0.05.
-    const at = (i: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(p, i).addScaledVector(new THREE.Vector3().fromBufferAttribute(side, i), across.getX(i) * 0.05);
-    const idx = g.getIndex() as THREE.BufferAttribute;
-    expect(idx.count).toBeGreaterThan(250);
-    for (let t = 0; t < idx.count; t += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => at(idx.getX(t + k)));
-      expect(b.sub(a).cross(c.sub(a)).dot(cam), `triangle ${t / 3}`).toBeGreaterThan(0);
+    x.build([straight(0, 0, 10)], () => 0);
+    hold(x, [0], [[0, 5]], 9);
+    const t = 9;
+    // Along +x from (0.5, 0.5): arc length is x - 0.5, and the dip's middle wanders at most a fifth of a tile.
+    expect(at(x, 0).x).toBeCloseTo(0.5 + figureAlongRoute(5, 0, 10, t).s, 4);
+    expect(Math.abs(at(x, 0).z - 0.5)).toBeLessThan(0.14);
+    const began = 0.5 + figureAlongRoute(5, 0, 10, figureStir(5, t).sinceS).s;
+    for (let i = 1; i <= XRAY_PEBBLES; i++) {
+      expect(Math.hypot(at(x, i).x - began, at(x, i).z - 0.5), `pebble ${i}`).toBeLessThan(0.65);
+      expect(at(x, i).y).toBeGreaterThan(0);
     }
-    // Sideways ON THE SCREEN: no vertex moves toward or away from the camera.
-    for (let i = 0; i < side.count; i++) expect(Math.abs(new THREE.Vector3().fromBufferAttribute(side, i).dot(cam))).toBeLessThan(1e-6);
-    // One hand for the ceiling's shadow, all along: never flat, never jumping over.
-    for (let i = 0; i < side.count; i++) expect(across.getY(i) / across.getX(i), `vertex ${i}`).toBe(across.getY(0) / across.getX(0));
+    const kinds = x.life.geometry.getAttribute('aLife');
+    expect(Array.from({ length: EACH }, (_, i) => kinds.getX(i))).toEqual([0, ...Array(XRAY_PEBBLES).fill(1), ...Array(XRAY_DUST).fill(2)]);
+    const wet = new TunnelXray(COLORS, { light: XRAY_LIGHT.day, relief: XRAY_RELIEF.day, wet: true });
+    wet.build([straight(0, 0, 10)], () => 0);
+    hold(wet, [0], [[0, 5]]);
+    expect(wet.life.count).toBe(1 + XRAY_PEBBLES);
+    x.dispose();
+    wet.dispose();
+  });
+
+  it('a dot lies on the slope it is on and faces up; a pebble faces the eye', () => {
+    const x = new TunnelXray(COLORS);
+    x.build([straight(0, 0, 10)], (px, pz) => px * 0.3 - pz * 0.2);
+    hold(x, [0], [[0, 5]]);
+    const m = new THREE.Matrix4();
+    x.life.getMatrixAt(0, m);
+    const flat = new THREE.Vector3(-0.3, 1, 0.2).normalize();
+    for (const n of normals(x.life.geometry, m)) expect(n.normalize().dot(flat)).toBeCloseTo(1, 5);
+    x.life.getMatrixAt(1, m);
+    for (const n of normals(x.life.geometry, m)) expect(n.normalize().dot(cam)).toBeCloseTo(1, 5);
     x.dispose();
   });
 
-  it('the ceiling\'s shadow lies on the edge that is higher on the screen, whichever way the route was dug', () => {
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, -0.7], [-0.7, 0.7]] as const) {
+  it('the soil and the marks lie on the drawn ground and face up; a clod faces the eye', () => {
+    const ground = (px: number, pz: number): number => px * 0.1 + Math.sin(pz);
+    const x = new TunnelXray(COLORS);
+    x.build([straight(0, 0, 10), straight(0, 4, 6)], ground);
+    const soil = meshNamed(x, 'rl-xray-soil').geometry;
+    const p = soil.getAttribute('position');
+    for (let i = 0; i < p.count; i++) expect(p.getY(i) - ground(p.getX(i), p.getZ(i))).toBeCloseTo(0.03, 5);
+    for (const n of normals(soil)) expect(n.y).toBeGreaterThan(0);
+    const marks = meshNamed(x, 'rl-xray-marks').geometry;
+    const kind = marks.getAttribute('aKind');
+    const idx = marks.getIndex() as THREE.BufferAttribute;
+    let clods = 0;
+    normals(marks).forEach((n, t) => {
+      if (kind.getX(idx.getX(t * 3)) < 1.5) expect(n.y, `triangle ${t}`).toBeGreaterThan(0);
+      else {
+        clods++;
+        expect(n.dot(cam), `clod triangle ${t}`).toBeGreaterThan(0);
+      }
+    });
+    expect(clods).toBeGreaterThan(400);
+    x.dispose();
+  });
+
+  it('the heap is laid down farthest first, and stands on the far side of its shaft, so it never hides the hole', () => {
+    for (const route of [straight(4, 4, 6), { points: straight(4, 4, 6).points.map(([a, b]): [number, number] => [b, a]), length: 6 }]) {
       const x = new TunnelXray(COLORS);
-      x.build([{ points: Array.from({ length: 21 }, (_, i): [number, number] => [20 + dx * i * 0.25, 20 + dz * i * 0.25]), length: 5 }], () => 0);
-      const g = meshNamed(x, 'rl-xray-tube').geometry;
-      // Vertex 20 is in the middle of the course (the shafts come after its 46).
-      const rise = g.getAttribute('aSide').getY(20) * g.getAttribute('aAcross').getX(20);
-      expect(Math.sign(g.getAttribute('aAcross').getY(20)), `${dx},${dz}`).toBe(Math.sign(rise));
+      x.build([route], () => 0);
+      const g = meshNamed(x, 'rl-xray-marks').geometry;
+      const p = g.getAttribute('position');
+      const kind = g.getAttribute('aKind');
+      const s = g.getAttribute('aS');
+      const depth = [0, 1].map((e) => Array.from({ length: p.count }, (_, i) => i).filter((i) => kind.getX(i) === 2 && (e === 0) === (s.getX(i) === 0)).map((i) => new THREE.Vector3().fromBufferAttribute(p, i).dot(cam)));
+      for (const d of depth) {
+        const third = Math.floor(d.length / 3);
+        const mean = (v: number[]): number => v.reduce((a, b) => a + b, 0) / v.length;
+        expect(mean(d.slice(0, third))).toBeLessThan(mean(d.slice(-third)));
+      }
+      const mouth = new THREE.Vector3(route.points[0][0], 0, route.points[0][1]).dot(cam);
+      expect(depth[0].reduce((a, b) => a + b, 0) / depth[0].length).toBeLessThan(mouth);
       x.dispose();
     }
   });
 
-  it('a hard corner is rounded so the strip does not lap over itself; the two ends stay where they were dug', () => {
-    // Slantwise down the screen, then straight down it: 63 degrees as the camera sees it. (A right angle that doubles back down
-    // the screen, 127 degrees, still laps on its inside by a few pixels; culling hides the folded half.)
-    const points: [number, number][] = [];
-    for (let i = 0; i <= 20; i++) points.push([10 + i * 0.25, 10]);
-    for (let i = 1; i <= 20; i++) points.push([15 + i * 0.1768, 10 + i * 0.1768]);
+  it('a vent is neither shaft nor spoil until it is dug through, and opening one leaves the other routes alone', () => {
     const x = new TunnelXray(COLORS);
-    x.build([{ points, length: 10 }], () => 0);
-    const g = meshNamed(x, 'rl-xray-tube').geometry;
-    const [p, side, across] = ['position', 'aSide', 'aAcross'].map((k) => g.getAttribute(k));
-    const cam = VIEW_DIRECTION.clone().normalize();
-    // The course at zoom 1: 0.28 tile and its casing.
-    const at = (i: number): THREE.Vector3 => new THREE.Vector3().fromBufferAttribute(p, i).addScaledVector(new THREE.Vector3().fromBufferAttribute(side, i), across.getX(i) * 0.324);
-    const idx = g.getIndex() as THREE.BufferAttribute;
-    for (let t = 0; t < idx.count; t += 3) {
-      const [a, b, c] = [0, 1, 2].map((k) => at(idx.getX(t + k)));
-      expect(b.sub(a).cross(c.sub(a)).dot(cam), `triangle ${t / 3}`).toBeGreaterThan(0);
-    }
-    expect([0, 1].map((e) => x.endAt(0, e as 0 | 1)).map((v) => v && [v[0], v[2]])).toEqual([[10, 10], [18.536, 13.536]].map((v) => v.map(Math.fround)));
+    x.build([straight(0, 0, 10), straight(0, 4, 10)], () => 0);
+    const open = (): number[] => {
+      const g = meshNamed(x, 'rl-xray-marks').geometry;
+      const [e, k, s, r] = ['aEnd', 'aKind', 'aS', 'aRoute'].map((n) => g.getAttribute(n));
+      return [0, 1].flatMap((route) => [0, 10].map((at) => {
+        const v = new Set(Array.from({ length: e.count }, (_, i) => i).filter((i) => k.getX(i) > 0 && r.getX(i) === route && s.getX(i) === at).map((i) => e.getX(i)));
+        return v.size === 1 ? [...v][0] : NaN;
+      }));
+    };
+    expect(open()).toEqual([1, 0, 1, 0]);
+    x.setVentOpen(1, true);
+    expect(open()).toEqual([1, 0, 1, 1]);
+    x.setVentOpen(1, false);
+    x.setVentOpen(0, true);
+    x.setVentOpen(9, true);
+    expect(open()).toEqual([1, 1, 1, 0]);
     x.dispose();
   });
 
-  it('a figure\'s outline is its own geometry turned inside out, first in the same draw', () => {
+  it('every route reads its own rows of one texture, neutral between them, and a rebuild keeps the texture object', () => {
     const x = new TunnelXray(COLORS);
-    const g = x.figures.geometry;
-    const p = g.getAttribute('position');
-    const shell = g.getAttribute('aShell');
-    const half = p.count / 2;
-    expect([shell.getX(0), shell.getX(half - 1), shell.getX(half), shell.getX(p.count - 1)]).toEqual([1, 1, 0, 0]);
-    const n = (i: number): THREE.Vector3 => {
-      const [a, b, c] = [i, i + 1, i + 2].map((k) => new THREE.Vector3().fromBufferAttribute(p, k));
-      return b.sub(a).cross(c.sub(a));
-    };
-    for (let i = 0; i < half; i += 3) expect(n(i).add(n(i + half)).length(), `triangle ${i / 3}`).toBeLessThan(1e-9);
+    const texOf = (): THREE.DataTexture => (meshNamed(x, 'rl-xray-soil').material as THREE.ShaderMaterial).uniforms.uMap.value;
+    x.build([straight(0, 0, 10), straight(0, 4, 5)], () => 0);
+    const tex = texOf();
+    const { width: w, height: h, data } = tex.image as { width: number; height: number; data: Uint8Array };
+    const g = meshNamed(x, 'rl-xray-soil').geometry;
+    const [map, route] = [g.getAttribute('aMap'), g.getAttribute('aRoute')];
+    const rows = [0, 1].map((r) => {
+      const v = Array.from({ length: map.count }, (_, i) => i).filter((i) => route.getX(i) === r).map((i) => map.getY(i) * h);
+      return [Math.min(...v), Math.max(...v)];
+    });
+    expect(rows[1][0] - rows[0][1]).toBeGreaterThanOrEqual(7.9);
+    // 5 + 1.5 tiles of a texture as wide as 10 + 1.5.
+    const u = Array.from({ length: map.count }, (_, i) => i).filter((i) => route.getX(i) === 1).map((i) => map.getX(i));
+    expect(Math.max(...u)).toBeCloseTo(6.5 / 11.5, 2);
+    for (let j = Math.ceil(rows[0][1]); j < Math.floor(rows[1][0]); j++) for (let i = 0; i < w; i++) expect([data[(j * w + i) * 2], data[(j * w + i) * 2 + 1]]).toEqual([128, 0]);
+    // The dip is in there: a good part of route 0's rows is darker than the ground.
+    let dark = 0;
+    for (let j = Math.ceil(rows[0][0]); j < rows[0][1] - 1; j++) for (let i = 0; i < w; i++) if (data[(j * w + i) * 2] < 90) dark++;
+    expect(dark).toBeGreaterThan(w * 3);
+    let cracked = 0;
+    for (let i = 1; i < data.length; i += 2) if (data[i] > 128) cracked++;
+    expect(cracked).toBeGreaterThan(w);
+    const version = tex.version;
+    x.build([straight(0, 0, 12)], () => 0);
+    expect(texOf()).toBe(tex);
+    expect(tex.version).toBeGreaterThan(version);
+    expect((tex.image as { width: number }).width).toBeGreaterThan(w);
     x.dispose();
   });
 
@@ -206,13 +267,13 @@ describe('TunnelXray', () => {
     const x = new TunnelXray(COLORS);
     x.build([straight(0, 0, 10)], () => 0);
     hold(x, [0], [[0, 5]]);
-    expect(x.drawCalls).toBeGreaterThan(0);
-    expect(x.setDebugHidden(true)).toBe(4);
+    expect(x.drawCalls).toBe(4);
+    expect(x.setDebugHidden(true)).toBe(5);
     x.update(3.05, [[0, 5]]);
     expect(x.drawCalls).toBe(0);
     x.setDebugHidden(false);
     x.update(3.1, [[0, 5]]);
-    expect(x.drawCalls).toBeGreaterThan(0);
+    expect(x.drawCalls).toBe(4);
     x.dispose();
   });
 });

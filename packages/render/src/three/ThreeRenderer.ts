@@ -168,7 +168,6 @@ import {
   screenToWorldThree,
   CAMERA_NEAR,
   CAMERA_FAR,
-  VIEW_DIRECTION,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
 import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
@@ -814,8 +813,7 @@ import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
-import { TunnelXray, XRAY_COLOR_KEYS, XRAY_FLOOR_LIGHT, XRAY_STEP, type XrayRoute } from './tunnel-xray';
-import { hiddenBehindBox, XRAY_TALLEST_ROOF } from './tunnel-xray-state';
+import { TunnelXray, XRAY_COLOR_KEYS, XRAY_LIGHT, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
 import {
   trackKindFor,
   stepTrackAccum,
@@ -3454,13 +3452,13 @@ export class ThreeRenderer implements Renderer {
    *  `trailMeshDirty` cadence from the same sim reads the trail uses, under
    *  the same identification rule -- see `./tunnel-props.ts`. */
   private readonly tunnelProps = new TunnelProps();
-  /** GH-471: the x-ray reveal of an identified route -- the bore, its shafts,
+  /** GH-471: the x-ray reveal of an identified route -- the sunken soil, the shafts,
    *  the fighters inside and the discovery beat (`./tunnel-xray.ts`). It
    *  replaces the trail's identified-line rung (`buildTrailInput`). Reads
    *  only: `tunnelContactLevel`, `markerSeesTile`, `state.tunnelIn` and the
    *  `tunnelContact` event. */
   private readonly tunnelXray: TunnelXray;
-  /** The route set and the elevation grid the bore was built over; a change
+  /** The route set and the elevation grid the soil was built over; a change
    *  in either rebuilds it. */
   private xrayBuiltFor = -1;
   private xrayBuiltElevation: unknown = null;
@@ -3679,13 +3677,20 @@ export class ThreeRenderer implements Renderer {
       // Palette keys only, through the caller's resolver so `team.hostile`
       // follows the colour-vision setting like every other team colour.
       const c = (k: string): string => (opts.resolveColor ? opts.resolveColor(k) : paletteHex(k));
-      this.tunnelXray = new TunnelXray({
-        rim: c(XRAY_COLOR_KEYS.rim),
-        core: c(XRAY_COLOR_KEYS.core),
-        floor: c(XRAY_COLOR_KEYS.floor),
-        hot: c(XRAY_COLOR_KEYS.hot),
-        figure: c(XRAY_COLOR_KEYS.figure),
-      }, XRAY_FLOOR_LIGHT[resolveTimeOfDay(opts.timeOfDay)]);
+      const tod = resolveTimeOfDay(opts.timeOfDay);
+      this.tunnelXray = new TunnelXray(
+        {
+          rim: c(XRAY_COLOR_KEYS.rim),
+          core: c(XRAY_COLOR_KEYS.core),
+          soil: c(XRAY_COLOR_KEYS.soil),
+          deep: c(XRAY_COLOR_KEYS.deep),
+          spoil: c(XRAY_COLOR_KEYS.spoil),
+          dust: c(XRAY_COLOR_KEYS.dust),
+          hot: c(XRAY_COLOR_KEYS.hot),
+          figure: c(XRAY_COLOR_KEYS.figure),
+        },
+        { light: XRAY_LIGHT[tod], relief: XRAY_RELIEF[tod], wet: opts.weather === 'rain' }
+      );
     }
     // The decal kinds' eight colours, resolved once through `overlayColor`
     // exactly as the meshes above resolve theirs -- a caller with a resolver
@@ -6433,7 +6438,7 @@ export class ThreeRenderer implements Renderer {
     const debrisWasVisible = this.debris?.group.visible ?? false;
     const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
     // GH-1780: the tunnel x-ray is a live reading of the sim clock (the route's strength easing, the discovery sweep and flash, the
-    // vent's breathing collar, the figures, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
+    // dots over the fighters inside, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
     // minimap draws every identified route itself (`tunnelMarks`). A photograph retaken inside that window froze the beam into the
     // minimap as a pale diagonal line (37 px on `vehicle` and `quiet`, identical in both), so the group is hidden for the photograph.
     const tunnelXrayWasVisible = this.tunnelXray.group.visible;
@@ -6587,7 +6592,7 @@ export class ThreeRenderer implements Renderer {
     };
   }
 
-  /** GH-471: the bore's geometry, built when the route set or the elevation
+  /** GH-471: the route's geometry and soil, built when the route set or the elevation
    *  grid it stands on changes -- both are load-time facts in practice, so
    *  this runs once a mission. */
   private xrayEnsureBuilt(): void {
@@ -6614,7 +6619,7 @@ export class ThreeRenderer implements Renderer {
       routes.push({ points: pts, length: len });
     }
     this.tunnelXray.build(routes, (x, y) => groundWorldY(elevation, sim.width, sim.height, x, y));
-    // GH-943 P3 (T9): the bore and the collars are made here, after init, so a node boot adopts their materials on the frame they appear.
+    // GH-943 P3 (T9): the soil and the marks are made here, after init, so a node boot adopts their materials on the frame they appear.
     this.queueNodeAdoption(this.tunnelXray.group);
   }
 
@@ -6640,26 +6645,8 @@ export class ThreeRenderer implements Renderer {
         }
       }
       this.tunnelXray.clock.setRoute(r, level, held, now);
-      if (level !== 2) continue;
-      this.tunnelXray.setEnd(r, 0, this.xrayEndCovered(r, 0), true);
-      this.tunnelXray.setEnd(r, 1, this.xrayEndCovered(r, 1), sim.tnVentOpen[r] !== 0);
+      if (level === 2) this.tunnelXray.setVentOpen(r, sim.tnVentOpen[r] !== 0);
     }
-  }
-
-  /** GH-3098: whether a standing building hides this end of the route from the camera, so its well draws as a ring and not as a
-   *  hole in a roof. The height is the drawn mesh's: a garden wall beside a mouth hides nothing. */
-  private xrayEndCovered(r: number, end: 0 | 1): boolean {
-    const at = this.tunnelXray.endAt(r, end);
-    if (at === null) return false;
-    const ss = this.sim.structures;
-    for (let s = 0; s < ss.typeIdx.length; s++) {
-      if (ss.alive[s] !== 1) continue;
-      const box = { minX: ss.minX[s], minZ: ss.minY[s], maxX: ss.maxX[s] + 1, maxZ: ss.maxY[s] + 1 };
-      if (!hiddenBehindBox(at[0], at[2], XRAY_TALLEST_ROOF, box, VIEW_DIRECTION)) continue;
-      const roof = this.drawnBuildingSize(s)?.y ?? this.sim.structureTypes[ss.typeIdx[s]].heightPx * WORLD_Y_PER_LIFT_PIXEL;
-      if (hiddenBehindBox(at[0], at[2], roof, box, VIEW_DIRECTION)) return true;
-    }
-    return false;
   }
 
   /** GH-471, per frame: the sim clock, the sweep and the figures. Occupants
@@ -6675,7 +6662,7 @@ export class ThreeRenderer implements Renderer {
       // GH-681, the fog audit: only a route this seat may see in full (its
       // own, or one it has identified) gives up who is inside it. Without
       // this the occupant list held every buried unit on every route, and
-      // only the bore's eased strength stood between it and the other seat.
+      // only the route's eased strength stood between it and the other seat.
       const r = st.tunnelIn[i];
       if (collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r)) !== 2) continue;
       occ.push([r, i]);
@@ -6691,7 +6678,7 @@ export class ThreeRenderer implements Renderer {
       elevation: this.retained.elevation,
       trail: sim.trail,
       routeCount: sim.tunnelCount,
-      // GH-471: the identified-line rung is retired -- the x-ray bore draws
+      // GH-471: the identified-line rung is retired -- the x-ray draws
       // an identified route now -- so the trail asks for at most the spoil
       // rung. A level-2 route still shows its spoil exactly as a suspected
       // one does: the dirt is real whatever the player knows about it.

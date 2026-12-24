@@ -11,7 +11,7 @@ import {
   XrayRouteClock,
   XRAY_REMEMBER_S,
   figureAlongRoute,
-  hiddenBehindBox,
+  figureStir,
   xrayRemembered,
   xrayTarget,
 } from './tunnel-xray-state';
@@ -112,7 +112,7 @@ describe('XrayRouteClock', () => {
     expect(c.remembered[0]).toBe(0);
     run(c, 0.3, 2.4);
     expect(c.remembered[0]).toBe(1);
-    // Its outline is still strong when the turn is done: what fades is the next 14 s.
+    // The route is still strong when the turn is done: what fades is the next 14 s.
     expect(c.strength[0]).toBeGreaterThan(0.85);
     c.step(2.4, 1);
     expect(c.remembered[0]).toBe(1);
@@ -178,26 +178,31 @@ describe('figureAlongRoute', () => {
   });
 });
 
-describe('hiddenBehindBox', () => {
-  // Toward the camera: +x and +z alike, climbing 0.5 for every 0.866 along the ground.
-  const cam = { x: 0.6123724356957945, y: 0.5, z: 0.6123724356957945 };
-  const box = { minX: 5, minZ: 5, maxX: 7, maxZ: 7 };
-
-  it('a point under the box, or behind it from the camera, is hidden', () => {
-    expect(hiddenBehindBox(6, 6, 1, box, cam)).toBe(true);
-    expect(hiddenBehindBox(4.5, 4.5, 1, box, cam)).toBe(true);
+describe('figureStir', () => {
+  it('lifts and settles once a beat of 2.4 s, in its first 0.55, then lies still', () => {
+    const ups = Array.from({ length: 480 }, (_, i) => figureStir(5, 100 + i * 0.01));
+    expect(Math.max(...ups.map((u) => u.up))).toBeGreaterThan(0.99);
+    const moving = ups.filter((u) => u.up > 0).length / ups.length;
+    expect(moving).toBeGreaterThan(0.5);
+    expect(moving).toBeLessThan(0.6);
+    for (const u of ups) if (u.age === 1) expect(u.up).toBe(0);
   });
 
-  it('a point in front of it, or beside the sight line, is not', () => {
-    expect(hiddenBehindBox(7.5, 7.5, 9, box, cam)).toBe(false);
-    expect(hiddenBehindBox(3, 6, 1, box, cam)).toBe(false);
-    expect(hiddenBehindBox(0, 7.2, 9, box, cam)).toBe(false);
+  it('names the moment it began: the same one all through a beat, 2.4 s after the last, never in the future', () => {
+    const starts = [...new Set(Array.from({ length: 480 }, (_, i) => figureStir(5, 100 + i * 0.01).sinceS.toFixed(6)))].map(Number);
+    expect(starts.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeCloseTo(2.4, 5);
+    for (const id of [1, 5, 9]) {
+      for (const t of [0, 3.3, 71]) {
+        const { sinceS } = figureStir(id, t);
+        expect(sinceS).toBeLessThanOrEqual(t);
+        // It IS the moment: a hair later the stir has only just begun.
+        expect(figureStir(id, sinceS + 0.01).age).toBeLessThan(0.02);
+      }
+    }
   });
 
-  it('a low wall hides only what stands close behind it', () => {
-    // 2 tiles back on each axis the sight line is 2 * 0.5 / 0.61237 = 1.633 up when it reaches the box.
-    expect(hiddenBehindBox(3, 3, 1.6, box, cam)).toBe(false);
-    expect(hiddenBehindBox(3, 3, 1.7, box, cam)).toBe(true);
-    expect(hiddenBehindBox(6, 6, 0, box, cam)).toBe(false);
+  it('two fighters keep two beats', () => {
+    expect(figureStir(1, 50).age).not.toBe(figureStir(2, 50).age);
   });
 });

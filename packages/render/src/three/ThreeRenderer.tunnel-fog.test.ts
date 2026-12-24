@@ -135,7 +135,7 @@ describe('GH-681 fog audit: a buried Sarim unit on an unidentified route gives t
     );
     expect(drawn).toEqual([]);
     expect(priv.xrayOccupants).toEqual([]);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
     expect(priv.tunnelXray.drawCalls).toBe(0);
     expect(priv.buildTunnelPropsInput().routes[route].contactLevel).toBe(0);
     expect(priv.buildTrailInput().routeLevel(route)).toBe(0);
@@ -161,7 +161,7 @@ describe('GH-681 fog audit: a buried Sarim unit on an unidentified route gives t
   it('the Sarim viewer, same world: its own route in full and its own man inside it', () => {
     const { route, sarim, priv } = world(1);
     expect(priv.xrayOccupants).toEqual([[route, sarim]]);
-    expect(priv.tunnelXray.figures.count).toBe(1);
+    expect(priv.tunnelXray.dots.count).toBe(1);
     expect(priv.tunnelXray.clock.strength[route]).toBeGreaterThan(0.9);
     expect(priv.buildTunnelPropsInput().routes[route].contactLevel).toBe(2);
   });
