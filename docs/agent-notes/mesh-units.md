@@ -1389,7 +1389,8 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   followed the team's aim, up to 60 degrees off the man, and snapped back.
 - **A blend of two poses puts boots in the ground** (`keepOffGround`): joint by joint nothing holds them up, and going down to
   the man they went 17 cm under. A medic on his way to, off or beside a casualty is drawn as much higher as his lowest boot or shin
-  would sink, only while his poses change. Every other squad blends as before: from standing to walking that is up to 3 cm.
+  would sink, only while his poses change. The points are taken at load (`recordUndersides`): a team's vertices are let go after
+  the first upload (GH-2177), and the first version read them later, passed every test and threw in the game. Every other squad blends as before: from standing to walking that is up to 3 cm.
 - **A team that drags comes round a corner at 2.6 rad/s**, not at a man's 400 degrees a second: that swung the outer medic at 6 m/s.
 - **He turns from his front to his back in one frame, when they rise.** `stepTakeHold`'s change from `reach` to `pull` is where a
   roll goes, once the figure for it is approved.

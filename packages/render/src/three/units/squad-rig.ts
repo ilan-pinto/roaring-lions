@@ -344,33 +344,27 @@ export function stepEase(f: FigureRig, dt: number): void {
   }
 }
 
+const LOW_BONE = /_(foot|shin)_[LR]$/;
 const undersides = new WeakMap<THREE.BufferGeometry, Map<string, THREE.Vector3[]>>();
 
-/** The outermost points of what each of these bones moves, in the bone's own frame: found once per model. */
-function undersideOf(sk: THREE.SkinnedMesh, bones: readonly THREE.Bone[]): Map<string, THREE.Vector3[]> {
-  let known = undersides.get(sk.geometry);
-  if (!known) undersides.set(sk.geometry, (known = new Map()));
-  for (const b of bones) {
-    if (known.has(b.name)) continue;
-    const index = sk.skeleton.bones.indexOf(b);
-    const skin = sk.geometry.getAttribute('skinIndex');
-    const at = sk.geometry.getAttribute('position');
+/** The outermost points of each boot and shin of `sk`, in its bone's own frame. Taken at load (`holdMeshTemplateOnGpu`): once
+ *  the figures are on the graphics card their vertices are let go. */
+export function recordUndersides(sk: THREE.SkinnedMesh): void {
+  const skin = sk.geometry.getAttribute('skinIndex');
+  const at = sk.geometry.getAttribute('position');
+  const byBone = new Map<string, THREE.Vector3[]>();
+  sk.skeleton.bones.forEach((b, index) => {
+    if (!LOW_BONE.test(b.name)) return;
     const all: THREE.Vector3[] = [];
-    if (index >= 0) for (let k = 0; k < skin.count; k++) if (skin.getX(k) === index)
+    for (let k = 0; k < skin.count; k++) if (skin.getX(k) === index)
       all.push(new THREE.Vector3().fromBufferAttribute(at, k).applyMatrix4(sk.bindMatrix).applyMatrix4(sk.skeleton.boneInverses[index]));
+    if (all.length === 0) return;
     const out = new Set<THREE.Vector3>();
-    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
-      let best = -Infinity;
-      let far: THREE.Vector3 | null = null;
-      for (const p of all) {
-        const d = p.x * x + p.y * y + p.z * z;
-        if (d > best) { best = d; far = p; }
-      }
-      if (far && (x !== 0 || y !== 0 || z !== 0)) out.add(far);
-    }
-    known.set(b.name, [...out]);
-  }
-  return known;
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++)
+      if (x !== 0 || y !== 0 || z !== 0) out.add(all.reduce((far, p) => ((p.x - far.x) * x + (p.y - far.y) * y + (p.z - far.z) * z > 0 ? p : far)));
+    byBone.set(b.name, [...out]);
+  });
+  undersides.set(sk.geometry, byBone);
 }
 
 const _low = new THREE.Vector3();
@@ -382,10 +376,8 @@ export function keepOffGround(root: THREE.Object3D, f: FigureRig): void {
   root.updateMatrixWorld(true);
   let low = 0;
   root.traverse((o) => {
-    const sk = o as THREE.SkinnedMesh;
-    if (!sk.isSkinnedMesh || !f.legs) return;
-    const points = undersideOf(sk, f.legs.low);
-    for (const b of f.legs.low) for (const p of points.get(b.name) ?? []) low = Math.min(low, root.worldToLocal(_low.copy(p).applyMatrix4(b.matrixWorld)).y);
+    const points = undersides.get((o as THREE.Mesh).geometry);
+    if (points && f.legs) for (const b of f.legs.low) for (const p of points.get(b.name) ?? []) low = Math.min(low, root.worldToLocal(_low.copy(p).applyMatrix4(b.matrixWorld)).y);
   });
   if (low >= 0) return;
   f.rootY = f.legs.root.position.y;

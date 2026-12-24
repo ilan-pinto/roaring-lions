@@ -10,7 +10,7 @@
 // is re-cut on the same event). `rebuildHeldOnContextRestore` is the other half of the hold: on that event every mesh that
 // draws a held geometry is taken out of the draw, and the owner reloads the held teams from their GLBs.
 //
-// `holdMeshTemplateOnGpu` lets them go at the first upload (`array-release.ts`), after settling the five things that read
+// `holdMeshTemplateOnGpu` lets them go at the first upload (`array-release.ts`), after settling the six things that read
 // them later, each of which has a home that needs no array:
 //   * culling and bounds: every skinned body's bounding sphere and box (three computes them lazily from the position array,
 //     at the first cull, and at a `setFromObject` or a raycast), and the geometry's own sphere and box (`releaseAfterUpload`);
@@ -18,6 +18,7 @@
 //     taken from its bodies', so a spawn after the upload reads nothing;
 //   * a ragdoll's capsules: the joint boxes (`units/joint-shapes.ts`);
 //   * the infantry kit: merged into the template's geometry before this runs (`units/infantry-kit.ts`);
+//   * a medic's boots, kept off the ground between two poses: their outermost points (`units/squad-rig.ts`);
 //   * a clone: shares the geometry object, so it shares the release.
 //
 // Called by `ThreeRenderer.loadMeshUnit` only. `garage-view` builds the same templates for a pose fit that reads the arrays
@@ -29,7 +30,9 @@ import { GUN_OUT_MESH_NAME } from './gun-out';
 import type { BuildingMeshTemplate } from './mesh-building';
 import type { MeshUnitTemplate } from './mesh-unit';
 import { VEHICLE_DEATH_ROOT_NAME, type VehicleMeshTemplate } from './mesh-vehicle';
+import { RESCUE_CLIPS } from './rescue-pose';
 import { prepareMeshSilhouettes } from './silhouette';
+import { recordUndersides } from './squad-rig';
 
 /** Every geometry `holdMeshTemplateOnGpu` armed: what `rebuildHeldOnContextRestore` takes out of the draw. */
 const held = new WeakSet<THREE.BufferGeometry>();
@@ -47,6 +50,7 @@ export function holdMeshTemplateOnGpu(template: MeshUnitTemplate): readonly THRE
     const skinned = mesh as THREE.SkinnedMesh;
     if (skinned.isSkinnedMesh) {
       recordJointShapes(skinned);
+      if (template.clips.has(RESCUE_CLIPS.medicTreat)) recordUndersides(skinned);
       skinned.computeBoundingSphere();
       // `Box3.setFromObject` and `SkinnedMesh.raycast` read the skinned mesh's box, lazily, off the same arrays.
       skinned.computeBoundingBox();

@@ -6,7 +6,6 @@
  * after. The change from one to the other is where a jump would hide.
  */
 import { readFileSync } from 'node:fs';
-import { keepOffGround, putBackClean } from './units/squad-rig';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -16,6 +15,9 @@ import { ThreeRenderer } from './ThreeRenderer';
 import { KNEEL_S, type TakeHold } from './units/take-hold';
 import { TAKE_REACH_TILES } from './units/tend';
 import { parseGlbHeadless } from './units/headless-gltf';
+import { holdMeshTemplateOnGpu } from './units/mesh-geometry-hold';
+import { keepOffGround, putBackClean } from './units/squad-rig';
+import { backingsOfGeometry } from './array-release';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
 import type { SelectionRingBatch } from './units/selection-ring';
 import { TEXTURED_INFANTRY_TYPES } from './units/textured-infantry';
@@ -102,11 +104,17 @@ const GUNNER: UnitTypeJson = {
   weapons: [{ id: 'g', type: 'small_arms', range_tiles: 8, effective_range_tiles: 8, accuracy: 0.01, penetration: 0, damage: 0, suppression: 0, rof_per_min: 6 }],
 };
 
+/** A copy of each geometry, for the checks to read. */
+const whole = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 const templates = new Map<string, readonly MeshUnitTemplate[]>();
 beforeAll(async () => {
   for (const id of ['inf_medic_squad', 'wounded_kdf']) {
     const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${id}.glb`));
-    templates.set(id, [buildMeshUnitTemplate(gltf, 'kdf', `${id}.glb`, TEXTURED_INFANTRY_TYPES.has(id))]);
+    const template = buildMeshUnitTemplate(gltf, 'kdf', `${id}.glb`, TEXTURED_INFANTRY_TYPES.has(id));
+    templates.set(id, [template]);
+    template.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) whole.set((o as THREE.Mesh).geometry, (o as THREE.Mesh).geometry.clone()); });
+    // As in the game: once a team is on the graphics card its vertices are let go, and nothing drawn later may read them.
+    for (const g of holdMeshTemplateOnGpu(template)) for (const b of backingsOfGeometry(g)) (b as unknown as { onUploadCallback(): void }).onUploadCallback();
   }
 });
 
@@ -141,10 +149,14 @@ function lowest(root: THREE.Object3D, prefix: string): number {
   const v = new THREE.Vector3();
   root.traverse((o) => {
     const sk = o as THREE.SkinnedMesh;
-    if (!sk.isSkinnedMesh) return;
-    const bones = sk.geometry.getAttribute('skinIndex');
+    const drawn = sk.geometry;
+    const copy = whole.get(drawn);
+    if (!sk.isSkinnedMesh || !copy) return;
+    sk.geometry = copy;
+    const bones = copy.getAttribute('skinIndex');
     const own = new Set(['foot_L', 'foot_R', 'shin_L', 'shin_R'].map((n) => sk.skeleton.bones.findIndex((b) => b.name === `${prefix}_${n}`)));
     for (let k = 0; k < bones.count; k++) if (own.has(bones.getX(k))) low = Math.min(low, sk.getVertexPosition(k, v).applyMatrix4(sk.matrixWorld).y);
+    sk.geometry = drawn;
   });
   return low;
 }
