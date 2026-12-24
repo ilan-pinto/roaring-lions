@@ -153,3 +153,35 @@ describe('a far man is fetched only when his tile is not under fire (GH-3158)', 
     expect(s.sim.state.medTarget[s.medic]).toBe(s.man);
   });
 });
+
+describe('a medic who treats on the spot drops the order that brought him (GH-3158)', () => {
+  it('a sweeping medic does not walk at the enemy with the man aboard', () => {
+    const sim = new Sim({ seed: 0x3158_0004, width: 32, height: 16, capacity: 32 });
+    const w = sim.addUnitType(WOUNDED);
+    const b = sim.addUnitType(BLEEDER);
+    const m = sim.addUnitType(MEDIC);
+    sim.spawn(w, 0, fx.from(0.5), fx.from(15.5));
+    sim.debugKill(0);
+    // An enemy side 0 remembers and nothing identifies: what a sweep walks to. No aid post, camp or evac point.
+    const far = sim.spawn(sim.addUnitType(GUN), 1, fx.from(28.5), fx.from(10.5));
+    const squad = sim.spawn(b, 0, fx.from(9.5), fx.from(5.5));
+    const man = sim.entityCount;
+    (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), far);
+    const medic = sim.spawn(m, 0, fx.from(9.5), fx.from(5.8));
+    const own = sim as unknown as Record<'attackMove' | 'sweepOrder' | 'lastSeenValid', Uint8Array> &
+      Record<'lastSeenX' | 'lastSeenY' | 'carriedBy', Int32Array>;
+    own.attackMove[medic] = 1;
+    own.sweepOrder[medic] = 1;
+    for (let k = 0; k < 300; k++) {
+      // Nothing to sweep on to until he has started work, as when his target dies that tick.
+      if (k > 0) {
+        own.lastSeenValid[far] = 1;
+        own.lastSeenX[far] = fx.from(28.5);
+        own.lastSeenY[far] = fx.from(10.5);
+      }
+      sim.tick();
+    }
+    expect(own.carriedBy[man]).toBe(medic);
+    expect([sim.state.posX[medic], sim.state.posY[medic]]).toEqual([fx.from(9.5), fx.from(5.8)]);
+  });
+});
