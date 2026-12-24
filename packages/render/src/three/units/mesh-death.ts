@@ -189,6 +189,17 @@ export function meshDeathOpacity(t: number, deathSeconds: number = MESH_DEATH_SE
   return 1 - meshDeathProgress(t, deathSeconds) * 0.5;
 }
 
+/**
+ * GH-3140: the fade of a body that LAY first goes to nothing. The half above is right for a body nobody is looking at
+ * (it becomes a wreck, or is removed 0.4 s after the hit that killed it); one that has lain whole and still for
+ * `LYING_SECONDS` and is then removed at half strength goes from a solid body to nothing between two frames. Only a
+ * body with no wreck to leave lies (`DyingMeshUnit.lies`): the four civilian files. `mesh-evac.ts` has the same line
+ * for the same reason.
+ */
+export function meshLyingFadeOpacity(t: number, deathSeconds: number = MESH_DEATH_SECONDS): number {
+  return 1 - meshDeathProgress(t, deathSeconds);
+}
+
 /** Pixels of downward sink as the body settles -- `renderer.ts:1263`'s own
  *  `p * 3`. Returned in PIXELS, not world units, matching Pixi's own units
  *  and `ThreeRenderer.ts`'s billboard `stepDeaths` (`:2244`): the caller
@@ -305,8 +316,9 @@ export interface KillerRef {
  *                   it lies for `LYING_SECONDS`, then `fading`
  *   - `fading`   -- Pixi's 0.4 s fade-to-half; reached only by a body that
  *                   has nothing persistent to become (D4). One that came
- *                   through `lying` is not lowered; the sink is left for a
- *                   body that fell by a clip and has no wreck (no shipped file)
+ *                   through `lying` fades to nothing and is not lowered; the
+ *                   half and the sink are left for a body that fell by a clip
+ *                   and has no wreck (no shipped file)
  *   - `settling` -- the wreck one-shot until it pauses, then `MeshWreck`
  *  `t` is seconds since the CURRENT phase began. `swaps` is empty until
  *  the fading phase starts. Unlike Pixi's `dying`/`DyingUnit`, this needs no
@@ -329,7 +341,8 @@ export interface DyingMeshUnit {
   topple: ToppleState | null;
   readonly killer: KillerRef | null;
   /** GH-3140: the body is lying when it fades (it came through `lying`), so the fade does not lower it: the sink was
-   *  written for an upright figure, whose shins it hides, and takes a lying body under the ground whole. */
+   *  written for an upright figure, whose shins it hides, and takes a lying body under the ground whole. And it fades
+   *  to nothing, not to half (`meshLyingFadeOpacity`). */
   lies: boolean;
 }
 
@@ -845,8 +858,9 @@ export interface MeshDeathEnv {
  *     written in the same call as the cut (GH-3135): the frame that ends
  *     the topple draws the wreck, never the bind pose the cut leaves.
  *  3. **Fading**: Pixi's curve, verbatim and unchanged from before this
- *     module grew a topple -- opacity advances, and the sink too unless the
- *     body lay first (`d.lies`). After a topple the
+ *     module grew a topple -- opacity advances, and the sink too. A body
+ *     that lay first (`d.lies`) is not lowered, and its fade goes to
+ *     nothing where the curve stops at half. After a topple the
  *     mixer does NOT run, exactly as it does not during the topple: the
  *     living clip is still the current action, and one `mixer.update`
  *     writes its standing pose back over the pitch `applyTopple` left, so
@@ -1043,7 +1057,8 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
   // reaches this phase at all (D4): a fall or a topple with a `wreck` clip
   // to become goes straight from its own phase to `settling` instead.
   d.t += dtSeconds;
-  setMeshDeathOpacity(d.swaps, meshDeathOpacity(d.t));
+  // GH-3140: a body that lay fades to nothing; any other to half, as before.
+  setMeshDeathOpacity(d.swaps, d.lies ? meshLyingFadeOpacity(d.t) : meshDeathOpacity(d.t));
   // GH-3140: a lying body is not lowered. The sink hides an upright figure's shins; it buried a lying one.
   if (!d.lies) d.entity.root.position.y = d.baseWorldY - meshDeathSinkPx(d.t) * WORLD_Y_PER_LIFT_PIXEL;
   // A toppled body fades in the pose the topple left it in: the mixer would write the living clip back over it.

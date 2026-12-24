@@ -671,8 +671,11 @@ describe('stepMeshDeath', () => {
     // `setMeshDeathOpacity(d.swaps, meshDeathOpacity(d.t));` line in
     // `stepMeshDeath`. This assertion then reads 1.0 (the material's own
     // untouched default) instead of the faded value and goes red.
+    // GH-3140: a body that lay is seen whole until the fade, so its fade goes to nothing, not to half: 0.1 s of 0.4 s.
     const opacityNow = dying.swaps[0].fade.opacity;
-    expect(opacityNow).toBeCloseTo(meshDeathOpacity(0.1), 10);
+    expect(opacityNow).toBeCloseTo(0.75, 10);
+    stepMeshDeath(dying, 0.25, env);
+    expect(dying.swaps[0].fade.opacity).toBeCloseTo(0.125, 10);
     // The sink was written for an upright figure; it took a lying body under the ground whole.
     expect(entity.root.position.y).toBe(7);
 
@@ -686,6 +689,10 @@ describe('stepMeshDeath', () => {
     stepMeshDeath(d2, 0.1, env);
     expect(fell.root.position.y).toBeCloseTo(7 - meshDeathSinkPx(d2.t) * WORLD_Y_PER_LIFT_PIXEL, 10);
     expect(fell.root.position.y).toBeLessThan(7);
+    // ...and to half, as it always did: it was never seen lying. 0.1 s, then 0.35 s, of 0.4 s.
+    expect(d2.swaps[0].fade.opacity).toBeCloseTo(0.875, 10);
+    stepMeshDeath(d2, 0.25, env);
+    expect(d2.swaps[0].fade.opacity).toBeCloseTo(0.5625, 10);
   });
 
   it('at the topple boundary: starts the wreck one-shot but does not settle until its OWN clip duration has elapsed', async () => {
