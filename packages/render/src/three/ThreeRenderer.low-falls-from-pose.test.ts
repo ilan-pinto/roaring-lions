@@ -116,6 +116,23 @@ function lowest(root: THREE.Object3D): number {
   return low;
 }
 
+/** Every man's head, hands and feet, metres. A forearm or a shin with nothing below it ends in a hand or a foot of its own. */
+function ends(root: THREE.Object3D): Map<string, THREE.Vector3> {
+  const out = new Map<string, THREE.Vector3>();
+  for (const f of drawnFigureRoots(root)) {
+    f.traverse((o) => {
+      const part = /_(head|hand|foot|forearm|shin)(_[LRfr])?$/.exec(o.name)?.[1];
+      if (!part || ((part === 'forearm' || part === 'shin') && o.children.some((c) => /_(hand|foot)(_[LR])?$/.test(c.name)))) return;
+      out.set(o.name, new THREE.Vector3(0, part === 'forearm' ? 0.25 : part === 'shin' ? 0.41 : 0, 0).applyMatrix4(o.matrixWorld).multiplyScalar(3));
+    });
+  }
+  return out;
+}
+
+/** For each hand, foot and head: how far it goes in each frame, metres. */
+const movesOf = (after: Fall['after']): number[][] =>
+  [...after[0].ends.keys()].map((end) => after.slice(1).map((f, k) => (f.ends.get(end) as THREE.Vector3).distanceTo(after[k].ends.get(end) as THREE.Vector3)));
+
 /** Each man's head and hips over the ground, metres: x, z, x, z. */
 function spots(root: THREE.Object3D): number[][] {
   return drawnFigureRoots(root).map((f) => {
@@ -131,8 +148,8 @@ function spots(root: THREE.Object3D): number[][] {
 
 interface Fall {
   readonly before: number[];
-  /** Until his wreck lies there: a body of its own in most files, and not one of the men drawn. */
-  readonly after: { readonly ms: number; readonly h: number[]; readonly low: number; readonly spots: number[][] }[];
+  /** To the end: he is the body that lies there. */
+  readonly after: { readonly ms: number; readonly h: number[]; readonly low: number; readonly spots: number[][]; readonly ends: Map<string, THREE.Vector3> }[];
   readonly ragdoll: boolean;
   /** How many wrecks the renderer kept. */
   readonly wrecks: number;
@@ -181,7 +198,7 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, { quality = QUAL
   let prop: number[] = [];
   let root: THREE.Object3D | undefined;
   let before: number[] = [];
-  const after: { ms: number; h: number[]; low: number; spots: number[][] }[] = [];
+  const after: { ms: number; h: number[]; low: number; spots: number[][]; ends: Map<string, THREE.Vector3> }[] = [];
   for (let k = 0; k < KILL_TICK + 110; k++) {
     if (k <= KILL_TICK) {
       if (kind === 'kneeling' || kind === 'kneeling under fire') st.brace[victim] = BRACE_KNEELING;
@@ -212,7 +229,7 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, { quality = QUAL
       if (root === undefined) continue;
       root.updateMatrixWorld(true);
       const h = heads(root);
-      if (h.length === before.length) after.push({ ms: (k - KILL_TICK + j / FRAMES) * 50, h, low: lowest(root), spots: spots(root) });
+      if (h.length === before.length) after.push({ ms: (k - KILL_TICK + j / FRAMES) * 50, h, low: lowest(root), spots: spots(root), ends: ends(root) });
     }
   }
   const ragdoll = root !== undefined && p.ragdollRoots.has(root);
@@ -232,17 +249,24 @@ function fall(t: MeshUnitTemplate, kind: Kind, bearing: number, { quality = QUAL
 const RISE_M = 0.13;
 /** The frame after the kill he is where he was. Worst read 5 mm. */
 const FIRST_FRAME_M = 0.03;
-/** His lowest joint under the ground on the way. Worst read 0.14; it was 0.23. */
-const UNDER_M = 0.17;
+/** His lowest joint under the ground on the way. Worst read 0.03, in a clip; it was 0.23. */
+const UNDER_M = 0.06;
 /** Along the ground in one frame, as his corpse takes him: he lies where he fell and the way he fell. Worst read 0.23, a head. */
 const SHIFT_M = 0.3;
 /** He has begun to fall: 0.1 m down, for a man whose head is over a sitting man's. Worst read 1.0 s, a Grenadier killed standing,
  *  whose clip has him stagger. */
 const STARTED_MS = 1100;
 const SITTING_M = 0.8;
-/** And no faster than a dropped stone, but for the end of a tip: the top of a toppling body lands faster. Worst read 0.24, the Charge Squad's man
- *  behind his charge, as before. Timed to where a clip had him at the kill, and not to where it had got to, a Grenadier was 0.64 ahead of the stone. */
-const PAST_FREE_FALL_M = 0.27;
+/** And no faster than a dropped stone, but for the end of a tip: the top of a toppling body lands faster. A straight man tipped in half a
+ *  second is 0.285 ahead by the tip alone. Timed to where a clip had him at the kill, and not to where it had got to, a Grenadier was 0.64. */
+const PAST_FREE_FALL_M = 0.3;
+/** His hands, his feet and his head: how much further any of them goes in a frame than in the frame before, metres. In the frame his wreck
+ *  took over, a hand or a foot went 0.5 to 1.2 m; the lead's manager asked for 0.15 at the most. Worst read 0.07. */
+const JUMP_M = 0.15;
+/** And how far in any frame, at 60 a second. A foot at the end of a plain tip goes 0.17. Worst read 0.22, a hand thrown over. */
+const MOVE_M = 0.25;
+/** Down, the highest joint of him: a man on his side has a knee or a shoulder up. */
+const FLAT_M = 0.6;
 
 const templateOf = async (team: string): Promise<MeshUnitTemplate> =>
   buildMeshUnitTemplate(await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${team}.glb`)), 'kdf', `${team}.glb`);
@@ -263,6 +287,13 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
         expect.soft(Math.min(...after.map((f) => f.low)), `${how}: his lowest joint, m`).toBeGreaterThan(-UNDER_M);
         const shift = Math.max(...after.slice(1).flatMap((f, k) => f.spots.flatMap((at, i) => at.map((x, j) => Math.abs(x - after[k].spots[i][j]) || 0))));
         expect.soft(shift, `${how}: along the ground in a frame, m`).toBeLessThan(SHIFT_M);
+        // All the way down and after: the frame in which he is done falling is one of these.
+        expect.soft(after.length, `${how}: frames with every man of them drawn`).toBeGreaterThan(90);
+        const moves = movesOf(after);
+        expect.soft(moves.length, `${how}: hands, feet and heads`).toBeGreaterThanOrEqual(5 * before.length);
+        expect.soft(Math.max(...moves.flat()), `${how}: a hand, a foot or his head in a frame, m`).toBeLessThan(MOVE_M);
+        expect.soft(Math.max(...moves.flatMap((m) => m.slice(1).map((x, k) => x - m[k]))), `${how}: ...and more than in the frame before, m`).toBeLessThan(JUMP_M);
+        expect.soft(Math.max(...[...after[after.length - 1].ends.values()].map((p) => p.y)), `${how}: how high he lies, m`).toBeLessThan(FLAT_M);
         before.forEach((h0, i) => {
           const who = `${how}, man ${i}: his head,`;
           expect.soft(Math.max(...after.map((f) => f.h[i])) - h0, `${who} m above where it was`).toBeLessThan(RISE_M);
@@ -292,6 +323,8 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
       expect(wrecks, `${team}: his wreck`).toBe(1);
       expect(Math.max(...after.map((f) => f.h[0])) - before[0], `${team}: his head, m above where it was`).toBeLessThan(RISE_M);
       expect(nowhere, `${team}: bones that are nowhere`).toEqual([]);
+      expect(after.length, `${team}: frames he is drawn`).toBeGreaterThan(90);
+      expect(Math.max(...movesOf(after).flat()), `${team}: a hand, a foot or his head in a frame, m`).toBeLessThan(MOVE_M);
     }
   }, 120_000);
 
@@ -301,6 +334,12 @@ describe('a man killed with no ragdoll falls from the pose he was drawn in (GH-3
       expect(was.length).toBe(9);
       is.forEach((x, i) => expect(x, `killed from ${bearing}, number ${i}`).toBeCloseTo(was[i], 2));
     }
+  });
+
+  it('a launcher is gone when its crew is down, as the wreck clip has it', async () => {
+    const [was, is] = fall(await templateOf('atgm_cell'), 'kneeling', 0.3).prop;
+    expect(Math.hypot(...was.slice(0, 3))).toBeGreaterThan(0.1);
+    expect(Math.hypot(...is.slice(0, 3))).toBe(0);
   });
 
   it('the same on High where no ragdoll takes him', async () => {

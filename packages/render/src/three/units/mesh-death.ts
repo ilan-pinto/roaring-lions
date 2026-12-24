@@ -150,6 +150,7 @@ import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
 import { blendFromDrawn, putDrawnPose, retakeDrawnPose, takeDrawnPose, type DrawnPose } from './drawn-pose';
 import { endShadow } from './far-shadow';
+import { foldsOf, folded, isLost, layRest, liftOut, writeFold, type Fold } from './go-slack';
 import { recordGroundSupport, supportHeight, supportPoint, type GroundSupport } from './ground-support';
 import { MESH_CLIP_FADE_SECONDS, advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
@@ -405,6 +406,8 @@ export interface ToppleState {
   /** GH-3135: each corpse root's rotation as `yawCorpseRoots` last left it, so a root is turned once per pose the
    *  mixer writes and never twice for the same one. */
   readonly yawed: Map<THREE.Bone, THREE.Quaternion>;
+  /** GH-3170, per figure: how he goes slack as he tips (`go-slack.ts`); null for a body that is no man, empty where nobody does. */
+  folds: readonly (Fold | null)[];
   /** GH-3140, GH-3147: what keeps the tipping body ON the ground; null only for a caller that did not ask for it. */
   readonly ground: ToppleGround | null;
   /**
@@ -682,7 +685,9 @@ export function beginTopple(
   entity.root.updateWorldMatrix(true, true);
   const groundY = entity.root.position.y;
   const axisWorld = UP.clone().cross(direction).normalize();
-  const roots = liveFigureRoots(entity.root);
+  const live = liveFigureRoots(entity.root);
+  // A man the squad had lost before is a root too, at no size: there is nothing of him to tip, and no number for where he is.
+  const roots = live.filter((b) => !isLost(b));
   const figures = roots.map((bone, i) => {
     const parent = bone.parent ?? entity.root;
     const worldPos = bone.getWorldPosition(new THREE.Vector3());
@@ -702,9 +707,7 @@ export function beginTopple(
     };
   });
   const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
-  // GH-3170: nor where man and corpse are one skeleton (a file that ships a fall): `layWhereHeFell` lays each man, and the one other thing
-  // there is the Mortar Team's tube, which stands where it stood.
-  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId) || entity.actions.has('fall')
+  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId)
     ? 0
     : Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
   return {
@@ -713,9 +716,10 @@ export function beginTopple(
     seconds,
     totalSeconds: seconds + TOPPLE_STAGGER_SECONDS * Math.max(0, roots.length - 1),
     blended: null,
-    liveRoots: new Set(roots),
+    liveRoots: new Set(live),
     corpseYaw,
     yawed: new Map(),
+    folds: [],
     ground: onGround ? toppleGround(entity, roots, groundY, direction, straightens && entity.actions.has('idle')) : null,
     placed: { worked: false, of: new Map() },
   };
@@ -861,6 +865,8 @@ export function applyTopple(state: ToppleState, t: number): void {
     f.bone.quaternion.copy(q).multiply(f.restQuaternion);
     v.copy(f.restPosition).sub(f.pivot).applyQuaternion(q).add(f.pivot);
     f.bone.position.copy(v);
+    const fold = state.folds[state.figures.indexOf(f)];
+    if (fold) writeFold(fold, (t - f.delaySeconds) / state.seconds);
   }
 }
 
@@ -909,6 +915,15 @@ export function holdOnGround(entity: MeshUnitEntity, state: ToppleState, t: numb
       // Not on the frame she lands: there she is on the ground as she is, and where the standing clip has moved on
       // since the landing pose was asked for, a rest worked out then is a centimetre or two off.
       if (gone < 1 && centre + lift > to) lift = to - centre;
+    }
+    const fold = state.folds[i];
+    if (fold) {
+      // GH-3170: `lift` is worked out for the pose he was killed in. As he leaves it, his hips are led to where a lying man has them.
+      const share = (t - f.delaySeconds) / state.seconds;
+      lift += (fold.rise * Math.sin(angle) - lift) * folded(fold, share);
+      // And no joint of his goes under the ground on the way: read off the pose as it is now.
+      f.bone.updateWorldMatrix(true, true);
+      lift = Math.max(lift, liftOut(fold, share, ground.groundY));
     }
     if (lift !== 0) f.bone.position.addScaledVector(ground.up[i], lift);
     const rear = read?.rears[i];
@@ -986,34 +1001,6 @@ const LANDED_CENTRE = LANDED_CENTRE_M / MESH_UNITS_PER_TILE;
 const WRECK_BODY_SUFFIX = '_death_root';
 const LIVE_BODY_SUFFIXES = ['_root', 'w_root'] as const;
 
-/** Where a man lies: over the ground under his hips, and which way his head is from them; null where the rig has no head. */
-function lie(root: THREE.Bone): { hips: THREE.Vector3; yaw: number } | null {
-  const head = headOf(root)?.getWorldPosition(new THREE.Vector3());
-  const hips = root.children.find((c) => (c as THREE.Bone).isBone)?.getWorldPosition(new THREE.Vector3());
-  return head && hips ? { yaw: Math.atan2(-(head.z - hips.z), head.x - hips.x), hips: hips.setY(0) } : null;
-}
-
-/**
- * GH-3170: in a file that ships a fall, the man and his corpse are one skeleton, and the wreck clip lays him out one way for
- * everyone. Tipped over instead (`fallFromDrawn`), he would swing round on the ground as it took him. So his root is turned and
- * moved, once, to have his hips where they came down and his head the way it lay: no wreck clip moves its root, and the mixer writes
- * a bone only when its value changed.
- */
-function layWhereHeFell(entity: MeshUnitEntity, fell: ReadonlyMap<THREE.Bone, ReturnType<typeof lie>>): void {
-  entity.root.updateMatrixWorld(true);
-  for (const [root, was] of fell) {
-    const now = lie(root);
-    const parent = root.parent ?? entity.root;
-    // A man the squad had lost hangs from a group of no size, and has no place.
-    if (!was || !now || root.scale.x <= LIVE_SCALE || parent.matrixWorld.determinant() === 0) continue;
-    const up = UP.clone().applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize();
-    const turn = new THREE.Quaternion().setFromAxisAngle(up, was.yaw - now.yaw);
-    const hips = parent.worldToLocal(now.hips).applyQuaternion(turn);
-    root.quaternion.premultiply(turn);
-    root.position.applyQuaternion(turn).add(parent.worldToLocal(was.hips)).sub(hips);
-  }
-}
-
 /**
  * GH-3147: after the swap, moves each wreck body along the fall to where its man landed. A man tips about the ground
  * under his feet, so he lands with his length out along the fall; his wreck body is authored about the spot he stood
@@ -1088,11 +1075,60 @@ function startWreck(d: DyingMeshUnit, cut: boolean): void {
   d.t = 0;
 }
 
+/** The dead unit as the renderer keeps it, in the pose it is in. */
+function lieThere(d: DyingMeshUnit, env: MeshDeathEnv): MeshWreck {
+  // No `disposeMeshUnitEntity` here -- see `stepMeshDeath`'s doc
+  // comment for why calling it would corrupt the very pose this branch
+  // just settled into.
+  const x = d.entity.root.position.x;
+  const y = d.entity.root.position.z;
+  // Ground level, not the sunk death position -- `addWreck`
+  // (`renderer.ts:1284`) places its sprite fresh from tile x/y, never
+  // inheriting the dying sprite's own settle offset.
+  d.entity.root.position.y = groundWorldY(env.elevation, env.width, env.height, x, y);
+  const shown = env.isExplored(x, y);
+  d.entity.root.visible = shown;
+  return { root: d.entity.root, x, y, shown };
+}
+
 /** GH-3140: the toppled body with no wreck to leave lies where it landed, whole, before it fades. */
 function beginLyingPhase(d: DyingMeshUnit): void {
   d.phase = 'lying';
   d.lies = true;
   d.t = 0;
+}
+
+/** GH-3170: how far his head may go up while he folds, and when it is looked at, as shares of the tip. */
+const FOLD_RISE_M = 0.06;
+const FOLD_LOOKS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8] as const;
+
+/** GH-3170: each man goes down the first way that does not lift his head, or the way that lifts it least: by the tip itself, run ahead of time. */
+function foldWithoutRising(entity: MeshUnitEntity, topple: ToppleState, ways: readonly (readonly Fold[])[]): void {
+  // Everyone at once: a man who tips later goes the same way, later.
+  const now: ToppleState = { ...topple, figures: topple.figures.map((f) => ({ ...f, delaySeconds: 0 })) };
+  const heads = ways.map((w) => w[0]?.head ?? null);
+  const stood = heads.map((h) => h?.matrixWorld.elements[13] ?? 0);
+  const best: (Fold | null)[] = ways.map((w) => w[0] ?? null);
+  const least = heads.map((h) => (h ? Infinity : 0));
+  for (let k = 0; least.some((l, i) => l > FOLD_RISE_M / MESH_UNITS_PER_TILE && k < ways[i].length); k++) {
+    now.folds = ways.map((w, i) => w[k] ?? best[i]);
+    const rose = heads.map(() => -Infinity);
+    for (const share of FOLD_LOOKS) {
+      applyTopple(now, share * now.seconds);
+      holdOnGround(entity, now, share * now.seconds);
+      heads.forEach((h, i) => {
+        h?.updateWorldMatrix(true, false);
+        if (h) rose[i] = Math.max(rose[i], h.matrixWorld.elements[13] - stood[i]);
+      });
+    }
+    rose.forEach((up, i) => {
+      if (least[i] > FOLD_RISE_M / MESH_UNITS_PER_TILE && up < least[i]) [best[i], least[i]] = [now.folds[i], up];
+    });
+    // The next way starts from the pose he was killed in, limbs and all.
+    applyTopple(now, 0);
+  }
+  topple.folds = best;
+  applyTopple(topple, 0);
 }
 
 /** Enters the Pixi fade for a body with no wreck: clones the materials now
@@ -1199,7 +1235,8 @@ function goOver(d: DyingMeshUnit, dtSeconds: number): void {
   d.from.t += dtSeconds;
   const w = fallWeight(d.from.t, d.from.seconds);
   retakeDrawnPose(d.from.clip);
-  blendFromDrawn(d.from.drawn, w);
+  const share = Math.min(1, d.from.t / d.from.seconds);
+  blendFromDrawn(d.from.drawn, w, share * share * (3 - 2 * share));
   if (w >= 1) d.from = null;
 }
 
@@ -1454,6 +1491,12 @@ export function beginMeshDeath(
   // GH-3147: every toppling body is kept on the ground; only one with no wreck to leave straightens as it goes.
   const away = toppleDirection(entity, killer);
   const topple = beginTopple(entity, drawn && !leavesNothing && !WRECK_KEEPS_HEADING.has(entity.typeId) ? withTheirLean(entity, away) : away, true, leavesNothing);
+  // GH-3170: and goes slack on the way.
+  const wreck = drawn && !leavesNothing && !WRECK_KEEPS_HEADING.has(entity.typeId) ? entity.actions.get(pick.wreck) : undefined;
+  if (wreck) {
+    const tip = { direction: topple.direction, groundY: entity.root.position.y };
+    foldWithoutRising(entity, topple, topple.figures.map(({ bone }, i) => foldsOf(entity.root, bone, tip, entityId + i)));
+  }
   // GH-3147: every figure already down, in a pose the "already down" test above does not know: nothing to tip, so
   // straight to the wreck, as there. A quarter turn stands a lying body on its head or its feet, and its landing spot
   // (where its wreck is put) would be a body's length from where it lies. Of the shipped files this is the wounded man
@@ -1671,18 +1714,7 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     // intermediate effective weight (~0.333) instead of exactly 1.
     if (!action || !action.paused || d.entity.fades.size > 0) return 'fading';
 
-    // No `disposeMeshUnitEntity` here -- see this function's own doc
-    // comment for why calling it would corrupt the very pose this branch
-    // just settled into.
-    const x = d.entity.root.position.x;
-    const y = d.entity.root.position.z;
-    // Ground level, not the sunk death position -- `addWreck`
-    // (`renderer.ts:1284`) places its sprite fresh from tile x/y, never
-    // inheriting the dying sprite's own settle offset.
-    d.entity.root.position.y = groundWorldY(env.elevation, env.width, env.height, x, y);
-    const shown = env.isExplored(x, y);
-    d.entity.root.visible = shown;
-    return { root: d.entity.root, x, y, shown };
+    return lieThere(d, env);
   }
 
   if (d.phase === 'falling') {
@@ -1737,11 +1769,12 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
     // The swap is always a cut: a blend would have the mixer lay the wreck
     // pose under a figure still pitched 90 deg (spec 3.3).
     if (d.entity.actions.has('wreck')) {
-      // GH-3170: a cut, as for every other file. Tried and dropped: a quarter of a second's roll into the corpse's pose. A man who came down
-      // on his face turns right over in it, and his head swung up a metre, or his legs went under the ground.
-      const oneSkeleton = d.entity.actions.has('fall');
-      if (oneSkeleton) d.entity.root.updateMatrixWorld(true);
-      const fell = oneSkeleton ? new Map(topple.figures.map((f) => [f.bone, lie(f.bone)])) : null;
+      // GH-3170: every man of it went slack as he fell, and is the body himself: nothing is switched, and nothing moves.
+      if (topple.folds.length > 0 && topple.folds.every((f) => f !== null)) {
+        const { wreck } = pickDeathClips(d.entityId, new Set(d.entity.actions.keys()));
+        layRest(d.entity.root, d.entity.actions.get(wreck)?.getClip(), topple.liveRoots);
+        return lieThere(d, env);
+      }
       startWreck(d, true);
       // GH-3135: and the wreck is evaluated in this same call. The cut stops the living clip, and three puts a
       // stopped action's bones back in their BIND pose at once: every living root AND every corpse root at scale 1,
@@ -1755,7 +1788,6 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
       reassertHiddenFigures(d.entity.squad);
       yawCorpseRoots(d.entity, topple);
       placeWreckBodies(d.entity, topple);
-      if (fell) layWhereHeFell(d.entity, fell);
     } else beginLyingPhase(d);
     return 'fading';
   }

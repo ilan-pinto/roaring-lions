@@ -534,11 +534,15 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   - a `fall` clip is entered where it has nobody higher than he was, and the pose goes over to it at a falling body's pace, timed to where the clip has got to BY THEN
     (timed to where it was at the kill, a Grenadier fell faster than a stone);
   - a man on one knee, pinned or bent low has no such moment (halfway from a hunch to a man leaning back is a man upright): he is
-    tipped over as he is, and his corpse, one skeleton with him in those files, is laid with his hips where they landed and his head the same way
-    (`layWhereHeFell`). His arms and legs go to the corpse's own pose in one cut, as in every other file: a roll into it swung a head up a metre;
+    tipped over;
+  - **a tipped man goes slack on the way down and STAYS the body** (`units/go-slack.ts`), as he does where a ragdoll took him: the `wreck`
+    clip is not played. Swapped for the wreck, a hand or a foot jumped 0.5 to 1.2 m in one frame (in the 17 files whose wreck is a body of
+    its own, on dev too). He lands straight, on his face or his back, or, where straightening would lift him on his own legs, bent and on his
+    side: the ways are tried ahead of time at the kill, 0.1 to 0.8 ms. What is no man's (a launcher, a spoil heap) goes where the
+    `wreck` clip has it. A body dead before the first frame, and a body that is no man (dog, bike), still take the clip;
   - a topple goes away from the killer, turned towards the men's lean by as little as keeps their heads from rising
     (`withTheirLean`): straight back over his heels, a hunched man's head swung up a quarter of a metre.
-  `ThreeRenderer.low-falls-from-pose.test.ts` reads every team in eleven states: head up 0.85 m at worst before, 0.11 now.
+  `ThreeRenderer.low-falls-from-pose.test.ts` reads every team in eleven states: head up 0.85 m at worst before, 0.11 now; no hand, foot or head jumps more than 7 cm.
   Verified 2026-09-01 both from the shipped bytes and on screen — a killed
   `inf_squad` on `?sandbox=beit_sahwan_outskirts` leaves three prone figures beside
   a standing squad.
