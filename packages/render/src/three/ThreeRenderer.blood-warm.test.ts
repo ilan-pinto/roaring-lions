@@ -2,15 +2,20 @@
  * GH-3117: on a node boot the frame of a mission's first fallen man, and of its first wounded man, asks the GPU for no new pipeline.
  *
  * WebGPU has no usable "compile this for later" here (`units/node-draw-warm.ts` says why), so the warm is a REAL draw: a man already
- * bleeding, far outside the view, drawn once by the frame that draws the first living man of his type. What a spec can hold is the
+ * bleeding, far outside the view, drawn once by the first frame that finds his type loaded, and a standing man beside him if nobody on
+ * the field is of that type, so that a later wave's arrival is covered too. What a spec can hold is the
  * thing that decides a pipeline: WHAT the backend is handed to draw. The mocked backend below records one key per visible mesh of
  * every render (the material's program key, whether its node twin is the one drawn, instanced or skinned, the stencil and
  * blend state, the vertex attributes), and
  * the claim is that the frames after the fall add no key. Real pipelines are counted on Metal by `tools/blood-programs.mjs GPU=webgpu`.
  *
- * Falsified by hand, each red: drop the `warmBloodOnNode` call; skip `ensureSpatter` there; skip the probe's `queueNodeAdoption`; skip the outline's stencil; skip
- * the wounded type; drop the Blood gate; draw it in view; ignore `__rlProgramWarm`; draw the whole soldier; draw only the
- * wounded man's stain; cut the blood from the node twin (`legacyOf` in `bloodifyEntity`); leave the probe culled (`frustumCulled` true); never take it out; take it out of a frame that drew nothing.
+ * Falsified by hand, each red: drop the `warmSoldiersOnNode` call; skip `ensureSpatter` there; skip the probe's `queueNodeAdoption`;
+ * skip the outline's stencil; skip the wounded type; draw it in view; ignore `__rlProgramWarm`; draw the whole soldier;
+ * draw only the wounded man's stain; cut the blood from the node twin (`legacyOf` in `bloodifyEntity`); leave the probe culled
+ * (`frustumCulled` true); never take it out; take it out of a frame that drew nothing; no standing man for a type not on the field; a
+ * standing man for every type; a late type all in one frame; no second look when a type lands or is decoded; a cold type; civilians; the
+ * wound ring not shown, or shown for ever. One stays green, and is no change: with Blood off a template has no parts to cut, so dropping
+ * the `bleeds` test there draws nothing more.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
@@ -24,6 +29,7 @@ import { isTwin, legacyOf, TWIN_LEGACY_KEY } from './twin-identity';
 import type { MeshFaction } from './units/mesh-role';
 import { parseFixture } from './units/mesh-fixture';
 import { BLOOD_RECORD_KEY } from './units/blood-maths';
+import { NodeDrawWarm } from './units/node-draw-warm';
 
 /** One mesh of one render, as the backend was handed it. */
 interface Draw {
@@ -65,7 +71,7 @@ vi.mock('./backend/node-backend', () => ({
         const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         scene.traverseVisible((o) => {
           const mesh = o as THREE.InstancedMesh;
-          if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+          if (!mesh.isMesh || Array.isArray(mesh.material) || !mesh.layers.test(camera.layers)) return;
           const material = mesh.material as THREE.Material;
           const inView = frustum.containsPoint(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld));
           const legacy = legacyOf(material, mesh);
@@ -112,6 +118,8 @@ vi.mock('./units/mesh-unit', async (importOriginal) => {
       const built = actual.buildMeshUnitTemplate(gltf, faction, url, textured, tiers, kitOn, surfaces);
       // The shipped wounded man is not the standing man's material (his albedo floor, his culling): his programs are his own here too.
       if (url.includes('wounded')) for (const m of built.materials) m.side = THREE.DoubleSide;
+      // A type of its own look, for the same reason: what it needs must not be covered by the squad's.
+      if (url.includes('late')) for (const m of built.materials) m.side = THREE.BackSide;
       return built;
     },
   };
@@ -211,14 +219,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/**
- * The keys drawn from frame `from` on that no earlier frame drew: what the GPU would be asked to build then. The ring under a wounded man
- * is left out: it is not blood (it is drawn with Blood off too), and nothing warms it (`tools/blood-programs.mjs` reports it apart too).
- */
+/** The keys drawn from frame `from` on that no earlier frame drew: what the GPU would be asked to build then, the wounded man's ring included. */
 function freshKeys(from: number): string[] {
   const drawn = (list: Draw[][]): Set<string> => new Set(list.flat().filter((d) => !d.culled).map((d) => d.key));
   const known = drawn(frames().slice(0, from));
-  return [...drawn(frames().slice(from))].filter((k) => !known.has(k) && !k.includes('aRingColor'));
+  return [...drawn(frames().slice(from))].filter((k) => !known.has(k));
 }
 
 /** Boots, draws four calm frames, kills the man, then lets a wounded man come on; returns the frame the fall began at. */
@@ -270,6 +275,46 @@ describe('GH-3117: the first bleeding man on a node boot draws only what a frame
     r.frame(1, 16);
     expect((frames().at(-1) as Draw[]).filter((d) => d.blood)).toEqual([]);
     expect(childCount(r)).toBe(n);
+    // The wounded man's ring was shown empty for that one frame too.
+    const rings = frames().map((f) => f.filter((d) => d.key.includes('aArc')).length);
+    expect(rings, 'ring draws, by frame').toEqual([1, 0]);
+    r.dispose();
+  });
+
+  it('a type nobody on the field has drawn is warmed with the rest at load: his arrival, and his fall, bring nothing new', async () => {
+    const { sim, r } = await boot();
+    const late = sim.addUnitType({ ...MAN, id: 'at_team', hull: { hp: 100, armor: { front: 1, side: 1, rear: 1 } } });
+    await r.loadMeshUnit('at_team', 'at_team_late.glb', 'kdf');
+    for (let i = 0; i < 4; i++) r.frame(1, 16);
+    // All of him in the FIRST frame, the one behind the loading screen: standing, and bleeding.
+    const first = (frames()[0] as Draw[]).filter((d) => d.far && d.key.includes(`side ${THREE.BackSide}`) && !d.key.includes('outline'));
+    expect(first.map((d) => d.blood).sort(), JSON.stringify(first)).toEqual([false, true]);
+    const at = frames().length;
+    const id = sim.spawn(late, 0, fx.from(9.5), fx.from(7.5));
+    sim.tick();
+    r.snapshot();
+    for (let i = 0; i < 3; i++) r.frame(1, 16);
+    sim.debugKill(id);
+    sim.tick();
+    for (let i = 0; i < 3; i++) r.frame(1, 16);
+    const after = frames().slice(at).flat().filter((d) => d.inView);
+    expect(after.some((d) => d.blood && d.key.includes(`side ${THREE.BackSide}`)), 'he is drawn, bleeding').toBe(true);
+    expect(freshKeys(at)).toEqual([]);
+    r.dispose();
+  });
+
+  it('a type that lands in play is warmed one mesh a frame, and all of it is gone at the end', async () => {
+    const { sim, r } = await boot();
+    for (let i = 0; i < 4; i++) r.frame(1, 16);
+    const n = childCount(r);
+    const at = frames().length;
+    sim.addUnitType({ ...MAN, id: 'at_team' });
+    await r.loadMeshUnit('at_team', 'at_team_late.glb', 'kdf');
+    for (let i = 0; i < 12; i++) r.frame(1, 16);
+    const far = frames().slice(at).map((f) => f.filter((d) => d.far).length);
+    expect(Math.max(...far), JSON.stringify(far)).toBe(1);
+    expect(far.reduce((q, k) => q + k, 0), 'the standing man, his outline and the bleeding part').toBe(3);
+    expect(childCount(r)).toBe(n);
     r.dispose();
   });
 
@@ -283,6 +328,12 @@ describe('GH-3117: the first bleeding man on a node boot draws only what a frame
     r.dispose();
   });
 
+  it('a figure with nothing to draw is not kept waiting in the scene', () => {
+    const scene = new THREE.Scene();
+    new NodeDrawWarm().add(scene, new THREE.Group());
+    expect(scene.children).toEqual([]);
+  });
+
   it('a map of civilians warms nothing: they never bleed', async () => {
     const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
     sim.spawn(sim.addUnitType(CIVILIAN), 2, fx.from(6.5), fx.from(6.5));
@@ -293,12 +344,34 @@ describe('GH-3117: the first bleeding man on a node boot draws only what a frame
     // Not vacuous: his figure was stood up (the fog hides him from side 0), which is when a type warms.
     expect((r as unknown as { meshUnitEntities: Map<number, unknown> }).meshUnitEntities.size).toBe(1);
     expect(frames().flat().some((d) => d.blood || d.spatter)).toBe(false);
+    // Nor is one who is not on the field yet: loading would pay for every one of their looks.
+    await r.loadMeshUnit('civilians_late', 'civilians.glb', 'civilian');
+    for (let i = 0; i < 3; i++) r.frame(1, 16);
+    expect(frames().flat().some((d) => d.far)).toBe(false);
+    r.dispose();
+  });
+
+  it('a type whose textures are still encoded waits; decoding it (the player ordered it) warms it', async () => {
+    const { sim, r } = await boot();
+    sim.addUnitType({ ...MAN, id: 'at_team' });
+    await r.loadMeshUnit('at_team', 'at_team_late.glb', 'kdf');
+    (r as unknown as { coldUnitTypes: Set<string> }).coldUnitTypes.add('at_team');
+    const late = (from: number): number => frames().slice(from).flat().filter((d) => d.far && d.key.includes(`side ${THREE.BackSide}`) && !d.key.includes('outline')).length;
+    for (let i = 0; i < 4; i++) r.frame(1, 16);
+    expect(late(0)).toBe(0);
+    const at = frames().length;
+    r.warmUnitMesh('at_team');
+    await vi.waitFor(() => expect(r.isUnitMeshCold('at_team')).toBe(false));
+    for (let i = 0; i < 8; i++) r.frame(1, 16);
+    expect(late(at), 'standing, and bleeding').toBe(2);
     r.dispose();
   });
 
   it('Blood off draws no figure and no spatter; the low preset (no spatter) warms the body alone', async () => {
     const off = await fall({ blood: false });
     expect(frames().flat().some((d) => d.blood || d.spatter)).toBe(false);
+    // The wounded man, not on the field yet, still gets his one standing figure (body and outline): his arrival costs the same.
+    expect((frames()[0] as Draw[]).filter((d) => d.far).length).toBe(2);
     off.r.dispose();
     seam.frames = [];
     const low = await fall({ quality: QUALITY_PRESETS.low });

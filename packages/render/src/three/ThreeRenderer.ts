@@ -1524,6 +1524,9 @@ export class ThreeRenderer implements Renderer {
   private bloodWarmSeq = 0;
   /** GH-3117: the node path's warm-up, the figures waiting for one drawn frame. Empty on a legacy boot. */
   private readonly nodeDrawWarm = new NodeDrawWarm();
+  /** GH-3117: a soldier type's templates landed or were decoded since `warmSoldiersOnNode` last looked; and whether it has run. */
+  private nodeWarmDue = true;
+  private nodeWarmedOnce = false;
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
@@ -5609,7 +5612,9 @@ export class ThreeRenderer implements Renderer {
     this.holdBuildingMeshesOut();
     if (this.nodeBackend) {
       this.applyZoomFade();
+      this.warmSoldiersOnNode();
       this.flushNodeAdoption();
+      this.nodeDrawWarm.beforeRender();
       this.nodeBackend.render(this.scene, camera);
       this.nodeDrawWarm.afterRender();
     } else if (this.post) {
@@ -9791,6 +9796,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2177: the figures' vertex arrays are on the GPU once they draw; let the heap's copies go at that first upload.
     for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
+    this.nodeWarmDue = true;
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone
     // draws the twin from its first frame.
@@ -9804,15 +9810,11 @@ export class ThreeRenderer implements Renderer {
    * (its source program plus the blood patch) and the spatter's unlit one. Both are compiled when a type's first figure is cloned
    * (the sky light and the decoded textures are on the template's materials by then, and a program key reads both), only when
    * Blood is on and the type may bleed, the way GH-2217 warms a vehicle's death. Once per variants list, through the
-   * program warmer (`warmBloodBody`; the spatter once). A node boot warms by drawing instead (`warmBloodOnNode`, GH-3117).
+   * program warmer (`warmBloodBody`; the spatter once). A node boot warms by drawing instead (`warmSoldiersOnNode`, GH-3117).
    */
   private warmBloodForType(typeId: string, side: number, variants: readonly MeshUnitTemplate[]): void {
-    if (this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
+    if (this.nodeDrawn() || this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
     this.bloodWarmedLists.add(variants);
-    if (this.nodeDrawn()) {
-      this.warmBloodOnNode(typeId, side, variants);
-      return;
-    }
     const seq = this.bloodWarmSeq++;
     variants.forEach((template, k) => {
       const probe = bloodProbeFigure(template, typeId);
@@ -9828,33 +9830,56 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3117: the same on a node boot, where a pipeline can only be got right by the pass that draws with it (`units/node-draw-warm.ts`):
-   * one figure of each variant, cut for blood and adopted, is drawn far out of view by the frame that draws the type's first living man.
-   * The spatter's mesh only has to exist (it stays in the scene, no drops, and an empty instanced mesh still asks for its pipelines in the
-   * scene pass and the AO pre-pass). The type a man of this one falls WOUNDED as is warmed with him: his own first clone already bleeds,
-   * so warming at that clone would be the hitch itself. If its template is not in yet, it warms at its own first clone.
+   * GH-3117: a node boot, where a pipeline can only be got right by the pass that draws with it (`units/node-draw-warm.ts`): every
+   * soldier type whose templates are in is drawn once far out of view, by the frame that first finds them there. For a mission's own
+   * types, a later wave's and reinforcements' included, that is the boot's first frame, behind the loading screen. A type that lands
+   * later (a build-menu type decoded when it is ordered) is drawn one mesh a frame.
+   *
+   * Two figures of each variant. A man already bleeding, only the parts the cut touched: his fall. And a whole standing man, but only of
+   * a type nobody on the field has drawn: his arrival (65 to 70 ms on an M3 Pro without it). A WOUNDED type bleeds from its first clone,
+   * so its bleeding man is drawn whole and it has no standing one. Civilians never bleed and are left alone.
    */
-  private warmBloodOnNode(typeId: string, side: number, variants: readonly MeshUnitTemplate[]): void {
+  private warmSoldiersOnNode(): void {
+    if (!this.nodeWarmDue || !this.nodeDrawn()) return;
+    this.nodeWarmDue = false;
     if (!programWarmOn()) return;
-    const type = this.sim.unitTypes.find((t) => t.id === typeId);
-    const woundedType = type?.isWounded === true;
-    for (const template of variants) {
-      const probe = bloodProbeFigure(template, typeId);
-      const rig = bloodRigOfRoot(probe);
-      if (rig === null) continue;
-      // As a living man gets it, and BEFORE the cut: it turns the stencil write on for the materials the outline tests, and a pipeline is
-      // keyed by its stencil state (without this the warm built the right shader in the wrong pipeline, and the fall built its own).
-      attachMeshSilhouette(probe, this.silhouetteMaterialFor(side));
-      bloodifyEntity(probe, rig, 0, false, 0, this.bloodBodyTonesNow());
-      // A standing man has already drawn everything on him but the parts the cut touched, and every extra mesh costs a node build.
-      if (!woundedType) hideUncut(probe);
-      this.queueNodeAdoption(probe);
-      this.nodeDrawWarm.add(this.scene, probe);
+    const late = this.nodeWarmedOnce;
+    this.nodeWarmedOnce = true;
+    if (!late && this.sim.unitTypes.some((t) => t.isWounded)) this.nodeDrawWarm.addEmpty(this.woundRing.mesh);
+    const standing = new Set<readonly MeshUnitTemplate[] | undefined>();
+    for (const [id, e] of this.meshUnitEntities) standing.add(this.infantryTemplates(e.typeId, this.sim.state.side[id]));
+    for (const [key, variants] of this.meshUnitTemplates) {
+      const second = key.endsWith(SIDE_1_TEMPLATE_SUFFIX);
+      const typeId = second ? key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length) : key;
+      if (this.bloodWarmedLists.has(variants) || this.coldUnitTypes.has(typeId)) continue;
+      if (this.meshUnitLoads.get(typeId)?.faction === 'civilian') continue;
+      this.bloodWarmedLists.add(variants);
+      const side = second ? 1 : 0;
+      const bleeds = this.bloodFor(typeId, side);
+      const woundedType = this.sim.unitTypes.some((t) => t.id === typeId && t.isWounded);
+      for (const template of variants) {
+        if (!standing.has(variants) && !(woundedType && bleeds)) this.warmFigureOnNode(template, typeId, side, null, late);
+        if (bleeds) this.warmFigureOnNode(template, typeId, side, woundedType ? 'whole' : 'cut', late);
+      }
+      if (bleeds && this.opts.quality?.fxDetail !== 0) this.ensureSpatter();
     }
-    if (this.opts.quality?.fxDetail !== 0) this.ensureSpatter();
-    const fallsAs = type?.wounds?.typeId;
-    const wounded = fallsAs === undefined || this.coldUnitTypes.has(fallsAs) ? undefined : this.infantryTemplates(fallsAs, side);
-    if (fallsAs !== undefined && wounded !== undefined) this.warmBloodForType(fallsAs, side, wounded);
+  }
+
+  /** One far-off figure of `warmSoldiersOnNode`: standing (`blood` null), or bleeding, drawn whole or only where the cut touched him. */
+  private warmFigureOnNode(template: MeshUnitTemplate, typeId: string, side: number, blood: 'whole' | 'cut' | null, oneAFrame: boolean): void {
+    const probe = bloodProbeFigure(template, typeId);
+    // As a living man gets it, and BEFORE the cut: it turns the stencil write on for the materials the outline tests, and a pipeline is
+    // keyed by its stencil state (without this the warm built the right shader in the wrong pipeline, and the fall built its own).
+    attachMeshSilhouette(probe, this.silhouetteMaterialFor(side));
+    if (blood !== null) {
+      const rig = bloodRigOfRoot(probe);
+      if (rig === null) return;
+      bloodifyEntity(probe, rig, 0, false, 0, this.bloodBodyTonesNow());
+      // Everything on him but the parts the cut touched is drawn by a standing man, and every extra mesh costs a node build.
+      if (blood === 'cut') hideUncut(probe);
+    }
+    this.queueNodeAdoption(probe);
+    this.nodeDrawWarm.add(this.scene, probe, oneAFrame);
   }
 
   /**
@@ -10238,6 +10263,7 @@ export class ThreeRenderer implements Renderer {
       () => {
         this.warmingTemplates.delete(key);
         if (!this.disposed) this.coldUnitTypes.delete(unitTypeId);
+        this.nodeWarmDue = true;
       },
       (err: unknown) => {
         this.warmingTemplates.delete(key);
