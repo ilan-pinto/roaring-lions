@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import type { TelemetryEvent } from '@lions/data/telemetry';
-import { Sender, browserTransport, SENDER_MAX_BYTES, type Transport } from './sender';
+import { Sender, browserTransport, SENDER_MAX_BYTES, HOLD_MS, type Transport } from './sender';
 
 const e = (tick: number): TelemetryEvent => ({
   v: 1, player: '0f8fad5b-d9cb-469f-a165-70867728950e', session: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
@@ -105,5 +105,77 @@ describe('browserTransport', () => {
     const transport = browserTransport('https://g.dev/api/events');
     expect(transport.beacon('{"events":[]}')).toBe(true);
     expect(seenType).toBe('text/plain');
+  });
+});
+
+describe('Sender.due: what the interval flush may send (GH-3129)', () => {
+  const news = (tick: number): TelemetryEvent => ({
+    v: 1, player: '0f8fad5b-d9cb-469f-a165-70867728950e', session: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+    build: '0.78.0', t: 1, type: 'objective', mission: 'm', objective: 'o', objectiveType: 'hold_for', primary: true, status: 'complete', tick,
+  });
+  function clocked(holdMs = HOLD_MS, maxQueue = 500) {
+    const f = fake();
+    let now = 5_000_000;
+    const s = new Sender(f.t, 50, maxQueue, SENDER_MAX_BYTES, () => now, holdMs);
+    return { ...f, s, wait: (ms: number) => void (now += ms) };
+  }
+
+  it('nothing queued is never due', () => {
+    const c = clocked();
+    expect(c.s.due()).toBe(false);
+    c.wait(HOLD_MS * 3);
+    expect(c.s.due()).toBe(false);
+  });
+
+  it('a heartbeat waits the hold, to the millisecond; an event of another type is due at once', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    expect(c.s.due()).toBe(false);
+    c.wait(HOLD_MS - 1);
+    expect(c.s.due()).toBe(false);
+    c.wait(1);
+    expect(c.s.due()).toBe(true);
+    const d = clocked();
+    d.s.push(news(1));
+    expect(d.s.due()).toBe(true);
+  });
+
+  it('the hold runs from the OLDEST waiting event, not the newest', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    c.wait(HOLD_MS - 1000);
+    c.s.push(e(2));
+    c.wait(1000);
+    expect(c.s.due()).toBe(true);
+  });
+
+  it('a flush, by the interval or not, starts a new wait; so does clear', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    c.wait(HOLD_MS);
+    c.s.flush();
+    expect(c.s.due()).toBe(false);
+    c.s.push(e(2));
+    expect(c.s.due()).toBe(false);
+    c.s.push(news(3));
+    expect(c.s.due()).toBe(true);
+    c.s.clear();
+    expect(c.s.due()).toBe(false);
+    c.s.push(e(4));
+    expect(c.s.due()).toBe(false);
+  });
+
+  it('news pushed out of a full queue no longer makes it due', () => {
+    const c = clocked(HOLD_MS, 3);
+    c.s.push(news(1));
+    for (let i = 2; i <= 4; i++) c.s.push(e(i)); // four in a queue of three: the news is the one dropped
+    expect(c.s.pending).toBe(3);
+    expect(c.s.due()).toBe(false);
+  });
+
+  it('holdMs 0 is the rule before: anything queued is due', () => {
+    const c = clocked(0);
+    c.s.push(e(1));
+    expect(c.s.due()).toBe(true);
   });
 });
