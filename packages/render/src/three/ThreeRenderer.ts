@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -11560,7 +11560,7 @@ export class ThreeRenderer implements Renderer {
       if (squad && shownFigures !== null) revealFigures(squad, shownFigures);
       // A medic with a casualty aboard draws as one rig (its `carry` clip), not as bearers walking
       // to formation slots.
-      const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING);
+      const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING || st.medState[i] === MED_DRAGGING);
       if (squad?.squad) setDrawnAsOne(entity, squad, bearing);
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
       if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) entity.root.visible = false;

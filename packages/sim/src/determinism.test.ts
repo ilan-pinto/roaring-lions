@@ -1256,17 +1256,20 @@ function woundedWorld(seed: number, squad: UnitTypeJson = WW_SQUAD): { hash: num
 // 2026-10-25: Vehicle avoidance (GH-421 Stage 2): the columns sepWait and sepLast join the hash; with
 // their hashArray lines removed the world reads 1774950105 exactly (no unit here declares a footprint).
 // Was 1774950105.
-const WOUNDED_WORLD_PIN = 3748305113;
+// GH-3158 (the lead, 24 Dec 2026): a medic drags a fallen man out of the fire before treating him. This world has drags,
+// and in one the man goes down where the medic is later pinned and killed: one man fewer treated and admitted, one more
+// bled out, and nobody rejoins a squad (the admitted-and-rejoined path is evac-rejoin.test.ts's and aid's own specs').
+// With the drag switched off this world reads 3748305113 and the old counts exactly.
+const WOUNDED_WORLD_PIN = 3694508216;
 
 describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
-  it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and rejoins', () => {
+  it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and discharges', () => {
     const a = woundedWorld(WW_SEED);
     const b = woundedWorld(WW_SEED);
     expect(b.hash).toBe(a.hash);
     expect(b.seen).toEqual(a.seen);
-    // Read off the first run: 6 falls, 4 bled out, 2 treated, 2 carried in and admitted,
-    // one rejoined his squad, one discharged as evacuated (his squad was gone).
-    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 4, woundStabilised: 2, woundAdmitted: 2, woundRejoined: 1, woundEvacuated: 1 });
+    // Read off the first run: 6 falls, 5 bled out, 1 treated, 1 carried in and admitted, 1 discharged as evacuated.
+    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 5, woundStabilised: 1, woundAdmitted: 1, woundEvacuated: 1 });
   });
 
   it('the pinned hash', () => {

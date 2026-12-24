@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import { fx, type Fx } from './fixed';
+import { Sim, type UnitTypeJson } from './sim';
+import { DRAG_MAX_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
+
+// GH-3158: a medic pulls a fallen man out of the fire before treating him. Every type is test-only.
+// Nobody on side 0 has any sight, so what side 0 has identified is exactly what `known` writes.
+
+const QUIET: UnitTypeJson = {
+  id: 'pl_inf',
+  name: 'Rifle Squad',
+  role: 'infantry',
+  hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.9 },
+  sensors: { optics: 1, sight_tiles: 0, signature: 0.6 },
+  weapons: [],
+};
+
+/** Sheds one DOWN man for a 100-hp hit; he has 60 s. */
+const BLEEDER: UnitTypeJson = {
+  ...QUIET,
+  id: 'pl_bleeder',
+  hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 }, figures: 4, wounds: { wound_chance: 1, bleed_s: 60, type: 'pl_wounded' } },
+};
+
+const WOUNDED: UnitTypeJson = {
+  id: 'pl_wounded',
+  role: 'wounded',
+  hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true },
+  mobility: { speed_tiles_s: 0.12 },
+  sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
+};
+
+/** Two men, one seat: drags at 0.5, carries at 0.75. */
+const MEDIC: UnitTypeJson = {
+  ...QUIET,
+  id: 'pl_medic',
+  abilities: ['rescue'],
+  hull: { hp: 2000, armor: { front: 10, side: 10, rear: 10 }, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
+  mobility: { speed_tiles_s: 1 },
+  rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 },
+};
+
+/** A rifle that reaches `range` tiles and does nothing when it hits. */
+function gunner(range: number, type = 'small_arms'): UnitTypeJson {
+  return {
+    ...QUIET,
+    id: `pl_gun_${type}_${range}`,
+    weapons: [{ id: 'g', type, range_tiles: range, effective_range_tiles: range, accuracy: 0.01, penetration: 0, damage: 0, suppression: 0, rof_per_min: 6 }],
+  };
+}
+
+interface Scene {
+  sim: Sim;
+  medic: number;
+  man: number;
+  enemy: number;
+  /** Ticks `n` times with the enemy identified by side 0 (unless `known` is false); returns the medic's state each tick. */
+  run: (n: number, before?: () => void) => number[];
+}
+
+interface Setup {
+  gun?: UnitTypeJson;
+  known?: boolean;
+  medicAt?: readonly [number, number];
+  shape?: (sim: Sim) => void;
+}
+
+/** The man lies at tile (9, 5); the enemy stands at tile (16, 5), 7 tiles east of him. */
+function scene(o: Setup = {}): Scene {
+  const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
+  const types = new Map<string, number>();
+  const put = (t: UnitTypeJson, side: number, x: number, y: number): number => {
+    let ti = types.get(t.id);
+    if (ti === undefined) {
+      ti = sim.addUnitType(t);
+      types.set(t.id, ti);
+    }
+    return sim.spawn(ti, side, fx.from(x), fx.from(y));
+  };
+  o.shape?.(sim);
+  put(WOUNDED, 0, 0.5, 0.5);
+  sim.debugKill(0);
+  const enemy = put(o.gun ?? gunner(8), 1, 16.5, 5.5);
+  const squad = put(BLEEDER, 0, 9.5, 5.5);
+  const man = sim.entityCount;
+  (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), enemy);
+  const [mx, my] = o.medicAt ?? [5.5, 5.5];
+  const medic = put(MEDIC, 0, mx, my);
+  const contact = (sim as unknown as { contact: Int32Array }).contact;
+  const run = (n: number, before?: () => void): number[] => {
+    const states: number[] = [];
+    for (let k = 0; k < n; k++) {
+      if (o.known !== false) contact[0 * 32 + enemy] = 65536;
+      before?.();
+      sim.tick();
+      states.push(sim.state.medState[medic]);
+    }
+    return states;
+  };
+  return { sim, medic, man, enemy, run };
+}
+
+const tile = (sim: Sim, i: number): [number, number] => [sim.state.posX[i] >> 16, sim.state.posY[i] >> 16];
+const aboard = (sim: Sim, i: number): number => (sim as unknown as { carriedBy: Int32Array }).carriedBy[i];
+/** Runs until the medic first leaves MED_DRAGGING; returns the ticks spent in it. */
+function throughDrag(s: Scene, before?: () => void): number {
+  let n = 0;
+  for (let k = 0; k < 900; k++) {
+    const [st] = s.run(1, before);
+    if (st === MED_DRAGGING) n++;
+    else if (n > 0) return n;
+  }
+  return n;
+}
+/** Runs until the man is stabilised; true if the medic was ever dragging. */
+function dragged(s: Scene, ticks = 900): boolean {
+  let saw = false;
+  for (let k = 0; k < ticks && s.sim.state.woundState[s.man] !== WOUND_STABILISED; k++) if (s.run(1)[0] === MED_DRAGGING) saw = true;
+  expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
+  return saw;
+}
+
+describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
+  it('drags him to the nearest tile out of the enemy`s reach, at the drag speed, without him bleeding, then treats him there', () => {
+    const s = scene();
+    let k = 0;
+    while (s.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    // He takes hold from up to the 2 tiles he works at, not beside the man.
+    const [mx] = [s.sim.state.posX[s.medic] / 65536];
+    expect(9.5 - mx).toBeGreaterThan(1.5);
+    expect(aboard(s.sim, s.man)).toBe(s.medic);
+    const bleed = s.sim.state.bleedTicks[s.man];
+    expect(s.sim.state.speedMul[s.medic]).toBe(32768); // 0.5, though two men CARRY at 0.75
+    const n = throughDrag(s);
+    expect(n).toBeGreaterThan(10);
+    expect(s.sim.state.bleedTicks[s.man]).toBe(bleed);
+    // (8, 4) is the nearest tile more than 8 tiles from the enemy: (8, 5) is at exactly 8, (8, 4) at 8.06.
+    expect(tile(s.sim, s.medic)).toEqual([8, 4]);
+    expect(s.sim.state.medState[s.medic]).toBe(MED_TREATING);
+    expect(aboard(s.sim, s.man)).toBe(-1);
+    expect([s.sim.state.posX[s.man], s.sim.state.posY[s.man]]).toEqual([s.sim.state.posX[s.medic], s.sim.state.posY[s.medic]]);
+    expect(dragged(s)).toBe(false); // one drag, then 6 s of treatment
+    expect(s.sim.state.speedMul[s.medic]).toBe(49152); // picked up on the stretcher: the carry speed again
+  });
+
+  it('ends at the tile`s centre, out of reach, even when he comes from the enemy`s side', () => {
+    // From (10.5, 5.5) he crosses into (8, 4) 7.5 tiles from the gun; the centre he was sent to is 8.06.
+    const s = scene({ medicAt: [10.5, 5.5] });
+    expect(throughDrag(s)).toBeGreaterThan(10);
+    expect([s.sim.state.posX[s.medic] / 65536, s.sim.state.posY[s.medic] / 65536]).toEqual([8.5, 4.5]);
+  });
+
+  it('a side with no contacts row (a civilian medic) is watched by nobody', () => {
+    const s = scene();
+    s.run(1);
+    const watched = (side: number): boolean => (s.sim as unknown as { tileWatched(a: number, x: number, y: number): boolean }).tileWatched(side, 9, 5);
+    expect([watched(0), watched(2)]).toEqual([true, false]);
+  });
+
+  it('treats at once when no identified enemy can see him: unidentified, out of reach, or a mortar', () => {
+    expect(dragged(scene({ known: false }))).toBe(false);
+    expect(dragged(scene({ gun: gunner(6) }))).toBe(false);
+    expect(dragged(scene({ gun: gunner(8, 'mortar') }))).toBe(false); // the rifle of the same reach is dragged from, above
+  });
+
+  it('goes behind a wall: the only tiles this enemy cannot see are past it', () => {
+    const wall = (sim: Sim): void => {
+      for (let y = 3; y <= 7; y++) sim.setBlocked(7, y, true);
+    };
+    const s = scene({ gun: gunner(30), shape: wall, medicAt: [9.5, 8.5] });
+    expect(throughDrag(s)).toBeGreaterThan(10);
+    expect(tile(s.sim, s.medic)).toEqual([6, 5]);
+  });
+
+  it('with nowhere out of sight, goes to the nearest cover 2; with none of that either, treats where he lies', () => {
+    const covered = scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 2) });
+    expect(throughDrag(covered)).toBeGreaterThan(10);
+    expect(tile(covered.sim, covered.medic)).toEqual([9, 8]);
+    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 1) }))).toBe(false);
+    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 5, 2) }))).toBe(false); // already in cover
+  });
+
+  it('does not drag while pinned, and lets go when pinned on the way', () => {
+    const s = scene({ medicAt: [8.5, 5.5] }); // within reach: a pinned man only creeps
+    const pin = (): void => {
+      s.sim.state.suppression[s.medic] = fx.fromInt(100);
+      s.sim.state.pinned[s.medic] = 1; // the flag itself is written at the end of a tick
+    };
+    let saw = false;
+    for (let k = 0; k < 1100 && s.sim.state.woundState[s.man] !== WOUND_STABILISED; k++) if (s.run(1, pin)[0] === MED_DRAGGING) saw = true;
+    expect([saw, s.sim.state.pinned[s.medic], s.sim.state.woundState[s.man]]).toEqual([false, 1, WOUND_STABILISED]);
+
+    const t = scene();
+    let k = 0;
+    while (t.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    t.sim.state.suppression[t.medic] = fx.fromInt(100);
+    const after = t.run(3);
+    expect(after[after.length - 1]).toBe(MED_TREATING);
+    expect(aboard(t.sim, t.man)).toBe(-1);
+    expect(tile(t.sim, t.medic)).not.toEqual([8, 4]);
+  });
+
+  it('a move order during a drag keeps the man aboard and goes on at the carry speed', () => {
+    const s = scene();
+    let k = 0;
+    while (s.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    s.sim.queueCommand({ kind: 'move', ids: [s.medic], x: fx.from(2.5), y: fx.from(5.5) });
+    s.run(2);
+    expect(aboard(s.sim, s.man)).toBe(s.medic);
+    expect(s.sim.state.medState[s.medic]).not.toBe(MED_DRAGGING);
+    expect(s.sim.state.speedMul[s.medic]).toBe(49152);
+  });
+
+  it('a tile he cannot get to does not hold him for ever', () => {
+    // (9, 7) is sealed by the eight tiles round it, so it is out of sight, and it is the nearest such tile (d = 2 south).
+    const sealed = (sim: Sim): void => {
+      for (let y = 6; y <= 8; y++) for (let x = 8; x <= 10; x++) if (x !== 9 || y !== 7) sim.setBlocked(x, y, true);
+    };
+    const s = scene({ gun: gunner(30), shape: sealed });
+    const n = throughDrag(s);
+    expect(n).toBeGreaterThanOrEqual(DRAG_MAX_TICKS - 1);
+    expect(n).toBeLessThanOrEqual(DRAG_MAX_TICKS);
+    expect(dragged(s)).toBe(false);
+  });
+
+  it('a man delivered on the way ends the job', () => {
+    const s = scene({ shape: (sim) => sim.addEvacPoint(0, fx.from(7.5), fx.from(5.5)) });
+    let k = 0;
+    while (s.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    for (let j = 0; j < 200 && s.sim.state.alive[s.man] === 1; j++) s.run(1);
+    expect(aboard(s.sim, s.man)).toBe(-1);
+    expect(s.sim.state.alive[s.man]).toBe(0);
+    s.run(1); // the point takes him after the medics' turn, so the job ends on the next tick, not on arrival
+    expect(s.sim.state.medState[s.medic]).toBe(0);
+  });
+});

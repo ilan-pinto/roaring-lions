@@ -654,6 +654,16 @@ export const MED_DELIVERING = 4;
 export const MED_TENDING = 5;
 /** ... or by a player's `tend` order (no give-up, and it ignores a patient's recent hit). */
 export const MED_TENDING_ORDERED = 6;
+/** GH-3158 (the lead, 24 Dec 2026): pulling a fallen man out of the fire before treating him, at the team's `drag_speed_mult`. */
+export const MED_DRAGGING = 7;
+/** ... to the nearest open tile within this many tiles of where he lies (Euclidean: 48 tiles besides his own) that no
+ *  identified enemy in weapon range can see, ... */
+export const DRAG_RADIUS_TILES = 4;
+/** ... failing that the nearest with at least this much cover, failing both he is treated where he lies. */
+export const DRAG_COVER_MIN = 2;
+/** A drag that has not arrived after this many ticks (20 s) ends where it is. The radius is 8.4 s at 0.475 tiles/s; this
+ *  allows a long way round, and an unreachable tile cannot hold the medic for ever. */
+export const DRAG_MAX_TICKS = 400;
 /** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
 export const TEND_QUIET_TICKS = 60;
 /** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */
