@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["Online matches now reject more false data from modified copies of the game."]
-}

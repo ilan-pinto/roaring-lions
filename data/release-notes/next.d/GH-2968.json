@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["In a room with a friend, the chat buttons no longer squeeze the typing box, and the quick chat menu sends a phrase only when you pick one."]
-}
