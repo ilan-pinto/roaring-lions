@@ -1203,12 +1203,16 @@ uploaded on the first frame that drew the ruin, which was a 28 to 39 ms stall in
 - **A cold texture is never the shared copy.** A model that adopted it would draw its 1x1 stand-in. A ruin always arrives
   after its standing building (`loadBuildingMesh` awaits the ruin last; GH-2190 loads it at the first hit), so the warm copy
   is there first.
-- **The standing model adopts AFTER `capTextureSize`,** with no `await` before it is filed: two types that carry one picture
-  (`clinic` and `militia_field_clinic` standing) load at once, and a cap must never run on a texture two models hold.
+- **The standing model is adopted in the task that files it,** after every `await` of `loadBuildingMesh` (the cap, the LOD1
+  twin). Two types that carry one picture (`clinic` and `militia_field_clinic` standing) load at once, and a cap must never
+  run on a texture two models hold; and a renderer disposed while a twin loads must hold no picture for a template it never
+  filed.
 - **No SubtleCrypto, no sharing.** A page that is not a secure context names nothing, and every model keeps its own textures.
 - **Which types it cures.** A ruin whose standing building is already on the graphics card needs no upload at all: that is
-  every one of the eleven at play zoom (the wall's LOD1 twin draws with the standing wall's own material; the shanty's full
-  art is uploaded at load, `UPLOAD_FULL_ART_AT_LOAD`). The five own-bake ruins still upload one 2048 base colour in play.
+  every one of the eleven once its standing building has been DRAWN (the wall's LOD1 twin draws with the standing wall's own
+  material; the shanty's full art is uploaded at load, `UPLOAD_FULL_ART_AT_LOAD`). A building destroyed before the camera
+  ever saw it uploads the shared texture at its first view, as its standing model would have. The five own-bake ruins still
+  upload one 2048 base colour in play.
 
 ### The flat metal-roughness picture is two numbers
 
@@ -1228,7 +1232,10 @@ The normal maps of the other eight types are real too (mean tilt 10.1 to 23.6 de
 `loadBuildingMeshTemplate` calls `dropFlatMetalRoughness` after the build: a picture named on `FLAT_METAL_ROUGHNESS` (by its
 bytes) is replaced by `roughness *= green/255` and `metalness *= blue/255`, the two slots are emptied and the picture is
 closed, never decoded further and never uploaded. It runs for standing buildings and ruins alike, so the standing buildings'
-material loses its two map lookups (a different shader program, the same numbers). `tools/src/building_textures.test.ts`
+material loses its two map lookups (a different shader program, the same numbers). A SCAR keeps the same roughness too: with
+the picture the file's factor was 1, so `scarredMaterial`'s lerp of the factor toward 1 did nothing; the drop marks the
+material (`ROUGHNESS_WAS_PICTURE_KEY`) and the lerp skips it, or a damaged three-map building would draw rougher (0.842 at
+band 5, 0.903 at band 1) than it did. `tools/src/building_textures.test.ts`
 decodes every shipped metal-roughness picture and pins the list both ways. **The proper cure is to stop exporting the
 picture** (the vehicles' pipeline already drops theirs); that re-encodes 18 files and is an art-pipeline change, left as a
 follow-up. Until then the hot path still decodes the flat JPEG once at load before dropping it.

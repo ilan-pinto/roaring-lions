@@ -132,6 +132,13 @@ export const FLAT_METAL_ROUGHNESS: Readonly<Record<string, { readonly green: num
 };
 
 /**
+ * The `userData` mark of a material whose roughness was a flat picture. A scar reads it (`building-damage.ts`): with the
+ * picture the file's factor was 1, so the scar's lerp of the FACTOR toward 1 did nothing and the building was as rough damaged
+ * as whole. The number the picture became must not be lerped either, or every damaged three-map building draws rougher.
+ */
+export const ROUGHNESS_WAS_PICTURE_KEY = 'rlRoughnessWasPicture';
+
+/**
  * Replace a flat metal-roughness picture by the two numbers it holds: `roughness` is multiplied by its green and `metalness`
  * by its blue (glTF's channels, and three's), and the two slots are emptied. Every texel was that value, so the shading is the
  * same to within the decoder's rounding. Call it AFTER `texturedMaterial`, which reads the slots to decide whether a bake
@@ -149,6 +156,7 @@ export function dropFlatMetalRoughness(materials: readonly THREE.Material[]): nu
       if (!t || flat === undefined) continue;
       std[factor] *= flat[channel] / 255;
       std[slot] = null;
+      if (slot === 'roughnessMap') std.userData[ROUGHNESS_WAS_PICTURE_KEY] = true;
       std.needsUpdate = true;
       dropped.add(t);
     }

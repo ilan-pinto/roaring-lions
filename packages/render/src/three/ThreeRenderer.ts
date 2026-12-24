@@ -10579,9 +10579,6 @@ export class ThreeRenderer implements Renderer {
     }
     this.adoptEnvironment(idleTemplate.materials, 'building');
     if (this.opts.maxTextureSize !== undefined) await capTextureSize(idleTemplate.root, this.opts.maxTextureSize);
-    // GH-3146: after the cap, and with no `await` between this and the filing below. Two types that carry one picture are
-    // loaded at once; the second to arrive here takes the first's texture, and a cap never runs on a texture two models hold.
-    this.buildingTextures.adopt(idleTemplate.materials);
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
     // `updateBuildingMeshes` is in the twin's sets from its first frame.
     let lod1Template: BuildingMeshTemplate | null = null;
@@ -10639,6 +10636,10 @@ export class ThreeRenderer implements Renderer {
       this.buildingScars.delete(structureId);
       disposeBuildingMeshTemplate(previousIdle);
     }
+    // GH-3146: adopted in the task that files it, after every `await` above. So the cap has already run on this model's own
+    // texture (two types that carry one picture are loaded at once, and a cap must never run on a texture two models hold),
+    // and a renderer disposed while the twin was loading has no picture held for a template it never filed.
+    this.buildingTextures.adopt(idleTemplate.materials);
     this.buildingMeshIdleTemplates.set(structureId, idleTemplate);
     if (cloneLod1) this.buildingMeshLod1Templates.set(structureId, cloneLod1);
     // GH-974: a per-tile type with no construction mesh draws instanced, if its

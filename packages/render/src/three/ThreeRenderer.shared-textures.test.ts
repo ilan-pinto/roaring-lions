@@ -29,13 +29,19 @@ vi.mock('three', async (importOriginal) => {
 });
 
 /** What each file's pictures are named, slot by slot: the test's stand-in for the bytes. A wreck arrives cold, as it ships. */
-const files = vi.hoisted(() => ({ pictures: {} as Record<string, Record<string, string>>, made: [] as { url: string; slot: string; texture: unknown }[] }));
+const files = vi.hoisted(() => ({
+  pictures: {} as Record<string, Record<string, string>>,
+  made: [] as { url: string; slot: string; texture: unknown }[],
+  /** A file whose parse waits here until the test lets it land. */
+  held: {} as Record<string, Promise<void>>,
+}));
 
 vi.mock('./units/mesh-building', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./units/mesh-building')>();
   return {
     ...actual,
     loadBuildingMeshTemplate: async (url: string, _c: string, _s: unknown, _t?: boolean, cold = false): Promise<BuildingMeshTemplate> => {
+      await files.held[url];
       const root = new THREE.Group();
       root.scale.setScalar(MESH_SCALE);
       const material = new THREE.MeshStandardMaterial();
@@ -49,6 +55,25 @@ vi.mock('./units/mesh-building', async (importOriginal) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
       root.add(mesh);
       return { root, materials: [material], geometries: [mesh.geometry] };
+    },
+  };
+});
+
+/** What the size cap was given, in order: each texture under the root it was called on. */
+const cap = vi.hoisted(() => ({ seen: [] as unknown[][] }));
+vi.mock('./units/texture-cap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./units/texture-cap')>();
+  return {
+    ...actual,
+    capTextureSize: async (root: THREE.Object3D): Promise<void> => {
+      const textures: unknown[] = [];
+      root.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m?.map) textures.push(m.map);
+      });
+      cap.seen.push(textures);
+      // A real cap resamples over more than one task: long enough for the other type's load to pass it.
+      await new Promise((r) => setTimeout(r, 5));
     },
   };
 });
@@ -92,16 +117,18 @@ function disposals(t: THREE.Texture): { n: number } {
   return seen;
 }
 
-function world(types: readonly string[]) {
+function world(types: readonly string[], opts: Partial<RendererOptions> = {}) {
   const sim = new Sim({ seed: 1, width: 8, height: 8, capacity: 1 });
   types.forEach((id, i) => sim.addStructure(sim.addStructureType({ id, hp_per_tile: 50, height_px: 11, color: 'dust.1' }), [i * 9]));
-  const r = new ThreeRenderer(sim, makeOpts());
+  const r = new ThreeRenderer(sim, { ...makeOpts(), ...opts });
   return { sim, r, p: r as unknown as Priv };
 }
 
 beforeEach(() => {
   files.pictures = {};
   files.made = [];
+  files.held = {};
+  cap.seen = [];
 });
 
 describe('a ruin with its standing building\'s pictures', () => {
@@ -178,5 +205,38 @@ describe('a ruin with its standing building\'s pictures', () => {
     await r.loadBuildingMesh('militia_field_clinic', 'militia_field_clinic.glb', null);
     expect(slotsOf(p.buildingMeshIdleTemplates.get('militia_field_clinic')).map).toBe(slotsOf(p.buildingMeshIdleTemplates.get('clinic')).map);
     r.dispose();
+  });
+
+  it('caps each model\'s OWN texture, and shares only after: two types with one picture, loaded at once', async () => {
+    // Red if a model adopts before its cap: the second type's cap would run on the texture the first type already holds,
+    // while the first type's cap of that same texture is still in flight.
+    files.pictures = { 'clinic.glb': { map: 'clinic-base' }, 'militia_field_clinic.glb': { map: 'clinic-base' } };
+    const { r, p } = world(['clinic', 'militia_field_clinic'], { maxTextureSize: 1024 });
+    await Promise.all([r.loadBuildingMesh('clinic', 'clinic.glb', null), r.loadBuildingMesh('militia_field_clinic', 'militia_field_clinic.glb', null)]);
+    const own = files.made.map((m) => m.texture);
+    expect(own.length).toBe(2);
+    expect(cap.seen).toEqual([[own[0]], [own[1]]]);
+    expect(slotsOf(p.buildingMeshIdleTemplates.get('militia_field_clinic')).map).toBe(slotsOf(p.buildingMeshIdleTemplates.get('clinic')).map);
+    r.dispose();
+  });
+
+  it('a model is adopted in the task that files it: a renderer disposed while a twin loads leaves no picture held', async () => {
+    // Red if the standing model adopts before the awaits that follow (the LOD1 twin): a renderer disposed in that window
+    // has already released every filed template, and the pool would keep this one's texture for good.
+    files.pictures = { 'house.glb': { map: 'house-base' } };
+    const { r } = world(['house']);
+    const pool = (r as unknown as { buildingTextures: { size: number } }).buildingTextures;
+    let land = (): void => {};
+    files.held['house_lod1.glb'] = new Promise<void>((res) => (land = res));
+    const loading = r.loadBuildingMesh('house', 'house.glb', null, undefined, 'house_lod1.glb');
+    // The standing template has landed (its texture exists); the twin's load is still awaited.
+    await new Promise((res) => setTimeout(res, 0));
+    expect(files.made.filter((m) => m.url === 'house.glb').length).toBe(1);
+    expect(pool.size).toBe(0);
+    land();
+    await loading;
+    expect(pool.size).toBe(1);
+    r.dispose();
+    expect(pool.size).toBe(0);
   });
 });

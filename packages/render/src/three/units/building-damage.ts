@@ -49,6 +49,7 @@ import * as THREE from 'three';
 import { structureHpBand } from '../../grind';
 import { CHARRED_TINT_HEX, liftTone } from '../world-materials';
 import { CHARRED_RAMP } from './vehicle-mesh-role';
+import { ROUGHNESS_WAS_PICTURE_KEY } from './shared-textures';
 
 /** The highest band that shows any scarring; 8..6 are clean. */
 export const SCAR_BAND_MAX = 5;
@@ -109,7 +110,9 @@ export function scarredMaterial(base: THREE.Material, band: number): THREE.MeshS
   // of its OWN albedo, so a scarred clone's term follows the scarred colour;
   // copied unchanged it would glow at the clean tone over a charred face.
   if (typeof std.userData.rlSelfLit === 'number') scarred.emissive.copy(scarred.color);
-  scarred.roughness = std.roughness + (1 - std.roughness) * mix;
+  // GH-3146: not for a roughness that was a flat picture until load (`dropFlatMetalRoughness`). With the picture the factor was
+  // 1, this lerp did nothing, and the building drew as rough damaged as whole; the number the picture became keeps that.
+  if (std.userData[ROUGHNESS_WAS_PICTURE_KEY] !== true) scarred.roughness = std.roughness + (1 - std.roughness) * mix;
   scarred.needsUpdate = true;
   return scarred;
 }
