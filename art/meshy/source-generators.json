@@ -1314,6 +1314,10 @@
         }
       ]
     },
+    "art/meshes/observer_team.glb": {
+      "derived_from": "art/meshes/militia_cell.glb",
+      "how": "GH-2803: tools/units/observer_team_build.py cuts two men from the militia B3 figure and adds a radio set and binoculars built in code; no Meshy task of its own"
+    },
     "art/meshes/officer_engineer.glb": {
       "verified": false,
       "sources": [
