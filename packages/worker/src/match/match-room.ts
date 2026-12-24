@@ -81,7 +81,7 @@ import { readCapped } from '../read-capped';
 import { LOG_FROM_SQL, SNAP_CREATE_SQL, SNAP_GET_SQL, SNAP_PUT_SQL, SNAP_TICK_SQL } from './snapshot-sql';
 import { PendingBook, ReservationBook, admitTick, decide } from './snapshot-intake';
 import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
-import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, type Effect, type RoomState } from './room-core';
+import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, sustainOf, type Effect, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
 import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
 import { isCode } from './code';
@@ -450,7 +450,12 @@ export class MatchRoom {
         const [lastRow] = this.batches(LAST_SQL);
         revive(st, lastRow ? lastRow.firstTick + lastRow.frames.length : 0, Date.now());
         // The stored command count dates from the last lifecycle write; the log is the truth (#559 H-1).
-        if (st.status !== 'ended' && st.status !== 'lobby') st.cmdChars = Math.max(st.cmdChars, cmdCharsOf(this.batches().flatMap((b) => b.frames)));
+        if (st.status !== 'ended' && st.status !== 'lobby') {
+          const logged = this.batches().flatMap((b) => b.frames);
+          st.cmdChars = Math.max(st.cmdChars, cmdCharsOf(logged));
+          // GH-3004: each seat's sustained frame budget, from the log, as `cmdChars` is.
+          st.sustainTokens = sustainOf(logged, st.tick);
+        }
         // A room persisted before the lobby carried its map has none: the meta has it.
         if (st.map === '') st.map = this.meta?.map ?? DEFAULT_MAP;
         this.savedKey = persistKey(st);

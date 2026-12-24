@@ -1,6 +1,8 @@
 import palette from '../../../data/palette.json';
 import { TELEMETRY_ORDER_VERBS } from '@lions/data/telemetry';
 import { testerLink } from './tester-link';
+import { NEW_COUNT_MAX } from './feedback-triage';
+import { READ_MAX } from './recent-events';
 
 const ramp = (name: string, i: number): string =>
   (palette as { ramps: Record<string, { colors: string[] }> }).ramps[name].colors[i];
@@ -47,21 +49,24 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <select id="who"><option value="all">Everyone</option><option value="testers">Testers only</option></select>
 <select id="tester"><option value="">Any tester</option></select>
 </div>
-<div class="stats" id="summary"></div>
-<h2>Players per day</h2><div class="wrap"><table id="perday"></table></div>
-<h2>Campaign funnel</h2><div class="wrap"><table id="funnel"></table></div>
-<h2>Tutorial funnel</h2><div class="wrap"><table id="tutorial"></table></div>
-<h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><div class="wrap"><table id="tutorial-legacy"></table></div>
-<h2>Missions</h2><div class="wrap"><table id="missions"></table></div>
-<h2>Brigade accounts</h2><div class="wrap"><table id="accounts"></table></div>
-<h2>Loadouts</h2><p class="muted" id="loadout-capped" hidden>Showing the newest 20,000 mission starts and ends.</p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
+<p data-cut="page" style="font-weight:600" hidden></p>
+<p class="muted" data-cut="events" hidden></p><div class="stats" id="summary"></div>
+<h2>Players per day</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="perday"></table></div>
+<h2>Campaign funnel</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="funnel"></table></div>
+<h2>Tutorial funnel</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="tutorial"></table></div>
+<h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="tutorial-legacy"></table></div>
+<h2>Missions</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="missions"></table></div>
+<h2>Brigade accounts</h2><p class="muted" data-cut="accounts" hidden></p><div class="wrap"><table id="accounts"></table></div>
+<h2>Loadouts</h2><p class="muted" data-cut="events" hidden></p><p class="muted" id="loadout-capped" hidden>Showing the newest 20,000 mission starts and ends.</p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
 <h2>Field health</h2>
 <p class="muted">From the crash, frame-time and start-up events (GH-1410). A session is crash-free when it sent no error. Percentiles are the median of the samples' own, grouped by graphics-card family.</p>
+<p class="muted" data-cut="events" hidden></p>
 <div class="stats" id="health"></div>
 <div class="wrap"><table id="health-errors"></table></div>
 <div class="wrap"><table id="health-frames"></table></div>
 <h2>Desktop crashes</h2>
 <p class="muted">Reports from the packaged desktop build's own endpoint (GH-1414), stored only while the crash flag is open. The newest 50 in the range, then a count by kind, version and graphics-card family. Stack locations are inside the game's own files.</p>
+<p class="muted" data-cut="crashes" hidden></p>
 <div class="wrap"><table id="crash-groups"></table></div>
 <div class="wrap"><table id="crash-latest"></table></div>
 <h2>Testers</h2>
@@ -72,8 +77,9 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 </div>
 <p class="muted" id="share-msg" aria-live="polite"></p>
 <p class="muted">The name sticks to the browser that opens the link, until its site data is cleared. Send each tester their own link.</p>
+<p class="muted" data-cut="testers" hidden></p>
 <div class="wrap"><table id="testers"></table></div>
-<h2 id="tl-title" hidden>Timeline</h2><div class="wrap"><table id="timeline"></table></div>
+<h2 id="tl-title" hidden>Timeline</h2><p class="muted" data-cut="timeline" hidden></p><div class="wrap"><table id="timeline"></table></div>
 <h2>Blank a name</h2>
 <div class="controls">
 <input id="blank-id" placeholder="public id (8 characters)" maxlength="8" autocomplete="off" aria-label="Public id">
@@ -94,8 +100,29 @@ const VERBS=${JSON.stringify(TELEMETRY_ORDER_VERBS)};
 function accountRow(a){
   return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(a.unlocks.join(', '))+'">'+fmt(a.unlocks.length,0)+'</td>'+'<td>'+esc(a.tiers.map((t)=>t.replace(/\\./g,' ')).join(', '))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
 }
+const utc=(t)=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
+/* What each note says about data the panels did not read; '' hides it. r is /stats/api/reach (null: it did not answer), cr the crash panel's answer. */
+function cutNotes(r,cr){
+  const unknown='This page could not check whether older data was left out of these figures.';
+  const max='${READ_MAX.toLocaleString('en-US')}',newest='only the newest '+max+' ';
+  const back=(what,t,rest)=>t==null?'':what+' '+utc(t)+': '+newest+rest;
+  const crashes=back('These counts reach back to',cr&&cr.before,'crash reports are read. Reports received earlier are not counted.');
+  if(!r)return {page:unknown,events:unknown,testers:unknown,timeline:unknown,accounts:unknown,crashes};
+  return {
+    events:back('These figures reach back to',r.events.inRange?r.events.before:null,'stored events are read. The chosen range starts earlier, so counts are too low, rates and medians cover the newer events only, and the first day shown may be incomplete.'),
+    testers:[back('Furthest won reaches back to',r.events.before,'stored events are read, so it can be too low or missing.'),
+      back('This list reaches back to first visits on',r.players.before,'browsers are read, so a tester who first came earlier can be missing, or show too few missions and hours.')].filter(Boolean).join(' '),
+    timeline:back('This timeline reaches back to',r.events.before,'stored events are searched. Earlier ones are not listed.'),
+    accounts:back('This list reaches back to',r.accounts.before,'account snapshots are read. Older ones are not listed.'),
+    crashes,
+    page:r.events.before!=null?'This page reads the newest '+max+' stored events: its figures reach back to '+utc(r.events.before)+'.':
+      r.players.before!=null||r.accounts.before!=null||crashes?'This page reads the newest '+max+' rows of each kind, and some lists below are cut off: the note beside each says how far back it reaches.':''
+  };
+}
 async function load(){
-  const [s,days,fun,mis,tes,acc,loads,hl,cr]=await Promise.all([get('summary'),get('per-day'),get('funnel'),get('missions'),get('testers'),getOr('accounts',[]),getOr('loadouts',{missions:[],capped:false}),getOr('health',null),getOr('crashes',null)]);
+  const [s,days,fun,mis,tes,acc,loads,hl,cr,rc]=await Promise.all([get('summary'),get('per-day'),get('funnel'),get('missions'),get('testers'),getOr('accounts',[]),getOr('loadouts',{missions:[],capped:false}),getOr('health',null),getOr('crashes',null),getOr('reach',null)]);
+  const notes=cutNotes(rc,cr);
+  for(const p of document.querySelectorAll('[data-cut]')){const n=notes[p.dataset.cut];p.textContent=n;p.hidden=n===''||(p.dataset.cut==='timeline'&&$('tl-title').hidden)}
   $('summary').innerHTML=[['Players',s.players,0],['Sessions',s.sessions,0],['Hours played',s.hoursPlayed,1],['Median min / player',s.medianMinutesPerPlayer,0],['Came back another day',s.returnedDay2,0,' ('+Math.round(100*s.returnRate)+'%)']]
     .map(([l,v,d,suffix])=>'<div class="stat"><b>'+fmt(v,d)+(suffix||'')+'</b>'+l+'</div>').join('');
   const maxDay=Math.max(1,...days.map((d)=>d.new+d.returning));
@@ -137,6 +164,7 @@ async function load(){
 async function showTimeline(name){
   const rows=await get('timeline',new URLSearchParams({tester:name}));
   $('tl-title').hidden=false;$('tl-title').textContent='Timeline: '+name;
+  const cut=document.querySelector('[data-cut="timeline"]');cut.hidden=cut.textContent==='';
   table($('timeline'),['When','Event','Mission','Result','Minutes'],rows.map((r)=>'<tr><td>'+esc(new Date(r.t).toISOString().slice(0,16).replace('T',' '))+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.mission??'')+'</td><td>'+esc(r.result??'')+'</td><td class="n">'+esc(r.tick==null?'':fmt(r.tick/1200))+'</td></tr>'));
 }
 const testerLink=${testerLink.toString()};
@@ -165,5 +193,5 @@ for(const id of ['range','who','tester'])$(id).addEventListener('change',load);
 load();
 /* GH-464: the "N new" feedback badge. Its own fetch, swallowed on failure, so a
    missing migration can never blank the dashboard. */
-fetch('/stats/api/feedback/count').then((r)=>r.json()).then((j)=>{if(j.new>0)$('fb-new').textContent=j.new+' new'}).catch(()=>{});
+fetch('/stats/api/feedback/count').then((r)=>r.json()).then((j)=>{if(j.new>0)$('fb-new').textContent=(j.new>${NEW_COUNT_MAX}?'${NEW_COUNT_MAX}+':j.new)+' new'}).catch(()=>{});
 </script></body></html>`;

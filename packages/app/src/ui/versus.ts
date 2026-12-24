@@ -43,6 +43,7 @@ import { flagBlockOf, versusModes } from '@lions/data';
 import { labelsOf, nameFrom, seatLabel, type SeatLabel } from '../net/seat-label';
 import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, type AdvisorScope, type ComputerLevel, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
 import { t } from '../i18n/t';
+import { clockTime } from './clock-time';
 import { pointsExplainer } from './points-explainer';
 import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
 import { handOver } from '../net/handoff';
@@ -129,6 +130,9 @@ export interface VersusDeps {
    *  lobby reached with nothing parked (a reload in the face-off) rejoins that seat at once and draws the public face-off: there is
    *  no callsign to ask for and no Join to confirm. Absent: never. */
   publicSeat?: (code: string) => boolean;
+  /** GH-3004: whether this client can sign in (`accountsEnabled`): a guest refused by the guests' share is told to sign in only
+   *  then. Absent: false. */
+  canSignIn?: boolean;
 }
 
 /** Where the lobby tells a player to save the copied advisor ticket: a private
@@ -199,13 +203,21 @@ function takePending(code: string): Room | null {
   return entry.room;
 }
 
-const ERROR_KEY: Record<RoomRefused['reason'], string> = {
+const ERROR_KEY: Record<Exclude<RoomRefused['reason'], 'rooms_mine' | 'rooms_full' | 'rooms_guests'>, string> = {
   not_found: 'versus.error.notFound',
   full: 'versus.error.full',
   build: 'versus.error.build',
   failed: 'versus.error.failed',
 };
-const errorLine = (err: unknown): string => t(err instanceof RoomRefused ? ERROR_KEY[err.reason] : 'versus.error.failed');
+const errorLine = (err: unknown, canSignIn = false): string => {
+  if (!(err instanceof RoomRefused)) return t('versus.error.failed');
+  // The guests' share: the sign-in line only where this client can sign in; otherwise the general line, which is true too.
+  if (err.reason === 'rooms_guests') return err.until === undefined ? t('versus.error.failed') : t(canSignIn ? 'versus.error.roomsGuests' : 'versus.error.roomsFull', { time: clockTime(err.until) });
+  // GH-3004: the day's limits, with the server's limit and the time it ends in the player's own clock.
+  if (err.reason === 'rooms_mine') return err.until !== undefined && err.limit !== undefined ? t('versus.error.roomsMine', { n: err.limit, time: clockTime(err.until) }) : t('versus.error.failed');
+  if (err.reason === 'rooms_full') return err.until !== undefined ? t('versus.error.roomsFull', { time: clockTime(err.until) }) : t('versus.error.failed');
+  return t(ERROR_KEY[err.reason]);
+};
 
 /** A join into a room that has already started goes to the match on its map,
  *  replacing this screen: the battlefield rejoins with the stored ticket. */
@@ -1005,7 +1017,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
         if (fromJoin) sayError(errorLine(err));
         else {
           openMsg.dataset.tone = 'bad';
-          openMsg.textContent = errorLine(err);
+          openMsg.textContent = errorLine(err, deps.canSignIn === true);
         }
       },
     );

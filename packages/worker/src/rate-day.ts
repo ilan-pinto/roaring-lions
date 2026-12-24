@@ -16,6 +16,8 @@ import type { D1Like, Env } from './d1';
 
 export const DAY_MS = 86_400_000;
 export const dayOf = (now: number): number => Math.floor(now / DAY_MS);
+/** The wait a refusal by one of these counters answers: whole seconds to the next UTC midnight, at least 1. */
+export const secondsToNextDay = (now: number): number => Math.max(1, Math.ceil((DAY_MS - (now % DAY_MS)) / 1000));
 
 /** The secret the IP salt is derived from: the ticket secret, else the stats
  *  password. Null when neither is set; callers then skip their per-IP count
@@ -74,6 +76,30 @@ export async function bump(db: D1Like, scope: string, key: string, now: number, 
 export async function countToday(db: D1Like, scope: string, key: string, now: number): Promise<number> {
   const row = await db.prepare('SELECT n FROM rate_day WHERE scope = ? AND key = ? AND day = ?').bind(scope, key, dayOf(now)).first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+/** One of today's counters and the count at which it refuses. */
+export interface DayBudget {
+  scope: string;
+  key: string;
+  cap: number;
+}
+
+/** True when any of `budgets` is spent today, read in ONE statement (a primary-key read each) without counting. A route asks this first, so
+ *  a request any of them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
+export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+  const cols = budgets.map((_, i) => `(SELECT n FROM rate_day WHERE scope = ?${2 * i + 2} AND key = ?${2 * i + 3} AND day = ?1) AS c${i}`);
+  const row = await db
+    .prepare(`SELECT ${cols.join(', ')}`)
+    .bind(dayOf(now), ...budgets.flatMap((b) => [b.scope, b.key]))
+    .first<Record<string, number | null>>();
+  return budgets.some((b, i) => (row?.[`c${i}`] ?? 0) >= b.cap);
+}
+
+/** Counts one against each of `budgets`, in order, stopping at the first that is full: false then. */
+export async function bumpAll(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+  for (const b of budgets) if (!(await bump(db, b.scope, b.key, now, b.cap))) return false;
+  return true;
 }
 
 /** The statement the daily cron runs, bound to `dayOf(now) - 1`: counters older than yesterday go. `sweepAccounts` batches it. */

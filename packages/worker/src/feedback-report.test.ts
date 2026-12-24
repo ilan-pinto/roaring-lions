@@ -65,11 +65,12 @@ describe('a report reaches the feedback path', () => {
 
   it('counts in its OWN daily bucket of 60: the 61st is a 429, and ordinary feedback is untouched by it (and it by feedback)', async () => {
     const h = setup();
-    const ins = h.db.raw.prepare("INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.1.0', 'match', 'report', '', '{}', ?)");
-    for (let i = 0; i < 60; i++) ins.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    const count = (db: typeof h.db, scope: string, n: number) =>
+      db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES (?, '', ?, ?)").run(scope, Math.floor(NOW / DAY), n);
     // 60 anonymous notes beside them: the anonymous bucket (100) holds only if the 60 reports are left out of it
-    const idea0 = h.db.raw.prepare("INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.1.0', 'menu', 'idea', 'x', '{}', ?)");
-    for (let i = 0; i < 60; i++) idea0.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    count(h.db, 'feedback-anon', 60);
+    count(h.db, 'feedback-all', 60);
+    for (let i = 0; i < 60; i++) expect((await h.post(REPORT, '203.0.113.20')).status).toBe(201);
     const over = await h.post(REPORT, '203.0.113.20');
     expect(over.status).toBe(429);
     expect(((await over.json()) as { retryAfter: number }).retryAfter).toBeGreaterThan(0);
@@ -77,15 +78,12 @@ describe('a report reaches the feedback path', () => {
     expect((await h.post(idea, '203.0.113.21')).status).toBe(201);
     // the global ceiling (500) likewise leaves the reports out: 450 notes by named players plus 60 reports are 510 rows, 450 of them counted
     const h3 = setup();
-    const named = h3.db.raw.prepare("INSERT INTO feedback (received_at, t, player, build, source, category, text, context, updated_at) VALUES (?, ?, ?, '0.1.0', 'menu', 'idea', 'x', '{}', ?)");
-    for (let i = 0; i < 450; i++) named.run(NOW - 1000, NOW - 1000, `p-${i}`, NOW - 1000);
-    const rep3 = h3.db.raw.prepare("INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.1.0', 'match', 'report', '', '{}', ?)");
-    for (let i = 0; i < 60; i++) rep3.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    count(h3.db, 'feedback-all', 450);
+    for (let i = 0; i < 60; i++) expect((await h3.post(REPORT, '203.0.113.24')).status).toBe(201);
     expect((await h3.post(idea, '203.0.113.24')).status).toBe(201);
     // and the other way: 500 feedback notes in the day (the global ceiling) do not close reports
     const h2 = setup();
-    const note = h2.db.raw.prepare("INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.1.0', 'menu', 'idea', 'x', '{}', ?)");
-    for (let i = 0; i < 500; i++) note.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    count(h2.db, 'feedback-all', 500);
     expect((await h2.post(REPORT, '203.0.113.22')).status).toBe(201);
     expect((await h2.post(idea, '203.0.113.23')).status).toBe(429);
   });
