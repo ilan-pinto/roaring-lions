@@ -67,6 +67,7 @@
         9.5,
         21.5
       ],
+      "facing_deg": 180,
       "tag": "forward_force",
       "group": "forward_force"
     },
@@ -77,6 +78,7 @@
         12.5,
         24.5
       ],
+      "facing_deg": 180,
       "tag": "forward_force",
       "group": "forward_force"
     },
@@ -87,6 +89,7 @@
         16.5,
         14.5
       ],
+      "facing_deg": 180,
       "tag": "forward_force",
       "group": "forward_force"
     },
@@ -97,6 +100,7 @@
         10.5,
         33.5
       ],
+      "facing_deg": 180,
       "tag": "forward_force",
       "group": "forward_force"
     },
@@ -107,6 +111,7 @@
         30.5,
         20.5
       ],
+      "facing_deg": 180,
       "from_ledger": true
     },
     {
@@ -116,6 +121,7 @@
         30.5,
         28.5
       ],
+      "facing_deg": 180,
       "from_ledger": true
     },
     {
@@ -124,7 +130,8 @@
       "at": [
         28.5,
         10.5
-      ]
+      ],
+      "facing_deg": 180
     },
     {
       "unit": "mortar_team",
@@ -132,7 +139,8 @@
       "at": [
         31.5,
         24.5
-      ]
+      ],
+      "facing_deg": 180
     },
     {
       "unit": "inf_medic_squad",
@@ -140,7 +148,8 @@
       "at": [
         30.5,
         16.5
-      ]
+      ],
+      "facing_deg": 180
     }
   ],
   "resources": {

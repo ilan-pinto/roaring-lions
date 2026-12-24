@@ -12,7 +12,8 @@
 // - 0 ground bodies at the authored fallback in an assembly (the "no spot within 12 tiles" step, an authoring error at
 //   the start); an aircraft has no body (spec 3.1), so its fallback is not a body's;
 // - no body moved more than 11 tiles (the measured 10.1, plus one: a ratchet a scattering layout change fails);
-// - every body of an assembly facing its front, and the front seeded from the enemy-centroid derivation (D2).
+// - every body of an assembly facing its front, and the front seeded from the enemy-centroid derivation (D2);
+// - every body of a hand-laid (`authored`) start facing the enemy, with one named exemption (GH-3126).
 import { describe, expect, it } from 'vitest';
 import { missions } from '@lions/data/content';
 import { MissionRuntime, startFaceOf, startFrontDerivations, type MissionJson, type StartFront, type StartPlacement } from '@lions/sim';
@@ -42,6 +43,26 @@ const OVERLAP_EXEMPT: Readonly<Record<string, readonly [string, string]>> = {
 /** The exempt pair's measured depth, tiles. */
 const OVERLAP_EXEMPT_DEPTH: Readonly<Record<string, number>> = { umm_zeitoun_1_recon: 0.332 };
 
+/** The one hand-laid start with no front to face, and why: the Breach is a compound the raid comes at from all eight points of the
+ *  map's edge, so whichever way its men face, half of the raid is behind them. When its enemy comes from one side, delete this. */
+const NO_FRONT = 'beit_sahwan_breach';
+/** Degrees clockwise from east, as `facing_deg` is authored: literals, not the layout's own `startFaceOf`. */
+const FRONT_DEG: Readonly<Record<string, number>> = { E: 0, S: 90, W: 180, N: 270 };
+type Tile = readonly [number, number];
+
+/** Every enemy body the mission file places above ground or sends in a wave, where it starts, as seen from where the camera opens. */
+function enemiesSeen(mission: MissionJson, markers: Readonly<Record<string, Tile>>): Tile[] {
+  const [px, py] = mission.map.player_start ?? [0, 0];
+  const garrison = (mission.enemy?.garrison ?? []).filter((p) => p.in_tunnel === undefined).map((p) => ({ count: p.count, at: p.at, marker: p.marker }));
+  const waves = (mission.enemy?.waves ?? []).flatMap((w) => w.units).map((u) => ({ count: u.count, at: undefined, marker: u.from }));
+  return [...garrison, ...waves].flatMap(({ count, at, marker }) => {
+    const from = at ?? (marker === undefined ? undefined : markers[marker]);
+    return from === undefined ? [] : Array.from({ length: count }, (): Tile => [from[0] - px, from[1] - py]);
+  });
+}
+const axis = ([x, y]: Tile): StartFront => (Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'W' : 'E') : y < 0 ? 'N' : 'S');
+const mean = (ps: readonly Tile[]): Tile => [ps.reduce((n, p) => n + p[0], 0) / ps.length, ps.reduce((n, p) => n + p[1], 0) / ps.length];
+
 interface Reading {
   id: string;
   mission: MissionJson;
@@ -57,6 +78,7 @@ interface Reading {
    *  keep their authored position by design (spec 3.2), so their `authored` is not a fallback. */
   lone: Set<number>;
   derived: ReturnType<typeof startFrontDerivations>;
+  enemies: Tile[];
 }
 
 function read(id: string): Reading {
@@ -108,6 +130,7 @@ function read(id: string): Reading {
     facings,
     lone,
     derived,
+    enemies: enemiesSeen(on.mission, on.map.markers as Readonly<Record<string, Tile>>),
   };
 }
 
@@ -132,6 +155,8 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
     for (const r of READINGS) {
       expect(['assembly', 'authored'], r.id).toContain(r.mission.start_layout);
       if (r.mission.start_layout === 'assembly') expect(['N', 'E', 'S', 'W'], r.id).toContain(r.mission.start_front);
+      // An assembly turns every body to its front, so a `facing_deg` there would be read by nothing (GH-3126).
+      if (r.mission.start_layout === 'assembly') expect((r.mission.starting_force ?? []).filter((p) => p.facing_deg !== undefined), r.id).toEqual([]);
     }
   });
 
@@ -213,6 +238,42 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       const face = startFaceOf(r.mission.start_front as StartFront);
       for (const [id, f] of r.facings) expect(f, `${r.id}: entity ${id}`).toBe(face);
     }
+  });
+
+  it('every body of a hand-laid start faces the enemy, within an eighth-turn, but for the named exemption (GH-3126)', () => {
+    const away: string[] = [];
+    let read = 0;
+    for (const r of READINGS) {
+      if (r.mission.start_layout !== 'authored' || r.id === NO_FRONT) continue;
+      const front = axis(mean(r.enemies));
+      for (const [id, f] of r.facings) {
+        read++;
+        const off = Math.abs((((f / 65536) * 360 - FRONT_DEG[front] + 540) % 360) - 180);
+        if (off > 45) away.push(`${r.id}: entity ${id} faces ${off} degrees off ${front}`);
+      }
+    }
+    expect(away).toEqual([]);
+    expect(read).toBe(28); // Bir Tarsha IV's 18 laid bodies and Mina Sahil IV's 10
+  });
+
+  it('the exemption still has no front (demotion check: when this fails, delete NO_FRONT)', () => {
+    const r = byId.get(NO_FRONT);
+    if (r === undefined) throw new Error(`exempt mission ${NO_FRONT} is not shipped`);
+    expect(r.mission.start_layout).toBe('authored');
+    // They come from all four sides, and no side sends half. Bir Tarsha IV's front has 10 of its 11, and Mina Sahil IV's 9 of 13.
+    const from = (x: Reading): Record<string, number> => {
+      const n: Record<string, number> = {};
+      for (const e of x.enemies) n[axis(e)] = (n[axis(e)] ?? 0) + 1;
+      return n;
+    };
+    expect(Object.keys(from(r)).sort()).toEqual(['E', 'N', 'S', 'W']);
+    expect(Math.max(...Object.values(from(r)))).toBeLessThan(r.enemies.length / 2);
+  });
+
+  it('that reading of the enemy gives the authored front of every assembly but three, which lie on a diagonal', () => {
+    const judged = READINGS.filter((r) => r.mission.start_layout === 'assembly' && r.enemies.length > 0);
+    expect(judged).toHaveLength(45);
+    expect(judged.filter((r) => axis(mean(r.enemies)) !== r.mission.start_front).map((r) => r.id).sort()).toEqual(['ein_qasab_1_recon', 'qasr_liwan_3_buildup', 'qasr_liwan_5_subterranean']);
   });
 
   it('every authored front is the enemy-centroid derivation (D2), and fifteen missions\' derivations disagree', () => {
