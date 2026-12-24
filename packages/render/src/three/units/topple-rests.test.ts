@@ -277,8 +277,9 @@ describe('a man who topples stays on the ground, and his wreck lies where he lan
     return out;
   };
 
-  it('finds the 18 files that topple into a wreck', async () => {
-    expect((await topples()).map((f) => f.id)).toHaveLength(18);
+  it('finds the 17 files that topple into a wreck', async () => {
+    // `at_team` left the list when it got its own fall clip (GH-2955).
+    expect((await topples()).map((f) => f.id)).toHaveLength(17);
   });
 
   it("he lands lying on the ground: his centre at a lying body's height, nothing of him resting above it", async () => {
@@ -367,7 +368,7 @@ describe('a man who topples stays on the ground, and his wreck lies where he lan
   }, 900_000);
 
   it("killed on the move, on his walker's body where his file gives him one, he lands and is found the same way", async () => {
-    // Every shipped file that topples from its walk: the 18 above less the wounded (no walk), and the sniper pair, who
+    // Every shipped file that topples from its walk: the 17 above less the wounded (no walk), and the sniper pair, who
     // lie when they are still and so are not among them.
     const walkers: ShippedFigure[] = [];
     for (const f of FIGURES) {
@@ -378,7 +379,7 @@ describe('a man who topples stays on the ground, and his wreck lies where he lan
       e.mixer.update(0.2);
       if (beginMeshDeath(e, 5, null).phase === 'toppling') walkers.push(f);
     }
-    expect(walkers.map((f) => f.id)).toHaveLength(19);
+    expect(walkers.map((f) => f.id)).toHaveLength(18);
     let seen = 0;
     for (const f of walkers) {
       if (MACHINES.includes(f.id as (typeof MACHINES)[number])) continue;
@@ -434,12 +435,12 @@ describe('a man who topples stays on the ground, and his wreck lies where he lan
 });
 
 /** Literals: the shipped files that topple and whose men are squad figures, each in a group the renderer turns. */
-const SQUAD_TOPPLERS = ['at_team', 'breach_team', 'inf_medic_squad', 'manpad_team', 'militia_cell', 'rpg_team'] as const;
+const SQUAD_TOPPLERS = ['breach_team', 'inf_medic_squad', 'manpad_team', 'militia_cell', 'rpg_team'] as const;
 /** How far each man of the pair faces off his unit's heading, radians. */
 const TURNS = [0.7, -1.1] as const;
 
 describe("a squad man who faces off his unit's heading when he is killed (GH-3147)", () => {
-  it('names the six shipped files that topple with squad figures, and each has two to turn', async () => {
+  it('names the five shipped files that topple with squad figures, and each has two to turn', async () => {
     const found: string[] = [];
     for (const f of FIGURES) {
       const t = await plainTemplate(f);

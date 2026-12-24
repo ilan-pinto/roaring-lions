@@ -6,8 +6,8 @@
  *
  *  1. For one frame the living model stood upright again with the wreck drawn through it. The cut stops the living
  *     clip, three puts a stopped action's bones back in their bind pose at once, and the wreck clip was not evaluated
- *     until the next frame. This is every unit that plays the file's own clips: 13 of the 19 files, and a squad drawn
- *     as one. The six squads whose figures play their own clips have no team clip for the cut to stop; they kept their
+ *     until the next frame. This is every unit that plays the file's own clips: 13 of the 19 files (there are 18 since GH-2955), and a squad drawn
+ *     as one. The squads whose figures play their own clips (six then) have no team clip for the cut to stop; they kept their
  *     toppled men for that frame and showed the wreck a frame late.
  *  2. The wreck was turned to the fall's bearing again on every frame of the settle, because the mixer does not write a
  *     held pose back each frame, so the turn piled up: one turn at 20 fps, two at 30, three at 60, seven at 144. All 19.
@@ -111,11 +111,10 @@ beforeAll(async () => {
 }, 120_000);
 
 describe('GH-3135: the cut from the topple to the wreck (every shipped file that topples)', () => {
-  it('the 19: seventeen teams of men, the Recon Robot and the Motorcycle', () => {
+  it('the 18: sixteen teams of men, the Recon Robot and the Motorcycle', () => {
     // By name, so a file that stops toppling (it gained a fall clip) or a new one that starts is read before this passes.
     expect(subjects.map((s) => s.name)).toEqual([
       'at_nlos_team',
-      'at_team',
       'atgm_cell',
       'breach_team',
       'charge_squad',
@@ -181,9 +180,9 @@ describe('GH-3135: the cut from the topple to the wreck (every shipped file that
         }
       }
     }
-    // How many standing figures were followed through their cut, either way of driving the bones. Exact, since the 19
+    // How many standing figures were followed through their cut, either way of driving the bones. Exact, since the 18
     // are held by name above: a file that stops being read moves these.
-    expect(read).toEqual({ team: 432, squad: 144 });
+    expect(read).toEqual({ team: 408, squad: 120 });
   }, 600_000);
 
   /** Every body of the wreck `e` rests as: each parentless bone that is drawn and was not a living root, by name. */
@@ -276,9 +275,9 @@ describe('GH-3135: the cut from the topple to the wreck (every shipped file that
           }
         }
       }
-    // Bodies read: every one of the 19 by its own clips, at four bearings and six frame rates, and the six squads by
+    // Bodies read: every one of the 18 by its own clips, at four bearings and six frame rates, and the five squads by
     // their figures' clips. Exact, for the same reason.
-    expect(read).toEqual({ team: 960, squad: 288 });
+    expect(read).toEqual({ team: 912, squad: 240 });
   }, 600_000);
 
   it('a man the team had already lost is not drawn at the cut or after it', () => {
