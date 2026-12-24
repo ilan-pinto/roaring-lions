@@ -170,7 +170,7 @@ describe('a killed civilian stays down through the fade (the four shipped files)
     }
     // The bounds are not slack by an order: the child's head rests a real fraction of her height off the ground.
     expect(worst).toBeGreaterThan(0.2);
-  });
+  }, 300_000);
 
   it('killed part-way through a change of clip (0.05 s into the blend): she stays down in the blended pose', async () => {
     for (const file of FILES) {

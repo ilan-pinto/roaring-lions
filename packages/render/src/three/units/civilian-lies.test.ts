@@ -14,6 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { followFarShadow, setFarShadow } from './far-shadow';
 import { parseGlbHeadless } from './headless-gltf';
 import { advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import {
@@ -113,8 +114,18 @@ function opacity(e: MeshUnitEntity): number {
   return least;
 }
 
+/** How many of her meshes the sun's shadow pass would draw now. */
+function casting(e: MeshUnitEntity): number {
+  let n = 0;
+  e.root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o.castShadow) n++;
+  });
+  return n;
+}
+
 interface Frame {
   readonly phase: DyingMeshUnit['phase'];
+  readonly casts: number;
   readonly body: Body;
   readonly rootY: number;
   readonly opacity: number;
@@ -128,7 +139,14 @@ function die(e: MeshUnitEntity, scene: THREE.Scene, killer: KillerRef | null, fp
   const frames: Frame[] = [];
   for (let k = 0; k < 40 * fps; k++) {
     if (stepMeshDeath(d, 1 / fps, world) !== 'fading') return { d, frames };
-    frames.push({ phase: d.phase, body: body(e), rootY: e.root.position.y, opacity: opacity(e), pose: pose(e) });
+    frames.push({
+      phase: d.phase,
+      casts: casting(e),
+      body: body(e),
+      rootY: e.root.position.y,
+      opacity: opacity(e),
+      pose: pose(e),
+    });
   }
   throw new Error('the death never ended');
 }
@@ -234,6 +252,82 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
   );
 
   it.each(FILES)(
+    '%s takes her shadow with her: it is cast while she is more than half there, and on no frame after',
+    async (file) => {
+      // A shadow map has no half strength: a caster is in the pass or out of it. Left in to the end, a body that was
+      // nearly gone still threw a full shadow, and the shadow went out a frame after her.
+      const t = await templateOf(file);
+      for (const fps of [20, 30, 60, 144]) {
+        for (const clip of ['idle', 'move', 'down'] as const) {
+          const scene = new THREE.Scene();
+          const e = living(t, scene, clip, 0.31);
+          const alive = casting(e);
+          expect(alive, `${file}: meshes that cast`).toBeGreaterThan(0);
+          const run = die(e, scene, { x: 5, y: 3 }, fps).frames;
+          const when = `${file} killed in ${clip} at ${fps} fps`;
+          // Tipping and lying, all of her casts.
+          const before = run.filter((f) => f.phase !== 'fading');
+          expect(before.length, when).toBeGreaterThan(LYING_SECONDS * fps - 2);
+          for (const [k, f] of before.entries()) expect(f.casts, `${when}: frame ${k + 1} (${f.phase})`).toBe(alive);
+          const fade = run.filter((f) => f.phase === 'fading');
+          for (const [k, f] of fade.entries())
+            expect(f.casts, `${when}: fade frame ${k}, at ${f.opacity.toFixed(3)} of her`).toBe(f.opacity > 0.5 ? alive : 0);
+          // Half of the 0.4 s fade each way (literals), give or take the frame the half falls on.
+          const lit = fade.filter((f) => f.casts > 0).length;
+          expect(Math.abs(lit - 0.2 * fps), `${when}: fade frames with a shadow`).toBeLessThanOrEqual(1.01);
+          expect(fade.length - lit, `${when}: fade frames without one`).toBeGreaterThan(0.2 * fps - 2.01);
+          // Once out, out: no frame casts after one that did not.
+          const firstOut = fade.findIndex((f) => f.casts === 0);
+          expect(firstOut, when).toBeGreaterThan(0);
+          expect(
+            fade.slice(firstOut).every((f) => f.casts === 0),
+            when
+          ).toBe(true);
+        }
+      }
+    },
+    300_000
+  );
+
+  it.each(FILES)(
+    '%s killed with the camera far out does not get her shadow back when it comes in on her last frames',
+    async (file) => {
+      // Far out, no foot figure casts (GH-2067), and coming back in puts back what the far state took. Not hers, once gone.
+      const t = await templateOf(file);
+      const world = (scene: THREE.Scene): MeshDeathEnv => env(scene);
+      for (const comesIn of ['before she is half gone', 'after she is half gone'] as const) {
+        const scene = new THREE.Scene();
+        const e = living(t, scene, 'idle', 0.31);
+        const alive = casting(e);
+        setFarShadow(e.root, true);
+        expect(casting(e), file).toBe(0);
+        const d = beginMeshDeath(e, 5, { x: 5, y: 3 });
+        const w = world(scene);
+        const seen: { opacity: number; casts: number }[] = [];
+        let near = false;
+        for (let k = 0; k < 2000; k++) {
+          if (stepMeshDeath(d, 1 / 60, w) !== 'fading') break;
+          // The renderer's order: the deaths step, then the dead follow the far state.
+          const o = d.phase === 'fading' ? opacity(e) : 1;
+          if (!near && d.phase === 'fading' && (comesIn === 'before she is half gone' ? o < 0.9 : o < 0.4)) near = true;
+          followFarShadow(e.root, !near);
+          if (near) seen.push({ opacity: o, casts: casting(e) });
+        }
+        const when = `${file}, the camera comes in ${comesIn}`;
+        expect(seen.length, when).toBeGreaterThan(5);
+        for (const [k, f] of seen.entries())
+          expect(f.casts, `${when}: frame ${k} near, at ${f.opacity.toFixed(3)} of her`).toBe(f.opacity > 0.5 ? alive : 0);
+        if (comesIn === 'before she is half gone')
+          expect(
+            seen.some((f) => f.casts === alive),
+            when
+          ).toBe(true);
+      }
+    },
+    300_000
+  );
+
+  it.each(FILES)(
     '%s killed while pinned is not tipped: she lies as she was held, and fades there',
     async (file) => {
       const t = await templateOf(file);
@@ -290,54 +384,62 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
     300_000
   );
 
-  it.each(FILES)('%s lands on the ground when the kill is the first thing to read her matrices', async (file) => {
-    // The renderer does not measure her before she dies. A skinned mesh keeps the inverse of its own world matrix, which
-    // only a full matrix update refreshes; read stale, her vertices are off by wherever she has moved since. Sideways
-    // that changes no height, so she is moved UP, onto a rise, between her last frame alive and the kill.
-    const RISE = 0.4;
-    const scene = new THREE.Scene();
-    const e = living(await templateOf(file), scene, 'move', 0.45);
-    e.root.updateMatrixWorld(true);
-    e.root.position.set(6.5, RISE, 2.25);
-    const d = beginMeshDeath(e, 5, { x: 9, y: 2.25 });
-    const world = env(scene);
-    // Not read once on the way down: `body` refreshes the matrices itself, and one read would mend every frame after it.
-    let frames = 0;
-    for (; d.phase === 'toppling'; frames++) stepMeshDeath(d, 1 / 60, world);
-    expect(frames).toBeGreaterThan(20);
-    const low = body(e).low - RISE * M;
-    expect(low, file).toBeGreaterThan(-UNDER_M);
-    expect(low, file).toBeLessThan(0.05);
-  });
+  it.each(FILES)(
+    '%s lands on the ground when the kill is the first thing to read her matrices',
+    async (file) => {
+      // The renderer does not measure her before she dies. A skinned mesh keeps the inverse of its own world matrix, which
+      // only a full matrix update refreshes; read stale, her vertices are off by wherever she has moved since. Sideways
+      // that changes no height, so she is moved UP, onto a rise, between her last frame alive and the kill.
+      const RISE = 0.4;
+      const scene = new THREE.Scene();
+      const e = living(await templateOf(file), scene, 'move', 0.45);
+      e.root.updateMatrixWorld(true);
+      e.root.position.set(6.5, RISE, 2.25);
+      const d = beginMeshDeath(e, 5, { x: 9, y: 2.25 });
+      const world = env(scene);
+      // Not read once on the way down: `body` refreshes the matrices itself, and one read would mend every frame after it.
+      let frames = 0;
+      for (; d.phase === 'toppling'; frames++) stepMeshDeath(d, 1 / 60, world);
+      expect(frames).toBeGreaterThan(20);
+      const low = body(e).low - RISE * M;
+      expect(low, file).toBeGreaterThan(-UNDER_M);
+      expect(low, file).toBeLessThan(0.05);
+    },
+    300_000
+  );
 
-  it.each(FILES)('%s killed while getting up from the crawl is on the ground by the time she lands', async (file) => {
-    // The crawl is authored 7 to 12 cm under the ground. One frame to eight into the blend up out of it she is no longer
-    // in `down`, so she topples, and she starts the fall as deep as the blend has her (9 to 28 cm at worst).
-    const t = await templateOf(file);
-    let deepest = 0;
-    for (const to of ['idle', 'move'] as const) {
-      for (const framesUp of [1, 2, 4, 8]) {
-        const scene = new THREE.Scene();
-        const e = living(t, scene, 'down', 0.31);
-        applyMeshClip(e, to);
-        for (let k = 0; k < framesUp; k++) {
-          advanceMeshClipFades(e, 1 / 60);
-          e.mixer.update(1 / 60);
-        }
-        deepest = Math.min(deepest, body(e).low);
-        const run = die(e, scene, { x: 5, y: 3 });
-        expect(run.frames[0].phase).toBe('toppling');
-        const landed = run.frames.filter((f) => f.phase !== 'toppling');
-        expect(landed.length).toBeGreaterThan(0);
-        for (const f of landed) {
-          expect(f.body.low, `${file} up to ${to}, ${framesUp} frames in (${f.phase})`).toBeGreaterThan(-0.015);
-          expect(f.body.low, `${file} up to ${to}, ${framesUp} frames in (${f.phase})`).toBeLessThan(0.015);
+  it.each(FILES)(
+    '%s killed while getting up from the crawl is on the ground by the time she lands',
+    async (file) => {
+      // The crawl is authored 7 to 12 cm under the ground. One frame to eight into the blend up out of it she is no longer
+      // in `down`, so she topples, and she starts the fall as deep as the blend has her (9 to 28 cm at worst).
+      const t = await templateOf(file);
+      let deepest = 0;
+      for (const to of ['idle', 'move'] as const) {
+        for (const framesUp of [1, 2, 4, 8]) {
+          const scene = new THREE.Scene();
+          const e = living(t, scene, 'down', 0.31);
+          applyMeshClip(e, to);
+          for (let k = 0; k < framesUp; k++) {
+            advanceMeshClipFades(e, 1 / 60);
+            e.mixer.update(1 / 60);
+          }
+          deepest = Math.min(deepest, body(e).low);
+          const run = die(e, scene, { x: 5, y: 3 });
+          expect(run.frames[0].phase).toBe('toppling');
+          const landed = run.frames.filter((f) => f.phase !== 'toppling');
+          expect(landed.length).toBeGreaterThan(0);
+          for (const f of landed) {
+            expect(f.body.low, `${file} up to ${to}, ${framesUp} frames in (${f.phase})`).toBeGreaterThan(-0.015);
+            expect(f.body.low, `${file} up to ${to}, ${framesUp} frames in (${f.phase})`).toBeLessThan(0.015);
+          }
         }
       }
-    }
-    // She did start under the ground: this is not the standing case again.
-    expect(deepest).toBeLessThan(-UNDER_M);
-  });
+      // She did start under the ground: this is not the standing case again.
+      expect(deepest).toBeLessThan(-UNDER_M);
+    },
+    300_000
+  );
 
   it('the four civilians are the only rigged files with no wreck to leave', () => {
     // Read from each file's own header, not through the loader: every GLB under art/meshes that has a skin.
@@ -380,11 +482,19 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
       expect(soldiers.fades.size).toBe(0);
       const world = env(scene);
       const phases = new Set<string>();
+      // A body that leaves a wreck keeps its shadow on every frame: only one that fades to nothing loses it.
+      const alive = casting(soldiers);
+      expect(alive).toBeGreaterThan(0);
       for (let k = 0; k < 300 && d.phase !== 'settling'; k++) {
         stepMeshDeath(d, 1 / 60, world);
         phases.add(d.phase);
+        expect(casting(soldiers), `${file}: frame ${k + 1}`).toBe(alive);
       }
       expect([...phases].sort()).toEqual(['settling', 'toppling']);
+      for (let k = 0; k < 120; k++) {
+        stepMeshDeath(d, 1 / 60, world);
+        expect(casting(soldiers), `${file}: wreck frame ${k + 1}`).toBe(alive);
+      }
     }
   );
 

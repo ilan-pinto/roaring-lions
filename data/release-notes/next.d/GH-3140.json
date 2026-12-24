@@ -2,6 +2,7 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "A killed civilian now lies on the ground in full view before fading."
+    "A killed civilian now lies on the ground in full view before fading.",
+    "A killed civilian's shadow no longer stays at full strength until after her body has faded."
   ]
 }

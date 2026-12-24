@@ -148,6 +148,7 @@
 import * as THREE from 'three';
 import { groundWorldY, type ElevationSource } from '../ground-height';
 import { WORLD_Y_PER_LIFT_PIXEL } from '../../project';
+import { endShadow } from './far-shadow';
 import { recordGroundSupport, supportHeight, type GroundSupport } from './ground-support';
 import { advanceMeshClipFades, applyMeshClip } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
@@ -199,6 +200,9 @@ export function meshDeathOpacity(t: number, deathSeconds: number = MESH_DEATH_SE
 export function meshLyingFadeOpacity(t: number, deathSeconds: number = MESH_DEATH_SECONDS): number {
   return 1 - meshDeathProgress(t, deathSeconds);
 }
+
+/** GH-3140: a fading body stops casting its shadow once it is this much there or less: half-way through a fade to nothing. */
+export const SHADOW_ENDS_AT_OPACITY = 0.5;
 
 /** Pixels of downward sink as the body settles -- `renderer.ts:1263`'s own
  *  `p * 3`. Returned in PIXELS, not world units, matching Pixi's own units
@@ -1058,7 +1062,13 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
   // to become goes straight from its own phase to `settling` instead.
   d.t += dtSeconds;
   // GH-3140: a body that lay fades to nothing; any other to half, as before.
-  setMeshDeathOpacity(d.swaps, d.lies ? meshLyingFadeOpacity(d.t) : meshDeathOpacity(d.t));
+  const opacity = d.lies ? meshLyingFadeOpacity(d.t) : meshDeathOpacity(d.t);
+  setMeshDeathOpacity(d.swaps, opacity);
+  // GH-3140: her shadow goes when she is half gone. It cannot fade with her (`endShadow`), and left in to the end it
+  // was a full shadow under a body nearly gone. Only the fade to nothing is ever under half on a frame that is drawn:
+  // the fade to half reaches it on the call that removes the body. Asked again on each frame left (a dozen, a few
+  // meshes each): the first call does all of it, and no flag is kept to say so.
+  if (opacity <= SHADOW_ENDS_AT_OPACITY) endShadow(d.entity.root);
   // GH-3140: a lying body is not lowered. The sink hides an upright figure's shins; it buried a lying one.
   if (!d.lies) d.entity.root.position.y = d.baseWorldY - meshDeathSinkPx(d.t) * WORLD_Y_PER_LIFT_PIXEL;
   // A toppled body fades in the pose the topple left it in: the mixer would write the living clip back over it.
