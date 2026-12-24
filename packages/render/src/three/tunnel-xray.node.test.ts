@@ -6,8 +6,8 @@
  * pipeline state is read from three's own `WebGPUPipelineUtils` with a recording device. Each spec names its one-line falsification,
  * run by hand and listed in the commit message.
  *
- *  - G1 the reveal and the scan on numbers, at literals. Falsify: `mod` as `x - ceil(x / y) * y` in `xrayScanOps`.
- *  - G2 the four route arrays are the clock's own. Falsify: copy the arrays at build (`Float32Array.from`).
+ *  - G1 the reveal, the course and the wells on numbers, at literals. Falsify: any one constant in the `Ops` bodies.
+ *  - G2 the five route arrays are the clock's own. Falsify: copy the arrays at build (`Float32Array.from`).
  *  - G3 the sim clock. Falsify: `uTime` from the wall clock.
  *  - G4 the tube and figure pipelines carry `GreaterDepth` and the stencil. Falsify: drop `depthFunc` from `RENDER_STATE_KEYS`.
  *  - R12 every other input, and the writers: `TunnelXray.update` writes the LEGACY record the twin reads.
@@ -28,15 +28,15 @@ import {
   XRAY_STEP,
   xrayBeamOps,
   xrayCollarOps,
+  xrayHalfWidthOps,
   xrayFigureOps,
   xrayRevealOps,
-  xrayScanOps,
   xrayTubeOps,
 } from './tunnel-xray';
 import { createNodeXrayMaterial, XRAY_BOUND_KEY, XRAY_STYLE_BY_NAME, type XrayTwinBound } from './tunnel-xray.node';
 
 const N = NUMBER_OPS;
-const COLORS = { rim: '#6FE0FF', core: '#14150F', hot: '#FFF6D0', figure: '#D93A2B' };
+const COLORS = { rim: '#6FE0FF', core: '#14150F', floor: '#A28C6E', hot: '#FFF6D0', figure: '#D93A2B' };
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // G1: the maths on numbers. LITERALS written from the GLSL text, never imported from the code under test.
@@ -46,7 +46,7 @@ const smooth = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-describe('G1: the reveal and the scan, on numbers at literals', () => {
+describe('G1: the reveal, the course and the wells, on numbers at literals', () => {
   it('reveal: the front fades over +-0.4 tiles around the sweep distance, from either side of the origin', () => {
     // s = 5 from origin 3 is d = 2; the front at 2 is mid-fade (smoothstep t = 0.5 -> 0.5), at 1.6 it has not reached, at 2.4 it has.
     expect(xrayRevealOps(N, 5, 3, 2, 0).revealed).toBeCloseTo(0.5, 12);
@@ -71,66 +71,129 @@ describe('G1: the reveal and the scan, on numbers at literals', () => {
     expect(xrayRevealOps(N, 7, 0, 1e6, 1).edge).toBe(0);
   });
 
-  it('scan: one band sweeping 6 tiles per sim second, wrapping every 30, at s = band the gaussian is 1 and the shaft (kind 1) is off', () => {
-    // t = 7: x = 42, mod 30 = 12, band 9.
-    expect(xrayScanOps(N, 9, 7, 0)).toBeCloseTo(1, 12);
-    expect(xrayScanOps(N, 9, 7, 1)).toBe(0);
-    // t = 0: x = 0, band -3.
-    expect(xrayScanOps(N, -3, 0, 0)).toBeCloseTo(1, 12);
-    // Past the wrap (t = 6: x = 36 -> 6, band 3), and not the unwrapped band 33.
-    expect(xrayScanOps(N, 3, 6, 0)).toBeCloseTo(1, 12);
-    expect(xrayScanOps(N, 33, 6, 0)).toBeCloseTo(0, 12);
-    // A tile off the band: exp(-(0.5 * 1.6)^2).
-    expect(xrayScanOps(N, 9.5, 7, 0)).toBeCloseTo(Math.exp(-((0.5 * 1.6) ** 2)), 12);
+  // One pixel is 0.01 here, so the strip is 0.28 + 0.02 = 0.3 either side: the casing is the outer 0.02, the edge ends by 0.044.
+  const COURSE = {
+    st: 1, mem: 0, revealed: 1, edge: 0, flash: 0, s: 0, kind: 0, across: 0, upper: 1, end0: 99, end1: 99, px: 0.01, amb: 1, rim: 10, core: 1, floor: 100, hot: 1000,
+  };
+  /** `across` for a point `d` world units in from the long edge. */
+  const inFrom = (d: number): number => 1 - d / 0.3;
+
+  it('course: 0.28 tile either side plus its casing, and never under 5 px however far out the camera is', () => {
+    expect(xrayHalfWidthOps(N, 0.01)).toBeCloseTo(0.3, 12);
+    expect(xrayHalfWidthOps(N, 0.1)).toBeCloseTo(0.7, 12);
   });
 
-  it('tube: the faint fragment is discarded unless the edge shows; strength gates alpha; the rim brightens at a grazing view', () => {
-    const base = { st: 1, revealed: 1, edge: 0, flash: 0, grazing: 0.5, scan: 0, rim: 10, core: 0, hot: 100 };
+  it('course: a dark casing, then the pale edge, then the inside', () => {
+    const casing = xrayTubeOps(N, { ...COURSE, across: inFrom(0.011) });
+    expect(casing.rgb).toBeCloseTo(1, 12);
+    expect(casing.a).toBeCloseTo(0.6, 12);
+    const line = xrayTubeOps(N, { ...COURSE, across: inFrom(0.028) });
+    expect(line.rgb).toBeCloseTo(10, 12);
+    expect(line.a).toBeCloseTo(0.95, 12);
+    // The other long edge, and a closed end, draw the same line.
+    expect(xrayTubeOps(N, { ...COURSE, across: -inFrom(0.028) }).rgb).toBeCloseTo(10, 12);
+    expect(xrayTubeOps(N, { ...COURSE, end0: 0.028 }).rgb).toBeCloseTo(10, 12);
+    expect(xrayTubeOps(N, { ...COURSE, end1: 0.028 }).rgb).toBeCloseTo(10, 12);
+  });
+
+  it('course: the ceiling side is dark and the floor is stone, dimmed by the time of day', () => {
+    expect(xrayTubeOps(N, { ...COURSE, upper: 1 }).rgb).toBeCloseTo(0.7, 12);
+    expect(xrayTubeOps(N, { ...COURSE, upper: 1 }).a).toBeCloseTo(0.88, 12);
+    expect(xrayTubeOps(N, { ...COURSE, upper: -1 }).rgb).toBeCloseTo(62, 12);
+    expect(xrayTubeOps(N, { ...COURSE, upper: -1 }).a).toBeCloseTo(0.8, 12);
+    expect(xrayTubeOps(N, { ...COURSE, upper: -1, amb: 0.4 }).rgb).toBeCloseTo(24.8, 12);
+  });
+
+  it('course, remembered: no fill, the long edges dashed 0.58 of every 0.6 tile, the closed ends and the shafts whole', () => {
+    const mem = { ...COURSE, mem: 1 };
+    expect(xrayTubeOps(N, mem).a).toBe(0);
+    const edge = { ...mem, across: inFrom(0.028) };
+    expect(xrayTubeOps(N, { ...edge, s: 0.6 * 3 + 0.3 }).a).toBeCloseTo(0.95, 12);
+    expect(xrayTubeOps(N, { ...edge, s: 0.6 * 3 + 0.4 }).a).toBe(0);
+    // Seen now, the same gap is drawn.
+    expect(xrayTubeOps(N, { ...edge, mem: 0, s: 0.6 * 3 + 0.4 }).a).toBeCloseTo(0.95, 12);
+    expect(xrayTubeOps(N, { ...edge, s: 0.6 * 3 + 0.4, kind: 1 }).a).toBeCloseTo(0.95, 12);
+    expect(xrayTubeOps(N, { ...mem, end0: 0.028, s: 0.6 * 3 + 0.4 }).a).toBeCloseTo(0.95, 12);
+  });
+
+  it('course: strength and the sweep gate it; the sweep\'s own edge burns hot through both', () => {
+    expect(xrayTubeOps(N, { ...COURSE, st: 0.5 }).a).toBeCloseTo(0.44, 12);
+    expect(xrayTubeOps(N, { ...COURSE, revealed: 0 }).keep).toBe(0);
     // 0.003 is the strength*reveal floor, 0.01 the edge floor (strict `<` discards).
-    expect(xrayTubeOps(N, { ...base, st: 0.002 }).keep).toBe(0);
-    expect(xrayTubeOps(N, { ...base, st: 0.003 }).keep).toBe(1);
-    expect(xrayTubeOps(N, { ...base, st: 0.002, edge: 0.01 }).keep).toBe(1);
-    expect(xrayTubeOps(N, { ...base, st: 0.002, edge: 0.009 }).keep).toBe(0);
-    // alpha = st * revealed * (0.62 + 0.3 * g^3 + 0.35 * g^4 + 0.3 * scan), then clamped to 0.9.
-    const g = 0.5;
-    expect(xrayTubeOps(N, base).a).toBeCloseTo(0.62 + 0.3 * g ** 3 + 0.35 * g ** 4, 12);
-    expect(xrayTubeOps(N, { ...base, st: 0.5 }).a).toBeCloseTo(0.5 * (0.62 + 0.3 * g ** 3 + 0.35 * g ** 4), 12);
-    expect(xrayTubeOps(N, { ...base, grazing: 1, scan: 1 }).a).toBe(0.9);
-    // colour: mix(core, rim, clamp(0.9 g^3 + g^4 + 0.7 scan)); with no edge and no flash the gain is 1.
-    expect(xrayTubeOps(N, base).rgb).toBeCloseTo(10 * (0.9 * g ** 3 + g ** 4), 12);
-    // The edge pulls toward hot and gains 1.4 * edge; the flash lifts alpha by 1 + 0.5 * flash.
-    const e = xrayTubeOps(N, { ...base, edge: 1, flash: 1 });
-    expect(e.rgb).toBeCloseTo(100 * (1 + 1.4 + 0.4), 12);
-    expect(e.a).toBe(0.9);
-    // A rounding hair past a unit dot product must not hand `pow` a negative base.
-    expect(Number.isNaN(xrayTubeOps(N, { ...base, grazing: -1e-7 }).a)).toBe(false);
+    expect(xrayTubeOps(N, { ...COURSE, st: 0.002 }).keep).toBe(0);
+    expect(xrayTubeOps(N, { ...COURSE, st: 0.003 }).keep).toBe(1);
+    expect(xrayTubeOps(N, { ...COURSE, st: 0.002, edge: 0.01 }).keep).toBe(1);
+    expect(xrayTubeOps(N, { ...COURSE, st: 0.002, edge: 0.009 }).keep).toBe(0);
+    const e = xrayTubeOps(N, { ...COURSE, st: 0, edge: 1, flash: 1 });
+    expect(e.rgb).toBeCloseTo(1000 * (1 + 1.4 + 0.4), 9);
+    expect(e.a).toBeCloseTo(0.9, 12);
   });
 
-  it('collar: lit only inside the front, the vent (kind 1) breathes on sin(t * 3.4), the surface collar holds 0.8', () => {
-    const c = (kind: number, time: number, d = 1, front = 2) => xrayCollarOps(N, 1, d, front, kind, time, 0, 5, 7);
-    expect(c(0, 0).a).toBeCloseTo(0.8, 12);
-    expect(c(0, 123).a).toBeCloseTo(0.8, 12);
-    // t chosen so 3.4 t = pi / 2: sin = 1 -> 0.65 + 0.35.
-    expect(c(1, Math.PI / 2 / 3.4).a).toBeCloseTo(1, 12);
-    expect(c(1, 0).a).toBeCloseTo(0.65, 12);
-    // Outside the front (front < d): revealed 0 -> discarded. On it (front == d): `step(d, f)` is 1.
-    expect(c(0, 0, 3, 2).keep).toBe(0);
-    expect(c(0, 0, 2, 2).keep).toBe(1);
-    // mix(rim, hot, flash * 0.6)
-    expect(xrayCollarOps(N, 1, 0, 1, 0, 0, 1, 5, 7).rgb).toBeCloseTo(5 + (7 - 5) * 0.6, 12);
+  // Straight-down light on numbers: the camera at 45 degrees round and 30 up, as the game's (`camera.ts`).
+  const WELL = {
+    st: 1, mem: 0, d: 0, front: 1e6, flash: 0, kind: 0, time: 0, x: 0, z: 0, covered: 0, open: 1, px: 0.001, amb: 1,
+    camX: 0.6123724356957945, camY: 0.5, camZ: 0.6123724356957945, rim: 10, core: 1, floor: 100, hot: 1000,
+  };
+
+  it('well: a ring round a hole; the vent\'s ring is wider, and a vent not dug out yet is a ring with nothing in it', () => {
+    // The mouth's kerb runs 0.30 to 0.38; the vent's 0.405 to 0.513 (0.3 + 0.08 * 1.35 + 0.35 * 0.3), and it breathes.
+    expect(xrayCollarOps(N, { ...WELL, x: 0.34 }).rgb).toBeCloseTo(10, 9);
+    expect(xrayCollarOps(N, { ...WELL, x: 0.34 }).a).toBeCloseTo(0.95, 9);
+    expect(xrayCollarOps(N, { ...WELL, x: 0.45 }).keep).toBe(0);
+    expect(xrayCollarOps(N, { ...WELL, x: 0.45, kind: 1, open: 0 }).a).toBeCloseTo(0.65, 9);
+    // 3.4 t = pi / 2: sin = 1.
+    expect(xrayCollarOps(N, { ...WELL, x: 0.45, kind: 1, open: 0, time: Math.PI / 2 / 3.4 }).a).toBeCloseTo(1, 9);
+    expect(xrayCollarOps(N, { ...WELL, kind: 1 }).a).toBeCloseTo(0.95, 9);
+    expect(xrayCollarOps(N, { ...WELL, kind: 1, open: 0 }).keep).toBe(0);
   });
 
-  it('figure: fresnel mix of the team colour, alpha from the instance, off under 0.01', () => {
-    // g = 0: mix(fig * 0.55, fig * 1.35, 0) = 0.55 fig; alpha * 0.62.
-    expect(xrayFigureOps(N, 0, 10, 1).rgb).toBeCloseTo(5.5, 12);
-    expect(xrayFigureOps(N, 0, 10, 1).a).toBeCloseTo(0.62, 12);
-    // g = 1: 1.35 fig; alpha * 1.
-    expect(xrayFigureOps(N, 1, 10, 0.5).rgb).toBeCloseTo(13.5, 12);
-    expect(xrayFigureOps(N, 1, 10, 0.5).a).toBeCloseTo(0.5, 12);
-    // pow(g, 1.3)
-    expect(xrayFigureOps(N, 0.5, 10, 1).rgb).toBeCloseTo(10 * (0.55 + (1.35 - 0.55) * 0.5 ** 1.3), 12);
-    expect(xrayFigureOps(N, 0.5, 10, 0.0099).keep).toBe(0);
-    expect(xrayFigureOps(N, 0.5, 10, 0.01).keep).toBe(1);
+  it('well: the wall is stone at the lip and falls into the dark, by the depth the eye\'s own ray meets it at', () => {
+    // From the middle the ray meets the wall 0.3 / sin 60 along it and 0.17320508 down: 0.31491833 of the way to dark.
+    const t = 0.3 / 0.8660254037844386;
+    const hitX = -0.7071067811865476;
+    const stone = 100 * (0.55 + 0.45 * hitX);
+    const dark = (0.5 * t) / 0.55;
+    expect(xrayCollarOps(N, WELL).rgb).toBeCloseTo(stone * (1 - dark) + 0.6 * dark, 6);
+    // The lip on the far side (the ray is already leaving) is undarkened stone, and dimmer at dusk.
+    const lip = -0.205;
+    const near = xrayCollarOps(N, { ...WELL, x: lip, z: lip });
+    expect(near.rgb).toBeGreaterThan(xrayCollarOps(N, WELL).rgb);
+    expect(xrayCollarOps(N, { ...WELL, x: lip, z: lip, amb: 0.4 }).rgb).toBeLessThan(near.rgb * 0.5);
+  });
+
+  it('well: under a building only the ring, at half; and a memory of it is never brighter than the sight of it was', () => {
+    const cov = { ...WELL, covered: 1 };
+    expect(xrayCollarOps(N, cov).keep).toBe(0);
+    expect(xrayCollarOps(N, { ...cov, x: 0.34 }).a).toBeCloseTo(0.475, 9);
+    expect(xrayCollarOps(N, { ...cov, x: 0.34, z: 0.001, mem: 1, st: 0.93 }).a).toBeCloseTo(0.475, 9);
+    expect(xrayCollarOps(N, { ...cov, x: 0.34, z: 0.001, mem: 1, st: 0.45 }).a).toBeCloseTo(0.45 * 0.95, 9);
+  });
+
+  it('well, remembered: the hole goes and the ring is nine dashes', () => {
+    const mem = { ...WELL, mem: 1 };
+    expect(xrayCollarOps(N, mem).keep).toBe(0);
+    const at = (turn: number) => xrayCollarOps(N, { ...mem, x: 0.34 * Math.cos(turn * 2 * Math.PI), z: 0.34 * Math.sin(turn * 2 * Math.PI) }).a;
+    expect(at(0.3 / 9)).toBeCloseTo(0.95, 9);
+    expect(at(0.8 / 9)).toBe(0);
+    expect(at(2.3 / 9)).toBeCloseTo(0.95, 9);
+    expect(at(2.8 / 9)).toBe(0);
+  });
+
+  it('well: lit only inside the sweep\'s front', () => {
+    expect(xrayCollarOps(N, { ...WELL, d: 3, front: 2 }).keep).toBe(0);
+    // On it (front == d): `step(d, f)` is 1.
+    expect(xrayCollarOps(N, { ...WELL, d: 2, front: 2 }).keep).toBe(1);
+    // mix(rim, hot, flash * 0.6), on the ring alone.
+    expect(xrayCollarOps(N, { ...WELL, x: 0.34, flash: 1 }).rgb).toBeCloseTo(10 + (1000 - 10) * 0.6, 6);
+  });
+
+  it('figure: solid in the team colour, brightest face on, inside a dark shell; alpha is the instance\'s, off under 0.01', () => {
+    expect(xrayFigureOps(N, 0, 10, 1, 0, 1).rgb).toBeCloseTo(14, 12);
+    expect(xrayFigureOps(N, 1, 10, 1, 0, 1).rgb).toBeCloseTo(8.5, 12);
+    expect(xrayFigureOps(N, 0.5, 10, 1, 1, 1).rgb).toBeCloseTo(0.5, 12);
+    expect(xrayFigureOps(N, 0.5, 10, 1, 0, 0.7).a).toBe(0.7);
+    expect(xrayFigureOps(N, 0.5, 10, 1, 0, 0.0099).keep).toBe(0);
+    expect(xrayFigureOps(N, 0.5, 10, 1, 0, 0.01).keep).toBe(1);
   });
 
   it('beam: a gradient on position.y from hot (y 0) to rim (y 1), alpha uA * (0.35 + 0.65 y)', () => {
@@ -147,14 +210,27 @@ describe('G1: the reveal and the scan, on numbers at literals', () => {
     const collar = (x.collars.material as THREE.ShaderMaterial).fragmentShader;
     const figure = (x.xray.figures.material as THREE.ShaderMaterial).fragmentShader;
     const beam = (x.xray.beam.material as THREE.ShaderMaterial).fragmentShader;
+    const tubeV = (x.tube.material as THREE.ShaderMaterial).vertexShader;
+    const figureV = (x.xray.figures.material as THREE.ShaderMaterial).vertexShader;
+    for (const text of [tube, tubeV]) expect(text).toContain('max(0.28, uPx * 5.0) + uPx * 2.0');
     for (const piece of [
-      'smoothstep(f + 0.4, f - 0.4, d)', 'exp(-pow((f - d) * 2.2, 2.0)) * fl', 'pow(grazing, 4.0)', 'pow(grazing, 3.0)',
-      'mod(uTime * 6.0, 30.0) - 3.0', 'exp(-pow((vS - band) * 1.6, 2.0)) * (1.0 - vKind)', 'edgeIn * 0.9 + rim + scan * 0.7',
-      '0.62 + 0.3 * edgeIn + 0.35 * rim + 0.3 * scan', 'st * revealed < 0.003 && edge < 0.01', '1.0 + 1.4 * edge + 0.4 * fl * revealed',
-      'a * (1.0 + 0.5 * fl)', 'edge * 0.9', 'clamp(a, 0.0, 0.9)',
+      'smoothstep(f + 0.4, f - 0.4, d)', 'exp(-pow((f - d) * 2.2, 2.0)) * fl', 'st * revealed < 0.003 && edge < 0.01', 'halfWidth * (1.0 - abs(vAcross.x))',
+      '1.0 - smoothstep(uPx * 1.2, uPx * 2.0, e)', '(1.0 - smoothstep(uPx * 3.6, uPx * 4.4, e)) * (1.0 - casing)', 'clamp(vAcross.y * 0.5 + 0.5, 0.0, 1.0)',
+      'max(vKind, step(end, side))', 'mix(1.0, max(solid, step(fract(vS / 0.6), 0.58)), mem)', 'mix(uFloor * 0.62 * uAmb, uCore * 0.7, smoothstep(0.12, 0.62, up))',
+      'mix(0.8, 0.88, up) * (1.0 - mem)', 'mix(mix(inner, uCore, casing), uRim, line)', 'mix(mix(fill, 0.6 * smoothstep(0.0, uPx, e) * dash, casing), 0.95 * dash, line)',
+      'max(a * st * revealed, edge * 0.9)', '1.0 + 1.4 * edge + 0.4 * fl * revealed',
     ]) expect(tube, piece).toContain(piece);
-    for (const piece of ['step(abs(vS - o), f)', '0.65 + 0.35 * sin(uTime * 3.4)', ': 0.8', 'a < 0.01', 'fl * 0.6']) expect(collar, piece).toContain(piece);
-    for (const piece of ['pow(1.0 - abs(dot(vN, uToCam)), 1.3)', 'uFig * 0.55, uFig * 1.35', '0.62 + 0.38 * fres', 'vAlpha < 0.01']) expect(figure, piece).toContain(piece);
+    for (const piece of [
+      'uPx * 1.265 + 0.001', 'mix(1.0, 1.35, vKind)', '0.08 * k', '0.3 + kerb + (k - 1.0) * 0.3', '1.0 - smoothstep(0.3 - px, 0.3 + px, m)', '1.0 - smoothstep(kr - px, kr + px, m)',
+      'kr - max(kerb, 2.4 * px)', 'smoothstep(inner - px, inner + px, m) * outer', '(1.0 - smoothstep(kr + 0.05 - px, kr + 0.05 + px, m)) * (1.0 - outer)',
+      '-uToCam.xz', 'm * m - 0.3 * 0.3', '(sqrt(max(qb * qb - qa * qc, 0.0)) - qb) / qa', 'uFloor * uAmb * (0.55 + 0.45 * (vP.x + down.x * t) / 0.3)',
+      'mix(stone, uCore * 0.6, clamp(uToCam.y * t / 0.55, 0.0, 1.0))', '0.65 + 0.35 * sin(uTime * 3.4) : 0.95', 'outer * vFlag.y * (1.0 - vFlag.x) * (1.0 - mem)',
+      'mix(1.0, step(fract(atan(vP.y, vP.x) / 6.28318 * 9.0), 0.58), mem)', 'mix(mix(uCore, wall, hole), uRim, ring)', 'max(fill * 0.95, max(ring * breathe, casing * 0.6) * dash)',
+      'min(st, 1.0 - vFlag.x * 0.5) * step(abs(vS - o), f)', 'a < 0.01', 'mix(col, uHot, fl * 0.6 * ring)',
+    ]) expect(collar, piece).toContain(piece);
+    for (const piece of ['uFig * mix(1.4, 0.85, clamp(grazing, 0.0, 1.0))', 'mix(body, uCore * 0.5, vShell), vAlpha', 'vAlpha < 0.01']) expect(figure, piece).toContain(piece);
+    expect(figureV).toContain('aShell * uPx * 1.3');
+    expect(MATERIAL_MATHS.xray.figureOutlinePx).toBe(1.3);
     for (const piece of ['mix(uHot, uRim, vY)', 'uA * (0.35 + 0.65 * vY)']) expect(beam, piece).toContain(piece);
   });
 });
@@ -220,7 +296,7 @@ describe('G2: the route arrays are bound by reference to XrayRouteClock', () => 
     // The graph must be built before the buffer exists.
     await compileMesh(tube);
     const arrays: Array<[keyof XrayTwinBound, Float32Array]> = [
-      ['uStrength', clock.strength], ['uOrigin', clock.origin], ['uFront', clock.front], ['uFlash', clock.flash],
+      ['uStrength', clock.strength], ['uOrigin', clock.origin], ['uFront', clock.front], ['uFlash', clock.flash], ['uMem', clock.remembered],
     ];
     for (const [key, source] of arrays) {
       const node = b[key] as unknown as Updatable;
@@ -236,7 +312,7 @@ describe('G2: the route arrays are bound by reference to XrayRouteClock', () => 
     }
   });
 
-  it('the collar reads the same four arrays, and the program indexes them by the vertex\'s route: buffer[int(aRoute + 0.5)]', async () => {
+  it('the collar reads the same arrays, and the program indexes them by the vertex\'s route: buffer[int(aRoute + 0.5)]', async () => {
     const { xray, collars, tube, bound } = await adopted();
     for (const mesh of [tube, collars]) {
       const b = bound(mesh === tube ? 'tube' : 'collar');
@@ -244,12 +320,12 @@ describe('G2: the route arrays are bound by reference to XrayRouteClock', () => 
       const route = /(nodeVarying\d+) = aRoute;/.exec(vertex);
       expect(route, 'aRoute never reaches a varying').not.toBeNull();
       const r = (route as RegExpExecArray)[1];
-      // Four distinct buffers of 16 slots, each read at the rounded route index.
+      // Distinct buffers of 16 slots, each read at the rounded route index.
       const reads = new Set([...glsl.matchAll(new RegExp(`(buffer\\d+)\\[ int\\( \\( ${r} \\+ 0\\.5 \\) \\) \\]\\.x`, 'g'))].map((m) => m[1]));
-      expect(reads.size, `${mesh === tube ? 'tube' : 'collar'} reads ${[...reads]}`).toBe(mesh === tube ? 4 : 4);
-      expect([...glsl.matchAll(/vec4 buffer\d+\[16\];/g)]).toHaveLength(4);
-      for (const key of ['uStrength', 'uOrigin', 'uFront', 'uFlash'] as const) {
-        expect((b[key] as unknown as Updatable).array).toBe({ uStrength: xray.clock.strength, uOrigin: xray.clock.origin, uFront: xray.clock.front, uFlash: xray.clock.flash }[key]);
+      expect(reads.size, `${mesh === tube ? 'tube' : 'collar'} reads ${[...reads]}`).toBe(5);
+      expect([...glsl.matchAll(/vec4 buffer\d+\[16\];/g)]).toHaveLength(5);
+      for (const key of ['uStrength', 'uOrigin', 'uFront', 'uFlash', 'uMem'] as const) {
+        expect((b[key] as unknown as Updatable).array).toBe({ uStrength: xray.clock.strength, uOrigin: xray.clock.origin, uFront: xray.clock.front, uFlash: xray.clock.flash, uMem: xray.clock.remembered }[key]);
       }
     }
   });
@@ -267,7 +343,7 @@ describe('G3: uTime and uA follow the legacy record, which the sim clock writes;
     vi.useFakeTimers({ toFake: ['performance', 'Date', 'setTimeout'] });
     const { xray, bound } = await adopted();
     xray.update(5, []);
-    const times = [bound('tube').uTime, bound('collar').uTime];
+    const times = [bound('collar').uTime];
     for (const t of times) {
       tick(t);
       expect((t as unknown as Updatable).value).toBe(5);
@@ -285,14 +361,25 @@ describe('G3: uTime and uA follow the legacy record, which the sim clock writes;
     }
   });
 
-  it('the program carries no frame-clock term: uTime is a plain uniform, and the scan and the breath read it', async () => {
+  it('the program carries no frame-clock term: uTime is a plain uniform, and the breath reads it', async () => {
     const { tube, collars, bound } = await adopted();
     const t = await compileMesh(tube);
-    expect(t.used.has(bound('tube').uTime), 'uTime is bound but the tube never reads it').toBe(true);
     expect(t.glsl).not.toMatch(/\btime\b|\bdeltaTime\b|\bframeId\b/);
     const c = await compileMesh(collars);
     expect(c.used.has(bound('collar').uTime), 'uTime is bound but the collar never reads it').toBe(true);
     expect(c.glsl).not.toMatch(/\btime\b|\bdeltaTime\b|\bframeId\b/);
+  });
+
+  it('the zoom reaches every pixel width: uPx follows the legacy record, 1 / 45.25 of a tile at zoom 1', async () => {
+    const { xray, bound } = await adopted();
+    for (const [zoom, want] of [[1, 0.0220971], [2.5, 0.0088388], [0.35, 0.0631345]] as const) {
+      xray.update(1, [], zoom);
+      for (const k of ['tube', 'collar', 'figure'] as const) {
+        const n = bound(k).uPx as unknown as Updatable;
+        tick(n);
+        expect(n.value as number, `${k} at ${zoom}`).toBeCloseTo(want, 6);
+      }
+    }
   });
 
   it('the beam alpha uA follows the legacy record the same way', async () => {
@@ -364,7 +451,7 @@ function pipelineOf(material: THREE.Material, mesh: THREE.Mesh): { depthStencil:
 }
 
 describe('G4: the node pipelines carry the x-ray\'s mechanism', () => {
-  it('tube: greater depth, no depth write, back faces, stencil not-equal with every op keep. Figure: the same, front faces', async () => {
+  it('tube: greater depth, no depth write, stencil not-equal with every op keep. Figure: the same', async () => {
     const { meshes, twin } = await adopted();
     for (const k of ['tube', 'figure'] as const) {
       expect(twin(k).name).toBe(`rl-node-material-xray-${k}`);
@@ -378,16 +465,16 @@ describe('G4: the node pipelines carry the x-ray\'s mechanism', () => {
       expect(p.blend, `${k} blends`).toBeDefined();
     }
     expect(pipelineOf(twin('tube'), meshes.tube.mesh).cullMode).toBe('back');
-    expect(pipelineOf(twin('tube'), meshes.tube.mesh).frontFace).toBe('cw'); // BackSide flips the winding
+    expect(pipelineOf(twin('tube'), meshes.tube.mesh).frontFace).toBe('ccw');
     expect(pipelineOf(twin('figure'), meshes.figure.mesh).frontFace).toBe('ccw');
   });
 
-  it('collar and beam keep their own state: the collar depth-tested and not writing, the beam always passing, neither with a stencil test', async () => {
+  it('collar and beam keep their own state: neither is depth-tested or writes; the collar never paints over a unit, the beam does', async () => {
     const { meshes, twin } = await adopted();
     const c = pipelineOf(twin('collar'), meshes.collar.mesh);
-    expect(c.depthStencil.depthCompare).toBe('less-equal');
+    expect(c.depthStencil.depthCompare).toBe('always');
     expect(c.depthStencil.depthWriteEnabled).toBe(false);
-    expect(c.depthStencil.stencilFront?.compare ?? 'always').toBe('always');
+    expect(c.depthStencil.stencilFront?.compare).toBe('not-equal');
     const b = pipelineOf(twin('beam'), meshes.beam.mesh);
     expect(b.depthStencil.depthCompare).toBe('always');
     expect(b.depthStencil.depthWriteEnabled).toBe(false);
@@ -399,24 +486,29 @@ describe('G4: the node pipelines carry the x-ray\'s mechanism', () => {
 // R12: every other input, one gate each; the writers; the seam.
 
 describe('R12: each attribute, uniform and legacy field is wired', () => {
-  it('tube: aS, aRoute and aKind reach varyings; every colour uniform is read; the grazing term uses the world normal and uToCam', async () => {
+  it('tube: its attributes reach varyings, every colour is read, and the strip is pushed out along aSide by the zoom\'s width', async () => {
     const { tube, bound } = await adopted();
     const { vertex, glsl, used } = await compileMesh(tube);
-    for (const a of ['aS', 'aRoute', 'aKind']) expect(vertex, `${a} never reaches a varying`).toMatch(new RegExp(`nodeVarying\\d+ = ${a};`));
+    for (const a of ['aS', 'aRoute', 'aKind', 'aAcross', 'aEnd']) expect(vertex, `${a} never reaches a varying`).toMatch(new RegExp(`nodeVarying\\d+ = ${a};`));
     const b = bound('tube');
-    for (const k of ['uRim', 'uCore', 'uHot', 'uToCam', 'uTime'] as const) expect(used.has(b[k]), `${k} is bound but the graph never reads it`).toBe(true);
-    expect(glsl).toMatch(/abs\( dot\( normalWorldGeometry, nodeUniform\d+ \) \)/);
+    for (const k of ['uRim', 'uCore', 'uFloor', 'uHot', 'uPx', 'uAmb'] as const) expect(used.has(b[k]), `${k} is bound but the graph never reads it`).toBe(true);
+    const push = /positionLocal = \( positionLocal \+ \( aSide \* vec3\( \( aAcross\.x \* \( max\( 0\.28, \( (nodeUniform\d+) \* 5\.0 \) \) \+ \( (nodeUniform\d+) \* 2\.0 \) \) \) \) \) \);/.exec(vertex);
+    expect(push, 'the strip is not pushed out to its width').not.toBeNull();
+    expect((push as RegExpExecArray)[1]).toBe((push as RegExpExecArray)[2]);
     // The faint fragment is discarded: strength*reveal under 0.003 AND the edge under 0.01.
     expect(glsl).toMatch(/if \( \( ! \( max\( step\( 0\.003, nodeVar\d+ \), step\( 0\.01, nodeVar\d+ \) \) > 0\.5 \) \) \) \{\s*discard;/);
-    // The four colour/direction uniforms are four distinct nodes.
-    expect(new Set([b.uRim, b.uCore, b.uHot, b.uToCam]).size).toBe(4);
+    // Across the strip is `.x`; which edge is the upper one on the screen is `.y`.
+    const across = (/(nodeVarying\d+) = aAcross;/.exec(vertex) as RegExpExecArray)[1];
+    expect(glsl).toContain(`abs( ${across}.x )`);
+    expect(glsl).toContain(`( ( ${across}.y * 0.5 ) + 0.5 )`);
+    expect(new Set([b.uRim, b.uCore, b.uFloor, b.uHot]).size).toBe(4);
   });
 
   it('the colours are the legacy vectors BY REFERENCE: a write in place reaches the node', async () => {
     const { meshes, bound } = await adopted();
     const l = meshes.tube.legacy.uniforms;
     const b = bound('tube');
-    for (const k of ['uRim', 'uCore', 'uHot', 'uToCam'] as const) {
+    for (const k of ['uRim', 'uCore', 'uFloor', 'uHot'] as const) {
       expect((b[k] as unknown as Updatable).value, k).toBe(l[k].value);
     }
     expect((bound('figure').uFig as unknown as Updatable).value).toBe(meshes.figure.legacy.uniforms.uFig.value);
@@ -424,27 +516,29 @@ describe('R12: each attribute, uniform and legacy field is wired', () => {
     expect((bound('beam').uHot as unknown as Updatable).value).toBe(meshes.beam.legacy.uniforms.uHot.value);
   });
 
-  it('collar: aS, aRoute and aKind reach varyings; uRim, uHot and uTime are read; the breath is sin(uTime * 3.4) behind aKind > 0.5', async () => {
+  it('collar: its attributes reach varyings; every uniform is read; the breath is sin(uTime * 3.4) behind aKind > 0.5', async () => {
     const { collars, bound } = await adopted();
     const { vertex, glsl, used } = await compileMesh(collars);
-    for (const a of ['aS', 'aRoute', 'aKind']) expect(vertex, `${a} never reaches a varying`).toMatch(new RegExp(`nodeVarying\\d+ = ${a};`));
+    for (const a of ['aS', 'aRoute', 'aKind', 'aP', 'aFlag']) expect(vertex, `${a} never reaches a varying`).toMatch(new RegExp(`nodeVarying\\d+ = ${a};`));
     const b = bound('collar');
-    for (const k of ['uRim', 'uHot', 'uTime'] as const) expect(used.has(b[k]), `${k} is bound but the graph never reads it`).toBe(true);
+    for (const k of ['uRim', 'uCore', 'uFloor', 'uHot', 'uToCam', 'uTime', 'uPx', 'uAmb'] as const) expect(used.has(b[k]), `${k} is bound but the graph never reads it`).toBe(true);
     const kind = /(nodeVarying\d+) = aKind;/.exec(vertex) as RegExpExecArray;
     expect(glsl).toContain(`if ( ( 0.5 < ${kind[1]} ) )`);
     expect(glsl).toMatch(/0\.65 \+ \( 0\.35 \* sin\( \( nodeUniform\d+ \* 3\.4 \) \) \)/);
     expect(glsl).toContain('discard;');
   });
 
-  it('figure: aAlpha gates (discard under 0.01) and scales alpha; uFig and uToCam are read; the instance matrix reaches the normal', async () => {
+  it('figure: aAlpha gates (discard under 0.01) and is the alpha; the colours and uToCam are read; the instance matrix reaches the normal and the shell is pushed after it', async () => {
     const { meshes, bound } = await adopted();
     const { vertex, glsl, used } = await compileMesh(meshes.figure.mesh);
     const alpha = /(nodeVarying\d+) = aAlpha;/.exec(vertex);
     expect(alpha, 'aAlpha never reaches a varying').not.toBeNull();
     expect(glsl).toContain(`step( 0.01, ${(alpha as RegExpExecArray)[1]} )`);
-    expect(glsl).toContain('DiffuseColor.w = ( DiffuseColor.w * ( ' + (alpha as RegExpExecArray)[1] + ' * ( 0.62 + ( 0.38 * ');
+    expect(glsl).toContain(`DiffuseColor.w = ( DiffuseColor.w * ${(alpha as RegExpExecArray)[1]} )`);
+    expect(vertex.indexOf('gl_InstanceID')).toBeLessThan(vertex.indexOf('positionLocal = ( positionLocal + '));
+    expect(vertex).toMatch(/positionLocal = \( positionLocal \+ .*aShell \* \( nodeUniform\d+ \* 1\.3 \)/);
     const b = bound('figure');
-    for (const k of ['uFig', 'uToCam'] as const) expect(used.has(b[k]), `${k} is bound but the graph never reads it`).toBe(true);
+    for (const k of ['uFig', 'uCore', 'uToCam'] as const) expect(used.has(b[k]), `${k} is bound but the graph never reads it`).toBe(true);
     // An InstancedMesh: the position AND the normal go through the instance transform.
     expect(vertex).toMatch(/positionLocal = \( buffer\d+\[ uint\( gl_InstanceID \) \] \* vec4\( positionLocal, 1\.0 \) \)\.xyz;/);
     expect(vertex).toMatch(/normalLocal = normalize\( \( transpose\( inverse\( mat3\( buffer\d+\[ uint\( gl_InstanceID \) \]\[ 0 \]/);
@@ -484,10 +578,10 @@ describe('the writers act on the LEGACY record the twin reads, and on the mesh',
     expect(meshes.collar.legacy.uniforms.uTime.value).toBe(3.25);
   });
 
-  it('uTime written by update() reaches BOTH twins (tube and collar share one record)', async () => {
+  it('uTime written by update() reaches the wells\' twin', async () => {
     const { xray, bound } = await adopted();
     xray.update(1.5, []);
-    for (const k of ['tube', 'collar'] as const) {
+    for (const k of ['collar'] as const) {
       const n = bound(k).uTime as unknown as Updatable;
       tick(n);
       expect(n.value, k).toBe(1.5);

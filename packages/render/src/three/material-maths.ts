@@ -73,7 +73,7 @@ import { cutHookOf } from './units/cut-material';
 import { holesHookOf } from './units/holed-material';
 import { CUT_FLOATS_PER_VOLUME, CUT_VOLUME_CAP } from './units/building-cutaway';
 import { HOLE_CAP } from './units/building-holes';
-import { xrayBeamOps, xrayCollarOps, xrayFigureOps, xrayRevealOps, xrayScanOps, xrayTubeOps } from './tunnel-xray';
+import { xrayBeamOps, xrayCollarOps, xrayFigureOps, xrayHalfWidthOps, xrayRevealOps, xrayTubeOps, XRAY_FIGURE_OUTLINE_PX } from './tunnel-xray';
 
 export const MATERIAL_MATHS: MaterialMaths = {
   marker: 'rl-material-maths',
@@ -157,7 +157,7 @@ export const MATERIAL_MATHS: MaterialMaths = {
   supplyRoute: { dashOps, alpha: SUPPLY_ROUTE_ALPHA },
   trail: null,
   // T9: the tunnel x-ray's tube, collar, figure and beam (`tunnel-xray.node.ts`).
-  xray: { revealOps: xrayRevealOps, scanOps: xrayScanOps, tubeOps: xrayTubeOps, collarOps: xrayCollarOps, figureOps: xrayFigureOps, beamOps: xrayBeamOps },
+  xray: { revealOps: xrayRevealOps, halfWidthOps: xrayHalfWidthOps, tubeOps: xrayTubeOps, collarOps: xrayCollarOps, figureOps: xrayFigureOps, beamOps: xrayBeamOps, figureOutlinePx: XRAY_FIGURE_OUTLINE_PX },
   // T11: the simple FX families. The tracer and the flat-colour FX mesh need no maths.
   particle: { softOps: softParticleOps, sparksGain: HDR_GAINS.sparks, depthFadeOps: softParticleFadeOps },
   tracer: null,

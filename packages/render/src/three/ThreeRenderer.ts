@@ -168,6 +168,7 @@ import {
   screenToWorldThree,
   CAMERA_NEAR,
   CAMERA_FAR,
+  VIEW_DIRECTION,
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
 import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
@@ -813,7 +814,8 @@ import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
-import { TunnelXray, XRAY_COLOR_KEYS, XRAY_STEP, type XrayRoute } from './tunnel-xray';
+import { TunnelXray, XRAY_COLOR_KEYS, XRAY_FLOOR_LIGHT, XRAY_STEP, type XrayRoute } from './tunnel-xray';
+import { hiddenBehindBox, XRAY_FLOOR_TILES, XRAY_TALLEST_ROOF } from './tunnel-xray-state';
 import {
   trackKindFor,
   stepTrackAccum,
@@ -3680,9 +3682,10 @@ export class ThreeRenderer implements Renderer {
       this.tunnelXray = new TunnelXray({
         rim: c(XRAY_COLOR_KEYS.rim),
         core: c(XRAY_COLOR_KEYS.core),
+        floor: c(XRAY_COLOR_KEYS.floor),
         hot: c(XRAY_COLOR_KEYS.hot),
         figure: c(XRAY_COLOR_KEYS.figure),
-      });
+      }, XRAY_FLOOR_LIGHT[resolveTimeOfDay(opts.timeOfDay)]);
     }
     // The decal kinds' eight colours, resolved once through `overlayColor`
     // exactly as the meshes above resolve theirs -- a caller with a resolver
@@ -6637,7 +6640,27 @@ export class ThreeRenderer implements Renderer {
         }
       }
       this.tunnelXray.clock.setRoute(r, level, held, now);
+      if (level !== 2) continue;
+      this.tunnelXray.setEnd(r, 0, this.xrayEndCovered(r, 0), true);
+      this.tunnelXray.setEnd(r, 1, this.xrayEndCovered(r, 1), sim.tnVentOpen[r] !== 0);
     }
+  }
+
+  /** GH-3098: whether a standing building hides this end of the route from the camera, so its well draws as a ring and not as a
+   *  hole in a roof. A house drawn by the shared batch has no clone to measure, so it stands by its floors. */
+  private xrayEndCovered(r: number, end: 0 | 1): boolean {
+    const at = this.tunnelXray.endAt(r, end);
+    if (at === null) return false;
+    const ss = this.sim.structures;
+    for (let s = 0; s < ss.typeIdx.length; s++) {
+      if (ss.alive[s] !== 1) continue;
+      const box = { minX: ss.minX[s], minZ: ss.minY[s], maxX: ss.maxX[s] + 1, maxZ: ss.maxY[s] + 1 };
+      if (!hiddenBehindBox(at[0], at[2], XRAY_TALLEST_ROOF, box, VIEW_DIRECTION)) continue;
+      const root = this.buildingMeshIdleEntities.get(s);
+      const roof = root !== undefined ? this.roofYOf(s, root) - at[1] : XRAY_FLOOR_TILES * Math.max(1, this.sim.structureTypes[ss.typeIdx[s]].floors);
+      if (hiddenBehindBox(at[0], at[2], roof, box, VIEW_DIRECTION)) return true;
+    }
+    return false;
   }
 
   /** GH-471, per frame: the sim clock, the sweep and the figures. Occupants
@@ -6658,7 +6681,7 @@ export class ThreeRenderer implements Renderer {
       if (collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r)) !== 2) continue;
       occ.push([r, i]);
     }
-    this.tunnelXray.update(presentationSimMs(sim.tickCount, alpha) / 1000, occ);
+    this.tunnelXray.update(presentationSimMs(sim.tickCount, alpha) / 1000, occ, this.camera.zoom);
   }
 
   private buildTrailInput(): TrailInstanceInput {

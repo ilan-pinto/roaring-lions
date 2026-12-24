@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [
+    "A tunnel you have found is much easier to see: a clear corridor, two open shafts, and the fighters inside stand out.",
+    "When none of your units can see a found tunnel, it turns to dashed lines and stops showing who is inside."
+  ],
+  "fixes": []
+}

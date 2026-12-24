@@ -15,6 +15,10 @@
  *    from the sim's own two constants, copied and pinned against `tuning.ts`
  *    as text (`tunnel-xray-state.test.ts`) -- `@lions/sim` does not export
  *    them, and this package does not change the sim for a presentation fact.
+ *  - A lapsed route reads as REMEMBERED, not as seen now (GH-3098, the lead,
+ *    24 Dec 2026): over `XRAY_REMEMBER_S` its outline turns to dashes, its
+ *    fill goes and so do the fighters, so a route nobody watches never gives
+ *    a live head count.
  *  - Every time on this clock is SIM time (`presentationSimMs`): a pause
  *    holds the fade and the pulse, and a capture at a pinned tick repeats.
  *
@@ -37,7 +41,9 @@ export const XRAY_FORGET_S = SIM_FORGET_TICKS / SIM_TICKS_PER_SECOND;
 /** Where the fade bottoms out while the route is still identified: a route
  *  the player has found but nobody is watching stays legible until the sim
  *  itself drops it, and then goes out. */
-export const XRAY_FADE_FLOOR = 0.3;
+export const XRAY_FADE_FLOOR = 0.45;
+/** How long a lapsed route takes to turn into a remembered one, sim seconds. */
+export const XRAY_REMEMBER_S = 2;
 /** A carrier read at the 5 Hz refresh counts as "now" for this long, so the
  *  gap between two refreshes is never read as a lapse. */
 export const XRAY_HELD_GRACE_S = 0.3;
@@ -67,12 +73,19 @@ export function xrayTarget(level: 0 | 1 | 2, sinceHeldS: number): number {
   return Math.max(XRAY_FADE_FLOOR, 1 - (sinceHeldS / XRAY_FORGET_S) * (1 - XRAY_FADE_FLOOR));
 }
 
+/** How far a route has turned from seen to remembered: 0 while held, 1 from `XRAY_REMEMBER_S` after the lapse. */
+export function xrayRemembered(sinceHeldS: number): number {
+  return Math.min(1, Math.max(0, (sinceHeldS - XRAY_HELD_GRACE_S) / XRAY_REMEMBER_S));
+}
+
 /** Per-route state, stepped on the sim clock. */
 export class XrayRouteClock {
   readonly strength = new Float32Array(XRAY_MAX_ROUTES);
   /** Pulse front distance from its origin, tiles (huge = fully swept). */
   readonly front = new Float32Array(XRAY_MAX_ROUTES).fill(1e6);
   readonly flash = new Float32Array(XRAY_MAX_ROUTES);
+  /** 0 seen now, 1 remembered (`xrayRemembered`): dashes, no fill, no fighters. */
+  readonly remembered = new Float32Array(XRAY_MAX_ROUTES);
   /** Arc length (tiles) the sweep starts from. */
   readonly origin = new Float32Array(XRAY_MAX_ROUTES);
   private readonly level = new Uint8Array(XRAY_MAX_ROUTES);
@@ -113,6 +126,9 @@ export class XrayRouteClock {
     const k = Math.min(1, dt * XRAY_EASE_PER_S);
     for (let r = 0; r < Math.min(routeCount, XRAY_MAX_ROUTES); r++) {
       const target = xrayTarget(this.level[r] as 0 | 1 | 2, nowS - this.lastHeldS[r]);
+      // Turning into a memory runs on the lapse's own clock; seen again, it comes back at the strength's pace.
+      const mem = xrayRemembered(nowS - this.lastHeldS[r]);
+      this.remembered[r] = Math.max(mem, this.remembered[r] - k);
       // Going out on `lost` is quick; coming in follows the sweep.
       this.strength[r] = target === 0 && this.strength[r] < 0.01 ? 0 : this.strength[r] + (target - this.strength[r]) * k;
       if (this.level[r] === 2 && this.strength[r] < target && this.pulseStartS[r] === -1e9) {
@@ -151,6 +167,43 @@ export function figureAlongRoute(id: number, r: number, lengthTiles: number, now
   const lo = Math.min(0.3, lengthTiles / 2);
   const s = Math.min(lengthTiles - lo, Math.max(lo, home + Math.sin(phase) * 1.1));
   return { s, dir: Math.cos(phase) >= 0 ? 1 : -1, bob: Math.abs(Math.sin(nowS * 6 + h * 10)) * 0.02 };
+}
+
+/** One storey, tiles: a building no clone can be measured for stands this tall a floor. */
+export const XRAY_FLOOR_TILES = 1.5;
+/** Taller than any roof, tiles: a box out of reach at this height needs no measuring. */
+export const XRAY_TALLEST_ROOF = 12;
+
+/**
+ * GH-3098: is the ground point (x, z) hidden from the camera by a box standing `roof` over it? The sight line climbs from the
+ * point toward the camera at one fixed slope and passes over the box once it is higher than the roof, so only the stretch below
+ * that height is tested against the footprint.
+ */
+export function hiddenBehindBox(
+  x: number,
+  z: number,
+  roof: number,
+  box: { minX: number; minZ: number; maxX: number; maxZ: number },
+  toCam: { x: number; y: number; z: number }
+): boolean {
+  if (roof <= 0) return false;
+  const reach = roof / toCam.y;
+  let from = 0;
+  let to = reach;
+  for (const [p, d, lo, hi] of [
+    [x, toCam.x, box.minX, box.maxX],
+    [z, toCam.z, box.minZ, box.maxZ],
+  ] as const) {
+    if (Math.abs(d) < 1e-9) {
+      if (p < lo || p > hi) return false;
+      continue;
+    }
+    const a = (lo - p) / d;
+    const b = (hi - p) / d;
+    from = Math.max(from, Math.min(a, b));
+    to = Math.min(to, Math.max(a, b));
+  }
+  return from <= to;
 }
 
 /** Index of the polyline sample nearest (x, y); samples are xy pairs. */

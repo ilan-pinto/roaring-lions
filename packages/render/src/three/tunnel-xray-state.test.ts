@@ -9,7 +9,10 @@ import {
   XRAY_FADE_FLOOR,
   XRAY_FORGET_S,
   XrayRouteClock,
+  XRAY_REMEMBER_S,
   figureAlongRoute,
+  hiddenBehindBox,
+  xrayRemembered,
   xrayTarget,
 } from './tunnel-xray-state';
 
@@ -99,6 +102,29 @@ describe('XrayRouteClock', () => {
     expect(c.strength[0]).toBe(lapsed);
   });
 
+  it('lapsed: turns into a memory within 2.3 s and stays one; seen again, it comes back at once', () => {
+    expect(XRAY_REMEMBER_S).toBe(2);
+    expect([0, 0.3, 1.3, 2.3, 9].map(xrayRemembered).map((v) => Number(v.toFixed(9)))).toEqual([0, 0, 0.5, 1, 1]);
+    const c = new XrayRouteClock();
+    c.discover(0, 0, 0);
+    c.setRoute(0, 2, true, 0);
+    run(c, 0, 0.25);
+    expect(c.remembered[0]).toBe(0);
+    run(c, 0.3, 2.4);
+    expect(c.remembered[0]).toBe(1);
+    // Its outline is still strong when the turn is done: what fades is the next 14 s.
+    expect(c.strength[0]).toBeGreaterThan(0.85);
+    c.step(2.4, 1);
+    expect(c.remembered[0]).toBe(1);
+    for (let t = 2.45; t <= 2.8; t += 0.05) {
+      c.setRoute(0, 2, true, t);
+      c.step(t, 1);
+      // Eased, never a snap: a fifth of the way back each tick.
+      if (t < 2.46) expect(c.remembered[0]).toBeCloseTo(0.8, 6);
+    }
+    expect(c.remembered[0]).toBe(0);
+  });
+
   it('lost: goes out', () => {
     const c = new XrayRouteClock();
     c.discover(0, 0, 0);
@@ -139,5 +165,29 @@ describe('figureAlongRoute', () => {
       }
     }
     expect(figureAlongRoute(1, 0, 10, 0).s).not.toBe(figureAlongRoute(2, 0, 10, 0).s);
+  });
+});
+
+describe('hiddenBehindBox', () => {
+  // Toward the camera: +x and +z alike, climbing 0.5 for every 0.866 along the ground.
+  const cam = { x: 0.6123724356957945, y: 0.5, z: 0.6123724356957945 };
+  const box = { minX: 5, minZ: 5, maxX: 7, maxZ: 7 };
+
+  it('a point under the box, or behind it from the camera, is hidden', () => {
+    expect(hiddenBehindBox(6, 6, 1, box, cam)).toBe(true);
+    expect(hiddenBehindBox(4.5, 4.5, 1, box, cam)).toBe(true);
+  });
+
+  it('a point in front of it, or beside the sight line, is not', () => {
+    expect(hiddenBehindBox(7.5, 7.5, 9, box, cam)).toBe(false);
+    expect(hiddenBehindBox(3, 6, 1, box, cam)).toBe(false);
+    expect(hiddenBehindBox(0, 7.2, 9, box, cam)).toBe(false);
+  });
+
+  it('a low wall hides only what stands close behind it', () => {
+    // 2 tiles back on each axis the sight line is 2 * 0.5 / 0.61237 = 1.633 up when it reaches the box.
+    expect(hiddenBehindBox(3, 3, 1.6, box, cam)).toBe(false);
+    expect(hiddenBehindBox(3, 3, 1.7, box, cam)).toBe(true);
+    expect(hiddenBehindBox(6, 6, 0, box, cam)).toBe(false);
   });
 });

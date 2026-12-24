@@ -1,5 +1,16 @@
 # Tunnels: the x-ray reveal (GH-471), built
 
+> **GH-3098 (the lead, 24 Dec 2026) changed the look and the lapse; the rest of this page stands.** The pale blue tube is
+> now a dug corridor seen from above ("mock C", `docs/art/sheets/gh3098-tunnel/`): a pale edge all round, a shadowed ceiling
+> side over a dim stone floor, a well at each end (a ring alone where a building hides it), and solid, outlined fighters.
+>
+> - **Lapse:** once nobody holds the route it still goes out with the sim, after ~16 s, but within 2 s it turns into a
+>   remembered one: dashed edges, no fill, no fighters. The floor of the fade is 0.45, up from 0.3. The fighters leaving is
+>   also the versus rule: a route nobody watches never gives a live head count.
+> - **No scan band any more.** The moving light along the bore is gone; the vent's ring still breathes.
+> - **Four draws, as before:** the course and its shafts, the wells, the fighters with their outline, the beam.
+> - Finding a tunnel is untouched, and so are the discovery beat, the minimap and the feed.
+
 Status: **approved by the lead on 2026-10-08 as mocked, with all three defaults, and
 built.** The mock and its decision record are on draft #473, which this PR supersedes.
 

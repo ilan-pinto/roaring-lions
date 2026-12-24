@@ -49,7 +49,7 @@ const DECAL_PALETTE = {
   tread: '#806032',
   tyre: '#8C7659',
 };
-const XRAY_COLORS = { rim: '#6FE0FF', core: '#14150F', hot: '#FFF6D0', figure: '#D93A2B' };
+const XRAY_COLORS = { rim: '#6FE0FF', core: '#14150F', floor: '#A28C6E', hot: '#FFF6D0', figure: '#D93A2B' };
 
 const mat = (o: { material: THREE.Material | THREE.Material[] }): THREE.Material => o.material as THREE.Material;
 const xrayMat = (x: TunnelXray, field: 'tubeMat' | 'collarMat' | 'figureMat' | 'beamMat'): THREE.Material =>

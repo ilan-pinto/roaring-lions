@@ -325,7 +325,7 @@
  *
  * ONE MORE FOR GH-471, the `missiles` rule again:
  * - `tunnel-xray` the x-ray of an identified tunnel (`../tunnel-xray.ts`):
- *                 bore and shafts, surface collars, the figures inside and
+ *                 course and shafts, the wells at its ends, the figures inside and
  *                 the discovery beam. A flag, not a `visible` write alone,
  *                 because `update` rewrites the figures' and the beam's
  *                 visibility every frame. Returns 4, the meshes it governs.

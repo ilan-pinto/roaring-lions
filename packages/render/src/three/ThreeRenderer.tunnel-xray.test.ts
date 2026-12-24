@@ -156,6 +156,38 @@ describe('tunnel x-ray (GH-471)', () => {
     expect(priv.buildTrailInput().routeLevel(route)).toBe(1);
   });
 
+  it('GH-3098: an end with a building between it and the camera draws as a ring; razed, it is a well again; the vent opens when the sim says so', () => {
+    const { sim, route, priv, run } = world({ marker: true, fighters: 0 });
+    // One tile nearer the camera than the mouth (2, 2), on both axes; nothing near the vent (8, 2).
+    const house = sim.addStructure(sim.addStructureType({ id: 'hut', hp_per_tile: 80, height_px: 14, color: 'dust.1' }), [3 * 16 + 3]);
+    run(5);
+    const flags = (): number[] => {
+      const wells = priv.tunnelXray.group.children.find((m) => (m as { geometry?: { getAttribute(n: string): unknown } }).geometry?.getAttribute('aFlag') !== undefined);
+      const f = (wells as unknown as { geometry: { getAttribute(n: string): { array: Float32Array } } }).geometry.getAttribute('aFlag').array;
+      return [f[0], f[1], f[8], f[9]];
+    };
+    // Mouth covered and open; vent uncovered, and a hole exactly when the sim's is.
+    expect(sim.tnVentOpen[route]).toBe(1);
+    expect(flags()).toEqual([1, 1, 0, 1]);
+    sim.tnVentOpen[route] = 0;
+    run(1);
+    expect(flags()).toEqual([1, 1, 0, 0]);
+    sim.structures.alive[house] = 0;
+    run(1);
+    expect(flags().slice(0, 2)).toEqual([0, 1]);
+  });
+
+  it('GH-3098: the camera\'s zoom sets the width of every line', () => {
+    const { renderer, priv, run } = world({ marker: true, fighters: 0 });
+    const px = (): number => (priv.tunnelXray.figures.material as unknown as { uniforms: { uPx: { value: number } } }).uniforms.uPx.value;
+    renderer.camera.zoom = 1;
+    run(1);
+    const one = px();
+    renderer.camera.zoom = 2.5;
+    run(1);
+    expect(one / px()).toBeCloseTo(2.5, 9);
+  });
+
   it('GH-943 P3 (T9): the bore and collars are queued for node adoption when they are built, once per build, and only then', () => {
     const { renderer, priv, run } = world({ marker: true, fighters: 0 });
     const queue = vi.spyOn(renderer, 'queueNodeAdoption');
