@@ -21,7 +21,13 @@ inf_squad alone), each watched red on bytes:
   9. the shipped glove (L* ~22) under another team's name -> red at that team's L* 30: the floor is inf_squad's;
      and the same bytes with `rl_hands.source` rewritten off "meshy" -> red: the entry dies with the baked figure;
  10. the shipped bytes with the hand-adjacent sleeve vertices' UVs rewritten to the glove's own texel (the whole cuff
-     triangle painted glove, round 4's wedges) -> red for glove paint on the sleeve (B3: read inside the faces).
+     triangle painted glove, round 4's wedges) -> red for glove paint on the sleeve (B3: read inside the faces);
+
+The magazine (GH-3112: it is a piece of the rifle since the rest pass gave it back, and is read apart from it):
+
+ 11. a glove of the rifle's own colour -> red against the weapon, and to the same reading when the magazine is painted
+     the shipped glove's colour or white: what the magazine looks like neither fails a glove nor rescues one;
+ 12. a file that says it has magazines and whose magazine faces are gone -> red for the missing magazine.
 """
 import json
 import io
@@ -206,6 +212,61 @@ def sleeve_lab(js, bin_, atlas, reading):
     return v._lab_of_rgb(atlas[py, px].astype(float).mean(0))
 
 
+def weapon_part(js, bin_):
+    """(primitive, positions, faces, dominant joint names) of the merged `weapon` mesh."""
+    nodes = js["nodes"]
+    node = next(n for n in nodes if n.get("name") == "weapon")
+    joints = [nodes[j]["name"] for j in js["skins"][node["skin"]]["joints"]]
+    prim = js["meshes"][node["mesh"]]["primitives"][0]
+    pos = v._glb_accessor(js, bin_, prim["attributes"]["POSITION"]).astype(float)
+    jj = v._glb_accessor(js, bin_, prim["attributes"]["JOINTS_0"]).astype(int)
+    ww = v._glb_accessor(js, bin_, prim["attributes"]["WEIGHTS_0"]).astype(float)
+    names = np.array([joints[k] for k in jj[np.arange(len(jj)), ww.argmax(1)]])
+    return prim, pos, v._glb_accessor(js, bin_, prim["indices"]).reshape(-1, 3).astype(int), names
+
+
+def magazines(js, bin_):
+    """The magazines' vertices, found by where they hang and not by the gate's own rule: of the faces the rest pass put last
+    in each rifle, those more than 9 cm under the highest (the side of the sight is the highest, and 6 cm tall)."""
+    prim, pos, faces, names = weapon_part(js, bin_)
+    count = js["scenes"][0]["extras"]["rl_rest"]["looseBits"]["toRifle"]
+    back = faces[-count:]
+    out = set()
+    for gun in sorted(set(names[back[:, 0]])):
+        mine = np.unique(back[names[back[:, 0]] == gun])
+        top = pos[mine, 1].max()
+        out |= {int(i) for i in mine if pos[i, 1] < top - 0.09}
+    return prim, out
+
+
+def with_magazines_painted(js, bin_, xy, atlas):
+    """The BIN chunk with every magazine vertex's UV on the texel `xy`."""
+    prim, rows = magazines(js, bin_)
+    assert len(rows) > 600, len(rows)
+    acc = js["accessors"][prim["attributes"]["TEXCOORD_0"]]
+    bv = js["bufferViews"][acc["bufferView"]]
+    base, stride = bv.get("byteOffset", 0) + acc.get("byteOffset", 0), bv.get("byteStride") or 8
+    out = bytearray(bin_)
+    for i in rows:
+        struct.pack_into("<ff", out, base + i * stride, (xy[0] + 0.5) / atlas.shape[1], (xy[1] + 0.5) / atlas.shape[0])
+    return bytes(out)
+
+
+def without_magazines(js, bin_):
+    """The BIN chunk with every face the rest pass gave to the rifles shrunk to a point."""
+    prim, _, faces, _ = weapon_part(js, bin_)
+    count = js["scenes"][0]["extras"]["rl_rest"]["looseBits"]["toRifle"]
+    acc = js["accessors"][prim["indices"]]
+    bv = js["bufferViews"][acc["bufferView"]]
+    fmt, size = {5123: ("<H", 2), 5125: ("<I", 4)}[acc["componentType"]]
+    base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    out = bytearray(bin_)
+    for f in range(len(faces) - count, len(faces)):
+        for c in range(3):
+            struct.pack_into(fmt, out, base + (f * 3 + c) * size, int(faces[f, 0]))
+    return bytes(out)
+
+
 def with_source(path, source):
     """Rewrite `rl_hands.source` in the JSON chunk of the GLB at `path`, in place."""
     with open(path, "rb") as fh:
@@ -290,13 +351,49 @@ def main():
             bad.append(f"the cuff triangles painted glove did not go red for the spill: {f[:2]}")
     finally:
         shutil.rmtree(d, ignore_errors=True)
+    # 11. a glove of the rifle's own colour, and the magazine painted to rescue it
+    _, _, _, wnames = weapon_part(js, bin_)
+    prim, mags = magazines(js, bin_)
+    wuv = v._glb_accessor(js, bin_, prim["attributes"]["TEXCOORD_0"]).astype(float)
+    metal = np.array([i for i in range(len(wuv)) if wnames[i] == "f0_weapon" and i not in mags])
+    ah, aw = atlas.shape[:2]
+    gun = nearest_texel(atlas, v._lab_of_rgb(atlas[np.clip((wuv[metal, 1] * ah).astype(int), 0, ah - 1),
+                                                   np.clip((wuv[metal, 0] * aw).astype(int), 0, aw - 1)].astype(float).mean(0)))
+    glove = tuple(js["scenes"][0]["extras"]["rl_hands"]["glove"])
+    read = {}
+    for label, xy in (("as shipped", None), ("the glove's colour", glove), ("white", nearest_texel(atlas, (90.0, 0.0, 0.0)))):
+        d = tempfile.mkdtemp(prefix="glove_")
+        try:
+            painted = bin_ if xy is None else with_magazines_painted(js, bin_, xy, atlas)
+            write_patched(js, painted, gun, d)
+            f, _ = v.check_glove_contrast(d)
+            if not any("against the weapon" in line for line in f):
+                bad.append(f"a glove of the rifle's colour, the magazine {label}: not red against the weapon: {f[:2]}")
+            r = v.glove_contrast_reading(os.path.join(d, "inf_squad.glb"))
+            read[label] = {k: x["de"]["weapon"] for k, x in r.items()}
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    for label, r in read.items():
+        for k, de in r.items():
+            if abs(de - read["as shipped"][k]) > 1e-9:
+                bad.append(f"the magazine painted {label} moved {k}'s reading against the weapon, {read['as shipped'][k]:.2f} to {de:.2f}")
+    # 12. the file says its rifles have magazines, and they have none
+    d = tempfile.mkdtemp(prefix="glove_")
+    try:
+        write_glb(js, without_magazines(js, bin_), d)
+        f, _ = v.check_glove_contrast(d)
+        if sum("magazine back" in line for line in f) != 6:
+            bad.append(f"a Rifle Squad with its magazines gone was not refused at all six hands: {f[:2]}")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
     if bad:
         print("FAIL")
         for b in bad:
             print("  " + b)
         sys.exit(1)
     print("ok: inf_squad passes; the face's skin, the sleeve texel, the orange claw, Breach's black, a pink glove, a black glove "
-          "and glove paint up the sleeve each go red; the dark-brown L* floor and hue band are the named skinned teams' alone and die with "
+          "and glove paint up the sleeve each go red; so do a glove of the rifle's colour, whatever its magazine is painted, and a rifle "
+          "that lost its magazine; the dark-brown L* floor and hue band are the named skinned teams' alone and die with "
           "its Meshy source")
 
 
