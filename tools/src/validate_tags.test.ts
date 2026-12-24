@@ -2,7 +2,7 @@
 // GH-2829, the first mission to tag a device). Every expected message is a literal.
 import { missions } from '@lions/data/content';
 import { describe, expect, it } from 'vitest';
-import { intelTagFailures, markableTags, tagKilledFailures, unitTags } from '../validate_tags.mjs';
+import { groupDownFailures, intelTagFailures, markableTags, tagIdentifiedFailures, tagKilledFailures, unitTags } from '../validate_tags.mjs';
 
 type Over = Record<string, unknown>;
 const leader = { unit: 'militia_cell', count: 1, at: [9, 9], tag: 'observer' };
@@ -73,5 +73,44 @@ describe('the shipped missions', () => {
     const pilot = (missions as Record<string, Over>).beit_sahwan_4_subterranean;
     expect([...markableTags(pilot)]).toEqual(expect.arrayContaining(['bs_hvt_atgm', 'bs_technical_patrol']));
     expect(unitTags(pilot).has('bs_hvt_atgm')).toBe(false);
+  });
+});
+
+// GH-3015: the two triggers added with it, committed as unit tests (they were only hand-checked while the rules lived in the sweep).
+const trigger = (on: Over): Over => ({ id: 'cue', label: 'A radio line', on, do: { kind: 'commit', group: 'g', to: 'm' } });
+const identified = (tag: string, over: Over = {}): string[] => tagIdentifiedFailures({ ...mission('x'), triggers: [trigger({ kind: 'tag_identified', tag })], ...over }, 'm.json');
+const canWound = (u: string): boolean => u === 'militia_cell' || u === 'inf_squad';
+const down = (group: string, over: Over = {}): string[] =>
+  groupDownFailures({ ...mission('x'), enemy: { garrison: [{ ...leader, group: 'grove' }, { unit: 'technical_hmg', count: 1, at: [9, 9], group: 'cars' }] }, triggers: [trigger({ kind: 'group_down', group })], ...over }, 'm.json', canWound);
+
+describe('a tag_identified trigger names a tag an ENEMY carries (GH-3015)', () => {
+  it('passes on an enemy tag', () => {
+    expect(identified('observer')).toEqual([]);
+  });
+  it('refuses a tag nothing carries', () => {
+    expect(identified('nobody')).toEqual(['m.json: tag_identified trigger "cue" watches tag "nobody", which no placement declares']);
+  });
+  it('refuses a tag only the player\'s side carries: only an enemy can be identified', () => {
+    const own = { starting_force: [{ unit: 'inf_squad', count: 1, at: [2, 2], tag: 'mine' }] };
+    expect(identified('mine', own)).toEqual(['m.json: tag_identified trigger "cue" watches tag "mine", which no enemy placement carries -- only an enemy can be identified']);
+  });
+  it('ignores the other kinds of trigger', () => {
+    expect(identified('nobody', { triggers: [trigger({ kind: 'tag_killed', tag: 'nobody' })] })).toEqual([]);
+  });
+});
+
+describe('a group_down trigger names a group a wound-capable unit is placed in (GH-3015)', () => {
+  it('passes on a group of men', () => {
+    expect(down('grove')).toEqual([]);
+  });
+  it('refuses a group nothing declares', () => {
+    expect(down('nowhere')).toEqual(['m.json: group_down trigger "cue" watches group "nowhere", which no placement declares']);
+  });
+  it('refuses a group of vehicles: nobody in it can go down wounded', () => {
+    expect(down('cars')).toEqual(['m.json: group_down trigger "cue" watches group "cars", none of whose unit types can go down wounded (no hull.wounds)']);
+  });
+  it('passes a group with one man among its vehicles', () => {
+    const mixed = { enemy: { garrison: [{ unit: 'technical_hmg', count: 1, at: [9, 9], group: 'mix' }, { unit: 'militia_cell', count: 1, at: [9, 9], group: 'mix' }] } };
+    expect(down('mix', mixed)).toEqual([]);
   });
 });

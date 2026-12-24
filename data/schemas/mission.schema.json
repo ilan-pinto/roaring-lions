@@ -749,7 +749,9 @@
                   "zone_entered",
                   "group_in_zone",
                   "group_fired",
-                  "tag_killed"
+                  "tag_killed",
+                  "tag_identified",
+                  "group_down"
                 ]
               },
               "value": {
@@ -762,11 +764,11 @@
               },
               "group": {
                 "type": "string",
-                "description": "group_in_zone: the placement group (garrison, wave or spawn) watched. True once one living member stands in `zone`; a group not yet spawned waits (GH-912). group_fired: the group whose first shot fires the trigger, once: the step of the first `fire` event whose shooter is a member, at any target (GH-1438 E7). Being shot at is not firing. A Remetz laser's `beam` and an air `strike` are not `fire` events and do not count, and a carrier's embarked `passengers` are not members of the carrier's group (a passenger placement that names its own `group` is a member of that group)."
+                "description": "group_down (GH-3015): the placement group (garrison, wave, spawn or reinforce, of any side) watched; fires once, the first time a member of it goes down wounded (a `woundedDown` sim event: a man falls from a squad of the group, a member goes down in place, or a squad's last man falls). A man killed outright does not count, and a carrier's passengers are not members of its group unless they name it. A group not yet spawned waits. group_in_zone: the placement group (garrison, wave or spawn) watched. True once one living member stands in `zone`; a group not yet spawned waits (GH-912). group_fired: the group whose first shot fires the trigger, once: the step of the first `fire` event whose shooter is a member, at any target (GH-1438 E7). Being shot at is not firing. A Remetz laser's `beam` and an air `strike` are not `fire` events and do not count, and a carrier's embarked `passengers` are not members of the carrier's group (a passenger placement that names its own `group` is a member of that group)."
               },
               "tag": {
                 "type": "string",
-                "description": "tag_killed: the placement tag (garrison, wave, spawn or reinforce) watched. True once the tag holds at least one unit and every one of them is DEAD: `alive` 0 and not `removed` (a unit taken off the board by an abduction or a `remove` trigger is not killed, so a tag holding one never fires). A tag whose units have not spawned yet (a wave's) waits; it never fires on an empty tag. It reads the tag as it stands when evaluated, so validate:data refuses a tag carried both at the start and by a later wave, spawn or reinforce, and one carried on more than one side. A unit that goes down in place (an `in_place` wound type, today only civilians) is not dead and holds the trigger open (GH-298, the enemy-leader trigger; officers build plan GH-2796 S2)."
+                "description": "tag_identified (GH-3015): the placement tag (garrison, wave, spawn or reinforce) watched; fires once, the first time the player's side identifies any ENEMY unit carrying it. A unit that starts the mission already identified (a ledger pre-mark) never fires it, and a unit that goes down wounded is not an identification. A tag no unit carries yet waits. tag_killed: the placement tag (garrison, wave, spawn or reinforce) watched. True once the tag holds at least one unit and every one of them is DEAD: `alive` 0 and not `removed` (a unit taken off the board by an abduction or a `remove` trigger is not killed, so a tag holding one never fires). A tag whose units have not spawned yet (a wave's) waits; it never fires on an empty tag. It reads the tag as it stands when evaluated, so validate:data refuses a tag carried both at the start and by a later wave, spawn or reinforce, and one carried on more than one side. A unit that goes down in place (an `in_place` wound type, today only civilians) is not dead and holds the trigger open (GH-298, the enemy-leader trigger; officers build plan GH-2796 S2)."
               }
             },
             "if": {
@@ -836,10 +838,58 @@
                   }
                 },
                 "else": {
-                  "not": {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "tag_identified"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  "then": {
                     "required": [
                       "tag"
-                    ]
+                    ],
+                    "not": {
+                      "anyOf": [
+                        { "required": ["group"] },
+                        { "required": ["zone"] },
+                        { "required": ["value"] }
+                      ]
+                    }
+                  },
+                  "else": {
+                    "if": {
+                      "properties": {
+                        "kind": {
+                          "const": "group_down"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "group"
+                      ],
+                      "not": {
+                        "anyOf": [
+                          { "required": ["tag"] },
+                          { "required": ["zone"] },
+                          { "required": ["value"] }
+                        ]
+                      }
+                    },
+                    "else": {
+                      "not": {
+                        "required": [
+                          "tag"
+                        ]
+                      }
+                    }
                   }
                 }
               }
