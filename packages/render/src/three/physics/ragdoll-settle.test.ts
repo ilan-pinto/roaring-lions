@@ -28,10 +28,10 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
 /** Millimetres under the ground, and degrees. Worst read over 48 deaths a team: body -340, weapon -284, trunk 54. */
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
-/** A man whose trunk stands more than this off the ground is sitting up. Worst read, the Charge Squad, 4 men of 36 (its worst 79
- *  degrees); every team together 7 of 998 at the 0.5 m/s push (GH-3153). */
+/** A man whose trunk stands more than this off the ground is sitting up. Worst read, the Charge Squad, 6 men of 44 with GH-3169's hips (its worst 79
+ *  degrees), and over 864 of its deaths 31, 34 before them; every team together 7 of 998 at the 0.5 m/s push (GH-3153). */
 const SITTING_DEG = 45;
-const SITTING_OF_A_TEAM = 1 / 8;
+const SITTING_OF_A_TEAM = 1 / 7;
 const SITTING_OF_ALL = 0.02;
 /** And bolt upright, hardly anyone: 2 men of 998, both the Charge Squad's. */
 const UPRIGHT_DEG = 75;
@@ -57,10 +57,10 @@ const WEAPON_TOP_MM = 850;
 /**
  * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
  * (medians 525 and 384 over 192 men, the Engineer's in two bands). Named, and held to their own reading: when one lies down, its line
- * below fails and its name comes out. Two officer teams came out with GH-3150: it was the locked arm that held the weapon up
+ * below fails and its name comes out. The Recoilless Team's did with GH-3169: its gunner's legs no longer prop him over his tube (384, now 372 at the upper quartile). Two officer teams came out with GH-3150: it was the locked arm that held the weapon up
  * (medians 617 and 659, now 209 and 252).
  */
-const WEAPON_ON_FOREARM = new Set(['officer_engineer', 'recoilless_team']);
+const WEAPON_ON_FOREARM = new Set(['officer_engineer']);
 
 interface PushJson {
   readonly horizontal_m_s: number;

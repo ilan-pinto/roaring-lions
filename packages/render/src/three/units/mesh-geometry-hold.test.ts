@@ -72,9 +72,9 @@ const steady = <T>(v: T): T =>
   JSON.parse(JSON.stringify(v, (_k, x: unknown) => (typeof x === 'number' ? Math.round(x * GRID) / GRID : x))) as T;
 
 /** The figures less their speeds and their joints' stops: a fit is the shapes and where they are. GH-3132 moved every start speed and GH-3154 and
- *  GH-3171 gave a knee and an elbow stops of their own (`ragdoll-joint-stops.test.ts`), and none moved a shape. GH-3171 also turned an elbow's
+ *  GH-3171 gave a knee and an elbow stops of their own, and GH-3169 a hip (`ragdoll-joint-stops.test.ts`), and none moved a shape. GH-3171 also turned an elbow's
  *  AXIS, which is in here: the two digests of the teams with elbows were taken again, and with every axis blanked all eight teams read as before. */
-const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null, bend: undefined })));
+const shapes = (figures: readonly RagdollFigureSpec[]): unknown => figures.map((f) => f.bodies.map((b) => ({ ...b, linvel: null, angvel: null, bend: undefined, ball: undefined })));
 
 /** The pose the literals below were taken in (GH-2960's start: 0.2 s into the fall, else the clip he stands in), whatever a death starts in today. */
 function inTheOldPose(e: MeshUnitEntity, t: MeshUnitTemplate): HeldPose {

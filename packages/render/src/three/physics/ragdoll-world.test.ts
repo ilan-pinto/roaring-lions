@@ -83,8 +83,8 @@ function runTo(simEndMs: number, cadenceMs: readonly number[], t0Ms = 200): stri
 }
 
 /** The committed bits of the steady-cadence run. `pnpm test` runs this on macOS for developers and on Linux in CI, so
- *  a platform where the deterministic build differs fails here, by name. Taken again for GH-3171's solver rounds from `REST_STEP` on (d9157067 before). */
-const PINNED_DIGEST = 'e706900b';
+ *  a platform where the deterministic build differs fails here, by name. Taken again for GH-3169's damping of a turn (e706900b before). */
+const PINNED_DIGEST = '642978ca';
 
 describe('the step count is the sim clock in integers', () => {
   it('three steps a tick, exactly on the tick (no float landing a hair short)', () => {

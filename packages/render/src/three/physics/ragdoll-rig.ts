@@ -38,7 +38,7 @@ import { isLocomotionClip } from '../units/mesh-anim';
 import { instantiateMeshUnit, type MeshUnitEntity, type MeshUnitTemplate } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { tileHash } from '../../tile-hash';
-import { POSE_STRIDE, type RagdollBodySpec, type RagdollCapsule, type RagdollFigureSpec, type V3 } from './ragdoll-world';
+import { POSE_STRIDE, type BallJoint, type RagdollBodySpec, type RagdollCapsule, type RagdollFigureSpec, type V3 } from './ragdoll-world';
 
 /** GH-3132: how long after the death the physics takes over: at once. At 200 ms a man was drawn standing until then, and stood up
  *  again to be handed over. */
@@ -82,6 +82,12 @@ const MAX_LIMB_RADIUS_M = 0.08;
 const KNEE_FOLDS_RAD = (138 * Math.PI) / 180;
 /** An elbow: straight, and as far as it folds (a real one, about 145 degrees; GH-3171). */
 const ELBOW_FOLDS_RAD = (145 * Math.PI) / 180;
+/**
+ * A hip: 9.5 degrees back from a leg hanging straight down, and 120 forward. The means of 105 men of 30 to 40 (Roaas and Andersson 1982; GH-3169).
+ * Out, in and about itself it keeps every ball joint's 57 degrees: the real 38, 30 and 33 made no fewer thighs lie behind a man, and left more shaking.
+ */
+const HIP_BACK_RAD = (9.5 * Math.PI) / 180;
+const HIP_FORWARD_RAD = (120 * Math.PI) / 180;
 /** An arm bent less than this shows no plane it bends in. */
 const ELBOW_STRAIGHT_RAD = (15 * Math.PI) / 180;
 /** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.5 m, down a 25% slope. A body past the edge falls for ever. */
@@ -631,6 +637,29 @@ function massCentre(b: RagdollBodySpec): THREE.Vector3 {
 /** A hinge two bodies from the pelvis: an arm's is three (or more) from it, by the chest. */
 const isKnee = (links: readonly RagdollLink[], link: RagdollLink): boolean => link.hinge && links[link.parent].parent === 0;
 
+/** Where a thigh ends, its knee or the foot of a leg drawn as one body; undefined for any other body. */
+const thighEnd = (links: readonly RagdollLink[], link: RagdollLink): THREE.Bone | undefined =>
+  link.hinge || link.parent !== 0 ? undefined : (links.find((l) => l.hinge && links[l.parent] === link)?.bone ?? (link.endsChain ? link.shapeBones[1] : undefined));
+
+/**
+ * GH-3169: a hip bends forward and back about the man's right hand, `right`, and far more forward. It is measured from a leg hanging straight down, for every
+ * pose a man dies in holds his pelvis upright. 57 degrees either way about the world's axes let a thigh lie 100 behind him.
+ */
+export function hipJoint(thigh: THREE.Bone, end: THREE.Bone, right: THREE.Vector3): BallJoint {
+  const up = new THREE.Vector3(0, 1, 0).projectOnPlane(right).normalize();
+  const back = right.clone().cross(up);
+  const axes = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, back));
+  const leg = worldOf(end).p.sub(worldOf(thigh).p);
+  const middle = (HIP_FORWARD_RAD - HIP_BACK_RAD) / 2;
+  const turned = Math.atan2(-leg.dot(back), -leg.dot(up)) - middle;
+  // Whatever he was drawn at he may keep.
+  return {
+    axes: [axes.x, axes.y, axes.z, axes.w],
+    turned,
+    bend: [Math.min(turned, -HIP_BACK_RAD - middle), Math.max(turned, HIP_FORWARD_RAD - middle)],
+  };
+}
+
 /** Shoulder to elbow and elbow to hand, or hip to knee and knee to foot. */
 function limbParts(upper: THREE.Bone, lower: Pick<RagdollLink, 'bone' | 'shapeBones'>): [THREE.Vector3, THREE.Vector3] {
   const [root, joint, end] = [upper, lower.bone, lower.shapeBones[1]].map((b) => worldOf(b).p);
@@ -785,6 +814,7 @@ export function buildFigures(
           bend = foldRoom(links[link.parent].bone, link, lat, right.clone().negate(), KNEE_FOLDS_RAD);
         }
       }
+      const foot = thighEnd(links, link);
       bones.push(link.bone);
       rot0.push(w1.q.clone());
       scale0.push(w1.s.clone());
@@ -795,6 +825,7 @@ export function buildFigures(
         ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }),
         hinge,
         ...(bend !== null && { bend }),
+        ...(foot !== undefined && { ball: hipJoint(link.bone, foot, right) }),
         ...start,
       };
     });

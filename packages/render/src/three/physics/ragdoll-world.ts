@@ -42,7 +42,7 @@ export const TONE_STEPS = 36;
 const TONE_GONE_DAMPING = 1e-6;
 /**
  * GH-3150: a fallen man comes to rest. A capsule has no flat side: his rifle, or an arm, rolled on level ground until the limit
- * stopped it. So every body is damped, rising over a second to 10 a second (a tuning number: no measurement of a real body says it).
+ * stopped it. So every body is damped, rising over a second to 10 a second and its turning to 60 (tuning numbers: no measurement of a real body says them).
  * It begins at the first step from 1.5 s after the death at which nothing in the incident moves faster than `REST_SPEED_M_S`: 19 men
  * in 20 are down by then on flat ground, but one a howitzer threw down a steep slope is still in the air, and braked he floats. By
  * 2 s it begins whatever he does: later, on a long 51% slope, he slid off the ground he was given and the guard ended him (of 300
@@ -53,6 +53,8 @@ const REST_LATEST_STEP = 120;
 const REST_SPEED_M_S = 3;
 const REST_RAMP_STEPS = 60;
 const REST_DAMPING = 10;
+/** And his turning, six times as much, 1/s: a lying man trembles by turning, a leg against its hip's stop (GH-3169). His fall is not slowed by it. */
+const REST_TURN_DAMPING = 60;
 /**
  * The solver's rounds a step from `REST_STEP` on; until then Rapier's own 4. A lying man's limbs rest against their stops, and at 4 rounds his weight and
  * the stop push each other about: more of the deaths of a man with elbows were still moving at the limit once those had stops (GH-3171).
@@ -115,6 +117,18 @@ export interface RagdollCapsule {
   readonly radius: number;
 }
 
+/**
+ * A ball joint that turns further one way than the other about its first axis (GH-3169), with its angles counted from the middle of that range: Rapier measures an axis by a part of the turn's quaternion, which mixes the three once one of them is large.
+ */
+export interface BallJoint {
+  /** The joint's axes, a turn of the world's. */
+  readonly axes: Q4;
+  /** Where it stands about the first axis at the handoff, radians from the middle; about the other two it stands at 0, with `BALL_LIMIT_RAD` either way. */
+  readonly turned: number;
+  /** The least and the most about the first axis, radians. */
+  readonly bend: readonly [number, number];
+}
+
 export interface RagdollBodySpec {
   /** The parent body's index in the same figure, or -1. */
   readonly parent: number;
@@ -127,6 +141,8 @@ export interface RagdollBodySpec {
   readonly hinge: V3 | null;
   /** How far a hinge may turn about its axis from the handoff pose, radians, least first (absent: `HINGE_LIMIT_RAD` either way). */
   readonly bend?: readonly [number, number];
+  /** A ball joint's own axes, and its stops about the first (absent: the world's axes, `BALL_LIMIT_RAD` either way from the handoff pose). */
+  readonly ball?: BallJoint;
   /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
   readonly slung?: boolean;
   readonly linvel: V3;
@@ -173,6 +189,8 @@ const capsulesOf = (b: RagdollBodySpec): readonly RagdollCapsule[] => (b.extra ?
 interface Tone {
   readonly joint: ImpulseJoint;
   readonly hinge: boolean;
+  /** Where the handoff pose is about each axis: what the tone holds. */
+  readonly held: readonly [number, number, number];
 }
 
 export class RagdollIncident {
@@ -283,8 +301,18 @@ export class RagdollIncident {
         const joint = world.createImpulseJoint(data, own[b.parent], own[i], true);
         joint.setContactsEnabled(false);
         if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(...(b.bend ?? ([-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD] as const)));
-        else for (const axis of this.ballAxes()) rawJoint(joint).rawSet.jointSetLimits(rawJoint(joint).handle, axis, -BALL_LIMIT_RAD, BALL_LIMIT_RAD);
-        this.tones.push({ joint, hinge: b.hinge !== null });
+        else {
+          if (b.ball) {
+            const [x, y, z, w] = b.ball.axes;
+            const [s, c] = [Math.sin(b.ball.turned / 2), Math.cos(b.ball.turned / 2)];
+            joint.setFrameX1({ x, y, z, w });
+            // The same axes turned about the first.
+            joint.setFrameX2({ x: x * c + w * s, y: y * c + z * s, z: z * c - y * s, w: w * c - x * s });
+          }
+          const { rawSet, handle } = rawJoint(joint);
+          this.ballAxes().forEach((axis, i) => rawSet.jointSetLimits(handle, axis, ...((i === 0 && b.ball?.bend) || ([-BALL_LIMIT_RAD, BALL_LIMIT_RAD] as const))));
+        }
+        this.tones.push({ joint, hinge: b.hinge !== null, held: [b.ball?.turned ?? 0, 0, 0] });
       });
     });
     this.bodyCount = this.bodies.length;
@@ -465,10 +493,10 @@ export class RagdollIncident {
     if (this.restFrom < 0) return;
     const into = this.steps - this.restFrom;
     if (into === 0 || into > REST_RAMP_STEPS) return;
-    const d = (REST_DAMPING * into) / REST_RAMP_STEPS;
+    const part = into / REST_RAMP_STEPS;
     for (const b of this.bodies) {
-      b.setLinearDamping(d);
-      b.setAngularDamping(d);
+      b.setLinearDamping(REST_DAMPING * part);
+      b.setAngularDamping(REST_TURN_DAMPING * part);
     }
   }
 
@@ -494,10 +522,10 @@ export class RagdollIncident {
         // Rapier 0.21's JS `SphericalImpulseJoint` declares per-axis motors but its runtime class has none: the
         // joint set's own entry points are what the typed methods call.
         const { rawSet, handle } = rawJoint(t.joint);
-        for (const axis of this.ballAxes()) {
+        this.ballAxes().forEach((axis, i) => {
           rawSet.jointConfigureMotorModel(handle, axis, R.MotorModel.AccelerationBased);
-          rawSet.jointConfigureMotorPosition(handle, axis, 0, k, d);
-        }
+          rawSet.jointConfigureMotorPosition(handle, axis, t.held[i], k, d);
+        });
       }
     }
   }
