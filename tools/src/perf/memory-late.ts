@@ -4,7 +4,9 @@
 // gets heavier than that: each vehicle and infantry type uploads its pictures when it is first drawn, each building type its full art when it
 // is first hit or looked at from close by, and its ruin's own pictures when the first one falls. This script makes all of it
 // happen, one of each, in the page: every unit type the mission loaded stands in view, then for every building type on the
-// map the camera goes to one of them, close, and it falls. What the card holds after that is the most the mission can ask for.
+// map the camera goes to one of them, close, and it falls. A fire-support helicopter and a strike jet fly over too. What the card holds
+// after that is the most the mission can ask for with what IT loads. A player whose brigade has bought more unit types can order
+// those on top, and this script does not count them: 13 more vehicles on `beit_sahwan_3_clearance` were 580 MiB more.
 //
 // It uses the sim's own dev hooks (`spawn`, `debugDestroyStructure`), so the mission is spent afterwards: read it last.
 
@@ -18,6 +20,10 @@ export interface LateReport {
   fell: string[];
   /** Ruins drawn, by type. */
   ruins: string[];
+  /** The aircraft of a fire-support call that flew: `barrage` is the helicopter, `strike` the jet. */
+  aircraft: string[];
+  /** Loaded models with a picture that is still not on the card, as `type: slot`: what this script never put in view. */
+  unseen: string[];
   /** Pictures of a type above that never reached the graphics card, as `type: slot`. */
   missing: string[];
   /** Did every ruin's file load and decode? */
@@ -59,6 +65,17 @@ export const LATE_SCRIPT = `(async () => {
   for (let i = 0; i < 6; i++) { L.step(1, { paint: false }); await draw(1); }
   for (const id of vehicles) await onCard(id, r.vehicleMeshTemplates.get(id));
   for (const id of infantry) for (const t of r.meshUnitTemplates.get(id)) await onCard(id, t);
+  // Any mission with Intel can call them, and the first call is what puts them on the card.
+  const aircraft = [], air = r.supportAircraft;
+  for (const kind of ['barrage', 'strike']) {
+    const mats = () => kind === 'strike' ? air.jetOwned.materials : air.heliTemplate ? air.heliTemplate.materials : [];
+    r.camera.x = cx; r.camera.y = cy;
+    air.call(kind, sim.tickCount, cx, cy, cx - 6, cy);
+    for (let i = 0; i < 600 && !air.isWarm; i++) await raf();
+    for (let i = 0; i < 200 && owed({ materials: mats() }).length > 0; i++) { L.step(1, { paint: false }); await draw(1); }
+    if (mats().length === 0 || !air.isWarm) missing.push(kind + ': not loaded');
+    else { aircraft.push(kind); for (const slot of owed({ materials: mats() })) missing.push(kind + ': ' + slot); }
+  }
   const wrecksReady = await L.wrecksReady();
   const st = sim.structures, one = new Map();
   for (let s = 0; s < sim.structureCount; s++) { const id = sim.structureTypes[st.typeIdx[s]].id; if (st.alive[s] === 1 && !one.has(id)) one.set(id, s); }
@@ -80,7 +97,11 @@ export const LATE_SCRIPT = `(async () => {
   }
   r.camera.zoom = zoom; r.camera.x = cx; r.camera.y = cy;
   await draw(1);
-  return { vehicles, infantry, fell, ruins, missing, wrecksReady };
+  const unseen = [];
+  const stores = { vehicle: r.vehicleMeshTemplates, building: r.buildingMeshIdleTemplates, far: r.buildingMeshLod1Templates, ruin: r.buildingMeshWreckTemplates, site: r.buildingMeshConstructionTemplates };
+  for (const [what, map] of Object.entries(stores)) for (const [id, t] of map) for (const slot of owed(t)) unseen.push(id + ' ' + what + ': ' + slot);
+  for (const [id, ts] of r.meshUnitTemplates) for (const t of ts) for (const slot of owed(t)) unseen.push(id + ' infantry: ' + slot);
+  return { vehicles, infantry, fell, ruins, aircraft, unseen, missing, wrecksReady };
 })()`;
 
 /** Why a report is not the late mission, or null. A script that placed nothing would read exactly like a mission that needs nothing. */
@@ -90,5 +111,7 @@ export function lateProblem(r: LateReport): string | null {
   if (r.ruins.length === 0) return 'no ruin was drawn';
   if (!r.wrecksReady) return 'a ruin failed to load';
   if (r.missing.length > 0) return `${r.missing.length} picture(s) of a type in view never reached the graphics card: ${r.missing.slice(0, 5).join(', ')}`;
+  if (r.aircraft.length < 2) return `only ${r.aircraft.length} of the two fire-support aircraft flew`;
+  if (r.unseen.length > 0) return `${r.unseen.length} picture(s) of a loaded model never came into view: ${r.unseen.slice(0, 5).join(', ')}`;
   return null;
 }
