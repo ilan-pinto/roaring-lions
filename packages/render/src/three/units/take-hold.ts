@@ -1,8 +1,8 @@
 /**
  * GH-3158: two medics take hold of a fallen man and start to drag him, with no slide. The sim takes him aboard from up to
- * 0.35 tile (about 1 m) away, puts him on the medics' own position and walks off with him in the same tick. Drawn like that
- * he jumps the last metre. Instead the medics are drawn at HIS place: they kneel at his shoulders while he lies where he
- * fell (`reach`), then drag him from there (`pull`), a little faster than the sim walks, until they are where it has them.
+ * 0.35 tile (about 1 m) away, puts him on the medics' own position, stands still 0.4 s and drags him off. Drawn like that he
+ * jumps the last metre. Instead the medics are drawn at HIS place: they kneel at his shoulders while he lies where he fell
+ * (`reach`), rise as the sim sets off, and drag him from there (`pull`) a little faster than it walks, until that metre is made up.
  *
  * It runs to its end whatever the medic does next: one who already stands where he means to go drags for a single tick.
  * Presentation only, on the sim clock; the sim is read and never written.

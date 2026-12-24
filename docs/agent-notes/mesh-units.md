@@ -1374,13 +1374,14 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 - **`drag` is authored at the unit's dragging speed**, like `carry` at the carrying speed: neither is a locomotion clip, so the
   renderer does not rate-match them, and a change to `speed_tiles_s` or `drag_speed_mult` needs a re-run (`mesh_rescue.test.ts`).
 - **The take-hold (`units/take-hold.ts`): the medics are drawn at HIS place, he is not brought to theirs.** The sim takes him
-  aboard from up to 0.35 tile, puts him on the team's position and walks off in the same tick. Drawn like that he jumps a metre.
-  So each medic goes to his own shoulder on the walk up (the sim walks nearer than 2 tiles to nobody else), they kneel there
-  0.4 s while he lies still, and the team is then drawn dragging from where he lay, at up to 1.5 times the drag's pace (the clip
-  plays as fast as the ground goes), until it is where the sim has it: 2 to 4 s, up to 2.2 m behind at worst (his head
-  towards the enemy, so they swing him right round first). The state is keyed on his going ABOARD, never on `MED_DRAGGING`: a
-  short drag is over before they rise. Taken from more than half a tile off (fallen inside a building, or the sim's 5 s cap) he
-  is in their hands at once. A man who falls and is taken in one tick starts from his squad's place (`woundParent`).
+  aboard from up to 0.35 tile, puts him on the team's position, stands still 0.4 s (`DRAG_KNEEL_TICKS`) and drags. Drawn like that
+  he jumps a metre. So each medic goes to his own shoulder on the walk up (the sim walks nearer than 2 tiles to nobody else),
+  they kneel there while he lies still, rise in the frame the sim sets off, and drag from where he lay at 1.5 times the pace (the
+  clip plays as fast as the ground goes) until that metre is made up: at worst 1.2 m off, under 0.5 m after 1.8 s, together after
+  2.4 s. The state is keyed on his going ABOARD, never on `MED_DRAGGING`: a short drag is over before they rise. Taken from more
+  than half a tile off (fallen inside a building, or the sim's 5 s cap) he is in their hands at once; so he is when an order ends
+  the kneel. A man who falls and is taken in one tick starts from his squad's place (`woundParent`).
+- **A team that drags comes round a corner at 2.6 rad/s**, not at a man's 400 degrees a second: that swung the outer medic at 6 m/s.
 - **He turns from his front to his back in one frame, when they rise.** `stepTakeHold`'s change from `reach` to `pull` is where a
   roll goes, once the figure for it is approved.
 - **The dragged casualty is not under `med_a`'s figure group** (`FigureRig.apart`): the group carries the medic from his knees

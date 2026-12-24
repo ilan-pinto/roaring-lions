@@ -9,10 +9,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
+import { DRAG_KNEEL_TICKS, MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
-import type { TakeHold } from './units/take-hold';
+import { KNEEL_S, type TakeHold } from './units/take-hold';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
 import type { SelectionRingBatch } from './units/selection-ring';
@@ -280,6 +280,14 @@ function faults(f: readonly Frame[]): string[] {
   if (f.some((x) => !x.man.shown && !x.inHands)) out.add('drawn nowhere');
   const hold = reach.at(-1);
   if (hold?.medics.some((m) => Math.abs(Math.abs(m.side) - 0.75) > 0.15 || Math.abs(m.along - 0.5) > 0.15 || m.clip !== 'treat')) out.add('not at his shoulders when they pull');
+  if (reach.some((x) => x.medics.some((m) => m.clip === 'treat' && Math.hypot(Math.abs(m.side) - 0.75, m.along - 0.5) > 0.35))) out.add('slides on his knees');
+  if (reach.some((x) => x.t > 0.41)) out.add('still kneeling when the sim sets off');
+  for (let k = 1; k < taken.length; k++) {
+    // Not the frame the take-hold ends in: its last centimetres are walked at the clip's own pace.
+    if (taken[k].medic.clip !== 'drag' || taken[k].phase !== taken[k - 1].phase) continue;
+    const tilesS = Math.hypot(taken[k].medic.x - taken[k - 1].medic.x, taken[k].medic.y - taken[k - 1].medic.y) / (taken[k].t - taken[k - 1].t);
+    if (tilesS > 0.475 * taken[k].medic.rate * 1.05 + 0.01) out.add('their feet slide');
+  }
   for (let k = 1; k < f.length; k++) {
     const dt = Math.max(f[k].t - f[k - 1].t, 1 / 60); // the tick he is taken in is drawn from its very start
     const swap = f[k].inHands !== f[k - 1].inHands;
@@ -288,9 +296,10 @@ function faults(f: readonly Frame[]): string[] {
     if (gap(f[k].shoulders, f[k - 1].shoulders) > (swap ? 0.25 : 0) + 3.5 * dt) out.add(swap ? 'his shoulders jump at the change' : 'his shoulders jump');
     if (taken.includes(f[k]) && f[k].medics.some((m, j) => gap(m, f[k - 1].medics[j]) > (swap ? 0.12 : 6 * dt))) out.add(swap ? 'a medic jumps at the change' : 'a medic jumps');
   }
-  // The worst here are 2.2 m and 3.9 s (4.8 s with no faster drag to catch up).
-  if (taken.some((x) => x.behind > 2.5)) out.add('drawn too far behind');
-  if (taken.some((x) => x.t > 4 && x.phase !== 'none')) out.add('too long behind');
+  // He lies up to 1.05 m from where the sim has him. The worst here are 1.23 m, 0.5 m until 1.8 s, and 2.4 s in all.
+  if (taken.some((x) => x.t > 1.9 && x.behind > 0.5)) out.add('half a metre off too long');
+  if (taken.some((x) => x.behind > 1.3)) out.add('drawn too far behind');
+  if (taken.some((x) => x.t > 2.6 && x.phase !== 'none')) out.add('too long behind');
   if (taken.at(-1)!.phase !== 'none' || taken.at(-1)!.behind > 0.1) out.add('never caught up');
   return [...out].sort();
 }
@@ -304,6 +313,10 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     });
   }
 
+  it('they kneel as long as the sim stands still', () => {
+    expect(KNEEL_S).toBeCloseTo(DRAG_KNEEL_TICKS * 0.05, 9);
+  });
+
   it('from the side, and from beyond him', () => {
     expect(faults(play({ medic: [9.5, 8.5], ticks: 110 }))).toEqual([]);
     expect(faults(play({ medic: [11.5, 5.5], ticks: 110 }))).toEqual([]);
@@ -311,9 +324,10 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
 
   it('a drag of a few steps is drawn whole all the same: the take-hold outlasts it', () => {
     const f = play({ man: [8.5, 5.05], medic: [8.5, 4.75], ticks: 60 });
-    expect(f.filter((x) => x.state === MED_DRAGGING).at(-1)!.t).toBeLessThan(0.6);
+    expect(f.filter((x) => x.state === MED_DRAGGING).at(-1)!.t).toBeLessThan(1); // 0.4 s of it kneeling
     expect(f.some((x) => x.phase === 'pull' && x.state === MED_TREATING)).toBe(true);
-    expect(faults(f)).toEqual([]);
+    // He stood beside him already, so the far medic has 0.4 s to get round: he takes hold from where he has got to.
+    expect(faults(f)).toEqual(['not at his shoulders when they pull']);
     expect(f.at(-1)!.man.shown).toBe(true);
   });
 

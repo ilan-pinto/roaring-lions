@@ -133,6 +133,7 @@ import { resolveClip, cadenceScale, type UnitAnimInput } from '../clip';
 import {
   approachAngle,
   BODY_TURN_RAD_S,
+  FIGURE_ACCEL_M_S2,
   cadenceMultiplier,
   clipPhase,
   KNEEL_SPREAD,
@@ -161,7 +162,7 @@ import {
 } from './units/squad-motion';
 import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
-import { DRAG_PLACES, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
+import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { sideOf, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
@@ -11160,7 +11161,9 @@ export class ThreeRenderer implements Renderer {
       const ex = (place === null ? 0 : place.x - tx) - f.tendX;
       const ez = (place === null ? 0 : place.z - tz) - f.tendZ;
       const toGo = Math.hypot(ex, ez);
-      const share = toGo > 0 ? Math.min(1, ((c.take ? TAKE_STEP_M_S : TEND_STEP_M_S) * c.dt) / toGo) : 1;
+      // One who runs to take hold brakes in time to stop at his place.
+      const pace = c.take ? Math.min(TAKE_STEP_M_S, Math.max(TEND_STEP_M_S, Math.sqrt(2 * FIGURE_ACCEL_M_S2 * toGo))) : TEND_STEP_M_S;
+      const share = toGo > 0 ? Math.min(1, (pace * c.dt) / toGo) : 1;
       tx += f.tendX += ex * share;
       tz += f.tendZ += ez * share;
       [f.goX, f.goZ] = [tx, tz];
@@ -11213,7 +11216,7 @@ export class ThreeRenderer implements Renderer {
       let base: ClipName = c.desiredClip;
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
       else if (base === 'move' || base === 'moveFire') base = stepping ? base : c.anim.firing ? 'fire' : 'idle';
-      else if (f.tendYaw !== null && stepping) base = 'move'; // on his feet until he is at the man's side
+      else if ((f.tendYaw !== null || f.taking) && stepping) base = 'move'; // on his feet until he is at the man's side
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       applyMeshClip(f.player, k.clip, k.scrub === null ? undefined : { once: true });
@@ -11650,8 +11653,9 @@ export class ThreeRenderer implements Renderer {
           const vz = this.curY[i] - this.prevY[i];
           const moving = anim.speed > 0 && Math.hypot(vx, vz) > 1e-4;
           const want = moving ? -Math.atan2(vz, vx) : aimYaw;
-          this.meshBodyYaw[i] =
-            this.meshBodyYawSet[i] === 1 ? approachAngle(this.meshBodyYaw[i], want, BODY_TURN_RAD_S * dt) : want;
+          // Two men with a third between them come round slower than a man alone (GH-3158).
+          const turn = desiredClip === RESCUE_CLIPS.medicDrag ? PIVOT_RAD_S : BODY_TURN_RAD_S;
+          this.meshBodyYaw[i] = this.meshBodyYawSet[i] === 1 ? approachAngle(this.meshBodyYaw[i], want, turn * dt) : want;
           this.meshBodyYawSet[i] = 1;
           entity.root.rotation.y = this.meshBodyYaw[i];
         }
