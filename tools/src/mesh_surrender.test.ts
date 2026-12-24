@@ -214,8 +214,9 @@ describe('surrender: the weapon is laid, not thrown', () => {
   const points = (t: number, man: string): V3[] => posed(rig, poseAt('surrenderIn', t), weapon(man)).flat();
   const rest = (man: string): V3[] => points(1.6, man);
 
-  // The weapon's speed is its centre's: a rifle turned as it goes down moves its muzzle faster.
-  it('its centre never faster than 1.0 m/s', () => {
+  // Two speeds: the weapon's CENTRE (thrown, or laid) and its FASTEST POINT (a rifle swung round as
+  // it goes down moves its muzzle faster than its middle, and a swung muzzle reads as flung too).
+  it('its centre never faster than 1.0 m/s, and its fastest point never faster than 2.0 m/s', () => {
     let worst = 0;
     let tip = 0;
     const dt = 1 / 120;
@@ -231,7 +232,8 @@ describe('surrender: the weapon is laid, not thrown', () => {
     }
     console.log(`surrender weapon: centre peak ${worst.toFixed(3)} m/s, fastest point ${tip.toFixed(3)} m/s`);
     expect(worst).toBeGreaterThan(0.2);
-    expect(worst).toBeLessThanOrEqual(1.0);
+    expect(worst, 'centre').toBeLessThanOrEqual(1.0);
+    expect(tip, 'fastest point').toBeLessThanOrEqual(2.0);
   });
 
   it('comes to rest flat on the ground, 0.3-0.6 m ahead of the planted foot, clear of every man', () => {
