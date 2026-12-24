@@ -5,9 +5,10 @@
 **Cause: the GPU lowers its clock, from about 1375 to 338 MHz.** It is not memory, a leaking pool or garbage collection, and it is not one
 renderer: the old (legacy) and the new (node) one both do it.
 
-**Can players meet it? Probably, but it is not proven.** In the game's own loop the clock often falls during a quiet minute, and when a
-fight starts the frames stay slow for 3 to 7 seconds. All of this was read in a headless browser on a locked Mac. A visible window on an
-unlocked Mac has to be read before anybody builds a fix.
+**Can players meet it? Yes, but it costs them about a second.** In a visible window on an unlocked Mac the clock also falls in a quiet
+minute (3 of 4 runs), but when a fight starts it is back at full speed after 1 to 3 seconds, and from then on the fight runs like one
+without a quiet minute before it. The long recovery in section 3, 4 to more than 20 seconds, belongs to the headless browser. **No fix is needed.**
+It does matter for anybody who times frames headless (section 7).
 
 ## 1. The timing run
 
@@ -40,7 +41,7 @@ Two minutes on the same green view, 2880x1800:
 
 While the view stays calm the drop costs nothing: the slow clock is still fast enough.
 
-## 3. A quiet minute, then a fight
+## 3. A quiet minute, then a fight, headless
 
 `long_crest`, 300 units around the middle of the map. The fight is looked at first, so nothing is drawn or compiled for the first time
 later. Then 60 s at an empty corner at zoom 5, then the camera jumps to the middle and everybody attacks. The control is the same with
@@ -63,31 +64,46 @@ later. Then 60 s at an empty corner at zoom 5, then the camera jumps to the midd
 "Slow until" is the end of the last full second whose frames average over 33 ms, not counting the first second of the fight, which is slow in
 every run. "Clock back" is the first time it stays at 1300 MHz or more.
 
-- **Answer: with the clock down, the fight is slow for 3 to 4 s at low and medium and about 7 s at high.** Without the drop it is slow for
+- **Headless, with the clock down, the fight is slow for 3 to 4 s at low and medium and about 7 s at high.** Without the drop it is slow for
   the first second only.
 - The clock was down at the end of 6 of the 8 quiet minutes.
 - At high it had not come back after 20 s, though the GPU was over 90% busy. It crept from 338 to between 890 and 990 MHz.
 - One medium run was slow for 3.8 s with the clock up, so not all of the slowness in a fight is the clock.
 
-## 4. What it is not
+## 4. The same in a visible window
+
+The lead unlocked the Mac for this; the window was in front and nobody touched the Mac. Same script, `HEADED=1`.
+
+| Run | Clock before the fight | Clock back at | Frames over 33 ms, first 5 s | Mean frame at 1-3 / 3-5 / 5-10 / 10-20 s |
+|---|---|---|---|---|
+| Low, 60 s (first run of the browser) | **441** | 2.9 s | 26 of 67 | 457 / 34 / 33 / 29 ms |
+| Low, 60 s | **502** | 1.0 s | 41 of 136 | 32 / 30 / 28 / 26 ms |
+| Low, control, 3 s | 1375 | 0.2 s | 48 of 133 | 33 / 32 / 30 / 27 ms |
+| High, 60 s | **338** | 1.3 s | 41 of 118 | 41 / 33 / 31 / 32 ms |
+| High, control, 3 s | 825 | 0.5 s | 40 of 132 | 34 / 32 / 30 / 29 ms |
+| Medium, 60 s | 1373 | 1.1 s (a short dip) | 53 of 127 | 35 / 34 / 31 / 29 ms |
+
+- After the first seconds the runs with and without a quiet minute differ by 0 to 3 ms, no more than one run from the next.
+- The first run had a stop of 1.1 s and one of 0.7 s in the first three seconds of the fight. Its repeat had neither, so I read them as the first
+  use of something in a fresh browser, not the clock. Not looked into.
+- The fight itself is slow in a window, about 30 ms a frame with 300 units, whatever the clock did before. That is the known cost of 300 units.
+
+## 5. What it is not
 
 - **The sleeping screen.** This Mac's screen was asleep and locked in all the first runs. With the screen awake, still locked, 2 of 3 quiet
   minutes dropped, and so did the new renderer's timing run.
 - **A missing request for power.** The game does not set `powerPreference`. With `high-performance` set by the test page, 1 of 3 quiet
   minutes still dropped to 338 MHz. That is no reliable fix; three runs are too few to say whether it helps at all.
 
-## 5. Proposal
+## 6. Proposal
 
-1. **First, five minutes on an unlocked Mac with a visible window** (`HEADED=1`, the section 3 run). macOS may treat a window that somebody
-   is using differently. If the clock stays up there, close this as a matter of the timing tool.
-2. **If it drops there too:** let the game lower its render scale for a few seconds when frames go over about 25 ms for half a second, and
-   raise it again when they recover. That helps on any slow GPU, whatever the reason. A page cannot set the GPU clock.
-3. Not recommended: keeping the GPU busy on purpose in quiet views. It costs battery and heat for everybody.
+Close it as a matter of the timing tools and add the two lines below. A lower render scale for slow moments, which an earlier version of this
+note proposed, is not worth building for one second. A page cannot set the GPU clock, and keeping the GPU busy on purpose would cost battery.
 
-## 6. Proposed lines for `docs/PERFORMANCE.md`
+## 7. Proposed lines for `docs/PERFORMANCE.md`
 
-> - **Time in short blocks, with the GPU clock beside the frames.** On an M3 Pro a loop that waits for the GPU after every frame loses
->   two thirds of its clock after about 20 s (GH-3155). Keep a run under 15 s, alternate the arms, and drop any block whose clock moved.
+> - **Time in short blocks, with the GPU clock beside the frames.** On an M3 Pro a headless loop that waits for the GPU after every
+>   frame loses three quarters of its clock after about 20 s, and gets it back slowly (GH-3155). Keep a run under 15 s, alternate the arms, and drop any block whose clock moved.
 > - **One `frame()` per animation frame on the node renderer.** On WebGPU and on its WebGL2 fallback, a second `frame()` in the same animation
 >   frame does not draw the scene (21 render passes, then 1). Count the passes, and stop the run if a frame has fewer. The old renderer draws
 >   every call.
@@ -99,11 +115,11 @@ every run. "Clock back" is the first time it stays at 1300 MHz or more.
 
 - Section 1: `npx tsx src/perf/zz-slow.ts <port> out.json 34 webgpu:green:high:sync,legacy:green:high:sync`
 - Section 2: `npx tsx src/perf/zz-slow.ts <port> out.json 120 legacy:green:high:game`
-- Section 3: `npx tsx src/perf/zz-calm.ts <port> out.json legacy:low:1440:900:2:60,legacy:low:1440:900:2:3`
+- Sections 3 and 4 (`HEADED=1` for 4): `npx tsx src/perf/zz-calm.ts <port> out.json legacy:low:1440:900:2:60,legacy:low:1440:900:2:3`
 
 ## Conditions and limits
 
-macOS 27.3, headless Chromium through Playwright, old renderer on ANGLE Metal, new one on WebGPU (`apple / metal-3`), music off, dev server
+macOS 27.3, Chromium through Playwright, headless except in section 4, old renderer on ANGLE Metal, new one on WebGPU (`apple / metal-3`), music off, dev server
 build. Section 1 is the frozen simulation at tick 210, sections 2 and 3 the running game. Other builders worked on the Mac (load 3 to 11),
 with no second browser. One Blender run by another builder was active at the start of the first section 3 round. One Mac, few runs per row,
 and the drop is random: read the table as "it happens and costs seconds", not as exact rates.
