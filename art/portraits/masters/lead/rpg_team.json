@@ -2,7 +2,7 @@
   "unit": "rpg_team",
   "variant": "lead",
   "source": "assets/meshes/rpg_team.glb",
-  "source_sha256": "e055aa7c7077d5055e9045df7369954911a08cd9d062daa1b244d6dd265213a9",
+  "source_sha256": "74d4c2125f97892aa78e0716adf917c52e9add65a9e13d58a1a989e58c797046",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

@@ -101,10 +101,10 @@ SKINS["recoilless_team"] = _cloth((2048, 1024), (311, 275, 37, 36), (356, 373, 2
                                   (201, 685, 26, 37), (528, 897, 16, 28), (424, 393, 19, 28), (860, 545, 16, 16))
 SKINS["mortar_crew"] = _cloth((2048, 1024), (560, 340, 37, 36), (233, 584, 24, 48), (858, 92, 20, 39), (175, 242, 42, 30),
                               (124, 659, 26, 37), (758, 544, 16, 28), (581, 296, 16, 22), (353, 797, 16, 16))
-# The RPG men wear one glove, on the right hand; the left is bare skin, taken from the face's own cheek: rendered in
-# one light the hand reads (108, 50, 38) against the face's (105, 53, 40). The old hand's own patch read as a second glove.
+# One dark glove for both hands, as the Rifles have. The RPG men's own atlas paints only the right hand gloved; a bare
+# left, even on the face's own patch, drew salmon pink with the hand raised in the sun.
 SKINS["rpg_team"] = _cloth((3072, 1024), (226, 193, 37, 36), (306, 18, 24, 48), (405, 122, 20, 39), (799, 371, 42, 30),
-                           (330, 18, 26, 37), (940, 420, 16, 28), {"R": (989, 31, 12, 14), "L": (246, 418, 12, 12)}, (315, 534, 16, 16))
+                           (330, 18, 26, 37), (940, 420, 16, 28), (989, 31, 12, 14), (315, 534, 16, 16))
 
 LINERS = {
     "sarim_rifles": {
