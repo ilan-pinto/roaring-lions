@@ -861,6 +861,34 @@ export function missionUnitTypes(mission: unknown, unitIds: ReadonlySet<string>)
   return out;
 }
 
+/**
+ * GH-3167: the unit types a mission names, in the order it brings them (`RendererOptions.vehicleOrder`): everything placed at the start, then the enemy
+ * waves and the timed reinforcements by their second, then what a zone or an event calls, whose moment nobody knows. Each group keeps
+ * the mission file's own order. Built on `missionUnitTypes`, so a place to name a unit that this function does not know still counts, last.
+ */
+export function vehicleArrivalOrder(mission: MissionArrivals, unitIds: ReadonlySet<string>): string[] {
+  const timed: { at: number; what: unknown }[] = [];
+  const called: unknown[] = [];
+  for (const w of mission.enemy?.waves ?? []) {
+    if (w.at_seconds !== undefined) timed.push({ at: w.at_seconds, what: w });
+    else called.push(w);
+  }
+  for (const t of mission.triggers ?? []) {
+    if (t.on.kind === 'timer_s' && t.on.value !== undefined) timed.push({ at: t.on.value, what: t.do });
+    else called.push(t.do);
+  }
+  timed.sort((a, b) => a.at - b.at);
+  const parts = [mission.starting_force, mission.enemy?.garrison, ...timed.map((t) => t.what), ...called, mission];
+  return [...new Set(parts.flatMap((p) => [...missionUnitTypes(p, unitIds)]))];
+}
+
+/** The parts of a mission `vehicleArrivalOrder` reads by name. */
+interface MissionArrivals {
+  readonly starting_force?: unknown;
+  readonly enemy?: { readonly garrison?: unknown; readonly waves?: readonly { readonly at_seconds?: number }[] };
+  readonly triggers?: readonly { readonly on: { readonly kind: string; readonly value?: number }; readonly do: unknown }[];
+}
+
 /** One unit as `deferredBuildables` reads it: only the two fields it filters on. */
 interface DeferrableUnit {
   readonly id: string;

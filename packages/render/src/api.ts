@@ -577,6 +577,12 @@ export interface RendererOptions {
    */
   blood?: boolean;
   /**
+   * GH-3167: vehicle type ids in the order the mission brings them (`vehicleArrivalOrder` in `app`). The first frame draws the loaded types in
+   * this order until the mission's graphics memory limit, so what is left out is what comes last. A type that is not named comes after the
+   * named ones. Presentation only.
+   */
+  vehicleOrder?: readonly string[];
+  /**
    * GH-1403 (the lead's ruling of 20 Nov 2026, option B): the faint TEAM ring under every unselected unit is brighter at
    * dusk, its team colour x `HDR_GAINS.duskTeamRing` (`three/units/hdr-gains.ts`); size, width, alpha and zoom scaling are
    * untouched. **ON by default at dusk**; only an explicit `false` draws today's ring (the app's `&duskring=0`, an A/B

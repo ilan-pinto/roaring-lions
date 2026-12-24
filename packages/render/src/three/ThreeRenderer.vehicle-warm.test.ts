@@ -151,13 +151,13 @@ const FIELDED = 'mbt_lavi';
 const WAVE = 'apc_eitan';
 const ORDERED = 'dozer_d9';
 
-async function setUp(loaded: readonly string[] = [FIELDED, WAVE, ORDERED]) {
+async function setUp(loaded: readonly string[] = [FIELDED, WAVE, ORDERED], over: Partial<RendererOptions> = {}) {
   seam.frames.length = 0;
   const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
   const types = Object.fromEntries([FIELDED, WAVE, ORDERED].map((id) => [id, sim.addUnitType(vehicle(id))]));
   const spawn = (id: string, side: number, x: number): number => sim.spawn(types[id], side, fx.from(x), fx.from(11.5));
   spawn(FIELDED, 0, 9.5);
-  const renderer = new ThreeRenderer(sim, OPTS);
+  const renderer = new ThreeRenderer(sim, { ...OPTS, ...over });
   const priv = renderer as unknown as Privates;
   for (const id of loaded) priv.vehicleMeshTemplates.set(id, await template(id));
   priv.coldUnitTypes.add(ORDERED);
@@ -266,5 +266,57 @@ describe('GH-3167: the first frame draws every loaded vehicle type', () => {
     g.frame();
     g.priv.vehicleMeshTemplates.set(WAVE, await template(WAVE));
     expect(g.frame().filter((d) => d.far)).toEqual([]);
+  });
+});
+
+/**
+ * The memory rule on made-up missions. Pictures are plain sizes: nothing here uploads one. The limit is 959 MiB of what the renderer counts, of which
+ * the shadow map is 64 (the default 4096 square) and a 2048 x 2048 picture with its mips 21.33.
+ */
+describe('GH-3167: the first frame stops before the mission would pass its graphics memory limit', () => {
+  const SMALL = 'attack_drone';
+  /** A picture of `mib` MiB, mips included. */
+  const picture = (mib: number): THREE.Texture => new THREE.Texture({ width: 1024, height: mib * 192 } as unknown as HTMLImageElement);
+  const paint = (root: THREE.Object3D, mib: number): void => {
+    const map = picture(mib);
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).map = map;
+    });
+  };
+  /** Three wave types of 50, 60 and 1 MiB, brought in that order; `ballast` MiB of everything else, held by `where`. */
+  async function mission(ballast: number, where: 'scene' | 'soldiers' | 'buildings' | 'ruins' | 'own vehicle') {
+    const g = await setUp([SMALL, 'technical', FIELDED, 'gun_truck'], { vehicleOrder: [FIELDED, 'technical', 'gun_truck', SMALL] });
+    const p = g.priv as unknown as Record<string, Map<string, unknown>>;
+    const t = (id: string): THREE.Object3D => (g.priv.vehicleMeshTemplates.get(id) as VehicleMeshTemplate).root;
+    for (const [id, mib] of [[FIELDED, 1], ['technical', 50], ['gun_truck', 60], [SMALL, 1]] as const) paint(t(id), mib);
+    const box = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ map: picture(ballast) }));
+    if (where === 'scene') g.priv.scene.add(box);
+    else if (where === 'soldiers') p.meshUnitTemplates.set('x', [{ root: box }]);
+    else if (where === 'buildings') p.buildingMeshIdleTemplates.set('x', { root: box });
+    else if (where === 'ruins') p.buildingMeshWreckTemplates.set('x', { root: box });
+    else paint(t(FIELDED), ballast);
+    g.frame();
+    const names = ['technical', 'gun_truck', SMALL].filter((id) => {
+      const geometries = new Set<string>();
+      t(id).traverse((o) => (o as THREE.Mesh).isMesh && geometries.add((o as THREE.Mesh).geometry.uuid));
+      return g.priv.vehicleInstances.meshes().some((m) => geometries.has(m.geometry.uuid));
+    });
+    const own = (seam.frames[0] as Draw[]).some((d) => d.far);
+    return { names, own };
+  }
+
+  it('one with room draws every type', async () => {
+    expect((await mission(750, 'scene')).names).toEqual(['technical', 'gun_truck', SMALL]);
+  });
+  it.each(['scene', 'soldiers', 'buildings', 'ruins', 'own vehicle'] as const)(
+    'one that would pass it draws the types that come first, and leaves the rest as they were: counted in the %s',
+    async (where) => {
+      expect((await mission(800, where)).names).toEqual(['technical']);
+    }
+  );
+  it('one already over it draws no type it is still waiting for; what the player has on the field is there anyway', async () => {
+    const g = await mission(900, 'scene');
+    expect(g.names).toEqual([]);
+    expect(g.own).toBe(true);
   });
 });

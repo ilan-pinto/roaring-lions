@@ -694,7 +694,8 @@ import {
 } from './units/mesh-vehicle';
 import { kitLodIsFar, setKitDrawRange, setKitLod } from './units/vehicle-kit';
 import { INFANTRY_KIT_ENABLED } from './units/infantry-kit';
-import { SIDE_1_TEMPLATE_SUFFIX, templateKey, templateKitTiers } from './units/kit-template-key';
+import { SIDE_1_TEMPLATE_SUFFIX, splitTemplateKey, templateKey, templateKitTiers } from './units/kit-template-key';
+import { warmWithin } from './units/warm-budget';
 import { collectWorksObservers } from './works-observers';
 import {
   attachConstructionClip,
@@ -1499,6 +1500,8 @@ export class ThreeRenderer implements Renderer {
   private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
   /** GH-3167: whether the first frame's look at the vehicle templates has run (`warmVehicleTypes`), and its figures, for that frame alone. */
   private vehicleTypesWarmed = false;
+  /** What `vehicleTypesToWarm` decided, for the measuring tools and the tests: nothing in a frame reads it. */
+  private vehicleWarmReport: { heldMiB: number; warmed: string[]; cold: string[] } | null = null;
   private vehicleWarmFigures: { entity: VehicleMeshEntity; gear: RunningGearSpec | null }[] = [];
   /** Drawn frames the figures still have to stand (0: none stand), and whether the render under way has drawn them. */
   private vehicleWarmFrames = 0;
@@ -12512,12 +12515,10 @@ export class ThreeRenderer implements Renderer {
   private warmVehicleTypes(): void {
     if (!programWarmOn()) return;
     const node = this.nodeDrawn();
-    for (const [key, template] of this.vehicleMeshTemplates) {
-      const second = key.endsWith(SIDE_1_TEMPLATE_SUFFIX);
-      const typeId = second ? key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length) : key;
-      // A swarm is its own batch's draw (`swarm-batch.ts`), never a clone.
-      if (this.coldUnitTypes.has(typeId) || this.swarmBatches.has(typeId)) continue;
-      const side = second ? 1 : 0;
+    for (const key of this.vehicleTypesToWarm()) {
+      const template = this.vehicleMeshTemplates.get(key);
+      if (template === undefined) continue;
+      const { typeId, side } = splitTemplateKey(key);
       const figure = this.vehicleWarmClone(template, typeId, key, side);
       this.warmVehiclePrograms(key, figure.root);
       if (figure.deathRoot) figure.root.remove(figure.deathRoot);
@@ -12540,6 +12541,53 @@ export class ThreeRenderer implements Renderer {
       this.nodeDrawWarm.add(this.scene, wreck.root);
     }
     if (this.vehicleWarmFigures.length > 0) this.vehicleWarmFrames = node ? 2 : 1;
+  }
+
+  /**
+   * The template keys `warmVehicleTypes` draws. A type the viewer has on the field is drawn by this very frame or the first pan, so it is
+   * counted as held and always warmed. The rest follow in the order the mission brings them (`RendererOptions.vehicleOrder`) while the
+   * mission stays under its graphics memory limit (`units/warm-budget.ts`). Called before any vehicle stands in the scene, once.
+   */
+  private vehicleTypesToWarm(): string[] {
+    const st = this.sim.state;
+    const fielded = new Set<string>();
+    for (let i = 0; i < this.snapshottedCount; i++) {
+      if (st.alive[i] !== 0 && st.side[i] === this.viewer) fielded.add(this.vehicleTemplateKey(this.sim.unitTypes[st.typeIdx[i]].id, st.side[i]));
+    }
+    const own: string[] = [];
+    const later: string[] = [];
+    for (const key of this.vehicleMeshTemplates.keys()) {
+      const { typeId } = splitTemplateKey(key);
+      // A swarm is its own batch's draw (`swarm-batch.ts`), never a clone.
+      if (this.coldUnitTypes.has(typeId) || this.swarmBatches.has(typeId)) continue;
+      (fielded.has(key) ? own : later).push(key);
+    }
+    const order = this.opts.vehicleOrder ?? [];
+    const rank = (key: string): number => {
+      const at = order.indexOf(splitTemplateKey(key).typeId);
+      return at < 0 ? order.length : at;
+    };
+    // The templates' own order is the order their files happened to load in, so a tie is broken by name.
+    later.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+
+    const HELD = 'held';
+    const entries: [string, THREE.Object3D][] = [[HELD, this.scene]];
+    for (const list of this.meshUnitTemplates.values()) for (const t of list) entries.push([HELD, t.root]);
+    for (const t of this.buildingMeshIdleTemplates.values()) entries.push([HELD, t.root]);
+    for (const t of this.buildingMeshWreckTemplates.values()) entries.push([HELD, t.root]);
+    const roots = (label: string, key: string): void => {
+      const t = this.vehicleMeshTemplates.get(key);
+      if (t !== undefined) entries.push([label, t.root]);
+    };
+    for (const key of own) roots(HELD, key);
+    for (const key of later) roots(key, key);
+    const bytes = new Map(buildInventory(entries).groups.map((g) => [g.label, g.geometryBytes + g.textureBytes]));
+    // The shadow map is made by the first render, which is still to come.
+    const shadow = this.sceneLights.sun.shadow.mapSize;
+    const held = (bytes.get(HELD) ?? 0) + shadow.x * shadow.y * 4;
+    const warmed = warmWithin(held, later.map((key) => ({ key, bytes: bytes.get(key) ?? 0 })));
+    this.vehicleWarmReport = { heldMiB: held / 1048576, warmed: [...own, ...warmed], cold: later.slice(warmed.length) };
+    return this.vehicleWarmReport.warmed;
   }
 
   /** A clone of `template` as `updateVehicleMeshes` first stands one up, its parts recorded and its team's materials on. */
