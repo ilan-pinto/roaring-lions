@@ -314,6 +314,9 @@ export interface PlayOptions {
   airOnlyEnd?: 0 | 1 | 'both';
   /** CONTROL ONLY (GH-2298): false sends no orders, so the two forces stand on their spawns and nothing closes the distance. Default true. */
   orders?: boolean;
+  /** A read of each finished tick, for a probe that counts something in play (GH-2962). Placed-force games only; it must not
+   *  touch the sim. */
+  onTick?: (sim: Sim) => void;
 }
 
 /** See `PlayOptions.rescueBuy`. */
@@ -482,6 +485,7 @@ export function play(mapId: MapId, arrangement: Arrangement, seed: number, opts:
   for (let t = 0; t < capTicks; t++) {
     if (t % ORDER_EVERY_TICKS === 0 && opts.orders !== false) order(sim, (side) => force.bySide[side], sideOfEnd, opts.formation);
     sim.tick();
+    opts.onTick?.(sim);
     if (sim.tickCount % DECIDE_EVERY_TICKS === 0) {
       const o = outcomeOf(sim, sim.tickCount, unitCost, undefined, roomCap);
       if (o.kind !== 'ongoing') return finish(o, sim.tickCount, sideOfEnd, bothAirLost(sim));
