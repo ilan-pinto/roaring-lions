@@ -4,7 +4,7 @@
  * hands leave the rifle. The figure's own arms are too short above the elbow to put a hand beside the ear with the
  * elbow down.
  *
- * Six bones a man, every one a LEAF under the spine, so none becomes a ragdoll body:
+ * Seven bones a man, every one a LEAF under the spine, so none becomes a ragdoll body:
  *   openup_L/R, openfore_L/R  the new arm; scaled 0 in every other clip
  *   openliner                 the armhole liners; scaled 0 in every other clip
  *   shball_L/R                the figure's flat shoulder balls, off the spine: they leave with the old arms. One bone
