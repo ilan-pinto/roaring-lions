@@ -3149,11 +3149,12 @@ export class ThreeRenderer implements Renderer {
    */
   private readonly heldFullArt = new Map<string, { pictures: THREE.Texture[]; queued: boolean }>();
   /**
-   * GH-3168: was this frame handed zero elapsed time? That is a REPAINT (a capture tool's `frame(1, 0)`, the console's
-   * `step`), never a frame of the live loop, and it has no next frame to spread an upload over. Read from what `frame` was
-   * handed, BEFORE the hit-stop: a hit-stop zeroes the clocks of the very frames that follow a blast, and those are live.
+   * GH-3168: is this frame one of a RUNNING frame loop's (`frame`'s `live`)? Only the caller knows: a capture tool with the
+   * loop stopped paints by hand (`frame(1, 0)`, the console's `step`, which hands a nominal 16.7 ms, and `paint`), and no
+   * frame time tells those from play (a hit-stop zeroes the clocks of live frames, a posed camera can too). A paint that is
+   * not live has no next frame to spread an upload over, so it draws complete.
    */
-  private frameIsRepaint = false;
+  private frameLive = false;
   /** GH-2190 (the lead's ruling, 20 Dec: option B with C as the fallback): building types whose wreck template loads at the FIRST
    *  HIT on the type, not at level load (`deferBuildingWreckMeshes`). A type is here until its load starts, then in
    *  `wreckLoadsInFlight` until it lands or fails. While a type is in either, a dead building of it keeps its standing clone under
@@ -5273,13 +5274,13 @@ export class ThreeRenderer implements Renderer {
     for (const template of this.vehicleMeshTemplates.values()) setKitLod(template.geometries, far);
   }
 
-  frame(alpha: number, dtMs: number): void {
+  frame(alpha: number, dtMs: number, live = false): void {
     // After `dispose()` the context is lost and three does not know it, so a
     // draw here would reach GL rather than no-op (`context-release.ts`). The
     // app cancels its frame loop on leave; this is the renderer not relying
     // on that, since `__lions.step()` and the capture tools call it too.
     if (this.disposed) return;
-    this.frameIsRepaint = dtMs === 0;
+    this.frameLive = live;
     // GH-2048: the value gate's held shadow-off toggle (`debugSetSunShadows`). Re-asserted on the one object a per-frame write could
     // flip, so a repaint cannot undo it (the `unitsDebugHidden` lesson); a renderer nobody asked is untouched.
     if (this.sunShadowsDebugOff && this.sceneLights.sun.castShadow) this.sceneLights.sun.castShadow = false;
@@ -10148,7 +10149,7 @@ export class ThreeRenderer implements Renderer {
   /**
    * GH-3168: one frame of the held full art. A type something wants in full art has its pictures queued; a type whose
    * pictures have left the queue (whole, or disposed under it) is let go, and this frame draws it by the usual rules.
-   * In a repaint (`frameIsRepaint`) a wanted type is let go at once.
+   * In a paint outside the live loop (`frameLive` false) a wanted type is let go at once.
    * Called between the zoom and the flush, so the frame that lets a type go already draws its full art.
    */
   private stepFullArtHolds(): void {
@@ -10160,14 +10161,14 @@ export class ThreeRenderer implements Renderer {
     }
     for (const [id, held] of this.heldFullArt) {
       if (held.queued) {
-        // A repaint does not wait for the rest: what has started is finished in this call.
-        if (this.frameIsRepaint || !held.pictures.some((t) => this.tiledUploads.has(t))) this.releaseFullArt(id);
+        // A paint outside the live loop does not wait for the rest: what has started is finished in this call.
+        if (!this.frameLive || !held.pictures.some((t) => this.tiledUploads.has(t))) this.releaseFullArt(id);
         continue;
       }
       if (!this.fullArtWanted(id)) continue;
-      // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this repaint, as it did
+      // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this paint, as it did
       // before the hold (three uploads the picture whole, in a frame nobody is playing).
-      if (this.frameIsRepaint) {
+      if (!this.frameLive) {
         this.releaseFullArt(id);
         continue;
       }
@@ -13424,6 +13425,15 @@ export class ThreeRenderer implements Renderer {
         if (left === undefined || left > 0 || !this.hasIdleMesh(s)) continue;
         this.rushWreckUploads(type.id);
         this.wreckHoldLeftMs.delete(s);
+      }
+
+      // GH-3168: the ruin is about to stand. If it draws with a picture its standing type's hold is still sending (the two
+      // share it, `units/shared-textures.ts`; no shipped type with a twin does), the rest goes up now: one stall, as for a
+      // cloud that ran out, in place of a ruin with black tiles.
+      const heldArt = this.heldFullArt.get(type.id);
+      if (heldArt?.queued === true) {
+        const ruin = this.buildingMeshWreckTemplates.get(type.id);
+        if (ruin?.materials.some((m) => Object.values(m).some((v) => heldArt.pictures.includes(v as THREE.Texture)))) this.releaseFullArt(type.id);
       }
 
       // Dead: drop the idle clone, and stand up the wreck one if this type

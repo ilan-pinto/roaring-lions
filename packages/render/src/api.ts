@@ -693,8 +693,13 @@ export interface Renderer {
    * passes it in: a backend that reads its own would make a frame depend on
    * when it happened to be drawn, which the Phase B golden-image diff cannot
    * work with.
+   *
+   * `live` (GH-3168): true ONLY from a running frame loop, which will call again about a frame later. Work a backend
+   * spreads over frames to keep each one short (a building picture sent to the graphics card in parts) is spread on live
+   * frames alone. Every other paint (a capture tool's, the console's `step` and `paint`, a boot frame) draws complete, so
+   * a photograph never catches a half-way state. Absent: not live.
    */
-  frame(alpha: number, dtMs: number): void;
+  frame(alpha: number, dtMs: number, live?: boolean): void;
   /** Latch current sim positions as the previous frame's, before the next tick. */
   snapshot(): void;
   /**

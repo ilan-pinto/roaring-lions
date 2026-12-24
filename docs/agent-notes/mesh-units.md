@@ -1375,22 +1375,31 @@ Now a type with an own-bake twin and an unsent full picture is HELD (`ThreeRende
   the scar and the hole on the building: 0.28 s at 60 frames a second, under the fireball (0.1 to 0.4 s) and the dust;
 - a dead building asks for nothing, and its ruin's picture is served first (the GH-3146 rule), so a house destroyed while
   its standing picture goes up stands its ruin up 17 steps after the death is read;
-- **a repaint does not wait.** A frame handed zero elapsed time (`frame(1, 0)`: every capture tool with a stopped loop, the
-  console's `step`) lets a wanted type go in that call, and three sends the picture whole as before, so no capture
-  photographs a twin where it photographed a full model. `frameIsRepaint` is read from what `frame` was handed, BEFORE the
-  hit-stop: a hit-stop zeroes the clocks of the live frames right after a blast, and keying on those would bring the stall
-  back. `wrecksReady()` and the twin's A/B switch off let every hold go too;
+- **only a live frame waits.** `Renderer.frame(alpha, dtMs, live)`: the app's running loop passes `live` true and nothing
+  else does (`packages/app/src/live-frame-wiring.test.ts` holds the three call sites). A paint that is not live (every
+  capture tool with a stopped loop: `frame(1, 0)`, the console's `step`, which hands a nominal 16.7 ms, and `paint`; the
+  boot frame) lets a wanted type go in that call, and three sends the picture whole as before, so no capture photographs a
+  twin where it photographed a full model. No frame time can stand in for the mark: a hit-stop zeroes the clocks of the
+  live frames right after a blast, a posed camera hands 0, and `step` hands a real frame's length. `wrecksReady()` and the
+  twin's A/B switch off let every hold go too;
+- a ruin that draws with a picture its standing type's hold is still sending has the rest sent before it stands (one
+  stall, counted in `rushed`). No shipped type with a twin shares: the house's ruin has a picture of its own;
 - legacy renderer only; the shanty (sent at load) and the wall (its twin draws with the full material) are never held.
 
-Graphics memory is unchanged in amount and in when it is taken: 21.3 MiB at the first hit or the first zoom past 2.0, with
-the 16 MiB bitmap closed after the last tile; nothing for a house destroyed outright or a mission that never asks.
+Graphics memory is unchanged in amount: 21.3 MiB, once, with the 16 MiB bitmap closed after the last tile; nothing for a
+house destroyed outright or a mission that never asks. It can be taken EARLIER than before: `fullArtWanted` does not ask
+whether the house is on screen, so a hit on a house out of view or under fog, or a zoom past 2.0 with every house out of
+view, sends the picture, where three sent it only when a full model was first drawn. The worst case of a mission is the
+same; a mission where a house is hit and never looked at now pays the 21.3 MiB (and trades the 16 MiB bitmap for it).
 
 **Not measured: the game.** No frame time has been read on a graphics card with the hold on. A run that measures it must be
-the live frame loop (a `step` repaint lets the hold go) and must not await `wrecksReady()` first. The frame the full model
+the app's live frame loop (any paint by hand lets the hold go) and must not await `wrecksReady()` first. The frame the full model
 first draws (the 18th) also sends its geometry for the first time, which was part of the hit frame before; unread.
 
-Tests: `ThreeRenderer.full-art-hold.test.ts` (the renderer: both draw paths, the destroyed-while-sending cases, repaint,
-hit-stop, capture, lost context), `units/structure-instances.test.ts` (the held sets) and one case in
+Not tested: the minimap photograph taken in the middle of a hold (it reads the visibility the last frame set).
+
+Tests: `ThreeRenderer.full-art-hold.test.ts` (the renderer: both draw paths, a clone promoted mid-hold, the
+destroyed-while-sending cases, live and not-live paints, hit-stop, capture, lost context), `units/structure-instances.test.ts` (the held sets) and one case in
 `ThreeRenderer.shared-textures.test.ts` (the real loader sets the hold).
 
 ## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)

@@ -67,6 +67,9 @@ interface Priv {
   imageDecoder: ((b: Blob) => Promise<ImageBitmap>) | undefined;
   glRenderer: unknown;
   hitStop: { remainingMs: number };
+  frameLive: boolean;
+  cloneForced: Set<number>;
+  promoteToClone(s: number): THREE.Object3D | undefined;
   holdFullArt(structureId: string): void;
   updateBuildingMeshes(): void;
   refreshBuildingDamage(s: number): void;
@@ -138,17 +141,20 @@ interface RigOptions {
   twinRefused?: boolean;
   /** The full picture went to the graphics card at load (the shanty's does). */
   sentAtLoad?: boolean;
+  /** Give the type a ruin that draws with the standing model's own picture (`units/shared-textures.ts`). */
+  sharedWreck?: boolean;
 }
 
 /** Houses standing at play zoom: the full model (one decoded picture nothing has drawn) and its own-bake twin. */
 function rig(o: RigOptions = {}) {
-  const { size = 2048, legacy = true, instanced = false, houses = 1, wreck = false, twinRefused = false, sentAtLoad = false } = o;
+  const { size = 2048, legacy = true, instanced = false, houses = 1, wreck = false, twinRefused = false, sentAtLoad = false, sharedWreck = false } = o;
   const sim = new Sim({ seed: 1, width: 32, height: 8, capacity: 1 });
   const r = new ThreeRenderer(sim, makeOpts());
   const p = r as unknown as Priv;
   const rec = recorder();
   p.glRenderer = legacy ? rec.gl : null;
   p.camera.zoom = 1;
+  p.frameLive = true; // a running frame loop: what `frame(alpha, dt, true)` says, for the tests that call the building update directly
   const { tex, closes, full, twin, fullMat, twinMat } = art(size);
   const type = sim.addStructureType({ id: 'house', hp_per_tile: 50, height_px: 11, color: 'dust.1' });
   const ids = Array.from({ length: houses }, (_, i) => sim.addStructure(type, [i * 3]));
@@ -167,6 +173,10 @@ function rig(o: RigOptions = {}) {
     p.buildingMeshWreckTemplates.set('house', { root: part('wall', wreckMat), materials: [wreckMat], geometries: [] });
     p.coldWreckTypes.add('house');
     p.imageDecoder = vi.fn(async () => ({ width: 2048, height: 2048, close: vi.fn() }) as unknown as ImageBitmap);
+  }
+  if (sharedWreck) {
+    const wreckMat = new THREE.MeshStandardMaterial({ map: tex });
+    p.buildingMeshWreckTemplates.set('house', { root: part('wall', wreckMat), materials: [wreckMat], geometries: [] });
   }
   if (sentAtLoad) tex.onUpdate?.(tex); // three's call after an upload: the loader's hook closes the bitmap
   p.holdFullArt('house'); // what `loadBuildingMesh` does once both templates are filed
@@ -457,37 +467,90 @@ describe('GH-3168: a full model behind its own-bake twin waits for its own pictu
   it('through the real frame: one step a frame, and a hit-stop frame (zero clocks, after a blast) is still a live frame', () => {
     const { r, p, ids, calls, hit, shows } = rig();
     hit(ids[0]);
-    r.frame(0, 16); // the frame of the hit: queued
+    r.frame(0, 16, true); // the frame of the hit: queued
     expect([shows(ids[0]), calls.length]).toEqual(['twin', 0]);
     p.hitStop = { remainingMs: 40 }; // the blast's own hit-stop: the next frames are handed 16 ms and run their clocks on 0
     for (let f = 1; f <= 16; f++) {
-      r.frame(0, 16);
+      // And a posed camera hands 0 (`timeScale`): live all the same.
+      r.frame(0, f === 9 ? 0 : 16, true);
       expect([f, shows(ids[0]), calls.length]).toEqual([f, 'twin', f]);
     }
-    r.frame(0, 16);
+    r.frame(0, 16, true);
     expect([shows(ids[0]), calls.length, r.tiledUploadStats().rushed]).toEqual(['full', 17, 0]);
   });
 
-  it('a repaint does not wait: a capture with its frame loop stopped draws the full model in that repaint, as before the hold', () => {
-    // Zoomed in with the loop stopped: `frame(1, 0)` is the capture tools' repaint and the console's step.
-    const still = rig({ houses: 2 });
-    still.p.camera.zoom = 2.5;
-    still.r.frame(1, 0);
-    // Nothing went up in tiles: three uploads the picture whole when it draws, in a frame nobody is playing.
-    expect([still.shows(still.ids[0]), still.shows(still.ids[1]), still.calls.length, still.p.heldFullArt.size]).toEqual(['full', 'full', 0, 0]);
+  it('a paint outside the live loop does not wait: a capture with its loop stopped draws the full model in that paint, as before the hold', () => {
+    // The three paints a tool makes by hand: the repaint `frame(1, 0)`, the console's `step` (a nominal frame time) and `paint`.
+    for (const dt of [0, 1000 / 60, 250]) {
+      // Zoomed in with the loop stopped.
+      const still = rig({ houses: 2 });
+      still.p.camera.zoom = 2.5;
+      still.r.frame(1, dt);
+      // Nothing went up in tiles: three uploads the picture whole when it draws, in a frame nobody is playing.
+      expect([dt, still.shows(still.ids[0]), still.shows(still.ids[1]), still.calls.length, still.p.heldFullArt.size]).toEqual([dt, 'full', 'full', 0, 0]);
 
-    // A repaint in the middle of an upload finishes it in that call.
+      // A house hit with the loop stopped: scarred in the first paint.
+      const struck = rig();
+      struck.hit(struck.ids[0]);
+      struck.r.frame(1, dt);
+      expect([dt, struck.shows(struck.ids[0]), struck.calls.length]).toEqual([dt, 'full', 0]);
+
+      // A loop stopped in the middle of an upload: the first paint by hand finishes it in that call.
+      const { r, p, ids, calls, hit, shows } = rig();
+      hit(ids[0]);
+      for (let f = 0; f < 5; f++) r.frame(0, 16, true);
+      expect([shows(ids[0]), calls.length]).toEqual(['twin', 4]);
+      r.frame(1, dt);
+      expect([dt, shows(ids[0]), calls.length, p.heldFullArt.size]).toEqual([dt, 'full', 17, 0]);
+
+      // A paint that wants nothing of the full model leaves the hold alone.
+      const calm = rig();
+      calm.r.frame(1, dt);
+      expect([calm.shows(calm.ids[0]), calm.p.heldFullArt.size]).toEqual(['twin', 1]);
+    }
+  });
+
+  it('a renderer nobody has told is live holds nothing back: the old behaviour is the default', () => {
     const { r, p, ids, calls, hit, shows } = rig();
+    p.frameLive = false; // as constructed
     hit(ids[0]);
-    for (let f = 0; f < 5; f++) r.frame(0, 16);
-    expect([shows(ids[0]), calls.length]).toEqual(['twin', 4]);
-    r.frame(1, 0);
-    expect([shows(ids[0]), calls.length, p.heldFullArt.size]).toEqual(['full', 17, 0]);
+    r.frame(0, 16);
+    expect([shows(ids[0]), calls.length, p.heldFullArt.size]).toEqual(['full', 0, 0]);
+  });
 
-    // A repaint that wants nothing of the full model leaves the hold alone.
-    const calm = rig();
-    calm.r.frame(1, 0);
-    expect([calm.shows(calm.ids[0]), calm.p.heldFullArt.size]).toEqual(['twin', 1]);
+  it('a house promoted to a clone in the middle of the upload (a shell cut a hole) shows its twin, then its holed full model', () => {
+    const { p, ids, twinMat, calls, frame, hit, shows, drawn } = rig({ instanced: true, houses: 2 });
+    const [a] = ids;
+    hit(a);
+    for (let i = 0; i < 4; i++) frame();
+    expect(calls.length).toBe(3);
+    // The hole's own path: the instance becomes a clone, between two frames, and picks its art at once.
+    expect(p.promoteToClone(a)).toBeDefined();
+    p.buildingHoles.set(a, {});
+    expect([shows(a), drawn().every((m) => m === twinMat)]).toEqual(['twin', true]);
+    for (let i = 0; i < 13; i++) {
+      frame();
+      expect([shows(a), drawn().every((m) => m === twinMat)]).toEqual(['twin', true]);
+    }
+    frame();
+    expect([calls.length, shows(a), p.heldFullArt.size]).toEqual([17, 'full', 0]);
+    // The other house is still an instance, and still its twin at play zoom.
+    expect(drawn().filter((m) => m === twinMat)).toHaveLength(1);
+  });
+
+  it('a ruin that draws with the picture its standing type is still sending: the rest goes up before the ruin stands', () => {
+    // No shipped type with a twin shares its picture with its ruin (the house's ruin has its own). Eleven other ruins do share.
+    const { sim, r, p, ids, tex, calls, frame, hit } = rig({ houses: 2, sharedWreck: true });
+    const [a] = ids;
+    hit(a);
+    for (let i = 0; i < 5; i++) frame();
+    expect(calls.length).toBe(4);
+    sim.structures.alive[a] = 0;
+    frame(); // one more step in the frame itself, then the dead building is read: its ruin would draw `tex`
+    // Red before this: the ruin stood with 5 of 17 steps done, its missing tiles black.
+    expect(p.buildingMeshWreckEntities.has(a)).toBe(true);
+    expect([calls.length, calls.every((c) => c.dst === tex), p.heldFullArt.size]).toEqual([17, true, 0]);
+    expect(r.tiledUploadStats()).toMatchObject({ queued: 0, pictures: 1, finished: 1, rushed: 1 });
   });
 
   it('the twin\'s A/B switch off is the pre-twin path: the hold lets go, finishing what had started', () => {
