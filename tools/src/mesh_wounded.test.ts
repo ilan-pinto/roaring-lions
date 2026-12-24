@@ -70,9 +70,13 @@ function baseColour(glb: ReturnType<typeof readGlb>): ReturnType<typeof decodeIm
   return decodeImage(glb.bin.subarray(from, from + view.byteLength), picture.mimeType ?? 'image/jpeg');
 }
 
+const ARM_BONE = /_(upperarm|forearm)_[LR]$/;
+
 /**
  * The art audit's brightness number (mean linear luminance of the covered texels, its own two functions) for ONE
- * man: the triangles whose heaviest joint starts with `prefix`, without the weapon, the sling or the upgrade kit.
+ * man's BODY: the triangles whose heaviest joint starts with `prefix` and is not an arm, without the weapon, the
+ * sling or the upgrade kit. The arms are left out because the two men's are not the same mesh: the wounded man's are
+ * GH-2817's arm parts, which sample other patches of the same picture.
  */
 function manBrightness(file: string, prefix: string): number {
   const glb = readGlb(`${MESHES}${file}`);
@@ -94,7 +98,7 @@ function manBrightness(file: string, prefix: string): number {
         return names[skin.joints[joints[v * 4 + best]]];
       };
       const mine: number[] = [];
-      for (let i = 0; i < index.length; i += 3) if (lead(index[i]).startsWith(prefix)) mine.push(index[i], index[i + 1], index[i + 2]);
+      for (let i = 0; i < index.length; i += 3) if (lead(index[i]).startsWith(prefix) && !ARM_BONE.test(lead(index[i]))) mine.push(index[i], index[i + 1], index[i + 2]);
       surfaces.push({ uv: Float32Array.from(uv), idx: Uint32Array.from(mine), nrm: new Float32Array((uv.length / 2) * 3) } as unknown as Surface);
       image ??= baseColour(glb);
     }
@@ -114,10 +118,10 @@ describe('the wounded pair: which types, and the exemption that names them', () 
 });
 
 describe('wounded_sarim: a named exception to the art audit\'s brightness band', () => {
-  // The band is 0.069 to 0.176 mean linear luminance. He reads 0.224 because he is the living `sar0` man without the
-  // dark rifle, and that man reads 0.224 by the same method (the living team reads 0.145 with its rifles). The
+  // The band is 0.069 to 0.176 mean linear luminance. He is over it because he is the living `sar0` man without the
+  // dark rifle, and that man's body reads 0.214 by the same method (the living team reads 0.145 with its rifles). The
   // factory manager's ruling, GH-2998: he matches the man beside him.
-  it('is exactly as bright as the living man he is made from', () => {
+  it('has a body exactly as bright as the living man he is made from', () => {
     const wounded = manBrightness('wounded_sarim.glb', 'w0_');
     const living = manBrightness('sarim_rifles.glb', 'sar0_');
     expect(Math.abs(wounded - living), `wounded ${wounded.toFixed(3)}, living ${living.toFixed(3)}`).toBeLessThan(0.005);
@@ -133,15 +137,6 @@ describe('wounded_sarim: a named exception to the art audit\'s brightness band',
  */
 const PIECE_OFF = 0.015;
 const MITTEN_OFF = 0.008;
-/**
- * Open today: the arms thinned from the living man's shell came apart (GH-2998), and new arm parts are being made.
- * The day one listed here reads closed, its test fails: delete it from the list.
- */
-const KNOWN_OPEN: Record<string, readonly ('piece' | 'hand')[]> = {
-  wounded_kdf: ['piece', 'hand'],
-  wounded_sarim: ['piece'],
-};
-
 describe('the wounded: no piece of an arm comes off, in any clip', () => {
   it('reads a sound man as whole: the living Rifle Squad man, in his own clips', () => {
     const path = `${MESHES}inf_squad.glb`;
@@ -154,13 +149,10 @@ describe('the wounded: no piece of an arm comes off, in any clip', () => {
     let measured: ArmGaps | undefined;
     const gaps = (): ArmGaps => (measured ??= armGaps(`${MESHES}${u.id}.glb`, 'w0_', CLIPS));
     const check = (name: 'piece' | 'hand', says: string, cap: number): void => {
-      const open = KNOWN_OPEN[u.id]?.includes(name) ?? false;
-      it(`${u.id}: ${says}${open ? ' (KNOWN OPEN)' : ''}`, () => {
+      it(`${u.id}: ${says}`, () => {
         const off = gaps()[name];
         expect(off, 'no mitten found to measure').not.toBeNull();
-        const why = `${name} off by, metres (piece: ${gaps().what})`;
-        if (open) expect(off!, 'closed now: delete this from KNOWN_OPEN').toBeGreaterThan(cap);
-        else expect(off!, why).toBeLessThan(cap);
+        expect(off!, `${name} off by, metres (piece: ${gaps().what})`).toBeLessThan(cap);
       });
     };
     check('piece', 'no piece of an arm floats off the rest of him', PIECE_OFF);
@@ -222,6 +214,33 @@ for (const u of WOUNDED) {
         });
       }
     }
+  });
+
+  describe(`${u.id}: an arm and the body share no skin`, () => {
+    // The arms are separate parts, each rigid on its own bone. A chest vertex left with a share of an arm bone is
+    // dragged out after the new arm: a brown spike under the right arm (GH-2998).
+    it('every vertex is either wholly on the arm bones or not on them at all', () => {
+      const names = (glb.json.nodes ?? []).map((n) => n.name ?? '');
+      let shared = 0;
+      for (const node of glb.json.nodes ?? []) {
+        if (node.mesh === undefined || node.skin === undefined) continue;
+        const skin = glb.json.skins![node.skin];
+        for (const prim of glb.json.meshes![node.mesh].primitives) {
+          const joints = readAccessor(glb, prim.attributes.JOINTS_0).data;
+          const weights = readAccessor(glb, prim.attributes.WEIGHTS_0).data;
+          for (let v = 0; v < joints.length / 4; v++) {
+            let arm = 0;
+            let all = 0;
+            for (let k = 0; k < 4; k++) {
+              all += weights[v * 4 + k];
+              if (ARM_BONE.test(names[skin.joints[joints[v * 4 + k]]])) arm += weights[v * 4 + k];
+            }
+            if (arm / all > 0.02 && arm / all < 0.98) shared++;
+          }
+        }
+      }
+      expect(shared, 'vertices shared between an arm and the body').toBe(0);
+    });
   });
 
   describe(`${u.id}: no skin is stretched into a spike`, () => {

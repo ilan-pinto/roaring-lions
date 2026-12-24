@@ -67,6 +67,9 @@ ELBOW_X = 0.30
 WRIST_X = 0.58
 ELBOW_Y = WRIST_Y = 0.0
 LEGS = {}
+#: Arms long enough to reach the ground lie on it: they cancel the chest's breath and roll in `idleWounded`, which
+#: would otherwise push the low arm under and lift the whole man with it. `wounded_textured.py` sets it.
+ARMS_REST = False
 
 
 def _use_pose(team_id):
@@ -232,11 +235,13 @@ def _build_idle_wounded(arm_obj):
         # Left hand open beside the head; right hand pressed to the flank, with a
         # small press-and-ease on the breath so it is not a held mannequin pose.
         press = 0.012 * math.sin(t)
-        _arm_to(arm_obj, f, "R", (0.150 + press, 0.205))
-        _arm_to(arm_obj, f, "L", (0.74, -(WRIST_Y + 0.04) + 0.01 * math.sin(t + 1.3)))
+        roll = 0.10 + 0.012 * math.sin(t)
+        rest = [(X, -roll), (Y, b)] if ARMS_REST else []
+        _arm_to(arm_obj, f, "R", (0.150 + press, 0.205), rest)
+        _arm_to(arm_obj, f, "L", (0.74, -(WRIST_Y + 0.04) + 0.01 * math.sin(t + 1.3)), rest)
         _pose(
             arm_obj, f,
-            spine=[(Y, -b), (X, 0.10 + 0.012 * math.sin(t))],
+            spine=[(Y, -b), (X, roll)],
             pelvis=[(Z, -0.05)],
             neck=[(Z, 0.20 + 0.03 * math.sin(t * 0.5 + 0.4))],
             head=[(Z, 0.22 + 0.04 * math.sin(t + 0.2))],

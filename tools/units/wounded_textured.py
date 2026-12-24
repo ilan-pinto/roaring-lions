@@ -6,6 +6,11 @@ ground seating stay `wounded.py`'s. The figure is posed here by plain linear-ble
 (so no Blender bone orientation is trusted), baked, and re-bound to 13 bones: hand folds into forearm, foot into
 shin, hip into pelvis. The weapon and the upgrade kit are left behind. 0 credits, no Meshy.
 
+His arms are NOT the source figure's: they come off, and GH-2817's arm parts go on (`arm_parts.py`: a sleeved
+upper arm whose head is the shoulder, a sleeved forearm, the open hand, but not its liner: the armholes are closed here), built at his own
+size on his own atlas and never scaled, so his elbow and wrist sit where those parts put them. The parts were made
+for the Sarim figure; the Rifle Squad man's row is added to their tables here (`_register_kdf_arm`).
+
 usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- <wounded_kdf|wounded_sarim> [--out <path.glb>]
                 [--tex <px>] [--tris <n>]
 Without `--out` it writes the shipped source, `art/meshes/<id>.glb`, and `art/src/units/<id>.blend`; then run
@@ -24,28 +29,54 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
+import arm_parts as ARM  # noqa: E402
+import hands_blender as HB  # noqa: E402
 import rig  # noqa: E402
 import wounded  # noqa: E402
+from export_open_arm_lib import hand_part  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT_DIR = os.path.join(REPO, "art", "meshes")
 
 #: team id -> the figure it is made from. `team`/`prefix`: a team GLB under art/meshes and a figure in it.
-#: The rest mends what that figure's rig lacks:
-#: `wrist_m`    no hand joints: the wrist is this far down the forearm; what lies past it is folded into a cuff
-#: `drape`      the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
-#: `hand_line_m` the crawl's hands, this far from the midline: a short upper arm cannot fold onto a closer line
-#: `tex`        bake width to ship (default 1024): the Sarim atlas at 1024 reads 229 px/m, under the 305 floor
-#: `glove_from` the role whose median texel colours the two clean hands (default: the torn source hands')
+#: `arm`     the row of `arm_parts.py`'s tables his arms are built from
+#: `drape`   the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
+#: `tex`     bake width to ship (default 1024): the Sarim atlas at 1024 reads 229 px/m, under the 305 floor
 SOURCES = {
-    "wounded_kdf": {"team": "inf_squad", "prefix": "f1"},
-    "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "wrist_m": 0.26,
-                      "drape": "keffiyeh", "glove_from": "boot", "hand_line_m": 0.35, "tex": 1536},
+    "wounded_kdf": {"team": "inf_squad", "prefix": "f1", "arm": "inf_squad"},
+    "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "arm": "sarim_rifles", "drape": "keffiyeh", "tex": 1536},
 }
-#: A folded hand is no wider than this round the forearm, so the mitten covers it.
-CUFF_M = 0.028
-#: Carried gear that is not the man.
-DROPPED = ("weapon", "sling")
+#: What is not the man: carried gear, and the arms his source figure only wears to surrender.
+DROPPED = ("weapon", "sling", "surrender_arms")
+#: The Rifle Squad man against the Sarim man the arm parts were drawn on: his height, and his fuller sleeve.
+KDF_STATURE, KDF_GIRTH = 1.780, 1.10
+
+
+def _register_kdf_arm():
+    """Add the Rifle Squad man (`inf_squad` f1) to the arm parts' tables: the Sarim rings at his height and girth,
+    and patches of HIS atlas (2048x2048), found by the colour of his own sleeves and hands."""
+    base = ARM.SHAPES["sarim_rifles"]
+    tall = KDF_STATURE / base["stature"]
+
+    def ring(spec):
+        y, a, b, off, inner, under, slant = spec
+        return (y if isinstance(y, str) else y * tall, a * KDF_GIRTH, b * KDF_GIRTH, off * tall, inner, under, slant)
+
+    ARM.SHAPES["inf_squad"] = {"stature": KDF_STATURE, "elbow_r": base["elbow_r"] * KDF_GIRTH,
+                               "upper": [ring(r) for r in base["upper"]], "forearm": [ring(r) for r in base["forearm"]]}
+    stains = ARM.SKINS["sarim_rifles"]
+    ARM.SKINS["inf_squad"] = {
+        "atlas": (2048, 2048),
+        "upperarm": {"base": (1248, 1620, 37, 36), "stain": (90, 309, 24, 48), "stain_at": stains["upperarm"]["stain_at"]},
+        "forearm": {"base": (1248, 1620, 37, 36), "stain": (993, 582, 20, 39), "stain_at": stains["forearm"]["stain_at"]},
+        "crease": (861, 1956, 42, 30),
+        "shadow": (6, 33, 26, 37),
+        "cuff": (774, 638, 16, 28),      # sleeve cloth above, glove brown below
+        "glove": (1950, 58, 19, 28),
+    }
+
+
+_register_kdf_arm()
 
 #: Source joint -> wounded bone. `weapon` has no entry: nothing weighted to it is taken.
 FOLD = {
@@ -59,26 +90,28 @@ FOLD = {
     **{f"foot_{s}": f"shin_{s}" for s in "LR"},
 }
 
-#: The bones an upper arm's skin must not be stretched to.
-TORSO = ("pelvis", "spine", "neck", "head")
 SHOULDER_PRONE_X = 0.52   # where the casualty rig has its shoulders (wounded.SHOULDER_X)
 SPINE_PRONE_Z = 0.11      # height of the spine joint off the ground before seating
 HEAD_TURN = math.radians(70.0)   # face to the side: a cheek on the ground, not a nose in it
 FOOT_POINT = math.radians(75.0)  # toes pointed back along the ground
-HAND_TAIL = 0.05          # the forearm bone ends this far past the wrist, mid-fist
-#: The glove turns with the forearm, so its fastest vertex outruns the planted point; pull a little less.
+HAND_TAIL = 0.05          # the forearm bone ends this far past the wrist, mid-palm
+#: The hand turns with the forearm, so its fastest vertex outruns the planted point; pull a little less.
 PULL_SHARE = 0.97
-#: Inside the roster's triangle register (248 to 1550 per m2 of surface, about 4,300 for this man).
+#: Inside the roster's triangle register (248 to 1550 per m2 of surface, about 4,300 for this man), arms included.
 TRI_TARGET = 4000
 #: A red-hued texel (hue in turns, saturation above `RED_SAT`) is moved to `SKIN_HUE`.
 RED_HUE_LO, RED_HUE_HI, RED_SAT, SKIN_HUE = -0.08, 0.045, 0.35, 0.07
 #: His weight flattens the chest rig: depth in front of the spine past `SQUASH_FROM` m is kept at this share.
 SQUASH_FROM, SQUASH_KEEP = 0.09, 0.2
-#: A face with an edge this many times its rest length (and longer than `STRETCH_MIN` m) tore across the armpit.
+#: A face with an edge this many times its rest length (and longer than `STRETCH_MIN` m) tore across a joint.
 STRETCH_RATIO, STRETCH_MIN = 2.2, 0.06
 KNEE_Z, ANKLE_Z = 0.085, 0.055   # knee and ankle joints off the ground before seating
-#: Arms and head sit this high so his chest and thighs carry him, not his chin or an elbow.
-ELBOW_Z, WRIST_Z = 0.115, 0.10
+#: Elbow and wrist off the ground before seating. The forearm lies nearly level: the open hand reaches 18 cm past
+#: the wrist, and with any slope its fingertips go under and seating lifts the whole man to clear them.
+ELBOW_Z, WRIST_Z = 0.07, 0.056
+#: The casualty's arms, on the ground: upper arm out and back from the shoulder, forearm forward and in, so the
+#: hand lies beside his head. (forward, out) for each.
+UPPER_DIR, FORE_DIR = (-0.70, 0.71), (0.91, -0.41)
 NECK_LIFT, HEAD_LIFT = 0.05, 0.095
 
 
@@ -123,25 +156,7 @@ def _regroup(ob, vertices, group_name):
 
 
 def _mend(joints, meshes, prefix, spec):
-    """Give a rig what `_solve` needs and it lacks: hand joints, and the drape moved onto the chest."""
-    if "wrist_m" in spec:
-        for s in "LR":
-            el = joints[f"forearm_{s}"]
-            points = [ob.matrix_world @ v.co for _r, ob in meshes for v in _weighted_to(ob, f"{prefix}_forearm_{s}")]
-            far = sorted(points, key=lambda p: (p - el).length)[-max(1, len(points) // 10):]
-            axis = (sum(far, Vector()) / len(far) - el).normalized()
-            joints[f"hand_{s}"] = el + axis * spec["wrist_m"]
-            for _role, ob in meshes:
-                back = ob.matrix_world.inverted()
-                for v in _weighted_to(ob, f"{prefix}_forearm_{s}"):
-                    out = ob.matrix_world @ v.co - el
-                    along = out.dot(axis)
-                    if along <= spec["wrist_m"]:
-                        continue
-                    round_it = out - axis * along
-                    if round_it.length > CUFF_M:
-                        round_it *= CUFF_M / round_it.length
-                    v.co = back @ (el + axis * spec["wrist_m"] + round_it)
+    """Move the drape that lies on the chest off the head."""
     for role, ob in meshes:
         if role == spec.get("drape"):
             line = joints["neck"].z + 0.05
@@ -150,8 +165,10 @@ def _mend(joints, meshes, prefix, spec):
             _regroup(ob, [v for v in own if (ob.matrix_world @ v.co).z < line], f"{prefix}_spine")
 
 
-def _solve(joints):
-    """Joint -> matrix taking the standing rest pose to the prone rest pose, and the posed joint positions."""
+def _solve(joints, arm):
+    """Joint -> matrix taking the standing rest pose to the prone rest pose, and the posed joint positions.
+    His own arms stay on the chest's matrix (they are cut off unbent); `arm` is the row their replacement is built
+    from, and its lengths set the elbow and the wrist."""
     shoulder_z = 0.5 * (joints["upperarm_L"].z + joints["upperarm_R"].z)
     # standing (x forward, z up) -> prone (head toward +x, face down)
     lay = Matrix.Rotation(math.radians(90.0), 4, "Y")
@@ -168,26 +185,21 @@ def _solve(joints):
 
     posed = {}
     for side, sgn in (("L", -1.0), ("R", 1.0)):
-        sh, el, wr = (joints[f"{n}_{side}"] for n in ("upperarm", "forearm", "hand"))
-        l1 = (el - sh).length
-        l2 = (wr - el).length + HAND_TAIL
+        sh = joints[f"upperarm_{side}"]
+        upper, fore_len = ARM.upper_m(arm), ARM.forearm_m(arm)
         psh = prone @ sh
-        # elbow out and back, hand forward beside the head
-        dir1 = Vector((-0.22, sgn * 0.13, 0.0)).normalized()
-        e = psh + dir1 * math.sqrt(max(l1 * l1 - (psh.z - ELBOW_Z) ** 2, 1e-4))
+        dir1 = Vector((UPPER_DIR[0], sgn * UPPER_DIR[1], 0.0)).normalized()
+        e = psh + dir1 * math.sqrt(max(upper * upper - (psh.z - ELBOW_Z) ** 2, 1e-4))
         e.z = ELBOW_Z
-        e = psh + (e - psh).normalized() * l1
-        dir2 = Vector((0.38, -sgn * 0.056, 0.0)).normalized()
-        t = e + dir2 * math.sqrt(max(l2 * l2 - (e.z - WRIST_Z) ** 2, 1e-4))
-        t.z = WRIST_Z
-        t = e + (t - e).normalized() * l2
-        up = _aim(sh, el, back @ e)
-        now_el = up @ el
-        now_tail = up @ (wr + (wr - el).normalized() * HAND_TAIL)
-        fore = _aim(now_el, now_tail, back @ t) @ up
-        M[f"upperarm_{side}"] = up
-        M[f"forearm_{side}"] = M[f"hand_{side}"] = fore
-        posed[f"elbow_{side}"], posed[f"tail_{side}"] = prone @ now_el, t
+        e = psh + (e - psh).normalized() * upper
+        dir2 = Vector((FORE_DIR[0], sgn * FORE_DIR[1], 0.0)).normalized()
+        w = e + dir2 * math.sqrt(max(fore_len * fore_len - (e.z - WRIST_Z) ** 2, 1e-4))
+        w.z = WRIST_Z
+        along = (w - e).normalized()
+        M[f"upperarm_{side}"] = M[f"forearm_{side}"] = M[f"hand_{side}"] = Matrix.Identity(4)
+        posed[f"elbow_{side}"] = e
+        posed[f"wrist_{side}"] = e + along * fore_len
+        posed[f"tail_{side}"] = e + along * (fore_len + HAND_TAIL)
 
         hip, knee, ankle = (joints[f"{n}_{side}"] for n in ("thigh", "shin", "foot"))
         ky, ay = (0.115, 0.165) if side == "R" else (0.100, 0.115)
@@ -203,6 +215,7 @@ def _solve(joints):
         posed[f"knee_{side}"], posed[f"ankle_{side}"] = prone @ now_knee, prone @ now_ankle
 
     M = {k: prone @ m for k, m in M.items()}
+    M["prone"] = prone
     for k in ("pelvis", "spine", "neck", "head"):
         posed[k] = M[k] @ joints[k]
     for side in "LR":
@@ -300,48 +313,158 @@ def _no_red(img):
     return int(red.sum())
 
 
-def _glove_uv(ob, hand):
-    """The UV whose texel is nearest the median colour of the source hands: one flat glove colour from the bake."""
-    me = ob.data
-    img = next(n.image for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE")
-    w, h = img.size
-    px = img.pixels[:]
-    uvs = me.uv_layers.active.data
-    samples = []
-    for poly in me.polygons:
-        if not all(hand[v] > 0.5 for v in poly.vertices):
-            continue
-        u = sum((uvs[i].uv for i in poly.loop_indices), Vector((0.0, 0.0))) / poly.loop_total
-        k = 4 * (min(h - 1, int((u.y % 1.0) * h)) * w + min(w - 1, int((u.x % 1.0) * w)))
-        samples.append((tuple(px[k:k + 3]), u.copy()))
-    mid = [sorted(c[i] for c, _u in samples)[len(samples) // 2] for i in range(3)]
-    return min(samples, key=lambda s: sum((s[0][i] - mid[i]) ** 2 for i in range(3)))[1]
+def _frame(y, towards, z_sign=1.0):
+    """A part's frame: +Y along `y`, +Z the side of `towards` (or away from it) squared off `y`."""
+    y = y.normalized()
+    z = (towards - y * towards.dot(y)).normalized() * z_sign
+    return Matrix((y.cross(z), y, z)).transposed()
 
 
-def _glove(wrist, along, uv, material, uv_name):
-    """A closed glove, mitten and thumb, past the wrist along the forearm: low-poly, flat, on the bake."""
-    import bmesh
-    axis = along.normalized()
-    side = axis.cross(Vector((0.0, 0.0, 1.0))).normalized()
-    up = side.cross(axis).normalized()
-    basis = Matrix((axis, side, up)).transposed()
-    bm = bmesh.new()
-    for centre, size in (((HAND_TAIL, 0.0, 0.0), (0.050, 0.044, 0.027)), ((0.038, 0.036, -0.004), (0.028, 0.017, 0.016))):
-        made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.0)["verts"]
-        for v in made:
-            v.co = wrist + basis @ Vector([centre[i] + v.co[i] * size[i] for i in range(3)])
-    layer = bm.loops.layers.uv.new(uv_name)
-    for f in bm.faces:
-        f.smooth = False
-        for loop in f.loops:
-            loop[layer].uv = uv
-    me = bpy.data.meshes.new("glove")
-    bm.to_mesh(me)
-    bm.free()
-    me.materials.append(material)
-    ob = bpy.data.objects.new("glove", me)
-    bpy.context.scene.collection.objects.link(ob)
+def _part_object(part, name, at, basis, material, uv_name):
+    """One arm part as a mesh object, placed: every vertex at `at` + `basis` * its own local position."""
+    verts = np.array([at + basis @ Vector(v) for v in part["verts"]])
+    normals = np.array([(basis @ Vector(n)).normalized() for n in part["normals"]])
+    ob = HB.to_object(dict(part, verts=verts, normals=normals), name, material=material)
+    ob.data.uv_layers[0].name = uv_name
     return ob
+
+
+def _arm_meshes(posed, joints, prone, figure, material, uv_name):
+    """His new arms: (role, object, bone) for each part. The rigs call the anatomical RIGHT arm bone side `_L`
+    (-y once he is face down), so bone `_L` takes the library's right-hand part."""
+    out = []
+    for bone, lib in (("L", "R"), ("R", "L")):
+        sh, el, wr = (posed[f"{n}_{bone}"] for n in ("shoulder", "elbow", "wrist"))
+        along = wr - el
+        # the elbow folds toward the upper arm's -Z; the back of the hand, the forearm's +Z, is up
+        upper = _frame(el - sh, along, -1.0)
+        fore = _frame(along, Vector((0.0, 0.0, 1.0)))
+        out.append(("uniform", _part_object(ARM.part("upperarm", lib, figure), f"up_{bone}", sh, upper, material, uv_name),
+                    f"upperarm_{bone}"))
+        out.append(("uniform", _part_object(ARM.part("forearm", lib, figure), f"fore_{bone}", el, fore, material, uv_name),
+                    f"forearm_{bone}"))
+        out.append(("skin_shadow", _part_object(hand_part(lib, figure), f"hand_{bone}", el, fore, material, uv_name),
+                    f"forearm_{bone}"))
+    return out
+
+
+#: The source figure's own flat shoulder ball lies within this of the shoulder, on zero-area UVs (the arm
+#: library's note); it pokes out of the new sleeve head, so it leaves with the old arm.
+BALL_M = 0.080
+
+
+def _arm_bone(bone):
+    return bone.startswith(("upperarm", "forearm"))
+
+
+def _faces_to_drop(ob, weights, pivots):
+    """Vertices that leave: every one an arm leads, and those of the shoulder ball."""
+    world = ob.matrix_world
+    gone = [_arm_bone(max(w, key=w.get)) if w else False for w in weights]
+    uv = ob.data.uv_layers.active.data
+    for poly in ob.data.polygons:
+        a, b, c = (uv[i].uv for i in list(poly.loop_indices)[:3])
+        if abs((b - a).cross(c - a)) < 1e-9 and all(min((world @ ob.data.vertices[v].co - p).length for p in pivots) < BALL_M
+                                                     for v in poly.vertices):
+            for v in poly.vertices:
+                gone[v] = True
+    return gone
+
+
+def _armholes(baked, pivots, figure, material, uv_name):
+    """One patch of sleeve cloth a shoulder, closing the hole the old arm leaves: a fan from the edge where its
+    faces met the faces that stay. (The arm parts' liner is made for a standing man and sticks out of this one's
+    chest.) `baked` is [(object, keep, weights, gone)] before the cut. Returns (object, weights) or None."""
+    key = lambda p: tuple(round(x, 4) for x in p)
+    stays, leaves, at = {}, set(), {}
+    for ob, keep, weights, gone in baked:
+        for poly in ob.data.polygons:
+            vs = list(poly.vertices)
+            if not all(keep[v] for v in vs):
+                continue
+            ks = [key(ob.matrix_world @ ob.data.vertices[v].co) for v in vs]
+            out = any(gone[v] for v in vs)
+            for i, v in enumerate(vs):
+                a, b = ks[i], ks[(i + 1) % len(vs)]
+                if a == b:
+                    continue
+                if out:
+                    leaves.add(frozenset((a, b)))
+                else:
+                    stays[frozenset((a, b))] = (a, b)
+                    own = {bone: share for bone, share in weights[v].items() if not _arm_bone(bone)}
+                    at[a] = {bone: share / sum(own.values()) for bone, share in own.items()}
+    rim = [stays[e] for e in stays if e in leaves]
+    skin = ARM.SKINS[figure]
+    (x, y, w, h), (aw, ah) = skin["upperarm"]["base"], skin["atlas"]
+    patch = [((x + 2) / aw, (y + 2) / ah), ((x + w - 2) / aw, (y + 2) / ah), ((x + w / 2) / aw, (y + h - 2) / ah)]
+    verts, uvs, out_weights = [], [], []
+    for pivot in pivots:
+        near = [(Vector(a), Vector(b)) for a, b in rim
+                if min(pivots, key=lambda p: (Vector(a) - p).length) == pivot]
+        if not near:
+            continue
+        middle = sum((a + b for a, b in near), Vector()) / (2 * len(near))
+        apex = middle.lerp(pivot, 0.5)                       # half way into the new sleeve's head
+        for a, b in near:
+            # the face that stays runs a -> b, so the patch runs b -> a and faces the same way out
+            verts += [tuple(b), tuple(a), tuple(apex)]
+            uvs += patch
+            out_weights += [at[key(b)], at[key(a)], {"spine": 1.0}]
+    if not verts:
+        return None
+    V = np.array(verts)
+    T = np.arange(len(V)).reshape(-1, 3)
+    ob = HB.to_object(dict(verts=V, tris=T, uvs=np.array(uvs), normals=ARM._normals(V, T)), "armholes", material=material)
+    ob.data.uv_layers[0].name = uv_name
+    return ob, out_weights
+
+
+#: The shoulder plug: how far it reaches in from the shoulder, and its half-sizes (along the body, up) at the chest
+#: end and at the shoulder end, where the sleeve's head swallows it.
+PLUG_IN_M, PLUG_CHEST, PLUG_HEAD, PLUG_SIDES = 0.15, (0.115, 0.062), (0.052, 0.052), 8
+
+
+def _plug(pivot, spine_y, figure, material, uv_name):
+    """A closed stub of shirt from inside the chest to the shoulder. The source vest is open at the side, so with the
+    old arm gone the ground shows between vest and sleeve."""
+    inward = Vector((0.0, 1.0 if pivot.y < spine_y else -1.0, 0.0))
+    skin = ARM.SKINS[figure]
+    (x, y, w, h), (aw, ah) = skin["upperarm"]["base"], skin["atlas"]
+    patch = [((x + 2) / aw, (y + 2) / ah), ((x + w - 2) / aw, (y + 2) / ah), ((x + w / 2) / aw, (y + h - 2) / ah)]
+
+    def ring(at, size):
+        turn = lambda i: 2.0 * math.pi * i / PLUG_SIDES
+        return [at + Vector((size[0] * math.cos(turn(i)), 0.0, size[1] * math.sin(turn(i)))) for i in range(PLUG_SIDES)]
+
+    deep = pivot + inward * PLUG_IN_M
+    a, b = ring(deep, PLUG_CHEST), ring(pivot, PLUG_HEAD)
+    middle = (deep + pivot) / 2
+    verts, uvs = [], []
+    for i in range(PLUG_SIDES):
+        j = (i + 1) % PLUG_SIDES
+        for tri in ((a[i], a[j], b[j]), (a[i], b[j], b[i]), (deep, a[j], a[i]), (pivot, b[i], b[j])):
+            # face out from the stub's middle, whichever side of the man this is
+            n = (tri[1] - tri[0]).cross(tri[2] - tri[0])
+            if n.dot(sum(tri, Vector()) / 3 - middle) < 0:
+                tri = (tri[0], tri[2], tri[1])
+            verts += [tuple(v) for v in tri]
+            uvs += patch
+    V = np.array(verts)
+    T = np.arange(len(V)).reshape(-1, 3)
+    ob = HB.to_object(dict(verts=V, tris=T, uvs=np.array(uvs), normals=ARM._normals(V, T)), "plug", material=material)
+    ob.data.uv_layers[0].name = uv_name
+    return ob
+
+
+def _join(objects):
+    """Join `objects` into the first: vertex groups merge by name."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for ob in objects:
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.object.join()
+    return objects[0]
 
 
 def _cut(ob, keep_vertex):
@@ -367,18 +490,17 @@ def _bind(ob, arm_obj, weights):
 
 
 def _thin(meshes, target):
-    """Collapse the body to about `target` triangles in all, the gloves left alone. The source is unwelded flat
-    triangles, so it is welded first (UVs are per corner and survive) or the collapse would tear it apart."""
+    """Collapse the body to about `target` triangles in all. The source is unwelded flat triangles, so it is welded
+    first (UVs are per corner and survive) or the collapse would tear it apart."""
     import bmesh
-    body = [ob for role, ob, _w in meshes if role != "skin_shadow"]
-    keep = sum(len(ob.data.polygons) for role, ob, _w in meshes if role == "skin_shadow")
+    body = [ob for _role, ob, _w in meshes]
     for ob in body:
         bm = bmesh.new()
         bm.from_mesh(ob.data)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
         bm.to_mesh(ob.data)
         bm.free()
-    ratio = (target - keep) / sum(len(ob.data.polygons) for ob in body)
+    ratio = target / sum(len(ob.data.polygons) for ob in body)
     for ob in body:
         bpy.ops.object.select_all(action="DESELECT")
         ob.select_set(True)
@@ -388,64 +510,14 @@ def _thin(meshes, target):
         mod.use_collapse_triangulate = True
         bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
         bpy.ops.object.modifier_apply(modifier=mod.name)
-        custom = ob.data.attributes.get("custom_normal")
-        if custom:
-            ob.data.attributes.remove(custom)
-        ob.data.shade_flat()
+        _flat(ob)
 
 
-def _unweb(ob):
-    """Cut the armpit web. The source skins smoothly from chest to upper arm, and with an arm thrown forward that
-    skin draws out into a spike (48 cm on `wounded_kdf`). A vertex that shared arm and torso keeps its heavier
-    bone, and a face that still spans both is dropped; `_shoulder_cap` fills the joint it leaves."""
-    import bmesh
-    names = [g.name.split("_", 1)[1] for g in ob.vertex_groups]
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    deform = bm.verts.layers.deform.verify()
-    lead = lambda v: max(v[deform].items(), key=lambda g: g[1])[0]
-    arm = lambda i: names[i].startswith(("upperarm", "forearm"))
-    torso = lambda i: names[i] in TORSO
-    for v in bm.verts:
-        used = [i for i, w in v[deform].items() if w > 0.0]
-        if any(map(arm, used)) and any(map(torso, used)):
-            top = lead(v)
-            v[deform].clear()
-            v[deform][top] = 1.0
-    web = [f for f in bm.faces if any(arm(lead(v)) for v in f.verts) and any(torso(lead(v)) for v in f.verts)]
-    bmesh.ops.delete(bm, geom=web, context="FACES")
-    bm.to_mesh(ob.data)
-    bm.free()
-    return len(web)
-
-
-def _shoulder_cap(ob, shoulder, elbow, bone, uv):
-    """A low-poly ball on the shoulder pivot, as thick as the sleeve there. It sits on the joint the upper arm
-    turns about, so no clip can pull it off the chest or off the arm."""
-    import bmesh
-    axis = (elbow - shoulder).normalized()
-    index = ob.vertex_groups.find(bone)
-    near = []
-    for v in ob.data.vertices:
-        out = v.co - shoulder
-        if 0.0 < out.dot(axis) < 0.14 and any(g.group == index and g.weight > 0.5 for g in v.groups):
-            near.append((out - axis * out.dot(axis)).length)
-    radius = sorted(near)[len(near) // 2]
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    deform = bm.verts.layers.deform.verify()
-    layer = bm.loops.layers.uv.active
-    made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=radius)["verts"]
-    for v in made:
-        v.co += shoulder
-        v[deform][index] = 1.0
-    for face in {f for v in made for f in v.link_faces}:
-        face.smooth = False
-        for loop in face.loops:
-            loop[layer].uv = uv
-    bm.to_mesh(ob.data)
-    bm.free()
-    return radius
+def _flat(ob):
+    custom = ob.data.attributes.get("custom_normal")
+    if custom:
+        ob.data.attributes.remove(custom)
+    ob.data.shade_flat()
 
 
 def _bone_table(posed, crown_x):
@@ -473,7 +545,7 @@ def build(team_id, out_path, tex, tris_target):
     prefix = spec["prefix"]
     arm, joints, meshes = _load_source(spec["team"], prefix)
     _mend(joints, meshes, prefix, spec)
-    M, posed = _solve(joints)
+    M, posed = _solve(joints, spec["arm"])
     baked = []
     for role, ob in meshes:
         _squash(ob, prefix, joints["spine"].x)
@@ -491,58 +563,58 @@ def build(team_id, out_path, tex, tris_target):
 
     wounded._arm_geometry = arm_geometry
     wounded.CRAWL_PULL_M *= PULL_SHARE
-    wounded.WRIST_Y = spec.get("hand_line_m", 0.5 * (posed["tail_R"].y - posed["tail_L"].y))   # the crawl's hand line
+    wounded.ARMS_REST = True
+    wounded.WRIST_Y = 0.5 * (posed["tail_R"].y - posed["tail_L"].y)   # the crawl's hand line
 
     crown_x = max(v.co.x for _r, ob, _b in baked for v in ob.data.vertices)
     arm_obj = rig.build_armature(_bone_table(posed, crown_x))
 
-    # One mesh per role, this figure's vertices only. The source fists are torn where the carbine was fused into
-    # them, so they are dropped and two clean gloves take their place, as `skin_shadow`, the role the crawl is
-    # measured on (`tools/src/mesh_wounded.test.ts`).
-    if "glove_from" in spec:
-        donor = next(ob for role, ob, _b in baked if role == spec["glove_from"])
-        uv = _glove_uv(donor, [1.0] * len(donor.data.vertices))
-    else:
-        donor, source_hands = next((ob, b[2]) for _r, ob, b in baked if sum(h > 0.5 for h in b[2]) > 100)
-        uv = _glove_uv(donor, source_hands)
-    material, uv_name = donor.data.materials[0], donor.data.uv_layers.active.name
-    gloves = []
-    for side in "LR":
-        along = posed[f"tail_{side}"] - posed[f"elbow_{side}"]
-        glove = _glove(posed[f"tail_{side}"] - along.normalized() * HAND_TAIL, along, uv, material, uv_name)
-        gloves.append((glove, [{f"forearm_{side}": 1.0}] * len(glove.data.vertices)))
+    # One mesh per role, this figure's vertices only, and none of his own arms: GH-2817's parts take their place.
     final = []
-    for role, ob, (keep, weights, hand) in baked:
-        mask = [k and h <= 0.5 for k, h in zip(keep, hand)]
+    pivots = [posed["shoulder_L"], posed["shoulder_R"]]
+    cloth = next(ob for role, ob, _b in baked if role == "uniform")
+    gone = [_faces_to_drop(ob, weights, pivots) for _r, ob, (_k, weights, _h) in baked]
+    patch = _armholes([(ob, keep, weights, out) for (_r, ob, (keep, weights, _h)), out in zip(baked, gone)],
+                      pivots, spec["arm"], cloth.data.materials[0], cloth.data.uv_layers.active.name)
+    for (role, ob, (keep, weights, _hand)), out in zip(baked, gone):
+        mask = [k and not g for k, g in zip(keep, out)]
         _cut(ob, mask)
-        final.append((role, ob, [w for w, m in zip(weights, mask) if m]))
-    bpy.ops.object.select_all(action="DESELECT")
-    for glove, _w in gloves:
-        glove.select_set(True)
-    bpy.context.view_layer.objects.active = gloves[0][0]
-    bpy.ops.object.join()
-    final.append(("skin_shadow", gloves[0][0], gloves[0][1] + gloves[1][1]))
-    for o in [o for o in bpy.data.objects if o.type != "ARMATURE" and o not in [f[1] for f in final]]:
+        # what stays is chest and legs: no share of an arm, or the clips drag it out after the new arm in a spike
+        own = [{bone: share for bone, share in w.items() if not _arm_bone(bone)} for w, m in zip(weights, mask) if m]
+        final.append((role, ob, [{bone: share / sum(w.values()) for bone, share in w.items()} for w in own]))
+    keep_obs = [f[1] for f in final] + ([patch[0]] if patch else [])
+    for o in [o for o in bpy.data.objects if o.type != "ARMATURE" and o not in keep_obs]:
         bpy.data.objects.remove(o, do_unlink=True)
     for role, ob, weights in final:
         ob.name = ob.data.name = role
         ob["rl_role"] = role
         _bind(ob, arm_obj, weights)
 
+    sleeve = next(ob for role, ob, _w in final if role == "uniform")
+    if patch:
+        ob, weights = patch
+        ob.data.calc_loop_triangles()
+        print(f"[{team_id}] armholes closed with {len(ob.data.loop_triangles)} triangles")
+        _bind(ob, arm_obj, weights)
+        _join([sleeve, ob])                                  # before thinning, so the two collapse as one skin
+    arms = _arm_meshes(posed, joints, M["prone"], spec["arm"], sleeve.data.materials[0],
+                       sleeve.data.uv_layers.active.name)
+    for bone in ("L", "R"):
+        plug = _plug(posed[f"shoulder_{bone}"], posed["spine"].y, spec["arm"], sleeve.data.materials[0],
+                     sleeve.data.uv_layers.active.name)
+        arms.append(("uniform", plug, "spine"))             # with the arms: not thinned
+    for _role, ob, bone in arms:
+        ob.data.calc_loop_triangles()
+        _bind(ob, arm_obj, [{bone: 1.0}] * len(ob.data.vertices))
     if tris_target:
-        _thin(final, tris_target)
-    for role, ob, _w in final:
-        cut = _unweb(ob)
-        if not cut:
-            continue
-        print(f"[{team_id}] {role}: {cut} faces between arm and torso dropped")
-        for side in "LR":
-            bone = f"{wounded.PREFIX}_upperarm_{side}"
-            index = ob.vertex_groups.find(bone)
-            sleeve = [1.0 if any(g.group == index and g.weight > 0.5 for g in v.groups) else 0.0
-                      for v in ob.data.vertices]
-            radius = _shoulder_cap(ob, posed[f"shoulder_{side}"], posed[f"elbow_{side}"], bone, _glove_uv(ob, sleeve))
-            print(f"[{team_id}] shoulder {side}: cap of radius {radius:.3f} m")
+        _thin(final, tris_target - sum(len(ob.data.loop_triangles) for _r, ob, _b in arms))
+    for _role, ob, _bone in arms:
+        if _role == "uniform":
+            _flat(ob)
+    _join([sleeve] + [ob for role, ob, _b in arms if role == "uniform"])
+    hands = _join([ob for role, ob, _b in arms if role == "skin_shadow"])
+    hands.name = hands.data.name = hands["rl_role"] = "skin_shadow"
+    final.append(("skin_shadow", hands, []))
 
     for img in bpy.data.images:
         if img.size[0] > tex:
