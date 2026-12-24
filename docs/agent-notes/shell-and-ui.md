@@ -20,6 +20,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   touched: an event keeps its own `t`, and the Worker adds 60 s for every heartbeat in a request however many arrive together.
   `requests-per-mission.test.ts` pins the count for a scripted seven-minute win, 10 requests before and 5 after, on the same events.
   A page that dies with no signal (a browser crash) loses what waits: at most six heartbeats, where it was one.
+- **When the server has enough for the day (GH-3129).** `POST /api/events` answers a request one of its day counts refused with the
+  same 204 and no body, plus `retry-after`: the whole seconds to the next UTC day. Every other refusal (the per-minute limiter, a bad
+  origin, a malformed body, a database error) keeps the bare 204. The page reads that one header from every `fetch` answer
+  (`browserTransport`'s `heed`) into `telemetry/send-rest.ts`: while the rest lasts, the gate in `reportLine` drops an event at `push`
+  and a flush of any kind empties the queue and sends nothing. Nothing is shown and nothing is stored: the rest lives in memory, so a
+  reload sends its first report and is told again. Any whole seconds are heeded, cut to a day; anything else is no rest. An older
+  page never reads the answer and an older server never sends the header, so both pairings behave as before. `reportLine` is the one
+  wiring of queue, gate and interval, shared by `initTelemetry` and the tests; `Telemetry.ids()` does not read the rest.
 - **Field signal (GH-1410): `client_error`, `perf_sample`, `boot`.** Three more event types on the SAME sender, schema
   (`data/schemas/telemetry_event.schema.json` and its twin `packages/data/src/telemetry.ts`, pinned by `telemetry.test.ts`)
   and switch, so they leave only where the others do and stop wherever the others stop (dev, tests, CI, GPC, DNT,

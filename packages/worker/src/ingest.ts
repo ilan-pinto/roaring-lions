@@ -1,6 +1,6 @@
 import { isTelemetryEvent, type TelemetryEvent } from '@lions/data/telemetry';
 import type { D1Like, D1Stmt, Env } from './d1';
-import { anySpent, bumpAll, ipBudgetAddress, ipKey, ipSecret, type DayBudget } from './rate-day';
+import { anySpent, bumpAll, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, type DayBudget } from './rate-day';
 import { readCapped } from './read-capped';
 import { errorSummary } from './match/error-summary';
 
@@ -8,6 +8,17 @@ const MAX_BODY = 64 * 1024;
 const MAX_EVENTS = 50;
 const HEARTBEAT_SECONDS = 60;
 const NO_CONTENT = (): Response => new Response(null, { status: 204 });
+/**
+ * GH-3129: the answer to a request one of the day's counts refused. It is the same 204 with no body, so a page that reads no answer
+ * (every build before this one, and every beacon) is told nothing new; `retry-after` carries the whole seconds to the next UTC day,
+ * when all three counts start again, and a page that reads it sends no more reports until then. Only a day's count answers this way:
+ * the per-minute limiter, a bad origin, a malformed body and a database error keep the bare 204. The answer does not name the count
+ * that was spent. It adds no statement: a request `anySpent` refuses has written nothing, and one refused by a `bump` that lost a
+ * race has written what it always did (the counts taken before the full one). `no-store` so that no cache ever hands one page's
+ * answer to another.
+ */
+const ENOUGH_FOR_TODAY = (now: number): Response =>
+  new Response(null, { status: 204, headers: { 'retry-after': String(secondsToNextDay(now)), 'cache-control': 'no-store' } });
 /**
  * #559 M-3: requests a day that may write. The game flushes at most every
  * 30 s while something is queued and beats once a minute, so a player sends
@@ -27,7 +38,7 @@ function originAllowed(req: Request, env: Env): boolean {
   return origin === own || extra.includes(origin);
 }
 
-/** POST /api/events. Always 204: the game never waits on this and never retries. */
+/** POST /api/events. Always 204: the game never waits on this and never retries. A day's count that is spent adds `retry-after` (GH-3129). */
 export async function handleIngest(req: Request, env: Env, now: number): Promise<Response> {
   let events: TelemetryEvent[] = [];
   try {
@@ -54,7 +65,7 @@ export async function handleIngest(req: Request, env: Env, now: number): Promise
     const player = valid[0]?.player;
     events = valid.filter((e) => e.player === player);
     if (player === undefined || events.length === 0) return NO_CONTENT();
-    if (!(await withinBudget(env, req, player, now))) return NO_CONTENT();
+    if (!(await withinBudget(env, req, player, now))) return ENOUGH_FOR_TODAY(now);
 
     // One row for the whole request: the events as a JSON array (`events_all` expands it).
     const stmts: D1Stmt[] = [

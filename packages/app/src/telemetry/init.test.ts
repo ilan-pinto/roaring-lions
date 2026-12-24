@@ -339,3 +339,45 @@ describe('the profile screen is wired to it (GH-1431)', () => {
     expect(main).not.toMatch(/telemetryPlayer:[^\n]*ids\(\)/);
   });
 });
+
+describe('initTelemetry heeds the server\'s "enough for today" (GH-3129)', () => {
+  /** Boots the page with reports on against a `fetch` answering `answer()`, and returns the bodies sent and the store. */
+  async function boot(answer: () => Response) {
+    const store = installStorage();
+    window.history.pushState({}, '', 'http://localhost:3000/?telemetry');
+    const bodies: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: { body: string }) => { bodies.push(init.body); return answer(); }));
+    vi.resetModules();
+    const mod = await import('./index');
+    const tel = mod.initTelemetry({ dev: false });
+    /** A crash is sent at once, not at the next interval: the one event a test can send without a clock. */
+    const crash = async (name: string) => {
+      window.dispatchEvent(new ErrorEvent('error', { error: new Error(name), message: name }));
+      await new Promise((r) => setTimeout(r, 0)); // the answer is read
+    };
+    const keys = () => Array.from({ length: store.length }, (_, i) => store.key(i)).sort();
+    return { tel, bodies, crash, keys };
+  }
+
+  it('after an answer with retry-after nothing more leaves the page, and nothing is written to storage for it', async () => {
+    const p = await boot(() => new Response(null, { status: 204, headers: { 'retry-after': '600' } }));
+    const before = p.keys();
+    await p.crash('first');
+    expect(p.bodies).toHaveLength(1);
+    await p.crash('second');
+    p.tel.boot(100);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(p.bodies).toHaveLength(1);
+    expect(p.keys()).toEqual(before);
+    expect(before).toEqual([PLAYER_KEY]);
+    // Resting is not an opt-out: a feedback note still carries its ids, and the Settings switch still reads ON.
+    expect(p.tel.ids()).not.toBeNull();
+  });
+
+  it('after the answer of an older server (a bare 204) the page goes on sending', async () => {
+    const p = await boot(() => new Response(null, { status: 204 }));
+    await p.crash('first');
+    await p.crash('second');
+    expect(p.bodies).toHaveLength(2);
+  });
+});

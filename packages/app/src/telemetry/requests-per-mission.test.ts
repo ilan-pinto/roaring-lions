@@ -1,7 +1,7 @@
 /**
- * GH-3129: how many requests one seven-minute mission costs, counted through the real queue (`Sender`), the real gate (`gatedSink`), the
- * real interval rule (`flushWhenDue`) and the real event code (`createTelemetry`), on a hand-stepped clock. Only the network is a fake:
- * each `post` or `beacon` is one request, and its body is kept.
+ * GH-3129: how many requests one seven-minute mission costs, counted through the page's own wiring of queue, gate and interval rule
+ * (`reportLine`, the function `initTelemetry` calls) and the real event code (`createTelemetry`), on a hand-stepped clock. Only the
+ * network is a fake: each `post` or `beacon` is one request, its body is kept, and a `post` is answered by the test's `server`.
  *
  * The same script is run twice: with `holdMs` 0, which is the rule before this change (every queued event leaves at the next interval
  * flush), and with the shipped `HOLD_MS`. What must NOT change between the two is what arrives: the same events, and so the same play
@@ -11,8 +11,9 @@
 import { describe, it, expect } from 'vitest';
 import type { TelemetryEvent } from '@lions/data/telemetry';
 import type { MissionEvent } from '@lions/sim';
-import { createTelemetry, flushWhenDue, gatedSink, FLUSH_MS, HEARTBEAT_MS, type MissionTelemetry, type Telemetry } from './index';
-import { Sender, HOLD_MS, WAITING_TYPES } from './sender';
+import { createTelemetry, reportLine, FLUSH_MS, HEARTBEAT_MS, type MissionTelemetry, type Telemetry } from './index';
+import { HOLD_MS, WAITING_TYPES } from './sender';
+import { REST_MAX_S } from './send-rest';
 import type { RuntimeView } from './events';
 
 /** What the server adds to a player's time for one request: 60 s a heartbeat (a literal here, not the Worker's constant). */
@@ -29,11 +30,20 @@ interface Page {
   setVisible(v: boolean): void;
   optOut(): void;
   queued(): number;
+  resting(): boolean;
+  /** The page's clock, and a way to set it (a player who changes the time). */
+  now(): number;
+  setNow(ms: number): void;
 }
 
-/** One page load at 12:00:00.000 UTC on a fixed day. `holdMs` 0 is the rule before GH-3129. */
-function page(holdMs: number): Page {
-  let now = Date.UTC(2026, 11, 24, 12, 0, 0);
+/** What the fake server answers a `post`: the `retry-after` header's value, or null for none (the answer of every server before GH-3129). */
+type Server = (now: number, events: TelemetryEvent[]) => string | null;
+const OLD_SERVER: Server = () => null;
+const NOON = Date.UTC(2026, 11, 24, 12, 0, 0);
+
+/** One page load, at 12:00:00.000 UTC on a fixed day unless told otherwise. `holdMs` 0 is the rule before GH-3129. */
+function page(holdMs: number, server: Server = OLD_SERVER, start = NOON): Page {
+  let now = start;
   let visible = true;
   let optedOut = false;
   const requests: Page['requests'] = [];
@@ -46,23 +56,26 @@ function page(holdMs: number): Page {
   let onPagehide: (() => void) | undefined;
   let onHidden: (() => void) | undefined;
   const parse = (body: string): TelemetryEvent[] => (JSON.parse(body) as { events: TelemetryEvent[] }).events;
-  const sender = new Sender(
-    {
-      post: (body) => void requests.push({ events: parse(body), beacon: false }),
+  const line = reportLine({
+    transport: (heed) => ({
+      post: (body) => {
+        const events = parse(body);
+        requests.push({ events, beacon: false });
+        heed(server(now, events));
+      },
+      // A beacon has no answer to read: the server is not asked.
       beacon: (body) => {
         requests.push({ events: parse(body), beacon: true });
         return true;
       },
-    },
-    50,
-    500,
-    48 * 1024,
-    () => now,
-    holdMs
-  );
-  const sink = gatedSink(sender, () => optedOut);
+    }),
+    now: () => now,
+    optedOut: () => optedOut,
+    holdMs,
+  });
+  const sink = line.sink;
   // The page's own interval is registered FIRST, at boot, as `initTelemetry` does; a mission's heartbeat interval comes later.
-  every(() => flushWhenDue(sender, sink, () => optedOut), FLUSH_MS);
+  every(line.tick, FLUSH_MS);
   const tel = createTelemetry({
     identity: { player: '0f8fad5b-d9cb-469f-a165-70867728950e', returning: true, optedOut: false },
     newSession: () => '7c9e6679-7425-40de-944b-e07fc1f90ae7',
@@ -105,7 +118,12 @@ function page(holdMs: number): Page {
     optOut: () => {
       optedOut = true;
     },
-    queued: () => sender.pending,
+    queued: line.pending,
+    resting: line.resting,
+    now: () => now,
+    setNow: (ms) => {
+      now = ms;
+    },
   };
 }
 
@@ -289,3 +307,146 @@ describe('a mission with no news: heartbeats wait, and are never lost to a close
     expect(p.requests.length).toBe(sent);
   });
 });
+
+describe('the server has enough for the day: the page stops sending until the next UTC day (GH-3129)', () => {
+  /** A server whose day is full: every answer carries the whole seconds to the next 00:00 UTC, worked out here from the page's clock. */
+  const FULL: Server = (now) => String(Math.ceil((86_400_000 - (now % 86_400_000)) / 1000));
+
+  it('a full day, a seven-minute win: 6 requests go to a server that says nothing (all refused), 1 to a server that says so', () => {
+    // The old answer: the page cannot know, and sends everything.
+    const blind = page(HOLD_MS, OLD_SERVER);
+    sevenMinuteWin(blind);
+    expect(blind.requests.length).toBe(6);
+    expect(blind.resting()).toBe(false);
+    // The new answer: the boot's request is told, and nothing follows it. Nothing is queued either.
+    const told = page(HOLD_MS, FULL);
+    sevenMinuteWin(told);
+    expect(told.requests.map((r) => r.events.map((e) => e.type))).toEqual([['session_start', 'boot']]);
+    expect(told.resting()).toBe(true);
+    expect(told.queued()).toBe(0);
+  });
+
+  it('nothing leaves by any door while it rests: not the interval, a mission end, a hidden page or a closed tab', () => {
+    const p = page(HOLD_MS, FULL);
+    p.tel.sessionStart('menu', 'three');
+    p.run(40);
+    expect(p.requests.length).toBe(1);
+    const mission = p.tel.missionStarted('deir_amun_2', false, () => viewAt(0));
+    p.run(400);
+    p.hidden();
+    mission.end();
+    p.tel.missionStarted('deir_amun_2', true, () => viewAt(0));
+    p.run(100);
+    p.pagehide();
+    expect(p.requests.length).toBe(1);
+    expect(p.queued()).toBe(0);
+  });
+
+  it('it starts again at the next UTC day, with that day\'s events only: nothing from the rest is sent late', () => {
+    // 23:50:00 UTC. The first request is answered "600 seconds".
+    const start = Date.UTC(2026, 11, 24, 23, 50, 0);
+    const midnight = Date.UTC(2026, 11, 25, 0, 0, 0);
+    let full = true;
+    const p = page(HOLD_MS, (now) => (full ? String(Math.ceil((midnight - now) / 1000)) : null), start);
+    p.tel.sessionStart('menu', 'three');
+    p.run(30);
+    expect(p.requests.length).toBe(1);
+    const mission = p.tel.missionStarted('deir_amun_2', false, () => viewAt(0));
+    // To 23:59:59: resting, nothing sent.
+    p.run(569);
+    expect(p.now()).toBe(midnight - 1000);
+    expect(p.resting()).toBe(true);
+    expect(p.requests.length).toBe(1);
+    // Midnight: the rest is over and the server's new day has room.
+    full = false;
+    p.run(1);
+    expect(p.resting()).toBe(false);
+    p.run(200);
+    mission.end();
+    const after = p.requests.slice(1).flatMap((r) => r.events);
+    expect(after.length).toBeGreaterThan(0);
+    for (const e of after) expect(e.t).toBeGreaterThanOrEqual(midnight);
+    // The mission's start was dropped during the rest; its end, on the new day, is sent.
+    expect(after.map((e) => e.type)).not.toContain('mission_start');
+    expect(after.at(-1)?.type).toBe('mission_end');
+  });
+
+  it('an answer of the old kind in the middle of a day changes nothing: the page goes on sending', () => {
+    const p = page(HOLD_MS, OLD_SERVER);
+    sevenMinuteWin(p);
+    const again = page(HOLD_MS);
+    sevenMinuteWin(again);
+    expect(p.requests.map((r) => r.events.map((e) => e.type))).toEqual(again.requests.map((r) => r.events.map((e) => e.type)));
+    expect(p.requests.length).toBe(6);
+  });
+
+  it('a nonsense answer is not heeded, and a huge one is cut to a day', () => {
+    for (const junk of ['', '0', '-5', '1.5', '1e9', ' 60', 'soon', 'Wed, 21 Oct 2026 07:28:00 GMT', '1234567890']) {
+      const p = page(HOLD_MS, () => junk);
+      p.tel.sessionStart('menu', 'three');
+      p.run(30);
+      expect(p.resting(), JSON.stringify(junk)).toBe(false);
+    }
+    const p = page(HOLD_MS, () => '999999999');
+    p.tel.sessionStart('menu', 'three');
+    p.run(30);
+    expect(p.resting()).toBe(true);
+    p.run(REST_MAX_S - 1);
+    expect(p.resting()).toBe(true);
+    p.run(1);
+    expect(p.resting()).toBe(false);
+  });
+
+  it('a clock set back during a rest does not lengthen it past a day', () => {
+    const p = page(HOLD_MS, () => '600');
+    p.tel.sessionStart('menu', 'three');
+    p.run(30);
+    expect(p.resting()).toBe(true);
+    p.setNow(p.now() - 30 * 86_400_000);
+    expect(p.resting()).toBe(false);
+  });
+
+  it('a short rest is heeded too (any whole seconds): 90 s of silence, then sending again', () => {
+    let first = true;
+    const p = page(HOLD_MS, () => (first ? ((first = false), '90') : null));
+    p.tel.sessionStart('menu', 'three');
+    p.run(30);
+    p.tel.tutorialStep(1, 5);
+    p.run(60);
+    expect(p.requests.length).toBe(1);
+    p.run(30);
+    p.tel.tutorialStep(2, 5);
+    p.run(30);
+    expect(p.requests.length).toBe(2);
+    expect(p.requests[1]?.events.map((e) => e.type)).toEqual(['tutorial_step']);
+  });
+
+  it('an answer that arrives late: what was queued meanwhile is dropped at the next interval, not kept for tomorrow', () => {
+    // The network here answers when the test says, as a real one does, not inside `post`.
+    let now = NOON;
+    let heed: (h: string | null) => void = () => {};
+    const posts: string[] = [];
+    const line = reportLine({
+      transport: (h) => {
+        heed = h;
+        return { post: (b) => void posts.push(b), beacon: () => true };
+      },
+      now: () => now,
+      optedOut: () => false,
+    });
+    const envelope = { v: 1 as const, player: '0f8fad5b-d9cb-469f-a165-70867728950e', session: '7c9e6679-7425-40de-944b-e07fc1f90ae7', build: '0.140.0' };
+    const beat = (t: number): TelemetryEvent => ({ ...envelope, t, type: 'heartbeat', mission: 'm', tick: 1 });
+    line.sink.push({ ...envelope, t: now, type: 'mission_start', mission: 'm', replay: false });
+    line.tick();
+    expect(posts.length).toBe(1);
+    // A heartbeat is queued while that request is in the air; then its answer lands.
+    line.sink.push(beat(now));
+    expect(line.pending()).toBe(1);
+    heed('600');
+    now += FLUSH_MS;
+    line.tick();
+    expect(line.pending()).toBe(0);
+    expect(posts.length).toBe(1);
+  });
+});
+

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import type { TelemetryEvent } from '@lions/data/telemetry';
 import { Sender, browserTransport, SENDER_MAX_BYTES, HOLD_MS, type Transport } from './sender';
 
@@ -105,6 +105,51 @@ describe('browserTransport', () => {
     const transport = browserTransport('https://g.dev/api/events');
     expect(transport.beacon('{"events":[]}')).toBe(true);
     expect(seenType).toBe('text/plain');
+  });
+
+  describe('the answer to a fetch (GH-3129)', () => {
+    const realFetch = globalThis.fetch;
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+    /** Posts once against a `fetch` that answers `answer` (or rejects), and returns what `heed` was called with. */
+    async function heard(answer: () => Promise<unknown>): Promise<(string | null)[]> {
+      const got: (string | null)[] = [];
+      globalThis.fetch = (() => answer()) as unknown as typeof fetch;
+      browserTransport('https://g.dev/api/events', (h) => void got.push(h)).post('{"events":[]}');
+      await new Promise((r) => setTimeout(r, 0));
+      return got;
+    }
+
+    it('hands over retry-after from a 204 that carries it', async () => {
+      expect(await heard(async () => new Response(null, { status: 204, headers: { 'retry-after': '600' } }))).toEqual(['600']);
+    });
+
+    it('hands over null from the answer of an older server: a bare 204', async () => {
+      expect(await heard(async () => new Response(null, { status: 204 }))).toEqual([null]);
+    });
+
+    it('a request that fails is heard of by nobody, and nothing is thrown', async () => {
+      expect(await heard(() => Promise.reject(new TypeError('offline')))).toEqual([]);
+    });
+
+    it('an answer with no headers at all (a fake in some other test) is survived', async () => {
+      expect(await heard(async () => ({}))).toEqual([]);
+    });
+
+    it('a heed that throws does not escape', async () => {
+      globalThis.fetch = (async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
+      browserTransport('https://g.dev/api/events', () => {
+        throw new Error('boom');
+      }).post('{"events":[]}');
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    it('with no heed given, an answer is still not an error', async () => {
+      globalThis.fetch = (async () => new Response(null, { status: 204, headers: { 'retry-after': '600' } })) as unknown as typeof fetch;
+      browserTransport('https://g.dev/api/events').post('{"events":[]}');
+      await new Promise((r) => setTimeout(r, 0));
+    });
   });
 });
 

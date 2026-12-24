@@ -109,12 +109,16 @@ export class Sender {
   }
 }
 
-export function browserTransport(url: string): Transport {
+/**
+ * `heed` (GH-3129) is given the `retry-after` header of every answer a `fetch` gets, null when there is none (`send-rest.ts`). Nothing
+ * else of the answer is read, and nothing waits on it. A beacon has no answer to read.
+ */
+export function browserTransport(url: string, heed?: (retryAfter: string | null) => void): Transport {
   return {
     post: (body) => {
-      void fetch(url, { method: 'POST', body, keepalive: true, headers: { 'content-type': 'application/json' } }).catch(
-        () => undefined
-      );
+      void fetch(url, { method: 'POST', body, keepalive: true, headers: { 'content-type': 'application/json' } })
+        .then((res) => heed?.(res.headers.get('retry-after')))
+        .catch(() => undefined);
     },
     // `text/plain`, not `application/json`: a non-simple content-type on a
     // beacon triggers a CORS preflight, which sendBeacon cannot wait for and

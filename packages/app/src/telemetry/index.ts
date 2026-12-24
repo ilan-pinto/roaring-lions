@@ -24,7 +24,8 @@ import { gpuFamily } from '@lions/data/telemetry';
 import { installErrorHandlers, type DescribedError } from './errors';
 import { FrameSampler } from './perf';
 import { telemetryEnabled } from './enabled';
-import { Sender, browserTransport } from './sender';
+import { Sender, browserTransport, HOLD_MS, type Transport } from './sender';
+import { createSendRest } from './send-rest';
 
 export type { RuntimeView } from './events';
 export type { Loadout, AccountLike, AccountExtra } from './events';
@@ -355,8 +356,32 @@ export function pauseTelemetrySends(): () => void {
  * GH-3129: the interval flush. It sends only when the queue holds news or a waiting event has waited long enough (`Sender.due`); an
  * opt-out still empties the queue at once, due or not, so nothing queued outlives the player's "no" by more than one interval.
  */
-export function flushWhenDue(sender: { due(): boolean }, sink: { flush(useBeacon?: boolean): void }, optedOut: () => boolean): void {
-  if (optedOut() || sender.due()) sink.flush();
+export function flushWhenDue(sender: { due(): boolean }, sink: { flush(useBeacon?: boolean): void }, silent: () => boolean): void {
+  if (silent() || sender.due()) sink.flush();
+}
+
+/**
+ * GH-3129: the queue, the gate and the interval rule, wired as the page runs them; split from `initTelemetry` so a test drives this very
+ * wiring with a fake network and a stepped clock (`requests-per-mission.test.ts`).
+ *
+ * The server's "send no more for now" (`send-rest.ts`) is given the gate's SILENT side, beside the opt-out: while it lasts an event is
+ * dropped at `push`, and a flush of any kind (the interval, a mission's end, the page hiding) empties the queue and sends nothing.
+ * `Telemetry.ids()` does not read it: a feedback note from a resting page still carries its ids, as it should.
+ */
+export function reportLine(o: {
+  /** The network, given where to hand each answer's `retry-after`. */
+  transport: (heed: (retryAfter: string | null) => void) => Transport;
+  now: () => number;
+  optedOut: () => boolean;
+  held?: () => boolean;
+  /** 0 is the rule before GH-3129; the page never passes it. */
+  holdMs?: number;
+}): { sink: TelemetryDeps['sink']; /** The interval's callback, every `FLUSH_MS`. */ tick(): void; pending(): number; resting(): boolean } {
+  const rest = createSendRest(o.now);
+  const sender = new Sender(o.transport(rest.heed), 50, 500, undefined, o.now, o.holdMs ?? HOLD_MS);
+  const silent = (): boolean => o.optedOut() || rest.resting();
+  const sink = gatedSink(sender, silent, o.held);
+  return { sink, tick: () => flushWhenDue(sender, sink, silent), pending: () => sender.pending, resting: rest.resting };
 }
 
 /**
@@ -434,9 +459,15 @@ export function initTelemetry(opts: { dev: boolean; gear?: () => Gear }): Teleme
     });
     if (!on) return (instance = NOOP_TELEMETRY);
     const identity = resolveIdentity(storage, query, () => crypto.randomUUID());
-    const sender = new Sender(browserTransport(new URL('api/events', location.origin + import.meta.env.BASE_URL).href));
-    const sink = gatedSink(sender, () => optedOutNow(storage), () => sendHolds > 0);
-    window.setInterval(safe(() => flushWhenDue(sender, sink, () => optedOutNow(storage))), FLUSH_MS);
+    const url = new URL('api/events', location.origin + import.meta.env.BASE_URL).href;
+    const line = reportLine({
+      transport: (heed) => browserTransport(url, heed),
+      now: () => Date.now(),
+      optedOut: () => optedOutNow(storage),
+      held: () => sendHolds > 0,
+    });
+    const sink = line.sink;
+    window.setInterval(safe(line.tick), FLUSH_MS);
     instance = createTelemetry({
       identity,
       newSession: () => crypto.randomUUID(),
