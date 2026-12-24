@@ -592,9 +592,9 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     // rebuild it a second time, road-bearing maps included.
     graph: cachedRoadGraphOrEmpty(input),
     density,
-    // 1 when the theme declares no open scatter: `keepSand` then never drops a
-    // tuft, so every theme before GH-322 places exactly what it placed.
-    sandKeep: extra ? extra.sandKeep : 1,
+    // GH-3119: no theme lays sand tufts unless it asks for them. They read as round lids on sand and on grass (the lead, 24 Dec 2026);
+    // highland and wetland already left them out. The rolls stay, so nothing else on the ground moves.
+    sandKeep: extra ? extra.sandKeep : 0,
     extra,
     crownNear: crownNearMask(input),
   };
@@ -1014,8 +1014,7 @@ function keepSand(keep: number, px: number, pz: number): boolean {
  * Never within a tile of a road or a building: a cedar in a doorway or on a
  * verge reads as authored content nobody authored. Every stream offset here
  * is unused by the passes above, so turning this on moves none of their
- * placements -- what a highland map loses relative to arid is only what
- * `sandKeep` drops.
+ * placements.
  *
  * Decor never reaches the sim (`applyTerrain` passes blocked/cover/elevation/
  * boulder only): a cedar here is no cover, blocks no sight line and stops

@@ -995,9 +995,9 @@ export function decorFamiliesFor(map: ParsedMap): Set<DecorFamilyName> {
     else if (cover[t] > 0) out.add(drawn('bush'));
     else {
       // The fallback branch rolls between the two per tile, so a map with any
-      // plain open ground can produce either -- unless the theme keeps no sand.
+      // plain open ground can produce either -- but no theme draws the sand unless it says so (GH-3119).
       out.add(drawn('grass'));
-      if (!extra || extra.sandKeep > 0) out.add('sand');
+      if (extra && extra.sandKeep > 0) out.add('sand');
       sawOpen = true;
     }
   }

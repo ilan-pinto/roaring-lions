@@ -23,10 +23,16 @@ import {
   roadDistanceAt,
   type TerrainInput,
 } from '@lions/render/terrain';
-import { propKindsFor } from './mesh-catalogue';
+import { decorFamiliesFor, propKindsFor } from './mesh-catalogue';
 import { terrainTonesFor } from './terrain-themes';
 
 const MAP_IDS = Object.keys(maps) as MapId[];
+
+/** No theme lays sand tufts (GH-3119). The density the lead accepted is of the ROLLS, grass and sand, so the band and the shed are
+ *  still read with them kept; what a map really draws is the last block of this file. */
+const SAND_KEPT: NonNullable<TerrainInput['openScatter']> = {
+  tree: 'cedar', treePlain: 0, treeFoothill: 0, boulderPlain: 0, boulderFoothill: 0, bush: 0, chipPlain: 0, chipFoothill: 0, chipCluster: 0, sandKeep: 1,
+};
 
 /** The same bring-up as `ground-texture-slots.test.ts`'s `loadInput`, kept
  *  local for the reason that file gives (two suites, no coupling). */
@@ -55,6 +61,7 @@ function loadInput(id: MapId): TerrainInput {
     // `grass` to `wet_grass` (GH-871 P2 T7), and `undefined` on every other theme.
     familyRemap: terrainTonesFor(pm).familyRemap,
     waterside: terrainTonesFor(pm).waterside,
+    openScatter: SAND_KEPT,
   };
 }
 
@@ -68,7 +75,7 @@ function isGrassOrSand(input: TerrainInput, family: string): boolean {
  *  1.081 at 112 (read on 2 Nov 2026, GH-920 B3). */
 function blankRate(width: number, height: number): number {
   const n = width * height;
-  const blank = { width, height, decor: new Uint8Array(n), elevation: null, blocked: new Uint8Array(n), cover: new Uint8Array(n), boulder: new Uint8Array(n) } as unknown as TerrainInput;
+  const blank = { width, height, decor: new Uint8Array(n), elevation: null, blocked: new Uint8Array(n), cover: new Uint8Array(n), boulder: new Uint8Array(n), openScatter: SAND_KEPT } as unknown as TerrainInput;
   return decorPlacements(blank, 1).filter((p) => isGrassOrSand(blank, p.family)).length / n;
 }
 
@@ -112,6 +119,24 @@ describe.each(MAP_IDS)('scatter density on %s', (id) => {
     const graph = buildRoadGraph(input);
     for (const p of shipped) expect(roadDistanceAt(graph, p.x, p.z)).toBeGreaterThanOrEqual(SCATTER_ROAD_CLEAR);
     for (const p of open) expect(roadDistanceAt(graph, p.x, p.z)).toBeGreaterThanOrEqual(SCATTER_ROAD_CLEAR);
+  });
+});
+
+describe('GH-3119: no shipped map draws the sand tufts, which read as round lids on the ground', () => {
+  it.each(MAP_IDS)('%s: none placed and none fetched (and, on a map with no open scatter of its own, everything else where it was)', (id) => {
+    const input = loadInput(id);
+    const pm = parseMap(maps[id]);
+    const drawn = decorPlacements({ ...input, openScatter: terrainTonesFor(pm).openScatter, groveFamily: terrainTonesFor(pm).groveFamily });
+    expect(drawn.filter((p) => p.family === 'sand')).toEqual([]);
+    expect(decorFamiliesFor(pm).has('sand')).toBe(false);
+    // The band above reads the rolls with the tufts kept, so it cannot see grass alone thin out. This floor can: what a player
+    // sees on plain open ground, an open tile.
+    const open = openTileCount(input);
+    const grass = drawn.filter((p) => isGrassOrSand(input, p.family)).length;
+    if (open >= 500) expect(grass / open, 'grass tufts an open tile').toBeGreaterThan(0.25); // 0.294 at the least (beit_sahwan_3)
+    if (terrainTonesFor(pm).openScatter !== undefined) return; // a theme with its own open scatter adds to the grass
+    const kept = decorPlacements({ ...input, groveFamily: terrainTonesFor(pm).groveFamily });
+    expect(drawn).toEqual(kept.filter((p) => p.family !== 'sand'));
   });
 });
 

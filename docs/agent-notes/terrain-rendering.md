@@ -169,6 +169,15 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   flecks halve to 2-4 a tile, rounded up so a tile never drops to one; ground discs retire
   outright. The `scatter` layer floor was re-derived by the one-third rule after the trim and is
   unchanged in shape, only in the reading it is a third of.
+- **No theme draws the `sand` tufts (GH-3119, the lead, 24 Dec 2026)**: they read as round lids on sand and on grass. A theme
+  without `openScatter` now means `sandKeep` 0 (it meant 1), in `decorContext` and in `decorFamiliesFor`, which must agree: the
+  catalogue fetches what the placer draws. The rolls stay, so every other object and every ground mark is where it was (checked on
+  all 44 arid and green maps); an arid map carries about 36% fewer decor objects, a green one 33%, and one decor draw less a pass.
+  The density bands above are of the rolls, so their tests put the tufts back (`SAND_KEPT`).
+- **No ground mark is a box or a regular diamond (GH-3109)** (`terrain/scatter.ts`). Cover rubble, flecks, knoll stones
+  and scree take irregular outlines built once (`OUTLINES`); the dry bush and the tussock are one ragged-tuft mark. A
+  fleck is narrower than the smallest cover stone (`scatter.test.ts`). **A mark is paid again on every chunk re-cut after
+  a collapse** (GH-3100): the first drawing added 3 ms a cut, so count marks and corners before adding any.
 - **Props are one vertex-coloured batch, seven kinds, placed near structures and roads, capped at
   150 a map** (WP-A2 plan 2, Tasks 3-5; `terrain/prop-role.ts`, `terrain/prop-place.ts`,
   `terrain/prop-mesh.ts`, spec Deviations R-5 to R-8). The seven — `jersey_barrier`, `water_tank`,
@@ -571,7 +580,7 @@ Written 2026-11-01 for Rujm Sawda (80x80), the first map above 48x48. Gates: `pa
 **What was actually expensive.** The L7 report read Rujm's +0.7 to +1.2 ms at the seat view as "the ground is one unculled whole-map
 mesh and the decor batches cull per instance". The draw census (`render/src/three/chunk-census.ts`: three's REAL render lists on a fake
 GL, over the real map, GLBs, camera and shadow fit) reproduces the browser's triangle count (Rujm 22.9M vs Wadi 19.7M a frame; `perf:fx`
-read 23.2M vs 20.9M) and splits it: the ground is 0.39M and the scatter 0.10M, the four decor batches 0.1-0.4M (they DO cull per
+read 23.2M vs 20.9M) and splits it: the ground is 0.39M and the scatter 0.10M, the four decor batches (three since GH-3119) 0.1-0.4M (they DO cull per
 instance: 764 of 4,387 instances drawn at the centre, zoom 1), and the **ditch is 22.0M**, 96%. The ditch family is one `InstancedMesh`
 of every segment on the map; three culls an `InstancedMesh` as ONE object by the sphere around all its instances; and `ditch_0.glb` is
 ~38k triangles a segment. So every segment draws in the shadow, AO and main passes whatever the camera sees. That is what `-decor` removed

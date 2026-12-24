@@ -40,16 +40,21 @@ vi.mock('../../packages/render/node_modules/three/build/three.module.js', async 
 const ThreeRuntime = ThreeRaw as unknown as typeof ThreeTypes;
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
 
-/** `wadi_halam_basin`'s `decor-foliage` instance count at the `high` preset, read on main (e8da5117c) on 11 Nov 2026. */
-const MAIN_FOLIAGE_INSTANCES = 1532;
+/** `wadi_halam_basin`'s `decor-foliage` instance count at the `high` preset. 1532 on main (e8da5117c) on 11 Nov 2026; GH-3119 left out
+ *  its 511 sand tufts, and nothing else. */
+const MAIN_FOLIAGE_INSTANCES = 1021;
 
 /**
  * `wadi_halam_basin`'s legacy scatter mesh (the sward strokes, grain and flecks) at the `high` preset: vertices and indices of
  * `terrainState.scatter.mesh`, read on origin/main 8b099f766 on 11 Nov 2026 by a probe run in a scratch worktree of that commit,
  * never recomputed here. A legacy boot draws the sward strokes, and this is the renderer-level pin of that wiring (GH-1167 S5 review).
+ * Re-read for GH-3109, a deliberate change of the ground marks' SHAPES: with the old shapes put back in the new `scatter.ts`
+ * this reads 85180 / 127770 again. The sward strokes are the same.
  */
-const MAIN_SCATTER_VERTICES = 85180;
-const MAIN_SCATTER_INDICES = 127770;
+// Moved on purpose by GH-3109.
+const MAIN_SCATTER_VERTICES = 87661;
+// Moved on purpose by GH-3109.
+const MAIN_SCATTER_INDICES = 135213;
 
 interface Private {
   scene: ThreeTypes.Scene;
