@@ -23,7 +23,7 @@
  *              (white_hot/fire for its first ~16% of life).
  *  - sunGlint  `sun-glint.ts`: the extra lobe on the sun's direct light, on unit glass and gunmetal clones (GH-1361).
  *  - sunGlintBarrel  the same lobe on a vehicle's gunmetal, the `barrel` tier (GH-2158): a thin line, not a rod.
- *  - sunGlintTube  the same lobe on an infantry `barrel` part, the `tube` tier (GH-3125): the point tier's cone at the barrel's gain.
+ *  - sunGlintTube  the same lobe on an infantry `tube` part, the `tube` tier (GH-3125): the point tier's cone at the vehicles' barrel gain.
  *  - beam*     `beam-batch.ts` (E6 chunk C), as a factor on the vertex colour of the
  *              core ribbon, the ember sheath and the lens/target glows.
  *
@@ -77,9 +77,10 @@ export const HDR_GAINS = Object.freeze({
   // amended 8 Dec, is <= 1.5), the Eitan 3.92 -> 0.98. The decision's first estimate (about 0.97) took the whole peak as glint; the
   // barrel's own shading is about 0.6 of it. Glass and infantry weapons keep `sunGlint`.
   sunGlintBarrel: 0.45,
-  // GH-3125: the same lobe on an INFANTRY barrel (the `barrel` role: a bare steel tube a man carries). A merged team is one material, so
+  // GH-3125: the same lobe on an INFANTRY barrel (the `tube` role: a bare steel tube a man carries). A merged team is one material, so
   // its cone is the point tier's 10 degrees; what a part can carry per vertex is a share of the gain, and this is that gain. The
-  // vehicles' number, so a lined-up tube peaks where a tank's barrel does (0.45 x the sun's 2.6 = 1.17, against 5.2 at `sunGlint`).
+  // vehicles' number, so a lined-up tube's glint peaks where a tank's barrel's does (0.45 x the sun's 2.6 = 1.17, against 5.2 at
+  // `sunGlint`), before the steel's own shading (about 0.6 on the Lavi's barrel).
   sunGlintTube: 0.45,
 });
 

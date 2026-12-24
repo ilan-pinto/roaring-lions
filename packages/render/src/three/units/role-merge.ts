@@ -14,7 +14,7 @@
  * - `color` (linear): the part's own `Material.color` (a ramp part's palette colour; a textured part's, normally white);
  * - `rlLook` (vec4): roughness, metalness, environment-intensity multiplier, map mix (1: take the bake, 0: the flat colour);
  * - `rlGlint` (float): the part's share of the sun-glint gain: 1 where it is a glint class, 0 where it is not, and the tube tier's
- *   0.225 on an infantry `barrel` (GH-3125, `sunGlintMergeShare`).
+ *   0.225 on an infantry `tube` (GH-3125, `sunGlintMergeShare`).
  *
  * Flat per part, never interpolated across a seam: every vertex of a part carries the same value, so a seam between two parts is
  * a vertex split already (they were separate meshes), and no role blends into its neighbour.
@@ -249,7 +249,7 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
     if (uvAttr) copyAttr(uvAttr, uv, v, 2);
     const s = surfaceLookOf(material);
     const envMult = envMultOf(s.envClass);
-    // GH-3125: a share of the gain, not a 0/1 mask: 1 on a point-tier part, 0.225 on a tube-tier one (an infantry barrel).
+    // GH-3125: a share of the gain, not a 0/1 mask: 1 on a point-tier part, 0.225 on a tube-tier one (the `tube` role).
     const glintShare = sunGlintMergeShare(material);
     if (mapped) anyMap = true;
     if (glintShare > 0) anyGlint = true;

@@ -81,8 +81,9 @@ export const MESH_ROLES = [
   // `weapon`, which is gunmetal and takes the sun glint: 1.2 m of straight tube in it drew as a white rod.
   'launcher',
   // GH-3125 (24 Dec 2026): bare steel a man carries in a straight length (an RPG's tube, a machine gun's barrel). `weapon`'s
-  // gunmetal, but its sun glint is a thin line, as a vehicle's barrel is, where `weapon`'s point drew a white rod along it.
-  'barrel',
+  // gunmetal, but its sun glint is at the vehicles' barrel gain, where `weapon`'s point drew a bloomed white rod along it. Named
+  // for the glint tier it takes (`sun-glint.ts`, `tube`); `barrel` is the VEHICLES' tier, so the role is not called that.
+  'tube',
 ] as const;
 
 export type MeshRole = (typeof MESH_ROLES)[number];
@@ -202,7 +203,7 @@ const SHARED_RAMP_FOR_ROLE: Record<
   // bake; the ramp is here because a role without one throws, and so an untextured carrier would read as paint.
   launcher: readRamp('olive').slice(1, 4),
   // `weapon`'s own slice: a barrel is the same steel.
-  barrel: readRamp('gunmetal').slice(2, 4),
+  tube: readRamp('gunmetal').slice(2, 4),
 };
 
 /** True for any role in the closed vocabulary above -- a type guard so

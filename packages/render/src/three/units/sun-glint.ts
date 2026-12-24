@@ -56,14 +56,17 @@
  * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
  * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
  *
- * **The tube tier (GH-3125: an infantry `barrel`).** The same white rod on bare steel a man carries: the RPG Team's tube, the
+ * **The tube tier (GH-3125: the infantry `tube` role).** The same white rod on bare steel a man carries: the RPG Team's tube, the
  * Machine-Gun Team's barrel. A team is ONE merged material (`role-merge.ts`), so it has one cone; what a part carries per vertex is
- * `rlGlint`, a factor on the gain. The `barrel` ROLE (`mesh-role.ts`) is cut as the `tube` tier: the point tier's 10-degree cone at
+ * `rlGlint`, a factor on the gain. The `tube` ROLE (`mesh-role.ts`) is cut as the `tube` tier: the point tier's 10-degree cone at
  * `HDR_GAINS.sunGlintTube` 0.45. Unmerged it binds its own pair of shared uniforms; merged, its vertices carry
- * `sunGlintMergeShare`, 0.45 / 2 = 0.225, against the weapon's 1. No new GLSL, program key or program on either path. By the survey's
- * reading on an ideal tube (gain x the sun's 2.6 x the lobe): the peak falls from 5.20 to 1.17, the vehicles' own; the strip over 1.0
- * narrows only from 9.8 mm to 7.9 mm on a 39 mm tube and shows at 14% of facings, not 17% (a 6-degree cone would give 4.7 mm at 8%).
- * The vehicles' 6 degrees needs a second value per vertex, which changes every merged team's program text; not built.
+ * `sunGlintMergeShare`, 0.45 / 2 = 0.225, against the weapon's 1. No new GLSL, program key or program on either path.
+ * WHAT IT BUYS, and what it does not (the survey's reading on an ideal straight tube, glint alone = gain x the sun's 2.6 x the lobe;
+ * `sun-glint-tube.test.ts`): the glint's peak falls from 5.20 to 1.17, the vehicles' own, so the bloom that fattened the line into a
+ * rod goes. The steel's own shading adds to it (about 0.6 on the Lavi's barrel), so the line's core is still near white. And the cone
+ * is unchanged, so the line is nearly as WIDE and as OFTEN there: the strip over 1.0 is 13% of the tube's diameter at its widest
+ * (16% as `weapon`; 8% on a 6-degree cone), at 13.8% of facings (16.9%; 8.3%). The vehicles' 6 degrees needs a second value per
+ * vertex, which changes every merged team's program text; not built. Computed, never photographed: no file carries the role yet.
  *
  * Presentation only. Nothing here is read by the sim.
  */
@@ -86,8 +89,8 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
 }
 
 /**
- * The glint tiers: `point` (glass and infantry weapons, D5), `barrel` (a vehicle's gunmetal, GH-2158) and `tube` (an infantry
- * `barrel` part, GH-3125: the point tier's cone at a lower gain).
+ * The glint tiers: `point` (glass and infantry weapons, D5), `barrel` (a vehicle's gunmetal, GH-2158) and `tube` (a figure's
+ * `tube` role, GH-3125: the point tier's cone at a lower gain).
  */
 export type SunGlintTier = 'point' | 'barrel' | 'tube';
 /** Every tier, in the order the per-frame write walks them. */

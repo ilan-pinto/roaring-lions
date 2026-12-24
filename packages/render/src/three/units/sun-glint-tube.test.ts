@@ -1,12 +1,12 @@
 /**
- * GH-3125: an infantry `barrel` (bare steel a man carries: an RPG's tube, a machine gun's barrel) glints as the `tube` tier, the
+ * GH-3125: the infantry `tube` role (bare steel a man carries: an RPG's tube, a machine gun's barrel) glints as the `tube` tier, the
  * point tier's 10-degree cone at the vehicles' barrel gain, 0.45. `weapon` and every other role draw as they did.
  *
  * No model file carries the role yet. The real loader is exercised on the shipped RPG Team with its `weapon` mesh RE-TAGGED IN
- * MEMORY as `barrel` (nothing is written), beside the same file untouched, which is also the "without the role" reading.
+ * MEMORY as `tube` (nothing is written), beside the same file untouched, which is also the "without the role" reading.
  * Oracles are LITERALS, and the lobe below is written out by hand, never imported from what is under test.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
@@ -117,57 +117,83 @@ describe('the numbers (GH-3125: the cheap way, the point tier\'s cone at a lower
     }
   });
 
-  it('the reading, RPG tube firing (39 mm, raised 9 degrees): the peak falls from 5.2 to 1.17, where a tank\'s barrel peaks', () => {
-    const weapon = tubeReading(9, 0.039, 2, COS_10);
-    const tube = tubeReading(9, 0.039, 0.45, COS_10);
-    const vehicle = tubeReading(9, 0.039, 0.45, COS_6);
+  /** What the product binds for a figure's role: the numbers a lined-up tube of that role is drawn with. */
+  const drawnWith = (role: string): { gain: number; cos: number } => {
+    stepSunGlint();
+    return bound(figure(role));
+  };
+
+  it('the reading, RPG tube firing (radius 39 mm by the survey, raised 9 degrees): the glint\'s peak falls from 5.2 to 1.17, a tank barrel\'s', () => {
+    const w = drawnWith('weapon');
+    const t = drawnWith('tube');
+    const weapon = tubeReading(9, 0.039, w.gain, w.cos);
+    const tube = tubeReading(9, 0.039, t.gain, t.cos);
+    const vehicle = tubeReading(9, 0.039, 0.45, COS_6); // a vehicle's barrel tier, for scale: literals
     expect(weapon.peak).toBeCloseTo(5.2, 6); // the white rod: five times the bloom threshold
     expect(tube.peak).toBeCloseTo(1.17, 6);
-    expect(tube.peak).toBe(vehicle.peak);
-    // What the cheap way does NOT buy, stated: the over-1.0 strip is nearly as wide as the point's and shows nearly as often.
-    // A 6-degree cone would narrow it; that needs a second value per vertex.
-    expect([weapon.stripMm, tube.stripMm, vehicle.stripMm].map((v) => Math.round(v * 10) / 10)).toEqual([12.4, 10, 6]);
+    expect(vehicle.peak).toBeCloseTo(1.17, 6);
+    // What the cheap way does NOT buy, pinned so nobody reads more into it: the cone is the point's, so the over-1.0 strip is
+    // nearly as wide (as a share of the tube's diameter, so of any tube) and shows nearly as often. Six degrees would narrow it.
+    const share = (r: { stripMm: number }): number => Math.round((r.stripMm / 78) * 1000) / 1000;
+    expect([share(weapon), share(tube), share(vehicle)]).toEqual([0.158, 0.128, 0.077]);
     expect([weapon.pct, tube.pct, vehicle.pct].map((v) => Math.round(v * 10) / 10)).toEqual([16.9, 13.8, 8.3]);
   });
 
-  it('the same on the other poses the survey read: never over 1.2, at any facing', () => {
-    // [elevation, radius]: RPG idle and move, machine gun deployed and carried.
+  it('with the steel\'s own shading (about 0.6, the Lavi\'s measured barrel): near 1.8 where weapon reads 5.8, and as often over 1.0', () => {
+    // Over 1.0 in all means the glint alone is over 0.4. Read as: gain x SUN x lobe > 0.4, i.e. the same tube at gain / 0.4.
+    const t = drawnWith('tube');
+    const w = drawnWith('weapon');
+    expect(0.6 + tubeReading(9, 0.039, t.gain, t.cos).peak).toBeCloseTo(1.77, 2);
+    expect(0.6 + tubeReading(9, 0.039, w.gain, w.cos).peak).toBeCloseTo(5.8, 2);
+    const often = (g: { gain: number; cos: number }): number => Math.round(tubeReading(9, 0.039, g.gain / 0.4, g.cos).pct * 10) / 10;
+    // The lower gain removes the bloom's excess, not the line: with its base the tube is over 1.0 nearly as often as weapon.
+    expect([often(w), often(t)]).toEqual([17.8, 16.4]);
+  });
+
+  it('the same peak at every pose the survey read (the lobe saturates), and weapon over 5 at each', () => {
+    const t = drawnWith('tube');
+    const w = drawnWith('weapon');
+    // [elevation, radius]: RPG idle and move, machine gun deployed and carried. One peak, four frequencies.
+    const pct: number[] = [];
     for (const [elev, r] of [[42, 0.039], [29, 0.039], [6, 0.04], [14, 0.04]] as const) {
-      const tube = tubeReading(elev, r, HDR_GAINS.sunGlintTube, sunGlintUniforms('tube').cos.value);
-      expect(tube.peak, `raised ${elev}`).toBeLessThanOrEqual(1.2);
-      expect(tube.peak, `raised ${elev}`).toBeGreaterThan(1); // a thin line is kept, not removed
-      expect(tubeReading(elev, r, HDR_GAINS.sunGlint, COS_10).peak, `raised ${elev}, as weapon`).toBeGreaterThan(5);
+      const tube = tubeReading(elev, r, t.gain, t.cos);
+      expect(tube.peak, `raised ${elev}`).toBeCloseTo(1.17, 6);
+      expect(tubeReading(elev, r, w.gain, w.cos).peak, `raised ${elev}, as weapon`).toBeCloseTo(5.2, 6);
+      pct.push(Math.round(tube.pct * 10) / 10);
     }
+    expect(pct).toEqual([16.8, 23.6, 13.5, 14.7]);
   });
 });
 
 describe('the role', () => {
-  it('`barrel` is a mesh role on weapon\'s gunmetal, and the garage\'s firepower focus lights it', () => {
-    expect(isMeshRole('barrel')).toBe(true);
-    for (const faction of ['kdf', 'enemy', 'civilian'] as const) expect(rampForRole('barrel', faction)).toEqual(rampForRole('weapon', faction));
-    expect(FIGURE_REGIONS.firepower.roles).toContain('barrel');
+  it('`tube` is a mesh role on weapon\'s gunmetal, and the garage\'s firepower focus lights it', () => {
+    expect(isMeshRole('tube')).toBe(true);
+    // `barrel` is the VEHICLES' glint tier: a role of that name would be read as it.
+    expect(isMeshRole('barrel')).toBe(false);
+    for (const faction of ['kdf', 'enemy', 'civilian'] as const) expect(rampForRole('tube', faction)).toEqual(rampForRole('weapon', faction));
+    expect(FIGURE_REGIONS.firepower.roles).toContain('tube');
   });
 
   it('its clone glints on the tube tier, bound to 0.45 / cos 10 degrees; weapon and metal stay the point tier at 2', () => {
     stepSunGlint();
-    const barrel = figure('barrel');
-    expect(isSunGlintMaterial(barrel)).toBe(true);
-    expect(sunGlintTierOf(barrel)).toBe('tube');
-    expect(bound(barrel).gain).toBe(0.45);
-    expect(bound(barrel).cos).toBeCloseTo(COS_10, 8);
-    expect(compile(barrel).uniforms.uGlintGain).toBe(sunGlintUniforms('tube').gain);
+    const tube = figure('tube');
+    expect(isSunGlintMaterial(tube)).toBe(true);
+    expect(sunGlintTierOf(tube)).toBe('tube');
+    expect(bound(tube).gain).toBe(0.45);
+    expect(bound(tube).cos).toBeCloseTo(COS_10, 8);
+    expect(compile(tube).uniforms.uGlintGain).toBe(sunGlintUniforms('tube').gain);
     for (const role of ['weapon', 'metal']) {
       expect(sunGlintTierOf(figure(role)), role).toBe('point');
       expect(bound(figure(role)).gain, role).toBe(2);
     }
     // weapon's own surface: the same roughness and metalness
-    expect([barrel.roughness, barrel.metalness]).toEqual([figure('weapon').roughness, figure('weapon').metalness]);
+    expect([tube.roughness, tube.metalness]).toEqual([figure('weapon').roughness, figure('weapon').metalness]);
     // and a role that does not glint still does not
     expect(isSunGlintMaterial(figure('launcher'))).toBe(false);
   });
 
   it('adds no program: the same key and the same GLSL as a weapon\'s clone', () => {
-    const b = figure('barrel');
+    const b = figure('tube');
     const w = figure('weapon');
     expect(b.customProgramCacheKey()).toBe(w.customProgramCacheKey());
     expect(b.customProgramCacheKey()).toContain(SUN_GLINT_PROGRAM_KEY);
@@ -175,18 +201,18 @@ describe('the role', () => {
     expect(compile(b).vertexShader).toBe(compile(w).vertexShader);
   });
 
-  it('one base cut as weapon and as barrel gives two clones (they share a ramp, so the memo must keep the tiers apart)', () => {
+  it('one base cut as weapon and as tube gives two clones (they share a ramp, so the memo must keep the tiers apart)', () => {
     const base = new THREE.MeshStandardMaterial();
     const w = figure('weapon', base);
-    const b = figure('barrel', base);
+    const b = figure('tube', base);
     expect(b).not.toBe(w);
     expect([sunGlintTierOf(w), sunGlintTierOf(b)]).toEqual(['point', 'tube']);
-    expect(figure('barrel', base)).toBe(b);
+    expect(figure('tube', base)).toBe(b);
     expect(figure('weapon', base)).toBe(w);
   });
 
   it('a vehicle\'s gunmetal is still the barrel tier, whatever the role is called', () => {
-    for (const role of ['metal', 'turret_metal', 'barrel']) {
+    for (const role of ['metal', 'turret_metal', 'tube']) {
       const m = surfaceMaterialFor(new THREE.MeshStandardMaterial(), role, undefined, undefined, false, { vehicle: true });
       expect(sunGlintTierOf(m), role).toBe('barrel');
       expect(bound(m).cos, role).toBeCloseTo(COS_6, 8);
@@ -196,7 +222,7 @@ describe('the role', () => {
 
 describe('the glint layer and the clone sites keep the tier', () => {
   it('hiding the layer zeroes the tube tier and a stray write does not bring it back; showing it restores 0.45', () => {
-    const b = figure('barrel');
+    const b = figure('tube');
     const reached = sunGlintCloneCount();
     expect(reached).toBeGreaterThan(0);
     setSunGlintPass(false);
@@ -211,19 +237,19 @@ describe('the glint layer and the clone sites keep the tier', () => {
   });
 
   it('a plain clone re-hooked by carrySunGlint, and a death fade, bind the tube uniforms', () => {
-    const src = figure('barrel');
+    const src = figure('tube');
     const clone = src.clone();
     carrySunGlint(clone, src);
     expect(sunGlintTierOf(clone)).toBe('tube');
     expect(compile(clone).uniforms.uGlintGain).toBe(sunGlintUniforms('tube').gain);
     const root = new THREE.Group();
-    root.add(new THREE.Mesh(new THREE.BufferGeometry(), figure('barrel')));
+    root.add(new THREE.Mesh(new THREE.BufferGeometry(), figure('tube')));
     const [swap] = beginMeshDeathFade(root);
     expect(compile(swap.fade).uniforms.uGlintGain).toBe(sunGlintUniforms('tube').gain);
   });
 
-  it('a settled corpse\'s barrel binds the constant 0 like any other corpse', () => {
-    const live = figure('barrel');
+  it('a settled corpse\'s tube binds the constant 0 like any other corpse', () => {
+    const live = figure('tube');
     const root = new THREE.Group();
     root.add(new THREE.Mesh(new THREE.BufferGeometry(), live));
     pushMeshWreck([], { root, x: 1, y: 1, shown: true }, new THREE.Scene());
@@ -234,12 +260,12 @@ describe('the glint layer and the clone sites keep the tier', () => {
 });
 
 describe('what a merged part carries per vertex', () => {
-  it('0 for cloth and for the launcher, 1 for a weapon, 0.225 for a barrel', () => {
+  it('0 for cloth and for the launcher, 1 for a weapon, 0.225 for a tube', () => {
     expect(sunGlintMergeShare(figure('uniform'))).toBe(0);
     expect(sunGlintMergeShare(figure('launcher'))).toBe(0);
     expect(sunGlintMergeShare(figure('weapon'))).toBe(1);
     expect(sunGlintMergeShare(figure('metal'))).toBe(1);
-    expect(sunGlintMergeShare(figure('barrel'))).toBe(0.225);
+    expect(sunGlintMergeShare(figure('tube'))).toBe(0.225);
     expect(sunGlintMergeShare(new THREE.MeshStandardMaterial())).toBe(0);
   });
 
@@ -268,7 +294,7 @@ async function buildRpg(retag: boolean, merge: boolean): Promise<Built> {
     if (!m.isSkinnedMesh) return;
     if (BAKED.has(m.name)) (m.material as THREE.MeshStandardMaterial).map = white;
     if (retag && m.name === 'weapon') {
-      m.userData = { ...m.userData, rl_role: 'barrel' };
+      m.userData = { ...m.userData, rl_role: 'tube' };
       tagged++;
     }
   });
@@ -288,7 +314,7 @@ const rangeOf = (merged: THREE.SkinnedMesh, part: string): { start: number; coun
 };
 const arr = (m: THREE.SkinnedMesh, name: string): number[] => Array.from(m.geometry.getAttribute(name).array as ArrayLike<number>);
 
-describe('the RPG Team through the game\'s loader, its tube re-tagged `barrel` in memory', { timeout: 120_000 }, () => {
+describe('the RPG Team through the game\'s loader, its weapon mesh re-tagged `tube` in memory', { timeout: 120_000 }, () => {
   it('merged: still ONE mesh; the tube\'s vertices carry 0.225 where they carried 1; every other vertex is byte for byte the same', async () => {
     const before = await buildRpg(false, true);
     const after = await buildRpg(true, true);
@@ -357,7 +383,50 @@ describe('the RPG Team through the game\'s loader, its tube re-tagged `barrel` i
     }
   });
 
-  it('the node path draws no unit glint at all yet, so a barrel there is weapon\'s gunmetal without one (the port must give the tube tier its number)', () => {
+  it('the node path draws no unit glint at all yet, so a tube there is weapon\'s gunmetal without one (the port must give the tube tier its number)', () => {
     expect(UNIT_SEGMENTS_WITHOUT_NODE_TERM.has(SUN_GLINT_SEGMENT)).toBe(true);
   });
 });
+
+// ---- Every shipped team: the roles that exist carry what they carried ---------------------------------------------------------
+
+/** What each part of a shipped team carries, by the part's name in the file. Literals: not read from any class table. */
+const SHARE_BY_PART: Readonly<Record<string, number>> = {
+  // The twelve part names the 27 shipped teams merge (24 Dec 2026): 22 carry a `weapon`, 13 a `metal`, one a `launcher`.
+  weapon: 1, metal: 1,
+  uniform: 0, boot: 0, face: 0, skin_shadow: 0, keffiyeh: 0, webbing: 0, charge: 0, wood: 0, launcher: 0, sling: 0,
+};
+
+describe('every shipped team, merged: a share of exactly 0 or 1 on every vertex, by the part\'s name', { timeout: 240_000 }, () => {
+  const DIR = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
+  const TEAMS = readdirSync(DIR).filter((n) => n.endsWith('.glb')).map((n) => n.replace(/\.glb$/, ''));
+
+  it('27 teams or more, no part unnamed in the table, weapon and metal 1, cloth and launcher 0', async () => {
+    expect(TEAMS.length).toBeGreaterThanOrEqual(27);
+    const seen = new Map<string, number>();
+    for (const team of TEAMS) {
+      const gltf = await parseGlbHeadless(readFileSync(`${DIR}${team}.glb`));
+      const faction = team.startsWith('sarim') || team === 'wounded_sarim' ? 'enemy' : 'kdf';
+      const t = buildMeshUnitTemplate(gltf, faction, team, TEXTURED_INFANTRY_TYPES.has(team));
+      t.root.traverse((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (!m.isSkinnedMesh) return;
+        const ranges = (m.userData as { rl_merged_ranges?: { name: string; start: number; count: number }[] }).rl_merged_ranges;
+        if (!ranges) return; // a part left alone draws with its own material: the tier tests above
+        const glint = m.geometry.getAttribute(ROLE_GLINT_ATTRIBUTE);
+        for (const r of ranges) {
+          const want = SHARE_BY_PART[r.name];
+          expect(want, `${team}: part ${r.name} is not in the table`).toBeDefined();
+          let bad = -1;
+          for (let i = r.start; i < r.start + r.count && bad < 0; i++) if (glint.getX(i) !== want) bad = i;
+          expect(bad, `${team} ${r.name}: vertex ${bad} carries ${bad < 0 ? '' : glint.getX(bad)}, wanted ${want}`).toBe(-1);
+          seen.set(r.name, (seen.get(r.name) ?? 0) + r.count);
+        }
+      });
+    }
+    expect(seen.get('weapon') ?? 0).toBeGreaterThan(20_000);
+    expect(seen.get('uniform') ?? 0).toBeGreaterThan(100_000);
+    expect(seen.get('launcher') ?? 0).toBeGreaterThan(3_000);
+  });
+});
+
