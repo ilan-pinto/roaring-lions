@@ -179,6 +179,10 @@ const DOWN_100_M = 0.018;
 const DOWN_300_M = 0.1;
 /** How far under a dropped stone's height a head may be: the trunk swings it down as he folds. Worst read 60 mm. */
 const PAST_FREE_FALL_M = 0.1;
+/** GH-3153: and a walking man trips over the feet the ground stops: he turns about them, and his head goes down faster than it would drop,
+ *  late in the fall: a stiff man tripped at this test's 3.6 m/s is 0.50 m ahead of the stone after 0.4 s. So for him the bound above holds for the
+ *  first 0.3 s and this one after it: the worst read, 0.125 m here and 0.148 at 2.7 m/s from eight sides (the Officer of Infantry), and a margin. */
+const PAST_TRIPPED_M = 0.2;
 /** But a man already leaning into his huddle topples head first, and the top of a toppling body falls at up to 1.5 g: a Grenadier's
  *  head is 1.05 m down at 0.4 s, 26 cm under the stone, and 1.5 g gives 1.18. What a stale clip did was 0.5 m in the first 0.1 s. */
 const TOPPLE = 1.5;
@@ -201,8 +205,10 @@ describe('a killed man goes down at once (GH-3132)', () => {
           expect.soft(Math.max(...after.map((f) => f.h[i])) - h0, `${who} m above where it was`).toBeLessThan(RISE_M);
           expect.soft(h0 - at(100)[i], `${who} m down after 0.1 s`).toBeGreaterThan(DOWN_100_M);
           expect.soft(h0 - at(300)[i], `${who} m down after 0.3 s`).toBeGreaterThan(DOWN_300_M);
-          const ahead = Math.max(...after.map((f) => h0 - f.h[i] - (kind === 'just pinned' ? TOPPLE : 1) * 4.905 * (f.ms / 1000) ** 2));
-          expect.soft(ahead, `${who} m ahead of a dropped stone`).toBeLessThan(PAST_FREE_FALL_M);
+          const ahead = (from: number, to: number): number =>
+            Math.max(...after.filter((f) => f.ms > from && f.ms <= to).map((f) => h0 - f.h[i] - (kind === 'just pinned' ? TOPPLE : 1) * 4.905 * (f.ms / 1000) ** 2));
+          expect.soft(ahead(0, 301), `${who} m ahead of a dropped stone in the first 0.3 s`).toBeLessThan(PAST_FREE_FALL_M);
+          expect.soft(ahead(301, Infinity), `${who} m ahead of a dropped stone after that`).toBeLessThan(kind === 'walking' ? PAST_TRIPPED_M : PAST_FREE_FALL_M);
           men++;
         });
       }

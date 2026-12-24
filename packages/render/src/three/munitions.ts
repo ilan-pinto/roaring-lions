@@ -98,12 +98,13 @@ export interface MunitionsTable {
 
 export const MUNITIONS: MunitionsTable = table as unknown as MunitionsTable;
 
-/** GH-1223: a ragdoll's push, m/s. The default is a bullet's: away, and no lift (GH-3132; 0.4 m/s up until then). */
+/** GH-1223: a ragdoll's push, m/s. The default is a bullet's: away, and no lift (GH-3132; 0.4 m/s up until then), at half the
+ *  1.0 m/s it had until GH-3153: a real one moves a man less still. The rig's own copy is `PUSH_M_S`; a test holds them equal. */
 export interface RagdollPush {
   readonly horizontalMS: number;
   readonly upMS: number;
 }
-export const RAGDOLL_PUSH_DEFAULT: RagdollPush = { horizontalMS: 1.0, upMS: 0 };
+export const RAGDOLL_PUSH_DEFAULT: RagdollPush = { horizontalMS: 0.5, upMS: 0 };
 
 /** The push a class kills with: its `ragdoll_push` row, else the default (also for no class: a rifle, a death with no
  *  known weapon). Presentation only; the hashed +-30% spread is applied by the caller. */

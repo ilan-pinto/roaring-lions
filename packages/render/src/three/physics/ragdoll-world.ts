@@ -63,17 +63,17 @@ export const FIGURE_MASS_KG = 80;
  * none is a claim about a human body (a thrown arm turns at about 130 rad/s). The guard is a net: it ends no ragdoll of a rig
  * the ragdolls can carry (`ragdoll-tally.test.ts`, the census), and `RagdollSystem.tally` counts the day it does.
  *
- * The margin, read on 24 Dec with the joints loose (GH-3150), with the strongest munition push, on the 23 shipped rigs of men who stand or walk
+ * The margin, read on 24 Dec with the joints loose (GH-3150), with the strongest munition push, on the 23 shipped rigs of men who stand, walk or run (GH-3153)
  * (`ragdoll-guard.test.ts` holds a line for each row; `RAGDOLL_GUARD=<file>` writes the table). "Open" is flat open ground,
- * 48 deaths a rig; "worst" adds a wall at 1.5 m, a 5 m yard, a 25% slope and a terrace, 16 deaths a rig each:
+ * 48 deaths a rig; "worst" adds a wall at 1.5 m, a 5 m yard, a 25% slope each way and a terrace, 24 deaths a rig each:
  *
  * | bound                 | limit       | open            | worst            | limit / worst |
  * |---|---|---|---|---|
  * | spin                  | 1,000 rad/s | 201 (the Yahalom Squad) | 229 (the yard) | 4.4 |
- * | speed over a step     | 60 m/s      | 14.6            | 18.0 (the terrace) | 3.3 |
+ * | speed over a step     | 60 m/s      | 14.6            | 19.9 (the yard) | 3.0 |
  * | off its joint         | 0.5 m       | 0.14 (the Grenadiers) | 0.22 (the slope) | 2.3 |
- * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.2 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
- * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.4 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
+ * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.4 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.7 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
  *
  * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
  * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.

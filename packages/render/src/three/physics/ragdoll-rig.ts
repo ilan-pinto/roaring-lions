@@ -28,6 +28,7 @@
  * (`kneesGive`, GH-3132). The screen crossfades into it over `BLEND_MS` (display only; physics never reads it).
  */
 import * as THREE from 'three';
+import { SIM_HZ } from '../../anim';
 import type { ClipName } from '../../sheet';
 import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { liveFigureRoots } from '../units/mesh-death';
@@ -45,7 +46,7 @@ export const HANDOFF_MS = 0;
 export const BLEND_MS = 100;
 /** The push away from the killer: horizontal and upward m/s, and the hashed spread about them. A bullet lifts nobody: 0.4 m/s up
  *  held a man where he stood for gravity's first 0.1 s (GH-3132). */
-export const PUSH_M_S = 1.0;
+export const PUSH_M_S = 0.5;
 export const PUSH_UP_M_S = 0;
 export const PUSH_JITTER = 0.3;
 /**
@@ -76,7 +77,7 @@ const MAX_RADIUS_M = 0.15;
 const LIMB_LEAF_M = 0.35;
 /** A limb leaf's capsule is no fatter than this: a breach shield is a plate, and one as fat as it is wide outweighed half the man. */
 const MAX_LIMB_RADIUS_M = 0.08;
-/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 14.1 m, at 5 m/s. A body past the edge falls for ever. */
+/** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.4 m, down a 25% slope. A body past the edge falls for ever. */
 export const PATCH_HALF_TILES = 6;
 
 interface BoneShapeSource {
@@ -576,6 +577,26 @@ export interface RagdollSeed {
   readonly away: readonly [number, number];
   /** The push, m/s, from the killing weapon's class (`munitions.json`); absent = the default constants below. */
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
+  /** How he was moving over the ground, m/s along world x and z (`walkAtDeath`); absent: he stood. */
+  readonly walk?: readonly [number, number];
+}
+
+/** Slower than this is not walking, m/s, but a pinned man's creep (a 64th of his speed: 0.09 for the Charge Squad). The slowest team walks at 1.35, the Sniper Team. */
+const WALKING_M_S = 0.25;
+/** The most a man carries into his fall, m/s (the factory manager's ruling, 24 Dec). A falling runner catches the ground with his legs,
+ *  which a ragdoll cannot: at the Charge Squad's 5.7, the one team over this, 45 men in 100 went heels over head; at 4.0, 4 do. */
+export const CARRIED_MAX_M_S = 4;
+/**
+ * GH-3153: the ground speed a man takes into his fall, m/s, from the step he took on his last living tick (tiles) and the longest his
+ * unit takes, `CARRIED_MAX_M_S` at most. A step over twice that was not walked: he was set down (out of a carrier or a house), and starts from rest.
+ * The caller gives a rider no step of his own.
+ */
+export function walkAtDeath(stepX: number, stepY: number, longest: number): readonly [number, number] | undefined {
+  const step = Math.hypot(stepX, stepY);
+  const mS = METRES_PER_TILE * SIM_HZ;
+  if (step * mS < WALKING_M_S || step > 2 * longest) return undefined;
+  const k = Math.min(mS, (longest / step) * mS, CARRIED_MAX_M_S / step);
+  return [stepX * k, stepY * k];
 }
 
 function worldOf(b: THREE.Object3D): { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 } {
@@ -625,10 +646,20 @@ function kneesGive(links: readonly RagdollLink[], bodies: RagdollBodySpec[], rig
   });
 }
 
-/** The whole man turning away from the killer (`TIP_RAD_S`) about the point of the ground, `floor` metres, under his `neck`. */
-function tipOver(bodies: RagdollBodySpec[], neck: RagdollBodySpec, push: THREE.Vector3, floor: number): void {
+/**
+ * A walking man's start, m/s: his `walk` and the `push` together, but over the ground no faster than the greater of the two. The pushes
+ * are already several times a real one, and on top of a run they threw a man at 10.7 m/s: into a house, or off the ground patch.
+ */
+function carriedOn(push: THREE.Vector3, walk: readonly [number, number]): THREE.Vector3 {
+  const over = new THREE.Vector2(push.x + walk[0], push.z + walk[1]);
+  over.clampLength(0, Math.max(Math.hypot(push.x, push.z), Math.hypot(walk[0], walk[1])));
+  return new THREE.Vector3(over.x, push.y, over.y);
+}
+
+/** The whole man turning the way `going` points (`TIP_RAD_S`) about the point of the ground, `floor` metres, under his `neck`. */
+function tipOver(bodies: RagdollBodySpec[], neck: RagdollBodySpec, going: THREE.Vector3, floor: number): void {
   const under = new THREE.Vector3(neck.at[0], floor, neck.at[2]);
-  const spin = new THREE.Vector3(push.z, 0, -push.x).normalize().multiplyScalar(TIP_RAD_S);
+  const spin = new THREE.Vector3(going.z, 0, -going.x).normalize().multiplyScalar(TIP_RAD_S);
   bodies.forEach((b, i) => {
     const turn = spin.clone().cross(massCentre(b).sub(under));
     bodies[i] = { ...b, angvel: v3(spin.clone().add(new THREE.Vector3(...b.angvel))), linvel: v3(turn.add(new THREE.Vector3(...b.linvel))) };
@@ -637,7 +668,7 @@ function tipOver(bodies: RagdollBodySpec[], neck: RagdollBodySpec, push: THREE.V
 
 /**
  * The figures of a dying `entity` as ragdoll specs: in the pose they were drawn in (`held`), pushed
- * and tipping away from the killer, the push hashed per figure. Leaves the entity in that pose. Returns the
+ * and tipping away from the killer, with the speed they walked at, the push hashed per figure. Leaves the entity in that pose. Returns the
  * specs and the driver that writes poses back.
  */
 export function buildFigures(
@@ -680,7 +711,10 @@ export function buildFigures(
       };
     };
     // The push, and below it the knees and the tipping over: the whole of how he starts (GH-3132).
-    const start = { linvel: v3(push), angvel: v3(new THREE.Vector3()) };
+    // A walking man keeps his speed too, every part of him the same (GH-3153), and tips the way he is then going: running at his killer,
+    // on his face, for a bullet does not turn him round.
+    const going = seed.walk ? carriedOn(push, seed.walk) : push;
+    const start = { linvel: v3(going), angvel: v3(new THREE.Vector3()) };
     const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
@@ -724,7 +758,7 @@ export function buildFigures(
     // A man a blast lifts has no weight on his legs, and nothing to fold them.
     if (push.y <= 0) kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
     const neck = all[necks(template).get(froot.name) ?? 0];
-    tipOver(bodies, bodies[Math.max(0, links.findIndex((l) => l.bone === neck.bone))], push, at.y * M);
+    tipOver(bodies, bodies[Math.max(0, links.findIndex((l) => l.bone === neck.bone))], going, at.y * M);
     figures.push({ bodies });
   });
   return { figures, driver: { bones, rot0, scale0 } };

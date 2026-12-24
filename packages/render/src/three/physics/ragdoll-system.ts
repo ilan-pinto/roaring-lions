@@ -52,6 +52,8 @@ export interface RagdollDeath<H> {
   readonly away: readonly [number, number];
   /** The push from the killing weapon's class, m/s; absent = the default (`RAGDOLL_PUSH_DEFAULT`). */
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
+  /** How he was moving over the ground, m/s along world x and z (`walkAtDeath`); absent: he stood. */
+  readonly walk?: readonly [number, number];
   readonly handle: H | null;
   /** How he was drawn (`holdPose`), read before the death touched him; absent: as he is at the handoff. */
   readonly held?: HeldPose;
@@ -267,6 +269,7 @@ export class RagdollSystem<H> {
       deathTick: d.deathTick,
       away: d.away,
       push: d.push,
+      walk: d.walk,
     }, d.held);
     const target = captureScreenPose(d.entity.root);
     const inc = new RagdollIncident(R, {

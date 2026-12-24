@@ -19,7 +19,7 @@ import { MS_PER_TICK } from '../decal-maths';
 import type { Rapier } from './rapier';
 import { HANDOFF_MS, buildFigures, groundPatch } from './ragdoll-rig';
 import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, type RagdollFigureSpec, type StaticBox } from './ragdoll-world';
-import { play, type Death } from './ragdoll-settle-lib';
+import { play, walkOf, type Death } from './ragdoll-settle-lib';
 
 export interface Thrown {
   readonly figures: number;
@@ -99,7 +99,7 @@ export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death): Ragdol
   play(e, d.clip, 0.2);
   if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   return buildFigures(e, t, AT, {
-    entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push,
+    entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push, walk: walkOf(d, AT.yaw),
   }).figures;
 }
 
