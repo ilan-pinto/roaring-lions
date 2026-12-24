@@ -6,7 +6,7 @@ ground seating stay `wounded.py`'s. The figure is posed here by plain linear-ble
 (so no Blender bone orientation is trusted), baked, and re-bound to 13 bones: hand folds into forearm, foot into
 shin, hip into pelvis. The weapon and the upgrade kit are left behind. 0 credits, no Meshy.
 
-usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- <wounded_kdf|wounded_sarim> --out <path.glb> [--tex 1024]
+usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- <wounded_kdf|wounded_sarim> --out <path.glb> [--tex <px>]
 No mathutils.noise anywhere (Blender 5.2 reseeds it per process).
 """
 import math
@@ -31,11 +31,12 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 #: `wrist_m`    no hand joints: the wrist is this far down the forearm; what lies past it is folded into a cuff
 #: `drape`      the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
 #: `hand_line_m` the crawl's hands, this far from the midline: a short upper arm cannot fold onto a closer line
+#: `tex`        bake width to ship (default 1024): the Sarim atlas at 1024 reads 229 px/m, under the 305 floor
 #: `glove_from` the role whose median texel colours the two clean hands (default: the torn source hands')
 SOURCES = {
     "wounded_kdf": {"team": "inf_squad", "prefix": "f1"},
     "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "wrist_m": 0.26,
-                      "drape": "keffiyeh", "glove_from": "boot", "hand_line_m": 0.35},
+                      "drape": "keffiyeh", "glove_from": "boot", "hand_line_m": 0.35, "tex": 2048},
 }
 #: A folded hand is no wider than this round the forearm, so the mitten covers it.
 CUFF_M = 0.028
@@ -497,7 +498,7 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     team_id = argv[0]
     out = argv[argv.index("--out") + 1]   # no default: this never writes art/meshes unasked
-    tex = int(argv[argv.index("--tex") + 1]) if "--tex" in argv else 1024
+    tex = int(argv[argv.index("--tex") + 1]) if "--tex" in argv else SOURCES[team_id].get("tex", 1024)
     tris = int(argv[argv.index("--tris") + 1]) if "--tris" in argv else TRI_TARGET   # 0 keeps every triangle
     build(team_id, out, tex, tris)
 
