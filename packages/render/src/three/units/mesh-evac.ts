@@ -62,9 +62,11 @@ import {
   beginMeshDeathFade,
   endMeshDeathFade,
   setMeshDeathOpacity,
+  SHADOW_ENDS_AT_OPACITY,
   type AdoptQueue,
   type MeshFadeSwap,
 } from './mesh-death';
+import { endShadow } from './far-shadow';
 import { advanceMeshClipFades } from './mesh-clip';
 import { disposeMeshUnitEntity, type MeshUnitEntity } from './mesh-unit';
 
@@ -155,7 +157,13 @@ export function stepMeshEvac(
   scene: THREE.Scene
 ): 'fading' | 'removed' {
   d.t += dtSeconds;
-  setMeshDeathOpacity(d.swaps, meshEvacOpacity(d.t));
+  const opacity = meshEvacOpacity(d.t);
+  setMeshDeathOpacity(d.swaps, opacity);
+  // GH-3147: her shadow cannot fade with her (a depth map: a mesh is in it or
+  // not), so it goes when she is half gone, by the rule a body that fades to
+  // nothing follows (GH-3140). Asked every frame from there: it is idempotent,
+  // and it also forgets what the far-shadow state would have put back.
+  if (opacity <= SHADOW_ENDS_AT_OPACITY) endShadow(d.entity.root);
   advanceMeshClipFades(d.entity, dtSeconds);
   d.entity.mixer.update(dtSeconds);
 
