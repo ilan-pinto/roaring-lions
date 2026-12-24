@@ -9,10 +9,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { DRAG_KNEEL_TICKS, MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
+import { DRAG_HOLD_REACH_SQ, DRAG_KNEEL_TICKS, MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { KNEEL_S, type TakeHold } from './units/take-hold';
+import { TAKE_REACH_TILES } from './units/tend';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
 import type { SelectionRingBatch } from './units/selection-ring';
@@ -126,6 +127,7 @@ interface Frame {
   readonly aboard: boolean;
   /** Where the sim has the team, tiles, and how far off (metres) it is drawn. */
   readonly behind: number;
+  readonly at: { readonly x: number; readonly y: number };
   readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number };
   /** Each medic's hips in the world, and against the casualty: along (towards his head), side (his right), how far off
    *  facing him he is drawn (radians), and his clip. */
@@ -223,6 +225,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
       shoulders: inHands ? neck() : own(OWN.shoulders),
       ringed: ringed.includes(man),
       aboard: st.carriedBy[man] >= 0,
+      at: { x: px, y: py },
       behind: Math.hypot(t.root.position.x - px, t.root.position.z - py) * 3,
       medic: { x: t.root.position.x, y: t.root.position.z, yaw: t.root.rotation.y, clip: t.currentClip, rate: t.actions.get('drag')!.timeScale },
       medics: t.squad!.figures.map((f) => {
@@ -281,6 +284,9 @@ function faults(f: readonly Frame[]): string[] {
   const hold = reach.at(-1);
   if (hold?.medics.some((m) => Math.abs(Math.abs(m.side) - 0.75) > 0.15 || Math.abs(m.along - 0.5) > 0.15 || m.clip !== 'treat')) out.add('not at his shoulders when they pull');
   if (reach.some((x) => x.medics.some((m) => m.clip === 'treat' && Math.hypot(Math.abs(m.side) - 0.75, m.along - 0.5) > 0.35))) out.add('slides on his knees');
+  // On the walk up nobody runs on ahead and waits there: the furthest off the team's own position is when it takes hold.
+  const ahead = f.filter((x) => x.t < 0).map((x) => Math.max(...x.medics.map((m) => Math.hypot(m.x - x.at.x * 3, m.z - x.at.y * 3))));
+  if (ahead.length > 0 && Math.max(...ahead) > ahead.at(-1)! + 0.15) out.add('ran on ahead of the team');
   if (reach.some((x) => x.t > 0.41)) out.add('still kneeling when the sim sets off');
   for (let k = 1; k < taken.length; k++) {
     // Not the frame the take-hold ends in: its last centimetres are walked at the clip's own pace.
@@ -315,6 +321,7 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
 
   it('they kneel as long as the sim stands still', () => {
     expect(KNEEL_S).toBeCloseTo(DRAG_KNEEL_TICKS * 0.05, 9);
+    expect(TAKE_REACH_TILES).toBeCloseTo(Math.sqrt(DRAG_HOLD_REACH_SQ / 65536), 3);
   });
 
   it('from the side, and from beyond him', () => {

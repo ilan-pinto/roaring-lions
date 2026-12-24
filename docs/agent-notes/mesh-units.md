@@ -1375,8 +1375,9 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   renderer does not rate-match them, and a change to `speed_tiles_s` or `drag_speed_mult` needs a re-run (`mesh_rescue.test.ts`).
 - **The take-hold (`units/take-hold.ts`): the medics are drawn at HIS place, he is not brought to theirs.** The sim takes him
   aboard from up to 0.35 tile, puts him on the team's position, stands still 0.4 s (`DRAG_KNEEL_TICKS`) and drags. Drawn like that
-  he jumps a metre. So each medic goes to his own shoulder on the walk up (the sim walks nearer than 2 tiles to nobody else),
-  they kneel there while he lies still, rise in the frame the sim sets off, and drag from where he lay at 1.5 times the pace (the
+  he jumps a metre. So each medic goes to his own shoulder on the walk up (the sim walks nearer than 2 tiles to nobody else), at a
+  pace that gets him there when the sim does: at a run he stood waiting over the man, 2 m ahead of his own ring.
+  They kneel there while he lies still, rise in the frame the sim sets off, and drag from where he lay at 1.5 times the pace (the
   clip plays as fast as the ground goes) until that metre is made up: at worst 1.2 m off, under 0.5 m after 1.8 s, together after
   2.4 s. The state is keyed on his going ABOARD, never on `MED_DRAGGING`: a short drag is over before they rise. Taken from more
   than half a tile off (fallen inside a building, or the sim's 5 s cap) he is in their hands at once; so he is when an order ends

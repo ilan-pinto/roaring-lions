@@ -163,7 +163,7 @@ import {
 import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { sideOf, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
+import { sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -11099,6 +11099,8 @@ export class ThreeRenderer implements Renderer {
       tend: TendMan | null;
       /** They mean to drag him: each goes to the side he will pull from. */
       take: boolean;
+      /** Seconds until the sim is near enough to take hold of him. */
+      takeIn: number;
     }
   ): void {
     const M = METRES_PER_TILE;
@@ -11161,8 +11163,8 @@ export class ThreeRenderer implements Renderer {
       const ex = (place === null ? 0 : place.x - tx) - f.tendX;
       const ez = (place === null ? 0 : place.z - tz) - f.tendZ;
       const toGo = Math.hypot(ex, ez);
-      // One who runs to take hold brakes in time to stop at his place.
-      const pace = c.take ? Math.min(TAKE_STEP_M_S, Math.max(TEND_STEP_M_S, Math.sqrt(2 * FIGURE_ACCEL_M_S2 * toGo))) : TEND_STEP_M_S;
+      // One who goes to take hold is there when the sim is, not before, and brakes in time to stop at his place.
+      const pace = c.take ? Math.min(TAKE_STEP_M_S, toGo / Math.max(c.takeIn, 1e-3), Math.sqrt(2 * FIGURE_ACCEL_M_S2 * toGo)) : TEND_STEP_M_S;
       const share = toGo > 0 ? Math.min(1, (pace * c.dt) / toGo) : 1;
       tx += f.tendX += ex * share;
       tz += f.tendZ += ez * share;
@@ -11639,7 +11641,10 @@ export class ThreeRenderer implements Renderer {
             : take || (type.rescue !== null && st.medState[i] === MED_TREATING)
               ? this.tendedMan(st.medTarget[i], simX, simY, alpha, take ? WALK_UP_TILES : TEND_NEAR_TILES)
               : null;
-        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip, depthTarget, heading, fromSim: reading.fromSim, dt, nowS, tend, take });
+        const takeIn = take && hold === undefined && tend !== null
+          ? Math.max(0, Math.hypot(tend.x / METRES_PER_TILE - simX, tend.z / METRES_PER_TILE - simY) - TAKE_REACH_TILES) / Math.max(anim.speed, 0.3)
+          : 0;
+        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip, depthTarget, heading, fromSim: reading.fromSim, dt, nowS, tend, take, takeIn });
       } else {
         // A team drawn as one. Its legs still face where it is going (the
         // moonwalk, finding #5: the sim moves a unit at full speed while its
