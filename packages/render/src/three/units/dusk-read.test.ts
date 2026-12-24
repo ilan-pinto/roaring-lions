@@ -23,7 +23,7 @@ import {
 afterEach(() => {
   setUnitSurfacePass(true);
   setDuskRead({ rimGain: 0, rimPower: 3, exposure: 2, contrast: 1 });
-  setRainRead({ rimGain: 0, rimPower: 3, exposure: 6, contrast: 1.5 });
+  setRainRead({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 });
 });
 
 const hasHook = (m: THREE.Material): boolean => Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
@@ -91,7 +91,17 @@ describe('a dusk clone', () => {
     expect(ru.uRainExposure).toBe(rimUniforms('rain').exposure);
     expect(du.uRainExposure).not.toBe(ru.uRainExposure);
     expect([du.uRainExposure.value, du.uRainContrast.value, du.uRimGain.value, du.uRimPower.value]).toEqual([2, 1, 0, 3]);
-    expect([ru.uRainExposure.value, ru.uRainContrast.value, ru.uRimGain.value, ru.uRimPower.value]).toEqual([6, 1.5, 0, 3]);
+    expect([ru.uRainExposure.value, ru.uRainContrast.value, ru.uRimGain.value, ru.uRimPower.value]).toEqual([8, 1.5, 0, 3]);
+    // GH-3111: a real dusk material compiles today's per-channel lines and never the rain ones, whose colour strength it has no value for.
+    const text = (m: THREE.Material): string => {
+      const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <common>\n#include <emissivemap_fragment>' };
+      m.onBeforeCompile(shader as never, undefined as never);
+      return shader.fragmentShader;
+    };
+    expect(text(dusk)).toContain('diffuseColor.rgb = min( diffuseColor.rgb * uRainExposure, vec3( 1.0 ) );\n');
+    expect(text(dusk)).not.toContain('uRainChroma');
+    expect(du.uRainChroma).toBeUndefined();
+    expect(text(rain)).toContain('uRainChroma');
     expect((du.uRimColor.value as THREE.Color).getHexString()).toBe(new THREE.Color('#E0B87A').getHexString());
     for (const m of [dusk, rain, dry]) m.dispose();
   });
@@ -112,8 +122,8 @@ describe('the dusk knobs', () => {
   it('setDuskRead moves the dusk set and never the rain set, and refuses out-of-range values', () => {
     setDuskRead({ rimGain: 0.4, rimPower: 2, exposure: 2.5, contrast: 1.2 });
     expect(duskReadNow()).toEqual({ rimGain: 0.4, rimPower: 2, exposure: 2.5, contrast: 1.2 });
-    expect(rainReadNow()).toEqual({ rimGain: 0, rimPower: 3, exposure: 6, contrast: 1.5 });
-    setRainRead({ rimGain: 0.6, rimPower: 3, exposure: 8, contrast: 1.3 });
+    expect(rainReadNow()).toEqual({ rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 });
+    setRainRead({ rimGain: 0.6, rimPower: 3, exposure: 7, contrast: 1.3, chroma: 1.2, plainExposure: 5 });
     expect(duskReadNow()).toEqual({ rimGain: 0.4, rimPower: 2, exposure: 2.5, contrast: 1.2 });
     expect(() => setDuskRead({ rimGain: 0, rimPower: 3, exposure: 16.5, contrast: 1 })).toThrow(/dusk read: exposure/);
     expect(duskReadNow().exposure).toBe(2.5);

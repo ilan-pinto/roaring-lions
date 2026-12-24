@@ -269,6 +269,28 @@ describe('the merged material\'s compiled shader reads the per-vertex glint', ()
     expect(ws.fragmentShader).not.toContain('vRlGlint');
     expect(ws.fragmentShader).toContain('( uGlintGain * rlGlintLobe');
   });
+  it('GH-3111: in rain a merged medic team lifts its flat rifle, pouches and radio less than its cloth: they are a mesh of their own, with no map', async () => {
+    const merged = await build('inf_medic_squad', true, surfaceTableFor('rain', true), true);
+    const meshes = skinned(merged.root);
+    const mapped: string[] = [];
+    const flat: string[] = [];
+    for (const mesh of meshes) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const ranges = rangesOf(mesh);
+      expect(ranges, 'every mesh of the team is a merged one').toBeDefined();
+      const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.physical.vertexShader, fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+      mat.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+      expect(shader.fragmentShader).toContain('#ifdef USE_MAP\nfloat rlLift = mix( uRainPlainExposure, uRainExposure, vRlLook.w );\n#else\nfloat rlLift = uRainPlainExposure;');
+      const look = mesh.geometry.getAttribute(ROLE_LOOK_ATTRIBUTE);
+      for (const r of ranges ?? []) {
+        (mat.map ? mapped : flat).push(r.name);
+        const w = Array.from({ length: r.count }, (_, i) => look.getW(r.start + i));
+        expect(w.every((v) => v === (mat.map ? 1 : 0)), `${r.name}: every vertex says which it is`).toBe(true);
+      }
+    }
+    expect(mapped).toEqual(expect.arrayContaining(['uniform', 'boot', 'face']));
+    expect(flat).toEqual(expect.arrayContaining(['weapon', 'webbing', 'metal']));
+  });
   it('patchSunGlint THROWS when the lobe term it must mask is not where it expects (never a silent full-gain glint)', () => {
     expect(() => patchSunGlint('varying float vRlGlint;\n#include <lights_physical_pars_fragment>')).not.toThrow();
     expect(patchSunGlint('varying float vRlGlint;\n#include <lights_physical_pars_fragment>')).toContain(GLINT_LOBE_TERM_MASKED);

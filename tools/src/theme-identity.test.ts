@@ -148,6 +148,9 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * the header and colour blocks) and its `scene` (the ground's three new uniform names), regenerated. Its `light` did not move.
  *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 91bc7b321e01. Was 1d69126e30ac.
  *      arid, green and highland: unchanged, all three lines.
+ * GH-3111 (the rain uniforms' light khaki): the wetland `scene` only, regenerated the same way: the KDF rain clone's compiled program
+ * lifts lightness instead of channels. `program`, `light` and the three dry themes did not move.
+ *      wetland:                  03008bd092e1. Was 1d69126e30ac.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

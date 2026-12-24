@@ -116,7 +116,7 @@
 import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint, sunGlintPassOn } from './units/sun-glint';
-import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
+import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type DuskRead, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
@@ -16708,7 +16708,7 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * The readability sweep's door (GH-871 cheap-wet follow-up): writes every knob of the KDF rain
-   * treatment (rim gain and power, the albedo exposure and the contrast gamma) into
+   * treatment (rim gain and power, the albedo exposure, the contrast gamma, the colour strength and the untextured parts' exposure) into
    * the ONE shared uniform set, so a single call moves every figure on screen. Concrete class only,
    * like `debugSetRainRim`; `ground:capture --read=` calls it.
    */
@@ -16716,7 +16716,7 @@ export class ThreeRenderer implements Renderer {
     setRainRead(p);
   }
 
-  /** The knobs the KDF figure shaders read now (the EFFECTIVE values: gain 0, exposure and contrast 1 while the `unit-surface` layer is off), and whether a rim material exists. */
+  /** The knobs the KDF figure shaders read now (the EFFECTIVE values: gain 0, the rest 1 while the `unit-surface` layer is off), and whether a rim material exists. */
   debugRainRead(): RainRead & { built: boolean } {
     return { ...rainReadNow(), built: this.opts.weather === 'rain' && rainRimCloneCount() > 0 };
   }
@@ -16739,12 +16739,12 @@ export class ThreeRenderer implements Renderer {
    * `tools/src/perf/dusk-read-captures.ts` calls it. A renderer that did not opt in has no dusk material, and the write
    * reaches nothing (`debugDuskRead().built` says so).
    */
-  debugSetDuskRead(p: RainRead): void {
+  debugSetDuskRead(p: DuskRead): void {
     setDuskRead(p);
   }
 
   /** The knobs the dusk figure shaders read now (effective, like `debugRainRead`), and whether a dusk read material exists. */
-  debugDuskRead(): RainRead & { built: boolean } {
+  debugDuskRead(): DuskRead & { built: boolean } {
     return { ...duskReadNow(), built: this.duskRead && duskReadCloneCount() > 0 };
   }
 

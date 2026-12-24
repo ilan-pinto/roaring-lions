@@ -4,11 +4,12 @@
  * the earlier terms left, before lighting) and the EMISSIVE slot (the rim), as the legacy chunks do after `emissivemap_fragment`.
  *
  * What it mirrors:
- *  - the maths, `rimOps` (one body the number tests run), over the twin's colour taps;
+ *  - the maths, `rimOps` (one body the number tests run), over the twin's colour taps, the flavour choosing the albedo treatment
+ *    when the graph is built (GH-3111: rain has `uRainChroma` and lifts lightness, dusk scales each channel);
  *  - the view vector `v` of the rim, a GRAPH choice on the camera type: `(0, 0, 1)` under an orthographic camera (the game's, the
  *    legacy `isOrthographic` branch), the position's view direction under a perspective one;
- *  - the five shared uniforms, `rimUniforms(flavour)`'s own objects re-read every render (`uRimColor`, `uRimGain`, `uRimPower`,
- *    `uRainExposure`, `uRainContrast`), so the `unit-surface` debug layer and `debugSetRainRead` move every figure with one write.
+ *  - the shared uniforms, `rimUniforms(flavour)`'s own objects re-read every render (`uRimColor`, `uRimGain`, `uRimPower`,
+ *    `uRainExposure`, `uRainContrast`, `uRainChroma`, `uRainPlainExposure`), so the `unit-surface` debug layer and `debugSetRainRead` move every figure with one write.
  *
  * Imports TYPES of the legacy file only: the maths arrives as values (`RimMaths`).
  *
@@ -35,12 +36,16 @@ export function rimTerms(maths: RimMaths): readonly UnitTerm[] {
         const { T, o } = ctx;
         // GH-1403: the legacy material's own flavour (rain, or the dusk figure read), read at BUILD time. A renderer is rain or
         // dusk, never both, so the twin adoption shares (one per base and segments) never mixes the two sets.
-        const u = maths.rimUniforms(maths.rimFlavourOf(ctx.legacy));
+        const flavour = maths.rimFlavourOf(ctx.legacy);
+        const u = maths.rimUniforms(flavour);
         const colour = ctx.renderUniform(() => u.colour.value, 'uRimColor');
         const gain = ctx.renderUniform(() => u.gain.value, 'uRimGain');
         const power = ctx.renderUniform(() => u.power.value, 'uRimPower');
-        const exposure = ctx.renderUniform(() => u.exposure.value, 'uRainExposure');
+        // GH-3111: a rain part with no texture has its own brightness (the legacy `USE_MAP`; a node boot never merges a team's parts).
+        const plain = flavour === 'rain' && (ctx.legacy as { readonly map?: unknown }).map == null;
+        const exposure = plain ? ctx.renderUniform(() => u.plainExposure.value, 'uRainPlainExposure') : ctx.renderUniform(() => u.exposure.value, 'uRainExposure');
         const contrast = ctx.renderUniform(() => u.contrast.value, 'uRainContrast');
+        const chroma = flavour === 'rain' ? ctx.renderUniform(() => u.chroma.value, 'uRainChroma') : null;
         // The legacy `isOrthographic ? vec3( 0, 0, 1 ) : normalize( vViewPosition )`: chosen when the graph is built, by the camera.
         const view = T.Fn((builder) => (builder.camera?.isOrthographicCamera === true ? T.vec3(0, 0, 1) : T.positionViewDirection))();
         const nDotV = T.dot(T.normalize(T.normalView), view);
@@ -53,6 +58,7 @@ export function rimTerms(maths: RimMaths): readonly UnitTerm[] {
           gain,
           power,
           nDotV,
+          chroma,
         });
         ctx.color = T.vec4(T.vec3(r.rgb[0], r.rgb[1], r.rgb[2]), d.w).toVar('rlUnitColorRain');
         const rim = T.vec3(r.emissive[0], r.emissive[1], r.emissive[2]);

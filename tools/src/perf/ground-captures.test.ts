@@ -1236,11 +1236,12 @@ describe('--rim: the rain-rim gains each stop frame is repainted at (GH-871 P4 P
 });
 
 describe('--read: the KDF readability sweep (GH-871 cheap-wet follow-up)', () => {
-  it('parses name:rim/power/exposure/contrast, trailing fields defaulting to the control', () => {
-    expect(parseRead('none:0')).toEqual([{ name: 'none', rimGain: 0, rimPower: 3, exposure: 1, contrast: 1 }]);
-    expect(parseRead('a:0.6/1.5/8/1.3,b:0.4')).toEqual([
-      { name: 'a', rimGain: 0.6, rimPower: 1.5, exposure: 8, contrast: 1.3 },
-      { name: 'b', rimGain: 0.4, rimPower: 3, exposure: 1, contrast: 1 },
+  it('parses name:rim/power/exposure/contrast/chroma/plain, trailing fields defaulting to the control', () => {
+    expect(parseRead('none:0')).toEqual([{ name: 'none', rimGain: 0, rimPower: 3, exposure: 1, contrast: 1, chroma: 1, plainExposure: 1 }]);
+    expect(parseRead('ships:0/3/8/1.5/1.6/6')).toEqual([{ name: 'ships', rimGain: 0, rimPower: 3, exposure: 8, contrast: 1.5, chroma: 1.6, plainExposure: 6 }]);
+    expect(parseRead('a:0.6/1.5/8/1.3/1.6,b:0.4')).toEqual([
+      { name: 'a', rimGain: 0.6, rimPower: 1.5, exposure: 8, contrast: 1.3, chroma: 1.6, plainExposure: 8 },
+      { name: 'b', rimGain: 0.4, rimPower: 3, exposure: 1, contrast: 1, chroma: 1, plainExposure: 1 },
     ]);
   });
   it('refuses a repeat, a bad name, a bad number and a value out of range, naming it', () => {
@@ -1248,10 +1249,13 @@ describe('--read: the KDF readability sweep (GH-871 cheap-wet follow-up)', () =>
     expect(() => parseRead('1a:0')).toThrow(/letters, digits/);
     expect(() => parseRead('a')).toThrow(/wants <name>/);
     expect(() => parseRead('a:x')).toThrow(/not a number/);
-    expect(() => parseRead('a:0/3/1/1/9')).toThrow(/1 to 4/);
+    expect(() => parseRead('a:0/3/1/1/1/1/9')).toThrow(/1 to 6/);
     expect(() => parseRead('a:0/3/0/1')).toThrow(/exposure/);
     expect(() => parseRead('a:0/3/17/1')).toThrow(/exposure/);
     expect(() => parseRead('a:0/3/1/0')).toThrow(/contrast/);
+    expect(() => parseRead('a:0/3/1/1/3.1')).toThrow(/chroma/);
+    expect(() => parseRead('a:0/3/1/1/-1')).toThrow(/chroma/);
+    expect(() => parseRead('a:0/3/1/1/1/17')).toThrow(/plain exposure/);
     expect(() => parseRead('a:-1')).toThrow(/rim gain/);
     expect(() => parseRead('')).toThrow(/at least one/);
     expect(() => parseRead(Array.from({ length: READ_MAX + 1 }, (_, i) => `t${i}:0`).join(','))).toThrow(/max 24/);
@@ -1274,11 +1278,13 @@ describe('--read: the KDF readability sweep (GH-871 cheap-wet follow-up)', () =>
     expect(Array.from({ length: READ_SAMPLES }, (_, j) => readRepaints(j))).toEqual([1, 2, 3, 4, 5, 6]);
   });
   it('a frame drawn with other knobs than it asked for throws, and so does one with no rim material', () => {
-    const t = { name: 'k8', rimGain: 0.6, rimPower: 3, exposure: 8, contrast: 1.3 };
-    const now = { rimGain: 0.6, rimPower: 3, exposure: 8, contrast: 1.3, built: true };
+    const t = { name: 'k8', rimGain: 0.6, rimPower: 3, exposure: 8, contrast: 1.3, chroma: 1.6, plainExposure: 6 };
+    const now = { rimGain: 0.6, rimPower: 3, exposure: 8, contrast: 1.3, chroma: 1.6, plainExposure: 6, built: true };
     expect(() => assertReadApplied('f', t, now)).not.toThrow();
     expect(() => assertReadApplied('f', t, { ...now, exposure: 4 })).toThrow(/uniforms read/);
     expect(() => assertReadApplied('f', t, { ...now, contrast: 1 })).toThrow(/uniforms read/);
+    expect(() => assertReadApplied('f', t, { ...now, chroma: 1 })).toThrow(/uniforms read/);
+    expect(() => assertReadApplied('f', t, { ...now, plainExposure: 8 })).toThrow(/uniforms read/);
     expect(() => assertReadApplied('f', t, { ...now, built: false })).toThrow(/no rim material/);
   });
   it('a requested treatment that took no frame fails the run', () => {
