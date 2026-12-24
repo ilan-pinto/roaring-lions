@@ -17,6 +17,9 @@ import { scarredMaterial } from '../../packages/render/src/three/units/building-
 import { loadBuildingMeshTemplate, type BuildingMeshTemplate } from '../../packages/render/src/three/units/mesh-building';
 import { FLAT_METAL_ROUGHNESS, imageKeyOf, SharedTextures } from '../../packages/render/src/three/units/shared-textures';
 
+/** three's `RGFormat`, as a literal. */
+const RGFormat = 1030;
+
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SOURCES = path.join(REPO, 'art', 'meshes', 'buildings');
 const SHIPPED = path.join(REPO, 'assets', 'meshes', 'buildings');
@@ -91,6 +94,8 @@ describe('the shipped loader on the real building files', () => {
         expect(m.roughness).toBeCloseTo(0.8, 6);
         expect(m.metalness).toBeCloseTo(0.0039216, 6);
         expect(m.normalMap).not.toBeNull();
+        // Two bytes a texel, not four (`packNormalMaps`).
+        expect(m.normalMap?.format).toBe(RGFormat);
       }
     }
   );

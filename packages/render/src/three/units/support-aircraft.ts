@@ -48,7 +48,7 @@ import {
   type VehicleMeshEntity,
   type VehicleMeshTemplate,
 } from './mesh-vehicle';
-import { dropFlatMetalRoughness, keyGltfTextures } from './shared-textures';
+import { dropFlatMetalRoughness, keyGltfTextures, packNormalMaps } from './shared-textures';
 import { SUPPORT_SURFACES } from './unit-surface';
 import { rotorSpinPhase } from './rotor-spin';
 import { texturedMaterial } from '../world-materials';
@@ -197,6 +197,7 @@ export class SupportAircraftManager {
       const mat = texturedMaterial(before);
       if (mat !== before) before.dispose();
       dropFlatMetalRoughness([mat]);
+      packNormalMaps([mat]);
       mesh.material = mat;
       mesh.castShadow = true;
       mesh.receiveShadow = false;

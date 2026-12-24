@@ -180,6 +180,26 @@ export function dropFlatMetalRoughness(materials: readonly THREE.Material[]): nu
   return n;
 }
 
+/**
+ * GH-3173: keep a normal map at two bytes a texel, not four. A tangent-space normal has length 1 and points out of the surface, so
+ * its blue says nothing its red and green do not: three rebuilds it in the shader for a picture in `RGFormat` (both renderers), and
+ * the alpha was never read. 10.7 MiB less for each 2048x2048 normal map, 13.3 for a 2560x2048.
+ *
+ * NOT the same to the bit: the shipped normal maps are JPEGs, whose blue disagrees with their red and green by about a degree on
+ * average, and a mipmap's rebuilt blue is the unit one where the averaged one was shorter. Call it at load, before the picture is
+ * pooled or uploaded: a texture's storage never changes format afterwards.
+ */
+export function packNormalMaps(materials: readonly THREE.Material[]): void {
+  for (const m of materials) {
+    const std = m as THREE.MeshStandardMaterial;
+    const t = std.isMeshStandardMaterial ? std.normalMap : null;
+    if (!t || std.normalMapType !== THREE.TangentSpaceNormalMap || t.format !== THREE.RGBAFormat) continue;
+    // A picture another slot reads needs its blue.
+    if (PICTURE_SLOTS.some((slot) => slot !== 'normalMap' && (std as Pictured)[slot] === t)) continue;
+    t.format = THREE.RGFormat;
+  }
+}
+
 /** What makes two textures over the same picture the same texture on the graphics card. */
 function samplingOf(t: THREE.Texture): string {
   return [

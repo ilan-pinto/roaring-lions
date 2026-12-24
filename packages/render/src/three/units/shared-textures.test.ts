@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { markColdTexture } from './gltf-loader';
 import { disposeBuildingMeshTemplate, type BuildingMeshTemplate } from './mesh-building';
-import { dropFlatMetalRoughness, imageDigest, imageKeyOf, keyGltfTextures, picturesOf, setImageKey, SharedTextures, sharedTexturesOf } from './shared-textures';
+import { dropFlatMetalRoughness, imageDigest, imageKeyOf, keyGltfTextures, packNormalMaps, picturesOf, setImageKey, SharedTextures, sharedTexturesOf } from './shared-textures';
 
 function named(key: string | null, init: (t: THREE.Texture) => void = () => {}): THREE.Texture {
   const t = new THREE.Texture();
@@ -301,5 +301,24 @@ describe('dropFlatMetalRoughness', () => {
     expect(m.roughnessMap).toBeNull();
     expect(m.aoMap).toBe(orm);
     expect(freed.n).toBe(0);
+  });
+});
+
+describe('packNormalMaps', () => {
+  it('stores a normal map in two channels and touches no other picture', () => {
+    const [map, normalMap, roughnessMap] = [named('base'), named('normal'), named('orm')];
+    packNormalMaps([new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, metalnessMap: roughnessMap })]);
+    expect([map.format, normalMap.format, roughnessMap.format]).toEqual([THREE.RGBAFormat, THREE.RGFormat, THREE.RGBAFormat]);
+  });
+
+  it('leaves an object-space normal map, whose blue has a sign, and a picture another slot reads', () => {
+    const object = named('object');
+    const both = named('both');
+    packNormalMaps([
+      new THREE.MeshStandardMaterial({ normalMap: object, normalMapType: THREE.ObjectSpaceNormalMap }),
+      new THREE.MeshStandardMaterial({ normalMap: both, aoMap: both }),
+      new THREE.MeshBasicMaterial(),
+    ]);
+    expect([object.format, both.format]).toEqual([THREE.RGBAFormat, THREE.RGBAFormat]);
   });
 });

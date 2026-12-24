@@ -57,7 +57,7 @@ import { coldGltfLoader, gltfLoader } from './gltf-loader';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { ClipName } from '../../sheet';
 import { charredTexturedMaterial, rampMaterial, texturedMaterial } from '../world-materials';
-import { dropFlatMetalRoughness, keyGltfTextures } from './shared-textures';
+import { dropFlatMetalRoughness, keyGltfTextures, packNormalMaps } from './shared-textures';
 import { SURFACE_PARAMS, surfaceMaterialFor, type SurfaceTable } from './unit-surface';
 import { parseRunningGear, type RunningGearSpec } from './running-gear';
 import { releaseRunningGear } from './running-gear-binding';
@@ -334,6 +334,7 @@ export function buildVehicleMeshTemplate(
       if ((o as THREE.Mesh).isMesh && m && !Array.isArray(m) && m.map) bakes.add(texturedMaterial(m));
     });
     dropFlatMetalRoughness([...bakes]);
+    packNormalMaps([...bakes]);
   }
   const unmapped = new Set<string>();
   const smuggled = new Set<string>();

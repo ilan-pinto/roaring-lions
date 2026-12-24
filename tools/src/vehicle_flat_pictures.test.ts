@@ -19,6 +19,9 @@ import { setUnitSurfacePass } from '../../packages/render/src/three/units/unit-s
 import { VehicleScarMaterials } from '../../packages/render/src/three/units/vehicle-damage';
 import { decodeImage } from './meshes/bake-luma';
 
+/** three's `RGFormat`, as a literal. */
+const RGFormat = 1030;
+
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FLAT = ['aa_remetz', 'air_medevac_heli', 'attack_drone', 'demo_tzav', 'gun_truck', 'heli_yanshuf', 'recon_drone'];
 /** What every texel of the picture holds as Chromium decodes it, green then blue, over 255. Literals: the table under test is not asked. */
@@ -103,6 +106,8 @@ describe('GH-3173: a vehicle\'s flat metal-roughness picture', () => {
     // The bake was there before, in every part; now none has it, and the other two pictures stay.
     expect([...partsOf(today).values()].every((m) => (m as unknown as Std).roughnessMap !== null)).toBe(true);
     for (const p of parts) expect([p.roughnessMap, p.metalnessMap, p.map === null, p.normalMap === null]).toEqual([null, null, false, false]);
+    // The normal map is kept at two bytes a texel, not four (`packNormalMaps`).
+    for (const p of parts) expect((p.normalMap as { format: number }).format).toBe(RGFormat);
     expect([...partsOf(now).keys()].some((n) => n.startsWith('WRECK_'))).toBe(true);
 
     const before = looksOf(today);
@@ -132,6 +137,7 @@ describe('GH-3173: a vehicle\'s flat metal-roughness picture', () => {
     vi.unstubAllGlobals();
     const [now] = await jet();
     expect([today.roughnessMap === null, now.roughnessMap, now.metalnessMap]).toEqual([false, null, null]);
+    expect((now.normalMap as { format: number }).format).toBe(RGFormat);
     expect(drawn(now as unknown as Material)[0]).toBeCloseTo(drawn(today as unknown as Material)[0], 12);
     expect(drawn(now as unknown as Material)[1]).toBeCloseTo(drawn(today as unknown as Material)[1], 12);
   });

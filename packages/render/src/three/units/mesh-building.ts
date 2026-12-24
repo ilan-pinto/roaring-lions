@@ -34,7 +34,7 @@ import { rampMaterial, texturedMaterial } from '../world-materials';
 import { isBuildingMeshRole, rampForBuildingRole, rampForWallTone, type WallSurface } from './building-mesh-role';
 import { MESH_SCALE } from './mesh-anim';
 import { WORLD_RENDER_ORDER } from './render-order';
-import { dropFlatMetalRoughness, keyGltfTextures, picturesOf, sharedTexturesOf } from './shared-textures';
+import { dropFlatMetalRoughness, keyGltfTextures, packNormalMaps, picturesOf, sharedTexturesOf } from './shared-textures';
 
 /** One loaded `art/meshes/buildings/<type>.glb` or `<type>_wreck.glb`, kept
  *  as a clone source -- mirrors `MeshUnitTemplate`/`VehicleMeshTemplate`'s
@@ -218,6 +218,7 @@ export async function loadBuildingMeshTemplate(
   // GH-3146: a metal-roughness picture that is one value all over is two numbers, not a 21.3 MiB texture. After the build:
   // `texturedMaterial` reads the slots to decide whether the bake ships its own factors.
   dropFlatMetalRoughness(template.materials);
+  packNormalMaps(template.materials);
   return template;
 }
 
