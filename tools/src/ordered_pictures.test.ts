@@ -5,6 +5,7 @@
 // the GLBs on disk and the frames from `build_time_s`, at speed 2x and 30 frames a second. That is a chosen floor, not the least there can
 // be: below about 21 frames a second at 2x the tightest unit is ready before its pictures and stalls as it did before. The tile size and
 // the pace are literals here on purpose. A red here in play is a vehicle that drives out in a frame of 47 to 72 ms.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,9 @@ const TILE = 512;
 const FRAMES_PER_BUILD_SECOND = 30 / 2;
 /** The last piece seen, the programs compiled, the figure parked, the figure moving. */
 const FIGURE_FRAMES = 4;
+
+/** GH-3173: the metal-roughness picture that is one value all over. The loader makes it two numbers, so it is never sent. A literal. */
+const NEVER_SENT = 'cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0';
 
 /** Width and height of an encoded PNG, WebP or JPEG. */
 function sizeOf(b: Buffer): [number, number] {
@@ -47,7 +51,9 @@ function stepsOf(file: string): number {
   let steps = 0;
   for (const image of json.images ?? []) {
     const view = json.bufferViews[image.bufferView];
-    const [w, h] = sizeOf(bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength));
+    const bytes = bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+    if (createHash('sha256').update(bytes).digest('hex') === NEVER_SENT) continue;
+    const [w, h] = sizeOf(bytes);
     if (w * h > TILE * TILE) steps += 1 + Math.ceil(w / TILE) * Math.ceil(h / TILE);
   }
   return steps;
@@ -83,10 +89,10 @@ describe('an ordered unit\'s pictures against its build time', () => {
     expect(UNITS.slice(0, 3)).toEqual([
       { id: 'ugv_recon_dog', steps: 17, frames: 150 },
       { id: 'jeep_shoded', steps: 17, frames: 180 },
-      { id: 'recon_drone', steps: 51, frames: 180 },
+      { id: 'recon_drone', steps: 34, frames: 180 },
     ]);
     expect(UNITS.filter((u) => u.steps === longest).map((u) => u.id)).toEqual(['scout_shachaf', 'veh_ambulance']);
-    expect(longest).toBe(63);
+    expect(longest).toBe(45);
   });
 
   it('every one is on the card, its first draw ready, before it is built', () => {
