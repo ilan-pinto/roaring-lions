@@ -40,13 +40,13 @@ OUT_DIR = os.path.join(REPO, "art", "meshes")
 
 #: team id -> the figure it is made from. `team`/`prefix`: a team GLB under art/meshes and a figure in it.
 #: `arm`     the row of `arm_parts.py`'s tables his arms are built from
-#: `dirs`    his arms' own (upper, fore) directions, where `UPPER_DIR, FORE_DIR` do not suit. The Sarim man's elbow
-#:           lies open (his upper arm straight out, the forearm forward): folded as tight as the KDF man's, the
-#:           sleeve with no kit beside it read as a bent rod.
+#: `dirs`    his arms' own (upper, fore) directions, where `UPPER_DIR, FORE_DIR` do not suit. Both men's elbows
+#:           lie open (the upper arm straight out, the forearm forward): folded to 30 degrees a sleeve reads as a
+#:           bent rod.
 #: `drape`   the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
 #: `tex`     bake width to ship (default 1024): the Sarim atlas at 1024 reads 229 px/m, under the 305 floor
 SOURCES = {
-    "wounded_kdf": {"team": "inf_squad", "prefix": "f1", "arm": "inf_squad"},
+    "wounded_kdf": {"team": "inf_squad", "prefix": "f1", "arm": "inf_squad", "dirs": ((-0.20, 0.98), (1.00, -0.08))},
     "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "arm": "sarim_rifles", "dirs": ((-0.20, 0.98), (0.99, 0.10)), "drape": "keffiyeh", "tex": 1536},
 }
 #: What is not the man: carried gear, and the arms his source figure only wears to surrender.
@@ -116,6 +116,10 @@ ELBOW_Z, WRIST_Z = 0.07, 0.056
 #: hand lies beside his head. (forward, out) for each.
 UPPER_DIR, FORE_DIR = (-0.70, 0.71), (0.91, -0.41)
 NECK_LIFT, HEAD_LIFT = 0.05, 0.095
+#: His lowest head vertex before seating, metres: a dead man's head rests on the ground (GH-2998 review).
+HEAD_GROUND = 0.004
+#: The casualty's hand marks (`wounded.py`) and the head's lift in the crawl, radians.
+IDLE_R, WRECK_R, CRAWL_HEAD_RAISE = (0.62, 0.45), (0.74, 0.50), 0.35
 
 
 def _rot_about(pivot, quat):
@@ -228,6 +232,22 @@ def _solve(joints, arm, dirs):
     return M, posed
 
 
+def _rest_on_ground(baked, posed):
+    """Nothing of him hangs below the ground he is seated on, and his head lies on it. Seating (`wounded.py`) lifts the
+    whole man until his lowest vertex clears the ground, so one stray scrap of collar or one raised head leaves him
+    floating. A scrap below the ground is flattened onto it; the head, and half as far the neck, goes down to it."""
+    low = min(v.co.z for _r, ob, (keep, weights, _h, _rest) in baked for v, k, w in zip(ob.data.vertices, keep, weights)
+              if k and max(w, key=w.get) == "head")
+    drop = HEAD_GROUND - low
+    for _role, ob, (_keep, weights, _hand, _rest) in baked:
+        for v, w in zip(ob.data.vertices, weights):
+            v.co.z += drop * (w.get("head", 0.0) + 0.5 * w.get("neck", 0.0))
+            v.co.z = max(v.co.z, 0.0)
+    posed["head"] = posed["head"] + Vector((0.0, 0.0, drop))
+    posed["neck"] = posed["neck"] + Vector((0.0, 0.0, 0.5 * drop))
+    print(f"[wounded] head lowered {-drop * 1000:.0f} mm to rest on the ground")
+
+
 def _squash(ob, prefix, spine_x):
     """Flatten what stands proud of his chest, in the standing rest pose (x forward), before he is laid on it."""
     names = [g.name for g in ob.vertex_groups]
@@ -282,6 +302,13 @@ def _bake(ob, prefix, M):
     ob.modifiers.clear()
     ob.vertex_groups.clear()
     me.normals_split_custom_set(posed_normals)
+    return keep, weights, hand, rest
+
+
+def _cut_torn(ob, keep, rest):
+    """Drop the faces the finished pose tore across a joint. Run after the head is down, so what is checked is what
+    ships."""
+    me = ob.data
     torn = []
     for poly in me.polygons:
         vs = list(poly.vertices)
@@ -294,7 +321,6 @@ def _bake(ob, prefix, M):
         for v in me.polygons[i].vertices:
             keep[v] = False
     print(f"[wounded] {ob.name}: {len(torn)} faces torn by the pose, cut")
-    return keep, weights, hand
 
 
 def _no_red(img):
@@ -554,6 +580,10 @@ def build(team_id, out_path, tex, tris_target):
     for role, ob in meshes:
         _squash(ob, prefix, joints["spine"].x)
         baked.append((role, ob, _bake(ob, prefix, M)))
+    _rest_on_ground(baked, posed)
+    for _role, ob, (keep, _weights, _hand, rest) in baked:
+        _cut_torn(ob, keep, rest)
+    baked = [(role, ob, got[:3]) for role, ob, got in baked]
     bpy.data.objects.remove(arm, do_unlink=True)
     for action in list(bpy.data.actions):
         bpy.data.actions.remove(action)
@@ -568,6 +598,7 @@ def build(team_id, out_path, tex, tris_target):
     wounded._arm_geometry = arm_geometry
     wounded.CRAWL_PULL_M *= PULL_SHARE
     wounded.ARMS_REST = True
+    wounded.IDLE_R, wounded.WRECK_R, wounded.CRAWL_HEAD_RAISE = IDLE_R, WRECK_R, CRAWL_HEAD_RAISE
     wounded.WRIST_Y = 0.5 * (posed["tail_R"].y - posed["tail_L"].y)   # the crawl's hand line
 
     crown_x = max(v.co.x for _r, ob, _b in baked for v in ob.data.vertices)

@@ -298,6 +298,42 @@ for (const u of WOUNDED) {
     }
   });
 
+  describe(`${u.id}: a dead man lies on the ground`, () => {
+    // Seating lifts the whole man until his lowest vertex clears the ground, so one raised head or one scrap of
+    // collar leaves the rest of him floating (GH-2998 review: the Sarim head 14 cm up, the Rifle Squad man's hands
+    // 5 cm up).
+    const lowest = (mine: (mesh: string, joint: string) => boolean): number => {
+      const names = (glb.json.nodes ?? []).map((n) => n.name ?? '');
+      const { tracks, start } = readClip(glb, 'wreck');
+      const worlds = nodeWorlds(glb, tracks, start);
+      let low = Infinity;
+      for (const node of glb.json.nodes ?? []) {
+        if (node.mesh === undefined || node.skin === undefined) continue;
+        const skin = glb.json.skins![node.skin];
+        const ibm = skin.inverseBindMatrices === undefined ? null : readAccessor(glb, skin.inverseBindMatrices);
+        const mats = computeSkinMats(skin, worlds, ibm);
+        for (const prim of glb.json.meshes![node.mesh].primitives) {
+          const pos = readAccessor(glb, prim.attributes.POSITION);
+          const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+          const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+          for (let v = 0; v < pos.count; v++) {
+            let best = 0;
+            for (let k = 1; k < 4; k++) if (weights.data[v * 4 + k] > weights.data[v * 4 + best]) best = k;
+            if (!mine((node.name ?? '').split('.')[0], names[skin.joints[joints.data[v * 4 + best]]])) continue;
+            low = Math.min(low, skinPoint(pos, joints, weights, v, mats)[1]);
+          }
+        }
+      }
+      return low;
+    };
+    it('his head rests on it', () => {
+      expect(lowest((_mesh, joint) => joint.endsWith('_head')), 'lowest head vertex in wreck, metres').toBeLessThan(0.03);
+    });
+    it('and his hands', () => {
+      expect(lowest((mesh) => mesh === 'skin_shadow'), 'lowest hand vertex in wreck, metres').toBeLessThan(0.03);
+    });
+  });
+
   describe(`${u.id}: the crawl covers the ground at the speed the unit declares`, () => {
     it('a planted hand slides back along the body at speed_tiles_s x 3 m', () => {
       const want = u.mobility.speed_tiles_s * TILE_M;
