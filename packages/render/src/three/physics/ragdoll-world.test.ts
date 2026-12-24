@@ -181,9 +181,10 @@ describe('a carried thing is roped to the man, not held by him (GH-2960)', () =>
     return { rodUpDeg: (Math.asin(Math.min(1, Math.abs(upY))) * 180) / Math.PI, fromTrunk, rope: Math.hypot(at[0] - trunk.at[0], at[1] - trunk.at[1], at[2] - trunk.at[2]) };
   }
 
-  it('it falls and lies flat, no farther from the trunk than it was held', () => {
+  it('it falls and lies flat, nearer the trunk than it was held: a joint would keep it just as far', () => {
     const rest = carrying();
     expect(rest.rodUpDeg).toBeLessThan(3);
-    expect(rest.fromTrunk).toBeLessThan(rest.rope + 0.02);
+    // Read 24 Dec: 0.24 m, on a rope of 0.29. On a joint, as a limb is, it lies as flat, at 0.29.
+    expect(rest.fromTrunk).toBeLessThan(rest.rope - 0.02);
   });
 });

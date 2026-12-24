@@ -69,7 +69,7 @@ export const FIGURE_MASS_KG = 80;
  *
  * | bound                 | limit       | open            | worst            | limit / worst |
  * |---|---|---|---|---|
- * | spin                  | 1,000 rad/s | 203 (Sagi's team) | 296 (the slope) | 3.4 |
+ * | spin                  | 1,000 rad/s | 201 (the Yahalom Squad) | 229 (the yard) | 4.4 |
  * | speed over a step     | 60 m/s      | 14.6            | 18.0 (the terrace) | 3.3 |
  * | off its joint         | 0.5 m       | 0.14 (the Grenadiers) | 0.22 (the slope) | 2.3 |
  * | to the patch's edge   | 18 m from its centre | 10.1 from where the figure stood | 15.2 (down the slope) | 1.2 (about 3 m spare; a figure stands within a tile of the centre) |

@@ -7,6 +7,7 @@
  *
  * Two bare figures say each of the two on its own; then every shipped rig, in the falls the game gives it.
  */
+import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { instantiateMeshUnit } from '../units/mesh-unit';
 import { loadRapier, type Rapier } from './rapier';
@@ -55,7 +56,7 @@ describe('the joints (GH-3150)', () => {
   it.each([['a hinge', [0, 0, 1] as V3], ['a ball joint', null]])('%s goes on turning after the tone is gone: it is loose, not locked', (_name, hinge) => {
     // Two rods in mid-air, bending at the joint between them.
     const { poses } = run([{ bodies: [rod(-1, [0, 0, 0], -0.2, null, [0, 0, -5]), rod(0, [0, 0, 0], 0.2, hinge, [0, 0, 5])] }], flat(-30));
-    const [before, after] = [turned(poses[30], poses[36], 0, 1), turned(poses[38], poses[44], 0, 1)];
+    const [before, after] = [turned(poses[30], poses[36], 0, 1), turned(poses[80], poses[86], 0, 1)];
     expect(before).toBeGreaterThan(0.5);
     expect(after).toBeGreaterThan(before * 0.5);
   });
@@ -72,11 +73,47 @@ describe('the joints (GH-3150)', () => {
     const { poses } = run([{ bodies: [rod(-1, [0, 0, 0], 0, null, [0, 0, 1])] }], flat(-60));
     for (const s of [1.5, 2]) expect(Math.abs(poses[s * 60][1] + 0.5 * 9.81 * s * s), `${s} s`).toBeLessThan(0.25);
     // Metres a second at 3.25 s: 32 if nothing braked it.
-    expect((poses[192][1] - poses[198][1]) * 10).toBeLessThan(2);
+    const falls = (poses[192][1] - poses[198][1]) * 10;
+    expect(falls).toBeLessThan(2);
+    expect(falls, 'slowed, not stopped').toBeGreaterThan(0.5);
   });
 });
 
+/** Where the far end of a body's first capsule is in `pose`, metres. */
+function farEnd(b: RagdollBodySpec, pose: Float64Array, o: number): THREE.Vector3 {
+  const c = b.capsule;
+  const arm = new THREE.Vector3(...c.centre).sub(new THREE.Vector3(...b.at));
+  const along = new THREE.Vector3(0, c.halfHeight + c.radius, 0).applyQuaternion(new THREE.Quaternion(...c.rot));
+  arm.add(arm.dot(along) < 0 ? along.negate() : along).applyQuaternion(new THREE.Quaternion(pose[o + 3], pose[o + 4], pose[o + 5], pose[o + 6]));
+  return arm.add(new THREE.Vector3(pose[o], pose[o + 1], pose[o + 2]));
+}
+
 describe('every rig, falling (GH-3150)', () => {
+  it('no team trembles: in the last second the farthest-travelling part of the median death goes under 15 cm, there and back', () => {
+    const read: string[] = [];
+    for (const { file, template, clips } of files) {
+      if (rigFault(instantiateMeshUnit(template, file).root) !== null || clips.length === 0) continue;
+      const paths: number[] = [];
+      for (let k = 0; k < 16; k++) {
+        const e = instantiateMeshUnit(template, file);
+        play(e, clips[k % clips.length], 0.2);
+        const bearing = 0.3 + (k * Math.PI) / 8;
+        const { figures } = buildFigures(e, template, { x: 0, y: 0, z: 0, yaw: 0.7 }, { entityId: 9 + k, deathTick: 40, away: [Math.cos(bearing), Math.sin(bearing)] });
+        if (figures.length === 0) continue;
+        const { poses } = run(figures, groundPatch(0, 0, () => 0));
+        const bodies = figures.flatMap((f) => f.bodies);
+        paths.push(1000 * Math.max(...bodies.map((b, i) => {
+          let went = 0;
+          for (let s = 180; s < 240; s++) went += farEnd(b, poses[s], i * POSE_STRIDE).distanceTo(farEnd(b, poses[s + 1], i * POSE_STRIDE));
+          return went;
+        })));
+      }
+      read.push(file);
+      expect.soft(median(paths), `${file}, mm`).toBeLessThan(150);
+    }
+    expect(read.length).toBeGreaterThanOrEqual(23);
+  }, 120_000);
+
   it('his joints still give between 0.65 and 1 s, and in the last second he lies still', () => {
     const joints: number[] = [];
     const creep: number[] = [];
@@ -106,7 +143,7 @@ describe('every rig, falling (GH-3150)', () => {
     }
     expect(rigs).toBeGreaterThanOrEqual(23);
     expect(creep.length).toBeGreaterThan(80);
-    // Read 24 Dec: 47 degrees and 0 mm. With the joints locking and nothing damped, 9 degrees and 75 mm.
+    // Read 24 Dec: 47 degrees and under 1 mm. With the joints locking and nothing damped, 9 degrees and 75 mm.
     expect(median(joints), 'the median joint, degrees').toBeGreaterThan(25);
     expect(median(creep), 'the median death: its farthest body, mm').toBeLessThan(15);
   }, 60_000);

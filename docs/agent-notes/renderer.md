@@ -690,8 +690,8 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   is a brake that locks the joint: GH-3150, below.)
   - **Now:** no wait, his own pose, no lift, straight knees giving at 4 rad/s (`kneesGive`; a straight braced leg is a post: without it a
     Grenadier was 1 cm down after 0.1 s; a bent knee and a man a blast lifts get none), and the whole man tipping away at 0.73 rad/s
-    about the point under his NECK (`tipOver`). About his feet, a head leaning at the killer went up; with no tip, 26 men of 1,584
-    stay sitting up, against 11 (read with the joints loose, GH-3150).
+    about the point under his NECK (`tipOver`). About his feet, a head leaning at the killer went up; with no tip, 25 men of 1,584
+    stay sitting up, against 9 (read with the joints loose, GH-3150).
   - **The pose:** a loop on the spot is read at its LOWEST moment, each man of a crew at his own (`lowestMs`: data, read on a whole team of
     its own), a stride where it was. A man the screen had lower than that, or over 10 cm higher, starts as he was drawn (`startPose`):
     the suppression's lean, a recoil and a fade are added after the clip. Without them a man under fire rose 4 cm, one just unpinned
@@ -700,13 +700,16 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   - **The gate:** `ThreeRenderer.ragdoll-goes-down.test.ts`, every rig, eleven ways of dying, frame by frame, by a bullet.
   - **What still stands up first:** `low`, and any death past the cap, on any team with a `fall` clip (its first frame is a standing man).
 - **His joints stay loose until he lies still (GH-3150).** The tone ended at stiffness 0 and damping 0, a brake in Rapier: every joint
-  locked 0.6 s after the death. It ends at 1e-6 now (`TONE_GONE_DAMPING`). From 0.65 to 1 s the median joint turns 46 degrees, where it
+  locked 0.6 s after the death. It ends at 1e-6 now (`TONE_GONE_DAMPING`). From 0.65 to 1 s the median joint turns 47 degrees, where it
   turned 9; the slowest men are down sooner (97th in 100: 1.5 s, was 1.8); two officer teams' weapons lie down. The locked joints also crept
   the body over the ground, and a rifle, a capsule, rolls for ever: 9 deaths in 10 were stopped dead by the 4 s limit. From 1.5 s,
-  once nothing in the death moves faster than 3 m/s, and from 2 s whatever it does, every body is damped (`REST_STEP`), and in the last second the median death moves 2 mm, not 61; 45 in 100 still end at the limit.
+  once nothing in the death moves faster than 3 m/s, and from 2 s whatever it does, every body is damped (`REST_STEP`), and in the last second the median death moves 1 mm, not 61; 41 in 100 bullet deaths still end at the limit (93 before).
   By the clock alone, a man a howitzer threw down a steep hill was braked in the air and floated; later than 2 s, on a long 51% slope he
   slid off his ground patch and the guard ended him, which puts him back where he was hit (of 300 deaths 56 from 2.5 s, 3 now, 66 before).
-  **It does not cure sitting up**: 27 men of 3,168 with the trunk over 45 degrees, 26 before (over 35: 47, was 69), most of them the
+  **The bones no mesh is bound to have no body** (`drawnLinks`): the Digger Crew's arms, the Sniper Team's and a Breach man's shield arm are
+  part of the chest's mesh. Their arm bones were a ball at the shoulder that nobody sees, and it rocked under the trunk until the limit.
+  **Cost** of 16 men killed on one tick (the shipped rigs, Node, one step a frame): median 0.7 ms a frame, p95 0.9 to 1.2, old and new alike.
+  **It does not cure sitting up**: 27 men of 3,168 with the trunk over 45 degrees, 26 before (over 35: 48, was 69), most of them the
   Charge Squad. Wider hip limits make it worse. A stiffer waist and hips (0.5 and 0.7 rad) read 11, not taken: it changes how every
   body lies. The limits are about the pose he died in, not about his body, and a man who died crouched can fold until he sits.
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the

@@ -29,10 +29,13 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
 /** A man whose trunk stands more than this off the ground is sitting up. Worst read, the Charge Squad, 4 men of 36 (its worst 79
- *  degrees); every team together 9 of 802, and over 3,168 deaths 27, as many as before GH-3150 (26). */
+ *  degrees); every team together 9 of 794, and over 3,168 deaths 27, as many as before GH-3150 (26). */
 const SITTING_DEG = 45;
 const SITTING_OF_A_TEAM = 1 / 8;
 const SITTING_OF_ALL = 0.02;
+/** And bolt upright, hardly anyone: 2 men of 794, both the Charge Squad's. */
+const UPRIGHT_DEG = 75;
+const UPRIGHT_OF_ALL = 1 / 300;
 /** A lying man's highest point: one lower than this is under the ground (a prone man is 300 to 400 mm high). */
 const TOP_FLOOR_MM = 200;
 /** The lowest point of a man at rest is on the ground, not above it; and he is still on the patch (18 m each way). */
@@ -104,7 +107,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('a settled ragdoll lies on the ground (GH-2960)', () => {
-  const seen = { men: 0, sitting: 0 };
+  const seen = { men: 0, sitting: 0, upright: 0 };
   it.each(TEAMS)('%s', async (team, clips) => {
     const bytes = readFileSync(`${MESHES}${team}.glb`);
     const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', team);
@@ -129,6 +132,7 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
     expect(sitting / men.length, `${team}: ${sitting} of ${men.length} men sitting up`).toBeLessThanOrEqual(SITTING_OF_A_TEAM);
     seen.men += men.length;
     seen.sitting += sitting;
+    seen.upright += men.filter((m) => Math.abs(m.trunkDeg) > UPRIGHT_DEG).length;
     const tops = men.flatMap((m) => (m.weaponTopMm === null ? [] : [m.weaponTopMm])).sort((a, b) => a - b);
     if (tops.length > 0) {
       const median = tops[Math.floor(tops.length / 2)];
@@ -145,6 +149,7 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
   it('and of all of them, no more than one man in fifty is sitting up', () => {
     expect(seen.men).toBeGreaterThan(700);
     expect(seen.sitting / seen.men, `${seen.sitting} of ${seen.men}`).toBeLessThan(SITTING_OF_ALL);
+    expect(seen.upright / seen.men, `${seen.upright} of ${seen.men} bolt upright`).toBeLessThan(UPRIGHT_OF_ALL);
   });
 
   it.runIf(OUT !== undefined)('writes the table when asked', () => {

@@ -61,7 +61,7 @@ const KNEE_FOLDED_RAD = (45 * Math.PI) / 180;
 /**
  * GH-3132: and he tips over, away from the killer, at the rate a man falling freely from his feet has 0.2 s into the drawn topple,
  * 0.73 rad/s. Dropped with no turn at all he sat down on his folded legs and stayed propped there (an officer's men above all: their
- * legs have no knees), 26 men of 1,584 with the trunk over 45 degrees; so turned, 11 (GH-3150). About the point under his neck, so his head
+ * legs have no knees), 25 men of 1,584 with the trunk over 45 degrees; so turned, 9 (GH-3150). About the point under his neck, so his head
  * starts neither up nor down.
  */
 export const TIP_RAD_S = Math.sqrt(((3 * 9.81) / 1.75) * (1 - Math.cos((Math.PI / 2) * (0.2 / 0.5) ** 2)));
@@ -151,6 +151,17 @@ export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
     const hinge = parent >= 0 && endsChain && linkKids(links[parent]) === 1;
     return { bone, parent, shapeBones, hinge, endsChain };
   });
+}
+
+/**
+ * `links` without the bones that draw nothing, on them or below them, each parent's index moved up with them (GH-3150). The Digger Crew's
+ * arms, the Sniper Team's and the Breach Team's shield arm are part of the chest's mesh, and their arm bones carry none: each was a ball at
+ * a shoulder that no one sees, which rocked between the ground and his trunk until the limit. Without a body it rides his chest.
+ */
+function drawnLinks(links: readonly RagdollLink[], sources: Map<THREE.Bone, BoneShapeSource[]>): RagdollLink[] {
+  const shaped = (b: THREE.Bone): boolean => (sources.get(b) ?? []).some((s) => s.own !== null) || boneChildren(b).some(shaped);
+  const kept = links.filter((l) => shaped(l.bone));
+  return kept.map((l) => ({ ...l, parent: l.parent < 0 ? -1 : kept.indexOf(links[l.parent]) }));
 }
 
 interface LocalCapsule {
@@ -648,7 +659,8 @@ export function buildFigures(
   const rot0: THREE.Quaternion[] = [];
   const scale0: THREE.Vector3[] = [];
   roots.forEach((froot, f) => {
-    const links = figureLinks(froot);
+    const all = figureLinks(froot);
+    const links = drawnLinks(all, sources);
     if (links.length === 0) return;
     const fw = worldOf(froot);
     const lateral = new THREE.Vector3(0, 0, 1).applyQuaternion(fw.q).normalize();
@@ -711,7 +723,8 @@ export function buildFigures(
     const right = new THREE.Vector3(0, 0, 1).applyQuaternion((froot.parent ?? entity.root).getWorldQuaternion(new THREE.Quaternion()));
     // A man a blast lifts has no weight on his legs, and nothing to fold them.
     if (push.y <= 0) kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
-    tipOver(bodies, bodies[necks(template).get(froot.name) ?? 0], push, at.y * M);
+    const neck = all[necks(template).get(froot.name) ?? 0];
+    tipOver(bodies, bodies[Math.max(0, links.findIndex((l) => l.bone === neck.bone))], push, at.y * M);
     figures.push({ bodies });
   });
   return { figures, driver: { bones, rot0, scale0 } };
