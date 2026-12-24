@@ -28,14 +28,15 @@ import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
 import { addShreds, cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
-import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE, SUPINE_HANDS } from './motion/dead-prone';
+import { ENGINEER_PRONE, GUNNER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SPOTTER_PRONE, SUPINE, SUPINE_HANDS } from './motion/dead-prone';
 import { addWornBack } from './motion/worn-back';
 import { addFronts, frontBones, KIT_FRONTS } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
 import { movingTracks } from './motion/goes-later';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
-import { restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
+import { proneOf, restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
+import { lentTracks } from './motion/falls-like';
 
 export const REST_VERSION = 1;
 
@@ -129,6 +130,32 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     },
     setDown: { prefix: 'mtr_no3', bone: 'bag', by: [0.5, 0.4], yawDeg: 30, fromS: 0.99, toS: 1.39 },
   },
+  at_team: {
+    kit: false,
+    seamScraps: 0,
+    pictureRoomM: 0.08,
+    figures: ['at_fire', 'at_spot'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fallAlt', 'wreckAlt'], ['fall', 'wreck']],
+    // Killed as they carry the launcher both men had the Rifle Squad's fall and ended in one pose. The gunner keeps it; the spotter
+    // goes over backward, as the Mortar Team's first man does.
+    like: { 'fallAlt/at_spot': { team: 'mortar_team', rev: '0a6bc91eb', clip: 'fall', prefix: 'mtr_crew1', fromS: 0.3, toS: 0.9, turnDeg: 42, turnedS: 0.65 } },
+    prone: { 'fallAlt/at_fire': GUNNER_PRONE, 'fallAlt/at_spot': SUPINE_HANDS, 'fall/at_spot': SPOTTER_PRONE },
+    bootsDownS: { 'fallAlt/at_spot': 1.6 },
+    // Clear of each other at rest and on the way: the spotter falls away from the gunner, and the gunner off his launcher.
+    goesOn: { 'fallAlt/at_fire': [0, -0.03], 'fallAlt/at_spot': [-0.38, -0.4], 'fall/at_spot': [-0.28, -0.12] },
+    goesOnS: { 'fallAlt/at_fire': [1.2, 1.7], 'fallAlt/at_spot': [0.3, 1.15], 'fall/at_spot': [0.3, 1] },
+    letsGoS: { 'fallAlt/at_spot': [1.2, 1.45] },
+    // Killed at the launcher, the gunner lies on his back as he did, his carbine on his chest: his hands were on the launcher and it hangs on
+    // its sling (the ruling of 24 Dec 2026). The spotter's lies on the ground already. The launcher stands, or lies, where it did.
+    keyedAt: { fall: 60 },
+    heldFromS: { 'fall/at_spot': 0.4 },
+    asIs: { fall: ['at_fire'] },
+    stays: { fallAlt: ['at_fire_spike'], fall: ['at_spot_weapon'] },
+    approved: {
+      'fallAlt/at_fire': { side: 1, yaw: 330, dx: 0.55, dz: -0.1 },
+      'fallAlt/at_spot': { side: -1, yaw: 190, dx: -0.5, dz: 0.3 },
+    },
+  },
   sarim_rifles: {
     kit: false,
     seamScraps: 0,
@@ -153,11 +180,16 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
 
 export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
+const proneTracks = (team: RestTeam, fall: string, prefix: string): string[] => {
+  const shape = proneOf(team, fall, prefix);
+  return shape ? proneBones(shape).map((b) => `${b}.rotation`) : [];
+};
+
 /** The tracks the pass may write, as `clip/node.path`. */
 export function restTracks(team: RestTeam & { readonly shreds?: number }, doc: Document): Set<string> {
-  return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
+  return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.filter(({ prefix }) => !team.asIs?.[pair[0]]?.includes(prefix)).flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
-    ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
+    ...proneTracks(team, pair[0], prefix),
     ...(team.fronts ? frontBones('', team.fronts).map((b) => `${b.slice(1)}.translation`) : []),
     ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
     ...(team.wornBack?.prefix === prefix ? [`${team.wornBack.bone}.translation`, `${team.wornBack.bone}.rotation`] : []),
@@ -168,10 +200,14 @@ export function restTracks(team: RestTeam & { readonly shreds?: number }, doc: D
     // Later than he was, every track of his that moves; with his boots on the ground, the feet as well. In the fall alone: he lies as he lay.
     ...(team.later?.[`${fall}/${prefix}`] ? movingTracks(doc.getRoot().listAnimations().find((a) => a.getName() === fall)!, prefix).map((track) => `${fall}/${track}`) : []),
     ...(team.bootsDownS?.[`${fall}/${prefix}`] ? ['L', 'R'].map((x) => `${fall}/${prefix}_foot_${x}.rotation`) : []),
-  ]))));
+  ])), team.clips.flatMap(([fall, corpse]) => [
+    // A lent fall moves all of him, to the end; what stays where it is, is keyed against the man it hangs on.
+    ...team.figures.filter(({ prefix }) => team.like?.[`${fall}/${prefix}`]).flatMap(({ prefix }) => lentTracks(doc.getRoot().listAnimations().find((a) => a.getName() === fall)!, prefix, team.stays?.[fall])),
+    ...(team.stays?.[fall] ?? []).flatMap((bone) => [`${bone}.translation`, `${bone}.rotation`]),
+  ].flatMap((track) => [`${fall}/${track}`, `${corpse}/${track}`]))));
 }
 
-export function restTeam(doc: Document, id: string): RestedFigure[] {
+export function restTeam(doc: Document, id: string, lenders?: ReadonlyMap<string, Document>): RestedFigure[] {
   const team = REST_TEAMS[id];
   if (!team) throw new Error(`death rest: ${id} is not one of ${Object.keys(REST_TEAMS).join(', ')}`);
   const scene = doc.getRoot().listScenes()[0];
@@ -190,7 +226,7 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   const shreds = team.shreds ? { shreds: addShreds(doc, team.figures.map((f) => f.prefix), team.shreds, team.clips.flat()) } : {};
   const left = baseHash(doc);
   const seam = { ...(team.seamScraps > 0 && { seamScraps: team.seamScraps }), ...(team.kit && left !== fittedTo && { body: { before: fittedTo, after: left } }) };
-  const rested = restDeaths(doc, team);
+  const rested = restDeaths(doc, team, lenders);
   scene.setExtras({
     ...extras,
     rl_rest: { version: REST_VERSION, ...seam, ...cloth, ...fronts, ...wornBack, ...shreds, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
@@ -268,11 +304,21 @@ export function clothFaults(before: Document, after: Document, team: RestTeam): 
   return out;
 }
 
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const atRev = (rev: string, rel: string): Uint8Array => new Uint8Array(execFileSync('git', ['show', `${rev}:${rel}`], { cwd: REPO, maxBuffer: 1 << 28 }));
+
+/** The files its men borrow a fall from, as `<team>@<revision>`. */
+async function lendersOf(id: string): Promise<Map<string, Document>> {
+  const out = new Map<string, Document>();
+  for (const { team, rev } of Object.values(REST_TEAMS[id]?.like ?? {})) out.set(`${team}@${rev}`, await REST_IO().readBinary(atRev(rev, `art/meshes/${team}.glb`)));
+  return out;
+}
+
 /** Runs the pass on `original` (the file's own bytes, or an older revision's) and writes `file`. */
 export async function restFile(file: string, id: string, original: Uint8Array = new Uint8Array(readFileSync(file))): Promise<RestedFigure[]> {
   const io = REST_IO();
   const doc = await io.readBinary(original);
-  const rested = restTeam(doc, id);
+  const rested = restTeam(doc, id, await lendersOf(id));
   const written = await io.writeBinary(doc);
   const before = await io.readBinary(original);
   const after = await io.readBinary(written);
@@ -293,14 +339,13 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
 }
 
 async function main(): Promise<void> {
-  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
   const ids = process.argv.slice(2).filter((a) => a.startsWith('--id=')).map((a) => a.slice(5));
   const from = process.argv.find((a) => a.startsWith('--from='))?.slice(7);
   if (ids.length === 0) throw new Error(`usage: rest:meshes -- --id=<${Object.keys(REST_TEAMS).join('|')}> [--from=<rev>]`);
   for (const id of ids) {
     const rel = `art/meshes/${id}.glb`;
-    const old = from === undefined ? undefined : new Uint8Array(execFileSync('git', ['show', `${from}:${rel}`], { cwd: repo, maxBuffer: 1 << 28 }));
-    for (const r of await restFile(path.join(repo, rel), id, old)) {
+    const old = from === undefined ? undefined : atRev(from, rel);
+    for (const r of await restFile(path.join(REPO, rel), id, old)) {
       console.log(
         `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
           `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.limbDegs && `; laid down ${r.limbDegs} deg`}${r.pressedMm && `; pressed in ${r.pressedMm} mm`}`

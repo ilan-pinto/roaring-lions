@@ -1497,6 +1497,19 @@ compared byte for byte before it is written (`restProof`), and a file already th
     `wreck` and the first 0.3 s of `fall` to digests of that file.
   Forward falls and the Sarim man's backward one are not touched: one boot of theirs kicks up to 0.59 to 0.72 m, over the knee, as the lead approved them. The test
   holds each to that, by name, and asks every model with a fall for a row.
+- **The Anti-Tank Team dies in two poses** (GH-3116; `REST_TEAMS.at_team`, from b9fa4e761). It has two deaths, picked by posture (`rl_death_by_posture`): `fallAlt`, killed as
+  they carry the launcher, and `fall`, killed at it.
+  - *Carrying.* Both men had the Rifle Squad's fall and lay in one pose, 128 triangles through each other, each carbine on end. The gunner keeps that fall and is laid down
+    (`GUNNER_PRONE`). The spotter is LENT the Mortar Team's first man's (`like`, `motion/falls-like.ts`): same skeleton to 20 mm a joint, so from 0.3 to 0.9 s his bones go over
+    into that clip, he turns 42 degrees and goes 0.55 m aside, and from there the backward man's rules hold for him (boots down, `SUPINE_HANDS`). Both let go.
+  - *At the launcher.* The gunner is not touched, to the byte (`asIs`). His carbine stays on his chest, 420 to 534 mm up: his hands were on the launcher, so it hangs on its
+    sling, and the lead has seen it there (the manager's ruling, 24 Dec 2026). His head stays 134 mm up. The spotter lay propped on an elbow (head 210 mm up, a boot 286); he goes
+    on over onto his chest (`SPOTTER_PRONE`). From his knees he would lie as folded as he knelt, so first he goes `slack`, a share of the way back to how his bones hang on a
+    standing man. His face goes only as far aside as the skin of his neck allows (62 degrees under level; at 25, 40 triangles tore, up to 257 mm).
+  - What hangs on a man and must not move with him `stays`: the launcher in `fallAlt`, the spotter's carbine in `fall`. It is keyed again against the man, in the world's place.
+  - The carbines slide 7 to 281 mm in the hand on the way down, since GH-2955 hangs them on the chest at one fixed offset. So the test reads the hand's distance to the
+    rifle (`IN_HAND_M`) and not the rifle's place in the hand. Not fixed here.
+  - `mesh_death_rest.test.ts` asks that the two never lie in one pose, each seen from his own hips along his own back: a copy moved or turned about reads 0.
 - **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
   men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.

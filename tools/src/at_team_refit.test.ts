@@ -1325,7 +1325,10 @@ function carbineRead(file: string, p: string, hand: string): { speed: number; at
     const now = { c, inChest, h: xf(W[hd], [0, 0, 0]) };
     first ??= c;
     if (prev) {
-      const v = Math.min(len(sub(now.inChest, prev.inChest)), len(sub(sub(now.c, now.h), sub(prev.c, prev.h)))) / FRAME_S;
+      // The observer's comes to lie on the ground, and there it is still while he goes on over beside it (GH-3116, 24 Dec 2026: he ends on
+      // his chest, no longer propped on his side): read against the ground as well. The gunner's stays on him, and is not.
+      const onGround = p === 'at_spot' ? len(sub(now.c, prev.c)) : Infinity;
+      const v = Math.min(len(sub(now.inChest, prev.inChest)), len(sub(sub(now.c, now.h), sub(prev.c, prev.h))), onGround) / FRAME_S;
       if (v > out.speed) { out.speed = v; out.atS = t - fall.start; }
     }
     prev = now;
@@ -1429,7 +1432,7 @@ describe('at_team refit (l): the deployed death starts where fire ends', () => {
     it(`${p}: his spine never more than ${SPINE_TO_PELVIS_MAX_DEG[p]} degrees from its rest against his pelvis in fall or wreck`, () => {
       expect(spineRead(FILE, p)).toBeLessThanOrEqual(SPINE_TO_PELVIS_MAX_DEG[p]);
     });
-    it(`${p}: his carbine stays with him: ${CARBINE_REL_MAX_MS} m/s at most against his chest or hand, ${p === 'at_fire' ? `at rest within ${CARBINE_HAND_MAX_M} m of his hand or against his torso` : `at rest on the ground within ${CARBINE_DROP_MAX_M} m of the point under where it hung`}, in neither man, over the ground`, () => {
+    it(`${p}: his carbine stays with him: ${CARBINE_REL_MAX_MS} m/s at most against his chest or hand${p === 'at_spot' ? ' or the ground' : ''}, ${p === 'at_fire' ? `at rest within ${CARBINE_HAND_MAX_M} m of his hand or against his torso` : `at rest on the ground within ${CARBINE_DROP_MAX_M} m of the point under where it hung`}, in neither man, over the ground`, () => {
       const r = carbineRead(FILE, p, FIRING_HAND[p]);
       expect(r.speed, `${r.speed.toFixed(2)} m/s at ${r.atS.toFixed(3)} s`).toBeLessThanOrEqual(CARBINE_REL_MAX_MS);
       // the gunner's is the lead's row (round 12, item 2). The observer's was never thrown: it comes off him straight down

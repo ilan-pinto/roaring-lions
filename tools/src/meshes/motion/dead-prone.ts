@@ -6,7 +6,7 @@
  * straight up or down at its own joint until the first of it touches the ground the trunk lies on. Slack ankles let the boots lie.
  */
 import type { Node } from '@gltf-transform/core';
-import { add, cross, norm, qaxis, qconj, qfromTo, qmul, qrot, scale, sub, type Q, type V3 } from './math';
+import { add, cross, norm, qaxis, qconj, qfromTo, qmul, qrot, qslerp, scale, sub, type Q, type V3 } from './math';
 import type { PosedMesh } from './posed-mesh';
 import type { Pose, Rig } from './rig';
 import { withTurn } from './dead-limbs';
@@ -40,6 +40,11 @@ export interface ProneShape {
   /** On his back over a pack: his waist bends back so that his hips hang down past its edge, and their weight rocks all of him that far
    *  over it (degrees). His neck pays for the second: it goes back until his head is down again, and his chest after it. */
   readonly hangs?: { readonly waistDeg: number; readonly rockDeg: number };
+  /** First of all he goes slack: these bones come this share of the way back to how they hang on a standing man. A man killed on his
+   *  knees would lie as folded as he knelt. */
+  readonly slack?: Readonly<Record<string, number>>;
+  /** He is laid down between these moments (s), and not as his head comes down: a man who tips over from his knees is low already. */
+  readonly overS?: readonly [number, number];
   /** The head is turned about its own long axis until he faces this far below level (degrees): his cheek is down, not his nose. */
   readonly faceBelowDeg?: number;
 }
@@ -69,6 +74,16 @@ export const RIFLE_PRONE: ProneShape = { ankleDeg: 0, onChest: true, faceBelowDe
 /** The engineers: the same fall on the same skeleton (GH-1572), in thicker sleeves. At the Rifle Squad's 50 mm the right elbow pressed
  *  the sleeve into the ground and his forearm stood up from it by up to 63 degrees. Their boots come to rest toe down, so the ankles give. */
 export const ENGINEER_PRONE: ProneShape = { ...RIFLE_PRONE, ankleDeg: 55, parts: RIFLE_PRONE.parts.map((p) => (p.turns === 'upperarm_R' ? { ...p, endOverM: 0.08 } : p)) };
+
+/** The Anti-Tank Team's gunner (GH-3116): the Rifle Squad's fall in a thicker man. Turned square onto his chest his hips stood 74 mm up over
+ *  his pouches; lying as his weight settles him, 33. His knee pads and sleeves want the room under knee and elbow, or shin and forearm
+ *  stand up on end from them. */
+export const GUNNER_PRONE: ProneShape = { ...RIFLE_PRONE, onChest: false, ankleDeg: 40, parts: RIFLE_PRONE.parts.map((p) => (p.turns.startsWith('thigh') ? { ...p, endOverM: 0.09 } : p.turns.startsWith('upperarm') ? { ...p, endOverM: 0.07 } : p)) };
+
+/** The spotter killed kneeling at the launcher (GH-3116): the seated death leaves him tipped onto his side, propped on his elbow with a leg in
+ *  the air. He goes on over, onto his chest, and his limbs come down after him. His face as far aside as the skin of his neck goes: at 25
+ *  degrees, as the others have it, 40 of its triangles stretch, the longest 257 mm. */
+export const SPOTTER_PRONE: ProneShape = { ...GUNNER_PRONE, onChest: true, overS: [0.3, 0.95], faceBelowDeg: 62, slack: { neck: 1, spine: 0.8, thigh_L: 0.6, thigh_R: 0.75, shin_L: 0.5, shin_R: 0.7 }, parts: GUNNER_PRONE.parts.map((p) => (/^(thigh|shin)/.test(p.turns) ? { ...p, mostDeg: 80 } : p)) };
 
 /** A man on his back (GH-1572): the same way outwards from the trunk. His legs were held out straight, so each comes down whole at
  *  the hip. The plate on his back holds his shoulders up. His head already lay 23 degrees back against his chest; 35 more is as far
@@ -140,6 +155,13 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
 
   /** Where a direction of the rest (he faces along +x there, his crown up) points now. */
   const now = (bone: string, v: V3): V3 => qrot(rig.worldOf(rig.node(`${prefix}_${bone}`), pose).r, qrot(qconj(rig.restWorld.get(rig.node(`${prefix}_${bone}`))!.r), v));
+  for (const [name, share] of Object.entries(shape.slack ?? {})) {
+    const bone = rig.node(`${prefix}_${name}`);
+    const was = pose.get(bone)!.r;
+    const q = qmul(qslerp(was, rig.rest.get(bone)!.r, share), qconj(was));
+    pose = withTurn(pose, bone, q);
+    turns.set(bone, q);
+  }
   let ground: number;
   if (shape.onChest) {
     for (const bone of ['pelvis', 'spine']) {
@@ -241,7 +263,7 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
       }
       deg = a;
     } else if (sign > 0 && over(0) < DOWN_M) deg = 0; // Down already, with the part before it: turned any way he would only lift.
-    else if (!part.mayFloat || sign < 0) throw new Error(`dead prone: ${prefix}'s ${part.turns} does not come to the ground in ${part.mostDeg} degrees`);
+    else if (!part.mayFloat || sign < 0) throw new Error(`dead prone: ${prefix}'s ${part.turns} does not come to the ground in ${part.mostDeg} degrees (${degs.join(', ')})`);
     turnBy(part.turns, qaxis(axis, (deg * Math.PI) / 180));
     degs.push(`${part.turns} ${deg.toFixed(0)}`);
   }
@@ -263,7 +285,7 @@ export function flatShare(times: readonly number[], headY: readonly number[], bo
   };
   const lands = Math.max(times[over(0.05)], notBeforeS === undefined ? 0 : notBeforeS + LAST_S);
   const last = shape.last.some((x) => bone.endsWith(x));
-  const [a, b] = last ? [lands, Math.min(lands + LAST_S, times[times.length - 1] - 0.05)] : [notBeforeS ?? times[over(0.75)], lands];
+  const [a, b] = shape.overS ? shape.overS : last ? [lands, Math.min(lands + LAST_S, times[times.length - 1] - 0.05)] : [notBeforeS ?? times[over(0.75)], lands];
   return times.map((t) => {
     const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
     return x * x * (3 - 2 * x);
