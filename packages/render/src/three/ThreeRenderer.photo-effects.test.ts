@@ -139,6 +139,10 @@ interface Private {
   buildingMeshWreckEntities: Map<number, Obj>;
   buildingMeshSettling: Map<number, unknown>;
   instancedSettling: Map<number, unknown>;
+  coldWreckTypes: Set<string>;
+  warmingTemplates: Set<string>;
+  deadBuildingStanding: boolean;
+  groundLayer: { pendingCount: number } | null;
   structureInstances: {
     setIdleTemplate(typeId: string, template: unknown): void;
     setWreckTemplate(typeId: string, template: unknown): void;
@@ -325,12 +329,17 @@ describe('the photograph after a house falls shows its ruin, not the house (GH-3
     standing: boolean;
     ruin: boolean;
     settling: boolean;
+    /** The second building (`secondFallsAt`), when there is one: is its ruin drawn, at rest. */
+    secondRuinAtRest?: boolean;
   }
   /** One house, felled at tick 0 with the player watching; the minimap asks every 5 ticks, as `minimap.ts` does. */
-  function fall(opts: { ruinModel: boolean; instanced?: boolean; framesPerTick: number; frameMs: number; ticks: number }): { shots: Shot[]; standingAtEnd: boolean; ruinAtEnd: boolean } {
+  function fall(opts: { ruinModel: boolean; instanced?: boolean; framesPerTick: number; frameMs: number; ticks: number; ruinTexturesLandAt?: number | null; secondFallsAt?: number; ticksBefore?: number; retakeAt?: number; eachFrame?: (p: Private, house: number, tick: number) => void }): { shots: Shot[]; standingAtEnd: boolean; ruinAtEnd: boolean } {
     const sim = new Sim({ seed: 1, width: MAP, height: MAP, capacity: 4 });
     const type = sim.addStructureType({ id: 'house', hp_per_tile: 80, height_px: 20, color: 'dust.1' });
     const house = sim.addStructure(type, HOUSE);
+    // A second building of another type, whose ruin is ready, for the tests that fell two.
+    const hutType = sim.addStructureType({ id: 'hut', hp_per_tile: 80, height_px: 20, color: 'dust.1' });
+    const hut = opts.secondFallsAt === undefined ? -1 : sim.addStructure(hutType, [16 * MAP + 16, 16 * MAP + 17]);
     const r = new ThreeRenderer(sim, makeOpts());
     const p = priv(r);
     const standingModel = model('standing');
@@ -346,11 +355,24 @@ describe('the photograph after a house falls shows its ruin, not the house (GH-3
     const ruin = (): boolean => p.buildingMeshWreckEntities.has(house) || p.structureInstances.hasWreck(house);
     const settling = (): boolean => p.buildingMeshSettling.has(house) || p.instancedSettling.has(house);
     p.buildingMeshBounds.set('house', new THREE.Vector3(2, 2, 1));
+    if (hut >= 0) {
+      p.buildingMeshIdleTemplates.set('hut', model('hut standing'));
+      p.buildingMeshWreckTemplates.set('hut', model('hut ruin'));
+      p.buildingMeshBounds.set('hut', new THREE.Vector3(2, 2, 1));
+    }
+    // The ruin's textures are still being decoded (`warmWreck` in flight): the standing model is kept until they land, at the
+    // tick given, or for ever (null).
+    const decoding = opts.ruinTexturesLandAt !== undefined;
+    if (decoding) {
+      p.coldWreckTypes.add('house');
+      p.warmingTemplates.add('wreck:house');
+    }
     r.setDecor(new Uint8Array(MAP * MAP));
     r.frame(1, 0);
     expect(r.captureGroundAlbedo(32), 'the first photograph').not.toBeNull();
     expect(standing(), 'the house stands before it falls').toBe(true);
     expect(p.structureInstances.hasIdle(house), 'drawn instanced, or as a clone, as asked').toBe(opts.instanced === true);
+    for (let i = 0; i < (opts.ticksBefore ?? 0); i++) sim.tick();
     sim.debugDestroyStructure(house);
     r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: house, by: -1 }]);
     const shots: Shot[] = [];
@@ -361,9 +383,25 @@ describe('the photograph after a house falls shows its ruin, not the house (GH-3
         onRender = () => (drew = true);
         r.captureGroundAlbedo(32);
         onRender = null;
-        if (drew) shots.push({ tick, standing: standing(), ruin: ruin(), settling: settling() });
+        if (drew) {
+          const shot: Shot = { tick, standing: standing(), ruin: ruin(), settling: settling() };
+          if (hut >= 0) shot.secondRuinAtRest = p.buildingMeshWreckEntities.has(hut) && !p.buildingMeshSettling.has(hut);
+          shots.push(shot);
+        }
       }
-      for (let k = 0; k < opts.framesPerTick; k++) r.frame((k + 1) / opts.framesPerTick, opts.frameMs);
+      if (tick === opts.retakeAt) r.retakeGroundPhoto();
+      if (tick === opts.secondFallsAt) {
+        sim.debugDestroyStructure(hut);
+        r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: hut, by: -1 }]);
+      }
+      if (decoding && tick === opts.ruinTexturesLandAt) {
+        p.coldWreckTypes.delete('house');
+        p.warmingTemplates.delete('wreck:house');
+      }
+      for (let k = 0; k < opts.framesPerTick; k++) {
+        r.frame((k + 1) / opts.framesPerTick, opts.frameMs);
+        opts.eachFrame?.(p, house, tick);
+      }
       sim.tick();
     }
     const out = { shots, standingAtEnd: standing(), ruinAtEnd: ruin() };
@@ -381,19 +419,95 @@ describe('the photograph after a house falls shows its ruin, not the house (GH-3
   it(`a wait longer than ${GROUND_PHOTO_HOLD_TICKS} ticks is photographed at the limit, house and all, and ONCE when the ruin is at rest`, () => {
     // One 5 ms frame a tick (a game run fast): the swap comes 84 ticks after the fall and the ruin rests 70 ticks later.
     const { shots } = fall({ ruinModel: true, framesPerTick: 1, frameMs: 5, ticks: 220 });
-    expect(shots.length, 'photographs after the fall').toBeGreaterThanOrEqual(2);
+    expect(shots.length, 'photographs after the fall: the limit\'s one, and the ruin').toBe(2);
     expect(shots[0]).toEqual({ tick: 24, standing: true, ruin: false, settling: false });
     expect(shots[shots.length - 1]).toMatchObject({ standing: false, ruin: true, settling: false });
-    // Only the limit photographs the house that is gone or the ruin still growing: every `GROUND_PHOTO_HOLD_TICKS`, no more often.
-    const early = shots.filter((s) => s.standing || s.settling).map((s) => s.tick);
-    expect(early.length).toBe(shots.length - 1);
-    for (let i = 1; i < early.length; i++) expect(early[i]! - early[i - 1]!).toBeGreaterThanOrEqual(GROUND_PHOTO_HOLD_TICKS);
   });
 
   it('a building drawn instanced is held the same way: ONE photograph, of its ruin at rest', () => {
     const { shots, standingAtEnd, ruinAtEnd } = fall({ ruinModel: true, instanced: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 60 });
     expect([standingAtEnd, ruinAtEnd]).toEqual([false, true]);
     expect(shots).toEqual([{ tick: 19, standing: false, ruin: true, settling: false }]);
+  });
+
+  it('a ruin whose textures land late (after the cloud, after the limit) is still photographed at rest, after the limit\'s photograph of the house', () => {
+    // The cloud's 420 ms are over at tick 8; the textures land at tick 30; the ruin is at rest 350 ms later.
+    const { shots } = fall({ ruinModel: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 80, ruinTexturesLandAt: 30 });
+    expect(shots).toEqual([
+      { tick: 24, standing: true, ruin: false, settling: false },
+      { tick: 39, standing: false, ruin: true, settling: false },
+    ]);
+  });
+
+  it('a retake asked for at once while the house still stands is drawn at once, and the limit then counts from THAT photograph', () => {
+    // The fall is at sim tick 40, so a count from tick 0 would be over its limit at once. The gate's retake comes one tick after
+    // the fall; the ruin's textures land at tick 30.
+    const { shots } = fall({ ruinModel: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 80, ruinTexturesLandAt: 30, ticksBefore: 40, retakeAt: 1 });
+    expect(shots).toEqual([
+      { tick: 4, standing: true, ruin: false, settling: false },
+      { tick: 24, standing: true, ruin: false, settling: false },
+      { tick: 39, standing: false, ruin: true, settling: false },
+    ]);
+  });
+
+  it('a ruin whose textures never land costs ONE photograph at the limit, not one every 20 ticks for the rest of the mission', () => {
+    const { shots, standingAtEnd } = fall({ ruinModel: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 400, ruinTexturesLandAt: null });
+    expect(standingAtEnd, 'the house is still drawn standing: its ruin cannot be shown').toBe(true);
+    expect(shots).toEqual([{ tick: 24, standing: true, ruin: false, settling: false }]);
+  });
+
+  it('while one ruin never lands, a building that falls later is still photographed as its ruin: one photograph at its own limit', () => {
+    const { shots } = fall({ ruinModel: true, framesPerTick: 3, frameMs: 50 / 3, ticks: 400, ruinTexturesLandAt: null, secondFallsAt: 100 });
+    expect(shots).toEqual([
+      { tick: 24, standing: true, ruin: false, settling: false, secondRuinAtRest: false },
+      { tick: 124, standing: true, ruin: false, settling: false, secondRuinAtRest: true },
+    ]);
+  });
+
+  it(`while chunks wait too, the limit photographs every ${GROUND_PHOTO_HOLD_TICKS} ticks, as it did before a ruin was waited for (GH-3100)`, () => {
+    // An 80 x 80 map is cut into chunks; a house on a chunk corner leaves several to cut. One frame does the rebuild and sees the
+    // house standing under its cloud; after it no frame runs, so the chunks and the ruin both go on waiting.
+    const size = 80;
+    const sim = new Sim({ seed: 1, width: size, height: size, capacity: 4 });
+    const type = sim.addStructureType({ id: 'house', hp_per_tile: 80, height_px: 20, color: 'dust.1' });
+    const house = sim.addStructure(type, [31 * size + 31, 31 * size + 32, 32 * size + 31, 32 * size + 32]);
+    const r = new ThreeRenderer(sim, makeOpts());
+    const p = priv(r);
+    p.buildingMeshIdleTemplates.set('house', model('standing'));
+    p.buildingMeshWreckTemplates.set('house', model('ruin'));
+    p.buildingMeshBounds.set('house', new THREE.Vector3(2, 2, 2));
+    r.setDecor(new Uint8Array(size * size));
+    r.frame(1, 0);
+    expect(r.captureGroundAlbedo(32)).not.toBeNull();
+    sim.debugDestroyStructure(house);
+    r.onEvents([{ kind: 'structureDestroyed', tick: sim.tickCount, structure: house, by: -1 }]);
+    r.frame(1, 16);
+    expect(p.groundLayer?.pendingCount ?? 0, 'chunks wait').toBeGreaterThan(0);
+    expect(p.deadBuildingStanding, 'and so does the ruin').toBe(true);
+    const before = r.groundPhotoStats().taken;
+    const takenAt: number[] = [];
+    for (let tick = 1; tick <= 3 * GROUND_PHOTO_HOLD_TICKS + 4; tick++) {
+      sim.tick();
+      const had = r.groundPhotoStats().taken;
+      r.captureGroundAlbedo(32);
+      if (r.groundPhotoStats().taken > had) takenAt.push(tick);
+    }
+    expect(takenAt).toEqual([GROUND_PHOTO_HOLD_TICKS, 2 * GROUND_PHOTO_HOLD_TICKS, 3 * GROUND_PHOTO_HOLD_TICKS]);
+    expect(r.groundPhotoStats().taken - before).toBe(3);
+    expect(p.groundLayer?.pendingCount ?? 0, 'the chunks were waiting throughout').toBeGreaterThan(0);
+    r.dispose();
+  });
+
+  it('the wait ends in the frame the standing model leaves, not a frame later', () => {
+    const waitingWhenGone: boolean[] = [];
+    fall({
+      ruinModel: false, framesPerTick: 3, frameMs: 50 / 3, ticks: 20,
+      eachFrame: (p, house) => {
+        if (!p.buildingMeshIdleEntities.has(house)) waitingWhenGone.push(p.deadBuildingStanding);
+      },
+    });
+    expect(waitingWhenGone.length).toBeGreaterThan(0);
+    expect(waitingWhenGone.some(Boolean), 'a frame with no standing model still said one waits').toBe(false);
   });
 
   it('a type with no ruin model is photographed ONCE, when its standing model has gone', () => {

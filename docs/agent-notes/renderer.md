@@ -1002,11 +1002,20 @@ one retake came before that (the minimap asks every 5 ticks), so the minimap kep
 building still draws its standing model, or a ruin is still growing) now counts as busy in `heldGroundPhoto`, like a waiting
 chunk, and a photograph taken while it is true (`GROUND_PHOTO_HOLD_TICKS`' limit, or a retake asked for at once) is held again
 from that tick (`notePhotographTaken`). At game speed that is still ONE photograph a fall, about 19 ticks after it, not 4.
+The limit photographs a waited ruin ONCE (`ruinPhotoForced`): a ruin whose textures never decode would otherwise cost a
+photograph every 20 ticks for the rest of the mission. The next fall clears the mark and counts its own limit from its own
+tick, so it is still photographed. While chunks wait too, the limit is every 20 ticks, as GH-3100 left it.
+
+**What this moves for GH-3146.** A fall off screen used to be photographed standing (already on the graphics card). Now the
+photograph, about tick 19, is the first thing to draw that ruin, so the ruin's texture upload lands in the photograph's frame for
+every off-screen fall, where before it waited for the camera. Read on Metal with the camera looking away before this ships.
 
 Known limits, none of them new:
 - **A node boot (`&gpu=`, sandbox only) still photographs a blast light.** three's node lights copy `color x intensity` once a
   frame id, and the photograph is drawn in a frame whose lights were already read, so the intensity write does not reach it.
   The effect OBJECTS are hidden there as on legacy. To close before the node path ships missions (GH-943).
+- **A node boot marks its photograph before the buildings are updated** (`requestNodePhoto` calls `notePhotographTaken` first),
+  so a photograph asked for between a fall's event and the next frame can keep the standing house. Same deadline.
 - A man in the middle of falling, a ragdoll in flight and a vehicle in its death fade are drawn (1 to 4 px on the minimap).
 - A garrison banner photographed stays after the garrison leaves, until the next retake.
 - The spec's scene has no units, bodies, wrecks, swarms, rain, backdrop or grass field, and it passes any light: an effect

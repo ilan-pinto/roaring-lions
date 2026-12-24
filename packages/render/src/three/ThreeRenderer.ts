@@ -1901,6 +1901,11 @@ export class ThreeRenderer implements Renderer {
     return this.deadBuildingStanding || this.buildingMeshSettling.size > 0 || this.instancedSettling.size > 0;
   }
 
+  /** GH-3136: since the last fall, the limit's photograph has been taken while a ruin was waited for. It is taken once: a ruin
+   *  that never comes (its textures never decode) must not cost a photograph every `GROUND_PHOTO_HOLD_TICKS` for the rest of
+   *  the mission. The next fall clears it (`applyStructureDestroyed`). */
+  private ruinPhotoForced = false;
+
   /** How many terrain chunks (ground and scatter) still wait to be cut. */
   private waitingTerrainChunks(): number {
     return (this.groundLayer?.pendingCount ?? 0) + (this.scatterLayer?.pendingCount ?? 0);
@@ -1912,7 +1917,8 @@ export class ThreeRenderer implements Renderer {
    * A held photograph is kept while the terrain is BUSY: a rebuild is due, a chunk waits, or a fallen building is not yet drawn
    * as its ruin (`ruinWaits`, GH-3136). The first ask with none of them takes the new one. Two limits on that:
    *  - after `GROUND_PHOTO_HOLD_TICKS` of waiting (a chain of collapses, a game run fast) the photograph is taken anyway, and
-   *    takes that frame's chunk slot (`terrainChunkSpent`), so the frame pays for one of the two;
+   *    takes that frame's chunk slot (`terrainChunkSpent`), so the frame pays for one of the two. For a ruin alone that happens
+   *    once (`ruinPhotoForced`); while chunks wait too it is every `GROUND_PHOTO_HOLD_TICKS`, as before;
    *  - but never on a tick whose rebuild is still due: that is the collapse frame, and the next redraw asks again.
    * The count is the sim's ticks, like everything else that ages on screen: the minimap asks on a tick, and a paused game
    * neither asks nor counts.
@@ -1922,13 +1928,17 @@ export class ThreeRenderer implements Renderer {
     const have = this.nodeBackend !== null ? this.nodePhoto.get(size) : this.groundPhoto !== null && this.groundPhotoPx === size ? this.groundPhoto : null;
     if (have === null) return null;
     const chunksWait = this.waitingTerrainChunks() > 0;
-    if (this.terrainDirty || chunksWait || this.ruinWaits()) {
+    const ruinWaits = this.ruinWaits();
+    if (this.terrainDirty || chunksWait || ruinWaits) {
       const overdue = this.sim.tickCount - this.groundPhotoStaleTick >= GROUND_PHOTO_HOLD_TICKS;
-      if (this.terrainDirty || !overdue) {
+      // Only a ruin is waited for, and the limit's photograph has been taken for it: no second one.
+      const ruinHadItsOne = !chunksWait && this.ruinPhotoForced;
+      if (this.terrainDirty || !overdue || ruinHadItsOne) {
         this.groundPhotoCount.held++;
         return have;
       }
       this.groundPhotoCount.forced++;
+      if (ruinWaits) this.ruinPhotoForced = true;
     }
     // The retake. Where its pixels can come back later, this photograph answers until they land.
     if (this.retakeGroundPhotoLater(size, have)) return have;
@@ -13160,7 +13170,7 @@ export class ThreeRenderer implements Renderer {
     }
     const st = this.sim.structures;
     const elevation = this.retained.elevation;
-    let deadStanding = false;
+    let deadStanding = 0;
 
     for (let s = 0; s < this.sim.structureCount; s++) {
       const type = this.sim.structureTypes[st.typeIdx[s]];
@@ -13219,9 +13229,9 @@ export class ThreeRenderer implements Renderer {
         continue;
       }
 
-      // GH-3136: dead, and its standing model is in the scene as this pass finds it (it may leave below, in this same pass: the
-      // next pass then says so). What the minimap's photograph waits for (`ruinWaits`).
-      if (this.hasIdleMesh(s)) deadStanding = true;
+      // GH-3136: dead, and its standing model is in the scene as this pass finds it; counted out again below if this pass takes
+      // it away. What the minimap's photograph waits for (`ruinWaits`).
+      if (this.hasIdleMesh(s)) deadStanding++;
       // Dead, but still shrouded: leave the STANDING clone exactly where it
       // is. `beginCollapseShroud` owes this structure a hold, and the whole
       // point of that hold is that the swap below happens while a dust cloud
@@ -13260,6 +13270,7 @@ export class ThreeRenderer implements Renderer {
       const idleEntity = this.buildingMeshIdleEntities.get(s);
       const idleInstanced = idleEntity === undefined && this.structureInstances.removeIdle(s);
       if (idleEntity || idleInstanced) {
+        deadStanding--;
         if (idleEntity) {
           this.scene.remove(idleEntity);
           this.buildingMeshIdleEntities.delete(s);
@@ -13308,7 +13319,7 @@ export class ThreeRenderer implements Renderer {
         this.scene.add(root);
       }
     }
-    this.deadBuildingStanding = deadStanding;
+    this.deadBuildingStanding = deadStanding > 0;
     // GH-974: the frame's zoom decides full art or LOD1 twin for every instanced per-tile set.
     this.structureInstances.setZoom(this.camera.zoom);
     this.structureInstances.flush();
@@ -18416,7 +18427,12 @@ export class ThreeRenderer implements Renderer {
     this.structureFootprintTiles.delete(structure);
     // GH-3100: from this tick the minimap's photograph is out of date and held: the ask that comes before this frame's rebuild
     // gets the one it has (`heldGroundPhoto`), so the collapse frame takes no photograph.
-    this.holdGroundPhoto();
+    // GH-3136: a fall while an older ruin has had its one photograph at the limit and still has not come gets a limit of its
+    // own, counted from now; otherwise a ruin that never comes would end every later retake.
+    if (this.ruinPhotoForced) {
+      this.ruinPhotoForced = false;
+      this.groundPhotoStaleTick = this.sim.tickCount;
+    } else this.holdGroundPhoto();
     if (tiles) {
       const dirty = dirtyForStructureDestroyed(tiles);
       if (dirty.kind === 'unblocked') this.terrainDirty = true;
