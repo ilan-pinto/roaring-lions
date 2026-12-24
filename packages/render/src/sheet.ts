@@ -46,6 +46,11 @@ export type ClipName = 'idle' | 'move' | 'fire' | 'down' | 'wreck' | 'work' | 'm
   // A pinned unit, and a broken one standing still, play it -- never `down`,
   // which on 17 of 20 infantry rigs WAS the corpse.
   | 'pinned'
+  // The surrender (GH-2817): mesh-only, built by `pnpm motion:meshes` for the
+  // pilot team (the Sarim Rifles). `surrenderIn` plays once from `pinned`'s
+  // first frame, `surrender` loops. Nothing resolves to them yet: the join is
+  // the renderer's own slice.
+  | 'surrenderIn' | 'surrender'
   // Wounded and rescue (GH-707 P2): mesh-only, feature-detected by presence
   // (`three/units/rescue-pose.ts`). A wounded man crawls or lies; a medic
   // treats or carries a casualty on its own stretcher.

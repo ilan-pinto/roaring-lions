@@ -7,14 +7,16 @@ import { buildMeshUnitTemplate, instantiateMeshUnit, ROLE_MERGE_ENABLED } from '
 import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { patchRoleMergeFragment, patchRoleMergeVertex, ROLE_LOOK_ATTRIBUTE, ROLE_GLINT_ATTRIBUTE, isRoleMergeMaterial, carryRoleMerge } from './role-merge';
 import { surfaceTableFor } from './unit-surface';
+import { SURRENDER_ARMS_NAME } from './surrender-arms';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 const DIR = `${REPO}art/meshes/`;
 const TEAMS = readdirSync(DIR).filter((n) => n.endsWith('.glb')).map((n) => n.replace(/\.glb$/, ''));
 
+/** The team's body: its skinned meshes but the surrender's arms, which `surrender-arms.test.ts` reads. */
 const skinned = (root: THREE.Object3D): THREE.SkinnedMesh[] => {
   const out: THREE.SkinnedMesh[] = [];
-  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) out.push(o as THREE.SkinnedMesh); });
+  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && o.name !== SURRENDER_ARMS_NAME) out.push(o as THREE.SkinnedMesh); });
   return out;
 };
 
@@ -28,7 +30,7 @@ describe('the shipped teams merge to one skinned mesh', () => {
       const t = buildMeshUnitTemplate(gltf, team.startsWith('sarim') ? 'enemy' : 'kdf', team, TEXTURED_INFANTRY_TYPES.has(team));
       const after = skinned(t.root);
       expect(after).toHaveLength(1);
-      expect(t.geometries).toHaveLength(1);
+      expect(t.geometries).toHaveLength(t.root.getObjectByName(SURRENDER_ARMS_NAME) ? 2 : 1);
       const g = after[0].geometry;
       expect(g.getAttribute('position').count).toBe(verts);
       expect(g.getAttribute(ROLE_LOOK_ATTRIBUTE).count).toBe(verts);
