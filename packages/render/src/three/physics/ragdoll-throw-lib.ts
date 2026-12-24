@@ -33,9 +33,8 @@ export interface Thrown {
   /** The fastest any body moved over one step, m/s, and the fastest any body was turning after a step, rad/s. */
   readonly speedMS: number;
   readonly spinRadS: number;
-  /** `speedMS` in two: a thing on a rope with no legs of its own (a carbine), and every other body. */
-  readonly ropeMS: number;
-  readonly firmMS: number;
+  /** `speedMS` body by body, in the order of the figures' bodies (`boneNamesOf` names them). */
+  readonly bodyMS: readonly number[];
   /** The farthest any jointed body got from the joint that holds it to its parent, metres. */
   readonly gapM: number;
   /** The lowest and the highest any body's origin went, metres over the ground. */
@@ -98,12 +97,21 @@ const AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
 
 /** The bodies of one death of `t`, as the renderer would build them (`ragdoll-settle-lib.ts`'s own start). */
 export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death): RagdollFigureSpec[] {
+  return builtOf(t, typeId, d).figures;
+}
+
+/** The bone each of `figuresOf`'s bodies is drawn by, in the same order. */
+export function boneNamesOf(t: MeshUnitTemplate, typeId: string, d: Death): string[] {
+  return builtOf(t, typeId, d).driver.bones.map((b) => b.name);
+}
+
+function builtOf(t: MeshUnitTemplate, typeId: string, d: Death): ReturnType<typeof buildFigures> {
   const e = instantiateMeshUnit(t, typeId);
   play(e, d.clip, 0.2);
   if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   return buildFigures(e, t, AT, {
     entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push, walk: walkOf(d, AT.yaw),
-  }).figures;
+  });
 }
 
 /** Where a death is thrown: the ground's height (tiles, at a place in tiles; flat at 0 by default) and what stands on it (metres). */
@@ -121,7 +129,7 @@ export const THROWN_AT: { readonly x: number; readonly z: number } = AT;
  */
 export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguarded = false, scene: ThrowScene = {}): Thrown {
   const first: number[] = [];
-  const flat: { fig: number; parent: number; slung: boolean; onRope: boolean; arm: THREE.Vector3 }[] = [];
+  const flat: { fig: number; parent: number; slung: boolean; arm: THREE.Vector3 }[] = [];
   let thinMm = Infinity;
   let fatMm = 0;
   figures.forEach((fig, f) => {
@@ -129,7 +137,7 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
     for (const b of fig.bodies) {
       const p = b.parent >= 0 ? fig.bodies[b.parent] : null;
       flat.push({
-        fig: f, parent: b.parent, slung: b.slung === true, onRope: b.slung === true && !b.extra,
+        fig: f, parent: b.parent, slung: b.slung === true,
         arm: p ? new THREE.Vector3(b.at[0] - p.at[0], b.at[1] - p.at[1], b.at[2] - p.at[2]) : new THREE.Vector3(),
       });
       for (const c of [b.capsule, ...(b.extra ?? [])]) {
@@ -150,10 +158,9 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
   }
   const start = inc.snapshot();
   let prev = start;
+  const bodyMS = flat.map(() => 0);
   let reachM = 0;
   let restM = 0;
-  let ropeMS = 0;
-  let firmMS = 0;
   let spinRadS = 0;
   let gapM = 0;
   let lowM = Infinity;
@@ -172,9 +179,7 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
       const far = Math.hypot(p[o] - start[h], p[o + 1] - start[h + 1], p[o + 2] - start[h + 2]);
       reachM = Math.max(reachM, far);
       restM = Math.max(restM, far);
-      const v = Math.hypot(p[o] - prev[o], p[o + 1] - prev[o + 1], p[o + 2] - prev[o + 2]) / (PHYSICS_STEP_MS / 1000);
-      if (b.onRope) ropeMS = Math.max(ropeMS, v);
-      else firmMS = Math.max(firmMS, v);
+      bodyMS[i] = Math.max(bodyMS[i], Math.hypot(p[o] - prev[o], p[o + 1] - prev[o + 1], p[o + 2] - prev[o + 2]) / (PHYSICS_STEP_MS / 1000));
       lowM = Math.min(lowM, p[o + 1]);
       highM = Math.max(highM, p[o + 1]);
       if (b.parent < 0 || b.slung) return;
@@ -186,5 +191,5 @@ export function thrown(R: Rapier, figures: readonly RagdollFigureSpec[], unguard
   }
   const { steps, broke } = inc;
   inc.dispose();
-  return { figures: figures.length, bodies: flat.length, thinMm, fatMm, reachM, restM, speedMS: Math.max(ropeMS, firmMS), ropeMS, firmMS, spinRadS, gapM, lowM, highM, steps, broke };
+  return { figures: figures.length, bodies: flat.length, thinMm, fatMm, reachM, restM, speedMS: Math.max(...bodyMS), bodyMS, spinRadS, gapM, lowM, highM, steps, broke };
 }

@@ -25,7 +25,7 @@ import {
   GUARD_DROP_M, GUARD_GAP_M, GUARD_SPEED_M_S, GUARD_SPIN_RAD_S, MAX_STEPS, PHYSICS_STEP_MS, RagdollIncident,
   type RagdollBodySpec, type RagdollFigureSpec, type StaticBox, type V3,
 } from './ragdoll-world';
-import { THROWN_AT, figuresOf, skinnedFiles, thrown, type SkinnedFile, type ThrowScene, type Thrown } from './ragdoll-throw-lib';
+import { THROWN_AT, boneNamesOf, figuresOf, skinnedFiles, thrown, type SkinnedFile, type ThrowScene, type Thrown } from './ragdoll-throw-lib';
 import type { Death } from './ragdoll-settle-lib';
 
 const OUT = process.env.RAGDOLL_GUARD;
@@ -60,7 +60,7 @@ beforeAll(async () => {
 }, 120_000);
 
 const fit = (f: SkinnedFile): boolean => rigFault(instantiateMeshUnit(f.template, f.file).root) === null;
-const worst = (all: readonly Thrown[], key: 'gapM' | 'speedMS' | 'ropeMS' | 'firmMS' | 'reachM' | 'spinRadS'): number => Math.max(...all.map((t) => t[key]));
+const worst = (all: readonly Thrown[], key: 'gapM' | 'speedMS' | 'reachM' | 'spinRadS'): number => Math.max(...all.map((t) => t[key]));
 const lowest = (all: readonly Thrown[]): number => Math.min(...all.map((t) => t.lowM));
 /** One line of the margin table (`RAGDOLL_GUARD=<file>` writes it): the worst of `all` against each bound. */
 const margin = (name: string, all: readonly Thrown[]): string =>
@@ -89,13 +89,23 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
       // Read 24 Dec, the worst of 23 files: 201 rad/s (the Yahalom Squad), 15.2 m/s, 0.14 m (the Grenadiers) and 10.13 m.
       // The joint bound is 3.5 times that worst, so its line here is a half, not a third.
       expect.soft(spin, `${f.file} spin`).toBeLessThan(GUARD_SPIN_RAD_S / 3);
-      // One named exception (the factory manager, 24 Dec): since GH-3169's hips, the Anti-Tank gunner's carbine (GH-2955's art)
-      // swings on its rope at 20.4 m/s under the strongest push. No man's body does, and the guard ends a fall at 60.
-      const excepted = f.file === 'at_team.glb';
-      expect.soft(excepted ? worst(all, 'firmMS') : speed, `${f.file} speed`).toBeLessThan(GUARD_SPEED_M_S / 3);
-      if (excepted) {
-        expect.soft(worst(all, 'ropeMS'), 'the carbine on its rope').toBeLessThan(22);
-        expect.soft(worst(all, 'ropeMS'), 'the at_team exception is spent: delete it').toBeGreaterThanOrEqual(GUARD_SPEED_M_S / 3);
+      // One named exception (the factory manager, 24 Dec): since GH-3169's hips, the Anti-Tank gunner's carbine (GH-2955's art),
+      // `at_fire_weapon`, swings on its rope at 20.4 m/s under the strongest push. The guard ends a fall at 60. Every other body
+      // keeps the line, the launcher and the spotter's carbine too.
+      if (f.file !== 'at_team.glb') expect.soft(speed, `${f.file} speed`).toBeLessThan(GUARD_SPEED_M_S / 3);
+      else {
+        let carbine = 0;
+        let others = 0;
+        deathsOf(f).forEach((d, k) => {
+          const names = boneNamesOf(f.template, f.file, d);
+          all[k].bodyMS.forEach((v, i) => {
+            if (names[i] === 'at_fire_weapon') carbine = Math.max(carbine, v);
+            else others = Math.max(others, v);
+          });
+        });
+        expect.soft(others, `${f.file} speed`).toBeLessThan(GUARD_SPEED_M_S / 3);
+        expect.soft(carbine, 'the gunner\'s carbine').toBeLessThan(22);
+        expect.soft(carbine, 'the at_team exception is spent: delete it').toBeGreaterThanOrEqual(GUARD_SPEED_M_S / 3);
       }
       expect.soft(gap, `${f.file} gap`).toBeLessThan(GUARD_GAP_M / 2);
       // GH-3130: and no joint is seen to open. At 0.18 m a limb is 7 px off at zoom 2.5, for one step (17 ms). The Charge Squad's trunk came
