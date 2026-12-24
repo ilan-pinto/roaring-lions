@@ -113,24 +113,28 @@ describe('GH-3108: nor where the ground is not flat and open', () => {
     ['a wall 1.5 m to one side', { boxes: [wall(1.8, 0, 0.3, 6)] }],
     ['a yard 5 m across', { boxes: [wall(2.8, 0, 0.3, 3), wall(-2.8, 0, 0.3, 3), wall(0, 2.8, 3, 0.3), wall(0, -2.8, 3, 0.3)] }],
     // One elevation level a tile, the steepest ground a map draws as a slope.
+    ['a 25% slope down the way they run', { groundAt: (x, z) => -0.255 * ((x - THROWN_AT.x) * Math.cos(0.7) - (z - THROWN_AT.z) * Math.sin(0.7)) }],
     ['a 25% slope', { groundAt: (x) => 0.255 * (x - THROWN_AT.x) }],
     ['a terrace one level up, a tile away', { groundAt: (x) => (x > THROWN_AT.x + 1 ? 0.255 : 0) }],
   ];
 
   for (const [name, scene] of SCENES) {
-    it(`${name}: every fit file thrown 16 ways by the strongest push, none ended`, () => {
+    it(`${name}: every fit file thrown 24 ways by the strongest push, a third of them running, none ended`, () => {
       const push = { horizontalMS: STRONGEST.horizontal_m_s, upMS: STRONGEST.up_m_s };
       const all: Thrown[] = [];
       for (const f of files.filter(fit)) {
         let id = 3;
         for (let b = 0; b < 8; b++) for (const clip of f.clips) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip, bearing: (b * Math.PI) / 4 + 0.2, push }), false, scene));
+        // GH-3153: and caught by it at the fastest unit's run (the Charge Squad's, 5.7 m/s).
+        for (let b = 0; b < 8; b++) if (f.clips.includes('move')) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip: 'move', bearing: (b * Math.PI) / 4 - 0.7, push, walkMS: 5.7 }), false, scene));
       }
       if (OUT) writeFileSync(`${OUT}.${name.replace(/[^a-z0-9]+/gi, '-')}`, `${margin(name, all)}\n`);
-      expect(all.length).toBeGreaterThanOrEqual(23 * 16);
+      expect(all.length).toBeGreaterThanOrEqual(23 * 24);
       expect(all.filter((t) => t.broke).length).toBe(0);
-      // Read 24 Dec, the worst of the four: 229 rad/s (the yard), 0.22 m and 15.2 m (both the slope), 18.0 m/s (the terrace).
+      // Read 24 Dec, the worst of the five: 229 rad/s (the yard), 0.22 m (the slope), 15.4 m (down the way they run) and 20.3 m/s (a
+      // running man in the yard).
       expect(worst(all, 'spinRadS')).toBeLessThan(GUARD_SPIN_RAD_S * 0.6);
-      expect(worst(all, 'speedMS')).toBeLessThan(GUARD_SPEED_M_S / 3);
+      expect(worst(all, 'speedMS')).toBeLessThan(GUARD_SPEED_M_S * 0.4);
       expect(worst(all, 'gapM')).toBeLessThan(GUARD_GAP_M * 0.6);
       expect(worst(all, 'reachM')).toBeLessThan(PATCH_HALF_M - 2);
       // Under the ground it STARTED on (the slope falls 4.6 m to the patch's edge, and a body may follow it down).

@@ -714,6 +714,16 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   **It does not cure sitting up**: 27 men of 3,168 with the trunk over 45 degrees, 26 before (over 35: 48, was 69), most of them the
   Charge Squad. Wider hip limits make it worse. A stiffer waist and hips (0.5 and 0.7 rad) read 11, not taken: it changes how every
   body lies. The limits are about the pose he died in, not about his body, and a man who died crouched can fold until he sits.
+- **A walking man carries on (GH-3153).** His ragdoll started from rest but for the push, so a man running at 2.7 m/s stopped in one frame,
+  and shot from ahead slid back the way he came at 1.5 m/s. Every body now starts with his walk too (`walkAtDeath`, `carriedOn`), and he tips the
+  way he is then going: shot from ahead he goes on at 2.6 m/s and falls on his face. A man who stood, had just stopped or was pinned starts as before, to the bit.
+  - **The speed is the step of his last LIVING tick** (`lastStepX/Y`, tiles, read from the sim's positions in `snapshot`). Not `entitySpeed`:
+    the sim fights before it moves, so on the tick he dies he takes no step and that reads 0. No more than his unit's own step (a shove is not
+    a run), and a step over twice it is a man set down out of a carrier or a house, who starts from rest.
+  - **The walk and the push together are no faster than the greater of the two.** Added, a blast's 5 m/s on the Charge Squad's 5.7 threw men 23 m:
+    off the ground patch on a slope (the guard ended them) and into houses. Capped, they go no farther than a blast alone throws a standing man.
+  - **Read** over 552 deaths, walking against standing: 0 men of 1,224 over 45 degrees (2), 167 at the 4 s limit (216), the shaking alike. A
+    man lies 1.9 to 2.7 m on at 2.7 m/s, the Charge Squad up to 4.7 m. Half the Charge Squad go heels over head; of the others 1 in 49 (1 in 74 standing).
 - **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
   clip only places in the hands. Without one they stayed in the air where the men had stood. So is the medics' litter (`heldBetween`), which hangs from the unit's
   root: a childless root bone clear of the ground falls, one that stands on it (a mortar's tube) stays.

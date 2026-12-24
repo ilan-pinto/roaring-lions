@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On High and Medium graphics, a soldier killed while walking or running now falls forward with his speed instead of stopping dead."
+  ]
+}

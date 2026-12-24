@@ -29,11 +29,11 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
 /** A man whose trunk stands more than this off the ground is sitting up. Worst read, the Charge Squad, 4 men of 36 (its worst 79
- *  degrees); every team together 9 of 794, and over 3,168 deaths 27, as many as before GH-3150 (26). */
+ *  degrees); every team together 9 of 998, and over 3,168 deaths 27, as many as before GH-3150 (26). */
 const SITTING_DEG = 45;
 const SITTING_OF_A_TEAM = 1 / 8;
 const SITTING_OF_ALL = 0.02;
-/** And bolt upright, hardly anyone: 2 men of 794, both the Charge Squad's. */
+/** And bolt upright, hardly anyone: 2 men of 998, both the Charge Squad's. */
 const UPRIGHT_DEG = 75;
 const UPRIGHT_OF_ALL = 1 / 300;
 /** A lying man's highest point: one lower than this is under the ground (a prone man is 300 to 400 mm high). */
@@ -82,6 +82,8 @@ function deaths(clips: readonly ('idle' | 'move')[], low: readonly ('kneel' | 'p
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push });
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push, left: 1 });
   }
+  // GH-3153: and walking, at the Rifle Squad's 2.7 m/s, with one bullet from each side.
+  for (const b of [0, 1, 2, 3]) out.push({ entityId: 7 + b, clip: 'move', bearing: (b * Math.PI) / 2 - 0.7, walkMS: 2.7 });
   // GH-3132: and from the knee or the huddle he was killed in. One bullet from each side.
   for (const clip of low) for (const b of [0, 2]) out.push({ entityId: 7 + b, clip, bearing: 0.7 + (b * Math.PI) / 2 });
   return out;
@@ -147,7 +149,7 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
   }, 120_000);
 
   it('and of all of them, no more than one man in fifty is sitting up', () => {
-    expect(seen.men).toBeGreaterThan(700);
+    expect(seen.men).toBeGreaterThan(900);
     expect(seen.sitting / seen.men, `${seen.sitting} of ${seen.men}`).toBeLessThan(SITTING_OF_ALL);
     expect(seen.upright / seen.men, `${seen.upright} of ${seen.men} bolt upright`).toBeLessThan(UPRIGHT_OF_ALL);
   });

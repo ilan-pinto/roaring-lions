@@ -60,9 +60,14 @@ export interface Death {
   /** How many men are left in the squad (absent: all of them). */
   readonly left?: number;
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
+  /** How fast he was walking the way he faces, m/s (GH-3153); absent: he stood. */
+  readonly walkMS?: number;
 }
 
 const DEATH_TICK = 40;
+
+/** A death's walk, m/s along world x and z, of a figure standing at `yaw`. */
+export const walkOf = (d: Death, yaw: number): readonly [number, number] | undefined => (d.walkMS ? [Math.cos(yaw) * d.walkMS, -Math.sin(yaw) * d.walkMS] : undefined);
 
 /** `e` drawn `s` seconds into `clip`: a squad's men each by his own player, as the renderer plays them, any other team by its one. */
 export function play(e: MeshUnitEntity, clip: ClipName, s: number): void {
@@ -77,7 +82,7 @@ export function settle(R: Rapier, t: MeshUnitTemplate, typeId: string, raw: THRE
   if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   const at = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
   const { figures, driver } = buildFigures(e, t, at, {
-    entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push,
+    entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push, walk: walkOf(d, at.yaw),
   });
   const pelvis = (r: THREE.Bone): THREE.Vector3 => find(r, 'pelvis').getWorldPosition(new THREE.Vector3()).multiplyScalar(METRES);
   const men = drawnFigureRoots(e.root).filter((r) => has(r, 'pelvis') && has(r, 'neck'));
