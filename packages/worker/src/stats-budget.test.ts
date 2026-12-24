@@ -34,6 +34,7 @@ const ONE = (status: number, calls: number, st: number): Pin => ({ status: [stat
 
 /** Each read is run once on the world at its read caps; each write on a fresh world. */
 const PINS: Record<string, Pin> = {
+  'GET reach': ONE(200, 1, 1),
   'GET summary': ONE(200, 2, 2),
   'GET per-day': ONE(200, 1, 1),
   'GET funnel': ONE(200, 2, 2),
@@ -42,7 +43,7 @@ const PINS: Record<string, Pin> = {
   'GET accounts': ONE(200, 1, 1),
   'GET loadouts': ONE(200, 1, 1),
   'GET health': ONE(200, 4, 4),
-  'GET crashes': ONE(200, 2, 2),
+  'GET crashes': ONE(200, 3, 3), // the two reads, and where the newest reports end
   'GET timeline': ONE(200, 1, 1),
   'POST members/blank': ONE(200, 1, 1),
   'POST bots/blank': ONE(404, 1, 1), // the same one UPDATE ... RETURNING whether or not a seat matches
@@ -157,7 +158,7 @@ const POSTS = (get: string, post: string): Partial<Record<Method, string>> => ({
  * goes red as surely as a new path does.
  */
 const ROUTE_TABLE: Record<string, Partial<Record<Method, string>>> = {
-  ...Object.fromEntries(['summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
+  ...Object.fromEntries(['reach', 'summary', 'per-day', 'funnel', 'missions', 'testers', 'timeline', 'accounts', 'loadouts', 'health', 'crashes'].map((p) => [p, ANY(`GET ${p}`)])), // the dashboard's switch ignores the method
   'members/blank': { POST: 'POST members/blank' },
   'bots/blank': { POST: 'POST bots/blank' },
   members: {},

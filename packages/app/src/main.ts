@@ -1547,6 +1547,7 @@ async function main(): Promise<void> {
     ...(accountsOn ? { queueOpen: () => accountClient().then((c) => c.queue(), () => false) } : {}),
     // GH-2250: a seat this tab took from the casual queue is stored as public (`openRoom`), so a reload draws the public face-off.
     publicSeat: (code) => loadSeat(safeStorageLike(() => window.sessionStorage), code)?.public === true,
+    canSignIn: accountsOn,
   };
 
   // --- the screens ---------------------------------------------------------
