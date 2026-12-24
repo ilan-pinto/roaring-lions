@@ -21,34 +21,42 @@
  * - **Joints** are at each body's bone origin. A body that ends a two-link chain (its parent body has no other link
  *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball.
  *
- * The starting pose is DATA, not the screen (design section 2, rule 3): the death clip (`fall`/`fallAlt`, else a
- * standing clip with the topple's start spin, `standingClip`) sampled at a fixed clip time on a reset skeleton, at the
- * sim's own position and facing. The screen crossfades into it over `BLEND_MS` (display only; physics never reads it).
+ * The starting pose is DATA, not the screen (design section 2, rule 3): the clips he was drawn in at the kill (`heldClips`) sampled
+ * on a reset skeleton at the sim's own position and facing. He starts with the push, tipping over (`tipOver`) and with his knees
+ * giving (`kneesGive`, GH-3132). The screen crossfades into it over `BLEND_MS` (display only; physics never reads it).
  */
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
 import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
-import { pickDeathClips } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
 import { reassertHiddenFigures } from '../units/squad-rig';
+import { isLocomotionClip } from '../units/mesh-anim';
 import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
 import { METRES_PER_TILE } from '../units/squad-motion';
 import { tileHash } from '../../tile-hash';
-import { PHYSICS_STEP_MS, POSE_STRIDE, type RagdollBodySpec, type RagdollCapsule, type RagdollFigureSpec, type V3 } from './ragdoll-world';
+import { POSE_STRIDE, type RagdollBodySpec, type RagdollCapsule, type RagdollFigureSpec, type V3 } from './ragdoll-world';
 
-/** The clip time the physics takes over at (design section 4: 0.20 s). Also the sim-time delay from the death. */
-export const HANDOFF_MS = 200;
+/** GH-3132: how long after the death the physics takes over: at once. At 200 ms a man was drawn standing until then, and stood up
+ *  again to be handed over. */
+export const HANDOFF_MS = 0;
 /** The screen blends from what it showed into the ragdoll over this long, on the sim clock. */
 export const BLEND_MS = 100;
-/** The push away from the killer: horizontal and upward m/s, and the hashed spread about them. */
+/** The push away from the killer: horizontal and upward m/s, and the hashed spread about them. A bullet lifts nobody: 0.4 m/s up
+ *  held a man where he stood for gravity's first 0.1 s (GH-3132). */
 export const PUSH_M_S = 1.0;
-export const PUSH_UP_M_S = 0.4;
+export const PUSH_UP_M_S = 0;
 export const PUSH_JITTER = 0.3;
-/** A rig with no fall clip starts toppling at the generic topple's speed at 0.2 s (90 deg x p^2 over 0.5 s). */
-export const TOPPLE_START_RAD_S = ((Math.PI / 2) * 2 * (0.2 / 0.5)) / 0.5;
-/** What a man of 1.75 m has at that lean (14.4 degrees) if he simply falls over, rad/s: 0.73. The start spin of one a munition
- *  throws: the drawn topple's rate is 2.4 m/s at the hips, which on top of the munition's own push slid him up to 15.7 m. */
-export const FREE_TOPPLE_RAD_S = Math.sqrt(((3 * 9.81) / 1.75) * (1 - Math.cos((Math.PI / 2) * (0.2 / 0.5) ** 2)));
+/**
+ * GH-3132: his knees give. The start spin of a thigh about the hip, its knee going forward, and of the shin back under it, rad/s
+ * (230 degrees a second; a walking man's knee does about 260). Dropped straight on his feet a man is a post: the braced leg held him 1 cm down after 0.1 s.
+ */
+export const KNEE_GIVE_RAD_S = 4;
+/**
+ * GH-3132: and he tips over, away from the killer, at the rate a man falling freely from his feet has 0.2 s into the drawn topple,
+ * 0.73 rad/s. Dropped with no turn at all he sat down on his folded legs and stayed propped there (an officer's men above all: their
+ * legs have no knees), 1 death in 90; so turned, 1 in 420. About the point under his HEAD, so it starts neither up nor down.
+ */
+export const TIP_RAD_S = Math.sqrt(((3 * 9.81) / 1.75) * (1 - Math.cos((Math.PI / 2) * (0.2 / 0.5) ** 2)));
 const CAPSULE_FILL = 0.85;
 const MIN_RADIUS_M = 0.025;
 const MAX_RADIUS_M = 0.15;
@@ -148,9 +156,9 @@ interface LocalCapsule {
  * The capsule along the axis `bone`'s own vertices lie on, in its frame, read off their moments as if they were spread evenly
  * along a rod: its length is the spread along the axis times sqrt(12), its radius the mean spread across it times sqrt(3).
  * A part with its vertices at its ends (a shield, a satchel) reads too long by that, so the length is never more than its box
- * reaches along the axis. `null` when it is shorter than `LIMB_LEAF_M` (or has no vertices).
+ * reaches along the axis. `null` when it is shorter than `least` (or has no vertices).
  */
-function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]>): LocalCapsule | null {
+function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]>, least = LIMB_LEAF_M): LocalCapsule | null {
   const m = new Array<number>(10).fill(0);
   const box = new THREE.Box3();
   for (const s of sources.get(bone) ?? []) {
@@ -175,7 +183,7 @@ function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]
   const size = box.getSize(new THREE.Vector3());
   const reach = Math.abs(axis.x) * size.x + Math.abs(axis.y) * size.y + Math.abs(axis.z) * size.z;
   const length = Math.min(Math.sqrt(12 * along), reach);
-  if (!(length >= LIMB_LEAF_M)) return null;
+  if (!(length >= least)) return null;
   const radius = Math.min(MAX_LIMB_RADIUS_M, Math.max(MIN_RADIUS_M, Math.sqrt(3 * across) * CAPSULE_FILL));
   // Middled on the box along the axis: the mean sits towards whichever end has the more vertices.
   c.addScaledVector(axis, box.getCenter(new THREE.Vector3()).sub(c).dot(axis));
@@ -201,6 +209,17 @@ function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[
     if (capsule !== null) out.push({ bone, capsule });
   }
   return out;
+}
+
+/**
+ * What a man holds that hangs from his figure's own root and from no body (the Mortar Team's bombs, placed in the hands by the clip):
+ * GH-3132, with nothing to move it the bomb stayed in the air where he had stood. Any length: it rides nothing it could be merged into.
+ */
+function looseLeaves(figureRoot: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
+  return boneChildren(figureRoot).flatMap((bone) => {
+    const capsule = boneChildren(bone).length === 0 && drawn(bone) ? rodCapsule(bone, sources, 0) : null;
+    return capsule ? [{ bone, capsule }] : [];
+  });
 }
 
 /** The capsule fitted to `link`'s shape vertices but `limbs`', in its bone's bind-local frame (GLB metres). */
@@ -253,7 +272,7 @@ function bonesOf(root: THREE.Object3D): THREE.Bone[] {
  * of them their scale back, so they are hidden again last, as `stepMeshDeath` does after each of its mixer updates.
  */
 export function sampleClipPose(
-  entity: MeshUnitEntity, template: MeshUnitTemplate, clip: ClipName, clipMs: number,
+  entity: MeshUnitEntity, template: MeshUnitTemplate, held: ClipName | readonly HeldClip[], clipMs: number,
   at: { x: number; y: number; z: number; yaw: number }
 ): void {
   const rest = bonesOf(template.root);
@@ -266,13 +285,16 @@ export function sampleClipPose(
   }
   entity.root.position.set(at.x, at.y, at.z);
   entity.root.rotation.y = at.yaw;
-  const action = entity.actions.get(clip);
-  if (action) {
-    action.reset();
-    action.setEffectiveWeight(1);
-    action.setEffectiveTimeScale(1);
-    action.play();
-    action.time = Math.min(clipMs / 1000, action.getClip().duration);
+  const whole = typeof held === 'string' ? entity.actions.get(held) : undefined;
+  const clips = typeof held !== 'string' ? held : whole ? [{ action: whole, atMs: clipMs }] : [];
+  if (clips.length > 0) {
+    for (const { action, atMs } of clips) {
+      action.reset();
+      action.setEffectiveWeight(1);
+      action.setEffectiveTimeScale(1);
+      action.play();
+      action.time = Math.min((atMs ?? 0) / 1000, action.getClip().duration);
+    }
     entity.mixer.update(0);
     const sampled = mine.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() }));
     entity.mixer.stopAllAction();
@@ -284,6 +306,62 @@ export function sampleClipPose(
   }
   reassertHiddenFigures(entity.squad);
   entity.root.updateMatrixWorld(true);
+}
+
+/** One clip a dying entity was playing, and the moment of it his body starts from; `null`: a loop on the spot, whose moment is `lowestMs`. */
+export interface HeldClip {
+  readonly action: THREE.AnimationAction;
+  readonly atMs: number | null;
+}
+
+/**
+ * GH-3132: the clips `entity` is drawn in, one a figure for a squad (each man has his own player) or the team's one. Read it while
+ * he still plays them: the death stops every player. Nothing playing is `idle`.
+ *
+ * A clip played once is where the sim put it (`scrubAction`: how far down on his knee he is). Where a standing LOOP is (a breath)
+ * is the frames' doing, and a start pose is data (rule 3): it is read at `lowestMs`. A STRIDE is taken as it was drawn: a stride
+ * apart his legs would jump, and a walking man's place in his squad is on the frame clock already (`squad-motion.ts`).
+ */
+export function heldClips(entity: MeshUnitEntity): HeldClip[] {
+  const own = entity.squad?.squad && !entity.squad.asOne ? entity.squad.figures.map((f) => f.player).filter((p) => p !== null) : [];
+  const out: HeldClip[] = [];
+  for (const p of own.length > 0 ? own : [entity]) {
+    const clip = p.currentClip ?? 'idle';
+    const action = p.actions.get(clip) ?? p.actions.get('idle');
+    if (action) out.push({ action, atMs: action.loop === THREE.LoopOnce || isLocomotionClip(clip) ? action.time * 1000 : null });
+  }
+  return out;
+}
+
+const LOOP_SAMPLES = 32;
+const lowestOf = new WeakMap<THREE.AnimationClip, number>();
+
+/**
+ * The moment of a loop its men are lowest in, ms (the bottom of a breath): from there nobody is ever put higher than he was drawn,
+ * wherever in the loop he was. Read once a clip. Leaves the entity posed.
+ */
+function lowestMs(entity: MeshUnitEntity, template: MeshUnitTemplate, action: THREE.AnimationAction, at: { x: number; y: number; z: number; yaw: number }): number {
+  const clip = action.getClip();
+  let best = lowestOf.get(clip);
+  if (best !== undefined) return best;
+  let low = Infinity;
+  best = 0;
+  for (let k = 0; k < LOOP_SAMPLES; k++) {
+    const atMs = (clip.duration * 1000 * k) / LOOP_SAMPLES;
+    sampleClipPose(entity, template, [{ action, atMs }], 0, at);
+    let stands = 0;
+    for (const root of drawnFigureRoots(entity.root)) {
+      let top = -Infinity;
+      root.traverse((b) => (top = Math.max(top, b.matrixWorld.elements[13])));
+      stands += top;
+    }
+    if (stands < low - 1e-9) {
+      low = stands;
+      best = atMs;
+    }
+  }
+  lowestOf.set(clip, best);
+  return best;
 }
 
 /**
@@ -347,26 +425,6 @@ export function rigFault(root: THREE.Object3D): string | null {
   return rigFaults(root)[0] ?? null;
 }
 
-/** The names of the figures the entity draws now, as one string. */
-const figuresDrawn = (entity: MeshUnitEntity): string => drawnFigureRoots(entity.root).map((b) => b.name).join(' ');
-
-/**
- * The start clip of a rig with NO fall: `idle`, or `move` when that is the one drawing the figures the screen draws.
- * A crew-served team ships two sets of men, kneeling at the weapon and walking, and each clip hides the other set by
- * scale; a Sniper Team's `idle` hides both walking men (they lie prone, as one rigid part). The dying path freezes the
- * pose the man died in, so the figures on screen say which set he belongs to. Only WHICH clip is read off them: the pose is
- * the clip's. Leaves the entity posed by a sample.
- */
-function standingClip(entity: MeshUnitEntity, template: MeshUnitTemplate, at: { x: number; y: number; z: number; yaw: number }): ClipName {
-  const drawn = figuresDrawn(entity);
-  for (const clip of ['idle', 'move'] as const) {
-    if (!entity.actions.has(clip)) continue;
-    sampleClipPose(entity, template, clip, HANDOFF_MS, at);
-    if (figuresDrawn(entity) === drawn) return clip;
-  }
-  return 'idle';
-}
-
 /** What `writePose` needs to put a stepped incident back on the bones. */
 export interface RagdollDriver {
   readonly bones: readonly THREE.Bone[];
@@ -395,32 +453,53 @@ function worldOf(b: THREE.Object3D): { p: THREE.Vector3; q: THREE.Quaternion; s:
 const v3 = (v: THREE.Vector3, k = 1): V3 => [v.x * k, v.y * k, v.z * k];
 
 /**
- * The figures of a dying `entity` as ragdoll specs, read off TWO deterministic samples of its death clip one physics
- * step apart (for the velocities), plus the push away from the killer, hashed per figure. Leaves the entity at the
- * first sample. Returns the specs and the driver that writes poses back.
+ * Starts each leg folding (`KNEE_GIVE_RAD_S`) about `right`, his right-hand side: the hip and the foot keep the speed they had,
+ * so nothing starts down faster than gravity takes it. A leg drawn as one body has no knee to give (the officers').
+ */
+function kneesGive(links: readonly RagdollLink[], bodies: RagdollBodySpec[], right: THREE.Vector3): void {
+  links.forEach((shin, s) => {
+    const t = shin.parent;
+    if (!shin.hinge || links[t].parent !== 0) return;
+    const spin = right.clone().multiplyScalar(KNEE_GIVE_RAD_S);
+    const back = spin.clone().negate();
+    // A body's speed is its centre's. The hip keeps the push; the knee has what the thigh's turn gives it, the shin hangs from it.
+    const about = (w: THREE.Vector3, from: V3, to: V3): THREE.Vector3 => w.clone().cross(new THREE.Vector3(...to).sub(new THREE.Vector3(...from)));
+    const hip = new THREE.Vector3(...bodies[t].linvel);
+    const knee = about(spin, bodies[t].at, bodies[s].at).add(hip);
+    bodies[t] = { ...bodies[t], angvel: v3(spin), linvel: v3(about(spin, bodies[t].at, bodies[t].capsule.centre).add(hip)) };
+    bodies[s] = { ...bodies[s], angvel: v3(back), linvel: v3(about(back, bodies[s].at, bodies[s].capsule.centre).add(knee)) };
+  });
+}
+
+/** The whole man turning away from the killer (`TIP_RAD_S`) about the point of the ground, `floor` metres, under his neck. */
+function tipOver(links: readonly RagdollLink[], bodies: RagdollBodySpec[], push: THREE.Vector3, floor: number): void {
+  const neck = bodies[links.findIndex((l) => l.bone.name.endsWith('_neck'))] ?? bodies[0];
+  const under = new THREE.Vector3(neck.at[0], floor, neck.at[2]);
+  const spin = new THREE.Vector3(push.z, 0, -push.x).normalize().multiplyScalar(TIP_RAD_S);
+  bodies.forEach((b, i) => {
+    const turn = spin.clone().cross(new THREE.Vector3(...b.capsule.centre).sub(under));
+    bodies[i] = { ...b, angvel: v3(spin.clone().add(new THREE.Vector3(...b.angvel))), linvel: v3(turn.add(new THREE.Vector3(...b.linvel))) };
+  });
+}
+
+/**
+ * The figures of a dying `entity` as ragdoll specs: in the pose they were drawn in (`held`), pushed
+ * and tipping away from the killer, the push hashed per figure. Leaves the entity in that pose. Returns the
+ * specs and the driver that writes poses back.
  */
 export function buildFigures(
   entity: MeshUnitEntity, template: MeshUnitTemplate,
-  at: { x: number; y: number; z: number; yaw: number }, seed: RagdollSeed
+  at: { x: number; y: number; z: number; yaw: number }, seed: RagdollSeed, held: readonly HeldClip[] = heldClips(entity)
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
-  const pick = pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
-  const falls = entity.actions.has(pick.fall);
-  const clip: ClipName = falls ? pick.fall : standingClip(entity, template, at);
-  const h = PHYSICS_STEP_MS;
   const sources = shapeSources(entity.root);
-  // Sample 2 first (one step on) for the velocities, then sample 1, which the entity is left in.
-  sampleClipPose(entity, template, clip, HANDOFF_MS + h, at);
-  const later = new Map<THREE.Bone, ReturnType<typeof worldOf>>();
-  entity.root.traverse((o) => {
-    if ((o as THREE.Bone).isBone) later.set(o as THREE.Bone, worldOf(o));
-  });
-  sampleClipPose(entity, template, clip, HANDOFF_MS, at);
+  sampleClipPose(entity, template, held.map((h) => ({ action: h.action, atMs: h.atMs ?? lowestMs(entity, template, h.action, at) })), 0, at);
   const M = METRES_PER_TILE;
+  // The way his right hand is: a rig's root bone may face either way, and a knee bends one way only.
+  const right = new THREE.Vector3(0, 0, 1).applyQuaternion(entity.root.getWorldQuaternion(new THREE.Quaternion()));
   const figures: RagdollFigureSpec[] = [];
   const bones: THREE.Bone[] = [];
   const rot0: THREE.Quaternion[] = [];
   const scale0: THREE.Vector3[] = [];
-  const up = new THREE.Vector3(0, 1, 0);
   drawnFigureRoots(entity.root).forEach((froot, f) => {
     const links = figureLinks(froot);
     if (links.length === 0) return;
@@ -433,9 +512,6 @@ export function buildFigures(
     const ax = seed.away[0] * Math.cos(turn) - seed.away[1] * Math.sin(turn);
     const az = seed.away[0] * Math.sin(turn) + seed.away[1] * Math.cos(turn);
     const push = new THREE.Vector3(ax * mag, (seed.push?.upMS ?? PUSH_UP_M_S) * (1 + (hs(3) - 0.5) * PUSH_JITTER), az * mag);
-    // A rig with no fall clip starts the topple's spin about its feet, away from the killer (`FREE_TOPPLE_RAD_S` if thrown).
-    const spinAxis = up.clone().cross(new THREE.Vector3(ax, 0, az)).normalize();
-    const pivot = fw.p.clone().multiplyScalar(M);
     const inWorld = (c: LocalCapsule, bone: THREE.Bone, w: ReturnType<typeof worldOf>): RagdollCapsule => {
       const r = w.q.clone().multiply(c.rot);
       const scale = w.s.x * M;
@@ -444,25 +520,11 @@ export function buildFigures(
         rot: [r.x, r.y, r.z, r.w], halfHeight: c.halfHeight * scale, radius: c.radius * scale,
       };
     };
-    /** A bone's velocities at the handoff: off the two samples, or the topple's spin about the feet; then the push. */
-    const motionOf = (w1: ReturnType<typeof worldOf>, w2: ReturnType<typeof worldOf>, atM: THREE.Vector3): { linvel: V3; angvel: V3 } => {
-      let linvel = w2.p.clone().sub(w1.p).multiplyScalar(M / (h / 1000));
-      const dq = w2.q.clone().multiply(w1.q.clone().invert());
-      if (dq.w < 0) dq.set(-dq.x, -dq.y, -dq.z, -dq.w);
-      const angle = 2 * Math.acos(Math.min(1, dq.w));
-      const sinHalf = Math.sqrt(Math.max(0, 1 - dq.w * dq.w));
-      let angvel = sinHalf > 1e-9 ? new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar(angle / sinHalf / (h / 1000)) : new THREE.Vector3();
-      if (!falls) {
-        angvel = spinAxis.clone().multiplyScalar(seed.push ? FREE_TOPPLE_RAD_S : TOPPLE_START_RAD_S);
-        linvel = angvel.clone().cross(atM.clone().sub(pivot));
-      }
-      linvel.add(push);
-      return { linvel: v3(linvel), angvel: v3(angvel) };
-    };
+    // GH-3132: the whole of how he starts. No spin: he falls as fast as his own weight takes him, and no faster.
+    const start = { linvel: v3(push), angvel: v3(new THREE.Vector3()) };
     const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
-      const w2 = later.get(link.bone) ?? w1;
       const leaves = limbLeaves(link, sources);
       const limbs = link.endsChain ? leaves : [];
       if (!link.endsChain) for (const l of leaves) carried.push({ ...l, parent: index });
@@ -484,9 +546,10 @@ export function buildFigures(
         capsule: inWorld(cap, link.bone, w1),
         ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }),
         hinge,
-        ...motionOf(w1, w2, atM),
+        ...start,
       };
     });
+    for (const l of looseLeaves(froot, sources)) carried.push({ ...l, parent: 0 });
     // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
     for (const c of carried) {
       const w1 = worldOf(c.bone);
@@ -494,8 +557,10 @@ export function buildFigures(
       bones.push(c.bone);
       rot0.push(w1.q.clone());
       scale0.push(w1.s.clone());
-      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
+      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...start });
     }
+    kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
+    tipOver(links, bodies, push, at.y * M);
     figures.push({ bodies });
   });
   return { figures, driver: { bones, rot0, scale0 } };
@@ -536,6 +601,17 @@ export interface ScreenPose {
   readonly s: readonly THREE.Vector3[];
   readonly rootP: THREE.Vector3;
   readonly rootYaw: number;
+}
+
+/** How a man was drawn when he died: the clips, which the body starts in, and the bones, which the screen blends from. */
+export interface HeldPose {
+  readonly clips: readonly HeldClip[];
+  readonly screen: ScreenPose;
+}
+
+/** Read it BEFORE the death sequence has the entity: stopping a clip, or cutting to a fall, puts his bones back to rest. */
+export function holdPose(entity: MeshUnitEntity): HeldPose {
+  return { clips: heldClips(entity), screen: captureScreenPose(entity.root) };
 }
 
 export function captureScreenPose(root: THREE.Object3D): ScreenPose {

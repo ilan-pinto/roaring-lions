@@ -12,8 +12,9 @@ import { concealFigures } from '../units/squad-rig';
 import { applyMeshClip } from '../units/mesh-clip';
 import { liveFigureRoots } from '../units/mesh-death';
 import { loadRapier, type Rapier } from './rapier';
-import { buildFigures, figureLinks, groundPatch, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
-import { PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
+import { play } from './ragdoll-settle-lib';
+import { buildFigures, figureLinks, groundPatch, heldClips, sampleClipPose, writePose, HANDOFF_MS } from './ragdoll-rig';
+import { POSE_STRIDE, RagdollIncident, poseDigest, type RagdollFigureSpec } from './ragdoll-world';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 
@@ -117,44 +118,31 @@ function clipLocals(t: MeshUnitTemplate, clip: 'fall' | 'idle', ms: number): Map
   return out;
 }
 
-describe('the handoff pose is the death clip, not the rest pose (GH-2960)', () => {
+/** A moment well into a clip, ms. */
+const MID_MS = 200;
+
+describe('a sampled pose is the clip, not the rest pose (GH-2960)', () => {
   // `stopAllAction()` hands every bone back to the pose it had before the action played: the sample was thrown away, so
-  // every ragdoll began standing at rest, with no speed from its fall.
+  // every ragdoll began standing at rest.
   it.each([
     ['inf_squad', 'fall', 40],
     ['atgm_cell', 'idle', 10],
   ] as const)('%s: after sampling `%s` the bones hold the clip', (team, clip, moved) => {
     const t = team === 'inf_squad' ? squad : atgm;
     const e = instantiateMeshUnit(t, team);
-    sampleClipPose(e, t, clip, HANDOFF_MS, AT);
+    sampleClipPose(e, t, clip, MID_MS, AT);
     const got = boneLocals(e.root);
     expect(bonesApart(got, boneLocals(t.root)), 'bones off rest').toBeGreaterThanOrEqual(moved);
-    expect(bonesApart(got, clipLocals(t, clip, HANDOFF_MS)), 'bones off the clip').toBe(0);
+    expect(bonesApart(got, clipLocals(t, clip, MID_MS)), 'bones off the clip').toBe(0);
   });
 
   it('the pose stays when the mixer is stopped again and let go, as a corpse is at teardown', () => {
     const e = instantiateMeshUnit(squad, 'inf_squad');
-    sampleClipPose(e, squad, 'fall', HANDOFF_MS, AT);
+    sampleClipPose(e, squad, 'fall', MID_MS, AT);
     const held = boneLocals(e.root);
     e.mixer.stopAllAction();
     e.mixer.uncacheRoot(e.root);
     expect(bonesApart(boneLocals(e.root), held)).toBe(0);
-  });
-
-  it('the starting speed is the clip\'s own over one physics step, read from two samples that differ', () => {
-    const e = instantiateMeshUnit(squad, 'inf_squad');
-    const { figures } = buildFigures(e, squad, AT, { ...SEED, push: { horizontalMS: 0, upMS: 0 } });
-    const headOf = (ms: number): THREE.Vector3[] => {
-      sampleClipPose(e, squad, 'fall', ms, AT);
-      return liveFigureRoots(e.root).map((r) => figureLinks(r)[2].bone.getWorldPosition(new THREE.Vector3()).multiplyScalar(3));
-    };
-    const later = headOf(HANDOFF_MS + PHYSICS_STEP_MS);
-    const now = headOf(HANDOFF_MS);
-    figures.forEach((f, i) => {
-      const want = later[i].clone().sub(now[i]).multiplyScalar(1000 / PHYSICS_STEP_MS);
-      expect(want.length(), `figure ${i}: the neck is moving at 0.2 s`).toBeGreaterThan(0.1);
-      f.bodies[2].linvel.forEach((v, k) => expect(v).toBeCloseTo(want.getComponent(k), 6));
-    });
   });
 });
 
@@ -222,20 +210,85 @@ describe('a rifle is a body of its own, on its sling (GH-2960)', () => {
   });
 });
 
-describe('a man with no fall clip starts at a speed a man has (GH-2960)', () => {
-  it('shot: the drawn topple\'s spin; thrown by a munition: the munition\'s push, and only the spin of a man falling over', async () => {
-    const t = await template('officer_engineer');
-    const push = { horizontalMS: 5, upMS: 2.8 };
-    const speeds = (seed: typeof SEED & { push?: typeof push }): { spin: number; run: number } => {
-      const hips = buildFigures(instantiateMeshUnit(t, 'officer_engineer'), t, AT, seed).figures[0].bodies[0];
-      return { spin: Math.hypot(...hips.angvel), run: Math.hypot(hips.linvel[0], hips.linvel[2]) };
-    };
-    expect(speeds(SEED).spin).toBeCloseTo(2.513, 2);
-    const thrown = speeds({ ...SEED, push });
-    expect(thrown.spin).toBeCloseTo(0.73, 2);
-    // 5 m/s jittered by 30% at most, plus under 0.8 m/s of toppling at the hips.
-    expect(thrown.run).toBeLessThan(5 * 1.3 + 0.8);
-    expect(thrown.run).toBeGreaterThan(5 * 0.7);
+describe('how a man starts to fall (GH-3132)', () => {
+  const start = (t: MeshUnitTemplate, clip: 'idle' | 'move' | 'kneel' | 'pinned', seed: object = {}) => {
+    const e = instantiateMeshUnit(t, 'team');
+    play(e, clip, 0.3);
+    e.root.position.set(AT.x, AT.y, AT.z);
+    e.root.rotation.y = AT.yaw;
+    e.root.updateMatrixWorld(true);
+    const necks = (): number[] => liveFigureRoots(e.root).map((r) => figureLinks(r)[2].bone.getWorldPosition(new THREE.Vector3()).y * 3);
+    const drawn = necks();
+    const { figures } = buildFigures(e, t, AT, { ...SEED, ...seed }, heldClips(e));
+    return { e, figures, drawn, started: necks() };
+  };
+
+  it.each(['idle', 'move', 'kneel', 'pinned'] as const)('in the pose he was drawn in (%s), never a higher one', (clip) => {
+    const { drawn, started } = start(squad, clip);
+    expect(started).toHaveLength(3);
+    started.forEach((y, i) => {
+      expect(y - drawn[i], `man ${i}: his neck, m above where it was drawn`).toBeLessThan(0.005);
+      // And it is that pose: a breath apart at most. Standing up from the knee was 0.35 m.
+      expect(drawn[i] - y, `man ${i}: his neck, m under where it was drawn`).toBeLessThan(0.05);
+    });
+    if (clip === 'kneel' || clip === 'pinned') expect(Math.max(...started)).toBeLessThan(Math.min(...start(squad, 'idle').started) - 0.15);
+  });
+
+  it('pushed and tipping away from the killer at 0.73 rad/s; a bullet moves his head neither up nor down', () => {
+    for (const f of start(squad, 'idle').figures) {
+      const [pelvis, , neck] = f.bodies;
+      expect(Math.hypot(...pelvis.angvel)).toBeCloseTo(0.727, 2);
+      // The neck joint's own speed, from its body's centre and turn.
+      const v = new THREE.Vector3(...neck.angvel).cross(new THREE.Vector3(...neck.at).sub(new THREE.Vector3(...neck.capsule.centre))).add(new THREE.Vector3(...neck.linvel));
+      expect(Math.abs(v.y), 'his neck, m/s up or down').toBeLessThan(1e-9);
+      // Away: SEED's killer pushes along +x, and the top goes faster than the hips.
+      expect(v.x).toBeGreaterThan(pelvis.linvel[0]);
+    }
+    // 5 m/s jittered by 30% at most, and a tipping man's hips about 0.7 m/s on top of it: the topple's old 2.5 rad/s made it 2.4.
+    const thrown = start(squad, 'idle', { push: { horizontalMS: 5, upMS: 2.8 } }).figures[0].bodies[0].linvel;
+    expect(Math.hypot(thrown[0], thrown[2])).toBeLessThanOrEqual(5 * 1.3 + 0.8);
+  });
+
+  it('with his knees giving FORWARD, hips joined, ankles nearly still, on every man of three teams', async () => {
+    // Yaw 0.7 turns a rig's own forward, +x, to this.
+    const ahead = new THREE.Vector3(Math.cos(AT.yaw), 0, -Math.sin(AT.yaw));
+    let knees = 0;
+    for (const t of [squad, await template('at_team'), await template('sarim_rifles')]) {
+      const { figures } = start(t, 'idle', { push: { horizontalMS: 0, upMS: 0 } });
+      for (const f of figures) {
+        for (const shin of f.bodies) {
+          const thigh = f.bodies[shin.parent];
+          if (shin.hinge === null || shin.parent === 0 || thigh.parent !== 0) continue;
+          // The speed of a point of a body, from its centre's and its spin.
+          const speedAt = (b: typeof shin, p: THREE.Vector3): THREE.Vector3 =>
+            new THREE.Vector3(...b.angvel).cross(p.clone().sub(new THREE.Vector3(...b.capsule.centre))).add(new THREE.Vector3(...b.linvel));
+          const hip = new THREE.Vector3(...thigh.at);
+          const knee = new THREE.Vector3(...shin.at);
+          const still = speedAt(thigh, hip);
+          expect(still.distanceTo(speedAt(f.bodies[0], hip)), 'the hip parts from the trunk, m/s').toBeLessThan(1e-6);
+          expect(speedAt(shin, knee).distanceTo(speedAt(thigh, knee)), 'thigh and shin part at the knee, m/s').toBeLessThan(1e-6);
+          // 4 rad/s on a thigh of some 0.33 m, less what tipping over takes away: forward, and fast.
+          expect(speedAt(shin, knee).sub(still).dot(ahead), 'the knee, m/s forward of the hip').toBeGreaterThan(0.7);
+          const ankle = knee.clone().add(new THREE.Vector3(...shin.capsule.centre).sub(knee).multiplyScalar(2));
+          expect(Math.abs(speedAt(shin, ankle).sub(still).dot(ahead)), 'the ankle, m/s').toBeLessThan(1.2);
+          knees++;
+        }
+      }
+    }
+    expect(knees).toBe((3 + 2 + 3) * 2);
+  });
+
+  it('what he holds that hangs from no hand falls too: the Mortar Team\'s bombs', async () => {
+    const { e, figures } = start(await template('mortar_team'), 'idle');
+    const bombs = liveFigureRoots(e.root).flatMap((r, f) =>
+      r.children.filter((b) => b.name.endsWith('_round') && Math.abs(b.matrixWorld.determinant()) > 1e-12).map((b) => ({ f, y: b.getWorldPosition(new THREE.Vector3()).y * 3 }))
+    );
+    // Two men hold one, 0.68 m up in the hands.
+    expect(bombs).toHaveLength(2);
+    for (const { f, y } of bombs) {
+      expect(y).toBeGreaterThan(0.5);
+      expect(figures[f].bodies.filter((b) => b.slung === true && Math.abs(b.at[1] - y) < 1e-6)).toHaveLength(1);
+    }
   });
 });
 
@@ -303,13 +356,14 @@ describe('the push (GH-1223: per munition class)', () => {
   };
   const sub = (a: readonly number[], b: readonly number[]): number[] => a.map((x, i) => x - b[i]);
 
-  it('no push in the seed is exactly the old constant (1.0 / 0.4)', () => {
-    expect(pelvisV({ push: { horizontalMS: 1.0, upMS: 0.4 } })).toEqual(pelvisV({}));
+  it('no push in the seed is exactly the default (1.0 / 0)', () => {
+    expect(pelvisV({ push: { horizontalMS: 1.0, upMS: 0 } })).toEqual(pelvisV({}));
   });
 
   it('a class value scales the push: horizontal and up each by their own ratio, jitter kept', () => {
-    const zero = pelvisV({ push: { horizontalMS: 0, upMS: 0 } });
-    const base = sub(pelvisV({}), zero);
+    // The least push there is: what is left is the tipping over, which has the push's direction and not its size.
+    const zero = pelvisV({ push: { horizontalMS: 1e-9, upMS: 0 } });
+    const base = sub(pelvisV({ push: { horizontalMS: 1.0, upMS: 0.4 } }), zero);
     const heavy = sub(pelvisV({ push: { horizontalMS: 5.0, upMS: 2.8 } }), zero);
     expect(Math.hypot(base[0], base[2])).toBeGreaterThan(0.5);
     expect(Math.hypot(heavy[0], heavy[2])).toBeCloseTo(5 * Math.hypot(base[0], base[2]), 6);

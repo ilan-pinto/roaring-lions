@@ -36,10 +36,12 @@ const HOVER_MM = 30;
 const SLIDE_M = 17;
 /**
  * A weapon at rest lies by the man, not in the air over him. Its highest point, a team: the median man's, and the worst man's.
- * Read over 96 to 288 deaths a team: the worst median 326 (the Sniper Team's long rifle), the worst man 745. While the rifle rode
+ * Read over 96 to 288 deaths a team: the worst median 326 (the Sniper Team's long rifle), the worst man 745. The Sniper
+ * Team's two weapons lie in two bands, near 100 and near 470, and its median falls between them: 420 over 480 weapons since GH-3132,
+ * 314 before it, the quartiles (100, 463; 94, 476) and the highest (845; 841) as they were. The bound stands over the upper band. While the rifle rode
  * the trunk the Rifle Squad's median was 738 and its worst 1310: a rifle standing on end.
  */
-const WEAPON_TOP_MEDIAN_MM = 450;
+const WEAPON_TOP_MEDIAN_MM = 500;
 const WEAPON_TOP_MM = 850;
 /**
  * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
@@ -59,7 +61,7 @@ const PUSHES = Object.values(munitions.classes).flatMap((c) => (c.ragdoll_push ?
 const STRONGEST = PUSHES.reduce((a, b) => (b.horizontal_m_s > a.horizontal_m_s ? b : a));
 const pushOf = (p: PushJson): Death['push'] => ({ horizontalMS: p.horizontal_m_s, upMS: p.up_m_s });
 
-function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
+function deaths(clips: readonly ('idle' | 'move')[], low: readonly ('kneel' | 'pinned')[]): Death[] {
   const pushes = OUT ? [undefined, { horizontalMS: 3.5, upMS: 1.8 }, pushOf(STRONGEST)] : [undefined, pushOf(STRONGEST)];
   const bearings = OUT ? [0, 1, 2, 3] : [0, 2];
   const out: Death[] = [];
@@ -67,6 +69,8 @@ function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push });
     out.push({ entityId: id + b, clip, bearing: 0.7 + (b * Math.PI) / 2, push, left: 1 });
   }
+  // GH-3132: and from the knee or the huddle he was killed in. One bullet from each side.
+  for (const clip of low) for (const b of [0, 2]) out.push({ entityId: 7 + b, clip, bearing: 0.7 + (b * Math.PI) / 2 });
   return out;
 }
 
@@ -95,7 +99,8 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
     const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', team);
     const raw = (await parseGlbHeadless(bytes)).scene;
     const men: SettledFigure[] = [];
-    for (const d of deaths(clips)) {
+    const low = clips.length === 1 ? [] : (['kneel', 'pinned'] as const).filter((c) => template.clips.has(c));
+    for (const d of deaths(clips, low)) {
       const { figures } = settle(R, template, team, raw, d);
       expect(figures.length, `${team}: a death with no figure`).toBeGreaterThan(0);
       if (d.left !== undefined && template.figureClips) expect(figures.length, `${team}: men drawn, of a squad down to one`).toBe(d.left);

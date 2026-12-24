@@ -154,8 +154,9 @@ describe('GH-3108: a rig that flies apart always does', () => {
     for (const { file, all, steps } of read) {
       expect(all.length, file).toBe(48);
       expect(steps.length, file).toBe(48);
-      // Read 24 Dec: the last death of a file is ended at step 69 to 120 (2 s), its median death at 48 to 58 (0.8 to 1 s).
-      expect(steps[steps.length - 1], file).toBeLessThanOrEqual(150);
+      // The median death is ended within a second or so. The last one: read 24 Dec from GH-3132's start, step 198 (the child; 69 to
+      // 120 from the start before it), so what is held is that the guard, and not the last step, ended it.
+      expect(steps[steps.length - 1], file).toBeLessThan(MAX_STEPS);
       expect(steps[steps.length >> 1], file).toBeLessThan(70);
     }
   }, 300_000);

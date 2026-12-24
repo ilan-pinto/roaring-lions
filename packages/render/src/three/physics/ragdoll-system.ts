@@ -8,7 +8,7 @@
  *   cap. Claims are served in (death tick, entity id) order. A figure the rig cannot carry whole (`rigFault`, GH-3108: bones
  *   not in metres, no body, or more than one trunk) is never taken: its death stays the animated one.
  * - **Handoff:** at `deathTick x 50 + HANDOFF_MS` on the sim clock, the caller's death sequence is taken over: the start
- *   pose is sampled from the death clip (never read off the screen), one world is built for the incident, and the
+ *   pose is sampled from the clips he was drawn in (never read off the screen), one world is built for the incident, and the
  *   screen blends into it over `BLEND_MS`.
  * - **Freeze:** when the incident freezes, its last pose stays on the bones and the entity is handed back as a corpse
  *   (`MeshWreck`, through the caller).
@@ -33,6 +33,7 @@ import {
   restoreScreenPose,
   rigFault,
   writePose,
+  type HeldPose,
   type RagdollDriver,
   type ScreenPose,
 } from './ragdoll-rig';
@@ -49,9 +50,11 @@ export interface RagdollDeath<H> {
   readonly at: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
   /** World (x, z) unit direction away from the killer. */
   readonly away: readonly [number, number];
-  /** The push from the killing weapon's class, m/s; absent = the default (1.0 / 0.4). */
+  /** The push from the killing weapon's class, m/s; absent = the default (`RAGDOLL_PUSH_DEFAULT`). */
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
   readonly handle: H | null;
+  /** How he was drawn (`holdPose`), read before the death touched him; absent: as he is at the handoff. */
+  readonly held?: HeldPose;
 }
 
 export interface RagdollEnv {
@@ -258,13 +261,13 @@ export class RagdollSystem<H> {
 
   private handOff(R: Rapier, p: Pending<H>): Active<H> {
     const d = p.death;
-    const screen = captureScreenPose(d.entity.root);
+    const screen = d.held?.screen ?? captureScreenPose(d.entity.root);
     const { figures, driver } = buildFigures(d.entity, d.template, d.at, {
       entityId: d.entityId,
       deathTick: d.deathTick,
       away: d.away,
       push: d.push,
-    });
+    }, d.held?.clips);
     const target = captureScreenPose(d.entity.root);
     const inc = new RagdollIncident(R, {
       t0Ms: p.tHandoffMs,

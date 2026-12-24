@@ -14,13 +14,12 @@ import * as THREE from 'three';
 import { parseGlbHeadless } from '../units/headless-gltf';
 import { liveFigureRoots } from '../units/mesh-death';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from '../units/mesh-unit';
-import { applyMeshClip } from '../units/mesh-clip';
 import { concealFigures } from '../units/squad-rig';
 import { MS_PER_TICK } from '../decal-maths';
 import type { Rapier } from './rapier';
 import { HANDOFF_MS, buildFigures, groundPatch } from './ragdoll-rig';
 import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident, type RagdollFigureSpec, type StaticBox } from './ragdoll-world';
-import type { Death } from './ragdoll-settle-lib';
+import { play, type Death } from './ragdoll-settle-lib';
 
 export interface Thrown {
   readonly figures: number;
@@ -97,8 +96,7 @@ const AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
 /** The bodies of one death of `t`, as the renderer would build them (`ragdoll-settle-lib.ts`'s own start). */
 export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death): RagdollFigureSpec[] {
   const e = instantiateMeshUnit(t, typeId);
-  applyMeshClip(e, d.clip, { cut: true });
-  e.mixer.update(0.2);
+  play(e, d.clip, 0.2);
   if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   return buildFigures(e, t, AT, {
     entityId: d.entityId, deathTick: DEATH_TICK, away: [Math.cos(d.bearing), Math.sin(d.bearing)], push: d.push,

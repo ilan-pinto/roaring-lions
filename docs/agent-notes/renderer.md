@@ -679,10 +679,22 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   ragdoll's blend, for the whole 617 ms topple with ragdolls off, and on dev with ragdolls on for ever beside the ragdoll. The
   death handoff calls `stopSquadPlayersForDeath`, which keeps each figure tree's scale across the stop.
 - **Handoff:** claimed at the death (seen, in the camera's view, not in a catch-up, under the cap, in (tick, id)
-  order); the death sequence plays as today until `deathTick x 50 + 200 ms`, when the start pose is SAMPLED from the
-  death clip (`fall`/`fallAlt`, else `idle`, or `move` when that draws the men on screen, with the topple's spin) at the sim's position and facing -- never read off
-  the frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
+  order) and taken over in the same frame (`HANDOFF_MS` 0, GH-3132). The start pose is SAMPLED from the clips he was drawn in, one a
+  man in a squad (`heldClips`, read before the death stops them), at the sim's position and facing -- never read off the
+  frame-clock screen -- and the screen blends into the ragdoll over 100 ms. Freeze at 30 quiet steps or 240 steps;
   the entity is then a `MeshWreck` (fog-revealed as usual).
+- **A killed man goes down at once (GH-3132).** Three things held him up for 0.3 to 0.4 s, measured on 23 rigs: the death threw his
+  pose away, so a kneeling man stood up 0.35 m and a pinned one 0.56 m; the physics came 0.2 s late, from a standing pose; and a
+  bullet's push had 0.4 m/s of lift. **The muscle tone (`TONE_STEPS`) was NOT it**: with none he falls slower, because it is what
+  folds him. Now: no wait, his own pose, no lift, his knees giving at 4 rad/s (`kneesGive`), and the whole man tipping away at 0.73 rad/s about the
+  point under his HEAD (`tipOver`: about his feet, a head leaning at the killer went up; with no tip at all he sat down and stayed
+  propped, 1 death in 90). A straight
+  braced leg is a post: without the knees a Grenadier was 1 cm down after 0.1 s. A loop on the spot is read at its LOWEST moment
+  (`lowestMs`: data, and never above what was drawn), a stride where it was. `ThreeRenderer.ragdoll-goes-down.test.ts` holds every
+  rig to it, frame by frame. **What still stands up first:** `low`, and any death past the cap, on any team with a `fall` clip (its
+  first frame is a standing man).
+- **A thing held that hangs from the figure's own root is a body too (`looseLeaves`, GH-3132):** the Mortar Team's bombs, which the
+  clip only places in the hands. Without one they stayed in the air where the men had stood.
 - **`stopAllAction()` RESTORES the bones (GH-2960).** three.js puts every bone back to what it held before the action played,
   so `sampleClipPose` reads the sampled pose first and puts it back after the stop. Until 22 Dec 2026 it did not: every ragdoll
   started from the standing rest pose at zero clip speed. A body already lying (`beginMeshDeath` went straight to `settling`:
@@ -693,8 +705,6 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **A squad's lost men are not figures (GH-2960).** They are drawn at scale 0 by a node above their bones or by the bones
   themselves, so `drawnFigureRoots`, not `liveFigureRoots`, is what a ragdoll claims and builds; `sampleClipPose` hides them
   again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
-- **The start spin (GH-2960).** A team with no `fall` clip starts at the drawn topple's 2.51 rad/s when shot, and at the 0.73 of a
-  man simply falling over when a munition throws him: his push is the munition's, and the faster spin added 2.4 m/s to it.
 - **Known limit: a knee can bend backwards.** `HINGE_LIMIT_RAD` is either side of the START pose, so a bent start leaves room past
   straight. The six teams with a `fall` clip rarely show it now (22 of 768 rifle deaths, 464 before).
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a

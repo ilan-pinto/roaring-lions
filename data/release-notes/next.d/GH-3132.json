@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On High and Medium graphics, a soldier who is killed now goes down at once. Before, he could stand for up to half a second, and a kneeling man got up first."
+  ]
+}
