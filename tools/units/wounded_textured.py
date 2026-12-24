@@ -1,11 +1,12 @@
-"""The wounded, textured (GH-2998): a Rifle Squad man, lying on his front, on the wounded's own rig.
+"""The wounded, textured (GH-2998): one living man of the same side, lying on his front, on the wounded's own rig.
+A Rifle Squad man for `wounded_kdf`, a Sarim Rifles man for `wounded_sarim`.
 
 Geometry and bake come from one figure of a shipped textured team; the armature names, the four clips and the
 ground seating stay `wounded.py`'s. The figure is posed here by plain linear-blend skinning from its own weights
 (so no Blender bone orientation is trusted), baked, and re-bound to 13 bones: hand folds into forearm, foot into
 shin, hip into pelvis. The weapon and the upgrade kit are left behind. 0 credits, no Meshy.
 
-usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- wounded_kdf --out <path.glb> [--tex 1024]
+usage: Blender -b --factory-startup -P tools/units/wounded_textured.py -- <wounded_kdf|wounded_sarim> --out <path.glb> [--tex 1024]
 No mathutils.noise anywhere (Blender 5.2 reseeds it per process).
 """
 import math
@@ -25,8 +26,21 @@ import wounded  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 
-#: team id -> (source team GLB under art/meshes, figure prefix in it)
-SOURCES = {"wounded_kdf": ("inf_squad", "f1")}
+#: team id -> the figure it is made from. `team`/`prefix`: a team GLB under art/meshes and a figure in it.
+#: The rest mends what that figure's rig lacks:
+#: `wrist_m`    no hand joints: the wrist is this far down the forearm; what lies past it is folded into a cuff
+#: `drape`      the role whose cloth below the chin lies on the chest, so it follows the spine and not the head
+#: `hand_line_m` the crawl's hands, this far from the midline: a short upper arm cannot fold onto a closer line
+#: `glove_from` the role whose median texel colours the two clean hands (default: the torn source hands')
+SOURCES = {
+    "wounded_kdf": {"team": "inf_squad", "prefix": "f1"},
+    "wounded_sarim": {"team": "sarim_rifles", "prefix": "sar0", "wrist_m": 0.26,
+                      "drape": "keffiyeh", "glove_from": "boot", "hand_line_m": 0.35},
+}
+#: A folded hand is no wider than this round the forearm, so the mitten covers it.
+CUFF_M = 0.028
+#: Carried gear that is not the man.
+DROPPED = ("weapon", "sling")
 
 #: Source joint -> wounded bone. `weapon` has no entry: nothing weighted to it is taken.
 FOLD = {
@@ -70,6 +84,7 @@ def _aim(pivot, now, want):
 
 
 def _load_source(team, prefix):
+    """The armature, the figure's joints by short name, and its own (role, object) meshes."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=os.path.join(REPO, "art", "meshes", f"{team}.glb"))
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
@@ -78,10 +93,52 @@ def _load_source(team, prefix):
     meshes = []
     for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
         name = ob.name.split(".")[0]
-        if name.startswith("kit_") or name == "weapon" or not ob.vertex_groups:
+        if name.startswith("kit_") or name in DROPPED or not ob.vertex_groups:
             continue
         meshes.append((name, ob))
     return arm, joints, meshes
+
+
+def _weighted_to(ob, group_name):
+    """Vertices whose heaviest group is `group_name`."""
+    index = ob.vertex_groups.find(group_name)
+    return [v for v in ob.data.vertices if v.groups and max(v.groups, key=lambda g: g.weight).group == index]
+
+
+def _regroup(ob, vertices, group_name):
+    """Move `vertices` wholly onto one bone's group (the binding stays one bone a vertex)."""
+    group = ob.vertex_groups.get(group_name) or ob.vertex_groups.new(name=group_name)
+    ids = [v.index for v in vertices]
+    for g in ob.vertex_groups:
+        if g.name != group_name:
+            g.remove(ids)
+    group.add(ids, 1.0, "REPLACE")
+
+
+def _mend(joints, meshes, prefix, spec):
+    """Give a rig what `_solve` needs and it lacks: hand joints, and the drape moved onto the chest."""
+    if "wrist_m" in spec:
+        for s in "LR":
+            el = joints[f"forearm_{s}"]
+            points = [ob.matrix_world @ v.co for _r, ob in meshes for v in _weighted_to(ob, f"{prefix}_forearm_{s}")]
+            far = sorted(points, key=lambda p: (p - el).length)[-max(1, len(points) // 10):]
+            axis = (sum(far, Vector()) / len(far) - el).normalized()
+            joints[f"hand_{s}"] = el + axis * spec["wrist_m"]
+            for _role, ob in meshes:
+                back = ob.matrix_world.inverted()
+                for v in _weighted_to(ob, f"{prefix}_forearm_{s}"):
+                    out = ob.matrix_world @ v.co - el
+                    along = out.dot(axis)
+                    if along <= spec["wrist_m"]:
+                        continue
+                    round_it = out - axis * along
+                    if round_it.length > CUFF_M:
+                        round_it *= CUFF_M / round_it.length
+                    v.co = back @ (el + axis * spec["wrist_m"] + round_it)
+    for role, ob in meshes:
+        if role == spec.get("drape"):
+            line = joints["neck"].z + 0.05
+            _regroup(ob, [v for v in ob.data.vertices if (ob.matrix_world @ v.co).z < line], f"{prefix}_spine")
 
 
 def _solve(joints):
@@ -349,8 +406,10 @@ def _bone_table(posed, crown_x):
 
 
 def build(team_id, out_path, tex, tris_target):
-    source, prefix = SOURCES[team_id]
-    arm, joints, meshes = _load_source(source, prefix)
+    spec = SOURCES[team_id]
+    prefix = spec["prefix"]
+    arm, joints, meshes = _load_source(spec["team"], prefix)
+    _mend(joints, meshes, prefix, spec)
     M, posed = _solve(joints)
     baked = []
     for role, ob in meshes:
@@ -369,7 +428,7 @@ def build(team_id, out_path, tex, tris_target):
 
     wounded._arm_geometry = arm_geometry
     wounded.CRAWL_PULL_M *= PULL_SHARE
-    wounded.WRIST_Y = 0.5 * (posed["tail_R"].y - posed["tail_L"].y)   # the crawl's hand line
+    wounded.WRIST_Y = spec.get("hand_line_m", 0.5 * (posed["tail_R"].y - posed["tail_L"].y))   # the crawl's hand line
 
     crown_x = max(v.co.x for _r, ob, _b in baked for v in ob.data.vertices)
     arm_obj = rig.build_armature(_bone_table(posed, crown_x))
@@ -377,19 +436,23 @@ def build(team_id, out_path, tex, tris_target):
     # One mesh per role, this figure's vertices only. The source fists are torn where the carbine was fused into
     # them, so they are dropped and two clean gloves take their place, as `skin_shadow`, the role the crawl is
     # measured on (`tools/src/mesh_wounded.test.ts`).
-    final, gloves = [], None
+    if "glove_from" in spec:
+        donor = next(ob for role, ob, _b in baked if role == spec["glove_from"])
+        uv = _glove_uv(donor, [1.0] * len(donor.data.vertices))
+    else:
+        donor, source_hands = next((ob, b[2]) for _r, ob, b in baked if sum(h > 0.5 for h in b[2]) > 100)
+        uv = _glove_uv(donor, source_hands)
+    material, uv_name = donor.data.materials[0], donor.data.uv_layers.active.name
+    gloves = []
+    for side in "LR":
+        along = posed[f"tail_{side}"] - posed[f"elbow_{side}"]
+        glove = _glove(posed[f"tail_{side}"] - along.normalized() * HAND_TAIL, along, uv, material, uv_name)
+        gloves.append((glove, [{f"forearm_{side}": 1.0}] * len(glove.data.vertices)))
+    final = []
     for role, ob, (keep, weights, hand) in baked:
-        if sum(h > 0.5 for h in hand) > 100:
-            uv, material, uv_name = _glove_uv(ob, hand), ob.data.materials[0], ob.data.uv_layers.active.name
-            gloves = []
-            for side in "LR":
-                wrist = posed[f"tail_{side}"] - (posed[f"tail_{side}"] - posed[f"elbow_{side}"]).normalized() * HAND_TAIL
-                glove = _glove(wrist, posed[f"tail_{side}"] - posed[f"elbow_{side}"], uv, material, uv_name)
-                gloves.append((glove, [{f"forearm_{side}": 1.0}] * len(glove.data.vertices)))
         mask = [k and h <= 0.5 for k, h in zip(keep, hand)]
         _cut(ob, mask)
         final.append((role, ob, [w for w, m in zip(weights, mask) if m]))
-    assert gloves, "no source hands found to take the glove colour from"
     bpy.ops.object.select_all(action="DESELECT")
     for glove, _w in gloves:
         glove.select_set(True)
