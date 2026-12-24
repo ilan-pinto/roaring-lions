@@ -3641,6 +3641,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
   'manpad_team.glb': [...armBones('mpd_fire'), ...armBones('mpd_spot'), 'mpd_spot_optic'].sort(),
+  'militia_cell.glb': armBones('mil0', 'mil1'),
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   // GH-2817: the surrender's worn arms, and the flat shoulder balls that go with the figure's own arms
   'recoilless_team.glb': armBones('rcl_fire', 'rcl_load'),

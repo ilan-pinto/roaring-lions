@@ -2,7 +2,7 @@
   "unit": "militia_cell",
   "variant": "lead",
   "source": "assets/meshes/militia_cell.glb",
-  "source_sha256": "4b3a40c6aa4db8de440294b4642fbb5d2b6615f46741d6894ab398330c42291f",
+  "source_sha256": "bcfa8ca13702309845ec82a53520fe971b7625a6066d10ec1fde3a33f40ba6a2",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.94
   ],
   "materials": {
-    "baked": 6,
+    "baked": 7,
     "flat": 0
   },
   "lead_figure": "mil0"
