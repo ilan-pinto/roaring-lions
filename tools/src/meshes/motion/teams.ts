@@ -36,8 +36,9 @@ export interface FigureSpec {
   readonly carry?: { readonly forearm: 'L' | 'R'; readonly pitchDeg: number };
   /** An item worn on the torso that hangs near the ground (breach_team's
    *  shield, `role` on the spine): moved onto a bone `${prefix}_${bone}` of
-   *  its own and, in `move` and `moveFire`, lifted up the torso until it is
-   *  never lower than it stands (`motion/carry.ts`). */
+   *  its own and, in `move` and `moveFire`, tilted about the hand until the
+   *  legs are behind it and lifted until it is never lower than it stands
+   *  (`motion/carry.ts`). */
   readonly lift?: { readonly role: string; readonly bone: string };
 }
 
@@ -99,8 +100,9 @@ export interface MotionTeam {
    *  were laid out inside each other. It moves him in every clip, his walker and his corpse with him
    *  (`motion/places.ts`), so no transition slides him. */
   readonly places?: Readonly<Record<string, readonly [number, number]>>;
-  /** Each corpse of a `places` figure lies on his own living spot, not on the one the rig drew it at (`motion/places.ts`). */
-  readonly corpseAtRest?: boolean;
+  /** Where a `places` figure's corpse lies in `down`/`wreck`, from his own living spot, `[forward, right]` metres, in place
+   *  of where the rig drew it (`motion/places.ts`). Not zero: a corpse twin that is also the living prone man must differ. */
+  readonly corpseShift?: Readonly<Record<string, readonly [number, number]>>;
 }
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
@@ -218,9 +220,12 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   charge_squad: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 1.9 },
   // brc_point's ballistic shield is worn on his spine and hangs to 30 mm off
   // the ground; the run drove it 148 mm in, so he lifts it to run (ground-debt).
+  // GH-3141: boots crossed on the march (29 mm) and a helmet and forearm touched pinned (11 mm). Each man gives 42 mm,
+  // in every clip; zero from 28 mm.
   breach_team: {
     figures: [{ prefix: 'brc_point', recoil: 'rifle', lift: { role: 'metal', bone: 'shield' } }, { prefix: 'brc_cover', recoil: 'rifle' }],
     hold: false, kneel: false, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.95,
+    places: { brc_point: [0.03, 0.03], brc_cover: [-0.03, -0.03] },
   },
   recoilless_team: { figures: [{ prefix: 'rcl_fire', recoil: 'launcher' }], hold: false, kneel: false, formation: false, stride: true, ground: true, speedTiles: 0.85 },
   // spike-walk (6 Oct): the spotter stands and walks, and the team kneels on
@@ -257,11 +262,12 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // planted; the bike's wheels are held out of the ground under its bob.
   // GH-3141: the two prone men's bodies crossed. Their idle, fire and pinned men are the corpse twins, which rig.py also
   // drew 0.12 m in towards each other for `down`/`wreck` (`SNIPER_CLOSE_DOWN`), so the dead lay 164 mm inside each other.
-  // Each man moves 0.13 m out, the spotter a little back, and dies where he lies. The smallest zero the sweep found was
-  // 0.22 m of extra width with the spotter 0.1 m back.
+  // Each man moves 0.13 m out, the spotter a little back; the smallest zero the sweep found was 0.22 m of extra width
+  // with the spotter 0.1 m back. The dead still shift 0.12 m, APART: with no shift a dead pair is the living pose to the
+  // millimetre (`living_not_wreck.test.ts`).
   sniper_team: {
     figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 0.45,
-    places: { snp_a: [0.05, 0.12], snp_b: [-0.05, -0.12] }, corpseAtRest: true,
+    places: { snp_a: [0.05, 0.12], snp_b: [-0.05, -0.12] }, corpseShift: { snp_a: [0, 0.12], snp_b: [0, -0.12] },
   },
   moto_rpg: { figures: [], hold: false, kneel: false, formation: false, stride: false, ground: true, speedTiles: 3.4 },
   // GH-709 unit 10 (22 Oct): the Chadaf recon robot, four legs on planted foot

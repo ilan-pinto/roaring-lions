@@ -3,8 +3,8 @@
  * together, in the bind rest and in every key of every clip, so he stands, kneels, walks and falls from the one spot and
  * no transition between clips slides him. Heights and every other bone are untouched.
  *
- * `corpseAtRest` (GH-3141) also puts a figure's corpse on his living rest spot in every clip, where the rig drew it
- * somewhere else in `down`/`wreck`: a man who lies prone and dies must not slide as he does.
+ * `corpseShift` (GH-3141) also replaces where the rig drew a figure's corpse in `down`/`wreck`: his living rest spot plus
+ * the shift. Every other clip of the twin is left on the living spot.
  *
  * Idempotent: the scene records what has been applied (`extras.rl_places`), and a run applies only the difference, so
  * `--step=places` can run on a file already through the pass, or run twice.
@@ -14,12 +14,12 @@ import type { Accessor, Document, Node } from '@gltf-transform/core';
 type Places = Readonly<Record<string, readonly [number, number]>>;
 
 /** A node's place over the ground, in its rest and in every translation key, by `to`. True if anything moved. */
-function rewriteGround(doc: Document, node: Node, to: (x: number, z: number) => readonly [number, number]): boolean {
+function rewriteGround(doc: Document, node: Node, to: (x: number, z: number) => readonly [number, number], clips?: readonly string[]): boolean {
   const root = doc.getRoot();
   let moved = false;
   const [x, y, z] = node.getTranslation();
   const [nx, nz] = to(x, z);
-  if (Math.abs(nx - x) > 1e-6 || Math.abs(nz - z) > 1e-6) {
+  if (!clips && (Math.abs(nx - x) > 1e-6 || Math.abs(nz - z) > 1e-6)) {
     node.setTranslation([nx, y, nz]);
     moved = true;
   }
@@ -27,6 +27,7 @@ function rewriteGround(doc: Document, node: Node, to: (x: number, z: number) => 
   // track takes an accessor of its own, and one no sampler reads any more is dropped.
   const orphans = new Set<Accessor>();
   for (const anim of root.listAnimations()) {
+    if (clips && !clips.includes(anim.getName())) continue;
     for (const channel of anim.listChannels()) {
       if (channel.getTargetNode() !== node || channel.getTargetPath() !== 'translation') continue;
       const sampler = channel.getSampler()!;
@@ -56,7 +57,7 @@ function rewriteGround(doc: Document, node: Node, to: (x: number, z: number) => 
   return moved;
 }
 
-export function applyPlaces(doc: Document, id: string, places: Places, corpseAtRest = false): string[] {
+export function applyPlaces(doc: Document, id: string, places: Places, corpseShift?: Places): string[] {
   const root = doc.getRoot();
   const scene = root.listScenes()[0];
   const extras = (scene.getExtras() ?? {}) as Record<string, unknown>;
@@ -73,15 +74,14 @@ export function applyPlaces(doc: Document, id: string, places: Places, corpseAtR
     lines.push(`places: ${prefix} moved ${(x - ax).toFixed(3)} forward, ${(z - az).toFixed(3)} right (${found.map((n) => n.getName()).join(', ')})`);
   }
   for (const [n, [dx, dz]] of delta) rewriteGround(doc, n, (x, z) => [x + dx, z + dz]);
-  if (corpseAtRest) {
-    for (const prefix of Object.keys(places)) {
-      const named = (name: string): Node | undefined => root.listNodes().find((n) => n.getName() === name);
-      const living = named(`${prefix}_root`)!;
-      const corpse = named(`${prefix}_death_root`);
-      if (!corpse) throw new Error(`${id}: corpseAtRest names ${prefix}, which has no ${prefix}_death_root`);
-      const [lx, , lz] = living.getTranslation();
-      if (rewriteGround(doc, corpse, () => [lx, lz])) lines.push(`places: ${prefix}'s corpse put on his own spot in every clip`);
-    }
+  for (const [prefix, [sx, sz]] of Object.entries(corpseShift ?? {})) {
+    const named = (name: string): Node | undefined => root.listNodes().find((n) => n.getName() === name);
+    const living = named(`${prefix}_root`);
+    const corpse = named(`${prefix}_death_root`);
+    if (!living || !corpse) throw new Error(`${id}: corpseShift names ${prefix}, which has no ${prefix}_root and ${prefix}_death_root`);
+    const [lx, , lz] = living.getTranslation();
+    if (rewriteGround(doc, corpse, () => [lx + sx, lz + sz], ['down', 'wreck']))
+      lines.push(`places: ${prefix}'s corpse lies ${sx} forward, ${sz} right of his own spot in down and wreck`);
   }
   if (delta.size === 0) return lines;
   scene.setExtras({ ...((scene.getExtras() ?? {}) as Record<string, unknown>), rl_places: { ...applied, ...places } });
