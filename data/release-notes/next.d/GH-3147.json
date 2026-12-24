@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A destroyed recon robot or motorcycle no longer comes to rest facing backwards."
+  ]
+}

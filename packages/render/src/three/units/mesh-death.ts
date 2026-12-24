@@ -420,6 +420,13 @@ export const TOPPLE_STAGGER_SECONDS = 0.1;
  * gone 0.4 s after landing, thinning all the while, beside soldiers whose bodies stay for the mission.
  */
 export const LYING_SECONDS = 2;
+/**
+ * GH-3147: the unit types whose wreck is a machine, not a man. A man's wreck body is turned so its head lies along his
+ * fall (`yawCorpseRoots`); a machine has no head to lay, and turned the same way it rested back to front whenever it fell
+ * straight back (no killer known, or one dead ahead). Its wreck stays at the heading the unit stood at. By type, because
+ * nothing in a file says what its wreck is a wreck of; `topple-rests.test.ts` holds both names against the shipped files.
+ */
+export const WRECK_KEEPS_HEADING: ReadonlySet<string> = new Set(['moto_rpg', 'ugv_recon_dog']);
 const TOPPLE_ANGLE = Math.PI / 2;
 const UP = new THREE.Vector3(0, 1, 0);
 const LIVE_SCALE = 0.5;
@@ -501,7 +508,7 @@ export function beginTopple(entity: MeshUnitEntity, direction: THREE.Vector3, on
     };
   });
   const forward = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, entity.root.rotation.y);
-  const corpseYaw = Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
+  const corpseYaw = WRECK_KEEPS_HEADING.has(entity.typeId) ? 0 : Math.atan2(forward.clone().cross(direction).dot(UP), forward.dot(direction));
   return {
     direction,
     figures,

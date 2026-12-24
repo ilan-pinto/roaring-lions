@@ -243,6 +243,9 @@ describe('GH-3135: the cut from the topple to the wreck (every shipped file that
     const KILLERS: readonly (KillerRef | null)[] = [{ x: 5, y: 4 }, { x: 0, y: 3 }, { x: 3, y: 9 }, null];
     const RATES: readonly (readonly number[])[] = [[1 / 20], [1 / 30], [1 / 60], [1 / 120], [1 / 144], [1 / 48, 1 / 144, 1 / 90]];
     const read = { team: 0, squad: 0 };
+    /** Literals, not the module's own set. */
+    const MACHINE_WRECKS: ReadonlySet<string> = new Set(['moto_rpg', 'ugv_recon_dog']);
+    expect(subjects.filter((s) => MACHINE_WRECKS.has(s.name))).toHaveLength(2);
     for (const s of subjects)
       for (const driver of ['team', 'squad'] as const) {
         const laid = rest(s, behind, [1 / 60], driver);
@@ -255,7 +258,8 @@ describe('GH-3135: the cut from the topple to the wreck (every shipped file that
           const turn = Math.atan2(forward.clone().cross(away).dot(UP), forward.dot(away));
           // The turn about up that takes the facing onto the fall: checked here, so the expectation below is not circular.
           expect(forward.clone().applyAxisAngle(UP, turn).distanceTo(away)).toBeLessThan(1e-9);
-          const turned = new THREE.Quaternion().setFromAxisAngle(UP, turn);
+          // GH-3147: a machine's wreck (the motorcycle, the robot) is not turned to the fall; it rests as its clip lays it.
+          const turned = new THREE.Quaternion().setFromAxisAngle(UP, MACHINE_WRECKS.has(s.name) ? 0 : turn);
           for (const dts of RATES) {
             const got = rest(s, killer, dts, driver);
             if (got === null) throw new Error(`${s.name}: no ${driver} run`);
