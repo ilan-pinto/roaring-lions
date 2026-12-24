@@ -5,7 +5,6 @@
  * rows are built from the same read, so `wallet.free = SUM(free_delta)` by construction.
  */
 import {
-  RECEIPT_CAP,
   ROAR_VERSION,
   migrateRoar,
   type EarnRecord,
@@ -14,6 +13,7 @@ import {
   type WalletView,
 } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
+import { RECEIPT_JOURNAL_ROWS } from './config';
 
 /** The kinds `coin_journal`'s CHECK allows. */
 export type JournalKind = 'earn' | 'backfill' | 'claim' | 'coupon' | 'unit' | 'tier' | 'reset' | 'admin';
@@ -139,18 +139,19 @@ export function walletGuard(db: D1Like, read: WalletRow): D1Stmt {
   return db.prepare('UPDATE wallet SET free = CASE WHEN revision = ?2 THEN free ELSE -1 END WHERE member_id = ?1').bind(read.memberId, read.revision);
 }
 
-/** The member's last `RECEIPT_CAP` receipts, oldest first (§0.4). */
+/** The receipts among the member's newest `RECEIPT_JOURNAL_ROWS` journal rows, oldest first (§0.4). The query
+ *  takes the rows by the `(member_id, id)` index and asks nothing else of them, so the read is bounded whatever the
+ *  journal holds. It is a list to SHOW: code that must find one certain receipt looks it up itself (`packages/data/src/branches-open.ts`). */
 export async function receiptsOf(db: D1Like, memberId: string): Promise<RoarReceipt[]> {
   const rows = await db
     .prepare(
-      `SELECT json_extract(detail, '$.receipt') AS r FROM coin_journal
-       WHERE member_id = ?1 AND json_extract(detail, '$.receipt') IS NOT NULL ORDER BY id DESC LIMIT ?2`,
+      `SELECT json_extract(detail, '$.receipt') AS r FROM coin_journal WHERE member_id = ?1 ORDER BY id DESC LIMIT ?2`,
     )
-    .bind(memberId, RECEIPT_CAP)
-    .all<{ r: string }>();
+    .bind(memberId, RECEIPT_JOURNAL_ROWS)
+    .all<{ r: string | null }>();
   const out: RoarReceipt[] = [];
   for (const row of rows.results) {
-    const v = parseJson(row.r);
+    const v = row.r === null ? null : parseJson(row.r); // a row with no receipt counts toward the rows read, and is not one
     if (v !== null) out.push(v as RoarReceipt);
   }
   return out.reverse();

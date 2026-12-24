@@ -319,7 +319,7 @@ export function showSaves(stage: HTMLElement, deps: SavesDeps): Disposer {
             (outcome) => {
               // "Full" is said only when the refresh ran and nothing could be queued; a refresh that did not complete says so.
               // The item leaves the list when its upload is acked (the sync loop's change).
-              if (!outcome.ok) say(t('saves.held.unreached'));
+              if (!outcome.ok) say(t(outcome.limited === true ? 'account.limit.day' : 'saves.held.unreached'));
               else if (outcome.queued.includes(item.id)) {
                 queuedHeld.set(item.id, item.reason);
                 say(t('saves.held.queued'));

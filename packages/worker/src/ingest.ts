@@ -1,6 +1,6 @@
 import { isTelemetryEvent, type TelemetryEvent } from '@lions/data/telemetry';
 import type { D1Like, D1Stmt, Env } from './d1';
-import { bump, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
+import { anySpent, bumpAll, ipBudgetAddress, ipKey, ipSecret, type DayBudget } from './rate-day';
 import { readCapped } from './read-capped';
 import { errorSummary } from './match/error-summary';
 
@@ -12,10 +12,8 @@ const NO_CONTENT = (): Response => new Response(null, { status: 204 });
  * #559 M-3: requests a day that may write. The game flushes at most every
  * 30 s while something is queued and beats once a minute, so a player sends
  * ~1-2 a minute: 600 is five to ten hours of play from one browser or one
- * address. The global ceiling bounds what any number of addresses can make
- * this endpoint write: each counted request writes ~5 rows (three counters,
- * its batch, the player summary; an account snapshot adds one), so 5,000 is
- * at most ~30,000 of D1 Free's 100,000 a day.
+ * address. The global ceiling is for all addresses together. A refused
+ * request writes nothing (GH-3004, `public-rows-budget.test.ts`).
  */
 export const INGEST_DAY = { ip: 600, player: 600, global: 5000 } as const;
 /** #559 M-3: how long raw events are kept (the feedback tables' own 180 days). */
@@ -80,14 +78,19 @@ export async function handleIngest(req: Request, env: Env, now: number): Promise
 }
 
 /** The day's budgets, per address (keyed hash), per player and for all
- *  (#559 M-3); the address first, so one address spending its own does not
+ *  (#559 M-3). All three counts are read first, in one statement, so a request
+ *  any of them refuses writes nothing. The bumps that follow hold the caps when
+ *  requests race; the address first, so one address spending its own does not
  *  spend anyone else's. False when any is spent. */
 async function withinBudget(env: Env, req: Request, player: string, now: number): Promise<boolean> {
   const ip = req.headers.get('cf-connecting-ip');
   const secret = ipSecret(env);
-  if (ip && secret && !(await bump(env.DB, 'ingest-ip', await ipKey(secret, ip, now), now, INGEST_DAY.ip))) return false;
-  if (!(await bump(env.DB, 'ingest-player', player, now, INGEST_DAY.player))) return false;
-  return bump(env.DB, 'ingest-all', '', now, INGEST_DAY.global);
+  const budgets: DayBudget[] = [
+    { scope: 'ingest-player', key: player, cap: INGEST_DAY.player },
+    { scope: 'ingest-all', key: '', cap: INGEST_DAY.global },
+  ];
+  if (ip && secret) budgets.unshift({ scope: 'ingest-ip', key: await ipKey(secret, ip, now), cap: INGEST_DAY.ip });
+  return !(await anySpent(env.DB, budgets, now)) && bumpAll(env.DB, budgets, now);
 }
 
 /**

@@ -77,14 +77,14 @@ describe('POST /api/events: exact D1 pins (GH-2272)', () => {
   const post = (h: ReturnType<typeof setup>, events: unknown[] = FULL, headers: Record<string, string> = {}) =>
     h.fetch('/api/events', { method: 'POST', body: JSON.stringify({ events }), headers: { origin: ORIGIN, 'cf-connecting-ip': IP, ...headers } });
 
-  it('a full-size batch with an account event: 5 calls, 6 statements (three day buckets, the batch row and summary, the account summary)', async () => {
+  it('a full-size batch with an account event: 6 calls, 7 statements (one read of the three counts, three day buckets, the batch row and summary, the account summary)', async () => {
     const h = setup();
     expect(FULL).toHaveLength(50);
     const res = await post(h);
     expect(res.status).toBe(204);
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
     expect(h.count('SELECT COUNT(*) AS n FROM accounts')).toBe(1);
-    pin(h.meter, 5, 6);
+    pin(h.meter, 6, 7);
   });
 
   it('a bad origin costs nothing', async () => {
@@ -99,12 +99,12 @@ describe('POST /api/events: exact D1 pins (GH-2272)', () => {
     return s.slice(0, -1) + ' '.repeat(bytes - s.length) + '}';
   };
 
-  it('a batch at the body cap is taken: 4 calls, 5 statements (no account event)', async () => {
+  it('a batch at the body cap is taken: 5 calls, 6 statements (no account event)', async () => {
     const h = setup();
     expect(new TextEncoder().encode(padded(INGEST.bodyMax)).byteLength).toBe(INGEST.bodyMax);
     await h.fetch('/api/events', { method: 'POST', body: padded(INGEST.bodyMax), headers: { origin: ORIGIN, 'cf-connecting-ip': IP } });
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
-    pin(h.meter, 4, 5);
+    pin(h.meter, 5, 6);
   });
 
   it('an oversize body costs nothing, declared or not', async () => {
@@ -135,6 +135,7 @@ describe('POST /api/events: exact D1 pins (GH-2272)', () => {
     pin(h.meter, 0, 0);
   });
 
+  // The three counts are read in one statement ahead of every bump, so a request refused by any of them makes that one read.
   it('a full address bucket: 1 call', async () => {
     const h = setup();
     await post(h, [hb(0)]);
@@ -145,19 +146,21 @@ describe('POST /api/events: exact D1 pins (GH-2272)', () => {
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
   });
 
-  it('a full player bucket: 2 calls', async () => {
+  it('a full player bucket: 1 call', async () => {
     const h = setup();
     seedRateDay(h.db, 'ingest-player', P, INGEST.player);
     await post(h);
-    pin(h.meter, 2, 2);
+    pin(h.meter, 1, 1);
+    expect(h.count('SELECT COUNT(*) AS n FROM rate_day')).toBe(1);
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(0);
   });
 
-  it('a full global bucket: 3 calls', async () => {
+  it('a full global bucket: 1 call', async () => {
     const h = setup();
     seedRateDay(h.db, 'ingest-all', '', INGEST.global);
     await post(h);
-    pin(h.meter, 3, 3);
+    pin(h.meter, 1, 1);
+    expect(h.count('SELECT COUNT(*) AS n FROM rate_day')).toBe(1);
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(0);
   });
 });
@@ -195,13 +198,13 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
     for (let i = 0; i < k; i++) ins.run(NOW - 1000, NOW - 1000, cols.player ?? null, cols.session ?? null, cols.category ?? 'idea', NOW - 1000);
   };
 
-  it('a note with every optional field, a picture and a replay: 8 calls, 9 statements', async () => {
+  it('a note with every optional field, a picture and a replay: 9 calls, 10 statements (one read of the counters, two of the sender\'s own notes, two counters counted)', async () => {
     const h = setup();
     const res = await post(h);
     expect(res.status).toBe(201);
     expect(h.count('SELECT COUNT(*) AS n FROM feedback_picture')).toBe(1);
     expect(h.count('SELECT COUNT(*) AS n FROM feedback_replay')).toBe(1);
-    pin(h.meter, 8, 9);
+    pin(h.meter, 9, 10);
   });
 
   it('closed: 1 call (the flag)', async () => {
@@ -291,15 +294,16 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
     }
   });
 
-  it('a full anonymous bucket: 2 calls (the flag, the anonymous bucket)', async () => {
+  // Every counter is read in one statement ahead of the session's and player's own notes, so a full one is the flag and that read.
+  it('a full anonymous bucket: 2 calls (the flag, the counters)', async () => {
     const h = setup();
-    note(h, FEEDBACK.anonymous);
+    seedRateDay(h.db, 'feedback-anon', '', FEEDBACK.anonymous);
     // JSON drops an undefined field: the note names neither a player nor a session.
     expect((await post(h, { meta: { ...META, player: undefined, session: undefined } })).status).toBe(429);
     pin(h.meter, 2, 2);
   });
 
-  it('attachments past the storage budget: the note lands without them, 7 calls', async () => {
+  it('attachments past the storage budget: the note lands without them, 8 calls', async () => {
     const h = setup();
     h.db.raw.prepare(
       `INSERT INTO feedback (received_at, t, build, source, category, text, context, shot_bytes, updated_at)
@@ -307,46 +311,46 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
     ).run(NOW - 1000, NOW - 1000, FEEDBACK.attachmentsPerDay, NOW - 1000);
     expect((await post(h)).status).toBe(201);
     expect(h.count('SELECT COUNT(*) AS n FROM feedback_picture')).toBe(0);
-    pin(h.meter, 7, 7);
+    pin(h.meter, 8, 8);
   });
 
-  it('the attachments batch failing: the note is deleted again, 9 calls, 10 statements, 503', async () => {
+  it('the attachments batch failing: the note is deleted again, 10 calls, 11 statements, 503', async () => {
     const h = setup({}, (count) => {
       if (count === 2) throw new Error('D1 down');
     });
     expect((await post(h)).status).toBe(503);
     expect(h.count('SELECT COUNT(*) AS n FROM feedback')).toBe(0);
-    pin(h.meter, 9, 10);
+    pin(h.meter, 10, 11);
   });
 
-  it('a full session bucket: 2 calls', async () => {
+  it('a full session bucket: 3 calls', async () => {
     const h = setup();
     note(h, FEEDBACK.session, { session: S });
-    expect((await post(h)).status).toBe(429);
-    pin(h.meter, 2, 2);
-  });
-
-  it('a full player bucket: 3 calls', async () => {
-    const h = setup();
-    note(h, FEEDBACK.player, { player: P });
     expect((await post(h)).status).toBe(429);
     pin(h.meter, 3, 3);
   });
 
-  it('a full global bucket: 4 calls', async () => {
+  it('a full player bucket: 4 calls', async () => {
     const h = setup();
-    note(h, FEEDBACK.global);
+    note(h, FEEDBACK.player, { player: P });
     expect((await post(h)).status).toBe(429);
     pin(h.meter, 4, 4);
   });
 
-  it('a full address day: 5 calls', async () => {
+  it('a full global bucket: 2 calls', async () => {
+    const h = setup();
+    seedRateDay(h.db, 'feedback-all', '', FEEDBACK.global);
+    expect((await post(h)).status).toBe(429);
+    pin(h.meter, 2, 2);
+  });
+
+  it('a full address day: 2 calls', async () => {
     const h = setup();
     expect((await post(h, { attach: false })).status).toBe(201);
     h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'feedback-ip'").run(FEEDBACK.ip);
     h.reset();
     expect((await post(h)).status).toBe(429);
-    pin(h.meter, 5, 5);
+    pin(h.meter, 2, 2);
   });
 
   describe('the privacy request (category privacy)', () => {
@@ -355,19 +359,15 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
       text: 'Request: deletion\nAccount: Dana #1234\n\nPlease delete my account.', build: '0.0.0', context: {}, contact: 'dana on Discord',
     };
     const asked = (h: ReturnType<typeof setup>, k: number) => {
-      const ins = h.db.raw.prepare(
-        `INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at)
-         VALUES (?, ?, '0.0.0', 'privacy', 'privacy', 'Request: access', '{}', ?)`
-      );
-      for (let i = 0; i < k; i++) ins.run(NOW - 1000, NOW - 1000, NOW - 1000);
+      seedRateDay(h.db, 'feedback-privacy', '', k);
     };
 
-    it(`the last one the day bucket takes (${PRIVACY_PER_DAY - 1} already in): 4 calls`, async () => {
+    it(`the last one the day bucket takes (${PRIVACY_PER_DAY - 1} already in): 5 calls`, async () => {
       const h = setup();
       asked(h, PRIVACY_PER_DAY - 1);
       expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(201);
-      pin(h.meter, 4, 4);
-      expect(h.count("SELECT COUNT(*) AS n FROM feedback WHERE category = 'privacy'")).toBe(PRIVACY_PER_DAY);
+      pin(h.meter, 5, 5);
+      expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy'")).toBe(PRIVACY_PER_DAY);
     });
 
     it('the first one past it: 2 calls', async () => {
@@ -377,13 +377,13 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
       pin(h.meter, 2, 2);
     });
 
-    it('a full address day: 3 calls', async () => {
+    it('a full address day: 2 calls', async () => {
       const h = setup();
       expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(201);
       h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'feedback-ip'").run(FEEDBACK.ip);
       h.reset();
       expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(429);
-      pin(h.meter, 3, 3);
+      pin(h.meter, 2, 2);
     });
 
     it('a bad origin: 1 call (the flag)', async () => {
