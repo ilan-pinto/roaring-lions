@@ -77,6 +77,29 @@ const MAX_RADIUS_M = 0.15;
 const LIMB_LEAF_M = 0.35;
 /** A limb leaf's capsule is no fatter than this: a breach shield is a plate, and one as fat as it is wide outweighed half the man. */
 const MAX_LIMB_RADIUS_M = 0.08;
+/**
+ * A pelvis that starts this far inside the man's own ground is raised onto it, or the solver throws him out: the rebuilt
+ * Anti-Tank Team's kneeling gunner sits on a capsule 3.4 cm under, and his head rose 4 cm as he was killed. Only the pelvis: it
+ * stands over the man's own spot, where `at.y` is the ground, and on a slope a foot is not. Read on 24 Dec over every team
+ * standing, walking, kneeling and pinned: no other capsule starts more than 2 cm under, so every other fall is as it was.
+ */
+const PELVIS_UNDER_M = 0.02;
+
+/** How far the lowest point of any of `body`'s capsules is, metres. */
+const lowestOfBody = (body: Pick<RagdollBodySpec, 'capsule' | 'extra'>): number =>
+  Math.min(...[body.capsule, ...(body.extra ?? [])].map((c) => {
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(...c.rot)).y;
+    return c.centre[1] - Math.abs(up) * c.halfHeight - c.radius;
+  }));
+
+/** `body` with its capsules raised onto `groundM`, if any starts more than `allowM` inside it. */
+function ontoGround<B extends Pick<RagdollBodySpec, 'capsule' | 'extra'>>(body: B, groundM: number, allowM = PELVIS_UNDER_M): B {
+  const under = groundM - lowestOfBody(body);
+  if (!(under > allowM)) return body;
+  const up = (c: RagdollBodySpec['capsule']): RagdollBodySpec['capsule'] => ({ ...c, centre: [c.centre[0], c.centre[1] + under, c.centre[2]] });
+  return { ...body, capsule: up(body.capsule), ...(body.extra && { extra: body.extra.map(up) }) };
+}
+
 /** A knee: straight, and as far as it folds (a real one, 138 degrees; GH-3154). */
 const KNEE_FOLDS_RAD = (138 * Math.PI) / 180;
 /** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.5 m, down a 25% slope. A body past the edge falls for ever. */
@@ -129,13 +152,20 @@ export interface RagdollLink {
   readonly endsChain: boolean;
 }
 
+/**
+ * A thing a man carries that has bones of its own, so the rule below would read it as one of his limbs: the Anti-Tank gunner's
+ * Spike launcher and its three legs. Jointed to his spine with a limb's stops, and standing on those legs, it held him up as he
+ * was killed. It falls as a rifle does, on a rope.
+ */
+const CARRIED_WITH_BONES = /_spike$/;
+
 /** The bodies of the figure under `figureRoot`, parents before children (`traverse` order). */
 export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
   const links: THREE.Bone[] = [];
   figureRoot.traverse((o) => {
     const b = o as THREE.Bone;
     if (b === figureRoot || !b.isBone) return;
-    if (boneChildren(b).length > 0) links.push(b);
+    if (boneChildren(b).length > 0 && !CARRIED_WITH_BONES.test(b.name)) links.push(b);
   });
   const index = new Map(links.map((b, i) => [b, i]));
   const parentOf = (b: THREE.Bone): number => {
@@ -226,7 +256,7 @@ const drawn = (bone: THREE.Bone): boolean => Math.abs(bone.matrixWorld.determina
 function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
   const out: { bone: THREE.Bone; capsule: LocalCapsule }[] = [];
   for (const bone of boneChildren(link.bone)) {
-    if (boneChildren(bone).length > 0 || !drawn(bone)) continue;
+    if ((boneChildren(bone).length > 0 && !CARRIED_WITH_BONES.test(bone.name)) || !drawn(bone)) continue;
     const capsule = rodCapsule(bone, sources);
     if (capsule !== null) out.push({ bone, capsule });
   }
@@ -739,12 +769,13 @@ export function buildFigures(
     // The way his right hand is: a rig's root bone may face either way, a squad's man is turned in the group above it, and a knee
     // bends one way only.
     const right = new THREE.Vector3(0, 0, 1).applyQuaternion((froot.parent ?? entity.root).getWorldQuaternion(new THREE.Quaternion()));
-    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
+    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number; limbs?: ReturnType<typeof limbLeaves> }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
       const leaves = limbLeaves(link, sources);
       const limbs = link.endsChain ? leaves : [];
-      if (!link.endsChain) for (const l of leaves) carried.push({ ...l, parent: index });
+      // A carried thing with bones of its own (the Spike's legs) takes their shapes with it.
+      if (!link.endsChain) for (const l of leaves) carried.push({ ...l, parent: index, limbs: limbLeaves({ ...link, bone: l.bone }, sources) });
       const cap = localCapsule(link, sources, limbs.map((l) => l.bone));
       const atM = w1.p.clone().multiplyScalar(M);
       const rot = w1.q.clone().multiply(cap.rot);
@@ -775,8 +806,13 @@ export function buildFigures(
       bones.push(c.bone);
       rot0.push(w1.q.clone());
       scale0.push(w1.s.clone());
-      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...start });
+      // Its legs' capsules end in a round cap below the drawn foot: each starts on the ground, not in it, or the solver flings the
+      // launcher up and the rope takes the man with it (his head rose 10 cm, killed firing).
+      const extra = (c.limbs ?? []).map((l) => ontoGround({ capsule: inWorld(l.capsule, l.bone, worldOf(l.bone)) }, at.y * M, 0).capsule);
+      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), ...(extra.length > 0 && { extra }), hinge: null, slung: true, ...start });
     }
+    // Body 0 is the pelvis: the root link, which every other hangs from.
+    bodies[0] = ontoGround(bodies[0], at.y * M);
     // A man a blast lifts has no weight on his legs, and nothing to fold them.
     if (push.y <= 0) kneesGive(links, bodies, lateral.dot(right) < 0 ? lateral.negate() : lateral);
     const neck = all[necks(template).get(froot.name) ?? 0];

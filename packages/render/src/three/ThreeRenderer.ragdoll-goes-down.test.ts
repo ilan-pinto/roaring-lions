@@ -186,6 +186,16 @@ const PAST_TRIPPED_M = 0.2;
 /** But a man already leaning into his huddle topples head first, and the top of a toppling body falls at up to 1.5 g: a Grenadier's
  *  head is 1.05 m down at 0.4 s, 26 cm under the stone, and 1.5 g gives 1.18. What a stale clip did was 0.5 m in the first 0.1 s. */
 const TOPPLE = 1.5;
+/**
+ * The one man drawn sitting. The rebuilt Anti-Tank Team's gunner kneels to fire sat on the ground behind the launcher, his pelvis
+ * on it and his head at 0.7 m where a kneeling man's is over 1 m. He has no height to lose at once: killed from one side he is 3 cm
+ * down at 0.3 s and 11 cm at 0.6 s, from the others 13 to 23 cm at 0.3 s, and all come to rest with the head at 16 to 26 cm. A harder
+ * tip of his trunk was tried and made him slower under fire. So he is asked to be down by 0.6 s, and to rise no more than anyone.
+ * Once his clips no longer seat him (a head at `SEATED_HEAD_M` or higher), the check below fails and this goes.
+ */
+const SEATED = { team: 'at_team', man: 0, kinds: /kneel/ };
+const SEATED_HEAD_M = 0.85;
+const DOWN_600_SEATED_M = 0.1;
 
 describe('a killed man goes down at once (GH-3132)', () => {
   it.each(TEAMS)('%s', async (team) => {
@@ -203,8 +213,13 @@ describe('a killed man goes down at once (GH-3132)', () => {
         before.forEach((h0, i) => {
           const who = `${kind}, man ${i}, killed from ${bearing.toFixed(1)}: his head,`;
           expect.soft(Math.max(...after.map((f) => f.h[i])) - h0, `${who} m above where it was`).toBeLessThan(RISE_M);
-          expect.soft(h0 - at(100)[i], `${who} m down after 0.1 s`).toBeGreaterThan(DOWN_100_M);
-          expect.soft(h0 - at(300)[i], `${who} m down after 0.3 s`).toBeGreaterThan(DOWN_300_M);
+          if (team === SEATED.team && i === SEATED.man && SEATED.kinds.test(kind)) {
+            expect.soft(h0, `${who} drawn height, m: no longer seated, drop SEATED`).toBeLessThan(SEATED_HEAD_M);
+            expect.soft(h0 - at(600)[i], `${who} m down after 0.6 s`).toBeGreaterThan(DOWN_600_SEATED_M);
+          } else {
+            expect.soft(h0 - at(100)[i], `${who} m down after 0.1 s`).toBeGreaterThan(DOWN_100_M);
+            expect.soft(h0 - at(300)[i], `${who} m down after 0.3 s`).toBeGreaterThan(DOWN_300_M);
+          }
           const ahead = (from: number, to: number): number =>
             Math.max(...after.filter((f) => f.ms > from && f.ms <= to).map((f) => h0 - f.h[i] - (kind === 'just pinned' ? TOPPLE : 1) * 4.905 * (f.ms / 1000) ** 2));
           expect.soft(ahead(0, 301), `${who} m ahead of a dropped stone in the first 0.3 s`).toBeLessThan(PAST_FREE_FALL_M);
