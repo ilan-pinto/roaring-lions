@@ -524,7 +524,7 @@ describe('GH-3111: a part with no texture keeps its own, lower brightness', () =
     [0.856, 0.947, 0.897].forEach((v, i) => expect(Math.abs((drawn(rimmed[0] as THREE.Material, GUNMETAL)[i] as number) - v)).toBeLessThan(0.02));
   });
 
-  it('a merged team decides it a vertex at a time, on the number that already says whether the part samples the bake', () => {
+  it('a merge that holds both decides it a vertex at a time, on the number that already says whether the part samples the bake', () => {
     const src = `#include <common>\nvarying vec4 vRlLook;\nvoid main() {\n#include <emissivemap_fragment>\n}`;
     const patched = patchRainRim(src);
     expect(patched).toContain('float rlLift = mix( uRainPlainExposure, uRainExposure, vRlLook.w );');

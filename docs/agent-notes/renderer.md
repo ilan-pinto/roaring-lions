@@ -479,8 +479,10 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   shared uniforms and go to 1 with the others when the `unit-surface` layer is off. **Dusk keeps the per-channel lines to the byte**; both flavours share a program key,
   safe because one renderer only builds one.
   **A part with no texture takes 6, not 8** (`RAIN_KDF_PLAIN_EXPOSURE`): the flat gunmetal of some rifles, pouches and radios came out
-  near-white at 8 (`#EEF9F3`) and is `#C3CEC9` at 6 (`#BECFC7` before the khaki). By `USE_MAP`; a merged team decides a vertex at a time on
-  `vRlLook.w`, a node graph when it is built. Not by role: a textured rifle stays dark under the khaki (Oklab L 0.34 to 0.75), and
+  near-white at 8 (`#EEF9F3`) and is `#C3CEC9` at 6 (`#BECFC7` before the khaki). By `USE_MAP`; a node graph decides when it is
+  built. A merged team's textured and flat parts are two meshes in every shipped file (the textures are double-sided, the flat parts not),
+  so `USE_MAP` settles it there too; `vRlLook.w` is for a merge that ever holds both. Flat skin and wood do shift under the khaki
+  (`#A87262`, `#96703C`: pinker, and yellow to orange). Not by role: a textured rifle stays dark under the khaki (Oklab L 0.34 to 0.75), and
   textured pouches on the old curve would be the old mustard beside khaki cloth. Measured on the legacy renderer (`ein_qasab`, textured teams, zoom 2.5): colour strength
   on grass 1.01 of the dry green map's (was 1.22; 10 teams), figure pixels at dE >= 15.6 on road / water / grass 65 / 69 / 59% (were 61 / 65 / 53).
   The node renderer was not photographed: `rain-rim.node.test.ts` runs BOTH program texts as numbers (`glsl-eval.test-support.ts`) and holds

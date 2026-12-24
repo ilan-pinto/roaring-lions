@@ -58,7 +58,7 @@
  * contrast now run on the texel's LUMINANCE, and the colour follows it there in Oklab, its a and b times `RAIN_KDF_CHROMA`. A colour
  * that would pass 1 has all three channels divided by the largest, so its ratios hold; a texel the curve would darken is scaled
  * whole. `lightnessOps` is the body, `RAIN_LIGHTNESS_GLSL` its text. A part with no texture is one flat colour the lift would turn
- * near-white, so it takes `RAIN_KDF_PLAIN_EXPOSURE` instead: by `USE_MAP`, or a vertex at a time on a merged team (`vRlLook.w`, the
+ * near-white, so it takes `RAIN_KDF_PLAIN_EXPOSURE` instead: by `USE_MAP`, or a vertex at a time on a merge that holds both (`vRlLook.w`, the
  * number that already says whether the part samples the bake), or when the node graph is built. Dusk keeps the per-channel lines, to the byte.
  *
  * ## Two flavours (GH-1403)
