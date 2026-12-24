@@ -19,7 +19,8 @@
  *   over 0.5 m on 78 of 128 Rifle Squad deaths, 22 Dec). A dead man holds nothing: each is a body of its own, tied to the body
  *   that carried it by a rope as long as it was held from it (its sling), and falls (design L7: it stays with him, not in hand).
  * - **Joints** are at each body's bone origin. A body that ends a two-link chain (its parent body has no other link
- *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball. A knee's stops are the leg's own (`kneeRoom`).
+ *   child: forearm, shin) is a HINGE, a knee about the figure's lateral axis, an elbow about its own (`elbowAxis`), with the limb's own stops (`foldRoom`);
+ *   every other is a ball.
  *
  * The starting pose is DATA, not the screen (design section 2, rule 3): the clips he was drawn in at the kill (`heldClips`) sampled
  * on a reset skeleton at the sim's own position and facing. One exception (`startPose`), a man the screen did not have in his clip:
@@ -102,6 +103,10 @@ function ontoGround<B extends Pick<RagdollBodySpec, 'capsule' | 'extra'>>(body: 
 
 /** A knee: straight, and as far as it folds (a real one, 138 degrees; GH-3154). */
 const KNEE_FOLDS_RAD = (138 * Math.PI) / 180;
+/** An elbow: straight, and as far as it folds (a real one, about 145 degrees; GH-3171). */
+const ELBOW_FOLDS_RAD = (145 * Math.PI) / 180;
+/** An arm bent less than this shows no plane it bends in. */
+const ELBOW_STRAIGHT_RAD = (15 * Math.PI) / 180;
 /** How far each way (tiles) the ground and the walls under an incident reach: the farthest slide measured is 15.5 m, down a 25% slope. A body past the edge falls for ever. */
 export const PATCH_HALF_TILES = 6;
 
@@ -663,20 +668,37 @@ function massCentre(b: RagdollBodySpec): THREE.Vector3 {
 /** A hinge two bodies from the pelvis: an arm's is three (or more) from it, by the chest. */
 const isKnee = (links: readonly RagdollLink[], link: RagdollLink): boolean => link.hinge && links[link.parent].parent === 0;
 
+/** Shoulder to elbow and elbow to hand, or hip to knee and knee to foot. */
+function limbParts(upper: THREE.Bone, lower: Pick<RagdollLink, 'bone' | 'shapeBones'>): [THREE.Vector3, THREE.Vector3] {
+  const [root, joint, end] = [upper, lower.bone, lower.shapeBones[1]].map((b) => worldOf(b).p);
+  return [joint.clone().sub(root), end.sub(joint)];
+}
+
 /**
- * GH-3154: how far a knee may turn about `axis` from the pose he died in, radians: from straight to `KNEE_FOLDS_RAD`, measured from the leg
- * itself. The same either way from that pose let a straight leg bend 80 degrees forwards.
+ * GH-3154, GH-3171: how far a knee or an elbow may turn about `axis` from the pose he died in, radians: from straight to `most`, measured
+ * from the limb itself. It folds about `folds`, which lies along `axis` one way or the other. The same either way from that pose let a straight leg
+ * bend 80 degrees forwards.
  */
-export function kneeRoom(thigh: THREE.Bone, shin: Pick<RagdollLink, 'bone' | 'shapeBones'>, axis: THREE.Vector3, right: THREE.Vector3): readonly [number, number] {
-  const foot = shin.shapeBones[1];
-  const [hip, knee, ankle] = [thigh, shin.bone, foot].map((b) => worldOf(b).p);
-  const upper = knee.clone().sub(hip).projectOnPlane(axis);
-  const lower = ankle.sub(knee).projectOnPlane(axis);
-  // From the thigh's line to the shin's, about the axis; a knee folds by turning the shin back, which is against his right hand.
-  const now = Math.atan2(upper.clone().cross(lower).dot(axis), upper.dot(lower));
-  const [least, most] = axis.dot(right) > 0 ? [-KNEE_FOLDS_RAD - now, -now] : [-now, KNEE_FOLDS_RAD - now];
+export function foldRoom(upper: THREE.Bone, lower: Pick<RagdollLink, 'bone' | 'shapeBones'>, axis: THREE.Vector3, folds: THREE.Vector3, most: number): readonly [number, number] {
+  const [a, b] = limbParts(upper, lower).map((v) => v.projectOnPlane(axis));
+  // From the upper part's line to the lower's, about the axis.
+  const now = Math.atan2(a.clone().cross(b).dot(axis), a.dot(b));
+  const [least, greatest] = axis.dot(folds) > 0 ? [-now, most - now] : [-most - now, -now];
   // Whatever he was drawn at he may keep.
-  return [Math.min(0, least), Math.max(0, most)];
+  return [Math.min(0, least), Math.max(0, greatest)];
+}
+
+/**
+ * GH-3171: the axis an elbow folds about: square to the plane his arm is bent in, for a man is drawn with it bent the right way (but one: a mortarman's, for half
+ * a second of `fire`).
+ * Across the MAN it was up to 76 degrees off, his arms being held in to his weapon. A straight arm shows no plane: his right hand's side, square
+ * to the upper arm; null if that is where the arm points.
+ */
+export function elbowAxis(upper: THREE.Bone, fore: Pick<RagdollLink, 'bone' | 'shapeBones'>, right: THREE.Vector3): THREE.Vector3 | null {
+  const [a, b] = limbParts(upper, fore).map((v) => v.normalize());
+  const n = a.clone().cross(b);
+  if (n.length() < Math.sin(ELBOW_STRAIGHT_RAD)) n.copy(right).projectOnPlane(a);
+  return n.lengthSq() > 1e-6 ? n.normalize() : null;
 }
 
 /**
@@ -791,10 +813,19 @@ export function buildFigures(
       const atM = w1.p.clone().multiplyScalar(M);
       const rot = w1.q.clone().multiply(cap.rot);
       let hinge: V3 | null = null;
-      if (link.hinge) {
+      let bend: readonly [number, number] | null = null;
+      if (link.hinge && !isKnee(links, link)) {
+        const upper = links[link.parent].bone;
+        const axis = elbowAxis(upper, link, right);
+        if (axis !== null) [hinge, bend] = [v3(axis), foldRoom(upper, link, axis, axis, ELBOW_FOLDS_RAD)];
+      } else if (link.hinge) {
         const axisDir = new THREE.Vector3(0, 1, 0).applyQuaternion(rot);
         const lat = lateral.clone().sub(axisDir.clone().multiplyScalar(lateral.dot(axisDir)));
-        if (lat.lengthSq() > 1e-6) hinge = v3(lat.normalize());
+        if (lat.lengthSq() > 1e-6) {
+          hinge = v3(lat.normalize());
+          // A knee folds by turning the shin back, which is against his right hand.
+          bend = foldRoom(links[link.parent].bone, link, lat, right.clone().negate(), KNEE_FOLDS_RAD);
+        }
       }
       bones.push(link.bone);
       rot0.push(w1.q.clone());
@@ -805,7 +836,7 @@ export function buildFigures(
         capsule: inWorld(cap, link.bone, w1),
         ...(limbs.length > 0 && { extra: limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }),
         hinge,
-        ...(hinge !== null && isKnee(links, link) && { bend: kneeRoom(links[link.parent].bone, link, new THREE.Vector3(...hinge), right) }),
+        ...(bend !== null && { bend }),
         ...start,
       };
     });

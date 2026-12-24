@@ -189,10 +189,10 @@ describe('GH-3108: the fault as it stands (delete when the rig reads metres)', (
         // 0.15 (the fattest a capsule may be) of a centimetre.
         expect(got.fatMm).toBeLessThan(1.51);
       }
-      // A body more than a metre off the joint that holds it. Read 24 Dec over these 16 deaths a file: every adult's but one (0.65 m), up to 34 m;
-      // the child's 7, for her joints no longer lock (GH-3150), and it was the locking that threw her.
+      // A body more than a metre off the joint that holds it. Read 24 Dec over these 16 deaths a file: every one of the men's, up to 61 m, 13 of the
+      // woman's and 11 of the child's, for their joints no longer lock (GH-3150) and their elbows, among others, turn about their own axis (GH-3171).
       expect(all.length).toBe(16);
-      expect(all.filter((g) => g.gapM > 1).length).toBeGreaterThanOrEqual(file.includes('child') ? 5 : 15);
+      expect(all.filter((g) => g.gapM > 1).length).toBeGreaterThanOrEqual(file.includes('child') ? 5 : file.includes('woman') ? 10 : 15);
       // The worst death of each file moves a body at 402 to 404 m/s. In metres: 25.
       expect(Math.max(...all.map((g) => g.speedMS))).toBeGreaterThan(300);
     }, 120_000);
@@ -215,9 +215,7 @@ describe('GH-3108: the cause is the unit, not the figure', () => {
         expect(got.bodies).toBeGreaterThan(0);
         expect(got.thinMm).toBeGreaterThanOrEqual(25 - 1e-3);
         expect(got.fatMm).toBeLessThanOrEqual(150 + 1e-3);
-        // Read 24 Dec: 25.2 m/s and 0.49 m at the worst (the woman, one death of 16); the others stay under 9.1 and 0.29.
-        // That one death sits at the incident's joint bound (0.5 m): GH-3108's point 4 has to look at it before civilians
-        // are offered again.
+        // Read 24 Dec, since GH-3171: 11.5 m/s and 0.32 m at the worst. An older reading, one death of the woman's at 25.2 and 0.49, went with the joints' own stops.
         expect(got.speedMS).toBeLessThan(40);
         expect(got.gapM).toBeLessThan(1);
         // She stays within 9 m of where she stood, strongest push included, and on the ground.

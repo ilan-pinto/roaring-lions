@@ -137,7 +137,7 @@ describe('the most he carries (GH-3153)', () => {
       over += lines.filter((l) => l.worst > 0.3).length;
     }
     expect(men).toBe(192);
-    // Read 24 Dec over 768 men: 28 (4 in 100); at his real 5.7 m/s 344 (45 in 100).
+    // Read 24 Dec at the 0.5 m/s push, this loop over 768 men: 31 (4 in 100); at his real 5.7 m/s 357 (46 in 100).
     expect(over / men, `${over} of ${men} men`).toBeLessThan(0.1);
   }, 120_000);
 });

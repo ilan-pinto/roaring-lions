@@ -172,7 +172,7 @@ for (const side of ['kdf', 'enemy']) {
 const speedOf = (team: string): number => (team.startsWith('officer_') ? SPEED.get('inf_squad')! : SPEED.get(team)!);
 
 /** How fast his chest goes his way over the first 0.1 s, as a part of his walk: running at his killer, from him, and across. The least
- *  read over the 23 teams (24 Dec): 0.81, 1.11 and 1.07 (his chest leads his feet as he tips); before: -1.10, 0.24 and -0.04. */
+ *  read over the 23 teams (24 Dec): 0.97, 1.11 and 1.10 (his chest leads his feet as he tips); before: -1.10, 0.24 and -0.04. */
 const KEEPS = { 'at him': 0.6, 'from him': 1, across: 0.95 } as const;
 /** How long a man is on his way down, s, and how far his chest gets from his feet by lying down, m. */
 const FALL_S = 0.6;

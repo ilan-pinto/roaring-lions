@@ -10,7 +10,7 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   fading over `TONE_STEPS`) holds the handoff pose a moment, and an elbow's limits are about it (a knee's are the leg's own: GH-3154). After it every joint is loose.
+ *   fading over `TONE_STEPS`) holds the handoff pose a moment, and a ball joint's limits are about it (a knee's and an elbow's are the limb's own: GH-3154, GH-3171). After it every joint is loose.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
  *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. Once he has slowed,
  *   from `REST_STEP` on, he is damped, so that he gets there. The world is then freed and the last pose kept.
@@ -54,8 +54,14 @@ const REST_SPEED_M_S = 3;
 const REST_RAMP_STEPS = 60;
 const REST_DAMPING = 10;
 /**
+ * The solver's rounds a step from `REST_STEP` on; until then Rapier's own 4. A lying man's limbs rest against their stops, and at 4 rounds his weight and
+ * the stop push each other about: more of the deaths of a man with elbows were still moving at the limit once those had stops (GH-3171).
+ */
+const REST_SOLVER_ITERATIONS = 6;
+/**
  * A knee's stop is a soft one, and Rapier's four solver passes do not always hold it under a man's own weight: of the re-exported
- * Sarim Rifles' 576 deaths, 6 came to rest with a leg folded up to 169 degrees, against 138. A man whose knee stays this far past
+ * Sarim Rifles' 576 deaths, 6 came to rest with a leg folded up to 169 degrees, against 138 (it goes past from about 0.3 s, long before the
+ * settling rounds). A man whose knee stays this far past
  * a stop for this many steps (0.1 s) is solved with more passes from then on; everyone else is solved as before, to the byte. A
  * pure function of the bodies, so it replays. Read over every team, 24 bearings, on 24 Dec: no knee left past 150 (the suite's bound), 15 men in
  * 100 given the passes (held 15 steps: 4 in 100, and one knee left at 150). Eight passes for everyone held the knees too, but turned
@@ -64,7 +70,7 @@ const REST_DAMPING = 10;
 const KNEE_PAST_RAD = (7 * Math.PI) / 180;
 const KNEE_PAST_STEPS = 6;
 const KNEE_EXTRA_PASSES = 4;
-/** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee does). */
+/** A hinge bends at most this far either way from the handoff pose, unless its body says how far (`bend`: a knee and an elbow do). */
 export const HINGE_LIMIT_RAD = 1.4;
 /** A ball joint (shoulder, hip, neck, waist) turns at most this far about each of its axes from the handoff pose. */
 export const BALL_LIMIT_RAD = 1.0;
@@ -292,7 +298,8 @@ export class RagdollIncident {
         joint.setContactsEnabled(false);
         if (b.hinge !== null) (joint as RevoluteImpulseJoint).setLimits(...(b.bend ?? ([-HINGE_LIMIT_RAD, HINGE_LIMIT_RAD] as const)));
         else for (const axis of this.ballAxes()) rawJoint(joint).rawSet.jointSetLimits(rawJoint(joint).handle, axis, -BALL_LIMIT_RAD, BALL_LIMIT_RAD);
-        if (b.hinge !== null && b.bend) this.knees.push({ thigh: first + b.parent, shin: first + i, axis: b.hinge, stops: b.bend, man: [first, first + fig.bodies.length], past: 0, held: false });
+        // A knee: a hinge two bodies from the pelvis. An elbow has stops of its own too (GH-3171) and is left to the solver's rounds.
+        if (b.hinge !== null && b.bend && b.parent >= 0 && fig.bodies[b.parent].parent === 0) this.knees.push({ thigh: first + b.parent, shin: first + i, axis: b.hinge, stops: b.bend, man: [first, first + fig.bodies.length], past: 0, held: false });
         this.tones.push({ joint, hinge: b.hinge !== null });
       });
     });
@@ -495,6 +502,7 @@ export class RagdollIncident {
 
   /** The damping that brings him to rest: when it begins, then written every step it rises. */
   private applyRest(): void {
+    if (this.steps === REST_STEP) this.world!.integrationParameters.numSolverIterations = REST_SOLVER_ITERATIONS;
     if (this.restFrom < 0 && this.steps >= REST_STEP && (this.steps >= REST_LATEST_STEP || this.slow())) this.restFrom = this.steps;
     if (this.restFrom < 0) return;
     const into = this.steps - this.restFrom;

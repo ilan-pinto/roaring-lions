@@ -29,7 +29,7 @@ const TEAMS: readonly (readonly [string, readonly ('idle' | 'move')[]])[] = [
 const BODY_FLOOR_MM = -450;
 const WEAPON_FLOOR_MM = -550;
 /** A man whose trunk stands more than this off the ground is sitting up. Worst read, the Charge Squad, 4 men of 36 (its worst 79
- *  degrees); every team together 9 of 998, and over 3,168 deaths 27, as many as before GH-3150 (26). */
+ *  degrees); every team together 7 of 998 at the 0.5 m/s push (GH-3153). */
 const SITTING_DEG = 45;
 const SITTING_OF_A_TEAM = 1 / 8;
 const SITTING_OF_ALL = 0.02;
