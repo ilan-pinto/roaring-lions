@@ -65,3 +65,31 @@ describe('the worn arms\' bones, to the readers of the skeleton', () => {
     }
   });
 });
+
+describe('the worn arms\' bones rest at no size', () => {
+  it('and nothing read off the skeleton at rest is infinite or not a number', async () => {
+    const t = await load();
+    const entity = instantiateMeshUnit(t, 'sarim_rifles', 9);
+    entity.root.updateMatrixWorld(true);
+    let worn = 0;
+    entity.root.traverse((o) => {
+      if (!(o as THREE.Bone).isBone) return;
+      if (/_open(up|fore|liner)(_[LR])?$/.test(o.name)) {
+        worn++;
+        expect([o.scale.x, o.scale.y, o.scale.z], o.name).toEqual([0, 0, 0]);
+      }
+      expect(o.matrixWorld.elements.every(Number.isFinite), o.name).toBe(true);
+    });
+    expect(worn).toBe(3 * 5);
+    entity.root.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      for (const inverse of mesh.skeleton.boneInverses) {
+        expect(inverse.elements.every(Number.isFinite)).toBe(true);
+        expect(Math.abs(inverse.determinant())).toBeGreaterThan(1e-6);
+      }
+      mesh.computeBoundingSphere();
+      expect(Number.isFinite(mesh.boundingSphere!.radius) && mesh.boundingSphere!.center.toArray().every(Number.isFinite), mesh.name).toBe(true);
+    });
+  });
+});

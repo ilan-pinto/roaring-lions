@@ -31,6 +31,10 @@ function renderer(): THREE.WebGLRenderer {
 
 /** Draws `root` once, which is the first upload of every attribute of every mesh under it. */
 function drawOnce(r: THREE.WebGLRenderer, root: THREE.Object3D): void {
+  // GH-2817: the surrender's arms are not drawn, so not uploaded, until a clip gives their bones a size: give it here.
+  root.traverse((o) => {
+    if ((o as THREE.Bone).isBone && /_open(up|fore|liner)(_[LR])?$/.test(o.name)) o.scale.setScalar(1);
+  });
   const scene = new THREE.Scene();
   scene.add(root);
   const cam = new THREE.PerspectiveCamera(40, 4 / 3, 0.01, 100);

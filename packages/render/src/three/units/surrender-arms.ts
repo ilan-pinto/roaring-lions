@@ -13,12 +13,31 @@ import * as THREE from 'three';
 
 /** The node's name in the GLB. */
 export const SURRENDER_ARMS_NAME = 'surrender_arms';
+/** `userData`: the bounds taken from the body, `[x, y, z, radius]` in the mesh's own frame. */
+const BOUNDS_KEY = 'rlArmBounds';
 /** `userData`: the joints its vertices ride. */
 const JOINTS_KEY = 'rlArmJoints';
 /** `userData`: this body mesh keeps an outline of its own, as its child, so it is hidden with it (`silhouette.ts`). */
 export const OWN_OUTLINE_KEY = 'rlOwnOutline';
 
 export class SurrenderArmsMesh extends THREE.SkinnedMesh {
+  /**
+   * The bounds are the ones `asSurrenderArms` took from the body, whoever asks again: `holdMeshTemplateOnGpu` recomputes
+   * every skinned mesh's from the pose it finds, and at rest the arms have no size.
+   */
+  override computeBoundingSphere(): void {
+    const b = this.userData[BOUNDS_KEY] as readonly number[] | undefined;
+    if (!b) return super.computeBoundingSphere();
+    (this.boundingSphere ??= new THREE.Sphere()).center.set(b[0], b[1], b[2]);
+    this.boundingSphere.radius = b[3];
+  }
+
+  override computeBoundingBox(): void {
+    if (!this.userData[BOUNDS_KEY]) return super.computeBoundingBox();
+    this.computeBoundingSphere();
+    this.boundingSphere!.getBoundingBox((this.boundingBox ??= new THREE.Box3()));
+  }
+
   /** Called for every object before the renderer collects what to draw, in every pass, hidden or not. */
   override updateMatrixWorld(force?: boolean): void {
     const joints = this.userData[JOINTS_KEY] as readonly number[] | undefined;
@@ -29,9 +48,9 @@ export class SurrenderArmsMesh extends THREE.SkinnedMesh {
 }
 
 /**
- * Put a `SurrenderArmsMesh` in `mesh`'s place. `body` is the team's role meshes: the arms take their joint bounds, widened
- * for hands raised over the heads, because bounds cut from arms that are scaled to nothing would cull them at the screen's
- * edge. Call it while the geometries still have their arrays.
+ * Put a `SurrenderArmsMesh` in `mesh`'s place. `body` is the team's role meshes: the arms take their joint bounds, which
+ * hold the raised hands (the men kneel to surrender, under the height they stand at), because bounds cut from arms that
+ * rest at no size would be a point. Call it while the geometries still have their arrays.
  */
 export function asSurrenderArms(mesh: THREE.SkinnedMesh, body: readonly THREE.SkinnedMesh[]): SurrenderArmsMesh {
   const index = mesh.geometry.getAttribute('skinIndex');
@@ -47,14 +66,13 @@ export function asSurrenderArms(mesh: THREE.SkinnedMesh, body: readonly THREE.Sk
   arms.bindMode = mesh.bindMode;
   arms.bind(mesh.skeleton, mesh.bindMatrix);
   const bounds = new THREE.Sphere().makeEmpty();
-  body[0]?.updateWorldMatrix(true, true);
   for (const part of body) {
     part.computeBoundingSphere();
     if (part.boundingSphere) bounds.union(part.boundingSphere);
   }
   if (!bounds.isEmpty()) {
-    bounds.radius *= 1.3;
-    arms.boundingSphere = bounds;
+    arms.userData[BOUNDS_KEY] = [bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius];
+    arms.computeBoundingSphere();
   }
   const parent = mesh.parent;
   if (parent) {
