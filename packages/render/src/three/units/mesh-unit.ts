@@ -49,6 +49,7 @@ import {
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
 import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
+import { asSurrenderArms, SURRENDER_ARMS_NAME } from './surrender-arms';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
 import {
@@ -282,6 +283,13 @@ export function buildMeshUnitTemplate(
     // The palette path too (a figure with no bake, or a headless parse that decodes none), so the tone never depends on it.
     addTones(role, ramped, mat);
   });
+
+  // GH-2817: the surrender's arms stay out of the merge below, and undrawn until a clip shows them.
+  const armsAt = roleParts.findIndex((p) => p.mesh.name === SURRENDER_ARMS_NAME);
+  if (armsAt >= 0) {
+    const [{ mesh }] = roleParts.splice(armsAt, 1);
+    asSurrenderArms(mesh, roleParts.map((p) => p.mesh));
+  }
 
   if (smuggled.size > 0) {
     throw new Error(
