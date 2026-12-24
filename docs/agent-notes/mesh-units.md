@@ -1180,6 +1180,41 @@ clone was culled in. On the Rifle Squad that is a radius of 2.19 against 1.77 fo
 `mesh-geometry-hold.test.ts`'s setup), so a unit at the screen edge can stay in the draw list a frame or two longer. It is not a
 visible change, and it is the one thing `pnpm perf:census` could move (a unit that was culled is now counted).
 
+## One texture for one picture: a ruin draws with its standing building's (GH-3146, 24 Dec 2026)
+
+A ruin's GLB is exported with its own copy of every picture. Read from the shipped files, 11 of the 16 textured ruins carry
+exactly their standing building's bytes in every slot, under the same sampler: `camp`, `concrete`, `fence`, `hesco`,
+`militia_field_clinic`, `militia_observation_post`, `militia_weapons_workshop`, `pump_house`, `relay`, `shanty`, `wall`. The
+other five (`apartment`, `clinic`, `hall`, `house`, `warehouse`) have a base colour of their own and no other map. Each copy
+was a texture of its own: 21.3 MiB at 2048 with mipmaps (64 MiB for a three-map ruin), decoded at the type's first hit and
+uploaded on the first frame that drew the ruin, which was a 28 to 39 ms stall in play.
+
+- **How.** `loadBuildingMeshTemplate` names every embedded picture by the SHA-256 of its encoded bytes
+  (`units/shared-textures.ts`, `keyGltfTextures`: the bytes are the parser's cached buffer view, and the digest runs off the
+  main thread). `ThreeRenderer` keeps one `SharedTextures` pool: a standing template and a ruin template are `adopt`ed when
+  they are filed, and a slot whose picture another model already holds is pointed at that model's texture OBJECT. The model's
+  own copy is closed, never decoded and never uploaded. A ruin with nothing of its own left is not cold
+  (`coldWreckTypes`), so its first hit decodes nothing and its first draw uploads nothing.
+- **Same means bytes AND sampling.** The same bytes as colour and as data are two textures.
+- **The dispose guard.** A shared texture is released by its LAST user (`SharedTextures.release`, reached through
+  `disposeBuildingMeshTemplate`, which asks `sharedTexturesOf`: no call site can forget). Its decoded copy is closed after its
+  upload, so one freed early would draw black on the model that still uses it. `disposeBuildingMeshTemplate` now frees every
+  picture slot of a model's own (it used to free `map` only, and leaked the normal map on a reload), and never `envMap`.
+- **A cold texture is never the shared copy.** A model that adopted it would draw its 1x1 stand-in. A ruin always arrives
+  after its standing building (`loadBuildingMesh` awaits the ruin last; GH-2190 loads it at the first hit), so the warm copy
+  is there first.
+- **The standing model adopts AFTER `capTextureSize`,** with no `await` before it is filed: two types that carry one picture
+  (`clinic` and `militia_field_clinic` standing) load at once, and a cap must never run on a texture two models hold.
+- **No SubtleCrypto, no sharing.** A page that is not a secure context names nothing, and every model keeps its own textures.
+- **Which types it cures.** A ruin whose standing building is already on the graphics card needs no upload at all: that is
+  every one of the eleven at play zoom (the wall's LOD1 twin draws with the standing wall's own material; the shanty's full
+  art is uploaded at load, `UPLOAD_FULL_ART_AT_LOAD`). The five own-bake ruins still upload one 2048 base colour in play.
+
+Tests: `units/shared-textures.test.ts` (the pool and the guard), `ThreeRenderer.shared-textures.test.ts` (the two loaders),
+`tools/src/building_textures.test.ts` (the two lists, from the shipped files, by node's own hash) and
+`tools/src/building_textures_shared.test.ts` (the shipped loader and three's own parser on the real files, in node).
+**Not measured: a browser.** The memory and the stall figures above are from the files and from GH-3146's own reading.
+
 ## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
 
 The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the

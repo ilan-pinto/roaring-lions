@@ -34,6 +34,7 @@ import { rampMaterial, texturedMaterial } from '../world-materials';
 import { isBuildingMeshRole, rampForBuildingRole, rampForWallTone, type WallSurface } from './building-mesh-role';
 import { MESH_SCALE } from './mesh-anim';
 import { WORLD_RENDER_ORDER } from './render-order';
+import { keyGltfTextures, picturesOf, sharedTexturesOf } from './shared-textures';
 
 /** One loaded `art/meshes/buildings/<type>.glb` or `<type>_wreck.glb`, kept
  *  as a clone source -- mirrors `MeshUnitTemplate`/`VehicleMeshTemplate`'s
@@ -210,6 +211,9 @@ export async function loadBuildingMeshTemplate(
   wall: WallTreatment = {}
 ): Promise<BuildingMeshTemplate> {
   const gltf = await (cold ? coldGltfLoader() : gltfLoader()).loadAsync(glbUrl);
+  // GH-3146: each embedded picture is named by its bytes, so a model that carries another model's picture can draw with that
+  // model's texture (`shared-textures.ts`).
+  await keyGltfTextures(gltf);
   return buildBuildingMeshTemplate(gltf, wallColorKey, wallSurface, allowTextured, wall);
 }
 
@@ -269,18 +273,14 @@ export function buildingSettleScale(tSeconds: number): { scaleFactor: number; do
  *  clone made from this template must already be removed from the scene
  *  first, since they share these exact objects by reference. */
 export function disposeBuildingMeshTemplate(template: BuildingMeshTemplate): void {
-  for (const material of template.materials) {
-    // A TEXTURED building's material owns a `base_color` map that no other
-    // material in the scene references (each GLB carries its own bake), and
-    // `Material.dispose()` does NOT release textures -- three.js leaves that
-    // to the owner deliberately, since a map is routinely shared. Here it is
-    // not shared, so this is the owner: 2048x2048 of GPU memory per building
-    // type would otherwise leak on every template reload. A RAMP material
-    // (`rampMaterial`) never carries a `map` at all, so this is a no-op for
-    // seven of every eight roles on a typical building.
-    const map = (material as THREE.MeshStandardMaterial).map;
-    if (map instanceof THREE.Texture) map.dispose();
-    material.dispose();
-  }
+  // `Material.dispose()` does NOT release textures: three.js leaves that to the owner, since a map is routinely shared. A
+  // textured building's material owns its pictures (2048x2048 of GPU memory each, which would otherwise leak on every template
+  // reload), EXCEPT one it shares with another model (GH-3146): that one is the pool's, released when its last user goes
+  // (`SharedTextures.release`). Freeing it here would leave the other model drawing a texture whose decoded copy was closed
+  // after its upload, which is black. A ramp material carries no picture at all, so this is a no-op for most roles.
+  const shared = sharedTexturesOf(template.materials);
+  for (const picture of picturesOf(template.materials)) if (shared?.holds(picture) !== true) picture.dispose();
+  shared?.release(template.materials);
+  for (const material of template.materials) material.dispose();
   for (const geometry of template.geometries) geometry.dispose();
 }

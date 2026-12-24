@@ -917,6 +917,7 @@ import {
 import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
+import { SharedTextures } from './units/shared-textures';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -3128,6 +3129,9 @@ export class ThreeRenderer implements Renderer {
    *  ENCODED (`coldGltfLoader`). Never drawn while listed; see `warmUnitMesh`. */
   private readonly coldUnitTypes = new Set<string>();
   private readonly coldWreckTypes = new Set<string>();
+  /** GH-3146: the building pictures more than one model carries, each once (`units/shared-textures.ts`). A ruin with its standing
+   *  building's bytes draws with the standing building's texture: nothing of its own is decoded or uploaded. */
+  private readonly buildingTextures = new SharedTextures();
   /** GH-2190 (the lead's ruling, 20 Dec: option B with C as the fallback): building types whose wreck template loads at the FIRST
    *  HIT on the type, not at level load (`deferBuildingWreckMeshes`). A type is here until its load starts, then in
    *  `wreckLoadsInFlight` until it lands or fails. While a type is in either, a dead building of it keeps its standing clone under
@@ -10575,6 +10579,9 @@ export class ThreeRenderer implements Renderer {
     }
     this.adoptEnvironment(idleTemplate.materials, 'building');
     if (this.opts.maxTextureSize !== undefined) await capTextureSize(idleTemplate.root, this.opts.maxTextureSize);
+    // GH-3146: after the cap, and with no `await` between this and the filing below. Two types that carry one picture are
+    // loaded at once; the second to arrive here takes the first's texture, and a cap never runs on a texture two models hold.
+    this.buildingTextures.adopt(idleTemplate.materials);
     // The twin is fetched BEFORE the standing template goes live, so a tile stood up by the next
     // `updateBuildingMeshes` is in the twin's sets from its first frame.
     let lod1Template: BuildingMeshTemplate | null = null;
@@ -10809,6 +10816,10 @@ export class ThreeRenderer implements Renderer {
       return;
     }
     this.adoptEnvironment(wreckTemplate.materials, 'building');
+    // GH-3146: a ruin that carries its standing building's pictures draws with the standing building's textures, which are
+    // warm and (for every type drawn at play zoom) already on the graphics card. Before `hasColdTextures` below: a ruin with
+    // nothing of its own left to decode is not cold, so its type's first hit decodes nothing and its first draw uploads nothing.
+    this.buildingTextures.adopt(wreckTemplate.materials);
     const previousWreck = this.buildingMeshWreckTemplates.get(structureId);
     if (previousWreck) {
       const st = this.sim.structures;
