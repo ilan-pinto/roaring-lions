@@ -137,7 +137,7 @@ interface Frame {
   /** Where the sim has the team, tiles, and how far off (metres) it is drawn. */
   readonly behind: number;
   readonly at: { readonly x: number; readonly y: number };
-  readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number };
+  readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number; /** How far into the drag clip, seconds. */ readonly dragAt: number };
   /** Each medic's hips in the world, and against the casualty: along (towards his head), side (his right), how far off
    *  facing him he is drawn (radians), and his clip. */
   readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number; readonly head: readonly [number, number, number]; readonly rifle: readonly [number, number, number]; readonly boots: number }[];
@@ -171,6 +171,8 @@ interface Scene {
   readonly fallsLate?: boolean;
   /** No enemy near: he is treated where he lies, and the scene plays from the tick that starts. */
   readonly quiet?: boolean;
+  /** A wall at x = 8 from the north edge to y = 8: he takes hold from where he stands. */
+  readonly wall?: boolean;
 }
 
 /** The strap at his neck and his hips in `wounded_kdf`'s own `idleWounded`, metres from its root (x forward). */
@@ -178,8 +180,9 @@ const OWN = { shoulders: 0.52, hips: -0.03 };
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
  *  3 frames a tick, and keeps the last second before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false, quiet = false }: Scene): Frame[] {
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false, quiet = false, wall = false }: Scene): Frame[] {
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
+  if (wall) for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true);
   const types = new Map<string, number>();
   const put = (t: UnitTypeJson, side: number, x: number, y: number): number => {
     if (!types.has(t.id)) types.set(t.id, sim.addUnitType(t));
@@ -256,7 +259,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
       aboard: st.carriedBy[man] >= 0,
       at: { x: px, y: py },
       behind: Math.hypot(t.root.position.x - px, t.root.position.z - py) * 3,
-      medic: { x: t.root.position.x, y: t.root.position.z, yaw: t.root.rotation.y, clip: t.currentClip, rate: t.actions.get('drag')!.timeScale },
+      medic: { x: t.root.position.x, y: t.root.position.z, yaw: t.root.rotation.y, clip: t.currentClip, rate: t.actions.get('drag')!.timeScale, dragAt: t.actions.get('drag')!.time },
       medics: t.squad!.figures.map((f) => {
         const hip = bone(`${f.index === 0 ? 'med_a' : 'med_b'}_spine`).getWorldPosition(new THREE.Vector3());
         const at = f.group!.localToWorld(f.slot.clone());
@@ -491,6 +494,15 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     } }).filter((x) => x.state === MED_DRAGGING);
     expect(f.length).toBeGreaterThan(10);
     expect(f.every((x) => x.phase === 'none' && !x.man.shown && x.inHands)).toBe(true);
+  });
+
+  it('with a wall between them he is in their hands at once, in the first pose of the drag, and they do not walk on the spot', () => {
+    const f = play({ medic: [7.9, 5.5], ticks: 40, wall: true }).filter((x) => x.state === MED_DRAGGING);
+    expect(f.every((x) => x.phase === 'none' && !x.man.shown && x.inHands && x.medic.clip === 'drag')).toBe(true);
+    const still = f.filter((x) => Math.hypot(x.at.x - f[0].at.x, x.at.y - f[0].at.y) < 1e-6);
+    expect(still.length).toBeGreaterThanOrEqual(DRAG_KNEEL_TICKS * FRAMES);
+    for (const x of still) expect(x.medic.dragAt).toBe(0);
+    expect(f.at(-1)!.medic.dragAt).toBeGreaterThan(0.1);
   });
 
   it('control: the checks see a man taken at once, one hidden too soon, and medics who do not rise from where they knelt', () => {

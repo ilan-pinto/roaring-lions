@@ -11682,6 +11682,9 @@ export class ThreeRenderer implements Renderer {
         // -- see `applyGaitRate`'s own doc comment -- so its legs are not
         // rate-matched at all.
         this.applyGaitRate(entity, template, anim, carried);
+        const drag = desiredClip === RESCUE_CLIPS.medicDrag ? entity.actions.get(RESCUE_CLIPS.medicDrag) : undefined;
+        // Taken from too far off to be drawn, he is in their hands while the sim still stands: they wait in the first pose.
+        if (drag && hold === undefined) drag.timeScale = this.entitySpeed[i] > 0 ? 1 : 0;
         if (hold !== undefined && type.rescue !== null) this.drawPull(entity, squad, hold);
         if (kneelClip.scrub !== null) scrubAction(entity.actions.get(kneelClip.clip), kneelClip.scrub);
         advanceMeshClipFades(entity, dt);
