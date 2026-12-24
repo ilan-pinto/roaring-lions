@@ -67,6 +67,11 @@ function inputWithBoulder(w: number, h: number, boulder: Uint8Array): TerrainInp
   };
 }
 
+/** An open scatter that adds nothing and keeps every sand tuft: what a map without one drew before GH-3119. */
+const SAND_KEPT: OpenScatter = {
+  tree: 'cedar', treePlain: 0, treeFoothill: 0, boulderPlain: 0, boulderFoothill: 0, bush: 0, chipPlain: 0, chipFoothill: 0, chipCluster: 0, sandKeep: 1,
+};
+
 describe('decorPlacements', () => {
   it('is deterministic: the same map twice gives an identical list', () => {
     // Appearance determinism is the whole reason this uses tileHash and not
@@ -585,6 +590,8 @@ describe('clustered grass and sand (spec §3.4, N-1)', () => {
   // and its own >1.4 floor was measured at this rate.
   // Dial 1 explicitly: N-1's band and the clump shape are the UNSHED rule.
   // The shipped default is the lead's shed (0.75, 2026-09-28), pinned below.
+  // With the sand tufts a theme no longer lays (GH-3119): the band and the clump shape are those of the ROLLS, which did not change.
+  open.openScatter = SAND_KEPT;
   const placed = openObjects(decorPlacements(open, 1));
   // Dial 0.3 (the shed dial, spec §8, N-22 -- scales seed/singleton
   // probability only, NEVER cluster radius, member count or family split):
@@ -795,11 +802,17 @@ describe('openScatter (GH-322)', () => {
     // arid/green case as `composeTerrain` builds it.
     expect(decorPlacements(map(undefined))).toEqual(before);
     expect(count(before, 'cedar')).toBe(0);
-    expect(count(before, 'sand')).toBeGreaterThan(0);
+    expect(count(before, 'grass')).toBeGreaterThan(0);
+  });
+
+  it('GH-3119: a theme that declares none lays no sand tuft, and every other object stays where it was', () => {
+    const kept = decorPlacements(map(SAND_KEPT));
+    expect(count(kept, 'sand')).toBeGreaterThan(0);
+    expect(decorPlacements(map())).toEqual(kept.filter((p) => p.family !== 'sand'));
   });
 
   it('adds cedars, outcrops, bushes and chips, and keeps every placement the passes before it made', () => {
-    const before = decorPlacements(map());
+    const before = decorPlacements(map(SAND_KEPT));
     const after = decorPlacements(map({ ...HIGHLAND, sandKeep: 1 }));
     // sandKeep 1: nothing dropped, so the old list is a strict prefix.
     expect(after.slice(0, before.length)).toEqual(before);

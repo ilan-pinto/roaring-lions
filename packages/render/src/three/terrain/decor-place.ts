@@ -592,9 +592,9 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     // rebuild it a second time, road-bearing maps included.
     graph: cachedRoadGraphOrEmpty(input),
     density,
-    // 1 when the theme declares no open scatter: `keepSand` then never drops a
-    // tuft, so every theme before GH-322 places exactly what it placed.
-    sandKeep: extra ? extra.sandKeep : 1,
+    // GH-3119: no theme lays sand tufts unless it asks for them. They read as round lids on sand and on grass (the lead, 24 Dec 2026);
+    // highland and wetland already left them out. The rolls stay, so nothing else on the ground moves.
+    sandKeep: extra ? extra.sandKeep : 0,
     extra,
     crownNear: crownNearMask(input),
   };

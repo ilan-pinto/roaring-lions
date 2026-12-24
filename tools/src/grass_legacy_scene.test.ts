@@ -40,8 +40,9 @@ vi.mock('../../packages/render/node_modules/three/build/three.module.js', async 
 const ThreeRuntime = ThreeRaw as unknown as typeof ThreeTypes;
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
 
-/** `wadi_halam_basin`'s `decor-foliage` instance count at the `high` preset, read on main (e8da5117c) on 11 Nov 2026. */
-const MAIN_FOLIAGE_INSTANCES = 1532;
+/** `wadi_halam_basin`'s `decor-foliage` instance count at the `high` preset. 1532 on main (e8da5117c) on 11 Nov 2026; GH-3119 left out
+ *  its 511 sand tufts, and nothing else. */
+const MAIN_FOLIAGE_INSTANCES = 1021;
 
 /**
  * `wadi_halam_basin`'s legacy scatter mesh (the sward strokes, grain and flecks) at the `high` preset: vertices and indices of

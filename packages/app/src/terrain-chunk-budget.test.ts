@@ -134,7 +134,7 @@ describe('an 80x80 map with a large ditch submits a fraction of what the whole-m
   });
 
   it('the decor batches are left whole and still walk every instance, for both cameras (chunking them was measured and refused)', () => {
-    for (const row of [...chunked, ...whole]) expect(row.decorInstancesWalked).toBeGreaterThan(8000);
+    for (const row of [...chunked, ...whole]) expect(row.decorInstancesWalked).toBeGreaterThan(6000); // 6204 at the least, without the sand tufts (GH-3119)
   });
 
   it('draws only the chunks in view: ground draws fewer than the 9 chunks a frame, every pass', () => {
@@ -157,13 +157,13 @@ describe('Wadi Tarfan (48x48) is exactly as it was', () => {
     expect(wadi.game).toEqual({ ground: null, ditch: null });
   });
 
-  it('one ground draw, one scatter draw and one ditch draw a pass, and four decor batches that still cull per instance', () => {
+  it('one ground draw, one scatter draw and one ditch draw a pass, and three decor batches that still cull per instance', () => {
     for (const layer of ['ground', 'scatter', 'ditch']) {
       expect(row.layers[layer].main.calls, layer).toBe(1);
       expect(row.layers[layer].ao.calls, layer).toBe(1);
     }
-    expect(row.layers.decor.main.calls).toBe(4);
-    expect(row.decorInstancesWalked, 'the exact per-instance cull and sort, both cameras').toBeGreaterThan(2000);
+    expect(row.layers.decor.main.calls, 'the sand batch went with GH-3119').toBe(3);
+    expect(row.decorInstancesWalked, 'the exact per-instance cull and sort, both cameras').toBeGreaterThan(1800); // 1894 without the sand tufts (GH-3119)
   });
 
   it('and still submits the whole ditch (the follow-up the lead decides): over 18M triangles', () => {

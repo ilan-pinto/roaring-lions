@@ -169,6 +169,11 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   flecks halve to 2-4 a tile, rounded up so a tile never drops to one; ground discs retire
   outright. The `scatter` layer floor was re-derived by the one-third rule after the trim and is
   unchanged in shape, only in the reading it is a third of.
+- **No theme draws the `sand` tufts (GH-3119, the lead, 24 Dec 2026)**: they read as round lids on sand and on grass. A theme
+  without `openScatter` now means `sandKeep` 0 (it meant 1), in `decorContext` and in `decorFamiliesFor`, which must agree: the
+  catalogue fetches what the placer draws. The rolls stay, so every other object and every ground mark is where it was (checked on
+  all 44 arid and green maps); an arid map carries about 36% fewer decor objects, a green one 33%, and one decor draw less a pass.
+  The density bands above are of the rolls, so their tests put the tufts back (`SAND_KEPT`).
 - **No ground mark is a box or a regular diamond (GH-3109)** (`terrain/scatter.ts`). Cover rubble, flecks, knoll stones
   and scree take irregular outlines built once (`OUTLINES`); the dry bush and the tussock are one ragged-tuft mark. A
   fleck is narrower than the smallest cover stone (`scatter.test.ts`). **A mark is paid again on every chunk re-cut after

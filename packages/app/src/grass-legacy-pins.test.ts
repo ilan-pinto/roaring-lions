@@ -76,20 +76,22 @@ function scatterHash(input: TerrainInput, tones: ReturnType<typeof terrainTonesF
  * Placements read on main, 11 Nov 2026. `scatter` re-read for GH-3109, a deliberate change of the ground marks' SHAPES
  * (stones, flecks, knoll stones, scree and the tussock): with the old shapes put back in the new `scatter.ts`, all six
  * read main's values again. The sward blades and the placements did not move.
+ * `placements` re-read for GH-3119, which leaves the sand tufts out: `grass` and `scatter` did not move, and with the tufts put back
+ * every placement hash reads main's value again.
  */
 const PINNED: Record<string, { placements: { n: number; grass: number; hash: string }; scatter: { verts: number; hash: string } }> = {
   // scatter: moved on purpose by GH-3109.
-  wadi_halam_basin: { placements: { n: 1532, grass: 650, hash: '84849492' }, scatter: { verts: 87661, hash: '6709a540' } },
+  wadi_halam_basin: { placements: { n: 1021, grass: 650, hash: 'ae5d14a8' }, scatter: { verts: 87661, hash: '6709a540' } },
   // scatter: moved on purpose by GH-3109.
-  wadi_halam_2: { placements: { n: 1484, grass: 660, hash: '9c2a8212' }, scatter: { verts: 101142, hash: 'e17f2235' } },
+  wadi_halam_2: { placements: { n: 945, grass: 660, hash: 'a9627c1c' }, scatter: { verts: 101142, hash: 'e17f2235' } },
   // scatter: moved on purpose by GH-3109.
-  wadi_halam_3: { placements: { n: 1617, grass: 692, hash: '4f020200' }, scatter: { verts: 93797, hash: '1508c285' } },
+  wadi_halam_3: { placements: { n: 1129, grass: 692, hash: '16bbbb3f' }, scatter: { verts: 93797, hash: '1508c285' } },
   // scatter: moved on purpose by GH-3109.
-  wadi_halam_4: { placements: { n: 1449, grass: 633, hash: '62687d9b' }, scatter: { verts: 93111, hash: '7429fd11' } },
+  wadi_halam_4: { placements: { n: 978, grass: 633, hash: 'c7a649fb' }, scatter: { verts: 93111, hash: '7429fd11' } },
   // scatter: moved on purpose by GH-3109.
-  wadi_halam_5: { placements: { n: 1352, grass: 605, hash: '457b3517' }, scatter: { verts: 82060, hash: '49a932c2' } },
+  wadi_halam_5: { placements: { n: 899, grass: 605, hash: '850b9323' }, scatter: { verts: 82060, hash: '49a932c2' } },
   // scatter: moved on purpose by GH-3109.
-  tile_green: { placements: { n: 1575, grass: 690, hash: '146f3cf4' }, scatter: { verts: 102702, hash: '935e4958' } },
+  tile_green: { placements: { n: 1022, grass: 690, hash: 'e5fb014c' }, scatter: { verts: 102702, hash: '935e4958' } },
 };
 
 const IDS = ['wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5', 'tile_green'] as const;

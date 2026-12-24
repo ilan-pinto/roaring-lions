@@ -104,7 +104,7 @@ export interface TerrainInput {
   /**
    * Extra open-ground decor -- `TerrainTones.openScatter`, passed through by
    * `composeTerrain` (GH-322). Absent means none: open ground carries only
-   * the clustered grass and sand, as it did before the field existed.
+   * the clustered grass (the sand tufts left with GH-3119).
    */
   openScatter?: OpenScatter;
   /**
