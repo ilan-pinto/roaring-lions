@@ -174,23 +174,89 @@ function hasElevationEdge(input: TerrainInput, x: number, y: number): boolean {
   return false;
 }
 
-/** A small quad's four corners, as screen-pixel offsets from its own centre,
- *  in the same rotational order `ground.ts`'s tile-top quad uses (its own
- *  four *world* corners (x,y)->(x+1,y)->(x+1,y+1)->(x,y+1) project, via
- *  isoX/isoY, to exactly this order: top, right, bottom, left). Reusing that
- *  order -- rather than re-deriving winding by hand -- is what lets every
- *  mark share the tile top's proven-correct `flip: false`. */
-function diamondCorners(rx: number, ry: number): readonly (readonly [number, number])[] {
-  return [
-    [0, -ry],
-    [rx, 0],
-    [0, ry],
-    [-rx, 0],
-  ];
+/** GH-3109: cover rubble's piece size by level, as `[smallest half-length, spread]` in screen pixels. */
+const COVER_PIECE: readonly (readonly [number, number])[] = [
+  [2, 1],
+  [3.2, 1.2],
+  [4.6, 1.6],
+];
+/** How many of a level-3 tile's pieces are flat slabs of broken masonry. */
+const COVER_SLABS = 2;
+
+/**
+ * GH-3109: stone outlines of radius 1, built once: 64 of each corner count, each corner pulled in and turned by its own
+ * hash, clockwise on screen like every mark. The pull is at most a fifth of the radius and two neighbouring angles cannot
+ * both be at their closest, which keeps every outline convex (the fan `pushPolygon` cuts it into cannot fold over). A
+ * mark then costs two multiplications a corner, so a chunk re-cut after a collapse stays quick (GH-3100).
+ */
+const OUTLINE_VARIANTS = 64;
+const OUTLINES: readonly (readonly (readonly (readonly [number, number])[])[])[] = [3, 4, 5, 6, 7].map((n) =>
+  Array.from({ length: OUTLINE_VARIANTS }, (_, v) =>
+    Array.from({ length: n }, (__, i) => {
+      const turn = tileHash(v * 7 + i * 17 + 1, n * 13 + i * 5 + 3) - 0.5;
+      const pull = 0.8 + 0.2 * tileHash(v * 3 + i * 11 + 7, n * 31 + i * 23 + 1);
+      const at = -Math.PI / 2 + ((i + turn * 0.4) * 2 * Math.PI) / n;
+      return [Math.cos(at) * pull, Math.sin(at) * pull] as const;
+    })
+  )
+);
+
+/** GH-3109: one of the built outlines, stretched to `rx` by `ry` screen pixels; `corners` 3 to 7, else 5 to 7 by hash. */
+function stoneCorners(
+  rx: number,
+  ry: number,
+  hx: number,
+  hy: number,
+  corners?: number
+): readonly (readonly [number, number])[] {
+  const h = tileHash(hx, hy);
+  const n = corners ?? 5 + Math.floor(h * 3);
+  const unit = OUTLINES[n - 3][Math.floor(h * OUTLINE_VARIANTS * 3) % OUTLINE_VARIANTS];
+  return unit.map(([x, y]) => [x * rx, y * ry] as const);
+}
+
+/** GH-3109: a broken slab: a long, thin, four-cornered piece lying at its own angle, corners uneven. */
+function slabCorners(rx: number, hx: number, hy: number): readonly (readonly [number, number])[] {
+  const tilt = (tileHash(hx + 5, hy + 9) - 0.5) * 0.9;
+  return (
+    [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const
+  ).map(([sx, sy], i) => {
+    const pull = 0.8 + 0.2 * tileHash(hx + i * 13 + 2, hy + i * 29 + 4);
+    const x = sx * rx * 1.15 * pull;
+    const y = sy * rx * 0.52 * pull;
+    return [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt)] as const;
+  });
+}
+
+/**
+ * GH-3109: a dry tuft: five thin stems fanning up from one foot, each its own height, `tall` times the usual. ONE mark,
+ * not five (a chunk re-cut pays per mark): the foot first, then tip, notch, tip and so on, clockwise on screen, so the
+ * fan from the foot fills each stem and the little web between two of them. The tips keep their order round the foot.
+ */
+function tuftOutline(x: number, y: number, tall = 1): readonly (readonly [number, number])[] {
+  const tips = [-0.9, -0.45, 0, 0.45, 0.9].map((fan, i) => {
+    const at = fan + (tileHash(x + i * 9, y + i) - 0.5) * 0.24;
+    const h = (2.4 + 2 * tileHash(x * 31 + i, y * 3 + i * 7)) * tall;
+    return [Math.sin(at) * h, 1 - Math.cos(at) * h] as const;
+  });
+  const outline: (readonly [number, number])[] = [[0, 1]];
+  tips.forEach((tip, i) => {
+    if (i > 0) {
+      const [px, py] = tips[i - 1];
+      outline.push([(px + tip[0]) * 0.11, 1 + ((py + tip[1]) / 2 - 1) * 0.22]);
+    }
+    outline.push(tip);
+  });
+  return outline;
 }
 
 /** A rectangle's four corners in the same top/right/bottom/left-derived
- *  rotational order as `diamondCorners` -- top-left, top-right, bottom-right,
+ *  rotational order every mark uses -- top-left, top-right, bottom-right,
  *  bottom-left in screen space (y-down), which traces the same clockwise
  *  sense. `topDy`/`botDy` let a mark be asymmetric about its own anchor (the
  *  sward blade, whose "blade" runs from the ground up rather than being
@@ -351,17 +417,20 @@ export function scatterTileEmitter(
     offsetPxY: number,
     corners: readonly (readonly [number, number])[],
     colorHex: string,
-    clamp: boolean
+    clamp: boolean,
+    /** GH-3109: clamp and lift as this outline (a stone's top goes where its whole stone goes). */
+    drapeAs: readonly (readonly [number, number])[] = corners
   ): void => {
     const color = hexToUnit(colorHex);
     const center = screenOffsetToWorld(offsetPxX, offsetPxY);
     const cornerDeltas = corners.map(([cdx, cdy]) => screenOffsetToWorld(cdx, cdy));
+    const drapeDeltas = drapeAs === corners ? cornerDeltas : drapeAs.map(([cdx, cdy]) => screenOffsetToWorld(cdx, cdy));
 
     let centerX = center.dx;
     let centerZ = center.dy;
     let scale = 1;
     if (clamp) {
-      const clamped = clampCenterToTile(centerX, centerZ, cornerDeltas, CLAMP_LIMIT);
+      const clamped = clampCenterToTile(centerX, centerZ, drapeDeltas, CLAMP_LIMIT);
       centerX = clamped.centerX;
       centerZ = clamped.centerZ;
       scale = clamped.scale;
@@ -391,14 +460,24 @@ export function scatterTileEmitter(
       const wx = originX + centerX + d.dx * scale;
       const wz = originZ + centerZ + d.dy * scale;
       const planeY = plane.centerY + plane.gx * (d.dx * scale) + plane.gz * (d.dy * scale);
-      return { wx, wz, planeY, rise: surfaceWorldY(surface, wx, wz) - planeY };
+      // The rise is read here when the mark drapes as itself, which is every mark but a stone's top.
+      const rise = drapeDeltas === cornerDeltas ? surfaceWorldY(surface, wx, wz) - planeY : 0;
+      return { wx, wz, planeY, rise };
     });
     let lift = 0;
     for (const c of draped) if (c.rise > lift) lift = c.rise;
+    if (drapeDeltas !== cornerDeltas) {
+      for (const d of drapeDeltas) {
+        const wx = originX + centerX + d.dx * scale;
+        const wz = originZ + centerZ + d.dy * scale;
+        const rise = surfaceWorldY(surface, wx, wz) - (plane.centerY + plane.gx * (d.dx * scale) + plane.gz * (d.dy * scale));
+        if (rise > lift) lift = rise;
+      }
+    }
     const world = draped.map(
       (c) => [c.wx, c.planeY + lift + epsilon, c.wz] as [number, number, number]
     );
-    pushQuad(world[0], world[1], world[2], world[3], color, false);
+    pushPolygon(sink.positions, sink.colors, sink.indices, world, color, false);
   };
 
   /**
@@ -519,7 +598,8 @@ export function scatterTileEmitter(
       // itself covers, where it was occluded and invisible.
       const originX = faceTag === 0 ? x + 1 + SCREE_INSET : x + aClamped;
       const originZ = faceTag === 0 ? y + aClamped : y + 1 + SCREE_INSET;
-      pushMark(originX, originZ, MARK_EPSILON, 0, 0, diamondCorners(r, r * 0.6), screeHex, false);
+      const scree = stoneCorners(r, r * 0.6, x * 37 + faceTag * 107 + k * 7, y * 41 + faceTag * 109 + k * 5);
+      pushMark(originX, originZ, MARK_EPSILON, 0, 0, scree, screeHex, false);
       // The highlight needs its own, larger inset -- see
       // `SCREE_HIGHLIGHT_INSET`'s doc comment for the worked-out worst case.
       const hlOriginX = faceTag === 0 ? x + 1 + SCREE_HIGHLIGHT_INSET : x + aClamped;
@@ -527,7 +607,7 @@ export function scatterTileEmitter(
       pushMark(hlOriginX, hlOriginZ, HIGHLIGHT_EPSILON,
         -r * 0.4,
         -r * 0.4,
-        diamondCorners(r * 0.5, r * 0.3),
+        scree.map(([dx, dy]) => [dx * 0.5, dy * 0.5] as const),
         hlHex,
         false
       );
@@ -615,12 +695,13 @@ export function scatterTileEmitter(
           const py = (b - 0.5) * (TILE_H - 10);
           const r = 3 + a * 5;
           const blobHex = quantise(composite(baseHex, tones.rock, 0.95), quantisePalette(tones));
-          pushMark(cx, cz, MARK_EPSILON, px, py, diamondCorners(r, r * 0.62), blobHex, needsContainment);
+          const boulder = stoneCorners(r, r * 0.62, x * 11 + k, y * 17 + k);
+          pushMark(cx, cz, MARK_EPSILON, px, py, boulder, blobHex, needsContainment);
           const hlHex = quantise(composite(blobHex, tones.rockLit, 0.8), quantisePalette(tones));
           pushMark(cx, cz, HIGHLIGHT_EPSILON,
             px - r * 0.2,
             py - r * 0.22,
-            diamondCorners(r * 0.6, r * 0.36),
+            boulder.map(([dx, dy]) => [dx * 0.6, dy * 0.6] as const),
             hlHex,
             needsContainment
           );
@@ -659,25 +740,14 @@ export function scatterTileEmitter(
           // dirt -- the same complaint the stone-grain disc drew, for the
           // same reason (a hard-edged flat quad on a now-textured ground).
           if (rnd > 0.84 && coverHere === 0) {
-            // Tussock: 3 fanning strokes, approximated as one mark
-            // spanning their bounding box (renderer.ts:1606-1616).
+            // Tussock (renderer.ts:1606-1616): a dry tuft.
             const a = tileHash(x * 31, y * 3);
             const bx = (a - 0.5) * 30;
             const by = (rnd - 0.9) * 18;
             const tussockHex = quantise(composite(baseHex, tones.low, 0.8), quantisePalette(tones));
-            // Pixi's three strokes (renderer.ts:1612-1615) run from (bx, by)
-            // to (bx + k*2.6, by - 4.2 - a*1.6) for k in {-1, 0, 1}: exact
-            // tip height 4.2 + a*1.6, exact base 0. Padded by 0.6 on both
-            // ends -- half of the 1.2px stroke width (:1615) -- so the
-            // bounding box holds the stroke's rendered pixels, not just its
-            // ideal path.
-            pushMark(cx, cz, MARK_EPSILON,
-              bx,
-              by,
-              rectCorners(3.2, -(4.2 + a * 1.6 + 0.6), 0.6),
-              tussockHex,
-              needsContainment
-            );
+            // GH-3109: a ragged tuft of thin stems. It used to be the filled box round three strokes, which read as a
+            // flat grey square on the grass. A little taller than the stone maps' dry bush, as the strokes were.
+            pushMark(cx, cz, MARK_EPSILON, bx, by, tuftOutline(x, y, 1.35), tussockHex, needsContainment);
           }
         } else {
           // Stone grain: limestone flecks (renderer.ts:1616-1641). D9 (G8):
@@ -692,7 +762,8 @@ export function scatterTileEmitter(
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);
             const px = (a - 0.5) * (TILE_W - 12);
             const py = (b - 0.5) * (TILE_H - 6);
-            const r = 1.2 + a * 2.6;
+            // GH-3109: 0.8 to 1.7 px, so the widest fleck is narrower than the smallest cover stone.
+            const r = 0.8 + a * 0.9;
             // Limestone fleck: a rock-toned blob against the ground,
             // never `tones.rockLit` blended straight onto `baseHex`.
             // That direct port of Pixi's `ellipse.fill({ color:
@@ -725,13 +796,14 @@ export function scatterTileEmitter(
             // which reads correctly as "impassable rock" rather than
             // "ordinary open ground with grain".
             const blobHex = quantise(composite(baseHex, tones.rock, 0.15 + b * 0.25), quantisePalette(tones));
-            pushMark(cx, cz, MARK_EPSILON, px, py, diamondCorners(r, r * 0.62), blobHex, needsContainment);
+            const fleck = stoneCorners(r, r * 0.62, x * 19 + k * 7, y * 23 + k * 5, 3);
+            pushMark(cx, cz, MARK_EPSILON, px, py, fleck, blobHex, needsContainment);
             if (a > 0.72) {
               const hlHex = quantise(composite(blobHex, tones.rockLit, 0.5), quantisePalette(tones));
               pushMark(cx, cz, HIGHLIGHT_EPSILON,
                 px - r * 0.3,
                 py - r * 0.3,
-                diamondCorners(r * 0.55, r * 0.34),
+                fleck.map(([dx, dy]) => [dx * 0.55, dy * 0.55] as const),
                 hlHex,
                 needsContainment
               );
@@ -741,30 +813,42 @@ export function scatterTileEmitter(
             // Dry bush (renderer.ts:1643-1650).
             const a = tileHash(x * 31, y * 3);
             const bushHex = quantise(composite(baseHex, tones.low, 0.55), quantisePalette(tones));
-            pushMark(cx, cz, MARK_EPSILON,
-              (a - 0.5) * 30,
-              (rnd - 0.9) * 18,
-              diamondCorners(3.2 + a * 1.4, 2 + a),
-              bushHex,
-              needsContainment
-            );
+            // GH-3109: a ragged tuft of thin dry stems, not a flat diamond. Quieter than any cover piece.
+            pushMark(cx, cz, MARK_EPSILON, (a - 0.5) * 30, (rnd - 0.9) * 18, tuftOutline(x, y), bushHex, needsContainment);
           }
         }
 
         if (coverHere > 0) {
-          // Cover rubble: `cover + 2` marks, tone `cover[min(cover,3)-1]`
-          // (renderer.ts:1650-1660). Pixi's `rect` is corner-anchored, not
-          // centred; centring it here is a small, deliberate approximation
-          // -- rubble reads the same as scattered debris either way.
-          const c = tones.cover[Math.min(coverHere, 3) - 1];
+          // Cover rubble (GH-3109): `cover + 2` pieces of stone and broken masonry, each with its own irregular outline.
+          // Level reads by count AND size (`COVER_PIECE`), and level 3 adds flat slabs. A theme with `rubble` tones
+          // (arid) draws each piece as a shaded stone with a paler top; the others keep their own cover tone, one face.
+          const level = Math.min(coverHere, 3);
+          const [rxMin, rxSpan] = COVER_PIECE[level - 1];
+          const c = tones.cover[level - 1];
           const rubbleHex = quantise(composite(baseHex, c, 0.9), quantisePalette(tones));
+          const lit = tones.rubble ? quantise(composite(baseHex, tones.rubble.lit, 0.9), quantisePalette(tones)) : null;
+          const shade = tones.rubble ? quantise(composite(baseHex, tones.rubble.shade, 0.9), quantisePalette(tones)) : null;
           for (let k = 0; k < coverHere + 2; k++) {
             const a = tileHash(x * 7 + k, y * 13 + k);
             const b = tileHash(x * 31 + k, y * 3 + k);
             const px = (a - 0.5) * (TILE_W - 18);
             const py = (b - 0.5) * (TILE_H - 8);
-            const halfW = (4 + a * 4) / 2;
-            pushMark(cx, cz, MARK_EPSILON, px, py, rectCorners(halfW, -1.25, 1.25), rubbleHex, needsContainment);
+            const rx = rxMin + a * rxSpan;
+            const corners =
+              level === 3 && k < COVER_SLABS
+                ? slabCorners(rx, x * 7 + k, y * 13 + k)
+                : stoneCorners(rx, rx * 0.62, x * 7 + k, y * 13 + k);
+            if (lit === null || shade === null) {
+              pushMark(cx, cz, MARK_EPSILON, px, py, corners, rubbleHex, needsContainment);
+              continue;
+            }
+            pushMark(cx, cz, MARK_EPSILON, px, py, corners, shade, needsContainment);
+            // The top is the same outline drawn smaller toward its own upper-left corner, so the shade shows along the
+            // lower right and the top never leaves the stone (the outline is convex). It is draped AS the whole stone
+            // (last argument), so no slope can put it under its own shade.
+            const [ux, uy] = corners.reduce((best, c) => (c[0] + c[1] < best[0] + best[1] ? c : best));
+            const top = corners.map(([dx, dy]) => [ux + (dx - ux) * 0.74, uy + (dy - uy) * 0.74] as const);
+            pushMark(cx, cz, HIGHLIGHT_EPSILON, px, py, top, lit, needsContainment, corners);
           }
         }
       }

@@ -49,6 +49,11 @@ export type TerrainScatter = 'stone' | 'sward';
 export interface TerrainTones {
   open: string;
   cover: [string, string, string];
+  /**
+   * GH-3109: the paler top and the shaded side of a cover tile's stones. Absent, a stone is one face in its level's
+   * `cover` tone. `cover` still colours the minimap and the previews either way.
+   */
+  rubble?: { lit: string; shade: string };
   blocked: string;
   underBuilding: string;
   road: string;
