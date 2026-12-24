@@ -8,7 +8,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { add, apply, cross, dot, len, qangle, qconj, qmul, qrot, scale, sub, type V3 } from './meshes/motion/math';
 import { clipRange, Rig, tracksOf, type Pose } from './meshes/motion/rig';
-import { applySurrender, dropSurrender, HAND_FROM_ELBOW_M, spineLeanDeg } from './meshes/motion/surrender';
+import { applySurrender, dropSurrender } from './meshes/motion/surrender';
 
 const GLB = fileURLToPath(new URL('../../art/meshes/sarim_rifles.glb', import.meta.url));
 const MEN = ['sar0', 'sar1', 'sar2'] as const;
@@ -162,10 +162,20 @@ const keysOf = (name: string): number[] =>
   [...new Set([...clip(name).values()].flatMap((t) => Array.from(t.times)))].sort((a, b) => a - b);
 const poseAt = (name: string, t: number): Pose => rig.sample(clip(name), t);
 
+/** The spine's forward lean, degrees from vertical, read off the bones alone: the line from the spine joint to the
+ *  neck joint, in the man's own frame (+X is the way he faces at rest, turned by what his root has turned). */
+function leanOf(pose: Pose, man: string): number {
+  const w = rig.worlds(pose);
+  const root = rig.node(`${man}_root`);
+  const forward = qrot(qmul(w(root).r, qconj(rig.restWorld.get(root)!.r)), [1, 0, 0]);
+  const up = sub(w(`${man}_neck`).t, w(`${man}_spine`).t);
+  return (Math.atan2(dot(up, forward), up[1]) * 180) / Math.PI;
+}
+
 const onJoint = (re: RegExp): Tri[] => all.filter((t) => t.every((v) => re.test(v.joint.getName())));
-/** A hand: the forearm's triangles far enough from the elbow to be the mitten. */
+/** A hand: the forearm's triangles more than 0.3 m from the elbow, which is the mitten. */
 const handTris = (man: string, side: 'L' | 'R'): Tri[] =>
-  onJoint(new RegExp(`^${man}_forearm_${side}$`)).filter((t) => t.every((v) => len(v.local) > HAND_FROM_ELBOW_M));
+  onJoint(new RegExp(`^${man}_forearm_${side}$`)).filter((t) => t.every((v) => len(v.local) > 0.3));
 
 describe('surrender: the two clips', () => {
   it('are there, at their lengths', () => {
@@ -364,7 +374,7 @@ describe('surrender: no pop and no slide', () => {
 
   it('the breath at the spine is 1-1.5 degrees, and he stands 5-10 degrees forward', () => {
     for (const man of MEN) {
-      const leans = keysOf('surrender').map((t) => spineLeanDeg(rig, poseAt('surrender', t), man));
+      const leans = keysOf('surrender').map((t) => leanOf(poseAt('surrender', t), man));
       const lo = Math.min(...leans), hi = Math.max(...leans);
       console.log(`surrender breath ${man}: ${lo.toFixed(2)}..${hi.toFixed(2)} deg`);
       expect(hi - lo, man).toBeGreaterThanOrEqual(1);
