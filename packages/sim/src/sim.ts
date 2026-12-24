@@ -244,7 +244,7 @@ import {
   DRAG_WALK_UP_TICKS,
   MEDIC_FAR_PICK_EVERY,
   MEDIC_FAR_SQ,
-  MEDIC_TAKEOVER_TILES,
+  MEDIC_TAKEOVER_COST,
   TEND_QUIET_TICKS,
   TEND_PICK_EVERY,
   TEND_STAND_SQ,
@@ -11659,6 +11659,8 @@ export class Sim {
     let best = -1;
     let bestP = 0;
     let bestD = 0;
+    // GH-3158: the best priority among far men skipped only because this is not their tick.
+    let deferredP = 3;
     for (let w = 0; w < this.count; w++) {
       if (w === m || !this.rescuable(w)) continue;
       const p = rescuePriority(side, this.side[w]);
@@ -11669,19 +11671,24 @@ export class Sim {
       if (best >= 0 && (p > bestP || (p === bestP && d >= bestD))) continue;
       // GH-3158: a far man is looked at once a second, not every tick, and fetched only where no identified enemy can
       // see him (`tileWatched`, the test a drag's safe tile passes), so a medic does not walk a long way into fire.
-      if (d > MEDIC_FAR_SQ && (this.tickCount + m) % MEDIC_FAR_PICK_EVERY !== 0) continue;
+      if (d > MEDIC_FAR_SQ && (this.tickCount + m) % MEDIC_FAR_PICK_EVERY !== 0) {
+        if (p < deferredP && this.medicKnows(m, w) && !this.claimedByOther(w, m)) deferredP = p;
+        continue;
+      }
       if (!this.medicKnows(m, w) || this.claimedByOther(w, m)) continue;
       if (d > MEDIC_FAR_SQ && this.tileWatched(side, this.posX[w] >> 16, this.posY[w] >> 16)) continue;
       best = w;
       bestP = p;
       bestD = d;
     }
-    return best;
+    // A man who comes first (D2) is never passed over for one who does not just because he is looked at once a second:
+    // wait for his tick, at most a second.
+    return best >= 0 && deferredP < bestP ? -1 : best;
   }
 
   /** GH-707 Task 5: is wounded `w` some living medic's job that `m` may not have? GH-3158: `m` may have it when every
-   *  holder is still on his way there of his own accord and `m` is nearer than he is by MEDIC_TAKEOVER_TILES. A medic who
-   *  is treating him, and one the player sent, keep him. */
+   *  holder is a medic of his own side still on his way there of his own accord, `m` is not pinned, and `m`'s walk is
+   *  shorter than the holder's by MEDIC_TAKEOVER_COST. A medic who is treating him, and one the player sent, keep him. */
   private claimedByOther(w: number, m: number): boolean {
     let mine = -1;
     for (let o = 0; o < this.count; o++) {
@@ -11689,11 +11696,20 @@ export class Sim {
       const st = this.medState[o];
       if (st === MED_TREATING) return true;
       if (st !== MED_TO_WOUNDED) continue;
-      if (this.medOrdered[o] === 1) return true;
-      if (mine < 0) mine = fx.add(this.tilesBetween(m, w), MEDIC_TAKEOVER_TILES);
-      if (mine >= this.tilesBetween(o, w)) return true;
+      if (this.medOrdered[o] === 1 || this.side[o] !== this.side[m] || this.pinned[m] === 1) return true;
+      if (mine < 0) mine = this.walkCostTo(m, w) + MEDIC_TAKEOVER_COST;
+      if (mine >= this.walkCostTo(o, w)) return true;
     }
     return false;
+  }
+
+  /** What it costs `m` to walk to wounded `w` from where he stands, walls and climbs counted (`FlowField.costAt`), on the
+   *  field `medicGoTo` would walk. No route at all reads as a cost no route can reach. */
+  private walkCostTo(m: number, w: number): number {
+    const domain = this.domainOf(m);
+    this.snapOpenTile(this.posX[w] >> 16, this.posY[w] >> 16, this.maskFor(domain));
+    const field = this.fields[this.fieldFor(this.snapX, this.snapY, domain)];
+    return field.costAt((this.posY[m] >> 16) * this.width + (this.posX[m] >> 16));
   }
 
   /** GH-3158: wounded `w` becomes medic `m`'s own pick, taken from whoever was still walking to him. The caller sets
@@ -11703,11 +11719,6 @@ export class Sim {
     this.medTarget[m] = w;
     this.medTimer[m] = 0;
     this.medOrdered[m] = 0;
-  }
-
-  /** The straight-line distance from `a` to `b`, in tiles (Q16.16). Only for two units a medic's reach apart. */
-  private tilesBetween(a: number, b: number): Fx {
-    return fx.sqrt(distSqFx(fx.sub(this.posX[b], this.posX[a]), fx.sub(this.posY[b], this.posY[a])));
   }
 
   /** GH-3158: `m` has taken wounded `w` (`claimedByOther` let him): whoever was still walking to him stops. */

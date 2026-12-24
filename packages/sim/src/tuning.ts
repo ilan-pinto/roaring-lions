@@ -670,9 +670,10 @@ export const DRAG_HOLD_REACH_SQ = 8028;
 /** ... walking straight at him, over open ground only (`canWalkUp`), for no longer than this (5 s; the 2 tiles take
  *  about 2 s). Otherwise he takes hold from where he is, so a man he cannot get beside is never left. */
 export const DRAG_WALK_UP_TICKS = 100;
-/** GH-3158: a free medic takes over a fallen man from one still walking to him when he is nearer by this many tiles
- *  (Q16.16; 3 tiles, about 3 s of walking), so two medics at about the same distance never trade him back and forth. */
-export const MEDIC_TAKEOVER_TILES = 196608;
+/** GH-3158: a free medic takes over a fallen man from one still walking to him when his own walk is shorter by this much
+ *  (flow-field cost units, COST_ORTH a tile: 3 open tiles, about 3 s), so two medics at about the same distance never
+ *  trade him back and forth, and one behind a wall is not counted as near. */
+export const MEDIC_TAKEOVER_COST = 30;
 /** GH-3158: a fallen man past this (squared tiles, Q16.16: 8 tiles) is fetched only when no identified enemy can see the
  *  tile he lies on ... */
 export const MEDIC_FAR_SQ = 4194304;
