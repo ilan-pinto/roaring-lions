@@ -208,7 +208,7 @@ describe('a killed squad becomes a ragdoll, on the sim clock', () => {
     } as SimEvent,
   ];
   const HOWITZER = { horizontalMS: 5.0, upMS: 2.8 };
-  const DEFAULT = { horizontalMS: 1.0, upMS: 0 };
+  const DEFAULT = { horizontalMS: 0.5, upMS: 0 };
 
   it('the push comes from the killing weapon\'s class: the killer\'s last shot, else the default (GH-1223)', async () => {
     expect(await pushAfter(fired('howitzer_155'))).toEqual(HOWITZER);
