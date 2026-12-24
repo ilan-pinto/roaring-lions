@@ -94,11 +94,10 @@ export async function skinnedFiles(): Promise<{ files: SkinnedFile[]; refused: s
 const DEATH_TICK = 40;
 const AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
 
-/** The bodies of one death of `t`, as the renderer would build them (`ragdoll-settle-lib.ts`'s own start). `lying` is the
- *  clip of a figure that neither stands nor walks (a wounded man's `idleWounded` or `crawl`), in place of `d.clip`. */
-export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death, lying?: 'idleWounded' | 'crawl'): RagdollFigureSpec[] {
+/** The bodies of one death of `t`, as the renderer would build them (`ragdoll-settle-lib.ts`'s own start). */
+export function figuresOf(t: MeshUnitTemplate, typeId: string, d: Death): RagdollFigureSpec[] {
   const e = instantiateMeshUnit(t, typeId);
-  applyMeshClip(e, lying ?? d.clip, { cut: true });
+  applyMeshClip(e, d.clip, { cut: true });
   e.mixer.update(0.2);
   if (d.left !== undefined && e.squad) concealFigures(e.squad, d.left);
   return buildFigures(e, t, AT, {

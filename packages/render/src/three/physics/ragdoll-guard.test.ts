@@ -22,7 +22,7 @@ import { PATCH_HALF_TILES, groundPatch, rigFault } from './ragdoll-rig';
 /** The patch an incident is given reaches this far each way from the unit's place, metres. */
 const PATCH_HALF_M = PATCH_HALF_TILES * METRES_PER_TILE;
 import {
-  GUARD_DROP_M, GUARD_GAP_M, GUARD_SPEED_M_S, GUARD_SPIN_RAD_S, PHYSICS_STEP_MS, RagdollIncident,
+  GUARD_DROP_M, GUARD_GAP_M, GUARD_SPEED_M_S, GUARD_SPIN_RAD_S, MAX_STEPS, PHYSICS_STEP_MS, RagdollIncident,
   type RagdollBodySpec, type RagdollFigureSpec, type StaticBox, type V3,
 } from './ragdoll-world';
 import { THROWN_AT, figuresOf, skinnedFiles, thrown, type SkinnedFile, type ThrowScene, type Thrown } from './ragdoll-throw-lib';
@@ -66,20 +66,19 @@ const lowest = (all: readonly Thrown[]): number => Math.min(...all.map((t) => t.
 const margin = (name: string, all: readonly Thrown[]): string =>
   `${name}: deaths ${all.length} spin ${worst(all, 'spinRadS').toFixed(0)} rad/s speed ${worst(all, 'speedMS').toFixed(1)} m/s ` +
   `gap ${worst(all, 'gapM').toFixed(3)} m reach ${worst(all, 'reachM').toFixed(2)} m low ${lowest(all).toFixed(2)} m ended ${all.filter((t) => t.broke).length}`;
-/** A wounded man neither stands nor walks: he dies lying still or crawling. */
-const LYING = ['idleWounded', 'crawl'] as const;
+/** The rigs of men who stand or walk. The two wounded men's rigs pass the fit test and are never ragdolls: a wounded man's
+ *  death starts already down (`settling`), which the renderer does not offer (`ThreeRenderer.ragdollOffer`). */
+const standing = (f: SkinnedFile): boolean => f.clips.length > 0;
 
 describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
   it('every fit file, 48 deaths: none ended; spin and speed under a third of their bounds, joints under half, and on the patch', () => {
     const table: string[] = [];
     let read = 0;
     let deaths = 0;
-    for (const f of files.filter(fit)) {
-      // A figure with neither clip never dies standing: the two wounded men, thrown lying still and crawling.
-      const all =
-        f.clips.length > 0
-          ? deathsOf(f).map((d) => thrown(R, figuresOf(f.template, f.file, d)))
-          : LYING.flatMap((lying) => deathsOf({ ...f, clips: ['idle'] }).map((d) => thrown(R, figuresOf(f.template, f.file, d, lying))));
+    // A walk that dropped a rig would pass every line below: the ones left out are the two wounded men's, by name.
+    expect(files.filter(fit).filter((f) => !standing(f)).map((f) => f.file)).toEqual(['wounded_kdf.glb', 'wounded_sarim.glb']);
+    for (const f of files.filter(fit).filter(standing)) {
+      const all = deathsOf(f).map((d) => thrown(R, figuresOf(f.template, f.file, d)));
       const spin = worst(all, 'spinRadS');
       const speed = worst(all, 'speedMS');
       const gap = worst(all, 'gapM');
@@ -99,8 +98,9 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
       deaths += all.length;
     }
     // Every soldier's rig on the disk: a walk that found none would pass every line above.
-    expect(read).toBe(25);
-    expect(deaths).toBeGreaterThanOrEqual(23 * 48 + 2 * 48);
+    // 23 today. An exact count on purpose: a new rig is one more row to read before this passes again.
+    expect(read).toBe(23);
+    expect(deaths).toBeGreaterThanOrEqual(23 * 48);
   }, 900_000);
 });
 
@@ -128,7 +128,7 @@ describe('GH-3108: nor where the ground is not flat and open', () => {
       if (OUT) writeFileSync(`${OUT}.${name.replace(/[^a-z0-9]+/gi, '-')}`, `${margin(name, all)}\n`);
       expect(all.length).toBeGreaterThanOrEqual(23 * 16);
       expect(all.filter((t) => t.broke).length).toBe(0);
-      // Read 24 Dec, the worst of the four: 505 rad/s (the wall), 16 m/s, 0.26 m and 13.7 m (both the slope).
+      // Read 24 Dec, the worst of the four: 505 rad/s (the wall), 14.9 m/s, 0.26 m and 13.7 m (both the slope).
       expect(worst(all, 'spinRadS')).toBeLessThan(GUARD_SPIN_RAD_S * 0.6);
       expect(worst(all, 'speedMS')).toBeLessThan(GUARD_SPEED_M_S / 3);
       expect(worst(all, 'gapM')).toBeLessThan(GUARD_GAP_M * 0.6);
@@ -176,6 +176,20 @@ describe('GH-3108: a rig that flies apart always does', () => {
     expect(inc.frozen).toBe(true);
   });
 
+  it('a freeze says which it was: a box set down comes to rest; a body lobbed 46 m up is still in the air when the 4 s run out', () => {
+    // A flat slab lying on the ground: nothing to roll.
+    const slab = body([0, 0, 0], { at: [30, 0.06, 30], capsule: { centre: [30, 0.06, 30], rot: [0, 0, 0.7071068, 0.7071068], halfHeight: 0.2, radius: 0.05 } });
+    const rested = run([{ bodies: [slab] }]);
+    expect(rested.frozen).toBe(true);
+    expect(rested.steps).toBeLessThan(MAX_STEPS);
+    expect(rested.atLimit).toBe(false);
+    const lobbed = run([{ bodies: [body([0, 30, 0])] }]);
+    expect(lobbed.broke).toBe(false);
+    expect(lobbed.frozen).toBe(true);
+    expect(lobbed.steps).toBe(MAX_STEPS);
+    expect(lobbed.atLimit).toBe(true);
+  });
+
   it('spin alone: a body that reports turning at 2,000 rad/s is ended on that step; at 300, more than any sound one does, it is not', () => {
     // No throw makes a free body turn that fast: one thrown turning at 20,000 rad/s reads 47 after a step (the library holds it).
     // Only a joint solved wrong gets past that, so the body's own report is what is set here.
@@ -195,7 +209,10 @@ describe('GH-3108: a rig that flies apart always does', () => {
     // No question failed, so none is named.
     expect(sound.brokeBy).toBeNull();
     sound.dispose();
-    expect(told(Number.NaN).broke).toBe(true);
+    // A spin that is not a number is asked first, so it is put down to spin.
+    const lost = told(Number.NaN);
+    expect(lost.broke).toBe(true);
+    expect(lost.brokeBy).toBe('spin');
     expect(300).toBeLessThan(GUARD_SPIN_RAD_S);
   });
 

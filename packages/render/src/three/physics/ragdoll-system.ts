@@ -90,14 +90,21 @@ export interface RagdollUpdate<H> {
 }
 
 /**
- * GH-3108: what the ragdolls did with the deaths they were offered, since the renderer was built. The guard ending a ragdoll
- * is a net under a rig or a solve gone wrong, never a way a shipped unit dies: `ended` is 0 for every rig the ragdolls can
- * carry (`ragdoll-tally.test.ts`), and anything else here is a defect to report. `Renderer.ragdollTally()` hands it out.
+ * GH-3108: what became of the deaths the ragdolls took, since the renderer was built. The guard ending a ragdoll is a net
+ * under a rig or a solve gone wrong, never a way a shipped unit dies: `ended` is 0 for every shipped rig of men who stand or
+ * walk (`ragdoll-tally.test.ts`), and anything else is a defect to report. `Renderer.ragdollTally()` hands it out.
+ *
+ * Not counted: a death offered while the cap is full, one that draws no figure, and one offered before Rapier has loaded.
+ * Those were never the ragdolls'. `api.ts` declares the same shape; `ragdoll-tally.test.ts` holds the two equal, both ways.
  */
 export interface RagdollTally {
-  /** Incidents handed to the physics, and how they ended: frozen at rest, or ended by the guard (the rest are in flight). */
+  /** Incidents handed to the physics (at the handoff, not at the claim), and how they ended; the rest are in flight. */
   readonly handed: number;
+  /** Frozen and filed as a corpse. `settledAtLimit` of them froze because the 4 s ran out (`MAX_STEPS`), not because every
+   *  body had come to rest: most do, still creeping at centimetres a second. */
   readonly settled: number;
+  readonly settledAtLimit: number;
+  /** Ended by the guard. */
   readonly ended: number;
   /** The guard's endings by unit type, and by the question the body failed. */
   readonly endedByType: Readonly<Record<string, number>>;
@@ -110,6 +117,7 @@ export class RagdollSystem<H> {
   readonly cap: number;
   private handed = 0;
   private settledCount = 0;
+  private settledAtLimit = 0;
   private readonly endedByType = new Map<string, number>();
   private readonly endedBy = new Map<GuardCause, number>();
   private readonly unfitByType = new Map<string, number>();
@@ -160,13 +168,15 @@ export class RagdollSystem<H> {
   claim(death: RagdollDeath<H>): boolean {
     if (!this.ready) return false;
     const figures = drawnFigureRoots(death.entity.root).length;
-    if (figures === 0 || this.figuresInUse + figures > this.cap) return false;
+    if (figures === 0) return false;
     // GH-3108: a figure in centimetres, in unjoined pieces or with no body is not a ragdoll. It dies by its clip, as on `low`.
+    // Asked before the cap, so the count of such deaths does not depend on how busy the ragdolls are.
     if (this.fit(death.entity.root) !== null) {
       const type = death.entity.typeId;
       this.unfitByType.set(type, (this.unfitByType.get(type) ?? 0) + 1);
       return false;
     }
+    if (this.figuresInUse + figures > this.cap) return false;
     this.pending.push({ death, tHandoffMs: death.deathTick * MS_PER_TICK + HANDOFF_MS, figures });
     this.pending.sort((a, b) => a.death.deathTick - b.death.deathTick || a.death.entityId - b.death.entityId);
     return true;
@@ -200,6 +210,7 @@ export class RagdollSystem<H> {
       if (!a.inc.frozen) continue;
       this.active.splice(k, 1);
       this.settledCount++;
+      if (a.inc.atLimit) this.settledAtLimit++;
       settled.push({ entity: a.entity, x: a.entity.root.position.x, z: a.entity.root.position.z });
     }
     return { taken, settled, refused };
@@ -213,6 +224,7 @@ export class RagdollSystem<H> {
     return {
       handed: this.handed,
       settled: this.settledCount,
+      settledAtLimit: this.settledAtLimit,
       ended,
       endedByType: Object.fromEntries(this.endedByType),
       endedBy,

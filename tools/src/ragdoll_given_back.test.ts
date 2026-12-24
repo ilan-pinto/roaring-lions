@@ -133,7 +133,7 @@ interface Killed {
   said: string[];
 }
 const NO_TALLY: RagdollTally = {
-  handed: 0, settled: 0, ended: 0, endedByType: {}, endedBy: { place: 0, spin: 0, speed: 0, ground: 0, joint: 0 }, unfitByType: {},
+  handed: 0, settled: 0, settledAtLimit: 0, ended: 0, endedByType: {}, endedBy: { place: 0, spin: 0, speed: 0, ground: 0, joint: 0 }, unfitByType: {},
 };
 
 /**
@@ -183,7 +183,10 @@ async function world(id: string, quality: RenderQuality) {
 async function killOne(id: string, quality: RenderQuality, breakIt: boolean, how: How = {}): Promise<Killed> {
   const { sim, r, p, on, step, victim } = await world(id, quality);
   const said: string[] = [];
-  const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => void said.push(String(line)));
+  // What the ragdolls say, and only that: another part of the renderer may warn about something else.
+  const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+    if (String(line).startsWith('ragdolls:')) said.push(String(line));
+  });
   sim.debugKill(victim);
   const out: Killed = {
     held: 0, refused: 0, dyingAfter: -1, rootsAfter: -1, corpses: 0, stillDying: 0, corpse: [], root: [], corpseAt: -1, visibleAfter: null, corpseRoots: 0,
@@ -262,7 +265,7 @@ describe('GH-3108: a soldier whose ragdoll goes wrong falls by his clip', () => 
     const off = await killOne('sarim_rifles', QUALITY_PRESETS.low, false);
     const kept = await killOne('sarim_rifles', ON, false);
     // The ordinary case, as the count has it: handed, at rest, not ended, and nothing said.
-    expect(kept.tally).toEqual({ ...NO_TALLY, handed: 1, settled: 1 });
+    expect(kept.tally).toEqual({ ...NO_TALLY, handed: 1, settled: 1, settledAtLimit: kept.tally.settledAtLimit });
     expect(kept.said).toEqual([]);
     expect(kept.held).toBe(1);
     expect(kept.refused).toBe(0);

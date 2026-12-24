@@ -46,17 +46,17 @@ export const FIGURE_MASS_KG = 80;
  * none is a claim about a human body (a thrown arm turns at about 130 rad/s). The guard is a net: it ends no ragdoll of a rig
  * the ragdolls can carry (`ragdoll-tally.test.ts`, the census), and `RagdollSystem.tally` counts the day it does.
  *
- * The margin, read on 24 Dec with the strongest munition push (`ragdoll-guard.test.ts` holds every line; `RAGDOLL_GUARD=<file>`
- * writes the table). "Open" is flat open ground, the 25 rigs the ragdolls can carry, 48 deaths each; "worst" adds a wall at
- * 1.5 m, a 5 m yard, a 25% slope and a terrace, the 23 standing rigs, 16 deaths each:
+ * The margin, read on 24 Dec with the strongest munition push, on the 23 shipped rigs of men who stand or walk
+ * (`ragdoll-guard.test.ts` holds a line for each row; `RAGDOLL_GUARD=<file>` writes the table). "Open" is flat open ground,
+ * 48 deaths a rig; "worst" adds a wall at 1.5 m, a 5 m yard, a 25% slope and a terrace, 16 deaths a rig each:
  *
  * | bound                 | limit       | open            | worst            | limit / worst |
  * |---|---|---|---|---|
  * | spin                  | 1,000 rad/s | 234 (Digger Crew) | 505 (the wall) | 2.0 |
  * | speed over a step     | 60 m/s      | 14.4            | 14.9             | 4.0 |
  * | off its joint         | 0.5 m       | 0.22 (Charge Squad) | 0.26 (the slope) | 2.0 |
- * | from the patch centre | 18 m        | 9.7             | 13.7 (down the slope) | 1.3 (4.3 m spare) |
- * | under the patch's lowest point | 3 m | 0.28 under    | on the slope's own ground | 2.7 m spare |
+ * | to the patch's edge   | 18 m from its centre | 9.7 from where the figure stood | 13.7 (down the slope) | 1.3 (about 4 m spare; a figure stands within a tile of the centre) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | the slope: 3.3 m under where it stood, on ground that falls 4.6 m to the edge | 2.7 m spare in the open |
  *
  * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
  * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
@@ -73,8 +73,8 @@ export const GUARD_GAP_M = 0.5;
  * for ever.
  */
 export const GUARD_DROP_M = 3;
-/** Which of the guard's questions a body failed: where it is is not a number, it spins or moves too fast, it left the ground it
- *  was given, or it left its joint. */
+/** Which of the guard's questions a body failed: where it is is not a number, it spins too fast (or its spin is not a
+ *  number: spin is asked first), it moves too fast, it left the ground it was given, or it left its joint. */
 export type GuardCause = 'place' | 'spin' | 'speed' | 'ground' | 'joint';
 export const GUARD_CAUSES: readonly GuardCause[] = ['place', 'spin', 'speed', 'ground', 'joint'];
 export const RAGDOLL_FRICTION = 0.9;
@@ -156,6 +156,8 @@ export class RagdollIncident {
   /** Steps taken. */
   steps = 0;
   frozen = false;
+  /** Frozen because `MAX_STEPS` ran out, not because every body had been still for `FREEZE_QUIET_STEPS`: drawn as it was then. */
+  atLimit = false;
   /** GH-3108: the guard ended this incident (it is `frozen` too): its pose is not a pose to draw. */
   broke = false;
   /** GH-3108: the question the guard's last no was to (`sound`); null while it has said none. */
@@ -347,6 +349,7 @@ export class RagdollIncident {
     this.quietSteps = still ? this.quietSteps + 1 : 0;
     if (this.quietSteps >= FREEZE_QUIET_STEPS || this.steps >= MAX_STEPS) {
       this.frozen = true;
+      this.atLimit = this.quietSteps < FREEZE_QUIET_STEPS;
       this.prev = this.cur.slice();
       this.dispose();
     }
