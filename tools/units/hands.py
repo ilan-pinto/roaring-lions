@@ -576,7 +576,9 @@ def _open(side, s):
                                     [KNUCKLE_Y[0] - 0.004, KNUCKLE_Y[0], KNUCKLE_Y[1], KNUCKLE_Y[2], KNUCKLE_Y[3], KNUCKLE_Y[3] - 0.005]))
     rings = [[np.array((a, OPEN_STUB[2] * s, b)) for (a, b) in _ngon(n_palm, OPEN_STUB[0] * s, OPEN_STUB[1] * s)]]
     for k in range(4):
-        rings.append([np.array((a + xc[k] * s, ys[k] * s if k < 3 else arc(a) * s, b)) for (a, b) in _ngon(n_palm, br[k] * s, th[k] * s)])
+        # the knuckle ring is thinned onto the fingers' own section, so no step shows at a finger's root
+        tk, zc = (th[k], 0.0) if k < 3 else (0.022, -0.003)
+        rings.append([np.array((a + xc[k] * s, ys[k] * s if k < 3 else arc(a) * s, b + zc * s)) for (a, b) in _ngon(n_palm, br[k] * s, tk * s)])
     last = np.mean(np.array(rings[-1]), axis=0)
     _loft(m, "palm", rings, apex=last + np.array((0.0, 0.004 * s, 0.0)))
     _close_holes(m, "palm")                                 # the wrist stub's end

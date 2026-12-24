@@ -1,5 +1,5 @@
-"""The surrender's arm library (GH-2817): the open hand (`hands.py`), the sleeves and the shoulder cap
-(`arm_parts.py`), each in its own frame, UNSKINNED, on PATCH-LOCAL UVs.
+"""The surrender's arm library (GH-2817): the open hand (`hands.py`), the sleeves and the armhole liner
+(`arm_parts.py`), READY TO PLACE: at the figure's own size, on the figure's own atlas UVs.
 
     blender --background --factory-startup --python tools/units/export_open_arm_lib.py [-- OUT_DIR]
 
@@ -7,15 +7,17 @@ Writes `art/parts/hands/open_arm_lib.glb` and `open_arm_lib.blend`. It does not 
 with `export_yup=False`: the numbers in the file are the part-local numbers. The GLB is the same bytes on every
 run; the .blend is Blender's own and is not.
 
-Parts, by ANATOMICAL side (in the rigs the anatomical RIGHT arm is bone side `_L`, as in `hands-pass.ts`):
-    inf_open_R/_L                  the open gloved hand, wrist crease at the origin
-    inf_upperarm_R/_L              shoulder pivot at the origin, elbow at +Y
-    inf_forearm_R/_L               elbow at the origin, wrist at +Y; the hand goes at (0, forearm_m, 0)
-    inf_cap_<figure>_R/_L          the shoulder cap, figure rest axes, origin at the shoulder pivot (spine bone)
+TO USE: add each vertex at `joint origin + R * position`, R being the part's frame in the pose. No scale, no
+offset, no UV mapping. By ANATOMICAL side (in the rigs the anatomical RIGHT arm is bone side `_L`):
+    inf_upperarm_<figure>_R/_L   frame at the shoulder pivot, +Y to the elbow
+    inf_forearm_<figure>_R/_L    frame at the elbow, +Y to the wrist
+    inf_hand_<figure>_R/_L       the SAME frame as the forearm: already at the wrist (extras `wrist_m`)
+    inf_liner_<figure>_R/_L      the figure's rest axes at the shoulder pivot, on the spine bone
+The frames are spelled out in `arm_parts.py`.
 
-Scene extras `rl_open_arm_lib` (JSON): the lengths, and per team the atlas rectangles. UV is patch-local:
-    atlas u = (x + 0.5 + u * (w - 1)) / W,  atlas v = (y + 0.5 + (down ? 1 - v : v) * (h - 1)) / H
-Patch keys `L` / `R` are BONE sides, as in `HANDS_TEAMS.sleevePatch`.
+The figure's own flat shoulder ball (spine-bound, zero-UV-area, within 0.080 m of the pivot, 72 triangles a
+side) is 72 mm in radius and pokes out of the sleeve head: bind those vertices to the OLD upper-arm joint, whose
+head is the ball's centre. It then looks the same in every other clip and leaves with the old arm in this one.
 """
 import json
 import os
@@ -33,36 +35,27 @@ import hands_blender as HB  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_OUT = os.path.join(REPO, "art", "parts", "hands")
 
-#: Solid, single-cloth rectangles (x, y, width, height) of each team's own baked atlas. Another team adds a row
-#: (and its own cap, in `arm_parts.CAPS`).
-PATCHES = {
-    "sarim_rifles": {
-        "atlas": [2048, 1024],
-        "sleevePatch": {"L": {"rect": [211, 532, 18, 36], "down": False}, "R": {"rect": [787, 507, 39, 26], "down": False}},
-        "glovePatch": {"L": {"rect": [176, 204, 19, 28], "down": False}, "R": {"rect": [176, 204, 19, 28], "down": False}},
-    },
-}
-
-
-def hand_part(side):
+def hand_part(side, figure):
+    """The open hand at the figure's size, in the FOREARM's frame, on the figure's glove rectangle."""
     h = H.build("open", side)
     V = h["verts"]
     lo, hi = V.min(axis=0), V.max(axis=0)
     # planar over the hand's own breadth and length, mirrored for the left so both sample alike
     u = (V[:, 0] - lo[0]) / (hi[0] - lo[0])
-    uv = np.stack((1.0 - u if side == "L" else u, (V[:, 1] - lo[1]) / (hi[1] - lo[1])), axis=1)
-    return dict(h, uvs=uv)
+    if side == "L":
+        u = 1.0 - u
+    skin = A.SKINS[figure]
+    (x, y, w, ht), (aw, ah) = skin["glove"], skin["atlas"]
+    uv = np.stack(((x + 0.5 + u * (w - 1)) / aw, (y + 0.5 + (V[:, 1] - lo[1]) / (hi[1] - lo[1]) * (ht - 1)) / ah), axis=1)
+    return dict(h, verts=V * A.scale_of(figure) + (0.0, A.forearm_m(figure), 0.0), uvs=uv)
 
 
 def parts():
-    for side in "RL":
-        yield f"inf_open_{side}", hand_part(side)
-    for kind in ("upperarm", "forearm"):
+    for figure in sorted(A.SHAPES):
         for side in "RL":
-            yield f"inf_{kind}_{side}", A.part(kind, side)
-    for figure in sorted(A.CAPS):
-        for side in "RL":
-            yield f"inf_cap_{figure}_{side}", A.part("cap", side, figure)
+            yield f"inf_hand_{figure}_{side}", hand_part(side, figure)
+            for kind in ("upperarm", "forearm", "liner"):
+                yield f"inf_{kind}_{figure}_{side}", A.part(kind, side, figure)
 
 
 def main():
@@ -76,13 +69,16 @@ def main():
         tris[name] = len(ob.data.polygons)
         if tris[name] != len(part["tris"]):
             raise SystemExit(f"[open_arm] {name}: {tris[name]} triangles in Blender, {len(part['tris'])} built")
-    for figure in sorted(A.CAPS):
+    figures = {}
+    for figure in sorted(A.SHAPES):
         for side in "RL":
-            arm = sum(tris[n] for n in (f"inf_upperarm_{side}", f"inf_forearm_{side}", f"inf_open_{side}", f"inf_cap_{figure}_{side}"))
+            arm = sum(tris[f"inf_{k}_{figure}_{side}"] for k in ("upperarm", "forearm", "hand", "liner"))
             if arm > A.ARM_CAP:
                 raise SystemExit(f"[open_arm] {figure} arm {side}: {arm} triangles, the cap is {A.ARM_CAP}")
-    lib = {"version": 1, "ref_stature_m": H.REF_STATURE, "upper_m": A.UPPER_M, "forearm_m": A.FOREARM_M, "elbow_radius_m": list(A.ELBOW_R),
-           "anatomical_to_bone": {"R": "_L", "L": "_R"}, "stature_m": A.STATURE, "triangles": tris, "patches": PATCHES}
+        figures[figure] = {"stature_m": A.SHAPES[figure]["stature"], "upper_m": A.upper_m(figure), "forearm_m": A.forearm_m(figure),
+                           "wrist_m": [0.0, A.forearm_m(figure), 0.0], "elbow_radius_m": A.SHAPES[figure]["elbow_r"],
+                           "skin": A.SKINS[figure]}
+    lib = {"version": 2, "scaled": True, "anatomical_to_bone": {"R": "_L", "L": "_R"}, "triangles": tris, "figures": figures}
     bpy.context.scene["rl_open_arm_lib"] = json.dumps(lib, sort_keys=True)
     blend = os.path.join(out_dir, "open_arm_lib.blend")
     bpy.context.preferences.filepaths.save_version = 0        # no .blend1 beside the source

@@ -6,7 +6,7 @@
 that value in place of the shipped one, and the check must then FAIL.
 
   closed    every part is a closed, consistently wound shell set (positions welded)
-  caps      a hand <= 400 triangles; upper arm + forearm + hand + cap <= 700
+  caps      a hand <= 400 triangles; upper arm + forearm + hand + liner <= 700
   elbow     at every 5 degrees of bend from 0 to 130, no point of the ball of radius 0.84 x the elbow radius
             about the pivot is outside both sleeves, and the two sleeves cross
   fingers   no two of the four fingers and the thumb touch or cross
@@ -24,6 +24,7 @@ sys.path.insert(0, HERE)
 import arm_parts as A  # noqa: E402
 import hands as H  # noqa: E402
 
+FIG = "sarim_rifles"
 LIB = os.path.join(os.path.dirname(os.path.dirname(HERE)), "art", "parts", "hands", "open_arm_lib.glb")
 BALL = 0.84
 MIN_GAP_M = 0.0008
@@ -130,15 +131,15 @@ def ball(r, n=1200):
 
 
 def bent(V, deg):
-    """The forearm on the elbow at `deg` of bend: +Y swung toward -Z, about X, at (0, UPPER_M, 0)."""
+    """The forearm on the elbow at `deg` of bend: +Y swung toward -Z, about X, at the upper arm's elbow."""
     a = math.radians(deg)
     R = np.array(((1, 0, 0), (0, math.cos(a), math.sin(a)), (0, -math.sin(a), math.cos(a))))
-    return V @ R.T + (0.0, A.UPPER_M, 0.0)
+    return V @ R.T + (0.0, A.upper_m(FIG), 0.0)
 
 
 def elbow(upper, fore):
-    """(worst outside count, the bend it is at, per-bend counts at 0/45/90/130)."""
-    P = ball(BALL * min(A.ELBOW_R)) + (0.0, A.UPPER_M, 0.0)
+    """(outside counts by bend, whether the sleeves cross at every bend, the number of points)."""
+    P = ball(BALL * (A.SHAPES[FIG]["elbow_r"] - 0.001)) + (0.0, A.upper_m(FIG), 0.0)
     out, crossing = {}, True
     for deg in range(0, 131, 5):
         V = bent(fore[0], deg)
@@ -177,26 +178,28 @@ def main():
             fails.append(name)
 
     if "overlap" in args:
-        for kind, fn in (("upperarm", "upperarm"), ("forearm", "forearm")):
-            p = A.part(fn, "R", overlap=float(args["overlap"]))
-            parts[f"inf_{kind}_R"] = (p["verts"], p["tris"])
+        for kind in ("upperarm", "forearm"):
+            p = A.part(kind, "R", FIG, overlap=float(args["overlap"]))
+            parts[f"inf_{kind}_{FIG}_R"] = (p["verts"], p["tris"])
     if "abd" in args:
         H.OPEN_ABD = tuple(float(x) for x in args["abd"].split(","))
         h = H.build("open", "R")
-        parts["inf_open_R"] = (h["verts"], h["tris"])
+        parts[f"inf_hand_{FIG}_R"] = (h["verts"], h["tris"])
 
     bad = {n: open_edges(*p) for n, p in parts.items()}
     check("closed", not any(bad.values()), f"{len(parts)} parts, open or doubled edges {sum(bad.values())}")
     n = {k: len(p[1]) for k, p in parts.items()}
-    arms = {s: sum(n[x] for x in (f"inf_upperarm_{s}", f"inf_forearm_{s}", f"inf_open_{s}", f"inf_cap_sarim_rifles_{s}")) for s in "RL"}
-    check("caps", max(n["inf_open_R"], n["inf_open_L"]) <= 400 and max(arms.values()) <= A.ARM_CAP, f"hand {n['inf_open_R']}, arm {arms}")
-    for s in "R":
-        out, crossing, total = elbow(parts[f"inf_upperarm_{s}"], parts[f"inf_forearm_{s}"])
+    arms = {s: sum(n[f"inf_{k}_{FIG}_{s}"] for k in ("upperarm", "forearm", "hand", "liner")) for s in "RL"}
+    hand = n[f"inf_hand_{FIG}_R"]
+    check("caps", max(hand, n[f"inf_hand_{FIG}_L"]) <= 400 and max(arms.values()) <= A.ARM_CAP, f"hand {hand}, arm {arms}")
+    for s in "RL":
+        upper, fore = parts[f"inf_upperarm_{FIG}_{s}"], parts[f"inf_forearm_{FIG}_{s}"]
+        out, crossing, total = elbow(upper, fore)
         check(f"elbow {s}", not any(out.values()) and crossing,
               f"points outside both sleeves of {total} at 0/45/90/130 deg: {[out[d] for d in (0, 45, 90, 130)]}, worst {max(out.values())}; "
-              f"ball radius {BALL * min(A.ELBOW_R) * 1000:.1f} mm; sleeves cross at every bend: {crossing}")
+              f"ball radius {BALL * (A.SHAPES[FIG]['elbow_r'] - 0.001) * 1000:.1f} mm; sleeves cross at every bend: {crossing}")
     for s in "RL":
-        gaps = finger_gaps(*parts[f"inf_open_{s}"])
+        gaps = finger_gaps(*parts[f"inf_hand_{FIG}_{s}"])
         check(f"fingers {s}", min(gaps) >= MIN_GAP_M, f"least gap between two digits {min(gaps) * 1000:.2f} mm (floor {MIN_GAP_M * 1000:.1f})")
     if fails:
         sys.exit(1)
