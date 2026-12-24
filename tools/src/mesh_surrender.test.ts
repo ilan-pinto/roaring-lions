@@ -47,10 +47,6 @@ const CLIPS = ['surrenderIn', 'surrender'] as const;
 /** Accepted teams whose weapon goes further into its own man than the limit allows, mm: open, not allowed. */
 const INTO_HIMSELF_OPEN: Readonly<Record<string, number>> = { rpg_team: 65, militia_cell: 65 };
 
-/** Teams baked before the liner was set behind their shirt (GH-2817): how far it stands out there, mm. Open, not
- *  allowed; a team's line goes when its file is re-baked. */
-const LINER_OPEN: Readonly<Record<string, number>> = { recoilless_team: 80, manpad_team: 57 };
-
 /** One vertex: its joint and its place in that joint's own frame. */
 interface Vert {
   readonly joint: Node;
@@ -895,12 +891,7 @@ if (worn) describe('surrender: the worn arms', () => {
       }
     }
     console.log(`${id} surrender liner: furthest outside the shirt ${(worst.m * 1000).toFixed(1)} mm (${worst.at || 'none'})`);
-    const open = LINER_OPEN[id];
-    if (open === undefined) expect(worst.m, worst.at).toBeLessThanOrEqual(0.005);
-    else {
-      expect(worst.m, worst.at).toBeLessThanOrEqual(open / 1000);
-      expect(worst.m, `${id} is re-baked: take it out of LINER_OPEN`).toBeGreaterThan(0.005);
-    }
+    expect(worst.m, worst.at).toBeLessThanOrEqual(0.005);
   });
 
   it('the sleeves meet at the elbow while he wears them', () => {
