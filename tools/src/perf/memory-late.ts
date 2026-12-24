@@ -9,7 +9,7 @@
 // It uses the sim's own dev hooks (`spawn`, `debugDestroyStructure`), so the mission is spent afterwards: read it last.
 
 export interface LateReport {
-  /** Vehicle types put in view. */
+  /** Vehicle types put in view: every one the mission loaded that it can field. Empty for a mission on foot. */
   vehicles: string[];
   /** Building types of which one stood and then fell in view. */
   fell: string[];
@@ -70,7 +70,7 @@ export const LATE_SCRIPT = `(async () => {
 
 /** Why a report is not the late mission, or null. A script that placed nothing would read exactly like a mission that needs nothing. */
 export function lateProblem(r: LateReport): string | null {
-  if (r.vehicles.length === 0) return 'no vehicle type was put in view';
+  if (r.fell.length === 0) return 'no building fell';
   if (r.ruins.length === 0) return 'no ruin was drawn';
   if (!r.wrecksReady) return 'a ruin failed to load';
   if (r.missing.length > 0) return `${r.missing.length} picture(s) of a type in view never reached the graphics card: ${r.missing.slice(0, 5).join(', ')}`;

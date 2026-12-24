@@ -5,8 +5,9 @@ const ok: LateReport = { vehicles: ['jeep'], fell: ['wall'], ruins: ['wall'], mi
 
 describe('GH-3173: a late reading that is not one is refused', () => {
   it('takes a whole report', () => expect(lateProblem(ok)).toBeNull());
+  it('takes a mission on foot', () => expect(lateProblem({ ...ok, vehicles: [] })).toBeNull());
   it.each([
-    [{ vehicles: [] }, /no vehicle/],
+    [{ fell: [] }, /no building fell/],
     [{ ruins: [] }, /no ruin/],
     [{ wrecksReady: false }, /failed to load/],
     [{ missing: ['jeep: normalMap'] }, /1 picture.*jeep: normalMap/],
