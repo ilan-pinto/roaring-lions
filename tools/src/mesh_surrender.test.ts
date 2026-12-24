@@ -594,13 +594,18 @@ if (optic) describe('surrender: the optic is off his face', () => {
   it('hangs on his chest at every settled key, clear of his face and his hands, and never flies there', () => {
     const box = () => onJoint(new RegExp(`^${optic}_optic$`));
     const settled = [...keysOf('surrenderIn').filter((t) => t >= settledS - 1e-6).map((t) => ['surrenderIn', t] as const), ...keysOf('surrender').map((t) => ['surrender', t] as const)];
-    let face = Infinity, below = Infinity, chest = 0, hand = Infinity;
+    let face = Infinity, low = Infinity, high = -Infinity, chest = 0, hand = Infinity;
     for (const [name, t] of settled) {
       const pose = poseAt(name, t);
       const at = posed(rig, pose, box());
       face = Math.min(face, soupDistance(at, posed(rig, pose, onJoint(new RegExp(`^${optic}_(head|neck)$`))), 0.5));
       const ys = at.flat().map((p) => p[1]);
-      below = Math.min(below, rig.worlds(pose)(`${optic}_head`).t[1] - (Math.min(...ys) + Math.max(...ys)) / 2);
+      // how far up his trunk its middle hangs: 0 at the waist (the spine joint), 1 at the neck joint
+      const w = rig.worlds(pose);
+      const waist = w(`${optic}_spine`).t[1];
+      const up = ((Math.min(...ys) + Math.max(...ys)) / 2 - waist) / (w(`${optic}_neck`).t[1] - waist);
+      low = Math.min(low, up);
+      high = Math.max(high, up);
       chest = Math.max(chest, soupDistance(at, posed(rig, pose, onJoint(new RegExp(`^${optic}_spine$`))), 0.5));
     }
     for (const name of CLIPS) {
@@ -617,10 +622,11 @@ if (optic) describe('surrender: the optic is off his face', () => {
       for (let i = 0; i < now.length; i++) fast = Math.max(fast, len(sub(now[i], was[i])) / dt);
       was = now;
     }
-    console.log(`${id} surrender optic: ${(face * 1000).toFixed(0)} mm off the head and scarf, ${(below * 1000).toFixed(0)} mm under the head joint, ${(chest * 1000).toFixed(0)} mm off the chest, hands ${(hand * 1000).toFixed(0)} mm, fastest ${fast.toFixed(2)} m/s`);
+    console.log(`${id} surrender optic: ${(face * 1000).toFixed(0)} mm off the head and scarf, ${(low * 100).toFixed(0)}-${(high * 100).toFixed(0)}% of the way from waist to neck, ${(chest * 1000).toFixed(0)} mm off the chest, hands ${(hand * 1000).toFixed(0)} mm, fastest ${fast.toFixed(2)} m/s`);
     // the scarf hangs down over the chest, so the box may lie close against it; it is its HEIGHT that takes it off his face
     expect(face, 'clear of the head and scarf').toBeGreaterThanOrEqual(0.03);
-    expect(below, 'off the face').toBeGreaterThanOrEqual(0.25);
+    expect(low, 'on the chest, not at the belt').toBeGreaterThanOrEqual(0.55);
+    expect(high, 'on the chest, not at the throat').toBeLessThanOrEqual(0.8);
     expect(chest, 'on the chest').toBeLessThanOrEqual(0.03);
     expect(hand, 'clear of the hands').toBeGreaterThanOrEqual(0.01);
     expect(fast, 'fastest point').toBeLessThanOrEqual(2.0);

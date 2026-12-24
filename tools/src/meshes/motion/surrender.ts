@@ -104,7 +104,9 @@ const OWN: readonly { readonly phase: number; readonly head: number; readonly fo
 /** The spotter's optic is off his face and on his chest between these, s; it hangs this far below his neck joint. */
 const OPTIC_DROP_FROM_S = 0.15;
 const OPTIC_DROP_TO_S = 0.8;
-const OPTIC_BELOW_NECK_M = 0.32;
+const OPTIC_BELOW_NECK_M = 0.14;
+/** ...and this far out from the jacket's front, clear of the scarf that hangs over his chest. */
+const OPTIC_PROUD_M = 0.01;
 /** 0 to 1 over `u`: speed up over `r` of it, hold, slow down over `r`. */
 const trapezoid = (u: number, r: number): number => {
   const c = Math.min(1, Math.max(0, u));
@@ -526,7 +528,7 @@ export function applySurrender(doc: Document, id: string): string[] {
     const y = neck[1] - OPTIC_BELOW_NECK_M;
     const chest = verts.filter((v) => v.joint === m.spine && Math.abs(v.p[1] - y) < 0.1 && Math.abs(v.p[2] - z) < 0.1);
     const depth = verts.filter((v) => v.joint === bone).map((v) => v.p[0]);
-    const hang: V3 = [Math.max(...chest.map((v) => v.p[0])) + (Math.max(...depth) - Math.min(...depth)) / 2, y, z];
+    const hang: V3 = [Math.max(...chest.map((v) => v.p[0])) + (Math.max(...depth) - Math.min(...depth)) / 2 + OPTIC_PROUD_M, y, z];
     return [{ man: m, bone, hang }];
   });
   const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!), optics.map((o) => o.bone)))];
