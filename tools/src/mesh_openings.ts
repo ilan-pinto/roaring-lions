@@ -85,20 +85,8 @@ interface Man {
   readonly turned: Uint8Array;
 }
 
-function manOf(mesh: PosedMesh, made: Float32Array, name: string): Man {
-  const list: number[] = [];
-  const gun: number[] = [];
-  const trunk: number[] = [];
-  for (const p of mesh.pieces) {
-    if (p.man !== name || p.mesh.startsWith('kit_')) continue;
-    for (let i = 0; i < p.tris.length; i += 3) {
-      list.push(p.tris[i], p.tris[i + 1], p.tris[i + 2]);
-      gun.push(p.weapon ? 1 : 0);
-      trunk.push(!p.weapon && /_(spine|pelvis)$/.test(mesh.dominant[p.tris[i]].getName()) ? 1 : 0);
-    }
-  }
-  const faces = Uint32Array.from(list);
-  // Parts: faces whose corners stand on one spot belong together.
+/** The parts a list of faces falls into: faces whose corners stand on one spot belong together. Each part is a list of face numbers. */
+function partsOf(made: Float32Array, faces: Uint32Array): number[][] {
   const up = new Map<number, number>();
   const root = (v: number): number => {
     let r = v;
@@ -124,12 +112,29 @@ function manOf(mesh: PosedMesh, made: Float32Array, name: string): Man {
     if (p) p.push(f);
     else parts.set(r, [f]);
   }
+  return [...parts.values()];
+}
+
+function manOf(mesh: PosedMesh, made: Float32Array, name: string): Man {
+  const list: number[] = [];
+  const gun: number[] = [];
+  const trunk: number[] = [];
+  for (const p of mesh.pieces) {
+    if (p.man !== name || p.mesh.startsWith('kit_')) continue;
+    for (let i = 0; i < p.tris.length; i += 3) {
+      list.push(p.tris[i], p.tris[i + 1], p.tris[i + 2]);
+      gun.push(p.weapon ? 1 : 0);
+      trunk.push(!p.weapon && /_(spine|pelvis)$/.test(mesh.dominant[p.tris[i]].getName()) ? 1 : 0);
+    }
+  }
+  const faces = Uint32Array.from(list);
+  const parts = partsOf(made, faces);
   const turned = new Uint8Array(faces.length / 3);
   const SIDES: readonly Axes[] = [
     [[0, 0, -1], [0, 1, 0], [1, 0, 0]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
     [[1, 0, 0], [0, 0, 1], [0, -1, 0]], [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]],
   ];
-  for (const part of parts.values()) {
+  for (const part of parts) {
     const own = Uint32Array.from(part.flatMap((f) => [faces[f * 3], faces[f * 3 + 1], faces[f * 3 + 2]]));
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
@@ -260,4 +265,84 @@ export function pulledCloth(doc: Document, overM: number, perS: number): Pulled 
     }
   }
   return { faces: faces.size, longestM, where };
+}
+
+export interface Loose {
+  readonly man: string;
+  readonly bone: string;
+  readonly faces: number;
+  /** The most air there is round it in any pose looked at (m). */
+  readonly airM: number;
+  readonly clip: string;
+  readonly t: number;
+}
+
+/** How far a point is from a triangle. */
+function toTriangle(p: readonly number[], a: readonly number[], b: readonly number[], c: readonly number[]): number {
+  const sub = (x: readonly number[], y: readonly number[]): number[] => [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+  const dot = (x: readonly number[], y: readonly number[]): number => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  const toEdge = (x: readonly number[], y: readonly number[]): number => {
+    const [e, d] = [sub(y, x), sub(p, x)];
+    const u = Math.min(1, Math.max(0, dot(d, e) / (dot(e, e) || 1)));
+    return Math.hypot(d[0] - u * e[0], d[1] - u * e[1], d[2] - u * e[2]);
+  };
+  const [ab, ac, ap] = [sub(b, a), sub(c, a), sub(p, a)];
+  const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+  const nn = dot(n, n);
+  if (nn > 0) {
+    const [v, w] = [dot([ap[1] * ac[2] - ap[2] * ac[1], ap[2] * ac[0] - ap[0] * ac[2], ap[0] * ac[1] - ap[1] * ac[0]], n) / nn, dot([ab[1] * ap[2] - ab[2] * ap[1], ab[2] * ap[0] - ab[0] * ap[2], ab[0] * ap[1] - ab[1] * ap[0]], n) / nn];
+    if (v >= 0 && w >= 0 && v + w <= 1) return Math.abs(dot(ap, n)) / Math.sqrt(nn);
+  }
+  return Math.min(toEdge(a, b), toEdge(b, c), toEdge(c, a));
+}
+
+/** Pieces that hang in the air: a part of at most 200 faces, on a bone of his body, with more than `airM` between it and everything bigger the man is
+ *  or holds, in a clip named (four instants of a living one, the last frame of a death). A part shrunk to nothing is not there. It is a measure for a
+ *  man bought as ONE sculpt: one built of parts has an arm of nothing but small ones. */
+export function loosePieces(doc: Document, clips: readonly string[], airM: number): Loose[] {
+  const SMALL = 200;
+  const BODY = /_(pelvis|spine|neck|head|frontscrap|shreds|(upperarm|forearm|hand|thigh|shin|foot)_[LR])$/;
+  const rig = new Rig(doc);
+  const men = menOf(rig);
+  const mesh = new PosedMesh(rig, men);
+  const made = mesh.positions(new Map(rig.rest));
+  const figures = men.map((man) => {
+    const faces = Uint32Array.from(mesh.pieces.filter((p) => p.man === man && !p.mesh.startsWith('kit_')).flatMap((p) => [...p.tris]));
+    return { man, faces, parts: partsOf(made, faces) };
+  });
+  const worst = new Map<string, Loose>();
+  for (const anim of doc.getRoot().listAnimations()) {
+    const clip = anim.getName();
+    if (!clips.includes(clip)) continue;
+    const tracks = tracksOf(anim);
+    const [t0, t1] = clipRange(tracks);
+    for (const t of /^(fall|down|wreck)/.test(clip) ? [t1] : [0, 1, 2, 3].map((i) => t0 + ((t1 - t0) * i) / 4)) {
+      const pos = mesh.positions(rig.sample(tracks, t));
+      const at = (v: number): number[] => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
+      for (const { man, faces, parts } of figures) {
+        const big = parts.filter((p) => p.length > SMALL).flat();
+        for (const [n, part] of parts.entries()) {
+          if (part.length > SMALL || !BODY.test(mesh.dominant[faces[part[0] * 3]].getName())) continue;
+          const own = [...new Set(part.flatMap((f) => [faces[f * 3], faces[f * 3 + 1], faces[f * 3 + 2]]))].map(at);
+          const lo = [0, 1, 2].map((k) => Math.min(...own.map((p) => p[k])));
+          const hi = [0, 1, 2].map((k) => Math.max(...own.map((p) => p[k])));
+          if (Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) < 0.01) continue;
+          let air = Infinity;
+          for (const f of big) {
+            const [i, j, l] = [faces[f * 3] * 3, faces[f * 3 + 1] * 3, faces[f * 3 + 2] * 3];
+            let far = false;
+            for (let k = 0; k < 3 && !far; k++) far = Math.min(pos[i + k], pos[j + k], pos[l + k]) - hi[k] > air || lo[k] - Math.max(pos[i + k], pos[j + k], pos[l + k]) > air;
+            if (far) continue;
+            const [a, b, c] = [at(faces[f * 3]), at(faces[f * 3 + 1]), at(faces[f * 3 + 2])];
+            for (const p of own) air = Math.min(air, toTriangle(p, a, b, c));
+            if (air <= airM) break;
+          }
+          if (air <= airM) continue;
+          const was = worst.get(`${man} ${n}`);
+          if (!was || air > was.airM) worst.set(`${man} ${n}`, { man, bone: mesh.dominant[faces[part[0] * 3]].getName(), faces: part.length, airM: air, clip, t });
+        }
+      }
+    }
+  }
+  return [...worst.values()];
 }

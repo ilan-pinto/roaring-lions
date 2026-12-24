@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { openings, pulledCloth, type Opening } from './mesh_openings';
+import { loosePieces, openings, pulledCloth, type Opening } from './mesh_openings';
 import { REST_IO } from './meshes/death-rest-pass';
 
 const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes');
@@ -10,11 +10,17 @@ const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..
 /** No opening larger than this, in pixels at zoom 2.5 on a screen of two pixels a point (75.4 a metre), where a man is about 3,500. The two
  *  engineer squads, whose vests are closed, show 15 to 32: a fold, a cuff. PROVISIONAL (24 Dec 2026): settled on the first repaired team. */
 const OPEN_PX = 35;
-/** Cloth between arm and chest is not pulled longer than this (m), GH-3112. */
+/** Cloth between arm and chest is not pulled longer than this (m) AND to over three times its made length, GH-3112. Cloth all on the arms and cloth
+ *  with a corner on a leg are not looked at. */
 const PULLED_M = 0.08;
+/** Air round a piece of a man that the eye takes for a piece in the air (m): one pixel at zoom 2.5 is 13 mm. */
+const AIR_M = 0.015;
+/** The men bought as one sculpt, where a small part on his body is a scrap and not a part of a kit-built arm. */
+const ONE_SCULPT = ['demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad'];
 
 /** The largest opening of a team not closed yet (GH-3105), living and dead, as it was on 24 Dec 2026. These may only go down. A team that comes
- *  under OPEN_PX must lose its row: the last test says so. */
+ *  under OPEN_PX must lose its row: its own test says so. They are facts of the models on THIS base. The Anti-Tank Team of GH-3116 (da1e62424) reads
+ *  [131, 302] and 24 pulled faces, and has two loose pieces: whoever brings the two together writes that here and adds the team to ONE_SCULPT. */
 const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>> = {
   at_nlos_team: [306, 176],
   at_team: [180, 28],
@@ -81,4 +87,11 @@ describe('no cloth is pulled between arm and chest (GH-3112)', () => {
     expect(faces, `faces pulled, the longest ${(longestM * 1000).toFixed(0)} mm: ${where}`).toBeLessThanOrEqual(owed ?? 0);
     if (owed !== undefined) expect(faces, 'repaired now: take its row out of PULLED_YET').toBeGreaterThan(0);
   }, 60_000);
+});
+
+describe('no piece of a man hangs in the air (GH-3112)', () => {
+  it.each(ONE_SCULPT)('%s: living, firing and fallen', async (team) => {
+    const loose = loosePieces(await REST_IO().read(path.join(MESHES, `${team}.glb`)), ['idle', 'move', 'fire', 'kneel', 'fall', 'fallAlt'], AIR_M);
+    expect(loose.map((l) => `${l.faces} faces on ${l.bone}, ${(l.airM * 1000).toFixed(0)} mm off in ${l.clip} at ${l.t.toFixed(2)} s`)).toEqual([]);
+  }, 180_000);
 });
