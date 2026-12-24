@@ -69,13 +69,8 @@ export function seamFaces(doc: Document, men: readonly string[]): Map<string, { 
   return out;
 }
 
-/** Takes the cloth faces off the rifles, with the corners only they used. Refuses any count but `expect`: the seam is a fact of
- *  one sculpt, and another count means another sculpt. Returns how many went, by man. */
-export function cutSeamScraps(doc: Document, men: readonly string[], expect: number): Map<string, number> {
-  const seam = seamFaces(doc, men);
-  const cut = new Set([...seam.values()].flatMap((s) => s.cloth));
-  if (cut.size !== expect) throw new Error(`seam scraps: ${cut.size} faces of cloth on the rifles, not ${expect}`);
-  const prim = rifleOf(doc);
+/** Takes the faces that start at `cut` in its index off a primitive, with the corners only they used. The rest keep their order and their bytes. */
+export function dropFaces(doc: Document, prim: Primitive, cut: ReadonlySet<number>): void {
   const indices = prim.getIndices()!;
   const old = indices.getArray()!;
   const kept: number[] = [];
@@ -101,6 +96,15 @@ export function cutSeamScraps(doc: Document, men: readonly string[], expect: num
     if (!a.listParents().some((p) => p !== doc.getRoot())) a.dispose();
   }
   if (!indices.listParents().some((p) => p !== doc.getRoot())) indices.dispose();
+}
+
+/** Takes the cloth faces off the rifles, with the corners only they used. Refuses any count but `expect`: the seam is a fact of
+ *  one sculpt, and another count means another sculpt. Returns how many went, by man. */
+export function cutSeamScraps(doc: Document, men: readonly string[], expect: number): Map<string, number> {
+  const seam = seamFaces(doc, men);
+  const cut = new Set([...seam.values()].flatMap((s) => s.cloth));
+  if (cut.size !== expect) throw new Error(`seam scraps: ${cut.size} faces of cloth on the rifles, not ${expect}`);
+  dropFaces(doc, rifleOf(doc), cut);
   return new Map([...seam].map(([m, s]) => [m, s.cloth.length]));
 }
 
@@ -157,7 +161,11 @@ export function rideAlong(doc: Document, anim: Animation, bone: Node, gun: Node,
 /** The proof that a cut took faces away and did nothing else: the rifles' faces that are left are the original's, in order, every
  *  corner's bytes the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
 export function cutFaults(original: Document, written: Document, gone: number): string[] {
-  const [a, b] = [rifleOf(original), rifleOf(written)];
+  return dropFaults(rifleOf(original), rifleOf(written), gone);
+}
+
+/** The same of any two primitives. */
+export function dropFaults(a: Primitive, b: Primitive, gone: number): string[] {
   const names = a.listSemantics();
   if (names.join() !== b.listSemantics().join()) return [`attributes ${b.listSemantics().join()}, were ${names.join()}`];
   const faces = (p: Primitive): string[] => {

@@ -1,0 +1,84 @@
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { openings, pulledCloth, type Opening } from './mesh_openings';
+import { REST_IO } from './meshes/death-rest-pass';
+
+const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes');
+
+/** No opening larger than this, in pixels at zoom 2.5 on a screen of two pixels a point (75.4 a metre), where a man is about 3,500. The two
+ *  engineer squads, whose vests are closed, show 15 to 32: a fold, a cuff. PROVISIONAL (24 Dec 2026): settled on the first repaired team. */
+const OPEN_PX = 35;
+/** Cloth between arm and chest is not pulled longer than this (m), GH-3112. */
+const PULLED_M = 0.08;
+
+/** The largest opening of a team not closed yet (GH-3105), living and dead, as it was on 24 Dec 2026. These may only go down. A team that comes
+ *  under OPEN_PX must lose its row: the last test says so. */
+const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>> = {
+  at_nlos_team: [306, 176],
+  at_team: [180, 28],
+  atgm_cell: [192, 232],
+  breach_team: [238, 55],
+  charge_squad: [199, 159],
+  digger_crew: [64, 24],
+  inf_medic_squad: [208, 18],
+  manpad_team: [124, 64],
+  militia_cell: [133, 49],
+  mortar_crew: [149, 114],
+  officer_engineer: [157, 82],
+  officer_fires: [73, 47],
+  officer_infantry: [78, 37],
+  recoilless_team: [94, 50],
+  recon_zikit: [347, 84],
+  rpg_team: [298, 166],
+  sarim_rifles: [125, 104],
+  sniper_team: [106, 19],
+  wounded_kdf: [0, 142],
+  wounded_sarim: [0, 70],
+};
+
+/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall. */
+const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, yahalom_squad: 327 };
+
+/** Not men on foot. */
+const NOT_MEN = ['moto_rpg', 'ugv_recon_dog'];
+const TEAMS = readdirSync(MESHES).filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4)).filter((f) => !NOT_MEN.includes(f)).sort();
+
+const isDeath = (clip: string): boolean => /^(fall|down)/.test(clip);
+const worst = (of: readonly Opening[]): Opening | undefined => of.reduce<Opening | undefined>((a, b) => (a === undefined || b.px > a.px ? b : a), undefined);
+const said = (o: Opening | undefined): string => (o ? `${o.man} in ${o.clip} at ${o.t.toFixed(2)} s, from ${o.facing} degrees` : 'nobody');
+
+async function measured(team: string): Promise<{ living: Opening | undefined; dead: Opening | undefined }> {
+  const doc = await REST_IO().read(path.join(MESHES, `${team}.glb`));
+  const falls = doc.getRoot().listAnimations().map((a) => a.getName()).filter((n) => /^fall/.test(n));
+  // A team with a fall never draws `down`.
+  const seen = openings(doc, ['idle', 'move', 'fire', 'kneel', ...(falls.length > 0 ? falls : ['down'])]);
+  return { living: worst(seen.filter((o) => !isDeath(o.clip))), dead: worst(seen.filter((o) => isDeath(o.clip))) };
+}
+
+describe('nobody can be looked into (GH-3105)', () => {
+  it('there are teams to look at, and every row is one of them', () => {
+    expect(TEAMS.length).toBeGreaterThan(20);
+    expect(Object.keys(OPEN_YET).concat(Object.keys(PULLED_YET)).filter((t) => !TEAMS.includes(t))).toEqual([]);
+  });
+
+  it.each(TEAMS)('%s: no opening over the limit', async (team) => {
+    const { living, dead } = await measured(team);
+    expect(living ?? dead, 'something was looked at').toBeDefined();
+    const [l, d] = OPEN_YET[team] ?? [OPEN_PX, OPEN_PX];
+    expect.soft(living?.px ?? 0, `living, pixels: ${said(living)}`).toBeLessThanOrEqual(l);
+    expect.soft(dead?.px ?? 0, `dead, pixels: ${said(dead)}`).toBeLessThanOrEqual(d);
+    // A row is a debt: once a team is closed, it goes.
+    if (OPEN_YET[team]) expect(Math.max(living?.px ?? 0, dead?.px ?? 0), 'closed now: take its row out of OPEN_YET').toBeGreaterThan(OPEN_PX);
+  }, 60_000);
+});
+
+describe('no cloth is pulled between arm and chest (GH-3112)', () => {
+  it.each(TEAMS)('%s', async (team) => {
+    const { faces, longestM, where } = pulledCloth(await REST_IO().read(path.join(MESHES, `${team}.glb`)), PULLED_M, 30);
+    const owed = PULLED_YET[team];
+    expect(faces, `faces pulled, the longest ${(longestM * 1000).toFixed(0)} mm: ${where}`).toBeLessThanOrEqual(owed ?? 0);
+    if (owed !== undefined) expect(faces, 'repaired now: take its row out of PULLED_YET').toBeGreaterThan(0);
+  }, 60_000);
+});

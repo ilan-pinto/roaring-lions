@@ -117,6 +117,7 @@
     "gait:meshes": "pnpm --filter @lions/tools gait:meshes",
     "elbow:meshes": "pnpm --filter @lions/tools elbow:meshes",
     "rest:meshes": "pnpm --filter @lions/tools rest:meshes",
+    "torn:meshes": "pnpm --filter @lions/tools torn:meshes",
     "hands:meshes": "pnpm --filter @lions/tools hands:meshes",
     "motion:meshes": "pnpm --filter @lions/tools motion:meshes",
     "meshy": "pnpm --filter @lions/tools meshy --",
