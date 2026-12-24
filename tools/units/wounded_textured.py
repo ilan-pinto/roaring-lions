@@ -60,6 +60,8 @@ FOLD = {
     **{f"foot_{s}": f"shin_{s}" for s in "LR"},
 }
 
+#: The bones an upper arm's skin must not be stretched to.
+TORSO = ("pelvis", "spine", "neck", "head")
 SHOULDER_PRONE_X = 0.52   # where the casualty rig has its shoulders (wounded.SHOULDER_X)
 SPINE_PRONE_Z = 0.11      # height of the spine joint off the ground before seating
 HEAD_TURN = math.radians(70.0)   # face to the side: a cheek on the ground, not a nose in it
@@ -402,6 +404,60 @@ def _thin(meshes, target):
         ob.data.shade_flat()
 
 
+def _unweb(ob):
+    """Cut the armpit web. The source skins smoothly from chest to upper arm, and with an arm thrown forward that
+    skin draws out into a spike (48 cm on `wounded_kdf`). A vertex that shared arm and torso keeps its heavier
+    bone, and a face that still spans both is dropped; `_shoulder_cap` fills the joint it leaves."""
+    import bmesh
+    names = [g.name.split("_", 1)[1] for g in ob.vertex_groups]
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    deform = bm.verts.layers.deform.verify()
+    lead = lambda v: max(v[deform].items(), key=lambda g: g[1])[0]
+    arm = lambda i: names[i].startswith(("upperarm", "forearm"))
+    torso = lambda i: names[i] in TORSO
+    for v in bm.verts:
+        used = [i for i, w in v[deform].items() if w > 0.0]
+        if any(map(arm, used)) and any(map(torso, used)):
+            top = lead(v)
+            v[deform].clear()
+            v[deform][top] = 1.0
+    web = [f for f in bm.faces if any(arm(lead(v)) for v in f.verts) and any(torso(lead(v)) for v in f.verts)]
+    bmesh.ops.delete(bm, geom=web, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    return len(web)
+
+
+def _shoulder_cap(ob, shoulder, elbow, bone, uv):
+    """A low-poly ball on the shoulder pivot, as thick as the sleeve there. It sits on the joint the upper arm
+    turns about, so no clip can pull it off the chest or off the arm."""
+    import bmesh
+    axis = (elbow - shoulder).normalized()
+    index = ob.vertex_groups.find(bone)
+    near = []
+    for v in ob.data.vertices:
+        out = v.co - shoulder
+        if 0.0 < out.dot(axis) < 0.14 and any(g.group == index and g.weight > 0.5 for g in v.groups):
+            near.append((out - axis * out.dot(axis)).length)
+    radius = sorted(near)[len(near) // 2]
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    deform = bm.verts.layers.deform.verify()
+    layer = bm.loops.layers.uv.active
+    made = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=radius)["verts"]
+    for v in made:
+        v.co += shoulder
+        v[deform][index] = 1.0
+    for face in {f for v in made for f in v.link_faces}:
+        face.smooth = False
+        for loop in face.loops:
+            loop[layer].uv = uv
+    bm.to_mesh(ob.data)
+    bm.free()
+    return radius
+
+
 def _bone_table(posed, crown_x):
     p = wounded.PREFIX
     v = lambda k: tuple(posed[k])
@@ -485,6 +541,18 @@ def build(team_id, out_path, tex, tris_target):
 
     if tris_target:
         _thin(final, tris_target)
+    for role, ob, _w in final:
+        cut = _unweb(ob)
+        if not cut:
+            continue
+        print(f"[{team_id}] {role}: {cut} faces between arm and torso dropped")
+        for side in "LR":
+            bone = f"{wounded.PREFIX}_upperarm_{side}"
+            index = ob.vertex_groups.find(bone)
+            sleeve = [1.0 if any(g.group == index and g.weight > 0.5 for g in v.groups) else 0.0
+                      for v in ob.data.vertices]
+            radius = _shoulder_cap(ob, posed[f"shoulder_{side}"], posed[f"elbow_{side}"], bone, _glove_uv(ob, sleeve))
+            print(f"[{team_id}] shoulder {side}: cap of radius {radius:.3f} m")
 
     for img in bpy.data.images:
         if img.size[0] > tex:

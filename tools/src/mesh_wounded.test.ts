@@ -19,7 +19,19 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { RIGGED_UNIT_MESHES } from '../../packages/app/src/mesh-catalogue';
 import { RESCUE_CLIP_NAMES, RESCUE_CLIPS } from '../../packages/render/src/three/units/rescue-pose';
-import { measureLowestVertex, measureNodePoses, measureRoleFootprint, readGlb, rotationDeltaDeg, SAMPLES } from './mesh_gait';
+import {
+  computeSkinMats,
+  measureLowestVertex,
+  measureNodePoses,
+  measureRoleFootprint,
+  nodeWorlds,
+  readAccessor,
+  readClip,
+  readGlb,
+  rotationDeltaDeg,
+  SAMPLES,
+  skinPoint,
+} from './mesh_gait';
 import { GAIT_CRAWL_ONLY } from './meshes/gait-pass';
 import { TEXTURED_INFANTRY_TYPES } from '../../packages/render/src/three/units/textured-infantry';
 
@@ -111,6 +123,47 @@ for (const u of WOUNDED) {
         });
       }
     }
+  });
+
+  describe(`${u.id}: no skin is stretched into a spike`, () => {
+    // His figure is skinned smoothly from chest to upper arm (GH-746), and with an arm thrown forward that skin
+    // drew out into a 48 cm sliver from his ribs to his elbow (GH-2998).
+    it('no triangle edge grows by more than 10 cm over its bind length, in any clip', () => {
+      let edges = 0;
+      let worst = { grown: 0, clip: '' };
+      for (const clip of CLIPS) {
+        const { tracks, start, end } = readClip(glb, clip);
+        for (let k = 0; k <= 8; k++) {
+          const worlds = nodeWorlds(glb, tracks, start + ((end - start) * k) / 8);
+          for (const node of glb.json.nodes ?? []) {
+            if (node.mesh === undefined || node.skin === undefined) continue;
+            const skin = glb.json.skins![node.skin];
+            const ibm = skin.inverseBindMatrices === undefined ? null : readAccessor(glb, skin.inverseBindMatrices);
+            const mats = computeSkinMats(skin, worlds, ibm);
+            for (const prim of glb.json.meshes![node.mesh].primitives) {
+              const pos = readAccessor(glb, prim.attributes.POSITION);
+              const joints = readAccessor(glb, prim.attributes.JOINTS_0);
+              const weights = readAccessor(glb, prim.attributes.WEIGHTS_0);
+              const index = readAccessor(glb, prim.indices!).data;
+              const posed = Array.from({ length: pos.count }, (_, v) => skinPoint(pos, joints, weights, v, mats));
+              const bind = (v: number): number[] => [0, 1, 2].map((c) => pos.data[v * 3 + c]);
+              const length = (p: readonly number[], q: readonly number[]): number => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+              for (let i = 0; i < index.length; i += 3) {
+                for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+                  const va = index[i + a];
+                  const vb = index[i + b];
+                  const grown = length(posed[va], posed[vb]) - length(bind(va), bind(vb));
+                  edges++;
+                  if (grown > worst.grown) worst = { grown, clip };
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(edges, 'edges measured').toBeGreaterThan(10_000);
+      expect(worst.grown, `longest stretch, in ${worst.clip}, metres`).toBeLessThan(0.1);
+    });
   });
 
   describe(`${u.id}: nothing under the ground, in every clip he has`, () => {
