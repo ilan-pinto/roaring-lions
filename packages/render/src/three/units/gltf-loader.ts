@@ -153,6 +153,14 @@ export function releaseImageAfterUpload(texture: THREE.Texture): void {
   texture.userData[RELEASED_IMAGE_KEY] = null;
 }
 
+/**
+ * GH-3168: is this texture armed and still waiting for its first upload? Its decoded bitmap is then open, and nothing has
+ * drawn it. False for a texture that was never armed (a node boot, a canvas), and from the upload on.
+ */
+export function awaitsFirstUpload(texture: THREE.Texture): boolean {
+  return texture.userData[RELEASED_IMAGE_KEY] === null;
+}
+
 /** Every texture any material under `root` references, armed once. */
 export function releaseImagesAfterUpload(root: THREE.Object3D): void {
   root.traverse((o) => {

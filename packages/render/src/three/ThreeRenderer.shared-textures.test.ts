@@ -9,7 +9,7 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { MESH_SCALE } from './units/mesh-anim';
 import type { BuildingMeshTemplate } from './units/mesh-building';
-import { markColdTexture } from './units/gltf-loader';
+import { markColdTexture, releaseImageAfterUpload } from './units/gltf-loader';
 import { setImageKey } from './units/shared-textures';
 
 vi.mock('three', async (importOriginal) => {
@@ -34,6 +34,8 @@ const files = vi.hoisted(() => ({
   made: [] as { url: string; slot: string; texture: unknown }[],
   /** A file whose parse waits here until the test lets it land. */
   held: {} as Record<string, Promise<void>>,
+  /** A picture's decoded bitmap, by name: the loader then arms it to be closed after its upload, as it does in the game. */
+  bitmaps: {} as Record<string, object>,
 }));
 
 vi.mock('./units/mesh-building', async (importOriginal) => {
@@ -49,6 +51,10 @@ vi.mock('./units/mesh-building', async (importOriginal) => {
         const texture = new THREE.Texture();
         if (cold) markColdTexture(texture, new Blob([name]));
         setImageKey(texture, name);
+        if (files.bitmaps[name] !== undefined) {
+          texture.image = files.bitmaps[name];
+          releaseImageAfterUpload(texture);
+        }
         (material as unknown as Record<string, unknown>)[slot] = texture;
         files.made.push({ url, slot, texture });
       }
@@ -128,6 +134,7 @@ beforeEach(() => {
   files.pictures = {};
   files.made = [];
   files.held = {};
+  files.bitmaps = {};
   cap.seen = [];
 });
 
@@ -238,5 +245,26 @@ describe('a ruin with its standing building\'s pictures', () => {
     expect(pool.size).toBe(1);
     r.dispose();
     expect(pool.size).toBe(0);
+  });
+  it('GH-3168: the loader holds a full model behind its own-bake twin when its picture is decoded and unsent, and only then', async () => {
+    const bitmap = (): object => ({ width: 2048, height: 2048, close: () => {} });
+    files.pictures = { 'house.glb': { map: 'house-base' }, 'house_lod1.glb': { map: 'house-small' }, 'hall.glb': { map: 'hall-base' } };
+    files.bitmaps = { 'house-base': bitmap(), 'house-small': bitmap(), 'hall-base': bitmap() };
+    const { r, p } = world(['house', 'hall']);
+    const held = (r as unknown as { heldFullArt: Map<string, { pictures: THREE.Texture[] }> }).heldFullArt;
+    (r as unknown as { glRenderer: unknown }).glRenderer = {}; // a legacy boot
+    await r.loadBuildingMesh('house', 'house.glb', null, undefined, 'house_lod1.glb');
+    await r.loadBuildingMesh('hall', 'hall.glb', null); // no twin: its full model draws from the first frame
+    expect([...held.keys()]).toEqual(['house']);
+    // The full model's own picture, and not the twin's (the twin draws, so three uploads it at once).
+    expect(held.get('house')?.pictures).toEqual([slotsOf(p.buildingMeshIdleTemplates.get('house')).map]);
+    // A reload of the type starts over with the new template's picture.
+    const before = held.get('house')?.pictures[0];
+    await r.loadBuildingMesh('house', 'house.glb', null, undefined, 'house_lod1.glb');
+    expect(held.get('house')?.pictures[0]).not.toBe(before);
+    expect(held.get('house')?.pictures).toEqual([slotsOf(p.buildingMeshIdleTemplates.get('house')).map]);
+    // And a reload that comes back with no twin holds nothing: the old template's pictures are disposed, not waited for.
+    await r.loadBuildingMesh('house', 'house.glb', null);
+    expect(held.size).toBe(0);
   });
 });

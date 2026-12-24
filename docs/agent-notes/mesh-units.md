@@ -1345,6 +1345,54 @@ Tests: `units/shared-textures.test.ts` (the pool and the guard), `ThreeRenderer.
 `tools/src/building_textures_shared.test.ts` (the shipped loader and three's own parser on the real files, in node).
 **Not measured: a browser.** The memory and the stall figures above are from the files and from GH-3146's own reading.
 
+### The standing house's own picture waits behind its twin (GH-3168, 24 Dec 2026)
+
+RL Old Mac read GH-3146 in play (Metal, Long Crest, 300 units, three runs each, 2f73b9c15 against ed47914fb):
+
+| the frame of | before GH-3146 | after |
+|---|---|---|
+| a house destroyed outright | 44, 43, 46 ms | 16 to 19 ms |
+| a house hit, then destroyed 3 s later | 47, 47, 47 ms | 14 to 18 ms |
+| a wall section destroyed | 26 to 29 ms | 26 to 29 ms |
+
+`tiledUploadStats` read queued 0, pictures 1, steps 17, finished 1, rushed 0 in all six house runs (the instanced path, which
+answers the "not tested through the instanced path" line above), and 21.3 MiB of graphics memory per type hit.
+
+The same reading found the next stall: the FIRST HIT on a standing house still cost 42 to 45 ms, 27 to 28 of it an upload.
+Below `STRUCTURE_LOD1_BELOW_ZOOM` a clean house draws its twin, so the full model's own 2048 picture is decoded and never
+sent (GH-2017 left it so: sending it at load cost every mission 22 MiB). The first hit scars the house, a scarred house draws
+full art, and three sent the picture whole in that frame.
+
+Now a type with an own-bake twin and an unsent full picture is HELD (`ThreeRenderer.heldFullArt`, `holdFullArt` at load,
+`StructureInstances.setFullHeld` for the instanced sets):
+
+- held, the twin draws for every building of the type, at any zoom and in any damage state, and no full set or full clone
+  is visible;
+- the first thing that would draw the full model (`fullArtWanted`: a living building scarred, holed or cut, or the camera
+  past the twin's band) puts the picture into `tiledUploads`; the hold ends in the frame the last tile lands
+  (`stepFullArtHolds`, between the zoom and the flush), 17 frames later, and never comes back;
+- the hit's flash, dust, debris, decal, light, shake and hit-stop are not the building's art and do not wait. What waits is
+  the scar and the hole on the building: 0.28 s at 60 frames a second, under the fireball (0.1 to 0.4 s) and the dust;
+- a dead building asks for nothing, and its ruin's picture is served first (the GH-3146 rule), so a house destroyed while
+  its standing picture goes up stands its ruin up 17 steps after the death is read;
+- **a repaint does not wait.** A frame handed zero elapsed time (`frame(1, 0)`: every capture tool with a stopped loop, the
+  console's `step`) lets a wanted type go in that call, and three sends the picture whole as before, so no capture
+  photographs a twin where it photographed a full model. `frameIsRepaint` is read from what `frame` was handed, BEFORE the
+  hit-stop: a hit-stop zeroes the clocks of the live frames right after a blast, and keying on those would bring the stall
+  back. `wrecksReady()` and the twin's A/B switch off let every hold go too;
+- legacy renderer only; the shanty (sent at load) and the wall (its twin draws with the full material) are never held.
+
+Graphics memory is unchanged in amount and in when it is taken: 21.3 MiB at the first hit or the first zoom past 2.0, with
+the 16 MiB bitmap closed after the last tile; nothing for a house destroyed outright or a mission that never asks.
+
+**Not measured: the game.** No frame time has been read on a graphics card with the hold on. A run that measures it must be
+the live frame loop (a `step` repaint lets the hold go) and must not await `wrecksReady()` first. The frame the full model
+first draws (the 18th) also sends its geometry for the first time, which was part of the hit frame before; unread.
+
+Tests: `ThreeRenderer.full-art-hold.test.ts` (the renderer: both draw paths, the destroyed-while-sending cases, repaint,
+hit-stop, capture, lost context), `units/structure-instances.test.ts` (the held sets) and one case in
+`ThreeRenderer.shared-textures.test.ts` (the real loader sets the hold).
+
 ## sarim_rifles base gear (GH-2690, option A, 20 Dec 2026; reworked after the two reviews of 2e411e6fa)
 
 The body is still the `militia_cell` B3 remesh (3,609 triangles a man, rigid, open claws). The gear is a graft on BYTES, because the

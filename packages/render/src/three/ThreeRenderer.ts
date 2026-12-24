@@ -192,7 +192,7 @@ import { adoptMaterials, createTwinCache, legacyTwinSlot, mirrorTwinVisibility }
 import { isTwin } from './twin-identity';
 import { MATERIAL_MATHS } from './material-maths';
 import type { UnportedHook } from './backend/unported';
-import { setImageReleaseEnabled } from './units/gltf-loader';
+import { awaitsFirstUpload, setImageReleaseEnabled } from './units/gltf-loader';
 import { freezeSceneRoot, freezeStatic } from './static-matrix';
 import { opaqueAlpha } from './fx-transmittance';
 import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, PIXEL_RATIO_CAP, type PostChain, type PostChainLike } from './post-chain';
@@ -3141,6 +3141,19 @@ export class ThreeRenderer implements Renderer {
   private readonly uploadingWreckTypes = new Map<string, THREE.Texture[]>();
   /** GH-3146: what the tiled uploads have done since boot (`tiledUploadStats`). */
   private readonly tiledUploadCount = { pictures: 0, steps: 0, finished: 0, rushed: 0 };
+  /**
+   * GH-3168: building types whose FULL art has never been drawn because an own-bake twin stands in front of it (the house),
+   * each with the full art's own pictures. While a type is listed its twin draws in place of its full art, at every zoom and
+   * in every damage state. The first thing that wants the full art (a hit, a hole, a cut, the camera past the twin's zoom
+   * band) puts the pictures into `tiledUploads` (`queued`); the type leaves the list when they are whole (`stepFullArtHolds`).
+   */
+  private readonly heldFullArt = new Map<string, { pictures: THREE.Texture[]; queued: boolean }>();
+  /**
+   * GH-3168: was this frame handed zero elapsed time? That is a REPAINT (a capture tool's `frame(1, 0)`, the console's
+   * `step`), never a frame of the live loop, and it has no next frame to spread an upload over. Read from what `frame` was
+   * handed, BEFORE the hit-stop: a hit-stop zeroes the clocks of the very frames that follow a blast, and those are live.
+   */
+  private frameIsRepaint = false;
   /** GH-2190 (the lead's ruling, 20 Dec: option B with C as the fallback): building types whose wreck template loads at the FIRST
    *  HIT on the type, not at level load (`deferBuildingWreckMeshes`). A type is here until its load starts, then in
    *  `wreckLoadsInFlight` until it lands or fails. While a type is in either, a dead building of it keeps its standing clone under
@@ -5040,6 +5053,7 @@ export class ThreeRenderer implements Renderer {
     this.wreckHoldLeftMs.clear();
     this.tiledUploads.clear();
     this.uploadingWreckTypes.clear();
+    this.heldFullArt.clear();
     this.buildingBurning.clear();
     this.wreckSmoulder.clear();
     this.gunOutFx.clear();
@@ -5265,6 +5279,7 @@ export class ThreeRenderer implements Renderer {
     // app cancels its frame loop on leave; this is the renderer not relying
     // on that, since `__lions.step()` and the capture tools call it too.
     if (this.disposed) return;
+    this.frameIsRepaint = dtMs === 0;
     // GH-2048: the value gate's held shadow-off toggle (`debugSetSunShadows`). Re-asserted on the one object a per-frame write could
     // flip, so a repaint cannot undo it (the `unitsDebugHidden` lesson); a renderer nobody asked is untouched.
     if (this.sunShadowsDebugOff && this.sceneLights.sun.castShadow) this.sceneLights.sun.castShadow = false;
@@ -9992,6 +10007,8 @@ export class ThreeRenderer implements Renderer {
     if (this.disposed) return false;
     // GH-3146: a capture never waits on frames. What has started goes up now; what has not is three's, whole, at its first draw.
     this.rushWreckUploads();
+    // GH-3168: nor on a held full art. From here on a capture draws every building as it did before the hold existed.
+    this.releaseFullArt();
     // A decode that failed drops its template (`warmWreck`), so a template still here is a warm one.
     return [...owed].every((id) => this.buildingMeshWreckTemplates.has(id));
   }
@@ -10045,7 +10062,8 @@ export class ThreeRenderer implements Renderer {
 
   /** GH-3146: one frame's share of the tiled uploads: ONE step (an allocation or a tile), then the types that are whole go free. */
   private stepTiledUploads(): void {
-    if (this.uploadingWreckTypes.size === 0) return;
+    // (A held full art's pictures, GH-3168, are in the same queue with no wreck type behind them.)
+    if (this.uploadingWreckTypes.size === 0 && this.tiledUploads.size === 0) return;
     const gl = this.glRenderer;
     // A lost context took what was allocated with it. Every picture goes back to three, which uploads a started one whole
     // (its bitmap is still open) when the context is back and something draws it.
@@ -10079,6 +10097,110 @@ export class ThreeRenderer implements Renderer {
   private dropTiledUploads(): void {
     this.tiledUploads.dropAll();
     this.uploadingWreckTypes.clear();
+    // (GH-3168: a held full art whose pictures were in the queue is let go by `stepFullArtHolds` this frame, since they have
+    // left it; three uploads them whole at their first draw. One nothing has asked for yet stays held: its bitmap is open.)
+  }
+
+  /**
+   * GH-3168: hold `structureId`'s full art behind its own-bake twin until its own pictures are on the graphics card.
+   *
+   * Below the twin's zoom band a clean house draws its 512 px twin, so the full model's 2048 picture is decoded and never
+   * uploaded (GH-2017 left it so on purpose: uploading it at load cost every mission 22 MiB of graphics memory). The first
+   * hit swapped the full model in, and three uploaded that picture whole in the frame that drew it: 27 to 28 ms of a 42 to
+   * 45 ms frame, read in play. Held, the twin goes on drawing while `tiledUploads` sends the picture in 17 steps, a frame
+   * apart, and the full model shows the frame the picture is whole. The hit's own effects never waited on the building's art.
+   *
+   * Legacy renderer only (a node boot has no `glRenderer` and uploads as it did). Nothing is held for a type with no twin
+   * template, for one whose instances were refused their twin (they draw full art from the first frame), or for one whose
+   * pictures three already has (the shanty's go up at load, `UPLOAD_FULL_ART_AT_LOAD`).
+   */
+  private holdFullArt(structureId: string): void {
+    if (this.glRenderer === null) return;
+    const template = this.buildingMeshIdleTemplates.get(structureId);
+    if (template === undefined || !this.buildingMeshLod1Templates.has(structureId)) return;
+    if (this.structureInstances.handles(structureId) && !this.structureInstances.hasLod1(structureId)) return;
+    const pictures: THREE.Texture[] = [];
+    for (const m of template.materials) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture && !pictures.includes(v) && awaitsFirstUpload(v)) pictures.push(v);
+    }
+    if (pictures.length === 0) return;
+    this.heldFullArt.set(structureId, { pictures, queued: false });
+    this.structureInstances.setFullHeld(structureId, true);
+  }
+
+  /** GH-3168: would a building of `typeId` draw its full art this frame, were it not held: zoomed past the twin's band, or
+   *  scarred, holed or cut (`stepLod1`'s own rule, and the instanced sets')? */
+  private fullArtWanted(typeId: string): boolean {
+    const st = this.sim.structures;
+    // A living building only: a dead one is on its way to its ruin, and asks for nothing of the standing model.
+    const isType = (s: number): boolean => st.alive[s] === 1 && this.sim.structureTypes[st.typeIdx[s]].id === typeId;
+    if (!lod1Active(this.camera.zoom, this.buildingLodOn)) {
+      for (const s of this.structureInstances.idleIds(typeId)) if (isType(s)) return true;
+      for (const s of this.buildingMeshIdleEntities.keys()) if (isType(s)) return true;
+      return false;
+    }
+    for (const [s, band] of this.buildingDamageBand) if (!lod1Shown(true, band) && isType(s)) return true;
+    for (const s of this.buildingHoles.keys()) if (isType(s)) return true;
+    for (const s of this.buildingCuts.keys()) if (isType(s)) return true;
+    return false;
+  }
+
+  /**
+   * GH-3168: one frame of the held full art. A type something wants in full art has its pictures queued; a type whose
+   * pictures have left the queue (whole, or disposed under it) is let go, and this frame draws it by the usual rules.
+   * In a repaint (`frameIsRepaint`) a wanted type is let go at once.
+   * Called between the zoom and the flush, so the frame that lets a type go already draws its full art.
+   */
+  private stepFullArtHolds(): void {
+    if (this.heldFullArt.size === 0) return;
+    // The twin's A/B switch off is the pre-twin path, exactly: full art at every zoom, uploaded as three uploads it.
+    if (!this.lod1Enabled) {
+      this.releaseFullArt();
+      return;
+    }
+    for (const [id, held] of this.heldFullArt) {
+      if (held.queued) {
+        // A repaint does not wait for the rest: what has started is finished in this call.
+        if (this.frameIsRepaint || !held.pictures.some((t) => this.tiledUploads.has(t))) this.releaseFullArt(id);
+        continue;
+      }
+      if (!this.fullArtWanted(id)) continue;
+      // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this repaint, as it did
+      // before the hold (three uploads the picture whole, in a frame nobody is playing).
+      if (this.frameIsRepaint) {
+        this.releaseFullArt(id);
+        continue;
+      }
+      // A picture three has uploaded since (it is shared with a model that drew) is whole already and is not sent again.
+      const queued = held.pictures.filter((t) => awaitsFirstUpload(t) && this.tiledUploads.add(t));
+      this.tiledUploadCount.pictures += queued.length;
+      if (queued.length === 0) {
+        this.releaseFullArt(id);
+        continue;
+      }
+      held.pictures = queued;
+      held.queued = true;
+    }
+  }
+
+  /**
+   * GH-3168: let a held type go (every type when none is named). A picture still in the queue is dealt with first, since
+   * the full art may draw from the next flush: a started one gets its remaining tiles now, one that has not started goes
+   * back to three, which uploads it whole at its first draw.
+   */
+  private releaseFullArt(structureId?: string): void {
+    const gl = this.glRenderer;
+    for (const [id, held] of [...this.heldFullArt]) {
+      if (structureId !== undefined && id !== structureId) continue;
+      const left = held.pictures.filter((t) => this.tiledUploads.has(t));
+      if (left.length > 0 && gl !== null) {
+        this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
+        this.tiledUploads.finish(gl, left);
+        this.tiledUploadCount.rushed++;
+      }
+      this.heldFullArt.delete(id);
+      this.structureInstances.setFullHeld(id, false);
+    }
   }
 
   /**
@@ -10726,6 +10848,8 @@ export class ThreeRenderer implements Renderer {
         disposeBuildingMeshTemplate(staleLod);
         this.buildingMeshLod1Templates.delete(structureId);
       }
+      // GH-3168: a hold on the old template's pictures goes with them (disposing one takes it out of the upload queue).
+      this.heldFullArt.delete(structureId);
       // The instanced tiles of this type, and the band they were last drawn at.
       this.structureInstances.dropIdle(structureId);
       for (const s of [...this.buildingDamageBand.keys()]) {
@@ -10773,6 +10897,8 @@ export class ThreeRenderer implements Renderer {
       this.structureInstances.dropIdle(structureId);
       if (lod1Template) disposeBuildingMeshTemplate(lod1Template);
     }
+    // GH-3168: the full art behind an own-bake twin stays behind it until its own picture is on the graphics card.
+    if (cloneLod1) this.holdFullArt(structureId);
     // Measured off the STANDING template only -- a wreck is by definition
     // shorter, and the shroud has to cover the building that was there, not
     // the pile that replaces it. `Box3.setFromObject` walks the root's own
@@ -13355,6 +13481,8 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-974: the frame's zoom decides full art or LOD1 twin for every instanced per-tile set.
     this.structureInstances.setZoom(this.camera.zoom);
+    // GH-3168: and a full art whose own picture is not on the graphics card yet stays behind its twin.
+    this.stepFullArtHolds();
     this.structureInstances.flush();
     this.stepLod1(this.camera.zoom);
   }
@@ -13477,8 +13605,10 @@ export class ThreeRenderer implements Renderer {
       const full = this.buildingMeshIdleEntities.get(s);
       if (full === undefined) continue;
       // GH-1197 P4 / GH-1225 L7: a holed or cut building keeps its full art, as a scarred one does (the twin has neither).
-      const showTwin = !this.buildingLayerHidden && lod1Shown(this.buildingLodOn, this.buildingDamageBand.get(s))
-        && !keepsFullArt(this.buildingHoles.has(s), this.buildingCuts.has(s));
+      // GH-3168: unless its type's full art is held, which outranks all of it: the picture is not whole yet.
+      const held = this.heldFullArt.size > 0 && this.heldFullArt.has(this.sim.structureTypes[this.sim.structures.typeIdx[s]].id);
+      const showTwin = !this.buildingLayerHidden
+        && (held || (lod1Shown(this.buildingLodOn, this.buildingDamageBand.get(s)) && !keepsFullArt(this.buildingHoles.has(s), this.buildingCuts.has(s))));
       twin.visible = showTwin;
       full.visible = !this.buildingLayerHidden && !showTwin;
     }

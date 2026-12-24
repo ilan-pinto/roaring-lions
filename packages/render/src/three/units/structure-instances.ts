@@ -58,6 +58,12 @@
  * needs a per-object material (a roof cutaway, a wall hole) leaves its set for a clone and comes back: the renderer's
  * `promoteToClone` / `demoteToInstance`, which `removeIdle` / `addIdle` serve.
  *
+ * A HELD type (GH-3168, `setFullHeld`). A type with a twin can have its full art held back: every tile of it then draws
+ * the twin, at any zoom and in any scar state, and none of its full sets is visible. The renderer holds a type whose full
+ * art has never been drawn while that art's own picture goes to the graphics card in tiles (`tiled-upload.ts`), because a
+ * picture drawn before it is whole shows its missing tiles black. A scarred tile of a held type sits in its scar set AND in
+ * the twin set; letting go takes it out of the twin.
+ *
  * Presentation only: nothing here reads or writes sim state.
  */
 import * as THREE from 'three';
@@ -317,6 +323,8 @@ export class StructureInstances {
   /** The A/B switch (`ThreeRenderer.debugStructureLod1`): off, the twin is never drawn. A flag `setZoom`
    *  consults every frame, so it holds. */
   private lodEnabled = true;
+  /** GH-3168: the types whose full art is held back (`setFullHeld`). */
+  private readonly held = new Set<string>();
 
   constructor(
     private readonly scene: THREE.Object3D,
@@ -418,6 +426,30 @@ export class StructureInstances {
   /** Is the LOD1 twin the one drawn this frame? */
   get lod1Drawn(): boolean {
     return this.lodOn;
+  }
+
+  /** GH-3168: is `typeId`'s full art held back? */
+  fullHeld(typeId: string): boolean {
+    return this.held.has(typeId);
+  }
+
+  /**
+   * GH-3168: hold `typeId`'s full art back, or let it go. Held, the twin draws for every tile of the type (a type with no
+   * twin is untouched). Set the hold before any tile of the type is scarred: it moves nothing in. Letting go takes every
+   * scarred tile out of the twin. Takes effect at the next `flush`.
+   */
+  setFullHeld(typeId: string, held: boolean): void {
+    if (held) {
+      this.held.add(typeId);
+      return;
+    }
+    if (!this.held.delete(typeId)) return;
+    const sets = this.types.get(typeId);
+    if (!sets) return;
+    for (const [s, placed] of this.idleOf) {
+      if (placed.typeId !== typeId || placed.state === 0) continue;
+      for (const set of sets.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
+    }
   }
 
   /** Sets this frame's zoom: decides, with hysteresis, whether the twin is the
@@ -529,8 +561,10 @@ export class StructureInstances {
     const sets = this.types.get(placed.typeId);
     if (!sets) return;
     for (const set of sets.idle.get(setKey(placed.state, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
-    // The twin holds clean tiles only: a scarred tile draws full art in its scar material.
-    if (placed.state === 0) for (const set of sets.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
+    // The twin holds clean tiles only: a scarred tile draws full art in its scar material. (A held type's tiles all stay.)
+    if (placed.state === 0 && !this.held.has(placed.typeId)) {
+      for (const set of sets.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
+    }
     for (const set of this.idleSets(placed.typeId, state, placed.root, materialFor)) set.set(s, placed.root);
     if (state === 0) for (const set of this.lodSets(sets, placed.root, materialFor)) set.set(s, placed.root);
     placed.state = state;
@@ -541,7 +575,9 @@ export class StructureInstances {
     if (!placed) return false;
     const sets = this.types.get(placed.typeId);
     for (const set of sets?.idle.get(setKey(placed.state, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
-    if (placed.state === 0) for (const set of sets?.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
+    if (placed.state === 0 || this.held.has(placed.typeId)) {
+      for (const set of sets?.idleLod.get(setKey(0, placed.root, this.edgeOf(sets))) ?? []) set.remove(s);
+    }
     this.idleOf.delete(s);
     sets?.ids.delete(s);
     return true;
@@ -637,6 +673,7 @@ export class StructureInstances {
     for (const [s, p] of this.idleOf) if (p.typeId === typeId) this.idleOf.delete(s);
     sets.ids.clear();
     sets.idleParts = null;
+    this.held.delete(typeId);
   }
 
   dropWreck(typeId: string): void {
@@ -669,11 +706,13 @@ export class StructureInstances {
 
   /** Uploads every changed matrix. Call once per frame, after the updates. */
   flush(): void {
-    for (const sets of this.types.values()) {
-      // A type with a twin draws it INSTEAD of its clean (state 0) full sets while the twin is on.
-      const swapped = this.lodOn && sets.lod !== null;
+    for (const [typeId, sets] of this.types) {
+      // A type with a twin draws it INSTEAD of its clean (state 0) full sets while the twin is on, and instead of every
+      // full set while its full art is held (GH-3168).
+      const held = this.held.has(typeId);
+      const swapped = (this.lodOn || held) && sets.lod !== null;
       for (const [key, list] of sets.idle) {
-        const full = swapped && stateOfKey(key) === 0;
+        const full = swapped && (held || stateOfKey(key) === 0);
         for (const set of list) set.flush(this.hidden || full);
       }
       for (const list of sets.idleLod.values()) for (const set of list) set.flush(this.hidden || !swapped);
@@ -690,5 +729,6 @@ export class StructureInstances {
     this.types.clear();
     this.idleOf.clear();
     this.wreckOf.clear();
+    this.held.clear();
   }
 }
