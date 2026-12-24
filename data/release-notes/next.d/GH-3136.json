@@ -2,6 +2,7 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "The minimap no longer keeps a picture of an explosion after a building is destroyed."
+    "The minimap no longer keeps a picture of an explosion after a building is destroyed.",
+    "The minimap shows a destroyed building as a ruin, not as still standing."
   ]
 }
