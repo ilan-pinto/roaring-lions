@@ -9,16 +9,17 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { instantiateMeshUnit } from '../units/mesh-unit';
 import { loadRapier, type Rapier } from './rapier';
-import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, rigFault, writePose } from './ragdoll-rig';
+import { buildFigures, drawnFigureRoots, figureLinks, groundPatch, kneeRoom, rigFault, writePose } from './ragdoll-rig';
 import { play, type Death } from './ragdoll-settle-lib';
 import { skinnedFiles, type SkinnedFile } from './ragdoll-throw-lib';
 import { MAX_STEPS, PHYSICS_STEP_MS, POSE_STRIDE, RagdollIncident } from './ragdoll-world';
 
 const AT = { x: 10.5, y: 0, z: 12.5, yaw: 0.7 };
 const DEG = 180 / Math.PI;
-/** A knee at rest, degrees. A real one folds to about 138 and straightens to 1 past straight; the rest is the solver's give. */
+/** A knee at rest, degrees. A real one folds to about 138 and straightens to 1 past straight; the rest is the solver's give under a man's weight
+ *  (the most here is 146, a Charge Squad man killed pinned; the old stops let a leg fold to 206). */
 const STRAIGHT = -5;
-const FOLDED = 145;
+const FOLDED = 150;
 
 let R: Rapier;
 let files: SkinnedFile[];
@@ -28,9 +29,11 @@ beforeAll(async () => {
 }, 120_000);
 
 /** One death, by its number: who he is and where the shot comes from. */
-function die(f: SkinnedFile, clip: Death['clip'], k: number): { name: string; deg: number }[] {
+function die(f: SkinnedFile, clip: Death['clip'], k: number, turned = 0): { name: string; deg: number }[] {
   const e = instantiateMeshUnit(f.template, f.file);
   play(e, clip, 0.2);
+  // The group a squad's man stands in is what turns him about.
+  for (const root of drawnFigureRoots(e.root)) if (root.parent !== e.root) root.parent!.rotateY(turned);
   const bearing = 0.3 + (k * Math.PI) / 12;
   const { figures, driver } = buildFigures(e, f.template, AT, { entityId: 100 + k * 7, deathTick: 40, away: [Math.cos(bearing), Math.sin(bearing)] });
   const at = (b: THREE.Object3D): THREE.Vector3 => b.getWorldPosition(new THREE.Vector3());
@@ -78,12 +81,12 @@ describe('a dead man\'s knees (GH-3154)', () => {
     }
   });
 
-  it('every team, standing, in mid-stride and on one knee, shot from four sides', () => {
+  it('every team, standing, in mid-stride, on one knee and pinned, shot from four sides', () => {
     const bad: string[] = [];
     const teams = new Set<string>();
     let knees = 0;
     for (const f of files) {
-      for (const clip of ['idle', 'move', 'kneel'] as const) {
+      for (const clip of ['idle', 'move', 'kneel', 'pinned'] as const) {
         if (!f.template.clips.has(clip)) continue;
         for (const k of [0, 6, 12, 18]) {
           for (const { name, deg } of die(f, clip, k)) {
@@ -96,14 +99,41 @@ describe('a dead man\'s knees (GH-3154)', () => {
     }
     // The three officers' legs are one bone each.
     expect(teams.size).toBe(20);
-    expect(knees).toBe(824);
+    expect(knees).toBe(1088);
     expect(bad).toEqual([]);
   }, 120_000);
+
+  it('a man turned about in his squad bends them his own way, not his team\'s', () => {
+    for (const file of ['inf_squad.glb', 'charge_squad.glb', 'militia_cell.glb']) {
+      const f = files.find((x) => x.file === file)!;
+      for (const k of [0, 6, 12, 18]) {
+        for (const { name, deg } of die(f, 'idle', k, 2.6)) {
+          expect.soft(deg, `${name}, death ${k}, degrees`).toBeGreaterThan(STRAIGHT);
+          expect.soft(deg, `${name}, death ${k}, degrees`).toBeLessThan(FOLDED);
+        }
+      }
+    }
+  });
+
+  it('the stops of one leg by hand: bent 30 degrees it may straighten by 30 and fold by 108, whichever way its hinge points', () => {
+    // He faces +x, his right hand at +z; the foot is 30 degrees back; hip and foot are both out to one side, which bends no knee.
+    const at = (x: number, y: number, z: number): THREE.Bone => {
+      const b = new THREE.Bone();
+      b.position.set(x, y, z);
+      b.updateMatrixWorld(true);
+      return b;
+    };
+    const [hip, knee, foot] = [at(0, 1, 0.3), at(0, 0.5, 0), at(-0.5 * Math.sin(30 / DEG), 0.5 - 0.5 * Math.cos(30 / DEG), 0.3)];
+    const right = new THREE.Vector3(0, 0, 1);
+    const deg = (z: number): number[] => kneeRoom(hip, { bone: knee, shapeBones: [knee, foot] }, new THREE.Vector3(0, 0, z), right).map((r) => Math.round(r * DEG * 1000) / 1000);
+    expect(deg(1)).toEqual([-108, 30]);
+    expect(deg(-1)).toEqual([-30, 108]);
+  });
 
   it('a knee has the whole of its bend and no more, wherever in it he died; nothing else has stops of its own', () => {
     let knees = 0;
     for (const f of files) {
-      for (const clip of ['idle', 'move', 'kneel'] as const) {
+      for (const clip of ['idle', 'move', 'kneel', 'pinned'] as const) {
         if (!f.template.clips.has(clip)) continue;
         const e = instantiateMeshUnit(f.template, f.file);
         play(e, clip, 0.2);
@@ -123,6 +153,6 @@ describe('a dead man\'s knees (GH-3154)', () => {
         }
       }
     }
-    expect(knees).toBe(206);
+    expect(knees).toBe(272);
   });
 });

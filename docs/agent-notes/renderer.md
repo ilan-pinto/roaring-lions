@@ -746,12 +746,12 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   again after its sample. Before, a squad down to one built invisible, three-times-size bodies that threw the last man away.
 - **A knee bends one way (GH-3154).** Its stops were `HINGE_LIMIT_RAD` either side of the pose he died in, so a straight leg could end 80
   degrees forwards and a kneeling man's folded to 206. They are now the leg's own (`kneeRoom`): from straight to 138 degrees, measured from hip,
-  knee and foot at the handoff. Over 3,792 bullet deaths of 20 teams (14,208 knees), more than 15 degrees the wrong way at rest 1,096 -> 0, folded over
+  knee and foot at the handoff. Over 3,792 bullet deaths of 23 types (14,208 knees; the three officers have none), more than 15 degrees the wrong way at rest 1,096 -> 0, folded over
   145 degrees 2,025 -> 5; by blast (7,104 knees) 1,131 -> 1 and 705 -> 2. The trunk over 45 degrees 29 -> 19 of 8,496 men, a death still shaking in its fourth
   second 10 -> 14, a knee resting over 0.4 m up 30 -> 59, the cost the same.
   - **A stop can give way:** pushed at 1.0 m/s, one man's own weight held a shin 28 degrees past a stop that had stopped it before.
   - **Known limit: an elbow still has the old stops,** and an axis across the man rather than across the arm: about 6 in 100 rest more than 15
-    degrees the wrong way, 9 in 100 over 150 (3,456 elbows). A hip's stops are 57 degrees each way, on the world's axes: 18 in 100 thighs rest over 20 degrees behind him. The officers' legs are one bone each, and have no knee.
+    degrees the wrong way, 9 in 100 over 150 (3,456 elbows). A hip's stops are 57 degrees each way, on the world's axes: 18 in 100 thighs rest over 20 degrees behind him.
 - **The push per killer (GH-1223).** The push is read off the killer's last act (`ragdollPushForKill`): a weapon id, or a
   latch key for a strike (`SUPPORT_LATCH`, one per `SupportMunitionKind`, an exhaustive `Record`) or a placed charge. A
   strike profile the table does not know (`supportKindForProfile`) latches nothing and logs a `console.error`: it never

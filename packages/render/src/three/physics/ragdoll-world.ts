@@ -10,7 +10,7 @@
  *   sim's own milliseconds (`stepsOwed`), never a float division that could land a hair under a whole step.
  * - **Bodies are created with the identity rotation** and their capsules rotated inside them, so every joint's two
  *   frames coincide at creation: a joint's angle 0 IS the handoff pose. The muscle tone (position motors toward 0,
- *   fading over `TONE_STEPS`) holds the handoff pose a moment, and a hinge's limits are about it. After it every joint is loose.
+ *   fading over `TONE_STEPS`) holds the handoff pose a moment, and an elbow's limits are about it (a knee's are the leg's own: GH-3154). After it every joint is loose.
  * - **Settle and freeze in steps:** every body under `FREEZE_LIN_M_S` and `FREEZE_ANG_RAD_S` for `FREEZE_QUIET_STEPS`
  *   steps in a row, or `MAX_STEPS` steps (4 s), whichever is first. Once he has slowed,
  *   from `REST_STEP` on, he is damped, so that he gets there. The world is then freed and the last pose kept.

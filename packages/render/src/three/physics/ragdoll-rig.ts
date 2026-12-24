@@ -630,7 +630,7 @@ const isKnee = (links: readonly RagdollLink[], link: RagdollLink): boolean => li
  * GH-3154: how far a knee may turn about `axis` from the pose he died in, radians: from straight to `KNEE_FOLDS_RAD`, measured from the leg
  * itself. The same either way from that pose let a straight leg bend 80 degrees forwards.
  */
-function kneeRoom(thigh: THREE.Bone, shin: RagdollLink, axis: THREE.Vector3, right: THREE.Vector3): readonly [number, number] {
+export function kneeRoom(thigh: THREE.Bone, shin: Pick<RagdollLink, 'bone' | 'shapeBones'>, axis: THREE.Vector3, right: THREE.Vector3): readonly [number, number] {
   const foot = shin.shapeBones[1];
   const [hip, knee, ankle] = [thigh, shin.bone, foot].map((b) => worldOf(b).p);
   const upper = knee.clone().sub(hip).projectOnPlane(axis);
