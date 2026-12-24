@@ -661,6 +661,23 @@ export interface ObjectiveZoneView {
   state: 'held' | 'unheld' | 'contested' | 'target';
 }
 
+/**
+ * GH-3108: what the ragdolls did with the deaths they were offered since this renderer was built (`Renderer.ragdollTally`).
+ * The guard that ends a ragdoll whose bodies fly apart is a net, never a way a shipped unit dies: `ended` above 0 is a defect
+ * to report. The physics folder's own `RagdollTally` (`three/physics/ragdoll-system.ts`) is this shape; the compiler holds it.
+ */
+export interface RagdollTally {
+  /** Incidents handed to the physics, and how they ended: frozen at rest, or ended by the guard (the rest are in flight). */
+  readonly handed: number;
+  readonly settled: number;
+  readonly ended: number;
+  /** The guard's endings by unit type, and by the question the body failed. */
+  readonly endedByType: Readonly<Record<string, number>>;
+  readonly endedBy: Readonly<Record<'place' | 'spin' | 'speed' | 'ground' | 'joint', number>>;
+  /** Deaths never taken because the rig cannot carry a ragdoll, by unit type. Such a unit dies by its clip, as on `low`. */
+  readonly unfitByType: Readonly<Record<string, number>>;
+}
+
 /** One beam as the renderer drew it (`Renderer.beamDrawn`). Widths are screen pixels unless they say tiles. */
 export interface BeamReadback {
   /** World-space ends of the ribbon: x and z are tiles, y is the world height. */
@@ -845,6 +862,13 @@ export interface Renderer {
   beamDrawn(id: number, slot?: number): BeamReadback | null;
   /** E6 chunk C: how many heat-shimmer sites the fog pass was handed last frame (0 with no beam). */
   beamShimmerSites(): number;
+  /**
+   * GH-3108: the ragdolls' own count since this renderer was built: incidents handed to the physics, frozen at rest, ended
+   * by the guard (by unit type and by cause), and deaths never taken because the rig cannot carry one. A read of the system's
+   * counters, never a recomputation. All zero where the preset has no ragdolls (`low`). From the console:
+   * `__lions.renderer.ragdollTally()`.
+   */
+  ragdollTally(): RagdollTally;
   isVisible(wx: number, wy: number): boolean;
   /**
    * GH-954 W1, a spectator's choice of eyes: `0` or `1` draws exactly what that side's seat draws (its fog, the

@@ -36,7 +36,7 @@ import {
   type RagdollDriver,
   type ScreenPose,
 } from './ragdoll-rig';
-import { POSE_STRIDE, RagdollIncident, type StaticBox } from './ragdoll-world';
+import { GUARD_CAUSES, POSE_STRIDE, RagdollIncident, type GuardCause, type StaticBox } from './ragdoll-world';
 
 /** One death offered to the system. `handle` is the caller's own record of the death sequence (handed back at the
  *  handoff so the caller can drop it), or null for a death nothing else is animating (the showcase). */
@@ -89,8 +89,30 @@ export interface RagdollUpdate<H> {
   readonly refused: { readonly entity: MeshUnitEntity; readonly handle: H | null; readonly heldMs: number }[];
 }
 
+/**
+ * GH-3108: what the ragdolls did with the deaths they were offered, since the renderer was built. The guard ending a ragdoll
+ * is a net under a rig or a solve gone wrong, never a way a shipped unit dies: `ended` is 0 for every rig the ragdolls can
+ * carry (`ragdoll-tally.test.ts`), and anything else here is a defect to report. `Renderer.ragdollTally()` hands it out.
+ */
+export interface RagdollTally {
+  /** Incidents handed to the physics, and how they ended: frozen at rest, or ended by the guard (the rest are in flight). */
+  readonly handed: number;
+  readonly settled: number;
+  readonly ended: number;
+  /** The guard's endings by unit type, and by the question the body failed. */
+  readonly endedByType: Readonly<Record<string, number>>;
+  readonly endedBy: Readonly<Record<GuardCause, number>>;
+  /** Deaths the claim refused because the rig cannot carry them (`rigFault`), by unit type. Such a unit dies by its clip. */
+  readonly unfitByType: Readonly<Record<string, number>>;
+}
+
 export class RagdollSystem<H> {
   readonly cap: number;
+  private handed = 0;
+  private settledCount = 0;
+  private readonly endedByType = new Map<string, number>();
+  private readonly endedBy = new Map<GuardCause, number>();
+  private readonly unfitByType = new Map<string, number>();
   private R: Rapier | null = null;
   private failed = false;
   private readonly pending: Pending<H>[] = [];
@@ -140,7 +162,11 @@ export class RagdollSystem<H> {
     const figures = drawnFigureRoots(death.entity.root).length;
     if (figures === 0 || this.figuresInUse + figures > this.cap) return false;
     // GH-3108: a figure in centimetres, in unjoined pieces or with no body is not a ragdoll. It dies by its clip, as on `low`.
-    if (this.fit(death.entity.root) !== null) return false;
+    if (this.fit(death.entity.root) !== null) {
+      const type = death.entity.typeId;
+      this.unfitByType.set(type, (this.unfitByType.get(type) ?? 0) + 1);
+      return false;
+    }
     this.pending.push({ death, tHandoffMs: death.deathTick * MS_PER_TICK + HANDOFF_MS, figures });
     this.pending.sort((a, b) => a.death.deathTick - b.death.deathTick || a.death.entityId - b.death.entityId);
     return true;
@@ -157,6 +183,7 @@ export class RagdollSystem<H> {
     while (this.pending.length > 0 && this.pending[0].tHandoffMs <= simMs) {
       const p = this.pending.shift()!;
       this.active.push(this.handOff(R, p));
+      this.handed++;
       if (p.death.handle !== null) taken.push(p.death.handle);
     }
     for (let k = this.active.length - 1; k >= 0; k--) {
@@ -165,15 +192,46 @@ export class RagdollSystem<H> {
       if (a.inc.broke) {
         this.active.splice(k, 1);
         restoreScreenPose(a.screen, a.entity.root);
+        this.countEnded(a);
         refused.push({ entity: a.entity, handle: a.handle, heldMs: Math.max(0, simMs - a.tHandoffMs) });
         continue;
       }
       this.draw(a, simMs);
       if (!a.inc.frozen) continue;
       this.active.splice(k, 1);
+      this.settledCount++;
       settled.push({ entity: a.entity, x: a.entity.root.position.x, z: a.entity.root.position.z });
     }
     return { taken, settled, refused };
+  }
+
+  /** GH-3108: the count so far (`RagdollTally`). A copy: a caller keeps what it read. */
+  tally(): RagdollTally {
+    const endedBy = Object.fromEntries(GUARD_CAUSES.map((c) => [c, this.endedBy.get(c) ?? 0])) as Record<GuardCause, number>;
+    let ended = 0;
+    for (const n of this.endedByType.values()) ended += n;
+    return {
+      handed: this.handed,
+      settled: this.settledCount,
+      ended,
+      endedByType: Object.fromEntries(this.endedByType),
+      endedBy,
+      unfitByType: Object.fromEntries(this.unfitByType),
+    };
+  }
+
+  /** Counts a guard's ending, and says so ONCE per unit type: a type whose every death trips the guard is one line, not a flood. */
+  private countEnded(a: Active<H>): void {
+    const type = a.entity.typeId;
+    const n = (this.endedByType.get(type) ?? 0) + 1;
+    this.endedByType.set(type, n);
+    const by = a.inc.brokeBy;
+    if (by !== null) this.endedBy.set(by, (this.endedBy.get(by) ?? 0) + 1);
+    if (n > 1) return;
+    console.warn(
+      `ragdolls: the guard ended a ${type} ragdoll (${by ?? 'no cause read'}, physics step ${a.inc.steps}); the figure falls by its clip. ` +
+        'Said once per unit type; Renderer.ragdollTally() counts the rest.'
+    );
   }
 
   /** Frees every world. Returns the entities only this system holds (in flight, or a showcase death still waiting);

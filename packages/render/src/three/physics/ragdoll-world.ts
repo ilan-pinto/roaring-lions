@@ -43,14 +43,23 @@ export const BALL_LIMIT_RAD = 1.0;
 export const FIGURE_MASS_KG = 80;
 /**
  * GH-3108: the guard's bounds. They are limits on the SOLVE, set between what a sound rig does and what a broken one does;
- * none is a claim about a human body (a thrown arm turns at about 130 rad/s). Read on 24 Dec (`ragdoll-guard.test.ts` holds it):
+ * none is a claim about a human body (a thrown arm turns at about 130 rad/s). The guard is a net: it ends no ragdoll of a rig
+ * the ragdolls can carry (`ragdoll-tally.test.ts`, the census), and `RagdollSystem.tally` counts the day it does.
  *
- * - the 23 shipped rigs the ragdolls can carry, with the strongest munition push, on flat ground, against a wall, in a 5 m
- *   yard, on a 25% slope and at a terrace: no body spun faster than 505 rad/s (against a wall; 234 on open ground) or moved
- *   faster than 16 m/s, no joint came more than 0.26 m apart (the slope; 0.22 on the flat), none got further than 13.7 m
- *   from where its figure started (down the slope; 9.7 on the flat) and none went more than 0.3 m under the ground;
- * - a civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
- *   430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
+ * The margin, read on 24 Dec with the strongest munition push (`ragdoll-guard.test.ts` holds every line; `RAGDOLL_GUARD=<file>`
+ * writes the table). "Open" is flat open ground, the 25 rigs the ragdolls can carry, 48 deaths each; "worst" adds a wall at
+ * 1.5 m, a 5 m yard, a 25% slope and a terrace, the 23 standing rigs, 16 deaths each:
+ *
+ * | bound                 | limit       | open            | worst            | limit / worst |
+ * |---|---|---|---|---|
+ * | spin                  | 1,000 rad/s | 234 (Digger Crew) | 505 (the wall) | 2.0 |
+ * | speed over a step     | 60 m/s      | 14.4            | 14.9             | 4.0 |
+ * | off its joint         | 0.5 m       | 0.22 (Charge Squad) | 0.26 (the slope) | 2.0 |
+ * | from the patch centre | 18 m        | 9.7             | 13.7 (down the slope) | 1.3 (4.3 m spare) |
+ * | under the patch's lowest point | 3 m | 0.28 under    | on the slope's own ground | 2.7 m spare |
+ *
+ * A civilian's bodies, 1.5 mm thick (GH-3106), over 192 deaths: the mildest spun one at 4,458 rad/s, the rest at 10,000 to
+ * 430,000; they moved at up to 404 m/s, came up to 48 m off a joint and got up to 89 m away.
  *
  * The joint bound is half a metre, a limb's length: at 1 m a rig with thin bodies was drawn with joints 0.25 to 1 m apart for
  * most of its fall (the physics review's probe, a Rifle Squad forced to 12.5 mm bodies).
@@ -64,6 +73,10 @@ export const GUARD_GAP_M = 0.5;
  * for ever.
  */
 export const GUARD_DROP_M = 3;
+/** Which of the guard's questions a body failed: where it is is not a number, it spins or moves too fast, it left the ground it
+ *  was given, or it left its joint. */
+export type GuardCause = 'place' | 'spin' | 'speed' | 'ground' | 'joint';
+export const GUARD_CAUSES: readonly GuardCause[] = ['place', 'spin', 'speed', 'ground', 'joint'];
 export const RAGDOLL_FRICTION = 0.9;
 export const RAGDOLL_RESTITUTION = 0.05;
 
@@ -145,6 +158,8 @@ export class RagdollIncident {
   frozen = false;
   /** GH-3108: the guard ended this incident (it is `frozen` too): its pose is not a pose to draw. */
   broke = false;
+  /** GH-3108: the question the guard's last no was to (`sound`); null while it has said none. */
+  brokeBy: GuardCause | null = null;
   /** The fastest any body was turning after the latest step, rad/s: the guard's own reading, kept for the specs that hold its bound. */
   spin = 0;
   readonly bodyCount: number;
@@ -356,16 +371,16 @@ export class RagdollIncident {
       fastest = turn > fastest || turn !== turn ? turn : fastest;
     }
     this.spin = fastest;
-    if (!(fastest <= GUARD_SPIN_RAD_S)) return false;
+    if (!(fastest <= GUARD_SPIN_RAD_S)) return this.no('spin');
     for (let k = 0; k < this.bodyCount; k++) {
       const o = k * POSE_STRIDE;
       const x = p[o];
       const y = p[o + 1];
       const z = p[o + 2];
-      if (!Number.isFinite(x + y + z + p[o + 3] + p[o + 4] + p[o + 5] + p[o + 6])) return false;
-      if (Math.hypot(x - was[o], y - was[o + 1], z - was[o + 2]) > stride) return false;
+      if (!Number.isFinite(x + y + z + p[o + 3] + p[o + 4] + p[o + 5] + p[o + 6])) return this.no('place');
+      if (Math.hypot(x - was[o], y - was[o + 1], z - was[o + 2]) > stride) return this.no('speed');
       const h = k * 3;
-      if (x < g.x0 || x > g.x1 || z < g.z0 || z > g.z1 || y < g.floor) return false;
+      if (x < g.x0 || x > g.x1 || z < g.z0 || z > g.z1 || y < g.floor) return this.no('ground');
       const j = this.jointParent[k];
       if (j < 0) continue;
       const q = j * POSE_STRIDE;
@@ -383,9 +398,14 @@ export class RagdollIncident {
       const ax = vx + 2 * (w * cx + uy * cz - uz * cy);
       const ay = vy + 2 * (w * cy + uz * cx - ux * cz);
       const az = vz + 2 * (w * cz + ux * cy - uy * cx);
-      if (Math.hypot(x - p[q] - ax, y - p[q + 1] - ay, z - p[q + 2] - az) > GUARD_GAP_M) return false;
+      if (Math.hypot(x - p[q] - ax, y - p[q + 1] - ay, z - p[q + 2] - az) > GUARD_GAP_M) return this.no('joint');
     }
     return true;
+  }
+
+  private no(cause: GuardCause): false {
+    this.brokeBy = cause;
+    return false;
   }
 
   private readPose(out: Float64Array): void {

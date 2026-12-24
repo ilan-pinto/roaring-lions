@@ -61,6 +61,13 @@ beforeAll(async () => {
 
 const fit = (f: SkinnedFile): boolean => rigFault(instantiateMeshUnit(f.template, f.file).root) === null;
 const worst = (all: readonly Thrown[], key: 'gapM' | 'speedMS' | 'reachM' | 'spinRadS'): number => Math.max(...all.map((t) => t[key]));
+const lowest = (all: readonly Thrown[]): number => Math.min(...all.map((t) => t.lowM));
+/** One line of the margin table (`RAGDOLL_GUARD=<file>` writes it): the worst of `all` against each bound. */
+const margin = (name: string, all: readonly Thrown[]): string =>
+  `${name}: deaths ${all.length} spin ${worst(all, 'spinRadS').toFixed(0)} rad/s speed ${worst(all, 'speedMS').toFixed(1)} m/s ` +
+  `gap ${worst(all, 'gapM').toFixed(3)} m reach ${worst(all, 'reachM').toFixed(2)} m low ${lowest(all).toFixed(2)} m ended ${all.filter((t) => t.broke).length}`;
+/** A wounded man neither stands nor walks: he dies lying still or crawling. */
+const LYING = ['idleWounded', 'crawl'] as const;
 
 describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
   it('every fit file, 48 deaths: none ended; spin and speed under a third of their bounds, joints under half, and on the patch', () => {
@@ -68,17 +75,16 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
     let read = 0;
     let deaths = 0;
     for (const f of files.filter(fit)) {
-      // A figure with neither clip never dies standing (the two wounded men lie where they are): nothing to throw.
-      if (f.clips.length === 0) continue;
-      const all = deathsOf(f).map((d) => thrown(R, figuresOf(f.template, f.file, d)));
+      // A figure with neither clip never dies standing: the two wounded men, thrown lying still and crawling.
+      const all =
+        f.clips.length > 0
+          ? deathsOf(f).map((d) => thrown(R, figuresOf(f.template, f.file, d)))
+          : LYING.flatMap((lying) => deathsOf({ ...f, clips: ['idle'] }).map((d) => thrown(R, figuresOf(f.template, f.file, d, lying))));
       const spin = worst(all, 'spinRadS');
       const speed = worst(all, 'speedMS');
       const gap = worst(all, 'gapM');
       const reach = worst(all, 'reachM');
-      table.push(
-        `${f.file}: deaths ${all.length} spin ${spin.toFixed(0)} rad/s speed ${speed.toFixed(1)} m/s gap ${gap.toFixed(3)} m reach ${reach.toFixed(2)} m ` +
-          `ended ${all.filter((t) => t.broke).length}`
-      );
+      table.push(margin(f.file, all));
       if (OUT) writeFileSync(OUT, `${table.join('\n')}\n`);
       expect.soft(all.filter((t) => t.broke).length, f.file).toBe(0);
       // Read 24 Dec, the worst of 23 files: 234 rad/s (the Digger Crew), 14.4 m/s, 0.22 m (the Charge Squad) and 9.65 m.
@@ -93,8 +99,8 @@ describe('GH-3108: a rig the ragdolls can carry never trips the guard', () => {
       deaths += all.length;
     }
     // Every soldier's rig on the disk: a walk that found none would pass every line above.
-    expect(read).toBeGreaterThanOrEqual(23);
-    expect(deaths).toBeGreaterThanOrEqual(23 * 48);
+    expect(read).toBe(25);
+    expect(deaths).toBeGreaterThanOrEqual(23 * 48 + 2 * 48);
   }, 900_000);
 });
 
@@ -119,6 +125,7 @@ describe('GH-3108: nor where the ground is not flat and open', () => {
         let id = 3;
         for (let b = 0; b < 8; b++) for (const clip of f.clips) all.push(thrown(R, figuresOf(f.template, f.file, { entityId: id++, clip, bearing: (b * Math.PI) / 4 + 0.2, push }), false, scene));
       }
+      if (OUT) writeFileSync(`${OUT}.${name.replace(/[^a-z0-9]+/gi, '-')}`, `${margin(name, all)}\n`);
       expect(all.length).toBeGreaterThanOrEqual(23 * 16);
       expect(all.filter((t) => t.broke).length).toBe(0);
       // Read 24 Dec, the worst of the four: 505 rad/s (the wall), 16 m/s, 0.26 m and 13.7 m (both the slope).
@@ -182,8 +189,11 @@ describe('GH-3108: a rig that flies apart always does', () => {
     expect(fast.broke).toBe(true);
     expect(fast.steps).toBe(1);
     expect(fast.spin).toBe(2000);
+    expect(fast.brokeBy).toBe('spin');
     const sound = told(300);
     expect(sound.broke).toBe(false);
+    // No question failed, so none is named.
+    expect(sound.brokeBy).toBeNull();
     sound.dispose();
     expect(told(Number.NaN).broke).toBe(true);
     expect(300).toBeLessThan(GUARD_SPIN_RAD_S);
@@ -193,6 +203,7 @@ describe('GH-3108: a rig that flies apart always does', () => {
     const inc = run([{ bodies: [body([100, 0, 0])] }]);
     expect(inc.broke).toBe(true);
     expect(inc.steps).toBe(1);
+    expect(inc.brokeBy).toBe('speed');
   });
 
   it('the ground alone: a body lobbed at 45 m/s, under the speed bound, is ended as it passes the patch\'s edge, 18 m out', () => {
@@ -202,6 +213,7 @@ describe('GH-3108: a rig that flies apart always does', () => {
     // speed bound.
     const edge = (steps: number): boolean => steps === 24 || steps === 25;
     expect(edge(inc.steps)).toBe(true);
+    expect(inc.brokeBy).toBe('ground');
     expect(Math.hypot(45, 12)).toBeLessThan(GUARD_SPEED_M_S);
     // And the other three edges.
     for (const v of [[-45, 12, 0], [0, 12, 45], [0, 12, -45]] as const) {
@@ -233,6 +245,7 @@ describe('GH-3108: a rig that flies apart always does', () => {
     // 1 m up, 3 m under: 4 m of free fall is 0.9 s, 54 steps.
     expect(inc.steps).toBeGreaterThan(50);
     expect(inc.steps).toBeLessThan(60);
+    expect(inc.brokeBy).toBe('ground');
     expect(GUARD_DROP_M).toBe(3);
   });
 
@@ -244,6 +257,7 @@ describe('GH-3108: a rig that flies apart always does', () => {
     expect(inc.broke).toBe(true);
     expect(inc.steps).toBe(1);
     expect(inc.spin).toBeLessThan(1);
+    expect(inc.brokeBy).toBe('place');
   });
 
   it('a joint alone: a body 0.7 m from the joint that holds it is ended at once, at 0.4 m it is not; nor is one on a rope 3 m off', () => {
@@ -262,6 +276,7 @@ describe('GH-3108: a rig that flies apart always does', () => {
     expect(apart(3).steps).toBe(1);
     const torn = apart(0.7);
     expect(torn.broke).toBe(true);
+    expect(torn.brokeBy).toBe('joint');
     const held = apart(0.4);
     expect(held.broke).toBe(false);
     held.dispose();

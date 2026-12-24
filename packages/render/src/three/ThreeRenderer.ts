@@ -120,7 +120,7 @@ import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRain
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
-import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
+import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RagdollTally, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
 import { PRESET_SWITCHES, liveRendererOptions } from './preset-live';
@@ -8799,6 +8799,11 @@ export class ThreeRenderer implements Renderer {
       if (batches[k].memberWorldPosition(id, slot, out)) return true;
     }
     return false;
+  }
+
+  /** GH-3108: `Renderer.ragdollTally` - the ragdoll system's own counters, as a copy. */
+  ragdollTally(): RagdollTally {
+    return this.ragdolls.tally();
   }
 
   /** E6 chunk C: `Renderer.beamDrawn` - what the beam batch was handed last frame for this slot. */

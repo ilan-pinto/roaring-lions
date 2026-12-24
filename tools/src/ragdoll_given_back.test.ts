@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import type * as ThreeTypes from '../../packages/render/node_modules/@types/three';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
-import type { RendererOptions, TerrainTones } from '../../packages/render/src/api';
+import type { RagdollTally, RendererOptions, TerrainTones } from '../../packages/render/src/api';
 import { QUALITY_PRESETS, type RenderQuality } from '../../packages/render/src/quality';
 import { ThreeRenderer } from '../../packages/render/src/three/ThreeRenderer';
 import { parseGlbHeadless } from '../../packages/render/src/three/units/headless-gltf';
@@ -128,7 +128,13 @@ interface Killed {
   visibleAfter: boolean | null;
   /** How many different roots the corpses are (a root filed twice is one). */
   corpseRoots: number;
+  /** The renderer's own count at the end (`Renderer.ragdollTally`), and what the console was told. */
+  tally: RagdollTally;
+  said: string[];
 }
+const NO_TALLY: RagdollTally = {
+  handed: 0, settled: 0, ended: 0, endedByType: {}, endedBy: { place: 0, spin: 0, speed: 0, ground: 0, joint: 0 }, unfitByType: {},
+};
 
 /**
  * One man of `id`, the enemy's, killed in the player's view, and the 7 s after it. With `breakIt`, the first incident the
@@ -176,9 +182,12 @@ async function world(id: string, quality: RenderQuality) {
 
 async function killOne(id: string, quality: RenderQuality, breakIt: boolean, how: How = {}): Promise<Killed> {
   const { sim, r, p, on, step, victim } = await world(id, quality);
+  const said: string[] = [];
+  const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => void said.push(String(line)));
   sim.debugKill(victim);
   const out: Killed = {
     held: 0, refused: 0, dyingAfter: -1, rootsAfter: -1, corpses: 0, stillDying: 0, corpse: [], root: [], corpseAt: -1, visibleAfter: null, corpseRoots: 0,
+    tally: NO_TALLY, said,
   };
   let broken: Incident | null = null;
   let running = 0;
@@ -210,6 +219,8 @@ async function killOne(id: string, quality: RenderQuality, breakIt: boolean, how
     out.corpse = locals(root);
     out.root = [...root.position.toArray(), root.rotation.y];
   }
+  out.tally = r.ragdollTally();
+  warn.mockRestore();
   r.dispose();
   return out;
 }
@@ -239,11 +250,20 @@ describe('GH-3108: a soldier whose ragdoll goes wrong falls by his clip', () => 
     // (to 3 steps of 50 ms), not half a second late after standing him up to fall again.
     expect(off.corpseAt).toBeGreaterThan(0);
     expect(Math.abs(back.corpseAt - off.corpseAt)).toBeLessThanOrEqual(3);
+    // Counted, and said: one ending, the Sarim Rifles', in one line. (This guard was TOLD to say no, so no cause was read.)
+    expect(back.tally).toEqual({ ...NO_TALLY, handed: 1, ended: 1, endedByType: { sarim_rifles: 1 } });
+    expect(back.said.filter((l) => l.startsWith('ragdolls: the guard ended a sarim_rifles ragdoll'))).toHaveLength(1);
+    // With the ragdolls off the system took nothing and counted nothing.
+    expect(off.tally).toEqual(NO_TALLY);
+    expect(off.said).toEqual([]);
   }, 120_000);
 
   it('left alone, the same death is a ragdoll to the end: a corpse the wreck clip never made', async () => {
     const off = await killOne('sarim_rifles', QUALITY_PRESETS.low, false);
     const kept = await killOne('sarim_rifles', ON, false);
+    // The ordinary case, as the count has it: handed, at rest, not ended, and nothing said.
+    expect(kept.tally).toEqual({ ...NO_TALLY, handed: 1, settled: 1 });
+    expect(kept.said).toEqual([]);
     expect(kept.held).toBe(1);
     expect(kept.refused).toBe(0);
     expect(kept.corpses).toBe(1);
@@ -315,6 +335,9 @@ describe('GH-3108: a unit whose rig the ragdolls cannot carry dies as it does wi
       expect(off.corpses).toBe(1);
       expect(off.stillDying).toBe(0);
       expect(on.held).toBe(0);
+      // Counted as a rig the ragdolls do not take, and never said: this is how the unit dies, not a fault in flight.
+      expect(on.tally).toEqual({ ...NO_TALLY, unfitByType: { [id]: 1 } });
+      expect(on.said).toEqual([]);
       expect(on.corpses).toBe(1);
       expect(on.stillDying).toBe(0);
       expect(on.corpse).toHaveLength(off.corpse.length);
