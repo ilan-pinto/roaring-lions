@@ -10,6 +10,7 @@ import type { D1Like, Env } from './d1';
 const T0 = Date.UTC(2026, 8, 20);
 const SECRET = 'correct horse battery staple';
 const PANELS = [
+  '/stats/api/reach',
   '/stats/api/summary',
   '/stats/api/per-day',
   '/stats/api/funnel',

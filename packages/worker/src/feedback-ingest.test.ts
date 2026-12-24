@@ -46,8 +46,8 @@ const IP_LIMIT_RETRY_SECONDS = 60;
 const FEEDBACK_LIMITS = {
   session: { max: 10, windowMs: 3_600_000 },
   player: { max: 20, windowMs: 86_400_000 },
-  global: { max: 500, windowMs: 86_400_000 },
-  anonymous: { max: 100, windowMs: 86_400_000 },
+  global: { max: 500 },
+  anonymous: { max: 100 },
 };
 const REPLAY = JSON.stringify({ v: 1, commands: [{ tick: 3, cmd: { k: 'move' } }], hash: '0x5e21a9c3', tick: 467 });
 
@@ -93,7 +93,10 @@ function setup(over: Partial<Env> = {}) {
     );
     for (let i = 0; i < n; i++) ins.run(at, at, cols.player ?? null, cols.session ?? null, at);
   };
-  return { db, env, post, get, rows, seed, pictures, replays, attachments };
+  /** Puts one of the day's counters at `n`, for the limits counted per UTC day. */
+  const count = (scope: string, n: number, now = NOW) =>
+    db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES (?, '', ?, ?)").run(scope, Math.floor(now / 86_400_000), n);
+  return { db, env, post, get, rows, seed, count, pictures, replays, attachments };
 }
 
 const errorOf = async (r: Response) => ((await r.json()) as { error?: string; retryAfter?: number });
@@ -158,10 +161,10 @@ describe('POST /api/feedback: a desync report (GH-2061)', () => {
 
   it('spends the anonymous ceiling like any anonymous note: past 100 a day it is 429, not a way round the limit', async () => {
     const h = setup();
-    h.seed(FEEDBACK_LIMITS.anonymous.max, {}, NOW - 1000);
-    const res = await h.post({ meta: DESYNC });
-    expect(res.status).toBe(429);
-    expect(h.rows()).toHaveLength(FEEDBACK_LIMITS.anonymous.max);
+    h.count('feedback-anon', FEEDBACK_LIMITS.anonymous.max - 1);
+    expect((await h.post({ meta: DESYNC })).status).toBe(201); // the 100th
+    expect((await h.post({ meta: DESYNC })).status).toBe(429);
+    expect(h.rows()).toHaveLength(1);
   });
 });
 
@@ -349,10 +352,42 @@ describe('POST /api/feedback: rate limits', () => {
 
   it('global: the 501st note in a day is 429 whatever ids it carries (a flood cannot fill D1)', async () => {
     const h = setup();
-    h.seed(FEEDBACK_LIMITS.global.max, {}, NOW - 60_000);
+    h.count('feedback-all', FEEDBACK_LIMITS.global.max);
     const anon = { ...META, player: undefined, session: undefined, tester: undefined };
     expect((await h.post({ meta: anon, shot: { bytes: WEBP() } })).status).toBe(429);
+    expect((await h.post()).status).toBe(429);
     expect(h.attachments()).toBe(0);
+  });
+
+  it('the day counters are per UTC day: a refusal answers the seconds to midnight UTC, and one second past it a note lands', async () => {
+    const h = setup();
+    h.count('feedback-all', FEEDBACK_LIMITS.global.max);
+    // 1_790_000_000 s is 14:13:20 UTC, so midnight is 35,200 s away.
+    expect(await (await h.post()).json()).toEqual({ retryAfter: 35_200 });
+    expect(await (await h.post({}, NOW + 35_199_500)).json()).toEqual({ retryAfter: 1 });
+    expect((await h.post({}, NOW + 35_200_000)).status).toBe(201);
+  });
+
+  it('each sort of note counts on its own counters and no other; a refused one counts on none', async () => {
+    const counters = (h: ReturnType<typeof setup>) => h.db.raw.prepare('SELECT scope, n FROM rate_day ORDER BY scope').all();
+    const anon = { ...META, player: undefined, session: undefined, tester: undefined };
+    const named = setup();
+    await named.post();
+    await named.post({ meta: { ...META, session: undefined } });
+    expect(counters(named)).toEqual([{ scope: 'feedback-all', n: 2 }]);
+    const nameless = setup();
+    await nameless.post({ meta: anon });
+    expect(counters(nameless)).toEqual([{ scope: 'feedback-all', n: 1 }, { scope: 'feedback-anon', n: 1 }]);
+    const privacy = setup();
+    await privacy.post({ meta: { v: 1, t: NOW, source: 'privacy', category: 'privacy', text: 'Request: access', build: '0.0.0', context: {} } });
+    expect(counters(privacy)).toEqual([{ scope: 'feedback-privacy', n: 1 }]);
+    const report = setup();
+    await report.post({ meta: { v: 1, t: NOW, source: 'match', category: 'report', text: '', build: '0.1.0', context: {}, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } } });
+    expect(counters(report)).toEqual([{ scope: 'feedback-report', n: 1 }]);
+    const refused = setup();
+    refused.seed(FEEDBACK_LIMITS.session.max, { session: S }, NOW - 1000);
+    expect((await refused.post()).status).toBe(429);
+    expect(counters(refused)).toEqual([]);
   });
 });
 
