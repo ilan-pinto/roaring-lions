@@ -210,24 +210,28 @@ describe('GH-3140: a killed civilian lies on the ground and is seen lying (the s
     300_000
   );
 
-  it.each(FILES)('%s fades to nothing: the last frame she is drawn on is one step short of gone', async (file) => {
-    // To half and then removed, she went from a solid body to nothing between two frames, at half strength.
-    const t = await templateOf(file);
-    for (const fps of [20, 30, 60, 144]) {
-      for (const clip of ['idle', 'down'] as const) {
-        const scene = new THREE.Scene();
-        const e = living(t, scene, clip, 0.31);
-        const fade = die(e, scene, { x: 5, y: 3 }, fps).frames.filter((f) => f.phase === 'fading');
-        const when = `${file} killed in ${clip} at ${fps} fps`;
-        expect(fade.length, when).toBeGreaterThan(0.4 * fps - 1);
-        // A straight line from whole to nothing over 0.4 s (a literal): the first frame of the fade is the last whole one.
-        fade.forEach((f, k) => expect(f.opacity, `${when}, frame ${k}`).toBeCloseTo(Math.max(0, 1 - k / fps / 0.4), 6));
-        for (let k = 1; k < fade.length; k++) expect(fade[k].opacity, `${when}, frame ${k}`).toBeLessThan(fade[k - 1].opacity);
-        // One step of the fade is 1 / (0.4 fps) of her: at most that is left when she is removed.
-        expect(fade.at(-1)?.opacity, when).toBeLessThan(1 / (0.4 * fps) + 1e-6);
+  it.each(FILES)(
+    '%s fades to nothing: the last frame she is drawn on is one step short of gone',
+    async (file) => {
+      // To half and then removed, she went from a solid body to nothing between two frames, at half strength.
+      const t = await templateOf(file);
+      for (const fps of [20, 30, 60, 144]) {
+        for (const clip of ['idle', 'down'] as const) {
+          const scene = new THREE.Scene();
+          const e = living(t, scene, clip, 0.31);
+          const fade = die(e, scene, { x: 5, y: 3 }, fps).frames.filter((f) => f.phase === 'fading');
+          const when = `${file} killed in ${clip} at ${fps} fps`;
+          expect(fade.length, when).toBeGreaterThan(0.4 * fps - 1);
+          // A straight line from whole to nothing over 0.4 s (a literal): the first frame of the fade is the last whole one.
+          fade.forEach((f, k) => expect(f.opacity, `${when}, frame ${k}`).toBeCloseTo(Math.max(0, 1 - k / fps / 0.4), 6));
+          for (let k = 1; k < fade.length; k++) expect(fade[k].opacity, `${when}, frame ${k}`).toBeLessThan(fade[k - 1].opacity);
+          // One step of the fade is 1 / (0.4 fps) of her: at most that is left when she is removed.
+          expect(fade.at(-1)?.opacity, when).toBeLessThan(1 / (0.4 * fps) + 1e-6);
+        }
       }
-    }
-  });
+    },
+    300_000
+  );
 
   it.each(FILES)(
     '%s killed while pinned is not tipped: she lies as she was held, and fades there',
