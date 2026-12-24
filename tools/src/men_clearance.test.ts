@@ -40,7 +40,7 @@ const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [numb
   // and crank are counted here too: this team names no gunner in `CREW_FIRE`, so nothing is taken as a grip.
   mortar_team: {
     'mtr_crew0 in mtr_crew1': [26, 21],
-    'mtr_crew0 in prop': [228, 40],
+    'mtr_crew0 in prop': [230, 40], // 228 before GH-1572 re-exported the file
     'mtr_crew1 in mtr_crew0': [33, 42],
     'mtr_crew1 in mtr_no3': [169, 68],
     'mtr_crew1 in prop': [96, 39],
