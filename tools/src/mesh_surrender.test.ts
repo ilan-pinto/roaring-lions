@@ -25,6 +25,9 @@ interface Team {
   readonly settledS: number;
   readonly highM?: Readonly<Record<string, number>>;
   readonly stand?: true;
+  /** A man whose shipped huddle already touches the stand (the ATGM gunner, his hand at his launcher): his forearms
+   *  alone may, and only up to `untilS`. */
+  readonly onStand?: { readonly man: string; readonly untilS: number };
   /** A man who drops an optic from his face to hang on his chest. */
   readonly optic?: string;
   /** A gun an importer welded to a forearm, now on its own bone: it must still go where the forearm goes. */
@@ -43,6 +46,7 @@ const TEAMS: readonly Team[] = [
   { id: 'manpad_team', men: ['mpd_fire', 'mpd_spot'], armed: ['mpd_fire'], settledS: 1.58, highM: { mpd_fire: 0.24 }, optic: 'mpd_spot', worn: true, offS: 1.2 },
   { id: 'recoilless_team', men: ['rcl_fire', 'rcl_load'], armed: ['rcl_fire'], settledS: 1.58, highM: { rcl_fire: 0.28 }, welded: { gun: 'rcl_fire_weapon', forearm: 'rcl_fire_forearm_R' }, worn: true, offS: 1.37 },
   { id: 'mortar_crew', men: ['emtr_crew0', 'emtr_crew1'], armed: [], settledS: 1.3, stand: true, worn: true, offS: 0.4 },
+  { id: 'atgm_cell', men: ['atgm_crew0', 'atgm_crew1'], armed: [], settledS: 1.3, stand: true, worn: true, offS: 0.4, onStand: { man: 'atgm_crew0', untilS: 0.25 } },
 ];
 const CLIPS = ['surrenderIn', 'surrender'] as const;
 
@@ -191,7 +195,7 @@ const INTO_HIMSELF_M = 0.053;
 
 // -- the files ---------------------------------------------------------------
 
-function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, optic, welded, worn, offS = 0, upperArmM = 0.31 }: Team): void {
+function surrenderGates({ id, men: MEN, armed: ARMED, settledS, highM = {}, stand, onStand, optic, welded, worn, offS = 0, upperArmM = 0.31 }: Team): void {
 const GLB = fileURLToPath(new URL(`../../art/meshes/${id}.glb`, import.meta.url));
 
 let doc: Document;
@@ -597,13 +601,21 @@ if (stand) describe('surrender: nothing ends inside the stand', () => {
         const pose = poseAt(name, t);
         const standing = posed(rig, pose, gun);
         for (const man of MEN) {
-          const m = soupDistance(posed(rig, pose, onJoint(new RegExp(`^${man}_(?!death)`))), standing, 0.05);
+          const held = onStand?.man === man && name === 'surrenderIn' && t <= onStand.untilS;
+          const part = new RegExp(held ? `^${man}_(?!death|forearm)` : `^${man}_(?!death)`);
+          const m = soupDistance(posed(rig, pose, onJoint(part)), standing, 0.05);
           if (m < least.m) least = { m, at: `${man} in ${name} at ${t.toFixed(3)} s` };
         }
       }
     }
     console.log(`${id} surrender clear of the stand: least ${(least.m * 1000).toFixed(1)} mm (${least.at})`);
     expect(least.m, least.at).toBeGreaterThanOrEqual(0.01);
+    // the exemption goes when the huddle stops touching
+    if (onStand) {
+      const rest = poseAt('surrenderIn', 0);
+      const arm = posed(rig, rest, onJoint(new RegExp(`^${onStand.man}_forearm_[LR]$`)));
+      expect(soupDistance(arm, posed(rig, rest, gun), 0.05)).toBeLessThan(0.01);
+    }
   }, 600_000);
 });
 

@@ -61,7 +61,7 @@ SHAPES = {
 
 #: The other Sarim teams (the lead's approval of the Rifles' arms, GH-2817) share the Rifles' geometry exactly: their
 #: figures stand 1.68 to 1.76 m against 1.70, and their sleeves measure the same. Only the cloth differs (`SKINS`).
-SHARED_SHAPE_TEAMS = ("manpad_team", "militia_cell", "mortar_crew", "recoilless_team", "rpg_team")
+SHARED_SHAPE_TEAMS = ("atgm_cell", "manpad_team", "militia_cell", "mortar_crew", "recoilless_team", "rpg_team")
 for _team in SHARED_SHAPE_TEAMS:
     SHAPES[_team] = SHAPES["sarim_rifles"]
 # ...but the RPG men stand 1.76 m, their necks higher over the shoulder: at the Rifles' length their hands reach ear
@@ -101,6 +101,9 @@ SKINS["recoilless_team"] = _cloth((2048, 1024), (311, 275, 37, 36), (356, 373, 2
                                   (201, 685, 26, 37), (528, 897, 16, 28), (424, 393, 19, 28), (860, 545, 16, 16))
 SKINS["mortar_crew"] = _cloth((2048, 1024), (560, 340, 37, 36), (233, 584, 24, 48), (858, 92, 20, 39), (175, 242, 42, 30),
                               (124, 659, 26, 37), (758, 544, 16, 28), (581, 296, 16, 22), (353, 797, 16, 16))
+# The ATGM Cell's own olive shirt and black gloves.
+SKINS["atgm_cell"] = _cloth((2048, 1024), (204, 498, 37, 36), (690, 675, 24, 48), (885, 183, 20, 39), (459, 216, 42, 30),
+                            (726, 375, 26, 37), (231, 75, 16, 28), (285, 807, 16, 22), (420, 555, 16, 16))
 # One dark glove for both hands, as the Rifles have. The RPG men's own atlas paints only the right hand gloved; a bare
 # left, even on the face's own patch, drew salmon pink with the hand raised in the sun.
 SKINS["rpg_team"] = _cloth((3072, 1024), (226, 193, 37, 36), (306, 18, 24, 48), (405, 122, 20, 39), (799, 371, 42, 30),

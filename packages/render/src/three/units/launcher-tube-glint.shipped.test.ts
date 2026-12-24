@@ -18,6 +18,7 @@ import { buildMeshUnitTemplate, instantiateMeshUnit } from './mesh-unit';
 import { HDR_GAINS } from './hdr-gains';
 import { ROLE_GLINT_ATTRIBUTE } from './role-merge';
 import { sunGlintLobe } from './sun-glint';
+import { SURRENDER_ARMS_NAME } from './surrender-arms';
 import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 
 const MESHES = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
@@ -100,7 +101,8 @@ async function readTube(id: string, bones: readonly string[]): Promise<Reading> 
   const { root } = instantiateMeshUnit(template, id);
   const meshes: THREE.SkinnedMesh[] = [];
   root.traverse((o) => {
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
+    // the surrender's arms stay their own mesh, unmerged (GH-2817): they hold no launcher and draw only surrendering
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh && o.name !== SURRENDER_ARMS_NAME) meshes.push(o as THREE.SkinnedMesh);
   });
   const half = new THREE.Vector3().addVectors(SUN_DIRECTION, VIEW_DIRECTION).normalize();
   const reading: Reading = { rod: 0, share: 0, yaw: 0, vertices: 0 };

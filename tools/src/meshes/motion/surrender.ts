@@ -27,11 +27,13 @@ import { figurePrefixes } from './pinned';
 import { addBone, rebind, writeTrack } from './edit';
 import { OPEN_ARM_TEAMS, openArms, splitOpenArms } from './surrender-arms';
 import { MOTION_TEAMS } from './teams';
+import { applyPlaces } from './places';
 
 export const SURRENDER_VERSION = 1;
 /** The teams that have been looked at: each is its own look (GH-2817). */
 export const SURRENDER_TEAMS: ReadonlySet<string> = new Set([
   'sarim_rifles', 'rpg_team', 'militia_cell', 'manpad_team', 'mortar_crew', 'recoilless_team',
+  'atgm_cell',
 ]);
 export const SURRENDER_CLIPS = ['surrenderIn', 'surrender'] as const;
 
@@ -91,6 +93,7 @@ const TIMING: Readonly<Record<string, Timing>> = {
     bow: { ahead: 0.12, up: 0, right: -0.18 } },
   // A stand team carries nothing to lay: only `up` is read.
   mortar_crew: { go: 0, down: 1.0, off: 0.4, up: 1.3 },
+  atgm_cell: { go: 0, down: 1.0, off: 0.4, up: 1.3 },
 };
 /** A man with nothing to lay starts straight up out of the huddle here, s. */
 const FREE_FROM_S = 0.15;
@@ -592,7 +595,18 @@ export function dropSurrender(doc: Document): void {
   }
 }
 
+/** `places` shifts a root's rest translation and not its bind, and the surrender reads the bind: the places come off,
+ *  the clips are built, the places go back (over the new clips too). The whole pass gets this by its order. */
 export function applySurrender(doc: Document, id: string): string[] {
+  const placed = (doc.getRoot().listScenes()[0].getExtras() as { rl_places?: Record<string, readonly [number, number]> }).rl_places;
+  if (!placed) return surrender(doc, id);
+  applyPlaces(doc, id, Object.fromEntries(Object.keys(placed).map((k) => [k, [0, 0] as const])));
+  const lines = surrender(doc, id);
+  applyPlaces(doc, id, placed);
+  return lines;
+}
+
+function surrender(doc: Document, id: string): string[] {
   dropSurrender(doc);
   splitWelded(doc, id);
   const root = doc.getRoot();

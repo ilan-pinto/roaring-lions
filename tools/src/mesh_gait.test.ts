@@ -1512,8 +1512,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
     // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`; + 4, rpg_team's two; + 4, militia_cell's
     // two; + 4, mortar_crew's two seated men (its walkers are scaled out, listed below); + 8, manpad_team's and
-    // recoilless_team's two each. Was 296.
-    expect(rows).toHaveLength(322); // B7: 21 GLBs, every one with a face mesh now
+    // recoilless_team's two each; + 4, atgm_cell's two seated men (walkers scaled out, as mortar_crew's). Was 296.
+    expect(rows).toHaveLength(326); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1619,6 +1619,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'atgm_cell.glb moveFire',
       'atgm_cell.glb pinned',
       'atgm_cell.glb pinned',
+      'atgm_cell.glb surrender',
+      'atgm_cell.glb surrender',
+      'atgm_cell.glb surrenderIn',
+      'atgm_cell.glb surrenderIn',
       'breach_team.glb down',
       'breach_team.glb down',
       'charge_squad.glb down',
@@ -3062,7 +3066,7 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   atgm_cell: {
     standing: ['atgm_crew0_root', 'atgm_crew1_root', 'prop'],
     walking: ['atgm_crew0w_root', 'atgm_crew1w_root'],
-    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned', 'surrenderIn', 'surrender'],
   },
   recoilless_team: {
     standing: ['prop', 'rcl_fire_root', 'rcl_load_root'],
@@ -3644,6 +3648,7 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'militia_cell.glb': armBones('mil0', 'mil1'),
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   // GH-2817: the surrender's worn arms, and the flat shoulder balls that go with the figure's own arms
+  'atgm_cell.glb': armBones('atgm_crew0', 'atgm_crew1'),
   'mortar_crew.glb': armBones('emtr_crew0', 'emtr_crew1'),
   'recoilless_team.glb': armBones('rcl_fire', 'rcl_load'),
   'rpg_team.glb': armBones('rpg_fire', 'rpg_load'),

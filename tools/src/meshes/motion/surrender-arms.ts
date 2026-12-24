@@ -47,6 +47,10 @@ export const OPEN_ARM_TEAMS: Readonly<Record<string, readonly ManArms[]>> = {
     { rise: -0.04, head: 10, lean: [20, 14], forward: [32, 18] },
     { rise: -0.01, head: 18, lean: [20, 13], forward: [32, 18] },
   ],
+  atgm_cell: [
+    { rise: -0.04, head: 10, lean: [10, 15], forward: [32, 18] },
+    { rise: -0.01, head: 18, lean: [7, 13], forward: [32, 18] },
+  ],
   mortar_crew: [
     { rise: -0.04, head: 10, lean: [10, 4], forward: [32, 18] },
     { rise: -0.01, head: 18, lean: [7, 1], forward: [32, 18] },
