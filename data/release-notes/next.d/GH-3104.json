@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Street clutter no longer stands inside compound walls, fences, sandbags or HESCO.",
+    "When a building collapses, water tanks, laundry lines, tyre piles and other small objects standing near it no longer disappear."
+  ]
+}

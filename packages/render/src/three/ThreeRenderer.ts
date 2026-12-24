@@ -427,7 +427,7 @@ import {
   type TiledDecorPlacements,
 } from './terrain/decor-place';
 import { isDecorMeshRole, type DecorMeshRole } from './terrain/decor-role';
-import { propPlacements, type PropPlacement } from './terrain/prop-place';
+import { drawnProps, layoutOf, propPlacements, type PropLayout, type PropPlacement } from './terrain/prop-place';
 import { isPropMeshRole, PROP_MESH_ROLES, type PropKind, type PropMeshRole } from './terrain/prop-role';
 import {
   buildPropMesh,
@@ -821,6 +821,7 @@ import { RainBatch } from './units/rain-batch';
 import { rainColour } from './units/rain-maths';
 import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
+import { lowPiecesOf } from './terrain/prop-walls';
 import { drawBlockedMask } from './terrain/draw-mask';
 import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
@@ -4495,6 +4496,18 @@ export class ThreeRenderer implements Renderer {
   /** `Renderer.reseed` (`api.ts`): `init`'s own seeding, run again against
    *  the sim as it stands now. Nothing else -- see `seedFromSim`. */
   reseed(): void {
+    // GH-3104: the mission's own structures are in by now and nothing has happened yet (a resumed save restores the
+    // world after this), so the prop places are chosen here, not at whichever frame next rebuilds the ground.
+    const input = terrainInputOf(
+      this.sim,
+      this.retained.decor,
+      this.retained.elevationLevels,
+      this.opts.terrainTones,
+      this.drawnCrown(),
+      this.opts.weather === 'rain',
+      this.propKeepOut
+    );
+    this.keptProps = layoutOf(input, propPlacements(input));
     this.seedFromSim();
   }
 
@@ -9150,8 +9163,18 @@ export class ThreeRenderer implements Renderer {
   //     `onEvents`'s own doc comment for what still has to happen before a
   //     particle actually appears); the sheet maps and tutorial focus stay
   //     retained only, for B3/B4.
+  private propKeepOut: readonly (readonly [number, number])[] = [];
+  /** GH-3104: the level's prop places. Null until the first build, and again when the map data under them changes. */
+  private keptProps: PropLayout | null = null;
+  setPropKeepOut(points: readonly (readonly [number, number])[]): void {
+    this.propKeepOut = points;
+    this.keptProps = null;
+    this.terrainDirty = true;
+  }
+
   setElevation(elevation: Uint8Array): void {
     this.crownRawLevels = elevation;
+    this.keptProps = null;
     this.applyCrowns();
     this.refreshSurface();
     this.terrainDirty = true;
@@ -9222,6 +9245,7 @@ export class ThreeRenderer implements Renderer {
   }
   setDecor(decor: Uint8Array): void {
     this.retained.decor = decor;
+    this.keptProps = null;
     if (this.crownRawLevels) {
       this.applyCrowns();
       this.refreshSurface();
@@ -18068,10 +18092,13 @@ export class ThreeRenderer implements Renderer {
       this.opts.weather === 'rain',
       grassTones === null,
       // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
-      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks',
+      this.propKeepOut,
+      this.keptProps
     );
     const composed = build.composed;
     this.terrainState = build.state;
+    this.keptProps = build.state.propLayout ?? null;
     let controlTexels = 0;
     // The haze's low-lying reference (N-19): the median open-ground level of
     // the input the ground was just built from. Elevation never changes
@@ -18803,11 +18830,58 @@ export interface ComposedTerrainBuild {
  * collapse stop paying for the whole map. With `prev` null, or a `prev` that
  * cannot be compared (another map, replaced decor or elevation), it is a full
  * build. The decor placements splice the same way, with their own wider
- * margin (`spliceDecor`). Every other layer (residual, boxes, prop
- * placements) is rebuilt in full either way: together they cost a few
- * milliseconds. Prop placements cannot splice per tile: they are sorted and
- * spaced map-wide under a cap (`prop-place.ts`).
+ * margin (`spliceDecor`). Every other layer (residual, boxes) is rebuilt in
+ * full either way: together they cost a few milliseconds. Prop PLACES are not
+ * rebuilt at all (GH-3104): they are chosen for the level's first build, carried
+ * in the state, and only filtered (`drawnProps`), so nothing jumps when
+ * something falls elsewhere.
  */
+/** What the terrain builders read, taken from the sim and the map data this renderer was handed. */
+function terrainInputOf(
+  sim: Sim,
+  decor: Uint8Array | null,
+  elevation: Uint8Array | null,
+  tones: TerrainTones,
+  crown: Uint8Array | null,
+  wet: boolean,
+  keepOut: readonly (readonly [number, number])[]
+): TerrainInput {
+  const pieces = lowPiecesOf(sim);
+  const input: TerrainInput = {
+    width: sim.width,
+    height: sim.height,
+    decor,
+    elevation,
+    // The DRAW mask, not the sim's: a live low-profile structure (fence,
+    // compound wall) stands on the ground rather than covering it, so its
+    // tiles draw as open ground under the mesh -- terrain/draw-mask.ts.
+    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`).
+    blocked: crownDrawMask(sim, crown),
+    // Read only by `decorPlacements`, to seat the rocks on a crown's slope.
+    crown,
+    cover: sim.cover,
+    // Read only by `decorPlacements`'s `boulder` family below -- ground/
+    // scatter/buildings are indifferent to it, the same reason a
+    // ridge's `^` needs no layer of its own here either.
+    boulder: sim.boulder,
+    // The theme's grove species, read only by `decorPlacements` below.
+    groveFamily: tones.groveFamily,
+    // GH-322: the theme's extra open-ground decor, read only by
+    // `decorPlacements`. Absent on every theme but `highland`.
+    openScatter: tones.openScatter,
+    // GH-871: the wetland's remap and waterside tree. Read by the decor pass (T6b/T6c).
+    familyRemap: tones.familyRemap,
+    waterside: tones.waterside,
+    // GH-871 P4: set under rain only, so a dry input has no `wet` key at all.
+    ...(wet ? { wet: true as const } : {}),
+    // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
+    propMix: tones.propMix,
+    // GH-3104: what a prop must not stand in, and where it must not be moved to. Read by `propPlacements`.
+    ...(pieces.length > 0 ? { lowPieces: pieces, propKeepOut: keepOut } : {}),
+  };
+  return input;
+}
+
 /** The draw mask (`terrain/draw-mask.ts`) with a crown's tiles cleared. */
 function crownDrawMask(sim: Sim, crown: Uint8Array | null): Uint8Array {
   const mask = drawBlockedMask(sim);
@@ -18839,38 +18913,13 @@ export function composeTerrainFrom(
    * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
    * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
    */
-  retain: 'whole' | 'chunks' = 'whole'
+  retain: 'whole' | 'chunks' = 'whole',
+  /** GH-3104: the map's named markers (`setPropKeepOut`), which no prop is moved onto. */
+  keepOut: readonly (readonly [number, number])[] = [],
+  /** GH-3104: the level's prop places, when the caller holds newer ones than `prev` does. */
+  kept: PropLayout | null = null
 ): ComposedTerrainBuild {
-  const input: TerrainInput = {
-    width: sim.width,
-    height: sim.height,
-    decor,
-    elevation,
-    // The DRAW mask, not the sim's: a live low-profile structure (fence,
-    // compound wall) stands on the ground rather than covering it, so its
-    // tiles draw as open ground under the mesh -- terrain/draw-mask.ts.
-    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`).
-    blocked: crownDrawMask(sim, crown),
-    // Read only by `decorPlacements`, to seat the rocks on a crown's slope.
-    crown,
-    cover: sim.cover,
-    // Read only by `decorPlacements`'s `boulder` family below -- ground/
-    // scatter/buildings are indifferent to it, the same reason a
-    // ridge's `^` needs no layer of its own here either.
-    boulder: sim.boulder,
-    // The theme's grove species, read only by `decorPlacements` below.
-    groveFamily: tones.groveFamily,
-    // GH-322: the theme's extra open-ground decor, read only by
-    // `decorPlacements`. Absent on every theme but `highland`.
-    openScatter: tones.openScatter,
-    // GH-871: the wetland's remap and waterside tree. Read by the decor pass (T6b/T6c).
-    familyRemap: tones.familyRemap,
-    waterside: tones.waterside,
-    // GH-871 P4: set under rain only, so a dry input has no `wet` key at all.
-    ...(wet ? { wet: true as const } : {}),
-    // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
-    propMix: tones.propMix,
-  };
+  const input = terrainInputOf(sim, decor, elevation, tones, crown, wet, keepOut);
   // One surface for both builders and for the diff -- each used to build its
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
@@ -18933,6 +18982,9 @@ export function composeTerrainFrom(
     });
   }
 
+  // GH-3104: the placer runs for the level's first build only; later builds keep those places.
+  const layout = kept ?? (prev !== null && prev.decor === input.decor ? prev.propLayout : undefined) ?? layoutOf(input, propPlacements(input));
+
   return {
     composed: {
       input,
@@ -18941,9 +18993,12 @@ export function composeTerrainFrom(
       residual,
       buildings,
       decorPlacements: decorTiled.placements,
-      propPlacements: propPlacements(input),
+      propPlacements: drawnProps(layout, input, surface),
     },
-    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+    state: {
+      ...terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+      propLayout: layout,
+    },
     rebuiltTiles,
     dirtyTiles,
     changedTiles: prev !== null && changed !== null ? changed : null,

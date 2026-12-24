@@ -36,6 +36,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
 import { Sim } from '@lions/sim';
 import paletteJson from '../../../../data/palette.json';
+import structuresJson from '../../../../data/structures.json';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { STRIPE_COLOR_KEY } from './units/overlays';
@@ -564,5 +565,29 @@ describe('the ground beyond the map', () => {
     r.dispose();
     expect(geometryDisposed).toBe(1);
     expect(materialDisposed).toBe(1);
+  });
+});
+
+describe('prop places are taken at mission start (GH-3104)', () => {
+  it('reseed lays them out on the world as it stands, before anything can fall', () => {
+    const sim = new Sim({ seed: 1, width: 12, height: 12, capacity: 1 });
+    const house = sim.addStructureType(structuresJson.types.house as unknown as Parameters<Sim['addStructureType']>[0]);
+    const tile = 5 * 12 + 5;
+    const renderer = new ThreeRenderer(sim, makeOpts());
+    renderer.setDecor(new Uint8Array(144));
+    renderer.setElevation(new Uint8Array(144));
+    const kept = (): { blocked: Uint8Array } | null => (renderer as unknown as { keptProps: { blocked: Uint8Array } | null }).keptProps;
+    expect(kept()).toBeNull();
+
+    // As `startMission` does: the mission adds its structures, then reseeds. No frame has rebuilt the ground yet.
+    const id = sim.addStructure(house, [tile]);
+    renderer.reseed();
+    expect(kept()?.blocked[tile]).toBe(1);
+
+    // A resumed save restores a fallen world after this; the places stay the ones taken above.
+    const taken = kept();
+    sim.debugDestroyStructure(id);
+    expect(kept()).toBe(taken);
+    expect(kept()?.blocked[tile]).toBe(1);
   });
 });
