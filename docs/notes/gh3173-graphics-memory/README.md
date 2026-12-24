@@ -46,6 +46,10 @@ exactly that mission.
   more than 8 of 255; at 2x and zoom 2.5, 55807 of 3686400, 402 by more than 8. Two runs of one file: 0. Side by side at the closest zoom
   there is no visible difference. The `.blend` keeps the 2048 bake.
 
+**With the vehicle warm-up and the ordered vehicles joined in** (GH-3167, `95ce08b6e`), the same reading of the three heaviest: at the start
+720, 724 and 733, because the vehicles are on the card from the first frame; late 1013 (`beit_sahwan_3_clearance`), 1009
+(`khan_rafid_3_clearance`) and 1003 (`mina_sahil_3_clearance`), one or two more than without them. Two MiB are left.
+
 **The memory comes back.** The menu after a mission read 220.2 MiB after every one of the 49, seven missions to a page.
 
 ## A correction

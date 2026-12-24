@@ -149,7 +149,7 @@ export function shadowBoxRadius(width: number, height: number): number {
  *
  * With `PCFShadowMap` the shader reads the depth texture and nothing ever reads the colour one, but a framebuffer three draws
  * into has one, and three makes it RGBA8: 64 MiB of a 4096 map that no pixel comes from. R8 is 16. Everything else is what
- * `WebGLShadowMap.render` builds for itself on finding no map (r186), the depth texture above all: `lighting.test.ts` holds the
+ * `WebGLShadowMap.render` builds for itself on finding no map (r186), the depth texture above all: `lean-shadow-map.test.ts` holds the
  * two side by side, so a three upgrade that changes one goes red. Legacy renderer only, after its `shadowMap.type` is set, and
  * before its first frame: the node renderer's `ShadowNode` makes its own.
  */
