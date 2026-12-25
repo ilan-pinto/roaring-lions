@@ -382,6 +382,7 @@ assets/audio/       battle SFX, declared in data/audio.json
 data/audio.json     audio manifest + per-clip licensing
 art/meshes/         unit, vehicle, building, decor and prop GLBs (the source of record)
 assets/meshes/      the Draco-compressed copies that ship (`pnpm encode:meshes`)
+assets/meshes-half/ vehicles again, pictures halved, for missions (written by the same command; GH-3179)
 data/palette.json   locked 36-colour palette
 data/vfx/           emitter definitions
 data/schemas/       JSON Schema for all data-driven content

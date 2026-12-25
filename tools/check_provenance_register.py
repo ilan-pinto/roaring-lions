@@ -122,8 +122,13 @@ def meshy_ledger_gaps(root, files):
 def mirror_gaps(files):
     a = {f[len("art/meshes/"):] for f in files if f.startswith("art/meshes/") and f.endswith(".glb")}
     b = {f[len("assets/meshes/"):] for f in files if f.startswith("assets/meshes/") and f.endswith(".glb")}
+    # GH-3179: the vehicles, and only they, have a second half-size copy, which a mission loads.
+    v = {x for x in a if x.startswith("vehicles/")}
+    h = {f[len("assets/meshes-half/"):] for f in files if f.startswith("assets/meshes-half/") and f.endswith(".glb")}
     return [f"art/meshes/{x} has no assets/meshes twin" for x in sorted(a - b)] + \
-           [f"assets/meshes/{x} has no art/meshes source" for x in sorted(b - a)]
+           [f"assets/meshes/{x} has no art/meshes source" for x in sorted(b - a)] + \
+           [f"art/meshes/{x} has no assets/meshes-half copy" for x in sorted(v - h)] + \
+           [f"assets/meshes-half/{x} has no art/meshes source" for x in sorted(h - v)]
 
 
 def main(argv=None):

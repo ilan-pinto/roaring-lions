@@ -38,6 +38,7 @@ REGISTER = (
     "| `art/meshes/tank.glb` | tank | Ledger `tank` | Meshy CLI | Yes | ARR; Meshy output owned, paid plan (item 1 closed) | r |\n"
     "| `art/meshes/bad.glb` | crate | supplied image | Meshy web export | Yes | ARR as claimed; image origin pending (item 7) | r |\n"
     "| `assets/meshes/**/*.glb` | the Draco twins | encode | glTF-Transform | Same as its source row | Same as its source row | the art rows |\n"
+    "| `assets/meshes-half/**/*.glb` | the half-size copies | encode | half_set.py | Same as its source row | Same as its source row | the art rows |\n"
     "<!-- register:end -->\n"
     "| `assets/after/end.png` | outside the markers: not a row | x | x | x | Unrecorded | x |\n"
 )
@@ -48,6 +49,7 @@ FILES = [
     "art/textures/a_tile.png", "assets/textures/a_tile.jpg",
     "assets/ui/icon.png", "assets/brand/g.svg",
     "art/meshes/tank.glb", "art/meshes/bad.glb", "assets/meshes/tank.glb", "assets/meshes/bad.glb",
+    "assets/meshes-half/tank.glb", "assets/meshes-half/bad.glb",
     "assets/stray.bin",
 ]
 AUDIO = {
@@ -78,6 +80,7 @@ def main():
         "assets/audio/sfx/only_audio_01.ogg",
         "assets/audio/voice/x_01a.m4a",
         "assets/audio/voice/x_01a.ogg",
+        "assets/meshes-half/bad.glb",
         "assets/meshes/bad.glb",
         "assets/stray.bin",
         "assets/textures/a_tile.jpg",
@@ -94,9 +97,11 @@ def main():
            ["register line 7", "data/audio.json"])
     expect("a twin takes its source row's reason", cut["excluded"].get("assets/meshes/bad.glb"),
            ["register line 18: ARR as claimed; image origin pending (item 7)"])
+    expect("a half-size copy takes its source row's reason", cut["excluded"].get("assets/meshes-half/bad.glb"),
+           ["register line 18: ARR as claimed; image origin pending (item 7)"])
     expect("a file with no row", cut["excluded"].get("assets/stray.bin"), ["register: no row covers assets/stray.bin"])
     expect("a video not confirmed", cut["excluded"].get("assets/video/a.mp4"), ['data/video.json: commercial is "unrecorded", not "confirmed"'])
-    for kept in ("assets/brand/g.svg", "assets/audio/sfx/boom_01.ogg", "assets/meshes/tank.glb"):
+    for kept in ("assets/brand/g.svg", "assets/audio/sfx/boom_01.ogg", "assets/meshes/tank.glb", "assets/meshes-half/tank.glb"):
         expect(f"{kept} is cleared and ships", kept in cut["excluded"], False)
 
     # The Rights column is found by its header, wherever it stands.

@@ -31,6 +31,7 @@ import { paletteColor } from '@lions/data';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPortOrAttach } from '../ui-review/port';
+import { serveFullVehicles } from './full-vehicles';
 
 const TAG = 'look-l3';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -191,6 +192,9 @@ async function bootIngame(today: boolean, tod: 'day' | 'dawn' | 'dusk'): Promise
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 2 });
   await page.addInitScript(musicOffInitScript({}, { quality: 'high' }));
   await page.addInitScript("window.__name = (f) => f; Object.defineProperty(window, 'LL', { get() { return window.__lions; } });");
+  // GH-3179: a sandbox fetches the half-size set and the files swapped in below are full ones, so every other vehicle
+  // request is answered full too: the two arms differ by the mark alone. A later route wins over this one.
+  await serveFullVehicles(page, REPO_ROOT);
   if (today) await serveToday(page);
   else await serveVariantAsLavi(page);
   const todParam = tod === 'day' ? '' : `&tod=${tod}`;

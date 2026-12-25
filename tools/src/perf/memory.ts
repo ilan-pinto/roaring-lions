@@ -75,13 +75,14 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
 import { ensureDevServer, isServerUp, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
+import { GARAGE_SEED_ACCOUNT, garageSeedScript } from '../ui-review/garage-seed';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
-import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+import { ORDERS_READING, gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -311,16 +312,19 @@ async function readStart(id: string, page: Page, cdp: CDPSession, browserCdp: CD
   return read(`start ${id}`, page, cdp, browserCdp, t0);
 }
 
-/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. */
-async function readLate(id: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number): Promise<Reading> {
+/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. `ordered` names
+ *  types that must be among those seen, and labels the reading `orders` (GH-3179). */
+async function readLate(id: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number, ordered?: readonly string[]): Promise<Reading> {
   const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
+  const unseen = ordered?.filter((type) => !late.vehicles.includes(type)) ?? [];
+  if (unseen.length > 0) throw new InstrumentError(`${id}: ordered but never put in view: ${unseen.join(', ')}`);
   const problem = lateProblem(late);
   if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
   console.log(
     `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
       `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
   );
-  return read(`late ${id}`, page, cdp, browserCdp, t0);
+  return read(`${ordered ? 'orders' : 'late'} ${id}`, page, cdp, browserCdp, t0);
 }
 
 async function main(): Promise<number> {
@@ -420,6 +424,44 @@ async function main(): Promise<number> {
       readings.push(await readLate(id, own, ownCdp, browserCdp, t0));
       await own.close();
     }
+    // GH-3179: the dearest vehicle orders, in a context of its own whose brigade account owns them, so the mission loads them
+    // the way it loads any buildable. No vehicle may come from the full-size set on the way.
+    const fullFetched: string[] = [];
+    if (args.apart.length > 0) {
+      const { mission: id, vehicles } = ORDERS_READING;
+      const bought = await browser.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
+      await bought.addInitScript(musicOffInitScript());
+      await bought.addInitScript(GL_LEDGER_INIT_SCRIPT);
+      await bought.addInitScript(garageSeedScript({} as never, { ...GARAGE_SEED_ACCOUNT, upgrades: {}, unlocks: [...vehicles] }));
+      if (strip) await routeStripInlineMaps(bought, strip, routeFailures);
+      const own = await bought.newPage();
+      watch(own);
+      bought.on('request', (r) => {
+        if (/\/meshes\/vehicles\//.test(r.url())) fullFetched.push(r.url().replace(base, ''));
+      });
+      const ownCdp = await bought.newCDPSession(own);
+      await ownCdp.send('Performance.enable');
+      await own.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(own);
+      // The menu scene shows its two vehicles from the full set, and rightly.
+      await own.waitForTimeout(3000);
+      fullFetched.length = 0;
+      await softNav(own, `/mission/${id}`);
+      await startMission(own, id);
+      // The buildables load after deploy.
+      await own
+        .waitForFunction(
+          (ids) => ids.every((t) => (window as unknown as { __lions: { renderer: { vehicleMeshTemplates: Map<string, unknown> } } }).__lions.renderer.vehicleMeshTemplates.has(t)),
+          [...vehicles],
+          { timeout: STEP_TIMEOUT_MS }
+        )
+        .catch(() => {
+          throw new InstrumentError(`${id}: not every ordered vehicle's model loaded (${vehicles.join(', ')})`);
+        });
+      await playMission(own, 5, args.sliceS);
+      readings.push(await readLate(id, own, ownCdp, browserCdp, t0, vehicles));
+      await bought.close();
+    }
     if (errors.length > 0) {
       console.warn(`[${TAG}] ${errors.length} page error(s):`);
       for (const e of [...new Set(errors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
@@ -465,6 +507,12 @@ async function main(): Promise<number> {
       return EXIT_NO_BUDGET;
     }
     const verdicts = budget.judge(readings);
+    if (args.apart.length > 0) {
+      verdicts.push({
+        ok: fullFetched.length === 0,
+        detail: `orders ${ORDERS_READING.mission}: ${fullFetched.length} full-size vehicle file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
+      });
+    }
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
     const failed = verdicts.filter((v) => !v.ok).length;
     console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);

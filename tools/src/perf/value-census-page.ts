@@ -21,7 +21,7 @@
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
 import { units as unitCatalogue, parseMap, applyTerrain, type ParsedMap } from '@lions/data';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
-import { meshManifestFor, meshPlanFor, VEHICLE_UNIT_MESHES } from '../../../packages/app/src/mesh-catalogue';
+import { meshManifestFor, meshPlanFor, MISSION_VEHICLE_PICTURES, VEHICLE_UNIT_MESHES } from '../../../packages/app/src/mesh-catalogue';
 import { ThreeRenderer } from '../../../packages/render/src/three/ThreeRenderer';
 import type { TerrainTheme } from '@lions/data';
 import { ISOLATED_GROUNDS, SLOTS_PER_PAGE, fixtureMapJson, pagesFor, patchCentre, siteOf } from './value-census-fixture';
@@ -170,7 +170,7 @@ export async function boot(cfg: BootConfig): Promise<BootReport> {
   if (cfg.zoom !== undefined) r.camera.zoom = cfg.zoom;
 
   // Every roster type's real GLB, the way the game loads them (`meshManifestFor`, the same call `main.ts` makes).
-  const manifest = meshManifestFor(meshPlanFor(map, new Set(roster)));
+  const manifest = meshManifestFor(meshPlanFor(map, new Set(roster)), MISSION_VEHICLE_PICTURES);
   const failed: string[] = [];
   await Promise.all([
     ...manifest.rigged.map((m) =>

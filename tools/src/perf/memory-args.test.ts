@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, parseArgs } from './memory-args';
+import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, ORDERS_READING, parseArgs } from './memory-args';
 import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
@@ -71,5 +71,33 @@ describe('perf:memory picks its budget by --serve (GH-2905)', () => {
     expect(src).toContain('const budget = gateFor(env, args);');
     expect(src).toContain('const verdicts = budget.judge(readings);');
     expect(src).not.toMatch(/memoryBudgetFor\(|DESKTOP_TAB_BUDGETS\[/);
+  });
+});
+
+// GH-3179: the orders reading has to be a set a player can really have. Oracle: the mission's and the units' own JSON, and
+// the battlefield's list of what a camp loads on top of the roster.
+describe('GH-3179: the dearest vehicle orders the gate places', () => {
+  const data = (rel: string): unknown => JSON.parse(readFileSync(join(import.meta.dirname, '../../../data', rel), 'utf8'));
+  const mission = data(`missions/${ORDERS_READING.mission}.json`) as {
+    time_limit_s: number;
+    starting_force: { unit: string }[];
+    resources: { logistics_start: number; logistics_rate_per_min: number; income_zones: { rate_per_min: number }[] };
+  };
+  const units = ORDERS_READING.vehicles.map((id) => data(`units/kdf/${id}.json`) as { id: string; cost: { logistics: number; build_time_s: number } });
+  const MINUTES = 14;
+
+  it('is paid for and built by minute 14 of that mission, both income zones held', () => {
+    const { logistics_start, logistics_rate_per_min, income_zones } = mission.resources;
+    const zones = income_zones.reduce((sum, z) => sum + z.rate_per_min, 0);
+    expect(mission.time_limit_s).toBeGreaterThanOrEqual(MINUTES * 60);
+    expect(units.reduce((sum, u) => sum + u.cost.logistics, 0)).toBeLessThanOrEqual(logistics_start + (logistics_rate_per_min + zones) * MINUTES);
+    expect(units.reduce((sum, u) => sum + u.cost.build_time_s, 0)).toBeLessThanOrEqual(MINUTES * 60);
+  });
+
+  it('orders only what the mission does not already field, each type once, and it is a big order', () => {
+    const fielded = new Set(mission.starting_force.map((f) => f.unit));
+    expect(ORDERS_READING.vehicles.filter((id) => fielded.has(id))).toEqual([]);
+    expect(new Set(ORDERS_READING.vehicles).size).toBe(ORDERS_READING.vehicles.length);
+    expect(ORDERS_READING.vehicles.length).toBeGreaterThanOrEqual(9);
   });
 });

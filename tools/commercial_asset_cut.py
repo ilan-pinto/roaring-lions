@@ -107,8 +107,9 @@ def commercial_cut(register_text, files, audio_manifest, video_manifest):
             return [f"register: no row covers {f}"]
         out = []
         for line, rights in cells:
-            if rights.strip().lower() == SAME_AS_SOURCE and f.startswith("assets/meshes/") and f not in seen:
-                out += register_reasons("art/meshes/" + f[len("assets/meshes/"):], seen + (f,))
+            twin = next((p for p in ("assets/meshes/", "assets/meshes-half/") if f.startswith(p)), None)
+            if rights.strip().lower() == SAME_AS_SOURCE and twin and f not in seen:
+                out += register_reasons("art/meshes/" + f[len(twin):], seen + (f,))
             elif UNCLEARED_RIGHTS.search(rights):
                 out.append(f"register line {line}: {rights}")
         return out

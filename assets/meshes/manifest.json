@@ -177,5 +177,114 @@
     "wounded_kdf.glb": "bcc0c7b5afade68168bd3f337daf1b1aef20591b07fa5ad5cf0444cac8cd647e",
     "wounded_sarim.glb": "5e5f44c44331de805d4147d844544538c0468367329ca18036c6620bc6d90c38",
     "yahalom_squad.glb": "607f01ccd5cdb676d24431caa561e75df4d4dcf9c4d3698e2d0166cb3eeb78f4"
+  },
+  "half": {
+    "recipe": "1: mean of four texels, colour in linear light, JPEG q95 4:4:4",
+    "files": {
+      "vehicles/aa_remetz.glb": {
+        "from": "153775a238ed01a08929b34cb5ad97b79acd7dff0d699b293df3043ed8487d0c",
+        "sha": "b4d4519394e7bc8a92beb4d28439a11e9a3fe97b52ad21da1deb8f0213071fd2"
+      },
+      "vehicles/air_medevac_heli.glb": {
+        "from": "2c1c2daaffcffe97a8ecbf3a17e15f9ebdbe0ff95168c9a07e00ef5180a025d0",
+        "sha": "e977c2fc58d4a7dc45c9068bade9fa04644c005da242ecdb8daf5a93858e727a"
+      },
+      "vehicles/apc_eitan.glb": {
+        "from": "a77cc7473a53401c288275226332986e80823f4059758c9161e8b15a1f68d90e",
+        "sha": "8e1e37d8063f0e1493fb6cff00bbc0bdf8c9ff82880edb0805385e50cb11c361"
+      },
+      "vehicles/apc_kipod.glb": {
+        "from": "892188f1992b2f057b8cedb836b6f6796443fcd8010fbd7e51576cfa70f6e652",
+        "sha": "c606bbef637d32869a6bcbab88688c799e7f99c2a6b9e7569ccc47864889fe3d"
+      },
+      "vehicles/attack_drone.glb": {
+        "from": "308af3dcfb68a88906069cea511e9e9c63135e26632d4bce01b5941870d7ad95",
+        "sha": "f05ceee3b8da5291e1e47371315d32bed9f6cf2dc7fef65feeda299378725bb6"
+      },
+      "vehicles/demo_tzav.glb": {
+        "from": "f9fc3b2e856de96705afa631e000e33229ff1b55b465d6e723cd6cd55af0c258",
+        "sha": "98bfbaeacc3cd46e8947b8107ea75dce8e17a808e129629d230d775dda2f62e6"
+      },
+      "vehicles/dozer_d9.glb": {
+        "from": "f7f1122dff0fd28ff85903d365c2212fda57cfa51913ea3099cca11c40f6797a",
+        "sha": "4dbc0bd2410c442267f60304d94a98ada971c7d97fd1b01894b65adb236e2e11"
+      },
+      "vehicles/drone_swarm.glb": {
+        "from": "dc3e3c8c6c8dad157d9143387888517667f8549ece2396cf409468f14b51796a",
+        "sha": "dc3e3c8c6c8dad157d9143387888517667f8549ece2396cf409468f14b51796a"
+      },
+      "vehicles/gun_truck.glb": {
+        "from": "f36fb023c49277bd7fab1037491d7ac8ccf5bd48caceaf8078c804e8f4705c8c",
+        "sha": "d0947f2066cc241c3e87de3c852a1f1181f4c9d88389352907a4387d3a0a6e07"
+      },
+      "vehicles/heli_peten.glb": {
+        "from": "5ec08a2949d4909a105f7d63874a36d219a4b9e973d086a345065dbcb9575bb9",
+        "sha": "b6cb35ecccd5c9fbce330f793989cd0042f724688705527ee5c7a0c05e41643f"
+      },
+      "vehicles/heli_peten_gunship.glb": {
+        "from": "0a6734c3c201fd03bf90c6b5c8b0d53fc8ab710d380b36c1a9f4fe2949251d50",
+        "sha": "9efc4bd7f1b2f76327b3eabb448c33928d90f0b96829314165e8609fdd60a9ee"
+      },
+      "vehicles/heli_yanshuf.glb": {
+        "from": "6671e6ad50518aca5f03eb3437c2dcbc872328cd21e9b8d72aca45f08bd3966f",
+        "sha": "24410815b640529c0c8a64f5c8d52b19f84b3c6879b732b95439874b155b0d3a"
+      },
+      "vehicles/ifv_namer.glb": {
+        "from": "016b314de339bda7234b6cb747ade8b1db4d5fd131fbcf450e06540905f247a9",
+        "sha": "3f51fcf990aeb3a4007236b8ca2dbba9236bce4d1d0609e9cb5e7d7e1a93ad14"
+      },
+      "vehicles/jeep_shoded.glb": {
+        "from": "e15972f32b842d845d229a906ed73138f8867709689a8eda8baed19ed401de72",
+        "sha": "41961f3f669f0bbf4b537fb306093d13d36ccf51825a1b2377ee820b37cf431d"
+      },
+      "vehicles/loiter_drone.glb": {
+        "from": "e6ba2e65d475ff07c9ec7ae76e36d2f6f831ca252937ad8761d4696bf3da0354",
+        "sha": "e6ba2e65d475ff07c9ec7ae76e36d2f6f831ca252937ad8761d4696bf3da0354"
+      },
+      "vehicles/mbt_lavi.glb": {
+        "from": "8083617af883445c4a65c172d2d5feff9534991dc2f40aeabd90eafdd36d64b9",
+        "sha": "f32028a84d548a8bc8993bb476218cc2cfc9946545ac9755a92091187a4bdf08"
+      },
+      "vehicles/mbt_lavi_camo.glb": {
+        "from": "b13f49f812a177ab4c7f95eebe3dc60ebcd6bdcedbe2212c3ef6097de555e8cd",
+        "sha": "04769eb3375bbc775db522e70801636ddc280bdc65aa4c0ecaee167e1c84ca73"
+      },
+      "vehicles/officer_armour.glb": {
+        "from": "e9ec0418a0aa3645508af888dba6b315b98681152f1df7fb70312ff9825f16d7",
+        "sha": "6899125a9cc2a1cd3cd49691174fe94720cb6d44013a6329d7cbd04ad2254e1a"
+      },
+      "vehicles/paramotor.glb": {
+        "from": "4bc7867b19042bd9a704611abb10e8feb33c5dba04f2720e1b320a884c194b6b",
+        "sha": "1be7f9cbccbcc1a64174e4302740bf51dd31d721863ffb65265e6f598a7b1a10"
+      },
+      "vehicles/recon_drone.glb": {
+        "from": "13bb5bdbd3e2de356fe7ae797ef6f98436e5c5c88d69f2d0745ef186a6a5dc23",
+        "sha": "dbe12ee95c4636157f0b5b5af2a65f50ec6fcc0e37aeeccfda592050bfb4c3e2"
+      },
+      "vehicles/rocket_battery.glb": {
+        "from": "e314465ad97b1c4d3b0e5b5980bd81b6019b7b48fc1049a8a850a37aa0daebb2",
+        "sha": "51b7fbec5ea06fb58ec4edbceb1b8539204beff29a5be5bea8a26dc771f4f984"
+      },
+      "vehicles/scout_shachaf.glb": {
+        "from": "63bf3fd64235423392adfdd013f9934d2af1973d11de8c75690e5349cf86eb1c",
+        "sha": "946970e5b4e8dc5b3bcbcd2997b847c7c15169d8957dc4fcd2825f258fb46187"
+      },
+      "vehicles/spg_cluster.glb": {
+        "from": "7b0daa5b180f38044c3dcd837543ead9986a8b9dc1d1e10690f24e3b5528caca",
+        "sha": "96674eb70e45463a3e4568573fa6903b144a02394768b686405fa1ba0d342e9d"
+      },
+      "vehicles/spg_long_range.glb": {
+        "from": "0f54e190c2c245824037be56e08d7b1fbfb3dcbe5bc155d59032ac21c31d6f6c",
+        "sha": "acf937e75bda95220ec8e11e705666d1ed0e7913af76e4cf0c1dba0e97fa97ac"
+      },
+      "vehicles/technical.glb": {
+        "from": "b87e2f228c46f838f759db77b259ca08500a96c355a0a319517f4e68b2f3aa7b",
+        "sha": "70f9175d897b2b2d3141bfbadea4ed894a74c8bb383fec3c4d0f367fc998b4d2"
+      },
+      "vehicles/veh_ambulance.glb": {
+        "from": "1ed6aaea707108c3f9e45554265c318fb313da4937fa66d5ff63010cff34885c",
+        "sha": "786b92193b7921fa416948d4b7feb018c17356d644c30538528df1aca734cdf1"
+      }
+    }
   }
 }

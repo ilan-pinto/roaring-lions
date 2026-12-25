@@ -46,6 +46,11 @@
  * exporters were held to when their boundary-loop tracing turned out to be
  * iterating a Python set (`tools/vehicles/export_meshy_apache.py`).
  *
+ * ## The half-size set
+ *
+ * Every vehicle gets a second copy under `assets/meshes-half/`, which a mission loads (GH-3179, `half-set.ts`). The same
+ * two commands write and judge it.
+ *
  * ## Staleness
  *
  * A shipped mesh whose source has changed, or a source with no shipped file at
@@ -64,6 +69,7 @@ import { KHRDracoMeshCompression, ALL_EXTENSIONS } from '@gltf-transform/extensi
 import { draco } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
 import { stripGlbProfiles } from './image-profile';
+import { halfState, writeHalfSet, type HalfManifest } from './half-set';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const SRC = path.join(REPO, 'art', 'meshes');
@@ -87,6 +93,8 @@ const sha = (buf: Buffer): string => createHash('sha256').update(buf).digest('he
 interface Manifest {
   /** Relative path -> sha256 of the SOURCE it was encoded from. */
   readonly sources: Record<string, string>;
+  /** GH-3179: the vehicles' half-size copies (`half-set.ts`). */
+  readonly half?: HalfManifest;
 }
 
 function readManifest(): Manifest {
@@ -181,8 +189,17 @@ async function main(): Promise<number> {
   }
 
   if (check) {
-    if (stale.length === 0 && orphans.length === 0 && profiled.length === 0) {
-      console.log(`mesh encode gate passed: ${rels.length} mesh(es), assets/meshes is current`);
+    // GH-3179: the half-size copies are judged against the SHIPPED full files, which the loop above judged against art/.
+    const half = halfState(path.join(REPO, 'assets'), rels, manifest.half);
+    if (half.stale.length) {
+      console.error(`assets/meshes-half is STALE for ${half.stale.length} mesh(es): ${half.stale.join(', ')}`);
+    }
+    if (half.orphans.length) {
+      console.error(`assets/meshes-half has ${half.orphans.length} orphan(s) with no vehicle: ${half.orphans.join(', ')}`);
+    }
+    const halfOk = half.stale.length === 0 && half.orphans.length === 0;
+    if (stale.length === 0 && orphans.length === 0 && profiled.length === 0 && halfOk) {
+      console.log(`mesh encode gate passed: ${rels.length} mesh(es), assets/meshes and assets/meshes-half are current`);
       return 0;
     }
     if (stale.length) {
@@ -199,7 +216,8 @@ async function main(): Promise<number> {
   }
 
   mkdirSync(OUT, { recursive: true });
-  writeFileSync(MANIFEST, `${JSON.stringify({ sources: next }, null, 2)}\n`);
+  const half = writeHalfSet(REPO, rels, manifest.half);
+  writeFileSync(MANIFEST, `${JSON.stringify({ sources: next, half }, null, 2)}\n`);
   console.log(
     `\n${rels.length} mesh(es), ${wrote} re-encoded: ` +
       `${(srcBytes / 1048576).toFixed(2)} MiB source -> ${(outBytes / 1048576).toFixed(2)} MiB shipped ` +

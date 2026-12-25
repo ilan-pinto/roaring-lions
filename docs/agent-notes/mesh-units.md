@@ -419,7 +419,10 @@ profile out of the source and the shipped file (`tools/src/meshes/image-profile.
   the patch by its colour off every island now. **Since GH-3173 the last touch before `encode:meshes` is `patch_metal_glb.py
   --shrink-metallic <file>`** for a vehicle whose `metallic_roughness` is one value plus that patch (the D9, the Shachaf, the
   ambulance, the two `spg_*`): a quarter of its size each way, the same two values, 20-25 MiB less on the graphics card. A re-export
-  brings the full size back, and `vehicle_flat_pictures.test.ts` says so. **Resolved by PR #661 (15 Oct):** the Peten's kit
+  brings the full size back, and `vehicle_flat_pictures.test.ts` says so. **Since GH-3179 `encode:meshes` also writes `assets/meshes-half/vehicles/`**, the
+  same files with colour and normal halved each way (`tools/vehicles/half_set.py`, needs python3 + Pillow + numpy); a mission loads
+  that set and the Garage and menu keep the full one. Never edit a half file: `half_set.test.ts` and `encode:meshes -- --check`
+  go red when one is not its source's copy. **Resolved by PR #661 (15 Oct):** the Peten's kit
   read weakly at zoom 1 (kit-toggle 255 -> 307 px of a ~800 px airframe after
   its camera-facing parts grew ~40% and its metal took a gunmetal texel, the
   "fourth rule"); options A+B (larger camera-facing parts inside the airframe's 0.28 scale,
