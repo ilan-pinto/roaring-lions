@@ -3959,8 +3959,13 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
 const WEAPON_PIN_MM = 1;
 
 /** The pieces a walked file is judged on, as `measureLowestGear` names them. */
+/** The weapon meshes these rows read in a file. A file in `WEAPON_MESH_NOT_RIFLE` (at_team) has its `launcher` judged by its own rows,
+ *  so here it is read by `weapon` alone, as before the launcher had a mesh; every other file's launcher (GH-3124) is read here. */
+function weaponMeshesRead(w: WeaponFile): string[] {
+  return w.weaponMeshes.filter((m) => m === 'weapon' || !(w.file in WEAPON_MESH_NOT_RIFLE));
+}
 function weaponPieces(w: WeaponFile): string[] {
-  return [...w.weaponMeshes, ...w.weaponBoneParts.filter((p) => WEAPON_KIT_PARTS.includes(p)).map((p) => `kit:${p}`)];
+  return [...weaponMeshesRead(w), ...w.weaponBoneParts.filter((p) => WEAPON_KIT_PARTS.includes(p)).map((p) => `kit:${p}`)];
 }
 
 describe('the weapon in the death clips -- at or above the ground, or held to its recorded depth (GH-2680)', () => {
@@ -4018,7 +4023,7 @@ describe('the weapon in the death clips -- at or above the ground, or held to it
     for (const clip of w.clips) {
       it(`${w.file} ${clip}: the weapon at or above the ground, or at its recorded depth`, () => {
         const pieces = weaponPieces(w);
-        const read = measureLowestGear(w.path, clip, { meshes: [...w.weaponMeshes], kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)), exceptJoints: WEAPON_MESH_NOT_RIFLE[w.file] ?? [] });
+        const read = measureLowestGear(w.path, clip, { meshes: weaponMeshesRead(w), kitParts: pieces.filter((p) => p.startsWith('kit:')).map((p) => p.slice(4)), exceptJoints: WEAPON_MESH_NOT_RIFLE[w.file] ?? [] });
         const drawn = (WEAPON_DRAWN_IN_DEATH[w.file] ?? []).flatMap((root) => pieces.map((piece) => `${root} ${piece}`));
         expect(read.map((f) => `${f.root} ${f.gear}`).sort(), `${w.file} ${clip}: who draws what (a weapon drawn here and not in WEAPON_DRAWN_IN_DEATH: add it, it is then judged)`).toEqual(drawn.sort());
         const debt = WEAPON_UNDER[w.file]?.[clip] ?? {};
