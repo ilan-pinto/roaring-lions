@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_IDLE, MED_TO_WOUNDED, MED_TREATING, ONE, WOUND_DOWN, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_IDLE, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, ONE, WOUND_DOWN, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -11771,7 +11771,7 @@ export class ThreeRenderer implements Renderer {
       }
       if (squad?.squad && !carried && !bearing) {
         // The sim walks a team this near to a man only to drag him (`DRAG_HOLD_REACH_SQ`): any other it treats from 2 tiles.
-        const take = type.rescue !== null && (hold !== undefined || (st.medState[i] === MED_TO_WOUNDED && st.woundState[st.medTarget[i]] === WOUND_DOWN));
+        const take = type.rescue !== null && (hold !== undefined || ((st.medState[i] === MED_TO_WOUNDED || st.medState[i] === MED_TO_WOUNDED_ORDERED) && st.woundState[st.medTarget[i]] === WOUND_DOWN));
         const tend =
           hold !== undefined
             ? tendManAt(hold.x, hold.y, hold.yaw)

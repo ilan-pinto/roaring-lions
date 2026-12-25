@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { DRAG_HOLD_REACH_SQ, DRAG_KNEEL_TICKS, MED_CARRYING, MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
+import { DRAG_HOLD_REACH_SQ, DRAG_KNEEL_TICKS, MED_CARRYING, MED_DRAGGING, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { KNEEL_S, type TakeHold } from './units/take-hold';
@@ -194,11 +194,13 @@ interface Scene {
   readonly seen?: (p: Privates, man: number, tick: number) => void;
   /** A wall at x = 8 from the north edge to y = 8: he takes hold from where he stands. */
   readonly wall?: boolean;
+  /** The player sends the medics to him. */
+  readonly ordered?: boolean;
 }
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
  *  3 frames a tick, and keeps the last second before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false, quiet = false, wall = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false, quiet = false, wall = false, ordered = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
   if (wall) for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true);
   const types = new Map<string, number>();
@@ -229,6 +231,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
     ringed.push(key ?? -1);
     return push(at, sampleY, key);
   };
+  if (ordered) sim.queueCommand({ kind: 'rescue', ids: [medic], target: man });
   const out: Frame[] = [];
   let n = 0;
   const frame = (alpha: number): void => {
@@ -394,6 +397,14 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
       expect(f.some((x) => x.phase === 'pull' && x.medic.clip === 'drag')).toBe(true);
     });
   }
+
+  it('sent to him by the player, they walk up the same way', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 110, ordered: true });
+    const states = new Set(f.filter((x) => x.t < 0).map((x) => x.state));
+    expect(states.has(MED_TO_WOUNDED_ORDERED)).toBe(true); // it is the ordered walk that was drawn
+    expect(states.has(MED_TO_WOUNDED)).toBe(false);
+    expect(faults(f)).toEqual([]);
+  });
 
   it('they kneel as long as the sim stands still', () => {
     expect(KNEEL_S).toBeCloseTo(DRAG_KNEEL_TICKS * 0.05, 9);
