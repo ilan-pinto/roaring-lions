@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_IDLE, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, ONE, WOUND_DOWN, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_IDLE, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, ONE, WOUND_DOWN, WOUND_NONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -162,7 +162,8 @@ import {
 } from './units/squad-motion';
 import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
-import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
+import { layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
+import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, putCasualtyAway, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
@@ -2785,6 +2786,10 @@ export class ThreeRenderer implements Renderer {
   private readonly lightBodies = new Map<number, LightBody>();
   /** ... and how each man in the medics' hands was drawn a frame ago, so that he is put down from there. */
   private readonly inHands = new Map<number, CasualtyPose>();
+  /** GH-3184: the casualties drawn as themselves (`units/own-casualty.ts`), and the medic teams whose own man is put away while
+   *  they have one of them. */
+  private readonly ownCasualties = new Map<number, OwnCasualty>();
+  private readonly handsFull = new Set<THREE.Object3D>();
   private readonly carrierLast: Int32Array;
   /**
    * E6 (GH-274) chunk B: one instanced draw per swarm TYPE (`drone_swarm` is the only one), built
@@ -6790,7 +6795,7 @@ export class ThreeRenderer implements Renderer {
       const carrier = st.carriedBy[i];
       if (carrier >= 0 && this.carrierLast[i] < 0 && st.medState[carrier] === MED_DRAGGING) {
         const at = i < seen ? i : st.woundParent[i];
-        if (at >= 0) this.beginTakeHold(carrier, i, this.prevX[at], this.prevY[at], i < seen && this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : meshYawFromFacing(this.prevFacing[at]));
+        if (at >= 0) this.beginTakeHold(carrier, i, this.prevX[at], this.prevY[at], this.headYaw(i, i < seen && this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : meshYawFromFacing(this.prevFacing[at])));
       }
       this.carrierLast[i] = carrier;
       const dx = this.curX[i] - this.prevX[i];
@@ -9318,6 +9323,8 @@ export class ThreeRenderer implements Renderer {
   /** Every light body off the stage; a man who lies on his back is given a new one the next time he is drawn. */
   private clearLightBodies(): void {
     for (const id of [...this.lightBodies.keys()]) this.dropLightBody(id);
+    this.ownCasualties.clear();
+    this.handsFull.clear();
   }
 
   /** `id` is drawn as his own full figure again. */
@@ -9377,6 +9384,101 @@ export class ThreeRenderer implements Renderer {
       return;
     }
     poseLightBody(light, dt);
+  }
+
+  /** A wounded man, or one who went down where he stood (a civilian: GH-3184). */
+  private isDown(i: number): boolean {
+    const st = this.sim.state;
+    return this.sim.unitTypes[st.typeIdx[i]].isWounded || st.woundState[i] !== WOUND_NONE;
+  }
+
+  /** GH-3184: how a casualty of this figure lies as himself, or null: he is the man in the medics' own file. */
+  private ownShape(template: MeshUnitTemplate): OwnShape | null {
+    return ownShapeOf(template, ownFigureOf(template.file ?? ''));
+  }
+
+  /** GH-3184: which way the head of casualty `i` points, of whom `yaw` is the way his unit faces. He may have fallen this very tick,
+   *  and not have been drawn lying yet: he falls on his back. */
+  private headYaw(i: number, yaw: number): number {
+    const own = this.ownCasualties.get(i);
+    if (own) return own.yaw;
+    const st = this.sim.state;
+    const variants = this.isDown(i) ? this.infantryTemplates(this.sim.unitTypes[st.typeIdx[i]].id, st.side[i]) : null;
+    return variants && this.ownShape(pickMeshVariant(variants, i))?.falls === true ? yaw + Math.PI : yaw;
+  }
+
+  /** GH-3184: casualty `i` drawn as himself. One with a lying clip needs nothing until the medics have him. `seen`: he was drawn
+   *  before this frame, so he is seen to fall. */
+  private ownCasualty(i: number, entity: MeshUnitEntity, template: MeshUnitTemplate, seen: boolean): OwnCasualty | null {
+    const known = this.ownCasualties.get(i);
+    if (known && known.root === entity.root) return known;
+    const shape = this.ownShape(template);
+    if (!shape || (!shape.falls && this.sim.state.carriedBy[i] < 0)) return null;
+    const own = layOwnCasualty(entity.root, shape, this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : entity.root.rotation.y, !seen);
+    this.ownCasualties.set(i, own);
+    return own;
+  }
+
+  private standUp(i: number): null {
+    const own = this.ownCasualties.get(i);
+    if (own) {
+      this.ownCasualties.delete(i);
+      raiseOwnCasualty(own);
+    }
+    return null;
+  }
+
+  /** GH-3184: the casualties drawn as themselves, once every medic team has its pose: on the ground where they are, or in the
+   *  hands of the team that has them, whose own man is put away for as long. */
+  private drawOwnCasualties(dt: number): void {
+    const st = this.sim.state;
+    for (const root of this.handsFull) putCasualtyAway(root, false);
+    this.handsFull.clear();
+    for (const [i, own] of this.ownCasualties) {
+      const entity = this.meshUnitEntities.get(i);
+      if (!entity || entity.root !== own.root) {
+        this.ownCasualties.delete(i);
+        continue;
+      }
+      if (st.alive[i] === 0) continue;
+      const hold = this.takeHoldOf(i);
+      const medic = hold !== undefined ? (hold.phase === 'pull' ? hold.medic : -1) : st.carriedBy[i];
+      const rig = medic >= 0 && this.sim.unitTypes[st.typeIdx[medic]].rescue !== null ? this.meshUnitEntities.get(medic) : undefined;
+      const clip = rig?.currentClip;
+      if (!rig || (clip !== RESCUE_CLIPS.medicDrag && clip !== RESCUE_CLIPS.medicCarry)) {
+        poseOwnOnGround(own, dt);
+        continue;
+      }
+      entity.root.position.copy(rig.root.position);
+      entity.root.rotation.copy(rig.root.rotation);
+      entity.root.visible = rig.root.visible;
+      own.yaw = rig.root.rotation.y;
+      this.meshBodyYaw[i] = own.yaw;
+      this.meshBodyYawSet[i] = 1;
+      poseOwnInHands(own, clip === RESCUE_CLIPS.medicDrag ? 'drag' : 'carry', rig.root, dt);
+      this.handsFull.add(rig.root);
+      putCasualtyAway(rig.root, true);
+    }
+  }
+
+  /** GH-3184: `id` has died, and falls no further. A civilian lies where he was; one with a lying clip has a death of his own. */
+  private settleOwnCasualty(id: number, entity: MeshUnitEntity): boolean {
+    const own = this.ownCasualties.get(id);
+    this.ownCasualties.delete(id);
+    if (!own || own.root !== entity.root) return false;
+    if (own.held !== 'ground') {
+      // Dropped where the medics had him.
+      const { x, z } = entity.root.position;
+      entity.root.position.y = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
+    }
+    if (!own.shape.falls) {
+      raiseOwnCasualty(own);
+      return false;
+    }
+    own.ease = null;
+    poseOwnOnGround(own, Infinity);
+    own.ease = null;
+    return true;
   }
 
   /** Both men of the team are down to the man they turn over, their hands on him. */
@@ -11673,6 +11775,7 @@ export class ThreeRenderer implements Renderer {
       const template = pickMeshVariant(variants, i);
 
       let entity = this.meshUnitEntities.get(i);
+      const seen = entity !== undefined;
       if (!entity) {
         entity = instantiateMeshUnit(template, type.id, i);
         // The occlusion silhouette, attached ONCE at instantiation and
@@ -11698,8 +11801,9 @@ export class ThreeRenderer implements Renderer {
       // touched). Uncut, the map is empty and this is the sim's position, as before.
       const station = this.garrisonStationAt.size > 0 ? this.garrisonStationAt.get(i) : undefined;
       // GH-3158: the team that drags a man, and the man himself until it does, are drawn where he fell and on from there.
-      const hold = type.rescue !== null ? this.takeHolds.get(i) : type.isWounded ? this.takeHoldOf(i) : undefined;
-      const atHold = hold !== undefined && (type.isWounded || hold.phase === 'pull') ? hold : undefined;
+      const down = this.isDown(i);
+      const hold = type.rescue !== null ? this.takeHolds.get(i) : down ? this.takeHoldOf(i) : undefined;
+      const atHold = hold !== undefined && (down || hold.phase === 'pull') ? hold : undefined;
       const wx = atHold !== undefined ? atHold.x : station !== undefined ? station[0] : simX;
       const wy = atHold !== undefined ? atHold.y : station !== undefined ? station[1] : simY;
       const worldY = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, wx, wy);
@@ -11770,7 +11874,7 @@ export class ThreeRenderer implements Renderer {
       const rescueClip =
         type.isWounded || type.rescue !== null
           ? rescueClipFor(
-              { isWounded: type.isWounded, isMedic: type.rescue !== null, medState: hold === undefined ? st.medState[i] : hold.phase === 'reach' ? MED_TREATING : MED_DRAGGING, moving: anim.speed > 0 && hold === undefined },
+              { isWounded: type.isWounded, isMedic: type.rescue !== null, medState: hold === undefined ? st.medState[i] : hold.phase === 'reach' ? MED_TREATING : MED_DRAGGING, moving: anim.speed > 0 && hold === undefined && !carried },
               entity.actions
             )
           : null;
@@ -11804,7 +11908,8 @@ export class ThreeRenderer implements Renderer {
         if (lies && held) squad.casualtyEase = easeCasualtyFrom(keepCasualtyPose(lies.hips, hold!.x, hold!.y, hold!.yaw), held, hold!.x, hold!.y, hold!.yaw);
       }
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
-      if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i]) || (type.isWounded && hold !== undefined)) {
+      const own = down ? this.ownCasualty(i, entity, template, seen) : this.standUp(i);
+      if (woundedHiddenByCarry(down, st.carriedBy[i]) || (down && hold !== undefined)) {
         if (hold?.phase !== 'reach') entity.root.visible = false;
         this.meshBodyYawSet[i] = 0; // put down, he lies the way he was put, and does not turn to it on the ground
       }
@@ -11838,6 +11943,11 @@ export class ThreeRenderer implements Renderer {
         if (atHold !== undefined) {
           this.meshBodyYaw[i] = atHold.yaw;
           this.meshBodyYawSet[i] = 1;
+        } else if (own?.shape.falls === true) {
+          // He lies the way he fell, or was put down.
+          this.meshBodyYaw[i] = own.yaw;
+          this.meshBodyYawSet[i] = 1;
+          entity.root.rotation.y = own.yaw;
         } else if (!carried) {
           const vx = this.curX[i] - this.prevX[i];
           const vz = this.curY[i] - this.prevY[i];
@@ -11885,6 +11995,7 @@ export class ThreeRenderer implements Renderer {
       if (squad && shownFigures !== null) concealFigures(squad, shownFigures);
       if (type.isWounded) this.stepLightBody(i, entity, hold, dt);
     }
+    this.drawOwnCasualties(this.frameSimDtSeconds ?? dtSeconds);
 
     // Hand off entities no longer alive to the death sequence instead of
     // tearing them down on the spot -- `units/mesh-death.ts`'s own top
@@ -11906,6 +12017,7 @@ export class ThreeRenderer implements Renderer {
       if (id < n && st.alive[id] !== 0) continue;
       this.meshUnitEntities.delete(id);
       this.dropLightBody(id); // the death is his own figure's
+      const laid = this.settleOwnCasualty(id, entity);
       this.onBack.delete(id);
       this.inHands.delete(id);
       // Detach BEFORE the death sequence takes the entity. `mesh-death.ts`
@@ -11948,7 +12060,7 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(entity);
       } else {
         const kx = this.killerX[id];
-        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
+        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] }, laid, this.adoptQueue);
         this.meshDying.push(dying);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
@@ -11973,7 +12085,7 @@ export class ThreeRenderer implements Renderer {
   private tendedMan(w: number, x: number, y: number, alpha: number, within: number): TendMan | null {
     const st = this.sim.state;
     if (w < 0 || w >= this.snapshottedCount || st.alive[w] !== 1 || st.carriedBy[w] >= 0) return null;
-    if (!this.sim.unitTypes[st.typeIdx[w]].isWounded) return null;
+    if (!this.isDown(w)) return null;
     const mx = this.prevX[w] + (this.curX[w] - this.prevX[w]) * alpha;
     const my = this.prevY[w] + (this.curY[w] - this.prevY[w]) * alpha;
     if (this.tilesTo(w, x, y, alpha) > within) return null;
@@ -17186,7 +17298,7 @@ export class ThreeRenderer implements Renderer {
       }
       // GH-3158: nor the faint ring while his carrier's rig draws him: it stood double under the carrier, and shot across the
       // ground on the tick he went aboard.
-      if (!selected && inside < 0 && !woundRung && !woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
+      if (!selected && inside < 0 && !woundRung && !woundedHiddenByCarry(this.isDown(i), st.carriedBy[i])) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
       if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a

@@ -1,0 +1,316 @@
+/**
+ * GH-3184: a casualty who is not a KDF soldier is drawn as himself for the whole rescue.
+ *
+ * The man in the medics' own file is a KDF soldier (`light-casualty.ts`). A civilian went down standing, and became that soldier
+ * the moment two medics pulled or carried him; so did a Sarim fighter. Here the casualty's OWN figure is laid down, pulled and
+ * carried, and the soldier in the medics' rig is hidden while they have him. No new geometry and no new clip:
+ *
+ *   * A civilian has no clip to lie in (`down` is a crumple that goes under the ground), so his standing pose is tipped onto its
+ *     back, his arms put to his sides and his head turned (`FLAT`, a row for each figure).
+ *   * A figure with a lying clip of its own keeps it, face down.
+ *   * In the medics' hands he goes where the soldier's shoulders and hips are in their clip (`layInHands`), so the clip needs to
+ *     know nothing about him.
+ *
+ * Presentation only.
+ */
+import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { ClipName } from '../../sheet';
+import { RESCUE_CLIPS } from './rescue-pose';
+
+/** The soldier's nape and hips in the medics' rig, and the stretcher. */
+const RIG = { nape: 'med_a_casualty_nape', hips: 'med_a_casualty', litter: 'med_a_litter' } as const;
+/** Along his own length, metres ahead of the middle of him: where the medics look for the nape of a man on the ground. */
+export const NAPE_X = 0.487;
+/** The stretcher's bed over its bone, metres (it lies level under him). */
+export const BED_OVER_LITTER = -0.003;
+/** He falls onto his back in this long, seconds. */
+export const FALL_S = 0.45;
+/** A standing figure's heels are this far behind his middle, metres. */
+const HEEL_M = 0.1;
+/** His arms from the shoulder and from the elbow, against his length: how far to the front and out to the side they go. */
+const [ARM_BACK, ARM_OUT, FOREARM_FRONT, FOREARM_OUT] = [0.06, 0.22, 0.1, 0.1];
+/** Sat up, he is this much higher at the hips than when he lies: the seat of his trousers comes down with his back. Metres. */
+const SEAT_M = 0.06;
+/** From one hold to the next, seconds. */
+const HOLD_EASE_S = 0.3;
+
+/** How a standing figure lies on his back: degrees his head turns to his left and lifts off the ground, how far his back is tipped
+ *  from level so that head and heels both rest, and how far his middle line is over what he lies on, metres. Read off each figure's
+ *  own shape; `own-casualty.test.ts` checks every row against the shipped file. */
+interface Flat {
+  readonly turn: number;
+  readonly nod: number;
+  readonly tip: number;
+  readonly lift: number;
+  /** How far behind the middle of him his heels rest, metres. */
+  readonly heel: number;
+  /** Pulled, his boot stands this much lower than his heel lay, metres. */
+  readonly boot: number;
+}
+/** One with a lying clip of his own: his bones at the nape and the hips, and how far behind his middle his toes are, metres. */
+interface Prone {
+  readonly nape: string;
+  readonly hips: string;
+  readonly toes: number;
+  /** His arms, from the shoulder out: put to his sides in the medics' hands, where they lie spread on the ground. */
+  readonly arms: readonly string[];
+}
+/** By the figure's own file. One with no row is not drawn in anybody's hands. */
+export const OWN_FIGURES: Readonly<Record<string, Flat | Prone>> = {
+  civilian_child: { turn: 75, nod: 40, tip: 1, lift: 0.067, heel: 0.32, boot: 0.029 },
+  civilian_woman: { turn: 25, nod: 0, tip: 1, lift: 0.154, heel: 0.75, boot: 0.04 },
+  farm_worker: { turn: 25, nod: 40, tip: 1, lift: 0.217, heel: 0.86, boot: 0.057 },
+  office_worker: { turn: 25, nod: 0, tip: -1, lift: 0.21, heel: 0.91, boot: 0.055 },
+  wounded_sarim: { nape: 'w0_neck', hips: 'w0_pelvis', toes: 0.83, arms: ['w0_upperarm_L', 'w0_forearm_L', 'w0_upperarm_R', 'w0_forearm_R'] },
+};
+
+/** The row a GLB's address names: its file, with or without the build's hash. */
+export function ownFigureOf(address: string): string {
+  const file = address.split(/[?#]/)[0].split('/').pop() ?? '';
+  return Object.keys(OWN_FIGURES).find((n) => file === n || (file.startsWith(n) && /[-.]/.test(file[n.length]))) ?? file;
+}
+
+/** What a template needs once, for every casualty made from it. */
+export interface OwnShape {
+  /** Every bone as he lies, in its parent's frame; of one with a lying clip of his own, his arms in the medics' hands. */
+  readonly bones: ReadonlyMap<string, { readonly q: THREE.Quaternion; readonly p: THREE.Vector3 }>;
+  /** On level ground: from the unit's frame to his own. */
+  readonly p: THREE.Vector3;
+  readonly q: THREE.Quaternion;
+  /** On level ground, in the unit's frame: the nape, the hips, and where his heels (or toes) rest. */
+  readonly nape: THREE.Vector3;
+  readonly hips: THREE.Vector3;
+  readonly feet: THREE.Vector3;
+  /** The bones that let his legs trail when his shoulders are up; none, and all of him tips up on his toes. */
+  readonly thighs: readonly string[];
+  readonly boot: number;
+  /** He was standing, and falls. */
+  readonly falls: boolean;
+}
+
+const RAD = Math.PI / 180;
+const Z = new THREE.Vector3(0, 0, 1);
+const Y = new THREE.Vector3(0, 1, 0);
+
+/** On his back, head ahead, from standing. */
+const onBack = (tip: number): THREE.Quaternion => new THREE.Quaternion().setFromAxisAngle(Z, -Math.PI / 2 + tip * RAD).multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI));
+
+/** Turn `bone` by `q`, given in `root`'s frame. */
+function turnInRoot(root: THREE.Object3D, bone: THREE.Object3D, q: THREE.Quaternion): void {
+  root.updateMatrixWorld(true);
+  const base = root.getWorldQuaternion(new THREE.Quaternion());
+  const parent = base.invert().multiply(bone.parent!.getWorldQuaternion(new THREE.Quaternion()));
+  bone.quaternion.premultiply(parent).premultiply(q).premultiply(parent.invert());
+  root.updateMatrixWorld(true);
+}
+
+function pointIn(root: THREE.Object3D, o: THREE.Object3D): THREE.Vector3 {
+  return root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
+}
+
+/** Point the bone at `dir` (toward its child), in `root`'s frame. */
+function aim(root: THREE.Object3D, bone: THREE.Object3D, child: THREE.Object3D, dir: THREE.Vector3): void {
+  root.updateMatrixWorld(true);
+  const now = pointIn(root, child).sub(pointIn(root, bone)).normalize();
+  turnInRoot(root, bone, new THREE.Quaternion().setFromUnitVectors(now, dir.normalize()));
+}
+
+type Template = { readonly root: THREE.Object3D; readonly clips: ReadonlyMap<ClipName, THREE.AnimationClip> };
+const shapes = new WeakMap<THREE.Object3D, OwnShape | null>();
+
+/** How the figure of this template lies, or null: no row for the file it came from (`name`). */
+export function ownShapeOf(template: Template, name: string): OwnShape | null {
+  let shape = shapes.get(template.root);
+  if (shape === undefined) {
+    const row = OWN_FIGURES[name];
+    shape = row === undefined ? null : 'toes' in row ? prone(template, row) : flat(template, row);
+    shapes.set(template.root, shape);
+  }
+  return shape;
+}
+
+function posed(template: Template, clip: ClipName): THREE.Object3D {
+  const root = cloneSkinned(template.root);
+  const c = template.clips.get(clip);
+  if (!c) throw new Error(`own-casualty: no ${clip} clip`);
+  const mixer = new THREE.AnimationMixer(root);
+  mixer.clipAction(c).play();
+  mixer.update(0);
+  root.updateMatrixWorld(true);
+  return root;
+}
+
+function bone(root: THREE.Object3D, name: string): THREE.Object3D {
+  const b = root.getObjectByName(name);
+  if (!b) throw new Error(`own-casualty: no bone ${name}`);
+  return b;
+}
+
+function prone(template: Template, row: Prone): OwnShape {
+  const root = posed(template, RESCUE_CLIPS.woundedIdle);
+  const [nape, hips] = [pointIn(root, bone(root, row.nape)), pointIn(root, bone(root, row.hips))];
+  const bones = new Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+  for (const name of row.arms) {
+    const b = bone(root, name);
+    const out = name.endsWith('_L') ? 1 : -1;
+    // This rig's bones run along their own +y.
+    const now = new THREE.Vector3(0, 1, 0).applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()).invert());
+    turnInRoot(root, b, new THREE.Quaternion().setFromUnitVectors(now, new THREE.Vector3(-1, 0, 0.12 * out).normalize()));
+    bones.set(name, { q: b.quaternion.clone(), p: b.position.clone() });
+  }
+  return { bones, p: new THREE.Vector3(), q: new THREE.Quaternion(), nape, hips, feet: new THREE.Vector3(-row.toes, 0, 0), thighs: [], boot: 0, falls: false };
+}
+
+function flat(template: Template, row: Flat): OwnShape {
+  const root = posed(template, 'idle');
+  // His arms by his sides, a little out, level with his back.
+  for (const [side, out] of [['Left', -1], ['Right', 1]] as const) {
+    const [arm, fore, hand] = ['Arm', 'ForeArm', 'Hand'].map((n) => bone(root, side + n));
+    aim(root, arm, fore, new THREE.Vector3(ARM_BACK, -1, ARM_OUT * out));
+    aim(root, fore, hand, new THREE.Vector3(FOREARM_FRONT, -1, FOREARM_OUT * out));
+  }
+  const neck = bone(root, 'neck');
+  turnInRoot(root, neck, new THREE.Quaternion().setFromAxisAngle(Z, -row.nod * RAD).multiply(new THREE.Quaternion().setFromAxisAngle(Y, row.turn * RAD)));
+  const bones = new Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+  root.traverse((o) => { if ((o as THREE.Bone).isBone) bones.set(o.name, { q: o.quaternion.clone(), p: o.position.clone() }); });
+  const q = onBack(row.tip);
+  const n = pointIn(root, neck).applyQuaternion(q);
+  const p = new THREE.Vector3(NAPE_X - n.x, row.lift, -n.z);
+  const lying = (o: THREE.Object3D): THREE.Vector3 => pointIn(root, o).applyQuaternion(q).add(p);
+  return { bones, p, q, nape: lying(neck), hips: lying(bone(root, 'Hips')), feet: new THREE.Vector3(-row.heel, 0, 0), thighs: ['LeftUpLeg', 'RightUpLeg'], boot: row.boot, falls: true };
+}
+
+/** One casualty, drawn as himself. */
+export interface OwnCasualty {
+  readonly shape: OwnShape;
+  /** The root his figure was laid under: a unit whose model is loaded again has another. */
+  readonly root: THREE.Object3D;
+  /** Between his unit's root and his figure, metres. */
+  readonly lay: THREE.Group;
+  /** His figure's bones that `shape` poses, and how each stood when he fell. */
+  readonly bones: readonly { readonly bone: THREE.Object3D; readonly from: THREE.Quaternion; readonly fromP: THREE.Vector3; readonly to: THREE.Quaternion; readonly toP: THREE.Vector3 }[];
+  readonly thighs: readonly THREE.Object3D[];
+  /** Seconds since he went down. */
+  fallen: number;
+  /** The way his head points, three.js yaw. */
+  yaw: number;
+  /** Who has him, and how: 'ground', 'drag' or 'carry'. A change is eased from where he was drawn. */
+  held: OwnHold;
+  /** What is left of the last change, in his unit's frame. */
+  ease: { t: number; readonly p: THREE.Vector3; readonly q: THREE.Quaternion; readonly bend: number } | null;
+  bend: number;
+}
+export type OwnHold = 'ground' | 'drag' | 'carry';
+
+/** Lay `root`'s figure down. `fallen` true: he is found on the ground and does not fall now. `yaw`: the way he faced. */
+export function layOwnCasualty(root: THREE.Object3D, shape: OwnShape, yaw: number, fallen: boolean): OwnCasualty {
+  const lay = new THREE.Group();
+  lay.name = 'own_casualty';
+  lay.add(...root.children);
+  root.add(lay);
+  const bones = [...shape.bones].map(([name, to]) => {
+    const b = bone(lay, name);
+    return { bone: b, from: b.quaternion.clone(), fromP: b.position.clone(), to: to.q, toP: to.p };
+  });
+  const c: OwnCasualty = {
+    shape, root, lay, bones, thighs: shape.thighs.map((n) => bone(lay, n)), fallen: fallen ? FALL_S : 0,
+    yaw: shape.falls ? yaw + Math.PI : yaw, held: 'ground', ease: null, bend: 0,
+  };
+  poseOwnOnGround(c, 0);
+  return c;
+}
+
+/** He stands again: his figure is his own to move. */
+export function raiseOwnCasualty(c: OwnCasualty): void {
+  const root = c.root;
+  poseBones(c, 0);
+  root.add(...c.lay.children);
+  c.lay.removeFromParent();
+}
+
+const from = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+const heels = new THREE.Vector3();
+
+/** One frame on the ground: his unit's root stands where he lies, turned the way his head points. */
+export function poseOwnOnGround(c: OwnCasualty, dt: number): void {
+  c.fallen = Math.min(FALL_S, c.fallen + dt);
+  const u = c.shape.falls ? (c.fallen / FALL_S) ** 2 : 1;
+  poseBones(c, u);
+  if (u >= 1) return set(c, 'ground', c.shape.p, c.shape.q, 0, dt);
+  // Over his heels, and forward as he goes, so that he ends where the medics look for him.
+  turn.setFromAxisAngle(Y, Math.PI).slerp(c.shape.q, u);
+  heels.set(-HEEL_M, 0, 0);
+  const p = from.copy(heels).applyAxisAngle(Y, Math.PI).sub(heels.applyQuaternion(turn)).lerp(c.shape.p, u);
+  set(c, 'ground', p, turn, 0, dt);
+}
+
+/**
+ * One frame in the medics' hands. `rig` is the medics' root, posed for this frame; his own unit's root has been put where that one
+ * is. His nape goes where the soldier's is. Pulled, his back lies along the soldier's and his legs trail to the ground; on the
+ * stretcher he lies on it as he lay on the ground.
+ */
+export function poseOwnInHands(c: OwnCasualty, hold: 'drag' | 'carry', rig: THREE.Object3D, dt: number): void {
+  poseBones(c, 1);
+  c.fallen = FALL_S;
+  const s = c.shape;
+  const nape = pointIn(rig, bone(rig, RIG.nape));
+  if (hold === 'carry') {
+    const bed = pointIn(rig, bone(rig, RIG.litter)).y + BED_OVER_LITTER;
+    return set(c, hold, from.set(s.p.x + nape.x - s.nape.x, s.p.y + bed, s.p.z + nape.z - s.nape.z), s.q, 0, dt);
+  }
+  const hips = pointIn(rig, bone(rig, RIG.hips));
+  const trunk = s.nape.distanceTo(s.hips);
+  const flatTrunk = Math.atan2(s.nape.y - s.hips.y, s.nape.x - s.hips.x);
+  let up: number;
+  let bend = 0;
+  if (s.thighs.length > 0) {
+    up = Math.min(Math.atan2(nape.y - hips.y, nape.x - hips.x), Math.asin(Math.min(1, Math.max(0, nape.y - s.hips.y - SEAT_M) / trunk)));
+    const leg = Math.hypot(s.hips.x - s.feet.x, s.hips.y - s.feet.y);
+    const flatLeg = Math.atan2(s.hips.y, s.hips.x - s.feet.x);
+    const trail = Math.asin(Math.min(1, Math.max(0, (nape.y - trunk * Math.sin(up) - s.boot) / leg)));
+    bend = up - flatTrunk - (trail - flatLeg);
+  } else {
+    const whole = Math.hypot(s.nape.x - s.feet.x, s.nape.y - s.feet.y);
+    up = flatTrunk + Math.asin(Math.min(1, (nape.y - s.feet.y) / whole)) - Math.atan2(s.nape.y - s.feet.y, s.nape.x - s.feet.x);
+  }
+  turn.setFromAxisAngle(Z, up - flatTrunk);
+  const q = turn.clone().multiply(s.q);
+  const p = s.p.clone().sub(s.nape).applyQuaternion(turn).add(nape);
+  set(c, hold, p, q, bend, dt);
+}
+
+function poseBones(c: OwnCasualty, u: number): void {
+  for (const b of c.bones) {
+    b.bone.quaternion.copy(b.from).slerp(b.to, u);
+    b.bone.position.copy(b.fromP).lerp(b.toP, u);
+  }
+}
+
+function set(c: OwnCasualty, held: OwnHold, p: THREE.Vector3, q: THREE.Quaternion, bend: number, dt: number): void {
+  if (c.held !== held) {
+    // Onto the stretcher and off it is a cut, as the soldier's is.
+    const eased = held !== 'carry' && c.held !== 'carry';
+    c.ease = eased ? { t: 0, p: c.lay.position.clone().sub(p), q: c.lay.quaternion.clone().multiply(q.clone().invert()), bend: c.bend - bend } : null;
+    c.held = held;
+  }
+  let left = 0;
+  if (c.ease) {
+    c.ease.t += dt;
+    const u = Math.min(1, c.ease.t / HOLD_EASE_S);
+    left = 1 - u * u * (3 - 2 * u);
+  }
+  c.lay.position.copy(p);
+  c.lay.quaternion.copy(q);
+  c.bend = bend;
+  if (c.ease && left > 0) {
+    c.lay.position.addScaledVector(c.ease.p, left);
+    c.lay.quaternion.premultiply(new THREE.Quaternion().slerp(c.ease.q, left));
+    c.bend += c.ease.bend * left;
+  } else c.ease = null;
+  if (c.bend === 0) return;
+  const over = new THREE.Quaternion().setFromAxisAngle(Z, -c.bend);
+  const base = c.lay.parent!;
+  for (const t of c.thighs) turnInRoot(base, t, over);
+}

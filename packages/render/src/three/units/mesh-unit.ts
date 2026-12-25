@@ -134,6 +134,8 @@ export interface MeshUnitTemplate {
   readonly civilianTint?: CivilianTintTable;
   /** GH-3152: the man a medic team handles, kept out of the team's own mesh (`light-casualty.ts`). */
   readonly casualty?: CasualtyPart;
+  /** The GLB it was built from, as its loader was given it. */
+  readonly file?: string;
 }
 
 /**
@@ -382,7 +384,7 @@ export function buildMeshUnitTemplate(
   const fire = parseFireExtras((root.userData as { rl_fire?: unknown }).rl_fire, label);
 
   return {
-    root, clips, materials, geometries, clipScale, figures, figureClips,
+    root, clips, materials, geometries, clipScale, figures, figureClips, file: label,
     ...(gait !== undefined ? { gait } : {}),
     ...(fire !== undefined ? { fire } : {}),
     ...(kit.kitted ? { kitted: true } : {}),

@@ -21,6 +21,9 @@ const JOINTS_KEY = 'rlArmJoints';
 export const OWN_OUTLINE_KEY = 'rlOwnOutline';
 
 export class SurrenderArmsMesh extends THREE.SkinnedMesh {
+  /** Not drawn whatever its joints say, while this is set (GH-3184: the medics have somebody else in their hands). */
+  putAway = false;
+
   /**
    * The bounds are the ones `asSurrenderArms` took from the body, whoever asks again: `holdMeshTemplateOnGpu` recomputes
    * every skinned mesh's from the pose it finds, and at rest the arms have no size.
@@ -42,7 +45,7 @@ export class SurrenderArmsMesh extends THREE.SkinnedMesh {
   override updateMatrixWorld(force?: boolean): void {
     const joints = this.userData[JOINTS_KEY] as readonly number[] | undefined;
     // `SkeletonUtils.clone` binds the clone's own bones after copying, so this reads the entity's own pose
-    if (joints && this.skeleton) this.visible = joints.some((j) => Math.abs(this.skeleton.bones[j]?.scale.x ?? 0) > 1e-6);
+    if (joints && this.skeleton) this.visible = !this.putAway && joints.some((j) => Math.abs(this.skeleton.bones[j]?.scale.x ?? 0) > 1e-6);
     super.updateMatrixWorld(force);
   }
 }

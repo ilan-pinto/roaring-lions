@@ -310,6 +310,8 @@ export interface KillerRef {
  *  `ThreeRenderer.meshUnitEntities` by the caller before this was
  *  constructed, so a later spawn reusing that id can never alias it. */
 export interface DyingMeshUnit {
+  /** He lay already when he died: no clip and no topple moves him. */
+  readonly lying: boolean;
   readonly entity: MeshUnitEntity;
   readonly entityId: number;
   t: number;
@@ -522,8 +524,9 @@ function beginFadePhase(d: DyingMeshUnit, adopt: AdoptQueue | undefined): void {
  *  which is what makes the per-entity fall/wreck pick (`pickDeathClips`)
  *  vary entity to entity rather than picking the same corpse for every body
  *  in a mission. `killer` is threaded through for the topple direction (D5)
- *  and otherwise unused here. */
-export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, killer: KillerRef | null = null): DyingMeshUnit {
+ *  and otherwise unused here. `lying` (GH-3184): a civilian who dies of a wound lies already, so he falls no second time and
+ *  fades in that pose. */
+export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, killer: KillerRef | null = null, lying = false, adopt?: AdoptQueue): DyingMeshUnit {
   // GH-2869: the glint ends at the KILL, not at the settle. A falling figure's weapon swings through every angle, and a pose that
   // lines it up with the sun lit the GH-1361 lobe past 1.0 into bloom mid-fall. The settle's own strip (`pushMeshWreck`) stays,
   // and is a no-op on a root stripped here. Only this entity's meshes change: a living figure sharing the source keeps its glint.
@@ -531,6 +534,7 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
   const available = new Set(entity.actions.keys());
   const pick = pickDeathClips(entityId, available);
   const base = {
+    lying,
     entity,
     entityId,
     t: 0,
@@ -540,6 +544,8 @@ export function beginMeshDeath(entity: MeshUnitEntity, entityId: number = 0, kil
     topple: null as ToppleState | null,
     killer,
   };
+
+  if (lying) return { ...base, phase: 'fading', fallAction: null, swaps: beginMeshDeathFade(entity.root, adopt) };
 
   // D3: the supplied fall, entered through the ordinary crossfade.
   if (available.has(pick.fall)) {
@@ -786,7 +792,7 @@ export function stepMeshDeath(d: DyingMeshUnit, dtSeconds: number, env: MeshDeat
   setMeshDeathOpacity(d.swaps, meshDeathOpacity(d.t));
   d.entity.root.position.y = d.baseWorldY - meshDeathSinkPx(d.t) * WORLD_Y_PER_LIFT_PIXEL;
   // A toppled body fades in the pose the topple left it in: the mixer would write the living clip back over it.
-  if (d.topple === null) {
+  if (d.topple === null && !d.lying) {
     advanceMeshClipFades(d.entity, dtSeconds);
     d.entity.mixer.update(dtSeconds);
   }

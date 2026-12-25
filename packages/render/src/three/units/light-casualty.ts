@@ -19,7 +19,7 @@ import type { ClipName } from '../../sheet';
 import { rampForRole, type MeshFaction } from './mesh-role';
 import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { METRES_PER_TILE } from './squad-motion';
-import { asSurrenderArms } from './surrender-arms';
+import { asSurrenderArms, type SurrenderArmsMesh } from './surrender-arms';
 import { EASE_S, easeBone, stepPoseEase, takePoseEaseOff, type PoseEase } from './squad-rig';
 import { figureRimFor, surfaceMaterialFor, type SurfaceTable } from './unit-surface';
 
@@ -132,6 +132,11 @@ export function casualtyMeshes(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
   root.traverse((o) => { if (o.userData[WEARS_KEY] !== undefined && (o as THREE.SkinnedMesh).isSkinnedMesh) out.push(o as THREE.SkinnedMesh); });
   return out;
+}
+
+/** GH-3184: the medics under `root` have somebody else in their hands, and the man of their own file is not drawn; or he is again. */
+export function putCasualtyAway(root: THREE.Object3D, away: boolean): void {
+  for (const m of casualtyMeshes(root)) (m as SurrenderArmsMesh).putAway = away;
 }
 
 /** Give him the material each of his roles has on the full man `wearer` (a template's root). Returns what could not be matched. */

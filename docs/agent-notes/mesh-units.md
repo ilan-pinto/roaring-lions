@@ -1404,8 +1404,8 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 
 - **The man the medics handle is the wounded Rifle Squad man, 2,056 triangles and 15 bones, in the medics' file.** He has no picture:
   each of his meshes says whose uniform it wears (`rl_wears: wounded_kdf`), and `units/light-casualty.ts` gives him that unit's own
-  material once both files are in, in either order. The picture is on the card once. Only `wounded_kdf` is drawn this way; a civilian
-  or a Sarim man is his own full figure on the ground and this man in the medics' hands.
+  material once both files are in, in either order. The picture is on the card once. Only `wounded_kdf` is drawn this way: everybody
+  else is himself (next section).
 - **Who draws him when.** His full figure while he lies on his front, crawls or dies; a light body (`lightBodies`) from the moment
   they turn him over; the medics' rig while they pull or carry him. Each takes over from the pose on screen (`easeCasualtyFrom`):
   `ThreeRenderer.take-hold.test.ts` follows his hips and neck through every change, within 5 cm.
@@ -1435,3 +1435,21 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   other bones' fell out of `treat` and `roll` the medics cut from a walk to their knees in one frame.
 - **An ease that interrupts another starts from the drawn pose** (`PoseEase.drawn`): `putBackClean` has already taken it off the bones.
 - **Edges.** A man who dies or crawls off his back is his full prone figure at once. Lifting onto and off the stretcher is a cut.
+
+## Everybody else is himself in the medics' hands (GH-3184, 25 Dec 2026)
+
+- **A civilian or a Sarim fighter turned into the KDF soldier of the medics' file when they took him**, and a civilian went down
+  standing up: he goes down on his own entity (`in_place`), and no clip of his lies on the ground (`down` is a crumple that goes under
+  it). `units/own-casualty.ts` lays his own figure down, pulls it and carries it. No new triangles, clips or pictures.
+- **A civilian lies in his standing pose, tipped onto his back**, arms put to his sides and head turned; he falls in 0.45 s. How far
+  the head turns and lifts is a row for each figure (`OWN_FIGURES`), read off its shape: the child's ponytail and the farm worker's
+  hat brim would go under the ground. The Sarim fighter keeps his own lying clip, face down.
+- **In their hands his nape goes where the soldier's nape is in the clip**, so the hands that hold the soldier's shoulders hold his. In
+  the pull his trunk is as steep as the soldier's, or less where his is shorter, and his heels stay on the ground: his legs bend at
+  the hips by what is left. On the stretcher he lies at the height of its bed.
+- **The soldier is put away with `putCasualtyAway`, not with `visible`.** His mesh is a `SurrenderArmsMesh`, which decides whether it is
+  drawn from its joints on every matrix update, in every pass: a `visible = false` lasts until the next one.
+- **The bones are written every frame after the mixer**, absolutely: three's mixer writes a bone only when the clip's value changed.
+- **Which file a figure came from is on its template (`file`)**, with the build's hash in the name. A new kind of casualty with no row
+  is named by `own_casualty_roster.test.ts`; in the game he would be the soldier again.
+- **He who dies of a wound on his back fades there** (`beginMeshDeath`'s `lying`): no second fall.

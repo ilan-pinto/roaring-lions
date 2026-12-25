@@ -1,0 +1,319 @@
+/**
+ * GH-3184: whoever a medic team treats, pulls and carries is drawn as himself, start to end.
+ *
+ * The real sim plays the rescue and the real snapshot and draw loop draw it, on the shipped files: each civilian, the Sarim
+ * fighter, and the KDF soldier, who alone is the man in the medics' own file.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
+import type { RendererOptions, TerrainTones } from '../api';
+import { ThreeRenderer } from './ThreeRenderer';
+import type { TakeHold } from './units/take-hold';
+import { casualtyMeshes, putCasualtyAway } from './units/light-casualty';
+import { parseGlbHeadless } from './units/headless-gltf';
+import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
+import { FALL_S, type OwnCasualty } from './units/own-casualty';
+import { type DyingMeshUnit } from './units/mesh-death';
+import type { SelectionRingBatch } from './units/selection-ring';
+
+vi.mock('three', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('three')>();
+  class FakeWebGLRenderer {
+    outputColorSpace = actual.SRGBColorSpace;
+    domElement: unknown = {};
+    setClearColor(): void {}
+    dispose(): void {}
+  }
+  return { ...actual, WebGLRenderer: FakeWebGLRenderer };
+});
+
+const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
+const TONES: TerrainTones = {
+  open: '#C8B494', cover: ['#8F9464', '#6E7449', '#4E5433'],
+  blocked: '#3A3C33', underBuilding: '#23241F', road: '#E6D8BE', rut: '#4E5433',
+  rock: '#8E9491', rockLit: '#F2E8D5', earth: '#6E7449', low: '#8F9464',
+  trunk: '#4E5433', trunkLit: '#8F9464', leafDark: '#333821', leafMid: '#4E5433',
+  leafLit: '#6E7449', bladeLit: '#8F9464', bladeShade: '#4E5433', spoil: '#6E7449',
+  crownRatio: 0.52, scatter: 'stone', groveFamily: 'desert_tree', haze: '#E0B87A',
+};
+const OPTS: RendererOptions = {
+  background: '#14150F', teamColors: ['#C8B494', '#6E7449', '#8E9491'], hullColors: ['#8F9464', '#6E7449', '#4E5433'],
+  infantryColors: ['#8F9464', '#6E7449', '#4E5433'],
+  groupColors: ['#C8B494', '#6E7449', '#8E9491', '#3A3C33', '#E6D8BE', '#4E5433', '#8E9491', '#F2E8D5', '#6E7449'],
+  terrainTones: TONES, tracerColors: ['#F2E8D5', '#E6D8BE'], shellColors: ['#FFB43C', '#E8541E'],
+  flashColor: '#F2E8D5', nearMissColor: '#6E7449', interceptColor: '#8E9491',
+};
+
+const BASE: UnitTypeJson = {
+  id: 'hl_inf', role: 'infantry', hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
+  mobility: { speed_tiles_s: 0.9 }, sensors: { optics: 1, sight_tiles: 12, signature: 0.6 }, weapons: [],
+};
+const body = (id: string): UnitTypeJson => ({
+  id, role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true },
+  mobility: { speed_tiles_s: 0.12 }, sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
+});
+const bleeder = (type: string): UnitTypeJson => ({ ...BASE, id: `hl_${type}`, hull: { ...BASE.hull, figures: 4, wounds: { wound_chance: 1, bleed_s: 60, type } } });
+const CIVILIAN: UnitTypeJson = {
+  ...BASE, id: 'civilians', role: 'support',
+  hull: { hp: 400, armor: { front: 0, side: 0, rear: 0 }, figures: 1, wounds: { wound_chance: 1, bleed_s: 60, type: 'civilians', in_place: true } },
+};
+const MEDIC: UnitTypeJson = {
+  ...BASE, id: 'inf_medic_squad', abilities: ['rescue'],
+  hull: { hp: 2000, armor: { front: 10, side: 10, rear: 10 }, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
+  mobility: { speed_tiles_s: 0.95 }, rescue: { radius_tiles: 8, treat_s: 2, drag_speed_mult: 0.5, carry_speed_mult: 0.75 },
+};
+/** Reaches 8 tiles and does nothing when it hits: the medics pull him just out of its reach. */
+const GUNNER: UnitTypeJson = {
+  ...BASE, id: 'hl_gun',
+  weapons: [{ id: 'g', type: 'small_arms', range_tiles: 8, effective_range_tiles: 8, accuracy: 0.01, penetration: 0, damage: 0, suppression: 0, rof_per_min: 6 }],
+};
+
+interface Privates {
+  meshUnitTemplates: Map<string, readonly MeshUnitTemplate[]>;
+  meshUnitEntities: Map<number, MeshUnitEntity>;
+  meshDying: DyingMeshUnit[];
+  takeHolds: Map<number, TakeHold>;
+  ownCasualties: Map<number, OwnCasualty>;
+  dressCasualties(loaded: string): void;
+  updateMeshUnits(alpha: number, dtMs: number): void;
+  updateOverlays(alpha: number): void;
+  drawOwnCasualties(dt: number): void;
+  ownShape(...a: unknown[]): unknown;
+  headYaw(i: number, yaw: number): number;
+  isDown(i: number): boolean;
+  teamRing: SelectionRingBatch;
+}
+
+const CIVILIANS = ['civilian_woman', 'office_worker', 'farm_worker', 'civilian_child'] as const;
+type Who = (typeof CIVILIANS)[number] | 'wounded_sarim' | 'wounded_kdf';
+const OTHERS: readonly Who[] = [...CIVILIANS, 'wounded_sarim'];
+const files = new Map<string, MeshUnitTemplate>();
+beforeAll(async () => {
+  for (const id of [...OTHERS, 'wounded_kdf', 'inf_medic_squad']) {
+    const civ = (CIVILIANS as readonly string[]).includes(id);
+    const gltf = await parseGlbHeadless(readFileSync(`${REPO}art/meshes/${civ ? 'civilians/' : ''}${id}.glb`));
+    // The address as a build serves it.
+    files.set(id, buildMeshUnitTemplate(gltf, civ ? 'civilian' : id === 'wounded_sarim' ? 'enemy' : 'kdf', `/assets/${id}-Bx3_k9Qz.glb`, true));
+  }
+});
+
+type V = THREE.Vector3;
+interface Frame {
+  readonly t: number;
+  readonly state: 'waits' | 'reach' | 'drag' | 'treat' | 'carry';
+  /** Whose figure is on the screen. */
+  readonly himself: boolean;
+  readonly soldier: boolean;
+  readonly neck: V;
+  readonly hips: V;
+  readonly low: number;
+  /** The nape of the man in the medics' rig. */
+  readonly nape: V;
+  readonly ringed: boolean;
+  /** How far off the medics have the way his head points, radians; null while they have not taken hold. */
+  readonly taken: number | null;
+}
+
+const FRAMES = 3;
+const LIES = [9.5, 5.5] as const;
+
+function headOff(p: Privates, medic: number, man: number): number | null {
+  const [hold, own] = [p.takeHolds.get(medic), p.ownCasualties.get(man)];
+  return hold?.phase === 'reach' && own ? Math.acos(Math.min(1, Math.cos(hold.yaw - own.yaw))) : null;
+}
+
+/** One rescue, from the tick he falls to the end of `carryS` seconds on the stretcher. */
+function rescue(who: Who, { quiet = false, tweak = () => {}, carryS = 1, untilS = Infinity, blind = 0, at = [9.7, 9.5] }: { quiet?: boolean; tweak?: (p: Privates) => void; carryS?: number; /** Stop this long after he fell. */ untilS?: number; /** This many ticks after he falls go by between two frames, as at high speed. */ blind?: number; at?: readonly [number, number] } = {}): { frames: Frame[]; priv: Privates; sim: Sim; man: number; medic: number; step: () => void } {
+  const civ = (CIVILIANS as readonly string[]).includes(who);
+  const sim = new Sim({ seed: 0x3184_0001, width: 24, height: 14, capacity: 32 });
+  const types = new Map<string, number>();
+  const put = (t: UnitTypeJson, side: number, x: number, y: number): number => {
+    if (!types.has(t.id)) types.set(t.id, sim.addUnitType(t));
+    return sim.spawn(types.get(t.id)!, side, fx.from(x), fx.from(y));
+  };
+  const typeId = civ ? 'civilians' : who;
+  if (!civ) {
+    put(body(who), who === 'wounded_sarim' ? 1 : 0, 0.5, 0.5);
+    sim.debugKill(0);
+  }
+  put(BASE, 0, 2.5, 2.5); // somebody still sees him when the medics are dead
+  const enemy = put(quiet ? BASE : GUNNER, 1, 16.5, 5.5);
+  const from = put(civ ? CIVILIAN : bleeder(who), civ ? 2 : who === 'wounded_sarim' ? 1 : 0, LIES[0], LIES[1]);
+  const man = civ ? from : sim.entityCount + 1;
+  const medic = put(MEDIC, 0, at[0], at[1]);
+  sim.addEvacPoint(0, fx.from(3.5), fx.from(9.5));
+  const contact = (sim as unknown as { contact: Int32Array }).contact;
+  const renderer = new ThreeRenderer(sim, OPTS);
+  const priv = renderer as unknown as Privates;
+  priv.meshUnitTemplates.set('inf_medic_squad', [files.get('inf_medic_squad')!]);
+  priv.meshUnitTemplates.set('wounded_kdf', [files.get('wounded_kdf')!]);
+  priv.meshUnitTemplates.set(typeId, [files.get(who)!]);
+  priv.dressCasualties('inf_medic_squad');
+  tweak(priv);
+  const ringed: number[] = [];
+  const push = priv.teamRing.push.bind(priv.teamRing);
+  priv.teamRing.push = (p, y, key) => { ringed.push(key ?? -1); return push(p, y, key); };
+
+  const frames: Frame[] = [];
+  let n = 0;
+  let fell = -1;
+  const frame = (alpha: number): void => {
+    priv.updateMeshUnits(alpha, 50 / FRAMES);
+    ringed.length = 0;
+    priv.updateOverlays(alpha);
+    const [m, t] = [priv.meshUnitEntities.get(man), priv.meshUnitEntities.get(medic)];
+    if (fell < 0 || !m || !t) return;
+    for (const r of [m.root, t.root]) r.updateMatrixWorld(true);
+    const of = (root: THREE.Object3D, name: string): V => root.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()).multiplyScalar(3);
+    const names = civ ? ['neck', 'Hips'] : ['w0_neck', 'w0_pelvis'];
+    let low = Infinity;
+    const v = new THREE.Vector3();
+    if (n % 2 === 0 && alpha === 1) {
+      m.root.traverse((o) => {
+        const k = o as THREE.SkinnedMesh;
+        if (!k.isSkinnedMesh || k.userData.rl_silhouette === true) return;
+        for (let i = 0; i < k.geometry.getAttribute('position').count; i += 3) low = Math.min(low, k.getVertexPosition(i, v).applyMatrix4(k.matrixWorld).y * 3);
+      });
+    }
+    const st = sim.state;
+    const phase = priv.takeHolds.get(medic)?.phase;
+    const state = phase === 'reach' ? 'reach' : phase === 'pull' || st.medState[medic] === MED_DRAGGING ? 'drag' : st.medState[medic] === MED_TREATING ? 'treat' : st.medState[medic] === MED_CARRYING || st.medState[medic] === MED_DELIVERING ? 'carry' : 'waits';
+    const light = m.root.children.some((c) => c.name === 'light_casualty');
+    frames.push({
+      t: (n - fell - 1 + alpha) * 0.05, state,
+      himself: m.root.visible && !light,
+      soldier: light || (t.root.visible && t.root.getObjectByName('med_a_casualty')!.scale.x > 0.5 && casualtyMeshes(t.root).some((c) => c.visible)),
+      neck: of(m.root, names[0]), hips: of(m.root, names[1]), low, nape: of(t.root, 'med_a_casualty_nape'), ringed: ringed.includes(man), taken: headOff(priv, medic, man),
+    });
+  };
+  const step = (): void => {
+    contact[enemy] = quiet ? 0 : 65536;
+    if (fell >= 0) contact[man] = 65536;
+    sim.tick();
+    renderer.snapshot();
+    n++;
+    if (fell < 0 || n - fell > blind) for (let k = 1; k <= FRAMES; k++) frame(k / FRAMES);
+  };
+  renderer.snapshot();
+  for (let k = 0; k < 4; k++) step(); // he stands there first
+  (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(from, fx.fromInt(civ ? 400 : 100), enemy);
+  fell = n;
+  if (man >= sim.entityCount) throw new Error('nobody fell');
+  sim.queueCommand({ kind: 'rescue', ids: [medic], target: man });
+  let carried = 0;
+  for (let guard = 0; carried < carryS * 20 && (n - fell) * 0.05 < untilS && sim.state.alive[man] === 1; guard++) {
+    if (guard > 900) throw new Error(`no stretcher: medic state ${sim.state.medState[medic]}`);
+    step();
+    if (frames.at(-1)?.state === 'carry') carried++;
+  }
+  return { frames, priv, sim, man, medic, step };
+}
+
+/** What is wrong with a rescue, by name. */
+function faults(f: readonly Frame[], who: Who): string[] {
+  const out = new Set<string>();
+  const soldier = who === 'wounded_kdf';
+  let changed = 0;
+  for (const [k, x] of f.entries()) {
+    if (x.soldier && !soldier) out.add('drawn as a KDF soldier');
+    if (!x.soldier && !x.himself) out.add('drawn nowhere');
+    if (x.soldier && x.himself) out.add('drawn twice');
+    if (k > 0 && f[k - 1].state !== x.state) changed = x.t;
+    if (soldier || !x.himself) continue;
+    // He was on his feet when he was hit, and is seen to fall.
+    if (who !== 'wounded_sarim' && x.t < 0.06 && x.neck.y < 0.8) out.add('lies at once');
+    if (x.taken !== null && x.taken > 0.1) out.add('taken by the feet');
+    if (x.low < -0.006) out.add('under the ground');
+    const held = x.state === 'drag' || x.state === 'carry';
+    if (held && x.ringed) out.add('a ring under the medics');
+    // Taken up and put down he is eased, over 0.3 s.
+    const settled = x.t - changed > 0.36;
+    if (!held && settled && x.t > FALL_S + 0.02 && (x.neck.y > 0.3 || x.hips.y > 0.3)) out.add('not lying');
+    // On the stretcher each lies at his own height.
+    if (held && settled && (Math.hypot(x.neck.x - x.nape.x, x.neck.z - x.nape.z) > 0.02 || Math.abs(x.neck.y - x.nape.y) > (x.state === 'carry' ? 0.13 : 0.02))) out.add('out of their hands');
+    const was = f[k - 1];
+    // Onto the stretcher and off it is a cut. A fall is fast.
+    if (was && x.state !== 'carry' && was.state !== 'carry' && x.t > FALL_S + 0.02 && Math.max(x.neck.distanceTo(was.neck), x.hips.distanceTo(was.hips)) > 0.1) out.add('jumps');
+  }
+  return [...out].sort();
+}
+
+describe('a casualty is himself in the medics\' hands (GH-3184)', () => {
+  it.each(OTHERS)('%s: from the ground, through the pull and the treatment, onto the stretcher', (who) => {
+    const { frames } = rescue(who);
+    expect([...new Set(frames.map((f) => f.state))]).toEqual(expect.arrayContaining(['reach', 'drag', 'treat', 'carry']));
+    expect(faults(frames, who)).toEqual([]);
+  });
+
+  it('the KDF soldier is still the man in the medics\' own file', () => {
+    const { frames } = rescue('wounded_kdf');
+    expect(faults(frames, 'wounded_kdf')).toEqual([]);
+    expect(frames.filter((f) => f.state === 'carry').every((f) => f.soldier)).toBe(true);
+  });
+
+  it('control: with nobody told apart, everyone turns into the soldier', () => {
+    const { frames } = rescue('farm_worker', { tweak: (p) => { p.ownShape = () => null; } });
+    expect(faults(frames, 'farm_worker')).toEqual(expect.arrayContaining(['drawn as a KDF soldier', 'not lying']));
+  });
+
+  it('control: with the medics\' own man not put away, he is drawn twice', () => {
+    const { frames } = rescue('wounded_sarim', { tweak: (p) => {
+      const draw = p.drawOwnCasualties.bind(p);
+      p.drawOwnCasualties = (dt) => { draw(dt); for (const e of p.meshUnitEntities.values()) putCasualtyAway(e.root, false); };
+    } });
+    expect(faults(frames, 'wounded_sarim')).toEqual(expect.arrayContaining(['drawn as a KDF soldier', 'drawn twice']));
+  });
+
+  it('treated where they lie, a civilian and a Sarim fighter stay as they are', () => {
+    for (const who of ['civilian_child', 'wounded_sarim'] as const) {
+      const { frames } = rescue(who, { quiet: true });
+      expect(frames.some((f) => f.state === 'drag')).toBe(false);
+      expect(faults(frames, who)).toEqual([]);
+    }
+  });
+
+  it('one who falls beside the medics and is taken before a frame shows it is pulled by the shoulders, not by the feet', () => {
+    const { frames } = rescue('office_worker', { at: [9.6, 5.9], blind: 4 });
+    expect(frames[0].state).toBe('reach'); // taken before he was drawn lying
+    // He is still falling when they pull, so nothing is asked here of how he lies.
+    expect(faults(frames, 'office_worker').filter((x) => !['jumps', 'not lying', 'under the ground'].includes(x))).toEqual([]);
+  });
+
+  it('put down by medics who die, he lies there as himself; the next team has its own man back', () => {
+    const { priv, sim, man, medic, step } = rescue('office_worker');
+    const rig = priv.meshUnitEntities.get(medic)!.root;
+    expect(casualtyMeshes(rig).some((m) => m.visible)).toBe(false);
+    const yaw = priv.ownCasualties.get(man)!.yaw;
+    sim.debugKill(medic);
+    step();
+    expect(sim.state.carriedBy[man]).toBe(-1);
+    const root = priv.meshUnitEntities.get(man)!.root;
+    root.updateMatrixWorld(true);
+    expect(root.visible).toBe(true);
+    expect(root.getObjectByName('neck')!.getWorldPosition(new THREE.Vector3()).y * 3).toBeLessThan(0.3);
+    expect(Math.cos(root.rotation.y - yaw)).toBeGreaterThan(0.99);
+    // The medics' own man is not kept from the next one they carry.
+    expect(casualtyMeshes(rig).map((m) => (m as THREE.Object3D & { putAway?: boolean }).putAway)).toEqual(casualtyMeshes(rig).map(() => false));
+  });
+
+  it('a civilian who dies of a wound fades where he lies: he does not fall again, nor stand up', () => {
+    const { priv, sim, man, step } = rescue('farm_worker', { quiet: true, untilS: 1 });
+    const root = priv.meshUnitEntities.get(man)!.root;
+    // Where every joint of him is, metres, but for the fade's sinking.
+    const pose = (): V[] => {
+      root.updateMatrixWorld(true);
+      return ['Head', 'neck', 'Hips', 'LeftHand', 'RightHand', 'LeftFoot', 'RightFoot'].map((name) => root.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()).setY(root.getObjectByName(name)!.getWorldPosition(new THREE.Vector3()).y - root.position.y).multiplyScalar(3));
+    };
+    const lay = pose();
+    expect(Math.max(...lay.map((v) => v.y))).toBeLessThan(0.45);
+    sim.debugKill(man);
+    for (let k = 0; k < 7; k++) { // gone after 0.4 s, as every dead civilian is
+      step();
+      expect(Math.max(...pose().map((v, j) => v.distanceTo(lay[j]))), `tick ${k}`).toBeLessThan(0.001);
+    }
+    expect(priv.ownCasualties.has(man)).toBe(false);
+  });
+});
