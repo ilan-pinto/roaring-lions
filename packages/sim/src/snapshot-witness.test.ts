@@ -524,7 +524,8 @@ describe('snapshot format pin', () => {
     // sepThruLive, and sepThruX and sepThruY (where a stop was last refused), encoded on every world. With those four rows cut
     // from snapshot-schema.ts the same run reads 1301171655 again (watched), so the move is exactly the rows. 3533060981 is read
     // off a fresh run. No golden hash moved: nothing folds the columns until the rule has refused a stop.
-    expect(h >>> 0).toBe(1082374578);
+    // Was 1082374578. Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on dev a7046a608: GH-3008's landing table with PR 3075, GH-3158, GH-3113 and GH-3126; the officers are not in it). 34 snapshot rows are appended (surrender and prisoners, the passing rule, repair, magazines and resupply, the breach, field works) and the runtime gains the surrender row kind, so an older mission save is refused once. The witness bytes pin, the one old-save pair, the runtime digest and the fingerprint are read here, each once; the credit ladder stands at 11269 (the old sum +42 over dev, GH-3158 -40, GH-3113 +40 on the sum). Rows appended: prisoner, rearSent, prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt, surrenderLive, sepThru, sepThruLive, sepThruX, sepThruY, sepGoalCap, repairTarget, repairBy, repairStep, repairTicks, repairLive, storesLeft, storesLive, demoMode, breachOpen, breachLive, siteDir, siteLen, siteCursor, runLive, sealAnchorTile, sealAnchorCount, sealAnchorSkipped, sealBar, anchorBefore, anchorAfter, footCost, footCostLive. 915959718 is read off a fresh run.
+    expect(h >>> 0).toBe(915959718);
   });
 });
 

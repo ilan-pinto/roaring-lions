@@ -250,6 +250,7 @@
 // snapshot `state` rows are appended (`sepThru`, `sepThruLive`, `sepThruX`, `sepThruY`): the snapshot witness's tick-500 read moved and the two
 // old-mission saves were re-made. No golden pin moved (the columns join the hash only once a stop has been refused, which no pinned world
 // does), but a recorded order that ends or halts inside a standing hull now plays differently. Same promotion as GH-2962, so the epoch stays 11.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3708371372 } as const;
+// Epoch 11, fingerprint 2771666666: Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on dev a7046a608: GH-3008's landing table with PR 3075, GH-3158, GH-3113 and GH-3126; the officers are not in it). 34 snapshot rows are appended (surrender and prisoners, the passing rule, repair, magazines and resupply, the breach, field works) and the runtime gains the surrender row kind, so an older mission save is refused once. The witness bytes pin, the one old-save pair, the runtime digest and the fingerprint are read here, each once; the credit ladder stands at 11269 (the old sum +42 over dev, GH-3158 -40, GH-3113 +40 on the sum).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2771666666 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
