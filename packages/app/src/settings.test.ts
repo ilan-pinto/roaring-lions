@@ -55,7 +55,7 @@ describe('parseSettings', () => {
       language: 'en',
       extra: 'dropped',
     }));
-    expect(s.video).toEqual({ fullscreen: true, uiScale: 'auto', textSize: 1.15, quality: 'high' });
+    expect(s.video).toEqual({ fullscreen: true, uiScale: 'auto', textSize: 1.15, quality: 'high', blood: true });
     expect(s.audio).toEqual({ master: 0.5, music: 1, sfx: 1, voice: 1, radio: true });
     // A key the save never carried takes the DEFAULT (captions on, PA-23).
     expect(s.accessibility).toEqual({ motion: 'reduce', colorVision: 'default', captions: true });
@@ -93,6 +93,22 @@ describe('parseSettings', () => {
     expect(parseSettings(JSON.stringify({ version: 1, audio: { voice: 1.5, sfx: 0.4 } })).audio).toEqual({
       master: 1, music: 1, sfx: 0.4, voice: 1, radio: true,
     });
+  });
+  it('blood is on by default, for a new player and for a save from before the field; off persists; a bad value reads as on (GH-3103)', () => {
+    expect(DEFAULT_SETTINGS.video.blood).toBe(true);
+    expect(parseSettings(null).video.blood).toBe(true);
+    // A save written before the field existed: blood is on.
+    expect(parseSettings(JSON.stringify({ version: 1, video: { quality: 'low' } })).video).toMatchObject({ blood: true, quality: 'low' });
+    expect(parseSettings(JSON.stringify({ version: 1 })).video.blood).toBe(true);
+    expect(parseSettings(JSON.stringify({ version: 1, video: { blood: 'off' } })).video.blood).toBe(true);
+    const store = memStore();
+    const off = structuredClone(DEFAULT_SETTINGS);
+    off.video.blood = false;
+    saveSettings(store, off);
+    expect(loadSettings(store).video.blood).toBe(false);
+    // Off survives a neighbour going bad.
+    store.map.set(SETTINGS_KEY, JSON.stringify({ version: 1, video: { blood: false, quality: 'ultra' } }));
+    expect(loadSettings(store).video).toMatchObject({ blood: false, quality: 'high' });
   });
   it('the radio effect is on by default, persists off, and a bad value reads as on (N17)', () => {
     expect(DEFAULT_SETTINGS.audio.radio).toBe(true);

@@ -110,7 +110,7 @@ export const SHOWCASE_RUN = 6;
 export const SHOWCASE_WEAR_ROWS = 3;
 
 /** The lattice's rows, north to south. */
-const LATTICE_ROWS: readonly Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear'>[] = ['crater', 'scorch', 'oil', 'rubble'];
+const LATTICE_ROWS: readonly Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear' | 'blood'>[] = ['crater', 'scorch', 'oil', 'rubble'];
 
 interface Candidate {
   readonly x: number;
@@ -243,7 +243,7 @@ export function showcaseAnchor(
 }
 
 /** The half extents of a lattice cell's mark, by row kind and column. */
-function latticeRadius(kind: Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear'>, col: number): number {
+function latticeRadius(kind: Exclude<DecalKind, 'tread' | 'tyre' | 'churn' | 'scuff' | 'ejecta' | 'wear' | 'blood'>, col: number): number {
   const power = SHOWCASE_POWERS[col];
   switch (kind) {
     case 'crater':

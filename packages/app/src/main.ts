@@ -299,6 +299,7 @@ import {
   VFX_MESHES,
   meshUrl,
   missionUnitTypes,
+  vehicleArrivalOrder,
   withWoundedTypes,
   deferredBuildables,
   hasUnitMesh,
@@ -2924,7 +2925,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   if (fit.warning) console.warn(`[lions] ${fit.warning}`);
   // GH-1227 slice 2: `&soft`, sandbox only, quality.softParticles for this boot.
   const softChoice = withSoftParticles(
-    rendererOptionsFor(map, { colorVision: cvdVariant, quality: req.settings.get().video.quality }, BASE),
+    {
+      ...rendererOptionsFor(map, { colorVision: cvdVariant, quality: req.settings.get().video.quality, blood: req.settings.get().video.blood }, BASE),
+      ...(mission ? { vehicleOrder: vehicleArrivalOrder(resolvedMission ?? mission, new Set(Object.keys(units))) } : {}),
+    },
     params,
     mission === undefined
   );
@@ -7606,8 +7610,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // type already asked for, so the steady-state cost is the loop itself.
     // GH-469: a queued build is the cue to decode that type's textures -- at
     // least 12 s of sim time before the unit exists (`warmUnitMesh`).
-    // Idempotent; a warm type returns at once.
-    if (runtime) for (const p of runtime.production) three.warmUnitMesh(p.unit);
+    // Idempotent; a warm type returns at once. Every tick, with nothing on order too: a cancelled order is one that is gone
+    // from the list, and what is being built now has its pictures sent to the graphics card before it drives out (GH-3167).
+    if (runtime) three.setBuildOrders(runtime.production);
     if (sim.tickCount % TICKS_PER_SECOND === 0) {
       for (let i = 0; i < sim.entityCount; i++) {
         if (sim.state.alive[i] !== 1) continue;

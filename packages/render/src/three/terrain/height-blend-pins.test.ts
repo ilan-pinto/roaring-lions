@@ -54,7 +54,7 @@ describe('L2: the legacy ground program (dry and every wet tier) is main\'s, dig
 // -- L4: the legacy decal program ----------------------------------------------------------------------------------------------------
 
 const DECAL_PALETTE = Object.fromEntries(
-  ['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear'].map((k) => [k, '#808080'])
+  ['craterBowl', 'craterLip', 'scorch', 'oil', 'rubbleA', 'rubbleB', 'tread', 'tyre', 'wear', 'blood', 'bloodMid', 'bloodDry'].map((k) => [k, '#808080'])
 ) as never;
 
 describe('L4: the legacy decal program is main\'s', () => {
@@ -79,15 +79,15 @@ const DECAL_PINS: Record<'dry' | 'wet', { defines: unknown; vertex: string; frag
   dry: {
     defines: {},
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch).
-    fragment: 'dcd1edf3e65414126dcb033f3c60ca2119269097ab7e072d690226cc4bbef429:11175',
+    // GH-1892: the crater's four-harmonic outline and the ejecta kind; GH-2056: the wear kind (the legacy program changed on purpose, +263 chars, one added branch); GH-3103: the blood kind (one more branch and the three blood colours, +1818 chars, the vertex program and the uniform names untouched); GH-3103, the satellites: an uneven rim, a wider size range and one drop left out on some seeds (+510 chars over the blood kind; the pool's body lines, the vertex program and the uniform names untouched).
+    fragment: '3aa63edad0f7b0a4e358d7db1742036f8281e1689d14efffbe4dbbe40bf63962:13503',
     uniforms: '81bca1376fb849126953aa7cbda35fbb75d32748844a716d5b7f15d8498e9815:434',
   },
   wet: {
     defines: { DECAL_WET: '' },
     vertex: '8a87e765903a3a6ed10fca557918b1217114c1dcfab349ba6e8ec1d0b87c6a66:1199',
-    // GH-1892, as dry.
-    fragment: '358c7fd42c254acdb6fe47a7417cf2ec33e730ca370933db32757ca5943f6218:11681',
+    // GH-1892, as dry; GH-3103, as dry (both rounds).
+    fragment: 'ae2a2ff1614c982f40f70c6ae67829b8a7729f174a9fd339d3bf6bb271083863:14009',
     uniforms: 'f0f060f71c4635e07dc369ce3e9088bfc0183b0756bdb88524629bf8a5136f24:457',
   },
 };
