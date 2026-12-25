@@ -166,6 +166,7 @@ export function orderVerbOf(i: PlayerIntent): TelemetryOrderVerb | null {
     case 'overlay':
     case 'rescue': // GH-707: not one of the telemetry contract's verbs, so not counted
     case 'tend': // GH-1946: nor the medic's tend order
+    case 'repair': // GH-10 S4: nor the repair order
     case 'enterTunnel': // GH-681: nor these two, a versus seat's tunnel verbs
     case 'vent':
     case 'defuse': // GH-7 S3: not a contract verb yet; adding one is a telemetry schema change, with slice S5's button

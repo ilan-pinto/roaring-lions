@@ -238,6 +238,7 @@ export default defineConfig(
       'packages/sim/src/officer-runtime-world.test-helper.ts',
       'packages/sim/src/runtime-priority-world.test-helper.ts',
       'packages/sim/src/splash-wounded-world.test-helper.ts',
+      'packages/sim/src/repair-world.test-helper.ts',
     ],
     rules: {
       'no-restricted-globals': 'off',
