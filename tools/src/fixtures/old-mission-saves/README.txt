@@ -1,9 +1,15 @@
-gh3016.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-3016 (weapon magazines; sim
-epoch 11), with the hashes of the same run carried on unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
+e11.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at the close of save epoch 11 (the
+joined tree; sim epoch 11), with the hashes of the same run carried on unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
 requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
 save made before the next change still loads and still plays the same. A save the current code refuses turns it red.
 
 History. 2026-12-25 (epoch-close, epoch 11): Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on dev a7046a608: GH-3008's landing table with PR 3075, GH-3158, GH-3113 and GH-3126; the officers are not in it). 34 snapshot rows are appended (surrender and prisoners, the passing rule, repair, magazines and resupply, the breach, field works) and the runtime gains the surrender row kind, so an older mission save is refused once. The witness bytes pin, the one old-save pair, the runtime digest and the fingerprint are read here, each once; the credit ladder stands at 11269 (the old sum +42 over dev, GH-3158 -40, GH-3113 +40 on the sum). The pair was retired and re-made as e11.<mission>.json with the build string "epoch-close e11: Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on d"; beit_sahwan_2_foothold: hashes identical to the retired file; epoch 10 -> 11; wadi_halam_1_fords: hashes identical to the retired file; epoch 10 -> 11.
+A correction to the line above, after sim-guard's read (25 Dec 2026): the e11 pair's sim hashes are those of ONE of the eight retired pairs,
+gh2814 (surrender B2): Beit Sahwan II 1257416312 at the save and 1955244922 after, Wadi Halam I 3694559279 and 2972113750. The other
+seven retired pairs, and dev's gh298-gh7 pair, read 1432107847 / 3946593661 and 3751705699 / 4072788484. The runtime hashes are the same
+in all of them (868847867 and 4259112444 after). So the sim hash of both missions DOES move against dev, and the move is GH-2814's: a
+campaign mission enables surrender, which folds `surrenderLive` into the hash. That commit (04508508a) says no surrender event happens
+in either run; this pair does not prove it. `pnpm epoch:close` compared the new pair with the first retired file only.
 Before that: GH-3016 (weapon magazines) appended two sim snapshot rows (`storesLeft`, `storesLive`), which move the snapshot schema digest, so
 the epoch moved to 11 and every epoch-10 save is refused as `older_version`. The gh298-gh7 pair was retired and re-made here with the build
 string `GH-3016, weapon magazines`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (no shipped weapon
