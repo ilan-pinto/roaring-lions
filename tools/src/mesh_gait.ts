@@ -1611,7 +1611,7 @@ export function measureHeldWeaponInBody(path: string, clip: string, figure: stri
   return measureMountedPartInBody(path, clip, {
     roles: ['weapon', 'metal'],
     joint,
-    bodyJoint: (name) => name === `${figure}_head` || name === `${figure}_neck` || name === `${figure}_spine`,
+    bodyJoint: (name) => isTrunk(name, figure),
   });
 }
 
@@ -1775,7 +1775,7 @@ export interface TriChunks {
  *  be summed by their far-field term instead of one by one. The split order is
  *  a strict total order (ties broken by index), so the permutation does not
  *  depend on the sort algorithm. */
-function buildTriChunks(flat: Float64Array): TriChunks {
+export function buildTriChunks(flat: Float64Array): TriChunks {
   const n = flat.length / 9;
   const cap = Math.max(1, 2 * n);
   const out: TriChunks = {
@@ -1915,7 +1915,7 @@ const WI_FAR = new Float64Array(2);
  *  kernel, same bound, same two limits, the same rule for taking a verdict:
  *  what changed is which nodes are opened, and that a sample near 0.5 is
  *  placed by a tighter bound before the whole sum is paid for. */
-function windingInside(px: number, py: number, pz: number, soup: TriChunks): boolean {
+export function windingInside(px: number, py: number, pz: number, soup: TriChunks): boolean {
   const nNodes = soup.count;
   if (nNodes === 0) return false;
   if (WI_STACK.length < nNodes) {
@@ -2071,7 +2071,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
   const meshes = glb.json.meshes ?? [];
   const { tracks, start, end } = readClip(glb, clip);
   const armRe = new RegExp(`^${figure}_(upperarm|forearm)_[LR]$`);
-  const isBody = (n: string) => n === `${figure}_head` || n === `${figure}_neck` || n === `${figure}_spine`;
+  const isBody = (n: string) => isTrunk(n, figure);
   interface Part {
     pos: Accessor; joints: Accessor; weights: Accessor; skin: { joints: number[] }; ibm: Accessor | null;
     verts: number[]; tris: [number, number, number][];
@@ -2086,7 +2086,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
     // soup the arms are read against (the v7 review, 9 Nov: the kit swap alone moved f1 / f2 kneelIn from 639 / 736 to 457 / 514).
     if ((node.name ?? '').startsWith('kit_')) continue;
     const role = node.name ?? meshes[node.mesh]?.name ?? '';
-    const held = role === 'weapon' || role === 'metal';
+    const held = role === 'weapon' || role === 'metal' || role === 'launcher';
     for (const prim of meshes[node.mesh].primitives) {
       if (prim.indices === undefined) continue;
       const pos = readAccessor(glb, prim.attributes.POSITION);
@@ -3551,6 +3551,10 @@ export interface GearSpec {
   readonly meshes: readonly string[];
   readonly kitParts: readonly string[];
   readonly joints?: readonly string[];
+  /** GH-2955: bones whose vertices a WHOLE-mesh rule leaves out (at_team's launcher shares the `weapon` mesh with the
+   *  gunner's carbine and is judged by its own rows). The kit and joint rules still see them. Absent or empty, the
+   *  reading is exactly what it was without the field. */
+  readonly exceptJoints?: readonly string[];
 }
 
 export interface GearLowest {
@@ -3613,6 +3617,12 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
   const seenKit = new Set<string>();
   const seenJoint = new Set<string>();
   const gearJoints = gear.joints ?? [];
+  const exceptJoints = gear.exceptJoints ?? [];
+  const domBone = (skin: { joints: number[] }, joints: Accessor, weights: Accessor, i: number): string => {
+    let b = 0;
+    for (let k = 1; k < 4; k++) if (weights.data[i * 4 + k] > weights.data[i * 4 + b]) b = k;
+    return names[skin.joints[joints.data[i * 4 + b]]];
+  };
   for (const n of nodes) {
     if (n.mesh === undefined || n.skin === undefined) continue;
     const mesh = meshes[n.mesh];
@@ -3631,7 +3641,8 @@ export function measureLowestGear(path: string, clip: string, gear: GearSpec): G
       const key: string[] = [];
       for (let i = 0; i < pos.count; i++) {
         let label: string | undefined;
-        if (wholeMesh) label = meshName;
+        if (wholeMesh && !(exceptJoints.length > 0 && exceptJoints.includes(domBone(skin, joints, weights, i)))) label = meshName;
+        else if (wholeMesh) label = undefined;
         else {
           const name = kitIds ? kitTable?.[kitIds.data[i]]?.part : undefined;
           if (name !== undefined && gear.kitParts.includes(name)) {
@@ -3790,4 +3801,13 @@ export function findGearBones(path: string): GearBone[] {
     }
   }
   return [...found.values()].sort((a, b) => a.bone.localeCompare(b.bone));
+}
+
+/**
+ * Whether a vertex on this joint is of the man's head, neck or trunk. What gives way or hangs on its own when he dies has a bone of its
+ * own that rides the trunk in every living clip (the Rifle Squad's front, the Sarim headcloth, GH-2961; the engineer's reel, GH-1572), so it is still his trunk: without
+ * it the Rifle Squad's belly had a hole, and 6 vertices of a still arm changed sides.
+ */
+function isTrunk(joint: string, figure: string): boolean {
+  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|reel|frontscrap|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
 }

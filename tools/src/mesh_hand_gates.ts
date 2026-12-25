@@ -69,16 +69,17 @@ export function lowestContact(glb: GlbFile, clip: string, fig: string): { fire: 
 
 // ---- G8: armed --------------------------------------------------------------------------------------------------------
 
-const ARMED_ROLES: ReadonlySet<string> = new Set(['weapon', 'charge']);
+const ARMED_ROLES: ReadonlySet<string> = new Set(['weapon', 'launcher', 'charge']);
 
-/** The builds of a file that carry no weapon or charge part of their own (walker twins read through their base). */
+/** The builds of a file that carry no weapon or charge part of their own (walker twins read through their base). The scraps of cloth a sculpt left
+ *  on a rifle (`_shreds`, GH-1572) arm nobody. */
 export function unarmedBuilds(glb: GlbFile): string[] {
   const meshes = readRoleMeshes(glb);
   const builds = figureBuilds(glb);
   const armed = new Set<string>();
   for (const m of meshes) {
     if (!ARMED_ROLES.has(m.role)) continue;
-    for (const t of trianglesOf(m)) for (const p of builds) if (owns(p, t.bone) && !/death/.test(t.bone)) armed.add(p);
+    for (const t of trianglesOf(m)) for (const p of builds) if (owns(p, t.bone) && !/death|_shreds$/.test(t.bone)) armed.add(p);
   }
   return builds.filter((p) => !isTwin(p, builds) && !armed.has(p));
 }

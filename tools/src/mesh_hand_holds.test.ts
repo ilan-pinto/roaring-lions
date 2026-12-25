@@ -95,6 +95,17 @@ const CONTACT_NAMED: Readonly<Record<string, Readonly<Record<string, Floors>>>> 
  */
 type ObjectHold = readonly [fig: string, clip: string, hand: 'L' | 'R', object: readonly string[], window?: readonly [number, number]];
 const OBJECT_HOLDS: Readonly<Record<string, readonly ObjectHold[]>> = {
+  // GH-2955 (22 Dec 2026): the Spike team on the Rifle Squad's saved man. The gunner's two fists are on the CLU's two side
+  // grips, carried and deployed (each grip is scaled out while a fist is on it: OBJECT_NAMED below); the observer's are on
+  // his own carbine where he stands and walks, and on the glasses' barrels where he kneels. A transition is read at the end
+  // that holds each object.
+  at_team: [
+    ...(['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire', 'kneelIn', 'kneelOut'] as const).flatMap((c) => [['at_fire', c, 'L', ['at_fire_grip_r']], ['at_fire', c, 'R', ['at_fire_grip_l']]] as const),
+    ...(['idle', 'move', 'moveFire', 'pinned'] as const).flatMap((c) => [['at_spot', c, 'L', ['at_spot_weapon']], ['at_spot', c, 'R', ['at_spot_weapon']]] as const),
+    ...(['kneel', 'fire'] as const).flatMap((c) => [['at_spot', c, 'L', ['at_spot_binos']], ['at_spot', c, 'R', ['at_spot_binos']]] as const),
+    ['at_spot', 'kneelIn', 'L', ['at_spot_weapon'], [0, 0.01]], ['at_spot', 'kneelIn', 'R', ['at_spot_weapon'], [0, 0.01]],
+    ['at_spot', 'kneelOut', 'L', ['at_spot_binos'], [0, 0.01]], ['at_spot', 'kneelOut', 'R', ['at_spot_binos'], [0, 0.01]],
+  ],
   mortar_team: [
     // the gunner: firing fist on the elevating crank, support fist on the tube at the bipod collar; the carried tube on the walk
     ...(['idle', 'fire', 'pinned'] as const).flatMap((c) => [['mtr_crew0', c, 'L', ['prop']], ['mtr_crew0', c, 'R', ['prop']]] as const),
@@ -115,10 +126,23 @@ const OBJECT_HOLDS: Readonly<Record<string, readonly ObjectHold[]>> = {
   ],
 };
 
+/**
+ * NAMED ITEMS for object holds (GH-2955, the plan's section 7: "the gunner's fists on the CLU (G3 object holds)"): `team` ->
+ * `<figure> <clip> <hand>` -> the contact that hand may not go below. A row with no entry is held to CONTACT_MIN; a named
+ * row must read UNDER it (else delete the entry).
+ *
+ * The Spike gunner's fists read 0 against the grips by construction: the saved man's fists are closed, capped solids, so
+ * a grip drawn inside one is geometry inside a hand (`at_team_refit.test.ts` (b)), and the motion pass scales each grip
+ * out while a fist stands in its place. There is then no grip surface to be near. Where those fists are is held far
+ * tighter than a contact fraction could: `at_team_refit.test.ts` (a), 0.05 mm off the grip's own middle at every key.
+ */
+const OBJECT_NAMED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  at_team: Object.fromEntries((['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire', 'kneelIn', 'kneelOut'] as const).flatMap((c) => [[`at_fire ${c} L`, 0], [`at_fire ${c} R`, 0]])),
+};
+
 const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
   [
     ['at_nlos_team', 'open claws: nl_load holds nothing, nl_gun\'s launcher stands apart from him in the store'],
-    ['at_team', 'open claws: at_fire\'s support hand hides behind the launcher; at_spot\'s fists (no hand bones) close on the glasses and the carbine\'s grip by formula'],
     ['atgm_cell', 'one claw per man; atgm_crew1 holds nothing'],
     ['breach_team', 'one separable claw, empty in every clip; the support hand is behind the shield'],
     ['charge_squad', 'open claws; chg0 holds no charge'],
@@ -195,7 +219,14 @@ describe('G3: each hand closed on its object', () => {
     const glb = readGlb(`${MESHES}${team}.glb`);
     for (const [fig, clip, hand, object, window] of rows) {
       it(`${team} ${fig} ${clip} ${hand === 'L' ? 'firing' : 'support'} fist closed on ${object.join('/')}${window ? ` in ${window[0]}-${window[1]} s` : ''}, at least ${CONTACT_MIN * 100}% of the palm within 8 mm`, () => {
-        expect(lowestObjectContact(glb, clip, fig, hand, object, window ?? [0, Infinity])).toBeGreaterThanOrEqual(CONTACT_MIN);
+        const got = lowestObjectContact(glb, clip, fig, hand, object, window ?? [0, Infinity]);
+        const floor = OBJECT_NAMED[team]?.[`${fig} ${clip} ${hand}`];
+        if (floor === undefined) {
+          expect(got).toBeGreaterThanOrEqual(CONTACT_MIN);
+        } else {
+          expect(got, 'the named fist reached the floor: delete its OBJECT_NAMED entry').toBeLessThan(CONTACT_MIN);
+          expect(got, 'the named fist reads worse than it shipped').toBeGreaterThanOrEqual(floor);
+        }
       }, 120_000);
     }
   }

@@ -1,10 +1,17 @@
-// GH-1847: at_team's Spike keeps its bake. The Meshy remesh is lost, so the importer recovers the Spike from the shipped
-// GLB (`import_meshy_kdf_team._recovered_spike`), its colour the right half of the 2048 x 1024 figure+Spike atlas that
-// 65526e65d shipped; since 29 Nov (the spotter's carbine) the atlas is 3072 x 1024, the figure, the Spike and the
-// carbine a third each, and the Spike's colour is the MIDDLE third. The
-// first rebuild shipped that half ALL ZERO (a copy of a generated Blender image regenerates it, black) and nothing read
-// the texture: the Spike drew black in the garage. Pinned on the colour the shipped half had before the rebuild
-// (65526e65d: mean sRGB 58.3, 50.2, 27.1 of 255; the rebuild reads 58.4, 50.2, 27.2, one JPEG generation later).
+// GH-2955 (the lead's ruling of 22 Dec 2026): at_team's Spike, its sight and its tripod are BUILT IN CODE
+// (`tools/units/at_team_gear.py`) and coloured from the bake the old Meshy Spike shipped with
+// (`art/parts/at_team/spike.jpg`, cut by `at_team_part.py` from 970bc8826's atlas). The team's one atlas is 2048 x 2048:
+// the saved man's bake squeezed into the top 2048 x 1536, the Spike's 512 x 512 bake at the bottom left, and two flat
+// texel blocks for the glasses and the strap.
+//
+// History: GH-1847 pinned the RECOVERED Meshy Spike's third of a 3072 x 1024 atlas (mean sRGB 58.3, 50.2, 27.1), after a
+// rebuild shipped that part ALL ZERO and the Spike drew black in the garage. The same failure is what the first test
+// here holds against: the block is the Spike's olive, and it varies like a bake.
+//
+// Falsified, run: with SPIKE_MEAN at 0, 0, 0 (the black the first GH-1847 rebuild shipped) the row is red, "channel 0
+// mean 58.2"; with the block read 512 px to the right (x 512..1024, the strip beside the bake) it is red, "channel 0 mean
+// 68.9"; against the frozen rigid file (`fixtures/at_team_rigid_970bc8826.glb`) the size reads 3072 x 1024 and the
+// code-built Spike's bones own 0 triangles, both rows red.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
@@ -13,98 +20,143 @@ import jpeg from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
 
 const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes/at_team.glb');
+/** The Spike's block of the atlas, pixels from the image's top left: x0, y0, x1, y1. */
+const SPIKE_BLOCK = [0, 1536, 512, 2048] as const;
+/** Its mean sRGB (of 255): the pin GH-1847 took off the shipped Meshy Spike's bake (65526e65d), which this block is. */
 const SPIKE_MEAN = [58.3, 50.2, 27.1] as const;
 const MEAN_TOL = 2;
+/** The Spike, its sight and its tripod, triangles: the ruling's ceiling, and what the build reads. */
+const SPIKE_TRIS_MAX = 2000;
+const SPIKE_TRIS = 1582;
+const SPIKE_BONES = /^at_fire_(spike|leg_[abc]|grip_[rl])$/;
+/** The glasses and the strap, triangles (the lead's approved glasses, 26 Nov 2026: 68 and 24). */
+const GLASSES_TRIS = { at_spot_binos: 68, at_spot_strap: 24 } as const;
 
-describe("at_team's atlas carries the Spike's own bake (GH-1847)", () => {
-  it('the middle third is the Spike olive, not black, and it varies like a bake', async () => {
+function stats(img: { width: number; data: Uint8Array }, [x0, y0, x1, y1]: readonly [number, number, number, number]): { mean: number[]; sd: number[] } {
+  const sum = [0, 0, 0], sq = [0, 0, 0];
+  let n = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * img.width + x) * 4;
+      for (let c = 0; c < 3; c++) { sum[c] += img.data[i + c]; sq[c] += img.data[i + c] ** 2; }
+      n++;
+    }
+  }
+  const mean = sum.map((s) => s / n);
+  return { mean, sd: sq.map((s, c) => Math.sqrt(s / n - mean[c] ** 2)) };
+}
+
+describe("at_team's atlas carries the Spike's own bake (GH-2955)", () => {
+  it('one 2048 x 2048 JPEG; its Spike block is the Spike olive, not black, and it varies like a bake', async () => {
     const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(FILE);
     const textures = doc.getRoot().listTextures();
     expect(textures.length).toBe(1);
-    const img = jpeg.decode(textures[0].getImage()!, { useTArray: true, formatAsRGBA: true });
-    expect([img.width, img.height]).toEqual([3072, 1024]);
-    const sum = [0, 0, 0];
-    const sq = [0, 0, 0];
-    let n = 0;
-    for (let y = 0; y < img.height; y++) {
-      for (let x = img.width / 3; x < (2 * img.width) / 3; x++) {
-        const i = (y * img.width + x) * 4;
-        for (let c = 0; c < 3; c++) {
-          sum[c] += img.data[i + c];
-          sq[c] += img.data[i + c] ** 2;
-        }
-        n++;
-      }
-    }
-    const mean = sum.map((s) => s / n);
-    const sd = sq.map((s, c) => Math.sqrt(s / n - mean[c] ** 2));
-    for (let c = 0; c < 3; c++) expect(Math.abs(mean[c] - SPIKE_MEAN[c]), `channel ${c} mean ${mean[c].toFixed(1)}`).toBeLessThanOrEqual(MEAN_TOL);
+    expect(textures[0].getMimeType()).toBe('image/jpeg');
+    const img = jpeg.decode(textures[0].getImage()!, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 });
+    expect([img.width, img.height]).toEqual([2048, 2048]);
+    const s = stats(img, SPIKE_BLOCK);
+    for (let c = 0; c < 3; c++) expect(Math.abs(s.mean[c] - SPIKE_MEAN[c]), `channel ${c} mean ${s.mean[c].toFixed(1)}`).toBeLessThanOrEqual(MEAN_TOL);
     // a flat fill (black, or any one colour) has no spread; the bake does
-    for (let c = 0; c < 3; c++) expect(sd[c], `channel ${c} spread`).toBeGreaterThan(5);
+    for (let c = 0; c < 3; c++) expect(s.sd[c], `channel ${c} spread ${s.sd[c].toFixed(1)}`).toBeGreaterThan(5);
+    // ...and the men's bake above it is not black either
+    const body = stats(img, [0, 0, 2048, 1536]);
+    for (let c = 0; c < 3; c++) expect(body.sd[c], `body channel ${c} spread`).toBeGreaterThan(5);
+    expect(Math.max(...body.mean)).toBeGreaterThan(20);
   });
 
-  it('the last third is the carbine\'s own bake (the Rifle Squad atlas it was cut from), not the part file\'s black', async () => {
-    // GH-1847, the spotter's carbine: `art/parts/kdf_carbine/kdf_carbine.glb` ships a flat black JPEG (its export wrote
-    // a generated image), so the importer takes the bake from the right half of inf_squad.glb@13f667ff, the atlas the part
-    // was cut from: mean sRGB 43.5, 43.2, 32.0, spread 29.9 / 27.4 / 18.8. mutation: `_carbine_part` keeps the part's own
-    // image -> this third reads 0.0 everywhere, red.
+  it(`the Spike, its sight and its tripod are ${SPIKE_TRIS} triangles (at most ${SPIKE_TRIS_MAX}); the glasses 68 and the strap 24`, async () => {
     const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(FILE);
-    const img = jpeg.decode(doc.getRoot().listTextures()[0].getImage()!, { useTArray: true, formatAsRGBA: true });
-    const sum = [0, 0, 0], sq = [0, 0, 0];
-    let n = 0;
-    for (let y = 0; y < img.height; y++) {
-      for (let x = (2 * img.width) / 3; x < img.width; x++) {
-        const i = (y * img.width + x) * 4;
-        for (let c = 0; c < 3; c++) { sum[c] += img.data[i + c]; sq[c] += img.data[i + c] ** 2; }
-        n++;
+    const root = doc.getRoot();
+    const skin = root.listSkins()[0];
+    const joints = skin.listJoints().map((j) => j.getName());
+    const by: Record<string, number> = {};
+    for (const mesh of root.listMeshes()) {
+      for (const prim of mesh.listPrimitives()) {
+        const J = prim.getAttribute('JOINTS_0')!.getArray()!;
+        const I = prim.getIndices()!.getArray()!;
+        for (let t = 0; t < I.length; t += 3) {
+          const j = joints[J[I[t] * 4]];
+          by[j] = (by[j] ?? 0) + 1;
+        }
       }
     }
-    const mean = sum.map((s) => s / n);
-    const sd = sq.map((s, c) => Math.sqrt(s / n - mean[c] ** 2));
-    const want = [43.5, 43.2, 32.0];
-    for (let c = 0; c < 3; c++) expect(Math.abs(mean[c] - want[c]), `channel ${c} mean ${mean[c].toFixed(1)}`).toBeLessThanOrEqual(MEAN_TOL);
-    for (let c = 0; c < 3; c++) expect(sd[c], `channel ${c} spread`).toBeGreaterThan(5);
+    const spike = Object.entries(by).filter(([j]) => SPIKE_BONES.test(j)).reduce((a, [, n]) => a + n, 0);
+    expect(spike).toBeLessThanOrEqual(SPIKE_TRIS_MAX);
+    expect(spike).toBe(SPIKE_TRIS);
+    for (const [j, n] of Object.entries(GLASSES_TRIS)) expect(by[j], j).toBe(n);
   });
 
-  it('the Spike keeps its smooth normals (the recovery carries them; Blender re-smoothing split vertices faceted it)', async () => {
-    // The review of the first rebuild: 268 of 821 weapon normals off by more than 8 degrees, the launch unit drawn as
-    // flat panels with hard facets. Read as the mean |vertex normal . face normal| over the Spike's corners (the
-    // 350-tri loose component of `weapon`; the two kit boxes are flat by design and left out): 0.900 shipped
-    // (65526e65d) and in this build, 0.995 faceted. A flat-shaded mesh reads 1.
-    const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(FILE);
-    const prim = doc.getRoot().listMeshes().find((m) => m.getName() === 'weapon')!.listPrimitives()[0];
-    const P = prim.getAttribute('POSITION')!.getArray()!;
-    const N = prim.getAttribute('NORMAL')!.getArray()!;
-    const I = prim.getIndices()!.getArray()!;
-    // loose components, welded by position
-    const key = (v: number): string => `${P[v * 3].toFixed(5)},${P[v * 3 + 1].toFixed(5)},${P[v * 3 + 2].toFixed(5)}`;
-    const weld = new Map<string, number>();
-    const rep = Array.from({ length: P.length / 3 }, (_, v) => weld.get(key(v)) ?? (weld.set(key(v), v), v));
-    const root = rep.map((_, i) => i);
-    const find = (x: number): number => (root[x] === x ? x : (root[x] = find(root[x])));
-    for (let t = 0; t < I.length; t += 3) for (let k = 1; k < 3; k++) root[find(rep[I[t + k]])] = find(rep[I[t]]);
-    const tris = new Map<number, number[]>();
-    for (let t = 0; t < I.length; t += 3) {
-      const c = find(rep[I[t]]);
-      tris.set(c, [...(tris.get(c) ?? []), t]);
+  // What the launcher's FACES draw, not what the atlas holds (round 5, G). Through round 4 the block was right and the
+  // launcher black: the gear's uv went out as TEXCOORD_1 and its TEXCOORD_0 was one corner of the atlas.
+  it('one uv set a primitive; every corner of the Spike, its sight and its tripod samples the Spike block (the grips, the glasses and the strap their own blocks), and what they draw is its olive', async () => {
+    const r = await drawn(process.env.RL_AT_TEAM_GLB ?? FILE);
+    expect(r.sets).toEqual([]);
+    expect(r.corners).toBeGreaterThan(3 * 1300);
+    expect(r.outside, `${r.outside} of ${r.corners} corners outside the Spike block`).toBe(0);
+    // linear luminance, by area: the old Meshy launcher's is 0.074 (L* 32.8) on the frozen rigid file
+    expect(r.luma, `launcher luminance ${r.luma.toFixed(4)}`).toBeGreaterThan(LAUNCHER_LUMA[0]);
+    expect(r.luma, `launcher luminance ${r.luma.toFixed(4)}`).toBeLessThan(LAUNCHER_LUMA[1]);
+    expect(r.glassesOutside).toBe(0);
+  });
+
+  // The flat swatches (round 5 review): read off the bake they came to Y 0.006-0.009, darker than any real dielectric
+  // (charcoal 0.02, rubber 0.023: rts-art-direction, references/materials-and-lighting.md section 2).
+  it('the glasses, their strap and the CLU grips draw no darker than Y 0.02, and no lighter than 0.05', async () => {
+    const r = await drawn(process.env.RL_AT_TEAM_GLB ?? FILE);
+    for (const j of ['at_spot_binos', 'at_spot_strap', 'at_fire_grip_r', 'at_fire_grip_l']) {
+      expect(r.by[j], `${j} luminance`).toBeGreaterThanOrEqual(0.02);
+      expect(r.by[j], `${j} luminance`).toBeLessThan(0.05);
     }
-    const spike = [...tris.values()].filter((ts) => ts.length === 350);
-    expect(spike.length, 'one 350-tri Spike').toBe(1);
-    let sum = 0;
-    let n = 0;
-    for (const t of spike[0]) {
-      const [a, b, c] = [I[t], I[t + 1], I[t + 2]];
-      const u = [0, 1, 2].map((k) => P[b * 3 + k] - P[a * 3 + k]);
-      const w = [0, 1, 2].map((k) => P[c * 3 + k] - P[a * 3 + k]);
-      const f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-      const fl = Math.hypot(f[0], f[1], f[2]);
-      if (fl < 1e-12) continue;
-      for (const v of [a, b, c]) {
-        sum += Math.abs((N[v * 3] * f[0] + N[v * 3 + 1] * f[1] + N[v * 3 + 2] * f[2]) / fl);
-        n++;
-      }
-    }
-    expect(sum / n, 'vertex/face normal agreement').toBeLessThan(0.95);
-    expect(sum / n, 'vertex/face normal agreement').toBeGreaterThan(0.85);
   });
 });
+
+/** What the launcher draws, linear luminance by area: about the old launcher's 0.074, and under the top of the band the
+ *  rts-art-direction skill gives olive drab paint (0.11 +- 0.03; `references/materials-and-lighting.md` section 2). */
+const LAUNCHER_LUMA = [0.06, 0.14] as const;
+/** The glasses' and the strap's texel blocks stand right of the Spike block, in the strip. */
+const STRIP_BLOCKS = [512, 1536, 2048, 2048] as const;
+
+async function drawn(file: string): Promise<{ sets: string[]; corners: number; outside: number; luma: number; glassesOutside: number; by: Record<string, number> }> {
+  const doc = await new NodeIO().registerExtensions(ALL_EXTENSIONS).read(file);
+  const root = doc.getRoot();
+  const joints = root.listSkins()[0].listJoints().map((j) => j.getName());
+  const img = jpeg.decode(root.listTextures()[0].getImage()!, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 });
+  const lin = (c: number): number => { const x = c / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+  const sets: string[] = [];
+  let corners = 0, outside = 0, glassesOutside = 0, sum = 0, area = 0;
+  const acc: Record<string, [number, number]> = {};
+  const within = (u: number, v: number, [x0, y0, x1, y1]: readonly [number, number, number, number]): boolean =>
+    u * img.width >= x0 && u * img.width <= x1 && v * img.height >= y0 && v * img.height <= y1;
+  for (const mesh of root.listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      sets.push(...prim.listSemantics().filter((x) => x.startsWith('TEXCOORD_') && x !== 'TEXCOORD_0'));
+      const J = prim.getAttribute('JOINTS_0')!.getArray()!;
+      const P = prim.getAttribute('POSITION')!.getArray()!;
+      const UV = prim.getAttribute('TEXCOORD_0')!.getArray()!;
+      const I = prim.getIndices()!.getArray()!;
+      for (let t = 0; t < I.length; t += 3) {
+        const j = joints[J[I[t] * 4]];
+        const tri = [I[t], I[t + 1], I[t + 2]];
+        const swatch = j in GLASSES_TRIS || /^at_fire_grip_[rl]$/.test(j);
+        if (!swatch && !SPIKE_BONES.test(j)) continue;
+        if (swatch) { for (const i of tri) if (!within(UV[i * 2], UV[i * 2 + 1], STRIP_BLOCKS)) glassesOutside++; }
+        else for (const i of tri) { corners++; if (!within(UV[i * 2], UV[i * 2 + 1], SPIKE_BLOCK)) outside++; }
+        const p = tri.map((i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]]);
+        const e1 = p[1].map((x, k) => x - p[0][k]), e2 = p[2].map((x, k) => x - p[0][k]);
+        const a = 0.5 * Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]);
+        // four samples a face: its centroid and three points toward its corners
+        for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6]]) {
+          const u = w.reduce((s, x, k) => s + x * UV[tri[k] * 2], 0), v = w.reduce((s, x, k) => s + x * UV[tri[k] * 2 + 1], 0);
+          const x = Math.min(img.width - 1, Math.max(0, Math.floor(u * img.width))), y = Math.min(img.height - 1, Math.max(0, Math.floor(v * img.height)));
+          const o = (y * img.width + x) * 4;
+          const yl = (a / 4) * (0.2126 * lin(img.data[o]) + 0.7152 * lin(img.data[o + 1]) + 0.0722 * lin(img.data[o + 2]));
+          (acc[j] ??= [0, 0])[0] += yl;
+          if (!swatch) sum += yl;
+        }
+        acc[j][1] += a;
+        if (!swatch) area += a;
+      }
+    }
+  }
+  return { sets, corners, outside, luma: area ? sum / area : 0, glassesOutside, by: Object.fromEntries(Object.entries(acc).map(([k, v]) => [k, v[1] ? v[0] / v[1] : 0])) };
+}

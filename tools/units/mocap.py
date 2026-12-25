@@ -148,6 +148,16 @@ CAPTURED = {
     # mortar is left standing where it was when its crew is down.
     "mortar_team": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
                         clips={"idle": ("sarim_rifles", ("f0", "f1", "f2"))}),
+    # GH-2955 (the lead's rulings of 22 Dec 2026): the Spike team on the Rifle Squad's skinned body plays the captures the
+    # Rifle Squad plays (the Sarim standing idle, the KDF soldier's run; the gunner on f0, the observer on f1) and DIES
+    # FORWARD ONLY, as the Rifle Squad does since GH-2883: `fall` and `wreck` are the Sarim capture's forward `fallAlt`
+    # (the kit's back plate, radio and the gunner's spare rounds then never lie under the ground), and the second pair is
+    # dropped (`drop_alt`). The crew-served clips are the motion pass's (`motion/at-team.ts`), which keys every gear bone
+    # in every clip.
+    "at_team": dict(source="meshy_soldier", figures=("f0", "f1"),
+                    clips={"idle": ("sarim_rifles", ("f0", "f1")),
+                           "fallAlt": ("sarim_rifles", ("f0", "f1"))},
+                    death_from={"fall": "fallAlt"}, drop_alt=True),
 }
 
 #: rig.py bone suffix -> the capture's bone. The hip-fix bones (`hip_L`,
@@ -188,6 +198,7 @@ ARM_GAIN = {
     "yahalom_squad": {"L": 0.55, "R": 0.35},
     "demo_squad": {"L": 0.55, "R": 0.35},     # both men riflemen (GH-826 unit 1); the hold re-keys their arms anyway
     "mortar_team": {"L": 0.55, "R": 0.35},    # three riflemen on the walk (the gunner's arms are the carry's, re-keyed)
+    "at_team": {"L": 0.55, "R": 0.35},        # the observer a rifleman on the walk; the gunner's arms are the carry's, re-keyed
 }
 
 _DOCS = {}

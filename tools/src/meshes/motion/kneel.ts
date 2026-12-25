@@ -120,12 +120,12 @@ export function legOf(rig: Rig, p: string, side: 'L' | 'R'): Leg {
 }
 
 /** Set a foot's WORLD rotation (the armature's frame; rest is identity). */
-function footWorld(rig: Rig, pose: Pose, leg: Leg, q: [number, number, number, number]): void {
+export function footWorld(rig: Rig, pose: Pose, leg: Leg, q: [number, number, number, number]): void {
   const shinW = rig.worldOf(leg.shin, pose).r;
   pose.set(leg.foot, { ...pose.get(leg.foot)!, r: qnorm(qmul(qconj(shinW), q)) });
 }
 
-function legIK(rig: Rig, pose: Pose, leg: Leg, target: V3, pole: V3): void {
+export function legIK(rig: Rig, pose: Pose, leg: Leg, target: V3, pole: V3): void {
   const S = rig.worldOf(leg.thigh, pose).t;
   const K = rig.worldOf(leg.shin, pose).t;
   const A = carry(rig, (n) => rig.worldOf(n, pose), leg.shin, leg.ankleRest);
@@ -143,8 +143,20 @@ function legIK(rig: Rig, pose: Pose, leg: Leg, target: V3, pole: V3): void {
   rotateWorld(rig, pose, leg.shin, qfromTo(sub(A2, K3), sub(add(S, scale(dn, L)), K3)));
 }
 
+/** A lower kneel for one figure (`FigureSpec.kneelSeat`): he sits back on his rear heel. */
+export interface KneelSeat {
+  /** The hip joint's height as a fraction of its standing height (the kneel's own is `KNEEL_HIP_FRAC`). */
+  readonly hipFrac: number;
+  /** The back ankle, metres behind the hip (the kneel's own is `KNEEL_BACK_ANKLE[0]`): nearer under it, so the thigh
+   *  slopes down to a knee that is ahead of the hip and he sits on the heel. */
+  readonly backAnkleX: number;
+  /** The front ankle, metres ahead of the hip (the kneel's own is `KNEEL_FRONT_ANKLE[0]`): nearer, the shin upright. */
+  readonly frontAnkleX: number;
+}
+
 export interface Kneeler {
   readonly prefix: string;
+  readonly seat?: KneelSeat;
   readonly hold?: HoldContext;
   /** The anatomical right leg -- rig.py's `_L` -- is the knee that goes down. */
   readonly back: Leg;
@@ -253,7 +265,8 @@ function raiseKnees(rig: Rig, pose: Pose, k: Kneeler): void {
 }
 
 /** Pose one figure kneeling (root and legs; the hold is applied after). */
-export function kneelBody(rig: Rig, pose: Pose, k: Kneeler, hipFrac = KNEEL_HIP_FRAC): void {
+export function kneelBody(rig: Rig, pose: Pose, k: Kneeler, hipFrac = k.seat?.hipFrac ?? KNEEL_HIP_FRAC): void {
+  const backX = k.seat?.backAnkleX ?? KNEEL_BACK_ANKLE[0];
   const root = rig.node(`${k.prefix}_root`);
   const hipNow = rig.worldOf(k.back.thigh, pose).t;
   const drop = hipNow[1] - k.hipRestY * hipFrac;
@@ -261,8 +274,8 @@ export function kneelBody(rig: Rig, pose: Pose, k: Kneeler, hipFrac = KNEEL_HIP_
   pose.set(root, { ...r, t: [r.t[0], r.t[1] - drop, r.t[2]] });
   const hb = rig.worldOf(k.back.thigh, pose).t;
   const hf = rig.worldOf(k.front.thigh, pose).t;
-  legIK(rig, pose, k.back, [hb[0] + KNEEL_BACK_ANKLE[0], KNEEL_BACK_ANKLE[1], hb[2]], [1, -0.6, 0]);
-  legIK(rig, pose, k.front, [hf[0] + KNEEL_FRONT_ANKLE[0], KNEEL_FRONT_ANKLE[1], hf[2] - 0.03], [1, 0.8, 0]);
+  legIK(rig, pose, k.back, [hb[0] + backX, KNEEL_BACK_ANKLE[1], hb[2]], [1, -0.6, 0]);
+  legIK(rig, pose, k.front, [hf[0] + (k.seat?.frontAnkleX ?? KNEEL_FRONT_ANKLE[0]), KNEEL_FRONT_ANKLE[1], hf[2] - 0.03], [1, 0.8, 0]);
   footWorld(rig, pose, k.front, [0, 0, 0, 1]);
   footWorld(rig, pose, k.back, qaxis([0, 0, 1], deg(KNEEL_TOE_TUCK)));
   // Seat the FRONT sole on the ground (the foot that is flat); the IK targets
@@ -373,7 +386,8 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
             hold: { ...h.hold, fromJoint: rig.node(h.hold.fromJoint.getName()), eyeJoint: rig.node(h.hold.eyeJoint.getName()) },
           }
         : undefined;
-      return kneelerOf(rig, f.prefix, verts, hold);
+      const k = kneelerOf(rig, f.prefix, verts, hold);
+      return f.kneelSeat ? { ...k, seat: f.kneelSeat } : k;
     });
 
   const kneelingRaw = (t: number): Pose => {

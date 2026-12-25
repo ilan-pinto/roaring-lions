@@ -259,9 +259,11 @@ describe('the rest of a limb stays on it; only what the trunk carried is let go 
     const { figures, driver } = buildFigures(e, t, AT, SEED);
     const links = figureLinks(liveFigureRoots(e.root)[0]);
     const bodies = figures[0].bodies;
-    // Two forearms and the head: the ends of their chains, rigid on them. The rifle: carried by the trunk, roped.
+    // Two forearms: the ends of their chains, rigid on them. (His head was a third while his headcloth hung on its bone and made it
+    // 0.35 m long; the cloth has its own since GH-2961, and his head is in his neck's capsule like every other man's.) The rifle:
+    // carried by the trunk, roped.
     const rigid = bodies.map((b, i) => (b.extra?.length ? links[i].bone.name : null)).filter((n) => n !== null);
-    expect(rigid.sort()).toEqual(['sar0_neck', 'sar0_upperarm_L', 'sar0_upperarm_R']);
+    expect(rigid.sort()).toEqual(['sar0_upperarm_L', 'sar0_upperarm_R']);
     for (const name of rigid) expect(links.find((l) => l.bone.name === name)!.endsChain).toBe(true);
     expect(bodies.filter((b) => b.slung)).toHaveLength(1);
     // One driven bone a body, in the bodies' order, across the figures.
@@ -272,6 +274,41 @@ describe('the rest of a limb stays on it; only what the trunk carried is let go 
     const built = buildFigures(instantiateMeshUnit(breach, 'breach_team'), breach, AT, SEED).figures;
     expect(built.map((f) => f.bodies.filter((b) => b.slung).length).sort()).toEqual([0, 1]); // the cover man carries no limb-long thing
   });
+});
+
+describe('what a man wears in front stays on him (GH-2961)', () => {
+  // Its bones are leaves on his spine and pelvis; one as long as `LIMB_LEAF_M` would be a body on a strap. In every kit he can wear:
+  // fewer parts may make the longer leaf (f0's whole vest read over it at the first armour tier and under it at the third).
+  // The Combat Engineers' cable reel IS a thing on straps (GH-1572). Stiff on his back it propped him up: of 48 deaths his spine joint
+  // lay 0.46 m over the ground in 15; loose, 0.23 m, and the reel 0.08 m into the ground at most, from 0.13.
+  it.each([['inf_squad', [12, 12, 12], []], ['yahalom_squad', [12, 12], []], ['demo_squad', [13, 12], ['demo_a_reel']]] as const)('%s in each of its 64 kits: eleven bodies a man, his rifle on its sling and the reel on its straps, no more', async (team, bodies, carried) => {
+    const bytes = readFileSync(`${REPO}art/meshes/${team}.glb`);
+    let read = 0;
+    for (let kit = 0; kit < 64; kit++) {
+      const tiers = { armour: kit >> 4, sensors: (kit >> 2) & 3, firepower: kit & 3 };
+      const t = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', `${team}.glb`, true, tiers);
+      const { figures, driver } = buildFigures(instantiateMeshUnit(t, team), t, AT, SEED);
+      expect.soft(figures.map((f) => f.bodies.length), JSON.stringify(tiers)).toEqual(bodies);
+      expect.soft(driver.bones.map((b) => b.name).filter((n) => /front|reel/.test(n)), JSON.stringify(tiers)).toEqual(carried);
+      read++;
+    }
+    expect(read).toBe(64);
+  }, 60_000);
+});
+
+describe('the scraps of cloth on a Mortar Team man\'s carbine (GH-1572)', () => {
+  // Their bone has the carbine's keys and no body: a bone below the carbine's own makes the dead man hold it stiff, and one still
+  // drawn would leave the scraps in the air at his chest while the carbine lies on the ground.
+  it('the carbine falls as a body of its own, and once it lies there the scraps are not drawn', async () => {
+    const { e, figures } = settle(await template('mortar_team'), 'mortar_team', 50);
+    expect(figures.map((f) => f.bodies.filter((b) => b.slung).length)).toEqual([1, 1, 2]); // the third man's other one is his bag
+    e.root.updateMatrixWorld(true);
+    const read = ['mtr_crew0', 'mtr_crew1', 'mtr_no3'].map((man) => {
+      const [scraps, carbine] = ['shreds', 'weapon'].map((b) => e.root.getObjectByName(`${man}_${b}`)!.matrixWorld);
+      return [Math.abs(scraps.determinant()) < 1e-12, Math.abs(carbine.determinant()) > 1e-6];
+    });
+    expect(read).toEqual([[true, true], [true, true], [true, true]]);
+  }, 60_000);
 });
 
 describe('a rig with no fall clip starts from the men who were on screen (GH-2960)', () => {

@@ -52,7 +52,16 @@ async function rigOf(id: string): Promise<Rig> {
   return new Rig(await io.read(`${MESHES}${id}.glb`));
 }
 
-/** The teams whose every clip keeps the carbine in the firing fist (the Mortar Team's crew clips hold the mortar). */
+/**
+ * When a man lets go of his rifle as he dies, by `clip/figure`, as the rest pass writes it on the scene (GH-2961). That the
+ * bytes do let go then, and not before, is `mesh_death_rest.test.ts`'s to hold; here the fist answers up to that moment.
+ */
+function letsGoAt(rig: Rig): Readonly<Record<string, number>> {
+  const rest = rig.doc.getRoot().listScenes()[0].getExtras().rl_rest as { letGoS?: Record<string, number> } | undefined;
+  return rest?.letGoS ?? {};
+}
+
+/** The teams whose every living clip keeps the carbine in the firing fist (the Mortar Team's crew clips hold the mortar). */
 const CARBINE_TEAMS = ['demo_squad', 'inf_squad', 'yahalom_squad'];
 
 /**
@@ -90,13 +99,27 @@ describe('GH-1573: a hold station per man', () => {
   }, 120_000);
 
   it("the first man keeps the stored row itself, so his hold, and his bytes, do not move", async () => {
+    let sawOwn = 0;
     for (const id of fusedTeams()) {
       const rig = await rigOf(id);
       const rh = rlHands(rig)!;
       const first = Object.keys(rh.weapons)[0];
-      expect(stationsFor(rig, rh, first, weaponFrameOf(rig, first)!, 'L'), `${id} ${first}`).toBe(rh.stations);
+      const wf = weaponFrameOf(rig, first)!;
+      const own = rh.figure_stations?.[first];
+      if (!own) expect(stationsFor(rig, rh, first, wf, 'L'), `${id} ${first}`).toBe(rh.stations);
+      else {
+        // a file imported since the fix carries the first man's own row too (at_team, GH-2955: the first such file), and
+        // `stationsFor` reads it first: it is the stored row in VALUE, so his hold does not move either
+        sawOwn++;
+        expect(stationsFor(rig, rh, first, wf, 'L'), `${id} ${first}: his own row is the stored row`).toEqual(rh.stations);
+        // falsified here: his own row moved 10 mm is no longer the stored row
+        const moved = { ...rh, figure_stations: { ...rh.figure_stations, [first]: { ...own, grip: { ...own.grip, t: [own.grip.t[0] + 0.01, own.grip.t[1], own.grip.t[2]] as [number, number, number] } } } };
+        expect(stationsFor(rig, moved, first, wf, 'L').grip.t[0]).not.toBe(rh.stations.grip.t[0]);
+        expect(stationsFor(rig, moved, first, wf, 'L')).not.toEqual(rh.stations);
+      }
       for (const p of Object.keys(rh.weapons).slice(1)) expect(stationsFor(rig, rh, p, weaponFrameOf(rig, p)!, 'L'), `${id} ${p}`).not.toBe(rh.stations);
     }
+    expect(sawOwn, 'files whose first man carries his own row (at_team)').toBeGreaterThanOrEqual(1);
   }, 120_000);
 
   it("a man's own row is read by bone side, and agrees with his derivation, on either shoot side", async () => {
@@ -130,6 +153,7 @@ describe('GH-1573: a hold station per man', () => {
     for (const id of CARBINE_TEAMS) {
       const rig = await rigOf(id);
       const anims = rig.doc.getRoot().listAnimations();
+      const letGoS = letsGoAt(rig);
       expect(anims.length, id).toBeGreaterThan(8);
       for (const p of Object.keys(rlHands(rig)!.weapons)) {
         const W = rig.node(`${p}_weapon`), H = rig.node(`${p}_hand_L`);
@@ -137,7 +161,12 @@ describe('GH-1573: a hold station per man', () => {
         let worst = 0, keys = 0;
         for (const anim of anims) {
           const tr = tracksOf(anim);
+          const name = anim.getName();
+          // A corpse is the last frame of its fall: once he has let go in `fall`, the rifle in `wreck` lies on the ground.
+          const letGo = letGoS[`${name.replace(/^wreck/, 'fall')}/${p}`];
+          if (letGo !== undefined && name.startsWith('wreck')) continue;
           for (const t of keyTimes(tr, `${p}_hand_L`)) {
+            if (letGo !== undefined && t > letGo) continue;
             const w = rig.worlds(rig.sample(tr, t));
             worst = Math.max(worst, mm(compose(invert(compose(w(W), sculpted)), w(H))));
             keys++;

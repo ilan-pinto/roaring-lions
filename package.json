@@ -116,6 +116,7 @@
     "closeups:garage": "pnpm --filter @lions/tools closeups:garage",
     "gait:meshes": "pnpm --filter @lions/tools gait:meshes",
     "elbow:meshes": "pnpm --filter @lions/tools elbow:meshes",
+    "rest:meshes": "pnpm --filter @lions/tools rest:meshes",
     "hands:meshes": "pnpm --filter @lions/tools hands:meshes",
     "motion:meshes": "pnpm --filter @lions/tools motion:meshes",
     "meshy": "pnpm --filter @lions/tools meshy --",

@@ -187,6 +187,9 @@ SHARED_PALETTE = {
     "metal": "gunmetal.2",
     "wood": "dust.4",
     "charge": "gunmetal.1",
+    # GH-2955 (24 Dec 2026): a painted launch tube with its sight and stand; the runtime ramp starts at the same step
+    # (`mesh-role.ts`, `launcher`).
+    "launcher": "olive.1",
 }
 #: A casualty. Dark enough to read as down at 25 px without leaving the palette.
 CASUALTY_KEY = "shadow.1"
