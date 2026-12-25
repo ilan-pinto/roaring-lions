@@ -1367,8 +1367,8 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 
 ## The medics' drag (GH-3158, 24 Dec 2026)
 
-- **The casualty is not on the stretcher's bone.** `tools/units/medic_casualty.py` gives him `med_a_casualty` (trunk) and three
-  children (legs, two forearms), all at scale 0 except in `carry` and `drag`. Blender writes the children of a scale-0 bone at
+- **The casualty is not on the stretcher's bone.** `tools/units/medic_casualty.py` gives him `med_a_casualty` (hips) and its
+  children, all at scale 0 except in the clips that handle him. Blender writes the children of a scale-0 bone at
   scale 0 themselves, so `motion/rescue.ts` puts them back to rest in every clip; skip that and `carry` loses his legs. The
   importer calls the same step, but its Meshy source is in no checkout, so that path has never been run end to end.
 - **`drag` is authored at the unit's dragging speed**, like `carry` at the carrying speed: neither is a locomotion clip, so the
@@ -1392,11 +1392,29 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   would sink, only while his poses change. The points are taken at load (`recordUndersides`): a team's vertices are let go after
   the first upload (GH-2177), and the first version read them later, passed every test and threw in the game. Every other squad blends as before: from standing to walking that is up to 3 cm.
 - **A team that drags comes round a corner at 2.6 rad/s**, not at a man's 400 degrees a second: that swung the outer medic at 6 m/s.
-- **He turns from his front to his back in one frame, when they rise.** `stepTakeHold`'s change from `reach` to `pull` is where a
-  roll goes, once the figure for it is approved.
 - **The dragged casualty is not under `med_a`'s figure group** (`FigureRig.apart`): the group carries the medic from his knees
   to his place in the clip, and took the man with him, 1.3 m sideways.
 - **Two medics treat him from both sides (`units/tend.ts`).** The sim leaves him on the team's own position, so in their marching
   places they knelt on him. Each steps to his own side and turns to him, only when he lies within half a tile of the team (always
-  so after a drag); a team treating from further off keeps its places. The 0.5 m / 0.75 m are measured over whole triangles, not
-  vertices: at 0.4 m a vertex-only check read clean while a toe was in the Sarim man. A carried man wears no team ring of his own.
+  so after a drag); a team treating from further off keeps its places. The places (`TEND_PLACES`) are measured over whole triangles, not
+  vertices: at 0.4 m a vertex-only check read clean while a toe was in the Sarim man. They differ by side (0.30 m along and 0.82 m
+  out on his right, 0.64 m and 0.76 m on his left): level with each other the two helmets touched as they leaned over him. A carried man wears no team ring of his own.
+
+## One wounded man for the whole rescue (GH-3152, 25 Dec 2026)
+
+- **The man the medics handle is the wounded Rifle Squad man, 2,055 triangles and 15 bones, in the medics' file.** He has no picture:
+  each of his meshes says whose uniform it wears (`rl_wears: wounded_kdf`), and `units/light-casualty.ts` gives him that unit's own
+  material once both files are in, in either order. The picture is on the card once. Only `wounded_kdf` is drawn this way; a civilian
+  or a Sarim man is his own full figure on the ground and this man in the medics' hands.
+- **Who draws him when.** His full figure while he lies on his front, crawls or dies; a light body (`lightBodies`) from the moment
+  they turn him over; the medics' rig while they pull or carry him. Each takes over from the pose on screen (`easeCasualtyFrom`):
+  `ThreeRenderer.take-hold.test.ts` follows his hips and neck through every change, within 5 cm.
+- **His chest rig has a bone of its own.** He keeps his full front on his back; on his front that lifted him 8 cm above the full man,
+  whose rig is pressed flat for good. The rig goes 8 cm into his chest at the start of `roll` and is out at 0.4 of it.
+- **`roll` is 0.9 s where he is treated without a pull, and 0.28 s in the 0.4 s the sim stands before one.** Both men hold his far
+  side; `rescue.ts` refuses a hand more than 6 cm off its hold while it holds. The medics scrub it by how far HE is, so they cannot part.
+  Treated from further than half a tile he stays on his front: nobody has a hand on him.
+- **Keep every scale track of his in every clip.** `mesh-clip.ts` blends two clips only when both name the same scales; when his
+  other bones' fell out of `treat` and `roll` the medics cut from a walk to their knees in one frame.
+- **An ease that interrupts another starts from the drawn pose** (`PoseEase.drawn`): `putBackClean` has already taken it off the bones.
+- **Edges.** A man who dies or crawls off his back is his full prone figure at once. Lifting onto and off the stretcher is a cut.

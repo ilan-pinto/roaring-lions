@@ -253,8 +253,8 @@ export const RIGGED_UNIT_MESHES: Readonly<Record<string, RiggedMeshEntry>> = {
   wounded_sarim: { files: ['wounded_sarim.glb'], faction: 'enemy' },
 
   // GH-707 P2 (22 Oct 2026): the Nemala Medic Team, two Meshy-cut bodies with their
-  // bake, a kit trauma pack, an upright folded stretcher, a litter and the casualty
-  // on it (scale 0 outside `carry`), built by `tools/units/import_meshy_medic_team.py`;
+  // bake, a kit trauma pack, an upright folded stretcher, a litter (scale 0
+  // outside `carry`) and the man they pull, treat and carry (`tools/units/medic_casualty.py`), built by `tools/units/import_meshy_medic_team.py`;
   // clips idle, move, moveFire, fire, kneel*, pinned, down, wreck, treat and carry
   // (`packages/render/src/three/units/rescue-pose.ts`'s RESCUE_CLIPS).
   inf_medic_squad: { files: ['inf_medic_squad.glb'], faction: 'kdf' },

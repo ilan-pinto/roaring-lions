@@ -58,7 +58,7 @@ export const RESCUE_VERSION = 3;
 export interface RescueSpec {
   /** The parentless bone the litter rides (scale 0 outside `carry`). */
   readonly litter: string;
-  /** The parentless bone the casualty rides (scale 0 outside `carry` and `drag`), at the litter's own rest place. */
+  /** The parentless bone the casualty rides (scale 0 outside `carry`, `drag`, `roll` and `treat`), at the litter's own rest place. */
   readonly casualty: string;
   /** Where each bearer stands in `carry`, team frame (x forward, z the figures' right), metres. */
   readonly bearers: readonly { readonly prefix: string; readonly x: number; readonly z: number }[];
