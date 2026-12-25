@@ -13276,6 +13276,7 @@ export class ThreeRenderer implements Renderer {
    */
   private warmSoldierTypes(): void {
     if (!programWarmOn() || this.nodeDrawn()) return;
+    this.warmWoundedPrograms();
     const { held } = this.startInventory(this.vehicleWarmCandidates().own, []);
     const warmed: string[] = [];
     this.soldierWarmReport = { heldMiB: held / 1048576, warmed };
@@ -13299,6 +13300,27 @@ export class ThreeRenderer implements Renderer {
   }
 
   /** After the render that drew them: the soldier figures go. What they put on the graphics card stays. */
+  /**
+   * GH-3181: what a mission's first WOUNDED man would build inside his own frame. A hit soldier becomes a unit of a wounded type, so
+   * his figure is cloned in the frame he is first drawn, and he is stained in that frame (`bleedWounded`). GH-3103 builds the
+   * stained body's program at a type's first clone, which for him is too late: 15 ms of a 36 ms frame on Ein Qasab III waited for it
+   * to link, with the wound ring's program, first used in the same frame. So the first frame runs that warm for every loaded soldier
+   * type (the once-per-list guard is `warmBloodForType`'s own, so the first clone then warms nothing), and builds the wound ring's
+   * program in a mission that has a wounded type. Programs only, so it is not under the memory rule; a build-menu type whose
+   * pictures are not decoded is left for its first clone, since a program's key reads them. With Blood off, or for a type that
+   * never bleeds, it warms no blood: that is `warmBloodForType`'s own rule (`bloodFor`).
+   */
+  private warmWoundedPrograms(): void {
+    for (const [key, variants] of this.meshUnitTemplates) {
+      const { typeId, side } = splitTemplateKey(key);
+      if (!this.coldUnitTypes.has(typeId)) this.warmBloodForType(typeId, side, variants);
+    }
+    if (this.glRenderer !== null && this.sim.unitTypes.some((t) => t.isWounded)) {
+      this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+      this.programWarmer.warm('ring:wound', this.woundRing.mesh, this.viewCamera, this.scene);
+    }
+  }
+
   private endSoldierWarm(): void {
     for (const figure of this.soldierWarmFigures) {
       this.scene.remove(figure.root);
