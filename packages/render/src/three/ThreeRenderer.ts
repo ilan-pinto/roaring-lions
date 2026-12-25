@@ -11339,7 +11339,10 @@ export class ThreeRenderer implements Renderer {
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       const rolls = c.roll !== null && k.clip === RESCUE_CLIPS.medicRoll;
-      applyMeshClip(f.player, k.clip, k.scrub === null && !rolls ? undefined : { once: true });
+      // Down to a man they turn over: it starts bent deep over him, too far for the usual blend to go in its time.
+      const bends = rolls && before !== null && before !== k.clip && before !== RESCUE_CLIPS.medicTreat;
+      if (bends) f.ease = easeFrom(f, f.follower, f.follower);
+      applyMeshClip(f.player, k.clip, k.scrub === null && !rolls ? undefined : { once: true, cut: bends });
       const action = f.player.actions.get(f.player.currentClip ?? k.clip);
       if (action && before !== f.player.currentClip && k.scrub === null) {
         action.time = clipPhase(i, f.index) * action.getClip().duration;

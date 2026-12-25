@@ -146,7 +146,7 @@ export interface FigureRig {
 /** A figure on his way from one pose to the clip that plays now. */
 export interface PoseEase {
   t: number;
-  readonly bones: { readonly bone: THREE.Object3D; readonly fromQ: THREE.Quaternion; readonly fromP: THREE.Vector3; readonly q: THREE.Quaternion; readonly p: THREE.Vector3; put: boolean }[];
+  readonly bones: { readonly bone: THREE.Object3D; readonly fromQ: THREE.Quaternion; readonly fromP: THREE.Vector3; readonly q: THREE.Quaternion; readonly p: THREE.Vector3; put: boolean; /** Last frame, as drawn. */ drawn: { readonly q: THREE.Quaternion; readonly p: THREE.Vector3 } | null }[];
 }
 /** From his knee into the drag, and from the drag to his knee beside the man, seconds. */
 export const EASE_S = 0.35;
@@ -313,24 +313,30 @@ export function putBackClean(rig: SquadRig): void {
 export function easeFrom(f: FigureRig, at: { readonly x: number; readonly z: number }, to: { readonly x: number; readonly z: number }): PoseEase | null {
   if (!f.group) return null;
   const bones: PoseEase['bones'] = [];
+  // Still on his way from another pose: what was drawn is between the two, and is no longer on his bones (`putBackClean`).
+  const drawn = new Map((f.ease?.bones ?? []).map((b) => [b.bone, b.drawn]));
   f.group.traverse((o) => {
     if (!(o as THREE.Bone).isBone) return;
-    const fromP = o.position.clone();
+    const was = drawn.get(o) ?? null;
+    const fromP = (was?.p ?? o.position).clone();
     if (o.parent === f.group) fromP.add(new THREE.Vector3(to.x - at.x, 0, to.z - at.z));
-    bones.push(easeBone(o, o.quaternion.clone(), fromP));
+    bones.push(easeBone(o, (was?.q ?? o.quaternion).clone(), fromP));
   });
   return { t: 0, bones };
 }
 
 /** `bone`, on its way from (`fromQ`, `fromP`), in its parent's frame. */
 export function easeBone(bone: THREE.Object3D, fromQ: THREE.Quaternion, fromP: THREE.Vector3): PoseEase['bones'][number] {
-  return { bone, fromQ, fromP, q: new THREE.Quaternion(), p: new THREE.Vector3(), put: false };
+  return { bone, fromQ, fromP, q: new THREE.Quaternion(), p: new THREE.Vector3(), put: false, drawn: null };
 }
 
 /** Last frame's share of the old pose off again, before the mixer runs. */
 export function takePoseEaseOff(e: PoseEase | null): void {
   for (const b of e?.bones ?? []) {
     if (!b.put) continue;
+    b.drawn ??= { q: new THREE.Quaternion(), p: new THREE.Vector3() };
+    b.drawn.q.copy(b.bone.quaternion);
+    b.drawn.p.copy(b.bone.position);
     b.bone.quaternion.copy(b.q);
     b.bone.position.copy(b.p);
     b.put = false;

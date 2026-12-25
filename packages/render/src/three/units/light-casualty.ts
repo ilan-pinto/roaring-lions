@@ -110,10 +110,11 @@ export function asCasualty(
     const clip = clips.get(name);
     if (!clip) continue;
     own.set(name, new THREE.AnimationClip(name, clip.duration, clip.tracks.filter(isHis).map((t) => t.clone())));
-    const hidden = clip.tracks.filter((t) => t.name === `${CASUALTY_HIPS}.scale`).map((t) => {
-      const zero = t.clone();
-      zero.values.fill(0);
-      return zero;
+    // Every scale track stays, his hips' at 0: a switch between two clips blends only if both name the same scales (`mesh-clip.ts`).
+    const hidden = clip.tracks.filter((t) => isHis(t) && t.name.endsWith('.scale')).map((t) => {
+      const kept = t.clone();
+      if (t.name === `${CASUALTY_HIPS}.scale`) kept.values.fill(0);
+      return kept;
     });
     clips.set(name, new THREE.AnimationClip(clip.name, clip.duration, [...clip.tracks.filter((t) => !isHis(t)), ...hidden]));
   }
@@ -171,7 +172,7 @@ export interface LightBody {
 /** He is over in this long when two men turn him where they treat him, and in what the sim leaves them when they mean to pull him:
  *  they are on their knees and have hold of him after the first, and he is on his back before the team sets off. */
 export const ROLL_S = 0.9;
-export const ROLL_TO_PULL = { from: 0.05, to: 0.4 } as const;
+export const ROLL_TO_PULL = { from: 0.12, to: 0.4 } as const;
 /** A man on his back who crawls this long has turned over again by himself. */
 export const CRAWLED_S = 0.25;
 
