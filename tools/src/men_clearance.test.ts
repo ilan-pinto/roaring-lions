@@ -39,15 +39,20 @@ const NOT_A_TEAM = new Set(['ugv_recon_dog']);
 const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [number, number]>>> = {
   // Men through each other, a carbine through a man, and men and carbines in the tube. The gunner's hands on his collar
   // and crank are counted here too: this team names no gunner in `CREW_FIRE`, so nothing is taken as a grip.
+  // Read again where GH-3112 and GH-3105 meet this check (25 Dec 2026). No man moved. GH-3112 put the carbines' magazines on the carbines' own
+  // bones, so more of each carbine is counted in the tube and in the next man (crew1's carbine in the tube 96 to 134 points, in crew0 33 to 42;
+  // no3's in crew1 29 to 54 of the 184), and six points of crew0's left forearm now read in crew1. GH-3105's lining adds three points (crew1's
+  // spine and pelvis in no3) and is a surface inside each man, so three depths read against it and not against his outside: 42 to 18, 46 to 33,
+  // 21 to 23 mm. The eight rows as they were: [26, 21] [230, 40] [33, 42] [169, 68] [96, 39] [162, 47] [47, 19] [9, 15].
   mortar_team: {
-    'mtr_crew0 in mtr_crew1': [26, 21],
-    'mtr_crew0 in prop': [230, 40], // 228 before GH-1572 re-exported the file
-    'mtr_crew1 in mtr_crew0': [33, 42],
-    'mtr_crew1 in mtr_no3': [169, 68],
-    'mtr_crew1 in prop': [96, 39],
-    'mtr_no3 in mtr_crew1': [162, 47],
-    'prop in mtr_crew0': [47, 19],
-    'prop in mtr_crew1': [9, 15],
+    'mtr_crew0 in mtr_crew1': [32, 23],
+    'mtr_crew0 in prop': [233, 40], // 228 before GH-1572 re-exported the file
+    'mtr_crew1 in mtr_crew0': [42, 18],
+    'mtr_crew1 in mtr_no3': [172, 68],
+    'mtr_crew1 in prop': [134, 39],
+    'mtr_no3 in mtr_crew1': [184, 33],
+    'prop in mtr_crew0': [49, 19],
+    'prop in mtr_crew1': [12, 11],
   },
   // Something of the prop, lying on the ground, through the loader.
   recoilless_team: { 'prop in rcl_load': [26, 44], 'rcl_load in prop': [7, 4] },
