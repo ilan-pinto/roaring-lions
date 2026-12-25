@@ -55,8 +55,10 @@
  * infantry weapon stay the `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
  * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
  * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
- * GH-3158: the medics' `weapon` and `metal` are the `barrel` tier too (`surfaceMaterialFor(..., { stretchers: true })`, asked for by the
- * file's own `rl_rescue`): the folded stretcher poles on a medic's back drew the same white rod, and its bloom hid his back.
+ * **The dull tier (GH-3152).** The medics' `weapon` and `metal` (`surfaceMaterialFor(..., { stretchers: true })`, asked for by the file's own
+ * `rl_rescue`) add no lobe at all: gain 0. The folded poles, and the flat side of a carbine slung on a kneeling man's back, line up with
+ * the sun as a whole, for as long as he kneels; GH-3158's `barrel` tier still drew that side as a white rod with a haze. It is a tier
+ * and not a missing hook so that the medics share every other team's program. Their metal is rougher too (`STRETCHER_METAL_DULL`).
  *
  * Presentation only. Nothing here is read by the sim.
  */
@@ -78,8 +80,8 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
   return SUN_GLINT_CLASSES.has(cls);
 }
 
-/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158, and a stretcher team's, GH-3158). */
-export type SunGlintTier = 'point' | 'barrel';
+/** The glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158), and `dull`, no lobe (a stretcher team's, GH-3152). */
+export type SunGlintTier = 'point' | 'barrel' | 'dull';
 /** The `userData` key naming a glint material's tier; absent means `point`. */
 export const SUN_GLINT_TIER_KEY = 'rlSunGlintTier';
 
@@ -164,10 +166,12 @@ let passOn = true;
 const TIER_NUMBERS: Readonly<Record<SunGlintTier, { gain: () => number; cos: number }>> = {
   point: { gain: () => HDR_GAINS.sunGlint, cos: SUN_GLINT_COS },
   barrel: { gain: () => HDR_GAINS.sunGlintBarrel, cos: SUN_GLINT_BARREL_COS },
+  dull: { gain: () => 0, cos: SUN_GLINT_BARREL_COS },
 };
 const shared: Readonly<Record<SunGlintTier, SunGlintUniforms>> = {
   point: { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } },
   barrel: { gain: { value: HDR_GAINS.sunGlintBarrel }, cos: { value: SUN_GLINT_BARREL_COS } },
+  dull: { gain: { value: 0 }, cos: { value: SUN_GLINT_BARREL_COS } },
 };
 
 /** The one set of uniform objects every glint program of `tier` is handed. */
@@ -180,9 +184,9 @@ export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
   return passOn ? TIER_NUMBERS[tier].gain() : 0;
 }
 
-/** The per-frame write, both tiers. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
+/** The per-frame write, every tier. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
 export function stepSunGlint(): void {
-  for (const tier of ['point', 'barrel'] as const) {
+  for (const tier of ['point', 'barrel', 'dull'] as const) {
     shared[tier].gain.value = sunGlintGainNow(tier);
     shared[tier].cos.value = TIER_NUMBERS[tier].cos;
   }
@@ -190,7 +194,8 @@ export function stepSunGlint(): void {
 
 /** The tier a glint material was made as (read from `userData`, which a clone copies). */
 export function sunGlintTierOf(mat: THREE.Material): SunGlintTier {
-  return (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY] === 'barrel' ? 'barrel' : 'point';
+  const tier = (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY];
+  return tier === 'barrel' || tier === 'dull' ? tier : 'point';
 }
 
 /** The `glint` debug layer: the lobe on (true) or off (false). Idempotent both ways. */
@@ -233,7 +238,7 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
  */
 export function applySunGlint(mat: THREE.MeshStandardMaterial, tier: SunGlintTier = 'point'): void {
   if (hooked.has(mat)) return;
-  if (tier === 'barrel') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: 'barrel' };
+  if (tier !== 'point') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: tier };
   install(mat, !mat.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
 }
 

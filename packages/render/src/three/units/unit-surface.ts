@@ -311,14 +311,20 @@ const clones = new WeakMap<THREE.Material, Map<string, THREE.MeshStandardMateria
  *  tables share most classes' numbers, so the flavour must be in the key); an
  *  unrimmed one keeps today's key. A glint-class clone from a no-glint table
  *  appends `/noglint` (GH-1361) before the rim segment, and a barrel-tier one
- *  (a vehicle's gunmetal, GH-2158) appends `/barrel`. */
-function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true, barrel = false): string {
+ *  (a vehicle's gunmetal, GH-2158) appends `/barrel`, a stretcher team's
+ *  (GH-3152) `/dull`. */
+function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true, tier: SunGlintTier = 'point'): string {
   const plain = glint ? `${cls}/${p.roughness}/${p.metalness}` : `${cls}/${p.roughness}/${p.metalness}/noglint`;
-  const base = barrel ? `${plain}/barrel` : plain;
+  const base = tier === 'point' ? plain : `${plain}/${tier}`;
   const keyed = rim === 'rain' ? `${base}/rim` : rim === 'dusk' ? `${base}/rim-dusk` : base;
   // An environment clone carries a class tag a plain one does not, so the two never share a memo slot.
   return env ? `${keyed}/env` : keyed;
 }
+
+/** GH-3152: how much rougher a stretcher team's metal is than its table's `gunmetal`. The side of a slung carbine is one flat face, and
+ *  at 0.42 all of it mirrored the sun at once: a white rod on the back of a medic kneeling over a casualty. Measured at zoom 2.5 on
+ *  Metal, with the lobe off: 107 pixels over 170 at +0, 3 at +0.2, and no fewer at +0.35. */
+export const STRETCHER_METAL_DULL = 0.2;
 
 /**
  * The material a role node draws with: `base` itself for an unclassified
@@ -332,9 +338,9 @@ function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, 
  * `'dusk'` is the dusk figure read's flavour (GH-1403). `opts.vehicle` (GH-2158)
  * is set by the vehicle loader alone: its `gunmetal` clones take the glint's
  * `barrel` tier (a vehicle and a figure both name the role `metal`, so only the
- * caller can tell them apart), and so does `opts.stretchers` (GH-3158), set for a team
- * that carries stretchers: its poles are vehicle-long tubes on a man's back. Absent,
- * every clone is exactly today's.
+ * caller can tell them apart). `opts.stretchers` (GH-3152) is set for a team that
+ * carries stretchers: its metal takes no glint and is `STRETCHER_METAL_DULL` rougher.
+ * Absent, every clone is exactly today's.
  */
 export function surfaceMaterialFor(
   base: THREE.Material,
@@ -353,10 +359,10 @@ export function surfaceMaterialFor(
     perClass = new Map();
     clones.set(base, perClass);
   }
-  const p = table[cls];
+  const p = opts.stretchers === true && cls === 'gunmetal' ? { ...table[cls], roughness: table[cls].roughness + STRETCHER_METAL_DULL } : table[cls];
   const glints = surfaceGlints(cls) && !noGlintTables.has(table);
-  const tier: SunGlintTier = (opts.vehicle === true || opts.stretchers === true) && cls === 'gunmetal' ? 'barrel' : 'point';
-  const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls), glints && tier === 'barrel');
+  const tier: SunGlintTier = cls !== 'gunmetal' ? 'point' : opts.stretchers === true ? 'dull' : opts.vehicle === true ? 'barrel' : 'point';
+  const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls), glints ? tier : 'point');
   const hit = perClass.get(key);
   if (hit) {
     // A second template built from the same loaded original (whose first
@@ -388,8 +394,8 @@ export function surfaceMaterialFor(
   };
   if (rim) applyRainRim(mat, rim);
   // GH-1361: the glass and gunmetal classes take the sun-glint lobe (`sun-glint.ts`); every other class is untouched.
-  // GH-2158: a vehicle's gunmetal is the `barrel` tier (6 degrees, gain 0.45), and so is a stretcher team's (GH-3158); glass and every
-  // other figure stay `point`.
+  // GH-2158: a vehicle's gunmetal is the `barrel` tier (6 degrees, gain 0.45), and a stretcher team's is `dull` (GH-3152); glass and
+  // every other figure stay `point`.
   if (glints) applySunGlint(mat, tier);
   entryOf.set(mat, entry);
   track(entry);

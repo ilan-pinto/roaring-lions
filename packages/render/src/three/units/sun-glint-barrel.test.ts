@@ -76,8 +76,8 @@ describe('the numbers (GH-2158: B with D)', () => {
 });
 
 /**
- * GH-3158: a medic carries folded stretcher poles and a slung carbine on his back, long tubes as a tank's barrel is, and at the point
- * tier they drew a white rod whose bloom hid him. Read on the shipped files, merged as the game draws them and role by role.
+ * GH-3152: a medic carries folded stretcher poles and a slung carbine on his back, and kneels over a casualty with one flat side of it
+ * to the sun: at the point tier, and at the barrel tier too, that drew a white rod. His metal takes no lobe and is rougher. Read on the shipped files, merged as the game draws them and role by role.
  */
 describe('the stretcher team, on the shipped files', () => {
   const DIR = fileURLToPath(new URL('../../../../../art/meshes/', import.meta.url));
@@ -92,11 +92,19 @@ describe('the stretcher team, on the shipped files', () => {
     return out;
   };
 
-  it('every glinting part of the medics is the barrel tier, merged or not', async () => {
-    expect(await tiers('inf_medic_squad', false)).toEqual(['barrel', 'barrel']);
+  it('every metal part of the medics is the dull tier, merged or not, and the dull tier adds no light', async () => {
+    expect(await tiers('inf_medic_squad', false)).toEqual(['dull', 'dull']);
     const merged = await tiers('inf_medic_squad', true);
     expect(merged.length).toBeGreaterThan(0);
-    expect(new Set(merged)).toEqual(new Set(['barrel']));
+    expect(new Set(merged)).toEqual(new Set(['dull']));
+    stepSunGlint();
+    expect([sunGlintGainNow('dull'), sunGlintUniforms('dull').gain.value]).toEqual([0, 0]);
+  });
+
+  it('and it is 0.62 rough where every other figure\'s metal is 0.42', () => {
+    const base = new THREE.MeshStandardMaterial();
+    const rough = (opts?: { stretchers: boolean }): number => (surfaceMaterialFor(base, 'weapon', undefined, undefined, false, opts) as THREE.MeshStandardMaterial).roughness;
+    expect([rough(), rough({ stretchers: true })].map((r) => Number(r.toFixed(3)))).toEqual([0.42, 0.62]);
   });
 
   it('no other team is: a rifle in the hands keeps its point (D2, D5)', async () => {
