@@ -53,6 +53,7 @@
     "splash-wound:probe": "pnpm --filter @lions/tools splash-wound:probe",
     "civilian-burst:probe": "pnpm --filter @lions/tools civilian-burst:probe",
     "snapshot:witness": "pnpm --filter @lions/tools snapshot:witness",
+    "epoch:close": "pnpm --filter @lions/tools epoch:close",
     "versus:breach": "pnpm --filter @lions/tools versus:breach",
     "perf:units": "pnpm --filter @lions/tools perf:units",
     "perf:load": "pnpm --filter @lions/tools perf:load",
