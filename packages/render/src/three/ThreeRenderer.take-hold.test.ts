@@ -580,6 +580,13 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
       expect(Math.abs(t[k].hips.y - t[k - 1].hips.y)).toBeLessThan(0.04);
       expect(Math.abs(t[k].shoulders.y - t[k - 1].shoulders.y)).toBeLessThan(0.06);
     }
+    // The medics too go from one pose to the next: into the roll, and out of it into the treatment.
+    for (let k = 1; k < t.length; k++) t[k].medics.forEach((m, j) => {
+      const was = t[k - 1].medics[j].head;
+      expect(Math.hypot(m.head[0] - was[0], m.head[1] - was[1], m.head[2] - was[2])).toBeLessThan(0.12);
+    });
+    const scales = templates.get('inf_medic_squad')![0].clipScale;
+    for (const c of ['treat', 'roll'] as const) expect(scales.get(c)).toBe(scales.get('move')); // else the switch is a cut
     expect(f.at(-1)!.state).toBe(MED_CARRYING);
     expect(f.at(-1)!.by).toEqual(['hands']);
     for (const x of f) expect(x.by).toHaveLength(1);

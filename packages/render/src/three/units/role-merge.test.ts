@@ -8,15 +8,16 @@ import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
 import { patchRoleMergeFragment, patchRoleMergeVertex, ROLE_LOOK_ATTRIBUTE, ROLE_GLINT_ATTRIBUTE, isRoleMergeMaterial, carryRoleMerge } from './role-merge';
 import { surfaceTableFor } from './unit-surface';
 import { SURRENDER_ARMS_NAME } from './surrender-arms';
+import { casualtyMeshes } from './light-casualty';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 const DIR = `${REPO}art/meshes/`;
 const TEAMS = readdirSync(DIR).filter((n) => n.endsWith('.glb')).map((n) => n.replace(/\.glb$/, ''));
 
-/** The team's body: its skinned meshes but the surrender's arms, which `surrender-arms.test.ts` reads. */
+/** The team's body: its skinned meshes but the surrender's arms, which `surrender-arms.test.ts` reads, and the medics' casualty. */
 const skinned = (root: THREE.Object3D): THREE.SkinnedMesh[] => {
   const out: THREE.SkinnedMesh[] = [];
-  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && o.name !== SURRENDER_ARMS_NAME) out.push(o as THREE.SkinnedMesh); });
+  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && o.name !== SURRENDER_ARMS_NAME && o.userData.rl_wears === undefined) out.push(o as THREE.SkinnedMesh); });
   return out;
 };
 
@@ -26,11 +27,15 @@ describe('the shipped teams merge to one skinned mesh', () => {
     it(`${team}: one mesh, one skeleton per entity, every role's numbers per vertex`, async () => {
       const gltf = await parseGlbHeadless(readFileSync(`${DIR}${team}.glb`));
       const before = skinned(gltf.scene).filter((m) => !m.name.startsWith('kit_'));
+      const his = casualtyMeshes(gltf.scene).reduce((n, m) => n + m.geometry.getAttribute('position').count, 0);
       const verts = before.reduce((n, m) => n + m.geometry.getAttribute('position').count, 0);
       const t = buildMeshUnitTemplate(gltf, team.startsWith('sarim') ? 'enemy' : 'kdf', team, TEXTURED_INFANTRY_TYPES.has(team));
       const after = skinned(t.root);
       expect(after).toHaveLength(1);
-      expect(t.geometries).toHaveLength(t.root.getObjectByName(SURRENDER_ARMS_NAME) ? 2 : 1);
+      expect(t.geometries).toHaveLength(1 + (t.root.getObjectByName(SURRENDER_ARMS_NAME) ? 1 : 0) + (his > 0 ? 1 : 0));
+      // GH-3152: the man the medics handle is one mesh of his own, whole.
+      expect(casualtyMeshes(t.root).map((m) => m.geometry.getAttribute('position').count)).toEqual(his > 0 ? [his] : []);
+      expect(his > 0).toBe(team === 'inf_medic_squad');
       const g = after[0].geometry;
       expect(g.getAttribute('position').count).toBe(verts);
       expect(g.getAttribute(ROLE_LOOK_ATTRIBUTE).count).toBe(verts);

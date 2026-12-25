@@ -46,7 +46,7 @@ function bakeFigureRoles(gltf: { scene: THREE.Object3D }, tex: THREE.Texture): v
 const skinned = (root: THREE.Object3D): THREE.SkinnedMesh[] => {
   const out: THREE.SkinnedMesh[] = [];
   root.traverse((o) => {
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh && !isSilhouette(o) && o.name !== SURRENDER_ARMS_NAME) out.push(o as THREE.SkinnedMesh);
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh && !isSilhouette(o) && o.name !== SURRENDER_ARMS_NAME && o.userData.rl_wears === undefined) out.push(o as THREE.SkinnedMesh);
   });
   return out;
 };
@@ -412,8 +412,8 @@ describe('the outline of a merged team is the outline its role meshes made (no c
       const before = await build(team, false, table, textured);
       const after = await build(team, true, table, textured);
       const mat = new THREE.MeshBasicMaterial();
-      const a = attachMeshSilhouette(before.root, mat).filter((m) => m.parent?.name !== SURRENDER_ARMS_NAME);
-      const b = attachMeshSilhouette(after.root, mat).filter((m) => m.parent?.name !== SURRENDER_ARMS_NAME);
+      const a = attachMeshSilhouette(before.root, mat).filter((m) => m.parent?.name !== SURRENDER_ARMS_NAME && m.parent?.userData.rl_wears === undefined);
+      const b = attachMeshSilhouette(after.root, mat).filter((m) => m.parent?.name !== SURRENDER_ARMS_NAME && m.parent?.userData.rl_wears === undefined);
       expect(b, 'one outline for the one mesh').toHaveLength(1);
       expect(a, 'the role meshes shared one outline').toHaveLength(1);
       const ca = corners(a[0].geometry);

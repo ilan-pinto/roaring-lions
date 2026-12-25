@@ -11336,6 +11336,7 @@ export class ThreeRenderer implements Renderer {
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
       else if (base === 'move' || base === 'moveFire') base = stepping ? base : c.anim.firing ? 'fire' : 'idle';
       else if ((f.tendYaw !== null || f.taking) && stepping) base = 'move'; // on his feet until he is at the man's side
+      else if (f.tendYaw !== null && place !== null && !there) base = 'idle'; // ... from his very first step, and through a halt on the way
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       const rolls = c.roll !== null && k.clip === RESCUE_CLIPS.medicRoll;
