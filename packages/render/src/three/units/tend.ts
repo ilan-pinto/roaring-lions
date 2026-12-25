@@ -22,6 +22,8 @@ export const WALK_UP_TILES = 2;
 /** How fast a man steps to his side, m/s: one who treats, and one who takes hold while the sim walks on. */
 export const TEND_STEP_M_S = 1.2;
 export const TAKE_STEP_M_S = 4.2;
+/** ... and one who has to go round him to his side: the team's own pace, or he would spend half the treatment on the way. */
+export const ROUND_STEP_M_S = 2.8;
 /** The sim takes hold of him from this near (`DRAG_HOLD_REACH_SQ`, pinned by test). */
 export const TAKE_REACH_TILES = 0.35;
 /** On his way to take hold a man faces where he goes, and turns to the casualty this near his place, metres. */
@@ -54,4 +56,45 @@ export function tendPlace(man: TendMan, side: 1 | -1): TendMan {
 /** The same man from the sim's tiles. */
 export function tendManAt(xTiles: number, yTiles: number, yaw: number): TendMan {
   return { x: xTiles * METRES_PER_TILE, z: yTiles * METRES_PER_TILE, yaw };
+}
+
+/** What a man goes round, about the casualty's origin, metres: past his head, past his feet, and to either side of him. */
+const BODY = { head: 1.0, feet: -1.0, half: 0.4 } as const;
+/** One who stands astride him just steps off him, to either side. */
+const ASTRIDE_M = 0.15;
+/** Where he turns the corner, past his head or past his feet. */
+const CORNER = { head: 1.7, feet: -1.6 } as const;
+
+/** Whether the straight line between two points of the casualty's own ground (along, out) misses him. */
+function clear(a0: number, o0: number, a1: number, o1: number): boolean {
+  let [from, to] = [0, 1];
+  for (const [p, d, lo, hi] of [[a0, a1 - a0, BODY.feet, BODY.head], [o0, o1 - o0, -BODY.half, BODY.half]] as const) {
+    if (d === 0) {
+      if (p <= lo || p >= hi) return true;
+      continue;
+    }
+    const [u, v] = [(lo - p) / d, (hi - p) / d];
+    from = Math.max(from, Math.min(u, v));
+    to = Math.min(to, Math.max(u, v));
+  }
+  return from >= to;
+}
+
+/** The way from (x, z) to the place on `side` of him, metres in the world: straight there, or round him by an end. One who changes
+ *  sides alone goes the shorter way; with `mate`, who has to change sides too, the one nearer his head goes by the head and the other
+ *  by the feet, so they never meet. */
+export function tendWay(man: TendMan, side: 1 | -1, x: number, z: number, mate: { readonly x: number; readonly z: number } | null): { readonly x: number; readonly z: number }[] {
+  const cos = Math.cos(man.yaw);
+  const sin = Math.sin(man.yaw);
+  const { along, out } = TEND_PLACES[side];
+  const at = (a: number, o: number) => ({ x: man.x + a * cos + side * o * sin, z: man.z - a * sin + side * o * cos });
+  const toHead = (px: number, pz: number) => (px - man.x) * cos - (pz - man.z) * sin;
+  const goal = at(along, out);
+  const a = toHead(x, z);
+  const o = side * ((x - man.x) * sin + (z - man.z) * cos);
+  if (o >= BODY.half || (a > BODY.feet && a < BODY.head && o > -ASTRIDE_M) || clear(a, o, along, out)) return [goal];
+  const by = (end: number) => Math.abs(a - end) + Math.abs(along - end);
+  const end = (mate === null ? by(CORNER.head) < by(CORNER.feet) : a > toHead(mate.x, mate.z)) ? CORNER.head : CORNER.feet;
+  const near = clear(a, o, end, out) ? [] : [at(end, -out)];
+  return [...near, at(end, out), goal];
 }

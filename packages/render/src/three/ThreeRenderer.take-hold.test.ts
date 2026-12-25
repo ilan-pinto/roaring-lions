@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { DRAG_HOLD_REACH_SQ, DRAG_KNEEL_TICKS, MED_CARRYING, MED_DRAGGING, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
+import { BRACE_KNEELING, DRAG_HOLD_REACH_SQ, DRAG_KNEEL_TICKS, MED_CARRYING, MED_DRAGGING, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, Sim, fx, type Fx, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { KNEEL_S, type TakeHold } from './units/take-hold';
@@ -186,6 +186,8 @@ interface Scene {
   readonly facing?: number;
   readonly tweak?: (p: Privates) => void;
   readonly fallsLate?: boolean;
+  /** The team has been down on its knee, where it is, for this many ticks when he falls, and the sim keeps it there. */
+  readonly settled?: number;
   /** No enemy near: he is treated where he lies, and the scene plays from the tick that starts. */
   readonly quiet?: boolean;
   /** Before each tick after the first: its number, and who is who. */
@@ -200,7 +202,8 @@ interface Scene {
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
  *  3 frames a tick, and keeps the last second before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate = false, quiet = false, wall = false, ordered = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
+  const fallsLate = late || settled > 0;
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
   if (wall) for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true);
   const types = new Map<string, number>();
@@ -305,10 +308,12 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
   const tick = (): void => {
     contact[enemy] = 65536; // side 0 knows him
     sim.tick();
+    if (settled > 0) sim.state.brace[medic] = BRACE_KNEELING;
     renderer.snapshot();
     n++;
   };
   renderer.snapshot(); // he has lain there since before the medic reaches him
+  for (let k = 0; k < settled; k++) { tick(); for (let j = 1; j <= FRAMES; j++) frame(j / FRAMES); }
   if (fallsLate) fall(); // ... or falls now, and is taken in the same tick
   frame(1);
   let guard = 0;
@@ -351,7 +356,7 @@ function faults(f: readonly Frame[]): string[] {
   if (f.some((x) => x.by.length < 1)) out.add('drawn nowhere');
   const hold = reach.at(-1);
   if (hold?.medics.some((m) => offPlace(m) > 0.2 || m.clip !== 'roll')) out.add('not at his sides when they pull');
-  if (reach.some((x) => x.medics.some((m) => (m.clip === 'treat' || m.clip === 'roll') && offPlace(m) > 0.35))) out.add('slides on his knees');
+  if (reach.some((x) => x.medics.some((m) => (m.clip === 'treat' || m.clip === 'roll' || m.clip?.startsWith('kneel')) && offPlace(m) > 0.35))) out.add('slides on his knees');
   // On the walk up nobody runs on ahead and waits there: the furthest off the team's own position is when it takes hold.
   const ahead = f.filter((x) => x.t < 0).map((x) => Math.max(...x.medics.map((m) => Math.hypot(m.x - x.at.x * 3, m.z - x.at.y * 3))));
   if (ahead.length > 0 && Math.max(...ahead) > ahead.at(-1)! + 0.15) out.add('ran on ahead of the team');
@@ -490,6 +495,37 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     for (const m of f.at(-1)!.medics) expect(m.clip).toBe('treat');
   });
 
+  /** From the tick they start to treat him: how far past his head or his feet a medic is each time he goes from one side of him to
+   *  the other, the longest step a frame of one who is on his knee, how near the two come to each other, all in metres, and the seconds
+   *  until they turn him. His head is 0.96 m from his origin and his boots 0.85 (the file). */
+  const round = (f: readonly Frame[]) => {
+    const t = f.filter((x) => x.state === MED_TREATING);
+    const crossed: number[] = [];
+    let slid = 0;
+    let near = Infinity;
+    for (let k = 1; k < t.length; k++) {
+      near = Math.min(near, gap(t[k].medics[0], t[k].medics[1]));
+      t[k].medics.forEach((m, j) => {
+        const was = t[k - 1].medics[j];
+        if (Math.sign(m.side) !== Math.sign(was.side)) crossed.push(m.along > 0 ? m.along - 0.96 : -0.85 - m.along);
+        if (m.clip !== 'move' && m.clip !== 'idle' && offPlace(m) > 0.25) slid = Math.max(slid, gap(m, was));
+      });
+    }
+    return { crossed, slid, near, turned: t.find((x) => x.up > -0.95)!.t };
+  };
+
+  it.each([['neither', 0xc000, 0], ['one', 0, 1], ['both', 0x4000, 2]] as const)('a team that knelt beside him already gets up and goes round him: %s on the wrong side', (_, facing, wrong) => {
+    const f = play({ man: [9.5, 5.5], medic: [9.5, 5.25], ticks: 110, quiet: true, facing, settled: 40 });
+    expect(f.filter((x) => x.state === MED_TREATING)[0].medics.every((m) => m.clip === 'kneelOut')).toBe(true);
+    const r = round(f);
+    expect(r.crossed).toHaveLength(wrong);
+    for (const past of r.crossed) expect(past).toBeGreaterThan(0.25);
+    expect(r.slid).toBeLessThan(0.02);
+    expect(r.near).toBeGreaterThan(0.6);
+    expect(r.turned).toBeLessThan(2.6);
+    for (const m of f.filter((x) => x.state === MED_TREATING).at(-1)!.medics) expect(offPlace(m)).toBeLessThan(0.1);
+  });
+
   it('with him on the stretcher no chest is turned off the way they walk', () => {
     const f = play({ medic: [5.5, 5.5], ticks: 240 }).filter((x) => x.medic.clip === 'carry');
     expect(f.length).toBeGreaterThan(20);
@@ -603,9 +639,12 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
     for (const x of f) expect(x.by).toHaveLength(1);
   });
 
-  it('treated from further off, with no hands on him, he stays on his front', () => {
+  it('treated from further off, with no hands on him, he stays on his front and they stay on one knee, carbines ready', () => {
     const f = play({ medic: [9.9, 5.5], ticks: 100, quiet: true, tweak: (p) => { p.tendedMan = () => null; } });
     for (const x of treated(f)) expect(x.by).toEqual(['full']);
+    const clips = treated(f).filter((x) => x.t > 1).flatMap((x) => x.medics.map((m) => m.clip));
+    expect(clips.length).toBeGreaterThan(100);
+    expect(new Set(clips)).toEqual(new Set(['kneel']));
   });
 
   it('he is the same picture in every drawing: the very materials of the full man, with nothing of his own on the card', () => {

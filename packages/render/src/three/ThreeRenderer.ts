@@ -164,7 +164,7 @@ import { concealFigures, easeFrom, keepClean, keepOffGround, putBackClean, revea
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
+import { ROUND_STEP_M_S, sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -11269,7 +11269,8 @@ export class ThreeRenderer implements Renderer {
       }
       // GH-3158: the step from his marching place to his side of the man they treat, and back when that is over.
       if (f.index === 0 && c.tend !== null) tendSide = c.side ?? sideOf(c.tend, tx, tz);
-      const place = c.tend === null ? null : tendPlace(c.tend, f.index % 2 === 0 ? tendSide : tendSide === 1 ? -1 : 1);
+      const own = f.index % 2 === 0 ? tendSide : tendSide === 1 ? -1 : 1;
+      const place = c.tend === null ? null : tendPlace(c.tend, own);
       if (c.take && place !== null) {
         // On ground that does not move with the team: from where he was bound a frame ago, not from his marching place.
         if (!f.taking) [f.goX, f.goZ] = [tx + f.tendX, tz + f.tendZ];
@@ -11277,16 +11278,40 @@ export class ThreeRenderer implements Renderer {
         f.tendZ = f.goZ - tz;
       }
       f.taking = c.take && place !== null;
-      const ex = (place === null ? 0 : place.x - tx) - f.tendX;
-      const ez = (place === null ? 0 : place.z - tz) - f.tendZ;
-      const toGo = Math.hypot(ex, ez);
+      // GH-3152: round the man they treat, never over him. (Before a pull there is only the time the sim gives.)
+      const mate = squad.figures[f.index ^ 1]?.follower;
+      const way =
+        c.tend === null || place === null ? [{ x: tx, z: tz }]
+        : c.take ? [place]
+        : tendWay(c.tend, own, tx + f.tendX, tz + f.tendZ, mate !== undefined && sideOf(c.tend, mate.x, mate.z) === own ? mate : null);
+      let toGo = 0;
+      way.forEach((p, k) => { toGo += k === 0 ? Math.hypot(p.x - tx - f.tendX, p.z - tz - f.tendZ) : Math.hypot(p.x - way[k - 1].x, p.z - way[k - 1].z); });
+      // GH-3152: one who treats him gets off his knee before he goes, and stays on his feet until he is at the man's side.
+      const works = c.desiredClip === RESCUE_CLIPS.medicTreat || c.desiredClip === RESCUE_CLIPS.medicRoll;
+      const afoot = works && place !== null && f.ease === null && Math.hypot(place.x - f.follower.x, place.z - f.follower.z) > REACHED_M;
+      const rising = afoot && !c.take && f.depth > 0;
+      const pastPace = Math.hypot(f.follower.vx, f.follower.vz);
+      const jogs = afoot && !c.take && (way.length > 1 || pastPace > 1.2 * TEND_STEP_M_S);
       // One who goes to take hold is there when the sim is, not before, and brakes in time to stop at his place.
-      const pace = c.take ? Math.min(TAKE_STEP_M_S, toGo / Math.max(c.takeIn, 1e-3), Math.sqrt(2 * FIGURE_ACCEL_M_S2 * toGo)) : TEND_STEP_M_S;
-      const share = toGo > 0 ? Math.min(1, (pace * c.dt) / toGo) : 1;
-      tx += f.tendX += ex * share;
-      tz += f.tendZ += ez * share;
+      const brake = Math.sqrt(2 * FIGURE_ACCEL_M_S2 * toGo);
+      const pace = c.take ? Math.min(TAKE_STEP_M_S, toGo / Math.max(c.takeIn, 1e-3), brake) : rising ? 0 : jogs ? Math.min(ROUND_STEP_M_S, brake) : TEND_STEP_M_S;
+      const [goX, goZ] = [tx + f.tendX, tz + f.tendZ];
+      let left = toGo > 0 ? Math.min(toGo, pace * c.dt) : 0;
+      for (const p of way) {
+        const [ex, ez] = [p.x - tx - f.tendX, p.z - tz - f.tendZ];
+        const leg = Math.hypot(ex, ez);
+        const share = leg > left ? left / leg : 1;
+        f.tendX += ex * share;
+        f.tendZ += ez * share;
+        left -= leg * share;
+        if (share < 1) break;
+      }
+      tx += f.tendX;
+      tz += f.tendZ;
       [f.goX, f.goZ] = [tx, tz];
-      f.tendYaw = place === null || (c.take && Math.hypot(place.x - f.follower.x, place.z - f.follower.z) > TEND_TURN_M) ? null : place.yaw;
+      const faceHim = place !== null && (!(c.take || jogs) || Math.hypot(place.x - f.follower.x, place.z - f.follower.z) <= TEND_TURN_M);
+      // One who goes round him faces where he goes, chest and all, not the way the team aims.
+      f.tendYaw = faceHim ? place.yaw : jogs ? (pastPace > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : -Math.atan2(way[0].z - goZ, way[0].x - goX)) : null;
       if (!squad.started || !f.started) {
         f.follower.x = tx;
         f.follower.z = tz;
@@ -11295,8 +11320,8 @@ export class ThreeRenderer implements Renderer {
         f.yaw = start === null ? travelYaw : start.yaw;
       } else {
         // The ground he makes for is his own when he takes hold of a man, and moves at his own pace, not the team's.
-        const own = f.taking && c.dt > 0 ? share / c.dt : 0;
-        stepFollower(f.follower, tx, tz, f.taking ? ex * own : vx, f.taking ? ez * own : vz, c.dt);
+        const paced = f.taking && c.dt > 0;
+        stepFollower(f.follower, tx, tz, paced ? (tx - goX) / c.dt : f.taking ? 0 : vx, paced ? (tz - goZ) / c.dt : f.taking ? 0 : vz, c.dt);
       }
       const fs = Math.hypot(f.follower.vx, f.follower.vz);
       const wantYaw = f.tendYaw ?? (fs > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : c.aimYaw);
@@ -11321,12 +11346,12 @@ export class ThreeRenderer implements Renderer {
       // Stance, a beat behind the unit.
       const stagger = STANCE_STAGGER_S[f.index % STANCE_STAGGER_S.length];
       const lagged = entryAt(c.nowS - stagger);
-      const tgt = lagged.d;
+      const tgt = afoot ? 0 : lagged.d;
       f.lastDepth = f.depth;
-      f.depth = c.fromSim && stagger === 0 ? tgt : stepDepth(f.depth, tgt, c.dt);
+      f.depth = afoot ? (c.take ? 0 : stepDepth(f.depth, 0, c.dt)) : c.fromSim && stagger === 0 ? tgt : stepDepth(f.depth, tgt, c.dt);
       // The way the unit was going a beat ago, when the sim says; otherwise
       // the way this man's own depth is moving.
-      f.heading = c.fromSim ? lagged.h : f.depth < f.lastDepth ? 'up' : f.depth > f.lastDepth ? 'down' : f.heading;
+      f.heading = afoot ? 'up' : c.fromSim ? lagged.h : f.depth < f.lastDepth ? 'up' : f.depth > f.lastDepth ? 'down' : f.heading;
       // Steps: its own speed, or a turn in place.
       const stepM = Math.max(fs, yawRate * TURN_STEP_M_PER_RAD);
       // One who has got to the man he takes hold of, or has just dragged him, goes down to him at once, on the last of his way.
@@ -11335,8 +11360,7 @@ export class ThreeRenderer implements Renderer {
       let base: ClipName = c.desiredClip;
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
       else if (base === 'move' || base === 'moveFire') base = stepping ? base : c.anim.firing ? 'fire' : 'idle';
-      else if ((f.tendYaw !== null || f.taking) && stepping) base = 'move'; // on his feet until he is at the man's side
-      else if (f.tendYaw !== null && place !== null && !there) base = 'idle'; // ... from his very first step, and through a halt on the way
+      else if (afoot && (stepping || !f.taking)) base = stepping ? 'move' : 'idle'; // from his very first step, and through a halt on the way
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       const rolls = c.roll !== null && k.clip === RESCUE_CLIPS.medicRoll;
@@ -11737,7 +11761,9 @@ export class ThreeRenderer implements Renderer {
               entity.actions
             )
           : null;
-      const desiredClip = rescueClip ?? motionClip;
+      // GH-3152: a man treated from further off has nobody's hands on him, and theirs do not work the air: on one knee, carbines ready.
+      const afar = type.rescue !== null && hold === undefined && st.medState[i] === MED_TREATING && entity.squad?.squad === true && this.tendedMan(st.medTarget[i], simX, simY, alpha, TEND_NEAR_TILES) === null;
+      const desiredClip = afar ? motionClip : rescueClip ?? motionClip;
       const squad = entity.squad ?? null;
       if (template.casualty !== undefined && st.medState[i] !== MED_IDLE && this.coldUnitTypes.has(template.casualty.wears)) this.warmUnitMesh(template.casualty.wears);
       // GH-707 P2: figures a team has shed. Rejoining ones are restored BEFORE the mixer runs,
@@ -11788,7 +11814,7 @@ export class ThreeRenderer implements Renderer {
         const roll = tend !== null ? this.rollOf(i, entity, hold, there) : null;
         // The man who pulls is on the side he comes over to, and nobody changes sides once he is over.
         const side = take || (tend !== null && this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[st.medTarget[i]]].id)) ? 1 : null;
-        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip: roll === null ? desiredClip : RESCUE_CLIPS.medicRoll, depthTarget, heading, fromSim: reading.fromSim, dt, nowS, tend, take, takeIn, side, roll });
+        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip: roll === null ? desiredClip : RESCUE_CLIPS.medicRoll, depthTarget: afar ? 1 : depthTarget, heading, fromSim: reading.fromSim && !afar, dt, nowS, tend, take, takeIn, side, roll });
       } else {
         // A team drawn as one. Its legs still face where it is going (the
         // moonwalk, finding #5: the sim moves a unit at full speed while its
