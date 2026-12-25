@@ -68,6 +68,7 @@ import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
 import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
+import { MAGAZINE_WORLD_TICKS, magazineWorld as simMagazineWorld } from '../../../packages/sim/src/magazine-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -455,6 +456,15 @@ export function repairWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The magazine world (GH-3016): a truck's cannon and a crew's launcher run dry. The only world with a weapon `magazine`, and so the one in
+ * which `storesLeft` moves; its launcher also gives `prStructure` a shell in flight at a house. The world is the sim package's own (`magazine-world.test-helper.ts`, which `MAGAZINE_WORLD_PIN` and
+ * `magazine.test.ts` also run).
+ */
+export function magazineWorld(): SnapWorld {
+  const w = simMagazineWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The forward-camp world (GH-277 follow-on): an engineer raises a production work beside the authored camp, it completes at
  * tick 136 and opens a second production line at the tail of side 0's lines, and both lines take builds (one refused: a tank
  * is off the forward line's menu), a rally and a cancel. The only world in which a field work is staked, completed and
@@ -740,6 +750,16 @@ export function worldSpecs(): WorldSpec[] {
       return a.sim.state.firepowerKilled.some((f, i) => i < a.sim.entityCount && f !== 0)
         ? 'the repair world stopped finishing its job: a gun is still out at its end'
         : null;
+    },
+  });
+  out.push({
+    id: `magazines (${MAGAZINE_WORLD_TICKS})`,
+    // Full (0), part-spent, both dry, and late. The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 20, 40, 60, 80, 90, 120, 200, 300], horizon: 150, tailFrom: 100, end: MAGAZINE_WORLD_TICKS },
+    build: magazineWorld,
+    exercised: (a) => {
+      const left = a.sim.state.storesLeft;
+      return left[0] === 0 && left[2] === 0 ? null : 'the magazine world stopped running its cannon and its launcher dry';
     },
   });
   out.push({ id: `golden economy (${ECONOMY_TICKS})`, plan: goldenPlan(ECONOMY_TICKS), build: goldenEconomy });
@@ -1054,7 +1074,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'runtime commands (build, setRally, cancelBuild) queued through `queueCommand`: every witness driver calls the runtime directly (`requestBuild`), and the golden economy\'s `command` variant ' +
       'drains its queue inside the same drive, so no boundary of any world holds one (scanned at every tick of every runtime world). Covered by a world whose frame queues a `build` command that the cut precedes (a room\'s frame applier)'
   ),
-  ...rows('prStructure', 'a projectile aimed at a structure: no witness world has a shell in flight at a building at a cut (`curStructure` left this list on 18 Nov 2026: the field-works room\'s units target the other side\'s works). Covered by a world whose force shells buildings'),
+  // (prStructure left this list at GH-3016: the magazine world's launcher has a shell in flight at a house at a cut.)
   ...rows(
     'sepLive',
     'vehicle separation (GH-421): set once, by addUnitType, when a registered type declares a footprint, so it holds its build value at every cut. ' +
@@ -1085,6 +1105,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       '(the device world places its three before tick 0; dvAlive and dvRng DO move there, at the two detonations, and so do GH-7 S2\'s dvContact and dvContactState, at the find, and GH-7 S3\'s defuseOrder and defuseTicks, at the defuse). Their RESTORE is proved by the poisoned fork like ' +
       'every state row, and by the sim package\'s `devices.test.ts` (forks cut before, between and after the detonations; a malformed table is refused). ' +
       'Covered by no world while devices are load-time only, which is the design (invariant 4: nothing outside the sim plants one mid-match)'
+  ),
+  ...rows(
+    'storesLive',
+    'weapon magazines (GH-3016): set once, by addUnitType, when a registered type has a weapon `magazine`, so it holds its build value at every cut ' +
+      '(`storesLeft` DOES move, in the magazine world). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
   ),
   ...rows(
     'apsStockLive',

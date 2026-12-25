@@ -495,7 +495,10 @@ describe('snapshot format pin', () => {
     // world fields none. With those sixteen rows cut from snapshot-schema.ts the same run reads 2064342710 again (watched), so
     // the move is exactly the new rows. 3495666988 is read off a fresh run. No golden hash moved: nothing folds the block, and
     // nothing reads a column, until an officer spawns.
-    expect(h >>> 0).toBe(3495666988);
+    // Was 3495666988. GH-3016 (weapon magazines) appended two `state` rows, storesLeft (Int32Array, capacity x 2) and the `storesLive`
+    // scalar, encoded even when no type has a magazine. With those two rows cut from snapshot-schema.ts the same run reads 3495666988
+    // again (watched), so the move is exactly the new rows. 1082374578 is read off a fresh run. No golden hash moved.
+    expect(h >>> 0).toBe(1082374578);
   });
 });
 

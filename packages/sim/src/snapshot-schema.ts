@@ -475,6 +475,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'repairStep', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'repairTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'repairLive', cls: 'state', kind: SCALAR },
+  // GH-3016 (weapon magazines), APPENDED: the rounds left in each weapon slot and the `storesLive` hash latch. Encoded even when no type has a
+  // magazine, so the format pin moves by exactly these two rows.
+  { name: 'storesLeft', cls: 'state', kind: typed('Int32Array', { capacityTimes: 2 }) },
+  { name: 'storesLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

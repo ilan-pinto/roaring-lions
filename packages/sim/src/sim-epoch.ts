@@ -163,6 +163,11 @@
 // play, but main ships epoch 9 and S2's bump to 10 is unshipped: every save from before this change is already refused, so the epoch stays
 // 10 (one bump per promotion, the lead, 14 Dec).
 // Epoch 10, fingerprint 2128906349: GH-10 (the ordered repair, S1 to S4) merged onto the GH-7 devices, the GH-298 officers and SPLASH_WOUNDED_PIN: the pin list is larger, and the repair rows follow the officer rows in the snapshot schema.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2128906349 } as const;
+// Epoch 11, fingerprint 3708371372: weapon magazines (GH-3016, GH-57 S2) ADDED `MAGAZINE_WORLD_PIN` and appended two sim snapshot rows
+// (`storesLeft`, `storesLive`), so, as at epochs 2 to 5 and 10, the snapshot schema digest refuses every older save and the epoch moves with it.
+// No existing pin, `tuning.ts` export or data value moved: the fold is behind `storesLive`, which no shipped type sets, so every golden pin and
+// both old-mission saves' hashes read as before. It takes 11 because it lands after the promotion that ships 10 (one bump per promotion);
+// if it ever lands before that promotion, it belongs to 10 instead. (2325563367 before GH-2829's devices in Beit Sahwan IV; 2748736289 is dev's.)
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3708371372 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
