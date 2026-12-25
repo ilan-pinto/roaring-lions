@@ -1,7 +1,7 @@
 /**
  * `pnpm torn:meshes` -- what a posed sculpt tears is taken off (GH-3112). Pipeline order, load-bearing:
  *
- *   ... kit:meshes --teams -> rest:meshes -> THIS -> encode:meshes
+ *   ... kit:meshes --teams -> rest:meshes -> THIS -> liner:meshes -> encode:meshes
  *
  * WHAT IT TOUCHES: three meshes' index lists, and nothing else. By team in `TORN_TEAMS`: the faces between arm and chest that some clip pulls
  * over 80 mm (`motion/torn-cloth.ts`), the bits of rifle and sleeve that hang on the trunk, and the scraps on the rifle that GH-1572 hid in the
@@ -64,6 +64,7 @@ export function tornTeam(doc: Document, id: string): TornTeam['expect'] {
   const scene = doc.getRoot().listScenes()[0];
   const extras = scene.getExtras() as Record<string, unknown>;
   if (extras.rl_torn !== undefined) throw new Error(`torn cloth: ${id} is already through this pass (extras.rl_torn)`);
+  if (extras.rl_liner !== undefined) throw new Error(`torn cloth: ${id} is already lined (extras.rl_liner); this pass comes first`);
   if (extras.rl_rest === undefined) throw new Error(`torn cloth: ${id} has not been through rest:meshes; the falls are not final`);
   const { counts, cut } = tornFaces(doc, id);
   const want = TORN_TEAMS[id].expect;

@@ -1758,7 +1758,16 @@ compared byte for byte before it is written (`restProof`), and a file already th
 - **What a posed sculpt tears** (GH-3112, `pnpm torn:meshes`, `motion/torn-cloth.ts`; after `rest:meshes`, before `encode:meshes`; NOT yet run on a shipped file).
   A figure bought as one sculpt has arm, rifle and chest in one skin wherever they touched, and skinned to bones that skin is a web up to 0.56 m long. The pass takes
   the Mortar Team's 502 faces some clip pulls over 80 mm, the bits those held (70) and the scraps on the carbines (159). The pulled faces leave holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted
-  behind the web. So they go only with a closed trunk (GH-3105); the Rifle Squad keeps his 608, which read as his side when he fires.
+  behind the web. So they go only with a closed trunk (GH-3105); the Rifle Squad keeps his 608, which read as his side when he fires. Its place is before `liner:meshes`,
+  and it refuses a lined file.
+- **The body inside a man's trunk** (GH-3105, `pnpm liner:meshes`, `motion/liner.ts`; after `rest:meshes`, before `encode:meshes`; on the Grenadiers and the Mortar Team).
+  The bought sculpts have nothing behind the arm, the rifle or the vest, so one looked into them. The pass adds at most 300 faces a man to the END of `uniform`: fans
+  over the open edges, a barrel inside spine and pelvis pulled under the cloth in every pose it looks at, and a second side behind single sheets that still show their
+  backs. No corner or face he had changes (`linerFaults`), and it adds no face that would stretch over 80 mm (`pulls`): a second side of the web would be a second
+  web. Tried and left: a finer barrel or a deeper fan moves nothing, a fan in a hole under 10 edges shows its own back beside an arm, and `torn:meshes` in front of it
+  closes the Mortar Team's last trunk patch (20 to 26 px) but opens his arm when he walks (5 to 79 px). What is left, at zoom 2.5 from the play camera: the Mortar
+  Team's web, 44 px standing and 33 as one lies; arms and legs, as before. From straight above a crouched Grenadier shows ground between pack and back (71 px pinned),
+  a view the game's camera has of no man on his feet. `withoutLiner` gives the man back, to the byte.
 - **A pass that drops faces keeps the corners in their order** (`dropFaces`, GH-3112). `tools/inf_kit_pierce.py` files a limb edge under the bone
   of its first corner, so an edge from hand to forearm changes rows when the corners are numbered afresh: 29 rows read 1 to 5 over their
   ceilings with no man changed. `dropFaults` refuses a shuffled file. The check itself still depends on the order.

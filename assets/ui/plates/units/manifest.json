@@ -145,8 +145,8 @@
         249,
         150
       ],
-      "glb_sha256": "00a613a5ba81a7dbe708a04d2b66c1d42fefd812a91458c2245d24f080338639",
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+      "glb_sha256": "d779df3fa532c24aa3b183eb0ceb4f638513abf626eff0bce24ec1723783f9a2",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "recon_drone": {
       "file": "recon_drone.jpg",
@@ -268,11 +268,11 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        304,
+        307,
         242
       ],
-      "glb_sha256": "2e07cd10a1a823b33ff7066fefd47d7cda0aa6006a4aa35326e8462a44c8dc3f",
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+      "glb_sha256": "b422278dfc9975f0d68e0888c7da53639e6ef59636969594a682025eb1457afc",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "at_nlos_team": {
       "file": "at_nlos_team.jpg",

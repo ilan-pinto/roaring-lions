@@ -1,9 +1,11 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Document } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 import { loosePieces, openings, pulledCloth, type Opening } from './mesh_openings';
 import { REST_IO } from './meshes/death-rest-pass';
+import { LINED_TEAMS, withoutLiner } from './meshes/liner-pass';
 
 const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes');
 
@@ -30,14 +32,14 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   breach_team: [238, 55],
   charge_squad: [199, 159],
   digger_crew: [64, 24],
-  inf_grenadier: [192, 202],
+  // Their trunks are closed (GH-3105, the rows below): what is left of these two is arm and leg.
+  inf_grenadier: [45, 91],
   inf_medic_squad: [208, 18],
   inf_squad: [210, 59],
   manpad_team: [124, 64],
   militia_cell: [133, 49],
   mortar_crew: [149, 114],
-  // Dead 324 before his magazine went to his carbine: he lies 3 degrees further over without it, and the same hole faces the camera more.
-  mortar_team: [94, 343],
+  mortar_team: [94, 58],
   officer_engineer: [157, 82],
   officer_fires: [73, 47],
   officer_infantry: [78, 37],
@@ -85,6 +87,36 @@ describe('nobody can be looked into (GH-3105)', () => {
     // A row is a debt: once a team is closed, it goes.
     if (OPEN_YET[team]) expect(Math.max(living?.px ?? 0, dead?.px ?? 0), 'closed now: take its row out of OPEN_YET').toBeGreaterThan(OPEN_PX);
   }, 60_000);
+});
+
+/** GH-3105's ruling (25 Dec 2026): the trunk, with the collar and the base of the neck, on the Grenadiers and the Mortar Team. No patch of 30 pixels. */
+const TRUNK_PX = 30;
+/** Living and fallen, the largest trunk patch still owed. The Mortar Team's are the web between arm and chest, on his left ribs standing (44) and as one
+ *  lies (33): the pass that cuts the web (`torn-cloth-pass.ts`) opens his arm when he walks, so he keeps it, and a second side of a face of the web
+ *  would be a second sheet pulled out of him. May only go down. */
+const TRUNK_YET: Readonly<Record<string, readonly [living: number, dead: number]>> = { mortar_team: [44, 33] };
+
+/** The trunk alone, pinned among the clips, which the rows above do not draw. */
+function trunkOf(doc: Document): { living: Opening | undefined; dead: Opening | undefined } {
+  const falls = doc.getRoot().listAnimations().map((a) => a.getName()).filter((n) => /^fall/.test(n));
+  const seen = openings(doc, ['idle', 'move', 'fire', 'kneel', 'pinned', ...(falls.length > 0 ? falls : ['down'])], true);
+  return { living: worst(seen.filter((o) => !isDeath(o.clip))), dead: worst(seen.filter((o) => isDeath(o.clip))) };
+}
+
+describe('the lined teams are closed in the trunk (GH-3105)', () => {
+  it.each(Object.keys(LINED_TEAMS))('%s', async (team) => {
+    const { living, dead } = trunkOf(await REST_IO().read(path.join(MESHES, `${team}.glb`)));
+    const [l, d] = TRUNK_YET[team] ?? [TRUNK_PX - 1, TRUNK_PX - 1];
+    expect.soft(living?.px, `living, pixels: ${said(living)}`).toBeLessThanOrEqual(l);
+    expect.soft(dead?.px, `dead, pixels: ${said(dead)}`).toBeLessThanOrEqual(d);
+    if (TRUNK_YET[team]) expect(Math.max(living?.px ?? 0, dead?.px ?? 0), 'closed now: take its row out of TRUNK_YET').toBeGreaterThanOrEqual(TRUNK_PX);
+  }, 120_000);
+
+  it.each(Object.keys(LINED_TEAMS))('%s: sees the fault it was written for, with what the pass added taken off', async (team) => {
+    const { living, dead } = trunkOf(withoutLiner(await REST_IO().read(path.join(MESHES, `${team}.glb`))));
+    expect(living?.px, `living, pixels: ${said(living)}`).toBeGreaterThan(80);
+    expect(dead?.px, `dead, pixels: ${said(dead)}`).toBeGreaterThan(150);
+  }, 120_000);
 });
 
 describe('no cloth is pulled between arm and chest (GH-3112)', () => {

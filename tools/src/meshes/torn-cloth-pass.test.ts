@@ -5,10 +5,18 @@ import { describe, expect, it } from 'vitest';
 import { loosePieces, pulledCloth } from '../mesh_openings';
 import { REST_IO, restProof } from './death-rest-pass';
 import { settleLooseBits } from './motion/torn-cloth';
+import { withoutLiner } from './liner-pass';
 import { TORN_TEAMS, tornBytes, tornTeam } from './torn-cloth-pass';
 
 const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../art/meshes');
 const bytesOf = (id: string): Uint8Array => new Uint8Array(readFileSync(path.join(MESHES, `${id}.glb`)));
+/** The file as this pass would be given it: what a later pass added to the men (`liner-pass.ts`) is taken off. */
+async function given(id: string): Promise<Uint8Array> {
+  const io = REST_IO();
+  const doc = await io.readBinary(bytesOf(id));
+  const extras = doc.getRoot().listScenes()[0].getExtras();
+  return extras.rl_liner === undefined ? bytesOf(id) : io.writeBinary(withoutLiner(doc));
+}
 const marker = async (id: string): Promise<unknown> => (await REST_IO().readBinary(bytesOf(id))).getRoot().listScenes()[0].getExtras().rl_torn;
 
 describe('the torn cloth pass (GH-3112)', () => {
@@ -18,9 +26,10 @@ describe('the torn cloth pass (GH-3112)', () => {
       expect(await marker(id), 'the shipped file went through the pass as it stands').toMatchObject(TORN_TEAMS[id].expect);
       return;
     }
-    const { bytes, counts } = await tornBytes(id, bytesOf(id));
+    const original = await given(id);
+    const { bytes, counts } = await tornBytes(id, original);
     expect(counts).toEqual(TORN_TEAMS[id].expect);
-    const [before, after] = [await REST_IO().readBinary(bytesOf(id)), await REST_IO().readBinary(bytes)];
+    const [before, after] = [await REST_IO().readBinary(original), await REST_IO().readBinary(bytes)];
     const [was, is] = [pulledCloth(before, 0.08, 30).faces, pulledCloth(after, 0.08, 30).faces];
     expect([was, is], 'pulled faces, before and after').toEqual([counts.pulled, 0]);
     expect(loosePieces(after, ['idle', 'move', 'fire', 'kneel', 'fall'], 0.015)).toEqual([]);
@@ -32,7 +41,9 @@ describe('the torn cloth pass (GH-3112)', () => {
 
   it('refuses a team whose falls are not final, one it does not know, and another count', async () => {
     const id = 'mortar_team';
-    const doc = await REST_IO().readBinary(bytesOf(id));
+    const withMarker = await REST_IO().readBinary(bytesOf(id));
+    expect(() => tornTeam(withMarker, id)).toThrow(/is already lined/);
+    const doc = await REST_IO().readBinary(await given(id));
     const scene = doc.getRoot().listScenes()[0];
     const { rl_rest } = scene.getExtras() as Record<string, unknown>;
     expect(rl_rest).toBeDefined();

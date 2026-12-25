@@ -2,7 +2,7 @@
   "unit": "mortar_team",
   "variant": "lead",
   "source": "assets/meshes/mortar_team.glb",
-  "source_sha256": "f40ed7741a80638aaf11e05faf93a38c7ba0d2e15aefcecec52601c339608672",
+  "source_sha256": "d779df3fa532c24aa3b183eb0ceb4f638513abf626eff0bce24ec1723783f9a2",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

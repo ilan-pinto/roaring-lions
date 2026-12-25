@@ -31,12 +31,35 @@
 // traversal is closure- and allocation-free now, `measureArmInBody` uses the
 // same tree, and `readGlb`/`readAccessor` are memoised per path. ~2.0 s here
 // (was ~3.1); verdicts re-proved on the same pre-fix GLBs, counts identical.
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { magazinePiece, measureHeldWeaponInBody, measureMountedPartInBody, readGlb, type HeldWeaponClearance } from './mesh_gait';
+import { REST_IO } from './meshes/death-rest-pass';
+import { withoutLiner } from './meshes/liner-pass';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
+
+/**
+ * THE LINED TEAMS (GH-3105). `liner:meshes` closes the Grenadiers' and the Mortar Team's trunks with faces inside the man. Every limit
+ * below was set on the open shell, so these two are read WITHOUT the lining: the shipped file with its added faces taken off, which
+ * `liner-pass.test.ts` proves is the man byte for byte. The lining also turns cloth over, which cancels a face in the winding count, so
+ * a lined reading can come out LOW as well as high. Where it is over a row's limit, `LINED_CEILING` holds it too.
+ */
+const UNLINED_DIR = mkdtempSync(join(tmpdir(), 'rl-unlined-'));
+const unlined = async (file: string): Promise<string> => {
+  const io = REST_IO();
+  const doc = await io.readBinary(new Uint8Array(readFileSync(`${MESHES}${file}`)));
+  withoutLiner(doc);
+  const path = join(UNLINED_DIR, file);
+  writeFileSync(path, await io.writeBinary(doc));
+  return path;
+};
+const MORTAR_UNLINED = await unlined('mortar_team.glb');
+const GRENADIER_UNLINED = await unlined('inf_grenadier.glb');
+afterAll(() => rmSync(UNLINED_DIR, { recursive: true, force: true }));
 
 /** file -> the figure holding the launcher, and the clips it is drawn in. */
 const HOLDERS: readonly (readonly [string, string, readonly string[]])[] = [
@@ -216,7 +239,7 @@ const MORTAR_TEAM_ROWS: readonly (readonly [string, readonly string[], string, R
 const mortarReads = new Map<string, HeldWeaponClearance>();
 const mortarRead = (clip: string, joint: string, body: RegExp, samples?: number): HeldWeaponClearance => {
   const key = `${clip} ${joint} ${body.source} ${samples}`;
-  const had = mortarReads.get(key) ?? measureMountedPartInBody(`${MESHES}mortar_team.glb`, clip, {
+  const had = mortarReads.get(key) ?? measureMountedPartInBody(MORTAR_UNLINED, clip, {
     roles: ['weapon', 'metal'], joint, bodyJoint: (n) => body.test(n), samples, magazineApart: joint.endsWith('_weapon'),
   });
   mortarReads.set(key, had);
@@ -293,20 +316,48 @@ describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar s
  * Falsified: the Rifle Squad's f1 read against these ceilings, below (fire 1,607 against 232).
  */
 const GRENADIER_LEADER_TRUNK: Readonly<Record<string, number>> = { idle: 399, move: 672, fire: 232, moveFire: 280, kneel: 201, pinned: 187 };
-const trunkRead = (file: string, fig: string, clip: string) => measureMountedPartInBody(`${MESHES}${file}`, clip, {
+const trunkRead = (path: string, fig: string, clip: string) => measureMountedPartInBody(path, clip, {
   roles: ['weapon'], joint: `${fig}_weapon`, bodyJoint: (n) => new RegExp(`^${fig}_(head|neck|spine|pelvis)$`).test(n),
 });
 describe("inf_grenadier's leader's carbine against his trunk (GH-1905)", () => {
   for (const [clip, ceiling] of Object.entries(GRENADIER_LEADER_TRUNK)) {
     it(`inf_grenadier.glb ${clip}: at most ${ceiling} carbine samples inside gre1's trunk`, () => {
-      const r = trunkRead('inf_grenadier.glb', 'gre1', clip);
+      const r = trunkRead(GRENADIER_UNLINED, 'gre1', clip);
       expect(r.samples, `${clip}: carbine samples`).toBeGreaterThan(2000);
       expect(r.worstInside, `${clip}: samples inside`).toBeLessThanOrEqual(ceiling);
     }, 60_000);
   }
   it("the Rifle Squad's f1 read against the leader's fire ceiling is red", () => {
-    expect(trunkRead('inf_squad.glb', 'f1', 'fire').worstInside).toBeGreaterThan(GRENADIER_LEADER_TRUNK.fire);
+    expect(trunkRead(`${MESHES}inf_squad.glb`, 'f1', 'fire').worstInside).toBeGreaterThan(GRENADIER_LEADER_TRUNK.fire);
   }, 60_000);
+});
+
+/**
+ * THE SAME COUNTS WITH THE LINING IN (GH-3105, the factory manager's ruling of 25 Dec 2026), on the file as it ships, for the rows it takes
+ * over their limit. Each carbine was already sunk in the open chest, where nothing could count it; the lining closed the chest round it.
+ * A ceiling may only go down, and one within the row's own limit must be deleted.
+ *
+ * Seen red (25 Dec 2026): the lined rows read against their ordinary limits, crew0 walking 141 against 50, crew1 133 against 111, the
+ * Grenadiers' leader pinned 199 against 187; the unlined file read against a ceiling, 32 against its limit of 50, asks for the row's deletion.
+ */
+const LINED_CEILING: readonly (readonly [string, string, string, number, number])[] = [
+  // file, man, clip, the ceiling with the lining in, the row's own limit
+  ['mortar_team.glb', 'mtr_crew0', 'move', 141, MORTAR_CARBINE_RESIDUE],
+  ['mortar_team.glb', 'mtr_crew0', 'moveFire', 141, MORTAR_CARBINE_RESIDUE],
+  ['mortar_team.glb', 'mtr_crew1', 'move', 133, 111],
+  ['mortar_team.glb', 'mtr_crew1', 'moveFire', 133, 111],
+  ['inf_grenadier.glb', 'gre1', 'pinned', 199, GRENADIER_LEADER_TRUNK.pinned],
+];
+describe('a carbine count the lining takes over its limit stays at or under its ceiling (GH-3105)', () => {
+  for (const [file, fig, clip, ceiling, limit] of LINED_CEILING) {
+    it(`${file} ${clip}: at most ${ceiling} carbine samples inside ${fig} with his lining`, () => {
+      const r = file === 'inf_grenadier.glb' ? trunkRead(`${MESHES}${file}`, fig, clip) : measureMountedPartInBody(`${MESHES}${file}`, clip, {
+        roles: ['weapon', 'metal'], joint: `${fig}_weapon`, bodyJoint: (n) => mortarMan(fig).test(n), samples: MORTAR_CARBINE_KEYS, magazineApart: true,
+      });
+      expect(r.worstInside, `${clip}: samples inside`).toBeLessThanOrEqual(ceiling);
+      expect(r.worstInside, `${fig} ${clip}: within ${limit} with the lining in -- delete its LINED_CEILING row`).toBeGreaterThan(limit);
+    }, 120_000);
+  }
 });
 
 /**

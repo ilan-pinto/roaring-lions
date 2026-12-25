@@ -111,6 +111,7 @@
     "elbow:meshes": "tsx src/meshes/elbow-pass.ts",
     "rest:meshes": "tsx src/meshes/death-rest-pass.ts",
     "torn:meshes": "tsx src/meshes/torn-cloth-pass.ts",
+    "liner:meshes": "tsx src/meshes/liner-pass.ts",
     "hands:meshes": "tsx src/meshes/hands-pass.ts",
     "motion:meshes": "tsx src/meshes/motion-pass.ts",
     "meshy": "tsx src/meshy/cli.ts",
