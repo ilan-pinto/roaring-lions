@@ -1,0 +1,5 @@
+{
+  "units": [],
+  "rules": ["Playing against the computer on Medium, its first attack on a large map reaches your camp a few seconds later."],
+  "fixes": ["The computer no longer leaves two gun trucks behind at the start of a big attack to race in alone later."]
+}
