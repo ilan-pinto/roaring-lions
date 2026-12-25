@@ -13300,6 +13300,10 @@ export class ThreeRenderer implements Renderer {
   private endSoldierWarm(): void {
     for (const figure of this.soldierWarmFigures) {
       this.scene.remove(figure.root);
+      // A clone's skeleton is its own, and so is the small picture three made of its bones: nothing else would free it.
+      figure.root.traverse((o) => {
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh === true) (o as THREE.SkinnedMesh).skeleton.dispose();
+      });
       disposeMeshUnitEntity(figure);
     }
     this.soldierWarmFigures.length = 0;

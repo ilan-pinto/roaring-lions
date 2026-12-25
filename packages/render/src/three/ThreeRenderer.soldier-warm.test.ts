@@ -27,7 +27,7 @@ interface Draw {
   shadow: boolean;
   outline: boolean;
 }
-const seam = vi.hoisted(() => ({ frames: [] as unknown[][] }));
+const seam = vi.hoisted(() => ({ frames: [] as unknown[][], farSkeletons: [] as { boneTexture: unknown }[] }));
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -51,6 +51,9 @@ vi.mock('three', async (importOriginal) => {
         const p = new actual.Vector3().setFromMatrixPosition(mesh.matrixWorld);
         const inView = frustum.containsPoint(p);
         if (mesh.frustumCulled && !inView) return;
+        // As three does at a skinned mesh's first draw: a small picture of its bones, the skeleton's own.
+        if (mesh.skeleton.boneTexture === null) mesh.skeleton.computeBoneTexture();
+        if (p.x < -1000) seam.farSkeletons.push(mesh.skeleton);
         const m = mesh.material as THREE.MeshStandardMaterial;
         // The three outline materials (own, enemy, neutral) are one program and differ in a colour, so an outline is keyed by its kind.
         frame.push({
@@ -122,6 +125,7 @@ const ORDERED = 'sniper_team';
 
 async function setUp(loaded: readonly string[] = [FIELDED, HIDDEN, WAVE, ORDERED], variants = 1) {
   seam.frames.length = 0;
+  seam.farSkeletons.length = 0;
   const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
   const types = Object.fromEntries([FIELDED, HIDDEN, WAVE, ORDERED].map((id) => [id, sim.addUnitType(soldier(id))]));
   const spawn = (id: string, side: number, x: number): number => sim.spawn(types[id], side, fx.from(x), fx.from(11.5));
@@ -203,6 +207,16 @@ describe('GH-3181: the first frame draws a figure of every loaded soldier type',
     expect(g.priv.soldierWarmFigures).toEqual([]);
     expect(g.priv.scene.children.filter((c) => c.position.x < -1000)).toEqual([]);
     expect(g.priv.meshUnitEntities.size).toBe(2);
+    // Each figure's own picture of its bones is freed with it; a living man's is not.
+    expect(seam.farSkeletons.length).toBe(6);
+    expect(seam.farSkeletons.filter((k) => k.boneTexture !== null)).toEqual([]);
+    let kept = 0;
+    for (const e of g.priv.meshUnitEntities.values()) {
+      e.root.traverse((o) => {
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.boneTexture !== null) kept++;
+      });
+    }
+    expect(kept).toBeGreaterThan(0); // the player's own man, who was drawn (the hidden one never was)
     expect(g.frame().filter((d) => d.far)).toEqual([]);
   });
 
