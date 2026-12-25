@@ -25,6 +25,8 @@ export const DIR_VY = new Int32Array([0, 46341, 65536, 46341, 0, -46341, -65536,
 export const COST_ORTH = 10;
 export const COST_DIAG = 14;
 const INF = 0x7fffffff;
+/** `FlowField.costAt` of a tile with no route to the goal. */
+export const FLOW_UNREACHABLE = INF;
 
 /**
  * Scratch for `compute`'s bucket queue, shared by every field. A field used to own
