@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { gapsOf, marksOf, measuresOf, namesOf, samplesIn, slicesOf, threadsIn, type TraceEvent } from './frame-gap-read';
+import {
+  gapsOf,
+  marksOf,
+  measuresOf,
+  namesOf,
+  samplesIn,
+  slicesOf,
+  threadsIn,
+  timeZero,
+  type TraceEvent,
+} from './frame-gap-read';
 
 /** A made-up trace, microseconds. Frames of 4 ms at 0, 16.7, 33.4 and then at 91.4 ms: one gap of 58 ms. In the gap the
  *  main thread runs a 30 ms task that holds a 20 ms function and, inside it, a 5 ms minor GC; the GPU main thread runs 12 ms. */
@@ -125,5 +135,12 @@ describe('GH-3181: reading a frame-gap trace', () => {
     // Idle inside the gap is listed, and is not JS: the 25 ms above does not hold its 10.
     expect(row('(idle)')).toMatchObject({ selfMs: 10 });
     expect(samplesIn(TRACE, GPU, gaps[0].from, gaps[0].to).sampledMs).toBe(0);
+  });
+
+  it('times a reading from the last press, and from the first frame when nothing was pressed', () => {
+    expect(timeZero([], 1234)).toBe(1234);
+    expect(timeZero([5000], 1234)).toBe(5000);
+    // A page with a press on open ground before the order: the order is time 0.
+    expect(timeZero([5000, 8700], 1234)).toBe(8700);
   });
 });

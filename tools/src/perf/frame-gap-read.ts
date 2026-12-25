@@ -1,7 +1,7 @@
 /**
  * GH-3181: read a Chrome trace taken by `frame-gap-trace.ts` and say what filled each long gap between two frames.
  *
- *   tsx src/perf/frame-gap-read.ts <trace.json> [--over=30] [--after-mark=gap:pointerdown] [--top=14]
+ *   tsx src/perf/frame-gap-read.ts <trace.json> [--over=30] [--after-mark=gap:pointerdown] [--top=14] [--min=1.5] [--window=a,b]
  *
  * A frame is one `gap:frame` measure (the page's wrap of `renderer.frame`, plus the one-pixel read when it was on). A gap
  * is the time from one frame's START to the next one's: at 60 Hz it is 16.7 ms. For each gap over `--over` it prints, for
@@ -118,6 +118,14 @@ export function marksOf(events: readonly TraceEvent[], name: string): number[] {
 }
 
 /** The gaps over `overMs`, start to start. `after`: only gaps that end after this time (trace clock, microseconds). */
+/**
+ * Time 0 of a reading: the LAST press, or the first frame when there is none. A `+press` page has two (the press on open
+ * ground, then the order), and the order is the one a gap is timed from; the earlier press shows at a negative time.
+ */
+export function timeZero(marks: readonly number[], firstFrame: number): number {
+  return marks.length === 0 ? firstFrame : marks[marks.length - 1];
+}
+
 export function gapsOf(frames: readonly Frame[], overMs: number, after = -Infinity): Gap[] {
   const out: Gap[] = [];
   for (let i = 0; i + 1 < frames.length; i++) {
@@ -339,7 +347,7 @@ function main(): void {
     return;
   }
   const marks = marksOf(events, markName);
-  const t0 = marks[0] ?? frames[0].start;
+  const t0 = timeZero(marks, frames[0].start);
   const starts = frames.map((f) => f.start);
   const deltas = starts
     .slice(1)
@@ -349,9 +357,33 @@ function main(): void {
   console.log(
     `${file}\n  ${events.length} events, ${frames.length} frames over ${((starts[starts.length - 1] - starts[0]) / 1e6).toFixed(2)} s; ` +
       `start-to-start median ${pct(0.5).toFixed(1)} ms, p95 ${pct(0.95).toFixed(1)} ms, worst ${deltas[deltas.length - 1].toFixed(1)} ms; ` +
-      `${markName}: ${marks.length === 0 ? 'none (times are from the first frame)' : `${marks.length}, the first is time 0`}`
+      `${markName}: ${
+        marks.length === 0
+          ? 'none (times are from the first frame)'
+          : `${marks.length}, the last is time 0${
+              marks.length > 1
+                ? ` (the others at ${marks
+                    .slice(0, -1)
+                    .map((m) => ((m - t0) / 1000).toFixed(0))
+                    .join(', ')} ms)`
+                : ''
+            }`
+      }`
   );
-  const gaps = gapsOf(frames, over);
+  // `--window=a,b`: read that stretch (ms from time 0) as if it were one gap, whatever the frames did in it.
+  const win = arg('window', '');
+  const gaps: Gap[] = win
+    ? [
+        {
+          index: -1,
+          ms: Number(win.split(',')[1]) - Number(win.split(',')[0]),
+          outsideMs: 0,
+          from: t0 + Number(win.split(',')[0]) * 1000,
+          to: t0 + Number(win.split(',')[1]) * 1000,
+          frameEnd: 0,
+        },
+      ]
+    : gapsOf(frames, over);
   console.log(
     `  gaps over ${over} ms: ${gaps.length === 0 ? 'none' : gaps.map((g) => `${g.ms.toFixed(1)} ms at ${((g.from - t0) / 1000).toFixed(0)} ms`).join(', ')}`
   );
