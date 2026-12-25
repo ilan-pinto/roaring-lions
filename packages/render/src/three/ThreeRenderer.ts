@@ -160,11 +160,11 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
+import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
-import { CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
-import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, type TendMan } from './units/tend';
+import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
+import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
+import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -9354,7 +9354,7 @@ export class ThreeRenderer implements Renderer {
     if (!this.lightCasualties.has(entity.typeId)) return;
     const carrier = st.carriedBy[man];
     if (hold?.phase === 'reach') {
-      if (!this.onBack.has(man) && hold.t >= ROLL_TO_PULL.from) this.layDown(man, ROLL_TO_PULL.to - ROLL_TO_PULL.from);
+      if (!this.onBack.has(man) && (hold.t >= ROLL_TO_PULL.latest || this.haveHold(hold.medic))) this.layDown(man, Math.min(ROLL_TO_PULL.s, KNEEL_S - hold.t));
     } else if (carrier >= 0 || hold !== undefined) {
       if (carrier >= 0 && this.sim.unitTypes[st.typeIdx[carrier]].rescue !== null) this.onBack.add(man);
       // Out of the pull and still aboard: when he is laid down it is not from there.
@@ -9379,18 +9379,24 @@ export class ThreeRenderer implements Renderer {
     poseLightBody(light, dt);
   }
 
+  /** Both men of the team are down to the man they turn over, their hands on him. */
+  private haveHold(medic: number): boolean {
+    const squad = this.meshUnitEntities.get(medic)?.squad;
+    return squad?.squad === true && squad.figures.every((f) => f.player?.currentClip === RESCUE_CLIPS.medicRoll && easeDone(f));
+  }
+
   /** How far the man a medic team kneels at has been turned over, 0 to 1; null when there is nobody to turn. `there`: both men are
-   *  at his sides, and he is started on. */
-  private rollOf(medic: number, entity: MeshUnitEntity, hold: TakeHold | undefined, there: boolean): number | null {
+   *  at his sides, and he is started on. `coming`: they are on their way to take hold of him, and whoever is at his side bends down. */
+  private rollOf(medic: number, entity: MeshUnitEntity, hold: TakeHold | undefined, there: boolean, coming: boolean): number | null {
     const st = this.sim.state;
-    const man = hold?.phase === 'reach' ? hold.man : hold === undefined && st.medState[medic] === MED_TREATING ? st.medTarget[medic] : -1;
+    const man = hold?.phase === 'reach' ? hold.man : hold === undefined && (coming || st.medState[medic] === MED_TREATING) ? st.medTarget[medic] : -1;
     if (man < 0 || !entity.actions.has(RESCUE_CLIPS.medicRoll) || !this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[man]].id)) return null;
     if (!this.onBack.has(man)) {
-      return hold === undefined && there && !this.layDown(man, ROLL_S) ? null : 0;
+      return hold === undefined && !coming && there && this.haveHold(medic) && !this.layDown(man, ROLL_S) ? null : 0;
     }
     const light = this.lightBodies.get(man);
     if (!light) return null;
-    return light.left > 0 || hold !== undefined ? rolled(light) : null;
+    return light.left > 0 || hold !== undefined || coming ? rolled(light) : null;
   }
 
   /**
@@ -11214,12 +11220,16 @@ export class ThreeRenderer implements Renderer {
       tend: TendMan | null;
       /** They mean to drag him: each goes to the side he will pull from. */
       take: boolean;
+      /** ... and the sim has not taken hold of him yet. */
+      coming: boolean;
       /** Seconds until the sim is near enough to take hold of him. */
       takeIn: number;
       /** The side of him the first man goes to, where it is given; else the nearer. */
       side: 1 | null;
       /** How far they have turned him over (`roll` is what they play). */
       roll: number | null;
+      /** They treat him from further off, and there is nobody to shoot at. */
+      watch: boolean;
     }
   ): void {
     const M = METRES_PER_TILE;
@@ -11297,7 +11307,7 @@ export class ThreeRenderer implements Renderer {
       const jogs = afoot && !c.take && (way.length > 1 || pastPace > 1.2 * TEND_STEP_M_S);
       // One who goes to take hold is there when the sim is, not before, and brakes in time to stop at his place.
       const brake = Math.sqrt(2 * FIGURE_ACCEL_M_S2 * toGo);
-      const pace = c.take ? Math.min(TAKE_STEP_M_S, toGo / Math.max(c.takeIn, 1e-3), brake) : rising ? 0 : jogs ? Math.min(ROUND_STEP_M_S, brake) : TEND_STEP_M_S;
+      const pace = c.take ? Math.min(TAKE_STEP_M_S, toGo / Math.max(c.takeIn - TAKE_LEAD_S, 1e-3), brake) : rising ? 0 : jogs ? Math.min(ROUND_STEP_M_S, brake) : TEND_STEP_M_S;
       const [goX, goZ] = [tx + f.tendX, tz + f.tendZ];
       let left = toGo > 0 ? Math.min(toGo, pace * c.dt) : 0;
       for (const p of way) {
@@ -11314,7 +11324,7 @@ export class ThreeRenderer implements Renderer {
       [f.goX, f.goZ] = [tx, tz];
       const faceHim = place !== null && (!(c.take || jogs) || Math.hypot(place.x - f.follower.x, place.z - f.follower.z) <= TEND_TURN_M);
       // One who goes round him faces where he goes, chest and all, not the way the team aims.
-      f.tendYaw = faceHim ? place.yaw : jogs ? (pastPace > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : -Math.atan2(way[0].z - goZ, way[0].x - goX)) : null;
+      f.tendYaw = faceHim ? place.yaw : jogs ? (pastPace > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : -Math.atan2(way[0].z - goZ, way[0].x - goX)) : c.watch && !moving ? c.aimYaw - (f.slot.z < 0 ? -1 : 1) * WATCH_RAD : null;
       if (!squad.started || !f.started) {
         f.follower.x = tx;
         f.follower.z = tz;
@@ -11363,13 +11373,13 @@ export class ThreeRenderer implements Renderer {
       let base: ClipName = c.desiredClip;
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
       else if (base === 'move' || base === 'moveFire') base = stepping ? base : c.anim.firing ? 'fire' : 'idle';
-      else if (afoot && (stepping || !c.take)) base = stepping ? 'move' : 'idle'; // from his very first step, and through a halt on the way
+      else if (afoot && (stepping || !c.take || c.coming)) base = stepping ? 'move' : 'idle'; // from his very first step, and through a halt on the way
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       const rolls = c.roll !== null && k.clip === RESCUE_CLIPS.medicRoll;
       // Down to a man they turn over: it starts bent deep over him, too far for the usual blend to go in its time.
       const bends = rolls && before !== null && before !== k.clip && before !== RESCUE_CLIPS.medicTreat;
-      if (bends) f.ease = easeFrom(f, f.follower, f.follower);
+      if (bends) f.ease = easeFrom(f, f.follower, f.follower, BEND_S);
       applyMeshClip(f.player, k.clip, k.scrub === null && !rolls ? undefined : { once: true, cut: bends });
       const action = f.player.actions.get(f.player.currentClip ?? k.clip);
       if (action && before !== f.player.currentClip && k.scrub === null) {
@@ -11814,10 +11824,12 @@ export class ThreeRenderer implements Renderer {
           const p = tendPlace(tend, f.index % 2 === 0 ? 1 : -1);
           return f.started && Math.hypot(p.x - f.follower.x, p.z - f.follower.z) <= REACHED_M;
         });
-        const roll = tend !== null ? this.rollOf(i, entity, hold, there) : null;
+        const coming = take && hold === undefined;
+        const roll = tend !== null ? this.rollOf(i, entity, hold, there, coming) : null;
         // The man who pulls is on the side he comes over to, and nobody changes sides once he is over.
         const side = take || (tend !== null && this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[st.medTarget[i]]].id)) ? 1 : null;
-        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip: roll === null ? desiredClip : RESCUE_CLIPS.medicRoll, depthTarget: afar ? 1 : depthTarget, heading, fromSim: reading.fromSim && !afar, dt, nowS, tend, take, takeIn, side, roll });
+        const watch = afar && st.curTarget[i] < 0 && st.curStructure[i] < 0;
+        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip: roll === null ? desiredClip : RESCUE_CLIPS.medicRoll, depthTarget: afar ? 1 : depthTarget, heading, fromSim: reading.fromSim && !afar, dt, nowS, tend, take, coming, takeIn, side, roll, watch });
       } else {
         // A team drawn as one. Its legs still face where it is going (the
         // moonwalk, finding #5: the sim moves a unit at full speed while its

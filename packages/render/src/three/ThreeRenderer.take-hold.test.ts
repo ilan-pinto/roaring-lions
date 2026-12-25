@@ -170,7 +170,8 @@ interface Frame {
   readonly medic: { readonly x: number; readonly y: number; readonly yaw: number; readonly clip: string | null; readonly rate: number; /** How far into the drag clip, seconds. */ readonly dragAt: number };
   /** Each medic's hips in the world, and against the casualty: along (towards his head), side (his right), how far off
    *  facing him he is drawn (radians), and his clip. */
-  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number; readonly head: readonly [number, number, number]; readonly rifle: readonly [number, number, number]; readonly boots: number }[];
+  readonly medics: readonly { readonly along: number; readonly side: number; readonly off: number; readonly twisted: boolean; readonly clip: string | null; readonly x: number; readonly z: number; readonly head: readonly [number, number, number]; readonly rifle: readonly [number, number, number]; readonly boots: number; /** The way he faces, three.js yaw. */ readonly yaw: number;
+    /** While he is at the clip that turns the man over: from his nearer hand to him, both as drawn. */ readonly reach: number }[];
 }
 
 /** The lowest drawn point of a medic's boots and shins, world units: every vertex, skinned as the shader does. */
@@ -189,6 +190,36 @@ function lowest(root: THREE.Object3D, prefix: string): number {
     sk.geometry = drawn;
   });
   return low;
+}
+
+/** Every drawn point of `root`, metres in the world, `of` the bones given (all), and at least `out` metres along from the bone's own head. */
+function points(root: THREE.Object3D, of: ((bone: string) => boolean) | null = null, out = 0): THREE.Vector3[] {
+  const all: THREE.Vector3[] = [];
+  const head = new THREE.Vector3();
+  root.traverseVisible((o) => {
+    const sk = o as THREE.SkinnedMesh;
+    const copy = whole.get(sk.geometry);
+    if (!sk.isSkinnedMesh || !copy) return;
+    const drawn = sk.geometry;
+    sk.geometry = copy;
+    const bones = copy.getAttribute('skinIndex');
+    for (let k = 0; k < bones.count; k++) {
+      const bone = sk.skeleton.bones[bones.getX(k)];
+      if (of && !of(bone.name)) continue;
+      const v = sk.getVertexPosition(k, new THREE.Vector3()).applyMatrix4(sk.matrixWorld).multiplyScalar(3);
+      if (out === 0 || v.distanceTo(bone.getWorldPosition(head).multiplyScalar(3)) > out) all.push(v);
+    }
+    sk.geometry = drawn;
+  });
+  return all;
+}
+
+/** From the nearer hand of the medic to the man, metres. */
+function handToMan(team: THREE.Object3D, prefix: string, man: THREE.Object3D): number {
+  const his = points(man);
+  let near = Infinity;
+  for (const h of points(team, (b) => b.startsWith(`${prefix}_forearm`), 0.25)) for (const v of his) near = Math.min(near, h.distanceTo(v));
+  return near;
 }
 
 interface Scene {
@@ -319,7 +350,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
         // Facing him is facing his long axis from the side he is on.
         const toX = -Math.sign(side) * s;
         const toZ = -Math.sign(side) * c;
-        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3, head: [head.x * 3, head.y * 3, head.z * 3], rifle: [rifle.x * 3, rifle.y * 3, rifle.z * 3], boots: (lowest(t.root, f.prefix) - t.root.position.y) * 3 };
+        return { along: dx * c - dz * s, side, off: Math.acos(Math.min(1, (ahead.x * toX + ahead.z * toZ) / Math.hypot(ahead.x, ahead.z))), twisted: f.turned, clip: t.squad!.asOne ? t.currentClip : f.player!.currentClip, x: hip.x * 3, z: hip.z * 3, head: [head.x * 3, head.y * 3, head.z * 3], rifle: [rifle.x * 3, rifle.y * 3, rifle.z * 3], boots: (lowest(t.root, f.prefix) - t.root.position.y) * 3, yaw: Math.atan2(-ahead.z, ahead.x), reach: !t.squad!.asOne && f.player!.currentClip === 'roll' ? handToMan(t.root, f.prefix, m.root) : Infinity };
       }),
     });
   };
@@ -360,6 +391,9 @@ const offPlace = (m: { readonly side: number; readonly along: number }): number 
   return Math.hypot(Math.abs(m.side) - at.out, m.along - at.along);
 };
 
+/** `up` of a man who has been turned 5 degrees off his front. */
+const TURNED_5 = -Math.cos((5 * Math.PI) / 180);
+
 /** What is wrong with a take-hold, by name. */
 function faults(f: readonly Frame[]): string[] {
   const out = new Set<string>();
@@ -377,9 +411,14 @@ function faults(f: readonly Frame[]): string[] {
   const hold = reach.at(-1);
   if (hold?.medics.some((m) => offPlace(m) > 0.2 || m.clip !== 'roll')) out.add('not at his sides when they pull');
   if (reach.some((x) => x.medics.some((m) => (m.clip === 'treat' || m.clip === 'roll' || m.clip?.startsWith('kneel')) && offPlace(m) > 0.35))) out.add('slides on his knees');
-  // On the walk up nobody runs on ahead and waits there: the furthest off the team's own position is when it takes hold.
+  const turning = reach.filter((x) => x.up > TURNED_5 && x.up < 0.5);
+  if (turning.some((x) => x.medics.every((m) => m.reach > 0.06))) out.add('turns over by himself');
+  else if (turning.some((x) => x.medics.some((m) => m.reach > 0.06))) out.add('one man turns him');
+  if (f.some((x) => x.t < 0 && x.medics.some((m) => m.clip === 'roll' && offPlace(m) > 0.25))) out.add('bends down on the way');
+  // On the walk up nobody runs on ahead and waits there: the furthest off the team's own position is when it takes hold, but for
+  // the 0.18 s they are there before it (`TAKE_LEAD_S`), half a metre at the team's pace.
   const ahead = f.filter((x) => x.t < 0).map((x) => Math.max(...x.medics.map((m) => Math.hypot(m.x - x.at.x * 3, m.z - x.at.y * 3))));
-  if (ahead.length > 0 && Math.max(...ahead) > ahead.at(-1)! + 0.15) out.add('ran on ahead of the team');
+  if (ahead.length > 0 && Math.max(...ahead) > ahead.at(-1)! + 0.15 + 0.51) out.add('ran on ahead of the team');
   // Their bodies go from one pose to the next: no head and no rifle is somewhere else a frame later.
   for (let k = 1; k < f.length; k++) f[k].medics.forEach((m, j) => {
     const was = f[k - 1].medics[j];
@@ -436,9 +475,24 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     expect(TAKE_REACH_TILES).toBeCloseTo(Math.sqrt(DRAG_HOLD_REACH_SQ / 65536), 3);
   });
 
+  it('they are down to him early in the halt, so that he does not have to be thrown over', () => {
+    const f = play({ medic: [9.5, 8.5], ticks: 9 }).filter((x) => x.phase === 'reach');
+    const [from, to] = [f.find((x) => x.up > TURNED_5)!.t, f.find((x) => x.up > 0.99)!.t];
+    expect(from).toBeLessThan(0.12);
+    expect(to - from).toBeGreaterThan(0.15);
+    expect(to).toBeLessThan(KNEEL_S - 0.05);
+  });
+
+  it('from two steps away, starting from a halt', () => {
+    // No time for both to get there before the sim takes hold: the first of them starts to turn him, the other joins in.
+    expect(faults(play({ medic: [9.5, 6.4], ticks: 110 }))).toEqual(['one man turns him']);
+  });
+
   it('from the side, and from beyond him', () => {
     expect(faults(play({ medic: [9.5, 8.5], ticks: 110 }))).toEqual([]);
-    expect(faults(play({ medic: [11.5, 5.5], ticks: 110 }))).toEqual([]);
+    // Coming up on his left, the man who pulls has the way to the far side: the other starts to turn him a tenth of a second before
+    // he has hold too.
+    expect(faults(play({ medic: [11.5, 5.5], ticks: 110 }))).toEqual(['one man turns him']);
   });
 
   it('a drag of a few steps is drawn whole all the same: the take-hold outlasts it', () => {
@@ -446,12 +500,14 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     expect(f.filter((x) => x.state === MED_DRAGGING).at(-1)!.t).toBeLessThan(1); // 0.4 s of it kneeling
     expect(f.some((x) => x.phase === 'pull' && x.state === MED_TREATING)).toBe(true);
     // He stood beside him already, so the far medic has 0.4 s to get round: he takes hold from where he has got to.
-    expect(faults(f)).toEqual(['not at his sides when they pull']);
+    // Nobody has got down to him in that time either, and the sim gives no more: he is turned with no hands on him.
+    expect(faults(f)).toEqual(['not at his sides when they pull', 'turns over by himself']);
     expect(f.at(-1)!.man.shown).toBe(true);
   });
 
   it('a man who falls beside the medic and is taken in the same tick lies where he fell', () => {
-    expect(faults(play({ medic: [9.3, 5.5], ticks: 110, fallsLate: true }))).toEqual([]);
+    // The two are still on their way round him when the 0.4 s are up (see above).
+    expect(faults(play({ medic: [9.3, 5.5], ticks: 110, fallsLate: true }))).toEqual(['turns over by himself']);
   });
 
   it('the team faces the way it goes during the drag, and he does not swing round once put down', () => {
@@ -637,6 +693,7 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
     for (const x of turning) for (const m of x.medics) {
       expect(m.clip).toBe('roll');
       expect(offPlace(m)).toBeLessThan(0.25);
+      if (x.up < 0.5) expect(m.reach).toBeLessThan(0.06); // a hand of each on him: he does not turn by himself
     }
     for (let k = 1; k < t.length; k++) expect(t[k].up).toBeGreaterThan(t[k - 1].up - 0.01); // never back
     expect(t.at(-1)!.up).toBeGreaterThan(0.99);
@@ -666,6 +723,22 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
     const clips = treated(f).filter((x) => x.t > 1).flatMap((x) => x.medics.map((m) => m.clip));
     expect(clips.length).toBeGreaterThan(100);
     expect(new Set(clips)).toEqual(new Set(['kneel']));
+  });
+
+  it('... and with nobody to shoot at neither points his carbine at him: each watches his own side; an enemy they turn to', () => {
+    const away = (x: Frame, m: Frame['medics'][number]): number => {
+      const [dx, dz] = [x.man.x * 3 - m.x, x.man.y * 3 - m.z];
+      return angle(m.yaw, -Math.atan2(dz, dx));
+    };
+    const alone = treated(play({ medic: [11.3, 5.5], ticks: 60, quiet: true })).filter((x) => x.t > 2);
+    expect(alone.length).toBeGreaterThan(30);
+    for (const x of alone) {
+      for (const m of x.medics) expect(away(x, m)).toBeGreaterThan(Math.PI / 3);
+      expect(angle(x.medics[0].yaw, x.medics[1].yaw)).toBeGreaterThan(2);
+    }
+    // He is 5 tiles past them, the other way.
+    const met = treated(play({ medic: [11.3, 5.5], ticks: 100, quiet: true, armedFrom: 40 })).at(-1)!;
+    for (const m of met.medics) expect(angle(m.yaw, 0)).toBeLessThan(0.3);
   });
 
   it('he is the same picture in every drawing: the very materials of the full man, with nothing of his own on the card', () => {

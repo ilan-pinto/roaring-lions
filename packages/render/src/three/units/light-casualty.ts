@@ -20,7 +20,7 @@ import { rampForRole, type MeshFaction } from './mesh-role';
 import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { METRES_PER_TILE } from './squad-motion';
 import { asSurrenderArms } from './surrender-arms';
-import { easeBone, stepPoseEase, takePoseEaseOff, type PoseEase } from './squad-rig';
+import { EASE_S, easeBone, stepPoseEase, takePoseEaseOff, type PoseEase } from './squad-rig';
 import { figureRimFor, surfaceMaterialFor, type SurfaceTable } from './unit-surface';
 
 /** On a mesh in the GLB, and on the mesh the renderer makes of it: the unit type whose material it wears. */
@@ -169,10 +169,12 @@ export interface LightBody {
   crawled: number;
 }
 
-/** He is over in this long when two men turn him where they treat him, and in what the sim leaves them when they mean to pull him:
- *  they are on their knees and have hold of him after the first, and he is on his back before the team sets off. */
+/** He is over in this long when two men turn him where they treat him; and when they mean to pull him in this long, or what the sim
+ *  leaves them of its halt once they have hold of him. One who is not down to him by `latest` seconds into it is not waited for. */
 export const ROLL_S = 0.9;
-export const ROLL_TO_PULL = { from: 0.12, to: 0.4 } as const;
+export const ROLL_TO_PULL = { s: 0.28, latest: 0.18 } as const;
+/** They bend down to him in this long, seconds: in a quarter of a second their heads drop too fast to follow. */
+export const BEND_S = 0.3;
 /** A man on his back who crawls this long has turned over again by himself. */
 export const CRAWLED_S = 0.25;
 
@@ -270,5 +272,5 @@ export function easeCasualtyFrom(was: CasualtyPose, hips: THREE.Object3D, x: num
     }
     bones.push(easeBone(o, q, p));
   });
-  return { t: 0, bones };
+  return { t: 0, s: EASE_S, bones };
 }

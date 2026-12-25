@@ -146,9 +146,11 @@ export interface FigureRig {
 /** A figure on his way from one pose to the clip that plays now. */
 export interface PoseEase {
   t: number;
+  /** How long it takes, seconds. */
+  readonly s: number;
   readonly bones: { readonly bone: THREE.Object3D; readonly fromQ: THREE.Quaternion; readonly fromP: THREE.Vector3; readonly q: THREE.Quaternion; readonly p: THREE.Vector3; put: boolean; /** Last frame, as drawn. */ drawn: { readonly q: THREE.Quaternion; readonly p: THREE.Vector3 } | null }[];
 }
-/** From his knee into the drag, and from the drag to his knee beside the man, seconds. */
+/** From his knee into the drag, and from the drag to his knee beside the man, seconds, unless the caller says. */
 export const EASE_S = 0.35;
 
 export interface SquadRig {
@@ -310,7 +312,7 @@ export function putBackClean(rig: SquadRig): void {
 
 /** Keep the pose this figure stands in. The clip he is in has him at `at` and the next one at `to`, metres in the team's
  *  frame: his group makes up the difference, so the pose is kept as if he were at `to` already. */
-export function easeFrom(f: FigureRig, at: { readonly x: number; readonly z: number }, to: { readonly x: number; readonly z: number }): PoseEase | null {
+export function easeFrom(f: FigureRig, at: { readonly x: number; readonly z: number }, to: { readonly x: number; readonly z: number }, s = EASE_S): PoseEase | null {
   if (!f.group) return null;
   const bones: PoseEase['bones'] = [];
   // Still on his way from another pose: what was drawn is between the two, and is no longer on his bones (`putBackClean`).
@@ -322,8 +324,11 @@ export function easeFrom(f: FigureRig, at: { readonly x: number; readonly z: num
     if (o.parent === f.group) fromP.add(new THREE.Vector3(to.x - at.x, 0, to.z - at.z));
     bones.push(easeBone(o, (was?.q ?? o.quaternion).clone(), fromP));
   });
-  return { t: 0, bones };
+  return { t: 0, s, bones };
 }
+
+/** He is in the pose he was on his way to, but for his last few centimetres. */
+export const easeDone = (f: FigureRig): boolean => f.ease === null || f.ease.t >= 0.85 * f.ease.s;
 
 /** `bone`, on its way from (`fromQ`, `fromP`), in its parent's frame. */
 export function easeBone(bone: THREE.Object3D, fromQ: THREE.Quaternion, fromP: THREE.Vector3): PoseEase['bones'][number] {
@@ -351,7 +356,7 @@ export function stepEase(f: FigureRig, dt: number): void {
 /** ... for any bones; null once nothing is left of the old pose. */
 export function stepPoseEase(e: PoseEase | null, dt: number): PoseEase | null {
   if (!e) return null;
-  const u = Math.min(1, e.t / EASE_S);
+  const u = Math.min(1, e.t / e.s);
   e.t += dt;
   if (u >= 1) return null;
   const w = u * u * (3 - 2 * u);

@@ -26,8 +26,13 @@ export const TEND_STEP_M_S = 1.2;
 export const TAKE_STEP_M_S = 4.2;
 /** ... and one who has to go round him to his side: the team's own pace, or he would spend half the treatment on the way. */
 export const ROUND_STEP_M_S = 2.8;
+/** They are at his sides this long before the sim takes hold of him, seconds: to turn him over they have to get down to him first. */
+export const TAKE_LEAD_S = 0.18;
 /** The sim takes hold of him from this near (`DRAG_HOLD_REACH_SQ`, pinned by test). */
 export const TAKE_REACH_TILES = 0.35;
+/** Treating a man from further off, with nobody to shoot at, the two do not point their carbines at him: each watches his own side,
+ *  this far round from the line to him. */
+export const WATCH_RAD = (75 * Math.PI) / 180;
 /** On his way to take hold a man faces where he goes, and turns to the casualty this near his place, metres. */
 export const TEND_TURN_M = 0.5;
 
