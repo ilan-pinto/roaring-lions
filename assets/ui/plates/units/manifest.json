@@ -36,8 +36,8 @@
         270,
         229
       ],
-      "glb_sha256": "b3af33bd909d522f531c6f44971ecf15a631141111b6abbaa2f81f410a569592",
-      "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)"
+      "glb_sha256": "86b8ead83a4454a5d6884716e80a50cb9b72d136805110acc6eaebfc0d423edf",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "attack_drone": {
       "file": "attack_drone.jpg",
