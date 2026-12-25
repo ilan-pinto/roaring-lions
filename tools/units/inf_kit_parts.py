@@ -169,6 +169,7 @@ class Team:
     pouch_turn_max: float = None    # the furthest (degrees) `clear_pouches` may turn a pair of belt pouches off its nominal angles (None: the search's own 120)
     torso_from_joints: tuple = None   # (m under the shoulder joints, m under the spine joint): the carrier's collar and hem, the yoke and the radio rows on each figure's OWN trunk
     carrier_trim: dict = None    # cut a v7 carrier to a plate carrier's outline: {half_w, drop, corner} (`inf_kit_v7._carrier_trim`)
+    carrier_back: dict = None    # GH-3177: a v7 carrier's hidden inner back wall is dropped, and {out: {man: m}} pushes his lower back out (`inf_kit_v7._carrier_back`)
     headset_below_rim: float = None   # the ear cup's centre this far under each figure's OWN helmet rim (not 1.572 m, the Rifle Squad's metres)
     headset_clear_gun: float = None   # ...and both cups raised, in 2 mm steps up to this (plus one step of air), until no gun triangle crosses one in any sampled key
     groin_wrap: bool = False     # a v7 groin apron is turned to face the way the belt's front faces under it (a body whose hips stand turned)
@@ -243,7 +244,9 @@ TEAMS = {
                       # clears the grip, arm, neck and throat on this carrier; it returns later as a smaller wrist-strapped part
                       drop=("nvg_mount", "deltoid", "sleeve", "eud"), baked_mount=True, helmet_front_trim=60.0, torso_ring_cap=True,
                       # the lead (9 Nov, GH-746): the approved v7 kit set is fitted to this figure
-                      v7=True, part_tris=V7_PART_TRIS),
+                      v7=True, part_tris=V7_PART_TRIS,
+                      # GH-3177: the third man's own back stood through his back plate
+                      carrier_back=dict(out={"f2": 0.030})),
                       # (no `torso_vest_lum`: since 9 Nov the bake's vest is retinted to the carrier's coyote, so it is no
                       # longer the near-black texels the wraps used to find it by; the wraps fit the whole spine zone)
     # Combat Engineers (GH-826; infantry upgrade unit 1, the lead's approval of 12 Nov 2026). Since 13 Nov the team is ONE
