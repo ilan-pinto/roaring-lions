@@ -180,8 +180,8 @@ describe('a casualty of his own shape (GH-3184)', () => {
     expect(at(root, 'neck').distanceTo(at(stand('inf_medic_squad', 'drag'), 'med_a_casualty_nape'))).toBeGreaterThan(0.3);
   });
 
-  it('a change from lying to the pull and back has no jump, and he can stand again', () => {
-    const { root, man } = laid('office_worker');
+  it.each(['office_worker', 'wounded_sarim'] as const)('%s: a change from lying to the pull and back has no jump, and he can stand again', (who) => {
+    const { root, man } = laid(who);
     const before = drawn(root);
     const rig = stand('inf_medic_squad', 'drag');
     poseOwnInHands(man, 'drag', rig, 0);
@@ -194,6 +194,6 @@ describe('a casualty of his own shape (GH-3184)', () => {
     expect(jump(pulled, drawn(root))).toBeLessThan(0.02);
     raiseOwnCasualty(man);
     expect(root.getObjectByName('own_casualty')).toBeUndefined();
-    expect(jump(drawn(stand('office_worker', 'idle')), drawn(root))).toBeLessThan(0.001);
+    expect(jump(drawn(stand(who, who === 'wounded_sarim' ? 'idleWounded' : 'idle')), drawn(root))).toBeLessThan(0.001);
   });
 });

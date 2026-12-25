@@ -32,6 +32,8 @@ const HEEL_M = 0.1;
 const [ARM_BACK, ARM_OUT, FOREARM_FRONT, FOREARM_OUT] = [0.06, 0.22, 0.1, 0.1];
 /** Sat up, he is this much higher at the hips than when he lies: the seat of his trousers comes down with his back. Metres. */
 const SEAT_M = 0.06;
+/** Half way through a move that swings an arm or a foot past the ground he is this much higher, metres. */
+const SWING_M = 0.015;
 /** From one hold to the next, seconds. */
 const HOLD_EASE_S = 0.3;
 
@@ -198,6 +200,8 @@ export interface OwnCasualty {
   /** Who has him, and how: 'ground', 'drag' or 'carry'. A change is eased from where he was drawn. */
   held: OwnHold;
   /** What is left of the last change, in his unit's frame. */
+  /** How far the arms of one with a lying clip are from his clip's to his sides, 0 to 1. */
+  arms: number;
   ease: { t: number; readonly p: THREE.Vector3; readonly q: THREE.Quaternion; readonly bend: number } | null;
   bend: number;
 }
@@ -215,7 +219,7 @@ export function layOwnCasualty(root: THREE.Object3D, shape: OwnShape, yaw: numbe
   });
   const c: OwnCasualty = {
     shape, root, lay, bones, thighs: shape.thighs.map((n) => bone(lay, n)), fallen: fallen ? FALL_S : 0,
-    yaw: shape.falls ? yaw + Math.PI : yaw, held: 'ground', ease: null, bend: 0,
+    yaw: shape.falls ? yaw + Math.PI : yaw, held: 'ground', arms: 0, ease: null, bend: 0,
   };
   poseOwnOnGround(c, 0);
   return c;
@@ -237,12 +241,14 @@ const heels = new THREE.Vector3();
 export function poseOwnOnGround(c: OwnCasualty, dt: number): void {
   c.fallen = Math.min(FALL_S, c.fallen + dt);
   const u = c.shape.falls ? (c.fallen / FALL_S) ** 2 : 1;
-  poseBones(c, u);
-  if (u >= 1) return set(c, 'ground', c.shape.p, c.shape.q, 0, dt);
+  poseBones(c, c.shape.falls ? u : armsTo(c, 'ground', dt));
+  if (u >= 1) return set(c, 'ground', from.copy(c.shape.p).setY(c.shape.p.y + swing(c.arms)), c.shape.q, 0, dt);
   // Over his heels, and forward as he goes, so that he ends where the medics look for him.
   turn.setFromAxisAngle(Y, Math.PI).slerp(c.shape.q, u);
   heels.set(-HEEL_M, 0, 0);
-  const p = from.copy(heels).applyAxisAngle(Y, Math.PI).sub(heels.applyQuaternion(turn)).lerp(c.shape.p, u);
+  const p = from.copy(heels).applyAxisAngle(Y, Math.PI).sub(heels.applyQuaternion(turn))
+    .lerp(c.shape.p, u);
+  p.y += swing(u);
   set(c, 'ground', p, turn, 0, dt);
 }
 
@@ -252,7 +258,7 @@ export function poseOwnOnGround(c: OwnCasualty, dt: number): void {
  * stretcher he lies on it as he lay on the ground.
  */
 export function poseOwnInHands(c: OwnCasualty, hold: 'drag' | 'carry', rig: THREE.Object3D, dt: number): void {
-  poseBones(c, 1);
+  poseBones(c, c.shape.falls ? 1 : armsTo(c, hold, dt));
   c.fallen = FALL_S;
   const s = c.shape;
   const nape = pointIn(rig, bone(rig, RIG.nape));
@@ -279,6 +285,21 @@ export function poseOwnInHands(c: OwnCasualty, hold: 'drag' | 'carry', rig: THRE
   const q = turn.clone().multiply(s.q);
   const p = s.p.clone().sub(s.nape).applyQuaternion(turn).add(nape);
   set(c, hold, p, q, bend, dt);
+}
+
+const swing = (u: number): number => SWING_M * 4 * u * (1 - u);
+
+/** His arms go to his sides as the medics pull him, and back as he is put down; with a cut onto the stretcher and off it. */
+function armsTo(c: OwnCasualty, held: OwnHold, dt: number): number {
+  const to = held === 'ground' ? 0 : 1;
+  const step = held !== c.held && (held === 'carry' || c.held === 'carry') ? 1 : dt / HOLD_EASE_S;
+  c.arms += Math.max(-step, Math.min(step, to - c.arms));
+  return c.arms;
+}
+
+/** Nothing of a change of hold is left to draw: one with a lying clip of his own lies as it says. */
+export function atRest(c: OwnCasualty): boolean {
+  return c.held === 'ground' && c.ease === null && c.arms === 0;
 }
 
 function poseBones(c: OwnCasualty, u: number): void {

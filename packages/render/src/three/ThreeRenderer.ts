@@ -162,7 +162,7 @@ import {
 } from './units/squad-motion';
 import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
-import { layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
+import { atRest, layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, putCasualtyAway, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
@@ -2789,7 +2789,7 @@ export class ThreeRenderer implements Renderer {
   /** GH-3184: the casualties drawn as themselves (`units/own-casualty.ts`), and the medic teams whose own man is put away while
    *  they have one of them. */
   private readonly ownCasualties = new Map<number, OwnCasualty>();
-  private readonly handsFull = new Set<THREE.Object3D>();
+  private readonly handsFull = new Map<number, MeshUnitEntity>();
   private readonly carrierLast: Int32Array;
   /**
    * E6 (GH-274) chunk B: one instanced draw per swarm TYPE (`drone_swarm` is the only one), built
@@ -9323,8 +9323,6 @@ export class ThreeRenderer implements Renderer {
   /** Every light body off the stage; a man who lies on his back is given a new one the next time he is drawn. */
   private clearLightBodies(): void {
     for (const id of [...this.lightBodies.keys()]) this.dropLightBody(id);
-    this.ownCasualties.clear();
-    this.handsFull.clear();
   }
 
   /** `id` is drawn as his own full figure again. */
@@ -9408,12 +9406,13 @@ export class ThreeRenderer implements Renderer {
   }
 
   /** GH-3184: casualty `i` drawn as himself. One with a lying clip needs nothing until the medics have him. `seen`: he was drawn
-   *  before this frame, so he is seen to fall. */
-  private ownCasualty(i: number, entity: MeshUnitEntity, template: MeshUnitTemplate, seen: boolean): OwnCasualty | null {
+   *  before this frame, so he is seen to fall. `walks`: the sim moves a man who goes down where he stood to the nearest cover at his
+   *  own pace, so a civilian gets there on his feet and falls there; on his back he would slide. */
+  private ownCasualty(i: number, entity: MeshUnitEntity, template: MeshUnitTemplate, seen: boolean, walks: boolean): OwnCasualty | null {
     const known = this.ownCasualties.get(i);
     if (known && known.root === entity.root) return known;
     const shape = this.ownShape(template);
-    if (!shape || (!shape.falls && this.sim.state.carriedBy[i] < 0)) return null;
+    if (!shape || (shape.falls ? walks : this.sim.state.carriedBy[i] < 0)) return null;
     const own = layOwnCasualty(entity.root, shape, this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : entity.root.rotation.y, !seen);
     this.ownCasualties.set(i, own);
     return own;
@@ -9432,8 +9431,15 @@ export class ThreeRenderer implements Renderer {
    *  hands of the team that has them, whose own man is put away for as long. */
   private drawOwnCasualties(dt: number): void {
     const st = this.sim.state;
-    for (const root of this.handsFull) putCasualtyAway(root, false);
-    this.handsFull.clear();
+    for (const [id, rig] of this.handsFull) {
+      // The dead keep him put away, and so does a team that has just handed somebody over, until it stops carrying.
+      const gone = this.meshUnitEntities.get(id) !== rig;
+      const man = this.takeHolds.get(id)?.man ?? st.medTarget[id];
+      const another = man >= 0 && st.alive[man] === 1 && !this.ownCasualties.has(man);
+      if (!gone && !another && (rig.currentClip === RESCUE_CLIPS.medicDrag || rig.currentClip === RESCUE_CLIPS.medicCarry)) continue;
+      this.handsFull.delete(id);
+      if (!gone) putCasualtyAway(rig.root, false);
+    }
     for (const [i, own] of this.ownCasualties) {
       const entity = this.meshUnitEntities.get(i);
       if (!entity || entity.root !== own.root) {
@@ -9443,10 +9449,12 @@ export class ThreeRenderer implements Renderer {
       if (st.alive[i] === 0) continue;
       const hold = this.takeHoldOf(i);
       const medic = hold !== undefined ? (hold.phase === 'pull' ? hold.medic : -1) : st.carriedBy[i];
-      const rig = medic >= 0 && this.sim.unitTypes[st.typeIdx[medic]].rescue !== null ? this.meshUnitEntities.get(medic) : undefined;
+      const rig = medic >= 0 && st.alive[medic] === 1 && this.sim.unitTypes[st.typeIdx[medic]].rescue !== null ? this.meshUnitEntities.get(medic) : undefined;
       const clip = rig?.currentClip;
       if (!rig || (clip !== RESCUE_CLIPS.medicDrag && clip !== RESCUE_CLIPS.medicCarry)) {
         poseOwnOnGround(own, dt);
+        // His own clip has him again: he may crawl.
+        if (!own.shape.falls && st.carriedBy[i] < 0 && atRest(own)) this.standUp(i);
         continue;
       }
       entity.root.position.copy(rig.root.position);
@@ -9456,7 +9464,7 @@ export class ThreeRenderer implements Renderer {
       this.meshBodyYaw[i] = own.yaw;
       this.meshBodyYawSet[i] = 1;
       poseOwnInHands(own, clip === RESCUE_CLIPS.medicDrag ? 'drag' : 'carry', rig.root, dt);
-      this.handsFull.add(rig.root);
+      this.handsFull.set(medic, rig);
       putCasualtyAway(rig.root, true);
     }
   }
@@ -11908,8 +11916,10 @@ export class ThreeRenderer implements Renderer {
         if (lies && held) squad.casualtyEase = easeCasualtyFrom(keepCasualtyPose(lies.hips, hold!.x, hold!.y, hold!.yaw), held, hold!.x, hold!.y, hold!.yaw);
       }
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
-      const own = down ? this.ownCasualty(i, entity, template, seen) : this.standUp(i);
-      if (woundedHiddenByCarry(down, st.carriedBy[i]) || (down && hold !== undefined)) {
+      const own = down ? this.ownCasualty(i, entity, template, seen, anim.speed > 0 && hold === undefined && !carried) : this.standUp(i);
+      // The sim lets go of him a tick after his carriers died.
+      const dropped = own !== null && carried && st.alive[st.carriedBy[i]] === 0;
+      if (woundedHiddenByCarry(down, dropped ? -1 : st.carriedBy[i]) || (down && hold !== undefined)) {
         if (hold?.phase !== 'reach') entity.root.visible = false;
         this.meshBodyYawSet[i] = 0; // put down, he lies the way he was put, and does not turn to it on the ground
       }
@@ -12017,6 +12027,8 @@ export class ThreeRenderer implements Renderer {
       if (id < n && st.alive[id] !== 0) continue;
       this.meshUnitEntities.delete(id);
       this.dropLightBody(id); // the death is his own figure's
+      // Handed over off the stretcher he is gone with it, and does not fade on the ground.
+      const handedOver = (this.ownCasualties.get(id)?.held ?? 'ground') !== 'ground' && this.evacuated.has(id);
       const laid = this.settleOwnCasualty(id, entity);
       this.onBack.delete(id);
       this.inHands.delete(id);
@@ -12054,8 +12066,8 @@ export class ThreeRenderer implements Renderer {
       // GH-85: the third fork -- a charge carrier whose own warhead went off
       // (`this.detonated`, latched in `onEvents`) leaves no body, exactly as
       // a removed unit leaves none: the blast is the whole of its end.
-      if (this.evacuated.has(id)) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
-      else if (id < n && (st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
+      if (this.evacuated.has(id) && !handedOver) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+      else if (id < n && (handedOver || st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
         this.scene.remove(entity.root);
         disposeMeshUnitEntity(entity);
       } else {

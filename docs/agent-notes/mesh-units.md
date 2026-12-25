@@ -1453,3 +1453,9 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 - **Which file a figure came from is on its template (`file`)**, with the build's hash in the name. A new kind of casualty with no row
   is named by `own_casualty_roster.test.ts`; in the game he would be the soldier again.
 - **He who dies of a wound on his back fades there** (`beginMeshDeath`'s `lying`): no second fall.
+- **A civilian who is hit makes for cover first.** The sim's crawl moves one who goes down in place at his own walking pace, up to 2
+  tiles: he does it on his feet and falls where he stops. Laid down at once he slid there on his back.
+- **`ownCasualties` outlives a model load** (`clearLightBodies` leaves it alone): cleared, his figure was laid down inside itself, and
+  twice on the back is upright. A reload gives his unit a new root, and that is what ends it.
+- **The soldier stays put away until the clip lets go** (`handsFull`): on the tick somebody is handed over he is no casualty any more
+  and the medics still play `carry`.
