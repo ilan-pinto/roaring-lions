@@ -126,6 +126,11 @@ export const CARRY_SLING_DIR: V3 = [-0.05, 0.9, 0];
 export const TREAT_LEAN_EXTRA = 16;
 /** `treat`: one hand presses while the other eases off, up to this far (metres) up from its mark. */
 export const TREAT_STROKE = 0.03;
+/** `treat`: each man's back goes down this far on the one hand and up again on the other, degrees; the man at the chest is a quarter
+ *  of a turn behind the man at the hips. `u` is the clip's own turn. */
+export const TREAT_PRESS = 4;
+const pressTurn = (side: 1 | -1, u: number): number => u - (side < 0 ? Math.PI / 2 : 0);
+const pressLean = (side: 1 | -1, u: number): number => TREAT_PRESS * 0.5 * (1 - Math.cos(pressTurn(side, u)));
 /** `treat`: how far his chest rises and falls, degrees. */
 const BREATH_DEG = 0.7;
 /** `roll`: he goes this far toward the man who pulls while he is on his side, metres, and is eased back. */
@@ -268,13 +273,13 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
       for (const k of kneelers) {
         const m = rescue.treat.men.find((x) => x.prefix === k.prefix)!;
         const at = rescue.roll.men.find((x) => x.prefix === k.prefix)!;
-        kneelOver(p, k, m.lean, m.rock);
+        kneelOver(p, k, m.lean + pressLean(at.side, u), m.rock);
         const slot = rig.rest.get(rig.node(`${k.prefix}_root`))!.t;
         for (const [side, sgn] of [['L', 1], ['R', -1]] as const) {
           // hands alternate: one presses while the other eases off
           const ph = sgn > 0 ? 0 : Math.PI;
           const [along, across, y] = sgn === at.side ? m.head : m.hips;
-          const target: V3 = [slot[0] + at.out - at.side * across, y + 0.5 * TREAT_STROKE * (1 + Math.cos(u + ph)), slot[2] + at.side * (along - at.along)];
+          const target: V3 = [slot[0] + at.out - at.side * across, y + 0.5 * TREAT_STROKE * (1 + Math.cos(pressTurn(at.side, u) + ph)), slot[2] + at.side * (along - at.along)];
           const miss = twoBoneIK(rig, p, rig.node(`${k.prefix}_upperarm_${side}`), rig.node(`${k.prefix}_forearm_${side}`), hands(k.prefix, side), target, [-0.1, -1, sgn * 0.4]);
           const which = `${k.prefix} ${side}`;
           off.set(which, Math.max(off.get(which) ?? 0, miss));
@@ -308,7 +313,7 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
         const then = rescue.treat.men.find((x) => x.prefix === m.prefix)!;
         const go = Math.min(1, Math.max(0, (f - m.free) / (1 - m.free)));
         const let0 = go * go * (3 - 2 * go);
-        kneelOver(p, k, m.lean * (1 - let0) + then.lean * let0, m.rock * (1 - let0) + then.rock * let0);
+        kneelOver(p, k, m.lean * (1 - let0) + (then.lean + pressLean(m.side, 0)) * let0, m.rock * (1 - let0) + then.rock * let0);
         for (const [hand, sgn] of [['L', 1], ['R', -1]] as const) {
           // `L` is his right hand, at +z of his slot; facing the casualty from his side 1 that is the hand nearer the head.
           const holds = sgn === m.side ? m.shoulder : m.waist;
@@ -444,7 +449,7 @@ function applyDrag(
       rotateWorld(rig, p, n('spine'), pitch(-spec.lean));
       rotateWorld(rig, p, n('neck'), pitch(spec.lean * 0.55));
       rotateWorld(rig, p, n('head'), qaxis([0, 1, 0], -inner * deg(m.look)));
-      const strap = carry(rig, rig.worlds(p), man.trunk, [spec.grip[0], spec.grip[1], -Math.sign(m.z) * spec.grip[2]]);
+      const strap = carry(rig, rig.worlds(p), man.trunk, [spec.grip[0], spec.grip[1], Math.sign(m.z) * spec.grip[2]]);
       strapY.push(strap[1]);
       worst = Math.max(worst, twoBoneIK(rig, p, n(`upperarm_${m.hand}`), n(`forearm_${m.hand}`), hands(m.prefix, m.hand), strap, [-0.3, 0.2, -inner]));
       const other = m.hand === 'L' ? 'R' : 'L';

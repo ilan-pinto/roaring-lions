@@ -1419,11 +1419,17 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   back is 50 degrees up and hands laid toward the belt sank into his hips.
 - **`roll` is 0.9 s where he is treated without a pull, and 0.28 s in the 0.4 s the sim stands before one.** Both men hold his far
   side; `rescue.ts` refuses a hand more than 6 cm off its hold while it holds. The medics scrub it by how far HE is, so they cannot part.
+- **He turns when their hands are on him, not on a timer** (`haveHold`). The clip's hands were on him from the first frame; the DRAWN
+  hands were 20-30 cm off at 45 degrees, because the medics were still easing into it. A check on a clip says nothing about a blend:
+  the scenes measure hand to man as drawn. They get there 0.18 s early (`TAKE_LEAD_S`) and each bends as he arrives.
 - **Treated from further than half a tile** he stays on his front and the medics stay on one knee, carbines ready: `treat` presses on a
-  man who is not there. Under fire this is the usual case.
+  man who is not there. Under fire this is the usual case. The sim faces the team at HIM, so with nobody to shoot at each watches his
+  own side (`WATCH_RAD`), or they hold him at gunpoint.
 - **`treat` and `carry` are laid out on his own shape.** `RescueSpec.treat` names a point of him for each hand, so a change to his body or
   his arms moves them out of touch: `mesh_rescue.test.ts` reads the gap. In `carry` he lies `slide` toward his feet and the carbine has a
   sling place of its own (`CARRY_SLING_BUTT`): 3.5 cm is all there is between the front man's pack and his head.
+- **A point of him is in his own rest frame, and that turned round when he was rebuilt on his back.** `drag`'s strap kept its old sign: each
+  medic reached across to the far shoulder and their arms crossed through his neck, with every reach check green.
 - **They go round him** (`tendWay`), and get off their knees first. Before a pull they walk straight: the sim gives 0.4 s.
 - **Keep every scale track of his in every clip.** `mesh-clip.ts` blends two clips only when both name the same scales; when his
   other bones' fell out of `treat` and `roll` the medics cut from a walk to their knees in one frame.

@@ -512,6 +512,30 @@ describe('inf_medic_squad: drag', () => {
     expect(worstHold(await shifted([CASUALTY], [-0.3, 0, 0]))).toBeGreaterThan(0.12);
   });
 
+  /** Over the clip: how near the two pulling arms come to each other, and how far onto his own side of the casualty the hand of each
+   *  man stays, metres (negative: he has reached across him). */
+  function pullingArms(d: Document): { apart: number; own: number } {
+    let [apart, own] = [Infinity, Infinity];
+    for (const f of frames(d, 12)) {
+      const [a, b] = PULLS.map(([p, side]) => f.at(`${p}_forearm_${side}`));
+      for (const q of a) for (const r of b) apart = Math.min(apart, Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]));
+      for (const [p, side] of PULLS) own = Math.min(own, f.hand(p, side)[2] * (p === 'med_a' ? 1 : -1));
+    }
+    return { apart, own };
+  }
+
+  it('each pulls by the shoulder on his own side: their arms do not cross over his neck', () => {
+    const { apart, own } = pullingArms(doc);
+    console.log(`drag: the pulling arms ${apart.toFixed(3)} m apart at least, each hand ${own.toFixed(3)} m to its own side`);
+    expect(apart).toBeGreaterThan(0.15);
+    expect(own).toBeGreaterThan(0.08);
+  });
+
+  it('control: a man half a metre over to the other side reaches across him', async () => {
+    const { own } = pullingArms(await shifted(['med_a_root'], [0, 0, -0.5]));
+    expect(own).toBeLessThan(0);
+  });
+
   /** How he comes along, as the conditions broken: head first (toward +x), on his back (his face looks up), his shoulders up, his
    *  heels trailing on the ground. */
   function lieBreaks(d: Document): string[] {
@@ -1079,6 +1103,34 @@ describe('he lies whole and at rest (GH-3152)', () => {
       expect(lo, `${hand}: not in him`).toBeGreaterThan(-0.03);
       expect(hi, `${hand}: eased off`).toBeLessThan(0.06);
     }
+  });
+
+  /** In `treat`, how far each man's helmet goes up and down, metres. */
+  function nod(d: Document): number[] {
+    const rig = new Rig(d);
+    const verts = restVertices(rig);
+    const tracks = tracksOf(d.getRoot().listAnimations().find((x) => x.getName() === RESCUE_CLIPS.medicTreat)!);
+    return BODY.map((p) => {
+      const own = verts.filter((v) => v.joint === rig.node(`${p}_head`));
+      const ys = Array.from({ length: 12 }, (_, k) => {
+        const w = rig.worlds(rig.sample(tracks, (k / 12) * clipEnd(RESCUE_CLIPS.medicTreat)));
+        return own.reduce((m, v) => m + carryPoint(rig, w, v.joint, v.p)[1], 0) / own.length;
+      });
+      return Math.max(...ys) - Math.min(...ys);
+    });
+  }
+
+  it('treat: their backs go with their hands, so that they can be seen to work', async () => {
+    const read = nod(doc);
+    console.log(`treat: helmets go ${read.map((m) => (m * 100).toFixed(1)).join(' and ')} cm up and down`);
+    for (const m of read) expect(m).toBeGreaterThan(0.02);
+    // control: the same clip with their backs held still
+    const still = await io.readBinary(await io.writeBinary(doc));
+    const anim = still.getRoot().listAnimations().find((x) => x.getName() === RESCUE_CLIPS.medicTreat)!;
+    const rig = new Rig(still);
+    const first = rig.sample(tracksOf(anim), 0);
+    for (const p of BODY) writeTrack(still, anim, rig.node(`${p}_spine`), 'rotation', [0, clipEnd(RESCUE_CLIPS.medicTreat)], [...first.get(rig.node(`${p}_spine`))!.r, ...first.get(rig.node(`${p}_spine`))!.r]);
+    for (const m of nod(still)) expect(m).toBeLessThan(0.02);
   });
 
   it('control: hands 5 cm higher do not touch him', () => {
