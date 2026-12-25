@@ -88,6 +88,8 @@ const CATEGORIES = [
 /** The page's own log. A rAF chain of its own (the app's is left alone) and, once the battlefield is up, a wrap of the
  *  renderer's `frame`. A string, not a function: tsx's `keepNames` helper does not exist in the page. */
 const PAGE_LOG = `(() => {
+  // A dev server sends thousands of files and the browser keeps the first 250 resource timings: the physics files' were lost.
+  performance.setResourceTimingBufferSize(30000);
   const G = (window.__gap = { raf: [], frames: [], input: [], sync: false, names: false, hooked: false, alarms: [], firsts: [] });
   const seenTex = new Set();
   const seenProg = new Set();
