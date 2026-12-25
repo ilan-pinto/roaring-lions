@@ -2370,6 +2370,36 @@ main 104.5415), register dY 2.2% / dS 0.2% against the mission frame
   above holds for the menu and board, and for missions only to within
   that.
 
+### Half-size vehicle pictures in missions (GH-3179, 25 Dec 2026)
+
+Vehicles ordered from the store could take a mission past the 1,015 MiB ceiling. The lead ruled half size. `pnpm encode:meshes` writes
+`assets/meshes-half/vehicles/` (colour and normal halved each way, everything else the same bytes); a mission loads that set, the menu scene and the Garage
+keep the full one. Readings: graphics ledger, MiB, production build, ANGLE/Metal on an M3 Pro, 1400x900 @1x, `high`, 0 page errors; "full" is the same
+build with the full files answered in place of the half ones. Orders are the dearest vehicle types the mission's logistics pay for by the minute.
+
+| Mission | 7 min full | 7 min half | 14 min full | 14 min half |
+|---|---|---|---|---|
+| `mina_sahil_1_buildup` | 1,195 | 913 | 1,314 | 948 |
+| `beit_sahwan_3_clearance` | 1,158 | 868 | 1,237 | 893 |
+| `mina_sahil_3_clearance` | 1,144 | 886 | 1,223 | 911 |
+| `khan_rafid_2_foothold` | 1,104 | 854 | 1,213 | 885 |
+| `jurf_nadi_4_subterranean` | 1,099 | 857 | 1,193 | 885 |
+| `umm_zeitoun_4_clearance` | 1,113 | 863 | 1,192 | 888 |
+| `deir_amun_2_foothold` | 1,071 | 820 | 1,180 | 852 |
+| `khan_rafid_3_clearance` | 1,092 | 868 | 1,154 | 888 |
+| `wadi_halam_5_depot` | 1,070 | 814 | 1,143 | 839 |
+| `qarn_hadid_3_clearance` | 1,067 | 881 | 1,130 | 896 |
+
+- With vehicles and infantry ordered within the same money, minute 14: `mina_sahil_1` 1,292.5 -> 1,010.5, `mina_sahil_3` 1,194.7 -> 966.7. `mina_sahil_1`
+  with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
+- Load time (to every vehicle model ready, one Deploy click, local server, 5 counted runs each, alternating): medians 2,710 full / 2,864 half for a fresh
+  account, 2,723 / 2,924 ms with the nine types owned. The ranges overlap (2,390-3,042 ms), and the load average rose from 3 to 6 over the runs, mostly the
+  runs themselves: no difference this Mac can show. A slow network is not in these figures.
+- Bytes fetched by one mission: 61.9 -> 56.1 MiB fresh, 78.8 -> 66.9 MiB with the nine owned (uncompressed). A type also seen large (the menu's two, or one
+  opened in the Garage) is fetched in both sizes.
+- The CI gate reads `ORDERS_READING` (`memory-args.ts`): `mina_sahil_1_buildup` with an account owning the nine, against the mission ceiling, and fails if
+  the mission fetches any full-size vehicle file. Red with full pictures, 1,313.5; green with half, 947.5. The desktop tab walk does not run it.
+
 ### What this does not measure
 
 - **A real player's process total.** Headless Chromium, one tab, no
