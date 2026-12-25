@@ -9,7 +9,7 @@
  *
  * Built from `wreck-captures.ts` (the parade, debugKill, the music-off seed)
  * plus the one thing that harness lacks: `before` is served by INTERCEPTING
- * `/meshes/vehicles/<id>.glb` and answering from `git show <rev>:assets/...`,
+ * `/meshes-half/vehicles/<id>.glb` (what the sandbox fetches, GH-3179) and answering from `git show <rev>:assets/...`,
  * the `gait-captures.ts` way, so nothing in the tree changes and the server
  * never restarts. **The interception is checked**: a `before` pass that did
  * not serve, for every id, bytes whose length differs from the file on disk
@@ -74,17 +74,18 @@ async function run(pass: 'before' | 'after', id: string): Promise<void> {
     if (m.type() === 'error') log.push(`${pass} ${id} console.error: ${m.text()}`);
   });
   page.on('pageerror', (e) => log.push(`${pass} ${id} pageerror: ${e.message}`));
-  await page.route(`**/meshes/vehicles/${id}.glb*`, async (route: Route) => {
+  // GH-3179: the sandbox fetches the half-size set. Both passes are answered with a FULL file: `rev` may be older than
+  // that set, and the two pictures must differ by the damage alone.
+  await page.route(`**/meshes-half/vehicles/${id}.glb*`, async (route: Route) => {
     if (pass === 'before') {
       const body = revBytes(id);
       served.push({ pass, id, bytes: body.length });
       await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body });
       return;
     }
-    const resp = await route.fetch();
-    const body = await resp.body();
+    const body = fs.readFileSync(path.join(REPO, 'assets/meshes/vehicles', `${id}.glb`));
     served.push({ pass, id, bytes: body.length });
-    await route.fulfill({ response: resp, body });
+    await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body });
   });
 
   await page.goto(`${base}/?sandbox=beit_sahwan_outskirts`, { waitUntil: 'load' });

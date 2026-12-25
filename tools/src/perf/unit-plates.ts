@@ -209,6 +209,7 @@
  * the pre-warm below waits long enough for it.
  */
 import { glbSha256 } from './glb-hash';
+import { assertShotFull, serveFullVehicles } from './full-vehicles';
 import {
   mergePlateManifest,
   parsePlateManifest,
@@ -572,6 +573,8 @@ async function runCapture(): Promise<void> {
     });
     page.on('pageerror', (err) => console.log(`  page error: ${err.message}`));
 
+    // GH-3179: a sandbox is a mission and loads vehicle pictures at half size; a plate stands in the Garage, which draws full.
+    const servedFull = await serveFullVehicles(page, REPO_ROOT);
     console.log(`[${TAG}] booting /free-play/${MAP_ID} at ${VIEWPORT.width}x${VIEWPORT.height}, DPR ${DPR}`);
     await page.goto(`${BASE}/free-play/${MAP_ID}`, { waitUntil: 'load' });
     await page.waitForFunction(() => !!(window as unknown as LionsWindow).__lions?.renderer, null, {
@@ -823,6 +826,7 @@ async function runCapture(): Promise<void> {
       if (extent[0] === 0 || extent[1] === 0) {
         throw new Error(`${id}: empty extent -- the diff is broken or the unit did not spawn`);
       }
+      assertShotFull(id, servedFull, REPO_ROOT);
       // GH-2876: the GPU goes on the plate it photographed, never on the manifest as a whole.
       const entry: PlateManifestEntry = {
         file,

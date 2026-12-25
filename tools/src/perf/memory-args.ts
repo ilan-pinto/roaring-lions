@@ -19,8 +19,8 @@ export const HEAVIEST_MISSION = 'beit_sahwan_3_clearance';
  *  `mina_sahil_1`'s logistics pay for by its 14th minute (both income zones held), chosen with the full-size pictures; the
  *  brigade account that reads it owns these nine. A page of its own loads the mission with that account, puts every loaded
  *  type in view (`memory-late.ts`) and is judged on the card against the mission ceiling. With the pictures at full size it
- *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry (about 65 MiB more, which would
- *  still take this mission about 11 MiB over). */
+ *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry: vehicles and infantry ordered
+ *  within the same money read 1,010.5 MiB at half size on Metal, 4.5 under the ceiling, and nothing watches that case. */
 export const ORDERS_READING = {
   mission: 'mina_sahil_1_buildup',
   vehicles: [
