@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { DRAG_KNEEL_TICKS, DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
+import { DRAG_KNEEL_TICKS, DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_CARRYING, MED_DRAGGING, MED_TO_WOUNDED_ORDERED, MED_TREATING, WOUND_STABILISED } from './tuning';
 
 // GH-3158: a medic pulls a fallen man out of the fire before treating him. Every type is test-only.
 // Nobody on side 0 has any sight, so what side 0 has identified is exactly what `known` writes.
@@ -279,21 +279,47 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect(dragged(scene({ gun: gunner(8, 'mortar') }))).toBe(false); // the rifle of the same reach is dragged from, above
   });
 
-  it('goes behind a wall: the only tiles this enemy cannot see are past it', () => {
-    const wall = (sim: Sim): void => {
-      for (let y = 3; y <= 7; y++) sim.setBlocked(7, y, true);
-    };
-    const s = scene({ gun: gunner(30), shape: wall, medicAt: [9.5, 8.5] });
+  it('goes behind a block: the only tiles this enemy cannot see are past it', () => {
+    const s = scene({ gun: gunner(30), shape: (sim) => sim.setBlocked(10, 4, true), medicAt: [9.5, 8.5] });
     expect(throughDrag(s)).toBeGreaterThan(10);
-    expect(tile(s.sim, s.medic)).toEqual([6, 5]);
+    expect(tile(s.sim, s.medic)).toEqual([9, 4]);
+  });
+
+  /** Behind this wall is out of the enemy's sight, and 2 tiles from the man as the crow flies. */
+  const wall = (from: number, to: number) => (sim: Sim): void => {
+    for (let y = from; y <= to; y++) sim.setBlocked(8, y, true);
+  };
+
+  it('never pulls him the long way round a wall: he is treated where he lies', () => {
+    expect(dragged(scene({ gun: gunner(30), shape: wall(3, 7), medicAt: [9.5, 8.5] }))).toBe(false);
+  });
+
+  it('a medic who cannot walk up pulls him to no tile further than 2 from where the medic takes hold', () => {
+    // The medic stands 1.96 tiles off on tile (10, 3) with (9, 4) between them; (10, 6) is hidden but 3 tiles down from it.
+    const s = scene({ gun: gunner(30), shape: (sim) => {
+      sim.setBlocked(9, 4, true);
+      sim.setBlocked(11, 6, true);
+    }, medicAt: [10, 3.6] });
+    expect(dragged(s)).toBe(false);
+  });
+
+  it('a medic already behind the wall takes hold from there and does not walk back round it', () => {
+    const s = scene({ gun: gunner(30), shape: wall(0, 8), medicAt: [7.5, 5.5] });
+    const seen = new Set<string>();
+    expect(throughDrag(s, () => seen.add(tile(s.sim, s.medic).join()))).toBeLessThanOrEqual(DRAG_KNEEL_TICKS + 1);
+    expect([...seen]).toEqual(['7,5']);
   });
 
   it('with nowhere out of sight, goes to the nearest cover 2; with none of that either, treats where he lies', () => {
-    const covered = scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 2) });
+    const covered = scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 7, 2) });
     expect(throughDrag(covered)).toBeGreaterThan(10);
-    expect(tile(covered.sim, covered.medic)).toEqual([9, 8]);
-    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 1) }))).toBe(false);
+    expect(tile(covered.sim, covered.medic)).toEqual([9, 7]);
+    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 7, 1) }))).toBe(false);
     expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 5, 2) }))).toBe(false); // already in cover
+  });
+
+  it('pulls no further than 2 tiles: cover 3 tiles off is not gone to', () => {
+    expect(dragged(scene({ gun: gunner(30), shape: (sim) => sim.setCover(9, 8, 2) }))).toBe(false);
   });
 
   it('does not drag while pinned, and lets go when pinned on the way', () => {
@@ -329,16 +355,35 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect(s.sim.state.speedMul[s.medic]).toBe(49152);
   });
 
-  it('a tile he cannot get to does not hold him for ever', () => {
+  it('cut short by an order with nowhere to take him, the man is treated aboard once the medic stops', () => {
+    const s = scene();
+    let k = 0;
+    while (s.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    s.sim.queueCommand({ kind: 'move', ids: [s.medic], x: fx.from(6.5), y: fx.from(5.5) });
+    let held = 0;
+    for (let j = 0; j < 900 && s.sim.state.woundState[s.man] !== WOUND_STABILISED; j++) if (s.run(1)[0] === MED_CARRYING) held++;
+    expect([s.sim.state.woundState[s.man], aboard(s.sim, s.man), held]).toEqual([WOUND_STABILISED, s.medic, 120]); // treat_s 6
+  });
+
+  it('a tile he cannot walk to is never chosen, however near', () => {
     // (9, 7) is sealed by the eight tiles round it, so it is out of sight, and it is the nearest such tile (d = 2 south).
     const sealed = (sim: Sim): void => {
       for (let y = 6; y <= 8; y++) for (let x = 8; x <= 10; x++) if (x !== 9 || y !== 7) sim.setBlocked(x, y, true);
     };
-    const s = scene({ gun: gunner(30), shape: sealed });
-    const n = throughDrag(s);
-    expect(n).toBeGreaterThanOrEqual(DRAG_MAX_TICKS - 1);
-    expect(n).toBeLessThanOrEqual(DRAG_MAX_TICKS);
-    expect(dragged(s)).toBe(false);
+    expect(dragged(scene({ gun: gunner(30), shape: sealed }))).toBe(false);
+  });
+
+  it('a drag that cannot arrive ends at the cap', () => {
+    const s = scene();
+    let k = 0;
+    while (s.run(1)[0] !== MED_DRAGGING && k++ < 200);
+    const [x, y] = [s.sim.state.posX[s.medic], s.sim.state.posY[s.medic]];
+    const hold = (): void => {
+      s.sim.state.posX[s.medic] = x;
+      s.sim.state.posY[s.medic] = y;
+    };
+    const n = throughDrag(s, hold) + 1; // the tick the loop above saw
+    expect(n).toBe(DRAG_MAX_TICKS);
   });
 
   it('a man delivered on the way ends the job', () => {
@@ -350,5 +395,16 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect(s.sim.state.alive[s.man]).toBe(0);
     s.run(1); // the point takes him after the medics' turn, so the job ends on the next tick, not on arrival
     expect(s.sim.state.medState[s.medic]).toBe(0);
+  });
+});
+
+describe('a rescue the player ordered pulls like any other (GH-3158)', () => {
+  it('walks as an ordered job, drags him, then treats him', () => {
+    const s = scene();
+    s.sim.queueCommand({ kind: 'rescue', ids: [s.medic], target: s.man });
+    const states = s.run(400);
+    expect(states[0]).toBe(MED_TO_WOUNDED_ORDERED);
+    expect(states).toContain(MED_DRAGGING);
+    expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
   });
 });

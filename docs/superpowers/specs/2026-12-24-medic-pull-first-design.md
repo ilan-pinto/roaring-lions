@@ -146,7 +146,9 @@ No new mark, bar or bubble. The unit blurb changes to say he pulls men out first
 hold only beside the man (`DRAG_HOLD_REACH_SQ`, 0.35 tile), after walking up for at most 5 s; a man on a tile he cannot
 stand on is taken from the 2-tile reach. Having taken hold he kneels 8 ticks (0.4 s) before he drags, so the picture does
 not lag behind (`DRAG_KNEEL_TICKS`). There is no drag-line slide. Pickups with no drag keep their reach. The
-measurements of the built rule are on GH-3158; the table in section 7 is the prototype's, with the 8-tile search. As built after review: the walk up is a straight line over open ground only (never the flow field, which can lead back out of the treat reach round a wall or a ridge).
+measurements of the built rule are on GH-3158; the table in section 7 is the prototype's, with the 8-tile search. As built after review: the walk up is a straight line over open ground only (never the flow field, which can lead back out of the treat reach round a wall or a ridge). The pull is the same: at most 2 tiles from where he takes hold, over open ground, never round a wall.
+
+**Ruled 25 Dec 2026, on the built branch: "Yes, keep them" (GH-3158).** Three rules that change the answers above: the nearest free medic goes, taking a man over from one still walking to him; the pull is at most 2 tiles, not 4 (section 4, Q1 and D1); a medic goes up to 24 tiles by himself, but past 8 tiles only for a man no identified enemy can see. Sections 1 to 8 are the design as proposed and measured, not as built.
 
 ## 7. What was measured
 

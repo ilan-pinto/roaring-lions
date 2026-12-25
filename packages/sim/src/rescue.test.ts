@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { Sim, type SimEvent, type UnitTypeJson } from './sim';
 import type { StructureTypeJson } from './structures';
+import { MEDIC_FAR_PICK_EVERY } from './tuning';
 
 // GH-707 Task 4: carrying -- the `can_carry` role filter, the drag/stretcher speed, the
 // stabilise aura (already in woundTended: reused, tested here from an ambulance), evacuation
@@ -638,7 +639,7 @@ describe('player orders and the medic (GH-707 Task 5)', () => {
     contact(wd.sim)[0 * CAP + e] = 65536;
     wd.sim.queueCommand({ kind: 'rescue', ids: [medic], target: e });
     wd.sim.tick();
-    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic]]).toEqual([1, e]);
+    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic]]).toEqual([8, e]); // 8: walking there on an order
   });
 
   it('refuses a non-medic, a target that is not down, and a target already carried', () => {
@@ -755,7 +756,7 @@ describe('the medic, Task 5 review fixes', () => {
     contact(wd.sim)[0 * CAP + e] = 65536;
     wd.sim.queueCommand({ kind: 'rescue', ids: [medic], target: e });
     wd.sim.tick();
-    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic], wd.sim.state.moving[medic]]).toEqual([1, e, 1]);
+    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic], wd.sim.state.moving[medic]]).toEqual([8, e, 1]); // 8: walking there on an order
     contact(wd.sim)[0 * CAP + e] = 0;
     wd.sim.tick();
     expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic], wd.sim.state.moving[medic]]).toEqual([0, -1, 0]);
@@ -955,7 +956,8 @@ describe('the aid post (GH-707 Task 6)', () => {
       if (owner !== null) post(wd.sim, owner, [5 * 40 + 20]); // one tile, centre (20.5, 5.5)
       const medic = wd.put(DRAGGER, 0, 10.5, 5.5);
       const w = downOf(wd, 0, 31.5, 5.5);
-      wd.sim.tick();
+      // 21 tiles off is a far man (GH-3158): looked at once a second.
+      for (let k = 0; k < MEDIC_FAR_PICK_EVERY; k++) wd.sim.tick();
       return [wd.sim.state.medTarget[medic], w];
     };
     const [t, w] = pick(0);
