@@ -1,0 +1,6 @@
+{
+  "$comment": "HOLD FOR LEAD: copy (GH-3105).",
+  "units": [],
+  "rules": [],
+  "fixes": ["You can no longer see into the Grenadiers and the Mortar Team from the side."]
+}

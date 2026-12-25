@@ -83,6 +83,8 @@ interface Man {
   readonly gun: Uint8Array;
   readonly trunk: Uint8Array;
   readonly turned: Uint8Array;
+  /** By face: on the trunk, the collar or the neck. */
+  readonly core: Uint8Array;
 }
 
 /** The parts a list of faces falls into: faces whose corners stand on one spot belong together. Each part is a list of face numbers. */
@@ -119,12 +121,14 @@ function manOf(mesh: PosedMesh, made: Float32Array, name: string): Man {
   const list: number[] = [];
   const gun: number[] = [];
   const trunk: number[] = [];
+  const core: number[] = [];
   for (const p of mesh.pieces) {
     if (p.man !== name || p.mesh.startsWith('kit_')) continue;
     for (let i = 0; i < p.tris.length; i += 3) {
       list.push(p.tris[i], p.tris[i + 1], p.tris[i + 2]);
       gun.push(p.weapon ? 1 : 0);
       trunk.push(!p.weapon && /_(spine|pelvis)$/.test(mesh.dominant[p.tris[i]].getName()) ? 1 : 0);
+      core.push(!p.weapon && /_(spine|pelvis|neck)$/.test(mesh.dominant[p.tris[i]].getName()) ? 1 : 0);
     }
   }
   const faces = Uint32Array.from(list);
@@ -144,7 +148,7 @@ function manOf(mesh: PosedMesh, made: Float32Array, name: string): Man {
     for (const side of SIDES) draw(made, own, lo.map((l, k) => (l + hi[k]) / 2), side, 48 / reach, 48, (_at, _f, front) => { fronts += front ? 1 : -1; });
     if (fronts < 0) for (const f of part) turned[f] = 1;
   }
-  return { name, faces, gun: Uint8Array.from(gun), trunk: Uint8Array.from(trunk), turned };
+  return { name, faces, gun: Uint8Array.from(gun), trunk: Uint8Array.from(trunk), turned, core: Uint8Array.from(core) };
 }
 
 /** The pixels of the largest patch that is set, side by side. */
@@ -170,8 +174,8 @@ function largest(open: Uint8Array, size: number): number {
   return best;
 }
 
-/** The largest opening of one man from one facing. */
-function openingOf(man: Man, pos: Float32Array, centre: readonly number[], facing: number): number {
+/** The largest opening of one man from one facing. `coreOnly`: of his trunk, collar and neck alone (GH-3105's ruling), not his arms and legs. */
+function openingOf(man: Man, pos: Float32Array, centre: readonly number[], facing: number, coreOnly: boolean): number {
   const az = (facing * 2 * Math.PI) / FACINGS;
   const [s, c, se, ce] = [Math.sin(az), Math.cos(az), Math.sin(ELEVATION), Math.cos(ELEVATION)];
   const axes: Axes = [[s, 0, -c], [-se * c, ce, -se * s], [ce * c, se, ce * s]];
@@ -179,7 +183,7 @@ function openingOf(man: Man, pos: Float32Array, centre: readonly number[], facin
   const him = new Uint8Array(SIZE * SIZE);
   draw(pos, man.faces, centre, axes, PX_PER_M, SIZE, (at, f, front) => {
     him[at] = 1;
-    if (!man.gun[f] && front === (man.turned[f] === 1)) open[at] = 1;
+    if (!man.gun[f] && front === (man.turned[f] === 1) && (!coreOnly || man.core[f] === 1)) open[at] = 1;
   });
   // Ground his trunk closes in on every side, and nothing of him in front of it: seen THROUGH him.
   const trunk = new Uint8Array(SIZE * SIZE);
@@ -200,7 +204,7 @@ function openingOf(man: Man, pos: Float32Array, centre: readonly number[], facin
 }
 
 /** The largest opening of every man in every clip named (three instants of a living clip, the last frame of a death), from eight facings. */
-export function openings(doc: Document, clips: readonly string[]): Opening[] {
+export function openings(doc: Document, clips: readonly string[], coreOnly = false): Opening[] {
   const rig = new Rig(doc);
   const men = menOf(rig);
   const mesh = new PosedMesh(rig, men);
@@ -217,7 +221,7 @@ export function openings(doc: Document, clips: readonly string[]): Opening[] {
       const pos = mesh.positions(pose);
       for (const man of figures) {
         const centre = rig.worldOf(rig.node(`${man.name}_spine`), pose).t;
-        for (let facing = 0; facing < FACINGS; facing++) out.push({ man: man.name, clip, t, facing: (facing * 360) / FACINGS, px: openingOf(man, pos, centre, facing) });
+        for (let facing = 0; facing < FACINGS; facing++) out.push({ man: man.name, clip, t, facing: (facing * 360) / FACINGS, px: openingOf(man, pos, centre, facing, coreOnly) });
       }
     }
   }
