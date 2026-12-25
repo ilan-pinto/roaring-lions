@@ -61,3 +61,20 @@ describe('perf:memory picks its budget by --serve (GH-2905)', () => {
     expect(src).not.toMatch(/memoryBudgetFor\(|DESKTOP_TAB_BUDGETS\[/);
   });
 });
+
+// GH-3180: the flags of the leak-or-cache reading.
+describe('perf:memory reads what a long sitting keeps (GH-3180)', () => {
+  it('is off by default: no quiet period, no pressure, an off-the-record context', () => {
+    const a = parseArgs([], '/repo');
+    expect([a.quietS, a.pressure, a.diskProfile, a.footprints]).toEqual([0, false, false, null]);
+  });
+  it('reads the flags', () => {
+    const a = parseArgs(['--quiet-s=120', '--pressure', '--disk-profile', '--footprints=out/fp'], '/repo');
+    expect([a.quietS, a.pressure, a.diskProfile, a.footprints]).toEqual([120, true, true, '/repo/out/fp']);
+  });
+  it('refuses a quiet period that is not whole sample steps, and a gated disk profile', () => {
+    expect(() => parseArgs(['--quiet-s=45'], '/repo')).toThrow(/whole number of 30 s steps/);
+    expect(() => parseArgs(['--quiet-s=two'], '/repo')).toThrow(/whole number of 30 s steps/);
+    expect(() => parseArgs(['--disk-profile', '--gate'], '/repo')).toThrow(/cannot --gate/);
+  });
+});
