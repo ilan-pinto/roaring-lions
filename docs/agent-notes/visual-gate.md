@@ -380,10 +380,19 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   against its provisional floors (`-> REPORT-ONLY (would PASS; votes on nothing)`), and votes on nothing: `evaluateLayerCheck`
   marks the verdict `gated: false`, and the gate pushes only `votingFailures`. Use it for a floor that must come from three CI
   readings on a scenario that is already gated, where `PENDING`'s infinite floors would turn every `visual` run red.
-- Today: `kitted`'s POSITIVE bloom check (glint on), provisional 42 px / 0.0089 from RL Old Mac's 127 px / 0.0267 (PR 2163). Its
-  `zero` twin, asked with the glint held hidden, still gates. To end it: read the `layer "bloom": hiding it moved ...` line of
-  the `kitted` block in three CI `visual` logs, set the floor to a third of the smallest, rounded down, delete `reportOnly`
-  (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with bloom strength 0 on that frame.
+- Today: `kitted`'s `glint` check (GH-3183): 10 px / 0.0008 on a Mac's SwiftShader, too little to vote on; `vehicle` asks the
+  glint question. To end it: a subject that lights more of this frame, then three CI readings, a third of the smallest, delete
+  `reportOnly` (and its entry in `baseline.test.ts`'s `REPORT_ONLY`), and watch it red with every glint gain at 0.
+
+## Glint and bloom after GH-3183
+
+- Hand weapons left the glint tier that blooms, and they were most of both signals. `vehicle`'s glint floor is now 0 px /
+  0.0005 (18 px / 0.0017): it catches the glint switched off, not one weakened. A parked vehicle cannot replace them: 16
+  facings of seven types, best single copy 13 px, none blooming.
+- The one POSITIVE bloom check is `aftermath`'s (51628 px / 4.4411). Its light is gunfire: seven muzzle flashes at tick 300,
+  off the frame's top-left corner. If it goes red after a rules change, run `pnpm perf:bloom-census -- --aftermath=only` and
+  read the source again; do not lower the floor.
+- Every number here is from a Mac; CI's readings replace them.
 
 ## The `rubble` scenario (GH-1197 P5)
 
