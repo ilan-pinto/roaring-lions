@@ -290,17 +290,11 @@
             "type": "number",
             "minimum": 0,
             "maximum": 360,
-            "description": "GH-3063: which way these units face at tick zero, in degrees (0 is east, 270 north, screen up), as on every other placement. Read by the runtime already. Use it with start_layout 'authored', which otherwise leaves everyone facing east; 'assembly' faces the force to start_front and overrides it."
+            "description": "GH-3063, GH-3126: which way these units face at tick zero, in degrees clockwise from east (0 is east, 90 south, 180 west, 270 north, screen up), as on every other placement. Read by the runtime already. For a hand-laid start (start_layout 'authored') only, which otherwise leaves everyone facing east: 'assembly' turns every body to start_front and overwrites it. tools/src/start_layout.test.ts holds a hand-laid start to the enemy's side."
           },
           "tag": {
             "type": "string",
             "description": "Names these units for an objective: an `escort` objective's `target` is a tag on the player's own starting_force placements."
-          },
-          "facing_deg": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 360,
-            "description": "GH-3126: which way they face at the start, in degrees clockwise from east (90 is south, 180 west). For a hand-laid start (start_layout 'authored') only: 'assembly' turns every body to start_front and overwrites it. Absent is 0, east; tools/src/start_layout.test.ts holds a hand-laid start to the enemy's side."
           },
           "at": {
             "type": "array",
