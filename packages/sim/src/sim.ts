@@ -13304,6 +13304,7 @@ export class Sim {
       if (this.alive[e] === 0 || this.side[e] === side || this.side[e] > 1) continue;
       if (this.contact[side * this.capacity + e] < IDENTIFIED_AT) continue;
       if (this.carriedBy[e] >= 0 || this.tunnelIn[e] >= 0 || this.woundState[e] !== WOUND_NONE || this.firepowerKilled[e] === 1) continue;
+      if (this.prisoner[e] === 1) continue; // GH-18 x GH-3158 (save epoch 11): a prisoner does not fire, so he watches nothing
       const weapons = this.unitTypes[this.typeIdx[e]].weapons;
       for (let k = 0; k < weapons.length; k++) {
         const w = weapons[k];

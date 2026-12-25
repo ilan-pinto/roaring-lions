@@ -273,6 +273,19 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect([watched(0), watched(2)]).toEqual([true, false]);
   });
 
+  // Save epoch 11 (GH-3008), GH-18 x GH-3158: a prisoner cannot fire (`stepCombat`), and he is always identified, so a gun he
+  // still carries must not count as one watching the ground. Without this a medic pulls a man away from a prisoner, and a far
+  // man in a prisoner's sight is not picked until the prisoner has been sent to the rear.
+  it('a prisoner watches no ground: the man in front of him is treated where he lies', () => {
+    const s = scene();
+    s.run(1);
+    const watched = (): boolean => (s.sim as unknown as { tileWatched(a: number, x: number, y: number): boolean }).tileWatched(0, 9, 5);
+    expect(watched()).toBe(true);
+    (s.sim as unknown as { prisoner: Uint8Array }).prisoner[s.enemy] = 1;
+    expect(watched()).toBe(false);
+    expect(dragged(s)).toBe(false);
+  });
+
   it('treats at once when no identified enemy can see him: unidentified, out of reach, or a mortar', () => {
     expect(dragged(scene({ known: false }))).toBe(false);
     expect(dragged(scene({ gun: gunner(6) }))).toBe(false);
