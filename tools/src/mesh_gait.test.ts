@@ -1313,6 +1313,10 @@ const FACING_OPEN_DEFECT: Readonly<Record<string, string>> = {
   // off the line of fire (the bar is 25; the pilot's rows read 30-34 before their fix). Named, with its reading (re-read
   // on the round-2 bytes, the pocket at 0.06: 27.1 still).
   'demo_squad.glb fire demo_a_head': 'the cheek weld on the grafted stock turns demo_a\'s face 27.1 deg off his line of fire in `fire`',
+  // GH-2817: not a turn the eye sees. `surrenderIn` has to start on `pinned`'s first frame, where the loader's face is
+  // tucked down: 23 mm of lever (under FACE_LEVER_FLOOR_M, so noise) reading -45. It is forward (-3 or less) from 0.8 s,
+  // and the spread (44.2) is that first sample against the rest. His `surrender` row is gated as every other.
+  'rpg_team.glb surrenderIn rpg_load_head': 'the clip starts on the huddle, whose tucked face has no bearing to read: spread 44.2',
 };
 
 /**
@@ -1506,8 +1510,11 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // The Mortar + Spike uplift (20 Nov 2026): - 3 net. The skinned crew's three heads read in move, moveFire, pinned
     // and down (they fall on their living bodies, as the Rifle Squad); idle and fire are exempt above (FACING_EXEMPT:
     // turned to the work); the B7 file's rows (the No.3 and the kneelers' walkers) are gone.
+    // GH-2817: + 6, sarim_rifles' three men over `surrenderIn` and `surrender`; + 4, rpg_team's two; + 4, militia_cell's
+    // two; + 4, mortar_crew's two seated men (its walkers are scaled out, listed below); + 8, manpad_team's and
+    // recoilless_team's two each. Was 296.
     // GH-3158 (24 Dec 2026): + 2, the medic team's two men over their new `drag`.
-    expect(rows).toHaveLength(298); // B7: 21 GLBs, every one with a face mesh now
+    expect(rows).toHaveLength(324); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -1637,6 +1644,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'manpad_team.glb move',
       'manpad_team.glb moveFire',
       'manpad_team.glb pinned',
+      'manpad_team.glb surrender',
+      'manpad_team.glb surrenderIn',
       'militia_cell.glb down',
       'militia_cell.glb down',
       'mortar_crew.glb down',
@@ -1651,6 +1660,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'mortar_crew.glb moveFire',
       'mortar_crew.glb pinned',
       'mortar_crew.glb pinned',
+      'mortar_crew.glb surrender',
+      'mortar_crew.glb surrender',
+      'mortar_crew.glb surrenderIn',
+      'mortar_crew.glb surrenderIn',
       // (mortar_team left 20 Nov 2026, the Mortar + Spike uplift: no twins to hide, and its three skinned men fall on their
       // living bodies in `down`, as the Rifle Squad's do)
       'recoilless_team.glb down',
@@ -1667,6 +1680,10 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
       'recoilless_team.glb moveFire',
       'recoilless_team.glb pinned',
       'recoilless_team.glb pinned',
+      'recoilless_team.glb surrender',
+      'recoilless_team.glb surrender',
+      'recoilless_team.glb surrenderIn',
+      'recoilless_team.glb surrenderIn',
       'recon_zikit.glb down',
       'recon_zikit.glb down',
       'recon_zikit.glb down',
@@ -1876,7 +1893,8 @@ const WEAPON_RIGS: readonly {
   // Not `moveFire`: the gunner walks on his D6 standing walker, and the
   // tube rides the kneeling body that walker stands in for -- scaled out of
   // every moving clip (measured: bearing 0.0, elevation 0.00, hidden).
-  { file: 'recoilless_team.glb', role: 'weapon', joint: /_forearm_R$/, figures: 1, clips: ['fire'] },
+  // GH-2817: the gun left the forearm for its own bone (the surrender step), which rides the forearm in every other clip.
+  { file: 'recoilless_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire'] },
   // spike-walk (6 Oct): the Zikit's rifle is the hold's now, aimed in the kneel too.
   { file: 'recon_zikit.glb', role: 'weapon', joint: /^zk_rifle_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
 ];
@@ -2094,7 +2112,7 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   'at_team.glb at_fire_weapon': SPIKE_CARRY_DEG,
   // Pitch 0 as before; the pistol grip and support handle hang under the
   // front half of a short fat tube and tilt its cloud's axis 5.2 deg down.
-  'recoilless_team.glb rcl_fire_forearm_R': -5.2, // [-7.24, -3.15]
+  'recoilless_team.glb rcl_fire_weapon': -5.2, // [-7.24, -3.15]
   // spike-walk (6 Oct): the Zikit's rifle at the hold's low ready, as every
   // held rifle; before, 2.47 -- a level carry on the forearm.
   'recon_zikit.glb zk_rifle_weapon': -30,
@@ -2985,6 +3003,8 @@ const STANDING_HOVER_MAX_M = 0.01;
 // + `pinned` (pass C2/C4): the huddle is a living pose, and it is held to
 // the same ground as every other one.
 const LIVING_CLIPS = ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'];
+// GH-2817: the surrender pilot's two clips, held to the same ground; only the pilot team has them.
+const SURRENDER_LIVING = [...LIVING_CLIPS, 'surrenderIn', 'surrender'];
 const STANDING_CLIPS = new Set(['idle', 'fire']);
 const WALKING_CLIPS = new Set(['move', 'moveFire']);
 
@@ -2998,12 +3018,28 @@ const WALKING_CLIPS = new Set(['move', 'moveFire']);
 const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; walking: readonly string[]; clips?: readonly string[] }>> = {
   inf_squad: { standing: ['f0_root', 'f1_root', 'f2_root'], walking: ['f0_root', 'f1_root', 'f2_root'] },
   inf_grenadier: { standing: ['gre0_root', 'gre1_root', 'gre2_root'], walking: ['gre0_root', 'gre1_root', 'gre2_root'] },
-  sarim_rifles: { standing: ['sar0_root', 'sar1_root', 'sar2_root'], walking: ['sar0_root', 'sar1_root', 'sar2_root'] },
-  militia_cell: { standing: ['mil0_root', 'mil1_root'], walking: ['mil0_root', 'mil1_root'] },
+  sarim_rifles: {
+    standing: ['sar0_root', 'sar1_root', 'sar2_root'],
+    walking: ['sar0_root', 'sar1_root', 'sar2_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
+  militia_cell: {
+    standing: ['mil0_root', 'mil1_root'],
+    walking: ['mil0_root', 'mil1_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   yahalom_squad: { standing: ['yah_a_root', 'yah_b_root'], walking: ['yah_a_root', 'yah_b_root'] },
-  rpg_team: { standing: ['rpg_fire_root', 'rpg_load_root'], walking: ['rpg_fire_root', 'rpg_load_root'] },
+  rpg_team: {
+    standing: ['rpg_fire_root', 'rpg_load_root'],
+    walking: ['rpg_fire_root', 'rpg_load_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   demo_squad: { standing: ['demo_a_root', 'demo_b_root', 'prop'], walking: ['demo_a_root', 'demo_b_root'] },
-  manpad_team: { standing: ['mpd_fire_root', 'mpd_spot_root'], walking: ['mpd_fire_root', 'mpd_spotw_root'] },
+  manpad_team: {
+    standing: ['mpd_fire_root', 'mpd_spot_root'],
+    walking: ['mpd_fire_root', 'mpd_spotw_root'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender'],
+  },
   at_team: { standing: ['at_fire_root', 'at_spot_root'], walking: ['at_fire_root', 'at_spot_root'] },
   inf_medic_squad: { standing: ['med_a_root', 'med_b_root'], walking: ['med_a_root', 'med_b_root'] },
   recon_zikit: {
@@ -3032,12 +3068,12 @@ const GROUNDED_DRAWN: Readonly<Record<string, { standing: readonly string[]; wal
   recoilless_team: {
     standing: ['prop', 'rcl_fire_root', 'rcl_load_root'],
     walking: ['rcl_firew_root', 'rcl_loadw_root'],
-    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned', 'surrenderIn', 'surrender'],
   },
   mortar_crew: {
     standing: ['emtr_crew0_root', 'emtr_crew1_root', 'prop'],
     walking: ['emtr_crew0w_root', 'emtr_crew1w_root'],
-    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'],
+    clips: ['idle', 'fire', 'move', 'moveFire', 'pinned', 'surrenderIn', 'surrender'],
   },
   digger_crew: { standing: ['dig_root', 'ground'], walking: ['digw_root', 'ground'], clips: ['idle', 'move', 'pinned'] },
   charge_squad: { standing: ['chg0_root', 'chg1_root'], walking: ['chg0_root', 'chg1_root'], clips: ['idle', 'fire', 'move', 'moveFire', 'pinned'] },
@@ -3105,7 +3141,7 @@ describe('on the ground in the living clips -- every figure and held item', () =
     const design = BELOW_GROUND_BY_DESIGN[file];
     it(`${team}: has exactly the living clips it is judged in`, () => {
       expect(r, `${team}: not a rigged file`).toBeDefined();
-      expect(r!.clips.filter((c) => LIVING_CLIPS.includes(c)).sort()).toEqual([...clips].sort());
+      expect(r!.clips.filter((c) => SURRENDER_LIVING.includes(c)).sort()).toEqual([...clips].sort());
     });
     for (const clip of clips) {
       it(`${team} ${clip}: every figure and held item at or above the ground`, () => {
@@ -3174,7 +3210,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
       let where = '';
       let read = 0;
       let designRead = 0;
-      for (const clip of LIVING_CLIPS) {
+      for (const clip of SURRENDER_LIVING) {
         if (!r.clips.includes(clip)) continue;
         for (const f of lowestOf(r.path, clip)) {
           read++;
@@ -3601,7 +3637,10 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_casualty', 'med_a_casualty_fore_L', 'med_a_casualty_fore_R', 'med_a_casualty_legs', 'med_a_litter'],
+  'manpad_team.glb': ['mpd_spot_optic'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
+  // GH-2817: the surrender's worn arms, and the flat shoulder balls that go with the figure's own arms
+  'sarim_rifles.glb': ['sar0_openfore_L', 'sar0_openfore_R', 'sar0_openliner', 'sar0_openup_L', 'sar0_openup_R', 'sar0_shball_L', 'sar0_shball_R', 'sar1_openfore_L', 'sar1_openfore_R', 'sar1_openliner', 'sar1_openup_L', 'sar1_openup_R', 'sar1_shball_L', 'sar1_shball_R', 'sar2_openfore_L', 'sar2_openfore_R', 'sar2_openliner', 'sar2_openup_L', 'sar2_openup_R', 'sar2_shball_L', 'sar2_shball_R'],
   'yahalom_squad.glb': ['yah_b_charge'],
 };
 
@@ -3609,6 +3648,8 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
+  // the shoulder balls stay on the dead man with his own arms; the worn arms must read nothing
+  'sarim_rifles.glb': ['sar0_root joint:sar0_shball_L', 'sar0_root joint:sar0_shball_R', 'sar1_root joint:sar1_shball_L', 'sar1_root joint:sar1_shball_R', 'sar2_root joint:sar2_shball_L', 'sar2_root joint:sar2_shball_R'],
 };
 
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */

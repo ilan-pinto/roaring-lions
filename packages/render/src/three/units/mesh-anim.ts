@@ -39,6 +39,8 @@ const CLIP_NAME_SET: { readonly [K in ClipName]: true } = {
   kneelIn: true,
   kneelOut: true,
   pinned: true,
+  surrenderIn: true,
+  surrender: true,
   crawl: true,
   idleWounded: true,
   treat: true,

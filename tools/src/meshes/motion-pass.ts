@@ -27,6 +27,9 @@
  *             last, from `kneel` or `idle`. The one step that is
  *             idempotent: `--step=pinned` runs it ALONE on a file already
  *             through the pass, and replaces its own clip.
+ *   surrender `surrenderIn` and `surrender` for the pilot team, built from
+ *             `pinned` (`motion/surrender.ts`, GH-2817); idempotent,
+ *             `--step=surrender`.
  *
  * Order in the mesh pipeline: export (Blender) -> THIS -> `pnpm gait:meshes`
  * -> `pnpm encode:meshes`. A file that has been through it carries
@@ -45,6 +48,7 @@ import { applyKneel } from './motion/kneel';
 import { applySpotter } from './motion/spotter';
 import { applyFireKneels } from './motion/fire-kneels';
 import { applyPinned, needsPinned } from './motion/pinned';
+import { applySurrender, SURRENDER_TEAMS } from './motion/surrender';
 import { applyWork } from './motion/work';
 import { applyRescue } from './motion/rescue';
 import { applyCarry } from './motion/carry';
@@ -102,6 +106,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   // The 60 mm crew's own clips, over everything above (`motion/mortar-crew.ts`): last, it replaces idle, fire, move,
   // moveFire and pinned.
   if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
+  // After every writer of `pinned`: the surrender starts from its first frame.
+  if (SURRENDER_TEAMS.has(id)) lines.push(...applySurrender(doc, id));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
   if ((scene.getExtras() as { rl_hands?: unknown }).rl_hands) lines.push(...collapseConstantTracks(doc));
   // Re-read: a step may have written its own extras (`crew-fire.ts`'s
@@ -129,7 +135,9 @@ async function main(): Promise<void> {
   const baseLabel = args.find((a) => a.startsWith('--base='))?.slice(7);
   // --step=pinned: only the pinned huddle, on files already through the pass.
   const step = args.find((a) => a.startsWith('--step='))?.slice(7);
-  if (step !== undefined && step !== 'pinned' && step !== 'work') throw new Error(`motion: unknown --step=${step} (only "pinned" or "work")`);
+  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'surrender') {
+    throw new Error(`motion: unknown --step=${step} (only "pinned", "work" or "surrender")`);
+  }
   const ids = only ? only.split(',') : Object.keys(MOTION_TEAMS);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   for (const id of ids) {
@@ -150,6 +158,17 @@ async function main(): Promise<void> {
       }
       writeFileSync(outFile ?? file, await io.writeBinary((applyWork(doc, id, spec.work, spec.workShows), doc)));
       console.log(`MOTION ${id}`);
+      continue;
+    }
+    if (step === 'surrender') {
+      if (!SURRENDER_TEAMS.has(id)) {
+        console.log(`MOTION ${id}: not a surrender team, no surrender clips`);
+        continue;
+      }
+      const lines = applySurrender(doc, id);
+      writeFileSync(outFile ?? file, await io.writeBinary(doc));
+      console.log(`MOTION ${id}`);
+      for (const l of lines) console.log(`  ${l}`);
       continue;
     }
     // A spotter's arms and glasses (`motion/spotter.ts`) are solved over the kneel the pinned clip is built from: a pinned-only

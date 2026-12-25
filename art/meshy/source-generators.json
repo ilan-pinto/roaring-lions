@@ -1990,6 +1990,14 @@
         }
       ]
     },
+    "art/meshes/wounded_kdf.glb": {
+      "derived_from": "art/meshes/inf_squad.glb",
+      "how": "GH-2998: tools/units/wounded_textured.py re-poses figure f1 of inf_squad.glb lying down, with its bake; no Meshy task of its own"
+    },
+    "art/meshes/wounded_sarim.glb": {
+      "derived_from": "art/meshes/sarim_rifles.glb",
+      "how": "GH-2998: tools/units/wounded_textured.py re-poses figure sar0 of sarim_rifles.glb lying down, with its bake; no Meshy task of its own"
+    },
     "art/meshes/yahalom_squad.glb": {
       "verified": false,
       "sources": [

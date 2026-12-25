@@ -2,7 +2,7 @@
   "unit": "wounded_kdf",
   "variant": "team",
   "source": "assets/meshes/wounded_kdf.glb",
-  "source_sha256": "346eff307638a8a1b4b2667e56b6ae7a80b8f6499911ad0c97bcdc3e572b919e",
+  "source_sha256": "b64a670afbd0c862140ebffbd8c75844a4df7a197ca8a83a951eceb0670a5cb3",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -13,11 +13,11 @@
   "ndc_box": [
     0.06,
     0.94,
-    0.3862,
-    0.6138
+    0.3615,
+    0.6385
   ],
   "materials": {
-    "baked": 0,
-    "flat": 6
+    "baked": 4,
+    "flat": 0
   }
 }

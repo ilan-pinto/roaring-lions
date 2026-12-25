@@ -139,6 +139,21 @@ describe('the infantry-team owner table', () => {
   });
 });
 
+describe('the wounded pair (GH-2998)', () => {
+  const py = read('tools/units/rig.py');
+
+  it('names wounded_textured.py for both, and that script writes them', () => {
+    const table = /TEAM_MESH_OWNER\s*=\s*\{([\s\S]*?)^\}/m.exec(py)?.[1] ?? '';
+    for (const id of ['wounded_kdf', 'wounded_sarim']) {
+      const owner = new RegExp(`^\\s*"${id}":\\s*("[^"]+"|\\w+)`, 'm').exec(table);
+      expect(owner?.[1], `${id} owner`).toBe('"tools/units/wounded_textured.py"');
+    }
+    const script = read('tools/units/wounded_textured.py');
+    expect(joinedPaths(script)).toContain('art/meshes');
+    expect(script).toMatch(/os\.path\.join\(OUT_DIR, f"\{team_id\}\.glb"\)/);
+  });
+});
+
 describe('the vehicle owner table', () => {
   const py = read('tools/export_mesh_vehicle.py');
 

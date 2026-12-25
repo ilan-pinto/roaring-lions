@@ -21,6 +21,7 @@ import { ROLE_GLINT_ATTRIBUTE, ROLE_LOOK_ATTRIBUTE, mergeRefusal, mergeRoleMeshe
 import { surfaceTableFor, type SurfaceTable } from './unit-surface';
 import { isSunGlintMaterial, patchSunGlint, GLINT_LOBE_TERM_MASKED } from './sun-glint';
 import { ENV_USERDATA_KEY } from '../environment-classes';
+import { SURRENDER_ARMS_NAME } from './surrender-arms';
 import { attachMeshSilhouette, isSilhouette, SILHOUETTE_EXPAND_ATTRIBUTE } from './silhouette';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -41,10 +42,11 @@ function bakeFigureRoles(gltf: { scene: THREE.Object3D }, tex: THREE.Texture): v
   });
 }
 
+/** The meshes the merge is about. The surrender's own arms stay out of it (GH-2817): `surrender-arms.test.ts` has their draw, outline and material. */
 const skinned = (root: THREE.Object3D): THREE.SkinnedMesh[] => {
   const out: THREE.SkinnedMesh[] = [];
   root.traverse((o) => {
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh && !isSilhouette(o)) out.push(o as THREE.SkinnedMesh);
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh && !isSilhouette(o) && o.name !== SURRENDER_ARMS_NAME) out.push(o as THREE.SkinnedMesh);
   });
   return out;
 };
@@ -410,8 +412,8 @@ describe('the outline of a merged team is the outline its role meshes made (no c
       const before = await build(team, false, table, textured);
       const after = await build(team, true, table, textured);
       const mat = new THREE.MeshBasicMaterial();
-      const a = attachMeshSilhouette(before.root, mat);
-      const b = attachMeshSilhouette(after.root, mat);
+      const a = attachMeshSilhouette(before.root, mat).filter((m) => m.parent?.name !== SURRENDER_ARMS_NAME);
+      const b = attachMeshSilhouette(after.root, mat).filter((m) => m.parent?.name !== SURRENDER_ARMS_NAME);
       expect(b, 'one outline for the one mesh').toHaveLength(1);
       expect(a, 'the role meshes shared one outline').toHaveLength(1);
       const ca = corners(a[0].geometry);
