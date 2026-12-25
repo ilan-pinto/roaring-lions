@@ -670,6 +670,9 @@ export const DRAG_MAX_TICKS = 400;
 /** GH-3158 (the lead, 24 Dec 2026, "Yes, walk up"): a medic who means to drag takes hold only this close to the man,
  *  not at the 2-tile treat reach. Squared tiles, Q16.16: 0.35 tile, about 1 m. */
 export const DRAG_HOLD_REACH_SQ = 8028;
+/** GH-3158 (the lead, 25 Dec 2026): a medic under fire (any suppression left on him, which takes 24 to 50 s to fade) and
+ *  further than this from the man does not walk up or pull: he treats from where he is. Squared tiles, Q16.16: 1 tile. */
+export const DRAG_FIRE_REACH_SQ = 65536;
 /** ... walking straight at him, over open ground only (`canWalkUp`), for no longer than this (5 s; the 2 tiles take
  *  about 2 s). Otherwise he takes hold from where he is, so a man he cannot get beside is never left. */
 export const DRAG_WALK_UP_TICKS = 100;

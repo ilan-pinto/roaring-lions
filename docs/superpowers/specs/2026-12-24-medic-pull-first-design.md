@@ -150,6 +150,8 @@ measurements of the built rule are on GH-3158; the table in section 7 is the pro
 
 **Ruled 25 Dec 2026, on the built branch: "Yes, keep them" (GH-3158).** Three rules that change the answers above: the nearest free medic goes, taking a man over from one still walking to him; the pull is at most 2 tiles, not 4 (section 4, Q1 and D1); a medic goes up to 24 tiles by himself, but past 8 tiles only for a man no identified enemy can see. Sections 1 to 8 are the design as proposed and measured, not as built.
 
+**Ruled 25 Dec 2026, on the measurement of the walk up: "Yes" to a medic under fire treating from where he is (GH-3158).** A medic with any suppression left on him, which takes 24 to 50 s to fade, and more than 1 tile (`DRAG_FIRE_REACH_SQ`) from the fallen man does not walk up and does not pull: he treats from where he is, as before this work. Within 1 tile, or with no fire on him, he walks right up and pulls. An ordered rescue follows the same rule. It is asked on the way in only: once he is treating he finishes, and does not get up to pull when the fire stops. A drag already under way is not ended by it (only a pin, an order or the cap ends one). Without it the walk up took the medic into the fire (`beit_sahwan_breach`, 60 seeds: 5 carried out and 53 medic teams lost, against 39 and 36 with it).
+
 ## 7. What was measured
 
 **Method.** A throwaway prototype of the rule in `sim.ts` (never committed), against `dev` `a7046a608`. Missions: every
