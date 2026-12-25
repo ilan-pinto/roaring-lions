@@ -171,6 +171,13 @@ describe('rendererOptionsFor', () => {
     expect(rendererOptionsFor(arid, { colorVision: 'default', quality: 'low' }, '/').quality).toBe(QUALITY_PRESETS.low);
   });
 
+  // GH-3103: the "Blood" setting reaches the renderer at boot, and absent means off.
+  it('carries the Blood setting only when it is on', () => {
+    expect(rendererOptionsFor(arid, { colorVision: 'default', quality: 'high', blood: true }, '/').blood).toBe(true);
+    expect('blood' in rendererOptionsFor(arid, { colorVision: 'default', quality: 'high', blood: false }, '/')).toBe(false);
+    expect('blood' in rendererOptionsFor(arid, HIGH, '/')).toBe(false);
+  });
+
   // Task 12 of Phase 1: the tuple AND the string-keyed resolver must agree, or
   // the silhouette, HP bars and zone tints stay on the default palette.
   it('routes the team colours through the chosen variant, tuple and resolver alike', () => {

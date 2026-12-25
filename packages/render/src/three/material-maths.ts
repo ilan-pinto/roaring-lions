@@ -58,6 +58,7 @@ import { sootOps } from './world-materials';
 import { rimFlavourOf, rimOps, rimUniforms } from './units/rain-rim';
 import { floorOps, woundedUniforms } from './units/wounded-read';
 import { civilianHueOf, civilianHueOps } from './units/civilian-hue';
+import { BLOOD_MAX_FIGURES, BLOOD_PART_ATTRIBUTE, BLOOD_RECORD_KEY, BLOOD_STAIN_ROUGHNESS, bloodNow, bloodStainOps } from './units/blood-maths';
 import { outlineExpandOps, SILHOUETTE_DEPTH_BIAS_UNIFORM_KEY, SILHOUETTE_EXPAND_ATTRIBUTE, SILHOUETTE_OUTLINE_UNIFORM_KEY, SILHOUETTE_PX_PER_WORLD_UNIT } from './units/silhouette';
 import { zoneHatchOps } from './units/zone-band';
 import { dashOps } from './supply-route-maths';
@@ -127,6 +128,8 @@ export const MATERIAL_MATHS: MaterialMaths = {
     rim: { rimOps, rimUniforms, rimFlavourOf },
     floor: { floorOps, woundedUniforms },
     hue: { civilianHueOps, civilianHueOf },
+    // GH-3103: the body blood stain's arithmetic, and the names the legacy side writes it under.
+    blood: { bloodStainOps, bloodNow, stainRoughness: BLOOD_STAIN_ROUGHNESS, recordKey: BLOOD_RECORD_KEY, partAttribute: BLOOD_PART_ATTRIBUTE, maxFigures: BLOOD_MAX_FIGURES },
   },
   // GH-943 P3 (T1): every other P3 slot, null until its task fills it.
   // GH-943 P3 (T5): the outline's expansion (rigid and skinned), and the names of its attribute and uniform records.

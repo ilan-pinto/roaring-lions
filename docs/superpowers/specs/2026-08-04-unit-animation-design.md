@@ -154,6 +154,8 @@ Layering means living units always draw over wreckage, and a wreck costs nothing
 
 **Tone.** Infantry wrecks are a subdued prone form in the existing restricted palette. No gore, no blood decals — `validate_assets.py`'s palette gate would reject red-spectrum additions regardless.
 
+> **Superseded in part (GH-3103, the lead's ruling of 23 Dec 2026).** "No blood decals" no longer holds. Fallen and wounded SOLDIERS of both sides now get blood: strong, large bright stains, a spatter when hit, visible wounds, behind a "Blood" setting that is on at first. **Civilians never** (one gate, `bloodAllowed`, and a test over the whole unit catalogue). **No missing limbs**: "no gore" stands in that sense, and "a subdued prone form" stands for the pose. The red-spectrum reasoning above is replaced by a proposed `blood` ramp for `data/palette.json` (three colours, a named `theme_only` entry, so authored colour still comes from the palette; the red is `#8E1210` fresh, drying to a warm `#4A2012`). The design, the colour numbers and the known gaps are in `docs/superpowers/specs/2026-12-23-blood-design.md`. Until it merges, nothing in the shipped game shows blood and this paragraph describes a ruling, not a feature.
+
 **Performance.** Static Sprites with no per-frame update; cost is draw calls, not logic. If profiling shows it matters, the fallback is baking `wreckLayer` into a `RenderTexture`. Not built until measured.
 
 ---

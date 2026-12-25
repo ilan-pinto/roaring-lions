@@ -385,7 +385,8 @@ export function buildNodeDecal(deps: DecalTwinDeps, legacy: DecalLegacy): NodeDe
     TSL.Discard(a.lessThanEqual(0));
     // The colour and the ground tone are whole vec3 nodes (the maths is per component); the albedo ratio is a statement, so the
     // rim's select below reads it once.
-    const colour = colours.element(TSL.int(sample.colour));
+    // GH-3103: a blood fragment draws `mix(colour, colourB, blend)`; every other kind's blend is 0, so its colour is exact.
+    const colour = TSL.mix(colours.element(TSL.int(sample.colour)), colours.element(TSL.int(sample.colourB)), sample.blend);
     // The blended ground tone is the divisor (the ground's stage runs BEFORE its road block, so the road mixes over it here too). The soil weight is
     // the ground stage's own `groundSoil`, fed control A's open and scrub and control B's knoll (the raw weights: the ground's rescale is the identity wherever they sum to 1).
     const blended =

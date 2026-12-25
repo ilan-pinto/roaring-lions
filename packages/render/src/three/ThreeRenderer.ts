@@ -577,6 +577,7 @@ import {
   type VehicleWeightParams,
 } from './units/vehicle-weight';
 import {
+  type RunningGearSpec,
   makeRunningGearState,
   resetRunningGear,
   stepRunningGear,
@@ -694,7 +695,8 @@ import {
 } from './units/mesh-vehicle';
 import { kitLodIsFar, setKitDrawRange, setKitLod } from './units/vehicle-kit';
 import { INFANTRY_KIT_ENABLED } from './units/infantry-kit';
-import { SIDE_1_TEMPLATE_SUFFIX, templateKey, templateKitTiers } from './units/kit-template-key';
+import { SIDE_1_TEMPLATE_SUFFIX, splitTemplateKey, templateKey, templateKitTiers } from './units/kit-template-key';
+import { warmWithin } from './units/warm-budget';
 import { collectWorksObservers } from './works-observers';
 import {
   attachConstructionClip,
@@ -775,8 +777,25 @@ import {
   type MeshWreck,
   type MeshDeathEnv,
 } from './units/mesh-death';
+import {
+  BLOOD_WET_BODY_SCALE,
+  BloodSpatter,
+  addBloodParts,
+  bloodLieSpots,
+  bloodNow,
+  bloodRigOfRoot,
+  bloodTones,
+  bloodProbeFigure,
+  bloodifyEntity,
+  warmBloodBody,
+  type BloodTones,
+} from './units/blood';
+import { BLOOD_BODY_DUSK_LIFT, bloodToneHexFor } from './units/blood-maths';
+import { bloodAllowed } from './units/blood-gate';
+import { BloodMarks, rescuedEntityOf, type BloodSink } from './units/blood-marks';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
+import { hideUncut, NodeDrawWarm, WARM_DISTANCE } from './units/node-draw-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
 import type { MeshFaction } from './units/mesh-role';
 /** Re-exported so `app` can name the side a mesh unit fights for without
@@ -1480,6 +1499,22 @@ export class ThreeRenderer implements Renderer {
   /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`), and the first blast's
    *  at the first frame (`warmBlastPrograms`); legacy path only. */
   private programWarmer: ProgramWarmer | null = null;
+  /** GH-3103: the legacy blood warm (`warmBloodForType`): the variants lists done, and a counter for the warm keys. */
+  private bloodWarmSeq = 0;
+  /** GH-3117: the node path's warm-up, the figures waiting for one drawn frame. Empty on a legacy boot. */
+  private readonly nodeDrawWarm = new NodeDrawWarm();
+  /** GH-3117: a soldier type's templates landed or were decoded since `warmSoldiersOnNode` last looked; and whether it has run. */
+  private nodeWarmDue = true;
+  private nodeWarmedOnce = false;
+  private readonly bloodWarmedLists = new WeakSet<readonly MeshUnitTemplate[]>();
+  /** GH-3167: whether the first frame's look at the vehicle templates has run (`warmVehicleTypes`), and its figures, for that frame alone. */
+  private vehicleTypesWarmed = false;
+  /** What `vehicleTypesToWarm` decided, for the measuring tools: nothing in a frame reads it. */
+  vehicleWarmReport: { heldMiB: number; warmed: string[]; cold: string[] } | null = null;
+  private vehicleWarmFigures: { entity: VehicleMeshEntity; gear: RunningGearSpec | null }[] = [];
+  /** Drawn frames the figures still have to stand (0: none stand), and whether the render under way has drawn them. */
+  private vehicleWarmFrames = 0;
+  private vehicleWarmDrawn = false;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -2998,6 +3033,15 @@ export class ThreeRenderer implements Renderer {
    *  `units/mesh-death.ts`'s own top comment is the full account of what
    *  this array is for. */
   private readonly meshDying: DyingMeshUnit[] = [];
+  // GH-3103: blood. `bloodOn` false (the setting off, or no option) installs and draws nothing. Everything below is presentation; the
+  // sim is never read for more than it already is. The lists live in `units/blood-marks.ts` (`BloodMarks`), which this class feeds.
+  private bloodOn = false;
+  private bloodToneSet: BloodTones | null = null;
+  private bloodBodyToneSet: BloodTones | null = null;
+  private bloodSpatter: BloodSpatter | null = null;
+  private bloodMarks: BloodMarks | null = null;
+  private bloodLandings = 0;
+
   /** Permanent mesh wreckage -- the mesh-path counterpart of `renderer.ts`'s
    *  `wrecks`/`wreckLayer`, populated only for a unit type whose GLB
    *  carries a `wreck` `AnimationClip` (`mesh-death.ts`'s own "Wreck
@@ -3690,6 +3734,7 @@ export class ThreeRenderer implements Renderer {
     // anything reads `opts.quality`. Both are on: `high` gets a copy with 16 ragdolls and `softParticles`, `medium` one
     // with 8 ragdolls.
     opts = this.opts = liveRendererOptions(opts, PRESET_SWITCHES);
+    this.bloodOn = opts.blood === true;
     // FIRST, before any loader can be built: every shipped GLB carries
     // `KHR_draco_mesh_compression` (level load time, step 4), and a
     // `GLTFLoader` constructed without a decoder throws on the first one.
@@ -3902,6 +3947,9 @@ export class ThreeRenderer implements Renderer {
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
         wear: this.overlayColor(decalKeys.wear),
+        blood: bloodToneHexFor(this.overlayColor(decalKeys.blood), resolveTimeOfDay(opts.timeOfDay), 'fresh'),
+        bloodMid: bloodToneHexFor(this.overlayColor(decalKeys.bloodMid), resolveTimeOfDay(opts.timeOfDay), 'mid'),
+        bloodDry: bloodToneHexFor(this.overlayColor(decalKeys.bloodDry), resolveTimeOfDay(opts.timeOfDay), 'dry'),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -4859,6 +4907,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2217: the warm-up's kept fade clones and depth stand-ins, while the context lives.
     this.programWarmer?.dispose();
     this.programWarmer = null;
+    this.nodeDrawWarm.dispose();
     // Anything a rebuild retired and no frame has drawn past yet.
     this.disposeRetired();
     // GH-3100: the ground photograph's kept pass and targets.
@@ -5347,6 +5396,11 @@ export class ThreeRenderer implements Renderer {
     this.updateFarShadow();
     this.warmBlastPrograms();
     this.updateMeshUnits(alpha, dtMs);
+    if (this.bloodOn) {
+      bloodNow.value = presentationSimMs(this.sim.tickCount, alpha) / 1000;
+      this.bloodSpatter?.step(Math.min(dtMs / 1000, 0.1), 1);
+      this.bloodMarks?.step(dtMs / 1000);
+    }
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
     // After the vehicles and the swarms: the beam's two ends are a turret pivot and a swarm member,
@@ -5488,12 +5542,16 @@ export class ThreeRenderer implements Renderer {
     this.holdBuildingMeshesOut();
     if (this.nodeBackend) {
       this.applyZoomFade();
+      this.warmSoldiersOnNode();
       this.flushNodeAdoption();
+      this.nodeDrawWarm.beforeRender();
       this.nodeBackend.render(this.scene, camera);
+      this.nodeDrawWarm.afterRender();
     } else if (this.post) {
       this.applyZoomFade();
       this.post.render();
     } else this.renderer.render(this.scene, camera);
+    this.endVehicleWarm();
     this.disposeRetired();
   }
 
@@ -7375,6 +7433,11 @@ export class ThreeRenderer implements Renderer {
       }
     }
     for (const e of events) {
+      // GH-3103: a wounded man carried out, admitted or rejoined is RESCUED, so his pool dries and fades (the event is the signal, not `removed`).
+      if (this.bloodOn) {
+        const rescued = rescuedEntityOf(e as { kind: string; entity?: number });
+        if (rescued >= 0) this.bloodRescued(rescued);
+      }
       // A tick far behind the live edge (`setQuiet`) throws no burst: the
       // events whose whole effect is a one-shot flash, round or puff are
       // dropped here, and the ones that leave something standing (a wreck, a
@@ -8235,6 +8298,8 @@ export class ThreeRenderer implements Renderer {
         this.fireLinkFlashes.push({ target: e.target, startS: this.fireLinkClockS + landingDelayS(flightS) });
       }
     }
+
+    if (this.bloodOn && e.willHit && !atStruct && e.target >= 0 && !this.quiet) this.spatterHit(e.shooter, e.target);
 
     // LEAD DECISION (28 Sep, GH-250): no ground backblast for an AIR
     // launcher. Every fire-emitter layer, its light and the flat fallback
@@ -9527,15 +9592,95 @@ export class ThreeRenderer implements Renderer {
         templates[k] = liftWoundedMeshTemplate(templates[k]);
       }
     }
+    // GH-3103: the part mask is baked from the skin arrays, so it runs before they are released just below.
+    if (this.bloodOn && faction !== 'civilian') for (const t of [...templates, ...(side1Templates ?? [])]) addBloodParts(t.root);
     // GH-2177: the figures' vertex arrays are on the GPU once they draw; let the heap's copies go at that first upload.
     for (const t of [...templates, ...(side1Templates ?? [])]) holdMeshTemplateOnGpu(t);
     this.meshUnitTemplates.set(unitTypeId, templates);
+    this.nodeWarmDue = true;
     if (side1Templates) this.meshUnitTemplates.set(side1Key, side1Templates);
     // GH-943 P3 (T1): the templates' final materials (after the cap and the wounded copies) are adopted on node, so every clone
     // draws the twin from its first frame.
     for (const t of [...templates, ...(side1Templates ?? [])]) this.queueNodeAdoption(t.root);
     if ([...templates, ...(side1Templates ?? [])].some((t) => hasColdTextures(t.root))) this.coldUnitTypes.add(unitTypeId);
     else this.coldUnitTypes.delete(unitTypeId);
+  }
+
+  /**
+   * GH-3103: the first pool of a mission compiled two programs inside the frame that drew it (~13 ms on Metal): the stained body's
+   * (its source program plus the blood patch) and the spatter's unlit one. Both are compiled when a type's first figure is cloned
+   * (the sky light and the decoded textures are on the template's materials by then, and a program key reads both), only when
+   * Blood is on and the type may bleed, the way GH-2217 warms a vehicle's death. Once per variants list, through the
+   * program warmer (`warmBloodBody`; the spatter once). A node boot warms by drawing instead (`warmSoldiersOnNode`, GH-3117).
+   */
+  private warmBloodForType(typeId: string, side: number, variants: readonly MeshUnitTemplate[]): void {
+    if (this.nodeDrawn() || this.bloodWarmedLists.has(variants) || !this.bloodFor(typeId, side)) return;
+    this.bloodWarmedLists.add(variants);
+    const seq = this.bloodWarmSeq++;
+    variants.forEach((template, k) => {
+      const probe = bloodProbeFigure(template, typeId);
+      if (this.glRenderer === null || !programWarmOn()) return;
+      this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+      warmBloodBody(this.programWarmer, `blood:${typeId}:${seq}:${k}`, probe, this.viewCamera, this.scene, this.bloodBodyTonesNow());
+    });
+    if (this.opts.quality?.fxDetail === 0) return;
+    if (this.glRenderer !== null && programWarmOn()) {
+      this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+      this.programWarmer.warm('blood:spatter', this.ensureSpatter().mesh, this.viewCamera, this.scene);
+    }
+  }
+
+  /**
+   * GH-3117: a node boot, where a pipeline can only be got right by the pass that draws with it (`units/node-draw-warm.ts`): every
+   * soldier type whose templates are in is drawn once far out of view, by the frame that first finds them there. For a mission's own
+   * types, a later wave's and reinforcements' included, that is the boot's first frame, behind the loading screen. A type that lands
+   * later (a build-menu type decoded when it is ordered) is drawn one mesh a frame.
+   *
+   * Two figures of each variant. A man already bleeding, only the parts the cut touched: his fall. And a whole standing man, but only of
+   * a type nobody on the field has drawn: his arrival (65 to 70 ms on an M3 Pro without it). A WOUNDED type bleeds from its first clone,
+   * so its bleeding man is drawn whole and it has no standing one. Civilians never bleed and are left alone.
+   */
+  private warmSoldiersOnNode(): void {
+    if (!this.nodeWarmDue || !this.nodeDrawn()) return;
+    this.nodeWarmDue = false;
+    if (!programWarmOn()) return;
+    const late = this.nodeWarmedOnce;
+    this.nodeWarmedOnce = true;
+    if (!late && this.sim.unitTypes.some((t) => t.isWounded)) this.nodeDrawWarm.addEmpty(this.woundRing.mesh);
+    const standing = new Set<readonly MeshUnitTemplate[] | undefined>();
+    for (const [id, e] of this.meshUnitEntities) standing.add(this.infantryTemplates(e.typeId, this.sim.state.side[id]));
+    for (const [key, variants] of this.meshUnitTemplates) {
+      const second = key.endsWith(SIDE_1_TEMPLATE_SUFFIX);
+      const typeId = second ? key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length) : key;
+      if (this.bloodWarmedLists.has(variants) || this.coldUnitTypes.has(typeId)) continue;
+      if (this.meshUnitLoads.get(typeId)?.faction === 'civilian') continue;
+      this.bloodWarmedLists.add(variants);
+      const side = second ? 1 : 0;
+      const bleeds = this.bloodFor(typeId, side);
+      const woundedType = this.sim.unitTypes.some((t) => t.id === typeId && t.isWounded);
+      for (const template of variants) {
+        if (!standing.has(variants) && !(woundedType && bleeds)) this.warmFigureOnNode(template, typeId, side, null, late);
+        if (bleeds) this.warmFigureOnNode(template, typeId, side, woundedType ? 'whole' : 'cut', late);
+      }
+      if (bleeds && this.opts.quality?.fxDetail !== 0) this.ensureSpatter();
+    }
+  }
+
+  /** One far-off figure of `warmSoldiersOnNode`: standing (`blood` null), or bleeding, drawn whole or only where the cut touched him. */
+  private warmFigureOnNode(template: MeshUnitTemplate, typeId: string, side: number, blood: 'whole' | 'cut' | null, oneAFrame: boolean): void {
+    const probe = bloodProbeFigure(template, typeId);
+    // As a living man gets it, and BEFORE the cut: it turns the stencil write on for the materials the outline tests, and a pipeline is
+    // keyed by its stencil state (without this the warm built the right shader in the wrong pipeline, and the fall built its own).
+    attachMeshSilhouette(probe, this.silhouetteMaterialFor(side));
+    if (blood !== null) {
+      const rig = bloodRigOfRoot(probe);
+      if (rig === null) return;
+      bloodifyEntity(probe, rig, 0, false, 0, this.bloodBodyTonesNow());
+      // Everything on him but the parts the cut touched is drawn by a standing man, and every extra mesh costs a node build.
+      if (blood === 'cut') hideUncut(probe);
+    }
+    this.queueNodeAdoption(probe);
+    this.nodeDrawWarm.add(this.scene, probe, oneAFrame);
   }
 
   /**
@@ -9919,6 +10064,7 @@ export class ThreeRenderer implements Renderer {
       () => {
         this.warmingTemplates.delete(key);
         if (!this.disposed) this.coldUnitTypes.delete(unitTypeId);
+        this.nodeWarmDue = true;
       },
       (err: unknown) => {
         this.warmingTemplates.delete(key);
@@ -11934,6 +12080,9 @@ export class ThreeRenderer implements Renderer {
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
         entity = instantiateMeshUnit(template, type.id, i);
+        // GH-3103: the first clone of a type compiles what its first bleeding body and the first spatter will draw.
+        if (this.bloodOn) this.warmBloodForType(type.id, st.side[i], variants);
+        if (type.isWounded) this.bleedWounded(entity, i, type.id, st.side[i]);
         // The occlusion silhouette, attached ONCE at instantiation and
         // never touched again: it lives inside this entity's own subtree,
         // shares each mesh's geometry and skeleton, and therefore inherits
@@ -12133,7 +12282,10 @@ export class ThreeRenderer implements Renderer {
       // GH-85: the third fork -- a charge carrier whose own warhead went off
       // (`this.detonated`, latched in `onEvents`) leaves no body, exactly as
       // a removed unit leaves none: the blast is the whole of its end.
-      if (this.evacuated.has(id)) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+      if (this.evacuated.has(id)) {
+        if (this.bloodOn) this.bloodRescued(id);
+        this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+      }
       else if (id < n && (st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
         this.scene.remove(entity.root);
         disposeMeshUnitEntity(entity);
@@ -12141,6 +12293,7 @@ export class ThreeRenderer implements Renderer {
         const kx = this.killerX[id];
         const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
         this.meshDying.push(dying);
+        if (this.bloodOn && id < n) this.bleedDead(entity, id);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
       }
@@ -12351,6 +12504,8 @@ export class ThreeRenderer implements Renderer {
    * makes, for the same reason: an abduction must never draw as a death.
    */
   private updateVehicleMeshes(alpha: number, dtMs: number): void {
+    const firstLook = !this.vehicleTypesWarmed;
+    this.vehicleTypesWarmed = true;
     if (this.vehicleMeshTemplates.size === 0) return;
 
     const dtSeconds = this.frameDtSeconds(dtMs);
@@ -12359,6 +12514,8 @@ export class ThreeRenderer implements Renderer {
 
     this.consumeSettledVehicles();
     this.vehicleInstances.begin();
+    if (firstLook) this.warmVehicleTypes();
+    this.pushVehicleWarm();
     for (let i = 0; i < n; i++) {
       if (st.alive[i] === 0) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -12814,7 +12971,138 @@ export class ThreeRenderer implements Renderer {
       }
     }
     this.stepVehicleDeaths(dtSeconds);
-    this.vehicleInstances.end();
+    this.vehicleInstances.end(this.vehicleWarmFigures.length > 0);
+  }
+
+  /**
+   * GH-3167: the first vehicle of a type to come into view froze the game for 36 to 104 ms on an M3 Pro (27 to 61 of it its picture going
+   * to the graphics card, the rest its programs), and its first metre another 1 or 2 programs: three uploads and compiles at the first
+   * DRAW, and a wave's vehicle, a reinforcement, or an enemy still in the fog is not drawn at the start. So the first frame, behind the
+   * loading screen, draws one of every type the mission has loaded, `WARM_DISTANCE` tiles off the map, where nothing of it reaches a pixel.
+   *
+   * It is drawn as a real one is: its parts through the REAL instanced sets (`vehicle-instances.ts`), which stay for the life of the
+   * mission, once as a parked hull and once as a moving one (the gear sets), and its outline on the clone. What its death draws is
+   * compiled beside it (`warmVehiclePrograms`), so a type's first clone has nothing left to compile either.
+   *
+   * ONE look, at the first frame. A build-menu type is cold then (its pictures stay encoded until it is ordered, GH-469) and is left
+   * alone, and a type that lands later still pays at its first draw: warming it in play would only move the freeze.
+   *
+   * On a node boot (nothing can be compiled ahead there, `units/node-draw-warm.ts`) the figure stands for TWO drawn frames: a set is
+   * keyed by the part's material, and the team variant a new hull is given is swapped for its node twin after its first frame. Its death
+   * is drawn too, by two more figures: every part on its own clone and fading, then the wreck. `window.__rlProgramWarm = false` turns
+   * it all off.
+   */
+  private warmVehicleTypes(): void {
+    if (!programWarmOn()) return;
+    const node = this.nodeDrawn();
+    for (const key of this.vehicleTypesToWarm()) {
+      const template = this.vehicleMeshTemplates.get(key);
+      if (template === undefined) continue;
+      const { typeId, side } = splitTemplateKey(key);
+      const figure = this.vehicleWarmClone(template, typeId, key, side);
+      this.warmVehiclePrograms(key, figure.root);
+      if (figure.deathRoot) figure.root.remove(figure.deathRoot);
+      attachMeshSilhouette(figure.root, this.silhouetteMaterialFor(side));
+      figure.root.traverse((o) => {
+        o.frustumCulled = false;
+        o.onAfterRender = () => {
+          this.vehicleWarmDrawn = true;
+        };
+      });
+      figure.root.position.set(-WARM_DISTANCE, 0, -WARM_DISTANCE);
+      this.scene.add(figure.root);
+      this.vehicleWarmFigures.push({ entity: figure, gear: template.runningGear ?? null });
+      if (!node || !template.hasWreck) continue;
+      const fading = this.vehicleWarmClone(template, typeId, key, side);
+      beginMeshDeathFade(fading.root, this.adoptQueue);
+      this.nodeDrawWarm.add(this.scene, fading.root);
+      const wreck = this.vehicleWarmClone(template, typeId, key, side);
+      if (wreck.deathRoot) wreck.deathRoot.visible = true;
+      this.nodeDrawWarm.add(this.scene, wreck.root);
+    }
+    if (this.vehicleWarmFigures.length > 0) this.vehicleWarmFrames = node ? 2 : 1;
+  }
+
+  /**
+   * The template keys `warmVehicleTypes` draws. A type the viewer has on the field is drawn by this very frame or the first pan, so it is
+   * counted as held and comes first. The rest follow in the order the mission brings them (`RendererOptions.vehicleOrder`) while the
+   * mission stays under its graphics memory limit; one that is over already warms nothing (`units/warm-budget.ts`). Called before any vehicle stands in the scene, once.
+   */
+  private vehicleTypesToWarm(): string[] {
+    const st = this.sim.state;
+    const fielded = new Set<string>();
+    for (let i = 0; i < this.snapshottedCount; i++) {
+      if (st.alive[i] !== 0 && st.side[i] === this.viewer) fielded.add(this.vehicleTemplateKey(this.sim.unitTypes[st.typeIdx[i]].id, st.side[i]));
+    }
+    const own: string[] = [];
+    const later: string[] = [];
+    for (const key of this.vehicleMeshTemplates.keys()) {
+      const { typeId } = splitTemplateKey(key);
+      // A swarm is its own batch's draw (`swarm-batch.ts`), never a clone.
+      if (this.coldUnitTypes.has(typeId) || this.swarmBatches.has(typeId)) continue;
+      (fielded.has(key) ? own : later).push(key);
+    }
+    const order = this.opts.vehicleOrder ?? [];
+    const rank = (key: string): number => {
+      const at = order.indexOf(splitTemplateKey(key).typeId);
+      return at < 0 ? order.length : at;
+    };
+    // The templates' own order is the order their files happened to load in, so a tie is broken by name.
+    later.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+
+    const HELD = 'held';
+    const entries: [string, THREE.Object3D][] = [[HELD, this.scene]];
+    for (const list of this.meshUnitTemplates.values()) for (const t of list) entries.push([HELD, t.root]);
+    for (const t of this.buildingMeshIdleTemplates.values()) entries.push([HELD, t.root]);
+    for (const t of this.buildingMeshWreckTemplates.values()) entries.push([HELD, t.root]);
+    const roots = (label: string, key: string): void => {
+      const t = this.vehicleMeshTemplates.get(key);
+      if (t !== undefined) entries.push([label, t.root]);
+    };
+    for (const key of own) roots(HELD, key);
+    for (const key of later) roots(key, key);
+    const bytes = new Map(buildInventory(entries).groups.map((g) => [g.label, g.geometryBytes + g.textureBytes]));
+    // The shadow map is made by the first render, which is still to come.
+    const shadow = this.sceneLights.sun.shadow.mapSize;
+    const held = (bytes.get(HELD) ?? 0) + shadow.x * shadow.y * 4;
+    const warmed = warmWithin(held, own, later.map((key) => ({ key, bytes: bytes.get(key) ?? 0 })));
+    this.vehicleWarmReport = { heldMiB: held / 1048576, warmed, cold: [...own, ...later].slice(warmed.length) };
+    return warmed;
+  }
+
+  /** A clone of `template` as `updateVehicleMeshes` first stands one up, its parts recorded and its team's materials on. */
+  private vehicleWarmClone(template: VehicleMeshTemplate, typeId: string, key: string, side: number): VehicleMeshEntity {
+    const entity = instantiateVehicleMesh(template, typeId, key);
+    collectVehicleParts(entity);
+    this.vehicleTeamFor(key, typeId).applyTo(entity, colorSlot(side, this.viewer));
+    this.queueNodeAdoption(entity.root);
+    return entity;
+  }
+
+  /** Every frame `warmVehicleTypes`' figures stand: their parts into the sets, parked and moving. */
+  private pushVehicleWarm(): void {
+    for (const { entity, gear } of this.vehicleWarmFigures) {
+      syncVehicleParts(entity, this.vehicleInstances);
+      // Entity 0's row of the gear table: any row draws the same program, and this one is off the map.
+      if (gear !== null) syncVehicleParts(entity, this.vehicleInstances, { state: this.runningGear, entityId: 0, spec: gear, hidden: false });
+    }
+  }
+
+  /**
+   * After every render: once the figures have been drawn often enough they go. Their sets stay, empty, and so does all they put on the
+   * card. On a node boot a second `frame()` inside one animation frame draws no scene (`NodeDrawWarm.afterRender`), so a render counts
+   * there only if it drew them.
+   */
+  private endVehicleWarm(): void {
+    if (this.vehicleWarmFrames === 0) return;
+    if (this.nodeBackend === null || this.vehicleWarmDrawn) this.vehicleWarmFrames--;
+    this.vehicleWarmDrawn = false;
+    if (this.vehicleWarmFrames > 0) return;
+    for (const { entity } of this.vehicleWarmFigures) {
+      this.scene.remove(entity.root);
+      disposeVehicleMeshEntity(entity);
+    }
+    this.vehicleWarmFigures.length = 0;
   }
 
   /**
@@ -14473,6 +14761,7 @@ export class ThreeRenderer implements Renderer {
     for (const c of settled) {
       const shown = this.opts.ragdollShowcase !== undefined || this.isExplored(c.x, c.z);
       c.entity.root.visible = c.entity.root.visible && shown;
+      if (this.bloodOn) this.bloodSettled(c.entity.root);
       pushMeshWreck(this.meshWrecks, { root: c.entity.root, x: c.x, y: c.z, shown }, this.scene);
     }
   }
@@ -14575,7 +14864,10 @@ export class ThreeRenderer implements Renderer {
       const result = stepMeshDeath(this.meshDying[k], dtSeconds, env);
       if (result === 'fading') continue;
       this.meshDying.splice(k, 1);
-      if (result !== 'removed') pushMeshWreck(this.meshWrecks, result, this.scene);
+      if (result !== 'removed') {
+        if (this.bloodOn) this.bloodSettled(result.root);
+        pushMeshWreck(this.meshWrecks, result, this.scene);
+      }
     }
     updateMeshWrecks(this.meshWrecks, (x, y) => this.isExplored(x, y));
     if (this.ragdollLayerHidden) {
@@ -16126,7 +16418,12 @@ export class ThreeRenderer implements Renderer {
    * edge rather than held at the centre's height or dropped to 0.
    */
   private stampGroundDecal(s: DecalStamp): boolean {
-    if (this.decalIsTerrace(s.x, s.z)) return false;
+    return this.stampGroundDecalAt(s) >= 0;
+  }
+
+  /** `stampGroundDecal`, answering the stamp's serial in its pool (`DecalPool.stamp`), or -1 when the ground refuses it. */
+  private stampGroundDecalAt(s: DecalStamp): number {
+    if (this.decalIsTerrace(s.x, s.z)) return -1;
     const pool = isFadingKind(s.kind) ? this.decalsFading : this.decalsPersistent;
     // The ratio's denominator is the ground under THIS decal (fix round 2),
     // not the map's open tone: a green map's road is dust, not grass.
@@ -16134,8 +16431,7 @@ export class ThreeRenderer implements Renderer {
     // shoulder in per fragment, from the same control B the ground reads.
     const ground =
       this.decalGround === null ? hexToLinear(this.opts.terrainTones.open) : decalBaseTone(this.decalGround, s.x, s.z);
-    pool.stamp(s, this.decalSampleY, ground);
-    return true;
+    return pool.stamp(s, this.decalSampleY, ground);
   }
 
   /**
@@ -16342,6 +16638,149 @@ export class ThreeRenderer implements Renderer {
     }
     // The entity id keys the batch's position cache (fix round 1).
     return batch.push(p, this.decalSampleY, i, arcFraction, pulse);
+  }
+
+  // ------------------------------------------------------------------
+  // GH-3103: blood. One gate (`bloodFor`), three effects (the body stain by part, the pool where he lies, the hit spatter); the lists
+  // (the dead awaiting their settle, the pools waiting for the fog, the small marks) are `units/blood-marks.ts`.
+  // ------------------------------------------------------------------
+
+  /**
+   * The ramp's three hexes through the palette (a team-colour variant or a resolver sees the same keys). The ground's (the spatter's
+   * fresh tone) is lifted at dusk by `BLOOD_DUSK_LIFT`; the BODY's, a stain on cloth the same dusk sun lights, by `BLOOD_BODY_DUSK_LIFT`.
+   */
+  private bloodRampHex(lift?: Readonly<Record<'fresh' | 'mid' | 'dry', number>>): { fresh: string; mid: string; dry: string } {
+    return {
+      fresh: bloodToneHexFor(this.overlayColor('blood.0'), this.timeOfDay, 'fresh', lift),
+      mid: bloodToneHexFor(this.overlayColor('blood.1'), this.timeOfDay, 'mid', lift),
+      dry: bloodToneHexFor(this.overlayColor('blood.2'), this.timeOfDay, 'dry', lift),
+    };
+  }
+
+  /** The ramp, resolved once (the spatter's fresh tone; the body's own set is `bloodBodyTonesNow`). */
+  private bloodTonesNow(): BloodTones {
+    if (this.bloodToneSet === null) {
+      this.bloodToneSet = bloodTones(this.bloodRampHex());
+    }
+    return this.bloodToneSet;
+  }
+
+  /** The body's ramp: dimmed on a rain map, where the pool on wet ground reads dull beside a lit stain (GH-3103, wet ground). */
+  private bloodBodyTonesNow(): BloodTones {
+    if (this.bloodBodyToneSet === null) {
+      this.bloodBodyToneSet = bloodTones(
+        this.bloodRampHex(BLOOD_BODY_DUSK_LIFT),
+        this.opts.weather === 'rain' ? BLOOD_WET_BODY_SCALE : 1
+      );
+    }
+    return this.bloodBodyToneSet;
+  }
+
+  /** May this man bleed? The setting on, not side 2, and the catalogue's faction a soldier's (`blood-gate.ts`, the one gate). */
+  private bloodFor(typeId: string, side: number): boolean {
+    return bloodAllowed(this.bloodOn, this.meshUnitLoads.get(typeId)?.faction, side);
+  }
+
+  private bloodSimMs(): number {
+    return stampSimMs(this.sim.tickCount);
+  }
+
+  /** The marks' bookkeeping, built on first use: its renderer half is these five reads and writes. */
+  private ensureBloodMarks(): BloodMarks {
+    if (this.bloodMarks === null) {
+      const sink: BloodSink = {
+        visible: (x, z) => this.isVisible(x, z),
+        groundY: (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
+        stamp: (x, z, half, simMs, fade) => this.stampGroundDecalAt({ ...this.persistentStamp('blood', x, z, half), simMs, fade }),
+        setFade: (serial, word) => this.decalsPersistent.setBloodFade(serial, word),
+        birthSec: (serial) => this.decalsPersistent.stampBirthSec(serial),
+      };
+      this.bloodMarks = new BloodMarks(sink);
+    }
+    return this.bloodMarks;
+  }
+
+  private ensureSpatter(): BloodSpatter {
+    if (this.bloodSpatter === null) {
+      const t = this.bloodTonesNow().fresh;
+      this.bloodSpatter = new BloodSpatter(
+        256,
+        t,
+        (x, z) => groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z),
+        (x, z, big) => {
+          // Fewer than the trial drew: one landing in four leaves a mark (one in two for a big drop), and the marks are capped.
+          this.bloodLandings += 1;
+          if (this.bloodLandings % (big ? 2 : 4) === 0) this.ensureBloodMarks().small(x, z, big ? 0.16 : 0.09, this.bloodSimMs(), this.bloodSimMs() / 1000);
+        }
+      );
+      this.scene.add(this.bloodSpatter.mesh);
+    }
+    return this.bloodSpatter;
+  }
+
+  /** A man died at (x, z): stain his body, register where he will lie, and (if the place is in sight) throw the death spray. */
+  private bleedDead(entity: MeshUnitEntity, id: number): void {
+    const st = this.sim.state;
+    const type = this.sim.unitTypes[st.typeIdx[id]];
+    if (!this.bloodFor(type.id, st.side[id]) || type.isAir || st.garrisonedIn[id] >= 0) return;
+    const marks = this.ensureBloodMarks();
+    // A man who bled as a wounded man already has his stain and his pool, and throws no fresh drops when he dies of it.
+    if (marks.hasWounded(id)) {
+      marks.woundedDied(id);
+      return;
+    }
+    const rig = bloodRigOfRoot(entity.root);
+    if (rig === null) return;
+    const x = this.curX[id];
+    const z = this.curY[id];
+    bloodifyEntity(entity.root, rig, id, false, this.bloodSimMs() / 1000, this.bloodBodyTonesNow());
+    // GH-943 P3 (T1): `bloodifyEntity` put a legacy clone on the mesh; on a node boot it draws the twin only once adopted.
+    this.queueNodeAdoption(entity.root);
+    const root = entity.root;
+    marks.beginLie(
+      root,
+      () => bloodLieSpots(root, rig),
+      () => root.parent !== null
+    );
+    if (this.opts.quality?.fxDetail !== 0 && !this.quiet && this.isVisible(x, z)) {
+      const k = this.killerX[id];
+      const dx = Number.isNaN(k) ? 0 : x - k;
+      const dz = Number.isNaN(k) ? 1 : z - this.killerY[id];
+      this.ensureSpatter().spawn(x, groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z) + 0.33, z, dx, dz, 14, 1);
+    }
+  }
+
+  /** A body is down (a ragdoll came to rest, or a fall clip ended and the corpse went to the wreck list): its pools go where it lies. */
+  private bloodSettled(root: THREE.Object3D): void {
+    this.bloodMarks?.settle(root, this.bloodSimMs(), 0.44);
+  }
+
+  private bleedWounded(entity: MeshUnitEntity, id: number, typeId: string, side: number): void {
+    if (!this.bloodFor(typeId, side)) return;
+    const marks = this.ensureBloodMarks();
+    if (marks.hasWounded(id)) return;
+    const rig = bloodRigOfRoot(entity.root);
+    if (rig === null) return;
+    bloodifyEntity(entity.root, rig, id, true, this.bloodSimMs() / 1000, this.bloodBodyTonesNow());
+    this.queueNodeAdoption(entity.root); // as `bleedDead`: the clone draws its twin only once adopted (node)
+    marks.wounded(id, this.curX[id] + 0.05, this.curY[id], 0.4, this.bloodSimMs());
+  }
+
+  /** A wounded man was carried out: his pool dries and fades sooner than a dead man's. */
+  private bloodRescued(id: number): void {
+    this.bloodMarks?.rescued(id, this.bloodSimMs() / 1000);
+  }
+
+  /** A hit on a soldier: a short spatter from the line of fire (a fan the hit threw), never on a civilian, and only where the viewer sees it. */
+  private spatterHit(shooter: number, target: number): void {
+    const st = this.sim.state;
+    const type = this.sim.unitTypes[st.typeIdx[target]];
+    if (type.isAir || !this.bloodFor(type.id, st.side[target]) || this.opts.quality?.fxDetail === 0) return;
+    const x = this.curX[target];
+    const z = this.curY[target];
+    if (!this.isVisible(x, z)) return;
+    const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
+    this.ensureSpatter().spawn(x, gy + 0.33, z, x - this.curX[shooter], z - this.curY[shooter], 5, 1);
   }
 
   /**

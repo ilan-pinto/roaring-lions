@@ -350,6 +350,8 @@ describe('DEBUG_LAYERS', () => {
     const kitted = new THREE.BufferGeometry();
     kitted.userData.rlKitBaseCount = 36;
     const plain = new THREE.BufferGeometry();
+    // The first frame draws one of every template filed by then (GH-3167), and this one is geometries alone.
+    r.frame(1, 0);
     templates.set('mbt_lavi', { geometries: [kitted, plain] });
     expect(r.setDebugLayerVisible('kit', false)).toBe(1);
     expect(kitted.drawRange.count).toBe(36);

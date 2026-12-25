@@ -76,3 +76,8 @@ export function templateKitTiers(
 ): TrackTiers | undefined {
   return bySide !== undefined ? bySide[side][id] : unitKitTiers?.[id];
 }
+
+/** The type id and side a template key was filed under: `templateKey` read backwards. */
+export function splitTemplateKey(key: string): { readonly typeId: string; readonly side: 0 | 1 } {
+  return key.endsWith(SIDE_1_TEMPLATE_SUFFIX) ? { typeId: key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length), side: 1 } : { typeId: key, side: 0 };
+}
