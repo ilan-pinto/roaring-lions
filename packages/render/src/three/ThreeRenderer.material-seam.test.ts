@@ -7,7 +7,8 @@
  * Each spec has a one-line falsification, run by hand and listed in the commit message:
  *  - legacy never touches the kit: delete `adoptNodeMaterials`' `if (this.nodeBackend === null) return 0;`;
  *  - the first census sees twins only: move `init`'s `this.adoptNodeMaterials(this.scene)` after `prepare()`;
- *  - adoption survives a rebuild: adopt the ground in `rebuildTerrain` only on a FULL build (skip the splice path).
+ *  - adoption survives a rebuild: adopt the ground in `rebuildTerrain` only on a FULL build (skip the splice path); since GH-3100
+ *    it is the spec on a map left whole that goes red (a chunked map's collapse cuts its chunks in later frames).
  *
  * Harness: `ThreeRenderer.chunks.test.ts`'s faked `WebGLRenderer` and real `Sim`, plus a stubbed legacy post chain (so a legacy
  * `init` runs headless) and a fake node backend whose census is the real `censusUnported`, run at `prepare` and every `render`.
@@ -304,8 +305,11 @@ describe('adoption survives a rebuild', { timeout: 15_000 }, () => {
     r.applyStructureDestroyed(0);
     r.frame(1, 0);
     expect(r.debugTerrainRebuild().full).toBe(false);
+    // GH-3100: the frame a house falls cuts no chunk; the footprint's comes with the next frame.
+    expect(meshes(priv.terrainMesh).filter((m) => !before.has(m))).toHaveLength(0);
+    r.frame(1, 0);
     const after = meshes(priv.terrainMesh);
-    // The splice really made new chunk meshes (from the legacy material)...
+    // The splice really made a new chunk mesh (from the legacy material)...
     expect(after.filter((m) => !before.has(m)).length).toBeGreaterThan(0);
     // ...and every one of them draws the twin, which is still the one twin.
     for (const m of after) expect((m.material as THREE.Material).name).toBe('stub-twin-ground');
@@ -313,6 +317,30 @@ describe('adoption survives a rebuild', { timeout: 15_000 }, () => {
     expect(adoptedHooks(r.unportedHooks())).toEqual([]);
     expect(adoptedHooks(censusUnported(priv.scene))).toEqual([]);
     for (const b of (priv.decorGroup as THREE.Group).children as THREE.Mesh[]) expect((b.material as THREE.Material).name).toBe('stub-twin-foliage');
+    r.dispose();
+  });
+});
+
+describe('adoption survives a rebuild on a map left whole', { timeout: 15_000 }, () => {
+  // GH-3100: on a chunked map a collapse's rebuild cuts no chunk any more, so the spec above no longer reaches the adoption
+  // inside `rebuildTerrain` for a splice. A map of 48 x 48 or less rebuilds its ONE mesh there, on every splice.
+  it('a collapse splice makes the one ground mesh again, and it is the twin', async () => {
+    const kit = stubKit();
+    seam.kit = kit;
+    const { r, priv, sim } = build(40, 'webgl2');
+    await r.init(HOST);
+    r.frame(1, 0);
+    const before = meshes(priv.terrainMesh);
+    expect(before).toHaveLength(1);
+    sim.debugDestroyStructure(0);
+    r.applyStructureDestroyed(0);
+    r.frame(1, 0);
+    expect(r.debugTerrainRebuild().full).toBe(false);
+    const after = meshes(priv.terrainMesh);
+    expect(after).toHaveLength(1);
+    expect(after[0], 'the splice made a new mesh').not.toBe(before[0]);
+    expect((after[0].material as THREE.Material).name).toBe('stub-twin-ground');
+    expect(adoptedHooks(censusUnported(priv.scene))).toEqual([]);
     r.dispose();
   });
 });
@@ -417,7 +445,9 @@ describe('a node boot adopts the terrain chunks a collapse cuts one frame at a t
     r.applyStructureDestroyed(0);
     r.frame(1, 0);
     const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
-    while (layer.pendingCount > 0) r.frame(1, 0);
+    // bounded: a renderer that stopped cutting must fail here, not hang the run (GH-3100)
+    for (let f = 0; f < 32 && layer.pendingCount > 0; f++) r.frame(1, 0);
+    expect(layer.pendingCount).toBe(0);
     for (const m of meshes(priv.terrainMesh)) expect(m.material).toBe(priv.groundMat);
     expect(kit.calls).toEqual({ ground: 0, foliage: 0, ring: 0 });
     r.dispose();
@@ -480,22 +510,23 @@ describe('no frame cuts more than one terrain chunk per layer, by any path (GH-1
     r.dispose();
   });
 
-  it('a photograph that settles a collapse, then a SECOND collapse before the next frame: the interval cuts one chunk per layer, not two', async () => {
+  it('a photograph that settles a collapse, then a SECOND collapse before the next frame: neither rebuild cuts a chunk (GH-3100), and none is lost', async () => {
     const { r, priv, sim } = await corner(true);
     const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
     sim.debugDestroyStructure(0);
     r.applyStructureDestroyed(0);
     const n = counting(priv, () => priv.scatterLayer, () => {
-      // the minimap's photograph settles the first collapse (a rebuild: the interval's one cut) ...
+      // the minimap's photograph settles the first collapse (this stand-in holds no photograph to keep, so the ask rebuilds) ...
       try { r.captureGroundAlbedo(64); } catch { /* the stand-in has no render target */ }
-      // ... and a second structure falls before the frame comes: its rebuild is in `frame()`, with the budget already spent
+      // ... and a second structure falls before the frame comes: its rebuild is in `frame()`. A rebuild cuts no chunk itself.
       sim.debugDestroyStructure(1);
       r.applyStructureDestroyed(1);
       r.frame(1, 0);
     });
-    expect(n.ground, 'ground chunks cut between the previous frame and this one').toBe(1);
-    expect(n.scatter, 'scatter chunks cut between the previous frame and this one').toBe(1);
-    // nothing is lost: the second collapse's chunk is queued and cut a frame later
+    expect(n.ground, 'ground chunks cut between the previous frame and this one').toBe(0);
+    expect(n.scatter, 'scatter chunks cut between the previous frame and this one').toBe(0);
+    expect(layer.pendingCount, 'the corner\'s four chunks and the far hut\'s wait').toBeGreaterThanOrEqual(4);
+    // nothing is lost: both collapses' chunks are queued and cut one a frame after
     for (let f = 0; f < 8 && layer.pendingCount > 0; f++) {
       const m = counting(priv, () => priv.scatterLayer, () => r.frame(1, 0));
       expect(m.ground).toBeLessThanOrEqual(1);
@@ -509,7 +540,7 @@ describe('no frame cuts more than one terrain chunk per layer, by any path (GH-1
     const layer = priv.groundLayer as NonNullable<Private['groundLayer']>;
     sim.debugDestroyStructure(0);
     r.applyStructureDestroyed(0);
-    let photographsThatSettled = 0;
+    let firstInterval = -1;
     for (let f = 0; f < 8; f++) {
       const waiting = layer.pendingCount;
       // the photograph BEFORE the frame (the minimap redraws between frames), then the frame
@@ -522,10 +553,11 @@ describe('no frame cuts more than one terrain chunk per layer, by any path (GH-1
       expect(between.ground, `interval ${f}: ground chunks cut by a photograph and its frame`).toBeLessThanOrEqual(1);
       expect(between.scatter, `interval ${f}: scatter chunks cut by a photograph and its frame`).toBeLessThanOrEqual(1);
       expect(layer.pendingCount, `interval ${f}: the queue only shrinks, one at a time`).toBeGreaterThanOrEqual(waiting - 1);
-      if (f === 0) photographsThatSettled = between.ground;
+      if (f === 0) firstInterval = between.ground;
     }
-    // the first photograph came with a collapse still to build: it did the rebuild (one chunk), and the frame after it cut none
-    expect(photographsThatSettled).toBe(1);
+    // the first photograph came with a collapse still to build: it did the rebuild, which cuts no chunk (GH-3100), and the frame
+    // after it cut the first one
+    expect(firstInterval).toBe(1);
     expect(layer.pendingCount).toBe(0);
     r.dispose();
   });

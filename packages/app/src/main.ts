@@ -8540,7 +8540,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       modalOpen: isDialogOpen() || pauseHandle !== null,
       nowMs: performance.now(),
     });
-    renderer.frame(alpha, lastFrameMs * (pose?.timeScale ?? 1));
+    // `live`: this is the running loop (GH-3168). The boot frame above and the console's step and paint are not.
+    renderer.frame(alpha, lastFrameMs * (pose?.timeScale ?? 1), true);
 
     updateHover();
   };

@@ -626,6 +626,77 @@ describe('StructureInstances clone-drawn buildings (GH-2030)', () => {
     expect([...si.idleIds('shanty')]).toEqual([]);
     expect([...si.idleIds('nothing')]).toEqual([]);
   });
+
+  // GH-3168: a type's full art can be HELD: its twin draws in its place, whatever the zoom or the scar state, until the caller
+  // lets go (the renderer holds it while the full art's own picture goes to the graphics card in tiles).
+  function heldHouse() {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene);
+    const full = template();
+    const { tpl, mat } = ownTwin();
+    si.setIdleTemplate('house', full, STRUCTURE_CHUNK_TILES_BUILDING);
+    si.setIdleLod1('house', tpl, true);
+    const scar = new THREE.MeshStandardMaterial({ color: 0x101010 });
+    si.addIdle(1, 'house', at(1, 0, 1), 0, clean);
+    si.addIdle(2, 'house', at(2, 0, 1), 0, clean);
+    const drawn = (): THREE.InstancedMesh[] => si.meshes().filter((m) => m.visible && m.count > 0);
+    return { si, mat, scar, drawn };
+  }
+
+  it('GH-3168: a held type draws its twin for every tile, zoomed in and scarred alike, and nothing of its full art', () => {
+    const { si, mat, scar, drawn } = heldHouse();
+    si.setFullHeld('house', true);
+    expect(si.fullHeld('house')).toBe(true);
+    si.setIdleState(1, 3, () => scar); // the first hit
+    si.setZoom(2.5); // and the camera zoomed right in
+    si.flush();
+    // Red before this: the scarred tile drew in its scar set and the clean one in full art (both with the full picture).
+    expect(drawn().every((m) => m.material === mat)).toBe(true);
+    expect(drawn().map((m) => m.count), 'both tiles, in each of the twin\'s two meshes').toEqual([2, 2]);
+  });
+
+  it('GH-3168: letting go puts each tile where it belongs: the scarred one in its scar set, the clean one by the zoom', () => {
+    const { si, mat, scar, drawn } = heldHouse();
+    si.setFullHeld('house', true);
+    si.setIdleState(1, 3, () => scar);
+    si.setZoom(1.5);
+    si.flush();
+    si.setFullHeld('house', false);
+    expect(si.fullHeld('house')).toBe(false);
+    si.flush();
+    expect(drawn().filter((m) => m.material === scar).map((m) => m.count), 'tile 1, full art, scarred').toEqual([1, 1]);
+    expect(drawn().filter((m) => m.material === mat).map((m) => m.count), 'tile 2 alone in the twin').toEqual([1, 1]);
+    expect(drawn().every((m) => m.material === scar || m.material === mat)).toBe(true);
+  });
+
+  it('GH-3168: a held tile that is scarred and then removed leaves the twin with the rest', () => {
+    const { si, mat, scar, drawn } = heldHouse();
+    si.setFullHeld('house', true);
+    si.setIdleState(1, 3, () => scar);
+    expect(si.removeIdle(1)).toBe(true);
+    si.setZoom(1.5);
+    si.flush();
+    expect(drawn().every((m) => m.material === mat)).toBe(true);
+    expect(drawn().map((m) => m.count)).toEqual([1, 1]);
+    // And a tile healed while held is in the twin once, not twice.
+    si.setIdleState(2, 3, () => scar);
+    si.setIdleState(2, 0, clean);
+    si.flush();
+    expect(drawn().map((m) => m.count)).toEqual([1, 1]);
+  });
+
+  it('GH-3168: a hold on a type with no twin hides nothing, and a template reload ends the hold', () => {
+    const scene = new THREE.Group();
+    const si = new StructureInstances(scene);
+    si.setIdleTemplate('house', template(), STRUCTURE_CHUNK_TILES_BUILDING);
+    si.addIdle(1, 'house', at(1, 0, 1), 0, clean);
+    si.setFullHeld('house', true);
+    si.setZoom(1.5);
+    si.flush();
+    expect(si.meshes().filter((m) => m.visible && m.count > 0)).toHaveLength(2);
+    si.dropIdle('house');
+    expect(si.fullHeld('house')).toBe(false);
+  });
 });
 
 describe('stateOfKey', () => {
