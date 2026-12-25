@@ -58,7 +58,7 @@ describe('the honest line of a closed unit', () => {
     expect([at.state, at.honest]).toEqual(['affordable', { kind: 'payNow' }]);
     const short = unitItem(unit(gate), input({ credits: 499 }));
     expect([short.state, short.honest]).toEqual(['locked', { kind: 'pay', missions: 1 }]);
-    expect(unitItem(unit(gate), input({ credits: 0 })).honest).toEqual({ kind: 'pay', missions: 3 }); // ceil(500 / 234)
+    expect(unitItem(unit(gate), input({ credits: 0 })).honest).toEqual({ kind: 'pay', missions: 3 }); // ceil(500 / 235)
   });
 });
 

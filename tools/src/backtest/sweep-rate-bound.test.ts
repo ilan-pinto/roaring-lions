@@ -57,6 +57,7 @@ describe('the plan sweep pins the lost seeds of one plan, and holds every other 
     const v = sweepVerdict('jurf_nadi_3_clearance', [5], SEEDS, { jurf_nadi_3_clearance: [5, 8] });
     expect(v.ok).toBe(false);
     expect(v.failure).toContain('{8}');
+    expect(v.failure).toContain('not in its pinned set');
   });
 
   it('a shallower sweep judges only the pinned seeds it played: seed 9 is not in an 8-seed sweep, so mina_sahil_1 losing nothing there passes', () => {

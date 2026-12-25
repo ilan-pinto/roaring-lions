@@ -4487,6 +4487,12 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // that now reach men change how the three fights end. Stars (113) did not move. Was 11227. `CAMPAIGN_CREDITS` moves with it. No floor moved.
 // GH-3158 (the lead, 25 Dec: a medic under fire treats from where he is): +30, 11189 -> 11219 (beit_sahwan_breach 180 -> 200, qasr_liwan_3 240 -> 250).
 // Against dev's 11227 the whole of GH-3158 is -8: breach +20, mina_sahil_4 -10, qarn_hadid_3 -18. Stars (113) did not move.
+// GH-3113 (2026-12-24, the Aid Post's admit_radius 1 -> 1.5: a medic on foot hands his man over from any side): +60, 11227 -> 11287, read off the printed per-mission credits of a full playtest on the branch against the dev tip 90c57af4e
+// (seed 424242; dev printed 11227 on the same run). Three missions move, one cause: Jurf Nadi II's medic now admits his carried man at the Aid Post, so one
+// more man comes home (roster out 8 -> 9, credits 175 -> 185) and earns in III (180 -> 200, roster 13 -> 14) and IV (195 -> 225, roster 20 -> 22). Every other
+// mission's line is dev's to the byte. Stars did not move. Was 11227. `CAMPAIGN_CREDITS` moves with it, 11227 -> 11287. One `min_win_seconds` floor is lowered
+// to a quarter of the fastest win (jurf_nadi_4 48 -> 47, fastest 191 s). These are dev-tip numbers: a branch that lands beside another ladder move (save epoch 11)
+// is re-measured on the merged tree, never summed by hand.
 const LADDER_CREDITS = 11269;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
