@@ -1783,7 +1783,17 @@ compared byte for byte before it is written (`restProof`), and a file already th
   (`magazinePiece` in `mesh_gait.ts`, the same rule; `MORTAR_MAGAZINE_DEBT`).
   The Rifle Squad's kit belt and apron were FITTED around that magazine and stand off the first two men's bellies without it: 46 and
   122 mm on the first (median, 90th percentile) where the limits are 40 and 80. `test_inf_kit_standoff.py` reads body and magazine, as its
-  limits were set, and holds the body alone in `ALONE_DEBT`. A refit of the belt deletes those rows.
+  limits were set, and holds the body alone in `ALONE_DEBT`. A refit of the belt deletes those rows. **Refitted (GH-3177):** the
+  kit is exported from the file BEFORE `rest:meshes` with the loose pieces left out of the BELT's zone (`magazine_part.trunk_bits`,
+  `Team.loose_bits`), and every row is read against the body alone again. With the magazine gone the belly's front is nearer the
+  ring's centre (the ankles' mean) than the 12 cm least radius, so the Rifle Squad's row reads down to 8 cm (`Team.belt_rmin`).
+  The lead chose this over the fit that stood off him (25 Dec 2026, "B, closer to the body"), knowing that his thigh passes
+  through the apron as he walks and fires. Those four readings are `NAMED_APRON` in `tools/test_inf_kit_pierce.py`; the graze
+  of the first two fallen men (30) and the first man's rifle (3.4 mm off its sheet, from the belt) are named in
+  `mesh_death_rest.test.ts`. Each may only go down.
+- **The Rifle Squad's back plate (GH-3177).** The carrier's inner back wall stood outside its outer one and showed as dark
+  patches. `Team.carrier_back` drops the inner faces that stand outside, or within 3 mm, and pushes the third man's lower
+  back out 30 mm, tapered to nothing 0.15 m from the centre line so his arms cross the plate no more than before.
 - **How open a man is** is measured by `tools/src/mesh_openings.ts` and held by `mesh_openings.test.ts`: the largest patch at zoom 2.5 that shows the inside of his cloth, or the
   ground through him. It does NOT see a bite out of his side that is open to the edge: judge a cut by his outline. The material is double-sided, so a hole is the inside of a surface, never a missing one. A part built inside out (a headcloth, a shield) is turned round
   first. `OPEN_YET` is a debt per team and may only go down.

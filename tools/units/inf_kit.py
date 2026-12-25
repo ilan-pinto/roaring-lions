@@ -800,11 +800,11 @@ def build_radio_pack(f, side=None):
 
 # ================================================================ FIREPOWER
 
-def _belt_wrap(f, rows, ncols=16, span=None):
+def _belt_wrap(f, rows, ncols=16, span=None, rmin=0.12):
     cols = [i * 360.0 / ncols for i in range(ncols)] if span is None else span
     return Wrap(f.zone_lower, (f.O[0] + f.belt_c[0], f.O[1] + f.belt_c[1], 0.0), (0, 0, 1), (1, 0, 0), rows, cols,
                 centre_fn=lambda t: Vector((0.0, 0.0, 0.0)), r_out=0.45, col_span=None if span is None else True,
-                fill_rows=lambda j: True, default_r=0.18, rlim=(0.12, 0.26))
+                fill_rows=lambda j: True, default_r=0.18, rlim=(rmin, 0.26))
 
 
 def build_battle_belt(f, side=None):
@@ -1039,6 +1039,10 @@ def build(repo, arm, meshes, mat, only=None, figs=None):
         import importlib
         own = importlib.import_module(kp.TEAM.own_builders).BUILDERS     # a team's own parts, and its own places for the template's
     fits = {p: kf.Fit(arm, meshes, p) for p in use}
+    loose = sum(f.loose_faces for f in fits.values())
+    # none: a finished file, where `rest:meshes` already gave them to the rifles. Any other count is another sculpt.
+    if figs is None and loose not in (0, kp.TEAM.loose_bits):
+        raise ValueError(f"{loose} faces of loose pieces on the trunks, not {kp.TEAM.loose_bits} (before `rest:meshes`) and not 0 (after it)")
     bank = kf.PoseBank(arm, meshes, fits)
     for p in use:
         fits[p].bank = bank
