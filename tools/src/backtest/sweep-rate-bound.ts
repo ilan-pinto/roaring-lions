@@ -15,6 +15,9 @@
 // in Jurf Nadi III the medic walks 10 tiles to a wounded man by himself, as GH-3158's rule says, and is killed carrying him past a standing cell; the workshop then
 // falls two seconds earlier (249.6 s against 251.5 s), the plan's ten-second re-order catches a newly built rifle squad at the camp, and it walks into the same cell.
 // Jurf Nadi IV starts one rifle squad short and its last two routes are never charged. No rule is broken and no join is at fault; the trace is in the landing recipe.
+// What the player knew (read on the joined tree, seed 15, once a second): from the pick at 148 s to 181 s neither of the two cells on the medic's way, at (25, 24) and
+// (19, 24), is known to the player at all. The medic himself is the first to see the nearer one, at 178 s; it is suspected at 182 s, he is hit from 183 s, and it is
+// identified at 184 s. The other is suspected at 184 s and identified at 188 s. He dies at 195.1 s. So no order given at the pick could have steered him round them.
 //
 // GH-3158 (medics walk up, pull and then treat): jurf_nadi_3 now wins seed 5 and `mina_sahil_1_buildup` wins all 30, so seed 5 and the
 // mina_sahil_1 entry came out as stale. The history below is as it was read.
