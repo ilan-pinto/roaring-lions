@@ -8,8 +8,10 @@
 // The pin is the SET OF SEEDS each plan may lose, not a count: the sweep is deterministic, so a different lost seed is a different fight and must go red.
 //
 //   mission                    pinned 30 seeds      seeds missed (defeat)
-//   jurf_nadi_3_clearance      28/30 (was 30/30)    {5, 8}
-//   mina_sahil_1_buildup       29/30 (was 30/30)    {9}
+//   jurf_nadi_3_clearance      29/30 (was 28/30)    {8}
+//
+// GH-3158 (medics walk up, pull and then treat): jurf_nadi_3 now wins seed 5 and `mina_sahil_1_buildup` wins all 30, so seed 5 and the
+// mina_sahil_1 entry came out as stale. The history below is as it was read.
 //
 // RE-READ ON 15 DEC 2026, on origin/dev with the dev changes since 30 Nov in (GH-1807, GH-1907, GH-1963, GH-2206 and the rest). The first reading, on the 30 Nov base, pinned four plans
 // (bir_tarsha_2 {16}, bir_tarsha_4 {23}, jurf_nadi_3 {5, 8}, mina_sahil_3 {20}) and the `apc_kipod` gate late on {16}. On today's dev bir_tarsha_2, bir_tarsha_4 and mina_sahil_3 win all 30 seeds,
@@ -28,8 +30,7 @@ export const SWEEP_STALE_FROM_SEEDS = 30;
 
 /** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_1_buildup: [9],
+  jurf_nadi_3_clearance: [8],
 };
 
 export interface SweepVerdict {
