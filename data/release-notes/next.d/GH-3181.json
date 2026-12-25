@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "The short freeze when a new kind of enemy soldier, such as the motorbike team, first came into view is gone."
+    "The short freeze when a new kind of soldier first appeared is gone, and the one at a battle's first explosion or falling building is shorter."
   ]
 }

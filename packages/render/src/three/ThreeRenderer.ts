@@ -1499,6 +1499,8 @@ export class ThreeRenderer implements Renderer {
   /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`), and the first blast's
    *  at the first frame (`warmBlastPrograms`); legacy path only. */
   private programWarmer: ProgramWarmer | null = null;
+  /** GH-3181: the flipbook's two pictures have been sent to the card ahead of the first billow (`warmBlastPrograms`). */
+  private flipbookAtlasesSent = false;
   /** GH-3103: the legacy blood warm (`warmBloodForType`): the variants lists done, and a counter for the warm keys. */
   private bloodWarmSeq = 0;
   /** GH-3117: the node path's warm-up, the figures waiting for one drawn frame. Empty on a legacy boot. */
@@ -14348,6 +14350,16 @@ export class ThreeRenderer implements Renderer {
     this.programWarmer ??= new ProgramWarmer(this.glRenderer);
     this.programWarmer.warm('fx:blast-rings', this.blastRings.group, this.viewCamera, this.scene);
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
+    // GH-3181: the billows too. A mission's first smoke or fireball built both programs and sent the fire picture (1024 square)
+    // inside its own frame: 31 of the 74 ms of the first building to fall on Ein Qasab III. The programs do not wait for the
+    // pictures; the pictures load unawaited, so they are sent in the first frame that has them, once.
+    const [smoke, fire] = this.flipbook.meshes;
+    this.programWarmer.warm('fx:flipbook-smoke', smoke, this.viewCamera, this.scene);
+    this.programWarmer.warm('fx:flipbook-fire', fire, this.viewCamera, this.scene);
+    if (!this.flipbookAtlasesSent && this.flipbook.ready) {
+      this.flipbookAtlasesSent = true;
+      for (const atlas of this.flipbook.atlasTextures) this.glRenderer.initTexture(atlas);
+    }
   }
 
   /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'

@@ -1036,6 +1036,11 @@ export class FlipbookFx {
     return this.atlases !== null;
   }
 
+  /** Both atlases once bound (fire, smoke), none before: for a caller that sends them to the card ahead of the first billow. */
+  get atlasTextures(): readonly THREE.Texture[] {
+    return this.atlases ? [this.atlases.fire, this.atlases.smoke] : [];
+  }
+
   setColors(resolveLinear: (key: string) => THREE.Color, c: FlipbookColors = FLIPBOOK_COLOR_KEYS): void {
     for (const u of [this.smokeMaterial.uniforms, this.fireMaterial.uniforms]) {
       (u.uHot.value as THREE.Color).copy(resolveLinear(c.hot));
