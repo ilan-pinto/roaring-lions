@@ -1,0 +1,94 @@
+On top of GH-3152 (`claude/gh3152-casualty`), as commits of its own.
+
+## Summary
+
+Whoever the medics pull, treat and carry is now drawn as that person. A wounded civilian stayed on their feet, and once two medics
+took hold a KDF soldier appeared in their hands while the civilian walked along in the middle of them. A wounded Sarim fighter turned
+into the KDF soldier.
+
+- **A civilian lies down when he is wounded.** He falls onto his back in 0.45 s, arms at his sides. He has no lying clip, so his own
+  standing pose is laid flat; the child's head is turned for the ponytail, the farm worker's is lifted for the hat.
+- **In the medics' hands each is his own figure.** His nape goes where the soldier's is in the medics' clip, so their hands are on his
+  shoulders: at most 5.1 cm from hand to body in the pull. His heels stay on the ground in the pull, and on the stretcher he lies at
+  the height of its bed. The KDF soldier in the medics' file is put away for as long.
+- **The Sarim fighter keeps his own lying clip, face down,** and is pulled and carried that way.
+- **The hands that treat are on the body.** The medics' clip was made on the soldier in his vest, and over the others the hands
+  stopped 5 to 21 cm in the air. Each arm now bends until the hand lies on that person: at most 7 cm between the drawn surfaces, 8 on the child. The two
+  medics also keep their sides; swapped, one of them worked past the top of a civilian's head.
+- **A civilian who is hit gets to cover on their feet and falls there.** The rules move them up to 2 tiles at walking pace; laid down
+  at once they slid there on their back. One who already lies and is moved on gets up for it.
+- **He who dies of a wound on his back fades there.** He fell a second time from his feet before.
+
+No new triangles, clips, pictures or credits, and no sim change. The renderer reads the sim and writes nothing to it.
+
+**Not right yet: the farm worker's hoe in the pull.** The handle breaks at his hand. In the model it is fixed to his hand and to his toe,
+and in the pull his legs trail. Lying, treated and carried it is whole. The cure would be to hide the hoe (two small meshes of its own)
+while he is pulled; that is a decision for whoever judges the pictures.
+
+**Please expect.**
+- **A child is short, so on the stretcher the bed is long.** Nobody is stretched or shrunk. In the treatment one of the four hands
+  stays 9 to 11 cm over the child: that arm is at its full stretch.
+- **Getting up to walk on takes 0.3 s,** and the rules move a civilian on by about 0.8 m meanwhile, less than 0.6 m of it still on the
+  ground (tested).
+- **Reading the four civilians' shapes adds about 21 ms, once,** when their models load (measured under Node on an M3 Pro).
+- **Taken in the same instant he is hit, he falls into their hands:** for a tenth of a second his heels are 2.5 cm in the ground.
+- **Lifting onto the stretcher and off it is a cut,** as it is for the KDF soldier.
+- **Nobody is turned over but the KDF soldier.** The civilians lie on their backs already; the Sarim fighter stays on his front.
+- **A player sees a Sarim fighter carried only after ordering medics to him.** They never go to him by themselves.
+
+Closes GH-3184
+
+**Risk class:** R2 render
+
+## Gates run locally
+
+At `9a2e0b40a`, one after the other (Apple M3 Pro).
+
+| Gate | Result |
+|---|---|
+| validate:data, lint, typecheck | pass |
+| tests beside the changed files | 2,928 passed, 1 skipped |
+| tests that read the changed files | 3,812 passed, 1 failed: the sim-epoch pin |
+| sim tests, determinism | 3,385 and 195 passed |
+| validate:meshes, balance | pass |
+| sim-epoch | red, as expected: it comes from the sim commits of GH-3158 underneath, not from this change |
+
+Not run: `perf:memory`, `perf:census`, `ui:routes`, the golden baseline (CI).
+
+**Pictures:** all five, before and after, zoom 1 and 2.5, from the real game.
+**Review:** a code review found seven points in the first commit. Six are fixed in the second (`61a80e973`), each with a test that was
+red without the fix; the seventh, a blink for one tick when the carriers are killed, is fixed for these figures and left as it was for
+the KDF soldier.
+A second look, at the pictures and at the third commit, approved with notes. Its two code faults (a civilian killed while getting up
+faded standing; the medics' hands started from the old place after a delivery) and the broken hoe are fixed in the fourth commit. Its third point stays as it is: medics who start on somebody in the 0.45 s of the fall reach for him a little early. Left,
+seen only at zoom 7: the farm worker's boot overlaps the rear bearer's hand, and the tunic's hem stands stiff in the pull. He falls
+stiffly backwards. Not filmed: getting up for a second cover, and the falls of the other three (both are tested).
+**Still to do:** the lead's look at the pictures.
+
+## Domain skills consulted
+
+infantry-movement: it does not cover carrying a casualty; the pull follows the cards linked in GH-3158.
+
+## Falsification
+
+18 one-line mutations of the first commit and 12 each of the second and the third, 4 of the fourth, each red once; the commit messages list them. Controls in the tests: with nobody
+told apart everyone turns into the soldier; with the soldier not put away the man is drawn twice; a figure whose row is missing is
+named. Two findings came from running it: the game lets a model's
+vertices go once they are on the graphics card, which the tests did not do until a film crashed on it; and the soldier's mesh decides from its joints whether it is drawn, in every
+pass, so hiding it with `visible` lasted until the next one.
+
+## Release notes
+
+`data/release-notes/next.d/GH-3184.json`: "Wounded civilians and Sarim fighters keep their own look while medics treat, drag and carry
+them. Civilians now lie down when they are wounded."
+
+## Art and AI disclosure
+
+No new art. The figures are the shipped ones, already in `art/ATTRIBUTION.md` where they need to be.
+
+## Test plan
+
+- [ ] CI
+- [ ] the lead sees the pictures
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
