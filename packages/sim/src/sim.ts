@@ -240,6 +240,7 @@ import {
   DRAG_RADIUS_TILES,
   DRAG_COVER_MIN,
   DRAG_HOLD_REACH_SQ,
+  DRAG_FIRE_REACH_SQ,
   DRAG_KNEEL_TICKS,
   DRAG_MAX_TICKS,
   DRAG_WALK_UP_TICKS,
@@ -11503,7 +11504,8 @@ export class Sim {
    * (`deliveryTarget`); none, he holds where he is, still carrying.
    *
    * GH-3158: a DOWN man he has just reached and who lies in view of the enemy he first walks right up to, takes aboard and pulls
-   * (MED_DRAGGING, `medicDrag`) to `dragTile`, at the team's drag speed, then put down and treated. A man aboard does
+   * (MED_DRAGGING, `medicDrag`) to `dragTile`, at the team's drag speed, then put down and treated. Under fire and more than
+   * a tile off (`DRAG_FIRE_REACH_SQ`) he does neither: he treats from where he is. A man aboard does
    * not bleed. A pinned medic does not drag, and lets go of a drag.
    *
    * He moves only by the ordinary move machinery (`medicGoTo`: a goal and a pooled flow
@@ -11744,8 +11746,11 @@ export class Sim {
     }
     // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED, ordered or not), so a drag that has ended, which leaves
     // him MED_TREATING, does not ask again. A medic who means to drag walks right up before he takes hold.
+    // Not under fire from more than a tile off: there he treats from where he is (the lead, 25 Dec 2026). A man he is
+    // already treating is not asked again.
     let pull = -1;
-    if (this.woundState[w] === WOUND_DOWN && (this.medState[m] === MED_TO_WOUNDED || this.medState[m] === MED_TO_WOUNDED_ORDERED) && this.pinned[m] === 0 && this.canSeat(m, w)) {
+    const heldByFire = this.suppression[m] > 0 && d > DRAG_FIRE_REACH_SQ;
+    if (!heldByFire && this.woundState[w] === WOUND_DOWN && (this.medState[m] === MED_TO_WOUNDED || this.medState[m] === MED_TO_WOUNDED_ORDERED) && this.pinned[m] === 0 && this.canSeat(m, w)) {
       // The tiles are judged from where he will take hold: beside the man when he is there or can walk there.
       const walk = d > DRAG_HOLD_REACH_SQ && this.canWalkUp(m, w);
       pull = this.dragTile(m, w, walk || d <= DRAG_HOLD_REACH_SQ ? w : m);
