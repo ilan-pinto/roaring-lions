@@ -16,7 +16,7 @@ describe('the liner pass (GH-3105)', () => {
     const shipped = await read(id);
     const man = withoutLiner(await read(id));
     const men = lineTeam(man, id);
-    expect(men.map((m) => m.man)).toEqual(REST_TEAMS[id].figures.map((f) => f.prefix));
+    expect(men.map((m) => m.man)).toEqual(LINED_TEAMS[id].men ?? REST_TEAMS[id].figures.map((f) => f.prefix));
     for (const m of men) expect(m.fans + m.barrel + m.sides, m.man).toBeLessThanOrEqual(BUDGET_TRIS);
     const [made, is] = [uniform(man), uniform(shipped)];
     expect(made.getIndices()!.getArray()).toEqual(is.getIndices()!.getArray());
@@ -51,4 +51,13 @@ describe('the liner pass (GH-3105)', () => {
     other.getRoot().listAnimations().find((a) => a.getName() === 'pinned')!.dispose();
     expect(() => lineTeam(other, id)).toThrow(/faces, not \d+/);
   }, 240_000);
+
+  it('a file that names its men is one rest:meshes does not know, and is the only kind let through without its mark', async () => {
+    const named = Object.entries(LINED_TEAMS).filter(([, t]) => t.men !== undefined).map(([id]) => id);
+    expect(named).toEqual(['wounded_sarim']);
+    expect(named.filter((id) => REST_TEAMS[id] !== undefined)).toEqual([]);
+    const man = withoutLiner(await read('wounded_sarim'));
+    expect((man.getRoot().listScenes()[0].getExtras() as Record<string, unknown>).rl_rest).toBeUndefined();
+    expect(lineTeam(man, 'wounded_sarim').map((m) => m.man)).toEqual(['w0']);
+  }, 120_000);
 });

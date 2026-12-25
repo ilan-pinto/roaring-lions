@@ -10,7 +10,8 @@
  * falls are final because it reads every clip to choose what to add.
  *
  * WHAT IT REFUSES: a file already through it (`extras.rl_liner` on the scene), one that has not been through `rest:meshes`, and any count but the table's,
- * or a man given more than `BUDGET_TRIS` faces.
+ * or a man given more than `BUDGET_TRIS` faces. A wounded man's file has no fall for `rest:meshes` to make final: it names its men in the table, is not
+ * asked for that mark, and is proved against its own first plain write (`firstWrite`).
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -19,14 +20,27 @@ import { fileURLToPath } from 'node:url';
 import type { Document, Primitive } from '@gltf-transform/core';
 import { isMain } from '../../is-main.mjs';
 import { REST_IO, REST_TEAMS, restProof } from './death-rest-pass';
-import { BUDGET_TRIS, lineTrunks, type Lined } from './motion/liner';
+import { BUDGET_TRIS, HELD_IN, lineTrunks, type Lined } from './motion/liner';
 
 export const LINER_VERSION = 1;
 
-/** Faces added to each team, all men together. */
-export const LINED_TEAMS: Readonly<Record<string, { readonly faces: number }>> = {
+export interface LinedTeam {
+  /** Faces added, all men together. */
+  readonly faces: number;
+  /** The clips the lining is held under and chosen from, where the first two teams' list (`HELD_IN`) is not all the file is seen in. */
+  readonly heldIn?: readonly string[];
+  /** For a file `rest:meshes` never reads (a wounded man: one figure, with no fall to make final): its men, named here. Such a file is not
+   *  asked for `extras.rl_rest`. A team `rest:meshes` knows may not name its men. */
+  readonly men?: readonly string[];
+}
+
+export const LINED_TEAMS: Readonly<Record<string, LinedTeam>> = {
+  // GH-3116's sculpt. The spotter's second fall (`fallAlt`, over backward) is drawn too, and the first two teams have no second fall.
+  at_team: { faces: 529, heldIn: [...HELD_IN, 'fallAlt'] },
   inf_grenadier: { faces: 840 },
   mortar_team: { faces: 826 },
+  // GH-2998's wounded man: he crawls, waits and lies, and has none of the first teams' clips but `down`.
+  wounded_sarim: { faces: 262, men: ['w0'], heldIn: ['crawl', 'idleWounded', 'down'] },
 };
 
 export function lineTeam(doc: Document, id: string): Lined[] {
@@ -35,8 +49,9 @@ export function lineTeam(doc: Document, id: string): Lined[] {
   const scene = doc.getRoot().listScenes()[0];
   const extras = scene.getExtras() as Record<string, unknown>;
   if (extras.rl_liner !== undefined) throw new Error(`liner: ${id} is already through this pass (extras.rl_liner)`);
-  if (extras.rl_rest === undefined) throw new Error(`liner: ${id} has not been through rest:meshes; the falls are not final`);
-  const men = lineTrunks(doc, REST_TEAMS[id].figures.map((f) => f.prefix));
+  if (team.men && REST_TEAMS[id]) throw new Error(`liner: ${id} names its men, but rest:meshes knows them`);
+  if (!team.men && extras.rl_rest === undefined) throw new Error(`liner: ${id} has not been through rest:meshes; the falls are not final`);
+  const men = lineTrunks(doc, team.men ?? REST_TEAMS[id].figures.map((f) => f.prefix), team.heldIn);
   const faces = men.reduce((a, m) => a + m.fans + m.barrel + m.sides, 0);
   const over = men.filter((m) => m.fans + m.barrel + m.sides > BUDGET_TRIS);
   if (over.length > 0) throw new Error(`liner: ${over.map((m) => m.man).join(', ')} got more than ${BUDGET_TRIS} faces`);
@@ -84,13 +99,39 @@ export function linerFaults(before: Document, after: Document): string[] {
   return faults;
 }
 
+/** The most a plain write may move a number of a node's place, turn or size. */
+export const FIRST_WRITE_EPS = 1e-5;
+
+/**
+ * A file that names its men comes straight from the exporter and has been through no Node pass. Its bones carry places, turns and sizes a
+ * rounding off nothing (a size of 0.9999998), and the writer leaves such a value out, so the first write of the file moves them by under
+ * `FIRST_WRITE_EPS`. The byte proof is made against that first write. This returns it, and throws if the write did anything else.
+ */
+export async function firstWrite(id: string, original: Uint8Array): Promise<Uint8Array> {
+  const io = REST_IO();
+  const before = await io.readBinary(original);
+  const bytes = await io.writeBinary(await io.readBinary(original));
+  const after = await io.readBinary(bytes);
+  const faults = restProof(before, after, new Set()).filter((x) => !/^node \d+ \S+: changed$/.test(x));
+  const [was, is] = [before.getRoot().listNodes(), after.getRoot().listNodes()];
+  for (const [i, n] of was.entries()) {
+    const m = is[i];
+    const all = (x: typeof n): number[] => [...x.getTranslation(), ...x.getRotation(), ...x.getScale()];
+    const moved = Math.max(...all(n).map((x, k) => Math.abs(x - all(m)[k])));
+    if (!(moved <= FIRST_WRITE_EPS) || n.getName() !== m.getName() || n.getParentNode()?.getName() !== m.getParentNode()?.getName() || n.getMesh()?.getName() !== m.getMesh()?.getName())
+      faults.push(`node ${n.getName()}: a plain write moved it by ${moved}`);
+  }
+  if (faults.length > 0) throw new Error(`liner: a plain write of ${id} changed it:\n  ${faults.slice(0, 20).join('\n  ')}`);
+  return bytes;
+}
+
 /** Runs the pass on `original` (the file's own bytes, or an older revision's); returns what to write. */
 export async function linedBytes(id: string, original: Uint8Array): Promise<{ readonly bytes: Uint8Array; readonly men: Lined[] }> {
   const io = REST_IO();
   const doc = await io.readBinary(original);
   const men = lineTeam(doc, id);
   const bytes = await io.writeBinary(doc);
-  const faults = linerFaults(await io.readBinary(original), await io.readBinary(bytes));
+  const faults = linerFaults(await io.readBinary(LINED_TEAMS[id].men ? await firstWrite(id, original) : original), await io.readBinary(bytes));
   if (faults.length > 0) throw new Error(`liner: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   return { bytes, men };
 }

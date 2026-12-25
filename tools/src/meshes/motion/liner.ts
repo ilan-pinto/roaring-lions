@@ -49,8 +49,9 @@ const LINING_M = 0.001;
 const HEIGHTS = [30, 89];
 const PX_A_METRE = 75.4;
 const PATCH_PX = 22;
-/** The poses a corner is held under: three instants of each living clip, the last frame of each death. */
-const HELD_IN = ['idle', 'move', 'fire', 'kneel', 'pinned', 'down', 'fall'];
+/** The poses a corner is held under: three instants of each living clip, the last frame of each death (a clip named `fall...` or `down`). A file
+ *  with other clips to be seen in gives its own list (`liner-pass.ts`). */
+export const HELD_IN: readonly string[] = ['idle', 'move', 'fire', 'kneel', 'pinned', 'down', 'fall'];
 
 type V = [number, number, number];
 
@@ -183,7 +184,7 @@ export interface Lined {
 }
 
 /** Closes every man of the file. */
-export function lineTrunks(doc: Document, men: readonly string[]): Lined[] {
+export function lineTrunks(doc: Document, men: readonly string[], heldIn: readonly string[] = HELD_IN): Lined[] {
   const node = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform');
   const prims = node?.getMesh()?.listPrimitives() ?? [];
   if (prims.length !== 1) throw new Error(`liner: the uniform mesh has ${prims.length} primitives, not one`);
@@ -336,7 +337,7 @@ export function lineTrunks(doc: Document, men: readonly string[]): Lined[] {
   all.set(addTris, index.length);
   prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(all).setBuffer(indices.getBuffer()));
   if (!indices.listParents().some((p) => p !== doc.getRoot())) indices.dispose();
-  holdUnder(doc, men, base, index, barrels);
+  holdUnder(doc, men, base, index, barrels, heldIn);
   // Which fan and barrel faces would be sheets is only known once they are in the file. Those come out again, and their men's counts with them.
   const sheets = pulls(doc, men, index.length / 3);
   if (sheets.size > 0) {
@@ -356,14 +357,14 @@ export function lineTrunks(doc: Document, men: readonly string[]): Lined[] {
     next.set(index as never, 0);
     next.set(kept, index.length);
     prim.getIndices()!.setArray(next);
-    return secondSides(doc, out2, pulls(doc, men, 0));
+    return secondSides(doc, out2, pulls(doc, men, 0), heldIn);
   }
-  return secondSides(doc, out, pulls(doc, men, 0));
+  return secondSides(doc, out, pulls(doc, men, 0), heldIn);
 }
 
 /** Pulls every barrel corner in until, in every pose looked at, the outermost cloth of his trunk and legs still lies `UNDER_CLOTH_M` outside it. A
  *  corner that looks out through a hole, where there is no cloth to be under, is left where it is. */
-function holdUnder(doc: Document, men: readonly string[], base: number, oldIndex: ArrayLike<number>, barrels: readonly { man: string; from: number; middle: V[] }[]): void {
+function holdUnder(doc: Document, men: readonly string[], base: number, oldIndex: ArrayLike<number>, barrels: readonly { man: string; from: number; middle: V[] }[], heldIn: readonly string[]): void {
   const prim = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform')!.getMesh()!.listPrimitives()[0];
   const rig = new Rig(doc);
   const mesh = new PosedMesh(rig, men);
@@ -380,7 +381,7 @@ function holdUnder(doc: Document, men: readonly string[], base: number, oldIndex
   });
   for (const anim of doc.getRoot().listAnimations()) {
     const clip = anim.getName();
-    if (!HELD_IN.includes(clip)) continue;
+    if (!heldIn.includes(clip)) continue;
     const tracks = tracksOf(anim);
     const [t0, t1] = clipRange(tracks);
     for (const t of /^(fall|down)/.test(clip) ? [t1] : [0, 1, 2].map((i) => t0 + ((t1 - t0) * i) / 3)) {
@@ -461,12 +462,12 @@ function pulls(doc: Document, men: readonly string[], from: number): Set<number>
 }
 
 /** For every man, in every view: the face of his that shows its BACK at each pixel, or -1. Faces are numbered in the order of his posed pieces. */
-function backsSeen(doc: Document, man: string, rig: Rig, mesh: PosedMesh): Int32Array[] {
+function backsSeen(doc: Document, man: string, rig: Rig, mesh: PosedMesh, heldIn: readonly string[]): Int32Array[] {
   const SIZE = 240;
   const views: Int32Array[] = [];
   for (const anim of doc.getRoot().listAnimations()) {
     const clip = anim.getName();
-    if (!HELD_IN.includes(clip)) continue;
+    if (!heldIn.includes(clip)) continue;
     const tracks = tracksOf(anim);
     const [t0, t1] = clipRange(tracks);
     for (const t of /^(fall|down)/.test(clip) ? [t1] : [0, 1, 2].map((i) => t0 + ((t1 - t0) * i) / 3)) {
@@ -542,7 +543,7 @@ function patches(view: Int32Array, done: ReadonlySet<number>): number[][] {
 }
 
 /** Gives a second side to the fewest faces it can find, until no sheet's back shows a patch of `PATCH_PX`, or the man's budget is spent. */
-function secondSides(doc: Document, lined: readonly Lined[], sheets: ReadonlySet<number>): Lined[] {
+function secondSides(doc: Document, lined: readonly Lined[], sheets: ReadonlySet<number>, heldIn: readonly string[]): Lined[] {
   const node = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform')!;
   const prim = node.getMesh()!.listPrimitives()[0];
   const rig = new Rig(doc);
@@ -574,7 +575,7 @@ function secondSides(doc: Document, lined: readonly Lined[], sheets: ReadonlySet
         faces.push(face);
       }
     }
-    const views = backsSeen(doc, l.man, rig, mesh);
+    const views = backsSeen(doc, l.man, rig, mesh, heldIn);
     const chosen = new Set<number>();
     while (chosen.size < BUDGET_TRIS - l.fans - l.barrel) {
       const weight = new Map<number, number>();
