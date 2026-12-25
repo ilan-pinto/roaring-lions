@@ -286,6 +286,12 @@
             "type": "string",
             "description": "Trigger orders address groups -- spawnPlacement already registers this for every side, starting_force included. A `remove` trigger naming this group must not cover every starting_force entry: validate_data.mjs refuses one that would (removing the last living player unit would read as a wipe)."
           },
+          "facing_deg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 360,
+            "description": "GH-3063: which way these units face at tick zero, in degrees (0 is east, 270 north, screen up), as on every other placement. Read by the runtime already. Use it with start_layout 'authored', which otherwise leaves everyone facing east; 'assembly' faces the force to start_front and overrides it."
+          },
           "tag": {
             "type": "string",
             "description": "Names these units for an objective: an `escort` objective's `target` is a tag on the player's own starting_force placements."
