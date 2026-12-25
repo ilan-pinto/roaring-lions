@@ -36,6 +36,9 @@ export const ORDERS_READING = {
   ],
 } as const;
 
+/** Seconds between two samples of the `--quiet-s` period. */
+export const QUIET_STEP_S = 30;
+
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}
 
@@ -71,6 +74,21 @@ export interface Args {
    *  `menu-after-<id>.heapsnapshot`), after the same forced GC, for a retainer diff (GH-1874). Off by default: a
    *  snapshot stalls the page and the readings are taken first. */
   heapSnapshots: string | null;
+  /** `--quiet-s=<n>` (GH-3180): after the walk, leave the menu alone for n seconds, sampling the process total every
+   *  `QUIET_STEP_S` with NO forced GC, then take one full reading. 0 (default): no quiet period. */
+  quietS: number;
+  /** `--pressure` (GH-3180): at the end, tell Chromium memory pressure is critical (CDP
+   *  `Memory.simulatePressureNotification`) and read again. A cache gives back here; a leak does not. */
+  pressure: boolean;
+  /** `--disk-profile` (GH-3180): a persistent profile in a temporary directory, removed after. The default context is
+   *  off-the-record, so the HTTP cache and Cache Storage sit in memory; a player's profile has them on disk. */
+  diskProfile: boolean;
+  /** `--footprints=<dir>` (GH-3180): at every menu checkpoint, write `footprint`'s per-category table of every
+   *  Chromium process there (macOS only). */
+  footprints: string | null;
+  /** `--memory-dumps=<dir>` (GH-3180): at every menu checkpoint, a detailed Chromium memory-infra dump, written as each
+   *  process's allocator sizes: which part of a process holds its memory. */
+  memoryDumps: string | null;
   /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB LOGICAL memory budget (`DESKTOP_TAB_BUDGETS`: V8 heap plus
    *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of `PREVIEW_MEMORY_BUDGETS`. It is a walk of the PRODUCTION bundle, the code
    *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
@@ -90,7 +108,13 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   const [w, h] = (get('viewport') ?? '1400x900').split('x').map(Number);
   const dpr = Number(get('dpr') ?? 1);
   if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
+  const quietS = Number(get('quiet-s') ?? 0);
+  if (!Number.isInteger(quietS) || quietS < 0 || quietS % QUIET_STEP_S !== 0) {
+    throw new InstrumentError(`--quiet-s must be a whole number of ${QUIET_STEP_S} s steps, got ${get('quiet-s')}`);
+  }
   const desktop = argv.includes('--desktop');
+  // The budgets were measured on an off-the-record walk: a disk profile reads differently and is for reporting only.
+  if (argv.includes('--disk-profile') && argv.includes('--gate')) throw new InstrumentError('--disk-profile is a report: the budgets were not measured with it, so it cannot --gate');
   // GH-2905: the production bundle by default, for every walk; `--desktop` refuses anything else (the desktop ships it).
   const serve = get('serve') ?? 'preview';
   if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
@@ -115,6 +139,11 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
     dpr,
     heapSnapshots: get('heap-snapshots') ? path.resolve(repoRoot, get('heap-snapshots') as string) : null,
     desktop,
+    quietS,
+    pressure: argv.includes('--pressure'),
+    diskProfile: argv.includes('--disk-profile'),
+    footprints: get('footprints') ? path.resolve(repoRoot, get('footprints') as string) : null,
+    memoryDumps: get('memory-dumps') ? path.resolve(repoRoot, get('memory-dumps') as string) : null,
   };
 }
 

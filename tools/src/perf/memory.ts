@@ -8,6 +8,10 @@
 //   pnpm perf:memory -- --sandbox=rujm_sawda,wadi_tarfan --play-s=30   # a map no mission plays on (GH-913 L7)
 //   pnpm perf:memory -- --gpu=swiftshader              # CI's rasteriser, on a Mac
 //   pnpm perf:memory -- --viewport=1440x900 --dpr=2    # a retina laptop's drawing buffer
+//   pnpm perf:memory -- --quiet-s=120 --pressure       # after the walk: leave the menu alone, then ask for memory back (GH-3180)
+//   pnpm perf:memory -- --disk-profile                 # cache and Cache Storage on disk, as a player's profile has them
+//   pnpm perf:memory -- --footprints=/tmp/fp           # per-category `footprint` tables at every menu checkpoint (macOS)
+//   pnpm perf:memory -- --memory-dumps=/tmp/md         # memory-infra allocator sizes of every process at every menu checkpoint
 //   pnpm perf:memory -- --serve=dev                    # the Vite dev server instead (its own budgets, MEMORY_BUDGETS)
 //   pnpm perf:memory -- --serve=dev --keep-source-maps # ...serving the dev server's inline maps as they are
 //   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
@@ -37,6 +41,9 @@
 //            (`footprint`, what Activity Monitor's Memory column shows, which
 //            counts the GPU process's Metal allocations) and PSS on Linux
 //            (`/proc/<pid>/smaps_rollup`, shared pages split, not counted twice).
+//            GH-3180: a `process` total here is NOT what a player holds. Playwright switches network inspection on, and an
+//            inspected browser keeps copies of what it downloaded: about 85 MiB more in the browser process for every
+//            mission of the walk. `tab-memory.ts` reads the same walk through a browser that is not inspected.
 //   dom      CDP `Memory.getDOMCounters`: nodes, documents, JS event listeners.
 //   uasm     `performance.measureUserAgentSpecificMemory()` -- only in a
 //            cross-origin-isolated page, which the dev server is not; the
@@ -69,7 +76,8 @@
 // a readback that came back empty), 3 `--gate` with no budget for this capture
 // environment -- the same "compared nothing" code the visual gate uses.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
@@ -82,7 +90,7 @@ import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
-import { ORDERS_READING, gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+import { ORDERS_READING, gateFor, InstrumentError, parseArgs, QUIET_STEP_S, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -135,6 +143,65 @@ function darwinFootprint(pid: number): Promise<number> {
     });
     child.on('error', () => resolve(0));
   });
+}
+
+/** `--footprints`: one text file per Chromium process, `<checkpoint>-<type>-<pid>.txt`, with `footprint`'s category table. */
+async function writeFootprints(browserCdp: CDPSession, dir: string, checkpoint: string): Promise<void> {
+  if (process.platform !== 'darwin') throw new InstrumentError('--footprints needs macOS `footprint`');
+  const info = (await browserCdp.send('SystemInfo.getProcessInfo')) as { processInfo: { type: string; id: number }[] };
+  mkdirSync(dir, { recursive: true });
+  for (const p of info.processInfo) {
+    const table = await new Promise<string>((resolve) => {
+      const child = spawn('footprint', ['-p', String(p.id)], { stdio: ['ignore', 'pipe', 'ignore'] });
+      let out = '';
+      child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+      child.on('close', () => resolve(out));
+      child.on('error', () => resolve(''));
+    });
+    if (!table.includes('Footprint:')) throw new InstrumentError(`footprint said nothing about ${p.type} process ${p.id}`);
+    writeFileSync(path.join(dir, `${checkpoint.replace(/[^a-z0-9_-]+/gi, '_')}-${p.type.replace(/[^a-z0-9_-]+/gi, '_')}-${p.id}.txt`), table);
+  }
+}
+
+/** `--memory-dumps`: a detailed memory-infra dump of every process, written as `<checkpoint>.json`:
+ *  `{ "<process type>:<pid>": { "<allocator path>": bytes } }`. */
+async function writeMemoryDump(browserCdp: CDPSession, dir: string, checkpoint: string): Promise<void> {
+  interface DumpEvent { ph: string; pid: number; args?: { dumps?: { allocators?: Record<string, { attrs?: { size?: { value: string } } }> } } }
+  const events: DumpEvent[] = [];
+  const onData = (e: unknown): void => void events.push(...(e as { value: DumpEvent[] }).value);
+  browserCdp.on('Tracing.dataCollected', onData);
+  try {
+    await browserCdp.send('Tracing.start', {
+      transferMode: 'ReportEvents',
+      traceConfig: { includedCategories: ['disabled-by-default-memory-infra'], excludedCategories: ['*'] },
+    });
+    await browserCdp.send('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' });
+    const done = new Promise<void>((resolve) => browserCdp.once('Tracing.tracingComplete', () => resolve()));
+    await browserCdp.send('Tracing.end');
+    await done;
+  } finally {
+    browserCdp.off('Tracing.dataCollected', onData);
+  }
+  const info = (await browserCdp.send('SystemInfo.getProcessInfo')) as { processInfo: { type: string; id: number }[] };
+  const out: Record<string, Record<string, number>> = {};
+  for (const e of events) {
+    const allocators = e.args?.dumps?.allocators;
+    if (e.ph !== 'v' || !allocators) continue;
+    const key = `${info.processInfo.find((p) => p.id === e.pid)?.type ?? 'unknown'}:${e.pid}`;
+    out[key] ??= {};
+    for (const [name, a] of Object.entries(allocators)) if (a.attrs?.size) out[key][name] = parseInt(a.attrs.size.value, 16);
+  }
+  if (Object.keys(out).length === 0) throw new InstrumentError(`${checkpoint}: the memory dump held no allocator sizes`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, `${checkpoint.replace(/[^a-z0-9_-]+/gi, '_')}.json`), JSON.stringify(out));
+}
+
+/** One line of process totals with NO forced GC: what a player's machine holds while the game is left alone. */
+async function sample(label: string, browserCdp: CDPSession): Promise<{ label: string; total: number; byType: Record<string, number> }> {
+  const proc = await processMemory(browserCdp);
+  const parts = Object.entries(proc.byType).map(([k, v]) => `${k} ${mib(v)}`).join('  ');
+  console.log(`[${TAG}] sample ${label.padEnd(27)} process ${mib(proc.total).padStart(7)} MiB  (${parts})`);
+  return { label, total: proc.total, byType: proc.byType };
 }
 
 /** Writes a V8 heap snapshot (after a forced GC) to `file`: `--heap-snapshots` only. */
@@ -339,6 +406,9 @@ async function main(): Promise<number> {
   const port = await claimPort(TAG, 'PERF_MEMORY_PORT', 5178);
   let server: ChildProcess | null = null;
   let browser: Browser | null = null;
+  let profileDir: string | null = null;
+  let profileContext: BrowserContext | null = null;
+  const samples: { label: string; total: number; byType: Record<string, number> }[] = [];
   const routeFailures: string[] = [];
   const t0 = Date.now();
   try {
@@ -350,7 +420,18 @@ async function main(): Promise<number> {
       `[${TAG}] renderer: ${renderer}  env: ${env}  platform ${process.platform}/${process.arch}  ` +
         `viewport ${args.width}x${args.height} @${args.dpr}x  serve=${args.serve}${args.stripMaps ? ' (inline maps stripped)' : ''}  play ${args.playS} s sim time per mission`
     );
-    const context = await browser.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
+    const contextOptions = { viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr };
+    let context: BrowserContext;
+    if (args.diskProfile) {
+      await browser.close();
+      browser = null;
+      profileDir = mkdtempSync(path.join(tmpdir(), 'rl-memory-profile-'));
+      profileContext = await chromium.launchPersistentContext(profileDir, { headless: true, args: gpuLaunchArgs(backend), ...contextOptions });
+      context = profileContext;
+      browser = context.browser();
+      if (!browser) throw new InstrumentError('the persistent context has no Browser handle to read its processes through');
+    } else context = await browser.newContext(contextOptions);
+    console.log(`[${TAG}] Chromium ${browser.version()}  profile ${args.diskProfile ? 'on disk (temporary directory)' : 'off-the-record (caches in memory)'}`);
     await context.addInitScript(musicOffInitScript());
     await context.addInitScript(GL_LEDGER_INIT_SCRIPT);
     const strip = args.stripMaps ? emptyTally() : null;
@@ -390,7 +471,11 @@ async function main(): Promise<number> {
       ...args.missions.map((id) => ({ id, href: `/mission/${id}`, label: `mission ${id}` })),
       ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
     ];
+    if (args.footprints) await writeFootprints(browserCdp, args.footprints, '00 menu');
+    if (args.memoryDumps) await writeMemoryDump(browserCdp, args.memoryDumps, '00 menu');
+    let visit = 0;
     for (const { id, href, label } of walks) {
+      visit++;
       await softNav(page, href);
       await startMission(page, id);
       if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
@@ -405,7 +490,24 @@ async function main(): Promise<number> {
       await waitForMenu(page);
       await page.waitForTimeout(3000);
       readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
+      if (args.footprints) await writeFootprints(browserCdp, args.footprints, `${String(visit).padStart(2, '0')} ${id}`);
+      if (args.memoryDumps) await writeMemoryDump(browserCdp, args.memoryDumps, `${String(visit).padStart(2, '0')} ${id}`);
       if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
+    }
+    if (args.quietS > 0) {
+      for (let s = QUIET_STEP_S; s <= args.quietS; s += QUIET_STEP_S) {
+        await page.waitForTimeout(QUIET_STEP_S * 1000);
+        samples.push(await sample(`quiet ${s} s`, browserCdp));
+      }
+      readings.push(await read(`quiet ${args.quietS} s, then GC`, page, cdp, browserCdp, t0));
+      if (args.footprints) await writeFootprints(browserCdp, args.footprints, '98 quiet');
+    }
+    if (args.pressure) {
+      await cdp.send('Memory.simulatePressureNotification', { level: 'critical' });
+      await page.waitForTimeout(10_000);
+      samples.push(await sample('10 s after pressure', browserCdp));
+      readings.push(await read('after pressure', page, cdp, browserCdp, t0));
+      if (args.footprints) await writeFootprints(browserCdp, args.footprints, '99 pressure');
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
     if (args.apart.length > 0) await page.close();
@@ -486,7 +588,7 @@ async function main(): Promise<number> {
     printAttribution(readings);
     if (args.out) {
       mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
-      writeFileSync(args.out, JSON.stringify({ env, renderer, args, strip, readings }, null, 2));
+      writeFileSync(args.out, JSON.stringify({ env, renderer, chromium: browser.version(), args, strip, readings, samples }, null, 2));
       console.log(`[${TAG}] wrote ${args.out}`);
     }
     if (!args.gate) return EXIT_OK;
@@ -522,7 +624,10 @@ async function main(): Promise<number> {
     for (const f of routeFailures.slice(0, 5)) console.error(`[${TAG}]   a script the strip route could not fetch: ${f}`);
     return EXIT_INSTRUMENT;
   } finally {
+    if (profileContext) await profileContext.close().catch(() => undefined);
     if (browser) await browser.close().catch(() => undefined);
+    // Only the directory this run made (`mkdtempSync`).
+    if (profileDir) rmSync(profileDir, { recursive: true, force: true });
     stopDevServer(server, TAG);
   }
 }

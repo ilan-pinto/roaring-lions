@@ -2010,6 +2010,53 @@ allocators and caches (Chromium's allocator does not return freed pages
 promptly; ANGLE and the shader cache keep what they built). That is why the
 leak checks below read JS and GL, never the process total.
 
+### A long sitting in one tab: the growth is the instrument (GH-3180, 25 Dec 2026)
+
+`perf:memory`'s process total climbs by about 100 MiB with every mission played in one tab. **A player's browser does not.** The walk is driven
+through Playwright, which switches Chromium's network inspection on for the page, the service worker and the Draco workers. An inspected browser
+keeps copies of what it downloaded, as blobs in the **browser process**, and no player runs one.
+
+Ten missions, then the same two quiet minutes and a `critical` memory-pressure signal, both ways. Game code `dev` a7046a608, production build,
+`HeadlessChrome/159.0.8154.6`, ANGLE/Metal on an M3 Pro, macOS 27.3, 1400x900 @1x, quality High, 120 s of sim a mission (tick about 2,440),
+n=1 each. MiB after two forced GCs; **page** is the renderer process, **script** is V8's heap plus ArrayBuffers, **graphics** the GL ledger. The
+total also holds the network, audio and (once a memory dump has run) tracing processes. **Player** means `tab-memory.ts`: a bare DevTools client
+on a headless shell with a profile on disk and nothing inspecting it, not somebody's own Chrome. Tool: `perf:memory` (off the record).
+
+| menu reading | player total | browser | GPU proc | page | script | graphics | tool total | browser | GPU proc | page | script | graphics |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| first menu | 982 | 22 | 693 | 251 | 41 | 242 | 1,077 | 64 | 672 | 300 | 41 | 242 |
+| first menu, after the self-check's two dumps | 1,137 | 76 | 687 | 277 | 41 | 242 | - | - | - | - | - | - |
+| menu after 1 (`beit_sahwan_1_recon`) | 1,342 | 76 | 773 | 393 | 47 | 242 | 1,680 | 228 | 774 | 603 | 50 | 242 |
+| menu after 2 (`khan_rafid_1_recon`) | 1,337 | 79 | 825 | 335 | 49 | 242 | 1,781 | 329 | 812 | 566 | 51 | 242 |
+| menu after 3 (`umm_zeitoun_1_recon`) | 1,331 | 78 | 817 | 336 | 50 | 242 | 1,853 | 418 | 780 | 584 | 53 | 242 |
+| menu after 4 (`deir_amun_1_recon`) | 1,351 | 79 | 829 | 344 | 50 | 242 | 1,989 | 515 | 796 | 606 | 53 | 242 |
+| menu after 5 (`qarn_hadid_1_recon`) | 1,230 | 64 | 785 | 284 | 51 | 242 | 1,974 | 592 | 766 | 553 | 53 | 242 |
+| menu after 6 (`bir_tarsha_1_recon`) | 1,225 | 64 | 776 | 290 | 51 | 242 | 2,087 | 682 | 777 | 559 | 54 | 242 |
+| menu after 7 (`ein_qasab_1_recon`) | 1,227 | 61 | 799 | 273 | 51 | 242 | 2,173 | 757 | 772 | 574 | 55 | 242 |
+| menu after 8 (`jurf_nadi_1_recon`) | 1,286 | 64 | 836 | 291 | 50 | 242 | 2,288 | 837 | 810 | 573 | 55 | 242 |
+| menu after 9 (`qasr_liwan_1_recon`) | 1,235 | 62 | 787 | 291 | 51 | 242 | 2,386 | 923 | 830 | 566 | 56 | 242 |
+| menu after 10 (`tel_marum_1_recon`) | 1,269 | 65 | 836 | 273 | 52 | 242 | 2,409 | 997 | 779 | 564 | 56 | 242 |
+| 11, replay of 1 | 1,267 | 65 | 817 | 290 | 52 | 242 | - | - | - | - | - | - |
+| 12, replay of 2 | 1,235 | 64 | 800 | 276 | 51 | 242 | - | - | - | - | - | - |
+| two quiet minutes, then GC | 1,140 | 65 | 744 | 238 | 51 | 242 | 2,307 | 997 | 708 | 533 | 56 | 242 |
+| after critical memory pressure | 1,140 | 65 | 742 | 238 | 51 | 242 | 2,260 | 997 | 706 | 533 | 56 | 242 |
+
+- **What an evening of ten missions costs a player: nothing that keeps growing.** The menu reads 1,225-1,351 MiB after each mission and 1,140 MiB
+  after two quiet minutes. Against the menu before any mission: 1,137 MiB once the tracing service is running (+132 after the tenth, +3 after the
+  quiet), or 982 MiB before the self-check's dumps started it (+287 and +158 as read, about +220 and +90 without that service's 70 MiB). The
+  browser process holds 61-79 MiB across the missions, and replaying two of them adds nothing.
+- **The tool's extra is blob storage in the browser process.** Over three missions (a memory-infra dump at each menu) it read 61 -> 134 -> 228 ->
+  305 MiB under Playwright. In the bare client it stays at 0.1 MiB, with no `Blob` alive in the page. Switching `Network.enable` on for the page
+  alone gives 9 -> 41 -> 69 -> 94; for the page, the service worker and the workers 21 -> 96 -> 187 -> 261, the tool's own slope. A disk profile
+  under Playwright grows the same way (browser process 91 -> 177 -> 273 -> 352), so it is not the off-the-record cache.
+- **So every process total this file and `memory-budgets.ts` take from a Playwright walk includes those copies**: in the browser process, which
+  grows with every mission, and in the page process (564 MiB against 273 after ten missions, about as high from the first mission on). That includes the service-worker readings
+  under "The CI gate". Script and graphics memory, which the leak checks judge, read about the same both ways. No ceiling is changed here.
+
+```bash
+pnpm build && pnpm --filter @lions/tools exec tsx src/perf/tab-memory.ts --port=<n> --quiet-s=120 --pressure --out=<file>
+```
+
 ### Where it goes (attribution)
 
 `qarn_hadid_3_clearance` at 120 s, Metal, 1400x900 @1x, n=1 (the other two
