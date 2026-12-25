@@ -23,6 +23,6 @@ third column) the difference multiplied by 8. "2x-pairs" are zoom 2.5 on a 2x sc
 
 ## Conditions
 
-Production build of `claude/gh3179-half-size-vehicles` (1c1b59445), ANGLE/Metal on an M3 Pro, headless Chromium 159.0.8154.6, 1400 x 900, preset `high`,
+Production build of `claude/gh3179-half-size-vehicles` (71a504e2e), ANGLE/Metal on an M3 Pro, headless Chromium 159.0.8154.6, 1400 x 900, preset `high`,
 music off, pages compared at the same sim tick. Stills on `beit_sahwan_3_clearance`, moving on `beit_sahwan_1_recon`, both daylight. "Full" is the same
 build with the full files answered in place of the half ones. The WebGL renderer only, on Metal only.
