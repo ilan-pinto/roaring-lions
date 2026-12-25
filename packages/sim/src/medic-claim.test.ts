@@ -135,6 +135,13 @@ describe('a far man is fetched only when his tile is not under fire (GH-3158)', 
     expect(MEDIC_FAR_SQ / 65536).toBe(64);
   });
 
+  it('a man past 8 tiles with no route to him is not picked: the medic would only stand at the wall', () => {
+    const s = underFire(9);
+    s.state.quiet = true;
+    for (let y = 4; y <= 6; y++) for (let x = 1; x <= 3; x++) if (x !== 2 || y !== 5) s.sim.setBlocked(x, y, true);
+    expect(s.run(100).every((x) => x === MED_IDLE)).toBe(true);
+  });
+
   it('under fire, 7 tiles off: he goes at once', () => {
     const s = underFire(7);
     expect(s.run(1)).toEqual([MED_TO_WOUNDED]);
