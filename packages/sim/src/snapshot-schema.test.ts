@@ -176,6 +176,8 @@ const SCRATCH = [
   'sepFootHead', 'sepFootN', 'sepOff',
   // GH-298 (officers S3): S4's per-target lowest engager, refilled at the head of stepCombat before any read.
   'firstEngager',
+  // GH-73 (B1): the anchor seal's per-tile bar and per-anchor labels, written and cleared inside one check.
+  'sealBar', 'anchorBefore', 'anchorAfter',
 ];
 
 describe('snapshot schema: completeness', () => {

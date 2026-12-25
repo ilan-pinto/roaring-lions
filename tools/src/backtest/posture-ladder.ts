@@ -198,15 +198,27 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // GH-1360 S5b, re-read on origin/dev of 15 Dec 2026 (the first reading, on the 30 Nov base, recorded five other monotone cells; they pass now and their entries are gone). Measured at the CI ladder's 8 seeds.
   // `mina_sahil_1_buildup` loses one pinned Standard seed (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. `bir_tarsha_3_clearance` loses
   // one Easier seed (1) while Standard wins 30/30: Easier 7/8 < Standard. Neither is covered by the lead's "Accept it" of 30 Nov, which was given on the earlier reading. (`beit_sahwan_4_subterranean`
-  // lost Easier seed 5 the same way; its two entries went with GH-2829, GH-7 S6, whose plan wins all 8 Easier seeds, as the gate's stale-exemption check asked.)
+  // lost Easier seed 5 the same way; its two entries went with GH-2829, GH-7 S6, whose plan wins all 8 Easier seeds, as the gate's stale-exemption check asked; and `bir_tarsha_3_clearance`'s
+  // two went with GH-73 B3, whose sandbag-wall resist keeps its authored bags standing so that Easier wins 8/8. REHEARSAL: with both gone, only `mina_sahil_1_buildup` remains.)
   ...(
     [
       ['mina_sahil_1_buildup', 'easier', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
       ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
-      ['bir_tarsha_3_clearance', 'easier', 'all-seeds', '7/8, missed 1 (defeat)'],
-      ['bir_tarsha_3_clearance', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
     ] as const
   ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, seeds: 8, measured, issue: S5B_ISSUE, ruling: S5B_RULING })),
+  // GH-73 (B3): Jurf Nadi II's barrier-line plan loses its named Standard seed 19 (`BARRIER_LINE_LOSS_EXEMPT`), so Easier 8/8 >= Standard 29/30 fails
+  // across the two sample sizes, as Mina Sahil I's does above. Measured on the B3 branch at the CI ladder's 8 seeds.
+  ...(['easier', 'easier+relief'] as const).map(
+    (variant): PostureExemption => ({
+      plan: 'jurf_nadi_2_foothold (barrier line)',
+      variant,
+      check: 'monotone',
+      seeds: 8,
+      measured: 'Easier 8/8, Standard 29/30, Harder 8/8',
+      issue: 'GH-2857',
+      ruling: "the factory manager's ruling of 21 Dec 2026 (the four-tile line, seed 19 named)",
+    })
+  ),
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

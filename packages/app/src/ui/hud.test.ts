@@ -4452,7 +4452,7 @@ describe('field works on the card (GH-277)', () => {
     const cancelled: number[] = [];
     const r = rig(null, {
       selectedWorks: () => 7,
-      worksCardOf: () => ({ name: '<i>Clinic</i>', percent: 40, refund: 180 }),
+      worksCardOf: () => ({ name: '<i>Clinic</i>', percent: 40, refund: 180, tiles: null }),
       onCancelWorks: (s) => cancelled.push(s),
     });
     const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
@@ -4468,7 +4468,7 @@ describe('field works on the card (GH-277)', () => {
     let percent = 40;
     const r = rig(null, {
       selectedWorks: () => 7,
-      worksCardOf: () => ({ name: 'Clinic', percent, refund: percent * 4 }),
+      worksCardOf: () => ({ name: 'Clinic', percent, refund: percent * 4, tiles: null }),
       onCancelWorks: () => {},
     });
     const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
@@ -4479,6 +4479,23 @@ describe('field works on the card (GH-277)', () => {
     expect(cluster.textContent).toContain('65% built');
     expect(cluster.textContent).toContain('refund 260');
     expect(cluster.querySelector<HTMLElement>('.rl-track > i')!.style.width).toBe('65%');
+  });
+
+  it('a run card (GH-73 B2) counts its tiles built, and patches them in place as the run goes on', () => {
+    let built = 1;
+    const r = rig(null, {
+      selectedWorks: () => 7,
+      worksCardOf: () => ({ name: 'Wire', percent: built * 25, refund: 40 - built * 10, tiles: { built, total: 4 } }),
+      onCancelWorks: () => {},
+    });
+    const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    expect(cluster.textContent).toContain('1 of 4 tiles built');
+    expect(cluster.textContent).not.toContain('% built');
+    expect(cluster.textContent).toContain('Cancel works (refund 30)');
+    built = 3;
+    for (let i = 0; i < 5; i++) r.tick();
+    expect(cluster.textContent).toContain('3 of 4 tiles built');
+    expect(cluster.textContent).toContain('refund 10');
   });
 
   it('a complete works has no card: the cluster stays hidden', () => {

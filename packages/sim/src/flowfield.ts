@@ -24,6 +24,11 @@ export const DIR_VY = new Int32Array([0, 46341, 65536, 46341, 0, -46341, -65536,
 /** Step costs, in tenths of a tile: a diagonal is sqrt(2) rounded to 1.4. */
 export const COST_ORTH = 10;
 export const COST_DIAG = 14;
+/**
+ * GH-73 B5 (GH-66 S4): the largest per-tile foot cost a field can be handed, the range of the `Uint8Array` column. A
+ * barrier's `foot_cost` is held to 0..60 at load (`structures.ts`); the ring is sized for the column, not the data.
+ */
+export const MAX_FOOT_COST = 255;
 const INF = 0x7fffffff;
 
 /**
@@ -64,7 +69,7 @@ export function nodePoolFor(cells: number): number {
  * above the one being drained and the ring wraps instead of growing with the map.
  * The ring is sized to a power of two above that window, so its index is a mask.
  */
-const MAX_EDGE = COST_DIAG + 255 * UPHILL_PER_LEVEL;
+const MAX_EDGE = COST_DIAG + 255 * UPHILL_PER_LEVEL + MAX_FOOT_COST;
 let ringSize = 1;
 while (ringSize <= MAX_EDGE) ringSize *= 2;
 const RING_MASK = ringSize - 1;
@@ -145,23 +150,37 @@ function heapPop(): number {
  * has already returned for a tile whose cost is INF, which a blocked tile's is. The
  * same arithmetic `compute` runs, read from the receiving side.
  */
-function stepCost(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array, w: number, vx: number, vy: number, mx: number, my: number, diag: boolean): number {
+function stepCost(
+  cost: Int32Array,
+  blocked: Uint8Array,
+  elevation: Uint8Array,
+  foot: Uint8Array | null,
+  w: number,
+  vx: number,
+  vy: number,
+  mx: number,
+  my: number,
+  diag: boolean,
+): number {
   const m = my * w + mx;
   const cm = cost[m];
   if (cm === INF) return INF;
   if (diag && (blocked[my * w + vx] !== 0 || blocked[vy * w + mx] !== 0)) return INF;
+  // GH-73 B5: nor the corner of a costed tile (`compute` says why).
+  if (diag && foot !== null && (foot[my * w + vx] !== 0 || foot[vy * w + mx] !== 0)) return INF;
   const climb = elevation[m] - elevation[vy * w + vx];
-  return cm + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0);
+  // The unit walks v -> m, so it ENTERS m: m's foot cost is the one it pays (`compute` says why).
+  return cm + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0) + (foot === null ? 0 : foot[m]);
 }
 
 /** The cheapest cost any valid neighbour hands tile (vx, vy) at the costs now in `cost`. */
-function bestInto(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array, w: number, h: number, vx: number, vy: number): number {
+function bestInto(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array, foot: Uint8Array | null, w: number, h: number, vx: number, vy: number): number {
   let best = INF;
   for (let e = 0; e < 8; e++) {
     const mx = vx + DIR_DX[e];
     const my = vy + DIR_DY[e];
     if (mx < 0 || my < 0 || mx >= w || my >= h) continue;
-    const nc = stepCost(cost, blocked, elevation, w, vx, vy, mx, my, (e & 1) === 1);
+    const nc = stepCost(cost, blocked, elevation, foot, w, vx, vy, mx, my, (e & 1) === 1);
     if (nc < best) best = nc;
   }
   return best;
@@ -172,7 +191,7 @@ function bestInto(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array, 
  * `rList` (once, via `rMark`). Returns false when the work passed `limit`, so the caller recomputes in
  * full instead.
  */
-function drainHeap(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array, w: number, h: number, limit: number): boolean {
+function drainHeap(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array, foot: Uint8Array | null, w: number, h: number, limit: number): boolean {
   const cap = heapTile.length;
   while (heapSize > 0) {
     const c = heapCost[0];
@@ -180,6 +199,7 @@ function drainHeap(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array,
     if (cost[tile] !== c) continue; // queued, then reached more cheaply
     const tx = tile % w;
     const ty = (tile - tx) / w;
+    const ft = foot === null ? 0 : foot[tile];
     for (let d = 0; d < 8; d++) {
       const nx = tx + DIR_DX[d];
       const ny = ty + DIR_DY[d];
@@ -189,8 +209,9 @@ function drainHeap(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array,
       if (blocked[n] !== 0) continue;
       const diag = (d & 1) === 1;
       if (diag && (blocked[ty * w + nx] !== 0 || blocked[ny * w + tx] !== 0)) continue;
+      if (diag && foot !== null && (foot[ty * w + nx] !== 0 || foot[ny * w + tx] !== 0)) continue;
       const climb = elevation[tile] - elevation[n];
-      const nc = c + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0);
+      const nc = c + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0) + ft;
       if (nc < cost[n]) {
         cost[n] = nc;
         if (rMark[n] === 0) {
@@ -212,7 +233,17 @@ function drainHeap(cost: Int32Array, blocked: Uint8Array, elevation: Uint8Array,
  * tile index. That is the rule `compute` states at its tie, written from the receiving side, so a
  * repaired tile reads what a full recompute would have left there.
  */
-function rederive(cost: Int32Array, dirs: Uint8Array, blocked: Uint8Array, elevation: Uint8Array, w: number, h: number, goal: number, n: number): void {
+function rederive(
+  cost: Int32Array,
+  dirs: Uint8Array,
+  blocked: Uint8Array,
+  elevation: Uint8Array,
+  foot: Uint8Array | null,
+  w: number,
+  h: number,
+  goal: number,
+  n: number,
+): void {
   const cn = cost[n];
   if (n === goal || cn === INF) {
     dirs[n] = DIR_NONE;
@@ -230,7 +261,7 @@ function rederive(cost: Int32Array, dirs: Uint8Array, blocked: Uint8Array, eleva
     const m = my * w + mx;
     const cm = cost[m];
     if (cm >= cn) continue;
-    if (stepCost(cost, blocked, elevation, w, nx, ny, mx, my, (e & 1) === 1) !== cn) continue;
+    if (stepCost(cost, blocked, elevation, foot, w, nx, ny, mx, my, (e & 1) === 1) !== cn) continue;
     if (cm < bestCost || (cm === bestCost && m < best)) {
       best = m;
       bestCost = cm;
@@ -277,8 +308,14 @@ export class FlowField {
    * a caller that forgets it is a map whose relief silently stops mattering,
    * and there is no symptom to notice. Flat ground is unchanged to the byte —
    * every climb is 0 there, so the arithmetic collapses to what it was.
+   *
+   * `foot` (GH-73 B5, GH-66 S4) is the per-tile foot cost, or null. A foot field is handed it once a costed barrier has
+   * stood; a vehicle or air field never is, and null adds nothing, so every field computed before then, and every
+   * vehicle and air field after, is the one it was to the byte. The cost is paid on ENTERING a tile (the step `n -> tile`
+   * pays `foot[tile]`): one crossing of a one-tile run pays it once, which is what the matched slowdown in the sim's
+   * `stepMovement` takes in time (`COST_ORTH / (COST_ORTH + cost)` of speed for the one tile walked inside it).
    */
-  compute(blocked: Uint8Array, elevation: Uint8Array, gx: number, gy: number): void {
+  compute(blocked: Uint8Array, elevation: Uint8Array, gx: number, gy: number, foot: Uint8Array | null = null): void {
     const w = this.width;
     const h = this.height;
     const cost = this.cost;
@@ -321,6 +358,8 @@ export class FlowField {
         const tx = tile % w;
         const ty = (tile - tx) / w;
         const et = elevation[tile];
+        // The unit walks `n -> tile` (below), so it enters `tile` and pays `tile`'s foot cost, once per popped tile.
+        const ft = foot === null ? 0 : foot[tile];
         // Away from the border no neighbour can fall off the grid, so the bounds test is skipped.
         const inner = tx > 0 && ty > 0 && tx < w - 1 && ty < h - 1;
         for (let d = 0; d < 8; d++) {
@@ -341,6 +380,11 @@ export class FlowField {
             // Both orthogonal companions must be open from the *neighbor's*
             // perspective too; expanding goal-outward, that is these two tiles.
             if (blocked[tile + dx] !== 0 || blocked[tile + dy * w] !== 0) continue;
+            // GH-73 B5: and no corner cutting past a costed tile either. A unit follows the field from wherever it
+            // stands, not from tile centres, so a diagonal that grazes a costed tile's corner can drop it inside,
+            // slowed, on a route the field priced as never entering it. Barred, every way into a costed tile is a
+            // step the field chose and paid for.
+            if (foot !== null && (foot[tile + dx] !== 0 || foot[tile + dy * w] !== 0)) continue;
           }
           // Slope. The field expands GOAL-OUTWARD, so the unit walks `n -> tile`,
           // against the direction this loop reads: the climb it pays is the
@@ -352,7 +396,7 @@ export class FlowField {
           // expensive to attack and cheap to withdraw from. All integer, on the
           // one code path every unit runs every tick.
           const climb = et - elevation[n];
-          const nc = c + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0);
+          const nc = c + (diag ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0) + ft;
           if (nc < cn) {
             cost[n] = nc;
             // The neighbor travels opposite to the expansion direction.
@@ -395,8 +439,26 @@ export class FlowField {
    * Falls back to `compute` -- exact by definition -- when the goal itself is involved or the repair
    * would touch more than a quarter of the map. Returns the number of tiles whose cost it re-derived,
    * or -1 when it fell back.
+   *
+   * `costOnly` (GH-73 B5): the tiles in `changed` did not flip in `blocked`; their FOOT cost moved, all of them up
+   * (`opening` false) or all of them down (`opening` true), and `foot` is the column AFTER the change. A tile's own cost
+   * never depends on its own foot cost (it is paid by whoever steps INTO it), so a changed tile is not affected by
+   * itself: what moves is every step into it. Cost down is the opening repair exactly (re-seed the tile and its eight
+   * neighbours, relax outward). Cost up is the closing repair without its first step: the neighbours of each changed
+   * tile are asked whether they are still supported on the new costs, and the affected set grows from there. A
+   * dependant test that reads a changed tile's NEW cost can miss a tile that leaned on its old one; no such tile is
+   * lost, because every neighbour of a changed tile was already asked `supported` on the new costs. Not seeding the
+   * changed tiles is load-bearing, not an optimisation: a costed GOAL seeded as affected would lose its cost of 0.
    */
-  repair(blocked: Uint8Array, elevation: Uint8Array, changed: ArrayLike<number>, count: number, opening: boolean): number {
+  repair(
+    blocked: Uint8Array,
+    elevation: Uint8Array,
+    changed: ArrayLike<number>,
+    count: number,
+    opening: boolean,
+    foot: Uint8Array | null = null,
+    costOnly = false,
+  ): number {
     const w = this.width;
     const h = this.height;
     const cost = this.cost;
@@ -407,7 +469,7 @@ export class FlowField {
     const goal = gy * w + gx;
     // A field that never had a goal (off the map, or blocked when it was computed) has nothing to repair.
     if (gx < 0 || gy < 0 || gx >= w || gy >= h || cost[goal] !== 0 || blocked[goal] !== 0) {
-      this.compute(blocked, elevation, gx, gy);
+      this.compute(blocked, elevation, gx, gy, foot);
       return -1;
     }
     const cells = w * h;
@@ -423,7 +485,8 @@ export class FlowField {
       // ---- Closing. Phase A: who loses every route?
       const stack = rStack;
       let sp = 0;
-      for (let i = 0; i < count; i++) {
+      // A tile that closed is affected itself. A tile whose foot cost rose is not (`costOnly`, above).
+      for (let i = 0; i < count && !costOnly; i++) {
         const o = changed[i];
         if (cost[o] !== INF && mark[o] === 0) {
           mark[o] = 1;
@@ -442,7 +505,7 @@ export class FlowField {
           if (vx < 0 || vy < 0 || vx >= w || vy >= h) continue;
           const v = vy * w + vx;
           if (mark[v] !== 0 || cost[v] === INF || v === goal || blocked[v] !== 0) continue;
-          if (!this.supported(blocked, elevation, vx, vy)) {
+          if (!this.supported(blocked, elevation, foot, vx, vy)) {
             mark[v] = 1;
             list[rCount++] = v;
             stack[sp++] = v;
@@ -464,8 +527,9 @@ export class FlowField {
           // A dependant is a tile whose old cost is exactly `u`'s plus a step. The step's legality is
           // not asked here (a superset is harmless: `supported` decides on the NEW mask).
           const climb = elevation[u] - elevation[v];
-          if (cost[v] !== cost[u] + ((e & 1) === 1 ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0)) continue;
-          if (!this.supported(blocked, elevation, vx, vy)) {
+          const fu = foot === null ? 0 : foot[u];
+          if (cost[v] !== cost[u] + ((e & 1) === 1 ? COST_DIAG : COST_ORTH) + (climb > 0 ? climb * UPHILL_PER_LEVEL : 0) + fu) continue;
+          if (!this.supported(blocked, elevation, foot, vx, vy)) {
             mark[v] = 1;
             list[rCount++] = v;
             stack[sp++] = v;
@@ -484,14 +548,14 @@ export class FlowField {
           const v = list[i];
           if (blocked[v] !== 0) continue;
           const vx = v % w;
-          const best = bestInto(cost, blocked, elevation, w, h, vx, (v - vx) / w);
+          const best = bestInto(cost, blocked, elevation, foot, w, h, vx, (v - vx) / w);
           if (best < INF) {
             cost[v] = best;
             if (heapSize >= heapTile.length) ok = false;
             else heapPush(best, v);
           }
         }
-        if (ok) ok = drainHeap(cost, blocked, elevation, w, h, limit);
+        if (ok) ok = drainHeap(cost, blocked, elevation, foot, w, h, limit);
       }
     } else {
       // ---- Opening: costs can only fall. Re-seed every tile whose incoming steps changed.
@@ -505,7 +569,7 @@ export class FlowField {
           if (vx < 0 || vy < 0 || vx >= w || vy >= h) continue;
           const v = vy * w + vx;
           if (blocked[v] !== 0) continue;
-          const best = bestInto(cost, blocked, elevation, w, h, vx, vy);
+          const best = bestInto(cost, blocked, elevation, foot, w, h, vx, vy);
           if (best < cost[v]) {
             cost[v] = best;
             if (mark[v] === 0) {
@@ -518,7 +582,7 @@ export class FlowField {
         }
         if (rCount > limit) ok = false;
       }
-      if (ok) ok = drainHeap(cost, blocked, elevation, w, h, limit);
+      if (ok) ok = drainHeap(cost, blocked, elevation, foot, w, h, limit);
     }
 
     const touched = rCount;
@@ -543,14 +607,14 @@ export class FlowField {
         }
       }
       for (let i = 0; i < nd; i++) {
-        rederive(cost, dirs, blocked, elevation, w, h, goal, dList[i]);
+        rederive(cost, dirs, blocked, elevation, foot, w, h, goal, dList[i]);
         dMark[dList[i]] = 0;
       }
     }
     for (let i = 0; i < touched; i++) mark[list[i]] = 0;
     heapSize = 0;
     if (!ok) {
-      this.compute(blocked, elevation, gx, gy);
+      this.compute(blocked, elevation, gx, gy, foot);
       return -1;
     }
     return touched;
@@ -558,7 +622,7 @@ export class FlowField {
 
   /** Does some unaffected neighbour still reach (vx, vy) at its OLD cost by a legal step on the NEW
    *  mask? `repair`'s closing pass, where `rMark` flags the tiles already known to lose their cost. */
-  private supported(blocked: Uint8Array, elevation: Uint8Array, vx: number, vy: number): boolean {
+  private supported(blocked: Uint8Array, elevation: Uint8Array, foot: Uint8Array | null, vx: number, vy: number): boolean {
     const w = this.width;
     const h = this.height;
     const target = this.cost[vy * w + vx];
@@ -567,7 +631,7 @@ export class FlowField {
       const my = vy + DIR_DY[e];
       if (mx < 0 || my < 0 || mx >= w || my >= h) continue;
       if (rMark[my * w + mx] !== 0) continue;
-      if (stepCost(this.cost, blocked, elevation, w, vx, vy, mx, my, (e & 1) === 1) === target) return true;
+      if (stepCost(this.cost, blocked, elevation, foot, w, vx, vy, mx, my, (e & 1) === 1) === target) return true;
     }
     return false;
   }

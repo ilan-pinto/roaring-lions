@@ -268,6 +268,12 @@ describe('describeCommand', () => {
     expect(describeCommand({ kind: 'vent', ids: [1], mode: 'raid' })).toBe('Raid from the vent with 1 unit');
     expect(describeCommand({ kind: 'vent', ids: [1, 2], mode: 'exit' })).toBe('Bring 2 units up out of the tunnel');
   });
+  it('GH-73 B2: a demolish order on a barrier reads as a breach; on any other structure, and with no resolver, as today', () => {
+    const order: Command = { kind: 'demolish', ids: [1, 2], structure: 4 };
+    expect(describeCommand(order, (s) => s === 4)).toBe('Breach a barrier with 2 units');
+    expect(describeCommand(order, (s) => s === 5)).toBe('Demolish a building with 2 units');
+    expect(describeCommand(order)).toBe('Demolish a building with 2 units');
+  });
   it('GH-859 P1a: a formation order names the formation, through t(); an id nobody ships is the plain line', () => {
     expect(describeCommand({ kind: 'move', ids: [1, 2, 3], x: 24 * ONE, y: 31 * ONE, formation: 'column' })).toBe('Move 3 units to (24, 31) in Column');
     expect(describeCommand({ kind: 'attackMove', ids: [1], x: 3 * ONE, y: 4 * ONE, formation: 'attack' })).toBe('Attack-move 1 unit to (3, 4) in Attack');

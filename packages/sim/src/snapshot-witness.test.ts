@@ -508,6 +508,15 @@ describe('snapshot format pin', () => {
     // is off. With those seven rows cut from snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is
     // exactly the new rows. 4122758642 is read off a fresh run. The golden hash did not move: nothing folds the block until
     // `enableSurrender()`, and nothing calls it yet.
+    // Was 2028762725. GH-73 B1 (runs and the anchor seal) appended seven `state` rows (siteDir Int8Array x 8, siteLen and siteCursor
+    // Uint8Array x 8, the `runLive` scalar, sealAnchorTile Int32Array x 128, and the sealAnchorCount and sealAnchorSkipped scalars)
+    // and three `scratch` rows (sealBar, anchorBefore, anchorAfter), encoded even when no run is laid. With those ten rows cut from
+    // snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is exactly the new rows. 840261824 is read off a
+    // fresh run. The golden hash did not move: nothing folds the block until a run is queued.
+    // Was 840261824. GH-73 B5 (the foot cost, GH-66 S4) appended two `state` rows (footCost Uint8Array x cells, and the
+    // `footCostLive` scalar), encoded even when no costed barrier stands. With those two rows cut from snapshot-schema.ts the
+    // same run reads 840261824 again (watched), so the move is exactly the new rows. 3098971302 is read off a fresh run. The
+    // golden hash did not move: nothing folds the column until a costed barrier is raised.
     expect(h >>> 0).toBe(1082374578);
   });
 });

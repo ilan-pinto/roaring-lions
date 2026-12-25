@@ -90,6 +90,9 @@ interface Private {
   buildingMeshSwapHold: Map<number, number>;
   buildingMeshBounds: Map<string, THREE.Vector3>;
   buildingDamageBand: Map<number, number>;
+  buildingBurning: Map<number, unknown>;
+  growingTiles: Map<number, number>;
+  buildingMeshLod1Templates: Map<string, BuildingMeshTemplate>;
   structureInstances: {
     meshes(): THREE.InstancedMesh[];
     hasIdle(s: number): boolean;
@@ -394,6 +397,118 @@ describe('ThreeRenderer instanced per-tile structures (GH-974)', () => {
     const off = realTemplate();
     off.root.children[1].position.set(0, 1, 0);
     expect(instanceableTemplate(off)).toBe(false);
+  });
+
+  // GH-73 (B2): a run type has no construction mesh, so an unfinished tile draws its finished mesh through the instanced
+  // path, scaled in height by its progress, in its own slot: no clone, no set, no draw call.
+  const RUN_WIRE = {
+    id: 'run_wire', hp_per_tile: 80, height_px: 6, color: 'dust.3', per_tile: true, owner: 0,
+    buildable: { cost: { logistics: 10 }, build_time_s: 2, footprint: [1, 1] as [number, number], run: true },
+  };
+  /** The harness world plus one registered run type; `stake` adds a tile of it at (x, y) at `progress`, with a stake's hp. */
+  function runWorld(instanced = true): World & { stake: (x: number, y: number, progress: number) => number; height: (s: number, x: number, y: number) => number } {
+    const world = build();
+    const { sim, r, priv } = world;
+    const run = sim.addStructureType(RUN_WIRE);
+    priv.buildingMeshIdleTemplates.set('run_wire', realTemplate());
+    priv.buildingMeshWreckTemplates.set('run_wire', realTemplate());
+    priv.structureInstances.setIdleTemplate('run_wire', priv.buildingMeshIdleTemplates.get('run_wire')!);
+    priv.structureInstances.setWreckTemplate('run_wire', priv.buildingMeshWreckTemplates.get('run_wire')!);
+    if (!instanced) r.debugPerTileInstancing(false);
+    priv.updateBuildingMeshes();
+    const wall = priv.buildingMeshIdleTemplates.get('run_wire')!.root.getObjectByName('wall') as THREE.Mesh;
+    return {
+      ...world,
+      stake: (x, y, progress) => {
+        const s = sim.addStructure(run, [x + y * sim.width]);
+        sim.structures.progress[s] = progress;
+        sim.structures.hp[s] = Math.floor(sim.structures.maxHp[s] / 10); // a stake's hp (STAKE_HP_FRAC), not damage
+        return s;
+      },
+      height: (s, x, y) => {
+        const clone = priv.buildingMeshIdleEntities.get(s);
+        if (clone !== undefined) return clone.scale.y;
+        const m = instancesOf(priv, wall.geometry).find((q) => Math.abs(q.elements[12] - (x + 0.5)) < 1e-6 && Math.abs(q.elements[14] - (y + 0.5)) < 1e-6)!;
+        return new THREE.Vector3().setFromMatrixColumn(m, 1).length();
+      },
+    };
+  }
+
+  it('an unfinished run tile stands at its progress height and grows in its own slot, adding no mesh (GH-73 B2)', () => {
+    const { sim, priv, stake, height } = runWorld();
+    const s = stake(10, 11, 16384); // a quarter built
+    const meshesBefore = priv.structureInstances.meshes().length;
+    priv.updateBuildingMeshes();
+    expect(priv.structureInstances.hasIdle(s)).toBe(true);
+    expect(priv.buildingMeshIdleEntities.has(s)).toBe(false);
+    const meshesAfter = priv.structureInstances.meshes().length; // the run type's first tile opens its own sets, once
+    expect(height(s, 10, 11)).toBeCloseTo(MESH_SCALE * 0.25, 5);
+    sim.structures.progress[s] = 49152; // three quarters
+    priv.updateBuildingMeshes();
+    expect(height(s, 10, 11)).toBeCloseTo(MESH_SCALE * 0.75, 5);
+    sim.structures.progress[s] = 65536; // done: full height, and at full hp (the builders raised it)
+    sim.structures.hp[s] = sim.structures.maxHp[s];
+    priv.updateBuildingMeshes();
+    expect(height(s, 10, 11)).toBeCloseTo(MESH_SCALE, 5);
+    expect(priv.structureInstances.meshes().length).toBe(meshesAfter);
+    expect(meshesAfter - meshesBefore).toBeLessThanOrEqual(2); // one set per template mesh, not per tile or per step
+  });
+
+  it('a footprint (non-run) tile stood up unfinished draws at full height, as before (GH-73 B2)', () => {
+    const { sim, priv, ns } = build();
+    priv.updateBuildingMeshes();
+    const s = sim.addStructure(sim.structures.typeIdx[ns[0]], [10 + 11 * sim.width]);
+    sim.structures.progress[s] = 16384;
+    priv.updateBuildingMeshes();
+    expect(priv.growingTiles.has(s)).toBe(false);
+  });
+
+  it('a rising run tile is not scarred or burning at a stake\'s hp, and draws its band once finished (GH-73 B2)', () => {
+    const { sim, priv, stake } = runWorld();
+    const s = stake(10, 11, 16384);
+    priv.updateBuildingMeshes();
+    expect(priv.buildingBurning.has(s)).toBe(false);
+    expect(priv.structureInstances.stateOf(s)).toBe(0);
+    sim.structures.progress[s] = 65536;
+    priv.updateBuildingMeshes();
+    // Finished but still at a stake's hp (no builder heals it here): now it is damage, and it reads as damage.
+    expect(priv.buildingDamageBand.has(s)).toBe(true);
+    expect(priv.buildingBurning.has(s)).toBe(true);
+  });
+
+  it('a run tile that dies unfinished leaves no wreck and no standing mesh (GH-73 B2)', () => {
+    const { sim, priv, stake } = runWorld();
+    const s = stake(10, 11, 16384);
+    priv.updateBuildingMeshes();
+    sim.structures.alive[s] = 0; // a cancel removes the staked tile
+    priv.updateBuildingMeshes();
+    priv.updateBuildingMeshes();
+    expect(priv.structureInstances.hasIdle(s)).toBe(false);
+    expect(priv.structureInstances.hasWreck(s)).toBe(false);
+    expect(priv.growingTiles.has(s)).toBe(false);
+  });
+
+  it('on the clone path an unfinished run tile also rises with its progress (GH-73 B2)', () => {
+    const { sim, priv, stake, height } = runWorld(false);
+    const s = stake(10, 11, 16384);
+    priv.updateBuildingMeshes();
+    expect(priv.buildingMeshIdleEntities.has(s)).toBe(true);
+    expect(height(s, 10, 11)).toBeCloseTo(MESH_SCALE * 0.25, 5);
+    sim.structures.progress[s] = 65536;
+    priv.updateBuildingMeshes();
+    expect(height(s, 10, 11)).toBeCloseTo(MESH_SCALE, 5);
+  });
+
+  it('a tile added beside a lone one turns it to read along their run (GH-73 B2)', () => {
+    const { sim, priv, ns } = build();
+    const fenceType = sim.structures.typeIdx[ns[0]];
+    const first = sim.addStructure(fenceType, [5 + 5 * sim.width]);
+    priv.updateBuildingMeshes();
+    expect(priv.structureInstances.yawOf(first)).toBe(0); // alone: east-west
+    const second = sim.addStructure(fenceType, [5 + 6 * sim.width]); // south of it: a north-south run
+    priv.updateBuildingMeshes();
+    expect(priv.structureInstances.yawOf(second)).toBeCloseTo(Math.PI / 2, 12);
+    expect(priv.structureInstances.yawOf(first)).toBeCloseTo(Math.PI / 2, 12);
   });
 
   it('a tile built after the first update joins its set, past the first capacity', () => {

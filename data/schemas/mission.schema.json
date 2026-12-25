@@ -324,8 +324,8 @@
     },
     "field_works": {
       "type": "object",
-      "description": "Field works (#277): structure type id -> how many of it the player may raise this mission, a per-mission total (schema max 2; 8 sites = 4 types x 2). Each key must be a `buildable` type and the mission must field a `construct` carrier (validate_works.mjs). Absent = none.",
-      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 2 }
+      "description": "Field works (#277): structure type id -> how many of it the player may raise this mission, a per-mission total. For a run type (`buildable.run`, GH-73) the value is TILES, at most 48; for any other work it is a count, at most 2 (the per-kind limit is validate_works.mjs's, which reads the catalogue; the schema holds the outer 48). Each key must be a `buildable` type and the mission must field a `construct` carrier (validate_works.mjs). Absent = none.",
+      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 48 }
     },
     "resources": {
       "type": "object",
