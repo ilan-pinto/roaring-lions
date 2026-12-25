@@ -163,7 +163,7 @@ import {
 import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { handsOf, restHands } from './units/own-hands';
-import { atRest, layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
+import { atRest, FALL_S, layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, putCasualtyAway, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
@@ -9503,10 +9503,12 @@ export class ThreeRenderer implements Renderer {
       const { x, z } = entity.root.position;
       entity.root.position.y = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
     }
-    if (!own.shape.falls) {
+    // One who was nearly on his feet again falls as anybody does.
+    if (!own.shape.falls || (own.walked > 0 && own.fallen < FALL_S / 2)) {
       raiseOwnCasualty(own);
       return false;
     }
+    own.walked = 0;
     own.ease = null;
     poseOwnOnGround(own, Infinity);
     own.ease = null;
@@ -11925,6 +11927,7 @@ export class ThreeRenderer implements Renderer {
       // to formation slots.
       const bearing = hold !== undefined ? type.rescue !== null && hold.phase === 'pull' : type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING || st.medState[i] === MED_DRAGGING);
       if (squad?.squad) {
+        if (bearing) for (const f of squad.figures) f.hands?.forEach((h) => h.by.set(0, 0, 0)); // they come back to their places with the hands of their clip
         // Where each man knelt, before the rig takes them all: they rise from there.
         const rises = hold !== undefined && bearing && !squad.asOne;
         if (rises) for (const f of squad.figures) f.rise = this.riseFrom(f, hold);

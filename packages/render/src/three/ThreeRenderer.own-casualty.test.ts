@@ -466,6 +466,34 @@ describe('a casualty is himself in the medics\' hands (GH-3184)', () => {
     expect(priv.ownCasualties.get(man)!.root.getObjectByName('own_casualty')!.children.some((c) => c.name === 'own_casualty')).toBe(false);
   });
 
+  it('a civilian killed while getting up is not left standing as they fade', () => {
+    for (const late of [false, true]) {
+      const { priv, sim, man, step } = rescue('farm_worker', { quiet: true, at: [2.5, 12.5], untilS: 3, each: (_, s) => { s.setCover(11, 5, 1); } });
+      expect(priv.ownCasualties.get(man)!.fallen).toBe(FALL_S);
+      sim.setCover(13, 5, 3);
+      for (let k = 0; k < 60; k++) {
+        const own = priv.ownCasualties.get(man);
+        if (own && own.fallen < FALL_S * (late ? 0.4 : 0.95)) break;
+        step();
+      }
+      const own = priv.ownCasualties.get(man)!;
+      expect(own.fallen).toBeGreaterThan(0);
+      sim.debugKill(man);
+      step();
+      const dead = priv.meshDying.find((d) => d.entity.root === own.root)!;
+      expect(dead).toBeDefined();
+      own.root.updateMatrixWorld(true);
+      const neck = own.root.getObjectByName('neck')!.getWorldPosition(new THREE.Vector3()).y * 3;
+      if (late) expect(own.root.getObjectByName('own_casualty')).toBeUndefined(); // he falls by his own clip
+      else expect(neck).toBeLessThan(0.3);
+    }
+  });
+
+  it('back on their feet after the stretcher, the medics have the hands of their clip', () => {
+    const { priv, medic } = rescue('office_worker');
+    expect(priv.meshUnitEntities.get(medic)!.squad!.figures.flatMap((f) => f.hands ?? []).map((h) => h.by.length())).toEqual([0, 0, 0, 0]);
+  });
+
   it('a civilian left by the medics who treated them gets up for cover', () => {
     let treated = 0;
     let faced: number | null = null;

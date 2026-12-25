@@ -56,6 +56,8 @@ interface Flat {
   readonly heel: number;
   /** Pulled, his boot stands this much lower than his heel lay, metres. */
   readonly boot: number;
+  /** The hand that holds something which is fixed to his toe as well: that arm stays as he stands, or the thing breaks. */
+  readonly keeps?: 'Left' | 'Right';
 }
 /** One with a lying clip of his own: his bones at the nape and the hips, and how far behind his middle his toes are, metres. */
 interface Prone {
@@ -69,7 +71,7 @@ interface Prone {
 export const OWN_FIGURES: Readonly<Record<string, Flat | Prone>> = {
   civilian_child: { turn: 75, nod: 40, tip: 1, lift: 0.067, heel: 0.32, boot: 0.029 },
   civilian_woman: { turn: 25, nod: 0, tip: 1, lift: 0.154, heel: 0.75, boot: 0.04 },
-  farm_worker: { turn: 25, nod: 40, tip: 1, lift: 0.217, heel: 0.86, boot: 0.057 },
+  farm_worker: { turn: 25, nod: 40, tip: 1, lift: 0.217, heel: 0.86, boot: 0.057, keeps: 'Right' },
   office_worker: { turn: 25, nod: 0, tip: -1, lift: 0.21, heel: 0.91, boot: 0.055 },
   wounded_sarim: { nape: 'w0_neck', hips: 'w0_pelvis', toes: 0.83, arms: ['w0_upperarm_L', 'w0_forearm_L', 'w0_upperarm_R', 'w0_forearm_R'] },
 };
@@ -219,6 +221,7 @@ function flat(template: Template, row: Flat): OwnShape {
   const root = posed(template, 'idle');
   // His arms by his sides, a little out, level with his back.
   for (const [side, out] of [['Left', -1], ['Right', 1]] as const) {
+    if (side === row.keeps) continue;
     const [arm, fore, hand] = ['Arm', 'ForeArm', 'Hand'].map((n) => bone(root, side + n));
     aim(root, arm, fore, new THREE.Vector3(ARM_BACK, -1, ARM_OUT * out));
     aim(root, fore, hand, new THREE.Vector3(FOREARM_FRONT, -1, FOREARM_OUT * out));

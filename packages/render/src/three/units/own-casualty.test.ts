@@ -126,6 +126,22 @@ describe('a casualty of his own shape (GH-3184)', () => {
     expect(lieBreaks('office_worker', { ...shape, q: over.multiply(shape.q) })).toContain('not on his back');
   });
 
+  it('the farm worker\'s hoe stays in one piece', () => {
+    /** How far the handle is off the straight line between its ends, metres. */
+    const kink = (root: THREE.Object3D): number => {
+      const p = drawn(root, undefined, (m) => m.name === 'wood').map((v) => new THREE.Vector3(...v));
+      const a = p.reduce((x, y) => (y.distanceTo(p[0]) > x.distanceTo(p[0]) ? y : x));
+      const b = p.reduce((x, y) => (y.distanceTo(a) > x.distanceTo(a) ? y : x));
+      const way = b.clone().sub(a).normalize();
+      return Math.max(...p.map((v) => v.clone().sub(a).cross(way).length()));
+    };
+    const stands = kink(stand('farm_worker', 'idle'));
+    expect(kink(laid('farm_worker').root)).toBeLessThan(stands + 0.01);
+    expect(kink(held('farm_worker', 'carry', 0).root)).toBeLessThan(stands + 0.01);
+    // Pulled, his legs trail and it bends with them.
+    expect(kink(held('farm_worker', 'drag', 0).root)).toBeLessThan(0.35);
+  });
+
   it.each(STANDING)('%s falls there from standing: never under the ground, no jump', (n) => {
     const { root, man } = laid(n, false);
     const start = drawn(stand(n, 'idle'));
