@@ -1452,6 +1452,9 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 - **The bones are written every frame after the mixer**, absolutely: three's mixer writes a bone only when the clip's value changed.
 - **Which file a figure came from is on its template (`file`)**, with the build's hash in the name. A new kind of casualty with no row
   is named by `own_casualty_roster.test.ts`; in the game he would be the soldier again.
+- **The farm worker's hoe stays where he fell** (`leaveBehind`, a row's `leaves`): it is skinned to his hand and to his toe, and broke at
+  the hand when his legs trailed. From the pull until he stands again his own is hidden, and a stiff copy of it, straight as it was
+  modelled, drops flat onto the ground there. The copy is cut at load, with the rest of his shape; it stays when he is gone.
 - **He who dies of a wound on his back fades there** (`beginMeshDeath`'s `lying`): no second fall.
 - **A civilian who is hit makes for cover first.** The sim's crawl moves one who goes down in place at his own walking pace, up to 2
   tiles: he does it on his feet and falls where he stops. Laid down at once he slid there on his back. One who already lies and is

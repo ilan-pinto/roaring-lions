@@ -88,6 +88,8 @@ interface Privates {
   clearLightBodies(): void;
   evacuated: Set<number>;
   handsFull: Map<number, unknown>;
+  leftBehind: Map<number, THREE.Group>;
+  scene: THREE.Scene;
   meshDeparting: unknown[];
   isDown(i: number): boolean;
   teamRing: SelectionRingBatch;
@@ -150,6 +152,9 @@ function headOff(p: Privates, medic: number, man: number): number | null {
   const [hold, own] = [p.takeHolds.get(medic), p.ownCasualties.get(man)];
   return hold?.phase === 'reach' && own ? Math.acos(Math.min(1, Math.cos(hold.yaw - own.yaw))) : null;
 }
+
+/** The casualty of the rescue that runs: the only civilian. */
+const man0 = (p: Privates): number => [...p.ownCasualties.keys()][0] ?? -1;
 
 /** One rescue, from the tick he falls to the end of `carryS` seconds on the stretcher. */
 function rescue(who: Who, { quiet = false, tweak = () => {}, carryS = 1, untilS = Infinity, blind = 0, cover, each = () => {}, at = [9.7, 9.5] }: { quiet?: boolean; tweak?: (p: Privates) => void; carryS?: number; /** Stop this long after he fell. */ untilS?: number; /** This many ticks after he falls go by between two frames, as at high speed. */ blind?: number; /** A tile of full cover. */ cover?: readonly [number, number]; /** Before each tick after he fell. */ each?: (p: Privates, sim: Sim, medic: number) => void; at?: readonly [number, number] } = {}): { frames: Frame[]; priv: Privates; sim: Sim; man: number; medic: number; step: () => void; draw: () => void } {
@@ -487,6 +492,48 @@ describe('a casualty is himself in the medics\' hands (GH-3184)', () => {
       if (late) expect(own.root.getObjectByName('own_casualty')).toBeUndefined(); // he falls by his own clip
       else expect(neck).toBeLessThan(0.3);
     }
+  });
+
+  it('the farm worker\'s hoe stays where he fell, from the pull until after he is delivered', () => {
+    const seen: { state: string; hoe: boolean; left: number }[] = [];
+    let [lay, stayed] = [null as V | null, null as V | null];
+    const { priv, sim, man, step } = rescue('farm_worker', {
+      each: (p) => {
+        const root = p.meshUnitEntities.get(man0(p))?.root;
+        if (!root) return;
+        const left = p.scene.children.filter((c) => c.name === 'left_behind');
+        seen.push({ state: p.ownCasualties.get(man0(p))?.held ?? 'none', hoe: root.getObjectByName('wood')!.visible, left: left.length });
+        if (left.length === 0) lay = root.position.clone();
+        else stayed = left[0].position.clone();
+      },
+    });
+    expect(seen.filter((s) => s.state === 'drag').length).toBeGreaterThan(3);
+    expect(seen.filter((s) => s.state === 'carry').length).toBeGreaterThan(3);
+    // The sim's tick comes before the frame, so the first look at a new hold is the next one's.
+    for (const s of seen) if (s.state !== 'none') expect(s.hoe).toBe(s.left === 0);
+    expect(seen.some((s) => s.hoe && s.state === 'ground')).toBe(true);
+    for (const s of seen.filter((x) => x.state === 'drag' || x.state === 'carry')) expect(s).toMatchObject({ hoe: false, left: 1 });
+    expect(stayed!.distanceTo(lay!)).toBeLessThan(0.02);
+    expect(stayed!.y).toBe(lay!.y);
+    for (let k = 0; k < 400 && sim.state.alive[man] === 1; k++) step();
+    expect(sim.state.alive[man]).toBe(0);
+    step();
+    expect(priv.scene.children.filter((c) => c.name === 'left_behind').length).toBe(1);
+  });
+
+  it('put down by medics who die and walked on by the rules, the farm worker has his hoe again', () => {
+    const { priv, sim, man, medic, step } = rescue('farm_worker', { untilS: 0.05 });
+    for (let k = 0; k < 200 && priv.ownCasualties.get(man)?.held !== 'drag'; k++) step();
+    for (let k = 0; k < 6; k++) step();
+    sim.debugKill(medic);
+    step();
+    expect(priv.scene.children.some((c) => c.name === 'left_behind')).toBe(true);
+    const x = Math.floor(sim.state.posX[man] / 65536), y = Math.floor(sim.state.posY[man] / 65536);
+    sim.setCover(x + 1, y, 3);
+    for (let k = 0; k < 90 && priv.leftBehind.size > 0; k++) step();
+    expect(priv.leftBehind.size).toBe(0);
+    expect(priv.scene.children.some((c) => c.name === 'left_behind')).toBe(false);
+    expect(priv.meshUnitEntities.get(man)!.root.getObjectByName('wood')!.visible).toBe(true);
   });
 
   it('back on their feet after the stretcher, the medics have the hands of their clip', () => {

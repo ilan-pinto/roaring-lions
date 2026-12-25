@@ -163,7 +163,7 @@ import {
 import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { handsOf, restHands } from './units/own-hands';
-import { atRest, FALL_S, layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
+import { atRest, dropLeft, FALL_S, layOwnCasualty, leaveBehind, leaveOff, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, putCasualtyAway, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
@@ -2790,6 +2790,8 @@ export class ThreeRenderer implements Renderer {
   /** GH-3184: the casualties drawn as themselves (`units/own-casualty.ts`), and the medic teams whose own man is put away while
    *  they have one of them. */
   private readonly ownCasualties = new Map<number, OwnCasualty>();
+  /** What a casualty left lying where he fell when the medics took him (the farm worker's hoe). It stays when he is gone. */
+  private readonly leftBehind = new Map<number, THREE.Group>();
   private readonly handsFull = new Map<number, MeshUnitEntity>();
   private readonly carrierLast: Int32Array;
   /**
@@ -4793,6 +4795,11 @@ export class ThreeRenderer implements Renderer {
     this.pendingSettle.clear();
     this.settledDeadIds.clear();
     this.clearLightBodies();
+    for (const left of this.leftBehind.values()) {
+      left.removeFromParent();
+      for (const c of left.children) (c as THREE.Mesh).geometry.dispose();
+    }
+    this.leftBehind.clear();
     this.lightCasualties.clear();
     for (const variants of this.meshUnitTemplates.values()) {
       for (const template of variants) disposeMeshUnitTemplate(template);
@@ -9425,6 +9432,7 @@ export class ThreeRenderer implements Renderer {
     const shape = this.ownShape(template);
     if (!shape || (shape.falls ? walks : this.sim.state.carriedBy[i] < 0)) return null;
     const own = layOwnCasualty(entity.root, shape, this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : entity.root.rotation.y, !seen);
+    if (this.leftBehind.has(i)) leaveOff(own); // his model was loaded again since
     this.ownCasualties.set(i, own);
     return own;
   }
@@ -9445,6 +9453,9 @@ export class ThreeRenderer implements Renderer {
     const own = this.ownCasualties.get(i);
     if (own) {
       this.ownCasualties.delete(i);
+      leaveOff(own, true);
+      this.leftBehind.get(i)?.removeFromParent();
+      this.leftBehind.delete(i);
       raiseOwnCasualty(own);
       if (own.shape.falls) this.meshBodyYaw[i] = own.yaw - Math.PI; // the way he faces, on his feet
     }
@@ -9464,6 +9475,10 @@ export class ThreeRenderer implements Renderer {
       this.handsFull.delete(id);
       if (!gone) putCasualtyAway(rig.root, false);
     }
+    for (const left of this.leftBehind.values()) {
+      dropLeft(left, dt);
+      left.visible = !this.unitsDebugHidden && this.fogVisibleAt(left.position.x, left.position.z);
+    }
     for (const [i, own] of this.ownCasualties) {
       const entity = this.meshUnitEntities.get(i);
       if (!entity || entity.root !== own.root) {
@@ -9477,9 +9492,21 @@ export class ThreeRenderer implements Renderer {
       const clip = rig?.currentClip;
       if (!rig || (clip !== RESCUE_CLIPS.medicDrag && clip !== RESCUE_CLIPS.medicCarry)) {
         poseOwnOnGround(own, dt);
+        if (!this.leftBehind.has(i)) {
+          own.fell.p.copy(entity.root.position);
+          own.fell.yaw = entity.root.rotation.y;
+        }
         // His own clip has him again: he may crawl.
         if (!own.shape.falls && st.carriedBy[i] < 0 && atRest(own)) this.standUp(i);
         continue;
+      }
+      if (!this.leftBehind.has(i)) {
+        const left = leaveBehind(own);
+        if (left) {
+          this.leftBehind.set(i, left);
+          this.queueNodeAdoption(left);
+          this.scene.add(left);
+        }
       }
       entity.root.position.copy(rig.root.position);
       entity.root.rotation.copy(rig.root.rotation);

@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { parseGlbHeadless } from './headless-gltf';
 import { buildMeshUnitTemplate, type MeshUnitTemplate } from './mesh-unit';
 import { WEARS_KEY } from './light-casualty';
-import { FALL_S, layOwnCasualty, OWN_FIGURES, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './own-casualty';
+import { dropLeft, FALL_S, layOwnCasualty, leaveBehind, leaveOff, OWN_FIGURES, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './own-casualty';
 
 const REPO = fileURLToPath(new URL('../../../../../', import.meta.url));
 const FILES = {
@@ -126,10 +126,12 @@ describe('a casualty of his own shape (GH-3184)', () => {
     expect(lieBreaks('office_worker', { ...shape, q: over.multiply(shape.q) })).toContain('not on his back');
   });
 
-  it('the farm worker\'s hoe stays in one piece', () => {
+  it('the farm worker\'s hoe lies there in one piece, and stays there when he is taken', () => {
     /** How far the handle is off the straight line between its ends, metres. */
     const kink = (root: THREE.Object3D): number => {
       const p = drawn(root, undefined, (m) => m.name === 'wood').map((v) => new THREE.Vector3(...v));
+      const g = (root.getObjectByName('wood_left') as THREE.Mesh | undefined)?.geometry.getAttribute('position');
+      for (let i = 0; g && i < g.count; i++) p.push(new THREE.Vector3().fromBufferAttribute(g, i));
       const a = p.reduce((x, y) => (y.distanceTo(p[0]) > x.distanceTo(p[0]) ? y : x));
       const b = p.reduce((x, y) => (y.distanceTo(a) > x.distanceTo(a) ? y : x));
       const way = b.clone().sub(a).normalize();
@@ -137,9 +139,40 @@ describe('a casualty of his own shape (GH-3184)', () => {
     };
     const stands = kink(stand('farm_worker', 'idle'));
     expect(kink(laid('farm_worker').root)).toBeLessThan(stands + 0.01);
-    expect(kink(held('farm_worker', 'carry', 0).root)).toBeLessThan(stands + 0.01);
-    // Pulled, his legs trail and it bends with them.
-    expect(kink(held('farm_worker', 'drag', 0).root)).toBeLessThan(0.35);
+    const root = stand('farm_worker', 'idle');
+    const man = layOwnCasualty(root, ownShapeOf(templates.get('farm_worker')!, 'farm_worker')!, -Math.PI, true); // his head ahead, as his unit's root is
+    const lies = drawn(root, undefined, (m) => /^(wood|metal)$/.test(m.name));
+    const left = leaveBehind(man)!;
+    expect(left.position.y).toBeGreaterThan(0.15); // off him, and down
+    for (let k = 0; k < 8; k++) dropLeft(left, 0.025);
+    expect(left.position.y).toBe(0);
+    left.updateMatrixWorld(true);
+    const stays: P[] = [];
+    left.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      const g = (o as THREE.Mesh).geometry;
+      const normal = g.getAttribute('normal');
+      for (let i = 0; i < normal.count; i++) {
+        expect(new THREE.Vector3().fromBufferAttribute(normal, i).length()).toBeCloseTo(1, 3);
+        const v = new THREE.Vector3().fromBufferAttribute(g.getAttribute('position'), i).applyMatrix4(o.matrixWorld);
+        stays.push([v.x, v.y, v.z]);
+      }
+    });
+    expect(stays.length).toBe(lies.length);
+    const far = (a: readonly P[], b: readonly P[]): number => Math.max(...a.map((p) => Math.min(...b.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])))));
+    // Where it lay on him, but on the ground: it touches at both ends, and nothing of it is under.
+    const seen = (p: readonly P[]): P[] => p.map(([x, , z]) => [x, 0, z]);
+    expect(far(seen(stays), seen(lies))).toBeLessThan(0.12);
+    expect(far(seen(lies), seen(stays))).toBeLessThan(0.15);
+    expect(Math.max(...stays.map((p) => p[1]))).toBeLessThan(0.25);
+    expect(low(stays)).toBeGreaterThan(-1e-4);
+    for (const end of [(p: P) => p[0] < -0.7, (p: P) => p[0] > 0.1]) expect(low(stays.filter(end))).toBeLessThan(0.03);
+    // Straight again: in his hand the handle bends.
+    expect(kink(left)).toBeLessThan(0.06);
+    for (const n of ['wood', 'metal']) expect(root.getObjectByName(n)!.visible).toBe(false);
+    leaveOff(man, true);
+    for (const n of ['wood', 'metal']) expect(root.getObjectByName(n)!.visible).toBe(true);
+    for (const n of NAMES.filter((x) => x !== 'farm_worker')) expect(leaveBehind(laid(n).man)).toBeNull();
   });
 
   it.each(STANDING)('%s falls there from standing: never under the ground, no jump', (n) => {

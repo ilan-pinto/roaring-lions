@@ -10,6 +10,7 @@
  *   * A figure with a lying clip of its own keeps it, face down.
  *   * In the medics' hands he goes where the soldier's shoulders and hips are in their clip (`layInHands`), so the clip needs to
  *     know nothing about him.
+ *   * What he holds that would break in their hands stays where he fell (`leaveBehind`): the farm worker's hoe, a stiff copy of his own.
  *
  * Presentation only.
  */
@@ -58,6 +59,8 @@ interface Flat {
   readonly boot: number;
   /** The hand that holds something which is fixed to his toe as well: that arm stays as he stands, or the thing breaks. */
   readonly keeps?: 'Left' | 'Right';
+  /** The meshes of that thing. It stays where he fell when the medics take him: in their hands it would break. */
+  readonly leaves?: readonly string[];
 }
 /** One with a lying clip of his own: his bones at the nape and the hips, and how far behind his middle his toes are, metres. */
 interface Prone {
@@ -71,7 +74,7 @@ interface Prone {
 export const OWN_FIGURES: Readonly<Record<string, Flat | Prone>> = {
   civilian_child: { turn: 75, nod: 40, tip: 1, lift: 0.067, heel: 0.32, boot: 0.029 },
   civilian_woman: { turn: 25, nod: 0, tip: 1, lift: 0.154, heel: 0.75, boot: 0.04 },
-  farm_worker: { turn: 25, nod: 40, tip: 1, lift: 0.217, heel: 0.86, boot: 0.057, keeps: 'Right' },
+  farm_worker: { turn: 25, nod: 40, tip: 1, lift: 0.217, heel: 0.86, boot: 0.057, keeps: 'Right', leaves: ['wood', 'metal'] },
   office_worker: { turn: 25, nod: 0, tip: -1, lift: 0.21, heel: 0.91, boot: 0.055 },
   wounded_sarim: { nape: 'w0_neck', hips: 'w0_pelvis', toes: 0.83, arms: ['w0_upperarm_L', 'w0_forearm_L', 'w0_upperarm_R', 'w0_forearm_R'] },
 };
@@ -102,6 +105,8 @@ export interface OwnShape {
   readonly shoes: readonly { readonly bone: string; readonly at: THREE.Vector3 }[];
   /** His upper side as he lies: where the hands that treat him rest. */
   readonly top: TopOf;
+  /** What he leaves lying where he fell, by its mesh's name, as it lies there: in his unit's frame, metres. */
+  readonly leaves: ReadonlyMap<string, THREE.BufferGeometry>;
 }
 
 const RAD = Math.PI / 180;
@@ -214,7 +219,90 @@ function prone(template: Template, row: Prone): OwnShape {
     turnInRoot(root, b, new THREE.Quaternion().setFromUnitVectors(now, new THREE.Vector3(-1, 0, 0.12 * out).normalize()));
     bones.set(name, { q: b.quaternion.clone(), p: b.position.clone() });
   }
-  return { bones, p: new THREE.Vector3(), q: new THREE.Quaternion(), nape, hips, feet: new THREE.Vector3(-row.toes, 0, 0), thighs: [], boot: 0, falls: false, shoes: [], top };
+  return { bones, p: new THREE.Vector3(), q: new THREE.Quaternion(), nape, hips, feet: new THREE.Vector3(-row.toes, 0, 0), thighs: [], boot: 0, falls: false, shoes: [], top, leaves: new Map() };
+}
+
+/** The meshes `names`, straight as they were modelled (in his hand they bend), lying on level ground along the line they have in his
+ *  hand as `root` is posed, `q` and `p` further on. */
+function leftBy(root: THREE.Object3D, names: readonly string[], q: THREE.Quaternion, p: THREE.Vector3): Map<string, THREE.BufferGeometry> {
+  const out = new Map<string, THREE.BufferGeometry>();
+  const [modelled, held]: [THREE.Vector3[], THREE.Vector3[]] = [[], []];
+  for (const name of names) {
+    const m = root.getObjectByName(name) as THREE.SkinnedMesh | undefined;
+    if (!m?.isSkinnedMesh) throw new Error(`own-casualty: no mesh ${name}`);
+    const g = m.geometry;
+    const [at, normal] = [g.getAttribute('position'), g.getAttribute('normal')];
+    const [points, normals] = [new Float32Array(at.count * 3), new Float32Array(at.count * 3)];
+    for (let i = 0; i < at.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(at, i);
+      modelled.push(v);
+      held.push(root.worldToLocal(m.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.matrixWorld)).applyQuaternion(q).add(p));
+      v.toArray(points, i * 3);
+      new THREE.Vector3().fromBufferAttribute(normal, i).toArray(normals, i * 3);
+    }
+    const stiff = new THREE.BufferGeometry();
+    stiff.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    stiff.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    for (const k of ['uv', 'color']) if (g.hasAttribute(k)) stiff.setAttribute(k, g.getAttribute(k).clone());
+    if (g.index) stiff.setIndex(g.index.clone());
+    out.set(name, stiff);
+  }
+  if (held.length === 0) return out;
+  // The two vertices furthest apart as it was modelled are its ends.
+  const far = (from: THREE.Vector3): number => modelled.reduce((k, v, i) => (v.distanceTo(from) > modelled[k].distanceTo(from) ? i : k), 0);
+  const a = far(modelled[0]);
+  const b = far(modelled[a]);
+  const middle = (v: readonly THREE.Vector3[]): THREE.Vector3 => v[a].clone().add(v[b]).multiplyScalar(0.5);
+  const [from, to] = [middle(modelled), middle(held).setY(0)];
+  const level = held[b].clone().sub(held[a]).setY(0).normalize();
+  const lie = new THREE.Matrix4().makeTranslation(to.x, 0, to.z)
+    .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(modelled[b].clone().sub(modelled[a]).normalize(), level)))
+    .multiply(new THREE.Matrix4().makeTranslation(-from.x, -from.y, -from.z));
+  const all = modelled.map((v) => v.clone().applyMatrix4(lie));
+  // Down until it touches, and over that point until its other end does.
+  const foot = all.reduce((x, v) => (v.y < x.y ? v : x));
+  const way = Math.sign(all[a].clone().add(all[b]).multiplyScalar(0.5).sub(foot).dot(level));
+  const tip = Math.min(...all.map((v) => [way * v.clone().sub(foot).dot(level), v.y - foot.y]).filter(([d]) => d > 0.1).map(([d, h]) => Math.atan2(h, d)));
+  const down = new THREE.Matrix4().makeTranslation(foot.x, 0, foot.z)
+    .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(-level.z, 0, level.x), -way * tip))
+    .multiply(new THREE.Matrix4().makeTranslation(-foot.x, -foot.y, -foot.z)).multiply(lie);
+  for (const g of out.values()) g.applyMatrix4(down);
+  return out;
+}
+
+/** From him to the ground, metres, and how fast it drops, m/s. */
+const [LEFT_FROM_M, LEFT_DROP_M_S] = [0.22, 1.5];
+
+/** What he leaves where he fell, over the place where his unit's root was then: `dropLeft` lets it down. Null when he has nothing to leave. */
+export function leaveBehind(c: OwnCasualty): THREE.Group | null {
+  if (c.shape.leaves.size === 0) return null;
+  const left = new THREE.Group();
+  for (const [name, geometry] of c.shape.leaves) {
+    const his = c.lay.getObjectByName(name) as THREE.Mesh;
+    const m = new THREE.Mesh(geometry, his.material);
+    m.name = `${name}_left`;
+    m.castShadow = his.castShadow;
+    m.receiveShadow = his.receiveShadow;
+    left.add(m);
+  }
+  leaveOff(c);
+  left.name = 'left_behind';
+  left.userData.ground = c.fell.p.y;
+  left.position.copy(c.fell.p);
+  left.position.y += LEFT_FROM_M * c.root.scale.y;
+  left.rotation.y = c.fell.yaw;
+  left.scale.copy(c.root.scale);
+  return left;
+}
+
+/** One frame of what somebody left on its way to the ground. */
+export function dropLeft(left: THREE.Object3D, dt: number): void {
+  left.position.y = Math.max(left.userData.ground as number, left.position.y - LEFT_DROP_M_S * left.scale.y * dt);
+}
+
+/** He is drawn without what he left, or (`has`) with it again. */
+export function leaveOff(c: OwnCasualty, has = false): void {
+  for (const name of c.shape.leaves.keys()) c.lay.getObjectByName(name)!.visible = has;
 }
 
 function flat(template: Template, row: Flat): OwnShape {
@@ -234,7 +322,7 @@ function flat(template: Template, row: Flat): OwnShape {
   const n = pointIn(root, neck).applyQuaternion(q);
   const p = new THREE.Vector3(NAPE_X - n.x, row.lift, -n.z);
   const lying = (o: THREE.Object3D): THREE.Vector3 => pointIn(root, o).applyQuaternion(q).add(p);
-  return { bones, p, q, nape: lying(neck), hips: lying(bone(root, 'Hips')), feet: new THREE.Vector3(-row.heel, 0, 0), thighs: ['LeftUpLeg', 'RightUpLeg'], boot: row.boot, falls: true, shoes: shoesOf(root), top: topOf(pointsIn(root).map((v) => v.applyQuaternion(q).add(p))) };
+  return { bones, p, q, nape: lying(neck), hips: lying(bone(root, 'Hips')), feet: new THREE.Vector3(-row.heel, 0, 0), thighs: ['LeftUpLeg', 'RightUpLeg'], boot: row.boot, falls: true, shoes: shoesOf(root), top: topOf(pointsIn(root).map((v) => v.applyQuaternion(q).add(p))), leaves: leftBy(root, row.leaves ?? [], q, p) };
 }
 
 /** One casualty, drawn as himself. */
@@ -254,6 +342,8 @@ export interface OwnCasualty {
   walked: number;
   /** The way his head points, three.js yaw. */
   yaw: number;
+  /** Where he last lay on the ground before anybody had him: his unit's root. */
+  readonly fell: { readonly p: THREE.Vector3; yaw: number };
   /** Who has him, and how: 'ground', 'drag' or 'carry'. A change is eased from where he was drawn. */
   held: OwnHold;
   /** How far the arms of one with a lying clip are from his clip's to his sides, 0 to 1. */
@@ -276,7 +366,7 @@ export function layOwnCasualty(root: THREE.Object3D, shape: OwnShape, yaw: numbe
   });
   const c: OwnCasualty = {
     shape, root, lay, bones, thighs: shape.thighs.map((n) => bone(lay, n)), shoes: shape.shoes.map((x) => ({ bone: bone(lay, x.bone), at: x.at })), fallen: fallen ? FALL_S : 0, walked: 0,
-    yaw: shape.falls ? yaw + Math.PI : yaw, held: 'ground', arms: 0, ease: null, bend: 0,
+    yaw: shape.falls ? yaw + Math.PI : yaw, fell: { p: root.position.clone(), yaw: shape.falls ? yaw + Math.PI : yaw }, held: 'ground', arms: 0, ease: null, bend: 0,
   };
   poseOwnOnGround(c, 0);
   return c;
