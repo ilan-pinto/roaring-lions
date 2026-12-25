@@ -5,7 +5,7 @@ import { COMPUTER_LEVEL_IDS } from '@lions/data';
 import { LEVEL_BEHAVIOUR, commanderOptionsOf } from '../../../packages/app/src/net/computer/level-behaviour';
 import { aimOf, createCommander } from '../../../packages/app/src/net/computer/commander';
 import type { SideView } from '../../../packages/app/src/net/computer/view';
-import { campShare, classify, emptyProfile, fold, identicalLevels, kindOf, playProfiled, type Profile } from './computer-level-behaviour';
+import { classify, emptyProfile, fold, identicalLevels, kindOf, playProfiled, type Profile } from './computer-level-behaviour';
 
 const OWN: [number, number] = [40, 40];
 const ENEMY: [number, number] = [10, 10];
