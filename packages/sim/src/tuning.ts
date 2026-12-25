@@ -736,6 +736,40 @@ export const MED_DELIVERING = 4;
 export const MED_TENDING = 5;
 /** ... or by a player's `tend` order (no give-up, and it ignores a patient's recent hit). */
 export const MED_TENDING_ORDERED = 6;
+/** GH-3158 (the lead, 24 Dec 2026): pulling a fallen man out of the fire before treating him, at the team's `drag_speed_mult`. */
+export const MED_DRAGGING = 7;
+/** GH-3158: MED_TO_WOUNDED for a job the player ordered (`rescue`): a nearer medic never takes it over. A state, not a
+ *  column of its own, so a save from an earlier build keeps its state table and still loads. */
+export const MED_TO_WOUNDED_ORDERED = 8;
+/** ... to the nearest open tile within this many tiles of where he lies (Euclidean: 12 tiles besides his own) that no
+ *  identified enemy in weapon range can see, ... Was 4: a shorter pull is less time slow and in the open. */
+export const DRAG_RADIUS_TILES = 2;
+/** ... failing that the nearest with at least this much cover, failing both he is treated where he lies. */
+export const DRAG_COVER_MIN = 2;
+/** A drag that has not arrived after this many ticks (20 s) ends where it is. The radius is 4.2 s at 0.475 tiles/s; this
+ *  allows a long way round, and an unreachable tile cannot hold the medic for ever. */
+export const DRAG_MAX_TICKS = 400;
+/** GH-3158 (the lead, 24 Dec 2026, "Yes, walk up"): a medic who means to drag takes hold only this close to the man,
+ *  not at the 2-tile treat reach. Squared tiles, Q16.16: 0.35 tile, about 1 m. */
+export const DRAG_HOLD_REACH_SQ = 8028;
+/** GH-3158 (the lead, 25 Dec 2026): a medic under fire (any suppression left on him, which takes 24 to 50 s to fade) and
+ *  further than this from the man does not walk up or pull: he treats from where he is. Squared tiles, Q16.16: 1 tile. */
+export const DRAG_FIRE_REACH_SQ = 65536;
+/** ... walking straight at him, over open ground only (`canWalkUp`), for no longer than this (5 s; the 2 tiles take
+ *  about 2 s). Otherwise he takes hold from where he is, so a man he cannot get beside is never left. */
+export const DRAG_WALK_UP_TICKS = 100;
+/** GH-3158: a free medic takes over a fallen man from one still walking to him when his own walk is shorter by this much
+ *  (flow-field cost units, COST_ORTH a tile: 3 open tiles, about 3 s), so two medics at about the same distance never
+ *  trade him back and forth, and one behind a wall is not counted as near. */
+export const MEDIC_TAKEOVER_COST = 30;
+/** GH-3158: a fallen man past this (squared tiles, Q16.16: 8 tiles) is fetched only when no identified enemy can see the
+ *  tile he lies on ... */
+export const MEDIC_FAR_SQ = 4194304;
+/** ... and a medic looks for one only every this many ticks (1 s), staggered by id: the look is a sight test. */
+export const MEDIC_FAR_PICK_EVERY = 20;
+/** GH-3158: having taken hold, the medic kneels at the man's shoulders this long (0.4 s) before he rises and drags.
+ *  The man is aboard from the first tick, so he does not bleed. */
+export const DRAG_KNEEL_TICKS = 8;
 /** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
 export const TEND_QUIET_TICKS = 60;
 /** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */

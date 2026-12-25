@@ -14,7 +14,7 @@ import { fx, ONE, HALF, FX_MAX, type Fx } from './fixed';
 import { Rng, seedStreams, streamNextU32 } from './rng';
 import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
-import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
+import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG, FLOW_UNREACHABLE } from './flowfield';
 import { assignFormation, type FormationUnit } from './formation';
 import {
   FM_ARRIVE_AMBUSH,
@@ -260,6 +260,18 @@ import {
   MED_DELIVERING,
   MED_TENDING,
   MED_TENDING_ORDERED,
+  MED_DRAGGING,
+  MED_TO_WOUNDED_ORDERED,
+  DRAG_RADIUS_TILES,
+  DRAG_COVER_MIN,
+  DRAG_HOLD_REACH_SQ,
+  DRAG_FIRE_REACH_SQ,
+  DRAG_KNEEL_TICKS,
+  DRAG_MAX_TICKS,
+  DRAG_WALK_UP_TICKS,
+  MEDIC_FAR_PICK_EVERY,
+  MEDIC_FAR_SQ,
+  MEDIC_TAKEOVER_COST,
   TEND_QUIET_TICKS,
   TEND_PICK_EVERY,
   TEND_STAND_SQ,
@@ -2466,7 +2478,7 @@ export class Sim {
   private readonly bleedTicks: Int32Array;
   /** Ticks of treatment left at an aid post (ADMITTED). */
   private readonly woundTimer: Int32Array;
-  /** MED_IDLE..MED_DELIVERING (tuning.ts), a medic's automatic behaviour. */
+  /** MED_IDLE..MED_TO_WOUNDED_ORDERED (tuning.ts), a medic's behaviour. */
   private readonly medState: Uint8Array;
   /** The wounded a medic is working on, -1 when none. */
   private readonly medTarget: Int32Array;
@@ -12923,6 +12935,11 @@ export class Sim {
    * MED_CARRYING / MED_DELIVERING (`medicDeliver`): to the nearest place that takes a wounded
    * (`deliveryTarget`); none, he holds where he is, still carrying.
    *
+   * GH-3158: a DOWN man he has just reached and who lies in view of the enemy he first walks right up to, takes aboard and pulls
+   * (MED_DRAGGING, `medicDrag`) to `dragTile`, at the team's drag speed, then put down and treated. Under fire and more than
+   * a tile off (`DRAG_FIRE_REACH_SQ`) he does neither: he treats from where he is. A man aboard does
+   * not bleed. A pinned medic does not drag, and lets go of a drag.
+   *
    * He moves only by the ordinary move machinery (`medicGoTo`: a goal and a pooled flow
    * field), never by a position write; the wounded is never given a goal (his crawl reads his
    * own goalX/goalY). A routed medic drops his job (keeping his passenger) and runs.
@@ -12933,6 +12950,9 @@ export class Sim {
       if (this.alive[m] === 0) continue;
       const r = this.unitTypes[this.typeIdx[m]].rescue;
       if (r === null) continue;
+      // GH-3158: a drag is slower than a carry, and any order, rout or delivery can end one by writing `medState`; so a
+      // loaded medic's speed is read off his state again here, before anything moves.
+      if (this.passengers[m] > 0) this.refreshSpeedMul(m);
       if (this.carriedBy[m] >= 0 || this.tunnelIn[m] >= 0 || this.garrisonedIn[m] >= 0) continue;
       if (this.woundState[m] !== WOUND_NONE) continue;
       let st = this.medState[m];
@@ -12963,14 +12983,14 @@ export class Sim {
             this.medTimer[m] = 0;
             st = MED_TENDING;
           } else {
-            this.medTarget[m] = w;
-            this.medTimer[m] = 0;
+            this.takeWounded(m, w);
             st = MED_TO_WOUNDED;
           }
         }
         this.medState[m] = st;
       }
-      if (st === MED_TO_WOUNDED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      if (st === MED_TO_WOUNDED || st === MED_TO_WOUNDED_ORDERED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      else if (st === MED_DRAGGING) this.medicDrag(m, r.treatTicks);
       else if (st === MED_TENDING || st === MED_TENDING_ORDERED) this.medicTendSquad(m, r.radiusSq);
       else this.medicDeliver(m);
     }
@@ -13013,7 +13033,8 @@ export class Sim {
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
-    this.medState[id] = MED_TO_WOUNDED;
+    // `keepQueue` is a formation's casualty call: the sim's own choice, so it may be taken over like any pick.
+    this.medState[id] = keepQueue ? MED_TO_WOUNDED : MED_TO_WOUNDED_ORDERED;
     this.medTarget[id] = w;
     this.medTimer[id] = 0;
   }
@@ -13069,6 +13090,8 @@ export class Sim {
     let best = -1;
     let bestP = 0;
     let bestD = 0;
+    // GH-3158: the best priority among far men skipped only because this is not their tick.
+    let deferredP = 3;
     for (let w = 0; w < this.count; w++) {
       if (w === m || !this.rescuable(w)) continue;
       const p = rescuePriority(side, this.side[w]);
@@ -13077,22 +13100,64 @@ export class Sim {
       const d = distSqFx(fx.sub(this.posX[w], mx), fx.sub(this.posY[w], my));
       if (d > radiusSq && (post < 0 || this.structDistSq(post, this.posX[w], this.posY[w]) > postRSq)) continue;
       if (best >= 0 && (p > bestP || (p === bestP && d >= bestD))) continue;
+      // GH-3158: a far man is looked at once a second, not every tick, and fetched only where no identified enemy can
+      // see him (`tileWatched`, the test a drag's safe tile passes), so a medic does not walk a long way into fire.
+      if (d > MEDIC_FAR_SQ && (this.tickCount + m) % MEDIC_FAR_PICK_EVERY !== 0) {
+        if (p < deferredP && this.medicKnows(m, w) && !this.claimedByOther(w, m)) deferredP = p;
+        continue;
+      }
       if (!this.medicKnows(m, w) || this.claimedByOther(w, m)) continue;
+      // Nor one with no route to him: the medic would stand at the wall until the man bled out.
+      if (d > MEDIC_FAR_SQ && (this.tileWatched(side, this.posX[w] >> 16, this.posY[w] >> 16) || this.walkCostTo(m, w) === FLOW_UNREACHABLE)) continue;
       best = w;
       bestP = p;
       bestD = d;
     }
-    return best;
+    // A man who comes first (D2) is never passed over for one who does not just because he is looked at once a second:
+    // wait for his tick, at most a second.
+    return best >= 0 && deferredP < bestP ? -1 : best;
   }
 
-  /** GH-707 Task 5: is wounded `w` some living medic's job other than `m`'s? */
+  /** GH-707 Task 5: is wounded `w` some living medic's job that `m` may not have? GH-3158: `m` may have it when every
+   *  holder is a medic of his own side still on his way there of his own accord, `m` is not pinned, and `m`'s walk is
+   *  shorter than the holder's by MEDIC_TAKEOVER_COST. A medic who is treating him, and one the player sent, keep him. */
   private claimedByOther(w: number, m: number): boolean {
+    let mine = -1;
     for (let o = 0; o < this.count; o++) {
       if (o === m || this.alive[o] === 0 || this.medTarget[o] !== w) continue;
       const st = this.medState[o];
-      if (st === MED_TO_WOUNDED || st === MED_TREATING) return true;
+      if (st === MED_TREATING) return true;
+      if (st === MED_TO_WOUNDED_ORDERED) return true;
+      if (st !== MED_TO_WOUNDED) continue;
+      if (this.side[o] !== this.side[m] || this.pinned[m] === 1) return true;
+      if (mine < 0) mine = this.walkCostTo(m, w) + MEDIC_TAKEOVER_COST;
+      if (mine >= this.walkCostTo(o, w)) return true;
     }
     return false;
+  }
+
+  /** What it costs `m` to walk to wounded `w` from where he stands, walls and climbs counted (`FlowField.costAt`), on the
+   *  field `medicGoTo` would walk. No route at all reads as a cost no route can reach. */
+  private walkCostTo(m: number, w: number): number {
+    const domain = this.domainOf(m);
+    this.snapOpenTile(this.posX[w] >> 16, this.posY[w] >> 16, this.maskFor(domain));
+    const field = this.fields[this.fieldFor(this.snapX, this.snapY, domain)];
+    return field.costAt((this.posY[m] >> 16) * this.width + (this.posX[m] >> 16));
+  }
+
+  /** GH-3158: wounded `w` becomes medic `m`'s own pick, taken from whoever was still walking to him. The caller sets
+   *  `medState`. */
+  private takeWounded(m: number, w: number): void {
+    this.releaseClaim(w, m);
+    this.medTarget[m] = w;
+    this.medTimer[m] = 0;
+  }
+
+  /** GH-3158: `m` has taken wounded `w` (`claimedByOther` let him): whoever was still walking to him stops. */
+  private releaseClaim(w: number, m: number): void {
+    for (let o = 0; o < this.count; o++) {
+      if (o !== m && this.alive[o] === 1 && this.medTarget[o] === w && this.medState[o] === MED_TO_WOUNDED) this.medicIdle(o);
+    }
   }
 
   /** GH-707 Task 5: one tick of medic `m` going to, then treating, his `medTarget`. */
@@ -13107,16 +13172,41 @@ export class Sim {
     }
     const d = distSqFx(fx.sub(this.posX[w], this.posX[m]), fx.sub(this.posY[w], this.posY[m]));
     if (d > MEDIC_TREAT_REACH_SQ) {
-      this.medState[m] = MED_TO_WOUNDED;
+      if (this.medState[m] !== MED_TO_WOUNDED_ORDERED) this.medState[m] = MED_TO_WOUNDED;
       this.medTimer[m] = 0;
       this.medicGoTo(m, this.posX[w], this.posY[w]);
       return;
+    }
+    // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED, ordered or not), so a drag that has ended, which leaves
+    // him MED_TREATING, does not ask again. A medic who means to drag walks right up before he takes hold.
+    // Not under fire from more than a tile off: there he treats from where he is (the lead, 25 Dec 2026). A man he is
+    // already treating is not asked again.
+    let pull = -1;
+    const heldByFire = this.suppression[m] > 0 && d > DRAG_FIRE_REACH_SQ;
+    if (!heldByFire && this.woundState[w] === WOUND_DOWN && (this.medState[m] === MED_TO_WOUNDED || this.medState[m] === MED_TO_WOUNDED_ORDERED) && this.pinned[m] === 0 && this.canSeat(m, w)) {
+      // The tiles are judged from where he will take hold: beside the man when he is there or can walk there.
+      const walk = d > DRAG_HOLD_REACH_SQ && this.canWalkUp(m, w);
+      pull = this.dragTile(m, w, walk || d <= DRAG_HOLD_REACH_SQ ? w : m);
+      if (pull >= 0 && walk) {
+        this.medTimer[m]++;
+        this.walkStraightTo(m, this.posX[w], this.posY[w]);
+        return;
+      }
     }
     // In reach: he stops where he is and works.
     this.moving[m] = 0;
     this.fieldRef[m] = -1;
     if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    // Whatever order brought him here is over, or `stepSweep` would take him, standing, for an arrived sweeper and walk
+    // him at the enemy, dragging or carrying the man.
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
     if (this.woundState[w] === WOUND_DOWN) {
+      if (pull >= 0) {
+        this.startDrag(m, w, pull);
+        return;
+      }
       if (this.medState[m] !== MED_TREATING) {
         this.medState[m] = MED_TREATING;
         this.medTimer[m] = treatTicks;
@@ -13137,6 +13227,140 @@ export class Sim {
       return;
     }
     this.medicIdle(m); // treat-only (no seat), or his seats are full: done with him
+  }
+
+  /** GH-3158: may medic `m` go nearer than the treat reach to wounded `w`? Only in a straight line, so only when every
+   *  tile of the rectangle the two stand in is open to him (at most 3x3, as he is within the reach), and not for longer
+   *  than DRAG_WALK_UP_TICKS. A route round a wall would take him back out of the reach, and the man would bleed. */
+  private canWalkUp(m: number, w: number): boolean {
+    if (this.medTimer[m] >= DRAG_WALK_UP_TICKS) return false;
+    return this.openRect(this.maskFor(this.domainOf(m)), this.posX[m] >> 16, this.posY[m] >> 16, this.posX[w] >> 16, this.posY[w] >> 16);
+  }
+
+  /** GH-3158: is every tile of the rectangle with corners (ax, ay) and (bx, by) open in `mask`? If so the straight line
+   *  between any two of its tiles is walkable. */
+  private openRect(mask: Uint8Array, ax: number, ay: number, bx: number, by: number): boolean {
+    for (let y = ay < by ? ay : by; y <= (ay > by ? ay : by); y++) {
+      for (let x = ax < bx ? ax : bx; x <= (ax > bx ? ax : bx); x++) {
+        if (mask[y * this.width + x] !== 0) return false;
+      }
+    }
+    return true;
+  }
+
+  /** GH-3158: the walk up's step: straight at (x, y) with no flow field (`canWalkUp` has checked the ground). */
+  private walkStraightTo(m: number, x: Fx, y: Fx): void {
+    if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    this.goalX[m] = x;
+    this.goalY[m] = y;
+    this.fieldRef[m] = -1;
+    this.moving[m] = 1;
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
+  }
+
+  /** GH-3158: where medic `m` should pull wounded `w` before treating him: the tile index of the nearest open tile within
+   *  DRAG_RADIUS_TILES that no identified enemy can see, else of the nearest with DRAG_COVER_MIN cover; -1 to treat him
+   *  where he lies (his own tile already passes, or nothing does). The pull is a short straight walk: a tile counts only
+   *  when it is also within DRAG_RADIUS_TILES of the tile `from` stands on (the man's, where the medic will take hold
+   *  beside him; else the medic's own) with open ground between (`openRect`), so a tile behind a wall is never reached by
+   *  the long way round. Nearest first by squared tile distance, ties in scan order.
+   *  Asked each tick of the walk up (at most DRAG_WALK_UP_TICKS of them). */
+  private dragTile(m: number, w: number, from: number): number {
+    const side = this.side[m];
+    const mask = this.maskFor(this.domainOf(m));
+    const ox = this.posX[w] >> 16;
+    const oy = this.posY[w] >> 16;
+    const own = oy * this.width + ox;
+    const fromX = this.posX[from] >> 16;
+    const fromY = this.posY[from] >> 16;
+    let covered = -1;
+    for (let d = 0; d <= DRAG_RADIUS_TILES * DRAG_RADIUS_TILES; d++) {
+      for (let dy = -DRAG_RADIUS_TILES; dy <= DRAG_RADIUS_TILES; dy++) {
+        for (let dx = -DRAG_RADIUS_TILES; dx <= DRAG_RADIUS_TILES; dx++) {
+          if (dx * dx + dy * dy !== d) continue;
+          const x = ox + dx;
+          const y = oy + dy;
+          if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+          const t = y * this.width + x;
+          if (t !== own && ((x - fromX) * (x - fromX) + (y - fromY) * (y - fromY) > DRAG_RADIUS_TILES * DRAG_RADIUS_TILES || !this.openRect(mask, fromX, fromY, x, y))) continue;
+          if (!this.tileWatched(side, x, y)) return t === own ? -1 : t;
+          if (covered < 0 && this.cover[t] >= DRAG_COVER_MIN) covered = t;
+        }
+      }
+    }
+    return covered === own ? -1 : covered;
+  }
+
+  /** GH-3158: can an enemy that `side` has IDENTIFIED see and shoot into tile (tx, ty)? Living, not down, not aboard or
+   *  underground, able to fire, with a direct-fire ground weapon in reach and a clear line from where it fires (the
+   *  window, for a garrison). Indirect weapons need no sight and are not counted. */
+  private tileWatched(side: number, tx: number, ty: number): boolean {
+    if (side > 1) return false; // `contact` has two rows: a civilian side has identified nobody (as `medicKnows`)
+    const cx = fx.add(fx.fromInt(tx), HALF);
+    const cy = fx.add(fx.fromInt(ty), HALF);
+    for (let e = 0; e < this.count; e++) {
+      if (this.alive[e] === 0 || this.side[e] === side || this.side[e] > 1) continue;
+      if (this.contact[side * this.capacity + e] < IDENTIFIED_AT) continue;
+      if (this.carriedBy[e] >= 0 || this.tunnelIn[e] >= 0 || this.woundState[e] !== WOUND_NONE || this.firepowerKilled[e] === 1) continue;
+      const weapons = this.unitTypes[this.typeIdx[e]].weapons;
+      for (let k = 0; k < weapons.length; k++) {
+        const w = weapons[k];
+        if (w.isIndirect || !w.canTargetGround) continue;
+        if (this.garrisonedIn[e] >= 0 && !w.firesFromBuilding) continue;
+        this.eyePoint(e, cx, cy);
+        const px = this.eyeX;
+        const py = this.eyeY;
+        if (distSqFx(fx.sub(cx, px), fx.sub(cy, py)) > this.reachSq(e, w)) continue;
+        if (this.losRay(px >> 16, py >> 16, tx, ty, this.eyeLift(e), 0) >= 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /** GH-3158: medic `m` takes wounded `w` by the shoulders where he lies (up to the 2 tiles he works at), to set off
+   *  for tile `t` once he has knelt. The man is aboard as a carried man is, so he does not bleed and cannot be picked up twice. */
+  private startDrag(m: number, w: number, t: number): void {
+    this.medState[m] = MED_DRAGGING; // before `seat`, which reads it for his speed
+    this.medTimer[m] = 0;
+    this.seat(m, w);
+    this.posX[w] = this.posX[m];
+    this.posY[w] = this.posY[m];
+    this.facing[w] = this.facing[m];
+    const x = t % this.width;
+    const y = (t - x) / this.width;
+    // Where he will drag to. He does not set off until he has knelt (`medicDrag`); `medicTend` has already stopped him.
+    this.goalX[m] = fx.add(fx.fromInt(x), HALF);
+    this.goalY[m] = fx.add(fx.fromInt(y), HALF);
+  }
+
+  /** GH-3158: one tick of a drag. He first stands DRAG_KNEEL_TICKS where he took hold. It ends on arrival, on a pin (he lets go and treats there) or after DRAG_MAX_TICKS:
+   *  the man is put down at the medic's feet and treated. A man no longer aboard (delivered on the way past an aid post
+   *  or an evacuation point) ends the job. */
+  private medicDrag(m: number, treatTicks: number): void {
+    const w = this.medTarget[m];
+    if (w < 0 || this.alive[w] === 0 || this.carriedBy[w] !== m) {
+      this.medicIdle(m);
+      return;
+    }
+    const t = this.medTimer[m] + 1;
+    this.medTimer[m] = t;
+    if (t < DRAG_KNEEL_TICKS && this.pinned[m] === 0) return;
+    // At the tile's centre, the point `tileWatched` judged: its near edge can still be in a weapon's reach. `stepMovement`
+    // puts him exactly on the goal when he arrives.
+    const arrived = this.posX[m] === this.goalX[m] && this.posY[m] === this.goalY[m];
+    if (!arrived && this.pinned[m] === 0 && t < DRAG_MAX_TICKS) {
+      this.medicGoTo(m, this.goalX[m], this.goalY[m]);
+      return;
+    }
+    this.moving[m] = 0;
+    this.fieldRef[m] = -1;
+    this.medState[m] = MED_TREATING;
+    this.medTimer[m] = treatTicks;
+    this.disembark(w, false);
+    this.posX[w] = this.posX[m];
+    this.posY[w] = this.posY[m];
   }
 
   /** GH-1946: the hp a squad can be healed up to: its type's hp, less the share of every man it has lost (the ceiling `stepUpkeep`'s regen and
@@ -13221,9 +13445,16 @@ export class Sim {
       this.medicIdle(m);
       return;
     }
-    if (!ordered && this.pickWounded(m, radiusSq) >= 0) {
-      this.medicIdle(m);
-      return;
+    if (!ordered) {
+      const w = this.pickWounded(m, radiusSq);
+      if (w >= 0) {
+        this.medicIdle(m);
+        // GH-3158: take him now. A far man is looked at once a second, so the next tick's idle pick would miss him, or
+        // defer a near one to him, and he would tend again for as long as the squad mends.
+        this.takeWounded(m, w);
+        this.medState[m] = MED_TO_WOUNDED;
+        return;
+      }
     }
     const d = distSqFx(fx.sub(this.posX[p], this.posX[m]), fx.sub(this.posY[p], this.posY[m]));
     if (d > TEND_STAND_SQ) {
@@ -13259,6 +13490,7 @@ export class Sim {
         this.fieldRef[m] = -1;
       }
       this.medState[m] = MED_CARRYING;
+      this.treatAboard(m);
       return;
     }
     this.medState[m] = MED_DELIVERING;
@@ -13278,6 +13510,22 @@ export class Sim {
     // DELIVER_EVAC: stepEvacuation takes his wounded once he stands within a tile of the point;
     // DELIVER_AID: stepAidPosts admits them once he stands within the post's admit_radius.
     this.medicGoTo(m, this.deliverX, this.deliverY);
+  }
+
+  /** GH-3158: a drag cut short by an order or a rout leaves a DOWN man aboard. With nowhere to take him the medic treats
+   *  him where he holds, still aboard, over the usual treatment time; nothing else ever would. */
+  private treatAboard(m: number): void {
+    const treatTicks = this.unitTypes[this.typeIdx[m]].rescue?.treatTicks ?? 0;
+    for (let w = 0; w < this.count; w++) {
+      if (this.carriedBy[w] !== m || this.alive[w] === 0 || this.woundState[w] !== WOUND_DOWN) continue;
+      const t = this.medTimer[m] + 1;
+      this.medTimer[m] = t;
+      if (t < treatTicks) return;
+      this.medTimer[m] = 0;
+      this.woundState[w] = WOUND_STABILISED;
+      this.pendingEvents.push({ kind: 'woundStabilised', tick: this.tickCount, entity: w, medic: m });
+      return;
+    }
   }
 
   /**
@@ -14005,14 +14253,14 @@ export class Sim {
   /**
    * GH-707 Task 4: `car`'s movement multiplier from what it carries. A medic (`rescue`)
    * carrying anyone moves at `dragMult`, or `carryMult` when the team has two men or more
-   * (a stretcher); empty, or not a medic, ONE. Called from `seat` and `disembark` only while
+   * (a stretcher) and is not dragging him out of the fire (GH-3158); empty, or not a medic, ONE. Called from `seat` and `disembark` only while
    * `woundLive`, so a world without wound content never writes the column.
    */
   private refreshSpeedMul(car: number): void {
     const r = this.unitTypes[this.typeIdx[car]].rescue;
     if (r === null) return;
     if (this.passengers[car] === 0) this.speedMul[car] = ONE;
-    else this.speedMul[car] = this.unitTypes[this.typeIdx[car]].figures >= 2 ? r.carryMult : r.dragMult;
+    else this.speedMul[car] = this.medState[car] !== MED_DRAGGING && this.unitTypes[this.typeIdx[car]].figures >= 2 ? r.carryMult : r.dragMult;
   }
 
   /**

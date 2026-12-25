@@ -4483,6 +4483,10 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // The branch's dev parent is older than GH-2829 (beit_sahwan_4 +56, 11227 on dev): on a refreshed branch the same four differences are expected on top of dev's sum (11249), and
 // that is read from a full playtest of the refreshed head, not added up here.
 // epoch-close (epoch 11): +22, 11247 -> 11269 (rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19)). Moved: beit_sahwan_3_clearance: 285 -> 280; beit_sahwan_breach: 180 -> 200; deir_amun_3_subterranean: 250 -> 255; qarn_hadid_3_clearance: 237 -> 239. Was 11247. `CAMPAIGN_CREDITS` moves with it.
+// GH-3158 (medics walk up, pull and then treat): -38, 11227 -> 11189, read off the printed per-mission credits of a full playtest (seed 424242): qasr_liwan_3 250 -> 240, mina_sahil_4 210 -> 200, qarn_hadid_3 237 -> 219. Every mission still wins on that seed; medics
+// that now reach men change how the three fights end. Stars (113) did not move. Was 11227. `CAMPAIGN_CREDITS` moves with it. No floor moved.
+// GH-3158 (the lead, 25 Dec: a medic under fire treats from where he is): +30, 11189 -> 11219 (beit_sahwan_breach 180 -> 200, qasr_liwan_3 240 -> 250).
+// Against dev's 11227 the whole of GH-3158 is -8: breach +20, mina_sahil_4 -10, qarn_hadid_3 -18. Stars (113) did not move.
 const LADDER_CREDITS = 11269;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);

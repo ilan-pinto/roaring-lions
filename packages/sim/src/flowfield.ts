@@ -30,6 +30,8 @@ export const COST_DIAG = 14;
  */
 export const MAX_FOOT_COST = 255;
 const INF = 0x7fffffff;
+/** `FlowField.costAt` of a tile with no route to the goal. */
+export const FLOW_UNREACHABLE = INF;
 
 /**
  * Scratch for `compute`'s bucket queue, shared by every field. A field used to own
