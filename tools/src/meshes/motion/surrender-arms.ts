@@ -94,7 +94,9 @@ export async function loadOpenArms(): Promise<void> {
 await loadOpenArms();
 
 export const ARMS_NODE = 'surrender_arms';
-const PARTS = ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner'] as const;
+/** The worn arms' parts, each on a bone of its name that rests at no size (`mesh_openings.ts` reads them by these names). */
+export const OPEN_ARM_PARTS = ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner'] as const;
+const PARTS = OPEN_ARM_PARTS;
 
 /** Bone `_L` is the anatomical right (+Z) arm, and takes the library's `_R` part. */
 const libSide = (bone: 'L' | 'R'): 'R' | 'L' => (bone === 'L' ? 'R' : 'L');

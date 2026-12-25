@@ -3,9 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Document } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
-import { loosePieces, openings, pulledCloth, type Opening } from './mesh_openings';
+import { loosePieces, openings, pulledCloth, WORN_AT_NO_SIZE, type Opening } from './mesh_openings';
 import { REST_IO } from './meshes/death-rest-pass';
 import { LINED_TEAMS, withoutLiner } from './meshes/liner-pass';
+import { writeTrack } from './meshes/motion/edit';
+import { Rig, tracksOf } from './meshes/motion/rig';
+import { OPEN_ARM_PARTS } from './meshes/motion/surrender-arms';
 
 const MESHES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../art/meshes');
 
@@ -117,6 +120,26 @@ describe('the lined teams are closed in the trunk (GH-3105)', () => {
     expect(living?.px, `living, pixels: ${said(living)}`).toBeGreaterThan(80);
     expect(dead?.px, `dead, pixels: ${said(dead)}`).toBeGreaterThan(150);
   }, 120_000);
+});
+
+describe('the surrender\'s worn arms are read as made at their full size (GH-2817 under GH-3112\'s gate)', () => {
+  it('the parts read so are the surrender step\'s own, and no other bone', () => {
+    expect(OPEN_ARM_PARTS.filter((p) => !WORN_AT_NO_SIZE.test(`sar0_${p}`))).toEqual([]);
+    expect(['spine', 'upperarm_L', 'forearm_R', 'hand_L', 'shball_L', 'cloth', 'open', 'openliner_L', 'reopenliner'].filter((p) => WORN_AT_NO_SIZE.test(`sar0_${p}`))).toEqual([]);
+  });
+
+  it('a liner drawn four times the size it was made is pulled cloth: the gate still reads the part', async () => {
+    const doc = await REST_IO().read(path.join(MESHES, 'rpg_team.glb'));
+    expect(pulledCloth(doc, PULLED_M, 30).faces, 'as shipped').toBe(0);
+    const liner = new Rig(doc).node('rpg_fire_openliner');
+    const clip = doc.getRoot().listAnimations().find((a) => a.getName() === 'surrender')!;
+    const size = tracksOf(clip).get('rpg_fire_openliner.scale')!;
+    expect(Math.max(...size.values), 'the liner is shown at its own size').toBe(1);
+    writeTrack(doc, clip, liner, 'scale', [...size.times], [...size.values].map((v) => v * 4));
+    const pulled = pulledCloth(doc, PULLED_M, 30);
+    expect(pulled.faces).toBe(40);
+    expect(pulled.where).toMatch(/^surrender at .* rpg_fire_openliner to rpg_fire_openliner$/);
+  }, 60_000);
 });
 
 describe('no cloth is pulled between arm and chest (GH-3112)', () => {

@@ -228,12 +228,22 @@ export function openings(doc: Document, clips: readonly string[], coreOnly = fal
   return out;
 }
 
+/**
+ * The surrender's worn arms and their armhole liner (GH-2817, `motion/surrender-arms.ts`). Each is a part on a bone of its own that
+ * RESTS AT NO SIZE and is given its size only by the two clips that show it, so in the rest pose it is a point and has no made shape
+ * to be pulled from. `pulledCloth` reads these parts as made at their full size. By part name, held to the step's own list in the
+ * test: a part that is no worn arm is still read from its rest, and a worn arm drawn larger than it was made is still pulled cloth.
+ */
+export const WORN_AT_NO_SIZE = /_(open(up|fore)_[LR]|openliner)$/;
+
 /** Cloth pulled between his arms and his body: faces with a corner off his arms and none on his legs, with an edge over `overM` that was made less than
  *  a third as long, at any of `perS` instants a second of any clip. */
 export function pulledCloth(doc: Document, overM: number, perS: number): Pulled {
   const rig = new Rig(doc);
   const mesh = new PosedMesh(rig, menOf(rig));
-  const made = mesh.positions(new Map(rig.rest));
+  const asMade = new Map(rig.rest);
+  for (const [node, at] of rig.rest) if (WORN_AT_NO_SIZE.test(node.getName())) asMade.set(node, { ...at, s: 1 });
+  const made = mesh.positions(asMade);
   const bone = (v: number): string => mesh.dominant[v].getName();
   const edges: [face: string, a: number, b: number, madeM: number][] = [];
   for (const [n, p] of mesh.pieces.entries()) {
