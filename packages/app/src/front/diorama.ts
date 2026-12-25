@@ -168,7 +168,7 @@ export function dioramaSceneOptions(d: DioramaJson, s: RendererSettings, base: s
       maxPixelRatio: HOST_PROFILE.maxPixelRatio,
       maxTextureSize: HOST_PROFILE.maxTextureSize,
     },
-    meshes: meshManifestFor(w.plan),
+    meshes: meshManifestFor(w.plan, 'full'),
     decor: w.map.decor,
     elevation: w.map.elevation,
     emitters: { list: vfxEmitters as EmitterSpec[], resolve: paletteColor },

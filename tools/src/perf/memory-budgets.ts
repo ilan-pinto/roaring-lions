@@ -180,13 +180,18 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
   if (missions.length === 0 || afters.length !== missions.length) {
     return [{ ok: false, detail: `${missions.length} mission reading(s) and ${afters.length} after-leave reading(s): nothing to judge` }];
   }
-  for (const kind of ['start', 'late']) {
-    if (!readings.some((r) => r.label.startsWith(`${kind} `))) out.push({ ok: false, detail: `no "${kind}" reading: the heaviest mission was not read (GH-3173)` });
+  for (const [kind, what] of [
+    ['start', 'the heaviest mission was not read (GH-3173)'],
+    ['late', 'the heaviest mission was not read (GH-3173)'],
+    ['orders', 'the mission with the dearest vehicle orders was not read (GH-3179)'],
+  ]) {
+    if (!readings.some((r) => r.label.startsWith(`${kind} `))) out.push({ ok: false, detail: `no "${kind}" reading: ${what}` });
   }
   for (const r of readings) {
     // GH-3173: the graphics card only. The JS, process and bitmap ceilings were measured on the played reading, and `late` is a
-    // mission no player has all at once (one of every vehicle, one of every building down).
-    if (r.label.startsWith('start ') || r.label.startsWith('late ')) {
+    // mission no player has all at once (one of every vehicle, one of every building down). GH-3179: `orders` is `late` in a
+    // mission whose brigade owns the dearest vehicles it can pay for, and is judged the same way.
+    if (r.label.startsWith('start ') || r.label.startsWith('late ') || r.label.startsWith('orders ')) {
       out.push({ ok: r.gpu.liveBytes <= b.mission.gpuMiB * MiB, detail: `${r.label}: GPU ledger ${f(r.gpu.liveBytes)} MiB <= ${b.mission.gpuMiB} (mission)` });
       continue;
     }

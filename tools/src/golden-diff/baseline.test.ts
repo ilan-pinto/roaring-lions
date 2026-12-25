@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { PNG } from 'pngjs';
-import { meshManifestFor, meshPlanFor } from '../../../packages/app/src/mesh-catalogue';
+import { meshManifestFor, meshPlanFor, MISSION_VEHICLE_PICTURES } from '../../../packages/app/src/mesh-catalogue';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import {
   BASELINES,
@@ -494,7 +494,7 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
   it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
     const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
     expect(opts.backdrop?.pieces.length).toBe(46);
-    const kitUrl = meshManifestFor(meshPlanFor(map, new Set())).backdrop;
+    const kitUrl = meshManifestFor(meshPlanFor(map, new Set()), MISSION_VEHICLE_PICTURES).backdrop;
     expect(kitUrl).toBe('/meshes/backdrop/wadi_halam_kit.glb');
     // And the file that URL serves is on disk (`assets/meshes/` is what the dev server and the build serve at `/meshes/`).
     const served = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets', (kitUrl ?? '').replace(/^\//, ''));

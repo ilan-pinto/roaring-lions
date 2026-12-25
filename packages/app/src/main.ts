@@ -295,7 +295,6 @@ import {
 } from './sandbox-force';
 import {
   RIGGED_UNIT_MESHES,
-  VEHICLE_UNIT_MESHES,
   BUILDING_MESHES,
   VFX_MESHES,
   meshUrl,
@@ -307,6 +306,8 @@ import {
   riggedUnitFiles,
   civilianFiguresOf,
   meshManifestFor,
+  vehicleMeshUrl,
+  MISSION_VEHICLE_PICTURES,
   dracoDecoderPath,
 } from './mesh-catalogue';
 import { rendererOptionsFor } from './renderer-options';
@@ -3043,7 +3044,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
   // nothing between here and the renderer's construction may throw, because
   // its teardown is not registered until the context exists.
-  const meshManifest = meshManifestFor(meshPlan);
+  // GH-3179: a mission's vehicles come from the half-size set.
+  const meshManifest = meshManifestFor(meshPlan, MISSION_VEHICLE_PICTURES);
   /**
    * Types whose mesh is fetched AFTER the mission is running rather than
    * before it starts.
@@ -3246,7 +3248,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // ordered, and each costs 16-48 MiB decoded.
     const job = rigged
       ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map(meshUrl), rigged.faction, { cold })
-      : three.loadVehicleMesh(typeId, meshUrl(VEHICLE_UNIT_MESHES[typeId]), { cold });
+      : three.loadVehicleMesh(typeId, vehicleMeshUrl(typeId, MISSION_VEHICLE_PICTURES), { cold });
     job.then(
       () => {
         if (!disposed) meshReady.add(typeId);
@@ -3790,7 +3792,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // can be made before it. Fails soft: a call then flies what loaded.
   afterFirstFrame.push(() => {
     three
-      .loadSupportAircraftMeshes(meshUrl(VEHICLE_UNIT_MESHES.heli_peten_gunship), meshUrl(VFX_MESHES.strikeJet))
+      .loadSupportAircraftMeshes(vehicleMeshUrl('heli_peten_gunship', MISSION_VEHICLE_PICTURES), meshUrl(VFX_MESHES.strikeJet))
       .catch((err: unknown) => console.error('support aircraft meshes failed to load', err));
   });
   /** H3: with an intro, the batch starts when the intro ENDS instead (the

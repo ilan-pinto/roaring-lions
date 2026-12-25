@@ -260,27 +260,40 @@ def shrink_metallic(path):
 HALF_QUALITY = 95
 
 
+def half_picture(data, name):
+    """One `base_color` or `normal` picture at half size each way, as JPEG bytes: the mean of four texels, a colour's taken in
+    linear light. The one filter: the strike jet's (GH-3173) and the vehicles' mission set (GH-3179, `half_set.py`)."""
+    a = np.array(Image.open(io.BytesIO(data)).convert("RGB")).astype(float) / 255
+    if name == "base_color":
+        a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    # Held and averaged as float32, as the pictures the lead judged were (GH-3179): many means of four land exactly on a half,
+    # and the other rounding of those moves decoded texels by up to 14 levels once the JPEG has had them.
+    a = a.astype(np.float32)
+    # Across, then down, rounding to float32 after each pass (what Pillow's box filter does, which made those pictures).
+    a = ((a[:, 0::2].astype(np.float64) + a[:, 1::2]) / 2).astype(np.float32)
+    a = ((a[0::2].astype(np.float64) + a[1::2]) / 2).astype(np.float32)
+    if name == "base_color":
+        a = np.where(a <= 0.0031308, a * 12.92, 1.055 * np.maximum(a, 0) ** (1 / 2.4) - 0.055)
+    buf = io.BytesIO()
+    Image.fromarray(np.round(a * 255).clip(0, 255).astype(np.uint8)).save(buf, format="JPEG", quality=HALF_QUALITY, subsampling=0, optimize=True)
+    return buf.getvalue()
+
+
 def half_pictures(path):
-    """GH-3173: `base_color` and `normal` at half size each way, as the graphics card's own next smaller copy would be: the mean
-    of four texels, a colour's taken in linear light. `metallic_roughness` keeps its bytes (the loader knows them by hash)."""
+    """GH-3173: `base_color` and `normal` at half size each way, as the graphics card's own next smaller copy would be.
+    `metallic_roughness` keeps its bytes (the loader knows them by hash)."""
     j, b = _read(path)
     encoded = {}
     for idx, img in enumerate(j["images"]):
         name = _image_name(j, idx)
         if name == "metallic_roughness":
             continue
-        a = np.array(Image.open(io.BytesIO(_view_bytes(j, b, img["bufferView"]))).convert("RGB")).astype(float) / 255
-        if min(a.shape[:2]) < 2048:
-            raise SystemExit(f"{path}: {name} is {a.shape[1]}x{a.shape[0]}, already half")
-        if name == "base_color":
-            a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
-        a = (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2]) / 4
-        if name == "base_color":
-            a = np.where(a <= 0.0031308, a * 12.92, 1.055 * a ** (1 / 2.4) - 0.055)
-        buf = io.BytesIO()
-        Image.fromarray(np.round(a * 255).clip(0, 255).astype(np.uint8)).save(buf, format="JPEG", quality=HALF_QUALITY, subsampling=0, optimize=True)
-        encoded[idx] = (buf.getvalue(), "image/jpeg")
-        print(f"[{os.path.basename(path)}] {name} -> {a.shape[1]}x{a.shape[0]}")
+        data = _view_bytes(j, b, img["bufferView"])
+        w, h = Image.open(io.BytesIO(data)).size
+        if min(w, h) < 2048:
+            raise SystemExit(f"{path}: {name} is {w}x{h}, already half")
+        encoded[idx] = (half_picture(data, name), "image/jpeg")
+        print(f"[{os.path.basename(path)}] {name} -> {w // 2}x{h // 2}")
     print(f"[{os.path.basename(path)}] wrote {_write(path, j, b, encoded)} bytes")
 
 

@@ -15,6 +15,27 @@ export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_cleara
  *  by about 100 MiB a mission played in one tab, whichever it is, and the walk's ceilings were measured over three. */
 export const HEAVIEST_MISSION = 'beit_sahwan_3_clearance';
 
+/** GH-3179: the dearest vehicles a player can order on top of what a mission fields. The set is the most graphics memory
+ *  `mina_sahil_1`'s logistics pay for by its 14th minute (both income zones held), chosen with the full-size pictures; the
+ *  brigade account that reads it owns these nine. A page of its own loads the mission with that account, puts every loaded
+ *  type in view (`memory-late.ts`) and is judged on the card against the mission ceiling. With the pictures at full size it
+ *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry (about 65 MiB more, which would
+ *  still take this mission about 11 MiB over). */
+export const ORDERS_READING = {
+  mission: 'mina_sahil_1_buildup',
+  vehicles: [
+    'aa_remetz',
+    'air_medevac_heli',
+    'apc_kipod',
+    'heli_yanshuf',
+    'recon_drone',
+    'scout_shachaf',
+    'spg_cluster',
+    'spg_long_range',
+    'veh_ambulance',
+  ],
+} as const;
+
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}
 
