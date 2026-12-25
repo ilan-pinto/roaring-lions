@@ -242,6 +242,7 @@ export default defineConfig(
       'packages/sim/src/splash-wounded-world.test-helper.ts',
       'packages/sim/src/repair-world.test-helper.ts',
       'packages/sim/src/breach-world.test-helper.ts',
+      'packages/sim/src/runtime-surrender-world.test-helper.ts',
     ],
     rules: {
       'no-restricted-globals': 'off',

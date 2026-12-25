@@ -503,6 +503,11 @@ describe('snapshot format pin', () => {
     // from snapshot-schema.ts the same run reads 3495666988 again (watched), so the move is exactly the new rows. 3427402208 is
     // read off a fresh run. No golden hash moved: this world is built without the option, so it takes no breach order and nothing
     // folds the column.
+    // Was 2028762725. GH-18 B1 (surrender and prisoners, GH-2813) added seven `state` rows after `routed` (prisoner, rearSent,
+    // prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt and the `surrenderLive` scalar), encoded even when surrender
+    // is off. With those seven rows cut from snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is
+    // exactly the new rows. 4122758642 is read off a fresh run. The golden hash did not move: nothing folds the block until
+    // `enableSurrender()`, and nothing calls it yet.
     expect(h >>> 0).toBe(1082374578);
   });
 });

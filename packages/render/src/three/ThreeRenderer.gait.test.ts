@@ -340,7 +340,7 @@ describe('gait rate-matching, driven through updateMeshUnits', () => {
     // needs the fire latch; drive the decision directly rather than staging
     // a firefight, which would make this a test of combat tuning.
     const moving: UnitAnimInput = {
-      alive: 1, routed: 0, pinned: 0,
+      alive: 1, routed: 0, pinned: 0, prisoner: 0,
       speed: priv.entitySpeed[fastId], firing: true, working: false,
     };
     entity.currentClip = 'moveFire';
@@ -434,7 +434,7 @@ describe('rout cadence finally reaches the mesh path', () => {
    * screen -- see this task's report.
    */
   const routed: UnitAnimInput = {
-    alive: 1, routed: 1, pinned: 0, speed: 0.5, firing: false, working: false,
+    alive: 1, routed: 1, pinned: 0, prisoner: 0, speed: 0.5, firing: false, working: false,
   };
   const calm: UnitAnimInput = { ...routed, routed: 0 };
 

@@ -25,7 +25,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "civ.hostages_recovered"
+      "civ.hostages_recovered",
+      "prisoners.taken"
     ]
   },
   "briefing": "The terms take effect in five and a half minutes, and from then nothing of ours stands west of the Line. They name eight of the people taken at First Light, who walk to the north crossing, four now and four at three minutes. Bring the squads in the square, the tank at the ring junction and the carrier on the south quay back over the Line, losing none. The eight come in once one of ours is within four tiles, so someone stands over the north crossing, twice. West of the Line a heavy round is three Conduct, and the two smoke screens for the crossings cost none. The square you took is on the far side now: bring everyone across, and answer nothing into the houses.",

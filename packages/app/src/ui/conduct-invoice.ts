@@ -20,7 +20,7 @@ import { t } from '../i18n/t';
 
 /** What `stepRoe` charged for. The three danger-close templates share one cause:
  *  to a player they are the same mistake. */
-export type ConductCause = 'destroyed' | 'civilians' | 'struck' | 'strike' | 'danger_close' | 'wounded_enemy' | 'other';
+export type ConductCause = 'destroyed' | 'civilians' | 'struck' | 'strike' | 'danger_close' | 'wounded_enemy' | 'prisoner_killed' | 'other';
 
 export interface ConductReason {
   cause: ConductCause;
@@ -55,6 +55,8 @@ export function classifyReason(reason: string): ConductReason {
   if (reason === 'civilian casualties') return { cause: 'civilians' };
   // GH-707: player fire killing an enemy who was already down.
   if (reason === 'wounded enemy killed') return { cause: 'wounded_enemy' };
+  // GH-18: aimed player fire killing an enemy who had given up.
+  if (reason === 'prisoner killed') return { cause: 'prisoner_killed' };
   if (
     reason === 'strike called danger-close to civilians' ||
     reason === 'heavy ordnance danger-close to civilians' ||
@@ -131,6 +133,8 @@ export function reasonLabel(reason: string, names: PlaceNames): string {
       return t('conduct.cause.dangerClose');
     case 'wounded_enemy':
       return t('conduct.cause.woundedEnemy');
+    case 'prisoner_killed':
+      return t('conduct.cause.prisonerKilled');
     case 'struck':
       return t('conduct.cause.struck', { place: names.zone(r.place ?? '') ?? r.place ?? '' });
     case 'strike':
