@@ -64,6 +64,9 @@ function makeOpts(): RendererOptions {
 }
 
 interface Privates {
+  meshUnitLoads: Map<string, unknown>;
+  loadMeshUnit(id: string): Promise<void>;
+  reloadHeldMeshUnits(): void;
   meshUnitTemplates: Map<string, readonly MeshUnitTemplate[]>;
   meshUnitEntities: Map<number, MeshUnitEntity>;
   takeHolds: Map<number, TakeHold>;
@@ -103,6 +106,16 @@ const MEDIC: UnitTypeJson = {
   hull: { hp: 2000, armor: { front: 10, side: 10, rear: 10 }, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
   mobility: { speed_tiles_s: 0.95 },
   rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 },
+};
+/** As shipped, they are armed: a team that sees an enemy turns to him, whatever its hands are doing. */
+const ARMED: UnitTypeJson = {
+  ...MEDIC, sensors: { optics: 1, sight_tiles: 8, signature: 0.6 },
+  weapons: [{ id: 'c', type: 'small_arms', range_tiles: 6, effective_range_tiles: 5, accuracy: 0.01, penetration: 0, damage: 0, suppression: 0, rof_per_min: 60 }],
+};
+/** Goes down where he stands, on his own entity, for a 400-hp hit. */
+const CIVILIAN: UnitTypeJson = {
+  ...QUIET, id: 'civilians', role: 'support',
+  hull: { hp: 400, armor: { front: 0, side: 0, rear: 0 }, figures: 1, wounds: { wound_chance: 1, bleed_s: 60, type: 'civilians', in_place: true } },
 };
 /** Reaches 8 tiles and does nothing when it hits, so the nearest safe tile is just past 8 tiles from him. */
 const GUNNER: UnitTypeJson = {
@@ -198,11 +211,15 @@ interface Scene {
   readonly wall?: boolean;
   /** The player sends the medics to him. */
   readonly ordered?: boolean;
+  /** The medics carry their carbines, and know of the enemy from this tick of the scene on. */
+  readonly armedFrom?: number;
+  /** He is a civilian. No model of him is loaded, so the scene has no frames: read it through `seen`. */
+  readonly civilian?: boolean;
 }
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
  *  3 frames a tick, and keeps the last second before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, armedFrom, civilian = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
   const fallsLate = late || settled > 0;
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
   if (wall) for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true);
@@ -214,14 +231,14 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
   put(WOUNDED, 0, 0.5, 0.5);
   sim.debugKill(0);
   const enemy = put(quiet ? QUIET : GUNNER, 1, 16.5, 5.5);
-  const squad = put(BLEEDER, 0, lies[0], lies[1]);
-  const man = fallsLate ? sim.entityCount + 1 : sim.entityCount;
+  const squad = put(civilian ? CIVILIAN : BLEEDER, civilian ? 2 : 0, lies[0], lies[1]);
+  const man = civilian ? squad : fallsLate ? sim.entityCount + 1 : sim.entityCount;
   const fall = (): void => {
-    (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), enemy);
+    (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(civilian ? 400 : 100), enemy);
     sim.state.facing[man] = facing;
   };
   if (!fallsLate) fall();
-  const medic = put(MEDIC, 0, medicAt[0], medicAt[1]);
+  const medic = put(armedFrom === undefined ? MEDIC : ARMED, 0, medicAt[0], medicAt[1]);
   const contact = (sim as unknown as { contact: Int32Array }).contact;
   const renderer = new ThreeRenderer(sim, makeOpts());
   const priv = renderer as unknown as Privates;
@@ -237,6 +254,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
   if (ordered) sim.queueCommand({ kind: 'rescue', ids: [medic], target: man });
   const out: Frame[] = [];
   let n = 0;
+  let started = -1;
   const frame = (alpha: number): void => {
     priv.updateMeshUnits(alpha, 50 / FRAMES);
     ringed.length = 0;
@@ -306,7 +324,8 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
     });
   };
   const tick = (): void => {
-    contact[enemy] = 65536; // side 0 knows him
+    contact[enemy] = armedFrom === undefined || (started >= 0 && n - started >= armedFrom) ? 65536 : 0; // side 0 knows him
+    if (civilian) contact[man] = 65536;
     sim.tick();
     if (settled > 0) sim.state.brace[medic] = BRACE_KNEELING;
     renderer.snapshot();
@@ -325,6 +344,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
   }
   const before = out.splice(0, out.length).slice(-20 * FRAMES);
   const t0 = n;
+  started = n;
   for (let j = 0; j < ticks; j++) {
     if (j > 0) { during(j, sim, medic, man, priv); tick(); }
     for (let k = j === 0 ? 0 : 1; k <= FRAMES; k++) frame(k / FRAMES);
@@ -640,7 +660,8 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
   });
 
   it('treated from further off, with no hands on him, he stays on his front and they stay on one knee, carbines ready', () => {
-    const f = play({ medic: [9.9, 5.5], ticks: 100, quiet: true, tweak: (p) => { p.tendedMan = () => null; } });
+    const f = play({ medic: [11.3, 5.5], ticks: 100, quiet: true });
+    expect(treated(f)[0].at.x - 9.5).toBeGreaterThan(1.5); // the sim has them stop there
     for (const x of treated(f)) expect(x.by).toEqual(['full']);
     const clips = treated(f).filter((x) => x.t > 1).flatMap((x) => x.medics.map((m) => m.clip));
     expect(clips.length).toBeGreaterThan(100);
@@ -662,6 +683,53 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
       });
     } });
     expect([...seenOn].sort()).toEqual(['ground', 'hands']);
+  });
+
+  it('a pull the player breaks off leaves nothing behind: put down later, he lies where he is put', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 130, during: (k, sim, medic) => {
+      if (k === 25) sim.queueCommand({ kind: 'move', ids: [medic], x: fx.from(5.5), y: fx.from(9.5) });
+      if (k === 100) sim.queueCommand({ kind: 'unload', ids: [medic] });
+    } });
+    const down = f.filter((x) => x.t > 4.9 && x.by[0] === 'light');
+    expect(down.length).toBeGreaterThan(20);
+    expect(gap(f.find((x) => x.phase === 'pull')!.hips, { x: down[0].man.x * 3, z: down[0].man.y * 3 })).toBeGreaterThan(6); // it was somewhere else
+    for (const x of down) expect(Math.hypot(x.hips.x - x.man.x * 3, x.hips.z - x.man.y * 3)).toBeLessThan(1);
+  });
+
+  it('they turn to no enemy while they treat him: both stay on their knees, where they knelt', () => {
+    const f = play({ man: [11.5, 5.5], medic: [11.9, 5.5], ticks: 115, quiet: true, armedFrom: 65,
+      during: (k, sim, medic) => { if (k < 3) sim.state.facing[medic] = 0x8000; } });
+    const t = treated(f).filter((x) => x.t > 3);
+    const aim = treated(f).map((x) => x.medic.yaw);
+    expect(Math.max(...aim.map((y) => angle(y, aim[60])))).toBeGreaterThan(1.5); // the team did turn
+    for (const x of t) for (const m of x.medics) {
+      expect(offPlace(m)).toBeLessThan(0.1);
+      expect(m.clip).toBe('treat');
+    }
+  });
+
+  it('a wounded civilian at their feet is treated by hand too', () => {
+    const clips = new Set<string | null>();
+    play({ medic: [9.8, 5.5], ticks: 100, quiet: true, civilian: true, seen: (p, _man, tick) => {
+      const team = [...p.meshUnitEntities.values()].find((e) => e.typeId === 'inf_medic_squad');
+      if (tick > 60) for (const f of team!.squad!.figures) clips.add(f.player!.currentClip);
+    } });
+    expect([...clips]).toContain('treat');
+  });
+
+  it('the picture is lost with him on his back: until the medics are read in again he is his full figure', () => {
+    const by: string[] = [];
+    play({ medic: [9.9, 5.5], ticks: 100, quiet: true, during: (k, _sim, _medic, _man, p) => {
+      if (k !== 60) return;
+      p.meshUnitLoads.set('inf_medic_squad', { glbUrl: 'x', faction: 'kdf', opts: {} });
+      p.meshUnitLoads.set('wounded_kdf', { glbUrl: 'x', faction: 'kdf', opts: {} });
+      p.loadMeshUnit = async () => {};
+      p.meshUnitTemplates.clear();
+      p.reloadHeldMeshUnits();
+      p.meshUnitTemplates.set('wounded_kdf', templates.get('wounded_kdf')!); // the smaller file, so the first
+      p.dressCasualties('wounded_kdf');
+    }, seen: (p, man, tick) => { by.push(`${tick} ${drawnBy(p, man)}`); } });
+    expect(by.at(-1)).toMatch(/full$/);
   });
 
   it('the medics fall while they treat him: he lies on as he was', () => {

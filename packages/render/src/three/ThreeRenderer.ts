@@ -164,7 +164,7 @@ import { concealFigures, easeFrom, keepClean, keepOffGround, putBackClean, revea
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { ROUND_STEP_M_S, sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, type TendMan } from './units/tend';
+import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -9357,6 +9357,8 @@ export class ThreeRenderer implements Renderer {
       if (!this.onBack.has(man) && hold.t >= ROLL_TO_PULL.from) this.layDown(man, ROLL_TO_PULL.to - ROLL_TO_PULL.from);
     } else if (carrier >= 0 || hold !== undefined) {
       if (carrier >= 0 && this.sim.unitTypes[st.typeIdx[carrier]].rescue !== null) this.onBack.add(man);
+      // Out of the pull and still aboard: when he is laid down it is not from there.
+      if (hold === undefined && this.meshUnitEntities.get(carrier)?.currentClip !== RESCUE_CLIPS.medicDrag) this.inHands.delete(man);
       return; // not drawn here
     }
     if (!this.onBack.has(man)) return;
@@ -9384,8 +9386,7 @@ export class ThreeRenderer implements Renderer {
     const man = hold?.phase === 'reach' ? hold.man : hold === undefined && st.medState[medic] === MED_TREATING ? st.medTarget[medic] : -1;
     if (man < 0 || !entity.actions.has(RESCUE_CLIPS.medicRoll) || !this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[man]].id)) return null;
     if (!this.onBack.has(man)) {
-      if (hold === undefined && there) this.layDown(man, ROLL_S);
-      return 0;
+      return hold === undefined && there && !this.layDown(man, ROLL_S) ? null : 0;
     }
     const light = this.lightBodies.get(man);
     if (!light) return null;
@@ -9407,6 +9408,7 @@ export class ThreeRenderer implements Renderer {
   private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
     if (this.disposed) return;
     this.clearLightBodies();
+    this.lightCasualties.clear(); // their arrays went with the medics' own; `dressCasualties` puts them back
     this.restoreBuildingGeometry(dropped);
     for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
       const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
@@ -11271,17 +11273,18 @@ export class ThreeRenderer implements Renderer {
       if (f.index === 0 && c.tend !== null) tendSide = c.side ?? sideOf(c.tend, tx, tz);
       const own = f.index % 2 === 0 ? tendSide : tendSide === 1 ? -1 : 1;
       const place = c.tend === null ? null : tendPlace(c.tend, own);
-      if (c.take && place !== null) {
-        // On ground that does not move with the team: from where he was bound a frame ago, not from his marching place.
-        if (!f.taking) [f.goX, f.goZ] = [tx + f.tendX, tz + f.tendZ];
+      if (place !== null) {
+        // On ground that does not turn with the team, which may aim at someone: from where he was bound a frame ago, not from his
+        // marching place.
+        if (!f.onGround || !f.started) [f.goX, f.goZ] = [tx + f.tendX, tz + f.tendZ];
         f.tendX = f.goX - tx;
         f.tendZ = f.goZ - tz;
       }
-      f.taking = c.take && place !== null;
+      f.onGround = place !== null;
       // GH-3152: round the man they treat, never over him. (Before a pull there is only the time the sim gives.)
       const mate = squad.figures[f.index ^ 1]?.follower;
       const way =
-        c.tend === null || place === null ? [{ x: tx, z: tz }]
+        c.tend === null || place === null ? (f.tendX === 0 && f.tendZ === 0 ? NO_WAY : [{ x: tx, z: tz }])
         : c.take ? [place]
         : tendWay(c.tend, own, tx + f.tendX, tz + f.tendZ, mate !== undefined && sideOf(c.tend, mate.x, mate.z) === own ? mate : null);
       let toGo = 0;
@@ -11319,9 +11322,9 @@ export class ThreeRenderer implements Renderer {
         f.follower.vz = start === null ? vz : 0;
         f.yaw = start === null ? travelYaw : start.yaw;
       } else {
-        // The ground he makes for is his own when he takes hold of a man, and moves at his own pace, not the team's.
-        const paced = f.taking && c.dt > 0;
-        stepFollower(f.follower, tx, tz, paced ? (tx - goX) / c.dt : f.taking ? 0 : vx, paced ? (tz - goZ) / c.dt : f.taking ? 0 : vz, c.dt);
+        // The ground he makes for is his own when he goes to a man, and moves at his own pace, not the team's.
+        const paced = f.onGround && c.dt > 0;
+        stepFollower(f.follower, tx, tz, paced ? (tx - goX) / c.dt : f.onGround ? 0 : vx, paced ? (tz - goZ) / c.dt : f.onGround ? 0 : vz, c.dt);
       }
       const fs = Math.hypot(f.follower.vx, f.follower.vz);
       const wantYaw = f.tendYaw ?? (fs > 0.4 ? -Math.atan2(f.follower.vz, f.follower.vx) : c.aimYaw);
@@ -11360,7 +11363,7 @@ export class ThreeRenderer implements Renderer {
       let base: ClipName = c.desiredClip;
       if (base === 'idle' || base === 'fire') base = stepping ? 'move' : base;
       else if (base === 'move' || base === 'moveFire') base = stepping ? base : c.anim.firing ? 'fire' : 'idle';
-      else if (afoot && (stepping || !f.taking)) base = stepping ? 'move' : 'idle'; // from his very first step, and through a halt on the way
+      else if (afoot && (stepping || !c.take)) base = stepping ? 'move' : 'idle'; // from his very first step, and through a halt on the way
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
       const rolls = c.roll !== null && k.clip === RESCUE_CLIPS.medicRoll;
@@ -11388,7 +11391,7 @@ export class ThreeRenderer implements Renderer {
     entity.mixer.update(c.dt);
     for (const f of squad.figures) {
       stepEase(f, c.dt);
-      const between = f.player !== null && f.player.fades.size > 0 && (f.taking || f.tendYaw !== null || f.player.fades.has(RESCUE_CLIPS.medicTreat));
+      const between = f.player !== null && f.player.fades.size > 0 && (f.onGround || f.tendYaw !== null || f.player.fades.has(RESCUE_CLIPS.medicTreat));
       if (f.ease || between) keepOffGround(entity.root, f);
     }
     this.applyFigureAdditives(entity, squad, c.aimYaw, c.nowS, true, i, c.dt);
@@ -11448,7 +11451,7 @@ export class ThreeRenderer implements Renderer {
       f.kicks = f.kicks.filter((k) => nowS - k.at < recoilSeconds(k.kind, k.rounds));
       const figYaw = twist && f.group ? f.yaw : entity.root.rotation.y;
       // A man who goes to a casualty turns to him with his whole body: his chest ahead of his legs was a snap of 60 degrees.
-      const turn = twist && f.ease === null && f.tendYaw === null && !f.taking ? Math.max(-TWIST_MAX_RAD, Math.min(TWIST_MAX_RAD, wrapAngle(aimYaw - figYaw))) : 0;
+      const turn = twist && f.ease === null && f.tendYaw === null && !f.onGround ? Math.max(-TWIST_MAX_RAD, Math.min(TWIST_MAX_RAD, wrapAngle(aimYaw - figYaw))) : 0;
       let pitch = 0;
       let yaw = 0;
       for (const k of f.kicks) {
@@ -11762,7 +11765,7 @@ export class ThreeRenderer implements Renderer {
             )
           : null;
       // GH-3152: a man treated from further off has nobody's hands on him, and theirs do not work the air: on one knee, carbines ready.
-      const afar = type.rescue !== null && hold === undefined && st.medState[i] === MED_TREATING && entity.squad?.squad === true && this.tendedMan(st.medTarget[i], simX, simY, alpha, TEND_NEAR_TILES) === null;
+      const afar = type.rescue !== null && hold === undefined && st.medState[i] === MED_TREATING && entity.squad?.squad === true && this.tilesTo(st.medTarget[i], simX, simY, alpha) > TEND_NEAR_TILES;
       const desiredClip = afar ? motionClip : rescueClip ?? motionClip;
       const squad = entity.squad ?? null;
       if (template.casualty !== undefined && st.medState[i] !== MED_IDLE && this.coldUnitTypes.has(template.casualty.wears)) this.warmUnitMesh(template.casualty.wears);
@@ -11948,6 +11951,12 @@ export class ThreeRenderer implements Renderer {
     this.followFarShadowDead();
   }
 
+  /** From (x, y) to unit `w`, as drawn. */
+  private tilesTo(w: number, x: number, y: number, alpha: number): number {
+    if (w < 0 || w >= this.snapshottedCount) return Infinity;
+    return Math.hypot(this.prevX[w] + (this.curX[w] - this.prevX[w]) * alpha - x, this.prevY[w] + (this.curY[w] - this.prevY[w]) * alpha - y);
+  }
+
   /** GH-3158: the wounded man `w` as he lies at the feet of the team at (x, y), or null: no body on the ground there. */
   private tendedMan(w: number, x: number, y: number, alpha: number, within: number): TendMan | null {
     const st = this.sim.state;
@@ -11955,7 +11964,7 @@ export class ThreeRenderer implements Renderer {
     if (!this.sim.unitTypes[st.typeIdx[w]].isWounded) return null;
     const mx = this.prevX[w] + (this.curX[w] - this.prevX[w]) * alpha;
     const my = this.prevY[w] + (this.curY[w] - this.prevY[w]) * alpha;
-    if (Math.hypot(mx - x, my - y) > within) return null;
+    if (this.tilesTo(w, x, y, alpha) > within) return null;
     const yaw =
       this.meshBodyYawSet[w] === 1
         ? this.meshBodyYaw[w]

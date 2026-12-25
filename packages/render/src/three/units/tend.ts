@@ -15,6 +15,8 @@ export const TEND_PLACES: { readonly [side in 1 | -1]: { readonly along: number;
   1: { along: 0.3, out: 0.82 },
   [-1]: { along: 0.64, out: 0.76 },
 };
+/** The way of a man who is where he belongs: every other infantryman, every frame. */
+export const NO_WAY: readonly { readonly x: number; readonly z: number }[] = [];
 /** He lies at their feet. */
 export const TEND_NEAR_TILES = 0.5;
 /** A team walking up to a man this near means to take hold of him, and each goes to his own shoulder on the way. */
@@ -82,7 +84,7 @@ function clear(a0: number, o0: number, a1: number, o1: number): boolean {
 
 /** The way from (x, z) to the place on `side` of him, metres in the world: straight there, or round him by an end. One who changes
  *  sides alone goes the shorter way; with `mate`, who has to change sides too, the one nearer his head goes by the head and the other
- *  by the feet, so they never meet. */
+ *  by the feet, so from their marching places they do not meet. */
 export function tendWay(man: TendMan, side: 1 | -1, x: number, z: number, mate: { readonly x: number; readonly z: number } | null): { readonly x: number; readonly z: number }[] {
   const cos = Math.cos(man.yaw);
   const sin = Math.sin(man.yaw);

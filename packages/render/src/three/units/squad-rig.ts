@@ -118,8 +118,8 @@ export interface FigureRig {
   tendX: number;
   tendZ: number;
   tendYaw: number | null;
-  /** ... and, for one he takes hold of, the point on the ground he is bound for, metres in the world. */
-  taking: boolean;
+  /** ... and the point on the ground he is bound for, metres in the world, while there is a man he goes to. */
+  onGround: boolean;
   goX: number;
   goZ: number;
   /** GH-3158: from where he knelt to his place in the pull (`take-hold.ts`), while he rises. */
@@ -252,7 +252,7 @@ export function buildSquadRig(
       tendX: 0,
       tendZ: 0,
       tendYaw: null,
-      taking: false,
+      onGround: false,
       goX: 0,
       goZ: 0,
       rise: null,
