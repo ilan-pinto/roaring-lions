@@ -346,6 +346,13 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // sepWait/sepLast carry a hull's blocked count across ticks and are hashed: state.
   { name: 'sepWait', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'sepLast', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // GH-2990: what a hull owes before it may stop (a refused stop's count, or an accepted one). Hashed: state.
+  { name: 'sepThru', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // Its hash latch (a scalar, state): set by the first refused stop, so an untouched world hashes as before.
+  { name: 'sepThruLive', cls: 'state', kind: SCALAR },
+  // Where the stop now refused was first refused: the origin of the rule's distance limit.
+  { name: 'sepThruX', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepThruY', cls: 'state', kind: typed('Int32Array', 'capacity') },
   // The bucket grid is rebuilt at the top of every stepMovement before any read.
   { name: 'sepHead', cls: 'scratch', kind: typed('Int32Array', 'any') },
   { name: 'sepNext', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
@@ -353,6 +360,7 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'sepCols', cls: 'config', kind: SCALAR },
   // Capsule scratch and the overlap out-buffer, written before every read.
   { name: 'sepCap', cls: 'scratch', kind: typed('Int32Array', { fixed: 15 }) },
+  { name: 'sepGoalCap', cls: 'scratch', kind: typed('Int32Array', { fixed: 10 }) },
   { name: 'sepOut', cls: 'scratch', kind: typed('Int32Array', { fixed: 4 }) },
   // True once a registered type declares a footprint. addUnitType sets it, which a match boot
   // repeats, but the rule for a doubtful property is state, and a scalar costs nothing.

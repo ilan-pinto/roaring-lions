@@ -517,6 +517,13 @@ describe('snapshot format pin', () => {
     // `footCostLive` scalar), encoded even when no costed barrier stands. With those two rows cut from snapshot-schema.ts the
     // same run reads 840261824 again (watched), so the move is exactly the new rows. 3098971302 is read off a fresh run. The
     // golden hash did not move: nothing folds the column until a costed barrier is raised.
+    // Was 3495666988. GH-2962 appended one `scratch` row (sepGoalCap, in the schema digest only). With that row cut from
+    // snapshot-schema.ts the same run reads 3495666988 again (watched), so the move is exactly the row. 1301171655 is read off a
+    // fresh run. No golden hash moved.
+    // Was 1301171655. GH-2990 (the pass-through rule) appended four `state` rows: sepThru (capacity long), its hash latch
+    // sepThruLive, and sepThruX and sepThruY (where a stop was last refused), encoded on every world. With those four rows cut
+    // from snapshot-schema.ts the same run reads 1301171655 again (watched), so the move is exactly the rows. 3533060981 is read
+    // off a fresh run. No golden hash moved: nothing folds the columns until the rule has refused a stop.
     expect(h >>> 0).toBe(1082374578);
   });
 });

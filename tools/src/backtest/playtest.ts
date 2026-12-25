@@ -4476,7 +4476,14 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // the compound wall now the yard's sandbags stop rifles, and is back at 230. Stars did not move. Was 11171. `CAMPAIGN_CREDITS` (packages/economy) moves with it.
 // Two `min_win_seconds` floors are lowered to a quarter of the fastest win, as the playtest prints them (bir_tarsha_3 31 -> 23, fastest 95 s; jurf_nadi_2 80 -> 77,
 // fastest 310 s); no floor was raised.
-const LADDER_CREDITS = 11247;
+// GH-2962 with GH-2990 (2026-12-23, a vehicle drives round a parked vehicle, drives through it if it must, and never stops inside one): +22, 11171 -> 11193, the printed
+// per-mission credits of a full playtest on the joint branch (7e3197fa1, seed 424242) against its dev parent (80d45b60f). Four missions move, and the pin is these four DIFFERENCES,
+// not the sum: beit_sahwan_breach +20 (180 -> 200), beit_sahwan_3_clearance -5 (285 -> 280), deir_amun_3_subterranean +5 (250 -> 255), qarn_hadid_3_clearance +2 (237 -> 239).
+// Every other mission's credits line is the parent's. No win count moved and stars (113) did not move. Was 11171. `CAMPAIGN_CREDITS` moves with it, 11171 -> 11193.
+// The branch's dev parent is older than GH-2829 (beit_sahwan_4 +56, 11227 on dev): on a refreshed branch the same four differences are expected on top of dev's sum (11249), and
+// that is read from a full playtest of the refreshed head, not added up here.
+// epoch-close (epoch 11): +22, 11247 -> 11269 (rehearsal-c: the extended sum (the fallback plus gh2962-gh2990-one at fdd6b2e19)). Moved: beit_sahwan_3_clearance: 285 -> 280; beit_sahwan_breach: 180 -> 200; deir_amun_3_subterranean: 250 -> 255; qarn_hadid_3_clearance: 237 -> 239. Was 11247. `CAMPAIGN_CREDITS` moves with it.
+const LADDER_CREDITS = 11269;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

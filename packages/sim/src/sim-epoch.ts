@@ -242,6 +242,14 @@
 // `concertina_wire` the presentation key `wall_tone` (`gunmetal.0`); the fingerprint folds the whole file, so it moves. No snapshot row,
 // `tuning.ts` export or golden pin moved and the sim reads nothing new, so the epoch stays 10 and the fingerprint follows
 // (2581363831 -> 725966775).
+// Epoch 11, fingerprint 1507442234: a vehicle drives round a parked hull that covers its goal and never ghosts into it (GH-2962).
+// `tuning.ts` gains `SEP_PASS_TICKS` and the snapshot schema one scratch row (`sepGoalCap`); no golden pin moved, but a recorded move order near a parked hull now plays
+// differently, so an epoch-10 save is refused (as for GH-1360 S5b).
+// Epoch 11, fingerprint 255267487: a vehicle inside a standing hull may not begin a stop of the sim's own making until it is clear (GH-2990,
+// the pass-through rule), merged onto GH-2962's drive-round. `tuning.ts` gains `SEP_INSIDE_MIN` and the five `SEP_THRU_*` values, and four
+// snapshot `state` rows are appended (`sepThru`, `sepThruLive`, `sepThruX`, `sepThruY`): the snapshot witness's tick-500 read moved and the two
+// old-mission saves were re-made. No golden pin moved (the columns join the hash only once a stop has been refused, which no pinned world
+// does), but a recorded order that ends or halts inside a standing hull now plays differently. Same promotion as GH-2962, so the epoch stays 11.
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3708371372 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
