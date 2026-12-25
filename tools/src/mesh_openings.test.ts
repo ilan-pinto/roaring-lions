@@ -51,7 +51,6 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   rpg_team: [298, 166],
   sarim_rifles: [125, 104],
   sniper_team: [106, 19],
-  wounded_kdf: [0, 142],
   wounded_sarim: [0, 70],
 };
 
