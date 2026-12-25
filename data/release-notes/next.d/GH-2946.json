@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A blast no longer kills the people it has just wounded: they stay down, and you can still reach them."
+  ]
+}
