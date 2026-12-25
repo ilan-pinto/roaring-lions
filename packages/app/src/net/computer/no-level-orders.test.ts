@@ -6,7 +6,10 @@
  * tree BEFORE the memory existed (epoch-11/fog 4683f3782), eight seeds each, and every command the seat released was folded into the
  * numbers below, in order, with its tick (per seed: how many commands, and their hash). The human marches on the middle of the map at tick 100, so contacts come into sight and leave it again.
  *
- * Falsified in the commit that added the memory: with it turned on for a commander that names none, lines of both rooms move.
+ * Falsified in the commit that added the memory: with it turned on for a commander that names none, the camp room's lines move. The
+ * mirror room's do not, and cannot: a seat with no level sends no scout, so the tile it last saw a contact on is still in its own sight
+ * at the next decision and the entry is dropped there (the same held with the human walking home again at tick 500). That room pins the
+ * orders against any other change; the camp room is the one that sees a memory switched on by mistake.
  */
 import { describe, expect, it } from 'vitest';
 import { fx, type Command } from '@lions/sim';
@@ -37,10 +40,10 @@ function ordersOf(req: OfflineRequest, ticks: number): { hash: number; count: nu
   const humanSide = config.seats[HUMAN_SEAT].side;
   const step = { transport, sim: w.sim, seatWorld: seatWorldFor(config, w.sim), config, runTick: () => { matchTick(w); }, runtimeDigest: () => w.runtime?.digest() ?? 0 };
   let sent = false;
+  const ids = w.bySide[humanSide].slice(0, 256);
   while (w.sim.tickCount < ticks) {
     if (!sent && w.sim.tickCount >= 100) {
       sent = true;
-      const ids = w.bySide[humanSide].slice(0, 256);
       const cmd: Command = { kind: 'attackMove', ids, x: fx.from(w.sim.width / 2), y: fx.from(w.sim.height / 2) };
       transport.queueCommand(cmd);
     }

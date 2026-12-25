@@ -13,6 +13,10 @@
  * a Sarim gun truck (2.0 tiles/s against the Kornet team's 0.7) razed a camp alone, 35 s into a Wadi Tarfan Large camp room, at every level. The looser the
  * level, the further its fast units may lead (`groupSlack`), and Hard walks home only from a foe worth `retreatRatio` times it.
  *
+ * The fog PR: Medium and Hard also REMEMBER where they last saw a contact, for `rememberSeconds` (`contact-memory.ts`). With nobody in sight they aim by what they
+ * remember, each under its own rule, before they fall back to the enemy camp; without it the hill-following fog left Medium marching at the camp like Easy (Tel Marum,
+ * 36 seeds: at the camp on 49% of its marches, was 14 to 17%). Easy remembers nothing, and Medium never knows more than Hard.
+ *
  * Every one of them reads the same fog-honest `SideView` the commander always read: a level never sees more, it only decides differently. Absent a
  * level (the arena, the probes) the options are `{}`: today's commander, byte for byte. The sim never learns a level exists.
  */
@@ -29,17 +33,19 @@ export interface LevelBehaviour {
   groupSlack: number;
   /** `CommanderOptions.retreatRatio`. */
   retreatRatio: number;
+  /** `CommanderOptions.rememberSeconds`: how long the level remembers where it last saw a contact; 0 is no memory. */
+  rememberSeconds: number;
 }
 
 export const LEVEL_BEHAVIOUR: Readonly<Record<ComputerLevelId, LevelBehaviour>> = {
-  easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1 },
-  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.3, retreatRatio: 1 },
-  hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3 },
+  easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1, rememberSeconds: 0 },
+  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.3, retreatRatio: 1, rememberSeconds: 60 },
+  hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3, rememberSeconds: 60 },
 };
 
 /** The commander's options for a level; `{}` (today's) for none. */
 export function commanderOptionsOf(level: ComputerLevelId | undefined): CommanderOptions {
   if (level === undefined) return {};
   const b = LEVEL_BEHAVIOUR[level];
-  return { scout: b.scout, retreat: b.retreat, target: b.target, group: b.group, groupSlack: b.groupSlack, retreatRatio: b.retreatRatio };
+  return { scout: b.scout, retreat: b.retreat, target: b.target, group: b.group, groupSlack: b.groupSlack, retreatRatio: b.retreatRatio, rememberSeconds: b.rememberSeconds };
 }
