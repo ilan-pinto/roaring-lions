@@ -58,6 +58,7 @@ import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
 import { MAGAZINE_WORLD_TICKS, magazineWorld, runMagazineWorld } from './magazine-world.test-helper';
+import { BREACH_WORLD_TICKS, breachWorld } from './breach-world.test-helper';
 import { officerWorldRun } from './officer-world.test-helper';
 import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
 import { SPLASH_WOUNDED_SEED, splashWoundedWorld } from './splash-wounded-world.test-helper';
@@ -2324,5 +2325,50 @@ describe('determinism of a magazine world (500-tick replay, GH-3016)', () => {
 
   it('the pinned hash', () => {
     expect(replay().hash).toBe(MAGAZINE_WORLD_PIN);
+  });
+});
+
+// BREACH_WORLD_PIN (GH-3031 S1, the player's breach): a NEW pin, not a moved one. No other replay in this file is built with the `breach`
+// option, so none takes a breach order: `breachLive` never latches in them and `demoMode` stays outside every other hash. This is the replay
+// that sees the fold. The world is `breach-world.test-helper.ts`'s, 400 ticks: side 0's breach team is ordered onto the house at tick 20, is
+// stopped inside the reach at 85 and fires its 2 s charge at 125 (the cell inside is put out and routed; the team walks in at 137), and its
+// sappers bring the wall's tile down at 153 and are then held off automatic demolition. The test asserts WHO and WHEN from the events, so a
+// change that quietly moves the breach fails here and not only on the number.
+
+function breachWorldRun(): { hash: number; seen: [number, string, number, number][] } {
+  const w = breachWorld();
+  const seen: [number, string, number, number][] = [];
+  for (let t = 0; t < BREACH_WORLD_TICKS; t++) {
+    w.drive(t);
+    for (const e of w.sim.tick()) {
+      if (e.kind === 'structureBreached' || e.kind === 'structureDestroyed') seen.push([e.tick, e.kind, e.structure, e.by]);
+      if (e.kind === 'garrison' && e.entity === w.team) seen.push([e.tick, e.entered ? 'in' : 'out', e.structure, e.entity]);
+      if (e.kind === 'routed') seen.push([e.tick, e.kind, -1, e.entity]);
+    }
+  }
+  return { hash: w.sim.hash(), seen };
+}
+
+// BREACH_WORLD_PIN: born 2026-12-22 (GH-3031 S1), read from the first run. It moves when the breach order, its clock, the dead ground, the
+// men put out, the walk-in or the fold changes; say why in the commit that moves it. With `demoMode` left out of the fold (the
+// falsification) it reads otherwise.
+const BREACH_WORLD_PIN = 1433655469;
+
+describe('determinism of a breach world (400-tick replay, GH-3031 S1)', () => {
+  it('two runs agree, and the breach goes as the world says: the charge at 125, the team inside at 137, the wall down at 153', () => {
+    const a = breachWorldRun();
+    const b = breachWorldRun();
+    expect(b.hash).toBe(a.hash);
+    // Structure 0 is the house and 1 the wall; unit 0 is the cell, 1 the breach team, 2 the sappers.
+    expect(a.seen).toEqual([
+      [125, 'routed', -1, 0],
+      [125, 'structureBreached', 0, 1],
+      [137, 'in', 0, 1],
+      [153, 'structureDestroyed', 1, 2],
+    ]);
+  });
+
+  it('the pinned hash', () => {
+    expect(breachWorldRun().hash).toBe(BREACH_WORLD_PIN);
   });
 });

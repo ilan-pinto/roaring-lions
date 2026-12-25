@@ -189,6 +189,11 @@
 // walking to an enemy-held house would resume into different play, so the epoch moves, as at epoch 7. THE EPOCH 11 CHANGE IS ONE (one bump per
 // promotion): where this merges with PR 3042, PR 3030, GH-2978 or GH-2990, keep a single `epoch: 11`, keep the fingerprint of whichever merged tree this lands on,
 // and keep every history line above this one (epochs 1 to 10).
+// Epoch 11, fingerprint 3177059086: the player's breach (GH-3031 S1) ADDED `BREACH_WORLD_PIN` and one `tuning.ts` export (`BREACH_SECONDS`), and appended three
+// sim snapshot rows (`demoMode` and `breachLive`, state; `breachOpen`, config). The state rows are encoded on every world, so the snapshot schema digest moves and
+// refuses every epoch-10 save as `older_version`, and epoch 10 ships with the promotion before this lands: the epoch moves to 11. No existing pin moved: a world
+// takes the order only when built with the `breach` option, which no shipped world, room or other golden world sets, and every new read is behind `breachLive`.
+// The two old mission saves were re-made and read the epoch-10 pair's hashes.
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3708371372 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
