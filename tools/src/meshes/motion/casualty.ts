@@ -92,15 +92,26 @@ const smooth = (u: number): number => {
 };
 
 /** His arms once he is on his back, in his trunk's own frame as he lies (x toward his head, y up, z out to that arm's side):
- *  folded over his belly, one forearm above the other, clear of the men who kneel and walk beside him. */
-const FOLDED: { readonly [part: string]: V3 } = { arm: [-0.8, 0.5, -0.15], fore_L: [-0.3, 0.35, -0.95], fore_R: [-0.75, 0.14, -0.85] };
+ *  laid on his belly, slantwise because a forearm and hand are longer than he is wide, the `_L` one over the other, clear of
+ *  the men who kneel and walk beside him. One pose for the whole rescue, found by search over his own shape: his hands rest
+ *  on him both when he lies flat and when the drag holds his back up. */
+const FOLDED: { readonly [part: string]: V3 } = {
+  arm_L: [-0.76, 0.62, 0.18],
+  fore_L: [-0.41, 0.01, -0.91],
+  arm_R: [-0.82, 0.56, 0.14],
+  fore_R: [0.4, -0.17, -0.9],
+};
+/** ... and each forearm turned about its own length, degrees, so that the palm is down. */
+const PALM_DOWN: { readonly [side in Side]: number } = { L: -41, R: 51 };
 
 /** His arms folded over his belly (share `w` of the way from his sides), his trunk turned by `trunk`. */
 export function foldArms(rig: Rig, p: Pose, c: CasualtyRig, trunk: Q, w = 1): void {
   for (const s of SIDES) {
     for (const part of ['arm', 'fore'] as const) {
-      const to = part === 'arm' ? FOLDED.arm : FOLDED[`fore_${s}`];
-      const q = qfromTo(restDir(rig, c, part, s), [to[0], to[1], (s === 'L' ? -1 : 1) * to[2]]);
+      const own = FOLDED[`${part}_${s}`];
+      const to: V3 = [own[0], own[1], (s === 'L' ? -1 : 1) * own[2]];
+      const lay = qfromTo(restDir(rig, c, part, s), to);
+      const q = part === 'arm' ? lay : qmul(qaxis(to, deg(PALM_DOWN[s])), lay);
       setTurn(rig, p, c.limb(part, s), qmul(trunk, qslerp([0, 0, 0, 1], q, w)));
     }
   }

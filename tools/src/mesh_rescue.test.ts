@@ -919,3 +919,103 @@ describe('he is turned onto his back (GH-3152, `roll`)', () => {
     expect(breaks(move('med_a_root', [0.1, 0, 0.34]))).toContain('heads touch');
   });
 });
+
+describe('he lies whole and at rest (GH-3152)', () => {
+  type P3 = readonly number[];
+  interface Tri { readonly joint: string; readonly role: string; readonly p: readonly [P3, P3, P3] }
+  /** His triangles `t` seconds into a clip, as drawn. */
+  function him(d: Document, clip: string, t = 0): Tri[] {
+    const rig = new Rig(d);
+    const verts = restVertices(rig);
+    const w = rig.worlds(rig.sample(tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === clip)!), t));
+    const out: Tri[] = [];
+    let base = 0;
+    for (const node of rig.skinNode) {
+      for (const prim of node.getMesh()!.listPrimitives()) {
+        const ix = prim.getIndices()!.getArray()!;
+        for (let i = 0; i < ix.length; i += 3) {
+          const v = [0, 1, 2].map((c) => verts[base + ix[i + c]]);
+          if (v[0].joint.getName().startsWith(CASUALTY)) out.push({ joint: v[0].joint.getName(), role: v[0].role, p: v.map((x) => carryPoint(rig, w, x.joint, x.p)) as unknown as Tri['p'] });
+        }
+        base += prim.getAttribute('POSITION')!.getCount();
+      }
+    }
+    return out;
+  }
+  const isArm = (j: string) => /_(arm|fore)_[LR]$/.test(j);
+
+  /** For the line through (u, v) of a triangle seen flat: its depth there, or null where the line misses it. */
+  function depthAt(t: readonly (readonly [number, number, number])[], u: number, v: number): number | null {
+    const [a, b, c] = t;
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (Math.abs(area) < 1e-12) return null;
+    const p = ((b[0] - u) * (c[1] - v) - (c[0] - u) * (b[1] - v)) / area;
+    const q = ((c[0] - u) * (a[1] - v) - (a[0] - u) * (c[1] - v)) / area;
+    if (p < -1e-6 || q < -1e-6 || p + q > 1 + 1e-6) return null;
+    return p * a[2] + q * b[2] + (1 - p - q) * c[2];
+  }
+
+  /** The share of his front, belt to collar and arm to arm, where a line of sight meets the outside of no cloth: from above, and
+   *  50 degrees off it on either side. His arms are left out, so nothing they hide passes. */
+  function open(tris: readonly Tri[], leans = [0, 50, -50]): number {
+    const body = tris.filter((t) => !isArm(t.joint));
+    const trunk = body.filter((t) => t.joint === `${CASUALTY}_trunk`).flatMap((t) => t.p);
+    const [x1, y] = [Math.max(...trunk.map((p) => p[0])) - 0.12, (Math.min(...trunk.map((p) => p[1])) + Math.max(...trunk.map((p) => p[1]))) / 2];
+    const zs = trunk.map((p) => p[2]);
+    const mid = (Math.min(...zs) + Math.max(...zs)) / 2;
+    let seen = 0;
+    let missed = 0;
+    for (const lean of leans) {
+      const [s, c] = [Math.sin((lean * Math.PI) / 180), Math.cos((lean * Math.PI) / 180)];
+      const flat = body.map((t) => t.p.map(([px, py, pz]) => [px, (pz - mid) * c + (py - y) * s, (py - y) * c - (pz - mid) * s] as const));
+      // the outside of a triangle seen from above goes round clockwise in (x toward his head, z to his right)
+      const facing = flat.filter(([a, b, d]) => (b[0] - a[0]) * (d[1] - a[1]) - (d[0] - a[0]) * (b[1] - a[1]) < 0);
+      for (let x = x1 - 0.42; x <= x1; x += 0.015) {
+        for (let z = -0.13; z <= 0.13; z += 0.015) {
+          seen++;
+          if (!facing.some((t) => depthAt(t, x, z * c) !== null)) missed++;
+        }
+      }
+    }
+    return missed / seen;
+  }
+
+  /** How far each corner of a hand is over what lies under it, metres: him, and for the `_L` hand, which is on top, his other arm. */
+  function hover(tris: readonly Tri[], side: 'L' | 'R'): number[] {
+    const own = (t: Tri) => t.joint === `${CASUALTY}_arm_${side}` || t.joint === `${CASUALTY}_fore_${side}`;
+    const under = tris.filter((t) => !own(t) && (side === 'L' || !isArm(t.joint))).map((t) => t.p.map(([x, y, z]) => [x, z, y] as const));
+    const ground = Math.min(...tris.flatMap((t) => t.p.map((p) => p[1])));
+    const hand = tris.filter((t) => own(t) && t.role === 'skin_shadow').flatMap((t) => t.p);
+    return hand.map(([x, y, z]) => y - Math.max(ground, ...under.map((t) => depthAt(t, x, z)).filter((h): h is number => h !== null)));
+  }
+  const mean = (n: readonly number[]) => n.reduce((a, b) => a + b, 0) / n.length;
+  const ON_BACK = [RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry, DRAG] as const;
+
+  it.each([RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry])('%s: there is no hole in his front', (clip) => {
+    const share = open(him(doc, clip));
+    console.log(`${clip}: ${(share * 100).toFixed(2)}% of his front is open`);
+    expect(share).toBeLessThan(0.01);
+  });
+
+  it('control: without the front of his vest he is open', () => {
+    expect(open(him(doc, RESCUE_CLIPS.medicTreat).filter((t) => t.joint !== `${CASUALTY}_rig`))).toBeGreaterThan(0.1);
+  });
+
+  it.each(ON_BACK)('%s: both hands rest on him', (clip) => {
+    const tris = him(doc, clip);
+    for (const side of ['L', 'R'] as const) {
+      const h = hover(tris, side);
+      console.log(`${clip}: hand ${side} ${(mean(h) * 100).toFixed(1)} cm over him, ${(Math.min(...h) * 100).toFixed(1)}..${(Math.max(...h) * 100).toFixed(1)}`);
+      expect(h.length, side).toBeGreaterThan(100);
+      expect(mean(h), side).toBeLessThan(0.03);
+      expect(Math.min(...h), side).toBeGreaterThan(-0.03);
+    }
+  });
+
+  it('control: a hand 6 cm up, and one 6 cm in, are read', () => {
+    const tris = him(doc, RESCUE_CLIPS.medicTreat);
+    const lift = (by: number) => tris.map((t) => (t.joint === `${CASUALTY}_fore_L` ? { ...t, p: t.p.map(([x, y, z]) => [x, y + by, z]) as unknown as Tri['p'] } : t));
+    expect(mean(hover(lift(0.06), 'L'))).toBeGreaterThan(0.05);
+    expect(Math.min(...hover(lift(-0.06), 'L'))).toBeLessThan(-0.05);
+  });
+});

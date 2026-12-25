@@ -34,8 +34,10 @@ import math
 import os
 import sys
 
+import bmesh
 import bpy
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,8 +56,8 @@ WEARS = "wounded_kdf"
 MATCH_M = 1e-4       # a litter vertex is the rebuilt one to within this
 
 #: Triangles: the whole man, then what is held back from the even thinning. The hands are 680 of the full man's
-#: 4,000 and the face 57; seen from the game's camera on his back, the face matters more.
-TRI_TOTAL, TRI_HANDS, TRI_SLEEVES, TRI_FACE = 2060, 200, 330, 130
+#: 4,000; his face keeps nearly every triangle (`_thin_whole`): on his back it is what the camera sees.
+TRI_TOTAL, TRI_HANDS, TRI_SLEEVES = 2060, 200, 330
 TRI_MAX = 2100
 #: Metres in front of his spine past which the chest rig is pressed in, and the share kept (his own man: 0.09, 0.2):
 #: enough that he does not lie on his front 14 cm higher than the man he takes over from.
@@ -64,6 +66,26 @@ FRONT_FROM, FRONT_KEEP = 0.12, 0.5
 LOW_FROM, LOW_KEEP = 0.095, 0.2
 #: What stands this far in front of his spine once he is made is his chest rig, on a bone of its own.
 RIG_FROM = 0.10
+#: The front of his vest. The Rifle Squad figure holds his rifle to his chest, so its bake has no surface there: his own man never
+#: shows it (he lies on it). The BACK of the same vest is whole, so a mirror image of it, this share as deep, is the front.
+#: Metres from the spine joint: where the vest starts and ends toward the head, how far out the torn front goes, and how
+#: far under the joint the back half ends and the front half starts.
+VEST_X, VEST_OUT, VEST_SEAM, VEST_DEEP = (-0.16, 0.50), 0.135, 0.0, 0.7
+#: Loose on his front: a scrap of skin smaller than this, square metres (the rifle's sling and grip left some behind) ...
+SCRAP_M2 = 0.006
+#: ... and what stands this far over the spine joint at his belt: the tangle of strap ends his rifle hung from.
+BELT_X, BELT_PROUD = (-0.16, 0.02), 0.13
+#: His shirt beside the vest bulges where a forearm lay on it: from this far toward the head and this far over the spine
+#: joint it is pressed down, this share kept.
+SHIRT_X, SHIRT_FROM, SHIRT_KEEP = 0.18, 0.06, 0.2
+#: The mirrored back is the vest out to here; past it, it is the shirt under his arms, and is pressed the same.
+VEST_WIDE = 0.18
+#: The torn front is taken out up to here, metres toward the head; the cloth at his collar stays.
+TORN_X = 0.40
+#: `open_front`: where it looks, metres from the spine joint, how finely, and from which leans off the vertical ...
+OPEN_X, OPEN_OUT, OPEN_STEP, OPEN_LEANS = (-0.10, 0.44), 0.14, 0.01, (0.0, math.radians(50.0), math.radians(-50.0))
+#: ... and the most of it that may be open.
+OPEN_MAX = 0.005
 #: The same behind it: his weight on the pouch on his back.
 BACK_FROM, BACK_KEEP = 0.16, 0.4
 SPINE_X = 0.13                       # where along the stretcher the spine joint lies
@@ -167,6 +189,124 @@ BONE = {"pelvis": "", "spine": "_trunk", "rig": "_rig", "neck": "_nape", "head":
            (("upperarm", "arm"), ("forearm", "fore"), ("thigh", "leg"), ("shin", "calf"), ("foot", "boot"))}}
 
 
+def _press_shirt(ob, spine, past=VEST_OUT):
+    """Press down his shirt beside the vest (`SHIRT_X`), from `past` outward."""
+    trunk = {g.index for g in ob.vertex_groups if g.name in (CASUALTY + BONE["spine"], CASUALTY + BONE["rig"])}
+    for v in ob.data.vertices:
+        up = v.co.z - spine.z - SHIRT_FROM
+        if up > 0.0 and v.co.x - spine.x > SHIRT_X and abs(v.co.y - spine.y) > past and any(g.group in trunk for g in v.groups):
+            v.co.z -= up * (1.0 - SHIRT_KEEP)
+
+
+def _vest_front(ob, spine):
+    """Give him his front from belt to collar: the torn one goes, and the whole back comes round, mirrored through the seam."""
+    trunk = ob.vertex_groups[CASUALTY + BONE["spine"]].index
+    hips = ob.vertex_groups[CASUALTY + BONE["pelvis"]].index
+    rig_group = ob.vertex_groups.get(CASUALTY + BONE["rig"]) or ob.vertex_groups.new(name=CASUALTY + BONE["rig"])
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    deform = bm.verts.layers.deform.verify()
+    seam = spine.z + VEST_SEAM
+    on_trunk = lambda f: all({trunk, rig_group.index, hips} & set(v[deform].keys()) for v in f.verts)
+    along = lambda f: all(VEST_X[0] <= v.co.x - spine.x <= VEST_X[1] for v in f.verts)
+    torn = [f for f in bm.faces if on_trunk(f) and all(0.0 < v.co.x - spine.x < TORN_X and hips not in v[deform] and v.co.z > seam and abs(v.co.y - spine.y) < VEST_OUT for v in f.verts)]
+    torn += [f for f in bm.faces if all(BELT_X[0] <= v.co.x - spine.x <= BELT_X[1] and v.co.z - spine.z > BELT_PROUD for v in f.verts)]
+    back = [f for f in bm.faces if on_trunk(f) and along(f) and all(v.co.z <= seam for v in f.verts)]
+    new = bmesh.ops.duplicate(bm, geom=back)["geom"]
+    faces = [g for g in new if isinstance(g, bmesh.types.BMFace)]
+    for v in (g for g in new if isinstance(g, bmesh.types.BMVert)):
+        v.co.z = seam + (seam - v.co.z) * VEST_DEEP
+        if hips in v[deform]:
+            continue
+        v[deform].clear()
+        v[deform][rig_group.index if v.co.z - spine.z > RIG_FROM else trunk] = 1.0
+    bmesh.ops.reverse_faces(bm, faces=faces)
+    bmesh.ops.delete(bm, geom=list(set(torn)), context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    print(f"[casualty] vest: {len(set(torn))} torn faces out, {len(faces)} faces of its back mirrored to its front")
+
+
+def _drop_scraps(ob, spine):
+    """Weld the skin, and take away what hangs on nothing on his front."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+    todo, gone = set(bm.faces), []
+    while todo:
+        piece, edge = [], [todo.pop()]
+        while edge:
+            f = edge.pop()
+            piece.append(f)
+            for g in {g for v in f.verts for g in v.link_faces} & todo:
+                todo.discard(g)
+                edge.append(g)
+        if sum(f.calc_area() for f in piece) < SCRAP_M2 and min(v.co.z for f in piece for v in f.verts) > spine.z:
+            gone += piece
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bm.to_mesh(ob.data)
+    bm.free()
+    print(f"[casualty] {len(gone)} loose faces off his front")
+
+
+def _thin_whole(body, target):
+    """Thin his roles as ONE skin and part them again, so that no crack opens where two of them meet. His face is kept."""
+    slots = {}
+    for role, ob in body.items():
+        ob.data.materials.clear()
+        slots[role] = bpy.data.materials.new(f"part_{role}")
+        ob.data.materials.append(slots[role])
+        for poly in ob.data.polygons:
+            poly.material_index = 0
+        ob.vertex_groups.new(name="THIN").add(range(len(ob.data.vertices)), 0.02 if role == "face" else 1.0, "REPLACE")
+    one = man._join(list(body.values()))
+    bm = bmesh.new()
+    bm.from_mesh(one.data)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+    bm.to_mesh(one.data)
+    bm.free()
+    mod = one.modifiers.new("thin", "DECIMATE")
+    mod.ratio = target / _tris(one)
+    mod.use_collapse_triangulate = True
+    mod.vertex_group = "THIN"
+    bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    one.vertex_groups.remove(one.vertex_groups["THIN"])
+    man._flat(one)
+    before = set(bpy.data.objects)
+    bpy.ops.mesh.separate(type="MATERIAL")
+    parts = [one] + [o for o in bpy.data.objects if o not in before]
+    named = {m.name: role for role, m in slots.items()}
+    out = {named[o.data.materials[o.data.polygons[0].material_index].name]: o for o in parts}
+    if set(out) != set(body):
+        raise SystemExit(f"thinned as one, {set(body) - set(out)} went missing")
+    return out
+
+
+def open_front(obs, spine):
+    """How much of his front is open, belt to collar: of the lines of sight that meet him there from above and from
+    each side, the share that finds the outer face of no cloth: he is seen through, or into. (share, the open spots from the spine joint)."""
+    verts, faces = [], []
+    for ob in obs:
+        base = len(verts)
+        verts += [v.co.copy() for v in ob.data.vertices]
+        faces += [[base + i for i in p.vertices] for p in ob.data.polygons]
+    tree = BVHTree.FromPolygons(verts, faces)
+    seen, spots = 0, []
+    for lean in OPEN_LEANS:
+        ray = Vector((0.0, math.sin(lean), -math.cos(lean)))
+        for i in range(int((OPEN_X[1] - OPEN_X[0]) / OPEN_STEP) + 1):
+            for j in range(-int(OPEN_OUT / OPEN_STEP), int(OPEN_OUT / OPEN_STEP) + 1):
+                at = spine + Vector((OPEN_X[0] + i * OPEN_STEP, j * OPEN_STEP, 0.0))
+                seen += 1
+                hit = tree.ray_cast(at - ray, ray)
+                while hit[0] is not None and hit[1].dot(ray) > 0.0:       # a loose flap's underside
+                    hit = tree.ray_cast(hit[0] + ray * 1e-4, ray)
+                if hit[0] is None:
+                    spots.append((round(math.degrees(lean)), *(round(c, 2) for c in (at - spine)[:2])))
+    return len(spots) / seen, spots
+
+
 def build_man(at):
     """The man, in the scene: ([mesh, one a role], {bone suffix: joint}), lying with his lowest point at `at`'s height."""
     spec = man.SOURCES[WEARS]
@@ -202,8 +342,12 @@ def build_man(at):
         man._cut(ob, mask)
         bind(ob, [{b: s for b, s in w.items() if not man._arm_bone(b)} for w, m in zip(weights, mask) if m])
         body[role] = ob
+    _press_shirt(body["uniform"], posed["spine"])
+    _vest_front(body["uniform"], posed["spine"])
+    _press_shirt(body["uniform"], posed["spine"], VEST_WIDE)      # the shirt under his arms came round with the vest
     if patch:
         bind(patch[0], patch[1])
+        _press_shirt(patch[0], posed["spine"])
         man._join([body["uniform"], patch[0]])           # before thinning, so the two collapse as one skin
     sleeves, hands = [], []
     for bone, lib in (("L", "R"), ("R", "L")):
@@ -220,12 +364,14 @@ def build_man(at):
             bind(ob, [{on: 1.0}] * len(ob.data.vertices))
             to.append(ob)
 
-    rest = [ob for role, ob in body.items() if role != "face"]
-    for obs, target in ((hands, TRI_HANDS), (sleeves, TRI_SLEEVES), ([body["face"]], TRI_FACE)):
+    for obs, target in ((hands, TRI_HANDS), (sleeves, TRI_SLEEVES)):
         man._thin([(None, ob, None) for ob in obs], target)
     for ob in hands:
         ob.data.shade_smooth()
-    man._thin([(None, ob, None) for ob in rest], TRI_TOTAL - sum(_tris(o) for o in hands + sleeves + [body["face"]]))
+    for ob in [o for o in came if o not in list(body.values())]:
+        bpy.data.objects.remove(ob, do_unlink=True)      # his armature, his gear and his team mates
+    _drop_scraps(body["uniform"], posed["spine"])
+    body = _thin_whole(body, TRI_TOTAL - sum(_tris(o) for o in hands + sleeves))
     man._join([body["uniform"]] + sleeves)
     body["skin_shadow"] = man._join(([body["skin_shadow"]] if "skin_shadow" in body else []) + hands)
 
@@ -240,11 +386,13 @@ def build_man(at):
         ob["rl_role"], ob["rl_wears"] = role, WEARS
         ob.data.materials.clear()
         ob.data.validate(clean_customdata=False)         # the thinning can leave a face on two corners
-    for ob in [o for o in came if o.name in bpy.data.objects and o not in body.values()]:
-        bpy.data.objects.remove(ob, do_unlink=True)
     counts = {role: _tris(ob) for role, ob in body.items()}
     total = sum(counts.values())
     print(f"[casualty] {total} triangles {counts}")
+    share, spots = open_front(body.values(), posed["spine"] + drop)
+    print(f"[casualty] {share:.1%} of his front is open {spots[:40]}")
+    if share > OPEN_MAX:
+        raise SystemExit(f"{share:.1%} of his front is open, over {OPEN_MAX:.0%}")
     if total > TRI_MAX:
         raise SystemExit(f"the casualty has {total} triangles, over {TRI_MAX}")
     bpy.data.orphans_purge(do_recursive=True)

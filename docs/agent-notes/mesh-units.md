@@ -1402,7 +1402,7 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 
 ## One wounded man for the whole rescue (GH-3152, 25 Dec 2026)
 
-- **The man the medics handle is the wounded Rifle Squad man, 2,055 triangles and 15 bones, in the medics' file.** He has no picture:
+- **The man the medics handle is the wounded Rifle Squad man, 2,056 triangles and 15 bones, in the medics' file.** He has no picture:
   each of his meshes says whose uniform it wears (`rl_wears: wounded_kdf`), and `units/light-casualty.ts` gives him that unit's own
   material once both files are in, in either order. The picture is on the card once. Only `wounded_kdf` is drawn this way; a civilian
   or a Sarim man is his own full figure on the ground and this man in the medics' hands.
@@ -1411,6 +1411,12 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   `ThreeRenderer.take-hold.test.ts` follows his hips and neck through every change, within 5 cm.
 - **His chest rig has a bone of its own.** He keeps his full front on his back; on his front that lifted him 8 cm above the full man,
   whose rig is pressed flat for good. The rig goes 8 cm into his chest at the start of `roll` and is out at 0.4 of it.
+- **The Rifle Squad figure has no chest.** He holds his rifle to it, so its bake has no surface there: 29% of the front was open once
+  he lay on his back. `_vest_front` mirrors the vest's own back to the front (same picture, no new triangles after thinning); the
+  build refuses a man over 0.5% open and `mesh_rescue.test.ts` measures the shipped file. His roles are thinned as ONE skin
+  (`_thin_whole`): thinned apart, cracks opened round his face. `wounded_kdf` has the same hole and lies on it.
+- **One pose for his arms** (`FOLDED`), found by search over his own shape: both hands rest on him flat and in the drag, where his
+  back is 50 degrees up and hands laid toward the belt sank into his hips.
 - **`roll` is 0.9 s where he is treated without a pull, and 0.28 s in the 0.4 s the sim stands before one.** Both men hold his far
   side; `rescue.ts` refuses a hand more than 6 cm off its hold while it holds. The medics scrub it by how far HE is, so they cannot part.
   Treated from further than half a tile he stays on his front: nobody has a hand on him.
