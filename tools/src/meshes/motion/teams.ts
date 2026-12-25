@@ -210,7 +210,14 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
           { prefix: 'med_b', x: 0.48, z: -0.48, hand: 'L', look: -5, drop: 0.08 },
         ],
         bob: 0.35, lean: 44, turn: 18, tip: 16,
-        hipX: -0.1, trunk: 50, grip: [0.61, 1.09, 0.12],
+        hipX: -0.1, trunk: 50, grip: [0.66, 1.25, 0.14],
+      },
+      roll: {
+        seconds: 0.9, place: { along: 0.5, side: 0.75 },
+        men: [
+          { prefix: 'med_a', side: 1, shoulder: [0.55, 1.03, 0.08], waist: [0.2, 1.0, 0.08], free: 0.5, lean: 44, rock: 0.14 },
+          { prefix: 'med_b', side: -1, shoulder: [0.55, 1.1, 0.25], waist: [0.2, 1.08, 0.22], free: 0.45, lean: 22, rock: 0 },
+        ],
       },
     },
   },

@@ -53,8 +53,8 @@ export type ClipName = 'idle' | 'move' | 'fire' | 'down' | 'wreck' | 'work' | 'm
   | 'surrenderIn' | 'surrender'
   // Wounded and rescue (GH-707 P2): mesh-only, feature-detected by presence
   // (`three/units/rescue-pose.ts`). A wounded man crawls or lies; a medic
-  // treats, carries a casualty on its own stretcher, or drags him to cover (GH-3158).
-  | 'crawl' | 'idleWounded' | 'treat' | 'carry' | 'drag';
+  // treats, carries a casualty on its own stretcher, drags him to cover (GH-3158) or turns him onto his back (GH-3152).
+  | 'crawl' | 'idleWounded' | 'treat' | 'carry' | 'drag' | 'roll';
 
 export interface ClipSpec {
   /** Number of frames in this clip. */

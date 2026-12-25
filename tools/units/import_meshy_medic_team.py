@@ -53,12 +53,11 @@ imports):
     shorter, `girth` wider and deeper through trunk and limbs. The variation is
     a non-uniform scale of the source (`_variant`) before the cut, with the
     boots and the head held at their own width, so the bake is untouched;
-  * the litter (poles with grips, canvas bed, two spreaders, four stirrups) and
-    the casualty on it (`kit.casualty`, scaled to the litter) are rigid parts of
-    a parentless bone `med_a_litter` at scale 0 in every clip but `carry`, owned
+  * the litter (poles with grips, canvas bed, two spreaders, four stirrups) is
+    rigid parts of a parentless bone `med_a_litter` at scale 0 in every clip but `carry`, owned
     by the first man so a per-figure split of the clips leaves no track unowned
-    (`units/squad-rig.ts`). `medic_casualty.py` then moves the casualty onto
-    bones of his own (GH-3158), so `drag` can show him without the litter.
+    (`units/squad-rig.ts`). `medic_casualty.py` then lays the casualty on it: a
+    light copy of the wounded man, on bones of his own (GH-3152).
 
 Every figure carries a prone corpse for `down`/`wreck`, decimated, on
 `{prefix}_death_root` (the sibling importers' convention).
@@ -124,10 +123,8 @@ PACK_SIZE = (0.20, 0.34, 0.27)
 LITTER_Z = 0.98
 LITTER_LEN = 2.20
 LITTER_W = 0.55
-CASUALTY_FIT = 0.90          # the casualty is scaled to the litter bed, about his own `at`
-CASUALTY_AT = (0.06, 0.0, LITTER_Z - 0.003)
+CASUALTY_AT = (0.06, 0.0, LITTER_Z - 0.003)   # where the casualty lies on its bed (`medic_casualty.py`)
 DEATH_DECIMATE = 0.25
-CASUALTY_RATIO = 0.60        # the casualty's collapse ratio, per role; kit.casualty is 1,646 tris
 
 # LOG ---------------------------------------------------------------------
 
@@ -435,25 +432,8 @@ def build_debug(path):
 
 
 # ---------------------------------------------------------------------------
-# kit parts: pack, bundle, helmet band, litter, casualty
+# kit parts: pack, bundle, helmet band, litter
 # ---------------------------------------------------------------------------
-
-def _pin_texel(ob, ref, mat):
-    """Give a bare kit part one texel of the bake: the UV centroid of the face
-    of `ref` nearest `ref`'s own centre. A casualty's uniform, boots and face
-    must join the textured roles (one primitive, one material per role), and
-    this is what lets them; they read as the cloth they are made of."""
-    cents, uvs = base._face_uv_table(ref)
-    # the face whose bake colour is the part's own MEAN colour: a plate or a seam in
-    # the middle of the torso reads near black, and a casualty in black reads as a hole
-    cols = _face_colours(ref, mat)
-    i = int(np.argmin(((cols - cols.mean(axis=0)) ** 2).sum(axis=1)))
-    me = ob.data
-    layer = me.uv_layers.new(name=ref.data.uv_layers.active.name)
-    for loop in layer.data:
-        loop.uv = (float(uvs[i][0]), float(uvs[i][1]))
-    me.materials.append(mat)
-
 
 def ring_band(name, centre, rx, ry, z0, z1, role, thick=0.005, sides=10):
     """A thin open band round an ellipse (a helmet band): an outer and an inner
@@ -547,44 +527,6 @@ def litter_parts(prefix):
         for j, sy in enumerate((-hw, hw)):
             out.append(kit.tube(f"{prefix}_litter_leg{i}{j}", 0.17, 0.012, (sx, sy, z - 0.105), pitch=math.pi / 2.0, sides=6, role="metal"))
             out.append(kit.box(f"{prefix}_litter_foot{i}{j}", (0.13, 0.04, 0.02), (sx, sy, z - 0.200), role="metal"))
-    return out
-
-
-def casualty_on_litter(prefix, mat, refs):
-    """A KDF-kit casualty (`kit.casualty`: prone, head to +x, no weapon) on the
-    bed, scaled to the litter; uniform, face and boot parts take a texel of the
-    bake so they join the textured roles."""
-    cx, _, zb = CASUALTY_AT
-    parts = kit.casualty(f"{prefix}_cas", at=(cx, 0.0, zb), headgear="helmet", loadout="regular")
-    s = CASUALTY_FIT
-    m = Matrix.Translation((cx, 0.0, zb)) @ Matrix.Scale(s, 4) @ Matrix.Translation((-cx, 0.0, -zb))
-    for ob in parts:
-        base._transform(ob, m)
-        role = ob["rl_role"]
-        if role in refs:
-            _pin_texel(ob, refs[role], mat)
-    # One object per role, collapsed: every part rides the same bone, and at the
-    # size a stretcher case is drawn kit.casualty's 1,646 triangles are not seen.
-    out = []
-    by_role = {}
-    for ob in parts:
-        by_role.setdefault(ob["rl_role"], []).append(ob)
-    for role in sorted(by_role):
-        group = by_role[role]
-        bpy.ops.object.select_all(action="DESELECT")
-        for ob in group:
-            ob.select_set(True)
-        bpy.context.view_layer.objects.active = group[0]
-        if len(group) > 1:
-            bpy.ops.object.join()
-        one = bpy.context.view_layer.objects.active
-        one.name = one.data.name = f"{prefix}_cas_{role}"
-        one["rl_role"] = role
-        mod = one.modifiers.new("dec", type="DECIMATE")
-        mod.decimate_type = "COLLAPSE"
-        mod.ratio = CASUALTY_RATIO
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-        out.append(one)
     return out
 
 
@@ -687,21 +629,17 @@ def main():
     base.DEATH_DECIMATE = DEATH_DECIMATE
 
     parts, bones, forced = [], [], {}
-    infos = {}
     for prefix, spec in FIGURES.items():
-        p, b, f, info = build_figure(src, mat, xc, arms0, prefix, spec)
+        p, b, f, _ = build_figure(src, mat, xc, arms0, prefix, spec)
         parts += p
         bones += b
         forced.update(f)
-        infos[prefix] = info
     bpy.data.objects.remove(src, do_unlink=True)
 
-    # the litter and the casualty on it: one parentless bone, owned by the first man
+    # the litter: one parentless bone, owned by the first man
     lit = f"med_a_litter"
     bones.append((lit, None, (0.0, 0.0, LITTER_Z), (0.0, 0.0, LITTER_Z + 0.30)))
-    first = infos["med_a"]["parts"]
-    refs = {"uniform": first["thigh0"], "face": first["face"], "boot": first["boot0"]}
-    carried = litter_parts("med_a") + casualty_on_litter("med_a", mat, refs)
+    carried = litter_parts("med_a")
     for ob in carried:
         forced[ob] = lit
     parts += carried
@@ -709,8 +647,7 @@ def main():
         "living bodies": [o for o in parts if o not in forced and o not in carried and not o.name.endswith(("pack", "packflap", "bundle", "helmband"))],
         "corpses": [o for o, b in forced.items() if b.endswith("death_root")],
         "carbines": [o for o, b in forced.items() if b.endswith("forearm_R")],
-        "litter": [o for o in carried if "_litter_" in o.name],
-        "casualty": [o for o in carried if "_cas_" in o.name],
+        "litter": carried,
     }
     log("tris by group: " + ", ".join(f"{k} {sum(tri_count(o) for o in v)}" for k, v in groups.items()))
 
@@ -728,14 +665,14 @@ def main():
             raise SystemExit(f"{TEAM_ID}: role {role} joined with {len(mats)} materials -- a part missed its texel")
     rig.build_clips(arm_obj, TEAM_ID)
     # The litter is scale 0 in every clip this file authors; `motion/rescue.ts`
-    # keys it 1 in `carry` (and the casualty, on his own bones, in `drag` too). (rig.py's own visibility keys know no such bone.)
+    # keys it 1 in `carry` (and the casualty, on his own bones, in the other rescue clips too). (rig.py's own visibility keys know no such bone.)
     pb = arm_obj.pose.bones[lit]
     arm_obj.animation_data_create()
     for action in bpy.data.actions:
         arm_obj.animation_data.action = action
         rig._key_scale(pb, 0.0, rig._VIS_FRAMES)
-    medic_casualty.split_casualty(arm_obj, list(merged.values()), CASUALTY_AT, CASUALTY_FIT)
-    stray = [o.name for o in bpy.data.objects if o is not arm_obj and o not in merged.values()]
+    ours = [*merged.values(), *medic_casualty.put_in_casualty(arm_obj, CASUALTY_AT)]
+    stray = [o.name for o in bpy.data.objects if o is not arm_obj and o not in ours]
     if stray:
         raise SystemExit(f"{TEAM_ID}: objects in the scene that are neither the rig nor a role mesh: {stray}")
     base._prepare_texture(mat)
