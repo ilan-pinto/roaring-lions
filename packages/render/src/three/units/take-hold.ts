@@ -31,7 +31,7 @@ const PIVOT_ARM_M = 0.65;
 const DRAG_M_S = DRAG_TILES_S * 3;
 
 /** Each medic's place in the `drag` clip, metres in the team's frame (x forward, z right): `teams.ts`, pinned by test. */
-export const DRAG_PLACES = [{ x: 0.44, z: 0.48 }, { x: 0.48, z: -0.48 }] as const;
+export const DRAG_PLACES = [{ x: 0.44, z: 0.57 }, { x: 0.48, z: -0.57 }] as const;
 
 export interface TakeHold {
   readonly medic: number;

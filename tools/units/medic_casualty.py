@@ -9,6 +9,7 @@ rest pose is the one he has on the stretcher; every other pose is a clip's
 
     med_a_casualty             hips (parentless; scale 0 hides or shows him whole)
       _trunk                   trunk, carrier
+        _rig                   what the carrier has on its front: it goes in when he lies on it
         _nape  _skull          neck, head and helmet
         _arm_L/_R  _fore_L/_R  (the hand is part of the forearm)
       _leg_L/_R  _calf_L/_R  _boot_L/_R   (on his front his toes point back)
@@ -59,6 +60,10 @@ TRI_MAX = 2100
 #: Metres in front of his spine past which the chest rig is pressed in, and the share kept (his own man: 0.09, 0.2):
 #: enough that he does not lie on his front 14 cm higher than the man he takes over from.
 FRONT_FROM, FRONT_KEEP = 0.12, 0.5
+#: ... and his belt and thigh pouches, which have no bone to go in with: as flat as his own man's.
+LOW_FROM, LOW_KEEP = 0.095, 0.2
+#: What stands this far in front of his spine once he is made is his chest rig, on a bone of its own.
+RIG_FROM = 0.10
 #: The same behind it: his weight on the pouch on his back.
 BACK_FROM, BACK_KEEP = 0.16, 0.4
 SPINE_X = 0.13                       # where along the stretcher the spine joint lies
@@ -79,14 +84,17 @@ def _press(ob, prefix, spine_x):
     """Press in what stands proud of his chest and back, in the standing pose (x forward)."""
     names = [g.name for g in ob.vertex_groups]
     world, back = ob.matrix_world, ob.matrix_world.inverted()
-    torso = {f"{prefix}_{b}" for b in ("pelvis", "spine", "neck", "hip_L", "hip_R")}
+    low = {f"{prefix}_{b}" for b in ("pelvis", "hip_L", "hip_R", "thigh_L", "thigh_R")}
+    torso = {f"{prefix}_{b}" for b in ("pelvis", "spine", "neck", "hip_L", "hip_R", "thigh_L", "thigh_R")}
     for v in ob.data.vertices:
         if sum(g.weight for g in v.groups if names[g.group] in torso) < 0.5:
             continue
         p = world @ v.co
         d = p.x - spine_x
-        if d > FRONT_FROM:
-            p.x = spine_x + FRONT_FROM + (d - FRONT_FROM) * FRONT_KEEP
+        below = sum(g.weight for g in v.groups if names[g.group] in low) >= 0.5
+        start, keep = (LOW_FROM, LOW_KEEP) if below else (FRONT_FROM, FRONT_KEEP)
+        if d > start:
+            p.x = spine_x + start + (d - start) * keep
         elif d < -BACK_FROM:
             p.x = spine_x - BACK_FROM + (d + BACK_FROM) * BACK_KEEP
         else:
@@ -154,7 +162,7 @@ def _load(team, prefix):
 #: Source joint -> bone, as `wounded_textured.FOLD`, but his feet are his own: on his front his toes point back.
 FOLD = {**man.FOLD, "foot_L": "foot_L", "foot_R": "foot_R"}
 #: ... and what each is called here.
-BONE = {"pelvis": "", "spine": "_trunk", "neck": "_nape", "head": "_skull",
+BONE = {"pelvis": "", "spine": "_trunk", "rig": "_rig", "neck": "_nape", "head": "_skull",
         **{f"{was}_{s}": f"_{now}_{s}" for s in "LR" for was, now in
            (("upperarm", "arm"), ("forearm", "fore"), ("thigh", "leg"), ("shin", "calf"), ("foot", "boot"))}}
 
@@ -172,6 +180,7 @@ def build_man(at):
         keep, weights, _hand, rest = man._bake(ob, prefix, M)
         man._cut_torn(ob, keep, rest)
         baked.append((role, ob, keep, weights))
+    posed["rig"] = posed["spine"] + Vector((0.18, 0.0, RIG_FROM))
     pivots = [posed["upperarm_L"], posed["upperarm_R"]]
     cloth = next(ob for role, ob, _k, _w in baked if role == "uniform")
     mat, uv = cloth.data.materials[0], cloth.data.uv_layers.active.name
@@ -182,6 +191,8 @@ def build_man(at):
         """One bone a vertex: the heaviest."""
         for i, w in enumerate(weights):
             bone = max(w, key=w.get)
+            if bone == "spine" and ob.data.vertices[i].co.z - posed["spine"].z > RIG_FROM:
+                bone = "rig"
             name = CASUALTY + BONE[bone]
             (ob.vertex_groups.get(name) or ob.vertex_groups.new(name=name)).add([i], 1.0, "REPLACE")
 
@@ -295,7 +306,7 @@ def take_out_casualty(arm_obj, meshes):
 def put_in_casualty(arm_obj, at):
     """Build the man on the stretcher, give him his bones, and hide him (scale 0) in every clip. Returns his meshes."""
     meshes, J = build_man(at)
-    table = [("pelvis", None), ("spine", "pelvis"), ("neck", "spine"), ("head", "neck")]
+    table = [("pelvis", None), ("spine", "pelvis"), ("rig", "spine"), ("neck", "spine"), ("head", "neck")]
     for s in "LR":
         table += [(f"upperarm_{s}", "spine"), (f"forearm_{s}", f"upperarm_{s}"),
                   (f"thigh_{s}", "pelvis"), (f"shin_{s}", f"thigh_{s}"), (f"foot_{s}", f"shin_{s}")]

@@ -51,12 +51,15 @@ export class SurrenderArmsMesh extends THREE.SkinnedMesh {
  * Put a `SurrenderArmsMesh` in `mesh`'s place. `body` is the team's role meshes: the arms take their joint bounds, which
  * hold the raised hands (the men kneel to surrender, under the height they stand at), because bounds cut from arms that
  * rest at no size would be a point. Call it while the geometries still have their arrays.
+ *
+ * `gate`: the joints whose size decides, when they are not the ones its vertices ride (a medic team's casualty hangs from his
+ * hips alone, `light-casualty.ts`).
  */
-export function asSurrenderArms(mesh: THREE.SkinnedMesh, body: readonly THREE.SkinnedMesh[]): SurrenderArmsMesh {
+export function asSurrenderArms(mesh: THREE.SkinnedMesh, body: readonly THREE.SkinnedMesh[], gate?: readonly number[]): SurrenderArmsMesh {
   const index = mesh.geometry.getAttribute('skinIndex');
   const weight = mesh.geometry.getAttribute('skinWeight');
-  const joints = new Set<number>();
-  for (let v = 0; v < index.count; v++) for (let k = 0; k < 4; k++) if (weight.getComponent(v, k) > 0) joints.add(index.getComponent(v, k));
+  const joints = new Set<number>(gate);
+  if (!gate) for (let v = 0; v < index.count; v++) for (let k = 0; k < 4; k++) if (weight.getComponent(v, k) > 0) joints.add(index.getComponent(v, k));
   const arms = new SurrenderArmsMesh(mesh.geometry, mesh.material);
   arms.name = mesh.name;
   arms.userData = { ...mesh.userData, [JOINTS_KEY]: [...joints].sort((a, b) => a - b), [OWN_OUTLINE_KEY]: true };

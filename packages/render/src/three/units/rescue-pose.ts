@@ -31,6 +31,8 @@ export const RESCUE_CLIPS = {
   medicCarry: 'carry',
   /** GH-3158: a medic team pulling a fallen man to cover. Without the clip, `carry`, so the man aboard is never drawn nowhere. */
   medicDrag: 'drag',
+  /** GH-3152: two men turn him from his front onto his back, before they pull or treat him. */
+  medicRoll: 'roll',
 } as const satisfies Record<string, ClipName>;
 
 /** Every clip name the table can ask a GLB for (what a medic or wounded rig may author). */
@@ -42,6 +44,7 @@ export const RESCUE_CLIP_NAMES: readonly ClipName[] = [
   RESCUE_CLIPS.medicTreatFallback,
   RESCUE_CLIPS.medicCarry,
   RESCUE_CLIPS.medicDrag,
+  RESCUE_CLIPS.medicRoll,
 ];
 
 export interface RescuePoseInput {

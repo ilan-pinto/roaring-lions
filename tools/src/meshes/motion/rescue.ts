@@ -47,7 +47,7 @@
 import type { Document, Node } from '@gltf-transform/core';
 import { writeTrack } from './edit';
 import { handPoint, MAX_GRIP_GAP_M, rotateWorld, twoBoneIK, type HoldFigure } from './hold';
-import { CASUALTY_GROUND_CLEAR, CASUALTY_HIPS_X, casualtyRig, rollCasualty, seatCasualty, setTurn, showCasualty, type CasualtyRig } from './casualty';
+import { CASUALTY_GROUND_CLEAR, CASUALTY_HIPS_X, casualtyRig, foldArms, rollCasualty, seatCasualty, setTurn, showCasualty, type CasualtyRig } from './casualty';
 import { footWorld, KNEEL_FPS, KNEEL_UNARMED_LEAN, kneelBody, kneelerOf, KNEEL_GROUND_CLEAR, legIK, legOf, lowestY, PLANT_POLE_FORWARD, writeClip, type Kneeler } from './kneel';
 import { add, deg, lerp3, norm, qaxis, qbasis, qconj, qmul, sub, type Q, type V3 } from './math';
 import { carry, clipRange, denseTimes, restVertices, Rig, tracksOf, type Pose } from './rig';
@@ -68,7 +68,7 @@ export interface RescueSpec {
   /** `rescue.carry_speed_mult` of the unit JSON (pinned by test). */
   readonly carryMult: number;
   /** Where `treat` puts the hands, forward of the figure's own slot and above the ground. */
-  readonly treatHands: { readonly forward: number; readonly across: number; readonly y: number };
+  readonly treatHands: { readonly forward: number; readonly across: number; readonly y: number; readonly lean: number; readonly rock: number };
   readonly drag: DragSpec;
   readonly roll: RollSpec;
 }
@@ -77,12 +77,11 @@ export interface RescueSpec {
 export interface RollSpec {
   /** Seconds, at its own pace (treated where he lies). */
   readonly seconds: number;
-  /** Their places in his frame: toward his head, and out to each side (`tend.ts`; pinned by test). */
-  readonly place: { readonly along: number; readonly side: number };
-  /** Each man: `side` 1 is his right, the side he comes over to; what he holds (points of his trunk at rest, by the hand
+  /** Each man: `side` 1 is his right, the side he comes over to; his place in the casualty's frame, toward his head and out to that
+   *  side (`tend.ts`; pinned by test); what he holds (points of his trunk at rest, by the hand
    *  nearer the head and the other), when he lets go (share of the roll), and at the start how much further he leans (degrees) and how far he comes forward
    *  off his heels over his planted boots (metres). */
-  readonly men: readonly { readonly prefix: string; readonly side: 1 | -1; readonly shoulder: V3; readonly waist: V3; readonly free: number; readonly lean: number; readonly rock: number }[];
+  readonly men: readonly { readonly prefix: string; readonly side: 1 | -1; readonly along: number; readonly out: number; readonly shoulder: V3; readonly waist: V3; readonly free: number; readonly lean: number; readonly rock: number }[];
 }
 
 /** `drag`: two men pull the casualty on his back, head first, each with one hand on his shoulder strap. */
@@ -197,6 +196,7 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
         const at = rig.rest.get(n)!;
         p.set(n, { t: [at.t[0], at.t[1] + lift, at.t[2]], r: at.r, s: 1 });
       }
+      foldArms(rig, p, man, [0, 0, 0, 1]);
       for (const b of rescue.bearers) {
         const pre = b.prefix;
         for (const n of ['upperarm_L', 'forearm_L', 'upperarm_R', 'forearm_R', 'neck', 'head', 'spine']) reset(p, rig.node(`${pre}_${n}`));
@@ -254,7 +254,7 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
       setTurn(rig, p, man.trunk, qaxis([0, 0, 1], deg(BREATH_DEG * 0.5 * (1 - Math.cos(u)))));
       seatCasualty(rig, p, man, CASUALTY_HIPS_X, 0);
       for (const k of kneelers) {
-        kneelOver(p, k, 0);
+        kneelOver(p, k, rescue.treatHands.lean, rescue.treatHands.rock);
         const slot = rig.rest.get(rig.node(`${k.prefix}_root`))!.t;
         for (const [side, sgn] of [['L', 1], ['R', -1]] as const) {
           // hands alternate: one presses while the other eases off
@@ -296,12 +296,12 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
         const slot = rig.rest.get(rig.node(`${m.prefix}_root`))!.t;
         const go = Math.min(1, Math.max(0, (f - m.free) / (1 - m.free)));
         const let0 = go * go * (3 - 2 * go);
-        kneelOver(p, k, m.lean * (1 - let0), m.rock * (1 - let0));
+        kneelOver(p, k, m.lean * (1 - let0) + rescue.treatHands.lean * let0, m.rock * (1 - let0) + rescue.treatHands.rock * let0);
         for (const [hand, sgn] of [['L', 1], ['R', -1]] as const) {
           // `L` is his right hand, at +z of his slot; facing the casualty from his side 1 that is the hand nearer the head.
           const holds = sgn === m.side ? m.shoulder : m.waist;
           const on = carry(rig, rig.worlds(p), man.trunk, holds);
-          const held: V3 = [slot[0] + spec.place.side - m.side * on[2], Math.max(on[1], ROLL_HAND_Y), slot[2] + m.side * (on[0] - spec.place.along)];
+          const held: V3 = [slot[0] + m.out - m.side * on[2], Math.max(on[1], ROLL_HAND_Y), slot[2] + m.side * (on[0] - m.along)];
           const mark = carry(rig, rig.worlds(still), rig.node(`${m.prefix}_forearm_${hand}`), hands(m.prefix, hand));
           const miss = twoBoneIK(rig, p, rig.node(`${m.prefix}_upperarm_${hand}`), rig.node(`${m.prefix}_forearm_${hand}`), hands(m.prefix, hand), lerp3(held, mark, let0), [-0.1, -1, sgn * 0.4]);
           if (f <= m.free) slip = Math.max(slip, miss);
@@ -325,13 +325,11 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
 
 /** `drag`: the hand not on the strap hangs this far below its shoulder and this far ahead of it, and swings by the last. */
 const FREE_HAND = { below: 0.36, ahead: 0.14, swing: 0.09 };
-/** `drag`: how much of his trunk's lift his hips take, how far his head falls back, and how far out his arms trail. */
+/** `drag`: how much of his trunk's lift his hips take, how far his head falls back, degrees. */
 const DRAG_HIPS = 0.55;
 const DRAG_HEAD = 14;
-const DRAG_ARM_OUT = 9;
-
 /** The casualty in the drag: on his back, head first, his trunk raised `lift` degrees by the straps (twice a cycle he is
- *  hitched along), his heels and his hands on the ground. */
+ *  hitched along), his heels on the ground. */
 function dragged(rig: Rig, p: Pose, man: CasualtyRig, spec: DragSpec, lift: number, settle: (p: Pose, n: Node, parts: readonly Node[], lo: number, hi: number, q: (a: number) => Q) => void): void {
   const pitch = (d: number): Q => qaxis([0, 0, 1], deg(d));
   showCasualty(rig, p, man);
@@ -344,16 +342,11 @@ function dragged(rig: Rig, p: Pose, man: CasualtyRig, spec: DragSpec, lift: numb
   setTurn(rig, p, man.nape, pitch(lift - DRAG_HEAD * 0.5));
   setTurn(rig, p, man.skull, pitch(lift - DRAG_HEAD));
   for (const s of ['L', 'R'] as const) {
-    const out = s === 'L' ? -1 : 1;
     // legs: straight back from his hips, down until the heel is on the ground
     const [thigh, shin, foot] = [man.limb('leg', s), man.limb('calf', s), man.limb('boot', s)];
     settle(p, thigh, [thigh, shin, foot], -35, 45, (a) => pitch(a));
-    // arms: they hang from his shoulders and trail
-    const [upper, fore] = [man.limb('arm', s), man.limb('fore', s)];
-    const away = qaxis([0, 1, 0], deg(-out * DRAG_ARM_OUT));
-    settle(p, upper, [upper], 0, 80, (a) => qmul(pitch(a), away));
-    settle(p, fore, [fore], -30, 80, (a) => qmul(pitch(a), away));
   }
+  foldArms(rig, p, man, trunk);
 }
 
 /** A kneeling man comes `by` metres forward off his heels: his boots stay where they are, and he rises as his knees need. */

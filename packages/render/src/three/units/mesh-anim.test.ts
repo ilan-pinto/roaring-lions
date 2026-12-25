@@ -28,10 +28,10 @@ import { ROUT_CADENCE } from '../../clip';
 import type { ClipName } from '../../sheet';
 
 describe('CLIP_NAMES / isMeshClipName', () => {
-  it('lists exactly the twenty-one canonical clip names', () => {
-    // + kneel, kneelIn, kneelOut (the motion pass, 5 Oct); + pinned (pass C2/C4); + crawl, idleWounded, treat, carry (wounded and rescue, GH-707); + surrenderIn, surrender (GH-2817); + drag (GH-3158).
+  it('lists exactly the twenty-two canonical clip names', () => {
+    // + kneel, kneelIn, kneelOut (the motion pass, 5 Oct); + pinned (pass C2/C4); + crawl, idleWounded, treat, carry (wounded and rescue, GH-707); + surrenderIn, surrender (GH-2817); + drag (GH-3158); + roll (GH-3152).
     expect(new Set(CLIP_NAMES)).toEqual(
-      new Set(['idle', 'move', 'fire', 'down', 'wreck', 'work', 'moveFire', 'wreckAlt', 'fall', 'fallAlt', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender', 'crawl', 'idleWounded', 'treat', 'carry', 'drag'])
+      new Set(['idle', 'move', 'fire', 'down', 'wreck', 'work', 'moveFire', 'wreckAlt', 'fall', 'fallAlt', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'surrenderIn', 'surrender', 'crawl', 'idleWounded', 'treat', 'carry', 'drag', 'roll'])
     );
   });
 

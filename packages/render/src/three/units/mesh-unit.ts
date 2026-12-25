@@ -50,6 +50,7 @@ import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import { HULL_RENDER_ORDER } from './render-order';
 import { mergeRefusal, mergeRoleMeshes, planRoleMerge, type RolePart } from './role-merge';
 import { asSurrenderArms, SURRENDER_ARMS_NAME } from './surrender-arms';
+import { asCasualty, WEARS_KEY, type CasualtyPart } from './light-casualty';
 import { applyInfantryKit, INFANTRY_KIT_ENABLED, type InfantryKitTiers } from './infantry-kit';
 import { buildSquadRig, parseFigureExtras, splitClips, type FigureSpec, type SquadRig } from './squad-rig';
 import {
@@ -131,6 +132,8 @@ export interface MeshUnitTemplate {
   readonly kitted?: boolean;
   /** GH-1438 E14: a `civilian` template's skin and cloth tones per role (`units/civilian-tint.ts`); absent on every other. */
   readonly civilianTint?: CivilianTintTable;
+  /** GH-3152: the man a medic team handles, kept out of the team's own mesh (`light-casualty.ts`). */
+  readonly casualty?: CasualtyPart;
 }
 
 /**
@@ -234,6 +237,8 @@ export function buildMeshUnitTemplate(
     });
   };
 
+  const casualtyMeshes: THREE.SkinnedMesh[] = [];
+
   const noteRolePart = (mesh: THREE.Mesh, material: THREE.Material): void => {
     const std = material as THREE.MeshStandardMaterial;
     if ((mesh as THREE.SkinnedMesh).isSkinnedMesh && std.isMeshStandardMaterial) {
@@ -244,6 +249,10 @@ export function buildMeshUnitTemplate(
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
+    if (mesh.userData[WEARS_KEY] !== undefined) {
+      casualtyMeshes.push(mesh as THREE.SkinnedMesh);
+      return;
+    }
     const role = meshRoleOf(mesh);
     // The per-MESH textured opt-out, checked BEFORE the role: a textured mesh
     // needs no ramp. Mirrors `buildVehicleMeshTemplate`'s identical block.
@@ -287,6 +296,7 @@ export function buildMeshUnitTemplate(
     addTones(role, ramped, mat);
   });
 
+  const bodyParts = roleParts.map((p) => p.mesh);
   // GH-2817: the surrender's arms stay out of the merge below, and undrawn until a clip shows them.
   const armsAt = roleParts.findIndex((p) => p.mesh.name === SURRENDER_ARMS_NAME);
   let armsMaterial: THREE.Material | null = null;
@@ -305,6 +315,24 @@ export function buildMeshUnitTemplate(
   }
   if (unmapped.size > 0) {
     throw new Error(`mesh-unit: no ramp for rl_role ${[...unmapped].join(', ')}`);
+  }
+
+  const clips = new Map<ClipName, THREE.AnimationClip>();
+  for (const clip of gltf.animations) {
+    if (!isMeshClipName(clip.name)) {
+      throw new Error(
+        `mesh-unit: animation "${clip.name}" is not a recognised clip name (mesh-unit-contract.md)`
+      );
+    }
+    clips.set(clip.name, clip);
+  }
+
+  // GH-3152: before the merge below, while the team's own meshes can still say how far they reach.
+  const casualty = casualtyMeshes.length > 0 ? asCasualty(casualtyMeshes, bodyParts, clips, faction, surfaces, mergeRoles) : null;
+  if (casualty) {
+    for (const m of casualty.part.meshes) m.renderOrder = HULL_RENDER_ORDER;
+    materials.push(...casualty.materials);
+    geometries.push(...casualty.geometries);
   }
 
   // GH-2066: one skinned mesh per team (`role-merge.ts`). A civilian keeps its role meshes (its tones are a material per role per
@@ -333,16 +361,6 @@ export function buildMeshUnitTemplate(
     }
   }
 
-  const clips = new Map<ClipName, THREE.AnimationClip>();
-  for (const clip of gltf.animations) {
-    if (!isMeshClipName(clip.name)) {
-      throw new Error(
-        `mesh-unit: animation "${clip.name}" is not a recognised clip name (mesh-unit-contract.md)`
-      );
-    }
-    clips.set(clip.name, clip);
-  }
-
   // Scene-level glTF `extras`, which `GLTFLoader` surfaces as
   // `scene.userData`. VALIDATED rather than cast: this number crosses a
   // process boundary from a post-export build step, and the realistic
@@ -368,6 +386,7 @@ export function buildMeshUnitTemplate(
     ...(gait !== undefined ? { gait } : {}),
     ...(fire !== undefined ? { fire } : {}),
     ...(kit.kitted ? { kitted: true } : {}),
+    ...(casualty ? { casualty: casualty.part } : {}),
     ...(tintRoles.size > 0 ? { civilianTint: createCivilianTintTable(tintRoles) } : {}),
   };
 }

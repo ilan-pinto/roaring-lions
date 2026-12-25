@@ -41,7 +41,7 @@ describe('rescueClipFor', () => {
   });
   it('every clip it can ask for is a canonical mesh clip name', () => {
     for (const n of RESCUE_CLIP_NAMES) expect(isMeshClipName(n)).toBe(true);
-    expect([...RESCUE_CLIP_NAMES].sort()).toEqual(['carry', 'crawl', 'down', 'drag', 'idleWounded', 'kneel', 'treat']);
+    expect([...RESCUE_CLIP_NAMES].sort()).toEqual(['carry', 'crawl', 'down', 'drag', 'idleWounded', 'kneel', 'roll', 'treat']);
   });
 });
 

@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_TO_WOUNDED, MED_TREATING, ONE, WOUND_DOWN, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_IDLE, MED_TO_WOUNDED, MED_TREATING, ONE, WOUND_DOWN, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -160,8 +160,9 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
+import { concealFigures, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
+import { CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
 import { sideOf, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, WALK_UP_TILES, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
@@ -2777,6 +2778,13 @@ export class ThreeRenderer implements Renderer {
   /** GH-3158: the men being taken hold of (`units/take-hold.ts`), by the medic team's id, and who carried each entity at the
    *  last snapshot. */
   private readonly takeHolds = new Map<number, TakeHold>();
+  /** GH-3152: per wounded type, the light copy of its man that a medic team's file carries (`units/light-casualty.ts`). */
+  private readonly lightCasualties = new Map<string, CasualtyPart>();
+  /** ... the wounded men who lie on their backs, or are being turned over, and the light body each is drawn as on the ground. */
+  private readonly onBack = new Set<number>();
+  private readonly lightBodies = new Map<number, LightBody>();
+  /** ... and how each man in the medics' hands was drawn a frame ago, so that he is put down from there. */
+  private readonly inHands = new Map<number, CasualtyPose>();
   private readonly carrierLast: Int32Array;
   /**
    * E6 (GH-274) chunk B: one instanced draw per swarm TYPE (`drone_swarm` is the only one), built
@@ -4778,6 +4786,8 @@ export class ThreeRenderer implements Renderer {
     this.ragdollRoots.clear();
     this.pendingSettle.clear();
     this.settledDeadIds.clear();
+    this.clearLightBodies();
+    this.lightCasualties.clear();
     for (const variants of this.meshUnitTemplates.values()) {
       for (const template of variants) disposeMeshUnitTemplate(template);
     }
@@ -9243,6 +9253,7 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
+    this.clearLightBodies(); // they share the templates' geometry
     const previous = this.meshUnitTemplates.get(unitTypeId);
     const previousSide1 = this.meshUnitTemplates.get(`${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`);
     if (previous || previousSide1) {
@@ -9278,6 +9289,107 @@ export class ThreeRenderer implements Renderer {
     for (const t of [...templates, ...(side1Templates ?? [])]) this.queueNodeAdoption(t.root);
     if ([...templates, ...(side1Templates ?? [])].some((t) => hasColdTextures(t.root))) this.coldUnitTypes.add(unitTypeId);
     else this.coldUnitTypes.delete(unitTypeId);
+    // After the cold test: a medic team is not cold because the man it carries is.
+    this.dressCasualties(unitTypeId);
+  }
+
+  /** GH-3152: `loaded` has just come in. If it is a medic team, its casualty puts on the uniform of the wounded type he is; if it
+   *  is that type, every medic team's does. Whichever comes second finds the other. */
+  private dressCasualties(loaded: string): void {
+    for (const [key, list] of this.meshUnitTemplates) {
+      for (const t of list) {
+        if (!t.casualty) continue;
+        const { wears } = t.casualty;
+        const typeId = key.endsWith(SIDE_1_TEMPLATE_SUFFIX) ? key.slice(0, -SIDE_1_TEMPLATE_SUFFIX.length) : key;
+        if (loaded !== wears && loaded !== typeId) continue;
+        this.lightCasualties.set(wears, t.casualty);
+        this.clearLightBodies();
+        const wearer = this.meshUnitTemplates.get(wears)?.[0];
+        if (!wearer) continue;
+        for (const root of [t.root, ...[...this.meshUnitEntities.values()].filter((e) => e.typeId === typeId).map((e) => e.root)]) {
+          const missing = dressCasualty(root, wearer.root);
+          if (missing.length > 0) console.error(`[render] ${wears} has no material for the ${missing.join(', ')} of ${typeId}'s casualty`);
+          this.queueNodeAdoption(root);
+        }
+      }
+    }
+  }
+
+  /** Every light body off the stage; a man who lies on his back is given a new one the next time he is drawn. */
+  private clearLightBodies(): void {
+    for (const id of [...this.lightBodies.keys()]) this.dropLightBody(id);
+  }
+
+  /** `id` is drawn as his own full figure again. */
+  private dropLightBody(id: number): void {
+    const light = this.lightBodies.get(id);
+    if (!light) return;
+    this.lightBodies.delete(id);
+    const parent = light.root.parent;
+    detachMeshSilhouette(light.root);
+    disposeLightBody(light);
+    for (const c of parent?.children ?? []) c.visible = true;
+  }
+
+  /** GH-3152: `man` is drawn as the light body from now on, on his back after `rollS` seconds of turning over. */
+  private layDown(man: number, rollS: number): LightBody | null {
+    const part = this.lightCasualties.get(this.sim.unitTypes[this.sim.state.typeIdx[man]].id);
+    const entity = this.meshUnitEntities.get(man);
+    if (!part || !entity) return null;
+    this.onBack.add(man);
+    this.dropLightBody(man);
+    const light = layLightBody(part, rollS);
+    attachMeshSilhouette(light.root, this.silhouetteMaterialFor(this.sim.state.side[man]));
+    setFarShadow(light.root, this.farShadow);
+    for (const c of entity.root.children) c.visible = false;
+    entity.root.add(light.root);
+    this.queueNodeAdoption(light.root);
+    this.lightBodies.set(man, light);
+    return light;
+  }
+
+  /** One wounded man's light body, one frame, once his unit's root is placed. */
+  private stepLightBody(man: number, entity: MeshUnitEntity, hold: TakeHold | undefined, dt: number): void {
+    const st = this.sim.state;
+    if (!this.lightCasualties.has(entity.typeId)) return;
+    const carrier = st.carriedBy[man];
+    if (hold?.phase === 'reach') {
+      if (!this.onBack.has(man) && hold.t >= ROLL_TO_PULL.from) this.layDown(man, ROLL_TO_PULL.to - ROLL_TO_PULL.from);
+    } else if (carrier >= 0 || hold !== undefined) {
+      if (carrier >= 0 && this.sim.unitTypes[st.typeIdx[carrier]].rescue !== null) this.onBack.add(man);
+      return; // not drawn here
+    }
+    if (!this.onBack.has(man)) return;
+    let light = this.lightBodies.get(man) ?? null;
+    const was = this.inHands.get(man);
+    if (!light || was) light = this.layDown(man, 0);
+    if (!light) return;
+    if (was) {
+      light.ease = easeCasualtyFrom(was, light.hips, entity.root.position.x, entity.root.position.z, entity.root.rotation.y);
+      this.inHands.delete(man);
+    }
+    light.crawled = this.entitySpeed[man] > 0 && hold === undefined ? light.crawled + dt : 0;
+    if (light.crawled > CRAWLED_S) {
+      this.onBack.delete(man);
+      this.dropLightBody(man);
+      return;
+    }
+    poseLightBody(light, dt);
+  }
+
+  /** How far the man a medic team kneels at has been turned over, 0 to 1; null when there is nobody to turn. `there`: both men are
+   *  at his sides, and he is started on. */
+  private rollOf(medic: number, entity: MeshUnitEntity, hold: TakeHold | undefined, there: boolean): number | null {
+    const st = this.sim.state;
+    const man = hold?.phase === 'reach' ? hold.man : hold === undefined && st.medState[medic] === MED_TREATING ? st.medTarget[medic] : -1;
+    if (man < 0 || !entity.actions.has(RESCUE_CLIPS.medicRoll) || !this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[man]].id)) return null;
+    if (!this.onBack.has(man)) {
+      if (hold === undefined && there) this.layDown(man, ROLL_S);
+      return 0;
+    }
+    const light = this.lightBodies.get(man);
+    if (!light) return null;
+    return light.left > 0 || hold !== undefined ? rolled(light) : null;
   }
 
   /**
@@ -9294,6 +9406,7 @@ export class ThreeRenderer implements Renderer {
    */
   private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
     if (this.disposed) return;
+    this.clearLightBodies();
     this.restoreBuildingGeometry(dropped);
     for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
       const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
@@ -11101,6 +11214,10 @@ export class ThreeRenderer implements Renderer {
       take: boolean;
       /** Seconds until the sim is near enough to take hold of him. */
       takeIn: number;
+      /** The side of him the first man goes to, where it is given; else the nearer. */
+      side: 1 | null;
+      /** How far they have turned him over (`roll` is what they play). */
+      roll: number | null;
     }
   ): void {
     const M = METRES_PER_TILE;
@@ -11151,7 +11268,7 @@ export class ThreeRenderer implements Renderer {
         f.tendZ = start === null ? 0 : start.z - tz;
       }
       // GH-3158: the step from his marching place to his side of the man they treat, and back when that is over.
-      if (f.index === 0 && c.tend !== null) tendSide = c.take ? 1 : sideOf(c.tend, tx, tz);
+      if (f.index === 0 && c.tend !== null) tendSide = c.side ?? sideOf(c.tend, tx, tz);
       const place = c.tend === null ? null : tendPlace(c.tend, f.index % 2 === 0 ? tendSide : tendSide === 1 ? -1 : 1);
       if (c.take && place !== null) {
         // On ground that does not move with the team: from where he was bound a frame ago, not from his marching place.
@@ -11221,13 +11338,15 @@ export class ThreeRenderer implements Renderer {
       else if ((f.tendYaw !== null || f.taking) && stepping) base = 'move'; // on his feet until he is at the man's side
       const k = kneelClipFor(base, f.depth, f.heading, f.player.actions.has('kneel'));
       const before = f.player.currentClip;
-      applyMeshClip(f.player, k.clip, k.scrub === null ? undefined : { once: true });
+      const rolls = c.roll !== null && k.clip === RESCUE_CLIPS.medicRoll;
+      applyMeshClip(f.player, k.clip, k.scrub === null && !rolls ? undefined : { once: true });
       const action = f.player.actions.get(f.player.currentClip ?? k.clip);
       if (action && before !== f.player.currentClip && k.scrub === null) {
         action.time = clipPhase(i, f.index) * action.getClip().duration;
       }
       if (action) {
         if (k.scrub !== null) scrubAction(action, k.scrub);
+        else if (rolls) scrubAction(action, c.roll!);
         else if (isLocomotionClip(f.player.currentClip ?? '')) {
           const clip = f.player.currentClip as LocomotionClip;
           action.timeScale =
@@ -11616,6 +11735,7 @@ export class ThreeRenderer implements Renderer {
           : null;
       const desiredClip = rescueClip ?? motionClip;
       const squad = entity.squad ?? null;
+      if (template.casualty !== undefined && st.medState[i] !== MED_IDLE && this.coldUnitTypes.has(template.casualty.wears)) this.warmUnitMesh(template.casualty.wears);
       // GH-707 P2: figures a team has shed. Rejoining ones are restored BEFORE the mixer runs,
       // hidden ones collapsed AFTER it (below); a type with figures 1 takes neither path.
       const shownFigures =
@@ -11635,6 +11755,10 @@ export class ThreeRenderer implements Renderer {
         setDrawnAsOne(entity, squad, bearing);
         if (from) for (const f of squad.figures) f.start = this.dragPlace(f.index, wx, wy, this.meshBodyYaw[i]);
         if (poses) for (const f of squad.figures) f.ease = poses[f.index];
+        // GH-3152: he is taken up from how he lies.
+        const lies = rises ? this.lightBodies.get(hold.man) : undefined;
+        const [held] = squad.figures[0].apart;
+        if (lies && held) squad.casualtyEase = easeCasualtyFrom(keepCasualtyPose(lies.hips, hold!.x, hold!.y, hold!.yaw), held, hold!.x, hold!.y, hold!.yaw);
       }
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
       if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i]) || (type.isWounded && hold !== undefined)) {
@@ -11653,7 +11777,14 @@ export class ThreeRenderer implements Renderer {
         const takeIn = take && hold === undefined && tend !== null
           ? Math.max(0, Math.hypot(tend.x / METRES_PER_TILE - simX, tend.z / METRES_PER_TILE - simY) - TAKE_REACH_TILES) / Math.max(anim.speed, 0.3)
           : 0;
-        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip, depthTarget, heading, fromSim: reading.fromSim, dt, nowS, tend, take, takeIn });
+        const there = tend !== null && squad.figures.every((f) => {
+          const p = tendPlace(tend, f.index % 2 === 0 ? 1 : -1);
+          return f.started && Math.hypot(p.x - f.follower.x, p.z - f.follower.z) <= REACHED_M;
+        });
+        const roll = tend !== null ? this.rollOf(i, entity, hold, there) : null;
+        // The man who pulls is on the side he comes over to, and nobody changes sides once he is over.
+        const side = take || (tend !== null && this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[st.medTarget[i]]].id)) ? 1 : null;
+        this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip: roll === null ? desiredClip : RESCUE_CLIPS.medicRoll, depthTarget, heading, fromSim: reading.fromSim, dt, nowS, tend, take, takeIn, side, roll });
       } else {
         // A team drawn as one. Its legs still face where it is going (the
         // moonwalk, finding #5: the sim moves a unit at full speed while its
@@ -11689,6 +11820,14 @@ export class ThreeRenderer implements Renderer {
         if (kneelClip.scrub !== null) scrubAction(entity.actions.get(kneelClip.clip), kneelClip.scrub);
         advanceMeshClipFades(entity, dt);
         entity.mixer.update(dt);
+        if (squad && template.casualty !== undefined) {
+          squad.casualtyEase = stepPoseEase(squad.casualtyEase, dt);
+          // Pulled, he is put down from here. Off a stretcher he is laid down as he is lifted: with a cut.
+          const man = entity.currentClip === RESCUE_CLIPS.medicDrag ? hold?.man ?? st.medTarget[i] : -1;
+          const [held] = squad.figures[0].apart;
+          if (man >= 0 && held) this.inHands.set(man, keepCasualtyPose(held, wx, wy, entity.root.rotation.y, this.inHands.get(man)));
+          else if (bearing) this.inHands.delete(st.medTarget[i]);
+        }
         if (squad) for (const f of squad.figures) {
           stepEase(f, dt);
           if (f.ease) keepOffGround(entity.root, f);
@@ -11699,6 +11838,7 @@ export class ThreeRenderer implements Renderer {
       // GH-707 P2: a team that has shed men draws fewer figures (a type with figures 1 takes no
       // new path). After the mixer, so the collapsed bone trees are the last write.
       if (squad && shownFigures !== null) concealFigures(squad, shownFigures);
+      if (type.isWounded) this.stepLightBody(i, entity, hold, dt);
     }
 
     // Hand off entities no longer alive to the death sequence instead of
@@ -11720,6 +11860,9 @@ export class ThreeRenderer implements Renderer {
     for (const [id, entity] of this.meshUnitEntities) {
       if (id < n && st.alive[id] !== 0) continue;
       this.meshUnitEntities.delete(id);
+      this.dropLightBody(id); // the death is his own figure's
+      this.onBack.delete(id);
+      this.inHands.delete(id);
       // Detach BEFORE the death sequence takes the entity. `mesh-death.ts`
       // clones every mesh's material to fade it and then writes
       // `uniforms.uOpacity` on the clone -- which a silhouette's

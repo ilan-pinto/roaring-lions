@@ -1514,7 +1514,8 @@ describe('mesh unit facing -- the sweep over every rigged type and clip', () => 
     // two; + 4, mortar_crew's two seated men (its walkers are scaled out, listed below); + 8, manpad_team's and
     // recoilless_team's two each. Was 296.
     // GH-3158 (24 Dec 2026): + 2, the medic team's two men over their new `drag`.
-    expect(rows).toHaveLength(324); // B7: 21 GLBs, every one with a face mesh now
+    // GH-3152 (25 Dec 2026): + 2, the same two in `roll`. Was 324.
+    expect(rows).toHaveLength(326); // B7: 21 GLBs, every one with a face mesh now
     // WHICH files, by name -- not `not.toContain('sniper_team.glb')`, which
     // could never fail: an un-exempted `sniper_team` makes `measureFacing`
     // THROW rather than produce a row, so the absence it asserts is
@@ -3636,7 +3637,7 @@ const BONE_GEAR_DEATH_CLIPS: readonly string[] = [...DEATH_CLIPS, 'down'];
 const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
-  'inf_medic_squad.glb': ['med_a_casualty', 'med_a_casualty_fore_L', 'med_a_casualty_fore_R', 'med_a_casualty_legs', 'med_a_litter'],
+  'inf_medic_squad.glb': ['med_a_casualty', 'med_a_casualty_arm_L', 'med_a_casualty_arm_R', 'med_a_casualty_boot_L', 'med_a_casualty_boot_R', 'med_a_casualty_calf_L', 'med_a_casualty_calf_R', 'med_a_casualty_fore_L', 'med_a_casualty_fore_R', 'med_a_casualty_leg_L', 'med_a_casualty_leg_R', 'med_a_casualty_nape', 'med_a_casualty_rig', 'med_a_casualty_skull', 'med_a_casualty_trunk', 'med_a_litter'],
   'manpad_team.glb': ['mpd_spot_optic'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
   // GH-2817: the surrender's worn arms, and the flat shoulder balls that go with the figure's own arms

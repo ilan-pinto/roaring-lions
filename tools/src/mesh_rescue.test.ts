@@ -6,7 +6,7 @@
 //     at_team / demo_squad / breach_team / inf_squad;
 //   - every figure carries a weapon on its own bone, SLUNG (behind the back, muzzle up, rigid to the
 //     spine) in `carry`, `drag` and `treat`, low-ready in `idle` (the census gates that one);
-//   - the litter is scale 0 in every clip but `carry`, and the casualty in every clip but `carry` and `drag`;
+//   - the litter is scale 0 in every clip but `carry`, and the casualty in every clip but `carry`, `drag`, `roll` and `treat`;
 //   - `carry`: each bearer's both hands CLOSE ON the litter's own grip geometry, the men stand inside
 //     the lead's +-1.35 m, nothing is under the ground, and a planted foot moves at the unit's own
 //     CARRYING speed (`carry` is not a locomotion clip, so the renderer will not rate-match it);
@@ -28,12 +28,13 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { describe, expect, it, vi } from 'vitest';
 import { RESCUE_CLIPS } from '../../packages/render/src/three/units/rescue-pose';
 import { DRAG_PLACES, DRAG_TILES_S } from '../../packages/render/src/three/units/take-hold';
-import { TEND_ALONG_M, TEND_SIDE_M, tendPlace } from '../../packages/render/src/three/units/tend';
+import { TEND_PLACES, tendPlace } from '../../packages/render/src/three/units/tend';
 import { measureFootSkate, measureJointPoses, measureLowestVertex, WINDING_TEST_HOOK } from './mesh_gait';
 import { writeTrack } from './meshes/motion/edit';
 import { handPoint } from './meshes/motion/hold';
-import { apply, invert } from './meshes/motion/math';
+import { apply, invert, qaxis, qmul } from './meshes/motion/math';
 import { MOTION_TEAMS } from './meshes/motion/teams';
+import { CASUALTY_HIPS_X, ON_HIS_FRONT } from './meshes/motion/casualty';
 import { carry as carryPoint, restVertices, Rig, tracksOf } from './meshes/motion/rig';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
@@ -47,7 +48,9 @@ const TILE_M = 3;
 const BODY = ['med_a', 'med_b'] as const;
 const LITTER = 'med_a_litter';
 const CASUALTY = 'med_a_casualty';
-const CASUALTY_LOWER = [`${CASUALTY}_legs`, `${CASUALTY}_fore_L`, `${CASUALTY}_fore_R`] as const;
+const CASUALTY_LOWER = ['trunk', 'rig', 'nape', 'skull', 'arm_L', 'arm_R', 'fore_L', 'fore_R', 'leg_L', 'leg_R', 'calf_L', 'calf_R', 'boot_L', 'boot_R'].map((b) => `${CASUALTY}_${b}`);
+/** The clips he is in: in the medics' own frame, and (`roll`, `treat`) in his own on the ground (GH-3152). */
+const HOLDS_HIM: readonly string[] = [RESCUE_CLIPS.medicCarry, 'drag', RESCUE_CLIPS.medicRoll, RESCUE_CLIPS.medicTreat];
 const DRAG = 'drag';
 // Each measurement skins the whole file at every key and midpoint (a second or two); on a busy machine
 // that is minutes of CPU, and the default 5 s is a flake, not a gate.
@@ -71,7 +74,7 @@ const scaleOf = (path: string, clip: string, at: 'start' | 'end', joint: string)
 describe('inf_medic_squad: the file', () => {
   it('ships the clips the renderer asks for', () => {
     const names = doc.getRoot().listAnimations().map((a) => a.getName()).sort();
-    for (const c of ['idle', 'move', 'moveFire', 'fire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'down', 'wreck', RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry, DRAG]) {
+    for (const c of ['idle', 'move', 'moveFire', 'fire', 'kneel', 'kneelIn', 'kneelOut', 'pinned', 'down', 'wreck', RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry, RESCUE_CLIPS.medicRoll, DRAG]) {
       expect(names, c).toContain(c);
     }
   });
@@ -224,19 +227,19 @@ describe('inf_medic_squad: the litter is scale 0 everywhere but `carry`', () => 
   });
 });
 
-describe('inf_medic_squad: the casualty is scale 0 everywhere but `carry` and `drag`', () => {
+describe('inf_medic_squad: the casualty is scale 0 everywhere but `carry`, `drag`, `roll` and `treat`', () => {
   const clips = doc.getRoot().listAnimations().map((a) => a.getName());
   for (const clip of clips) {
-    const want = clip === RESCUE_CLIPS.medicCarry || clip === DRAG ? 1 : 0;
+    const want = HOLDS_HIM.includes(clip) ? 1 : 0;
     it(`${clip}: casualty scale ${want}, whole`, () => {
       for (const at of ['start', 'end'] as const) {
-        // `measureJointPoses` reads world scale: his legs and forearms go with his trunk
+        // `measureJointPoses` reads world scale: the rest of him goes with his hips
         for (const joint of [CASUALTY, ...CASUALTY_LOWER]) expect(Math.abs(scaleOf(FILE, clip, at, joint)), `${clip} ${at} ${joint}`).toBeCloseTo(want, 6);
       }
     });
   }
 
-  it('control: his legs left at the 0 the exporter writes under a hidden parent are read as missing', async () => {
+  it('control: his trunk left at the 0 the exporter writes under a hidden parent are read as missing', async () => {
     const path = await mutated('no-legs.glb', (d) => {
       const drag = d.getRoot().listAnimations().find((a) => a.getName() === DRAG)!;
       writeTrack(d, drag, new Rig(d).node(CASUALTY_LOWER[0]), 'scale', [0, 0.5], [0, 0, 0, 0, 0, 0]);
@@ -402,7 +405,7 @@ describe('inf_medic_squad: drag', () => {
   /** Which hand each man has on the casualty: the one nearer him (rig.py calls a man's anatomical right, +z, `_L`). */
   const PULLS = [['med_a', 'R'], ['med_b', 'L']] as const;
 
-  interface Frame { readonly joint: (name: string) => number[]; readonly at: (joint: string, role?: string) => number[][]; readonly hand: (p: string, side: 'L' | 'R') => number[]; readonly tris: (joint: RegExp) => Float64Array }
+  interface Frame { readonly joint: (name: string) => number[]; readonly at: (joint: string, role?: string) => number[][]; readonly hand: (p: string, side: 'L' | 'R') => number[]; readonly tris: (joint: RegExp, role?: string) => Float64Array }
   /** `n` moments of the clip: the drawn vertices and triangles by joint, and a man's hand. */
   function frames(d: Document, n: number): Frame[] {
     const rig = new Rig(d);
@@ -428,10 +431,22 @@ describe('inf_medic_squad: drag', () => {
         joint: (name) => [...w(rig.node(name)).t],
         at: (joint, role) => verts.filter((v) => v.joint.getName() === joint && (role === undefined || v.role === role)).map((v) => carryPoint(rig, w, v.joint, v.p)),
         hand: (p, side) => carryPoint(rig, w, rig.node(`${p}_forearm_${side}`), handPoint(rig, verts, rig.node(`${p}_forearm_${side}`))),
-        tris: (joint) => Float64Array.from(soup.filter((t) => joint.test(t.joint)).flatMap((t) => t.v.flatMap((v) => carryPoint(rig, w, v.joint, v.p)))),
+        tris: (joint, role) => Float64Array.from(soup.filter((t) => joint.test(t.joint) && (role === undefined || t.v[0].role === role)).flatMap((t) => t.v.flatMap((v) => carryPoint(rig, w, v.joint, v.p)))),
       };
     });
   }
+  /** The share of the skin of his face that looks up, less the share that looks down: -1 to 1. */
+  const looksUp = (t: Float64Array) => {
+    let up = 0;
+    let all = 0;
+    for (let i = 0; i < t.length; i += 9) {
+      const [ax, ay, az, bx, by, bz] = [3, 4, 5, 6, 7, 8].map((k) => t[i + k] - t[i + (k % 3)]);
+      const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+      up += n[1];
+      all += Math.hypot(...n);
+    }
+    return up / all;
+  };
   const mean = (ps: number[][]) => [0, 1, 2].map((k) => ps.reduce((a, q) => a + q[k], 0) / ps.length);
   const range = (ps: number[][], k: number) => [Math.min(...ps.map((p) => p[k])), Math.max(...ps.map((p) => p[k]))];
 
@@ -478,7 +493,7 @@ describe('inf_medic_squad: drag', () => {
   function worstHold(d: Document): number {
     let worst = 0;
     for (const f of frames(d, 16)) {
-      const trunk = f.at(CASUALTY, 'uniform');
+      const trunk = f.at(`${CASUALTY}_trunk`, 'uniform');
       for (const [p, side] of PULLS) {
         const h = f.hand(p, side);
         worst = Math.max(worst, Math.min(...trunk.map((q) => Math.hypot(q[0] - h[0], q[1] - h[1], q[2] - h[2]))));
@@ -493,22 +508,19 @@ describe('inf_medic_squad: drag', () => {
     expect(gap).toBeLessThan(0.08);
   });
 
-  it('control: a casualty left 0.2 m behind is read as let go', async () => {
-    expect(worstHold(await shifted([CASUALTY], [-0.2, 0, 0]))).toBeGreaterThan(0.12);
+  it('control: a casualty left 0.3 m behind is read as let go', async () => {
+    expect(worstHold(await shifted([CASUALTY], [-0.3, 0, 0]))).toBeGreaterThan(0.12);
   });
 
-  /** How he comes along, as the conditions broken: head first (toward +x), on his back (his carrier, worn on his back, is under
-   *  the line from his hips to his face), his shoulders up, his heels trailing on the ground. */
+  /** How he comes along, as the conditions broken: head first (toward +x), on his back (his face looks up), his shoulders up, his
+   *  heels trailing on the ground. */
   function lieBreaks(d: Document): string[] {
     const out = new Set<string>();
     for (const f of frames(d, 8)) {
-      const face = mean(f.at(CASUALTY, 'face'));
-      const boots = f.at(CASUALTY_LOWER[0], 'boot');
+      const face = mean(f.at(`${CASUALTY}_skull`, 'face'));
+      const boots = BOOTS.flatMap((b) => f.at(b, 'boot'));
       if (!(face[0] > range(boots, 0)[1] + 1)) out.add('not head first');
-      const hip = f.joint(CASUALTY_LOWER[0]);
-      const carrier = mean(f.at(CASUALTY, 'webbing'));
-      const line = hip[1] + ((face[1] - hip[1]) * (carrier[0] - hip[0])) / (face[0] - hip[0]);
-      if (!(carrier[1] < line - 0.03)) out.add('not on his back');
+      if (!(looksUp(f.tris(new RegExp(`^${CASUALTY}_skull$`), 'face')) > 0.3)) out.add('not on his back');
       if (!(face[1] > 0.45)) out.add('head on the ground');
       if (!(range(boots, 1)[0] < 0.01)) out.add('heels off the ground');
       if (!(range(boots, 1)[0] >= 0)) out.add('heels under the ground');
@@ -516,11 +528,13 @@ describe('inf_medic_squad: drag', () => {
     return [...out];
   }
 
+  const BOOTS = [`${CASUALTY}_boot_L`, `${CASUALTY}_boot_R`];
+
   it('he comes behind them on his back, head first, shoulders up and heels on the ground', () => {
     expect(lieBreaks(doc)).toEqual([]);
   });
 
-  it('control: the way he lies on the stretcher is none of those', async () => {
+  it('control: the way he lies on the stretcher, and face down, are not that', async () => {
     const d = await io.readBinary(new Uint8Array(readFileSync(FILE)));
     const rig = new Rig(d);
     const anim = d.getRoot().listAnimations().find((a) => a.getName() === DRAG)!;
@@ -529,7 +543,10 @@ describe('inf_medic_squad: drag', () => {
       writeTrack(d, anim, rig.node(n), 'translation', [0, 0.5], [...at.t, ...at.t]);
       writeTrack(d, anim, rig.node(n), 'rotation', [0, 0.5], [...at.r, ...at.r]);
     }
-    expect(lieBreaks(d).sort()).toEqual(['heels off the ground', 'not on his back']);
+    expect(lieBreaks(d).sort()).toEqual(['heels off the ground']);
+    const hips = rig.rest.get(rig.node(CASUALTY))!.r;
+    writeTrack(d, anim, rig.node(CASUALTY), 'rotation', [0, 0.5], [...qmul(qaxis([1, 0, 0], Math.PI), hips), ...qmul(qaxis([1, 0, 0], Math.PI), hips)]);
+    expect(lieBreaks(d)).toContain('not on his back');
   });
 
   /** The most vertices, in any of 12 moments, that a man's legs have inside the casualty or he inside them. (A hand has to be.) */
@@ -727,7 +744,7 @@ describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
   const posed = new Map(
     BODY.map((man) => [
       man,
-      Array.from({ length: 3 }, (_, k) => skin(rig, rig.worlds(rig.sample(treat, (end * k) / 3)), (j) => j.startsWith(`${man}_`))).flat(),
+      Array.from({ length: 3 }, (_, k) => skin(rig, rig.worlds(rig.sample(treat, (end * k) / 3)), (j) => j.startsWith(`${man}_`) && !j.startsWith(CASUALTY))).flat(),
     ])
   );
 
@@ -758,20 +775,24 @@ describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
     return out;
   }
 
-  /** The top of the lying man, by 4 cm cell of ground, in his own frame. */
+  /** The top of the lying man, by 4 cm cell of ground, in his own frame: `id` as his own file lies, or the medics' own man
+   *  once he is over (`ON_HIS_BACK`). */
   async function lying(id: string): Promise<Map<string, number>> {
-    const d = await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/${id}.glb`)));
+    const back = id === ON_HIS_BACK;
+    const d = back ? doc : await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/${id}.glb`)));
     const r = new Rig(d);
-    const w = r.worlds(r.sample(tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.woundedIdle)!), 0));
+    const clip = back ? RESCUE_CLIPS.medicTreat : RESCUE_CLIPS.woundedIdle;
+    const w = r.worlds(r.sample(tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === clip)!), 0));
     const top = new Map<string, number>();
-    for (const { p } of skin(r, w, () => true)) {
+    for (const { p } of skin(r, w, (j) => !back || j.startsWith(CASUALTY))) {
       const k = `${Math.round(p[0] / CELL)},${Math.round(p[2] / CELL)}`;
       top.set(k, Math.max(top.get(k) ?? 0, p[1]));
     }
     return top;
   }
+  const ON_HIS_BACK = 'on his back';
 
-  /** How many points of `man` are inside the lying man, and how near his hands come to the line down the middle of him, metres. */
+  /** How many points of `man` are inside the lying man (his hands apart: they work on him), and how near his hands come to the line down the middle of him, metres. */
   function beside(top: ReadonlyMap<string, number>, man: (typeof BODY)[number], at: { x: number; z: number; yaw: number }): { inside: number; hands: number } {
     const root = rig.restWorld.get(rig.node(`${man}_root`))!.t;
     const cos = Math.cos(at.yaw);
@@ -783,7 +804,7 @@ describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
       const x = at.x + px * cos + pz * sin;
       const z = at.z - px * sin + pz * cos;
       const h = top.get(`${Math.round(x / CELL)},${Math.round(z / CELL)}`);
-      if (h !== undefined && p[1] < h - 0.01) inside++;
+      if (h !== undefined && p[1] < h - 0.01 && !j.includes('_forearm_')) inside++;
       if (j.includes('_forearm_')) hands = Math.min(hands, Math.abs(z));
     }
     return { inside, hands };
@@ -791,7 +812,7 @@ describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
 
   const MAN = { x: 0, z: 0, yaw: 0 };
 
-  it.each(['wounded_kdf', 'wounded_sarim'])('%s: neither medic is in him from either side, and their hands are over him', async (id) => {
+  it.each(['wounded_kdf', 'wounded_sarim', ON_HIS_BACK])('%s: neither medic is in him from either side, and their hands are over him', async (id) => {
     const top = await lying(id);
     expect(top.size).toBeGreaterThan(300);
     for (const man of BODY) {
@@ -805,9 +826,96 @@ describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
 
   it('control: 15 cm nearer a foot is in him, half a metre out the hands are not over him, and facing away neither are they', async () => {
     const top = await lying('wounded_kdf');
-    expect([TEND_ALONG_M, TEND_SIDE_M]).toEqual([0.5, 0.75]);
-    expect(beside(top, 'med_a', { x: 0.5, z: 0.6, yaw: Math.PI / 2 }).inside).toBeGreaterThan(20);
-    expect(beside(top, 'med_a', { x: 0.5, z: 1.25, yaw: Math.PI / 2 }).hands).toBeGreaterThan(0.6);
-    expect(beside(top, 'med_a', { x: 0.5, z: 0.75, yaw: -Math.PI / 2 }).hands).toBeGreaterThan(0.6);
+    expect(beside(top, 'med_a', { x: 0.3, z: 0.67, yaw: Math.PI / 2 }).inside).toBeGreaterThan(20);
+    expect(beside(top, 'med_a', { x: 0.3, z: 1.32, yaw: Math.PI / 2 }).hands).toBeGreaterThan(0.6);
+    expect(beside(top, 'med_a', { x: 0.3, z: 0.82, yaw: -Math.PI / 2 }).hands).toBeGreaterThan(0.6);
+  });
+
+  it('the roll is made for the places the renderer gives them', () => {
+    for (const m of MOTION_TEAMS.inf_medic_squad.rescue!.roll.men) expect(TEND_PLACES[m.side], m.prefix).toEqual({ along: m.along, out: m.out });
+  });
+});
+
+describe('he is turned onto his back (GH-3152, `roll`)', () => {
+  const rig = new Rig(doc);
+  const verts = restVertices(rig);
+  const anim = doc.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.medicRoll)!;
+  const tracks = tracksOf(anim);
+  const end = [...tracks.values()][0].times.at(-1)!;
+  type At = (joint: string) => readonly [number, number, number];
+  const at = (t: number, from = tracks, r = rig): At => {
+    const w = r.worlds(r.sample(from, t));
+    return (j) => w(r.node(j)).t as unknown as [number, number, number];
+  };
+  const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+  it('starts as the full wounded man lies on his front: every limb within 5 cm of his', async () => {
+    const d = await io.readBinary(new Uint8Array(readFileSync(`${REPO}art/meshes/wounded_kdf.glb`)));
+    const r = new Rig(d);
+    const his = at(0, tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.woundedIdle)!), r);
+    const mine = at(0);
+    expect(mine(CASUALTY)[0]).toBeCloseTo(CASUALTY_HIPS_X, 3);
+    const pairs = [['pelvis', ''], ['upperarm_L', '_arm_L'], ['upperarm_R', '_arm_R'], ['forearm_L', '_fore_L'], ['forearm_R', '_fore_R'], ['thigh_L', '_leg_L'], ['thigh_R', '_leg_R'], ['shin_L', '_calf_L'], ['shin_R', '_calf_R'], ['head', '_skull']] as const;
+    const off = pairs.map(([a, b]) => [a, Number(apart(his(`w0_${a}`), mine(`${CASUALTY}${b}`)).toFixed(3))] as const);
+    console.log('roll, start:', off.map(([a, m]) => `${a} ${m}`).join(', '));
+    for (const [name, m] of off) expect(m, name).toBeLessThan(0.05);
+    // the directions the clip starts from are the full man's own
+    const dir = (a: string, b: string) => his(`w0_${b}`).map((v, k) => v - his(`w0_${a}`)[k]);
+    for (const [part, a, b] of [['arm_L', 'upperarm_L', 'forearm_L'], ['leg_R', 'thigh_R', 'shin_R'], ['leg_L', 'thigh_L', 'shin_L']] as const) expect(apart(dir(a, b), ON_HIS_FRONT[part]), part).toBeLessThan(0.01);
+  });
+
+  it('ends as `treat` begins, him and both men', () => {
+    const treat = tracksOf(doc.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.medicTreat)!);
+    const [a, b] = [rig.sample(tracks, end), rig.sample(treat, 0)];
+    for (const [n, x] of a) {
+      const y = b.get(n)!;
+      expect(apart(x.t, y.t), n.getName()).toBeLessThan(1e-3);
+      expect(Math.abs(x.r.reduce((s2, v, k) => s2 + v * y.r[k], 0)), n.getName()).toBeGreaterThan(0.9999);
+    }
+  });
+
+  /** What is wrong with the turn, frame by frame. */
+  function breaks(edit?: (p: Map<unknown, unknown>) => void): string[] {
+    const out = new Set<string>();
+    let was: readonly number[] | null = null;
+    for (let k = 0; k <= 27; k++) {
+      const p = rig.sample(tracks, (end * k) / 27);
+      edit?.(p as Map<unknown, unknown>);
+      const w = rig.worlds(p);
+      const low = verts.filter((v) => v.joint.getName().startsWith(CASUALTY)).reduce((m, v) => Math.min(m, carryPoint(rig, w, v.joint, v.p)[1]), Infinity);
+      if (low < 0) out.add('under the ground');
+      if (low > 0.02) out.add('off the ground');
+      const hips = w(rig.node(CASUALTY)).t;
+      if (was && apart(hips, was) > 0.06) out.add('jumps');
+      was = [...hips];
+      // over him, the two helmets keep clear: the men's places, and their heads in their own slots
+      const head = (man: (typeof BODY)[number], side: 1 | -1) => {
+        const root = rig.restWorld.get(rig.node(`${man}_root`))!.t;
+        return verts.filter((v) => v.joint.getName() === `${man}_head`).map((v) => {
+          const q = carryPoint(rig, w, v.joint, v.p);
+          return [TEND_PLACES[side].along + side * (q[2] - root[2]), q[1], side * (TEND_PLACES[side].out - (q[0] - root[0]))];
+        });
+      };
+      if (k % 3 === 0) {
+        const [a, b] = [head('med_a', 1), head('med_b', -1)];
+        if (a.some((x) => b.some((y) => apart(x, y) < 0.08))) out.add('heads touch');
+      }
+    }
+    return [...out].sort();
+  }
+
+  it('on the ground all the way, no jump, and the two heads over him clear of each other', () => {
+    expect(breaks()).toEqual([]);
+  });
+
+  it('control: him 5 cm lower or higher, and a man half a metre further in, are read', () => {
+    const move = (joint: string, by: readonly [number, number, number]) => (p: Map<unknown, unknown>) => {
+      const n = rig.node(joint);
+      const x = p.get(n) as { t: number[] };
+      p.set(n, { ...x, t: x.t.map((v, k) => v + by[k]) });
+    };
+    expect(breaks(move(CASUALTY, [0, -0.05, 0]))).toEqual(['under the ground']);
+    expect(breaks(move(CASUALTY, [0, 0.05, 0]))).toEqual(['off the ground']);
+    expect(breaks(move('med_a_root', [0.1, 0, 0.34]))).toContain('heads touch');
   });
 });

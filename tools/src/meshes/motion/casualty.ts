@@ -25,6 +25,12 @@ export const ON_HIS_FRONT: { readonly [part: string]: V3 } = {
   calf_L: [-0.41, -0.03, 0.026],
   calf_R: [-0.41, -0.03, -0.02],
 };
+/** On his front his chest rig is this far in, metres, and out again by this share of the roll: he lies as low as the full man, whose
+ *  rig is pressed flat for good. */
+const RIG_IN = 0.08;
+const RIG_OUT = 0.4;
+/** The share of the roll after which his arms go over his belly: they are at his sides by then, and he is past his side. */
+const FOLD_FROM = 0.55;
 /** On his front: his cheek is on the ground (his head turned this far to his left), and his toes point back. */
 const HEAD_ON_FRONT = 60;
 const FOOT_ON_FRONT = 72;
@@ -35,6 +41,7 @@ type Side = (typeof SIDES)[number];
 export interface CasualtyRig {
   readonly hips: Node;
   readonly trunk: Node;
+  readonly chest: Node;
   readonly nape: Node;
   readonly skull: Node;
   readonly limb: (part: 'arm' | 'fore' | 'leg' | 'calf' | 'boot', side: Side) => Node;
@@ -46,9 +53,9 @@ export interface CasualtyRig {
 export function casualtyRig(rig: Rig, verts: readonly RestVertex[], name: string): CasualtyRig {
   const at = (s: string): Node => rig.node(`${name}_${s}`);
   const hips = rig.node(name);
-  const bones = [hips, at('trunk'), at('nape'), at('skull'), ...SIDES.flatMap((s) => ['arm', 'fore', 'leg', 'calf', 'boot'].map((p) => at(`${p}_${s}`)))];
+  const bones = [hips, at('trunk'), at('rig'), at('nape'), at('skull'), ...SIDES.flatMap((s) => ['arm', 'fore', 'leg', 'calf', 'boot'].map((p) => at(`${p}_${s}`)))];
   const points = new Map(bones.map((b) => [b, verts.filter((v) => v.joint === b).map((v) => ({ joint: v.joint, p: v.p }))] as const));
-  return { hips, trunk: at('trunk'), nape: at('nape'), skull: at('skull'), limb: (p, s) => at(`${p}_${s}`), bones, points, all: [...points.values()].flat() };
+  return { hips, trunk: at('trunk'), chest: at('rig'), nape: at('nape'), skull: at('skull'), limb: (p, s) => at(`${p}_${s}`), bones, points, all: [...points.values()].flat() };
 }
 
 /** Set `node`'s world rotation to its rest one turned by `q`. */
@@ -84,6 +91,21 @@ const smooth = (u: number): number => {
   return x * x * (3 - 2 * x);
 };
 
+/** His arms once he is on his back, in his trunk's own frame as he lies (x toward his head, y up, z out to that arm's side):
+ *  folded over his belly, one forearm above the other, clear of the men who kneel and walk beside him. */
+const FOLDED: { readonly [part: string]: V3 } = { arm: [-0.8, 0.5, -0.15], fore_L: [-0.3, 0.35, -0.95], fore_R: [-0.75, 0.14, -0.85] };
+
+/** His arms folded over his belly (share `w` of the way from his sides), his trunk turned by `trunk`. */
+export function foldArms(rig: Rig, p: Pose, c: CasualtyRig, trunk: Q, w = 1): void {
+  for (const s of SIDES) {
+    for (const part of ['arm', 'fore'] as const) {
+      const to = part === 'arm' ? FOLDED.arm : FOLDED[`fore_${s}`];
+      const q = qfromTo(restDir(rig, c, part, s), [to[0], to[1], (s === 'L' ? -1 : 1) * to[2]]);
+      setTurn(rig, p, c.limb(part, s), qmul(trunk, qslerp([0, 0, 0, 1], q, w)));
+    }
+  }
+}
+
 /** How far round he is, degrees, `u` of the way through the roll. */
 export const rollAngle = (u: number): number => 180 * smooth(u);
 
@@ -112,11 +134,16 @@ export function rollCasualty(rig: Rig, p: Pose, c: CasualtyRig, u: number): void
     const half = qfromTo(rest, out);
     return qmul(body, w <= 0.5 ? qslerp(still, half, 2 * w) : qmul(qslerp(still, qfromTo(out, was), 2 * w - 1), half));
   };
+  const chest = p.get(c.chest)!;
+  const inward = qrot(qconj(rig.restWorld.get(c.trunk)!.r), [0, -RIG_IN * open(0, RIG_OUT), 0]);
+  p.set(c.chest, { ...chest, t: [chest.t[0] + inward[0], chest.t[1] + inward[1], chest.t[2] + inward[2]] });
   const face = open(0.1, 0.8);
-  setTurn(rig, p, c.nape, qmul(shoulders, qaxis([1, 0, 0], deg(-HEAD_ON_FRONT * 0.4 * face))));
+  setTurn(rig, p, c.nape, qmul(shoulders, qaxis([1, 0, 0], deg(-HEAD_ON_FRONT * 0.1 * face))));
   setTurn(rig, p, c.skull, qmul(shoulders, qaxis([1, 0, 0], deg(-HEAD_ON_FRONT * face))));
+  const folded = 1 - open(FOLD_FROM, 0.95);
+  if (folded > 0) foldArms(rig, p, c, shoulders, folded);
   for (const s of SIDES) {
-    for (const part of ['arm', 'fore'] as const) setTurn(rig, p, c.limb(part, s), limb(part, s, shoulders, open(0, s === 'L' ? 0.2 : 0.34)));
+    if (folded === 0) for (const part of ['arm', 'fore'] as const) setTurn(rig, p, c.limb(part, s), limb(part, s, shoulders, open(0, s === 'L' ? 0.2 : 0.34)));
     const legs = open(0.25, 1);
     for (const part of ['leg', 'calf'] as const) setTurn(rig, p, c.limb(part, s), limb(part, s, hips, legs));
     setTurn(rig, p, c.limb('boot', s), qmul(hips, qaxis([0, 0, 1], deg(FOOT_ON_FRONT * open(0.15, 0.85)))));

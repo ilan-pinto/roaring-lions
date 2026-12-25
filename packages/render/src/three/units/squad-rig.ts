@@ -162,6 +162,8 @@ export interface SquadRig {
   readonly depthHistory: { t: number; d: number; h: KneelHeading }[];
   /** True while a squad-mode team is drawn as ONE rig (a two-man team carrying a casualty). */
   asOne: boolean;
+  /** GH-3152: the casualty in its hands, on his way from how he lay to the pull. */
+  casualtyEase: PoseEase | null;
 }
 
 /** The bone that carries the casualty in a medic team's own GLB: the prefix of the figure whose clips drive it, then this. */
@@ -264,7 +266,7 @@ export function buildSquadRig(
       shown: true,
     };
   });
-  return { squad, figures, formationYaw: 0, shots: 0, started: false, depthHistory: [], asOne: false };
+  return { squad, figures, formationYaw: 0, shots: 0, started: false, depthHistory: [], asOne: false, casualtyEase: null };
 }
 
 const _q = new THREE.Quaternion();
@@ -295,15 +297,11 @@ export function keepClean(f: FigureRig): void {
  * went on top of it, sixty times a second. Where the value did change the mixer overwrites this.
  */
 export function putBackClean(rig: SquadRig): void {
+  takePoseEaseOff(rig.casualtyEase);
   for (const f of rig.figures) {
     if (f.rootY !== null && f.legs) f.legs.root.position.y = f.rootY;
     f.rootY = null;
-    if (f.ease) for (const b of f.ease.bones) {
-      if (!b.put) continue;
-      b.bone.quaternion.copy(b.q);
-      b.bone.position.copy(b.p);
-      b.put = false;
-    }
+    takePoseEaseOff(f.ease);
     if (!f.turned) continue;
     for (const c of f.clean) c.bone.quaternion.copy(c.q);
     f.turned = false;
@@ -319,21 +317,37 @@ export function easeFrom(f: FigureRig, at: { readonly x: number; readonly z: num
     if (!(o as THREE.Bone).isBone) return;
     const fromP = o.position.clone();
     if (o.parent === f.group) fromP.add(new THREE.Vector3(to.x - at.x, 0, to.z - at.z));
-    bones.push({ bone: o, fromQ: o.quaternion.clone(), fromP, q: new THREE.Quaternion(), p: new THREE.Vector3(), put: false });
+    bones.push(easeBone(o, o.quaternion.clone(), fromP));
   });
   return { t: 0, bones };
 }
 
+/** `bone`, on its way from (`fromQ`, `fromP`), in its parent's frame. */
+export function easeBone(bone: THREE.Object3D, fromQ: THREE.Quaternion, fromP: THREE.Vector3): PoseEase['bones'][number] {
+  return { bone, fromQ, fromP, q: new THREE.Quaternion(), p: new THREE.Vector3(), put: false };
+}
+
+/** Last frame's share of the old pose off again, before the mixer runs. */
+export function takePoseEaseOff(e: PoseEase | null): void {
+  for (const b of e?.bones ?? []) {
+    if (!b.put) continue;
+    b.bone.quaternion.copy(b.q);
+    b.bone.position.copy(b.p);
+    b.put = false;
+  }
+}
+
 /** After the mixer, before his upper body is turned: the clip's pose, less what is left of the one he came from. */
 export function stepEase(f: FigureRig, dt: number): void {
-  const e = f.ease;
-  if (!e) return;
+  f.ease = stepPoseEase(f.ease, dt);
+}
+
+/** ... for any bones; null once nothing is left of the old pose. */
+export function stepPoseEase(e: PoseEase | null, dt: number): PoseEase | null {
+  if (!e) return null;
   const u = Math.min(1, e.t / EASE_S);
   e.t += dt;
-  if (u >= 1) {
-    f.ease = null;
-    return;
-  }
+  if (u >= 1) return null;
   const w = u * u * (3 - 2 * u);
   for (const b of e.bones) {
     b.q.copy(b.bone.quaternion);
@@ -342,6 +356,7 @@ export function stepEase(f: FigureRig, dt: number): void {
     b.bone.position.lerpVectors(b.fromP, b.p, w);
     b.put = true;
   }
+  return e;
 }
 
 const LOW_BONE = /_(foot|shin)_[LR]$/;
@@ -467,6 +482,7 @@ export function setDrawnAsOne(
 ): void {
   if (rig.asOne === one) return;
   rig.asOne = one;
+  rig.casualtyEase = null;
   if (one) {
     stopSquadPlayers(rig);
     for (const f of rig.figures) {
