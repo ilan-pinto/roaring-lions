@@ -18649,8 +18649,12 @@ export class Sim {
       this.focusLost[j] = 0;
       this.attackMove[j] = 1;
       this.sweepOrder[j] = 0;
-      this.moving[j] = 0;
-      this.fieldRef[j] = -1;
+      // GH-18 x GH-2990 (save epoch 11): a hull clearing the hull it stands in finishes first, as `stepFocus` lets it;
+      // its order is over either way, and the clearing stops it when it is clear.
+      if (!this.sepClearing(j)) {
+        this.moving[j] = 0;
+        this.fieldRef[j] = -1;
+      }
     }
     this.pendingEvents.push({ kind: 'surrendered', tick: this.tickCount, entity: i, by });
   }

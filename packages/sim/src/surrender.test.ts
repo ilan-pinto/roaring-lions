@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from './sim';
 import { encodeSim, internals, restoreSim } from './snapshot';
-import { IDENTIFIED_AT, PRISONER_PROCESS_TICKS, SURRENDER_QUIET_TICKS, UNPIN_AT } from './tuning';
+import { IDENTIFIED_AT, PRISONER_PROCESS_TICKS, SEP_THRU_CLEAR, SURRENDER_QUIET_TICKS, UNPIN_AT } from './tuning';
 
 // GH-18 B1 (GH-2813): surrender and prisoners, the engine (design GH-2794 §2, §3, §9 T1-T11). Every world here calls
 // `enableSurrender()` except T9's, which is the proof that a world that does not is untouched.
@@ -299,6 +299,26 @@ describe('surrender (GH-18 B1)', () => {
     for (let t = 0; t < 3 * S; t++) step(w.sim, [w.enemy]);
     expect(w.sim.isPrisoner(w.enemy)).toBe(true);
     expect(w.sim.tnProgress[route]).toBe(at);
+  });
+
+  // Save epoch 11 (GH-3008), GH-18 x GH-2990: the hand-back below was copied from `stepFocus`'s ended-order branch before the
+  // passing rule changed it. A hull clearing the hull it stands in must finish (`stepMovement` drops the clearing of a hull
+  // that is not moving, and it then rests inside the other one), so its order ends and its stop is left to the clearing.
+  it('a hull clearing a parked hull loses its order when its target gives up, and is not stopped inside the other hull', () => {
+    const giveUp = (clearing: boolean): { prisoner: boolean; focus: number; moving: number; pass: number } => {
+      const w = world(true);
+      rout(w.sim, w.enemy);
+      const tank = w.sim.spawn(w.types[TANK.id], 0, fx.from(16.5), fx.from(4.5));
+      w.sim.spawn(w.types[CAPTOR.id], 0, fx.from(15.5), Y);
+      w.sim.identifyTo(0, w.enemy);
+      w.sim.state.focusTarget[tank] = w.enemy;
+      w.sim.state.moving[tank] = 1;
+      if (clearing) w.sim.state.sepThru[tank] = SEP_THRU_CLEAR + 1;
+      (w.sim as unknown as { trySurrender(i: number): void }).trySurrender(w.enemy);
+      return { prisoner: w.sim.isPrisoner(w.enemy), focus: w.sim.state.focusTarget[tank], moving: w.sim.state.moving[tank], pass: w.sim.state.sepThru[tank] };
+    };
+    expect(giveUp(false)).toEqual({ prisoner: true, focus: -1, moving: 0, pass: 0 }); // as before: the order ends and the hull stops
+    expect(giveUp(true)).toEqual({ prisoner: true, focus: -1, moving: 1, pass: SEP_THRU_CLEAR + 1 });
   });
 
   it('an attack order given before he gave up ends at the surrender; one given after it may still name him', () => {
