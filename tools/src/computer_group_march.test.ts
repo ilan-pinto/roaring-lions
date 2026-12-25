@@ -1,6 +1,6 @@
 // GH-1626: on Wadi Tarfan Large a Sarim computer's 2.0 tiles/s gun truck outran its 0.7 tiles/s Kornet teams across a 66-tile march and razed a
 // passive human camp alone, 35 s in, at every level. Every level now marches as a group (the fast units are walked out at the slowest's pace),
-// the looser the harder: Easy in step, Medium 1.3x, Hard 1.5x. One real match per level and matchup, the human passive: how long the camp lasts is
+// the looser the harder: Easy in step, Medium 1.15x, Hard 1.5x. One real match per level and matchup, the human passive: how long the camp lasts is
 // the whole witness, and it falls Easy > Medium > Hard, none of them at the old 35 s.
 import { describe, expect, it } from 'vitest';
 import { playMatch } from './backtest/computer-ladder-match';

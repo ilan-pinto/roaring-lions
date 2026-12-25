@@ -56,7 +56,7 @@ describe('the chosen level reaches the computer seat, through the real setup pat
   // The human plays KDF on wadi_tarfan, so the computer is Sarim: its handicap row is the Kornet cells (data/computer/levels.json).
   it.each([
     ['easy', { atgm_cell: 8 }, { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1 }],
-    ['medium', { atgm_cell: 4 }, { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.3, retreatRatio: 1 }],
+    ['medium', { atgm_cell: 4 }, { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1 }],
     ['hard', undefined, { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3 }],
   ] as const)('%s: the config names it on the computer seat, the seat is built for it, the handicap is its row', async (level, withhold, options) => {
     const c = await startAt(level, 'wadi_tarfan', 'kdf');
