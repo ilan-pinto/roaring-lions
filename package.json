@@ -124,7 +124,8 @@
     "stills:cinematics": "pnpm --filter @lions/tools stills:cinematics --",
     "trailer:frames": "pnpm --filter @lions/tools trailer:frames --",
     "trailer:capture": "pnpm --filter @lions/tools trailer:capture --",
-    "trailer:audio": "pnpm --filter @lions/tools trailer:audio --"
+    "trailer:audio": "pnpm --filter @lions/tools trailer:audio --",
+    "launcher:meshes": "pnpm --filter @lions/tools launcher:meshes"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

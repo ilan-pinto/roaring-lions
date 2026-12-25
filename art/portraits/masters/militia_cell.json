@@ -2,7 +2,7 @@
   "unit": "militia_cell",
   "variant": "team",
   "source": "assets/meshes/militia_cell.glb",
-  "source_sha256": "63c6c8bec7741578fec824fce6c7e6d11d93175d61d28a09b910b7cb4ee5d1e0",
+  "source_sha256": "bcfa8ca13702309845ec82a53520fe971b7625a6066d10ec1fde3a33f40ba6a2",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.94
   ],
   "materials": {
-    "baked": 6,
+    "baked": 7,
     "flat": 0
   }
 }

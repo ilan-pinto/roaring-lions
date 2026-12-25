@@ -354,6 +354,8 @@ def build(pose="grip", side="R", S=REF_STATURE, proxy=None, kind="living", verbo
     s = S / REF_STATURE
     if kind == "fist":
         return _fist(side, s)
+    if pose == "open":
+        return _open(side, s)
     P = POSES[pose]
     m = Mesh()
     rep = {"pose": pose, "side": side, "scale": s}
@@ -533,6 +535,97 @@ def _fist(side, s):
         raise SystemExit(f"[hands] fist {len(tris)} triangles, the cap is {FIST_CAP}")
     return dict(verts=verts, tris=tris, normals=normals, groups=list(m.g), bands=list(m.bands), proxy=None, pose="fist", side=side, scale=s, fingers=[], thumb={},
                 x_ref=0.0, triangles=len(tris), by_group={"fist": len(tris)})
+
+
+# -- the OPEN hand (GH-2817, the surrender) --------------------------------------
+# Fingers out, 5 to 10 degrees of bend at each joint, 3 to 5 between neighbours, the thumb relaxed 30 to 40 off
+# the palm. Its own function, so no line the Rifle Squad's poses run through changes. Every finger, the thumb and
+# the palm are CLOSED shells (the grip hands leave the buried ends open); the glove's gauntlet is left out, because
+# the forearm sleeve's cuff covers the wrist.
+OPEN_FLEX = (7.0, 8.0, 6.0)              # knuckle, middle, tip
+OPEN_ABD = (6.0, 2.0, -2.0, -6.0)        # index .. little, degrees toward the thumb: 4 between neighbours
+OPEN_THUMB = dict(base_abd=34.0, base_flex=10.0, mcp=8.0, ip=8.0)
+OPEN_SIDES = (10, 6, 6)                  # palm, finger, thumb
+OPEN_STUB = (0.062, 0.040, -0.026)       # the wrist stub inside the sleeve: breadth, thickness, y
+
+
+def _close_holes(m, group):
+    """Fan every open boundary loop, wound against its neighbours, so each shell is closed."""
+    edges = {(a, b) for t in m.t for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))}
+    nxt = {b: a for (a, b) in sorted(edges) if (b, a) not in edges}
+    while nxt:
+        start = min(nxt)
+        loop = [start]
+        while True:
+            v = nxt.pop(loop[-1])
+            if v == start:
+                break
+            loop.append(v)
+        for i in range(1, len(loop) - 1):
+            m.tri(loop[0], loop[i], loop[i + 1], group)
+
+
+def _open(side, s):
+    m = Mesh()
+    n_palm, n_finger, n_thumb = OPEN_SIDES
+    ys = (0.0, 0.036, 0.072, 0.107)
+    br = (0.060, 0.078, 0.090, PALM_BREADTH)
+    th = (0.033, PALM_THICK, 0.034, KNUCKLE_THICK)
+    xc = (0.0, -0.005, -0.004, 0.0)
+    arc = lambda x: float(np.interp(x / s, [-0.047, -0.0355, -0.0120, 0.0120, 0.0355, 0.047],
+                                    [KNUCKLE_Y[0] - 0.004, KNUCKLE_Y[0], KNUCKLE_Y[1], KNUCKLE_Y[2], KNUCKLE_Y[3], KNUCKLE_Y[3] - 0.005]))
+    rings = [[np.array((a, OPEN_STUB[2] * s, b)) for (a, b) in _ngon(n_palm, OPEN_STUB[0] * s, OPEN_STUB[1] * s)]]
+    for k in range(4):
+        # the knuckle ring is thinned onto the fingers' own section, so no step shows at a finger's root
+        tk, zc = (th[k], 0.0) if k < 3 else (0.022, -0.003)
+        rings.append([np.array((a + xc[k] * s, ys[k] * s if k < 3 else arc(a) * s, b + zc * s)) for (a, b) in _ngon(n_palm, br[k] * s, tk * s)])
+    last = np.mean(np.array(rings[-1]), axis=0)
+    _loft(m, "palm", rings, apex=last + np.array((0.0, 0.004 * s, 0.0)))
+    _close_holes(m, "palm")                                 # the wrist stub's end
+    fingers = []
+    for i in range(4):
+        K = np.array((FINGER_X[i] * s, KNUCKLE_Y[i] * s, FINGER_Z * s))
+        lens = [FINGER_LEN[i] * s * f for f in PHALANX]
+        pts, dirs = _chain(K, lens, OPEN_FLEX, dirs_out=True)
+        al = math.radians(OPEN_ABD[i])
+        Rz = np.array(((math.cos(al), -math.sin(al), 0.0), (math.sin(al), math.cos(al), 0.0), (0.0, 0.0, 1.0)))
+        pts = (pts - K) @ Rz.T + K
+        dirs = [Rz @ d for d in dirs]
+        w0 = FINGER_W[i] * s
+        _tube(m, f"finger{i}", pts, dirs, [w0, w0 * 1.04, w0 * 0.99, w0 * 0.90], FINGER_T, 0.006 * s, s, n=n_finger, phase=90.0, u=Rz[:, 0])
+        _close_holes(m, f"finger{i}")
+        fingers.append(dict(angles=list(OPEN_FLEX), hit=[False] * 3, K=K.tolist(), pts=pts.tolist()))
+    tp = OPEN_THUMB
+    cmc = np.array((-0.020 * s, 0.012 * s, -0.003 * s))      # the root is set deep in the palm, so no blunt end shows
+    bf, ba = math.radians(tp["base_flex"]), math.radians(tp["base_abd"])
+    meta = _unit((-math.sin(ba) * math.cos(bf), math.cos(ba) * math.cos(bf), -math.sin(bf)))
+    mcp = cmc + meta * 0.046 * s
+    zdown = np.array((0.0, 0.0, -1.0))
+
+    def bend(d, deg):
+        nrm = _unit(zdown - np.dot(zdown, d) * d)
+        a = math.radians(deg)
+        return _unit(d * math.cos(a) + nrm * math.sin(a))
+
+    d1 = bend(meta, tp["mcp"])
+    p1 = mcp + d1 * THUMB_LEN[0] * s
+    d2 = bend(d1, tp["ip"])
+    p2 = p1 + d2 * THUMB_LEN[1] * s
+    w = THUMB_W * s
+    _thumb_tube(m, np.array([cmc, cmc + (mcp - cmc) * 0.5, mcp, p1, p2]), [meta, meta, d1, d2],
+                [w * 0.95, w * 1.55, w * 1.05, w * 0.95, w * TIP_TAPER], s, n=n_thumb)
+    _close_holes(m, "thumb")
+    verts, tris = m.arrays()
+    normals = m.normals()
+    if side == "L":
+        verts = verts * np.array((-1.0, 1.0, 1.0))
+        normals = normals * np.array((-1.0, 1.0, 1.0))
+        tris = tris[:, ::-1]
+    if len(tris) > TRIANGLE_CAP:
+        raise SystemExit(f"[hands] open {side}: {len(tris)} triangles, the cap is {TRIANGLE_CAP}")
+    return dict(verts=verts, tris=tris, normals=normals, groups=list(m.g), bands=list(m.bands), proxy=None, pose="open", side=side, scale=s,
+                fingers=fingers, thumb=dict(cmc=cmc.tolist(), mcp=mcp.tolist(), p1=p1.tolist(), p2=p2.tolist()), x_ref=0.0,
+                triangles=len(tris), by_group={g: m.g.count(g) for g in dict.fromkeys(m.g)})
 
 
 # -- measuring (the same L x W x T the review used, numpy only) ------------------

@@ -27,6 +27,9 @@
  *             last, from `kneel` or `idle`. It is
  *             idempotent: `--step=pinned` runs it ALONE on a file already
  *             through the pass, and replaces its own clip.
+ *   surrender `surrenderIn` and `surrender` for the pilot team, built from
+ *             `pinned` (`motion/surrender.ts`, GH-2817); idempotent,
+ *             `--step=surrender`.
  *   places    a figure's place moved in every clip, for a team that declares
  *             `places` (`motion/places.ts`), over everything above;
  *             idempotent, `--step=places`.
@@ -48,6 +51,7 @@ import { applyKneel } from './motion/kneel';
 import { applySpotter } from './motion/spotter';
 import { applyFireKneels } from './motion/fire-kneels';
 import { applyPinned, needsPinned } from './motion/pinned';
+import { applySurrender, SURRENDER_TEAMS } from './motion/surrender';
 import { applyPlaces } from './motion/places';
 import { applyWork } from './motion/work';
 import { applyRescue } from './motion/rescue';
@@ -109,6 +113,8 @@ export function runMotionPass(doc: Document, id: string, spec: MotionTeam, base:
   if (spec.mortar) lines.push(...applyMortarCrew(doc, id));
   // The Spike team's own clips, over everything above (`motion/at-team.ts`).
   if (spec.atTeam) lines.push(...applyAtTeam(doc, id));
+  // After every writer of `pinned`: the surrender starts from its first frame.
+  if (SURRENDER_TEAMS.has(id)) lines.push(...applySurrender(doc, id));
   // Over every clip, so after all of them (`motion/places.ts`).
   if (spec.places) lines.push(...applyPlaces(doc, id, spec.places, spec.corpseShift));
   // A figure with modelled hands carries five more bones a figure and denser held clips: drop what never moves.
@@ -136,11 +142,12 @@ async function main(): Promise<void> {
   // --base=<label>: what `rl_motion.base` records for a working-tree input
   // that is not plain git (mortar_crew: `13f667ff+mortar-graft`).
   const baseLabel = args.find((a) => a.startsWith('--base='))?.slice(7);
-  // --step=pinned: only the pinned huddle, on files already through the pass. --step=places: only `MotionTeam.places`.
+  // --step=pinned: only the pinned huddle, on files already through the pass. --step=surrender: only the surrender
+  // clips. --step=places: only `MotionTeam.places`.
   // --step=lift: only the carried item's `move` and `moveFire` pose (`motion/carry.ts`).
   const step = args.find((a) => a.startsWith('--step='))?.slice(7);
-  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'places' && step !== 'lift') {
-    throw new Error(`motion: unknown --step=${step} (only "pinned", "work", "places" or "lift")`);
+  if (step !== undefined && step !== 'pinned' && step !== 'work' && step !== 'surrender' && step !== 'places' && step !== 'lift') {
+    throw new Error(`motion: unknown --step=${step} (only "pinned", "work", "surrender", "places" or "lift")`);
   }
   const ids = only ? only.split(',') : Object.keys(MOTION_TEAMS);
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -184,6 +191,17 @@ async function main(): Promise<void> {
       }
       writeFileSync(outFile ?? file, await io.writeBinary((applyWork(doc, id, spec.work, spec.workShows), doc)));
       console.log(`MOTION ${id}`);
+      continue;
+    }
+    if (step === 'surrender') {
+      if (!SURRENDER_TEAMS.has(id)) {
+        console.log(`MOTION ${id}: not a surrender team, no surrender clips`);
+        continue;
+      }
+      const lines = applySurrender(doc, id);
+      writeFileSync(outFile ?? file, await io.writeBinary(doc));
+      console.log(`MOTION ${id}`);
+      for (const l of lines) console.log(`  ${l}`);
       continue;
     }
     // A spotter's arms and glasses (`motion/spotter.ts`) are solved over the kneel the pinned clip is built from: a pinned-only

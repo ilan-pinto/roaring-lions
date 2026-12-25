@@ -206,6 +206,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OWN_OUTLINE_KEY } from './surrender-arms';
 import { TILE_W } from '../../project';
 import { MESH_UNITS_PER_TILE } from './mesh-anim';
 import { SILHOUETTE_RENDER_ORDER } from './render-order';
@@ -793,6 +794,8 @@ function silhouetteAttributes(mesh: THREE.Mesh): string[] {
  */
 function canShareSilhouette(a: THREE.Mesh, b: THREE.Mesh): boolean {
   if (a.parent !== b.parent) return false;
+  // GH-2817: a body mesh that is shown and hidden on its own keeps its own outline.
+  if (a.userData[OWN_OUTLINE_KEY] === true || b.userData[OWN_OUTLINE_KEY] === true) return false;
   const sa = a as THREE.SkinnedMesh;
   const sb = b as THREE.SkinnedMesh;
   if (Boolean(sa.isSkinnedMesh) !== Boolean(sb.isSkinnedMesh)) return false;
@@ -1260,7 +1263,8 @@ export function attachMeshSilhouette(
       const data = clone.userData as SilhouetteUserData;
       data.rl_silhouette = true;
       data.rl_silhouette_of = head.name;
-      head.parent?.add(clone);
+      // GH-2817: as its child, an own-outline body hides its outline with itself (the body sits at identity).
+      (head.userData[OWN_OUTLINE_KEY] === true ? head : head.parent)?.add(clone);
       created.push(clone);
       recordOfSilhouette.set(clone, { group: sub, originals: sub.map((m) => m.geometry), straight: geometry });
       for (const m of sub) silhouetteOfBody.set(m, clone);

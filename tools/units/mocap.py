@@ -180,7 +180,7 @@ LOOPED = ("idle", "move", "moveFire")
 #: solve plants the lowest point of the whole BODY instead of a boot.
 DEATH = ("fall", "fallAlt", "down", "wreck", "wreckAlt")
 BODY_STRIDE = 3
-HELD_ROLES = ("weapon", "metal", "webbing")
+HELD_ROLES = ("weapon", "launcher", "metal", "webbing")
 #: A capture frame whose lowest foot joint is within this of the clip's own
 #: lowest is a frame with a foot on the ground.
 CONTACT_M = 0.03

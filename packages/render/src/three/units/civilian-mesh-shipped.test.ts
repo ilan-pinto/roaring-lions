@@ -52,7 +52,7 @@ const CIVILIAN_MESHES = `${REPO}art/meshes/civilians/`;
  *  `tools/civilian_roles.py`, which enforces the same rule on the build side;
  *  kept by hand across the language boundary the same way
  *  `validate_mesh_assets.py`'s `DECOR_ROLES` mirrors `decor-role.ts`. */
-const FORBIDDEN_CIVILIAN_ROLES = ['webbing', 'weapon', 'charge'] as const;
+const FORBIDDEN_CIVILIAN_ROLES = ['webbing', 'weapon', 'launcher', 'charge'] as const;
 
 /** The four figures, by file basename. */
 function shippedFigures(): string[] {
@@ -143,6 +143,7 @@ describe('shipped civilian GLBs', () => {
     expect(roles).toContain('wood');
     expect(roles).toContain('metal');
     expect(roles).not.toContain('weapon');
+    expect(roles).not.toContain('launcher');
   });
 
   it.each(shippedFigures())(

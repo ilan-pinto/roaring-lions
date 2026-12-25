@@ -2,7 +2,7 @@
   "unit": "mortar_crew",
   "variant": "team",
   "source": "assets/meshes/mortar_crew.glb",
-  "source_sha256": "d2aa7ae41f3a73835fc628c187f471136b6ac558102a98ba245abc0b5520656f",
+  "source_sha256": "8de57a2463adf5e1b88ecc268f63273ff4174d8aacaaece8a7a87c4ee3d36f72",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -17,7 +17,7 @@
     0.8397
   ],
   "materials": {
-    "baked": 5,
+    "baked": 6,
     "flat": 0
   }
 }

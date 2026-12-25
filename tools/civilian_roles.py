@@ -59,7 +59,7 @@ failure, not a code review.
 
 #: Roles the closed set allows but a civilian must never carry -- see the
 #: module docstring.
-FORBIDDEN_ROLES = ("webbing", "weapon", "charge")
+FORBIDDEN_ROLES = ("webbing", "weapon", "launcher", "charge")
 
 #: The closed vocabulary, mirroring `MESH_ROLES` in
 #: `packages/render/src/three/units/mesh-role.ts`. Kept by hand the same way

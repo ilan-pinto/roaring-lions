@@ -124,7 +124,8 @@
     "net:budget": "tsx src/net/budget-measure.ts",
     "net:soak": "tsx src/net/soak.ts",
     "net:capacity": "tsx src/net/relay-capacity.ts",
-    "net:hidden-tab": "tsx src/net/hidden-tab-proof.ts"
+    "net:hidden-tab": "tsx src/net/hidden-tab-proof.ts",
+    "launcher:meshes": "tsx src/meshes/launcher-pass.ts"
   },
   "dependencies": {
     "@lions/data": "workspace:*",

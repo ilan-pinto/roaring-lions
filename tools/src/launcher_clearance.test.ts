@@ -109,7 +109,7 @@ const MOUNTED: readonly (readonly [string, string, readonly string[], readonly s
   // forearms -- a hand on a grip touches it by design (3 samples). Measured
   // before excluding them: head/neck 397 and torso 60 in `pinned` when the
   // huddle folded him into the tube (`crew-fire.ts`'s applyCrewPinned).
-  ['atgm_cell.glb', 'the ATGM post vs its crew', ['idle', 'fire', 'pinned'], ['weapon'], 'prop', /^atgm_crew(1_|0_(?!forearm))/],
+  ['atgm_cell.glb', 'the ATGM post vs its crew', ['idle', 'fire', 'pinned'], ['launcher'], 'prop', /^atgm_crew(1_|0_(?!forearm))/],
   // Unit polish (14 Oct): the raised B8 mortar grafted in (`mortar-graft.ts`),
   // slid from kit's x 0.22 until clear of both kneelers (94 samples inside at
   // 0.22, 0 at +0.24) plus 0.05; the gunner's inboard hand closes on the
