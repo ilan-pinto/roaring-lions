@@ -543,9 +543,11 @@ const blend = (a: Xf, b: Xf, u: number): Xf => ({
 });
 
 /** Every node `pinned` keys, one time grid, constant channels cut to two keys and
- *  identical key data shared: a clip costs what moves in it. */
+ *  identical key data shared: a clip costs what moves in it. A node in `follows` is keyed as the node it follows
+ *  (a headcloth's bone as its head, GH-2961): the same keys, so the same data, and it costs no key of its own. */
 function writeClipShared(
   doc: Document, name: string, nodes: readonly Node[], times: readonly number[], poses: readonly Pose[], stepped: readonly Node[] = [],
+  follows: ReadonlyMap<Node, Node> = new Map(),
 ): Animation {
   const anim = doc.createAnimation(name);
   const buffer = doc.getRoot().listBuffers()[0];
@@ -565,7 +567,7 @@ function writeClipShared(
     const paths = /_(openliner|shball_[LR])$/.test(node.getName()) ? (['scale'] as const) : (['translation', 'rotation', 'scale'] as const);
     for (const path of paths) {
       const rows = poses.map((p) => {
-        const x = p.get(node)!;
+        const x = p.get(follows.get(node) ?? node)!;
         return path === 'translation' ? [...x.t] : path === 'rotation' ? [...x.r] : [x.s, x.s, x.s];
       });
       const still = rows.every((r) => r.every((v, i) => Math.abs(v - rows[0][i]) <= 1e-6));
@@ -643,6 +645,11 @@ function surrender(doc: Document, id: string): string[] {
   });
   const worn = OPEN_ARM_TEAMS[id] ? men.flatMap((m) => ['openup_L', 'openup_R', 'openfore_L', 'openfore_R', 'openliner', 'shball_L', 'shball_R'].map((n) => rig.node(`${m.prefix}_${n}`)).concat(m.arms.map((a) => a.upper))) : [];
   const nodes = [...new Set([...tracks.values()].map((t) => t.node).concat(armed.map((i) => men[i].weapon!), optics.map((o) => o.bone), worn))];
+
+  // GH-2961 gives a headcloth a bone of its own, a sibling of the head with the head's rest, and every living clip keys it as the head
+  // (`motion/headcloth.ts`). This step lifts and turns the head, so its two clips key the cloth as the head too: left at the huddle's
+  // keys it stayed where the bowed head had been. A file with no such bone is written as before, to the byte.
+  const clothFollows = new Map(men.flatMap((m) => (rig.has(`${m.prefix}_cloth`) ? [[rig.node(`${m.prefix}_cloth`), m.head] as const] : [])));
 
   const carried = (pose: Pose, joint: Node, p: V3): V3 => carry(rig, (n) => rig.worldOf(n, pose), joint, p);
   // The huddle's own hold, per man: where each hand sits on the weapon and which way its elbow points.
@@ -817,7 +824,7 @@ function surrender(doc: Document, id: string): string[] {
       if (t < swapS - 1e-9) for (const n of arms.hiddenHold) inPoses[i].set(n, { ...shown.get(n)!, s: inPoses[i].get(n)!.s });
     }
   }
-  writeClipShared(doc, 'surrenderIn', nodes, inTimes, inPoses, arms?.stepped);
+  writeClipShared(doc, 'surrenderIn', nodes, inTimes, inPoses, arms?.stepped, clothFollows);
 
   const loopTimes = grid(SURRENDER_LOOP_S, SURRENDER_LOOP_FPS);
   const loopPoses = loopTimes.map((t, i) => {
@@ -833,7 +840,7 @@ function surrender(doc: Document, id: string): string[] {
     for (const j of armed) p.set(men[j].weapon!, rig.localFor(men[j].weapon!, holds[j]!.rest, p));
     return p;
   });
-  writeClipShared(doc, 'surrender', nodes, loopTimes, loopPoses, arms?.stepped);
+  writeClipShared(doc, 'surrender', nodes, loopTimes, loopPoses, arms?.stepped, clothFollows);
 
   const scene = root.listScenes()[0];
   scene.setExtras({ ...((scene.getExtras() ?? {}) as Record<string, unknown>), rl_surrender: { version: SURRENDER_VERSION } });
