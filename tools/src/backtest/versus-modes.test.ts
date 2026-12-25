@@ -689,7 +689,10 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // dev leaves standing in one place with the Lavi and the Namer halted to fire in front of it (three hulls within 0.2 tile) drives out of them. Side 1's raid then
     // arrives in another order, and at tick 1400 side 0 alone holds the other flag: side 0 by the objective, where both held at once (`mutual`), at the same tick.
     // Were { hash 713083585, digest 2869811842 } (wadi_tarfan) and { hash 30520901, digest 4231359619, `mutual` at 1400 } (rujm_sawda); dev's movement reads those (watched).
-    wadi_tarfan: { probe: { hash: 3176014634, digest: 3515045679 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    // Re-read for save epoch 11 (GH-3008), where GH-2962 / GH-2990 meets GH-2946 (a round's wounds are settled once, PR 3030): wadi_tarfan's world hash at tick 1000
+    // moves; the runtime digest and the game's result do not (still `mutual` at 1240). rujm_sawda does not move. Was { hash 3176014634 }, which the passing rule
+    // reads on a base without GH-2946, and which every joined step before the passing rule reads too (watched, step by step).
+    wadi_tarfan: { probe: { hash: 3455888044, digest: 3515045679 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
     rujm_sawda: { probe: { hash: 2036206874, digest: 207594071 }, result: { winner: 0, by: 'objective', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
