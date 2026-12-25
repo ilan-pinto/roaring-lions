@@ -94,15 +94,15 @@ const smooth = (u: number): number => {
 /** His arms once he is on his back, in his trunk's own frame as he lies (x toward his head, y up, z out to that arm's side):
  *  laid on his belly, slantwise because a forearm and hand are longer than he is wide, the `_L` one over the other, clear of
  *  the men who kneel and walk beside him. One pose for the whole rescue, found by search over his own shape: his hands rest
- *  on him both when he lies flat and when the drag holds his back up. */
+ *  on him both when he lies flat and when the drag holds his back up, and no elbow stands over his chest. */
 const FOLDED: { readonly [part: string]: V3 } = {
-  arm_L: [-0.76, 0.62, 0.18],
-  fore_L: [-0.41, 0.01, -0.91],
-  arm_R: [-0.82, 0.56, 0.14],
-  fore_R: [0.4, -0.17, -0.9],
+  arm_L: [-0.81, 0.57, 0.17],
+  fore_L: [-0.31, 0.05, -0.95],
+  arm_R: [-0.91, 0.38, 0.17],
+  fore_R: [0.56, 0.01, -0.83],
 };
 /** ... and each forearm turned about its own length, degrees, so that the palm is down. */
-const PALM_DOWN: { readonly [side in Side]: number } = { L: -41, R: 51 };
+const PALM_DOWN: { readonly [side in Side]: number } = { L: -37, R: 36 };
 
 /** His arms folded over his belly (share `w` of the way from his sides), his trunk turned by `trunk`. */
 export function foldArms(rig: Rig, p: Pose, c: CasualtyRig, trunk: Q, w = 1): void {

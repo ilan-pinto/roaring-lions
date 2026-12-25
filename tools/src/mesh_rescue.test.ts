@@ -1012,6 +1012,18 @@ describe('he lies whole and at rest (GH-3152)', () => {
     }
   });
 
+  /** How far his arms stand over the top of the rest of his trunk, metres. */
+  const armsOver = (tris: readonly Tri[]) => {
+    const top = (keep: (t: Tri) => boolean) => Math.max(...tris.filter(keep).flatMap((t) => t.p.map((p) => p[1])));
+    return top((t) => isArm(t.joint)) - top((t) => t.joint === `${CASUALTY}_trunk` || t.joint === `${CASUALTY}_rig`);
+  };
+
+  it.each([RESCUE_CLIPS.medicTreat, RESCUE_CLIPS.medicCarry])('%s: no elbow stands up over his chest', (clip) => {
+    const over = armsOver(him(doc, clip));
+    console.log(`${clip}: his arms ${(over * 100).toFixed(1)} cm over his chest`);
+    expect(over).toBeLessThan(0.04);
+  });
+
   it('control: a hand 6 cm up, and one 6 cm in, are read', () => {
     const tris = him(doc, RESCUE_CLIPS.medicTreat);
     const lift = (by: number) => tris.map((t) => (t.joint === `${CASUALTY}_fore_L` ? { ...t, p: t.p.map(([x, y, z]) => [x, y + by, z]) as unknown as Tri['p'] } : t));
