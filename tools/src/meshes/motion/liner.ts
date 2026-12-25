@@ -460,7 +460,10 @@ function holdOverLowest(doc: Document, men: readonly string[], base: number, fir
       asks.push({ rows: mesh.heightRows(pose, verts), floor: Float64Array.from(placed, ({ man }) => low.get(man)! + OVER_LOWEST_M) });
     }
   }
-  const at = placed.map(({ v }) => position.getElement(v, []) as V);
+  const at = placed.map(({ v }): V => {
+    const p = position.getElement(v, [0, 0, 0]);
+    return [p[0], p[1], p[2]];
+  });
   const moved = new Set<number>();
   for (let round = 0; ; round++) {
     let worst = 0;
