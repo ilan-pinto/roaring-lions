@@ -19,8 +19,7 @@ export const HEAVIEST_MISSION = 'beit_sahwan_3_clearance';
  *  `mina_sahil_1`'s logistics pay for by its 14th minute (both income zones held), chosen with the full-size pictures; the
  *  brigade account that reads it owns these nine. A page of its own loads the mission with that account, puts every loaded
  *  type in view (`memory-late.ts`) and is judged on the card against the mission ceiling. With the pictures at full size it
- *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry: vehicles and infantry ordered
- *  within the same money read 1,010.5 MiB at half size on Metal, 4.5 under the ceiling, and nothing watches that case. */
+ *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry: `MIXED_ORDERS_READING` does. */
 export const ORDERS_READING = {
   mission: 'mina_sahil_1_buildup',
   vehicles: [
@@ -35,6 +34,22 @@ export const ORDERS_READING = {
     'veh_ambulance',
   ],
 } as const;
+
+/** GH-3179: vehicles and infantry ordered together, inside the same money (3,701 of the 3,720 the mission pays by minute 14).
+ *  It is the case that sits closest to the ceiling: foot teams keep full-size pictures, so it read 1,010.9 MiB on Metal with
+ *  half-size vehicles, 4.1 under, and 1,049.1 with the infantry art that was finished and waiting to land on 25 Dec 2026.
+ *  Read the way `ORDERS_READING` is, and judged against the same ceiling. */
+export const MIXED_ORDERS_READING = {
+  mission: 'mina_sahil_1_buildup',
+  vehicles: ['aa_remetz', 'attack_drone', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
+  infantry: ['at_nlos_team', 'breach_team', 'inf_grenadier', 'recon_zikit', 'ugv_recon_dog', 'yahalom_squad'],
+} as const;
+
+/** The readings of ordered units, in walk order. `label` starts the reading's name, which is how the judge finds it. */
+export const ORDERED_READINGS: readonly { label: 'orders' | 'mixed'; mission: string; vehicles: readonly string[]; infantry: readonly string[] }[] = [
+  { label: 'orders', ...ORDERS_READING, infantry: [] },
+  { label: 'mixed', ...MIXED_ORDERS_READING },
+];
 
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}

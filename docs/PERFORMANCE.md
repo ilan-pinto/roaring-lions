@@ -2392,6 +2392,9 @@ build with the full files answered in place of the half ones. Orders are the dea
 
 - With vehicles and infantry ordered within the same money, minute 14: `mina_sahil_1` 1,292.5 -> 1,010.5, `mina_sahil_3` 1,194.7 -> 966.7. `mina_sahil_1`
   with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
+- **The gate reads the mixed case too** (`mixed`, `MIXED_ORDERS_READING` in `memory-args.ts`): `mina_sahil_1` with six vehicles and six foot
+  teams ordered. On Metal the gate read 1,009.9 MiB with half-size vehicles, 5.1 under the 1,015 ceiling, and 1,049.0 with the infantry art that was
+  finished and not yet landed (GH-3164's Recon model 23.4 of it, GH-2998's two wounded files 12.7).
 - Load time (to every vehicle model ready, one Deploy click, 5 counted runs each, full and half alternating, taken with no other session running
   anything). The vehicle files of both sides are answered from disk by the test driver, so this times handing the file to the page, decoding and
   upload, **not a download**; the rest comes from a local server. Medians: fresh account 2,802 ms full / 2,606 half (ranges 2,536-2,987 and

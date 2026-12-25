@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, ORDERS_READING, parseArgs } from './memory-args';
+import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, MIXED_ORDERS_READING, ORDERED_READINGS, ORDERS_READING, parseArgs } from './memory-args';
 import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
@@ -99,5 +99,35 @@ describe('GH-3179: the dearest vehicle orders the gate places', () => {
     expect(ORDERS_READING.vehicles.filter((id) => fielded.has(id))).toEqual([]);
     expect(new Set(ORDERS_READING.vehicles).size).toBe(ORDERS_READING.vehicles.length);
     expect(ORDERS_READING.vehicles.length).toBeGreaterThanOrEqual(9);
+  });
+});
+
+// GH-3179: vehicles and infantry ordered together, the case closest to the ceiling. Same oracle as above.
+describe('GH-3179: the mixed order the gate places', () => {
+  const data = (rel: string): unknown => JSON.parse(readFileSync(join(import.meta.dirname, '../../../data', rel), 'utf8'));
+  const mission = data(`missions/${MIXED_ORDERS_READING.mission}.json`) as {
+    starting_force: { unit: string }[];
+    resources: { logistics_start: number; logistics_rate_per_min: number; income_zones: { rate_per_min: number }[] };
+  };
+  const all = [...MIXED_ORDERS_READING.vehicles, ...MIXED_ORDERS_READING.infantry];
+  const units = all.map((id) => data(`units/kdf/${id}.json`) as { cost: { logistics: number; build_time_s: number } });
+
+  it('is paid for and built by minute 14, orders each type once and nothing the mission fields', () => {
+    const { logistics_start, logistics_rate_per_min, income_zones } = mission.resources;
+    const zones = income_zones.reduce((sum, z) => sum + z.rate_per_min, 0);
+    expect(units.reduce((sum, u) => sum + u.cost.logistics, 0)).toBeLessThanOrEqual(logistics_start + (logistics_rate_per_min + zones) * 14);
+    expect(units.reduce((sum, u) => sum + u.cost.build_time_s, 0)).toBeLessThanOrEqual(14 * 60);
+    const fielded = new Set(mission.starting_force.map((f) => f.unit));
+    expect(all.filter((id) => fielded.has(id))).toEqual([]);
+    expect(new Set(all).size).toBe(all.length);
+    expect(MIXED_ORDERS_READING.vehicles.length).toBeGreaterThanOrEqual(6);
+    expect(MIXED_ORDERS_READING.infantry.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('is walked beside the vehicles-only order, each under its own name', () => {
+    expect(ORDERED_READINGS.map((r) => [r.label, r.mission, r.vehicles.length, r.infantry.length])).toEqual([
+      ['orders', ORDERS_READING.mission, ORDERS_READING.vehicles.length, 0],
+      ['mixed', MIXED_ORDERS_READING.mission, MIXED_ORDERS_READING.vehicles.length, MIXED_ORDERS_READING.infantry.length],
+    ]);
   });
 });

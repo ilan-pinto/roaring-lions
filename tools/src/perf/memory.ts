@@ -82,7 +82,7 @@ import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
-import { ORDERS_READING, gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+import { ORDERED_READINGS, gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -314,9 +314,9 @@ async function readStart(id: string, page: Page, cdp: CDPSession, browserCdp: CD
 
 /** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. `ordered` names
  *  types that must be among those seen, and labels the reading `orders` (GH-3179). */
-async function readLate(id: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number, ordered?: readonly string[]): Promise<Reading> {
+async function readLate(id: string, page: Page, cdp: CDPSession, browserCdp: CDPSession, t0: number, ordered?: (typeof ORDERED_READINGS)[number]): Promise<Reading> {
   const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
-  const unseen = ordered?.filter((type) => !late.vehicles.includes(type)) ?? [];
+  const unseen = ordered ? [...ordered.vehicles.filter((type) => !late.vehicles.includes(type)), ...ordered.infantry.filter((type) => !late.infantry.includes(type))] : [];
   if (unseen.length > 0) throw new InstrumentError(`${id}: ordered but never put in view: ${unseen.join(', ')}`);
   const problem = lateProblem(late);
   if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
@@ -324,7 +324,7 @@ async function readLate(id: string, page: Page, cdp: CDPSession, browserCdp: CDP
     `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
       `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
   );
-  return read(`${ordered ? 'orders' : 'late'} ${id}`, page, cdp, browserCdp, t0);
+  return read(`${ordered ? ordered.label : 'late'} ${id}`, page, cdp, browserCdp, t0);
 }
 
 async function main(): Promise<number> {
@@ -424,20 +424,21 @@ async function main(): Promise<number> {
       readings.push(await readLate(id, own, ownCdp, browserCdp, t0));
       await own.close();
     }
-    // GH-3179: the dearest vehicle orders, in a context of its own whose brigade account owns them, so the mission loads them
+    // GH-3179: the dearest orders, each in a context of its own whose brigade account owns the types, so the mission loads them
     // the way it loads any buildable. No vehicle may come from the full-size set on the way.
     const fullFetched: string[] = [];
-    if (args.apart.length > 0) {
-      const { mission: id, vehicles } = ORDERS_READING;
+    for (const order of args.apart.length > 0 ? ORDERED_READINGS : []) {
+      const { mission: id, vehicles, infantry } = order;
       const bought = await browser.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
       await bought.addInitScript(musicOffInitScript());
       await bought.addInitScript(GL_LEDGER_INIT_SCRIPT);
-      await bought.addInitScript(garageSeedScript({} as never, { ...GARAGE_SEED_ACCOUNT, upgrades: {}, unlocks: [...vehicles] }));
+      await bought.addInitScript(garageSeedScript({} as never, { ...GARAGE_SEED_ACCOUNT, upgrades: {}, unlocks: [...vehicles, ...infantry] }));
       if (strip) await routeStripInlineMaps(bought, strip, routeFailures);
       const own = await bought.newPage();
       watch(own);
+      const fetched: string[] = [];
       bought.on('request', (r) => {
-        if (/\/meshes\/vehicles\//.test(r.url())) fullFetched.push(r.url().replace(base, ''));
+        if (/\/meshes\/vehicles\//.test(r.url())) fetched.push(r.url().replace(base, ''));
       });
       const ownCdp = await bought.newCDPSession(own);
       await ownCdp.send('Performance.enable');
@@ -445,21 +446,25 @@ async function main(): Promise<number> {
       await waitForMenu(own);
       // The menu scene shows its two vehicles from the full set, and rightly.
       await own.waitForTimeout(3000);
-      fullFetched.length = 0;
+      fetched.length = 0;
       await softNav(own, `/mission/${id}`);
       await startMission(own, id);
       // The buildables load after deploy.
       await own
         .waitForFunction(
-          (ids) => ids.every((t) => (window as unknown as { __lions: { renderer: { vehicleMeshTemplates: Map<string, unknown> } } }).__lions.renderer.vehicleMeshTemplates.has(t)),
-          [...vehicles],
+          ({ v, i }) => {
+            const r = (window as unknown as { __lions: { renderer: { vehicleMeshTemplates: Map<string, unknown>; meshUnitTemplates: Map<string, unknown> } } }).__lions.renderer;
+            return v.every((t) => r.vehicleMeshTemplates.has(t)) && i.every((t) => r.meshUnitTemplates.has(t));
+          },
+          { v: [...vehicles], i: [...infantry] },
           { timeout: STEP_TIMEOUT_MS }
         )
         .catch(() => {
-          throw new InstrumentError(`${id}: not every ordered vehicle's model loaded (${vehicles.join(', ')})`);
+          throw new InstrumentError(`${id}: not every ordered unit's model loaded (${[...vehicles, ...infantry].join(', ')})`);
         });
       await playMission(own, 5, args.sliceS);
-      readings.push(await readLate(id, own, ownCdp, browserCdp, t0, vehicles));
+      readings.push(await readLate(id, own, ownCdp, browserCdp, t0, order));
+      fullFetched.push(...fetched);
       await bought.close();
     }
     if (errors.length > 0) {
@@ -510,7 +515,7 @@ async function main(): Promise<number> {
     if (args.apart.length > 0) {
       verdicts.push({
         ok: fullFetched.length === 0,
-        detail: `orders ${ORDERS_READING.mission}: ${fullFetched.length} full-size vehicle file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
+        detail: `ordered units: ${fullFetched.length} full-size vehicle file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
       });
     }
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
