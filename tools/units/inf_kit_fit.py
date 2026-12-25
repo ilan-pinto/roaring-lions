@@ -12,6 +12,7 @@ from mathutils.bvhtree import BVHTree
 import inf_kit_geo as geo
 import inf_kit_parts as kp
 import inf_kit_scene as scn
+from magazine_part import trunk_bits
 
 HELMET_Z0 = 1.56      # above this, head-bound uniform verts are the helmet
 #: A skinned body only (`rl_skinned`): a vertex with at least this weight on a bone is rigid with it, and one that a pose
@@ -92,6 +93,25 @@ def _dominant(ob):
     return np.array([names[max(v.groups, key=lambda g: g.weight).group] for v in ob.data.vertices])
 
 
+def _trunk_bits(meshes, prefix):
+    """(the `uniform` vertices of this figure's loose pieces, the faces of them on every body primitive). The pieces are
+    `magazine_part.trunk_bits`: the body is every primitive but the rifles, `uniform` first so its numbering holds."""
+    pos, faces, bone, n_uniform = [], [], [], 0
+    for name in ["uniform"] + [n for n in kp.TEAM.prims if n not in ("uniform", "weapon") and n in meshes]:
+        ob = meshes[name]
+        k = len(bone)
+        pos.extend(_co(ob))
+        bone.extend(_dominant(ob))
+        ob.data.calc_loop_triangles()
+        faces.extend([k + i for i in t.vertices] for t in ob.data.loop_triangles)
+        if name == "uniform":
+            n_uniform = len(bone)
+    pos, faces = np.array(pos), np.array(faces, dtype=int)
+    his = faces[[str(bone[t[0]]).startswith(prefix + "_") for t in faces]]
+    bits = trunk_bits(pos, his, [str(b) for b in bone])
+    return sorted({int(i) for n in bits for i in his[n] if i < n_uniform}), len(bits)
+
+
 class Fit:
     """Per-figure anchors and zone BVHs, measured from the shipped bind pose."""
 
@@ -111,6 +131,13 @@ class Fit:
         self.rl_hands = bpy.context.scene.get("rl_hands").to_dict() if self.skinned and bpy.context.scene.get("rl_hands") is not None else None
         mine = np.array([isinstance(d, str) and d.startswith(pf + "_") for d in dom])
         self.mine = mine
+        # GH-3177: the magazine that hangs at his belly until `rest:meshes` gives it to the rifle is not his belly. Only the
+        # BELT's zone leaves it out: the carrier and what hangs on it stand where the lead approved them.
+        loose = np.zeros(len(co), bool)
+        self.loose_faces = 0
+        if kp.TEAM.loose_bits:
+            out, self.loose_faces = _trunk_bits(meshes, pf)
+            loose[out] = True
         tri_mine = mine[tris].all(1)
 
         self.pts = {}
@@ -193,7 +220,7 @@ class Fit:
             bot = float(bones[f"{pf}_spine"].head_local.z) - under_sp
             if abs(top - 1.42) > 1e-3 or abs(bot - 1.055) > 1e-3:      # a man the rows already fit keeps them to the bit
                 self._tz = (bot, (top - bot) / (1.42 - 1.055))
-        self.zone_lower = zone((~arms if self.skinned else (armw < 0.3)) & (z < 1.02 + self.belt_dz), "lower")
+        self.zone_lower = zone((~arms if self.skinned else (armw < 0.3)) & (z < 1.02 + self.belt_dz) & ~loose, "lower")
         if kp.TEAM.belt_from_spine is not None:
             # ...and the ring's centre: the middle of the hips' own section at the belt line (its bounding box, so a dense
             # pouch on one side does not pull it), not the root (the ankles' mean)

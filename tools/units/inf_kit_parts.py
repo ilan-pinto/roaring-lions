@@ -178,6 +178,10 @@ class Team:
     v7: bool = False             # the approved v7 mesh parts (art/parts/inf_kit/v7, `inf_kit_v7.py`) stand in for the procedural builders
     part_tris: dict = field(default_factory=dict)   # this team's own per-NODE triangle rows (the graft's 1.10x limit); a part not named reads the shared table in kit-contract.ts
     own_builders: str = None     # the module that builds this team's own parts and re-places the template's that stand on its base gear (`inf_kit.build` asks it first)
+    loose_bits: int = 0          # faces on the men's trunks that are no part of them on the file from BEFORE `rest:meshes` (their rifles' magazines and scraps, GH-3112): the belt's zone leaves them out (GH-3177)
+    buckle_half: float = None    # a v7 apron hangs from the belt's most forward point within this of the man's middle (m); None: from anywhere on the belt
+    belt_rmin: float = 0.12      # the least radius a v7 belt's ring reads as measured (m); a reading AT it is borrowed from the columns beside it
+    groin_flare_deg: float = 0.0   # a v7 apron's bottom edge leans this far out from its top edge (degrees)
     notes: str = ""
 
 
@@ -234,6 +238,9 @@ TEAMS = {
         "glass": (1467, 1413),         # shadow.0 #23241F  dE 0.17
     },
                       bank_clips=("idle", "move", "fire", "moveFire", "kneel", "kneelIn", "kneelOut", "pinned"), clear_pouches=True, dense_keys=True, flip_deg=120.0,
+                      # GH-3177: 360 faces of magazine and sight and 60 of scraps, the same count `REST_TEAMS.inf_squad.looseBits` states
+                      # ...the ring's centre is the ankles' mean, ahead of his hips: the belly's front is nearer it than 12 cm (GH-3177)
+                      loose_bits=420, buckle_half=0.05, groin_wrap=True, belt_rmin=0.08, groin_flare_deg=14.0,
                       # what the Meshy bake already shows (9 Nov, the step-9 re-fit): a helmet with an NVG shroud and mount
                       # (the tubes ride it; `nvg_mount` is not added twice; the cover is open at the face) and a black plate
                       # carrier the wraps fit to, as the Demolition squad's do. No deltoid or sleeve armour: a skinned upper

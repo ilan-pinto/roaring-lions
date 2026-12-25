@@ -278,9 +278,9 @@ def belt_fit(f):
     c = _cache(f)
     if "belt" in c:
         return c["belt"]
-    wr = ik._belt_wrap(f, [0.885 + f.belt_dz, 0.9125 + f.belt_dz, 0.94 + f.belt_dz], 16)
+    wr = ik._belt_wrap(f, [0.885 + f.belt_dz, 0.9125 + f.belt_dz, 0.94 + f.belt_dz], 16, rmin=kp.TEAM.belt_rmin)
     wr.sample()
-    rf, rb, rl, rr = _median_radii(wr, (0, 1, 2), (0, 8, 4, 12), clamp=(0.12, 0.26))
+    rf, rb, rl, rr = _median_radii(wr, (0, 1, 2), (0, 8, 4, 12), clamp=(kp.TEAM.belt_rmin, 0.26))
     V0, T = km.source("battle_belt")
     nx, ny, _nz = BELT_NATIVE
     sx = (rf + rb + 2 * BELT_THICK) / nx
@@ -451,7 +451,15 @@ def groin_fit(f, V0=None):
     src, T = km.source("groin_apron")
     src = src if V0 is None else V0      # the approved part's OWN curvature (36.6 mm at its edge): it wraps the curved belt
     top = float(BV[:, 2].max())
-    ib = int(np.argmax(BV[:, 0]))                       # the buckle: the belt's most forward vertex
+    ahead = BV[:, 0]                                    # the buckle: the belt's most forward vertex ...
+    if kp.TEAM.buckle_half is not None:
+        # ... near the man's middle (`Team.buckle_half`, GH-3177). A belt on turned hips is furthest forward at one side: the
+        # Rifle Squad's apron went 11 and 12 cm sideways on two men once their magazines stopped bulging the belt's front.
+        cy = 0.5 * float(carrier_hull(f)[0][:, 1].min() + carrier_hull(f)[0][:, 1].max())
+        ahead = np.where(np.abs(BV[:, 1] - cy) <= kp.TEAM.buckle_half, BV[:, 0], -np.inf)
+    ib = int(np.argmax(ahead))
+    if not np.isfinite(ahead[ib]):
+        raise ValueError(f"{f.prefix}: no belt vertex within {1000 * kp.TEAM.buckle_half:.0f} mm of the middle: the buckle is not found")
     yb = float(BV[ib, 1])
     near = (np.abs(BV[:, 1] - yb) < 0.125) & (BV[:, 2] > top - float(-src[:, 2].min()))
     x_front = float(BV[near, 0].max())
@@ -460,6 +468,12 @@ def groin_fit(f, V0=None):
         last = None
         for drop in (GROIN_DROP, 0.006, 0.010, 0.015, 0.020):     # a little lower under the buckle's top if the belt makes the plate stand out
             V = km.place(src, np.array([x_front + GROIN_BELT_GAP, yb, top - drop]), face, UP)
+            if kp.TEAM.groin_flare_deg:
+                # the bottom stands out from the top edge (`Team.groin_flare_deg`, GH-3177): an apron that hugs the belly is cut
+                # by the thighs as he walks and fires, which the old one missed only by standing 14 cm off him. A SHEAR, not a
+                # turn: no vertex changes its height, so the top edge meets the belt exactly as it did.
+                under = V[:, 2].max() - V[:, 2]
+                V = V + np.array(face) * (under * math.tan(math.radians(kp.TEAM.groin_flare_deg)))[:, None]
             shift = 0.0
             while overlap_pairs(V + FORWARD * shift, T, [bb, cb]) and shift < 0.05:    # the curved plate's centre can sit on the buckle: out until clear
                 shift += 0.0005
@@ -478,7 +492,8 @@ def groin_fit(f, V0=None):
         # the apron touched the belt at one edge and stood 33-43 mm off it at the other (a median 21.2 mm, over the 20 mm
         # bar; two clusters, which is a turn and not a curvature). The turn is read off the hung apron itself: the slope of
         # its inner face's gap to the belt across y, top 6 cm (rays, not the belt's sparse vertices). Turned once and hung
-        # again. The Rifle Squad's flag is off: its apron is placed as it shipped.
+        # again. The Rifle Squad has it too since GH-3177: its belt now lies on the belly, and an apron hung square stands off
+        # one edge of it (without the turn the lean left the apron a median 51-62 mm off the body, against 43-48 with it).
         g0 = km.outer_gap([bb], V, FORWARD)
         m0 = inner & ~np.isnan(g0) & (V[:, 2] > top - 0.06)
         if int(m0.sum()) < 12:

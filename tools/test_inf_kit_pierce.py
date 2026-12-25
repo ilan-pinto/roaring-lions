@@ -90,17 +90,35 @@ def read(glb, figs=None, clips=None):
         return json.load(open(out))
 
 
-def failures(reading, ratchet):
+#: GH-3177, the lead's ruling of 25 Dec 2026 ("B, closer to the body"): the Rifle Squad's apron now lies close to him, and his thigh
+#: passes through it as he walks and fires. That was said when it was chosen. Each row is the reading on the shipped bytes; it may
+#: only go down, and one that is back at or under the ratchet's ceiling is deleted. Every other row keeps the ratchet.
+#: Falsified: with the apron hung straight (`groin_flare_deg` 0) all four go red.
+NAMED_APRON = {
+    "inf_squad": {"f0|fire": 34, "f0|move": 52, "f0|moveFire": 52, "f1|fire": 2},
+}
+
+
+def failures(reading, ratchet, named=None):
+    named = named or {}
     bad = []
     for key, row in sorted(reading.items()):
         clip, fig = key.split("|")
         for seg, n in {**row["segments"], "groin_thigh": row["groin_thigh"]}.items():
             ceil = ratchet.get(f"{fig}|{clip}|{seg}")
+            over = named.get(f"{fig}|{clip}") if seg == "groin_thigh" else None
             if ceil is None:
                 bad.append(f"{fig} {clip} {seg}: no ceiling in the ratchet")
+            elif over is not None:
+                if n > over:
+                    bad.append(f"{fig} {clip} {seg}: {n} edges cross the groin apron, over its named entry {over}")
+                elif n <= ceil:
+                    bad.append(f"{fig} {clip} {seg}: {n} edges is within the ceiling {ceil}: delete its row in NAMED_APRON")
             elif n > ceil:
                 bad.append(f"{fig} {clip} {seg}: {n} edges cross the {'groin apron' if seg == 'groin_thigh' else 'carrier'}, ceiling {ceil}")
     missing = set(ratchet) - {f"{k.split('|')[1]}|{k.split('|')[0]}|{s}" for k, r in reading.items() for s in (*r["segments"], "groin_thigh")}
+    read_figs = {f"{k.split('|')[1]}|{k.split('|')[0]}" for k in reading}
+    bad += [f"{k}: in NAMED_APRON, not read" for k in sorted(set(named) - read_figs)]
     bad += [f"{m}: in the ratchet, not read" for m in sorted(missing)]
     return bad
 
@@ -114,7 +132,7 @@ def main():
         glb = GLB if os.environ.get("RL_PIERCE_GLB") else os.path.join(REPO, "art", "meshes", f"{team}.glb")
         ratchet = json.load(open(os.path.join(HERE, ratchet_file)))
         reading = read(glb, figs, clips)
-        bad = failures(reading, ratchet)
+        bad = failures(reading, ratchet, NAMED_APRON.get(team))
         for b in bad:
             print("FAIL", b)
         print(f"{team}: {len(ratchet)} ceilings, {len(reading)} figure-clips read from {os.path.relpath(glb, REPO) if glb.startswith(REPO) else glb}: "

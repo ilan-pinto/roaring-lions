@@ -58,6 +58,10 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreckAlt/sar2': [[-0.727, 0.0195, -2.0803], [-0.6033, -0.0563, -1.8177], [-0.4559, 0.0166, -2.2088]],
 };
 
+/** GH-3177, the lead's ruling of 25 Dec 2026: with the belt and the apron close to the body, the first rifleman lies a little lower and
+ *  his rifle with him, off its sheet by these (m, the three points). Each may only go down; one back within 0.5 mm is deleted. */
+const RIFLE_OFF_SHEET_M: Readonly<Record<string, readonly [number, number, number]>> = { 'wreck/f0': [0.0033, 0.0033, 0.0034] };
+
 /** The men as the lead approved them lying: these joints (m) stay where that file had them. */
 const APPROVED_BODY: Readonly<Record<string, Readonly<Record<string, readonly [number, number, number]>>>> = {
   'wreck/sar0': { neck: [-0.9046, 0.18, 0.9937], forearm_L: [-0.7081, 0.2582, 1.3026], forearm_R: [-0.5505, 0.1566, 0.8553], pelvis: [-0.2639, 0.2119, 1.1608] },
@@ -149,7 +153,9 @@ const ENGINEER_MOVED: Readonly<Record<string, readonly [number, number]>> = {
 /** On the way down the same two pairs still graze, for up to a third of a second with their legs in the air: the first man's triangles that
  *  touch the second, at the worst instant. It read 330 and 120. To clear that as well the Rifle Squad's man would have to go 0.40 m,
  *  and no way up to 0.40 m clears the Sarim man. Every other pair: none. */
-const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 24, 'fallAlt sar0 sar1': 27 };
+// 'fall f0 f1' read 24 until GH-3177 put the Rifle Squad's belt and apron close to the body (the lead's ruling of 25 Dec 2026): 30 on
+// those bytes, a named entry that may only go down.
+const GRAZE_ON_THE_WAY: Readonly<Record<string, number>> = { 'fall f0 f1': 30, 'fallAlt sar0 sar1': 27 };
 /** The Mortar Team starts on its feet, shoulder to shoulder at the tube, limbs through each other before anyone falls, and that start is not
  *  the rest's to change (`KEEP_S`): it is read from here (s), and from here to the end nobody touches anybody. It read 387, and stayed. */
 const READ_FROM_S: Readonly<Record<string, number>> = { 'mortar_team.glb': 0.3 };
@@ -432,7 +438,11 @@ for (const team of DEAD) {
           const was = APPROVED[`${corpse}/${man}`].map(([x, y, z]) => [x + dx, y, z + dz]);
           ([[0, 0, 0], [0.3, 0, 0], [0, 0.3, 0]] as const).forEach((p, i) => {
             const now = apply(at, p as unknown as V3);
-            expect.soft(len(sub(now, was[i] as unknown as V3)), `${man}'s rifle, point ${i}: ${now.map((x) => x.toFixed(4)).join(', ')}`).toBeLessThan(0.0005);
+            const off = len(sub(now, was[i] as unknown as V3));
+            const named = RIFLE_OFF_SHEET_M[`${corpse}/${man}`];
+            const where = `${man}'s rifle, point ${i}: ${now.map((x) => x.toFixed(4)).join(', ')}`;
+            expect.soft(off, where).toBeLessThan(named?.[i] ?? 0.0005);
+            if (named) expect.soft(off, `${where}: back on its sheet, delete its RIFLE_OFF_SHEET_M entry`).toBeGreaterThanOrEqual(0.0005);
           });
         }
       });

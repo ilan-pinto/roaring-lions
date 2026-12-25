@@ -14,10 +14,8 @@ Per figure:
   * `headset` (round 3): the ear cups' centroid against the middle of the man's own face (`below_face_mid`, metres: a cup
     at the neck reads its drop), and `gun_pairs`: the most gun triangles crossing headset triangles in any sampled frame
     of the aimed clips (the stock's comb through the firing-side cup at the cheek weld).
-THE MAGAZINE (GH-3112). A sculpt cut in two left each man's magazine on his spine, at his belly, and the Rifle Squad's belt and apron were
-fitted around it. `rest:meshes` gave it back to the rifle, so on a file that says so (`rl_rest.looseBits`) `belt`, `groin` and `carrier`
-are read against the body AND that man's magazine as it hangs at rest, which is what their limits were set on; `body_alone` holds the
-same three without it. The magazine is found by its part (`magazine_vertices`); such a file with none for a man reads `magazine: "missing"`.
+THE BODY IS THE `uniform` MESH ALONE (GH-3177). From GH-3112 to GH-3177 `belt`, `groin` and `carrier` were also read against
+each man's magazine, which the kit had been fitted around while it hung at his belly. The kit is fitted without it now.
 EVERY STANDOFF HERE IS UNSIGNED (round 4, 16 Nov 2026). `BVHTree.find_nearest` returns a distance, not a side: a wall 10 mm
 OUTSIDE the skin and a wall 10 mm INSIDE the body both read 0.010. So `belt`, `groin` and `carrier` say how far a part is
 from the skin and never whether it is over it or sunk in it; a part buried in the body reads SMALL and passes a ceiling. What
@@ -28,15 +26,12 @@ are found by the graft's own tags. No mathutils.noise.
 """
 import json
 import os
-import struct
 import sys
 
 import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from magazine_part import magazine_vertices  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 GLB, OUT = argv[0], argv[1]
@@ -86,14 +81,6 @@ bpy.context.view_layer.update()
 uco = posed(U)
 upolys = [tuple(p.vertices) for p in U.data.polygons]
 kco = posed(KU)
-with open(GLB, "rb") as fh:
-    head = fh.read(20)
-    js = json.loads(fh.read(struct.unpack("<I", head[12:16])[0]))
-gave_back = "looseBits" in js["scenes"][js.get("scene", 0)].get("extras", {}).get("rl_rest", {})
-wrest = np.array([tuple(v.co) for v in W.data.vertices])
-wpolys, wbone, wpose = [tuple(p.vertices) for p in W.data.polygons], dominant(W), posed(W)
-
-
 def standoff(tree, ids, least, what):
     d = np.array(sorted(tree.find_nearest(kco[v])[3] for v, pv in enumerate(vu) if pv == ids[0]))
     if len(d) < least:
@@ -102,25 +89,14 @@ def standoff(tree, ids, least, what):
     return dict(row, over_50mm=int((d > 0.05).sum())) if least == 200 else row
 
 
-alone = BVHTree.FromPolygons(uco, upolys)
+body = BVHTree.FromPolygons(uco, upolys)
 for f in figures:
     res[f] = {}
-    body = alone
-    if gave_back:
-        his = np.array([t for t in wpolys if all(wbone[i] == f"{f}_weapon" for i in t)])
-        mag = magazine_vertices(wrest, his) if len(his) else None
-        res[f]["magazine"] = "missing" if mag is None else len(mag)
-        if mag is not None:
-            body = BVHTree.FromPolygons(uco + wpose, upolys + [tuple(int(i) + len(uco) for i in t) for t in his if int(t[0]) in mag])
-        res[f]["body_alone"] = {}
     for key in ("battle_belt", "groin"):
         ids = [i for i, p in enumerate(pu) if p["figure"] == f and p["part"] == key]
         if len(ids) != 1:
             raise SystemExit(f"{f}: {len(ids)} `{key}` parts in kit_uniform")
-        name = "belt" if key == "battle_belt" else key
-        res[f][name] = standoff(body, ids, 20, f"{f}: `{key}`")
-        if gave_back:
-            res[f]["body_alone"][name] = standoff(alone, ids, 20, f"{f}: `{key}`")
+        res[f]["belt" if key == "battle_belt" else key] = standoff(body, ids, 20, f"{f}: `{key}`")
     # round 3 (GH-826): the carrier's wall off the body, the same reading
     ids = [i for i, p in enumerate(pu) if p["figure"] == f and p["part"] == "carrier"]
     if len(ids) != 1:
