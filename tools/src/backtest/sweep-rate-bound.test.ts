@@ -9,14 +9,14 @@ const SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, i) =
 
 /** The pinned 30-seed sweep: label -> seeds not won. */
 const MEASURED: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [8],
+  jurf_nadi_4_subterranean: [15],
   'jurf_nadi_2_foothold (barrier line)': [19],
 };
 
 describe('the plan sweep pins the lost seeds of one plan, and holds every other plan to every seed', () => {
   it('the table is exactly the one mission, with the measured seed as a literal', () => {
     expect(Object.fromEntries(Object.entries(SWEEP_PINNED_MISSES).map(([k, v]) => [k, [...v]]))).toEqual({
-      jurf_nadi_3_clearance: [8],
+      jurf_nadi_4_subterranean: [15],
       'jurf_nadi_2_foothold (barrier line)': [19],
     });
   });
@@ -58,6 +58,12 @@ describe('the plan sweep pins the lost seeds of one plan, and holds every other 
     expect(v.ok).toBe(false);
     expect(v.failure).toContain('{8}');
     expect(v.failure).toContain('stale pin');
+  });
+
+  // Save epoch 11: jurf_nadi_3 has no entry on the joined tree (GH-3158 won seed 5, GH-3113 wins seed 8), so either seed lost again is red, as for any plan outside the table.
+  it.each([5, 8])('jurf_nadi_3 losing seed %i again (pinned until save epoch 11) is red', (seed) => {
+    expect(Object.hasOwn(SWEEP_PINNED_MISSES, 'jurf_nadi_3_clearance')).toBe(false);
+    expect(sweepVerdict('jurf_nadi_3_clearance', [seed], SEEDS).ok).toBe(false);
   });
 
   it('a shallower sweep judges only the pinned seeds it played: seed 9 is not in an 8-seed sweep, so mina_sahil_1 losing nothing there passes', () => {

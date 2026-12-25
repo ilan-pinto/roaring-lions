@@ -38,7 +38,7 @@ describe('report-only posture cells (GH-1761)', () => {
     for (const e of POSTURE_REPORT_ONLY) {
       const v = postureVerdict(cell(e.plan, e.variant, e.check, undefined, e.seeds));
       expect(v.red, `${e.plan} [${e.variant}] ${e.check}`).toBe(true);
-      expect(v.line).toMatch(/FAILED — stale exemption: .*delete its entry .*GH-(1761|1360|2857)/);
+      expect(v.line).toMatch(/FAILED — stale exemption: .*delete its entry .*GH-(1761|1360|2857|3158)/);
     }
     // A literal one too, so the sweep above cannot pass on a list it rewrote.
     expect(postureVerdict(cell('wadi_halam_1_fords', 'harder', 'all-seeds', undefined, 30)).red).toBe(true);

@@ -207,6 +207,19 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
       ruling: "the factory manager's ruling of 21 Dec 2026 (the four-tile line, seed 19 named)",
     })
   ),
+  // Save epoch 11 (the joined tree, 25 Dec 2026): Jurf Nadi IV loses its pinned Standard seed 15 (`SWEEP_PINNED_MISSES`, with the cause), so Standard 29/30 >= Harder 8/8
+  // fails across the two sample sizes (Easier 8/8 >= Standard 29/30 holds), as the barrier line's does above. Measured on the rehearsal branch at the CI ladder's 8 seeds.
+  ...(['easier', 'easier+relief'] as const).map(
+    (variant): PostureExemption => ({
+      plan: 'jurf_nadi_4_subterranean',
+      variant,
+      check: 'monotone',
+      seeds: 8,
+      measured: 'Easier 8/8, Standard 29/30, Harder 8/8',
+      issue: 'GH-3158',
+      ruling: "the factory manager, 25 Dec 2026 (seed 15 named: an approved rule working as meant)",
+    })
+  ),
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

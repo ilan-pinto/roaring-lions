@@ -8,7 +8,13 @@
 // The pin is the SET OF SEEDS each plan may lose, not a count: the sweep is deterministic, so a different lost seed is a different fight and must go red.
 //
 //   mission                    pinned 30 seeds      seeds missed (defeat)
-//   jurf_nadi_3_clearance      29/30 (was 28/30)    {8}
+//   jurf_nadi_4_subterranean   29/30                {15}
+//
+// SAVE EPOCH 11, read once on the joined tree (the rehearsal of 25 Dec 2026): `jurf_nadi_3_clearance` wins all 30 seeds there (GH-3158 won seed 5, GH-3113 wins
+// seed 8), so its entry came out as stale. `jurf_nadi_4_subterranean` loses seed 15 once GH-3158 stands on the other epoch-11 branches (it wins it on GH-3158 alone):
+// in Jurf Nadi III the medic walks 10 tiles to a wounded man by himself, as GH-3158's rule says, and is killed carrying him past a standing cell; the workshop then
+// falls two seconds earlier (249.6 s against 251.5 s), the plan's ten-second re-order catches a newly built rifle squad at the camp, and it walks into the same cell.
+// Jurf Nadi IV starts one rifle squad short and its last two routes are never charged. No rule is broken and no join is at fault; the trace is in the landing recipe.
 //
 // GH-3158 (medics walk up, pull and then treat): jurf_nadi_3 now wins seed 5 and `mina_sahil_1_buildup` wins all 30, so seed 5 and the
 // mina_sahil_1 entry came out as stale. The history below is as it was read.
@@ -34,7 +40,7 @@ export const SWEEP_STALE_FROM_SEEDS = 30;
  *  plan's named losses, from their one source (`BARRIER_LINE_LOSS_EXEMPT`, plans/barrier_line.ts: Jurf Nadi II's four-tile line loses seed 19,
  *  the manager's ruling of 21 Dec 2026), under the label the playtest gives the plan. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [8],
+  jurf_nadi_4_subterranean: [15],
   ...Object.fromEntries(Object.entries(BARRIER_LINE_LOSS_EXEMPT).map(([id, seeds]) => [`${id} (barrier line)`, seeds])),
 };
 
