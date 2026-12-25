@@ -1,8 +1,9 @@
 # GH-3179: vehicle pictures at half size, for the lead to judge
 
-[sheet.png](sheet.png), 3480 x 16107. View it at 100%: every game picture on it is at its own screen pixels.
+[sheet.png](sheet.png), 3480 x 16157. View it at 100%: every game picture on it is at its own screen pixels.
 Left is today, then half size, then the difference multiplied by 8. The zoom 2.5 on a 2x screen section has a
-three-quarter column too. The magnified spots are at the bottom. Nothing is built: this is pictures only.
+three-quarter column too. The magnified spots are at the bottom. This page is the step before the build (25 Dec): nothing was built when it
+was written, and its mission figures are arithmetic. The built readings are in the pull request text, and `types/` has the other vehicle types.
 [wheels-and-hatches.png](wheels-and-hatches.png) shows nine of those details side by side, 3x.
 
 ## What I see
@@ -40,7 +41,8 @@ Today's files loaded twice, on fresh pages, differ by **0 pixels** in every one 
 
 Three-quarter size changes more pixels than half on most rows of the sheet. That does not make it worse to look at.
 The likely reason (not measured) is that half size is the picture's own next smaller level, which the card already
-draws when zoomed out, while three-quarter size is resampled at every level.
+draws when zoomed out, while three-quarter size is resampled at every level. That reason does not cover zoom 2.5 on a 2x screen, where today's
+picture is drawn at about one texel a pixel or more, and which is where the differences are largest.
 
 | vehicle | zoom 1, 1x | zoom 1, 2x | zoom 2.5, 1x | zoom 2.5, 2x |
 |---|---|---|---|---|
