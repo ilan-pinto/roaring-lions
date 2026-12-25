@@ -712,8 +712,10 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
 - **Follow-ups** (marked DONE as each lands):
   - M-3: a halted row's OUT member, medic or aircraft returns to the pre-halt checkpoint slot. `fmHome` should be
     re-stamped to the member's position when the halt runs. Needs a re-pin and a re-read of the medic probe.
-  - M-5: leave a mobility-killed aircraft out of `could` in `fmCallAircraft`. A downed aircraft on RETURN forever keeps
-    `fgCalled` 0 and the row rescans on every fight tick.
+  - M-5 (DONE, GH-2297): `fmCanBeCalled` leaves a mobility-killed aircraft out, so it is neither `could` nor an
+    answerer. An air hull's mobility kill is permanent (the field fix and every aura skip air), so the row latches
+    `fgCalled` 2. Before, a downed strike helicopter in a Column was SENT on the sortie (`fgCalled` 1, duty OUT, a
+    `formationCall` event) that it could never fly. Pinned in `formation-calls.test.ts`; no golden or witness row moved.
   - M-6 (DONE, GH-2294): the per-seed files did not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`. A
     file now carries `overrides` (all four, null for a flag not given), and `pairingFaults` refuses, in both arms, files
     whose overrides differ and a pre-GH-2294 file beside one that records an override.
