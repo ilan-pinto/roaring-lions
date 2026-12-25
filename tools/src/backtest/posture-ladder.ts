@@ -174,9 +174,6 @@ export interface PostureExemption {
 }
 
 const RULING = 'lead, 25 Nov 2026';
-/** GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the lead accepted the drift on the diagnosis posted on GH-1360; the cells this re-read adds are not covered by that ruling. */
-const S5B_ISSUE = 'GH-1360';
-const S5B_RULING = 'pending the lead: the 15 Dec 2026 re-read of the drift he accepted on 30 Nov ("Accept it")';
 /** Every entry: ruling `RULING`, tracked in `POSTURE_REPORT_ONLY_ISSUE`. Act IV (v0.135.0): Jurf Nadi, Mina Sahil. */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // Act IV (v0.135.0), Jurf Nadi III: misses seeds 8 and 9 at Easier with and without the relief, 20 at Harder.
@@ -195,18 +192,8 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   // GH-1360 S5b: the CI ladder (8 seeds) on the S5b head prints 7/8, missed seed 7, beside the nightly's 29/30 on the base: pinned as printed.
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 18 (defeat); S5b head at 8 seeds 7/8, missed 7 (defeat)' },
   { plan: 'qasr_liwan_4_clearance', variant: 'harder', check: 'all-seeds', seeds: 30, measured: '29/30, missed 21 (defeat)' },
-  // GH-1360 S5b, re-read on origin/dev of 15 Dec 2026 (the first reading, on the 30 Nov base, recorded five other monotone cells; they pass now and their entries are gone). Measured at the CI ladder's 8 seeds.
-  // `mina_sahil_1_buildup` loses one pinned Standard seed (`sweep-rate-bound.ts`), so Easier 8/8 >= Standard 29/30 >= Harder 8/8 fails across the two sample sizes. `bir_tarsha_3_clearance` loses
-  // one Easier seed (1) while Standard wins 30/30: Easier 7/8 < Standard. Neither is covered by the lead's "Accept it" of 30 Nov, which was given on the earlier reading. (`beit_sahwan_4_subterranean`
-  // lost Easier seed 5 the same way; its two entries went with GH-2829, GH-7 S6, whose plan wins all 8 Easier seeds, as the gate's stale-exemption check asked.)
-  ...(
-    [
-      ['mina_sahil_1_buildup', 'easier', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
-      ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'Easier 8/8, Standard 29/30, Harder 8/8'],
-      ['bir_tarsha_3_clearance', 'easier', 'all-seeds', '7/8, missed 1 (defeat)'],
-      ['bir_tarsha_3_clearance', 'easier', 'monotone', 'Easier 7/8, Standard 30/30, Harder 8/8'],
-    ] as const
-  ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, seeds: 8, measured, issue: S5B_ISSUE, ruling: S5B_RULING })),
+  // GH-1360 S5b's four cells (`mina_sahil_1_buildup` Easier monotone, twice; `bir_tarsha_3_clearance` Easier, both checks) came out with GH-3158: both plans now
+  // win every seed those cells play, as the gate's stale-exemption check asked.
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

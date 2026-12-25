@@ -50,34 +50,16 @@ describe('report-only posture cells (GH-1761)', () => {
     expect(v.line).toMatch(/passes on 8 seeds; .* judged at 30 \(report only\)/);
   });
 
-  // GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2), re-read on origin/dev of 15 Dec 2026: six cells, literals, judged at the CI ladder's 8 seeds; four remain. `mina_sahil_1_buildup` loses a
-  // pinned Standard seed (29/30 against the ladder's 8/8 at Easier and Harder); `bir_tarsha_3_clearance` loses one Easier seed while Standard wins 30/30. `beit_sahwan_4_subterranean`'s two
-  // Easier cells went with GH-2829 (GH-7 S6), whose plan wins all 8 Easier seeds: they are red again on a failure, below.
-  const S5B_CELLS: readonly (readonly [string, string, 'monotone' | 'all-seeds', string])[] = [
-    ['mina_sahil_1_buildup', 'easier', 'monotone', 'win rate is not monotone: Easier 8/8, Standard 29/30, Harder 8/8'],
-    ['mina_sahil_1_buildup', 'easier+relief', 'monotone', 'win rate is not monotone: Easier 8/8, Standard 29/30, Harder 8/8'],
-    ['bir_tarsha_3_clearance', 'easier', 'all-seeds', 'the plan does not win on every easier seed'],
-    ['bir_tarsha_3_clearance', 'easier', 'monotone', 'win rate is not monotone: Easier 7/8, Standard 30/30, Harder 8/8'],
-  ];
-  it('GH-1360 S5b: the four cells the re-read adds are report-only, naming GH-1360 and that the lead has yet to rule on them', () => {
-    for (const [plan, variant, check, why] of S5B_CELLS) {
-      const v = postureVerdict(cell(plan, variant, check, `${plan} [${variant}]: FAILED — ${why}`, 8));
-      expect(v.red, `${plan} [${variant}] ${check}`).toBe(false);
-      expect(v.line).toContain('report-only (GH-1360');
-      expect(v.line).toContain('pending the lead');
-    }
-  });
-  it('GH-1360 S5b: their neighbours stay red (the other reading, the other check, another plan, and the five cells of the first reading), and a pass at 8 seeds is judged stale', () => {
+  // Cells that were parked once and are not now (GH-1360 S5b's readings, GH-2829, GH-3158): each passes, so its entry is gone and a failure there is red again.
+  it('a cell whose entry was removed as stale is red again on a failure', () => {
     for (const [plan, variant, check] of [
-      ['mina_sahil_1_buildup', 'harder', 'monotone'],
-      ['mina_sahil_1_buildup', 'easier', 'all-seeds'],
-      ['bir_tarsha_3_clearance', 'harder', 'all-seeds'],
-      ['bir_tarsha_3_clearance', 'easier+relief', 'all-seeds'],
+      ['mina_sahil_1_buildup', 'easier', 'monotone'],
+      ['mina_sahil_1_buildup', 'easier+relief', 'monotone'],
+      ['bir_tarsha_3_clearance', 'easier', 'all-seeds'],
+      ['bir_tarsha_3_clearance', 'easier', 'monotone'],
       ['beit_sahwan_4_subterranean', 'easier+relief', 'monotone'],
-      // GH-2829 (GH-7 S6): the pilot's two Easier cells, parked by S5b, are gone with their entries
       ['beit_sahwan_4_subterranean', 'easier', 'all-seeds'],
       ['beit_sahwan_4_subterranean', 'easier', 'monotone'],
-      // the first reading's cells: they pass on today's dev, so their entries are gone and a failure there is red again
       ['bir_tarsha_2_foothold', 'easier', 'monotone'],
       ['bir_tarsha_4_clearance', 'easier', 'monotone'],
       ['mina_sahil_3_clearance', 'easier+relief', 'monotone'],
@@ -85,11 +67,6 @@ describe('report-only posture cells (GH-1761)', () => {
     ] as const) {
       const f = `${plan} [${variant}]: FAILED — x`;
       expect(postureVerdict(cell(plan, variant, check, f, 8)).red, `${plan} [${variant}] ${check}`).toBe(true);
-    }
-    for (const [plan, variant, check] of S5B_CELLS) {
-      const v = postureVerdict(cell(plan, variant, check, undefined, 8));
-      expect(v.red, `${plan} [${variant}] ${check}: a pass at its measured depth`).toBe(true);
-      expect(v.line).toMatch(/stale exemption/);
     }
   });
   it('GH-1360 S5b: wadi_halam_1_fords [harder] keeps its entry and records the S5b head\'s 8-seed reading beside the nightly\'s', () => {
