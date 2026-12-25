@@ -174,10 +174,11 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        195,
-        169
+        215,
+        187
       ],
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+      "glb_sha256": "87dfd12626ba1196c179409f91a7d492a0efdb8c2f8e92d620fae432e42a623b",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "yahalom_squad": {
       "file": "yahalom_squad.jpg",
