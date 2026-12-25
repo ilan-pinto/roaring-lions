@@ -19,6 +19,12 @@
  *           `<case>.cpuprofile` (it opens in DevTools). `frame-gap-cpu.ts` prints each long busy stretch as a call tree
  *           with times: what a frame's time went on, by function. A sampled page runs a little slower; read shares off
  *           it, not frame times.
+ *   +menu   an order case only: before the mission is opened, the pointer really comes to rest on the menu's first
+ *           button and really presses a blank corner of the menu, as a player's has by then. The log's `menu` holds the
+ *           longest wait between two animation frames in the half second before, after the hover and after the press.
+ *           A cost the page pays once, at its first hover or press, is then paid there and not in the mission.
+ * `--wide=1` adds the browser's own categories (style, compositor, messages between its processes) to the trace, to
+ *   name work that is not the page's script. A wider trace is heavier: read what ran off it, not how long it took.
  * `--trace=0` takes no trace: the page's own log only, for a timing no trace has slowed.
  *
  * Three things this tool does to the page it measures. Know them before reading a number off it.
@@ -53,6 +59,7 @@ const arg = (k: string, d: string): string => process.argv.find((a) => a.startsW
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const OUT = path.resolve(arg('out', path.join(ROOT, 'dist-frame-gaps')));
 const TRACE = arg('trace', '1') !== '0';
+const WIDE = arg('wide', '0') === '1';
 /** The newest events kept by a Qasab page's trace: about 40 s of a mission at 2x. */
 const RING_KB = 60_000;
 /** Ein Qasab III is watched until this tick: past both stretches of the reading on RL Old Mac (4760-4840, 5160-5200). */
@@ -83,6 +90,22 @@ const CATEGORIES = [
   'audio',
   'media',
   '__metadata',
+  ...(WIDE
+    ? [
+        'blink',
+        'blink_style',
+        'blink.animations',
+        'cc',
+        'ipc',
+        'mojom',
+        'scheduler',
+        'renderer.scheduler',
+        'disabled-by-default-devtools.timeline.invalidationTracking',
+        'disabled-by-default-blink.debug',
+        'disabled-by-default-toplevel.ipc',
+        'disabled-by-default-renderer.scheduler',
+      ]
+    : []),
 ];
 
 /** The page's own log. A rAF chain of its own (the app's is left alone) and, once the battlefield is up, a wrap of the
@@ -91,6 +114,12 @@ const PAGE_LOG = `(() => {
   // A dev server sends thousands of files and the browser keeps the first 250 resource timings: the physics files' were lost.
   performance.setResourceTimingBufferSize(30000);
   const G = (window.__gap = { raf: [], frames: [], input: [], sync: false, names: false, hooked: false, alarms: [], firsts: [] });
+  // The longest wait between two animation frames that both began in [from, to) page ms.
+  G.worstBeat = (from, to) => {
+    let worst = 0;
+    for (let i = 1; i < G.raf.length; i++) if (G.raf[i - 1] >= from && G.raf[i] < to) worst = Math.max(worst, G.raf[i] - G.raf[i - 1]);
+    return worst;
+  };
   const seenTex = new Set();
   const seenProg = new Set();
   const pathOf = (o) => {
@@ -166,7 +195,10 @@ const PAGE_LOG = `(() => {
         const up = typeof this.tiledUploadStats === 'function' ? this.tiledUploadStats() : null;
         const nt = gl ? gl.info.memory.textures : -1;
         const np = gl ? gl.info.programs.length : -1;
-        G.frames.push([t0, t1 - t0, t2 - t1, sim.tickCount, np, nt, gl ? gl.info.memory.geometries : -1, up ? up.queued : -1, up ? up.steps : -1, a.length]);
+        // The last two: ragdoll incidents begun so far, and soldiers mid-fall (the first man killed is where either first rises).
+        const rag = this.ragdolls && typeof this.ragdolls.incidents === 'number' ? this.ragdolls.incidents : -1;
+        const dying = Array.isArray(this.meshDying) ? this.meshDying.length : -1;
+        G.frames.push([t0, t1 - t0, t2 - t1, sim.tickCount, np, nt, gl ? gl.info.memory.geometries : -1, up ? up.queued : -1, up ? up.steps : -1, a.length, rag, dying]);
         performance.measure('gap:frame', { start: t0, end: t2 });
         if (G.names && gl) {
           if (lastTex < 0) firstsOf(this, gl, sim.tickCount, true);
@@ -305,11 +337,35 @@ async function setSpeed(page: Page, speed: 1 | 2): Promise<string> {
   });
 }
 
+/** `+menu`: a real hover on the menu's first button, then a real press on a blank corner. What each cost, in animation frames. */
+async function touchMenu(page: Page): Promise<Record<string, unknown>> {
+  const button = page.locator('#stage a[href]:visible, #stage button:visible').first();
+  const box = await button.boundingBox();
+  if (!box) throw new Error('no menu button to hover');
+  const label = ((await button.textContent()) ?? '').trim().slice(0, 40);
+  await sleep(1500);
+  const now = (): Promise<number> => page.evaluate(() => performance.now());
+  const worst = (from: number, to: number): Promise<number> =>
+    page.evaluate(([a, b]) => (window as unknown as { __gap: { worstBeat(a: number, b: number): number } }).__gap.worstBeat(a, b), [from, to] as const);
+  const t0 = await now();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+  await sleep(700);
+  const t1 = await now();
+  // A blank corner: a press there opens nothing.
+  await page.mouse.move(3, 3, { steps: 4 });
+  await page.mouse.down();
+  await page.mouse.up();
+  await sleep(700);
+  const t2 = await now();
+  return { hovered: label, beforeMs: await worst(t0 - 500, t0), hoverMs: await worst(t0, t1), pressMs: await worst(t1, t2) };
+}
+
 async function boot(
   browser: Browser,
   base: string,
   c: GapCase,
-  errors: string[]
+  errors: string[],
+  menuLog: Record<string, unknown> = {}
 ): Promise<{ page: Page; close(): Promise<void> }> {
   const context = await browser.newContext({ viewport: { ...VIEWPORT }, deviceScaleFactor: 1 });
   await context.addInitScript(musicOffInitScript({}, { quality: 'high' }));
@@ -330,6 +386,7 @@ async function boot(
     const h = document.querySelector('.rl-scene-host')?.getAttribute('data-host');
     return h !== undefined && h !== null && h !== 'pending';
   });
+  if (c.kind === 'order' && c.menu) menuLog.menu = await touchMenu(page);
   await softNav(page, `/mission/${c.mission}`);
   await dismissDeployGate(page, `${TAG} ${c.mission}`, { selectorTimeoutMs: STEP_MS, timeoutMs: STEP_MS });
   await page.evaluate(() => ((window as unknown as W).__gap.gateGone = performance.now()));
@@ -367,7 +424,7 @@ async function orderCase(
   log: Record<string, unknown>,
   errors: string[]
 ): Promise<void> {
-  const { page, close } = await boot(browser, base, c, errors);
+  const { page, close } = await boot(browser, base, c, errors, log);
   try {
     // The buildable's file has landed and its pictures are still encoded: else the run says nothing.
     await page.waitForFunction((u) => (window as unknown as W).__lions?.renderer.coldUnitTypes.has(u) === true, c.unit);

@@ -17,6 +17,7 @@ export type GapCase = {
       readonly unit: string;
       readonly speed: 1 | 2;
       /** One press on open ground before the order. */ readonly press: boolean;
+      /** A real hover on a menu button and a real press on the menu, before the mission is opened. */ readonly menu: boolean;
     }
   | {
       readonly kind: 'qasab';
@@ -31,9 +32,9 @@ const ORDERS: Readonly<Record<string, { unit: string; speed: 1 | 2 }>> = {
   drone1x: { unit: 'recon_drone', speed: 1 },
   drone2x: { unit: 'recon_drone', speed: 2 },
 };
-const SUFFIXES = ['sync', 'names', 'press', 'cpu'] as const;
+const SUFFIXES = ['sync', 'names', 'press', 'cpu', 'menu'] as const;
 
-/** `jeep1x+press`, `eq-live+names`, ... Throws on a base it does not know, a suffix it does not know, or `+press` on a Qasab page. */
+/** `jeep1x+press`, `eq-live+names`, ... Throws on a base it does not know, a suffix it does not know, or `+press` or `+menu` on a Qasab page. */
 export function caseOf(name: string): GapCase {
   const [base, ...rest] = name.split('+');
   for (const s of rest)
@@ -44,12 +45,13 @@ export function caseOf(name: string): GapCase {
   const names = rest.includes('names');
   const press = rest.includes('press');
   const cpu = rest.includes('cpu');
+  const menu = rest.includes('menu');
   if (base === 'eq-live' || base === 'eq-ff') {
-    if (press) throw new Error(`+press is for an order page, not ${base}`);
+    if (press || menu) throw new Error(`+press and +menu are for an order page, not ${base}`);
     return { name, mission: 'ein_qasab_3_buildup', sync, names, cpu, kind: 'qasab', live: base === 'eq-live' };
   }
   const order = ORDERS[base];
   if (order === undefined)
     throw new Error(`unknown case ${name} (known: ${[...Object.keys(ORDERS), 'eq-live', 'eq-ff'].join(', ')})`);
-  return { name, mission: 'jurf_nadi_2_foothold', sync, names, cpu, kind: 'order', unit: order.unit, speed: order.speed, press };
+  return { name, mission: 'jurf_nadi_2_foothold', sync, names, cpu, kind: 'order', unit: order.unit, speed: order.speed, press, menu };
 }

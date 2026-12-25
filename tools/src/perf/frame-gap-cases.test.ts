@@ -15,6 +15,7 @@ describe('GH-3181: the pages the frame-gap tool can open', () => {
       unit: 'jeep_shoded',
       speed: 1,
       press: false,
+      menu: false,
     });
     expect(caseOf('drone2x+press+sync')).toMatchObject({ unit: 'recon_drone', speed: 2, press: true, sync: true, names: false });
     expect(caseOf('eq-live+names')).toEqual({
@@ -34,9 +35,11 @@ describe('GH-3181: the pages the frame-gap tool can open', () => {
     expect(() => caseOf('jeep3x')).toThrow(/unknown case jeep3x/);
     expect(() => caseOf('jeep1x+trace')).toThrow(/unknown suffix \+trace/);
     expect(caseOf('eq-live+cpu+names')).toMatchObject({ cpu: true, names: true, sync: false });
-    expect(caseOf('jeep1x+cpu')).toMatchObject({ cpu: true, press: false });
+    expect(caseOf('jeep1x+cpu')).toMatchObject({ cpu: true, press: false, menu: false });
+    expect(caseOf('jeep1x+menu')).toMatchObject({ menu: true, press: false });
+    expect(() => caseOf('eq-live+menu')).toThrow(/order page/);
     expect(() => caseOf('jeep1x+sync+sync')).toThrow(/twice/);
-    expect(() => caseOf('eq-ff+press')).toThrow(/\+press is for an order page/);
+    expect(() => caseOf('eq-ff+press')).toThrow(/\+press and \+menu are for an order page/);
   });
 
   it('names units and missions that ship', () => {
