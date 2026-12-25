@@ -1404,6 +1404,13 @@ first draws (the 18th) also sends its geometry for the first time, which was par
 
 Not tested: the minimap photograph taken in the middle of a hold (it reads the visibility the last frame set).
 
+### An ordered unit's pictures use the same queue (GH-3167 case 2, 24 Dec 2026)
+
+`tiledUploads` has a third user: a unit from the build menu, while it is being built (`setBuildOrders`, `stepOrderedUnits`). The rule for
+anyone adding a fourth: whoever first DRAWS a queued picture must finish it first, in that frame (`orderArrived` for units, called where a
+unit's first clone is made; `releaseFullArt` for houses), or it draws half-sent. A drawer with no such moment, like the drone swarm's
+batch, must stay out of the queue. Numbers and edge cases: `docs/notes/gh3167-vehicle-warmup/README.md`, "Case 2".
+
 Tests: `ThreeRenderer.full-art-hold.test.ts` (the renderer: both draw paths, a clone promoted mid-hold, the
 destroyed-while-sending cases, live and not-live paints, hit-stop, capture, lost context), `units/structure-instances.test.ts` (the held sets) and one case in
 `ThreeRenderer.shared-textures.test.ts` (the real loader sets the hold).

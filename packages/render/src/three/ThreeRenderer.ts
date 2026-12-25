@@ -1511,7 +1511,7 @@ export class ThreeRenderer implements Renderer {
   private vehicleTypesWarmed = false;
   /** What `vehicleTypesToWarm` decided, for the measuring tools: nothing in a frame reads it. */
   vehicleWarmReport: { heldMiB: number; warmed: string[]; cold: string[] } | null = null;
-  private vehicleWarmFigures: { entity: VehicleMeshEntity; gear: RunningGearSpec | null }[] = [];
+  private vehicleWarmFigures: { entity: VehicleMeshEntity; gear: RunningGearSpec | null; parked: boolean }[] = [];
   /** Drawn frames the figures still have to stand (0: none stand), and whether the render under way has drawn them. */
   private vehicleWarmFrames = 0;
   private vehicleWarmDrawn = false;
@@ -3175,6 +3175,16 @@ export class ThreeRenderer implements Renderer {
    *  ENCODED (`coldGltfLoader`). Never drawn while listed; see `warmUnitMesh`. */
   private readonly coldUnitTypes = new Set<string>();
   private readonly coldWreckTypes = new Set<string>();
+  /**
+   * GH-3167: a type the player ordered, from its decode to its arrival (`setBuildOrders`, `stepOrderedUnits`).
+   * `buildingUnits` is what the camps are building NOW, the one that is ready first at the front; an item still waiting behind
+   * another is not in it. `orderedPictures` is each decoded type's pictures nobody has queued yet, `orderUpload` the one type
+   * whose pictures are in the tiled queue, and `orderFigures` the vehicle types whose first draw is still to be made ready.
+   */
+  private buildingUnits: readonly string[] = [];
+  private readonly orderedPictures = new Map<string, THREE.Texture[]>();
+  private orderUpload: { typeId: string; pictures: THREE.Texture[] } | null = null;
+  private readonly orderFigures: { typeId: string; compiled: boolean }[] = [];
   /** GH-3146: the building pictures more than one model carries, each once (`units/shared-textures.ts`). A ruin with its standing
    *  building's bytes draws with the standing building's texture: nothing of its own is decoded or uploaded. */
   private readonly buildingTextures = new SharedTextures();
@@ -5039,6 +5049,12 @@ export class ThreeRenderer implements Renderer {
       disposeVehicleMeshEntity(d.entity);
     }
     this.vehicleDying.length = 0;
+    // A mission left in the one frame a warm figure stands (GH-3167).
+    for (const { entity } of this.vehicleWarmFigures) {
+      this.scene.remove(entity.root);
+      disposeVehicleMeshEntity(entity);
+    }
+    this.vehicleWarmFigures.length = 0;
     for (const template of this.vehicleMeshTemplates.values()) disposeVehicleMeshTemplate(template);
     this.vehicleMeshTemplates.clear();
     // E6 chunk B: the swarm batches own merged geometry of their own, nothing shared with a template.
@@ -5103,6 +5119,9 @@ export class ThreeRenderer implements Renderer {
     this.buildingDamageBand.clear();
     this.wreckHoldLeftMs.clear();
     this.tiledUploads.clear();
+    this.orderedPictures.clear();
+    this.orderUpload = null;
+    this.orderFigures.length = 0;
     this.uploadingWreckTypes.clear();
     this.heldFullArt.clear();
     this.buildingBurning.clear();
@@ -5414,6 +5433,8 @@ export class ThreeRenderer implements Renderer {
     // frame late and hand the last frame of it to a swap that already ran.
     this.stepCollapseShrouds(dtMs);
     // GH-3146: before the buildings are read, so a ruin whose last tile lands this frame stands up this frame.
+    // GH-3167: after the units are read, so an ordered type that arrives this frame has left the queue already.
+    this.stepOrderedUnits();
     this.stepTiledUploads();
     this.updateBuildingMeshes();
     this.updateGateProxies(alpha);
@@ -9604,6 +9625,7 @@ export class ThreeRenderer implements Renderer {
     for (const t of [...templates, ...(side1Templates ?? [])]) this.queueNodeAdoption(t.root);
     if ([...templates, ...(side1Templates ?? [])].some((t) => hasColdTextures(t.root))) this.coldUnitTypes.add(unitTypeId);
     else this.coldUnitTypes.delete(unitTypeId);
+    this.forgetOrdered(unitTypeId);
   }
 
   /**
@@ -9694,11 +9716,16 @@ export class ThreeRenderer implements Renderer {
    *
    * A type first loaded cold reloads cold only while it is still cold (`coldUnitTypes`): `meshUnitLoads` holds the options as
    * first passed, and a warmed type has decoded its textures and must not decode them again on the next `warmUnitMesh`.
+   * The exception is GH-3167's: a type on order with none of it on the field (`orderedUnseen`) goes back to cold, whatever it had
+   * reached, so its new pictures go up in pieces again and not whole when it drives out.
    */
   private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
     if (this.disposed) return;
     // GH-3146: what a tiled upload had allocated went with the old context.
     this.dropTiledUploads();
+    const unseen = this.orderedUnseen();
+    for (const typeId of [...this.orderedPictures.keys()]) this.forgetOrdered(typeId);
+    const cold = (typeId: string): boolean => this.coldUnitTypes.has(typeId) || unseen.has(typeId);
     this.restoreBuildingGeometry(dropped);
     for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
       const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
@@ -9712,13 +9739,13 @@ export class ThreeRenderer implements Renderer {
         for (const template of this.meshUnitTemplates.get(key) ?? []) disposeMeshUnitTemplate(template);
         this.meshUnitTemplates.delete(key);
       }
-      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, { ...args.opts, cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+      this.loadMeshUnit(unitTypeId, args.glbUrl, args.faction, { ...args.opts, cold: cold(unitTypeId) }).catch((err: unknown) => {
         console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
       });
     }
     for (const [unitTypeId, args] of [...this.vehicleLoads]) {
       this.unloadVehicleType(unitTypeId);
-      this.loadVehicleMesh(unitTypeId, args.glbUrl, { cold: this.coldUnitTypes.has(unitTypeId) }).catch((err: unknown) => {
+      this.loadVehicleMesh(unitTypeId, args.glbUrl, { cold: cold(unitTypeId) }).catch((err: unknown) => {
         console.error(`[render] ${unitTypeId} could not be loaded again after the graphics context came back`, err);
       });
     }
@@ -9936,6 +9963,7 @@ export class ThreeRenderer implements Renderer {
     if (side1) filed.push([side1Key, side1]);
     if (filed.some(([, t]) => hasColdTextures(t.root))) this.coldUnitTypes.add(unitTypeId);
     else this.coldUnitTypes.delete(unitTypeId);
+    this.forgetOrdered(unitTypeId);
     for (const [key, t] of filed) {
       this.vehicleMeshTemplates.set(key, t);
       if (this.kitDebugHidden) setKitDrawRange(t.geometries, true);
@@ -10052,7 +10080,7 @@ export class ThreeRenderer implements Renderer {
     if (reason === 'spawned') {
       console.warn(`[render] ${unitTypeId} reached the field before its textures were warmed; it draws once they decode`);
     }
-    const roots = [
+    const rootsNow = (): THREE.Object3D[] => [
       ...(this.meshUnitTemplates.get(unitTypeId) ?? []).map((t) => t.root),
       ...(this.meshUnitTemplates.get(`${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`) ?? []).map((t) => t.root),
       ...[
@@ -10060,10 +10088,21 @@ export class ThreeRenderer implements Renderer {
         this.vehicleMeshTemplates.get(`${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`)?.root,
       ].filter((r): r is THREE.Object3D => r !== undefined),
     ];
+    const roots = rootsNow();
+    const decoding = [...new Set(roots.flatMap((r) => coldTexturesUnder(r)))];
     void Promise.all(roots.map((r) => warmColdTextures(r, this.imageDecoder))).then(
       () => {
         this.warmingTemplates.delete(key);
-        if (!this.disposed) this.coldUnitTypes.delete(unitTypeId);
+        // GH-3167: the type was loaded again while this file's pictures decoded. The new file's are still encoded, so the type stays cold
+        // and the next tick's order (or the unit on the field) decodes those.
+        const now = rootsNow();
+        if (now.length !== roots.length || now.some((r, i) => r !== roots[i])) return;
+        if (!this.disposed) {
+          this.coldUnitTypes.delete(unitTypeId);
+          // GH-3167: decoded is not yet on the graphics card (`stepOrderedUnits`, which does nothing on a node boot). Never a swarm: its
+          // batch draws the pictures with no first clone for `orderArrived` to be told by, so three uploads them as it did.
+          if (!this.swarmBatches.has(unitTypeId)) this.orderedPictures.set(unitTypeId, decoding);
+        }
         this.nodeWarmDue = true;
       },
       (err: unknown) => {
@@ -10090,6 +10129,132 @@ export class ThreeRenderer implements Renderer {
         this.noteMeshFailure(unitTypeId, '(texture decode)', err);
       }
     );
+  }
+
+  /**
+   * GH-3167, case 2: what the player's camps have on order, once a tick, an empty list included (a cancelled order is one that is
+   * no longer in it). Every entry's textures are decoded (`warmUnitMesh`, GH-469); the pictures of what is being built now then go
+   * to the graphics card in tiles, and its first draw is made ready, before it drives out (`stepOrderedUnits`).
+   *
+   * An item waiting behind another (`ticksLeft` past its own `totalTicks`: the ticks ahead of it are counted in) is only decoded.
+   * It has its whole build time still to come, and it may yet be cancelled: nothing of it is taken on the card before its turn.
+   */
+  setBuildOrders(orders: readonly { readonly unit: string; readonly totalTicks: number; readonly ticksLeft: number }[]): void {
+    if (orders.length === 0 && this.buildingUnits.length === 0) return;
+    for (const o of orders) this.warmUnitMesh(o.unit);
+    this.buildingUnits = orders
+      .filter((o) => o.ticksLeft <= o.totalTicks)
+      .sort((a, b) => a.ticksLeft - b.ticksLeft)
+      .map((o) => o.unit);
+  }
+
+  /**
+   * GH-3167: one frame's look at the ordered types. One type's pictures are in the tiled queue at a time, the one that is ready
+   * first, so two camps building at once do not delay each other's nearer deadline; the queue itself still does ONE step a frame
+   * for everything in it, a dead building's ruin first (`stepTiledUploads`).
+   *
+   * A type no longer being built gives back the pictures that have not started, which stay decoded and off the card as before. One
+   * that has started is finished: half a picture is no use to anyone, and an order for the type may come again.
+   *
+   * Only in a live frame (GH-3168): a paint made by hand starts nothing.
+   */
+  private stepOrderedUnits(): void {
+    if (this.orderUpload === null && this.orderedPictures.size === 0) return;
+    const gl = this.glRenderer;
+    if (!this.frameLive || gl === null || gl.getContext().isContextLost()) return;
+    const up = this.orderUpload;
+    if (up !== null) {
+      if (!this.buildingUnits.includes(up.typeId)) {
+        const back = up.pictures.filter((t) => this.tiledUploads.has(t) && !this.tiledUploads.started(t));
+        for (const t of back) this.tiledUploads.drop(t);
+        if (back.length > 0) {
+          this.tiledUploadCount.pictures -= back.length;
+          this.orderedPictures.set(up.typeId, back);
+          up.pictures = up.pictures.filter((t) => !back.includes(t));
+        }
+      }
+      if (up.pictures.some((t) => this.tiledUploads.has(t))) return;
+      this.orderUpload = null;
+      if (!this.orderedPictures.has(up.typeId)) this.readyOrderFigures(up.typeId);
+    }
+    const next = this.buildingUnits.find((id) => this.orderedPictures.has(id));
+    if (next === undefined) return;
+    const pictures = (this.orderedPictures.get(next) ?? []).filter((t) => this.tiledUploads.add(t));
+    this.orderedPictures.delete(next);
+    this.tiledUploadCount.pictures += pictures.length;
+    // Nothing to cut: on the card already (its bitmap is closed), or so small that three may upload it with the figure.
+    if (pictures.length === 0) this.readyOrderFigures(next);
+    else this.orderUpload = { typeId: next, pictures };
+  }
+
+  /**
+   * GH-3167: the first unit of `typeId` stands up in this frame. What is still in the queue goes up now, one stall as before the
+   * queue; a picture that has not started is three's to upload whole in this draw. Never drawn half-sent, never left undrawn.
+   */
+  private orderArrived(typeId: string): void {
+    this.orderedPictures.delete(typeId);
+    this.dropOrderFigure(typeId);
+    const up = this.orderUpload;
+    if (up === null || up.typeId !== typeId) return;
+    this.orderUpload = null;
+    const left = up.pictures.filter((t) => this.tiledUploads.has(t));
+    if (left.length === 0 || this.glRenderer === null) return;
+    this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
+    this.tiledUploads.finish(this.glRenderer, left);
+    this.tiledUploadCount.rushed++;
+  }
+
+  /** GH-3167: the types on order, or ordered once and cancelled half way, that have nothing on the field. */
+  private orderedUnseen(): Set<string> {
+    const out = new Set([...this.orderedPictures.keys(), ...this.buildingUnits]);
+    for (const e of this.vehicleMeshEntities.values()) out.delete(e.typeId);
+    for (const e of this.meshUnitEntities.values()) out.delete(e.typeId);
+    return out;
+  }
+
+  /** GH-3167: a type's templates are replaced: the old ones' pictures leave the queue, and what was recorded of them goes too. */
+  private forgetOrdered(typeId: string): void {
+    this.orderedPictures.delete(typeId);
+    this.dropOrderFigure(typeId);
+    if (this.orderUpload?.typeId !== typeId) return;
+    for (const t of this.orderUpload.pictures) this.tiledUploads.drop(t);
+    this.orderUpload = null;
+  }
+
+  private dropOrderFigure(typeId: string): void {
+    const due = this.orderFigures.findIndex((f) => f.typeId === typeId);
+    if (due >= 0) this.orderFigures.splice(due, 1);
+  }
+
+  /** GH-3167: a vehicle type's pictures are on the card; what is left of its first draw is made ready next (`stepOrderFigures`). */
+  private readyOrderFigures(typeId: string): void {
+    if (programWarmOn() && this.vehicleMeshTemplates.has(typeId)) this.orderFigures.push({ typeId, compiled: false });
+  }
+
+  /**
+   * GH-3167: an ordered vehicle's first draw, made ready off the map as `warmVehicleTypes` does for the types a mission loads, but
+   * in play, so in three frames: its programs are compiled; then it is drawn once parked (its instanced sets and outline); then once
+   * moving (its gear sets, which its first metre would otherwise build). One type at a time, and only in a live frame.
+   */
+  private stepOrderFigures(): void {
+    const due = this.orderFigures[0];
+    if (due === undefined || !this.frameLive || this.vehicleWarmFigures.length > 0) return;
+    const template = this.vehicleMeshTemplates.get(due.typeId);
+    if (template === undefined) {
+      this.orderFigures.shift();
+      return;
+    }
+    if (!due.compiled) {
+      due.compiled = true;
+      const clone = this.vehicleWarmClone(template, due.typeId, due.typeId, 0);
+      this.warmVehiclePrograms(due.typeId, clone.root);
+      disposeVehicleMeshEntity(clone);
+      return;
+    }
+    this.orderFigures.shift();
+    const gear = template.runningGear ?? null;
+    this.vehicleWarmFigures.push({ entity: this.standVehicleFigure(this.vehicleWarmClone(template, due.typeId, due.typeId, 0), 0), gear, parked: gear !== null });
+    this.vehicleWarmFrames = gear === null ? 1 : 2;
   }
 
   /** Whether `unitTypeId`'s template is still cold (read by tests). */
@@ -10245,6 +10410,11 @@ export class ThreeRenderer implements Renderer {
   private dropTiledUploads(): void {
     this.tiledUploads.dropAll();
     this.uploadingWreckTypes.clear();
+    // GH-3167: an ordered type's pictures are still owed. The reload that follows a restore sends the new file's (`orderedUnseen`).
+    if (this.orderUpload !== null) {
+      this.orderedPictures.set(this.orderUpload.typeId, this.orderUpload.pictures);
+      this.orderUpload = null;
+    }
     // (GH-3168: a held full art whose pictures were in the queue is let go by `stepFullArtHolds` this frame, since they have
     // left it; three uploads them whole at their first draw. One nothing has asked for yet stays held: its bitmap is open.)
   }
@@ -12079,6 +12249,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.meshUnitEntities.get(i);
       if (!entity) {
+        this.orderArrived(type.id);
         entity = instantiateMeshUnit(template, type.id, i);
         // GH-3103: the first clone of a type compiles what its first bleeding body and the first spatter will draw.
         if (this.bloodOn) this.warmBloodForType(type.id, st.side[i], variants);
@@ -12515,6 +12686,7 @@ export class ThreeRenderer implements Renderer {
     this.consumeSettledVehicles();
     this.vehicleInstances.begin();
     if (firstLook) this.warmVehicleTypes();
+    this.stepOrderFigures();
     this.pushVehicleWarm();
     for (let i = 0; i < n; i++) {
       if (st.alive[i] === 0) continue;
@@ -12534,6 +12706,7 @@ export class ThreeRenderer implements Renderer {
 
       let entity = this.vehicleMeshEntities.get(i);
       if (!entity) {
+        this.orderArrived(type.id);
         entity = instantiateVehicleMesh(template, type.id, key);
         // GH-2099: the parts an instanced set may draw, recorded before the silhouette or the scorch shell adds a child.
         collectVehicleParts(entity);
@@ -12985,7 +13158,8 @@ export class ThreeRenderer implements Renderer {
    * compiled beside it (`warmVehiclePrograms`), so a type's first clone has nothing left to compile either.
    *
    * ONE look, at the first frame. A build-menu type is cold then (its pictures stay encoded until it is ordered, GH-469) and is left
-   * alone, and a type that lands later still pays at its first draw: warming it in play would only move the freeze.
+   * alone here: it is made ready in pieces while it is built (`stepOrderedUnits`, `stepOrderFigures`). A type that lands later any other way
+   * still pays at its first draw: warming it in play in one go would only move the freeze.
    *
    * On a node boot (nothing can be compiled ahead there, `units/node-draw-warm.ts`) the figure stands for TWO drawn frames: a set is
    * keyed by the part's material, and the team variant a new hull is given is swapped for its node twin after its first frame. Its death
@@ -13001,17 +13175,8 @@ export class ThreeRenderer implements Renderer {
       const { typeId, side } = splitTemplateKey(key);
       const figure = this.vehicleWarmClone(template, typeId, key, side);
       this.warmVehiclePrograms(key, figure.root);
-      if (figure.deathRoot) figure.root.remove(figure.deathRoot);
-      attachMeshSilhouette(figure.root, this.silhouetteMaterialFor(side));
-      figure.root.traverse((o) => {
-        o.frustumCulled = false;
-        o.onAfterRender = () => {
-          this.vehicleWarmDrawn = true;
-        };
-      });
-      figure.root.position.set(-WARM_DISTANCE, 0, -WARM_DISTANCE);
-      this.scene.add(figure.root);
-      this.vehicleWarmFigures.push({ entity: figure, gear: template.runningGear ?? null });
+      this.standVehicleFigure(figure, side);
+      this.vehicleWarmFigures.push({ entity: figure, gear: template.runningGear ?? null, parked: false });
       if (!node || !template.hasWreck) continue;
       const fading = this.vehicleWarmClone(template, typeId, key, side);
       beginMeshDeathFade(fading.root, this.adoptQueue);
@@ -13079,10 +13244,30 @@ export class ThreeRenderer implements Renderer {
     return entity;
   }
 
-  /** Every frame `warmVehicleTypes`' figures stand: their parts into the sets, parked and moving. */
+  /** A figure into the scene, off the map, as a living hull of `side` is drawn: outlined, no wreck, and never culled. */
+  private standVehicleFigure(figure: VehicleMeshEntity, side: number): VehicleMeshEntity {
+    if (figure.deathRoot) figure.root.remove(figure.deathRoot);
+    attachMeshSilhouette(figure.root, this.silhouetteMaterialFor(side));
+    figure.root.traverse((o) => {
+      o.frustumCulled = false;
+      o.onAfterRender = () => {
+        this.vehicleWarmDrawn = true;
+      };
+    });
+    figure.root.position.set(-WARM_DISTANCE, 0, -WARM_DISTANCE);
+    this.scene.add(figure.root);
+    return figure;
+  }
+
+  /** Every frame the warm figures stand: their parts into the sets, parked and moving (`parked`: an ordered type's first frame, parked only). */
   private pushVehicleWarm(): void {
-    for (const { entity, gear } of this.vehicleWarmFigures) {
+    for (const figure of this.vehicleWarmFigures) {
+      const { entity, gear } = figure;
       syncVehicleParts(entity, this.vehicleInstances);
+      if (figure.parked) {
+        figure.parked = false;
+        continue;
+      }
       // Entity 0's row of the gear table: any row draws the same program, and this one is off the map.
       if (gear !== null) syncVehicleParts(entity, this.vehicleInstances, { state: this.runningGear, entityId: 0, spec: gear, hidden: false });
     }

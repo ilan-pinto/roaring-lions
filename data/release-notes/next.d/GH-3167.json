@@ -2,6 +2,7 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "On most missions the game no longer stutters when a kind of enemy or reinforcement vehicle first comes into view."
+    "On most missions the game no longer stutters when a kind of enemy or reinforcement vehicle first comes into view.",
+    "A vehicle you order from the build menu no longer makes the game stutter when it drives out."
   ]
 }

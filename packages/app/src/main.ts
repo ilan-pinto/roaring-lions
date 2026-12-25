@@ -7610,8 +7610,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // type already asked for, so the steady-state cost is the loop itself.
     // GH-469: a queued build is the cue to decode that type's textures -- at
     // least 12 s of sim time before the unit exists (`warmUnitMesh`).
-    // Idempotent; a warm type returns at once.
-    if (runtime) for (const p of runtime.production) three.warmUnitMesh(p.unit);
+    // Idempotent; a warm type returns at once. Every tick, with nothing on order too: a cancelled order is one that is gone
+    // from the list, and what is being built now has its pictures sent to the graphics card before it drives out (GH-3167).
+    if (runtime) three.setBuildOrders(runtime.production);
     if (sim.tickCount % TICKS_PER_SECOND === 0) {
       for (let i = 0; i < sim.entityCount; i++) {
         if (sim.state.alive[i] !== 1) continue;
