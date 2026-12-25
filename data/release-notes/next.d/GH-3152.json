@@ -1,1 +1,1 @@
-{ "units": [], "rules": ["Medics now turn a wounded soldier onto their back to treat them, and the soldier keeps their own uniform all the way to the stretcher."], "fixes": [] }
+{ "units": [], "rules": ["Medics now turn a wounded KDF soldier onto their back, and the soldier keeps the same uniform from the ground to the stretcher."], "fixes": [] }
