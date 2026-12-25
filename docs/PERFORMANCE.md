@@ -2393,8 +2393,9 @@ build with the full files answered in place of the half ones. Orders are the dea
 - With vehicles and infantry ordered within the same money, minute 14: `mina_sahil_1` 1,292.5 -> 1,010.5, `mina_sahil_3` 1,194.7 -> 966.7. `mina_sahil_1`
   with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
 - Load time (to every vehicle model ready, one Deploy click, local server, 5 counted runs each, alternating): medians 2,710 full / 2,864 half for a fresh
-  account, 2,723 / 2,924 ms with the nine types owned. The ranges overlap (2,390-3,042 ms), and the load average rose from 3 to 6 over the runs, mostly the
-  runs themselves: no difference this Mac can show. A slow network is not in these figures.
+  account, 2,723 / 2,924 ms with the nine types owned. Half's medians are 0.15-0.2 s slower, inside the scatter (ranges 2,390-3,042 ms). The Mac was not as
+  quiet as wanted: the load average rose from 2.9 to 6.3 over the runs, with no Blender or test running (cause not checked). A slow network is not in
+  these figures.
 - Bytes fetched by one mission: 61.9 -> 56.1 MiB fresh, 78.8 -> 66.9 MiB with the nine owned (uncompressed). A type also seen large (the menu's two, or one
   opened in the Garage) is fetched in both sizes.
 - The CI gate reads `ORDERS_READING` (`memory-args.ts`): `mina_sahil_1_buildup` with an account owning the nine, against the mission ceiling, and fails if
