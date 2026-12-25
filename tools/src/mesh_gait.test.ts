@@ -1887,7 +1887,7 @@ const WEAPON_RIGS: readonly {
   { file: 'rpg_team.glb', role: 'weapon', joint: /^rpg_load_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
   { file: 'rpg_team.glb', role: 'weapon', joint: /^rpg_fire_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 3 },
   // The MANPAD aims 35 deg up (it is carried near-vertical, 70, on `idle`).
-  { file: 'manpad_team.glb', role: 'weapon', joint: /_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 35 },
+  { file: 'manpad_team.glb', role: 'launcher', joint: /_weapon$/, figures: 1, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 35 },
   // One armed figure: `at_fire` holds the Spike (spike-walk, 6 Oct: on its
   // own weapon bone, carried low in idle/move and aimed level -- the
   // importer's seat -- in fire, moveFire and the kneel); `at_spot`'s carbine

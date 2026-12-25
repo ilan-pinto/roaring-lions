@@ -30,6 +30,7 @@ const LIT = 1 / (HDR_GAINS.sunGlint * 2.6);
 /** Each team's launcher: the bones that carry its tube, sight and stand, and nothing else of the team. */
 const TUBES: readonly { id: string; bones: readonly string[]; vertices: number }[] = [
   { id: 'atgm_cell', bones: ['prop'], vertices: 500 },
+  { id: 'manpad_team', bones: ['mpd_fire_weapon'], vertices: 100 },
 ];
 
 interface Reading {

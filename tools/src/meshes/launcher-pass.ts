@@ -19,6 +19,7 @@ import { isMain } from '../../is-main.mjs';
 /** Each team's launcher: the bones that carry its tube, sight and stand, and nothing else of the team. */
 export const LAUNCHER_BONES: Readonly<Record<string, readonly string[]>> = {
   atgm_cell: ['prop'],
+  manpad_team: ['mpd_fire_weapon'],
 };
 
 /** Per triangle of a skinned primitive: is its first corner's heaviest joint one of `bones`? */
