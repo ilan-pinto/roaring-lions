@@ -12,12 +12,22 @@
  * fist reading cannot: where the glasses are, that the strap is drawn or not, that the forearms do not cross, and that
  * nothing of the glasses or his arms is driven into him.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { computeSkinMats, measureArmInBody, measureMountedPartInBody, nodeWorlds, readAccessor, readClip, readGlb, skinPoint } from './mesh_gait';
+import { unlinedFile } from './meshes/liner-pass';
 
 const FILE = fileURLToPath(new URL('../../art/meshes/at_team.glb', import.meta.url));
 const P = 'at_spot';
+/** The team is lined (GH-3105's pass, 25 Dec 2026). The glasses-in-body rows were set on the open shell and are read without the lining; what the
+ *  closed trunk makes countable is held as a ceiling, `LINED_GLASSES`, that may only go down. */
+const OPEN_DIR = mkdtempSync(path.join(tmpdir(), 'rl-spot-open-'));
+const OPEN = await unlinedFile(FILE, OPEN_DIR);
+afterAll(() => rmSync(OPEN_DIR, { recursive: true, force: true }));
+const LINED_GLASSES = 2;
 const LIVING = ['idle', 'move', 'moveFire', 'pinned', 'kneel', 'fire', 'kneelIn', 'kneelOut'] as const;
 const RAISED = ['kneel', 'fire'] as const;
 const HUNG = ['idle', 'move', 'moveFire', 'pinned'] as const;
@@ -108,12 +118,17 @@ describe("at_team's observer: the glasses at his eyes where he kneels, on his ch
   }
   for (const clip of [...RAISED, ...HUNG]) {
     it(`${clip}: no sample of the glasses inside his head, neck or torso`, () => {
-      const r = measureMountedPartInBody(FILE, clip, { roles: ['weapon'], joint: `${P}_binos`, bodyJoint: (n) => new RegExp(`^${P}_(head|neck|spine|pelvis)$`).test(n) });
+      const r = measureMountedPartInBody(OPEN, clip, { roles: ['weapon'], joint: `${P}_binos`, bodyJoint: (n) => new RegExp(`^${P}_(head|neck|spine|pelvis)$`).test(n) });
       expect(r.instants).toBeGreaterThan(0);
       expect(r.samples).toBeGreaterThan(100);
       expect(r.worstInside).toBe(0);
     });
   }
+  it(`with his lining, at most ${LINED_GLASSES} samples of the glasses inside him in any clip`, () => {
+    const worst = Math.max(...[...RAISED, ...HUNG].map((clip) => measureMountedPartInBody(FILE, clip, { roles: ['weapon'], joint: `${P}_binos`, bodyJoint: (n) => new RegExp(`^${P}_(head|neck|spine|pelvis)$`).test(n) }).worstInside));
+    expect(worst).toBeLessThanOrEqual(LINED_GLASSES);
+    expect(worst, 'nothing counted with the lining in: delete LINED_GLASSES').toBeGreaterThan(0);
+  }, 120_000);
   for (const clip of LIVING) {
     it(`${clip}: his arm vertices inside his head, neck or torso <= ${SPOT_ARMS[clip]}`, () => {
       const r = measureArmInBody(FILE, clip, P);

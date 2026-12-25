@@ -29,18 +29,21 @@ export interface LinedTeam {
   readonly faces: number;
   /** The clips the lining is held under and chosen from, where the first two teams' list (`HELD_IN`) is not all the file is seen in. */
   readonly heldIn?: readonly string[];
+  /** A man who sits or lies on the ground alive: every corner the pass places is held over the lowest of the man himself, in every clip. */
+  readonly overGround?: true;
   /** For a file `rest:meshes` never reads (a wounded man: one figure, with no fall to make final): its men, named here. Such a file is not
    *  asked for `extras.rl_rest`. A team `rest:meshes` knows may not name its men. */
   readonly men?: readonly string[];
 }
 
 export const LINED_TEAMS: Readonly<Record<string, LinedTeam>> = {
-  // GH-3116's sculpt. The spotter's second fall (`fallAlt`, over backward) is drawn too, and the first two teams have no second fall.
-  at_team: { faces: 529, heldIn: [...HELD_IN, 'fallAlt'] },
+  // GH-3116's sculpt. The spotter's second fall (`fallAlt`, over backward) is drawn too, and the first two teams have no second fall. The gunner
+  // sits on the ground at his sight.
+  at_team: { faces: 529, heldIn: [...HELD_IN, 'fallAlt'], overGround: true },
   inf_grenadier: { faces: 840 },
   mortar_team: { faces: 826 },
   // GH-2998's wounded man: he crawls, waits and lies, and has none of the first teams' clips but `down`.
-  wounded_sarim: { faces: 262, men: ['w0'], heldIn: ['crawl', 'idleWounded', 'down'] },
+  wounded_sarim: { faces: 266, men: ['w0'], heldIn: ['crawl', 'idleWounded', 'down'], overGround: true },
 };
 
 export function lineTeam(doc: Document, id: string): Lined[] {
@@ -51,7 +54,7 @@ export function lineTeam(doc: Document, id: string): Lined[] {
   if (extras.rl_liner !== undefined) throw new Error(`liner: ${id} is already through this pass (extras.rl_liner)`);
   if (team.men && REST_TEAMS[id]) throw new Error(`liner: ${id} names its men, but rest:meshes knows them`);
   if (!team.men && extras.rl_rest === undefined) throw new Error(`liner: ${id} has not been through rest:meshes; the falls are not final`);
-  const men = lineTrunks(doc, team.men ?? REST_TEAMS[id].figures.map((f) => f.prefix), team.heldIn);
+  const men = lineTrunks(doc, team.men ?? REST_TEAMS[id].figures.map((f) => f.prefix), team.heldIn, team.overGround);
   const faces = men.reduce((a, m) => a + m.fans + m.barrel + m.sides, 0);
   const over = men.filter((m) => m.fans + m.barrel + m.sides > BUDGET_TRIS);
   if (over.length > 0) throw new Error(`liner: ${over.map((m) => m.man).join(', ')} got more than ${BUDGET_TRIS} faces`);
@@ -80,6 +83,14 @@ export function withoutLiner(doc: Document): Document {
   }
   scene.setExtras(extras);
   return doc;
+}
+
+/** For a check whose limits were set on the open shell: writes `file` with the lining taken off into `dir`, and returns that path. */
+export async function unlinedFile(file: string, dir: string): Promise<string> {
+  const io = REST_IO();
+  const out = path.join(dir, path.basename(file));
+  writeFileSync(out, await io.writeBinary(withoutLiner(await io.readBinary(new Uint8Array(readFileSync(file))))));
+  return out;
 }
 
 /** What `after` changed of `before` besides adding to the end of the uniform's lists and marking the scene. */

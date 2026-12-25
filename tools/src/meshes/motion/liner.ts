@@ -13,7 +13,7 @@
  */
 import type { Document, Primitive } from '@gltf-transform/core';
 import { decodeImage, lumaGamma8 } from '../../art-inspector/pixels';
-import { PosedMesh } from './posed-mesh';
+import { lowest, PosedMesh } from './posed-mesh';
 import { clipRange, Rig, tracksOf } from './rig';
 
 export const BUDGET_TRIS = 300;
@@ -184,7 +184,7 @@ export interface Lined {
 }
 
 /** Closes every man of the file. */
-export function lineTrunks(doc: Document, men: readonly string[], heldIn: readonly string[] = HELD_IN): Lined[] {
+export function lineTrunks(doc: Document, men: readonly string[], heldIn: readonly string[] = HELD_IN, overGround = false): Lined[] {
   const node = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform');
   const prims = node?.getMesh()?.listPrimitives() ?? [];
   if (prims.length !== 1) throw new Error(`liner: the uniform mesh has ${prims.length} primitives, not one`);
@@ -213,6 +213,8 @@ export function lineTrunks(doc: Document, men: readonly string[], heldIn: readon
   const addTris: number[] = [];
   const first = prim.getAttribute('POSITION')!.getCount();
   let count = first;
+  /** The corners this pass places itself: the fans' middles and the barrels. A rim corner is a copy of his and is where he is. */
+  const placed: { v: number; man: string }[] = [];
   const barrels: { man: string; from: number; middle: V[] }[] = [];
   const out: Lined[] = [];
   for (const man of men) {
@@ -277,6 +279,7 @@ export function lineTrunks(doc: Document, men: readonly string[], heldIn: readon
         else if (s === 'JOINTS_0' || s === 'WEIGHTS_0') add[s].push(skin(by!, s));
         else throw new Error(`liner: the uniform carries ${s}, which this pass does not know how to make`);
       }
+      if (copy === undefined) placed.push({ v: count, man });
       return count++;
     };
 
@@ -338,6 +341,7 @@ export function lineTrunks(doc: Document, men: readonly string[], heldIn: readon
   prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(all).setBuffer(indices.getBuffer()));
   if (!indices.listParents().some((p) => p !== doc.getRoot())) indices.dispose();
   holdUnder(doc, men, base, index, barrels, heldIn);
+  if (overGround) holdOverLowest(doc, men, base, first, placed);
   // Which fan and barrel faces would be sheets is only known once they are in the file. Those come out again, and their men's counts with them.
   const sheets = pulls(doc, men, index.length / 3);
   if (sheets.size > 0) {
@@ -421,6 +425,60 @@ function holdUnder(doc: Document, men: readonly string[], base: number, oldIndex
       position.setElement(from + n, p.map((x, k) => middle[n][k] + (x - middle[n][k]) * by));
     }
   }
+}
+
+/** How far over the lowest corner of the man himself a corner of this pass stays, metres. */
+const OVER_LOWEST_M = 0.002;
+
+/**
+ * For a man who sits or lies (`overGround`): moves every corner this pass placed until, at `LOOKS_PER_S` instants a second of EVERY clip, none is
+ * lower than the lowest corner of the man himself. He is over the ground wherever he is drawn (`mesh_gait.test.ts`), so the lining is too. The
+ * barrel reaches 16 cm under the pelvis bone, which is inside a standing man and under the ground of one sitting on it, and it looks out through
+ * the open back of a man lying on it.
+ *
+ * A corner's height in a pose is linear in where it was made, so each pose asks for a half-space and the corner is moved the shortest way into
+ * each in turn until it is in all of them. It throws if that does not settle.
+ */
+function holdOverLowest(doc: Document, men: readonly string[], base: number, first: number, placed: readonly { v: number; man: string }[]): void {
+  const prim = doc.getRoot().listNodes().find((n) => n.getName() === 'uniform')!.getMesh()!.listPrimitives()[0];
+  const rig = new Rig(doc);
+  const mesh = new PosedMesh(rig, men);
+  const position = prim.getAttribute('POSITION')!;
+  const end = base + position.getCount();
+  // The man himself: his own corners, his rifle and the upgrade kit left out, and nothing this pass added.
+  const body = new Map(men.map((man) => [man, Uint32Array.from(new Set(mesh.pieces.filter((p) => p.man === man && !p.weapon && !p.mesh.startsWith('kit_')).flatMap((p) => [...p.verts]).filter((v) => v < base + first || v >= end)))]));
+  const verts = placed.map(({ v }) => base + v);
+  const asks: { rows: Float64Array; floor: Float64Array }[] = [];
+  for (const anim of doc.getRoot().listAnimations()) {
+    const tracks = tracksOf(anim);
+    const [t0, t1] = clipRange(tracks);
+    const steps = Math.max(1, Math.round((t1 - t0) * LOOKS_PER_S));
+    for (let i = 0; i <= steps; i++) {
+      const pose = rig.sample(tracks, t0 + ((t1 - t0) * i) / steps);
+      const pos = mesh.positions(pose);
+      const low = new Map(men.map((man) => [man, lowest(pos, body.get(man)!)]));
+      asks.push({ rows: mesh.heightRows(pose, verts), floor: Float64Array.from(placed, ({ man }) => low.get(man)! + OVER_LOWEST_M) });
+    }
+  }
+  const at = placed.map(({ v }) => position.getElement(v, []) as V);
+  const moved = new Set<number>();
+  for (let round = 0; ; round++) {
+    let worst = 0;
+    for (const { rows, floor } of asks) {
+      for (let n = 0; n < at.length; n++) {
+        const [a, b, c, d] = [rows[n * 4], rows[n * 4 + 1], rows[n * 4 + 2], rows[n * 4 + 3]];
+        const need = floor[n] - (a * at[n][0] + b * at[n][1] + c * at[n][2] + d);
+        if (need <= 1e-6) continue;
+        const by = need / (a * a + b * b + c * c);
+        at[n] = [at[n][0] + a * by, at[n][1] + b * by, at[n][2] + c * by];
+        moved.add(n);
+        worst = Math.max(worst, need);
+      }
+    }
+    if (worst === 0) break;
+    if (round === 500) throw new Error(`liner: a corner could not be held over the lowest of its man in every clip (still ${(worst * 1000).toFixed(2)} mm under)`);
+  }
+  for (const n of moved) position.setElement(placed[n].v, at[n]);
 }
 
 /** Which faces of the uniform's index list from `from` on stretch into a sheet: their first index, over three. Cloth all on the arms and cloth with a

@@ -32,8 +32,17 @@ import { fileURLToPath } from 'node:url';
 import jpeg from 'jpeg-js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { buildTriChunks, computeSkinMats, type Mat4, nodeWorlds, readAccessor, readClip, readGlb, windingInside } from './mesh_gait';
+import { unlinedFile } from './meshes/liner-pass';
 
 const FILE = fileURLToPath(new URL('../../art/meshes/at_team.glb', import.meta.url));
+/**
+ * The team is lined (GH-3105's pass on GH-3116's sculpt, 25 Dec 2026): faces inside each trunk close it. The carbine-in-torso rows of (b) were set
+ * on the open shell, where a carbine sunk in the chest could not be counted, so they are read WITHOUT the lining (`liner-pass.test.ts` proves that
+ * file is the man byte for byte). What the lining makes countable is held as a ceiling beside them, `LINED_CARBINE`, as GH-3105 did for its two teams.
+ */
+const OPEN_DIR = mkdtempSync(path.join(tmpdir(), 'rl-at-open-'));
+const OPEN = await unlinedFile(FILE, OPEN_DIR);
+afterAll(() => rmSync(OPEN_DIR, { recursive: true, force: true }));
 /** What a man carries or serves that is no part of his body: the `weapon` mesh (the carbines, the glasses and their strap)
  *  and the `launcher` mesh (the Spike with its sight, tripod and grips: its own role since 24 Dec 2026). Every reading
  *  below pairs the role with a bone, so the split moved none of them. */
@@ -97,6 +106,8 @@ const CARRY = ['idle', 'move', 'moveFire', 'pinned'] as const;
 const DEPLOYED = ['kneel', 'fire'] as const;
 const HELD = [...CARRY, ...DEPLOYED] as const;
 const ALL = [...HELD, 'kneelIn', 'kneelOut', 'fall', 'down', 'wreck'] as const;
+/** Carbine samples inside his own torso once the lining closes it, the worst of any clip (25 Dec 2026). May only go down. */
+const LINED_CARBINE = { at_fire: 9, at_spot: 19 } as const;
 const LAUNCHER_JOINTS = ['at_fire_spike', 'at_fire_leg_a', 'at_fire_leg_b', 'at_fire_leg_c', 'at_fire_grip_r', 'at_fire_grip_l'] as const;
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -436,7 +447,7 @@ describe('at_team refit (b): nothing of the launcher in a hand or a forearm, no 
   for (const clip of ALL) {
     for (const p of ['at_fire', 'at_spot'] as const) {
       it(`${clip}: no sample of ${p}'s carbine inside his own torso`, () => {
-        const r = insideCount(FILE, clip, [`${p}_weapon`], torsoOf(p));
+        const r = insideCount(OPEN, clip, [`${p}_weapon`], torsoOf(p));
         expect(r.instants).toBe(SAMPLES);
         expect(r.samples).toBeGreaterThan(5000);
         expect(r.worst, r.where).toBe(0);
@@ -447,8 +458,16 @@ describe('at_team refit (b): nothing of the launcher in a hand or a forearm, no 
   for (const [clip, only] of [['kneelIn', 'first'], ['kneelIn', 'last'], ['kneelOut', 'first'], ['kneelOut', 'last']] as const) {
     it(`${clip}, ${only} key: the launcher out of both men's arms, each carbine out of its torso`, () => {
       expect(insideCount(FILE, clip, LAUNCHER_JOINTS, armsOfBoth, only).worst).toBe(0);
-      for (const p of ['at_fire', 'at_spot'] as const) expect(insideCount(FILE, clip, [`${p}_weapon`], torsoOf(p), only).worst).toBe(0);
+      for (const p of ['at_fire', 'at_spot'] as const) expect(insideCount(OPEN, clip, [`${p}_weapon`], torsoOf(p), only).worst).toBe(0);
     });
+  }
+  // with the lining in, the worst of any clip: a ceiling that may only go down, and a row to delete once it reads nothing
+  for (const p of ['at_fire', 'at_spot'] as const) {
+    it(`${p}: with his lining, at most ${LINED_CARBINE[p]} samples of his carbine inside his torso in any clip`, () => {
+      const worst = Math.max(...ALL.map((clip) => insideCount(FILE, clip, [`${p}_weapon`], torsoOf(p)).worst));
+      expect(worst).toBeLessThanOrEqual(LINED_CARBINE[p]);
+      expect(worst, 'nothing counted with the lining in: delete its LINED_CARBINE row').toBeGreaterThan(0);
+    }, 120_000);
   }
   // the gate can fail: the right grip DRAWN while the firing fist is closed on it is inside that fist
   it('constructed: a grip drawn inside the fist that holds it is counted', () => {

@@ -92,8 +92,8 @@ export class PosedMesh {
     }
   }
 
-  /** Every vertex's world position under `pose`, xyz by vertex. */
-  positions(pose: Pose): Float32Array {
+  /** Each skin joint's posed matrix times its inverse bind, three rows by four columns, column-major. */
+  private matrices(pose: Pose): Float64Array {
     const world = this.rig.worlds(pose);
     const nj = this.skinJoints.length;
     const m = new Float64Array(nj * 12);
@@ -107,6 +107,32 @@ export class PosedMesh {
         for (let r = 0; r < 3; r++) m[j * 12 + c * 3 + r] = a[r] * b0 + a[4 + r] * b1 + a[8 + r] * b2 + a[12 + r] * b3;
       }
     }
+    return m;
+  }
+
+  /** For each of `verts`, how its posed height follows from where it was made: height = a*x + b*y + c*z + d, four numbers a vertex. The weights
+   *  are the vertex's own; x, y, z are the caller's, so a corner can be moved and read again without a new mesh. */
+  heightRows(pose: Pose, verts: ArrayLike<number>): Float64Array {
+    const m = this.matrices(pose);
+    const out = new Float64Array(verts.length * 4);
+    for (let n = 0; n < verts.length; n++) {
+      const i = verts[n];
+      for (let k = 0; k < 4; k++) {
+        const w = this.weights[i * 4 + k];
+        if (w === 0) continue;
+        const q = this.joints[i * 4 + k] * 12;
+        out[n * 4] += w * m[q + 1];
+        out[n * 4 + 1] += w * m[q + 4];
+        out[n * 4 + 2] += w * m[q + 7];
+        out[n * 4 + 3] += w * m[q + 10];
+      }
+    }
+    return out;
+  }
+
+  /** Every vertex's world position under `pose`, xyz by vertex. */
+  positions(pose: Pose): Float32Array {
+    const m = this.matrices(pose);
     const out = new Float32Array(this.count * 3);
     for (let i = 0; i < this.count; i++) {
       const x = this.rest[i * 3];
