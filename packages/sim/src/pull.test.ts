@@ -439,6 +439,22 @@ describe('a medic under fire does not go to a man to pull him (GH-3158)', () => 
     expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
   });
 
+  it('just over a tile is over: under fire 1.05 tiles off he treats from there', () => {
+    const s = scene({ medicAt: [8.45, 5.5] });
+    const { states, treatedAt } = watch(s, 40, underFire(s));
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBeCloseTo(1.05, 3);
+  });
+
+  it('the least suppression left on him counts as under fire', () => {
+    const s = scene({ medicAt: [8, 5.5] });
+    const { states, treatedAt } = watch(s, 40, () => {
+      s.sim.state.suppression[s.medic] = 2; // raw Q16.16: 1 is what is left after this tick's decay
+    });
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBe(1.5);
+  });
+
   it('under fire within 1 tile (to the tile exactly) he still walks right up and pulls', () => {
     const s = scene({ medicAt: [8.5, 5.5] });
     expect(gap(s)).toBe(1);
