@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "On High and Medium graphics, a soldier who is killed now goes down at once. Before, he could stand for up to half a second, and a kneeling man got up first."
+    "On High and Medium graphics, a killed soldier now goes down at once, and a kneeling one no longer stands up first."
   ]
 }
