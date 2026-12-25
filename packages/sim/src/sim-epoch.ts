@@ -183,6 +183,12 @@
 // reads use no state of their own), and THIS GATE CANNOT SEE THE CHANGE: the fingerprint folds the golden pins, `tuning.ts` and the shipped content, none of
 // which read `sim.ts`, so a green epoch test says nothing about it. It changes what a mission with civilians plays out to, so it shares epoch 11 with GH-2946
 // (one bump per promotion, the lead).
+// Epoch 11, fingerprint 2748736289 (unchanged): refuse entry to a held house (GH-3057, the lead's ruling of 22 Dec 2026, design GH-3032 rule A). A man at the
+// door of a house in which a living man of the other side is seated no longer walks in: `stepGarrison` drops his goal (or sends a spread order's man to the
+// nearest open house in reach). No golden pin, `tuning.ts` export, data file or snapshot row moved, so the fingerprint stays; but an old save with a man
+// walking to an enemy-held house would resume into different play, so the epoch moves, as at epoch 7. THE EPOCH 11 CHANGE IS ONE (one bump per
+// promotion): where this merges with PR 3042, PR 3030, GH-2978 or GH-2990, keep a single `epoch: 11`, keep the fingerprint of whichever merged tree this lands on,
+// and keep every history line above this one (epochs 1 to 10).
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3708371372 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
