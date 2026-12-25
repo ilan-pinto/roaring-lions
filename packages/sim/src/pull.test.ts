@@ -408,3 +408,102 @@ describe('a rescue the player ordered pulls like any other (GH-3158)', () => {
     expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
   });
 });
+
+// The lead, 25 Dec 2026: a medic under fire more than a tile from the man treats him from where he is; no walk up, no pull.
+// "Under fire" is any suppression left on him.
+describe('a medic under fire does not go to a man to pull him (GH-3158)', () => {
+  const underFire = (s: Scene) => (): void => {
+    s.sim.state.suppression[s.medic] = 6554; // 0.1, well under a pin
+  };
+  /** Runs `n` ticks; the states seen, and how far off the man was when treatment began (-1: it never did). */
+  const watch = (s: Scene, n: number, before?: () => void): { states: number[]; treatedAt: number } => {
+    const states: number[] = [];
+    let treatedAt = -1;
+    for (let k = 0; k < n; k++) {
+      const [st] = s.run(1, before);
+      states.push(st);
+      if (treatedAt < 0 && st === MED_TREATING) treatedAt = gap(s);
+    }
+    return { states, treatedAt };
+  };
+
+  it('under fire 1.5 tiles off he treats from where he is', () => {
+    const s = scene({ medicAt: [8, 5.5] });
+    expect(gap(s)).toBe(1.5);
+    const x = s.sim.state.posX[s.medic];
+    const { states, treatedAt } = watch(s, 40, underFire(s));
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBe(1.5);
+    expect(s.sim.state.posX[s.medic]).toBe(x);
+    watch(s, 400, underFire(s));
+    expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
+  });
+
+  it('just over a tile is over: under fire 1.05 tiles off he treats from there', () => {
+    const s = scene({ medicAt: [8.45, 5.5] });
+    const { states, treatedAt } = watch(s, 40, underFire(s));
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBeCloseTo(1.05, 3);
+  });
+
+  it('the least suppression left on him counts as under fire', () => {
+    const s = scene({ medicAt: [8, 5.5] });
+    const { states, treatedAt } = watch(s, 40, () => {
+      s.sim.state.suppression[s.medic] = 2; // raw Q16.16: 1 is what is left after this tick's decay
+    });
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBe(1.5);
+  });
+
+  it('under fire within 1 tile (to the tile exactly) he still walks right up and pulls', () => {
+    const s = scene({ medicAt: [8.5, 5.5] });
+    expect(gap(s)).toBe(1);
+    let before = gap(s);
+    let st = 0;
+    for (let k = 0; k < 200 && st !== MED_DRAGGING; k++) {
+      before = gap(s);
+      [st] = s.run(1, underFire(s));
+    }
+    expect(st).toBe(MED_DRAGGING);
+    expect(before).toBeLessThan(0.4);
+  });
+
+  it('with no fire on him, 1.5 tiles off, he walks right up and pulls', () => {
+    const s = scene({ medicAt: [8, 5.5] });
+    const h = takeHold(s);
+    expect(h.state).toBe(MED_DRAGGING);
+    expect(h.gap).toBeLessThan(0.4);
+  });
+
+  it('an ordered rescue follows the same rule', () => {
+    const s = scene({ medicAt: [8, 5.5] });
+    s.sim.queueCommand({ kind: 'rescue', ids: [s.medic], target: s.man });
+    const { states, treatedAt } = watch(s, 400, underFire(s));
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBe(1.5);
+    expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
+  });
+
+  it('fire that starts on the walk up, more than a tile out, ends it: he treats from there', () => {
+    const s = scene({ medicAt: [7.5, 5.5] });
+    for (let k = 0; k < 200 && gap(s) > 1.6; k++) s.run(1);
+    expect(gap(s)).toBeGreaterThan(1);
+    const { states, treatedAt } = watch(s, 40, underFire(s));
+    expect(states).not.toContain(MED_DRAGGING);
+    expect(treatedAt).toBeGreaterThan(1);
+  });
+
+  it('when the fire stops while he is treating he finishes, and does not get up to pull', () => {
+    const s = scene({ medicAt: [8, 5.5] });
+    watch(s, 40, underFire(s));
+    expect(s.sim.state.medState[s.medic]).toBe(MED_TREATING);
+    const quiet = (): void => {
+      s.sim.state.suppression[s.medic] = 0;
+    };
+    let k = 0;
+    const seen: number[] = [];
+    while (s.sim.state.woundState[s.man] !== WOUND_STABILISED && k++ < 400) seen.push(...s.run(1, quiet));
+    expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
+    expect(seen).not.toContain(MED_DRAGGING);
+  });
+});
