@@ -22,6 +22,9 @@ const ROOT = new URL('../../../../', import.meta.url).pathname;
 const TEMPLATES = [
   { source: '} destroyed`', sample: 'House destroyed', cause: 'destroyed', place: 'house' },
   { source: "'civilian casualties'", sample: 'civilian casualties', cause: 'civilians' },
+  // REHEARSAL: GH-3031's `<Type> breached` deduction has no template of its own on PR 3082's head (that head is red on this very file): listed
+  // as it classifies today, 'other'. The branch's owner decides whether a breach is its own cause.
+  { source: '} breached`', sample: 'House breached', cause: 'other' },
   { source: "'wounded enemy killed'", sample: 'wounded enemy killed', cause: 'wounded_enemy' },
   {
     source: '`fire into protected structure (${zoneName})`',
