@@ -2014,11 +2014,13 @@ keeps copies of what it downloaded, as blobs in the **browser process**, and no 
 Ten missions, then the same two quiet minutes and a `critical` memory-pressure signal, both ways. Game code `dev` a7046a608, production build,
 `HeadlessChrome/159.0.8154.6`, ANGLE/Metal on an M3 Pro, macOS 27.3, 1400x900 @1x, quality High, 120 s of sim a mission (tick about 2,440),
 n=1 each. MiB after two forced GCs; **page** is the renderer process, **script** is V8's heap plus ArrayBuffers, **graphics** the GL ledger. The
-total also holds the small utility processes. Player: `tab-memory.ts` (a bare DevTools client, profile on disk). Tool: `perf:memory` (off the record).
+total also holds the network, audio and (once a memory dump has run) tracing processes. **Player** means `tab-memory.ts`: a bare DevTools client
+on a headless shell with a profile on disk and nothing inspecting it, not somebody's own Chrome. Tool: `perf:memory` (off the record).
 
 | menu reading | player total | browser | GPU proc | page | script | graphics | tool total | browser | GPU proc | page | script | graphics |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | first menu | 982 | 22 | 693 | 251 | 41 | 242 | 1,077 | 64 | 672 | 300 | 41 | 242 |
+| first menu, after the self-check's two dumps | 1,137 | 76 | 687 | 277 | 41 | 242 | - | - | - | - | - | - |
 | menu after 1 (`beit_sahwan_1_recon`) | 1,342 | 76 | 773 | 393 | 47 | 242 | 1,680 | 228 | 774 | 603 | 50 | 242 |
 | menu after 2 (`khan_rafid_1_recon`) | 1,337 | 79 | 825 | 335 | 49 | 242 | 1,781 | 329 | 812 | 566 | 51 | 242 |
 | menu after 3 (`umm_zeitoun_1_recon`) | 1,331 | 78 | 817 | 336 | 50 | 242 | 1,853 | 418 | 780 | 584 | 53 | 242 |
@@ -2034,15 +2036,16 @@ total also holds the small utility processes. Player: `tab-memory.ts` (a bare De
 | two quiet minutes, then GC | 1,140 | 65 | 744 | 238 | 51 | 242 | 2,307 | 997 | 708 | 533 | 56 | 242 |
 | after critical memory pressure | 1,140 | 65 | 742 | 238 | 51 | 242 | 2,260 | 997 | 706 | 533 | 56 | 242 |
 
-- **What an evening of ten missions costs a player:** the menu reads 1,225-1,351 MiB from the first mission on and 1,140 MiB after two quiet
-  minutes, against 982 MiB before any. It is paid once: the browser process holds 61-79 MiB throughout and replaying two missions adds nothing.
-  (The first player row is before the tool's own self-check, whose two memory dumps leave up to about 150 MiB behind for a while.)
+- **What an evening of ten missions costs a player: nothing that keeps growing.** The menu reads 1,225-1,351 MiB after each mission and 1,140 MiB
+  after two quiet minutes. Against the menu before any mission: 1,137 MiB once the tracing service is running (+132 after the tenth, +3 after the
+  quiet), or 982 MiB before the self-check's dumps started it (+287 and +158 as read, about +220 and +90 without that service's 70 MiB). The
+  browser process holds 61-79 MiB across the missions, and replaying two of them adds nothing.
 - **The tool's extra is blob storage in the browser process.** Over three missions (a memory-infra dump at each menu) it read 61 -> 134 -> 228 ->
   305 MiB under Playwright. In the bare client it stays at 0.1 MiB, with no `Blob` alive in the page. Switching `Network.enable` on for the page
   alone gives 9 -> 41 -> 69 -> 94; for the page, the service worker and the workers 21 -> 96 -> 187 -> 261, the tool's own slope. A disk profile
   under Playwright grows the same way (browser process 91 -> 177 -> 273 -> 352), so it is not the off-the-record cache.
-- **So every process total this file and `memory-budgets.ts` take from a Playwright walk includes those copies**, in the browser process and in
-  the page process (564 MiB against 273 after ten missions), and the further into a walk, the more. That includes the service-worker readings
+- **So every process total this file and `memory-budgets.ts` take from a Playwright walk includes those copies**: in the browser process, which
+  grows with every mission, and in the page process (564 MiB against 273 after ten missions, about as high from the first mission on). That includes the service-worker readings
   under "The CI gate". Script and graphics memory, which the leak checks judge, read about the same both ways. No ceiling is changed here.
 
 ```bash
