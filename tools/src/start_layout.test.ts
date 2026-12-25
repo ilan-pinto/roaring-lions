@@ -245,7 +245,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       }
     }
     expect(away).toEqual([]);
-    expect(read).toBe(28); // Bir Tarsha IV's 18 laid bodies and Mina Sahil IV's 10
+    expect(read).toBe(43); // Bir Tarsha IV's 18 laid bodies, Mina Sahil IV's 10, and the 15 of GH-3063's two hand-laid starts (Qarn Hadid I and Umm Zeitoun I), which face their enemy too
   });
 
   it('the exemption still has no front (demotion check: when this fails, delete NO_FRONT)', () => {
@@ -264,7 +264,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
 
   it('that reading of the enemy gives the authored front of every assembly but three, which lie on a diagonal', () => {
     const judged = READINGS.filter((r) => r.mission.start_layout === 'assembly' && r.enemies.length > 0);
-    expect(judged).toHaveLength(45);
+    expect(judged).toHaveLength(43); // Was 45 before GH-3063 laid Qarn Hadid I and Umm Zeitoun I by hand
     expect(judged.filter((r) => axis(mean(r.enemies)) !== r.mission.start_front).map((r) => r.id).sort()).toEqual(['ein_qasab_1_recon', 'qasr_liwan_3_buildup', 'qasr_liwan_5_subterranean']);
   });
 
