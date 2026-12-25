@@ -1,0 +1,6 @@
+{
+  "$comment": "The line the lead approved word for word on GH-3054 (23 Dec 2026). It ships with the Umm Zeitoun I and Qarn Hadid I opening changes (GH-3063) and the window sight (GH-3064).",
+  "units": [],
+  "rules": ["The fog of war now follows the hills: ground behind a rise stays dark until one of your units can see it."],
+  "fixes": []
+}
