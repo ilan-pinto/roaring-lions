@@ -55,6 +55,9 @@ export interface Args {
   /** `--footprints=<dir>` (GH-3180): at every menu checkpoint, write `footprint`'s per-category table of every
    *  Chromium process there (macOS only). */
   footprints: string | null;
+  /** `--memory-dumps=<dir>` (GH-3180): at every menu checkpoint, a detailed Chromium memory-infra dump, written as each
+   *  process's allocator sizes: which part of a process holds its memory. */
+  memoryDumps: string | null;
   /** `--desktop` (GH-2070): judge the walk against the desktop build's PER-TAB LOGICAL memory budget (`DESKTOP_TAB_BUDGETS`: V8 heap plus
    *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of `PREVIEW_MEMORY_BUDGETS`. It is a walk of the PRODUCTION bundle, the code
    *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
@@ -106,6 +109,7 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
     pressure: argv.includes('--pressure'),
     diskProfile: argv.includes('--disk-profile'),
     footprints: get('footprints') ? path.resolve(repoRoot, get('footprints') as string) : null,
+    memoryDumps: get('memory-dumps') ? path.resolve(repoRoot, get('memory-dumps') as string) : null,
   };
 }
 

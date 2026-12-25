@@ -10,6 +10,7 @@
 //   pnpm perf:memory -- --quiet-s=120 --pressure       # after the walk: leave the menu alone, then ask for memory back (GH-3180)
 //   pnpm perf:memory -- --disk-profile                 # cache and Cache Storage on disk, as a player's profile has them
 //   pnpm perf:memory -- --footprints=/tmp/fp           # per-category `footprint` tables at every menu checkpoint (macOS)
+//   pnpm perf:memory -- --memory-dumps=/tmp/md         # memory-infra allocator sizes of every process at every menu checkpoint
 //   pnpm perf:memory -- --serve=dev                    # the Vite dev server instead (its own budgets, MEMORY_BUDGETS)
 //   pnpm perf:memory -- --serve=dev --keep-source-maps # ...serving the dev server's inline maps as they are
 //   pnpm perf:memory -- --desktop --gate               # GH-2070: the desktop build's per-tab budget, on the production bundle
@@ -38,6 +39,9 @@
 //            (`footprint`, what Activity Monitor's Memory column shows, which
 //            counts the GPU process's Metal allocations) and PSS on Linux
 //            (`/proc/<pid>/smaps_rollup`, shared pages split, not counted twice).
+//            GH-3180: a `process` total here is NOT what a player holds. Playwright switches network inspection on, and an
+//            inspected browser keeps copies of what it downloaded: about 85 MiB more in the browser process for every
+//            mission of the walk. `tab-memory.ts` reads the same walk through a browser that is not inspected.
 //   dom      CDP `Memory.getDOMCounters`: nodes, documents, JS event listeners.
 //   uasm     `performance.measureUserAgentSpecificMemory()` -- only in a
 //            cross-origin-isolated page, which the dev server is not; the
@@ -153,6 +157,39 @@ async function writeFootprints(browserCdp: CDPSession, dir: string, checkpoint: 
     if (!table.includes('Footprint:')) throw new InstrumentError(`footprint said nothing about ${p.type} process ${p.id}`);
     writeFileSync(path.join(dir, `${checkpoint.replace(/[^a-z0-9_-]+/gi, '_')}-${p.type.replace(/[^a-z0-9_-]+/gi, '_')}-${p.id}.txt`), table);
   }
+}
+
+/** `--memory-dumps`: a detailed memory-infra dump of every process, written as `<checkpoint>.json`:
+ *  `{ "<process type>:<pid>": { "<allocator path>": bytes } }`. */
+async function writeMemoryDump(browserCdp: CDPSession, dir: string, checkpoint: string): Promise<void> {
+  interface DumpEvent { ph: string; pid: number; args?: { dumps?: { allocators?: Record<string, { attrs?: { size?: { value: string } } }> } } }
+  const events: DumpEvent[] = [];
+  const onData = (e: unknown): void => void events.push(...(e as { value: DumpEvent[] }).value);
+  browserCdp.on('Tracing.dataCollected', onData);
+  try {
+    await browserCdp.send('Tracing.start', {
+      transferMode: 'ReportEvents',
+      traceConfig: { includedCategories: ['disabled-by-default-memory-infra'], excludedCategories: ['*'] },
+    });
+    await browserCdp.send('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' });
+    const done = new Promise<void>((resolve) => browserCdp.once('Tracing.tracingComplete', () => resolve()));
+    await browserCdp.send('Tracing.end');
+    await done;
+  } finally {
+    browserCdp.off('Tracing.dataCollected', onData);
+  }
+  const info = (await browserCdp.send('SystemInfo.getProcessInfo')) as { processInfo: { type: string; id: number }[] };
+  const out: Record<string, Record<string, number>> = {};
+  for (const e of events) {
+    const allocators = e.args?.dumps?.allocators;
+    if (e.ph !== 'v' || !allocators) continue;
+    const key = `${info.processInfo.find((p) => p.id === e.pid)?.type ?? 'unknown'}:${e.pid}`;
+    out[key] ??= {};
+    for (const [name, a] of Object.entries(allocators)) if (a.attrs?.size) out[key][name] = parseInt(a.attrs.size.value, 16);
+  }
+  if (Object.keys(out).length === 0) throw new InstrumentError(`${checkpoint}: the memory dump held no allocator sizes`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, `${checkpoint.replace(/[^a-z0-9_-]+/gi, '_')}.json`), JSON.stringify(out));
 }
 
 /** One line of process totals with NO forced GC: what a player's machine holds while the game is left alone. */
@@ -404,6 +441,7 @@ async function main(): Promise<number> {
       ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
     ];
     if (args.footprints) await writeFootprints(browserCdp, args.footprints, '00 menu');
+    if (args.memoryDumps) await writeMemoryDump(browserCdp, args.memoryDumps, '00 menu');
     let visit = 0;
     for (const { id, href, label } of walks) {
       visit++;
@@ -419,6 +457,7 @@ async function main(): Promise<number> {
       await page.waitForTimeout(3000);
       readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
       if (args.footprints) await writeFootprints(browserCdp, args.footprints, `${String(visit).padStart(2, '0')} ${id}`);
+      if (args.memoryDumps) await writeMemoryDump(browserCdp, args.memoryDumps, `${String(visit).padStart(2, '0')} ${id}`);
       if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
     }
     if (args.quietS > 0) {
