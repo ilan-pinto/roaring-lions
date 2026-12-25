@@ -134,3 +134,138 @@ for (const u of Object.values(units) as any[]) {
   }
 }
 ```
+
+## 7. Seven replacement choices, measured (design only)
+
+**The question for you:** may these seven units get the choices below in place of today's, including replacing **both** choices on the Lavi?
+
+| Unit | Choice A | Choice B | B better / A better (of 60 matchups) | What I would take, and when |
+|---|---|---|---|---|
+| Rifle Squad | Accuracy 66% → 70% | +50 health | 10 / 6 | Health when advancing or attacked. Accuracy is at least as good in a close stand-off. |
+| Shoded Jeep | +52 more health (today's "Run-flat") | Steadier under fire (resists suppression 50% → 80%), replaces "Frontal plate" | 6 / 2 | Steadiness for long-range fights. Health otherwise. |
+| Namer IFV | Accuracy 76% → 80% | Faster (20%) | 4 / 5 | Speed on an attack, accuracy to hold ground. |
+| AH-64 Peten | Accuracy 66% → 70% | Faster (20%) | 7 / 2 | Speed, mostly for getting onto a target. |
+| Eitan APC | Accuracy 66% → 70% | Steadier under fire (70% → 95%) | 4 / 2 | Weak pair: the difference is close to chance. Accuracy unless it is taking fire up close. |
+| Lavi MBT | Faster (20%) | Steadier under fire (80% → 95%) | 3 / 9 | Speed on an attack, steadiness to hold against close infantry. |
+| Sniper Team | Accuracy 94% → 98% | Reload 5% faster | 1 / 2 | No real difference. Accuracy. |
+
+**How sure.** Rifle Squad, Jeep, Peten, Namer and Lavi each have matchups where each choice is better. Eitan and Sniper are too close to call, and I would not ship them as they are. Most of these differences are small: on the vehicles the choice changes the result in only a few matchups.
+
+**The Lavi needs both choices replaced.** Its accuracy choice (91% → 95%) changed no matchup beyond chance.
+
+**Reload is mostly unusable.** The game counts whole ticks between shots, so on fast guns a small increase does nothing or jumps 17% to 50% at once.
+
+**Measured.** 15 armed enemy types x 4 situations (close, long range, advancing, attacked), enemy numbers picked to make each fight even. Score: health left on each side, averaged over 90 s. 60 seeds (89300000..89300059), a matchup counts when the gap is over 3 standard errors and over 0.02 (the sniper and the reload rows: same seeds). Candidates were first screened on seeds 89200000..89200029. Each unit was at full tiers elsewhere and two strong. Not measured: your own army around the unit, terrain and cover, real missions, or price.
+
+**Build work this would need:** two new upgradeable stats (speed, rate of fire) in the allowed list and schema, the branch rules B3 and B4 loosened, and the balance gates run again.
+
+## 8. Text that promises what the unit cannot do
+
+**Visible to players today** (switch off):
+- **"Penetration X → Y"** on the Firepower track of 21 units: Eitan APC, Kipod Screen Carrier, Zaron Missile Team, Spike AT Team, Loitering Munition, Tzinah Breach Team, Combat Engineers, Shiryonan Demolition Carrier, AH-64 Peten, Peten Gunship, UH-60 Yanshuf, Namer IFV, Chomet Grenadier Squad, Rifle Squad, Shoded Jeep, Lavi MBT, Lavi Ambush Tank, 60mm Mortar Team, Shachaf Scout Car, Sniper Team, Yahalom Engineers. No enemy can feel it. It only counts against your own side's armoured vehicles.
+- **"Front / Side / Rear armour X → Y"** on the Armour track of 11 units that stay below the armour threshold: Zaron Missile Team, Spike AT Team, Tzinah Breach Team, Combat Engineers, Chomet Grenadier Squad, Nemala Medic Team, Rifle Squad, Shoded Jeep, 60mm Mortar Team, Sniper Team, Yahalom Engineers. It never counts against anything.
+
+**Behind the switch:** the names "Long-rod round", "Tungsten belt", "Armour-piercing belt", "Tungsten-core round", "Heavy 30 mm rounds", "Steel-core ammunition", "Frontal plate", and each "Gives up: Penetration stays X (not Y)" line. The same keys exist in the fr, de, es-ES and ru catalogues.
+
+The first list is a fault players can see now, whatever you decide about the switch.
+
+## 9. The pairing script
+
+Seeds 89300000 version. The screening run used N = 30, seed 89200000, 2 standard errors and arms `sight +2`, `suppression +0.15`, `rof x1.05/1.1/1.2`, `speed x1.2`, `hp x1.1`.
+
+```ts
+// Either/or second choices (GH-1384). Run from tools/: tsx src/backtest/<this> <unit id>
+import { Sim, fx } from '@lions/sim';
+import { units, applyUpgrades, maxTiers, branchedTracks } from '@lions/data';
+
+const all = units as any;
+const enemies = Object.values(all).filter((u: any) => u.faction !== 'kdf' && (u.weapons ?? []).length > 0) as any[];
+const SCEN = ['close', 'long', 'advance', 'attacked'] as const;
+const COUNTS = [1, 2, 4, 8, 16];
+const N = 60, PICK_SEED = 89_100_000, SEED = 89_300_000, TICKS = 1800;
+
+/** Time-averaged (my hp fraction - enemy hp fraction): a faster kill scores higher. */
+function fight(mine: any, foe: any, scen: string, n: number, seed: number): number {
+  const sim = new Sim({ seed, width: 48, height: 24, capacity: 24 });
+  const a = sim.addUnitType(mine), b = sim.addUnitType(foe);
+  const range = Math.max(...mine.weapons.map((w: any) => w.range_tiles));
+  const d = scen === 'close' ? 5 : scen === 'long' ? Math.min(range - 0.5, 20) : 20;
+  const x0 = 8.5, x1 = x0 + d;
+  const ours = [sim.spawn(a, 0, fx.from(x0), fx.from(10.5)), sim.spawn(a, 0, fx.from(x0), fx.from(13.5))];
+  const theirs: number[] = [];
+  for (let i = 0; i < n; i++)
+    theirs.push(sim.spawn(b, 1, fx.from(x1 + (i >> 3)), fx.from(8.5 + (i % 8)), 32768));
+  if (scen === 'advance') sim.queueCommand({ kind: 'attackMove', ids: ours, x: fx.from(x1), y: fx.from(12.5) });
+  if (scen === 'attacked') sim.queueCommand({ kind: 'attackMove', ids: theirs, x: fx.from(x0), y: fx.from(12.5) });
+  const st = sim.state;
+  const sum = (ids: number[]) => ids.reduce((s, i) => s + (st.alive[i] ? Math.max(st.hp[i], 0) : 0), 0);
+  const h0 = sum(ours), h1 = sum(theirs);
+  let acc = 0, samples = 0, last = 0;
+  for (let t = 1; t <= TICKS; t++) {
+    sim.tick();
+    if (t % 20 !== 0) continue;
+    const m = sum(ours) / h0, e = sum(theirs) / h1;
+    last = m - e; acc += last; samples++;
+    if (m === 0 || e === 0) break;
+  }
+  return (acc + last * (TICKS / 20 - samples)) / (TICKS / 20);
+}
+
+const id = process.argv[2]!;
+const u = all[id];
+const track = branchedTracks(u)[0]!;
+const t2 = () => structuredClone(applyUpgrades(u, { ...maxTiers(u), [track]: 2 }, {}, true)) as any;
+const make = (f: (x: any) => void) => { const x = t2(); f(x); return x; };
+const jeep = id === 'jeep_shoded';
+const A = make((x) => { if (jeep) x.hull.hp += 52; else x.weapons[0].accuracy += 0.04; });
+const speed = (k: number) => make((x) => { x.mobility.speed_tiles_s *= k; });
+const supp = (k: number) => make((x) => { x.hull.suppression_resistance = Math.min(0.95, x.hull.suppression_resistance + k); });
+const sight = (k: number) => make((x) => { x.sensors.sight_tiles += k; });
+const hp = (k: number) => make((x) => { x.hull.hp = Math.round(x.hull.hp * k); });
+const rof = (k: number) => make((x) => { x.weapons[0].rof_per_min *= k; });
+const Bs: Record<string, any> = ({
+  inf_squad: { 'hp+10%': hp(1.1), 'sight+2': sight(2) },
+  sniper_team: { 'reload+10%': rof(1.1), 'hp+10%': hp(1.1) },
+  jeep_shoded: { 'speed+35%': speed(1.35), 'sight+4': sight(4), 'suppression+0.3': supp(0.3) },
+  ifv_namer: { 'speed+20%': speed(1.2), 'suppression+0.15': supp(0.15) },
+  apc_eitan: { 'suppression+0.25': supp(0.25), 'speed+35%': speed(1.35), 'sight+4': sight(4) },
+  heli_peten: { 'speed+20%': speed(1.2), 'hp+20%': hp(1.2) },
+  mbt_lavi: { 'speed+20%': speed(1.2), 'suppression+0.15': supp(0.15), 'reload+15%': rof(1.15) },
+} as any)[id];
+
+const base = t2();
+const matchups: { foe: any; scen: string; n: number }[] = [];
+for (const foe of enemies) for (const scen of SCEN) {
+  let best = COUNTS[0]!, bestAbs = 9;
+  for (const n of COUNTS) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += fight(base, foe, scen, n, PICK_SEED + k);
+    if (Math.abs(s / 4) < bestAbs) { bestAbs = Math.abs(s / 4); best = n; }
+  }
+  matchups.push({ foe, scen, n: best });
+}
+const run = (x: any) => matchups.map((m) => Array.from({ length: N }, (_, k) => fight(x, m.foe, m.scen, m.n, SEED + k)));
+const T = run(base), RA = run(A);
+function cmp(p: number[][], q: number[][]) {
+  const up: string[] = [], down: string[] = [];
+  let sum = 0;
+  p.forEach((row, i) => {
+    const d = row.map((v, k) => v - q[i]![k]!);
+    const mean = d.reduce((a, b) => a + b, 0) / N;
+    const se = Math.sqrt(d.reduce((a, b) => a + (b - mean) ** 2, 0) / (N - 1) / N);
+    sum += mean;
+    if (Math.abs(mean) > 0.02 && Math.abs(mean) > 3 * se) (mean > 0 ? up : down).push(`${matchups[i]!.scen}:${matchups[i]!.foe.id}`);
+  });
+  return { up, down, mean: sum / p.length };
+}
+const tally = (l: string[]) => SCEN.map((s) => l.filter((x) => x.startsWith(s + ':')).length).join('/');
+const a = cmp(RA, T);
+console.log(JSON.stringify({ id, arm: 'A', vsT2: [a.up.length, a.down.length, +a.mean.toFixed(4)] }));
+if (id === 'mbt_lavi') { const v = cmp(run(Bs['speed+20%']), run(Bs['suppression+0.15'])); console.log(JSON.stringify({ id, arm: 'speed vs suppression', bWins: v.up.length, aWins: v.down.length, bByScen: tally(v.up), aByScen: tally(v.down), mean: +v.mean.toFixed(4) })); }
+for (const [name, x] of Object.entries(Bs)) {
+  const R = run(x);
+  const t = cmp(R, T), v = cmp(R, RA);
+  console.log(JSON.stringify({ id, arm: name, vsT2: [t.up.length, t.down.length, +t.mean.toFixed(4)],
+    bWins: v.up.length, aWins: v.down.length, of: matchups.length, bByScen: tally(v.up), aByScen: tally(v.down), mean: +v.mean.toFixed(4) }));
+}
+```
