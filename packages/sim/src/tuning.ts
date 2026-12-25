@@ -656,6 +656,9 @@ export const MED_TENDING = 5;
 export const MED_TENDING_ORDERED = 6;
 /** GH-3158 (the lead, 24 Dec 2026): pulling a fallen man out of the fire before treating him, at the team's `drag_speed_mult`. */
 export const MED_DRAGGING = 7;
+/** GH-3158: MED_TO_WOUNDED for a job the player ordered (`rescue`): a nearer medic never takes it over. A state, not a
+ *  column of its own, so a save from an earlier build keeps its state table and still loads. */
+export const MED_TO_WOUNDED_ORDERED = 8;
 /** ... to the nearest open tile within this many tiles of where he lies (Euclidean: 12 tiles besides his own) that no
  *  identified enemy in weapon range can see, ... Was 4: a shorter pull is less time slow and in the open. */
 export const DRAG_RADIUS_TILES = 2;

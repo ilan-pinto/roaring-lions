@@ -639,7 +639,7 @@ describe('player orders and the medic (GH-707 Task 5)', () => {
     contact(wd.sim)[0 * CAP + e] = 65536;
     wd.sim.queueCommand({ kind: 'rescue', ids: [medic], target: e });
     wd.sim.tick();
-    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic]]).toEqual([1, e]);
+    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic]]).toEqual([8, e]); // 8: walking there on an order
   });
 
   it('refuses a non-medic, a target that is not down, and a target already carried', () => {
@@ -756,7 +756,7 @@ describe('the medic, Task 5 review fixes', () => {
     contact(wd.sim)[0 * CAP + e] = 65536;
     wd.sim.queueCommand({ kind: 'rescue', ids: [medic], target: e });
     wd.sim.tick();
-    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic], wd.sim.state.moving[medic]]).toEqual([1, e, 1]);
+    expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic], wd.sim.state.moving[medic]]).toEqual([8, e, 1]); // 8: walking there on an order
     contact(wd.sim)[0 * CAP + e] = 0;
     wd.sim.tick();
     expect([wd.sim.state.medState[medic], wd.sim.state.medTarget[medic], wd.sim.state.moving[medic]]).toEqual([0, -1, 0]);

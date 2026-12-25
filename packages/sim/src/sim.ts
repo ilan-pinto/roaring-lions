@@ -236,6 +236,7 @@ import {
   MED_TENDING,
   MED_TENDING_ORDERED,
   MED_DRAGGING,
+  MED_TO_WOUNDED_ORDERED,
   DRAG_RADIUS_TILES,
   DRAG_COVER_MIN,
   DRAG_HOLD_REACH_SQ,
@@ -2299,14 +2300,12 @@ export class Sim {
   private readonly bleedTicks: Int32Array;
   /** Ticks of treatment left at an aid post (ADMITTED). */
   private readonly woundTimer: Int32Array;
-  /** MED_IDLE..MED_DRAGGING (tuning.ts), a medic's behaviour. */
+  /** MED_IDLE..MED_TO_WOUNDED_ORDERED (tuning.ts), a medic's behaviour. */
   private readonly medState: Uint8Array;
   /** The wounded a medic is working on, -1 when none. */
   private readonly medTarget: Int32Array;
   /** Ticks of treatment a medic has left on `medTarget`. */
   private readonly medTimer: Int32Array;
-  /** GH-3158: 1 while `medTarget` is a job the player ordered (`rescue`): a nearer medic never takes it over. */
-  private readonly medOrdered: Uint8Array;
   /** Movement multiplier, Q16.16, ONE unless the unit drags or carries a wounded. */
   private readonly speedMul: Int32Array;
   /** The aid structure treating an ADMITTED man, -1 otherwise. */
@@ -3132,7 +3131,6 @@ export class Sim {
     this.medState = new Uint8Array(n);
     this.medTarget = new Int32Array(n).fill(-1);
     this.medTimer = new Int32Array(n);
-    this.medOrdered = new Uint8Array(n);
     this.speedMul = new Int32Array(n).fill(ONE);
     this.admittedAt = new Int32Array(n).fill(-1);
     this.curStructure = new Int32Array(n).fill(-1);
@@ -5288,7 +5286,6 @@ export class Sim {
     this.medState[id] = MED_IDLE;
     this.medTarget[id] = -1;
     this.medTimer[id] = 0;
-    this.medOrdered[id] = 0;
     this.speedMul[id] = ONE;
     this.admittedAt[id] = -1;
     // GH-707 Task 5 (c): a `wounded`-role body is DOWN from the moment it exists, whoever
@@ -11558,7 +11555,7 @@ export class Sim {
         }
         this.medState[m] = st;
       }
-      if (st === MED_TO_WOUNDED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      if (st === MED_TO_WOUNDED || st === MED_TO_WOUNDED_ORDERED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
       else if (st === MED_DRAGGING) this.medicDrag(m, r.treatTicks);
       else if (st === MED_TENDING || st === MED_TENDING_ORDERED) this.medicTendSquad(m, r.radiusSq);
       else this.medicDeliver(m);
@@ -11601,11 +11598,10 @@ export class Sim {
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
-    this.medState[id] = MED_TO_WOUNDED;
+    // `keepQueue` is a formation's casualty call: the sim's own choice, so it may be taken over like any pick.
+    this.medState[id] = keepQueue ? MED_TO_WOUNDED : MED_TO_WOUNDED_ORDERED;
     this.medTarget[id] = w;
     this.medTimer[id] = 0;
-    // `keepQueue` is a formation's casualty call: the sim's own choice, so it may be taken over like any pick.
-    this.medOrdered[id] = keepQueue ? 0 : 1;
   }
 
   /** GH-707 Task 5: may `w` be treated or picked up now -- alive, DOWN or STABILISED, not
@@ -11695,8 +11691,9 @@ export class Sim {
       if (o === m || this.alive[o] === 0 || this.medTarget[o] !== w) continue;
       const st = this.medState[o];
       if (st === MED_TREATING) return true;
+      if (st === MED_TO_WOUNDED_ORDERED) return true;
       if (st !== MED_TO_WOUNDED) continue;
-      if (this.medOrdered[o] === 1 || this.side[o] !== this.side[m] || this.pinned[m] === 1) return true;
+      if (this.side[o] !== this.side[m] || this.pinned[m] === 1) return true;
       if (mine < 0) mine = this.walkCostTo(m, w) + MEDIC_TAKEOVER_COST;
       if (mine >= this.walkCostTo(o, w)) return true;
     }
@@ -11718,7 +11715,6 @@ export class Sim {
     this.releaseClaim(w, m);
     this.medTarget[m] = w;
     this.medTimer[m] = 0;
-    this.medOrdered[m] = 0;
   }
 
   /** GH-3158: `m` has taken wounded `w` (`claimedByOther` let him): whoever was still walking to him stops. */
@@ -11740,15 +11736,15 @@ export class Sim {
     }
     const d = distSqFx(fx.sub(this.posX[w], this.posX[m]), fx.sub(this.posY[w], this.posY[m]));
     if (d > MEDIC_TREAT_REACH_SQ) {
-      this.medState[m] = MED_TO_WOUNDED;
+      if (this.medState[m] !== MED_TO_WOUNDED_ORDERED) this.medState[m] = MED_TO_WOUNDED;
       this.medTimer[m] = 0;
       this.medicGoTo(m, this.posX[w], this.posY[w]);
       return;
     }
-    // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED), so a drag that has ended, which leaves
+    // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED, ordered or not), so a drag that has ended, which leaves
     // him MED_TREATING, does not ask again. A medic who means to drag walks right up before he takes hold.
     let pull = -1;
-    if (this.woundState[w] === WOUND_DOWN && this.medState[m] === MED_TO_WOUNDED && this.pinned[m] === 0 && this.canSeat(m, w)) {
+    if (this.woundState[w] === WOUND_DOWN && (this.medState[m] === MED_TO_WOUNDED || this.medState[m] === MED_TO_WOUNDED_ORDERED) && this.pinned[m] === 0 && this.canSeat(m, w)) {
       pull = this.dragTile(m, w);
       if (pull >= 0 && d > DRAG_HOLD_REACH_SQ && this.canWalkUp(m, w)) {
         this.medTimer[m]++;
@@ -16369,8 +16365,6 @@ export class Sim {
       h = hashArray(h, this.medState);
       h = hashArray(h, this.medTarget);
       h = hashArray(h, this.medTimer);
-      // GH-3158: folded only where set, so a world with no `rescue` order reads as before.
-      for (let i = 0; i < this.count; i++) if (this.medOrdered[i] !== 0) h = hashWord(h, i);
       h = hashArray(h, this.speedMul);
       h = hashArray(h, this.admittedAt);
       h = hashArray(h, this.woundedAlive);
