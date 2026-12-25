@@ -55,10 +55,11 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        175,
-        210
+        241,
+        211
       ],
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+      "glb_sha256": "6530cffa56b13f9457a887720dd3f8027ea264ba06bd8d6119065f880433a902",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "demo_squad": {
       "file": "demo_squad.jpg",
@@ -174,10 +175,11 @@
       "width": 1800,
       "height": 1200,
       "extent": [
-        195,
-        169
+        215,
+        187
       ],
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
+      "glb_sha256": "4a3fcac5a9fe954c0de3c7328304ce1275dd3e9b62af9cdd5906fb14049dcd9c",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
     },
     "yahalom_squad": {
       "file": "yahalom_squad.jpg",
