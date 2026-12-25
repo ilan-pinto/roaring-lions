@@ -15113,6 +15113,7 @@ export class Sim {
       }
       this.defuseOrder[i] = -1; // GH-7 S3: halted on the way to ANOTHER device, as the halt order would end it
       this.defuseTicks[i] = 0;
+      if (this.repairLive) this.repairTarget[i] = -1; // GH-10 x GH-7 (save epoch 11): a repairer off its job, as the halt order takes it (else stepRepairers walks him on this tick)
       this.haltUnit(i);
     }
   }
