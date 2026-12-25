@@ -60,6 +60,8 @@ describe('the textured infantry opt-out is a named list', () => {
       'sarim_rifles',
       'sniper_team',
       'ugv_recon_dog',
+      'wounded_kdf',
+      'wounded_sarim',
       'yahalom_squad',
     ]);
   });

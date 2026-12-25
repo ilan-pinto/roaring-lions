@@ -163,7 +163,8 @@ SUPPORTED_TEAMS = (
     "sarim_rifles",
     # GH-707 P2, 22 Oct 2026: the wounded, one prone man each, built from
     # `kit.casualty` and driven by `wounded.py`, which owns their bones and
-    # their four clips: down, idleWounded, crawl, wreck. Kit-owned. No
+    # their four clips: down, idleWounded, crawl, wreck. Since GH-2998 the file
+    # is written by tools/units/wounded_textured.py, which owns it below. No
     # parentheses in this comment: mesh_ownership.test.ts reads the tuple with
     # a regex that stops at the first closing bracket.
     "wounded_kdf", "wounded_sarim",
@@ -261,8 +262,10 @@ TEAM_MESH_OWNER = {
     "manpad_team": "tools/units/import_meshy_crew_team.py",
     "recoilless_team": "tools/units/import_meshy_crew_team.py",
     "sarim_rifles": "tools/units/import_meshy_crew_team.py",   # B7 (GH-179, 2026-10-01)
-    "wounded_kdf": MESH_KIT_OWNED,      # GH-707 P2: kit.casualty + units/wounded.py
-    "wounded_sarim": MESH_KIT_OWNED,
+    # GH-2998: each is a living man of his side re-posed on the wounded's rig, with his bake
+    # (GH-707 P2 built them from `kit.casualty`; `wounded.py` still owns the bones' names and the four clips).
+    "wounded_kdf": "tools/units/wounded_textured.py",
+    "wounded_sarim": "tools/units/wounded_textured.py",
     "inf_medic_squad": "tools/units/import_meshy_medic_team.py",   # GH-707 P2 (22 Oct 2026)
     "ugv_recon_dog": "tools/units/import_meshy_dog.py",        # GH-709 (2026-10-22)
     "at_nlos_team": "tools/units/import_meshy_crew_team.py",   # GH-709 Phase 7 (2026-10-22)

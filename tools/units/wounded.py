@@ -1,6 +1,8 @@
 """The wounded (GH-707 P2): `wounded_kdf` and `wounded_sarim`, one man each.
 
-A casualty lies on his front, head toward +x, and has no weapon. The geometry is
+A casualty lies on his front, head toward +x, and has no weapon. Since GH-2998 the
+shipped figures are `wounded_textured.py`'s (a living man of each side re-posed), on
+this module's bone names and clips. The kit build's geometry is
 `kit.casualty` (the same proportions, headgear and loadout vocabulary as every
 other kit figure, with a joint where a limb bends); this module is the armature
 and the four clips, authored as tables in code like every other team in
@@ -65,6 +67,13 @@ ELBOW_X = 0.30
 WRIST_X = 0.58
 ELBOW_Y = WRIST_Y = 0.0
 LEGS = {}
+#: Arms long enough to reach the ground lie on it: they cancel the chest's breath and roll in `idleWounded`, which
+#: would otherwise push the low arm under and lift the whole man with it. `wounded_textured.py` sets it.
+ARMS_REST = False
+#: Where the right hand rests in `idleWounded` and in `wreck` (forward, out), and how far the head pitches up once a
+#: crawl cycle, radians. `wounded_textured.py` sets all three: his hand lies clear of his side, and only a living man
+#: lifts his head.
+IDLE_R, WRECK_R, CRAWL_HEAD_RAISE = (0.150, 0.205), (0.50, 0.36), 0.0
 
 
 def _use_pose(team_id):
@@ -227,14 +236,16 @@ def _build_idle_wounded(arm_obj):
     for f in range(0, n + 1):
         t = 2.0 * math.pi * f / n
         b = 0.026 * math.sin(t)
-        # Left hand open beside the head; right hand pressed to the flank, with a
+        # Left hand open beside the head; right hand at `IDLE_R`, with a
         # small press-and-ease on the breath so it is not a held mannequin pose.
         press = 0.012 * math.sin(t)
-        _arm_to(arm_obj, f, "R", (0.150 + press, 0.205))
-        _arm_to(arm_obj, f, "L", (0.74, -(WRIST_Y + 0.04) + 0.01 * math.sin(t + 1.3)))
+        roll = 0.10 + 0.012 * math.sin(t)
+        rest = [(X, -roll), (Y, b)] if ARMS_REST else []
+        _arm_to(arm_obj, f, "R", (IDLE_R[0] + press, IDLE_R[1]), rest)
+        _arm_to(arm_obj, f, "L", (0.74, -(WRIST_Y + 0.04) + 0.01 * math.sin(t + 1.3)), rest)
         _pose(
             arm_obj, f,
-            spine=[(Y, -b), (X, 0.10 + 0.012 * math.sin(t))],
+            spine=[(Y, -b), (X, roll)],
             pelvis=[(Z, -0.05)],
             neck=[(Z, 0.20 + 0.03 * math.sin(t * 0.5 + 0.4))],
             head=[(Z, 0.22 + 0.04 * math.sin(t + 0.2))],
@@ -279,12 +290,13 @@ def _build_crawl(arm_obj):
         # reaches, driven back as that arm pulls. The other leg trails.
         draw = _smooth(1.0 - abs(2.0 * ((p + 0.5) % 1.0) - 1.0))   # 0 -> 1 -> 0 over the cycle
         phi = 0.52 * draw
+        look = CRAWL_HEAD_RAISE * max(0.0, math.sin(2.0 * math.pi * p)) ** 2   # up to see the way, then down again
         _pose(
             arm_obj, f,
             spine=[(Z, 0.075 * s)],
             pelvis=[(Z, -0.060 * s)],
             neck=[(Z, -0.030 * s)],
-            head=[(Z, 0.12 - 0.045 * s)],
+            head=[(Z, 0.12 - 0.045 * s), (Y, -look)],
             thigh_R=[(Z, -phi)],
             shin_R=[(Z, 1.35 * phi)],
             thigh_L=[(Z, 0.05 + 0.04 * c)],
@@ -298,7 +310,7 @@ def _build_wreck(arm_obj):
     # A dead man: arms thrown forward, head dropped to one side, legs apart.
     for f in (0, 1):
         _arm_to(arm_obj, f, "L", (0.80, -0.44))
-        _arm_to(arm_obj, f, "R", (0.50, 0.36))
+        _arm_to(arm_obj, f, "R", WRECK_R)
         _pose(
             arm_obj, f,
             spine=[(Z, -0.06)],

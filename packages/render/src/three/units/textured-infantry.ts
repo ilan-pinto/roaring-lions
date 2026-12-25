@@ -96,4 +96,8 @@ export const TEXTURED_INFANTRY_TYPES: ReadonlySet<string> = new Set<string>([
   'at_nlos_team',
   // GH-709 phase 3 (22 Oct 2026): the Chomet grenadier squad, same importer.
   'inf_grenadier',
+  // GH-2998: the wounded pair, one living man of each side lying down, with
+  // his bake -- tools/units/wounded_textured.py.
+  'wounded_kdf',
+  'wounded_sarim',
 ]);
