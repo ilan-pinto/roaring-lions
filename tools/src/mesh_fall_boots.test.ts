@@ -48,6 +48,8 @@ const FALLS: Readonly<Record<string, { readonly men: readonly string[]; readonly
   'yahalom_squad.glb': { men: ['yah_a', 'yah_b'], falls: [{ clip: 'fall', both: 0, one: 0.195 }] },
   'demo_squad.glb': { men: ['demo_a', 'demo_b'], falls: [{ clip: 'fall', both: 0, one: 0.21 }] },
   'at_team.glb': { men: ['at_fire', 'at_spot'], falls: [{ clip: 'fall', both: 0, one: 0, standsIn: 'idle' }, { clip: 'fallAlt', both: 0, one: 0.225 }] },
+  // GH-3164: the Rifle Squad's body and a captured fall; one boot kicks up 0.133 to 0.146 m, under the Rifle Squad's approved 0.165.
+  'recon_zikit.glb': { men: ['zk_spot', 'zk_rifle', 'zk_radio'], falls: [{ clip: 'fall', both: 0, one: 0.15 }] },
 };
 /** GH-1572's own bytes (ca9e9c1b6), which this slice may not change: how the men lie, and the fall's first 0.3 s, where the ragdoll takes over.
  *  The Mortar Team's `wreck` is of GH-3112, which took the magazines off the men: two of them lie 3 degrees further over. The start is as it was. */

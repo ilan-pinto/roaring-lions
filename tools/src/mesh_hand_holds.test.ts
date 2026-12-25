@@ -41,6 +41,8 @@ const HOLDS: Readonly<Record<string, { figures: readonly string[]; object: 'weap
   demo_squad: { figures: ['demo_a', 'demo_b'], object: 'weapon' },
   // GH-826 unit "Yahalom" (17 Nov 2026): the same body in two scalings of its own, both men's fists closed on its carbine
   yahalom_squad: { figures: ['yah_a', 'yah_b'], object: 'weapon' },
+  // GH-3164 (24 Dec 2026): the Rifle Squad's body in three sizes, both fists closed on its carbine
+  recon_zikit: { figures: ['zk_spot', 'zk_rifle', 'zk_radio'], object: 'weapon' },
 };
 
 /**
@@ -156,7 +158,6 @@ const HOLD_EXEMPT: Readonly<Record<string, string>> = Object.fromEntries(
     ['officer_fires', 'open claws; the observer\'s arm is fused'],
     ['officer_infantry', 'open claws on both officers'],
     ['recoilless_team', 'open claws; rcl_load holds no round'],
-    ['recon_zikit', 'open black claws; zk_radio and zk_spot hold nothing'],
     ['rpg_team', 'open claws; rpg_load carries no rocket'],
     ['sarim_rifles', 'open claws on the AK'],
     ['sniper_team', 'arms welded to the torso: no separable hand'],

@@ -95,6 +95,14 @@ CAPTURED = {
                              "fallAlt": ("sarim_rifles", ("f0", "f1", "f2"))},
                       death_from={"fall": "fallAlt"}, drop_alt=True),
     "sarim_rifles": dict(source="sarim_rifles", figures=("f0", "f1", "f2")),
+    # GH-3164: the Recon Team is the Rifle Squad's body, and plays the Rifle Squad's captures with its forward death
+    # (GH-2883). `prop_away`: the tripod scope is not drawn over a man falling forward onto it, as the rigid file's corpses
+    # did not draw it.
+    "recon_zikit": dict(source="meshy_soldier", figures=("f0", "f1", "f2"),
+                        clips={"idle": ("sarim_rifles", ("f0", "f1", "f2")),
+                               "fallAlt": ("sarim_rifles", ("f0", "f1", "f2"))},
+                        death_from={"fall": "fallAlt"}, drop_alt=True,
+                        prop_away=("down", "fall", "wreck")),
     # GH-709 phase 3 (22 Oct): the grenadier squad plays the captures inf_squad,
     # the rifle squad it is a sibling of, played then -- the standing idle from the
     # Sarim capture, the run and the deaths from the KDF soldier -- so the two
@@ -195,6 +203,7 @@ ARM_GAIN = {
     "inf_squad": {"L": 0.55, "R": 0.35},
     "sarim_rifles": {"L": 0.55, "R": 0.35},
     "inf_grenadier": {"L": 0.55, "R": 0.35},
+    "recon_zikit": {"L": 0.55, "R": 0.35},
     "yahalom_squad": {"L": 0.55, "R": 0.35},
     "demo_squad": {"L": 0.55, "R": 0.35},     # both men riflemen (GH-826 unit 1); the hold re-keys their arms anyway
     "mortar_team": {"L": 0.55, "R": 0.35},    # three riflemen on the walk (the gunner's arms are the carry's, re-keyed)

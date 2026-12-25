@@ -41,7 +41,7 @@ const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [numb
   // and crank are counted here too: this team names no gunner in `CREW_FIRE`, so nothing is taken as a grip.
   mortar_team: {
     'mtr_crew0 in mtr_crew1': [26, 21],
-    'mtr_crew0 in prop': [228, 40],
+    'mtr_crew0 in prop': [230, 40], // 228 before GH-1572 re-exported the file
     'mtr_crew1 in mtr_crew0': [33, 42],
     'mtr_crew1 in mtr_no3': [169, 68],
     'mtr_crew1 in prop': [96, 39],
@@ -51,12 +51,6 @@ const DEBT: Partial<Record<(typeof TEAMS)[number], Record<string, readonly [numb
   },
   // Something of the prop, lying on the ground, through the loader.
   recoilless_team: { 'prop in rcl_load': [26, 44], 'rcl_load in prop': [7, 4] },
-  recon_zikit: {
-    'prop in zk_spot': [5, 15],
-    'zk_radio in zk_spot': [1, 0],
-    'zk_spot in prop': [12, 6],
-    'zk_spot in zk_radio': [5, 10],
-  },
 };
 
 describe('pinned: no man inside another, or inside the launcher (GH-3133)', () => {

@@ -2360,7 +2360,9 @@ GLOVE_BAKED_TONE = {"inf_squad": {"L_floor": 20.0, "hue": (40.0, 75.0)}, "demo_s
                     # Squad's saved man, the same dark brown). Its own floor, AT the build's lowest reading and not the
                     # others' 20: the four hands read L* 21.9939 (at_fire R), 22.0279, 22.4461, 22.4733. A ratchet.
                     # Falsified, run: at 22.0 the row is red (at_fire R).
-                    "at_team": {"L_floor": 21.99, "hue": (40.0, 75.0)}}
+                    "at_team": {"L_floor": 21.99, "hue": (40.0, 75.0)},
+                    # GH-3164: the Recon Team on the same body and bake (read L* 22.0-22.5, 16.2 dE), so the same row
+                    "recon_zikit": {"L_floor": 20.0, "hue": (40.0, 75.0)}}
 #: B3 (the review of 9 Nov): no glove-coloured sample where the hand weight, interpolated across the face, is under
 #: GLOVE_SPILL_HW and which lies more than GLOVE_SPILL_M proximal of the wrist (up the sleeve). Round 4 painted whole cuff triangles by their hand vertices and ran glove-coloured wedges 8-10 cm up the
 #: support sleeve; the gate, sampling vertex UVs only, could not see a triangle's inside. Read inside every face with any

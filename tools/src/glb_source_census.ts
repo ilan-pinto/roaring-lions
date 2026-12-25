@@ -159,7 +159,6 @@ export const RULES: readonly Rule[] = [
   { id: 'meshy-moto-rpg', match: /^art\/meshes\/moto_rpg\.glb$/, kind: 'generator', source: 'tools/units/import_meshy_moto_rpg.py', evidence: 'tools/units/rig.py TEAM_MESH_OWNER' },
   { id: 'meshy-dog', match: /^art\/meshes\/ugv_recon_dog\.glb$/, kind: 'generator', source: 'tools/units/import_meshy_dog.py', evidence: 'tools/units/rig.py TEAM_MESH_OWNER' },
   { id: 'meshy-officers', match: /^art\/meshes\/(officer_engineer|officer_fires|officer_infantry)\.glb$/, kind: 'generator', source: 'tools/units/import_meshy_officers.py', evidence: 'import_meshy_officers.py "Writes art/meshes/officer_infantry.glb, officer_fires.glb, officer_engineer.glb"' },
-  { id: 'meshy-zikit', match: /^art\/meshes\/recon_zikit\.glb$/, kind: 'generator', source: 'tools/units/import_meshy_zikit_team.py', evidence: 'import_meshy_zikit_team.py "Writes art/meshes/recon_zikit.glb"' },
 ];
 
 /**

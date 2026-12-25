@@ -298,6 +298,7 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
   // trunks of the first two stand 14 mm further on, the same size. The other 31 bodies are what they were.
   // mortar_team the same: each carbine's body is 11 to 12 mm wider, 24 to 29 shorter, and each trunk, whose magazine had hung at his belly,
   // 24 to 26 shorter and 42 to 43 further on. The other 31 are what they were.
+  // One at GH-3164. recon_zikit: a new model, the Rifle Squad's body in three sizes where the E5 rigid figure stood.
   const PINNED: Record<string, { figures: number; bodies: number; digest: string; first: unknown }> = {
     inf_squad: { figures: 3, bodies: 12, digest: '994223b51c538611', first: { centre: [31.783733077086247, 0.8278659567748858, 38.66272959289779], rot: [-0.8252303571411581, 0.38587602880400806, 0.38244483786334893, -0.15437128584842863], halfHeight: 0.01976397331915933, radius: 0.12145018860640623 } },
     sniper_team: { figures: 2, bodies: 9, digest: '18a8a733843f854d', first: { centre: [31.8125981, 0.9473693, 37.7652545], rot: [-0.2666218461713865, 0.6549143387834484, -0.6549143387834484, -0.26662184617138657], halfHeight: 0.09789393988377335, radius: 0.11046668276310467 } },
@@ -310,7 +311,7 @@ describe('every capsule of eight shipped teams is the one the point-list fit mad
     rpg_team: { figures: 2, bodies: 10, digest: 'bfd8f04b8eff26ed', first: { centre: [31.546375265759934, 0.8577114711357721, 37.092528317282515], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.09258275038713373, radius: 0.11340531290471063 } },
     sarim_rifles: { figures: 3, bodies: 10, digest: '14d6dce4518cc5fe', first: { centre: [31.982621190858076, 0.876180017946885, 38.5547750177807], rot: [-0.14326489209916388, 0.7117793945914005, -0.6798319185818589, -0.10331421298264434], halfHeight: 0.06095832196032761, radius: 0.09702584800848685 } },
     inf_medic_squad: { figures: 2, bodies: 10, digest: 'ddda2902f97d870a', first: { centre: [31.960494704066512, 0.8816754292249439, 37.66856828033208], rot: [-0.2375728286477301, 0.677374890003725, -0.6508335608260493, -0.2472611687735115], halfHeight: 0.12348790329766915, radius: 0.09610357521012182 } },
-    recon_zikit: { figures: 3, bodies: 9, digest: 'a6b205cc740ddfb6', first: { centre: [31.220316839901194, 0.8446371602825531, 37.67589727205856], rot: [-0.24698511187491567, 0.65161974865997, -0.6766186286667362, -0.2378598095719375], halfHeight: 0.10143481165462555, radius: 0.12821506794864035 } },
+    recon_zikit: { figures: 3, bodies: 12, digest: 'a88edee37e8cfca6', first: { centre: [31.8301646, 0.7856306, 38.7173842], rot: [-0.8291153, 0.4247446, 0.333337, -0.1450732], halfHeight: 0.0417649, radius: 0.1138589 } },
   };
 
   it.each(Object.keys(PINNED))('%s: held and uploaded, its figures hash to the pre-change digest', async (team) => {

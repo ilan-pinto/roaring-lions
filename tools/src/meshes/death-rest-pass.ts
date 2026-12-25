@@ -66,6 +66,18 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
       'fall/f2': { side: -1, yaw: 180, dx: 0.517, dz: -0.23, fromS: 1.5 },
     },
   },
+  // GH-3164: the Recon Team is the Rifle Squad's body, so it falls forward as the Rifle Squad does and carries the same cut
+  // between man and rifle (the magazine and a side of the sight left on the spine). No kit yet.
+  recon_zikit: {
+    kit: false,
+    seamScraps: 166,
+    looseBits: { toRifle: 360, off: 60 },
+    pictureRoomM: 0.15,
+    figures: ['zk_spot', 'zk_rifle', 'zk_radio'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: RIFLE_PRONE },
+    goesOn: { 'fall/zk_rifle': [0.278, -0.034] },
+  },
   yahalom_squad: {
     kit: true,
     seamScraps: 0,
@@ -334,7 +346,7 @@ export function bitFaults(before: Document, after: Document, bits: LooseBits): s
     if (n === 0) continue;
     out.push(...dropFaults(p, now[i], n));
     const left = new Set(faces(now[i]).map((f) => f.look));
-    for (const f of faces(p)) if (!left.has(f.look)) lost.set(f.look, [...(lost.get(f.look) ?? []), f.joint.replace(/_(spine|pelvis) .*$/, '')]);
+    for (const f of faces(p)) if (!left.has(f.look)) lost.set(f.look, [...(lost.get(f.look) ?? []), f.joint.replace(/_(spine|pelvis|shreds)[ +].*$/, '')]);
   }
   const go = bits.toRifle + (bits.off ?? 0);
   if (gone !== go) out.push(`${gone} faces are gone from the men, not ${go}`);

@@ -108,10 +108,11 @@ const rows = skinned.flatMap(([team, glb]) => figureBuilds(glb).map((fig) => [te
 
 describe('the carbine of a skinned Meshy team is a carbine long', () => {
   it('reads the population it says it reads', () => {
-    expect(skinned.map(([t]) => t).sort()).toEqual(['at_team', 'demo_squad', 'inf_squad', 'mortar_team', 'yahalom_squad']);
+    expect(skinned.map(([t]) => t).sort()).toEqual(['at_team', 'demo_squad', 'inf_squad', 'mortar_team', 'recon_zikit', 'yahalom_squad']);
     expect(rows.map(([t, f]) => `${t}/${f}`).sort()).toEqual([
       'at_team/at_fire', 'at_team/at_spot', 'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',
-      'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
+      'mortar_team/mtr_crew0', 'mortar_team/mtr_crew1', 'mortar_team/mtr_no3',
+      'recon_zikit/zk_radio', 'recon_zikit/zk_rifle', 'recon_zikit/zk_spot', 'yahalom_squad/yah_a', 'yahalom_squad/yah_b',
     ]);
     for (const [team, fig, glb] of rows) expect(weaponPoints(glb, fig).length, `${team}/${fig}: weapon vertices`).toBeGreaterThan(300);
   });

@@ -117,7 +117,8 @@ describe('GH-1573: a hold station per man', () => {
         expect(stationsFor(rig, moved, first, wf, 'L').grip.t[0]).not.toBe(rh.stations.grip.t[0]);
         expect(stationsFor(rig, moved, first, wf, 'L')).not.toEqual(rh.stations);
       }
-      for (const p of Object.keys(rh.weapons).slice(1)) expect(stationsFor(rig, rh, p, weaponFrameOf(rig, p)!, 'L'), `${id} ${p}`).not.toBe(rh.stations);
+      // (GH-3164's Recon Team stores a row per man too; the other men's rows differ in VALUE)
+      for (const p of Object.keys(rh.weapons).slice(1)) expect(stationsFor(rig, rh, p, weaponFrameOf(rig, p)!, 'L'), `${id} ${p}`).not.toEqual(rh.stations);
     }
     expect(sawOwn, 'files whose first man carries his own row (at_team)').toBeGreaterThanOrEqual(1);
   }, 120_000);

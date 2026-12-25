@@ -150,6 +150,9 @@ SUPPORTED_TEAMS = (
     # figure cut like the rifle squad, with the Blender revolving launcher part.
     # Built by tools/units/import_meshy_crew_team.py.
     "inf_grenadier",
+    # E5's Shmamit Deep Recon Team, on the Rifle Squad's skinned body since
+    # GH-3164. Built by tools/units/import_meshy_skinned_team.py.
+    "recon_zikit",
     # B2, GH-179, 2026-09-30: Meshy figures cut into this module's parts and
     # driven by its clips -- built by tools/units/import_meshy_crew_team.py,
     # which owns both files below. Listed here so `build_clips`/`TEAM_FIGURES`
@@ -255,6 +258,10 @@ TEAM_MESH_OWNER = {
     # the skinned importer. Was tools/units/import_meshy_crew_team.py's rigid
     # A-pose cut (B7, GH-179, 2026-10-01).
     "yahalom_squad": "tools/units/import_meshy_skinned_team.py",
+    # GH-3164: the Recon Team is three measured scalings of the Rifle Squad's
+    # posed Meshy body, with its radio whip and tripod scope in code. Was
+    # tools/units/import_meshy_zikit_team.py's rigid cut of one figure (E5).
+    "recon_zikit": "tools/units/import_meshy_skinned_team.py",
     "digger_crew": "tools/units/import_meshy_crew_team.py",   # B4 (GH-179, 2026-10-01)
     "moto_rpg": "tools/units/import_meshy_moto_rpg.py",       # B6 (GH-179, 2026-10-01)
     "breach_team": "tools/units/import_meshy_crew_team.py",   # B5 (GH-179, 2026-10-01)
@@ -1281,6 +1288,15 @@ TEAM_FIGURES = {
         _f("mtr_crew0", 0.15, 0.42, weapon="rifle"),
         _f("mtr_no3", -0.22, -0.92, leader=True, weapon="rifle"),
     ],
+    # GH-3164: the Recon Team on the Rifle Squad's skinned body, every man armed with its carbine (the unit's data gives
+    # all of them `suppressed_carbines`). The 0.98-wide man FIRST, as the mortar team: the importer reads the glove's
+    # texels off its first figure. The slots are the Rifle Squad's wedge (the rigid file's 1.35 m front had the men
+    # inside each other as they fell), the radio man 7 cm wider so his falling man clears the carbine man.
+    "recon_zikit": [
+        _f("zk_spot", -0.45, 1.05, weapon="rifle"),
+        _f("zk_rifle", 0.45, 0.00, weapon="rifle"),
+        _f("zk_radio", -0.45, -1.12, leader=True, weapon="rifle"),
+    ],
     "mortar_crew": [
         _f("emtr_crew0", -0.16, -0.40, posture="kneeling", headgear="keffiyeh", loadout="irregular", animates=False, move_posture="standing"),
         _f("emtr_crew1", -0.16, 0.42, posture="kneeling", headgear="keffiyeh", loadout="irregular", animates=False, move_posture="standing"),
@@ -1428,6 +1444,7 @@ def _check_team_figures_against_teams():
         "sarim_rifles": "enemy",
         "wounded_kdf": "kdf", "wounded_sarim": "enemy",
         "inf_medic_squad": "kdf", "at_nlos_team": "kdf",
+        "recon_zikit": "kdf",
     }
     for team_id, figures in TEAM_FIGURES.items():
         assert team_id in teams.TEAMS, f"{team_id} missing from teams.TEAMS"

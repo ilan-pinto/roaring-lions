@@ -55,7 +55,7 @@ const G2_BLIND: Readonly<Record<string, readonly string[]>> = {
   mortar_crew: ['emtr_crew0', 'emtr_crew1'],
   officer_fires: ['sagi'],
   recoilless_team: ['rcl_fire', 'rcl_load'],
-  recon_zikit: ['zk_radio', 'zk_rifle', 'zk_spot'],
+  // recon_zikit left 24 Dec 2026 (GH-3164: the Rifle Squad body, its gloves read by tone).
   rpg_team: ['rpg_fire', 'rpg_load'],
   sarim_rifles: ['sar0', 'sar1', 'sar2'],
   sniper_team: ['snp_a', 'snp_b'],

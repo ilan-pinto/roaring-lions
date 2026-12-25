@@ -183,6 +183,8 @@ export function settleLooseBits(doc: Document, men: readonly string[], expect: L
     const [jo, we] = ['JOINTS_0', 'WEIGHTS_0'].map((s) => gun.getAttribute(s)!);
     const his = Array.from({ length: jo.getCount() }, (_, v) => v).filter((v) => jo.getElement(v, []).some((j, k) => j === joint && we.getElement(v, [])[k] > 0.5)).map((v) => at(gun, v));
     for (const bit of bits) {
+      // A part built in code is no scrap of the sculpt, which is never `metal`: the Recon radio man's whip is 20 faces on his spine (GH-3164).
+      if (bit.every((f) => f.body.mesh === 'metal')) continue;
       const near = bit.some((f) => corners(f).some((v) => { const p = at(f.body.prim, v - f.body.base); return his.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= ON_RIFLE_M); }));
       if (near) back.push(...bit.map((face) => ({ face, joint })));
       else {

@@ -71,3 +71,15 @@ elbow hinge table (`rl_elbow_hinge`). It is the CONSTRUCTED input of three gates
 sling disarms the spotter), `mesh_fragments.test.ts` (the tan claw bound to the thigh is read by its tone) and
 `mesh_hinge.test.ts` (the rigid arms, the gate's own subject). A byte copy, not new art: its .blend source is the one
 in history at that commit. Mandatory by the approved plan (docs/superpowers/plans/2026-12-22-at-team-kit-plan.md, 7).
+
+
+recon_zikit_rigid_362b6ea84.glb -- a byte copy of art/meshes/recon_zikit.glb at commit
+362b6ea8444dcbfeea0e980d84f8d70b5627616d ("art: the walk's free left elbow flexes forward, never behind the upper arm; 13 teams grafted, with a GLB gate (GH-1846) (PR 1849)"),
+the last commit to change that file before GH-3164 (24 Dec 2026) replaced the team with the Rifle Squad's skinned body
+in three scalings. Check it with
+`git show 362b6ea84:art/meshes/recon_zikit.glb | cmp - tools/src/fixtures/recon_zikit_rigid_362b6ea84.glb`.
+
+It is the RIGID Recon Team (E5): one cut Meshy figure three times with open black claws, a kit carbine on `zk_rifle`
+only, the radio man's whip, and the tripod scope on `prop` 0.49 m ahead of `zk_spot`. `recon_body.test.ts` reads it as
+its failing input for the height reading (the scope sat under the middle of the spotter's face). A byte copy, not new art: its .blend
+source was never committed (`tools/src/glb_source_census.ts` carried the gap until this change).

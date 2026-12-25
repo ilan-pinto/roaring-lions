@@ -395,6 +395,8 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
     for (const k of kneelers) kneelBody(rig, p, k);
     return p;
   };
+  // A man at an optic kneels to look, not to fire: his aim stays 0 through the drop, the kneel and the rise.
+  const observers = new Set(spec.figures.filter((f) => f.observes).map((f) => f.prefix));
   let wristWorst = 0;
   const finish = (p: Pose, aimOf: (k: Kneeler) => number, kneelOf: (k: Kneeler) => number): number => {
     let worst = 0;
@@ -405,7 +407,7 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
         const lean = STANDING_AIM_LEAN + (kneelLean - STANDING_AIM_LEAN) * kneelOf(k);
         // A MANPAD has no hold-carry to blend from (see apply-hold.ts): it
         // aims through the whole drop and rise.
-        const a = k.hold.hold.kind === 'manpad' ? 1 : aimOf(k);
+        const a = k.hold.hold.kind === 'manpad' ? 1 : observers.has(k.prefix) ? 0 : aimOf(k);
         const hf = holdFrame(rig, p, k.hold, a, lean, true, transitionBladeDeg(k.hold.hold.hands !== undefined, a) + KNEEL_BLADE_DEG * kneelOf(k));
         worst = Math.max(worst, hf.gap);
         wristWorst = Math.max(wristWorst, hf.wristOver);

@@ -50,9 +50,9 @@ const OPEN_YET: Readonly<Record<string, readonly [living: number, dead: number]>
   wounded_sarim: [0, 70],
 };
 
-/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall, and the Rifle Squad's, who keeps his (`torn-cloth-pass.ts`).
+/** Faces pulled over PULLED_M in a team not repaired yet: the engineers', as they fall, and the Rifle Squad's, who keeps his (`torn-cloth-pass.ts`); the Recon Team is that body (GH-3164), and reads the same count.
  *  The Mortar Team's were 495 as they lay before their magazines went to the carbines. */
-const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, mortar_team: 502, yahalom_squad: 327 };
+const PULLED_YET: Readonly<Record<string, number>> = { demo_squad: 328, inf_squad: 608, mortar_team: 502, recon_zikit: 608, yahalom_squad: 327 };
 
 /** Not men on foot. */
 const NOT_MEN = ['moto_rpg', 'ugv_recon_dog'];

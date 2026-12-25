@@ -23,6 +23,9 @@ export interface FigureSpec {
   /** ...and sits back on his rear heel there, lower than the kneel's own hip (`kneel.ts`'s `KneelSeat`): at_team's gunner,
    *  behind a tripod whose legs are 0.75 m (GH-2955). */
   readonly kneelSeat?: { readonly hipFrac: number; readonly backAnkleX: number; readonly frontAnkleX: number };
+  /** He kneels to an OPTIC, not to fire (the Recon spotter, GH-3164): through `kneel`/`kneelIn`/`kneelOut` his rifle
+   *  stays at the low ready and his head stays up, so his eye meets the scope on the team's `prop`. */
+  readonly observes?: boolean;
   /** Target rest slot [x, z], metres. */
   readonly slot?: readonly [number, number];
   /** Extra root-level nodes that move with this figure (its kneeler body). */
@@ -231,13 +234,13 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   // spike-walk (6 Oct): the spotter stands and walks, and the team kneels on
   // the sim's brace -- the rifleman aims his rifle in it (the hold), the
   // spotter kneels behind his tripod scope.
+  // GH-3164: three armed men on the Rifle Squad's body; they stand on the file's own slots (no wedge places).
   recon_zikit: {
-    figures: [
-      { prefix: 'zk_rifle', weapon: 'rifle', kneels: true },
-      { prefix: 'zk_radio', kneels: true },
-      { prefix: 'zk_spot', kneels: true },
-    ],
+    figures: rifles(['zk_spot', 'zk_rifle', 'zk_radio']).map((f) => (f.prefix === 'zk_spot' ? { ...f, observes: true } : f)),
+    // All three are down when they fire: the spotter at his optic, the other two aimed (GH-1847's precedent).
+    fireKneels: true,
     hold: true, kneel: true, formation: false, stride: true, ground: true, speedTiles: 0.9,
+    pinnedFold: { neck: 0 },
   },
   // The crew-served teams' walkers (`*w`, D6): they march between positions.
   // Unit polish (14 Oct): the gunner on the gun, and a `fire` (`crew-fire.ts`).

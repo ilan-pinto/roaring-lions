@@ -700,6 +700,20 @@ def inf_medic_squad(clip, frame):
         out.append(kit.tube(f"med{i}_roll", 0.9, 0.06, (x - 0.22, y, 1.45), pitch=math.pi / 2.0, sides=10, role="wood"))
     return out
 
+def recon_zikit(clip, frame):
+    """Shmamit Deep Recon Team, crew 4, three drawn (E5): a spotter behind a tripod scope, a rifleman and the radio
+    man. The kit stand-in of `tools/units/import_meshy_skinned_team.py`'s mesh build (GH-3164: the Rifle Squad's body in
+    three sizes, the whip and tripod in code); positions are rig.py's `TEAM_FIGURES["recon_zikit"]`."""
+    p, st = _standing_posture(clip), _stride(clip, frame)
+    out = []
+    if _weapon_visible(clip):
+        out += [kit.box("zk_scope", (0.32, 0.09, 0.09), (-0.07, 1.05, 1.155), "metal")]
+    for prefix, x, y, leader in (("zk_spot", -0.45, 1.05, False), ("zk_rifle", 0.45, 0.0, False), ("zk_radio", -0.45, -1.12, True)):
+        out += kit.figure(prefix, (x, y, 0.0), posture=p, stride=st, leader=leader)
+        out += kit.rifle(f"{prefix}_w", (x, y, 0.0), posture=p, aim=(clip == "fire"))
+    return out
+
+
 
 #: id -> (builder, faction, sprite directory). The sheet name follows the unit id
 #: so a missing sheet is obvious in main.ts rather than hidden behind an alias --
@@ -714,6 +728,7 @@ TEAMS = {
     "yahalom_squad": (yahalom_squad, "kdf", "INF_YAHALOM"),
     "breach_team": (breach_team, "kdf", "INF_BREACH"),
     "inf_grenadier": (inf_grenadier, "kdf", "INF_GRENADIER"),
+    "recon_zikit": (recon_zikit, "kdf", "INF_ZIKIT"),
     "militia_cell": (militia_cell, "enemy", "INF_MILITIA"),
     "rpg_team": (rpg_team, "enemy", "INF_RPG"),
     "atgm_cell": (atgm_cell, "enemy", "INF_ATGM"),

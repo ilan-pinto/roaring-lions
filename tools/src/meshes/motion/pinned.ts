@@ -42,6 +42,10 @@ export const PINNED_VERSION = 1;
  *  gate read 164-180 deg). 45/15/15 is the same silhouette -- folded, the
  *  weapon at the ground -- with the face down and still forward. */
 export const PINNED_FOLD_DEG = { spine: 40, neck: 10, head: 0 } as const;
+/** A man at an optic (`FigureSpec.observes`) ducks BESIDE his tripod: besides the team's own fold, this much roll of the
+ *  spine to his side. The tripod's legs meet just over where a forward fold puts his head, so no forward angle and no leg
+ *  layout clears them (the Recon spotter, GH-3164: 6 to 13 of his points in the tripod at every distance and angle tried). */
+export const OBSERVER_PINNED_ROLL_DEG = 30;
 /** A figure whose hip stands above this fraction of its rest height in the
  *  base pose is standing, and is put on a knee before it folds. */
 export const PINNED_STANDING_HIP_FRAC = 0.75;
@@ -138,6 +142,7 @@ export function applyPinned(doc: Document, id: string): string[] {
 
   // The team's own fold where it declares one (`MotionTeam.pinnedFold`): the Rifle Squad's neck stays with its spine.
   const foldOf = { ...PINNED_FOLD_DEG, ...(MOTION_TEAMS[id]?.pinnedFold ?? {}) };
+  const observers = new Set((MOTION_TEAMS[id]?.figures ?? []).filter((f) => f.observes).map((f) => f.prefix));
   const n = Math.max(2, Math.round((t1 - t0) * KNEEL_FPS));
   const times = Array.from({ length: n + 1 }, (_, i) => (i / n) * (t1 - t0));
   /** One figure into the huddle, folded by `amount` of the full fold. */
@@ -152,6 +157,11 @@ export function applyPinned(doc: Document, id: string): string[] {
     for (const part of ['spine', 'neck', 'head'] as const) {
       if (!rig.has(`${f}_${part}`)) continue;
       rotateWorld(rig, p, rig.node(`${f}_${part}`), qaxis(lateral, deg(foldOf[part]) * amount));
+    }
+    if (observers.has(f)) {
+      // About his own forward axis (his root's +X): positive takes his head toward his anatomical right.
+      const ahead: V3 = qrot(rig.worldOf(rig.node(`${f}_root`), p).r, [1, 0, 0]);
+      rotateWorld(rig, p, rig.node(`${f}_spine`), qaxis(ahead, deg(OBSERVER_PINNED_ROLL_DEG) * amount));
     }
     for (const arm of armsOf(f)) {
       try {
