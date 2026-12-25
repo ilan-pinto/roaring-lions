@@ -475,7 +475,7 @@ const GH1361_GLINT =
   '`tools/src/perf/relief-read-signal.ts --layers=glint,bloom`: the gate\'s own capture, 3 fresh page loads, BIT-IDENTICAL across all three, ' +
   'repaint control 0 px / 0.0000 on all three, macOS / M3 Pro, headless Chromium, SwiftShader (ANGLE, Vulkan, SwiftShader driver), ' +
   '1400x900, quality high. Hiding `glint` writes the shared gain to 0 (a flag `stepSunGlint` consults every frame): the HDR point on a ' +
-  'lined-up barrel and its bloom halo fall away. Floors are a third of the smallest run, rounded down. ';
+  'lined-up barrel falls away (until GH-3183, with its bloom halo). Floors are a third of the smallest run, rounded down. ';
 
 /*
  * GH-1837's `soft-depth` layer checks on `vehicle`, `kitted` and `graded` (PR 1870) are RETIRED by the lead's ruling of

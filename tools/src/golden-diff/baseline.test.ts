@@ -860,6 +860,7 @@ describe('BASELINES layerChecks', () => {
     // lit unit bodies at a readable size.
     expect(byLayer.get('unit-surface')?.sort()).toEqual(['kitted', 'vehicle']);
     // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it.
+    // GH-3183: `vehicle` votes on it; `kitted`'s is report-only.
     expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle']);
   });
 
