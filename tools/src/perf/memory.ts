@@ -82,6 +82,7 @@ import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
+import { WARM_SCRIPT, warmLine, type WarmReading } from './memory-warm';
 import { ORDERS_READING, gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
@@ -214,8 +215,15 @@ async function read(label: string, page: Page, cdp: CDPSession, browserCdp: CDPS
       `   gpu ${mib(r.gpu.liveBytes).padStart(7)} MiB in ${r.gpu.liveContexts} ctx (${r.gpu.retainedLostContexts} lost, still reachable)` +
       `   process ${mib(r.process.total).padStart(7)} MiB   nodes ${r.dom.nodes} listeners ${r.dom.listeners}`
   );
+  // GH-3181: what the mission's first frame warmed, once a mission (it is a fact of that frame, not of this reading).
+  const warm = warmLine((await page.evaluate(WARM_SCRIPT)) as WarmReading | null);
+  if (warm !== null && warm !== lastWarmLine) console.log(`[${TAG}] ${' '.repeat(34)} ${warm}`);
+  lastWarmLine = warm;
   return r;
 }
+
+/** The last warm-up line `read` printed, so one mission's several readings print it once; null again between missions. */
+let lastWarmLine: string | null = null;
 
 /** A same-origin anchor click, which the shell's `interceptLinks` turns into
  *  a router navigation -- a SOFT one, the way every link in the shell works. */
