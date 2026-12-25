@@ -67,10 +67,18 @@ export interface RescueSpec {
   readonly grips: { readonly x: number; readonly z: number; readonly y: number };
   /** `rescue.carry_speed_mult` of the unit JSON (pinned by test). */
   readonly carryMult: number;
-  /** Where `treat` puts the hands, forward of the figure's own slot and above the ground. */
-  readonly treatHands: { readonly forward: number; readonly across: number; readonly y: number; readonly lean: number; readonly rock: number };
+  /** How far toward his feet the casualty lies on the litter, metres: his head clear of the front bearer's kit. */
+  readonly slide: number;
+  readonly treat: TreatSpec;
   readonly drag: DragSpec;
   readonly roll: RollSpec;
+}
+
+/** `treat`: where each man's hands press on the casualty as he lies on his back. The men kneel in `roll`'s places. */
+export interface TreatSpec {
+  /** By the hand nearer his head and the other: a point toward his head, to his right and above the ground, metres; how much
+   *  further the man leans (degrees) and how far he comes forward off his heels (metres). */
+  readonly men: readonly { readonly prefix: string; readonly head: V3; readonly hips: V3; readonly lean: number; readonly rock: number }[];
 }
 
 /** `roll`: where the two men kneel beside him and where they take hold of him. */
@@ -111,10 +119,13 @@ export interface DragSpec {
  *  ~0.43 m behind the spine), the muzzle up beside the folded stretcher's poles. */
 export const SLING_BUTT: V3 = [-0.47, -0.2, -0.14];
 export const SLING_DIR: V3 = [-0.05, 0.9, 0.43];
+/** The same in `carry`: upright beside the folded stretcher's poles and over the litter, or it goes through the casualty's head and the bed. */
+export const CARRY_SLING_BUTT: V3 = [-0.39, 0.2, 0.22];
+export const CARRY_SLING_DIR: V3 = [-0.05, 0.9, 0];
 /** `treat`: the extra forward lean over the casualty, degrees, on top of the unarmed kneel's. */
 export const TREAT_LEAN_EXTRA = 16;
-/** `treat`: the hands move this far (metres) about their mark, in turn. */
-export const TREAT_STROKE = 0.045;
+/** `treat`: one hand presses while the other eases off, up to this far (metres) up from its mark. */
+export const TREAT_STROKE = 0.03;
 /** `treat`: how far his chest rises and falls, degrees. */
 const BREATH_DEG = 0.7;
 /** `roll`: he goes this far toward the man who pulls while he is on his side, metres, and is eased back. */
@@ -122,15 +133,15 @@ const ROLL_SHIFT = 0.05;
 /** `roll`: no hand goes lower than this, metres, and none is further than the second off what it holds. */
 const ROLL_HAND_Y = 0.07;
 export const ROLL_GRIP_M = 0.06;
-/** The IK's tolerance in `treat`, where no hand is closing on an object. */
-export const TREAT_REACH_SLACK = 0.09;
+/** `treat`: no hand is further off its mark. */
+export const TREAT_REACH_SLACK = 0.02;
 
 /** The weapon bone's local pose that puts the carbine in its sling, solved at REST. */
-function slingLocal(rig: Rig, h: HoldFigure, weapon: Node): { t: V3; r: Q; s: number } {
+function slingLocal(rig: Rig, h: HoldFigure, weapon: Node, at: V3 = SLING_BUTT, along: V3 = SLING_DIR): { t: V3; r: Q; s: number } {
   const spine = rig.node(`${h.prefix}_spine`);
   const head = rig.restWorld.get(spine)!.t;
-  const butt = add(head, SLING_BUTT);
-  const dir = norm(SLING_DIR);
+  const butt = add(head, at);
+  const dir = norm(along);
   const r = qmul(qbasis(dir, [0, 1, 0]), qconj(qbasis(h.axis, h.up)));
   return rig.localFor(weapon, { t: butt, r, s: 1 }, new Map(rig.rest));
 }
@@ -166,6 +177,7 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
   }
   const sling = new Map<string, { t: V3; r: Q; s: number }>();
   for (const h of holds) sling.set(h.hold.prefix, slingLocal(rig, h.hold, rig.node(h.weaponName)));
+  const carried = new Map(holds.map((h) => [h.hold.prefix, slingLocal(rig, h.hold, rig.node(h.weaponName), CARRY_SLING_BUTT, CARRY_SLING_DIR)] as const));
   const hands = (prefix: string, side: 'L' | 'R'): V3 => handPoint(rig, verts, rig.node(`${prefix}_forearm_${side}`));
   const reset = (pose: Pose, node: Node): void => {
     pose.set(node, { ...pose.get(node)!, t: rig.rest.get(node)!.t, r: rig.rest.get(node)!.r });
@@ -194,14 +206,14 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
       const lift = bob.reduce((a, c) => a + c, 0) / bob.length;
       for (const n of [litter, casualty]) {
         const at = rig.rest.get(n)!;
-        p.set(n, { t: [at.t[0], at.t[1] + lift, at.t[2]], r: at.r, s: 1 });
+        p.set(n, { t: [at.t[0] - (n === casualty ? rescue.slide : 0), at.t[1] + lift, at.t[2]], r: at.r, s: 1 });
       }
       foldArms(rig, p, man, [0, 0, 0, 1]);
       for (const b of rescue.bearers) {
         const pre = b.prefix;
         for (const n of ['upperarm_L', 'forearm_L', 'upperarm_R', 'forearm_R', 'neck', 'head', 'spine']) reset(p, rig.node(`${pre}_${n}`));
         // The hold's chest weapon is gone from the hands: the carbine hangs on the back.
-        p.set(rig.node(`${pre}_weapon`), { ...p.get(rig.node(`${pre}_weapon`))!, ...sling.get(pre)! });
+        p.set(rig.node(`${pre}_weapon`), { ...p.get(rig.node(`${pre}_weapon`))!, ...carried.get(pre)! });
         // A man's anatomical right is +z, which rig.py calls `_L`.
         for (const [side, sgn] of [['L', 1], ['R', -1]] as const) {
           const target: V3 = [(b.x > 0 ? 1 : -1) * rescue.grips.x, rescue.grips.y + lift, sgn * rescue.grips.z];
@@ -237,7 +249,7 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
     const kneelers = rescue.bearers.map((b) => kneelerOf(rig, b.prefix, verts));
     const n = Math.max(2, Math.round((t1 - t0) * KNEEL_FPS));
     const times = Array.from({ length: n + 1 }, (_, i) => (i / n) * (t1 - t0));
-    let worst = 0;
+    const off = new Map<string, number>();
     let lo = Infinity;
     /** One man on his knees over the casualty, his hands free. */
     const kneelOver = (p: Pose, k: (typeof kneelers)[number], lean: number, rock = 0): void => {
@@ -254,26 +266,25 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
       setTurn(rig, p, man.trunk, qaxis([0, 0, 1], deg(BREATH_DEG * 0.5 * (1 - Math.cos(u)))));
       seatCasualty(rig, p, man, CASUALTY_HIPS_X, 0);
       for (const k of kneelers) {
-        kneelOver(p, k, rescue.treatHands.lean, rescue.treatHands.rock);
+        const m = rescue.treat.men.find((x) => x.prefix === k.prefix)!;
+        const at = rescue.roll.men.find((x) => x.prefix === k.prefix)!;
+        kneelOver(p, k, m.lean, m.rock);
         const slot = rig.rest.get(rig.node(`${k.prefix}_root`))!.t;
         for (const [side, sgn] of [['L', 1], ['R', -1]] as const) {
           // hands alternate: one presses while the other eases off
           const ph = sgn > 0 ? 0 : Math.PI;
-          const target: V3 = [
-            slot[0] + rescue.treatHands.forward + TREAT_STROKE * Math.sin(u + ph),
-            rescue.treatHands.y + 0.5 * TREAT_STROKE * (1 + Math.cos(u + ph)),
-            slot[2] + sgn * rescue.treatHands.across,
-          ];
-          worst = Math.max(
-            worst,
-            twoBoneIK(rig, p, rig.node(`${k.prefix}_upperarm_${side}`), rig.node(`${k.prefix}_forearm_${side}`), hands(k.prefix, side), target, [-0.1, -1, sgn * 0.4])
-          );
+          const [along, across, y] = sgn === at.side ? m.head : m.hips;
+          const target: V3 = [slot[0] + at.out - at.side * across, y + 0.5 * TREAT_STROKE * (1 + Math.cos(u + ph)), slot[2] + at.side * (along - at.along)];
+          const miss = twoBoneIK(rig, p, rig.node(`${k.prefix}_upperarm_${side}`), rig.node(`${k.prefix}_forearm_${side}`), hands(k.prefix, side), target, [-0.1, -1, sgn * 0.4]);
+          const which = `${k.prefix} ${side}`;
+          off.set(which, Math.max(off.get(which) ?? 0, miss));
         }
         lo = Math.min(lo, lowestY(rig, p, k.bodyVerts));
       }
       return p;
     });
-    if (worst > TREAT_REACH_SLACK) throw new Error(`${id} treat: a hand ${worst.toFixed(3)} m off its mark (slack ${TREAT_REACH_SLACK})`);
+    const worst = Math.max(...off.values());
+    if (worst > TREAT_REACH_SLACK) throw new Error(`${id} treat: hands off their marks by ${[...off].map(([k, v]) => `${k} ${v.toFixed(3)}`).join(', ')} m (slack ${TREAT_REACH_SLACK})`);
     if (lo < 0) throw new Error(`${id} treat: lowest vertex ${lo.toFixed(4)} m, under the ground`);
     writeClip(doc, 'treat', nodes, times, poses);
     lines.push(`treat: unarmed kneel +${TREAT_LEAN_EXTRA} deg lean, hands alternating; ${n} frames over ${(t1 - t0).toFixed(2)} s, worst reach miss ${worst.toFixed(3)} m, lowest vertex ${lo.toFixed(4)} m`);
@@ -294,9 +305,10 @@ export function applyRescue(doc: Document, id: string, spec: MotionTeam, holds: 
       for (const m of spec.men) {
         const k = kneelers.find((x) => x.prefix === m.prefix)!;
         const slot = rig.rest.get(rig.node(`${m.prefix}_root`))!.t;
+        const then = rescue.treat.men.find((x) => x.prefix === m.prefix)!;
         const go = Math.min(1, Math.max(0, (f - m.free) / (1 - m.free)));
         const let0 = go * go * (3 - 2 * go);
-        kneelOver(p, k, m.lean * (1 - let0) + rescue.treatHands.lean * let0, m.rock * (1 - let0) + rescue.treatHands.rock * let0);
+        kneelOver(p, k, m.lean * (1 - let0) + then.lean * let0, m.rock * (1 - let0) + then.rock * let0);
         for (const [hand, sgn] of [['L', 1], ['R', -1]] as const) {
           // `L` is his right hand, at +z of his slot; facing the casualty from his side 1 that is the hand nearer the head.
           const holds = sgn === m.side ? m.shoulder : m.waist;

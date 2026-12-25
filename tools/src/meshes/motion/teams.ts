@@ -194,15 +194,21 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
     figures: [{ prefix: 'med_a', weapon: 'rifle', kneels: true }, { prefix: 'med_b', weapon: 'rifle', kneels: true }],
     hold: true, kneel: true, formation: false, squad: true, stride: true, ground: true, speedTiles: 0.95,
     // The litter is 2.2 m (poles to x +-1.1, grips centred at 0.98), carried at hand height
-    // (0.98 m) between a front bearer and a rear one 1.30 m either side of it (inside the
+    // (0.98 m) between a front bearer and a rear one 1.34 m either side of it (inside the
     // lead's +-1.35 m allowance, which `mesh_rescue.test.ts` gates).
     rescue: {
       litter: 'med_a_litter',
       casualty: 'med_a_casualty',
-      bearers: [{ prefix: 'med_a', x: -1.30, z: 0 }, { prefix: 'med_b', x: 1.30, z: 0 }],
+      bearers: [{ prefix: 'med_a', x: -1.34, z: 0 }, { prefix: 'med_b', x: 1.34, z: 0 }],
       grips: { x: 0.98, z: 0.275, y: 0.98 },
       carryMult: 0.75,
-      treatHands: { forward: 0.52, across: 0.14, y: 0.46, lean: 0, rock: 0.14 },
+      slide: 0.13,
+      treat: {
+        men: [
+          { prefix: 'med_a', head: [0.2, 0.14, 0.405], hips: [0.02, 0.15, 0.345], lean: 26, rock: 0.18 },
+          { prefix: 'med_b', head: [0.63, -0.12, 0.315], hips: [0.5, -0.1, 0.395], lean: 22, rock: 0.16 },
+        ],
+      },
       drag: {
         mult: 0.5, stride: 0.7,
         men: [

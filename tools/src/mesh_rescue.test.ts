@@ -603,21 +603,23 @@ describe('inf_medic_squad: the carbine is slung in carry, drag and treat, ready 
   const rig = new Rig(doc);
   const verts = restVertices(rig);
 
-  /** The weapon of `p` in the spine's frame at `t`: its centroid, and its elevation above level (degrees). */
+  /** The weapon of `p` at `t`, read as if he stood straight (his spine where it is at rest, however he bends): its centroid, and its
+   *  elevation above level (degrees). */
   function weaponAt(d: Document, clip: string, p: string, t: number): { c: number[]; elev: number; behind: number } {
     const r = new Rig(d);
     const v = restVertices(r).filter((x) => x.joint.getName() === `${p}_weapon` && x.role === 'weapon');
     const anim = d.getRoot().listAnimations().find((a) => a.getName() === clip)!;
     const tracks = tracksOf(anim);
     const w = r.worlds(r.sample(tracks, t));
-    const pts = v.map((x) => carryPoint(r, w, x.joint, x.p));
+    const node = r.node(`${p}_spine`);
+    const pts = v.map((x) => apply(r.restWorld.get(node)!, apply(invert(w(node)), carryPoint(r, w, x.joint, x.p))));
     const sorted = [...pts].sort((a, b) => a[1] - b[1]);
     const n = Math.max(4, Math.floor(sorted.length / 5));
     const mean = (xs: number[][]) => [0, 1, 2].map((k) => xs.reduce((s, q) => s + q[k], 0) / xs.length);
     const lo = mean(sorted.slice(0, n));
     const hi = mean(sorted.slice(-n));
     const len = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-    const spine = w(r.node(`${p}_spine`)).t;
+    const spine = r.restWorld.get(node)!.t;
     const c = mean(pts);
     // the line's steepness (0 = level, 90 = upright), not which end is the muzzle
     return { c, elev: (Math.asin(Math.abs(hi[1] - lo[1]) / len) * 180) / Math.PI, behind: spine[0] - c[0] };
@@ -647,8 +649,8 @@ describe('inf_medic_squad: the carbine is slung in carry, drag and treat, ready 
     const pts = verts.filter((x) => x.joint.getName() === `${p}_weapon` && x.role === 'weapon').map((x) => carryPoint(rig, w, x.joint, x.p));
     return apply(invert(w(rig.node(`${p}_spine`))), [0, 1, 2].map((k) => pts.reduce((a, q) => a + q[k], 0) / pts.length) as [number, number, number]);
   };
-  it('drag: slung at the very place on his back it has in `carry` (a man bent 44 degrees has no "behind him" to read)', () => {
-    const off = (clip: string, p: string, frac: number) => Math.hypot(...onBack(clip, p, frac).map((c, k) => c - onBack(RESCUE_CLIPS.medicCarry, p, 0)[k]));
+  it('drag: slung at the very place on his back it has in `treat` (a man bent 44 degrees has no "behind him" to read)', () => {
+    const off = (clip: string, p: string, frac: number) => Math.hypot(...onBack(clip, p, frac).map((c, k) => c - onBack(RESCUE_CLIPS.medicTreat, p, 0)[k]));
     for (const p of BODY) {
       for (const frac of [0, 0.25, 0.5, 0.75]) expect(off(DRAG, p, frac), `${p} at ${frac}`).toBeLessThan(0.001);
       expect(off('idle', p, 0), `control: ${p}, the low ready`).toBeGreaterThan(0.25);
@@ -824,10 +826,10 @@ describe('two medics beside the man they treat (GH-3158, `tend.ts`)', () => {
     }
   });
 
-  it('control: 15 cm nearer a foot is in him, half a metre out the hands are not over him, and facing away neither are they', async () => {
+  it('control: 15 cm nearer a foot is in him, 60 cm out the hands are not over him, and facing away neither are they', async () => {
     const top = await lying('wounded_kdf');
     expect(beside(top, 'med_a', { x: 0.3, z: 0.67, yaw: Math.PI / 2 }).inside).toBeGreaterThan(20);
-    expect(beside(top, 'med_a', { x: 0.3, z: 1.32, yaw: Math.PI / 2 }).hands).toBeGreaterThan(0.6);
+    expect(beside(top, 'med_a', { x: 0.3, z: 1.42, yaw: Math.PI / 2 }).hands).toBeGreaterThan(0.6);
     expect(beside(top, 'med_a', { x: 0.3, z: 0.82, yaw: -Math.PI / 2 }).hands).toBeGreaterThan(0.6);
   });
 
@@ -1029,5 +1031,118 @@ describe('he lies whole and at rest (GH-3152)', () => {
     const lift = (by: number) => tris.map((t) => (t.joint === `${CASUALTY}_fore_L` ? { ...t, p: t.p.map(([x, y, z]) => [x, y + by, z]) as unknown as Tri['p'] } : t));
     expect(mean(hover(lift(0.06), 'L'))).toBeGreaterThan(0.05);
     expect(Math.min(...hover(lift(-0.06), 'L'))).toBeLessThan(-0.05);
+  });
+
+  const clipEnd = (clip: string) => Math.max(...[...tracksOf(doc.getRoot().listAnimations().find((a) => a.getName() === clip)!).values()].map((t) => t.times.at(-1)!));
+
+  /** In `treat`, how near the lowest point of each medic's hand comes to the casualty under it, metres, at its nearest and its furthest
+   *  over the clip. A hand is what lies within 17 cm of the far end of a forearm. */
+  function press(d: Document, raise = 0): Map<string, [number, number]> {
+    const rig = new Rig(d);
+    const verts = restVertices(rig);
+    const tracks = tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.medicTreat)!);
+    const out = new Map<string, [number, number]>();
+    for (let k = 0; k < 8; k++) {
+      const t = (k / 8) * clipEnd(RESCUE_CLIPS.medicTreat);
+      const w = rig.worlds(rig.sample(tracks, t));
+      const under = him(d, RESCUE_CLIPS.medicTreat, t).map((x) => x.p.map(([px, py, pz]) => [px, pz, py] as const));
+      for (const m of MOTION_TEAMS.inf_medic_squad.rescue!.roll.men) {
+        const slot = rig.restWorld.get(rig.node(`${m.prefix}_root`))!.t;
+        for (const side of ['L', 'R'] as const) {
+          const fore = rig.node(`${m.prefix}_forearm_${side}`);
+          const elbow = rig.restWorld.get(fore)!.t;
+          const own = verts.filter((v) => v.joint === fore).map((v) => ({ v, far: Math.hypot(v.p[0] - elbow[0], v.p[1] - elbow[1], v.p[2] - elbow[2]) }));
+          const reach = Math.max(...own.map((o) => o.far));
+          const over = own.filter((o) => o.far > reach - 0.17).flatMap(({ v }) => {
+            const p = carryPoint(rig, w, fore, v.p);
+            // his place beside the casualty (`TEND_PLACES`), facing him
+            const [x, z] = [m.along + m.side * (p[2] - slot[2]), m.side * (m.out - (p[0] - slot[0]))];
+            const tops = under.map((tri) => depthAt(tri, x, z)).filter((h): h is number => h !== null);
+            return tops.length > 0 ? [p[1] + raise - Math.max(...tops)] : [];
+          });
+          const low = over.length > 0 ? Math.min(...over) : Infinity;
+          const key = `${m.prefix} ${side}`;
+          const [a, b] = out.get(key) ?? [Infinity, -Infinity];
+          out.set(key, [Math.min(a, low), Math.max(b, low)]);
+        }
+      }
+    }
+    return out;
+  }
+
+  it('treat: every hand of both medics works on him', () => {
+    const read = press(doc);
+    expect(read.size).toBe(4);
+    for (const [hand, [lo, hi]] of read) {
+      console.log(`treat: ${hand} ${(lo * 100).toFixed(1)}..${(hi * 100).toFixed(1)} cm over him`);
+      expect(lo, `${hand}: pressing`).toBeLessThan(0.01);
+      expect(lo, `${hand}: not in him`).toBeGreaterThan(-0.03);
+      expect(hi, `${hand}: eased off`).toBeLessThan(0.06);
+    }
+  });
+
+  it('control: hands 5 cm higher do not touch him', () => {
+    for (const [hand, [lo]] of press(doc, 0.05)) expect(lo, hand).toBeGreaterThan(0.01);
+  });
+
+  /** In `carry`: the shortest way from the casualty, or the bed under him, to what the front bearer wears on his back, metres (0.1 at most). */
+  function roomBehind(d: Document, shift: { man?: number; gun?: readonly [number, number, number] } = {}): { kit: number; gun: number; bed: number } {
+    const rig = new Rig(d);
+    const verts = restVertices(rig);
+    const tracks = tracksOf(d.getRoot().listAnimations().find((a) => a.getName() === RESCUE_CLIPS.medicCarry)!);
+    const dense = (w: ReturnType<Rig['worlds']>, keep: (joint: string, role: string) => boolean, by: P3 = [0, 0, 0]): P3[] => {
+      const out: P3[] = [];
+      let base = 0;
+      for (const node of rig.skinNode) {
+        for (const prim of node.getMesh()!.listPrimitives()) {
+          const ix = prim.getIndices()!.getArray()!;
+          for (let i = 0; i < ix.length; i += 3) {
+            const v = [0, 1, 2].map((c) => verts[base + ix[i + c]]);
+            if (!keep(v[0].joint.getName(), v[0].role)) continue;
+            const [a, b, c] = v.map((x) => carryPoint(rig, w, x.joint, x.p));
+            const n = Math.ceil(Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), 0.02) / 0.02);
+            for (let q = 0; q <= n; q++) for (let r = 0; r <= n - q; r++) out.push([0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * q + (c[k] - a[k]) * r) / n + by[k]));
+          }
+          base += prim.getAttribute('POSITION')!.getCount();
+        }
+      }
+      return out;
+    };
+    const R = 0.1;
+    const cell = (p: P3) => p.map((x) => Math.floor(x / R));
+    const nearest = (a: readonly P3[], b: readonly P3[]) => {
+      const grid = new Map<string, P3[]>();
+      for (const p of a) grid.set(cell(p).join(), [...(grid.get(cell(p).join()) ?? []), p]);
+      let best = R;
+      for (const p of b) {
+        const c = cell(p);
+        for (let i = 0; i < 27; i++) {
+          for (const q of grid.get([c[0] + (i % 3) - 1, c[1] + (Math.floor(i / 3) % 3) - 1, c[2] + Math.floor(i / 9) - 1].join()) ?? []) best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+        }
+      }
+      return best;
+    };
+    const w = rig.worlds(rig.sample(tracks, 0));
+    const man = dense(w, (j) => j.startsWith(CASUALTY), [shift.man ?? 0, 0, 0]);
+    const gun = dense(w, (j) => j === 'med_b_weapon', shift.gun);
+    return {
+      kit: nearest(man, dense(w, (j, role) => j === 'med_b_spine' && role !== 'uniform')),
+      gun: nearest(man, gun),
+      // the bed itself, inside the poles
+      bed: nearest(dense(w, (j) => j === LITTER).filter((p) => Math.abs(p[2]) < 0.24), gun),
+    };
+  }
+
+  it("carry: the front bearer's kit and carbine are clear of the man's head, and the carbine of the bed", () => {
+    const room = roomBehind(doc);
+    console.log(`carry: from his head to the kit ${(room.kit * 100).toFixed(1)} cm, to the carbine ${(room.gun * 100).toFixed(1)} cm; the carbine to the bed ${(room.bed * 100).toFixed(1)} cm`);
+    expect(room.kit).toBeGreaterThan(0.02);
+    expect(room.gun).toBeGreaterThan(0.05);
+    expect(room.bed).toBeGreaterThan(0.05);
+  });
+
+  it('control: the man in the middle of the bed, and the carbine 40 cm lower and 15 cm back, are read', () => {
+    expect(roomBehind(doc, { man: MOTION_TEAMS.inf_medic_squad.rescue!.slide }).kit).toBeLessThan(0.02);
+    expect(roomBehind(doc, { gun: [-0.15, -0.4, 0] }).bed).toBeLessThan(0.02);
   });
 });
