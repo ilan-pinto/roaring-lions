@@ -1,5 +1,5 @@
 {
-  "$comment": "HOLD FOR LEAD: the glint value and the words (GH-3183).",
+  "$comment": "GH-3183: the lead approved gain 0.2 and these words on 25 Dec 2026.",
   "units": [],
   "rules": [],
   "fixes": ["Soldiers' rifles and launch tubes no longer flare white in the sun."]
