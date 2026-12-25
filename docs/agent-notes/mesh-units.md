@@ -1454,7 +1454,11 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
   is named by `own_casualty_roster.test.ts`; in the game he would be the soldier again.
 - **He who dies of a wound on his back fades there** (`beginMeshDeath`'s `lying`): no second fall.
 - **A civilian who is hit makes for cover first.** The sim's crawl moves one who goes down in place at his own walking pace, up to 2
-  tiles: he does it on his feet and falls where he stops. Laid down at once he slid there on his back.
+  tiles: he does it on his feet and falls where he stops. Laid down at once he slid there on his back. One who already lies and is
+  walked on (better cover near by, or the medics have left him) gets up for it in 0.3 s.
+- **The treating hands go to his own shape** (`own-hands.ts`): the `treat` clip was made on the soldier in his vest, and over a thinner
+  figure the hands stopped 5 to 20 cm in the air. Each arm is bent at shoulder and elbow until the hand lies on him, after the mixer,
+  and off again before it. The medics keep their sides (`side` 1) for every casualty: swapped, one of them worked past his head.
 - **`ownCasualties` outlives a model load** (`clearLightBodies` leaves it alone): cleared, his figure was laid down inside itself, and
   twice on the back is upright. A reload gives his unit a new root, and that is what ends it.
 - **The soldier stays put away until the clip lets go** (`handsFull`): on the tick somebody is handed over he is no casualty any more

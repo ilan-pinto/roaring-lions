@@ -162,6 +162,7 @@ import {
 } from './units/squad-motion';
 import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stepEase, stepPoseEase, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
+import { handsOf, restHands } from './units/own-hands';
 import { atRest, layOwnCasualty, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, putCasualtyAway, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
@@ -9400,17 +9401,27 @@ export class ThreeRenderer implements Renderer {
   private headYaw(i: number, yaw: number): number {
     const own = this.ownCasualties.get(i);
     if (own) return own.yaw;
+    return this.isDown(i) && this.shapeOf(i)?.falls === true ? yaw + Math.PI : yaw;
+  }
+
+  /** The shape unit `i` lies in as himself, or null: he is the soldier of the medics' own file, or has no model yet. */
+  private shapeOf(i: number): OwnShape | null {
     const st = this.sim.state;
-    const variants = this.isDown(i) ? this.infantryTemplates(this.sim.unitTypes[st.typeIdx[i]].id, st.side[i]) : null;
-    return variants && this.ownShape(pickMeshVariant(variants, i))?.falls === true ? yaw + Math.PI : yaw;
+    const variants = this.infantryTemplates(this.sim.unitTypes[st.typeIdx[i]].id, st.side[i]);
+    return variants ? this.ownShape(pickMeshVariant(variants, i)) : null;
   }
 
   /** GH-3184: casualty `i` drawn as himself. One with a lying clip needs nothing until the medics have him. `seen`: he was drawn
    *  before this frame, so he is seen to fall. `walks`: the sim moves a man who goes down where he stood to the nearest cover at his
    *  own pace, so a civilian gets there on his feet and falls there; on his back he would slide. */
-  private ownCasualty(i: number, entity: MeshUnitEntity, template: MeshUnitTemplate, seen: boolean, walks: boolean): OwnCasualty | null {
+  private ownCasualty(i: number, entity: MeshUnitEntity, template: MeshUnitTemplate, seen: boolean, walks: boolean, dt: number): OwnCasualty | null {
     const known = this.ownCasualties.get(i);
-    if (known && known.root === entity.root) return known;
+    if (known && known.root === entity.root) {
+      if (!known.shape.falls) return known;
+      // Walked on to better cover, or by nobody tended any more: he gets up for it.
+      known.walked = walks ? known.walked + dt : 0;
+      return known.fallen > 0 || !walks ? known : this.standUp(i);
+    }
     const shape = this.ownShape(template);
     if (!shape || (shape.falls ? walks : this.sim.state.carriedBy[i] < 0)) return null;
     const own = layOwnCasualty(entity.root, shape, this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : entity.root.rotation.y, !seen);
@@ -9418,11 +9429,24 @@ export class ThreeRenderer implements Renderer {
     return own;
   }
 
+  /** GH-3184: the hands of those who treat casualty `man` down on his own shape, where the clip has them over the KDF soldier's. */
+  private restOnHim(team: THREE.Object3D, squad: SquadRig, man: number, dt: number): void {
+    const root = man >= 0 ? this.meshUnitEntities.get(man)?.root : undefined;
+    const shape = root ? this.shapeOf(man) : null;
+    for (const f of squad.figures) {
+      const on = root && shape && f.player?.currentClip === RESCUE_CLIPS.medicTreat ? { root, top: shape.top } : null;
+      if (!on && !f.hands) continue;
+      f.hands ??= handsOf(team, f.prefix);
+      restHands(f.hands, on, dt);
+    }
+  }
+
   private standUp(i: number): null {
     const own = this.ownCasualties.get(i);
     if (own) {
       this.ownCasualties.delete(i);
       raiseOwnCasualty(own);
+      if (own.shape.falls) this.meshBodyYaw[i] = own.yaw - Math.PI; // the way he faces, on his feet
     }
     return null;
   }
@@ -11916,7 +11940,7 @@ export class ThreeRenderer implements Renderer {
         if (lies && held) squad.casualtyEase = easeCasualtyFrom(keepCasualtyPose(lies.hips, hold!.x, hold!.y, hold!.yaw), held, hold!.x, hold!.y, hold!.yaw);
       }
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
-      const own = down ? this.ownCasualty(i, entity, template, seen, anim.speed > 0 && hold === undefined && !carried) : this.standUp(i);
+      const own = down ? this.ownCasualty(i, entity, template, seen, anim.speed > 0 && hold === undefined && !carried, dt) : this.standUp(i);
       // The sim lets go of him a tick after his carriers died.
       const dropped = own !== null && carried && st.alive[st.carriedBy[i]] === 0;
       if (woundedHiddenByCarry(down, dropped ? -1 : st.carriedBy[i]) || (down && hold !== undefined)) {
@@ -11942,9 +11966,10 @@ export class ThreeRenderer implements Renderer {
         const coming = take && hold === undefined;
         const roll = tend !== null ? this.rollOf(i, entity, hold, there, coming) : null;
         // The man who pulls is on the side he comes over to, and nobody changes sides once he is over.
-        const side = take || (tend !== null && this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[st.medTarget[i]]].id)) ? 1 : null;
+        const side = take || (tend !== null && (this.lightCasualties.has(this.sim.unitTypes[st.typeIdx[st.medTarget[i]]].id) || this.shapeOf(st.medTarget[i]) !== null)) ? 1 : null;
         const watch = afar && st.curTarget[i] < 0 && st.curStructure[i] < 0;
         this.updateSquad(entity, squad, template, i, { wx, wy, worldY, aimYaw, anim, desiredClip: roll === null ? desiredClip : RESCUE_CLIPS.medicRoll, depthTarget: afar ? 1 : depthTarget, heading, fromSim: reading.fromSim && !afar, dt, nowS, tend, take, coming, takeIn, side, roll, watch });
+        if (type.rescue !== null) this.restOnHim(entity.root, squad, hold === undefined && st.medState[i] === MED_TREATING ? st.medTarget[i] : -1, dt);
       } else {
         // A team drawn as one. Its legs still face where it is going (the
         // moonwalk, finding #5: the sim moves a unit at full speed while its

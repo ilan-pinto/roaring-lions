@@ -21,6 +21,7 @@
  * figure is drawn relative to the renderer's own interpolated unit.
  */
 import * as THREE from 'three';
+import { liftHands, type HandRest } from './own-hands';
 import type { ClipName } from '../../sheet';
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import type { Follower, KneelHeading, Lean, RecoilKind } from './squad-motion';
@@ -99,6 +100,8 @@ export interface FigureRig {
   /** Spine, neck and head as the mixer left them, before this frame's kick, lean and aim went on top
    *  (`keepClean`, `putBackClean`). */
   readonly clean: { readonly bone: THREE.Bone; readonly q: THREE.Quaternion }[];
+  /** GH-3184: his arms, once his hands have been put on a casualty (`own-hands.ts`). */
+  hands: HandRest[] | null;
   /** True while the bones carry a turn that `clean` does not. */
   turned: boolean;
   /** Squad mode only from here down. */
@@ -241,6 +244,7 @@ export function buildSquadRig(
       head,
       lean: { spine: 0, neck: 0, head: 0 },
       clean: [spine, neck, head].filter((b) => b !== null).map((bone) => ({ bone, q: bone.quaternion.clone() })),
+      hands: null,
       turned: false,
       group,
       slot,
@@ -303,6 +307,7 @@ export function putBackClean(rig: SquadRig): void {
   for (const f of rig.figures) {
     if (f.rootY !== null && f.legs) f.legs.root.position.y = f.rootY;
     f.rootY = null;
+    if (f.hands) liftHands(f.hands);
     takePoseEaseOff(f.ease);
     if (!f.turned) continue;
     for (const c of f.clean) c.bone.quaternion.copy(c.q);

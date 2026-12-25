@@ -60,7 +60,7 @@ const at = (root: THREE.Object3D, name: string): THREE.Vector3 => {
 };
 
 /** A figure in a clip's pose, at life size. */
-function stand(n: string, clip: 'idle' | 'idleWounded' | 'drag' | 'carry', t = 0): THREE.Object3D {
+function stand(n: string, clip: 'idle' | 'move' | 'idleWounded' | 'drag' | 'carry', t = 0): THREE.Object3D {
   const template = templates.get(n)!;
   const root = cloneSkinned(template.root);
   root.scale.setScalar(1);
@@ -141,6 +141,21 @@ describe('a casualty of his own shape (GH-3184)', () => {
       was = now;
     }
     expect(at(root, 'Head').y).toBeLessThan(0.35);
+  });
+
+  it.each(STANDING)('%s falls out of any step of a walk, and gets up again, never under the ground', (n) => {
+    const s = templates.get(n)!.clips.get('move')!.duration;
+    const lows: number[] = [];
+    for (let k = 0; k < 8; k++) {
+      const root = stand(n, 'move', (k / 8) * s);
+      const man = layOwnCasualty(root, ownShapeOf(templates.get(n)!, n)!, 0, false);
+      const dip = Math.min(0, low(drawn(root)));
+      for (let t = 0; t < FALL_S; t += 0.03) { poseOwnOnGround(man, 0.03); lows.push(low(drawn(root)) - dip); }
+      man.walked = 1;
+      for (let t = 0; t < FALL_S && man.fallen > 0; t += 0.03) { poseOwnOnGround(man, 0.03); lows.push(low(drawn(root)) - dip); }
+      expect(man.fallen, 'on his feet').toBe(0);
+    }
+    expect(Math.min(...lows)).toBeGreaterThan(-0.006);
   });
 
   it.each(NAMES)('%s is pulled by the shoulders, heels on the ground', (n) => {
