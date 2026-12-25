@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { Sim, type UnitTypeJson } from './sim';
-import { DRAG_KNEEL_TICKS, DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_DRAGGING, MED_TREATING, WOUND_STABILISED } from './tuning';
+import { DRAG_KNEEL_TICKS, DRAG_MAX_TICKS, DRAG_WALK_UP_TICKS, MED_DRAGGING, MED_TO_WOUNDED_ORDERED, MED_TREATING, WOUND_STABILISED } from './tuning';
 
 // GH-3158: a medic pulls a fallen man out of the fire before treating him. Every type is test-only.
 // Nobody on side 0 has any sight, so what side 0 has identified is exactly what `known` writes.
@@ -354,5 +354,16 @@ describe('a medic pulls a fallen man out of the fire (GH-3158)', () => {
     expect(s.sim.state.alive[s.man]).toBe(0);
     s.run(1); // the point takes him after the medics' turn, so the job ends on the next tick, not on arrival
     expect(s.sim.state.medState[s.medic]).toBe(0);
+  });
+});
+
+describe('a rescue the player ordered pulls like any other (GH-3158)', () => {
+  it('walks as an ordered job, drags him, then treats him', () => {
+    const s = scene();
+    s.sim.queueCommand({ kind: 'rescue', ids: [s.medic], target: s.man });
+    const states = s.run(400);
+    expect(states[0]).toBe(MED_TO_WOUNDED_ORDERED);
+    expect(states).toContain(MED_DRAGGING);
+    expect(s.sim.state.woundState[s.man]).toBe(WOUND_STABILISED);
   });
 });

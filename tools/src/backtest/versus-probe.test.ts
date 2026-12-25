@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { doctrines, versusRules, type MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS } from '@lions/net';
-import { fx, MED_TO_WOUNDED, type Command } from '@lions/sim';
+import { fx, MED_TO_WOUNDED_ORDERED, type Command } from '@lions/sim';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import {
   CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, SEEDS_DEFAULT,
@@ -875,7 +875,7 @@ describe('the rescue arm', () => {
     downManAt(w, 6); // a second, farther
     expect(rescueRound(w.sim, 0)).toBe(1);
     w.sim.tick();
-    expect([w.sim.state.medState[medic], w.sim.state.medTarget[medic]]).toEqual([MED_TO_WOUNDED, near]);
+    expect([w.sim.state.medState[medic], w.sim.state.medTarget[medic]]).toEqual([MED_TO_WOUNDED_ORDERED, near]);
     expect(rescueRound(w.sim, 0)).toBe(0); // he is on a job: not re-ordered
   });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fx, type Fx } from './fixed';
 import { COST_ORTH } from './flowfield';
 import { Sim, type UnitTypeJson } from './sim';
-import { MED_IDLE, MED_TENDING, MED_TO_WOUNDED, MED_TREATING, MEDIC_FAR_PICK_EVERY, MEDIC_FAR_SQ, MEDIC_TAKEOVER_COST } from './tuning';
+import { MED_IDLE, MED_TENDING, MED_TO_WOUNDED, MED_TO_WOUNDED_ORDERED, MED_TREATING, MEDIC_FAR_PICK_EVERY, MEDIC_FAR_SQ, MEDIC_TAKEOVER_COST } from './tuning';
 
 // GH-3158: a fallen man goes to the medic who is clearly nearer, not to whoever claimed him first. Every type is test-only.
 const WOUNDED: UnitTypeJson = {
@@ -68,7 +68,7 @@ describe('the nearer free medic gets the man (GH-3158)', () => {
     const s = scene(7.5, 3);
     s.sim.queueCommand({ kind: 'rescue', ids: [s.first], target: s.man });
     s.tick(40);
-    expect(s.job(s.first)).toEqual([MED_TO_WOUNDED, s.man]);
+    expect(s.job(s.first)).toEqual([MED_TO_WOUNDED_ORDERED, s.man]);
     expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
   });
 
@@ -79,12 +79,6 @@ describe('the nearer free medic gets the man (GH-3158)', () => {
     expect(s.job(s.second)).toEqual([MED_IDLE, -1]);
   });
 
-  it('who ordered the job is part of the state hash', () => {
-    const s = scene(7.5, 6);
-    const before = s.sim.hash();
-    (s.sim as unknown as { medOrdered: Uint8Array }).medOrdered[s.first] = 1;
-    expect(s.sim.hash()).not.toBe(before);
-  });
 });
 
 const GUN: UnitTypeJson = {
