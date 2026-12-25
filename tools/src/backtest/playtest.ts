@@ -4416,7 +4416,9 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // moves with it, 11171 -> 11227. No `min_win_seconds` floor moved.
 // GH-3158 (medics walk up, pull and then treat): -38, 11227 -> 11189, read off the printed per-mission credits of a full playtest (seed 424242): qasr_liwan_3 250 -> 240, mina_sahil_4 210 -> 200, qarn_hadid_3 237 -> 219. Every mission still wins on that seed; medics
 // that now reach men change how the three fights end. Stars (113) did not move. Was 11227. `CAMPAIGN_CREDITS` moves with it. No floor moved.
-const LADDER_CREDITS = 11189;
+// GH-3158 (the lead, 25 Dec: a medic under fire treats from where he is): +30, 11189 -> 11219 (beit_sahwan_breach 180 -> 200, qasr_liwan_3 240 -> 250).
+// Against dev's 11227 the whole of GH-3158 is -8: breach +20, mina_sahil_4 -10, qarn_hadid_3 -18. Stars (113) did not move.
+const LADDER_CREDITS = 11219;
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {
   console.error(`credit ladder: FAILED — expected ${LADDER_CREDITS}, got ${ladderCredits}`);
