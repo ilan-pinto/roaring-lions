@@ -2392,10 +2392,12 @@ build with the full files answered in place of the half ones. Orders are the dea
 
 - With vehicles and infantry ordered within the same money, minute 14: `mina_sahil_1` 1,292.5 -> 1,010.5, `mina_sahil_3` 1,194.7 -> 966.7. `mina_sahil_1`
   with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
-- Load time (to every vehicle model ready, one Deploy click, local server, 5 counted runs each, alternating): medians 2,710 full / 2,864 half for a fresh
-  account, 2,723 / 2,924 ms with the nine types owned. Half's medians are 0.15-0.2 s slower, inside the scatter (ranges 2,390-3,042 ms). **Provisional, to be
-  taken again:** another session's probe scripts ran on this Mac during part of the readings (found afterwards), and the load average rose from 2.9 to
-  6.3 over the runs. A slow network is not in these figures.
+- Load time (to every vehicle model ready, one Deploy click, 5 counted runs each, full and half alternating, taken with no other session running
+  anything). The vehicle files of both sides are answered from disk by the test driver, so this times handing the file to the page, decoding and
+  upload, **not a download**; the rest comes from a local server. Medians: fresh account 2,802 ms full / 2,606 half (ranges 2,536-2,987 and
+  2,246-2,802; half faster in 3 of 5 pairs, so no clear difference); nine types owned 2,956 / 2,478 ms (2,654-3,210 and 2,368-2,703; half faster
+  in 5 of 5). Load average 3.9-5.6 over the counted runs, rising with the runs. How the 0.48 s splits between hand-over, decoding and upload was not
+  measured. A first set, not used because another session's probes ran during part of it, read half slower: 2,710 / 2,864 and 2,723 / 2,924 ms.
 - Bytes fetched by one mission: 61.9 -> 56.1 MiB fresh, 78.8 -> 66.9 MiB with the nine owned (uncompressed). A type also seen large (the menu's two, or one
   opened in the Garage) is fetched in both sizes.
 - The CI gate reads `ORDERS_READING` (`memory-args.ts`): `mina_sahil_1_buildup` with an account owning the nine, against the mission ceiling, and fails if
