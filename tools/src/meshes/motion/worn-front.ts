@@ -1,16 +1,15 @@
 /**
- * What a man wears in front gives way when he lies on it (GH-2961). His kit's groin plate, belt buckle and vest, and a scrap of
- * magazine the sculpt left at his belly, stand 7 to 170 mm out in front of his own chest and hips. All of it is stiff, on spine
- * and pelvis, and all kits share one death clip: so with it, no pose brought him to the ground, and the man who wears none of it
+ * What a man wears in front gives way when he lies on it (GH-2961). His kit's groin plate, belt buckle and vest
+ * stand 7 to 170 mm out in front of his own chest and hips. All of it is stiff, on spine and pelvis, and all kits share one death clip: so with it, no pose brought him to the ground, and the man who wears none of it
  * hung in the air as high.
  *
  * So whatever stands further out than his body at the same height gets a bone of its own (`FRONTS`), and the ground presses that
  * straight into him, as far as it needs to. He lies on the place: nothing of it shows, and only the faces that run round his side
  * stretch. The bones are leaves with no key in any living clip, so a living man wears everything exactly where he did.
  *
- * Five bones and not two: the ragdoll takes a leaf 0.35 m long (`LIMB_LEAF_M`) for a thing carried on a strap. Scrap and vest in
- * one piece were just that on f1, f0's whole vest at the first armour tier, and a belt from hip to hip on all three: it would have
- * dropped off them. `ragdoll-rig.test.ts` counts the bodies.
+ * Four bones and not two: the ragdoll takes a leaf 0.35 m long (`LIMB_LEAF_M`) for a thing carried on a strap. f0's whole vest at the
+ * first armour tier was just that, and a belt from hip to hip on all three: it would have dropped off them. `ragdoll-rig.test.ts`
+ * counts the bodies.
  */
 import type { Document, Node } from '@gltf-transform/core';
 import { add, qconj, qrot, scale, type V3 } from './math';
@@ -18,14 +17,13 @@ import { addBone, writeTrack } from './edit';
 import type { PosedMesh } from './posed-mesh';
 import { clipRange, Rig, tracksOf, type Pose } from './rig';
 
-/** Each new bone, the one it hangs from, the mesh whose vertices it takes, and which side of him (0: both). */
+/** Each new bone, the one it hangs from, the mesh whose vertices it takes, and which side of him. */
 const FRONTS = [
-  ['frontscrap', 'spine', 'uniform', 0],
   ['frontvest_L', 'spine', 'kit_uniform', -1], ['frontvest_R', 'spine', 'kit_uniform', 1],
   ['frontbelt_L', 'pelvis', 'kit_uniform', -1], ['frontbelt_R', 'pelvis', 'kit_uniform', 1],
 ] as const;
 export type Front = (typeof FRONTS)[number][0];
-/** What every kit puts in front of a man; the scrap is the Rifle Squad's own sculpt's. */
+/** What every kit puts in front of a man. */
 export const KIT_FRONTS: readonly Front[] = ['frontvest_L', 'frontvest_R', 'frontbelt_L', 'frontbelt_R'];
 export const frontBones = (prefix: string, fronts: readonly Front[]): readonly string[] => fronts.map((name) => `${prefix}_${name}`);
 /** In the rest every man faces along +x. */
@@ -38,8 +36,8 @@ const BAND_M = 0.04;
 const LOOSE_FACES = 200;
 const spot = (p: ArrayLike<number>): string => [0, 1, 2].map((k) => Math.round(p[k] * 1e4)).join();
 
-/** The loose scraps of the uniform: each place of one, and the scrap it is of. */
-function scraps(doc: Document): Map<string, string> {
+/** The places of the uniform's loose scraps: no part of how far out he stands. */
+function scraps(doc: Document): Set<string> {
   const owner = new Map<string, string>();
   const find = (k: string): string => {
     let r = k;
@@ -70,7 +68,7 @@ function scraps(doc: Document): Map<string, string> {
   }
   const count = new Map<string, number>();
   for (const f of faces) count.set(find(f), (count.get(find(f)) ?? 0) + 1);
-  return new Map([...owner.keys()].filter((k) => (count.get(find(k)) ?? 0) < LOOSE_FACES).flatMap((k) => [...places.get(k)!].map((p) => [p, find(k)] as const)));
+  return new Set([...owner.keys()].filter((k) => (count.get(find(k)) ?? 0) < LOOSE_FACES).flatMap((k) => [...places.get(k)!]));
 }
 
 /**
@@ -109,7 +107,6 @@ export function addFronts(doc: Document, prefixes: readonly string[], fronts: re
       const at = rig.restWorld.get(from)!;
       const joint = rig.skin.listJoints().indexOf(from);
       const body: V3[] = [];
-      const hangs: V3[] = [];
       for (const node of rig.skinNode) {
         if (node.getMesh()?.getName() !== 'uniform') continue;
         for (const prim of node.getMesh()!.listPrimitives()) {
@@ -118,19 +115,16 @@ export function addFronts(doc: Document, prefixes: readonly string[], fronts: re
             const w: number[] = weights.getElement(i, []);
             const p = pos.getElement(i, []);
             if (joints.getElement(i, [])[w.indexOf(Math.max(...w))] !== joint) continue;
-            if (loose.has(spot(p))) hangs.push([p[0], p[1], p[2]]);
-            else body.push([p[0], p[1], p[2]]);
+            if (!loose.has(spot(p))) body.push([p[0], p[1], p[2]]);
           }
         }
       }
       if (body.length === 0) throw new Error(`worn front: nothing of ${prefix}'s body is on his ${on}`);
       /** How far out his own body stands at this height. */
       const own = (y: number): number => body.reduce((m, p) => (Math.abs(p[1] - y) <= BAND_M && p[0] > m ? p[0] : m), at.t[0]);
-      // A scrap goes whole, or stays whole: one that hangs at his side holds nobody up.
-      const out = new Set(hangs.filter((p) => p[0] > own(p[1])).map((p) => loose.get(spot(p))));
       const bone = addBone(doc, rig, `${prefix}_${name}`, from, at);
       rig = new Rig(doc);
-      moved[bone.getName()] = handOver(rig, rig.node(`${prefix}_${on}`), bone, (mesh, p) => mesh === worn && (side === 0 || (p[2] >= at.t[2]) === (side > 0)) && (worn === 'kit_uniform' ? p[0] > own(p[1]) : out.has(loose.get(spot(p)) ?? '')));
+      moved[bone.getName()] = handOver(rig, rig.node(`${prefix}_${on}`), bone, (mesh, p) => mesh === worn && (p[2] >= at.t[2]) === (side > 0) && p[0] > own(p[1]));
       if (moved[bone.getName()] < 20) throw new Error(`worn front: only ${moved[bone.getName()]} vertices stand in front of ${prefix}'s ${on}`);
       for (const anim of doc.getRoot().listAnimations()) {
         if (!deathClips.includes(anim.getName())) continue;

@@ -16,6 +16,9 @@
  *  - `inf_squad` (the pilot, accepted by the lead on 12 Nov) carries 241-251 such faces, most of them its stock's pocket
  *    in the vest and its fists' contact faces. It is a RATCHET at those readings: named, not fixed here, may not grow.
  *
+ *  - the 360 faces GH-3112 gave the squad's rifles (magazines and sights, painted coyote by the sculpt) are gun and not cloth: they are the last
+ *    in the mesh, and are left out, so the ceilings stay what they were.
+ *
  * Falsified (13 Nov 2026): by mutation of the implementation, `gun_skirt_vest_only=False` in demo_squad's importer row,
  * the team rebuilt and put in `art/meshes`: demo_a and demo_b both red (95 faces each, 203.1 and 226.6 cm2, against
  * the ceiling of 2); the bytes
@@ -58,9 +61,11 @@ function warmFaces(glb: GlbFile, fig: string): { all: number; faces: number; cm2
   const tex = readTexture(glb);
   if (!tex) throw new Error('no baked colour texture: the weapon mesh cannot be read by colour');
   let all = 0, faces = 0, m2 = 0;
+  const rest = (glb.json.scenes?.[0]?.extras as { rl_rest?: { looseBits?: { toRifle: number } } } | undefined)?.rl_rest;
   for (const m of readRoleMeshes(glb)) {
     if (m.role !== 'weapon') continue;
-    for (const t of trianglesOf(m)) {
+    const tris = [...trianglesOf(m)];
+    for (const t of tris.slice(0, tris.length - (rest?.looseBits?.toRifle ?? 0))) {
       // the carbine's mesh on its own weapon bone: a team's other `weapon` parts (the mortar crew's tube and rounds, which
       // carry the mortar's own olive bake) are not the carbine's skirt
       if (t.bone !== `${fig}_weapon`) continue;

@@ -1655,9 +1655,8 @@ compared byte for byte before it is written (`restProof`), and a file already th
   before): the test names both numbers. The Rifle Squad would need 0.40 m to clear that too; no way up to 0.40 m clears the Sarim men.
 - **What he wears in front gives way under him** (`RestTeam.fronts`, `motion/worn-front.ts`). What held him up was mostly nothing
   one could see: the kit's groin plate, 170 mm further out than his hips, hidden on a squad without the kit and yet in the lift,
-  because all kits share one clip. Kit that stands out further than his body at the same height, and a loose scrap of magazine the
-  sculpt left at his belly, has bones of its own, and the ground presses it straight into him (vest 0 to 23 mm, scrap 63, belt and
-  plate 154 to 230). Two traps. The uniform's weights are soft: only the bone is swapped, since a rigid rebind moved a living man
+  because all kits share one clip. Kit that stands out further than his body at the same height has bones of its
+  own, and the ground presses it straight into him (vest 0 to 23 mm, belt and plate 154 to 230). Two traps. The uniform's weights are soft: only the bone is swapped, since a rigid rebind moved a living man
   28 mm in `fire`. And a leaf 0.35 m long is a thing on a strap to the ragdoll (`LIMB_LEAF_M`): a vest in one piece would have
   dropped off him, at some armour tiers and not at others, so there are five short bones a man and `ragdoll-rig.test.ts` counts
   the bodies in all 64 kits. His ragdoll's trunk is 23 to 26 mm a side shorter for it; no other body changed, and 192 deaths settle as before.
@@ -1756,6 +1755,29 @@ compared byte for byte before it is written (`restProof`), and a file already th
   every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.
   At 80 mm the Rifle Squad's left man still held out his bar, so that team asks 150; the Sarim rifles lie along their own men
   and keep 80.
+- **What a posed sculpt tears** (GH-3112, `pnpm torn:meshes`, `motion/torn-cloth.ts`; after `rest:meshes`, before `encode:meshes`; NOT yet run on a shipped file).
+  A figure bought as one sculpt has arm, rifle and chest in one skin wherever they touched, and skinned to bones that skin is a web up to 0.56 m long. The pass takes
+  the Mortar Team's 502 faces some clip pulls over 80 mm, the bits those held (70) and the scraps on the carbines (159). The pulled faces leave holes, whatever the limit (80 to 200 mm tried): nothing was ever sculpted
+  behind the web. So they go only with a closed trunk (GH-3105); the Rifle Squad keeps his 608, which read as his side when he fires.
+- **A pass that drops faces keeps the corners in their order** (`dropFaces`, GH-3112). `tools/inf_kit_pierce.py` files a limb edge under the bone
+  of its first corner, so an edge from hand to forearm changes rows when the corners are numbered afresh: 29 rows read 1 to 5 over their
+  ceilings with no man changed. `dropFaults` refuses a shuffled file. The check itself still depends on the order.
+- **A loose piece may be a piece of the rifle on the wrong bone** (GH-3112, `settleLooseBits` in `motion/torn-cloth.ts`, run by `rest:meshes` before the fall is solved). The cut
+  between man and rifle left the Rifle Squad's MAGAZINES (102 / 102 / 101 faces) and a side of each sight (17 / 17 / 21) on the men's spines. As sculpted they sit in their places,
+  so standing still looks right and firing leaves the magazine at his belly. They go to the rifle's mesh and bone, and four scraps (60 faces) go away. The first plan was to cut them
+  all off, which looked fine at zoom 2.5 and left three rifles without a magazine: only the portrait showed it. Measure a piece against his rifle in the pose he was sculpted in
+  BEFORE taking it off. `loosePieces` says it (`ofRifle`). The Mortar Team's 385 faces of the same moved too (125 / 119 / 141 a man); `mtr_crew1` keeps two real scraps (29 faces, `left`) until the
+  trunk is closed. A magazine that is no longer his body changes how he lies: two of the three rest 3 degrees further over, and the same open trunk shows 343 px instead of 324.
+  A magazine given back is part of everything that reads the rifle's mesh, and its colour is not the metal's: the glove check read 14.4 to 14.6 where its floor
+  is 15, with no glove changed. A check set on the metal leaves the magazine out by its PART (`magazine_vertices` in `tools/magazine_part.py`: the one loose
+  piece of 15 cm or more), and refuses a file that says it has one (`rl_rest.looseBits`) and does not. The Mortar Team's clearance rows do the same, and count the magazine by itself
+  (`magazinePiece` in `mesh_gait.ts`, the same rule; `MORTAR_MAGAZINE_DEBT`).
+  The Rifle Squad's kit belt and apron were FITTED around that magazine and stand off the first two men's bellies without it: 46 and
+  122 mm on the first (median, 90th percentile) where the limits are 40 and 80. `test_inf_kit_standoff.py` reads body and magazine, as its
+  limits were set, and holds the body alone in `ALONE_DEBT`. A refit of the belt deletes those rows.
+- **How open a man is** is measured by `tools/src/mesh_openings.ts` and held by `mesh_openings.test.ts`: the largest patch at zoom 2.5 that shows the inside of his cloth, or the
+  ground through him. It does NOT see a bite out of his side that is open to the edge: judge a cut by his outline. The material is double-sided, so a hole is the inside of a surface, never a missing one. A part built inside out (a headcloth, a shield) is turned round
+  first. `OPEN_YET` is a debt per team and may only go down.
 - **168 faces of sleeve come off the Rifle Squad's rifles** (`motion/seam-scraps.ts`, 15 / 80 / 73 a man, before the fall is
   solved). The bought sculpt was cut in two along the seam between rifle and man, and the faces on the seam went to both sides
   (`_split_roles`); in his hands the rifle's copy lies on the man's, on the ground it was a shred of cloth hanging off a rifle.

@@ -75,8 +75,9 @@ const GUNNERS: readonly (readonly [string, string, Readonly<Record<string, numbe
   // kneelIn "demoted themselves": that was wrong. The arms had not moved; the kit's geometry had been counted as body.)
   ['inf_squad.glb', 'f0', { idle: 430, move: 580, kneelIn: 540 }],
   ['inf_squad.glb', 'f1', { idle: 430, move: 580, kneelIn: 540 }],
-  // DISCLOSURE: f2 kneelOut reads 400 on the bare body, EXACTLY its 400 ceiling: it passes with zero headroom. The ceiling is not widened.
-  ['inf_squad.glb', 'f2', { idle: 430, move: 580, kneelIn: 540, kneelOut: 400 }],
+  // f2 kneelOut read 400 here, exactly its ceiling, while his rifle's magazine hung on his spine and was counted as body. That is the rifle's
+  // since GH-3112, no arm moved, and he reads 406: he is in the exemption below again, with the other two. The ceiling is not widened.
+  ['inf_squad.glb', 'f2', { idle: 430, move: 580, kneelIn: 540 }],
 ];
 
 /**
@@ -89,7 +90,7 @@ const GUNNERS: readonly (readonly [string, string, Readonly<Record<string, numbe
  */
 const ARMS_EXEMPT: readonly (readonly [string, string, string, number])[] = ['f0', 'f1', 'f2'].flatMap((f) =>
   (['fire', 'moveFire', 'kneel', 'kneelIn', 'kneelOut', 'pinned'] as const)
-    .filter((c) => !(c === 'kneelIn' || (c === 'kneelOut' && f === 'f2'))) // meeting their ceilings on the bare body (9 Nov): see the GUNNERS rows
+    .filter((c) => c !== 'kneelIn') // meeting its ceiling on the bare body (9 Nov): see the GUNNERS rows
     .map((c) => ['inf_squad.glb', f, c, { fire: 300, moveFire: 300, kneel: 260, kneelIn: 540, kneelOut: 400, pinned: 260 }[c]] as const)
 );
 

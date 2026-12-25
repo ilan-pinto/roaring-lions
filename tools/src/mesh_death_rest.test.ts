@@ -22,11 +22,11 @@ const KIT_FRONTS_ON = [['frontvest_L', 'spine'], ['frontvest_R', 'spine'], ['fro
 /** Literals, never the pass's table: the men, the bone of the hand on the trigger, each fall and its corpse, and how many of
  *  them let go in the air (the others with an end of the rifle at the ground, within a 48th of a second). */
 const DEAD = [
-  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [['frontscrap', 'spine'], ...KIT_FRONTS_ON], falls: [['fall', 'wreck', 2]] },
+  { file: 'inf_squad.glb', men: ['f0', 'f1', 'f2'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'yahalom_squad.glb', men: ['yah_a', 'yah_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'demo_squad.glb', men: ['demo_a', 'demo_b'], hand: 'hand_L', support: 'hand_R', room: 0.13, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: KIT_FRONTS_ON, falls: [['fall', 'wreck', 2]] },
   { file: 'inf_grenadier.glb', men: ['gre0', 'gre1', 'gre2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
-  { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 3]] },
+  { file: 'mortar_team.glb', men: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreck'], fronts: [], falls: [['fall', 'wreck', 2]] },
   { file: 'sarim_rifles.glb', men: ['sar0', 'sar1', 'sar2'], hand: 'forearm_R', support: 'forearm_L', room: 0.08, cloth: true, laid: ['wreck'], prone: ['wreckAlt'], fronts: [], falls: [['fall', 'wreck', 3], ['fallAlt', 'wreckAlt', 3]] },
   // Killed as they carry the launcher. Killed at it, one keeps his carbine and the other's is on the ground already: read apart, below.
   { file: 'at_team.glb', men: ['at_fire', 'at_spot'], hand: 'hand_L', support: 'hand_R', room: 0.08, cloth: false, laid: [] as string[], prone: ['wreckAlt'], fronts: [], falls: [['fallAlt', 'wreckAlt', 2]] },
@@ -34,9 +34,10 @@ const DEAD = [
 
 /** Where the lead approved each rifle to lie (23 Dec 2026, the sheet of GH-2961): three points of its bone, m. */
 const APPROVED: Readonly<Record<string, readonly (readonly [number, number, number])[]>> = {
-  'wreck/f0': [[0.4373, 0.0654, 0.8453], [0.5096, 0.3542, 0.8088], [0.1632, 0.1202, 0.7364]],
-  'wreck/f1': [[1.3057, 0.0666, -0.2846], [1.3883, 0.3549, -0.278], [1.1231, 0.1242, -0.5156]],
-  'wreck/f2': [[1.1507, 0.0602, -1.7034], [1.092, 0.3466, -1.6361], [1.4371, 0.1002, -1.6235]],
+  // Up to 9 mm from the sheet since GH-3112: his rifle has its magazine on, and lies on that too.
+  'wreck/f0': [[0.43, 0.0654, 0.8402], [0.5022, 0.3542, 0.8036], [0.1558, 0.1202, 0.7313]],
+  'wreck/f1': [[1.3024, 0.0666, -0.2923], [1.385, 0.3549, -0.2857], [1.1198, 0.1242, -0.5233]],
+  'wreck/f2': [[1.1577, 0.0602, -1.699], [1.0991, 0.3467, -1.6317], [1.4442, 0.1001, -1.6192]],
   // GH-1572, the engineers: as on the sheet made for the lead, who has said yes to the fix and not yet seen the places.
   'wreck/yah_a': [[1.0927, 0.0399, -0.9301], [1.2567, 0.2561, -1.0581], [0.8765, 0.0836, -1.1335]],
   'wreck/yah_b': [[0.7022, 0.0371, 0.1785], [0.9073, 0.2536, 0.1459], [0.6168, 0.0752, -0.1066]],
@@ -47,9 +48,10 @@ const APPROVED: Readonly<Record<string, readonly (readonly [number, number, numb
   'wreck/gre1': [[0.0346, 0.0141, -0.7708], [-0.1982, -0.053, -0.5939], [0.2154, 0.018, -0.5314]],
   'wreck/gre2': [[-1.4172, 0.1297, -1.4153], [-1.7012, 0.0341, -1.3994], [-1.3673, 0.0274, -1.1377]],
   // The Mortar Team's three carbines, the same.
-  'wreck/mtr_crew0': [[-0.8168, 0.0602, 0.2442], [-0.9055, 0.3468, 0.2430], [-0.6935, 0.0996, 0.5149]],
-  'wreck/mtr_crew1': [[0.2267, 0.0728, 1.7577], [0.1720, 0.3593, 1.6878], [0.2233, 0.1433, 2.0493]],
-  'wreck/mtr_no3': [[-1.4585, 0.0735, 1.7061], [-1.5487, 0.3596, 1.7015], [-1.2375, 0.1463, 1.8955]],
+  // Up to 23 mm from the sheet since GH-3112, as the Rifle Squad: their carbines lie on their magazines.
+  'wreck/mtr_crew0': [[-0.8073, 0.0602, 0.2569], [-0.8965, 0.3466, 0.2562], [-0.6847, 0.0991, 0.5279]],
+  'wreck/mtr_crew1': [[0.2299, 0.0694, 1.7744], [0.1733, 0.3571, 1.711], [0.2242, 0.1329, 2.0675]],
+  'wreck/mtr_no3': [[-1.4545, 0.0697, 1.7153], [-1.5404, 0.3571, 1.7181], [-1.2343, 0.1336, 1.9088]],
   'wreck/sar0': [[-0.7303, 0.0528, 0.6419], [-0.4528, 0.1169, 0.5478], [-0.6398, 0.079, 0.9267]],
   'wreck/sar1': [[0.2184, 0.0528, -0.7691], [0.4915, 0.1169, -0.6628], [0.1046, 0.079, -0.4928]],
   'wreck/sar2': [[-0.9378, 0.0528, -1.6429], [-0.6448, 0.1169, -1.6364], [-0.9501, 0.079, -1.3443]],
@@ -114,13 +116,14 @@ const outlineMax = (man: string, joint: string): number => (man.startsWith('sar'
  *  0.118 (head), 0.139 to 0.218 (boots) and 0.085 to 0.116 (forearms). The plate on their backs is a hump: they lie on it, on head, arms
  *  and heels, and what is between bridges, the seat 23 to 48 mm up and the stout man's head 38. The Mortar Team, on their backs too, read 0.186
  *  to 0.217 (head), 0.203 to 0.216 (boots) and 0.052 to 0.154 (hands). What they lie over is a pack, thicker than the plate: the seat stays 57 to 72 mm
- *  up (it read 45 to 57), the left thigh 61 to 79 (64 to 72) and the right 16 to 25 (91 to 101). The Anti-Tank Team's gunner read 0.066 (chest), 0.088
+ *  up (it read 45 to 57), the left thigh 61 to 79 (64 to 72) and the right 16 to 25 (91 to 101). Without their magazines as
+ *  part of them (GH-3112) two of them lie 3 degrees further over, and the highest right thigh reads 29. The Anti-Tank Team's gunner read 0.066 (chest), 0.088
  *  (hips), 0.154 (right thigh) and 0.171 (right forearm); its spotter lies as the Mortar Team does, whose fall he has. */
 const LIES_ON: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   'sarim_rifles.glb': { spine: 0.01, pelvis: 0.01, head: 0.01, thigh_L: 0.01, thigh_R: 0.01, foot_L: 0.01, foot_R: 0.01, upperarm_L: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
   'inf_squad.glb': { spine: 0.01, pelvis: 0.02, head: 0.025, thigh_L: 0.01, thigh_R: 0.01, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'inf_grenadier.glb': { spine: 0.01, pelvis: 0.05, head: 0.04, foot_L: 0.01, foot_R: 0.01, forearm_L: 0.01, forearm_R: 0.01 },
-  'mortar_team.glb': { spine: 0.01, pelvis: 0.075, head: 0.01, thigh_L: 0.082, thigh_R: 0.028, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
+  'mortar_team.glb': { spine: 0.01, pelvis: 0.075, head: 0.01, thigh_L: 0.082, thigh_R: 0.03, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'at_team.glb at_fire': { spine: 0.01, pelvis: 0.035, head: 0.01, thigh_L: 0.01, thigh_R: 0.025, shin_L: 0.03, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_L: 0.015, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
   'at_team.glb at_spot': { spine: 0.01, pelvis: 0.06, head: 0.01, thigh_L: 0.075, thigh_R: 0.028, shin_L: 0.02, shin_R: 0.01, foot_L: 0.01, foot_R: 0.016, forearm_R: 0.015, hand_L: 0.01, hand_R: 0.01 },
   'demo_squad.glb': { spine: 0.012, pelvis: 0.02, head: 0.048, thigh_L: 0.01, thigh_R: 0.01, shin_L: 0.015, shin_R: 0.01, foot_L: 0.01, foot_R: 0.01, forearm_R: 0.01, hand_L: 0.01, hand_R: 0.01 },
@@ -743,7 +746,8 @@ describe('mortar_team.glb: the mortar, the bag and the scraps (GH-1572)', () => 
 
   it('the scraps of cloth on their carbines are drawn on a living man, and not drawn at any moment of his death', () => {
     const count = men.map((man) => on(new RegExp(`^${man}_shreds$`)).length / 3);
-    expect(count, 'faces, by man').toEqual([74, 15, 76]);
+    // 74, 15 and 76 while the magazines were on the men: two faces a man join carbine and magazine, and are no cloth.
+    expect(count, 'faces, by man').toEqual([72, 13, 74]);
     for (const anim of doc.getRoot().listAnimations()) {
       const tr = tracksOf(anim);
       const dead = ['fall', 'wreck'].includes(anim.getName());

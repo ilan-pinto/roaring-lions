@@ -386,6 +386,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "units"))
 
 import validate_assets as va  # noqa: E402
+from magazine_part import MAGAZINE_MIN_M, magazine_vertices  # noqa: E402
 import quantize_sprites as qs  # noqa: E402
 import building_facing as bf  # noqa: E402
 
@@ -2441,7 +2442,11 @@ def _glb_accessor(js, bin_, index):
 def glove_contrast_reading(path, js=None, bin_=None, atlas=None):
     """Per figure and hand side, the glove's Lab mean against the sleeve, the vest and the weapon, from the bytes:
     `{figure_side: {"glove": Lab, "L": .., "C": .., "de": {"sleeve": .., "vest": .., "weapon": ..}}}`, or None for a file
-    that carries no `rl_hands`. The atlas is the file's own first image."""
+    that carries no `rl_hands`. The atlas is the file's own first image.
+
+    The weapon is read WITHOUT its magazine where the rest pass has given one back to the rifle (`rl_rest.looseBits`,
+    GH-3112): the floor was set on the metal the hand holds, and the magazine is another colour. A file that says so and
+    whose rifle has none reads `magazine: "missing"`, which the rule refuses."""
     import io
     import numpy as np
     from PIL import Image
@@ -2450,6 +2455,7 @@ def glove_contrast_reading(path, js=None, bin_=None, atlas=None):
     scene_extras = (js.get("scenes") or [{}])[0].get("extras") or {}
     if "rl_hands" not in scene_extras:
         return None
+    has_magazine = bool((scene_extras.get("rl_rest") or {}).get("looseBits"))
     if atlas is None:
         img = js["images"][0]
         bv = js["bufferViews"][img["bufferView"]]
@@ -2500,9 +2506,16 @@ def glove_contrast_reading(path, js=None, bin_=None, atlas=None):
         m = ibm[joints.index(joint)].reshape(4, 4).T          # glTF is column-major
         return -(m[:3, :3].T @ m[:3, 3])
     figures = sorted({nm[:-len("_hand_L")] for nm in joints if nm.endswith("_hand_L")})
-    wpos, wuv, wnames = per_role.get("weapon", (None,) * 8)[:3]
+    wpos, wuv, wnames, _, _, widx = per_role.get("weapon", (None,) * 8)[:6]
     fpos, fuv, fnames = per_role.get("face", (None,) * 8)[:3]
     for fig in figures:
+        gun = None if wpos is None else wnames == f"{fig}_weapon"
+        magazine = None
+        if has_magazine and gun is not None and gun.any():
+            magazine = magazine_vertices(wpos, widx[gun[widx].all(1)])
+            if magazine is not None:
+                gun = gun.copy()
+                gun[sorted(magazine)] = False
         for side in ("L", "R"):
             hand_j, fore_j = f"{fig}_hand_{side}", f"{fig}_forearm_{side}"
             gmask = (names == hand_j) | (names == f"{fig}_finger_{side}")
@@ -2543,8 +2556,8 @@ def glove_contrast_reading(path, js=None, bin_=None, atlas=None):
                 de["sleeve"] = _delta_e76(glove, tuple(sample_lab(suv[ssel]).mean(0)))
             if vmask.any():
                 de["vest"] = _delta_e76(glove, texel_lab(uv[vmask]))
-            if wpos is not None and (wnames == f"{fig}_weapon").any():
-                de["weapon"] = _delta_e76(glove, texel_lab(wuv[wnames == f"{fig}_weapon"]))
+            if gun is not None and gun.any():
+                de["weapon"] = _delta_e76(glove, texel_lab(wuv[gun]))
             # the skin (the lead, 9 Nov 2026: "dark brown", and a glove that reads as the face's colour reads as a bare hand):
             # the figure's own `face` primitive, where the file has one
             if fpos is not None and (fnames == f"{fig}_head").any():
@@ -2552,6 +2565,8 @@ def glove_contrast_reading(path, js=None, bin_=None, atlas=None):
             hue = math.degrees(math.atan2(glove[2], glove[1])) % 360.0
             reading[f"{fig}_{side}"] = {"glove": glove, "L": glove[0], "C": (glove[1] ** 2 + glove[2] ** 2) ** 0.5,
                                         "hue": hue, "spill": spill, "spill_samples": int(far.sum()), "de": de}
+            if has_magazine:
+                reading[f"{fig}_{side}"]["magazine"] = "missing" if magazine is None else len(magazine)
     return reading
 
 
@@ -2559,9 +2574,12 @@ def glove_contrast_failures(reading, name, sleeve_floor=GLOVE_MIN_DE, tone=None)
     """The gate's rule, on a reading (see `glove_contrast_reading`): every hand differs from each of the sleeve, the
     vest and the weapon by at least GLOVE_MIN_DE (the sleeve by `sleeve_floor`), sits inside the L* band and under the
     chroma ceiling; for a baked figure in GLOVE_BAKED_TONE (`tone`), its L* floor and hue band are that entry's; and no
-    glove paint runs up the sleeve (GLOVE_SPILL_*)."""
+    glove paint runs up the sleeve (GLOVE_SPILL_*). A rifle that should have a magazine and has none is red too."""
     failures = []
     for key, r in sorted(reading.items()):
+        if r.get("magazine") == "missing":
+            failures.append(f"{name} {key}: the file says its rifle was given its magazine back (rl_rest.looseBits), and no "
+                            f"one loose piece of {MAGAZINE_MIN_M:g} m or more hangs on it")
         for what in ("sleeve", "vest", "weapon") + (("skin",) if "skin" in r["de"] else ()):
             floor = sleeve_floor if what == "sleeve" else GLOVE_MIN_DE
             if what not in r["de"]:

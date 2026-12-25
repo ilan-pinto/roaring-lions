@@ -47,6 +47,9 @@ max on both men, the gun through a cup on both men, demo_a's cups under his face
 not go red on those bytes (-58) under round 3's ceiling at 0; round 4's band is what holds it. The Rifle Squad reads over three of the four
 (carrier 52-59 / 102-117, the gun through a cup 110 / 8 / 0 triangles) and is printed, not held: its fit is the lead's
 accepted one and not this unit's to move.
+GH-3112 (24 Dec 2026): the Rifle Squad's limits were set while each man's magazine hung on his spine, at his belly, and counted as his
+body; the belt and the apron were fitted around it. It is the rifle's now, so the rows above are read against the body and that
+magazine, as they were set, and `ALONE_DEBT` holds what the belt does over the body alone. Refitting the belt is its own issue.
 Needs Blender (`BLENDER_BIN`, PATH, or the macOS app); exits 2 without it.
 """
 import json
@@ -111,6 +114,16 @@ FIGURE_LIMITS = {
     },
 }
 
+#: GH-3112, the factory manager's ruling of 24 Dec 2026: how far the belt and the apron stand off the BODY ALONE, metres, on a team whose
+#: magazines went back to its rifles. A known debt (the first two men's belts bulge over nothing), each the reading rounded up to the next
+#: half millimetre. It may only go down; a row whose reading is back within `LIMITS` must be deleted. A row not here is held to `LIMITS`.
+ALONE_DEBT = {
+    "inf_squad": {
+        "f0": {("belt", "median"): 0.0460, ("belt", "p90"): 0.1220, ("groin", "median"): 0.1425},
+        "f1": {("belt", "median"): 0.0465, ("belt", "p90"): 0.0990},
+    },
+}
+
 
 def blender():
     import shutil
@@ -148,6 +161,19 @@ def failures(team, reading):
                 bad.append(f"{team} {fig}: {part} {stat} not read")
             elif v > limit:
                 bad.append(f"{team} {fig}: {part} {stat} {1000 * v:.1f} mm, limit {1000 * limit:.0f}")
+        if row.get("magazine") == "missing":
+            bad.append(f"{team} {fig}: the file says his rifle was given its magazine (rl_rest.looseBits) and it has none")
+        debt = ALONE_DEBT.get(team, {}).get(fig, {})
+        if debt and "body_alone" not in row:
+            bad.append(f"{team} {fig}: has rows in ALONE_DEBT and was not read against the body alone")
+        for (part, stat), limit in LIMITS.items() if "body_alone" in row else ():
+            if part not in row["body_alone"]:
+                continue  # the foregrip is read against the gun
+            v = row["body_alone"][part][stat]
+            if v > debt.get((part, stat), limit):
+                bad.append(f"{team} {fig}: {part} {stat} off the body alone {1000 * v:.1f} mm, limit {1000 * debt.get((part, stat), limit):.1f}")
+            elif (part, stat) in debt and v <= limit:
+                bad.append(f"{team} {fig}: {part} {stat} off the body alone {1000 * v:.1f} mm is within the limit: delete its row in ALONE_DEBT")
         for (part, stat), limit in TEAM_LIMITS.get(team, {}).items():
             v = row.get(part, {}).get(stat)
             if v is None:
@@ -187,6 +213,10 @@ def main():
         print(f"{team}: " + "; ".join(f"{f} belt {1000 * r['belt']['median']:.0f}/{1000 * r['belt']['p90']:.0f} groin {1000 * r['groin']['median']:.0f} "
                                        f"foregrip {1000 * r['foregrip']['min']:.1f}" for f, r in sorted(reading.items()))
               + " mm (belt median/p90, groin median, foregrip to gun): " + ("FAIL" if bad else "ok"))
+        if any("body_alone" in r for r in reading.values()):
+            print(f"{team}: " + "; ".join(f"{f} belt {1000 * r['body_alone']['belt']['median']:.0f}/{1000 * r['body_alone']['belt']['p90']:.0f} "
+                                           f"groin {1000 * r['body_alone']['groin']['median']:.0f}" for f, r in sorted(reading.items()) if "body_alone" in r)
+                  + " mm off the body alone, without the magazine at his belly (a known debt, GH-3112)")
         if team in FIGURE_LIMITS:
             print(f"{team}: " + "; ".join(f"{f} scope {1000 * r['lpvo']['min']:.1f} laser {1000 * r['laser_box']['min']:.1f}" for f, r in sorted(reading.items()) if "lpvo" in r and "laser_box" in r)
                   + " mm (the tier-2 scope and the laser box over the gun at rest): " + ("FAIL" if bad else "held"))

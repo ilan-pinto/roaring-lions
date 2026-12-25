@@ -147,10 +147,10 @@ describe('loadMeshUnit files a template set per seat only where the infantry kit
     expect(priv.meshUnitTemplates.get('inf_squad#s1')).toEqual([t1]);
     // Literals: armour 1 alone, and the full kit (infantry-kit-shipped.test.ts). Re-pinned 9 Nov 2026 (GH-746) from the Meshy Rifle Squad's bytes
     // (the rigid figure's 10,749 / 1,140 / 11,913 / 2,548 are gone). Full-kit weapon 9,602 since the EUD was dropped (10 Nov).
-    expect(tris(t0, 'uniform')).toBe(31901);
-    expect(tris(t0, 'weapon')).toBe(3658);
-    expect(tris(t1, 'uniform')).toBe(39447);
-    expect(tris(t1, 'weapon')).toBe(9434);
+    expect(tris(t0, 'uniform')).toBe(31481);
+    expect(tris(t0, 'weapon')).toBe(4018);
+    expect(tris(t1, 'uniform')).toBe(39027);
+    expect(tris(t1, 'weapon')).toBe(9794);
     renderer.dispose();
   });
 
@@ -168,7 +168,7 @@ describe('loadMeshUnit files a template set per seat only where the infantry kit
     await renderer.loadMeshUnit('inf_squad', 'inf_squad.glb', 'kdf');
     expect(stub.calls).toEqual([{ armour: 2 }]);
     expect([...priv.meshUnitTemplates.keys()]).toEqual(['inf_squad']);
-    expect(tris(priv.meshUnitTemplates.get('inf_squad')![0], 'uniform')).toBe(33125);
+    expect(tris(priv.meshUnitTemplates.get('inf_squad')![0], 'uniform')).toBe(32705);
     renderer.dispose();
   });
 

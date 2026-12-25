@@ -69,7 +69,7 @@ const HELD_OR_WORN = new Set(['weapon', 'launcher', 'metal', 'charge', 'wood', '
 const HELD = new Set(['weapon', 'launcher', 'metal', 'charge', 'wood']);
 /** The figure's own torso, by bone (after the `{p}_` prefix): what the self-occlusion exclusion looks through. What gives way or
  *  settles only when he dies has a bone of its own that rides his torso alive (GH-2961, GH-1572), so it is his torso here. */
-const TORSO_BONES = new Set(['spine', 'pelvis', 'frontscrap', 'frontvest_L', 'frontvest_R', 'frontbelt_L', 'frontbelt_R', 'reel']);
+const TORSO_BONES = new Set(['spine', 'pelvis', 'frontvest_L', 'frontvest_R', 'frontbelt_L', 'frontbelt_R', 'reel']);
 /** The constructed foreign occluder: a cube this wide (metres) at the hand's centroid. */
 const OCCLUDER_M = 0.3;
 const NOT_A_TEAM = /^(wounded_|ugv_)/;

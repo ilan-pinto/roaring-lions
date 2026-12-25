@@ -1,0 +1,8 @@
+{
+  "$comment": "HOLD FOR LEAD: copy (GH-3112).",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A Rifle Squad soldier's magazine now stays on his rifle when he raises it to fire. Before, it hung in the air at his belly."
+  ]
+}

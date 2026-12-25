@@ -34,7 +34,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { measureHeldWeaponInBody, measureMountedPartInBody, readGlb } from './mesh_gait';
+import { magazinePiece, measureHeldWeaponInBody, measureMountedPartInBody, readGlb, type HeldWeaponClearance } from './mesh_gait';
 
 const MESHES = fileURLToPath(new URL('../../art/meshes/', import.meta.url));
 
@@ -173,19 +173,38 @@ export const MORTAR_CARBINE_RESIDUE = 50;
  *  - the loader in `fire`, 219 (round 3: 356, one key at 0.067 s as both his fists lift the round from his chest to the
  *    muzzle, his firing upper arm through the stock of his slung carbine; round 4's closed least-miss track over the whole
  *    clip, `bestTrack`, turns the carbine early and reads 219);
- *  - `move` and `moveFire`, 75 / 111 / 179: the carbine at the low ready on the walk is the generic hold pass's (the
- *    gunner's is slung, the other two held), the Rifle Squad's own. The same instrument reads the Rifle Squad's shipped
+ *  - `move` and `moveFire`, 111 / 179: the carbine at the low ready on the walk is the generic hold pass's, the Rifle Squad's own. The same instrument reads the Rifle Squad's shipped
  *    carbines at 438-634 on the walk and 352-555 in idle (inf_squad f0-f2), so the walk is that pass's, not this team's.
+ *
+ * All of them read the carbine WITHOUT its magazine, which hung on the man until GH-3112 and was no part of it when these were
+ * set. (The gunner's walk had 75. It read 63 with the magazine counted as his body, 32 now that it is not, so it is held to the
+ * residue.) The magazine has a count of its own below.
  */
 const MORTAR_CARBINE_CEILING: Readonly<Record<string, number>> = {
   'mtr_crew1 fire': 219,
-  'mtr_crew0 move': 75, 'mtr_crew0 moveFire': 75,
   'mtr_crew1 move': 111, 'mtr_crew1 moveFire': 111,
   'mtr_no3 move': 179, 'mtr_no3 moveFire': 179,
 };
+/**
+ * A KNOWN DEBT (GH-3112): the magazine by itself, samples inside his body at the worst of 49 instants, as read on the bytes that
+ * gave it back. No bone moved: the same carbine in the same place now has its magazine on, and it stands in his right thigh, 4.1 cm
+ * deep in the loader's idle and 5.4 cm in his fire, 2.9 cm on the gunner's walk and 1.8 cm on the loader's. To clear it the
+ * carbine has to turn or hang further out. A row not named here holds none; each number may only go down.
+ *
+ * Seen red (24 Dec 2026, the loader's idle): his magazine 3 cm deeper, 415 with the carbine still at 27; the whole carbine moved the
+ * same 3 cm, 120 against its 50; the magazine's faces gone, refused.
+ */
+const MORTAR_MAGAZINE_DEBT: Readonly<Record<string, number>> = {
+  'mtr_crew1 idle': 390, 'mtr_crew1 fire': 334,
+  'mtr_crew0 move': 146, 'mtr_crew0 moveFire': 146,
+  'mtr_crew1 move': 48, 'mtr_crew1 moveFire': 48,
+  'mtr_no3 move': 62, 'mtr_no3 moveFire': 62,
+};
+const MORTAR_CLIPS = ['idle', 'fire', 'pinned', 'move', 'moveFire'] as const;
+const mortarMan = (f: string): RegExp => new RegExp(`^${f}_(?!hand|forearm|weapon|round|tube|plate|bag)`);
 const MORTAR_TEAM_ROWS: readonly (readonly [string, readonly string[], string, RegExp, number?, number?])[] = [
-  ...(['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const).flatMap((f) => (['idle', 'fire', 'pinned', 'move', 'moveFire'] as const).map((c) =>
-    [`${f}'s carbine vs his body`, [c], `${f}_weapon`, new RegExp(`^${f}_(?!hand|forearm|weapon|round|tube|plate|bag)`),
+  ...(['mtr_crew0', 'mtr_crew1', 'mtr_no3'] as const).flatMap((f) => MORTAR_CLIPS.map((c) =>
+    [`${f}'s carbine vs his body`, [c], `${f}_weapon`, mortarMan(f),
       MORTAR_CARBINE_KEYS, MORTAR_CARBINE_CEILING[`${f} ${c}`] ?? MORTAR_CARBINE_RESIDUE] as const)),
   ['the loader\'s round vs his trunk', ['fire'], 'mtr_crew1_round', /^mtr_crew1_(head|neck|spine|upperarm)/, MORTAR_ROUND_KEYS, MORTAR_LOADER_ROUND_CEILING],
   ['the bearer\'s round vs his trunk', ['fire'], 'mtr_no3_round', /^mtr_no3_(head|neck|spine|upperarm)/, MORTAR_ROUND_KEYS],
@@ -193,11 +212,51 @@ const MORTAR_TEAM_ROWS: readonly (readonly [string, readonly string[], string, R
   ['the mortar vs the dead crew', ['wreck'], 'prop', /^mtr_(crew0|crew1|no3)_(?!.*_(weapon|round|tube|plate|bag)$)/],
 ];
 
+/** One reading, kept: a carbine's row and its magazine's are two counts of the same one (49 instants cost seconds each). */
+const mortarReads = new Map<string, HeldWeaponClearance>();
+const mortarRead = (clip: string, joint: string, body: RegExp, samples?: number): HeldWeaponClearance => {
+  const key = `${clip} ${joint} ${body.source} ${samples}`;
+  const had = mortarReads.get(key) ?? measureMountedPartInBody(`${MESHES}mortar_team.glb`, clip, {
+    roles: ['weapon', 'metal'], joint, bodyJoint: (n) => body.test(n), samples, magazineApart: joint.endsWith('_weapon'),
+  });
+  mortarReads.set(key, had);
+  return had;
+};
+
+describe('a rifle\'s magazine is found by its part', () => {
+  /** A closed strip `long` m long at `y`, its faces on vertices of their own (as the files' are). */
+  const strip = (long: number, y: number, steps: number): number[][][] => Array.from({ length: steps }, (_, i) => {
+    const [a, b] = [i, i + 1].map((k) => (long * k) / steps);
+    return [[[a, y, 0], [b, y, 0], [a, y, 0.01]], [[b, y, 0], [b, y, 0.01], [a, y, 0.01]]];
+  }).flat();
+  const find = (...parts: number[][][][]): number[] | null => {
+    const at = parts.flat(2);
+    const its = magazinePiece((v) => at[v], Array.from({ length: at.length / 3 }, (_, i) => [i * 3, i * 3 + 1, i * 3 + 2]));
+    return its && [...its].sort((a, b) => a - b);
+  };
+  const [rifle, magazine, sight] = [strip(0.8, 0, 40), strip(0.2, -0.1, 10), strip(0.1, 0.1, 12)];
+
+  it('the one other piece of 15 cm or more, wherever it stands in the file', () => {
+    const count = magazine.length * 3;
+    expect(find(rifle, magazine, sight)).toEqual(Array.from({ length: count }, (_, i) => rifle.length * 3 + i));
+    expect(find(magazine, sight, rifle)).toEqual(Array.from({ length: count }, (_, i) => i));
+  });
+  it('none, and two, are not one', () => {
+    expect(find(rifle, sight)).toBeNull();
+    expect(find(rifle)).toBeNull();
+    expect(find(rifle, magazine, strip(0.2, -0.3, 10))).toBeNull();
+  });
+  it('a rifle that is not one piece and its magazine (a Grenadier\'s, built of 29) is refused, not read', () => {
+    expect(() => measureMountedPartInBody(`${MESHES}inf_grenadier.glb`, 'idle', { roles: ['weapon', 'metal'], joint: 'gre0_weapon', bodyJoint: (n) => /^gre0_spine$/.test(n), samples: 2, magazineApart: true }))
+      .toThrow('no magazine hangs on gre0_weapon');
+  });
+});
+
 describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar stay out of the men', () => {
   for (const [label, clips, joint, body, samples, ceiling] of MORTAR_TEAM_ROWS) {
     for (const clip of clips) {
       it(`mortar_team.glb ${clip}: ${label} -- ${ceiling ? `at most ${ceiling} samples` : 'no sample'} inside`, () => {
-        const r = measureMountedPartInBody(`${MESHES}mortar_team.glb`, clip, { roles: ['weapon', 'metal'], joint, bodyJoint: (n) => body.test(n), samples });
+        const r = mortarRead(clip, joint, body, samples);
         expect(r.instants, `${clip}: instants with the part drawn`).toBeGreaterThan(0);
         expect(r.samples, `${clip}: part samples`).toBeGreaterThan(100);
         expect(r.worstInside, `${clip}: ${label}: samples inside`).toBeLessThanOrEqual(ceiling ?? 0);
@@ -207,6 +266,19 @@ describe('the Mortar Team\'s carbines, rounds, carried tube and wrecked mortar s
         if (ceiling !== undefined && ceiling > MORTAR_CARBINE_RESIDUE && joint.endsWith('_weapon')) {
           expect(r.worstInside, `${clip}: ${label}: reads within the residue now -- delete its MORTAR_CARBINE_CEILING`).toBeGreaterThan(MORTAR_CARBINE_RESIDUE);
         }
+      }, 120_000);
+    }
+  }
+
+  for (const f of ['mtr_crew0', 'mtr_crew1', 'mtr_no3']) {
+    for (const clip of MORTAR_CLIPS) {
+      const debt = MORTAR_MAGAZINE_DEBT[`${f} ${clip}`] ?? 0;
+      it(`mortar_team.glb ${clip}: ${f}'s magazine vs his body -- at most ${debt} samples inside`, () => {
+        const r = mortarRead(clip, `${f}_weapon`, mortarMan(f), MORTAR_CARBINE_KEYS).magazine!;
+        expect(r.instants, `${clip}: instants with it drawn`).toBeGreaterThan(0);
+        expect(r.samples, `${clip}: samples on it`).toBeGreaterThan(400);
+        expect(r.worstInside, `${clip}: samples inside`).toBeLessThanOrEqual(debt);
+        if (debt > 0) expect(r.worstInside, `${f} ${clip}: reads 0 now -- delete its MORTAR_MAGAZINE_DEBT`).toBeGreaterThan(0);
       }, 120_000);
     }
   }

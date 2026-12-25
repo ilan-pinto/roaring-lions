@@ -69,27 +69,17 @@ export function seamFaces(doc: Document, men: readonly string[]): Map<string, { 
   return out;
 }
 
-/** Takes the cloth faces off the rifles, with the corners only they used. Refuses any count but `expect`: the seam is a fact of
- *  one sculpt, and another count means another sculpt. Returns how many went, by man. */
-export function cutSeamScraps(doc: Document, men: readonly string[], expect: number): Map<string, number> {
-  const seam = seamFaces(doc, men);
-  const cut = new Set([...seam.values()].flatMap((s) => s.cloth));
-  if (cut.size !== expect) throw new Error(`seam scraps: ${cut.size} faces of cloth on the rifles, not ${expect}`);
-  const prim = rifleOf(doc);
+/** Takes the faces that start at `cut` in its index off a primitive, with the corners only they used. The rest keep their order and their bytes. */
+export function dropFaces(doc: Document, prim: Primitive, cut: ReadonlySet<number>): void {
   const indices = prim.getIndices()!;
   const old = indices.getArray()!;
   const kept: number[] = [];
-  const fresh = new Map<number, number>();
-  for (let t = 0; t < old.length; t += 3) {
-    if (cut.has(t)) continue;
-    for (let k = 0; k < 3; k++) {
-      const v = old[t + k];
-      if (!fresh.has(v)) fresh.set(v, fresh.size);
-      kept.push(fresh.get(v)!);
-    }
-  }
+  for (let t = 0; t < old.length; t += 3) if (!cut.has(t)) kept.push(old[t], old[t + 1], old[t + 2]);
+  // The corners keep their order. `tools/inf_kit_pierce.py` files an edge between two bones under its first corner's: numbered afresh, sleeve
+  // edges moved from the hand's row to the forearm's, over a ceiling, though nothing had moved.
+  const fresh = new Map([...new Set(kept)].sort((x, y) => x - y).map((v, i) => [v, i]));
   const Index = old.constructor as new (n: ArrayLike<number>) => typeof old;
-  prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(new Index(kept)).setBuffer(indices.getBuffer()));
+  prim.setIndices(doc.createAccessor(indices.getName()).setType('SCALAR').setArray(new Index(kept.map((v) => fresh.get(v)!))).setBuffer(indices.getBuffer()));
   for (const s of prim.listSemantics()) {
     const a = prim.getAttribute(s)!;
     const from = a.getArray()!;
@@ -101,6 +91,15 @@ export function cutSeamScraps(doc: Document, men: readonly string[], expect: num
     if (!a.listParents().some((p) => p !== doc.getRoot())) a.dispose();
   }
   if (!indices.listParents().some((p) => p !== doc.getRoot())) indices.dispose();
+}
+
+/** Takes the cloth faces off the rifles, with the corners only they used. Refuses any count but `expect`: the seam is a fact of
+ *  one sculpt, and another count means another sculpt. Returns how many went, by man. */
+export function cutSeamScraps(doc: Document, men: readonly string[], expect: number): Map<string, number> {
+  const seam = seamFaces(doc, men);
+  const cut = new Set([...seam.values()].flatMap((s) => s.cloth));
+  if (cut.size !== expect) throw new Error(`seam scraps: ${cut.size} faces of cloth on the rifles, not ${expect}`);
+  dropFaces(doc, rifleOf(doc), cut);
   return new Map([...seam].map(([m, s]) => [m, s.cloth.length]));
 }
 
@@ -155,9 +154,13 @@ export function rideAlong(doc: Document, anim: Animation, bone: Node, gun: Node,
 }
 
 /** The proof that a cut took faces away and did nothing else: the rifles' faces that are left are the original's, in order, every
- *  corner's bytes the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
-export function cutFaults(original: Document, written: Document, gone: number): string[] {
-  const [a, b] = [rifleOf(original), rifleOf(written)];
+ *  corner's bytes and place in the order the same, and `gone` are missing. Written without `cutSeamScraps`, so that a fault in the cut shows. */
+export function cutFaults(original: Document, written: Document, gone: number, added = 0): string[] {
+  return dropFaults(rifleOf(original), rifleOf(written), gone, added);
+}
+
+/** The same of any two primitives; the last `added` faces of `b` are no business of this proof. */
+export function dropFaults(a: Primitive, b: Primitive, gone: number, added = 0): string[] {
   const names = a.listSemantics();
   if (names.join() !== b.listSemantics().join()) return [`attributes ${b.listSemantics().join()}, were ${names.join()}`];
   const faces = (p: Primitive): string[] => {
@@ -166,14 +169,20 @@ export function cutFaults(original: Document, written: Document, gone: number): 
     const corner = (v: number): string => data.map((d) => `${d.s} ${d.raw.subarray(v * d.n, v * d.n + d.n).join()}`).join(' ');
     return Array.from({ length: index.length / 3 }, (_, t) => [0, 1, 2].map((k) => corner(index[t * 3 + k])).join(' | '));
   };
-  const [was, is] = [faces(a), faces(b)];
+  const [was, is] = [faces(a), faces(b).slice(0, b.getIndices()!.getCount() / 3 - added)];
   const out: string[] = [];
   if (was.length - is.length !== gone) out.push(`${was.length - is.length} faces are gone, not ${gone}`);
+  const [ia, ib] = [a, b].map((p) => p.getIndices()!.getArray()!);
+  const came = new Map<number, number>();
   let at = 0;
   for (const [i, f] of is.entries()) {
     while (at < was.length && was[at] !== f) at++;
     if (at === was.length) return [...out, `face ${i} is not the original's, or not in its order`];
+    for (let k = 0; k < 3; k++) came.set(ib[i * 3 + k], ia[at * 3 + k]);
     at++;
   }
+  const order = [...came].sort((x, y) => x[0] - y[0]);
+  const shuffled = order.findIndex(([, v], i) => i > 0 && v <= order[i - 1][1]);
+  if (shuffled > 0) out.push(`corner ${order[shuffled][0]} is not in the original's order`);
   return out;
 }

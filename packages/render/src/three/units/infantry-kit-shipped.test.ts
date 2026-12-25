@@ -7,7 +7,7 @@
  *  - the kit survives `GLTFLoader` (a packed node, a custom `_rl_kit`
  *    attribute, the team's own skin) and merges: `mergeGeometries` refuses any
  *    attribute mismatch, and `gpuType` was one nothing but this file found;
- *  - TIER 0 IS THE SHIPPED FIGURE: 32,787 triangles in 4 meshes, the host
+ *  - TIER 0 IS THE SHIPPED FIGURE: 32,727 triangles in 4 meshes, the host
  *    geometry untouched, exactly what main drew before the kit;
  *  - the kit adds NO mesh (+0 draw calls) at any tier;
  *  - the triangle counts of every state, as LITERALS measured from the file on
@@ -25,21 +25,22 @@ import { KIT_BASE_COUNT_KEY } from './vehicle-kit';
 
 const GLB = readFileSync(new URL('../../../../../art/meshes/inf_squad.glb', import.meta.url));
 
-/** The shipped figure before the kit: boot, face, uniform, weapon (3,826 until GH-2961 took 168 faces of sleeve off the rifles). */
-const BASE = { boot: 3792, face: 519, uniform: 24818, weapon: 3658 };
+/** The shipped figure before the kit: boot, face, uniform, weapon (GH-2961 took 168 faces of sleeve off the rifles; GH-3112 gave them the 360 of
+ *  their magazines and sights from the uniform, and took 60 of scraps off it). */
+const BASE = { boot: 3792, face: 519, uniform: 24398, weapon: 4018 };
 
 /** [label, tiers, triangles per role mesh]. Re-counted 9 Nov 2026 from the v7 kit bytes (GH-746): the kit is 20,405 triangles over three figures (the whole carrier; no EUD, dropped for the pilot on the lead's 10 Nov ruling). */
 const STATES: [string, Record<string, number>, Partial<typeof BASE>][] = [
-  ['armour 1', { armour: 1 }, { uniform: 31901 }],
-  ['armour 2', { armour: 2 }, { uniform: 33125 }],
-  ['armour 3', { armour: 3 }, { uniform: 33201 }],
-  ['sensors 1', { sensors: 1 }, { weapon: 5686 }],
-  ['sensors 2', { sensors: 2 }, { uniform: 26316, weapon: 6758 }],
-  ['sensors 3', { sensors: 3 }, { uniform: 26444, weapon: 6722 }],
-  ['firepower 1', { firepower: 1 }, { uniform: 28262, weapon: 4342 }],
-  ['firepower 2', { firepower: 2 }, { uniform: 28262, weapon: 5950 }],
-  ['firepower 3', { firepower: 3 }, { uniform: 29438, weapon: 6370 }],
-  ['full kit', { armour: 3, sensors: 3, firepower: 3 }, { uniform: 39447, weapon: 9434 }],
+  ['armour 1', { armour: 1 }, { uniform: 31481 }],
+  ['armour 2', { armour: 2 }, { uniform: 32705 }],
+  ['armour 3', { armour: 3 }, { uniform: 32781 }],
+  ['sensors 1', { sensors: 1 }, { weapon: 6046 }],
+  ['sensors 2', { sensors: 2 }, { uniform: 25896, weapon: 7118 }],
+  ['sensors 3', { sensors: 3 }, { uniform: 26024, weapon: 7082 }],
+  ['firepower 1', { firepower: 1 }, { uniform: 27842, weapon: 4702 }],
+  ['firepower 2', { firepower: 2 }, { uniform: 27842, weapon: 6310 }],
+  ['firepower 3', { firepower: 3 }, { uniform: 29018, weapon: 6730 }],
+  ['full kit', { armour: 3, sensors: 3, firepower: 3 }, { uniform: 39027, weapon: 9794 }],
 ];
 
 /**
@@ -64,7 +65,7 @@ async function build(tiers?: Record<string, number>, kitEnabled?: boolean) {
 const tris = (m: THREE.Mesh): number => (m.geometry.index?.count ?? 0) / 3;
 
 describe('inf_squad through the real loader', () => {
-  it('tier 0 is the shipped figure: 32,787 triangles, four meshes, host geometry untouched', async () => {
+  it('tier 0 is the shipped figure: 32,727 triangles, four meshes, host geometry untouched', async () => {
     const none: (Record<string, number> | undefined)[] = [undefined, {}, { armour: 0, sensors: 0, firepower: 0 }];
     for (const tiers of none) {
       const { t, meshes } = await build(tiers);
@@ -93,7 +94,7 @@ describe('inf_squad through the real loader', () => {
   it('full kit draws 20,405 kit triangles: 6,735 + 6,931 + 6,739 per figure, superseded parts dropped', async () => {
     const { meshes } = await build({ armour: 3, sensors: 3, firepower: 3 });
     const all = Object.values(meshes).reduce((n, m) => n + tris(m), 0);
-    expect(all - 32787).toBe(6735 + 6931 + 6739);
+    expect(all - 32727).toBe(6735 + 6931 + 6739);
   });
 
   it('the kit rides the team\'s bones: kit vertices are skinned at weight 1 to bones of the shared skeleton', async () => {
@@ -154,7 +155,7 @@ describe('the shipped switch (INFANTRY_KIT_ENABLED, GH-826)', () => {
     const maxed = (await build(FULL)).meshes;
     expect(Object.keys(maxed).sort()).toEqual(Object.keys(tier0).sort());
     // Literals, not a recomputation of the part table: the full-kit state.
-    const FULL_KIT = { ...BASE, uniform: 39447, weapon: 9434 };
+    const FULL_KIT = { ...BASE, uniform: 39027, weapon: 9794 };
     for (const name of Object.keys(tier0)) {
       expect(tris(tier0[name]), `${name} tier 0`).toBe(BASE[name as keyof typeof BASE]);
       expect(tris(maxed[name]), `${name} max`).toBe(FULL_KIT[name as keyof typeof FULL_KIT]);
@@ -200,7 +201,7 @@ describe('the shipped switch (INFANTRY_KIT_ENABLED, GH-826)', () => {
 describe('inf_squad merged into one draw (GH-2066), kit bought, and wounded', () => {
   const FULL = { armour: 3, sensors: 3, firepower: 3 };
   /** The full-kit triangles per role (the same literals as above). */
-  const FULL_KIT = { ...BASE, uniform: 39447, weapon: 9434 };
+  const FULL_KIT = { ...BASE, uniform: 39027, weapon: 9794 };
 
   /** The browser decodes the figure's bake; a headless parse does not. Giving the shared material one map is the browser's case: every part is then DoubleSide, textured. */
   async function buildMerged(tiers?: Record<string, number>, baked = false) {

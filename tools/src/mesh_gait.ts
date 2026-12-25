@@ -1583,6 +1583,8 @@ export interface HeldWeaponClearance {
   /** The worst instant's count of samples inside the holder's own head,
    *  neck and torso, by generalised winding number (> 0.5). */
   readonly worstInside: number;
+  /** The magazine's own counts, where they were asked for apart (`MountedPartSpec.magazineApart`). */
+  readonly magazine?: Omit<HeldWeaponClearance, 'magazine'>;
 }
 
 /**
@@ -1632,6 +1634,42 @@ export interface MountedPartSpec {
   readonly bodyRole?: (role: string) => boolean;
   /** Instants read across the clip (default `SAMPLES_HELD`): a part that moves fast between them is read at every key. */
   readonly samples?: number;
+  /** The part is a rifle that carries its magazine as a piece of its own (`magazinePiece`): the magazine is left out of the
+   *  counts and gets its own, `magazine`. Throws where there is none, so a limit set on one cannot pass by reading the other. */
+  readonly magazineApart?: boolean;
+}
+
+/** The least corner-to-corner size of a magazine as a loose piece of a rifle (m): the carbine's are 0.21 to 0.24, the next loose
+ *  piece, a side of the sight, 0.11. `MAGAZINE_MIN_M` in `validate_mesh_assets.py` is the same rule's. */
+const MAGAZINE_MIN_M = 0.15;
+
+/** The vertices of a rifle's magazine, found by its part (GH-3112): faces that share a corner's place are one piece, the biggest
+ *  piece is the rifle, and the magazine is the ONE other piece of at least `MAGAZINE_MIN_M`. Null where there is none, or two. */
+export function magazinePiece(at: (v: number) => readonly number[], tris: readonly (readonly number[])[]): Set<number> | null {
+  const up = new Map<string, string>();
+  const root = (k: string): string => {
+    let r = k;
+    while (up.get(r) !== r) r = up.get(r)!;
+    up.set(k, r);
+    return r;
+  };
+  const key = (v: number): string => at(v).map((c) => Math.round(c * 2e4)).join();
+  for (const t of tris) {
+    const ks = t.map(key);
+    for (const k of ks) if (!up.has(k)) up.set(k, k);
+    for (const k of ks.slice(1)) up.set(root(k), root(ks[0]));
+  }
+  const pieces = new Map<string, number[]>();
+  for (const t of tris) {
+    const r = root(key(t[0]));
+    pieces.set(r, [...(pieces.get(r) ?? []), ...t]);
+  }
+  const size = (vs: readonly number[]): number => {
+    const ps = vs.map(at);
+    return Math.hypot(...[0, 1, 2].map((k) => Math.max(...ps.map((q) => q[k])) - Math.min(...ps.map((q) => q[k]))));
+  };
+  const loose = [...pieces.values()].sort((a, b) => a.length - b.length).slice(0, -1).filter((p) => size(p) >= MAGAZINE_MIN_M);
+  return loose.length === 1 ? new Set(loose[0]) : null;
 }
 
 export function measureMountedPartInBody(path: string, clip: string, spec: MountedPartSpec): HeldWeaponClearance {
@@ -1643,7 +1681,7 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
   const roleSet = new Set(spec.roles);
   interface Part {
     pos: Accessor; joints: Accessor; weights: Accessor; skin: { joints: number[] }; ibm: Accessor | null;
-    verts: number[]; edges: [number, number][]; tris: [number, number, number][];
+    verts: number[]; edges: [number, number][]; tris: [number, number, number][]; magazine?: Set<number>;
   }
   const weapon: Part[] = [];
   const body: Part[] = [];
@@ -1675,6 +1713,8 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
         const keep = dom.map((d) => d === hand);
         const verts = dom.flatMap((d, v) => (d === hand ? [v] : []));
         if (verts.length === 0) continue;
+        const magazine = spec.magazineApart ? magazinePiece((v) => [0, 1, 2].map((k) => pos.data[v * 3 + k]), tris.filter((t) => t.every((v) => keep[v]))) : undefined;
+        if (magazine === null) throw new Error(`${path}: no magazine hangs on ${hand}`);
         const seen = new Set<string>();
         const edges: [number, number][] = [];
         for (const t of tris) {
@@ -1684,7 +1724,7 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
             if (!seen.has(key)) { seen.add(key); edges.push([a, b]); }
           }
         }
-        weapon.push({ pos, joints, weights, skin, ibm, verts, edges, tris: [] });
+        weapon.push({ pos, joints, weights, skin, ibm, verts, edges, tris: [], magazine });
       } else if (!spec.bodyRole || spec.bodyRole(role)) {
         const own = tris.filter((t) => spec.bodyJoint(dom[t[0]]) && spec.bodyJoint(dom[t[1]]) && spec.bodyJoint(dom[t[2]]));
         if (own.length) body.push({ pos, joints, weights, skin, ibm, verts: [], edges: [], tris: own });
@@ -1694,12 +1734,13 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
   if (weapon.length === 0) throw new Error(`${path}: no ${spec.roles.join('/')} vertex rides ${hand}`);
   if (body.length === 0) throw new Error(`${path}: no triangle rides the body joints named for ${hand}`);
 
-  let worst = 0, instants = 0, samples = 0;
+  let worst = 0, instants = 0, samples = 0, magazineWorst = 0, magazineSamples = 0;
   const nS = spec.samples ?? SAMPLES_HELD;
   for (let s = 0; s < nS; s++) {
     const t = start + ((end - start) * s) / (nS - 1);
     const worlds = nodeWorlds(glb, tracks, t);
     const pts: [number, number, number][] = [];
+    const ofMagazine: boolean[] = []; // `pts`' own, point for point (no edge joins two pieces)
     for (const p of weapon) {
       const mats = computeSkinMats(p.skin, worlds, p.ibm);
       const at = new Map<number, [number, number, number]>();
@@ -1708,13 +1749,14 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
         if (!q) { q = skinPoint(p.pos, p.joints, p.weights, v, mats); at.set(v, q); }
         return q;
       };
-      for (const v of p.verts) pts.push(get(v));
+      for (const v of p.verts) { pts.push(get(v)); ofMagazine.push(p.magazine?.has(v) === true); }
       for (const [a, b] of p.edges) {
         const A = get(a), B = get(b);
         const n = Math.max(2, Math.floor(Math.hypot(B[0] - A[0], B[1] - A[1], B[2] - A[2]) / 0.02));
         for (let k = 1; k < n; k++) {
           const u = k / n;
           pts.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u]);
+          ofMagazine.push(p.magazine?.has(a) === true);
         }
       }
     }
@@ -1740,16 +1782,21 @@ export function measureMountedPartInBody(path: string, clip: string, spec: Mount
     for (let i = 0; i < tri.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], tri[i + k]); hi[k] = Math.max(hi[k], tri[i + k]); }
     if (Math.min(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) < 1e-3) continue;   // the holder is scaled out
     instants++;
-    samples = pts.length;
-    let inside = 0;
-    for (const q of pts) {
+    magazineSamples = ofMagazine.reduce((n, m) => n + Number(m), 0);
+    samples = pts.length - magazineSamples;
+    let inside = 0, magazineInside = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const q = pts[i];
       // Outside the body's box the winding number is ~0; skip the sum.
       if (q[0] < lo[0] || q[1] < lo[1] || q[2] < lo[2] || q[0] > hi[0] || q[1] > hi[1] || q[2] > hi[2]) continue;
-      if (windingInside(q[0], q[1], q[2], soup)) inside++;
+      if (!windingInside(q[0], q[1], q[2], soup)) continue;
+      if (ofMagazine[i]) magazineInside++;
+      else inside++;
     }
     worst = Math.max(worst, inside);
+    magazineWorst = Math.max(magazineWorst, magazineInside);
   }
-  return { samples, instants, worstInside: worst };
+  return { samples, instants, worstInside: worst, ...(spec.magazineApart && { magazine: { samples: magazineSamples, instants, worstInside: magazineWorst } }) };
 }
 
 /** A Barnes-Hut tree over a triangle soup, flattened into typed arrays (node 0 is the root; `count` 0 when there is no
@@ -4016,5 +4063,5 @@ export function findGearBones(path: string): GearBone[] {
  * it the Rifle Squad's belly had a hole, and 6 vertices of a still arm changed sides.
  */
 function isTrunk(joint: string, figure: string): boolean {
-  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|reel|frontscrap|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
+  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|reel|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
 }

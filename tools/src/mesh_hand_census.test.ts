@@ -128,9 +128,10 @@ describe('G1 can fail (constructed inputs)', () => {
   it('a hand missing a piece reads the wrong piece count', () => {
     // A generated hand: moving a thumb-sized corner of vertices away leaves 6 or fewer connected pieces, or breaks the
     // triangle band. A sculpted (Meshy) hand is ONE welded piece, so 20 vertices off it still read as one piece inside
-    // the band; the damage that shows is a hand cut under the band's floor (half its vertices moved to the forearm).
+    // the band; the damage that shows is a hand cut under the band's floor (more than half its vertices moved to the forearm;
+    // which ones come first in the file is chance, and the first 400 no longer show since GH-3112 renumbered them).
     const fused = handsSource(squad) === 'meshy';
-    const v = censusViolations(rebindVertices(squad, 'f2_hand_L', 'f2_forearm_L', fused ? 400 : 20));
+    const v = censusViolations(rebindVertices(squad, 'f2_hand_L', 'f2_forearm_L', fused ? 600 : 20));
     expect(v.length).toBeGreaterThan(0);
     if (fused) expect(v.join(' | ')).toMatch(/f2_hand_L: \d+ triangles outside 200-450|f2_hand_L: \d+ pieces/);
   });
