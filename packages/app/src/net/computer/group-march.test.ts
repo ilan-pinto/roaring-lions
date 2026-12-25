@@ -143,8 +143,8 @@ describe('levels', () => {
     expect(commanderOptionsOf(undefined)).toEqual({});
   });
 
-  it('the looser a level, the further its fast units may lead: slack 1 (easy), 1.3 (medium), 1.5 (hard); only hard retreats, and only from a foe worth three times it', () => {
-    expect(['easy', 'medium', 'hard'].map((l) => commanderOptionsOf(l as 'easy').groupSlack)).toEqual([1, 1.3, 1.5]);
+  it('the looser a level, the further its fast units may lead: slack 1 (easy), 1.15 (medium), 1.5 (hard); only hard retreats, and only from a foe worth three times it', () => {
+    expect(['easy', 'medium', 'hard'].map((l) => commanderOptionsOf(l as 'easy').groupSlack)).toEqual([1, 1.15, 1.5]);
     expect(['easy', 'medium', 'hard'].map((l) => commanderOptionsOf(l as 'easy').retreat)).toEqual([false, false, true]);
     expect(commanderOptionsOf('hard').retreatRatio).toBe(3);
   });

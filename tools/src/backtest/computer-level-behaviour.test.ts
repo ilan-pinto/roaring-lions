@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fx, type Command } from '@lions/sim';
 import { COMPUTER_LEVEL_IDS } from '@lions/data';
 import { LEVEL_BEHAVIOUR, commanderOptionsOf } from '../../../packages/app/src/net/computer/level-behaviour';
-import { aimOf } from '../../../packages/app/src/net/computer/commander';
+import { aimOf, createCommander } from '../../../packages/app/src/net/computer/commander';
 import type { SideView } from '../../../packages/app/src/net/computer/view';
 import { campShare, classify, emptyProfile, fold, identicalLevels, kindOf, playProfiled, type Profile } from './computer-level-behaviour';
 
@@ -24,6 +24,22 @@ describe('classify reads an order against the two camps', () => {
     expect(classify(attack([1, 2], [25, 18]), OWN, ENEMY)).toBe('march-other');
     expect(classify(attack([1], [25, 18]), OWN, ENEMY)).toBe('march-other');
     expect(classify({ kind: 'attackMove', ids: [1, 2], ...at([10, 10]) } as Command, OWN, ENEMY)).toBeNull();
+  });
+});
+
+// GH-3156: the camp share of a real match cannot say this. It counts swept orders, and a group march moves most of the force in unswept legs, so what
+// it counted was stragglers and defenders: Easy and Medium read 0.42 and 0.40 over 40 seeds. The target is read here off the march order itself.
+describe('where each level sends its march when it sees something', () => {
+  const unit = (id: number, type: string) => ({ id, type, tile: [40, 40] as [number, number], hp: 100, flags: ['idle'], stance: 'free' });
+  const view = {
+    tick: 100, clock: '0:05', side: 1, faction: 'rif', map: 'wadi_tarfan_l', size: [96, 96], camp: OWN, enemyCamp: ENEMY,
+    units: [unit(1, 'atgm_cell'), unit(2, 'atgm_cell'), unit(3, 'atgm_cell')], contacts: [{ id: 90, type: 'inf_squad', tile: [70, 10], hp: 100, inSight: true, seenTick: 0 }],
+    casualties: { mine: [], theirs: [] }, held: [], stances: [], score: { mine: {}, theirs: {} }, mode: 'camp', win: '', result: null, by: null,
+  } as unknown as SideView;
+  it.each([['easy', ENEMY], ['medium', [70, 10]], ['hard', [70, 10]]] as const)('%s', (level, to) => {
+    const out = createCommander(commanderOptionsOf(level))(view, { zones: [] });
+    const march = out.commands.find((c) => c.kind === 'attackMove' && c.ids.includes(3));
+    expect(march).toMatchObject(at(to as [number, number]));
   });
 });
 
@@ -77,7 +93,6 @@ describe('real matches: each level plays as its table says (one map, fixed plan)
     expect(by.hard.scoutOrders).toBeGreaterThan(0);
     expect(by.easy.retreatOrders).toBe(0);
     expect(by.medium.retreatOrders).toBe(0);
-    expect(campShare(by.easy)).toBeGreaterThan(campShare(by.medium));
     expect(identicalLevels(profiles)).toEqual([]);
     fold(by.easy, null);
     void kindOf;

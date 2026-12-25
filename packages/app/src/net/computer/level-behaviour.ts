@@ -33,7 +33,7 @@ export interface LevelBehaviour {
 
 export const LEVEL_BEHAVIOUR: Readonly<Record<ComputerLevelId, LevelBehaviour>> = {
   easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1 },
-  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.3, retreatRatio: 1 },
+  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1 },
   hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3 },
 };
 
