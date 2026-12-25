@@ -1560,6 +1560,15 @@ describe('report-only layer checks (GH-2170)', () => {
     expect(c.arms).toEqual(['legacy']);
     expect(votingFailures(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c)).length).toBeGreaterThan(0);
   });
+  it('GH-3183: what `vehicle`\'s glint floor catches, on the readings of one run per tier with its gain at 0', () => {
+    const c = (BASELINES.vehicle.layerChecks ?? []).find((x) => x.layer === 'glint');
+    if (!c) throw new Error('vehicle has no glint check');
+    const reads = (diffPixels: number, meanAbsChannelDelta: number): boolean => evaluateLayerCheck(summary({ diffPixels, meanAbsChannelDelta }), c).ok;
+    expect(reads(5, 0.0003), 'barrel tier dead').toBe(false);
+    // The two it does NOT catch, written as they read so that nobody assumes otherwise.
+    expect(reads(13, 0.0014), 'hand tier dead').toBe(true);
+    expect(reads(18, 0.0017), 'point tier dead: the same as the clean tree').toBe(true);
+  });
   it('a report-only verdict carries its failures but none of them vote; a gated one votes them all', () => {
     const c = reportOnlyKittedGlint();
     if (!c) throw new Error('kitted has no glint check');

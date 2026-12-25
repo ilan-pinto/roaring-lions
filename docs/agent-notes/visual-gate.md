@@ -387,11 +387,13 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 ## Glint and bloom after GH-3183
 
 - Hand weapons left the glint tier that blooms, and they were most of both signals. `vehicle`'s glint floor is now 0 px /
-  0.0005 (18 px / 0.0017): it catches the glint switched off, not one weakened. A parked vehicle cannot replace them: 16
-  facings of seven types, best single copy 13 px, none blooming.
+  0.0005 (18 px / 0.0017). With one tier's gain at 0: a dead vehicle barrel tier reads 0.0003 and goes red; a dead hand
+  tier (0.0014) and a dead point tier (0.0017, nothing of it in the frame) pass.
+- No parked vehicle replaces the hand weapons at this view and zoom: 16 facings of seven types, best single copy 13 px,
+  none blooming. A zoomed or driven subject is untried (`hdr-gains.ts`: a lined-up Lavi barrel is 1.49 at zoom 3).
 - The one POSITIVE bloom check is `aftermath`'s (51628 px / 4.4411). Its light is gunfire: seven muzzle flashes at tick 300,
-  off the frame's top-left corner. If it goes red after a rules change, run `pnpm perf:bloom-census -- --aftermath=only` and
-  read the source again; do not lower the floor.
+  off the frame's top-left corner. If it goes red after a rules change, run `pnpm perf:bloom-census -- --aftermath=only` (it
+  exits 1 on these flashes; read its attribution rows) and read the source again; do not lower the floor.
 - Every number here is from a Mac; CI's readings replace them.
 
 ## The `rubble` scenario (GH-1197 P5)

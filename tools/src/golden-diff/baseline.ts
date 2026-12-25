@@ -1198,10 +1198,13 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'GH-3183 (25 Dec 2026) re-measured it: hand weapons left this glint for a weaker tier, and they were most of what the floor of ' +
           '51 px / 0.0093 watched (154 px / 0.0280). PROVISIONAL, from a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 18 px / 0.0017, 3 bit-identical ' +
           'runs; CI reads the final number. 18 px is under SUB_THRESHOLD_PX (100), so the pixel floor is 0. ' +
-          'WHAT IT CATCHES: the glint switched off (every gain at 0 reads 0 px / 0.0000). It does NOT catch a glint that is only weaker. ' +
-          'A STRONGER SUBJECT WAS LOOKED FOR AND NOT FOUND, so do not repeat it without a new idea: 16 parked copies of each of veh_ambulance, ' +
-          'gun_truck, heli_peten, jeep_shoded, mbt_lavi, ifv_namer and apc_eitan, one per 22.5 degrees, in this view (Metal): the best single ' +
-          'copy lit 13 px, all 16 gun trucks together 53, and none bloomed.',
+          'WHAT IT CATCHES, one SwiftShader run each with one tier\'s gain at 0: all glint off (0 px / 0.0000) and a dead VEHICLE BARREL ' +
+          'tier (5 px / 0.0003, under the floor). WHAT IT DOES NOT: a dead hand-weapon tier (13 px / 0.0014 passes), a dead point tier ' +
+          '(glass and point gunmetal: 18 px / 0.0017, it lights nothing in this frame), or a weaker gain that keeps over 0.0005. ' +
+          'A STRONGER SUBJECT WAS LOOKED FOR AND NOT FOUND among PARKED vehicles at this view and zoom (Metal): 16 copies each of ' +
+          'veh_ambulance, gun_truck, heli_peten, jeep_shoded, mbt_lavi, ifv_namer and apc_eitan, one per 22.5 degrees; the best single copy ' +
+          'lit 13 px, all 16 gun trucks together 53, and none bloomed. Not tried: a zoomed or a driven subject (hdr-gains.ts records a ' +
+          'lined-up Lavi barrel at 1.49 before bloom at zoom 3).',
       },
       {
         layer: 'unit-surface',
@@ -1375,7 +1378,7 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
         rationale:
           GH1361_GLINT +
           'GH-3183 (25 Dec 2026): 10 px / 0.0008, 3 bit-identical runs on a Mac (ANGLE, Vulkan 1.3.0, SwiftShader), was 147 px / 0.0279 with the ' +
-          'hand weapons glinting. The floor is a third, for the printed line only.',
+          'hand weapons glinting. 5 px of the 10 are the vehicle barrel tier, 5 the hand weapons. The floor is a third, for the printed line only.',
       },
       {
         layer: 'unit-surface',
@@ -1838,8 +1841,10 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'bloom now that hand weapons glint weakly (both keep their zero check). A dead bloom pass passes every zero check. PROVISIONAL, from ' +
           'a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 51628 px / 4.4411, 3 bit-identical runs, the same with every glint gain at 0; bloom ' +
           'strength 0 reads 0 px / 0.0000. THE LIGHT IS GUNFIRE: seven small-arms muzzle flashes of the sandbox force stacked at (24.3, 32.5) at ' +
-          'tick 300, lighting the ground in the top-left corner (`perf/bloom-census.ts` records it). A rules change can move it. If this goes ' +
-          'red, read the source again with `pnpm perf:bloom-census -- --aftermath=only`; do not lower the floor. bloom-census.ts also leaves ' +
+          'tick 300, lighting the ground in the top-left corner. Read again on 25 Dec with `perf/bloom-census.ts` (Metal, high, DPR 1): the frame ' +
+          'peaks at 4.20 before bloom, 0.50 with the flash lights hidden, and hiding the glint changes nothing. A rules change can move it. If ' +
+          'this goes red, read the source again with `pnpm perf:bloom-census -- --aftermath=only` (the tool exits 1 on these flashes: read its ' +
+          'attribution rows); do not lower the floor. bloom-census.ts also leaves ' +
           'the lead a choice about those flashes: moving the fire out of the frame takes this check\'s subject with it. Legacy arm only: the ' +
           'node arms have not been read.',
       },
