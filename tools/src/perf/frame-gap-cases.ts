@@ -9,6 +9,8 @@ export type GapCase = {
   readonly sync: boolean;
   /** Log what first reached the graphics card in a frame, by name. */
   readonly names: boolean;
+  /** Sample the page's main thread for the whole page (`frame-gap-cpu.ts` reads it). */
+  readonly cpu: boolean;
 } & (
   | {
       readonly kind: 'order';
@@ -29,7 +31,7 @@ const ORDERS: Readonly<Record<string, { unit: string; speed: 1 | 2 }>> = {
   drone1x: { unit: 'recon_drone', speed: 1 },
   drone2x: { unit: 'recon_drone', speed: 2 },
 };
-const SUFFIXES = ['sync', 'names', 'press'] as const;
+const SUFFIXES = ['sync', 'names', 'press', 'cpu'] as const;
 
 /** `jeep1x+press`, `eq-live+names`, ... Throws on a base it does not know, a suffix it does not know, or `+press` on a Qasab page. */
 export function caseOf(name: string): GapCase {
@@ -41,12 +43,13 @@ export function caseOf(name: string): GapCase {
   const sync = rest.includes('sync');
   const names = rest.includes('names');
   const press = rest.includes('press');
+  const cpu = rest.includes('cpu');
   if (base === 'eq-live' || base === 'eq-ff') {
     if (press) throw new Error(`+press is for an order page, not ${base}`);
-    return { name, mission: 'ein_qasab_3_buildup', sync, names, kind: 'qasab', live: base === 'eq-live' };
+    return { name, mission: 'ein_qasab_3_buildup', sync, names, cpu, kind: 'qasab', live: base === 'eq-live' };
   }
   const order = ORDERS[base];
   if (order === undefined)
     throw new Error(`unknown case ${name} (known: ${[...Object.keys(ORDERS), 'eq-live', 'eq-ff'].join(', ')})`);
-  return { name, mission: 'jurf_nadi_2_foothold', sync, names, kind: 'order', unit: order.unit, speed: order.speed, press };
+  return { name, mission: 'jurf_nadi_2_foothold', sync, names, cpu, kind: 'order', unit: order.unit, speed: order.speed, press };
 }

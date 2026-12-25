@@ -10,6 +10,7 @@ describe('GH-3181: the pages the frame-gap tool can open', () => {
       mission: 'jurf_nadi_2_foothold',
       sync: false,
       names: false,
+      cpu: false,
       kind: 'order',
       unit: 'jeep_shoded',
       speed: 1,
@@ -21,6 +22,7 @@ describe('GH-3181: the pages the frame-gap tool can open', () => {
       mission: 'ein_qasab_3_buildup',
       sync: false,
       names: true,
+      cpu: false,
       kind: 'qasab',
       live: true,
     });
@@ -31,6 +33,8 @@ describe('GH-3181: the pages the frame-gap tool can open', () => {
   it('refuses what it does not know, before any browser starts', () => {
     expect(() => caseOf('jeep3x')).toThrow(/unknown case jeep3x/);
     expect(() => caseOf('jeep1x+trace')).toThrow(/unknown suffix \+trace/);
+    expect(caseOf('eq-live+cpu+names')).toMatchObject({ cpu: true, names: true, sync: false });
+    expect(caseOf('jeep1x+cpu')).toMatchObject({ cpu: true, press: false });
     expect(() => caseOf('jeep1x+sync+sync')).toThrow(/twice/);
     expect(() => caseOf('eq-ff+press')).toThrow(/\+press is for an order page/);
   });

@@ -15,6 +15,10 @@
  *   +names  what first reached the graphics card in a frame, by name (pictures and programs), read after the frame is timed.
  *   +press  an order case only: one press on open ground three seconds before the order, inside the same trace. The
  *           first real press on a page starts the sound system, so this page says which of the two a gap belongs to.
+ *   +cpu    samples the page's main thread every 250 microseconds from the deploy screen's going to the page's end, into
+ *           `<case>.cpuprofile` (it opens in DevTools). `frame-gap-cpu.ts` prints each long busy stretch as a call tree
+ *           with times: what a frame's time went on, by function. A sampled page runs a little slower; read shares off
+ *           it, not frame times.
  * `--trace=0` takes no trace: the page's own log only, for a timing no trace has slowed.
  *
  * Three things this tool does to the page it measures. Know them before reading a number off it.
@@ -54,6 +58,8 @@ const RING_KB = 60_000;
 /** Ein Qasab III is watched until this tick: past both stretches of the reading on RL Old Mac (4760-4840, 5160-5200). */
 const QASAB_UNTIL = Number(arg('until', '5320'));
 const QASAB_FF_TO = 4700;
+/** `+cpu`: microseconds between two samples of the main thread. */
+const CPU_INTERVAL_US = 250;
 const VIEWPORT = { width: 1280, height: 720 } as const;
 const STEP_MS = 120_000;
 
@@ -223,6 +229,21 @@ async function startTrace(cdp: CDPSession, ring = false): Promise<void> {
   } as never);
 }
 
+/** `+cpu`: the sampler on this page's main thread, and the call that stops it and writes the profile. */
+async function startCpu(page: Page, on: boolean, file: string): Promise<() => Promise<number>> {
+  if (!on) return async () => 0;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: CPU_INTERVAL_US });
+  await cdp.send('Profiler.start');
+  return async () => {
+    const { profile } = await cdp.send('Profiler.stop');
+    const text = JSON.stringify(profile);
+    fs.writeFileSync(file, text);
+    return text.length;
+  };
+}
+
 async function stopTrace(cdp: CDPSession, file: string): Promise<number> {
   if (!TRACE) return 0;
   const done = new Promise<string>((resolve, reject) => {
@@ -349,6 +370,7 @@ async function orderCase(
     // The buildable's file has landed and its pictures are still encoded: else the run says nothing.
     await page.waitForFunction((u) => (window as unknown as W).__lions?.renderer.coldUnitTypes.has(u) === true, c.unit);
     log.conditions = await conditions(page);
+    const stopCpu = await startCpu(page, c.cpu, path.join(OUT, `${c.name}.cpuprofile`));
     log.speed = await setSpeed(page, c.speed);
     const tile = page.locator(`.rl-dock [data-unit="${c.unit}"]`).first();
     const box = await tile.boundingBox();
@@ -374,6 +396,7 @@ async function orderCase(
     await page.mouse.up();
     await sleep(2500);
     log.traceBytes = await stopTrace(cdp, path.join(OUT, `${c.name}.trace.json`));
+    log.cpuBytes = await stopCpu();
     log.page = await pageLog(page);
     log.after = await page.evaluate((u) => {
       const L = (window as unknown as W).__lions as unknown as {
@@ -398,6 +421,7 @@ async function qasabCase(
   const { page, close } = await boot(browser, base, c, errors);
   try {
     log.conditions = await conditions(page);
+    const stopCpu = await startCpu(page, c.cpu, path.join(OUT, `${c.name}.cpuprofile`));
     await sleep(3000);
     if (!c.live) {
       // By hand, in slices, as the reading on RL Old Mac did to earn the logistics: no frame of the running loop sees
@@ -420,6 +444,7 @@ async function qasabCase(
     }
     log.readToTick = await tickNow(page);
     log.traceBytes = await stopTrace(cdp, path.join(OUT, `${c.name}.trace.json`));
+    log.cpuBytes = await stopCpu();
     log.page = await pageLog(page);
   } finally {
     await close();
