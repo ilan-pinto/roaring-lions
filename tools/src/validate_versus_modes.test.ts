@@ -118,6 +118,16 @@ describe('the shipped win-mode files', () => {
       expect(shipped.find((s) => s.doc.map === map)!.doc.modes.points, map).toMatchObject({ target });
     }
     expect(shipped.find((s) => s.doc.map === 'wadi_tarfan_l')!.doc.modes.points).toMatchObject({ per_value_destroyed: 1, target: 600 });
+    // GH-2981: where Beit Sahwan's two declared west grounds stand, literals from the one judgement of 25 Dec 2026 (bot games, 2,400 fresh
+    // seeds, with the joint driving change): east 61.0% at (12,14) and (12,28); east 54.0% here, and 49.2% with every start moved by up to
+    // 0.05 tile. The bot stands each group on ONE tile of a ground, so a single row of west_a moved the room by 28 points on the tuning
+    // seeds: moving either ground, or what the bot aims at, is a re-fit. Read the room again before changing a number here.
+    expect(shipped.find((s) => s.doc.map === 'beit_sahwan_outskirts')!.doc.modes.points!.zones).toEqual([
+      { zone: 'clinic', per_min: 40 },
+      { zone: 'tunnel_mouth_west', per_min: 20 },
+      { zone: 'west_a', per_min: 40, at: [12, 16], size: [6, 6] },
+      { zone: 'west_b', per_min: 40, at: [12, 29], size: [6, 6] },
+    ]);
   });
 
   it('GH-976 P4: the symmetric maps are point-symmetric tile for tile (rows and elevation), the two others are not: so the symmetry the next tests ask is a fact about the map', () => {

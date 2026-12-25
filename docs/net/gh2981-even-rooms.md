@@ -101,10 +101,81 @@ What the two tables say:
 - Parting the east's grounds takes its wipes away (3 to 10 of 300 against 49) and makes the room a race on income:
   20 a minute gives it to the west, 40 to the east. The ruling is to move ground, not rates (players see a place).
 
+## Beit Sahwan points: the positions round the fair point, on the joint tree (tuning seeds; west %, fixed / varied)
+
+300 games a cell (+-5.6). Rows are the top row of west_a, columns of west_b. Shipped (14, 28): 37.0 / 35.7.
+
+|      | b 26 | b 27 | b 28 | b 29 |
+|---|---|---|---|---|
+| a 15 | 50.0 / 60.0 | 63.0 / 61.3 | 67.0 / 69.7 | 60.7 / 67.0 |
+| a 16 | 57.7 / 59.0 | 56.0 / 53.3 | 48.7 / 55.7 | 49.0 / 49.7 |
+| a 17 | 52.7 / 61.3 | 46.0 / 50.7 | 48.7 / 51.3 | 43.7 / 49.3 |
+
+Three finalists at 1,000 games (+-3.1), joint tree:
+
+| a, b | what moves | fixed | varied | decided by points (fixed) |
+|---|---|---|---|---|
+| 14, 28 (shipped) | | 38.8 | 39.5 | 84% |
+| 16, 28 | west_a two rows south | 51.0 | 55.2 | 75% |
+| **16, 29** | west_a two rows south, west_b one row south | **48.9** | **50.6** | **82%** |
+| 17, 28 | west_a three rows south | 48.3 | 51.9 | 67% (under the 70% bar) |
+
+Chosen: **a 16, b 29**. It is the level one on both kinds of start, its neighbours agree with it, and it leaves the most
+games to the points. The one-ground move (16, 28) is smaller but leans west on varied starts and ends a quarter of its
+games with the west wiped out.
+
+## The judgement (once): joint tree, 2,400 fresh seeds (500000 to 502399), 95% range
+
+| Room | start | before | after |
+|---|---|---|---|
+| Beit Sahwan points | fixed | west 39.0 (37.0-40.9) | west 46.0 (44.1-48.0) |
+| Beit Sahwan points | varied by 0.05 tile | west 40.2 (38.2-42.1) | west 50.8 (48.8-52.8) |
+| Beit Sahwan annihilation | fixed | west 60.4 (58.4-62.3) | west 60.4 (58.4-62.3), no game differs |
+| Beit Sahwan annihilation | varied by 0.05 tile | west 61.0 (59.1-63.0) | west 61.0 (59.1-63.0), no game differs |
+
+- The points room goes from east 61.0% to east 54.0% as the drift check plays it (the range reaches 55.9), and is level
+  on varied starts. The tuning seeds had read 48.9: it gave back three points on fresh ones, as a fitted setting does.
+- The map has two open rooms, both the KDF mirror, and no KDF-against-Sarim room. The annihilation room does not read the
+  mode file: not one of its 2,400 games changed. Its own lean (west 60%) is a separate finding, with no cause measured yet.
+- The room's own gates on the changed file (dev tree, 96 other seeds, `pnpm versus:probe -- --mode=points`): within the
+  bar (54.2%), 83% decided by points, a passive seat loses 96 of 96 from either end.
+- What it rests on: bot games. The bot stands each group on one tile of a ground, and one row of west_a moved the room
+  28 points on the tuning seeds, so this is a setting fitted to the bot, as the room's two earlier fits were. If the bot's
+  aim or its split changes, read the room again (`tools/src/validate_versus_modes.test.ts` pins the two positions and says so).
+
+## Every open room, fixed against varied starts (dev a7046a608; stopped part way, 25 Dec)
+
+Seeds 400000 on, 1,000 games a column unless said; west %, 95% range. Read with `--vary-start=0.05`.
+
+| Room | fixed | varied |
+|---|---|---|
+| Beit Sahwan annihilation | 59.2 (56.1-62.2) | 60.6 (57.5-63.6) |
+| Beit Sahwan points (as shipped) | 39.3 (36.3-42.4) | 40.9 (37.9-44.0) |
+| Tel Marum annihilation | 47.1 (44.1-50.2) | 46.0 (42.9-49.1) |
+| Tel Marum points | 48.8 (45.7-51.9) | 48.9 (45.8-52.0) |
+| Wadi Tarfan annihilation | 47.4 (44.3-50.5) | 51.2 (48.1-54.3) |
+| Wadi Tarfan camp | 49.9 (46.9-53.0) | 47.6 (44.6-50.7) |
+| Wadi Tarfan points | 53.6 (50.5-56.7) | 50.2 (47.1-53.3) |
+| Wadi Tarfan flag | 47.5 (44.4-50.6) | 47.7 (44.7-50.8) |
+| Wadi Tarfan camp, KDF hosts against Sarim | 53.4 (50.3-56.5) | 54.9 (51.8-58.0) |
+| Milh Flats camp (2,400, seeds 500000 on) | 61.5 (59.5-63.4) | 53.4 (51.4-55.4) |
+| Wadi Tarfan camp, Sarim hosts (300 only) | 48.7 (43.1-54.3) | 46.7 (41.1-52.3) |
+| Milh Flats annihilation (300 only) | 48.3 (42.7-54.0) | 55.3 (49.7-60.9) |
+| Milh Flats points (300 only) | 40.3 (34.9-46.0) | 35.7 (30.5-41.2) |
+| Rujm Sawda annihilation (300 only) | 52.0 (46.4-57.6) | 52.0 (46.4-57.6) |
+| Rujm Sawda points (300 only) | 46.7 (41.1-52.3) | 50.3 (44.7-56.0) |
+| Rujm Sawda flag (300 only) | 44.0 (38.5-49.7) | 47.7 (42.1-53.3) |
+
+So far only Milh Flats camp changes its verdict with varied starts. Two rooms lean on both kinds of start, so their lean
+is the ground's or the bot's and not one opening's: Beit Sahwan annihilation (west 60%) and Milh Flats points (east 60 to
+64% on 300 games). Not read yet: the 16 slow rooms (economy rooms, the two large maps, Long Crest).
+
 ## Left
-- Beit Sahwan points: read the positions round (a 16, b 26-27) on the joint tree, pick one, judge once on 500000-502399 on
-  the joint tree with fixed and varied starts, with the map's annihilation room beside it.
-- Every open room, fixed against varied starts (the table), and a cause each for Milh Flats points and Beit Sahwan
-  annihilation.
-- The room's own gates (`pnpm versus:probe -- --mode=points`), validate:data, the map tests, factory:verify.
-- A top-down before and after sheet for the lead.
+- Causes, no fixes yet: Milh Flats points and Beit Sahwan annihilation. One lead for Milh Flats points: the bot's aim
+  tile on each tell falls on its blocked 2x2 crown and is sent to the first open tile in reading order, so the two seats'
+  aims are not half-turn twins. Not tested.
+- The table: six quick rooms from 300 to 1,000 games, then the 16 slow rooms at 300, going on only with those outside
+  45 to 55.
+- The chosen setting under other bot habits (sent to two grounds or one; starts varied by a quarter tile) and on today's
+  dev at 1,000 games: started, not finished.
+- The lead sees the top-down sheet before anything lands (`factory:verify` passes on this branch: all ten gates).

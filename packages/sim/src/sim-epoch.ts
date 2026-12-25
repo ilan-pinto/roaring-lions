@@ -144,6 +144,10 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 10, fingerprint 1873924556: Beit Sahwan's points race (GH-2981). `data/versus/modes/beit_sahwan_outskirts.json` moves its two declared
+// west grounds (west_a (12,14) -> (12,16), west_b (12,28) -> (12,29)). Only a versus points room on that map reads them; no mission does, a
+// versus room keeps no mid-mission save, and no pin, snapshot row or `tuning.ts` export moved: the epoch stays 10 and the fingerprint follows
+// the file (2748736289 -> 1873924556 on dev a7046a608; a branch that lands first and moves the record takes this line's number again).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1873924556 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
