@@ -95,6 +95,10 @@ export interface MotionTeam {
    *  Rifle Squad's neck takes none (GH-826 step 2): with the 10 degrees the NVG tubes of the kit's tier 3 land in the support
    *  hand (17.8 mm) and the mono tubes and the mount in the support forearm (5-6 mm); with none, no pair is over 4 mm. */
   readonly pinnedFold?: Partial<Record<'spine' | 'neck' | 'head', number>>;
+  /** A figure's place moved over the ground, `[forward, anatomical right]` metres, by his prefix: for a team whose men
+   *  were laid out inside each other. It moves him in every clip, his walker and his corpse with him
+   *  (`motion/places.ts`), so no transition slides him. */
+  readonly places?: Readonly<Record<string, readonly [number, number]>>;
 }
 
 const rifles = (prefixes: string[], slots?: [number, number][]): FigureSpec[] =>
@@ -230,7 +234,12 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
   },
   // The crew-served teams' walkers (`*w`, D6): they march between positions.
   // Unit polish (14 Oct): the gunner on the gun, and a `fire` (`crew-fire.ts`).
-  atgm_cell: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, crewFire: true, speedTiles: 0.7 },
+  // GH-3133: the two were laid out 0.57 m apart and knelt inside each other (103 mm at rest, 51 mm pinned). The second
+  // man gives the gunner 0.34 m, to his own left and a little forward, in every clip; the gunner stays at his launcher.
+  atgm_cell: {
+    figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, crewFire: true, speedTiles: 0.7,
+    places: { atgm_crew1: [0.08, -0.33] },
+  },
   mortar_crew: { figures: [], hold: false, kneel: false, formation: false, stride: true, ground: true, crewFire: true, speedTiles: 0.6 },
   // GH-709 Phase 7: the Zaron Missile Team -- mortar_team's leader with his
   // carbine (the hold), and atgm_cell's crew-served `fire`: the gunner seated
