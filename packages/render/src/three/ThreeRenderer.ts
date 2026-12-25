@@ -171,7 +171,7 @@ import {
 } from './camera';
 import { structureAtScreenThree, structureBoxes } from './structure-pick';
 import { GateArtLayer, GateProxyLayer, missingGateLeaves, reportGateLeavesMissing } from './gate-mesh';
-import { createSceneLights, DAY_LIGHTS, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
+import { createSceneLights, DAY_LIGHTS, leanShadowMap, shadowBoxRadius, shadowIntensityOf, withLightOverride, withEnvironmentFill, type ResolvedLights, type SceneLights } from './lighting';
 import { EnvironmentRegistry } from './environment';
 import { envClassOfDecorMesh, type EnvClass } from './environment-classes';
 import { fitShadowBox, type ShadowFitMode, type ShadowFitResult } from './shadow-fit';
@@ -4359,6 +4359,7 @@ export class ThreeRenderer implements Renderer {
     // PCF, which since r182 IS the soft filter: five hardware-compared taps
     // on a Vogel disk, rotated per pixel, `shadow.radius` texels wide).
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    leanShadowMap(this.sceneLights.sun, this.renderer);
     this.fitToHost();
     // Shell upgrade Phase 1: the one read of the quality preset this method
     // needs, so the chain builder below and the AO guard after it agree on
@@ -13080,7 +13081,10 @@ export class ThreeRenderer implements Renderer {
     for (const t of this.buildingMeshWreckTemplates.values()) entries.push(['templates: buildings', t.root]);
     const extra: [string, THREE.Texture][] = [];
     const shadow = this.sceneLights.sun.shadow.map;
-    if (shadow) extra.push(['shadow map', shadow.texture]);
+    if (shadow) {
+      extra.push(['shadow map', shadow.texture]);
+      if (shadow.depthTexture) extra.push(['shadow map', shadow.depthTexture]);
+    }
     if (this.post) {
       extra.push(['post chain', this.post.composer.renderTarget1.texture]);
       extra.push(['post chain', this.post.composer.renderTarget2.texture]);

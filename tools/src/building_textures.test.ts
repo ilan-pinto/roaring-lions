@@ -151,7 +151,8 @@ describe('the shipped ruins and their standing buildings', () => {
       if (range.green[0] === range.green[1] && range.blue[0] === range.blue[1]) flat[sha] = { green: range.green[0], blue: range.blue[0] };
     }
     expect(flat).toEqual({ cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0: { green: 203, blue: 1 } });
-    expect(FLAT_METAL_ROUGHNESS).toEqual(flat);
+    // `jpeg-js` rounds the green to 203; Chromium and Firefox read 204 (GH-3173, read back from a texture), and the table says what is drawn.
+    expect(FLAT_METAL_ROUGHNESS).toEqual({ cd577d751fc611805c478729a0d9f35759760204a6348f253c28b82c530dc7c0: { green: 204, blue: 1 } });
   });
 
   it('no base colour and no normal map carries the flat picture\'s bytes', () => {

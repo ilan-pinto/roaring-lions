@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { markColdTexture } from './gltf-loader';
 import { disposeBuildingMeshTemplate, type BuildingMeshTemplate } from './mesh-building';
-import { dropFlatMetalRoughness, imageDigest, imageKeyOf, keyGltfTextures, picturesOf, setImageKey, SharedTextures, sharedTexturesOf } from './shared-textures';
+import { dropFlatMetalRoughness, imageDigest, imageKeyOf, keyGltfTextures, packNormalMaps, picturesOf, setImageKey, SharedTextures, sharedTexturesOf } from './shared-textures';
 
 function named(key: string | null, init: (t: THREE.Texture) => void = () => {}): THREE.Texture {
   const t = new THREE.Texture();
@@ -136,6 +136,42 @@ describe('SharedTextures.adopt', () => {
     expect(pool.size).toBe(3);
   });
 
+  // GH-3173: each setting on its own. The list is written out here, not read from `samplingOf`.
+  it.each<[string, (t: THREE.Texture) => void]>([
+    ['wrapS', (t) => (t.wrapS = THREE.RepeatWrapping)],
+    ['wrapT', (t) => (t.wrapT = THREE.RepeatWrapping)],
+    ['magFilter', (t) => (t.magFilter = THREE.NearestFilter)],
+    ['minFilter', (t) => (t.minFilter = THREE.LinearFilter)],
+    ['anisotropy', (t) => (t.anisotropy = 8)],
+    ['format', (t) => (t.format = THREE.RedFormat)],
+    ['type', (t) => (t.type = THREE.HalfFloatType)],
+    ['colorSpace', (t) => (t.colorSpace = THREE.SRGBColorSpace)],
+    ['flipY', (t) => (t.flipY = false)],
+    ['generateMipmaps', (t) => (t.generateMipmaps = false)],
+    ['premultiplyAlpha', (t) => (t.premultiplyAlpha = true)],
+    ['unpackAlignment', (t) => (t.unpackAlignment = 1)],
+    ['channel', (t) => (t.channel = 1)],
+    ['offset.x', (t) => (t.offset.x = 0.5)],
+    ['offset.y', (t) => (t.offset.y = 0.5)],
+    ['repeat.x', (t) => (t.repeat.x = 2)],
+    ['repeat.y', (t) => (t.repeat.y = 2)],
+    ['rotation', (t) => (t.rotation = 1)],
+    ['center.x', (t) => (t.center.x = 0.5)],
+    ['center.y', (t) => (t.center.y = 0.5)],
+    ['mapping', (t) => (t.mapping = THREE.EquirectangularReflectionMapping)],
+    ['internalFormat', (t) => (t.internalFormat = 'RGBA8')],
+  ])('does not share a picture that differs only in %s, and shares it when nothing differs', (_name, change) => {
+    const pool = new SharedTextures();
+    const first = model({ map: named('bytes') });
+    pool.adopt(first);
+    const other = model({ map: named('bytes', change) });
+    expect(pool.adopt(other)).toBe(0);
+    expect(other[0].map).not.toBe(first[0].map);
+    const same = model({ map: named('bytes') });
+    expect(pool.adopt(same)).toBe(1);
+    expect(same[0].map).toBe(first[0].map);
+  });
+
   it('never makes a cold texture the shared copy: a warm model that comes later keeps its own', () => {
     // Red if a cold texture is pooled: the standing building would draw the ruin's 1x1 stand-in.
     const pool = new SharedTextures();
@@ -226,22 +262,22 @@ describe('dropFlatMetalRoughness', () => {
     expect(dropFlatMetalRoughness([m])).toBe(1);
     expect(m.roughnessMap).toBeNull();
     expect(m.metalnessMap).toBeNull();
-    // Literals: green 203 and blue 1 of 255.
-    expect(m.roughness).toBeCloseTo(0.7960784, 6);
+    // Literals: green 204 and blue 1 of 255.
+    expect(m.roughness).toBeCloseTo(0.8, 6);
     expect(m.metalness).toBeCloseTo(0.0039216, 6);
     expect(m.normalMap).toBe(normal);
     expect(freed.n).toBe(1);
     expect(close).toHaveBeenCalledTimes(1);
     // The mark a scar reads (`building-damage.ts`): this roughness was a picture, and a clone carries the mark.
-    expect(m.userData.rlRoughnessWasPicture).toBe(true);
-    expect(m.clone().userData.rlRoughnessWasPicture).toBe(true);
+    expect(m.userData.rlRoughnessWasPicture).toBe(204 / 255);
+    expect(m.clone().userData.rlRoughnessWasPicture).toBe(204 / 255);
   });
 
   it('multiplies the factors the file gave, never replaces them', () => {
     const orm = named(FLAT);
     const m = new THREE.MeshStandardMaterial({ roughnessMap: orm, metalnessMap: orm, roughness: 0.5, metalness: 0.5 });
     dropFlatMetalRoughness([m]);
-    expect(m.roughness).toBeCloseTo(0.3980392, 6);
+    expect(m.roughness).toBeCloseTo(0.4, 6);
     expect(m.metalness).toBeCloseTo(0.0019608, 6);
   });
 
@@ -265,5 +301,24 @@ describe('dropFlatMetalRoughness', () => {
     expect(m.roughnessMap).toBeNull();
     expect(m.aoMap).toBe(orm);
     expect(freed.n).toBe(0);
+  });
+});
+
+describe('packNormalMaps', () => {
+  it('stores a normal map in two channels and touches no other picture', () => {
+    const [map, normalMap, roughnessMap] = [named('base'), named('normal'), named('orm')];
+    packNormalMaps([new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap, metalnessMap: roughnessMap })]);
+    expect([map.format, normalMap.format, roughnessMap.format]).toEqual([THREE.RGBAFormat, THREE.RGFormat, THREE.RGBAFormat]);
+  });
+
+  it('leaves an object-space normal map, whose blue has a sign, and a picture another slot reads', () => {
+    const object = named('object');
+    const both = named('both');
+    packNormalMaps([
+      new THREE.MeshStandardMaterial({ normalMap: object, normalMapType: THREE.ObjectSpaceNormalMap }),
+      new THREE.MeshStandardMaterial({ normalMap: both, aoMap: both }),
+      new THREE.MeshBasicMaterial(),
+    ]);
+    expect([object.format, both.format]).toEqual([THREE.RGBAFormat, THREE.RGBAFormat]);
   });
 });

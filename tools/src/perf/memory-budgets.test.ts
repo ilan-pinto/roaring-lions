@@ -40,7 +40,9 @@ function walk(over: Partial<Record<string, Parameters<typeof reading>[1]>> = {})
   return [
     reading('menu', over.menu),
     reading('board', { js: 30, gpu: 50, proc: 600, ...over.board }),
+    reading('start a', { gpu: 240, ...over.start }),
     reading('mission a', { js: 120, gpu: 250, proc: 1800, ...over.mission }),
+    reading('late a', { js: 200, gpu: 290, proc: 5000, bmp: 900, ...over.late }),
     reading('menu after a', { js: 55, ...over.after }),
   ];
 }
@@ -66,6 +68,17 @@ describe('judge', () => {
     const f = failures(walk(over as never));
     expect(f.length).toBeGreaterThan(0);
     expect(f.some((d) => re.test(d))).toBe(true);
+  });
+
+  it('holds the start and the late reading to the mission\'s GPU ceiling, and to nothing else (GH-3173)', () => {
+    expect(failures(walk({ start: { gpu: 301 } }))).toEqual(['start a: GPU ledger 301.0 MiB <= 300 (mission)']);
+    expect(failures(walk({ late: { gpu: 301, js: 200, proc: 5000 } }))).toEqual(['late a: GPU ledger 301.0 MiB <= 300 (mission)']);
+  });
+
+  it('a walk that did not read the heaviest mission at the start, or late, fails', () => {
+    for (const kind of ['start', 'late']) {
+      expect(failures(walk().filter((r) => r.label !== `${kind} a`))).toEqual([`no "${kind}" reading: the heaviest mission was not read (GH-3173)`]);
+    }
   });
 
   it('refuses to pass a walk with no baseline or no mission', () => {
@@ -138,7 +151,9 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
       [
         reading('menu', { js: FIRST, gpu: 243, proc: 842, nodes: 501 }),
         reading('board', { js: 25.2, gpu: 138, proc: 625, nodes: 650 }),
+        reading('start a'),
         reading('mission a', { js: 147, gpu: 889, proc: 2046, bmp: 64 }),
+        reading('late a'),
         reading('menu after a', { js: 77.6, gpu: 243, proc: 1183, nodes: 501, ...after }),
       ],
       ci
@@ -157,7 +172,7 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     // lower first menu shows the percentage on its own below.
     expect(withModule({ js: 78.5 }).some((d) => /JS heap \+ ArrayBuffers 78\.5 MiB <= 78 \(menu after a mission\)/.test(d))).toBe(true);
     const bound = judge(
-      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
+      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('start a'), reading('late a'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
       ci
     )
       .filter((v) => !v.ok)
@@ -165,13 +180,13 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     expect(bound).toEqual([]);
     // +27.5% still fails (51.0 over a first menu of 40.0), and exactly +27% passes (50.8).
     const leakOf = (after: number): string[] =>
-      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
+      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('start a'), reading('late a'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
         .filter((v) => !v.ok && /\(leak\)/.test(v.detail))
         .map((v) => v.detail);
     expect(leakOf(51.0).some((d) => /JS \+11\.0 MiB \(\+27\.5%\) over the first menu's 40\.0 <= \+27% \(leak\)/.test(d))).toBe(true);
     expect(leakOf(50.8)).toEqual([]);
     // The CI reading the ruling answers (run 45855445130): +26.9% over a first menu of 58.5 now passes.
-    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
+    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('start a'), reading('late a'), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
   });
 
   it('a mission\'s world left alive per mission still goes red, on the limits that were not moved', () => {
@@ -391,7 +406,9 @@ describe('the production-bundle budgets (GH-2905)', () => {
       reading('menu', { js: 40.6, gpu: 242.4, proc: 911.4 }),
       reading('board', { js: 16.3, gpu: 138.3, proc: o.board ?? 680.2 }),
       reading('menu (again, after the board)', { js: 41.5, gpu: 242.4, proc: o.menu ?? 1038.8 }),
+      reading('start a'),
       reading('mission a', { js: 90.5, gpu: 884.2, proc: o.mission ?? 2428.9, bmp: 128 }),
+      reading('late a'),
       reading('menu after a', { js: 49.8, gpu: 242.4, proc: o.after ?? 1566.5 }),
     ];
     expect(proc(ci())).toEqual([]);
