@@ -291,7 +291,8 @@ describe('GH-3167: the first frame stops before the mission would pass its graph
     for (const [id, mib] of [[FIELDED, 1], ['technical', 50], ['gun_truck', 60], [SMALL, 1]] as const) paint(t(id), mib);
     const box = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ map: picture(ballast) }));
     if (where === 'scene') g.priv.scene.add(box);
-    else if (where === 'soldiers') p.meshUnitTemplates.set('x', [{ root: box }]);
+    // A whole template as far as a clone reads one: GH-3181's first frame stands a figure of every soldier type too.
+    else if (where === 'soldiers') p.meshUnitTemplates.set('x', [{ root: box, clips: new Map(), clipScale: new Map() }]);
     else if (where === 'buildings') p.buildingMeshIdleTemplates.set('x', { root: box });
     else if (where === 'ruins') p.buildingMeshWreckTemplates.set('x', { root: box });
     else paint(t(FIELDED), ballast);

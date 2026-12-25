@@ -696,7 +696,7 @@ import {
 import { kitLodIsFar, setKitDrawRange, setKitLod } from './units/vehicle-kit';
 import { INFANTRY_KIT_ENABLED } from './units/infantry-kit';
 import { SIDE_1_TEMPLATE_SUFFIX, splitTemplateKey, templateKey, templateKitTiers } from './units/kit-template-key';
-import { warmWithin } from './units/warm-budget';
+import { WARM_CEILING_BYTES, warmWithin } from './units/warm-budget';
 import { collectWorksObservers } from './works-observers';
 import {
   attachConstructionClip,
@@ -1515,6 +1515,11 @@ export class ThreeRenderer implements Renderer {
   /** Drawn frames the figures still have to stand (0: none stand), and whether the render under way has drawn them. */
   private vehicleWarmFrames = 0;
   private vehicleWarmDrawn = false;
+  /** GH-3181: whether the first frame's look at the soldier templates has run (`warmSoldierTypes`), and its figures, for that frame alone. */
+  private soldierTypesWarmed = false;
+  private soldierWarmFigures: MeshUnitEntity[] = [];
+  /** What `warmSoldierTypes` decided, for the measuring tools: nothing in a frame reads it. */
+  soldierWarmReport: { heldMiB: number; warmed: string[] } | null = null;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -4980,6 +4985,8 @@ export class ThreeRenderer implements Renderer {
       disposeMeshUnitEntity(entity);
     }
     this.meshUnitEntities.clear();
+    // A mission left in the one frame a warm figure stands (GH-3181).
+    this.endSoldierWarm();
     // Mesh units mid-death-fade own a per-entity material clone
     // (`beginMeshDeathFade`) that nothing else disposes -- `endMeshDeathFade`
     // restores the shared template material first (harmless here, since
@@ -5573,6 +5580,7 @@ export class ThreeRenderer implements Renderer {
       this.post.render();
     } else this.renderer.render(this.scene, camera);
     this.endVehicleWarm();
+    this.endSoldierWarm();
     this.disposeRetired();
   }
 
@@ -12221,7 +12229,10 @@ export class ThreeRenderer implements Renderer {
    * this costs nothing beyond the CPU-side interpolation already paid.
    */
   private updateMeshUnits(alpha: number, dtMs: number): void {
+    const firstLook = !this.soldierTypesWarmed;
+    this.soldierTypesWarmed = true;
     if (this.meshUnitTemplates.size === 0) return;
+    if (firstLook) this.warmSoldierTypes();
 
     const dtSeconds = this.frameDtSeconds(dtMs);
     const st = this.sim.state;
@@ -13194,6 +13205,22 @@ export class ThreeRenderer implements Renderer {
    * mission stays under its graphics memory limit; one that is over already warms nothing (`units/warm-budget.ts`). Called before any vehicle stands in the scene, once.
    */
   private vehicleTypesToWarm(): string[] {
+    const { own, later } = this.vehicleWarmCandidates();
+    const order = this.opts.vehicleOrder ?? [];
+    const rank = (key: string): number => {
+      const at = order.indexOf(splitTemplateKey(key).typeId);
+      return at < 0 ? order.length : at;
+    };
+    // The templates' own order is the order their files happened to load in, so a tie is broken by name.
+    later.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+    const { held, bytes } = this.startInventory(own, later);
+    const warmed = warmWithin(held, own, later.map((key) => ({ key, bytes: bytes.get(key) ?? 0 })));
+    this.vehicleWarmReport = { heldMiB: held / 1048576, warmed, cold: [...own, ...later].slice(warmed.length) };
+    return warmed;
+  }
+
+  /** The vehicle template keys a first frame may draw: `own` the viewer has on the field, `later` the rest. A cold type and a swarm are in neither. */
+  private vehicleWarmCandidates(): { own: string[]; later: string[] } {
     const st = this.sim.state;
     const fielded = new Set<string>();
     for (let i = 0; i < this.snapshottedCount; i++) {
@@ -13207,14 +13234,14 @@ export class ThreeRenderer implements Renderer {
       if (this.coldUnitTypes.has(typeId) || this.swarmBatches.has(typeId)) continue;
       (fielded.has(key) ? own : later).push(key);
     }
-    const order = this.opts.vehicleOrder ?? [];
-    const rank = (key: string): number => {
-      const at = order.indexOf(splitTemplateKey(key).typeId);
-      return at < 0 ? order.length : at;
-    };
-    // The templates' own order is the order their files happened to load in, so a tie is broken by name.
-    later.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+    return { own, later };
+  }
 
+  /**
+   * What the mission holds at its first frame, in bytes of geometry and pictures: the scene, every soldier template (on the field or
+   * not), the buildings and their ruins if loaded, the viewer's `own` vehicles and the shadow map. And what each of `later` would add.
+   */
+  private startInventory(own: readonly string[], later: readonly string[]): { held: number; bytes: Map<string, number> } {
     const HELD = 'held';
     const entries: [string, THREE.Object3D][] = [[HELD, this.scene]];
     for (const list of this.meshUnitTemplates.values()) for (const t of list) entries.push([HELD, t.root]);
@@ -13229,10 +13256,53 @@ export class ThreeRenderer implements Renderer {
     const bytes = new Map(buildInventory(entries).groups.map((g) => [g.label, g.geometryBytes + g.textureBytes]));
     // The shadow map is made by the first render, which is still to come.
     const shadow = this.sceneLights.sun.shadow.mapSize;
-    const held = (bytes.get(HELD) ?? 0) + shadow.x * shadow.y * 4;
-    const warmed = warmWithin(held, own, later.map((key) => ({ key, bytes: bytes.get(key) ?? 0 })));
-    this.vehicleWarmReport = { heldMiB: held / 1048576, warmed, cold: [...own, ...later].slice(warmed.length) };
-    return warmed;
+    return { held: (bytes.get(HELD) ?? 0) + shadow.x * shadow.y * 4, bytes };
+  }
+
+  /**
+   * GH-3181: the first soldier of a type to come into view froze the game as a vehicle's did (GH-3167). Traced on Ein Qasab III
+   * (ANGLE Metal, an M5 Pro, a busy machine, two runs): the frame the enemy's motorbike team came out of the fog was 80 and 83 ms,
+   * its two pictures going to the graphics card whole and one program built. three uploads and compiles at the first DRAW, and an
+   * enemy in the fog, a later wave or a reinforcement is not drawn at the start. So the first frame, behind the loading screen,
+   * draws one figure of every soldier template the mission has loaded, `WARM_DISTANCE` tiles off the map, as a living one is drawn:
+   * outlined, in the shadow pass, and never culled. They stand for that one frame.
+   *
+   * ONE look, at the first frame, like `warmVehicleTypes`. A build-menu type is cold then and is left alone, and a type that
+   * lands later still pays at its first draw. The memory rule is the vehicles' (`units/warm-budget.ts`): `startInventory` already
+   * counts every soldier template as held, so this adds nothing to what that limit was reckoned with, and a mission that is over
+   * it already warms no soldier either. A node boot has its own (`warmSoldiersOnNode`). `window.__rlProgramWarm = false` turns it off.
+   */
+  private warmSoldierTypes(): void {
+    if (!programWarmOn() || this.nodeDrawn()) return;
+    const { held } = this.startInventory(this.vehicleWarmCandidates().own, []);
+    const warmed: string[] = [];
+    this.soldierWarmReport = { heldMiB: held / 1048576, warmed };
+    if (held > WARM_CEILING_BYTES) return;
+    for (const [key, variants] of this.meshUnitTemplates) {
+      const { typeId, side } = splitTemplateKey(key);
+      if (this.coldUnitTypes.has(typeId)) continue;
+      for (const template of variants) {
+        const figure = instantiateMeshUnit(template, typeId);
+        attachMeshSilhouette(figure.root, this.silhouetteMaterialFor(side));
+        setFarShadow(figure.root, this.farShadow);
+        figure.root.traverse((o) => {
+          o.frustumCulled = false;
+        });
+        figure.root.position.set(-WARM_DISTANCE, 0, -WARM_DISTANCE);
+        this.scene.add(figure.root);
+        this.soldierWarmFigures.push(figure);
+      }
+      warmed.push(key);
+    }
+  }
+
+  /** After the render that drew them: the soldier figures go. What they put on the graphics card stays. */
+  private endSoldierWarm(): void {
+    for (const figure of this.soldierWarmFigures) {
+      this.scene.remove(figure.root);
+      disposeMeshUnitEntity(figure);
+    }
+    this.soldierWarmFigures.length = 0;
   }
 
   /** A clone of `template` as `updateVehicleMeshes` first stands one up, its parts recorded and its team's materials on. */

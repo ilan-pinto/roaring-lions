@@ -53,6 +53,12 @@ On eight missions the ledger rose 5.7 to 18.1 MiB more than the vehicles account
 already, and three rose by the same amount. It is a soldier type (`rpg_team`), the civilians or the smoke picture coming into sight. The fourth is a depth buffer
 the size of the canvas.
 
+GH-3181 moved the soldier types to the first frame as well, on the default path (`warmSoldierTypes`; a node boot already had
+`warmSoldiersOnNode`). Named on Ein Qasab III by `tools/src/perf/frame-gap-trace.ts` (`+names`): the frame the enemy's motorbike team
+came out of the fog sent its two pictures to the graphics card whole and built one program, 80 and 83 ms on two busy runs. The limit
+above was already reckoned with every soldier template held, so this changes when those megabytes arrive and not how many. The smoke
+picture (first seen at a mission's first collapse) is still met in play.
+
 ## Loading time
 
 The work falls in the first drawn frame, which comes right after the Deploy click and was already the longest one. Milliseconds of that frame,
