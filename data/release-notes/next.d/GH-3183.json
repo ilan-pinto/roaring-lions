@@ -1,0 +1,6 @@
+{
+  "$comment": "HOLD FOR LEAD: the glint value and the words (GH-3183).",
+  "units": [],
+  "rules": [],
+  "fixes": ["Soldiers' rifles and launch tubes no longer flare white in the sun."]
+}
