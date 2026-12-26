@@ -294,6 +294,9 @@ interface LionsWindow {
   };
 }
 
+/** `main.ts`'s 1 Hz sweep, on a type that reached the field with no mesh asked for (`e6-captures.ts` reads the same line). */
+const STAGED_BY_PREWARM = /reached the field with no mesh queued/i;
+
 function arg(name: string, fallback: string): string {
   const hit = process.argv.slice(2).find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : fallback;
@@ -569,7 +572,12 @@ async function runCapture(): Promise<void> {
     // real one, the capture just needs more wall clock.
     page.setDefaultTimeout(180000);
     page.on('console', (msg) => {
-      if (msg.type() === 'error' || msg.type() === 'warning') console.log(`  page ${msg.type()}: ${msg.text()}`);
+      if (msg.type() !== 'error' && msg.type() !== 'warning') return;
+      // The pre-warm (this file's header) spawns each wanted type by hand. A type the sandbox's own force does not field (the
+      // Sniper Team; not the Anti-Tank or the Mortar Team) is then loaded by the app's 1 Hz sweep, which warns that "its roster
+      // missed it". Here that is this harness's own doing, and no roster in `mesh-catalogue.ts` is wrong.
+      const staged = STAGED_BY_PREWARM.test(msg.text()) ? ' [expected here: the plates pre-warm spawned it, no roster is at fault]' : '';
+      console.log(`  page ${msg.type()}: ${msg.text()}${staged}`);
     });
     page.on('pageerror', (err) => console.log(`  page error: ${err.message}`));
 
