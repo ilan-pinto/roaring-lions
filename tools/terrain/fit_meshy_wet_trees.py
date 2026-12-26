@@ -156,7 +156,7 @@ SRC = {
     "l": "wet-lentisk-20261028-01a183c0/model.glb",
 }
 OAK = dict(cap=2500, bark=230, limbs=5, tufts=380, tuft=0.42, rough=0.10, cell=0.012, blur=1.2, level=0.3)
-SHRUB = dict(src="l", cap=600, bole=0.05, twigs=6, tufts=120, tuft=0.26, rough=0.06)
+SHRUB = dict(src="l", cap=600, bole=0.05, twigs=6, tufts=120, tuft=0.26, rough=0.13, lump=0.5, oval=0.86)
 SPECS = {
     "oak_0": dict(OAK, src="a", h=5.0, w=4.5, bole=2.2, bole_of=0.46, trunk=5.6, crown=7.6, seed=1),
     "oak_1": dict(OAK, src="b", h=4.2, w=3.9, bole=1.4, bole_of=0.40, trunk=5.0, crown=6.6, seed=2, tuft=0.38),
@@ -210,7 +210,7 @@ def roughen(v, f, spec):
     for k in range(3):
         np.add.at(n, f[:, k], fn)
     n /= np.linalg.norm(n, axis=1)[:, None] + 1e-12
-    size = spec["tuft"]
+    size = spec.get("lump", spec["tuft"])
     return v + n * (spec["rough"] * (noise3(v / size, spec["seed"]) + 0.5 * noise3(v / size * 2.1, spec["seed"] + 7)))[:, None]
 
 
@@ -343,10 +343,10 @@ def build(name, **over):
         size, mid = np.ptp(c, axis=0), (c.max(0) + c.min(0)) / 2
         mass = mass.copy()
         for k in (0, 1):
-            mass[:, k] = (mass[:, k] - mid[k]) * spec["w"] / size[k] + mid[k] * 0.4
+            mass[:, k] = (mass[:, k] - mid[k]) * [spec["w"], spec["w"] * spec.get("oval", 1.0)][k] / size[k] + mid[k] * 0.4
         mass[:, 2] = spec["bole"] + (mass[:, 2] - c[:, 2].min()) * (spec["h"] - spec["bole"]) / np.ptp(c[:, 2])
     c = np.concatenate([q[0] for q in parts])  # and the last few centimetres exactly, wood and leaves alike
-    k = np.array([spec["w"], spec["w"], spec["h"] - spec["bole"]]) / np.ptp(c, axis=0)
+    k = np.array([spec["w"], spec["w"] * spec.get("oval", 1.0), spec["h"] - spec["bole"]]) / np.ptp(c, axis=0)
     parts = [((q - c.min(0)) * k + [*(c.min(0)[:2] * k[:2]), spec["bole"]], t) for q, t in parts]
     crown = join("foliage", parts)
     trunk = join("trunk", wood_of(mass))
