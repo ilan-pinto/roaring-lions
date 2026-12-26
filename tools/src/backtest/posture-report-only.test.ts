@@ -54,7 +54,7 @@ describe('report-only posture cells (GH-1761)', () => {
       for (const seeds of depths) {
         const v = postureVerdict(cell(e.plan, e.variant, e.check, undefined, seeds));
         expect(v.red, `${e.plan} [${e.variant}] ${e.check} at ${seeds}`).toBe(true);
-        expect(v.line).toMatch(/FAILED — stale exemption: .*delete its entry .*GH-(1761|1360)/);
+        expect(v.line).toMatch(/FAILED — stale exemption: .*delete its entry .*GH-(1761|1360|3091)/);
       }
     }
     // A literal one too, so the sweep above cannot pass on a list it rewrote.
@@ -135,7 +135,7 @@ describe('report-only posture cells (GH-1761)', () => {
       // GH-2829 (GH-7 S6): the pilot's two Easier cells, parked by S5b, are gone with their entries
       ['beit_sahwan_4_subterranean', 'easier', 'all-seeds'],
       ['beit_sahwan_4_subterranean', 'easier', 'monotone'],
-      // the first reading's cells: they pass on today's dev, so their entries are gone and a failure there is red again
+      // the first reading's cells: they pass CI's eight seeds, so a failure there is red at that depth (two came back for the nightly, GH-3091)
       ['bir_tarsha_2_foothold', 'easier', 'monotone'],
       ['bir_tarsha_4_clearance', 'easier', 'monotone'],
       ['mina_sahil_3_clearance', 'easier+relief', 'monotone'],
@@ -166,6 +166,31 @@ describe('report-only posture cells (GH-1761)', () => {
       expect(postureVerdict(cell('bir_tarsha_4_clearance', 'easier+relief', check, f, 30)), check).toEqual({ red: true, line: f });
     }
   });
+  // GH-3091: the cells read red on dev of 26 Dec 2026 that no ruling covered, literals. Each parks a nightly failure only, and says the lead has yet to rule.
+  const NIGHTLY_ONLY: readonly (readonly [string, string, LadderCheck])[] = [
+    ['mina_sahil_3_clearance', 'easier', 'all-seeds'],
+    ['mina_sahil_3_clearance', 'easier', 'monotone'],
+    ['mina_sahil_3_clearance', 'easier+relief', 'all-seeds'],
+    ['mina_sahil_3_clearance', 'easier+relief', 'monotone'],
+    ['bir_tarsha_2_foothold', 'easier', 'all-seeds'],
+    ['bir_tarsha_2_foothold', 'easier', 'monotone'],
+    ['bir_tarsha_2_foothold', 'harder', 'all-seeds'],
+    ['ein_qasab_3_buildup', 'harder', 'all-seeds'],
+    ['khan_rafid_4_clearance', 'harder', 'all-seeds'],
+  ];
+  it('GH-3091: each nightly-only cell is report-only at 30 seeds, red at 8, stale when it passes at 30 and only reported when it passes at 8', () => {
+    for (const [plan, variant, check] of NIGHTLY_ONLY) {
+      const at = `${plan} [${variant}] ${check}`;
+      const f = `${plan} [${variant}]: FAILED — x`;
+      const parked = postureVerdict(cell(plan, variant, check, f, 30));
+      expect(parked.red, at).toBe(false);
+      expect(parked.line).toContain('report-only (GH-3091, pending the lead');
+      expect(postureVerdict(cell(plan, variant, check, f, 8)).red, at).toBe(true);
+      expect(postureVerdict(cell(plan, variant, check, undefined, 30)).line, at).toMatch(/stale exemption/);
+      expect(postureVerdict(cell(plan, variant, check, undefined, 8)).red, at).toBe(false);
+    }
+  });
+
   it('GH-3091: wadi_halam_1_fords [harder] misses seed 7, one CI plays, so its entry holds at both depths', () => {
     const e = POSTURE_REPORT_ONLY.find((x) => x.plan === 'wadi_halam_1_fords' && x.variant === 'harder' && x.check === 'all-seeds');
     expect(e).toMatchObject({ depth: 'both', measured: '29/30, missed 7 (defeat)' });

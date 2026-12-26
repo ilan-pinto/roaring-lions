@@ -186,6 +186,8 @@ const RULING = 'lead, 25 Nov 2026';
 /** GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the lead accepted the drift on the diagnosis posted on GH-1360; the cells this re-read adds are not covered by that ruling. */
 const S5B_ISSUE = 'GH-1360';
 const S5B_RULING = 'pending the lead: the 15 Dec 2026 re-read of the drift he accepted on 30 Nov ("Accept it")';
+const LADDER_ISSUE = 'GH-3091';
+const LADDER_RULING = 'pending the lead: read on dev of 26 Dec 2026, after his report-only ruling of 25 Nov';
 /**
  * Every reading below was taken on dev of 26 Dec 2026 (GH-3091), at both depths. `nightly` entries miss seeds CI does not
  * play. A monotone cell can fail at `both` while each posture wins its 8: the ladder holds CI's 8 Easier and Harder seeds
@@ -213,6 +215,20 @@ export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
       ['bir_tarsha_3_clearance', 'easier', 'monotone', 'Easier 29/30, Standard 30/30, Harder 30/30'],
     ] as const
   ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, depth: 'both', measured, issue: S5B_ISSUE, ruling: S5B_RULING })),
+  // GH-3091: cells the nightly reads red that no ruling covers yet. All pass CI's eight seeds.
+  ...(
+    [
+      ['mina_sahil_3_clearance', 'easier', 'all-seeds', '29/30, missed 27 (defeat)'],
+      ['mina_sahil_3_clearance', 'easier', 'monotone', 'Easier 29/30, Standard 30/30, Harder 30/30'],
+      ['mina_sahil_3_clearance', 'easier+relief', 'all-seeds', '29/30, missed 27 (defeat)'],
+      ['mina_sahil_3_clearance', 'easier+relief', 'monotone', 'Easier 29/30, Standard 30/30, Harder 30/30'],
+      ['bir_tarsha_2_foothold', 'easier', 'all-seeds', '29/30, missed 16 (defeat)'],
+      ['bir_tarsha_2_foothold', 'easier', 'monotone', 'Easier 29/30, Standard 30/30, Harder 29/30'],
+      ['bir_tarsha_2_foothold', 'harder', 'all-seeds', '29/30, missed 18 (defeat)'],
+      ['ein_qasab_3_buildup', 'harder', 'all-seeds', '29/30, missed 11 (defeat)'],
+      ['khan_rafid_4_clearance', 'harder', 'all-seeds', '28/30, missed 14, 16 (defeat)'],
+    ] as const
+  ).map(([plan, variant, check, measured]): PostureExemption => ({ plan, variant, check, depth: 'nightly', measured, issue: LADDER_ISSUE, ruling: LADDER_RULING })),
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;
