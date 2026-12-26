@@ -33,14 +33,18 @@ export const CUSHION_R_MAX = 0.85;
  * wide bush model (1.8 m across, 0.9 m tall at scale 1) with one or two of the round one against it, each under a metre. A
  * tree roll on the plain stays the single tree it was, of the species the theme names.
  */
-export const MAQUIS_MIN = 2;
-export const MAQUIS_MAX = 3;
+export const MAQUIS_MIN = 3;
+export const MAQUIS_MAX = 5;
 export const MAQUIS_WIDE_VARIANT = 1;
 export const MAQUIS_ROUND_VARIANT = 0;
-export const MAQUIS_SCALE_MIN = 0.8;
-export const MAQUIS_SCALE_MAX = 1.1;
-export const MAQUIS_R_MIN = 0.3;
-export const MAQUIS_R_MAX = 0.6;
+/** The real frame (run 4): clumps under a metre vanished at play zoom and the plain read as empty. Oak scrub stands 1 to 3 m:
+ * the wide bush in the middle is 1.26 to 1.71 m tall (2.5 to 3.4 m across), the round ones about it 1.0 to 1.5 m. */
+export const MAQUIS_MAIN_SCALE_MIN = 1.4;
+export const MAQUIS_MAIN_SCALE_MAX = 1.9;
+export const MAQUIS_SCALE_MIN = 1.1;
+export const MAQUIS_SCALE_MAX = 1.7;
+export const MAQUIS_R_MIN = 0.45;
+export const MAQUIS_R_MAX = 1.0;
 /**
  * Round 2. An outcrop on open ground was any of the three boulder models at up to 2.6 m, and the tall pointed one read as a
  * cone. It is a group now: the low model (0.91 m tall and 2.5 m across at scale 1) under 0.86 m, with one or two smaller

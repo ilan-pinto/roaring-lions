@@ -14,9 +14,9 @@
  * options object, so a boot without them is today's to the bit.
  *
  * Round 2 (the manager's list, after the lead's "still needs improvement"): the open ground is laid out in broad areas by a
- * land field (`terrain/land-field.ts`): red earth where its soil value is high and at the low side of a step, pale worn
+ * land field (`terrain/land-field.ts`): earth where its soil value is high and at the low side of a step, pale worn
  * ground on the rises, grey stone coming through beside a cliff; and a rock top takes earth in its joints, on terrain2's own
- * rock image, which carries height. The earth is `terracotta.1` again, mixed in more weakly than round 1's `mud.0` was.
+ * rock image, which carries height. The earth is round 1's brown `mud.0`: `terracotta.1` read as a stain in the real frame.
  *
  * `&calmground` adds no ground system. It is the shipped terrain2 ground (`terrain2-flag.ts`: the CC0 tiles with height, the
  * soil patches, the mottle) switched on for a highland map, with differences that are all data: the open image is terrain2's
@@ -55,10 +55,10 @@ export const CALM_GROUND_TILE = 'gravelly_sand';
 /** `&calmground`'s palette keys: the open tone, the macro field's bright and dark targets, and the soil patches' tone. */
 export const CALM_GROUND_OPEN = 'limestone.5';
 export const CALM_GROUND_MACRO: readonly [string, string] = ['karst.1', 'mud.0'];
-/** Round 2: the earth is the hills' red earth again (`terracotta.1`), where round 1 had the brown `mud.0`. It is mixed in at
- *  a third of its weight over the broad areas (`LAND_HOLLOW_TONE`), which leaves it about as far from the open tone as
- *  `mud.0` itself is, and at half in a rock top's joints. */
-export const CALM_GROUND_EARTH = 'terracotta.1';
+/** The earth is the brown `mud.0`, as in round 1. Round 2 tried the hills' red earth (`terracotta.1`) at a third of its
+ *  weight and the real frame read it as a stain. It is mixed in at `LAND_HOLLOW_TONE` over the broad areas and at
+ *  `LAND_JOINT_TONE` in a rock top's joints. */
+export const CALM_GROUND_EARTH = 'mud.0';
 /** Round 2, the land field's two tones: stone coming through beside a cliff is the plateau top's own grey, and worn ground
  *  on a rise is one step up the open tone's own ramp. */
 export const CALM_GROUND_STONE = 'karst.2';

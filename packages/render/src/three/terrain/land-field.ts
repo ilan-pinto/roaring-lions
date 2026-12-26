@@ -44,20 +44,28 @@ export const LAND_STONE_POWER = 1.4;
 export const LAND_STONE_BREAK_TILES = 2.2;
 export const LAND_STONE_BREAK_FLOOR = 0.25;
 /** Pockets: `smoothstep(LO, HI, noise)` of a noise of `LAND_POCKET_TILES` a cycle, times `LAND_POCKET_MAX`. */
-export const LAND_POCKET_TILES = 2.6;
-export const LAND_POCKET_LO = 0.02;
-export const LAND_POCKET_HI = 0.42;
-export const LAND_POCKET_MAX = 0.62;
+export const LAND_POCKET_TILES = 1.4;
+export const LAND_POCKET_OCTAVES = 2;
+export const LAND_POCKET_LO = 0.1;
+export const LAND_POCKET_HI = 0.45;
+export const LAND_POCKET_MAX = 0.5;
 /**
- * The mock program's own numbers (`mesh.ts`, `terrain2BlendGlsl`'s `land`). The red earth's tone is mixed in at
+ * A pocket fades out towards a top's edge: none within `LAND_POCKET_EDGE_LO` of a tile that is not cliff, full strength from
+ * `LAND_POCKET_EDGE_HI` (tiles). Earth at the rim and on the ledges matched the open ground beside it in the real frame,
+ * and a blocked edge read as walkable.
+ */
+export const LAND_POCKET_EDGE_LO = 0.35;
+export const LAND_POCKET_EDGE_HI = 0.85;
+/**
+ * The mock program's own numbers (`mesh.ts`, `terrain2BlendGlsl`'s `land`). The earth's tone is mixed in at
  * `LAND_HOLLOW_TONE` of its weight on open ground, where it covers areas many tiles across and has to stay quiet, and at
  * `LAND_JOINT_TONE` in a rock top's joints, which are small. Stone through open ground takes the rock's tone at
  * `LAND_STONE_TONE` of its weight, and pale ground the pale tone at `LAND_PALE_TONE`. The program has its own key suffix.
  */
-export const LAND_HOLLOW_TONE = 0.35;
-export const LAND_JOINT_TONE = 0.55;
+export const LAND_HOLLOW_TONE = 0.55;
+export const LAND_JOINT_TONE = 0.5;
 export const LAND_STONE_TONE = 0.7;
-export const LAND_PALE_TONE = 0.5;
+export const LAND_PALE_TONE = 0.3;
 export const LAND_KEY = '-land';
 /**
  * The stone flecks (`scatter.ts`'s calm chips) lie in gravel: on a tile within `LAND_GRAVEL_CLIFF_TILES` of a cliff's foot,
@@ -177,7 +185,29 @@ export function landGravelAt(input: TerrainInput, x: number, y: number): boolean
 
 /** The pocket share at a world point (meaningful on a rock top; the field writes 0 elsewhere). */
 export function landPocketAt(px: number, pz: number): number {
-  return LAND_POCKET_MAX * smoothstep(LAND_POCKET_LO, LAND_POCKET_HI, fbm2(px, pz, LAND_POCKET_TILES, 3, SEED_POCKET));
+  return LAND_POCKET_MAX * smoothstep(LAND_POCKET_LO, LAND_POCKET_HI, fbm2(px, pz, LAND_POCKET_TILES, LAND_POCKET_OCTAVES, SEED_POCKET));
+}
+
+/** Tiles from a point on a cliff tile to the nearest tile that is not one (the map's own edge is not an edge). */
+export function landTopEdgeDistance(input: TerrainInput, px: number, pz: number): number {
+  const hx = Math.floor(px);
+  const hz = Math.floor(pz);
+  let best = Infinity;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = hx + dx;
+      const tz = hz + dz;
+      if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || isCliff(input, tx, tz)) continue;
+      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** The pocket share at a point of a rock top: `landPocketAt`, faded out towards the top's edge. */
+export function landTopPocketAt(input: TerrainInput, px: number, pz: number): number {
+  return landPocketAt(px, pz) * smoothstep(LAND_POCKET_EDGE_LO, LAND_POCKET_EDGE_HI, landTopEdgeDistance(input, px, pz));
 }
 
 /**
@@ -223,7 +253,7 @@ export function buildLandField(input: TerrainInput): LandField {
       const top = isCliff(input, tx, tz);
       data[o] = Math.min(255, Math.max(0, Math.round(128 + 127 * m)));
       data[o + 1] = top ? 0 : byte(landStoneAt(px, pz, landCliffDistance(input, px, pz)));
-      data[o + 2] = top ? byte(landPocketAt(px, pz)) : 0;
+      data[o + 2] = top ? byte(landTopPocketAt(input, px, pz)) : 0;
       data[o + 3] = byte(smoothstep(LAND_PALE_LO, LAND_PALE_HI, -m));
     }
   }

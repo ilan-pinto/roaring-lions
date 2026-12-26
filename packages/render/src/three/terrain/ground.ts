@@ -66,7 +66,7 @@ import {
 import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
-import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffTile, CLIFF_TOP_LIFT } from './cliff';
+import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -294,9 +294,9 @@ export function groundTileEmitter(
           top: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
           tread: cliffTone(tones.rock, 0.92),
           treadLit: cliffTone(tones.rockLit, 0.92),
-          // What lies in a joint is in shade: the theme's darker earth, half-way to its rock, so a crack reads as a dark brown
+          // What lies in a joint is in shade: the theme's darker earth, most of the way to its rock, so a crack reads as a dark brown
           // seam and not as a red line.
-          earth: hexToUnit(quantise(composite(tones.earth, tones.rock, 0.5), quantisePalette(tones))),
+          earth: hexToUnit(quantise(composite(tones.earth, tones.rock, CLIFF_EARTH_ROCK), quantisePalette(tones))),
           // A bay's floor: fallen rock over the earth it lies in.
           scree: hexToUnit(quantise(composite(tones.spoil, tones.rock, 0.6), quantisePalette(tones))),
         };

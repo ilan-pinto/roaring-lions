@@ -30,8 +30,8 @@ import {
 } from './shared';
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
-import { landPocketAt } from './land-field';
-import { cliffBroken, cliffContext, cliffDropDistance, cliffHeightAt, cliffSeedHeight, cliffSeeds, CLIFF_CELL, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
+import { landGravelAt, landTopPocketAt } from './land-field';
+import { cliffBroken, cliffContext, cliffDropDistance, cliffHeightAt, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
   clumpGain,
@@ -46,6 +46,8 @@ import {
   MAQUIS_MAX,
   MAQUIS_WIDE_VARIANT,
   MAQUIS_ROUND_VARIANT,
+  MAQUIS_MAIN_SCALE_MAX,
+  MAQUIS_MAIN_SCALE_MIN,
   MAQUIS_SCALE_MIN,
   MAQUIS_SCALE_MAX,
   MAQUIS_R_MIN,
@@ -554,13 +556,15 @@ interface DecorContext {
  * placed; in its place the stone that fell from the wall lies on the open ground beside each VISIBLE foot (east and south, the
  * two the camera sees), at most `CLIFF_RUBBLE_REACH` of a tile out.
  *
- * It lies in FANS, not in a line (round 2): a cell of the wall (`CLIFF_CELL`) under a BROKEN stretch holds a fan
+ * It lies in FANS, not in a line (round 2): a stretch of the wall `FAN_CELL` long under a BROKEN stretch holds a fan
  * `CLIFF_FAN_P_BROKEN` of the time and one under a steep stretch `CLIFF_FAN_P_STEEP` of the time; a fan is `CLIFF_FAN_MIN` to
  * `CLIFF_FAN_MAX` stones, most against the face and the larger ones nearest it. A wall drops stone where it is broken.
  *
  * It must not read as cover: a stone here is a `rock` at most `CLIFF_RUBBLE_ROCK_SCALE_MAX` (the tallest rock model is 0.55 m,
  * so 0.33 m) or a `slab` at most `CLIFF_RUBBLE_SLAB_SCALE_MAX` (the thickest slab is 0.28 m). A man is 1.8 m.
  */
+/** The length of wall one fan belongs to, in tiles (the wall's own cells are shorter and uneven since the third cut). */
+export const FAN_CELL = 0.55;
 export const CLIFF_FAN_P_BROKEN = 0.65;
 export const CLIFF_FAN_P_STEEP = 0.08;
 export const CLIFF_FAN_MIN = 3;
@@ -697,7 +701,7 @@ function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: n
  * question the ground asks, so a shrub stands in earth whether or not the ground switch draws it. Families the map already
  * draws.
  */
-export const PLATEAU_SHRUB_POCKET = 0.4;
+export const PLATEAU_SHRUB_POCKET = 0.3;
 export const PLATEAU_SHRUB_P = 0.16;
 export const PLATEAU_SHRUB_SCALE_MIN = 0.3;
 export const PLATEAU_SHRUB_SCALE_MAX = 0.55;
@@ -706,7 +710,7 @@ export const PLATEAU_SHRUB_GRASS_P = 0.5;
 function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
   const px = x + 0.2 + tileHash(x + 24001, y + 24103) * 0.6;
   const pz = y + 0.2 + tileHash(x + 24203, y + 24301) * 0.6;
-  if (landPocketAt(px, pz) < PLATEAU_SHRUB_POCKET) return;
+  if (landTopPocketAt(c.input, px, pz) < PLATEAU_SHRUB_POCKET) return;
   if (tileHash(x + 24407, y + 24509) >= PLATEAU_SHRUB_P) return;
   out.push({
     family: remapped(c, 'bush'),
@@ -756,8 +760,8 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
     // `CLIFF_FAN_MIN`..`CLIFF_FAN_MAX` stones of one cell of the wall, most of them against the face and the larger ones nearest it.
     const drop = top - (cliff.levels[ny * width + nx] as number);
     const from = side === 0 ? y : x;
-    for (let cell = Math.floor(from / CLIFF_CELL); cell * CLIFF_CELL < from + 1; cell++) {
-      const mid = (cell + 0.5) * CLIFF_CELL;
+    for (let cell = Math.floor(from / FAN_CELL); cell * FAN_CELL < from + 1; cell++) {
+      const mid = (cell + 0.5) * FAN_CELL;
       // A cell belongs to the tile its middle stands in, so it is rolled once.
       if (mid < from || mid >= from + 1) continue;
       const broken = drop < 2 ? 0 : side === 0 ? cliffBroken(x + 1, mid) : cliffBroken(mid, y + 1);
@@ -769,7 +773,7 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
         const reach = tileHash(key * 7 + k + 15601, line * 3 + k + 15727);
         const off = 0.05 + reach * reach * (CLIFF_RUBBLE_REACH - 0.05);
         // Wider towards its edge, and never past its own tile's ends: a stone lies at a foot, not round a corner from one.
-        const along = Math.min(from + 0.98, Math.max(from + 0.02, mid + (tileHash(key * 5 + k + 15401, line * 5 + k + 15511) - 0.5) * CLIFF_CELL * (0.5 + off)));
+        const along = Math.min(from + 0.98, Math.max(from + 0.02, mid + (tileHash(key * 5 + k + 15401, line * 5 + k + 15511) - 0.5) * FAN_CELL * (0.5 + off)));
         const px = side === 0 ? x + 1 + off : along;
         const pz = side === 0 ? along : y + 1 + off;
         if (px < 0 || pz < 0 || px >= width || pz >= height || !isOpenScatterAt(input, graph, px, pz)) continue;
@@ -1354,7 +1358,10 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
           z: cz,
           y: surfaceWorldY(surface, cx, cz),
           yawTurns: tileHash(x * 29 + k + 21601, y * 31 + k + 21701),
-          scale: MAQUIS_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN),
+          scale:
+            k === 0
+              ? MAQUIS_MAIN_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_MAIN_SCALE_MAX - MAQUIS_MAIN_SCALE_MIN)
+              : MAQUIS_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN),
         });
       }
       return;
@@ -1421,6 +1428,9 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     family = 'bush';
     scale = 0.9 + scaleRoll * 0.5;
   } else if (roll < treeP + boulderP + s.bush + chipP) {
+    // MOCK (GH-3187, `&clumps`, round 2): on the plain a loose stone lies in gravel (beside a cliff, in a patch) and the worn
+    // ground between is bare; the real frame showed small stones spread evenly.
+    if (c.edgeDist !== null && !foot && !landGravelAt(input, x, y)) return;
     family = 'rock';
     scale = 0.6 + scaleRoll * 0.7;
     // Cluster members are re-checked against the same rule the grass and
