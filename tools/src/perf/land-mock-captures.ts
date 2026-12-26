@@ -7,7 +7,7 @@
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur` under the capture freeze (`__lionsFreezeLoop`, so every page holds tick 0 until this
  * tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter):
  *   high    today, the mock (`&cliffs&calmground&clumps`), and each switch alone;
- *   high    `&tod=dusk`, today and the mock, at play zoom only (one small picture and its steps; `--no-dusk` skips it);
+ *   high    `&tod=dusk`, today and the mock, at play zoom and close (pictures and steps; `--no-dusk` skips it);
  *   medium, low    today and the mock (the cost table; `--presets=high` skips them).
  * `--no-sheet` takes no picture and measures no brightness step (the cost table alone: two boots a preset); `--no-time` skips
  * the frame-time rounds (the sheet alone).
@@ -651,17 +651,34 @@ if (PRESETS.includes('high') && SHEET) {
       console.log(`[stage] ${tag}: ${JSON.stringify(s)}`);
       await placed(tag, s);
       if (P.errors.length > 0) await fail(`${tag}: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
-      await photograph(tag, P, s, true, VIEWS.slice(0, 1));
+      await photograph(tag, P, s, true, VIEWS.slice(0, 2));
       await P.page.close();
     }
   }
   // Two pages of pictures, by file name beside the page, never inlined (the first run inlined 15 as base64 and the page died).
-  // The lead's sheet: today beside the mock at play zoom and closer, then the small dusk pair. Nothing else.
+  // The lead's sheet: today beside the mock at play zoom and closer, by day and at dusk, then the brightness steps as a small
+  // table. Nothing else.
   // The second page is the record: the pass, and each change alone.
   const img = (f: string | undefined): string => (f ? path.basename(f) : '');
   const fig = (cap: string, f: string | undefined, w: number): string => `<figure style="margin:0"><figcaption>${cap}</figcaption><img width="${w}" src="${img(f)}"></figure>`;
   const row = (figs: string[]): string => `<div style="display:flex;gap:6px;margin:6px">${figs.join('')}</div>`;
-  const pair = (v: (typeof VIEWS)[number]): string => row([fig(`today, ${v.label}`, sheetShots.today?.[v.id], 720), fig(`mock, ${v.label}`, sheetShots.mock?.[v.id], 720)]);
+  const pair = (v: (typeof VIEWS)[number], pre = ''): string =>
+    row([fig(`today, ${pre === '' ? '' : 'dusk, '}${v.label}`, sheetShots[`${pre}today`]?.[v.id], 720), fig(`mock, ${pre === '' ? '' : 'dusk, '}${v.label}`, sheetShots[`${pre}mock`]?.[v.id], 720)]);
+  // The steps as the lead reads them: one row a unit, the L* step between the unit and the ground beside it (negative: the unit
+  // is the darker of the two; further from zero stands out more), today then mock, for each light and zoom photographed.
+  const stepOf = (who: Who, view: string): string => {
+    const got = steps.find((x) => x.view === view && x.unit.startsWith(`${NAMES[who]} (`));
+    return got === undefined ? '' : got.dLstar.toFixed(1);
+  };
+  const lights = sheetShots['dusk-today'] === undefined ? [['day', '']] : [['day', ''], ['dusk', 'dusk-']];
+  const cols = lights.flatMap(([light, pre]) => VIEWS.slice(0, 2).map((v) => ({ head: `${light}, ${v.id}`, today: `${pre}today ${v.id}`, mock: `${pre}mock ${v.id}` })));
+  const cell = 'style="border:1px solid;padding:3px 9px;text-align:right"';
+  const table = `<table style="border-collapse:collapse;margin:8px;font:14px sans-serif">
+<tr><th ${cell}>L* step, unit against the ground beside it</th>${cols.map((c) => `<th ${cell} colspan="2">${c.head}</th>`).join('')}</tr>
+<tr><th ${cell}></th>${cols.map(() => `<th ${cell}>today</th><th ${cell}>mock</th>`).join('')}</tr>
+${WHO.map((who) => `<tr><td ${cell}>${NAMES[who]}</td>${cols.map((c) => `<td ${cell}>${stepOf(who, c.today)}</td><td ${cell}>${stepOf(who, c.mock)}</td>`).join('')}</tr>`).join('\n')}
+</table>
+<p style="margin:8px">Negative: the unit is darker than the ground. Further from zero: it stands out more.</p>`;
   const alone = (v: (typeof VIEWS)[number]): string =>
     row([fig(`cliffs alone, ${v.label}`, sheetShots.cliffs?.[v.id], 478), fig(`calmer ground alone, ${v.label}`, sheetShots.calmground?.[v.id], 478), fig(`clumped plants alone, ${v.label}`, sheetShots.clumps?.[v.id], 478)]);
   const head = `Tel Marum, same tick, camera and light. Legacy WebGL2 on ANGLE/Metal, preset high, 1440x900 at DPR ${DPR}, HUD and fog of war hidden.`;
@@ -669,8 +686,9 @@ if (PRESETS.includes('high') && SHEET) {
     [
       'sheet-land-mock',
       `<h3 style="margin:8px">GH-3187 land mock: today (left) and the mock (right). ${head}</h3>
-${VIEWS.slice(0, 2).map(pair).join('\n')}
-${sheetShots['dusk-today'] === undefined ? '' : `<h3 style="margin:8px">Dusk, play zoom</h3>\n${row([fig('today, dusk', sheetShots['dusk-today']?.play, 478), fig('mock, dusk', sheetShots['dusk-mock']?.play, 478)])}`}`,
+${VIEWS.slice(0, 2).map((v) => pair(v)).join('\n')}
+${sheetShots['dusk-today'] === undefined ? '' : `<h3 style="margin:8px">Dusk</h3>\n${VIEWS.slice(0, 2).map((v) => pair(v, 'dusk-')).join('\n')}`}
+${table}`,
     ],
     [
       'sheet-land-mock-more',
