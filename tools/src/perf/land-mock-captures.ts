@@ -8,7 +8,10 @@
  * steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter):
  *   high    today, the mock (`&cliffs&calmground&clumps`), and each switch alone;
  *   high    `&side=sarim`, today and the mock (the Sarim squad's brightness step; `--no-sarim` skips it);
+ *   high    `&tod=dusk`, today and the mock, at play zoom only (one small picture and its steps; `--no-dusk` skips it);
  *   medium, low    today and the mock (the cost table; `--presets=high` skips them).
+ * `--no-sheet` takes no picture and measures no brightness step (the cost table alone: two boots a preset); `--no-time` skips
+ * the frame-time rounds (the sheet alone).
  *
  * THE SCENE. On every page the same two move orders are queued at tick 0 (a tank and a rifle squad to the foot of the big
  * south cliff), the sim is stepped `--ticks` ticks without painting, and the frame is drawn at three views: play zoom (1) on the
@@ -47,6 +50,7 @@ const PRESETS = arg('presets', 'high,medium,low').split(',').filter(Boolean);
 const ROUNDS = Number(arg('rounds', '8'));
 const FRAMES = Number(arg('frames', '30'));
 const TICKS = Number(arg('ticks', '900'));
+const SHEET = !argv.includes('--no-sheet');
 const DPR = 2;
 const MAP = 'tel_marum';
 const MOCK = '&cliffs&calmground&clumps';
@@ -352,9 +356,9 @@ const report: Record<string, unknown> = {
 const steps: Step[] = [];
 const sheetShots: Record<string, Record<string, string>> = {};
 
-async function photograph(tag: string, b: Booted, staged: Staged, measure: { squad: string; tank: string } | null): Promise<void> {
+async function photograph(tag: string, b: Booted, staged: Staged, measure: { squad: string; tank: string } | null, views: typeof VIEWS = VIEWS): Promise<void> {
   sheetShots[tag] = {};
-  for (const v of VIEWS) {
+  for (const v of views) {
     await lm(b.page, (a, x) => {
       const [z, cx, cy] = x as [number, number, number];
       a.setView(z, cx, cy);
@@ -460,7 +464,7 @@ for (const preset of PRESETS) {
   const row: Record<string, unknown> = { gpu: A.gpu, canvas: sa.canvas, today: fa, mock: fb, staged: sa };
   if (!argv.includes('--no-time')) row.time = await time(A.page, B.page, preset);
   cost[preset] = row;
-  if (preset === 'high') {
+  if (preset === 'high' && SHEET) {
     await photograph('today', A, sa, { squad: 'KDF squad', tank: 'Lavi' });
     await photograph('mock', B, sb, { squad: 'KDF squad', tank: 'Lavi' });
   }
@@ -469,7 +473,7 @@ for (const preset of PRESETS) {
 }
 report.cost = cost;
 
-if (PRESETS.includes('high')) {
+if (PRESETS.includes('high') && SHEET) {
   for (const [tag, q] of [['cliffs', '&cliffs'], ['calmground', '&calmground'], ['clumps', '&clumps']] as const) {
     const P = await boot(q, 'high');
     const s = await stage(P.page, 'inf_squad', 'mbt_lavi');
@@ -487,8 +491,17 @@ if (PRESETS.includes('high')) {
       await P.page.close();
     }
   }
+  if (!argv.includes('--no-dusk')) {
+    for (const [tag, q] of [['dusk-today', '&tod=dusk'], ['dusk-mock', `&tod=dusk${MOCK}`]] as const) {
+      const P = await boot(q, 'high');
+      const s = await stage(P.page, 'inf_squad', 'mbt_lavi');
+      if (P.errors.length > 0) await fail(`${tag}: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
+      await photograph(tag, P, s, { squad: 'KDF squad', tank: 'Lavi' }, VIEWS.slice(0, 1));
+      await P.page.close();
+    }
+  }
 
-  // The sheet: today beside the mock at both zooms and on the pass, then each change alone.
+  // The sheet: today beside the mock at both zooms and on the pass, then each change alone, then dusk.
   const img = (f: string | undefined): string => (f ? `data:image/png;base64,${readFileSync(f).toString('base64')}` : '');
   const fig = (cap: string, f: string | undefined, w: number): string => `<figure style="margin:0"><figcaption>${cap}</figcaption><img width="${w}" src="${img(f)}"></figure>`;
   const pair = (v: (typeof VIEWS)[number]): string =>
@@ -500,6 +513,8 @@ if (PRESETS.includes('high')) {
 ${VIEWS.map(pair).join('\n')}
 <h3 style="margin:8px">Each change alone</h3>
 ${VIEWS.slice(0, 2).map(alone).join('\n')}
+${sheetShots['dusk-today'] === undefined ? '' : `<h3 style="margin:8px">Dusk (&amp;tod=dusk), play zoom</h3>
+<div style="display:flex;gap:6px;margin:6px">${fig('today, dusk', sheetShots['dusk-today']?.play, 478)}${fig('mock (all three), dusk', sheetShots['dusk-mock']?.play, 478)}</div>`}
 </body></html>`;
   // music-off: exempt -- a static sheet page set from a string (`setContent`), never the game, so it has no audio to seed.
   const sheet = await browser.newPage({ viewport: { width: 1460, height: 400 }, deviceScaleFactor: 2 });
