@@ -2,21 +2,27 @@
  * MOCK (GH-3187): the land mock's before-and-after sheet, its brightness steps and its cost table, in ONE Metal browser.
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/land-mock-captures.ts -- --port=5191 --out=<dir>
- *       [--presets=high,medium,low] [--rounds=8] [--frames=30] [--ticks=900] [--no-sarim] [--no-time]
+ *       [--presets=high,medium,low] [--rounds=8] [--frames=30] [--ticks=4000] [--no-time] [--no-dusk] [--no-dark] [--no-sheet]
  *
- * WHAT IT BOOTS. `?sandbox=tel_marum` under the capture freeze (`__lionsFreezeLoop`, so every page holds tick 0 until this tool
- * steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter):
+ * WHAT IT BOOTS. `?sandbox=tel_marum&sur` under the capture freeze (`__lionsFreezeLoop`, so every page holds tick 0 until this
+ * tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter):
  *   high    today, the mock (`&cliffs&calmground&clumps`), and each switch alone;
- *   high    `&side=sarim`, today and the mock (the Sarim squad's brightness step; `--no-sarim` skips it);
  *   high    `&tod=dusk`, today and the mock, at play zoom only (one small picture and its steps; `--no-dusk` skips it);
+ *   high    the mock on the darker ground (`&calmground=dark`), the one alternative the lead compares (`--no-dark` skips it);
  *   medium, low    today and the mock (the cost table; `--presets=high` skips them).
  * `--no-sheet` takes no picture and measures no brightness step (the cost table alone: two boots a preset); `--no-time` skips
  * the frame-time rounds (the sheet alone).
  *
- * THE SCENE. On every page the same two move orders are queued at tick 0 (a tank and a rifle squad to the foot of the big
- * south cliff), the sim is stepped `--ticks` ticks without painting, and the frame is drawn at three views: play zoom (1) on the
- * cliff foot, closer (2.2) on the units, and play zoom on the pass. The orders are `Command`s through `sim.queueCommand`, the way
- * the app sends them; nothing writes sim state. Each page prints where its units ended, so a pair that differs is seen.
+ * THE SCENE. A calm frame: a Lavi, a KDF rifle squad, a Sarim rifle squad and a Sarim pickup standing at the foot of the big
+ * south cliff, nobody firing and nobody hurt. It is staged with the sim's own means and nothing else: `Command`s through
+ * `sim.queueCommand` (`move`, and `setStance` ambush, which holds a unit's weapons cold where it stands), `debugKill` for the
+ * rest of the other side at tick 0, and `debugDisableFirepower` for the two infantry squads only (a disabled vehicle draws a
+ * drooped gun and smoke; a squad draws nothing). A tank on the move has live weapons, so the order of arrival is what keeps
+ * the peace: the pickup and the Sarim squad first leave north behind the ridge, the Lavi drives to its mark with nothing in
+ * sight and is set cold, the pickup drives back and is set cold, and the two squads walk in last. Rehearsed without a browser
+ * on the same spawner: about 1,700 ticks, the only shots the pickup's at the Lavi's armour on its way in, no damage. A page
+ * whose four units are not on their marks unhurt, or that still holds another living enemy, is refused. The frame is drawn at
+ * three views: play zoom (1) on the cliff foot, closer (2.2) on the units, and play zoom on the pass.
  *
  * THE BRIGHTNESS STEP (the issue's bar: a unit must stand out from the ground at least as well as today). Per unit, at both
  * zooms: its silhouette is the pixels that change when the `units` layer is hidden WITH the sun's shadows off (so a shadow is
@@ -49,17 +55,27 @@ const out = path.resolve(arg('out', path.join(root, 'dist-land-mock')));
 const PRESETS = arg('presets', 'high,medium,low').split(',').filter(Boolean);
 const ROUNDS = Number(arg('rounds', '8'));
 const FRAMES = Number(arg('frames', '30'));
-const TICKS = Number(arg('ticks', '900'));
+/** The most ticks the staging may take before the page is refused. */
+const TICKS = Number(arg('ticks', '4000'));
 const SHEET = !argv.includes('--no-sheet');
 const DPR = 2;
 const MAP = 'tel_marum';
+/** `&sur` on every page: it is what places a Sarim rifle squad on the map. */
+const BASE = '&sur';
 const MOCK = '&cliffs&calmground&clumps';
-/** Where the two units are sent: open ground two to three tiles south of the big ridge's south face (its foot is row 18). */
-const TANK_AT: readonly [number, number] = [33.5, 20.5];
-const SQUAD_AT: readonly [number, number] = [36.5, 20.5];
+const MOCK_DARK = '&cliffs&calmground=dark&clumps';
+/** Where the four units stand: open ground two to five tiles south of the big ridge's south face (its foot is row 18). */
+const MARKS = { tank: [33.5, 21], squad: [36, 20.5], sarim: [35, 23], pickup: [37.5, 23.5] } as const;
+/** Where the two Sarim units wait, north of the ridge and out of every line of sight from the south, while the Lavi drives in. */
+const HIDES = { sarim: [30.5, 9.5], pickup: [36.5, 8.5] } as const;
+const WHO = ['tank', 'squad', 'sarim', 'pickup'] as const;
+type Who = (typeof WHO)[number];
+const NAMES: Record<Who, string> = { tank: 'Lavi', squad: 'KDF squad', sarim: 'Sarim squad', pickup: 'Sarim pickup' };
+/** How far around its centre a unit's silhouette is looked for, in tiles. */
+const REACH: Record<Who, number> = { tank: 1.5, squad: 0.9, sarim: 0.9, pickup: 1.2 };
 const VIEWS: readonly { id: string; label: string; zoom: number; at: readonly [number, number] }[] = [
   { id: 'play', label: 'play zoom (1)', zoom: 1, at: [33, 22] },
-  { id: 'close', label: 'closer (2.2)', zoom: 2.2, at: [35, 20.2] },
+  { id: 'close', label: 'closer (2.2)', zoom: 2.2, at: [35.4, 21] },
   { id: 'pass', label: 'play zoom (1), the pass', zoom: 1, at: [22, 17] },
 ];
 mkdirSync(out, { recursive: true });
@@ -101,7 +117,7 @@ async function boot(query: string, preset: string): Promise<Booted> {
       console.error(`[console error] ${m.text()}`);
     } else if (m.type() === 'warning' && m.text().startsWith('[lions]')) warnings.push(m.text());
   });
-  await page.goto(`http://localhost:${port}/?sandbox=${MAP}${query}`, { waitUntil: 'load' });
+  await page.goto(`http://localhost:${port}/?sandbox=${MAP}${BASE}${query}`, { waitUntil: 'load' });
   await page.waitForFunction(() => !!(window as unknown as { __lions?: { renderer?: unknown } }).__lions?.renderer, null, { timeout: 180000 });
   await page.waitForTimeout(7000); // textures and GLBs land
   const gpu = await page.evaluate(() => {
@@ -118,54 +134,120 @@ interface UnitAt {
   type: string;
   x: number;
   y: number;
+  /** Hit points now and at tick 0, as the sim holds them: a calm frame's units are unhurt. */
+  hp: number;
+  hp0: number;
 }
 interface Staged {
   tick: number;
   startTick: number;
-  tank: UnitAt | null;
-  squad: UnitAt | null;
-  enemiesNear: number;
+  units: Record<Who, UnitAt | null>;
+  /** Living units of the other side besides the two staged ones, anywhere on the map. */
+  otherEnemies: number;
   removed: number;
+  phases: string[];
   canvas: [number, number];
 }
 
-/** Installs the page helpers, queues the two orders, steps the sim and reports where the units ended. */
-async function stage(page: Page, squadType: string, tankType: string): Promise<Staged> {
+/** Installs the page helpers, stages the calm frame (see THE SCENE) and reports where the four units ended. */
+async function stage(page: Page): Promise<Staged> {
   return page.evaluate(
-    ([sqType, tkType, tankAt, squadAt, ticks]) => {
+    ([marks, hides, maxTicks]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const L = (window as any).__lions;
       const r = L.renderer;
       const sim = L.sim;
+      const st = sim.state;
       const startTick = sim.tickCount as number;
       const FX = 65536;
-      const own = L.units() as { id: number; type: string; x: number; y: number }[];
-      const tank = own.find((u) => u.type === tkType) ?? own.find((u) => /^mbt_|^tank_|^t\d/.test(u.type)) ?? null;
-      const squad = own.find((u) => u.type === sqType) ?? null;
-      // A quiet field: the other side is removed at tick 0 (`debugKill`, the house way to isolate a unit), so the two units
-      // walk to their marks and stand there, and no blast, tracer or dust is read as a unit. The first run of this tool had
-      // the battle in frame: the squad died on the way and the tank stopped to fight.
-      const ownSide = sim.state.side[(tank ?? squad ?? own[0] ?? { id: 0 }).id];
+      const typeOf = (i: number): string => String(sim.unitTypes[st.typeIdx[i]]?.id ?? '?');
+      const pos = (i: number): [number, number] => [st.posX[i] / FX, st.posY[i] / FX];
+      const far = (i: number, at: readonly number[]): number => Math.hypot(pos(i)[0] - (at[0] as number), pos(i)[1] - (at[1] as number));
+      const firstOf = (type: string, side: number): number => {
+        for (let i = 0; i < sim.entityCount; i++) if (st.alive[i] === 1 && st.side[i] === side && typeOf(i) === type) return i;
+        return -1;
+      };
+      const own = L.units() as { id: number; type: string }[];
+      const ownSide = st.side[(own[0] ?? { id: 0 }).id] as number;
+      const other = ownSide === 0 ? 1 : 0;
+      const tank = firstOf('mbt_lavi', ownSide);
+      const squad = firstOf('inf_squad', ownSide);
+      const sarim = firstOf('sarim_rifles', other);
+      // The pickup that already stands nearest its mark.
+      let pickup = -1;
+      let best = Infinity;
+      for (let i = 0; i < sim.entityCount; i++) {
+        if (st.alive[i] !== 1 || st.side[i] !== other || typeOf(i) !== 'technical') continue;
+        const d = far(i, marks.pickup);
+        if (d < best) {
+          best = d;
+          pickup = i;
+        }
+      }
+      const ids = { tank, squad, sarim, pickup };
+      const phases: string[] = [];
       let removed = 0;
-      for (let i = 0; i < sim.entityCount; i++) {
-        if (sim.state.alive[i] !== 1 || sim.state.side[i] === ownSide) continue;
-        sim.debugKill(i);
-        removed++;
+      const hp0: Record<string, number> = {};
+      if (tank >= 0 && squad >= 0 && sarim >= 0 && pickup >= 0) {
+        for (const [k, i] of Object.entries(ids)) hp0[k] = st.hp[i];
+        const move = (i: number, at: readonly number[]): void =>
+          sim.queueCommand({ kind: 'move', ids: [i], x: Math.round((at[0] as number) * FX), y: Math.round((at[1] as number) * FX) });
+        const cold = (list: number[]): void => sim.queueCommand({ kind: 'setStance', ids: list, stance: 'ambush', radius: Math.round(0.5 * FX) });
+        const parked: number[] = [];
+        for (let i = 0; i < sim.entityCount; i++) {
+          if (st.alive[i] !== 1) continue;
+          if (st.side[i] === ownSide) {
+            if (i !== squad) parked.push(i);
+          } else if (i !== sarim && i !== pickup) {
+            sim.debugKill(i);
+            removed++;
+          }
+        }
+        sim.debugDisableFirepower(squad);
+        sim.debugDisableFirepower(sarim);
+        cold(parked); // the whole KDF force but the squad, the Lavi included: weapons cold where it stands
+        move(pickup, hides.pickup);
+        move(sarim, hides.sarim);
+        let phase = 1;
+        let settle = -1;
+        const order = [tank, squad, sarim, pickup];
+        let last = order.map(pos);
+        while ((sim.tickCount as number) - startTick < maxTicks) {
+          L.step(10, { paint: false });
+          const tick = (sim.tickCount as number) - startTick;
+          const now = order.map(pos);
+          const still = (n: number): boolean => Math.hypot((now[n] as number[])[0]! - (last[n] as number[])[0]!, (now[n] as number[])[1]! - (last[n] as number[])[1]!) < 1e-6;
+          if (phase === 1 && far(pickup, hides.pickup) < 1.5 && far(sarim, hides.sarim) < 1.5 && still(3) && still(2)) {
+            move(tank, marks.tank);
+            phase = 2;
+            phases.push(`lavi-drives@${tick}`);
+          } else if (phase === 2 && far(tank, marks.tank) < 0.6 && still(0)) {
+            cold([tank]);
+            move(pickup, marks.pickup);
+            move(sarim, marks.sarim);
+            phase = 3;
+            phases.push(`lavi-cold@${tick}`);
+          } else if (phase === 3 && far(pickup, marks.pickup) < 0.8 && still(3)) {
+            cold([pickup]);
+            move(squad, marks.squad);
+            phase = 4;
+            phases.push(`pickup-cold@${tick}`);
+          } else if (phase === 4 && far(squad, marks.squad) < 0.8 && far(sarim, marks.sarim) < 0.8 && still(1) && still(2)) {
+            phase = 5;
+            settle = tick + 100;
+            phases.push(`all-in@${tick}`);
+          } else if (phase === 5 && tick >= settle) {
+            phases.push(`settled@${tick}`);
+            break;
+          }
+          last = now;
+        }
       }
-      if (tank) sim.queueCommand({ kind: 'move', ids: [tank.id], x: Math.round(tankAt[0] * FX), y: Math.round(tankAt[1] * FX) });
-      if (squad) sim.queueCommand({ kind: 'move', ids: [squad.id], x: Math.round(squadAt[0] * FX), y: Math.round(squadAt[1] * FX) });
-      L.step(ticks, { paint: false });
-      const at = (u: { id: number; type: string } | null): { id: number; type: string; x: number; y: number } | null =>
-        u && sim.state.alive[u.id] === 1 ? { id: u.id, type: u.type, x: sim.state.posX[u.id] / FX, y: sim.state.posY[u.id] / FX } : null;
-      const tankNow = at(tank);
-      const squadNow = at(squad);
-      let enemiesNear = 0;
-      for (let i = 0; i < sim.entityCount; i++) {
-        if (sim.state.alive[i] !== 1 || sim.state.side[i] === ownSide) continue;
-        const ex = sim.state.posX[i] / FX;
-        const ey = sim.state.posY[i] / FX;
-        if (Math.hypot(ex - tankAt[0], ey - tankAt[1]) < 14) enemiesNear++;
-      }
+      const at = (k: string, i: number): { id: number; type: string; x: number; y: number; hp: number; hp0: number } | null =>
+        i >= 0 && st.alive[i] === 1 ? { id: i, type: typeOf(i), x: pos(i)[0], y: pos(i)[1], hp: st.hp[i], hp0: hp0[k] ?? -1 } : null;
+      const units = { tank: at('tank', tank), squad: at('squad', squad), sarim: at('sarim', sarim), pickup: at('pickup', pickup) };
+      let otherEnemies = 0;
+      for (let i = 0; i < sim.entityCount; i++) if (st.alive[i] === 1 && st.side[i] !== ownSide && i !== sarim && i !== pickup) otherEnemies++;
 
       const canvas: HTMLCanvasElement = r.canvas;
       const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
@@ -269,9 +351,9 @@ async function stage(page: Page, squadType: string, tankType: string): Promise<S
       };
       (window as unknown as { __lm: unknown }).__lm = helpers;
       helpers.hideHud();
-      return { tick: sim.tickCount as number, startTick, tank: tankNow, squad: squadNow, enemiesNear, removed, canvas: [canvas.width, canvas.height] as [number, number] };
+      return { tick: sim.tickCount as number, startTick, units, otherEnemies, removed, phases, canvas: [canvas.width, canvas.height] as [number, number] };
     },
-    [squadType, tankType, TANK_AT, SQUAD_AT, TICKS] as const
+    [MARKS, HIDES, TICKS] as const
   );
 }
 
@@ -305,6 +387,8 @@ const differs = (a: PNG, b: PNG, i: number, by: number): boolean =>
 interface Step {
   unit: string;
   view: string;
+  /** The unit's centre in the picture, image pixels: where a crop for a side-by-side is cut. */
+  at: [number, number];
   unitPx: number;
   groundPx: number;
   unitY: number;
@@ -318,7 +402,7 @@ interface Step {
  * shadows off, whose difference is the unit's silhouette alone. `cx, cy` is the unit's centre in image pixels, `reach` the radius
  * its silhouette is looked for in.
  */
-function brightnessStep(files: { withUnits: string; without: string; maskOn: string; maskOff: string }, cx: number, cy: number, reach: number, ring: number): Omit<Step, 'unit' | 'view'> {
+function brightnessStep(files: { withUnits: string; without: string; maskOn: string; maskOff: string }, cx: number, cy: number, reach: number, ring: number): Omit<Step, 'unit' | 'view' | 'at'> {
   const F = PNG.sync.read(readFileSync(files.withUnits));
   const G = PNG.sync.read(readFileSync(files.without));
   const A = PNG.sync.read(readFileSync(files.maskOn));
@@ -367,7 +451,7 @@ const report: Record<string, unknown> = {
 const steps: Step[] = [];
 const sheetShots: Record<string, Record<string, string>> = {};
 
-async function photograph(tag: string, b: Booted, staged: Staged, measure: { squad: string; tank: string } | null, views: typeof VIEWS = VIEWS): Promise<void> {
+async function photograph(tag: string, b: Booted, staged: Staged, measure: boolean, views: typeof VIEWS = VIEWS): Promise<void> {
   sheetShots[tag] = {};
   for (const v of views) {
     await lm(b.page, (a, x) => {
@@ -376,7 +460,7 @@ async function photograph(tag: string, b: Booted, staged: Staged, measure: { squ
       a.draw();
     }, [v.zoom, v.at[0], v.at[1]]);
     (sheetShots[tag] as Record<string, string>)[v.id] = await shot(b.page, path.join(out, `${tag}-${v.id}.png`));
-    if (measure === null || v.id === 'pass') continue;
+    if (!measure || v.id === 'pass') continue;
     // The four measurement frames: overlays off throughout, so a health bar is not read as the unit.
     const files = { withUnits: '', without: '', maskOn: '', maskOff: '' };
     await lm(b.page, (a) => {
@@ -406,29 +490,35 @@ async function photograph(tag: string, b: Booted, staged: Staged, measure: { squ
       a.layer('overlays', true);
       a.draw(6);
     });
-    for (const [what, u, reachTiles] of [[measure.tank, staged.tank, 1.5], [measure.squad, staged.squad, 0.9]] as const) {
+    for (const who of WHO) {
+      const u = staged.units[who];
+      const what = NAMES[who];
       if (u === null) {
         console.log(`[step] ${tag} ${v.id}: no ${what} on this page`);
         continue;
       }
-      const s = await lm(b.page, (a, x) => {
+      const sc = await lm(b.page, (a, x) => {
         const [wx, wy] = x as [number, number];
         return a.screen(wx, wy);
       }, [u.x, u.y]);
       // 45 px a tile at zoom 1 along the ground, in CSS px; the screenshot is DPR times that.
-      const got = brightnessStep(files, s.x * DPR, s.y * DPR, reachTiles * 45 * v.zoom * DPR, 26 * v.zoom * DPR);
-      steps.push({ unit: `${what} (${u.type})`, view: `${tag} ${v.id}`, ...got });
+      const got = brightnessStep(files, sc.x * DPR, sc.y * DPR, REACH[who] * 45 * v.zoom * DPR, 26 * v.zoom * DPR);
+      steps.push({ unit: `${what} (${u.type})`, view: `${tag} ${v.id}`, at: [Math.round(sc.x * DPR), Math.round(sc.y * DPR)], ...got });
       console.log(`[step] ${tag} ${v.id} ${what}: unit ${got.unitY.toFixed(4)} (${got.unitPx} px) ground ${got.groundY.toFixed(4)} (${got.groundPx} px) ratio ${got.ratio.toFixed(3)} dL* ${got.dLstar.toFixed(1)}`);
     }
   }
 }
 
-/** Refuses a page whose units are not standing on their marks: a brightness step read off a unit elsewhere is not the step. */
-async function placed(tag: string, s: Staged, needTank: boolean): Promise<void> {
-  const off = (u: UnitAt | null, at: readonly [number, number]): number => (u === null ? Infinity : Math.hypot(u.x - at[0], u.y - at[1]));
-  if (s.enemiesNear > 0) await fail(`${tag}: ${s.enemiesNear} living enemies within 14 tiles of the marks`, 1);
-  if (off(s.squad, SQUAD_AT) > 1.5) await fail(`${tag}: the squad is not on its mark (${JSON.stringify(s.squad)})`, 1);
-  if (needTank && off(s.tank, TANK_AT) > 1.5) await fail(`${tag}: the tank is not on its mark (${JSON.stringify(s.tank)})`, 1);
+/** Refuses a page that is not the calm frame: a unit off its mark or hurt, or a living enemy that is not one of the two staged. */
+async function placed(tag: string, s: Staged): Promise<void> {
+  if (s.otherEnemies > 0) await fail(`${tag}: ${s.otherEnemies} living enemies besides the two staged ones`, 1);
+  for (const who of WHO) {
+    const u = s.units[who];
+    if (u === null) await fail(`${tag}: no living ${NAMES[who]} (phases: ${s.phases.join(' ')})`, 1);
+    else if (Math.hypot(u.x - MARKS[who][0], u.y - MARKS[who][1]) > 1) await fail(`${tag}: the ${NAMES[who]} is not on its mark (${JSON.stringify(u)}; phases: ${s.phases.join(' ')})`, 1);
+    else if (u.hp !== u.hp0) await fail(`${tag}: the ${NAMES[who]} was hurt on the way (${u.hp} of ${u.hp0})`, 1);
+  }
+  if (!s.phases.some((p) => p.startsWith('settled@'))) await fail(`${tag}: the staging did not settle within ${TICKS} ticks (phases: ${s.phases.join(' ')})`, 1);
 }
 
 async function time(A: Page, B: Page, tag: string): Promise<Record<string, unknown>> {
@@ -457,13 +547,13 @@ const cost: Record<string, unknown> = {};
 for (const preset of PRESETS) {
   const A = await boot('', preset);
   const B = await boot(MOCK, preset);
-  const sa = await stage(A.page, 'inf_squad', 'mbt_lavi');
-  const sb = await stage(B.page, 'inf_squad', 'mbt_lavi');
+  const sa = await stage(A.page);
+  const sb = await stage(B.page);
   console.log(`[stage] ${preset} today: ${JSON.stringify(sa)}`);
   console.log(`[stage] ${preset} mock:  ${JSON.stringify(sb)}`);
   if (sa.startTick !== 0 || sb.startTick !== 0) await fail(`${preset}: a page was not frozen at tick 0 (today ${sa.startTick}, mock ${sb.startTick})`, 1);
-  if (JSON.stringify([sa.tank, sa.squad]) !== JSON.stringify([sb.tank, sb.squad])) await fail(`${preset}: the two pages' units ended in different places`, 1);
-  await placed(`${preset} today`, sa, true);
+  if (JSON.stringify([sa.units, sa.tick]) !== JSON.stringify([sb.units, sb.tick])) await fail(`${preset}: the two pages' units ended in different places`, 1);
+  await placed(`${preset} today`, sa);
   for (const p of [A.page, B.page]) {
     await lm(p, (a, x) => {
       const [z, cx, cy] = x as [number, number, number];
@@ -485,8 +575,8 @@ for (const preset of PRESETS) {
   if (!argv.includes('--no-time')) row.time = await time(A.page, B.page, preset);
   cost[preset] = row;
   if (preset === 'high' && SHEET) {
-    await photograph('today', A, sa, { squad: 'KDF squad', tank: 'Lavi' });
-    await photograph('mock', B, sb, { squad: 'KDF squad', tank: 'Lavi' });
+    await photograph('today', A, sa, true);
+    await photograph('mock', B, sb, true);
   }
   await A.page.close();
   await B.page.close();
@@ -496,59 +586,71 @@ report.cost = cost;
 if (PRESETS.includes('high') && SHEET) {
   for (const [tag, q] of [['cliffs', '&cliffs'], ['calmground', '&calmground'], ['clumps', '&clumps']] as const) {
     const P = await boot(q, 'high');
-    const s = await stage(P.page, 'inf_squad', 'mbt_lavi');
+    const s = await stage(P.page);
+    await placed(tag, s);
     if (P.errors.length > 0) await fail(`${tag}: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
-    await photograph(tag, P, s, null);
+    await photograph(tag, P, s, false);
     await P.page.close();
-  }
-  if (!argv.includes('--no-sarim')) {
-    for (const [tag, q] of [['sarim-today', '&side=sarim'], ['sarim-mock', `&side=sarim${MOCK}`]] as const) {
-      const P = await boot(q, 'high');
-      const s = await stage(P.page, 'sarim_rifles', 'none');
-      console.log(`[stage] ${tag}: ${JSON.stringify(s)}`);
-      await placed(tag, s, false);
-      if (P.errors.length > 0) await fail(`${tag}: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
-      await photograph(tag, P, s, { squad: 'Sarim squad', tank: 'Sarim vehicle' });
-      await P.page.close();
-    }
   }
   if (!argv.includes('--no-dusk')) {
     for (const [tag, q] of [['dusk-today', '&tod=dusk'], ['dusk-mock', `&tod=dusk${MOCK}`]] as const) {
       const P = await boot(q, 'high');
-      const s = await stage(P.page, 'inf_squad', 'mbt_lavi');
+      const s = await stage(P.page);
       console.log(`[stage] ${tag}: ${JSON.stringify(s)}`);
-      await placed(tag, s, true);
+      await placed(tag, s);
       if (P.errors.length > 0) await fail(`${tag}: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
-      await photograph(tag, P, s, { squad: 'KDF squad', tank: 'Lavi' }, VIEWS.slice(0, 1));
+      await photograph(tag, P, s, true, VIEWS.slice(0, 1));
       await P.page.close();
     }
   }
+  if (!argv.includes('--no-dark')) {
+    // The one alternative: the mock on a ground about a tenth darker, for the lead to set beside the mock with its numbers.
+    const P = await boot(MOCK_DARK, 'high');
+    const s = await stage(P.page);
+    console.log(`[stage] mock-dark: ${JSON.stringify(s)}`);
+    await placed('mock-dark', s);
+    if (P.errors.length > 0) await fail(`mock-dark: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
+    await photograph('mock-dark', P, s, true, VIEWS.slice(0, 2));
+    await P.page.close();
+  }
 
-  // The sheet: today beside the mock at both zooms and on the pass, then each change alone, then dusk.
-  // By file name beside the page, never inlined: the first run inlined 15 pictures as base64 and the page died of its size.
+  // Two pages of pictures, by file name beside the page, never inlined (the first run inlined 15 as base64 and the page died).
+  // The lead's sheet: today beside the mock at play zoom and closer, then the small dusk pair. Nothing else.
+  // The second page is the record: the pass, each change alone, and the darker-ground alternative.
   const img = (f: string | undefined): string => (f ? path.basename(f) : '');
   const fig = (cap: string, f: string | undefined, w: number): string => `<figure style="margin:0"><figcaption>${cap}</figcaption><img width="${w}" src="${img(f)}"></figure>`;
-  const pair = (v: (typeof VIEWS)[number]): string =>
-    `<div style="display:flex;gap:6px;margin:6px">${fig(`today, ${v.label}`, sheetShots.today?.[v.id], 720)}${fig(`mock (all three), ${v.label}`, sheetShots.mock?.[v.id], 720)}</div>`;
+  const row = (figs: string[]): string => `<div style="display:flex;gap:6px;margin:6px">${figs.join('')}</div>`;
+  const pair = (v: (typeof VIEWS)[number]): string => row([fig(`today, ${v.label}`, sheetShots.today?.[v.id], 720), fig(`mock, ${v.label}`, sheetShots.mock?.[v.id], 720)]);
   const alone = (v: (typeof VIEWS)[number]): string =>
-    `<div style="display:flex;gap:6px;margin:6px">${fig(`cliffs alone, ${v.label}`, sheetShots.cliffs?.[v.id], 478)}${fig(`calmer ground alone, ${v.label}`, sheetShots.calmground?.[v.id], 478)}${fig(`clumped plants alone, ${v.label}`, sheetShots.clumps?.[v.id], 478)}</div>`;
-  const html = `<!doctype html><html><body style="margin:0;font:15px sans-serif">
-<h3 style="margin:8px">GH-3187 land mock, Tel Marum: today (left) and the mock (right). Same tick, camera and light. Legacy WebGL2 on ANGLE/Metal, preset high, 1440x900 at DPR ${DPR}, HUD and fog of war hidden.</h3>
-${VIEWS.map(pair).join('\n')}
+    row([fig(`cliffs alone, ${v.label}`, sheetShots.cliffs?.[v.id], 478), fig(`calmer ground alone, ${v.label}`, sheetShots.calmground?.[v.id], 478), fig(`clumped plants alone, ${v.label}`, sheetShots.clumps?.[v.id], 478)]);
+  const head = `Tel Marum, same tick, camera and light. Legacy WebGL2 on ANGLE/Metal, preset high, 1440x900 at DPR ${DPR}, HUD and fog of war hidden.`;
+  const pages: [string, string][] = [
+    [
+      'sheet-land-mock',
+      `<h3 style="margin:8px">GH-3187 land mock: today (left) and the mock (right). ${head}</h3>
+${VIEWS.slice(0, 2).map(pair).join('\n')}
+${sheetShots['dusk-today'] === undefined ? '' : `<h3 style="margin:8px">Dusk, play zoom</h3>\n${row([fig('today, dusk', sheetShots['dusk-today']?.play, 478), fig('mock, dusk', sheetShots['dusk-mock']?.play, 478)])}`}`,
+    ],
+    [
+      'sheet-land-mock-more',
+      `<h3 style="margin:8px">GH-3187 land mock, the record: the pass, each change alone, the darker-ground alternative. ${head}</h3>
+${pair(VIEWS[2] as (typeof VIEWS)[number])}
 <h3 style="margin:8px">Each change alone</h3>
 ${VIEWS.slice(0, 2).map(alone).join('\n')}
-${sheetShots['dusk-today'] === undefined ? '' : `<h3 style="margin:8px">Dusk (&amp;tod=dusk), play zoom</h3>
-<div style="display:flex;gap:6px;margin:6px">${fig('today, dusk', sheetShots['dusk-today']?.play, 478)}${fig('mock (all three), dusk', sheetShots['dusk-mock']?.play, 478)}</div>`}
-</body></html>`;
-  const htmlFile = path.join(out, 'sheet-land-mock.html');
-  writeFileSync(htmlFile, html);
-  // music-off: exempt -- a static sheet page of pictures read from disk, never the game, so it has no audio to seed.
-  const sheet = await browser.newPage({ viewport: { width: 1460, height: 400 }, deviceScaleFactor: 2 });
-  await sheet.goto(pathToFileURL(htmlFile).href, { waitUntil: 'load' });
-  const file = path.join(out, 'sheet-land-mock.png');
-  await sheet.screenshot({ path: file, fullPage: true });
-  await sheet.close();
-  console.log(`[sheet] ${file}`);
+${sheetShots['mock-dark'] === undefined ? '' : `<h3 style="margin:8px">The alternative: the same mock on a ground about a tenth darker (right)</h3>\n${VIEWS.slice(0, 2).map((v) => row([fig(`mock, ${v.label}`, sheetShots.mock?.[v.id], 720), fig(`mock, darker ground, ${v.label}`, sheetShots['mock-dark']?.[v.id], 720)])).join('\n')}`}`,
+    ],
+  ];
+  for (const [name, body] of pages) {
+    const htmlFile = path.join(out, `${name}.html`);
+    writeFileSync(htmlFile, `<!doctype html><html><body style="margin:0;font:15px sans-serif">\n${body}\n</body></html>`);
+    // music-off: exempt -- a static sheet page of pictures read from disk, never the game, so it has no audio to seed.
+    const sheet = await browser.newPage({ viewport: { width: 1460, height: 400 }, deviceScaleFactor: 2 });
+    await sheet.goto(pathToFileURL(htmlFile).href, { waitUntil: 'load' });
+    const file = path.join(out, `${name}.png`);
+    await sheet.screenshot({ path: file, fullPage: true });
+    await sheet.close();
+    console.log(`[sheet] ${file}`);
+  }
 }
 
 report.steps = steps;
