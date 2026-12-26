@@ -42,7 +42,7 @@ import type { StorageLike } from '../brigade-account';
 import type { AccountLedgerStore } from './account-store';
 import { clearBinding, clearDeviceId, readBinding, writeBinding } from './binding';
 import { ACCOUNT_CACHE_KEY, writeCache } from './cache';
-import type { AccountClient, AccountError, CallResult, CampaignOp, CouponAnswer, CreditSettleOp, ResetFreeAnswer, SlotPutOp, VictoryAnswer, VictoryOp } from './client';
+import { isDayLimit, type AccountClient, type AccountError, type CallResult, type CampaignOp, type CouponAnswer, type CreditSettleOp, type ResetFreeAnswer, type SlotPutOp, type VictoryAnswer, type VictoryOp } from './client';
 import { addHeld, dropHeld, readHeld, removeHeld, type HeldItem } from './local-held';
 import { carriesCampaign, clearTab, heartbeatKey, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
 import { resolveSignedIn, sha256Hex } from './signed-in';
@@ -91,8 +91,8 @@ export interface SyncOptions {
   newId?: () => string;
 }
 
-/** What `release` did: `ok: false` when the refresh did not complete (offline, a server error, a 401, a stale answer, stopped), else the queued ids (empty = no system slot was free). */
-export type ReleaseOutcome = { readonly ok: false } | { readonly ok: true; readonly queued: readonly string[] };
+/** What `release` did: `ok: false` when the refresh did not complete (offline, a server error, a 401, a stale answer, stopped; `limited` when the member is at the day limit, GH-3004), else the queued ids (empty = no system slot was free). */
+export type ReleaseOutcome = { readonly ok: false; readonly limited?: true } | { readonly ok: true; readonly queued: readonly string[] };
 
 export interface SyncHandle {
   flush(): Promise<void>;
@@ -349,7 +349,7 @@ export function startSync(o: SyncOptions): SyncHandle {
       await recheck();
       return NOT_DONE;
     }
-    if (!r.ok) return NOT_DONE; // keep what the device has
+    if (!r.ok) return isDayLimit(r) ? { ok: false, limited: true } : NOT_DONE; // keep what the device has
     const next = r.body;
     const prev = cache.confirmed;
     // Never move backwards: a state older than the cache's campaign is a slow answer, not the server's present.

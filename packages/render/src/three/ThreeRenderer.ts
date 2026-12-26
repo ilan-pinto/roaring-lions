@@ -13908,6 +13908,9 @@ export class ThreeRenderer implements Renderer {
     // GH-2960: a body already lying (a wounded man, a prone sniper: `beginMeshDeath` went straight to `settling`) has
     // nothing to fall from. A ragdoll would stand him up first.
     if (dying.phase === 'settling') return null;
+    // GH-3106: a civilian is never offered. The ragdoll drew a killed civilian as strips across the map, and they stayed;
+    // it falls by its clip, as on `low`. The key is the faction the app loaded the mesh under (`loadMeshUnit`).
+    if (this.meshUnitLoads.get(entity.typeId)?.faction === 'civilian') return null;
     const st = this.sim.state;
     const variants = this.infantryTemplates(entity.typeId, st.side[id]);
     if (!variants) return null;

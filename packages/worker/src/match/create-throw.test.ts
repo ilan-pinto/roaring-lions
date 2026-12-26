@@ -98,7 +98,7 @@ describe('a create whose Durable Object fetch throws (GH-2514)', () => {
     const failed = world(() => 'error');
     await handleMatch(post(versus), failed.env, NOW);
     expect(thrown.statements()).toBe(failed.statements());
-    expect(thrown.statements()).toBe(4); // admission: address bump, the guest row's guarded bump (GH-2879); refund: that row, address
+    expect(thrown.statements()).toBe(6); // the room switch's read and the day's pre-read (GH-3004); admission: address bump, the guest row's guarded bump (GH-2879); refund: that row, address
     vi.restoreAllMocks();
   });
 });

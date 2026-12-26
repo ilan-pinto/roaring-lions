@@ -4,14 +4,15 @@
  * accounts off (dev, CI) never reaches the network from here: `selected.signedIn` is false and nothing is built.
  *
  * Failure is stated, not hidden: a claimed device with no cache whose state does not arrive keeps the blocked store
- * (the claim removed the guest keys) and reports `unreachable`, which the menu says and which disables the campaign entry.
+ * (the claim removed the guest keys) and reports `unreachable`, which the menu says and which disables the campaign entry. A state
+ * the server refused for the rest of the day (GH-3004) reports `'limit'` there instead, so the menu can say that.
  */
 import type { StorageLike } from '../brigade-account';
 import type { SelectedStore } from './select-store';
 import { isAccountStore } from './account-store';
 import { clearDeviceId, readBinding } from './binding';
 import { writeCache } from './cache';
-import type { AccountClient, VictoryAnswer } from './client';
+import { isDayLimit, type AccountClient, type VictoryAnswer } from './client';
 import { spendFlow, type SpendFlow } from './spend-flow';
 import { startSync, type SyncHandle } from './sync';
 
@@ -39,14 +40,16 @@ export interface BootedAccount {
   selected: SelectedStore;
   sync: SyncHandle | null;
   flow: SpendFlow | null;
-  unreachable: boolean;
+  /** The campaign could not be read, so it is paused: `true` when the server did not answer (or not with a state), `'limit'` when the
+   *  member is at the day limit. */
+  unreachable: boolean | 'limit';
   /** `bootAccountLazy` only: the client the loop uses (null when none was loaded). */
   client?: AccountClient | null;
 }
 
 export async function bootAccount(o: BootAccountOptions): Promise<BootedAccount> {
   let selected = o.selected;
-  const none = (unreachable: boolean): BootedAccount => ({ selected, sync: null, flow: null, unreachable });
+  const none = (unreachable: BootedAccount['unreachable']): BootedAccount => ({ selected, sync: null, flow: null, unreachable });
   if (!selected.signedIn) return none(false);
   if (selected.needsState) {
     const binding = readBinding(o.storage);
@@ -63,6 +66,7 @@ export async function bootAccount(o: BootAccountOptions): Promise<BootedAccount>
       selected = o.reselect();
       return none(false);
     }
+    if (got !== null && !got.ok && isDayLimit(got)) return none('limit');
     if (got === null || !got.ok || binding === null) return none(true);
     const { campaign, wallet, slots, credits } = got.body;
     // GH-1680 C4: `credits` only when the server sent it (the flag is open), so a closed Worker's cache is as before.

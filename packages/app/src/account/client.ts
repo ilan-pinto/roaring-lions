@@ -18,6 +18,17 @@ export interface IdentityView {
 export interface AccountError {
   error: string;
   status: number;
+  /** The answer's `retry-after`, in seconds, when it carried one: `isDayLimit` reads it. */
+  retryAfter?: number;
+}
+
+/**
+ * GH-3004: true when the server refused this call because the member is at one of their day limits: a 429 that says when to come
+ * back (midnight UTC). The per-minute limit's 429 says nothing of the kind, and a network failure is status 0, so neither is
+ * mistaken for it. For wording only: nothing waits on the number or asks again by itself.
+ */
+export function isDayLimit(r: { status: number; retryAfter?: number }): boolean {
+  return r.status === 429 && r.retryAfter !== undefined;
 }
 
 export type MeResult =
@@ -26,7 +37,7 @@ export type MeResult =
   | { kind: 'off' };
 
 /** The A2 routes' answers (GH-1075 A2): a 200 with its body, or any other status with whatever the server said. Network failure is status 0. */
-export type CallResult<T> = { ok: true; status: 200; body: T } | { ok: false; status: number; body: unknown };
+export type CallResult<T> = { ok: true; status: 200; body: T } | { ok: false; status: number; body: unknown; retryAfter?: number };
 
 export interface VictoryAnswer {
   coins: number;
@@ -138,6 +149,11 @@ export const ACCOUNT_UPLOAD_FLOOR_BYTES_PER_S = 32_768;
 export function accountCallDeadlineMs(bodyBytes: number): number {
   return ACCOUNT_CALL_DEADLINE_MS + Math.floor(bodyBytes / ACCOUNT_UPLOAD_FLOOR_BYTES_PER_S) * 1000;
 }
+/** The answer's `retry-after` as a field to spread: nothing when it has none, or one that is not whole seconds. */
+function retryAfterOf(res: Response): { retryAfter?: number } {
+  const v = res.headers.get('retry-after');
+  return v !== null && /^\d{1,9}$/.test(v) ? { retryAfter: Number(v) } : {};
+}
 const OFF: AccountError = { error: 'off', status: 0 };
 
 export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; newOpId: () => string }): AccountClient {
@@ -179,7 +195,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
     } catch {
       /* a non-JSON body keeps the generic code */
     }
-    return { error, status: res.status };
+    return { error, status: res.status, ...retryAfterOf(res) };
   }
   async function okOrError(method: string, path: string, body?: unknown): Promise<'ok' | AccountError> {
     if (!o.enabled) return OFF;
@@ -204,7 +220,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       } catch {
         /* a non-JSON body is null */
       }
-      return res.status === 200 ? { ok: true, status: 200, body: parsed as T } : { ok: false, status: res.status, body: parsed };
+      return res.status === 200 ? { ok: true, status: 200, body: parsed as T } : { ok: false, status: res.status, body: parsed, ...retryAfterOf(res) };
     } catch {
       return { ok: false, status: 0, body: { error: 'network' } };
     }
