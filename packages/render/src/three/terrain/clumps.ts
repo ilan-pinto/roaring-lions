@@ -28,6 +28,37 @@ export const CUSHION_SCALE_MIN = 0.5;
 export const CUSHION_SCALE_MAX = 0.77;
 export const CUSHION_R_MIN = 0.2;
 export const CUSHION_R_MAX = 0.85;
+/**
+ * Round 2. A tree roll at the foot of relief is no tree but a clump of low evergreen bush, the oak maquis of these hills: the
+ * wide bush model (1.8 m across, 0.9 m tall at scale 1) with one or two of the round one against it, each under a metre. A
+ * tree roll on the plain stays the single tree it was, of the species the theme names.
+ */
+export const MAQUIS_MIN = 2;
+export const MAQUIS_MAX = 3;
+export const MAQUIS_WIDE_VARIANT = 1;
+export const MAQUIS_ROUND_VARIANT = 0;
+export const MAQUIS_SCALE_MIN = 0.8;
+export const MAQUIS_SCALE_MAX = 1.1;
+export const MAQUIS_R_MIN = 0.3;
+export const MAQUIS_R_MAX = 0.6;
+/**
+ * Round 2. An outcrop on open ground was any of the three boulder models at up to 2.6 m, and the tall pointed one read as a
+ * cone. It is a group now: the low model (0.91 m tall and 2.5 m across at scale 1) under 0.86 m, with one or two smaller
+ * stones beside it, the low model again or the blunt one (2.16 m at scale 1) under 0.82 m. Never the pointed model. The `b`
+ * boulder FIELD is not touched: it stops a vehicle, and has to look as if it does.
+ */
+export const OUTCROP_MIN = 2;
+export const OUTCROP_MAX = 3;
+export const OUTCROP_LOW_VARIANT = 2;
+export const OUTCROP_BLUNT_VARIANT = 1;
+export const OUTCROP_MAIN_SCALE_MIN = 0.55;
+export const OUTCROP_MAIN_SCALE_MAX = 0.94;
+export const OUTCROP_LOW_SCALE_MIN = 0.3;
+export const OUTCROP_LOW_SCALE_MAX = 0.5;
+export const OUTCROP_BLUNT_SCALE_MIN = 0.2;
+export const OUTCROP_BLUNT_SCALE_MAX = 0.38;
+export const OUTCROP_R_MIN = 0.45;
+export const OUTCROP_R_MAX = 0.8;
 
 /** How much more (or less) likely a plant is at `dist` tiles from the nearest edge feature. */
 export function clumpGain(dist: number): number {

@@ -46,7 +46,8 @@ function compose(extra: { cliffs?: true; clumps?: true } = {}): { input: Terrain
   const typeIdx = new Map<string, number>();
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-  const tones = { ...optionsFor().terrainTones, ...extra };
+  // The plants switch also names the tree, so it is taken through the switch itself.
+  const tones = extra.clumps === true ? withLandMock(optionsFor(), new URLSearchParams('clumps'), true, { theme: 'highland', preset: 'high' }).options.terrainTones : { ...optionsFor().terrainTones, ...extra };
   // As the renderer composes it (`ThreeRenderer.applyCrowns`): the small rock summit is lifted and drawn smooth, not terraced.
   const crown = crownMask(parsed.decor as Uint8Array, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
@@ -114,7 +115,11 @@ describe('GH-3187 the switches', () => {
     expect(elsewhere.options).toEqual({ ...base, terrainTones: { ...base.terrainTones, cliffs: true } });
     const p = withLandMock(base, new URLSearchParams('clumps'), true, candidate);
     expect(p.on).toEqual(['clumps']);
-    expect(p.options).toEqual({ ...base, terrainTones: { ...base.terrainTones, clumps: true } });
+    // ... and the species of a single tree on the highland's open ground: an olive (`tree`) where the theme has a cedar.
+    expect(base.terrainTones.openScatter?.tree).toBe('cedar');
+    expect(p.options).toEqual({ ...base, terrainTones: { ...base.terrainTones, clumps: true, openScatter: { ...base.terrainTones.openScatter, tree: 'tree' } } });
+    // No other theme's trees change.
+    expect(withLandMock(base, new URLSearchParams('clumps'), true, { theme: 'arid', preset: 'high' }).options).toEqual({ ...base, terrainTones: { ...base.terrainTones, clumps: true } });
     const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate);
     expect(g.on).toEqual(['calmground']);
     expect(g.options.terrainTones.cliffs).toBeUndefined();
@@ -1265,16 +1270,103 @@ describe('GH-3187 &clumps on Tel Marum: plants gather at the edges and leave the
     expect(far(after)).toBeLessThanOrEqual(far(before) * 0.4);
   });
 
-  it('every bush is a low cushion: at most 0.7 m', () => {
+  it('every bush is low: a cushion at most 0.7 m, a bush of a clump at the foot of relief under a metre', () => {
     // The bush model is 0.9 m tall at scale 1.
     const bushes = after.filter((p) => p.family === 'bush');
     expect(bushes.length).toBeGreaterThan(30);
-    for (const p of bushes) expect(0.9 * p.scale).toBeLessThanOrEqual(0.7 + 1e-9);
+    for (const p of bushes) expect(0.9 * p.scale).toBeLessThan(1);
+    expect(bushes.filter((p) => 0.9 * p.scale <= 0.7 + 1e-9).length / bushes.length).toBeGreaterThan(0.6);
   });
 
-  it('moves nothing that is not a plant', () => {
-    const others = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family !== 'grass' && p.family !== 'bush');
+  const TREES = ['tree', 'cedar', 'desert_tree', 'oak', 'willow'];
+  const trees = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => TREES.includes(p.family));
+  /** Whether relief stands within two tiles of the tile: a `^` ridge, a knoll (`4` and `5`, literals) or higher ground. */
+  const atFoot = (p: DecorPlacement): boolean => {
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.z);
+    const elevation = input.elevation as Uint8Array;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const d = input.decor ? (input.decor[ny * width + nx] as number) : 0;
+        if (d === 4 || d === 5 || (elevation[ny * width + nx] as number) > (elevation[y * width + x] as number)) return true;
+      }
+    }
+    return false;
+  };
+
+  it('no cedar: a single tree on the plain is an olive, and a tree at the foot of relief is a clump of two or three bushes', () => {
+    const were = trees(today.decor);
+    expect(were.length).toBeGreaterThan(15);
+    for (const p of were) expect(p.family).toBe('cedar');
+    const now = trees(clumps.decor);
+    for (const p of now) {
+      expect(p.family).toBe('tree');
+      expect(atFoot(p)).toBe(false);
+    }
+    // Each of today's trees on the plain is still a tree, on its own spot; fewer than a dozen, so the field stays open.
+    const plain = were.filter((p) => !atFoot(p));
+    expect(now.map((p) => `${p.x}|${p.z}`).sort()).toEqual(plain.map((p) => `${p.x}|${p.z}`).sort());
+    expect(now.length).toBeGreaterThanOrEqual(3);
+    expect(now.length).toBeLessThan(12);
+    // And each at a foot is a clump: the wide bush (model 1) on the tree's own spot, one or two round ones (model 0) within
+    // 0.6 of a tile, all between 0.72 and 0.99 m.
+    const bushes = clumps.decor.filter((p) => p.family === 'bush');
+    let clumped = 0;
+    for (const t of were.filter(atFoot)) {
+      const wide = bushes.filter((p) => p.x === t.x && p.z === t.z);
+      expect(wide).toHaveLength(1);
+      expect((wide[0] as DecorPlacement).variant).toBe(1);
+      expect(0.9 * (wide[0] as DecorPlacement).scale).toBeGreaterThanOrEqual(0.72 - 1e-9);
+      expect(0.9 * (wide[0] as DecorPlacement).scale).toBeLessThanOrEqual(0.99 + 1e-9);
+      // A cushion of another group may stand in reach too: the clump's own are the taller ones.
+      const round = bushes.filter((p) => p.variant === 0 && 0.9 * p.scale >= 0.72 - 1e-9 && Math.hypot(p.x - t.x, p.z - t.z) <= 0.6 + 1e-9 && Math.hypot(p.x - t.x, p.z - t.z) >= 0.3 - 1e-9);
+      if (round.length >= 1) clumped++;
+    }
+    // A companion that would stand on a road, a building's edge or rock is not placed, so a few clumps are one bush.
+    expect(clumped).toBeGreaterThan(10);
+    expect(clumped / were.filter(atFoot).length).toBeGreaterThan(0.8);
+  });
+
+  it('no pointed cone: a stone on open ground is the low or the blunt boulder under 0.9 m, in a group; the boulder field is today\'s', () => {
+    // Model heights at scale 1, measured from art/meshes/decor: boulder_0 2.50 m (the pointed one), boulder_1 2.16 m, boulder_2 0.91 m.
+    const TALL = [2.5, 2.16, 0.91];
+    const inField = (p: DecorPlacement): boolean => input.boulder !== undefined && input.boulder !== null && input.boulder[Math.floor(p.z) * width + Math.floor(p.x)] !== 0;
+    const boulders = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'boulder');
+    // The field stops a vehicle and must look as if it does: not a stone of it moves.
+    expect(boulders(clumps.decor).filter(inField)).toEqual(boulders(today.decor).filter(inField));
+    expect(boulders(today.decor).filter(inField).length).toBeGreaterThan(10);
+    const were = boulders(today.decor).filter((p) => !inField(p));
+    const now = boulders(clumps.decor).filter((p) => !inField(p));
+    expect(were.length).toBeGreaterThan(20);
+    // Today a third of them are the pointed model and some stand over 1.8 m, a man's height.
+    expect(were.filter((p) => p.variant === 0).length).toBeGreaterThan(5);
+    expect(Math.max(...were.map((p) => (TALL[p.variant] as number) * p.scale))).toBeGreaterThan(1.8);
+    for (const p of now) {
+      expect(p.variant).not.toBe(0);
+      expect((TALL[p.variant] as number) * p.scale).toBeLessThan(0.9);
+    }
+    // A group: on each of today's spots the low model, and one or two more stones within 0.8 of a tile of it.
+    for (const t of were) {
+      const main = now.filter((p) => p.x === t.x && p.z === t.z);
+      expect(main).toHaveLength(1);
+      expect((main[0] as DecorPlacement).variant).toBe(2);
+    }
+    expect(now.length).toBeGreaterThanOrEqual(were.length * 1.8);
+    expect(now.length).toBeLessThanOrEqual(were.length * 3);
+    for (const p of now) expect(were.some((t) => Math.hypot(p.x - t.x, p.z - t.z) <= 0.8 + 1e-9)).toBe(true);
+  });
+
+  it('moves nothing else: every object that is not a plant, a tree or a boulder is today\'s', () => {
+    const others = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family !== 'grass' && p.family !== 'bush' && p.family !== 'boulder' && !TREES.includes(p.family));
     expect(others(clumps.decor)).toEqual(others(today.decor));
+    expect(others(today.decor).length).toBeGreaterThan(300);
+  });
+
+  it('draws at most a tenth more objects than today', () => {
+    expect(clumps.decor.length).toBeLessThanOrEqual(today.decor.length * 1.1);
   });
 });
 

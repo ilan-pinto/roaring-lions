@@ -3,7 +3,9 @@
  *
  *   &cliffs      a `^` cliff edge as stepped limestone blocks with stones at its foot (`terrain/cliff.ts`)
  *   &calmground  a paler, less saturated open ground with fine stones in place of the cobble image, red earth kept in patches
- *   &clumps      grass and low cushion shrubs gathered at cliff feet, benches and boulder fields (`terrain/clumps.ts`)
+ *   &clumps      grass and low cushion shrubs gathered at cliff feet, benches and boulder fields (`terrain/clumps.ts`); and,
+ *                since round 2, what else stands on the open ground: an olive where the highland had a cedar, a clump of low
+ *                evergreen bush for a tree at the foot of relief, and low rounded stones in a group for a pointed outcrop
  *
  * Sandbox only, like `&antitile`: a mission never reads them, so no mission, score or outcome can depend on one. Presentation
  * only: the sim's mask, elevation and sight are what they were, and the map file is untouched. Absent, each hands back the SAME
@@ -35,6 +37,10 @@ export type LandMockFlag = (typeof LAND_MOCK_FLAGS)[number];
 export const CLIFF_SLAB_ROLE = 'slab:rock';
 export const CLIFF_SLAB_KEY = 'karst.2';
 export const CLIFF_SLAB_THEME = 'highland';
+/** `&clumps`: on the highland a single tree on the open ground is an olive (`tree`), a model the game ships, and no cedar:
+ *  cedars grow above about 1,200 m on Mount Lebanon, and Tel Marum stands for hills of 300 to 900 m. */
+export const CLUMP_TREE_THEME = 'highland';
+export const CLUMP_TREE = 'tree';
 /** The theme `&calmground` is drawn for: the Sur highland (Tel Marum). Any other theme keeps its ground. */
 export const CALM_GROUND_THEME = 'highland';
 /** `&calmground`'s open image, a file terrain2 already ships (`T2_ALBEDOS`). */
@@ -114,6 +120,10 @@ export function withLandMock(
     const slabs = out.terrainTones.decorColors;
     if (cliffs && candidate.theme === CLIFF_SLAB_THEME && slabs !== undefined && slabs[CLIFF_SLAB_ROLE] !== undefined) {
       out = { ...out, terrainTones: { ...out.terrainTones, decorColors: { ...slabs, [CLIFF_SLAB_ROLE]: color(CLIFF_SLAB_KEY) } } };
+    }
+    const scatter = out.terrainTones.openScatter;
+    if (clumps && candidate.theme === CLUMP_TREE_THEME && scatter !== undefined) {
+      out = { ...out, terrainTones: { ...out.terrainTones, openScatter: { ...scatter, tree: CLUMP_TREE } } };
     }
     if (cliffs) on.push('cliffs');
     if (clumps) on.push('clumps');

@@ -31,7 +31,37 @@ import {
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { cliffBroken, cliffContext, cliffDropDistance, cliffHeightAt, cliffSeedHeight, cliffSeeds, CLIFF_CELL, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
-import { clumpEdgeDistance, clumpGain, CLUMP_NEAR_GAIN, CUSHION_MAX, CUSHION_MIN, CUSHION_R_MAX, CUSHION_R_MIN, CUSHION_SCALE_MAX, CUSHION_SCALE_MIN } from './clumps';
+import {
+  clumpEdgeDistance,
+  clumpGain,
+  CLUMP_NEAR_GAIN,
+  CUSHION_MAX,
+  CUSHION_MIN,
+  CUSHION_R_MAX,
+  CUSHION_R_MIN,
+  CUSHION_SCALE_MAX,
+  CUSHION_SCALE_MIN,
+  MAQUIS_MIN,
+  MAQUIS_MAX,
+  MAQUIS_WIDE_VARIANT,
+  MAQUIS_ROUND_VARIANT,
+  MAQUIS_SCALE_MIN,
+  MAQUIS_SCALE_MAX,
+  MAQUIS_R_MIN,
+  MAQUIS_R_MAX,
+  OUTCROP_MIN,
+  OUTCROP_MAX,
+  OUTCROP_LOW_VARIANT,
+  OUTCROP_BLUNT_VARIANT,
+  OUTCROP_MAIN_SCALE_MIN,
+  OUTCROP_MAIN_SCALE_MAX,
+  OUTCROP_LOW_SCALE_MIN,
+  OUTCROP_LOW_SCALE_MAX,
+  OUTCROP_BLUNT_SCALE_MIN,
+  OUTCROP_BLUNT_SCALE_MAX,
+  OUTCROP_R_MIN,
+  OUTCROP_R_MAX,
+} from './clumps';
 import type { TerrainInput } from './types';
 
 export type DecorFamily =
@@ -211,7 +241,7 @@ export const SCATTER_ROAD_CLEAR = ROAD_HALF_WIDTH + ROAD_EDGE_FALLOFF;
  *  it there; what ships is three quarters of it. */
 export const SCATTER_DENSITY = 0.75;
 /** MOCK (GH-3187, `&clumps`): the share of `clumpGain` the grass rolls take, set so a clumped map holds no more plants than today. */
-export const CLUMP_GRASS_SHARE = 0.8;
+export const CLUMP_GRASS_SHARE = 0.75;
 
 const TAU = Math.PI * 2;
 
@@ -1264,9 +1294,58 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   let family: DecorFamily;
   let scale: number;
   if (band.tree) {
+    // MOCK (GH-3187, `&clumps`, round 2): at the foot of relief the roll is a clump of low evergreen bush and no tree.
+    if (c.edgeDist !== null && foot) {
+      const n = MAQUIS_MIN + Math.floor(tileHash(x + 21001, y + 21101) * (MAQUIS_MAX - MAQUIS_MIN + 1));
+      for (let k = 0; k < n; k++) {
+        const a = tileHash(x * 7 + k + 21211, y * 5 + k + 21313) * TAU;
+        const r = k === 0 ? 0 : MAQUIS_R_MIN + tileHash(x * 5 + k + 21401, y * 3 + k + 21503) * (MAQUIS_R_MAX - MAQUIS_R_MIN);
+        const cx = px + Math.cos(a) * r;
+        const cz = pz + Math.sin(a) * r;
+        if (k > 0 && !isOpenScatterAt(input, graph, cx, cz)) continue;
+        out.push({
+          family: remapped(c, 'bush'),
+          variant: k === 0 ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
+          x: cx,
+          z: cz,
+          y: surfaceWorldY(surface, cx, cz),
+          yawTurns: tileHash(x * 29 + k + 21601, y * 31 + k + 21701),
+          scale: MAQUIS_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN),
+        });
+      }
+      return;
+    }
     family = s.tree;
     scale = 0.85 + scaleRoll * 0.3;
   } else if (roll < treeP + boulderP) {
+    // MOCK (GH-3187, `&clumps`, round 2): a group of low rounded stones, never the tall pointed model.
+    if (c.edgeDist !== null) {
+      const n = OUTCROP_MIN + Math.floor(tileHash(x + 22003, y + 22109) * (OUTCROP_MAX - OUTCROP_MIN + 1));
+      for (let k = 0; k < n; k++) {
+        const a = tileHash(x * 7 + k + 22201, y * 5 + k + 22303) * TAU;
+        const r = k === 0 ? 0 : OUTCROP_R_MIN + tileHash(x * 5 + k + 22409, y * 3 + k + 22501) * (OUTCROP_R_MAX - OUTCROP_R_MIN);
+        const cx = px + Math.cos(a) * r;
+        const cz = pz + Math.sin(a) * r;
+        if (k > 0 && !isOpenScatterAt(input, graph, cx, cz)) continue;
+        const blunt = k > 0 && tileHash(x * 19 + k + 22601, y * 23 + k + 22703) < 0.5;
+        const size = tileHash(x * 37 + k + 22807, y * 41 + k + 22901);
+        out.push({
+          family: 'boulder',
+          variant: blunt ? OUTCROP_BLUNT_VARIANT : OUTCROP_LOW_VARIANT,
+          x: cx,
+          z: cz,
+          y: surfaceWorldY(surface, cx, cz),
+          yawTurns: tileHash(x * 29 + k + 23003, y * 31 + k + 23101),
+          scale:
+            k === 0
+              ? OUTCROP_MAIN_SCALE_MIN + size * (OUTCROP_MAIN_SCALE_MAX - OUTCROP_MAIN_SCALE_MIN)
+              : blunt
+                ? OUTCROP_BLUNT_SCALE_MIN + size * (OUTCROP_BLUNT_SCALE_MAX - OUTCROP_BLUNT_SCALE_MIN)
+                : OUTCROP_LOW_SCALE_MIN + size * (OUTCROP_LOW_SCALE_MAX - OUTCROP_LOW_SCALE_MIN),
+        });
+      }
+      return;
+    }
     // An outcrop: the `b` field's own 2.1-2.5 m boulders at half to full size.
     family = 'boulder';
     scale = 0.45 + scaleRoll * 0.6;
