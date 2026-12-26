@@ -164,7 +164,7 @@ import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackCl
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { NO_WAY, ROUND_STEP_M_S, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
+import { NO_WAY, ROUND_STEP_M_S, sideOf, stepAside, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -11318,6 +11318,17 @@ export class ThreeRenderer implements Renderer {
         f.tendZ += ez * share;
         left -= leg * share;
         if (share < 1) break;
+      }
+      let aside: { readonly x: number; readonly z: number } | null = null;
+      const other = squad.figures[f.index ^ 1];
+      if (c.coming && c.tend !== null && other?.onGround) {
+        const his = tendPlace(c.tend, own === 1 ? -1 : 1);
+        const further = Math.hypot(his.x - other.goX, his.z - other.goZ) - toGo;
+        if (further > 0 || (further === 0 && f.index === 0)) aside = stepAside(tx + f.tendX, tz + f.tendZ, { x: other.goX, z: other.goZ }, c.dt);
+      }
+      if (aside) {
+        f.tendX += aside.x;
+        f.tendZ += aside.z;
       }
       tx += f.tendX;
       tz += f.tendZ;

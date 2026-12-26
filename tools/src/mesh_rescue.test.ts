@@ -1123,7 +1123,7 @@ describe('he lies whole and at rest (GH-3152)', () => {
   it('treat: their backs go with their hands, so that they can be seen to work', async () => {
     const read = nod(doc);
     console.log(`treat: helmets go ${read.map((m) => (m * 100).toFixed(1)).join(' and ')} cm up and down`);
-    for (const m of read) expect(m).toBeGreaterThan(0.02);
+    for (const m of read) expect(m).toBeGreaterThan(0.06); // 6.8 and 4.3 cm could hardly be seen
     // control: the same clip with their backs held still
     const still = await io.readBinary(await io.writeBinary(doc));
     const anim = still.getRoot().listAnimations().find((x) => x.getName() === RESCUE_CLIPS.medicTreat)!;
@@ -1131,6 +1131,35 @@ describe('he lies whole and at rest (GH-3152)', () => {
     const first = rig.sample(tracksOf(anim), 0);
     for (const p of BODY) writeTrack(still, anim, rig.node(`${p}_spine`), 'rotation', [0, clipEnd(RESCUE_CLIPS.medicTreat)], [...first.get(rig.node(`${p}_spine`))!.r, ...first.get(rig.node(`${p}_spine`))!.r]);
     for (const m of nod(still)) expect(m).toBeLessThan(0.02);
+  });
+
+  /** In `treat`, how near the two helmets come to each other over him, metres; `closer`: the second man kneels this much nearer to the first, along him. */
+  function helmetsApart(d: Document, closer = 0): number {
+    const rig = new Rig(d);
+    const verts = restVertices(rig);
+    const tracks = tracksOf(d.getRoot().listAnimations().find((x) => x.getName() === RESCUE_CLIPS.medicTreat)!);
+    let near = Infinity;
+    for (let k = 0; k < 12; k++) {
+      const w = rig.worlds(rig.sample(tracks, (k / 12) * clipEnd(RESCUE_CLIPS.medicTreat)));
+      const [a, b] = MOTION_TEAMS.inf_medic_squad.rescue!.roll.men.map((m) => {
+        const slot = rig.restWorld.get(rig.node(`${m.prefix}_root`))!.t;
+        const along = m.side < 0 ? m.along - closer : m.along;
+        return verts.filter((v) => v.joint === rig.node(`${m.prefix}_head`)).map((v) => {
+          const q = carryPoint(rig, w, v.joint, v.p);
+          return [along + m.side * (q[2] - slot[2]), q[1], m.side * (m.out - (q[0] - slot[0]))];
+        });
+      });
+      for (const x of a) for (const y of b) near = Math.min(near, Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]));
+    }
+    return near;
+  }
+
+  it('treat: bent over him, their helmets keep clear of each other', () => {
+    const near = helmetsApart(doc);
+    console.log(`treat: the helmets come within ${(near * 100).toFixed(1)} cm of each other`);
+    expect(near).toBeGreaterThan(0.08);
+    // control: one man 10 cm nearer to the other, along him
+    expect(helmetsApart(doc, 0.1)).toBeLessThan(0.08);
   });
 
   it('control: hands 5 cm higher do not touch him', () => {

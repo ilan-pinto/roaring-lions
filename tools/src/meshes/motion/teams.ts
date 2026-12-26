@@ -206,7 +206,7 @@ export const MOTION_TEAMS: Record<string, MotionTeam> = {
       treat: {
         men: [
           { prefix: 'med_a', head: [0.2, 0.14, 0.405], hips: [0.02, 0.15, 0.345], lean: 26, rock: 0.18 },
-          { prefix: 'med_b', head: [0.63, -0.12, 0.315], hips: [0.5, -0.1, 0.395], lean: 22, rock: 0.16 },
+          { prefix: 'med_b', head: [0.63, -0.12, 0.315], hips: [0.5, -0.1, 0.39], lean: 22, rock: 0.16 },
         ],
       },
       drag: {

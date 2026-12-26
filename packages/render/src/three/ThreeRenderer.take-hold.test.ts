@@ -240,6 +240,8 @@ interface Scene {
   readonly seen?: (p: Privates, man: number, tick: number) => void;
   /** A wall at x = 8 from the north edge to y = 8: he takes hold from where he stands. */
   readonly wall?: boolean;
+  /** How much of the walk up is kept, seconds. */
+  readonly walk?: number;
   /** The player sends the medics to him. */
   readonly ordered?: boolean;
   /** The medics carry their carbines, and know of the enemy from this tick of the scene on. */
@@ -249,8 +251,8 @@ interface Scene {
 }
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
- *  3 frames a tick, and keeps the last second before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, armedFrom, civilian = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
+ *  3 frames a tick, and keeps the last second (`walk`) before it. */
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, armedFrom, civilian = false, walk = 1, during = () => {}, seen = () => {} }: Scene): Frame[] {
   const fallsLate = late || settled > 0;
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
   if (wall) for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true);
@@ -373,7 +375,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
     tick();
     if (sim.state.medState[medic] !== from) for (let k = 1; k <= FRAMES; k++) frame(k / FRAMES);
   }
-  const before = out.splice(0, out.length).slice(-20 * FRAMES);
+  const before = out.splice(0, out.length).slice(-walk * 20 * FRAMES);
   const t0 = n;
   started = n;
   for (let j = 0; j < ticks; j++) {
@@ -469,6 +471,21 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     expect(states.has(MED_TO_WOUNDED)).toBe(false);
     expect(faults(f)).toEqual([]);
   });
+
+  it('from any side, they change places on the walk up without going through each other', () => {
+    for (const tiles of [2.6, 4]) {
+      for (let deg = 0; deg < 360; deg += 15) {
+        const a = (deg * Math.PI) / 180;
+        const f = play({ medic: [9.5 + tiles * Math.cos(a), 5.5 + tiles * Math.sin(a)], facing: 0, ticks: 9, walk: 3 });
+        const walked = f.filter((x) => x.t < 0);
+        expect(walked.length).toBeGreaterThan(90);
+        // Two men with their packs are half a metre wide; they were 8 cm apart, from 30 degrees off his head to his right.
+        expect(Math.min(...walked.map((x) => gap(x.medics[0], x.medics[1]))), `from ${deg} degrees, ${tiles} tiles`).toBeGreaterThan(0.55);
+        // And both are at their places in time.
+        expect(f.filter((x) => x.phase === 'reach').at(-1)!.medics.every((m) => offPlace(m) < 0.2)).toBe(true);
+      }
+    }
+  }, 60000);
 
   it('they kneel as long as the sim stands still', () => {
     expect(KNEEL_S).toBeCloseTo(DRAG_KNEEL_TICKS * 0.05, 9);
@@ -851,5 +868,5 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
     expect(cut.filter((x) => x.up > -0.99 && x.up < 0.99).length).toBeLessThan(3);
     const moved = play({ medic: [5.5, 5.5], ticks: 110, seen: (p, man) => { p.lightBodies.get(man)?.root.position.set(0.2, 0, 0); } });
     expect(faults(moved)).toContain('his hips jump at the change');
-  });
+  }, 30000);
 });
