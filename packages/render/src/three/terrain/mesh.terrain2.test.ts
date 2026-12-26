@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GroundMaterial, TERRAIN2_HEADER_GLSL, terrain2BlendGlsl } from './mesh';
+import { buildMacroField } from './control-map';
 import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_SOIL_HI, T2_SOIL_LO, T2_SOIL_TONE } from './terrain2';
 
 function frag(m: THREE.Material): { src: string; uniforms: Record<string, THREE.IUniform> } {
@@ -91,5 +92,71 @@ describe('the terrain2 ground program', () => {
     expect(m.uniforms.uSoilStrength.value).toBe(0);
     m.setAlbedoVisible(true);
     expect(m.uniforms.uSoilStrength.value).toBe(1.4);
+  });
+});
+
+describe('MOCK (GH-3187, &calmground): the soft soil tone is its own program, and absent it the terrain2 program is untouched', () => {
+  const plain = frag(new GroundMaterial({ terrain2: true })).src;
+  const softMat = new GroundMaterial({ terrain2: true, soilSoft: true });
+  const soft = frag(softMat).src;
+
+  it('has its own key, only on a terrain2 ground', () => {
+    // Falsify: drop `T2_SOIL_SOFT_KEY` from `customProgramCacheKey`: the soft ground shares rl-ground-t2 and one of the two is drawn for both.
+    expect(softMat.customProgramCacheKey()).toBe('rl-ground-t2-soft');
+    expect(new GroundMaterial({ terrain2: true, soilSoft: false }).customProgramCacheKey()).toBe('rl-ground-t2');
+    expect(new GroundMaterial({ soilSoft: true }).customProgramCacheKey()).toBe('rl-ground');
+    expect(new GroundMaterial({ soilSoft: true }).soilSoft).toBe(false);
+  });
+
+  it('differs from the terrain2 program by two lines: the smooth mask, taken before the split, and the tone weight', () => {
+    // Falsify: splice the smooth mask AFTER `rlW0 = rlW0 * (1.0 - rlSoilM)`: it reads the open weight the soil already left.
+    const a = plain.split('\n');
+    const b = soft.split('\n');
+    expect(b.length).toBe(a.length + 1);
+    const added = b.filter((line) => !a.includes(line));
+    expect(added).toEqual([
+      'float rlSoilWide = rlW0 * smoothstep(0.220, 0.380, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, 0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750));',
+    ]);
+    expect(a.filter((line) => !b.includes(line))).toEqual(['diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, 0.550 * rlW5);']);
+    expect(b.indexOf(added[0] as string)).toBe(b.indexOf('float rlW5 = rlW0 * rlSoilM;') - 1);
+    expect(terrain2BlendGlsl()).toBe(terrain2BlendGlsl(undefined, false));
+  });
+
+  it('the smooth mask sits inside the cut one and fades over about two tiles on a 48-tile map', () => {
+    // The two masks as plain arithmetic, literals from the lines above: 0.15..0.45 cut, 0.22..0.38 smooth.
+    // Falsify: T2_SOIL_SOFT_LO = -0.05 and T2_SOIL_SOFT_HI = 0.6 (the first cut of this mock): the line above goes red, and
+    // with these literals moved to match, the median below reads 7.3 tiles, a wash over half the map and no patch.
+    const ss = (lo: number, hi: number, x: number): number => {
+      const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+      return t * t * (3 - 2 * t);
+    };
+    const LO = 0.22;
+    const HI = 0.38;
+    for (let m = -1; m <= 1; m += 0.01) {
+      // The tone never shows where the soil image cannot: no tint leads the patch out over the gravel.
+      if (ss(0.15, 0.45, m) === 0) expect(ss(LO, HI, m)).toBe(0);
+      if (ss(0.15, 0.45, m) === 1) expect(ss(LO, HI, m)).toBe(1);
+    }
+    // The ramp's width where it lies on the map: its span over the macro field's own slope, in tiles.
+    const field = buildMacroField(48, 48);
+    const n = Math.round(Math.sqrt(field.data.length));
+    expect(n * n).toBe(field.data.length);
+    const at = (i: number, j: number): number => ((field.data[j * n + i] as number) - 128) / 127;
+    const widths: number[] = [];
+    for (let j = 1; j < n - 1; j++) {
+      for (let i = 1; i < n - 1; i++) {
+        const v = at(i, j);
+        if (v <= LO || v >= HI) continue;
+        const slope = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) * (n / 48 / 2);
+        if (slope > 1e-6) widths.push((HI - LO) / slope);
+      }
+    }
+    widths.sort((a, b) => a - b);
+    expect(widths.length).toBeGreaterThan(2000);
+    const median = widths[widths.length >> 1] as number;
+    expect(median).toBeGreaterThan(1);
+    expect(median).toBeLessThan(2.5);
+    expect(widths[widths.length >> 2] as number).toBeGreaterThan(0.8);
   });
 });

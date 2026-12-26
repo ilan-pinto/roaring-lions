@@ -28,7 +28,7 @@ import {
   marshWaterAt,
 } from './shared';
 import { buildTerrainSurface, surfaceWorldY, type TerrainSurface } from './surface';
-import { cliffContext, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext } from './cliff';
+import { cliffContext, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import { clumpEdgeDistance, clumpGain, CLUMP_NEAR_GAIN, CUSHION_MAX, CUSHION_MIN, CUSHION_R_MAX, CUSHION_R_MIN, CUSHION_SCALE_MAX, CUSHION_SCALE_MIN } from './clumps';
 import type { TerrainInput } from './types';
 
@@ -540,13 +540,62 @@ export const CLIFF_RUBBLE_ROCK_SCALE_MIN = 0.3;
 export const CLIFF_RUBBLE_ROCK_SCALE_MAX = 0.6;
 export const CLIFF_RUBBLE_SLAB_SCALE_MIN = 0.5;
 export const CLIFF_RUBBLE_SLAB_SCALE_MAX = 1;
+/**
+ * The plateau's rim: a top block within `CLIFF_RIM_REACH` of a drop (never a ledge, never a bay) rolls once. Below
+ * `CLIFF_RIM_PLANT_P` it holds a clump of two or three dry grass tufts, one in four clumps with a low cushion bush; below
+ * `CLIFF_RIM_GRAVEL_P` a patch of three or four stones no taller than 0.14 m; else it stays bare rock. Every member stands
+ * within `CLIFF_RIM_SPREAD` of the block's seed, on the block's own tilted top. Families the map already draws: no new batch.
+ * The two shares are small on purpose: with the foot's stones, the map must stay within a fifth more objects than today.
+ */
+export const CLIFF_RIM_REACH = 0.9;
+export const CLIFF_RIM_PLANT_P = 0.035;
+export const CLIFF_RIM_GRAVEL_P = 0.05;
+export const CLIFF_RIM_SPREAD = 0.07;
+export const CLIFF_RIM_BUSH_SHARE = 0.25;
+export const CLIFF_RIM_BUSH_SCALE_MIN = 0.3;
+export const CLIFF_RIM_BUSH_SCALE_MAX = 0.45;
+export const CLIFF_RIM_STONE_SCALE_MIN = 0.12;
+export const CLIFF_RIM_STONE_SCALE_MAX = 0.25;
+
+function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: number, y: number, out: DecorPlacement[]): void {
+  if (s.ledge || s.reach >= CLIFF_RIM_REACH) return;
+  const what = tileHash(s.key + 18013, 8009);
+  if (what >= CLIFF_RIM_GRAVEL_P) return;
+  const plants = what < CLIFF_RIM_PLANT_P;
+  const n = plants ? 2 + Math.floor(tileHash(s.key + 18119, 8111) * 2) : 3 + Math.floor(tileHash(s.key + 18211, 8209) * 2);
+  const bush = plants && tileHash(s.key + 18301, 8311) < CLIFF_RIM_BUSH_SHARE;
+  for (let k = 0; k < n; k++) {
+    const turn = tileHash(s.key + 18401 + k * 31, 8419 + k * 37) * 2 * Math.PI;
+    const far = CLIFF_RIM_SPREAD * Math.sqrt(tileHash(s.key + 18503 + k * 41, 8501 + k * 43));
+    const px = Math.min(x + 0.98, Math.max(x + 0.02, s.x + Math.cos(turn) * far));
+    const pz = Math.min(y + 0.98, Math.max(y + 0.02, s.z + Math.sin(turn) * far));
+    const roll = tileHash(s.key + 18617 + k * 47, 8609 + k * 53);
+    const asBush = bush && k === 0;
+    out.push({
+      family: plants ? remapped(c, asBush ? 'bush' : 'grass') : 'rock',
+      variant: Math.floor(tileHash(s.key + 18713 + k * 59, 8707 + k * 61) * VARIANTS_PER_FAMILY),
+      x: px,
+      z: pz,
+      y: cliffSeedHeight(cliff, s, x, y, px, pz),
+      yawTurns: tileHash(s.key + 18803 + k * 67, 8803 + k * 71),
+      scale: !plants
+        ? CLIFF_RIM_STONE_SCALE_MIN + roll * (CLIFF_RIM_STONE_SCALE_MAX - CLIFF_RIM_STONE_SCALE_MIN)
+        : asBush
+          ? CLIFF_RIM_BUSH_SCALE_MIN + roll * (CLIFF_RIM_BUSH_SCALE_MAX - CLIFF_RIM_BUSH_SCALE_MIN)
+          : openObjectScale('grass', roll),
+    });
+  }
+}
 
 function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
   const { width, height } = input;
   const top = cliff.levels[y * width + x] as number;
   for (const s of cliffSeeds(cliff, x, y)) {
-    if (!s.bay) continue;
+    if (!s.bay) {
+      emitCliffRim(c, cliff, s, x, y, out);
+      continue;
+    }
     const what = tileHash(s.key + 16601, 7001);
     if (what >= CLIFF_BAY_BUSH_P) continue;
     const stone = what < CLIFF_BAY_STONE_P;

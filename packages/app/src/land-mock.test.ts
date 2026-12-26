@@ -11,7 +11,7 @@ import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor,
 import { maps } from '@lions/data/content';
 import type { RendererOptions } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildGroundTiled, buildScatterTiled, cliffContext, cliffTile, buildTerrainSurface, isTerrace, smoothLevel, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import { buildGroundTiled, buildScatterTiled, chipCorners, cliffContext, cliffTile, buildTerrainSurface, isTerrace, smoothLevel, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandMock } from './land-mock-flag';
 
@@ -74,13 +74,63 @@ describe('GH-3187 the switches', () => {
     expect(g.terrain2).toBe(true);
     expect(g.groundTextureUrl).toBe('/textures/t2/gravelly_sand.png'.replace('/textures/', (base.groundTextureUrl ?? '').replace(/[a-z0-9_]+\.jpg$/, '')));
     expect(g.rockTextureUrl).toBe(base.rockTextureUrl);
-    expect(g.terrainTones.open).toBe(paletteColor('limestone.5'));
-    expect(g.terrainTones.macroHue).toEqual([paletteColor('karst.1'), paletteColor('terracotta.1')]);
-    expect(g.terrainTones.earth).toBe(paletteColor('terracotta.1'));
+    // Literals, read from data/palette.json: limestone.5, karst.1, mud.0, and limestone.6 / limestone.4 for the flecks.
+    expect(g.terrainTones.open).toBe('#A28C6E');
+    expect(g.terrainTones.macroHue).toEqual(['#ABA698', '#8E6F55']);
+    expect(g.terrainTones.earth).toBe('#8E6F55');
+    expect(g.terrainTones.calmScatter).toEqual(['#8C7659', '#B8A182']);
+    expect(g.terrainTones.soilSoft).toBe(true);
+    expect([g.terrainTones.open, g.terrainTones.earth, ...(g.terrainTones.calmScatter ?? [])]).toEqual(
+      ['limestone.5', 'mud.0', 'limestone.6', 'limestone.4'].map((k) => paletteColor(k))
+    );
     // GH-1226's height blend is the theme's own, untouched.
     expect(g.terrainTones.heightBlend).toBe(base.terrainTones.heightBlend);
     // Every tone it does not name is today's.
-    expect({ ...g.terrainTones, open: '', macroHue: undefined, earth: '' }).toEqual({ ...base.terrainTones, open: '', macroHue: undefined, earth: '' });
+    const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined });
+    expect(rest(g.terrainTones)).toEqual(rest(base.terrainTones));
+  });
+
+  // CIE L*a*b* (D65) of an sRGB hex, written out here so the check owns its own colour maths.
+  const lab = (hex: string): [number, number, number] => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))) as [number, number, number];
+    const f = (t: number): number => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 / 116) * t + 16 / 116);
+    const X = f((0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047);
+    const Y = f(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+    const Z = f((0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883);
+    return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+  };
+  const far = (a: string, b: string): number => Math.hypot(...lab(a).map((v, i) => v - (lab(b)[i] as number)));
+
+  it('the soil patch stands about a third as far from the ground as the red earth did, and still on the warm side', () => {
+    const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate).options.terrainTones;
+    // `#9E4F30` is terracotta.1, the soil tone of the first mock run, which read as a brick-red stain.
+    const share = far(g.open, g.earth) / far('#A28C6E', '#9E4F30');
+    expect(share).toBeGreaterThan(0.28);
+    expect(share).toBeLessThan(0.4);
+    // Warm and darker: redder (a*) than the ground, and lower in lightness.
+    expect(lab(g.earth)[1]).toBeGreaterThan(lab(g.open)[1] + 3);
+    expect(lab(g.earth)[0]).toBeLessThan(lab(g.open)[0]);
+    // A fleck is one small step from the ground, on either side of it, and no greyer than the ground is.
+    const [dark, light] = g.calmScatter as readonly [string, string];
+    for (const fleck of [dark, light]) {
+      expect(far(g.open, fleck)).toBeLessThan(9);
+      expect(Math.hypot(lab(fleck)[1], lab(fleck)[2])).toBeGreaterThan(Math.hypot(lab(g.open)[1], lab(g.open)[2]) - 4);
+    }
+    expect(lab(dark)[0]).toBeLessThan(lab(g.open)[0]);
+    expect(lab(light)[0]).toBeGreaterThan(lab(g.open)[0]);
+  });
+
+  it('&calmground=dark is the same ground about a tenth darker, and nothing else', () => {
+    const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate).options;
+    const d = withLandMock(base, new URLSearchParams('calmground=dark'), true, candidate).options;
+    const lum = (hex: string): number => {
+      const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))) as [number, number, number];
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    };
+    const ratio = lum(d.terrainTones.open) / lum('#A28C6E');
+    expect(ratio).toBeGreaterThan(0.88);
+    expect(ratio).toBeLessThan(0.92);
+    expect({ ...d, terrainTones: { ...d.terrainTones, open: '' } }).toEqual({ ...g, terrainTones: { ...g.terrainTones, open: '' } });
   });
 
   it('the calmer ground is refused on Low and on another theme, with the options untouched', () => {
@@ -101,6 +151,8 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
   const ctx = cliffContext(input, surface);
   if (ctx === null) throw new Error('Tel Marum has no cliff tile under &cliffs');
   const before = buildGroundTiled(today.input, today.tones, BG);
+  // karst.2 (#8A857A), a literal: the theme's blocked tone karst.3 lifted 0.4 of the way to its lit rock karst.1.
+  const PLATEAU_TONE = [0x8a, 0x85, 0x7a];
   const after = buildGroundTiled(input, tones, BG);
   const elevation = input.elevation as Uint8Array;
   const cliffTiles: number[] = [];
@@ -150,8 +202,10 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     expect(cliffContext(today.input, buildTerrainSurface(today.input))).toBeNull();
   });
 
-  it('changes no tile but a cliff tile: every other tile\'s vertices are today\'s, byte for byte', () => {
+  it('changes no tile but a ridge tile: every other tile\'s vertices are today\'s, byte for byte; a plain ridge tile moves in colour only', () => {
     let compared = 0;
+    let plainRidge = 0;
+    let lifted = 0;
     for (let t = 0; t < width * height; t++) {
       if (ctx.mask[t] !== 0) continue;
       const a0 = before.vertexStart[t] as number;
@@ -159,14 +213,36 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
       const b0 = after.vertexStart[t] as number;
       const b1 = after.vertexStart[t + 1] as number;
       expect(b1 - b0).toBe(a1 - a0);
+      // `4` is DECOR_RIDGE, written as a literal: the plateau behind the cut blocks takes the lifted top tone and nothing else.
+      const ridge = input.decor !== null && input.decor[t] === 4;
       for (const [arr, size] of [['positions', 3], ['colors', 3], ['normals', 3], ['wallAlbedo', 1], ['groundUv', 2]] as const) {
+        if (ridge && arr === 'colors') continue;
         const A = (before.mesh[arr] as Float32Array).subarray(a0 * size, a1 * size);
         const B = (after.mesh[arr] as Float32Array).subarray(b0 * size, b1 * size);
         expect(Buffer.from(B.buffer, B.byteOffset, B.byteLength).equals(Buffer.from(A.buffer, A.byteOffset, A.byteLength))).toBe(true);
       }
+      if (ridge) {
+        plainRidge++;
+        // Its top vertices (wallAlbedo -1) are the plateau tone, the same one a cut block's plain top carries: karst.2,
+        // brighter than today's karst.3. Its faces keep today's colours.
+        const C0 = before.mesh.colors;
+        const C1 = after.mesh.colors;
+        const W = after.mesh.wallAlbedo as Float32Array;
+        for (let v = b0; v < b1; v++) {
+          const same = C1[v * 3] === C0[(a0 + v - b0) * 3] && C1[v * 3 + 1] === C0[(a0 + v - b0) * 3 + 1] && C1[v * 3 + 2] === C0[(a0 + v - b0) * 3 + 2];
+          if (W[v] !== -1) {
+            expect(same).toBe(true);
+            continue;
+          }
+          expect([C1[v * 3], C1[v * 3 + 1], C1[v * 3 + 2]].map((c) => Math.round((c as number) * 255))).toEqual(PLATEAU_TONE);
+          lifted++;
+        }
+      }
       compared++;
     }
     expect(compared).toBe(width * height - cliffTiles.length);
+    expect(plainRidge).toBeGreaterThan(20);
+    expect(lifted).toBeGreaterThan(80);
   });
 
   it('draws nothing outside the blocked tile and nothing above its own level (no spire)', () => {
@@ -588,11 +664,20 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
     }
   });
 
+  // An added object on a cliff tile is either in a bay, at the foot's ground, or on the plateau's rim, on the tile's own top:
+  // told apart by height alone (a bay floor is at least a level down; a top block is worn by a quarter of a level at most).
+  const onRim = (p: DecorPlacement): boolean => {
+    const t = Math.floor(p.z) * width + Math.floor(p.x);
+    return ctx.mask[t] !== 0 && p.y > ((elevation[t] as number) - 0.5) * LEVEL;
+  };
+  const rim = rubble.filter(onRim);
+  const foot = rubble.filter((p) => !onRim(p));
+
   it('lays each added object at a foot: on open ground within 0.7 of a tile of the face, or in a bay within a quarter of a tile of the tile line', () => {
-    expect(rubble.length).toBeGreaterThan(120);
+    expect(foot.length).toBeGreaterThan(120);
     let open = 0;
     let bay = 0;
-    for (const p of rubble) {
+    for (const p of foot) {
       const tx = Math.floor(p.x);
       const ty = Math.floor(p.z);
       const t = ty * width + tx;
@@ -630,7 +715,7 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
     const tall: Record<string, number> = { rock: 0.55, slab: 0.28, bush: 0.9 };
     const cap: Record<string, number> = { rock: 0.35, slab: 0.35, bush: 0.65 };
     let bushes = 0;
-    for (const p of rubble) {
+    for (const p of foot) {
       expect(['rock', 'slab', 'bush']).toContain(p.family);
       expect((tall[p.family] as number) * p.scale).toBeLessThanOrEqual(cap[p.family] as number);
       if (p.family === 'bush') {
@@ -640,6 +725,40 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
       }
     }
     expect(bushes).toBeGreaterThan(20);
+  });
+
+  it('the plateau rim: dry plants in clumps and a few gravel patches on the top, within 0.97 of a tile of a drop, none tall', () => {
+    // Model heights at scale 1, measured from art/meshes/decor: grass 0.40 m, bush 0.90 m, rock 0.552 m.
+    const tall: Record<string, number> = { grass: 0.4, bush: 0.9, rock: 0.552 };
+    const cap: Record<string, number> = { grass: 0.37, bush: 0.41, rock: 0.14 };
+    const count: Record<string, number> = { grass: 0, bush: 0, rock: 0 };
+    for (const p of rim) {
+      expect(['grass', 'bush', 'rock']).toContain(p.family);
+      expect((tall[p.family] as number) * p.scale).toBeLessThanOrEqual(cap[p.family] as number);
+      count[p.family] = (count[p.family] as number) + 1;
+      const tx = Math.floor(p.x);
+      const ty = Math.floor(p.z);
+      const top = elevation[ty * width + tx] as number;
+      // On the top, not on a ledge: no higher than the tile's level and at most 0.27 of a level under it.
+      expect(p.y).toBeLessThanOrEqual(top * LEVEL + 1e-6);
+      expect(p.y).toBeGreaterThanOrEqual((top - 0.27) * LEVEL);
+      // Near the edge, by brute force: the nearest tile that lies a level or more below, as a distance to its square.
+      let best = Infinity;
+      for (let ny = ty - 2; ny <= ty + 2; ny++) {
+        for (let nx = tx - 2; nx <= tx + 2; nx++) {
+          if (nx < 0 || ny < 0 || nx >= width || ny >= input.height) continue;
+          if ((elevation[ny * width + nx] as number) > top - 1) continue;
+          const dx = Math.max(nx - p.x, 0, p.x - (nx + 1));
+          const dz = Math.max(ny - p.z, 0, p.z - (ny + 1));
+          best = Math.min(best, Math.hypot(dx, dz));
+        }
+      }
+      expect(best).toBeLessThanOrEqual(0.97);
+    }
+    console.log(`[rim] ${rim.length} objects: ${JSON.stringify(count)}; foot ${foot.length}; today ${today.decor.length}, with cliffs ${cliffs.decor.length}`);
+    expect((count.grass as number) + (count.bush as number)).toBeGreaterThan(40);
+    expect(count.rock as number).toBeGreaterThan(20);
+    expect(count.bush as number).toBeGreaterThan(2);
   });
 
   it('draws at most a fifth more objects than today', () => {
@@ -699,5 +818,114 @@ describe('GH-3187 &clumps on Tel Marum: plants gather at the edges and leave the
   it('moves nothing that is not a plant', () => {
     const others = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family !== 'grass' && p.family !== 'bush');
     expect(others(clumps.decor)).toEqual(others(today.decor));
+  });
+});
+
+describe('GH-3187 &calmground on Tel Marum: fewer flecks, near the ground\'s own tone, and none of them a square', () => {
+  const { input, tones } = today;
+  const { width, height } = input;
+  // limestone.6 and limestone.4, literals: one step down and one step up the open tone's ramp.
+  const FLECKS = ['#8C7659', '#B8A182'] as const;
+  const unit = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const before = buildScatterTiled(input, tones, BG);
+  const after = buildScatterTiled(input, { ...tones, calmScatter: FLECKS }, BG);
+  const same = (t: number): boolean => {
+    const a0 = before.vertexStart[t] as number;
+    const a1 = before.vertexStart[t + 1] as number;
+    const b0 = after.vertexStart[t] as number;
+    const b1 = after.vertexStart[t + 1] as number;
+    if (a1 - a0 !== b1 - b0) return false;
+    for (let k = 0; k < (a1 - a0) * 3; k++) {
+      if (before.mesh.positions[a0 * 3 + k] !== after.mesh.positions[b0 * 3 + k] || before.mesh.colors[a0 * 3 + k] !== after.mesh.colors[b0 * 3 + k]) return false;
+    }
+    return true;
+  };
+  // A tile whose marks change is plain open ground and nothing else: no cover, not blocked, no decor (0), written as literals.
+  const moved: number[] = [];
+  for (let t = 0; t < width * height; t++) if (!same(t)) moved.push(t);
+
+  it('moves the marks of plain open tiles only', () => {
+    expect(moved.length).toBeGreaterThan(600);
+    for (const t of moved) {
+      expect(input.blocked[t]).toBe(0);
+      expect(input.decor === null ? 0 : input.decor[t]).toBe(0);
+    }
+  });
+
+  it('draws about half as many marks there, every one in one of the two tones', () => {
+    let was = 0;
+    let now = 0;
+    const tonesSeen = new Set<string>();
+    for (const t of moved) {
+      was += ((before.vertexStart[t + 1] as number) - (before.vertexStart[t] as number)) / 4;
+      now += ((after.vertexStart[t + 1] as number) - (after.vertexStart[t] as number)) / 4;
+      if ((input.cover[t] as number) !== 0) continue;
+      for (let v = after.vertexStart[t] as number; v < (after.vertexStart[t + 1] as number); v++) {
+        const c = [after.mesh.colors[v * 3], after.mesh.colors[v * 3 + 1], after.mesh.colors[v * 3 + 2]] as number[];
+        const which = FLECKS.find((h) => unit(h).every((u, i) => Math.abs(u - (c[i] as number)) < 1e-6));
+        expect(which).toBeDefined();
+        tonesSeen.add(which as string);
+      }
+    }
+    console.log(`[flecks] ${moved.length} open tiles: ${was} marks today, ${now} calm (${((now / was) * 100).toFixed(0)}%)`);
+    expect(now / was).toBeGreaterThan(0.35);
+    expect(now / was).toBeLessThan(0.55);
+    expect(tonesSeen.size).toBe(2);
+  });
+
+  it('cuts no fleck as a diamond: a chip\'s diagonals do not cross at their middles', () => {
+    // A diamond (and any parallelogram) has p0 + p2 = p1 + p3. Draping a mark on the ground keeps that, so it can be read off
+    // the drawn quads: today nearly every fleck passes it, calm almost none.
+    const parallelograms = (m: typeof before, tiles: readonly number[]): [number, number] => {
+      let n = 0;
+      let par = 0;
+      for (const t of tiles) {
+        if ((input.cover[t] as number) !== 0) continue;
+        for (let v = m.vertexStart[t] as number; v < (m.vertexStart[t + 1] as number); v += 4) {
+          const P = m.mesh.positions;
+          const dx = (P[v * 3] as number) + (P[(v + 2) * 3] as number) - (P[(v + 1) * 3] as number) - (P[(v + 3) * 3] as number);
+          const dz = (P[v * 3 + 2] as number) + (P[(v + 2) * 3 + 2] as number) - (P[(v + 1) * 3 + 2] as number) - (P[(v + 3) * 3 + 2] as number);
+          n++;
+          if (Math.hypot(dx, dz) < 1e-4) par++;
+        }
+      }
+      return [n, par];
+    };
+    const [n0, p0] = parallelograms(before, moved);
+    const [n1, p1] = parallelograms(after, moved);
+    expect(p0 / n0).toBeGreaterThan(0.9);
+    expect(n1).toBeGreaterThan(600);
+    expect(p1 / n1).toBeLessThan(0.02);
+  });
+
+  it('a chip has four unequal arms, never longer than its radius, turned every way, wound like the diamond', () => {
+    const firstAngles: number[] = [];
+    const spreads: number[] = [];
+    for (let i = 0; i < 400; i++) {
+      const a = (i * 0.61803398875) % 1;
+      const b = (i * 0.41421356237) % 1;
+      const c = chipCorners(2, a, b);
+      expect(c).toHaveLength(4);
+      // y is squashed by 0.62: undo it to read the arms.
+      const arms = c.map(([x, y]) => Math.hypot(x, y / 0.62));
+      expect(Math.max(...arms)).toBeLessThanOrEqual(2 + 1e-9);
+      expect(Math.min(...arms)).toBeGreaterThanOrEqual(2 * 0.45 - 1e-9);
+      spreads.push(Math.max(...arms) / Math.min(...arms));
+      // Convex and clockwise on a y-down screen, as `diamondCorners` is: every turn has the same sign.
+      for (let k = 0; k < 4; k++) {
+        const p = c[k] as readonly [number, number];
+        const q = c[(k + 1) % 4] as readonly [number, number];
+        const r = c[(k + 2) % 4] as readonly [number, number];
+        expect((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])).toBeGreaterThan(0);
+      }
+      firstAngles.push(Math.atan2((c[0] as readonly [number, number])[1] / 0.62, (c[0] as readonly [number, number])[0]));
+    }
+    // Unequal arms: the longest is a third longer than the shortest on the median chip, and nearly none is even.
+    spreads.sort((x, y) => x - y);
+    expect(spreads[200] as number).toBeGreaterThan(1.33);
+    expect(spreads.filter((v) => v < 1.1).length).toBeLessThan(20);
+    // Turned every way: the first corner's bearing covers the circle, not one side of it.
+    const quarters = new Set(firstAngles.map((t) => Math.floor(((t + Math.PI) / (2 * Math.PI)) * 4) % 4));
+    expect(quarters.size).toBe(4);
   });
 });

@@ -3516,7 +3516,7 @@ export class ThreeRenderer implements Renderer {
     // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
     const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
     this.groundMat = new GroundMaterial(
-      opts.terrain2 === true ? { ...groundOpts, terrain2: true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
+      opts.terrain2 === true ? { ...groundOpts, terrain2: true, soilSoft: opts.terrainTones.soilSoft === true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);

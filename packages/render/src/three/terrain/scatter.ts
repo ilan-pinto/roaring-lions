@@ -190,6 +190,32 @@ function diamondCorners(rx: number, ry: number): readonly (readonly [number, num
   ];
 }
 
+/** MOCK (GH-3187, `&calmground`): a calm fleck's count (half of `stoneFleckCount`, rounded up: 1 or 2) and its radius in px. */
+export function calmFleckCount(rnd: number): number {
+  return Math.ceil(stoneFleckCount(rnd) / 2);
+}
+export const CALM_FLECK_R_MIN = 1;
+export const CALM_FLECK_R_SPAN = 1.8;
+/** How far a chip's corner may turn off its quarter, as a share of a quarter turn each way. */
+export const CALM_CHIP_SKEW = 0.25;
+
+/**
+ * MOCK (GH-3187, `&calmground`): an irregular four-sided chip in place of the diamond. Its four arms have four lengths (0.45 to
+ * 1 of `r`), each corner is turned off its quarter by up to `CALM_CHIP_SKEW`, and the whole chip is turned by `a`, so no two
+ * chips share an outline and none is square to the tile grid. Screen px, y squashed by the diamond's own 0.62; the corners keep
+ * `diamondCorners`' top, right, bottom, left order, so the winding is the same.
+ */
+export function chipCorners(r: number, a: number, b: number): readonly (readonly [number, number])[] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < 4; i++) {
+    const h = tileHash(Math.floor(a * 8191) + i * 131, Math.floor(b * 8191) + i * 173);
+    const len = r * (0.45 + 0.55 * tileHash(Math.floor(b * 4093) + i * 59, Math.floor(a * 4093) + i * 97));
+    const turn = (a + (i - 1) / 4 + ((h - 0.5) * 2 * CALM_CHIP_SKEW) / 4) * 2 * Math.PI;
+    out.push([Math.cos(turn) * len, Math.sin(turn) * len * 0.62]);
+  }
+  return out;
+}
+
 /** A rectangle's four corners in the same top/right/bottom/left-derived
  *  rotational order as `diamondCorners` -- top-left, top-right, bottom-right,
  *  bottom-left in screen space (y-down), which traces the same clockwise
@@ -692,12 +718,19 @@ export function scatterTileEmitter(
           // polka dot, not dirt -- so every mark this loop emits is a
           // fleck now, and the count halves (`stoneFleckCount`, 2-4 rather
           // than the old 3-7) to keep the ground from reading as confetti.
-          const n = stoneFleckCount(rnd);
+          // MOCK (GH-3187, `&calmground`): half the flecks, each a small irregular chip one palette step from the ground.
+          const calm = tones.calmScatter;
+          const n = calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
           for (let k = 0; k < n; k++) {
             const a = tileHash(x * 19 + k * 7, y * 23 + k * 5);
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);
             const px = (a - 0.5) * (TILE_W - 12);
             const py = (b - 0.5) * (TILE_H - 6);
+            if (calm !== undefined) {
+              const cr = CALM_FLECK_R_MIN + a * CALM_FLECK_R_SPAN;
+              pushMark(cx, cz, MARK_EPSILON, px, py, chipCorners(cr, a, b), calm[b > 0.5 ? 0 : 1], needsContainment);
+              continue;
+            }
             const r = 1.2 + a * 2.6;
             // Limestone fleck: a rock-toned blob against the ground,
             // never `tones.rockLit` blended straight onto `baseHex`.
@@ -743,7 +776,7 @@ export function scatterTileEmitter(
               );
             }
           }
-          if (rnd > 0.84 && coverHere === 0) {
+          if (calm === undefined && rnd > 0.84 && coverHere === 0) {
             // Dry bush (renderer.ts:1643-1650).
             const a = tileHash(x * 31, y * 3);
             const bushHex = quantise(composite(baseHex, tones.low, 0.55), quantisePalette(tones));

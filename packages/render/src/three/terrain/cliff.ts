@@ -160,6 +160,8 @@ export const CLIFF_FOOT_SINK_LEVELS = 0.08;
 const EPS = 1e-6;
 
 /** What a block's top is drawn as. */
+/** How far the plateau's top tone is lifted from the theme's blocked tone toward its lit rock (`ground.ts`). */
+export const CLIFF_TOP_LIFT = 0.4;
 export const CLIFF_TOP = 0;
 export const CLIFF_TREAD = 1;
 export const CLIFF_TREAD_LIT = 2;

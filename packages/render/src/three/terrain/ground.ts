@@ -66,7 +66,7 @@ import {
 import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
-import { cliffContext, pushCliffTile } from './cliff';
+import { cliffContext, pushCliffTile, CLIFF_TOP_LIFT } from './cliff';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -289,6 +289,9 @@ export function groundTileEmitter(
     cliff === null
       ? null
       : {
+          // The plateau's top: the blocked tone lifted toward the lit rock, so it stands nearer the open ground's brightness
+          // and the darker ledges and faces below it read as the drop.
+          top: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
           tread: cliffTone(tones.rock, 0.92),
           treadLit: cliffTone(tones.rockLit, 0.92),
           // What lies in a joint is in shade: the theme's darker earth, half-way to its rock, so a crack reads as a dark brown
@@ -369,10 +372,13 @@ export function groundTileEmitter(
     const topY = levelHere * WORLD_PER_LEVEL;
 
     // See `tileBaseToneHex` for the road tile's exception.
-    const toneColor = hexToUnit(tileBaseToneHex(input, tones, ti, background));
+    // MOCK (GH-3187, `&cliffs`): every ridge tile takes the plateau's lifted top tone, the plain ones behind the cliff tiles
+    // too, so the plateau is one surface and no tone line runs where the cut blocks end.
+    const toneColor =
+      cliffShared !== null && input.decor !== null && input.decor[ti] === DECOR_RIDGE ? cliffShared.top : hexToUnit(tileBaseToneHex(input, tones, ti, background));
 
     if (cliff !== null && cliffShared !== null && cliff.mask[ti] !== 0) {
-      pushCliffTile(target, cliff, x, y, { top: toneColor, ...cliffShared });
+      pushCliffTile(target, cliff, x, y, cliffShared);
       return;
     }
 

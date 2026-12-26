@@ -41,6 +41,14 @@ export const T2_MOTTLE_GAIN = 0.8;
 export const T2_GREEN_SOIL_BIAS = 0.12;
 /** The soil's tone mix toward the theme's `earth` tone, times its weight. */
 export const T2_SOIL_TONE = 0.55;
+/** MOCK (GH-3187, `&calmground`): the soft soil tone. The smooth mask runs from `T2_SOIL_SOFT_LO` to `T2_SOIL_SOFT_HI` of the
+ *  same macro value, inside the cut mask's own band, so the tone never leaves the soil image; on a 48-tile map that ramp is
+ *  about two tiles wide (median 1.9, measured in the spec). `T2_SOIL_SOFT_SHARE` of the tone follows it; the rest stays on
+ *  the cut edge, which is what keeps the edge broken. Its program has its own key suffix. */
+export const T2_SOIL_SOFT_LO = 0.22;
+export const T2_SOIL_SOFT_HI = 0.38;
+export const T2_SOIL_SOFT_SHARE = 0.75;
+export const T2_SOIL_SOFT_KEY = '-soft';
 /** The cache key of the terrain2 ground program (dry; wet appends it to the wet key). */
 export const T2_KEY_SUFFIX = '-t2';
 
