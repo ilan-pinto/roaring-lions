@@ -6,7 +6,8 @@
  *
  *   pnpm plates:units
  *   pnpm plates:units --only=mbt_lavi
- *   pnpm plates:units --only=mbt_lavi,ifv_namer
+ *   (one name only: `--only=mbt_lavi,ifv_namer` is refused. It ran both in one browser, where the second shot is
+ *   where the capture breaks; see "One process per unit" below and `onlyRefusal` in `plate-manifest.ts`)
  *   pnpm plates:units --out=assets/ui/plates/units
  *   pnpm plates:units --port=5180
  *   pnpm plates:units --kit --metal --port=5234
@@ -211,7 +212,9 @@
 import { glbSha256 } from './glb-hash';
 import { assertShotFull, serveFullVehicles } from './full-vehicles';
 import {
+  extentRefusal,
   mergePlateManifest,
+  onlyRefusal,
   parsePlateManifest,
   serialisePlateManifest,
   type PlateManifest,
@@ -220,6 +223,7 @@ import {
 import { chromium, type Browser, type Page } from 'playwright';
 import { spawn as spawnProcess } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
@@ -310,12 +314,20 @@ function arg(name: string, fallback: string): string {
   const bad = process.argv.slice(2).filter((a) => !known.test(a));
   if (bad.length > 0) {
     console.error(`[unit-plates] unknown argument(s): ${bad.join(' ')}`);
-    console.error('[unit-plates] usage: pnpm plates:units -- [--kit] [--only=<id>[,<id>...]] [--out=<dir>] [--port=<n>] [--metal]');
+    console.error('[unit-plates] usage: pnpm plates:units -- [--kit] [--only=<one id>] [--out=<dir>] [--port=<n>] [--metal]');
     process.exit(2);
   }
 }
 
 const only = arg('only', '');
+// Before the port is claimed or a server started: a refused run starts nothing.
+{
+  const refusal = onlyRefusal(only);
+  if (refusal !== null) {
+    console.error(`[unit-plates] ${refusal}`);
+    process.exit(2);
+  }
+}
 const isKit = process.argv.includes('--kit');
 const outDir = path.resolve(REPO_ROOT, arg('out', isKit ? 'assets/ui/plates/units/kit' : 'assets/ui/plates/units'));
 const isChild = process.argv.includes('--child');
@@ -546,7 +558,7 @@ async function runOrchestrator(): Promise<void> {
 
 /**
  * The capture itself -- unchanged in shape from before the fix round, run
- * either directly (a human's `--only=<id>[,<id>...]`, no `--child`: merges
+ * either directly (a human's `--only=<one id>`, no `--child`: merges
  * straight into `manifest.json`) or as one of the orchestrator's children
  * (`--child`: writes a fragment per id instead, see this file's own top
  * comment).
@@ -806,6 +818,7 @@ async function runCapture(): Promise<void> {
       fs.writeFileSync(manifestPath, serialisePlateManifest(manifest));
     };
 
+    const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rl-plate-shot-'));
     for (const id of wanted) {
       const entity = await spawnAt(id);
       await page.evaluate(() => (window as unknown as LionsWindow).__lions.step(2));
@@ -822,18 +835,22 @@ async function runCapture(): Promise<void> {
       const candidateBuf = await captureWithRetry(() => page.screenshot({ clip, type: 'png' }), `${id} (png)`);
       const candidate = PNG.sync.read(candidateBuf);
       const file = `${id}.jpg`;
-      await captureWithRetry(
-        () => page.screenshot({ clip, type: 'jpeg', quality: JPEG_QUALITY, path: path.join(outDir, file) }),
-        `${id} (jpeg)`
-      );
+      // Not over the plate: the plate on disk is replaced only once this capture's extent is accepted below. Outside the
+      // repository, so the dev server's asset watch sees one write to the plates directory, as before.
+      const shot = path.join(shotDir, file);
+      await captureWithRetry(() => page.screenshot({ clip, type: 'jpeg', quality: JPEG_QUALITY, path: shot }), `${id} (jpeg)`);
 
       await remove(entity);
       await page.evaluate(() => (window as unknown as LionsWindow).__lions.renderer.frame(1, 0));
 
       const { extent, diffPixels } = measureExtent(reference, candidate);
-      if (extent[0] === 0 || extent[1] === 0) {
-        throw new Error(`${id}: empty extent -- the diff is broken or the unit did not spawn`);
+      const refused = extentRefusal(extent, [candidate.width, candidate.height]);
+      if (refused !== null) {
+        fs.rmSync(shot, { force: true });
+        throw new Error(`${id}: ${refused}. The plate on disk is untouched.`);
       }
+      fs.copyFileSync(shot, path.join(outDir, file));
+      fs.rmSync(shot, { force: true });
       assertShotFull(id, servedFull, REPO_ROOT);
       // GH-2876: the GPU goes on the plate it photographed, never on the manifest as a whole.
       const entry: PlateManifestEntry = {

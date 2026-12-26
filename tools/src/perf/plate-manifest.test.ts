@@ -1,10 +1,14 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   MIXED_GPU,
+  extentRefusal,
   mergePlateManifest,
+  onlyRefusal,
   parsePlateManifest,
   serialisePlateManifest,
   type PlateManifest,
@@ -114,4 +118,61 @@ describe('plate manifest merge (GH-2876)', () => {
       expect(shipped.camera.gpu).toBe(gpus.size === 1 ? [...gpus][0] : MIXED_GPU);
     });
   }
+});
+
+// 26 Dec 2026: `--only=at_team,mortar_team,sniper_team` ran three plates in one browser. The second shot stalled, the page
+// reloaded, and a street with the HUD on it was written as the Mortar Team's plate with an extent of the whole frame.
+describe('what the plates harness refuses', () => {
+  const FRAME: [number, number] = [1800, 1200];
+
+  it('an extent that reaches from edge to edge of the frame is not a unit', () => {
+    expect(extentRefusal([1800, 1200], FRAME)).toMatch(/edge to edge/);
+    expect(extentRefusal([1800, 400], FRAME)).toMatch(/edge to edge/);
+    expect(extentRefusal([400, 1200], FRAME)).toMatch(/edge to edge/);
+  });
+
+  it('an empty extent is refused, as it always was', () => {
+    expect(extentRefusal([0, 0], FRAME)).toMatch(/empty extent/);
+    expect(extentRefusal([0, 150], FRAME)).toMatch(/empty extent/);
+  });
+
+  it('a real footprint passes: the three plates of 26 Dec, the widest one shipped, and one pixel short of the frame', () => {
+    for (const extent of [[265, 227], [249, 150], [215, 187], [1116, 742], [1799, 1199]] as [number, number][]) expect(extentRefusal(extent, FRAME)).toBeNull();
+  });
+
+  for (const rel of ['assets/ui/plates/units/manifest.json', 'assets/ui/plates/units/kit/manifest.json']) {
+    it(`${rel}: no shipped plate has an extent the harness would refuse`, () => {
+      const shipped = onDisk(rel);
+      expect(Object.keys(shipped.plates).length).toBeGreaterThan(1);
+      for (const [id, e] of Object.entries(shipped.plates)) expect(extentRefusal(e.extent, [e.width, e.height]), id).toBeNull();
+    });
+  }
+
+  it('--only takes one name', () => {
+    expect(onlyRefusal('')).toBeNull();
+    expect(onlyRefusal('mortar_team')).toBeNull();
+    expect(onlyRefusal('at_team,mortar_team')).toMatch(/one name/);
+    expect(onlyRefusal('at_team,mortar_team,sniper_team')).toMatch(/one name/);
+    expect(onlyRefusal('at_team,')).toMatch(/one name/);
+  });
+
+  // The harness itself, started: it must refuse before it claims a port, starts a server or opens a browser. The port it is
+  // given is HELD by this test, so a harness that no longer refuses stops at the port (a different message), and starts nothing.
+  it('the harness started with two names in --only exits 2 with that refusal, and starts nothing', async () => {
+    const held = net.createServer();
+    await new Promise<void>((resolve) => held.listen(0, '127.0.0.1', resolve));
+    const port = (held.address() as net.AddressInfo).port;
+    try {
+      const run = spawnSync('npx', ['tsx', 'src/perf/unit-plates.ts', '--only=at_team,mortar_team', `--port=${port}`], {
+        cwd: path.join(ROOT, 'tools'),
+        encoding: 'utf8',
+        timeout: 90_000,
+      });
+      expect(run.status).toBe(2);
+      expect(run.stderr).toMatch(/\[unit-plates\] --only takes one name/);
+      expect(run.stdout).not.toMatch(/starting a dev server|booting|GPU:/);
+    } finally {
+      await new Promise<void>((resolve) => held.close(() => resolve()));
+    }
+  }, 120_000);
 });

@@ -75,3 +75,30 @@ export function mergePlateManifest(
 export function serialisePlateManifest(m: PlateManifest): string {
   return `${JSON.stringify(m, null, 2)}\n`;
 }
+
+/**
+ * Why `extent` cannot be one unit's footprint in a capture of `frame` pixels, or null.
+ *
+ * The extent is the bounding box of what differs from the empty-ground reference. A box that reaches from one edge of
+ * the frame to the other was not made by a unit standing in the middle of it: the scene itself changed (26 Dec 2026: a
+ * second screenshot in one browser stalled, the page reloaded, and the retry photographed a street with the HUD on it,
+ * which was written as the Mortar Team's plate with an extent of 1800x1200). The widest plate shipped is 1116x742 of
+ * 1800x1200.
+ */
+export function extentRefusal(extent: readonly [number, number], frame: readonly [number, number]): string | null {
+  if (extent[0] === 0 || extent[1] === 0) return 'empty extent -- the diff is broken or the unit did not spawn';
+  if (extent[0] >= frame[0] || extent[1] >= frame[1]) {
+    return `extent ${extent[0]}x${extent[1]} reaches from edge to edge of the ${frame[0]}x${frame[1]} frame -- the scene changed under the unit (a reload, a moved camera), so this is not a picture of it`;
+  }
+  return null;
+}
+
+/**
+ * Why this `--only` cannot be run, or null. One name is one browser. Several names in one `--only` used to run in ONE
+ * browser, where the second screenshot is where the capture breaks (`unit-plates.ts`, "One process per unit"); a run with
+ * no `--only` gives each type its own.
+ */
+export function onlyRefusal(only: string): string | null {
+  if (!only.includes(',')) return null;
+  return `--only takes one name, and "${only}" holds more. Run it once for each name (each run is its own browser), or with no --only for every type.`;
+}
