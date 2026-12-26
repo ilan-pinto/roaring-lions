@@ -2436,9 +2436,9 @@ and after, so `before` is not always the dearest set of the old build (`mina_sah
 - **The highest is 821.7 MiB, 193 under the 1,015 ceiling** (`mina_sahil_1`, 14 min). The set is mostly vehicles now: `aa_remetz`, `air_medevac_heli`,
   `attack_drone`, `heli_peten_gunship`, `heli_yanshuf`, `recon_drone`, `scout_shachaf`, `spg_cluster`, `spg_long_range`, `ugv_recon_dog`,
   `yahalom_squad`.
-- **The CI gate does not read that set.** It reads `ORDERS_READING` (811.5) and `MIXED_ORDERS_READING` (810.5). With full foot pictures the mixed
-  one reads 1,010.9, still under the ceiling, so what fails a build without the foot saving is the fetch check: any full-size unit file fetched by an
-  ordered mission. Watched red (68 files) on a build whose missions asked for the full foot files.
+- **The CI gate reads that set** as `MIXED_ORDERS_READING`, beside the vehicles-only `ORDERS_READING` (811.5). The old mixed set, six vehicles and
+  six foot teams, read 810.5 (1,010.9 with full foot pictures). The ceiling is still 1,015. A build without the foot saving reads under it on
+  either set, so what fails that build is the fetch check: any full-size unit file fetched by an ordered mission.
 - Per type, MiB before -> after: `mortar_team` 31.3 -> 15.3, `yahalom_squad` 27.6 -> 11.6, `demo_squad` 27.6 -> 11.6, `ugv_recon_dog` 22.4 -> 6.4,
   `inf_grenadier` 17.7 -> 5.7, `at_nlos_team` 13.9 -> 5.9, `sniper_team` 12.3 -> 4.3, `breach_team` 12.2 -> 4.2, `inf_medic_squad` 7.4 -> 3.4,
   `recon_zikit` 7.0 -> 3.0.

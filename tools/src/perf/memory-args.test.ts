@@ -102,7 +102,7 @@ describe('GH-3179: the dearest vehicle orders the gate places', () => {
   });
 });
 
-// GH-3179: vehicles and infantry ordered together, the case closest to the ceiling. Same oracle as above.
+// GH-3179: vehicles and infantry ordered together, the dearest order the money buys. Same oracle as above.
 describe('GH-3179: the mixed order the gate places', () => {
   const data = (rel: string): unknown => JSON.parse(readFileSync(join(import.meta.dirname, '../../../data', rel), 'utf8'));
   const mission = data(`missions/${MIXED_ORDERS_READING.mission}.json`) as {
@@ -120,8 +120,9 @@ describe('GH-3179: the mixed order the gate places', () => {
     const fielded = new Set(mission.starting_force.map((f) => f.unit));
     expect(all.filter((id) => fielded.has(id))).toEqual([]);
     expect(new Set(all).size).toBe(all.length);
-    expect(MIXED_ORDERS_READING.vehicles.length).toBeGreaterThanOrEqual(6);
-    expect(MIXED_ORDERS_READING.infantry.length).toBeGreaterThanOrEqual(6);
+    // The dearest mixed set under half pictures is nine vehicles and the two dearest foot teams the money then reaches.
+    expect(MIXED_ORDERS_READING.vehicles.length).toBeGreaterThanOrEqual(9);
+    expect(MIXED_ORDERS_READING.infantry.length).toBeGreaterThanOrEqual(2);
   });
 
   it('is walked beside the vehicles-only order, each under its own name', () => {

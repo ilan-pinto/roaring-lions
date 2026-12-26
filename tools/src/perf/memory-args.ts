@@ -39,14 +39,14 @@ export const ORDERS_READING = {
  *  mission must never ask for (GH-3179). Buildings, decor and the rest have no half set and load from `meshes/` rightly. */
 export const isFullUnitFile = (url: string): boolean => /\/meshes\/(?:vehicles\/|civilians\/)?[^/]+\.glb(?:\?|$)/.test(url);
 
-/** GH-3179: vehicles and infantry ordered together, inside the same money (3,701 of the 3,720 the mission pays by minute 14).
- *  With only the vehicles' pictures halved it was the case closest to the ceiling (1,010.9 MiB on Metal). Foot teams load
- *  half-size pictures too since 26 Dec 2026: it reads 810.5, and the dearest set the money buys is now a mostly-vehicle one at
- *  821.7 (docs/PERFORMANCE.md). This set is kept because it carries six foot teams. Judged against the same ceiling. */
+/** GH-3179: the dearest set of vehicles and foot teams ordered together that the money buys (3,705 of the 3,720 the mission
+ *  pays by minute 14), so the case closest to the ceiling: 821.7 MiB on Metal with half-size pictures (26 Dec 2026). It is
+ *  mostly vehicles, which cost the most graphics memory now that foot teams are halved too. Read the way `ORDERS_READING` is,
+ *  and judged against the same ceiling; a mission that fetches any of them full size fails the walk. */
 export const MIXED_ORDERS_READING = {
   mission: 'mina_sahil_1_buildup',
-  vehicles: ['aa_remetz', 'attack_drone', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
-  infantry: ['at_nlos_team', 'breach_team', 'inf_grenadier', 'recon_zikit', 'ugv_recon_dog', 'yahalom_squad'],
+  vehicles: ['aa_remetz', 'air_medevac_heli', 'attack_drone', 'heli_peten_gunship', 'heli_yanshuf', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
+  infantry: ['ugv_recon_dog', 'yahalom_squad'],
 } as const;
 
 /** The readings of ordered units, in walk order. `label` starts the reading's name, which is how the judge finds it. */
