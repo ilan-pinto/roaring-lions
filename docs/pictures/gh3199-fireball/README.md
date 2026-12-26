@@ -17,8 +17,6 @@ the other blasts spawn their emitter's sprite recipe on open ground, without its
 
 **What still reads as before.**
 
-- Each gun muzzle flash is a flat one-colour disc for its first 33 ms or so (one or two frames). That is a muzzle
-  flash, not an explosion, and it was left alone.
 - A newborn flash, the main one and each cook-off fleck's, is still a whole white pop for under 90 ms.
 - At zoom 1 the cook-off fleck is textured now but is still a small round blob on the smoke.
 - Where the wreck hides part of a smoke puff, the puff still ends on a straight edge.
