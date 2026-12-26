@@ -27,7 +27,8 @@ import {
   DECOR_ROAD,
   marshWaterAt,
 } from './shared';
-import { buildTerrainSurface, surfaceWorldY, type TerrainSurface } from './surface';
+import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
+import { fbm2 } from './noise';
 import { cliffContext, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import { clumpEdgeDistance, clumpGain, CLUMP_NEAR_GAIN, CUSHION_MAX, CUSHION_MIN, CUSHION_R_MAX, CUSHION_R_MIN, CUSHION_SCALE_MAX, CUSHION_SCALE_MIN } from './clumps';
 import type { TerrainInput } from './types';
@@ -587,6 +588,74 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
   }
 }
 
+/**
+ * The plateau's own stones (the lead's manager on the second real frame: one dark slab a tile, all one size and evenly spaced,
+ * read as worms). A flat-topped ridge tile that is NOT cut into blocks holds stones only beside a cut tile -- at the foot of a
+ * step (the cut tile stands higher) or just behind the rim (the cut tile is at its own level) -- and behind the rim only
+ * inside a patch of the `PLATEAU_GROUP_PERIOD`-tile group field, so the groups are uneven and bare rock lies between and
+ * behind them. A group is
+ * one to four stones of mixed size (most small, a few large: the roll is squared) gathered towards the step or the rim.
+ * About a quarter of the one-slab-in-0.6-tiles this replaces; families the map already draws, so no new batch.
+ */
+export const PLATEAU_GROUP_PERIOD = 2.6;
+export const PLATEAU_GROUP_CUT = 0;
+export const PLATEAU_FOOT_P = 0.8;
+export const PLATEAU_RIM_P = 0.52;
+export const PLATEAU_GROUP_MAX = 4;
+export const PLATEAU_GROUP_SPREAD = 0.3;
+export const PLATEAU_GROUP_PULL = 0.22;
+export const PLATEAU_ROCK_SHARE = 0.6;
+export const PLATEAU_STONE_SCALE_MIN = 0.3;
+export const PLATEAU_STONE_SCALE_MAX = 1.15;
+const PLATEAU_GROUP_SEED = 7151;
+
+function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
+  const { width, height } = c.input;
+  const here = cliff.levels[y * width + x] as number;
+  let foot = false;
+  let towardsX = 0;
+  let towardsZ = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      if (cliff.mask[ny * width + nx] === 0) continue;
+      if ((cliff.levels[ny * width + nx] as number) > here) foot = true;
+      towardsX += dx;
+      towardsZ += dy;
+    }
+  }
+  const reach = Math.hypot(towardsX, towardsZ);
+  // No cut tile beside it: bare rock. (A tile ringed evenly by cut tiles has no side to gather towards; it stays bare too.)
+  if (reach === 0) return;
+  // The foot of a step always gathers what falls from it; behind the rim only a patch of the group field holds stones.
+  if (!foot && fbm2(x + 0.5, y + 0.5, PLATEAU_GROUP_PERIOD, 2, PLATEAU_GROUP_SEED) < PLATEAU_GROUP_CUT) return;
+  if (tileHash(x + 19013, y + 9011) >= (foot ? PLATEAU_FOOT_P : PLATEAU_RIM_P)) return;
+  const many = tileHash(x + 19121, y + 9103);
+  const n = 1 + Math.floor(many * many * PLATEAU_GROUP_MAX);
+  const sx = x + 0.5 + (towardsX / reach) * PLATEAU_GROUP_PULL + (tileHash(x + 19207, y + 9203) - 0.5) * 0.3;
+  const sz = y + 0.5 + (towardsZ / reach) * PLATEAU_GROUP_PULL + (tileHash(x + 19301, y + 9311) - 0.5) * 0.3;
+  for (let k = 0; k < n; k++) {
+    const turn = tileHash(x * 7 + k + 19403, y * 5 + k + 9403) * 2 * Math.PI;
+    const far = PLATEAU_GROUP_SPREAD * Math.sqrt(tileHash(x * 5 + k + 19501, y * 3 + k + 9511));
+    const px = Math.min(x + 0.94, Math.max(x + 0.06, sx + Math.cos(turn) * far));
+    const pz = Math.min(y + 0.94, Math.max(y + 0.06, sz + Math.sin(turn) * far));
+    const roll = tileHash(x * 11 + k + 19603, y * 13 + k + 9601);
+    const family = tileHash(x * 19 + k + 19709, y * 23 + k + 9719) < PLATEAU_ROCK_SHARE ? 'rock' : 'slab';
+    const scale = PLATEAU_STONE_SCALE_MIN + roll * roll * (PLATEAU_STONE_SCALE_MAX - PLATEAU_STONE_SCALE_MIN);
+    out.push({
+      family,
+      variant: Math.floor(tileHash(x * 29 + k + 19801, y * 31 + k + 9803) * VARIANTS_PER_FAMILY),
+      x: px,
+      z: pz,
+      y: seatedY(c, family, x, y, px, pz, scale),
+      yawTurns: tileHash(x * 37 + k + 19913, y * 41 + k + 9901),
+      scale,
+    });
+  }
+}
+
 function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
   const { width, height } = input;
@@ -895,6 +964,11 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // MOCK (GH-3187, `&cliffs`): a stepped cliff tile throws its stones to the foot and keeps no slab on its ledges.
   if (c.cliff !== null && c.cliff.mask[t] !== 0 && family === 'slab') {
     emitCliffRubble(c, c.cliff, x, y, out);
+    return;
+  }
+  // MOCK (GH-3187, `&cliffs`): the flat top behind the cut blocks is bare rock but for a few uneven groups of stones.
+  if (c.cliff !== null && family === 'slab' && isTerrace(surface, x, y)) {
+    emitPlateauStones(c, c.cliff, x, y, out);
     return;
   }
 

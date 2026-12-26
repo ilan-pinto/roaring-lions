@@ -11,7 +11,22 @@ import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor,
 import { maps } from '@lions/data/content';
 import type { RendererOptions } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildGroundTiled, buildScatterTiled, chipCorners, cliffContext, cliffTile, buildTerrainSurface, isTerrace, smoothLevel, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import {
+  buildGroundTiled,
+  buildScatterTiled,
+  chipCorners,
+  cliffContext,
+  cliffTile,
+  crownEdgeMask,
+  crownMask,
+  crownRockWeightAt,
+  liftCrowns,
+  buildTerrainSurface,
+  isTerrace,
+  smoothLevel,
+  type DecorPlacement,
+  type TerrainInput,
+} from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandMock } from './land-mock-flag';
 
@@ -32,7 +47,9 @@ function compose(extra: { cliffs?: true; clumps?: true } = {}): { input: Terrain
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
   const tones = { ...optionsFor().terrainTones, ...extra };
-  const built = composeTerrainFrom(null, sim, parsed.decor, parsed.elevation, () => true, tones, paletteColor, BG, null, false);
+  // As the renderer composes it (`ThreeRenderer.applyCrowns`): the small rock summit is lifted and drawn smooth, not terraced.
+  const crown = crownMask(parsed.decor as Uint8Array, sim.blocked, parsed.elevation, parsed.width, parsed.height);
+  const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
   return { input: built.composed.input as TerrainInput, decor: built.composed.decorPlacements, tones };
 }
 
@@ -59,7 +76,15 @@ describe('GH-3187 the switches', () => {
   it('each switch changes only what it names', () => {
     const c = withLandMock(base, new URLSearchParams('cliffs'), true, candidate);
     expect(c.on).toEqual(['cliffs']);
-    expect(c.options).toEqual({ ...base, terrainTones: { ...base.terrainTones, cliffs: true } });
+    // ... and the loose slabs' tint, which goes from the theme's karst.3 to the plateau top's own karst.2 (literals).
+    expect(base.terrainTones.decorColors?.['slab:rock']).toBe('#6E6960');
+    expect(c.options).toEqual({
+      ...base,
+      terrainTones: { ...base.terrainTones, cliffs: true, decorColors: { ...base.terrainTones.decorColors, 'slab:rock': '#8A857A' } },
+    });
+    // No other theme's slabs are retinted: its plateau top is another key.
+    const elsewhere = withLandMock(base, new URLSearchParams('cliffs'), true, { theme: 'arid', preset: 'high' });
+    expect(elsewhere.options).toEqual({ ...base, terrainTones: { ...base.terrainTones, cliffs: true } });
     const p = withLandMock(base, new URLSearchParams('clumps'), true, candidate);
     expect(p.on).toEqual(['clumps']);
     expect(p.options).toEqual({ ...base, terrainTones: { ...base.terrainTones, clumps: true } });
@@ -144,6 +169,10 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
   const elevation = input.elevation as Uint8Array;
   const cliffTiles: number[] = [];
   for (let t = 0; t < width * height; t++) if (ctx.mask[t] !== 0) cliffTiles.push(t);
+  // Tel Marum's one rock summit drawn smooth is the 3 by 2 crown at columns 23-25, rows 20-21 (read off the map file); with
+  // the ring of ground round it, columns 22-26 by rows 19-22: twenty tiles, as literals.
+  const SUMMIT_RING = new Set<number>();
+  for (let y = 19; y <= 22; y++) for (let x = 22; x <= 26; x++) SUMMIT_RING.add(y * 48 + x);
 
   it('finds the cliff tiles: every one is a blocked ridge tile with lower ground beside it', () => {
     expect(cliffTiles.length).toBeGreaterThan(150);
@@ -193,6 +222,7 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     let compared = 0;
     let plainRidge = 0;
     let lifted = 0;
+    let mixedTiles = 0;
     for (let t = 0; t < width * height; t++) {
       if (ctx.mask[t] !== 0) continue;
       const a0 = before.vertexStart[t] as number;
@@ -202,13 +232,16 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
       expect(b1 - b0).toBe(a1 - a0);
       // `4` is DECOR_RIDGE, written as a literal: the plateau behind the cut blocks takes the lifted top tone and nothing else.
       const ridge = input.decor !== null && input.decor[t] === 4;
+      // A smooth summit's tiles and the ring round them are mixed-tone patches (their own block below): colour only.
+      const mixed = SUMMIT_RING.has(t);
+      if (mixed) mixedTiles++;
       for (const [arr, size] of [['positions', 3], ['colors', 3], ['normals', 3], ['wallAlbedo', 1], ['groundUv', 2]] as const) {
-        if (ridge && arr === 'colors') continue;
+        if ((ridge || mixed) && arr === 'colors') continue;
         const A = (before.mesh[arr] as Float32Array).subarray(a0 * size, a1 * size);
         const B = (after.mesh[arr] as Float32Array).subarray(b0 * size, b1 * size);
         expect(Buffer.from(B.buffer, B.byteOffset, B.byteLength).equals(Buffer.from(A.buffer, A.byteOffset, A.byteLength))).toBe(true);
       }
-      if (ridge) {
+      if (ridge && !mixed) {
         plainRidge++;
         // Its top vertices (wallAlbedo -1) are the plateau tone, the same one a cut block's plain top carries: karst.2,
         // brighter than today's karst.3. Its faces keep today's colours.
@@ -228,6 +261,7 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
       compared++;
     }
     expect(compared).toBe(width * height - cliffTiles.length);
+    expect(mixedTiles).toBe(20);
     expect(plainRidge).toBeGreaterThan(20);
     expect(lifted).toBeGreaterThan(80);
   });
@@ -627,6 +661,120 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
   });
 });
 
+describe('GH-3187 &cliffs on Tel Marum: the smooth rock summit meets the sand along a broken edge', () => {
+  const { input, tones } = cliffs;
+  const { width } = input;
+  const surface = buildTerrainSurface(input);
+  const mask = crownEdgeMask(input, surface);
+  if (mask === null) throw new Error('Tel Marum has no smooth rock summit under &cliffs');
+  // Literals, read off the map file: the crown is columns 23-25, rows 20-21; with its ring, columns 22-26 by rows 19-22.
+  const isSummit = (x: number, y: number): boolean => x >= 23 && x <= 25 && y >= 20 && y <= 21;
+  const ring: [number, number][] = [];
+  for (let y = 19; y <= 22; y++) for (let x = 22; x <= 26; x++) ring.push([x, y]);
+  const weight = (px: number, pz: number): number => crownRockWeightAt(input, surface, px, pz, false);
+
+  it('selects the summit and the ring of ground round it, twenty tiles; today\'s build selects none', () => {
+    const got: number[] = [];
+    for (let t = 0; t < mask.length; t++) if (mask[t] !== 0) got.push(t);
+    expect(got).toEqual(ring.map(([x, y]) => y * 48 + x));
+    for (const [x, y] of ring) expect(isTerrace(surface, x, y)).toBe(false);
+    expect(crownEdgeMask(today.input, buildTerrainSurface(today.input))).toBeNull();
+  });
+
+  it('the summit\'s middle is all rock, and the ring\'s outer side is all ground: the edge never runs off the patch', () => {
+    expect(weight(24.5, 21)).toBe(1);
+    for (let k = 0; k <= 100; k++) {
+      const a = k / 100;
+      expect(weight(22 + a * 5, 19)).toBe(0);
+      expect(weight(22 + a * 5, 23)).toBe(0);
+      expect(weight(22, 19 + a * 4)).toBe(0);
+      expect(weight(27, 19 + a * 4)).toBe(0);
+    }
+  });
+
+  it('sand runs into the rock and rock into the sand: the edge crosses the tile line both ways, in several places', () => {
+    // Walk round the summit a quarter of a tile INSIDE its outline and a quarter OUTSIDE it, 0.05 of a tile a step. On a
+    // straight edge every inside point is rock and every outside point is ground.
+    const walk = (inset: number): number[] => {
+      const x0 = 23 + inset;
+      const x1 = 26 - inset;
+      const y0 = 20 + inset;
+      const y1 = 22 - inset;
+      // One side after another, so a tongue is a stretch of neighbouring points.
+      const out: number[] = [];
+      for (let x = x0; x <= x1 + 1e-9; x += 0.05) out.push(weight(x, y0));
+      for (let y = y0; y <= y1 + 1e-9; y += 0.05) out.push(weight(x1, y));
+      for (let x = x1; x >= x0 - 1e-9; x -= 0.05) out.push(weight(x, y1));
+      for (let y = y1; y >= y0 - 1e-9; y -= 0.05) out.push(weight(x0, y));
+      return out;
+    };
+    const inside = walk(0.25);
+    const outside = walk(-0.25);
+    const runs = (w: number[], sand: boolean): number => {
+      // Count stretches, not points: how many separate tongues cross the line.
+      let n = 0;
+      let was = false;
+      for (const v of w) {
+        const is = sand ? v < 0.5 : v > 0.5;
+        if (is && !was) n++;
+        was = is;
+      }
+      return n;
+    };
+    const sandIn = inside.filter((v) => v < 0.5).length / inside.length;
+    const rockOut = outside.filter((v) => v > 0.5).length / outside.length;
+    console.log(`[summit] a quarter inside: ${(sandIn * 100).toFixed(0)}% sand in ${runs(inside, true)} tongues; a quarter outside: ${(rockOut * 100).toFixed(0)}% rock in ${runs(outside, false)} tongues`);
+    expect(runs(inside, true)).toBeGreaterThanOrEqual(3);
+    expect(runs(outside, false)).toBeGreaterThanOrEqual(3);
+    // Broken, not moved: most of the inside walk is still rock, most of the outside walk still ground.
+    expect(sandIn).toBeGreaterThan(0.08);
+    expect(sandIn).toBeLessThan(0.45);
+    expect(rockOut).toBeGreaterThan(0.08);
+    expect(rockOut).toBeLessThan(0.45);
+    // An edge, not a fog: most points are wholly one or the other.
+    const all = [...inside, ...outside];
+    expect(all.filter((v) => v === 0 || v === 1).length / all.length).toBeGreaterThan(0.6);
+  });
+
+  it('draws it: each top vertex of the twenty tiles is the ground\'s tone mixed towards the rock\'s by that weight, and shared vertices agree', () => {
+    const before = buildGroundTiled(today.input, today.tones, BG);
+    const after = buildGroundTiled(input, tones, BG);
+    // karst.2 (#8A857A), the plateau top, as unit sRGB.
+    const rock = [0x8a / 255, 0x85 / 255, 0x7a / 255];
+    // The ground's tone: what today draws on a ring tile, the same on all fourteen.
+    const groundOf = (x: number, y: number): number[] => {
+      const v = before.vertexStart[y * width + x] as number;
+      return [before.mesh.colors[v * 3] as number, before.mesh.colors[v * 3 + 1] as number, before.mesh.colors[v * 3 + 2] as number];
+    };
+    const ground = groundOf(22, 19);
+    for (const [x, y] of ring) if (!isSummit(x, y)) expect(groundOf(x, y)).toEqual(ground);
+    const seen = new Map<string, number[]>();
+    let partial = 0;
+    let tops = 0;
+    const W = after.mesh.wallAlbedo as Float32Array;
+    for (const [x, y] of ring) {
+      const t = y * width + x;
+      for (let v = after.vertexStart[t] as number; v < (after.vertexStart[t + 1] as number); v++) {
+        if (W[v] !== -1) continue;
+        tops++;
+        const px = after.mesh.positions[v * 3] as number;
+        const pz = after.mesh.positions[v * 3 + 2] as number;
+        const w = crownRockWeightAt(input, surface, px, pz, isSummit(x, y));
+        if (w > 0 && w < 1) partial++;
+        const got = [after.mesh.colors[v * 3] as number, after.mesh.colors[v * 3 + 1] as number, after.mesh.colors[v * 3 + 2] as number];
+        for (let c = 0; c < 3; c++) expect(got[c] as number).toBeCloseTo((ground[c] as number) + ((rock[c] as number) - (ground[c] as number)) * w, 5);
+        const k = `${px}|${pz}`;
+        const other = seen.get(k);
+        if (other !== undefined) expect(got).toEqual(other);
+        seen.set(k, got);
+      }
+    }
+    // Twenty tiles of 5 by 5 top vertices each.
+    expect(tops).toBe(20 * 25);
+    expect(partial).toBeGreaterThan(20);
+  });
+});
+
 describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as cover', () => {
   const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
   const had = new Set(today.decor.map(key));
@@ -638,17 +786,28 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
   const ctx = cliffContext(input, surface);
   if (ctx === null) throw new Error('no cliff');
 
-  it('keeps no slab on a stepped tile, and moves nothing else', () => {
+  // A flat-topped ridge tile: `4` is DECOR_RIDGE, a literal, and the draw mask terraces it (the smooth summit is not one).
+  const flatTop = (t: number): boolean => input.decor !== null && input.decor[t] === 4 && isTerrace(surface, t % width, Math.floor(t / width));
+  const tileOf = (p: DecorPlacement): number => Math.floor(p.z) * width + Math.floor(p.x);
+
+  it('keeps today\'s slab on no flat-topped ridge tile, and moves nothing else', () => {
+    let kept = 0;
     for (const p of cliffs.decor) {
       if (p.family !== 'slab' || !had.has(key(p))) continue;
-      expect(ctx.mask[Math.floor(p.z) * width + Math.floor(p.x)]).toBe(0);
+      expect(flatTop(tileOf(p))).toBe(false);
+      kept++;
     }
+    // The smooth summit keeps the slabs it has today.
+    expect(kept).toBeGreaterThan(0);
     const now = new Set(cliffs.decor.map(key));
+    let gone = 0;
     for (const p of today.decor) {
       if (now.has(key(p))) continue;
       expect(p.family).toBe('slab');
-      expect(ctx.mask[Math.floor(p.z) * width + Math.floor(p.x)]).not.toBe(0);
+      expect(flatTop(tileOf(p))).toBe(true);
+      gone++;
     }
+    expect(gone).toBeGreaterThan(300);
   });
 
   // An added object on a cliff tile is either in a bay, at the foot's ground, or on the plateau's rim, on the tile's own top:
@@ -657,8 +816,108 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
     const t = Math.floor(p.z) * width + Math.floor(p.x);
     return ctx.mask[t] !== 0 && p.y > ((elevation[t] as number) - 0.5) * LEVEL;
   };
-  const rim = rubble.filter(onRim);
-  const foot = rubble.filter((p) => !onRim(p));
+  // The flat top behind the cut blocks: an added object on a ridge tile that is not cut.
+  const onPlateau = (p: DecorPlacement): boolean => ctx.mask[tileOf(p)] === 0 && flatTop(tileOf(p));
+  const plateau = rubble.filter(onPlateau);
+  const rim = rubble.filter((p) => !onPlateau(p) && onRim(p));
+  const foot = rubble.filter((p) => !onPlateau(p) && !onRim(p));
+
+  describe('the flat top: bare rock, with a few uneven groups of stones at the foot of steps and behind the rim', () => {
+    // An independent reading of "beside a cut tile", from the elevation digits alone: a ridge neighbour that itself has a
+    // neighbour a level or more below it. `higher` says the cut tile stands above this one (the foot of a step).
+    const cutBeside = (t: number): { any: boolean; higher: boolean } => {
+      const x = t % width;
+      const y = Math.floor(t / width);
+      let any = false;
+      let higher = false;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= width || ny >= input.height) continue;
+          const n = ny * width + nx;
+          if (input.decor === null || input.decor[n] !== 4) continue;
+          let drops = false;
+          for (let ey = -1; ey <= 1; ey++) {
+            for (let ex = -1; ex <= 1; ex++) {
+              const mx = nx + ex;
+              const my = ny + ey;
+              if (mx < 0 || my < 0 || mx >= width || my >= input.height) continue;
+              if ((elevation[my * width + mx] as number) <= (elevation[n] as number) - 1) drops = true;
+            }
+          }
+          if (!drops) continue;
+          any = true;
+          if ((elevation[n] as number) > (elevation[t] as number)) higher = true;
+        }
+      }
+      return { any, higher };
+    };
+    const plain: number[] = [];
+    for (let t = 0; t < width * input.height; t++) if (ctx.mask[t] === 0 && flatTop(t)) plain.push(t);
+    const todaySlabs = today.decor.filter((p) => p.family === 'slab' && ctx.mask[tileOf(p)] === 0 && flatTop(tileOf(p)));
+    const perTile = new Map<number, DecorPlacement[]>();
+    for (const p of plateau) perTile.set(tileOf(p), [...(perTile.get(tileOf(p)) ?? []), p]);
+
+    it('about a quarter as many as the one slab on six tiles in ten it replaces', () => {
+      console.log(`[plateau] ${plateau.length} stones on ${perTile.size} of ${plain.length} plain tiles; today ${todaySlabs.length} slabs there`);
+      expect(todaySlabs.length).toBeGreaterThan(200);
+      expect(plateau.length).toBeGreaterThanOrEqual(todaySlabs.length * 0.18);
+      expect(plateau.length).toBeLessThanOrEqual(todaySlabs.length * 0.32);
+    });
+
+    it('every stone lies on its tile\'s own top, on a tile beside a cut one; a tile with no cut tile beside it is bare', () => {
+      for (const p of plateau) {
+        const t = tileOf(p);
+        expect(cutBeside(t).any).toBe(true);
+        expect(p.y).toBeCloseTo((elevation[t] as number) * LEVEL, 5);
+        expect(p.x - Math.floor(p.x)).toBeGreaterThanOrEqual(0.06 - 1e-9);
+        expect(p.x - Math.floor(p.x)).toBeLessThanOrEqual(0.94 + 1e-9);
+      }
+      const deep = plain.filter((t) => !cutBeside(t).any);
+      expect(deep.length).toBeGreaterThan(100);
+      for (const t of deep) expect(perTile.has(t)).toBe(false);
+    });
+
+    it('in uneven groups with bare rock between: most tiles beside a cut one hold nothing, the foot of a step holds more, group sizes differ', () => {
+      const beside = plain.filter((t) => cutBeside(t).any);
+      const atFoot = beside.filter((t) => cutBeside(t).higher);
+      const behindRim = beside.filter((t) => !cutBeside(t).higher);
+      const share = (tiles: number[]): number => tiles.filter((t) => perTile.has(t)).length / tiles.length;
+      console.log(`[plateau] beside ${beside.length} (foot ${atFoot.length}, rim ${behindRim.length}); held: foot ${share(atFoot).toFixed(2)}, rim ${share(behindRim).toFixed(2)}`);
+      // Tel Marum has eight such tiles: the ridge's one inner step, beside the boulder gap.
+      expect(atFoot.length).toBeGreaterThanOrEqual(6);
+      expect(behindRim.length).toBeGreaterThan(100);
+      expect(share(beside)).toBeLessThan(0.4);
+      expect(share(beside)).toBeGreaterThan(0.1);
+      expect(share(atFoot)).toBeGreaterThanOrEqual(0.5);
+      expect(share(atFoot)).toBeGreaterThan(share(behindRim) * 1.3);
+      const sizes = new Set([...perTile.values()].map((g) => g.length));
+      expect(sizes.size).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(4);
+      // Gathered, not sown one a tile: a held tile's stones lie within 0.62 of a tile of each other (twice the spread).
+      for (const g of perTile.values()) for (const a of g) for (const b of g) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThanOrEqual(0.62);
+      // Uneven along the rim: a run of at least six bare tiles in a row lies somewhere behind it.
+      let run = 0;
+      let longest = 0;
+      for (const t of behindRim) {
+        run = perTile.has(t) ? 0 : run + 1;
+        longest = Math.max(longest, run);
+      }
+      expect(longest).toBeGreaterThanOrEqual(6);
+    });
+
+    it('mixed sizes and both stone families: most stones small, a few large, the largest four times the smallest', () => {
+      const scales = plateau.map((p) => p.scale).sort((a, b) => a - b);
+      const families = new Set(plateau.map((p) => p.family));
+      expect([...families].sort()).toEqual(['rock', 'slab']);
+      expect(scales[0] as number).toBeLessThan(0.36);
+      expect(scales[scales.length - 1] as number).toBeGreaterThan(0.95);
+      expect(scales[scales.length - 1] as number).toBeLessThanOrEqual(1.15);
+      // The median sits in the lower third of the range 0.3 to 1.15.
+      expect(scales[Math.floor(scales.length / 2)] as number).toBeLessThan(0.3 + (1.15 - 0.3) / 3);
+    });
+  });
 
   it('lays each added object at a foot: on open ground within 0.7 of a tile of the face, or in a bay within a quarter of a tile of the tile line', () => {
     expect(foot.length).toBeGreaterThan(120);

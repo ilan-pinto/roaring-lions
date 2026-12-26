@@ -32,7 +32,8 @@
  * with the switch absent `groundTileEmitter` never calls in here, so every shipped frame is the same bytes.
  */
 import { tileHash } from '../../tile-hash';
-import { DECOR_RIDGE, WORLD_PER_LEVEL } from './shared';
+import { fbm2 } from './noise';
+import { DECOR_RIDGE, DECOR_ROAD, WORLD_PER_LEVEL } from './shared';
 import { isTerrace, smoothLevel, type TerrainSurface } from './surface';
 import type { TerrainInput } from './types';
 import type { TileSink } from './tiled-mesh';
@@ -269,6 +270,117 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
     }
   }
   return any ? { width, height, mask, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map() } : null;
+}
+
+/**
+ * A rock summit drawn smooth (`crown.ts`: a small `^` cluster on a mound) is not cut into blocks, so `&cliffs` gives it no
+ * edge of its own: its rock tone stopped on the tile line, a grey sheet laid over the sand (the manager, on the second real
+ * frame; today's land draws the same line). The marsh shoreline's cure (`shoreline.ts`), with the summit in the marsh's
+ * place: the summit's tiles and the smooth open tiles around them are drawn as patches whose every vertex mixes the ground's
+ * tone and the rock's by `crownRockWeightAt`, so sand runs into the rock and rock into the sand along a wandering line.
+ * Vertex colours only: no program, texture or uniform changes, and the sim's blocked tiles are where they were.
+ */
+export const CROWN_EDGE_BAND_TILES = 0.5;
+export const CROWN_EDGE_WANDER_TILES = 0.7;
+export const CROWN_EDGE_PERIOD_TILES = 1.2;
+export const CROWN_EDGE_OCTAVES = 2;
+export const CROWN_EDGE_GAIN = 1.3;
+/** The mixed weight is steepened between these two, so the line stays an edge and does not become a fog. */
+export const CROWN_EDGE_LO = 0.18;
+export const CROWN_EDGE_HI = 0.58;
+const CROWN_EDGE_SEED_X = 7253;
+const CROWN_EDGE_SEED_Z = 7351;
+
+/** Is tile `ti` a rock summit drawn smooth: a ridge tile the draw mask does not terrace? */
+function smoothRock(input: TerrainInput, surface: TerrainSurface, x: number, y: number): boolean {
+  return input.decor !== null && input.decor[y * input.width + x] === DECOR_RIDGE && !isTerrace(surface, x, y);
+}
+
+/** Can tile `(x, y)` carry the mixed edge: a smooth tile that is the summit's rock or plain ground (never a road, never a
+ *  terrace, never a building pad)? */
+function takesCrownEdge(input: TerrainInput, surface: TerrainSurface, x: number, y: number): boolean {
+  if (isTerrace(surface, x, y)) return false;
+  if (smoothRock(input, surface, x, y)) return true;
+  return input.blocked[y * input.width + x] === 0 && (input.decor === null || input.decor[y * input.width + x] !== DECOR_ROAD);
+}
+
+/**
+ * Per tile, 1 where the ground is drawn as a patch of mixed tones: a smooth rock tile with a neighbour (of its eight) that is
+ * not, or a tile that may carry the edge beside a smooth rock tile. `null` under no `cliffs` switch, on a flat map and on a
+ * map with no such summit, so every other build runs the old path on every tile.
+ */
+export function crownEdgeMask(input: TerrainInput, surface: TerrainSurface): Uint8Array | null {
+  if (input.cliffs !== true || surface.flat || input.decor === null) return null;
+  const { width, height } = input;
+  const mask = new Uint8Array(width * height);
+  let any = false;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!takesCrownEdge(input, surface, x, y)) continue;
+      const rock = smoothRock(input, surface, x, y);
+      let other = false;
+      for (let dy = -1; dy <= 1 && !other; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          if (smoothRock(input, surface, nx, ny) !== rock) {
+            other = true;
+            break;
+          }
+        }
+      }
+      if (other) {
+        mask[y * width + x] = 1;
+        any = true;
+      }
+    }
+  }
+  return any ? mask : null;
+}
+
+/** The wander noise in `[-1, 1]`: summed noise sits near its middle, so it is stretched by `CROWN_EDGE_GAIN` and clamped. The
+ *  clamp is what bounds the edge's reach at `CROWN_EDGE_WANDER_TILES + CROWN_EDGE_BAND_TILES / 2`, under one tile. */
+function crownWander(px: number, pz: number, seed: number): number {
+  const v = fbm2(px, pz, CROWN_EDGE_PERIOD_TILES, CROWN_EDGE_OCTAVES, seed) * CROWN_EDGE_GAIN;
+  return v < -1 ? -1 : v > 1 ? 1 : v;
+}
+
+function crownBandOverlap(q: number, t: number): number {
+  const half = CROWN_EDGE_BAND_TILES / 2;
+  return Math.max(0, Math.min(q + half, t + 1) - Math.max(q - half, t)) / CROWN_EDGE_BAND_TILES;
+}
+
+/**
+ * How much of the rock tone world point `(px, pz)` carries, in `[0, 1]`: the share of a `CROWN_EDGE_BAND_TILES` window,
+ * centred on the point after a noise wander of at most `CROWN_EDGE_WANDER_TILES`, that lies on smooth rock, counted over the
+ * tiles that may carry the edge, then steepened. `homeRock` answers for a point whose whole window lies on tiles that may
+ * not. A pure function of the point and the map, so two tiles' shared edge vertices agree to the bit.
+ */
+export function crownRockWeightAt(input: TerrainInput, surface: TerrainSurface, px: number, pz: number, homeRock: boolean): number {
+  const qx = px + CROWN_EDGE_WANDER_TILES * crownWander(px, pz, CROWN_EDGE_SEED_X);
+  const qz = pz + CROWN_EDGE_WANDER_TILES * crownWander(px, pz, CROWN_EDGE_SEED_Z);
+  const baseX = Math.floor(qx);
+  const baseZ = Math.floor(qz);
+  let all = 0;
+  let rock = 0;
+  for (let dz = -1; dz <= 1; dz++) {
+    const tz = baseZ + dz;
+    if (tz < 0 || tz >= input.height) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = baseX + dx;
+      if (tx < 0 || tx >= input.width) continue;
+      if (!takesCrownEdge(input, surface, tx, tz)) continue;
+      const overlap = crownBandOverlap(qx, tx) * crownBandOverlap(qz, tz);
+      if (overlap <= 0) continue;
+      all += overlap;
+      if (smoothRock(input, surface, tx, tz)) rock += overlap;
+    }
+  }
+  if (all <= 0) return homeRock ? 1 : 0;
+  const w = (rock / all - CROWN_EDGE_LO) / (CROWN_EDGE_HI - CROWN_EDGE_LO);
+  const c = w < 0 ? 0 : w > 1 ? 1 : w;
+  return c * c * (3 - 2 * c);
 }
 
 /** How many ledges a drop of `drop` levels is cut into above the foot face. */

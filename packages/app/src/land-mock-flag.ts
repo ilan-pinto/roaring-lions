@@ -30,6 +30,11 @@ import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 export const LAND_MOCK_FLAGS = ['cliffs', 'calmground', 'clumps'] as const;
 export type LandMockFlag = (typeof LAND_MOCK_FLAGS)[number];
 
+/** `&cliffs`: the decor tint a loose slab draws with, and the key it takes: the highland plateau's own top (`karst.2`), where
+ *  the theme's `karst.3` is a step darker than the rock it lies on. */
+export const CLIFF_SLAB_ROLE = 'slab:rock';
+export const CLIFF_SLAB_KEY = 'karst.2';
+export const CLIFF_SLAB_THEME = 'highland';
 /** The theme `&calmground` is drawn for: the Sur highland (Tel Marum). Any other theme keeps its ground. */
 export const CALM_GROUND_THEME = 'highland';
 /** `&calmground`'s open image, a file terrain2 already ships (`T2_ALBEDOS`). */
@@ -103,6 +108,13 @@ export function withLandMock(
   const clumps = wanted.includes('clumps');
   if (cliffs || clumps) {
     out = { ...out, terrainTones: { ...out.terrainTones, ...(cliffs ? { cliffs: true as const } : {}), ...(clumps ? { clumps: true as const } : {}) } };
+    // A loose slab is the plateau's own rock: the tone its top takes, not a step darker (dark plates on the pale top read as
+    // worms at play zoom). Only a theme that already tints its slabs is retinted, and only the theme whose plateau top is
+    // that key.
+    const slabs = out.terrainTones.decorColors;
+    if (cliffs && candidate.theme === CLIFF_SLAB_THEME && slabs !== undefined && slabs[CLIFF_SLAB_ROLE] !== undefined) {
+      out = { ...out, terrainTones: { ...out.terrainTones, decorColors: { ...slabs, [CLIFF_SLAB_ROLE]: color(CLIFF_SLAB_KEY) } } };
+    }
     if (cliffs) on.push('cliffs');
     if (clumps) on.push('clumps');
   }

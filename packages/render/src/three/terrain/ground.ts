@@ -66,7 +66,7 @@ import {
 import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
-import { cliffContext, pushCliffTile, CLIFF_TOP_LIFT } from './cliff';
+import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffTile, CLIFF_TOP_LIFT } from './cliff';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -305,6 +305,8 @@ export function groundTileEmitter(
   // marsh tone, on a map that has a `~` tile, selects any tile, so every
   // other build runs the old path below on every tile.
   const shore = tones.marsh !== undefined ? shoreTileMask(input) : null;
+  // MOCK (GH-3187, `&cliffs`): the smooth rock summits' broken edge; null on every build without the switch.
+  const crownEdge = cliffShared !== null ? crownEdgeMask(input, surface) : null;
   const shoreOpen = hexToUnit(quantise(composite(background, tones.open, 1), quantisePalette(tones)));
   const shoreMarsh =
     tones.marsh !== undefined
@@ -382,7 +384,17 @@ export function groundTileEmitter(
       return;
     }
 
-    if (shore !== null && shore[ti] !== 0 && (surface.flat || !isTerrace(surface, x, y))) {
+    if (crownEdge !== null && cliffShared !== null && crownEdge[ti] !== 0) {
+      // MOCK (GH-3187, `&cliffs`): a smooth rock summit and the ground round it, the two tones mixed at each vertex so the
+      // rock's edge wanders across the tile line (`crownRockWeightAt`). A summit tile mixes from the open ground's tone, a
+      // ground tile from its own.
+      const homeRock = input.decor !== null && input.decor[ti] === DECOR_RIDGE;
+      const groundColor = homeRock ? shoreOpen : toneColor;
+      const rockColor = cliffShared.top;
+      pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor, (px, pz) =>
+        mixTones(groundColor, rockColor, crownRockWeightAt(input, surface, px, pz, homeRock))
+      );
+    } else if (shore !== null && shore[ti] !== 0 && (surface.flat || !isTerrace(surface, x, y))) {
       // A shoreline tile: the same patch a hillside tile is (a flat map's is
       // flat, `smoothLevel` being 0 there), its vertex colours mixed by the
       // marsh weight at each vertex, so the tone crosses the tile edge raggedly.
