@@ -9,11 +9,14 @@
 //
 //   B1  only a track's LAST tier may be branched;
 //   B2  the two branch ids differ, and both `label` keys exist in en.json;
-//   B3  both branches patch exactly the set of paths the tier below patches;
-//   B4  the FLOOR: per path, the smaller branch value equals the tier below's, the larger is at least it;
+//   B3  both branches patch every path the tier below patches; beyond those, a branch may patch a path of
+//       `BRANCH_EXTRA_PATHS` that the other branch does not (the lead, 26 Dec);
+//   B4  the FLOOR: per path, the smaller branch value equals the tier below's, or both branches carry the
+//       same value (a step both get); neither is below it;
 //   B5  no dominance: each branch is strictly above the tier below on some path, and strictly below
 //       the other branch on some path;
-//   B6  the per-path maximum over the two branches (the envelope) is the budget;
+//   B6  the per-path maximum over the two branches (the envelope) is the budget: a closed build plays it over
+//       the paths both patch (`upgrades.ts` `envelopeOf`);
 //   B7  the CEILING: per path, the envelope is at most `BRANCH_CEILING[unit][track][path]`, a table
 //       written BY HAND from the shipped tier-3 deltas before branching (the lead, R13), never read
 //       from the unit JSON it guards. A branched track with no row is refused, and so is a row for a
@@ -23,6 +26,9 @@
 // `tierPatches` is the one reader of a tier's patch(es) in plain node: the one patch of a plain
 // tier, or both branch patches of a branched one; it THROWS on a tier with neither or both, so a
 // caller can never read a branched tier as `{}` (the casebook's "empty input, every caller passes").
+
+/** B3: the paths only one branch may add. Reload is not one: fire rate moves in whole ticks. */
+export const BRANCH_EXTRA_PATHS = ['hull.hp', 'hull.suppression_resistance', 'mobility.speed_tiles_s'];
 
 /** C1: the most branched tracks a shipped unit may carry. Raising it is a content slice (Q3). */
 export const BRANCHED_TRACKS_MAX = 1;
@@ -34,13 +40,11 @@ export const BRANCHED_TRACKS_MAX = 1;
  * gates. Never derive it from the unit JSON: an oracle takes literals.
  */
 export const BRANCH_CEILING = {
-  mbt_lavi: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325 } },
-  ifv_namer: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30 } },
-  apc_eitan: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 6 } },
-  sniper_team: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 11 } },
-  heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30 } },
-  inf_squad: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 2 } },
-  jeep_shoded: { armour: { 'hull.hp': 130, 'hull.armor.front': 4, 'hull.armor.side': 2, 'hull.armor.rear': 2 } },
+  mbt_lavi: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325, 'mobility.speed_tiles_s': 0.22, 'hull.suppression_resistance': 0.15 } },
+  ifv_namer: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.26 } },
+  heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.68 } },
+  inf_squad: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 2, 'hull.hp': 50 } },
+  jeep_shoded: { armour: { 'hull.hp': 130, 'hull.armor.front': 4, 'hull.armor.side': 2, 'hull.armor.rear': 2, 'hull.suppression_resistance': 0.3 } },
   dozer_d9: { armour: { 'hull.hp': 600, 'hull.armor.front': 60, 'hull.armor.side': 42, 'hull.armor.rear': 28 } },
   apc_kipod: { armour: { 'hull.hp': 438, 'hull.armor.front': 65, 'hull.armor.side': 40, 'hull.armor.rear': 25 } },
   at_team: { sensors: { 'sensors.optics': 0.28, 'sensors.sight_tiles': 3 } },
@@ -120,10 +124,16 @@ function trackFailures(where, unitId, trackName, track, en, ceiling) {
   const pa = a.patch ?? {};
   const pb = b.patch ?? {};
   // B3
-  const want = Object.keys(below).sort().join(',');
   for (const br of branches) {
-    const got = Object.keys(br.patch ?? {}).sort().join(',');
-    if (got !== want) out.push(`${at} tier ${n} branch "${br.id}" patches [${got}], not the tier below's [${want}] (B3)`);
+    const got = br.patch ?? {};
+    for (const path of Object.keys(below)) {
+      if (!(path in got)) out.push(`${at} tier ${n} branch "${br.id}" does not patch ${path}, which the tier below does (B3)`);
+    }
+    for (const path of Object.keys(got)) {
+      if (path in below) continue;
+      if (!BRANCH_EXTRA_PATHS.includes(path)) out.push(`${at} tier ${n} branch "${br.id}" adds ${path}, which a branch may not add (B3)`);
+      else if (br === a && path in pb) out.push(`${at} tier ${n}: both branches add ${path}; only one may (B3)`);
+    }
   }
   if (out.length > 0) return out;
   // B4, B5, B6, B7
@@ -133,17 +143,21 @@ function trackFailures(where, unitId, trackName, track, en, ceiling) {
   let bUp = false;
   let aBelowB = false;
   let bBelowA = false;
-  for (const path of Object.keys(below)) {
-    const lo = Math.min(pa[path], pb[path]);
-    const hi = Math.max(pa[path], pb[path]);
-    if (lo !== below[path]) {
-      out.push(`${at} tier ${n} ${path}: the smaller branch value ${lo} is not the tier below's ${below[path]} (B4)`);
+  for (const path of new Set([...Object.keys(below), ...Object.keys(pa), ...Object.keys(pb)])) {
+    // A path a branch does not name ends at the tier below's value, 0 for one only the other branch adds.
+    const floor = below[path] ?? 0;
+    const va = pa[path] ?? floor;
+    const vb = pb[path] ?? floor;
+    const lo = Math.min(va, vb);
+    const hi = Math.max(va, vb);
+    if (lo < floor) out.push(`${at} tier ${n} ${path}: ${lo} is below the tier below's ${floor} (B4)`);
+    else if (lo !== floor && lo !== hi) {
+      out.push(`${at} tier ${n} ${path}: the smaller branch value ${lo} is not the tier below's ${floor}, and the two differ (B4)`);
     }
-    if (hi < below[path]) out.push(`${at} tier ${n} ${path}: ${hi} is below the tier below's ${below[path]} (B4)`);
-    if (pa[path] > below[path]) aUp = true;
-    if (pb[path] > below[path]) bUp = true;
-    if (pa[path] < pb[path]) aBelowB = true;
-    if (pb[path] < pa[path]) bBelowA = true;
+    if (va > floor) aUp = true;
+    if (vb > floor) bUp = true;
+    if (va < vb) aBelowB = true;
+    if (vb < va) bBelowA = true;
     if (ceil !== undefined) {
       const c = ceil[path];
       if (typeof c !== 'number') out.push(`${at} tier ${n} ${path}: no BRANCH_CEILING value for this path (B7)`);

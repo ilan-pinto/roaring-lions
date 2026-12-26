@@ -981,13 +981,13 @@ describe('destroy', () => {
 });
 
 describe('the split corner star on a tile (GH-1994)', () => {
-  const fork = { track: 'firepower', pick: 2 as const, label: 'garage.branch.mbt_lavi.long_rod' };
+  const fork = { track: 'firepower', pick: 2 as const, label: 'garage.branch.mbt_lavi.steady_crew' };
   it('splits the tile\'s corner star for a unit that owns a branch, and names it', () => {
     const r = rig([dockUnit({ id: 'mbt_lavi', name: 'Lavi MBT', kit: 3, kitBranches: [fork] })]);
     const sign = r.tile('mbt_lavi').querySelector<HTMLElement>(':scope > .rl-kit-icon');
     expect(sign?.dataset.branch).toBe('2');
     expect(sign?.querySelectorAll('path')).toHaveLength(4);
-    expect(sign?.getAttribute('aria-label')).toBe('Kit III, Long-rod round');
+    expect(sign?.getAttribute('aria-label')).toBe('Kit III, Steadied crew');
   });
   it('draws the same tile as before for no branch, an empty list, or a level 0 type', () => {
     const plain = rig([dockUnit({ kit: 2 })]).tile('inf_squad').outerHTML;

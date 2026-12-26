@@ -1275,3 +1275,19 @@ ruling asks.
 - B6: the envelope, which is what a closed build plays, is taken over the paths BOTH branches patch. So
   with the switch off every unit plays today's tier 3 and no new stat.
 - `mobility.speed_tiles_s` joins the upgradeable paths. Reload does not.
+
+### 9.x Read of the five shipped pairs (26 Dec, before the switch)
+
+60 matchups a unit (15 armed enemy types, four engagements), 60 paired seeds from 89600000, a difference counted only past
+3 SE and 0.02 of hp share. "A" is pick 1, "B" pick 2. A measure of which matchups each branch moves, not a balance gate.
+
+| Unit | A over tier 2 | B over tier 2 | A beats B | B beats A |
+|---|---|---|---|---|
+| mbt_lavi (speed / suppression) | 10 | 4 | 9 | 4 |
+| ifv_namer (accuracy / speed) | 3 | 8 | 4 | 4 |
+| heli_peten (accuracy / speed) | 0 | 7 | 1 | 7 |
+| inf_squad (accuracy / health) | 16 | 14 | 6 | 8 |
+| jeep_shoded (health / suppression) | 21 | 13 | 8 | 5 |
+
+The Peten's accuracy branch is the weak one: it changes the sim (`branch_effect.test.ts`), but no matchup here clears the
+bar, so its speed branch is the better buy in this read. That is for the balance slice and the lead.

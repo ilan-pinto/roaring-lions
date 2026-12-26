@@ -26,7 +26,9 @@ export type OwnedPicks = Readonly<Record<string, BranchPicks>>;
 export interface UpgradeBranch {
   id: string;
   label: string;
-  patch: Record<string, number>;
+  /** The two branches of a tier need not name the same paths, so a JSON import types a path one branch lacks as
+   *  `undefined`. No file holds an undefined value. */
+  patch: Readonly<Record<string, number | undefined>>;
 }
 
 /** One priced tier: `patch` maps a whitelisted path to a cumulative DELTA
@@ -69,13 +71,18 @@ export function tierPatch(tier: UpgradeTier, pick?: unknown, open: boolean = BRA
   if (!isBranchedTier(tier)) return tier.patch;
   if (!open) return envelopeOf(tier);
   if (!isPick(pick)) return undefined;
-  return tier.branches[pick - 1]?.patch;
+  return tier.branches[pick - 1]?.patch as Readonly<Record<string, number>> | undefined;
 }
 
-/** A branched tier's envelope: per path, the larger of the two branches' deltas. */
+/** A branched tier's envelope: the larger of the two deltas, over the paths BOTH branches patch. A path only one
+ *  branch patches is that branch's own new stat (GH-1384, 26 Dec), which a closed build does not play. */
 function envelopeOf(tier: BranchedTier): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const b of tier.branches) for (const [path, v] of Object.entries(b.patch)) out[path] = path in out ? Math.max(out[path], v) : v;
+  for (const b of tier.branches) {
+    for (const [path, v] of Object.entries(b.patch as Record<string, number>)) {
+      if (tier.branches.every((o) => path in o.patch)) out[path] = path in out ? Math.max(out[path], v) : v;
+    }
+  }
   return out;
 }
 
@@ -93,6 +100,7 @@ export interface UpgradableUnit {
   hull?: Record<string, unknown>;
   sensors?: Record<string, unknown>;
   weapons?: Record<string, unknown>[];
+  mobility?: Record<string, unknown>;
 }
 
 /** The closed whitelist, mirrored from unit.schema.json's
@@ -105,6 +113,7 @@ export const UPGRADE_PATHS: readonly RegExp[] = [
   /^hull\.hp$/,
   /^hull\.armor\.(front|side|rear)$/,
   /^hull\.suppression_resistance$/,
+  /^mobility\.speed_tiles_s$/,
   /^sensors\.optics$/,
   /^sensors\.sight_tiles$/,
   /^weapons\[\d+\]\.(accuracy|penetration)$/,

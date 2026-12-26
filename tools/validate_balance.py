@@ -75,6 +75,7 @@ UPGRADE_PATHS = [
     re.compile(r"^hull\.hp$"),
     re.compile(r"^hull\.armor\.(front|side|rear)$"),
     re.compile(r"^hull\.suppression_resistance$"),
+    re.compile(r"^mobility\.speed_tiles_s$"),
     re.compile(r"^sensors\.optics$"),
     re.compile(r"^sensors\.sight_tiles$"),
     re.compile(r"^weapons\[\d+\]\.(accuracy|penetration)$"),

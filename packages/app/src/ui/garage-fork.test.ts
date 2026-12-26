@@ -4,9 +4,10 @@
  * economy's `branch-switch-open.test.ts` does), so the cards read each branch through the same `tierPatch` the sim's
  * `applyUpgrades` reads. The closed build is `garage-fork-closed.test.ts`'s.
  *
- * Literals from data/units/kdf/mbt_lavi.json, firepower: base accuracy 0.85 and penetration 1300; tier 2 +0.06 / +208
- * (91%, 1508); tier 3 (950 credits) branch 1 `fire_control` +0.10 / +208 (95%, 1508), branch 2 `long_rod` +0.06 / +325
- * (91%, 1625). Tier prices 455, 680, 950. The en.json names: "Fire-control computer", "Long-rod round".
+ * Literals from data/units/kdf/mbt_lavi.json: base accuracy 0.85, penetration 1300, speed 1.1, suppression resistance 0.8;
+ * firepower tier 2 +0.06 / +208 (91%, 1508); tier 3 (950 credits) both branches +0.10 / +325 (95%, 1625), branch 1
+ * `powerpack` speed +0.22 (1.32), branch 2 `steady_crew` suppression +0.15 (95%). Tier prices 455, 680, 950. The en.json
+ * names: "Uprated powerpack", "Steadied crew".
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -53,10 +54,10 @@ function board(owned: number, fork: Partial<ForkDeps>, onBuy?: (...a: unknown[])
 
 describe('givesUp: computed, never authored (§3.1)', () => {
   it('each branch gives up the path the other ends higher on, with both numbers', () => {
-    expect(givesUp(lavi, 'firepower', 1).map((l) => [l.path, l.mine, l.theirs])).toEqual([['weapons[0].penetration', 1508, 1625]]);
-    expect(givesUp(lavi, 'firepower', 2).map((l) => [l.path, l.mine, l.theirs])).toEqual([['weapons[0].accuracy', 0.91, 0.95]]);
-    expect(givesUp(lavi, 'firepower', 1).map(givesUpText)).toEqual(['Penetration stays 1508 (not 1625)']);
-    expect(givesUp(lavi, 'firepower', 2).map(givesUpText)).toEqual(['Accuracy stays 91% (not 95%)']);
+    expect(givesUp(lavi, 'firepower', 1).map((l) => [l.path, l.mine, l.theirs])).toEqual([['hull.suppression_resistance', 0.8, 0.95]]);
+    expect(givesUp(lavi, 'firepower', 2).map((l) => [l.path, l.mine, l.theirs])).toEqual([['mobility.speed_tiles_s', 1.1, 1.32]]);
+    expect(givesUp(lavi, 'firepower', 1).map(givesUpText)).toEqual(['Suppression resistance stays 80% (not 95%)']);
+    expect(givesUp(lavi, 'firepower', 2).map(givesUpText)).toEqual(['Speed stays 1.1 (not 1.32)']);
   });
   it('a path both branches end level on is not given up (an inline fixture: hp ties at +10)', () => {
     const fx = {
@@ -91,11 +92,11 @@ describe('the fork rung, next (two cards)', () => {
     const rung = el.querySelector<HTMLElement>('.rl-garage__rung[data-tier="3"]');
     expect(rung?.dataset.fork).toBe('1');
     const cards = [...(rung?.querySelectorAll<HTMLElement>('.rl-garage__fork-card') ?? [])];
-    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Fire-control computer', 'Long-rod round']);
-    expect(texts(cards[0], '.rl-garage__benefit')).toEqual(['Accuracy 91% → 95%']);
-    expect(texts(cards[1], '.rl-garage__benefit')).toEqual(['Penetration 1508 → 1625']);
-    expect(texts(cards[0], '.rl-garage__fork-gives-line')).toEqual(['Penetration stays 1508 (not 1625)']);
-    expect(texts(cards[1], '.rl-garage__fork-gives-line')).toEqual(['Accuracy stays 91% (not 95%)']);
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Uprated powerpack', 'Steadied crew']);
+    expect(texts(cards[0], '.rl-garage__benefit')).toEqual(['Accuracy 91% → 95%', 'Penetration 1508 → 1625', 'Speed +20%']);
+    expect(texts(cards[1], '.rl-garage__benefit')).toEqual(['Accuracy 91% → 95%', 'Penetration 1508 → 1625', 'Suppression resistance 80% → 95%']);
+    expect(texts(cards[0], '.rl-garage__fork-gives-line')).toEqual(['Suppression resistance stays 80% (not 95%)']);
+    expect(texts(cards[1], '.rl-garage__fork-gives-line')).toEqual(['Speed stays 1.1 (not 1.32)']);
     expect(texts(rung, '.rl-garage__fork-final')).toEqual(['This choice is final. The branch you do not choose cannot be bought later.']);
     // Tiers 1 and 2 are the plain rungs.
     expect(el.querySelectorAll('[data-fork]')).toHaveLength(1);
@@ -106,10 +107,10 @@ describe('the fork rung, next (two cards)', () => {
     const el = board(2, { confirm: no.confirm }, (...a) => bought.push(a));
     const choose = el.querySelectorAll<HTMLButtonElement>('button.rl-garage__fork-buy');
     expect([...choose].map((b) => b.textContent)).toEqual(['Choose · 950 credits', 'Choose · 950 credits']);
-    expect(choose[1]?.getAttribute('aria-label')).toBe('choose Long-rod round for Lavi, 950 credits, gives up Fire-control computer');
+    expect(choose[1]?.getAttribute('aria-label')).toBe('choose Steadied crew for Lavi, 950 credits, gives up Uprated powerpack');
     choose[1]?.click();
     await flush();
-    expect(no.asked.map((o) => o.body)).toEqual(['You are choosing Long-rod round. Fire-control computer is given up for good.']);
+    expect(no.asked.map((o) => o.body)).toEqual(['You are choosing Steadied crew. Uprated powerpack is given up for good.']);
     expect(bought).toEqual([]);
     expect(choose[1]?.disabled).toBe(false); // a cancel puts the Choose back
 
@@ -117,7 +118,7 @@ describe('the fork rung, next (two cards)', () => {
     const el2 = board(2, { confirm: yes.confirm }, (...a) => bought.push(a));
     el2.querySelectorAll<HTMLButtonElement>('button.rl-garage__fork-buy')[1]?.click();
     await flush();
-    expect(yes.asked.map((o) => o.title)).toEqual(['Choose Long-rod round?']);
+    expect(yes.asked.map((o) => o.title)).toEqual(['Choose Steadied crew?']);
     expect(bought).toEqual([[3, 950, 'buy:firepower', 2]]);
   });
   it('a locked unit shows the cards with no Choose', () => {
@@ -135,14 +136,14 @@ describe('the fork rung, next (two cards)', () => {
 describe('the fork rung, owned and future', () => {
   it('owned: the branch named, and what was given up muted with its numbers', () => {
     const rung = board(3, { pick: 2 }).querySelector('.rl-garage__rung[data-tier="3"]');
-    expect(texts(rung, '.rl-garage__fork-name')).toEqual(['Long-rod round']);
-    expect(texts(rung, '.rl-garage__fork-given-name')).toEqual(['Given up: Fire-control computer']);
-    expect(texts(rung, '.rl-garage__fork-given-line')).toEqual(['Accuracy stays 91% (not 95%)']);
+    expect(texts(rung, '.rl-garage__fork-name')).toEqual(['Steadied crew']);
+    expect(texts(rung, '.rl-garage__fork-given-name')).toEqual(['Given up: Uprated powerpack']);
+    expect(texts(rung, '.rl-garage__fork-given-line')).toEqual(['Speed stays 1.1 (not 1.32)']);
     expect(rung?.querySelectorAll('button')).toHaveLength(0);
   });
   it('future: one line naming both branches', () => {
     const rung = board(1, {}).querySelector<HTMLElement>('.rl-garage__rung[data-tier="3"]');
-    expect(rung?.title).toBe('Choice of Fire-control computer or Long-rod round');
+    expect(rung?.title).toBe('Choice of Uprated powerpack or Steadied crew');
     expect(rung?.querySelectorAll('.rl-garage__fork-card')).toHaveLength(0);
   });
 });
@@ -162,11 +163,11 @@ describe('the legacy controls (Q8, Q11, R12)', () => {
     const { rung, asked, c } = legacyFork({ canSwitch: true, canReturn: true });
     expect(texts(rung, '.rl-garage__fork-legacy-title')).toEqual(['Your Tier 3 became a choice']);
     const btns = [...rung.querySelectorAll<HTMLButtonElement>('button[data-legacy]')];
-    expect(btns.map((b) => b.textContent)).toEqual(['Switch to Long-rod round, free', 'Return Tier 3 for a full refund']);
+    expect(btns.map((b) => b.textContent)).toEqual(['Switch to Steadied crew, free', 'Return Tier 3 for a full refund']);
     btns[0]?.click();
     btns[1]?.click();
     await flush();
-    expect(c.asked.map((o) => o.title)).toEqual(['Switch to Long-rod round?', 'Return Tier 3?']);
+    expect(c.asked.map((o) => o.title)).toEqual(['Switch to Steadied crew?', 'Return Tier 3?']);
     expect(asked).toEqual(['switch', 'return']);
   });
   it('a cancelled confirm asks nothing', async () => {
@@ -283,7 +284,7 @@ describe('the Garage screen, open', () => {
     expect(host.querySelectorAll('.rl-garage__fork-card')).toHaveLength(2);
     host.querySelectorAll<HTMLButtonElement>('button.rl-garage__fork-buy')[0]?.click();
     const dialog = host.querySelector('.rl-confirm');
-    expect(dialog?.querySelector('.rl-confirm__body')?.textContent).toBe('You are choosing Fire-control computer. Long-rod round is given up for good.');
+    expect(dialog?.querySelector('.rl-confirm__body')?.textContent).toBe('You are choosing Uprated powerpack. Steadied crew is given up for good.');
     dialog?.querySelector<HTMLButtonElement>('.rl-confirm__yes')?.click();
     await flush();
     expect(asked).toEqual([['mbt_lavi', 'firepower', 3, 950, 1]]);
@@ -311,7 +312,7 @@ describe('the Garage screen, open', () => {
     without.dispose();
     const asked: string[] = [];
     const { host, dispose } = mount({ ...base, onLegacy: (_u: string, _t: string, a: string) => (asked.push(a), undefined) });
-    expect(texts(host, '.rl-garage__branch-notice li')).toEqual(['Lavi, Firepower: now Fire-control computer']);
+    expect(texts(host, '.rl-garage__branch-notice li')).toEqual(['Lavi, Firepower: now Uprated powerpack']);
     host.querySelector<HTMLButtonElement>('button[data-legacy="switch"]')?.click();
     host.querySelector<HTMLButtonElement>('.rl-confirm .rl-confirm__yes')?.click();
     await flush();
@@ -344,7 +345,7 @@ describe('the Stores, open: a branched tier sells as two confirmed Buys', () => 
   it('names both branches, and each Buy asks with its branch only after yes', async () => {
     const yes = confirmer(true);
     const { row, asks, dispose } = stores(yes.confirm);
-    expect(texts(row, '.rl-stores__branch-name')).toEqual(['Fire-control computer', 'Long-rod round']);
+    expect(texts(row, '.rl-stores__branch-name')).toEqual(['Uprated powerpack', 'Steadied crew']);
     row?.querySelector<HTMLButtonElement>('button[data-buy="tier:mbt_lavi.firepower.3:2"]')?.click();
     row?.querySelector<HTMLButtonElement>('button[data-buy="credits:mbt_lavi.firepower:1"]')?.click();
     await flush();

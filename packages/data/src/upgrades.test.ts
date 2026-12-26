@@ -228,8 +228,9 @@ describe('UPGRADE_PATHS pin against unit.schema.json', () => {
     'sensors.sight_tiles',
     'weapons[0].accuracy',
     'weapons[3].penetration',
-    // illegal
     'mobility.speed_tiles_s',
+    // illegal
+    'mobility.reverse_tiles_s',
     'hull.armor.top',
     'weapons[0].rate_of_fire',
   ] as const;
@@ -245,7 +246,7 @@ describe('UPGRADE_PATHS pin against unit.schema.json', () => {
   it('has at least one legal and one illegal candidate in the fixed list', () => {
     const legal = CANDIDATES.filter((p) => pattern.test(p));
     const illegal = CANDIDATES.filter((p) => !pattern.test(p));
-    expect(legal.length).toBe(9);
+    expect(legal.length).toBe(10);
     expect(illegal.length).toBe(3);
   });
 });

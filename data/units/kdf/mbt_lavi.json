@@ -163,19 +163,21 @@
           "price": 950,
           "branches": [
             {
-              "id": "fire_control",
-              "label": "garage.branch.mbt_lavi.fire_control",
+              "id": "powerpack",
+              "label": "garage.branch.mbt_lavi.powerpack",
               "patch": {
                 "weapons[0].accuracy": 0.1,
-                "weapons[0].penetration": 208
+                "weapons[0].penetration": 325,
+                "mobility.speed_tiles_s": 0.22
               }
             },
             {
-              "id": "long_rod",
-              "label": "garage.branch.mbt_lavi.long_rod",
+              "id": "steady_crew",
+              "label": "garage.branch.mbt_lavi.steady_crew",
               "patch": {
-                "weapons[0].accuracy": 0.06,
-                "weapons[0].penetration": 325
+                "weapons[0].accuracy": 0.1,
+                "weapons[0].penetration": 325,
+                "hull.suppression_resistance": 0.15
               }
             }
           ]

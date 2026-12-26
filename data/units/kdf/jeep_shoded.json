@@ -79,19 +79,20 @@
               "label": "garage.branch.jeep_shoded.run_flat",
               "patch": {
                 "hull.hp": 130,
-                "hull.armor.front": 2,
+                "hull.armor.front": 4,
                 "hull.armor.side": 2,
                 "hull.armor.rear": 2
               }
             },
             {
-              "id": "frontal_plate",
-              "label": "garage.branch.jeep_shoded.frontal_plate",
+              "id": "crew_cage",
+              "label": "garage.branch.jeep_shoded.crew_cage",
               "patch": {
                 "hull.hp": 78,
-                "hull.armor.front": 4,
+                "hull.armor.front": 2,
                 "hull.armor.side": 2,
-                "hull.armor.rear": 2
+                "hull.armor.rear": 2,
+                "hull.suppression_resistance": 0.3
               }
             }
           ]

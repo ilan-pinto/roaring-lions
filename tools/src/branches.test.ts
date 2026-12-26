@@ -58,7 +58,28 @@ describe('validateBranches (B1-B7, C1)', () => {
   });
   it('refuses a branch patching another set of paths than the tier below (B3)', () => {
     const out = run({ firepower: FIRE(branched([A, { ...B, patch: { 'weapons[0].penetration': 325 } }])) });
-    expect(out.join('\n')).toMatch(/branch "b" patches \[weapons\[0\]\.penetration\].*\(B3\)/);
+    expect(out.join('\n')).toMatch(/branch "b" does not patch weapons\[0\]\.accuracy, which the tier below does \(B3\)/);
+  });
+  // The lead, 26 Dec 2026: a branch may carry one of three new stats the other does not.
+  const extra = (branch: typeof A, more: Record<string, number>) => ({ ...branch, patch: { ...branch.patch, ...more } });
+  const BOTH_FULL = { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325 };
+  const speedy = { ...A, patch: { ...BOTH_FULL, 'mobility.speed_tiles_s': 0.2 } };
+  const steady = { ...B, patch: { ...BOTH_FULL, 'hull.suppression_resistance': 0.15 } };
+  const ceil = { fx: { firepower: { ...CEILING.fx.firepower, 'mobility.speed_tiles_s': 0.2, 'hull.suppression_resistance': 0.15 } } };
+  it('passes two branches level on the old stats that each add their own new one (B3, B4, B5)', () => {
+    expect(run({ firepower: FIRE(branched([speedy, steady])) }, { ceiling: ceil })).toEqual([]);
+  });
+  it('refuses a new path outside the three, and one both branches add (B3)', () => {
+    expect(run({ firepower: FIRE(branched([extra(A, { 'sensors.optics': 0.1 }), B])) }).join('\n')).toMatch(/branch "a" adds sensors\.optics, which a branch may not add \(B3\)/);
+    const bothAdd = run({ firepower: FIRE(branched([speedy, extra(steady, { 'mobility.speed_tiles_s': 0.1 })])) }, { ceiling: ceil });
+    expect(bothAdd.join('\n')).toMatch(/both branches add mobility\.speed_tiles_s; only one may \(B3\)/);
+  });
+  it('refuses a new stat that lowers, two different values above tier 2 (B4), and a new stat above its ceiling (B7)', () => {
+    const slower = extra(steady, { 'mobility.speed_tiles_s': -0.1 });
+    expect(run({ firepower: FIRE(branched([A, slower])) }, { ceiling: ceil }).join('\n')).toMatch(/mobility\.speed_tiles_s: -0\.1 is below the tier below's 0 \(B4\)/);
+    const apart = { ...B, patch: { 'weapons[0].accuracy': 0.08, 'weapons[0].penetration': 325 } };
+    expect(run({ firepower: FIRE(branched([A, apart])) }).join('\n')).toMatch(/the smaller branch value 0\.08 is not the tier below's 0\.06, and the two differ \(B4\)/);
+    expect(run({ firepower: FIRE(branched([speedy, steady])) }).join('\n')).toMatch(/mobility\.speed_tiles_s.*\(B7\)/);
   });
   it('refuses a dominating branch (B5), and one below tier 2 on a path (B4)', () => {
     const dominating = { ...A, patch: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325 } };
@@ -67,7 +88,7 @@ describe('validateBranches (B1-B7, C1)', () => {
     expect(out).toMatch(/branch "a" dominates or is dominated.*\(B5\)/);
     expect(out).not.toMatch(/branch "b" dominates/);
     const under = { ...B, patch: { 'weapons[0].accuracy': 0.05, 'weapons[0].penetration': 325 } };
-    expect(run({ firepower: FIRE(branched([A, under])) }).join('\n')).toMatch(/smaller branch value 0\.05 is not the tier below's 0\.06 \(B4\)/);
+    expect(run({ firepower: FIRE(branched([A, under])) }).join('\n')).toMatch(/weapons\[0\]\.accuracy: 0\.05 is below the tier below's 0\.06 \(B4\)/);
   });
   it('refuses a branch one step above its ceiling, and a branched track with no ceiling row (B7)', () => {
     const over = { ...B, patch: { 'weapons[0].accuracy': 0.06, 'weapons[0].penetration': 326 } };
@@ -90,17 +111,16 @@ describe('validateBranches (B1-B7, C1)', () => {
 });
 
 describe('BRANCH_CEILING: the hand-written table (R13), pinned', () => {
-  // A second, independent copy of the shipped tier-3 deltas before branching (origin/dev e1845a77e), so an edit to
-  // the table is an edit to this test as well: a ceiling raised to let a branch in must be raised here in view.
-  it('holds exactly the thirteen pre-branch tier-3 rows', () => {
+  // A second, independent copy, so an edit to the table is an edit to this test as well: a ceiling raised to let a
+  // branch in must be raised here in view. Nine rows are the tier-3 deltas before branching (origin/dev e1845a77e); the
+  // new stats on five of them are the lead's ruling of 26 Dec 2026 (design §9).
+  it('holds exactly the eleven rows', () => {
     expect(BRANCH_CEILING).toEqual({
-      mbt_lavi: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325 } },
-      ifv_namer: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30 } },
-      apc_eitan: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 6 } },
-      sniper_team: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 11 } },
-      heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30 } },
-      inf_squad: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 2 } },
-      jeep_shoded: { armour: { 'hull.hp': 130, 'hull.armor.front': 4, 'hull.armor.side': 2, 'hull.armor.rear': 2 } },
+      mbt_lavi: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325, 'mobility.speed_tiles_s': 0.22, 'hull.suppression_resistance': 0.15 } },
+      ifv_namer: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.26 } },
+      heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.68 } },
+      inf_squad: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 2, 'hull.hp': 50 } },
+      jeep_shoded: { armour: { 'hull.hp': 130, 'hull.armor.front': 4, 'hull.armor.side': 2, 'hull.armor.rear': 2, 'hull.suppression_resistance': 0.3 } },
       dozer_d9: { armour: { 'hull.hp': 600, 'hull.armor.front': 60, 'hull.armor.side': 42, 'hull.armor.rear': 28 } },
       apc_kipod: { armour: { 'hull.hp': 438, 'hull.armor.front': 65, 'hull.armor.side': 40, 'hull.armor.rear': 25 } },
       at_team: { sensors: { 'sensors.optics': 0.28, 'sensors.sight_tiles': 3 } },
@@ -133,7 +153,7 @@ describe('the per-tier checks every track gets (validate_data.mjs, through upgra
 
 describe('validate_balance.py --max-tier on a roster with a branched tier', () => {
   // A fixture roster: the shipped roster copied, then ONE unit (jeep_shoded, whose two branches print 1.4 and 1.3)
-  // left branched and the other twelve flattened to a plain tier 3 = branch 1, so only that unit tells the two apart.
+  // left branched and every other one flattened to a plain tier 3 = branch 1, so only that unit tells the two apart.
   const powerOf = (out: string, id: string): string | undefined => new RegExp(`^${id}\\s+(\\S+)`, 'm').exec(out)?.[1];
   it('refuses with no --branch, and --branch=1 and --branch=2 print different power figures for that unit', () => {
     const dir = mkdtempSync(join(tmpdir(), 'rl-branches-'));

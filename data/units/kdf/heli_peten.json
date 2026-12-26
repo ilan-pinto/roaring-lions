@@ -130,15 +130,16 @@
               "label": "garage.branch.heli_peten.helmet_sight",
               "patch": {
                 "weapons[0].accuracy": 0.1,
-                "weapons[0].penetration": 19
+                "weapons[0].penetration": 30
               }
             },
             {
-              "id": "heavy_rounds",
-              "label": "garage.branch.heli_peten.heavy_rounds",
+              "id": "engines",
+              "label": "garage.branch.heli_peten.engines",
               "patch": {
                 "weapons[0].accuracy": 0.06,
-                "weapons[0].penetration": 30
+                "weapons[0].penetration": 19,
+                "mobility.speed_tiles_s": 0.68
               }
             }
           ]

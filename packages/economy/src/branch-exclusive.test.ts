@@ -543,22 +543,20 @@ describe('case 6: no pick, no stats, per track', () => {
 
 // ---- case 7: the shipped sweep (§2.1, literals) -----------------------------------------------------------
 
-/** Per shipped branched (unit, track): base + branch-1 values, base + branch-2 values, and the pre-branch tier 3
- *  (base + "T3 today"), all copied BY HAND from the design's §2.1 table, path by path. */
-const SHIPPED: Record<string, { track: string; one: Record<string, number>; two: Record<string, number>; t3: Record<string, number> }> = {
-  mbt_lavi: { track: 'firepower', one: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1508 }, two: { 'weapons[0].accuracy': 0.91, 'weapons[0].penetration': 1625 }, t3: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625 } },
-  ifv_namer: { track: 'firepower', one: { 'weapons[0].accuracy': 0.8, 'weapons[0].penetration': 139 }, two: { 'weapons[0].accuracy': 0.76, 'weapons[0].penetration': 150 }, t3: { 'weapons[0].accuracy': 0.8, 'weapons[0].penetration': 150 } },
-  apc_eitan: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 29 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 31 }, t3: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 31 } },
-  sniper_team: { track: 'firepower', one: { 'weapons[0].accuracy': 0.98, 'weapons[0].penetration': 52 }, two: { 'weapons[0].accuracy': 0.94, 'weapons[0].penetration': 56 }, t3: { 'weapons[0].accuracy': 0.98, 'weapons[0].penetration': 56 } },
-  heli_peten: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 139 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 150 }, t3: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150 } },
-  inf_squad: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 9 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 10 }, t3: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 10 } },
-  jeep_shoded: { track: 'armour', one: { 'hull.hp': 650, 'hull.armor.front': 16, 'hull.armor.side': 12, 'hull.armor.rear': 12 }, two: { 'hull.hp': 598, 'hull.armor.front': 18, 'hull.armor.side': 12, 'hull.armor.rear': 12 }, t3: { 'hull.hp': 650, 'hull.armor.front': 18, 'hull.armor.side': 12, 'hull.armor.rear': 12 } },
-  dozer_d9: { track: 'armour', one: { 'hull.hp': 3000, 'hull.armor.front': 276, 'hull.armor.side': 196, 'hull.armor.rear': 126 }, two: { 'hull.hp': 2760, 'hull.armor.front': 300, 'hull.armor.side': 212, 'hull.armor.rear': 138 }, t3: { 'hull.hp': 3000, 'hull.armor.front': 300, 'hull.armor.side': 212, 'hull.armor.rear': 138 } },
-  apc_kipod: { track: 'armour', one: { 'hull.hp': 2188, 'hull.armor.front': 299, 'hull.armor.side': 184, 'hull.armor.rear': 115 }, two: { 'hull.hp': 2012, 'hull.armor.front': 325, 'hull.armor.side': 200, 'hull.armor.rear': 125 }, t3: { 'hull.hp': 2188, 'hull.armor.front': 325, 'hull.armor.side': 200, 'hull.armor.rear': 125 } },
-  at_team: { track: 'sensors', one: { 'sensors.optics': 1.38, 'sensors.sight_tiles': 11 }, two: { 'sensors.optics': 1.27, 'sensors.sight_tiles': 12 }, t3: { 'sensors.optics': 1.38, 'sensors.sight_tiles': 12 } },
-  scout_shachaf: { track: 'sensors', one: { 'sensors.optics': 2.37, 'sensors.sight_tiles': 18 }, two: { 'sensors.optics': 2.18, 'sensors.sight_tiles': 19 }, t3: { 'sensors.optics': 2.37, 'sensors.sight_tiles': 19 } },
-  mortar_team: { track: 'sensors', one: { 'sensors.optics': 1.13, 'sensors.sight_tiles': 9 }, two: { 'sensors.optics': 1.04, 'sensors.sight_tiles': 10 }, t3: { 'sensors.optics': 1.13, 'sensors.sight_tiles': 10 } },
-  recon_drone: { track: 'sensors', one: { 'sensors.optics': 2.5, 'sensors.sight_tiles': 18 }, two: { 'sensors.optics': 2.3, 'sensors.sight_tiles': 19 }, t3: { 'sensors.optics': 2.5, 'sensors.sight_tiles': 19 } },
+/** Per shipped branched (unit, track): what branch 1, branch 2 and the CLOSED build read at tier 3, copied BY HAND from
+ *  the design's §2.1 and §9 tables. The closed build plays the pre-branch tier 3, and none of §9's new stats. */
+const SHIPPED: Record<string, { track: string; one: Record<string, number>; two: Record<string, number>; closed: Record<string, number> }> = {
+  mbt_lavi: { track: 'firepower', one: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.32, 'hull.suppression_resistance': 0.8 }, two: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.1, 'hull.suppression_resistance': 0.95 }, closed: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.1, 'hull.suppression_resistance': 0.8 } },
+  ifv_namer: { track: 'firepower', one: { 'weapons[0].accuracy': 0.8, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 1.3 }, two: { 'weapons[0].accuracy': 0.76, 'weapons[0].penetration': 139, 'mobility.speed_tiles_s': 1.56 }, closed: { 'weapons[0].accuracy': 0.8, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 1.3 } },
+  heli_peten: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 3.4 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 139, 'mobility.speed_tiles_s': 4.08 }, closed: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 3.4 } },
+  inf_squad: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 10, 'hull.hp': 400 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 9, 'hull.hp': 450 }, closed: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 10, 'hull.hp': 400 } },
+  jeep_shoded: { track: 'armour', one: { 'hull.hp': 650, 'hull.armor.front': 18, 'hull.armor.side': 12, 'hull.armor.rear': 12, 'hull.suppression_resistance': 0.5 }, two: { 'hull.hp': 598, 'hull.armor.front': 16, 'hull.armor.side': 12, 'hull.armor.rear': 12, 'hull.suppression_resistance': 0.8 }, closed: { 'hull.hp': 650, 'hull.armor.front': 18, 'hull.armor.side': 12, 'hull.armor.rear': 12, 'hull.suppression_resistance': 0.5 } },
+  dozer_d9: { track: 'armour', one: { 'hull.hp': 3000, 'hull.armor.front': 276, 'hull.armor.side': 196, 'hull.armor.rear': 126 }, two: { 'hull.hp': 2760, 'hull.armor.front': 300, 'hull.armor.side': 212, 'hull.armor.rear': 138 }, closed: { 'hull.hp': 3000, 'hull.armor.front': 300, 'hull.armor.side': 212, 'hull.armor.rear': 138 } },
+  apc_kipod: { track: 'armour', one: { 'hull.hp': 2188, 'hull.armor.front': 299, 'hull.armor.side': 184, 'hull.armor.rear': 115 }, two: { 'hull.hp': 2012, 'hull.armor.front': 325, 'hull.armor.side': 200, 'hull.armor.rear': 125 }, closed: { 'hull.hp': 2188, 'hull.armor.front': 325, 'hull.armor.side': 200, 'hull.armor.rear': 125 } },
+  at_team: { track: 'sensors', one: { 'sensors.optics': 1.38, 'sensors.sight_tiles': 11 }, two: { 'sensors.optics': 1.27, 'sensors.sight_tiles': 12 }, closed: { 'sensors.optics': 1.38, 'sensors.sight_tiles': 12 } },
+  scout_shachaf: { track: 'sensors', one: { 'sensors.optics': 2.37, 'sensors.sight_tiles': 18 }, two: { 'sensors.optics': 2.18, 'sensors.sight_tiles': 19 }, closed: { 'sensors.optics': 2.37, 'sensors.sight_tiles': 19 } },
+  mortar_team: { track: 'sensors', one: { 'sensors.optics': 1.13, 'sensors.sight_tiles': 9 }, two: { 'sensors.optics': 1.04, 'sensors.sight_tiles': 10 }, closed: { 'sensors.optics': 1.13, 'sensors.sight_tiles': 10 } },
+  recon_drone: { track: 'sensors', one: { 'sensors.optics': 2.5, 'sensors.sight_tiles': 18 }, two: { 'sensors.optics': 2.3, 'sensors.sight_tiles': 19 }, closed: { 'sensors.optics': 2.5, 'sensors.sight_tiles': 19 } },
 };
 
 function read(u: unknown, path: string): number {
@@ -571,20 +569,21 @@ function read(u: unknown, path: string): number {
 }
 
 describe('case 7: the shipped sweep, against the design\'s §2.1 literals', () => {
-  it('names exactly the thirteen units, one branched track each', () => {
+  it('names exactly the eleven units, one branched track each', () => {
     const shipped = branchedTable(Object.values(units) as unknown as UpgradableUnit[]);
     expect(Object.keys(shipped).sort()).toEqual(Object.keys(SHIPPED).sort());
     for (const [id, row] of Object.entries(SHIPPED)) expect(Object.keys(shipped[id]), id).toEqual([row.track]);
   });
   for (const [id, row] of Object.entries(SHIPPED)) {
-    it(`${id} ${row.track}: each pick reads its branch, and the envelope is the pre-branch tier 3 (B6)`, () => {
+    it(`${id} ${row.track}: each pick reads its branch, and the closed build reads the pre-branch tier 3 (B6)`, () => {
       const u = (units as unknown as Record<string, UpgradableUnit>)[id];
       const one = applyUpgrades(u, { [row.track]: 3 }, { [row.track]: 1 }, true);
       const two = applyUpgrades(u, { [row.track]: 3 }, { [row.track]: 2 }, true);
-      for (const path of Object.keys(row.t3)) {
+      const closed = applyUpgrades(u, { [row.track]: 3 }, { [row.track]: 2 }, false);
+      for (const path of Object.keys(row.closed)) {
         expect(read(one, path), `${id} ${path} branch 1`).toBeCloseTo(row.one[path], 9);
         expect(read(two, path), `${id} ${path} branch 2`).toBeCloseTo(row.two[path], 9);
-        expect(Math.max(read(one, path), read(two, path)), `${id} ${path} envelope`).toBeCloseTo(row.t3[path], 9);
+        expect(read(closed, path), `${id} ${path} closed`).toBeCloseTo(row.closed[path], 9);
       }
     });
   }

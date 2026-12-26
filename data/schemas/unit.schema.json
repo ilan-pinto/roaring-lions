@@ -37,7 +37,7 @@
     "upgradePatch": {
       "description": "A tier's (or a branch's) patch: the cumulative DELTA over base on the closed whitelist (@lions/data's UPGRADE_PATHS).",
       "type": "object", "minProperties": 1, "additionalProperties": false,
-      "propertyNames": { "pattern": "^(hull\\.hp|hull\\.armor\\.(front|side|rear)|hull\\.suppression_resistance|sensors\\.optics|sensors\\.sight_tiles|weapons\\[[0-9]+\\]\\.(accuracy|penetration))$" },
+      "propertyNames": { "pattern": "^(hull\\.hp|hull\\.armor\\.(front|side|rear)|hull\\.suppression_resistance|mobility\\.speed_tiles_s|sensors\\.optics|sensors\\.sight_tiles|weapons\\[[0-9]+\\]\\.(accuracy|penetration))$" },
       "patternProperties": { "": { "type": "number", "minimum": 0 }, "^hull\\.hp$": { "maximum": 32767 } }
     }
   },

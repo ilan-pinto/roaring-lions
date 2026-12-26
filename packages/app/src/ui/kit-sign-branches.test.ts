@@ -27,8 +27,8 @@ const DEV: Record<string, string> = {
 const ICON = '<img class="rl-chip__art" src="x.png" alt="">';
 const lavi = units.mbt_lavi as unknown as UpgradableUnit;
 const ALL3 = { armour: 3, sensors: 3, firepower: 3 };
-const B1: IconBranch = { track: 'firepower', pick: 1, label: 'garage.branch.mbt_lavi.fire_control' };
-const B2: IconBranch = { track: 'firepower', pick: 2, label: 'garage.branch.mbt_lavi.long_rod' };
+const B1: IconBranch = { track: 'firepower', pick: 1, label: 'garage.branch.mbt_lavi.powerpack' };
+const B2: IconBranch = { track: 'firepower', pick: 2, label: 'garage.branch.mbt_lavi.steady_crew' };
 const paths = (html: string): string[] => [...html.matchAll(/<path [^>]*>/g)].map((m) => m[0]);
 /** The x extent of a path's `d` numbers (every other number is a y). */
 const xs = (tag: string): number[] => {
@@ -105,9 +105,9 @@ describe('the split corner star (Q5): shape carries the branch', () => {
 
 describe('the accessible name: kit.level.branch, "{level}, {branches}"', () => {
   it('names the level and each owned branch, and a second branch is named even though one star shows the first', () => {
-    expect(kitIconSignHtml(3, [B1])).toContain('aria-label="Kit III, Fire-control computer"');
-    expect(kitIconSignHtml(3, [B2])).toContain('aria-label="Kit III, Long-rod round"');
-    expect(kitBranchLabel(2, [B1, { track: 'sensors', pick: 2, label: 'garage.branch.ifv_namer.tungsten_belt' }])).toBe('Kit II, Fire-control computer, Tungsten belt');
+    expect(kitIconSignHtml(3, [B1])).toContain('aria-label="Kit III, Uprated powerpack"');
+    expect(kitIconSignHtml(3, [B2])).toContain('aria-label="Kit III, Steadied crew"');
+    expect(kitBranchLabel(2, [B1, { track: 'sensors', pick: 2, label: 'garage.branch.heli_peten.engines' }])).toBe('Kit II, Uprated powerpack, Uprated engines');
   });
   it('the key is in en.json with both parameters', () => {
     expect((en as Record<string, string>)['kit.level.branch']).toBe('{level}, {branches}');
@@ -117,7 +117,7 @@ describe('the accessible name: kit.level.branch, "{level}, {branches}"', () => {
     try {
       const label = /aria-label="([^"]+)"/.exec(kitIconSignHtml(3, [B1]))?.[1] ?? '';
       expect(label.startsWith('⟦') && label.endsWith('⟧'), label).toBe(true);
-      expect(label).not.toContain('Fire-control');
+      expect(label).not.toContain('Uprated powerpack');
     } finally {
       setCatalogue('en', en as Record<string, string>);
     }
@@ -144,8 +144,8 @@ describe('KitSummary.branches, filled from the picks, shipped OFF', () => {
     const two = {
       id: 'two',
       upgrades: {
-        sensors: { tiers: [{ price: 1, patch: { 'hull.hp': 1 } }, { price: 2, branches: [{ id: 's1', label: 'garage.branch.ifv_namer.stabilised_sight', patch: { 'hull.hp': 2 } }, { id: 's2', label: 'garage.branch.ifv_namer.tungsten_belt', patch: { 'hull.hp': 3 } }] }] },
-        armour: { tiers: [{ price: 1, patch: { 'hull.hp': 1 } }, { price: 2, branches: [{ id: 'a1', label: 'garage.branch.apc_eitan.gyro_mount', patch: { 'hull.hp': 2 } }, { id: 'a2', label: 'garage.branch.apc_eitan.ap_belt', patch: { 'hull.hp': 3 } }] }] },
+        sensors: { tiers: [{ price: 1, patch: { 'hull.hp': 1 } }, { price: 2, branches: [{ id: 's1', label: 'garage.branch.ifv_namer.stabilised_sight', patch: { 'hull.hp': 2 } }, { id: 's2', label: 'garage.branch.heli_peten.engines', patch: { 'hull.hp': 3 } }] }] },
+        armour: { tiers: [{ price: 1, patch: { 'hull.hp': 1 } }, { price: 2, branches: [{ id: 'a1', label: 'garage.branch.inf_squad.red_dot', patch: { 'hull.hp': 2 } }, { id: 'a2', label: 'garage.branch.apc_eitan.ap_belt', patch: { 'hull.hp': 3 } }] }] },
       },
     } as unknown as UpgradableUnit;
     const out = kitSummary(two, { armour: 2, sensors: 2 }, { sensors: 2, armour: 1 }, undefined, true).branches;

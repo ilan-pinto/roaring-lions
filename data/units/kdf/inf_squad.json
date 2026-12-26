@@ -133,15 +133,16 @@
               "label": "garage.branch.inf_squad.red_dot",
               "patch": {
                 "weapons[0].accuracy": 0.1,
-                "weapons[0].penetration": 1
+                "weapons[0].penetration": 2
               }
             },
             {
-              "id": "steel_core",
-              "label": "garage.branch.inf_squad.steel_core",
+              "id": "trauma_kits",
+              "label": "garage.branch.inf_squad.trauma_kits",
               "patch": {
                 "weapons[0].accuracy": 0.06,
-                "weapons[0].penetration": 2
+                "weapons[0].penetration": 1,
+                "hull.hp": 50
               }
             }
           ]

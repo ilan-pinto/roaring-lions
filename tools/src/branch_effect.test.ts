@@ -23,26 +23,15 @@ const choices = roster.flatMap((u) =>
 
 /** Choices measured to do nothing (GH-1384, 26 Dec 2026). The lead ruled they are fixed before the switch opens.
  *  An entry that starts to change something fails below: delete it then. Never add one to get a new choice through. */
-const KNOWN_DEAD = new Set([
-  'mbt_lavi.long_rod',
-  'ifv_namer.tungsten_belt',
-  'apc_eitan.ap_belt',
-  'inf_squad.steel_core',
-  'sniper_team.tungsten_core',
-  'heli_peten.heavy_rounds',
-  'jeep_shoded.frontal_plate',
-]);
-
 describe('an upgrade choice does something against some enemy (GH-1384)', () => {
   it('reads real enemies and real choices', () => {
     expect(foes.length).toBeGreaterThanOrEqual(15);
     expect(choices.length).toBeGreaterThanOrEqual(2);
-    for (const name of KNOWN_DEAD) expect(choices.map((c) => c.name)).toContain(name);
   });
 
+  // Seven choices did nothing until 26 Dec 2026 (every penetration one, and the jeep's frontal plate). There is no
+  // list of exceptions: a new dead choice is a red test.
   it.each(choices)('$name', ({ name, below, upgraded }) => {
-    const found = firstDifference(below, upgraded, foes);
-    if (KNOWN_DEAD.has(name)) expect(found, `${name} changes a fight now: take it off KNOWN_DEAD`).toBeNull();
-    else expect(found, `${name} changes nothing against any enemy`).not.toBeNull();
+    expect(firstDifference(below, upgraded, foes), `${name} changes nothing against any enemy`).not.toBeNull();
   }, 60_000);
 });

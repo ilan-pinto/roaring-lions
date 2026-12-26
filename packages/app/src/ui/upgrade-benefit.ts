@@ -56,6 +56,7 @@ const LABELS: Readonly<Record<string, { key: string; unit: BenefitUnitKind }>> =
   'hull.armor.side': { key: 'garage.stat.armourSide', unit: 'armour' },
   'hull.armor.rear': { key: 'garage.stat.armourRear', unit: 'armour' },
   'hull.suppression_resistance': { key: 'garage.stat.suppression', unit: 'percent' },
+  'mobility.speed_tiles_s': { key: 'garage.stat.speed', unit: 'ratio' },
   'sensors.optics': { key: 'garage.stat.optics', unit: 'ratio' },
   'sensors.sight_tiles': { key: 'garage.stat.sight', unit: 'tiles' },
   'weapons[].accuracy': { key: 'garage.stat.accuracy', unit: 'percent' },
