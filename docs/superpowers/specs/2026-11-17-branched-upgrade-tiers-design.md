@@ -1301,3 +1301,7 @@ advancing; health beats speed in 2, both against MANPAD teams. The other candida
 split 8 to 1. This departs from the ruled "accuracy / speed".
 
 **Camo Lavi.** The same two paths and numbers as the Lavi (its design copies the Lavi's tracks), so twelve units branch.
+
+**Open before the switch (26 Dec).** `pnpm playtest` with the switch open: 95 of 96 max-tier victories hold. Jurf Nadi III on
+pick 1 is lost, and the cause is the Lavi's speed +0.22: without it, or at +0.06, +0.11 or +0.17, the same plan wins (seed
+424242, one run each). The number stays as ruled until the lead says.

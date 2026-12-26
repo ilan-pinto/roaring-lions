@@ -1,4 +1,5 @@
-// GH-1384 slice 1: every upgrade choice changes something against some enemy.
+// GH-1384: every upgrade choice changes something against some enemy, and so does what it has over its sibling. The
+// tier below alone is not enough: a pick that carries all of today's tier 3 differs from it whatever its new stat does.
 import { describe, expect, it } from 'vitest';
 import { applyUpgrades, branchedTracks, branchOf, maxTiers, units, type UpgradableUnit } from '@lions/data';
 import type { UnitTypeJson } from '@lions/sim';
@@ -16,13 +17,29 @@ const choices = roster.flatMap((u) =>
         name: `${u.id}.${branchOf(u, track)![pick - 1].id}`,
         below: applyUpgrades(u, { ...tiers, [track]: tiers[track] - 1 }, {}, true),
         upgraded: applyUpgrades(u, tiers, { [track]: pick }, true),
+        own: withoutOwnGains(u, track, pick),
       };
     })
   )
 );
 
-/** Choices measured to do nothing (GH-1384, 26 Dec 2026). The lead ruled they are fixed before the switch opens.
- *  An entry that starts to change something fails below: delete it then. Never add one to get a new choice through. */
+/** The unit with pick `pick` of `track` stripped of what it has over its sibling: each path it ends higher on is set to
+ *  where the sibling ends (the sibling's delta, else the tier below's, else none). `gains` names those paths. */
+function withoutOwnGains(u: (typeof roster)[number], track: string, pick: 1 | 2) {
+  const copy = structuredClone(u);
+  const tiers = copy.upgrades![track]!.tiers;
+  const last = tiers[tiers.length - 1] as unknown as { branches: { patch: Record<string, number> }[] };
+  const below = (tiers[tiers.length - 2] as { patch: Record<string, number> } | undefined)?.patch ?? {};
+  const mine = last.branches[pick - 1]!.patch;
+  const theirs = last.branches[2 - pick]!.patch;
+  const gains = Object.keys(mine).filter((path) => mine[path]! > (theirs[path] ?? below[path] ?? 0));
+  for (const path of gains) {
+    const level = theirs[path] ?? below[path];
+    if (level === undefined) delete mine[path];
+    else mine[path] = level;
+  }
+  return { gains, unit: applyUpgrades(copy, maxTiers(copy), { [track]: pick }, true) };
+}
 describe('an upgrade choice does something against some enemy (GH-1384)', () => {
   it('reads real enemies and real choices', () => {
     expect(foes.length).toBeGreaterThanOrEqual(15);
@@ -33,5 +50,10 @@ describe('an upgrade choice does something against some enemy (GH-1384)', () => 
   // list of exceptions: a new dead choice is a red test.
   it.each(choices)('$name', ({ name, below, upgraded }) => {
     expect(firstDifference(below, upgraded, foes), `${name} changes nothing against any enemy`).not.toBeNull();
+  }, 60_000);
+
+  it.each(choices)('$name: what it has over its sibling', ({ name, upgraded, own }) => {
+    expect(own.gains.length, `${name} has nothing its sibling lacks`).toBeGreaterThan(0);
+    expect(firstDifference(own.unit, upgraded, foes), `${name}: its ${own.gains.join(', ')} changes nothing against any enemy`).not.toBeNull();
   }, 60_000);
 });
