@@ -1242,3 +1242,36 @@ section it changed is named after it. No question remains open.
   (unit, track), checked by the validator against tier 3, and a branched unit with no row is
   refused. The ceiling derived from the delta curve is a rejected alternative. (§1.1 B7, §5.2
   validators, §7 slices 1 and 5.)
+
+## 9. New second choices (the lead, 26 Dec 2026), and owners of today's tier 3
+
+Ruled on GH-1384: five pairs replace the penetration and frontal-plate choices, which change nothing
+against any enemy. The Eitan APC and the Sniper Team get no choice. Written before the build, as the
+ruling asks.
+
+| unit | branch 1 (the legacy default) | branch 2 |
+|---|---|---|
+| `inf_squad` | accuracy: today's tier 3 | tier 2, +50 hp |
+| `jeep_shoded` | health: today's tier 3 | tier 2, +0.3 suppression resistance |
+| `ifv_namer` | accuracy: today's tier 3 | tier 2, +0.26 tiles/s |
+| `heli_peten` | accuracy: today's tier 3 | tier 2, +0.68 tiles/s |
+| `mbt_lavi` | today's tier 3, +0.22 tiles/s | today's tier 3, +0.15 suppression resistance |
+
+**Nobody loses anything.**
+
+- On the first four, branch 1 is today's tier 3 to the digit. The migration gives an owner branch 1
+  (§4.2), so their unit is unchanged. The free Switch or the full Return still applies.
+- On the Lavi both choices are new, so **both carry today's whole tier 3** and add one new stat. An
+  owner keeps every number they paid for whichever branch they hold, and gains one.
+- The Eitan and the Sniper Team keep one linear tier 3, the one they have today.
+
+**Rules changed, only as far as these pairs need** (§1.1):
+
+- B3: each branch still patches every path the tier below patches. A branch may also patch a path the
+  tier below does not, from `hull.hp`, `hull.suppression_resistance` and `mobility.speed_tiles_s`, and
+  only one of the two branches may patch it.
+- B4: on a shared path the smaller value still equals the tier below's, **or the two branches carry the
+  same value** (a step both get, which is no part of the choice).
+- B6: the envelope, which is what a closed build plays, is taken over the paths BOTH branches patch. So
+  with the switch off every unit plays today's tier 3 and no new stat.
+- `mobility.speed_tiles_s` joins the upgradeable paths. Reload does not.
