@@ -82,7 +82,7 @@ import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
-import { ORDERED_READINGS, gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+import { ORDERED_READINGS, gateFor, InstrumentError, isFullUnitFile, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -425,7 +425,7 @@ async function main(): Promise<number> {
       await own.close();
     }
     // GH-3179: the dearest orders, each in a context of its own whose brigade account owns the types, so the mission loads them
-    // the way it loads any buildable. No vehicle may come from the full-size set on the way.
+    // the way it loads any buildable. No unit may come from the full-size set on the way.
     const fullFetched: string[] = [];
     for (const order of args.apart.length > 0 ? ORDERED_READINGS : []) {
       const { mission: id, vehicles, infantry } = order;
@@ -438,13 +438,13 @@ async function main(): Promise<number> {
       watch(own);
       const fetched: string[] = [];
       bought.on('request', (r) => {
-        if (/\/meshes\/vehicles\//.test(r.url())) fetched.push(r.url().replace(base, ''));
+        if (isFullUnitFile(r.url())) fetched.push(r.url().replace(base, ''));
       });
       const ownCdp = await bought.newCDPSession(own);
       await ownCdp.send('Performance.enable');
       await own.goto(`${base}/`, { waitUntil: 'load' });
       await waitForMenu(own);
-      // The menu scene shows its two vehicles from the full set, and rightly.
+      // The menu scene shows its vehicles and its squad from the full set, and rightly.
       await own.waitForTimeout(3000);
       fetched.length = 0;
       await softNav(own, `/mission/${id}`);
@@ -515,7 +515,7 @@ async function main(): Promise<number> {
     if (args.apart.length > 0) {
       verdicts.push({
         ok: fullFetched.length === 0,
-        detail: `ordered units: ${fullFetched.length} full-size vehicle file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
+        detail: `ordered units: ${fullFetched.length} full-size unit file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
       });
     }
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);

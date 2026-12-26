@@ -1,12 +1,14 @@
 /**
- * The second, half-size set of vehicle meshes, which a MISSION loads (GH-3179; the lead: "Yes, half size", 25 Dec 2026).
+ * The second, half-size set of unit meshes, which a MISSION loads (GH-3179; the lead: "Yes, half size" for vehicles, 25 Dec
+ * 2026, and "Yes, smaller ones" for soldiers and civilians, 26 Dec 2026).
  *
- * `assets/meshes/vehicles/<id>.glb` (full pictures: the Garage and the menu scene) -> `assets/meshes-half/vehicles/<id>.glb`
- * (colour and normal pictures halved each way, everything else byte for byte; `tools/vehicles/half_set.py`). It sits
- * BESIDE `assets/meshes/`, not inside it, so that directory stays a one-to-one mirror of `art/meshes/`.
+ * `assets/meshes/<path>` (full pictures: the Garage, the menu scene and the plates) -> `assets/meshes-half/<path>`
+ * (pictures halved each way but the metal-roughness one, everything else byte for byte; `tools/vehicles/half_set.py`). It
+ * sits BESIDE `assets/meshes/`, not inside it, so that directory stays a one-to-one mirror of `art/meshes/`. Which paths:
+ * every unit, by its folder (`hasHalfCopy`), never by a list.
  *
  * `pnpm encode:meshes` writes it and `-- --check` judges it. Each copy is recorded in `assets/meshes/manifest.json` with
- * the hash of the full file it was cut from and its own hash, so it reads as stale when the vehicle changes, when the copy
+ * the hash of the full file it was cut from and its own hash, so it reads as stale when the mesh changes, when the copy
  * is missing or replaced by anything else, and when `HALF_RECIPE` is bumped. **Bump `HALF_RECIPE` when the filter
  * changes** (`patch_metal_glb.half_picture`): the hashes cannot see that.
  */
@@ -31,8 +33,9 @@ export interface HalfManifest {
   readonly files: Record<string, HalfEntry>;
 }
 
-/** Which mesh paths (relative to `assets/meshes/`) have a half-size copy: every vehicle, pictures or not. */
-export const hasHalfCopy = (rel: string): boolean => rel.startsWith('vehicles/');
+/** Which mesh paths (relative to `assets/meshes/`) have a half-size copy, pictures or not: the foot teams and the wounded at
+ *  the root, the civilians and the vehicles. Buildings, decor, props, the backdrop and the effects have folders of their own. */
+export const hasHalfCopy = (rel: string): boolean => !rel.includes('/') || rel.startsWith('civilians/') || rel.startsWith('vehicles/');
 
 const shaOf = (file: string): string | null => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null);
 
@@ -50,7 +53,7 @@ function glbs(dir: string, prefix = ''): string[] {
 export interface HalfState {
   /** Copies that are missing, cut from another file, altered, or cut by another recipe. */
   stale: string[];
-  /** Copies with no vehicle behind them. */
+  /** Copies with no unit mesh behind them. */
   orphans: string[];
 }
 

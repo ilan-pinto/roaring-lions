@@ -177,6 +177,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
+import { meshRequest } from './full-pictures';
 import { FREEZE_FRAME_LOOP_SCRIPT, REPAINT_SCRIPT } from '../golden-diff/capture-protocol';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { gpuLaunchArgs, resolveGpuBackend } from '../ui-review/gpu';
@@ -622,22 +623,28 @@ async function captureRevision(revision: 'before' | 'after'): Promise<void> {
 
   // The whole of "before". Registered before `goto`, so the very first GLB
   // the boot sequence asks for already comes from the fork point.
-  await page.route('**/meshes/**', async (route: Route) => {
-    const url = new URL(route.request().url());
-    const file = url.pathname.split('/meshes/')[1] ?? '';
-    if (!file.endsWith('.glb')) {
+  await page.route(/\/meshes(-half)?\//, async (route: Route) => {
+    const asked = meshRequest(route.request().url());
+    if (!asked) {
       await route.continue();
       return;
     }
+    const { file, half } = asked;
+    // GH-3179: a sandbox asks for a unit's half-size copy. Both arms are answered with full pictures, so that what differs
+    // between them is the mesh and not the picture size.
+    const current = async (): Promise<void> => {
+      if (half) await route.fulfill({ status: 200, contentType: 'model/gltf-binary', body: fs.readFileSync(path.join(repo, 'assets/meshes', file)) });
+      else await route.continue();
+    };
     if (revision === 'after') {
-      await route.continue();
+      await current();
       served.push({ revision, file, bytes: diskBytes(file) ?? 0, fromRev: false });
       return;
     }
     const body = revBytes(file);
     if (!body) {
       notes.push(`${file} does not exist at ${rev.slice(0, 7)} -- served from disk instead`);
-      await route.continue();
+      await current();
       served.push({ revision, file, bytes: diskBytes(file) ?? 0, fromRev: false });
       return;
     }

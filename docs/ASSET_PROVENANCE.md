@@ -359,7 +359,7 @@ one directory, `**` crosses directories).
 |---|---|---|---|---|---|---|
 | `assets/meshes/**/*.glb` | What ships: a Draco-compressed twin of each `art/meshes/**/*.glb` (157 files at 26 Oct 2026, one to one) | `pnpm encode:meshes` over the matching `art/meshes` file | `tools/src/meshes/encode-meshes.ts` (glTF-Transform, Draco) | Same as its source row | Same as its source row | the `art/meshes` rows above, one to one |
 | `assets/meshes/manifest.json` | Encoder manifest | Written by `pnpm encode:meshes` | `tools/src/meshes/encode-meshes.ts` | No | ARR, project original | `tools/src/meshes/encode-meshes.ts` docstring |
-| `assets/meshes-half/**/*.glb` | What a mission loads for a vehicle (GH-3179): the Draco twin with its colour and normal pictures halved each way, everything else byte for byte (26 files at 25 Dec 2026, one for each `art/meshes/vehicles` GLB) | `pnpm encode:meshes` over the matching `assets/meshes/vehicles` file | `tools/vehicles/half_set.py` (Pillow, numpy), run by `tools/src/meshes/half-set.ts` | Same as its source row | Same as its source row | the `art/meshes` rows above, one to one |
+| `assets/meshes-half/**/*.glb` | What a mission loads for a unit (GH-3179): the Draco twin with every picture but the metal-roughness one halved each way, everything else byte for byte (57 files at 26 Dec 2026, one for each foot team, civilian, wounded figure and vehicle in `art/meshes`) | `pnpm encode:meshes` over the matching `assets/meshes` file | `tools/vehicles/half_set.py` (Pillow, numpy), run by `tools/src/meshes/half-set.ts` | Same as its source row | Same as its source row | the `art/meshes` rows above, one to one |
 
 #### Meshy working record (`art/meshy`) and other sources under `art/`
 
@@ -529,7 +529,8 @@ reads the first cell of every register row and compares it with
 rows, a pattern that covers nothing, a Meshy task that the ledger and the
 committed `task.json` files disagree about (in either direction), and an
 `art/meshes` GLB with no Draco twin under `assets/meshes` or the reverse, and
-the same between `art/meshes/vehicles` and `assets/meshes-half` (GH-3179). On
+the same between `art/meshes`' units (the root, `civilians/`, `vehicles/`) and
+`assets/meshes-half` (GH-3179). On
 26 Oct 2026: 1434 files, 466 patterns, 197 rows, no problems. (On 6 Oct it was
 1091 files, 335 patterns, 153 rows; the 52 problems that had built up in
 between are classified under "Drift found on 26 Oct 2026" below.)

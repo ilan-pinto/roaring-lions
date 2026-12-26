@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, MIXED_ORDERS_READING, ORDERED_READINGS, ORDERS_READING, parseArgs } from './memory-args';
+import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, MIXED_ORDERS_READING, ORDERED_READINGS, ORDERS_READING, isFullUnitFile, parseArgs } from './memory-args';
 import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
@@ -130,4 +130,18 @@ describe('GH-3179: the mixed order the gate places', () => {
       ['mixed', MIXED_ORDERS_READING.mission, MIXED_ORDERS_READING.vehicles.length, MIXED_ORDERS_READING.infantry.length],
     ]);
   });
+});
+
+describe('GH-3179: which fetches count as a full-size unit file in a mission', () => {
+  const at = (rel: string): string => `http://localhost:5266/roaring-lions/${rel}`;
+  it.each(['meshes/vehicles/mbt_lavi.glb', 'meshes/inf_squad.glb', 'meshes/wounded_kdf.glb', 'meshes/civilians/farm_worker.glb', 'meshes/at_team.glb?v=2'])('%s is one', (rel) => {
+    expect(isFullUnitFile(at(rel))).toBe(true);
+  });
+  // Buildings, decor, the backdrop and the effects have no half set, and are rightly fetched from `meshes/`.
+  it.each(['meshes-half/inf_squad.glb', 'meshes-half/vehicles/mbt_lavi.glb', 'meshes/buildings/house.glb', 'meshes/decor/ditch_0.glb', 'meshes/vfx/strike_jet.glb', 'meshes/props/rebar.glb', 'meshes/backdrop/wadi_halam_kit.glb', 'meshes/manifest.json'])(
+    '%s is not',
+    (rel) => {
+      expect(isFullUnitFile(at(rel))).toBe(false);
+    },
+  );
 });

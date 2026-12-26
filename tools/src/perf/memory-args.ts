@@ -35,10 +35,14 @@ export const ORDERS_READING = {
   ],
 } as const;
 
+/** Whether a fetch is a unit's full-size file (a foot team or a wounded figure at the root, a civilian, a vehicle), which a
+ *  mission must never ask for (GH-3179). Buildings, decor and the rest have no half set and load from `meshes/` rightly. */
+export const isFullUnitFile = (url: string): boolean => /\/meshes\/(?:vehicles\/|civilians\/)?[^/]+\.glb(?:\?|$)/.test(url);
+
 /** GH-3179: vehicles and infantry ordered together, inside the same money (3,701 of the 3,720 the mission pays by minute 14).
- *  It is the case that sits closest to the ceiling: foot teams keep full-size pictures, so it read 1,010.9 MiB on Metal with
- *  half-size vehicles, 4.1 under, and 1,049.1 with the infantry art that was finished and waiting to land on 25 Dec 2026.
- *  Read the way `ORDERS_READING` is, and judged against the same ceiling. */
+ *  With only the vehicles' pictures halved it was the case closest to the ceiling (1,010.9 MiB on Metal, 4.1 under, and
+ *  1,049.1 with the infantry art finished and waiting to land on 25 Dec 2026); foot teams load half-size pictures too since
+ *  26 Dec. Read the way `ORDERS_READING` is, and judged against the same ceiling. */
 export const MIXED_ORDERS_READING = {
   mission: 'mina_sahil_1_buildup',
   vehicles: ['aa_remetz', 'attack_drone', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
