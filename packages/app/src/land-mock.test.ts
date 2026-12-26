@@ -497,14 +497,16 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     expect(onAxis / off).toBeLessThan(0.125);
   });
 
-  it('blocks of clearly different sizes: about one in eight over a square metre, one in four under a third of one', () => {
+  it('blocks of clearly different sizes, and wide ones at the face: no row of upright prisms along a foot', () => {
     // A tile is 9 square metres. A block is every part that shares a seed.
     const areas = new Map<number, number>();
+    const atFace = new Set<number>();
     for (const t of cliffTiles) {
       const x = t % width;
       const y = (t - x) / width;
       for (const part of cliffTile(ctx, x, y).parts) {
         if (part.seed.plain) continue;
+        if (!part.seed.bay && part.seed.reach < 0.3) atFace.add(part.seed.key);
         let a = 0;
         for (let i = 0; i < part.xs.length; i++) {
           const j = (i + 1) % part.xs.length;
@@ -519,9 +521,19 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     const small = all.filter((m2) => m2 < 0.33).length / all.length;
     expect(big).toBeGreaterThan(0.08);
     expect(big).toBeLessThan(0.25);
-    expect(small).toBeGreaterThan(0.2);
+    expect(small).toBeGreaterThan(0.12);
     // And the largest is at least five times the middle one.
     expect(all[all.length - 1] as number).toBeGreaterThan(5 * (all[all.length >> 1] as number));
+    // The face: of the rock blocks seeded within 0.3 of a tile of a drop, few are under a third of a square metre. A face
+    // cut from many of those stood as a row of upright prisms (the first Metal sheet showed it).
+    const face = [...atFace].map((k) => areas.get(k) as number);
+    const faceSmall = face.filter((m2) => m2 < 0.33).length / face.length;
+    const faceMid = face.sort((a, b) => a - b)[face.length >> 1] as number;
+    expect(faceSmall).toBeLessThan(0.2);
+    expect(faceMid).toBeGreaterThan(0.5);
+    // About three rock blocks a cliff tile at the face (180 tiles), not five.
+    expect(face.length).toBeGreaterThan(400);
+    expect(face.length).toBeLessThan(600);
   });
 
   it('lights no straight top edge on a stepped tile: the ground dressing draws nothing on its tile line', () => {

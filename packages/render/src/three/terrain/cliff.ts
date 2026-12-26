@@ -49,6 +49,9 @@ export const CLIFF_SEED_CLUSTER = 4;
 export const CLIFF_SEED_CLUSTER_SPAN = 0.5;
 /** Beyond this many tiles from every drop a seed cell is thinned: it keeps one seed with this chance, else none. */
 export const CLIFF_FAR_TILES = 0.7;
+/** Within this many tiles of a drop a lattice cell seeds one block at most: the face is cut from wide beds, 1.5 m or so along
+ *  the foot, and the small blocks lie behind it on the top. A cluster at the face stood as a row of upright prisms. */
+export const CLIFF_FACE_BAND = 0.4;
 export const CLIFF_FAR_KEEP = 0.4;
 /** Two seeds of one tile are never closer than this (tiles), so no block is a sliver. */
 export const CLIFF_SEED_GAP = 0.05;
@@ -76,8 +79,8 @@ export const CLIFF_BAY_LIFT_LEVELS = 0.02;
  *  `CLIFF_BAY_TURN_MIN`..`MAX` degrees. */
 export const CLIFF_EDGE_SLOTS = 3;
 /** A salient slot is left empty below the first roll (a block twice as long), and takes a second seed above the second. */
-export const CLIFF_EDGE_SKIP = 0.22;
-export const CLIFF_EDGE_TWIN = 0.7;
+export const CLIFF_EDGE_SKIP = 0.4;
+export const CLIFF_EDGE_TWIN = 0.92;
 export const CLIFF_EDGE_MIN = 0.05;
 export const CLIFF_EDGE_MAX = 0.24;
 export const CLIFF_BAY_SEED_MIN = 0.35;
@@ -448,9 +451,9 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
       const span = n === CLIFF_SEED_CLUSTER ? CLIFF_SEED_CLUSTER_SPAN : 0.88;
       const ox = 0.06 + (0.88 - span) * tileHash(gi + 9521, gj + 811);
       const oz = 0.06 + (0.88 - span) * tileHash(gi + 9601, gj + 853);
-      if (cliffDropDistance(c, x, y, x + (i + 0.5) / CLIFF_SUB, y + (j + 0.5) / CLIFF_SUB) > CLIFF_FAR_TILES) {
-        n = tileHash(gi + 9203, gj + 619) < CLIFF_FAR_KEEP ? 1 : 0;
-      }
+      const far = cliffDropDistance(c, x, y, x + (i + 0.5) / CLIFF_SUB, y + (j + 0.5) / CLIFF_SUB);
+      if (far > CLIFF_FAR_TILES) n = tileHash(gi + 9203, gj + 619) < CLIFF_FAR_KEEP ? 1 : 0;
+      else if (far < CLIFF_FACE_BAND && n > 1) n = 1;
       for (let k = 0; k < n; k++) {
         const px = x + (i + ox + span * tileHash(gi * 7 + k + 9311, gj + 701)) / CLIFF_SUB;
         const pz = y + (j + oz + span * tileHash(gi + 9419, gj * 7 + k + 743)) / CLIFF_SUB;
