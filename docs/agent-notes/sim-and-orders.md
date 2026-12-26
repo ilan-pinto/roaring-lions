@@ -1777,3 +1777,26 @@ Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go"
 chasing a target none of them can reach": every hull reaches the stand-in and rests, and with the target in reach of
 it every hull of the group fires, which is the guard against the queue coming back). Twenty-six one-line
 mutations of the change were run against them, all red (the commit that dropped the queue says 27: a miscount).
+
+**On the joined epoch-11 tree (read 26 Dec 2026).** The slice was built before the passing rule (GH-2990), the field
+works (GH-73) and the player's breach (GH-3031) were in the tree, and joined to them afterwards.
+- **A structure raised, removed or destroyed under a chase.** These take the repair path of `recomputeFields`
+  (`'closed'` / `'opened'`), not the full one the hand-set masks of the tests above take. The labels are marked stale
+  at the top of `recomputeFields`, before the paths part, so both are covered, and
+  `packages/sim/src/focus-ground-labels.test.ts` holds it: a buggy held at a wall drives in when its segment is
+  removed or destroyed, and one under way stops at the wall when the gap is closed, for a wall that stops wheels
+  only and for one that stops everything. Five one-line mutations, all red; marking the labels stale on a full
+  recompute only, which left every earlier test green, turns all six red.
+- **The passing rule leaves a chase alone.** `sepEndGuarded` answers false while `focusTarget` is set, so "Spreading
+  a group out is GH-2990's question" above has its answer for now: GH-2990 landed and does not spread a group on a
+  stand-in. The group closes up on it as described.
+- **The two "fresh" flags are read before they are written.** That is safe in a real restore, because
+  `restoreFieldPool` clears them and the labels are rebuilt on first use. The poisoned fork witness
+  (`forkWitness` with `poison: true`) does not know that: it turns a boolean scratch row over, so stale labels read
+  as fresh, and a witness world with a no-route chase in it diverges at the first tick after the cut (seen at tick
+  61 of a 60-tick cut) while the unpoisoned fork is clean. No witness world has such a chase today. A flag that is
+  fresh only at one exact number (a poisoned scalar is 0x5a5a) would end it without moving the schema digest, which
+  folds a row's name, class and kind and not its type. Not done here: it is a sim change for its own review.
+- **Gates.** A shut compound gate is a wall to the labels, so a chase to a target whose only way in is a gate the
+  chaser's side would open holds at the nearest ground outside, which need not be within the gate's opening
+  radius. Gates stand in the sandbox only (`&gate`); a mission that places one has to settle this first.
