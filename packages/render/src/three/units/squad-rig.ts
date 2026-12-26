@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
 import { clipScaleSignatures, type ClipPlayer } from './mesh-clip';
 import type { Follower, KneelHeading, Lean, RecoilKind } from './squad-motion';
+import type { SetOut } from './tend';
 
 export interface FigureSpec {
   readonly prefix: string;
@@ -157,6 +158,8 @@ export interface SquadRig {
   readonly squad: boolean;
   readonly figures: FigureRig[];
   formationYaw: number;
+  /** GH-3152: a medic team on its way to a man it will pull. */
+  setOut: SetOut | null;
   shots: number;
   started: boolean;
   /** The unit's stance depth, and which way it was going, over the last few
@@ -268,7 +271,7 @@ export function buildSquadRig(
       shown: true,
     };
   });
-  return { squad, figures, formationYaw: 0, shots: 0, started: false, depthHistory: [], asOne: false, casualtyEase: null };
+  return { squad, figures, formationYaw: 0, setOut: null, shots: 0, started: false, depthHistory: [], asOne: false, casualtyEase: null };
 }
 
 const _q = new THREE.Quaternion();
