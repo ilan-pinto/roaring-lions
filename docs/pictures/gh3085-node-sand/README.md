@@ -67,4 +67,19 @@ first frame after all the switching also differs by 0.000%.
 
 ## Frame time
 
-To follow.
+**The joined branch is faster than dev on this path:** about 3.2 ms a frame at the start view and 1.2 ms close up.
+
+| View | Build | Run 1 | Run 2 | Run 3 | Median |
+|---|---|---|---|---|---|
+| zoom 1, start view | dev | 18.24 | 17.55 | 18.41 | 18.24 |
+| zoom 1, start view | joined | 15.06 | 15.09 | 14.97 | 15.06 |
+| zoom 2.5, hollow | dev | 12.77 | 12.67 | 12.58 | 12.67 |
+| zoom 2.5, hollow | joined | 11.49 | 11.44 | 11.23 | 11.44 |
+
+Milliseconds for one frame, from the draw call until the GPU reports the work done, so not a frames-per-second figure. Each run
+is the middle half of 120 frames, averaged; the builds take turns, and the order swaps between runs. Conditions: the same
+browser, map, size and preset as the pictures, one quiet slot on 27 December (01:41 to 01:42), 1-minute load 2.4 to 2.7, mains
+power, no thermal warning, no other session's probes running.
+
+The normal path is left out: the same wait returns at once there, so its figure would not compare. I did not separate how much
+of the gain comes from each of the two branches.
