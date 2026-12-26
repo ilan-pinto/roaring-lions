@@ -359,9 +359,22 @@ const FRAG = /* glsl */ `
       float mottle = clamp((b - 0.30) / 0.40, 0.0, 1.0);
       float broken = smoothstep(0.03, 0.09, vAge);
       float glow = core * mix(1.0, mottle, broken);
-      vec3 hot = mix(uFire, uHot, pow(glow * heat, 4.0)) * uFireGain * (0.35 + 0.65 * glow);
+      // The newborn flash is a ragged white heart in a fire rim, not one tone (GH-3199; a tank gun's photographs). The heart
+      // stays white for the first two frames, which on the gun's 140 ms sprite outlasts its hot phase; after them the rim
+      // is streaked and darker than the heart until the young shape is gone at 60 ms. Outline and alpha are untouched.
+      float r = length(vUv);
+      float streak = vnoise(vUv / max(r, 0.05) * 3.5 + vSeed * vec2(19.0, 7.0));
+      float ragged = (0.5 - b) * 0.4 + (streak - 0.5) * 0.3;
+      float heart = 1.0 - smoothstep(0.2, 0.45, r + smoothstep(0.1, 0.2, r) * ragged);
+      float white = 1.0 - smoothstep(0.017, 0.025, vAge);
+      float young = 1.0 - smoothstep(0.035, 0.06, vAge);
+      float rim = young * (1.0 - heart);
+      vec3 hot = mix(uFire, uHot, max(pow(glow * heat, 4.0), white) * (1.0 - rim * (1.0 - 0.45 * white))) * uFireGain * (0.35 + 0.65 * glow);
       vec3 ember = uEmber * (1.0 + 1.2 * glow) * (1.0 - 0.55 * broken * (1.0 - mottle));
-      vec3 fire = mix(ember, hot, heat);
+      float tone = mix(1.0, 0.55 + 0.6 * streak, rim) * mix(1.0, 1.6, young * heart * (1.0 - white));
+      // At birth the rim glows harder, so the first frame adds as much light as the solid white one it replaces.
+      float birth = rim * (1.0 - smoothstep(0.0, 0.016, vAge));
+      vec3 fire = mix(ember, hot, max(heat, white * heart)) * tone * (1.0 + 0.55 * birth);
       vec3 smoke = mix(uSoot, uSmoke, smoothstep(0.5, 1.0, vT)) * uLight * shade;
       // Embers survive a little longer in the hot core of the soot.
       float cool = smoothstep(0.10, 0.42, vT - 0.10 * glow);
@@ -735,9 +748,28 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   const mottle = o.clamp01(o.div(o.sub(cover.b, L(0.3)), L(0.4)));
   const broken = ss(0.03, 0.09, i.age);
   const glow1 = o.mul(core, o.mix(L(1), mottle, broken));
-  const hot = o.mul(o.mul(o.mix(c.fire, c.hot, o.pow(o.mul(glow1, heat), L(4))), i.fireGain), o.add(L(0.35), o.mul(L(0.65), glow1)));
+  // GH-3199: the newborn flash is a ragged white heart in a fire rim, not one tone (the GLSL's block of the same names).
+  const r = o.length2(i.uv.x, i.uv.y);
+  const reach = o.max(r, L(0.05));
+  const streak = vfxValueNoiseOps(
+    o,
+    o.add(o.mul(o.div(i.uv.x, reach), L(3.5)), o.mul(i.seed, L(19))),
+    o.add(o.mul(o.div(i.uv.y, reach), L(3.5)), o.mul(i.seed, L(7)))
+  );
+  const ragged = o.add(o.mul(o.sub(L(0.5), cover.b), L(0.4)), o.mul(o.sub(streak, L(0.5)), L(0.3)));
+  const heart = o.sub(L(1), ss(0.2, 0.45, o.add(r, o.mul(ss(0.1, 0.2, r), ragged))));
+  const white = o.sub(L(1), ss(0.017, 0.025, i.age));
+  const young = o.sub(L(1), ss(0.035, 0.06, i.age));
+  const rim = o.mul(young, o.sub(L(1), heart));
+  const hotness = o.mul(o.max(o.pow(o.mul(glow1, heat), L(4)), white), o.sub(L(1), o.mul(rim, o.sub(L(1), o.mul(L(0.45), white)))));
+  const hot = o.mul(o.mul(o.mix(c.fire, c.hot, hotness), i.fireGain), o.add(L(0.35), o.mul(L(0.65), glow1)));
   const ember = o.mul(o.mul(c.ember, o.add(L(1), o.mul(L(1.2), glow1))), o.sub(L(1), o.mul(o.mul(L(0.55), broken), o.sub(L(1), mottle))));
-  const fireMix = o.mix(ember, hot, heat);
+  const tone = o.mul(
+    o.mix(L(1), o.add(L(0.55), o.mul(L(0.6), streak)), rim),
+    o.mix(L(1), L(1.6), o.mul(o.mul(young, heart), o.sub(L(1), white)))
+  );
+  const birth = o.mul(rim, o.sub(L(1), ss(0, 0.016, i.age)));
+  const fireMix = o.mul(o.mul(o.mix(ember, hot, o.max(heat, o.mul(white, heart))), tone), o.add(L(1), o.mul(L(0.55), birth)));
   const sooty = o.mul(o.mul(o.mix(c.soot, c.smoke, ss(0.5, 1, t)), i.light), shade);
   const cool = ss(0.1, 0.42, o.sub(t, o.mul(L(0.1), glow1)));
   const fireCol = o.mix(fireMix, sooty, cool);

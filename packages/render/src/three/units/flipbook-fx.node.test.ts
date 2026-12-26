@@ -191,15 +191,15 @@ describe('the flipbook maths on numbers (literal readings of the legacy GLSL)', 
   // density alone is one value across its whole middle: a flat red-orange disc once the ember phase starts.
   describe('a dense fire is broken up after its flash (GH-3199)', () => {
     /** Every grid point within half a quad of the centre, under a fully dense, flat-gradient sample. */
-    const middle = (t: number, age = t * 0.7): { lum: number; alpha: number }[] => {
-      const out: { lum: number; alpha: number }[] = [];
+    const middle = (t: number, age = t * 0.7, reach = 0.5): { lum: number; alpha: number; r: number; rgb: number[] }[] => {
+      const out: { lum: number; alpha: number; r: number; rgb: number[] }[] = [];
       const dense: Tap4<number> = { r: 1, g: 0.5, b: 0.5, a: 0 };
       const fit = (f: readonly number[]) => ({ zoom: f[0] as number, gain: f[1] as number, k0: f[2] as number, k1: f[3] as number });
       const nz = (f: readonly number[]) => ({ freq: f[0] as number, disp: f[1] as number, amp: f[2] as number });
-      for (let iy = -10; iy <= 10; iy++)
-        for (let ix = -10; ix <= 10; ix++) {
+      for (let iy = -15; iy <= 15; iy++)
+        for (let ix = -15; ix <= 15; ix++) {
           const uv = { x: ix / 20, y: iy / 20 };
-          if (uv.x * uv.x + uv.y * uv.y > 0.25) continue;
+          if (uv.x * uv.x + uv.y * uv.y > reach * reach) continue;
           const cover = flipbookCoverOps(o, { uv, seed: 0.77, age, t, type: 0, fireFit: fit(U.fireFit), smokeFit: fit(U.smokeFit), fireNoise: nz(U.fireNoise), smokeNoise: nz(U.smokeNoise) });
           const rgb: number[] = [];
           let alpha = 0;
@@ -213,7 +213,7 @@ describe('the flipbook maths on numbers (literal readings of the legacy GLSL)', 
             rgb.push(s.col);
             alpha = s.alpha;
           }
-          out.push({ lum: 0.2126 * (rgb[0] as number) + 0.7152 * (rgb[1] as number) + 0.0722 * (rgb[2] as number), alpha });
+          out.push({ lum: 0.2126 * (rgb[0] as number) + 0.7152 * (rgb[1] as number) + 0.0722 * (rgb[2] as number), alpha, r: Math.hypot(uv.x, uv.y), rgb });
         }
       return out;
     };
@@ -229,8 +229,84 @@ describe('the flipbook maths on numbers (literal readings of the legacy GLSL)', 
       expect(flatShare(t)).toBeLessThan(0.5);
     });
 
-    it('the flash itself stays whole', () => {
-      expect(flatShare(0.03)).toBe(1);
+    // The newborn flash was one white from heart to edge: the white pop, and on a gun the first two frames. A muzzle flash
+    // in the photographs is a white-yellow heart inside a ragged orange rim. The gun's sprite lives 140 ms; its first frames.
+    // The gun's sprite lives 140 ms: every 60 fps frame in which it is still fire, not only the fractions above (by 83 ms it
+    // has turned to soot).
+    it.each([0.016, 0.033, 0.05, 0.066])('the gun sprite at %s s is not one tone', (age) => {
+      expect(flatShare(age / 0.14, age)).toBeLessThan(0.5);
+    });
+
+    describe('the newborn flash is white at the heart only', () => {
+      /** Blue against red says which authored colour a point is: white_hot is nearly as blue as red, fire hardly blue. */
+      const isWhite = (p: { rgb: number[] }): boolean => (p.rgb[2] as number) / (p.rgb[0] as number) > 0.5;
+      const ring = (age: number, from: number, to: number) => middle(age / 0.14, age, 0.75).filter((p) => p.r >= from && p.r <= to);
+      const whiteShare = (points: { rgb: number[] }[]): number => points.filter(isWhite).length / points.length;
+
+      it.each([0, 0.008, 0.016])('at %s s the rim is fire, not white', (age) => {
+        expect(ring(age, 0.55, 0.75).length).toBeGreaterThan(250);
+        expect(whiteShare(ring(age, 0.55, 0.75))).toBeLessThan(0.1);
+      });
+
+      // The gun's hot phase ends 22 ms in: without this the whole sprite was one pale orange from the second frame.
+      it.each([0, 0.008, 0.016])('at %s s the heart is still white', (age) => {
+        expect(ring(age, 0, 0.1).length).toBeGreaterThan(8);
+        expect(whiteShare(ring(age, 0, 0.1))).toBe(1);
+      });
+
+      const clipped = (p: { rgb: number[] }): number =>
+        0.2126 * Math.min(1, p.rgb[0] as number) + 0.7152 * Math.min(1, p.rgb[1] as number) + 0.0722 * Math.min(1, p.rgb[2] as number);
+      const mean = (points: { rgb: number[] }[]): number => points.reduce((a, p) => a + clipped(p), 0) / points.length;
+
+      it.each([0.025, 0.033])('at %s s, the white gone, the heart still stands out of the rim', (age) => {
+        expect(mean(ring(age, 0, 0.2))).toBeGreaterThan(1.3 * mean(ring(age, 0.45, 0.75)));
+      });
+
+      // The same brightness for the player: each number is what the shader of ff4791523 drew over the same points (brightness
+      // clipped at the screen's 1), read before the flash was touched.
+      it.each([
+        [0, 1.0],
+        [0.008, 0.9859],
+        [0.016, 0.9191],
+        [0.025, 0.4062],
+        [0.033, 0.3993],
+        [0.05, 0.2096],
+        [0.07, 0.0205],
+      ])('at %s s it is about as bright over the whole body as before', (age, before) => {
+        const now = mean(middle((age as number) / 0.14, age as number, 0.75));
+        expect(Math.abs(now - (before as number))).toBeLessThanOrEqual(0.12 * (before as number));
+      });
+
+      // Bloom is fed by what is over the screen's 1, which the clipped numbers above cannot see. At birth the rim is fire, a
+      // dimmer colour than the white it replaced, so it is drawn harder. 5.441 is the unclipped mean of ff4791523.
+      it('at birth it feeds the bloom as much as the solid white did', () => {
+        const all = middle(0, 0, 0.75);
+        const now = all.reduce((a, p) => a + 0.2126 * (p.rgb[0] as number) + 0.7152 * (p.rgb[1] as number) + 0.0722 * (p.rgb[2] as number), 0) / all.length;
+        expect(Math.abs(now - 5.441)).toBeLessThanOrEqual(0.1 * 5.441);
+      });
+
+      it('the heart is as white and as bright as the flash was: white_hot at the fireball gain', () => {
+        const heart = ring(0, 0, 0.1);
+        for (const p of heart)
+          for (let ch = 0; ch < 3; ch++) expect(p.rgb[ch]).toBeCloseTo((U.hot[ch] as number) * U.fireGain, 6);
+      });
+
+      // Points at one and the same distance from the centre: on a smooth ramp they are all alike, on a ragged edge they differ.
+      it.each([0, 0.016])('at %s s the edge between heart and rim is ragged, not a ring', (age) => {
+        const byRadius = new Map<number, boolean[]>();
+        for (const p of ring(age, 0.2, 0.5)) {
+          const key = Math.round(p.r * p.r * 400);
+          byRadius.set(key, [...(byRadius.get(key) ?? []), isWhite(p)]);
+        }
+        const groups = [...byRadius.values()].filter((g) => g.length >= 4);
+        const mixed = groups.filter((g) => g.includes(true) && g.includes(false));
+        expect(groups.length).toBeGreaterThan(20);
+        expect(mixed.length / groups.length).toBeGreaterThan(0.3);
+      });
+
+      it('takes nothing off its opacity', () => {
+        for (const p of middle(0, 0, 0.75)) expect(p.alpha).toBe(1);
+      });
     });
 
     // A flash is over in tens of milliseconds however long the fire lives: the kill's cook-off flecks live 1.2 s, and timed by

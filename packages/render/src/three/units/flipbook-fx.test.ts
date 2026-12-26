@@ -531,6 +531,14 @@ describe('FLIPBOOK_FIT reaches the shader', () => {
     expect(frag).toContain('float core = max(smoothstep(0.25, 0.95, density), s.a);');
     // GH-3199: the capped core is broken up by the billow noise, in the colour, the cooling and the alpha.
     expect(frag).toContain('float glow = core * mix(1.0, mottle, broken);');
+    // GH-3199: the newborn flash's white heart and streaked fire rim, the shader's half of the number twin's checks.
+    expect(frag).toContain('float heart = 1.0 - smoothstep(0.2, 0.45, r + smoothstep(0.1, 0.2, r) * ragged);');
+    expect(frag).toContain('float white = 1.0 - smoothstep(0.017, 0.025, vAge);');
+    expect(frag).toContain('float young = 1.0 - smoothstep(0.035, 0.06, vAge);');
+    expect(frag).toContain('max(pow(glow * heat, 4.0), white) * (1.0 - rim * (1.0 - 0.45 * white))');
+    expect(frag).toContain('float tone = mix(1.0, 0.55 + 0.6 * streak, rim) * mix(1.0, 1.6, young * heart * (1.0 - white));');
+    expect(frag).toContain('float birth = rim * (1.0 - smoothstep(0.0, 0.016, vAge));');
+    expect(frag).toContain('vec3 fire = mix(ember, hot, max(heat, white * heart)) * tone * (1.0 + 0.55 * birth);');
     expect(frag).toContain('float cool = smoothstep(0.10, 0.42, vT - 0.10 * glow);');
     expect(frag).toContain('(1.0 - sootless * cool) * (1.0 - 0.5 * cool * (1.0 - mottle));');
     // The legacy GLSL's own numbers: the literal cases above run on the ops twin, so nothing else holds these.

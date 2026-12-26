@@ -25,8 +25,10 @@ const hash = (s: string): string => createHash('sha256').update(s).digest('hex')
  *  glslF bb5099bcf13043bf, wgslV fd238bf5a1781a99, wgslF d982f34589ab58a6); re-hashed for GH-1918, whose vertex gained the streak
  *  (`flipbookStreakOps`, read from `aAlphaStretch.y`) and whose dirt colour holds dark by its tint (was glslV a01bab517ca6004b, glslF b134c848e9e58962,
  *  wgslV eddff2aeaa37f3cd, wgslF dfe549ff27333962); re-hashed for GH-3199, whose dense fire is broken up by the billow noise in
- *  its colour, cooling and alpha, and whose oil-smoke glow is broken up the same way (was glslV 830582d62a70f6ec, glslF c9eab27084face74, wgslV 70cf72188d4d138a, wgslF 4205952b141e79bb). */
-const SHIPPED = Object.freeze({ glslV: '15b24bc99885167a', glslF: '792717c8a0f49fea', wgslV: 'c1bcebcc4710e92e', wgslF: '6f185761a4659bb8' });
+ *  its colour, cooling and alpha, and whose oil-smoke glow is broken up the same way (was glslV 830582d62a70f6ec, glslF c9eab27084face74, wgslV 70cf72188d4d138a, wgslF 4205952b141e79bb);
+ *  and again for GH-3199's second half, the newborn flash's white heart and fire rim (was glslV 15b24bc99885167a, glslF
+ *  792717c8a0f49fea, wgslV c1bcebcc4710e92e, wgslF 6f185761a4659bb8; the vertex programs move with the varyings' order). */
+const SHIPPED = Object.freeze({ glslV: 'b3c198d3a9b1496e', glslF: '56344c247f0faf41', wgslV: '4be0c938e77c3bfc', wgslF: 'da071ed3dbf278ab' });
 
 const source = (): SoftDepthSource => {
   const d = new THREE.DepthTexture(4, 4, THREE.UnsignedInt248Type);

@@ -1,5 +1,1 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["A fireball now breaks up and darkens into its smoke, and no longer ends as a flat red-orange disc."]
-}
+{"units": [], "rules": [], "fixes": ["A fireball now breaks up and darkens into its smoke, and no longer ends as a flat red-orange disc.", "A tank gun's flash now has a white heart inside a ragged fire rim, not one flat tone."]}
