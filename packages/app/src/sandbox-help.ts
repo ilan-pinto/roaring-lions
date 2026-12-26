@@ -276,6 +276,20 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // extra: `=0` is the A/B switch on any boot; a bare `&terrain2` forces it on in a sandbox only.
     blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
   },
+  // MOCK (GH-3187): the land mock's three switches (`land-mock-flag.ts`). Not SANDBOX_FLAGS entries: A/B instruments for the
+  // lead's before-and-after sheet, not Free play extras. Sandbox only: a mission never reads one.
+  {
+    name: 'cliffs',
+    blurb: 'MOCK (GH-3187): draw each ^ cliff edge as stepped limestone blocks with low stones at its foot (sandbox only; =0 is off)',
+  },
+  {
+    name: 'calmground',
+    blurb: 'MOCK (GH-3187): a paler open ground with fine stones and red-earth patches, highland maps at High and Medium (sandbox only; =0 is off)',
+  },
+  {
+    name: 'clumps',
+    blurb: 'MOCK (GH-3187): gather grass and low shrubs at cliff feet, benches and boulder fields, and thin them on open ground (sandbox only; =0 is off)',
+  },
   {
     name: 'fitbuildings',
     // Lead ruling 7 Oct. Not a SANDBOX_FLAGS entry: it works on a mission
@@ -511,6 +525,8 @@ export function sandboxHelp(ctx: HelpContext): string {
   // SPIKE (22 Nov 2026): `antitile` likewise, so the lead finds the A/B switch in `__lions.help()`.
   const antitile = KNOWN_PARAMS.find((p) => p.name === 'antitile');
   const terrain2 = KNOWN_PARAMS.find((p) => p.name === 'terrain2');
+  // MOCK (GH-3187): the land mock's three switches, each on its own line.
+  const landMock = KNOWN_PARAMS.filter((p) => p.name === 'cliffs' || p.name === 'calmground' || p.name === 'clumps');
   return [
     `sandbox: ${ctx.mapId}`,
     `  side: ${ctx.side ?? 'kdf'}`,
@@ -522,6 +538,7 @@ export function sandboxHelp(ctx: HelpContext): string {
     ...(side ? [`    &side=<kdf|sarim>${' '.repeat(Math.max(0, width - 8))}  ${side.blurb}`] : []),
     ...(antitile ? [`    &antitile${' '.repeat(Math.max(0, width - 8))}  ${antitile.blurb}`] : []),
     ...(terrain2 ? [`    &terrain2${' '.repeat(Math.max(0, width - 8))}  ${terrain2.blurb}`] : []),
+    ...landMock.map((p) => `    &${p.name}${' '.repeat(Math.max(0, width - p.name.length))}  ${p.blurb}`),
     `  maps: ${ctx.mapIds.join(', ')}`,
     `  console: __lions.help() · step(n) · goto(marker) · units() · sel([id]) · cursorKey() · voiceLog() · engines() · contentDigest()`,
   ].join('\n');

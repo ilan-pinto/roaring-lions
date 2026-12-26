@@ -40,6 +40,7 @@ import {
   pushPolygon,
 } from './shared';
 import { buildTerrainSurface, hasWall, markPlane, surfaceWorldY, type TerrainSurface } from './surface';
+import { cliffContext } from './cliff';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
 import type { MeshData, TerrainInput } from './types';
 import type { TerrainTones } from '../../api';
@@ -268,6 +269,8 @@ export function scatterTileEmitter(
   const { width, height } = input;
   const swardMarks = opts.swardMarks ?? true;
   let sink: TileSink = { positions: [], colors: [], indices: [] };
+  // MOCK (GH-3187): null unless the input carries `cliffs`.
+  const cliff = cliffContext(input, surface);
 
   // Computed once, outside the tile loop: both alphas are fixed, and the base
   // they composite against (`background`) does not vary per tile. Every
@@ -482,8 +485,11 @@ export function scatterTileEmitter(
     }
 
     // 2. Lit top edge: drawn regardless of drop (renderer.ts:1336-1338).
-    const edgeHex = quantise(composite(faceHex, tones.rockLit, 0.45), quantisePalette(tones));
-    pushFaceBand(faceTag, x, y, topY, edgeHex);
+    // MOCK (GH-3187, `&cliffs`): a stepped cliff tile has no straight top edge on the tile line to light; its ledges are its own.
+    if (cliff === null || cliff.mask[y * width + x] === 0) {
+      const edgeHex = quantise(composite(faceHex, tones.rockLit, 0.45), quantisePalette(tones));
+      pushFaceBand(faceTag, x, y, topY, edgeHex);
+    }
 
     // 3. Scree at the foot, drops of 2+ only (renderer.ts:1340-1355). Sits on
     // the ground at the neighbour's own height, not on the face itself, so

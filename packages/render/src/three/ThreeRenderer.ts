@@ -18569,6 +18569,9 @@ export function composeTerrainFrom(
     waterside: tones.waterside,
     // GH-871 P4: set under rain only, so a dry input has no `wet` key at all.
     ...(wet ? { wet: true as const } : {}),
+    // MOCK (GH-3187): the land mock's two builder switches; no key at all on any other boot.
+    ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    ...(tones.clumps === true ? { clumps: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

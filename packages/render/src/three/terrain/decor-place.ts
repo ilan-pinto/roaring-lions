@@ -28,6 +28,8 @@ import {
   marshWaterAt,
 } from './shared';
 import { buildTerrainSurface, surfaceWorldY, type TerrainSurface } from './surface';
+import { cliffContext, CLIFF_MIN_DROP_LEVELS, type CliffContext } from './cliff';
+import { clumpEdgeDistance, clumpGain, CLUMP_NEAR_GAIN, CUSHION_MAX, CUSHION_MIN, CUSHION_R_MAX, CUSHION_R_MIN, CUSHION_SCALE_MAX, CUSHION_SCALE_MIN } from './clumps';
 import type { TerrainInput } from './types';
 
 export type DecorFamily =
@@ -206,6 +208,8 @@ export const SCATTER_ROAD_CLEAR = ROAD_HALF_WIDTH + ROAD_EDGE_FALLOFF;
  *  0.9-an-open-tile band is still the rule at dial 1, and the tests measure
  *  it there; what ships is three quarters of it. */
 export const SCATTER_DENSITY = 0.75;
+/** MOCK (GH-3187, `&clumps`): the share of `clumpGain` the grass rolls take, set so a clumped map holds no more plants than today. */
+export const CLUMP_GRASS_SHARE = 0.8;
 
 const TAU = Math.PI * 2;
 
@@ -506,6 +510,62 @@ interface DecorContext {
   readonly extra: OpenScatter | undefined;
   /** Tiles within `CROWN_SEAT_TILES` of a crown summit, or null for none. */
   readonly crownNear: Uint8Array | null;
+  /** MOCK (GH-3187, `&cliffs`): the stepped cliff tiles (`cliff.ts`), or null. */
+  readonly cliff: CliffContext | null;
+  /** MOCK (GH-3187, `&clumps`): tiles to the nearest edge feature (`clumps.ts`), or null. */
+  readonly edgeDist: Float32Array | null;
+}
+
+/**
+ * MOCK (GH-3187, `&cliffs`): fallen blocks at a cliff's foot. A cliff tile's own slab would float over its ledges, so it is not
+ * placed; in its place each VISIBLE foot (east and south, the two the camera sees) rolls for one or two low stones on the open
+ * ground beside it, at most `CLIFF_RUBBLE_REACH` of a tile out and thinning away from the face.
+ *
+ * It must not read as cover: a stone here is a `rock` at most `CLIFF_RUBBLE_ROCK_SCALE_MAX` (the tallest rock model is 0.55 m,
+ * so 0.33 m) or a `slab` at most `CLIFF_RUBBLE_SLAB_SCALE_MAX` (the thickest slab is 0.28 m). A man is 1.8 m.
+ */
+export const CLIFF_RUBBLE_P = 0.8;
+export const CLIFF_RUBBLE_SECOND_P = 0.45;
+export const CLIFF_RUBBLE_REACH = 0.7;
+export const CLIFF_RUBBLE_ROCK_SHARE = 0.6;
+export const CLIFF_RUBBLE_ROCK_SCALE_MIN = 0.3;
+export const CLIFF_RUBBLE_ROCK_SCALE_MAX = 0.6;
+export const CLIFF_RUBBLE_SLAB_SCALE_MIN = 0.5;
+export const CLIFF_RUBBLE_SLAB_SCALE_MAX = 1;
+
+function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
+  const { input, surface, graph } = c;
+  const { width, height } = input;
+  const top = cliff.levels[y * width + x] as number;
+  for (let side = 0; side < 2; side++) {
+    const nx = side === 0 ? x + 1 : x;
+    const ny = side === 0 ? y : y + 1;
+    if (nx >= width || ny >= height) continue;
+    if ((cliff.levels[ny * width + nx] as number) > top - CLIFF_MIN_DROP_LEVELS) continue;
+    if (tileHash(x + 15013 + side * 211, y + 15107 + side * 223) >= CLIFF_RUBBLE_P) continue;
+    const n = tileHash(x + 15217 + side * 227, y + 15331 + side * 229) < CLIFF_RUBBLE_SECOND_P ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const along = 0.06 + tileHash(x * 7 + k + 15401 + side * 233, y * 5 + k + 15511) * 0.88;
+      const reach = tileHash(x * 5 + k + 15601, y * 3 + k + 15727 + side * 239);
+      const off = 0.08 + reach * reach * (CLIFF_RUBBLE_REACH - 0.08);
+      const px = side === 0 ? x + 1 + off : x + along;
+      const pz = side === 0 ? y + along : y + 1 + off;
+      if (!isOpenScatterAt(input, graph, px, pz)) continue;
+      const rock = tileHash(x * 19 + k + 15803 + side * 241, y * 23 + k + 15907) < CLIFF_RUBBLE_ROCK_SHARE;
+      const roll = tileHash(x * 37 + k + 16001, y * 41 + k + 16103 + side * 251);
+      out.push({
+        family: rock ? 'rock' : 'slab',
+        variant: Math.floor(tileHash(x * 29 + k + 16217 + side * 257, y * 31 + k + 16301) * VARIANTS_PER_FAMILY),
+        x: px,
+        z: pz,
+        y: surfaceWorldY(surface, px, pz),
+        yawTurns: tileHash(x * 11 + k + 16411, y * 13 + k + 16519 + side * 263),
+        scale: rock
+          ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_RUBBLE_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
+          : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
+      });
+    }
+  }
 }
 
 /** How far from a crown summit (`crown.ts`) a rock, slab or boulder is SEATED
@@ -597,6 +657,8 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     sandKeep: extra ? extra.sandKeep : 1,
     extra,
     crownNear: crownNearMask(input),
+    cliff: cliffContext(input, surface),
+    edgeDist: input.clumps === true ? clumpEdgeDistance(input) : null,
   };
 }
 
@@ -752,6 +814,11 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // Grass and sand ('open') are handled entirely by the clustering pass
   // below -- nothing is placed for them here.
   if (family === 'open') return;
+  // MOCK (GH-3187, `&cliffs`): a stepped cliff tile throws its stones to the foot and keeps no slab on its ledges.
+  if (c.cliff !== null && c.cliff.mask[t] !== 0 && family === 'slab') {
+    emitCliffRubble(c, c.cliff, x, y, out);
+    return;
+  }
 
   // Cover level thickens a bush tile; every other family keeps its base
   // density. Clamped so a cover-3 tile cannot exceed 1.
@@ -945,8 +1012,10 @@ function emitOpenGround(c: DecorContext, x: number, y: number, out: DecorPlaceme
   const cv = cover[t];
   const isBoulder = boulder ? boulder[t] !== 0 : false;
   if (familyFor(d, cv, isBoulder, grove) !== 'open') return;
+  // MOCK (GH-3187, `&clumps`): 1 everywhere unless the input carries `clumps`, and `p * 1` is `p` to the bit.
+  const gain = c.edgeDist !== null ? clumpGain(c.edgeDist[t] as number) * CLUMP_GRASS_SHARE : 1;
 
-  if (tileHash(x + 2203, y + 1499) < CLUSTER_SEED_P * density) {
+  if (tileHash(x + 2203, y + 1499) < CLUSTER_SEED_P * density * gain) {
     const clusterFamily = openObjectFamily(tileHash(x + 977, y + 311));
     const count =
       CLUSTER_MIN + Math.floor(tileHash(x + 3301, y + 709) * (CLUSTER_MAX - CLUSTER_MIN + 1));
@@ -974,7 +1043,7 @@ function emitOpenGround(c: DecorContext, x: number, y: number, out: DecorPlaceme
   // stream (449/823) -- reused here as the singleton roll rather than a
   // fresh offset, and every other roll below (position, variant, yaw,
   // scale) is the exact formula that tile's one object used to get.
-  if (tileHash(x + 449, y + 823) < SINGLETON_P * density) {
+  if (tileHash(x + 449, y + 823) < SINGLETON_P * density * gain) {
     const singletonFamily = openObjectFamily(tileHash(x + 977, y + 311));
     const jx = tileHash(x + 101, y + 7) - 0.5;
     const jy = tileHash(x + 13, y + 401) - 0.5;
@@ -1046,6 +1115,30 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     family = 'boulder';
     scale = 0.45 + scaleRoll * 0.6;
   } else if (roll < treeP + boulderP + s.bush) {
+    // MOCK (GH-3187, `&clumps`): the bush band keeps its width, so no other family's tile moves; a second roll on its own
+    // stream keeps the bush near an edge and drops it on the open field, and a kept one is a group of low cushions.
+    if (c.edgeDist !== null) {
+      const g = clumpGain(c.edgeDist[t] as number);
+      if (tileHash(x + 16631, y + 16741) >= g / CLUMP_NEAR_GAIN) return;
+      const n = g < CLUMP_NEAR_GAIN ? 2 : CUSHION_MIN + Math.floor(tileHash(x + 16843, y + 16927) * (CUSHION_MAX - CUSHION_MIN + 1));
+      for (let k = 0; k < n; k++) {
+        const a = tileHash(x * 7 + k + 17011, y * 5 + k + 17107) * TAU;
+        const r = CUSHION_R_MIN + tileHash(x * 5 + k + 17203, y * 3 + k + 17317) * (CUSHION_R_MAX - CUSHION_R_MIN);
+        const cx = px + Math.cos(a) * r;
+        const cz = pz + Math.sin(a) * r;
+        if (!isOpenScatterAt(input, graph, cx, cz)) continue;
+        out.push({
+          family: remapped(c, 'bush'),
+          variant: Math.floor(tileHash(x * 19 + k + 17401, y * 23 + k + 17509) * VARIANTS_PER_FAMILY),
+          x: cx,
+          z: cz,
+          y: surfaceWorldY(surface, cx, cz),
+          yawTurns: tileHash(x * 29 + k + 17609, y * 31 + k + 17707),
+          scale: CUSHION_SCALE_MIN + tileHash(x * 37 + k + 17807, y * 41 + k + 17903) * (CUSHION_SCALE_MAX - CUSHION_SCALE_MIN),
+        });
+      }
+      return;
+    }
     family = 'bush';
     scale = 0.9 + scaleRoll * 0.5;
   } else if (roll < treeP + boulderP + s.bush + chipP) {

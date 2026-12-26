@@ -128,6 +128,16 @@ export interface TerrainInput {
    */
   wet?: true;
   /**
+   * MOCK (GH-3187): the sandbox switch `&cliffs`. True draws every `^` cliff edge as stepped blocks (`cliff.ts`) and moves part of
+   * the ridge tops' slabs to the foot as low rubble (`decor-place.ts`). Absent on every shipped boot; `false` is never written.
+   */
+  cliffs?: true;
+  /**
+   * MOCK (GH-3187): the sandbox switch `&clumps`. True gathers the open ground's grass and bushes at cliff feet, benches and
+   * boulder fields and thins them on the open field (`decor-place.ts`). Absent on every shipped boot; `false` is never written.
+   */
+  clumps?: true;
+  /**
    * The theme's own yard and roadside prop mixes -- `TerrainTones.propMix`, passed through by
    * `composeTerrain` (GH-871 P3). Absent means the shared mixes. `propPlacements` reads it.
    */

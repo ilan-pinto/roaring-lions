@@ -66,6 +66,7 @@ import {
 import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
+import { cliffContext, pushCliffTile } from './cliff';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -279,6 +280,24 @@ export function groundTileEmitter(
   const faceEastColor = hexToUnit(faceEastHex);
   const faceSouthColor = hexToUnit(faceSouthHex);
 
+  // MOCK (GH-3187, `&cliffs`): null on every build but one whose input carries `cliffs`, and then only the cliff tiles take the
+  // branch below. The face tones are today's two, and their lit twins on the theme's `rockLit`; a tread is bare rock or red earth.
+  const cliff = cliffContext(input, surface);
+  const cliffTone = (hex: string, alpha: number): [number, number, number] =>
+    hexToUnit(quantise(composite(background, hex, alpha), quantisePalette(tones)));
+  const cliffShared =
+    cliff === null
+      ? null
+      : {
+          tread: cliffTone(tones.rock, 0.92),
+          treadLit: cliffTone(tones.rockLit, 0.92),
+          earth: cliffTone(tones.spoil, 0.92),
+          east: faceEastColor,
+          eastLit: cliffTone(tones.rockLit, FACE_ALPHA_EAST),
+          south: faceSouthColor,
+          southLit: cliffTone(tones.rockLit, FACE_ALPHA_SOUTH),
+        };
+
   // The marsh's ragged shoreline (`shoreline.ts`): only a theme that has a
   // marsh tone, on a map that has a `~` tile, selects any tile, so every
   // other build runs the old path below on every tile.
@@ -351,6 +370,11 @@ export function groundTileEmitter(
 
     // See `tileBaseToneHex` for the road tile's exception.
     const toneColor = hexToUnit(tileBaseToneHex(input, tones, ti, background));
+
+    if (cliff !== null && cliffShared !== null && cliff.mask[ti] !== 0) {
+      pushCliffTile(target, cliff, x, y, { top: toneColor, ...cliffShared });
+      return;
+    }
 
     if (shore !== null && shore[ti] !== 0 && (surface.flat || !isTerrace(surface, x, y))) {
       // A shoreline tile: the same patch a hillside tile is (a flat map's is
