@@ -11,11 +11,14 @@ It can go in one PR with the first commit, or follow it.
 
 A tank gun's flame sprite was white all over at birth and one even orange from the second frame. For the first 60 ms the
 hot colour is now shaped by the distance from the centre, with a ragged edge and streaks: a white heart in a fire rim.
-Every fire sprite takes it. Outline, alpha, size and lifetime are unchanged, and light added to a real shot is 98 to 106%
-of before at 0 ms, 104 to 106% at 16 ms. Both backends carry it. The anti-tank missile's launch flash is not touched.
+Every fire sprite takes it. Outline, alpha, size and lifetime are unchanged, and light added to a real tank shot is 98 to
+106% of before at 0 ms, 104 to 106% at 16 ms. **Large explosions are dimmer for a moment**: at 33 ms, 93 to 98% of before
+by day and 83 to 91% at dusk (flame sprites alone). Both backends carry it. The anti-tank missile's launch flash is not touched.
 
 It shows on a gun's second frame only. The first frame, and the first two of a large blast, still read as a white pop.
-**At zoom 1 a player does not see it**, and the recommendation is to merge the first commit without this one.
+At zoom 1 a player does not see it on a tank shot. The recommendation is to merge the first commit without this one; if
+this one is wanted, the explosion dimming needs fixing first, and the release-note line below claims more than a player at
+zoom 1 sees.
 
 **Risk class:** R2 render
 
@@ -42,6 +45,9 @@ explosion-physics: a flash lasts two to three frames, with a white-hot core at 0
 
 Each run one at a time, then restored: white window removed, rim as white as the heart, ragged term removed, heart boost
 removed, rim dimmed to 0.1, birth boost removed. Each fails its own named check (the commit message lists them).
+
+The four "the gun sprite at N s is not one tone" cases, run against ff4791523's shader: 0.016 and 0.033 fail, 0.05 and
+0.066 pass, so those two only guard what the first commit already did. 0.083 is left out: the fire has turned to soot.
 
 ## Release notes
 
