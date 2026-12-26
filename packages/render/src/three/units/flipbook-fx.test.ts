@@ -529,6 +529,16 @@ describe('FLIPBOOK_FIT reaches the shader', () => {
     expect(frag).toContain('float f = fit.z + tc * (fit.w - fit.z);');
     expect(frag).toContain('float density = clamp(fit.y * s.r * (1.0 + (b - 0.5) * nz.z) - 0.99 * tc * tc, 0.0, 1.0);');
     expect(frag).toContain('float core = max(smoothstep(0.25, 0.95, density), s.a);');
+    // GH-3199: the capped core is broken up by the billow noise, in the colour, the cooling and the alpha.
+    expect(frag).toContain('float glow = core * mix(1.0, mottle, broken);');
+    expect(frag).toContain('float cool = smoothstep(0.10, 0.42, vT - 0.10 * glow);');
+    expect(frag).toContain('(1.0 - sootless * cool) * (1.0 - 0.5 * cool * (1.0 - mottle));');
+    // The legacy GLSL's own numbers: the literal cases above run on the ops twin, so nothing else holds these.
+    expect(frag).toContain('float mottle = clamp((b - 0.30) / 0.40, 0.0, 1.0);');
+    expect(frag).toContain('float broken = smoothstep(0.03, 0.09, vAge);');
+    expect(frag).toContain('vec3 ember = uEmber * (1.0 + 1.2 * glow) * (1.0 - 0.55 * broken * (1.0 - mottle));');
+    expect(frag).toContain('float lumps = clamp((vnoise(vUv * 4.5 + vec2(b * 1.5, -b * 1.5 - vAge * 0.6) + vSeed * 31.0) - 0.15) / 0.7, 0.0, 1.0);');
+    expect(frag).toContain('float glow = oil * pow(density, 3.0) * low * flick * lumps * (1.0 - smoothstep(0.0, 0.12, vT));');
     fx.dispose();
   });
 });

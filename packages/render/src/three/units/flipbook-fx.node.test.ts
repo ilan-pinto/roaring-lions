@@ -41,11 +41,11 @@ const upd = (n: unknown): Updatable => n as Updatable;
 
 /** [vUv.x, vUv.y, vT, vType, vSeed, vAge, vTint, vWhite, [r, g, b, alpha] or null (discarded)]. */
 const FRAG_CASES: ReadonlyArray<readonly [number, number, number, number, number, number, number, number, readonly number[] | null]> = [
-  [0.1, -0.2, 0.05, 0.0, 0.31, 0.06, 0.0, 0.0, [3.918569850240, 1.809297285161, 0.556409922778, 0.741689893873]],
-  [0.3, 0.25, 0.3, 0.0, 0.77, 0.36, 0.0, 0.0, [0.694418805723, 0.144895248370, 0.040574230479, 0.684968875335]],
+  [0.1, -0.2, 0.05, 0.0, 0.31, 0.06, 0.0, 0.0, [3.481508416705, 1.547782884155, 0.408191811461, 0.741689893873]],
+  [0.3, 0.25, 0.3, 0.0, 0.77, 0.36, 0.0, 0.0, [0.236844592739, 0.056575775977, 0.020806801344, 0.563535892292]],
   [-0.4, 0.1, 0.7, 0.0, 0.12, 0.84, 0.0, 0.0, null],
   [0.2, 0.2, 0.2, 1.0, 0.43, 0.8, 0.0, 0.0, [0.041844361064, 0.036332368010, 0.030454858175, 0.404024448152]],
-  [-0.1, -0.3, 0.05, 1.0, 0.58, 0.2, -0.8, 0.0, [0.371229310196, 0.087121741639, 0.031098506173, 0.875925925926]],
+  [-0.1, -0.3, 0.05, 1.0, 0.58, 0.2, -0.8, 0.0, [0.105516725099, 0.033979224620, 0.017812876918, 0.875925925926]],
   [0.35, -0.1, 0.6, 1.0, 0.9, 2.4, -1.0, 0.0, [0.013608333333, 0.011590277778, 0.009509722222, 0.970000000000]],
   [0.0, 0.3, 0.4, 1.0, 0.25, 1.6, 0.0, 0.9, [0.777700004586, 0.758330668960, 0.719977073963, 0.309639294809]],
   [0.25, 0.05, 0.3, 1.0, 0.66, 1.2, 0.7, 0.0, [0.271321856000, 0.222675478519, 0.163784346074, 0.850000000000]],
@@ -54,9 +54,9 @@ const FRAG_CASES: ReadonlyArray<readonly [number, number, number, number, number
   [0.3, -0.4, 0.2, 3.0, 0.5, 0.1, 0.0, 0.0, [4.000000000000, 2.508454810496, 1.344606413994, 0.864815657715]],
   [-0.5, 0.6, 0.85, 3.0, 0.2, 0.4, 0.0, 0.0, [2.400000000000, 0.480000000000, 0.120000000000, 0.132003445427]],
   [0.8, 0.7, 0.3, 1.0, 0.4, 0.3, 0.0, 0.0, null],
-  [0.7, 0.6, 0.98, 0.0, 0.33, 1.0, 0.0, 0.0, [0.208156038535, 0.201204482431, 0.187317647081, 0.001358502308]],
+  [0.7, 0.6, 0.98, 0.0, 0.33, 1.0, 0.0, 0.0, [0.208156038535, 0.201204482431, 0.187317647081, 0.001033183693]],
   [0.6, -0.6, 0.95, 1.0, 0.71, 7.0, 0.0, 0.0, [0.252454067013, 0.244008675825, 0.227155712975, 0.001245230558]],
-  [0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.0, 0.0, [0.022293899978, 0.018578249981, 0.014862599985, 0.353031399087]],
+  [0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.0, 0.0, [0.022293899978, 0.018578249981, 0.014862599985, 0.239183202447]],
   [0.1, -0.1, 0.8, 1.0, 0.45, 3.2, -1.0, 0.0, [0.147220370370, 0.140361419753, 0.129083024691, 0.523254118676]],
   [-0.15, 0.2, 0.7, 1.0, 0.29, 2.8, -0.5, 0.0, [0.174500086099, 0.166517053235, 0.153258941666, 0.084772365101]],
 ];
@@ -185,6 +185,91 @@ describe('the flipbook maths on numbers (literal readings of the legacy GLSL)', 
     const young = (tint: number) => frag([0.1, -0.2, 0.05, 0.0, 0.31, 0.06, tint, 0.0, null]) as number[];
     const a = young(0), b = young(1);
     for (let k = 0; k < 4; k++) expect(b[k], `young channel ${k}`).toBeCloseTo(a[k] as number, 12);
+  });
+
+  // GH-3199: the fault seen while filming. Where the atlas is dense the density is capped at 1, so a fire instance coloured by
+  // density alone is one value across its whole middle: a flat red-orange disc once the ember phase starts.
+  describe('a dense fire is broken up after its flash (GH-3199)', () => {
+    /** Every grid point within half a quad of the centre, under a fully dense, flat-gradient sample. */
+    const middle = (t: number, age = t * 0.7): { lum: number; alpha: number }[] => {
+      const out: { lum: number; alpha: number }[] = [];
+      const dense: Tap4<number> = { r: 1, g: 0.5, b: 0.5, a: 0 };
+      const fit = (f: readonly number[]) => ({ zoom: f[0] as number, gain: f[1] as number, k0: f[2] as number, k1: f[3] as number });
+      const nz = (f: readonly number[]) => ({ freq: f[0] as number, disp: f[1] as number, amp: f[2] as number });
+      for (let iy = -10; iy <= 10; iy++)
+        for (let ix = -10; ix <= 10; ix++) {
+          const uv = { x: ix / 20, y: iy / 20 };
+          if (uv.x * uv.x + uv.y * uv.y > 0.25) continue;
+          const cover = flipbookCoverOps(o, { uv, seed: 0.77, age, t, type: 0, fireFit: fit(U.fireFit), smokeFit: fit(U.smokeFit), fireNoise: nz(U.fireNoise), smokeNoise: nz(U.smokeNoise) });
+          const rgb: number[] = [];
+          let alpha = 0;
+          for (let ch = 0; ch < 3; ch++) {
+            const col = (k: keyof typeof U): number => (U[k] as readonly number[])[ch] as number;
+            const s = flipbookShadeOps(o, {
+              cover, fire0: dense, fire1: dense, smoke0: dense, smoke1: dense, uv, t, type: 0, tint: 0, whiteAmount: 0, age, seed: 0.77,
+              colors: { hot: col('hot'), fire: col('fire'), ember: col('ember'), soot: col('soot'), smoke: col('smoke'), dirt: col('dirt'), dirtDark: col('dirtDark'), white: col('white'), whiteShade: col('whiteShade') },
+              fireGain: U.fireGain, sparkGain: U.sparkGain, light: U.light, smokeAlpha: U.smokeAlpha, oilCrown: U.oilCrown, sun: { x: U.sun[0], y: U.sun[1] },
+            });
+            rgb.push(s.col);
+            alpha = s.alpha;
+          }
+          out.push({ lum: 0.2126 * (rgb[0] as number) + 0.7152 * (rgb[1] as number) + 0.0722 * (rgb[2] as number), alpha });
+        }
+      return out;
+    };
+    /** The share of those points whose brightness is within 8% of the middle value: 1 is a flat disc. */
+    const flatShare = (t: number, age?: number): number => {
+      const l = middle(t, age).map((p) => p.lum).sort((a, b) => a - b);
+      const median = l[l.length >> 1] as number;
+      return l.filter((v) => Math.abs(v - median) <= 0.08 * median).length / l.length;
+    };
+
+    it.each([0.2, 0.3, 0.4])('at %s of its life less than half of the middle is one tone', (t) => {
+      expect(middle(t).length).toBeGreaterThan(250);
+      expect(flatShare(t)).toBeLessThan(0.5);
+    });
+
+    it('the flash itself stays whole', () => {
+      expect(flatShare(0.03)).toBe(1);
+    });
+
+    // A flash is over in tens of milliseconds however long the fire lives: the kill's cook-off flecks live 1.2 s, and timed by
+    // the fraction of life each stood as a flat pale dot on the smoke for its first 200 ms.
+    it('a long-lived fire is broken up 110 ms after it lights, early as that is in its life', () => {
+      expect(flatShare(0.09, 0.11)).toBeLessThan(0.5);
+    });
+
+    it('never draws it more opaque than a billow of that density was: only the alpha fade, or less', () => {
+      for (const t of [0.03, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8]) {
+        const x = Math.min(1, Math.max(0, (t - 0.55) / 0.45));
+        const before = 1 - x * x * (3 - 2 * x);
+        for (const p of middle(t)) expect(p.alpha).toBeLessThanOrEqual(before + 1e-12);
+      }
+    });
+  });
+
+  // GH-3199, the smoke's side: a kill's oily puff wears a fire glow in its dense lower core. Density is capped there too, so
+  // the glow stood as a flat red sheet in the dark smoke.
+  it('the oil smoke glow is broken up, not one red (GH-3199)', () => {
+    const dense: Tap4<number> = { r: 1, g: 0.5, b: 0.5, a: 0 };
+    const fit = (f: readonly number[]) => ({ zoom: f[0] as number, gain: f[1] as number, k0: f[2] as number, k1: f[3] as number });
+    const nz = (f: readonly number[]) => ({ freq: f[0] as number, disp: f[1] as number, amp: f[2] as number });
+    const reds: number[] = [];
+    for (let iy = -10; iy <= -5; iy++)
+      for (let ix = -8; ix <= 8; ix++) {
+        const uv = { x: ix / 20, y: iy / 20 };
+        const cover = flipbookCoverOps(o, { uv, seed: 0.77, age: 0.35, t: 0.05, type: 1, fireFit: fit(U.fireFit), smokeFit: fit(U.smokeFit), fireNoise: nz(U.fireNoise), smokeNoise: nz(U.smokeNoise) });
+        const s = flipbookShadeOps(o, {
+          cover, fire0: dense, fire1: dense, smoke0: dense, smoke1: dense, uv, t: 0.05, type: 1, tint: -1, whiteAmount: 0, age: 0.35, seed: 0.77,
+          colors: { hot: U.hot[0], fire: U.fire[0], ember: U.ember[0], soot: U.soot[0], smoke: U.smoke[0], dirt: U.dirt[0], dirtDark: U.dirtDark[0], white: U.white[0], whiteShade: U.whiteShade[0] },
+          fireGain: U.fireGain, sparkGain: U.sparkGain, light: U.light, smokeAlpha: U.smokeAlpha, oilCrown: U.oilCrown, sun: { x: U.sun[0], y: U.sun[1] },
+        });
+        reds.push(s.col);
+      }
+    reds.sort((a, b) => a - b);
+    const median = reds[reds.length >> 1] as number;
+    expect(reds.length).toBe(102);
+    expect(reds.filter((v) => Math.abs(v - median) <= 0.08 * median).length / reds.length).toBeLessThan(0.5);
   });
 
   it('the vertex stage: the four motion models (centre and size)', () => {
