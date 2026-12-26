@@ -1104,14 +1104,14 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     });
   }
 
-  // The eight places that take a unit off a demolition (they clear `demolishOrder`) each end a breach on the next line:
-  // seven release the hold, and the fire order keeps it. `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
-  // describe below; the builder, tunnel charge, defuse, tunnel entry, rescue and going below ground need worlds of their own,
+  // The ten places that take a unit off a demolition (they clear `demolishOrder`) each end a breach on the next line:
+  // nine release the hold, and the fire order keeps it. `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
+  // describe below; the builder, tunnel charge, defuse, tunnel entry, rescue, going below ground, the repair order (GH-10) and a prisoner's surrender (GH-18) need worlds of their own,
   // so their call sites are held by the source instead: a structural check, not a behavioural one. The line is matched whatever the index is called. The three
   // other clears are the breach's own (`endBreach`), the designation dropped on a dead building, and a placed charge being
-  // set (a plain demolition's end): each is named here, so a ninth clear cannot arrive unseen.
-  // Mutation: the call dropped after any one of the eight; a second order made to hold (`breachStops` after `move`'s clear).
-  it('every order that clears a demolition order also ends a breach: seven release the hold, the fire order keeps it', () => {
+  // set (a plain demolition's end): each is named here, so an eleventh clear cannot arrive unseen.
+  // Mutation: the call dropped after any one of the ten; a second order made to hold (`breachStops` after `move`'s clear).
+  it('every order that clears a demolition order also ends a breach: nine release the hold, the fire order keeps it', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'sim.ts'), 'utf8').split('\n');
     const clears = src.flatMap((line, n) => (/this\.demolishOrder\[\w+\] = -1;/.test(line) ? [n] : []));
     const own = clears.filter(
