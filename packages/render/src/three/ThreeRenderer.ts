@@ -164,7 +164,7 @@ import { concealFigures, easeDone, easeFrom, keepClean, keepOffGround, putBackCl
 import { figuresShown, RESCUE_CLIPS, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { NO_WAY, passOffset, planPass, ROUND_STEP_M_S, setOutFor, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
+import { NO_WAY, passed, passOffset, planPass, ROUND_STEP_M_S, setOutFor, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -2782,6 +2782,8 @@ export class ThreeRenderer implements Renderer {
   private readonly lightCasualties = new Map<string, CasualtyPart>();
   /** ... the wounded men who lie on their backs, or are being turned over, and the light body each is drawn as on the ground. */
   private readonly onBack = new Set<number>();
+  /** How often a man had no place to be drawn at (`updateSquad`): 0, or something reckons wrong. */
+  private lostPlaces = 0;
   private readonly lightBodies = new Map<number, LightBody>();
   /** ... and how each man in the medics' hands was drawn a frame ago, so that he is put down from there. */
   private readonly inHands = new Map<number, CasualtyPose>();
@@ -11267,7 +11269,7 @@ export class ThreeRenderer implements Renderer {
     // GH-3152: before a pull they go straight to him, and keep clear of each other on the way.
     const [one, two] = squad.figures;
     if (!c.coming || c.tend === null) squad.setOut = null;
-    else if (!setOutFor(c.tend, squad.setOut) && one?.onGround && two?.onGround) squad.setOut = { man: c.tend, pass: planPass(c.tend, [{ x: one.goX, z: one.goZ }, { x: two.goX, z: two.goZ }]) };
+    else if (!setOutFor(c.tend, squad.setOut) && one && two && squad.started) squad.setOut = { man: c.tend, pass: planPass(c.tend, [{ x: one.goX, z: one.goZ }, { x: two.goX, z: two.goZ }]) };
     const pass = squad.setOut?.pass ?? null;
     for (const f of squad.figures) {
       if (!f.player || !f.group) continue;
@@ -11296,6 +11298,7 @@ export class ThreeRenderer implements Renderer {
         f.tendZ = f.goZ - tz;
       }
       f.onGround = place !== null;
+      const good = { x: f.follower.x, z: f.follower.z, yaw: f.yaw };
       // GH-3152: round the man they treat, never over him. (Before a pull there is only the time the sim gives.)
       const mate = squad.figures[f.index ^ 1]?.follower;
       const way =
@@ -11327,11 +11330,12 @@ export class ThreeRenderer implements Renderer {
       if (pass !== null && pass.first !== f.index && c.tend !== null) {
         const him = squad.figures[pass.first];
         const goal = tendPlace(c.tend, own === 1 ? -1 : 1);
-        const off = passOffset(c.tend, pass, Math.max(0, Math.min(1, 1 - Math.hypot(goal.x - him.goX, goal.z - him.goZ) / pass.len)));
+        const off = passOffset(c.tend, pass, passed(pass, Math.hypot(goal.x - him.goX, goal.z - him.goZ)));
         f.tendX = him.goX + off.x - tx;
         f.tendZ = him.goZ + off.z - tz;
         if (off.past) squad.setOut!.pass = null;
       }
+      const [atX, atZ] = [tx, tz];
       tx += f.tendX;
       tz += f.tendZ;
       [f.goX, f.goZ] = [tx, tz];
@@ -11354,6 +11358,14 @@ export class ThreeRenderer implements Renderer {
       const prevYaw = f.yaw;
       f.yaw = f.started || f.tendYaw !== null ? approachAngle(f.yaw, wantYaw, BODY_TURN_RAD_S * c.dt) : wantYaw;
       const yawRate = c.dt > 0 ? Math.abs(wrapAngle(f.yaw - prevYaw)) / c.dt : 0;
+      // GH-3152: the last resort. A place that is no number would leave him undrawn for good, since the next is reckoned from it.
+      if (!Number.isFinite(f.follower.x + f.follower.z + f.follower.vx + f.follower.vz + f.yaw + f.goX + f.goZ)) {
+        if (this.lostPlaces++ === 0) console.error(`[render] a man of ${entity.typeId} had no place to be drawn at; he stays where he was`);
+        if (!f.started) [good.x, good.z, good.yaw] = [cx, cz, travelYaw];
+        Object.assign(f.follower, { x: good.x, z: good.z, vx: 0, vz: 0 });
+        [f.goX, f.goZ, f.tendX, f.tendZ, f.yaw] = [good.x, good.z, good.x - atX, good.z - atZ, good.yaw];
+        squad.setOut = null;
+      }
       // Group transform: the figure at its follower, turned to its own yaw,
       // about its own rest slot (root-local metres; the armature node is the
       // identity in every rig.py file).
