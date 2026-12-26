@@ -795,7 +795,9 @@ function silhouetteAttributes(mesh: THREE.Mesh): string[] {
 function canShareSilhouette(a: THREE.Mesh, b: THREE.Mesh): boolean {
   if (a.parent !== b.parent) return false;
   // GH-2817: a body mesh that is shown and hidden on its own keeps its own outline.
-  if (a.userData[OWN_OUTLINE_KEY] === true || b.userData[OWN_OUTLINE_KEY] === true) return false;
+  // GH-3184: meshes that go together name the same group there, and share one.
+  const own = a.userData[OWN_OUTLINE_KEY] as true | string | undefined;
+  if (own === true || own !== b.userData[OWN_OUTLINE_KEY]) return false;
   const sa = a as THREE.SkinnedMesh;
   const sb = b as THREE.SkinnedMesh;
   if (Boolean(sa.isSkinnedMesh) !== Boolean(sb.isSkinnedMesh)) return false;
@@ -1264,7 +1266,7 @@ export function attachMeshSilhouette(
       data.rl_silhouette = true;
       data.rl_silhouette_of = head.name;
       // GH-2817: as its child, an own-outline body hides its outline with itself (the body sits at identity).
-      (head.userData[OWN_OUTLINE_KEY] === true ? head : head.parent)?.add(clone);
+      (head.userData[OWN_OUTLINE_KEY] !== undefined ? head : head.parent)?.add(clone);
       created.push(clone);
       recordOfSilhouette.set(clone, { group: sub, originals: sub.map((m) => m.geometry), straight: geometry });
       for (const m of sub) silhouetteOfBody.set(m, clone);

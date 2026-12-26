@@ -14,7 +14,8 @@ import { ThreeRenderer } from './ThreeRenderer';
 import type { TakeHold } from './units/take-hold';
 import { casualtyMeshes, putCasualtyAway } from './units/light-casualty';
 import { parseGlbHeadless } from './units/headless-gltf';
-import { holdMeshTemplateOnGpu, neutraliseGeometry } from './units/mesh-geometry-hold';
+import { backingsOfGeometry } from './array-release';
+import { holdMeshTemplateOnGpu } from './units/mesh-geometry-hold';
 import { buildMeshUnitTemplate, type MeshUnitEntity, type MeshUnitTemplate } from './units/mesh-unit';
 import { FALL_S, type OwnCasualty } from './units/own-casualty';
 import { type DyingMeshUnit } from './units/mesh-death';
@@ -27,6 +28,9 @@ vi.mock('three', async (importOriginal) => {
     domElement: unknown = {};
     setClearColor(): void {}
     dispose(): void {}
+    getContext(): { isContextLost(): boolean } {
+      return { isContextLost: () => true };
+    }
   }
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
 });
@@ -89,6 +93,10 @@ interface Privates {
   evacuated: Set<number>;
   handsFull: Map<number, unknown>;
   leftBehind: Map<number, THREE.Group>;
+  fogVisibleAt(x: number, y: number): boolean;
+  setDebugLayerVisible(layer: string, visible: boolean): number;
+  hideForGroundPhoto(): () => void;
+  dispose(): void;
   scene: THREE.Scene;
   meshDeparting: unknown[];
   isDown(i: number): boolean;
@@ -121,7 +129,9 @@ beforeAll(async () => {
     const template = buildMeshUnitTemplate(gltf, civ ? 'civilian' : id === 'wounded_sarim' ? 'enemy' : 'kdf', `/assets/${id}-Bx3_k9Qz.glb`, true);
     template.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) whole.set((o as THREE.Mesh).geometry, (o as THREE.Mesh).geometry.clone()); });
     // As in the game: the vertices are let go once they are on the graphics card.
-    for (const g of holdMeshTemplateOnGpu(template)) neutraliseGeometry(g);
+    const held = holdMeshTemplateOnGpu(template);
+    for (const g of held) if (!whole.has(g)) whole.set(g, g.clone()); // the outlines'
+    for (const g of held) for (const b of backingsOfGeometry(g)) b.onUploadCallback();
     files.set(id, template);
   }
 });
@@ -157,7 +167,7 @@ function headOff(p: Privates, medic: number, man: number): number | null {
 const man0 = (p: Privates): number => [...p.ownCasualties.keys()][0] ?? -1;
 
 /** One rescue, from the tick he falls to the end of `carryS` seconds on the stretcher. */
-function rescue(who: Who, { quiet = false, tweak = () => {}, carryS = 1, untilS = Infinity, blind = 0, cover, each = () => {}, at = [9.7, 9.5] }: { quiet?: boolean; tweak?: (p: Privates) => void; carryS?: number; /** Stop this long after he fell. */ untilS?: number; /** This many ticks after he falls go by between two frames, as at high speed. */ blind?: number; /** A tile of full cover. */ cover?: readonly [number, number]; /** Before each tick after he fell. */ each?: (p: Privates, sim: Sim, medic: number) => void; at?: readonly [number, number] } = {}): { frames: Frame[]; priv: Privates; sim: Sim; man: number; medic: number; step: () => void; draw: () => void } {
+function rescue(who: Who, { quiet = false, tweak = () => {}, carryS = 1, untilS = Infinity, blind = 0, cover, each = () => {}, at = [9.7, 9.5], facing }: { quiet?: boolean; tweak?: (p: Privates) => void; carryS?: number; /** Stop this long after he fell. */ untilS?: number; /** This many ticks after he falls go by between two frames, as at high speed. */ blind?: number; /** A tile of full cover. */ cover?: readonly [number, number]; /** Before each tick after he fell. */ each?: (p: Privates, sim: Sim, medic: number) => void; at?: readonly [number, number]; /** The way he stands, turns / 65536. */ facing?: number } = {}): { frames: Frame[]; priv: Privates; sim: Sim; man: number; medic: number; step: () => void; draw: () => void } {
   const civ = (CIVILIANS as readonly string[]).includes(who);
   const sim = new Sim({ seed: 0x3184_0001, width: 24, height: 14, capacity: 32 });
   const types = new Map<string, number>();
@@ -173,6 +183,7 @@ function rescue(who: Who, { quiet = false, tweak = () => {}, carryS = 1, untilS 
   put(BASE, 0, 2.5, 2.5); // somebody still sees him when the medics are dead
   const enemy = put(quiet ? BASE : GUNNER, 1, 16.5, 5.5);
   const from = put(civ ? CIVILIAN : bleeder(who), civ ? 2 : who === 'wounded_sarim' ? 1 : 0, LIES[0], LIES[1]);
+  if (facing !== undefined) sim.state.facing[from] = facing;
   const man = civ ? from : sim.entityCount + 1;
   const medic = put(MEDIC, 0, at[0], at[1]);
   sim.addEvacPoint(0, fx.from(3.5), fx.from(9.5));
@@ -519,6 +530,105 @@ describe('a casualty is himself in the medics\' hands (GH-3184)', () => {
     expect(sim.state.alive[man]).toBe(0);
     step();
     expect(priv.scene.children.filter((c) => c.name === 'left_behind').length).toBe(1);
+  });
+
+  /** Whether anything that is drawn of `root`, his outline too, has a point of the hoe. */
+  const drawsHoe = (root: THREE.Object3D): boolean => {
+    const key = (g: THREE.BufferGeometry, i: number): string => [0, 1, 2].map((k) => g.getAttribute('position').getComponent(i, k)).join();
+    const each = (g: THREE.BufferGeometry): string[] => Array.from({ length: g.getAttribute('position').count }, (_, i) => key(g, i));
+    const hoe = new Set(['wood', 'metal'].flatMap((n) => each(whole.get((root.getObjectByName(n) as THREE.Mesh).geometry)!)));
+    let [found, outlines] = [false, 0];
+    root.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.userData.rl_silhouette === true) outlines++;
+      if (each(whole.get(m.geometry)!).some((k) => hoe.has(k))) found = true;
+    });
+    expect(outlines).toBe(found ? 2 : 1); // his own, and one for all of the hoe
+    return found;
+  };
+  /** Until the medics pull him. */
+  const pulled = (o: Parameters<typeof rescue>[1] = {}): ReturnType<typeof rescue> & { root: () => THREE.Object3D; left: () => THREE.Object3D[] } => {
+    const x = rescue('farm_worker', { untilS: 0.05, ...o });
+    for (let k = 0; k < 200 && x.priv.ownCasualties.get(x.man)?.held !== 'drag'; k++) x.step();
+    return { ...x, root: () => x.priv.meshUnitEntities.get(x.man)!.root, left: () => x.priv.scene.children.filter((c) => c.name === 'left_behind') };
+  };
+
+  it('behind a building the farm worker\'s outline has no hoe in his hand once it lies on the ground', () => {
+    const { priv, man, step } = rescue('farm_worker', { untilS: 0.05 });
+    const root = priv.meshUnitEntities.get(man)!.root;
+    expect(drawsHoe(root)).toBe(true); // control: he has it until they take him
+    for (let k = 0; k < 200 && priv.ownCasualties.get(man)?.held !== 'drag'; k++) step();
+    expect(priv.leftBehind.size).toBe(1);
+    expect(drawsHoe(root)).toBe(false);
+  });
+
+  it('the hoe lies the way he fell, whichever way he stood', () => {
+    for (const facing of [0x1500, 0x9000]) {
+      let lay = NaN;
+      const { priv, man, left } = pulled({ facing, each: (p) => {
+        const e = p.meshUnitEntities.get(man0(p));
+        if (e && p.leftBehind.size === 0) lay = e.root.rotation.y;
+      } });
+      expect(priv.ownCasualties.get(man)!.held).toBe('drag');
+      const off = left()[0].rotation.y - lay;
+      expect(Math.abs(Math.sin(lay))).toBeGreaterThan(0.3); // not a way a missing turn would get right
+      expect(Math.cos(off)).toBeGreaterThan(0.999);
+    }
+  });
+
+  it('the hoe on the ground is in no fog, not for one frame, and in no ground photograph', () => {
+    const shown: boolean[] = [];
+    const fog = pulled({ tweak: (p) => {
+      const sees = p.fogVisibleAt.bind(p);
+      p.fogVisibleAt = (x, y) => (p.takeHolds.size > 0 ? false : sees(x, y));
+      const draws = p.drawOwnCasualties.bind(p);
+      p.drawOwnCasualties = (dt) => { draws(dt); for (const l of p.leftBehind.values()) shown.push(l.visible); };
+    } });
+    expect(fog.left().length).toBe(1);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown).not.toContain(true);
+
+    const { priv, left } = pulled();
+    expect(left().map((l) => l.visible)).toEqual([true]);
+    const restore = priv.hideForGroundPhoto(); // no frame is drawn in between
+    expect(left().map((l) => l.visible)).toEqual([false]);
+    restore();
+    expect(left().map((l) => l.visible)).toEqual([true]);
+  });
+
+  it('a model that is loaded again has the hoe on the ground, or in his hand once he walks, and never both', () => {
+    const { priv, sim, man, medic, step, root, left } = pulled();
+    const reload = (): void => {
+      const was = root();
+      was.removeFromParent();
+      priv.meshUnitEntities.delete(man);
+      step();
+      expect(root()).not.toBe(was);
+    };
+    reload();
+    expect(left().length).toBe(1);
+    expect(root().getObjectByName('wood')!.visible).toBe(false);
+    sim.debugKill(medic);
+    step();
+    const x = Math.floor(sim.state.posX[man] / 65536), y = Math.floor(sim.state.posY[man] / 65536);
+    sim.setCover(x + 1, y, 3);
+    step();
+    step();
+    expect(left().length).toBe(1);
+    reload(); // as he sets off
+    expect(left().length).toBe(0);
+    expect(root().getObjectByName('wood')!.visible).toBe(true);
+  });
+
+  it('nothing of the hoe is left when the renderer goes', () => {
+    const { priv, left } = pulled();
+    let freed = 0;
+    for (const m of left()[0].children) (m as THREE.Mesh).geometry.addEventListener('dispose', () => freed++);
+    priv.dispose();
+    expect(freed).toBe(2);
+    expect(left()).toEqual([]);
+    expect(priv.leftBehind.size).toBe(0);
   });
 
   it('put down by medics who die and walked on by the rules, the farm worker has his hoe again', () => {

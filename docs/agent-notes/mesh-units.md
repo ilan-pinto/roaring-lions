@@ -1459,6 +1459,9 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 - **The farm worker's hoe stays where he fell** (`leaveBehind`, a row's `leaves`): it is skinned to his hand and to his toe, and broke at
   the hand when his legs trailed. From the pull until he stands again his own is hidden, and a stiff copy of it, straight as it was
   modelled, drops flat onto the ground there. The copy is cut at load, with the rest of his shape; it stays when he is gone.
+- **What he leaves has an outline of its own** (`OWN_OUTLINE_KEY`, a group's name): all his meshes share one shell, so with only the hoe
+  hidden, his outline behind a building still held it. The two meshes of the hoe share one: +1 draw for each farm worker. It is set before
+  the shells are built (`holdMeshTemplateOnGpu`).
 - **He who dies of a wound on his back fades there** (`beginMeshDeath`'s `lying`): no second fall.
 - **A civilian who is hit makes for cover first.** The sim's crawl moves one who goes down in place at his own walking pace, up to 2
   tiles: he does it on his feet and falls where he stops. Laid down at once he slid there on his back. One who already lies and is

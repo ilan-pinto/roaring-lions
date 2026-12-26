@@ -5459,6 +5459,7 @@ export class ThreeRenderer implements Renderer {
         if (this.proxyBoxes) this.proxyBoxes.mesh.visible = visible;
         for (const entity of this.meshUnitEntities.values()) entity.root.visible = visible;
         for (const entity of this.vehicleMeshEntities.values()) entity.root.visible = visible;
+        for (const left of this.leftBehind.values()) this.showLeft(left);
         // GH-2099: the instanced parts hide with their hulls (a flag the frame's `end()` consults, like `unitsDebugHidden`).
         this.vehicleInstances.setHidden(!visible);
         // E6 chunk B: the swarm bodies hide with the rest (`updateSwarms` reads the same flag).
@@ -9430,7 +9431,10 @@ export class ThreeRenderer implements Renderer {
       return known.fallen > 0 || !walks ? known : this.standUp(i);
     }
     const shape = this.ownShape(template);
-    if (!shape || (shape.falls ? walks : this.sim.state.carriedBy[i] < 0)) return null;
+    if (!shape || (shape.falls ? walks : this.sim.state.carriedBy[i] < 0)) {
+      this.takeUpLeft(i); // his model was loaded again, and he is on his feet with what he holds
+      return null;
+    }
     const own = layOwnCasualty(entity.root, shape, this.meshBodyYawSet[i] === 1 ? this.meshBodyYaw[i] : entity.root.rotation.y, !seen);
     if (this.leftBehind.has(i)) leaveOff(own); // his model was loaded again since
     this.ownCasualties.set(i, own);
@@ -9449,13 +9453,22 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
+  /** GH-3184: what a casualty left lies in the fog, and out of a ground photograph, as units do. */
+  private showLeft(left: THREE.Object3D): void {
+    left.visible = !this.unitsDebugHidden && this.fogVisibleAt(left.position.x, left.position.z);
+  }
+
+  private takeUpLeft(i: number): void {
+    this.leftBehind.get(i)?.removeFromParent();
+    this.leftBehind.delete(i);
+  }
+
   private standUp(i: number): null {
     const own = this.ownCasualties.get(i);
     if (own) {
       this.ownCasualties.delete(i);
       leaveOff(own, true);
-      this.leftBehind.get(i)?.removeFromParent();
-      this.leftBehind.delete(i);
+      this.takeUpLeft(i);
       raiseOwnCasualty(own);
       if (own.shape.falls) this.meshBodyYaw[i] = own.yaw - Math.PI; // the way he faces, on his feet
     }
@@ -9477,7 +9490,7 @@ export class ThreeRenderer implements Renderer {
     }
     for (const left of this.leftBehind.values()) {
       dropLeft(left, dt);
-      left.visible = !this.unitsDebugHidden && this.fogVisibleAt(left.position.x, left.position.z);
+      this.showLeft(left);
     }
     for (const [i, own] of this.ownCasualties) {
       const entity = this.meshUnitEntities.get(i);
@@ -9504,6 +9517,7 @@ export class ThreeRenderer implements Renderer {
         const left = leaveBehind(own);
         if (left) {
           this.leftBehind.set(i, left);
+          this.showLeft(left);
           this.queueNodeAdoption(left);
           this.scene.add(left);
         }

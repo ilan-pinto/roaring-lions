@@ -19,6 +19,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import type { ClipName } from '../../sheet';
 import { topOf, type TopOf } from './own-hands';
 import { RESCUE_CLIPS } from './rescue-pose';
+import { OWN_OUTLINE_KEY } from './surrender-arms';
 
 /** The soldier's nape and hips in the medics' rig, and the stretcher. */
 const RIG = { nape: 'med_a_casualty_nape', hips: 'med_a_casualty', litter: 'med_a_litter' } as const;
@@ -306,6 +307,8 @@ export function leaveOff(c: OwnCasualty, has = false): void {
 }
 
 function flat(template: Template, row: Flat): OwnShape {
+  // Before the outlines are built: what he leaves has one of its own, or his would go on showing it in his hand.
+  for (const name of row.leaves ?? []) template.root.getObjectByName(name)!.userData[OWN_OUTLINE_KEY] = 'left behind';
   const root = posed(template, 'idle');
   // His arms by his sides, a little out, level with his back.
   for (const [side, out] of [['Left', -1], ['Right', 1]] as const) {
