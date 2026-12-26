@@ -52,9 +52,13 @@ export const NOT_STANDING_ADULT: ReadonlySet<string> = new Set(['wounded_kdf', '
 /** Structures that are a line of cover, not a volume: a different construction and scale from a house, so a different reference. */
 const BARRIERS = new Set(['wall', 'fence', 'hesco', 'sandbag_post', 'sandbag_wall', 't_wall', 'compound_gate', 'compound_gate_ns']);
 
+/** Which set of mesh files: the full one, or the half-size one a mission loads (`assets/meshes-half/`, GH-3179). */
+export type AssetSet = 'full' | 'half';
+
 export interface Classified {
   /** The ledger id: the path under assets/ without its extension. */
   id: string;
+  set: AssetSet;
   cls: ArtClass;
   variant: Variant;
   /** The unit, structure or decor family this file belongs to (its base id), for the exposure lookup. */
@@ -63,6 +67,13 @@ export interface Classified {
 
 /** `rel` is the path under `assets/`, with forward slashes. */
 export function classify(rel: string): Classified {
+  const half = rel.startsWith('meshes-half/');
+  const full = classifyFull(half ? rel.replace(/^meshes-half\//, 'meshes/') : rel);
+  return { ...full, id: rel.replace(/\.[a-z0-9]+$/, ''), set: half ? 'half' : 'full' };
+}
+
+/** A half file is the thing its full file is: same class, variant and base. */
+function classifyFull(rel: string): Omit<Classified, 'id' | 'set'> {
   const id = rel.replace(/\.[a-z0-9]+$/, '');
   const parts = id.split('/');
   const name = parts[parts.length - 1];
@@ -73,32 +84,32 @@ export function classify(rel: string): Classified {
           : { v: 'live', base: n };
   if (parts[0] === 'meshes') {
     const sub = parts.length === 3 ? parts[1] : '';
-    if (sub === 'vehicles') return { id, cls: AIRCRAFT.has(name) ? 'aircraft' : DRONE.has(name) ? 'drone' : WHEELED.has(name) ? 'wheeled_vehicle' : 'tracked_vehicle', variant: 'live', base: name };
-    if (sub === 'buildings') { const { v, base } = variantOf(name); return { id, cls: BARRIERS.has(base) ? 'barrier' : 'building', variant: v, base }; }
-    if (sub === 'civilians') return { id, cls: 'infantry', variant: 'live', base: name };
-    if (sub === 'props') return { id, cls: 'prop', variant: 'live', base: name };
-    if (sub === 'backdrop') return { id, cls: 'backdrop', variant: 'live', base: name };
-    if (sub === 'campaign') return { id, cls: 'campaign_diorama', variant: 'live', base: name };
-    if (sub === 'vfx') return { id, cls: 'vfx_mesh', variant: 'live', base: name };
+    if (sub === 'vehicles') return { cls: AIRCRAFT.has(name) ? 'aircraft' : DRONE.has(name) ? 'drone' : WHEELED.has(name) ? 'wheeled_vehicle' : 'tracked_vehicle', variant: 'live', base: name };
+    if (sub === 'buildings') { const { v, base } = variantOf(name); return { cls: BARRIERS.has(base) ? 'barrier' : 'building', variant: v, base }; }
+    if (sub === 'civilians') return { cls: 'infantry', variant: 'live', base: name };
+    if (sub === 'props') return { cls: 'prop', variant: 'live', base: name };
+    if (sub === 'backdrop') return { cls: 'backdrop', variant: 'live', base: name };
+    if (sub === 'campaign') return { cls: 'campaign_diorama', variant: 'live', base: name };
+    if (sub === 'vfx') return { cls: 'vfx_mesh', variant: 'live', base: name };
     if (sub === 'decor') {
       const { v, base } = variantOf(name);
       const fam = base.replace(/_\d+$/, '');
       const cls: ArtClass = ['tree', 'cedar', 'desert_tree', 'oak', 'willow'].includes(fam) ? 'tree'
         : ['boulder', 'rock', 'slab'].includes(fam) ? 'rock'
           : fam === 'ditch' ? 'terrain_feature' : 'ground_cover';
-      return { id, cls, variant: v, base: fam };
+      return { cls, variant: v, base: fam };
     }
     // A team at the top of assets/meshes: infantry, plus the one motorbike (wheeled).
-    if (parts.length === 2) return { id, cls: name === 'moto_rpg' ? 'wheeled_vehicle' : 'infantry', variant: 'live', base: name };
+    if (parts.length === 2) return { cls: name === 'moto_rpg' ? 'wheeled_vehicle' : 'infantry', variant: 'live', base: name };
   }
   if (parts[0] === 'textures') {
-    if (/_tile$/.test(name) || parts[1] === 't2') return { id, cls: 'ground_tile', variant: 'live', base: name };
-    return { id, cls: 'vfx_texture', variant: 'live', base: name };
+    if (/_tile$/.test(name) || parts[1] === 't2') return { cls: 'ground_tile', variant: 'live', base: name };
+    return { cls: 'vfx_texture', variant: 'live', base: name };
   }
   if (parts[0] === 'ui') {
-    if (parts[1] === 'portraits') return { id, cls: parts[2] === 'units' ? 'portrait_unit' : 'portrait_character', variant: 'live', base: name };
-    if (parts[1] === 'plates') return { id, cls: 'plate', variant: 'live', base: name };
-    if (parts[1] === 'garage') return { id, cls: 'garage_closeup', variant: 'live', base: name.replace(/_(armour|firepower|sensors)$/, '') };
+    if (parts[1] === 'portraits') return { cls: parts[2] === 'units' ? 'portrait_unit' : 'portrait_character', variant: 'live', base: name };
+    if (parts[1] === 'plates') return { cls: 'plate', variant: 'live', base: name };
+    if (parts[1] === 'garage') return { cls: 'garage_closeup', variant: 'live', base: name.replace(/_(armour|firepower|sensors)$/, '') };
   }
   throw new Error(`art-inspector: no class for ${rel}`);
 }
