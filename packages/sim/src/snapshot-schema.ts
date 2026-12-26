@@ -243,6 +243,11 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'stRouteMask', cls: 'state', kind: typed('Uint16Array', { fixed: 256 }) },
   { name: 'constructedAt', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'sealQueue', cls: 'scratch', kind: typed('Int32Array', 'cells') },
+  // GH-2978: the ground labels are a pure function of the masks, rebuilt on demand.
+  { name: 'reachFoot', cls: 'scratch', kind: typed('Int32Array', 'cells') },
+  { name: 'reachVehicle', cls: 'scratch', kind: typed('Int32Array', 'cells') },
+  { name: 'reachFootOk', cls: 'scratch', kind: SCALAR },
+  { name: 'reachVehicleOk', cls: 'scratch', kind: SCALAR },
   { name: 'sealStamp', cls: 'scratch', kind: typed('Int32Array', 'cells') },
   { name: 'sealGen', cls: 'state', kind: SCALAR },
   { name: 'stCx', cls: 'state', kind: typed('Int32Array', { fixed: 256 }) },
