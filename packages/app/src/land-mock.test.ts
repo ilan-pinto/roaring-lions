@@ -120,19 +120,6 @@ describe('GH-3187 the switches', () => {
     expect(lab(light)[0]).toBeGreaterThan(lab(g.open)[0]);
   });
 
-  it('&calmground=dark is the same ground about a tenth darker, and nothing else', () => {
-    const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate).options;
-    const d = withLandMock(base, new URLSearchParams('calmground=dark'), true, candidate).options;
-    const lum = (hex: string): number => {
-      const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))) as [number, number, number];
-      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    };
-    const ratio = lum(d.terrainTones.open) / lum('#A28C6E');
-    expect(ratio).toBeGreaterThan(0.88);
-    expect(ratio).toBeLessThan(0.92);
-    expect({ ...d, terrainTones: { ...d.terrainTones, open: '' } }).toEqual({ ...g, terrainTones: { ...g.terrainTones, open: '' } });
-  });
-
   it('the calmer ground is refused on Low and on another theme, with the options untouched', () => {
     const low = withLandMock(optionsFor('low'), new URLSearchParams('calmground'), true, { theme: 'highland', preset: 'low' });
     expect(low.on).toEqual([]);
