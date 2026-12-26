@@ -198,8 +198,11 @@ ground, half-turn twins. No tile, marker, rate, target or other zone moves.
 - **A 10 by 10 on (8,8) and (30,30) was tried first** (510000 x 2,400: 43.1% -> 49.8% fixed, 42.0% -> 49.2% varied). Its
   aim tiles are open too, but it shares one corner tile with Bir Milh at each end, and a unit on a shared tile scores for
   both grounds (`zoneTileMask` keeps one bit a zone on a tile). Dropped for the 9 by 9, which shares none.
-- **Not read:** a KDF against Sarim room on the large map, whose income rules pay on the same two tells
-  (`data/versus/milh_flats_l.json`). The drift check offers no such room on that map, so no instrument here plays it.
+- **Not read, and not open to players:** a KDF against Sarim room on the large map, whose income rules pay on the same
+  two tells (`data/versus/milh_flats_l.json`). Both Milh maps are mirror-only: `FACTION_MATCHUP_MAPS` in
+  `packages/net/src/config.ts` lists Tel Marum and the two Wadi Tarfan maps, the lobby offers no other pairing and the
+  room refuses one (`matchupAllowed`). So no player can sit in a room that reads those income rules, and the drift check
+  rightly offers none. If the pairing is ever opened on this map, its income is judged then, on the tells as they are now.
 - Seed blocks used for this: 510000-512399, 520000-522399, 530000-530299, 531000-532199, 533000-533199.
 
 ## Left
