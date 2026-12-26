@@ -72,13 +72,16 @@ const dist = (a: Point, b: Point): number => Math.sqrt((a[0] - b[0]) ** 2 + (a[1
  * edge, 24.3 tiles away, where neither a Sarim nor a KDF Free play fires a round at a unit in the first 600 idle ticks. A table, as `VERSUS_SEATS` is for the versus maps:
  * `sandbox-anchors.test.ts` holds each entry to 20 tiles apart AND to the heuristic still picking closer than that (when it does not, delete the entry).
  *
- * `ein_qasab` is here for the ground, not the distance (GH-3196): the contact rule picks `causeway_n` (22,12), the middle of the north causeway, where 5 of the
- * opposition's bodies stood on marsh. The rain-terrain design (5.3) gives the opposition the hamlet and the crest on the east side, so the hostile anchor is the
- * open crest tile just west of the hamlet. `sandbox-seats.test.ts` holds it.
+ * The three wetland maps are here for the ground, not the distance (GH-3196): the contact rule knows nothing of marsh. On `ein_qasab` it picked `causeway_n`
+ * (22,12), the middle of the north causeway, with 5 of the opposition's bodies on marsh; the rain-terrain design (5.3) gives the opposition the hamlet and crest
+ * on the east side. On `ein_qasab_3` it picked the mill islet (23,25): bodies on marsh, a `rocket_battery` with no route, and the forces 3 tiles apart, firing
+ * before an order. On `jebel_matar` it put one body in a marsh pocket. `sandbox-seats.test.ts` holds all three.
  */
 export const SANDBOX_SEATS: Readonly<Record<string, SandboxAnchors>> = {
   beit_sahwan_4: { friendly: [28, 22], hostile: [4, 26] },
   ein_qasab: { friendly: [4, 44], hostile: [38, 23] },
+  ein_qasab_3: { friendly: [8, 44], hostile: [31, 8] },
+  jebel_matar: { friendly: [24, 45], hostile: [22, 15] },
 };
 
 export function sandboxAnchors(map: {

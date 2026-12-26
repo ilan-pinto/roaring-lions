@@ -125,8 +125,8 @@
       44
     ],
     "hostile": [
-      23,
-      25
+      31,
+      8
     ]
   },
   "jebel_matar": {
@@ -136,7 +136,7 @@
     ],
     "hostile": [
       22,
-      13
+      15
     ]
   },
   "marj_perimeter": {

@@ -21,6 +21,13 @@ const BODIES: Record<Play, number> = { kdf: 20, sarim: 15 };
  *  reads it back off a field that cannot reach, which is what keeps the route check able to fail. */
 const UNREACHABLE = 2_147_483_647;
 
+/** Shots fired in the first 30 s with no order given by anyone. */
+function shots(sim: Sim): number {
+  let fired = 0;
+  for (let tick = 0; tick < 600; tick++) for (const event of sim.tick()) if (event.kind === 'fire') fired++;
+  return fired;
+}
+
 /** Stand the opposition of `play` at `hostile` on map `id`, and read where its bodies are. */
 function opposition(id: WetMap, play: Play, hostile: readonly [number, number]) {
   const parsed = parseMap(maps[id]);
@@ -41,7 +48,7 @@ function opposition(id: WetMap, play: Play, hostile: readonly [number, number]) 
   const [sx, sy] = anchors.friendly;
   const toStart = new FlowField(sim.width, sim.height);
   toStart.compute(sim.blockedVehicle, sim.elevation, sx, sy);
-  const out = { bodies: 0, onMarsh: 0, onBlocked: [] as string[], vehicles: 0, noRoute: [] as string[] };
+  const out = { bodies: 0, onMarsh: 0, onBlocked: [] as string[], vehicles: 0, noRoute: [] as string[], shots: () => shots(sim) };
   for (let i = first; i < sim.entityCount; i++) {
     if (sim.state.side[i] !== 1 || sim.state.alive[i] !== 1) continue;
     const x = sim.state.posX[i] >> 16;
@@ -60,10 +67,8 @@ function opposition(id: WetMap, play: Play, hostile: readonly [number, number]) 
   return out;
 }
 
-describe('the Free Play opposition on ein_qasab (GH-3196)', () => {
-  const seat = sandboxAnchors(maps.ein_qasab).hostile;
-
-  it('the route check reads a tile with no route as unreachable', () => {
+describe('the route check can fail', () => {
+  it('reads a tile with no route as unreachable', () => {
     // A wall the height of the map: the east side cannot reach a goal in the west.
     const wall = new Sim({ seed: 1, width: 8, height: 8, capacity: 4 });
     for (let y = 0; y < 8; y++) wall.setBlocked(4, y, true);
@@ -72,47 +77,33 @@ describe('the Free Play opposition on ein_qasab (GH-3196)', () => {
     expect(field.costAt(1 * 8 + 6)).toBe(UNREACHABLE);
     expect(field.costAt(1 * 8 + 2)).toBeLessThan(UNREACHABLE);
   });
+});
 
-  it('takes an open tile by the hamlet, east of the valley', () => {
-    const [x, y] = seat;
-    const hamlet = (maps.ein_qasab.markers as unknown as Record<string, number[]>).hamlet;
-    expect((maps.ein_qasab as unknown as { rows: string[] }).rows[y][x]).toBe('.');
-    expect(Math.sqrt((x - hamlet[0]) ** 2 + (y - hamlet[1]) ** 2)).toBeLessThanOrEqual(5);
-    expect(x).toBeGreaterThanOrEqual(34);
+// The seats themselves, as literals, and the landmark each one stands by (`SANDBOX_SEATS` says why each map is there).
+describe.each([
+  { id: 'ein_qasab' as const, seat: [38, 23] as const, landmark: 'hamlet' },
+  { id: 'ein_qasab_3' as const, seat: [31, 8] as const, landmark: 'hamlet' },
+  { id: 'jebel_matar' as const, seat: [22, 15] as const, landmark: 'shoulder' },
+])('the Free Play opposition on $id (GH-3196)', ({ id, seat, landmark }) => {
+  it(`takes an open tile by the ${landmark}`, () => {
+    expect(sandboxAnchors(maps[id]).hostile).toEqual(seat);
+    const mark = (maps[id].markers as unknown as Record<string, number[]>)[landmark];
+    expect((maps[id] as unknown as { rows: string[] }).rows[seat[1]][seat[0]]).toBe('.');
+    expect(Math.sqrt((seat[0] - mark[0]) ** 2 + (seat[1] - mark[1]) ** 2)).toBeLessThanOrEqual(5);
   });
 
   for (const play of ['kdf', 'sarim'] as const) {
     it(`${play} Free Play: every unit is placed, none on marsh or a tile it cannot leave, vehicles can reach the player`, () => {
-      const got = opposition('ein_qasab', play, seat);
+      const got = opposition(id, play, sandboxAnchors(maps[id]).hostile);
       expect(got.bodies).toBe(BODIES[play]);
       expect(got.onMarsh).toBe(0);
       expect(got.onBlocked).toEqual([]);
       expect(got.vehicles).toBeGreaterThan(0);
       expect(got.noRoute).toEqual([]);
     });
-  }
-});
 
-// The same reading of the other two wetland maps. Both have the fault in a smaller form and neither is changed here (the issue's ruling): what is wrong today is
-// written down as it is, and each proposed seat is held to clear all of it. When a seat lands, move the map to the block above. `ein_qasab_3` also strands a
-// vehicle today: its `rocket_battery` falls in a pocket of the valley with no way to the player.
-describe.each([
-  { id: 'ein_qasab_3' as const, marsh: { kdf: 4, sarim: 1 }, unrouted: { kdf: ['rocket_battery@32,26'], sarim: [] }, proposed: [31, 8] as const },
-  { id: 'jebel_matar' as const, marsh: { kdf: 1, sarim: 0 }, unrouted: { kdf: [], sarim: [] }, proposed: [22, 15] as const },
-])('the Free Play opposition on $id: reported, not changed (GH-3196)', ({ id, marsh, unrouted, proposed }) => {
-  for (const play of ['kdf', 'sarim'] as const) {
-    it(`${play}: placed and not walled in; today's marsh and route faults are as written, and the proposed seat has none`, () => {
-      for (const [hostile, onMarsh, noRoute] of [
-        [sandboxAnchors(maps[id]).hostile, marsh[play], unrouted[play]],
-        [proposed, 0, []],
-      ] as const) {
-        const got = opposition(id, play, hostile);
-        expect(got.bodies).toBe(BODIES[play]);
-        expect(got.onMarsh).toBe(onMarsh);
-        expect(got.onBlocked).toEqual([]);
-        expect(got.vehicles).toBeGreaterThan(0);
-        expect(got.noRoute).toEqual(noRoute);
-      }
+    it(`${play} Free Play opens quiet: nobody fires before an order`, () => {
+      expect(opposition(id, play, sandboxAnchors(maps[id]).hostile).shots()).toBe(0);
     });
   }
 });

@@ -974,8 +974,8 @@ its freeze script returns. 23 frames each.
 
 **P5 (maps):**
 - A named hostile seat for `ein_qasab`: **done (GH-3196).** The contact-range heuristic resolved to `causeway_n` (22, 12);
-  `SANDBOX_SEATS` now puts the opposition on the crest just west of the hamlet, at (38, 23). `sandbox-seats.test.ts` holds it,
-  and records that `ein_qasab_3` and `jebel_matar` still pick seats with units on marsh (proposals in the test, not applied).
+  `SANDBOX_SEATS` now puts the opposition on the crest just west of the hamlet, at (38, 23). `ein_qasab_3` (31, 8) and
+  `jebel_matar` (22, 15) had the same fault and have seats too. `sandbox-seats.test.ts` holds all three.
 - The causeway doctrine pin must key on marsh wading (foot baseline wades 6 tiles, vehicle 0), not on foot avoiding an `r` tile:
   the causeways run continuous across x 13-37, so every foot route crosses one.
 - Ein Qasab final, the distinctness and visibility reports, Jebel Matar, the `wet` and `wet-downs` scenarios, and the Free Play

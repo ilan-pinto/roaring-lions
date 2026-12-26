@@ -192,8 +192,8 @@ describe('sandboxAnchors is engine-independent', () => {
     // 2026-11-01, GH-913; wadi_tarfan_l and milh_flats_l, 2026-11-02, GH-920; long_crest, 2026-12-02, GH-2003) are the exception: they name their seats, which are read by
     // name before any distance is taken, so their entries are their own
     // `versus_0`/`versus_1` markers. `beit_sahwan_4` (GH-1895) is the other: its hostile anchor is the measured
-    // `SANDBOX_SEATS` entry (4,26), not the heuristic's (44,24), which stood the forces 16.1 tiles apart. So is `ein_qasab` (GH-3196): its hostile anchor is the
-    // entry (38,23) by the hamlet, not the heuristic's (22,12) on the north causeway.
+    // `SANDBOX_SEATS` entry (4,26), not the heuristic's (44,24), which stood the forces 16.1 tiles apart. So are the three wetland maps
+    // (GH-3196): their hostile anchors are entries off the marsh, not the heuristic's (22,12), (23,25) and (22,13).
     const pinned: Record<string, { friendly: number[]; hostile: number[] }> = JSON.parse(
       readFileSync(new URL('./sandbox-anchors.pinned.json', import.meta.url), 'utf8')
     );
@@ -203,9 +203,10 @@ describe('sandboxAnchors is engine-independent', () => {
     }
   });
   it('a measured sandbox seat is 20 tiles apart or more, and only exists while the heuristic would pick closer (GH-1895)', () => {
-    // Two reasons put a map in the table. This rule is the GH-1895 one, too close; `ein_qasab` is the GH-3196 one, the wrong ground (`sandbox-seats.test.ts`).
-    expect(Object.keys(SANDBOX_SEATS)).toEqual(['beit_sahwan_4', 'ein_qasab']);
-    for (const [id, seats] of Object.entries(SANDBOX_SEATS).filter(([map]) => map !== 'ein_qasab')) {
+    // Two reasons put a map in the table. This rule is the GH-1895 one, too close; the three wetland maps are the GH-3196 one, the wrong ground
+    // (`sandbox-seats.test.ts`).
+    expect(Object.keys(SANDBOX_SEATS)).toEqual(['beit_sahwan_4', 'ein_qasab', 'ein_qasab_3', 'jebel_matar']);
+    for (const [id, seats] of Object.entries(SANDBOX_SEATS).filter(([map]) => map === 'beit_sahwan_4')) {
       const map = maps[id as keyof typeof maps] as Parameters<typeof sandboxAnchors>[0];
       const far = (a: { friendly: readonly number[]; hostile: readonly number[] }): number => Math.sqrt((a.friendly[0] - a.hostile[0]) ** 2 + (a.friendly[1] - a.hostile[1]) ** 2);
       // The entry is what is returned, and it keeps the forces apart ...
