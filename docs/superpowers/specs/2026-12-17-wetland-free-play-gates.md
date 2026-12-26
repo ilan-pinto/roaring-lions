@@ -84,6 +84,7 @@ reads are on file, starting with `ein_qasab`.
 - **A budget trap if the terebinth is reused as the oak.**
   - The terebinth was re-cut at **9,000 triangles** (the lead's pick, 313200972). The wetland tree cap is **2,500** (spec §2.8).
   - `ein_qasab_3` already places **872,101 triangles, 96.9% of the 0.9 M decor ceiling**, with trees at their Meshy caps. Source: `tools/src/ein_qasab_3_marsh.test.ts`, "the placed-decor triangle census (MDD G7)". `ein_qasab` reads 809,940 (90%).
+  - **Closed by GH-3195 (26 Dec):** `tools/src/wetland-census.test.ts` now counts the GLBs the catalogue draws, on all three maps, and holds the caps on the shipped files. The next four lines are the state before it.
   - **That test would not catch a heavier tree.** It counts every tree at a LITERAL cap (`TRIS`, lines 108 to 140) and never reads a GLB.
   - I found no decor-tree triangle cap in `tools/validate_mesh_assets.py`, which caps props only (`PROP_TRI_CAPS`).
   - A 9,000-triangle oak would leave every check green while the real `ein_qasab_3` census rose past the 0.9 M ceiling. Whoever swaps the rows must re-run `tools/terrain/wetland_census.py` with the new GLBs' counts and update the literals.

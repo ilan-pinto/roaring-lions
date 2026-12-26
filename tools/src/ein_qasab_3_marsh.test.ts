@@ -7,12 +7,9 @@
 // placed-decor triangle census against the 0.9 M ceiling (rain-terrain spec decision 11), which
 // MDD G7 flagged for exactly this map: 370 marsh tiles at three reed clumps a tile.
 //
-// The census is `tools/terrain/wetland_census.py` read by a test. It counts the oak, willow and
-// shrub at their Meshy CAPS (the worst case: those three families are stand-ins until P3), the
-// reeds and wet grass at their builders' triangle counts, and the rocks at the shipped GLBs'.
-// The per-variant figures below are LITERALS from that tool, run on this commit; the placement
-// counts are the placer's own output. The same tool reads 809,940 on `ein_qasab` (90%), which is
-// the number the spec records, so the figures are not a re-derivation of the code under test.
+// The census counts the GLBs that mesh-catalogue.ts draws (`wetland-census.ts`), with the oak, willow
+// and shrub at their approved CAPS here: the worst case GH-3059 may ship. All three rain maps, the
+// shipped files as they are and the caps themselves are in `wetland-census.test.ts`.
 //
 // Oracles are literals. `marshWaterAt` and `decorPlacements` are the only imports from the code
 // under test, because the share and the counts ARE their output.
@@ -23,6 +20,7 @@ import { maps } from '@lions/data/content';
 import { decorPlacements, type TerrainInput } from '../../packages/render/src/three/terrain/index';
 import { buildTerrainSurface } from '../../packages/render/src/three/terrain/surface';
 import { terrainTonesFor } from '../../packages/app/src/terrain-themes';
+import { cappedTriangles, census, placedVariants } from './wetland-census';
 import { marshWaterAt } from '../../packages/render/src/three/terrain/shared';
 
 const json = maps.ein_qasab_3 as MapJson;
@@ -106,55 +104,9 @@ describe('Ein Qasab III: the fen (S-4)', () => {
 });
 
 describe('Ein Qasab III: the placed-decor triangle census (MDD G7)', () => {
-  /** Triangles per placement, by `<family>_<variant>`, from tools/terrain/wetland_census.py: reed and wet
-   *  grass from their builders, rock/boulder/slab from the shipped GLBs, the three Meshy families at
-   *  their caps (oak 2,500, willow 2,500, shrub 600). */
-  const TRIS: Record<string, number> = {
-    reed_0: 388,
-    reed_1: 390,
-    reed_2: 382,
-    wet_grass_0: 198,
-    wet_grass_1: 198,
-    wet_grass_2: 198,
-    oak_0: 2500,
-    oak_1: 2500,
-    oak_2: 2500,
-    willow_0: 2500,
-    willow_1: 2500,
-    willow_2: 2500,
-    shrub_0: 600,
-    shrub_1: 600,
-    shrub_2: 600,
-    rock_0: 229,
-    rock_1: 200,
-    rock_2: 218,
-    boulder_0: 347,
-    boulder_1: 326,
-    boulder_2: 330,
-    slab_0: 280,
-    slab_1: 269,
-    slab_2: 233,
-  };
-  const CEILING = 900_000;
-
-  function census(): { total: number; byFamily: Record<string, number> } {
-    const { input, surface } = build();
-    const byFamily: Record<string, number> = {};
-    let total = 0;
-    for (const p of decorPlacements(input, undefined, surface)) {
-      const key = `${p.family}_${p.variant}`;
-      const t = TRIS[key];
-      if (t === undefined) throw new Error(`no triangle figure for ${key}: the census table is stale`);
-      total += t;
-      byFamily[p.family] = (byFamily[p.family] ?? 0) + t;
-    }
-    return { total, byFamily };
-  }
-
   it('is under the 0.9 M ceiling with the trees at their caps, and the reeds are the biggest load', () => {
-    const { total, byFamily } = census();
-    console.info(`ein_qasab_3 placed decor: ${total.toLocaleString()} triangles (${((total / CEILING) * 100).toFixed(1)}% of ${CEILING.toLocaleString()})`, byFamily);
-    expect(total).toBeLessThanOrEqual(CEILING);
+    const { total, byFamily } = census(placedVariants(build().input), cappedTriangles);
+    expect(total).toBeLessThanOrEqual(900_000);
     // Not vacuous: the census counted a real fen (872,101 on this commit), and the reeds lead it. The floor
     // is low on purpose: narrowing each channel to 2 rows (MDD 3.3's lever, about -100 k) must stay legal.
     expect(total).toBeGreaterThan(500_000);
