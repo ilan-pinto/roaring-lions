@@ -148,6 +148,12 @@
 // west grounds (west_a (12,14) -> (12,16), west_b (12,28) -> (12,29)). Only a versus points room on that map reads them; no mission does, a
 // versus room keeps no mid-mission save, and no pin, snapshot row or `tuning.ts` export moved: the epoch stays 10 and the fingerprint follows
 // the file (2748736289 -> 1873924556 on dev a7046a608; a branch that lands first and moves the record takes this line's number again).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1873924556 } as const;
+// Epoch 10, fingerprint 134374645: Milh Flats' points race (GH-2981). `data/maps/milh_flats.json` moves its two tell zones off the blocked
+// crown (tell_nw [6,6,10,10] -> [8,8,9,9], tell_se [32,32,10,10] -> [31,31,9,9]) and the generated `data/maps/milh_flats_l.json` follows
+// ([17,17,10,10] -> [20,20,9,9], [69,69,10,10] -> [67,67,9,9]). No tile, marker or other zone moves. No mission plays either map; a zone
+// rectangle is read by a versus points room and by the large map's income rules, a versus room keeps no mid-mission save, and no pin,
+// snapshot row or `tuning.ts` export moved: the epoch stays 10 and the fingerprint follows the files (1873924556 -> 134374645 on c87596894;
+// a branch that lands first and moves the record takes this line's number again).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 134374645 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

@@ -130,6 +130,34 @@ describe('the shipped win-mode files', () => {
     ]);
   });
 
+  it('GH-2981: Milh Flats\' two tells, on both sizes: 9 by 9, the one middle tile open knoll ground, point twins, no tile shared with another scoring ground', () => {
+    // Literals from the judgement of 26 Dec 2026 (bot games, joint driving change). The bot aims at a ground's MIDDLE tile. At 10 by 10 on
+    // (6,6) and (32,32) both seats' middle tiles were the tell's blocked crown, so a group stood off the ground it was sent to: west 41.2%
+    // (39.3-43.2) on 2,400 fresh seeds, 47.6% (45.6-49.6) here, and 50.0% with every start moved by up to 0.05 tile. The large map is
+    // generated from the small one and had the same blocked aim tiles: west 43.9% -> 50.2% on 1,200 seeds. A 10 by 10 on (8,8) reads as
+    // well but shares a corner tile with Bir Milh, where one unit would score for both. Read the room again before changing a number.
+    const raw = maps as unknown as Record<string, { width: number; rows: string[]; zones: Record<string, number[]> }>;
+    const overlap = (a: number[], b: number[]): boolean =>
+      (a[0] as number) < (b[0] as number) + (b[2] as number) && (b[0] as number) < (a[0] as number) + (a[2] as number) &&
+      (a[1] as number) < (b[1] as number) + (b[3] as number) && (b[1] as number) < (a[1] as number) + (a[3] as number);
+    for (const [id, nw, se] of [
+      ['milh_flats', [8, 8, 9, 9], [31, 31, 9, 9]],
+      ['milh_flats_l', [20, 20, 9, 9], [67, 67, 9, 9]],
+    ] as const) {
+      const map = raw[id]!;
+      expect(map.zones.tell_nw, id).toEqual(nw);
+      expect(map.zones.tell_se, id).toEqual(se);
+      // An odd side has one middle tile, the same for both seats; `n` is a knoll, open ground.
+      for (const z of [nw, se]) expect(map.rows[z[1] + 4]![z[0] + 4], `${id} middle of ${z.join(',')}`).toBe('n');
+      // Half-turn twins about the map's centre.
+      expect(nw[0] + se[0] + 9, id).toBe(map.width);
+      expect(nw[1] + se[1] + 9, id).toBe(map.width);
+      const grounds = shipped.find((s) => s.doc.map === id)!.doc.modes.points!.zones.map((z) => z.zone);
+      expect(grounds, id).toEqual(['bir_milh', 'tell_nw', 'tell_se', 'knoll_0', 'knoll_1']);
+      for (const a of grounds) for (const b of grounds) if (a < b) expect(overlap(map.zones[a]!, map.zones[b]!), `${id} ${a} ${b}`).toBe(false);
+    }
+  });
+
   it('GH-976 P4: the symmetric maps are point-symmetric tile for tile (rows and elevation), the two others are not: so the symmetry the next tests ask is a fact about the map', () => {
     type M = { width: number; height: number; rows: string[]; elevation?: string[] };
     const asym = (m: M, grid: string[]): number => { let n = 0; for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) if (grid[y][x] !== grid[m.height - 1 - y][m.width - 1 - x]) n++; return n; };
