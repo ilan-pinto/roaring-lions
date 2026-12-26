@@ -935,6 +935,9 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   }
   if (r.pos !== bytes.length) throw new SnapshotRefused('trailing bytes');
 
+  // GH-2451: the tunnel scans' lit-tile count (kept off the instance, so no row), recounted from the `trail` column written above.
+  sim.recountTrail();
+
   // The flow-field pool, rebuilt from its keys against the masks and elevation written above.
   // `restoreFieldPool` validates before it writes and throws a plain Error, which `restoreSim` wraps.
   sim.restoreFieldPool(parseFieldPoolKeys(tail[POOL_TAIL_KEY]));

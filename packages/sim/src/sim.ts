@@ -2141,6 +2141,19 @@ interface DetectionScan {
   all: boolean;
 }
 const DET_SCAN = new WeakMap<object, DetectionScan>();
+/** GH-2451: each Sim's tunnel-scan skip data, kept OFF the instance as `DET_SCAN` is, so the snapshot census never sees it and
+ *  the schema digest does not move. `box` holds each route's tile bounding box (`[minX, minY, maxX, maxY]` at `4 * r`), a pure
+ *  function of `tnTiles` (config, built by addTunnel); `lit` counts the non-zero tiles of `trail`, a pure function of that grid.
+ *  Made on first use (`trailScan`); kept in step by addTunnel, stampTrail (`lightTrail`) and the decay; recounted by restoreSim
+ *  (`recountTrail`). Neither is match state, and neither changes an outcome while `lit` is never BELOW the lit tiles: both
+ *  then only skip walks that find nothing. Unlike DET_SCAN, `lit` carries from tick to tick, so a count left too low (an
+ *  outside write that lights a tile without recountTrail) WOULD hide spoil; every sim write keeps it exact, and the golden
+ *  battle and the snapshot witnesses go red if a write path or the restore stops keeping it. */
+interface TrailScan {
+  lit: number;
+  box: Int32Array;
+}
+const TRAIL_SCAN = new WeakMap<object, TrailScan>();
 
 export class Sim {
   readonly width: number;
@@ -2851,7 +2864,9 @@ export class Sim {
   private tunnelCount_ = 0;
   /** Surface spoil density per tile, 0-255. Presentation reads it; detection
    *  uses it to place the tunnel's signature. Same shape as the smoke grid.
-   *  Snapshot STATE, not derived (snapshot-schema.ts): see the note in hash(). */
+   *  Snapshot STATE, not derived (snapshot-schema.ts): see the note in hash().
+   *  Written only by stampTrail and the decay, which keep the lit count (`TRAIL_SCAN`, GH-2451) in step; a fixture that
+   *  LIGHTS a tile from outside calls `recountTrail` after (a count left too high only costs the walk). */
   readonly trail: Uint8Array;
 
   // --- projectile SoA (ring) ---
@@ -4943,6 +4958,7 @@ export class Sim {
       }
     }
     this.tnTiles.push(tiles);
+    this.boxRoute(this.trailScan().box, id); // GH-2451: the route's tile box, beside its tiles
     // A sensor structure raised before this route: add the route's bit to its mask.
     for (let st = 0; st < this.structureCount_; st++) {
       const a = this.structureTypes[this.stTypeIdx[st]].aura;
@@ -8380,16 +8396,73 @@ export class Sim {
       const [x, y] = pointAtDistance(points, d);
       const tx = x >> 16;
       const ty = y >> 16;
-      if (tx >= 0 && ty >= 0 && tx < this.width && ty < this.height) {
-        this.trail[ty * this.width + tx] = TRAIL_MAX;
-      }
+      if (tx >= 0 && ty >= 0 && tx < this.width && ty < this.height) this.lightTrail(ty * this.width + tx);
     }
     const [ex, ey] = pointAtDistance(points, to);
     const etx = ex >> 16;
     const ety = ey >> 16;
-    if (etx >= 0 && ety >= 0 && etx < this.width && ety < this.height) {
-      this.trail[ety * this.width + etx] = TRAIL_MAX;
+    if (etx >= 0 && ety >= 0 && etx < this.width && ety < this.height) this.lightTrail(ety * this.width + etx);
+  }
+
+  /** Fresh spoil on one trail tile: TRAIL_MAX, and one more lit tile if it was dark (GH-2451). */
+  private lightTrail(k: number): void {
+    if (this.trail[k] === 0) this.trailScan().lit++;
+    this.trail[k] = TRAIL_MAX;
+  }
+
+  /**
+   * @internal (GH-2451) The lit count is kept off the instance (`TRAIL_SCAN`), so the snapshot codec recounts it from the
+   * `trail` column a restore has just written. A test or probe fixture that LIGHTS a `trail` tile directly calls it too,
+   * after its writes: a count left at 0 under lit spoil would skip the scan that should see it (a count left too HIGH only
+   * costs the walk). O(cells) a call; nothing in the tick calls it.
+   */
+  recountTrail(): void {
+    this.trailScan().lit = this.countLit();
+  }
+
+  private countLit(): number {
+    let n = 0;
+    for (let i = 0; i < this.trail.length; i++) if (this.trail[i] !== 0) n++;
+    return n;
+  }
+
+  /** GH-2451: this Sim's scan skip data (`TRAIL_SCAN`), made on first use: once per Sim, never per tick. */
+  private trailScan(): TrailScan {
+    let t = TRAIL_SCAN.get(this);
+    if (t === undefined) {
+      // made by the first addTunnel at the latest, which boxes each route itself right after (the only box writer)
+      t = { lit: this.countLit(), box: new Int32Array(4 * MAX_TUNNELS) };
+      TRAIL_SCAN.set(this, t);
     }
+    return t;
+  }
+
+  /** GH-2451: route `r`'s tile bounding box into `box` at `4 * r`, `[minX, minY, maxX, maxY]` over `tnTiles[r]`. A route with
+   *  no tile on the map gets `[width, height, -1, -1]`, which a window misses unless it covers the whole map (then the walk
+   *  finds no route tile, so the skip stays exact either way). Called only by addTunnel, right after `tnTiles` takes the route. */
+  private boxRoute(box: Int32Array, r: number): void {
+    let minX = this.width;
+    let minY = this.height;
+    let maxX = -1;
+    let maxY = -1;
+    for (const k of this.tnTiles[r]) {
+      const tx = k % this.width;
+      const ty = (k - tx) / this.width;
+      if (tx < minX) minX = tx;
+      if (ty < minY) minY = ty;
+      if (tx > maxX) maxX = tx;
+      if (ty > maxY) maxY = ty;
+    }
+    box[4 * r] = minX;
+    box[4 * r + 1] = minY;
+    box[4 * r + 2] = maxX;
+    box[4 * r + 3] = maxY;
+  }
+
+  /** GH-2451, tests only: the lit count and route `r`'s box, `[minX, minY, maxX, maxY]`. Read-only; changes nothing. */
+  debugTrailScan(r: number): { lit: number; box: [number, number, number, number] } {
+    const t = this.trailScan();
+    return { lit: t.lit, box: [t.box[4 * r], t.box[4 * r + 1], t.box[4 * r + 2], t.box[4 * r + 3]] };
   }
 
   private stepSurfacing(): void {
@@ -8944,6 +9017,13 @@ export class Sim {
   /** Best observation any unit of `side` has on route `r` this tick: the
    *  strongest single trail tile it can see. Zero when nobody sees any spoil. */
   private trailStrengthFor(side: number, r: number): Fx {
+    // GH-2451: two exact skips, each of a walk that could only meet `density === 0` or `tunnelOfTile === 0` (both checked
+    // before any sum, `losRay` or division): no spoil anywhere, or a window that misses the route's box. The result is a max
+    // over the same candidates, so neither skip changes it.
+    const scan = this.trailScan();
+    if (scan.lit === 0) return 0;
+    const box = scan.box;
+    const b = 4 * r;
     let best = 0;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || this.side[i] !== side || this.tunnelIn[i] >= 0) continue;
@@ -8953,6 +9033,7 @@ export class Sim {
       // `sight` is Fx tiles on UnitType (there is no integer form); the scan
       // window wants whole tiles, so round up to avoid clipping the last ring.
       const reach = fx.toInt(fx.ceil(type.sight));
+      if (px + reach < box[b] || py + reach < box[b + 1] || px - reach > box[b + 2] || py - reach > box[b + 3]) continue;
       for (let ty = py - reach; ty <= py + reach; ty++) {
         for (let tx = px - reach; tx <= px + reach; tx++) {
           if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) continue;
@@ -8982,6 +9063,8 @@ export class Sim {
    *  the carrier's entity id, or -1 when none sees it — callers that only
    *  need the boolean fact use `>= 0`. */
   private markerSeeingRoute(side: number, r: number): number {
+    const box = this.trailScan().box;
+    const b = 4 * r;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || this.side[i] !== side || this.tunnelIn[i] >= 0) continue;
       const type = this.unitTypes[this.typeIdx[i]];
@@ -8989,8 +9072,10 @@ export class Sim {
       const px = this.posX[i] >> 16;
       const py = this.posY[i] >> 16;
       // Whole-tile scan window, rounded up so the last ring is not clipped —
-      // trailStrengthFor's rule.
+      // trailStrengthFor's rule, and its box skip (GH-2451): a window that misses the route's box meets only
+      // `tunnelOfTile === 0`, so skipping it cannot change the first hit.
       const reach = fx.toInt(fx.ceil(type.sight));
+      if (px + reach < box[b] || py + reach < box[b + 1] || px - reach > box[b + 2] || py - reach > box[b + 3]) continue;
       for (let ty = py - reach; ty <= py + reach; ty++) {
         for (let tx = px - reach; tx <= px + reach; tx++) {
           if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) continue;
@@ -15511,9 +15596,16 @@ export class Sim {
     // to refuse.
     if (this.tickCount % TRAIL_DECAY_EVERY === 0) {
       const trail = this.trail;
+      const scan = this.trailScan();
       for (let i = 0; i < trail.length; i++) {
         const v = trail[i];
-        if (v !== 0) trail[i] = v > TRAIL_DECAY ? v - TRAIL_DECAY : 0;
+        if (v === 0) continue;
+        if (v > TRAIL_DECAY) {
+          trail[i] = v - TRAIL_DECAY;
+        } else {
+          trail[i] = 0;
+          scan.lit--; // GH-2451: one tile fewer lit
+        }
       }
     }
   }
