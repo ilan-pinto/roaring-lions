@@ -360,7 +360,7 @@ describe('deviceTypes is pinned to data/devices.json', () => {
       penetration: 120,
       suppression: 90,
       signature: 0.15,
-      munition: 'demolition',
+      munition: 'buried_charge',
     });
   });
 });

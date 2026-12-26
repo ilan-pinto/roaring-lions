@@ -170,6 +170,9 @@ import armorPenetration from '../../../data/vfx/armor_penetration.json';
 import wreckSmoulder from '../../../data/vfx/wreck_smoulder.json';
 import apsLaunch from '../../../data/vfx/aps_launch.json';
 import demolitionBlast from '../../../data/vfx/demolition_blast.json';
+// GH-2887: a buried roadside charge's own blast (soil first, a small flame, a brown column that hangs) and its under-hull flank variant, by id.
+import buriedChargeBlast from '../../../data/vfx/buried_charge_blast.json';
+import buriedChargeFlank from '../../../data/vfx/buried_charge_flank.json';
 // GH-1197 P3: masonry dust at a building's hit face, spawned by name on an explosive direct-fire hit.
 import buildingHitDust from '../../../data/vfx/building_hit_dust.json';
 import smokeDischarge from '../../../data/vfx/smoke_discharge.json';
@@ -729,6 +732,8 @@ export const vfxEmitters = [
   wreckSmoulder,
   apsLaunch,
   demolitionBlast,
+  buriedChargeBlast,
+  buriedChargeFlank,
   // GH-1197 P3: by id (`BUILDING_HIT_DUST_EMITTER_ID`), at the hit face of a building an explosive round struck.
   buildingHitDust,
   smokeDischarge,

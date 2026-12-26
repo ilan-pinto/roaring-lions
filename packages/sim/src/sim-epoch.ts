@@ -144,6 +144,10 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 10, fingerprint 2224564634: the roadside charge's `munition` goes from `demolition` to `buried_charge` (GH-2887, a presentation class in
+// `data/vfx/munitions.json`). `data/devices.json` is in the content pin as a whole file, and `munition` is the one field in it that only the
+// renderer reads (`deviceMunition`); no code in packages/sim reads it. No pin, `tuning.ts` export, snapshot row or sim-read data field moved, so every world
+// plays byte for byte as before: the epoch stays 10 and only the fingerprint follows the content (2748736289 -> 2224564634, on dev's pilot, officer and device pins).
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2224564634 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

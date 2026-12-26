@@ -1,5 +1,5 @@
 /**
- * GH-7 S5: `device-marks.ts` against literals -- the roadside charge's 0.75 trigger and 1.6 splash and its `demolition` class
+ * GH-7 S5: `device-marks.ts` against literals -- the roadside charge's 0.75 trigger and 1.6 splash and its `buried_charge` class
  * (data/devices.json), and the contact ladder's three levels (0 unseen, 1 suspected, 2 identified).
  */
 import { describe, expect, it } from 'vitest';
@@ -24,8 +24,8 @@ describe('deviceMarkOf', () => {
 });
 
 describe('deviceMunition', () => {
-  it('is the demolition class at the type\'s own 1.6-tile splash', () => {
-    expect(deviceMunition('roadside_charge')).toEqual({ cls: 'demolition', splash: 1.6 });
+  it('is the buried_charge class at the type\'s own 1.6-tile splash', () => {
+    expect(deviceMunition('roadside_charge')).toEqual({ cls: 'buried_charge', splash: 1.6 });
   });
 
   it('is null for a type the catalogue lacks', () => {
