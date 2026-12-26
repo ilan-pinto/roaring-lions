@@ -53,6 +53,33 @@ function compose(extra: { cliffs?: true; clumps?: true } = {}): { input: Terrain
   return { input: built.composed.input as TerrainInput, decor: built.composed.decorPlacements, tones };
 }
 
+/** The drawn surface of tile `t` of a built ground at `(px, pz)` seen from above: the highest up-facing triangle over the point
+ *  (with `faces`, a face counts too), or null. */
+function drawnOn(g: ReturnType<typeof buildGroundTiled>, t: number, px: number, pz: number, faces = false): number | null {
+  const P = g.mesh.positions;
+  const I = g.mesh.indices;
+  const wall = g.mesh.wallAlbedo as Float32Array;
+  let best: number | null = null;
+  for (let k = g.indexStart[t] as number; k < (g.indexStart[t + 1] as number); k += 3) {
+    const a = I[k] as number;
+    const b = I[k + 1] as number;
+    const c = I[k + 2] as number;
+    if (!faces && (wall[a] as number) >= 0) continue;
+    const ax = P[a * 3] as number, az = P[a * 3 + 2] as number;
+    const bx = P[b * 3] as number, bz = P[b * 3 + 2] as number;
+    const cx = P[c * 3] as number, cz = P[c * 3 + 2] as number;
+    const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(den) < 1e-12) continue;
+    const w0 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / den;
+    const w1 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / den;
+    const w2 = 1 - w0 - w1;
+    if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
+    const h = w0 * (P[a * 3 + 1] as number) + w1 * (P[b * 3 + 1] as number) + w2 * (P[c * 3 + 1] as number);
+    if (best === null || h > best) best = h;
+  }
+  return best;
+}
+
 const today = compose();
 const cliffs = compose({ cliffs: true });
 const clumps = compose({ clumps: true });
@@ -309,31 +336,10 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     }
     return best;
   };
-  /** The drawn surface of tile `t` at `(px, pz)` seen from above: the highest up-facing triangle over the point, or null. */
   const P = after.mesh.positions;
   const I = after.mesh.indices;
   const wall = after.mesh.wallAlbedo as Float32Array;
-  const drawnAt = (t: number, px: number, pz: number, faces = false): number | null => {
-    let best: number | null = null;
-    for (let k = after.indexStart[t] as number; k < (after.indexStart[t + 1] as number); k += 3) {
-      const a = I[k] as number;
-      const b = I[k + 1] as number;
-      const c = I[k + 2] as number;
-      if (!faces && (wall[a] as number) >= 0) continue;
-      const ax = P[a * 3] as number, az = P[a * 3 + 2] as number;
-      const bx = P[b * 3] as number, bz = P[b * 3 + 2] as number;
-      const cx = P[c * 3] as number, cz = P[c * 3 + 2] as number;
-      const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-      if (Math.abs(den) < 1e-12) continue;
-      const w0 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / den;
-      const w1 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / den;
-      const w2 = 1 - w0 - w1;
-      if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
-      const h = w0 * (P[a * 3 + 1] as number) + w1 * (P[b * 3 + 1] as number) + w2 * (P[c * 3 + 1] as number);
-      if (best === null || h > best) best = h;
-    }
-    return best;
-  };
+  const drawnAt = (t: number, px: number, pz: number, faces = false): number | null => drawnOn(after, t, px, pz, faces);
 
   it('cuts each cliff tile into blocks that cover it exactly once', () => {
     for (const t of cliffTiles) {
@@ -355,7 +361,8 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     }
   });
 
-  it('no bay runs deeper than 0.45 of a tile from the line it opens on, and a bay opens on a side, never on a corner alone', () => {
+  it('the foot steps in by a wedge and no more: no ground inside a tile line lies deeper than 0.14 of a tile (0.42 m), and none at a corner alone', () => {
+    // Round 1's bays were floors up to 0.45 of a tile deep, and read as strips of open earth inside the outline.
     let bays = 0;
     for (const t of cliffTiles) {
       const x = t % width;
@@ -373,14 +380,12 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
           const vx = part.xs[i] as number;
           const vz = part.zs[i] as number;
           const depth = s.bayDx > 0 ? ox + 1 - vx : s.bayDx < 0 ? vx - ox : s.bayDy > 0 ? oy + 1 - vz : vz - oy;
-          expect(depth).toBeLessThanOrEqual(0.45 + 1e-9);
+          expect(depth).toBeLessThanOrEqual(0.14 + 1e-9);
           expect(depth).toBeGreaterThanOrEqual(-1e-9);
         }
-        // Where its floor runs on into the next tile along the face, that tile drops to the same side.
-        expect(elevation[(y + s.bayDy) * width + x + s.bayDx] as number).toBeLessThanOrEqual((elevation[t] as number) - 1);
       }
     }
-    expect(bays).toBeGreaterThan(300);
+    expect(bays).toBeGreaterThan(150);
   });
 
   it('a pit has walls: a block below the flat-topped tile to its west gets a face that closes the step', () => {
@@ -452,8 +457,8 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     expect(closed).toBe(low);
   });
 
-  it('a blocked tile never looks open: beyond half a tile from every drop, the rock stands at least 0.23 m over the lowest ground beside it', () => {
-    // 0.3 of a level is 0.23 m. A bay's floor lies at the open ground's height, so this is the rule that keeps a bay shallow.
+  it('a blocked tile never looks open: beyond 0.16 of a tile from every drop, the rock stands at least 0.23 m over the lowest ground beside it', () => {
+    // 0.3 of a level is 0.23 m. The wedge at the foot lies at the open ground's height, so this is the rule that keeps it thin.
     let seen = 0;
     for (const t of cliffTiles) {
       const x = t % width;
@@ -464,7 +469,7 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
         for (let i = 0; i < 9; i++) {
           const px = x + (i + 0.5) / 9;
           const pz = y + (j + 0.5) / 9;
-          if (footDistance(t, px, pz) <= 0.5) continue;
+          if (footDistance(t, px, pz) <= 0.16) continue;
           // Something is drawn over every point: a block's top, or the leaning face of the block beside it.
           expect(drawnAt(t, px, pz, true)).not.toBeNull();
           const h = drawnAt(t, px, pz);
@@ -474,12 +479,12 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
         }
       }
     }
-    expect(seen).toBeGreaterThan(2000);
+    expect(seen).toBeGreaterThan(8000);
   });
 
-  it('the first face: walking in from a drop\'s tile line, rock at least half the drop high, and at least 0.4 m, is met within half a tile', () => {
-    // 0.52 of a level is 0.4 m. Before it lies either nothing (the face stands on the line) or a bay's floor at the ground's
-    // own height, which a low talus lifts by 0.24 of a level at most.
+  it('the first face: walking in from a drop\'s tile line, rock at least half the drop high, and at least 0.4 m, is met within 0.16 of a tile', () => {
+    // 0.52 of a level is 0.4 m. Before it lies either nothing (the face stands on the line) or the wedge of ground a face that
+    // lies across the line leaves, which a low talus lifts by 0.24 of a level at most.
     let onLine = 0;
     let inBay = 0;
     for (const t of cliffTiles) {
@@ -527,15 +532,15 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
               met = d;
             }
           }
-          // Rock is met, or the floor that is this foot's own stops within 0.45 of a tile.
-          expect(open).toBeLessThanOrEqual(0.45);
+          // Rock is met, or the ground that is this foot's own stops within 0.16 of a tile (the walk steps by 0.02).
+          expect(open).toBeLessThanOrEqual(0.16);
           if (met < 0) continue;
           if (met < 0.1) onLine++;
           else inBay++;
         }
       }
     }
-    // The foot is broken, and not gone: both kinds of stretch are common.
+    // The foot is no ruled line, and not gone: a face on the line and a face set in are both common.
     expect(onLine).toBeGreaterThan(400);
     expect(inBay).toBeGreaterThan(300);
   });
@@ -568,10 +573,13 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     expect(lit / faces).toBeLessThan(0.75);
   });
 
-  it('no joint follows the tile grid: of the faces off a tile line, fewer than one in eight runs within 3 degrees of an axis', () => {
-    // Faces at every angle would put 12 in 180, one in fifteen, that near an axis.
-    let off = 0;
+  it('a ledge\'s front lies a little across the wall: of the faces at least 0.3 of a tile long and off a tile line, more than half run 3 to 12 degrees off an axis', () => {
+    // A front parallel to the grid rules a line down the wall; fronts at every angle were round 1's scattered blocks. The faces
+    // within a degree of an axis are the jogs at cracks and the fronts of ledges too narrow to lie across.
+    let long = 0;
+    let across = 0;
     let onAxis = 0;
+    let wild = 0;
     for (const t of cliffTiles) {
       for (let k = after.indexStart[t] as number; k < (after.indexStart[t + 1] as number); k += 3) {
         const a = I[k] as number;
@@ -579,58 +587,197 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
         if ((wall[a] as number) < 0 || (wall[b] as number) < 0) continue;
         const ax = P[a * 3] as number, az = P[a * 3 + 2] as number;
         const bx = P[b * 3] as number, bz = P[b * 3 + 2] as number;
-        const len = Math.hypot(bx - ax, bz - az);
-        // The pair down a face's own side, and a face too short to read.
-        if (len < 0.05) continue;
-        // A face that stands on a tile line, and leans back from it by 0.06 of a tile at most, is the foot itself.
-        const by = (u: number, v: number): boolean => Math.abs(u - Math.round(u)) < 0.065 && Math.abs(v - Math.round(v)) < 0.065 && Math.round(u) === Math.round(v);
-        if (by(ax, bx) || by(az, bz)) continue;
-        off++;
+        if (Math.hypot(bx - ax, bz - az) < 0.3) continue;
+        const onLine = (u: number, v: number): boolean => Math.abs(u - Math.round(u)) < 1e-6 && Math.abs(v - Math.round(v)) < 1e-6 && Math.round(u) === Math.round(v);
+        if (onLine(ax, bx) || onLine(az, bz)) continue;
+        long++;
         const turn = (Math.atan2(Math.abs(bz - az), Math.abs(bx - ax)) * 180) / Math.PI;
-        if (turn < 3 || turn > 87) onAxis++;
+        const off = Math.min(turn, 90 - turn);
+        if (off < 1) onAxis++;
+        else if (off >= 3 && off < 12) across++;
+        else if (off >= 12) wild++;
       }
     }
-    expect(off).toBeGreaterThan(3000);
-    expect(onAxis / off).toBeLessThan(0.125);
+    expect(long).toBeGreaterThan(800);
+    expect(across / long).toBeGreaterThan(0.5);
+    expect(onAxis / long).toBeLessThan(0.33);
+    expect(wild / long).toBeLessThan(0.15);
   });
 
-  it('blocks of clearly different sizes, and wide ones at the face: no row of upright prisms along a foot', () => {
-    // A tile is 9 square metres. A block is every part that shares a seed.
-    const areas = new Map<number, number>();
-    const atFace = new Set<number>();
+  it('a ledge\'s top is a bedding plane, one of six heights in every 1.93 m all over the map; some ledges thick and some thin', () => {
+    // Read off the drawn mesh. The planes, in levels, restated: the faces' bed lines at 0, 0.46, 0.76, 1.42, 1.64 and 2.16 of
+    // every 2.52. A tile's first rock is not a plane: it stands the outline rule's face over the highest ground beside it, half
+    // the drop and 0.52 of a level at least.
+    const PLANES = [0, 0.46, 0.76, 1.42, 1.64, 2.16, 2.52];
+    let ledges = 0;
+    let stepped = 0;
+    const risers: number[] = [];
+    for (const t of cliffTiles) {
+      const top = elevation[t] as number;
+      const first = Math.max(...feetOf(t).map(([, , foot]) => foot + Math.max(0.5 * (top - foot), 0.52)));
+      const heights = new Set<number>();
+      for (let v = after.vertexStart[t] as number; v < (after.vertexStart[t + 1] as number); v++) {
+        if ((wall[v] as number) >= 0) continue;
+        const level = (P[v * 3 + 1] as number) / LEVEL;
+        // Under the first rock lies only the wedge of ground at the foot.
+        if (level < first - 0.05) continue;
+        const is = (at: number): boolean => Math.abs(at - top) < 1e-4 || Math.abs(at - first) < 1e-4 || PLANES.some((plane) => Math.abs(plane - (at % 2.52)) < 1e-4);
+        // The line of earth at the back of a ledge lies 0.04 of a level (3 cm) under the rock it runs along.
+        expect(is(level) || is(level + 0.04)).toBe(true);
+        if (!is(level)) continue;
+        heights.add(Math.round(level * 1e4) / 1e4);
+        if (Math.abs(level - top) < 1e-4 || Math.abs(level - first) < 1e-4) continue;
+        ledges++;
+      }
+      const rising = [...heights].sort((a, b) => a - b);
+      if (rising.length >= 3) stepped++;
+      for (let q = 1; q < rising.length; q++) risers.push((rising[q] as number) - (rising[q - 1] as number));
+    }
+    expect(ledges).toBeGreaterThan(1500);
+    // Half the cut tiles or more show a ledge between their first rock and their top.
+    expect(stepped / cliffTiles.length).toBeGreaterThan(0.5);
+    // A thin riser is under 0.3 of a level (23 cm), a thick one half a level (38 cm) or more.
+    expect(risers.filter((r) => r < 0.3).length).toBeGreaterThanOrEqual(8);
+    expect(risers.filter((r) => r >= 0.5).length).toBeGreaterThan(80);
+  });
+
+  /** Every stretch of wall that looks east (side 0) or south (side 1), drops two levels or more and keeps one top: its line, the
+   *  tiles along it and the tile at index `q` of it. */
+  const wallsSeen = (): { side: number; line: number; from: number; to: number; tileAt: (q: number) => number }[] => {
+    const out: { side: number; line: number; from: number; to: number; tileAt: (q: number) => number }[] = [];
+    for (const side of [0, 1]) {
+      const rows = side === 0 ? width : height;
+      const cols = side === 0 ? height : width;
+      for (let o = 0; o < rows - 1; o++) {
+        const tileAt = (q: number): number => (side === 0 ? q * width + o : o * width + q);
+        const footAt = (q: number): number => (side === 0 ? q * width + o + 1 : (o + 1) * width + q);
+        const ok = (q: number): boolean => q < cols && ctx.mask[tileAt(q)] !== 0 && (elevation[footAt(q)] as number) <= (elevation[tileAt(q)] as number) - 2;
+        for (let i = 0; i < cols; i++) {
+          if (!ok(i)) continue;
+          let j = i;
+          while (ok(j + 1) && elevation[tileAt(j + 1)] === elevation[tileAt(i)]) j++;
+          out.push({ side, line: o + 1, from: i, to: j, tileAt });
+          i = j;
+        }
+      }
+    }
+    return out;
+  };
+
+  it('ledges run through, and the wall changes along its length: walked 0.35 of a tile inside its line, over half the way keeps one height for a tile or more', () => {
+    // Round 1 gave every block its own height, so no height held for more than a block. A wall of four tiles or more still
+    // stands at three heights or more along that walk: it is no ruled bench either.
+    const runs: number[] = [];
+    let longWalls = 0;
+    for (const w of wallsSeen()) {
+      const seen = new Set<number>();
+      let last: number | null = null;
+      let run = 0;
+      for (let q = w.from; q <= w.to; q++) {
+        for (let k = 0; k < 50; k++) {
+          const along = q + (k + 0.5) / 50;
+          const h = drawnAt(w.tileAt(q), w.side === 0 ? w.line - 0.35 : along, w.side === 0 ? along : w.line - 0.35);
+          const r = h === null ? -1 : Math.round(h * 1e4);
+          seen.add(r);
+          if (last !== null && r !== last) {
+            runs.push(run);
+            run = 0;
+          }
+          last = r;
+          run += 0.02;
+        }
+      }
+      runs.push(run);
+      if (w.to - w.from + 1 < 4) continue;
+      longWalls++;
+      expect(seen.size).toBeGreaterThanOrEqual(3);
+    }
+    expect(longWalls).toBeGreaterThanOrEqual(4);
+    const total = runs.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThan(60);
+    const share = (least: number): number => runs.filter((r) => r >= least - 1e-9).reduce((a, b) => a + b, 0) / total;
+    expect(share(1)).toBeGreaterThan(0.5);
+    expect(share(0.5)).toBeGreaterThan(0.75);
+    expect(Math.max(...runs)).toBeGreaterThan(3);
+  });
+
+  it('a ledge crosses the tile line: just each side of the line between two tiles of one wall, the rock stands at one height at over 85 in 100 places', () => {
+    let same = 0;
+    let differ = 0;
+    for (const w of wallsSeen()) {
+      for (let q = w.from; q < w.to; q++) {
+        for (let k = 0; k < 20; k++) {
+          const depth = (k + 0.5) / 20;
+          const a = drawnAt(w.tileAt(q), w.side === 0 ? w.line - depth : q + 1 - 0.002, w.side === 0 ? q + 1 - 0.002 : w.line - depth);
+          const b = drawnAt(w.tileAt(q + 1), w.side === 0 ? w.line - depth : q + 1 + 0.002, w.side === 0 ? q + 1 + 0.002 : w.line - depth);
+          if (a === null || b === null) continue;
+          if (Math.abs(a - b) < 1e-4) same++;
+          else differ++;
+        }
+      }
+    }
+    expect(same + differ).toBeGreaterThan(1000);
+    expect(same / (same + differ)).toBeGreaterThan(0.85);
+  });
+
+  it('a rock one level high is no stair: its own level is reached within 0.45 of a tile of its line', () => {
+    // A broken stretch steps back over three quarters of a tile; on a rock 0.77 m high that would be a ramp of low treads.
+    let seen = 0;
     for (const t of cliffTiles) {
       const x = t % width;
       const y = (t - x) / width;
-      for (const part of cliffTile(ctx, x, y).parts) {
-        if (part.seed.plain) continue;
-        if (!part.seed.bay && part.seed.reach < 0.3) atFace.add(part.seed.key);
-        let a = 0;
-        for (let i = 0; i < part.xs.length; i++) {
-          const j = (i + 1) % part.xs.length;
-          a += (part.xs[i] as number) * (part.zs[j] as number) - (part.xs[j] as number) * (part.zs[i] as number);
+      const top = elevation[t] as number;
+      if (feetOf(t).some(([, , foot]) => foot !== top - 1)) continue;
+      for (let j = 0; j < 9; j++) {
+        for (let i = 0; i < 9; i++) {
+          const px = x + (i + 0.5) / 9;
+          const pz = y + (j + 0.5) / 9;
+          if (footDistance(t, px, pz) < 0.45) continue;
+          expect(drawnAt(t, px, pz)).toBeCloseTo(top * LEVEL, 5);
+          seen++;
         }
-        areas.set(part.seed.key, (areas.get(part.seed.key) ?? 0) + (a / 2) * 9);
       }
     }
-    const all = [...areas.values()].sort((a, b) => a - b);
-    expect(all.length).toBeGreaterThan(1500);
-    const big = all.filter((m2) => m2 >= 1).length / all.length;
-    const small = all.filter((m2) => m2 < 0.33).length / all.length;
-    expect(big).toBeGreaterThan(0.08);
-    expect(big).toBeLessThan(0.25);
-    expect(small).toBeGreaterThan(0.12);
-    // And the largest is at least five times the middle one.
-    expect(all[all.length - 1] as number).toBeGreaterThan(5 * (all[all.length >> 1] as number));
-    // The face: of the rock blocks seeded within 0.3 of a tile of a drop, few are under a third of a square metre. A face
-    // cut from many of those stood as a row of upright prisms (the first Metal sheet showed it).
-    const face = [...atFace].map((k) => areas.get(k) as number);
-    const faceSmall = face.filter((m2) => m2 < 0.33).length / face.length;
-    const faceMid = face.sort((a, b) => a - b)[face.length >> 1] as number;
-    expect(faceSmall).toBeLessThan(0.2);
-    expect(faceMid).toBeGreaterThan(0.5);
-    // About three rock blocks a cliff tile at the face (180 tiles), not five.
-    expect(face.length).toBeGreaterThan(400);
-    expect(face.length).toBeLessThan(600);
+    expect(seen).toBeGreaterThan(300);
+  });
+
+  it('a step between two cut tiles of one level has a face: where the rock drops across their line towards the camera, a face on the line closes it', () => {
+    // Each tile draws its own blocks. Without this the higher ledge of one tile ended in air at the line.
+    let open = 0;
+    let closed = 0;
+    for (const t of cliffTiles) {
+      const x = t % width;
+      const y = (t - x) / width;
+      for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
+        const n = (y + dy) * width + x + dx;
+        if (x + dx >= width || y + dy >= height || ctx.mask[n] === 0 || elevation[n] !== elevation[t]) continue;
+        for (let k = 0; k < 40; k++) {
+          const at = (k + 0.5) / 40;
+          // Right at the line: a front that lies across a wall meets the line at a slant, so a hand's width off it reads another block.
+          const here = drawnAt(t, dx === 1 ? x + 1 - 0.0002 : x + at, dx === 1 ? y + at : y + 1 - 0.0002);
+          const there = drawnAt(n, dx === 1 ? x + 1 + 0.0002 : x + at, dx === 1 ? y + at : y + 1 + 0.0002);
+          if (here === null || there === null || here - there < 0.05 * LEVEL) continue;
+          open++;
+          // A face is drawn in its beds, one above another: together they reach from the lower rock to the higher.
+          let lowest = Infinity;
+          let highest = -Infinity;
+          for (let q = after.indexStart[t] as number; q < (after.indexStart[t + 1] as number); q += 3) {
+            const ids = [I[q] as number, I[q + 1] as number, I[q + 2] as number];
+            if ((wall[ids[0] as number] as number) < 0) continue;
+            if (!ids.every((v) => Math.abs((P[v * 3 + (dx === 1 ? 0 : 2)] as number) - (dx === 1 ? x + 1 : y + 1)) < 1e-6)) continue;
+            const span = ids.map((v) => (P[v * 3 + (dx === 1 ? 2 : 0)] as number) - (dx === 1 ? y : x));
+            if (Math.min(...span) > at + 1e-6 || Math.max(...span) < at - 1e-6) continue;
+            for (const v of ids) {
+              lowest = Math.min(lowest, P[v * 3 + 1] as number);
+              highest = Math.max(highest, P[v * 3 + 1] as number);
+            }
+          }
+          if (highest >= here - 0.02 && lowest <= there + 0.03) closed++;
+        }
+      }
+    }
+    expect(open).toBeGreaterThan(100);
+    expect(closed).toBe(open);
   });
 
   it('lights no straight top edge on a stepped tile: the ground dressing draws nothing on its tile line', () => {
@@ -653,11 +800,12 @@ describe('GH-3187 &cliffs on Tel Marum: the drawn cliff keeps the blocked tiles\
     expect(count(input, tones)).toBe(0);
   });
 
-  it('adds no more than 60,000 triangles to the ground, in the same one mesh', () => {
+  it('adds no more than 25,000 triangles to the ground, in the same one mesh', () => {
+    // Round 1's scattered blocks added 34,700. Tel Marum's ground is 52,100 today.
     const a = before.mesh.indices.length / 3;
     const b = after.mesh.indices.length / 3;
     expect(b).toBeGreaterThan(a + 10000);
-    expect(b).toBeLessThanOrEqual(a + 60000);
+    expect(b).toBeLessThanOrEqual(a + 25000);
   });
 });
 
@@ -810,8 +958,8 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
     expect(gone).toBeGreaterThan(300);
   });
 
-  // An added object on a cliff tile is either in a bay, at the foot's ground, or on the plateau's rim, on the tile's own top:
-  // told apart by height alone (a bay floor is at least a level down; a top block is worn by a quarter of a level at most).
+  // An added object on a cliff tile is on the plateau's rim, on the tile's own top; every other one lies on the open ground at
+  // a foot.
   const onRim = (p: DecorPlacement): boolean => {
     const t = Math.floor(p.z) * width + Math.floor(p.x);
     return ctx.mask[t] !== 0 && p.y > ((elevation[t] as number) - 0.5) * LEVEL;
@@ -820,6 +968,8 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
   const onPlateau = (p: DecorPlacement): boolean => ctx.mask[tileOf(p)] === 0 && flatTop(tileOf(p));
   const plateau = rubble.filter(onPlateau);
   const rim = rubble.filter((p) => !onPlateau(p) && onRim(p));
+  /** The ground as drawn, to ask what an object stands on. */
+  const ground = buildGroundTiled(input, cliffs.tones, BG);
   const foot = rubble.filter((p) => !onPlateau(p) && !onRim(p));
 
   describe('the flat top: bare rock, with a few uneven groups of stones at the foot of steps and behind the rim', () => {
@@ -919,61 +1069,121 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
     });
   });
 
-  it('lays each added object at a foot: on open ground within 0.7 of a tile of the face, or in a bay within a quarter of a tile of the tile line', () => {
-    expect(foot.length).toBeGreaterThan(120);
-    let open = 0;
-    let bay = 0;
+  /** The stones at the feet, by wall: for each east-looking (side 0) or south-looking (side 1) line, where along it they lie. */
+  const stonesByWall = (): Map<string, number[]> => {
+    const walls = new Map<string, number[]>();
+    for (const p of foot) {
+      const tx = Math.floor(p.x);
+      const ty = Math.floor(p.z);
+      const fromWest = tx > 0 && ctx.mask[ty * width + tx - 1] !== 0 && p.x - tx <= 0.7 + 1e-9;
+      const fromNorth = ty > 0 && ctx.mask[(ty - 1) * width + tx] !== 0 && p.z - ty <= 0.7 + 1e-9;
+      const west = fromWest && (!fromNorth || p.x - tx <= p.z - ty);
+      const k = west ? `0:${tx}` : `1:${ty}`;
+      walls.set(k, [...(walls.get(k) ?? []), west ? p.z : p.x]);
+    }
+    for (const alongs of walls.values()) alongs.sort((a, b) => a - b);
+    return walls;
+  };
+
+  it('lays each added stone at a foot: on open ground, within 0.7 of a tile of a face the camera sees', () => {
+    expect(foot.length).toBeGreaterThan(150);
     for (const p of foot) {
       const tx = Math.floor(p.x);
       const ty = Math.floor(p.z);
       const t = ty * width + tx;
-      if (ctx.mask[t] === 0) {
-        expect(input.blocked[t]).toBe(0);
-        const fromWest = tx > 0 && ctx.mask[ty * width + tx - 1] !== 0 && p.x - tx <= 0.7 + 1e-9;
-        const fromNorth = ty > 0 && ctx.mask[(ty - 1) * width + tx] !== 0 && p.z - ty <= 0.7 + 1e-9;
-        expect(fromWest || fromNorth).toBe(true);
-        open++;
-        continue;
-      }
-      // In a bay: beside a side of its tile that drops at least a level, and standing no higher than 0.3 of a level over that
-      // foot (the floor is the ground's own height, lifted by its talus).
+      expect(ctx.mask[t]).toBe(0);
+      expect(input.blocked[t]).toBe(0);
+      const fromWest = tx > 0 && ctx.mask[ty * width + tx - 1] !== 0 && p.x - tx <= 0.7 + 1e-9;
+      const fromNorth = ty > 0 && ctx.mask[(ty - 1) * width + tx] !== 0 && p.z - ty <= 0.7 + 1e-9;
+      expect(fromWest || fromNorth).toBe(true);
+    }
+  });
+
+  it('fallen stone lies in fans under the broken stretches: nine stones in ten are in a group of three or more, and a steep stretch is mostly bare', () => {
+    // A stretch is told from the drawn rock alone: walking in from the line, the first rock stands at 0.6 of the drop or less
+    // (broken: the wall steps back in ledges above it) or at 0.7 or more (steep).
+    const firstRock = (side: number, line: number, along: number): number | null => {
+      const tx = side === 0 ? line - 1 : Math.floor(along);
+      const ty = side === 0 ? Math.floor(along) : line - 1;
+      const t = ty * width + tx;
+      if (tx < 0 || ty < 0 || tx >= width || ty >= input.height || ctx.mask[t] === 0) return null;
       const top = elevation[t] as number;
-      let near = false;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = tx + dx;
-        const ny = ty + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= input.height) continue;
-        const foot = elevation[ny * width + nx] as number;
-        if (foot > top - 1) continue;
-        const d = dx > 0 ? tx + 1 - p.x : dx < 0 ? p.x - tx : dy > 0 ? ty + 1 - p.z : p.z - ty;
-        const ground = isTerrace(surface, nx, ny) ? foot : smoothLevel(surface, dx > 0 ? tx + 1 : dx < 0 ? tx : p.x, dy > 0 ? ty + 1 : dy < 0 ? ty : p.z);
-        if (d <= 0.25 && p.y <= (ground + 0.3) * LEVEL) near = true;
+      const low = elevation[(side === 0 ? ty : line) * width + (side === 0 ? line : tx)] as number;
+      if (top - low < 2) return null;
+      for (let step = 0; step <= 20; step++) {
+        const d = 0.004 + step * 0.01;
+        const h = drawnOn(ground, t, side === 0 ? line - d : along, side === 0 ? along : line - d);
+        if (h !== null && h >= (low + 0.4 * (top - low)) * LEVEL) return (h / LEVEL - low) / (top - low);
       }
-      expect(near).toBe(true);
-      bay++;
+      return null;
+    };
+    const walls = stonesByWall();
+    // A group: stones of one wall no more than 0.35 of a tile apart along it.
+    let groups = 0;
+    let grouped = 0;
+    let underBroken = 0;
+    let judged = 0;
+    for (const [k, alongs] of walls) {
+      const [side, line] = k.split(':').map(Number) as [number, number];
+      let start = 0;
+      for (let i = 1; i <= alongs.length; i++) {
+        if (i < alongs.length && (alongs[i] as number) - (alongs[i - 1] as number) <= 0.35) continue;
+        groups++;
+        if (i - start >= 3) grouped += i - start;
+        const share = firstRock(side, line, ((alongs[start] as number) + (alongs[i - 1] as number)) / 2);
+        if (share !== null) {
+          judged++;
+          if (share <= 0.6) underBroken++;
+        }
+        start = i;
+      }
     }
-    expect(open).toBeGreaterThan(40);
-    expect(bay).toBeGreaterThan(80);
+    expect(groups).toBeGreaterThan(20);
+    expect(grouped / foot.length).toBeGreaterThan(0.9);
+    expect(judged).toBeGreaterThan(20);
+    expect(underBroken / judged).toBeGreaterThan(0.75);
+    // And along every wall the camera sees: a stone within 0.3 of a tile of most places under a broken stretch, of few under a steep one.
+    let steep = 0;
+    let steepStone = 0;
+    let broken = 0;
+    let brokenStone = 0;
+    for (let ty = 0; ty < input.height; ty++) {
+      for (let tx = 0; tx < width; tx++) {
+        if (ctx.mask[ty * width + tx] === 0) continue;
+        for (const side of [0, 1]) {
+          const line = side === 0 ? tx + 1 : ty + 1;
+          for (let q = 0; q < 10; q++) {
+            const along = (side === 0 ? ty : tx) + (q + 0.5) / 10;
+            const share = firstRock(side, line, along);
+            if (share === null) continue;
+            const has = (walls.get(`${side}:${line}`) ?? []).some((a) => Math.abs(a - along) <= 0.3);
+            if (share >= 0.7) {
+              steep++;
+              if (has) steepStone++;
+            } else if (share <= 0.6) {
+              broken++;
+              if (has) brokenStone++;
+            }
+          }
+        }
+      }
+    }
+    expect(steep).toBeGreaterThan(200);
+    expect(broken).toBeGreaterThan(200);
+    expect(steepStone / steep).toBeLessThan(0.3);
+    expect(brokenStone / broken).toBeGreaterThan(0.5);
   });
 
-  it('no stone stands above 0.35 m and no bay bush above 0.65 m', () => {
-    // The tallest `rock` model is 0.55 m, the thickest `slab` 0.28 m and the bush 0.9 m at scale 1 (measured from art/meshes/decor).
-    const tall: Record<string, number> = { rock: 0.55, slab: 0.28, bush: 0.9 };
-    const cap: Record<string, number> = { rock: 0.35, slab: 0.35, bush: 0.65 };
-    let bushes = 0;
+  it('no stone at a foot stands above 0.35 m', () => {
+    // The tallest `rock` model is 0.55 m and the thickest `slab` 0.28 m at scale 1 (measured from art/meshes/decor).
+    const tall: Record<string, number> = { rock: 0.55, slab: 0.28 };
     for (const p of foot) {
-      expect(['rock', 'slab', 'bush']).toContain(p.family);
-      expect((tall[p.family] as number) * p.scale).toBeLessThanOrEqual(cap[p.family] as number);
-      if (p.family === 'bush') {
-        bushes++;
-        // A bush stands in a bay, never on the open ground beside the face.
-        expect(ctx.mask[Math.floor(p.z) * width + Math.floor(p.x)]).not.toBe(0);
-      }
+      expect(['rock', 'slab']).toContain(p.family);
+      expect((tall[p.family] as number) * p.scale).toBeLessThanOrEqual(0.35);
     }
-    expect(bushes).toBeGreaterThan(20);
   });
 
-  it('the plateau rim: dry plants in clumps and a few gravel patches on the top, within 0.97 of a tile of a drop, none tall', () => {
+  it('the plateau rim: dry plants in clumps and a few gravel patches on the top itself, within 0.97 of a tile of a drop, none tall', () => {
     // Model heights at scale 1, measured from art/meshes/decor: grass 0.40 m, bush 0.90 m, rock 0.552 m.
     const tall: Record<string, number> = { grass: 0.4, bush: 0.9, rock: 0.552 };
     const cap: Record<string, number> = { grass: 0.37, bush: 0.41, rock: 0.14 };
@@ -988,6 +1198,8 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
       // On the top, not on a ledge: no higher than the tile's level and at most 0.27 of a level under it.
       expect(p.y).toBeLessThanOrEqual(top * LEVEL + 1e-6);
       expect(p.y).toBeGreaterThanOrEqual((top - 0.27) * LEVEL);
+      // And the top is under it: a plant thrown past the top's own edge would hang in the air over a ledge.
+      expect(drawnOn(ground, ty * width + tx, p.x, p.z)).toBeCloseTo(p.y, 3);
       // Near the edge, by brute force: the nearest tile that lies a level or more below, as a distance to its square.
       let best = Infinity;
       for (let ny = ty - 2; ny <= ty + 2; ny++) {
@@ -1001,7 +1213,6 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
       }
       expect(best).toBeLessThanOrEqual(0.97);
     }
-    console.log(`[rim] ${rim.length} objects: ${JSON.stringify(count)}; foot ${foot.length}; today ${today.decor.length}, with cliffs ${cliffs.decor.length}`);
     expect((count.grass as number) + (count.bush as number)).toBeGreaterThan(40);
     expect(count.rock as number).toBeGreaterThan(20);
     expect(count.bush as number).toBeGreaterThan(2);

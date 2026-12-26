@@ -25,11 +25,12 @@ import {
   DECOR_MARSH,
   DECOR_RIDGE,
   DECOR_ROAD,
+  WORLD_PER_LEVEL,
   marshWaterAt,
 } from './shared';
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
-import { cliffContext, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
+import { cliffBroken, cliffContext, cliffDropDistance, cliffHeightAt, cliffSeedHeight, cliffSeeds, CLIFF_CELL, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import { clumpEdgeDistance, clumpGain, CLUMP_NEAR_GAIN, CUSHION_MAX, CUSHION_MIN, CUSHION_R_MAX, CUSHION_R_MIN, CUSHION_SCALE_MAX, CUSHION_SCALE_MIN } from './clumps';
 import type { TerrainInput } from './types';
 
@@ -519,22 +520,20 @@ interface DecorContext {
 
 /**
  * MOCK (GH-3187, `&cliffs`): fallen blocks at a cliff's foot. A cliff tile's own slab would float over its ledges, so it is not
- * placed; in its place each VISIBLE foot (east and south, the two the camera sees) rolls for one or two low stones on the open
- * ground beside it, at most `CLIFF_RUBBLE_REACH` of a tile out and thinning away from the face.
+ * placed; in its place the stone that fell from the wall lies on the open ground beside each VISIBLE foot (east and south, the
+ * two the camera sees), at most `CLIFF_RUBBLE_REACH` of a tile out.
  *
- * And each BAY of the face (`cliff.ts`: where the foot steps inward) rolls for a stone or a low bush on its own floor, inside
- * the blocked tile: the face is set back there, and what stands in the bay is what still marks the tile's line as closed.
+ * It lies in FANS, not in a line (round 2): a cell of the wall (`CLIFF_CELL`) under a BROKEN stretch holds a fan
+ * `CLIFF_FAN_P_BROKEN` of the time and one under a steep stretch `CLIFF_FAN_P_STEEP` of the time; a fan is `CLIFF_FAN_MIN` to
+ * `CLIFF_FAN_MAX` stones, most against the face and the larger ones nearest it. A wall drops stone where it is broken.
  *
  * It must not read as cover: a stone here is a `rock` at most `CLIFF_RUBBLE_ROCK_SCALE_MAX` (the tallest rock model is 0.55 m,
  * so 0.33 m) or a `slab` at most `CLIFF_RUBBLE_SLAB_SCALE_MAX` (the thickest slab is 0.28 m). A man is 1.8 m.
  */
-export const CLIFF_RUBBLE_P = 0.5;
-export const CLIFF_RUBBLE_SECOND_P = 0.3;
-/** A bay holds a stone below the first roll, a bush below the second, else nothing. A bay bush is 0.4 to 0.63 m. */
-export const CLIFF_BAY_STONE_P = 0.45;
-export const CLIFF_BAY_BUSH_P = 0.7;
-export const CLIFF_BAY_BUSH_SCALE_MIN = 0.45;
-export const CLIFF_BAY_BUSH_SCALE_MAX = 0.7;
+export const CLIFF_FAN_P_BROKEN = 0.65;
+export const CLIFF_FAN_P_STEEP = 0.08;
+export const CLIFF_FAN_MIN = 3;
+export const CLIFF_FAN_MAX = 6;
 export const CLIFF_RUBBLE_REACH = 0.7;
 export const CLIFF_RUBBLE_ROCK_SHARE = 0.6;
 export const CLIFF_RUBBLE_ROCK_SCALE_MIN = 0.3;
@@ -542,13 +541,15 @@ export const CLIFF_RUBBLE_ROCK_SCALE_MAX = 0.6;
 export const CLIFF_RUBBLE_SLAB_SCALE_MIN = 0.5;
 export const CLIFF_RUBBLE_SLAB_SCALE_MAX = 1;
 /**
- * The plateau's rim: a top block within `CLIFF_RIM_REACH` of a drop (never a ledge, never a bay) rolls once. Below
- * `CLIFF_RIM_PLANT_P` it holds a clump of two or three dry grass tufts, one in four clumps with a low cushion bush; below
- * `CLIFF_RIM_GRAVEL_P` a patch of three or four stones no taller than 0.14 m; else it stays bare rock. Every member stands
- * within `CLIFF_RIM_SPREAD` of the block's seed, on the block's own tilted top. Families the map already draws: no new batch.
+ * The plateau's rim: a cut tile's top rolls at `CLIFF_RIM_PLACES` places, each one that stands on the top itself (never on a
+ * ledge) within `CLIFF_RIM_REACH` of a drop. Below `CLIFF_RIM_PLANT_P` a place holds a clump of two or three dry grass tufts,
+ * one in four clumps with a low cushion bush; below `CLIFF_RIM_GRAVEL_P` a patch of three or four stones no taller than
+ * 0.14 m; else it stays bare rock. Every member stands within `CLIFF_RIM_SPREAD` of the place, on the top. Families the map
+ * already draws: no new batch.
  * The two shares are small on purpose: with the foot's stones, the map must stay within a fifth more objects than today.
  */
 export const CLIFF_RIM_REACH = 0.9;
+export const CLIFF_RIM_PLACES = 8;
 export const CLIFF_RIM_PLANT_P = 0.035;
 export const CLIFF_RIM_GRAVEL_P = 0.05;
 export const CLIFF_RIM_SPREAD = 0.07;
@@ -570,6 +571,8 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
     const far = CLIFF_RIM_SPREAD * Math.sqrt(tileHash(s.key + 18503 + k * 41, 8501 + k * 43));
     const px = Math.min(x + 0.98, Math.max(x + 0.02, s.x + Math.cos(turn) * far));
     const pz = Math.min(y + 0.98, Math.max(y + 0.02, s.z + Math.sin(turn) * far));
+    // On the top itself: a place thrown past its edge would hang over a ledge.
+    if (cliffHeightAt(cliff, px, pz) < s.top * WORLD_PER_LEVEL - 1e-6) continue;
     const roll = tileHash(s.key + 18617 + k * 47, 8609 + k * 53);
     const asBush = bush && k === 0;
     out.push({
@@ -660,57 +663,58 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
   const { input, surface, graph } = c;
   const { width, height } = input;
   const top = cliff.levels[y * width + x] as number;
-  for (const s of cliffSeeds(cliff, x, y)) {
-    if (!s.bay) {
-      emitCliffRim(c, cliff, s, x, y, out);
-      continue;
+  // The tile's own level is one block now: the rim rolls at `CLIFF_RIM_PLACES` places of the tile, each that stands on it. A
+  // bay is a wedge at most 0.4 m deep: nothing stands in one.
+  for (const s of [...cliffSeeds(cliff, x, y)]) {
+    if (!s.plain) continue;
+    for (let k = 0; k < CLIFF_RIM_PLACES; k++) {
+      const px = x + 0.04 + 0.92 * tileHash(x * 13 + k + 20011, y * 17 + 9011);
+      const pz = y + 0.04 + 0.92 * tileHash(x * 19 + 20101, y * 23 + k + 9103);
+      if (cliffHeightAt(cliff, px, pz) < top * WORLD_PER_LEVEL - 1e-6) continue;
+      emitCliffRim(c, cliff, { ...s, x: px, z: pz, key: s.key * 8 + k, reach: cliffDropDistance(cliff, x, y, px, pz) }, x, y, out);
     }
-    const what = tileHash(s.key + 16601, 7001);
-    if (what >= CLIFF_BAY_BUSH_P) continue;
-    const stone = what < CLIFF_BAY_STONE_P;
-    const rock = tileHash(s.key + 16703, 7103) < CLIFF_RUBBLE_ROCK_SHARE;
-    const roll = tileHash(s.key + 16811, 7207);
-    out.push({
-      family: stone ? (rock ? 'rock' : 'slab') : remapped(c, 'bush'),
-      variant: Math.floor(tileHash(s.key + 16903, 7307) * VARIANTS_PER_FAMILY),
-      x: s.x,
-      z: s.z,
-      y: cliffSeedHeight(cliff, s, x, y, s.x, s.z),
-      yawTurns: tileHash(s.key + 17011, 7411),
-      scale: !stone
-        ? CLIFF_BAY_BUSH_SCALE_MIN + roll * (CLIFF_BAY_BUSH_SCALE_MAX - CLIFF_BAY_BUSH_SCALE_MIN)
-        : rock
-          ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_RUBBLE_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
-          : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
-    });
   }
   for (let side = 0; side < 2; side++) {
     const nx = side === 0 ? x + 1 : x;
     const ny = side === 0 ? y : y + 1;
     if (nx >= width || ny >= height) continue;
     if ((cliff.levels[ny * width + nx] as number) > top - CLIFF_MIN_DROP_LEVELS) continue;
-    if (tileHash(x + 15013 + side * 211, y + 15107 + side * 223) >= CLIFF_RUBBLE_P) continue;
-    const n = tileHash(x + 15217 + side * 227, y + 15331 + side * 229) < CLIFF_RUBBLE_SECOND_P ? 2 : 1;
-    for (let k = 0; k < n; k++) {
-      const along = 0.06 + tileHash(x * 7 + k + 15401 + side * 233, y * 5 + k + 15511) * 0.88;
-      const reach = tileHash(x * 5 + k + 15601, y * 3 + k + 15727 + side * 239);
-      const off = 0.08 + reach * reach * (CLIFF_RUBBLE_REACH - 0.08);
-      const px = side === 0 ? x + 1 + off : x + along;
-      const pz = side === 0 ? y + along : y + 1 + off;
-      if (!isOpenScatterAt(input, graph, px, pz)) continue;
-      const rock = tileHash(x * 19 + k + 15803 + side * 241, y * 23 + k + 15907) < CLIFF_RUBBLE_ROCK_SHARE;
-      const roll = tileHash(x * 37 + k + 16001, y * 41 + k + 16103 + side * 251);
-      out.push({
-        family: rock ? 'rock' : 'slab',
-        variant: Math.floor(tileHash(x * 29 + k + 16217 + side * 257, y * 31 + k + 16301) * VARIANTS_PER_FAMILY),
-        x: px,
-        z: pz,
-        y: surfaceWorldY(surface, px, pz),
-        yawTurns: tileHash(x * 11 + k + 16411, y * 13 + k + 16519 + side * 263),
-        scale: rock
-          ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_RUBBLE_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
-          : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
-      });
+    // Fallen stone lies in FANS: under a broken stretch of the wall most cells have one, under a steep stretch few do. A fan is
+    // `CLIFF_FAN_MIN`..`CLIFF_FAN_MAX` stones of one cell of the wall, most of them against the face and the larger ones nearest it.
+    const drop = top - (cliff.levels[ny * width + nx] as number);
+    const from = side === 0 ? y : x;
+    for (let cell = Math.floor(from / CLIFF_CELL); cell * CLIFF_CELL < from + 1; cell++) {
+      const mid = (cell + 0.5) * CLIFF_CELL;
+      // A cell belongs to the tile its middle stands in, so it is rolled once.
+      if (mid < from || mid >= from + 1) continue;
+      const broken = drop < 2 ? 0 : side === 0 ? cliffBroken(x + 1, mid) : cliffBroken(mid, y + 1);
+      const key = cell * 4 + side;
+      const line = side === 0 ? x + 1 : y + 1;
+      if (tileHash(key + 15013, line + 15107) >= (broken > 0.5 ? CLIFF_FAN_P_BROKEN : CLIFF_FAN_P_STEEP)) continue;
+      const n = CLIFF_FAN_MIN + Math.floor(tileHash(key + 15217, line + 15331) * (CLIFF_FAN_MAX - CLIFF_FAN_MIN + 1));
+      for (let k = 0; k < n; k++) {
+        const reach = tileHash(key * 7 + k + 15601, line * 3 + k + 15727);
+        const off = 0.05 + reach * reach * (CLIFF_RUBBLE_REACH - 0.05);
+        // Wider towards its edge, and never past its own tile's ends: a stone lies at a foot, not round a corner from one.
+        const along = Math.min(from + 0.98, Math.max(from + 0.02, mid + (tileHash(key * 5 + k + 15401, line * 5 + k + 15511) - 0.5) * CLIFF_CELL * (0.5 + off)));
+        const px = side === 0 ? x + 1 + off : along;
+        const pz = side === 0 ? along : y + 1 + off;
+        if (px < 0 || pz < 0 || px >= width || pz >= height || !isOpenScatterAt(input, graph, px, pz)) continue;
+        const rock = tileHash(key * 19 + k + 15803, line * 23 + k + 15907) < CLIFF_RUBBLE_ROCK_SHARE;
+        // Nearest the face the full range of sizes; at the fan's edge only the small ones.
+        const roll = tileHash(key * 37 + k + 16001, line * 41 + k + 16103) * (1 - 0.7 * reach);
+        out.push({
+          family: rock ? 'rock' : 'slab',
+          variant: Math.floor(tileHash(key * 29 + k + 16217, line * 31 + k + 16301) * VARIANTS_PER_FAMILY),
+          x: px,
+          z: pz,
+          y: surfaceWorldY(surface, px, pz),
+          yawTurns: tileHash(key * 11 + k + 16411, line * 13 + k + 16519),
+          scale: rock
+            ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_RUBBLE_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
+            : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
+        });
+      }
     }
   }
 }
