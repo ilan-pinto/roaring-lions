@@ -454,7 +454,14 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
   (`asar-integrity.mjs`) and refuses a package without it. `--smoke` is refused with `--win32-x64`. win32-arm64 and Intel
   macOS stay refused, as hosts and as targets. Nothing is signed: Windows SmartScreen will warn on it, and signing is still
   question 5. No installer, no icon of its own. `desktop.yml` cross-builds it on pull requests that touch the wrapper and on a
-  dispatch; only a dispatch keeps the zip (one day). First thing to do on a real Windows machine: unzip, start it, boot a mission.
+  dispatch; only a dispatch keeps the zip (one day).
+- **Starting it on Windows (GH-3193): `desktop.yml`'s `windows-launch` job, on a dispatch only.** `tools/desktop/launch-check.mjs`
+  unpacks the shipped zip and a smoke zip (`--smoke-zip`) on a Windows runner and requires: the shipped bundle prints
+  `RL_DESKTOP_READY`; each `.exe` carries its `app.asar`'s hash; the smoke bundle boots First Light offline with WebGL2 (the
+  driver is recorded), the four safety readings and no console error; a marker written into the save folder is read back after a
+  restart; no process is left. Dispatching with `tamper` = `header` or `code` changes `app.asar` after packing and goes red by
+  design. The smoke bundle draws in SwiftShader, so it proves starting, not speed and not the machine's own graphics driver. The
+  SmartScreen warning for a downloaded unsigned program is not tested. `launch-check.mjs` also runs on a Linux package.
 - **macOS distribution: not built** (it needs a Mac and Apple credentials for signing).
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
   integrity-checked.
