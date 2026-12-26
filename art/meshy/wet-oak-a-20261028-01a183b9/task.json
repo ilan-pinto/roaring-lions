@@ -1,0 +1,46 @@
+{
+  "request": {
+    "mode": "preview",
+    "prompt": "A single mature Tabor oak tree (Quercus ithaburensis) standing alone in open pasture, leaf-on in the early spring flush, covered in fresh yellow-green young leaves. A short, very thick trunk with furrowed grey-brown bark and a flared root base, bare and clear of branches for the lower 40 percent of the tree, then splitting into four heavy limbs that spread outward. Above them a broad, flat-topped umbrella crown, almost as wide as the tree is tall and about twice as wide as it is deep, round when seen from above, made of eight to ten distinct leafy masses with small gaps of sky between them at the edge. Highly detailed realistic geometry, one clean watertight mesh, a single object, upright. No ground, no grass, no rocks, no base plate, plain background.",
+    "negative_prompt": "ground, soil, grass, base plate, pot, rocks, multiple trees, pine, conifer, palm, cone-shaped crown, tall narrow tree, weeping branches, bare branches, autumn leaves, flowers, fruit, text",
+    "model_type": "standard",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 100000,
+    "pose_mode": "",
+    "target_formats": [
+      "glb"
+    ],
+    "origin_at": "bottom"
+  },
+  "response": {
+    "id": "01a183b9-28d1-76be-849f-fd923668f816",
+    "type": "text-to-3d-preview",
+    "mode": "preview",
+    "name": "",
+    "model_type": "standard",
+    "seed": 3471231418,
+    "prompt": "A single mature Tabor oak tree (Quercus ithaburensis) standing alone in open pasture, leaf-on in the early spring flush, covered in fresh yellow-green young leaves. A short, very thick trunk with furrowed grey-brown bark and a flared root base, bare and clear of branches for the lower 40 percent of the tree, then splitting into four heavy limbs that spread outward. Above them a broad, flat-topped umbrella crown, almost as wide as the tree is tall and about twice as wide as it is deep, round when seen from above, made of eight to ten distinct leafy masses with small gaps of sky between them at the edge. Highly detailed realistic geometry, one clean watertight mesh, a single object, upright. No ground, no grass, no rocks, no base plate, plain background.",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "status": "SUCCEEDED",
+    "created_at": 1793211314052,
+    "progress": 100,
+    "started_at": 1793211340874,
+    "finished_at": 1793211411802,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a183b9-28d1-76be-849f-fd923668f816/output/model.glb?Expires=4946745600&Signature=aj~16qndE-k2mzjRC6epwaQKhP2ummOYnrB-TcLr1V~6tDUwT~spCeEyeIOg4knqTwYvGriPPxVnSqn~7tBfLKbJI4fgfcck5K5Ldzy~4cAyu3zVkeAOQEtg6HhvuXGkppJ88726QqvNAyMQ95sctUvB~eu101pDK6isf22NDQo3TIXxSZu3DTPrtVuLxQBXA45fbNOfHWqH4qqPp-hK0PAhi-G12WZPES6PwqR6TuLJxwXhGdyLaK~isdBkd6mzvweEfp7280gsh5dNMNuTjKTF1xjqw~vsDEziyo3PCIL6WYZ3OGN2zN2tHL4CDvx~zdoaGQFcuJen37iCoQjTnA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a183b9-28d1-76be-849f-fd923668f816/output/preview.png?Expires=4946745600&Signature=eVwFiqG5YA2-EpecaDaF94WntB1G6Fnkdj1FHjOFXj2x3p5Pmz-VY9Za2Vo1Km15SBcVOnYxwvdn22VjUtFm~bSk03KIHf-evC0aJvBYQ7ruNL3Ys8x8qEYuM8mcy4zx635MZovfaZoxYwqQCIBV1E8nOakxSnj1i32bQX-mN8wI-R6lTWusubc1XIwb-LqU~ThvzZ4JqwXbyFDMFyxgdbb1ImMVsV-BtRoybqZwawaCX~MlFiiGuL5wi6ApRIR0nQUzfCNcGMkVUdnJZBbeLK~tKqECnAS7m-TjiUcfLn7opAKC6x43rGaeHVFD7E3gPNawoLCn1T3E6iR4rWi4gw__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "texture_urls": [],
+    "consumed_credits": 20
+  },
+  "consumed_credits": 20,
+  "timestamps": {
+    "created_at": 1793211314052,
+    "started_at": 1793211340874,
+    "finished_at": 1793211411802
+  },
+  "usd_estimated": 0.4
+}
