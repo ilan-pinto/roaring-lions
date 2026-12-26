@@ -1,1 +1,6 @@
-{"$comment":"HOLD FOR LEAD: copy (GH-3177).","units":[],"rules":[],"fixes":["In the Garage, the Rifle Squad's belt and apron now sit close to the body, and their back plates are free of dark patches."]}
+{
+  "$comment": "GH-3177: the lead approved these words on 26 Dec 2026 (\"Approve all eight\"; the owner's comment on the issue).",
+  "units": [],
+  "rules": [],
+  "fixes": ["In the Garage, the Rifle Squad's belt and apron now sit close to the body, and their back plates are free of dark patches."]
+}
