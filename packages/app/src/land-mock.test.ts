@@ -13,6 +13,8 @@ import type { RendererOptions } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
 import {
   buildGroundTiled,
+  buildLandField,
+  buildMacroField,
   buildScatterTiled,
   chipCorners,
   cliffContext,
@@ -126,24 +128,28 @@ describe('GH-3187 the switches', () => {
     expect(g.options.terrainTones.clumps).toBeUndefined();
   });
 
-  it('the calmer ground is terrain2 with a paler open tone, the fine-gravel image and today\'s rock', () => {
+  it('the calmer ground is terrain2 with a paler open tone, the fine-gravel image, terrain2\'s rock and the land field\'s two tones', () => {
     const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate).options;
     expect(g.terrain2).toBe(true);
     expect(g.groundTextureUrl).toBe('/textures/t2/gravelly_sand.png'.replace('/textures/', (base.groundTextureUrl ?? '').replace(/[a-z0-9_]+\.jpg$/, '')));
-    expect(g.rockTextureUrl).toBe(base.rockTextureUrl);
-    // Literals, read from data/palette.json: limestone.5, karst.1, mud.0, and limestone.6 / limestone.4 for the flecks.
+    // Round 2: the rock is terrain2's own image, the one with height, so a rock top's earth lies in the rock's joints.
+    expect(g.rockTextureUrl).toBe('/textures/t2/rock_face_03.png'.replace('/textures/', (base.groundTextureUrl ?? '').replace(/[a-z0-9_]+\.jpg$/, '')));
+    expect(g.rockTextureUrl).not.toBe(base.rockTextureUrl);
+    // Literals, read from data/palette.json: limestone.5, karst.1, mud.0, terracotta.1, and limestone.6 / limestone.4 for the flecks.
     expect(g.terrainTones.open).toBe('#A28C6E');
     expect(g.terrainTones.macroHue).toEqual(['#ABA698', '#8E6F55']);
-    expect(g.terrainTones.earth).toBe('#8E6F55');
+    expect(g.terrainTones.earth).toBe('#9E4F30');
     expect(g.terrainTones.calmScatter).toEqual(['#8C7659', '#B8A182']);
     expect(g.terrainTones.soilSoft).toBe(true);
-    expect([g.terrainTones.open, g.terrainTones.earth, ...(g.terrainTones.calmScatter ?? [])]).toEqual(
-      ['limestone.5', 'mud.0', 'limestone.6', 'limestone.4'].map((k) => paletteColor(k))
+    // Round 2, the land field's tones: karst.2 (the plateau top's own grey) and limestone.4 (one step up the open ramp).
+    expect(g.terrainTones.landform).toEqual({ stone: '#8A857A', pale: '#B8A182' });
+    expect([g.terrainTones.open, g.terrainTones.earth, ...(g.terrainTones.calmScatter ?? []), g.terrainTones.landform?.stone, g.terrainTones.landform?.pale]).toEqual(
+      ['limestone.5', 'terracotta.1', 'limestone.6', 'limestone.4', 'karst.2', 'limestone.4'].map((k) => paletteColor(k))
     );
     // GH-1226's height blend is the theme's own, untouched.
     expect(g.terrainTones.heightBlend).toBe(base.terrainTones.heightBlend);
     // Every tone it does not name is today's.
-    const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined });
+    const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined });
     expect(rest(g.terrainTones)).toEqual(rest(base.terrainTones));
   });
 
@@ -158,16 +164,36 @@ describe('GH-3187 the switches', () => {
   };
   const far = (a: string, b: string): number => Math.hypot(...lab(a).map((v, i) => v - (lab(b)[i] as number)));
 
-  it('the soil patch stands about a third as far from the ground as the red earth did, and still on the warm side', () => {
+  // What the ground program draws: a mix in LINEAR light of the ground's tone and another, at `k` of the other.
+  const mixed = (ground: string, other: string, k: number): string => {
+    const lin = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    const a = lin(ground);
+    const b = lin(other);
+    const out = a.map((v, i) => v + ((b[i] as number) - v) * k).map((v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+    return `#${out.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
+  };
+
+  it('the red earth is red again, and over the broad areas it is drawn about half as far from the ground as the first run\'s stain', () => {
     const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate).options.terrainTones;
-    // `#9E4F30` is terracotta.1, the soil tone of the first mock run, which read as a brick-red stain.
-    const share = far(g.open, g.earth) / far('#A28C6E', '#9E4F30');
-    expect(share).toBeGreaterThan(0.28);
-    expect(share).toBeLessThan(0.4);
-    // Warm and darker: redder (a*) than the ground, and lower in lightness.
-    expect(lab(g.earth)[1]).toBeGreaterThan(lab(g.open)[1] + 3);
-    expect(lab(g.earth)[0]).toBeLessThan(lab(g.open)[0]);
-    // A fleck is one small step from the ground, on either side of it, and no greyer than the ground is.
+    // The first mock run mixed terracotta.1 (`#9E4F30`) in at 0.55 and it read as a brick-red stain. Round 1 answered with the
+    // brown mud.0 (`#8E6F55`) at 0.55. Round 2 is the red earth again at 0.35 over the broad areas (`LAND_HOLLOW_TONE`, a
+    // literal here; `mesh.terrain2.test.ts` pins the number in the program), and at 0.55 only in a rock top's joints.
+    const OPEN = '#A28C6E';
+    const stain = far(OPEN, mixed(OPEN, '#9E4F30', 0.55));
+    const round1 = far(OPEN, mixed(OPEN, '#8E6F55', 0.55));
+    const now = far(OPEN, mixed(g.open, g.earth, 0.35));
+    expect(now / stain).toBeGreaterThan(0.5);
+    expect(now / stain).toBeLessThan(0.7);
+    expect(now).toBeGreaterThan(round1);
+    // Red, where round 1's patch was brown: at least twice as far to the red side (a*) of the ground.
+    const red = (hex: string): number => lab(hex)[1] - lab(OPEN)[1];
+    expect(red(mixed(g.open, g.earth, 0.35))).toBeGreaterThan(2 * red(mixed(OPEN, '#8E6F55', 0.55)));
+    // And darker than the ground, as wet earth is.
+    expect(lab(mixed(g.open, g.earth, 0.35))[0]).toBeLessThan(lab(g.open)[0]);
+  });
+
+  it('a stone fleck is one small step from the ground, on either side of it, and no greyer than the ground is', () => {
+    const g = withLandMock(base, new URLSearchParams('calmground'), true, candidate).options.terrainTones;
     const [dark, light] = g.calmScatter as readonly [string, string];
     for (const fleck of [dark, light]) {
       expect(far(g.open, fleck)).toBeLessThan(9);
@@ -971,11 +997,39 @@ describe('GH-3187 &cliffs on Tel Marum: stones at the foot, too low to read as c
   };
   // The flat top behind the cut blocks: an added object on a ridge tile that is not cut.
   const onPlateau = (p: DecorPlacement): boolean => ctx.mask[tileOf(p)] === 0 && flatTop(tileOf(p));
-  const plateau = rubble.filter(onPlateau);
+  // Its stones, and (round 2) the low shrubs in its earth pockets, which have their own check below.
+  const plateau = rubble.filter((p) => onPlateau(p) && (p.family === 'rock' || p.family === 'slab'));
+  const topShrubs = rubble.filter((p) => onPlateau(p) && p.family !== 'rock' && p.family !== 'slab');
   const rim = rubble.filter((p) => !onPlateau(p) && onRim(p));
   /** The ground as drawn, to ask what an object stands on. */
   const ground = buildGroundTiled(input, cliffs.tones, BG);
   const foot = rubble.filter((p) => !onPlateau(p) && !onRim(p));
+
+  it('the flat top\'s shrubs: a few cushions under half a metre, each in a pocket of earth the ground draws', () => {
+    // The land field is asked independently, through the bytes the ground program reads (blue: the pocket, 0 to 255).
+    const field = buildLandField(input);
+    const pocketAt = (p: DecorPlacement): number => {
+      const i = Math.min(field.size - 1, Math.floor((p.x / width) * field.size));
+      const j = Math.min(field.size - 1, Math.floor((p.z / input.height) * field.size));
+      return (field.data[(j * field.size + i) * 4 + 2] as number) / 255;
+    };
+    const bushes = topShrubs.filter((p) => p.family === 'bush');
+    const grass = topShrubs.filter((p) => p.family === 'grass');
+    console.log(`[plateau] ${bushes.length} shrubs and ${grass.length} tufts in the top's pockets`);
+    expect(topShrubs.length).toBe(bushes.length + grass.length);
+    expect(bushes.length).toBeGreaterThanOrEqual(8);
+    expect(bushes.length).toBeLessThanOrEqual(45);
+    expect(grass.length).toBeLessThanOrEqual(bushes.length);
+    for (const p of bushes) {
+      // A pocket of 0.4 or more at the shrub's place (literal), less a texel's rounding.
+      expect(pocketAt(p)).toBeGreaterThanOrEqual(0.33);
+      // The bush model is 0.9 m tall at scale 1.
+      expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
+      expect(p.y).toBeCloseTo((elevation[tileOf(p)] as number) * LEVEL, 5);
+    }
+    // A tuft stands beside its shrub, on the same tile.
+    for (const p of grass) expect(bushes.some((b) => tileOf(b) === tileOf(p) && Math.hypot(b.x - p.x, b.z - p.z) <= 0.2)).toBe(true);
+  });
 
   describe('the flat top: bare rock, with a few uneven groups of stones at the foot of steps and behind the rim', () => {
     // An independent reading of "beside a cut tile", from the elevation digits alone: a ridge neighbour that itself has a
@@ -1370,6 +1424,152 @@ describe('GH-3187 &clumps on Tel Marum: plants gather at the edges and leave the
   });
 });
 
+describe('GH-3187 &calmground round 2 on Tel Marum: the land field lays the ground out in broad areas and roughens the rock top', () => {
+  const { input } = today;
+  const { width, height } = input;
+  const field = buildLandField(input);
+  const N = field.size;
+  // Literals: the field is 256 texels a side, so a texel is 0.1875 of a tile on this 48-tile map.
+  const TEXEL_TILES2 = (48 / 256) * (48 / 256);
+  const ss = (lo: number, hi: number, x: number): number => {
+    const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+    return t * t * (3 - 2 * t);
+  };
+  /** The smooth soil mask the mock program reads: 0.22 to 0.38 of the soil value (literals, the soft soil's own band). */
+  const soilOf = (byte: number): number => ss(0.22, 0.38, (byte - 128) / 127);
+  /** A `^` cliff tile: blocked, and decor 4 (literal). */
+  const cliffTileAt = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && input.blocked[y * width + x] !== 0 && input.decor !== undefined && input.decor !== null && input.decor[y * width + x] === 4;
+  /** Brute force: tiles from a point to the nearest cliff tile's edge, searched five tiles out. */
+  const cliffDist = (px: number, pz: number): number => {
+    let best = Infinity;
+    const hx = Math.floor(px);
+    const hz = Math.floor(pz);
+    for (let dz = -5; dz <= 5; dz++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        if (!cliffTileAt(hx + dx, hz + dz)) continue;
+        best = Math.min(best, Math.hypot(Math.max(hx + dx - px, 0, px - (hx + dx + 1)), Math.max(hz + dz - pz, 0, pz - (hz + dz + 1))));
+      }
+    }
+    return best;
+  };
+  interface Texel { px: number; pz: number; tx: number; tz: number; r: number; g: number; b: number; a: number; open: boolean; top: boolean }
+  const texels: Texel[] = [];
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) {
+      const o = (j * N + i) * 4;
+      const px = ((i + 0.5) / N) * width;
+      const pz = ((j + 0.5) / N) * height;
+      const tx = Math.floor(px);
+      const tz = Math.floor(pz);
+      texels.push({ px, pz, tx, tz, r: field.data[o] as number, g: (field.data[o + 1] as number) / 255, b: (field.data[o + 2] as number) / 255, a: (field.data[o + 3] as number) / 255, open: input.blocked[tz * width + tx] === 0, top: cliffTileAt(tx, tz) });
+    }
+  }
+  /** The areas, in tiles squared and largest first, of the connected groups of texels `on` marks (4-neighbour). */
+  const areas = (on: (k: number) => boolean): number[] => {
+    const seen = new Uint8Array(N * N);
+    const out: number[] = [];
+    for (let s0 = 0; s0 < N * N; s0++) {
+      if (seen[s0] !== 0 || !on(s0)) continue;
+      let n = 0;
+      const stack = [s0];
+      seen[s0] = 1;
+      while (stack.length > 0) {
+        const c = stack.pop() as number;
+        n++;
+        const ci = c % N;
+        const cj = (c - ci) / N;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const ni = ci + di;
+          const nj = cj + dj;
+          if (ni < 0 || nj < 0 || ni >= N || nj >= N) continue;
+          const q = nj * N + ni;
+          if (seen[q] === 0 && on(q)) {
+            seen[q] = 1;
+            stack.push(q);
+          }
+        }
+      }
+      out.push(n * TEXEL_TILES2);
+    }
+    return out.sort((x, y) => y - x);
+  };
+  const total = (list: number[]): number => list.reduce((x, y) => x + y, 0);
+
+  it('the red earth lies in a few broad areas: larger than today\'s patches, and no small ones', () => {
+    const land = areas((k) => (texels[k] as Texel).open && soilOf((texels[k] as Texel).r) > 0.5);
+    // Today's patches, from the macro field the shipped terrain2 ground reads, through the same mask.
+    const macro = buildMacroField(width, height);
+    const was = areas((k) => (texels[k] as Texel).open && soilOf(macro.data[k] as number) > 0.5);
+    const openTiles2 = texels.filter((t) => t.open).length * TEXEL_TILES2;
+    // Between a sixth and a third of the open ground: areas, and the pale ground still the field.
+    expect(total(land) / openTiles2).toBeGreaterThan(0.16);
+    expect(total(land) / openTiles2).toBeLessThan(0.33);
+    // Broad: nine tenths of it in areas of fifty tiles squared or more, where today's largest patch is under eighty.
+    expect(total(land.filter((v) => v >= 50)) / total(land)).toBeGreaterThan(0.9);
+    expect(land[0] as number).toBeGreaterThan(2 * (was[0] as number));
+    expect(was[0] as number).toBeLessThan(80);
+    // And quiet: at most five areas over a tile squared, where a fine noise would leave dozens.
+    expect(land.filter((v) => v >= 1).length).toBeLessThanOrEqual(5);
+  });
+
+  it('earth collects at the low side of a step, and the rise above it is pale', () => {
+    // Tel Marum's bench, literals from the map: tiles x 18 to 30 on rows 25 and 26 stand two levels over the floor around them.
+    const onBench = texels.filter((t) => t.tx >= 18 && t.tx <= 30 && (t.tz === 25 || t.tz === 26));
+    const atFoot = texels.filter((t) => t.tx >= 18 && t.tx <= 30 && (t.tz === 23 || t.tz === 24 || t.tz === 27 || t.tz === 28));
+    expect(onBench.length).toBeGreaterThan(500);
+    const mean = (list: Texel[], of: (t: Texel) => number): number => list.reduce((x, t) => x + of(t), 0) / list.length;
+    expect(mean(atFoot, (t) => soilOf(t.r))).toBeGreaterThan(0.6);
+    expect(mean(onBench, (t) => soilOf(t.r))).toBeLessThan(0.05);
+    expect(mean(onBench, (t) => t.a)).toBeGreaterThan(0.8);
+    expect(mean(atFoot, (t) => t.a)).toBeLessThan(0.1);
+  });
+
+  it('pale ground and red earth never share a texel', () => {
+    expect(texels.filter((t) => t.a > 0.02).length).toBeGreaterThan(3000);
+    expect(texels.filter((t) => soilOf(t.r) > 0.02 && t.a > 0.02)).toHaveLength(0);
+  });
+
+  it('grey stone comes through the open ground only beside a cliff: strongest at its foot, gone within 2.4 tiles, in tongues', () => {
+    const stone = texels.filter((t) => t.g > 0);
+    expect(stone.length).toBeGreaterThan(2000);
+    for (const t of stone) {
+      expect(t.top).toBe(false);
+      expect(cliffDist(t.px, t.pz)).toBeLessThanOrEqual(2.4);
+    }
+    const open = texels.filter((t) => t.open);
+    const near = open.filter((t) => cliffDist(t.px, t.pz) <= 0.3).map((t) => t.g).sort((x, y) => x - y);
+    const far = open.filter((t) => cliffDist(t.px, t.pz) >= 1.5 && cliffDist(t.px, t.pz) <= 2.4).map((t) => t.g);
+    expect(near.length).toBeGreaterThan(400);
+    expect(total(near) / near.length).toBeGreaterThan(0.35);
+    expect(total(far) / far.length).toBeLessThan(0.03);
+    // Tongues: along the foot itself a tenth of the ground has under half the stone the strongest tenth has.
+    expect(near[Math.floor(0.1 * (near.length - 1))] as number).toBeLessThan(0.5 * (near[Math.floor(0.9 * (near.length - 1))] as number));
+    // It stays a margin: under a tenth of the open ground is as much as a third stone.
+    expect(open.filter((t) => t.g > 0.33).length / open.length).toBeLessThan(0.1);
+  });
+
+  it('a rock top takes earth in pockets over a quarter of it or so, and the rock still stands proud inside one', () => {
+    const tops = texels.filter((t) => t.top);
+    expect(tops.length).toBeGreaterThan(15000);
+    for (const t of texels) if (!t.top) expect(t.b).toBe(0);
+    const share = tops.filter((t) => t.b >= 0.3).length / tops.length;
+    expect(share).toBeGreaterThan(0.15);
+    expect(share).toBeLessThan(0.4);
+    // The height blend, written out (terrain2: each weight lifted by 0.6 of its image's height; what is within 0.1 of the
+    // highest survives). In the strongest pocket, rock at its image's full height against earth at half height is still
+    // drawn, and rock at a fifth of its height (a joint) is not: the earth has it.
+    const strongest = Math.max(...tops.map((t) => t.b));
+    const survives = (rockHeight: number): boolean => {
+      const rock = 1 - strongest + 0.6 * rockHeight;
+      const earth = strongest + 0.6 * 0.5;
+      return rock > Math.max(rock, earth) - 0.1;
+    };
+    expect(strongest).toBeGreaterThan(0.5);
+    expect(survives(1)).toBe(true);
+    expect(survives(0.2)).toBe(false);
+  });
+});
+
 describe('GH-3187 &calmground on Tel Marum: fewer flecks, near the ground\'s own tone, and none of them a square', () => {
   const { input, tones } = today;
   const { width, height } = input;
@@ -1420,6 +1620,84 @@ describe('GH-3187 &calmground on Tel Marum: fewer flecks, near the ground\'s own
     expect(now / was).toBeGreaterThan(0.35);
     expect(now / was).toBeLessThan(0.55);
     expect(tonesSeen.size).toBe(2);
+  });
+
+  describe('round 2, with the land field: the chips lie in gravel and the worn ground between is bare', () => {
+    // karst.2 and limestone.4, literals: the land field's stone and pale tones.
+    const gathered = buildScatterTiled(input, { ...tones, calmScatter: FLECKS, landform: { stone: '#8A857A', pale: '#B8A182' } }, BG);
+    const marks = (m: typeof after, t: number): number => ((m.vertexStart[t + 1] as number) - (m.vertexStart[t] as number)) / 4;
+    /** Plain open tiles that hold chips on the calm ground of round 1. */
+    const chipped = moved.filter((t) => (input.cover[t] as number) === 0 && marks(after, t) > 0);
+    const kept = chipped.filter((t) => marks(gathered, t) > 0);
+    /** Brute force: tiles from tile `t`'s nearest edge to the nearest `^` cliff tile (decor 4, blocked), by Chebyshev rings. */
+    const ringsToCliff = (t: number): number => {
+      const x = t % width;
+      const y = Math.floor(t / width);
+      for (let r = 1; r <= 6; r++) {
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            const n = ny * width + nx;
+            if (input.blocked[n] !== 0 && input.decor !== null && input.decor[n] === 4) return r;
+          }
+        }
+      }
+      return Infinity;
+    };
+
+    it('a tile either keeps its chips whole or loses them all, and four tiles in ten or so keep them', () => {
+      expect(chipped.length).toBeGreaterThan(600);
+      for (const t of chipped) expect([0, marks(after, t)]).toContain(marks(gathered, t));
+      console.log(`[flecks] round 2: ${kept.length} of ${chipped.length} chipped tiles keep their chips`);
+      expect(kept.length / chipped.length).toBeGreaterThan(0.3);
+      expect(kept.length / chipped.length).toBeLessThan(0.55);
+      // Nothing else moves: a tile that is not plain open ground is drawn as on the calm ground.
+      for (let t = 0; t < width * height; t++) if (!chipped.includes(t)) expect(marks(gathered, t)).toBe(marks(after, t));
+    });
+
+    it('every tile beside a cliff keeps its chips, and far from one most of the ground is bare', () => {
+      const beside = chipped.filter((t) => ringsToCliff(t) === 1);
+      expect(beside.length).toBeGreaterThan(60);
+      for (const t of beside) expect(marks(gathered, t)).toBeGreaterThan(0);
+      const farOut = chipped.filter((t) => ringsToCliff(t) >= 4);
+      expect(farOut.length).toBeGreaterThan(300);
+      expect(farOut.filter((t) => marks(gathered, t) > 0).length / farOut.length).toBeLessThan(0.45);
+    });
+
+    it('the chips far from a cliff lie in patches, not tile by tile: nine in ten have a chipped neighbour, and the bare ground is one sheet', () => {
+      const has = new Set(kept);
+      const farKept = kept.filter((t) => ringsToCliff(t) >= 4);
+      expect(farKept.length).toBeGreaterThan(80);
+      const neighboured = farKept.filter((t) => [1, -1, width, -width].some((d) => has.has(t + d)));
+      expect(neighboured.length / farKept.length).toBeGreaterThan(0.9);
+      // The largest connected sheet of bare chipped-before tiles holds most of the bare ground.
+      const bare = new Set(chipped.filter((t) => !has.has(t)));
+      let largest = 0;
+      const seen = new Set<number>();
+      for (const s0 of bare) {
+        if (seen.has(s0)) continue;
+        let n = 0;
+        const stack = [s0];
+        seen.add(s0);
+        while (stack.length > 0) {
+          const c = stack.pop() as number;
+          n++;
+          for (const d of [1, -1, width, -width]) {
+            const q = c + d;
+            if (d === 1 && c % width === width - 1) continue;
+            if (d === -1 && c % width === 0) continue;
+            if (bare.has(q) && !seen.has(q)) {
+              seen.add(q);
+              stack.push(q);
+            }
+          }
+        }
+        largest = Math.max(largest, n);
+      }
+      expect(largest).toBeGreaterThan(150);
+    });
   });
 
   it('cuts no fleck as a diamond: a chip\'s diagonals do not cross at their middles', () => {

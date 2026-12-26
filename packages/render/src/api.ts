@@ -140,6 +140,13 @@ export interface TerrainTones {
   calmScatter?: readonly [string, string];
   soilSoft?: true;
   /**
+   * MOCK (GH-3187, `&calmground`, round 2): the land field (`terrain/land-field.ts`). The open ground is laid out in broad
+   * areas (the theme's `earth` where the field's soil value is high, `pale` on the rises, `stone` coming through beside a
+   * cliff) and a rock top takes earth in its joints. Both are palette colours the app resolved. Needs `soilSoft`; set only
+   * by `land-mock-flag.ts`.
+   */
+  landform?: { readonly stone: string; readonly pale: string };
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.

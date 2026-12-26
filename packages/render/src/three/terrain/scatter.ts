@@ -41,6 +41,7 @@ import {
 } from './shared';
 import { buildTerrainSurface, hasWall, markPlane, surfaceWorldY, type TerrainSurface } from './surface';
 import { cliffContext } from './cliff';
+import { landGravelAt } from './land-field';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
 import type { MeshData, TerrainInput } from './types';
 import type { TerrainTones } from '../../api';
@@ -720,7 +721,9 @@ export function scatterTileEmitter(
           // than the old 3-7) to keep the ground from reading as confetti.
           // MOCK (GH-3187, `&calmground`): half the flecks, each a small irregular chip one palette step from the ground.
           const calm = tones.calmScatter;
-          const n = calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
+          // Round 2: with the land field the chips lie in gravel (a cliff's foot, a patch) and the worn ground between is bare.
+          const bare = calm !== undefined && tones.landform !== undefined && !landGravelAt(input, x, y);
+          const n = bare ? 0 : calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
           for (let k = 0; k < n; k++) {
             const a = tileHash(x * 19 + k * 7, y * 23 + k * 5);
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);

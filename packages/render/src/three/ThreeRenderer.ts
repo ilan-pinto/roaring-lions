@@ -355,6 +355,7 @@ import {
   controlTexturePair,
   controlTextureC,
   macroTexture,
+  landTexture,
   GROUND_ALBEDOS,
   GROUND_SLOTS,
   srgbToLinearByte,
@@ -377,6 +378,7 @@ import {
   snapshotControlInputs,
   type ControlInputs,
 } from './terrain/control-map';
+import { buildLandField } from './terrain/land-field';
 import { ROAD_GRAIN_GAIN, buildRoadGraph } from './terrain/road-graph';
 import { hexToLinear } from './terrain/shared';
 import { DEFAULT_WIND, windGust, windHeading } from './terrain/wind';
@@ -1840,6 +1842,9 @@ export class ThreeRenderer implements Renderer {
    *  constructor: it depends on the map's size alone, never on the terrain,
    *  so no rebuild has anything to change in it. */
   private readonly macroTex: THREE.DataTexture;
+  /** MOCK (GH-3187, `&calmground`, round 2): the land field's texture, bound as `uLand` on a land ground and null on every
+   *  other. Built at the first terrain build, once: it reads the map's cliffs and levels, which no collapse changes. */
+  private landTex: THREE.DataTexture | null = null;
   /** The minimap's photograph of this map's ground, kept so the answer is
    *  computed once per map rather than once per caller -- see
    *  `captureGroundAlbedo`. Dropped whenever the terrain is rebuilt, so a
@@ -3516,7 +3521,7 @@ export class ThreeRenderer implements Renderer {
     // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
     const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
     this.groundMat = new GroundMaterial(
-      opts.terrain2 === true ? { ...groundOpts, terrain2: true, soilSoft: opts.terrainTones.soilSoft === true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
+      opts.terrain2 === true ? { ...groundOpts, terrain2: true, soilSoft: opts.terrainTones.soilSoft === true, land: opts.terrainTones.landform !== undefined } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
@@ -3799,6 +3804,12 @@ export class ThreeRenderer implements Renderer {
     if (this.groundMat.terrain2) {
       (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
       this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
+    }
+    // MOCK (GH-3187, `&calmground`, round 2): the land ground's two tones, as linear light like the soil's.
+    const landform = opts.terrainTones.landform;
+    if (this.groundMat.land && landform !== undefined) {
+      (this.groundMat.uniforms.uStoneTone.value as THREE.Vector3).fromArray(hexToLinear(landform.stone));
+      (this.groundMat.uniforms.uPaleTone.value as THREE.Vector3).fromArray(hexToLinear(landform.pale));
     }
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
@@ -4717,6 +4728,8 @@ export class ThreeRenderer implements Renderer {
     this.controlMap = null;
     this.terrainState = null;
     this.macroTex.dispose();
+    this.landTex?.dispose();
+    this.landTex = null;
     // Mesh units: every `MeshUnitEntity` is added and removed
     // dynamically across a mission (`updateMeshUnits`), so each one gets an explicit `scene.remove` here as
     // well as its `.dispose()`, so the scene graph does not keep a torn-down
@@ -17809,6 +17822,10 @@ export class ThreeRenderer implements Renderer {
     // map's calls compute what they always did; on a wet map, dropping it from
     // any one leaves C unbuilt, stale or wrongly reused.
     const surface = build.state.surface;
+    if (this.groundMat.land && this.landTex === null) {
+      this.landTex = landTexture(buildLandField(composed.input));
+      this.groundMat.uniforms.uLand.value = this.landTex;
+    }
     const controlReused =
       this.controlTex !== null &&
       this.decalGround !== null &&

@@ -30,6 +30,7 @@ import {
 } from './shared';
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
+import { landPocketAt } from './land-field';
 import { cliffBroken, cliffContext, cliffDropDistance, cliffHeightAt, cliffSeedHeight, cliffSeeds, CLIFF_CELL, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
@@ -689,6 +690,48 @@ function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: n
   }
 }
 
+/**
+ * Round 2: low shrubs in the flat top's earth. The land field (`land-field.ts`) says where a rock top holds a pocket of
+ * earth; a flat top tile rolls one place, and where the pocket there is at least `PLATEAU_SHRUB_POCKET` strong, one tile in
+ * `1 / PLATEAU_SHRUB_P` holds a cushion bush under half a metre, half of them with a tuft of grass beside it. The same
+ * question the ground asks, so a shrub stands in earth whether or not the ground switch draws it. Families the map already
+ * draws.
+ */
+export const PLATEAU_SHRUB_POCKET = 0.4;
+export const PLATEAU_SHRUB_P = 0.16;
+export const PLATEAU_SHRUB_SCALE_MIN = 0.3;
+export const PLATEAU_SHRUB_SCALE_MAX = 0.55;
+export const PLATEAU_SHRUB_GRASS_P = 0.5;
+
+function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const px = x + 0.2 + tileHash(x + 24001, y + 24103) * 0.6;
+  const pz = y + 0.2 + tileHash(x + 24203, y + 24301) * 0.6;
+  if (landPocketAt(px, pz) < PLATEAU_SHRUB_POCKET) return;
+  if (tileHash(x + 24407, y + 24509) >= PLATEAU_SHRUB_P) return;
+  out.push({
+    family: remapped(c, 'bush'),
+    variant: Math.floor(tileHash(x + 24601, y + 24709) * VARIANTS_PER_FAMILY),
+    x: px,
+    z: pz,
+    y: surfaceWorldY(c.surface, px, pz),
+    yawTurns: tileHash(x + 24809, y + 24907),
+    scale: PLATEAU_SHRUB_SCALE_MIN + tileHash(x + 25013, y + 25111) * (PLATEAU_SHRUB_SCALE_MAX - PLATEAU_SHRUB_SCALE_MIN),
+  });
+  if (tileHash(x + 25219, y + 25303) >= PLATEAU_SHRUB_GRASS_P) return;
+  const turn = tileHash(x + 25409, y + 25523) * 2 * Math.PI;
+  const gx = Math.min(x + 0.94, Math.max(x + 0.06, px + Math.cos(turn) * 0.16));
+  const gz = Math.min(y + 0.94, Math.max(y + 0.06, pz + Math.sin(turn) * 0.16));
+  out.push({
+    family: remapped(c, 'grass'),
+    variant: Math.floor(tileHash(x + 25601, y + 25703) * VARIANTS_PER_FAMILY),
+    x: gx,
+    z: gz,
+    y: surfaceWorldY(c.surface, gx, gz),
+    yawTurns: tileHash(x + 25801, y + 25903),
+    scale: openObjectScale('grass', tileHash(x + 26003, y + 26111)),
+  });
+}
+
 function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
   const { width, height } = input;
@@ -1003,6 +1046,7 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // MOCK (GH-3187, `&cliffs`): the flat top behind the cut blocks is bare rock but for a few uneven groups of stones.
   if (c.cliff !== null && family === 'slab' && isTerrace(surface, x, y)) {
     emitPlateauStones(c, c.cliff, x, y, out);
+    emitPlateauShrubs(c, x, y, out);
     return;
   }
 

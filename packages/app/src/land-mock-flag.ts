@@ -2,7 +2,9 @@
  * MOCK (GH-3187, the lead: "Yes, mock it first"): three sandbox switches for a before-and-after of the land, each on its own.
  *
  *   &cliffs      a `^` cliff edge as stepped limestone blocks with stones at its foot (`terrain/cliff.ts`)
- *   &calmground  a paler, less saturated open ground with fine stones in place of the cobble image, red earth kept in patches
+ *   &calmground  a paler, less saturated open ground with fine stones in place of the cobble image; since round 2 laid out in
+ *                broad areas (red earth, pale rises, grey stone beside a cliff, gravel patches), and a rock top with earth
+ *                in its joints (`terrain/land-field.ts`)
  *   &clumps      grass and low cushion shrubs gathered at cliff feet, benches and boulder fields (`terrain/clumps.ts`); and,
  *                since round 2, what else stands on the open ground: an olive where the highland had a cedar, a clump of low
  *                evergreen bush for a tree at the foot of relief, and low rounded stones in a group for a pointed outcrop
@@ -11,12 +13,17 @@
  * only: the sim's mask, elevation and sight are what they were, and the map file is untouched. Absent, each hands back the SAME
  * options object, so a boot without them is today's to the bit.
  *
+ * Round 2 (the manager's list, after the lead's "still needs improvement"): the open ground is laid out in broad areas by a
+ * land field (`terrain/land-field.ts`): red earth where its soil value is high and at the low side of a step, pale worn
+ * ground on the rises, grey stone coming through beside a cliff; and a rock top takes earth in its joints, on terrain2's own
+ * rock image, which carries height. The earth is `terracotta.1` again, mixed in more weakly than round 1's `mud.0` was.
+ *
  * `&calmground` adds no ground system. It is the shipped terrain2 ground (`terrain2-flag.ts`: the CC0 tiles with height, the
  * soil patches, the mottle) switched on for a highland map, with differences that are all data: the open image is terrain2's
- * own fine gravel, the open tone is `limestone.5` where the theme has `dust.5`, and the macro field's dark target and the soil
- * tone are `mud.0`, a warm brown a third as far from the open tone as the red earth is (CIELAB 11.4 against 34.3). The soil's
- * tone fades on a smooth mask (`soilSoft`), and the stone flecks are halved and kept one palette step from the ground
- * (`calmScatter`). The GH-1226 height blend keys are not touched. It needs terrain2, so the `low` preset and a rain map draw
+ * own fine gravel, the open tone is `limestone.5` where the theme has `dust.5`, and the macro field's dark target is `mud.0`,
+ * a warm brown (round 1 drew the soil in it too; round 2's soil is above). The soil's tone fades on a smooth mask
+ * (`soilSoft`), and the stone flecks are halved and kept one palette step from the ground (`calmScatter`); with the land
+ * field they lie in gravel patches and along a cliff's foot, and the worn ground between is bare. The GH-1226 height blend keys are not touched. It needs terrain2, so the `low` preset and a rain map draw
  * today's ground.
  *
  * There is no darker variant. One was tried (`&calmground=dark`, the open tone a third of the way to `limestone.6`) and the
@@ -48,7 +55,14 @@ export const CALM_GROUND_TILE = 'gravelly_sand';
 /** `&calmground`'s palette keys: the open tone, the macro field's bright and dark targets, and the soil patches' tone. */
 export const CALM_GROUND_OPEN = 'limestone.5';
 export const CALM_GROUND_MACRO: readonly [string, string] = ['karst.1', 'mud.0'];
-export const CALM_GROUND_EARTH = 'mud.0';
+/** Round 2: the earth is the hills' red earth again (`terracotta.1`), where round 1 had the brown `mud.0`. It is mixed in at
+ *  a third of its weight over the broad areas (`LAND_HOLLOW_TONE`), which leaves it about as far from the open tone as
+ *  `mud.0` itself is, and at half in a rock top's joints. */
+export const CALM_GROUND_EARTH = 'terracotta.1';
+/** Round 2, the land field's two tones: stone coming through beside a cliff is the plateau top's own grey, and worn ground
+ *  on a rise is one step up the open tone's own ramp. */
+export const CALM_GROUND_STONE = 'karst.2';
+export const CALM_GROUND_PALE = 'limestone.4';
 /** The calm flecks' two tones, `[darker, lighter]`: one step down and one step up the open tone's own ramp. */
 export const CALM_GROUND_FLECKS: readonly [string, string] = ['limestone.6', 'limestone.4'];
 export interface LandMockChoice {
@@ -70,8 +84,8 @@ function calmGround(options: RendererOptions, color: (key: string) => string): {
   return {
     options: {
       ...t2.options,
-      // The ridge keeps today's rock image: this switch changes the open ground and nothing else.
-      rockTextureUrl: options.rockTextureUrl,
+      // Round 2: the rock is terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
+      // (Round 1 kept today's rock image, which has none.)
       groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
       terrainTones: {
         ...options.terrainTones,
@@ -80,6 +94,7 @@ function calmGround(options: RendererOptions, color: (key: string) => string): {
         earth: color(CALM_GROUND_EARTH),
         calmScatter: [color(CALM_GROUND_FLECKS[0]), color(CALM_GROUND_FLECKS[1])],
         soilSoft: true,
+        landform: { stone: color(CALM_GROUND_STONE), pale: color(CALM_GROUND_PALE) },
       },
     },
   };

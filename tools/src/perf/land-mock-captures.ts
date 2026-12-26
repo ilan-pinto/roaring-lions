@@ -38,7 +38,8 @@
  * geometry bytes and the ground textures' GPU bytes, and the frame time of the two pages INTERLEAVED in every round (the
  * interquartile mean of `--frames` frames, synced by a 1x1 readPixels, as `antitile-spike.ts` measures).
  *
- * Refuses a mock page whose ground program is not terrain2 on high and medium, a today page whose program is, and any page
+ * Refuses a mock page whose ground program is not the land program (terrain2, soft soil, the land field) on high and medium, a
+ * today page whose program is terrain2, and any page
  * that logged a console error. Music off (`musicOffInitScript`). The port is claimed (never 5177, refused if held); the dev
  * server is started from THIS tree and stopped by this process alone.
  */
@@ -620,6 +621,8 @@ for (const preset of PRESETS) {
   const wantT2 = preset !== 'low';
   if (String(fa.key).includes('-t2')) await fail(`${preset}: today's page drew a terrain2 ground (...${String(fa.key)})`, 1);
   if (String(fb.key).includes('-t2') !== wantT2) await fail(`${preset}: the mock page drew ground program ...${String(fb.key)}`, 1);
+  // Round 2: the mock's ground is the land program (the soft terrain2 ground with the land field), nothing less.
+  if (wantT2 && !String(fb.key).endsWith('-t2-soft-land')) await fail(`${preset}: the mock page drew ground program ...${String(fb.key)}, not the land program`, 1);
   if ((fb.triangles as number) <= (fa.triangles as number)) console.warn(`[facts] ${preset}: the mock drew no more triangles than today; is &cliffs on?`);
   if (A.errors.length + B.errors.length > 0) await fail(`${preset}: ${A.errors.length + B.errors.length} console error(s): ${[...A.errors, ...B.errors][0]}`, 1);
   for (const w of [...A.warnings, ...B.warnings]) console.log(`[warn] ${preset}: ${w}`);
