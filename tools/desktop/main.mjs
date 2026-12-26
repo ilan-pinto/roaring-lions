@@ -31,9 +31,11 @@
 // ticking sim, units) and, in every smoke run, cancels and records each request that leaves the bundle (`networkAttempts`): any one fails the run (offline).
 // GH-3193: RL_DESKTOP_SMOKE_SAVE=write:<token> puts a marker into the page's local storage (the save folder) and
 // read:<token> requires it back, so two smoke runs over one profile show that a save survives a restart.
+// GH-3198: the smoke run also records Chromium's net log from before the window is made, and fails on any address outside
+// the bundle in it: the request filter above sees the page's requests only, not what the app or the engine asks for.
 // Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
-import { app, BrowserWindow, dialog, Menu, net, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, Menu, net, netLog, protocol, session, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -43,9 +45,11 @@ import {
   ORIGIN,
   SCHEME,
   HOST,
+  NET_LOG_CANARY,
   WEB_PREFERENCES,
   externalUrlAllowed,
   isAppUrl,
+  outsideRequests,
   parseStaticHeaders,
   permissionAllowed,
   requireCsp,
@@ -431,10 +435,48 @@ async function saveCheck(win, phase, token) {
   return { phase, value, pass: value === token };
 }
 
+const netLogFile = () => path.join(app.getPath('userData'), 'net-log.json');
+
+/** GH-3198: record the net log, and put the canary in it. A failure here shows at the end, as a log that cannot be read. */
+async function startNetLog() {
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true });
+    await netLog.startLogging(netLogFile());
+    const canary = net.request(NET_LOG_CANARY);
+    canary.on('response', (res) => res.on('data', () => {}));
+    canary.on('error', () => {});
+    canary.end();
+  } catch (err) {
+    process.stderr.write(`net log: ${String(err)}\n`);
+  }
+}
+
+/** The addresses outside the bundle the net log holds, or why it could not be read. */
+async function readNetLog() {
+  try {
+    await netLog.stopLogging();
+    return { outside: outsideRequests(readFileSync(netLogFile(), 'utf8')), error: null };
+  } catch (err) {
+    return { outside: null, error: String(err?.message ?? err) };
+  }
+}
+
+/** GH-3198: text can still be typed into a box. The game's own boxes are plain inputs and textareas. */
+async function textInputCheck(win) {
+  const typed = [];
+  for (const tag of ['input', 'textarea']) {
+    await win.webContents.executeJavaScript(`(() => { const el = document.createElement('${tag}'); el.id = 'rl-smoke-text'; document.body.appendChild(el); el.focus(); return 0; })()`);
+    await win.webContents.insertText('Lions 7');
+    typed.push(await win.webContents.executeJavaScript(`(() => { const el = document.getElementById('rl-smoke-text'); const v = el.value; el.remove(); return v; })()`));
+  }
+  return typed.every((v) => v === 'Lions 7');
+}
+
 async function runSmoke(win, consoleErrors) {
   await new Promise((resolve) => setTimeout(resolve, SMOKE_SETTLE_MS));
   const mission = SMOKE_MISSION === null ? null : await bootMission(win, 60_000);
   const save = SMOKE_SAVE === null ? null : await saveCheck(win, SMOKE_SAVE[1], SMOKE_SAVE[2]);
+  const textInput = await textInputCheck(win);
   const probe = await win.webContents.executeJavaScript(`(async () => {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2');
@@ -483,6 +525,8 @@ async function runSmoke(win, consoleErrors) {
   await win.webContents.executeJavaScript(`location.assign('https://example.com/'); 0`).catch(() => 0);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const afterNavigate = win.webContents.getURL();
+  // Read before the forced crashes: a crash report to the run's own local sink is not something the game asks for.
+  const { outside, error: netLogError } = await readNetLog();
   const crash = SMOKE_CRASH ? await forceCrashes(win) : null;
   // index.html carries the game's <title>; a 404 body or a blank page has none.
   const loadedIndex = probe.href.startsWith(`${ORIGIN}/`) && probe.title !== '';
@@ -491,12 +535,14 @@ async function runSmoke(win, consoleErrors) {
     permissionsDenied: probe.geolocation === 'denied' && probe.notifications === 'denied',
     externalOnlyAllowListed: JSON.stringify(externalOpened) === JSON.stringify(['https://github.com/ilan-pinto/roaring-lions']),
     navigationRefused: isAppUrl(afterNavigate),
+    // GH-3198: nothing outside the bundle anywhere in the app's net log, and the log was read.
+    onlyBundle: outside !== null && outside.length === 0,
     // GH-2079: no request left the bundle (the probe's own refused navigation never reaches the network: it is stopped first).
     offline: networkAttempts.length === 0,
   };
   const missionBooted = mission === null || (mission.booted === true && mission.tickAfter > mission.tickBefore && mission.units > 0);
   smokeExit({
-    pass: loadedIndex && probe.webgl2 && missionBooted && Object.values(policy).every(Boolean) && (crash === null || crash.pass) && (save === null || save.pass),
+    pass: loadedIndex && probe.webgl2 && missionBooted && Object.values(policy).every(Boolean) && (crash === null || crash.pass) && (save === null || save.pass) && textInput,
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     build: BUILD,
@@ -505,6 +551,9 @@ async function runSmoke(win, consoleErrors) {
     afterNavigate,
     mission,
     networkAttempts,
+    outsideRequests: outside,
+    netLogError,
+    textInput,
     ...probe,
     consoleErrors,
     screenshot,
@@ -580,7 +629,7 @@ function createWindow() {
   void win.loadURL(`${ORIGIN}${SMOKE_PATH.startsWith('/') ? SMOKE_PATH : `/${SMOKE_PATH}`}`);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (refused) return;
   // No application menu: no reload, no developer tools, no zoom accelerators in front of a player.
   Menu.setApplicationMenu(null);
@@ -590,10 +639,18 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permissionAllowed(permission, requestingOrigin));
   session.defaultSession.setDevicePermissionHandler(() => false);
+  // GH-3198: the game checks no spelling. With languages set, the engine downloads their dictionaries from Google's
+  // servers as it starts. None set, none downloaded (turning the checker off, on the window or the session, did not stop it).
+  session.defaultSession.setSpellCheckerLanguages([]);
   protocol.handle(SCHEME, serve);
   if (SMOKE) {
     // GH-2079: nothing leaves the bundle during a smoke run; what tried to is recorded and fails the run.
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*', 'ftp://*/*'] }, (details, callback) => {
+      // The net log's canary is the check's own request: it goes through, so that the log records it (GH-3198).
+      if (details.url === NET_LOG_CANARY) {
+        callback({});
+        return;
+      }
       networkAttempts.push(details.url.slice(0, 200));
       callback({ cancel: true });
     });
@@ -610,6 +667,7 @@ app.whenReady().then(() => {
     crashOutbox();
     setTimeout(() => void sendCrashes(), 3000).unref?.();
   }
+  if (SMOKE) await startNetLog();
   createWindow();
 });
 

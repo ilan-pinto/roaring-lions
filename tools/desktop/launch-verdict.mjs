@@ -52,6 +52,9 @@ function judgeSmoke(label, r, token, mission) {
   if (typeof r.renderer !== 'string' || r.renderer === '') out.push(`${label}: no WebGL2 driver was read`);
   for (const key of SAFETY_READINGS) if (r.policy?.[key] !== true) out.push(`${label}: safety reading ${key} is not true`);
   if (!Array.isArray(r.networkAttempts) || r.networkAttempts.length !== 0) out.push(`${label}: requests left the bundle: ${JSON.stringify(r.networkAttempts)}`);
+  // GH-3198: the whole app's net log, not only the page's requests.
+  if (!Array.isArray(r.outsideRequests) || r.outsideRequests.length !== 0) out.push(`${label}: asked for something outside the bundle: ${JSON.stringify(r.outsideRequests ?? r.netLogError ?? null)}`);
+  if (r.textInput !== true) out.push(`${label}: text could not be typed into a box`);
   if (!Array.isArray(r.consoleErrors) || r.consoleErrors.length !== 0) out.push(`${label}: console errors: ${JSON.stringify(r.consoleErrors)}`);
   if (r.save?.pass !== true || r.save.value !== token) out.push(`${label}: the save marker read ${JSON.stringify(r.save?.value)}, want ${JSON.stringify(token)}`);
   if (mission) {

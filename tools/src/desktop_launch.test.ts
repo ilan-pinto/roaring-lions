@@ -69,6 +69,8 @@ function good(): LaunchReading {
     renderer: 'ANGLE (SwiftShader)',
     policy: { noNodeInPage: true, permissionsDenied: true, externalOnlyAllowListed: true, navigationRefused: true, offline: true },
     networkAttempts: [],
+    outsideRequests: [],
+    textInput: true,
     consoleErrors: [],
     mission,
     save: { phase: 'write', value: 'rl-abc', pass: true },
@@ -121,6 +123,9 @@ describe('judge: every reading has an input that turns it red', () => {
     ['a link off the allow-list', policyOff('write', 'externalOnlyAllowListed'), 'safety reading externalOnlyAllowListed'],
     ['a navigation allowed', policyOff('read', 'navigationRefused'), 'after restart: safety reading navigationRefused'],
     ['a request left the bundle', set('write', 'networkAttempts', ['https://x.test/']), 'requests left the bundle'],
+    ['the engine asked for something', set('write', 'outsideRequests', ['https://dictionaries.test/en.bdic']), 'asked for something outside the bundle: ["https://dictionaries.test/en.bdic"]'],
+    ['the net log was not read', set('read', 'outsideRequests', null), 'after restart: asked for something outside the bundle'],
+    ['typing does not work', set('write', 'textInput', false), 'text could not be typed'],
     ['a console error', set('read', 'consoleErrors', ['boom']), 'after restart: console errors'],
     ['the mission did not tick', set('write', 'mission', { booted: true, tickBefore: 40, tickAfter: 40, units: 9 }), 'the mission did not boot'],
     ['the mission has no units', set('write', 'mission', { booted: true, tickBefore: 0, tickAfter: 40, units: 0 }), 'the mission did not boot'],
@@ -203,6 +208,6 @@ describe('desktop.yml: the Windows launch is started by hand and nothing else', 
     const main = read('tools/desktop/main.mjs');
     expect(main).toContain('session.defaultSession.flushStorageData();');
     expect(main).toContain('return { phase, value, pass: value === token };');
-    expect(main).toContain('(save === null || save.pass),');
+    expect(main).toContain('(save === null || save.pass) &&');
   });
 });

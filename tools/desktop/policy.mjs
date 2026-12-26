@@ -252,3 +252,26 @@ export function checkBundleCut(demo, text) {
     throw new Error(`the web build's cut ${JSON.stringify(got)} is not demo.json's ${JSON.stringify(demo.missions)}: rebuild without --skip-build`);
   }
 }
+
+/**
+ * GH-3198: a request the smoke run makes itself, to a closed local port, so that a net log which records nothing cannot
+ * read as "nothing left the bundle".
+ */
+export const NET_LOG_CANARY = 'http://127.0.0.1:65535/rl-net-log-canary';
+
+/**
+ * Every address outside the bundle in a Chromium net log (its JSON text). The log covers every request the app makes,
+ * the main process's and the engine's own included, which the page's request filter never sees. Throws when the text is
+ * not a net log or does not hold the canary: a check that could not look must not pass.
+ */
+export function outsideRequests(text) {
+  const log = JSON.parse(text);
+  if (!Array.isArray(log?.events)) throw new Error('net log: no events');
+  const found = new Set();
+  for (const event of log.events) {
+    const url = event?.params?.url;
+    if (typeof url === 'string' && /^(https?|wss?|ftp):/i.test(url)) found.add(url.slice(0, 200));
+  }
+  if (!found.delete(NET_LOG_CANARY)) throw new Error('net log: the canary request is not in it, so the log saw nothing');
+  return [...found];
+}

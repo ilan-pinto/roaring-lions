@@ -26,3 +26,5 @@ export declare function redirectsElectron(name: string): boolean;
 export declare const WINDOWS_FLAG: '--win32-x64';
 export declare function packageTarget(platform: string, arch: string, flags: ReadonlySet<string>): { platform: string; arch: string };
 export declare function pinnedElectron(platform: string, arch: string, pins?: Readonly<Record<string, string>>): string;
+export declare const NET_LOG_CANARY: string;
+export declare function outsideRequests(text: string): string[];
