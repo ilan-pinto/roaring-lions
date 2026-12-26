@@ -2394,7 +2394,8 @@ build with the full files answered in place of the half ones. Orders are the dea
   with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
 - **The gate reads the mixed case too** (`mixed`, `MIXED_ORDERS_READING` in `memory-args.ts`): `mina_sahil_1` with six vehicles and six foot
   teams ordered. On Metal the gate read 1,009.9 MiB with half-size vehicles, 5.1 under the 1,015 ceiling, and 1,049.0 with the infantry art that was
-  finished and not yet landed (GH-3164's Recon model 23.4 of it, GH-2998's two wounded files 12.7).
+  finished and not yet landed (GH-3164's Recon model 23.4 of it, GH-2998's two wounded files 12.7). Since foot pictures were
+  halved too (next section) the gate's `mixed` set is another one.
 - Load time (to every vehicle model ready, one Deploy click, 5 counted runs each, full and half alternating, taken with no other session running
   anything). The vehicle files of both sides are answered from disk by the test driver, so this times handing the file to the page, decoding and
   upload, **not a download**; the rest comes from a local server. Medians: fresh account 2,802 ms full / 2,606 half (ranges 2,536-2,987 and
@@ -2412,7 +2413,7 @@ The lead: "Yes, smaller ones". Every foot team, civilian and wounded figure load
 vehicles (`assets/meshes-half/`, the same filter); the Garage, the menu scene, the cards and the plates keep the full files. Readings: graphics
 ledger, MiB, production build, ANGLE/Metal on an M3 Pro, 1400x900 @1x, `high`, 100 ticks and the late script, no page errors. **Before** is the same
 build with the full foot, civilian and wounded files answered in place of the half ones (vehicles half in both), and it reproduces the gate's recorded
-947.5 and 1,010.9 MiB. **Art base:** this tree has no wounded pictures yet and the older Recon model; with that art the gate's mixed set read
+947.5 and 1,010.9 MiB. **Art base:** this tree has no wounded pictures yet and the older Recon model; with that art the six-and-six mixed set read
 829.0 after and 1,049.1 before (25 Dec, not read again).
 
 Dearest orders, vehicles and foot together, per mission: the set of most graphics memory that the logistics and one production line pay for by
@@ -2437,8 +2438,9 @@ and after, so `before` is not always the dearest set of the old build (`mina_sah
   `attack_drone`, `heli_peten_gunship`, `heli_yanshuf`, `recon_drone`, `scout_shachaf`, `spg_cluster`, `spg_long_range`, `ugv_recon_dog`,
   `yahalom_squad`.
 - **The CI gate reads that set** as `MIXED_ORDERS_READING`, beside the vehicles-only `ORDERS_READING` (811.5). The old mixed set, six vehicles and
-  six foot teams, read 810.5 (1,010.9 with full foot pictures). The ceiling is still 1,015. A build without the foot saving reads under it on
-  either set, so what fails that build is the fetch check: any full-size unit file fetched by an ordered mission.
+  six foot teams, read 810.5 (1,010.9 with full foot pictures). The ceiling is still 1,015. On this tree's art a build without the foot saving
+  still reads under it on either set (990.1 and 1,010.9), so what fails that build is the fetch check: any full-size unit file fetched by an ordered
+  mission.
 - Per type, MiB before -> after: `mortar_team` 31.3 -> 15.3, `yahalom_squad` 27.6 -> 11.6, `demo_squad` 27.6 -> 11.6, `ugv_recon_dog` 22.4 -> 6.4,
   `inf_grenadier` 17.7 -> 5.7, `at_nlos_team` 13.9 -> 5.9, `sniper_team` 12.3 -> 4.3, `breach_team` 12.2 -> 4.2, `inf_medic_squad` 7.4 -> 3.4,
   `recon_zikit` 7.0 -> 3.0.
