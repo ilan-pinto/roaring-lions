@@ -190,11 +190,12 @@ try {
     console.log(`[launch] TAMPER ${tamper}: app.asar was changed after packing; this run must fail`);
   }
 
-  // (1) The shipped bundle. Its environment asks for the smoke run, which it must ignore.
+  // (1) The shipped bundle. Its environment asks for the smoke run, which it must ignore. Electron's own log is on, so
+  // a refusal to start says why in the output.
   const home = path.join(work, 'shipped-profile');
   const first = await launch(
     shipped,
-    { ...process.env, RL_DESKTOP_SMOKE: '1', RL_DESKTOP_SMOKE_OUT: path.join(work, 'shipped-out'), RL_DESKTOP_NO_CRASH_REPORTS: '1' },
+    { ...process.env, RL_DESKTOP_SMOKE: '1', RL_DESKTOP_SMOKE_OUT: path.join(work, 'shipped-out'), RL_DESKTOP_NO_CRASH_REPORTS: '1', ELECTRON_ENABLE_LOGGING: '1' },
     { userData: home, doneWhen: (s) => hasLine(s, 'RL_DESKTOP_READY') || hasLine(s, 'RL_SMOKE'), timeoutMs: READY_TIMEOUT_MS },
   );
   reading.ready = lineOf(first.stdout, 'RL_DESKTOP_READY');

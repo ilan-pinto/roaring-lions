@@ -62,6 +62,17 @@ function judgeSmoke(label, r, token, mission) {
 }
 
 /**
+ * The one line a tamper run ends on. A refusal is claimed only when the program ENDED by itself and said why: a hang, a
+ * program that could not be started or a silent exit also leaves no ready line, and none of them shows the check working.
+ */
+function judgeTamper({ tamper, ready, refusal, ended }) {
+  if (ready !== null) return `tamper=${tamper}: THE CHANGED PACKAGE STARTED. The integrity check did not stop it.`;
+  const how = ended.shipped ?? 'never started';
+  if (refusal !== null && how.startsWith('exit ')) return `tamper=${tamper}: the changed package did not start (${how}), as it must not: ${refusal}`;
+  return `tamper=${tamper}: NOT PROVEN. No ready line (${how}), but ${refusal === null ? 'nothing in the output names integrity' : 'the program did not end by itself'}: read the output above.`;
+}
+
+/**
  * Every reason the run is red; an empty list is the only green. A tamper run is ALWAYS red: either Electron refused the
  * changed package (what the run is for) or it started it (worse), and the message says which.
  *
@@ -69,13 +80,7 @@ function judgeSmoke(label, r, token, mission) {
  * integrity: [{label, error}], write, read, saveFiles, leftovers, token }
  */
 export function judge(reading) {
-  if (reading.tamper !== 'none') {
-    return [
-      reading.ready === null
-        ? `tamper=${reading.tamper}: the changed package did not start (${reading.ended.shipped}), as it must not${reading.refusal === null ? ' (no integrity message was captured: read the output above)' : `: ${reading.refusal}`}`
-        : `tamper=${reading.tamper}: THE CHANGED PACKAGE STARTED. The integrity check did not stop it.`,
-    ];
-  }
+  if (reading.tamper !== 'none') return [judgeTamper(reading)];
   const out = [];
   if (reading.ready === null) out.push('the shipped bundle printed no RL_DESKTOP_READY line');
   else if (reading.ready.smoke !== false) out.push('the shipped bundle reported itself as a smoke bundle');

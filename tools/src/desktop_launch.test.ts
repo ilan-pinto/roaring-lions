@@ -141,6 +141,18 @@ describe('judge: every reading has an input that turns it red', () => {
     const started = { ...good(), tamper: 'code' };
     expect(judge(started)).toEqual(['tamper=code: THE CHANGED PACKAGE STARTED. The integrity check did not stop it.']);
   });
+  it.each<[string, string | undefined, string | null, string]>([
+    ['a hang', 'timeout', null, 'nothing in the output names integrity'],
+    ['a hang that mentions it', 'timeout', 'Integrity check failed', 'the program did not end by itself'],
+    ['a program that could not be started', 'could not start: ENOENT', null, 'nothing in the output names integrity'],
+    ['an unrelated crash', 'exit 3', null, 'nothing in the output names integrity'],
+    ['no launch at all', undefined, null, '(never started)'],
+  ])('a tamper run claims no refusal from %s', (_name, shipped, refusal, message) => {
+    const [line] = judge({ ...good(), tamper: 'header', ready: null, refusal, ended: { shipped } });
+    expect(line).toContain('NOT PROVEN');
+    expect(line).toContain(message);
+    expect(line).not.toContain('as it must not');
+  });
   it('finds the line that names the integrity failure', () => {
     expect(refusalLine('a\n[1:FATAL:archive.cc] Integrity check failed for asar archive\nb')).toBe('[1:FATAL:archive.cc] Integrity check failed for asar archive');
     expect(refusalLine('a\nb')).toBeNull();
