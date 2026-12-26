@@ -28,7 +28,7 @@ import {
   marshWaterAt,
 } from './shared';
 import { buildTerrainSurface, surfaceWorldY, type TerrainSurface } from './surface';
-import { cliffContext, CLIFF_MIN_DROP_LEVELS, type CliffContext } from './cliff';
+import { cliffContext, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext } from './cliff';
 import { clumpEdgeDistance, clumpGain, CLUMP_NEAR_GAIN, CUSHION_MAX, CUSHION_MIN, CUSHION_R_MAX, CUSHION_R_MIN, CUSHION_SCALE_MAX, CUSHION_SCALE_MIN } from './clumps';
 import type { TerrainInput } from './types';
 
@@ -521,11 +521,19 @@ interface DecorContext {
  * placed; in its place each VISIBLE foot (east and south, the two the camera sees) rolls for one or two low stones on the open
  * ground beside it, at most `CLIFF_RUBBLE_REACH` of a tile out and thinning away from the face.
  *
+ * And each BAY of the face (`cliff.ts`: where the foot steps inward) rolls for a stone or a low bush on its own floor, inside
+ * the blocked tile: the face is set back there, and what stands in the bay is what still marks the tile's line as closed.
+ *
  * It must not read as cover: a stone here is a `rock` at most `CLIFF_RUBBLE_ROCK_SCALE_MAX` (the tallest rock model is 0.55 m,
  * so 0.33 m) or a `slab` at most `CLIFF_RUBBLE_SLAB_SCALE_MAX` (the thickest slab is 0.28 m). A man is 1.8 m.
  */
-export const CLIFF_RUBBLE_P = 0.8;
-export const CLIFF_RUBBLE_SECOND_P = 0.45;
+export const CLIFF_RUBBLE_P = 0.5;
+export const CLIFF_RUBBLE_SECOND_P = 0.3;
+/** A bay holds a stone below the first roll, a bush below the second, else nothing. A bay bush is 0.4 to 0.63 m. */
+export const CLIFF_BAY_STONE_P = 0.45;
+export const CLIFF_BAY_BUSH_P = 0.7;
+export const CLIFF_BAY_BUSH_SCALE_MIN = 0.45;
+export const CLIFF_BAY_BUSH_SCALE_MAX = 0.7;
 export const CLIFF_RUBBLE_REACH = 0.7;
 export const CLIFF_RUBBLE_ROCK_SHARE = 0.6;
 export const CLIFF_RUBBLE_ROCK_SCALE_MIN = 0.3;
@@ -537,6 +545,27 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
   const { input, surface, graph } = c;
   const { width, height } = input;
   const top = cliff.levels[y * width + x] as number;
+  for (const s of cliffSeeds(cliff, x, y)) {
+    if (!s.bay) continue;
+    const what = tileHash(s.key + 16601, 7001);
+    if (what >= CLIFF_BAY_BUSH_P) continue;
+    const stone = what < CLIFF_BAY_STONE_P;
+    const rock = tileHash(s.key + 16703, 7103) < CLIFF_RUBBLE_ROCK_SHARE;
+    const roll = tileHash(s.key + 16811, 7207);
+    out.push({
+      family: stone ? (rock ? 'rock' : 'slab') : remapped(c, 'bush'),
+      variant: Math.floor(tileHash(s.key + 16903, 7307) * VARIANTS_PER_FAMILY),
+      x: s.x,
+      z: s.z,
+      y: cliffSeedHeight(cliff, s, x, y, s.x, s.z),
+      yawTurns: tileHash(s.key + 17011, 7411),
+      scale: !stone
+        ? CLIFF_BAY_BUSH_SCALE_MIN + roll * (CLIFF_BAY_BUSH_SCALE_MAX - CLIFF_BAY_BUSH_SCALE_MIN)
+        : rock
+          ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_RUBBLE_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
+          : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
+    });
+  }
   for (let side = 0; side < 2; side++) {
     const nx = side === 0 ? x + 1 : x;
     const ny = side === 0 ? y : y + 1;

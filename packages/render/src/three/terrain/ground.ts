@@ -281,7 +281,7 @@ export function groundTileEmitter(
   const faceSouthColor = hexToUnit(faceSouthHex);
 
   // MOCK (GH-3187, `&cliffs`): null on every build but one whose input carries `cliffs`, and then only the cliff tiles take the
-  // branch below. The face tones are today's two, and their lit twins on the theme's `rockLit`; a tread is bare rock or red earth.
+  // branch below. Every tone is the theme's own rock, lit rock or earth; the faces take the scene's light from their own normals.
   const cliff = cliffContext(input, surface);
   const cliffTone = (hex: string, alpha: number): [number, number, number] =>
     hexToUnit(quantise(composite(background, hex, alpha), quantisePalette(tones)));
@@ -291,11 +291,10 @@ export function groundTileEmitter(
       : {
           tread: cliffTone(tones.rock, 0.92),
           treadLit: cliffTone(tones.rockLit, 0.92),
-          earth: cliffTone(tones.spoil, 0.92),
-          east: faceEastColor,
-          eastLit: cliffTone(tones.rockLit, FACE_ALPHA_EAST),
-          south: faceSouthColor,
-          southLit: cliffTone(tones.rockLit, FACE_ALPHA_SOUTH),
+          // The darker of the theme's two earths: what lies in a joint is in shade.
+          earth: cliffTone(tones.earth, 0.92),
+          // A bay's floor: fallen rock over the earth it lies in.
+          scree: hexToUnit(quantise(composite(tones.spoil, tones.rock, 0.6), quantisePalette(tones))),
         };
 
   // The marsh's ragged shoreline (`shoreline.ts`): only a theme that has a
