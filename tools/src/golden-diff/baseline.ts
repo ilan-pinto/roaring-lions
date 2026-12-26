@@ -475,7 +475,7 @@ const GH1361_GLINT =
   '`tools/src/perf/relief-read-signal.ts --layers=glint,bloom`: the gate\'s own capture, 3 fresh page loads, BIT-IDENTICAL across all three, ' +
   'repaint control 0 px / 0.0000 on all three, macOS / M3 Pro, headless Chromium, SwiftShader (ANGLE, Vulkan, SwiftShader driver), ' +
   '1400x900, quality high. Hiding `glint` writes the shared gain to 0 (a flag `stepSunGlint` consults every frame): the HDR point on a ' +
-  'lined-up barrel and its bloom halo fall away. Floors are a third of the smallest run, rounded down. ';
+  'lined-up barrel falls away (until GH-3183, with its bloom halo). Floors are a third of the smallest run, rounded down. ';
 
 /*
  * GH-1837's `soft-depth` layer checks on `vehicle`, `kitted` and `graded` (PR 1870) are RETIRED by the lead's ruling of
@@ -1190,33 +1190,21 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'most of the signal in this frame is the vehicles, which is the point of the scenario.',
       },
       {
-        layer: 'bloom',
-        minDiffPixels: 42,
-        minMeanAbsChannelDelta: 0.0086,
-        rationale:
-          GH1361_GLINT +
-          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
-          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
-          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
-          'Now 126 px / 0.0259 x3 -> 42 / 0.0086. With the barrel gain at 0 this still reads 126 px: the halo here is the point tier\'s. ' +
-          'WATCHED GOING RED: bloom strength 0 every frame reads 0 px / 0.0000, and every glint gain at 0 reads 0 px / 0.0000. Was: ' +
-          'POSITIVE bloom floor (GH-1361): with the glint ON, hiding bloom moves `vehicle` 485 px / 0.0800 x3 (the glint\'s halo), so a dead ' +
-          'bloom pass cannot hide behind the zero checks, which a bloom that draws nothing passes. Floors are a third of the smallest, rounded ' +
-          'down, from local SwiftShader runs; CI re-measures at the bless. `kitted` read 55 px then, under the 100 px convention, and carried ' +
-          'none; PR 2163 re-read it at 127 px / 0.0267, so it now carries one, REPORT-ONLY until three CI readings set its floor (GH-2170).',
-      },
-      {
         layer: 'glint',
-        minDiffPixels: 51,
-        minMeanAbsChannelDelta: 0.0093,
+        minDiffPixels: 0,
+        minMeanAbsChannelDelta: 0.0005,
         rationale:
           GH1361_GLINT +
-          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
-          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
-          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
-          'Now 154 px / 0.0280 x3 -> 51 / 0.0093 (was 552 px / 0.0869 x3 -> 184 / 0.0289). The vehicles\' and figures\' gun metal at zoom 1 on `vehicle`. ' +
-          'WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000; bloom strength 0 leaves 27 px / 0.0022, under both. ' +
-          'NOT a guard on the barrel tier alone: its gain at 0 still reads 141 px / 0.0267 (the point tier, glass and infantry weapons, is most of it).',
+          'GH-3183 (25 Dec 2026) re-measured it: hand weapons left this glint for a weaker tier, and they were most of what the floor of ' +
+          '51 px / 0.0093 watched (154 px / 0.0280). PROVISIONAL, from a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 18 px / 0.0017, 3 bit-identical ' +
+          'runs; CI reads the final number. 18 px is under SUB_THRESHOLD_PX (100), so the pixel floor is 0. ' +
+          'WHAT IT CATCHES, one SwiftShader run each with one tier\'s gain at 0: all glint off (0 px / 0.0000) and a dead VEHICLE BARREL ' +
+          'tier (5 px / 0.0003, under the floor). WHAT IT DOES NOT: a dead hand-weapon tier (13 px / 0.0014 passes), a dead point tier ' +
+          '(glass and point gunmetal: 18 px / 0.0017, it lights nothing in this frame), or a weaker gain that keeps over 0.0005. ' +
+          'A STRONGER SUBJECT WAS LOOKED FOR AND NOT FOUND among PARKED vehicles at this view and zoom (Metal): 16 copies each of ' +
+          'veh_ambulance, gun_truck, heli_peten, jeep_shoded, mbt_lavi, ifv_namer and apc_eitan, one per 22.5 degrees; the best single copy ' +
+          'lit 13 px, all 16 gun trucks together 53, and none bloomed. Not tried: a zoomed or a driven subject (hdr-gains.ts records a ' +
+          'lined-up Lavi barrel at 1.49 before bloom at zoom 3).',
       },
       {
         layer: 'unit-surface',
@@ -1342,21 +1330,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
       {
-        layer: 'bloom',
-        // Provisional, a third of RL Old Mac's reading rounded down (127 / 3 = 42.3; 0.0267 / 3 = 0.0089). It votes on nothing.
-        minDiffPixels: 42,
-        minMeanAbsChannelDelta: 0.0089,
-        reportOnly:
-          'GH-2170: the floor must come from three CI readings of this check (the `visual` job prints one every run), and none exists ' +
-          'yet: CI has only ever asked `kitted` the bloom ZERO question, with the glint held hidden. Once three are in, the floor is a third ' +
-          'of the smallest, rounded down, this field goes, and the check is watched red with bloom strength 0 on that run\'s frame.',
-        rationale:
-          GH1361_GLINT +
-          'GH-2170, the POSITIVE bloom question on the kitted frame (glint ON; the zero check below asks it with the glint hidden): a dead ' +
-          'bloom pass passes every zero check. PR 2163\'s floor re-derivation read 127 px / 0.0267 here (RL Old Mac, headless SwiftShader, ' +
-          '3 bit-identical runs), over the 100 px convention it once fell under at 55 px. Not a CI reading, hence report-only.',
-      },
-      {
         layer: 'environment',
         minDiffPixels: 514,
         minMeanAbsChannelDelta: 0.15,
@@ -1397,15 +1370,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'glint',
-        minDiffPixels: 49,
-        minMeanAbsChannelDelta: 0.0093,
+        minDiffPixels: 0,
+        minMeanAbsChannelDelta: 0.0002,
+        reportOnly:
+          'GH-3183: `vehicle` asks the glint question. This frame reads 10 px with the hand weapons out of the tier, too little to vote on: it ' +
+          'votes again only with a stronger subject and a floor from three CI readings.',
         rationale:
           GH1361_GLINT +
-          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
-          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
-          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
-          'The kitted frame\'s gun metal: now 147 px / 0.0279 x3 -> 49 / 0.0093 (was 117 px / 0.0463 x3 -> 39 / 0.0154; it passed that floor, re-derived ' +
-          'with the vehicle frame). WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000. The barrel gain at 0 still reads 142 px / 0.0275.',
+          'GH-3183 (25 Dec 2026): 10 px / 0.0008, 3 bit-identical runs on a Mac (ANGLE, Vulkan 1.3.0, SwiftShader), was 147 px / 0.0279 with the ' +
+          'hand weapons glinting. 5 px of the 10 are the vehicle barrel tier, 5 the hand weapons. The floor is a third, for the printed line only.',
       },
       {
         layer: 'unit-surface',
@@ -1859,6 +1832,23 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
       {
+        layer: 'bloom',
+        arms: ['legacy'],
+        minDiffPixels: 17209,
+        minMeanAbsChannelDelta: 1.4803,
+        rationale:
+          'GH-3183 (25 Dec 2026): the one POSITIVE bloom question, moved here from `vehicle` and `kitted`, where nothing is bright enough to ' +
+          'bloom now that hand weapons glint weakly (both keep their zero check). A dead bloom pass passes every zero check. PROVISIONAL, from ' +
+          'a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 51628 px / 4.4411, 3 bit-identical runs, the same with every glint gain at 0; bloom ' +
+          'strength 0 reads 0 px / 0.0000. THE LIGHT IS GUNFIRE: seven small-arms muzzle flashes of the sandbox force stacked at (24.3, 32.5) at ' +
+          'tick 300, lighting the ground in the top-left corner. Read again on 25 Dec with `perf/bloom-census.ts` (Metal, high, DPR 1): the frame ' +
+          'peaks at 4.20 before bloom, 0.50 with the flash lights hidden, and hiding the glint changes nothing. A rules change can move it. If ' +
+          'this goes red, read the source again with `pnpm perf:bloom-census -- --aftermath=only` (the tool exits 1 on these flashes: read its ' +
+          'attribution rows); do not lower the floor. bloom-census.ts also leaves ' +
+          'the lead a choice about those flashes: moving the fire out of the frame takes this check\'s subject with it. Legacy arm only: the ' +
+          'node arms have not been read.',
+      },
+      {
         layer: 'environment',
         minDiffPixels: 5772,
         minMeanAbsChannelDelta: 0.78,
@@ -2286,15 +2276,15 @@ const BLOOM_ZERO_CHECK: LayerCheckSpec = {
   kind: 'zero',
   layer: 'bloom',
   // GH-1361: the sun glint is an HDR point by design, so the question "does bloom add anything where nothing exceeds 1.0" is asked
-  // with it hidden. Dropping this hold turns `vehicle` red (hiding bloom moves ~485 px with the glint on).
+  // with it hidden. Before GH-3183 dropping it turned `vehicle` red (hiding bloom moved ~485 px).
   holdHidden: ['glint'],
   minMeanAbsChannelDelta: 0,
   minDiffPixels: 0,
   rationale:
     'ZERO check (no floor), asked with the `glint` layer HELD HIDDEN (`holdHidden`; GH-1361 made the sun glint a deliberate HDR point): the bloom ' +
     'thresholds linear luminance 1.0 and the quiet-frame census holds every frame under 0.9 without the glint, so hiding it must move exactly nothing. Falsified by BLOOM_THRESHOLD = 0.5 in `bloom-spec.ts`: the high-pass then passes the ' +
-    'lit ground and the check goes red on any scenario at zoom >= 0.7. Dropping the hold turns `vehicle` red (485 px / 0.0800 with the glint ' +
-    'on, measured locally: SwiftShader, 3 bit-identical loads); `vehicle` also carries a positive `bloom` floor, because a dead bloom pass passes every zero check.',
+    'lit ground and the check goes red on any scenario at zoom >= 0.7. Before GH-3183 dropping the hold turned `vehicle` red (485 px / 0.0800: ' +
+    'the hand weapons were glinting). The POSITIVE question is asked on `aftermath`, because a dead bloom pass passes every zero check.',
 };
 
 /** The scenarios the zero check is declared on: every gated one except `aftermath` (see `BLOOM_ZERO_CHECK`) and `relief`

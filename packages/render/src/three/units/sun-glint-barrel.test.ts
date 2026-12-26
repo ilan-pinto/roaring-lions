@@ -1,6 +1,7 @@
 /**
  * GH-2158 (option B with D, decided 8 Dec 2026): a VEHICLE's gunmetal glints as the `barrel` tier, a 6-degree cone at gain 0.45, so
- * a lined-up barrel is a thin line under the bloom threshold; glass and infantry weapons keep the D5 point (10 degrees, gain 2).
+ * a lined-up barrel is a thin line under the bloom threshold; glass keeps the D5 point (10 degrees, gain 2) and a figure's
+ * weapons take the `hand` tier (GH-3183: the same cone at gain 0.2).
  * Oracles are LITERALS from the decision, never imports of what is under test.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -71,7 +72,7 @@ describe('the numbers (GH-2158: B with D)', () => {
 });
 
 describe('who takes which tier', () => {
-  it('a vehicle\'s gunmetal is the barrel tier; its glass and every figure\'s weapon or metal stay the point tier', () => {
+  it('a vehicle\'s gunmetal is the barrel tier and its glass the point tier; a figure\'s weapon or metal is the hand tier', () => {
     expect(sunGlintTierOf(vehicleMetal())).toBe('barrel');
     expect(sunGlintTierOf(surfaceMaterialFor(new THREE.MeshStandardMaterial(), 'turret_metal', undefined, undefined, false, { vehicle: true }))).toBe('barrel');
     const vGlass = surfaceMaterialFor(new THREE.MeshStandardMaterial(), 'glass', undefined, undefined, false, { vehicle: true });
@@ -80,20 +81,23 @@ describe('who takes which tier', () => {
     for (const role of ['metal', 'weapon']) {
       const m = surfaceMaterialFor(new THREE.MeshStandardMaterial(), role);
       expect(isSunGlintMaterial(m), role).toBe(true);
-      expect(sunGlintTierOf(m), role).toBe('point');
+      expect(sunGlintTierOf(m), role).toBe('hand');
     }
   });
 
-  it('binds each tier to its own shared uniforms: barrel 0.45 / cos 6 degrees, point 2 / cos 10 degrees', () => {
+  it('binds each tier to its own shared uniforms: barrel 0.45 / cos 6 degrees, point 2 and hand 0.2 / cos 10 degrees', () => {
     stepSunGlint();
     expect(bound(vehicleMetal())).toEqual({ gain: 0.45, cos: SUN_GLINT_BARREL_COS });
     expect(bound(vehicleMetal()).cos).toBeCloseTo(0.9945218954, 8);
-    const p = bound(surfaceMaterialFor(new THREE.MeshStandardMaterial(), 'weapon'));
+    const p = bound(surfaceMaterialFor(new THREE.MeshStandardMaterial(), 'glass'));
     expect(p.gain).toBe(2);
     expect(p.cos).toBeCloseTo(0.984807753, 8);
+    const h = bound(surfaceMaterialFor(new THREE.MeshStandardMaterial(), 'weapon'));
+    expect(h.gain).toBe(0.2);
+    expect(h.cos).toBeCloseTo(0.984807753, 8);
   });
 
-  it('adds no program: both tiers carry the same key segment and splice the same GLSL', () => {
+  it('adds no program: the tiers carry the same key segment and splice the same GLSL', () => {
     const b = vehicleMetal();
     const p = surfaceMaterialFor(new THREE.MeshStandardMaterial(), 'weapon') as THREE.MeshStandardMaterial;
     expect(b.customProgramCacheKey()).toBe(p.customProgramCacheKey());
@@ -106,7 +110,7 @@ describe('who takes which tier', () => {
     const v = surfaceMaterialFor(base, 'metal', undefined, undefined, false, { vehicle: true });
     const f = surfaceMaterialFor(base, 'metal');
     expect(v).not.toBe(f);
-    expect([sunGlintTierOf(v), sunGlintTierOf(f)]).toEqual(['barrel', 'point']);
+    expect([sunGlintTierOf(v), sunGlintTierOf(f)]).toEqual(['barrel', 'hand']);
     expect(surfaceMaterialFor(base, 'metal', undefined, undefined, false, { vehicle: true })).toBe(v);
   });
 
@@ -150,15 +154,15 @@ describe('who takes which tier', () => {
 });
 
 describe('the glint layer and the clone sites keep the tier', () => {
-  it('hiding the layer zeroes both tiers; showing it restores 2 and 0.45', () => {
+  it('hiding the layer zeroes every tier; showing it restores 2, 0.45 and 0.2', () => {
     setSunGlintPass(false);
-    expect([sunGlintUniforms('point').gain.value, sunGlintUniforms('barrel').gain.value]).toEqual([0, 0]);
+    expect([sunGlintUniforms('point').gain.value, sunGlintUniforms('barrel').gain.value, sunGlintUniforms('hand').gain.value]).toEqual([0, 0, 0]);
     expect(sunGlintGainNow('barrel')).toBe(0);
     sunGlintUniforms('barrel').gain.value = 2; // a stray writer
     stepSunGlint();
     expect(sunGlintUniforms('barrel').gain.value).toBe(0);
     setSunGlintPass(true);
-    expect([sunGlintUniforms('point').gain.value, sunGlintUniforms('barrel').gain.value]).toEqual([2, 0.45]);
+    expect([sunGlintUniforms('point').gain.value, sunGlintUniforms('barrel').gain.value, sunGlintUniforms('hand').gain.value]).toEqual([2, 0.45, 0.2]);
   });
 
   it('a plain clone of a barrel material, re-hooked by carrySunGlint, binds the barrel uniforms', () => {

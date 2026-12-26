@@ -334,8 +334,9 @@ function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, 
  * clone apart; false (the default) is exactly today's clone. `true` is `'rain'`;
  * `'dusk'` is the dusk figure read's flavour (GH-1403). `opts.vehicle` (GH-2158)
  * is set by the vehicle loader alone: its `gunmetal` clones take the glint's
- * `barrel` tier (a vehicle and a figure both name the role `metal`, so only the
- * caller can tell them apart). Absent, every clone is exactly today's.
+ * `barrel` tier, and every other `gunmetal` clone the `hand` tier (GH-3183; a
+ * vehicle and a figure both name the role `metal`, so only the caller can tell
+ * them apart).
  */
 export function surfaceMaterialFor(
   base: THREE.Material,
@@ -356,7 +357,7 @@ export function surfaceMaterialFor(
   }
   const p = table[cls];
   const glints = surfaceGlints(cls) && !noGlintTables.has(table);
-  const tier: SunGlintTier = opts.vehicle === true && cls === 'gunmetal' ? 'barrel' : 'point';
+  const tier: SunGlintTier = cls !== 'gunmetal' ? 'point' : opts.vehicle === true ? 'barrel' : 'hand';
   const key = cacheKey(cls, p, rim, environmentTables.has(table), glints || !surfaceGlints(cls), glints && tier === 'barrel');
   const hit = perClass.get(key);
   if (hit) {
@@ -391,7 +392,7 @@ export function surfaceMaterialFor(
   };
   if (rim) applyRainRim(mat, rim);
   // GH-1361: the glass and gunmetal classes take the sun-glint lobe (`sun-glint.ts`); every other class is untouched.
-  // GH-2158: a vehicle's gunmetal is the `barrel` tier (6 degrees, gain 0.45); glass and figures stay `point`.
+  // GH-2158: a vehicle's gunmetal is the `barrel` tier (6 degrees, gain 0.45). GH-3183: a figure's is the `hand` tier. Glass is `point`.
   if (glints) applySunGlint(mat, tier);
   entryOf.set(mat, entry);
   track(entry);

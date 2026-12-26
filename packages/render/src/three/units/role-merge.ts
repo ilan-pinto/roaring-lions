@@ -318,7 +318,8 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   if (anyEnv) material.userData = { ...material.userData, [ENV_USERDATA_KEY]: MERGED_ENV_CLASS };
   installRoleMerge(material);
   if (anyRim) applyRainRim(material, anyRim);
-  if (anyGlint) applySunGlint(material);
+  // GH-3183: a team's glint parts are its hand weapons and their metal, so the one material is the `hand` tier.
+  if (anyGlint) applySunGlint(material, 'hand');
 
   const merged = new THREE.SkinnedMesh(geometry, material);
   merged.name = 'team_merged';

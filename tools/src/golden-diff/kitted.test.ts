@@ -49,9 +49,9 @@ describe('the kitted scenario (GH-238 K8)', () => {
     expect(spec.repaintControl).toBeUndefined();
     // GH-943 P1 (T5): the trailing `bloom` is the ZERO check every quiet gated scenario carries.
     // GH-943 P3 (T5) Step A: `outline` (branch 1 held: 306 px / 0.0142 on this frame, three CI readings).
-    // GH-2170: the leading `bloom` is the POSITIVE question (glint on), REPORT-ONLY until three CI readings set its floor.
-    expect((spec.layerChecks ?? []).map((c) => c.layer)).toEqual(['bloom', 'environment', 'units', 'kit', 'glint', 'unit-surface', 'outline', 'bloom']);
-    expect((spec.layerChecks ?? []).map((c) => c.reportOnly !== undefined)).toEqual([true, false, false, false, false, false, false, false]);
+    // GH-3183: no positive `bloom` here (nothing in the frame blooms); `glint` is report-only. The last `bloom` is the zero check.
+    expect((spec.layerChecks ?? []).map((c) => c.layer)).toEqual(['environment', 'units', 'kit', 'glint', 'unit-surface', 'outline', 'bloom']);
+    expect((spec.layerChecks ?? []).map((c) => c.reportOnly !== undefined)).toEqual([false, false, false, true, false, false, false]);
     const units = spec.layerChecks?.find((c) => c.layer === 'units');
     const vehicleUnits = BASELINES.vehicle.layerChecks?.find((c) => c.layer === 'units');
     expect(units?.minDiffPixels).toBe(vehicleUnits?.minDiffPixels);

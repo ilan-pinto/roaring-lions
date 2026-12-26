@@ -51,10 +51,15 @@
  * as a tracer. A vehicle's `gunmetal` clone (`surfaceMaterialFor(..., { vehicle: true })`) is cut as the `barrel` tier: its own pair
  * of shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45, so a lined-up barrel draws a
  * thin line, like the hard-sun photograph in the issue, instead of a rod. Measured (Metal, z3, facing 0.375): the Lavi's pre-bloom
- * peak 4.56 -> 1.49, a one-pixel line along the tube top at 1.07-1.32; the Eitan 3.92 -> 0.98. `glass` and every
- * infantry weapon stay the `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
+ * peak 4.56 -> 1.49, a one-pixel line along the tube top at 1.07-1.32; the Eitan 3.92 -> 0.98. `glass` stays the
+ * `point` tier (10 degrees, gain 2). The tier rides `userData` (`SUN_GLINT_TIER_KEY`), which
  * `Material.clone()` copies, so `carrySunGlint` re-binds a scar, running-gear or death-fade clone to the SAME tier. The GLSL is one
- * string for both tiers (only the uniform objects differ), so the tier adds no program key and no program.
+ * string for every tier (only the uniform objects differ), so a tier adds no program key and no program.
+ *
+ * **The hand tier (GH-3183).** A figure's `weapon` and `metal` took the point tier, and at gain 2 a lined-up rifle or launch tube
+ * bloomed into a white haze or a full-length rod. They now take `hand`: the point's 10-degree cone at `HDR_GAINS.sunGlintHand`, low
+ * enough that a hand weapon cannot reach bloom. A merged team has one material, so its glint parts are `hand` too; no team ships a
+ * glass part (`sun-glint-hand.test.ts` reads every team).
  *
  * Presentation only. Nothing here is read by the sim.
  */
@@ -76,8 +81,8 @@ export function surfaceGlints(cls: SurfaceClass): boolean {
   return SUN_GLINT_CLASSES.has(cls);
 }
 
-/** The two glint tiers: `point` (glass and infantry weapons, D5) and `barrel` (a vehicle's gunmetal, GH-2158). */
-export type SunGlintTier = 'point' | 'barrel';
+/** The three glint tiers: `point` (glass, D5), `barrel` (a vehicle's gunmetal, GH-2158) and `hand` (a figure's, GH-3183). */
+export type SunGlintTier = 'point' | 'barrel' | 'hand';
 /** The `userData` key naming a glint material's tier; absent means `point`. */
 export const SUN_GLINT_TIER_KEY = 'rlSunGlintTier';
 
@@ -162,10 +167,12 @@ let passOn = true;
 const TIER_NUMBERS: Readonly<Record<SunGlintTier, { gain: () => number; cos: number }>> = {
   point: { gain: () => HDR_GAINS.sunGlint, cos: SUN_GLINT_COS },
   barrel: { gain: () => HDR_GAINS.sunGlintBarrel, cos: SUN_GLINT_BARREL_COS },
+  hand: { gain: () => HDR_GAINS.sunGlintHand, cos: SUN_GLINT_COS },
 };
 const shared: Readonly<Record<SunGlintTier, SunGlintUniforms>> = {
   point: { gain: { value: HDR_GAINS.sunGlint }, cos: { value: SUN_GLINT_COS } },
   barrel: { gain: { value: HDR_GAINS.sunGlintBarrel }, cos: { value: SUN_GLINT_BARREL_COS } },
+  hand: { gain: { value: HDR_GAINS.sunGlintHand }, cos: { value: SUN_GLINT_COS } },
 };
 
 /** The one set of uniform objects every glint program of `tier` is handed. */
@@ -178,9 +185,9 @@ export function sunGlintGainNow(tier: SunGlintTier = 'point'): number {
   return passOn ? TIER_NUMBERS[tier].gain() : 0;
 }
 
-/** The per-frame write, both tiers. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
+/** The per-frame write, every tier. It CONSULTS the flag, so no other writer can turn a hidden glint back on. */
 export function stepSunGlint(): void {
-  for (const tier of ['point', 'barrel'] as const) {
+  for (const tier of ['point', 'barrel', 'hand'] as const) {
     shared[tier].gain.value = sunGlintGainNow(tier);
     shared[tier].cos.value = TIER_NUMBERS[tier].cos;
   }
@@ -188,7 +195,8 @@ export function stepSunGlint(): void {
 
 /** The tier a glint material was made as (read from `userData`, which a clone copies). */
 export function sunGlintTierOf(mat: THREE.Material): SunGlintTier {
-  return (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY] === 'barrel' ? 'barrel' : 'point';
+  const tier = (mat.userData as Record<string, unknown>)[SUN_GLINT_TIER_KEY];
+  return tier === 'barrel' || tier === 'hand' ? tier : 'point';
 }
 
 /** The `glint` debug layer: the lobe on (true) or off (false). Idempotent both ways. */
@@ -231,7 +239,7 @@ function install(mat: THREE.MeshStandardMaterial, addKey: boolean): void {
  */
 export function applySunGlint(mat: THREE.MeshStandardMaterial, tier: SunGlintTier = 'point'): void {
   if (hooked.has(mat)) return;
-  if (tier === 'barrel') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: 'barrel' };
+  if (tier !== 'point') mat.userData = { ...mat.userData, [SUN_GLINT_TIER_KEY]: tier };
   install(mat, !mat.customProgramCacheKey().includes(SUN_GLINT_PROGRAM_KEY));
 }
 
