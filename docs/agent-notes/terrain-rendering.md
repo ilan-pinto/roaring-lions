@@ -701,8 +701,8 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
   A plain owner builds none of it (the frozen digests), and `rl-ground-t2` is on `PORTED_MATERIAL_KEYS`. Samples a ground pixel on
   the node path, with no stage (green): 19 before; now 6 on open sand with no soil (two controls, the macro field, the open
   image, the mottle, the road's grain, which the branch-free road always taps), 9 where soil shows, 21 only where every slot has
-  weight. With the stage (arid), which adds its field tap and keeps rock's three: 20 before; now 10, 13 and 22. Not yet measured
-  on a GPU: frame time against the old twin, and the picture.
+  weight. With the stage (arid), which adds its field tap and keeps rock's three: 20 before; now 10, 13 and 22. The two ports this
+  joins were each read on a Mac before the join (GH-3085 on 23 Dec, GH-3114 on 24 Dec, figures on those issues); the joined twin was not.
 - **The twin is checked by RUNNING its program** (`mesh.node.terrain2-eval.test.ts`): three's `GLSLNodeBuilder` output is
   interpreted one fragment at a time (`glsl-interp.test-support.ts`: a variable read before it is set throws) and compared with
   `terrain2-legacy-oracle.test-support.ts`, a literal transcription of the legacy text that imports nothing. A spec that re-states
@@ -711,6 +711,15 @@ Poly Haven CC0 sets re-encoded by `tools/textures/encode_cc0_tiles.py` (RGB diff
   the same oracle (two readers of one function agree with each other whatever it does). The spec also supplies the screen-space
   rates and checks both gradients of every explicit-gradient tap: they choose the mip, so a wrong one moves no colour here.
   Its limits: double precision, the WebGL2 program only (the WGSL is read by structure), no joints with terrain2.
+- **A second pair of tests came with GH-3085** and reads the legacy text itself instead of a transcription: `terrain2-parity.test.ts`
+  runs that text beside the shared maths, and `mesh.node.anti-tile.test.ts` runs both whole fragment shaders on the same made-up images
+  (`glsl-run.support.ts`).
+- **Where a dry-soil patch meets the GH-1226 height blend (node path only), the blend lies ON TOP, at the amplitudes the lead approved on
+  4 Dec 2026.** A patch is open ground and is treated as open ground: on slopes and crests it gives rock the same share as sand does, and in
+  hollows it is softened like the sand and its tone goes UNDER the hollow fill (`GroundStageInput.underTone`), which was tuned to keep red
+  soil weak there. Counted on the 44 desert and green maps in the tree, test tiles included (23 Dec 2026, a throwaway script, not in the
+  tree): soil is 9-12% of arid ground and 19-22% of green; the two meet on ten maps, where rock takes 1% (`khan_rafid_2`) to 23%
+  (`beit_sahwan_4`) of the patch area. Flat maps, `rujm_sawda` and the green maps never meet.
 - **Cost** (M3 Pro, Metal, DPR 2, high, boot view): +0.35 to +0.7 ms a frame; ground textures +11.2 MB GPU on arid (soil and
   mottle), +5.6 MB on green (soil); about +9.4 MB of texture download per arid 48x48 map, fetched only when terrain2 draws. That
   is the LEGACY path's reading; the node path's is not measured.

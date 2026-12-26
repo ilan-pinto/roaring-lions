@@ -9,9 +9,10 @@
  *
  * The height-blend STAGE (GH-1226) is node-only, so legacy has no text for it. `legacy(s, u, stage)` adds it from the DESIGN's own
  * formulas (`docs/superpowers/specs/2026-11-12-gh1226-height-blend-design.md`, section 3.2), again in scalar arithmetic with
- * literals, at the place the design names: after the weights, before the road. Two rules for terrain2 come from GH-3114: soil is
- * open ground (it counts toward the soil weight and gives rock the same fraction; its texture is not softened), and under a stage
- * NO slot is skipped here (a skip must be invisible, so the oracle taps everything).
+ * literals, at the place the design names: after the weights, before the road. Two rules for terrain2 are not in the design. From
+ * GH-3085: soil is open ground (it counts toward the soil weight, gives rock the same fraction and is softened in a hollow like the
+ * sand), and its tone lies UNDER the hollow and rock tones. From GH-3114: under a stage NO slot is skipped here (a skip must be
+ * invisible, so the oracle taps everything).
  *
  * Test support only: no production module imports this file.
  */
@@ -124,6 +125,12 @@ export interface Stage {
   readonly slopeHi: number;
 }
 
+/** The road's surface weight at one fragment, as `legacy` computes it below (needed earlier under a stage, for the soil's tone). */
+function roadCover(s: Sample, u: Knobs, top: number): number {
+  if (s.b[1] >= 1.0) return 0.0;
+  return u.roadOn * top * (1.0 - smoothstep(0.27, 0.45, s.b[1] + 0.08 * (s.b[3] * 2.0 - 1.0)));
+}
+
 /**
  * `terrain2BlendGlsl()` from its prelude to `diffuseColor.rgb *= rlAlbedo * macro`, for one fragment. With `stage`, the node
  * path's height blend between the weights and the road (texture edge on, no joints: arid).
@@ -207,10 +214,11 @@ export function legacy(s: Sample, u: Knobs, stage?: Stage): Rgb {
     w[5] = (w[5] as number) * (1.0 - give);
     w[4] = (w[4] as number) * (1.0 - give);
     w[2] = (w[2] as number) * (1.0 - 0.5 * give);
-    // The hollow softens the OPEN slot's texture only.
-    const open0 = f[0] as Rgb;
-    f = [rgb((k) => mix(1.0, open0[k], 1.0 - stage.soften * mH)), ...f.slice(1)];
-    const hollowed = rgb((k) => mix(s.vertexTone[k], stage.hollowTone[k], stage.hollowAmp * mH));
+    // The hollow softens the open slot's texture and the soil's, and no other's.
+    f = f.map((x, i) => (i === 0 || i === 5 ? rgb((k) => mix(1.0, x[k], 1.0 - stage.soften * mH)) : x));
+    // The soil's tone first, by the soil weight the rock left, less the road; then the hollow over it, then the rock.
+    const patched = rgb((k) => mix(s.vertexTone[k], u.soilTone[k], 0.55 * (w[5] as number) * (1.0 - roadCover(s, u, top))));
+    const hollowed = rgb((k) => mix(patched[k], stage.hollowTone[k], stage.hollowAmp * mH));
     vertexTone = rgb((k) => mix(hollowed[k], stage.rockTone[k], stage.rockAmp * mE));
   }
   // The road.
@@ -239,7 +247,8 @@ export function legacy(s: Sample, u: Knobs, stage?: Stage): Rgb {
   }
   for (let i = 0; i < 6; i++) w[i] = (w[i] as number) * (1.0 - roadSurf);
   let diffuse: Rgb = vertexTone;
-  diffuse = rgb((k) => mix(diffuse[k], u.soilTone[k], 0.55 * (w[5] as number)));
+  // Under a stage the soil's tone is already in, below the stage's own.
+  if (stage === undefined) diffuse = rgb((k) => mix(diffuse[k], u.soilTone[k], 0.55 * (w[5] as number)));
   diffuse = rgb((k) => mix(diffuse[k], u.roadTone[k], roadSurf));
   diffuse = rgb((k) => mix(diffuse[k], u.shoulderTone[k], shoulder));
   diffuse = rgb((k) => mix(diffuse[k], u.rutTone[k], rut));

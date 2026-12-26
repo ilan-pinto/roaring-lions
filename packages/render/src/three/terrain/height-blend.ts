@@ -174,7 +174,8 @@ function decodeField<T>(o: Ops<T>, field: HeightBlendField<T>): { s: T; t: T; n:
 /**
  * The soil weight: open + knoll + half of scrub. The ground's stage passes its rescaled weights; the node decal twin (which has no stage)
  * passes control A's open and scrub and control B's knoll, so the two are the SAME operation tree and bit-equal wherever the rescale
- * is the identity. Written once.
+ * is the identity. Written once. ("Soil" here is all the EARTH the blend may expose rock through, not the terrain2 dry-soil patch: that
+ * patch is part of the open weight, so on a terrain2 ground the stage passes open + dry, and the decal's raw open already holds both.)
  */
 export function groundSoil<T>(o: Ops<T>, wOpen: T, wKnoll: T, wScrub: T): T {
   return o.add(o.add(wOpen, wKnoll), o.mul(o.lit(SCRUB_SOIL_SHARE), wScrub));
@@ -204,8 +205,14 @@ export function heightBlendTone<T>(
 
 /**
  * The stage `groundBlend` runs between the rescale and the road. Weights are in `GROUND_SLOTS` order: open, rock, scrub, grove,
- * knoll. Open, knoll and half the scrub give up the fraction `amp x e` of themselves to the rock slot (the sum is unchanged); the
- * open slot's factor is softened toward 1 in hollows; the tone is the chain `tone <- mix(mix(mix(vertexTone, hollow, aH mH),
+ * knoll, and on a terrain2 ground dry soil sixth (GH-3085).
+ *
+ * WHERE A DRY-SOIL PATCH MEETS THIS BLEND, this blend lies ON TOP, at the amplitudes the lead approved (4 Dec 2026): a patch is open ground
+ * and is treated as open ground. On a slope or a crest it gives rock the same fraction, and its tone goes with its weight. In a hollow it
+ * is softened like the sand and its tone (`underTone`) goes UNDER the hollow fill, which was tuned to keep red soil weak there.
+ *
+ * The rest of the rule. Open, knoll and half the scrub give up the fraction `amp x e` of themselves to the rock slot (the sum is unchanged); the
+ * open slot's factor (and the dry soil's) is softened toward 1 in hollows; the tone is the chain `tone <- mix(mix(mix(vertexTone, hollow, aH mH),
  * rock, aR mE), mix(rock, joint, aJ), mJ)`: the joint is the joint tone mixed at aJ over PURE rock tone (design 2.3's #A37B6A), laid in at weight mJ. `v.luma` gives the rock slot's luminance ratio `Lr`.
  */
 export function heightBlendStage<T>(
@@ -215,30 +222,35 @@ export function heightBlendStage<T>(
   k: HeightBlendKnobs<T>,
   options: HeightBlendOptions = HEIGHT_BLEND_FULL
 ): GroundStage<T> {
-  return ({ weights, factors, vertexTone }) => {
-    if (weights.length !== 5 || factors.length !== 5) {
-      throw new Error(`heightBlendStage: five slots expected, got ${weights.length} weights and ${factors.length} factors`);
+  return ({ weights, factors, vertexTone, underTone }) => {
+    if ((weights.length !== 5 && weights.length !== 6) || factors.length !== weights.length) {
+      throw new Error(`heightBlendStage: five slots expected (six with dry soil), got ${weights.length} weights and ${factors.length} factors`);
     }
-    const [wOpen, wRock, wScrub, wGrove, wKnoll] = weights as readonly [T, T, T, T, T];
+    const [wOpen, wRock, wScrub, wGrove, wKnoll, wDry] = weights as readonly [T, T, T, T, T, T?];
     const { s, t, n } = decodeField(o, field);
     const m = heightBlendMasks(o, s, t, n, v.luma(factors[1] as T), options);
     const scrubHalf = o.lit(SCRUB_SOIL_SHARE);
-    const soil = groundSoil(o, wOpen, wKnoll, wScrub);
+    const soil = groundSoil(o, wDry === undefined ? wOpen : o.add(wOpen, wDry), wKnoll, wScrub);
     const ae = o.mul(k.amp, m.exposure);
     const mE = o.mul(ae, soil);
     const mH = o.mul(o.mul(k.amp, m.hollow), soil);
     const giveOpen = o.mul(wOpen, ae);
     const giveKnoll = o.mul(wKnoll, ae);
     const giveScrub = o.mul(o.mul(scrubHalf, wScrub), ae);
+    const giveDry = wDry === undefined ? undefined : o.mul(wDry, ae);
+    const given = o.add(o.add(giveOpen, giveKnoll), giveScrub);
     const movedWeights: readonly T[] = [
       o.sub(wOpen, giveOpen),
-      o.add(wRock, o.add(o.add(giveOpen, giveKnoll), giveScrub)),
+      o.add(wRock, giveDry === undefined ? given : o.add(given, giveDry)),
       o.sub(wScrub, giveScrub),
       wGrove,
       o.sub(wKnoll, giveKnoll),
+      ...(wDry !== undefined && giveDry !== undefined ? [o.sub(wDry, giveDry)] : []),
     ];
-    const movedFactors = factors.map((f, i) => (i === 0 ? o.mix(f, v.one3, o.mul(k.soften, mH)) : f));
-    let tone = o.mix(vertexTone, k.hollowTone, o.mul(k.hollowAmp, mH));
+    const movedFactors = factors.map((f, i) => (i === 0 || i === 5 ? o.mix(f, v.one3, o.mul(k.soften, mH)) : f));
+    const dry = movedWeights[5];
+    const ground = underTone !== undefined && dry !== undefined ? underTone(vertexTone, dry) : vertexTone;
+    let tone = o.mix(ground, k.hollowTone, o.mul(k.hollowAmp, mH));
     tone = o.mix(tone, k.rockTone, o.mul(k.rockAmp, mE));
     if (options.joints) tone = o.mix(tone, o.mix(k.rockTone, k.jointTone, k.jointAmp), o.mul(o.mul(k.amp, m.joint), soil));
     return { weights: movedWeights, factors: movedFactors, vertexTone: tone };

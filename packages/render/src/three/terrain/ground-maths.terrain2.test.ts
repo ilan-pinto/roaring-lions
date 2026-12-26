@@ -236,22 +236,27 @@ describe('a stage on a terrain2 ground (the node path only; legacy has none)', (
     const t2: GroundTerrain2<V> = { soilTexel: [0.6, 0.5, 0.4], soilMean: ARID.mean[5] as Rgb, soilStrength: [1], soilTone: ARID.soilTone, soilBias: [0], heights: [[0.5], [0.5], [0.5], [0.5], [0.5], [0.5]], raw };
     return groundBlend(VEC, BV, 1, taps, knobs, stage, t2).colour;
   };
-  it('a stage that changes nothing changes no channel (the soil is split back out as it went in)', () => {
+  it('a stage that changes nothing but lay the soil tone changes no channel', () => {
     const none = run();
-    const same = run((inp) => inp);
+    const same = run((inp) => ({ ...inp, vertexTone: inp.underTone!(inp.vertexTone, inp.weights[5] as V) }));
     none.forEach((x, k) => expect(same[k]).toBeCloseTo(x, 12));
   });
-  it('is handed five weights whose open one is open plus soil, and what it moves to rock leaves open and soil in proportion', () => {
+  it('is handed six weights, dry soil last, and lays the soil tone by the soil weight it leaves', () => {
     let seen: readonly V[] = [];
     const none = run();
     const moved = run((inp) => {
       seen = inp.weights;
-      // Half of the open weight to rock, whose factor here is 1: the open and the soil textures and the soil tone all halve.
-      const open = inp.weights[0] as V;
-      return { ...inp, weights: [VEC.mul(open, [0.5]), VEC.add(inp.weights[1] as V, VEC.mul(open, [0.5])), ...inp.weights.slice(2)] };
+      // Half of the open weight and of the soil to rock, whose factor here is 1: both textures and the soil tone halve.
+      const half = VEC.mul(inp.weights[0] as V, [0.5]);
+      const halfSoil = VEC.mul(inp.weights[5] as V, [0.5]);
+      return {
+        ...inp,
+        weights: [half, VEC.add(inp.weights[1] as V, VEC.add(half, halfSoil)), ...inp.weights.slice(2, 5), halfSoil],
+        vertexTone: inp.underTone!(inp.vertexTone, halfSoil),
+      };
     });
-    expect(seen).toHaveLength(5);
-    expect(at(seen[0] as V, 0)).toBeCloseTo(p.s.a[0], 12);
+    expect(seen).toHaveLength(6);
+    expect(at(seen[0] as V, 0) + at(seen[5] as V, 0)).toBeCloseTo(p.s.a[0], 12);
     // By hand: colour = mix(tone, soilTone, 0.55 w5) x (1 + w0 (f0 - 1) + w5 (f5 - 1)); halving w0 and w5 gives exactly this.
     // The mask at m 0.3 is 0.5, so open and soil are 0.5 each; the stage halves both: 0.25 and 0.25.
     const w5 = 0.25;

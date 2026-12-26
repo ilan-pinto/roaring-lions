@@ -393,7 +393,7 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
         const tiledTexel = heightTileTexel(s.map, s.carrier, groundUv, s.tiles, i, anti.dx, anti.dy);
         // The height-blend stage (node only; legacy has none) MOVES weight into rock on slopes and crests, exactly where the raw rock
         // weight is 0, and reads the rock factor's luminance for its texture edge. So under a stage rock is always tapped. No other
-        // slot can gain weight in a stage: open, scrub and knoll only give, grove is untouched, soil rides with open.
+        // slot can gain weight in a stage: open, scrub, knoll and soil only give, and grove is untouched.
         if (i === 1 && record !== undefined) texel.assign(tiledTexel);
         else {
           TSL.If((raw[i] as N).greaterThan(0), () => {

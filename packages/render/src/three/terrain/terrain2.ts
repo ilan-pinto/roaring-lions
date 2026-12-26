@@ -1,7 +1,8 @@
 /**
  * SPIKE (terrain realism, `&terrain2`, 22 Nov 2026): the CC0 ground with real HEIGHT, the height-aware blend, and a sixth open-ground
  * material (dry soil) drawn in by the macro field. The maths and the constants only; the legacy GLSL is `mesh.ts`'s
- * `TERRAIN2_HEADER_GLSL` / `terrain2BlendGlsl`, built from these numbers.
+ * `TERRAIN2_HEADER_GLSL` / `terrain2BlendGlsl`, built from these numbers. The node ground runs the maths itself, through
+ * `groundBlend`; `terrain2-parity.test.ts` runs the two side by side.
  *
  * - **The tiles** are the five Poly Haven CC0 sets the lead approved on 22 Nov (provenance rows in `docs/ASSET_PROVENANCE.md`),
  *   re-encoded by `tools/textures/encode_cc0_tiles.py` as 1024 px RGBA PNGs: RGB the diffuse, A the height

@@ -518,6 +518,28 @@ describe('the terrain2 program under the height-blend stage (arid node boots; le
     expect(movedIntoBareRock).toBeGreaterThan(40);
   });
 
+  it('a soil patch in a hollow at a road edge agrees too: its tone lies under the hollow and gives way to the road (GH-3085)', async () => {
+    // The random fragments above are mostly steep, so none of them has soil, a hollow and part of a road at once.
+    const twin = await twinOf(ARID, { stage: true });
+    const points = fragments(3085, 300).filter((p) => p.kind === 'soil').map(({ f }): Fragment => ({
+      ...f,
+      // Road distance across the edge's own band, a gentle slope, and 0.12 to 0.4 of a level below its surroundings.
+      b: [0, 0.27 + 0.18 * f.b[2], f.b[2], 0.5],
+      field: [0.1 * f.field[0], (128 - 127 * (0.12 + 0.28 * f.field[1])) / 255, f.field[2]],
+    }));
+    let met = 0;
+    for (const [i, f] of points.entries()) {
+      const want = legacy(sampleOf(f), ARID, stageOf(f));
+      agree(twin.run(f).colour, want, `fragment ${i}`);
+      agree(maths(f), want, `the shared maths at fragment ${i}`);
+      const bare = legacy(sampleOf(f), { ...ARID, soilTone: f.vertexTone }, stageOf(f));
+      if (want.some((x, k) => Math.abs(x - (bare[k] as number)) > 1e-3)) met++;
+    }
+    // The soil's tone shows on a good share of them, or the agreement says nothing about it.
+    expect(points).toHaveLength(60);
+    expect(met).toBeGreaterThan(20);
+  });
+
   it('the stage oracle is not a bystander: the rock tone, the hollow tone, the soil and the softening each move it', () => {
     const points = fragments(1226, 300).map((p) => p.f);
     const moves = (other: (f: Fragment) => Stage, among: (f: Fragment) => boolean): number =>
