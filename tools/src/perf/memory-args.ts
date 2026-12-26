@@ -40,9 +40,9 @@ export const ORDERS_READING = {
 export const isFullUnitFile = (url: string): boolean => /\/meshes\/(?:vehicles\/|civilians\/)?[^/]+\.glb(?:\?|$)/.test(url);
 
 /** GH-3179: vehicles and infantry ordered together, inside the same money (3,701 of the 3,720 the mission pays by minute 14).
- *  With only the vehicles' pictures halved it was the case closest to the ceiling (1,010.9 MiB on Metal, 4.1 under, and
- *  1,049.1 with the infantry art finished and waiting to land on 25 Dec 2026); foot teams load half-size pictures too since
- *  26 Dec. Read the way `ORDERS_READING` is, and judged against the same ceiling. */
+ *  With only the vehicles' pictures halved it was the case closest to the ceiling (1,010.9 MiB on Metal). Foot teams load
+ *  half-size pictures too since 26 Dec 2026: it reads 810.5, and the dearest set the money buys is now a mostly-vehicle one at
+ *  821.7 (docs/PERFORMANCE.md). This set is kept because it carries six foot teams. Judged against the same ceiling. */
 export const MIXED_ORDERS_READING = {
   mission: 'mina_sahil_1_buildup',
   vehicles: ['aa_remetz', 'attack_drone', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
