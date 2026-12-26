@@ -256,6 +256,7 @@
 // versus points room on that map reads them; no mission does, a versus room keeps no mid-mission save, and no pin, snapshot row or `tuning.ts`
 // export moved: the epoch stays 11 and the fingerprint follows the file (2771666666 -> 327607096; on dev a7046a608 alone the same move read
 // 2748736289 -> 1873924556).
+// Epoch 11, fingerprint 327607096: GH-2978 (a chase to a target with no route, the lead's ruling of 22 Dec 2026), joined to the closed epoch-11 tree on 26 Dec 2026. A unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and holds there, where it used to drive at the target and grind on the wall with its leg live. No golden pin, tuning.ts export or content file moved, so the fingerprint stays; a shipped mission plays differently (bir_tarsha_4_clearance: every seed still won, with the same stars, and its times move by seconds) and four scratch snapshot rows move the schema digest, so a save made before it is refused either way and the change belongs inside epoch 11.
 export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 327607096 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
