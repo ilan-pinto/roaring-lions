@@ -1,6 +1,7 @@
 // Type declaration for validate_branches.mjs (GH-1384), so tools/src/branches.test.ts (a TypeScript file under the
 // strict tsconfig) can import the plain-node rules without an implicit-any error. Same arrangement as
 // validate_formations.d.mts.
+export const BRANCH_EXTRA_PATHS: readonly string[];
 export const BRANCHED_TRACKS_MAX: number;
 export const BRANCH_CEILING: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>>;
 export function isBranched(tier: unknown): boolean;

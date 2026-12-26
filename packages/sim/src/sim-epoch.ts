@@ -144,6 +144,9 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 10, fingerprint 1732949970: the either/or upgrade pairs (GH-1384). Seven unit files changed, all inside their `upgrades` blocks: five
+// branched tiers carry the new pairs and the Eitan's and Sniper Team's tier 3 is linear again. The branch switch is closed, and a closed build
+// reads today's tier 3 on every unit, so a save made before this resumes into the same play: the epoch stays 10 and only the fingerprint moves.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1732949970 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

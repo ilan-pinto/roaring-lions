@@ -84,14 +84,15 @@ describe('the shipped picks pass the cost-curve bar', () => {
   });
 
   // T4b: the net values, LITERALS to four decimals. Base tier is design §3.3's column exactly; max tier is per branch
-  // since PR 1584 (the design's pre-PR 1584 unbranched column is superseded). Sarim's max-tier column is a reading, not gated.
+  // since PR 1584 (the design's pre-PR 1584 unbranched column is superseded), and re-read for the
+  // either/or pairs of 26 Dec 2026 (GH-1384): speed and health on a branch move the roster's max-tier figures. Sarim's max-tier column is a reading, not gated.
   const pins: [string, number, number, number, boolean][] = [
-    ['kdf_airmobile', +0.0031, -0.0026, -0.0008, true],
-    ['kdf_armour', -0.0036, -0.0003, -0.0005, true],
-    ['kdf_urban', -0.0009, -0.0011, -0.0014, true],
-    ['sarim_militia', -0.0003, +0.0038, +0.0039, false],
-    ['sarim_raid', +0.0, +0.009, +0.0094, false],
-    ['sarim_standoff', +0.0007, -0.0031, -0.0034, false],
+    ['kdf_airmobile', +0.0031, -0.002, -0.0015, true],
+    ['kdf_armour', -0.0036, -0.0004, -0.0014, true],
+    ['kdf_urban', -0.0009, -0.0011, -0.0019, true],
+    ['sarim_militia', -0.0003, +0.0038, +0.0038, false],
+    ['sarim_raid', +0.0, +0.009, +0.0092, false],
+    ['sarim_standoff', +0.0007, -0.0031, -0.0032, false],
   ];
   for (const [id, base, br1, br2, gated] of pins) {
     it(`${id}: delta ${base} at base, ${br1} and ${br2} at max tier`, () => {
