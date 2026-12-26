@@ -104,7 +104,7 @@ approved with notes; the one fault that was new, the crossed arms, is fixed. The
 improvements; at its second look it approved with notes. The notes are listed under "Left as it is".
 The lead approved the look, the 8,748 triangles and the release line on 26 December, for `f37c2a6be`. The commits after it
 change the walk up and the size of the movement in the treatment. An outside read accepted the first (`95027e2e8`) and found a fault in
-the second (`17fe40422`): a medic could go undrawn for good. `9354d2555` fixes it. **Still to do:** the outside read of these two, and
+the second (`17fe40422`): a medic could go undrawn for good. `9354d2555` fixes it. The outside read accepted both on 27 December. **Still to do:**
 the lead's look at the walk up.
 
 ## Domain skills consulted
@@ -148,7 +148,7 @@ in `art/ATTRIBUTION.md`. The cards are references only; nothing from them is in 
 
 - [ ] CI
 - [x] the lead sees the sheet and the film (26 December, at `f37c2a6be`)
-- [ ] the outside read of `17fe40422` and `9354d2555`
+- [x] the outside read of `17fe40422` and `9354d2555`
 - [ ] the lead sees the walk up
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
