@@ -156,22 +156,23 @@ SRC = {
     "l": "wet-lentisk-20261028-01a183c0/model.glb",
 }
 OAK = dict(cap=2500, bark=230, limbs=5, tufts=380, tuft=0.42, rough=0.10, cell=0.012, blur=1.2, level=0.3)
-SHRUB = dict(src="l", cap=600, bole=0.05, twigs=6, tufts=120, tuft=0.26, rough=0.13, lump=0.5, oval=0.86)
+SHRUB = dict(src="l", cap=600, bole=0.03, twigs=6, tufts=160, tuft=0.25, rough=0.07, lump=0.4, oval=0.84, skirt=1.2, lift=0.38)
 SPECS = {
     "oak_0": dict(OAK, src="a", h=5.0, w=4.5, bole=2.2, bole_of=0.46, trunk=5.6, crown=7.6, seed=1),
     "oak_1": dict(OAK, src="b", h=4.2, w=3.9, bole=1.4, bole_of=0.40, trunk=5.0, crown=6.6, seed=2, tuft=0.38),
     "oak_2": dict(OAK, src="a", h=3.4, w=3.3, bole=1.6, bole_of=0.46, trunk=4.2, crown=6.2, yaw=2.2, seed=3, tuft=0.32),
-    "shrub_0": dict(SHRUB, h=1.0, w=1.6, seed=4),
-    "shrub_1": dict(SHRUB, h=0.9, w=1.4, seed=5, yaw=2.1, tuft=0.21),
-    "shrub_2": dict(SHRUB, h=0.8, w=1.2, seed=6, yaw=4.2, tuft=0.19),
+    # A bush is a mound of lobes, each the whole master again: (x, y, width, height, turn), before the fit to `w` and `h`.
+    "shrub_0": dict(SHRUB, h=1.0, w=1.6, seed=4, lobes=[(-0.28, 0.08, 0.95, 1.0, 0.0), (0.42, 0.16, 0.80, 0.66, 2.0), (0.10, -0.36, 0.72, 0.46, 4.0)]),
+    "shrub_1": dict(SHRUB, h=0.9, w=1.4, seed=5, oval=0.8, tufts=200, lobes=[(0.26, 0.04, 0.82, 0.9, 1.1), (-0.36, -0.06, 0.80, 0.52, 3.1)]),
+    "shrub_2": dict(SHRUB, h=0.8, w=1.2, seed=6, oval=0.9, tuft=0.22, lobes=[(0.0, 0.14, 0.62, 0.8, 2.6), (0.32, -0.14, 0.56, 0.36, 0.7), (-0.32, -0.16, 0.50, 0.30, 5.0)]),
 }
 
 
-def dome(v):
-    """The outer surface of a bush that is a hollow shell of leaves: how far its leaves reach in each of 162 directions, as one closed mesh."""
+def dome(v, fine):
+    """The outer surface of a bush that is a hollow shell of leaves: how far its leaves reach in each of `fine`'s directions (2: 42, 3: 162), as one closed mesh."""
     import bmesh
     bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+    bmesh.ops.create_icosphere(bm, subdivisions=fine, radius=1.0)
     d = np.array([q.co for q in bm.verts])
     f = np.array([[q.index for q in p.verts] for p in bm.faces])
     bm.free()
@@ -270,7 +271,8 @@ def tufts(v, f, spec):
     n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
     a = np.linalg.norm(n, axis=1)
     n /= a[:, None]
-    cum = np.cumsum(a * (0.45 + 0.55 * np.clip(n[:, 2] + 0.5, 0, 1)))
+    low = (p.mean(1)[:, 2] < 0.35 * spec["h"]) & (n[:, 2] > -0.6)  # a bush is ragged where it meets the ground
+    cum = np.cumsum(a * (0.45 + 0.55 * np.clip(n[:, 2] + 0.5, 0, 1) + spec.get("skirt", 0.0) * low))
     vs, fs = [], []
     for k in range(spec["tufts"]):
         u = [hash01(spec["seed"], 21, k, j) for j in range(7)]
@@ -285,7 +287,7 @@ def tufts(v, f, spec):
         size = spec["tuft"] * (0.75 + 0.5 * u[6])
         lift = n[i] * size
         o = len(vs)
-        vs += [at - along * size * 0.4 - lift * 0.05, at + side * size * 0.36 + lift * 0.10, at + along * size * 0.6 + lift * 0.27, at - side * size * 0.36 + lift * 0.10]
+        vs += [at - along * size * 0.4 - lift * 0.05, at + side * size * 0.36 + lift * 0.10, at + along * size * 0.6 + lift * spec.get("lift", 0.27), at - side * size * 0.36 + lift * 0.10]
         fs += [(o, o + 2, o + 1), (o, o + 3, o + 2)]
     vs, fs = np.array(vs), np.array(fs)
     q = vs[fs]
@@ -312,9 +314,14 @@ def build(name, **over):
     v, f = load(os.path.join(MASTERS, SRC[spec["src"]]))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if "twigs" in spec:
-        pts, faces = dome(v[::4])
-        yaw = spec.get("yaw", 0.0)
-        mass = pts @ np.array([[math.cos(yaw), math.sin(yaw), 0], [-math.sin(yaw), math.cos(yaw), 0], [0, 0, 1]]) * spec["h"]
+        one, tri = dome(v[::4], 2)
+        one = one / [np.ptp(one[:, 0]), np.ptp(one[:, 1]), one[:, 2].max()]
+        lobes = []
+        for x, y, wide, tall, turn in spec["lobes"]:
+            c, q = math.cos(turn), math.sin(turn)
+            lobes.append(np.stack([(one[:, 0] * c - one[:, 1] * q) * wide + x, (one[:, 0] * q + one[:, 1] * c) * wide + y, one[:, 2] * tall], 1))
+        mass = np.concatenate(lobes)
+        faces = np.concatenate([tri + k * len(one) for k in range(len(lobes))])
         wood_of = lambda m: twigs(m, spec)
         left = spec["cap"] - 6 * spec["twigs"] - 2 * spec["tufts"]
     else:

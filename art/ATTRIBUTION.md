@@ -42,7 +42,7 @@ rigs and animation clips added in Blender are not Meshy output.
 | Militia Cell base gear (GH-2799) | `art/meshes/militia_cell.glb`, `art/src/units/militia_cell.blend` | Body unchanged (Meshy-generated, credited above). The recoloured carrier, its four painted magazine pockets and two painted shoulder straps, and the rifle sling are made in code and Blender with an AI assistant; no Meshy call. 41 credits of an abandoned body attempt are in `art/meshy/ledger.jsonl` and ship nothing | disclosed here and in the PR |
 | Vehicles and aircraft | `art/meshes/vehicles/*.glb` for the types in `TEXTURED_VEHICLE_EXEMPT`: `mbt_lavi`, `ifv_namer`, `technical`, `rocket_battery`, `paramotor`, `heli_peten`, `jeep_shoded`, `gun_truck`, `apc_eitan`, `apc_kipod`, `dozer_d9`, `scout_shachaf`, `officer_armour`, `mbt_lavi_camo`, `heli_peten_gunship`, `aa_remetz`, `air_medevac_heli`, `attack_drone`, `demo_tzav`, `heli_yanshuf`, `recon_drone`, `spg_cluster`, `spg_long_range`, `veh_ambulance` (the full set, 24 ids, is `TEXTURED_VEHICLE_EXEMPT` in `tools/validate_mesh_assets.py`) | `TEXTURED_VEHICLE_EXEMPT` |
 | Buildings and field works | `art/meshes/buildings/*.glb` for the types in `TEXTURED_BUILDING_EXEMPT`: `house`, `apartment`, `warehouse`, `clinic`, `hall`, `fence`, `militia_observation_post`, `militia_weapons_workshop`, `militia_field_clinic`, `concrete`, `shanty`, `wall`, `camp`, `relay`, `pump_house`, `hesco`, `house_lod1`, `shanty_lod1`, and their wreck twins (the full set, 18 ids, is `TEXTURED_BUILDING_EXEMPT`) | `TEXTURED_BUILDING_EXEMPT` |
-| Terrain decor, props, tunnels, drones, backdrop kit | `art/meshes/decor/*.glb` (boulders, bushes, cedars, desert trees, grass, reeds, rocks, sand, slabs, trees, wet grass, the ditch), `art/meshes/props/*.glb` (except `spoil_heap.glb`, built from primitives), the drone swarm and tunnel pieces, `art/meshes/backdrop/`, and the unshipped GH-2049 finishes in `art/src/terrain/real/` (eleven `.blend` sources; the GLBs are re-exported from them by the build slice) | `tools/terrain/export_meshy_*.py`, `tools/drones/export_meshy_drones.py`, `tools/terrain/finish_meshy_real.py`; the ledger |
+| Terrain decor, props, tunnels, drones, backdrop kit | `art/meshes/decor/*.glb` (boulders, bushes, cedars, desert trees, grass, oaks, reeds, rocks, sand, shrubs, slabs, trees, wet grass, the ditch), `art/meshes/props/*.glb` (except `spoil_heap.glb`, built from primitives), the drone swarm and tunnel pieces, `art/meshes/backdrop/`, and the unshipped GH-2049 finishes in `art/src/terrain/real/` (eleven `.blend` sources; the GLBs are re-exported from them by the build slice) | `tools/terrain/export_meshy_*.py`, `tools/terrain/fit_meshy_*.py`, `tools/drones/export_meshy_drones.py`, `tools/terrain/finish_meshy_real.py`; the ledger |
 | Ground-tile textures | `art/textures/*_tile.png` and `assets/textures/*_tile.jpg`: desert sand, green basin, rock ground, rough scrub, orchard floor, basalt rock, basalt scree, highland, knoll scree, oak litter, road track, wet scrub, wetland open | The tile image was fed to Meshy; `docs/ASSET_PROVENANCE.md`, "Ground textures" |
 | Renders of the above | Unit portraits, plates and any picture rendered from the GLBs above | `docs/ASSET_PROVENANCE.md` |
 
@@ -52,6 +52,10 @@ questions for each file, is the register in `docs/ASSET_PROVENANCE.md`
 has a row). The Meshy working record is `art/meshy/ledger.jsonl` and the
 `art/meshy/<slug>-<date>-<id>/` task folders. If this file and the register
 disagree, the register is right and this file should be fixed.
+
+**The rain maps' oaks and shrubs (GH-3059).** The crowns are not Meshy's own leaves cut down. Leaf cards go to shreds at these
+counts. The crown is the Meshy model's leaf mass as one closed surface, with leaf sprays, limbs and twigs added by our script. The oak
+trunks are Meshy's.
 
 Not in these groups: audio (a separate record in `docs/ASSET_PROVENANCE.md`),
 video, and files built by code with no generative tool.

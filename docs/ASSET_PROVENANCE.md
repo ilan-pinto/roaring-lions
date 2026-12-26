@@ -339,6 +339,9 @@ one directory, `**` crosses directories).
 | `art/meshes/decor/tree_{0,1,2}.glb` | Olive tree (`tree_1` and `tree_2` are byte-identical) | Supplied Meshy image-to-3D exports in `terrain object/olive tree/` (task ids not recorded) | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/desert_tree_{0,1,2}.glb` | Desert tree | Trunks from the desert-shrub `var1` and `var3` part-segmentation sources (Meshy); the crown is generated in Blender code | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy trunks; the crown is code | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/cedar_{0,1,2}.glb` | Lebanon cedar (Sur highland) | Ledger `cedar-libani` (`01a0f636` preview, `01a0f63b` remesh at 1,500), three scales of one base | Meshy CLI; Blender, `fit_meshy_cedar.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The Sur highland biome |
+| `art/meshes/decor/oak_{0,2}.glb`<br>`art/src/terrain/wetland/oak_{0,2}.blend` | Tabor oak, the lone tree and its small variant (rain maps, GH-3059) | Ledger `wet-oak-a` (`01a183b9-28d1-76be-849f-fd923668f816` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/oak_1.glb`<br>`art/src/terrain/wetland/oak_1.blend` | Tabor oak, the grove tree (rain maps, GH-3059) | Ledger `wet-oak-b` (`01a183bb-dcd2-729f-a13a-4624af6b2281` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/shrub_{0,1,2}.glb`<br>`art/src/terrain/wetland/shrub_{0,1,2}.blend` | Lentisk shrub (rain maps, GH-3059) | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
 | `art/meshes/decor/ditch_0.glb` | Anti-tank ditch segment | Supplied Meshy export `antitank_ditch_segmen_0902112836` (image-to-3D), own bake | Meshy web export; Blender, `export_meshy_ditch.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | the exporter's docstring (the script under Tool) |
 
 #### Civilians, campaign board and effects
@@ -1070,6 +1073,25 @@ and stays distinct as `bush_1` instead (script docstring "DESERT TREE").
 "The supplied Meshy assets" above.
 
 ---
+
+## The rain maps' trees -- oak and lentisk (GH-3059), 2026-12-27
+
+AI-generated, disclosed per `CONTRIBUTING.md`. Meshy **text-to-3D** previews through `pnpm meshy` on 28 Oct 2026 (GH-871's run: 85
+credits, all five calls in `art/meshy/ledger.jsonl` with their prompts; no reference image, no texture). Two of the five are not in
+any shipped file: the first willow (it came out weeping) and Meshy's own 600-triangle remesh of the lentisk (it fell apart).
+
+`tools/terrain/fit_meshy_wet_trees.py` (Blender headless, 0 credits, the same bytes on every run) fits them. The crowns are not
+Meshy's own leaves cut down. Leaf cards go to shreds at these counts. The crown is the Meshy model's leaf mass as one closed surface,
+with leaf sprays, limbs and twigs added by our script. The oak trunks are Meshy's. A shrub is two or three such masses side by side.
+
+| File(s) (`art/meshes/decor/`) | Preview task id (source) | heights | tris shipped |
+|---|---|---|---|
+| `oak_0` / `oak_2` | `01a183b9-28d1-76be-849f-fd923668f816` (meshy-6, 1,384,286 tris) | 5.0 / 3.4 m | 2,496 each |
+| `oak_1` | `01a183bb-dcd2-729f-a13a-4624af6b2281` (meshy-6, 1,911,616 tris) | 4.2 m | 2,496 |
+| `shrub_0` / `shrub_1` / `shrub_2` | `01a183c0-404a-7532-9301-e23b3f740993` (meshy-6, 1,392,190 tris) | 1.0 / 0.9 / 0.8 m | 596 each |
+
+Committed under `art/meshy/`: every task's `task.json` and `thumbnail.png`. The previews' `model.glb` files (23 to 33 MB each) are
+not; they are kept in the art backup. The reference photographs were looked at only, never given to Meshy, traced or committed.
 
 ## The Sur highland biome -- the Lebanon cedar and the V2 ground (GH-322), 2026-10-01
 
