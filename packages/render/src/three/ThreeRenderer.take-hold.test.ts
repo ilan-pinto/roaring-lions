@@ -15,7 +15,8 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { KNEEL_S, type TakeHold } from './units/take-hold';
 import { TAKE_REACH_TILES, TEND_PLACES } from './units/tend';
-import { casualtyMeshes, type LightBody } from './units/light-casualty';
+import { casualtyMeshes, CRAWLED_S, type LightBody } from './units/light-casualty';
+import { isSilhouette } from './units/silhouette';
 import { parseGlbHeadless } from './units/headless-gltf';
 import { holdMeshTemplateOnGpu } from './units/mesh-geometry-hold';
 import { keepOffGround, putBackClean } from './units/squad-rig';
@@ -78,6 +79,7 @@ interface Privates {
   updateMeshUnits(alpha: number, dtMs: number): void;
   teamRing: SelectionRingBatch;
   updateOverlays(alpha: number): void;
+  farShadow: boolean;
   rollOf(...a: unknown[]): unknown;
   tendedMan(w: number, x: number, y: number, alpha: number, within: number): unknown;
 }
@@ -472,18 +474,62 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
     expect(faults(f)).toEqual([]);
   });
 
-  it('from any side, they change places on the walk up without going through each other', () => {
-    for (const tiles of [2.6, 4]) {
-      for (let deg = 0; deg < 360; deg += 15) {
-        const a = (deg * Math.PI) / 180;
-        const f = play({ medic: [9.5 + tiles * Math.cos(a), 5.5 + tiles * Math.sin(a)], facing: 0, ticks: 9, walk: 3 });
-        const walked = f.filter((x) => x.t < 0);
-        expect(walked.length).toBeGreaterThan(90);
-        // Two men with their packs are half a metre wide; they were 8 cm apart, from 30 degrees off his head to his right.
-        expect(Math.min(...walked.map((x) => gap(x.medics[0], x.medics[1]))), `from ${deg} degrees, ${tiles} tiles`).toBeGreaterThan(0.55);
-        // And both are at their places in time.
-        expect(f.filter((x) => x.phase === 'reach').at(-1)!.medics.every((m) => offPlace(m) < 0.2)).toBe(true);
-      }
+  /** The last seconds before the sim takes hold: how near to each other the two come, when the second of them is down to him, and
+   *  how fast the faster one goes, metres a second. */
+  const passing = (tiles: number, deg: number, over: Partial<Scene>): { apart: number; down: number; top: number; end: Frame } => {
+    const a = (deg * Math.PI) / 180;
+    const man = over.man ?? [9.5, 5.5];
+    const f = play({ ...over, medic: [man[0] + tiles * Math.cos(a), man[1] + tiles * Math.sin(a)], ticks: 9, walk: 4 });
+    const walked = f.filter((x) => x.t < 0);
+    expect(walked.length).toBeGreaterThan(40);
+    return {
+      apart: Math.min(...walked.map((x) => gap(x.medics[0], x.medics[1]))),
+      down: Math.max(...[0, 1].map((j) => f.find((x) => x.t > -1.5 && x.medics[j].clip === 'roll')?.t ?? Infinity)),
+      top: Math.max(...walked.flatMap((x, k) => (k === 0 || x.t < -1.5 ? [] : [0, 1].map((j) => gap(x.medics[j], walked[k - 1].medics[j]) / (x.t - walked[k - 1].t))))),
+      end: f.filter((x) => x.phase === 'reach').at(-1)!,
+    };
+  };
+
+  it('from any side, however he lies, they change places on the walk up without going through each other', () => {
+    // Two men with their packs are half a metre wide. Without the rule 292 of 1200 such walks bring them nearer than that, the worst to
+    // 1 cm; with it the worst is 44 cm. From near by one of them runs, and is behind all the same.
+    const scenes: [number, number, Partial<Scene>][] = [
+      [2.291, 4.64, { man: [9.8, 5.6], facing: 0 }], [6, 37.5, { facing: 0 }], [1.8, 7.5, { facing: 0x4000 }], [1.8, 0, { facing: 0x4000 }],
+      [1.2, 180, { facing: 0x4000 }], [2.6, 97.5, { facing: 0x1500 }], [1.2, 120, { facing: 0x1500 }], [1.2, 120, { facing: 0x8000 }]];
+    for (const tiles of [2.6, 4]) for (let deg = 0; deg < 360; deg += 30) scenes.push([tiles, deg, { facing: 0 }]);
+    for (const facing of [0x1500, 0x4000, 0x8000, 0xc000]) for (const tiles of [1.2, 2.6]) for (let deg = 0; deg < 360; deg += 45) scenes.push([tiles, deg, { facing }]);
+    for (const [tiles, deg, over] of scenes) {
+      const p = passing(tiles, deg, over);
+      const from = `from ${deg} degrees, ${tiles} tiles, his head at ${over.facing}`;
+      expect(p.apart, from).toBeGreaterThan(0.4);
+      expect(p.down, from).toBeLessThan(KNEEL_S - 0.1);
+      if (tiles < 2) continue;
+      expect(p.top, from).toBeLessThan(6);
+      expect(p.end.medics.every((m) => offPlace(m) < 0.2), from).toBe(true);
+    }
+  }, 120000);
+
+  it('and nobody comes late for it: both are down to him before the sim takes hold', () => {
+    // As in the film. Pushed off his way anew in every frame, the one who gave way was still on his feet when it did.
+    const p = passing(4.95, 192, { man: [9.59, 5.43], facing: 0x6000 });
+    expect(p.down).toBeLessThan(-0.05);
+    expect(p.apart).toBeGreaterThan(0.5);
+  }, 30000);
+
+  it('sent on to somebody else on the way, they settle it anew: nobody jumps, or goes through the other', () => {
+    // For the first half second they go to a man 4 m to the side, who lies the other way round.
+    const elsewhere = (p: Privates): void => {
+      const his = p.tendedMan.bind(p);
+      let n = 0;
+      p.tendedMan = (...a) => {
+        const m = his(...a) as { x: number; z: number; yaw: number } | null;
+        return m !== null && n++ < 0.5 * 20 * FRAMES ? { x: m.x, z: m.z + 4, yaw: m.yaw + Math.PI } : m;
+      };
+    };
+    for (const deg of [60, 180, 300]) {
+      const p = passing(4, deg, { facing: 0, tweak: elsewhere });
+      expect(p.apart, `from ${deg} degrees`).toBeGreaterThan(0.5);
+      expect(p.top, `from ${deg} degrees`).toBeLessThan(6);
     }
   }, 60000);
 
@@ -830,6 +876,45 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
     expect(by.slice(-90).every((x) => x.endsWith('light'))).toBe(true);
   });
 
+  it('left on his back, he turns over by himself once he crawls to cover: the full man, who crawls', () => {
+    const by: { at: number; drawn: string }[] = [];
+    play({ medic: [9.9, 5.5], ticks: 160, quiet: true, during: (k, sim, medic) => {
+      if (k !== 60) return;
+      sim.debugKill(medic);
+      sim.setCover(11, 5, 3);
+    }, seen: (p, man) => { by.push({ at: p.meshUnitEntities.get(man)!.root.position.x, drawn: drawnBy(p, man) }); } });
+    const lay = by.findIndex((x) => x.drawn === 'light');
+    const crawls = by.findIndex((x, k) => k > lay && x.at !== by[k - 1].at);
+    expect(lay).toBeGreaterThan(0);
+    expect(crawls).toBeGreaterThan(lay + 60);
+    expect(by.slice(lay, crawls).every((x) => x.drawn === 'light')).toBe(true);
+    const over = Math.round((CRAWLED_S + 0.1) * 20 * FRAMES);
+    expect(by.length - crawls).toBeGreaterThan(over + 20);
+    expect(by.slice(crawls + over).every((x) => x.drawn === 'full')).toBe(true);
+  });
+
+  it('the man on the ground has the outline of his side, and his shadow goes with everyone\'s when the camera is far', () => {
+    for (const far of [false, true]) {
+      let read = 0;
+      play({ medic: [9.9, 5.5], ticks: 70, quiet: true, tweak: (p) => { p.farShadow = far; }, seen: (p, man) => {
+        const light = p.lightBodies.get(man);
+        if (!light) return;
+        read++;
+        const [shells, his]: [THREE.Mesh[], THREE.Mesh[]] = [[], []];
+        light.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (isSilhouette(o) ? shells : his).push(o as THREE.Mesh); });
+        expect(his.length).toBeGreaterThan(0);
+        expect(his.every((m) => m.castShadow === !far)).toBe(true);
+        expect(shells.length).toBeGreaterThan(0);
+        // The very outline his full figure has.
+        const full = new Set<unknown>();
+        for (const c of p.meshUnitEntities.get(man)!.root.children) if (c !== light.root) c.traverse((o) => { if (isSilhouette(o)) full.add((o as THREE.Mesh).material); });
+        expect(full.size).toBeGreaterThan(0);
+        expect(shells.every((m) => full.has(m.material))).toBe(true);
+      } });
+      expect(read).toBeGreaterThan(20);
+    }
+  });
+
   it('dying on his back he is the full man again, whom the death sequence knows', () => {
     let dead: MeshUnitEntity | null = null;
     let left: Privates | null = null;
@@ -861,6 +946,30 @@ describe('one wounded man for the whole rescue (GH-3152)', () => {
         expect(worn().every(Boolean)).toBe(true);
       } });
     }
+  });
+
+  it('medics who are on the screen before his file comes in are dressed when it does', () => {
+    const plain = new THREE.MeshBasicMaterial();
+    const full = templates.get('wounded_kdf')!;
+    const worn = new Set<unknown>();
+    full[0].root.traverse((o) => { if ((o as THREE.Mesh).isMesh) worn.add((o as THREE.Mesh).material); });
+    let read = 0;
+    play({ medic: [9.9, 5.5], ticks: 20, quiet: true, tweak: (p) => {
+      for (const m of casualtyMeshes(templates.get('inf_medic_squad')![0].root)) m.material = plain;
+      p.meshUnitTemplates.delete('wounded_kdf');
+    }, during: (k, _sim, medic, _man, p) => {
+      const his = casualtyMeshes(p.meshUnitEntities.get(medic)!.root);
+      expect(his.length).toBeGreaterThan(0);
+      if (k === 10) {
+        expect(his.some((m) => worn.has(m.material))).toBe(false);
+        p.meshUnitTemplates.set('wounded_kdf', full);
+        p.dressCasualties('wounded_kdf');
+      }
+      if (k < 10) return;
+      expect(his.every((m) => worn.has(m.material))).toBe(true);
+      read++;
+    } });
+    expect(read).toBe(10);
   });
 
   it('control: a body that is put on his back at once, and one that lies elsewhere, are seen', () => {

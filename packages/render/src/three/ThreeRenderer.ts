@@ -166,7 +166,7 @@ import { handsOf, restHands } from './units/own-hands';
 import { atRest, dropLeft, FALL_S, layOwnCasualty, leaveBehind, leaveOff, ownFigureOf, ownShapeOf, poseOwnInHands, poseOwnOnGround, raiseOwnCasualty, type OwnCasualty, type OwnShape } from './units/own-casualty';
 import { BEND_S, CRAWLED_S, disposeLightBody, dressCasualty, easeCasualtyFrom, keepCasualtyPose, layLightBody, poseLightBody, putCasualtyAway, ROLL_S, ROLL_TO_PULL, rolled, type CasualtyPart, type CasualtyPose, type LightBody } from './units/light-casualty';
 import { DRAG_PLACES, KNEEL_S, PIVOT_RAD_S, REACHED_M, riseLeft, stepTakeHold, TAKE_HOLD_MAX_TILES, type TakeHold } from './units/take-hold';
-import { NO_WAY, ROUND_STEP_M_S, sideOf, stepAside, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
+import { NO_WAY, passOffset, planPass, ROUND_STEP_M_S, setOutFor, sideOf, TAKE_LEAD_S, TAKE_REACH_TILES, TAKE_STEP_M_S, TEND_NEAR_TILES, TEND_STEP_M_S, TEND_TURN_M, tendManAt, tendPlace, tendWay, WALK_UP_TILES, WATCH_RAD, type TendMan } from './units/tend';
 import { stanceOf } from './units/stance';
 import {
   updateDimetricCamera,
@@ -11441,6 +11441,11 @@ export class ThreeRenderer implements Renderer {
     const spread = 1 + KNEEL_SPREAD * this.unitDepth[i];
     const driftGain = Math.min(1, speedM / 1.5);
     let tendSide: 1 | -1 = 1;
+    // GH-3152: before a pull they go straight to him, and keep clear of each other on the way.
+    const [one, two] = squad.figures;
+    if (!c.coming || c.tend === null) squad.setOut = null;
+    else if (!setOutFor(c.tend, squad.setOut) && one?.onGround && two?.onGround) squad.setOut = { man: c.tend, pass: planPass(c.tend, [{ x: one.goX, z: one.goZ }, { x: two.goX, z: two.goZ }]) };
+    const pass = squad.setOut?.pass ?? null;
     for (const f of squad.figures) {
       if (!f.player || !f.group) continue;
       // The slot, in metres in the world.
@@ -11496,16 +11501,13 @@ export class ThreeRenderer implements Renderer {
         left -= leg * share;
         if (share < 1) break;
       }
-      let aside: { readonly x: number; readonly z: number } | null = null;
-      const other = squad.figures[f.index ^ 1];
-      if (c.coming && c.tend !== null && other?.onGround) {
-        const his = tendPlace(c.tend, own === 1 ? -1 : 1);
-        const further = Math.hypot(his.x - other.goX, his.z - other.goZ) - toGo;
-        if (further > 0 || (further === 0 && f.index === 0)) aside = stepAside(tx + f.tendX, tz + f.tendZ, { x: other.goX, z: other.goZ }, c.dt);
-      }
-      if (aside) {
-        f.tendX += aside.x;
-        f.tendZ += aside.z;
+      if (pass !== null && pass.first !== f.index && c.tend !== null) {
+        const him = squad.figures[pass.first];
+        const goal = tendPlace(c.tend, own === 1 ? -1 : 1);
+        const off = passOffset(c.tend, pass, Math.max(0, Math.min(1, 1 - Math.hypot(goal.x - him.goX, goal.z - him.goZ) / pass.len)));
+        f.tendX = him.goX + off.x - tx;
+        f.tendZ = him.goZ + off.z - tz;
+        if (off.past) squad.setOut!.pass = null;
       }
       tx += f.tendX;
       tz += f.tendZ;
