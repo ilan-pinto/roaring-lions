@@ -1431,6 +1431,10 @@ The fix (GH-2961) deletes the lines; a model change that does not clear a line f
 - **A point of him is in his own rest frame, and that turned round when he was rebuilt on his back.** `drag`'s strap kept its old sign: each
   medic reached across to the far shoulder and their arms crossed through his neck, with every reach check green.
 - **They go round him** (`tendWay`), and get off their knees first. Before a pull they walk straight: the sim gives 0.4 s.
+- **They change places without going through each other** (`stepAside`). When he lies with his right side to them the two cross on the
+  walk up, and were 8 cm apart. The one with the SHORTER way gives way, to 0.7 m; when both did, the other came too late to help turn him.
+- **Their backs go down 8 degrees on each press** (`TREAT_PRESS`; helmets 10.6 and 7.6 cm). At 4 it could hardly be seen. The helmets
+  are 10 cm apart at the nearest, and the second man's hips-hand mark is 5 mm lower for it.
 - **Keep every scale track of his in every clip.** `mesh-clip.ts` blends two clips only when both name the same scales; when his
   other bones' fell out of `treat` and `roll` the medics cut from a walk to their knees in one frame.
 - **An ease that interrupts another starts from the drawn pose** (`PoseEase.drawn`): `putBackClean` has already taken it off the bones.

@@ -128,7 +128,7 @@ export const TREAT_LEAN_EXTRA = 16;
 export const TREAT_STROKE = 0.03;
 /** `treat`: each man's back goes down this far on the one hand and up again on the other, degrees; the man at the chest is a quarter
  *  of a turn behind the man at the hips. `u` is the clip's own turn. */
-export const TREAT_PRESS = 4;
+export const TREAT_PRESS = 8;
 const pressTurn = (side: 1 | -1, u: number): number => u - (side < 0 ? Math.PI / 2 : 0);
 const pressLean = (side: 1 | -1, u: number): number => TREAT_PRESS * 0.5 * (1 - Math.cos(pressTurn(side, u)));
 /** `treat`: how far his chest rises and falls, degrees. */

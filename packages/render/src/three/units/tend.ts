@@ -36,6 +36,21 @@ export const WATCH_RAD = (75 * Math.PI) / 180;
 /** On his way to take hold a man faces where he goes, and turns to the casualty this near his place, metres. */
 export const TEND_TURN_M = 0.5;
 
+/** On the walk up the two change places when he lies across their way: no nearer to each other than this, metres (they march 0.76
+ *  apart). The one with the shorter way gives way, this fast at most, m/s; the other keeps his pace, or he would be late. */
+export const PASS_APART_M = 0.7;
+const PASS_ASIDE_M_S = 3;
+
+/** How far a man at (x, z) steps aside for his mate in `dt` seconds, metres in the world: straight away from him, so he goes round him
+ *  as each makes for his own place. */
+export function stepAside(x: number, z: number, mate: { readonly x: number; readonly z: number }, dt: number): { readonly x: number; readonly z: number } | null {
+  const [dx, dz] = [x - mate.x, z - mate.z];
+  const d = Math.hypot(dx, dz);
+  if (d >= PASS_APART_M) return null;
+  const by = Math.min(PASS_APART_M - d, PASS_ASIDE_M_S * dt);
+  return d < 1e-3 ? { x: by, z: 0 } : { x: (dx / d) * by, z: (dz / d) * by };
+}
+
 /** A casualty on the ground, metres, and the way his head points (three.js yaw). */
 export interface TendMan {
   readonly x: number;
